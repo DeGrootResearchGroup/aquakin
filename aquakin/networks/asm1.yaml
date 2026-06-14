@@ -5,7 +5,11 @@ network:
     Activated Sludge Model No. 1 (ASM1), the IAWQ-sponsored reference model
     for biological wastewater treatment. 13 state variables, 8 processes
     covering heterotrophic and autotrophic growth (aerobic + anoxic), decay,
-    hydrolysis, and ammonification.
+    hydrolysis, and ammonification. This is the textbook / BSM-faithful Gujer
+    matrix: heterotroph growth has NO ammonia (nitrogen-source) availability
+    switch. For the BioWin/SUMO-style nutrient-limitation extension (an extra
+    ``[SNH] / (KNH_H + [SNH])`` factor on heterotroph growth), load the
+    ``asm1_ammonia_limitation`` network instead.
 
     Stoichiometric coefficients are written as SYMBOLIC EXPRESSIONS in the
     yield / composition / fraction parameters (Y_H, Y_A, i_XB, i_XP, f_P).
@@ -74,7 +78,6 @@ parameters:
   KS:     {value: 20.0,  units: "g_COD/m3",     bounds: [1.0, 200.0],  transform: positive_log}
   KOH:    {value: 0.2,   units: "g_O2/m3",      bounds: [0.01, 2.0],   transform: positive_log}
   KNO:    {value: 0.5,   units: "g_N/m3",       bounds: [0.05, 5.0],   transform: positive_log}
-  KNH_H:  {value: 0.05,  units: "g_N/m3",       bounds: [0.001, 1.0],  transform: positive_log}
   etag:   {value: 0.8,   units: "-",            bounds: [0.05, 0.95],  transform: logit}
   muA:    {value: 0.8,   units: "1/d",          bounds: [0.1, 2.0],    transform: positive_log, temperature: {theta: 1.107568, ref_T: 293.15}}
   KNH_A:  {value: 1.0,   units: "g_N/m3",       bounds: [0.1, 10.0],   transform: positive_log}
@@ -95,8 +98,8 @@ parameters:
 # Named process rates. Each is a closed-form expression in the species and
 # network-level parameters above. Reactions reference these by name.
 expressions:
-  rho_hetero_aerobic:  "muH * [SS] / (KS + [SS]) * [SO] / (KOH + [SO]) * [SNH] / (KNH_H + [SNH]) * [XB_H]"
-  rho_hetero_anoxic:   "muH * [SS] / (KS + [SS]) * KOH / (KOH + [SO]) * [SNO] / (KNO + [SNO]) * [SNH] / (KNH_H + [SNH]) * etag * [XB_H]"
+  rho_hetero_aerobic:  "muH * [SS] / (KS + [SS]) * [SO] / (KOH + [SO]) * [XB_H]"
+  rho_hetero_anoxic:   "muH * [SS] / (KS + [SS]) * KOH / (KOH + [SO]) * [SNO] / (KNO + [SNO]) * etag * [XB_H]"
   rho_auto_aerobic:    "muA * [SNH] / (KNH_A + [SNH]) * [SO] / (KOA + [SO]) * [XB_A]"
   rho_hetero_decay:    "bH * [XB_H]"
   rho_auto_decay:      "bA * [XB_A]"
