@@ -970,9 +970,7 @@ def plant_profile_likelihood(
         If no free parameter remains, or ``grid`` / ``delta`` / ``optimizer``
         is invalid.
     """
-    grid = _check_profile_args(grid, delta, optimizer)
-    if "laplace" in calibrate_kwargs:
-        raise TypeError("plant_profile_likelihood runs its inner fits with laplace=False.")
+    grid = _check_profile_args(grid, delta, optimizer, calibrate_kwargs)
     ns = _PlantParamNamespace(plant)
     if profile_param not in ns.param_index:
         suffix = did_you_mean(profile_param, list(ns.param_index))

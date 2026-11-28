@@ -74,13 +74,14 @@ def _fit_ad_selectors(diff: DifferentiationConfig) -> tuple[str, str]:
 def _check_start_args(optimizer: OptimizerConfig) -> None:
     """Check the multistart settings of an :class:`OptimizerConfig`.
 
-    Shared by :func:`calibrate` and :meth:`Plant.calibrate`.
+    Shared by :func:`calibrate`, :meth:`Plant.calibrate` and both profile
+    likelihoods, which check up front rather than fail every grid point.
 
     Raises
     ------
     ValueError
-        If ``n_starts < 1``, or an explicit ``starts`` list is combined with
-        ``n_starts > 1``.
+        If ``n_starts < 1``, an explicit ``starts`` list is combined with
+        ``n_starts > 1``, or the ``starts`` list is empty.
     """
     if optimizer.n_starts < 1:
         raise ValueError(f"optimizer.n_starts must be >= 1; got {optimizer.n_starts}.")
@@ -89,6 +90,8 @@ def _check_start_args(optimizer: OptimizerConfig) -> None:
             "Pass optimizer.starts (an explicit start list) or optimizer.n_starts > 1 "
             "(jittered restarts), not both."
         )
+    if optimizer.starts is not None and len(optimizer.starts) == 0:
+        raise ValueError("optimizer.starts must contain at least one start.")
 
 
 def _run_fit(

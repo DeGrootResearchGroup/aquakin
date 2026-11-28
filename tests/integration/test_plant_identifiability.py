@@ -472,6 +472,17 @@ def test_profile_input_validation(plant):
         plant_profile_likelihood(
             plant, data, T_OBS, [K1, K2], grid=[0.1], profile_param=K1, laplace=True, **kw
         )
+    with pytest.raises(ValueError, match=r"n_starts must be >= 1; got 0"):
+        plant_profile_likelihood(
+            plant,
+            data,
+            T_OBS,
+            [K1, K2],
+            grid=[0.1],
+            profile_param=K1,
+            optimizer=OptimizerConfig(n_starts=0),
+            **kw,
+        )
 
 
 def test_forward_matches_jacobian_built_from_a_downstream_unit(net):
