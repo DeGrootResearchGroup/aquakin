@@ -105,9 +105,10 @@ differentiable. A wastage pump that steps up for half the year is
 `"300 + 150*step(t - 182)"`.
 
 `t` is the plant's clock, and the expressions keep the clock they were written
-on, so one written for a plant running on days still means days if the plant is
-later put on hours. Because the whole feed is text, it goes into a flowsheet
-file as it stands, with no table file beside it:
+on (the model's, unless `time_unit=` names another), so one written for a plant
+running on days still means days if the plant is later put on hours. Because the
+whole feed is text, it goes into a flowsheet file as it stands, with no table
+file beside it:
 
 ```yaml
 feed:
@@ -116,6 +117,12 @@ feed:
   Q: 18446 + 4000*sin(2*pi*t)
   composition: {SNH: 31.6 + 8*sin(2*pi*t - 0.5), SS: 69.5}
 ```
+
+In a flowsheet file, the expressions and `Q` are on the plant's clock, as the
+editor labels them. A feed written on another clock gives its own `time_unit`
+(`time_unit: d`), which `to_spec` writes for a pattern written per day on an
+hourly plant
+([Saving a plant as a file](plant_files.md#saving-a-plant-as-a-file)).
 
 ## Pumps and splits that follow a schedule
 

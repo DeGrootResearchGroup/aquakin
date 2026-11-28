@@ -522,6 +522,31 @@ def conversion_factor(from_unit: str, to_unit: str) -> float | None:
     return fa / fb
 
 
+def check_time_unit(time_unit: str, what: str = "time_unit") -> None:
+    """Refuse ``time_unit`` unless it is a unit of time (``'d'``, ``'h'``, ``'min'``).
+
+    Parameters
+    ----------
+    time_unit : str
+        The unit to check.
+    what : str, optional
+        What the unit is given as, for the message (default ``"time_unit"``).
+
+    Raises
+    ------
+    ValueError
+        If ``time_unit`` cannot be read or is not a time.
+    """
+    try:
+        to_days = conversion_factor(time_unit, "d")
+    except ValueError:
+        to_days = None
+    if to_days is None:
+        raise ValueError(
+            f"{what} must be a unit of time such as 'd', 'h', 'min' or 's'; got {time_unit!r}."
+        )
+
+
 def units_match(a: str, b: str, *, rtol: float = 1e-9) -> bool | None:
     """Whether two unit strings denote the same unit, scale included.
 

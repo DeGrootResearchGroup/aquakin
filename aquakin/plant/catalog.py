@@ -102,6 +102,10 @@ SETTING_TYPES = {
         "key; pump flows that may follow a schedule)"
     ),
     "conditions": "a mapping of condition name to a number (e.g. temperature)",
+    "units": (
+        "a mapping of ``t``, ``Q``, ``T`` or a species name to the unit its values are "
+        "written in (``{Q: m3/h, T: degC}``)"
+    ),
     "aeration": "``None`` or a mapping of :class:`Aeration` arguments",
     "port_name": "the name of one port",
     "port_names": "a list of port names",
@@ -761,9 +765,10 @@ def _influent_kind() -> UnitKind:
                 None,
                 optional=True,
                 help=(
-                    "Volumetric flow rate of the feed (m³/d). A number, or an expression "
-                    "of time for a feed that follows a pattern: "
-                    "'18446 + 4000*sin(2*pi*t)', with t the plant's clock."
+                    "Volumetric flow rate of the feed (m³/d), per the plant's clock like t: "
+                    "m³/h on a plant running on hours, unless time_unit gives the feed a "
+                    "clock of its own. A number, or an expression of time for a feed that "
+                    "follows a pattern: '18446 + 4000*sin(2*pi*t)'."
                 ),
             ),
             Setting(
@@ -797,7 +802,33 @@ def _influent_kind() -> UnitKind:
                 help=(
                     "A time-varying feed: the path of an influent table (columns t, Q, "
                     "optionally T, and species; see read_influent_table), relative to the "
-                    "spec file. Given instead of Q, T and composition."
+                    "spec file. Given instead of Q, T and composition. Its t and Q are on "
+                    "the plant's clock, or on time_unit when that is set."
+                ),
+            ),
+            Setting(
+                "time_unit",
+                "string",
+                False,
+                None,
+                optional=True,
+                help=(
+                    "The clock the feed's t and Q are written on when it is not the "
+                    "plant's: 'd' for a feed written per day on a plant running on hours. "
+                    "Unset, they are on the plant's clock; a unit given for t in units "
+                    "sets it too, and wins."
+                ),
+            ),
+            Setting(
+                "units",
+                "units",
+                False,
+                None,
+                optional=True,
+                help=(
+                    "The units Q, T and the composition are written in when they are not "
+                    "the model's, by name: {Q: m3/h, T: degC, SNH: mg/L}. Not for a "
+                    "series table, whose columns are in the model's units."
                 ),
             ),
         ),
@@ -1072,14 +1103,14 @@ def _is_number(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and not math.isnan(v)
 
 
-def _check_map(name, value, check, what):
+def _check_map(name, value, check, what, expected="a number"):
     if not isinstance(value, dict):
         raise ValueError(f"'{name}' must be a mapping, got {type(value).__name__}")
     for k, v in value.items():
         if not isinstance(k, str):
             raise ValueError(f"'{name}' key {k!r} must be a string ({what})")
         if not check(v):
-            raise ValueError(f"'{name}.{k}' must be a number, got {v!r}")
+            raise ValueError(f"'{name}.{k}' must be {expected}, got {v!r}")
 
 
 def validate_settings(kind: UnitKind, settings: dict) -> None:
@@ -1130,6 +1161,9 @@ def validate_settings(kind: UnitKind, settings: dict) -> None:
             ok = True
         elif t in ("port_names", "species_list"):
             ok = isinstance(value, list) and all(isinstance(v, str) for v in value)
+        elif t == "units":
+            _check_map(name, value, lambda v: isinstance(v, str), "a name", "a unit (text)")
+            ok = True
         elif t in ("port_map", "number_map", "conditions", "species_values"):
             _check_map(name, value, _is_number, "a name")
             ok = True
@@ -1321,7 +1355,15 @@ def _arguments(kind: UnitKind, settings: dict, models: dict | None = None) -> di
     return args
 
 
-def build_unit(kind: str, name: str, settings: dict, *, models: dict | None = None, base_dir=None):
+def build_unit(
+    kind: str,
+    name: str,
+    settings: dict,
+    *,
+    models: dict | None = None,
+    base_dir=None,
+    clock: str | None = None,
+):
     """Build a unit (or, for ``"influent"``, an influent series) from plain settings.
 
     Parameters
@@ -1337,11 +1379,14 @@ def build_unit(kind: str, name: str, settings: dict, *, models: dict | None = No
         shipped model of that name.
     base_dir : str or pathlib.Path, optional
         The directory an influent ``series`` path is relative to.
+    clock : str, optional
+        The plant's time unit. An influent's ``t`` and ``Q`` are written on it
+        unless its own ``time_unit`` is set; ``None`` reads them on the model's.
 
     Returns
     -------
-    Unit or InfluentSeries
-        The built unit, or the constant influent series for ``"influent"``.
+    Unit or InfluentSeries or InfluentExpression
+        The built unit, or the influent for ``"influent"``.
 
     Raises
     ------
@@ -1354,22 +1399,32 @@ def build_unit(kind: str, name: str, settings: dict, *, models: dict | None = No
     k = unit_kind(kind)
     args = _arguments(k, settings, models)
     if k.kind == "influent":
-        return _influent(args, base_dir)
+        return _influent(args, base_dir, clock)
     return _class_of(k)(name=name, **args)
 
 
-def _influent(args: dict, base_dir):
+def _influent(args: dict, base_dir, clock: str | None):
+    """An influent from its settings, its ``t`` and ``Q`` read on its own
+    ``time_unit``, else on ``clock`` (the plant's): the one reading the spec
+    writer (``spec._influent_entry``) writes for."""
     from pathlib import Path
 
-    from aquakin.plant.influent import InfluentSeries, read_influent_table
+    from aquakin.plant.influent import InfluentSeries, declare_clock, read_influent_table
 
+    units = args.get("units")
+    # The precedence InfluentExpression gives its own clock: a declared unit of
+    # t, then time_unit, then (here) the plant's clock.
+    time_unit = (units or {}).get("t") or args.get("time_unit") or clock
     if args.get("series") is not None:
-        if args.get("T") is not None or args.get("composition"):
-            raise ValueError("an influent 'series' gives Q, T and composition; set none of them")
+        if args.get("T") is not None or args.get("composition") or units:
+            raise ValueError(
+                "an influent 'series' gives Q, T and composition in the model's units; "
+                "set none of them, nor units"
+            )
         path = Path(args["series"])
         if not path.is_absolute() and base_dir is not None:
             path = Path(base_dir) / path
-        return read_influent_table(path, args["model"])
+        return declare_clock(read_influent_table(path, args["model"]), time_unit)
     composition = args.get("composition", {})
     # Any expression among the values makes the whole feed a pattern; a feed of
     # plain numbers keeps building the sampled constant series it always did, so
@@ -1378,9 +1433,17 @@ def _influent(args: dict, base_dir):
         from aquakin.plant.influent import InfluentExpression
 
         return InfluentExpression(
-            args["model"], Q=args["Q"], composition=composition, T=args.get("T")
+            args["model"],
+            Q=args["Q"],
+            composition=composition,
+            T=args.get("T"),
+            units=units,
+            time_unit=time_unit,
         )
-    return InfluentSeries.constant(args["model"], Q=args["Q"], T=args.get("T"), **composition)
+    series = InfluentSeries.constant(
+        args["model"], Q=args["Q"], T=args.get("T"), units=units, **composition
+    )
+    return declare_clock(series, time_unit)
 
 
 def _model_name(model) -> str:

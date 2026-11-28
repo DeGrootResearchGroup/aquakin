@@ -584,7 +584,14 @@ def plant_from_spec(cls, spec, *, base_dir=None):
         settings = dict(entry.model_extra or {})
         _check_model_names(settings, models, where)
         try:
-            built = build_unit(entry.kind, uid, settings, models=models, base_dir=base_dir)
+            built = build_unit(
+                entry.kind,
+                uid,
+                settings,
+                models=models,
+                base_dir=base_dir,
+                clock=doc.options.time_unit,
+            )
         except Exception as exc:
             raise SpecError(f"{where}: {type(exc).__name__}: {exc}") from None
         if entry.kind == "influent":
@@ -691,24 +698,38 @@ class _ModelRefs:
         return name
 
 
-def _influent_entry(name, series, refs) -> tuple[dict, dict]:
-    """An influent's unit entry, and ``{absolute table path: sha256}`` for a series."""
+def _influent_entry(name, added, clock, refs) -> tuple[dict, dict]:
+    """An influent's unit entry, and ``{absolute table path: sha256}`` for a series.
+
+    ``added`` is the influent as it was added to the plant and ``clock`` the
+    plant's time unit. The entry is what ``catalog._influent`` reads back: ``t``
+    and ``Q`` on the plant's clock, or on the entry's ``time_unit`` when a
+    pattern or a table file was written on another.
+    """
     import numpy as np
 
-    from aquakin.plant.influent import InfluentExpression
+    from aquakin.plant.influent import InfluentExpression, written_clock
 
-    if isinstance(series, InfluentExpression):
+    own = written_clock(added)
+    own_clock = None if own == clock else own
+    if isinstance(added, InfluentExpression):
         # A pattern is already the settings it was built from -- nothing is
         # sampled, so there is no table to write beside the spec.
+        units = dict(added.units or {})
         return {
             "kind": "influent",
-            "model": refs(series.model),
-            "Q": _scheduled(name, "Q", series.Q),
-            "T": None if series.T is None else _scheduled(name, "T", series.T),
-            "composition": {sp: _scheduled(name, sp, v) for sp, v in series.composition.items()},
+            "model": refs(added.model),
+            "Q": _scheduled(name, "Q", added.Q),
+            "T": None if added.T is None else _scheduled(name, "T", added.T),
+            "composition": {sp: _scheduled(name, sp, v) for sp, v in added.composition.items()},
             "series": None,
+            "time_unit": None if "t" in units else own_clock,
+            "units": units or None,
         }, {}
 
+    # A record's values are written on the plant's clock (its model's units
+    # otherwise, which construction already converted them to).
+    series = added.in_time_unit(clock)
     Q, C = np.asarray(series.Q), np.asarray(series.C)
     T = None if series.T is None else np.asarray(series.T)
     constant = np.all(Q[0] == Q) and np.all(C[0] == C) and (T is None or np.all(T[0] == T))
@@ -724,8 +745,10 @@ def _influent_entry(name, series, refs) -> tuple[dict, dict]:
             "T": None if T is None else float(T[0]),
             "composition": composition,
             "series": None,
+            "time_unit": None,
+            "units": None,
         }, {}
-    source = tuple(getattr(series, "_aquakin_source", ()) or ())
+    source = tuple(getattr(added, "_aquakin_source", ()) or ())
     if source[:1] == ("file",):
         path = Path(source[1])
         if _file_digest(path) != source[2]:
@@ -741,6 +764,10 @@ def _influent_entry(name, series, refs) -> tuple[dict, dict]:
         "T": None,
         "composition": {},
         "series": str(source[1]) if files else None,
+        # The file as it stands is on its own clock; a series in memory is
+        # written on the plant's.
+        "time_unit": own_clock if files else None,
+        "units": None,
     }, files
 
 
@@ -824,8 +851,8 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
     files: dict[str, str] = {}
 
     units: dict[str, dict] = {}
-    for name, series in plant.influents.items():
-        units[name], f = _influent_entry(name, series, refs)
+    for name, series in plant._influents_added.items():
+        units[name], f = _influent_entry(name, series, plant.time_unit, refs)
         files.update(f)
     for name in plant._insertion_order:
         if name in derived:

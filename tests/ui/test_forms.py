@@ -213,6 +213,52 @@ def test_units_on_the_plants_clock_follow_it(ui_catalog):
     assert named[("dosing", "flow")] == "m³/d" and named[("pi_controller", "Ti")] == "d"
 
 
+@pytest.mark.parametrize(
+    ("own", "Q", "label", "per_hour"),
+    [
+        ({}, 100.0, "m³/h", 100.0),
+        ({"time_unit": "d"}, 100.0, "m³/d", 100.0 / 24),
+        # A declared unit of Q is the unit, whatever the clock.
+        ({"units": {"Q": "m3/d"}}, 2400.0, "m³/d", 100.0),
+        ({"time_unit": "min", "units": {"Q": "m3/d"}}, 2400.0, "m³/d", 100.0),
+        # A declared unit of t is the feed's clock, so Q is per minute.
+        ({"units": {"t": "min"}}, 1.0, "m³/min", 60.0),
+        ({"units": {"t": "min"}}, "1 + 0*t", "m³/min", 60.0),
+        ({"units": {"Q": "m^3/s"}}, "1 + 0*t", "m³/s", 3600.0),
+    ],
+)
+def test_an_influents_flow_is_labelled_in_the_unit_the_spec_reads_it_in(
+    ui_catalog, own, Q, label, per_hour
+):
+    """On an hourly plant the form labels Q per the plant's clock, per the
+    influent's own clock, or in its declared unit, and the plant aquakin builds
+    from the same spec reads the number typed into that field in exactly that
+    unit."""
+    doc = Flowsheet(ui_catalog, "hourly")
+    doc.meta["options"] = {"time_unit": "h"}
+    feed = doc.add("influent", {"x": 0, "y": 0}, {"model": "asm1", "Q": Q, **own})
+    tank = doc.add(
+        "cstr",
+        {"x": 1, "y": 0},
+        {"model": "asm1", "volume": 1000.0, "conditions": {"T": 293.15}},
+    )
+    doc.connect(feed, "out", tank, doc.ports(tank)[0][0])
+    assert _rows(doc, feed)["Q"]["suffix"] == label
+    plant = Plant.from_spec(doc.to_spec())
+    # The plant's flows are per its own clock, hours.
+    assert float(plant.influents[feed].at(0.0).Q) == pytest.approx(per_hour, rel=1e-12)
+
+
+def test_an_influents_units_read_back_from_their_field(ui_catalog):
+    doc = Flowsheet(ui_catalog, "units")
+    feed = doc.add("influent", {"x": 0, "y": 0}, {"model": "asm1", "Q": "100 + t"})
+    doc.apply(feed, {**doc.units[feed].settings, "units": {"Q": "m3/h", "T": "degC"}}, None)
+    rows = forms.rows_for(doc, feed, _info)
+    assert {r["key"]: r for r in rows}["units"]["value"] == "Q: m3/h, T: degC"
+    _, settings = forms.read_rows(doc, feed, rows)
+    assert settings["units"] == {"Q": "m3/h", "T": "degC"}
+
+
 def test_a_scheduled_value_keeps_a_number_a_number_and_an_expression_text():
     """An influent's Q, T and composition may each be a number or an expression
     of time. A number has to stay a number, so a constant feed is written to the
