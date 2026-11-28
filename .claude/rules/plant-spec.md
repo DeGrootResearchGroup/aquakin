@@ -56,7 +56,8 @@ builds an `InfluentExpression` when **any** value is an expression and otherwise
 the sampled constant series exactly as before, so every existing spec reads back
 bit-identically. `spec._influent_entry` writes a pattern straight back as its own
 settings (no `data/` table). **A spec influent's `t` and `Q` are on the plant's
-clock unless its own `time_unit` says otherwise**: `catalog._influent` reads
+clock unless its own `units["t"]`, then `time_unit`, says otherwise** (the
+precedence `InfluentExpression` uses): `catalog._influent` reads
 them so (`declare_clock`, never converting) and `_influent_entry` writes the
 as-added feed (`plant._influents_added`, which keeps a table's file) for that
 reading, with `time_unit` / `units` whenever the feed was written on another clock,

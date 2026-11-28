@@ -57,7 +57,6 @@ from aquakin.plant.separators import IdealThickener
 from aquakin.plant.settling import InterfaceSettling, LayeredSettling
 from aquakin.plant.storage import StorageTank
 from aquakin.plant.takacs import TakacsClarifier
-from aquakin.utils.units import check_time_unit
 
 __all__ = [
     "CATEGORIES",
@@ -816,7 +815,8 @@ def _influent_kind() -> UnitKind:
                 help=(
                     "The clock the feed's t and Q are written on when it is not the "
                     "plant's: 'd' for a feed written per day on a plant running on hours. "
-                    "Unset, they are on the plant's clock."
+                    "Unset, they are on the plant's clock; a unit given for t in units "
+                    "sets it too, and wins."
                 ),
             ),
             Setting(
@@ -1411,10 +1411,10 @@ def _influent(args: dict, base_dir, clock: str | None):
 
     from aquakin.plant.influent import InfluentSeries, declare_clock, read_influent_table
 
-    time_unit = args.get("time_unit") or clock
-    if time_unit is not None:
-        check_time_unit(time_unit, "an influent's time_unit")
     units = args.get("units")
+    # The precedence InfluentExpression gives its own clock: a declared unit of
+    # t, then time_unit, then (here) the plant's clock.
+    time_unit = (units or {}).get("t") or args.get("time_unit") or clock
     if args.get("series") is not None:
         if args.get("T") is not None or args.get("composition") or units:
             raise ValueError(

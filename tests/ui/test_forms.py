@@ -214,25 +214,34 @@ def test_units_on_the_plants_clock_follow_it(ui_catalog):
 
 
 @pytest.mark.parametrize(
-    ("own_clock", "label", "per_hour"),
-    [(None, "m³/h", 100.0), ("d", "m³/d", 100.0 / 24)],
+    ("own", "Q", "label", "per_hour"),
+    [
+        ({}, 100.0, "m³/h", 100.0),
+        ({"time_unit": "d"}, 100.0, "m³/d", 100.0 / 24),
+        # A declared unit of Q is the unit, whatever the clock.
+        ({"units": {"Q": "m3/d"}}, 2400.0, "m³/d", 100.0),
+        ({"time_unit": "min", "units": {"Q": "m3/d"}}, 2400.0, "m³/d", 100.0),
+        # A declared unit of t is the feed's clock, so Q is per minute.
+        ({"units": {"t": "min"}}, 1.0, "m³/min", 60.0),
+        ({"units": {"t": "min"}}, "1 + 0*t", "m³/min", 60.0),
+        ({"units": {"Q": "m^3/s"}}, "1 + 0*t", "m³/s", 3600.0),
+    ],
 )
 def test_an_influents_flow_is_labelled_in_the_unit_the_spec_reads_it_in(
-    ui_catalog, own_clock, label, per_hour
+    ui_catalog, own, Q, label, per_hour
 ):
-    """On an hourly plant the form labels Q per the plant's clock, or per the
-    influent's own time_unit, and the plant aquakin builds from the same spec
-    reads the 100 typed into that field in exactly that unit."""
+    """On an hourly plant the form labels Q per the plant's clock, per the
+    influent's own clock, or in its declared unit, and the plant aquakin builds
+    from the same spec reads the number typed into that field in exactly that
+    unit."""
     doc = Flowsheet(ui_catalog, "hourly")
     doc.meta["options"] = {"time_unit": "h"}
-    feed = doc.add("influent", {"x": 0, "y": 0}, {"model": "asm1", "Q": 100.0})
+    feed = doc.add("influent", {"x": 0, "y": 0}, {"model": "asm1", "Q": Q, **own})
     tank = doc.add(
         "cstr",
         {"x": 1, "y": 0},
         {"model": "asm1", "volume": 1000.0, "conditions": {"T": 293.15}},
     )
-    if own_clock:
-        doc.apply(feed, {**doc.units[feed].settings, "time_unit": own_clock}, None)
     doc.connect(feed, "out", tank, doc.ports(tank)[0][0])
     assert _rows(doc, feed)["Q"]["suffix"] == label
     plant = Plant.from_spec(doc.to_spec())
