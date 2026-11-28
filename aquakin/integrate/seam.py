@@ -22,7 +22,7 @@ from aquakin.integrate._solution import _HasNamedSpecies
 from aquakin.integrate._solver import _coerce_atol, _run_diffeqsolve
 from aquakin.integrate.biofilm import _default_soluble_mask
 from aquakin.integrate.calibration.coords import _free_ic_fields, _resolve_ic_coords
-from aquakin.integrate.calibration.driver import _check_start_args, _run_fit
+from aquakin.integrate.calibration.driver import _check_start_args, _fit_ad_selectors, _run_fit
 from aquakin.integrate.calibration.loss import (
     _build_loss,
     _build_residual,
@@ -91,6 +91,7 @@ __all__ = [
     "_data_mean_square",
     "_default_soluble_mask",
     "_dgsm_aggregate",
+    "_fit_ad_selectors",
     "_free_ic_fields",
     "_guarded",
     "_is_multi_dataset",

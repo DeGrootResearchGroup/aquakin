@@ -1100,3 +1100,91 @@ def test_progress_reports_each_evaluation_and_cancel_stops_the_fit(decay_plant):
 
     with pytest.raises(aquakin.Cancelled):
         plant.calibrate(obs_B, t_obs, [PARAM], progress=stop_at_third, **kw)
+
+
+# --- The differentiation settings reach the plant fit ----------------------
+
+
+def test_plant_calibrate_honours_diff_mode_and_check_finite(decay_plant, monkeypatch):
+    """``diff.mode`` and ``diff.check_finite`` reach the fit configuration, as
+    for ``aquakin.calibrate``; ``check_finite=False`` given either way turns
+    the start-gradient check off. The objective build is stubbed, so nothing
+    solves."""
+    import aquakin.plant.calibrate as plant_cal
+
+    net, plant = decay_plant
+    seen = {}
+
+    def _stub(problem, fm, cfg):
+        seen["cfg"] = cfg
+        raise _Stop
+
+    monkeypatch.setattr(plant_cal, "_build_objective", _stub)
+    forward = aquakin.DifferentiationConfig(mode="forward", method="through_solve")
+    cases = [
+        (dict(diff=forward), ("forward", True)),
+        (dict(diff=aquakin.DifferentiationConfig(check_finite=False)), ("reverse", False)),
+        (dict(check_finite=False), ("reverse", False)),
+    ]
+    for kw, (mode, check) in cases:
+        with pytest.raises(_Stop):
+            plant.calibrate(**{k: v for k, v in _fit_args(plant, **kw).items() if k != "plant"})
+        assert (seen["cfg"].ad_mode, seen["cfg"].check_finite) == (mode, check), kw
+
+
+def test_plant_calibrate_refuses_forward_stable_with_the_fit_advice(decay_plant):
+    """Forward mode with the reverse-only stable adjoint is refused up front with
+    the advice ``aquakin.calibrate`` gives for a fit, not ``plant.solve``'s."""
+    net, plant = decay_plant
+    diff = aquakin.DifferentiationConfig(mode="forward", method="stable")
+    with pytest.raises(ValueError, match=r"the stable discrete adjoint is reverse-only\. Use"):
+        plant.calibrate(**{k: v for k, v in _fit_args(plant, diff=diff).items() if k != "plant"})
+
+
+def test_plant_calibrate_forward_mode_jacobian_matches_fd(decay_plant, monkeypatch):
+    """``diff=DifferentiationConfig(mode="forward", method="through_solve")`` with
+    the Gauss-Newton optimizer forms the residual Jacobian by forward-mode AD
+    through the plant solve, and it equals a central finite difference of the
+    ``"mse"`` residual ``sqrt(2 / N) (B(k) - obs)`` in log k, from concrete
+    plant solves. The bundle is captured at the multistart runner, after the
+    start-gradient check has evaluated the Jacobian once. The step is 1e-4 in
+    log k; the stream is smooth in k, so the difference is good to far below
+    ``rtol=1e-5``."""
+    import aquakin.plant.calibrate as plant_cal
+
+    net, plant = decay_plant
+    base = plant.default_parameters()
+    gidx = plant.parameter_index(PARAM)
+    t_obs = jnp.linspace(1.0, 20.0, 5)
+    obs_B = _decay_stream(plant, base, t_obs)
+    seen = {}
+
+    def capture(cfg, bundle, theta0, opt_bounds, starts=None, **kw):
+        seen.update(bundle=bundle, theta0=theta0)
+        raise _Stop
+
+    monkeypatch.setattr(plant_cal, "_run_multistart", capture)
+    k0 = 0.5 * float(base[gidx])
+    with pytest.raises(_Stop):
+        plant.calibrate(
+            obs_B,
+            t_obs,
+            [PARAM],
+            target="tank",
+            observed_channels=["B"],
+            t_span=(0.0, 20.0),
+            params=base.at[gidx].set(k0),
+            transforms={PARAM: "positive_log"},
+            use_priors=False,
+            optimizer=OptimizerConfig(method="gauss_newton"),
+            diff=aquakin.DifferentiationConfig(mode="forward", method="through_solve"),
+        )
+    bundle = seen["bundle"]
+    assert bundle.use_forward_jac
+    h = 1e-4
+    up, down = (
+        np.asarray(_decay_stream(plant, base.at[gidx].set(k0 * np.exp(s)), t_obs))
+        for s in (h, -h)
+    )
+    fd = np.sqrt(2.0 / t_obs.size) * (up - down) / (2 * h)
+    np.testing.assert_allclose(np.asarray(bundle.jac_j(seen["theta0"]))[:, 0], fd, rtol=1e-5)

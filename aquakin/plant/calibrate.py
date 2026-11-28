@@ -63,6 +63,7 @@ from aquakin.integrate.seam import (
     _coerce_sigma,
     _convert_observations,
     _data_mean_square,
+    _fit_ad_selectors,
     _FitConfig,
     _free_ic_fields,
     _is_multi_dataset,
@@ -795,8 +796,14 @@ def calibrate_plant(
     integrator : IntegratorConfig, optional
         Plant integrator configuration passed to ``plant.solve``.
     diff : DifferentiationConfig, optional
-        How the gradient flows through ``plant.solve``. Default
-        ``mode='reverse', method='stable'`` -- the cap-free discrete adjoint.
+        How the gradient flows through ``plant.solve``, as for
+        :func:`aquakin.calibrate`. Default ``mode='reverse', method='stable'``
+        -- the cap-free discrete adjoint. ``mode='forward',
+        method='through_solve'`` with ``OptimizerConfig(method='gauss_newton')``
+        forms the residual Jacobian by forward-mode AD through the solve;
+        ``mode='forward', method='stable'`` is refused, the stable adjoint being
+        reverse-only. ``diff.check_finite=False``, like ``check_finite=False``,
+        turns off the check of the starting gradient.
     progress : callable, optional
         Called with a :class:`aquakin.Progress` at every objective evaluation;
         raise :class:`aquakin.Cancelled` from it to stop the fit (see
@@ -819,22 +826,22 @@ def calibrate_plant(
     if integrator is None:
         integrator = IntegratorConfig()
 
+    ad_mode, gradient = _fit_ad_selectors(diff)
     if not free_params:
         raise ValueError("free_params must be non-empty.")
     _check_sigma_arg(sigma, loss)
     _check_start_args(optimizer)
 
-    # Unpack the config objects into the internal knobs. The fit always takes a
-    # reverse-mode gradient through ``plant.solve``; ``diff`` picks the backend
-    # (the config owns the method -> backend decode), and the plant forward model
-    # manages that adjoint itself, so the reactor stable-adjoint fields stay unset.
-    diff.validated()
+    # Unpack the config objects into the internal knobs, as calibrate does. The
+    # plant forward model hands ``diff`` to ``plant.solve``, which manages the
+    # adjoint itself, so the reactor stable-adjoint fields stay unset. Either
+    # ``check_finite=False`` or ``diff.check_finite=False`` turns the check off.
     cfg = _FitConfig.from_configs(
         optimizer,
         laplace,
-        gradient=diff.gradient_backend(),
-        ad_mode="reverse",
-        check_finite=check_finite,
+        gradient=gradient,
+        ad_mode=ad_mode,
+        check_finite=check_finite and diff.check_finite,
         compiled_cache=_compiled_cache,
     )
     ic_species, ic_bounds, ic_prior_log_std = _free_ic_fields(free_ic)

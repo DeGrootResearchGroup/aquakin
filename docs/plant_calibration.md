@@ -156,8 +156,10 @@ bounds, initial pools and noise applies to a plant fit too:
   split of the total in `y0`.
 - With `loss="nll"`, `sigma` gives one noise level per observed column, in
   column order, and `sigma="estimate"` estimates the noise level of each.
-- `observation_units={"SNH": "mg/L"}` declares channels measured in other
-  units, converted to each stream's model units as for a reactor fit.
+- `observation_units={"SNH": "mg/L", "Q": "m3/h"}` declares channels measured
+  in other units, converted as for a reactor fit. A species is in its model's
+  unit, `Q` in m³ per the plant's time unit, `T` in K, `COD`, `TKN`, `NOx`,
+  `TN` and `TP` in g/m³, and a measure in the one unit its terms share.
 
 ## Progress and cancelling
 

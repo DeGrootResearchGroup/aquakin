@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.integrate._config import FORWARD_THROUGH_SOLVE_DIFF, STABLE_REVERSE_DIFF
 from aquakin.integrate.calibration.coords import _ic_theta_from_pools
 from aquakin.integrate.calibration.criteria import _fit_statistics
 from aquakin.integrate.calibration.laplace import (
@@ -28,9 +29,46 @@ from aquakin.integrate.calibration.problem import _noise_estimate
 from aquakin.integrate.calibration.result import CalibrationResult, _FitRecord
 
 if TYPE_CHECKING:
+    from aquakin.integrate._config import DifferentiationConfig
     from aquakin.integrate.calibration.config import OptimizerConfig
     from aquakin.integrate.calibration.objective import _FitConfig
     from aquakin.integrate.calibration.problem import _CalibrationProblem
+
+
+def _fit_ad_selectors(diff: DifferentiationConfig) -> tuple[str, str]:
+    """The fit's AD direction and reverse backend from a :class:`DifferentiationConfig`.
+
+    Shared by :func:`calibrate` and :meth:`Plant.calibrate`, so a fit refuses
+    the same settings with the same advice whatever it fits.
+
+    Parameters
+    ----------
+    diff : DifferentiationConfig
+        The fit's differentiation settings.
+
+    Returns
+    -------
+    tuple of (str, str)
+        ``(ad_mode, gradient)``: ``diff.mode`` and the backend
+        ``diff.gradient_backend()`` names.
+
+    Raises
+    ------
+    ValueError
+        If ``diff`` is malformed, or asks for forward mode with the stable
+        adjoint, which is reverse-only.
+    """
+    diff.validated()
+    gradient = diff.gradient_backend()
+    if diff.mode == "forward" and gradient == "stable_adjoint":
+        raise ValueError(
+            "diff=DifferentiationConfig(mode='forward', method='stable') is "
+            "incompatible: the stable discrete adjoint is reverse-only. Use "
+            f"{FORWARD_THROUGH_SOLVE_DIFF} (forward-mode through the solve, with "
+            "optimizer=aquakin.OptimizerConfig(method='gauss_newton')) or "
+            f"{STABLE_REVERSE_DIFF} (cap-free reverse-mode)."
+        )
+    return diff.mode, gradient
 
 
 def _check_start_args(optimizer: OptimizerConfig) -> None:
