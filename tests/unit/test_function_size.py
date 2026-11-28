@@ -57,7 +57,7 @@ RECORDED_LINES = {
     "aquakin/plant/dynamic_solve.py::solve": 178,
     "aquakin/plant/ifas.py::IFASUnit.__post_init__": 110,
     "aquakin/plant/interfaces.py::ASM1toADM1.translate": 127,
-    "aquakin/plant/plant.py::Plant.__init__": 128,
+    "aquakin/plant/plant.py::Plant.__init__": 120,
     "aquakin/plant/sensitivity.py::solve_sensitivity": 104,
     "aquakin/plant/sensitivity.py::steady_state_dgsm": 132,
     "aquakin/plant/steady_solve.py::steady_state": 183,

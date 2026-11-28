@@ -92,6 +92,34 @@ def unit_in(help_text: str, clock: str = "d") -> str:
     return ""
 
 
+def _written(unit: str) -> str:
+    """A declared unit as a label shows it: ``m3/h`` as ``m³/h``."""
+    return re.sub(r"m\^?([23])", lambda m: "m" + "²³"[int(m.group(1)) - 2], unit)
+
+
+def _clock_of(doc: Flowsheet, settings: dict) -> tuple[str, dict]:
+    """A unit's clock and the units it declares for its values.
+
+    A unit's times and flows are on the plant's clock, or on its own when it
+    has one (an influent written per day on an hourly plant): the declared unit
+    of ``t``, then its ``time_unit``, as aquakin reads them. A value whose unit
+    is declared is shown in that unit.
+    """
+    declared = settings.get("units")
+    declared = (
+        {k: v for k, v in declared.items() if isinstance(v, str)}
+        if isinstance(declared, dict)
+        else {}
+    )
+    clock = (
+        declared.get("t")
+        or settings.get("time_unit")
+        or (doc.meta.get("options") or {}).get("time_unit")
+        or "d"
+    )
+    return clock, declared
+
+
 def _placeholder(s: dict) -> str:
     if s["required"]:
         return "required"
@@ -151,16 +179,16 @@ def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
     ]
     current = doc.catalog.defaults(u.kind) | u.settings
     kind_settings = doc.catalog.settings(u.kind)
+    clock, declared = _clock_of(doc, u.settings)
     for s in kind_settings:
         if not applies(s.get("when"), current):
             continue  # a setting of another mode (an SBR's holding volume)
         key, value, t = s["name"], u.settings.get(s["name"]), s["type"]
         label = key + (" *" if s["required"] else "")
-        clock = (doc.meta.get("options") or {}).get("time_unit") or "d"
         common = {
             "hint": s["help"],
             "placeholder": _placeholder(s),
-            "suffix": unit_in(s["help"], clock),
+            "suffix": _written(declared[key]) if key in declared else unit_in(s["help"], clock),
         }
         if t == "model":
             rows.append(
@@ -509,6 +537,8 @@ def _parse(s: dict, text):
         return _mapping(text, _scheduled)
     if t in ("port_map", "species_values", "number_map"):
         return _mapping(text, _number)
+    if t == "units":
+        return _mapping(text, str)
     return text
 
 
