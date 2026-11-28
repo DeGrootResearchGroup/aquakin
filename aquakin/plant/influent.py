@@ -31,7 +31,12 @@ import numpy as np
 
 from aquakin.core.time_expr import compile_time_expression
 from aquakin.plant.streams import Stream, make_scalars
-from aquakin.utils.units import CELSIUS_SPELLINGS, conversion_factor, parse_units
+from aquakin.utils.units import (
+    CELSIUS_SPELLINGS,
+    check_time_unit,
+    conversion_factor,
+    parse_units,
+)
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -311,9 +316,15 @@ class InfluentSeries:
         InfluentSeries
             A new series (same model, concentrations and temperature), or
             ``self``.
+
+        Raises
+        ------
+        ValueError
+            If ``time_unit`` is not a unit of time.
         """
         if time_unit is None:
             return self
+        check_time_unit(time_unit)
         units = dict(self.units or {})
         native = self.model.time_unit
         t_unit = units.get("t", native)
@@ -818,7 +829,8 @@ class InfluentExpression:
         rather than to stored data (a string cannot be scaled in place).
     time_unit : str, optional
         The clock the expressions are written on; the model's when ``None``.
-        ``units["t"]`` sets it too, and wins when both are given.
+        ``units["t"]`` sets it too, and wins when both are given. A value that
+        is not a unit of time raises ``ValueError``.
 
     See Also
     --------
@@ -847,6 +859,11 @@ class InfluentExpression:
                 f"composition names {unknown}, which are not species of model "
                 f"'{self.model.name}'.{hint}"
             )
+        # An unreadable clock would otherwise give no conversion factor, which
+        # reads as a scale of 1.
+        for what in ("time_unit", "clock"):
+            if getattr(self, what) is not None:
+                check_time_unit(getattr(self, what), what)
         self._check_units()
         # Read every expression now, so a typo is a load-time error naming the
         # field rather than a failure inside the first solve.
@@ -969,6 +986,67 @@ class InfluentExpression:
             model=self.model,
             scalars=make_scalars(T=T),
         )
+
+
+def written_clock(feed: InfluentSeries | InfluentExpression) -> str | None:
+    """The clock a feed's own times and flows are written on.
+
+    An :class:`InfluentExpression`'s expressions are written on its
+    ``units["t"]``, else its ``time_unit``, else its model's; an
+    :class:`InfluentSeries`' samples on its declared ``units["t"]``, else its
+    model's time unit. A flowsheet spec records this clock when it is not the
+    plant's.
+
+    Parameters
+    ----------
+    feed : InfluentSeries or InfluentExpression
+        The influent.
+
+    Returns
+    -------
+    str or None
+        The time unit, or ``None`` when neither the feed nor its model has one.
+    """
+    if isinstance(feed, InfluentExpression):
+        return feed._expression_clock
+    return (feed.units or {}).get("t") or feed.model.time_unit
+
+
+def declare_clock(series: InfluentSeries, time_unit: str | None) -> InfluentSeries:
+    """Mark ``series``' times and flows as written on ``time_unit``.
+
+    Nothing is converted: the stored ``t`` and ``Q`` are taken to be per
+    ``time_unit`` as they stand, and :meth:`InfluentSeries.in_time_unit`
+    converts them to the plant's clock. A time or flow unit the series already
+    declares is left as it is. The series is changed in place and returned, so
+    what a reader recorded on it (the file :func:`read_influent_table` read)
+    is kept.
+
+    Parameters
+    ----------
+    series : InfluentSeries
+        The influent, as just read.
+    time_unit : str or None
+        The clock its values are written on; ``None`` or the model's own time
+        unit leaves the series as it is.
+
+    Returns
+    -------
+    InfluentSeries
+        ``series``.
+
+    Raises
+    ------
+    ValueError
+        If ``time_unit`` is not a unit of time.
+    """
+    if time_unit is None:
+        return series
+    check_time_unit(time_unit)
+    if time_unit == series.model.time_unit:
+        return series
+    series.units = {"t": time_unit, "Q": f"m3/{time_unit}"} | dict(series.units or {})
+    return series
 
 
 def _varies_in_time(series: InfluentSeries) -> bool:

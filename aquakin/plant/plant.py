@@ -84,7 +84,7 @@ from aquakin.plant.units_check import (
     check_plant_units,
     time_unit_errors,
 )
-from aquakin.utils.units import conversion_factor, units_match
+from aquakin.utils.units import check_time_unit, units_match
 
 # Reserved key under which :meth:`Plant._split_state` exposes the appended
 # temperature-state block in the per-unit state map (not a real unit, so it is
@@ -232,15 +232,7 @@ class Plant:
     ) -> None:
         self.name = name
         if time_unit is not None:
-            try:
-                to_days = conversion_factor(time_unit, "d")
-            except ValueError:
-                to_days = None
-            if to_days is None:
-                raise ValueError(
-                    f"time_unit must be a unit of time such as 'd', 'h', 'min' or "
-                    f"'s'; got {time_unit!r}."
-                )
+            check_time_unit(time_unit)
         # The declared clock; ``None`` takes the models' common time unit
         # (deprecated, see _resolve_time_unit).
         self._declared_time_unit: str | None = time_unit
