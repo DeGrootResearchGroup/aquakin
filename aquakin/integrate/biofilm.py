@@ -111,9 +111,9 @@ class BiofilmSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSoluti
     residual : float or None
         From :meth:`BiofilmReactor.steady_state`: the final scaled residual
         ``max_i |f_i| / max(|y_i|, 1)``. ``None`` for a time integration.
-
-    Under an outer ``jit`` / ``grad`` trace the three diagnostics are traced
-    values, as for :meth:`aquakin.Plant.steady_state`.
+        Under an outer ``jit`` / ``grad`` trace, ``converged``, ``iterations``
+        and ``residual`` are traced values, as for
+        :meth:`aquakin.Plant.steady_state`.
     """
 
     t: jnp.ndarray
