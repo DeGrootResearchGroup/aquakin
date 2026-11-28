@@ -192,6 +192,26 @@ def test_a_unit_measuring_another_quantity_is_refused(model):
         InfluentExpression(model, Q=1.0, units={"Q": "kg/d"})
 
 
+@pytest.mark.parametrize("bad", ["hours", "kg"])
+def test_a_clock_that_is_not_a_time_is_refused_at_every_entry(model, bad):
+    """An unreadable clock gives no conversion factor, which used to act as a
+    scale of 1 without a word; each way a feed is given a clock refuses it."""
+    from aquakin.plant.influent import InfluentSeries, declare_clock
+
+    message = "must be a unit of time such as 'd', 'h', 'min' or 's'"
+    with pytest.raises(ValueError, match=f"time_unit {message}; got '{bad}'"):
+        InfluentExpression(model, Q="100 + t", time_unit=bad)
+    with pytest.raises(ValueError, match=f"clock {message}; got '{bad}'"):
+        InfluentExpression(model, Q="100 + t").in_time_unit(bad)
+    series = InfluentSeries.constant(model, Q=2400.0)
+    with pytest.raises(ValueError, match=f"time_unit {message}; got '{bad}'"):
+        series.in_time_unit(bad)
+    with pytest.raises(ValueError, match=f"time_unit {message}; got '{bad}'"):
+        declare_clock(series, bad)
+    # A readable clock still converts: 2400 m³/d is 100 m³/h.
+    assert float(series.in_time_unit("h").Q[0]) == pytest.approx(100.0, rel=1e-12)
+
+
 # ---------------------------------------------------------------------------
 # Through a flowsheet spec
 # ---------------------------------------------------------------------------

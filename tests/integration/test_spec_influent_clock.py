@@ -180,7 +180,7 @@ def test_a_day_clock_spec_reads_exactly_as_before(asm1):
 @pytest.mark.parametrize(
     ("settings", "message"),
     [
-        ({"Q": 1.0, "time_unit": "hours"}, "an influent's time_unit must be a unit of time"),
+        ({"Q": 1.0, "time_unit": "hours"}, "time_unit must be a unit of time"),
         ({"series": "feed.csv", "units": {"Q": "m3/h"}}, "set none of them, nor units"),
         ({"Q": 1.0, "units": {"Q": 3}}, r"'units.Q' must be a unit \(text\)"),
     ],

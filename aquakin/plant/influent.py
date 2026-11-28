@@ -31,7 +31,12 @@ import numpy as np
 
 from aquakin.core.time_expr import compile_time_expression
 from aquakin.plant.streams import Stream, make_scalars
-from aquakin.utils.units import CELSIUS_SPELLINGS, conversion_factor, parse_units
+from aquakin.utils.units import (
+    CELSIUS_SPELLINGS,
+    check_time_unit,
+    conversion_factor,
+    parse_units,
+)
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -311,9 +316,15 @@ class InfluentSeries:
         InfluentSeries
             A new series (same model, concentrations and temperature), or
             ``self``.
+
+        Raises
+        ------
+        ValueError
+            If ``time_unit`` is not a unit of time.
         """
         if time_unit is None:
             return self
+        check_time_unit(time_unit)
         units = dict(self.units or {})
         native = self.model.time_unit
         t_unit = units.get("t", native)
@@ -818,7 +829,8 @@ class InfluentExpression:
         rather than to stored data (a string cannot be scaled in place).
     time_unit : str, optional
         The clock the expressions are written on; the model's when ``None``.
-        ``units["t"]`` sets it too, and wins when both are given.
+        ``units["t"]`` sets it too, and wins when both are given. A value that
+        is not a unit of time raises ``ValueError``.
 
     See Also
     --------
@@ -847,6 +859,11 @@ class InfluentExpression:
                 f"composition names {unknown}, which are not species of model "
                 f"'{self.model.name}'.{hint}"
             )
+        # An unreadable clock would otherwise give no conversion factor, which
+        # reads as a scale of 1.
+        for what in ("time_unit", "clock"):
+            if getattr(self, what) is not None:
+                check_time_unit(getattr(self, what), what)
         self._check_units()
         # Read every expression now, so a typo is a load-time error naming the
         # field rather than a failure inside the first solve.
@@ -1017,8 +1034,16 @@ def declare_clock(series: InfluentSeries, time_unit: str | None) -> InfluentSeri
     -------
     InfluentSeries
         ``series``.
+
+    Raises
+    ------
+    ValueError
+        If ``time_unit`` is not a unit of time.
     """
-    if time_unit is None or time_unit == series.model.time_unit:
+    if time_unit is None:
+        return series
+    check_time_unit(time_unit)
+    if time_unit == series.model.time_unit:
         return series
     series.units = {"t": time_unit, "Q": f"m3/{time_unit}"} | dict(series.units or {})
     return series
