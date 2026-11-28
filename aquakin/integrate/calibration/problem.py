@@ -358,6 +358,17 @@ def _check_start_in_domain(free_params, transforms, p0_full, param_index) -> Non
             )
 
 
+def _resolve_transforms(model, free_params, transforms) -> list[str]:
+    """Each free parameter's transform: the explicit override, else the
+    model-declared one, else ``"none"``.
+
+    Shared by the reactor and plant fits and both Fisher informations. A
+    ``None`` or empty override counts as none given, so it falls back to the
+    model's declaration."""
+    transforms = dict(transforms or {})
+    return [transforms.get(n) or model.parameter_transforms.get(n, "none") for n in free_params]
+
+
 def _resolve_rate_params(model, free_params, transforms, initial_params):
     """``(transforms, p0_full, free_indices)`` for the free rate parameters.
 
@@ -368,13 +379,7 @@ def _resolve_rate_params(model, free_params, transforms, initial_params):
         if name not in model.param_index:
             raise KeyError(f"Unknown parameter '{name}'. Available: {model.parameters}")
 
-    transforms = dict(transforms or {})
-    resolved_transforms: list[str] = []
-    for name in free_params:
-        t = transforms.get(name)
-        if t is None:
-            t = model.parameter_transforms.get(name, "none")
-        resolved_transforms.append(t)
+    resolved_transforms = _resolve_transforms(model, free_params, transforms)
 
     # Initial params (physical space).
     p0_full = (
@@ -562,19 +567,24 @@ def _resolve_datasets(
     )
 
 
+def _active_priors(declared_priors, free_params, priors, use_declared) -> dict:
+    """The Gaussian priors ``{name: (mean, std)}`` of the free parameters: the
+    declared ones when ``use_declared``, each overridden by an explicit
+    ``priors`` entry. Shared by the fits and both Fisher informations."""
+    active: dict[str, tuple[float, float]] = {}
+    if use_declared:
+        active = {n: declared_priors[n] for n in free_params if n in declared_priors}
+    for name, ms in (priors or {}).items():
+        if name in free_params:
+            active[name] = (float(ms[0]), float(ms[1]))
+    return active
+
+
 def _resolve_priors(declared_priors, free_params, priors, use_priors):
     """``(active_priors, prior_mean, prior_std, prior_mask)`` over the free
-    parameters: the declared priors when ``use_priors``, each overridden by an
-    explicit ``priors`` entry."""
-    active_priors: dict[str, tuple[float, float]] = {}
-    if use_priors:
-        for name in free_params:
-            if name in declared_priors:
-                active_priors[name] = declared_priors[name]
-    if priors:
-        for name, ms in priors.items():
-            if name in free_params:
-                active_priors[name] = (float(ms[0]), float(ms[1]))
+    parameters: :func:`_active_priors`, with the explicit ``priors`` applied
+    whatever ``use_priors`` (which governs the declared ones)."""
+    active_priors = _active_priors(declared_priors, free_params, priors, use_priors)
     prior_mean = jnp.asarray([active_priors.get(n, (0.0, 1.0))[0] for n in free_params])
     prior_std = jnp.asarray([active_priors.get(n, (0.0, 1.0))[1] for n in free_params])
     prior_mask = jnp.asarray([1.0 if n in active_priors else 0.0 for n in free_params])

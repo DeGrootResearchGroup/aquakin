@@ -61,12 +61,12 @@ from aquakin.integrate.fisher import FisherInformation
 from aquakin.integrate.profile import ProfileResult
 from aquakin.integrate.seam import (
     _LARGER_IS_BETTER,
-    _active_priors,
     _check_criterion,
     _check_profile_args,
     _cold_starts,
     _criterion,
     _guarded,
+    _information_priors,
     _observation_noise,
     _point_optimizer,
     _profile_result,
@@ -463,7 +463,7 @@ class _PlantDesign:
         self.rate_transforms = _resolve_transforms(self.ns, free_params, transforms)
         self.free_idx = jnp.asarray([self.ns.param_index[n] for n in free_params], dtype=int)
         self.p0 = jnp.asarray(params) if params is not None else self.plants[0].default_parameters()
-        self.active_priors = _active_priors(self.ns, free_params, priors, use_priors)
+        self.active_priors = _information_priors(self.ns, free_params, priors, use_priors)
 
         self.runs = []
         for r in range(self.n_runs):

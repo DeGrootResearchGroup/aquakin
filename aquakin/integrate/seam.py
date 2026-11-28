@@ -47,6 +47,7 @@ from aquakin.integrate.calibration.problem import (
     _observation_record,
     _resolve_priors,
     _resolve_rate_bounds,
+    _resolve_transforms,
 )
 from aquakin.integrate.calibration.sampling import _check_sampling_result, _run_sampler
 from aquakin.integrate.discrete_adjoint import _autonomize
@@ -56,7 +57,7 @@ from aquakin.integrate.experiment_design import (
     _criterion,
     _subset_indices,
 )
-from aquakin.integrate.fisher import _active_priors, _observation_noise, _resolve_transforms
+from aquakin.integrate.fisher import _information_priors, _observation_noise
 from aquakin.integrate.global_sensitivity import _dgsm_aggregate
 from aquakin.integrate.profile import (
     _check_profile_args,
@@ -72,7 +73,6 @@ __all__ = [
     "_CalibrationProblem",
     "_FitConfig",
     "_HasNamedSpecies",
-    "_active_priors",
     "_array_digest",
     "_autonomize",
     "_build_loss",
@@ -96,6 +96,7 @@ __all__ = [
     "_fit_ad_selectors",
     "_free_ic_fields",
     "_guarded",
+    "_information_priors",
     "_is_multi_dataset",
     "_is_sigma_estimate",
     "_n_obs_per_output",
