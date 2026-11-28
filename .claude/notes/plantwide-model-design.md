@@ -58,8 +58,7 @@ against.
    or parameter depends on whether the unit is a digester. BNRM1 (Seco et al.,
    2004) is the published precedent. The UCT plant-wide model (Ikumi, 2011)
    instead runs only the activated-sludge processes in activated-sludge units
-   and only the digestion processes in the digester, and commercial models
-   switch some parameter values in digesters.
+   and only the digestion processes in the digester.
 
 ## Decisions made (owner, 2026-11-23)
 
@@ -352,8 +351,8 @@ kept equal by putting the organic-N difference in ammonium.
 - **Varga et al. (2018)**: separate PAOs (storing PHA only) and GAOs
   (glycogen only), extending Barker-Dold; ORP estimated from DO, NOx and
   methane switches GAO storage off and PAO fermentation on at low ORP; no
-  acetate / propionate distinction; equations only in a commercial
-  simulator's file. A different family from López-Vázquez, not used.
+  acetate / propionate distinction. A different family from López-Vázquez,
+  not used.
 - **Ribes et al. (2002)**, primary-settler fermentation at 20 C, fits a
   separate acidogen group (`X_ACID`) in activated sludge: growth 2.14 1/d,
   half-saturation 15 g COD/m3 on fermentable substrate, yield 0.15, decay
@@ -388,12 +387,6 @@ ASM2d's 5.1, PAOs 522 against 784 g COD/m3.
   Hauduc et al. (2013) review seven models: "fermentation is a growth process
   under anaerobic conditions for OHOs", and anaerobic growth "may not be
   neglected" for large anaerobic zones.
-- The commercial plant-wide model the owner supplied (the Varga et al. 2018
-  lineage) has OHOs ferment by anaerobic growth (0.3 1/d, yield 0.1,
-  half-saturation 5 g/m3 in activated sludge and 350 in digesters, chosen by
-  unit type), hydrogen yield switching from 0.35 to 0.10 as VFA rises past
-  50 g/m3, OHO decay 0.62 1/d aerobic, x0.5 anoxic, x0.25 anaerobic; and
-  PAOs ferment too, switched by ORP (Tetrasphaera-type).
 - BNRM1 (Seco et al., 2004) is the one with separate acidogens in activated
   sludge: fermentation inhibited by O2 only (it runs in anoxic zones),
   lysis unswitched; and in practice the acidogens are seeded with the influent
