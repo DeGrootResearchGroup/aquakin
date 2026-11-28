@@ -8,8 +8,8 @@ pin the integrator against closed forms and the independent ``diffrax``
 augmented solve, check that the Jacobian only steers the iterations and that the
 sensitivity error is controlled, pin the step-size controller's contraction-rate
 growth cap, and check the plant wiring: both correctors against a closed-form
-plant sensitivity, and the compiled-solve cache (a second call does not
-retrace).
+plant sensitivity, the compiled-solve cache (a second call does not
+retrace), the default ``atol``, and ``dynamic_sensitivity``'s ``dtmax`` advice.
 """
 
 import jax
@@ -627,3 +627,52 @@ def test_plant_sensitivity_returns_step_counts(cstr_plant):
         base, ["simple_decay.A_to_B.k"], corrector="simultaneous", **kw
     )
     assert none is None
+
+
+class _Stop(Exception):
+    """Raised by a stub to end a call once it has recorded its input."""
+
+
+def test_plant_sensitivity_default_atol_is_the_solve_default(cstr_plant, monkeypatch):
+    """With ``atol`` omitted, the sensitivity solve uses the per-component
+    floor ``Plant.solve`` uses: ``1e-6 * max(|y0_i|, |initial_i|)``. From
+    ``y0 = [0, 5]`` on the tank (initial state ``[1, 0]``) that is
+    ``[1e-6, 5e-6]``; a floor from ``y0`` alone would give ``5e-12`` for A."""
+    seen = []
+
+    def recording(t0, y0, params, rtol, atol):
+        seen.append(np.asarray(atol))
+        raise _Stop("input recorded")
+
+    monkeypatch.setattr(cstr_plant._colored, "forward_root_finder", recording)
+    y0 = jnp.asarray([0.0, 5.0])
+    with pytest.raises(_Stop, match="input recorded"):
+        cstr_plant.solve_sensitivity(
+            cstr_plant.default_parameters(), ["simple_decay.A_to_B.k"], t_span=(0.0, 1.0), y0=y0
+        )
+    np.testing.assert_allclose(seen[0], [1e-6, 5e-6], rtol=1e-12)
+    np.testing.assert_allclose(cstr_plant._default_atol(y0), [1e-6, 5e-6], rtol=1e-12)
+
+
+def test_dynamic_sensitivity_reverse_dtmax_error_advice_works(cstr_plant):
+    """Reverse mode refuses ``dtmax`` with advice in ``dynamic_sensitivity``'s
+    own arguments; both remedies it names (drop ``dtmax``, or keep it with
+    ``mode='forward'``) give the closed-form ``dA/dk`` at ``t = 5``. About
+    14 s: each remedy compiles its own solve (the stable adjoint, the forward
+    sensitivity) on the smallest plant there is."""
+    base = cstr_plant.default_parameters()
+    kw = dict(
+        output_fn=lambda sol: sol.C_named("tank", "A")[-1],
+        t_span=(0.0, 5.0),
+        y0=_Y0,
+        wrt=["simple_decay.A_to_B.k"],
+        rtol=1e-8,
+    )
+    with pytest.raises(ValueError, match=r"Drop dtmax=, or pass mode='forward'"):
+        cstr_plant.dynamic_sensitivity(base, mode="reverse", dtmax=0.5, **kw)
+    expected = float(jax.grad(_cstr_A)(jnp.array([0.1, 1.0, 1.0]), 5.0)[0])
+    reverse = cstr_plant.dynamic_sensitivity(base, mode="reverse", **kw)
+    forward = cstr_plant.dynamic_sensitivity(base, mode="forward", dtmax=0.5, **kw)
+    # Adaptive solves at rtol 1e-8: agreement to a few decades above it.
+    assert float(reverse[0, 0]) == pytest.approx(expected, rel=1e-5, abs=0)
+    assert float(forward[0, 0]) == pytest.approx(expected, rel=1e-5, abs=0)
