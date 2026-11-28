@@ -97,6 +97,29 @@ def _written(unit: str) -> str:
     return re.sub(r"m\^?([23])", lambda m: "m" + "²³"[int(m.group(1)) - 2], unit)
 
 
+def _clock_of(doc: Flowsheet, settings: dict) -> tuple[str, dict]:
+    """A unit's clock and the units it declares for its values.
+
+    A unit's times and flows are on the plant's clock, or on its own when it
+    has one (an influent written per day on an hourly plant): the declared unit
+    of ``t``, then its ``time_unit``, as aquakin reads them. A value whose unit
+    is declared is shown in that unit.
+    """
+    declared = settings.get("units")
+    declared = (
+        {k: v for k, v in declared.items() if isinstance(v, str)}
+        if isinstance(declared, dict)
+        else {}
+    )
+    clock = (
+        declared.get("t")
+        or settings.get("time_unit")
+        or (doc.meta.get("options") or {}).get("time_unit")
+        or "d"
+    )
+    return clock, declared
+
+
 def _placeholder(s: dict) -> str:
     if s["required"]:
         return "required"
@@ -156,18 +179,7 @@ def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
     ]
     current = doc.catalog.defaults(u.kind) | u.settings
     kind_settings = doc.catalog.settings(u.kind)
-    # A unit's times and flows are on the plant's clock, or on its own clock
-    # when it has one (an influent written per day on an hourly plant): the
-    # declared unit of t, then its time_unit, as aquakin reads them. A value
-    # whose unit is declared is shown in that unit.
-    declared = u.settings.get("units")
-    declared = declared if isinstance(declared, dict) else {}
-    clock = (
-        declared.get("t")
-        or u.settings.get("time_unit")
-        or (doc.meta.get("options") or {}).get("time_unit")
-        or "d"
-    )
+    clock, declared = _clock_of(doc, u.settings)
     for s in kind_settings:
         if not applies(s.get("when"), current):
             continue  # a setting of another mode (an SBR's holding volume)
@@ -176,9 +188,7 @@ def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
         common = {
             "hint": s["help"],
             "placeholder": _placeholder(s),
-            "suffix": _written(declared[key])
-            if isinstance(declared.get(key), str)
-            else unit_in(s["help"], clock),
+            "suffix": _written(declared[key]) if key in declared else unit_in(s["help"], clock),
         }
         if t == "model":
             rows.append(
