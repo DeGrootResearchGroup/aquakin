@@ -231,9 +231,9 @@ def _plant_observations_seen(plant, monkeypatch, observations, channels, units):
 
     def _stub(plant, observations, t_obs, free_params, **kw):
         seen["observations"] = observations
-        raise _Stop
+        raise _Stop("observations captured")
 
-    with monkeypatch.context() as m, pytest.raises(_Stop):
+    with monkeypatch.context() as m, pytest.raises(_Stop, match="observations captured"):
         m.setattr(plant_cal, "_resolve_plant_problem", _stub)
         plant.calibrate(
             observations,
