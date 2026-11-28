@@ -151,12 +151,14 @@ def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
     ]
     current = doc.catalog.defaults(u.kind) | u.settings
     kind_settings = doc.catalog.settings(u.kind)
+    # A unit's times and flows are on the plant's clock, or on its own
+    # ``time_unit`` when it has one (an influent written per day on an hourly plant).
+    clock = u.settings.get("time_unit") or (doc.meta.get("options") or {}).get("time_unit") or "d"
     for s in kind_settings:
         if not applies(s.get("when"), current):
             continue  # a setting of another mode (an SBR's holding volume)
         key, value, t = s["name"], u.settings.get(s["name"]), s["type"]
         label = key + (" *" if s["required"] else "")
-        clock = (doc.meta.get("options") or {}).get("time_unit") or "d"
         common = {
             "hint": s["help"],
             "placeholder": _placeholder(s),
@@ -509,6 +511,8 @@ def _parse(s: dict, text):
         return _mapping(text, _scheduled)
     if t in ("port_map", "species_values", "number_map"):
         return _mapping(text, _number)
+    if t == "units":
+        return _mapping(text, str)
     return text
 
 

@@ -124,7 +124,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
         }
     ),
     # A plant built from a spec shares its compiled solves under its fingerprint.
-    "plant/spec.py": frozenset({"_insertion_order", "_solve_cache"}),
+    "plant/spec.py": frozenset({"_influents_added", "_insertion_order", "_solve_cache"}),
     "plant/temperature.py": frozenset({"_temperature_units", "_temperature_volumes"}),
     "study/study.py": frozenset({"_parse_endpoint"}),
 }

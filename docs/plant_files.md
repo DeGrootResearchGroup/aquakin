@@ -56,6 +56,19 @@ A time-varying influent is kept as a table file beside the flowsheet (columns
 `to_spec(path)` writes it to `data/<influent>.csv` unless it was already read
 from a table inside the flowsheet's folder.
 
+An influent's times and flows are on the plant's clock (`options: time_unit`),
+like every other setting: on a plant running on hours, `Q: 100` is 100 m³/h and
+the `t` of an expression or a table is in hours. An influent written on another
+clock says so with its own `time_unit`, and one whose values are in other units
+lists them under `units` (`{Q: m3/h, T: degC, SNH: mg/L}`; not for a table,
+whose columns are in the model's units). `to_spec` writes both whenever it needs
+them, so a feed read from a table of daily data, or a pattern written per day,
+keeps its meaning on an hourly plant:
+
+```yaml
+  feed: {kind: influent, model: asm1, series: data/feed.csv, time_unit: d}
+```
+
 An SBR's phases are a list with one mapping per phase, in `SBRPhase`'s own
 field names, and its settling model a mapping that names its `kind`
 (`interface` for `InterfaceSettling`, `layered` for `LayeredSettling`) and that

@@ -971,6 +971,59 @@ class InfluentExpression:
         )
 
 
+def written_clock(feed: InfluentSeries | InfluentExpression) -> str | None:
+    """The clock a feed's own times and flows are written on.
+
+    An :class:`InfluentExpression`'s expressions are written on its
+    ``units["t"]``, else its ``time_unit``, else its model's; an
+    :class:`InfluentSeries`' samples on its declared ``units["t"]``, else its
+    model's time unit. A flowsheet spec records this clock when it is not the
+    plant's.
+
+    Parameters
+    ----------
+    feed : InfluentSeries or InfluentExpression
+        The influent.
+
+    Returns
+    -------
+    str or None
+        The time unit, or ``None`` when neither the feed nor its model has one.
+    """
+    if isinstance(feed, InfluentExpression):
+        return feed._expression_clock
+    return (feed.units or {}).get("t") or feed.model.time_unit
+
+
+def declare_clock(series: InfluentSeries, time_unit: str | None) -> InfluentSeries:
+    """Mark ``series``' times and flows as written on ``time_unit``.
+
+    Nothing is converted: the stored ``t`` and ``Q`` are taken to be per
+    ``time_unit`` as they stand, and :meth:`InfluentSeries.in_time_unit`
+    converts them to the plant's clock. A time or flow unit the series already
+    declares is left as it is. The series is changed in place and returned, so
+    what a reader recorded on it (the file :func:`read_influent_table` read)
+    is kept.
+
+    Parameters
+    ----------
+    series : InfluentSeries
+        The influent, as just read.
+    time_unit : str or None
+        The clock its values are written on; ``None`` or the model's own time
+        unit leaves the series as it is.
+
+    Returns
+    -------
+    InfluentSeries
+        ``series``.
+    """
+    if time_unit is None or time_unit == series.model.time_unit:
+        return series
+    series.units = {"t": time_unit, "Q": f"m3/{time_unit}"} | dict(series.units or {})
+    return series
+
+
 def _varies_in_time(series: InfluentSeries) -> bool:
     """Whether the record's flow, concentrations or temperature differ between
     samples. A traced record cannot be inspected, so it counts as varying."""
