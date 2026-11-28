@@ -57,6 +57,7 @@ from aquakin.integrate.seam import (
     _build_objective,
     _build_residual,
     _CalibrationProblem,
+    _check_dataset,
     _check_sigma_arg,
     _check_start_args,
     _check_start_in_domain,
@@ -562,29 +563,15 @@ def _resolve_plant_problem(
     obs_seen = []  # each dataset's observations, for the data mean square
     n_seen_per_output = np.zeros(n_observed, dtype=int)  # observed (non-NaN) entries
     for ds in range(n_datasets):
-        tobs_i = jnp.asarray(tobs_list[ds])
-        if tobs_i.ndim != 1 or tobs_i.shape[0] < 1:
-            raise ValueError(
-                f"dataset {ds}: t_obs must be a non-empty 1-D array, got shape {tobs_i.shape}."
-            )
-        if tobs_i.shape[0] > 1 and not bool(jnp.all(jnp.diff(tobs_i) > 0)):
-            raise ValueError(f"dataset {ds}: t_obs must be strictly ascending.")
-        obs_i = jnp.asarray(obs_list[ds])
-        if obs_i.ndim == 1:
-            obs_i = obs_i[:, None]
-        seen_i = _observed_counts(ds, obs_i)
+        tobs_i, obs_i = _check_dataset(
+            tobs_list[ds],
+            obs_list[ds],
+            n_observed,
+            what="channels were specified across the observable(s)",
+            where=f"dataset {ds}: ",
+        )
         obs_seen.append(obs_i)
-        if obs_i.shape[0] != tobs_i.shape[0]:
-            raise ValueError(
-                f"dataset {ds}: observations has {obs_i.shape[0]} rows but t_obs "
-                f"has {tobs_i.shape[0]} entries."
-            )
-        if obs_i.shape[1] != n_observed:
-            raise ValueError(
-                f"dataset {ds}: observations has {obs_i.shape[1]} columns but "
-                f"{n_observed} channels were specified across the observable(s)."
-            )
-        n_seen_per_output += seen_i
+        n_seen_per_output += _observed_counts(ds, obs_i)
         span_i = span_list[ds]
         if span_i is None:
             span_i = (float(tobs_i[0]), float(tobs_i[-1]))

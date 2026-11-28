@@ -1188,3 +1188,13 @@ def test_plant_calibrate_forward_mode_jacobian_matches_fd(decay_plant, monkeypat
     )
     fd = np.sqrt(2.0 / t_obs.size) * (up - down) / (2 * h)
     np.testing.assert_allclose(np.asarray(bundle.jac_j(seen["theta0"]))[:, 0], fd, rtol=1e-5)
+
+
+def test_plant_calibrate_refuses_negative_observation_times(decay_plant):
+    """A plant fit checks its datasets with the reactor fit's checks, including
+    the one that observation times are not negative."""
+    net, plant = decay_plant
+    with pytest.raises(ValueError, match=r"dataset 0: t_obs must be non-negative; got -1\.0"):
+        plant.calibrate(
+            jnp.zeros(3), jnp.array([-1.0, 1.0, 2.0]), [PARAM], target="tank", observed_channels=["B"]
+        )

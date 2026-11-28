@@ -23,7 +23,8 @@ or pass `use_priors=False`.
 
 - **Times are on the plant's clock.** `t_obs` is in the plant's time unit
   (`Plant(name, time_unit=...)`; days for the BSM plants) unless you pass
-  `time_unit=`.
+  `time_unit=`, and, as for a reactor fit, are strictly ascending and not
+  negative.
 - **The solve runs over `t_span`**, which defaults to `(t_obs[0], t_obs[-1])`.
   Starting it earlier, `t_span=(t_start, t_obs[-1])` with `t_start` before the
   first sample, gives a spin-up window in which a mismatch between `y0` and the

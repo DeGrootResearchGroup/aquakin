@@ -41,6 +41,7 @@ from aquakin.integrate.calibration.objective import _build_objective, _FitConfig
 from aquakin.integrate.calibration.problem import (
     _array_digest,
     _CalibrationProblem,
+    _check_dataset,
     _check_start_in_domain,
     _is_multi_dataset,
     _observation_record,
@@ -78,6 +79,7 @@ __all__ = [
     "_build_objective",
     "_build_residual",
     "_check_criterion",
+    "_check_dataset",
     "_check_profile_args",
     "_check_sampling_result",
     "_check_sigma_arg",

@@ -412,6 +412,67 @@ def _observed_columns(model, observed_species, observation_fn, C0_first, p0_full
     return obs_species_indices, len(observed_species), "species were specified"
 
 
+def _check_dataset(t_obs, observations, n_observed, *, what, where="", refuse_nan=None):
+    """Check one dataset's observation times and observations.
+
+    Shared by :func:`calibrate`, :meth:`Plant.calibrate` and :func:`fit`, so
+    the three accept the same data.
+
+    Parameters
+    ----------
+    t_obs : array-like
+        Observation times, shape ``(n_t,)``, as the user gave them.
+    observations : array-like
+        Observations, shape ``(n_t, n_observed)``, or ``(n_t,)`` for one column.
+    n_observed : int
+        The number of observed columns expected.
+    what : str
+        What set ``n_observed``, completing the column-count message
+        (``"species were specified"``).
+    where : str, optional
+        A prefix naming the dataset in messages (``"dataset 0: "``).
+    refuse_nan : str or None, optional
+        ``None`` (default) lets a ``NaN`` observation through as missing data;
+        otherwise a ``NaN`` is refused, and this sentence is the message's advice.
+
+    Returns
+    -------
+    tuple of (jnp.ndarray, jnp.ndarray)
+        ``t_obs`` and the observations, the latter 2-D.
+
+    Raises
+    ------
+    ValueError
+        If ``t_obs`` is not a non-empty 1-D array, is negative or is not
+        strictly ascending; if the observations' rows or columns do not match;
+        or if an observation is ``NaN`` and ``refuse_nan`` is given.
+    """
+    t_obs = jnp.asarray(t_obs)
+    if t_obs.ndim != 1 or t_obs.shape[0] < 1:
+        raise ValueError(f"{where}t_obs must be a non-empty 1-D array, got shape {t_obs.shape}.")
+    if float(t_obs[0]) < 0.0:
+        raise ValueError(f"{where}t_obs must be non-negative; got {float(t_obs[0])}.")
+    if t_obs.shape[0] > 1 and not bool(jnp.all(jnp.diff(t_obs) > 0)):
+        raise ValueError(f"{where}t_obs must be strictly ascending.")
+    obs = jnp.asarray(observations)
+    if obs.ndim == 1:
+        obs = obs[:, None]
+    if obs.shape[0] != t_obs.shape[0]:
+        raise ValueError(
+            f"{where}observations has {obs.shape[0]} rows but t_obs has {t_obs.shape[0]} entries."
+        )
+    if obs.shape[1] != n_observed:
+        raise ValueError(f"{where}observations has {obs.shape[1]} columns but {n_observed} {what}.")
+    if refuse_nan is not None:
+        missing = np.argwhere(np.isnan(np.asarray(obs, dtype=float)))
+        if missing.size:
+            i, j = (int(k) for k in missing[0])
+            raise ValueError(
+                f"{where}observations[{i}, {j}] is NaN (t_obs = {float(t_obs[i]):g}); {refuse_nan}"
+            )
+    return t_obs, obs
+
+
 class _ResolvedDatasets(NamedTuple):
     """What :func:`_resolve_datasets` returns."""
 
@@ -466,35 +527,16 @@ def _resolve_datasets(
         zip(C0_list, obs_list, tobs_list, sigma_list)
     ):
         C0_i = jnp.asarray(C0_i)
-        tobs_i = jnp.asarray(tobs_i)
-        if tobs_i.ndim != 1 or tobs_i.shape[0] < 1:
-            raise ValueError(
-                f"dataset {ds}: t_obs must be a non-empty 1-D array, got shape {tobs_i.shape}."
-            )
-        if float(tobs_i[0]) < 0.0:
-            raise ValueError(f"dataset {ds}: t_obs must be non-negative; got {float(tobs_i[0])}.")
-        if tobs_i.shape[0] > 1 and not bool(jnp.all(jnp.diff(tobs_i) > 0)):
-            raise ValueError(f"dataset {ds}: t_obs must be strictly ascending.")
+        tobs_i, obs_i = _check_dataset(
+            tobs_i, obs_i, n_observed, what=what, where=f"dataset {ds}: "
+        )
         # Convert this dataset's t_obs into the model's native (rate-constant)
         # time unit, the same way reactor.solve(time_unit=...) does. The times
         # as given are kept for a time-aware observation_fn: dividing the
         # native times by the factor again need not return them exactly.
         tobs_user.append(tobs_i)
         tobs_i = tobs_i * native_time_factor(model.time_unit, time_unit)
-        obs_i = jnp.asarray(obs_i)
-        if obs_i.ndim == 1:
-            obs_i = obs_i[:, None]
-        seen_i = _observed_counts(ds, obs_i)
-        if obs_i.shape[0] != tobs_i.shape[0]:
-            raise ValueError(
-                f"dataset {ds}: observations has {obs_i.shape[0]} rows but t_obs "
-                f"has {tobs_i.shape[0]} entries."
-            )
-        if obs_i.shape[1] != n_observed:
-            raise ValueError(
-                f"dataset {ds}: observations has {obs_i.shape[1]} columns but {n_observed} {what}."
-            )
-        n_seen_per_output += seen_i
+        n_seen_per_output += _observed_counts(ds, obs_i)
         obs_seen.append(obs_i)
         sig_arr = _coerce_sigma(sig_i)
         digest_parts += [obs_i, sig_arr, tobs_i, tobs_user[-1]]
