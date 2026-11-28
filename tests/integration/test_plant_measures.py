@@ -353,3 +353,35 @@ def test_an_expression_channel_names_its_stream_when_it_cannot_be_read():
     # Either way the stream is named, so the user knows which observable to fix.
     with pytest.raises(ValueError, match=r"stream 'tank\.out'"):
         resolve("x = [SS]*[XS]")
+
+
+def test_the_unit_of_each_kind_of_channel():
+    """A species is in its declared unit, the keywords in theirs, and a measure
+    in the unit its terms share; terms in different units have none."""
+    from aquakin.plant.measures import _channel_unit
+
+    asm1 = aquakin.load_model("asm1")
+    asm2d = aquakin.load_model("asm2d")
+    expected = {
+        "SNH": asm1.species_units["SNH"],
+        "Q": "m3/h",
+        "T": "K",
+        "COD": "g_COD/m3",
+        "TN": "g_N/m3",
+        "TSS": "g/m3",
+        "sCOD = [SS] + [SI]": asm1.species_units["SS"],
+        Measure("cod_and_flow", keywords={"COD": 1.0}, flow=0.0): "g_COD/m3",
+        Measure("heat", temperature=2.0): "K",
+        Measure("nothing"): "",
+    }
+    for channel, unit in expected.items():
+        assert _channel_unit(asm1, channel, "h") == unit, channel
+    assert _channel_unit(asm1, "Q", None) == ""
+    assert _channel_unit(asm2d, "TP", "d") == "g_P/m3"
+    # A model with a lumped TSS state measures TSS in that state's unit.
+    assert _channel_unit(asm2d, "TSS", "d") == asm2d.species_units["XTSS"]
+    for mixed in ("Mix = [SNH] + [SS]", Measure("m", {"SS": 1.0}, flow=1.0)):
+        with pytest.raises(ValueError, match="has no single unit"):
+            _channel_unit(asm1, mixed, "d")
+    with pytest.raises(KeyError, match="Unknown observed channel 'nope'"):
+        _channel_unit(asm1, "nope", "d")

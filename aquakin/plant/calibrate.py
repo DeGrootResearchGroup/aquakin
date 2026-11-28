@@ -79,7 +79,7 @@ from aquakin.integrate.seam import (
     _run_multistart,
     _sigma_per_dataset,
 )
-from aquakin.plant.measures import channel_name, measure_map, weights_at
+from aquakin.plant.measures import _channel_unit, channel_name, measure_map, weights_at
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Plant
@@ -739,9 +739,12 @@ def calibrate_plant(
         ``target`` / ``observed_channels``.
     observation_units : dict[str, str], optional
         The units of observed channels measured in a unit other than the one
-        their stream's model declares, keyed by channel (species) name, e.g.
-        ``{"SNH": "mg/L", "XS": "kgCOD/m3"}``; a name applies to that channel
-        in every observed stream. The matching columns of ``observations``,
+        the channel is in, keyed by channel name, e.g. ``{"SNH": "mg/L", "XS":
+        "kgCOD/m3", "Q": "m3/h"}``; a name applies to that channel in every
+        observed stream. A species is in its model's declared unit, ``Q`` in m³
+        per the plant's time unit, ``T`` in K, ``COD`` / ``TKN`` / ``NOx`` /
+        ``TN`` / ``TP`` in g/m³, and a measure in the one unit its terms share
+        (a measure adding terms in different units cannot be converted). The matching columns of ``observations``,
         and of an absolute ``sigma``, are converted to the model's units before
         the fit (see :func:`aquakin.calibrate`). ``None`` (default) takes the
         observations to be in the models' units.
@@ -841,12 +844,18 @@ def calibrate_plant(
         columns = []
         for spec in observable_specs:
             _, stream_model = _resolve_endpoint_species(plant, spec.stream)
-            names = (
-                [channel_name(c) for c in spec.channels]
-                if spec.channels is not None
-                else list(stream_model.species)
-            )
-            columns += [(ch, stream_model.species_units.get(ch, "")) for ch in names]
+            channels = spec.channels if spec.channels is not None else stream_model.species
+            # Only a channel given a unit needs its own: a measure without one
+            # single unit is refused only if a unit is declared for it.
+            columns += [
+                (
+                    channel_name(c),
+                    _channel_unit(stream_model, c, plant.time_unit)
+                    if channel_name(c) in observation_units
+                    else "",
+                )
+                for c in channels
+            ]
         observations, sigma = _convert_observations(
             observations, sigma, _observation_unit_factors(columns, observation_units)
         )
