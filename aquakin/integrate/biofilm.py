@@ -69,7 +69,7 @@ from aquakin.integrate._common import (
     validate_t_eval,
 )
 from aquakin.integrate._config import SolverSettings
-from aquakin.integrate._solver import check_solve_result
+from aquakin.integrate._solver import check_solve_result, warn_if_dtmax_not_rescaled
 from aquakin.integrate.finite_volume import diffusive_flux, divergence
 from aquakin.integrate.steady import solve_steady_state
 
@@ -613,7 +613,8 @@ class BiofilmReactor(GradientCheckMixin):
         time_unit : str, optional
             The time unit ``t_span`` / ``t_eval`` are in (``"s"``/``"min"``/
             ``"h"``/``"d"``); see :meth:`BatchReactor.solve`. Default ``None``
-            uses the model's native unit.
+            uses the model's native unit. ``dtmax`` stays in the native unit,
+            and a ``UserWarning`` says so when both are set.
 
         Returns
         -------
@@ -629,6 +630,7 @@ class BiofilmReactor(GradientCheckMixin):
         t_span, t_eval, _time_factor = to_native_time(
             self.model.time_unit, time_unit, t_span, t_eval
         )
+        warn_if_dtmax_not_rescaled(self.dtmax, self.model.time_unit, time_unit, _time_factor)
         t0, t1 = require_increasing_t_span(t_span)
         active = conditions if conditions is not None else self.conditions
         condition_arrays = active.fields
