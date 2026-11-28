@@ -1117,7 +1117,7 @@ def test_plant_calibrate_honours_diff_mode_and_check_finite(decay_plant, monkeyp
 
     def _stub(problem, fm, cfg):
         seen["cfg"] = cfg
-        raise _Stop
+        raise _Stop("configuration captured")
 
     monkeypatch.setattr(plant_cal, "_build_objective", _stub)
     forward = aquakin.DifferentiationConfig(mode="forward", method="through_solve")
@@ -1127,7 +1127,7 @@ def test_plant_calibrate_honours_diff_mode_and_check_finite(decay_plant, monkeyp
         (dict(check_finite=False), ("reverse", False)),
     ]
     for kw, (mode, check) in cases:
-        with pytest.raises(_Stop):
+        with pytest.raises(_Stop, match="configuration captured"):
             plant.calibrate(**{k: v for k, v in _fit_args(plant, **kw).items() if k != "plant"})
         assert (seen["cfg"].ad_mode, seen["cfg"].check_finite) == (mode, check), kw
 
@@ -1161,11 +1161,11 @@ def test_plant_calibrate_forward_mode_jacobian_matches_fd(decay_plant, monkeypat
 
     def capture(cfg, bundle, theta0, opt_bounds, starts=None, **kw):
         seen.update(bundle=bundle, theta0=theta0)
-        raise _Stop
+        raise _Stop("objective captured")
 
     monkeypatch.setattr(plant_cal, "_run_multistart", capture)
     k0 = 0.5 * float(base[gidx])
-    with pytest.raises(_Stop):
+    with pytest.raises(_Stop, match="objective captured"):
         plant.calibrate(
             obs_B,
             t_obs,
@@ -1198,3 +1198,89 @@ def test_plant_calibrate_refuses_negative_observation_times(decay_plant):
         plant.calibrate(
             jnp.zeros(3), jnp.array([-1.0, 1.0, 2.0]), [PARAM], target="tank", observed_channels=["B"]
         )
+
+
+# --- A kinetic-only parameter vector with a free flow setpoint -------------
+
+
+@pytest.fixture(scope="module")
+def setpoint_plant(simple_model):
+    """The single-CSTR plant with a setpoint splitter after the tank: its
+    ``split.waste`` outlet carries a fixed setpoint flow (3, of the 10 fed), a
+    flow parameter past the kinetic block."""
+    from aquakin.plant.mixer import SetpointSplitter
+
+    plant = _single_cstr_plant(simple_model)
+    plant.add_unit(
+        SetpointSplitter(
+            name="split",
+            model=simple_model,
+            output_port_flows={"waste": 3.0},
+            remainder_port="out",
+        )
+    )
+    plant.connect("tank", "split.in")
+    return simple_model, plant
+
+
+SETPOINT = "split.waste"
+
+
+def test_plant_calibrate_moves_a_setpoint_from_a_kinetic_only_vector(setpoint_plant):
+    """A ``params`` vector of the kinetic block only is padded with the setpoint
+    defaults, so a free setpoint is fitted: the waste flow observed at 4 fits
+    the setpoint to 4, as from the full vector. The objective is quadratic in
+    the setpoint, so L-BFGS-B reaches it to its tolerance."""
+    net, plant = setpoint_plant
+    t_obs = jnp.array([1.0, 3.0, 5.0])
+    kw = dict(target="split.waste", observed_channels=["Q"], use_priors=False)
+    short = plant.calibrate(jnp.full(3, 4.0), t_obs, [SETPOINT], params=net.default_parameters(), **kw)
+    full = plant.calibrate(
+        jnp.full(3, 4.0), t_obs, [SETPOINT], params=plant.default_parameters(), **kw
+    )
+    assert short.params_named[SETPOINT] == pytest.approx(4.0, rel=1e-6)
+    assert short.params_named[SETPOINT] == pytest.approx(full.params_named[SETPOINT], rel=1e-9)
+
+
+def test_plant_identifiability_pads_a_kinetic_only_vector(setpoint_plant, monkeypatch):
+    """The plant Fisher information and profile take a kinetic-only ``params``
+    as the full vector. The waste flow is the setpoint itself, so its Fisher
+    information is ``n / sigma**2`` = 3 for three samples at ``sigma = 1``; a
+    profile of the setpoint pins it at each grid value."""
+    import aquakin.plant.identifiability as ident
+    from aquakin.plant import plant_fisher_information, plant_profile_likelihood
+
+    net, plant = setpoint_plant
+    t_obs = jnp.array([1.0, 3.0, 5.0])
+    fim = plant_fisher_information(
+        plant,
+        [("split.waste", ["Q"])],
+        t_obs,
+        [SETPOINT],
+        sigma=1.0,
+        params=net.default_parameters(),
+        transforms={SETPOINT: "none"},
+    )
+    np.testing.assert_allclose(fim.matrix, [[3.0]], rtol=1e-8)
+
+    pinned = []
+
+    def _stub(plant, observations, t_obs, free, *, params, **kw):
+        pinned.append(float(params[plant.parameter_index(SETPOINT)]))
+        raise RuntimeError("stub")
+
+    monkeypatch.setattr(ident, "calibrate_plant", _stub)
+    with pytest.warns(UserWarning, match="inner fit failed"):
+        plant_profile_likelihood(
+            plant,
+            jnp.full(3, 4.0),
+            t_obs,
+            [PARAM, SETPOINT],
+            grid=[2.0, 5.0],
+            profile_param=SETPOINT,
+            params=net.default_parameters(),
+            target="split.waste",
+            observed_channels=["Q"],
+            polish=False,
+        )
+    assert sorted(pinned) == [2.0, 5.0]

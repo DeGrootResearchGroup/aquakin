@@ -459,7 +459,9 @@ def _resolve_plant_problem(
     # parameter's model-declared transform, else "none").
     resolved_transforms = _resolve_transforms(ns, free_params, transforms)
 
-    p0_full = jnp.asarray(params) if params is not None else plant.default_parameters()
+    # A kinetic-only ``params`` is padded with the flow setpoints' defaults: a
+    # free setpoint indexes past its end, where a write would be dropped.
+    p0_full = plant.default_parameters() if params is None else plant._coerce_params(params)
     free_indices = jnp.asarray([ns.param_index[n] for n in free_params])
 
     _check_start_in_domain(free_params, resolved_transforms, p0_full, ns.param_index)

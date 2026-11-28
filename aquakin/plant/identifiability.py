@@ -462,7 +462,9 @@ class _PlantDesign:
         self.free_params = list(free_params)
         self.rate_transforms = _resolve_transforms(self.ns, free_params, transforms)
         self.free_idx = jnp.asarray([self.ns.param_index[n] for n in free_params], dtype=int)
-        self.p0 = jnp.asarray(params) if params is not None else self.plants[0].default_parameters()
+        plant0 = self.plants[0]
+        # A kinetic-only ``params`` is padded with the flow setpoints' defaults.
+        self.p0 = plant0.default_parameters() if params is None else plant0._coerce_params(params)
         self.active_priors = _information_priors(self.ns, free_params, priors, use_priors)
 
         self.runs = []
@@ -983,7 +985,8 @@ def plant_profile_likelihood(
             "to re-optimise."
         )
     p_idx = ns.param_index[profile_param]
-    base_params = jnp.asarray(params) if params is not None else plant.default_parameters()
+    # A kinetic-only ``params`` is padded, so a profiled setpoint can be pinned.
+    base_params = plant.default_parameters() if params is None else plant._coerce_params(params)
     cold_starts = _cold_starts(optimizer, profile_param)
     # One compiled objective for every grid point: the fits differ only in the
     # pinned value and the start, which reach it as runtime arguments.
