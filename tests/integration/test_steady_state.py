@@ -17,6 +17,12 @@ from tests.conftest import FIXTURES
 
 # --- solver core, no plant (fast) --------------------------------------------
 
+@pytest.fixture(scope="module")
+def substrate_inhibition():
+    """The substrate-inhibited uptake model of the fold tests, once per module."""
+    return aquakin.load_model_from_file(FIXTURES / "substrate_inhibition.yaml")
+
+
 def test_ptc_converges_to_linear_root():
     # dy/dt = -k*y + b has the steady state y* = b/k. PTC must find it from a
     # cold start across a stiff range of rate constants (here ~5 orders, the
@@ -824,7 +830,7 @@ def test_steady_state_solve_is_cached(make_cstr_plant):
     assert len(plant._steady_jit_cache) == 1
 
 
-def test_colored_steady_state_on_a_recycle_loop_matches_closed_form():
+def test_colored_steady_state_on_a_recycle_loop_matches_closed_form(simple_model):
     # A mixer -> CSTR -> 50/50 splitter loop (simple A -> B model, V = 100,
     # fresh feed Q = 10 of A = 1). The recycle only raises the flow through the
     # tank; the overall balance gives A = Q / (Q + k V) = 0.5, B = 0.5. The
@@ -832,7 +838,7 @@ def test_colored_steady_state_on_a_recycle_loop_matches_closed_form():
     from aquakin.plant import CSTRUnit, MixerUnit, Plant, RatioSplitter
     from aquakin.plant.influent import InfluentSeries
 
-    net = aquakin.load_model_from_file(FIXTURES / "simple_model.yaml")
+    net = simple_model
 
     def loop():
         plant = Plant("loop", time_unit="s")
@@ -860,7 +866,7 @@ def test_colored_steady_state_on_a_recycle_loop_matches_closed_form():
                                rtol=1e-10)
 
 
-def _fold_cstr_plant():
+def _fold_cstr_plant(net):
     """A CSTR (Q/V = 0.1, feed A = 10) with substrate-inhibited uptake
     k[A]/(1 + [A]^2). Steady states solve 0.1 (10 - A) = k A / (1 + A^2), so
     k(A) = 0.1 (10 - A)(1 + A^2) / A along the branch; its high-A arm ends in a
@@ -868,7 +874,6 @@ def _fold_cstr_plant():
     from aquakin.plant import CSTRUnit, Plant
     from aquakin.plant.influent import InfluentSeries
 
-    net = aquakin.load_model_from_file(FIXTURES / "substrate_inhibition.yaml")
     plant = Plant("fold", time_unit="s")
     plant.add_unit(CSTRUnit(name="tank", model=net, volume=100.0,
                             input_port_names=["inlet"], conditions={"T": 293.15}))
@@ -879,13 +884,13 @@ def _fold_cstr_plant():
     return plant
 
 
-def test_plant_steady_state_arclength_rung_reports_past_fold():
+def test_plant_steady_state_arclength_rung_reports_past_fold(substrate_inhibition):
     # From the high branch at k = 2 (A = 7.3166, the root above the fold) toward
     # k = 3, past the fold: the operating branch does not reach the target, so the
     # ladder reports it as not existing and returns the last point before the nose.
     from scipy.optimize import brentq
 
-    plant = _fold_cstr_plant()
+    plant = _fold_cstr_plant(substrate_inhibition)
     p_known = plant.default_parameters()
     assert float(p_known[0]) == 2.0
     a_known = brentq(lambda a: 0.1 * (10.0 - a) - 2.0 * a / (1.0 + a * a), 4.79, 10.0)

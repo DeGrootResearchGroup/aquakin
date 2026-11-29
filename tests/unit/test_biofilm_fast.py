@@ -21,16 +21,6 @@ import pytest
 import aquakin
 
 
-@pytest.fixture(scope="module")
-def net(simple_model):
-    return simple_model
-
-
-@pytest.fixture(scope="module")
-def cond():
-    return aquakin.SpatialConditions.uniform(T=293.15)
-
-
 def _tiny(net, cond, **kw):
     """A minimal 2-layer biofilm reactor; override any field via kw."""
     d = dict(
@@ -45,11 +35,11 @@ def _tiny(net, cond, **kw):
 
 
 @pytest.fixture(scope="module")
-def tiny(net, cond):
+def tiny(simple_model, uniform_conditions):
     """One default :func:`_tiny` reactor shared by the read-only tests, so its
     compiled solves are built once per signature rather than once per test.
     Tests that change the reactor or inspect its ``_jit_cache`` build their own."""
-    return _tiny(net, cond)
+    return _tiny(simple_model, uniform_conditions)
 
 
 @pytest.fixture(scope="module")
@@ -70,44 +60,44 @@ def test_64bit_precision_enabled():
     assert jax.config.x64_enabled
 
 
-def test_build_and_solve_smoke(net, tiny, tiny_sol):
+def test_build_and_solve_smoke(simple_model, tiny, tiny_sol):
     r, sol = tiny, tiny_sol
     assert isinstance(sol, aquakin.BiofilmSolution)
-    assert sol.C.shape == (1, net.n_species)
-    assert sol.profile.shape == (1, r.n_layers + 1, net.n_species)
+    assert sol.C.shape == (1, simple_model.n_species)
+    assert sol.profile.shape == (1, r.n_layers + 1, simple_model.n_species)
     assert sol.depth.shape == (r.n_layers,)
     assert np.all(np.isfinite(np.asarray(sol.C)))
 
 
-def test_solve_t_eval_shapes_and_accessors(net, tiny, tiny_sol_t3):
+def test_solve_t_eval_shapes_and_accessors(simple_model, tiny, tiny_sol_t3):
     r, sol = tiny, tiny_sol_t3
-    assert sol.C.shape == (3, net.n_species)
-    assert sol.profile.shape == (3, r.n_layers + 1, net.n_species)
+    assert sol.C.shape == (3, simple_model.n_species)
+    assert sol.profile.shape == (3, r.n_layers + 1, simple_model.n_species)
     assert sol.profile_named("A").shape == (3, r.n_layers + 1)
     # Bulk (C) is compartment 0 of the profile.
     assert np.allclose(np.asarray(sol.C), np.asarray(sol.profile[:, 0, :]))
     assert np.allclose(np.asarray(sol.C_named("A")), np.asarray(sol.profile_named("A")[:, 0]))
 
 
-def test_c0_broadcast_and_full_profile_accepted(net, tiny):
+def test_c0_broadcast_and_full_profile_accepted(simple_model, tiny):
     r = tiny
     n_comp = r.n_layers + 1
-    sol_bc = r.solve(jnp.zeros(net.n_species), t_span=(0.0, 0.5))
-    sol_full = r.solve(jnp.zeros((n_comp, net.n_species)), t_span=(0.0, 0.5))
-    assert sol_bc.profile.shape[1:] == (n_comp, net.n_species)
-    assert sol_full.profile.shape[1:] == (n_comp, net.n_species)
+    sol_bc = r.solve(jnp.zeros(simple_model.n_species), t_span=(0.0, 0.5))
+    sol_full = r.solve(jnp.zeros((n_comp, simple_model.n_species)), t_span=(0.0, 0.5))
+    assert sol_bc.profile.shape[1:] == (n_comp, simple_model.n_species)
+    assert sol_full.profile.shape[1:] == (n_comp, simple_model.n_species)
 
 
-def test_solve_rejects_bad_c0_shape(net, tiny):
+def test_solve_rejects_bad_c0_shape(simple_model, tiny):
     r = tiny
     with pytest.raises(ValueError, match="C0 has shape"):
-        r.solve(jnp.zeros(net.n_species + 1), t_span=(0.0, 1.0))
+        r.solve(jnp.zeros(simple_model.n_species + 1), t_span=(0.0, 1.0))
 
 
-def test_solve_rejects_bad_params_shape(net, tiny):
+def test_solve_rejects_bad_params_shape(simple_model, tiny):
     r = tiny
     with pytest.raises(ValueError, match="params has shape"):
-        r.solve(jnp.zeros(net.n_species), params=jnp.zeros(net.n_params + 1), t_span=(0.0, 1.0))
+        r.solve(jnp.zeros(simple_model.n_species), params=jnp.zeros(simple_model.n_params + 1), t_span=(0.0, 1.0))
 
 
 def test_solve_requires_t_span(tiny):
@@ -143,34 +133,34 @@ _POSITIVE = "thickness, boundary_layer and area_per_volume must be positive"
         (dict(boundary_layer=0.0), _POSITIVE),
     ],
 )
-def test_constructor_rejects_bad_geometry(net, cond, kw, message):
+def test_constructor_rejects_bad_geometry(simple_model, uniform_conditions, kw, message):
     with pytest.raises(ValueError, match=message):
-        _tiny(net, cond, **kw)
+        _tiny(simple_model, uniform_conditions, **kw)
 
 
 @pytest.mark.parametrize("mask_name", ["soluble_mask", "fixed_mask", "attach_mask", "detach_mask"])
-def test_constructor_rejects_wrong_mask_shape(net, cond, mask_name):
+def test_constructor_rejects_wrong_mask_shape(simple_model, uniform_conditions, mask_name):
     with pytest.raises(ValueError, match="must have shape"):
-        _tiny(net, cond, **{mask_name: jnp.array([True])})
+        _tiny(simple_model, uniform_conditions, **{mask_name: jnp.array([True])})
 
 
-def test_unknown_biofilm_reaction_name_raises(net, cond):
+def test_unknown_biofilm_reaction_name_raises(simple_model, uniform_conditions):
     with pytest.raises(ValueError, match="Unknown biofilm reaction"):
-        _tiny(net, cond, biofilm_reactions=["not_a_reaction"])
+        _tiny(simple_model, uniform_conditions, biofilm_reactions=["not_a_reaction"])
 
 
-def test_biofilm_reactions_mask_wrong_shape_raises(net, cond):
+def test_biofilm_reactions_mask_wrong_shape_raises(simple_model, uniform_conditions):
     with pytest.raises(ValueError, match="biofilm_reactions mask must have shape"):
-        _tiny(net, cond, biofilm_reactions=jnp.array([True, False, True]))
+        _tiny(simple_model, uniform_conditions, biofilm_reactions=jnp.array([True, False, True]))
 
 
-def test_default_fixed_mask_warns_on_reactive_particulate(net, cond):
+def test_default_fixed_mask_warns_on_reactive_particulate(simple_model, uniform_conditions):
     # Marking B a (reactive) particulate with no explicit fixed_mask should warn.
     with pytest.warns(UserWarning, match="reactive particulate"):
-        _tiny(net, cond, soluble_mask=jnp.array([True, False]))
+        _tiny(simple_model, uniform_conditions, soluble_mask=jnp.array([True, False]))
 
 
-def test_grad_flows_through_solve(net, tiny):
+def test_grad_flows_through_solve(simple_model, tiny):
     """``jax.grad`` through the biofilm solve matches a central finite difference.
 
     The initial state is bulk-only, so diffusion into the film is part of what
@@ -179,12 +169,12 @@ def test_grad_flows_through_solve(net, tiny):
     above the solver noise.
     """
     r = tiny
-    ki = net.param_index["A_to_B.k"]
-    ai = net.species_index["A"]
-    y0 = jnp.zeros((r.n_layers + 1, net.n_species)).at[0, ai].set(1.0)
+    ki = simple_model.param_index["A_to_B.k"]
+    ai = simple_model.species_index["A"]
+    y0 = jnp.zeros((r.n_layers + 1, simple_model.n_species)).at[0, ai].set(1.0)
 
     def final_bulk_A(k):
-        p = net.default_parameters().at[ki].set(k)
+        p = simple_model.default_parameters().at[ki].set(k)
         return r.solve(y0, params=p, t_span=(0.0, 1.0)).C_named("A")[-1]
 
     g = float(jax.grad(final_bulk_A)(0.1))
@@ -194,15 +184,15 @@ def test_grad_flows_through_solve(net, tiny):
     assert g == pytest.approx(fd, rel=1e-5)
 
 
-def test_well_mixed_limit_matches_batch(net, cond, tiny):
+def test_well_mixed_limit_matches_batch(simple_model, uniform_conditions, tiny):
     # A uniform IC with uniform kinetics has zero transport, so the bulk follows
     # the batch decay exactly.
     r = tiny
-    batch = aquakin.BatchReactor(net, cond)
+    batch = aquakin.BatchReactor(simple_model, uniform_conditions)
     C0 = jnp.array([1.0, 0.0])
     t_eval = jnp.linspace(0.0, 5.0, 6)
     bio = r.solve(C0, t_span=(0.0, 5.0), t_eval=t_eval)
-    bat = batch.solve(C0, t_span=(0.0, 5.0), t_eval=t_eval, params=net.default_parameters())
+    bat = batch.solve(C0, t_span=(0.0, 5.0), t_eval=t_eval, params=simple_model.default_parameters())
     assert np.allclose(
         np.asarray(bio.C_named("A")), np.asarray(bat.C_named("A")), rtol=1e-5, atol=1e-7
     )
@@ -232,7 +222,7 @@ def test_to_dataframe_profile(tiny, tiny_sol_t3):
     assert len(pdf) == 3 * (r.n_layers + 1)
 
 
-def test_adjoint_change_does_not_reuse_compiled_solve(net, cond):
+def test_adjoint_change_does_not_reuse_compiled_solve(simple_model, uniform_conditions):
     """Neither a ``with_adjoint`` copy nor a reactor whose ``adjoint`` is
     reassigned may reuse the solve compiled with the old (reverse-mode) adjoint:
     forward-mode differentiation after a plain solve must work, and give the
@@ -243,10 +233,10 @@ def test_adjoint_change_does_not_reuse_compiled_solve(net, cond):
     """
     out = lambda s: s.C_named("A")[-1]
     fwd = aquakin.DifferentiationConfig(mode="forward", method="through_solve")
-    r = _tiny(net, cond)
-    C0 = net.concentrations({"A": 1.0})
-    params = net.default_parameters()
-    k = float(params[net.param_index["A_to_B.k"]])
+    r = _tiny(simple_model, uniform_conditions)
+    C0 = simple_model.concentrations({"A": 1.0})
+    params = simple_model.default_parameters()
+    k = float(params[simple_model.param_index["A_to_B.k"]])
     expected = -5.0 * np.exp(-5.0 * k)
     r.solve(C0, (0.0, 5.0))  # compiles with the default reverse-mode adjoint
 
@@ -260,12 +250,12 @@ def test_adjoint_change_does_not_reuse_compiled_solve(net, cond):
     np.testing.assert_allclose(np.asarray(J), [expected], rtol=1e-4)
 
 
-def test_traced_atol_bypasses_the_compile_cache(net, cond):
+def test_traced_atol_bypasses_the_compile_cache(simple_model, uniform_conditions):
     """A solve whose ``atol`` is traced (here inside ``jax.jit``) has no
     concrete settings key, so its compiled solve is built fresh and not stored
     in the (shared) cache; it still gives the concrete reactor's result."""
-    r = _tiny(net, cond)
-    C0 = net.concentrations({"A": 1.0})
+    r = _tiny(simple_model, uniform_conditions)
+    C0 = simple_model.concentrations({"A": 1.0})
 
     def final_A(atol):
         rr = copy.copy(r)  # shares r._jit_cache
@@ -278,16 +268,16 @@ def test_traced_atol_bypasses_the_compile_cache(net, cond):
     assert len(r._jit_cache) == 1
 
 
-def test_construct_and_solve_inside_jit(net, cond):
+def test_construct_and_solve_inside_jit(simple_model, uniform_conditions):
     """The reactor can be built and solved inside ``jax.jit`` with the default
     ``fixed_mask`` and a traced scalar ``atol`` (issue #631), matching the
     eager result."""
-    C0 = net.concentrations({"A": 1.0})
-    ki = net.param_index["A_to_B.k"]
+    C0 = simple_model.concentrations({"A": 1.0})
+    ki = simple_model.param_index["A_to_B.k"]
 
     def final_A(k, atol=None):
-        p = net.default_parameters().at[ki].set(k)
-        return _tiny(net, cond, settings=aquakin.SolverSettings(atol=atol)).solve(C0, (0.0, 5.0), params=p).C_named("A")[-1]
+        p = simple_model.default_parameters().at[ki].set(k)
+        return _tiny(simple_model, uniform_conditions, settings=aquakin.SolverSettings(atol=atol)).solve(C0, (0.0, 5.0), params=p).C_named("A")[-1]
 
     eager = final_A(0.1)
     np.testing.assert_allclose(jax.jit(final_A)(0.1), eager, rtol=1e-8)
@@ -296,15 +286,15 @@ def test_construct_and_solve_inside_jit(net, cond):
     )
 
 
-def test_default_fixed_mask_check_inside_jit(net, cond):
+def test_default_fixed_mask_check_inside_jit(simple_model, uniform_conditions):
     # The reactive-particulate check runs on concrete values, so it still warns
     # when the reactor is built under jax.jit from a concrete mask. A mask
     # computed inside the jitted function is traced and the check is skipped.
-    C0 = net.concentrations({"A": 1.0})
+    C0 = simple_model.concentrations({"A": 1.0})
     mask = np.array([True, False])
 
     def build(x):
-        _tiny(net, cond, soluble_mask=mask)
+        _tiny(simple_model, uniform_conditions, soluble_mask=mask)
         return x
 
     with pytest.warns(UserWarning, match="reactive particulate"):
@@ -312,7 +302,7 @@ def test_default_fixed_mask_check_inside_jit(net, cond):
 
     def solve_traced_mask(x):
         traced = jnp.array([True, False]) & (x > 0.0)
-        r = _tiny(net, cond, soluble_mask=traced)
+        r = _tiny(simple_model, uniform_conditions, soluble_mask=traced)
         return r.solve(C0, (0.0, 1.0)).C_named("A")[-1]
 
     with warnings.catch_warnings():
@@ -321,12 +311,12 @@ def test_default_fixed_mask_check_inside_jit(net, cond):
     assert np.isfinite(float(out))
 
 
-def test_dtmax_warns_when_time_unit_rescales(net, cond):
+def test_dtmax_warns_when_time_unit_rescales(simple_model, uniform_conditions):
     """``dtmax`` caps the step in native time while ``time_unit`` rescales
     t_span / t_eval, so setting both is flagged, as ``BatchReactor.solve`` does."""
     r = _tiny(
-        net,
-        cond,
+        simple_model,
+        uniform_conditions,
         settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(dtmax=0.1)),
     )
     # simple_model is in seconds; requesting minutes rescales the times.

@@ -21,7 +21,7 @@ T_OBS = jnp.linspace(0.5, 12.0, 25)
 LOG = {"A_to_B.k": "positive_log"}
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def catalysed_fim():
     model = aquakin.load_model_from_file(FIXTURES / "catalysed_decay.yaml")
     reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(1, T=293.15))

@@ -13,25 +13,21 @@ from aquakin.integrate._common import ConditionedReactor, Reactor
 from aquakin.integrate.particle import ParticleTrackReactor, Track
 
 
-def _conds():
-    return aquakin.SpatialConditions.uniform(T=293.15)
-
-
 def test_batch_is_a_conditioned_reactor(simple_model):
-    r = aquakin.BatchReactor(simple_model, _conds())
+    r = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(T=293.15))
     assert isinstance(r, Reactor)
     assert isinstance(r, ConditionedReactor)
 
 
 def test_pfr_is_a_conditioned_reactor(simple_model):
-    r = aquakin.PlugFlowReactor(simple_model, _conds(), n_points=3,
+    r = aquakin.PlugFlowReactor(simple_model, aquakin.SpatialConditions.uniform(T=293.15), n_points=3,
                                 length=1.0, velocity=1.0)
     assert isinstance(r, ConditionedReactor)
 
 
 def test_biofilm_is_a_conditioned_reactor(simple_model):
     r = aquakin.BiofilmReactor(
-        simple_model, _conds(), n_layers=2, thickness=1e-3,
+        simple_model, aquakin.SpatialConditions.uniform(T=293.15), n_layers=2, thickness=1e-3,
         area_per_volume=50.0, diffusivity=1e-4, boundary_layer=1e-4,
     )
     assert isinstance(r, ConditionedReactor)

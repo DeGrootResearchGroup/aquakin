@@ -18,22 +18,7 @@ import pytest
 import aquakin
 from aquakin import IntegratorConfig
 from aquakin.plant import CSTRUnit, MixerUnit, Plant
-from aquakin.plant.influent import InfluentSeries
-from tests.conftest import FIXTURES
-
-
-@pytest.fixture
-def simple_net():
-    return aquakin.load_model_from_file(FIXTURES / "simple_model.yaml")
-
-
-def _constant_influent(net, *, Q=10.0, C=(1.0, 0.0), t_end=100.0):
-    return InfluentSeries(
-        t=jnp.asarray([0.0, t_end]),
-        Q=jnp.asarray([Q, Q]),
-        C=jnp.asarray([list(C), list(C)]),
-        model=net,
-    )
+from tests.helpers import constant_feed
 
 
 def _single_cstr_plant(net):
@@ -47,7 +32,7 @@ def _single_cstr_plant(net):
             conditions={"T": 293.15},
         )
     )
-    plant.add_influent("feed", _constant_influent(net), to="tank.inlet")
+    plant.add_influent("feed", constant_feed(net), to="tank.inlet")
     return plant
 
 
@@ -60,13 +45,13 @@ def test_recycle_passes_must_be_positive():
         Plant("bad", time_unit="d", recycle_passes=0)
 
 
-def test_add_unit_rejects_duplicate_name(simple_net):
+def test_add_unit_rejects_duplicate_name(simple_model):
     """plant.py:325 -- re-adding a unit under an existing name is rejected."""
     plant = Plant("dup", time_unit="s")
     plant.add_unit(
         CSTRUnit(
             name="tank",
-            model=simple_net,
+            model=simple_model,
             volume=100.0,
             input_port_names=["inlet"],
             conditions={"T": 293.15},
@@ -76,7 +61,7 @@ def test_add_unit_rejects_duplicate_name(simple_net):
         plant.add_unit(
             CSTRUnit(
                 name="tank",
-                model=simple_net,
+                model=simple_model,
                 volume=50.0,
                 input_port_names=["inlet"],
                 conditions={"T": 293.15},
@@ -84,27 +69,27 @@ def test_add_unit_rejects_duplicate_name(simple_net):
         )
 
 
-def test_add_influent_rejects_duplicate_name(simple_net):
+def test_add_influent_rejects_duplicate_name(simple_model):
     """plant.py:365 -- re-registering an influent under an existing name is
     rejected."""
-    plant = _single_cstr_plant(simple_net)  # already has "feed"
+    plant = _single_cstr_plant(simple_model)  # already has "feed"
     with pytest.raises(ValueError, match="Influent 'feed' already added"):
-        plant.add_influent("feed", _constant_influent(simple_net), to="tank.inlet")
+        plant.add_influent("feed", constant_feed(simple_model), to="tank.inlet")
 
 
-def test_connect_unknown_unit(simple_net):
+def test_connect_unknown_unit(simple_model):
     """plant.py:597 -- an endpoint naming a unit the plant does not have."""
-    plant = _single_cstr_plant(simple_net)
+    plant = _single_cstr_plant(simple_model)
     with pytest.raises(KeyError, match="Unknown unit 'ghost'"):
         plant.connect("ghost", "tank")
 
 
-def test_unit_model_requires_model_attribute(simple_net):
+def test_unit_model_requires_model_attribute(simple_model):
     """plant.py:719 -- the translator-default helper needs the unit to carry a
     ``model``; a unit without one is a KeyError. No shipped unit lacks a model,
     so the guard is exercised directly with a stand-in object placed in the
     unit table (the only way to reach it)."""
-    plant = _single_cstr_plant(simple_net)
+    plant = _single_cstr_plant(simple_model)
     plant.units["modelless"] = object()  # has no .model attribute
     with pytest.raises(KeyError, match="has no 'model' attribute"):
         plant._unit_model("modelless")
@@ -167,10 +152,10 @@ def test_dosing_controller_senses_unknown_unit():
 # ----- parameter coercion --------------------------------------------------
 
 
-def test_coerce_params_wrong_shape(simple_net):
+def test_coerce_params_wrong_shape(simple_model):
     """plant.py:1140 -- a parameter vector of the wrong length is rejected
     (reached through ``solve(params=...)`` before any integration)."""
-    plant = _single_cstr_plant(simple_net)
+    plant = _single_cstr_plant(simple_model)
     bad = jnp.zeros(999)
     with pytest.raises(ValueError, match="params has shape"):
         plant.solve(t_span=(0.0, 1.0), t_eval=jnp.asarray([0.0, 1.0]), params=bad)
@@ -179,24 +164,24 @@ def test_coerce_params_wrong_shape(simple_net):
 # ----- solve argument checks (fire before any real solve) ------------------
 
 
-def test_solve_y0_wrong_shape(simple_net):
+def test_solve_y0_wrong_shape(simple_model):
     """plant.py:2431 -- a warm-start ``y0`` of the wrong length is rejected up
     front (the shape check fires before the integration)."""
-    plant = _single_cstr_plant(simple_net)
+    plant = _single_cstr_plant(simple_model)
     with pytest.raises(ValueError, match="y0 has shape"):
         plant.solve(t_span=(0.0, 1.0), t_eval=jnp.asarray([0.0, 1.0]), y0=jnp.zeros(999))
 
 
-def test_solve_tspan_end_must_exceed_start(simple_net):
+def test_solve_tspan_end_must_exceed_start(simple_model):
     """plant.py:2444 -- a non-increasing ``t_span`` is rejected before solving."""
-    plant = _single_cstr_plant(simple_net)
+    plant = _single_cstr_plant(simple_model)
     with pytest.raises(ValueError, match="t_span end must exceed start"):
         plant.solve(t_span=(5.0, 5.0), t_eval=jnp.asarray([5.0]))
 
 
-def test_solve_rejects_bad_colored_jacobian(simple_net):
+def test_solve_rejects_bad_colored_jacobian(simple_model):
     """plant.py:2645 -- an out-of-range ``colored_jacobian`` is rejected."""
-    plant = _single_cstr_plant(simple_net)
+    plant = _single_cstr_plant(simple_model)
     with pytest.raises(ValueError, match="colored_jacobian must be True, False"):
         plant.solve(
             t_span=(0.0, 1.0),
@@ -205,11 +190,11 @@ def test_solve_rejects_bad_colored_jacobian(simple_net):
         )
 
 
-def test_solve_rejects_events_and_event_together(simple_net):
+def test_solve_rejects_events_and_event_together(simple_model):
     """plant.py:2664 -- passing both the user-facing ``events=`` and the
     low-level ``event=`` is rejected (a non-empty ``events`` list and any
     ``event`` object suffice; the check fires before either is used)."""
-    plant = _single_cstr_plant(simple_net)
+    plant = _single_cstr_plant(simple_model)
     sentinel_event = object()
     with pytest.raises(ValueError, match=r"pass either events= .* or"):
         plant.solve(
@@ -220,11 +205,11 @@ def test_solve_rejects_events_and_event_together(simple_net):
         )
 
 
-def test_validate_solve_args_rejects_unknown_gradient(simple_net):
+def test_validate_solve_args_rejects_unknown_gradient(simple_model):
     """plant.py:2641 -- a defensive guard on the internal gradient string. The
     public ``diff=`` decode only ever yields 'auto'/'jax_adjoint', so the guard
     is exercised directly with an out-of-range value."""
-    plant = _single_cstr_plant(simple_net)
+    plant = _single_cstr_plant(simple_model)
     with pytest.raises(ValueError, match="gradient must be 'auto'"):
         plant._validate_solve_args(
             events=None,
@@ -237,12 +222,12 @@ def test_validate_solve_args_rejects_unknown_gradient(simple_net):
         )
 
 
-def test_validate_solve_args_forward_fast_rejects_stable_adjoint(simple_net):
+def test_validate_solve_args_forward_fast_rejects_stable_adjoint(simple_model):
     """plant.py:2694 -- forward_fast is incompatible with the stable adjoint.
     The ``gradient`` string reaching the validator is 'auto'/'jax_adjoint' from
     the public decode, so this guard on the literal 'stable_adjoint' is
     exercised directly."""
-    plant = _single_cstr_plant(simple_net)
+    plant = _single_cstr_plant(simple_model)
     with pytest.raises(ValueError, match="forward_fast is a non-differentiable"):
         plant._validate_solve_args(
             events=None,
@@ -255,11 +240,11 @@ def test_validate_solve_args_forward_fast_rejects_stable_adjoint(simple_net):
         )
 
 
-def test_solve_stable_method_rejects_dtmax(simple_net):
+def test_solve_stable_method_rejects_dtmax(simple_model):
     """The default ``diff`` (reverse + stable) forms its own cap-free discrete
     adjoint, so an ``IntegratorConfig(dtmax=...)`` cap alongside it is a usage
     error rather than a silent switch to the through-solve path."""
-    plant = _single_cstr_plant(simple_net)
+    plant = _single_cstr_plant(simple_model)
     with pytest.raises(ValueError, match="forms its own discrete adjoint"):
         plant.solve(
             t_span=(0.0, 1.0),
@@ -268,10 +253,10 @@ def test_solve_stable_method_rejects_dtmax(simple_net):
         )
 
 
-def test_solve_forward_fast_rejects_events(simple_net):
+def test_solve_forward_fast_rejects_events(simple_model):
     """``forward_fast`` runs its own integrator, so it cannot take the
     located-event solve's ``events=``."""
-    plant = _single_cstr_plant(simple_net)
+    plant = _single_cstr_plant(simple_model)
     with pytest.raises(ValueError, match="forward_fast is not supported with events="):
         plant.solve(
             t_span=(0.0, 1.0),
@@ -303,12 +288,12 @@ def _stable_adjoint_kwargs(**overrides):
     return kw
 
 
-def test_solve_stable_adjoint_rejects_adjoint_and_dtmax(simple_net):
+def test_solve_stable_adjoint_rejects_adjoint_and_dtmax(simple_model):
     """plant.py:2812 -- the stable-adjoint entry point forms its own adjoint and
     controls its own steps, so an explicit adjoint=/dtmax= is rejected. Through
     ``solve`` a non-None dtmax pins the jax_adjoint path, so the guard is
     exercised directly on the private entry point."""
-    plant = _single_cstr_plant(simple_net)
+    plant = _single_cstr_plant(simple_model)
     with pytest.raises(ValueError, match="do not also pass adjoint= or dtmax="):
         plant._solve_stable_adjoint(
             0.0,
@@ -320,11 +305,11 @@ def test_solve_stable_adjoint_rejects_adjoint_and_dtmax(simple_net):
         )
 
 
-def test_solve_stable_adjoint_rejects_event(simple_net):
+def test_solve_stable_adjoint_rejects_event(simple_model):
     """plant.py:2817 -- an ``event=`` is only supported on the forward
     jax_adjoint path, so the stable-adjoint entry point rejects it. Exercised
     directly (through ``solve`` an ``event`` pins jax_adjoint)."""
-    plant = _single_cstr_plant(simple_net)
+    plant = _single_cstr_plant(simple_model)
     with pytest.raises(ValueError, match="only supported on the forward"):
         plant._solve_stable_adjoint(
             0.0,
@@ -339,11 +324,11 @@ def test_solve_stable_adjoint_rejects_event(simple_net):
 # ----- operating-condition sensitivity spec validation ---------------------
 
 
-def test_parse_operating_unknown_species(simple_net):
+def test_parse_operating_unknown_species(simple_model):
     """plant.py:4104 -- an ``influent_concentration`` operating spec naming a
     species not in the influent model is rejected. Pure spec validation (the
     sensitivity entry points call it before any solve), exercised directly."""
-    plant = _single_cstr_plant(simple_net)
+    plant = _single_cstr_plant(simple_model)
     with pytest.raises(KeyError, match="operating species 'ZZ' is not in"):
         plant._parse_operating(
             [{"kind": "influent_concentration", "port": "feed", "species": "ZZ"}]

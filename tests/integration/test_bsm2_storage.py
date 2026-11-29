@@ -13,20 +13,14 @@ import pytest
 import aquakin
 from aquakin.plant.bsm import (
     RejectStorage,
-    bsm2_asm1_model,
     bsm2_constant_influent,
     bsm2_parameters,
     bsm2_warm_start,
     build_bsm2,
 )
 from aquakin.plant.storage import StorageTank
-from aquakin.plant.streams import Stream
 from aquakin.plant.units import FlowContext
-
-
-@pytest.fixture(scope="module")
-def asm1():
-    return bsm2_asm1_model()
+from tests.helpers import inlet_stream
 
 
 def _tank(asm1, output_flow=0.0, volume=160.0):
@@ -39,58 +33,53 @@ def _state(tank, asm1, V):
     return jnp.concatenate([asm1.default_concentrations(), jnp.asarray([V])])
 
 
-def _stream(asm1, Q):
-    return {"in": Stream(
-        Q=jnp.asarray(float(Q)), C=asm1.default_concentrations(), model=asm1)}
-
-
 # ----- StorageTank regimes (no plant solve) -------------------------------
 
-def test_state_size_and_initial_volume(asm1):
-    tank = _tank(asm1, volume=160.0)
-    assert tank.state_size == asm1.n_species + 1
+def test_state_size_and_initial_volume(bsm2_asm1):
+    tank = _tank(bsm2_asm1, volume=160.0)
+    assert tank.state_size == bsm2_asm1.n_species + 1
     y0 = tank.initial_state()
     assert float(y0[-1]) == pytest.approx(0.5 * 160.0)  # initial_fraction default
 
 
-def test_normal_regime_releases_requested_flow(asm1):
+def test_normal_regime_releases_requested_flow(bsm2_asm1):
     """Mid-level: release the requested flow, no bypass, tank accumulates."""
-    tank = _tank(asm1, output_flow=200.0)
-    state = _state(tank, asm1, V=80.0)        # mid (0.1*160 < 80 < 0.9*160)
-    outs = tank.compute_outputs(0.0, state, _stream(asm1, 500.0), None)
+    tank = _tank(bsm2_asm1, output_flow=200.0)
+    state = _state(tank, bsm2_asm1, V=80.0)        # mid (0.1*160 < 80 < 0.9*160)
+    outs = tank.compute_outputs(0.0, state, inlet_stream(bsm2_asm1, 500.0), None)
     assert float(outs["out"].Q) == pytest.approx(200.0)
     assert float(outs["bypass"].Q) == pytest.approx(0.0, abs=0)
-    dV = float(tank.rhs(0.0, state, _stream(asm1, 500.0), None)[-1])
+    dV = float(tank.rhs(0.0, state, inlet_stream(bsm2_asm1, 500.0), None)[-1])
     assert dV == pytest.approx(500.0 - 200.0)  # filling
 
 
-def test_full_and_filling_bypasses(asm1):
+def test_full_and_filling_bypasses(bsm2_asm1):
     """At the upper limit with inflow > release, divert everything; volume held."""
-    tank = _tank(asm1, output_flow=0.0)
-    state = _state(tank, asm1, V=0.9 * 160.0)
-    s = _stream(asm1, 438.0)
+    tank = _tank(bsm2_asm1, output_flow=0.0)
+    state = _state(tank, bsm2_asm1, V=0.9 * 160.0)
+    s = inlet_stream(bsm2_asm1, 438.0)
     outs = tank.compute_outputs(0.0, state, s, None)
     assert float(outs["bypass"].Q) == pytest.approx(438.0)
     assert float(outs["out"].Q) == pytest.approx(0.0, abs=0)
     assert float(tank.rhs(0.0, state, s, None)[-1]) == pytest.approx(0.0, abs=0)
 
 
-def test_full_and_draining_is_normal(asm1):
+def test_full_and_draining_is_normal(bsm2_asm1):
     """At the upper limit but draining (release > inflow), release normally."""
-    tank = _tank(asm1, output_flow=600.0)
-    state = _state(tank, asm1, V=0.9 * 160.0)
-    s = _stream(asm1, 400.0)
+    tank = _tank(bsm2_asm1, output_flow=600.0)
+    state = _state(tank, bsm2_asm1, V=0.9 * 160.0)
+    s = inlet_stream(bsm2_asm1, 400.0)
     outs = tank.compute_outputs(0.0, state, s, None)
     assert float(outs["out"].Q) == pytest.approx(600.0)
     assert float(outs["bypass"].Q) == pytest.approx(0.0, abs=0)
     assert float(tank.rhs(0.0, state, s, None)[-1]) == pytest.approx(400.0 - 600.0)
 
 
-def test_empty_regime_stops_releasing(asm1):
+def test_empty_regime_stops_releasing(bsm2_asm1):
     """At the lower limit: stop releasing and just fill."""
-    tank = _tank(asm1, output_flow=600.0)
-    state = _state(tank, asm1, V=0.1 * 160.0)
-    s = _stream(asm1, 400.0)
+    tank = _tank(bsm2_asm1, output_flow=600.0)
+    state = _state(tank, bsm2_asm1, V=0.1 * 160.0)
+    s = inlet_stream(bsm2_asm1, 400.0)
     outs = tank.compute_outputs(0.0, state, s, None)
     assert float(outs["out"].Q) == pytest.approx(0.0, abs=0)
     assert float(outs["bypass"].Q) == pytest.approx(0.0, abs=0)
@@ -100,23 +89,23 @@ def test_empty_regime_stops_releasing(asm1):
 @pytest.mark.parametrize("V,Qreq,Qin", [
     (80.0, 200.0, 500.0), (144.0, 0.0, 438.0), (144.0, 600.0, 400.0),
     (16.0, 600.0, 400.0)])
-def test_flow_volume_conservation(asm1, V, Qreq, Qin):
+def test_flow_volume_conservation(bsm2_asm1, V, Qreq, Qin):
     """out + bypass + dV/dt == Q_in in every regime (nothing created/lost)."""
-    tank = _tank(asm1, output_flow=Qreq)
-    state = _state(tank, asm1, V)
-    s = _stream(asm1, Qin)
+    tank = _tank(bsm2_asm1, output_flow=Qreq)
+    state = _state(tank, bsm2_asm1, V)
+    s = inlet_stream(bsm2_asm1, Qin)
     outs = tank.compute_outputs(0.0, state, s, None)
     dV = float(tank.rhs(0.0, state, s, None)[-1])
     total = float(outs["out"].Q) + float(outs["bypass"].Q) + dV
     assert total == pytest.approx(Qin)
 
 
-def test_flow_outputs_match_compute_outputs(asm1):
+def test_flow_outputs_match_compute_outputs(bsm2_asm1):
     """The flow-model rule agrees with the concentration-stage flows."""
-    tank = _tank(asm1, output_flow=200.0)
-    state = _state(tank, asm1, V=80.0)
+    tank = _tank(bsm2_asm1, output_flow=200.0)
+    state = _state(tank, bsm2_asm1, V=80.0)
     flows = tank.flow_outputs({"in": jnp.asarray(500.0)}, None, FlowContext(state=state))
-    outs = tank.compute_outputs(0.0, state, _stream(asm1, 500.0), None)
+    outs = tank.compute_outputs(0.0, state, inlet_stream(bsm2_asm1, 500.0), None)
     assert float(flows["out"]) == pytest.approx(float(outs["out"].Q))
     assert float(flows["bypass"]) == pytest.approx(float(outs["bypass"].Q), rel=1e-6, abs=0)
 
@@ -125,15 +114,10 @@ def test_flow_outputs_match_compute_outputs(asm1):
 
 
 @pytest.fixture(scope="module")
-def adm1():
-    return aquakin.load_model("adm1")
-
-
-@pytest.fixture(scope="module")
-def storage_run(asm1, adm1):
-    plant = build_bsm2(asm1, adm1, reject=RejectStorage())
-    plant.add_influent("feed", bsm2_constant_influent(asm1))
-    params = bsm2_parameters(asm1, adm1)
+def storage_run(bsm2_asm1, adm1):
+    plant = build_bsm2(bsm2_asm1, adm1, reject=RejectStorage())
+    plant.add_influent("feed", bsm2_constant_influent(bsm2_asm1))
+    params = bsm2_parameters(bsm2_asm1, adm1)
     y0 = bsm2_warm_start(plant)
     sol = plant.solve((0.0, 80.0), t_eval=jnp.array([0.0, 80.0]),
                       params=params, y0=jnp.asarray(y0),
@@ -164,7 +148,7 @@ def test_storage_fills_and_bypasses_all_reject(storage_run):
     assert float(bypass.Q[-1]) == pytest.approx(float(reject_in.Q[-1]), rel=1e-6)
 
 
-def test_grad_through_storage_plant_matches_finite_difference(asm1):
+def test_grad_through_storage_plant_matches_finite_difference(bsm2_asm1):
     """jax.grad flows through a StorageTank solve. The tank rhs divides by the
     liquid volume (1/V) -- exactly the kind of reverse-mode division where a NaN
     gradient could hide -- so differentiate a short solve w.r.t. the initial state
@@ -174,9 +158,9 @@ def test_grad_through_storage_plant_matches_finite_difference(asm1):
 
     from aquakin.plant import Plant
     plant = Plant("t", time_unit="d")
-    plant.add_unit(StorageTank(name="store", model=asm1, volume=160.0,
+    plant.add_unit(StorageTank(name="store", model=bsm2_asm1, volume=160.0,
                                output_flow=50.0))
-    plant.add_influent("feed", asm1.influent({"SS": 60.0}, Q=100.0), to="store.in")
+    plant.add_influent("feed", bsm2_asm1.influent({"SS": 60.0}, Q=100.0), to="store.in")
     y0 = plant.initial_state()
 
     def loss(y0_):

@@ -72,6 +72,12 @@ species:
 """
 
 
+@pytest.fixture(scope="module")
+def stripped_gas_model():
+    """A toy model with no particulate species, once per module."""
+    return aquakin.load_model_from_file(FIXTURES / "stripped_gas_model.yaml")
+
+
 def _load(tmp_path, name, text):
     path = tmp_path / f"{name}.yaml"
     path.write_text(text)
@@ -149,8 +155,8 @@ def test_extra_particulate_on_asm1_settles(tmp_path):
     assert set(ASM1_TSS_SPECIES) <= set(tss)
 
 
-def test_model_without_particulates_raises():
-    toy = aquakin.load_model_from_file(FIXTURES / "stripped_gas_model.yaml")
+def test_model_without_particulates_raises(stripped_gas_model):
+    toy = stripped_gas_model
     with pytest.raises(ValueError, match="no particulate"):
         solids_species(toy)
 

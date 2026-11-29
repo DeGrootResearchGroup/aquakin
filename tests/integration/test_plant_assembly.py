@@ -24,15 +24,7 @@ from aquakin.plant import (
 from aquakin.plant.influent import InfluentSeries
 from tests.conftest import FIXTURES
 from tests.finite_difference import central_fd
-
-
-def _constant_influent(net, *, Q=10.0, C=(1.0, 0.0), t_end=100.0):
-    return InfluentSeries(
-        t=jnp.asarray([0.0, t_end]),
-        Q=jnp.asarray([Q, Q]),
-        C=jnp.asarray([list(C), list(C)]),
-        model=net,
-    )
+from tests.helpers import constant_feed
 
 
 def test_single_cstr_steady_state(make_cstr_plant):
@@ -112,7 +104,7 @@ def test_two_cstrs_in_series(simple_model):
                 conditions={"T": 293.15},
             )
         )
-    plant.add_influent("feed", _constant_influent(simple_model), to="t1.inlet")
+    plant.add_influent("feed", constant_feed(simple_model), to="t1.inlet")
     plant.connect("t1", "t2")
     sol = plant.solve(t_span=(0.0, 400.0), t_eval=jnp.linspace(0.0, 400.0, 5))
     assert float(sol.C_named("t1", "A")[-1]) == pytest.approx(0.5, abs=1e-3)
@@ -156,8 +148,8 @@ def test_mixer_mass_balance(simple_model):
             conditions={"T": 293.15},
         )
     )
-    plant.add_influent("feed_main", _constant_influent(simple_model, Q=10.0), to="t1.inlet")
-    plant.add_influent("feed_side", _constant_influent(simple_model, Q=5.0, C=(2.0, 0.0)), to="mix.b")
+    plant.add_influent("feed_main", constant_feed(simple_model, Q=10.0), to="t1.inlet")
+    plant.add_influent("feed_side", constant_feed(simple_model, Q=5.0, C=(2.0, 0.0)), to="mix.b")
     plant.connect("t1", "mix.a")
     plant.connect("mix", "t2")
     sol = plant.solve(t_span=(0.0, 500.0), t_eval=jnp.linspace(0.0, 500.0, 5))
@@ -264,7 +256,7 @@ def test_splitter_flow_ratios(simple_model):
             conditions={"T": 293.15},
         )
     )
-    plant.add_influent("feed", _constant_influent(simple_model), to="src.inlet")
+    plant.add_influent("feed", constant_feed(simple_model), to="src.inlet")
     plant.connect("src", "split")
     plant.connect("split.a", "sink_a")
     plant.connect("split.b", "sink_b")
@@ -308,7 +300,7 @@ def test_recycle_with_initial_value(simple_model):
             model=simple_model,
         )
     )
-    plant.add_influent("feed", _constant_influent(simple_model, Q=10.0), to="mix.fresh")
+    plant.add_influent("feed", constant_feed(simple_model, Q=10.0), to="mix.fresh")
     plant.connect("mix", "tank")
     plant.connect("tank", "split")
     # Explicit initial_value override (a non-zero warm seed); the recycle would
@@ -354,7 +346,7 @@ def test_connection_index_groups_inputs_and_recycle_keys(simple_model):
             model=simple_model,
         )
     )
-    plant.add_influent("feed", _constant_influent(simple_model, Q=10.0), to="mix.fresh")
+    plant.add_influent("feed", constant_feed(simple_model, Q=10.0), to="mix.fresh")
     plant.connect("mix", "tank")
     plant.connect("tank", "split")
     # Recycle edge with no initial_value -> auto-seeded.
@@ -391,7 +383,7 @@ def test_ad_grad_through_plant(simple_model):
             conditions={"T": 293.15},
         )
     )
-    plant.add_influent("feed", _constant_influent(simple_model), to="t1.inlet")
+    plant.add_influent("feed", constant_feed(simple_model), to="t1.inlet")
 
     def loss(params):
         sol = plant.solve(t_span=(0.0, 100.0), t_eval=jnp.asarray([0.0, 100.0]), params=params)
@@ -609,7 +601,7 @@ def test_connect_influent_as_source_errors(simple_model):
     """Using an influent name as a connect source points the user to
     add_influent(to=...)."""
     plant = _recycle_plant(simple_model)
-    plant.add_influent("feed", _constant_influent(simple_model), to="mix.fresh")
+    plant.add_influent("feed", constant_feed(simple_model), to="mix.fresh")
     with pytest.raises(ValueError, match="is an influent"):
         plant.connect("feed", "tank")
 
@@ -618,7 +610,7 @@ def test_add_influent_to_creates_connection(simple_model):
     """add_influent(to=...) registers the influent AND wires it, with no
     separate connect call."""
     plant = _recycle_plant(simple_model)
-    plant.add_influent("feed", _constant_influent(simple_model), to="mix.fresh")
+    plant.add_influent("feed", constant_feed(simple_model), to="mix.fresh")
     assert "feed" in plant.influents
     inf_conn = [c for c in plant.connections if c.from_unit is None]
     assert len(inf_conn) == 1
@@ -1103,7 +1095,7 @@ def test_recycle_presolve_skipped_without_recycle(simple_model):
             conditions={"T": 293.15},
         )
     )
-    plant.add_influent("feed", _constant_influent(simple_model), to="tank.inlet")
+    plant.add_influent("feed", constant_feed(simple_model), to="tank.inlet")
     assert _recycle_warnings(plant) == []
 
 

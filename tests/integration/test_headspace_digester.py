@@ -27,6 +27,7 @@ from aquakin.plant import Plant
 from aquakin.plant.headspace import HeadspaceDigesterUnit
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.streams import Stream
+from tests.plantwide_states import state_vector
 from tests.validation.bsm2_digester_reference import REFERENCE_SS
 
 CORE = Path(__file__).parents[2] / "examples" / "plantwide" / "models" / "plantwide_core.yaml"
@@ -40,11 +41,6 @@ GAS_REACTIONS = (
 )
 # BSM2's Henry temperature dependence: van't Hoff enthalpies divided by its R.
 _R_BSM2 = 8.3145
-
-
-@pytest.fixture(scope="module")
-def core():
-    return aquakin.load_model_from_file(CORE)
 
 
 @pytest.fixture(scope="module")
@@ -117,10 +113,6 @@ FEED = dict(
 SEED = {**FEED, "XPRO": 100.0, "XAC": 500.0, "XH2M": 200.0}
 
 
-def _vector(model, values):
-    return jnp.array([values.get(s, 0.0) for s in model.species])
-
-
 def _digester_plant(core, time_unit="d"):
     plant = Plant("digester", time_unit=time_unit)
     unit = HeadspaceDigesterUnit(
@@ -131,7 +123,7 @@ def _digester_plant(core, time_unit="d"):
         conditions={"T": 308.15, "pH": 7.1},
     )
     plant.add_unit(unit)
-    feed = _vector(core, FEED)
+    feed = state_vector(core, FEED)
     plant.add_influent(
         "sludge",
         InfluentSeries(
@@ -143,20 +135,20 @@ def _digester_plant(core, time_unit="d"):
         to="digester.inlet",
     )
     y0 = plant.initial_state(
-        overrides={"digester": jnp.concatenate([_vector(core, SEED), jnp.zeros(5)])}
+        overrides={"digester": jnp.concatenate([state_vector(core, SEED), jnp.zeros(5)])}
     )
     return plant, unit, y0
 
 
 @pytest.fixture(scope="module")
-def steady_digester(core):
+def steady_digester(plantwide_core):
     """The digester at its steady state (pseudo-transient continuation from the
     seeded start), then 100 days solved from it to give the tests a solution to
     read. A forward solve of 800 days from the seed instead can stall at the
     reached steady state, where states at zero (dissolved oxygen, nitrate) meet
     the negative-state clip's kink: whether it does depends on where its steps
     land (#921)."""
-    plant, unit, y0 = _digester_plant(core)
+    plant, unit, y0 = _digester_plant(plantwide_core)
     steady = plant.steady_state(y0=y0)
     assert bool(steady.converged)
     sol = plant.solve(t_span=(0.0, 100.0), t_eval=jnp.linspace(0.0, 100.0, 11), y0=steady.state)
@@ -173,7 +165,7 @@ def test_steady_digester_closes_cod_and_n_with_the_biogas(steady_digester):
     assert mb["COD"].gas > 0.4 * mb["COD"].inflow
 
 
-def test_steady_biogas_is_methane_and_carbon_dioxide(core, steady_digester):
+def test_steady_biogas_is_methane_and_carbon_dioxide(plantwide_core, steady_digester):
     """The headspace holds methane and CO2, methane within 5 points of the share
     in BSM2's published ADM1 headspace at steady state (65.6%; the feed here
     is close to BSM2's digester feed, and the two models differ, so this is a
@@ -186,7 +178,7 @@ def test_steady_biogas_is_methane_and_carbon_dioxide(core, steady_digester):
 
     _, unit, sol = steady_digester
     state = np.asarray(sol.unit_state("digester"))[-1]
-    n = core.n_species
+    n = plantwide_core.n_species
     T = 308.15
     p = {g.gas: float(partial_pressure(g, T, state[n + k])) for k, g in enumerate(unit._gases)}
     dry = sum(p.values())
@@ -194,15 +186,15 @@ def test_steady_biogas_is_methane_and_carbon_dioxide(core, steady_digester):
     bsm2_share = bsm2_ch4 / (bsm2_ch4 + REFERENCE_SS["S_gas_co2"] + REFERENCE_SS["S_gas_h2"] / 16.0)
     assert p["CH4"] / dry == pytest.approx(bsm2_share, abs=0.05)
     assert p["CH4"] + p["CO2"] == pytest.approx(dry, rel=1e-3)
-    ch4 = core.gases.by_gas("CH4")
+    ch4 = plantwide_core.gases.by_gas("CH4")
     assert state[ch4.index] > float(saturation(ch4, T, p["CH4"]))
     C, G = jnp.asarray(state[:n]), jnp.asarray(state[n:])
-    transferred = np.asarray(unit._transfer(C, G, core.default_parameters())) * unit.volume
+    transferred = np.asarray(unit._transfer(C, G, plantwide_core.default_parameters())) * unit.volume
     vented = float(unit.gas_flow(jnp.asarray(state))) * np.asarray(G)
     np.testing.assert_allclose(transferred[2:], vented[2:], rtol=1e-4)  # CH4, H2, CO2
 
 
-def test_digester_gas_reports_the_headspace_in_the_bsm2_convention(core, steady_digester):
+def test_digester_gas_reports_the_headspace_in_the_bsm2_convention(plantwide_core, steady_digester):
     """``plant.digester_gas`` reads the headspace digester. Checked by hand from
     the saved headspace states: each partial pressure is the ideal-gas
     ``G / M * R T`` in bar; the flow is the vented ``k_p (P - p_atm)``
@@ -212,7 +204,7 @@ def test_digester_gas_reports_the_headspace_in_the_bsm2_convention(core, steady_
     plant, unit, sol = steady_digester
     gas = plant.digester_gas(sol)
     states = np.asarray(sol.unit_state("digester"))
-    n, T, R = core.n_species, 308.15, 8.314462618
+    n, T, R = plantwide_core.n_species, 308.15, 8.314462618
     bar = {
         g.gas: states[:, n + k] * 1000.0 / g.molar_mass * R * T / 1e5
         for k, g in enumerate(unit._gases)
@@ -222,18 +214,18 @@ def test_digester_gas_reports_the_headspace_in_the_bsm2_convention(core, steady_
     for name, got in (("CH4", gas.p_ch4), ("CO2", gas.p_co2), ("H2", gas.p_h2)):
         np.testing.assert_allclose(got, bar[name], rtol=1e-12, err_msg=name)
     np.testing.assert_allclose(gas.Q, unit.k_p * (P - unit.p_atm) * P / unit.p_atm, rtol=1e-12)
-    params = core.default_parameters()
+    params = plantwide_core.default_parameters()
     export = np.stack([np.asarray(unit.gas_export(jnp.asarray(s), params)) for s in states])
-    ch4_cod = export[:, core.species_index["SCH4"]]  # g COD per day
+    ch4_cod = export[:, plantwide_core.species_index["SCH4"]]  # g COD per day
     np.testing.assert_allclose(gas.ch4, ch4_cod / 4.0 / 1e3, rtol=1e-12)
     assert gas.methane_production() > 0.0
 
 
-def test_digester_gas_is_per_day_on_a_plant_in_hours(core, steady_digester):
+def test_digester_gas_is_per_day_on_a_plant_in_hours(plantwide_core, steady_digester):
     """On a plant in hours the headspace vents m3 per hour; ``digester_gas``
     reports it per day. Started from the steady digester, so gas is venting."""
     _, _, steady = steady_digester
-    plant, unit, _ = _digester_plant(core, time_unit="h")
+    plant, unit, _ = _digester_plant(plantwide_core, time_unit="h")
     y0 = jnp.asarray(steady.unit_state("digester"))[-1]
     sol = plant.solve(t_span=(0.0, 1.0), t_eval=jnp.asarray([0.0, 1.0]), y0=y0)
     gas = plant.digester_gas(sol)
@@ -243,18 +235,18 @@ def test_digester_gas_is_per_day_on_a_plant_in_hours(core, steady_digester):
     assert float(gas.Q[-1]) == pytest.approx(24.0 * per_hour, rel=1e-12)
 
 
-def test_coupling_pattern_covers_the_dense_jacobian(core):
+def test_coupling_pattern_covers_the_dense_jacobian(plantwide_core):
     unit = HeadspaceDigesterUnit(
-        name="d", model=core, volume=2000.0, conditions={"T": 308.15, "pH": 7.1}
+        name="d", model=plantwide_core, volume=2000.0, conditions={"T": 308.15, "pH": 7.1}
     )
     cp = unit.coupling_pattern()
     size = unit.state_size
     assert cp.self_pattern.shape == (size, size)
-    inlet = {"inlet": Stream(Q=jnp.asarray(100.0), C=_vector(core, FEED), model=core)}
-    params = core.default_parameters()
+    inlet = {"inlet": Stream(Q=jnp.asarray(100.0), C=state_vector(plantwide_core, FEED), model=plantwide_core)}
+    params = plantwide_core.default_parameters()
     jac = jax.jit(jax.jacfwd(lambda y: unit.rhs(jnp.asarray(0.0), y, inlet, params)))
     rng = np.random.default_rng(3)
-    base = np.concatenate([np.asarray(_vector(core, SEED)) + 1.0, np.full(5, 50.0)])
+    base = np.concatenate([np.asarray(state_vector(plantwide_core, SEED)) + 1.0, np.full(5, 50.0)])
     for _ in range(4):
         J = np.asarray(jac(jnp.asarray(base * 10.0 ** rng.uniform(-1, 1, size=size))))
         active = np.abs(J) > 1e-9 * np.abs(J).max()
@@ -287,24 +279,24 @@ def test_a_gas_without_a_ph_dependence_transfers_against_its_henry_saturation(tm
     assert float(transfer[0]) == pytest.approx(expected, rel=1e-12)
 
 
-def test_layout_and_construction_errors(core):
-    unit = HeadspaceDigesterUnit(name="d", model=core, volume=10.0, conditions={"T": 308.15})
+def test_layout_and_construction_errors(plantwide_core):
+    unit = HeadspaceDigesterUnit(name="d", model=plantwide_core, volume=10.0, conditions={"T": 308.15})
     assert unit.state_names()[-1] == "gas.SIC"
-    assert unit.state_size == core.n_species + 5
-    assert float(jnp.sum(unit.initial_state()[core.n_species :])) == 0.0
+    assert unit.state_size == plantwide_core.n_species + 5
+    assert float(jnp.sum(unit.initial_state()[plantwide_core.n_species :])) == 0.0
     with pytest.raises(ValueError, match="gas_volume must be a positive number"):
-        HeadspaceDigesterUnit(name="d", model=core, volume=10.0, gas_volume=0.0)
+        HeadspaceDigesterUnit(name="d", model=plantwide_core, volume=10.0, gas_volume=0.0)
     with pytest.raises(ValueError, match="declares no dissolved gases"):
         HeadspaceDigesterUnit(name="d", model=aquakin.load_model("asm1"), volume=10.0)
 
 
-def test_gradient_of_biogas_matches_a_central_difference(core):
+def test_gradient_of_biogas_matches_a_central_difference(plantwide_core):
     """d(biogas flow after one day)/d(k_m_ac) by reverse mode equals a central
     difference with a relative step of 1e-3. About 20 s, nearly all compiling
     the reverse-mode plant solve."""
-    plant, unit, y0 = _digester_plant(core)
-    k = plant.parameter_index(f"{core.name}.k_m_ac")
-    n = core.n_species
+    plant, unit, y0 = _digester_plant(plantwide_core)
+    k = plant.parameter_index(f"{plantwide_core.name}.k_m_ac")
+    n = plantwide_core.n_species
 
     def biogas(params):
         sol = plant.solve(t_span=(0.0, 1.0), t_eval=jnp.asarray([1.0]), params=params, y0=y0)

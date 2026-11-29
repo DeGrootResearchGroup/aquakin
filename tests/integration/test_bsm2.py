@@ -27,11 +27,6 @@ from aquakin.plant.influent import InfluentSeries
 # fixture -- see tests/conftest.py); only the cheap assembly check stays on the
 # fast PR gate.
 @pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
-
-
-@pytest.fixture(scope="module")
 def constant_influent(asm1):
     """Constant raw influent at a representative BSM2 average composition."""
     over = {"SI": 27.0, "SS": 58.0, "XI": 92.0, "XS": 364.0, "XB_H": 51.0,

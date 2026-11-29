@@ -8,8 +8,6 @@ shipped model as a new project model that extends it.
 """
 
 import hashlib
-import io
-import json
 import re
 from pathlib import Path
 
@@ -18,7 +16,6 @@ import pytest
 import yaml
 
 import aquakin
-from aquakin.__main__ import serve
 from aquakin.core.lexer import tokenize
 from aquakin.core.parser import ParseError, parse_rate_expression
 from aquakin.plant import Plant
@@ -30,14 +27,9 @@ from aquakin.plant.model_edit import (
     save_model_edits,
 )
 from aquakin.plant.spec import SpecError, load_spec_file, write_spec
+from tests.helpers import serve_lines
 
 BSM1 = Path(__file__).parents[2] / "examples" / "projects" / "bsm1" / "flowsheet.yaml"
-
-
-def _serve(*requests) -> list[dict]:
-    out = io.StringIO()
-    serve(io.StringIO("".join(json.dumps(r) + "\n" for r in requests)), out)
-    return [json.loads(line) for line in out.getvalue().splitlines()]
 
 
 @pytest.fixture
@@ -559,7 +551,7 @@ def test_a_flowsheet_that_cannot_be_written_puts_the_model_file_back(decay_proje
 
 def test_the_worker_answers_the_model_panel_commands(bsm1_project):
     edits = {"reactions": {"decay_heterotrophs": {"rate": "2 * bH * [XB_H]"}}}
-    doc, expr, checked, planned, refused = _serve(
+    doc, expr, checked, planned, refused = serve_lines(
         {"id": 1, "command": "model_document", "name": "asm1"},
         {"id": 2, "command": "check_expression", "expression": "bH * [XB_H",
          "model": "asm1", "reaction": "decay_heterotrophs"},

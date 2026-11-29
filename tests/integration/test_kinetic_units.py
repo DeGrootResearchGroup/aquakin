@@ -29,24 +29,11 @@ from aquakin.plant import (
     SBRPhase,
     SBRUnit,
 )
-from aquakin.plant.bsm.bsm2 import bsm2_asm1_model
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.streams import Stream
 from tests.conftest import FIXTURES
 
 _ASM1_PARTS = ["XI", "XS", "XB_H", "XB_A", "XP", "XND"]
-
-
-@pytest.fixture(scope="module")
-def asm2d():
-    return aquakin.load_model("asm2d")
-
-
-@pytest.fixture(scope="module")
-def asm1():
-    # The BSM2 ASM1 carries the Arrhenius temperature corrections, so its rates
-    # depend on the T condition.
-    return bsm2_asm1_model()
 
 
 def _limited_state(model):
@@ -180,25 +167,25 @@ def _ifas(model):
 
 
 @pytest.mark.parametrize("make, port", [(_mbr, "feed"), (_ifas, "in")], ids=["mbr", "ifas"])
-def test_heat_balance_kinetics_run_at_the_unit_temperature_state(asm1, make, port):
+def test_heat_balance_kinetics_run_at_the_unit_temperature_state(bsm2_asm1, make, port):
     """Under the heat-balance model the unit's temperature state starts at its
     293.15 K condition while the influent is at 283.15 K. Its kinetics must run
     at the state, so its derivative equals that of the same unit in an
     algebraic-temperature plant whose influent is at 293.15 K (where the inlet
     temperature is the operating temperature) -- and differs from the one fed at
     283.15 K, which is what reading the inlet temperature would give."""
-    unit_hb = make(asm1)
-    hb = _single_unit_plant(asm1, unit_hb, port, _T_FEED, aquakin.HeatBalanceTemperature())
+    unit_hb = make(bsm2_asm1)
+    hb = _single_unit_plant(bsm2_asm1, unit_hb, port, _T_FEED, aquakin.HeatBalanceTemperature())
     assert hb._temperature_units == [unit_hb.name]
     state = unit_hb.initial_state()
-    state = state.at[asm1.species_index["XB_A"]].set(150.0)
-    state = state.at[asm1.species_index["SNH"]].set(20.0)
+    state = state.at[bsm2_asm1.species_index["XB_A"]].set(150.0)
+    state = state.at[bsm2_asm1.species_index["SNH"]].set(20.0)
 
     at_state = _unit_derivative(
-        _single_unit_plant(asm1, make(asm1), port, _T_UNIT), unit_hb.name, state
+        _single_unit_plant(bsm2_asm1, make(bsm2_asm1), port, _T_UNIT), unit_hb.name, state
     )
     at_inlet = _unit_derivative(
-        _single_unit_plant(asm1, make(asm1), port, _T_FEED), unit_hb.name, state
+        _single_unit_plant(bsm2_asm1, make(bsm2_asm1), port, _T_FEED), unit_hb.name, state
     )
     # The temperature must matter for this check to discriminate.
     assert float(jnp.max(jnp.abs(at_state - at_inlet))) > 1e-3
@@ -210,13 +197,13 @@ def test_heat_balance_kinetics_run_at_the_unit_temperature_state(asm1, make, por
 # ----- Plant.set_temperature ------------------------------------------------
 
 
-def test_plant_set_temperature_reaches_mbr_and_sbr(asm1):
+def test_plant_set_temperature_reaches_mbr_and_sbr(bsm2_asm1):
     """``Plant.set_temperature`` sets the T condition of an MBR and an SBR, and
     their kinetics then match a unit built at that temperature."""
-    mbr = _mbr(asm1)
+    mbr = _mbr(bsm2_asm1)
     sbr = SBRUnit(
         "sbr",
-        asm1,
+        bsm2_asm1,
         [SBRPhase("react", 1.0, kla=240.0)],
         full_volume=1000.0,
         feed_flow=None,
@@ -230,16 +217,16 @@ def test_plant_set_temperature_reaches_mbr_and_sbr(asm1):
     plant.add_unit(mbr)
     plant.add_unit(sbr)
     plant.add_influent(
-        "feed", InfluentSeries.constant(asm1, SS=300.0, Q=1000.0), to="mbr.feed"
+        "feed", InfluentSeries.constant(bsm2_asm1, SS=300.0, Q=1000.0), to="mbr.feed"
     )
     plant.connect("mbr.permeate", "sbr.feed")
     plant.set_temperature(10.0)
     assert mbr.conditions["T"] == pytest.approx(283.15)
     assert sbr.conditions["T"] == pytest.approx(283.15)
 
-    params = asm1.default_parameters()
-    C = asm1.default_concentrations().at[asm1.species_index["XB_A"]].set(150.0)
-    feed = Stream(Q=jnp.asarray(0.0), C=jnp.zeros(asm1.n_species), model=asm1)
+    params = bsm2_asm1.default_parameters()
+    C = bsm2_asm1.default_concentrations().at[bsm2_asm1.species_index["XB_A"]].set(150.0)
+    feed = Stream(Q=jnp.asarray(0.0), C=jnp.zeros(bsm2_asm1.n_species), model=bsm2_asm1)
     t = jnp.asarray(0.5)
 
     sbr_ref = dataclasses.replace(sbr, conditions={"T": 283.15})
@@ -351,17 +338,17 @@ def test_digester_without_v_liq_leaves_the_parameters_alone(no_t_model):
     np.testing.assert_allclose(got, expected, rtol=1e-12, atol=1e-12)
 
 
-def test_plant_set_temperature_reaches_ifas_bulk_and_biofilm(asm1):
+def test_plant_set_temperature_reaches_ifas_bulk_and_biofilm(bsm2_asm1):
     """``Plant.set_temperature`` sets an IFAS tank's ``T`` for the bulk and the
     biofilm: its derivative then equals that of a tank built at that
     temperature, and differs from the one at its old temperature."""
-    ifas = _ifas(asm1)
+    ifas = _ifas(bsm2_asm1)
     plant = Plant("one", time_unit="d")
     plant.add_unit(ifas)
-    plant.add_influent("feed", InfluentSeries.constant(asm1, SS=300.0, Q=1000.0), to="ifas.in")
-    params = asm1.default_parameters()
-    state = ifas.initial_state().at[asm1.species_index["XB_A"]].set(150.0)
-    feed = Stream(Q=jnp.asarray(1000.0), C=asm1.concentrations({"SS": 300.0}), model=asm1)
+    plant.add_influent("feed", InfluentSeries.constant(bsm2_asm1, SS=300.0, Q=1000.0), to="ifas.in")
+    params = bsm2_asm1.default_parameters()
+    state = ifas.initial_state().at[bsm2_asm1.species_index["XB_A"]].set(150.0)
+    feed = Stream(Q=jnp.asarray(1000.0), C=bsm2_asm1.concentrations({"SS": 300.0}), model=bsm2_asm1)
     t = jnp.asarray(0.0)
     before = ifas.rhs(t, state, {"in": feed}, params)
 
@@ -369,7 +356,7 @@ def test_plant_set_temperature_reaches_ifas_bulk_and_biofilm(asm1):
     assert ifas.conditions["T"] == pytest.approx(283.15)
     assert float(ifas._biofilm.conditions.fields["T"][0]) == pytest.approx(283.15)
 
-    ref_built = dataclasses.replace(_ifas(asm1), conditions={"T": 283.15})
+    ref_built = dataclasses.replace(_ifas(bsm2_asm1), conditions={"T": 283.15})
     after = ifas.rhs(t, state, {"in": feed}, params)
     np.testing.assert_allclose(after, ref_built.rhs(t, state, {"in": feed}, params),
                                rtol=1e-12, atol=1e-12)

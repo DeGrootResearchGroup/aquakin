@@ -24,6 +24,14 @@ L_F = 8e-4   # biofilm thickness (m); A_V (areal->volumetric) per layer = 1/L_F
 
 
 @pytest.fixture(scope="module")
+def multispecies_sewer_model():
+    """The sewer model with per-layer SRB / MA / SOB biomass, once per module."""
+    return aquakin.load_model_from_file(
+        FIXTURES / "wats_sewer_khalil_paper_balanced_biofilm_multispecies.yaml"
+    )
+
+
+@pytest.fixture(scope="module")
 def lumped(stiff_sewer_model):
     return stiff_sewer_model
 
@@ -103,15 +111,13 @@ def test_variant_solves_and_stratifies(variant, biofilm_rxns):
 
 
 @pytest.mark.slow  # heavy: stiff multispecies biofilm solve
-def test_multispecies_groups_grow_and_stratify():
+def test_multispecies_groups_grow_and_stratify(multispecies_sewer_model):
     # The full multispecies model carries X_SRB / X_MA / X_SOB as per-layer
     # growing/decaying states. Seed each in the biofilm layers and confirm a
     # depth-resolved solve is finite and every functional group grows in the
     # biofilm relative to the (dilute) bulk -- the per-layer-biomass dynamics the
     # interim [X_BH]-coupled model could not represent.
-    net = aquakin.load_model_from_file(
-        FIXTURES / "wats_sewer_khalil_paper_balanced_biofilm_multispecies.yaml"
-    )
+    net = multispecies_sewer_model
     si = net.species_index
     n_layers = 8
     fixed = jnp.array([s == "X_I" for s in net.species])     # only inert solids fixed

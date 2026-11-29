@@ -12,7 +12,6 @@ import pytest
 
 import aquakin
 from aquakin.plant.bsm import (
-    bsm2_asm1_model,
     bsm2_constant_influent,
     bsm2_parameters,
     bsm2_warm_start,
@@ -68,21 +67,11 @@ def test_bsm2_wastage_schedule_values():
 
 
 @pytest.fixture(scope="module")
-def asm1():
-    return bsm2_asm1_model()
-
-
-@pytest.fixture(scope="module")
-def adm1():
-    return aquakin.load_model("adm1")
-
-
-@pytest.fixture(scope="module")
-def wastage_run(asm1, adm1):
+def wastage_run(bsm2_asm1, adm1):
     """Integrate across the first schedule step (day 182), sampling either side."""
-    plant = build_bsm2(asm1, adm1, wastage_schedule=bsm2_wastage_schedule())
-    plant.add_influent("feed", bsm2_constant_influent(asm1))
-    params = bsm2_parameters(asm1, adm1)
+    plant = build_bsm2(bsm2_asm1, adm1, wastage_schedule=bsm2_wastage_schedule())
+    plant.add_influent("feed", bsm2_constant_influent(bsm2_asm1))
+    params = bsm2_parameters(bsm2_asm1, adm1)
     y0 = bsm2_warm_start(plant)
     sol = plant.solve((0.0, 250.0), t_eval=jnp.array([0.0, 150.0, 250.0]),
                       params=params, y0=jnp.asarray(y0),

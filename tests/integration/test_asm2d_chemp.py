@@ -16,32 +16,27 @@ import aquakin
 from tests.finite_difference import central_fd
 
 
-@pytest.fixture(scope="module")
-def net():
-    return aquakin.load_model("asm2d_chemp")
-
-
-def test_inherits_asm2d_and_swaps_the_precipitation_model(net):
+def test_inherits_asm2d_and_swaps_the_precipitation_model(asm2d_chemp):
     # The simple ASM2d metal model is removed; the saturation-driven one added.
-    assert "XMeOH" not in net.species and "XMeP" not in net.species
-    assert "S_Fe3" in net.species and "X_FePO4" in net.species
-    assert "Precipitation" not in net.reaction_names           # the simple kPRE law
-    assert "FePO4_precipitation" in net.reaction_names
+    assert "XMeOH" not in asm2d_chemp.species and "XMeP" not in asm2d_chemp.species
+    assert "S_Fe3" in asm2d_chemp.species and "X_FePO4" in asm2d_chemp.species
+    assert "Precipitation" not in asm2d_chemp.reaction_names           # the simple kPRE law
+    assert "FePO4_precipitation" in asm2d_chemp.reaction_names
     # The biological core is inherited.
-    assert "Aerobic_storage_of_XPP" in net.reaction_names
+    assert "Aerobic_storage_of_XPP" in asm2d_chemp.reaction_names
     # The saturation engine exposes its derived SI / driver fields.
     for f in ("SI_FePO4", "R_FePO4", "SI_FeOH3", "R_FeOH3"):
-        assert f in net.derived_fields
+        assert f in asm2d_chemp.derived_fields
 
 
-def test_saturation_index_tracks_the_dose_and_pH(net):
-    params = net.default_parameters()
+def test_saturation_index_tracks_the_dose_and_pH(asm2d_chemp):
+    params = asm2d_chemp.default_parameters()
 
     def fields(pH, fe):
-        C = net.concentrations({"SPO4": 15.0, "S_Fe3": fe, "X_FePO4": 1e-4,
+        C = asm2d_chemp.concentrations({"SPO4": 15.0, "S_Fe3": fe, "X_FePO4": 1e-4,
                                 "X_FeOH3": 1e-4, "SALK": 0.007}, base="zero")
         cond = aquakin.OperatingConditions(T=293.15, pH=pH)
-        d = net.derived_condition_fn(C, params, cond.fields, 0)
+        d = asm2d_chemp.derived_condition_fn(C, params, cond.fields, 0)
         return {k: float(v) for k, v in d.items()}
 
     # No metal -> massively undersaturated, driver pushes toward dissolution.
@@ -78,13 +73,13 @@ _MIXED_LIQUOR = {
         "Tracked in #977."
     ),
 )
-def test_ferric_precipitates_phosphate_conserving_P(net):
+def test_ferric_precipitates_phosphate_conserving_P(asm2d_chemp):
     cond = aquakin.OperatingConditions(T=293.15, pH=7.0)
 
     def final(fe):
-        C0 = net.concentrations({**_MIXED_LIQUOR, "S_Fe3": fe}, base="zero")
+        C0 = asm2d_chemp.concentrations({**_MIXED_LIQUOR, "S_Fe3": fe}, base="zero")
         r = aquakin.BatchReactor(
-            net, cond, settings=aquakin.SolverSettings(
+            asm2d_chemp, cond, settings=aquakin.SolverSettings(
                 integrator=aquakin.IntegratorConfig(dtmax=1e-3),
             ))
         sol = r.solve(C0, t_span=(0.0, 0.3), t_eval=jnp.array([0.3]))
@@ -108,20 +103,20 @@ def test_ferric_precipitates_phosphate_conserving_P(net):
     assert p_in_solid == pytest.approx(p_removed, rel=0.15)
 
 
-def test_bounded_driver_is_differentiable(net):
+def test_bounded_driver_is_differentiable(asm2d_chemp):
     """The bounded supersaturation driver R = tanh(SI/(2v)*ln10) is smooth, so
     jax.grad of the precipitation driver w.r.t. the ferric dose is finite and
     matches a central finite difference (the
     reason a dynamic solve of this model is differentiable -- the power-law
     driver of the ultra-insoluble metal phosphate would not be)."""
-    params = net.default_parameters()
+    params = asm2d_chemp.default_parameters()
     cond = aquakin.OperatingConditions(T=293.15, pH=7.0)
-    fe_idx = net.species_index["S_Fe3"]
+    fe_idx = asm2d_chemp.species_index["S_Fe3"]
 
     def driver(fe):
-        C = net.concentrations({"SPO4": 15.0, "X_FePO4": 1e-4, "X_FeOH3": 1e-4,
+        C = asm2d_chemp.concentrations({"SPO4": 15.0, "X_FePO4": 1e-4, "X_FeOH3": 1e-4,
                                 "SALK": 0.007}, base="zero").at[fe_idx].set(fe)
-        return net.derived_condition_fn(C, params, cond.fields, 0)["R_FePO4"]
+        return asm2d_chemp.derived_condition_fn(C, params, cond.fields, 0)["R_FePO4"]
 
     g = float(jax.grad(driver)(0.3))
     assert np.isfinite(g)

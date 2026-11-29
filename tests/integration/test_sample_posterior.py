@@ -45,8 +45,9 @@ DECAY_CONFIG = aquakin.SamplerConfig(n_chains=4, n_draws=500, n_warmup=150, seed
 
 
 @pytest.fixture(scope="module")
-def reactor(simple_model):
-    return aquakin.BatchReactor(simple_model, simple_model.default_conditions())
+def ozone_demand_model():
+    """The ozone-demand example model, once per module."""
+    return aquakin.load_model_from_file(EXAMPLES / "ozone_demand.yaml")
 
 
 def _observe_k(model):
@@ -96,15 +97,15 @@ def _fit_k(reactor, y, sigma, **kwargs):
 # --- Closed-form posteriors ---------------------------------------------------
 
 
-def test_linear_gaussian_with_prior_matches_the_conjugate_posterior(reactor):
+def test_linear_gaussian_with_prior_matches_the_conjugate_posterior(shared_decay_reactor):
     """``y_i ~ N(k, sigma)`` with the prior ``k ~ N(m0, s0)`` has the posterior
     ``N(mu, tau)``, ``1/tau^2 = 1/s0^2 + n/sigma^2``, ``mu = tau^2 (m0/s0^2 +
     sum(y)/sigma^2)``. The draws match it, are laid out as full parameter
     vectors, and the chains have converged."""
     y = np.array([1.12, 0.94, 1.05, 1.21, 0.88])
     sigma, m0, s0 = 0.3, 0.8, 0.2
-    result = _fit_k(reactor, y, sigma, transforms={K: "none"}, priors={K: (m0, s0)})
-    samples = aquakin.sample_posterior(result, reactor, config=CONFIG)
+    result = _fit_k(shared_decay_reactor, y, sigma, transforms={K: "none"}, priors={K: (m0, s0)})
+    samples = aquakin.sample_posterior(result, shared_decay_reactor, config=CONFIG)
 
     tau = (1.0 / s0**2 + len(y) / sigma**2) ** -0.5
     mu = tau**2 * (m0 / s0**2 + y.sum() / sigma**2)
@@ -113,15 +114,15 @@ def test_linear_gaussian_with_prior_matches_the_conjugate_posterior(reactor):
     assert k.std() / tau == pytest.approx(1.0, abs=_std_tol(samples))
     # Layout of posterior_draws: the free column holds the draws, the fixed
     # columns the calibrated values.
-    idx = reactor.model.param_index[K]
-    assert samples.draws.shape == (CONFIG.n_chains * CONFIG.n_draws, reactor.model.n_params)
+    idx = shared_decay_reactor.model.param_index[K]
+    assert samples.draws.shape == (CONFIG.n_chains * CONFIG.n_draws, shared_decay_reactor.model.n_params)
     np.testing.assert_array_equal(samples.draws[:, idx], k)
     assert samples.r_hat[K] < 1.01
     assert samples.ess_bulk[K] > 400
     assert np.all((samples.acceptance_rate > 0.3) & (samples.acceptance_rate < 0.6))
 
 
-def test_transform_jacobian_keeps_the_physical_posterior(reactor):
+def test_transform_jacobian_keeps_the_physical_posterior(shared_decay_reactor):
     """With ``positive_log``, no prior and ``prior_space="physical"``, the
     posterior of ``k`` itself is the likelihood ``N(mean(y), sigma / sqrt(n))``
     truncated to the model's bounds ``[1e-3, 10]``. The sampler works in ``log
@@ -132,14 +133,14 @@ def test_transform_jacobian_keeps_the_physical_posterior(reactor):
     y = np.array([0.4, 1.6, 0.7, 1.3])
     sigma = 1.0
     result = _fit_k(
-        reactor,
+        shared_decay_reactor,
         y,
         sigma,
         transforms={K: "positive_log"},
-        initial_params=reactor.model.default_parameters().at[0].set(1.0),
+        initial_params=shared_decay_reactor.model.default_parameters().at[0].set(1.0),
     )
     config = aquakin.SamplerConfig(n_chains=4, n_draws=2000, n_warmup=300, seed=0)
-    samples = aquakin.sample_posterior(result, reactor, config=config, prior_space="physical")
+    samples = aquakin.sample_posterior(result, shared_decay_reactor, config=config, prior_space="physical")
 
     tau = sigma / np.sqrt(len(y))
     grid = np.linspace(1e-3, 10.0, 200001)
@@ -152,7 +153,7 @@ def test_transform_jacobian_keeps_the_physical_posterior(reactor):
     assert abs(k.mean() - expected) < tol
 
 
-def test_transformed_prior_space_samples_the_density_in_log_k(reactor):
+def test_transformed_prior_space_samples_the_density_in_log_k(shared_decay_reactor):
     """With ``positive_log``, no prior and the default ``prior_space``, the
     posterior is the likelihood read as a density in ``u = log k``: ``exp(-n
     (e^u - mean(y))^2 / (2 sigma^2))`` on ``[log 1e-3, log 10]``, with no
@@ -162,14 +163,14 @@ def test_transformed_prior_space_samples_the_density_in_log_k(reactor):
     y = np.array([0.4, 1.6, 0.7, 1.3])
     sigma = 1.0
     result = _fit_k(
-        reactor,
+        shared_decay_reactor,
         y,
         sigma,
         transforms={K: "positive_log"},
-        initial_params=reactor.model.default_parameters().at[0].set(1.0),
+        initial_params=shared_decay_reactor.model.default_parameters().at[0].set(1.0),
     )
     config = aquakin.SamplerConfig(n_chains=4, n_draws=2000, n_warmup=300, seed=0)
-    samples = aquakin.sample_posterior(result, reactor, config=config)
+    samples = aquakin.sample_posterior(result, shared_decay_reactor, config=config)
 
     u = np.linspace(np.log(1e-3), np.log(10.0), 200001)
     w = np.exp(-0.5 * len(y) * (np.exp(u) - y.mean()) ** 2 / sigma**2)
@@ -183,7 +184,7 @@ def test_transformed_prior_space_samples_the_density_in_log_k(reactor):
     assert log_k.std() / sd_u == pytest.approx(1.0, abs=_std_tol(samples))
 
 
-def test_transformed_prior_space_interval_is_the_laplace_interval(reactor):
+def test_transformed_prior_space_interval_is_the_laplace_interval(shared_decay_reactor):
     """Observing ``log k`` itself, ``y_i ~ N(log k, sigma)``, with
     ``positive_log`` makes the posterior of ``u = log k`` exactly Gaussian in
     the default prior space, ``N(mean(y), sigma / sqrt(n))``, which is the
@@ -193,10 +194,10 @@ def test_transformed_prior_space_interval_is_the_laplace_interval(reactor):
     outside that error at both ends."""
     y = np.array([-2.9, -2.0, -2.5, -1.8])  # about log 0.1; [1e-3, 10] is 7 sd away
     sigma = 1.2
-    model = reactor.model
+    model = shared_decay_reactor.model
     idx = model.param_index[K]
     result = aquakin.calibrate(
-        reactor,
+        shared_decay_reactor,
         model.default_concentrations(),
         jnp.asarray(y),
         T_SHORT[: len(y)],
@@ -208,7 +209,7 @@ def test_transformed_prior_space_interval_is_the_laplace_interval(reactor):
         laplace=aquakin.LaplaceConfig(method="gauss_newton"),
     )
     config = aquakin.SamplerConfig(n_chains=4, n_draws=2000, n_warmup=300, seed=0)
-    samples = aquakin.sample_posterior(result, reactor, config=config)
+    samples = aquakin.sample_posterior(result, shared_decay_reactor, config=config)
 
     sd = float(np.sqrt(result.posterior_cov[0, 0]))
     assert sd == pytest.approx(sigma / np.sqrt(len(y)), rel=1e-6)  # Laplace is exact here
@@ -221,7 +222,7 @@ def test_transformed_prior_space_interval_is_the_laplace_interval(reactor):
     assert samples.r_hat[K] < 1.01
 
 
-def test_draws_stay_inside_the_fit_bounds_as_a_truncated_posterior(reactor):
+def test_draws_stay_inside_the_fit_bounds_as_a_truncated_posterior(shared_decay_reactor):
     """An absolute bound of the fit is the support of the posterior: with
     ``k >= 0.8`` and the likelihood ``N(1, 0.3)`` the posterior is that normal
     truncated at 0.8, of mean ``1 + 0.3 phi(a) / (1 - Phi(a))``, ``a = -2/3``.
@@ -229,14 +230,14 @@ def test_draws_stay_inside_the_fit_bounds_as_a_truncated_posterior(reactor):
     y = np.array([0.7, 1.3, 1.15, 0.85])
     sigma, lower = 0.6, 0.8
     result = _fit_k(
-        reactor,
+        shared_decay_reactor,
         y,
         sigma,
         transforms={K: "none"},
-        initial_params=reactor.model.default_parameters().at[0].set(1.0),
+        initial_params=shared_decay_reactor.model.default_parameters().at[0].set(1.0),
         optimizer=aquakin.OptimizerConfig(bounds={K: (lower, 10.0)}),
     )
-    samples = aquakin.sample_posterior(result, reactor, config=CONFIG)
+    samples = aquakin.sample_posterior(result, shared_decay_reactor, config=CONFIG)
 
     tau = sigma / np.sqrt(len(y))
     a = (lower - y.mean()) / tau
@@ -246,7 +247,7 @@ def test_draws_stay_inside_the_fit_bounds_as_a_truncated_posterior(reactor):
     assert abs(k.mean() - expected) < _mean_tol(tau, samples)
 
 
-def test_estimated_sigma_samples_the_jeffreys_marginal(reactor):
+def test_estimated_sigma_samples_the_jeffreys_marginal(shared_decay_reactor):
     """With ``sigma="estimate"`` the density is the concentrated likelihood,
     which is the posterior with the noise level integrated out under ``p(sigma)
     ∝ 1/sigma``: a Student t with ``n - 1`` degrees of freedom around
@@ -258,9 +259,9 @@ def test_estimated_sigma_samples_the_jeffreys_marginal(reactor):
     y = np.array([1.1, 0.9, 1.25, 0.8, 1.0, 1.15, 0.95, 0.85])
     n = len(y)
     t_obs = jnp.linspace(0.1, 0.8, n)
-    model = reactor.model
+    model = shared_decay_reactor.model
     result = aquakin.calibrate(
-        reactor,
+        shared_decay_reactor,
         model.default_concentrations(),
         jnp.asarray(y),
         t_obs,
@@ -272,7 +273,7 @@ def test_estimated_sigma_samples_the_jeffreys_marginal(reactor):
         laplace=aquakin.LaplaceConfig(method="gauss_newton"),
     )
     config = aquakin.SamplerConfig(n_chains=4, n_draws=2000, n_warmup=300, seed=0)
-    samples = aquakin.sample_posterior(result, reactor, config=config)
+    samples = aquakin.sample_posterior(result, shared_decay_reactor, config=config)
 
     sse = float(np.sum((y - y.mean()) ** 2))
     sd = np.sqrt(sse / (n * (n - 3)))
@@ -287,25 +288,25 @@ def test_estimated_sigma_samples_the_jeffreys_marginal(reactor):
 
 
 @pytest.fixture(scope="module")
-def decay_data(reactor):
+def decay_data(shared_decay_reactor):
     """Ten noisy observations of A in the decay ``A -> B`` at ``k = 0.1``."""
-    model = reactor.model
+    model = shared_decay_reactor.model
     C0 = model.default_concentrations()
     t_obs = jnp.linspace(1.0, 20.0, 10)
-    truth = reactor.solve(C0, t_span=(0.0, 20.0), t_eval=t_obs).C_named("A")
+    truth = shared_decay_reactor.solve(C0, t_span=(0.0, 20.0), t_eval=t_obs).C_named("A")
     sigma = 0.02
     obs = truth + sigma * np.random.default_rng(0).standard_normal(truth.shape)
     return C0, t_obs, obs, sigma
 
 
-def test_agrees_with_laplace_on_a_well_identified_rate(reactor, decay_data):
+def test_agrees_with_laplace_on_a_well_identified_rate(shared_decay_reactor, decay_data):
     """Ten precise observations of a first-order decay determine ``log k`` to
     about 2 %, where the posterior is close to Gaussian: the draws of ``log k``
     match the Laplace mean (the MAP) and standard deviation within their Monte
     Carlo error."""
     C0, t_obs, obs, sigma = decay_data
     result = aquakin.calibrate(
-        reactor,
+        shared_decay_reactor,
         C0,
         obs,
         t_obs,
@@ -315,7 +316,7 @@ def test_agrees_with_laplace_on_a_well_identified_rate(reactor, decay_data):
         loss="nll",
         sigma=sigma,
     )
-    samples = aquakin.sample_posterior(result, reactor, config=DECAY_CONFIG)
+    samples = aquakin.sample_posterior(result, shared_decay_reactor, config=DECAY_CONFIG)
 
     log_k = np.log(samples.params_named[K])
     sd = float(np.sqrt(result.posterior_cov[0, 0]))
@@ -324,11 +325,11 @@ def test_agrees_with_laplace_on_a_well_identified_rate(reactor, decay_data):
 
 
 @pytest.fixture(scope="module")
-def pool_fit(reactor, decay_data):
+def pool_fit(shared_decay_reactor, decay_data):
     """The decay fitted for ``k`` and the initial pool of A jointly."""
     C0, t_obs, obs, sigma = decay_data
     return aquakin.calibrate(
-        reactor,
+        shared_decay_reactor,
         C0.at[0].set(0.8),  # a starting guess for the pool, not its value
         obs,
         t_obs,
@@ -342,12 +343,12 @@ def pool_fit(reactor, decay_data):
     )
 
 
-def test_samples_a_free_initial_pool_jointly_with_the_rate(reactor, pool_fit):
+def test_samples_a_free_initial_pool_jointly_with_the_rate(shared_decay_reactor, pool_fit):
     """The pool is sampled in its log coordinate alongside ``log k``: both
     coordinates' means and standard deviations match the joint Laplace
     posterior (near Gaussian at this precision), and ``ic_draws`` are the
     pools of the sampled coordinates."""
-    samples = aquakin.sample_posterior(pool_fit, reactor, config=DECAY_CONFIG)
+    samples = aquakin.sample_posterior(pool_fit, shared_decay_reactor, config=DECAY_CONFIG)
 
     assert samples.coordinate_names == pool_fit.joint_names == [K, "ic[0].A"]
     theta_map = [np.log(pool_fit.params_named[K]), np.log(pool_fit.ic_named[0]["A"])]
@@ -424,31 +425,31 @@ def test_banana_posterior_departs_from_laplace_as_the_quadrature_does(two_rate_m
 
 
 @pytest.fixture(scope="module")
-def k_fit(reactor):
+def k_fit(shared_decay_reactor):
     y = np.array([1.12, 0.94, 1.05, 1.21, 0.88])
-    return _fit_k(reactor, y, 0.3, transforms={K: "positive_log"})
+    return _fit_k(shared_decay_reactor, y, 0.3, transforms={K: "positive_log"})
 
 
-def test_same_seed_gives_the_same_draws(reactor, k_fit):
+def test_same_seed_gives_the_same_draws(shared_decay_reactor, k_fit):
     """Draws are a function of the seed: the same seed reproduces them exactly,
     another seed gives other draws."""
     config = aquakin.SamplerConfig(n_chains=2, n_draws=50, n_warmup=20, seed=3)
-    first = aquakin.sample_posterior(k_fit, reactor, config=config)
-    again = aquakin.sample_posterior(k_fit, reactor, config=config)
-    other = aquakin.sample_posterior(k_fit, reactor, config=replace(config, seed=4))
+    first = aquakin.sample_posterior(k_fit, shared_decay_reactor, config=config)
+    again = aquakin.sample_posterior(k_fit, shared_decay_reactor, config=config)
+    other = aquakin.sample_posterior(k_fit, shared_decay_reactor, config=replace(config, seed=4))
     np.testing.assert_array_equal(first.chains, again.chains)
     np.testing.assert_array_equal(first.acceptance_rate, again.acceptance_rate)
     assert not np.array_equal(first.chains, other.chains)
 
 
-def test_progress_reports_each_step_and_a_cancel_stops_the_chains(reactor, k_fit):
+def test_progress_reports_each_step_and_a_cancel_stops_the_chains(shared_decay_reactor, k_fit):
     """``progress`` sees every step of the chains (warm-up, then drawing) and
     leaves the draws as they are without it; raising ``Cancelled`` from it
     stops the sampling."""
     config = aquakin.SamplerConfig(n_chains=2, n_draws=6, n_warmup=4, seed=3)
     seen = []
-    with_progress = aquakin.sample_posterior(k_fit, reactor, config=config, progress=seen.append)
-    without = aquakin.sample_posterior(k_fit, reactor, config=config)
+    with_progress = aquakin.sample_posterior(k_fit, shared_decay_reactor, config=config, progress=seen.append)
+    without = aquakin.sample_posterior(k_fit, shared_decay_reactor, config=config)
     np.testing.assert_array_equal(with_progress.chains, without.chains)
     assert [(p.stage, p.done, p.total) for p in seen] == [("sample", i, 10) for i in range(1, 11)]
     assert [p.message for p in seen] == ["warm-up"] * 4 + ["drawing"] * 6
@@ -458,19 +459,19 @@ def test_progress_reports_each_step_and_a_cancel_stops_the_chains(reactor, k_fit
             raise aquakin.Cancelled()
 
     with pytest.raises(aquakin.Cancelled, match=r"^$"):  # Cancelled carries no message
-        aquakin.sample_posterior(k_fit, reactor, config=config, progress=stop)
+        aquakin.sample_posterior(k_fit, shared_decay_reactor, config=config, progress=stop)
 
 
-def test_predictive_band_propagates_given_draws(reactor, k_fit):
+def test_predictive_band_propagates_given_draws(shared_decay_reactor, k_fit):
     """``predictive_band(draws=)`` propagates exactly the given parameter
     vectors: its percentiles are those of the closed-form decay ``A(t) =
     A0 exp(-k t)`` over the same draws, to the solver's tolerance."""
     config = aquakin.SamplerConfig(n_chains=2, n_draws=60, n_warmup=20, seed=0)
-    samples = aquakin.sample_posterior(k_fit, reactor, config=config)
-    C0 = reactor.model.default_concentrations()
+    samples = aquakin.sample_posterior(k_fit, shared_decay_reactor, config=config)
+    C0 = shared_decay_reactor.model.default_concentrations()
     t_eval = jnp.linspace(0.5, 3.0, 6)
     band = k_fit.predictive_band(
-        reactor, C0, t_eval, draws=samples.draws, observed_species=["A"]
+        shared_decay_reactor, C0, t_eval, draws=samples.draws, observed_species=["A"]
     )
 
     curves = np.exp(-np.outer(samples.params_named[K], np.asarray(t_eval)))  # A0 = 1
@@ -480,20 +481,20 @@ def test_predictive_band_propagates_given_draws(reactor, k_fit):
     np.testing.assert_allclose(band.median[:, 0], np.median(curves, axis=0), rtol=1e-4)
 
 
-def test_predictive_band_rejects_draws_of_the_wrong_width(reactor, k_fit):
+def test_predictive_band_rejects_draws_of_the_wrong_width(shared_decay_reactor, k_fit):
     with pytest.raises(ValueError, match="draws has 3 columns"):
         k_fit.predictive_band(
-            reactor, reactor.model.default_concentrations(), T_SHORT, draws=np.ones((5, 3))
+            shared_decay_reactor, shared_decay_reactor.model.default_concentrations(), T_SHORT, draws=np.ones((5, 3))
         )
 
 
 # --- Errors -----------------------------------------------------------------------
 
 
-def test_refuses_a_loss_that_is_not_a_likelihood(reactor):
-    model = reactor.model
+def test_refuses_a_loss_that_is_not_a_likelihood(shared_decay_reactor):
+    model = shared_decay_reactor.model
     result = aquakin.calibrate(
-        reactor,
+        shared_decay_reactor,
         model.default_concentrations(),
         jnp.array([1.0, 1.1, 0.9]),
         T_SHORT[:3],
@@ -502,27 +503,27 @@ def test_refuses_a_loss_that_is_not_a_likelihood(reactor):
         loss="mse",
     )
     with pytest.raises(ValueError, match="needs loss='nll'"):
-        aquakin.sample_posterior(result, reactor, config=CONFIG)
+        aquakin.sample_posterior(result, shared_decay_reactor, config=CONFIG)
 
 
-def test_refuses_a_fit_without_a_laplace_posterior(reactor, k_fit):
+def test_refuses_a_fit_without_a_laplace_posterior(shared_decay_reactor, k_fit):
     no_laplace = replace(k_fit, posterior_cov=None)
     with pytest.raises(ValueError, match="calibrate with laplace=True"):
-        aquakin.sample_posterior(no_laplace, reactor, config=CONFIG)
+        aquakin.sample_posterior(no_laplace, shared_decay_reactor, config=CONFIG)
 
 
-def test_refuses_free_pools_without_their_joint_covariance(reactor, pool_fit):
+def test_refuses_free_pools_without_their_joint_covariance(shared_decay_reactor, pool_fit):
     """A fit of free pools needs ``include_ic=True``; ``pool_fit``, fitted that
     way as the message advises, is sampled in
     ``test_samples_a_free_initial_pool_jointly_with_the_rate``."""
     without_joint = replace(pool_fit, joint_cov=None)
     with pytest.raises(ValueError, match=r"LaplaceConfig\(include_ic=True\)"):
-        aquakin.sample_posterior(without_joint, reactor, config=CONFIG)
+        aquakin.sample_posterior(without_joint, shared_decay_reactor, config=CONFIG)
 
 
-def test_refuses_a_result_that_did_not_come_from_a_fit(reactor):
+def test_refuses_a_result_that_did_not_come_from_a_fit(shared_decay_reactor):
     result = CalibrationResult(
-        params=reactor.model.default_parameters(),
+        params=shared_decay_reactor.model.default_parameters(),
         params_named={K: 0.1},
         loss=0.0,
         converged=True,
@@ -532,7 +533,7 @@ def test_refuses_a_result_that_did_not_come_from_a_fit(reactor):
         transforms=["positive_log"],
     )
     with pytest.raises(ValueError, match="carries no fit"):
-        aquakin.sample_posterior(result, reactor, config=CONFIG)
+        aquakin.sample_posterior(result, shared_decay_reactor, config=CONFIG)
 
 
 def test_refuses_a_reactor_on_another_model(k_fit, two_rate_model):
@@ -557,7 +558,7 @@ def _as_plant_result(result, plant):
     return replace(result, _fit_record=result._fit_record._replace(forward_model=fm))
 
 
-def test_each_entry_point_refuses_the_other_kind_of_fit(reactor, k_fit, make_cstr_plant):
+def test_each_entry_point_refuses_the_other_kind_of_fit(shared_decay_reactor, k_fit, make_cstr_plant):
     """A reactor fit goes to ``aquakin.sample_posterior``, a plant fit to
     ``plant.sample_posterior`` on its own plant; each refusal names the right
     call."""
@@ -566,17 +567,17 @@ def test_each_entry_point_refuses_the_other_kind_of_fit(reactor, k_fit, make_cst
         plant.sample_posterior(k_fit, config=CONFIG)
     plant_result = _as_plant_result(k_fit, plant)
     with pytest.raises(ValueError, match=r"plant.sample_posterior\(result\)"):
-        aquakin.sample_posterior(plant_result, reactor, config=CONFIG)
+        aquakin.sample_posterior(plant_result, shared_decay_reactor, config=CONFIG)
     with pytest.raises(ValueError, match="calibrated on a different plant"):
         other_plant.sample_posterior(plant_result, config=CONFIG)
 
 
-def test_each_entry_point_refuses_an_unknown_prior_space(reactor, k_fit, make_cstr_plant):
+def test_each_entry_point_refuses_an_unknown_prior_space(shared_decay_reactor, k_fit, make_cstr_plant):
     """``prior_space`` is checked by the shared sampler, so the reactor and the
     plant entry points give the same error."""
     plant = make_cstr_plant()
     with pytest.raises(ValueError, match=r"prior_space must be 'transformed'.*got 'log'"):
-        aquakin.sample_posterior(k_fit, reactor, config=CONFIG, prior_space="log")
+        aquakin.sample_posterior(k_fit, shared_decay_reactor, config=CONFIG, prior_space="log")
     with pytest.raises(ValueError, match=r"prior_space must be 'transformed'.*got 'log'"):
         plant.sample_posterior(_as_plant_result(k_fit, plant), config=CONFIG, prior_space="log")
 
@@ -646,7 +647,7 @@ def _importance_quantile(x, log_w, q, n_boot=200, seed=0):
 
 
 @pytest.mark.slow  # a four-coordinate fit, two nine-point profiles and 54 000 solves
-def test_ozone_demand_intervals_against_the_profile_and_the_marginal():
+def test_ozone_demand_intervals_against_the_profile_and_the_marginal(ozone_demand_model):
     """On the ozone-demand design with only O3 observed (15 samples, ``sigma``
     = 1 umol/L), ``k1``, ``k2`` and the pools D and M fitted, and a log-space
     prior of 0.3 on each pool centred off the truth (D = 12, M = 800), the
@@ -680,7 +681,7 @@ def test_ozone_demand_intervals_against_the_profile_and_the_marginal():
     move when the sampler's chains do. The reactor runs at ``rtol = atol =
     1e-6``: its O3 differs from a solve at ``1e-8`` by a few 1e-6 umol/L
     against the noise of 1, and it is four times as fast."""
-    model = aquakin.load_model_from_file(EXAMPLES / "ozone_demand.yaml")
+    model = ozone_demand_model
     reactor = aquakin.BatchReactor(model, model.default_conditions(), settings=aquakin.SolverSettings(
         rtol=1e-6,
         atol=1e-6,

@@ -10,14 +10,8 @@ ammonia. COD/N/charge closure is covered by test_asm_continuity.py.
 """
 import jax.numpy as jnp
 import numpy as np
-import pytest
 
 import aquakin
-
-
-@pytest.fixture
-def net():
-    return aquakin.load_model("asm3_2step_n2o")
 
 
 def _final_n2o(net, DO, no2, pH=7.5, t_end=0.3):
@@ -31,32 +25,32 @@ def _final_n2o(net, DO, no2, pH=7.5, t_end=0.3):
     return np.asarray(sol.C_named("SN2O"))
 
 
-def test_structure(net):
+def test_structure(asm3_2step_n2o):
     # asm3_2step (15 sp, 19 rx) + 3 dissolved N-oxides, nitritation replaced by
     # the 5-process AOB chain: 18 species, 23 reactions; needs a pH condition.
-    assert net.n_species == 18
-    assert net.n_reactions == 23
+    assert asm3_2step_n2o.n_species == 18
+    assert asm3_2step_n2o.n_reactions == 23
     for s in ("SNH2OH", "SNO", "SN2O"):
-        assert s in net.species, s
-    assert "Aerobic_growth_of_XAOB_nitritation" not in net.reaction_names
-    assert "pH" in net.conditions_required
+        assert s in asm3_2step_n2o.species, s
+    assert "Aerobic_growth_of_XAOB_nitritation" not in asm3_2step_n2o.reaction_names
+    assert "pH" in asm3_2step_n2o.conditions_required
     # Inherited NOB nitratation and heterotroph processes survive.
-    assert "Aerobic_growth_of_XNOB_nitratation" in net.reaction_names
-    assert "Hydrolysis" in net.reaction_names
+    assert "Aerobic_growth_of_XNOB_nitratation" in asm3_2step_n2o.reaction_names
+    assert "Hydrolysis" in asm3_2step_n2o.reaction_names
 
 
-def test_n2o_is_produced_during_nitritation(net):
-    n2o = _final_n2o(net, DO=200.0, no2=20.0)
+def test_n2o_is_produced_during_nitritation(asm3_2step_n2o):
+    n2o = _final_n2o(asm3_2step_n2o, DO=200.0, no2=20.0)
     assert n2o[-1] > 0.0
     assert np.all(np.isfinite(n2o))
 
 
-def test_n2o_rises_with_nitrite(net):
+def test_n2o_rises_with_nitrite(asm3_2step_n2o):
     # Pocquet Fig 3 / Table 1: more nitrite -> more free nitrous acid -> more
     # N2O via the ND pathway (DO held high so the comparison is clean).
-    low = _final_n2o(net, DO=200.0, no2=5.0)[-1]
-    mid = _final_n2o(net, DO=200.0, no2=20.0)[-1]
-    high = _final_n2o(net, DO=200.0, no2=80.0)[-1]
+    low = _final_n2o(asm3_2step_n2o, DO=200.0, no2=5.0)[-1]
+    mid = _final_n2o(asm3_2step_n2o, DO=200.0, no2=20.0)[-1]
+    high = _final_n2o(asm3_2step_n2o, DO=200.0, no2=80.0)[-1]
     assert low < mid < high
 
 
@@ -89,47 +83,47 @@ def _f_do_nd(net, DO):
     return _rate(net, _ND, conc, pH=pH) / pre
 
 
-def test_nd_do_term_peaks_at_one(net):
+def test_nd_do_term_peaks_at_one(asm3_2step_n2o):
     # Pocquet (2016) Table 3: the Haldane-type ND DO factor reaches exactly 1 at
     # DO = sqrt(K_O2_AOB_ND * KI_O2_AOB), and is smaller on either side.
-    do_star = np.sqrt(_param(net, "K_O2_AOB_ND") * _param(net, "KI_O2_AOB"))
-    f_star = _f_do_nd(net, do_star)
+    do_star = np.sqrt(_param(asm3_2step_n2o, "K_O2_AOB_ND") * _param(asm3_2step_n2o, "KI_O2_AOB"))
+    f_star = _f_do_nd(asm3_2step_n2o, do_star)
     np.testing.assert_allclose(f_star, 1.0, rtol=1e-10)
     for DO in (0.05, 0.3, 1.0, 2.0, 8.0):
-        assert _f_do_nd(net, DO) < f_star
+        assert _f_do_nd(asm3_2step_n2o, DO) < f_star
 
 
-def test_nd_n2o_peaks_at_intermediate_do(net):
+def test_nd_n2o_peaks_at_intermediate_do(asm3_2step_n2o):
     # N2O production via ND rises as DO falls to the peak, then decreases
     # toward zero DO.
-    high = _f_do_nd(net, 5.0)
-    mid = _f_do_nd(net, 0.6)
-    low = _f_do_nd(net, 0.02)
+    high = _f_do_nd(asm3_2step_n2o, 5.0)
+    mid = _f_do_nd(asm3_2step_n2o, 0.6)
+    low = _f_do_nd(asm3_2step_n2o, 0.02)
     assert mid > high
     assert mid > low
 
 
-def test_amo_is_monod_in_free_ammonia(net):
+def test_amo_is_monod_in_free_ammonia(asm3_2step_n2o):
     # AMO uses free ammonia (NH3), not total ammonium: at fixed total SNH4 a
     # higher pH raises NH3 and the AMO rate, and the rate matches the
     # free-ammonia Monod term with pKa = 6344 / T.
     conc = {"SO2": 8.0, "SNH4": 5.0, "XAOB": 100.0}
     T = 293.15
-    r_low = _rate(net, _AMO, conc, pH=7.0, T=T)
-    r_high = _rate(net, _AMO, conc, pH=8.0, T=T)
+    r_low = _rate(asm3_2step_n2o, _AMO, conc, pH=7.0, T=T)
+    r_high = _rate(asm3_2step_n2o, _AMO, conc, pH=8.0, T=T)
     assert r_high > 2.0 * r_low
     pKa = 6344.0 / (T * np.log(10.0))
     for pH, r in ((7.0, r_low), (8.0, r_high)):
         s_nh3 = 5.0 / (1.0 + 10.0 ** (pKa - pH))
-        K = _param(net, "K_NH3_AOB")
-        expected = (_param(net, "q_AOB_AMO") * 8.0 / (8.0 + _param(net, "K_O2_AOB_1"))
+        K = _param(asm3_2step_n2o, "K_NH3_AOB")
+        expected = (_param(asm3_2step_n2o, "q_AOB_AMO") * 8.0 / (8.0 + _param(asm3_2step_n2o, "K_O2_AOB_1"))
                     * s_nh3 / (s_nh3 + K) * 100.0)
         np.testing.assert_allclose(r, expected, rtol=1e-10)
 
 
-def test_free_nitrous_acid_depends_on_pH(net):
+def test_free_nitrous_acid_depends_on_pH(asm3_2step_n2o):
     # Free nitrous acid is the acid fraction of nitrite, so a lower pH raises it
     # and drives more ND-pathway N2O at the same nitrite level.
-    n2o_low_pH = _final_n2o(net, DO=200.0, no2=20.0, pH=6.5)[-1]
-    n2o_high_pH = _final_n2o(net, DO=200.0, no2=20.0, pH=8.0)[-1]
+    n2o_low_pH = _final_n2o(asm3_2step_n2o, DO=200.0, no2=20.0, pH=6.5)[-1]
+    n2o_high_pH = _final_n2o(asm3_2step_n2o, DO=200.0, no2=20.0, pH=8.0)[-1]
     assert n2o_low_pH > n2o_high_pH
