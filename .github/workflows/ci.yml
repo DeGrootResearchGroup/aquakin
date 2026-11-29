@@ -323,8 +323,15 @@ jobs:
       - name: Run integration tests shard
         # `--durations-path` names a file that does not exist, so the split stays
         # even by count whatever `.test_durations` records (see the job header).
+        # `-v` prints one timestamped line per finished test, so a shard that
+        # slows or is cancelled at the job timeout shows how far each worker got
+        # (with `-q` a line appears only per 72 results). `faulthandler_timeout`
+        # dumps every thread's stack, naming the test, when one test runs past
+        # 120 s (over 3x the slowest recorded fast test); it does not fail the
+        # test, and `--timeout` still does at 600 s.
         run: >-
-          pytest tests/integration -m "$FAST_MARKERS" -q -rs -n 2
+          pytest tests/integration -m "$FAST_MARKERS" -v -rs -n 2
+          -o faulthandler_timeout=120
           --splits 6 --group ${{ matrix.group }}
           --durations-path "$RUNNER_TEMP/count-split-not-durations.json"
           --cov=aquakin --cov-report=xml
