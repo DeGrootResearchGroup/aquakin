@@ -246,12 +246,16 @@ source_paths = [
 also_copy = ["aquakin", "conftest.py", "examples/projects"]
 # JAX must start after the fork, never before: a process forked from one that
 # has started JAX's backend inherits none of its compiler threads, and its
-# first new compilation waits on them forever. So workers fork from a server
-# that has imported nothing ("none"), not from mutmut's main process, which
-# has run the whole selection; each worker imports aquakin itself. The server
-# also stops a worker after a wall-clock timeout, which "fork" mode does not.
+# first new compilation waits on them forever (and the default "fork" mode
+# limits a worker by CPU time only, so it is never stopped). So workers fork
+# from a server that has imported only the libraries in preload_modules_file,
+# none of which starts the backend, and each imports aquakin itself. The server
+# also stops a worker after a wall-clock limit, timeout_multiplier times its
+# tests' measured time.
 process_isolation = "forkserver"
-forkserver_warmup = "none"
+forkserver_warmup = "import"
+preload_modules_file = "scripts/mutmut_preload.txt"
+timeout_multiplier = 5.0
 pytest_add_cli_args_test_selection = [
     "tests/unit/test_lexer.py",
     "tests/unit/test_precedence.py",
