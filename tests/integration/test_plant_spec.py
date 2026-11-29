@@ -29,8 +29,10 @@ from aquakin.plant import (
 )
 from aquakin.plant.bsm import bsm2_constant_influent, build_bsm1, build_bsm2, load_bsm1_influent
 from aquakin.plant.bsm.bsm2 import BSM2_ASM1_PARAMETERS, BSM2_CONSTANT_INFLUENT_T, bsm2_asm1_model
+from aquakin.plant.catalog import build_unit
 from aquakin.plant.spec import SpecError, SpecWarning, load_spec_file
 from aquakin.plant.streams import Stream
+from tests.catalog_cases import BUILDABLE
 
 
 def _asm1():
@@ -109,6 +111,23 @@ def test_bsm1_round_trips_exactly(use_takacs):
     _assert_same_plant(p, q)
     assert q.list_streams() == p.list_streams()
     assert (q.influent_endpoint, q.effluent_endpoint) == (p.influent_endpoint, p.effluent_endpoint)
+
+
+def test_an_ifas_plant_round_trips(tmp_path):
+    """An IFAS unit's biofilm diffusivity can only be given from Python, and its
+    constructor default is a number: reading the spec back, and saving it to a
+    file, must leave it unset (built with that default) rather than refuse it
+    as a value a spec cannot hold."""
+    p = Plant("ifas")
+    p.add_unit(build_unit("ifas", "u", BUILDABLE["ifas"]))
+    spec = p.to_spec()
+    assert "diffusivity" not in spec["units"]["u"]
+    q = Plant.from_spec(spec)
+    assert q.units["u"].diffusivity == p.units["u"].diffusivity == 1e-4
+    assert q.to_spec() == spec
+    np.testing.assert_array_equal(np.asarray(q.initial_state()), np.asarray(p.initial_state()))
+    p.to_spec(tmp_path / "ifas.yaml")
+    assert Plant.from_spec(tmp_path / "ifas.yaml").to_spec() == spec
 
 
 def test_every_setting_is_written_with_the_aquakin_version():
