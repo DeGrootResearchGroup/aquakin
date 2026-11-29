@@ -448,7 +448,7 @@ def digester_gas(plant, solution, params=None) -> DigesterGas:
     if isinstance(plant.units[name], BiogasHeadspaceUnit):
         return _headspace_digester_gas(plant, solution, name)
     adm1 = plant.units[name].model
-    params_full = plant.default_parameters() if params is None else jnp.asarray(params)
+    params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
     plant._build_parameter_layout()
     p = plant._params_for_unit(name, params_full)
 
@@ -637,7 +637,7 @@ def evaluate_bsm2(
         EQI, OCI and all component terms.
     """
     model = plant.units["tank1"].model
-    params_full = plant.default_parameters() if params is None else jnp.asarray(params)
+    params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
     # Composition (i_XB / i_XP / f_P) is read with the ASM1 model's *local*
     # param_index, so it must be sliced from the ASM1 block of the concatenated
     # plant vector -- not indexed into the full vector (which is correct only while
@@ -915,7 +915,7 @@ def evaluate_bsm1(
         EQI, OCI and all component terms.
     """
     model = plant.units["tank1"].model
-    params_full = plant.default_parameters() if params is None else jnp.asarray(params)
+    params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
     # Composition is read with the ASM1 model's local param_index, so slice the
     # ASM1 block from the concatenated plant vector (see evaluate_bsm2).
     params_asm = plant._params_for_unit("tank1", params_full)

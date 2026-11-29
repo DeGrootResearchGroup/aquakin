@@ -57,12 +57,14 @@ from aquakin.integrate.seam import (
     _build_objective,
     _build_residual,
     _CalibrationProblem,
+    _check_dataset,
     _check_sigma_arg,
     _check_start_args,
     _check_start_in_domain,
     _coerce_sigma,
     _convert_observations,
     _data_mean_square,
+    _fit_ad_selectors,
     _FitConfig,
     _free_ic_fields,
     _is_multi_dataset,
@@ -79,7 +81,7 @@ from aquakin.integrate.seam import (
     _run_multistart,
     _sigma_per_dataset,
 )
-from aquakin.plant.measures import channel_name, measure_map, weights_at
+from aquakin.plant.measures import _channel_unit, channel_name, measure_map, weights_at
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Plant
@@ -457,7 +459,9 @@ def _resolve_plant_problem(
     # parameter's model-declared transform, else "none").
     resolved_transforms = _resolve_transforms(ns, free_params, transforms)
 
-    p0_full = jnp.asarray(params) if params is not None else plant.default_parameters()
+    # A kinetic-only ``params`` is padded with the flow setpoints' defaults: a
+    # free setpoint indexes past its end, where a write would be dropped.
+    p0_full = plant.default_parameters() if params is None else plant._coerce_params(params)
     free_indices = jnp.asarray([ns.param_index[n] for n in free_params])
 
     _check_start_in_domain(free_params, resolved_transforms, p0_full, ns.param_index)
@@ -561,29 +565,15 @@ def _resolve_plant_problem(
     obs_seen = []  # each dataset's observations, for the data mean square
     n_seen_per_output = np.zeros(n_observed, dtype=int)  # observed (non-NaN) entries
     for ds in range(n_datasets):
-        tobs_i = jnp.asarray(tobs_list[ds])
-        if tobs_i.ndim != 1 or tobs_i.shape[0] < 1:
-            raise ValueError(
-                f"dataset {ds}: t_obs must be a non-empty 1-D array, got shape {tobs_i.shape}."
-            )
-        if tobs_i.shape[0] > 1 and not bool(jnp.all(jnp.diff(tobs_i) > 0)):
-            raise ValueError(f"dataset {ds}: t_obs must be strictly ascending.")
-        obs_i = jnp.asarray(obs_list[ds])
-        if obs_i.ndim == 1:
-            obs_i = obs_i[:, None]
-        seen_i = _observed_counts(ds, obs_i)
+        tobs_i, obs_i = _check_dataset(
+            tobs_list[ds],
+            obs_list[ds],
+            n_observed,
+            what="channels were specified across the observable(s)",
+            where=f"dataset {ds}: ",
+        )
         obs_seen.append(obs_i)
-        if obs_i.shape[0] != tobs_i.shape[0]:
-            raise ValueError(
-                f"dataset {ds}: observations has {obs_i.shape[0]} rows but t_obs "
-                f"has {tobs_i.shape[0]} entries."
-            )
-        if obs_i.shape[1] != n_observed:
-            raise ValueError(
-                f"dataset {ds}: observations has {obs_i.shape[1]} columns but "
-                f"{n_observed} channels were specified across the observable(s)."
-            )
-        n_seen_per_output += seen_i
+        n_seen_per_output += _observed_counts(ds, obs_i)
         span_i = span_list[ds]
         if span_i is None:
             span_i = (float(tobs_i[0]), float(tobs_i[-1]))
@@ -739,9 +729,12 @@ def calibrate_plant(
         ``target`` / ``observed_channels``.
     observation_units : dict[str, str], optional
         The units of observed channels measured in a unit other than the one
-        their stream's model declares, keyed by channel (species) name, e.g.
-        ``{"SNH": "mg/L", "XS": "kgCOD/m3"}``; a name applies to that channel
-        in every observed stream. The matching columns of ``observations``,
+        the channel is in, keyed by channel name, e.g. ``{"SNH": "mg/L", "XS":
+        "kgCOD/m3", "Q": "m3/h"}``; a name applies to that channel in every
+        observed stream. A species is in its model's declared unit, ``Q`` in m³
+        per the plant's time unit, ``T`` in K, ``COD`` / ``TKN`` / ``NOx`` /
+        ``TN`` / ``TP`` in g/m³, and a measure in the one unit its terms share
+        (a measure adding terms in different units cannot be converted). The matching columns of ``observations``,
         and of an absolute ``sigma``, are converted to the model's units before
         the fit (see :func:`aquakin.calibrate`). ``None`` (default) takes the
         observations to be in the models' units.
@@ -792,8 +785,14 @@ def calibrate_plant(
     integrator : IntegratorConfig, optional
         Plant integrator configuration passed to ``plant.solve``.
     diff : DifferentiationConfig, optional
-        How the gradient flows through ``plant.solve``. Default
-        ``mode='reverse', method='stable'`` -- the cap-free discrete adjoint.
+        How the gradient flows through ``plant.solve``, as for
+        :func:`aquakin.calibrate`. Default ``mode='reverse', method='stable'``
+        -- the cap-free discrete adjoint. ``mode='forward',
+        method='through_solve'`` with ``OptimizerConfig(method='gauss_newton')``
+        forms the residual Jacobian by forward-mode AD through the solve;
+        ``mode='forward', method='stable'`` is refused, the stable adjoint being
+        reverse-only. ``diff.check_finite=False``, like ``check_finite=False``,
+        turns off the check of the starting gradient.
     progress : callable, optional
         Called with a :class:`aquakin.Progress` at every objective evaluation;
         raise :class:`aquakin.Cancelled` from it to stop the fit (see
@@ -816,22 +815,22 @@ def calibrate_plant(
     if integrator is None:
         integrator = IntegratorConfig()
 
+    ad_mode, gradient = _fit_ad_selectors(diff)
     if not free_params:
         raise ValueError("free_params must be non-empty.")
     _check_sigma_arg(sigma, loss)
     _check_start_args(optimizer)
 
-    # Unpack the config objects into the internal knobs. The fit always takes a
-    # reverse-mode gradient through ``plant.solve``; ``diff`` picks the backend
-    # (the config owns the method -> backend decode), and the plant forward model
-    # manages that adjoint itself, so the reactor stable-adjoint fields stay unset.
-    diff.validated()
+    # Unpack the config objects into the internal knobs, as calibrate does. The
+    # plant forward model hands ``diff`` to ``plant.solve``, which manages the
+    # adjoint itself, so the reactor stable-adjoint fields stay unset. Either
+    # ``check_finite=False`` or ``diff.check_finite=False`` turns the check off.
     cfg = _FitConfig.from_configs(
         optimizer,
         laplace,
-        gradient=diff.gradient_backend(),
-        ad_mode="reverse",
-        check_finite=check_finite,
+        gradient=gradient,
+        ad_mode=ad_mode,
+        check_finite=check_finite and diff.check_finite,
         compiled_cache=_compiled_cache,
     )
     ic_species, ic_bounds, ic_prior_log_std = _free_ic_fields(free_ic)
@@ -841,12 +840,18 @@ def calibrate_plant(
         columns = []
         for spec in observable_specs:
             _, stream_model = _resolve_endpoint_species(plant, spec.stream)
-            names = (
-                [channel_name(c) for c in spec.channels]
-                if spec.channels is not None
-                else list(stream_model.species)
-            )
-            columns += [(ch, stream_model.species_units.get(ch, "")) for ch in names]
+            channels = spec.channels if spec.channels is not None else stream_model.species
+            # Only a channel given a unit needs its own: a measure without one
+            # single unit is refused only if a unit is declared for it.
+            columns += [
+                (
+                    channel_name(c),
+                    _channel_unit(stream_model, c, plant.time_unit)
+                    if channel_name(c) in observation_units
+                    else "",
+                )
+                for c in channels
+            ]
         observations, sigma = _convert_observations(
             observations, sigma, _observation_unit_factors(columns, observation_units)
         )

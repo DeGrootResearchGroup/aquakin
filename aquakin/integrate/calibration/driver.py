@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.integrate._config import FORWARD_THROUGH_SOLVE_DIFF, STABLE_REVERSE_DIFF
 from aquakin.integrate.calibration.coords import _ic_theta_from_pools
 from aquakin.integrate.calibration.criteria import _fit_statistics
 from aquakin.integrate.calibration.laplace import (
@@ -28,21 +29,59 @@ from aquakin.integrate.calibration.problem import _noise_estimate
 from aquakin.integrate.calibration.result import CalibrationResult, _FitRecord
 
 if TYPE_CHECKING:
+    from aquakin.integrate._config import DifferentiationConfig
     from aquakin.integrate.calibration.config import OptimizerConfig
     from aquakin.integrate.calibration.objective import _FitConfig
     from aquakin.integrate.calibration.problem import _CalibrationProblem
 
 
-def _check_start_args(optimizer: OptimizerConfig) -> None:
-    """Check the multistart settings of an :class:`OptimizerConfig`.
+def _fit_ad_selectors(diff: DifferentiationConfig) -> tuple[str, str]:
+    """The fit's AD direction and reverse backend from a :class:`DifferentiationConfig`.
 
-    Shared by :func:`calibrate` and :meth:`Plant.calibrate`.
+    Shared by :func:`calibrate` and :meth:`Plant.calibrate`, so a fit refuses
+    the same settings with the same advice whatever it fits.
+
+    Parameters
+    ----------
+    diff : DifferentiationConfig
+        The fit's differentiation settings.
+
+    Returns
+    -------
+    tuple of (str, str)
+        ``(ad_mode, gradient)``: ``diff.mode`` and the backend
+        ``diff.gradient_backend()`` names.
 
     Raises
     ------
     ValueError
-        If ``n_starts < 1``, or an explicit ``starts`` list is combined with
-        ``n_starts > 1``.
+        If ``diff`` is malformed, or asks for forward mode with the stable
+        adjoint, which is reverse-only.
+    """
+    diff.validated()
+    gradient = diff.gradient_backend()
+    if diff.mode == "forward" and gradient == "stable_adjoint":
+        raise ValueError(
+            "diff=DifferentiationConfig(mode='forward', method='stable') is "
+            "incompatible: the stable discrete adjoint is reverse-only. Use "
+            f"{FORWARD_THROUGH_SOLVE_DIFF} (forward-mode through the solve, with "
+            "optimizer=aquakin.OptimizerConfig(method='gauss_newton')) or "
+            f"{STABLE_REVERSE_DIFF} (cap-free reverse-mode)."
+        )
+    return diff.mode, gradient
+
+
+def _check_start_args(optimizer: OptimizerConfig) -> None:
+    """Check the multistart settings of an :class:`OptimizerConfig`.
+
+    Shared by :func:`calibrate`, :meth:`Plant.calibrate` and both profile
+    likelihoods, which check up front rather than fail every grid point.
+
+    Raises
+    ------
+    ValueError
+        If ``n_starts < 1``, an explicit ``starts`` list is combined with
+        ``n_starts > 1``, or the ``starts`` list is empty.
     """
     if optimizer.n_starts < 1:
         raise ValueError(f"optimizer.n_starts must be >= 1; got {optimizer.n_starts}.")
@@ -51,6 +90,8 @@ def _check_start_args(optimizer: OptimizerConfig) -> None:
             "Pass optimizer.starts (an explicit start list) or optimizer.n_starts > 1 "
             "(jittered restarts), not both."
         )
+    if optimizer.starts is not None and len(optimizer.starts) == 0:
+        raise ValueError("optimizer.starts must contain at least one start.")
 
 
 def _run_fit(

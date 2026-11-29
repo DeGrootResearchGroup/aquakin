@@ -217,3 +217,64 @@ def test_plant_calibrate_converts_before_resolving(cstr_plant, monkeypatch):
             observation_units={"A": "mmol/L"},
         )
     np.testing.assert_allclose(seen["observations"][0], [1e-3, 1.0])
+
+
+def _plant_observations_seen(plant, monkeypatch, observations, channels, units):
+    """The observations ``plant.calibrate`` hands to the problem resolution
+    after converting ``units`` (the resolution is stubbed, so nothing solves)."""
+    import aquakin.plant.calibrate as plant_cal
+
+    seen = {}
+
+    class _Stop(Exception):
+        pass
+
+    def _stub(plant, observations, t_obs, free_params, **kw):
+        seen["observations"] = observations
+        raise _Stop("observations captured")
+
+    with monkeypatch.context() as m, pytest.raises(_Stop, match="observations captured"):
+        m.setattr(plant_cal, "_resolve_plant_problem", _stub)
+        plant.calibrate(
+            observations,
+            jnp.array([1.0, 2.0, 3.0]),
+            ["simple_decay.A_to_B.k"],
+            target="tank",
+            observed_channels=channels,
+            observation_units=units,
+        )
+    return np.asarray(seen["observations"])
+
+
+def test_plant_measured_channels_take_the_measures_units(cstr_plant, monkeypatch):
+    """A keyword channel and a measure expression convert from a declared unit:
+    the plant runs on seconds, so its flow is in m3/s and 86400 m3/d is 1 m3/s;
+    the expression sums two mol/L species, so it is in mol/L and 500 mmol/L is
+    0.5 mol/L."""
+    out = _plant_observations_seen(
+        cstr_plant,
+        monkeypatch,
+        jnp.asarray([[86400.0, 500.0, 2.0]] * 3),
+        ["Q", "Tot = [A] + [B]", "B"],
+        {"Q": "m3/d", "Tot": "mmol/L"},
+    )
+    np.testing.assert_allclose(out[0], [1.0, 0.5, 2.0], rtol=1e-12)
+    # The temperature channel is in kelvin.
+    out = _plant_observations_seen(
+        cstr_plant, monkeypatch, jnp.full((3, 1), 293.15), ["T"], {"T": "K"}
+    )
+    np.testing.assert_allclose(out[:, 0], 293.15, rtol=1e-12)
+
+
+def test_plant_measured_channel_without_one_unit_is_refused(cstr_plant):
+    """A measure that adds a flow to a concentration has no single unit, so a
+    declared unit for it cannot be converted; the message names the channel."""
+    with pytest.raises(ValueError, match=r"channel 'Mix' has no single unit"):
+        cstr_plant.calibrate(
+            jnp.ones((3, 1)),
+            jnp.array([1.0, 2.0, 3.0]),
+            ["simple_decay.A_to_B.k"],
+            target="tank",
+            observed_channels=["Mix = [A] + Q"],
+            observation_units={"Mix": "mol/L"},
+        )

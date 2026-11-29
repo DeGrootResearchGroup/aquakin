@@ -412,9 +412,8 @@ def mass_balance(
 ) -> MassBalance:
     """Results-level mass-balance closure for a solved plant. See
     :meth:`aquakin.plant.Plant.mass_balance`."""
-    import jax.numpy as jnp
 
-    params = plant.default_parameters() if params is None else jnp.asarray(params)
+    params = plant.default_parameters() if params is None else plant._coerce_params(params)
     plant._build_state_layout()
     plant._build_parameter_layout()
     # The window is reported in the solution's own unit (``solution.t``), but the

@@ -402,11 +402,10 @@ def _check_start_gradient(cfg: _FitConfig, bundle: _ObjectiveBundle, theta0):
             "and parameter ranges."
         )
     else:
-        # The stable adjoint serves a reactor and a plant fit; the forward-mode
-        # Gauss-Newton Jacobian is a reactor-fit option only.
+        # Both remedies serve a reactor and a plant fit.
         remedy = (
             f"Pass {STABLE_REVERSE_DIFF} (cap-free reverse-mode, handled "
-            "internally), or, for a reactor fit, "
+            "internally), or "
             'optimizer=aquakin.OptimizerConfig(method="gauss_newton") with '
             f"{FORWARD_THROUGH_SOLVE_DIFF} (forward-mode, finite through a stiff "
             "solve). Neither needs diffrax or a dtmax cap in your code."

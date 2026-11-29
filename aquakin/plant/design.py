@@ -499,7 +499,7 @@ def sludge_metrics(
             f"substrate must be one of {sorted(_VALID_SUBSTRATES)}; got {substrate!r}."
         )
 
-    params_full = plant.default_parameters() if params is None else jnp.asarray(params)
+    params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
     reactors = _reactor_units(plant, reactor_units)
     model = plant.units[reactors[0]].model
     t = solution.t

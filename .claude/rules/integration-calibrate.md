@@ -109,7 +109,7 @@ bounds dict and refuses to profile a pool of a split). **`calibrate` and
 `Plant.calibrate` share one driver; do not copy any of it into either entry
 point.** Validation that a config can do on its own belongs in its
 `__post_init__` (`OptimizerConfig` rejects an unknown `method` there, so no
-entry point can skip it); the multistart checks are `_check_start_args`;
+entry point can skip it); the multistart checks are `_check_start_args` and the `diff` ones `_fit_ad_selectors`;
 `_FitConfig.from_configs(optimizer, laplace, gradient=, ad_mode=, check_finite=,
 compiled_cache=, ...)` is the only place the configs become a `_FitConfig`; and
 `_run_fit(problem, fm, cfg, optimizer, ic_start, progress)` is the whole run
@@ -135,7 +135,7 @@ handling is resolved **once** into a `_CalibrationProblem` dataclass (datasets,
 `_resolve_problem`, a short assembly of `_resolve_rate_params`,
 `_resolve_datasets`, `_resolve_priors`, `_resolve_free_ic` and
 `_resolve_rate_bounds`; the plant resolver shares `_check_start_in_domain`,
-`_is_multi_dataset` and `_resolve_priors` with it rather than copying them; the fit run is then three free functions taking that
+`_is_multi_dataset`, `_resolve_priors`, `_resolve_transforms` and `_check_dataset` (also `fit()`'s) with it rather than copying them; the fit run is then three free functions taking that
 `problem`: `_build_objective` (the jit-cached objective / residual / Jacobian,
 data threaded as *arguments* so a `profile_likelihood` sweep reuses one compiled
 program via the shared `_compiled_cache`; everything the closures bake in -- the
@@ -179,7 +179,7 @@ well-determined pools infinite.
 observed columns, noise, priors) and exposes `jacobian` / `information` as pure
 JAX functions of `(p, tobs_list, C0_list)`; pools are linearized at each
 `C0`. The sigma/mask resolution (`_observation_noise`), the active
-priors (`_active_priors`) and `_resolve_transforms` are free helpers that
+priors (`_information_priors`) and `_resolve_transforms` are free helpers that
 `plant/identifiability.py`'s `plant_fisher_information` shares, so the reactor
 and plant matrices cannot drift. Likewise `profile.py`'s sweep is factored into
 `_check_profile_args` / `_cold_starts` / `_point_optimizer` / `_guarded` /
@@ -212,7 +212,7 @@ factors)` (multi-batch lists, a 1-D single column, and every `sigma` form; a
 scalar `sigma` becomes per-column when the factors differ; `"estimate"` /
 `None` pass through). Everything downstream, including `sigma_estimate` and the
 posterior, is therefore in model units; it is refused with `observation_fn`.
-The plant builds its columns from each observable's stream model.
+The plant takes each column's unit from `measures._channel_unit`.
 `observation_fn` (calibrate / profile / `Experiment`) goes through the shared
 `observe(ys, p, species_idx, fn, t=)` helper in `calibration/observation.py`, used by both
 `_predict` and `_FisherSetup.jacobian`; a three-argument `fn(t, C, p)`

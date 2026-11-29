@@ -428,6 +428,7 @@ def test_profile_compiled_cache_matches_uncached(growth_setup):
     [
         (OptimizerConfig(starts=[{"A_to_B.k": 0.2}], n_starts=3), "not both"),
         (OptimizerConfig(starts=[]), "at least one start"),
+        (OptimizerConfig(n_starts=0), r"n_starts must be >= 1; got 0"),
     ],
 )
 def test_profile_rejects_bad_start_list_up_front(simple_model, opt, msg):
@@ -545,3 +546,28 @@ def test_profile_ic_with_and_without_start_list(simple_model, with_starts):
     i_min = int(np.argmin(pr.loss))
     assert pr.grid[i_min] == pytest.approx(1.0)
     assert pr.fits[i_min].params_named["A_to_B.k"] == pytest.approx(0.25, rel=1e-3)
+
+
+def test_profile_forwards_the_calibrate_options(simple_model, monkeypatch):
+    """``time_unit`` and ``diff`` (which carries ``check_finite``) reach every
+    inner ``calibrate``, as they reach ``Plant.calibrate`` from the plant
+    profile; ``laplace`` is refused, the inner fits running without one."""
+    import aquakin.integrate.profile as profile_mod
+
+    seen = []
+
+    def _stub(*args, **kw):
+        seen.append(kw)
+        raise RuntimeError("stub")
+
+    monkeypatch.setattr(profile_mod, "calibrate", _stub)
+    reactor = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(1, T=293.15))
+    args = (jnp.array([1.0, 0.0]), jnp.array([0.0, 0.5]), jnp.array([0.0, 1.0]), ["A_to_B.k"])
+    kw = dict(grid=[0.1, 0.2], profile_ic="A", observed_species=["B"])
+    diff = aquakin.DifferentiationConfig(method="stable", check_finite=False)
+    with pytest.warns(UserWarning, match="inner fit failed"):
+        aquakin.profile_likelihood(reactor, *args, time_unit="h", diff=diff, **kw)
+    assert len(seen) == 2
+    assert all(c["time_unit"] == "h" and c["diff"] is diff for c in seen)
+    with pytest.raises(TypeError, match="laplace=False"):
+        aquakin.profile_likelihood(reactor, *args, laplace=True, **kw)
