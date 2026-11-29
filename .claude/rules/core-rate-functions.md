@@ -47,6 +47,8 @@ numerics a user may need (`safe_pow`, `safe_sqrt`, `safe_log` in
 `docs/model_format.md`; renaming one is an API change.
 
 Registration refuses a `FUNCTION_NAME` or `KIND` that collides with a built-in,
+a `KIND` another registered function holds (the kernel keeps one `op` per
+`KIND`, so the two evaluators would disagree),
 a non-frozen dataclass, a zero-argument node, a field with a default (the
 parser requires one parsed argument per field, so a default can never be used)
 and an `op` that does not take a single operand tuple. Keep the validations
