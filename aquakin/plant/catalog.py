@@ -271,8 +271,13 @@ class UnitKind:
     exactly_one_of: tuple[tuple[str, ...], ...] = ()
 
     def defaults(self) -> dict:
-        """The settings a newly placed unit starts with (required ones blank)."""
-        return {s.name: s.default for s in self.settings}
+        """The settings a newly placed unit starts with (required ones blank).
+
+        A setting that can only be given from Python (type ``unsupported``) is
+        unset here whatever its constructor default: no plain settings may hold
+        it, and the unit is built with that default when it is unset.
+        """
+        return {s.name: None if s.type == "unsupported" else s.default for s in self.settings}
 
     def ports_for(self, settings: dict) -> tuple[list[str], list[str]]:
         """The ``(inputs, outputs)`` port names for ``settings``.

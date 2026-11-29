@@ -140,7 +140,10 @@ in-memory influent table is rendered to bytes first, so saving twice is
 idempotent. `spec_fingerprint(spec)` hashes what is simulated (canonical settings
 with catalogue defaults filled in, wiring, streams, endpoints, model and table
 content fingerprints) and leaves out layout, labels, name, file locations and
-the aquakin version; results should record it to detect staleness. NaN is no
+the aquakin version; results should record it to detect staleness. The defaults
+are `UnitKind.defaults()`, where a Python-only `unsupported` setting is unset
+whatever its constructor default: no plain settings may hold it, and strict
+validation would refuse the value. NaN is no
 setting anywhere: `catalog._is_number` and the Pydantic schema
 (`allow_inf_nan=False`) refuse it and `_plain(nan)` raises. A file model may not
 take a shipped model's name (refused on read and write), and
