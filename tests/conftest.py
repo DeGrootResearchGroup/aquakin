@@ -6,7 +6,7 @@ import pytest
 
 import aquakin
 
-from . import mem_watchdog
+from . import jit_maps, mem_watchdog
 
 FIXTURES = Path(__file__).parent / "fixtures"
 EXAMPLES = Path(__file__).parent.parent / "examples"
@@ -47,6 +47,20 @@ def pytest_runtest_teardown(item, nextitem):
     if mem_watchdog.watchdog_should_fire(available, floor):
         _watchdog_fired = True
         pytest.fail(mem_watchdog.watchdog_message(item.nodeid, available, floor), pytrace=False)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _release_compiled_programs_near_map_limit():
+    """After each test module, drop JAX's compiled programs if this process has
+    used half its memory-map budget (see ``tests/jit_maps.py``).
+
+    A long single process (a serial run, or ``--dist loadfile``) otherwise
+    reaches ``vm.max_map_count`` and every later compile fails with "Failed to
+    materialize symbols". Below the threshold this only reads
+    ``/proc/self/maps``, so the session's shared compiled solves are kept.
+    """
+    yield
+    jit_maps.release_if_near_limit()
 
 
 # The duration event JAX records for every XLA compilation.
