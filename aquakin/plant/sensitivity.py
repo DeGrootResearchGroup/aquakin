@@ -46,11 +46,92 @@ from aquakin.integrate._transforms import (
 # ``sample_mask`` and, for Gaussian inputs, an explicit ``poincare`` constant.
 # Re-exported here so ``from aquakin.plant.sensitivity import _dgsm_aggregate``
 # keeps working.
-from aquakin.integrate.seam import _dgsm_aggregate
+from aquakin.integrate.seam import _dgsm_aggregate, _validate_dgsm_ranges
 from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import PlantSolution
 
 logger = logging.getLogger(__name__)
+
+
+def _params_and_wrt(plant, params, wrt):
+    """The full plant parameter vector and the flat indices of ``wrt``.
+
+    A kinetic-only ``params`` (the model parameters without the flow setpoints
+    after them) is padded with the setpoints' defaults by the same
+    ``Plant._coerce_params`` every plant solve uses, so a ``wrt`` entry that
+    names a flow setpoint indexes the value the solve runs at rather than
+    falling off the end of the short vector.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant.
+    params : jnp.ndarray or None
+        The caller's parameter vector, full or kinetic-only; ``None`` for
+        :meth:`Plant.default_parameters`.
+    wrt : sequence of int or str, or None
+        Flat indices or ``"<model>.<param>"`` / ``"<unit>.<setpoint>"`` names.
+        ``None`` selects every entry of the vector the caller passed.
+
+    Returns
+    -------
+    params_full : jnp.ndarray
+        The full parameter vector, shape ``(n_params,)``.
+    wrt_idx : list of int
+        The flat index of each selected parameter.
+    """
+    params = plant.default_parameters() if params is None else jnp.asarray(params)
+    n_given = int(params.shape[0])
+    params_full = plant._coerce_params(params)
+    if wrt is None:
+        return params_full, list(range(n_given))
+    return params_full, [plant.parameter_index(w) if isinstance(w, str) else int(w) for w in wrt]
+
+
+def _resolve_screen(plant, wrt, ranges):
+    """The DGSM screen's inputs: the nominal vector, indices, ranges and names.
+
+    Shared by :func:`steady_state_dgsm` and :func:`dynamic_dgsm`. The ranges
+    must be one ``[lo, hi]`` row per screened parameter, with ``hi > lo``
+    (checked by the reactor DGSM's own range validation).
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant.
+    wrt : sequence of int or str, or None
+        The screened parameters (``None``: all of them).
+    ranges : array-like, shape ``(k, 2)``
+        The sampling range of each screened parameter.
+
+    Returns
+    -------
+    base : jnp.ndarray
+        The plant's default parameter vector.
+    wrt_idx : list of int
+        The flat index of each screened parameter.
+    ranges_arr : jnp.ndarray
+        ``ranges`` as a ``(k, 2)`` array.
+    input_names : list of str
+        The screened parameters' names.
+
+    Raises
+    ------
+    ValueError
+        If ``ranges`` is not ``(k, 2)`` or a range has ``hi <= lo``.
+    """
+    base, wrt_idx = _params_and_wrt(plant, None, wrt)
+    k = len(wrt_idx)
+    ranges_arr = jnp.asarray(ranges, dtype=base.dtype)
+    if ranges_arr.shape != (k, 2):
+        raise ValueError(
+            f"ranges must have shape ({k}, 2) aligned with the {k} screened "
+            f"parameters; got {tuple(ranges_arr.shape)}."
+        )
+    names = plant.parameter_names()
+    input_names = [names[i] for i in wrt_idx]
+    _validate_dgsm_ranges(ranges_arr, input_names)
+    return base, wrt_idx, ranges_arr, input_names
 
 
 def _log_dgsm_progress(label, progress, done, total, extra=""):
@@ -462,7 +543,9 @@ def steady_state_sensitivity(
     Parameters
     ----------
     params : jnp.ndarray, optional
-        Plant parameters (defaults to :meth:`default_parameters`).
+        Plant parameters (defaults to :meth:`default_parameters`). A
+        kinetic-only vector is padded with the flow setpoints' defaults, as
+        :meth:`steady_state` pads it, so ``wrt`` may name a flow setpoint.
     y0 : jnp.ndarray, optional
         Warm start for the steady-state solve.
     state : jnp.ndarray, optional
@@ -477,10 +560,11 @@ def steady_state_sensitivity(
     wrt : sequence of int or str, optional
         The parameters to differentiate with respect to -- flat indices or
         ``"<model>.<param>"`` names (resolved by :meth:`parameter_index`).
-        Defaults to all parameters. Restricting to a subset of ``k`` parameters
-        makes **forward** mode cost ``k`` solves (one per chosen parameter)
-        rather than ``n_params``; reverse mode returns all parameters from the
-        per-output solve regardless and simply selects this subset.
+        Defaults to every entry of ``params``. Restricting to a subset of
+        ``k`` parameters makes **forward** mode cost ``k`` solves (one per
+        chosen parameter) rather than ``n_params``; reverse mode returns all
+        parameters from the per-output solve regardless and simply selects
+        this subset.
     mode : {"auto", "forward", "reverse"}
         AD direction. ``"auto"`` picks ``"forward"`` when the number of selected
         parameters ``<= m`` and ``"reverse"`` otherwise. Both give the same exact
@@ -506,7 +590,7 @@ def steady_state_sensitivity(
     Exact when the steady Jacobian ``dF/dy`` is full rank (true for the shipped
     models at their operating point; see :func:`solve_steady_state`).
     """
-    params = plant.default_parameters() if params is None else jnp.asarray(params)
+    params, wrt_list = _params_and_wrt(plant, params, wrt)
     if state is not None:
         y_star = jax.lax.stop_gradient(jnp.asarray(state))
     else:
@@ -521,14 +605,8 @@ def steady_state_sensitivity(
     G = jax.jacfwd(out_fn)(y_star)  # (m, n) or (n,)
     if G.ndim == 1:
         G = G[None, :]  # scalar output -> (1, n)
-    m, n_par = G.shape[0], int(params.shape[0])
-
-    if wrt is None:
-        wrt_idx = jnp.arange(n_par)
-    else:
-        wrt_idx = jnp.asarray(
-            [plant.parameter_index(w) if isinstance(w, str) else int(w) for w in wrt]
-        )
+    m = G.shape[0]
+    wrt_idx = jnp.asarray(wrt_list, dtype=int)
     n_wrt = int(wrt_idx.shape[0])
 
     # Operating-condition inputs (the influent scales, nominal 1.0): their IFT
@@ -642,10 +720,11 @@ def _steady_sensitivity_ift(plant, chosen: str, op_meta: tuple, elasticity: bool
         if n_op:
             t0 = jnp.asarray(0.0)
             op0 = jnp.ones(n_op)
-            pf = plant._coerce_params(params)
 
             def F_op(op_vals):
-                return plant._rhs(t0, y_star, pf, design=plant._operating_design(op_meta, op_vals))
+                return plant._rhs(
+                    t0, y_star, params, design=plant._operating_design(op_meta, op_vals)
+                )
 
             if chosen == "forward":
                 J_op = jax.jacfwd(F_op)(op0)  # (n, n_op)
@@ -766,18 +845,8 @@ def steady_state_dgsm(
 
     from ..integrate._qmc import _sobol_sample
 
-    base = plant.default_parameters()
-    if wrt is None:
-        wrt_idx = list(range(int(base.shape[0])))
-    else:
-        wrt_idx = [plant.parameter_index(w) if isinstance(w, str) else int(w) for w in wrt]
+    base, wrt_idx, ranges_arr, input_names = _resolve_screen(plant, wrt, ranges)
     k = len(wrt_idx)
-    ranges_arr = jnp.asarray(ranges, dtype=base.dtype)
-    if ranges_arr.shape != (k, 2):
-        raise ValueError(
-            f"ranges must have shape ({k}, 2) aligned with the {k} screened "
-            f"parameters; got {tuple(ranges_arr.shape)}."
-        )
     lo, hi = ranges_arr[:, 0], ranges_arr[:, 1]
     wrt_j = jnp.asarray(wrt_idx)
 
@@ -868,8 +937,6 @@ def steady_state_dgsm(
         grad_sq, outputs, rng2, sample_mask=sample_mask, poincare=poincare_const
     )
 
-    names = plant.parameter_names()
-    input_names = [names[i] for i in wrt_idx]
     m = int(outputs.shape[1])
     if output_names is None:
         output_names = [f"output{i}" for i in range(m)]
@@ -1041,7 +1108,7 @@ def solve_sensitivity(
     to this ``[y; S]`` solve and does not apply to the single-state forward /
     adjoint solves, whose per-step lever is the colored Jacobian.
     """
-    from aquakin.integrate._common import default_atol, friendly_solve_errors
+    from aquakin.integrate._common import friendly_solve_errors
 
     if corrector not in _CORRECTORS:
         raise ValueError(f"corrector must be one of {_CORRECTORS}; got {corrector!r}.")
@@ -1052,7 +1119,7 @@ def solve_sensitivity(
         )
     plant._build_state_layout()
     plant._build_parameter_layout()
-    params_full = plant._coerce_params(jnp.asarray(params))
+    params_full, free_list = _params_and_wrt(plant, params, wrt)
     y0 = plant.initial_state() if y0 is None else jnp.asarray(y0)
     if corrector == "staggered" and (
         isinstance(params_full, jax.core.Tracer) or isinstance(y0, jax.core.Tracer)
@@ -1063,7 +1130,7 @@ def solve_sensitivity(
             "differentiated. Use corrector='simultaneous' for a differentiable "
             "sensitivity."
         )
-    free_idx = tuple(plant.parameter_index(w) if isinstance(w, str) else int(w) for w in wrt)
+    free_idx = tuple(free_list)
     t0, t1 = float(t_span[0]), float(t_span[1])
     warn_if_outside_records(plant.influents, t0, t1, plant.time_unit)
     t0a = jnp.asarray(t0)
@@ -1092,7 +1159,7 @@ def solve_sensitivity(
     theta_aug = jnp.concatenate([params_full, jnp.ones(n_op)]) if n_op else params_full
     free_aug = free_idx + tuple(n_params + i for i in range(n_op))
 
-    atol_arr = default_atol(y0) if atol is None else jnp.asarray(atol, dtype=float)
+    atol_arr = plant._default_atol(y0) if atol is None else jnp.asarray(atol, dtype=float)
     atol_arr = jnp.broadcast_to(atol_arr, y0.shape)
     te = jnp.asarray([t1]) if t_eval is None else jnp.asarray(t_eval)
     # The Jacobian of the staggered corrector only steers its Newton iterations,
@@ -1332,11 +1399,22 @@ def _dynamic_value_jac(
         # which some plant setup needs); the solve's compiled-solve cache reuses
         # the integrator compile across calls.
         solve_adj = _dynamic_adjoint_kwargs("reverse")
+        # The stable adjoint controls its own steps and takes no cap (Plant.solve
+        # refuses dtmax with it), so say what to do here, in this function's own
+        # arguments, before any solve runs.
+        if solve_kwargs.get("dtmax") is not None:
+            raise ValueError(
+                "dtmax= caps the step of the forward-mode sensitivity solve; reverse "
+                "mode differentiates through the stable discrete adjoint, which is "
+                "finite at any step and takes no cap. Drop dtmax=, or pass "
+                "mode='forward' to keep it."
+            )
         # solve_kwargs may carry the legacy integrator primitives (max_steps /
-        # dtmax / factormax); fold them into an IntegratorConfig for Plant.solve,
+        # factormax); fold them into an IntegratorConfig for Plant.solve,
         # leaving the plain solve tolerances (rtol/atol) and any other kwargs.
         sk = dict(solve_kwargs)
-        int_kw = {k: sk.pop(k) for k in ("max_steps", "dtmax", "factormax") if k in sk}
+        sk.pop("dtmax", None)
+        int_kw = {k: sk.pop(k) for k in ("max_steps", "factormax") if k in sk}
         if int_kw:
             solve_adj = {**solve_adj, "integrator": IntegratorConfig(**int_kw)}
 
@@ -1398,7 +1476,8 @@ def dynamic_sensitivity(
         (passed straight to :meth:`solve`).
     wrt : sequence of int or str, optional
         Parameters to differentiate (flat indices or ``"<model>.<param>"``
-        names; default all).
+        names; default every entry of ``params``). A kinetic-only ``params`` is
+        padded with the flow setpoints' defaults, as :meth:`solve` pads it.
     mode : {"reverse", "forward", "auto"}
         AD direction. ``"reverse"`` (default; ``"auto"`` resolves to it) suits
         many parameters / few outputs and uses the stable discrete adjoint;
@@ -1413,20 +1492,21 @@ def dynamic_sensitivity(
     elasticity : bool
         If ``True`` return the dimensionless ``(dg/dtheta)(theta/g)``.
     **solve_kwargs
-        Forwarded to :meth:`solve` (e.g. ``max_steps``).
+        Forwarded to :meth:`solve` (e.g. ``max_steps``). ``dtmax`` is
+        forward-only: the reverse mode's stable adjoint takes no step cap.
+
+    Raises
+    ------
+    ValueError
+        If ``dtmax`` is given in reverse mode, or ``operating`` in reverse mode.
 
     Returns
     -------
     jnp.ndarray
         ``(m, k)`` sensitivity of the ``m`` outputs to the ``k`` parameters.
     """
-    params = plant.default_parameters() if params is None else jnp.asarray(params)
-    if wrt is None:
-        wrt_idx = list(range(int(params.shape[0])))
-    else:
-        wrt_idx = [plant.parameter_index(w) if isinstance(w, str) else int(w) for w in wrt]
-    wrt_j = jnp.asarray(wrt_idx)
-    theta0 = params[wrt_j]
+    params, wrt_idx = _params_and_wrt(plant, params, wrt)
+    theta0 = params[jnp.asarray(wrt_idx, dtype=int)]
     n_op = len(plant._parse_operating(operating))
     # Operating-condition sensitivity rides the augmented variational solve, so
     # it is forward-mode only; default to forward when it is requested.
@@ -1492,18 +1572,8 @@ def dynamic_dgsm(
 
     from ..integrate._qmc import _sobol_sample
 
-    params = plant.default_parameters()
-    if wrt is None:
-        wrt_idx = list(range(int(params.shape[0])))
-    else:
-        wrt_idx = [plant.parameter_index(w) if isinstance(w, str) else int(w) for w in wrt]
+    params, wrt_idx, ranges_arr, input_names = _resolve_screen(plant, wrt, ranges)
     k = len(wrt_idx)
-    ranges_arr = jnp.asarray(ranges, dtype=params.dtype)
-    if ranges_arr.shape != (k, 2):
-        raise ValueError(
-            f"ranges must have shape ({k}, 2) aligned with the {k} screened "
-            f"parameters; got {tuple(ranges_arr.shape)}."
-        )
     lo, hi = ranges_arr[:, 0], ranges_arr[:, 1]
     chosen = "reverse" if mode == "auto" else mode
 
@@ -1539,8 +1609,6 @@ def dynamic_dgsm(
     rng2 = np.asarray((hi - lo) ** 2)  # (k,)
     bound, se, nu, var, n_valid = _dynamic_dgsm_bounds(grad_sq, outputs, rng2)
 
-    names = plant.parameter_names()
-    input_names = [names[i] for i in wrt_idx]
     m = int(outputs.shape[1])
     if output_names is None:
         output_names = [f"output{i}" for i in range(m)]

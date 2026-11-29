@@ -6,7 +6,8 @@ of copying it: the problem resolution helpers, the shared fit driver, the
 objective and multistart, the Fisher-information helpers, the profile sweep and
 the design criteria. The plant's solves likewise reuse the reactor solve
 driver and ``atol`` coercion, the discrete adjoint's autonomization, the
-biofilm's soluble mask, the DGSM aggregation and the species-by-name mixin.
+biofilm's soluble mask, the DGSM aggregation and range validation, and the
+species-by-name mixin.
 Those pieces keep their leading underscore (they are not public API), and this
 module names them in one place, so the contract between ``aquakin.integrate``
 and ``aquakin.plant`` is a list someone can read rather than imports scattered
@@ -58,7 +59,7 @@ from aquakin.integrate.experiment_design import (
     _subset_indices,
 )
 from aquakin.integrate.fisher import _information_priors, _observation_noise
-from aquakin.integrate.global_sensitivity import _dgsm_aggregate
+from aquakin.integrate.global_sensitivity import _dgsm_aggregate, _validate_dgsm_ranges
 from aquakin.integrate.profile import (
     _check_profile_args,
     _cold_starts,
@@ -117,4 +118,5 @@ __all__ = [
     "_run_sampler",
     "_sigma_per_dataset",
     "_subset_indices",
+    "_validate_dgsm_ranges",
 ]

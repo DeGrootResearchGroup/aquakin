@@ -462,9 +462,11 @@ class _PlantDesign:
         self.free_params = list(free_params)
         self.rate_transforms = _resolve_transforms(self.ns, free_params, transforms)
         self.free_idx = jnp.asarray([self.ns.param_index[n] for n in free_params], dtype=int)
-        plant0 = self.plants[0]
-        # A kinetic-only ``params`` is padded with the flow setpoints' defaults.
-        self.p0 = plant0.default_parameters() if params is None else plant0._coerce_params(params)
+        # A kinetic-only vector is padded with the flow setpoints' defaults, as
+        # every plant solve pads it, so a free setpoint indexes its value.
+        p0 = self.plants[0].default_parameters() if params is None else jnp.asarray(params)
+        self.n_given = int(p0.shape[0])
+        self.p0 = self.plants[0]._coerce_params(p0)
         self.active_priors = _information_priors(self.ns, free_params, priors, use_priors)
 
         self.runs = []
@@ -821,11 +823,12 @@ def plant_rank_sensor_sets(
         draws = design.p0[None, :]
     else:
         draws = jnp.atleast_2d(jnp.asarray(param_draws, dtype=float))
-        if draws.shape[1] != design.p0.shape[0]:
+        if draws.shape[1] != design.n_given:
             raise ValueError(
                 f"param_draws has {draws.shape[1]} columns; the plant has "
-                f"{design.p0.shape[0]} parameters."
+                f"{design.n_given} parameters."
             )
+        draws = jax.vmap(design.plants[0]._coerce_params)(draws)
     unions = [_union_columns(pl, sets) for pl in design.plants]
 
     k = len(design.free_params)
@@ -985,7 +988,6 @@ def plant_profile_likelihood(
             "to re-optimise."
         )
     p_idx = ns.param_index[profile_param]
-    # A kinetic-only ``params`` is padded, so a profiled setpoint can be pinned.
     base_params = plant.default_parameters() if params is None else plant._coerce_params(params)
     cold_starts = _cold_starts(optimizer, profile_param)
     # One compiled objective for every grid point: the fits differ only in the

@@ -138,3 +138,11 @@ identified / flat profiles (slow), the profile's per-point wiring into
 `calibrate_plant` with it stubbed, and each ranking score equal to its own
 set's `plant_fisher_information` criterion from one counted solve) plus `tests/unit/test_identifiability_helpers.py`
 (the shared sweep / polish / noise helpers on stub fits).
+
+**Short parameter vectors** — every plant analysis that indexes `params` by a
+`wrt` / free-parameter index must first pad a kinetic-only vector with
+`Plant._coerce_params`, the padding the solves use (`_params_and_wrt` in
+`plant/sensitivity.py`, `_PlantDesign` and the profile in
+`plant/identifiability.py`): JAX clamps an out-of-range gather and drops an
+out-of-range scatter, so an unpadded flow-setpoint index silently reads the
+last kinetic parameter.
