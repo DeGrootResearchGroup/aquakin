@@ -2,7 +2,14 @@
 (``isinstance`` against a class or a ``runtime_checkable`` Protocol), not by
 whether it happens to carry an attribute of the right name."""
 
-from aquakin.plant import Aeration, MixerUnit
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+import aquakin
+from aquakin.plant import Aeration, DosingUnit, MixerUnit, Plant, Reagent, StorageTank
+from aquakin.plant.influent import InfluentSeries
+from aquakin.plant.results import PlantSolution
 
 
 def test_an_aeration_attribute_alone_does_not_make_an_activated_sludge_reactor(
@@ -18,3 +25,47 @@ def test_an_aeration_attribute_alone_does_not_make_an_activated_sludge_reactor(
 
     assert plant.activated_sludge_reactors() == ["tank"]
     assert plant.activated_sludge_reactors(require_volume=False) == ["tank"]
+
+
+def test_the_mass_balance_counts_a_dosed_reagent_as_inflow():
+    """A ``ReagentDosingUnit``'s reagent enters the COD balance as inflow:
+    ``Q_feed C_feed + Q_dose C_reagent`` over the window, once (the mixer after
+    it adds none), and the stateless plant closes."""
+    asm1 = aquakin.load_model("asm1")
+    plant = Plant("dose", time_unit="d")
+    plant.add_unit(DosingUnit("carbon", Reagent.from_species(asm1, SS=4e5), flow=2.0))
+    plant.add_unit(MixerUnit("mix", input_port_names=["a"], model=asm1))  # no reagent
+    plant.add_influent(
+        "feed", InfluentSeries.constant(asm1, SS=60.0, Q=1000.0), to="carbon.in"
+    )
+    plant.connect("carbon.out", "mix.a")
+    # Stateless, so the solution is its time axis and an empty state.
+    sol = PlantSolution(t=jnp.array([0.0, 0.5, 1.0]), state=jnp.zeros((3, 0)), plant=plant)
+
+    cod = plant.mass_balance(sol, components=("COD",)).components["COD"]
+
+    assert cod.inflow == pytest.approx((1000.0 * 60.0 + 2.0 * 4e5) * 1.0, rel=1e-12)
+    assert cod.imbalance == pytest.approx(0.0, abs=1e-9 * cod.inflow)
+
+
+def test_a_unit_that_is_not_coupling_aware_adds_no_structural_block(simple_model):
+    """Only a ``CouplingAware`` unit contributes its own block to the structural
+    Jacobian pattern; another stateful unit (a storage tank) is left to the
+    probe, so its rows stay empty while the tank's block is its self pattern."""
+    plant = Plant("p", time_unit="s")
+    plant.add_unit(aquakin.plant.CSTRUnit(
+        name="tank", model=simple_model, volume=100.0, input_port_names=["inlet"],
+        conditions={"T": 293.15}))
+    plant.add_unit(StorageTank("store", simple_model, volume=50.0, output_flow=10.0))
+    plant.add_influent("feed", InfluentSeries.constant(simple_model, A=1.0, Q=10.0),
+                       to="tank.inlet")
+    plant.connect("tank.out", "store.in")
+    plant._build_state_layout()
+
+    P = plant._colored._structural_plant_pattern()
+
+    t_off, t_size = plant._state_layout["tank"]
+    s_off, s_size = plant._state_layout["store"]
+    tank_self = np.asarray(plant.units["tank"].coupling_pattern().self_pattern, dtype=bool)
+    np.testing.assert_array_equal(P[t_off:t_off + t_size, t_off:t_off + t_size], tank_self)
+    assert not P[s_off:s_off + s_size].any()
