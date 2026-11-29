@@ -229,6 +229,8 @@ def test_a_non_string_is_refused_clearly():
         ("x = ", "^the expression is empty$"),
         ("x = [SNH] + COOD", r"'COOD' at position 12 is not one of .*\. Did you mean: COD\?$"),
         ("x = 2*([SNH] + 3)", "measure 'x' adds the constant 6; a channel is a weighted sum"),
+        # The name ends at the first '='; a second one is not part of any expression.
+        ("x = [SNH] = 2", r"^Unexpected character '=' at position 10$"),
     ],
 )
 def test_what_an_expression_cannot_be(text, message):

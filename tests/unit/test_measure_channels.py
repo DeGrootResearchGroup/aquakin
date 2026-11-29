@@ -248,6 +248,10 @@ def test_each_channel_s_species_flow_and_temperature_coefficients():
     np.testing.assert_array_equal(mm.W[:, 1:3], 0.0)
     np.testing.assert_array_equal(mm.q, [0.0, 1.0, 0.0, 0.0])
     np.testing.assert_array_equal(mm.t, [0.0, 0.0, 1.0, 0.0])
+    # A composition channel weighs the stream alone, too.
+    composition = measure_map(asm1, ("COD", "TN"))
+    np.testing.assert_array_equal(composition.q, [0.0, 0.0])
+    np.testing.assert_array_equal(composition.t, [0.0, 0.0])
     # A lumped TSS state is the TSS, with weight one.
     tss = measure_map(asm2d, ("TSS",))
     np.testing.assert_array_equal(tss.W[:, 0], np.eye(asm2d.n_species)[asm2d.species_index["XTSS"]])
@@ -274,3 +278,24 @@ def test_a_model_without_tss_says_how_to_give_it():
 def test_a_measure_naming_an_unknown_species_suggests_one():
     with pytest.raises(KeyError, match=r"'SNHH', which is not a species.*Did you mean: SNH"):
         measure_map(aquakin.load_model("asm1"), (Measure("x", {"SNHH": 1.0}),))
+
+
+def test_a_non_affine_content_s_slope_is_a_fine_central_difference():
+    """asm2d's phosphorus content of the metal phosphate depends on its molar
+    mass through a quotient, so the slope ``dW`` is only as good as the step it
+    was taken with: it must match a much finer central difference."""
+    from aquakin.plant.measures import _weights
+
+    m = aquakin.load_model("asm2d")
+    mm = measure_map(m, ("TP",))
+    i = mm.params.index("fMeP_PO4_MW")
+    k = m.param_index["fMeP_PO4_MW"]
+    p = np.asarray(m.default_parameters(), float)
+    eps = abs(p[k]) * 1e-6
+    up, down = p.copy(), p.copy()
+    up[k] += eps
+    down[k] -= eps
+    reference = (_weights(m, ("TP",), up)[0] - _weights(m, ("TP",), down)[0]) / (2 * eps)
+    assert np.abs(reference).max() > 0  # the content does depend on it
+    # The map's own step (1e-3 relative) leaves a truncation error of order 1e-6.
+    np.testing.assert_allclose(mm.dW[i], reference, rtol=1e-5, atol=0)
