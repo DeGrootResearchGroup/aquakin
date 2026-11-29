@@ -275,20 +275,11 @@ def test_integer_state_does_not_truncate_constants_or_conditions():
 # --- General math function nodes (exp / log / sqrt / min) --------------
 
 
-def _math_model():
-    """The fixture model exercising exp / log / sqrt / min together."""
-    from pathlib import Path
-
-    return aquakin.load_model_from_file(
-        Path(__file__).parent.parent / "fixtures" / "math_functions_model.yaml"
-    )
-
-
-def test_math_functions_kernel_is_bit_identical_to_scalar():
+def test_math_functions_kernel_is_bit_identical_to_scalar(math_functions_model):
     """exp / log / sqrt / min go through the batched kernel with byte-for-byte
     the same result as the scalar per-reaction stack, at randomized states and
     at a fully depleted one (where the sqrt / log guards are live)."""
-    net = _math_model()
+    net = math_functions_model
     assert net._rate_kernel is not None, "the kernel must handle the new nodes"
 
     rng = np.random.default_rng(0)
@@ -302,11 +293,11 @@ def test_math_functions_kernel_is_bit_identical_to_scalar():
         assert jnp.array_equal(kernel, scalar), f"kernel != scalar at C={C}"
 
 
-def test_math_functions_gradient_is_finite_and_matches_scalar():
+def test_math_functions_gradient_is_finite_and_matches_scalar(math_functions_model):
     """The guards hold through the kernel too: a gradient taken at a fully
     depleted state (sqrt'(0) = inf, log'(0) = inf unguarded) stays finite and
     equals the scalar path's."""
-    net = _math_model()
+    net = math_functions_model
     ca = net.default_conditions().fields
 
     def total(C, p, rates_fn):
@@ -320,10 +311,10 @@ def test_math_functions_gradient_is_finite_and_matches_scalar():
         assert jnp.array_equal(g_kernel, g_scalar)
 
 
-def test_math_functions_parameter_gradient_is_finite_at_depletion():
+def test_math_functions_parameter_gradient_is_finite_at_depletion(math_functions_model):
     """The gradient that actually matters for calibration: d(rates)/d(params)
     through exp / log / sqrt at a depleted state."""
-    net = _math_model()
+    net = math_functions_model
     ca = net.default_conditions().fields
     C = jnp.zeros(net.n_species)
 

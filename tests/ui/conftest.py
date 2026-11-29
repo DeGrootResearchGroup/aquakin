@@ -4,10 +4,12 @@ import threading
 from pathlib import Path
 
 import pytest
+import yaml
 
 from aquakin.plant.catalog import catalog, shipped_models
 from aquakin_ui import studies
 from aquakin_ui.catalog import Catalog
+from aquakin_ui.document import Flowsheet
 from aquakin_ui.worker import AquakinWorker
 
 from .inprocess import InProcessRun
@@ -73,6 +75,13 @@ def in_process_runs(monkeypatch):
 def ui_catalog():
     """The catalogue as the interface holds it (built in-process, as the worker would send it)."""
     return Catalog(catalog(), shipped_models())
+
+
+@pytest.fixture
+def bsm1_flowsheet(ui_catalog):
+    """The BSM1 example project's flowsheet, as the editor reads it."""
+    path = PROJECTS / "bsm1" / "flowsheet.yaml"
+    return Flowsheet.from_spec(ui_catalog, yaml.safe_load(path.read_text()), base_dir=path.parent)
 
 
 @pytest.fixture(autouse=True)

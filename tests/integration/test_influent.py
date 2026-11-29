@@ -3,7 +3,6 @@
 import jax.numpy as jnp
 import pytest
 
-import aquakin
 from aquakin.plant.influent import (
     _influent_from_text,
     _looks_like_header,
@@ -12,11 +11,6 @@ from aquakin.plant.influent import (
     load_bsm2_influent,
     read_influent_csv,
 )
-
-
-@pytest.fixture
-def asm1():
-    return aquakin.load_model("asm1")
 
 
 def _csv_text(model):

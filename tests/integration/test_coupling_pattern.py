@@ -18,12 +18,6 @@ import pytest
 import aquakin
 from aquakin.plant.coupling import CouplingAware, CouplingPattern, ad_union
 
-
-@pytest.fixture(scope="module")
-def asm1_net():
-    return aquakin.load_model("asm1")
-
-
 # --------------------------------------------------------------------------
 # The contract (fast, no solve).
 # --------------------------------------------------------------------------
@@ -191,12 +185,12 @@ def _inlet_is_species_dilution(cp, n):
     assert not ip[n:, :].any()
 
 
-def test_mbr_coupling_pattern(asm1_net):
+def test_mbr_coupling_pattern(asm1):
     from aquakin.integrate.colored_jacobian import structural_sparsity_pattern
     from aquakin.plant import Aeration, MBRUnit
     from aquakin.plant.streams import Stream
 
-    net = asm1_net
+    net = asm1
     unit = MBRUnit("mbr", net, volume=1000.0, aeration=Aeration(kla=240.0),
                    waste_flow=20.0, particulate_species=_PARTS,
                    membrane_area=500.0, fouling_rate=1e-3, fouling_relax=1e-2,
@@ -216,12 +210,12 @@ def test_mbr_coupling_pattern(asm1_net):
         "feed": Stream(Q=jnp.asarray(500.0), C=base_C, model=net)})
 
 
-def test_sbr_coupling_pattern(asm1_net):
+def test_sbr_coupling_pattern(asm1):
     from aquakin.plant.sbr import SBRPhase, SBRUnit
     from aquakin.plant.settling import InterfaceSettling, LayeredSettling
     from aquakin.plant.streams import Stream
 
-    net = asm1_net
+    net = asm1
     phases = [SBRPhase("fill", 1.0, feed=True), SBRPhase("react", 2.0, kla=200.0),
               SBRPhase("settle", 0.5, settle=True),
               SBRPhase("decant", 0.5, decant=True), SBRPhase("idle", 0.5)]
@@ -244,7 +238,7 @@ def test_sbr_coupling_pattern(asm1_net):
             times=times, n=6)
 
 
-def test_storage_sbr_coupling_pattern_feeds_the_holding_volume(asm1_net):
+def test_storage_sbr_coupling_pattern_feeds_the_holding_volume(asm1):
     """With a holding volume the inlet dilutes the holding volume's species only
     (the tail block), the pattern covers the RHS Jacobian at diverse states in
     every phase (the draw and overflow ramps included: the level is scaled over
@@ -253,7 +247,7 @@ def test_storage_sbr_coupling_pattern_feeds_the_holding_volume(asm1_net):
     from aquakin.plant.settling import InterfaceSettling
     from aquakin.plant.streams import Stream
 
-    net = asm1_net
+    net = asm1
     phases = [SBRPhase("fill", 1.0, feed=True), SBRPhase("react", 2.0, kla=200.0),
               SBRPhase("settle", 0.5, settle=True),
               SBRPhase("decant", 0.5, decant=True), SBRPhase("idle", 0.5)]
@@ -274,12 +268,12 @@ def test_storage_sbr_coupling_pattern_feeds_the_holding_volume(asm1_net):
         "feed": Stream(Q=jnp.asarray(300.0), C=base_C, model=net)}, times=times, n=6)
 
 
-def test_ifas_coupling_pattern(asm1_net):
+def test_ifas_coupling_pattern(asm1):
     from aquakin.integrate.colored_jacobian import structural_sparsity_pattern
     from aquakin.plant import Aeration, IFASUnit
     from aquakin.plant.streams import Stream
 
-    net = asm1_net
+    net = asm1
     unit = IFASUnit("ifas", net, volume=1000.0, input_port_names=["in"],
                     specific_surface_area=500.0, fill_fraction=0.5,
                     biofilm_thickness=8e-4, n_layers=4,
@@ -565,13 +559,13 @@ _AD_UNION_UNITS = [
 
 
 @pytest.mark.parametrize("name", _AD_UNION_UNITS)
-def test_ad_union_pattern_covers_joint_state_and_inlet_samples(asm1_net, name):
+def test_ad_union_pattern_covers_joint_state_and_inlet_samples(asm1, name):
     """Both the self and the inlet pattern are supersets of the RHS Jacobian
     when the unit's state and its inlet concentrations vary together over four
     decades, at a representative time in each phase."""
     from aquakin.plant.streams import Stream
 
-    unit, Q, times = _ad_union_units(asm1_net)[name]
+    unit, Q, times = _ad_union_units(asm1)[name]
     net = unit.model
     cp = unit.coupling_pattern()
     (port,) = unit.input_ports

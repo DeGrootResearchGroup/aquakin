@@ -179,18 +179,18 @@ def test_coerce_atol_wrong_shape():
         _coerce_atol(jnp.array([1e-6, 1e-6]), 3)
 
 
-def test_validate_c0_params_bad_c0():
+def test_validate_c0_params_bad_c0(model):
     from aquakin.integrate._common import validate_C0_params
 
-    net = aquakin.load_model_from_file(FIXTURE)
+    net = model
     with pytest.raises(ValueError, match="C0 has shape"):
         validate_C0_params(net, jnp.array([1.0, 0.0, 0.0]), net.default_parameters())
 
 
-def test_validate_c0_params_bad_params():
+def test_validate_c0_params_bad_params(model):
     from aquakin.integrate._common import validate_C0_params
 
-    net = aquakin.load_model_from_file(FIXTURE)
+    net = model
     with pytest.raises(ValueError, match="params has shape"):
         validate_C0_params(net, net.default_concentrations(), jnp.array([1.0, 2.0, 3.0]))
 

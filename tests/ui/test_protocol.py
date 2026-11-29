@@ -6,15 +6,14 @@ is pinned here, where a test may import both.
 """
 
 import ast
-import io
-import json
 from pathlib import Path
 
 import pytest
 
 import aquakin_ui
-from aquakin.__main__ import UNREADABLE, _handlers, serve
+from aquakin.__main__ import UNREADABLE, _handlers
 from aquakin.study import study as study_module
+from tests.helpers import serve_lines
 
 UI = Path(aquakin_ui.__file__).parent
 
@@ -97,15 +96,9 @@ def test_a_kind_without_a_view_is_refused_not_drawn_as_another():
         analysis_view({"kind": "survey"})
 
 
-def _serve(*requests) -> list[dict]:
-    out = io.StringIO()
-    serve(io.StringIO("".join(json.dumps(r) + "\n" for r in requests)), out)
-    return [json.loads(line) for line in out.getvalue().splitlines()]
-
-
 def test_a_refusal_carries_its_message_and_type_apart(tmp_path):
     missing = tmp_path / "none"
-    (reply,) = _serve({"id": 1, "command": "study_results", "path": str(missing)})
+    (reply,) = serve_lines({"id": 1, "command": "study_results", "path": str(missing)})
     assert reply == {
         "id": 1,
         "ok": False,

@@ -26,6 +26,7 @@ import pytest
 import aquakin
 from aquakin.plant import CSTRUnit, Plant
 from aquakin.plant.influent import InfluentSeries
+from tests.plantwide_states import state_vector
 
 MODEL = Path(__file__).parents[2] / "examples" / "plantwide" / "models" / "plantwide_core.yaml"
 ANAEROBES = ("XPRO", "XAC", "XH2M")
@@ -34,10 +35,6 @@ ANAEROBES = ("XPRO", "XAC", "XH2M")
 @pytest.fixture(scope="module")
 def core():
     return aquakin.load_model_from_file(MODEL)
-
-
-def _vector(model, values):
-    return jnp.array([values.get(s, 0.0) for s in model.species])
 
 
 def _composition_matrix(model, quantities):
@@ -86,8 +83,8 @@ def test_aerobic_and_anoxic_reaction_terms_equal_asm2d(core, SO2):
         SO2=SO2, SF=30.0, SA=10.0, SNH4=15.0, SNO3=5.0, SN2=10.0, SI=30.0,
         XI=500.0, XS=200.0, XH=1500.0, XAUT=100.0,
     )  # fmt: skip
-    c_core = _vector(core, {**state, "SIC": 60.0})
-    c_asm2d = _vector(asm2d, {**state, "SPO4": 1e6, "SALK": 1e6})
+    c_core = state_vector(core, {**state, "SIC": 60.0})
+    c_asm2d = state_vector(asm2d, {**state, "SPO4": 1e6, "SALK": 1e6})
     p_core = (
         core.default_parameters()
         .at[core.param_index["q_FE"]]
@@ -135,7 +132,7 @@ def digester_steady_state(core):
             conditions={"T": 308.15, "pH": 7.1},
         )
     )
-    feed = _vector(core, FEED)
+    feed = state_vector(core, FEED)
     plant.add_influent(
         "sludge",
         InfluentSeries(
@@ -146,7 +143,7 @@ def digester_steady_state(core):
         ),
         to="digester.inlet",
     )
-    y0 = plant.initial_state(overrides={"digester": _vector(core, seed)})
+    y0 = plant.initial_state(overrides={"digester": state_vector(core, seed)})
     sol = plant.solve(t_span=(0.0, 800.0), t_eval=jnp.asarray([700.0, 800.0]), y0=y0)
     return np.asarray(sol.unit_state("digester"))
 
@@ -160,7 +157,7 @@ def test_digester_steady_state_closes_the_cod_n_and_c_balances(core, digester_st
     late, final = digester_steady_state
     np.testing.assert_allclose(late, final, rtol=1e-4, atol=1e-6)  # steady
     E = _composition_matrix(core, ["COD", "N", "C"])
-    np.testing.assert_allclose(final @ E, np.asarray(_vector(core, FEED)) @ E, rtol=1e-5)
+    np.testing.assert_allclose(final @ E, np.asarray(state_vector(core, FEED)) @ E, rtol=1e-5)
 
 
 def test_digester_sustains_every_anaerobic_group_and_makes_methane(core, digester_steady_state):
@@ -186,7 +183,7 @@ def test_gradient_of_batch_methane_matches_a_central_difference(core):
     """
     seed = {**FEED, "XPRO": 100.0, "XAC": 500.0, "XH2M": 200.0}
     reactor = aquakin.BatchReactor(core, aquakin.SpatialConditions.uniform(T=308.15, pH=7.1))
-    C0 = _vector(core, seed)
+    C0 = state_vector(core, seed)
     k = core.param_index["k_m_ac"]
 
     def methane(params):
@@ -211,8 +208,8 @@ def test_heterotrophs_take_up_propionate_as_asm2d_takes_up_its_vfa(core, SO2):
     asm2d = aquakin.load_model("asm2d")
     common = dict(SO2=SO2, SF=30.0, SNH4=15.0, SNO3=5.0, SI=30.0, XI=500.0, XS=200.0,
                   XH=1500.0, XAUT=100.0)  # fmt: skip
-    c_core = _vector(core, {**common, "SA": 6.0, "SPRO": 4.0, "SIC": 60.0})
-    c_asm2d = _vector(asm2d, {**common, "SA": 10.0, "SPO4": 1e6, "SALK": 1e6})
+    c_core = state_vector(core, {**common, "SA": 6.0, "SPRO": 4.0, "SIC": 60.0})
+    c_asm2d = state_vector(asm2d, {**common, "SA": 10.0, "SPO4": 1e6, "SALK": 1e6})
     p_core = (
         core.default_parameters()
         .at[core.param_index["q_FE"]]

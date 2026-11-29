@@ -17,28 +17,7 @@ from aquakin import FreeICConfig, OptimizerConfig
 from aquakin.plant import CSTRUnit, Plant
 from aquakin.plant.influent import InfluentSeries
 from tests.conftest import FIXTURES
-
-
-def _single_cstr_plant(net):
-    """A one-unit plant: a CSTR on the toy A -> B decay model, constant feed."""
-    plant = Plant("single_cstr", time_unit="s")
-    plant.add_unit(
-        CSTRUnit(
-            name="tank",
-            model=net,
-            volume=100.0,
-            input_port_names=["inlet"],
-            conditions={"T": 293.15},
-        )
-    )
-    influent = InfluentSeries(
-        t=jnp.asarray([0.0, 100.0]),
-        Q=jnp.asarray([10.0, 10.0]),
-        C=jnp.asarray([[1.0, 0.0], [1.0, 0.0]]),
-        model=net,
-    )
-    plant.add_influent("feed", influent, to="tank.inlet")
-    return plant
+from tests.helpers import single_cstr_plant
 
 
 def _two_cstr_plant(net):
@@ -73,7 +52,7 @@ def _two_cstr_plant(net):
 def decay_plant(simple_model):
     """The single-CSTR plant on the session decay model, shared by the module: no
     test mutates it, so its compiled solves are reused across the fits."""
-    return simple_model, _single_cstr_plant(simple_model)
+    return simple_model, single_cstr_plant(simple_model)
 
 
 @pytest.fixture
@@ -837,7 +816,7 @@ def test_plant_param_namespace_reads_model_bounds(monkeypatch):
     from aquakin.plant.calibrate import _PlantParamNamespace
 
     net = aquakin.load_model_from_file(FIXTURES / "simple_model.yaml")
-    plant = _single_cstr_plant(net)
+    plant = single_cstr_plant(net)
     ns = _PlantParamNamespace(plant)
     assert ns.parameter_bounds[PARAM] == tuple(net.parameter_bounds["A_to_B.k"])
     monkeypatch.delitem(net.parameter_bounds, "A_to_B.k")
@@ -1210,7 +1189,7 @@ def setpoint_plant(simple_model):
     flow parameter past the kinetic block."""
     from aquakin.plant.mixer import SetpointSplitter
 
-    plant = _single_cstr_plant(simple_model)
+    plant = single_cstr_plant(simple_model)
     plant.add_unit(
         SetpointSplitter(
             name="split",

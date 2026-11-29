@@ -22,6 +22,7 @@ from aquakin_ui.icons import SVG
 
 from .conftest import PROJECTS
 from .inprocess import InProcessWorker
+from .waiting import until
 
 BSM1 = PROJECTS / "bsm1" / "flowsheet.yaml"
 _names = itertools.count()
@@ -38,16 +39,6 @@ def make_editor():
         return Editor(server, worker=worker, path=path), worker
 
     return make
-
-
-async def _until(condition, timeout=60.0):
-    """Wait on the running loop until ``condition()`` holds."""
-    loop = asyncio.get_running_loop()
-    end = loop.time() + timeout
-    while not condition():
-        if loop.time() > end:
-            raise AssertionError("timed out")
-        await asyncio.sleep(0.01)
 
 
 # -- aquakin's checks run in the background ---------------------------------
@@ -70,7 +61,7 @@ def test_checks_wait_for_quiet_then_run_once_off_the_loop(make_editor):
         assert ed.state.checking and not ed.state.checked
         await asyncio.sleep(CHECK_DELAY / 2)
         assert worker.count("check_unit") == 0  # still quiet
-        await _until(lambda: not ed.state.checking)
+        await until(lambda: not ed.state.checking)
 
     asyncio.run(go())
     assert ed.state.checked
@@ -89,7 +80,7 @@ def test_the_redraw_after_the_checks_keeps_unapplied_edits_marked(make_editor):
     async def go():
         ed.schedule_checks()
         ed.state.sel_dirty = True  # the page marks a typed edit
-        await _until(lambda: not ed.state.checking)
+        await until(lambda: not ed.state.checking)
 
     asyncio.run(go())
     assert ed.state.checked and ed.state.sel_dirty
@@ -102,7 +93,7 @@ def test_a_unit_error_is_published_and_skips_the_plant_check(make_editor):
 
     async def go():
         ed.on_dropped({"kind": "cstr", "position": {"x": 0, "y": 600}})  # no volume
-        await _until(lambda: ed.state.checked and not ed.state.checking)
+        await until(lambda: ed.state.checked and not ed.state.checking)
 
     asyncio.run(go())
     uid = ed.state.selected
@@ -147,7 +138,7 @@ def test_a_background_round_asks_only_for_what_changed(make_editor):
 
     async def round_of_checks():
         ed.schedule_checks()
-        await _until(lambda: not ed.state.checking)
+        await until(lambda: not ed.state.checking)
 
     asyncio.run(round_of_checks())
     assert worker.count("check_unit") == n_units and worker.count("check_spec") == 1
@@ -199,7 +190,7 @@ def test_save_runs_off_the_page_and_keeps_an_edit_made_meanwhile(make_editor, tm
         ed.save()
         assert ed.state.busy
         ed.on_move([{"id": "tank1", "position": {"x": 5.0, "y": 7.0}}])
-        await _until(lambda: not ed.state.busy)
+        await until(lambda: not ed.state.busy)
 
     asyncio.run(go())
     assert ed.state.message == f"saved {target}"
@@ -217,7 +208,7 @@ def test_a_save_the_worker_refuses_is_reported_and_frees_the_buttons(make_editor
 
     async def go():
         ed.save()
-        await _until(lambda: not ed.state.busy)
+        await until(lambda: not ed.state.busy)
 
     asyncio.run(go())
     assert ed.state.message == f"could not save {target}: the disk is full"

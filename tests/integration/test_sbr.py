@@ -13,7 +13,6 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import aquakin
 from aquakin.plant import (
     InterfaceSettling,
     LayeredSettling,
@@ -24,11 +23,6 @@ from aquakin.plant.influent import InfluentExpression, InfluentSeries
 from aquakin.plant.plant import Plant
 
 _PARTS = ["XI", "XS", "XB_H", "XB_A", "XP", "XND"]
-
-
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
 
 
 def _phases():

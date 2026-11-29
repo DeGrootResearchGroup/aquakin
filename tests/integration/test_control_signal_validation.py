@@ -17,16 +17,10 @@ from typing import ClassVar
 import jax.numpy as jnp
 import pytest
 
-import aquakin
 from aquakin.plant import Aeration
 from aquakin.plant.control import PIController
 from aquakin.plant.cstr import CSTRUnit
 from aquakin.plant.plant import Plant
-
-
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
 
 
 def _do_controller(asm1, signal_name):

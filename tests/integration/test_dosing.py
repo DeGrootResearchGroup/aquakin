@@ -11,17 +11,11 @@ import jax
 import jax.numpy as jnp
 import pytest
 
-import aquakin
 from aquakin.plant import DosingUnit, Reagent
 from aquakin.plant.cstr import CSTRUnit
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.plant import Plant
 from aquakin.plant.streams import Stream
-
-
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
 
 
 def _tank(asm1, name="tank"):

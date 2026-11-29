@@ -34,6 +34,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.helpers import count_lines
+
 ROOT = Path(__file__).parents[2]
 RULES_DIR = Path(".claude/rules")
 
@@ -66,11 +68,6 @@ MODULE_ADVICE = (
     "of plant/sensitivity.py, plant/calibrate.py and plant/spec.py); new "
     "calibration code goes under integrate/calibration/."
 )
-
-
-def count_lines(text):
-    """The number of lines in ``text``, ignoring blank lines at its end."""
-    return len(text.rstrip().splitlines())
 
 
 def rule_paths(text):

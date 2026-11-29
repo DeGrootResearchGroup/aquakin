@@ -16,12 +16,6 @@ from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.mixer import MixerUnit, RatioSplitter
 from aquakin.plant.plant import Plant
 
-
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
-
-
 # ----- set_temperature (construction only; fast) --------------------------
 
 def test_set_temperature_sets_all_reactors_in_kelvin(asm1):

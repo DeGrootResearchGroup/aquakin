@@ -9,12 +9,8 @@ from aquakin.plant.separators import IdealThickener
 from aquakin.plant.units import StatelessUnit, Unit
 
 
-def _net():
-    return aquakin.load_model("asm1")
-
-
 def test_stateless_units_inherit_the_mixin():
-    net = _net()
+    net = aquakin.load_model("asm1")
     units = [
         MixerUnit("mix", ["a", "b"], net),
         RatioSplitter("split", net, output_port_ratios={"x": 0.5, "y": 0.5}),
@@ -27,7 +23,7 @@ def test_stateless_units_inherit_the_mixin():
 
 
 def test_mixin_provides_trivial_state_members():
-    net = _net()
+    net = aquakin.load_model("asm1")
     m = MixerUnit("mix", ["a", "b"], net)
     assert m.state_size == 0
     assert m.initial_state().shape == (0,)
@@ -38,7 +34,7 @@ def test_mixin_provides_trivial_state_members():
 
 def test_mixin_composes_with_dataclass_fields():
     """The mixin must not disturb the @dataclass fields of the subclass."""
-    net = _net()
+    net = aquakin.load_model("asm1")
     m = MixerUnit("mix", ["a", "b"], net)
     assert m.name == "mix"
     assert m.input_port_names == ["a", "b"]

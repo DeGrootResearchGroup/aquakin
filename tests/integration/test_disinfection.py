@@ -14,7 +14,6 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import aquakin
 from aquakin import (
     ChlorineContactUnit,
     UVUnit,
@@ -28,12 +27,6 @@ from aquakin import (
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.plant import Plant
 from aquakin.plant.streams import Stream, mixed_scalars
-
-
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
-
 
 # --- credit physics ---------------------------------------------------------
 

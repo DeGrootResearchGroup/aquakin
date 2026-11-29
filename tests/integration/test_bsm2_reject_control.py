@@ -13,7 +13,6 @@ import pytest
 import aquakin
 from aquakin.plant.bsm import (
     RejectStorage,
-    bsm2_asm1_model,
     bsm2_constant_influent,
     bsm2_parameters,
     bsm2_warm_start,
@@ -21,13 +20,8 @@ from aquakin.plant.bsm import (
 )
 from aquakin.plant.bsm.bsm2 import BSM2_STORAGE_VOLUME
 from aquakin.plant.storage import StorageTank
-from aquakin.plant.streams import Stream
 from aquakin.plant.units import FlowContext
-
-
-@pytest.fixture(scope="module")
-def asm1():
-    return bsm2_asm1_model()
+from tests.helpers import inlet_stream
 
 
 def _controlled_tank(asm1, setpoint=80.0, gain=30.0, bias=0.0, qmax=1500.0):
@@ -40,54 +34,49 @@ def _state(asm1, V):
     return jnp.concatenate([asm1.default_concentrations(), jnp.asarray([V])])
 
 
-def _stream(asm1, Q):
-    return {"in": Stream(Q=jnp.asarray(float(Q)), C=asm1.default_concentrations(),
-                         model=asm1)}
-
-
 # ----- Level-control release law (no plant solve) -------------------------
 
-def test_release_proportional_to_level(asm1):
+def test_release_proportional_to_level(bsm2_asm1):
     """Above the setpoint the release rises with the level (P control)."""
-    tank = _controlled_tank(asm1, setpoint=80.0, gain=30.0)
+    tank = _controlled_tank(bsm2_asm1, setpoint=80.0, gain=30.0)
     assert float(tank._release_request(jnp.asarray(80.0))) == pytest.approx(0.0, abs=0)
     assert float(tank._release_request(jnp.asarray(90.0))) == pytest.approx(300.0)
     assert float(tank._release_request(jnp.asarray(100.0))) == pytest.approx(600.0)
 
 
-def test_release_clamped_to_pump_capacity(asm1):
+def test_release_clamped_to_pump_capacity(bsm2_asm1):
     """The release saturates at the pump capacity and never goes negative."""
-    tank = _controlled_tank(asm1, setpoint=80.0, gain=30.0, qmax=1500.0)
+    tank = _controlled_tank(bsm2_asm1, setpoint=80.0, gain=30.0, qmax=1500.0)
     assert float(tank._release_request(jnp.asarray(200.0))) == pytest.approx(1500.0)
     assert float(tank._release_request(jnp.asarray(40.0))) == pytest.approx(0.0, abs=0)
 
 
-def test_controlled_release_appears_at_outlet(asm1):
+def test_controlled_release_appears_at_outlet(bsm2_asm1):
     """Mid-level, inflow below the release: the outlet carries the level-law
     release (the tank drains), no bypass."""
-    tank = _controlled_tank(asm1, setpoint=80.0, gain=30.0)
-    state = _state(asm1, V=100.0)            # release request = 600
-    outs = tank.compute_outputs(0.0, state, _stream(asm1, 438.0), None)
+    tank = _controlled_tank(bsm2_asm1, setpoint=80.0, gain=30.0)
+    state = _state(bsm2_asm1, V=100.0)            # release request = 600
+    outs = tank.compute_outputs(0.0, state, inlet_stream(bsm2_asm1, 438.0), None)
     assert float(outs["out"].Q) == pytest.approx(600.0)
     assert float(outs["bypass"].Q) == pytest.approx(0.0, abs=0)
 
 
-def test_controlled_flow_volume_conservation(asm1):
+def test_controlled_flow_volume_conservation(bsm2_asm1):
     """out + bypass + dV/dt == Q_in under level control too."""
-    tank = _controlled_tank(asm1, setpoint=80.0, gain=30.0)
-    state = _state(asm1, V=95.0)
-    s = _stream(asm1, 438.0)
+    tank = _controlled_tank(bsm2_asm1, setpoint=80.0, gain=30.0)
+    state = _state(bsm2_asm1, V=95.0)
+    s = inlet_stream(bsm2_asm1, 438.0)
     outs = tank.compute_outputs(0.0, state, s, None)
     dV = float(tank.rhs(0.0, state, s, None)[-1])
     total = float(outs["out"].Q) + float(outs["bypass"].Q) + dV
     assert total == pytest.approx(438.0)
 
 
-def test_flow_outputs_match_compute_outputs(asm1):
-    tank = _controlled_tank(asm1, setpoint=80.0, gain=30.0)
-    state = _state(asm1, V=100.0)
+def test_flow_outputs_match_compute_outputs(bsm2_asm1):
+    tank = _controlled_tank(bsm2_asm1, setpoint=80.0, gain=30.0)
+    state = _state(bsm2_asm1, V=100.0)
     flows = tank.flow_outputs({"in": jnp.asarray(438.0)}, None, FlowContext(state=state))
-    outs = tank.compute_outputs(0.0, state, _stream(asm1, 438.0), None)
+    outs = tank.compute_outputs(0.0, state, inlet_stream(bsm2_asm1, 438.0), None)
     assert float(flows["out"]) == pytest.approx(float(outs["out"].Q))
     assert float(flows["bypass"]) == pytest.approx(float(outs["bypass"].Q), rel=1e-6, abs=0)
 
@@ -96,15 +85,10 @@ def test_flow_outputs_match_compute_outputs(asm1):
 
 
 @pytest.fixture(scope="module")
-def adm1():
-    return aquakin.load_model("adm1")
-
-
-@pytest.fixture(scope="module")
-def control_run(asm1, adm1):
-    plant = build_bsm2(asm1, adm1, reject=RejectStorage(control=True))
-    plant.add_influent("feed", bsm2_constant_influent(asm1))
-    params = bsm2_parameters(asm1, adm1)
+def control_run(bsm2_asm1, adm1):
+    plant = build_bsm2(bsm2_asm1, adm1, reject=RejectStorage(control=True))
+    plant.add_influent("feed", bsm2_constant_influent(bsm2_asm1))
+    params = bsm2_parameters(bsm2_asm1, adm1)
     y0 = bsm2_warm_start(plant)
     sol = plant.solve((0.0, 80.0), t_eval=jnp.array([0.0, 80.0]),
                       params=params, y0=jnp.asarray(y0),

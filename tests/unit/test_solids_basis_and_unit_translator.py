@@ -13,7 +13,6 @@ import dataclasses
 import numpy as np
 import pytest
 
-import aquakin
 from aquakin.plant import CSTRUnit, MixerUnit, Plant, UnitScalingTranslator, WiringError
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.separators import IdealThickener
@@ -22,11 +21,6 @@ from aquakin.plant.takacs import TakacsClarifier
 from aquakin.plant.translators import IdentityTranslator, unit_scaling
 
 KG_SPECIES = ("SI", "SS", "XI", "XS", "XB_H", "XB_A", "XP")
-
-
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
 
 
 @pytest.fixture(scope="module")

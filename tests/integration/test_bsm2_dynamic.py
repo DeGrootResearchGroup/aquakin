@@ -31,12 +31,6 @@ from aquakin.plant.influent import load_bsm2_influent
 _SS_CACHE = {}
 
 
-def _models():
-    # The BSM2-configured ASM1 (temperature corrections referenced to 15 °C) so
-    # the seasonal influent temperature drives the kinetics from the right base.
-    return bsm2_asm1_model(), aquakin.load_model("adm1")
-
-
 def _build(asm1, adm1, influent):
     plant = build_bsm2(asm1_model=asm1, adm1_model=adm1)
     plant.add_influent("feed", influent)
@@ -61,7 +55,7 @@ def _steady_state(asm1, adm1):
 
 
 def _run_dynamic(profile, t_end=14.0):
-    asm1, adm1 = _models()
+    asm1, adm1 = (bsm2_asm1_model(), aquakin.load_model("adm1"))
     y_ss = _steady_state(asm1, adm1)
     plant = _build(asm1, adm1, load_bsm2_influent(profile, asm1))
     n_save = int(t_end) + 1

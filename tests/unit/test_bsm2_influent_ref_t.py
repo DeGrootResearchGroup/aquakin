@@ -13,18 +13,12 @@ import warnings
 
 import pytest
 
-import aquakin
 from aquakin.plant.bsm.bsm2 import (
     BSM2_AS_TEMPERATURE_K,
     BSM2_CONSTANT_INFLUENT_T,
     bsm2_asm1_model,
     bsm2_constant_influent,
 )
-
-
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
 
 
 def test_mismatched_model_warns(asm1):

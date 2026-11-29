@@ -29,11 +29,6 @@ from aquakin.plant.influent import InfluentSeries
 
 
 @pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
-
-
-@pytest.fixture(scope="module")
 def constant_influent(asm1):
     """Constant inlet at the documented BSM1 average composition."""
     from aquakin.plant.bsm.bsm1 import BSM1_Q_AVG

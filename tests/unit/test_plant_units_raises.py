@@ -14,46 +14,15 @@ import pytest
 
 import aquakin
 from aquakin.plant import CSTRUnit, Plant
-from aquakin.plant.influent import InfluentSeries
-from tests.conftest import FIXTURES
+from tests.helpers import single_cstr_plant
 
 
 # ---------------------------------------------------------------------------
 # Shared fixtures: the toy A -> B decay model and a one-CSTR plant on it.
 # ---------------------------------------------------------------------------
-def _decay_model():
-    return aquakin.load_model_from_file(FIXTURES / "simple_model.yaml")
-
-
-def _single_cstr_plant(net):
-    plant = Plant("single_cstr", time_unit="s")
-    plant.add_unit(
-        CSTRUnit(
-            name="tank",
-            model=net,
-            volume=100.0,
-            input_port_names=["inlet"],
-            conditions={"T": 293.15},
-        )
-    )
-    influent = InfluentSeries(
-        t=jnp.asarray([0.0, 100.0]),
-        Q=jnp.asarray([10.0, 10.0]),
-        C=jnp.asarray([[1.0, 0.0], [1.0, 0.0]]),
-        model=net,
-    )
-    plant.add_influent("feed", influent, to="tank.inlet")
-    return plant
-
-
 @pytest.fixture
-def decay_model():
-    return _decay_model()
-
-
-@pytest.fixture
-def decay_plant(decay_model):
-    return _single_cstr_plant(decay_model)
+def decay_plant(simple_model):
+    return single_cstr_plant(simple_model)
 
 
 # ---------------------------------------------------------------------------
@@ -77,37 +46,37 @@ def _pi_kwargs(net, **overrides):
     return kw
 
 
-def test_picontroller_ti_must_be_positive(decay_model):
+def test_picontroller_ti_must_be_positive(simple_model):
     from aquakin.plant.control import PIController
 
     with pytest.raises(ValueError, match="Ti must be > 0"):
-        PIController(**_pi_kwargs(decay_model, Ti=0.0))
+        PIController(**_pi_kwargs(simple_model, Ti=0.0))
 
 
-def test_picontroller_tt_must_be_positive_with_antiwindup(decay_model):
+def test_picontroller_tt_must_be_positive_with_antiwindup(simple_model):
     from aquakin.plant.control import PIController
 
     with pytest.raises(ValueError, match="Tt must be > 0 with anti-windup"):
-        PIController(**_pi_kwargs(decay_model, Tt=0.0, use_antiwindup=True))
+        PIController(**_pi_kwargs(simple_model, Tt=0.0, use_antiwindup=True))
 
 
 # ---------------------------------------------------------------------------
 # cstr.py -- aeration species check + missing-condition check
 # ---------------------------------------------------------------------------
-def test_cstr_aeration_species_not_in_model(decay_model):
+def test_cstr_aeration_species_not_in_model(simple_model):
     from aquakin.plant.cstr import Aeration, build_aeration_vectors
 
     aer = Aeration(species="NOT_A_SPECIES", kla=10.0, do_sat=8.0)
     with pytest.raises(ValueError, match="aeration species 'NOT_A_SPECIES' is not in the model"):
-        build_aeration_vectors(aer, decay_model, "tank")
+        build_aeration_vectors(aer, simple_model, "tank")
 
 
-def test_cstr_missing_required_condition(decay_model):
+def test_cstr_missing_required_condition(simple_model):
     # The toy model requires condition "T"; omit it.
     with pytest.raises(ValueError, match="missing required condition values"):
         CSTRUnit(
             name="tank",
-            model=decay_model,
+            model=simple_model,
             volume=100.0,
             input_port_names=["inlet"],
             conditions={},
@@ -117,25 +86,25 @@ def test_cstr_missing_required_condition(decay_model):
 # ---------------------------------------------------------------------------
 # separators.py -- IdealThickener tss_removal_percent + target_tss_percent
 # ---------------------------------------------------------------------------
-def test_thickener_tss_removal_percent_out_of_range(decay_model):
+def test_thickener_tss_removal_percent_out_of_range(simple_model):
     from aquakin.plant.separators import IdealThickener
 
     with pytest.raises(ValueError, match=r"tss_removal_percent must be in \[0, 100\]"):
         IdealThickener(
             name="thick",
-            model=decay_model,
+            model=simple_model,
             target_tss_percent=5.0,
             tss_removal_percent=150.0,
         )
 
 
-def test_thickener_target_tss_percent_must_be_positive(decay_model):
+def test_thickener_target_tss_percent_must_be_positive(simple_model):
     from aquakin.plant.separators import IdealThickener
 
     with pytest.raises(ValueError, match="target_tss_percent must be"):
         IdealThickener(
             name="thick",
-            model=decay_model,
+            model=simple_model,
             target_tss_percent=0.0,
         )
 
@@ -143,13 +112,13 @@ def test_thickener_target_tss_percent_must_be_positive(decay_model):
 # ---------------------------------------------------------------------------
 # takacs.py -- composition_mode + feed_layer validation
 # ---------------------------------------------------------------------------
-def test_takacs_bad_composition_mode(decay_model):
+def test_takacs_bad_composition_mode(simple_model):
     from aquakin.plant.takacs import TakacsClarifier
 
     with pytest.raises(ValueError, match="composition_mode must be"):
         TakacsClarifier(
             name="clar",
-            model=decay_model,
+            model=simple_model,
             area=100.0,
             height=4.0,
             underflow_Q=100.0,
@@ -157,13 +126,13 @@ def test_takacs_bad_composition_mode(decay_model):
         )
 
 
-def test_takacs_feed_layer_out_of_range(decay_model):
+def test_takacs_feed_layer_out_of_range(simple_model):
     from aquakin.plant.takacs import TakacsClarifier
 
     with pytest.raises(ValueError, match=r"feed_layer must be in \[0, 10\)"):
         TakacsClarifier(
             name="clar",
-            model=decay_model,
+            model=simple_model,
             area=100.0,
             height=4.0,
             underflow_Q=100.0,
@@ -174,13 +143,13 @@ def test_takacs_feed_layer_out_of_range(decay_model):
 # ---------------------------------------------------------------------------
 # clarifier.py -- IdealClarifier capture_efficiency in [0, 1]
 # ---------------------------------------------------------------------------
-def test_ideal_clarifier_capture_efficiency_out_of_range(decay_model):
+def test_ideal_clarifier_capture_efficiency_out_of_range(simple_model):
     from aquakin.plant.clarifier import IdealClarifier
 
     with pytest.raises(ValueError, match=r"capture_efficiency must be in \[0, 1\]"):
         IdealClarifier(
             name="clar",
-            model=decay_model,
+            model=simple_model,
             underflow_Q=100.0,
             capture_efficiency=1.5,
         )
@@ -237,30 +206,30 @@ def test_digester_missing_condition():
 # ---------------------------------------------------------------------------
 # primary_clarifier.py -- f_PS in (0, 1)
 # ---------------------------------------------------------------------------
-def test_primary_clarifier_f_ps_out_of_range(decay_model):
+def test_primary_clarifier_f_ps_out_of_range(simple_model):
     from aquakin.plant.primary_clarifier import PrimaryClarifier
 
     with pytest.raises(ValueError, match=r"f_PS must be in \(0, 1\)"):
         PrimaryClarifier(
             name="prim",
-            model=decay_model,
+            model=simple_model,
             volume=900.0,
             f_PS=1.5,
         )
 
 
-def test_primary_clarifier_negative_t_m(decay_model):
+def test_primary_clarifier_negative_t_m(simple_model):
     from aquakin.plant.primary_clarifier import PrimaryClarifier
 
     with pytest.raises(ValueError, match="t_m must be >= 0"):
-        PrimaryClarifier(name="prim", model=decay_model, volume=900.0, t_m=-0.1, initial_flow=1.0)
+        PrimaryClarifier(name="prim", model=simple_model, volume=900.0, t_m=-0.1, initial_flow=1.0)
 
 
-def test_primary_clarifier_filter_needs_initial_flow(decay_model):
+def test_primary_clarifier_filter_needs_initial_flow(simple_model):
     from aquakin.plant.primary_clarifier import PrimaryClarifier
 
     with pytest.raises(ValueError, match=r"initial_flow .* must be given"):
-        PrimaryClarifier(name="prim", model=decay_model, volume=900.0, t_m=0.125)
+        PrimaryClarifier(name="prim", model=simple_model, volume=900.0, t_m=0.125)
 
 
 # ---------------------------------------------------------------------------
@@ -308,14 +277,14 @@ def test_bsm2_wastage_schedule_length_mismatch():
 # ---------------------------------------------------------------------------
 # bsm/warmstart.py -- no activated-sludge reactors in the plant
 # ---------------------------------------------------------------------------
-def test_warmstart_no_as_reactors(decay_model):
+def test_warmstart_no_as_reactors(simple_model):
     from aquakin.plant.bsm.warmstart import bsm1_warm_start
     from aquakin.plant.mixer import MixerUnit
 
     # A mixer-only plant: no aeration-carrying AS reactor at all (a plain CSTR
     # would be counted, since it carries the ``aeration`` attribute).
     plant = Plant("mixer_only", time_unit="s")
-    plant.add_unit(MixerUnit("mix", ["a", "b"], decay_model))
+    plant.add_unit(MixerUnit("mix", ["a", "b"], simple_model))
     with pytest.raises(ValueError, match="No activated-sludge reactors found"):
         bsm1_warm_start(plant)
 
@@ -338,21 +307,21 @@ def _ifas_kwargs(net, **overrides):
     return kw
 
 
-def test_ifas_fill_fraction_out_of_range(decay_model):
+def test_ifas_fill_fraction_out_of_range(simple_model):
     from aquakin.plant.ifas import IFASUnit
 
     with pytest.raises(ValueError, match=r"fill_fraction must be in \(0, 1\]"):
-        IFASUnit(**_ifas_kwargs(decay_model, fill_fraction=1.5))
+        IFASUnit(**_ifas_kwargs(simple_model, fill_fraction=1.5))
 
 
-def test_ifas_dimensions_must_be_positive(decay_model):
+def test_ifas_dimensions_must_be_positive(simple_model):
     from aquakin.plant.ifas import IFASUnit
 
     with pytest.raises(ValueError, match="must be positive"):
-        IFASUnit(**_ifas_kwargs(decay_model, specific_surface_area=-1.0))
+        IFASUnit(**_ifas_kwargs(simple_model, specific_surface_area=-1.0))
 
 
-def test_ifas_biofilm_fixed_mask_wrong_shape(decay_model):
+def test_ifas_biofilm_fixed_mask_wrong_shape(simple_model):
     from aquakin.plant.ifas import IFASUnit
 
     # The model has 2 species; a length-3 mask has the wrong shape. This raise
@@ -360,7 +329,7 @@ def test_ifas_biofilm_fixed_mask_wrong_shape(decay_model):
     with pytest.raises(ValueError, match=r"biofilm_fixed_mask must have shape"):
         IFASUnit(
             **_ifas_kwargs(
-                decay_model,
+                simple_model,
                 biofilm_fixed_mask=np.zeros((3,), dtype=bool),
             )
         )

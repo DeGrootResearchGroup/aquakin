@@ -41,11 +41,6 @@ def _noisy(seed, **kw):
     return jnp.asarray(_decay(0.1, T_OBS, **kw) + SIGMA * rng.standard_normal((T_OBS.size, 2)))
 
 
-@pytest.fixture(scope="module")
-def reactor(simple_model):
-    return aquakin.BatchReactor(simple_model, simple_model.default_conditions())
-
-
 def _fit(reactor, obs, C0=None, t_obs=None, **kw):
     kw.setdefault("sigma", jnp.asarray(SIGMA))
     return aquakin.calibrate(
@@ -63,24 +58,24 @@ def _fit(reactor, obs, C0=None, t_obs=None, **kw):
 
 
 @pytest.fixture(scope="module")
-def fits(reactor):
+def fits(shared_decay_reactor):
     """One fit of each kind the format must carry. Compiling the five fits
     takes about 25 s, paid once and shared by every test in the module: the
     round trip of each kind is what is under test, so none can be dropped."""
     split = [(0.7, 0.3), (0.5, 0.5)]
     return {
-        "plain": _fit(reactor, _noisy(1), laplace=False),
+        "plain": _fit(shared_decay_reactor, _noisy(1), laplace=False),
         "free_ic": _fit(
-            reactor,
+            shared_decay_reactor,
             [_noisy(2, a0=a, b0=b) for a, b in split],
             C0=[jnp.asarray([0.6, 0.4]), jnp.asarray([0.6, 0.4])],
             t_obs=[jnp.asarray(T_OBS)] * 2,
             free_ic=FreeICConfig(["A", "B"], fixed_total=True),
             laplace=LaplaceConfig(include_ic=True),
         ),
-        "estimate": _fit(reactor, _noisy(1), sigma="estimate", laplace=True),
-        "prior": _fit(reactor, _noisy(1), priors={K: (0.12, 0.01)}, laplace=True),
-        "bound": _bound_fit(reactor),
+        "estimate": _fit(shared_decay_reactor, _noisy(1), sigma="estimate", laplace=True),
+        "prior": _fit(shared_decay_reactor, _noisy(1), priors={K: (0.12, 0.01)}, laplace=True),
+        "bound": _bound_fit(shared_decay_reactor),
     }
 
 
@@ -143,7 +138,7 @@ def test_the_fits_exercise_every_field(fits):
     assert empty == []
 
 
-def test_the_files_hold_the_values_by_name(fits, reactor, tmp_path):
+def test_the_files_hold_the_values_by_name(fits, shared_decay_reactor, tmp_path):
     """The folder is the study convention: values by name, matrices with named
     rows and columns, the model's fingerprint, the format and the version."""
     fit = fits["free_ic"]
@@ -155,7 +150,7 @@ def test_the_files_hold_the_values_by_name(fits, reactor, tmp_path):
     assert summary["fitted"] == {K: fit.params_named[K]}
     assert summary["initial_pools"]["fitted"] == fit.ic_named
     params = read_named_values(folder / saved.PARAMETERS_FILE)
-    assert params == {K: float(fit.params[reactor.model.param_index[K]])}
+    assert params == {K: float(fit.params[shared_decay_reactor.model.param_index[K]])}
     c0, rows, columns = read_matrix(folder / saved.INITIAL_STATES_FILE)
     assert (rows, columns) == (["dataset 0", "dataset 1"], ["A", "B"])
     np.testing.assert_array_equal(c0, np.stack(fit.C0_fitted))
@@ -182,7 +177,7 @@ def test_saving_a_loaded_fit_writes_the_same_files(fits, tmp_path):
         assert (second / name).read_bytes() == (first / name).read_bytes()
 
 
-def test_information_criteria_survive_the_round_trip(fits, reactor, tmp_path):
+def test_information_criteria_survive_the_round_trip(fits, shared_decay_reactor, tmp_path):
     """AIC and BIC of a loaded fit equal the fit's, and the loaded fit still
     carries its observations' fingerprint: compare_models accepts it beside a
     fit of the same data and refuses one of other data."""
@@ -194,32 +189,32 @@ def test_information_criteria_survive_the_round_trip(fits, reactor, tmp_path):
     table = aquakin.compare_models({"loaded": loaded, "known": same_data})
     expected = aquakin.compare_models({"loaded": fit, "known": same_data})
     assert table.values == expected.values
-    other = _round_trip(_fit(reactor, _noisy(3), laplace=False), tmp_path / "other")
+    other = _round_trip(_fit(shared_decay_reactor, _noisy(3), laplace=False), tmp_path / "other")
     with pytest.raises(ValueError, match=r"fits \['other'\] are not of the same observations"):
         aquakin.compare_models({"loaded": loaded, "other": other})
 
 
-def test_methods_that_take_the_model_work_on_a_loaded_fit(fits, reactor, tmp_path):
+def test_methods_that_take_the_model_work_on_a_loaded_fit(fits, shared_decay_reactor, tmp_path):
     """posterior_draws and predictive_band take the model or reactor, so a
     loaded fit gives exactly the fit's draws and band."""
     fit = fits["prior"]
     loaded = _round_trip(fit, tmp_path / "fit")
-    model = reactor.model
+    model = shared_decay_reactor.model
     np.testing.assert_array_equal(
         loaded.posterior_draws(model, 20, seed=3), fit.posterior_draws(model, 20, seed=3)
     )
     C0 = model.default_concentrations()
     t = jnp.asarray([1.0, 5.0])
-    band = loaded.predictive_band(reactor, C0, t, n_draw=8)
-    np.testing.assert_array_equal(band.median, fit.predictive_band(reactor, C0, t, n_draw=8).median)
+    band = loaded.predictive_band(shared_decay_reactor, C0, t, n_draw=8)
+    np.testing.assert_array_equal(band.median, fit.predictive_band(shared_decay_reactor, C0, t, n_draw=8).median)
 
 
-def test_sampling_a_loaded_fit_asks_for_the_fit(fits, reactor, tmp_path):
+def test_sampling_a_loaded_fit_asks_for_the_fit(fits, shared_decay_reactor, tmp_path):
     """The forward model is not saved, so the sampler refuses a loaded fit and
     says it needs the result a fit returns."""
     loaded = _round_trip(fits["prior"], tmp_path / "fit")
     with pytest.raises(ValueError, match="needs the CalibrationResult a fit returned"):
-        aquakin.sample_posterior(loaded, reactor)
+        aquakin.sample_posterior(loaded, shared_decay_reactor)
 
 
 def test_a_plant_fit_saves_its_state_and_models_by_name(cstr_plant, tmp_path):

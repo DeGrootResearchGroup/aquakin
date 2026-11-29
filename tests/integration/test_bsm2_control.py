@@ -14,7 +14,6 @@ import aquakin
 from aquakin.plant.bsm.bsm2 import (
     BSM2_DO_KLA_MAX,
     BSM2_DO_SETPOINT,
-    bsm2_asm1_model,
     bsm2_constant_influent,
     bsm2_parameters,
     build_bsm2,
@@ -24,11 +23,6 @@ from aquakin.plant.streams import Stream
 from tests.finite_difference import central_fd
 
 # ----- PIController unit (no plant solve) ---------------------------------
-
-@pytest.fixture(scope="module")
-def asm1():
-    return bsm2_asm1_model()
-
 
 def _controller(asm1, **over):
     cfg = dict(
@@ -46,61 +40,56 @@ def _so_stream(asm1, so):
     return {"measured": Stream(Q=jnp.asarray(1.0), C=C, model=asm1)}
 
 
-def test_controller_signal_raises_kla_when_oxygen_low(asm1):
+def test_controller_signal_raises_kla_when_oxygen_low(bsm2_asm1):
     """Below setpoint -> positive error -> kLa above the offset bias."""
-    ctrl = _controller(asm1)
+    ctrl = _controller(bsm2_asm1)
     state = ctrl.initial_state()  # zero integral
-    sig_low = ctrl.signal_outputs(0.0, state, _so_stream(asm1, 0.5), None)
-    sig_high = ctrl.signal_outputs(0.0, state, _so_stream(asm1, 3.0), None)
+    sig_low = ctrl.signal_outputs(0.0, state, _so_stream(bsm2_asm1, 0.5), None)
+    sig_high = ctrl.signal_outputs(0.0, state, _so_stream(bsm2_asm1, 3.0), None)
     assert float(sig_low["do_kla"]) > 120.0   # demands more air
     assert float(sig_high["do_kla"]) < 120.0  # backs off
 
 
-def test_controller_output_saturates(asm1):
+def test_controller_output_saturates(bsm2_asm1):
     """The published signal is clipped to [out_min, out_max]."""
-    ctrl = _controller(asm1)
+    ctrl = _controller(bsm2_asm1)
     state = ctrl.initial_state()
     # Huge positive error would push kLa far past out_max.
-    sig = ctrl.signal_outputs(0.0, state, _so_stream(asm1, -100.0), None)
+    sig = ctrl.signal_outputs(0.0, state, _so_stream(bsm2_asm1, -100.0), None)
     assert float(sig["do_kla"]) == 360.0  # the clip returns the bound itself
     # Huge negative error clips at out_min.
-    sig = ctrl.signal_outputs(0.0, state, _so_stream(asm1, 100.0), None)
+    sig = ctrl.signal_outputs(0.0, state, _so_stream(bsm2_asm1, 100.0), None)
     assert float(sig["do_kla"]) == 0.0
 
 
-def test_controller_integral_tracks_error_sign(asm1):
+def test_controller_integral_tracks_error_sign(bsm2_asm1):
     """The integrator moves in the error direction (below setpoint -> up)."""
-    ctrl = _controller(asm1)
+    ctrl = _controller(bsm2_asm1)
     state = ctrl.initial_state()
-    dxi = ctrl.rhs(0.0, state, _so_stream(asm1, 0.5), None)
+    dxi = ctrl.rhs(0.0, state, _so_stream(bsm2_asm1, 0.5), None)
     assert dxi.shape == (1,)
     assert float(dxi[0]) > 0.0
 
 
-def test_controller_antiwindup_reduces_integration_when_saturated(asm1):
+def test_controller_antiwindup_reduces_integration_when_saturated(bsm2_asm1):
     """While the output is saturated high, the tracking term opposes further
     integral wind-up (smaller dxi than without anti-windup)."""
-    ctrl_aw = _controller(asm1, use_antiwindup=True)
-    ctrl_no = _controller(asm1, use_antiwindup=False)
+    ctrl_aw = _controller(bsm2_asm1, use_antiwindup=True)
+    ctrl_no = _controller(bsm2_asm1, use_antiwindup=False)
     # Large positive error -> output clipped at out_max -> u_sat - u < 0.
-    inputs = _so_stream(asm1, -50.0)
+    inputs = _so_stream(bsm2_asm1, -50.0)
     state = ctrl_aw.initial_state()
     dxi_aw = float(ctrl_aw.rhs(0.0, state, inputs, None)[0])
     dxi_no = float(ctrl_no.rhs(0.0, state, inputs, None)[0])
     assert dxi_aw < dxi_no
 
 
-def test_controller_validates_species(asm1):
+def test_controller_validates_species(bsm2_asm1):
     with pytest.raises(ValueError, match="measured species"):
-        _controller(asm1, measured_species="not_a_species")
+        _controller(bsm2_asm1, measured_species="not_a_species")
 
 
 # ----- Closed-loop plant ---------------------------------------------------
-
-@pytest.fixture(scope="module")
-def adm1():
-    return aquakin.load_model("adm1")
-
 
 def _closed_loop_plant(asm1, adm1):
     plant = build_bsm2(asm1, adm1, do_control=True)
@@ -118,13 +107,13 @@ _T_EVAL = jnp.array([0.0, _T_END])
 
 
 @pytest.fixture(scope="module")
-def closed_plant(asm1, adm1):
-    return _closed_loop_plant(asm1, adm1)
+def closed_plant(bsm2_asm1, adm1):
+    return _closed_loop_plant(bsm2_asm1, adm1)
 
 
 @pytest.fixture(scope="module")
-def params(asm1, adm1):
-    return bsm2_parameters(asm1, adm1)
+def params(bsm2_asm1, adm1):
+    return bsm2_parameters(bsm2_asm1, adm1)
 
 
 @pytest.fixture(scope="module")
@@ -169,7 +158,7 @@ def test_closed_loop_differs_from_open_loop(closed_sol, open_sol):
 
 
 @pytest.mark.slow  # heavy: jax.grad through the plant RHS
-def test_ad_flows_through_control_bus(closed_plant, asm1, adm1):
+def test_ad_flows_through_control_bus(closed_plant, bsm2_asm1, adm1):
     """jax.grad through the control-signal bus matches a central finite
     difference.
 
@@ -184,7 +173,7 @@ def test_ad_flows_through_control_bus(closed_plant, asm1, adm1):
     plant = closed_plant
     plant._build_state_layout()
     plant._build_parameter_layout()
-    params = bsm2_parameters(asm1, adm1)
+    params = bsm2_parameters(bsm2_asm1, adm1)
     y0 = plant.initial_state()
 
     def loss(y):
@@ -196,21 +185,21 @@ def test_ad_flows_through_control_bus(closed_plant, asm1, adm1):
     # The control path is live: perturbing reactor-4 SO changes the derivative
     # field through the controller, so its gradient component is non-zero.
     so4_idx = (plant._state_layout["tank4"][0]
-               + asm1.species_index["SO"])
+               + bsm2_asm1.species_index["SO"])
     assert float(jnp.abs(g[so4_idx])) > 0.0
     # One right-hand-side evaluation, no solve: a central difference in the
     # controlled SO is limited only by its O(h**2) truncation.
     assert float(g[so4_idx]) == pytest.approx(central_fd(loss, y0, so4_idx), rel=1e-6)
 
 
-def test_controller_rejects_mismatched_sensed_model(asm1):
+def test_controller_rejects_mismatched_sensed_model(bsm2_asm1):
     """The sensed stream must share the controller's model species ordering;
     otherwise the resolved measured-species index would read the wrong species, so
     the controller raises instead of silently mis-sensing."""
-    ctrl = _controller(asm1)
+    ctrl = _controller(bsm2_asm1)
     asm3 = aquakin.load_model("asm3")    # a different species ordering
     bad = {"measured": Stream(Q=jnp.asarray(1.0),
                               C=asm3.default_concentrations(), model=asm3)}
     with pytest.raises(ValueError, match="wrong species"):
         ctrl._output(ctrl.initial_state(), bad)
-    ctrl._output(ctrl.initial_state(), _so_stream(asm1, 2.0))   # matching: OK
+    ctrl._output(ctrl.initial_state(), _so_stream(bsm2_asm1, 2.0))   # matching: OK

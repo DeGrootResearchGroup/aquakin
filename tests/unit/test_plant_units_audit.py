@@ -15,7 +15,6 @@ import aquakin
 from aquakin.plant import (
     ADM1toASM1,
     ASM1toADM1,
-    CSTRUnit,
     Plant,
     PlantUnitsReport,
     UnitsError,
@@ -24,31 +23,7 @@ from aquakin.plant import (
 from aquakin.plant.bsm import build_bsm1, build_bsm2
 from aquakin.plant.influent import load_bsm1_influent, load_bsm2_influent
 from aquakin.plant.takacs import TakacsClarifier
-
-
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
-
-
-@pytest.fixture(scope="module")
-def adm1():
-    return aquakin.load_model("adm1")
-
-
-@pytest.fixture(scope="module")
-def ozone():
-    return aquakin.load_model("ozone_bromate")
-
-
-def _cstr(name, model, volume=1000.0):
-    return CSTRUnit(
-        name,
-        model,
-        volume=volume,
-        input_port_names=["inlet"],
-        conditions=model.condition_defaults(),
-    )
+from tests.helpers import cstr
 
 
 def _with_units(model, **species_units):
@@ -119,12 +94,12 @@ def test_bsm_influent_loaders_declare_units(asm1):
 # ----- time unit ---------------------------------------------------------------
 
 
-def test_models_on_different_time_units_without_a_clock_is_an_error(asm1, ozone):
+def test_models_on_different_time_units_without_a_clock_is_an_error(asm1, ozone_bromate):
     plant = Plant("mixed_clock")
-    plant.add_unit(_cstr("a", asm1))
-    plant.add_unit(_cstr("o", ozone, volume=10.0))
+    plant.add_unit(cstr("a", asm1))
+    plant.add_unit(cstr("o", ozone_bromate, volume=10.0))
     plant.add_influent("fa", asm1.influent(Q=100.0), to="a")
-    plant.add_influent("fo", ozone.influent(Q=1.0), to="o")
+    plant.add_influent("fo", ozone_bromate.influent(Q=1.0), to="o")
     report = plant.check_units()
     assert not report.ok and report.time_unit is None
     (err,) = report.errors
@@ -155,7 +130,7 @@ def test_audit_flags_an_assumed_basis_the_model_does_not_use(asm1):
     # internals need XS in g/m3, on a model that declares it in kg/m3.
     kg = _with_units(asm1, XS="kgCOD/m3")
     plant = Plant("settler", time_unit="d")
-    plant.add_unit(_cstr("tank", kg))
+    plant.add_unit(cstr("tank", kg))
     settler = TakacsClarifier("settler", kg, area=1500.0, height=4.0, underflow_Q=1.0e4)
     settler.assumed_units = lambda: {"XS": "g/m3"}
     plant.add_unit(settler)
@@ -170,7 +145,7 @@ def test_shipped_solids_units_convert_rather_than_assume(asm1):
     # so a model in kg/m3 audits clean.
     kg = _with_units(asm1, XS="kgCOD/m3")
     plant = Plant("settler", time_unit="d")
-    plant.add_unit(_cstr("tank", kg))
+    plant.add_unit(cstr("tank", kg))
     plant.add_unit(TakacsClarifier("settler", kg, area=1500.0, height=4.0, underflow_Q=1.0e4))
     plant.connect("tank", "settler")
     assert plant.check_units(include_models=False).ok
@@ -195,7 +170,7 @@ def test_settler_with_own_parameters_assumes_nothing(asm1):
     assert hourly.time_unit == "h"
     custom = dict(v0=19.75, vmax=10.4, rh=5.76e-4, rp=2.86e-3, fns=2.28e-3, X_threshold=3000.0)
     plant = Plant("hourly", time_unit="h")
-    plant.add_unit(_cstr("tank", hourly))
+    plant.add_unit(cstr("tank", hourly))
     plant.add_unit(
         TakacsClarifier(
             "settler", hourly, area=1500.0, height=4.0, underflow_Q=400.0, settling_params=custom
@@ -208,7 +183,7 @@ def test_settler_with_own_parameters_assumes_nothing(asm1):
 
     # The BSM defaults are in m/d and are converted to the hourly clock.
     defaults = Plant("hourly_defaults", time_unit="h")
-    defaults.add_unit(_cstr("tank", hourly))
+    defaults.add_unit(cstr("tank", hourly))
     defaults.add_unit(
         TakacsClarifier("settler", hourly, area=1500.0, height=4.0, underflow_Q=400.0)
     )
@@ -219,7 +194,7 @@ def test_settler_with_own_parameters_assumes_nothing(asm1):
 
 def test_assumption_about_a_species_the_model_lacks_is_skipped(asm1):
     plant = Plant("settler_extra", time_unit="d")
-    plant.add_unit(_cstr("tank", asm1))
+    plant.add_unit(cstr("tank", asm1))
     settler = TakacsClarifier("settler", asm1, area=1500.0, height=4.0, underflow_Q=400.0)
     settler.assumed_units = lambda: {"NOT_A_SPECIES": "kg/m3"}
     plant.add_unit(settler)
@@ -232,7 +207,7 @@ def test_settler_ignores_species_outside_tss(asm1):
     # function: a molar unit there needs no conversion and is accepted.
     model = _with_units(asm1, XND="kmolN/m3")
     plant = Plant("settler_xnd", time_unit="d")
-    plant.add_unit(_cstr("tank", model))
+    plant.add_unit(cstr("tank", model))
     settler = TakacsClarifier("settler", model, area=1500.0, height=4.0, underflow_Q=1.0e4)
     plant.add_unit(settler)
     plant.connect("tank", "settler")
@@ -328,16 +303,16 @@ def test_translator_warns_and_assumes_working_unit_when_unreadable(asm1, adm1):
 def test_translated_plant_in_other_units_audits_clean(asm1, adm1):
     adm1_g = _adm1_in_grams(adm1)
     plant = Plant("interface", time_unit="d")
-    plant.add_unit(_cstr("a", asm1))
-    plant.add_unit(_cstr("d", adm1_g))
+    plant.add_unit(cstr("a", asm1))
+    plant.add_unit(cstr("d", adm1_g))
     plant.connect("a", "d", translator=ASM1toADM1(asm1, adm1_g))
     assert plant.check_units(include_models=False).ok
 
 
 def test_connect_rejects_translator_built_for_other_models(asm1, adm1):
     plant = Plant("wrong_translator", time_unit="d")
-    plant.add_unit(_cstr("a", asm1))
-    plant.add_unit(_cstr("b", asm1))
+    plant.add_unit(cstr("a", asm1))
+    plant.add_unit(cstr("b", asm1))
     with pytest.raises(WiringError, match="translator's target model is 'adm1'"):
         plant.connect("a", "b", translator=ASM1toADM1(asm1, adm1))
 
@@ -347,8 +322,8 @@ def test_connect_rejects_translator_built_for_models_in_other_units(asm1, adm1):
     # so wiring a kg/m3 translator to a g/m3 digester would feed it values 1000x
     # too small.
     plant = Plant("stale_translator", time_unit="d")
-    plant.add_unit(_cstr("a", asm1))
-    plant.add_unit(_cstr("d", _adm1_in_grams(adm1)))
+    plant.add_unit(cstr("a", asm1))
+    plant.add_unit(cstr("d", _adm1_in_grams(adm1)))
     with pytest.raises(WiringError, match="built for a target model declaring 'S_su'"):
         plant.connect("a", "d", translator=ASM1toADM1(asm1, adm1))
 
@@ -357,8 +332,8 @@ def test_connect_accepts_translator_on_same_species_instance(asm1, adm1):
     # A separately loaded copy of the same model has the same species list, so
     # the translator still indexes correctly and is accepted.
     plant = Plant("same_species", time_unit="d")
-    plant.add_unit(_cstr("a", asm1))
-    plant.add_unit(_cstr("d", adm1))
+    plant.add_unit(cstr("a", asm1))
+    plant.add_unit(cstr("d", adm1))
     other_asm1 = dataclasses.replace(asm1)
     translator = ASM1toADM1(other_asm1, adm1)
     plant.connect("a", "d", translator=translator)
@@ -371,7 +346,7 @@ def test_connect_accepts_translator_on_same_species_instance(asm1, adm1):
 
 def _single_tank(asm1, influent):
     plant = Plant("tank", time_unit="d")
-    plant.add_unit(_cstr("tank", asm1))
+    plant.add_unit(cstr("tank", asm1))
     plant.add_influent("feed", influent, to="tank")
     return plant
 
@@ -546,7 +521,7 @@ def test_check_raises_for_unfed_ports_before_unit_errors(asm1):
     # An unfed port is reported first: the wiring error, a plain ValueError,
     # comes before any unit error.
     plant = Plant("unfed", time_unit="d")
-    plant.add_unit(_cstr("tank", asm1))
+    plant.add_unit(cstr("tank", asm1))
     chk = plant.check()
     assert chk.unfed_ports == ["tank.inlet"] and not chk.ok
     with pytest.raises(ValueError, match="unfed input ports") as excinfo:

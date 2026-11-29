@@ -10,19 +10,9 @@ import pytest
 
 import aquakin
 from aquakin import Experiment, FreeICConfig
+from tests.decay_fits import A0, SIGMA, K
 
-K, A0, SIGMA = 0.25, 1.5, 0.01
 T_OBS = jnp.linspace(0.5, 12.0, 25)
-
-
-@pytest.fixture
-def reactor(simple_model):
-    return aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(1, T=293.15))
-
-
-@pytest.fixture
-def params(simple_model):
-    return simple_model.default_parameters().at[0].set(K)
 
 
 def _closed_form(t_obs, a0=A0):
@@ -37,12 +27,12 @@ def _design(t_obs=T_OBS, a0=A0, **kw):
     return Experiment(jnp.asarray([a0, 0.0]), t_obs, sigma=SIGMA, observed_species=["A"], **kw)
 
 
-def test_matches_closed_form_joint_rate_and_pool(reactor, params):
+def test_matches_closed_form_joint_rate_and_pool(decay_reactor, decay_params):
     fim = aquakin.fisher_information(
-        reactor,
+        decay_reactor,
         _design(),
         ["A_to_B.k"],
-        params=params,
+        params=decay_params,
         transforms={"A_to_B.k": "positive_log"},
         free_ic=FreeICConfig(["A"]),
     )
@@ -53,15 +43,15 @@ def test_matches_closed_form_joint_rate_and_pool(reactor, params):
     assert fim.values == pytest.approx({"A_to_B.k": K, "ic[0].A": A0})
 
 
-def test_rate_only_and_physical_space(reactor, params):
+def test_rate_only_and_physical_space(decay_reactor, decay_params):
     """With no transform the matrix is already physical; ``physical()`` of the
     log-space matrix recovers it, and ``std`` is the Cramer-Rao bound."""
-    kw = dict(params=params)
+    kw = dict(params=decay_params)
     phys = aquakin.fisher_information(
-        reactor, _design(), ["A_to_B.k"], transforms={"A_to_B.k": "none"}, **kw
+        decay_reactor, _design(), ["A_to_B.k"], transforms={"A_to_B.k": "none"}, **kw
     )
     logk = aquakin.fisher_information(
-        reactor, _design(), ["A_to_B.k"], transforms={"A_to_B.k": "positive_log"}, **kw
+        decay_reactor, _design(), ["A_to_B.k"], transforms={"A_to_B.k": "positive_log"}, **kw
     )
     t = np.asarray(T_OBS)
     expected = np.sum((-t * A0 * np.exp(-K * t)) ** 2) / SIGMA**2
@@ -71,15 +61,15 @@ def test_rate_only_and_physical_space(reactor, params):
     assert logk.relative_std()["A_to_B.k"] == pytest.approx(expected**-0.5 / K, rel=1e-5)
 
 
-def test_experiments_add_and_pools_are_per_experiment(reactor, params):
+def test_experiments_add_and_pools_are_per_experiment(decay_reactor, decay_params):
     """Two experiments: the rate block sums, each pool couples only to its own
     experiment, and the pools are evaluated at each experiment's C0."""
     t2 = jnp.linspace(1.0, 6.0, 10)
     fim = aquakin.fisher_information(
-        reactor,
+        decay_reactor,
         [_design(), _design(t_obs=t2, a0=0.8)],
         ["A_to_B.k"],
-        params=params,
+        params=decay_params,
         transforms={"A_to_B.k": "positive_log"},
         free_ic=FreeICConfig(["A"]),
     )
@@ -96,39 +86,39 @@ def test_experiments_add_and_pools_are_per_experiment(reactor, params):
     assert fim.values["ic[1].A"] == pytest.approx(0.8)
 
 
-def test_per_experiment_reactor_and_time_unit(reactor, params, simple_model):
+def test_per_experiment_reactor_and_time_unit(decay_reactor, decay_params, simple_model):
     """An experiment can carry its own reactor, and t_obs in another unit is
     converted to the model's native unit."""
     other = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(1, T=300.0))
-    native = aquakin.fisher_information(reactor, _design(), ["A_to_B.k"], params=params)
+    native = aquakin.fisher_information(decay_reactor, _design(), ["A_to_B.k"], params=decay_params)
     unit = simple_model.time_unit
     scaled = aquakin.fisher_information(
-        reactor,
+        decay_reactor,
         _design(
             t_obs=T_OBS / aquakin.integrate._common.native_time_factor(unit, "min"),
             time_unit="min",
             reactor=other,
         ),
         ["A_to_B.k"],
-        params=params,
+        params=decay_params,
     )
     np.testing.assert_allclose(scaled.matrix, native.matrix, rtol=1e-6)
 
 
-def test_priors_add_precision(reactor, params):
+def test_priors_add_precision(decay_reactor, decay_params):
     data = aquakin.fisher_information(
-        reactor,
+        decay_reactor,
         _design(),
         ["A_to_B.k"],
-        params=params,
+        params=decay_params,
         transforms={"A_to_B.k": "positive_log"},
         free_ic=FreeICConfig(["A"], prior_log_std=0.5),
     )
     with_prior = aquakin.fisher_information(
-        reactor,
+        decay_reactor,
         _design(),
         ["A_to_B.k"],
-        params=params,
+        params=decay_params,
         transforms={"A_to_B.k": "positive_log"},
         free_ic=FreeICConfig(["A"], prior_log_std=0.5),
         priors={"A_to_B.k": (0.3, 0.1)},
@@ -139,13 +129,13 @@ def test_priors_add_precision(reactor, params):
     np.testing.assert_allclose(with_prior.matrix - data.matrix, added, rtol=1e-6, atol=1e-8)
 
 
-def test_singular_design_raises_on_covariance(reactor, params):
+def test_singular_design_raises_on_covariance(decay_reactor, decay_params):
     """A single sample cannot separate k from A0: F is rank one."""
     fim = aquakin.fisher_information(
-        reactor,
+        decay_reactor,
         _design(t_obs=jnp.asarray([2.0])),
         ["A_to_B.k"],
-        params=params,
+        params=decay_params,
         transforms={"A_to_B.k": "positive_log"},
         free_ic=FreeICConfig(["A"]),
     )
@@ -154,42 +144,42 @@ def test_singular_design_raises_on_covariance(reactor, params):
         fim.std()
 
 
-def test_input_validation(reactor, params):
+def test_input_validation(decay_reactor, decay_params):
     with pytest.raises(KeyError, match="Unknown parameter"):
-        aquakin.fisher_information(reactor, _design(), ["nope.k"])
+        aquakin.fisher_information(decay_reactor, _design(), ["nope.k"])
     with pytest.raises(KeyError, match="observed species"):
         aquakin.fisher_information(
-            reactor,
+            decay_reactor,
             Experiment(jnp.asarray([1.0, 0.0]), T_OBS, sigma=SIGMA, observed_species=["Z"]),
             ["A_to_B.k"],
         )
     with pytest.raises(ValueError, match=r"must be\s+positive"):
-        aquakin.fisher_information(reactor, _design(), ["A_to_B.k"], free_ic=FreeICConfig(["B"]))
+        aquakin.fisher_information(decay_reactor, _design(), ["A_to_B.k"], free_ic=FreeICConfig(["B"]))
     with pytest.raises(ValueError, match="strictly ascending"):
-        aquakin.fisher_information(reactor, _design(t_obs=jnp.asarray([2.0, 1.0])), ["A_to_B.k"])
+        aquakin.fisher_information(decay_reactor, _design(t_obs=jnp.asarray([2.0, 1.0])), ["A_to_B.k"])
     with pytest.raises(ValueError, match="at least one"):
-        aquakin.fisher_information(reactor, [], ["A_to_B.k"])
+        aquakin.fisher_information(decay_reactor, [], ["A_to_B.k"])
     with pytest.raises(KeyError, match="Unknown free_ic species"):
-        aquakin.fisher_information(reactor, _design(), ["A_to_B.k"], free_ic=FreeICConfig(["Z"]))
+        aquakin.fisher_information(decay_reactor, _design(), ["A_to_B.k"], free_ic=FreeICConfig(["Z"]))
     with pytest.raises(ValueError, match="C0 has shape"):
         aquakin.fisher_information(
-            reactor, Experiment(jnp.asarray([1.0]), T_OBS, sigma=SIGMA), ["A_to_B.k"]
+            decay_reactor, Experiment(jnp.asarray([1.0]), T_OBS, sigma=SIGMA), ["A_to_B.k"]
         )
     with pytest.raises(ValueError, match="non-empty 1-D"):
-        aquakin.fisher_information(reactor, _design(t_obs=jnp.zeros((0,))), ["A_to_B.k"])
+        aquakin.fisher_information(decay_reactor, _design(t_obs=jnp.zeros((0,))), ["A_to_B.k"])
     other = aquakin.BatchReactor(
         aquakin.load_model("uv_h2o2"), aquakin.load_model("uv_h2o2").default_conditions()
     )
     with pytest.raises(ValueError, match="different model"):
-        aquakin.fisher_information(reactor, _design(reactor=other), ["A_to_B.k"])
+        aquakin.fisher_information(decay_reactor, _design(reactor=other), ["A_to_B.k"])
 
 
-def test_priors_on_fixed_parameters_are_ignored(reactor, params):
+def test_priors_on_fixed_parameters_are_ignored(decay_reactor, decay_params):
     """A prior on a parameter that is not estimated contributes nothing."""
-    kw = dict(params=params, transforms={"A_to_B.k": "positive_log"})
-    data = aquakin.fisher_information(reactor, _design(), ["A_to_B.k"], **kw)
+    kw = dict(params=decay_params, transforms={"A_to_B.k": "positive_log"})
+    data = aquakin.fisher_information(decay_reactor, _design(), ["A_to_B.k"], **kw)
     with_prior = aquakin.fisher_information(
-        reactor,
+        decay_reactor,
         _design(),
         ["A_to_B.k"],
         priors={"not_free.k": (1.0, 0.1)},
@@ -199,22 +189,22 @@ def test_priors_on_fixed_parameters_are_ignored(reactor, params):
     np.testing.assert_allclose(with_prior.matrix, data.matrix, rtol=1e-12)
 
 
-def test_initial_pools_only(reactor, params):
+def test_initial_pools_only(decay_reactor, decay_params):
     """With no rate parameters (free_params=[]) and only the initial pool
     estimated, the information is the pool block of the closed form, and the
     downstream identifiability and design tools accept it."""
     fim = aquakin.fisher_information(
-        reactor, _design(), [], params=params, free_ic=FreeICConfig(["A"])
+        decay_reactor, _design(), [], params=decay_params, free_ic=FreeICConfig(["A"])
     )
     assert fim.names == ["ic[0].A"]
     np.testing.assert_allclose(fim.matrix, _closed_form(T_OBS)[1:, 1:], rtol=1e-5)
     rep = aquakin.identifiability(fim)
     assert np.isfinite(rep.std["ic[0].A"])
     ranked = aquakin.rank_experiments(
-        reactor,
+        decay_reactor,
         [_design(), _design(t_obs=T_OBS[:5])],
         [],
-        params=params,
+        params=decay_params,
         free_ic=FreeICConfig(["A"]),
     )
     assert ranked[0].index == 0

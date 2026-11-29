@@ -10,7 +10,6 @@ import pytest
 import aquakin
 from aquakin.plant.bsm import (
     HydraulicDelay,
-    bsm2_asm1_model,
     bsm2_constant_influent,
     bsm2_parameters,
     bsm2_warm_start,
@@ -19,11 +18,7 @@ from aquakin.plant.bsm import (
 from aquakin.plant.delay import HydraulicDelayUnit
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import FlowContext
-
-
-@pytest.fixture(scope="module")
-def asm1():
-    return bsm2_asm1_model()
+from tests.helpers import inlet_stream
 
 
 def _delay(asm1, tau=0.02, Q0=100.0):
@@ -31,61 +26,56 @@ def _delay(asm1, tau=0.02, Q0=100.0):
                               initial_concentrations=asm1.default_concentrations())
 
 
-def _inlet(asm1, Q):
-    return {"in": Stream(Q=jnp.asarray(float(Q)),
-                         C=asm1.default_concentrations(), model=asm1)}
-
-
 # ----- HydraulicDelayUnit (no plant solve) --------------------------------
 
-def test_state_size_and_initial_state(asm1):
-    d = _delay(asm1, Q0=150.0)
-    assert d.state_size == asm1.n_species + 1
+def test_state_size_and_initial_state(bsm2_asm1):
+    d = _delay(bsm2_asm1, Q0=150.0)
+    assert d.state_size == bsm2_asm1.n_species + 1
     y0 = d.initial_state()
     assert float(y0[-1]) == pytest.approx(150.0)               # held flow
     # Held loads = Q0 * C0.
-    assert jnp.allclose(y0[:-1], 150.0 * asm1.default_concentrations())
+    assert jnp.allclose(y0[:-1], 150.0 * bsm2_asm1.default_concentrations())
 
 
-def test_tau_validation(asm1):
+def test_tau_validation(bsm2_asm1):
     with pytest.raises(ValueError, match="tau must be"):
-        HydraulicDelayUnit(name="d", model=asm1, tau=0.0)
+        HydraulicDelayUnit(name="d", model=bsm2_asm1, tau=0.0)
 
 
-def test_outputs_are_load_over_flow(asm1):
+def test_outputs_are_load_over_flow(bsm2_asm1):
     """The outlet concentration is the held load divided by the held flow."""
-    d = _delay(asm1, Q0=120.0)
+    d = _delay(bsm2_asm1, Q0=120.0)
     state = d.initial_state()
-    out = d.compute_outputs(0.0, state, _inlet(asm1, 200.0), None)["out"]
+    out = d.compute_outputs(0.0, state, inlet_stream(bsm2_asm1, 200.0), None)["out"]
     assert float(out.Q) == pytest.approx(120.0)                # held flow
-    assert jnp.allclose(out.C, asm1.default_concentrations())  # load/flow = C0
+    assert jnp.allclose(out.C, bsm2_asm1.default_concentrations())  # load/flow = C0
 
 
-def test_flow_outputs_use_held_flow(asm1):
-    d = _delay(asm1, Q0=137.0)
+def test_flow_outputs_use_held_flow(bsm2_asm1):
+    d = _delay(bsm2_asm1, Q0=137.0)
     state = d.initial_state()
     flows = d.flow_outputs({"in": jnp.asarray(200.0)}, None, FlowContext(state=state))
     assert float(flows["out"]) == pytest.approx(137.0)
 
 
-def test_inlet_is_a_fixed_point(asm1):
+def test_inlet_is_a_fixed_point(bsm2_asm1):
     """When the held state matches the inlet (load=Q_in*C_in, flow=Q_in), the
     derivative is zero -- the delay is a pass-through at steady state."""
-    d = _delay(asm1, Q0=100.0)
-    C_in = asm1.default_concentrations()
+    d = _delay(bsm2_asm1, Q0=100.0)
+    C_in = bsm2_asm1.default_concentrations()
     Q_in = 250.0
     state = jnp.concatenate([Q_in * C_in, jnp.asarray([Q_in])])
     dstate = d.rhs(0.0, state, {"in": Stream(Q=jnp.asarray(Q_in), C=C_in,
-                                             model=asm1)}, None)
+                                             model=bsm2_asm1)}, None)
     assert jnp.allclose(dstate, 0.0, atol=1e-9)
 
 
-def test_first_order_lag_response(asm1):
+def test_first_order_lag_response(bsm2_asm1):
     """Forward-Euler the lag from rest: after one time constant the held flow has
     covered ~1-1/e (~63%) of a step, the first-order signature."""
-    d = _delay(asm1, tau=0.02, Q0=100.0)
+    d = _delay(bsm2_asm1, tau=0.02, Q0=100.0)
     state = d.initial_state()
-    inlet = _inlet(asm1, 200.0)
+    inlet = inlet_stream(bsm2_asm1, 200.0)
     dt = 2e-5
     for _ in range(int(0.02 / dt)):                       # integrate one tau
         state = state + dt * d.rhs(0.0, state, inlet, None)
@@ -98,15 +88,10 @@ def test_first_order_lag_response(asm1):
 
 
 @pytest.fixture(scope="module")
-def adm1():
-    return aquakin.load_model("adm1")
-
-
-@pytest.fixture(scope="module")
-def delay_run(asm1, adm1):
-    plant = build_bsm2(asm1, adm1, hydraulic_delay=HydraulicDelay())
-    plant.add_influent("feed", bsm2_constant_influent(asm1))
-    params = bsm2_parameters(asm1, adm1)
+def delay_run(bsm2_asm1, adm1):
+    plant = build_bsm2(bsm2_asm1, adm1, hydraulic_delay=HydraulicDelay())
+    plant.add_influent("feed", bsm2_constant_influent(bsm2_asm1))
+    params = bsm2_parameters(bsm2_asm1, adm1)
     y0 = bsm2_warm_start(plant)
     sol = plant.solve((0.0, 80.0), t_eval=jnp.array([0.0, 80.0]),
                       params=params, y0=jnp.asarray(y0),
@@ -132,7 +117,7 @@ def test_plant_finite_and_steady_state_unchanged(delay_run):
     assert float(out.Q[-1]) == pytest.approx(BSM2_Q_REF, rel=1e-4)
 
 
-def test_grad_through_delay_plant_matches_closed_form(asm1):
+def test_grad_through_delay_plant_matches_closed_form(bsm2_asm1):
     """jax.grad flows through a HydraulicDelayUnit solve. Its outlet is the held
     load over the held flow (a 1/Q division) and the lag divides by tau -- exactly
     where a reverse-mode NaN could hide -- so differentiate a short solve w.r.t.
@@ -142,9 +127,9 @@ def test_grad_through_delay_plant_matches_closed_form(asm1):
     from aquakin.plant import Plant
     plant = Plant("t", time_unit="d")
     plant.add_unit(HydraulicDelayUnit(
-        name="d", model=asm1, tau=0.02, initial_flow=100.0,
-        initial_concentrations=asm1.default_concentrations()))
-    plant.add_influent("feed", asm1.influent({"SS": 60.0}, Q=150.0), to="d.in")
+        name="d", model=bsm2_asm1, tau=0.02, initial_flow=100.0,
+        initial_concentrations=bsm2_asm1.default_concentrations()))
+    plant.add_influent("feed", bsm2_asm1.influent({"SS": 60.0}, Q=150.0), to="d.in")
     y0 = plant.initial_state()
 
     def loss(y0_):

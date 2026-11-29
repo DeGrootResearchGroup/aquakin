@@ -12,23 +12,17 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import aquakin
 from aquakin.integrate.forward_sensitivity import ForwardSensitivityResult
 from aquakin.integrate.global_sensitivity import _validate_dgsm_ranges, dgsm
 from aquakin.integrate.profile import profile_likelihood
 from aquakin.integrate.sensitivity import sensitivity
-
-
-def _batch_reactor(model):
-    conditions = aquakin.SpatialConditions.uniform(1, T=293.15)
-    return aquakin.BatchReactor(model, conditions)
-
+from tests.helpers import batch_reactor, decay_observations
 
 # ---------- sensitivity(): output_fn is required ----------
 
 
 def test_sensitivity_requires_output_fn(simple_model):
-    reactor = _batch_reactor(simple_model)
+    reactor = batch_reactor(simple_model)
     C0 = jnp.array([1.0, 0.0])
     with pytest.raises(ValueError, match="output_fn is required"):
         sensitivity(reactor, C0)
@@ -37,16 +31,9 @@ def test_sensitivity_requires_output_fn(simple_model):
 # ---------- profile_likelihood(): grid / delta guards ----------
 
 
-def _profile_args(model):
-    C0 = jnp.array([1.0, 0.0])
-    t_obs = jnp.array([0.0, 1.0, 2.0])
-    obs = jnp.zeros((3, model.n_species))
-    return C0, obs, t_obs
-
-
 def test_profile_rejects_empty_grid(simple_model):
-    reactor = _batch_reactor(simple_model)
-    C0, obs, t_obs = _profile_args(simple_model)
+    reactor = batch_reactor(simple_model)
+    C0, obs, t_obs = decay_observations(simple_model)
     with pytest.raises(ValueError, match="grid must be a non-empty 1-D array"):
         profile_likelihood(
             reactor,
@@ -60,8 +47,8 @@ def test_profile_rejects_empty_grid(simple_model):
 
 
 def test_profile_rejects_2d_grid(simple_model):
-    reactor = _batch_reactor(simple_model)
-    C0, obs, t_obs = _profile_args(simple_model)
+    reactor = batch_reactor(simple_model)
+    C0, obs, t_obs = decay_observations(simple_model)
     with pytest.raises(ValueError, match="grid must be a non-empty 1-D array"):
         profile_likelihood(
             reactor,
@@ -75,8 +62,8 @@ def test_profile_rejects_2d_grid(simple_model):
 
 
 def test_profile_rejects_nonpositive_delta(simple_model):
-    reactor = _batch_reactor(simple_model)
-    C0, obs, t_obs = _profile_args(simple_model)
+    reactor = batch_reactor(simple_model)
+    C0, obs, t_obs = decay_observations(simple_model)
     with pytest.raises(ValueError, match="delta must be > 0"):
         profile_likelihood(
             reactor,

@@ -117,15 +117,19 @@ solve's adjoint.
 
 ## Reuse before writing
 
-- **Look in `tests/conftest.py` first.** `simple_model`, `make_cstr_plant` /
-  `cstr_plant` and `FIXTURES` are there. Use `FIXTURES / "x.yaml"`, never the
-  cwd-relative `"tests/fixtures/x.yaml"`.
+- **Look in `tests/conftest.py` first, then `tests/helpers.py`.** The shipped
+  models (`asm1`, `adm1`, `asm2d`, ... and `bsm2_asm1`), `simple_model`,
+  `make_cstr_plant` / `cstr_plant`, the decay reactors and `FIXTURES` are
+  fixtures in conftest; plain functions a test calls (`single_cstr_plant`,
+  `constant_feed`, `write_yaml`, ...) are in `helpers.py`. Use
+  `FIXTURES / "x.yaml"`, never the cwd-relative `"tests/fixtures/x.yaml"`.
 - **A fixture or helper needed by a second file moves to `conftest.py`** (or a
-  `tests/` helper module) in the same change; it is not copied. Known debt to
-  pay down as files are touched, not to add to: per-file `asm1` / `adm1` model
-  fixtures, local `_single_cstr_plant` / `_constant_influent` builders that
-  duplicate `make_cstr_plant`, and the identical `reactor` and stream helpers
-  repeated across the Fisher / observation and BSM2 files.
+  `tests/` helper module) in the same change; it is not copied, and a test
+  module does not redefine a conftest fixture. A model file a test needs is
+  loaded by a module- or session-scoped fixture, not in the test or a
+  per-test helper. `tests/unit/test_shared_fixtures.py` fails on a copy, a
+  redefinition, or a new in-test load; a test that needs a model object of its
+  own goes in its `EXEMPT` list with the reason.
 - **The same checks over several models or cases are one parametrized test**
   (`pytest.mark.parametrize`, as `test_asm_family.py` does), not a file per
   model with the tests pasted in.

@@ -4,6 +4,7 @@ import jax.numpy as jnp
 import pytest
 
 import aquakin
+from tests.helpers import oh_radical_atol
 
 
 @pytest.fixture
@@ -11,16 +12,12 @@ def model():
     return aquakin.load_model("uv_h2o2")
 
 
-def _atol_for(model):
-    return model.atol({"OH": 1e-20}, default=1e-12)
-
-
 def _solve(model, *, fluence_rate, t_end=600.0, n=61):
     conditions = aquakin.SpatialConditions.uniform(
         1, fluence_rate=fluence_rate, OH_scavenging=5.0e4
     )
     reactor = aquakin.BatchReactor(model, conditions, settings=aquakin.SolverSettings(
-        atol=_atol_for(model),
+        atol=oh_radical_atol(model),
     ))
     return reactor.solve(
         model.default_concentrations(),

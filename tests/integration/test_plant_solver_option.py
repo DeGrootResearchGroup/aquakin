@@ -19,11 +19,6 @@ from aquakin.plant.plant import Plant
 from tests.finite_difference import central_fd
 
 
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
-
-
 def _mini_plant(asm1):
     """A single aerated CSTR fed by a constant influent -- fast to solve."""
     plant = Plant("solver-opt", time_unit="d")

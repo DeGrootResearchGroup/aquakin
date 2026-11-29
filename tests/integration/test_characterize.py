@@ -21,11 +21,6 @@ from aquakin.plant.influent import _influent_from_column_map
 _COD_STATES = ("SI", "SS", "XI", "XS", "XB_H", "XB_A", "XP")
 
 
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
-
-
 # --- fractionate against the SUMO Sumo1 raw-influent worked example ----------
 
 def test_fractionate_matches_sumo_example():

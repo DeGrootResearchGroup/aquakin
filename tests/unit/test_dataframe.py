@@ -13,13 +13,7 @@ from aquakin.plant.plant import PlantSolution
 from aquakin.plant.streams import StreamSeries
 
 
-@pytest.fixture
-def net(simple_model):
-    # Two species A, B, both "mol/L".
-    return simple_model
-
-
-def test_solution_concerns_are_separate_mixins(net):
+def test_solution_concerns_are_separate_mixins(simple_model):
     """The accessor, plotting and export concerns live in three distinct mixins;
     the pure accessor no longer owns ``plot`` / ``to_dataframe`` / ``to_csv``."""
     from aquakin.integrate._common import (
@@ -36,7 +30,7 @@ def test_solution_concerns_are_separate_mixins(net):
     assert {"to_dataframe", "to_csv"} <= set(vars(ExportableSolutionMixin))
 
     # A reactor solution composes all three; the methods still resolve.
-    sol = BatchSolution(t=jnp.array([0.0]), C=jnp.array([[1.0, 2.0]]), model=net)
+    sol = BatchSolution(t=jnp.array([0.0]), C=jnp.array([[1.0, 2.0]]), model=simple_model)
     assert isinstance(sol, _HasNamedSpecies)
     assert isinstance(sol, PlottableSolutionMixin)
     assert isinstance(sol, ExportableSolutionMixin)
@@ -47,10 +41,10 @@ def test_solution_concerns_are_separate_mixins(net):
     assert "to_dataframe" in vars(StreamSeries)
 
 
-def test_batch_to_dataframe_basic(net):
+def test_batch_to_dataframe_basic(simple_model):
     t = jnp.array([0.0, 1.0, 2.0])
     C = jnp.array([[1.0, 0.0], [0.5, 0.5], [0.25, 0.75]])
-    sol = BatchSolution(t=t, C=C, model=net)
+    sol = BatchSolution(t=t, C=C, model=simple_model)
 
     df = sol.to_dataframe()
     assert list(df.columns) == ["A", "B"]
@@ -61,44 +55,44 @@ def test_batch_to_dataframe_basic(net):
     assert df.attrs["units"] == {"A": "mol/L", "B": "mol/L"}
 
 
-def test_units_in_columns(net):
-    sol = BatchSolution(t=jnp.array([0.0]), C=jnp.array([[1.0, 2.0]]), model=net)
+def test_units_in_columns(simple_model):
+    sol = BatchSolution(t=jnp.array([0.0]), C=jnp.array([[1.0, 2.0]]), model=simple_model)
     df = sol.to_dataframe(units_in_columns=True)
     assert list(df.columns) == ["A [mol/L]", "B [mol/L]"]
 
 
-def test_to_csv_string_embeds_units_by_default(net):
+def test_to_csv_string_embeds_units_by_default(simple_model):
     sol = BatchSolution(t=jnp.array([0.0, 1.0]),
-                        C=jnp.array([[1.0, 0.0], [0.5, 0.5]]), model=net)
+                        C=jnp.array([[1.0, 0.0], [0.5, 0.5]]), model=simple_model)
     csv = sol.to_csv()
     header = csv.splitlines()[0]
     assert "A [mol/L]" in header and "B [mol/L]" in header
     assert header.startswith("t")
 
 
-def test_to_csv_to_file(net, tmp_path):
+def test_to_csv_to_file(simple_model, tmp_path):
     sol = BatchSolution(t=jnp.array([0.0, 1.0]),
-                        C=jnp.array([[1.0, 0.0], [0.5, 0.5]]), model=net)
+                        C=jnp.array([[1.0, 0.0], [0.5, 0.5]]), model=simple_model)
     path = tmp_path / "out.csv"
     sol.to_csv(path)
     text = path.read_text()
     assert "A [mol/L]" in text.splitlines()[0]
 
 
-def test_pfr_indexed_by_position(net):
+def test_pfr_indexed_by_position(simple_model):
     x = jnp.array([0.0, 0.5, 1.0])
     C = jnp.array([[1.0, 0.0], [0.6, 0.4], [0.3, 0.7]])
-    sol = PFRSolution(x=x, C=C, model=net)
+    sol = PFRSolution(x=x, C=C, model=simple_model)
     df = sol.to_dataframe()
     assert df.index.name == "x"
     np.testing.assert_allclose(df.index.to_numpy(), np.asarray(x))
 
 
-def test_stream_series_has_flow_column(net):
+def test_stream_series_has_flow_column(simple_model):
     t = jnp.array([0.0, 1.0])
     Q = jnp.array([100.0, 120.0])
     C = jnp.array([[1.0, 0.0], [0.5, 0.5]])
-    ss = StreamSeries(t=t, Q=Q, C=C, model=net)
+    ss = StreamSeries(t=t, Q=Q, C=C, model=simple_model)
     df = ss.to_dataframe()
     # Q precedes the species columns.
     assert list(df.columns) == ["Q", "A", "B"]
@@ -106,20 +100,20 @@ def test_stream_series_has_flow_column(net):
     assert df.index.name == "t"
 
 
-def test_biofilm_bulk_default(net):
+def test_biofilm_bulk_default(simple_model):
     t = jnp.array([0.0, 1.0])
     C = jnp.array([[1.0, 0.0], [0.5, 0.5]])
     n_layers = 2
     profile = jnp.zeros((2, n_layers + 1, 2))
     depth = jnp.array([1e-4, 2e-4])
-    sol = BiofilmSolution(t=t, C=C, profile=profile, depth=depth, model=net)
+    sol = BiofilmSolution(t=t, C=C, profile=profile, depth=depth, model=simple_model)
     df = sol.to_dataframe()
     assert list(df.columns) == ["A", "B"]
     assert df.index.name == "t"
     np.testing.assert_allclose(df["A"].to_numpy(), np.asarray(C[:, 0]))
 
 
-def test_biofilm_profile_multiindex(net):
+def test_biofilm_profile_multiindex(simple_model):
     t = jnp.array([0.0, 1.0])
     C = jnp.array([[1.0, 0.0], [0.5, 0.5]])
     n_layers = 2
@@ -127,7 +121,7 @@ def test_biofilm_profile_multiindex(net):
     # Distinct values per (time, compartment, species) so we can check layout.
     profile = jnp.arange(2 * n_comp * 2, dtype=float).reshape(2, n_comp, 2)
     depth = jnp.array([1e-4, 2e-4])
-    sol = BiofilmSolution(t=t, C=C, profile=profile, depth=depth, model=net)
+    sol = BiofilmSolution(t=t, C=C, profile=profile, depth=depth, model=simple_model)
 
     df = sol.to_dataframe(profile=True)
     assert list(df.index.names) == ["t", "compartment"]
@@ -152,26 +146,26 @@ def _fake_plant(net):
     )
 
 
-def test_plant_to_dataframe_kinetic_unit(net):
+def test_plant_to_dataframe_kinetic_unit(simple_model):
     t = jnp.array([0.0, 1.0])
     state = jnp.array([[1.0, 0.0, 9.0], [0.5, 0.5, 9.0]])
-    sol = PlantSolution(t=t, state=state, plant=_fake_plant(net))
+    sol = PlantSolution(t=t, state=state, plant=_fake_plant(simple_model))
     df = sol.to_dataframe("tank")
     assert list(df.columns) == ["A", "B"]
     np.testing.assert_allclose(df["B"].to_numpy(), np.asarray(state[:, 1]))
 
 
-def test_plant_to_dataframe_passive_unit(net):
+def test_plant_to_dataframe_passive_unit(simple_model):
     t = jnp.array([0.0, 1.0])
     state = jnp.array([[1.0, 0.0, 9.0], [0.5, 0.5, 8.0]])
-    sol = PlantSolution(t=t, state=state, plant=_fake_plant(net))
+    sol = PlantSolution(t=t, state=state, plant=_fake_plant(simple_model))
     df = sol.to_dataframe("mixer")
     assert list(df.columns) == ["state_0"]
     np.testing.assert_allclose(df["state_0"].to_numpy(), np.asarray(state[:, 2]))
 
 
-def test_plant_to_dataframe_unknown_unit(net):
+def test_plant_to_dataframe_unknown_unit(simple_model):
     sol = PlantSolution(t=jnp.array([0.0]), state=jnp.zeros((1, 3)),
-                        plant=_fake_plant(net))
+                        plant=_fake_plant(simple_model))
     with pytest.raises(KeyError, match="Unknown unit 'nope'"):
         sol.to_dataframe("nope")

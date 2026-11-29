@@ -276,6 +276,8 @@ aquakin/
 ├── ui-widget/                          # Vue source of the canvas widget (npm run build)
 │
 ├── tests/
+│   ├── conftest.py                # shared fixtures: the shipped models, simple_model, make_cstr_plant, ...
+│   ├── helpers.py                 # plain functions tests call, written once (test_shared_fixtures.py)
 │   ├── unit/
 │   │   ├── test_parser.py
 │   │   ├── test_nodes.py

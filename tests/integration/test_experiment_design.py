@@ -16,8 +16,7 @@ import pytest
 
 import aquakin
 from aquakin import Experiment, FreeICConfig
-
-K, A0, SIGMA = 0.25, 1.5, 0.01
+from tests.decay_fits import A0, SIGMA, K
 
 
 @pytest.fixture(autouse=True)
@@ -28,16 +27,6 @@ def _release_compiled_programs():
     yield
     jax.clear_caches()
     gc.collect()
-
-
-@pytest.fixture
-def reactor(simple_model):
-    return aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(1, T=293.15))
-
-
-@pytest.fixture
-def params(simple_model):
-    return simple_model.default_parameters().at[0].set(K)
 
 
 def _exp(times, a0=A0, **kw):
@@ -94,9 +83,9 @@ def test_round_off_eigenvalue_counts_as_singular():
     assert crit(F, "E") == pytest.approx(1e-8)
 
 
-def test_design_criterion_from_fisher_information(reactor, params):
+def test_design_criterion_from_fisher_information(decay_reactor, decay_params):
     fim = aquakin.fisher_information(
-        reactor, _exp([2.0, 6.0]), ["A_to_B.k"], params=params, free_ic=FreeICConfig(["A"])
+        decay_reactor, _exp([2.0, 6.0]), ["A_to_B.k"], params=decay_params, free_ic=FreeICConfig(["A"])
     )
     assert aquakin.design_criterion(fim) == pytest.approx(np.log(np.linalg.det(fim.matrix)))
     F = fim.matrix
@@ -116,16 +105,16 @@ def test_design_criterion_validation():
 # ---------- candidate ranking ----------
 
 
-def test_rank_experiments_orders_by_information(reactor, params):
+def test_rank_experiments_orders_by_information(decay_reactor, decay_params):
     cands = [_exp([1.0]), _exp([4.0]), _exp([10.0])]
-    ranked = aquakin.rank_experiments(reactor, cands, ["A_to_B.k"], params=params)
+    ranked = aquakin.rank_experiments(decay_reactor, cands, ["A_to_B.k"], params=decay_params)
     assert [c.index for c in ranked] == [1, 2, 0]
     assert ranked[0].value == pytest.approx(np.log(_info(4.0)), rel=1e-6)
     assert all(c.improvement is None for c in ranked)
 
     # With a base, the improvement is the gain in log det.
     ranked = aquakin.rank_experiments(
-        reactor, cands, ["A_to_B.k"], base=[_exp([2.0])], params=params
+        decay_reactor, cands, ["A_to_B.k"], base=[_exp([2.0])], params=decay_params
     )
     gain = np.log((_info(2.0) + _info(4.0)) / _info(2.0))
     assert ranked[0].index == 1
@@ -134,7 +123,7 @@ def test_rank_experiments_orders_by_information(reactor, params):
     # A is smaller-is-better: the best candidate has the smallest value and a
     # positive improvement.
     ranked = aquakin.rank_experiments(
-        reactor, cands, ["A_to_B.k"], base=[_exp([2.0])], params=params, criterion="A"
+        decay_reactor, cands, ["A_to_B.k"], base=[_exp([2.0])], params=decay_params, criterion="A"
     )
     assert ranked[0].index == 1
     assert ranked[0].value == pytest.approx(1.0 / (_info(2.0) + _info(4.0)), rel=1e-5)
@@ -142,10 +131,10 @@ def test_rank_experiments_orders_by_information(reactor, params):
     assert ranked[0].value < ranked[-1].value
 
 
-def test_rank_experiments_draws_and_subset(reactor, params, simple_model):
-    draws = jnp.stack([params.at[0].set(0.2), params.at[0].set(0.3)])
+def test_rank_experiments_draws_and_subset(decay_reactor, decay_params, simple_model):
+    draws = jnp.stack([decay_params.at[0].set(0.2), decay_params.at[0].set(0.3)])
     ranked = aquakin.rank_experiments(
-        reactor, [_exp([4.0]), _exp([1.0])], ["A_to_B.k"], param_draws=draws
+        decay_reactor, [_exp([4.0]), _exp([1.0])], ["A_to_B.k"], param_draws=draws
     )
     expected = np.mean([np.log(_info(4.0, k=k)) for k in (0.2, 0.3)])
     assert ranked[0].index == 0
@@ -153,32 +142,32 @@ def test_rank_experiments_draws_and_subset(reactor, params, simple_model):
 
     # Ds on the rate with the candidate's pool as nuisance.
     ranked = aquakin.rank_experiments(
-        reactor,
+        decay_reactor,
         [_exp([2.0, 6.0])],
         ["A_to_B.k"],
-        params=params,
+        params=decay_params,
         free_ic=FreeICConfig(["A"]),
         subset=["A_to_B.k"],
     )
     fim = aquakin.fisher_information(
-        reactor, _exp([2.0, 6.0]), ["A_to_B.k"], params=params, free_ic=FreeICConfig(["A"])
+        decay_reactor, _exp([2.0, 6.0]), ["A_to_B.k"], params=decay_params, free_ic=FreeICConfig(["A"])
     )
     assert ranked[0].value == pytest.approx(
         aquakin.design_criterion(fim, subset=["A_to_B.k"]), rel=1e-6
     )
 
     with pytest.raises(ValueError, match="at least one"):
-        aquakin.rank_experiments(reactor, [], ["A_to_B.k"])
+        aquakin.rank_experiments(decay_reactor, [], ["A_to_B.k"])
     with pytest.raises(ValueError, match="param_draws has"):
-        aquakin.rank_experiments(reactor, [_exp([1.0])], ["A_to_B.k"], param_draws=jnp.ones(3))
+        aquakin.rank_experiments(decay_reactor, [_exp([1.0])], ["A_to_B.k"], param_draws=jnp.ones(3))
 
 
 # ---------- gradient-based optimisation ----------
 
 
-def test_d_optimal_single_time_is_one_over_k(reactor, params):
+def test_d_optimal_single_time_is_one_over_k(decay_reactor, decay_params):
     res = aquakin.optimize_experiment(
-        reactor, _exp([1.0]), ["A_to_B.k"], params=params, time_bounds=(0.1, 20.0)
+        decay_reactor, _exp([1.0]), ["A_to_B.k"], params=decay_params, time_bounds=(0.1, 20.0)
     )
     assert res.success
     assert float(res.experiments[0].t_obs[0]) == pytest.approx(1.0 / K, rel=1e-4)
@@ -186,20 +175,20 @@ def test_d_optimal_single_time_is_one_over_k(reactor, params):
     assert res.initial_value == pytest.approx(np.log(_info(1.0)), rel=1e-6)
 
 
-def test_robust_design_over_draws(reactor, params):
-    draws = jnp.stack([params.at[0].set(0.2), params.at[0].set(0.3)])
+def test_robust_design_over_draws(decay_reactor, decay_params):
+    draws = jnp.stack([decay_params.at[0].set(0.2), decay_params.at[0].set(0.3)])
     res = aquakin.optimize_experiment(
-        reactor, _exp([1.0]), ["A_to_B.k"], param_draws=draws, time_bounds=(0.1, 20.0)
+        decay_reactor, _exp([1.0]), ["A_to_B.k"], param_draws=draws, time_bounds=(0.1, 20.0)
     )
     assert float(res.experiments[0].t_obs[0]) == pytest.approx(1.0 / 0.25, rel=1e-4)
 
 
-def test_min_spacing_is_respected(reactor, params):
+def test_min_spacing_is_respected(decay_reactor, decay_params):
     res = aquakin.optimize_experiment(
-        reactor,
+        decay_reactor,
         _exp([1.0, 8.0]),
         ["A_to_B.k"],
-        params=params,
+        params=decay_params,
         time_bounds=(0.1, 20.0),
         min_spacing=2.0,
     )
@@ -209,13 +198,13 @@ def test_min_spacing_is_respected(reactor, params):
     assert res.value > res.initial_value
 
 
-def test_initial_concentration_goes_to_its_bound(reactor, params):
+def test_initial_concentration_goes_to_its_bound(decay_reactor, decay_params):
     """Information about k grows with A0^2, so A0 moves to its upper bound."""
     res = aquakin.optimize_experiment(
-        reactor,
+        decay_reactor,
         _exp([4.0]),
         ["A_to_B.k"],
-        params=params,
+        params=decay_params,
         optimize_times=False,
         initial_bounds={"A": (0.5, 3.0)},
     )
@@ -224,14 +213,14 @@ def test_initial_concentration_goes_to_its_bound(reactor, params):
     assert res.value - res.initial_value == pytest.approx(2.0 * np.log(3.0 / A0), rel=1e-6)
 
 
-def test_initial_bounds_keyed_by_experiment(reactor, params):
+def test_initial_bounds_keyed_by_experiment(decay_reactor, decay_params):
     """Bounds keyed ``(experiment, species)`` free that experiment's
     concentration only: the other keeps its A0."""
     keyed = aquakin.optimize_experiment(
-        reactor,
+        decay_reactor,
         [_exp([4.0]), _exp([4.0])],
         ["A_to_B.k"],
-        params=params,
+        params=decay_params,
         optimize_times=False,
         initial_bounds={(1, "A"): (0.5, 3.0)},
     )
@@ -239,14 +228,14 @@ def test_initial_bounds_keyed_by_experiment(reactor, params):
     assert float(keyed.experiments[1].C0[0]) == pytest.approx(3.0)
 
 
-def test_base_and_time_unit(reactor, params):
+def test_base_and_time_unit(decay_reactor, decay_params):
     """With a fixed base the new sample still goes to t = 1/k; in minutes that
     is (1/k)/60."""
     res = aquakin.optimize_experiment(
-        reactor,
+        decay_reactor,
         _exp([1.0 / 60.0], time_unit="min"),
         ["A_to_B.k"],
-        params=params,
+        params=decay_params,
         base=[_exp([2.0])],
         time_bounds=(0.001, 0.3),
     )
@@ -254,16 +243,16 @@ def test_base_and_time_unit(reactor, params):
     assert res.value == pytest.approx(np.log(_info(2.0) + _info(1.0 / K)), rel=1e-6)
 
 
-def test_minimized_criterion_improves(reactor, params):
+def test_minimized_criterion_improves(decay_reactor, decay_params):
     """A criterion where smaller is better (A) is minimized, as D is maximized
     in the tests above. E and modified-E differ from these only in the final
     expression of the eigenvalues, whose values ``test_design_criterion_values``
     pins."""
     res = aquakin.optimize_experiment(
-        reactor,
+        decay_reactor,
         _exp([1.0, 2.0, 3.0]),
         ["A_to_B.k"],
-        params=params,
+        params=decay_params,
         free_ic=FreeICConfig(["A"]),
         criterion="A",
         time_bounds=(0.1, 20.0),
@@ -275,22 +264,22 @@ def test_minimized_criterion_improves(reactor, params):
 # ---------- compiled-program reuse ----------
 
 
-def test_repeat_optimize_compiles_nothing(reactor, params, xla_compiles):
+def test_repeat_optimize_compiles_nothing(decay_reactor, decay_params, xla_compiles):
     """A second call with the same structure reuses the compiled criterion and
     gradient: an identical call compiles nothing and returns the same design,
     and so does one from another starting design, since the design is an
     argument of the program. (The upper time bound is not: every optimised
     experiment is integrated to it.)"""
     k = ["A_to_B.k"]
-    kw = dict(params=params, time_bounds=(0.1, 20.0))
-    first = aquakin.optimize_experiment(reactor, _exp([1.0]), k, **kw)
+    kw = dict(params=decay_params, time_bounds=(0.1, 20.0))
+    first = aquakin.optimize_experiment(decay_reactor, _exp([1.0]), k, **kw)
     xla_compiles.clear()
-    again = aquakin.optimize_experiment(reactor, _exp([1.0]), k, **kw)
+    again = aquakin.optimize_experiment(decay_reactor, _exp([1.0]), k, **kw)
     assert xla_compiles == []
     np.testing.assert_array_equal(again.experiments[0].t_obs, first.experiments[0].t_obs)
     assert again.value == first.value
 
-    moved = aquakin.optimize_experiment(reactor, _exp([2.0]), k, **kw)
+    moved = aquakin.optimize_experiment(decay_reactor, _exp([2.0]), k, **kw)
     assert xla_compiles == []
     assert float(moved.experiments[0].t_obs[0]) == pytest.approx(1.0 / K, rel=1e-4)
 
@@ -301,65 +290,65 @@ def _criterion_of_design(reactor, res, criterion, **kw):
     return aquakin.design_criterion(fim, criterion)
 
 
-def test_changed_structure_compiles_a_new_program(reactor, params, xla_compiles):
+def test_changed_structure_compiles_a_new_program(decay_reactor, decay_params, xla_compiles):
     """The cached program is keyed on what it bakes in: a different criterion,
     estimated set or reactor setting compiles a new program instead of reusing
     the first one, and each result is the criterion of its own design."""
     k = ["A_to_B.k"]
-    kw = dict(params=params, time_bounds=(0.1, 20.0), min_spacing=0.5)
+    kw = dict(params=decay_params, time_bounds=(0.1, 20.0), min_spacing=0.5)
     start = _exp([1.0, 2.0, 3.0])
-    aquakin.optimize_experiment(reactor, start, k, **kw)
+    aquakin.optimize_experiment(decay_reactor, start, k, **kw)
     for change in (dict(criterion="A"), dict(free_ic=FreeICConfig(["A"]))):
         xla_compiles.clear()
-        res = aquakin.optimize_experiment(reactor, start, k, **kw, **change)
+        res = aquakin.optimize_experiment(decay_reactor, start, k, **kw, **change)
         assert xla_compiles
         criterion = change.get("criterion", "D")
         free_ic = change.get("free_ic")
-        expected = _criterion_of_design(reactor, res, criterion, params=params, free_ic=free_ic)
+        expected = _criterion_of_design(decay_reactor, res, criterion, params=decay_params, free_ic=free_ic)
         # rel 1e-5: the two evaluations integrate to different end times.
         assert res.value == pytest.approx(expected, rel=1e-5)
 
     # A reactor attribute changed in place is re-read: a new program.
-    reactor.rtol = 1e-9
+    decay_reactor.rtol = 1e-9
     xla_compiles.clear()
-    res = aquakin.optimize_experiment(reactor, start, k, **kw)
+    res = aquakin.optimize_experiment(decay_reactor, start, k, **kw)
     assert xla_compiles
-    assert res.value == pytest.approx(_criterion_of_design(reactor, res, "D", params=params))
+    assert res.value == pytest.approx(_criterion_of_design(decay_reactor, res, "D", params=decay_params))
 
 
-def test_optimize_validation(reactor, params):
+def test_optimize_validation(decay_reactor, decay_params):
     k = ["A_to_B.k"]
     opt = aquakin.optimize_experiment
     with pytest.raises(ValueError, match="Nothing to optimise"):
-        opt(reactor, _exp([1.0]), k, optimize_times=False)
+        opt(decay_reactor, _exp([1.0]), k, optimize_times=False)
     with pytest.raises(ValueError, match="at least one"):
-        opt(reactor, [], k)
+        opt(decay_reactor, [], k)
     with pytest.raises(ValueError, match="outside time_bounds"):
-        opt(reactor, _exp([5.0]), k, time_bounds=(0.1, 2.0))
+        opt(decay_reactor, _exp([5.0]), k, time_bounds=(0.1, 2.0))
     with pytest.raises(ValueError, match="minimum spacing"):
-        opt(reactor, _exp([1.0, 1.5]), k, min_spacing=1.0, time_bounds=(0.1, 5.0))
+        opt(decay_reactor, _exp([1.0, 1.5]), k, min_spacing=1.0, time_bounds=(0.1, 5.0))
     with pytest.raises(ValueError, match="lo < hi"):
-        opt(reactor, _exp([1.0]), k, time_bounds=(3.0, 1.0))
+        opt(decay_reactor, _exp([1.0]), k, time_bounds=(3.0, 1.0))
     with pytest.raises(ValueError, match="share one time_unit"):
-        opt(reactor, [_exp([1.0]), _exp([1.0], time_unit="min")], k)
+        opt(decay_reactor, [_exp([1.0]), _exp([1.0], time_unit="min")], k)
     with pytest.raises(ValueError, match="outside"):
-        opt(reactor, _exp([1.0]), k, optimize_times=False, initial_bounds={"A": (2.0, 3.0)})
+        opt(decay_reactor, _exp([1.0]), k, optimize_times=False, initial_bounds={"A": (2.0, 3.0)})
     with pytest.raises(KeyError, match="Unknown species"):
-        opt(reactor, _exp([1.0]), k, initial_bounds={"Z": (1.0, 2.0)})
+        opt(decay_reactor, _exp([1.0]), k, initial_bounds={"Z": (1.0, 2.0)})
     with pytest.raises(ValueError, match="refers to experiment"):
-        opt(reactor, _exp([1.0]), k, initial_bounds={(3, "A"): (1.0, 2.0)})
+        opt(decay_reactor, _exp([1.0]), k, initial_bounds={(3, "A"): (1.0, 2.0)})
     with pytest.raises(ValueError, match="lo < hi"):
-        opt(reactor, _exp([1.0]), k, initial_bounds={"A": (2.0, 1.0)})
+        opt(decay_reactor, _exp([1.0]), k, initial_bounds={"A": (2.0, 1.0)})
     # One sample cannot separate k from A0: singular for every criterion. D (-inf)
     # and E (0) reach the two different sides of the starting-design check.
     with pytest.raises(ValueError, match="singular for criterion 'D'"):
-        opt(reactor, _exp([1.0]), k, params=params, free_ic=FreeICConfig(["A"]))
+        opt(decay_reactor, _exp([1.0]), k, params=decay_params, free_ic=FreeICConfig(["A"]))
     with pytest.raises(ValueError, match="singular for criterion 'E'"):
-        opt(reactor, _exp([1.0]), k, params=params, free_ic=FreeICConfig(["A"]), criterion="E")
+        opt(decay_reactor, _exp([1.0]), k, params=decay_params, free_ic=FreeICConfig(["A"]), criterion="E")
     with pytest.raises(ValueError, match="Unknown criterion"):
-        opt(reactor, _exp([1.0]), k, criterion="Z")
+        opt(decay_reactor, _exp([1.0]), k, criterion="Z")
 
 
-def test_nothing_to_estimate(reactor):
+def test_nothing_to_estimate(decay_reactor):
     with pytest.raises(ValueError, match="Nothing to estimate"):
-        aquakin.fisher_information(reactor, _exp([1.0]), [])
+        aquakin.fisher_information(decay_reactor, _exp([1.0]), [])

@@ -1,14 +1,8 @@
 """Integration: parameter temperature correction flows through a reactor."""
 
 import jax.numpy as jnp
-import pytest
 
 import aquakin
-
-
-@pytest.fixture
-def asm1():
-    return aquakin.load_model("asm1")
 
 
 def _batch_final(asm1, T_kelvin):

@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers import git, git_commit
+
 HOOK = Path(__file__).parents[2] / ".githooks" / "pre-push"
 ZERO = "0" * 40
 LINK = "https://claude.ai/code/session_0123456789abcdef"
@@ -27,29 +29,18 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def _git(repo, *args):
-    return subprocess.run(
-        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
-    ).stdout.strip()
-
-
 @pytest.fixture
 def repo(tmp_path):
     """A repository with one clean commit, pushed to a bare remote as ``main``."""
     remote, work = tmp_path / "remote.git", tmp_path / "work"
     subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
     subprocess.run(["git", "init", "-q", "-b", "main", str(work)], check=True)
-    _git(work, "config", "user.email", "t@example.com")
-    _git(work, "config", "user.name", "T")
-    _git(work, "remote", "add", "origin", str(remote))
-    _git(work, "commit", "-q", "--allow-empty", "-m", "Base")
-    _git(work, "push", "-q", "origin", "main")
+    git(work, "config", "user.email", "t@example.com")
+    git(work, "config", "user.name", "T")
+    git(work, "remote", "add", "origin", str(remote))
+    git(work, "commit", "-q", "--allow-empty", "-m", "Base")
+    git(work, "push", "-q", "origin", "main")
     return work
-
-
-def _commit(repo, message):
-    _git(repo, "commit", "-q", "--allow-empty", "-m", message)
-    return _git(repo, "rev-parse", "HEAD")
 
 
 def _run_hook(repo, stdin, *, path="/usr/bin:/bin", fail_on=""):
@@ -65,8 +56,8 @@ def _run_hook(repo, stdin, *, path="/usr/bin:/bin", fail_on=""):
 
 
 def test_blocks_a_new_branch_whose_commit_links_a_session(repo):
-    _commit(repo, "Clean change")
-    bad = _commit(repo, f"Linked change\n\nClaude-Session: {LINK}")
+    git_commit(repo, "Clean change")
+    bad = git_commit(repo, f"Linked change\n\nClaude-Session: {LINK}")
     result = _run_hook(repo, f"refs/heads/b {bad} refs/heads/b {ZERO}\n")
     assert result.returncode == 1
     assert "link to a Claude session" in result.stderr
@@ -75,9 +66,9 @@ def test_blocks_a_new_branch_whose_commit_links_a_session(repo):
 
 
 def test_checks_only_the_commits_being_pushed(repo):
-    old = _commit(repo, f"Already pushed\n\nClaude-Session: {LINK}")
-    _git(repo, "push", "-q", "--no-verify", "origin", "HEAD:refs/heads/b")
-    new = _commit(repo, "New and clean")
+    old = git_commit(repo, f"Already pushed\n\nClaude-Session: {LINK}")
+    git(repo, "push", "-q", "--no-verify", "origin", "HEAD:refs/heads/b")
+    new = git_commit(repo, "New and clean")
     result = _run_hook(repo, f"refs/heads/b {new} refs/heads/b {old}\n")
     assert "link to a Claude session" not in result.stderr
     assert result.returncode == 0
@@ -88,18 +79,18 @@ def test_main_merged_into_a_pushed_branch_is_not_checked_again(repo):
     main: the merge brings main's commits in after the branch's remote sha, but
     they are on the remote already (and cannot be rewritten), so only the
     branch's new commits are checked."""
-    _git(repo, "checkout", "-q", "-b", "b")
-    branch_tip = _commit(repo, "Branch work")
-    _git(repo, "push", "-q", "--no-verify", "origin", "b")
-    _git(repo, "checkout", "-q", "main")
-    _commit(repo, f"Merged elsewhere\n\nClaude-Session: {LINK}")
-    _git(repo, "push", "-q", "--no-verify", "origin", "main")
-    _git(repo, "checkout", "-q", "b")
-    _git(repo, "merge", "-q", "--no-edit", "main")
-    merged = _git(repo, "rev-parse", "HEAD")
+    git(repo, "checkout", "-q", "-b", "b")
+    branch_tip = git_commit(repo, "Branch work")
+    git(repo, "push", "-q", "--no-verify", "origin", "b")
+    git(repo, "checkout", "-q", "main")
+    git_commit(repo, f"Merged elsewhere\n\nClaude-Session: {LINK}")
+    git(repo, "push", "-q", "--no-verify", "origin", "main")
+    git(repo, "checkout", "-q", "b")
+    git(repo, "merge", "-q", "--no-edit", "main")
+    merged = git(repo, "rev-parse", "HEAD")
     clean = _run_hook(repo, f"refs/heads/b {merged} refs/heads/b {branch_tip}\n")
     assert clean.returncode == 0, clean.stderr
-    bad = _commit(repo, f"New on the branch\n\nClaude-Session: {LINK}")
+    bad = git_commit(repo, f"New on the branch\n\nClaude-Session: {LINK}")
     blocked = _run_hook(repo, f"refs/heads/b {bad} refs/heads/b {branch_tip}\n")
     assert blocked.returncode == 1
     assert "New on the branch" in blocked.stderr
@@ -107,7 +98,7 @@ def test_main_merged_into_a_pushed_branch_is_not_checked_again(repo):
 
 
 def test_passes_clean_commits_and_deletions(repo):
-    clean = _commit(repo, "Clean\n\nCo-Authored-By: Someone <s@example.com>")
+    clean = git_commit(repo, "Clean\n\nCo-Authored-By: Someone <s@example.com>")
     assert _run_hook(repo, f"refs/heads/b {clean} refs/heads/b {ZERO}\n").returncode == 0
     assert _run_hook(repo, f"(delete) {ZERO} refs/heads/b {clean}\n").returncode == 0
 
@@ -145,8 +136,8 @@ def stub_path(tmp_path):
 
 def _commit_file(repo, name, text, message):
     (repo / name).write_text(text)
-    _git(repo, "add", name)
-    return _commit(repo, message)
+    git(repo, "add", name)
+    return git_commit(repo, message)
 
 
 def test_a_pin_change_that_does_not_resolve_blocks_the_push(repo, stub_path):
@@ -169,7 +160,7 @@ def test_a_pin_change_that_resolves_passes(repo, stub_path):
 
 def test_a_push_without_pin_changes_skips_the_resolve(repo, stub_path):
     base = _commit_file(repo, "pyproject.toml", PYPROJECT, "Add pyproject")
-    _git(repo, "push", "-q", "--no-verify", "origin", "HEAD:refs/heads/b")
+    git(repo, "push", "-q", "--no-verify", "origin", "HEAD:refs/heads/b")
     sha = _commit_file(repo, "README.md", "text\n", "Docs only")
     # The stub would fail, so a run of the check would block the push.
     result = _run_hook(repo, f"refs/heads/b {sha} refs/heads/b {base}\n",
@@ -188,8 +179,8 @@ def test_a_pin_change_among_many_changed_files_is_still_noticed(repo, stub_path)
     many.mkdir()
     for i in range(3000):
         (many / f"a_file_with_a_long_enough_name_{i:05d}.txt").write_text("")
-    _git(repo, "add", "many")
-    _commit(repo, "Many files")
+    git(repo, "add", "many")
+    git_commit(repo, "Many files")
     sha = _commit_file(repo, "constraints.txt", "jax==0.12.1\n", "Bump jax")
     result = _run_hook(repo, f"refs/heads/b {sha} refs/heads/b {ZERO}\n",
                        path=stub_path, fail_on="3.11")
