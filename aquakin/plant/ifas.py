@@ -234,10 +234,8 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
             raise ValueError(
                 f"IFASUnit '{self.name}' fill_fraction must be in (0, 1]; got {self.fill_fraction}."
             )
-        if self.specific_surface_area <= 0 or self.volume <= 0:
-            raise ValueError(
-                f"IFASUnit '{self.name}' specific_surface_area and volume must be positive."
-            )
+        if self.specific_surface_area <= 0:
+            raise ValueError(f"IFASUnit '{self.name}' specific_surface_area must be positive.")
 
         n = self.model.n_species
         soluble = (
