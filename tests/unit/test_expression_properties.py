@@ -32,7 +32,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from hypothesis import example, given, reject, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 import aquakin
@@ -176,15 +176,10 @@ def test_rate_and_time_languages_read_text_as_python_does(expression, x):
     expected = _python_value(py_text, x)
 
     time_fn = compile_time_expression(template.replace("X", "t").replace("K", repr(K_VALUE)))
-    # On an array, as the solvers call it. The time language keeps its
-    # literals as Python floats, so a sub-expression of constants alone runs as
-    # Python arithmetic, and ``1 / 0`` raises there instead of giving ``inf``;
-    # such examples are rejected rather than compared.
-    try:
-        got = time_fn(jnp.asarray(x))
-    except ArithmeticError:
-        reject()
-    assert _same(got, expected), f"time language: {template!r} at t={x!r}"
+    # Both as the solvers call it (an array) and as a user might (a float):
+    # every leaf is an array, so the arithmetic is JAX's either way.
+    for t in (jnp.asarray(x), x):
+        assert _same(time_fn(t), expected), f"time language: {template!r} at t={t!r}"
 
     net = _model([template.replace("X", "[A]").replace("K", "k")])
     C = jnp.asarray([x, 0.0])
@@ -325,19 +320,10 @@ def test_kernel_matches_scalar_on_generated_models(rates, state):
 # constant that is itself calibratable -- passes every default-point check and
 # breaks mass balance as soon as a fit moves it.
 
-_CONSERVING_MODELS = ["asm2d", "asm2d_tud", "asm3", "asm3_biop"]
-
-# The asm3_2step models declare five electron-equivalent factors of the
-# nitrogen redox steps (iCOD_NO3NO2, iCOD_NO2N2, iNO3_N2, iO2_AOB, iO2_NOB) as
-# independent calibratable parameters with bounds. The electron counts tie them
-# to one another and to nitrate's fixed COD (8/7, 12/7, 40/14, 48/14, 16/14 g
-# per g N), so moving any one alone by 10% breaks the COD balance of a
-# nitritation, nitratation or anoxic-respiration reaction.
-_NITROGEN_FACTOR_DEFECT = (
-    "the asm3_2step models' electron-equivalent factors are independent "
-    "calibratable parameters, but the COD balance holds only at their tied values"
-)
-_ASM3_2STEP_MODELS = ["asm3_2step", "asm3_2step_anammox", "asm3_2step_comammox", "asm3_2step_n2o"]
+_CONSERVING_MODELS = [
+    "asm2d", "asm2d_tud", "asm3", "asm3_biop",
+    "asm3_2step", "asm3_2step_anammox", "asm3_2step_comammox", "asm3_2step_n2o",
+]
 
 
 def _parameters_in_bounds(net, fractions):
@@ -384,11 +370,7 @@ def _check_conservation_across_bounds(name, data):
     np.testing.assert_array_less(np.abs(net_change), 1e-12 * np.maximum(budget, 1.0))
 
 
-@pytest.mark.parametrize(
-    "name",
-    _CONSERVING_MODELS
-    + [pytest.param(m, marks=pytest.mark.xfail(strict=True, reason=_NITROGEN_FACTOR_DEFECT)) for m in _ASM3_2STEP_MODELS],
-)
+@pytest.mark.parametrize("name", _CONSERVING_MODELS)
 def test_conservation_holds_everywhere_in_the_parameter_bounds(name):
     """Every reaction conserves every declared quantity at parameters drawn
     from anywhere inside their bounds, not only at the defaults, and the full

@@ -111,7 +111,11 @@ def _asm_composition(
     iP_XI, iP_XS = P("iP_XI"), P("iP_XS")
     iXP = P("i_XP")
     icod_no3 = P("iCOD_NO3", _ICOD_NO3) if electron_acceptor_cod else 0.0
-    n2_cod = (icod_no3 + P("iNO3_N2")) if electron_acceptor_cod else 0.0
+    # A model without the 5-electron NO3 -> N2 factor as a parameter (the
+    # asm3_2step family writes 40/14 into its stoichiometry) gets that exact
+    # value, so N2 carries its 3-electron COD either way; likewise 8/7 for the
+    # 2-electron NO3 -> NO2 step below.
+    n2_cod = (icod_no3 + P("iNO3_N2", 40.0 / 14.0)) if electron_acceptor_cod else 0.0
     fMeP = P("fMeP_PO4_MW")
 
     comp: Composition = {}
@@ -145,7 +149,7 @@ def _asm_composition(
         elif sp == "SNO2":
             # Nitrite: the 6-electron NH4-referenced electron COD, vs nitrate's
             # 8-electron value (the NO3->NO2 step is the 2-electron difference).
-            no2_cod = (icod_no3 + P("iCOD_NO3NO2")) if electron_acceptor_cod else 0.0
+            no2_cod = (icod_no3 + P("iCOD_NO3NO2", 8.0 / 7.0)) if electron_acceptor_cod else 0.0
             c = {"COD": no2_cod, "N": 1.0}
         elif sp == "SNH2OH":  # hydroxylamine: 2 e- above NH4 (icod_no3 is 8)
             c = {"COD": icod_no3 * 0.25, "N": 1.0}

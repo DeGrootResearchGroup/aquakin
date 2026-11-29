@@ -38,7 +38,7 @@ import numpy as np
 
 from aquakin.core.hints import did_you_mean
 from aquakin.core.lexer import Token
-from aquakin.core.time_expr import CONSTANTS, FUNCTIONS, ClosureParser
+from aquakin.core.time_expr import CONSTANTS, FUNCTIONS, ClosureParser, constant
 from aquakin.plant.measures import KEYWORDS, measure_map, weights_at
 
 __all__ = ["CHANNELS", "ControlLaw", "ControlLawError", "compile_law"]
@@ -92,7 +92,7 @@ class _LawParser(ClosureParser):
     def variable(self, token: Token) -> Callable:
         name = token.value
         if name in self.constants:
-            return lambda x, v=float(self.constants[name]): v
+            return constant(float(self.constants[name]))
         if name == "t":
             return lambda x: x.t
         if name in CHANNELS:

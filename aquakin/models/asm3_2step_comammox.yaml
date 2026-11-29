@@ -61,7 +61,7 @@ reactions:
     description: "Comammox complete nitrification: NH4 -> NO3 in one organism (oligotrophic, high NH4 affinity)."
     rate: "mu_CMX * M_SO2_CMX * M_SNH4_CMX * M_SALK_N * [XCMX]"
     stoichiometry:
-      SO2: "1 - (iO2_AOB + iO2_NOB) / Y_CMX"
+      SO2: "1 - ((48/14) + (16/14)) / Y_CMX"
       SNH4: "(-1) / Y_CMX - iN_BM"
       SNO3: "1 / Y_CMX"
       SALK: "((-1) / Y_CMX - iN_BM) * iCharge_SNHx + (1 / Y_CMX) * iCharge_SNOx"
@@ -84,9 +84,9 @@ reactions:
     rate: "b_CMX_O2 * etaN_end * M_SNO3 * M_SO2inh_H * [XCMX]"
     stoichiometry:
       SNH4: "(-1) * fXI * iN_XI + iN_BM"
-      SNO3: "(-1) * (1 - fXI) / iNO3_N2"
-      SN2: "(1 - fXI) / iNO3_N2"
-      SALK: "((-1) * fXI * iN_XI + iN_BM) * iCharge_SNHx + (-1) * (1 - fXI) / iNO3_N2 * iCharge_SNOx"
+      SNO3: "(-1) * (1 - fXI) / (40/14)"
+      SN2: "(1 - fXI) / (40/14)"
+      SALK: "((-1) * fXI * iN_XI + iN_BM) * iCharge_SNHx + (-1) * (1 - fXI) / (40/14) * iCharge_SNOx"
       XI: "fXI"
       XCMX: -1.0
       XSS: "(-1) * iSS_BM + fXI * iSS_XI"
