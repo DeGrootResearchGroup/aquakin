@@ -5,8 +5,10 @@ The thorough biofilm suite (`tests/integration/test_biofilm.py`) is blanket
 solve is ~sub-second. These fast, no-frills tests cover the constructor
 validation, the solve/`t_eval` guards, the reactive-particulate warning, an
 AD-through-solve check, the well-mixed limit, and the result accessors
-(including the biofilm-specific ``to_dataframe(profile=True)``). The expensive
-paths (`solve_sensitivity`, `steady_state`) stay in the slow suite.
+(including the biofilm-specific ``to_dataframe(profile=True)``). The
+steady-state root-find, attachment / detachment and the other paths these do not
+reach are the unmarked tests of `tests/integration/test_biofilm.py`, and
+`solve_sensitivity` is in `tests/integration/test_forward_sensitivity.py`.
 """
 
 import copy
