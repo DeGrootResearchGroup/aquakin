@@ -70,7 +70,9 @@ def test_main_refuses_an_unfinished_or_missing_run(cm, tmp_path, capsys):
     saved = tmp_path / "results.txt"
     saved.write_text("    aquakin.core.lexer.x_spell__mutmut_9: not checked\n")
     assert cm.main(["--results", str(saved)]) == 1
-    assert "were not checked: the run did not finish" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "aquakin.core.lexer: 1 mutants, 0 killed, 0 unkilled, 1 not checked" in out
+    assert "were not checked: the run did not finish" in out
     saved.write_text("")
     assert cm.main(["--results", str(saved)]) == 1
     assert "No mutmut results" in capsys.readouterr().out

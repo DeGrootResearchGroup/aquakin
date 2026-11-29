@@ -156,12 +156,15 @@ def mutant_problems(counts: dict[str, int], recorded: dict[str, int]) -> list[st
 
 
 def summary(by_module: dict[str, Counter]) -> str:
-    """One line per module: mutants, killed and unkilled."""
+    """One line per module: mutants, killed, unkilled, and any not yet checked."""
     rows = []
     for module, c in sorted(by_module.items()):
         total = sum(c.values())
+        killed = sum(c[s] for s in KILLED)
         unkilled = sum(c[s] for s in UNKILLED)
-        rows.append(f"{module}: {total} mutants, {total - unkilled} killed, {unkilled} unkilled")
+        row = f"{module}: {total} mutants, {killed} killed, {unkilled} unkilled"
+        unchecked = total - killed - unkilled
+        rows.append(row + (f", {unchecked} not checked" if unchecked else ""))
     return "\n".join(rows)
 
 

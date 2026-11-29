@@ -232,7 +232,8 @@ pythonVersion = "3.11"
 # against each mutant, and scripts/check_mutants.py holds each module's surviving
 # mutants to its recorded count. The modules are the expression languages: pure
 # Python whose tests run in seconds, where a mutation run is affordable.
-# `also_copy` gives mutmut's copy of the package the modules it does not mutate.
+# `also_copy` gives mutmut's copy of the package the modules it does not mutate,
+# and the example projects one of the tests reads.
 [tool.mutmut]
 source_paths = [
     "aquakin/core/lexer.py",
@@ -242,7 +243,7 @@ source_paths = [
     "aquakin/plant/measures.py",
     "aquakin/plant/control_law.py",
 ]
-also_copy = ["aquakin", "conftest.py"]
+also_copy = ["aquakin", "conftest.py", "examples/projects"]
 pytest_add_cli_args_test_selection = [
     "tests/unit/test_lexer.py",
     "tests/unit/test_precedence.py",
