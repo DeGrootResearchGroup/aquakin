@@ -8,10 +8,13 @@ group that reduces nitrate. The design and the owner's decisions (17-20) are in
 this directory: ``python _make_plantwide_nitrite.py``.
 
 The level is generated because the two-step reduction rewrites every inherited
-process that consumes nitrate (the heterotrophs' and the PAOs' and GAOs'
-anoxic processes): each becomes a pair, one reducing nitrate to nitrite and one
-nitrite to N2, with the same rate law on its own switch and the same electrons,
-so the pair does what the one process did, through nitrite. The inherited
+process that consumes nitrate (the heterotrophs' and the PAOs' anoxic
+processes; GAOs do not denitrify, decision 23): each becomes a pair, one
+reducing nitrate to nitrite and one nitrite to N2, with the same rate law on
+its own switch and the same electrons per unit of substrate. The pair's
+capacity is Hiatt & Grady's two steps, not the one process's: in balance it
+runs at 0.875 of the one-step rate (the design note, *Two-step reduction*).
+The inherited
 processes are read from the core and bio-P files, merged as ``extends:``
 merges them.
 """
@@ -24,6 +27,7 @@ from pathlib import Path
 
 import numpy as np
 import yaml
+from _make_plantwide_bio_p import num
 
 from aquakin.schema.inheritance import merge_spec, pop_inheritance_keys
 
@@ -47,13 +51,16 @@ ANOXIC = re.compile(r"\banoxic\b")
 CONSERVED = ["COD", "N", "C", "P"]
 
 
-def num(x: float) -> float:
-    return float(f"{x:.10g}")
-
-
 def merged_bio_p() -> dict:
-    """The bio-P level as ``extends:`` resolves it: the core with the bio-P
-    file merged onto it."""
+    """The bio-P level as ``extends:`` resolves it.
+
+    The core with the bio-P file merged onto it.
+
+    Returns
+    -------
+    dict
+        The merged model data.
+    """
     core = yaml.safe_load(CORE.read_text())
     bio_p = yaml.safe_load(BIO_P.read_text())
     pop_inheritance_keys(bio_p, BIO_P.name)
@@ -61,14 +68,39 @@ def merged_bio_p() -> dict:
 
 
 def _scaled(coefficient, factor: float):
-    """``factor`` times a stoichiometric coefficient, a number or an expression."""
+    """``factor`` times a stoichiometric coefficient, a number or an expression.
+
+    Parameters
+    ----------
+    coefficient : float or str
+        The coefficient, a number or an expression.
+    factor : float
+        The factor.
+
+    Returns
+    -------
+    float or str
+        The scaled number, or the expression ``"factor * (coefficient)"``.
+    """
     if isinstance(coefficient, (int, float)):
         return num(factor * coefficient)
     return f"{num(factor)} * ({coefficient})"
 
 
 def nitrate_consumers(reactions: list[dict]) -> list[dict]:
-    """The inherited processes that reduce nitrate under the anoxic switch."""
+    """The inherited processes that reduce nitrate under the anoxic switch.
+
+    Parameters
+    ----------
+    reactions : list of dict
+        The merged model's reactions.
+
+    Returns
+    -------
+    list of dict
+        Those whose rate uses ``anoxic`` and whose ``SNO3`` coefficient is
+        given (not ``auto``).
+    """
     return [
         r
         for r in reactions
@@ -78,7 +110,21 @@ def nitrate_consumers(reactions: list[dict]) -> list[dict]:
 
 
 def two_step(reaction: dict) -> list[dict]:
-    """The pair replacing a nitrate-consuming process: NO3 -> NO2, then NO2 -> N2."""
+    """The pair replacing a nitrate-consuming process: NO3 -> NO2, then NO2 -> N2.
+
+    Both keep the process's rate law, each on its own switch, and accept the
+    same electrons per unit of rate.
+
+    Parameters
+    ----------
+    reaction : dict
+        The process, with a numeric or expression ``SNO3`` coefficient.
+
+    Returns
+    -------
+    list of dict
+        The nitrate-to-nitrite and the nitrite-to-N2 reactions.
+    """
     stoich = dict(reaction["stoichiometry"])
     c = stoich.pop("SNO3")
     stoich.pop("SN2", None)
@@ -101,12 +147,44 @@ def two_step(reaction: dict) -> list[dict]:
     return [first, second]
 
 
+def nitrifier_composition(base: dict) -> dict:
+    """The one-step nitrifiers' composition in the merged ``base`` model (the
+    core's biomass, with the bio-P level's phosphorus): every new group takes it.
+
+    Parameters
+    ----------
+    base : dict
+        The merged bio-P model data.
+
+    Returns
+    -------
+    dict
+        ``{component: content per g COD}`` of ``XAUT``.
+    """
+    return next(s for s in base["species"] if s["name"] == "XAUT")["composition"]
+
+
 def species(base: dict) -> list[dict]:
-    """Nitrite and the three new groups, which take the one-step nitrifiers'
-    composition (the core's biomass, with the bio-P level's phosphorus)."""
-    biomass = next(s for s in base["species"] if s["name"] == "XAUT")["composition"]
+    """Nitrite and the three new groups.
+
+    The groups take the one-step nitrifiers' composition
+    (``nitrifier_composition``).
+
+    Parameters
+    ----------
+    base : dict
+        The merged bio-P model data.
+
+    Returns
+    -------
+    list of dict
+        The species, as YAML mappings: nitrate's new description, nitrite,
+        and the AOB, NOB and anammox biomass.
+    """
+    biomass = nitrifier_composition(base)
 
     def group(name, text):
+        """Return a biomass species entry ``name`` described by ``text``, with the nitrifiers' composition."""
         return dict(
             name=name,
             units="g_COD/m3",
@@ -135,23 +213,51 @@ KAELIN_NET_AOB, KAELIN_NET_NOB = 0.120, 0.078
 
 
 def growth_theta(mu20: float, b20: float, b_theta: float, net_k: float) -> float:
-    """The growth theta that makes net growth ``mu - b`` follow Kaelin et al.'s
-    measured ``exp(net_k (T - 20))`` between 10 and 25 C (least squares in
-    log), with decay on its own measured theta.
+    """The growth theta that makes net growth follow Kaelin et al.'s measurement.
+
+    Net growth ``mu - b`` follows Kaelin et al.'s measured
+    ``exp(net_k (T - 20))`` between 10 and 25 C (least squares in log), with
+    decay on its own measured theta.
 
     Kaelin et al. measured the temperature dependence of net growth; decay
     depends weakly on temperature (Friedrich et al. 2017), so growth carries
     the rest. The result keeps their order: above about 19 C AOB outgrow NOB,
-    below it NOB outgrow AOB, as Hellinga et al. (1998, 1999) describe."""
+    below it NOB outgrow AOB, as Hellinga et al. (1998, 1999) describe.
+
+    Parameters
+    ----------
+    mu20 : float
+        Maximum growth rate at 20 C, 1/d.
+    b20 : float
+        Decay rate at 20 C, 1/d.
+    b_theta : float
+        Temperature coefficient of decay, per C.
+    net_k : float
+        Kaelin et al.'s net growth exponent, per C.
+
+    Returns
+    -------
+    float
+        The growth temperature coefficient, per C.
+    """
     d = np.arange(-10.0, 5.5, 1.0)
     mu = (mu20 - b20) * np.exp(net_k * d) + b20 * b_theta**d
     return num(math.exp(np.polyfit(d, np.log(mu / mu20), 1)[0]))
 
 
 def parameters() -> dict:
+    """The nitrite level's parameters.
+
+    Returns
+    -------
+    dict of str to dict
+        Each parameter's YAML entry: ``value`` and ``units``, and where given
+        its ``bounds`` and ``transform`` and its ``temperature`` correction.
+    """
     p = {}
 
     def add(name, value, units, bounds=None, theta=None, transform="positive_log", ref_T=293.15):
+        """Record parameter ``name`` in ``p``; returns nothing."""
         entry = dict(value=value, units=units)
         if bounds is not None:
             entry.update(bounds=list(bounds), transform=transform)
@@ -170,9 +276,10 @@ def parameters() -> dict:
     add("f_NO3_NO2", 0.35, "-", bounds=(0.05, 1.0), transform="logit")
     add("f_NO2_N2", 0.6, "-", bounds=(0.05, 1.0), transform="logit")
     # Heterotroph nitrite half-saturation below the NOB's: Latimer et al.
-    # (2009) found ASMN-like values (heterotrophs above NOB) let nitrite cycle
+    # (2009) found that heterotroph values above the NOB's let nitrite cycle
     # back to nitrate and over-predict a full-scale plant's effluent N; the
-    # revised 0.05 (with NOB 0.1) matched it.
+    # revised 0.05 (with NOB 0.1) matched it more closely, though total N was
+    # still over-predicted. A calibration, not a measurement.
     add("KNO2_H", 0.05, "g_N/m3", bounds=(0.005, 2.0))
     # Nitrifiers (decision 17), at 20 C, on total ammonium and total nitrite.
     # AOB are inhibited by free nitrous acid only, 0.2 g HNO2-N/m3: Hellinga et
@@ -186,7 +293,10 @@ def parameters() -> dict:
     # over several plants and methods) with the decay 0.17 1/d it was derived
     # with (Jones et al. 2005); decay theta 1.029 (WERF, as tabulated by
     # Friedrich et al. 2017). Ammonium half-saturation from batch tests on
-    # full-scale sludge (Mannucci et al. 2020). NOB decay is the measured loss
+    # full-scale sludge (Mannucci et al. 2020, set A, 0.6): their recommended
+    # 0.4 (set B) was fitted to plant effluent together with its own growth
+    # and decay (0.72, 0.25), which this level does not use, so it is not
+    # taken alone. NOB decay is the measured loss
     # of NOB activity, 0.089 1/d with theta 1.036 (Friedrich et al. 2017); NOB
     # growth is Hiatt & Grady's (2008); NOB nitrite half-saturation the middle
     # of Mehrani et al.'s (2021) measured 0.06-0.14 g N/m3. Growth thetas: see
@@ -210,8 +320,10 @@ def parameters() -> dict:
     # (Anthonisen et al. 1976): Kb/Kw = exp(6344/T), Ka = exp(-2300/T).
     add("T_FA", 6344.0, "K")
     add("T_FNA", 2300.0, "K")
-    # Anammox: Hao et al. (2002) at 30 C, from Strous et al. (1998); the
-    # activation energy of 70 kJ/mol (Strous et al. 1999) gives
+    # Anammox: Hao et al.'s (2002) 0.072 1/d at 30 C (their Table AIII cites
+    # Strous et al. 1998, who report 0.065 1/d at 32-33 C, as Hao et al.'s own
+    # text does); decay 0.003 1/d is Hao et al.'s assumption, and putting the
+    # growth theta on decay too has no source. The activation energy of 70 kJ/mol (Strous et al. 1999) gives
     # theta = exp(70000 / 8.314 * (1/293.15 - 1/303.15) / 10) between 20 and 30 C.
     amx_theta = num(math.exp(70000.0 / 8.314 * (1.0 / 293.15 - 1.0 / 303.15) / 10.0))
     add("muAMX", 0.072, "1/d", bounds=(0.01, 0.3), theta=amx_theta, ref_T=303.15)
@@ -231,6 +343,17 @@ def parameters() -> dict:
 
 
 def expressions() -> dict:
+    """The nitrite level's named expressions.
+
+    The switches for each reduction step, the redefined anoxic and anaerobic
+    switches, the autotrophs' decay switch, and free ammonia and free nitrous
+    acid.
+
+    Returns
+    -------
+    dict of str to str
+        Expression name to expression text.
+    """
     return {
         # Each reduction step on its own acceptor, as Hiatt & Grady (2008):
         # the steps run side by side, neither inhibits the other.
@@ -251,15 +374,28 @@ def expressions() -> dict:
     }
 
 
-def autotroph_reactions() -> list[dict]:
+def autotroph_reactions(n_biomass: float) -> list[dict]:
+    """Growth and decay of AOB, NOB and anammox.
+
+    Parameters
+    ----------
+    n_biomass : float
+        The new groups' biomass N content, g N/g COD.
+
+    Returns
+    -------
+    list of dict
+        The reactions, as YAML mappings.
+    """
     p_limit = "monod([SPO4], KP_H)"
     closures = {"SO2": "auto", "SNH4": "auto", "SIC": "auto", "SPO4": "auto"}
     # Anammox per unit biomass COD (the Strous stoichiometry with the biomass's
-    # 0.07 g N/g COD): nitrite consumed and nitrate made; ammonium and N2 close
-    # the N and COD balances.
-    amx = "(3 * 0.07 * 16 + 2 * 14) / 16 / (5 * Y_AMX_NO3 + 3 - 3 * Y_AMX_NO2)"
+    # N content): nitrite consumed and nitrate made; ammonium and N2 close the
+    # N and COD balances.
+    amx = f"(3 * {num(n_biomass)} * 16 + 2 * 14) / 16 / (5 * Y_AMX_NO3 + 3 - 3 * Y_AMX_NO2)"
 
     def decay(group, b):
+        """Return the decay reaction of ``group`` with rate constant ``b``."""
         return dict(
             name=f"decay_of_{group}",
             rate=f"{b} * decay_switch_AUT * [{group}]",
@@ -313,9 +449,18 @@ def autotroph_reactions() -> list[dict]:
 
 
 def build() -> dict:
+    """The nitrite level's model file.
+
+    Returns
+    -------
+    dict
+        The YAML data: model metadata, species, parameters, expressions,
+        reactions, and the one-step nitrifiers and replaced nitrate consumers
+        to remove.
+    """
     base = merged_bio_p()
     consumers = nitrate_consumers(base["reactions"])
-    reactions = autotroph_reactions()
+    reactions = autotroph_reactions(nitrifier_composition(base)["N"])
     for r in consumers:
         reactions += two_step(r)
     one_step = ["growth_of_nitrifiers", "decay_of_nitrifiers"]
@@ -330,9 +475,9 @@ def build() -> dict:
                 "nitrifiers, growing on ammonium and nitrite, AOB inhibited by free nitrous acid "
                 "(Hellinga et al. 1998), NOB by free ammonia and free nitrous acid (Hiatt & Grady 2008), with oxygen affinities measured on activated "
                 "sludge (Daebel et al. 2007), AOB growth and decay from WERF measurements (Jones et al. "
-                "2005; Friedrich et al. 2017) and NOB temperature dependence from Mehrani et al. (2021); anammox oxidizes ammonium with nitrite, with the kinetics of "
+                "2005; Friedrich et al. 2017), growth temperature dependence fitted to the net growth Kaelin et al. (2009) measured; anammox oxidizes ammonium with nitrite, with the kinetics of "
                 "Hao et al. (2002) and the stoichiometry of Strous et al. (1998); and every group "
-                "that reduces nitrate (heterotrophs, PAOs, both GAO groups) does it in two steps, "
+                "that reduces nitrate (heterotrophs and PAOs) does it in two steps, "
                 "nitrate to nitrite and nitrite to N2, at the step capacities of Hiatt & Grady (2008). "
                 "Generated by _make_plantwide_nitrite.py."
             ),
@@ -367,6 +512,7 @@ def build() -> dict:
 
 
 def main() -> None:
+    """Write ``plantwide_nitrite.yaml`` from ``build`` with its generated-file header."""
     header = "# Auto-generated by _make_plantwide_nitrite.py -- do not edit by hand.\n"
     OUT.write_text(header + yaml.safe_dump(build(), sort_keys=False, width=100, allow_unicode=True))
     print(f"wrote {OUT.name}")

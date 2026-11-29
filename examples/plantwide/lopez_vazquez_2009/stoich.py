@@ -14,17 +14,76 @@ iH, iO, iN, iP = 1.84, 0.50, 0.19, 0.015
 DELTA, K1, K2, EPS = 1.85, 1.7, 1.38, 7.0
 REDOX_BM = 4 + iH - 2 * iO - 3 * iN + 5 * iP
 REDOX_GLY = 4.0
+COD_X = 8.0 * REDOX_BM  # g COD per C-mol biomass
+M_ATP_AER = 0.019  # aerobic maintenance ATP requirement, ATP-mol/(C-mol h), Appendix 3
 
 
 def phase(a, b, c):
-    """lambda, beta and PHA degree of reduction from PHB/PHV/PH2MV fractions."""
+    """lambda, beta and PHA degree of reduction from PHB/PHV/PH2MV fractions.
+
+    Parameters
+    ----------
+    a, b, c : float
+        PHB, PHV and PH2MV C-fractions of the PHA.
+
+    Returns
+    -------
+    lam : float
+        C-fraction of the PHA from acetyl-CoA units, ``a + 2 b / 5``.
+    beta : float
+        C-fraction of the PHA from propionyl-CoA units, ``c + 3 b / 5``.
+    redox_pha : float
+        Degree of reduction of the PHA, electrons per C-mol.
+    """
     lam = a + 2 * b / 5
     beta = c + 3 * b / 5
     redox_pha = 4.5 * a + 4.8 * b + 5 * c
     return lam, beta, redox_pha
 
 
+def maintenance_per_atp(a, b, c, delta=DELTA):
+    """PHA burnt for maintenance per unit of the ATP requirement, C-mol PHA per
+    ATP-mol (Appendix 3: m_S = 12 m_ATP / (6 lambda + 27 lambda delta + 8 beta
+    + 30 beta delta)).
+
+    Parameters
+    ----------
+    a, b, c : float
+        PHB, PHV and PH2MV C-fractions of the PHA.
+    delta : float, optional
+        ATP per NADH: less with nitrate than with oxygen, so more PHA is burnt
+        for the same ATP.
+
+    Returns
+    -------
+    float
+        m_S / m_ATP.
+    """
+    lam, beta, _ = phase(a, b, c)
+    return 12 / (6 * lam + 27 * lam * delta + 8 * beta + 30 * beta * delta)
+
+
 def yields(a, b, c, pao=True):
+    """Aerobic yields on PHA of a given composition (Appendix 3).
+
+    The ATP/NADH ratio is the module's ``DELTA``.
+
+    Parameters
+    ----------
+    a, b, c : float
+        PHB, PHV and PH2MV C-fractions of the PHA.
+    pao : bool, optional
+        Whether to compute the poly-P yields (PAOs only).
+
+    Returns
+    -------
+    dict
+        ``Y_SX`` (C-mol biomass), ``Y_SGLY`` (C-mol glycogen) and ``Y_SPP``
+        (P-mol poly-P) per C-mol PHA; ``Y_OX`` (C-mol biomass), ``Y_OGLY``
+        (C-mol glycogen) and ``Y_OPP`` (P-mol poly-P) per mol O2; and
+        ``redox_pha``, the PHA's degree of reduction (electrons per C-mol).
+        ``Y_SPP`` and ``Y_OPP`` are ``None`` when ``pao`` is false.
+    """
     lam, beta, redox_pha = phase(a, b, c)
     d = DELTA
     num = 250 * (106 * lam + 127 * beta) * (6 * lam + 27 * lam * d + 8 * beta + 30 * beta * d)
@@ -45,10 +104,27 @@ def yields(a, b, c, pao=True):
 
 
 def rows(a, b, c, sign_store):
-    """Aerobic rows (PHA degradation, glycogen and poly-P formation, maintenance)
-    as {component: coefficient}; O2 entries are O2 produced (negative =
-    consumed). sign_store is the sign applied to the biomass entry of the two
-    storage rows: +1 as Appendix 1 prints it literally, -1 the alternative."""
+    """Aerobic rows as {component: coefficient}, for the balance check.
+
+    The rows are PHA degradation, glycogen and poly-P formation, and
+    maintenance; O2 entries are O2 produced (negative = consumed).
+
+    Parameters
+    ----------
+    a, b, c : float
+        PHB, PHV and PH2MV C-fractions of the PHA.
+    sign_store : {1, -1}
+        Sign applied to the biomass entry of the two storage rows: +1 as
+        Appendix 1 prints it literally, -1 the alternative.
+
+    Returns
+    -------
+    redox_pha : float
+        Degree of reduction of the PHA, electrons per C-mol.
+    rows : dict of str to dict
+        Each row's coefficients: C-mol for ``PHA``, ``X`` and ``GLY``, P-mol
+        for ``PO4`` and ``PP``, mol for ``O2``.
+    """
     y = yields(a, b, c)
     Y_SX, Y_SGLY, Y_SPP, Y_OX, Y_OGLY, Y_OPP = (
         y[k] for k in ("Y_SX", "Y_SGLY", "Y_SPP", "Y_OX", "Y_OGLY", "Y_OPP")
@@ -74,8 +150,24 @@ def rows(a, b, c, sign_store):
 
 
 def balances(redox_pha, row):
-    """Electron imbalance (implicit CO2 and water carry none; O2 takes 4 e-/mol)
-    and phosphorus imbalance of one row; both zero when it conserves."""
+    """Electron and phosphorus imbalance of one row; both zero when it conserves.
+
+    Implicit CO2 and water carry no electrons; O2 takes 4 per mol.
+
+    Parameters
+    ----------
+    redox_pha : float
+        Degree of reduction of the PHA, electrons per C-mol.
+    row : dict of str to float
+        One row of ``rows``.
+
+    Returns
+    -------
+    e : float
+        Electron imbalance, mol electrons per unit of the row.
+    p : float
+        Phosphorus imbalance, P-mol per unit of the row.
+    """
     e = (
         row.get("X", 0) * REDOX_BM + row.get("GLY", 0) * REDOX_GLY
         + row.get("PHA", 0) * redox_pha - row.get("O2", 0) * 4
