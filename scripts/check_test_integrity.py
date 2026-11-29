@@ -49,8 +49,8 @@ from dataclasses import dataclass
 from _test_changes import changed_files, git, is_test_file, merge_base, source_at, test_functions
 
 #: Paths outside ``tests/`` whose changes are read: the root pytest
-#: configuration and the script whose ``RECORDED`` list is a ratchet.
-EXTRA_PATHS = ("conftest.py", "scripts/check_fast_tier_budget.py")
+#: configuration and the scripts whose ``RECORDED`` tables are ratchets.
+EXTRA_PATHS = ("conftest.py", "scripts/check_fast_tier_budget.py", "scripts/check_mutants.py")
 NUMBER = r"[-+]?(?:\d[\d_]*\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
 _NUMBER = re.compile(NUMBER)
 _NAMED = re.compile(rf"\b(\w+)\s*=\s*({NUMBER})")

@@ -97,6 +97,11 @@ typecheck = ["pyright==1.1.414"]
 # chromium`), which only the `browser` CI job and a developer running those
 # tests want.
 browser = ["playwright>=1.63"]
+# `mutation` is the mutation tester the `mutation` CI job runs over the modules
+# listed in [tool.mutmut] (scripts/check_mutants.py reads its results). Pinned
+# exactly, like ruff and pyright: a release can add mutation operators, and so
+# survivors, without a change to aquakin.
+mutation = ["mutmut==3.8.1"]
 # `docs` pins the Sphinx documentation toolchain (Read the Docs build + the CI
 # docs job). Floors are the known-good minimums; kept in one place so the RTD
 # build and CI resolve the same set. `myst-parser` lets the docs stay Markdown;
@@ -220,6 +225,37 @@ showcontent = true
 include = ["aquakin_ui"]
 typeCheckingMode = "basic"
 pythonVersion = "3.11"
+
+# ---------------------------------------------------------------------------
+# mutmut -- mutation testing (the `mutation` extra and CI job). It mutates the
+# modules in `source_paths`, runs the tests in `pytest_add_cli_args_test_selection`
+# against each mutant, and scripts/check_mutants.py holds each module's surviving
+# mutants to its recorded count. The modules are the expression languages: pure
+# Python whose tests run in seconds, where a mutation run is affordable.
+# `also_copy` gives mutmut's copy of the package the modules it does not mutate,
+# and the example projects one of the tests reads.
+[tool.mutmut]
+source_paths = [
+    "aquakin/core/lexer.py",
+    "aquakin/core/precedence.py",
+    "aquakin/core/parser.py",
+    "aquakin/core/time_expr.py",
+    "aquakin/plant/measures.py",
+    "aquakin/plant/control_law.py",
+]
+also_copy = ["aquakin", "conftest.py", "examples/projects"]
+pytest_add_cli_args_test_selection = [
+    "tests/unit/test_lexer.py",
+    "tests/unit/test_precedence.py",
+    "tests/unit/test_parser.py",
+    "tests/unit/test_time_expressions.py",
+    "tests/unit/test_python_consistency.py",
+    "tests/unit/test_measure_expressions.py",
+    "tests/unit/test_measure_channels.py",
+    "tests/unit/test_control_law.py",
+    "tests/unit/test_core_raises.py",
+    "tests/unit/test_rate_function_registry.py",
+]
 
 # ---------------------------------------------------------------------------
 # ruff -- linter (and formatter config). The CI `lint` job is a required gate: it

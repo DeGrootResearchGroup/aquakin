@@ -75,6 +75,22 @@ nor concentrating it in a few files makes the whole suite fast.
   `fast gate`, which needs them (a push to `main` skips them, which the gate
   accepts). Because they run on the `labeled` event, applying an approval
   label re-runs `fast gate`, which then passes on the approved report.
+- The **`mutation`** job (job name **`mutation testing`**, 3.12, pull requests
+  and pushes to `main`) runs mutmut over the modules in `[tool.mutmut]`
+  (`pyproject.toml`): the expression languages, pure Python whose tests run in
+  seconds. On a pull request its first step (`scripts/check_mutants.py
+  --select`) picks the modules whose source, or a package module they import,
+  the PR changed, or all of them when the PR changes the shared test setup
+  (`conftest.py`, `tests/conftest.py`, `tests/helpers.py`), a shipped model, a
+  test the configuration runs, the configuration or the script; any other PR
+  installs nothing. A push to `main` mutates every module (`--list`), so drift a
+  selection missed shows on `main`, not on a later, unrelated PR. It then
+  mutates them, runs their tests against each mutant, and
+  `scripts/check_mutants.py --modules` fails when a module has more surviving
+  mutants than its `RECORDED` entry (a ratchet, which the `test integrity` job
+  also refuses to raise), or when a selected module produced no results. A whole run
+  is about 20 minutes on 4 cores. It is required through `fast gate`, which
+  needs it; a PR that touches none of those files spends seconds on it.
 - The **`docs`** job (job name **`docs (sphinx)`**, 3.12) runs on **every PR and
   every push**: it installs the `docs` extra (`pip install -e ".[docs]"`, so
   autodoc can import the package) and builds the Sphinx site with
@@ -255,10 +271,11 @@ nor concentrating it in a few files makes the whole suite fast.
 
   The per-shard jobs are **not** the required check. The **`fast-gate`**
   aggregator (job name **`fast gate`**) is: it `needs:` the unit, integration
-  and ui matrices, `docs-examples`, `test-integrity` and `bug-fix-test`, and is
+  and ui matrices, `docs-examples`, `test-integrity`, `bug-fix-test` and
+  `mutation`, and is
   green iff every one of them succeeded (or was skipped, since a bare `labeled`
   event skips the test shards, which must not block, and a push skips the two
-  pull-request checks). It is a *stable* required-check name
+  pull-request-only checks). It is a *stable* required-check name
   that survives shard-count changes, so **branch protection requires
   `fast gate`**, not the per-shard `unit tests (...)` / `integration tests (...)`
   jobs.

@@ -1,0 +1,192 @@
+"""The mutation-testing ratchet (``scripts/check_mutants.py``).
+
+It reads ``mutmut results --all true``; the listing below is written by hand, so
+each module's counts are known by inspection.
+"""
+
+import pytest
+
+from tests.script_repo import Repo, load_script
+
+
+@pytest.fixture(scope="module")
+def cm():
+    return load_script("check_mutants")
+
+
+RESULTS = """\
+    aquakin.core.lexer.x_spell__mutmut_1: killed
+    aquakin.core.lexer.x_located__mutmut_3: survived
+    aquakin.core.lexer.x_tokenize__mutmut_7: timeout
+    aquakin.core.parser.xǁParserǁ_eat__mutmut_2: no tests
+    aquakin.core.parser.xǁParserǁ_eat__mutmut_3: suspicious
+    aquakin.core.parser.x_parse__mutmut_1: segfault
+    aquakin.core.parser.x_parse__mutmut_2: caught by type check
+    aquakin.plant.measures.x_parse__mutmut_1: killed
+    a header line mutmut might print
+"""
+
+
+def test_parse_results_groups_by_module(cm):
+    by_module = cm.parse_results(RESULTS)
+    assert {m: dict(c) for m, c in by_module.items()} == {
+        "aquakin.core.lexer": {"killed": 1, "survived": 1, "timeout": 1},
+        "aquakin.core.parser": {"no tests": 1, "suspicious": 1, "segfault": 1, "caught by type check": 1},
+        "aquakin.plant.measures": {"killed": 1},
+    }
+
+
+def test_unkilled_counts_only_what_no_test_noticed(cm):
+    counts = cm.unkilled_counts(cm.parse_results(RESULTS))
+    assert counts == {"aquakin.core.lexer": 1, "aquakin.core.parser": 2}
+
+
+def test_an_unfinished_run_is_named(cm):
+    text = RESULTS + "    aquakin.core.lexer.x_spell__mutmut_9: not checked\n"
+    assert cm.unfinished(cm.parse_results(text)) == ["aquakin.core.lexer"]
+    assert cm.unfinished(cm.parse_results(RESULTS)) == []
+
+
+def test_mutant_problems(cm):
+    problems = cm.mutant_problems({"a": 3, "b": 1}, {"a": 2, "b": 2})
+    assert problems[0].startswith("a has 3 mutants no test kills, 1 more than its recorded 2")
+    assert problems[1].startswith("b now has 1, below its recorded 2: set its entry to 1")
+    assert len(problems) == 2
+
+
+def test_main_reports_and_fails_over_the_record(cm, tmp_path, monkeypatch, capsys):
+    saved = tmp_path / "results.txt"
+    saved.write_text(RESULTS)
+    monkeypatch.setattr(cm, "RECORDED", {"aquakin.core.lexer": 1, "aquakin.core.parser": 2})
+    assert cm.main(["--results", str(saved)]) == 0
+    out = capsys.readouterr().out
+    assert "aquakin.core.parser: 4 mutants, 2 killed, 2 unkilled" in out
+    monkeypatch.setattr(cm, "RECORDED", {"aquakin.core.parser": 2})
+    assert cm.main(["--results", str(saved)]) == 1
+    assert "aquakin.core.lexer has 1 mutants no test kills" in capsys.readouterr().out
+
+
+def test_main_refuses_an_unfinished_or_missing_run(cm, tmp_path, capsys):
+    saved = tmp_path / "results.txt"
+    saved.write_text("    aquakin.core.lexer.x_spell__mutmut_9: not checked\n")
+    assert cm.main(["--results", str(saved)]) == 1
+    out = capsys.readouterr().out
+    assert "aquakin.core.lexer: 1 mutants, 0 killed, 0 unkilled, 1 not checked" in out
+    assert "were not checked: the run did not finish" in out
+    saved.write_text("")
+    assert cm.main(["--results", str(saved)]) == 1
+    assert "No mutmut results" in capsys.readouterr().out
+
+
+CONFIG = {
+    "source_paths": ["aquakin/core/lexer.py", "aquakin/core/parser.py"],
+    "pytest_add_cli_args_test_selection": ["tests/unit/test_lexer.py"],
+}
+
+
+@pytest.mark.parametrize(
+    ("changed", "modules"),
+    [
+        (["aquakin/core/parser.py", "README.md"], ["aquakin.core.parser"]),
+        (["tests/unit/test_lexer.py"], ["aquakin.core.lexer", "aquakin.core.parser"]),
+        (["pyproject.toml"], ["aquakin.core.lexer", "aquakin.core.parser"]),
+        (["scripts/check_mutants.py"], ["aquakin.core.lexer", "aquakin.core.parser"]),
+        (["aquakin/core/model.py", "tests/unit/test_model.py"], []),
+    ],
+)
+def test_selected_modules(cm, changed, modules):
+    assert cm.selected_modules(changed, CONFIG) == modules
+
+
+def test_the_repository_configures_modules_that_exist(cm):
+    config = cm.configuration()
+    root = cm.ROOT
+    assert config["source_paths"]
+    for path in [*config["source_paths"], *config["pytest_add_cli_args_test_selection"]]:
+        assert (root / path).is_file(), path
+
+
+def test_main_checks_only_the_modules_asked_for(cm, tmp_path, monkeypatch, capsys):
+    saved = tmp_path / "results.txt"
+    saved.write_text(RESULTS + "    aquakin.plant.measures.x_parse__mutmut_2: not checked\n")
+    monkeypatch.setattr(cm, "RECORDED", {"aquakin.core.lexer": 1, "aquakin.core.parser": 9})
+    assert cm.main(["--results", str(saved), "--modules", "aquakin.core.lexer"]) == 0
+    out = capsys.readouterr().out
+    assert "aquakin.core.lexer: 3 mutants, 2 killed, 1 unkilled" in out
+    assert "parser" not in out and "measures" not in out
+
+
+def test_select_names_the_changed_modules(cm, tmp_path, monkeypatch, capsys):
+    repo = Repo(tmp_path)
+    repo.commit({"aquakin/core/lexer.py": "A = 1\n", "aquakin/core/parser.py": "B = 1\n"})
+    repo.git("checkout", "-q", "-b", "branch")
+    repo.commit({"aquakin/core/parser.py": "B = 2\n"})
+    monkeypatch.setattr(cm, "ROOT", tmp_path)
+    monkeypatch.setattr(cm, "configuration", lambda: CONFIG)
+    assert cm.main(["--select", "main"]) == 0
+    assert capsys.readouterr().out == "aquakin.core.parser\n"
+
+
+def test_a_selected_module_without_results_fails(cm, tmp_path, monkeypatch, capsys):
+    saved = tmp_path / "results.txt"
+    saved.write_text("    aquakin.core.lexer.x_tokenize__mutmut_1: killed\n")
+    monkeypatch.setattr(cm, "RECORDED", {})
+    assert cm.main(["--results", str(saved), "--modules", "aquakin.core.lexer", "aquakin.core.parser"]) == 1
+    assert "aquakin.core.parser was selected but mutmut reported no mutants for it" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [["conftest.py"], ["tests/conftest.py"], ["tests/helpers.py"], ["aquakin/models/asm1.yaml"]],
+)
+def test_the_shared_setup_and_the_models_select_everything(cm, changed):
+    assert cm.selected_modules(changed, CONFIG) == ["aquakin.core.lexer", "aquakin.core.parser"]
+
+
+@pytest.mark.parametrize(
+    ("changed", "modules"),
+    [
+        (["aquakin/utils/composition.py"], ["aquakin.plant.measures"]),
+        (["aquakin/core/nodes.py"], ["aquakin.core.parser"]),
+        (
+            ["aquakin/core/lexer.py"],
+            [
+                "aquakin.core.lexer",
+                "aquakin.core.parser",
+                "aquakin.core.precedence",
+                "aquakin.core.time_expr",
+                "aquakin.plant.control_law",
+            ],
+        ),
+        (["aquakin/plant/plant.py"], []),
+    ],
+)
+def test_a_module_is_selected_when_a_module_it_imports_changes(cm, changed, modules):
+    assert cm.selected_modules(changed, cm.configuration()) == modules
+
+
+def test_imported_files_resolves_absolute_relative_and_function_level_imports(cm, tmp_path):
+    for path in ("aquakin/__init__.py", "aquakin/core/__init__.py", "aquakin/core/a.py",
+                 "aquakin/core/b.py", "aquakin/plant/__init__.py", "aquakin/plant/c.py"):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text("")
+    (tmp_path / "aquakin/core/a.py").write_text(
+        "import numpy\n"
+        "from . import b\n"
+        "from aquakin.plant import c\n"
+        "def f():\n"
+        "    from aquakin.core.b import g\n"
+    )
+    assert cm.imported_files("aquakin/core/a.py", tmp_path) == {
+        "aquakin/core/__init__.py",
+        "aquakin/core/b.py",
+        "aquakin/plant/__init__.py",
+        "aquakin/plant/c.py",
+    }
+
+
+def test_list_prints_every_configured_module(cm, capsys):
+    assert cm.main(["--list"]) == 0
+    printed = capsys.readouterr().out.split()
+    assert printed == sorted(cm.module_name(p) for p in cm.configuration()["source_paths"])
+    assert "aquakin.plant.measures" in printed

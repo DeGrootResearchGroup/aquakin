@@ -1,0 +1,237 @@
+"""Measured channels of a model's stream: what each channel weighs, across every
+shipped model family, following the run's composition parameters, and the unit
+it measures in. These read the model only; the plant-wide tests are in
+``tests/integration/test_plant_measures.py``."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import aquakin
+from aquakin.plant import Measure
+from aquakin.plant.measures import KEYWORDS, measure_map
+from aquakin.utils.composition import composition_table
+
+
+def _species(model, channel):
+    """The species a channel weighs, as a set."""
+    W = measure_map(model, (channel,)).W[:, 0]
+    return {s for s, w in zip(model.species, W) if w}
+
+
+# Per family: the species of some channels. A channel listed as None is one the
+# model cannot give (no composition for it), and must raise. COD, TKN and TN are
+# checked against the composition table for every family.
+FAMILIES = {
+    "asm1": {
+        "COD": {"SI", "SS", "XI", "XS", "XB_H", "XB_A", "XP"},
+        "NOx": {"SNO"},
+        "TP": None,
+        "TSS": {"XI", "XS", "XB_H", "XB_A", "XP"},
+    },
+    "asm2d": {"NOx": {"SNO3"}, "TSS": {"XTSS"}},
+    "asm3": {"NOx": {"SNOX"}, "TP": None, "TSS": {"XSS"}},
+    "asm3_2step_n2o": {"NOx": {"SNO2", "SNO3"}, "TP": None},
+    "asm3_biop": {"NOx": {"SNO"}},
+    "adm1": {"NOx": None, "TP": None, "TSS": None},
+}
+
+
+@pytest.mark.parametrize("name", sorted(FAMILIES))
+def test_channels_of_every_model_family(name):
+    m = aquakin.load_model(name)
+    table = composition_table(m)
+    for channel, expected in FAMILIES[name].items():
+        if expected is None:
+            with pytest.raises(KeyError, match=(f"model '{name}' (carries nothing measured as "
+                                                f"{channel}|has no {channel} species)")):
+                measure_map(m, (channel,))
+        else:
+            assert _species(m, channel) == expected, channel
+    species = set(m.species)
+    gases = {s for s in species if s.startswith("S_gas_")}
+    gases |= {"SN2", "SN2O"} & species
+    if "SNO3" in species and "SNO" in species:
+        gases.add("SNO")  # nitric oxide
+    # COD: the positive-COD species, without electron acceptors or gases.
+    cod = _species(m, "COD")
+    assert not cod & gases and not cod & {"SO", "SO2", "S_h2", "S_ch4"}
+    assert all(table[s].get("COD", 0.0) > 0 for s in cod)
+    # TN = TKN + NOx, none of them seeing the dissolved gases.
+    tn, tkn = _species(m, "TN"), _species(m, "TKN")
+    nox = _species(m, "NOx") if FAMILIES[name].get("NOx", 1) is not None else set()
+    assert tn == tkn | nox and not tkn & nox and not tn & gases
+    assert tkn == {s for s in species if table[s].get("N", 0.0)} - nox - gases
+    W = measure_map(m, ("TKN", "NOx", "TN") if nox else ("TKN", "TN")).W
+    np.testing.assert_allclose(W[:, -1], W[:, :-1].sum(axis=1), atol=1e-15)
+
+
+def test_composition_weights_follow_the_parameters():
+    m = aquakin.load_model("asm1")
+    mm = measure_map(m, ("TN", "COD"))
+    assert mm.params == ("i_XB", "i_XP")
+    p = np.asarray(m.default_parameters(), float).copy()
+    p[m.param_index["i_XB"]] = 0.07
+    moved = composition_table(m, params=p)
+    W = mm.W + np.tensordot(p[[m.param_index[n] for n in mm.params]] - mm.theta0, mm.dW, axes=1)
+    assert W[m.species_index["XB_H"], 0] == pytest.approx(moved["XB_H"]["N"], rel=1e-12)
+    assert W[m.species_index["XB_H"], 0] == pytest.approx(0.07, rel=1e-12)
+    np.testing.assert_array_equal(W[:, 1], mm.W[:, 1])  # COD does not depend on i_XB
+
+
+def test_a_species_named_like_a_keyword_and_bad_channels():
+    asm1 = aquakin.load_model("asm1")
+    with pytest.raises(KeyError, match=r"Unknown observed channel 'SNHH'.*Did you mean: SNH"):
+        measure_map(asm1, ("SNHH",))
+    with pytest.raises(KeyError, match="'SSS', which is not a species"):
+        measure_map(asm1, (Measure("x", {"SSS": 1.0}),))
+    with pytest.raises(TypeError, match="a channel is"):
+        measure_map(asm1, (3,))
+    with pytest.raises(ValueError, match="at least one channel"):
+        measure_map(asm1, ())
+    assert set(KEYWORDS) >= {"Q", "T", "TKN", "NOx", "TN"}
+
+
+def test_a_model_file_extending_a_shipped_model_has_its_composition():
+    """The BSM2 project's 15 degC ASM1 extends the shipped ASM1 with its own
+    composition parameters, which its TN follows."""
+    path = (
+        Path(__file__).parents[2] / "examples" / "projects" / "bsm2" / "models" / "asm1_bsm2.yaml"
+    )
+    m = aquakin.load_model_from_file(path)
+    assert composition_table(m)["XB_H"]["N"] == pytest.approx(0.08)
+    assert measure_map(m, ("TN",)).W[m.species_index["XB_H"], 0] == pytest.approx(0.08)
+
+
+def test_a_file_model_named_like_a_shipped_one_borrows_no_table(tmp_path):
+    """A model taking a shipped name gets that model's composition only if it
+    has that model's species."""
+    from aquakin.utils.composition import composition_base
+
+    path = tmp_path / "asm1.yaml"
+    path.write_text("model:\n  name: asm1\n  extends: asm3\n")
+    impostor = aquakin.load_model_from_file(path)
+    assert composition_base(impostor) is None
+    assert composition_base(aquakin.load_model("asm1")) == "asm1"
+
+
+def test_channels_a_model_cannot_give_or_name_twice(tmp_path):
+    with pytest.raises(KeyError, match="no COD for model 'asm2d_chemp'"):
+        measure_map(aquakin.load_model("asm2d_chemp"), ("COD",))
+    text = (Path(__file__).parents[1] / "fixtures" / "simple_model.yaml").read_text()
+    path = tmp_path / "tn.yaml"
+    path.write_text(
+        text.replace("simple_decay", "tn_decay").replace("name: B", "name: TN").replace("B:", "TN:")
+    )
+    model = aquakin.load_model_from_file(path)
+    assert model.species == ("A", "TN") or list(model.species) == ["A", "TN"]
+    with pytest.raises(KeyError, match="'TN' is both a species"):
+        measure_map(model, ("TN",))
+
+
+def test_the_composition_base_of_file_chains(tmp_path):
+    from aquakin.utils.composition import composition_base
+
+    (tmp_path / "base.yaml").write_text("model:\n  name: base1\n  extends: asm1\n")
+    (tmp_path / "top.yaml").write_text("model:\n  name: top1\n  extends: base.yaml\n")
+    top = aquakin.load_model_from_file(tmp_path / "top.yaml")
+    assert composition_base(top) == "asm1"
+    # A base with other species, and a file that has gone, give no base.
+    (tmp_path / "more.yaml").write_text(
+        "model:\n  name: more\n  extends: asm1\n"
+        "species:\n  - {name: XEXTRA, units: g/m3, default_concentration: 0.0}\n"
+    )
+    assert composition_base(aquakin.load_model_from_file(tmp_path / "more.yaml")) is None
+    (tmp_path / "top.yaml").unlink()
+    assert composition_base(top) is None
+
+
+def test_a_file_chain_edited_into_a_loop_after_loading_has_no_base(tmp_path):
+    from aquakin.utils.composition import composition_base
+
+    (tmp_path / "a.yaml").write_text("model:\n  name: a1\n  extends: b.yaml\n")
+    (tmp_path / "b.yaml").write_text("model:\n  name: b1\n  extends: asm1\n")
+    model = aquakin.load_model_from_file(tmp_path / "a.yaml")
+    assert composition_base(model) == "asm1"
+    (tmp_path / "b.yaml").write_text("model:\n  name: b1\n  extends: a.yaml\n")
+    assert composition_base(model) is None
+
+
+def test_a_keyword_in_a_custom_channel_follows_the_composition_parameters():
+    """The weights of COD/TN/... move with the parameters of the run, so a
+    channel built on one must move with them too -- otherwise a fit of ``i_XB``
+    would see a custom TN but not its sensitivity."""
+    m = aquakin.load_model("asm1")
+    tn = measure_map(m, ("TN",))
+    half = measure_map(m, ("half_TN = 0.5*TN",))
+    assert half.params == tn.params == ("i_XB", "i_XP")
+    np.testing.assert_allclose(half.W[:, 0], 0.5 * tn.W[:, 0])
+    np.testing.assert_allclose(half.dW, 0.5 * tn.dW)
+
+    # A channel built only on species does not depend on them.
+    assert measure_map(m, ("x = [SNH]",)).params == ()
+
+
+def test_the_unit_of_each_kind_of_channel():
+    """A species is in its declared unit, the keywords in theirs, and a measure
+    in the unit its terms share; terms in different units have none."""
+    from aquakin.plant.measures import _channel_unit
+
+    asm1 = aquakin.load_model("asm1")
+    asm2d = aquakin.load_model("asm2d")
+    expected = {
+        "SNH": asm1.species_units["SNH"],
+        "Q": "m3/h",
+        "T": "K",
+        "COD": "g_COD/m3",
+        "TN": "g_N/m3",
+        "TSS": "g/m3",
+        "sCOD = [SS] + [SI]": asm1.species_units["SS"],
+        Measure("cod_and_flow", keywords={"COD": 1.0}, flow=0.0): "g_COD/m3",
+        Measure("heat", temperature=2.0): "K",
+        Measure("nothing"): "",
+    }
+    for channel, unit in expected.items():
+        assert _channel_unit(asm1, channel, "h") == unit, channel
+    assert _channel_unit(asm1, "Q", None) == ""
+    assert _channel_unit(asm2d, "TP", "d") == "g_P/m3"
+    # A model with a lumped TSS state measures TSS in that state's unit.
+    assert _channel_unit(asm2d, "TSS", "d") == asm2d.species_units["XTSS"]
+    for mixed in ("Mix = [SNH] + [SS]", Measure("m", {"SS": 1.0}, flow=1.0)):
+        with pytest.raises(ValueError, match="has no single unit"):
+            _channel_unit(asm1, mixed, "d")
+    with pytest.raises(KeyError, match="Unknown observed channel 'nope'"):
+        _channel_unit(asm1, "nope", "d")
+
+
+def test_no_channels_measures_every_species():
+    """``channels=None`` is the identity: each species is its own channel, with
+    no flow, temperature or composition parameter in it."""
+    m = aquakin.load_model("asm1")
+    n = m.n_species
+    mm = measure_map(m, None)
+    np.testing.assert_array_equal(mm.W, np.eye(n))
+    np.testing.assert_array_equal(mm.q, np.zeros(n))
+    np.testing.assert_array_equal(mm.t, np.zeros(n))
+    assert mm.params == ()
+    assert mm.theta0.shape == (0,)
+    assert mm.dW.shape == (0, n, n)
+    with pytest.raises(ValueError, match=r"^an observable must measure at least one channel$"):
+        measure_map(m, ())
+
+
+def test_the_unit_of_a_measure_s_keyword_and_flow_terms():
+    """A measure's keyword and flow terms are in the units the bare keywords are:
+    the flow per the plant's clock, TSS in the model's lumped species' unit."""
+    from aquakin.plant.measures import _channel_unit
+
+    asm1, asm2d = aquakin.load_model("asm1"), aquakin.load_model("asm2d")
+    assert _channel_unit(asm1, Measure("q", keywords={"Q": 1.0}), "h") == "m3/h"
+    assert _channel_unit(asm1, Measure("f", flow=2.0), "h") == "m3/h"
+    assert _channel_unit(asm1, Measure("f", flow=2.0), None) == ""
+    tss = Measure("tss", keywords={"TSS": 1.0})
+    assert _channel_unit(asm2d, tss, "d") == asm2d.species_units["XTSS"]
+    with pytest.raises(ValueError, match=r"it adds terms in 'g_N/m³', 'g_COD/m³', so its"):
+        _channel_unit(asm1, "Mix = [SNH] + [SS]", "d")
+
