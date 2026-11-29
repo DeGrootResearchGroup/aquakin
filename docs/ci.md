@@ -120,6 +120,17 @@ nor concentrating it in a few files makes the whole suite fast.
   the runner's free memory and swap every 30 s (`vmstat`) and prints it at the
   end, so a slow, swapping or killed shard can be told apart.
 
+  **A stalled integration shard names its test.** The integration step runs
+  `-v`, so each finished test is its own timestamped line and a shard cancelled
+  at the job timeout shows how far each worker got (under `-q` a progress line
+  appeared only every 72 results, so a stall could not be placed). It also sets
+  `-o faulthandler_timeout=120`, pytest's built-in option: when one test runs
+  past 120 s (over three times the slowest recorded fast integration test),
+  the worker dumps the stack of every thread to the log, which names the test
+  and the line it is on. The dump does not fail the test; `--timeout=600`
+  (pytest-timeout) still does. Both work under xdist: the worker's dump reaches
+  the job log.
+
   Coverage goes to Codecov **once per run**: each fast shard keeps its
   `coverage.xml` as an artifact, and the **`fast-coverage`** job (after the
   unit, integration and ui matrices, under the `fast` flag) uploads them all in
