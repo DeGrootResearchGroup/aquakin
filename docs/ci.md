@@ -48,6 +48,33 @@ nor concentrating it in a few files makes the whole suite fast.
   `aquakin` itself is not type-checked. Like the lint job it skips the bare
   `labeled` event and the schedule / dispatch refresh. It is not a required
   check until the owner adds it to branch protection.
+- The **`test-integrity`** job (job name **`test integrity`**, 3.12, pull
+  requests only) runs `scripts/check_test_integrity.py` against the merge base
+  with the PR's base branch: it fails on a removed test (a moved or renamed one
+  is matched, not counted), a test with fewer checks, an added `skip` / `xfail`,
+  a loosened tolerance, or a raised or added entry of an existing `RECORDED*`
+  ratchet. It needs only git and the standard library, so it installs nothing
+  and finishes in seconds. When the owner agrees the change is right, the
+  **`test-weakening-approved`** label makes it list the findings and pass. Being
+  cheap, it runs on the `labeled` event too, so applying the label re-evaluates
+  it and a run skipped on some other label never replaces a failed one. Of the
+  60 merges to `main` before it was added it would have stopped 5: three that
+  removed tests, one that added a ratchet entry and one that added a skip.
+- The **`bug-fix-test`** job (job name **`bug fix test`**, 3.12, pull requests
+  only) checks a bug fix's regression test. A PR that adds a
+  `changelog.d/*.fixed.md` fragment is a bug fix; for one, the job installs the
+  `test` extra and runs `scripts/check_fix_fails_on_base.py`, which runs the
+  PR's new and changed tests in a separate git worktree whose `aquakin/` and
+  `aquakin_ui/` are put back to the merge base, and passes only when one fails
+  (or cannot be collected, because it needs a name the fix adds). Any other PR
+  is recognized in the first step and installs nothing. A fix that cannot have
+  a failing test is approved by the owner with the **`untested-fix-approved`**
+  label.
+- Neither label may be applied by an agent: they are the owner's approval of
+  a change that the checks exist to stop. Both jobs are required through
+  `fast gate`, which needs them (a push to `main` skips them, which the gate
+  accepts). Because they run on the `labeled` event, applying an approval
+  label re-runs `fast gate`, which then passes on the approved report.
 - The **`docs`** job (job name **`docs (sphinx)`**, 3.12) runs on **every PR and
   every push**: it installs the `docs` extra (`pip install -e ".[docs]"`, so
   autodoc can import the package) and builds the Sphinx site with
@@ -228,8 +255,10 @@ nor concentrating it in a few files makes the whole suite fast.
 
   The per-shard jobs are **not** the required check. The **`fast-gate`**
   aggregator (job name **`fast gate`**) is: it `needs:` the unit, integration
-  and ui matrices and is green iff every job in them succeeded (or was skipped, since a bare `labeled` event
-  skips the gate, which must not block). It is a *stable* required-check name
+  and ui matrices, `docs-examples`, `test-integrity` and `bug-fix-test`, and is
+  green iff every one of them succeeded (or was skipped, since a bare `labeled`
+  event skips the test shards, which must not block, and a push skips the two
+  pull-request checks). It is a *stable* required-check name
   that survives shard-count changes, so **branch protection requires
   `fast gate`**, not the per-shard `unit tests (...)` / `integration tests (...)`
   jobs.

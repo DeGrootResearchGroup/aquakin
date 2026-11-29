@@ -1457,6 +1457,9 @@ def check_spec(spec, *, base_dir=None) -> dict:
 
     try:
         with warnings.catch_warnings():
+            # The reply says only whether the plant builds and which ports are
+            # unfed; a SpecWarning (a model or file changed since the spec was
+            # written) is not part of it.
             warnings.simplefilter("ignore", SpecWarning)
             result = Plant.from_spec(spec, base_dir=base_dir).check()
     except Exception as exc:
