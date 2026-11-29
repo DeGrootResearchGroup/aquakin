@@ -729,7 +729,7 @@ def _steady_forward_frozen(
     )
 
 
-def _steady_rhs(plant, t, params, design):
+def _steady_rhs(self, t, params, design):
     """The steady residual ``rhs(y, theta)`` and the ``theta`` it is differentiated in.
 
     When design variables are supplied, the differentiated quantity is the
@@ -741,24 +741,24 @@ def _steady_rhs(plant, t, params, design):
     if design is None:
 
         def rhs(y, theta):
-            return plant._rhs(t, y, theta)
+            return self._rhs(t, y, theta)
 
         return rhs, params
 
     def rhs(y, theta):
         p, d = theta
-        return plant._rhs(t, y, p, design=d)
+        return self._rhs(t, y, p, design=d)
 
     return rhs, (params, design)
 
 
-def _colored_steady_jacobian(plant, t, params, y0, theta, tol, design):
-    """The colored PTC Jacobian builder and its forward rhs, or ``(None, None)``.
+def _colored_steady_jacobian(self, t, params, y0, theta, tol, design):
+    """The coloured PTC Jacobian builder and its forward rhs, or ``(None, None)``.
 
     Colored PTC needs a leak-free, cached-recycle-map forward rhs: the
     per-call recycle probing in ``_rhs(recycle_map=None)`` leaks a traced
     intermediate under the ``jit`` used for the structural pattern probe on
-    a multi-model plant. The cached map equals the probed map, so the
+    a multi-model self. The cached map equals the probed map, so the
     operating point is unchanged; it is built only on the concrete,
     constant-map, design-free path (else fall back to dense). The gradient
     keeps the map-recomputing ``rhs`` (primal_rhs is forward-only), so a
@@ -768,21 +768,21 @@ def _colored_steady_jacobian(plant, t, params, y0, theta, tol, design):
         isinstance(leaf, jax.core.Tracer) for leaf in jax.tree_util.tree_leaves((params, y0))
     )
     if design is None and concrete:
-        plant._recycle._check_recycle_map_constant(t, y0, params)
-        plant._recycle._check_flow_map_constant(t, y0, params)
-        cached, (rmap, _) = plant._recycle.cached_rhs(t, plant._split_state(y0), params)
+        self._recycle._check_recycle_map_constant(t, y0, params)
+        self._recycle._check_flow_map_constant(t, y0, params)
+        cached, (rmap, _) = self._recycle.cached_rhs(t, self._split_state(y0), params)
         if rmap is not None:
 
             def primal_rhs(y, theta):
                 return cached(t, y, theta)
 
-            jac_fn = plant._colored.steady_jacobian_builder(primal_rhs, y0, theta, tol=tol)
+            jac_fn = self._colored.steady_jacobian_builder(primal_rhs, y0, theta, tol=tol)
             if jac_fn is not None:
                 return jac_fn, primal_rhs
     return None, None  # colored unavailable -> dense forward too
 
 
-def _cached_steady_forward(plant, rhs, ptc, influent_time, start):
+def _cached_steady_forward(self, rhs, ptc, influent_time, start):
     """Run the PTC forward solve through the plant's compiled-solve cache.
 
     Compiled-solve cache (the single-run compile lever). The eager
@@ -800,7 +800,7 @@ def _cached_steady_forward(plant, rhs, ptc, influent_time, start):
 
     Parameters
     ----------
-    plant : Plant
+    self : Plant
     rhs : callable
         ``rhs(y, params)``, recomputing the recycle map from ``params``.
     ptc : dict
@@ -827,14 +827,14 @@ def _cached_steady_forward(plant, rhs, ptc, influent_time, start):
         bool(ptc["nonneg"]),
         float(influent_time),
     )
-    jitted = plant._solve_cache.get("steady_jit", key)
+    jitted = self._solve_cache.get("steady_jit", key)
     if jitted is None:
 
         def _fwd(y0_, params_, scale_floor_):
             return ptc_forward(rhs, params_, y0_, scale_floor=scale_floor_, **ptc)
 
         jitted = jax.jit(_fwd)
-        plant._solve_cache.put("steady_jit", key, jitted)
+        self._solve_cache.put("steady_jit", key, jitted)
     y0, params, scale_floor = start
     return jitted(y0, params, jnp.asarray(scale_floor))
 
