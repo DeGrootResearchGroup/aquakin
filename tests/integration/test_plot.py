@@ -5,13 +5,13 @@ import pytest
 
 matplotlib = pytest.importorskip("matplotlib")   # optional `plot` extra
 matplotlib.use("Agg")            # headless: no display needed
-import matplotlib.pyplot as plt  # noqa: E402
+import matplotlib.pyplot as plt  # noqa: E402 - after matplotlib.use above
 
-import aquakin  # noqa: E402
-from aquakin.plant.cstr import Aeration, CSTRUnit  # noqa: E402
-from aquakin.plant.errors import UnknownUnitError  # noqa: E402
-from aquakin.plant.plant import Plant  # noqa: E402
-from aquakin.plant.streams import StreamSeries  # noqa: E402
+import aquakin  # noqa: E402 - after the importorskip above
+from aquakin.plant.cstr import Aeration, CSTRUnit  # noqa: E402 - after the importorskip above
+from aquakin.plant.errors import UnknownUnitError  # noqa: E402 - after the importorskip above
+from aquakin.plant.plant import Plant  # noqa: E402 - after the importorskip above
+from aquakin.plant.streams import StreamSeries  # noqa: E402 - after the importorskip above
 
 
 @pytest.fixture(autouse=True)

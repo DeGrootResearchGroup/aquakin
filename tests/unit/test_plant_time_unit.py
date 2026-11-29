@@ -97,6 +97,7 @@ def test_a_plant_on_its_models_clock_is_unchanged(asm1):
     declared = _tank_plant(asm1, "d", 2000.0, SS=60.0, XB_H=100.0)
     y0 = declared.initial_state()
     with warnings.catch_warnings():
+        # time_unit=None infers the unit with a FutureWarning this test does not check.
         warnings.simplefilter("ignore", FutureWarning)
         inferred = _tank_plant(asm1, None, 2000.0, SS=60.0, XB_H=100.0)
         d_inferred = inferred.derivative(y0)

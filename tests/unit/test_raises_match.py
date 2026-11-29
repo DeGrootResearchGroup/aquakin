@@ -24,6 +24,8 @@ its type, an attribute), which is what ``match=`` would do.
 import ast
 from pathlib import Path
 
+from tests.ratchet import ratchet_problems
+
 ROOT = Path(__file__).parents[2]
 BROAD = {"Exception", "BaseException"}
 
@@ -108,32 +110,27 @@ def weak_counts(root=ROOT):
     return counts
 
 
-def ratchet_problems(counts, recorded):
+def _too_many(path, now, allowed):
+    return (
+        f"{path} has {now} pytest.raises without match= (or with a broad "
+        f"Exception class), {now - allowed} more than its recorded {allowed}. "
+        "Add match= with a fragment of the message that identifies the "
+        "branch, and the specific exception class."
+    )
+
+
+def raises_problems(counts, recorded):
     """Messages for files over their recorded count, or with a stale entry."""
-    problems = []
-    for path in sorted(set(counts) | set(recorded)):
-        now, allowed = counts.get(path, 0), recorded.get(path, 0)
-        if now > allowed:
-            problems.append(
-                f"{path} has {now} pytest.raises without match= (or with a broad "
-                f"Exception class), {now - allowed} more than its recorded {allowed}. "
-                "Add match= with a fragment of the message that identifies the "
-                "branch, and the specific exception class."
-            )
-        elif now < allowed:
-            fix = f"set its RECORDED entry to {now}" if now else "delete its RECORDED entry"
-            problems.append(
-                f"{path} now has {now}, below its recorded {allowed}: {fix} in "
-                f"{Path(__file__).name} so the debt cannot grow back."
-            )
-    return problems
+    return ratchet_problems(
+        counts, recorded, table=f"RECORDED in {Path(__file__).name}", too_many=_too_many
+    )
 
 
 # --- the check on this repository -------------------------------------------
 
 
 def test_error_tests_match_a_message():
-    problems = ratchet_problems(weak_counts(), RECORDED)
+    problems = raises_problems(weak_counts(), RECORDED)
     assert not problems, "\n".join(problems)
 
 
@@ -169,7 +166,7 @@ def test_weak_raises_finds_the_message_less_and_broad():
 def test_ratchet_problems():
     counts = {"t/a.py": 3, "t/b.py": 1, "t/new.py": 1}
     recorded = {"t/a.py": 3, "t/b.py": 2, "t/gone.py": 4}
-    problems = ratchet_problems(counts, recorded)
+    problems = raises_problems(counts, recorded)
     assert problems[0].startswith("t/b.py now has 1, below its recorded 2: set its")
     assert problems[1].startswith("t/gone.py now has 0, below its recorded 4: delete")
     assert problems[2].startswith("t/new.py has 1 pytest.raises without match=")

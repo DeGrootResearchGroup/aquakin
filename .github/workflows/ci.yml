@@ -138,6 +138,86 @@ jobs:
       - name: Run pyright
         run: pyright
 
+  # ---- Test integrity: a PR may not weaken a test (pull requests only) --------
+  # Compares every test file the PR changed with the merge base and fails on a
+  # removed test, a test with fewer checks, an added skip / xfail, a loosened
+  # tolerance or a raised RECORDED ratchet entry
+  # (scripts/check_test_integrity.py). When the owner agrees the test itself was
+  # wrong, the `test-weakening-approved` label makes it list the findings and
+  # pass. Static (git and the AST, no install) and cheap, so it also runs on the
+  # `labeled` event: applying the label re-evaluates it, and a run skipped on
+  # some other label never stands in for a failed one.
+  test-integrity:
+    name: test integrity
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The whole history, for the merge base with the PR's base branch.
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Refuse a weakened test
+        run: >-
+          python scripts/check_test_integrity.py --base "origin/${{ github.base_ref }}"
+          ${{ contains(github.event.pull_request.labels.*.name, 'test-weakening-approved')
+              && '--report-only' || '' }}
+
+  # ---- Bug fix test: a fix's test fails without the fix (pull requests only) --
+  # A PR that adds a changelog.d/*.fixed.md fragment is a bug fix; its new and
+  # changed tests must fail when the package source is put back to the merge
+  # base (scripts/check_fix_fails_on_base.py, run in a separate worktree). Any
+  # other PR is detected in the first step and installs nothing. A fix that
+  # cannot have a failing test is approved by the owner with the
+  # `untested-fix-approved` label. Runs on `labeled` for the reason above.
+  bug-fix-test:
+    name: bug fix test
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Is this pull request a bug fix?
+        id: fix
+        run: |
+          base=$(git merge-base "origin/${{ github.base_ref }}" HEAD)
+          if git diff --name-status --no-renames "$base" HEAD \
+              | grep -qE '^A[[:space:]]+changelog\.d/.*\.fixed\.md$'; then
+            echo "is_fix=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No changelog.d/*.fixed.md fragment: not a bug fix, nothing to check."
+          fi
+
+      - name: Set up Python
+        if: steps.fix.outputs.is_fix == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install package and test dependencies
+        if: steps.fix.outputs.is_fix == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[test]" -c constraints.txt
+
+      - name: Run the fix's tests on the code before the fix
+        if: steps.fix.outputs.is_fix == 'true'
+        run: >-
+          python scripts/check_fix_fails_on_base.py --base "origin/${{ github.base_ref }}"
+          ${{ contains(github.event.pull_request.labels.*.name, 'untested-fix-approved')
+              && '--report-only' || '' }}
+
   # ---- Docs gate: strict Sphinx build + doctest (always-on) -------------------
   # Builds the docs with `-W` so a broken doc fails the PR: a page missing from
   # the nav, a broken internal cross-reference, an autodoc import failure, or a
@@ -624,14 +704,15 @@ jobs:
   # ---- Fast-gate aggregator: the single required status check ------------------
   # Sharding renames the per-shard jobs (and their count may change), so make ONE
   # stable job the required check. It succeeds iff every unit, integration and
-  # ui job succeeded (or was skipped -- a bare `labeled` event skips the gate,
-  # which must not block). `needs.<job>.result` is the aggregate of a matrix:
+  # ui job succeeded, and the test-integrity and bug-fix-test checks passed (or
+  # was skipped -- a bare `labeled` event skips the test shards, which must not
+  # block, and a push to main skips the two pull-request checks). `needs.<job>.result` is the aggregate of a matrix:
   # success only if all its shards pass, failure/cancelled if any did. Always runs
   # on push/PR (never schedule/dispatch) so it always reports a concrete status
   # for branch protection.
   fast-gate:
     name: fast gate
-    needs: [unit, integration, ui, docs-examples]
+    needs: [unit, integration, ui, docs-examples, test-integrity, bug-fix-test]
     if: >-
       always() && github.event_name != 'schedule'
       && github.event_name != 'workflow_dispatch'
@@ -643,7 +724,9 @@ jobs:
           for pair in "unit=${{ needs.unit.result }}" \
                       "integration=${{ needs.integration.result }}" \
                       "ui=${{ needs.ui.result }}" \
-                      "docs-examples=${{ needs.docs-examples.result }}"; do
+                      "docs-examples=${{ needs.docs-examples.result }}" \
+                      "test-integrity=${{ needs.test-integrity.result }}" \
+                      "bug-fix-test=${{ needs.bug-fix-test.result }}"; do
             job="${pair%%=*}"; result="${pair#*=}"
             echo "$job matrix result: $result"
             if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then

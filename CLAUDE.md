@@ -210,7 +210,8 @@ Canadian/British forms elsewhere (*colour*, *behaviour*, *centre*, *metre*,
 *litre*, *modelling*). Do not change identifiers, file names, or quoted text to
 match. The public API already uses -ize (`optimize_experiment`,
 `optimize_design`). Existing -ise spellings in older files are converted as
-they are edited.
+they are edited; `tests/unit/test_spelling.py` refuses -ise in Markdown and
+counts the rest per file (lower its `RECORDED` entry when you convert some).
 
 
 ## Docstring Convention
@@ -261,7 +262,8 @@ codebase something; the examples are real.
 - **Dispatch on a declared interface.** A new per-unit capability is a
   `runtime_checkable` Protocol in `plant/units.py`, detected with `isinstance`;
   not a `hasattr` / `getattr(unit, "x", None)` probe, and never a check for a
-  private attribute of one unit class.
+  private attribute of one unit class. `tests/unit/test_capability_probes.py`
+  counts the probes per file and refuses a new one.
 
 ### No shortcuts
 
@@ -272,13 +274,19 @@ codebase something; the examples are real.
   claim that something cannot be done ("this line cannot be covered"): try it.
 - **Fix the cause.** Do not special-case the failing input, clamp the symptom,
   or wrap a call in `try` / `except Exception` so the failure disappears. Catch
-  the specific exception you expect and let the rest propagate.
+  the specific exception you expect and let the rest propagate
+  (`tests/unit/test_suppressions.py` refuses a new broad `except` that raises
+  nothing).
 - **Never change a test to make it pass** (loosen a tolerance, delete an
   assertion, add a skip or `xfail`) unless the test itself was wrong, and then
-  say so explicitly. See `.claude/rules/tests.md`.
+  say so explicitly. See `.claude/rules/tests.md`. The `test integrity` CI job
+  (`scripts/check_test_integrity.py`) refuses such a change, or a raised
+  `RECORDED` ratchet entry, until the owner applies `test-weakening-approved`:
+  never apply that label yourself.
 - **No suppressions without a reason on the line**: `# noqa`, a new ruff
-  `ignore`, `# pragma: no cover`, `warnings.simplefilter("ignore")`.
-- **No placeholders**: no `TODO` / `FIXME`, stub bodies, unused parameters kept
+  `ignore`, `# pragma: no cover`, `warnings.simplefilter("ignore")`
+  (`tests/unit/test_suppressions.py` checks all but the ruff `ignore`).
+- **No placeholders**: no `TODO` / `FIXME` (ruff's `FIX` rules), stub bodies, unused parameters kept
   "for later", or backward-compatibility shims nobody asked for. If part of the
   task is not done, say so in the hand-off instead of leaving a marker.
 - **Finish the change.** A new option reaches every entry point that should
@@ -465,7 +473,11 @@ act on the following:
    - New node type → unit test in `test_nodes.py`
    - New public API function → integration test of its values and its errors
    - New built-in model → validation test against literature data
-   - Bug fix → regression test, **seen to fail on the unfixed code**
+   - Bug fix → regression test, **seen to fail on the unfixed code**. A PR
+     with a `changelog.d/*.fixed.md` fragment gets this checked by the
+     `bug fix test` CI job (`scripts/check_fix_fails_on_base.py`, which you can
+     run locally): its new and changed tests must fail on the merge base's
+     package source. Only the owner applies `untested-fix-approved`.
    - Run the tests you touched, and the fast gate for a cross-cutting change;
      report what ran and what did not.
    - **Measure patch coverage locally before you push**; do not find out from
