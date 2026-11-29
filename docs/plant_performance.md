@@ -682,7 +682,7 @@ is what production simulators use to snap to steady state on any topology.
 - Returns the same `SteadyStateResult` (now `method="ptc"`, with `iterations`
   and the scaled `residual`; `time`/`solution` are `None`). Eager calls get
   concrete diagnostics and, if PTC fails to converge within `max_iter`, an
-  automatic **fallback** to `run_to_steady_state` (`method="ptc->forward"`);
+  automatic **fallback** to a forward integration (`method="ptc->forward"`);
   under a `jit`/`grad` trace the diagnostics are traced values and the fallback
   is skipped (only the differentiable `state` is used there). Constant influent
   is assumed (the residual samples the influent at `influent_time`, default 0).
