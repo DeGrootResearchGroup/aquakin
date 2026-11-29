@@ -51,6 +51,14 @@ def test_a_species_and_constants_give_the_hand_computed_value(asm1):
     assert _value(ctrl, _stream(asm1, SNH=2.5)) == pytest.approx(120.0 + 40.0 * 1.5, rel=1e-14)
 
 
+def test_a_division_by_a_zero_constant_is_jax_arithmetic():
+    """A named constant is a float array like a literal, so ``Kp / Ti`` with
+    ``Ti = 0`` gives ``inf`` as it would with a signal in it, rather than
+    raising ``ZeroDivisionError`` while the law is evaluated."""
+    ctrl = _ctrl("Kp / Ti", constants={"Kp": 1.0, "Ti": 0.0})
+    assert _value(ctrl) == float("inf")
+
+
 def test_clip_bounds_the_output(asm1):
     ctrl = _ctrl("clip(Kp*[SNH], 0, 240)", asm1, {"Kp": 40.0})
     assert _value(ctrl, _stream(asm1, SNH=3.0)) == pytest.approx(120.0, rel=1e-14)

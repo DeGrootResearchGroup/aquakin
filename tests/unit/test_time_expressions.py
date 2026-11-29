@@ -109,6 +109,28 @@ def test_a_number_is_a_constant_not_an_expression():
         assert value(given, 12345.0) == 2000.0
 
 
+@pytest.mark.parametrize(
+    ("text", "t", "expected"),
+    [
+        ("1 / t", 0.0, math.inf),  # a Python float for t
+        ("1 / t", 0, math.inf),  # an int
+        ("1 / 0", 5.0, math.inf),  # constants alone
+        ("(0 - 1) ** 0.5", 5.0, math.nan),  # not Python's complex result
+        ("t / 2", 3, 1.5),  # an int t still divides as a float
+    ],
+)
+def test_the_arithmetic_is_jaxs_whatever_t_is(text, t, expected):
+    """Every leaf is a float array, so the operators run as JAX arithmetic even
+    when ``t`` is a Python number and when a sub-expression has no ``t`` at
+    all: a division by zero gives ``inf``, as it does inside a solve, rather
+    than raising ``ZeroDivisionError``."""
+    got = float(compile_time_expression(text)(t))
+    if math.isnan(expected):
+        assert math.isnan(got)
+    else:
+        assert got == expected
+
+
 def test_the_time_scale_puts_an_expression_on_the_callers_clock():
     """An expression written in days, read by a plant running on hours: six
     hours in is a quarter of the way through the day's cycle."""

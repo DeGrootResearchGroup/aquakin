@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+from hypothesis import settings
 
 import aquakin
 
@@ -10,6 +11,17 @@ from . import jit_maps, mem_watchdog
 
 FIXTURES = Path(__file__).parent / "fixtures"
 EXAMPLES = Path(__file__).parent.parent / "examples"
+
+# Hypothesis profiles. The default is derandomized, so the fast gate draws the
+# same examples on every run and a failure reproduces on any machine (a test
+# that fails only sometimes is a bug, `.claude/rules/tests.md`); with a fixed
+# seed there is nothing for the example database to replay, so it is off.
+# ``pytest --hypothesis-profile=explore`` searches far more examples at random
+# when hunting for a counterexample. No deadline in either: the first call of a
+# JAX operation compiles it, so one example's time says nothing about the code.
+settings.register_profile("default", derandomize=True, database=None, deadline=None, max_examples=50)
+settings.register_profile("explore", max_examples=2000, deadline=None)
+settings.load_profile("default")
 
 # Each shipped model with a TSS state: that state's name and, per particulate,
 # the parameter converting it to TSS (iTSS_* in ASM2d, iSS_* in ASM3).

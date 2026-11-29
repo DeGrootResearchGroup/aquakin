@@ -18,14 +18,15 @@ model:
     on nitrite (NO2 -> N2).
 
     The two denitrification steps share the electron budget of full
-    denitrification: NO3 -> NO2 is a 2-electron reduction (COD/N factor
-    iCOD_NO3NO2 = 8/7 = 1.143 gCOD/gN) and NO2 -> N2 is a 3-electron reduction
-    (iCOD_NO2N2 = 12/7 = 1.714 gCOD/gN); the two sum to the 5-electron full
-    factor iNO3_N2 = 40/14 = 2.857 used for the autotroph anoxic endogenous
-    respiration (where nitrite as an intermediate is negligible). Nitritation
-    consumes iO2_AOB = 48/14 gO2/gN (6-electron NH4 -> NO2) and nitratation
-    iO2_NOB = 16/14 gO2/gN (2-electron NO2 -> NO3); the two sum to the full
-    64/14 nitrification oxygen demand.
+    denitrification: NO3 -> NO2 is a 2-electron reduction (8/7 = 1.143 gCOD/gN)
+    and NO2 -> N2 is a 3-electron reduction (12/7 = 1.714 gCOD/gN); the two sum
+    to the 5-electron full factor 40/14 = 2.857 gCOD/gN used for the autotroph
+    anoxic endogenous respiration (where nitrite as an intermediate is
+    negligible). Nitritation consumes 48/14 gO2/gN (6-electron NH4 -> NO2) and
+    nitratation 16/14 gO2/gN (2-electron NO2 -> NO3); the two sum to the full
+    64/14 nitrification oxygen demand. These factors are written into the
+    stoichiometry as the fractions themselves rather than as parameters: the
+    electron counts fix them, and the COD balance closes only at those values.
 
     Stoichiometric coefficients are SYMBOLIC EXPRESSIONS in the yield, composition
     and electron-equivalent parameters, so calibrating a yield propagates to every
@@ -122,15 +123,9 @@ parameters:
   iSS_BM:  {value: 0.90, units: "g_TSS/g_COD", bounds: [0.1, 2.0], transform: positive_log}
   fSI: {value: 0.0, units: "g_COD/g_COD", bounds: [0.0, 1.0e-9], transform: none}
   fXI: {value: 0.2, units: "g_COD/g_COD", bounds: [0.02, 0.5],   transform: logit}
-  # --- Electron-equivalent and charge constants (fixed physics, not calibrated).
-  # iCOD_NO3NO2 = 8/7 (2 e- NO3->NO2), iCOD_NO2N2 = 12/7 (3 e- NO2->N2),
-  # iNO3_N2 = 40/14 (5 e- NO3->N2), iO2_AOB = 48/14 (6 e- NH4->NO2),
-  # iO2_NOB = 16/14 (2 e- NO2->NO3). iCharge_* = +/- 1/14000 kmol charge per g N.
-  iCOD_NO3NO2:  {value: 1.1428571428571428, units: "g_COD/g_N", bounds: [0.5, 2.0], transform: none}
-  iCOD_NO2N2:   {value: 1.7142857142857142, units: "g_COD/g_N", bounds: [0.5, 3.0], transform: none}
-  iNO3_N2:      {value: 2.857142857142857,  units: "g_COD/g_N", bounds: [1.0, 5.0], transform: none}
-  iO2_AOB:      {value: 3.4285714285714284, units: "g_O2/g_N",  bounds: [1.0, 6.0], transform: none}
-  iO2_NOB:      {value: 1.1428571428571428, units: "g_O2/g_N",  bounds: [0.5, 3.0], transform: none}
+  # --- Charge constants: iCharge_* = +/- 1/14000 kmol charge per g N. (The
+  # electron-equivalent factors are fractions in the stoichiometry; see the
+  # description.)
   iCharge_SNHx: {value: 7.142857142857143e-05,  units: "kmol/g_N", bounds: [1.0e-6, 1.0e-3], transform: positive_log}
   iCharge_SNOx: {value: -7.142857142857143e-05, units: "kmol/g_N", bounds: [-1.0e-3, -1.0e-9], transform: none}
 
@@ -181,8 +176,8 @@ reactions:
     stoichiometry:
       SS: -1.0
       SNH4: "iN_SS"
-      SNO2: "(1 - YSTONO3) / iCOD_NO3NO2"
-      SNO3: "(-1) * (1 - YSTONO3) / iCOD_NO3NO2"
+      SNO2: "(1 - YSTONO3) / (8/7)"
+      SNO3: "(-1) * (1 - YSTONO3) / (8/7)"
       SALK: "iN_SS * iCharge_SNHx"
       XSTO: "YSTONO3"
       XSS: "YSTONO3 * iSS_STO"
@@ -193,9 +188,9 @@ reactions:
     stoichiometry:
       SS: -1.0
       SNH4: "iN_SS"
-      SNO2: "(-1) * (1 - YSTONO2) / iCOD_NO2N2"
-      SN2: "(1 - YSTONO2) / iCOD_NO2N2"
-      SALK: "iN_SS * iCharge_SNHx + (-1) * (1 - YSTONO2) / iCOD_NO2N2 * iCharge_SNOx"
+      SNO2: "(-1) * (1 - YSTONO2) / (12/7)"
+      SN2: "(1 - YSTONO2) / (12/7)"
+      SALK: "iN_SS * iCharge_SNHx + (-1) * (1 - YSTONO2) / (12/7) * iCharge_SNOx"
       XSTO: "YSTONO2"
       XSS: "YSTONO2 * iSS_STO"
 
@@ -215,8 +210,8 @@ reactions:
     rate: "muH * etaH_NO3 * M_SO2inh_H * M_SNH4_H * M_SALK_H * Monod_XSTO_XH * M_SNO3 * [XH]"
     stoichiometry:
       SNH4: "(-1) * iN_BM"
-      SNO2: "(1 - YHNO3) / (iCOD_NO3NO2 * YHNO3)"
-      SNO3: "(-1) * (1 - YHNO3) / (iCOD_NO3NO2 * YHNO3)"
+      SNO2: "(1 - YHNO3) / ((8/7) * YHNO3)"
+      SNO3: "(-1) * (1 - YHNO3) / ((8/7) * YHNO3)"
       SALK: "(-1) * iN_BM * iCharge_SNHx"
       XH: 1.0
       XSTO: "(-1) / YHNO3"
@@ -227,9 +222,9 @@ reactions:
     rate: "muH * etaH_NO2 * M_SO2inh_H * M_SNH4_H * M_SALK_H * Monod_XSTO_XH * M_SNO2 * [XH]"
     stoichiometry:
       SNH4: "(-1) * iN_BM"
-      SNO2: "(-1) * (1 - YHNO2) / (iCOD_NO2N2 * YHNO2)"
-      SN2: "(1 - YHNO2) / (iCOD_NO2N2 * YHNO2)"
-      SALK: "(-1) * iN_BM * iCharge_SNHx + (-1) * (1 - YHNO2) / (iCOD_NO2N2 * YHNO2) * iCharge_SNOx"
+      SNO2: "(-1) * (1 - YHNO2) / ((12/7) * YHNO2)"
+      SN2: "(1 - YHNO2) / ((12/7) * YHNO2)"
+      SALK: "(-1) * iN_BM * iCharge_SNHx + (-1) * (1 - YHNO2) / ((12/7) * YHNO2) * iCharge_SNOx"
       XH: 1.0
       XSTO: "(-1) / YHNO2"
       XSS: "(-1) / YHNO2 * iSS_STO + iSS_BM"
@@ -250,8 +245,8 @@ reactions:
     rate: "bHO2 * etaH_end_NO3 * M_SO2inh_H * M_SNO3 * [XH]"
     stoichiometry:
       SNH4: "(-1) * fXI * iN_XI + iN_BM"
-      SNO2: "(1 - fXI) / iCOD_NO3NO2"
-      SNO3: "(-1) * (1 - fXI) / iCOD_NO3NO2"
+      SNO2: "(1 - fXI) / (8/7)"
+      SNO3: "(-1) * (1 - fXI) / (8/7)"
       SALK: "((-1) * fXI * iN_XI + iN_BM) * iCharge_SNHx"
       XI: "fXI"
       XH: -1.0
@@ -262,9 +257,9 @@ reactions:
     rate: "bHO2 * etaH_end_NO2 * M_SO2inh_H * M_SNO2 * [XH]"
     stoichiometry:
       SNH4: "(-1) * fXI * iN_XI + iN_BM"
-      SNO2: "(-1) * (1 - fXI) / iCOD_NO2N2"
-      SN2: "(1 - fXI) / iCOD_NO2N2"
-      SALK: "((-1) * fXI * iN_XI + iN_BM) * iCharge_SNHx + (-1) * (1 - fXI) / iCOD_NO2N2 * iCharge_SNOx"
+      SNO2: "(-1) * (1 - fXI) / (12/7)"
+      SN2: "(1 - fXI) / (12/7)"
+      SALK: "((-1) * fXI * iN_XI + iN_BM) * iCharge_SNHx + (-1) * (1 - fXI) / (12/7) * iCharge_SNOx"
       XI: "fXI"
       XH: -1.0
       XSS: "(-1) * iSS_BM + fXI * iSS_XI"
@@ -281,8 +276,8 @@ reactions:
     description: "Anoxic respiration of XSTO (NO3 -> NO2)."
     rate: "bSTOO2 * etaH_end_NO3 * M_SO2inh_H * M_SNO3 * [XSTO]"
     stoichiometry:
-      SNO2: "1 / iCOD_NO3NO2"
-      SNO3: "(-1) / iCOD_NO3NO2"
+      SNO2: "1 / (8/7)"
+      SNO3: "(-1) / (8/7)"
       XSTO: -1.0
       XSS: "(-1) * iSS_STO"
 
@@ -290,9 +285,9 @@ reactions:
     description: "Anoxic respiration of XSTO (NO2 -> N2)."
     rate: "bSTOO2 * etaH_end_NO2 * M_SO2inh_H * M_SNO2 * [XSTO]"
     stoichiometry:
-      SNO2: "(-1) / iCOD_NO2N2"
-      SN2: "1 / iCOD_NO2N2"
-      SALK: "(-1) / iCOD_NO2N2 * iCharge_SNOx"
+      SNO2: "(-1) / (12/7)"
+      SN2: "1 / (12/7)"
+      SALK: "(-1) / (12/7) * iCharge_SNOx"
       XSTO: -1.0
       XSS: "(-1) * iSS_STO"
 
@@ -301,7 +296,7 @@ reactions:
     description: "Aerobic growth of XAOB (nitritation, NH4 -> NO2)."
     rate: "muAOB * M_SO2_AOB * M_SNH4_AOB * M_SALK_N * [XAOB]"
     stoichiometry:
-      SO2: "1 - iO2_AOB / YAOB"
+      SO2: "1 - (48/14) / YAOB"
       SNH4: "(-1) / YAOB - iN_BM"
       SNO2: "1 / YAOB"
       SALK: "((-1) / YAOB - iN_BM) * iCharge_SNHx + (1 / YAOB) * iCharge_SNOx"
@@ -324,9 +319,9 @@ reactions:
     rate: "bAOB * etaN_end * M_SNO3 * M_SO2inh_H * [XAOB]"
     stoichiometry:
       SNH4: "(-1) * fXI * iN_XI + iN_BM"
-      SNO3: "(-1) * (1 - fXI) / iNO3_N2"
-      SN2: "(1 - fXI) / iNO3_N2"
-      SALK: "((-1) * fXI * iN_XI + iN_BM) * iCharge_SNHx + (-1) * (1 - fXI) / iNO3_N2 * iCharge_SNOx"
+      SNO3: "(-1) * (1 - fXI) / (40/14)"
+      SN2: "(1 - fXI) / (40/14)"
+      SALK: "((-1) * fXI * iN_XI + iN_BM) * iCharge_SNHx + (-1) * (1 - fXI) / (40/14) * iCharge_SNOx"
       XI: "fXI"
       XAOB: -1.0
       XSS: "(-1) * iSS_BM + fXI * iSS_XI"
@@ -336,7 +331,7 @@ reactions:
     description: "Aerobic growth of XNOB (nitratation, NO2 -> NO3)."
     rate: "muNOB * M_SO2_NOB * M_SNO2_NOB * M_SALK_N * [XNOB]"
     stoichiometry:
-      SO2: "1 - iO2_NOB / YNOB"
+      SO2: "1 - (16/14) / YNOB"
       SNH4: "(-1) * iN_BM"
       SNO2: "(-1) / YNOB"
       SNO3: "1 / YNOB"
@@ -360,9 +355,9 @@ reactions:
     rate: "bNOB * etaN_end * M_SNO3 * M_SO2inh_H * [XNOB]"
     stoichiometry:
       SNH4: "(-1) * fXI * iN_XI + iN_BM"
-      SNO3: "(-1) * (1 - fXI) / iNO3_N2"
-      SN2: "(1 - fXI) / iNO3_N2"
-      SALK: "((-1) * fXI * iN_XI + iN_BM) * iCharge_SNHx + (-1) * (1 - fXI) / iNO3_N2 * iCharge_SNOx"
+      SNO3: "(-1) * (1 - fXI) / (40/14)"
+      SN2: "(1 - fXI) / (40/14)"
+      SALK: "((-1) * fXI * iN_XI + iN_BM) * iCharge_SNHx + (-1) * (1 - fXI) / (40/14) * iCharge_SNOx"
       XI: "fXI"
       XNOB: -1.0
       XSS: "(-1) * iSS_BM + fXI * iSS_XI"

@@ -30,6 +30,7 @@ ENV/
 .coverage.*
 htmlcov/
 coverage.xml
+.hypothesis/
 
 # Type-checker / linter caches
 .mypy_cache/

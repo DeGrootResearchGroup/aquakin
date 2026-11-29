@@ -19,8 +19,12 @@ constant, so a value that does not vary costs nothing. It compiles to plain JAX
 arithmetic with **no Python control flow**, so it traces, differentiates and
 batches inside the RHS; there is deliberately **no comparison or conditional**
 (a value that switches uses `clip` or `step`), because an `if` on a traced value
-cannot run. `time_scale` is the factor from the caller's clock to the clock the
-expression was written on. **The grammar is shared in spirit with
+cannot run. **Every leaf returns a float array** (`core/time_expr.py::constant`
+for literals and named constants, `t` converted on read), never a Python float:
+otherwise a sub-expression of constants, or a caller passing a Python `t`, runs as
+Python arithmetic, where `1 / 0` raises instead of giving `inf`. The control-law
+language (`plant/control_law.py`) shares this parser and the rule. `time_scale` is
+the factor from the caller's clock to the clock the expression was written on. **The grammar is shared in spirit with
 `core/parser.py` and follows Python's precedence**, including that a sign binds
 *looser* than a power (`-2**2` is `-(2**2)`): `unary := ('+'|'-') unary | power`
 and `power := primary ('**' unary)?`. Both parsers were changed together in

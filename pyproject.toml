@@ -124,6 +124,9 @@ test = [
     "pytest-cov>=5",
     # sybil runs the code examples in README.md and the user guide (conftest.py).
     "sybil>=9",
+    # hypothesis generates the inputs of the property-based tests
+    # (tests/unit/test_expression_properties.py; profiles in tests/conftest.py).
+    "hypothesis>=6.100",
     "aquakin[dataframe,plot,ui,mcp]",
 ]
 

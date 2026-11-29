@@ -89,6 +89,18 @@ def test_composition_falls_back_to_shipped_table_for_asm():
     assert comp["SO"] == {"COD": -1.0}
 
 
+def test_shipped_table_follows_the_phosphorus_content_of_ss():
+    """The fermentable-substrate pool ``SS`` carries ``iP_SS`` of phosphorus,
+    as ``SF`` / ``SI`` / ``XS`` carry theirs, so asm3_biop's hydrolysis and
+    storage reactions (whose PO4 coefficients read ``iP_SS``) still conserve P
+    once the parameter leaves its default of zero."""
+    net = aquakin.load_model("asm3_biop")
+    p = np.asarray(net.default_parameters(), dtype=float).copy()
+    p[net.param_index["iP_SS"]] = 1e-9  # the top of its declared bounds
+    assert net.composition(params=p)["SS"]["P"] == 1e-9
+    assert net.check_conservation(params=p, quantities=["P"], tol=1e-15) == []
+
+
 @pytest.mark.parametrize(
     "name",
     [
