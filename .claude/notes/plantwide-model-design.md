@@ -312,6 +312,45 @@ kept equal by putting the organic-N difference in ammonium.
     *SHARON* under *The nitrite level*; a SHARON test belongs at the
     chemistry level, which computes pH from the alkalinity.
 
+## Independent review (2026-11-28) and what came of it
+
+Four independent reviews (core, bio-P, nitrite, tests and claims) read the
+levels against the papers. Their confirmed findings and the outcomes:
+
+- **Storage outran PHA oxidation** (bio-P; nitrite level reversed): decision 21.
+- **The digester depended on the feed's heterotrophs**: decision 22.
+- **GAO denitrification had no source**: decision 23.
+- **Provisional fermentation values**: decision 24 (Barker & Dold 1997).
+- **SHARON outcome set by aeration**: decision 26.
+- **Bio-P values against López-Vázquez et al. (2009) Tables 2 and 4.** The
+  supplement (Appendices 1-7) settles these: the generator follows
+  Appendix 5, the parameter set the published model ran with, and the main
+  text disagrees with it. PAO uptake theta 1.095 (Table 2: 1.054); GAO PHA
+  degradation, glycogen production and aerobic maintenance thetas 1.109,
+  1.071, 1.046 (Table 2: 1.141, 1.090, 1.054); GAO k_PHA at 0.80 of Table
+  4's (0.88 and 0.40); Alphaproteobacteria-GAO with one k_PHA 0.50 and
+  k_GLY 0.06 for both PHA origins (Table 4 lists acetate values 1.10 and
+  0.30). Kept as Appendix 5; the appendices are where the rate forms
+  (Appendix 6) and stoichiometry (Appendix 1) are defined.
+- **Rate constants inside rate expressions** (bio-P): moved into named
+  parameters (`theta_*`, `K_pH_GAO`, `dalpha_PAO_HPr`, `dGLY_PAO_HPr`,
+  `m_ATP_AER`), rates unchanged to 1e-10.
+- **Anoxic PAO maintenance** used the aerobic delta and the anoxic rate
+  reduction, so it ran at 0.6 of aerobic. It now uses the anoxic delta
+  (0.928) in Zeng et al.'s m_S and no reduction: 0.106 against 0.073 1/d
+  aerobic on acetate-derived PHA, as the TU Delft model's anoxic maintenance
+  exceeds its aerobic (asm2d_tud `mNO` 0.09, `mO` 0.06).
+- **Validation bounds without a source** were replaced by the properties the
+  sources support (the A2O's GAO decline below zero; the digester's COD
+  balance and feed-independence; the digester methane share as a bound).
+
+Open from the review: the core's `eta_b_AN` 0.25 has no source (Barker &
+Dold's 0.08 is the endogenous-residue fraction, not a decay factor;
+Siegrist et al. 1999 is the candidate); temperature coefficients are applied
+outside their sources' ranges (ASM2d's in the digester, Siegrist's in cold
+activated sludge); `pKa_IN` is not temperature-corrected; the competition
+test's tolerance and the regression pins (item 4).
+
 ## What the bio-P and acidogen sources give (read 2026-11-26)
 
 - **López-Vázquez et al. (2009)** models three populations, not two:

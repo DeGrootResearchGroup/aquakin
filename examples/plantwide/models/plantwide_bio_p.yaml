@@ -655,7 +655,7 @@ reactions:
     SPO4: auto
     SIC: auto
 - name: PAO_anoxic_maintenance_AC
-  rate: m_ATP_AER * 3.086695211 * theta_PAO_maint ** dT * share_AC_PAO * [XPAO] * etaNO3_BIOP * anoxic
+  rate: m_ATP_AER * 5.56094143 * theta_PAO_maint ** dT * share_AC_PAO * [XPAO] * anoxic
   stoichiometry:
     XPAO: -1.0
     SNO3: -0.35
@@ -729,7 +729,7 @@ reactions:
     SPO4: auto
     SIC: auto
 - name: PAO_anoxic_maintenance_PR
-  rate: m_ATP_AER * 3.289440976 * theta_PAO_maint ** dT * share_PR_PAO * [XPAO] * etaNO3_BIOP * anoxic
+  rate: m_ATP_AER * 5.843976471 * theta_PAO_maint ** dT * share_PR_PAO * [XPAO] * anoxic
   stoichiometry:
     XPAO: -1.0
     SNO3: -0.35

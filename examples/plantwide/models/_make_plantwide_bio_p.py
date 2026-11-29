@@ -88,13 +88,13 @@ def pool_yields(pop: str, origin: str, delta: float) -> dict:
     return stoich.yields(*pool_composition(pop, origin), pao=(pop == "PAO"))
 
 
-def m_s_per_atp(pop: str, origin: str) -> float:
-    """Aerobic maintenance on PHA per unit of the maintenance ATP requirement,
-    C-mol PHA per ATP-mol (Appendix 3: m_S = 12 m_ATP / (6 lambda + 27 lambda
-    delta + 8 beta + 30 beta delta))."""
+def m_s_per_atp(pop: str, origin: str, delta: float) -> float:
+    """Maintenance on PHA per unit of the maintenance ATP requirement, C-mol
+    PHA per ATP-mol (Appendix 3: m_S = 12 m_ATP / (6 lambda + 27 lambda delta
+    + 8 beta + 30 beta delta)), with the zone's ATP/NADH ratio ``delta``: less
+    ATP per NADH with nitrate, so more PHA burnt for the same ATP."""
     lam, beta, _ = stoich.phase(*pool_composition(pop, origin))
-    d = DELTA_AEROBIC
-    return 12 / (6 * lam + 27 * lam * d + 8 * beta + 30 * beta * d)
+    return 12 / (6 * lam + 27 * lam * delta + 8 * beta + 30 * beta * delta)
 
 
 # --- species -----------------------------------------------------------------
@@ -464,13 +464,17 @@ def oxidative_reactions(pop: str) -> tuple[list[dict], dict]:
                     rate=f"{r_pp} * {zf} * {cap}",
                     stoichiometry={"XPP": 1.0, **known, **acceptor(known), "SNH4": "auto", "SPO4": "auto", "SIC": "auto"}))
                 demand[zone].append(f"{x_pp} * {r_pp}")
-            # Maintenance: biomass oxidized at m_S Y_SX (rate: g COD biomass).
-            m = num(m_s_per_atp(pop, origin) * y["Y_SX"] * 24)
+            # Maintenance: biomass oxidized at m_S Y_SX (rate: g COD biomass),
+            # with the zone's delta and without the anoxic rate reduction,
+            # which slows growth, not the maintenance demand (the TU Delft
+            # model's anoxic maintenance, asm2d_tud mNO, is likewise
+            # unreduced).
+            m = num(m_s_per_atp(pop, origin, delta) * y["Y_SX"] * 24)
             known = {X: -1.0}
             th_m = f"theta_{'PAO' if is_pao else 'GAO'}_maint ** dT"
             rx.append(dict(
                 name=f"{pop}_{zone}_maintenance_{origin}",
-                rate=f"m_ATP_AER * {m} * {th_m} * {share} * [{X}] * {zf}",
+                rate=f"m_ATP_AER * {m} * {th_m} * {share} * [{X}] * {zone}",
                 stoichiometry={**known, **acceptor(known), "SNH4": "auto", "SPO4": "auto", "SIC": "auto"}))
     for zone in zones:
         e[f"store_cap_{pop}_{zone}"] = (
