@@ -55,7 +55,6 @@ RECORDED_LINES = {
     "aquakin/plant/bsm/evaluation.py::evaluate_bsm2": 112,
     "aquakin/plant/calibrate.py::_resolve_plant_problem": 200,
     "aquakin/plant/dynamic_solve.py::solve": 178,
-    "aquakin/plant/ifas.py::IFASUnit.__post_init__": 110,
     "aquakin/plant/interfaces.py::ASM1toADM1.translate": 127,
     "aquakin/plant/plant.py::Plant.__init__": 120,
     "aquakin/plant/sensitivity.py::solve_sensitivity": 104,

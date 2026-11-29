@@ -317,6 +317,13 @@ default), `"linear"` or `"constant"`, with `detachment_rate=`, let the thickness
 follow from the balance of growth and detachment; `"balance"` holds the total
 thickness at `biofilm_thickness` while the species still grow and stratify.
 
+In a film of several attached species, displacement alone sorts them as sharply
+as their growth rates differ, because nothing carries a population back against
+it. `matrix_diffusivity=` (m²/d) adds the mixing that blunts that front: one
+value for every attached species, so composition moves without mass and the film
+stays at `biofilm_density`. Raising it walks the film from the stratification
+displacement alone produces toward an even distribution.
+
 ### Sequencing batch reactors: how the feed arrives
 
 An `SBRUnit` cycles one tank through timed phases (`SBRPhase`: fill, react,
