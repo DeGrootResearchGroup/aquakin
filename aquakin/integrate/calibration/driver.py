@@ -9,7 +9,11 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.integrate._config import FORWARD_THROUGH_SOLVE_DIFF, STABLE_REVERSE_DIFF
+from aquakin.integrate._config import (
+    FORWARD_STABLE_DIFF,
+    FORWARD_THROUGH_SOLVE_DIFF,
+    STABLE_REVERSE_DIFF,
+)
 from aquakin.integrate.calibration.coords import _ic_theta_from_pools
 from aquakin.integrate.calibration.criteria import _fit_statistics
 from aquakin.integrate.calibration.laplace import (
@@ -62,7 +66,7 @@ def _fit_ad_selectors(diff: DifferentiationConfig) -> tuple[str, str]:
     gradient = diff.gradient_backend()
     if diff.mode == "forward" and gradient == "stable_adjoint":
         raise ValueError(
-            "diff=DifferentiationConfig(mode='forward', method='stable') is "
+            f"{FORWARD_STABLE_DIFF} is "
             "incompatible: the stable discrete adjoint is reverse-only. Use "
             f"{FORWARD_THROUGH_SOLVE_DIFF} (forward-mode through the solve, with "
             "optimizer=aquakin.OptimizerConfig(method='gauss_newton')) or "

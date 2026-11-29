@@ -10,6 +10,7 @@ import pytest
 
 import aquakin
 from aquakin.plant import CSTRUnit, InfluentExpression, Plant
+from tests.conftest import FIXTURES
 from tests.finite_difference import central_fd
 
 FEED = dict(SI=30.0, SS=69.5, XI=51.2, XS=202.32, XB_H=28.17, SND=6.95, XND=10.59, SALK=7.0)
@@ -285,3 +286,31 @@ def test_a_pattern_holding_a_non_finite_value_is_refused_by_the_spec(tmp_path, m
     plant = _tank(model, InfluentExpression(model, Q=float("inf"), composition=FEED))
     with pytest.raises(SpecError, match=r"influent 'feed' holds a value that is not finite \(Q\)"):
         plant.to_spec(tmp_path / "flowsheet.yaml")
+
+
+@pytest.fixture
+def clockless_model(tmp_path):
+    """The simple decay model with its rate constant's time unit removed, so
+    the model has no inferable time unit."""
+    text = (FIXTURES / "simple_model.yaml").read_text().replace('units: "s-1"', 'units: "1"')
+    path = tmp_path / "clockless.yaml"
+    path.write_text(text)
+    model = aquakin.load_model_from_file(path)
+    assert model.time_unit is None
+    return model
+
+
+def test_a_flow_unit_with_no_model_clock_is_refused(clockless_model):
+    """A declared Q unit has nothing to convert to when the model fixes no time
+    unit, so it is refused rather than silently left unconverted; given a clock
+    of its own, the same feed is read."""
+    with pytest.raises(ValueError, match=r"units declares \['Q'\], but model 'simple_decay' has no time unit"):
+        InfluentExpression(clockless_model, Q="100", composition={"A": "1"}, units={"Q": "m3/h"})
+    feed = InfluentExpression(
+        clockless_model, Q="100", composition={"A": "1"}, units={"Q": "m3/h"}, time_unit="h"
+    )
+    assert float(feed.at(0.0).Q) == pytest.approx(100.0)
+    # With no Q unit there is nothing to convert, so no clock is needed.
+    plain = InfluentExpression(clockless_model, Q="100", composition={"A": "1"}, units={"A": "mmol/L"})
+    assert float(plain.at(0.0).Q) == pytest.approx(100.0)
+

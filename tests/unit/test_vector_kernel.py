@@ -15,6 +15,7 @@ import pytest
 import aquakin
 from aquakin.core.vector_kernel import (
     UnsupportedNode,
+    _resolve_param,
     build_vectorized_rates,
 )
 from tests.finite_difference import central_fd
@@ -343,3 +344,12 @@ def test_math_functions_parameter_gradient_is_finite_at_depletion():
     # And the scalar evaluator agrees on it exactly.
     g_scalar = jax.grad(lambda q: jnp.sum(_scalar_rates(net, C, q, ca, 0)))(p)
     assert jnp.array_equal(g, g_scalar)
+
+
+def test_an_unresolvable_parameter_name_is_reported_by_the_kernel():
+    """The kernel's own guard: a name that neither the reaction nor the model
+    defines raises a ``KeyError`` naming it and its reaction. ``compile_model``
+    refuses such a name first, so this is reached only by a direct call."""
+    with pytest.raises(KeyError, match=r"Parameter 'k' \(reaction 'r1'\) not found"):
+        _resolve_param("k", "r1", {"other": 0})
+    assert _resolve_param("k", "r1", {"r1.k": 3, "k": 1}) == 3
