@@ -35,7 +35,20 @@ START = dict(SNH4=100.0, SIC=500.0, SPO4=20.0, SO2=2.0, XAOB=100.0, XNOB=100.0, 
 
 
 def sharon_plant(model, T):
-    """A 1.5 m3 tank fed 1 m3/d of centrate, aerated, at temperature ``T`` (K)."""
+    """A 1.5 m3 tank fed 1 m3/d of centrate, aerated, at temperature ``T``.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The plant-wide nitrite model.
+    T : float
+        Temperature, K.
+
+    Returns
+    -------
+    Plant
+        The one-reactor plant with its centrate feed.
+    """
     plant = Plant("sharon", time_unit="d")
     plant.add_unit(
         CSTRUnit(
@@ -54,8 +67,23 @@ def sharon_plant(model, T):
 
 
 def run(model, T, days=60.0):
-    """The reactor's ammonium, nitrite, nitrate, AOB and NOB at 0, ``days``/2
-    and ``days`` (40 residence times by default)."""
+    """Run the SHARON reactor from ``START`` and sample it three times.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The plant-wide nitrite model.
+    T : float
+        Temperature, K.
+    days : float, optional
+        Length of the run, d (40 residence times by default).
+
+    Returns
+    -------
+    dict of str to list of float
+        The reactor's ammonium, nitrite and nitrate (g N/m3) and AOB and NOB
+        (g COD/m3) at 0, ``days``/2 and ``days``, keyed by species name.
+    """
     plant = sharon_plant(model, T)
     y0 = plant.initial_state(overrides={"reactor": model.concentrations(START, base="zero")})
     times = np.array([0.0, days / 2.0, days])

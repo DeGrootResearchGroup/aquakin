@@ -352,6 +352,31 @@ Siegrist et al. 1999 is the candidate); temperature coefficients are applied
 outside their sources' ranges (ASM2d's in the digester, Siegrist's in cold
 activated sludge); `pKa_IN` is not temperature-corrected.
 
+**Digester states against ADM1 (2026-11-29, after decision 22).** The review
+found ammonium 1988 against ADM1's 1322 g N/m3 and acetate 47% high. Rerun on
+BSM2's digester feed (tank 5 of the 900-day run, g/m3):
+
+| | core | ADM1 |
+|---|---|---|
+| ammonium (g N) | 2074 | 1323 |
+| ammonium in the feed (g N) | 773 | 28 |
+| acetate / propionate / butyrate + valerate (g COD) | 138 / 17.6 / - | 89 / 17.6 / 26 |
+| total VFA (g COD) | 155 | 133 |
+| soluble substrate: SF / sugars + amino acids + LCFA | 0.3 | 125 (LCFA 107) |
+| slowly biodegradable: XS / Xc + carbohydrates + proteins + lipids | 112 | 256 |
+| inerts | 14853 | 17216 |
+| propionate oxidizers / acetoclastic / hydrogenotrophic | 203 / 724 / 334 | 101 / 677 / 285 |
+| dissolved CH4 (g COD), inorganic C (g C) | 57, 1102 | 55, 1142 |
+
+The ammonium gap is the feed translation, not digestion: total N is kept
+equal, and the core's inerts and biomass carry less N than ASM1's (0.02 and
+0.07 g N/g COD against 0.06 and 0.08), so the difference enters as ammonium
+(745 of the 751 g N/m3). The acetate gap is mostly lumping: the core has no
+butyrate or valerate, so total VFA is 17% high. ADM1 holds 107 g COD/m3 of
+LCFA the core has no state for, and its inerts are higher because its
+interface puts part of the feed's biomass into them, which the core instead
+degrades (particulate COD destroyed 58.9% against 54.2%).
+
 The competition test's 3-point tolerance was justified by the simplified
 form's 3.1-point worst case; the generated model's is 12.3 points, all of it
 at pH 7.5 (1.8 at most at pH 6.0 and 7.0, where the test's four cases sit).
@@ -630,7 +655,7 @@ NO3 to NO2 (2 e per N: the nitrate coefficient times 5/2), and `f_NO2_N2 *
 anoxic_NO2` going NO2 to N2 (3 e per N: the nitrate coefficient times 5/3, as
 nitrite). Yields and the other coefficients are unchanged. `f_NO3_NO2` 0.35
 and `f_NO2_N2` 0.6 are ASMN's 0.28 and 3 x 0.16 over ASM2d's 0.8; `KNO2_H` is
-ASMN's 0.2. In balance (nitrite made as fast as used, `r2 = 1.5 r1`) the
+0.05 (Latimer et al. 2009; ASMN's is 0.2). In balance (nitrite made as fast as used, `r2 = 1.5 r1`) the
 nitrate step limits, and the pair runs at 0.35 + 0.525 = 0.875 of the one
 process's rate: ASMN's chain at 0.70 against ASM1's 0.8.
 
@@ -738,7 +763,8 @@ the recalculated pure-culture yields, so it is not used. Mehrani et al.'s
 calibrated growth rates (AOB 0.57, NOB 0.11, apparently at 12 C, with
 comammox in the model and decay fixed) are not used either.
 
-**Anammox** (Hao et al. 2002, Table AIII, 30 C, from Strous et al. 1998): max
+**Anammox** (Hao et al. 2002, Table AIII, 30 C; the table cites Strous et al.
+1998, who report 0.065 1/d at 32-33 C, as Hao et al.'s text does): max
 growth 0.072 1/d, decay 0.003 1/d, both with theta 1.0994 (70 kJ/mol between
 20 and 30 C; 0.028 1/d at 20 C, Hao et al. quote 0.03), ammonium 0.07 and
 nitrite 0.05 g N/m3, oxygen inhibition 0.01 g/m3. Stoichiometry: Strous et

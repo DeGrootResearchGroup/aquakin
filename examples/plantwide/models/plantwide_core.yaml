@@ -19,7 +19,9 @@ model:
     active in a unit follows from its conditions alone; no process or parameter
     depends on the unit type. COD, nitrogen and carbon are balanced in every process through
     declared compositions and solved coefficients. pH enters as a condition at
-    this level; there is no phosphorus, alkalinity or gas phase.
+    this level; there is no phosphorus or alkalinity. The dissolved gases are
+    declared (gases:), and the unit that owns a gas phase (aeration, a
+    digester headspace) transfers them.
   references:
     - "Henze, Gujer, Mino, Matsuo, Wentzel, Marais & van Loosdrecht (1999). Activated Sludge Model No. 2d, ASM2d. Water Sci. Technol. 39(1), 165-182. doi:10.1016/S0273-1223(98)00829-4"
     - "Batstone, Keller, Angelidaki, Kalyuzhnyi, Pavlostathis, Rozzi, Sanders, Siegrist & Vavilin (2002). Anaerobic Digestion Model No. 1 (ADM1). IWA Scientific and Technical Report No. 13."
@@ -68,7 +70,7 @@ conditions:
 # to the air and a digester to its headspace (aquakin.core.gases has the gas
 # properties and their sources). molar_mass converts each species' units to
 # mol/L: g O2, g N (28 g per mol N2), g COD (64 per mol CH4, 16 per mol H2) and
-# g C per m3. Only the un-ionised H2CO3* of the inorganic carbon transfers.
+# g C per m3. Only the un-ionized H2CO3* of the inorganic carbon transfers.
 gases:
   temperature_field: T
   pH_field: pH
@@ -101,9 +103,9 @@ parameters:
   etaNO3_H:   {value: 0.8,   units: "-", bounds: [0.1, 1.0], transform: logit}
   etaNO3_HYD: {value: 0.6,   units: "-", bounds: [0.1, 1.0], transform: logit}
   # Hydrolysis without oxygen or nitrate has two terms. The heterotrophs
-  # hydrolyse at ASM2d's reduced factor (Henze et al. 1999), which dominates
+  # hydrolyze at ASM2d's reduced factor (Henze et al. 1999), which dominates
   # in activated sludge, where heterotrophs are abundant; and the slowly
-  # biodegradable organics hydrolyse first-order, whichever organisms are
+  # biodegradable organics hydrolyze first-order, whichever organisms are
   # present (Siegrist et al. 2002, Table 3: 0.25 1/d at 35 C, 0.4 at 55 C,
   # exp(0.024 (T - 35))), which dominates in a digester.
   etafe:      {value: 0.4,   units: "-", bounds: [0.05, 1.0], transform: logit}

@@ -31,14 +31,15 @@ import yaml
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "lopez_vazquez_2009"))
-import stoich  # noqa: E402  (the reference's yield formulas, one implementation)
+import model as reference  # noqa: E402  (after the sys.path insert: López-Vázquez's anaerobic stoichiometry)
+import stoich  # noqa: E402  (after the sys.path insert: López-Vázquez's yield formulas, shared with the reference implementation)
 
 CORE = HERE / "plantwide_core.yaml"
 OUT = HERE / "plantwide_bio_p.yaml"
 
 # g COD per C-mol (degree of reduction x 8) and molar masses.
 COD = dict(HAc=32.0, HPr=112.0 / 3.0, GLY=32.0, PHB=36.0, PHV=38.4, PH2MV=40.0)
-COD_X = 8.0 * stoich.REDOX_BM  # biomass CH1.84 O0.5 N0.19 P0.015
+COD_X = stoich.COD_X  # biomass CH1.84 O0.5 N0.19 P0.015
 P_G, N_G, C_G = 31.0, 14.0, 12.0
 NO3_COD = 40.0 / 14.0  # g COD accepted per g NO3-N reduced to N2
 PH_REF = 7.0
@@ -47,6 +48,8 @@ DELTA_AEROBIC = 1.85
 # (asm2d_tud: 1.39 / 1.72); the anoxic P and glycogen yields then land within
 # about 10% of its values.
 DELTA_ANOXIC = 0.928
+# The reference implementation's names for the three populations.
+REFERENCE_POP = dict(PAO="PAO", GAOC="CMP", GAOA="ALP")
 
 POPS = dict(
     PAO=dict(X="XPAO", GLY="XGLY_PAO", AC="XPHA_PAO_AC", PR="XPHA_PAO_PR", label="PAOs (Accumulibacter)"),
@@ -56,54 +59,139 @@ POPS = dict(
 
 
 def num(x: float) -> float:
+    """Round a number to 10 significant digits, so the YAML holds short, stable values.
+
+    Parameters
+    ----------
+    x : float
+        The number.
+
+    Returns
+    -------
+    float
+        ``x`` rounded to 10 significant digits.
+    """
     return float(f"{x:.10g}")
 
 
 def pool_composition(pop: str, origin: str) -> tuple[float, float, float]:
-    """(PHB, PHV, PH2MV) C-fractions of a pool at pH 7 (source Table 1 and
-    Appendix 2)."""
-    if pop == "PAO":
-        return (1.0, 0.0, 0.0) if origin == "AC" else (0.0, 0.56 / 1.23, 0.67 / 1.23)
-    if origin == "AC":
-        a = 0.057 * PH_REF - 0.34
-        d = 5 / 3 + 4 * a / 3
-        parts = (
-            (9 / 6 + 2 * a / 3) ** 2 / d,
-            2.5 * (9 / 6 + 2 * a / 3) * (1 / 6 + 2 * a / 3) / d,
-            1.5 * (1 / 6 + 2 * a / 3) ** 2 / d,
-        )
-    else:
-        parts = (0.10, 0.58, 0.82)
+    """(PHB, PHV, PH2MV) C-fractions of a pool: the PHA made from its acid at
+    PH_REF (López-Vázquez et al. Table 1 and Appendix 2, as the reference
+    implementation writes them).
+
+    Parameters
+    ----------
+    pop : {"PAO", "GAOC", "GAOA"}
+        The population.
+    origin : {"AC", "PR"}
+        The acid the pool is made from.
+
+    Returns
+    -------
+    tuple of float
+        The three C-fractions, summing to 1.
+    """
+    acid = "HAc" if origin == "AC" else "HPr"
+    made = reference.anaerobic_stoich(REFERENCE_POP[pop], acid, PH_REF)
+    parts = tuple(made.get(k, 0.0) for k in ("PHB", "PHV", "PH2MV"))
     tot = sum(parts)
     return tuple(p / tot for p in parts)
 
 
 def pool_cod(comp) -> float:
-    """g COD per C-mol of a pool."""
+    """g COD per C-mol of a pool.
+
+    Parameters
+    ----------
+    comp : tuple of float
+        The pool's PHB, PHV and PH2MV C-fractions (``pool_composition``).
+
+    Returns
+    -------
+    float
+        The pool's COD, g COD per C-mol.
+    """
     return sum(f * COD[k] for f, k in zip(comp, ("PHB", "PHV", "PH2MV")))
 
 
 def pool_yields(pop: str, origin: str, delta: float) -> dict:
+    """Yields on a PHA pool for the zone's ATP/NADH ratio (Appendix 3).
+
+    Sets ``stoich.DELTA`` to ``delta`` before computing them.
+
+    Parameters
+    ----------
+    pop : {"PAO", "GAOC", "GAOA"}
+        The population.
+    origin : {"AC", "PR"}
+        The acid the pool is made from.
+    delta : float
+        ATP per NADH: ``DELTA_AEROBIC`` with oxygen, ``DELTA_ANOXIC`` with
+        nitrate.
+
+    Returns
+    -------
+    dict
+        ``stoich.yields`` of the pool's composition: ``Y_SX``, ``Y_SGLY`` and
+        ``Y_SPP`` in C-mol biomass, C-mol glycogen and P-mol poly-P per C-mol
+        PHA (``Y_SPP`` only for the PAOs), the oxygen yields per mol O2, and
+        ``redox_pha``.
+    """
     stoich.DELTA = delta
     return stoich.yields(*pool_composition(pop, origin), pao=(pop == "PAO"))
 
 
 def m_s_per_atp(pop: str, origin: str, delta: float) -> float:
-    """Maintenance on PHA per unit of the maintenance ATP requirement, C-mol
-    PHA per ATP-mol (Appendix 3: m_S = 12 m_ATP / (6 lambda + 27 lambda delta
-    + 8 beta + 30 beta delta)), with the zone's ATP/NADH ratio ``delta``: less
-    ATP per NADH with nitrate, so more PHA burnt for the same ATP."""
-    lam, beta, _ = stoich.phase(*pool_composition(pop, origin))
-    return 12 / (6 * lam + 27 * lam * delta + 8 * beta + 30 * beta * delta)
+    """Maintenance on PHA per unit of the maintenance ATP requirement.
+
+    C-mol PHA per ATP-mol (Appendix 3: m_S = 12 m_ATP / (6 lambda + 27 lambda
+    delta + 8 beta + 30 beta delta)), with the zone's ATP/NADH ratio
+    ``delta``: less ATP per NADH with nitrate, so more PHA burnt for the same
+    ATP.
+
+    Parameters
+    ----------
+    pop : {"PAO", "GAOC", "GAOA"}
+        The population.
+    origin : {"AC", "PR"}
+        The acid the pool is made from.
+    delta : float
+        ATP per NADH in the zone.
+
+    Returns
+    -------
+    float
+        m_S / m_ATP, C-mol PHA per ATP-mol.
+    """
+    return stoich.maintenance_per_atp(*pool_composition(pop, origin), delta=delta)
 
 
 # --- species -----------------------------------------------------------------
 
 def biomass_composition() -> dict:
+    """Composition of the PAO and GAO biomass, CH1.84 O0.5 N0.19 P0.015, per g COD.
+
+    Returns
+    -------
+    dict of str to float
+        ``COD`` (1), ``N`` (g N/g COD), ``P`` (g P/g COD) and ``C``
+        (g C/g COD).
+    """
     return dict(COD=1.0, N=num(0.19 * N_G / COD_X), P=num(0.015 * P_G / COD_X), C=num(C_G / COD_X))
 
 
 def species() -> list[dict]:
+    """The bio-P level's species entries.
+
+    Phosphate, the phosphorus contents of the core's organics and biomass,
+    poly-P, and for each population its biomass, glycogen and two PHA pools.
+
+    Returns
+    -------
+    list of dict
+        The species, as YAML mappings (new species in full, core species with
+        only their added phosphorus content).
+    """
     out = [
         dict(name="SPO4", units="g_P/m3", default_concentration=5.0,
              description="Ortho-phosphate", composition=dict(P=1.0)),
@@ -132,14 +220,37 @@ def species() -> list[dict]:
 # --- parameters ----------------------------------------------------------------
 
 def per_day(q_cmol_per_h: float, cod_numerator: float) -> float:
-    """C-mol/(C-mol X h) of a compound -> g COD (or g P) per g COD X per day."""
+    """C-mol/(C-mol X h) of a compound -> g COD (or g P) per g COD X per day.
+
+    Parameters
+    ----------
+    q_cmol_per_h : float
+        Specific rate, C-mol (or P-mol) of the compound per C-mol biomass per
+        hour.
+    cod_numerator : float
+        The compound's g COD per C-mol (or g P per P-mol).
+
+    Returns
+    -------
+    float
+        The rate in g COD (or g P) per g COD biomass per day.
+    """
     return num(q_cmol_per_h * 24.0 * cod_numerator / COD_X)
 
 
 def parameters() -> dict:
+    """The bio-P level's parameters.
+
+    Returns
+    -------
+    dict of str to dict
+        Each parameter's YAML entry: ``value`` and ``units``, and where
+        estimated its ``bounds``, ``transform`` and ``prior``.
+    """
     p = {}
 
     def add(name, value, units, bounds=None, transform="positive_log", prior=None):
+        """Record parameter ``name`` in ``p``; returns nothing."""
         entry = dict(value=num(value), units=units)
         if bounds:
             entry.update(bounds=[num(b) for b in bounds], transform=transform)
@@ -237,10 +348,21 @@ THETA = dict(  # Appendix 5; decay as the core's heterotrophs (ASM2d, 2 ** 0.1)
     PAO_upt=1.095, PAO_ana=1.096, PAO_PHA=1.129, PAO_GLY=1.125, PAO_PP=1.031, PAO_maint=1.064,
     GAO_upt=1.211, GAO_ana=1.028, GAO_PHA=1.109, GAO_GLY=1.071, GAO_maint=1.046, decay=1.0717735,
 )
-M_ATP_AER = 0.019  # ATP-mol/(C-mol h), Appendix 3
+M_ATP_AER = stoich.M_ATP_AER
 
 
 def expressions() -> dict:
+    """The bio-P level's named expressions.
+
+    Nutrient limits, temperature and pH factors, the transport energies
+    alpha(pH), and per population its storage fractions, pool shares and the
+    Murnleitner kinetics drives of its aerobic storage (Appendix 6).
+
+    Returns
+    -------
+    dict of str to str
+        Expression name to expression text.
+    """
     e = {
         "nutrient_limit": "monod([SNH4], KNH4_H) * monod([SPO4], KP_H)",
         "nutrient_limit_AN": "monod([SNH4], K_S_IN) * monod([SPO4], KP_H)",
@@ -264,8 +386,11 @@ def expressions() -> dict:
         e[f"x_C_{pop}"] = f"[{X}] / {num(COD_X)}"
         e[f"f_PHA_{pop}"] = f"safe_div(pha_C_{pop}, x_C_{pop})"
         e[f"f_GLY_{pop}"] = f"safe_div([{s['GLY']}] / 32.0, x_C_{pop})"
-        e[f"share_AC_{pop}"] = f"safe_div([{s['AC']}] / {c_ac}, pha_C_{pop})"
+        # Each pool's share of the PHA; without PHA, all of it counts as
+        # acetate-derived (the reference implementation's PHB), so maintenance,
+        # which does not use PHA, keeps running (Appendix 6).
         e[f"share_PR_{pop}"] = f"safe_div([{s['PR']}] / {c_pr}, pha_C_{pop})"
+        e[f"share_AC_{pop}"] = f"1 - share_PR_{pop}"
         fmax = "fGLY_max_PAO" if pop == "PAO" else "fGLY_max_GAO"
         e[f"room_GLY_{pop}"] = f"max({fmax} - f_GLY_{pop}, 0)"
         # Murnleitner kinetics on the storage fractions (Appendix 6), C-mol/h
@@ -294,7 +419,15 @@ def expressions() -> dict:
 # --- reactions -------------------------------------------------------------------
 
 def core_overrides() -> list[dict]:
-    """Every core reaction also closes phosphorus on SPO4."""
+    """Every core reaction also closes phosphorus on SPO4.
+
+    Returns
+    -------
+    list of dict
+        One override per reaction of ``plantwide_core.yaml``: its name,
+        ``SPO4: auto``, and ``P`` added to its ``conserved_for`` where it has
+        one.
+    """
     core = yaml.safe_load(CORE.read_text())
     out = []
     for r in core["reactions"]:
@@ -306,12 +439,44 @@ def core_overrides() -> list[dict]:
 
 
 def anoxic_acceptor(stoich_known: dict, cod: dict) -> float:
-    """SNO3 coefficient closing COD with N2 as the product: the COD of the known
-    terms (taken as their own units, g COD) over 40/14."""
+    """SNO3 coefficient closing COD with N2 as the product.
+
+    The COD of the known terms (taken as their own units, g COD) over 40/14.
+
+    Parameters
+    ----------
+    stoich_known : dict of str to float
+        The reaction's known coefficients by species.
+    cod : dict of str to float
+        g COD per unit of each species in ``stoich_known``.
+
+    Returns
+    -------
+    float
+        The nitrate coefficient, g N per unit of reaction (negative: consumed).
+    """
     return num(sum(v * cod[k] for k, v in stoich_known.items()) / NO3_COD)
 
 
 def anaerobic_reactions(pop: str) -> list[dict]:
+    """Anaerobic processes of one population.
+
+    Acetate and propionate uptake into the PHA pools at their alpha = 0
+    stoichiometry, the pH-dependent transport energy as its own process (and
+    for the PAOs the propionate glycogen correction above pH 7), and anaerobic
+    maintenance: poly-P for the PAOs, glycogen to PHA for the GAOs (Zeng et
+    al. 2003a, Eq. 21).
+
+    Parameters
+    ----------
+    pop : {"PAO", "GAOC", "GAOA"}
+        The population.
+
+    Returns
+    -------
+    list of dict
+        The reactions, as YAML mappings.
+    """
     s = POPS[pop]
     X, GLY, AC, PR = s["X"], s["GLY"], s["AC"], s["PR"]
     rx = []
@@ -342,7 +507,7 @@ def anaerobic_reactions(pop: str) -> list[dict]:
             a = "alpha_PAO_HAc" if acid == "HAc" else "alpha_PAO_HPr_pH"
             rx.append(dict(
                 name=f"{name}_transport_energy",
-                description="Poly-P hydrolysed for the pH-dependent VFA transport, per unit uptake times alpha(pH).",
+                description="Poly-P hydrolyzed for the pH-dependent VFA transport, per unit uptake times alpha(pH).",
                 rate=f"{a} * ({rate})",
                 stoichiometry={"XPP": -num(P_G / COD[acid]), "SPO4": "auto"},
                 conserved_for=["P"]))
@@ -435,6 +600,7 @@ def oxidative_reactions(pop: str) -> tuple[list[dict], dict]:
             cod = {pool: 1.0, X: 1.0, GLY: 1.0}
 
             def acceptor(known):
+                """Return the zone's electron-acceptor coefficients for the ``known`` terms."""
                 if zone == "aerobic":
                     return {"SO2": "auto"}
                 return {"SNO3": anoxic_acceptor(known, cod), "SN2": "auto"}
@@ -484,8 +650,22 @@ def oxidative_reactions(pop: str) -> tuple[list[dict], dict]:
 
 
 def decay_reactions(pop: str) -> list[dict]:
-    """Death-regeneration without O2 and NO3, releasing the storage pools
-    (decision 12)."""
+    """Death-regeneration without O2 and NO3, releasing the storage pools (decision 12).
+
+    The biomass decays to slowly biodegradable and inert COD, the PHA pools
+    lyse to acetate, glycogen to slowly biodegradable COD and poly-P to
+    phosphate.
+
+    Parameters
+    ----------
+    pop : {"PAO", "GAOC", "GAOA"}
+        The population.
+
+    Returns
+    -------
+    list of dict
+        The reactions, as YAML mappings.
+    """
     s = POPS[pop]
     rate = "b_BIOP * theta_decay ** dT * decay_switch"
     rx = [dict(name=f"decay_of_{pop}", rate=f"{rate} * [{s['X']}]",
@@ -504,6 +684,14 @@ def decay_reactions(pop: str) -> list[dict]:
 
 
 def build() -> dict:
+    """The bio-P level's model file.
+
+    Returns
+    -------
+    dict
+        The YAML data: model metadata, conserved quantities, species,
+        parameters, expressions and reactions.
+    """
     reactions, expr = core_overrides(), expressions()
     for pop in POPS:
         oxidative, shared = oxidative_reactions(pop)
@@ -521,7 +709,7 @@ def build() -> dict:
                 "by origin (acetate, propionate) with fixed compositions, so every yield is a "
                 "constant; pH effects are carried in the rates. Only the PAOs denitrify; their anoxic processes use the "
                 "TU Delft anoxic reduction (rates by etaNO3_BIOP, yields by an ATP/NADH ratio of "
-                "0.928); PAOs and GAOs keep the source's maintenance and decay only without O2 and "
+                "0.928); PAOs and GAOs keep Lopez-Vazquez et al.'s maintenance and decay only without O2 and "
                 "NO3. Generated by _make_plantwide_bio_p.py."
             ),
             references=[
@@ -542,6 +730,7 @@ def build() -> dict:
 
 
 def main() -> None:
+    """Write ``plantwide_bio_p.yaml`` from ``build`` with its generated-file header."""
     header = "# Auto-generated by _make_plantwide_bio_p.py -- do not edit by hand.\n"
     OUT.write_text(header + yaml.safe_dump(build(), sort_keys=False, width=100, allow_unicode=True))
     print(f"wrote {OUT.name}")

@@ -11,7 +11,7 @@ constant dry-weather influent, carried into each model's species:
   ``XP`` with the particulate inerts ``XI``;
 - total nitrogen kept: ammonium is what the influent's total N leaves after the
   model's own organic N contents;
-- alkalinity as inorganic carbon for the core (12 g C per mol); ASM2d gets
+- alkalinity as inorganic carbon for the core (by its CO2 molar mass); ASM2d gets
   alkalinity and phosphate in excess (its growth is limited by both, the core's
   by neither).
 
@@ -19,16 +19,20 @@ Two comparisons:
 
 - *aligned*: the core's own anaerobic processes switched off (``q_FE`` 0,
   ``eta_b_AN`` 1, ``kH_AN`` 0), and ASM2d's fermentation (``qfe`` 0); both
-  then hydrolyse at ASM2d's ``etafe``. The two then share every process, and their
+  then hydrolyze at ASM2d's ``etafe``. The two then share every process, and their
   steady states should agree;
 - *as shipped*: each model with its defaults, to measure what the core's
   choices change on a nitrifying-denitrifying plant.
 
-Run as a script to print both (about 2 minutes).
+Run as a script to print every table of the README: the two comparisons at
+20 C (with ASM2d's positivity limiter on and off), the plant-wide core and
+nitrite levels at 15 and 20 C, and the nitrite level with Hiatt & Grady's
+NOB oxygen half-saturation (about 10 minutes).
 """
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 
 import aquakin
@@ -38,6 +42,7 @@ from aquakin.plant.bsm.warmstart import BSM1_WARM_REACTOR_COMPOSITION
 from aquakin.plant.cstr import Aeration
 
 CORE = Path(__file__).resolve().parents[1] / "models" / "plantwide_core.yaml"
+NITRITE = CORE.parent / "plantwide_nitrite.yaml"
 
 # BSM1's constant (flow-weighted dry-weather) influent, ASM1 species, g/m3
 # (alkalinity mol/m3): Copp (2002), the COST benchmark, Table 5.1.
@@ -49,7 +54,6 @@ BSM1_INFLUENT = {
 # ASM1's organic N contents (g N/g COD): biomass 0.086 (i_XB), inert products
 # 0.06 (i_XP); the remaining organic N is the influent's SND and XND.
 ASM1_I_XB, ASM1_I_XP = 0.086, 0.06
-SALK_TO_SIC = 12.0  # g C per mol of alkalinity (bicarbonate)
 EXCESS = 1.0e6  # ASM2d's phosphate and alkalinity, far above their half-saturations
 # Phosphate for the plant-wide levels that carry it: BSM1's influent has none,
 # and 10 g P/m3 keeps growth unlimited by it (half-saturation 0.01 g P/m3).
@@ -60,7 +64,18 @@ AOB_SHARE = 0.18 / (0.18 + 0.06)
 
 
 def asm1_total_n(values):
-    """Total nitrogen (g N/m3) of an ASM1 composition."""
+    """Total nitrogen of an ASM1 composition.
+
+    Parameters
+    ----------
+    values : dict
+        ASM1 concentrations by species name, g/m3.
+
+    Returns
+    -------
+    float
+        Total nitrogen, g N/m3.
+    """
     return (
         values["SNH"] + values["SNO"] + values["SND"] + values["XND"]
         + ASM1_I_XB * (values["XB_H"] + values["XB_A"]) + ASM1_I_XP * values["XP"]
@@ -74,7 +89,20 @@ def carry_over(model, values):
     A level with two-step nitrification gets ASM1's nitrifiers as AOB and NOB
     in the ratio of their yields; a level with phosphate but no alkalinity
     state (from the bio-P level on) gets phosphate at a non-limiting
-    ``PLANTWIDE_PO4``."""
+    ``PLANTWIDE_PO4``.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        A plant-wide level or ``asm2d``.
+    values : dict
+        ASM1 concentrations by species name, g/m3 (alkalinity mol/m3).
+
+    Returns
+    -------
+    dict
+        Concentrations by ``model``'s species names.
+    """
     out = {
         "SF": values["SS"], "SI": values["SI"], "XS": values["XS"], "XH": values["XB_H"],
         "XI": values["XI"] + values["XP"], "SO2": values["SO"], "SNO3": values["SNO"],
@@ -85,7 +113,9 @@ def carry_over(model, values):
         out["XAOB"] = AOB_SHARE * values["XB_A"]
         out["XNOB"] = (1.0 - AOB_SHARE) * values["XB_A"]
     if "SIC" in model.species_index:
-        out["SIC"] = values["SALK"] * SALK_TO_SIC
+        # Alkalinity as bicarbonate carbon: ASM1's SALK (mol/m3) to mol/L, then
+        # to the model's g C/m3 by its declared CO2 molar mass.
+        out["SIC"] = values["SALK"] / 1000.0 * model.gases.by_gas("CO2").molar_mass
         if "SPO4" in model.species_index:
             out["SPO4"] = PLANTWIDE_PO4
     else:
@@ -100,7 +130,20 @@ def carry_over(model, values):
 
 def aligned_parameters(plant, model):
     """The plant's parameters with the processes the two models do not share
-    switched off (see the module docstring)."""
+    switched off (see the module docstring).
+
+    Parameters
+    ----------
+    plant : Plant
+        BSM1 on ``model``.
+    model : CompiledModel
+        ``plantwide_core`` or ``asm2d``.
+
+    Returns
+    -------
+    jnp.ndarray
+        The plant's parameter vector.
+    """
     p = plant.default_parameters()
     if model.name == "plantwide_core":
         settings = {"q_FE": 0.0, "eta_b_AN": 1.0, "kH_AN": 0.0}
@@ -111,8 +154,24 @@ def aligned_parameters(plant, model):
     return p
 
 
-def bsm1_plant(model):
-    """BSM1 on ``model``, aerated in tanks 3 to 5 at BSM1's kLa, its influent added."""
+def bsm1_plant(model, T=None):
+    """BSM1 on ``model``, aerated in tanks 3 to 5 at BSM1's kLa, its influent added.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The activated-sludge model.
+    T : float, optional
+        Temperature, K, at pH 7; ``build_bsm1``'s default conditions if not
+        given.
+
+    Returns
+    -------
+    plant : Plant
+        The plant.
+    y0 : jnp.ndarray
+        Its initial state, every reactor at BSM1's warm-start composition.
+    """
     # A model that declares dissolved gases has them stripped by the air
     # (the core's hydrogen, methane, nitrogen and CO2); ASM2d declares none.
     stripped = "model" if model.gases is not None else None
@@ -123,7 +182,8 @@ def bsm1_plant(model):
         for i, kla in enumerate(BSM1_KLA)
         if kla > 0
     }
-    plant = build_bsm1(model, aeration=aeration, use_takacs=False)
+    conditions = None if T is None else {"T": T, "pH": 7.0}
+    plant = build_bsm1(model, aeration=aeration, use_takacs=False, conditions=conditions)
     plant.add_influent(
         "feed",
         model.influent(carry_over(model, BSM1_INFLUENT), Q=BSM1_Q_AVG),
@@ -134,46 +194,140 @@ def bsm1_plant(model):
     return plant, y0
 
 
-def run(model, params=None):
-    plant, y0 = bsm1_plant(model)
+def run(model, params=None, T=None):
+    """BSM1's steady state on ``model``.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The activated-sludge model.
+    params : jnp.ndarray, optional
+        The plant's parameter vector; its defaults if not given.
+    T : float, optional
+        Temperature, K (see ``bsm1_plant``).
+
+    Returns
+    -------
+    dict
+        ``plant``, ``model``, ``steady`` (the steady-state result) and
+        ``params``.
+    """
+    plant, y0 = bsm1_plant(model, T)
     params = plant.default_parameters() if params is None else params
     steady = plant.steady_state(params=params, y0=y0, tol=1e-9, max_iter=2000)
     return dict(plant=plant, model=model, steady=steady, params=params)
 
 
-def summary(result):
+SUMMARY_SPECIES = (
+    "SNH4", "SNO2", "SNO3", "SO2", "SF", "XH", "XS", "XI", "XAUT", "XAOB", "XNOB", "SPRO", "SH2",
+)
+
+
+def summary(result, species=SUMMARY_SPECIES):
     """Tank 5 at the steady state (the settler reacts nothing, so at steady
-    state tank 5's solubles are the effluent's)."""
+    state tank 5's solubles are the effluent's).
+
+    Parameters
+    ----------
+    result : dict
+        What ``run`` returns.
+    species : sequence of str, optional
+        The species to report; one the model lacks reads 0.
+
+    Returns
+    -------
+    dict
+        Tank 5's concentration by species name, g/m3.
+    """
     plant, model = result["plant"], result["model"]
     tank5 = plant.states_by_unit(result["steady"].state)["tank5"]
 
-    def at(species):
-        return float(tank5[model.species_index[species]]) if species in model.species_index else 0.0
+    def at(name):
+        """Tank 5's concentration of ``name``, or 0 if the model lacks it."""
+        return float(tank5[model.species_index[name]]) if name in model.species_index else 0.0
 
-    return dict(
-        SNH4=at("SNH4"),
-        SNO3=at("SNO3"),
-        SF=at("SF"),
-        XH=at("XH"),
-        XAUT=at("XAUT"),
-        XS=at("XS"),
-        XI=at("XI"),
-        SO2=at("SO2"),
-        SPRO=at("SPRO"),
-        SH2=at("SH2"),
+    return {name: at(name) for name in species}
+
+
+def print_table(title, rows, species):
+    """Print ``rows`` (label -> ``summary``) as a table of ``species``.
+
+    Parameters
+    ----------
+    title : str
+        The table's heading.
+    rows : dict
+        Label to tank 5's concentrations, as ``summary`` returns them.
+    species : sequence of str
+        The columns.
+    """
+    print(f"\n{title}")
+    print(f"{'':44s}" + "".join(f"{k:>10s}" for k in species))
+    for label, r in rows.items():
+        print(f"{label:44s}" + "".join(f"{r[k]:10.3f}" for k in species))
+
+
+def against_asm2d(core, asm2d):
+    """The core and ASM2d at 20 C, aligned and as shipped, ASM2d with and
+    without its positivity limiter (the README's *Against ASM2d* table).
+
+    Parameters
+    ----------
+    core, asm2d : CompiledModel
+        The plant-wide core and the shipped ``asm2d``.
+
+    Returns
+    -------
+    dict
+        Label to tank 5's concentrations.
+    """
+    without_limiter = dataclasses.replace(asm2d, positivity_threshold=None)
+    cases = (
+        ("core, aligned", core, True),
+        ("ASM2d, aligned, without its positivity limiter", without_limiter, True),
+        ("ASM2d, aligned, with its limiter", asm2d, True),
+        ("core, as shipped", core, False),
+        ("ASM2d, as shipped", asm2d, False),
     )
+    rows = {}
+    for label, model, aligned in cases:
+        plant, _ = bsm1_plant(model)
+        params = aligned_parameters(plant, model) if aligned else None
+        rows[label] = summary(run(model, params))
+    return rows
+
+
+def by_temperature(core, nitrite):
+    """The core and the nitrite level as shipped at 15 and 20 C (the README's
+    benchmark table), and the nitrite level with Hiatt & Grady's (2008) NOB
+    oxygen half-saturation, 1.2 g O2/m3.
+
+    Parameters
+    ----------
+    core, nitrite : CompiledModel
+        The plant-wide core and nitrite levels.
+
+    Returns
+    -------
+    dict
+        Label to tank 5's concentrations.
+    """
+    rows = {}
+    for T in (288.15, 293.15):
+        for label, model in (("core", core), ("nitrite level", nitrite)):
+            rows[f"{label}, {T - 273.15:.0f} C"] = summary(run(model, T=T))
+        plant, _ = bsm1_plant(nitrite, T)
+        params = plant.default_parameters()
+        params = params.at[plant.parameter_index(f"{nitrite.name}.KO2_NOB")].set(1.2)
+        rows[f"nitrite level, NOB oxygen K 1.2, {T - 273.15:.0f} C"] = summary(run(nitrite, params, T))
+    return rows
 
 
 if __name__ == "__main__":
     core = aquakin.load_model_from_file(CORE)
     asm2d = aquakin.load_model("asm2d")
-    rows = {}
-    for label, aligned in (("aligned", True), ("as shipped", False)):
-        for model in (core, asm2d):
-            plant, _ = bsm1_plant(model)
-            params = aligned_parameters(plant, model) if aligned else None
-            rows[f"{model.name}, {label}"] = summary(run(model, params))
-    keys = list(next(iter(rows.values())))
-    print(f"{'':28s}" + "".join(f"{k:>9s}" for k in keys))
-    for label, r in rows.items():
-        print(f"{label:28s}" + "".join(f"{r[k]:9.3f}" for k in keys))
+    nitrite = aquakin.load_model_from_file(NITRITE)
+    print_table("Against ASM2d (20 C, tank 5, g/m3)", against_asm2d(core, asm2d),
+                ("SNH4", "SNO3", "XH", "XS", "SPRO", "SH2"))  # fmt: skip
+    print_table("By temperature (tank 5, g/m3)", by_temperature(core, nitrite),
+                ("SNH4", "SNO2", "SNO3", "SO2", "XAUT", "XAOB", "XNOB"))  # fmt: skip

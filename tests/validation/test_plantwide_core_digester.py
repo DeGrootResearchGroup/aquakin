@@ -13,13 +13,19 @@ Checked, each independently of any fitted value:
   equals what leaves in the digestate and as methane;
 - digestion does not depend on which organisms carry the feed's COD: with the
   feed's heterotrophs moved into slowly biodegradable organics (same COD), the
-  digester makes no less methane. (Hydrolysis catalysed by the heterotrophs
+  digester makes no less methane. (Hydrolysis catalyzed by the heterotrophs
   alone made 113 against 1067 kg CH4/d here.)
 
 Not asserted, for the record: on this feed the core makes 1167 kg CH4/d
 against ADM1's 1065 (+9.5%) and destroys 58.9% of the particulate COD against
 54.2%. Both are model results; the core's hydrolysis constants are ASM2d's
-and Siegrist et al.'s (2002), not fitted to ADM1.
+and Siegrist et al.'s (2002), not fitted to ADM1. Its ammonium is 2074
+against ADM1's 1323 g N/m3, but the feed already accounts for 745 of the
+difference: the core's inerts and biomass carry less N than ASM1's (0.02 and
+0.07 g N/g COD against 0.06 and 0.08), so the translated feed holds 773 g N/m3
+of ammonium where ADM1's holds 28. Acetate is 138 against 89 g COD/m3, but
+the core lumps butyrate and valerate into acetate and propionate: total VFA
+is 155 against 133.
 
 About 30 s.
 """
@@ -72,11 +78,13 @@ def _core_feed(core):
     endogenous products are both ``XI``; alkalinity is inorganic carbon. The
     models' organic N contents differ (ASM1 0.08 g N/g COD in biomass and 0.06
     in inerts), so total N is kept equal by putting the difference in
-    ammonium."""
+    ammonium. Alkalinity (mol/m3) is bicarbonate carbon, converted by the
+    model's declared CO2 molar mass."""
     a = ASM1_FEED
     feed = {
         "SF": a["SS"], "SI": a["SI"], "XS": a["XS"], "XH": a["XB_H"], "XAUT": a["XB_A"],
-        "XI": a["XI"] + a["XP"], "SO2": a["SO"], "SNO3": a["SNO"], "SIC": a["SALK"] * 12.0,
+        "XI": a["XI"] + a["XP"], "SO2": a["SO"], "SNO3": a["SNO"],
+        "SIC": a["SALK"] / 1000.0 * core.gases.by_gas("CO2").molar_mass,
     }  # fmt: skip
     n_fed = (
         a["SNH"] + a["SND"] + a["XND"] + a["SNO"]

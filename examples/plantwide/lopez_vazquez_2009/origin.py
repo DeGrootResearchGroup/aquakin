@@ -9,7 +9,7 @@ of each pool (aerobic yields, maintenance) and the GAO acetate PHA yield.
 
 import model as ref
 import numpy as np
-from stoich import iP, phase, yields
+from stoich import M_ATP_AER, iP, maintenance_per_atp, yields
 
 PH_REF = 7.0
 # Fix the GAO acetate PHA yield at PH_REF (True), or carry its pH dependence
@@ -23,6 +23,21 @@ MAINT = dict(PHB=1 / 6, PHV=5 / 12, PH2MV=1 / 4)
 
 
 def composition(d):
+    """Total PHA and its composition from an anaerobic stoichiometry.
+
+    Parameters
+    ----------
+    d : dict of str to float
+        Coefficients per C-mmol acid, as ``model.anaerobic_stoich`` returns
+        them; must contain some PHA.
+
+    Returns
+    -------
+    tot : float
+        PHA made, C-mmol per C-mmol acid.
+    fractions : tuple of float
+        The PHB, PHV and PH2MV C-fractions of that PHA, summing to 1.
+    """
     tot = sum(d.get(k, 0.0) for k in ("PHB", "PHV", "PH2MV"))
     return tot, tuple(d.get(k, 0.0) / tot for k in ("PHB", "PHV", "PH2MV"))
 
@@ -34,14 +49,34 @@ for pop in POPS:
     _, fpr = composition(ref.anaerobic_stoich(pop, "HPr", PH_REF))
     POOL[pop] = {}
     for pool, fr in (("PHAac", fac), ("PHApr", fpr)):
-        lam, beta, _ = phase(*fr)
-        m_s = 12 * 0.019 / (6 * lam + 27 * lam * 1.85 + 8 * beta + 30 * beta * 1.85)
+        m_s = M_ATP_AER * maintenance_per_atp(*fr)
         POOL[pop][pool] = dict(y=yields(*fr, pao=(pop == "PAO")), m_s=m_s)
 
 
 def anaerobic(pop, acid, pH):
-    """(PHA total to its pool, glycogen, P) per C-mmol acid; PHA total at the
-    actual pH except the GAO acetate yield (nonlinear in alpha), at PH_REF."""
+    """(PHA total to its pool, glycogen, P) per C-mmol acid.
+
+    The PHA total is at the actual pH except the GAO acetate yield (nonlinear
+    in alpha), which is at ``PH_REF`` when ``GAO_ACETATE_AT_REF`` is set.
+
+    Parameters
+    ----------
+    pop : {"PAO", "CMP", "ALP"}
+        The population.
+    acid : {"HAc", "HPr"}
+        Acetate or propionate.
+    pH : float
+        The pH.
+
+    Returns
+    -------
+    tot : float
+        PHA made, C-mmol per C-mmol acid.
+    gly : float
+        Glycogen change, C-mmol per C-mmol acid (negative: consumed).
+    p : float
+        Phosphate released, P-mmol per C-mmol acid (zero for the GAOs).
+    """
     d = ref.anaerobic_stoich(pop, acid, pH)
     tot, _ = composition(d)
     if GAO_ACETATE_AT_REF and pop != "PAO" and acid == "HAc":
@@ -50,6 +85,33 @@ def anaerobic(pop, acid, pH):
 
 
 def rhs(t, y, aerobic, T, pH, f_hac):
+    """Time derivative of the two-pool model's state in one SBR phase.
+
+    As ``model.rhs``, with PHA in two pools per population by origin, each with
+    the constant yields of its fixed composition (``POOL``); every aerobic
+    process is split over the pools in proportion to their size.
+
+    Parameters
+    ----------
+    t : float
+        Time, h (unused; the term is autonomous).
+    y : numpy.ndarray, shape (len(NAMES),)
+        The state in ``NAMES`` order: C-mmol/L, with ``PO4`` and ``PAO_PP``
+        in P-mmol/L. Negative entries are clipped to zero.
+    aerobic : bool
+        Whether the phase is aerobic.
+    T : float
+        Temperature, C.
+    pH : float
+        The pH.
+    f_hac : float
+        Fraction of the fed VFA carbon that is acetate.
+
+    Returns
+    -------
+    numpy.ndarray, shape (len(NAMES),)
+        The time derivative, per hour.
+    """
     y = np.maximum(y, 0.0)
     dy = np.zeros_like(y)
     S = {a: y[IX[a]] for a in ("HAc", "HPr")}
@@ -117,7 +179,26 @@ def rhs(t, y, aerobic, T, pH, f_hac):
 
 
 def run_sbr(T, pH, f_hac, **kw):
-    """The simplified model in the same SBR."""
+    """The simplified model in the same SBR.
+
+    Parameters
+    ----------
+    T : float
+        Temperature, C.
+    pH : float
+        The pH.
+    f_hac : float
+        Fraction of the fed VFA carbon that is acetate.
+    **kw
+        Further arguments for ``model.operate``.
+
+    Returns
+    -------
+    fractions : dict of str to float
+        Each population's share of the final biomass, summing to 1.
+    y : numpy.ndarray, shape (len(NAMES),)
+        The final state, C-mmol/L and P-mmol/L.
+    """
     return ref.operate(rhs, NAMES, IX, T, pH, f_hac, **kw)
 
 
