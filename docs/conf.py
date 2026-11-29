@@ -106,7 +106,6 @@ intersphinx_mapping = {
     "scipy": ("https://docs.scipy.org/doc/scipy/", None),
     "jax": ("https://docs.jax.dev/en/latest/", None),
     "diffrax": ("https://docs.kidger.site/diffrax/", None),
-    "pydantic": ("https://docs.pydantic.dev/latest/", None),
 }
 # Missing cross-refs into third-party APIs should not fail the -W build.
 intersphinx_disabled_reftypes = ["*"]
