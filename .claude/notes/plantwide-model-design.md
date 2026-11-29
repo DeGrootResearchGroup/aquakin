@@ -355,10 +355,18 @@ maintenance stops at exactly zero PHA, where both pool shares are 0/0; the
 reference implementation keeps it running (it takes the PHA as all PHB then).
 Writing the acetate share as `1 - share_PR` fixes that, but on the A2O the
 steady state then stalls (PTC falls back to a forward solve at a scaled
-residual of 2.2e-4, against a passing test before): the residual sits in the
-nearly washed-out Competibacter, about 1e-7 g COD/m3 still decaying at
-0.02 1/d. Left as it was until the steady solver's handling of a vanishing
-population is understood.
+residual of 2.2e-4). Diagnosed 2026-11-29: the residual is the washed-out
+Competibacter's PHA, about 1e-8 g COD/m3, still declining at 0.02 1/d. The
+solver scales each state by its warm-start magnitude with a floor of 1e-6
+(`_steady_scale_floor`), and GAO PHA starts at zero, so to meet `tol` 1e-8 a
+population declining at 0.02 1/d has to reach about 5e-13 g/m3, which a
+forward solve takes hundreds of days to do. Without the fix the PTC iteration
+happens to land Competibacter near 1e-16 at once (converged at 5.6e-10), so
+the test passing there is luck of the path, not a property of the model. The
+model change is right; what is open is the convergence test for a population
+that vanishes (a floor sized to the plant's biomass, or the solver treating
+an extinct population as converged), which is the steady solver's, not the
+model's.
 
 **Free ammonia (2026-11-29).** The core's ammonia equilibrium was ADM1's
 pKa fixed at its 35 C value (8.955), while the nitrite level computed free
