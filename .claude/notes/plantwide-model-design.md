@@ -802,7 +802,7 @@ check is clean. Checked (`tests/integration/test_plantwide_nitrite.py`,
 - on BSM1, tank 5 (g N/m3): at 20 C ammonium 1.44, nitrite 0.07, nitrate
   12.15; at 15 C 13.45, 0.24 and 5.83; 26.6% of the influent N leaves as N2
   at 20 C (after decisions 21-26). The heterotroph nitrite half-saturation 0.05 (Latimer et al. 2009;
-  ASMN's 0.2 left 13.21 nitrate at 20 C and 0.61 nitrite in anoxic tank 2). With ASMN's NOB oxygen half-saturation (1.2) instead, nitrite 5.40 at
+  ASMN's 0.2 left 13.21 nitrate at 20 C and 0.61 nitrite in anoxic tank 2). With ASMN's NOB oxygen half-saturation (1.2) instead, nitrite 3.23 (5.40 before decisions 21-26) at
   20 C and NOB washout at 15 C. The published BSM1 steady state (ASM1, 15 C)
   is 1.73 ammonium and 10.42 nitrate; it is ASM1's output with agreed
   parameters, a reference between models, not data, and its nitrifier decay

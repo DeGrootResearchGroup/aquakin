@@ -3,7 +3,8 @@
 `bsm1_comparison.py` runs the plant-wide core (`../models/plantwide_core.yaml`)
 and the shipped `asm2d` on BSM1 (`aquakin.plant.bsm.build_bsm1`, open loop,
 the ten-layer Takács settler) with BSM1's constant dry-weather influent, and
-prints tank 5 at each steady state.
+prints tank 5 at each steady state: every figure in the tables below
+(about 10 minutes).
 
 ## The benchmark
 
@@ -67,7 +68,7 @@ as AOB and NOB in the ratio of their yields and phosphate at a non-limiting
 10 g P/m3 (BSM1's influent has none). Its results at 15 and 20 C are in the
 benchmark table above. The NOB's oxygen half-saturation decides whether nitrite
 accumulates: with Hiatt & Grady's (2008) 1.2 g O2/m3 the NOB wash out at 15 C
-and nitrite reaches 5.4 g N/m3 at 20 C; with the apparent floc value measured on
+and nitrite reaches 3.2 g N/m3 at 20 C; with the apparent floc value measured on
 activated sludge, 0.23 (Daebel et al. 2007), they persist. From the steady state
 the plant's N, P and COD balances close over 10 days, the stripped N2 and the
 oxygen taken up counted (`tests/validation/test_plantwide_nitrite_bsm1.py`).
