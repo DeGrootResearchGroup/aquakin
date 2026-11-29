@@ -59,7 +59,6 @@ RECORDED = {
     "aquakin_ui/files.py": 1,
     "docs/conf.py": 1,
     "scripts/verify_sumo_asm.py": 1,
-    "tests/integration/test_biofilm.py": 1,
     "tests/mem_watchdog.py": 1,
     "tests/ui/inprocess.py": 1,
 }

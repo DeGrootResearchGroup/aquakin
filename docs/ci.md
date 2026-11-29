@@ -71,8 +71,10 @@ nor concentrating it in a few files makes the whole suite fast.
   a failing test is approved by the owner with the **`untested-fix-approved`**
   label.
 - Neither label may be applied by an agent: they are the owner's approval of
-  a change that the checks exist to stop. Neither job is a required check, and
-  neither is part of `fast gate`, until the owner adds it to branch protection.
+  a change that the checks exist to stop. Both jobs are required through
+  `fast gate`, which needs them (a push to `main` skips them, which the gate
+  accepts). Because they run on the `labeled` event, applying an approval
+  label re-runs `fast gate`, which then passes on the approved report.
 - The **`docs`** job (job name **`docs (sphinx)`**, 3.12) runs on **every PR and
   every push**: it installs the `docs` extra (`pip install -e ".[docs]"`, so
   autodoc can import the package) and builds the Sphinx site with
@@ -253,8 +255,10 @@ nor concentrating it in a few files makes the whole suite fast.
 
   The per-shard jobs are **not** the required check. The **`fast-gate`**
   aggregator (job name **`fast gate`**) is: it `needs:` the unit, integration
-  and ui matrices and is green iff every job in them succeeded (or was skipped, since a bare `labeled` event
-  skips the gate, which must not block). It is a *stable* required-check name
+  and ui matrices, `docs-examples`, `test-integrity` and `bug-fix-test`, and is
+  green iff every one of them succeeded (or was skipped, since a bare `labeled`
+  event skips the test shards, which must not block, and a push skips the two
+  pull-request checks). It is a *stable* required-check name
   that survives shard-count changes, so **branch protection requires
   `fast gate`**, not the per-shard `unit tests (...)` / `integration tests (...)`
   jobs.
