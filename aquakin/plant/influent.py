@@ -110,6 +110,90 @@ def _declared_for(model: CompiledModel, units: dict) -> dict:
     return {k: v for k, v in units.items() if k in keep}
 
 
+def _check_declared_units(units: dict, model: CompiledModel) -> None:
+    """Refuse an influent's ``units`` that name something other than ``t``,
+    ``Q``, ``T`` or a species of ``model``, give a non-string, or cannot be
+    read (and so could not be converted).
+
+    Shared by :class:`InfluentSeries` and :class:`InfluentExpression`, which
+    read ``units`` the same way.
+
+    Raises
+    ------
+    ValueError
+        Naming the offending entries.
+    """
+    allowed = {"t", "Q", "T", *model.species}
+    unknown = sorted(k for k in units if k not in allowed)
+    if unknown:
+        raise ValueError(
+            f"units declares {unknown}, which are not 't', 'Q', 'T' or a "
+            f"species of model '{model.name}'."
+        )
+    bad = sorted(k for k, v in units.items() if not isinstance(v, str))
+    if bad:
+        raise ValueError(f"units values must be strings; got non-strings for {bad}.")
+    # A Celsius temperature is recognized by name (``C`` alone parses as the
+    # carbon currency).
+    unreadable = sorted(
+        k
+        for k, v in units.items()
+        if parse_units(v) is None and not (k == "T" and v.strip().lower() in CELSIUS_SPELLINGS)
+    )
+    if unreadable:
+        raise ValueError(
+            f"units declares {unreadable} in units that cannot be read: "
+            + ", ".join(f"{k}={units[k]!r}" for k in unreadable)
+            + ". Use e.g. 'd', 'm3/d', 'K', 'g_N/m3' or 'mg/L'."
+        )
+
+
+def _declared_factor(units: dict, key: str, target: str, model: CompiledModel) -> float | None:
+    """Factor from the unit ``units`` declares for ``key`` to ``target``.
+
+    ``None`` when ``key`` declares nothing, or when the factor is unknown (a
+    ``target`` that cannot be read).
+
+    Raises
+    ------
+    ValueError
+        When the declared unit measures another quantity than ``target``.
+    """
+    unit = units.get(key)
+    if unit is None:
+        return None
+    try:
+        return conversion_factor(unit, target)
+    except ValueError as exc:
+        raise ValueError(
+            f"units declares '{key}' in '{unit}', which cannot be converted to "
+            f"'{target}' as model '{model.name}' requires: {exc}"
+        ) from None
+
+
+def _refuse_clockless_units(units: dict, keys, model: CompiledModel) -> None:
+    """Refuse a declared time or flow unit an expression has no clock for.
+
+    An :class:`InfluentExpression` on a model whose rate constants fix no time
+    unit, given no ``time_unit`` of its own, has nothing to convert a declared
+    ``Q`` to, and keeps no record a later conversion could read (unlike
+    :class:`InfluentSeries`, whose ``units`` :meth:`InfluentSeries.in_time_unit`
+    converts from), so the unit would be silently ignored.
+
+    Raises
+    ------
+    ValueError
+        Naming the declared entries.
+    """
+    declared = [k for k in keys if k in units]
+    if declared:
+        raise ValueError(
+            f"units declares {declared}, but model '{model.name}' has no time unit "
+            "to convert them to (its rate constants do not fix one). Give the "
+            "values in the model's own time unit and drop them from units."
+        )
+
+
 @dataclass
 class InfluentSeries:
     """A time-series of influent data.
@@ -165,31 +249,7 @@ class InfluentSeries:
         if self.T is not None and self.T.shape != self.t.shape:
             raise ValueError(f"T shape {self.T.shape} does not match t shape {self.t.shape}")
         if self.units is not None:
-            allowed = {"t", "Q", "T", *self.model.species}
-            unknown = sorted(k for k in self.units if k not in allowed)
-            if unknown:
-                raise ValueError(
-                    f"units declares {unknown}, which are not 't', 'Q', 'T' or a "
-                    f"species of model '{self.model.name}'."
-                )
-            bad = sorted(k for k, v in self.units.items() if not isinstance(v, str))
-            if bad:
-                raise ValueError(f"units values must be strings; got non-strings for {bad}.")
-            # A declared unit must be readable, or it could not be converted. A
-            # Celsius temperature is recognized by name (``C`` alone parses as
-            # the carbon currency).
-            unreadable = sorted(
-                k
-                for k, v in self.units.items()
-                if parse_units(v) is None
-                and not (k == "T" and v.strip().lower() in CELSIUS_SPELLINGS)
-            )
-            if unreadable:
-                raise ValueError(
-                    f"units declares {unreadable} in units that cannot be read: "
-                    + ", ".join(f"{k}={self.units[k]!r}" for k in unreadable)
-                    + ". Use e.g. 'd', 'm3/d', 'K', 'g_N/m3' or 'mg/L'."
-                )
+            _check_declared_units(self.units, self.model)
             self._convert_to_model_units()
 
     def _convert_to_model_units(self) -> None:
@@ -203,7 +263,8 @@ class InfluentSeries:
         mass. Where the model's own unit is unknown (a blank or unreadable
         species unit, or no inferable time unit) there is nothing to convert to,
         and that entry is kept as declared. ``units`` then records the units the
-        data are in. A factor of exactly 1 leaves the data untouched.
+        data are in, which :meth:`in_time_unit` converts from. A factor of
+        exactly 1 leaves the data untouched.
         """
         units = dict(self.units)
         time_unit = self.model.time_unit
@@ -234,16 +295,7 @@ class InfluentSeries:
         """Factor from the declared unit of ``key`` to ``target``, recording
         ``target`` in ``units``; ``None`` when nothing is declared or ``target``
         is unknown."""
-        unit = units.get(key)
-        if unit is None:
-            return None
-        try:
-            factor = conversion_factor(unit, target)
-        except ValueError as exc:
-            raise ValueError(
-                f"units declares '{key}' in '{unit}', which cannot be converted to "
-                f"'{target}' as model '{self.model.name}' requires: {exc}"
-            ) from None
+        factor = _declared_factor(units, key, target, self.model)
         if factor is not None:
             units[key] = target
         return factor
@@ -826,7 +878,10 @@ class InfluentExpression:
         The units the values are given in, keyed by ``"t"``, ``"Q"``, ``"T"``
         or a species name -- read exactly as :class:`InfluentSeries` reads them,
         except that the conversion is applied as the expression is evaluated
-        rather than to stored data (a string cannot be scaled in place).
+        rather than to stored data (a string cannot be scaled in place). A
+        ``Q`` unit needs a clock to convert to: on a model with no inferable
+        time unit, give ``time_unit`` (or ``units["t"]``), or it raises
+        ``ValueError``.
     time_unit : str, optional
         The clock the expressions are written on; the model's when ``None``.
         ``units["t"]`` sets it too, and wins when both are given. A value that
@@ -864,35 +919,11 @@ class InfluentExpression:
         for what in ("time_unit", "clock"):
             if getattr(self, what) is not None:
                 check_time_unit(getattr(self, what), what)
-        self._check_units()
+        if self.units:
+            _check_declared_units(self.units, self.model)
         # Read every expression now, so a typo is a load-time error naming the
         # field rather than a failure inside the first solve.
         self._compile()
-
-    def _check_units(self) -> None:
-        if not self.units:
-            return
-        allowed = {"t", "Q", "T", *self.model.species}
-        unknown = sorted(k for k in self.units if k not in allowed)
-        if unknown:
-            raise ValueError(
-                f"units declares {unknown}, which are not 't', 'Q', 'T' or a "
-                f"species of model '{self.model.name}'."
-            )
-        bad = sorted(k for k, v in self.units.items() if not isinstance(v, str))
-        if bad:
-            raise ValueError(f"units values must be strings; got non-strings for {bad}.")
-        unreadable = sorted(
-            k
-            for k, v in self.units.items()
-            if parse_units(v) is None and not (k == "T" and v.strip().lower() in CELSIUS_SPELLINGS)
-        )
-        if unreadable:
-            raise ValueError(
-                f"units declares {unreadable} in units that cannot be read: "
-                + ", ".join(f"{k}={self.units[k]!r}" for k in unreadable)
-                + ". Use e.g. 'd', 'm3/d', 'K', 'g_N/m3' or 'mg/L'."
-            )
 
     @property
     def _expression_clock(self) -> str | None:
@@ -901,17 +932,8 @@ class InfluentExpression:
 
     def _scale(self, key: str, target: str) -> float:
         """Factor from the declared unit of ``key`` to ``target`` (1 when nothing
-        is declared, or the target is unknown)."""
-        unit = (self.units or {}).get(key)
-        if unit is None or not target:
-            return 1.0
-        try:
-            factor = conversion_factor(unit, target)
-        except ValueError as exc:
-            raise ValueError(
-                f"units declares '{key}' in '{unit}', which cannot be converted to "
-                f"'{target}' as model '{self.model.name}' requires: {exc}"
-            ) from None
+        is declared, or the target cannot be read)."""
+        factor = _declared_factor(self.units or {}, key, target, self.model)
         return 1.0 if factor is None else factor
 
     def _compile(self) -> None:
@@ -938,6 +960,8 @@ class InfluentExpression:
         flow_target = "" if caller_clock is None else f"m3/{caller_clock}"
         # Q is declared per the expressions' own clock; it leaves per the
         # caller's, so the two conversions compose.
+        if not expr_clock:
+            _refuse_clockless_units(self.units or {}, ("Q",), self.model)
         q_scale = self._scale("Q", f"m3/{expr_clock}" if expr_clock else "")
         if expr_clock is not None and caller_clock is not None and flow_target:
             per_clock = conversion_factor(f"m3/{expr_clock}", flow_target)

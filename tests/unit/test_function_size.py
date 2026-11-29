@@ -130,7 +130,7 @@ RECORDED_PARAMS = {
     "aquakin/plant/sensitivity.py::steady_state_sensitivity": 10,
     "aquakin/plant/steady_solve.py::_steady_continuation_fallback": 13,
     "aquakin/plant/steady_solve.py::_steady_fallback_ladder": 18,
-    "aquakin/plant/steady_solve.py::_steady_forward_design": 13,
+    "aquakin/plant/steady_solve.py::_steady_forward_frozen": 13,
     "aquakin/plant/steady_solve.py::_steady_forward_result": 9,
     "aquakin/plant/steady_solve.py::run_to_steady_state": 12,
     "aquakin/plant/steady_solve.py::steady_state": 18,

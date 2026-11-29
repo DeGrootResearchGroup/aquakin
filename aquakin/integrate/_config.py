@@ -212,6 +212,9 @@ FORWARD_THROUGH_SOLVE_DIFF = (
 )
 #: The cap-free reverse-mode setting (the hand-written discrete adjoint).
 STABLE_REVERSE_DIFF = 'diff=aquakin.DifferentiationConfig(method="stable")'
+#: Forward mode with the stable method: the plant's augmented variational solve,
+#: refused by a fit and by ``Plant.solve`` (which do not serve it).
+FORWARD_STABLE_DIFF = 'diff=aquakin.DifferentiationConfig(mode="forward", method="stable")'
 #: How to make a solve the user builds forward-mode differentiable.
 FORWARD_REACTOR_REMEDY = (
     f"build the reactor with settings=aquakin.SolverSettings({FORWARD_THROUGH_SOLVE_DIFF}) "
@@ -221,6 +224,8 @@ FORWARD_REACTOR_REMEDY = (
 DTMAX_REACTOR_SETTINGS = (
     "settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(dtmax=...))"
 )
+#: How to cap ``Plant.solve``'s step (the plant takes its integrator directly).
+DTMAX_PLANT_INTEGRATOR = "integrator=aquakin.IntegratorConfig(dtmax=...)"
 
 
 @dataclass(frozen=True)

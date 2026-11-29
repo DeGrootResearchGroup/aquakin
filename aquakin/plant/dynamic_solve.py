@@ -30,7 +30,12 @@ from aquakin.integrate._common import (
     friendly_solve_errors,
     to_native_time,
 )
-from aquakin.integrate._config import FORWARD_THROUGH_SOLVE_DIFF, STABLE_REVERSE_DIFF
+from aquakin.integrate._config import (
+    DTMAX_PLANT_INTEGRATOR,
+    FORWARD_STABLE_DIFF,
+    FORWARD_THROUGH_SOLVE_DIFF,
+    STABLE_REVERSE_DIFF,
+)
 from aquakin.integrate._solver import check_solve_result, warn_if_dtmax_not_rescaled
 from aquakin.integrate.discrete_adjoint import esdirk_adjoint_solve
 from aquakin.integrate.events import (
@@ -420,7 +425,7 @@ def _resolve_diff_config(diff):
     diff.validated()
     if diff.mode == "forward" and diff.method == "stable":
         raise ValueError(
-            "diff=DifferentiationConfig(mode='forward', method='stable') is "
+            f"{FORWARD_STABLE_DIFF} is "
             "the augmented variational solve; call plant.solve_sensitivity "
             "(or plant.dynamic_sensitivity) for it, not plant.solve."
         )
@@ -467,9 +472,9 @@ def _validate_solve_args(self, *, events, event, integrator, forward_fast, gradi
     # to pin the jax_adjoint path.
     if gradient == "auto" and integrator.dtmax is not None:
         raise ValueError(
-            "diff=DifferentiationConfig(method='stable') forms its own discrete "
+            f"{STABLE_REVERSE_DIFF} forms its own discrete "
             "adjoint and controls its own steps; do not also pass "
-            "integrator=IntegratorConfig(dtmax=...) (the stable method is "
+            f"{DTMAX_PLANT_INTEGRATOR} (the stable method is "
             "cap-free). Use method='through_solve' if you need the dtmax cap."
         )
 

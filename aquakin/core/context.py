@@ -2,7 +2,47 @@
 
 from __future__ import annotations
 
+from collections.abc import Container
 from dataclasses import dataclass
+
+
+def resolve_param_key(name: str, reaction_name: str, keys: Container[str]) -> str | None:
+    """The stored key a parameter name in a rate expression refers to.
+
+    A bare name resolves reaction-local first (``<reaction>.<name>``), then
+    model-level (``<name>``). Every reader of a rate expression's parameters
+    -- the scalar closure, the vectorized kernel, a ``temperature.theta``
+    reference and the units audit -- resolves through here, so they cannot
+    disagree about which parameter a name means.
+
+    Parameters
+    ----------
+    name : str
+        The name as written (un-namespaced).
+    reaction_name : str
+        The reaction the expression belongs to; ``""`` for none, which skips
+        the reaction-local lookup.
+    keys : Container[str]
+        The stored (namespaced) parameter names, e.g. a ``param_index``.
+
+    Returns
+    -------
+    str or None
+        The matching key, or ``None`` when neither is declared.
+
+    Examples
+    --------
+    >>> index = {"k": 0, "R1.k": 1}
+    >>> resolve_param_key("k", "R1", index), resolve_param_key("k", "R2", index)
+    ('R1.k', 'k')
+    >>> resolve_param_key("K", "R1", index) is None
+    True
+    """
+    if reaction_name:
+        local_key = f"{reaction_name}.{name}"
+        if local_key in keys:
+            return local_key
+    return name if name in keys else None
 
 
 @dataclass(frozen=True)
