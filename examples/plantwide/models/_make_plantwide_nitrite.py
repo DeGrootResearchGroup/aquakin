@@ -186,7 +186,10 @@ def parameters() -> dict:
     # over several plants and methods) with the decay 0.17 1/d it was derived
     # with (Jones et al. 2005); decay theta 1.029 (WERF, as tabulated by
     # Friedrich et al. 2017). Ammonium half-saturation from batch tests on
-    # full-scale sludge (Mannucci et al. 2020). NOB decay is the measured loss
+    # full-scale sludge (Mannucci et al. 2020, set A, 0.6): their recommended
+    # 0.4 (set B) was fitted to plant effluent together with its own growth
+    # and decay (0.72, 0.25), which this level does not use, so it is not
+    # taken alone. NOB decay is the measured loss
     # of NOB activity, 0.089 1/d with theta 1.036 (Friedrich et al. 2017); NOB
     # growth is Hiatt & Grady's (2008); NOB nitrite half-saturation the middle
     # of Mehrani et al.'s (2021) measured 0.06-0.14 g N/m3. Growth thetas: see

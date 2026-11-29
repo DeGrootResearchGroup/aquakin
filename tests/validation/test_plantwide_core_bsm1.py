@@ -5,8 +5,8 @@ constant dry-weather influent carried into their species
 (``examples/plantwide/bsm1``). Checked:
 
 - with the processes the two models do not share switched off (the core's
-  fermentation and slower anaerobic decay; ASM2d's fermentation, with its
-  anaerobic hydrolysis factor set to the core's) and without ASM2d's
+  fermentation, slower anaerobic decay and first-order anaerobic hydrolysis;
+  ASM2d's fermentation) and without ASM2d's
   positivity limiter, the two plants' steady states are the same: the core is
   ASM2d at plant scale wherever their processes coincide. ASM2d's limiter
   (threshold 1e-3) alone moves its steady state by 0.2%: in the anoxic tanks
@@ -40,11 +40,9 @@ def comparison():
 
     core = aquakin.load_model_from_file(b.CORE)
     asm2d = dataclasses.replace(aquakin.load_model("asm2d"), positivity_threshold=None)
-    etafe = float(core.default_parameters()[core.param_index["etafe"]])
-
     def aligned(model):
         plant, _ = b.bsm1_plant(model)
-        return b.run(model, b.aligned_parameters(plant, model, etafe))
+        return b.run(model, b.aligned_parameters(plant, model))
 
     return dict(
         module=b,

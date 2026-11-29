@@ -4,11 +4,13 @@ A stirred tank without sludge retention, so the sludge age is the residence
 time (1.5 d), fed digester centrate (Hellinga et al.'s Table 1: 1000 g
 NH4-N/m3, 4080 g HCO3-/m3, P 27 g/m3, BOD 230 g/m3). At 35 C their reactor
 kept the AOB and washed the NOB out, so it oxidized ammonium to nitrite only;
-at about 20 C neither group grows fast enough to stay (their Fig. 2).
+and at about 20 C neither group would stay (their Fig. 2).
 
 Simplified against their lab reactor: continuous aeration, no methanol and so
-no denitrification, and pH fixed at 7.4 (their predicted average; pH is a
-condition at this level). Run as a script to print both temperatures.
+no denitrification, and pH fixed at 7.4 (pH is a condition at this level).
+The outcome depends on the aeration rate rather than on the alkalinity limit
+that sets Hellinga et al.'s result (README), so this is an example, not a
+test. Run as a script to print both temperatures.
 """
 
 from __future__ import annotations

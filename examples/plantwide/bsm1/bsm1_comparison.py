@@ -2,7 +2,8 @@
 
 The core's aerobic and anoxic processes are ASM2d's; its own choices are
 fermentation as heterotroph growth, slower heterotroph decay without oxygen or
-nitrate, and a lower anaerobic hydrolysis factor (``etafe``). Both models run
+nitrate, and, without either, hydrolysis first-order in the slowly
+biodegradable organics (``kH_AN``) alongside ASM2d's heterotroph hydrolysis. Both models run
 on ``build_bsm1`` (open loop, BSM1's kLa, Takács settler) with BSM1's
 constant dry-weather influent, carried into each model's species:
 
@@ -16,9 +17,9 @@ constant dry-weather influent, carried into each model's species:
 
 Two comparisons:
 
-- *aligned*: the core's own anaerobic heterotroph processes switched off
-  (``q_FE`` 0, ``eta_b_AN`` 1), ASM2d's fermentation switched off and its
-  ``etafe`` set to the core's. The two then share every process, and their
+- *aligned*: the core's own anaerobic processes switched off (``q_FE`` 0,
+  ``eta_b_AN`` 1, ``kH_AN`` 0), and ASM2d's fermentation (``qfe`` 0); both
+  then hydrolyse at ASM2d's ``etafe``. The two then share every process, and their
   steady states should agree;
 - *as shipped*: each model with its defaults, to measure what the core's
   choices change on a nitrifying-denitrifying plant.
@@ -97,14 +98,14 @@ def carry_over(model, values):
     return out
 
 
-def aligned_parameters(plant, model, core_etafe):
+def aligned_parameters(plant, model):
     """The plant's parameters with the processes the two models do not share
     switched off (see the module docstring)."""
     p = plant.default_parameters()
     if model.name == "plantwide_core":
-        settings = {"q_FE": 1e-9, "eta_b_AN": 1.0}
+        settings = {"q_FE": 0.0, "eta_b_AN": 1.0, "kH_AN": 0.0}
     else:
-        settings = {"qfe": 0.0, "etafe": core_etafe}
+        settings = {"qfe": 0.0}
     for name, value in settings.items():
         p = p.at[plant.parameter_index(f"{model.name}.{name}")].set(value)
     return p
@@ -166,12 +167,11 @@ def summary(result):
 if __name__ == "__main__":
     core = aquakin.load_model_from_file(CORE)
     asm2d = aquakin.load_model("asm2d")
-    core_etafe = float(core.default_parameters()[core.param_index["etafe"]])
     rows = {}
     for label, aligned in (("aligned", True), ("as shipped", False)):
         for model in (core, asm2d):
             plant, _ = bsm1_plant(model)
-            params = aligned_parameters(plant, model, core_etafe) if aligned else None
+            params = aligned_parameters(plant, model) if aligned else None
             rows[f"{model.name}, {label}"] = summary(run(model, params))
     keys = list(next(iter(rows.values())))
     print(f"{'':28s}" + "".join(f"{k:>9s}" for k in keys))

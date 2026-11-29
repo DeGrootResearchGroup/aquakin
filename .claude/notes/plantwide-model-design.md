@@ -284,6 +284,33 @@ kept equal by putting the organic-N difference in ammonium.
     `test_a_storing_population_never_makes_an_electron_acceptor` checks it
     over a grid of stores in both levels. The reference implementation keeps
     the source's form.
+22. **Hydrolysis without oxygen or nitrate has two terms** (owner,
+    2026-11-29; replaces the fitted `etafe` of decision 16). With hydrolysis
+    by `XH` alone, a digester digested only because its feed carried
+    heterotrophs: moving 9158 of the BSM2 feed's 10158 g/m3 of `XH` into
+    `XS`, same COD, cut methane from 1067 to 113 kg/d. Now the heterotrophs
+    hydrolyse at ASM2d's `etafe` 0.4 (dominant in activated sludge) and `XS`
+    also hydrolyses first-order, `kH_AN` 0.25 1/d at 35 C, theta exp(0.024)
+    (Siegrist et al. 2002, Table 3; dominant in a digester). First-order
+    alone starved the A2O's anaerobic zone (PAOs washed out, effluent PO4
+    9.17 g P/m3), since in activated sludge the literature hydrolysis is the
+    heterotrophs', about ten times faster. No value is fitted. BSM2 feed:
+    methane 1167 against ADM1's 1065 kg/d (+9.5%); low-`XH` feed 1212.
+23. **GAOs do not denitrify** (owner, 2026-11-29): no source in hand supports
+    GAO denitrification to N2 (Competibacter are reported to reduce nitrate
+    mainly to nitrite, Defluviicoccus-type GAOs often not at all), and the
+    GAOs' anoxic edge decided the A2O competition. GAOs grow aerobically
+    only; anoxic GAOs are a sensitivity case.
+24. **Fermentation kinetics are Barker & Dold's (1997)** (owner,
+    2026-11-29): Tables 5-6, uptake 4.0 1/d (theta 1.029), half-saturation
+    2.0 g COD/m3, yield 0.100, replacing the provisional 3.0 / 1.04 / 5.
+25. **AOB ammonium half-saturation stays 0.6** (owner, 2026-11-29): Mannucci
+    et al.'s (2020) batch value (set A). Their recommended 0.4 (set B) was
+    fitted together with set B's growth and decay (0.72, 0.25), which this
+    level does not use.
+26. **The SHARON reactor is an example, not a test** (owner, 2026-11-29): see
+    *SHARON* under *The nitrite level*; a SHARON test belongs at the
+    chemistry level, which computes pH from the alkalinity.
 
 ## What the bio-P and acidogen sources give (read 2026-11-26)
 
@@ -645,12 +672,14 @@ ammonia inhibition of AOB up to 6000 g NH4-N/m3 at pH 7 and 40 C (about 95 g
 NH3-N/m3) and model AOB with FNA inhibition only (0.2 g HNO2-N/m3). With
 ASMN's free-ammonia inhibition of AOB (1.0 g N/m3) the level loses AOB and
 NOB in that reactor at 35 C (fixed pH 7.4, continuous aeration); without it,
-AOB stay and NOB wash out (nitrite 565, ammonium 408 g N/m3), and at 20 C both
-wash out, as Hellinga et al.'s minimum sludge ages say. The AOB inhibition
-constant was the owner's decision (2026-11-28): no free-ammonia inhibition of
-AOB and Hellinga et al.'s 0.2 for free nitrous acid.
-`examples/plantwide/sharon` runs the reactor;
-`tests/validation/test_plantwide_nitrite_sharon.py` checks it.
+AOB stay and NOB wash out (nitrite 569, ammonium 401 g N/m3), and at 20 C both
+wash out. The AOB inhibition constant was the owner's decision (2026-11-28):
+no free-ammonia inhibition of AOB and Hellinga et al.'s 0.2 for free nitrous
+acid. `examples/plantwide/sharon` runs the reactor. It is not a test
+(decision 26): at kLa 500 the 35 C reactor keeps its NOB and makes nitrate,
+and at 20 C the AOB's net growth (0.73 1/d) exceeds the dilution rate (0.67),
+so both outcomes come from oxygen limitation, not from the alkalinity limit
+that sets Hellinga et al.'s result; a fixed-pH level cannot represent that.
 
 Temperature (NOB): Blackburne et al.'s Nitrospira activity 0.44 e^(0.055 (T - 15))
 (theta 1.057, 15-30 C, enriched culture, short-term) against Mehrani et al.'s

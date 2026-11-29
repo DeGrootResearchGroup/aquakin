@@ -77,7 +77,7 @@ def test_without_nitrite_every_process_runs_as_in_the_bio_p_level(nitrite, bio_p
     r_b = dict(zip(bio_p.reaction_names, np.asarray(
         bio_p.rates(_vector(bio_p, state), bio_p.default_parameters(), _conditions(), 0))))  # fmt: skip
     split = [name for name in r_b if f"{name}_NO3_NO2" in r_n]
-    assert len(split) == 23  # 3 heterotroph and 20 PAO / GAO anoxic processes
+    assert len(split) == 11  # 3 heterotroph and 8 PAO anoxic processes (GAOs have none)
     for name, rate in r_b.items():
         if name in split:
             assert r_n[f"{name}_NO3_NO2"] == pytest.approx(0.28 / 0.8 * rate, rel=1e-10, abs=1e-12), name
