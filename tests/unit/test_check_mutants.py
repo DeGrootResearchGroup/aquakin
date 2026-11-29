@@ -225,7 +225,33 @@ def test_workers_start_jax_after_the_fork(cm):
     """Forked after JAX's backend started, a worker inherits none of its compiler
     threads and hangs on its first new compilation; the default isolation forks
     from mutmut's main process, which has run the whole selection, and limits
-    workers by CPU time only, so a hung one is never stopped."""
+    workers by CPU time only, so a hung one is never stopped. So workers fork
+    from a server that has imported only the preload list, and importing all of
+    it, in a fresh process, must leave the backend unstarted."""
+    import subprocess
+    import sys
+
     config = cm.configuration()
     assert config["process_isolation"] == "forkserver"
-    assert config["forkserver_warmup"] == "none"
+    assert config["forkserver_warmup"] == "import"
+    preload = cm.ROOT / config["preload_modules_file"]
+    modules = [
+        line.strip() for line in preload.read_text().splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+    assert "jax" in modules and "aquakin" not in modules
+    probe = (
+        "import importlib, sys\n"
+        "for m in sys.argv[1:]: importlib.import_module(m)\n"
+        "from jax._src import xla_bridge\n"
+        "print(bool(xla_bridge._backends))\n"
+    )
+    run = subprocess.run(
+        [sys.executable, "-c", probe, *modules], capture_output=True, text=True, check=True
+    )
+    assert run.stdout.strip() == "False"
+    # The probe can tell: importing aquakin does start the backend.
+    started = subprocess.run(
+        [sys.executable, "-c", probe, "aquakin"], capture_output=True, text=True, check=True
+    )
+    assert started.stdout.strip() == "True"
