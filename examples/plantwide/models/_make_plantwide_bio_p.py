@@ -349,23 +349,57 @@ def anaerobic_reactions(pop: str) -> list[dict]:
     return rx
 
 
-def oxidative_reactions(pop: str) -> list[dict]:
+def oxidative_reactions(pop: str) -> tuple[list[dict], dict]:
     """Aerobic and anoxic PHA use, glycogen and poly-P storage and maintenance,
-    per PHA pool, each with its pool's constant yields."""
+    per PHA pool, each with its pool's constant yields; and the expressions
+    their rates share.
+
+    The source takes stored glycogen and poly-P out of the biomass that PHA
+    oxidation would make (Appendix 1): a storage process removes biomass and
+    returns the oxygen (or nitrate) that making it would have used. Its rates
+    (Appendix 6) are not tied to the PHA oxidation rate, so at low stores they
+    can divert more biomass than PHA oxidation makes, and the population would
+    release oxygen or nitrate. Storage takes its electrons from PHA (Zeng et
+    al. 2003a, Eq. 24-25), so here, in each zone, the biomass storage diverts
+    is capped at the biomass PHA oxidation makes: ``store_cap`` scales both
+    storage rates down by the same factor where they would exceed it, and is
+    1 wherever the source is physical.
+
+    Parameters
+    ----------
+    pop : str
+        ``"PAO"``, ``"GAOC"`` or ``"GAOA"``.
+
+    Returns
+    -------
+    reactions : list of dict
+        The population's oxidative processes.
+    expressions : dict
+        Their base rates (without the zone switch) and the storage caps.
+    """
     s = POPS[pop]
     X, GLY = s["X"], s["GLY"]
-    rx = []
+    rx, e = [], {}
     is_pao = pop == "PAO"
     th = (lambda k: f"{THETA['PAO_' + k]} ** dT_capped") if is_pao else (lambda k: f"{THETA['GAO_' + k]} ** dT")
+    supply = {"aerobic": [], "anoxic": []}
+    demand = {"aerobic": [], "anoxic": []}
     for origin in ("AC", "PR"):
         pool = s[origin]
         c_pool = pool_cod(pool_composition(pop, origin))
         share = f"share_{origin}_{pop}"
         k_pha = f"k_PHA_PAO_{origin}" if is_pao else f"k_PHA_{pop}"
         k_gly = f"k_GLY_PAO_{origin}" if is_pao else f"k_GLY_{pop}"
+        r_pha, r_gly, r_pp = f"r_PHA_{pop}_{origin}", f"r_GLY_{pop}_{origin}", f"r_PP_{origin}"
+        # Base rates: g COD PHA, g COD glycogen, g P per m3 per d.
+        e[r_pha] = f"{k_pha} * 24 * {num(c_pool)} * {th('PHA')} * pha_drive_{pop} * {share}"
+        e[r_gly] = f"{k_gly} * 24 * 32.0 * {th('GLY')} * gly_drive_{pop} * {share}"
+        if is_pao:
+            e[r_pp] = f"k_PP_PAO_{origin} * 24 * 31.0 * {th('PP')} * pp_drive * {share}"
         for zone, delta in (("aerobic", DELTA_AEROBIC), ("anoxic", DELTA_ANOXIC)):
             y = pool_yields(pop, origin, delta)
             zf = "aerobic" if zone == "aerobic" else "etaNO3_BIOP * anoxic"
+            cap = f"store_cap_{pop}_{zone}"
             cod = {pool: 1.0, X: 1.0, GLY: 1.0}
 
             def acceptor(known):
@@ -373,25 +407,31 @@ def oxidative_reactions(pop: str) -> list[dict]:
                     return {"SO2": "auto"}
                 return {"SNO3": anoxic_acceptor(known, cod), "SN2": "auto"}
 
-            # PHA degradation: growth on the pool (rate: g COD PHA per m3 per d).
-            known = {pool: -1.0, X: num(y["Y_SX"] * COD_X / c_pool)}
+            # PHA degradation: growth on the pool.
+            x_grown = num(y["Y_SX"] * COD_X / c_pool)
+            known = {pool: -1.0, X: x_grown}
             rx.append(dict(
                 name=f"{pop}_{zone}_growth_on_PHA_{origin}",
-                rate=f"{k_pha} * 24 * {num(c_pool)} * {th('PHA')} * pha_drive_{pop} * {share} * {zf}",
+                rate=f"{r_pha} * {zf}",
                 stoichiometry={**known, **acceptor(known), "SNH4": "auto", "SPO4": "auto", "SIC": "auto"}))
-            # Glycogen storage, diverting PHA from growth (rate: g COD glycogen).
-            known = {GLY: 1.0, X: -num(y["Y_SX"] / y["Y_SGLY"] * COD_X / COD["GLY"])}
+            supply[zone].append(f"{x_grown} * {r_pha}")
+            # Glycogen storage, diverting PHA from growth.
+            x_gly = num(y["Y_SX"] / y["Y_SGLY"] * COD_X / COD["GLY"])
+            known = {GLY: 1.0, X: -x_gly}
             rx.append(dict(
                 name=f"{pop}_{zone}_glycogen_storage_{origin}",
-                rate=f"{k_gly} * 24 * 32.0 * {th('GLY')} * gly_drive_{pop} * {share} * {zf}",
+                rate=f"{r_gly} * {zf} * {cap}",
                 stoichiometry={**known, **acceptor(known), "SNH4": "auto", "SPO4": "auto", "SIC": "auto"}))
+            demand[zone].append(f"{x_gly} * {r_gly}")
             if is_pao:
-                # Poly-P storage (rate: g P per m3 per d).
-                known = {X: -num(y["Y_SX"] / y["Y_SPP"] * COD_X / P_G)}
+                # Poly-P storage, diverting PHA from growth.
+                x_pp = num(y["Y_SX"] / y["Y_SPP"] * COD_X / P_G)
+                known = {X: -x_pp}
                 rx.append(dict(
                     name=f"PAO_{zone}_polyP_storage_{origin}",
-                    rate=f"k_PP_PAO_{origin} * 24 * 31.0 * {th('PP')} * pp_drive * {share} * {zf}",
+                    rate=f"{r_pp} * {zf} * {cap}",
                     stoichiometry={"XPP": 1.0, **known, **acceptor(known), "SNH4": "auto", "SPO4": "auto", "SIC": "auto"}))
+                demand[zone].append(f"{x_pp} * {r_pp}")
             # Maintenance: biomass oxidized at m_S Y_SX (rate: g COD biomass).
             m = num(m_s(pop, origin) * y["Y_SX"] * 24)
             known = {X: -1.0}
@@ -400,7 +440,11 @@ def oxidative_reactions(pop: str) -> list[dict]:
                 name=f"{pop}_{zone}_maintenance_{origin}",
                 rate=f"{m} * {th_m} * {share} * [{X}] * {zf}",
                 stoichiometry={**known, **acceptor(known), "SNH4": "auto", "SPO4": "auto", "SIC": "auto"}))
-    return rx
+    for zone in ("aerobic", "anoxic"):
+        e[f"store_cap_{pop}_{zone}"] = (
+            f"min(1, safe_div({' + '.join(supply[zone])}, {' + '.join(demand[zone])}))"
+        )
+    return rx, e
 
 
 def decay_reactions(pop: str) -> list[dict]:
@@ -424,9 +468,11 @@ def decay_reactions(pop: str) -> list[dict]:
 
 
 def build() -> dict:
-    reactions = core_overrides()
+    reactions, expr = core_overrides(), expressions()
     for pop in POPS:
-        reactions += anaerobic_reactions(pop) + oxidative_reactions(pop) + decay_reactions(pop)
+        oxidative, shared = oxidative_reactions(pop)
+        reactions += anaerobic_reactions(pop) + oxidative + decay_reactions(pop)
+        expr.update(shared)
     return dict(
         model=dict(
             name="plantwide_bio_p",
@@ -454,7 +500,7 @@ def build() -> dict:
         conserved_for=["COD", "N", "C", "P"],
         species=species(),
         parameters=parameters(),
-        expressions=expressions(),
+        expressions=expr,
         reactions=reactions,
     )
 

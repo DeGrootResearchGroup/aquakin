@@ -449,8 +449,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_growth_on_PHA_AC_NO3_NO2
-  rate: k_PHA_PAO_AC * 24 * 36.0 * 1.129 ** dT_capped * pha_drive_PAO * share_AC_PAO * etaNO3_BIOP * f_NO3_NO2
-    * anoxic_NO3
+  rate: r_PHA_PAO_AC * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3
   stoichiometry:
     XPHA_PAO_AC: -1.0
     XPAO: 0.5790000727
@@ -464,8 +463,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_growth_on_PHA_AC_NO2_N2
-  rate: k_PHA_PAO_AC * 24 * 36.0 * 1.129 ** dT_capped * pha_drive_PAO * share_AC_PAO * etaNO3_BIOP * f_NO2_N2
-    * anoxic_NO2
+  rate: r_PHA_PAO_AC * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2
   stoichiometry:
     XPHA_PAO_AC: -1.0
     XPAO: 0.5790000727
@@ -480,8 +478,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_glycogen_storage_AC_NO3_NO2
-  rate: k_GLY_PAO_AC * 24 * 32.0 * 1.125 ** dT_capped * gly_drive_PAO * share_AC_PAO * etaNO3_BIOP * f_NO3_NO2
-    * anoxic_NO3
+  rate: r_GLY_PAO_AC * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3 * store_cap_PAO_anoxic
   stoichiometry:
     XGLY_PAO: 1.0
     XPAO: -0.8027249849
@@ -495,8 +492,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_glycogen_storage_AC_NO2_N2
-  rate: k_GLY_PAO_AC * 24 * 32.0 * 1.125 ** dT_capped * gly_drive_PAO * share_AC_PAO * etaNO3_BIOP * f_NO2_N2
-    * anoxic_NO2
+  rate: r_GLY_PAO_AC * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2 * store_cap_PAO_anoxic
   stoichiometry:
     XGLY_PAO: 1.0
     XPAO: -0.8027249849
@@ -511,8 +507,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_polyP_storage_AC_NO3_NO2
-  rate: k_PP_PAO_AC * 24 * 31.0 * 1.031 ** dT_capped * pp_drive * share_AC_PAO * etaNO3_BIOP * f_NO3_NO2
-    * anoxic_NO3
+  rate: r_PP_AC * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3 * store_cap_PAO_anoxic
   stoichiometry:
     XPP: 1.0
     XPAO: -0.294252902
@@ -526,8 +521,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_polyP_storage_AC_NO2_N2
-  rate: k_PP_PAO_AC * 24 * 31.0 * 1.031 ** dT_capped * pp_drive * share_AC_PAO * etaNO3_BIOP * f_NO2_N2
-    * anoxic_NO2
+  rate: r_PP_AC * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2 * store_cap_PAO_anoxic
   stoichiometry:
     XPP: 1.0
     XPAO: -0.294252902
@@ -569,8 +563,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_growth_on_PHA_PR_NO3_NO2
-  rate: k_PHA_PAO_PR * 24 * 39.27154472 * 1.129 ** dT_capped * pha_drive_PAO * share_PR_PAO * etaNO3_BIOP
-    * f_NO3_NO2 * anoxic_NO3
+  rate: r_PHA_PAO_PR * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3
   stoichiometry:
     XPHA_PAO_PR: -1.0
     XPAO: 0.6280555819
@@ -584,8 +577,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_growth_on_PHA_PR_NO2_N2
-  rate: k_PHA_PAO_PR * 24 * 39.27154472 * 1.129 ** dT_capped * pha_drive_PAO * share_PR_PAO * etaNO3_BIOP
-    * f_NO2_N2 * anoxic_NO2
+  rate: r_PHA_PAO_PR * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2
   stoichiometry:
     XPHA_PAO_PR: -1.0
     XPAO: 0.6280555819
@@ -600,8 +592,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_glycogen_storage_PR_NO3_NO2
-  rate: k_GLY_PAO_PR * 24 * 32.0 * 1.125 ** dT_capped * gly_drive_PAO * share_PR_PAO * etaNO3_BIOP * f_NO3_NO2
-    * anoxic_NO3
+  rate: r_GLY_PAO_PR * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3 * store_cap_PAO_anoxic
   stoichiometry:
     XGLY_PAO: 1.0
     XPAO: -0.7680310473
@@ -615,8 +606,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_glycogen_storage_PR_NO2_N2
-  rate: k_GLY_PAO_PR * 24 * 32.0 * 1.125 ** dT_capped * gly_drive_PAO * share_PR_PAO * etaNO3_BIOP * f_NO2_N2
-    * anoxic_NO2
+  rate: r_GLY_PAO_PR * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2 * store_cap_PAO_anoxic
   stoichiometry:
     XGLY_PAO: 1.0
     XPAO: -0.7680310473
@@ -631,8 +621,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_polyP_storage_PR_NO3_NO2
-  rate: k_PP_PAO_PR * 24 * 31.0 * 1.031 ** dT_capped * pp_drive * share_PR_PAO * etaNO3_BIOP * f_NO3_NO2
-    * anoxic_NO3
+  rate: r_PP_PR * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3 * store_cap_PAO_anoxic
   stoichiometry:
     XPP: 1.0
     XPAO: -0.3092294816
@@ -646,8 +635,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_polyP_storage_PR_NO2_N2
-  rate: k_PP_PAO_PR * 24 * 31.0 * 1.031 ** dT_capped * pp_drive * share_PR_PAO * etaNO3_BIOP * f_NO2_N2
-    * anoxic_NO2
+  rate: r_PP_PR * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2 * store_cap_PAO_anoxic
   stoichiometry:
     XPP: 1.0
     XPAO: -0.3092294816
@@ -689,8 +677,7 @@ reactions:
   - C
   - P
 - name: GAOC_anoxic_growth_on_PHA_AC_NO3_NO2
-  rate: k_PHA_GAOC * 24 * 36.66871055 * 1.109 ** dT * pha_drive_GAOC * share_AC_GAOC * etaNO3_BIOP * f_NO3_NO2
-    * anoxic_NO3
+  rate: r_PHA_GAOC_AC * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3
   stoichiometry:
     XPHA_GAOC_AC: -1.0
     XGAOC: 0.5896456691
@@ -704,8 +691,7 @@ reactions:
   - C
   - P
 - name: GAOC_anoxic_growth_on_PHA_AC_NO2_N2
-  rate: k_PHA_GAOC * 24 * 36.66871055 * 1.109 ** dT * pha_drive_GAOC * share_AC_GAOC * etaNO3_BIOP * f_NO2_N2
-    * anoxic_NO2
+  rate: r_PHA_GAOC_AC * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2
   stoichiometry:
     XPHA_GAOC_AC: -1.0
     XGAOC: 0.5896456691
@@ -720,8 +706,7 @@ reactions:
   - C
   - P
 - name: GAOC_anoxic_glycogen_storage_AC_NO3_NO2
-  rate: k_GLY_GAOC * 24 * 32.0 * 1.071 ** dT * gly_drive_GAOC * share_AC_GAOC * etaNO3_BIOP * f_NO3_NO2
-    * anoxic_NO3
+  rate: r_GLY_GAOC_AC * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3 * store_cap_GAOC_anoxic
   stoichiometry:
     XGLY_GAOC: 1.0
     XGAOC: -0.7938506226
@@ -735,8 +720,7 @@ reactions:
   - C
   - P
 - name: GAOC_anoxic_glycogen_storage_AC_NO2_N2
-  rate: k_GLY_GAOC * 24 * 32.0 * 1.071 ** dT * gly_drive_GAOC * share_AC_GAOC * etaNO3_BIOP * f_NO2_N2
-    * anoxic_NO2
+  rate: r_GLY_GAOC_AC * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2 * store_cap_GAOC_anoxic
   stoichiometry:
     XGLY_GAOC: 1.0
     XGAOC: -0.7938506226
@@ -778,8 +762,7 @@ reactions:
   - C
   - P
 - name: GAOC_anoxic_growth_on_PHA_PR_NO3_NO2
-  rate: k_PHA_GAOC * 24 * 39.11466667 * 1.109 ** dT * pha_drive_GAOC * share_PR_GAOC * etaNO3_BIOP * f_NO3_NO2
-    * anoxic_NO3
+  rate: r_PHA_GAOC_PR * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3
   stoichiometry:
     XPHA_GAOC_PR: -1.0
     XGAOC: 0.6258678065
@@ -793,8 +776,7 @@ reactions:
   - C
   - P
 - name: GAOC_anoxic_growth_on_PHA_PR_NO2_N2
-  rate: k_PHA_GAOC * 24 * 39.11466667 * 1.109 ** dT * pha_drive_GAOC * share_PR_GAOC * etaNO3_BIOP * f_NO2_N2
-    * anoxic_NO2
+  rate: r_PHA_GAOC_PR * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2
   stoichiometry:
     XPHA_GAOC_PR: -1.0
     XGAOC: 0.6258678065
@@ -809,8 +791,7 @@ reactions:
   - C
   - P
 - name: GAOC_anoxic_glycogen_storage_PR_NO3_NO2
-  rate: k_GLY_GAOC * 24 * 32.0 * 1.071 ** dT * gly_drive_GAOC * share_PR_GAOC * etaNO3_BIOP * f_NO3_NO2
-    * anoxic_NO3
+  rate: r_GLY_GAOC_PR * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3 * store_cap_GAOC_anoxic
   stoichiometry:
     XGLY_GAOC: 1.0
     XGAOC: -0.7692807036
@@ -824,8 +805,7 @@ reactions:
   - C
   - P
 - name: GAOC_anoxic_glycogen_storage_PR_NO2_N2
-  rate: k_GLY_GAOC * 24 * 32.0 * 1.071 ** dT * gly_drive_GAOC * share_PR_GAOC * etaNO3_BIOP * f_NO2_N2
-    * anoxic_NO2
+  rate: r_GLY_GAOC_PR * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2 * store_cap_GAOC_anoxic
   stoichiometry:
     XGLY_GAOC: 1.0
     XGAOC: -0.7692807036
@@ -867,8 +847,7 @@ reactions:
   - C
   - P
 - name: GAOA_anoxic_growth_on_PHA_AC_NO3_NO2
-  rate: k_PHA_GAOA * 24 * 36.66871055 * 1.109 ** dT * pha_drive_GAOA * share_AC_GAOA * etaNO3_BIOP * f_NO3_NO2
-    * anoxic_NO3
+  rate: r_PHA_GAOA_AC * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3
   stoichiometry:
     XPHA_GAOA_AC: -1.0
     XGAOA: 0.5896456691
@@ -882,8 +861,7 @@ reactions:
   - C
   - P
 - name: GAOA_anoxic_growth_on_PHA_AC_NO2_N2
-  rate: k_PHA_GAOA * 24 * 36.66871055 * 1.109 ** dT * pha_drive_GAOA * share_AC_GAOA * etaNO3_BIOP * f_NO2_N2
-    * anoxic_NO2
+  rate: r_PHA_GAOA_AC * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2
   stoichiometry:
     XPHA_GAOA_AC: -1.0
     XGAOA: 0.5896456691
@@ -898,8 +876,7 @@ reactions:
   - C
   - P
 - name: GAOA_anoxic_glycogen_storage_AC_NO3_NO2
-  rate: k_GLY_GAOA * 24 * 32.0 * 1.071 ** dT * gly_drive_GAOA * share_AC_GAOA * etaNO3_BIOP * f_NO3_NO2
-    * anoxic_NO3
+  rate: r_GLY_GAOA_AC * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3 * store_cap_GAOA_anoxic
   stoichiometry:
     XGLY_GAOA: 1.0
     XGAOA: -0.7938506226
@@ -913,8 +890,7 @@ reactions:
   - C
   - P
 - name: GAOA_anoxic_glycogen_storage_AC_NO2_N2
-  rate: k_GLY_GAOA * 24 * 32.0 * 1.071 ** dT * gly_drive_GAOA * share_AC_GAOA * etaNO3_BIOP * f_NO2_N2
-    * anoxic_NO2
+  rate: r_GLY_GAOA_AC * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2 * store_cap_GAOA_anoxic
   stoichiometry:
     XGLY_GAOA: 1.0
     XGAOA: -0.7938506226
@@ -956,8 +932,7 @@ reactions:
   - C
   - P
 - name: GAOA_anoxic_growth_on_PHA_PR_NO3_NO2
-  rate: k_PHA_GAOA * 24 * 39.11466667 * 1.109 ** dT * pha_drive_GAOA * share_PR_GAOA * etaNO3_BIOP * f_NO3_NO2
-    * anoxic_NO3
+  rate: r_PHA_GAOA_PR * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3
   stoichiometry:
     XPHA_GAOA_PR: -1.0
     XGAOA: 0.6258678065
@@ -971,8 +946,7 @@ reactions:
   - C
   - P
 - name: GAOA_anoxic_growth_on_PHA_PR_NO2_N2
-  rate: k_PHA_GAOA * 24 * 39.11466667 * 1.109 ** dT * pha_drive_GAOA * share_PR_GAOA * etaNO3_BIOP * f_NO2_N2
-    * anoxic_NO2
+  rate: r_PHA_GAOA_PR * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2
   stoichiometry:
     XPHA_GAOA_PR: -1.0
     XGAOA: 0.6258678065
@@ -987,8 +961,7 @@ reactions:
   - C
   - P
 - name: GAOA_anoxic_glycogen_storage_PR_NO3_NO2
-  rate: k_GLY_GAOA * 24 * 32.0 * 1.071 ** dT * gly_drive_GAOA * share_PR_GAOA * etaNO3_BIOP * f_NO3_NO2
-    * anoxic_NO3
+  rate: r_GLY_GAOA_PR * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3 * store_cap_GAOA_anoxic
   stoichiometry:
     XGLY_GAOA: 1.0
     XGAOA: -0.7692807036
@@ -1002,8 +975,7 @@ reactions:
   - C
   - P
 - name: GAOA_anoxic_glycogen_storage_PR_NO2_N2
-  rate: k_GLY_GAOA * 24 * 32.0 * 1.071 ** dT * gly_drive_GAOA * share_PR_GAOA * etaNO3_BIOP * f_NO2_N2
-    * anoxic_NO2
+  rate: r_GLY_GAOA_PR * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2 * store_cap_GAOA_anoxic
   stoichiometry:
     XGLY_GAOA: 1.0
     XGAOA: -0.7692807036

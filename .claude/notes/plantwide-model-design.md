@@ -265,6 +265,25 @@ kept equal by putting the organic-N difference in ammonium.
 20. **The level is generated** (owner, 2026-11-27):
     `_make_plantwide_nitrite.py` merges the core and the bio-P level and
     writes `plantwide_nitrite.yaml`; the closure declaration stays deferred.
+21. **Storage is capped by PHA oxidation** (owner, 2026-11-29). López-Vázquez
+    et al. (2009) take stored glycogen and poly-P out of the biomass PHA
+    oxidation would make (Appendix 1: the storage rows carry biomass and an
+    acceptor credit, no PHA), with rates not tied to PHA oxidation and
+    growing as 1/f_GLY and 1/f_PP (Appendix 6). At low stores the published
+    model therefore diverts more biomass than PHA oxidation makes, and a
+    population releases oxygen or nitrate, or (at the nitrite level) turns N2
+    into nitrite: at f_PHA 0.003 with no glycogen, a GAO population released
+    up to 14 600 g O2/m3/d per 1000 g COD/m3. An independent review found it
+    (2026-11-28); the conservation check cannot, since the acceptor and N2
+    are `auto` closures, and the reference implementation shares it. Storage
+    draws its electrons from PHA (Zeng et al. 2003a, Eq. 24-25), so in each
+    population and zone the biomass storage diverts is capped at the biomass
+    PHA oxidation makes (`store_cap_*`, 1 wherever the source is physical);
+    the storage credit per unit of biomass is below growth's acceptor use, so
+    the population's net acceptor use stays positive.
+    `test_a_storing_population_never_makes_an_electron_acceptor` checks it
+    over a grid of stores in both levels. The reference implementation keeps
+    the source's form.
 
 ## What the bio-P and acidogen sources give (read 2026-11-26)
 

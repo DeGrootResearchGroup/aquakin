@@ -28,6 +28,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from tests.plantwide_states import conditions, state_vector
 
 MODELS = Path(__file__).parents[2] / "examples" / "plantwide" / "models"
 T20, PH = 293.15, 7.0
@@ -43,12 +44,11 @@ def bio_p():
     return aquakin.load_model_from_file(MODELS / "plantwide_bio_p.yaml")
 
 
-def _vector(model, values):
-    return jnp.array([values.get(s, 0.0) for s in model.species])
+_vector = state_vector
 
 
 def _conditions():
-    return {"T": jnp.asarray([T20]), "pH": jnp.asarray([PH])}
+    return conditions(T20, PH)
 
 
 def test_every_reaction_conserves_cod_n_c_and_p_and_units_are_clean(nitrite):
