@@ -22,6 +22,7 @@ from aquakin.plant import (
     Stream,
 )
 from aquakin.plant.influent import InfluentSeries
+from tests.conftest import FIXTURES
 from tests.finite_difference import central_fd
 
 
@@ -457,8 +458,8 @@ def test_distinct_models_sharing_a_name_rejected():
     """Two *distinct* models with the same name would collide in the
     name-keyed parameter blocks; the plant must reject that rather than
     silently mis-slice the parameter vector."""
-    net_a = aquakin.load_model_from_file("tests/fixtures/simple_model.yaml")
-    net_b = aquakin.load_model_from_file("tests/fixtures/simple_model.yaml")
+    net_a = aquakin.load_model_from_file(FIXTURES / "simple_model.yaml")
+    net_b = aquakin.load_model_from_file(FIXTURES / "simple_model.yaml")
     assert net_a is not net_b and net_a.name == net_b.name
     plant = Plant("collision", time_unit="s")
     plant.add_unit(
