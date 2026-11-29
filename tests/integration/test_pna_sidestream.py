@@ -13,9 +13,6 @@ import pytest
 import aquakin
 from aquakin.plant import Aeration, CSTRUnit, InfluentSeries, Plant
 
-pytestmark = pytest.mark.slow
-
-
 _SPECIES = ("SNH4", "SNO2", "SNO3", "SN2", "XAOB", "XNOB", "XAMX")
 
 
@@ -55,6 +52,7 @@ def pna_effluent():
             for i, t in enumerate(t_save)}
 
 
+@pytest.mark.slow
 def test_pna_autotrophic_nitrogen_removal(pna_effluent):
     e = pna_effluent[400.0]
     assert all(np.isfinite(v) for v in e.values())
@@ -72,6 +70,7 @@ def test_pna_autotrophic_nitrogen_removal(pna_effluent):
     assert e["SN2"] > 0.6 * NH4_in
 
 
+@pytest.mark.slow
 def test_pna_is_a_steady_state(pna_effluent):
     # The reported state must be a genuine steady state, not a transient: the
     # effluent at 400 d and 800 d agree.

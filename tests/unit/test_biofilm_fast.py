@@ -1,14 +1,13 @@
 """Fast-tier coverage for :class:`aquakin.BiofilmReactor`.
 
-The thorough biofilm suite (`tests/integration/test_biofilm.py`) is blanket
-``@pytest.mark.slow``, so none of it runs on the PR gate -- yet a tiny 2-layer
-solve is ~sub-second. These fast, no-frills tests cover the constructor
-validation, the solve/`t_eval` guards, the reactive-particulate warning, an
-AD-through-solve check, the well-mixed limit, and the result accessors
-(including the biofilm-specific ``to_dataframe(profile=True)``). The
+A tiny 2-layer solve is sub-second. These fast, no-frills tests cover the
+constructor validation, the solve/`t_eval` guards, the reactive-particulate
+warning, an AD-through-solve check, the well-mixed limit, and the result
+accessors (including the biofilm-specific ``to_dataframe(profile=True)``). The
 steady-state root-find, attachment / detachment and the other paths these do not
-reach are the unmarked tests of `tests/integration/test_biofilm.py`, and
-`solve_sensitivity` is in `tests/integration/test_forward_sensitivity.py`.
+reach are the fast tests of `tests/integration/test_biofilm.py`, whose
+``slow`` tests cover what these do on larger solves, and `solve_sensitivity` is
+in `tests/integration/test_forward_sensitivity.py`.
 """
 
 import copy

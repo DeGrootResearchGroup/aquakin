@@ -13,6 +13,12 @@ shard, and several did enough to trip the memory watchdog (``docs/ci.md``).
 - a listed test that has dropped under ``RELEASE`` seconds, or that is no
   longer a recorded fast-tier test, must be removed from the list.
 
+It also lists, without failing, the ``slow`` tests recorded under ``CHEAP``
+seconds: candidates to move into the fast tier, where every PR runs them. A
+recorded time is the test's own, so one that reads a module fixture may look
+cheap only because an earlier test paid for the fixture; whoever reads the list
+decides.
+
 **It must run against freshly recorded durations.** A recorded time belongs
 to the code that produced it: a test moved from ``slow`` to the fast tier keeps
 its slow-tier time until the next refresh, so on an ordinary PR the check would
@@ -49,6 +55,8 @@ RELEASE = 20.0
 GROWTH = 1.5
 FAST_TIER = ("tests/unit", "tests/integration")
 FAST_MARKERS = "not validation and not slow"
+SLOW_MARKERS = "slow and not validation"
+CHEAP = 5.0
 
 # Fast-tier tests recorded at or near the budget: node id -> recorded seconds.
 # Move a test to ``slow``, shrink it, or share its compiled work through a
@@ -69,10 +77,10 @@ ADVICE = (
 )
 
 
-def fast_tier_ids(root: Path = ROOT) -> set[str]:
-    """The node ids pytest collects for the sharded fast tier."""
+def collected_ids(markers: str, root: Path = ROOT) -> set[str]:
+    """The node ids pytest collects from the fast tier's directories under ``markers``."""
     out = subprocess.run(
-        [sys.executable, "-m", "pytest", *FAST_TIER, "-m", FAST_MARKERS]
+        [sys.executable, "-m", "pytest", *FAST_TIER, "-m", markers]
         + ["--collect-only", "-q", "-p", "no:cacheprovider"],
         cwd=root,
         capture_output=True,
@@ -80,6 +88,35 @@ def fast_tier_ids(root: Path = ROOT) -> set[str]:
         check=True,
     ).stdout
     return {line.strip() for line in out.splitlines() if "::" in line}
+
+
+def fast_tier_ids(root: Path = ROOT) -> set[str]:
+    """The node ids pytest collects for the sharded fast tier."""
+    return collected_ids(FAST_MARKERS, root)
+
+
+def slow_tier_ids(root: Path = ROOT) -> set[str]:
+    """The ``slow`` node ids in the fast tier's directories (validation excluded)."""
+    return collected_ids(SLOW_MARKERS, root)
+
+
+def cheap_slow_tests(durations: dict[str, float], slow_ids: set[str]) -> list[str]:
+    """
+    Lines naming the ``slow`` tests recorded under ``CHEAP`` seconds, cheapest first.
+
+    Parameters
+    ----------
+    durations : dict of str to float
+        Recorded seconds per node id (``.test_durations``).
+    slow_ids : set of str
+        The node ids marked ``slow``.
+
+    Returns
+    -------
+    list of str
+    """
+    cheap = sorted((v, k) for k, v in durations.items() if k in slow_ids and v < CHEAP)
+    return [f"{node} is marked slow but recorded at {seconds:.1f} s" for seconds, node in cheap]
 
 
 def budget_problems(
@@ -140,6 +177,15 @@ def main(argv: list[str] | None = None) -> int:
         print(line)
     if not problems:
         print(f"Every fast-tier test is within the {BUDGET:.0f} s budget or its recorded ceiling.")
+    cheap = cheap_slow_tests(durations, slow_tier_ids())
+    if cheap:
+        print(
+            f"\nAdvisory: {len(cheap)} slow tests are recorded under {CHEAP:.0f} s. Consider "
+            "moving each into the fast tier (unmark it, or give it a cheaper fixture); one "
+            "that reads a module fixture may only look cheap because another test paid for it."
+        )
+        for line in cheap:
+            print(line)
     return 1 if problems else 0
 
 

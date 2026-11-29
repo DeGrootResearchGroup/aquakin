@@ -24,11 +24,10 @@ from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.mixer import MixerUnit, RatioSplitter
 from aquakin.plant.plant import Plant
 
-# Every test here builds a plant and compiles at least one solve (`_prime`); run
-# in the merge-only slow tier (like the other plant-solve files), so they do not
+# Every test here builds a plant and compiles at least one solve (`_prime`), so
+# each is marked slow and runs in the merge-only tier (like the other plant-solve files), so they do not
 # pile compile-cache + live JAX buffers onto the single fast-gate process, which
 # otherwise exhausts the 16 GB hosted runner and is OOM-reclaimed mid-suite.
-pytestmark = pytest.mark.slow
 
 
 @pytest.fixture(scope="module")
@@ -96,12 +95,14 @@ def primed_once_through(asm1):
     return plant, _prime(plant)
 
 
+@pytest.mark.slow
 def test_M_constant_detected(primed):
     plant, _ = primed
     assert plant._recycle._recycle_map_constant is True      # fixed-pump recycle
     assert plant._recycle._recycle_T_map_constant is True     # no temperature carried
 
 
+@pytest.mark.slow
 def test_cached_rhs_bit_identical_to_probe(primed):
     """The core correctness invariant: at a fixed state, the cached-M RHS equals
     the per-RHS-probed RHS to the bit (the cached M IS the probed M)."""
@@ -117,6 +118,7 @@ def test_cached_rhs_bit_identical_to_probe(primed):
     assert np.array_equal(cached, probe)             # bit-identical
 
 
+@pytest.mark.slow
 def test_cached_solve_matches_probe(primed):
     plant, y0 = primed
     t_eval = jnp.linspace(0.0, 5.0, 11)
@@ -137,6 +139,7 @@ def test_cached_solve_matches_probe(primed):
     assert np.all(np.isfinite(np.asarray(cached.state)))
 
 
+@pytest.mark.slow
 def test_temperature_map_constancy_by_mode(asm1):
     """Algebraic mode: MT rides on the (here fixed) flows -> for this fixed-pump
     plant MT is also constant. The key contrast (MT varies in algebraic mode) is
@@ -151,6 +154,7 @@ def test_temperature_map_constancy_by_mode(asm1):
     assert np.all(np.isfinite(np.asarray(sol.state)))
 
 
+@pytest.mark.slow
 def test_no_recycle_plant_trivially_constant(primed_once_through):
     """A plant with no recycle edges: the maps are trivially constant and the
     resolver returns no seeds -- the optimization is a no-op."""
@@ -163,6 +167,7 @@ def test_no_recycle_plant_trivially_constant(primed_once_through):
     assert np.all(np.isfinite(np.asarray(sol.state)))
 
 
+@pytest.mark.slow
 def test_grad_through_cached_maps_matches_central_difference(primed):
     """``jax.grad`` through a solve that closes over the cached recycle
     concentration map ``M`` and flow map ``A`` matches a central finite
@@ -189,6 +194,7 @@ def test_grad_through_cached_maps_matches_central_difference(primed):
     assert g == pytest.approx(fd, rel=1e-3)
 
 
+@pytest.mark.slow
 def test_outputs_at_cached_matches_probe(primed):
     """Single-instant stream reconstruction: the cached-map and probed sweeps
     return bit-identical streams (the cached M IS the probed M)."""
@@ -207,6 +213,7 @@ def test_outputs_at_cached_matches_probe(primed):
         assert np.array_equal(np.asarray(cached[k].Q), np.asarray(probe[k].Q))
 
 
+@pytest.mark.slow
 def test_stream_reconstruction_cached_matches_probe(primed):
     """Whole-trajectory stream reconstruction (_cached_streams) over a solved
     run is bit-identical with the cached map vs per-time probing."""
@@ -227,6 +234,7 @@ def test_stream_reconstruction_cached_matches_probe(primed):
     assert np.array_equal(np.asarray(eff_cached.Q), np.asarray(eff_probe.Q))
 
 
+@pytest.mark.slow
 def test_events_cached_matches_probe(primed):
     """The located-event segmented solve reuses the cached map across segments;
     a never-resetting time event reproduces the probe-path trajectory."""
@@ -260,11 +268,13 @@ def test_events_cached_matches_probe(primed):
 # its exact constant value -- the cached path being the cleaner one.
 
 
+@pytest.mark.slow
 def test_flow_map_constant_detected(primed):
     plant, _ = primed
     assert plant._recycle._flow_map_constant is True          # fixed-ratio recycle -> A const
 
 
+@pytest.mark.slow
 def test_cached_flow_rhs_bit_identical_to_probe(primed):
     """At a fixed state, the cached-A RHS equals the per-RHS-probed RHS to the
     bit (the cached A IS the probed A)."""
@@ -277,6 +287,7 @@ def test_cached_flow_rhs_bit_identical_to_probe(primed):
     assert np.array_equal(cached, probe)             # bit-identical
 
 
+@pytest.mark.slow
 def test_cached_flow_jacobian_bit_identical_to_probe(primed):
     """The implicit solver differentiates the RHS; the cached-A (constant) and
     probe-A (recomputed) stage Jacobians must match -- A is state-invariant, so
@@ -290,6 +301,7 @@ def test_cached_flow_jacobian_bit_identical_to_probe(primed):
     assert np.array_equal(np.asarray(Jc), np.asarray(Jp))
 
 
+@pytest.mark.slow
 def test_cached_flow_steady_state_matches_probe(primed):
     """Under a constant influent the dynamics converge to a fixed point, where
     the cached-A and probe-A solves are bit-identical (no chaotic FP
@@ -313,6 +325,7 @@ def test_cached_flow_steady_state_matches_probe(primed):
     assert np.all(np.isfinite(np.asarray(cached.state)))
 
 
+@pytest.mark.slow
 def test_no_recycle_flow_trivially_constant(primed_once_through):
     plant, _ = primed_once_through
     assert plant._recycle._flow_map_constant is True           # no recycle edges
