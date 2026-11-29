@@ -240,5 +240,8 @@ def _channel_weights(model, channels: list[str], what: str) -> tuple:
         mm = measure_map(model, channels)
     except KeyError as exc:
         raise ControlLawError(f"{what}: {exc.args[0]}") from None
-    idx = np.asarray([model.param_index[name] for name in mm.params], int)
+    # The dtype is invisible to a test: asarray infers int for a non-empty index
+    # list, and an empty one is never indexed (weights_at returns W unchanged).
+    indices = [model.param_index[name] for name in mm.params]
+    idx = np.asarray(indices, int)  # pragma: no mutate - the dtype, as said above
     return jnp.asarray(mm.W), idx, jnp.asarray(mm.theta0), jnp.asarray(mm.dW)

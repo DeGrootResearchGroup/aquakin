@@ -168,6 +168,11 @@ pytest docs -m slow -n 2 --dist loadfile  # the user-guide pages of whole-plant 
 A test under `tests/validation/` must carry `@pytest.mark.validation`, or no CI
 job selects it.
 
+**Mutation testing** checks that the tests of the expression languages can fail:
+`pip install -e ".[test,mutation]"`, then `mutmut run` and
+`python scripts/check_mutants.py` (the modules and their tests are in
+`[tool.mutmut]` in `pyproject.toml`; the rule is in `.claude/rules/tests.md`).
+
 ### Canonical Integration Test
 
 First-order decay `A → B` with rate `k * [A]` has the analytical solution

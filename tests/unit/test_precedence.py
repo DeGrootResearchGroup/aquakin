@@ -7,7 +7,7 @@ languages had this backwards until it lived in one place.
 
 import pytest
 
-from aquakin.core.precedence import PrecedenceParser
+from aquakin.core.precedence import PrecedenceParser, spell_arity
 
 
 class _Sexpr(PrecedenceParser):
@@ -151,3 +151,30 @@ def test_powers_are_refused_by_default():
 
     with pytest.raises(ValueError, match=r"'\*\*' is not allowed here \(at position 1\)"):
         Bare("a**b").parse()
+
+
+def test_the_end_of_the_text_is_named_in_words():
+    with pytest.raises(ValueError, match="expected a number, got the end of the expression at position 3"):
+        read("a +")
+
+
+def test_a_refused_power_carries_its_position():
+    class _NoPowers(_Sexpr):
+        power = PrecedenceParser.power
+
+    with pytest.raises(ValueError, match=r"'\*\*' is not allowed here \(at position 2\)") as excinfo:
+        _NoPowers("a ** b").parse()
+    assert excinfo.value.position == 2
+
+
+@pytest.mark.parametrize(
+    ("name", "arities", "spelled"),
+    [
+        ("f", (1,), "1"),
+        ("f", (1, 3), "1 or 3"),
+        ("max", (2,), "2 or more"),  # associative: folds over any further arguments
+        ("f", (2,), "2"),
+    ],
+)
+def test_spell_arity(name, arities, spelled):
+    assert spell_arity(name, arities) == spelled

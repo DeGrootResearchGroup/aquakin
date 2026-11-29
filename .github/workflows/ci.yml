@@ -218,6 +218,63 @@ jobs:
           ${{ contains(github.event.pull_request.labels.*.name, 'untested-fix-approved')
               && '--report-only' || '' }}
 
+  # ---- Mutation testing of the expression languages (pull requests only) ------
+  # mutmut mutates the modules in [tool.mutmut] (pyproject.toml) and runs their
+  # tests against each mutant; scripts/check_mutants.py fails when a module has
+  # more surviving mutants than it records. A whole run is about 20 minutes on
+  # 4 cores, so on a pull request the first step picks the modules the PR can
+  # have changed (their source or a package module they import, or all of them
+  # when it changes the shared test setup, the shipped models, a test the
+  # configuration runs, the configuration or the script); any other PR installs
+  # nothing. A push to main mutates every module, so what a selection misses
+  # shows on main rather than on a later, unrelated PR. Runs on `labeled` like
+  # the two jobs above, so a run skipped on a label never stands in for a
+  # failed one.
+  mutation:
+    name: mutation testing
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Which modules can this change have altered?
+        id: select
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            modules=$(python scripts/check_mutants.py --list)
+          else
+            modules=$(python scripts/check_mutants.py --select "origin/${{ github.base_ref }}")
+          fi
+          echo "modules=$modules" >> "$GITHUB_OUTPUT"
+          echo "Modules to mutate: ${modules:-none}"
+
+      - name: Install package, test dependencies and mutmut
+        if: steps.select.outputs.modules != ''
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[test,mutation]" -c constraints.txt
+
+      - name: Mutate them and run their tests
+        if: steps.select.outputs.modules != ''
+        run: |
+          globs=()
+          for module in ${{ steps.select.outputs.modules }}; do globs+=("$module.*"); done
+          mutmut run --max-children 4 "${globs[@]}"
+
+      - name: Hold each module to its recorded survivors
+        if: steps.select.outputs.modules != ''
+        run: python scripts/check_mutants.py --modules ${{ steps.select.outputs.modules }}
+
   # ---- Docs gate: strict Sphinx build + doctest (always-on) -------------------
   # Builds the docs with `-W` so a broken doc fails the PR: a page missing from
   # the nav, a broken internal cross-reference, an autodoc import failure, or a
@@ -704,15 +761,15 @@ jobs:
   # ---- Fast-gate aggregator: the single required status check ------------------
   # Sharding renames the per-shard jobs (and their count may change), so make ONE
   # stable job the required check. It succeeds iff every unit, integration and
-  # ui job succeeded, and the test-integrity and bug-fix-test checks passed (or
-  # was skipped -- a bare `labeled` event skips the test shards, which must not
-  # block, and a push to main skips the two pull-request checks). `needs.<job>.result` is the aggregate of a matrix:
+  # ui job succeeded, and the test-integrity, bug-fix-test and mutation checks
+  # passed (or was skipped -- a bare `labeled` event skips the test shards, which must not
+  # block, and a push to main skips the two pull-request-only checks). `needs.<job>.result` is the aggregate of a matrix:
   # success only if all its shards pass, failure/cancelled if any did. Always runs
   # on push/PR (never schedule/dispatch) so it always reports a concrete status
   # for branch protection.
   fast-gate:
     name: fast gate
-    needs: [unit, integration, ui, docs-examples, test-integrity, bug-fix-test]
+    needs: [unit, integration, ui, docs-examples, test-integrity, bug-fix-test, mutation]
     if: >-
       always() && github.event_name != 'schedule'
       && github.event_name != 'workflow_dispatch'
@@ -726,7 +783,8 @@ jobs:
                       "ui=${{ needs.ui.result }}" \
                       "docs-examples=${{ needs.docs-examples.result }}" \
                       "test-integrity=${{ needs.test-integrity.result }}" \
-                      "bug-fix-test=${{ needs.bug-fix-test.result }}"; do
+                      "bug-fix-test=${{ needs.bug-fix-test.result }}" \
+                      "mutation=${{ needs.mutation.result }}"; do
             job="${pair%%=*}"; result="${pair#*=}"
             echo "$job matrix result: $result"
             if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then

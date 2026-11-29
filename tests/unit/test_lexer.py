@@ -68,8 +68,10 @@ def test_each_language_raises_its_own_error():
     class Mine(ValueError):
         pass
 
-    with pytest.raises(Mine, match=re.escape("Unexpected character '@' at position 2")):
+    with pytest.raises(Mine, match=re.escape("Unexpected character '@' at position 2")) as excinfo:
         tokenize("a @ b", error=Mine)
+    # The offset is also an attribute, for the editor to mark the character.
+    assert excinfo.value.position == 2
     with pytest.raises(Mine, match=re.escape("'1.2.3' at position 0 is not a number")):
         tokenize("1.2.3", error=Mine)
     # The default keeps it a plain ValueError.

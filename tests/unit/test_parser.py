@@ -319,3 +319,71 @@ def test_full_expression_compiles_and_evaluates():
     result = float(fn(C, params, {}, 0))
     assert result == pytest.approx(5.0 * 3.0 + 2.0)
 
+
+
+# ---------------------------------------------------------------------------
+# Species names with charges: adjacent tokens inside [...] join into one name
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "name"),
+    [
+        ("[H+]", "H+"),
+        ("[Br-]", "Br-"),
+        ("[BrO3-]", "BrO3-"),
+        ("[Ca2+]", "Ca2+"),
+        ("[Fe+3]", "Fe+3"),  # an integer after the sign joins the name
+        ("[SO4-2]", "SO4-2"),
+        ("[e-aq]", "e-aq"),  # an identifier after the sign joins it too
+        ("[H2O2]", "H2O2"),
+    ],
+)
+def test_a_charged_species_name_is_read_whole(text, name):
+    node = parse_rate_expression(text)
+    assert isinstance(node, SpeciesNode)
+    assert node.name == name
+
+
+@pytest.mark.parametrize(
+    ("text", "position"),
+    [
+        ("[Br -]", 4),  # whitespace ends the name; the sign is left over
+        ("[A+1.5]", 3),  # a decimal is not part of a name
+        ("[A+1e3]", 3),  # nor is a number with an exponent
+        ("[A+1E3]", 3),
+    ],
+)
+def test_a_species_name_stops_at_whitespace_or_a_non_integer(text, position):
+    with pytest.raises(ParseError, match=rf"Expected \('RBRACK',\) at position {position}") as excinfo:
+        parse_rate_expression(text)
+    assert excinfo.value.position == position
+
+
+@pytest.mark.parametrize(
+    ("text", "message", "position"),
+    [
+        ("k * [3]", "Expected species name after '\\['", 5),
+        ("k * foo(1)", "Unknown function 'foo'", 4),  # at the function's name
+        ("k + monod(1)", "monod\\(\\) takes 2 argument", 4),
+        ("k * )", "Unexpected token '\\)' at position 4", 4),
+        ("(k", "Expected \\('RPAREN',\\) at position 2", 2),
+    ],
+)
+def test_a_parse_error_carries_its_position(text, message, position):
+    """The flowsheet editor marks the character from ``.position``."""
+    with pytest.raises(ParseError, match=message) as excinfo:
+        parse_rate_expression(text)
+    assert excinfo.value.position == position
+
+
+def test_an_unknown_function_lists_the_known_ones_and_how_to_add_one():
+    with pytest.raises(ParseError, match="Unknown function 'foo'") as excinfo:
+        parse_rate_expression("foo(1)")
+    message = str(excinfo.value)
+    assert re.search(r"Available functions are: (\w+, )+\w+\.", message)
+    assert "monod, " in message
+    assert (
+        "A function defined outside aquakin has to be registered with "
+        "aquakin.register_rate_function() before the model is loaded."
+    ) in message
