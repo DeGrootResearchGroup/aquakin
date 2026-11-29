@@ -142,7 +142,11 @@ A rate constant is written by its local name (`k1`) and stored under
 address the stored name (`free_params=["O3_Br_direct.k1"]`).
 
 - **A bare name in a rate expression resolves reaction-local first, then
-  model-level.** The flat `params` vector and `param_index` are built once at
+  model-level, through `core/context.resolve_param_key`.** Every reader of a
+  rate expression's parameters (the scalar closure, the vectorized kernel, a
+  `temperature.theta` reference, the units audit) calls it; do not write the
+  lookup again, or two readers can disagree about which parameter a name means.
+- The flat `params` vector and `param_index` are built once at
   compile time and stored in `CompiledModel`; rate constants are always read
   from `params`, never baked into a closure, so AD and calibration reach them.
 
