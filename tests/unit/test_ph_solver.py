@@ -483,12 +483,26 @@ def test_activity_gradient_finite_at_degenerate_point(model):
         return solve_ph(strong_anion_eq=s, activity_model=model,
                         ionic_strength_strong=s)
     assert np.isfinite(float(f(0.0)))
-    assert np.isfinite(float(jax.grad(f)(0.0)))
-    # And finite at the issue's extreme buffered point.
-    g = jax.grad(lambda s: solve_ph(
-        tot_carbonate=1e-3, strong_anion_eq=s, activity_model=model,
-        ionic_strength_strong=s))
-    assert np.isfinite(float(g(0.01)))
+    g0 = float(jax.grad(f)(0.0))
+    assert np.isfinite(g0)
+    # And it is the derivative, not just a finite number: a negative total is
+    # outside the domain, so the reference is one-sided. Its O(h) truncation
+    # error is ~3e-7 relative at h = 1e-10 (it converges from 1e-6 through
+    # 1e-10), and round-off is ~1e-12 relative at this pH and slope.
+    h = 1e-10
+    fd0 = (float(f(h)) - float(f(0.0))) / h
+    assert g0 == pytest.approx(fd0, rel=1e-5)
+
+    # And at the issue's extreme buffered point, against a central difference.
+    def buffered(s):
+        return solve_ph(tot_carbonate=1e-3, strong_anion_eq=s, activity_model=model,
+                        ionic_strength_strong=s)
+
+    g = float(jax.grad(buffered)(0.01))
+    assert np.isfinite(g)
+    h = 1e-6
+    fd = (float(buffered(0.01 + h)) - float(buffered(0.01 - h))) / (2 * h)
+    assert g == pytest.approx(fd, rel=1e-6)
 
 
 def test_activity_clamp_inactive_at_physical_root():

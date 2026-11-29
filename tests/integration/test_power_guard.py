@@ -61,9 +61,12 @@ def test_a_gradient_at_a_depleted_reactant_is_finite(model, reactor):
         return jnp.sum(reactor.solve(C0, params=p, t_span=(0.0, 10.0)).C[-1])
 
     value = float(total(model.default_parameters()))
-    assert jnp.isfinite(value)
+    assert value == 0.0
     grad = jax.grad(total)(model.default_parameters())
     assert jnp.all(jnp.isfinite(grad))
+    # Nothing can react from an empty reactor, so the loss is 0 for every k
+    # and its exact derivative is 0 (each reaction also conserves A+B and C+D).
+    assert float(grad[model.param_index["k"]]) == 0.0
 
 
 def test_the_gradient_is_finite_as_the_reactant_approaches_zero(model, reactor):
@@ -87,7 +90,16 @@ def test_the_gradient_is_finite_as_the_reactant_approaches_zero(model, reactor):
         sol = reactor.solve(model.default_concentrations(), params=p, t_span=(0.0, 9.5))
         return sol.C[-1, model.species_index["B"]]
 
-    grad = jax.grad(final_B)(model.default_parameters())
+    p = model.default_parameters()
+    grad = jax.grad(final_B)(p)
     assert jnp.all(jnp.isfinite(grad))
     # More k consumes more A, so more B: the sign is not an accident of the guard.
     assert float(grad[i_k]) > 0.0
+    # And the value is the closed form: sqrt(A) = sqrt(A0) - k t / 2, so
+    # B = B0 + A0 - A and dB/dk = t (sqrt(A0) - k t / 2), 0.475 at t = 9.5.
+    t, k = 9.5, float(p[i_k])
+    A0 = float(model.default_concentrations()[model.species_index["A"]])
+    exact = t * (A0 ** 0.5 - k * t / 2)
+    # The adaptive solve (rtol 1e-6) runs into the non-Lipschitz extinction,
+    # where the local error control is weakest: two decades above rtol.
+    assert float(grad[i_k]) == pytest.approx(exact, rel=1e-4)

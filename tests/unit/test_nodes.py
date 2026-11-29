@@ -684,4 +684,11 @@ def test_a_calibrated_exponent_over_a_zero_base_is_finite():
         return PowerNode.op((x, p))
 
     assert jnp.isfinite(jax.jvp(f, (0.0, 0.5), (0.0, 0.0))[1])
-    assert jnp.all(jnp.isfinite(jnp.array(jax.grad(f, argnums=(0, 1))(0.0, 0.5))))
+    dx, dp = jax.grad(f, argnums=(0, 1))(0.0, 0.5)
+    # The base derivative is infinite in exact arithmetic; the guard's
+    # documented compromise is to report it finite.
+    assert jnp.isfinite(dx)
+    # ``0 ** p`` is 0 for every positive ``p``, so the exponent derivative is
+    # exactly 0 (unguarded, ``0 ** p * log(0)`` makes it NaN), by either mode.
+    assert float(dp) == 0.0
+    assert float(jax.jvp(f, (0.0, 0.5), (0.0, 1.0))[1]) == 0.0

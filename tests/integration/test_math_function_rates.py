@@ -14,6 +14,7 @@ from pathlib import Path
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 import aquakin
@@ -90,3 +91,9 @@ def test_grad_is_finite_from_a_fully_depleted_start(model, reactor):
 
     g = jax.grad(total)(model.default_parameters())
     assert jnp.all(jnp.isfinite(g))
+    # Every reaction conserves A+B+C, so the loss is the initial total (0) for
+    # any parameters and its exact gradient is 0 -- including the log driver's
+    # C_ref, whose rate does respond to it. That response moves A and C by
+    # O(k_l t) = O(0.1) in opposite directions, so they cancel in the sum to
+    # round-off (~1e-17), not exactly: atol is a few hundred eps of that size.
+    np.testing.assert_allclose(np.asarray(g), 0.0, rtol=0, atol=1e-14)

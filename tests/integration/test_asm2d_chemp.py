@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from tests.finite_difference import central_fd
 
 
 @pytest.fixture(scope="module")
@@ -108,7 +109,8 @@ def test_ferric_precipitates_phosphate_conserving_P(net):
 
 def test_bounded_driver_is_differentiable(net):
     """The bounded supersaturation driver R = tanh(SI/(2v)*ln10) is smooth, so
-    jax.grad of the precipitation driver w.r.t. the ferric dose is finite (the
+    jax.grad of the precipitation driver w.r.t. the ferric dose is finite and
+    matches a central finite difference (the
     reason a dynamic solve of this model is differentiable -- the power-law
     driver of the ultra-insoluble metal phosphate would not be)."""
     params = net.default_parameters()
@@ -122,3 +124,9 @@ def test_bounded_driver_is_differentiable(net):
 
     g = float(jax.grad(driver)(0.3))
     assert np.isfinite(g)
+    # No solve, but R ~ 1 - 1e-6 here, deep in the tanh's saturation, which
+    # squeezes the usable step: below h ~ 1e-4 the change in R is too few ulps
+    # for round-off, while sech**2 is steep enough that truncation (as h**2)
+    # is 6e-7 relative at h = 3e-4, the step taken.
+    fd = central_fd(lambda fe: driver(fe[0]), jnp.asarray([0.3]), 0, rel_step=1e-3)
+    assert g == pytest.approx(fd, rel=1e-5)

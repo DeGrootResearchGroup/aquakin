@@ -231,22 +231,40 @@ def test_adm1_ph_operating_point_is_differentiable():
     """The explicit S_cat ion state sets the pH operating point and must flow
     differentiably through a solve into a downstream output. A short solve with
     the stiff-model step cap (see CLAUDE.md) keeps the reverse-mode adjoint
-    finite."""
+    finite, and the gradient is the right value (checked two ways below)."""
     net = aquakin.load_model("adm1")
     si = net.species_index
     C0 = net.default_concentrations()
     p = net.default_parameters()
-    reactor = aquakin.BatchReactor(
-        net, net.default_conditions(),
-        settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(dtmax=1e-2)))
     t_eval = jnp.linspace(0.0, 0.5, 4)
 
-    def loss(scat0):
-        sol = reactor.solve(C0.at[si["S_cat"]].set(scat0), (0.0, 0.5), t_eval, params=p)
-        return jnp.sum(sol.C_named("S_ch4"))
+    def make_loss(mode):
+        reactor = aquakin.BatchReactor(
+            net, net.default_conditions(),
+            settings=aquakin.SolverSettings(
+                integrator=aquakin.IntegratorConfig(dtmax=1e-2),
+                diff=aquakin.DifferentiationConfig(mode=mode, method="through_solve")))
 
+        def loss(scat0):
+            sol = reactor.solve(C0.at[si["S_cat"]].set(scat0), (0.0, 0.5), t_eval, params=p)
+            return jnp.sum(sol.C_named("S_ch4"))
+        return loss
+
+    loss = make_loss("reverse")
     g = jax.grad(loss)(5.0e-3)
     assert jnp.isfinite(g)
+    # Forward mode differentiates the same discrete solve by another route, so
+    # it agrees to round-off; this pins the reverse-mode adjoint.
+    g_fwd = jax.jacfwd(make_loss("forward"))(5.0e-3)
+    assert float(g) == pytest.approx(float(g_fwd), rel=1e-10)
+    # Both modes share the pH solver's implicit-function tangent, so a central
+    # difference checks the derivative itself. Each perturbed solve takes a
+    # different adaptive step sequence through the stiff pH coupling, which
+    # scatters the difference quotient by ~5e-5 relative whatever the step or
+    # rtol (measured 7e-6..5e-5 over steps 1e-5..1e-2 and rtol 1e-6..1e-9):
+    # the tolerance is a decade above that.
+    fd = central_fd(lambda s: loss(s[0]), jnp.asarray([5.0e-3]), 0)
+    assert float(g) == pytest.approx(fd, rel=5e-4)
 
 
 def test_asm3_uses_monod_helpers():
@@ -302,7 +320,7 @@ def test_adm1_c4_competition_uses_safe_div():
 def test_yield_is_calibratable_in_sumo_models(name, yield_param):
     """Symbolic stoich: gradient w.r.t. a yield must be non-zero, proving
     the parameter actually flows through the stoichiometry matrix into
-    the dynamics.
+    the dynamics, and match a central finite difference of the same loss.
 
     Before the symbolic-stoich rewrite of the converter, yield parameters
     were frozen at literature defaults and invisible to ``jax.grad``.
@@ -325,6 +343,8 @@ def test_yield_is_calibratable_in_sumo_models(name, yield_param):
     y_idx = net.param_index[yield_param]
     assert jnp.all(jnp.isfinite(g))
     assert float(g[y_idx]) != 0.0
+    p = net.default_parameters()
+    assert float(g[y_idx]) == pytest.approx(central_fd(loss, p, y_idx), rel=1e-4)
 
 
 # The bio-P / nitrification models share an import that (a) collapsed the

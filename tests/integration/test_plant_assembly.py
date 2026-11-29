@@ -22,6 +22,7 @@ from aquakin.plant import (
     Stream,
 )
 from aquakin.plant.influent import InfluentSeries
+from tests.finite_difference import central_fd
 
 
 def _constant_influent(net, *, Q=10.0, C=(1.0, 0.0), t_end=100.0):
@@ -377,7 +378,8 @@ def test_connection_index_groups_inputs_and_recycle_keys(simple_model):
 
 
 def test_ad_grad_through_plant(simple_model):
-    """jax.grad through Plant.solve w.r.t. params returns a finite gradient."""
+    """jax.grad through Plant.solve w.r.t. params matches a central finite
+    difference of the same loss."""
     plant = Plant("grad_test", time_unit="s")
     plant.add_unit(
         CSTRUnit(
@@ -392,17 +394,14 @@ def test_ad_grad_through_plant(simple_model):
 
     def loss(params):
         sol = plant.solve(t_span=(0.0, 100.0), t_eval=jnp.asarray([0.0, 100.0]), params=params)
-        return float(jnp.sum(sol.C_named("t1", "B")))
-
-    # Wrap properly for jax.grad.
-    def loss_traced(params):
-        sol = plant.solve(t_span=(0.0, 100.0), t_eval=jnp.asarray([0.0, 100.0]), params=params)
         return jnp.sum(sol.C_named("t1", "B"))
 
-    g = jax.grad(loss_traced)(plant.default_parameters())
+    g = jax.grad(loss)(plant.default_parameters())
     assert jnp.all(jnp.isfinite(g))
     # Increasing k (the only kinetic param) increases B at steady state.
     assert float(g[0]) > 0.0
+    p = plant.default_parameters()
+    assert float(g[0]) == pytest.approx(central_fd(loss, p, 0), rel=1e-4)
 
 
 def test_influent_interpolation(simple_model):

@@ -10,6 +10,7 @@ import pytest
 
 import aquakin
 from aquakin.plant import CSTRUnit, InfluentExpression, Plant
+from tests.finite_difference import central_fd
 
 FEED = dict(SI=30.0, SS=69.5, XI=51.2, XS=202.32, XB_H=28.17, SND=6.95, XND=10.59, SALK=7.0)
 
@@ -121,7 +122,8 @@ def test_a_plant_is_driven_by_the_pattern(model):
 
 def test_a_gradient_flows_through_a_solve_the_pattern_drives(model):
     """It is evaluated inside the jitted right-hand side, so a calibration
-    through a patterned feed has to stay differentiable."""
+    through a patterned feed has to stay differentiable: the gradient matches a
+    central finite difference."""
     plant = _tank(model, InfluentExpression(model, Q="2000 + 500*sin(2*pi*t)", composition=FEED))
     t = np.array([0.0, 0.2])
 
@@ -129,9 +131,11 @@ def test_a_gradient_flows_through_a_solve_the_pattern_drives(model):
         solution = plant.solve(t_span=(0.0, 0.2), t_eval=t, params=params)
         return plant.stream(solution, "tank.out", params).C[-1, model.species_index["SNH"]]
 
-    grad = np.asarray(jax.grad(final_snh)(plant.default_parameters()))
+    p = plant.default_parameters()
+    grad = np.asarray(jax.grad(final_snh)(p))
     assert np.all(np.isfinite(grad))
-    assert np.any(grad != 0.0)
+    i = model.param_index["muA"]
+    assert grad[i] == pytest.approx(central_fd(final_snh, p, i), rel=1e-4)
 
 
 @pytest.mark.parametrize("Q", ["2000 + 500*sqrt(t)", "2000 + 50*log(1 + t)"])
@@ -149,6 +153,9 @@ def test_a_pattern_on_a_singular_function_still_differentiates(model, Q):
     ``log(1 + t)`` is the written form a clock wants: ``log``'s guard protects
     the gradient only, and its value at ``t = 0`` is still ``-inf``, which no
     guard can hide and which fails the forward solve honestly.
+
+    The gradient is checked against a central finite difference, so a guard
+    that returned a finite but wrong derivative would not pass.
     """
     plant = _tank(model, InfluentExpression(model, Q=Q, composition=FEED))
     t = np.array([0.0, 0.2])
@@ -157,11 +164,13 @@ def test_a_pattern_on_a_singular_function_still_differentiates(model, Q):
         solution = plant.solve(t_span=(0.0, 0.2), t_eval=t, params=params)
         return plant.stream(solution, "tank.out", params).C[-1, model.species_index["SNH"]]
 
-    value = float(final_snh(plant.default_parameters()))
+    p = plant.default_parameters()
+    value = float(final_snh(p))
     assert np.isfinite(value)
-    grad = np.asarray(jax.grad(final_snh)(plant.default_parameters()))
+    grad = np.asarray(jax.grad(final_snh)(p))
     assert np.all(np.isfinite(grad))
-    assert np.any(grad != 0.0)
+    i = model.param_index["muA"]
+    assert grad[i] == pytest.approx(central_fd(final_snh, p, i), rel=1e-4)
 
 
 def test_what_is_refused(model):
