@@ -10,6 +10,7 @@ import jax.numpy as jnp
 from aquakin.plant.coupling import CouplingAware
 
 if TYPE_CHECKING:  # pragma: no cover
+    from aquakin.plant.dosing import Reagent
     from aquakin.plant.streams import Stream
 
 
@@ -124,6 +125,10 @@ class Unit(Protocol):
     - :class:`AssumedUnits` (``assumed_units``) -- declares the concentration
       basis its internal constants assume for some species, checked by
       :meth:`Plant.check_units`.
+    - :class:`SettledSolidsUnit` (``solids_mass``) -- a settler that reports the
+      settleable solids it holds, which the solids-retention time counts.
+    - :class:`ReagentDosingUnit` (``reagent``) -- doses a reagent from outside
+      the plant, which the mass balance and the BSM2 carbon cost count as input.
     - :class:`PlantTimeUnitAware` (``set_time_unit``) -- told the plant's time
       unit before a solve, so it can convert rates or built-in constants that
       are in another time unit (a kinetic model's rates, a UV reactor's
@@ -489,6 +494,26 @@ class AssumedUnits(Protocol):
     """
 
     def assumed_units(self) -> dict[str, str]: ...
+
+
+@runtime_checkable
+class SettledSolidsUnit(Protocol):
+    """A settler that reports the settleable-solids mass its state holds (the
+    Takacs clarifier's sludge blanket), so the solids-retention time counts the
+    clarifier inventory with the reactors'. ``solids_mass(state)`` is in g."""
+
+    def solids_mass(self, state: jnp.ndarray) -> jnp.ndarray: ...
+
+
+@runtime_checkable
+class ReagentDosingUnit(Protocol):
+    """A unit that doses a reagent into its through-stream from outside the
+    plant (:class:`~aquakin.plant.dosing.DosingUnit`). The mass balance counts
+    the reagent's mass as an inflow, and the BSM2 evaluation the external-carbon
+    cost; both read the neat composition ``reagent.composition``."""
+
+    @property
+    def reagent(self) -> Reagent: ...
 
 
 @runtime_checkable

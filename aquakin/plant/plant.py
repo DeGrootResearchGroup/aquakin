@@ -42,6 +42,7 @@ from aquakin.plant import sensitivity as _sensitivity
 from aquakin.plant import spec as _spec
 from aquakin.plant import steady_solve as _steady
 from aquakin.plant.colored import ColoredJacobianManager
+from aquakin.plant.cstr import AerationUnit, _aeration_signal_name
 from aquakin.plant.dynamic_solve import _auto_colored_backward, _concrete_teval_key
 from aquakin.plant.errors import (
     UnitsError,
@@ -969,11 +970,11 @@ class Plant:
         self._aeration_materialized = True
 
         from aquakin.plant.control import PIController
-        from aquakin.plant.cstr import _aeration_signal_name
 
         groups: dict[str, list[tuple[str, Unit, object]]] = {}
         for name in list(self._insertion_order):
-            aer = getattr(self.units[name], "aeration", None)
+            unit = self.units[name]
+            aer = unit.aeration if isinstance(unit, AerationUnit) else None
             if aer is None or not aer.is_closed_loop:
                 continue
             groups.setdefault(aer.controller_id(name), []).append((name, self.units[name], aer))
@@ -1551,8 +1552,8 @@ class Plant:
     def activated_sludge_reactors(self, *, require_volume: bool = True) -> list[str]:
         """The activated-sludge reactor units (CSTR / MBR), in plant order.
 
-        Identified by the CSTR-only ``aeration`` attribute -- the digester and
-        the other volumed units lack it. ``require_volume`` (the default)
+        Identified as an :class:`~aquakin.plant.cstr.AerationUnit` (a CSTR, MBR
+        or IFAS tank) -- the digester and the other volumed units are not. ``require_volume`` (the default)
         additionally requires a ``volume`` field: warm-starts and sizing need
         the volume, whereas the mixing-energy term wants every mechanically
         mixed reactor regardless. The single source of truth behind the
@@ -1561,7 +1562,7 @@ class Plant:
         names = []
         for name in self._unit_order:
             unit = self.units[name]
-            if not hasattr(unit, "aeration"):
+            if not isinstance(unit, AerationUnit):
                 continue
             if require_volume and not hasattr(unit, "volume"):
                 continue
