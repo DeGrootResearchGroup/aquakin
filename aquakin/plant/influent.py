@@ -171,6 +171,29 @@ def _declared_factor(units: dict, key: str, target: str, model: CompiledModel) -
         ) from None
 
 
+def _refuse_clockless_units(units: dict, keys, model: CompiledModel) -> None:
+    """Refuse a declared time or flow unit an expression has no clock for.
+
+    An :class:`InfluentExpression` on a model whose rate constants fix no time
+    unit, given no ``time_unit`` of its own, has nothing to convert a declared
+    ``Q`` to, and keeps no record a later conversion could read (unlike
+    :class:`InfluentSeries`, whose ``units`` :meth:`InfluentSeries.in_time_unit`
+    converts from), so the unit would be silently ignored.
+
+    Raises
+    ------
+    ValueError
+        Naming the declared entries.
+    """
+    declared = [k for k in keys if k in units]
+    if declared:
+        raise ValueError(
+            f"units declares {declared}, but model '{model.name}' has no time unit "
+            "to convert them to (its rate constants do not fix one). Give the "
+            "values in the model's own time unit and drop them from units."
+        )
+
+
 @dataclass
 class InfluentSeries:
     """A time-series of influent data.
@@ -240,7 +263,8 @@ class InfluentSeries:
         mass. Where the model's own unit is unknown (a blank or unreadable
         species unit, or no inferable time unit) there is nothing to convert to,
         and that entry is kept as declared. ``units`` then records the units the
-        data are in. A factor of exactly 1 leaves the data untouched.
+        data are in, which :meth:`in_time_unit` converts from. A factor of
+        exactly 1 leaves the data untouched.
         """
         units = dict(self.units)
         time_unit = self.model.time_unit
@@ -854,7 +878,10 @@ class InfluentExpression:
         The units the values are given in, keyed by ``"t"``, ``"Q"``, ``"T"``
         or a species name -- read exactly as :class:`InfluentSeries` reads them,
         except that the conversion is applied as the expression is evaluated
-        rather than to stored data (a string cannot be scaled in place).
+        rather than to stored data (a string cannot be scaled in place). A
+        ``Q`` unit needs a clock to convert to: on a model with no inferable
+        time unit, give ``time_unit`` (or ``units["t"]``), or it raises
+        ``ValueError``.
     time_unit : str, optional
         The clock the expressions are written on; the model's when ``None``.
         ``units["t"]`` sets it too, and wins when both are given. A value that
@@ -905,9 +932,7 @@ class InfluentExpression:
 
     def _scale(self, key: str, target: str) -> float:
         """Factor from the declared unit of ``key`` to ``target`` (1 when nothing
-        is declared, or the target is unknown)."""
-        if not target:
-            return 1.0
+        is declared, or the target cannot be read)."""
         factor = _declared_factor(self.units or {}, key, target, self.model)
         return 1.0 if factor is None else factor
 
@@ -935,6 +960,8 @@ class InfluentExpression:
         flow_target = "" if caller_clock is None else f"m3/{caller_clock}"
         # Q is declared per the expressions' own clock; it leaves per the
         # caller's, so the two conversions compose.
+        if not expr_clock:
+            _refuse_clockless_units(self.units or {}, ("Q",), self.model)
         q_scale = self._scale("Q", f"m3/{expr_clock}" if expr_clock else "")
         if expr_clock is not None and caller_clock is not None and flow_target:
             per_clock = conversion_factor(f"m3/{expr_clock}", flow_target)
