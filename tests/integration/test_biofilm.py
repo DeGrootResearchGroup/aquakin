@@ -16,9 +16,12 @@ import pytest
 import aquakin
 from tests.finite_difference import central_fd
 
-# Slow module: stiff biofilm diffusion-reaction solves. Excluded from the fast
-# PR gate; runs in the merge-to-main suite (see the ``slow`` marker).
-pytestmark = pytest.mark.slow
+# Most tests here are ``slow`` (the merge-to-main suite): each compiles its own
+# stiff layered solve, and what they check is already exercised on the PR gate
+# by tests/unit/test_biofilm_fast.py. The unmarked ones are the only fast-tier
+# tests of a code path: the steady-state root-find and its convergence report,
+# attachment / detachment, the density cap, the phase mask, the boundary-layer
+# diffusivity and the t_eval checks.
 
 @pytest.fixture(scope="module")
 def net(simple_model):
@@ -40,6 +43,7 @@ def _reactor(net, cond, **kw):
     return aquakin.BiofilmReactor(net, cond, **defaults)
 
 
+@pytest.mark.slow
 def test_pure_diffusion_conserves_and_equilibrates(net, cond):
     # With the reaction switched off (k=0), diffusion alone must conserve the
     # volume-weighted total and relax every compartment to a common value.
@@ -87,6 +91,7 @@ def test_boundary_diffusivity_sets_transfer_and_defaults(net, cond):
     assert bulk_fast < bulk_default
 
 
+@pytest.mark.slow
 def test_reactive_particulate_evolves_and_conserves(net, cond):
     # A reactive particulate does not diffuse (soluble_mask False) but must still
     # react (fixed_mask False) -- the two roles are decoupled. Freezing such a
@@ -117,6 +122,7 @@ def test_reactive_particulate_evolves_and_conserves(net, cond):
     assert tot1 == pytest.approx(tot0, rel=1e-5)
 
 
+@pytest.mark.slow
 def test_default_fixed_mask_warns_on_reactive_particulate(net, cond):
     # The toy model A -> B; mark B a (reactive) particulate via soluble_mask.
     # The DEFAULT fixed_mask freezes every particulate, which would silently turn
@@ -138,6 +144,7 @@ def test_default_fixed_mask_warns_on_reactive_particulate(net, cond):
                  fixed_mask=jnp.array([False, False]))  # explicit -> no warning
 
 
+@pytest.mark.slow
 def test_solve_validates_c0_and_params_shape(net, cond):
     # The shared _coerce_y0 / _check_params helpers must reject a wrong-shaped
     # C0 or params uniformly across the solve paths.
@@ -175,6 +182,7 @@ def test_solve_validates_t_eval(net, cond):
         )
 
 
+@pytest.mark.slow
 def test_max_steps_is_enforced(net, cond):
     # ``max_steps`` is a construction-time attribute threaded into BOTH solve
     # paths (with and without t_eval). A budget far too small for the adaptive
@@ -259,6 +267,7 @@ def test_density_cap_throttles_growth(net, cond):
     assert np.max(b_final) > 0.5 * rho      # but does fill toward it
 
 
+@pytest.mark.slow
 def test_well_mixed_limit_matches_batch(net, cond):
     # Started uniform with a uniform reaction, every compartment stays identical
     # and transport is zero, so the bulk must follow the batch first-order decay.
@@ -273,6 +282,7 @@ def test_well_mixed_limit_matches_batch(net, cond):
                        rtol=1e-5, atol=1e-7)
 
 
+@pytest.mark.slow
 def test_diffusion_limitation_starves_deep_layers(net, cond):
     # Bulk starts full, biofilm empty, reaction on. With fast diffusion A
     # penetrates and fills the deepest layer; with slow diffusion it is consumed
@@ -305,11 +315,13 @@ def test_phase_mask_confines_reaction_to_biofilm(net, cond):
     assert float(sf.C_named("B")[-1]) < float(se.C_named("B")[-1])
 
 
+@pytest.mark.slow
 def test_unknown_biofilm_reaction_name_raises(net, cond):
     with pytest.raises(ValueError, match="Unknown biofilm reaction"):
         _reactor(net, cond, biofilm_reactions=["not_a_reaction"])
 
 
+@pytest.mark.slow
 def test_solution_shapes_and_named_accessors(net, cond):
     r = _reactor(net, cond)
     p = net.default_parameters()
@@ -323,6 +335,7 @@ def test_solution_shapes_and_named_accessors(net, cond):
     assert np.allclose(np.asarray(sol.C), np.asarray(sol.profile[:, 0, :]))
 
 
+@pytest.mark.slow
 def test_grad_flows_through_layered_solve(net, cond):
     # jax.grad through the diffusion-reaction solve matches a central
     # finite difference of the same loss.
@@ -353,6 +366,7 @@ def _fed_reactor(net, cond, **kw):
     return _reactor(net, cond, n_layers=4, feed=feed, dilution_rate=2.0, **kw)
 
 
+@pytest.mark.slow
 def test_steady_state_converges_to_a_fixed_point(net, cond):
     """steady_state finds y* with RHS(y*) = 0: a short forward solve started from
     the returned profile does not move it. The bulk sits at its feed-driven
@@ -390,6 +404,7 @@ def test_steady_state_converges_to_a_fixed_point(net, cond):
     assert float(g) == pytest.approx(fd, rel=1e-4)
 
 
+@pytest.mark.slow
 def test_a_stalled_steady_state_warns_and_is_not_steady(net, cond):
     """The failure mode: given too few iterations (or a poor seed) the solver
     returns the last iterate rather than raising. Here a 1-iteration solve from a
@@ -459,6 +474,7 @@ def test_a_solve_result_carries_no_convergence_verdict(net, cond):
     assert sol.converged is None and sol.iterations is None and sol.residual is None
 
 
+@pytest.mark.slow
 def test_64bit_precision_enabled():
     import jax
     assert jax.config.x64_enabled

@@ -101,7 +101,6 @@ def test_int_indices_equivalent_to_names(simple_model):
     assert jnp.allclose(S_name, S_idx)
 
 
-@pytest.mark.slow
 def test_biofilm_sensitivity_matches_jacfwd(simple_model):
     cond = aquakin.SpatialConditions.uniform(T=293.15)
     kw = dict(
@@ -136,7 +135,6 @@ def test_biofilm_sensitivity_matches_jacfwd(simple_model):
     assert float(jnp.max(jnp.abs(S[:, :, 0] - J))) < 1e-6
 
 
-@pytest.mark.slow
 def test_pfr_sensitivity_matches_jacfwd(simple_model):
     cond = aquakin.SpatialConditions.uniform(T=293.15)
     C0 = jnp.asarray([1.0, 0.0])

@@ -755,3 +755,97 @@ def test_colored_steady_guard_falls_back_on_truncated_pattern(bsm1, monkeypatch)
     assert ok is False and builder is None
     a, b = np.asarray(dense.state), np.asarray(colored.state)
     assert np.max(np.abs(a - b) / (np.abs(a) + 1e-9)) < 1e-7
+
+
+# --------------------------------------------------------------------------
+# Fast analogues of the slow BSM checks: the pattern across a translator, the
+# derived-condition branch of the kinetic pattern, and a full colored solve.
+# --------------------------------------------------------------------------
+
+
+class _SwapTranslator:
+    """Sends source A to target B and source B to target A: a cross-model map
+    whose coupling the plant pattern can only get from the translator. It
+    declares no ``coupling_pattern``, so the pattern is derived by sampling."""
+
+    def __init__(self, source_model, target_model):
+        self.source_model, self.target_model = source_model, target_model
+
+    def translate(self, C_source, digester_pH=None):
+        return jnp.stack([C_source[1], C_source[0]])
+
+
+@pytest.fixture(scope="module")
+def two_model_chain(simple_model):
+    """A tank on the A -> B decay model feeding, through the swap translator, a
+    tank on the second-order decay model: two states each, four in all."""
+    from aquakin.plant import CSTRUnit, Plant
+    from aquakin.plant.influent import InfluentSeries
+    from tests.conftest import FIXTURES
+
+    other = aquakin.load_model_from_file(FIXTURES / "second_order_decay.yaml")
+    plant = Plant("chain", time_unit="s")
+    for name, model, volume in (("first", simple_model, 100.0), ("second", other, 50.0)):
+        plant.add_unit(CSTRUnit(name=name, model=model, volume=volume,
+                                input_port_names=["inlet"], conditions={"T": 293.15}))
+    plant.add_influent("feed", InfluentSeries(
+        t=jnp.asarray([0.0, 100.0]), Q=jnp.asarray([10.0, 10.0]),
+        C=jnp.asarray([[1.0, 0.0], [1.0, 0.0]]), model=simple_model), to="first.inlet")
+    plant.connect("first", "second.inlet", translator=_SwapTranslator(simple_model, other))
+    return plant
+
+
+def test_the_plant_pattern_follows_a_translator(two_model_chain):
+    """The assembled structural pattern -- with no operating-point probe --
+    covers the dense plant Jacobian, including the cross couplings that exist
+    only through the translator (downstream A on upstream B, and B on A)."""
+    plant = two_model_chain
+    plant._build_state_layout()
+    plant._build_parameter_layout()
+    params = plant.default_parameters()
+    pattern = plant._colored._structural_plant_pattern()
+    t0 = jnp.asarray(0.0)
+    y0 = plant.initial_state()
+    rmap = plant._recycle._maybe_recycle_map(t0, plant._split_state(y0), params)
+    jac = jax.jit(jax.jacfwd(lambda z: plant._rhs(t0, z, params, recycle_map=rmap)))
+    rng = np.random.default_rng(0)
+    for _ in range(4):
+        J = np.asarray(jac(jnp.asarray(rng.uniform(0.1, 2.0, y0.shape[0]))))
+        assert not np.any((J != 0.0) & ~pattern), "a nonzero outside the pattern"
+    # The translator's own couplings: second.A <- first.B and second.B <- first.A.
+    assert pattern[2, 1] and pattern[3, 0]
+
+
+def test_a_colored_solve_of_a_two_model_plant_matches_the_dense_solve(two_model_chain):
+    """A forced colored solve passes its setup guard and follows the default
+    (dense-Jacobian) trajectory to within the solves' tolerance: the step
+    Jacobian it builds column by column is the dense one."""
+    plant = two_model_chain
+    kw = dict(t_span=(0.0, 20.0), t_eval=jnp.linspace(0.0, 20.0, 5),
+              params=plant.default_parameters(), y0=plant.initial_state(),
+              rtol=1e-8, atol=1e-10)
+    dense = plant.solve(**kw)
+    colored = plant.solve(**kw, integrator=aquakin.IntegratorConfig(colored_jacobian=True))
+    assert plant._colored._root_finder[2] is True  # guard passed: the colored path ran
+    # Two independent adaptive solves at rtol 1e-8 (measured difference 1.2e-7).
+    np.testing.assert_allclose(np.asarray(colored.state), np.asarray(dense.state), rtol=0, atol=1e-6)
+
+
+def test_the_kinetic_pattern_includes_couplings_through_derived_conditions():
+    """A rate that reads a derived condition (a saturation index computed from
+    the state by speciation) depends on every species the condition does. The
+    structural pattern must carry those couplings: it covers the dense
+    ``d(dC/dt)/dC`` at states spread over two decades."""
+    from aquakin.integrate.colored_jacobian import structural_sparsity_pattern
+
+    net = aquakin.load_model("precipitation_struvite_calcite")
+    assert net.derived_fields, "the model must read derived conditions"
+    pattern = structural_sparsity_pattern(net)
+    p = net.default_parameters()
+    cond = net.default_conditions().fields
+    jac = jax.jit(jax.jacfwd(lambda c: net.stoich_matrix.T @ net.rates(c, p, cond, 0)))
+    base = np.maximum(np.abs(np.asarray(net.default_concentrations())), 1e-3)
+    rng = np.random.default_rng(0)
+    for _ in range(8):
+        J = np.asarray(jac(jnp.asarray(base * 10.0 ** rng.uniform(-1.0, 1.0, base.size))))
+        assert not np.any((J != 0.0) & ~pattern), "a nonzero outside the pattern"
