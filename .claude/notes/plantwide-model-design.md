@@ -291,7 +291,7 @@ kept equal by putting the organic-N difference in ammonium.
     by `XH` alone, a digester digested only because its feed carried
     heterotrophs: moving 9158 of the BSM2 feed's 10158 g/m3 of `XH` into
     `XS`, same COD, cut methane from 1067 to 113 kg/d. Now the heterotrophs
-    hydrolyse at ASM2d's `etafe` 0.4 (dominant in activated sludge) and `XS`
+    hydrolyze at ASM2d's `etafe` 0.4 (dominant in activated sludge) and `XS`
     also hydrolyses first-order, `kH_AN` 0.25 1/d at 35 C, theta exp(0.024)
     (Siegrist et al. 2002, Table 3; dominant in a digester). First-order
     alone starved the A2O's anaerobic zone (PAOs washed out, effluent PO4
