@@ -38,12 +38,12 @@ a stable PAO state.
 | | SF end of anaerobic zone (g COD/m3) | PAO (g COD/m3) | Effluent PO4 (g P/m3) |
 |---|---|---|---|
 | ASM2d | 1.05 | 581 | 3.00 |
-| plant-wide, VFA 75/25 | 0.35 | 1045 | 0.03 |
-| plant-wide, all acetate | 0.35 | 1026 | 0.04 |
+| plant-wide, VFA 75/25 | 0.35 | 1014 | 0.11 |
+| plant-wide, all acetate | 0.35 | 996 | 0.20 |
 
-Seeded GAOs die out in both plant-wide cases (Competibacter -0.024 and -0.008
-1/d, Alphaproteobacteria -0.028 and -0.035 1/d). The plant-wide level removes
-far more phosphate than ASM2d here: its anaerobic zone releases 32 g P/m3
+Seeded GAOs die out in both plant-wide cases (Competibacter -0.020 and -0.004
+1/d, Alphaproteobacteria -0.023 and -0.031 1/d). The plant-wide level removes
+far more phosphate than ASM2d here: its anaerobic zone releases 33 g P/m3
 against the influent's 8, with more substrate fermented there (hydrolysis by
 the heterotrophs plus first-order hydrolysis, and fermentation at Barker and
 Dold's rate) and no GAO denitrification competing in the anoxic zone. The

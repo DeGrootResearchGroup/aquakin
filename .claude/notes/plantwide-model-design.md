@@ -173,11 +173,12 @@ kept equal by putting the organic-N difference in ammonium.
     - fixing the GAO acetate PHA yield at pH 7 instead costs up to 22 points
       at pH 6 and 7.5, so pH-dependent amounts go in the rates, not in fixed
       stoichiometry.
-    *The generated model (`plantwide_bio_p`, 2026-11-26)* on the same grid,
-    through its own `dCdt`: worst deviation from the reference 13.8 points,
-    every condition within 5 points except propionate at pH 7.5 (14 at 30 C,
-    6 at 20 C), outcome matching the reference in 34/36 and the paper in
-    32/36. The pH 7.5 propionate gap is the COD-balanced PAO propionate
+    *The generated model (`plantwide_bio_p`, 2026-11-29, after decisions
+    21-26 and the maintenance correction)* on the same grid, through its own
+    `dCdt`: worst deviation from the reference 12.3 points, every condition
+    within 5 points except propionate at pH 7.5 (12 at 30 C, 6 at 20 C),
+    outcome matching the reference in 35/36 and the paper in 33/36 (it was
+    13.8, 34/36 and 32/36 on 2026-11-26). The pH 7.5 propionate gap is the COD-balanced PAO propionate
     stoichiometry above pH 7 (the source's PHA and glycogen lines there do not
     balance electrons, 0.56 e-/C-mol per pH unit; the model keeps the glycogen
     line and balances COD). Its PAO equals `asm2d_tud` to 1% in growth
