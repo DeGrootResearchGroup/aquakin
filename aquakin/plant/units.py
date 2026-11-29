@@ -97,6 +97,9 @@ class Unit(Protocol):
     - :class:`LiquidVolumeUnit` (``liquid_volume``) -- a single well-mixed liquid
       volume whose state leads with its concentration vector, read by the
       results-level mass balance and the per-species readers.
+    - :class:`FixedVolumeUnit` (``volume``) -- has a fixed liquid volume setting
+      (m³), read by the reactor sizing and warm starts and by the heat-balance
+      temperature model.
     - :class:`ComponentInventoryUnit` (``component_inventory``) -- owns its
       COD/N/P inventory for a non-concentration-vector state layout.
     - :class:`GasExportUnit` (``gas_export``) -- vents material through its own
@@ -245,6 +248,22 @@ class LiquidVolumeUnit(Protocol):
     inventory, and the plant reads the concentration head by species."""
 
     def liquid_volume(self, state: jnp.ndarray) -> jnp.ndarray: ...
+
+
+@runtime_checkable
+class FixedVolumeUnit(Protocol):
+    """A unit with a fixed liquid volume, its ``volume`` setting (m³): a CSTR,
+    the digester, an MBR, a storage tank, the Takacs clarifier (area × height).
+
+    It differs from :class:`LiquidVolumeUnit`, which reads a volume from the
+    *state* (``liquid_volume(state)``, for a tank whose level varies) and
+    promises a state that leads with the concentration vector. This one
+    promises only the setting: :meth:`Plant.activated_sludge_reactors` requires
+    it of a reactor by default (sizing and warm starts read it), and the
+    heat-balance temperature model gives each unit with a positive one a
+    temperature state."""
+
+    volume: float
 
 
 @runtime_checkable

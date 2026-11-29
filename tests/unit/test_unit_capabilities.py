@@ -7,9 +7,18 @@ import numpy as np
 import pytest
 
 import aquakin
-from aquakin.plant import Aeration, DosingUnit, MixerUnit, Plant, Reagent, StorageTank
+from aquakin.plant import (
+    Aeration,
+    DosingUnit,
+    MixerUnit,
+    Plant,
+    Reagent,
+    StorageTank,
+)
+from aquakin.plant.cstr import AerationUnit
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.results import PlantSolution
+from aquakin.plant.units import FixedVolumeUnit
 
 
 def test_an_aeration_attribute_alone_does_not_make_an_activated_sludge_reactor(
@@ -25,6 +34,28 @@ def test_an_aeration_attribute_alone_does_not_make_an_activated_sludge_reactor(
 
     assert plant.activated_sludge_reactors() == ["tank"]
     assert plant.activated_sludge_reactors(require_volume=False) == ["tank"]
+
+
+def test_an_aerated_unit_without_a_volume_needs_require_volume_false(
+    make_cstr_plant, simple_model
+):
+    """An ``AerationUnit`` with no fixed ``volume`` (an aerated mixing chamber,
+    say) is counted only when the volume is not required, and the heat balance
+    does not track its temperature."""
+
+    class AeratedMixer(MixerUnit, AerationUnit):
+        """A stateless aerated unit: an ``AerationUnit`` with no ``volume``."""
+
+    plant = make_cstr_plant()
+    chamber = AeratedMixer("chamber", input_port_names=["a"], model=simple_model)
+    chamber.aeration = Aeration(kla=10.0, species="A")
+    plant.add_unit(chamber)
+
+    assert not isinstance(chamber, FixedVolumeUnit)
+    assert isinstance(plant.units["tank"], FixedVolumeUnit)
+    assert plant.activated_sludge_reactors() == ["tank"]
+    assert plant.activated_sludge_reactors(require_volume=False) == ["tank", "chamber"]
+    assert aquakin.HeatBalanceTemperature().tracked_units(plant) == ["tank"]
 
 
 def test_the_mass_balance_counts_a_dosed_reagent_as_inflow():

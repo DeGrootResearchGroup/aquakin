@@ -74,6 +74,7 @@ from aquakin.plant.translators import (
     UnitScalingTranslator,
 )
 from aquakin.plant.units import (
+    FixedVolumeUnit,
     LiquidVolumeUnit,
     PHOperating,
     PlantTimeUnitAware,
@@ -1551,8 +1552,9 @@ class Plant:
         """The activated-sludge reactor units (CSTR / MBR), in plant order.
 
         Identified as an :class:`~aquakin.plant.cstr.AerationUnit` (a CSTR, MBR
-        or IFAS tank) -- the digester and the other volumed units are not. ``require_volume`` (the default)
-        additionally requires a ``volume`` field: warm-starts and sizing need
+        or IFAS tank) -- the digester and the other volumed units are not.
+        ``require_volume`` (the default) additionally requires a fixed volume
+        (:class:`~aquakin.plant.units.FixedVolumeUnit`): warm-starts and sizing need
         the volume, whereas the mixing-energy term wants every mechanically
         mixed reactor regardless. The single source of truth behind the
         warm-start / design / evaluation reactor heuristics.
@@ -1562,7 +1564,7 @@ class Plant:
             unit = self.units[name]
             if not isinstance(unit, AerationUnit):
                 continue
-            if require_volume and not hasattr(unit, "volume"):
+            if require_volume and not isinstance(unit, FixedVolumeUnit):
                 continue
             names.append(name)
         return names
