@@ -95,9 +95,11 @@ Every integration suite that solves has an AD test, and it **checks the value**:
 
 "Finite and the right sign" is the minimum for a whole-plant solve too expensive
 to difference in the fast gate, and then the same code path needs a value check
-on a small analogue (the single-CSTR plant in `conftest.py`). Many older suites
-assert finiteness only; when you touch one, upgrade its gradient test rather
-than copying it.
+on a small analogue (the single-CSTR plant in `conftest.py`).
+`tests/unit/test_gradient_values.py` fails on a new test that differentiates
+and checks no value (only finiteness, a sign, or a bound against a constant); a
+test that differentiates for another purpose goes in its `EXEMPT` list with
+the reason.
 
 A gradient test through a `calibrate` / `Plant.calibrate` objective must pass
 `use_priors=False` (or subtract the prior's gradient) unless the prior is under

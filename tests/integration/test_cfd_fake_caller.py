@@ -18,6 +18,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from tests.finite_difference import central_fd
 
 
 @pytest.fixture
@@ -163,10 +164,13 @@ def test_matches_per_cell_BatchReactor(cfd_setup):
 
 
 def test_step_is_ad_clean(cfd_setup):
-    """`jax.grad` through `step` should produce finite gradients w.r.t. params.
+    """`jax.grad` through `step` gives the gradient w.r.t. params: finite, and
+    along the bromate-formation constant it matches a central finite difference.
 
     Needed for any inverse-design / parameter-fitting workflow that goes
-    through the runtime-coupled CFD path.
+    through the runtime-coupled CFD path. The tolerance is a decade above the
+    solve's ``rtol = 1e-6`` (measured: 7e-7); ``abs=0`` because the gradient is
+    ~5e-10, under ``pytest.approx``'s default absolute tolerance.
     """
     reactor, C0, conditions = cfd_setup
     model = reactor.model
@@ -184,7 +188,6 @@ def test_step_is_ad_clean(cfd_setup):
 
     g = jax.grad(output)(model.default_parameters())
     assert jnp.all(jnp.isfinite(g))
-    # The bromate-formation rate constants should have positive gradient
-    # contribution.
     k1_idx = model.param_index["O3_Br_direct.k1"]
-    assert float(g[k1_idx]) > 0.0
+    fd = central_fd(output, model.default_parameters(), k1_idx)
+    assert float(g[k1_idx]) == pytest.approx(fd, rel=1e-5, abs=0)
