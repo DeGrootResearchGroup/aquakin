@@ -125,3 +125,68 @@ def test_select_names_the_changed_modules(cm, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cm, "configuration", lambda: CONFIG)
     assert cm.main(["--select", "main"]) == 0
     assert capsys.readouterr().out == "aquakin.core.parser\n"
+
+
+def test_a_selected_module_without_results_fails(cm, tmp_path, monkeypatch, capsys):
+    saved = tmp_path / "results.txt"
+    saved.write_text("    aquakin.core.lexer.x_tokenize__mutmut_1: killed\n")
+    monkeypatch.setattr(cm, "RECORDED", {})
+    assert cm.main(["--results", str(saved), "--modules", "aquakin.core.lexer", "aquakin.core.parser"]) == 1
+    assert "aquakin.core.parser was selected but mutmut reported no mutants for it" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [["conftest.py"], ["tests/conftest.py"], ["tests/helpers.py"], ["aquakin/models/asm1.yaml"]],
+)
+def test_the_shared_setup_and_the_models_select_everything(cm, changed):
+    assert cm.selected_modules(changed, CONFIG) == ["aquakin.core.lexer", "aquakin.core.parser"]
+
+
+@pytest.mark.parametrize(
+    ("changed", "modules"),
+    [
+        (["aquakin/utils/composition.py"], ["aquakin.plant.measures"]),
+        (["aquakin/core/nodes.py"], ["aquakin.core.parser"]),
+        (
+            ["aquakin/core/lexer.py"],
+            [
+                "aquakin.core.lexer",
+                "aquakin.core.parser",
+                "aquakin.core.precedence",
+                "aquakin.core.time_expr",
+                "aquakin.plant.control_law",
+            ],
+        ),
+        (["aquakin/plant/plant.py"], []),
+    ],
+)
+def test_a_module_is_selected_when_a_module_it_imports_changes(cm, changed, modules):
+    assert cm.selected_modules(changed, cm.configuration()) == modules
+
+
+def test_imported_files_resolves_absolute_relative_and_function_level_imports(cm, tmp_path):
+    for path in ("aquakin/__init__.py", "aquakin/core/__init__.py", "aquakin/core/a.py",
+                 "aquakin/core/b.py", "aquakin/plant/__init__.py", "aquakin/plant/c.py"):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text("")
+    (tmp_path / "aquakin/core/a.py").write_text(
+        "import numpy\n"
+        "from . import b\n"
+        "from aquakin.plant import c\n"
+        "def f():\n"
+        "    from aquakin.core.b import g\n"
+    )
+    assert cm.imported_files("aquakin/core/a.py", tmp_path) == {
+        "aquakin/core/__init__.py",
+        "aquakin/core/b.py",
+        "aquakin/plant/__init__.py",
+        "aquakin/plant/c.py",
+    }
+
+
+def test_list_prints_every_configured_module(cm, capsys):
+    assert cm.main(["--list"]) == 0
+    printed = capsys.readouterr().out.split()
+    assert printed == sorted(cm.module_name(p) for p in cm.configuration()["source_paths"])
+    assert "aquakin.plant.measures" in printed

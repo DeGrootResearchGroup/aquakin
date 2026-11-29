@@ -23,10 +23,14 @@ test could kill (an equivalent change, such as a different but unused default)
 is marked in the source with ``# pragma: no mutate`` and the reason after it.
 
 A whole run takes about 20 minutes on 4 cores, so a pull request mutates only
-what it can have changed: ``--select BASE`` names the configured modules the
-branch changed since its merge base with ``BASE``, or all of them when it
-changed a test the configuration runs, the configuration itself or this script.
-``--modules`` then checks only those.
+what it can have changed: ``--select BASE`` names the configured modules whose
+source, or a package module they import, the branch changed since its merge base
+with ``BASE``, or all of them when it changed anything in ``ALWAYS`` (the
+configuration, this script, the shared test setup, the shipped models) or a test
+the configuration runs. ``--modules`` then checks only those, and fails when
+one of them has no results at all. A push to ``main`` mutates every module
+(``--list``), so what a selection misses shows there rather than on a later,
+unrelated pull request.
 
 Usage::
 
@@ -34,12 +38,14 @@ Usage::
     mutmut run "aquakin.core.lexer.*"  # one module
     python scripts/check_mutants.py [--modules aquakin.core.lexer ...]
     python scripts/check_mutants.py --select origin/main
+    python scripts/check_mutants.py --list   # every configured module
     mutmut show <mutant name>        # the diff of one survivor
 """
 
 from __future__ import annotations
 
 import argparse
+import ast
 import subprocess
 import sys
 import tomllib
@@ -65,8 +71,17 @@ RECORDED: dict[str, int] = {
 }
 
 
-#: Changes that can change any module's result.
-ALWAYS = ("pyproject.toml", "constraints.txt", "scripts/check_mutants.py")
+#: Changes that can change any module's result: a path, or a folder ending in
+#: ``/`` (the shipped models, which the channel tests measure).
+ALWAYS = (
+    "pyproject.toml",
+    "constraints.txt",
+    "scripts/check_mutants.py",
+    "conftest.py",
+    "tests/conftest.py",
+    "tests/helpers.py",
+    "aquakin/models/",
+)
 
 
 def configuration(root: Path = ROOT) -> dict:
@@ -80,7 +95,48 @@ def module_name(path: str) -> str:
     return path.removesuffix(".py").replace("/", ".")
 
 
-def selected_modules(changed: list[str], config: dict) -> list[str]:
+def _is_always(path: str) -> bool:
+    return any(path == a or (a.endswith("/") and path.startswith(a)) for a in ALWAYS)
+
+
+def imported_files(path: str, root: Path = ROOT) -> set[str]:
+    """
+    The package files the module at ``path`` imports, one level deep.
+
+    Parameters
+    ----------
+    path : str
+        A repository-relative source path (``aquakin/plant/measures.py``).
+    root : pathlib.Path
+        The repository folder.
+
+    Returns
+    -------
+    set of str
+        Repository-relative paths of the ``aquakin`` modules and package
+        ``__init__.py`` files that exist, for every import in the file
+        (function-level ones included; relative ones resolved).
+    """
+    package = module_name(path).split(".")[:-1]
+    names = set()
+    for node in ast.walk(ast.parse((root / path).read_text())):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            base = package[: len(package) - node.level + 1] if node.level else []
+            module = ".".join([*base, *(node.module or "").split(".")]).strip(".")
+            names.add(module)
+            names.update(f"{module}.{alias.name}" for alias in node.names)
+    files = set()
+    for name in names:
+        if name.split(".")[0] != "aquakin":
+            continue
+        stem = name.replace(".", "/")
+        files.update(p for p in (f"{stem}.py", f"{stem}/__init__.py") if (root / p).is_file())
+    return files - {path}
+
+
+def selected_modules(changed: list[str], config: dict, root: Path = ROOT) -> list[str]:
     """
     The configured modules a change can have altered the result of.
 
@@ -90,19 +146,26 @@ def selected_modules(changed: list[str], config: dict) -> list[str]:
         The repository-relative paths the branch changed.
     config : dict
         The ``[tool.mutmut]`` table.
+    root : pathlib.Path
+        The repository folder, whose sources are read for their imports.
 
     Returns
     -------
     list of str
-        Every configured module when a changed path is one of ``ALWAYS`` or a
+        Every configured module when a changed path is in ``ALWAYS`` or is a
         test the configuration runs; otherwise the configured modules whose
-        source changed. Sorted.
+        source, or a package module they import, changed. Sorted.
     """
     sources = config["source_paths"]
-    tests = config.get("pytest_add_cli_args_test_selection", [])
-    if any(path in ALWAYS or path in tests for path in changed):
+    tests = {t.split("::")[0] for t in config.get("pytest_add_cli_args_test_selection", [])}
+    if any(_is_always(path) or path in tests for path in changed):
         return sorted(module_name(p) for p in sources)
-    return sorted(module_name(p) for p in sources if p in changed)
+    changed_set = set(changed)
+    return sorted(
+        module_name(p)
+        for p in sources
+        if p in changed_set or imported_files(p, root) & changed_set
+    )
 
 
 def parse_results(text: str) -> dict[str, Counter]:
@@ -179,7 +242,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--select", metavar="BASE", help="print the modules to mutate for changes since BASE, and stop"
     )
+    parser.add_argument("--list", action="store_true", help="print every configured module, and stop")
     args = parser.parse_args(argv)
+    if args.list:
+        print(" ".join(sorted(module_name(p) for p in configuration()["source_paths"])))
+        return 0
     if args.select:
         changed = list(changed_files(merge_base(args.select, cwd=ROOT), cwd=ROOT))
         print(" ".join(selected_modules(changed, configuration())))
@@ -197,6 +264,11 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(summary(by_module))
     problems = [
+        f"{m} was selected but mutmut reported no mutants for it: check the module "
+        "name and that the run mutated it."
+        for m in sorted(set(args.modules or ())) if m not in by_module
+    ]
+    problems += [
         f"{m} has mutants that were not checked: the run did not finish."
         for m in unfinished(by_module)
     ]

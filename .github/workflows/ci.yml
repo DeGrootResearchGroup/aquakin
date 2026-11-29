@@ -222,13 +222,17 @@ jobs:
   # mutmut mutates the modules in [tool.mutmut] (pyproject.toml) and runs their
   # tests against each mutant; scripts/check_mutants.py fails when a module has
   # more surviving mutants than it records. A whole run is about 20 minutes on
-  # 4 cores, so the first step picks the modules this PR can have changed (all
-  # of them when it changes a test the configuration runs, the configuration or
-  # the script); any other PR installs nothing. Runs on `labeled` like the two
-  # jobs above, so a run skipped on a label never stands in for a failed one.
+  # 4 cores, so on a pull request the first step picks the modules the PR can
+  # have changed (their source or a package module they import, or all of them
+  # when it changes the shared test setup, the shipped models, a test the
+  # configuration runs, the configuration or the script); any other PR installs
+  # nothing. A push to main mutates every module, so what a selection misses
+  # shows on main rather than on a later, unrelated PR. Runs on `labeled` like
+  # the two jobs above, so a run skipped on a label never stands in for a
+  # failed one.
   mutation:
     name: mutation testing
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -243,10 +247,14 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
 
-      - name: Which modules can this pull request have changed?
+      - name: Which modules can this change have altered?
         id: select
         run: |
-          modules=$(python scripts/check_mutants.py --select "origin/${{ github.base_ref }}")
+          if [ "${{ github.event_name }}" = "push" ]; then
+            modules=$(python scripts/check_mutants.py --list)
+          else
+            modules=$(python scripts/check_mutants.py --select "origin/${{ github.base_ref }}")
+          fi
           echo "modules=$modules" >> "$GITHUB_OUTPUT"
           echo "Modules to mutate: ${modules:-none}"
 
@@ -755,7 +763,7 @@ jobs:
   # stable job the required check. It succeeds iff every unit, integration and
   # ui job succeeded, and the test-integrity, bug-fix-test and mutation checks
   # passed (or was skipped -- a bare `labeled` event skips the test shards, which must not
-  # block, and a push to main skips the three pull-request checks). `needs.<job>.result` is the aggregate of a matrix:
+  # block, and a push to main skips the two pull-request-only checks). `needs.<job>.result` is the aggregate of a matrix:
   # success only if all its shards pass, failure/cancelled if any did. Always runs
   # on push/PR (never schedule/dispatch) so it always reports a concrete status
   # for branch protection.
