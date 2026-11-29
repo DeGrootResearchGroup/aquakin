@@ -506,3 +506,53 @@ def test_asm1_adm1_ship_literature_priors():
     # ADM1 yields: Brun class-1 (5%).
     mean, std = adm1.parameter_priors["Y_su"]
     assert std / mean == pytest.approx(0.05, rel=1e-3)
+
+
+def _counting_parses(monkeypatch):
+    """Count the YAML documents the loader parses (a base an ``extends:`` names
+    counts as one more)."""
+    from aquakin.schema import loader
+
+    calls = []
+    real = loader.parse_model_yaml
+
+    def counted(text):
+        calls.append(text)
+        return real(text)
+
+    monkeypatch.setattr(loader, "parse_model_yaml", counted)
+    return calls
+
+
+def test_a_model_is_parsed_once_and_fingerprinted_from_that_parse(tmp_path, monkeypatch):
+    """Loading a model resolves its YAML (and its ``extends:`` chain) once: the
+    fingerprint that records what it was built from is hashed from that same
+    resolution, and equals ``model_fingerprint`` of the file, which a spec
+    compares against later to see whether the file changed."""
+    from aquakin.schema import loader
+
+    (tmp_path / "base.yaml").write_text((Path(__file__).parents[1] / "fixtures" / "simple_model.yaml").read_text())
+    child = tmp_path / "child.yaml"
+    child.write_text("extends: base.yaml\nmodel:\n  name: child\n")
+    text = child.read_text()
+    calls = _counting_parses(monkeypatch)
+    loader.resolve_model_data(text, str(child), tmp_path)
+    per_resolution = len(calls)
+    calls.clear()
+
+    model = aquakin.load_model_from_file(child)
+
+    assert len(calls) == per_resolution == 2  # the child and its base, each once
+    assert model._aquakin_source == (
+        "file",
+        str(child.resolve()),
+        loader.model_fingerprint(text, str(child), tmp_path),
+    )
+
+    # A shipped model the same way (an empty cache for this test only).
+    monkeypatch.setattr(loader, "_MODEL_CACHE", {})
+    calls.clear()
+    asm1 = aquakin.load_model("asm1")
+    assert len(calls) == 1
+    shipped = (Path(loader.__file__).parents[1] / "models" / "asm1.yaml").read_text()
+    assert asm1._aquakin_source == ("shipped", "asm1", loader.model_fingerprint(shipped, "asm1"))
