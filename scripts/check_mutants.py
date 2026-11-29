@@ -67,7 +67,7 @@ KILLED = {"killed", "timeout", "segfault", "caught by type check"}
 # Pre-existing debt: module -> unkilled mutants. Lower an entry when you kill
 # some; delete it at 0. Never raise one: write the test instead.
 RECORDED: dict[str, int] = {
-    "aquakin.plant.measures": 66,
+    "aquakin.plant.measures": 42,
 }
 
 
