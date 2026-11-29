@@ -573,14 +573,12 @@ class Plant:
         Returns ``self`` for chaining.
         """
         self.temperature_model = model
-        # Changing the temperature model changes the flat state length (an
-        # appended temperature block), so both the compiled solves and the
-        # structural colored-Jacobian builders (which cache seed matrices /
-        # patterns sized for the concrete state) are stale -- invalidate both
-        # (unlike set_temperature, which leaves the state size and pattern
-        # unchanged and so keeps the colored builders).
-        self._solve_cache.invalidate()
-        self._colored.reset()
+        # The temperature model is part of the plant's structure: it changes the
+        # flat state length (an appended temperature block), so the compiled
+        # solves and the colored-Jacobian builders are stale, and whether the
+        # recycle temperature map is state-invariant (heat balance: yes;
+        # algebraic: not in general), so the recycle verdicts are stale too.
+        self._structure_changed()
         return self
 
     def connect(

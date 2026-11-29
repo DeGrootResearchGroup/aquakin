@@ -70,11 +70,11 @@ docstrings of `aquakin/plant/colored.py`, `aquakin/plant/solve_cache.py` and
   map-constancy verdicts select the cached-map code traced into the RHS.
 - **A condition mutator calls `plant._solve_cache.invalidate()`**, never
   hand-clears named dicts: clearing some caches and not others silently reuses
-  stale conditions. A mutator that also changes the state length
-  (`set_temperature_model`) calls `plant._colored.reset()` as well.
+  stale conditions.
 - **A structure change goes through `plant._structure_changed()`**
   (`solve_cache.structure_changed`). Every mutator that adds a unit, a
-  connection or an influent calls it, and every new structure-derived memo is
+  connection or an influent calls it, and so does `set_temperature_model` (it
+  changes the state length and the recycle temperature map's verdict); every new structure-derived memo is
   cleared in it (not by each mutator), so an edited plant solves as if it had
   been built that way.
 - **Plants built from one spec share their `"jit"` and `"steady_jit"`
