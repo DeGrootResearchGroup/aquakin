@@ -107,7 +107,7 @@ def _asm_composition(
     iN_SI = P("iN_SI")
     iN_XI = P("iN_XI", P("i_XP"))
     iN_XS = P("iN_XS")
-    iP_BM, iP_SF, iP_SI = P("iP_BM"), P("iP_SF"), P("iP_SI")
+    iP_BM, iP_SF, iP_SI, iP_SS = P("iP_BM"), P("iP_SF"), P("iP_SI"), P("iP_SS")
     iP_XI, iP_XS = P("iP_XI"), P("iP_XS")
     iXP = P("i_XP")
     icod_no3 = P("iCOD_NO3", _ICOD_NO3) if electron_acceptor_cod else 0.0
@@ -124,7 +124,7 @@ def _asm_composition(
         elif sp == "SF":
             c = {"COD": 1.0, "N": iN_SF, "P": iP_SF}
         elif sp == "SS":
-            c = {"COD": 1.0, "N": iN_SS}
+            c = {"COD": 1.0, "N": iN_SS, "P": iP_SS}
         elif sp == "SI":
             c = {"COD": 1.0, "N": iN_SI, "P": iP_SI}
         elif sp == "XI":
