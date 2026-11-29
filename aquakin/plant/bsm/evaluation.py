@@ -66,7 +66,7 @@ from aquakin.plant.metrics import (
     pumping_energy_bsm2,
     time_average,
 )
-from aquakin.plant.units import BiogasHeadspaceUnit
+from aquakin.plant.units import BiogasHeadspaceUnit, ReagentDosingUnit
 
 # Default BSM1 port names (as wired by build_bsm1).
 _BSM1_EFFLUENT_PORT = "clarifier.overflow"
@@ -565,7 +565,7 @@ def _external_carbon_load(plant, solution, t, params_full, model) -> float:
     feedback dose -> the (gain-scaled) controller signal reconstructed per saved
     state from the control bus."""
     carbon_unit = plant.units.get("external_carbon")
-    if carbon_unit is None or not hasattr(carbon_unit, "reagent"):
+    if not isinstance(carbon_unit, ReagentDosingUnit):
         return 0.0
     ss_idx = model.species_index["SS"]
     conc = float(carbon_unit.reagent.composition[ss_idx])

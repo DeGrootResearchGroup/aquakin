@@ -34,6 +34,8 @@ from abc import ABC, abstractmethod
 
 import jax.numpy as jnp
 
+from aquakin.plant.units import FixedVolumeUnit
+
 # Reserved control-signal key under which the plant threads a unit's operating
 # temperature (its lagged tank state, under a heat-balance model) into the unit's
 # ``rhs``. A reactor reads it for its kinetics/aeration, falling back to the
@@ -134,8 +136,7 @@ class HeatBalanceTemperature(TemperatureModel):
         tracked = []
         for name in order:
             unit = plant.units[name]
-            volume = getattr(unit, "volume", None)
-            if volume is None or float(volume) <= 0.0:
+            if not isinstance(unit, FixedVolumeUnit) or float(unit.volume) <= 0.0:
                 continue
             if getattr(unit, "temperature_fixed", False):
                 continue

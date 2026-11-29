@@ -5,7 +5,7 @@ such a plant does not end."""
 import pytest
 
 import aquakin
-from aquakin.plant import ChlorineContactUnit, UVUnit
+from aquakin.plant import ChlorineContactUnit, TakacsClarifier, UVUnit
 from aquakin.plant._constants import check_positive
 from aquakin.plant.catalog import check_unit
 
@@ -24,6 +24,15 @@ def test_disinfection_units_refuse_it_too():
         UVUnit("uv", asm1, volume=0.0, intensity=10.0, d10=5.0)
     with pytest.raises(ValueError, match="cl: volume must be a positive number"):
         ChlorineContactUnit("cl", asm1, volume=-2.0, dose=5.0, ct_per_log=1.0)
+
+
+@pytest.mark.parametrize(
+    ("setting", "value"), [("area", 0.0), ("area", -5.0), ("height", float("inf")), ("height", 0.0)]
+)
+def test_the_takacs_clarifier_refuses_a_size_that_is_not_positive(setting, value):
+    sizes = {"area": 1500.0, "height": 4.0, setting: value}
+    with pytest.raises(ValueError, match=f"clar: {setting} must be a positive number"):
+        TakacsClarifier("clar", aquakin.load_model("asm1"), overflow_Q=1.0, **sizes)
 
 
 def test_the_check_names_text_that_is_no_number():

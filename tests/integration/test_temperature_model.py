@@ -23,6 +23,7 @@ import dataclasses
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 import aquakin
@@ -34,7 +35,9 @@ from aquakin.plant.bsm.bsm2 import (
 )
 from aquakin.plant.cstr import Aeration, CSTRUnit
 from aquakin.plant.influent import InfluentSeries
+from aquakin.plant.mixer import MixerUnit
 from aquakin.plant.plant import _TEMPERATURE_KEY
+from aquakin.plant.separators import IdealThickener
 
 
 def _one_cstr_plant(asm1, *, volume, model, T_in_K, Q=1000.0):
@@ -206,6 +209,73 @@ def test_set_temperature_model_clears_colored_builders():
     assert plant._colored._adjoint_builder is None
     assert plant._colored._steady_builder is None
     assert plant._jit_cache == {}
+
+
+def test_set_temperature_model_forgets_the_recycle_map_verdicts():
+    """Whether the recycle temperature map is state-invariant depends on the
+    temperature model (constant under a heat balance, whose tank temperatures
+    break the loop; not in general under the algebraic model), so switching the
+    model must forget the verdicts a previous solve reached."""
+    plant = build_bsm2()
+    # Simulate the verdicts a heat-balance solve leaves behind.
+    plant._recycle._recycle_map_constant = True
+    plant._recycle._recycle_T_map_constant = True
+    plant._recycle._flow_map_constant = True
+
+    plant.set_temperature_model(aquakin.AlgebraicTemperature())
+
+    assert plant._recycle.cache_flags() == (None, None, None)
+
+
+def _two_temperature_loop(asm1, model):
+    """A tank in a recycle loop that a second, warmer influent joins: the loop's
+    temperature mix moves with the flows, so the algebraic model's recycle
+    temperature map is not state-invariant."""
+    t = jnp.linspace(0.0, 2.0, 41)
+    C = jnp.tile(asm1.concentrations(
+        {"SS": 200.0, "XS": 150.0, "SNH": 30.0, "SALK": 7.0, "XB_H": 500.0}), (t.size, 1))
+
+    def influent(T_K, Q):
+        series = InfluentSeries(t=t, Q=Q, C=C, model=asm1)
+        return dataclasses.replace(series, T=jnp.full_like(t, T_K))
+
+    plant = aquakin.Plant("loop", time_unit="d")
+    plant.add_unit(MixerUnit("mix", input_port_names=["fresh", "ret"], model=asm1))
+    plant.add_unit(CSTRUnit(name="tank", model=asm1, volume=1000.0,
+                            input_port_names=["inlet"], conditions={"T": 293.15},
+                            aeration=Aeration(kla=100.0)))
+    plant.add_unit(IdealThickener("thick", asm1, target_tss_percent=1.0,
+                                  nominal_underflow_fraction=0.3))
+    plant.add_unit(MixerUnit("mix2", input_port_names=["a", "b"], model=asm1))
+    plant.add_influent("cold", influent(283.15, 1000.0 * (1.0 + 0.5 * jnp.sin(2 * jnp.pi * t))),
+                       to="mix.fresh")
+    plant.add_influent("warm", influent(303.15, jnp.full_like(t, 300.0)), to="mix2.b")
+    plant.connect("mix.out", "tank.inlet")
+    plant.connect("tank.out", "thick.inlet")
+    plant.connect("thick.underflow", "mix2.a")
+    plant.connect("mix2.out", "mix.ret")
+    plant.set_temperature_model(model)
+    return plant
+
+
+@pytest.mark.slow
+def test_switching_the_temperature_model_solves_as_a_plant_built_with_it():
+    """A plant solved under the heat balance, then switched to the algebraic
+    model, solves exactly as one built algebraic from the start. It used to keep
+    the heat balance's verdict that the recycle temperature map is constant, and
+    so integrated a map frozen at the initial state (states off by ~1e-4)."""
+    asm1 = bsm2_asm1_model()
+    t_eval = jnp.linspace(0.0, 2.0, 9)
+    switched = _two_temperature_loop(asm1, aquakin.HeatBalanceTemperature())
+    switched.solve(t_span=(0.0, 2.0), t_eval=t_eval)
+    switched.set_temperature_model(aquakin.AlgebraicTemperature())
+    fresh = _two_temperature_loop(asm1, aquakin.AlgebraicTemperature())
+
+    got = switched.solve(t_span=(0.0, 2.0), t_eval=t_eval).state
+    want = fresh.solve(t_span=(0.0, 2.0), t_eval=t_eval).state
+
+    # The same plant and solve: equal up to the order of floating-point sums.
+    np.testing.assert_allclose(got, want, rtol=1e-10, atol=0)
 
 
 # ----- tracing (jax.jit / vmap / monte_carlo) ------------------------------

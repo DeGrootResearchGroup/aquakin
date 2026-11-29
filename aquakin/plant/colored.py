@@ -47,6 +47,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.integrate._common import default_atol
+from aquakin.plant.coupling import CouplingAware
 
 if TYPE_CHECKING:
     from aquakin.plant.plant import Plant
@@ -155,9 +156,8 @@ class ColoredJacobianManager:
         # over diverse solids profiles, stateless units are empty.
         cps = {}
         for name, unit in plant.units.items():
-            fn = getattr(unit, "coupling_pattern", None)
-            if fn is not None:
-                cps[name] = (unit, fn())
+            if isinstance(unit, CouplingAware):
+                cps[name] = (unit, unit.coupling_pattern())
 
         # Diagonal: each unit's self_pattern, placed on its own state block.
         for name, (unit, cp) in cps.items():

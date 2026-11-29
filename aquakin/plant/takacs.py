@@ -60,6 +60,7 @@ from aquakin.plant._constants import (
     ASM1_TSS_FACTOR,
     ASM1_TSS_SPECIES,
     EPS_Q,
+    check_positive,
     grams_per_m3_factors,
     species_indices,
 )
@@ -265,6 +266,8 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
 
     def _validate(self) -> None:
         """Validate the configuration that does not depend on resolved indices."""
+        check_positive(self.name, "area", self.area)
+        check_positive(self.name, "height", self.height)
         if self.composition_mode not in ("per_species", "lumped_tss"):
             raise ValueError(
                 f"TakacsClarifier '{self.name}': composition_mode must be "

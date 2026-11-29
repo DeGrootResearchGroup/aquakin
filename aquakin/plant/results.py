@@ -24,6 +24,7 @@ import jax.numpy as jnp
 from aquakin.core.hints import did_you_mean
 from aquakin.integrate._solution import (
     name_list,
+    plot_species,
     requested_units,
     species_columns,
     species_in_unit,
@@ -297,26 +298,19 @@ class PlantSolution:
         KeyError
             For an unknown unit / species, or a non-concentration unit (hinted).
         """
-        import numpy as np
-
-        from aquakin.integrate._common import require_matplotlib
-
-        plt = require_matplotlib()
+        unit = self.plant._unit_or_raise(unit_name)
         names = self.plant.list_species(unit_name) if species is None else name_list(species)
-        if ax is None:
-            _, ax = plt.subplots()
-        t = np.asarray(self.t)
-        net = self.plant.units[unit_name].model
-        for sp in names:
-            ax.plot(t, np.asarray(self.C_named(unit_name, sp)), label=sp, **kwargs)
-        unit = self.time_unit
-        ax.set_xlabel(f"time [{unit}]" if unit else "time")
-        if len(names) == 1:
-            ax.set_ylabel(f"{names[0]} [{net.units_of(names[0])}]")
-        else:
-            ax.set_ylabel(f"{unit_name} concentration")
-            ax.legend()
-        return ax
+        series = {sp: self.C_named(unit_name, sp) for sp in names}
+        clock = self.time_unit
+        return plot_species(
+            self.t,
+            series,
+            xlabel=f"time [{clock}]" if clock else "time",
+            units_of=unit.model.units_of,
+            ylabel=f"{unit_name} concentration",
+            ax=ax,
+            **kwargs,
+        )
 
     def to_dataframe(self, unit: str, *, units_in_columns: bool = False, units=None):
         """Return one unit's state trajectory as a pandas ``DataFrame``.
