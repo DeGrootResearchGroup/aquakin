@@ -725,9 +725,9 @@ check is clean. Checked (`tests/integration/test_plantwide_nitrite.py`,
 - the AOB and NOB rates equal the forms above written out by hand, at 20 C /
   pH 7 and 15 C / pH 7.8; anammox equals Hao et al.'s at 30 and 20 C;
 - anammox: 1.32 NO2 and 0.26 NO3 per NH4, N2 1.02 (Strous);
-- on BSM1, tank 5 (g N/m3): at 20 C ammonium 1.51, nitrite 0.08, nitrate
-  11.91; at 15 C 13.98, 0.25 and 5.42; 26.9% of the influent N leaves as N2
-  at 20 C. The heterotroph nitrite half-saturation 0.05 (Latimer et al. 2009;
+- on BSM1, tank 5 (g N/m3): at 20 C ammonium 1.44, nitrite 0.07, nitrate
+  12.15; at 15 C 13.45, 0.24 and 5.83; 26.6% of the influent N leaves as N2
+  at 20 C (after decisions 21-26). The heterotroph nitrite half-saturation 0.05 (Latimer et al. 2009;
   ASMN's 0.2 left 13.21 nitrate at 20 C and 0.61 nitrite in anoxic tank 2). With ASMN's NOB oxygen half-saturation (1.2) instead, nitrite 5.40 at
   20 C and NOB washout at 15 C. The published BSM1 steady state (ASM1, 15 C)
   is 1.73 ammonium and 10.42 nitrate; it is ASM1's output with agreed

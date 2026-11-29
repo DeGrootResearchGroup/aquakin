@@ -16,10 +16,10 @@ Checked, each independently of any fitted value:
   digester makes no less methane. (Hydrolysis catalysed by the heterotrophs
   alone made 113 against 1067 kg CH4/d here.)
 
-Not asserted, for the record: on this feed the core makes 951 kg CH4/d
-against ADM1's 1065 (-10.7%) and destroys 48.1% of the particulate COD
-against 54.2%. Both are model results; the core's hydrolysis constant is
-Siegrist et al.'s (2002), not fitted to ADM1.
+Not asserted, for the record: on this feed the core makes 1167 kg CH4/d
+against ADM1's 1065 (+9.5%) and destroys 58.9% of the particulate COD against
+54.2%. Both are model results; the core's hydrolysis constants are ASM2d's
+and Siegrist et al.'s (2002), not fitted to ADM1.
 
 About 30 s.
 """
