@@ -360,7 +360,10 @@ def test_connect_accepts_translator_on_same_species_instance(asm1, adm1):
     plant.add_unit(_cstr("a", asm1))
     plant.add_unit(_cstr("d", adm1))
     other_asm1 = dataclasses.replace(asm1)
-    plant.connect("a", "d", translator=ASM1toADM1(other_asm1, adm1))
+    translator = ASM1toADM1(other_asm1, adm1)
+    plant.connect("a", "d", translator=translator)
+    (conn,) = plant.connections
+    assert (conn.from_unit, conn.to_unit, conn.translator) == ("a", "d", translator)
 
 
 # ----- influent declarations -----------------------------------------------------

@@ -284,7 +284,10 @@ def test_unregistering_removes_it_from_the_grammar():
 
 
 def test_unregistering_an_unknown_name_is_a_no_op():
-    unregister_rate_function("never_registered")  # must not raise
+    """It neither raises nor touches the registered functions."""
+    before = registered_rate_functions()
+    unregister_rate_function("never_registered")
+    assert registered_rate_functions() == before
 
 
 def test_registered_functions_mapping_is_a_copy():

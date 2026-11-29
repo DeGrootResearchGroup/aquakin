@@ -173,7 +173,8 @@ def test_speciation_pH_feeds_precipitation():
 
 # --- schema validation -------------------------------------------------------
 
-def _load_bad(block):
+def _load_block(block):
+    """Load a minimal one-species model with ``block`` spliced in."""
     head = textwrap.dedent("""
     model: {name: bad, version: "1.0", description: "x"}
     species: [{name: S_Ca, default_concentration: 1.0, units: "mol/m3"}]
@@ -188,7 +189,7 @@ def _load_bad(block):
         f.write(yaml)
         path = f.name
     try:
-        aquakin.load_model_from_file(path)
+        return aquakin.load_model_from_file(path)
     finally:
         os.unlink(path)
 
@@ -201,7 +202,7 @@ def test_schema_rejects_unknown_fraction():
             {species: S_Ca, molar_mass: 1000, count: 1, charge: 2, fraction: bogus}]}
     """)
     with pytest.raises(ValueError, match="ion fraction 'bogus' is invalid"):
-        _load_bad(block)
+        _load_block(block)
 
 
 def test_schema_rejects_undeclared_species():
@@ -212,7 +213,7 @@ def test_schema_rejects_undeclared_species():
             {species: S_ghost, molar_mass: 1000, count: 1, charge: 2}]}
     """)
     with pytest.raises(KeyError, match="undeclared species 'S_ghost'"):
-        _load_bad(block)
+        _load_block(block)
 
 
 # --- metal-phosphate chemical-P removal + the hydroxide ion fraction ----------
@@ -378,7 +379,9 @@ def test_hydroxide_fraction_grad_matches_fd():
 
 
 def test_schema_hydroxide_ion_may_omit_species():
-    # The 'hydroxide' fraction (like 'proton') needs no 'species'.
+    """The 'hydroxide' fraction (like 'proton') needs no 'species', and its
+    activity comes from the pH: with two hydroxide ions in the solubility
+    product, the saturation index rises by exactly 2 per pH unit."""
     block = textwrap.dedent("""
     precipitation:
       minerals:
@@ -386,7 +389,16 @@ def test_schema_hydroxide_ion_may_omit_species():
             {species: S_Ca, molar_mass: 1000, count: 1, charge: 2},
             {count: 2, charge: 1, fraction: hydroxide}]}
     """)
-    _load_bad(block)   # loads without error
+    net = _load_block(block)
+    C, p = net.default_concentrations(), net.default_parameters()
+
+    def si(pH):
+        fields = dict(net.default_conditions().fields)
+        fields["pH"] = jnp.full_like(fields["pH"], pH)
+        return float(jnp.ravel(net.derived_condition_fn(C, p, fields, 0)["SI_m"])[0])
+
+    assert si(8.0) - si(7.0) == pytest.approx(2.0, rel=1e-12)
+    assert si(9.0) - si(8.0) == pytest.approx(2.0, rel=1e-12)
 
 
 # --- auto-derived precipitation reactions + Ksp(T) ---------------------------
@@ -458,7 +470,7 @@ def test_autoderived_stoichiometry_follows_ion_counts():
 
 def test_schema_solid_requires_rate_constant():
     with pytest.raises(ValueError, match="'solid' and 'rate_constant' must be set together"):
-        _load_bad(textwrap.dedent("""
+        _load_block(textwrap.dedent("""
         precipitation:
           minerals:
             - {name: m, pKsp: 8.0, order: 1, solid: X_m, ions: [
@@ -468,7 +480,7 @@ def test_schema_solid_requires_rate_constant():
 
 def test_schema_autoderived_solid_must_be_declared():
     with pytest.raises(ValueError, match="solid 'X_ghost' is not a declared species"):
-        _load_bad(textwrap.dedent("""
+        _load_block(textwrap.dedent("""
         precipitation:
           minerals:
             - {name: m, pKsp: 8.0, order: 1, solid: X_ghost,

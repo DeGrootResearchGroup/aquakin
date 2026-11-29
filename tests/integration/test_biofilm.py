@@ -192,13 +192,8 @@ def test_max_steps_is_enforced(net, cond):
     r_tight = _reactor(net, cond, settings=aquakin.SolverSettings(
         integrator=aquakin.IntegratorConfig(max_steps=4),
     ))
-    capped = False
-    try:
-        sol = r_tight.solve(C0, params=p, t_span=(0.0, 5.0))     # no t_eval path
-        capped = not np.all(np.isfinite(np.asarray(sol.C)))
-    except Exception:
-        capped = True
-    assert capped
+    with pytest.raises(RuntimeError, match=r"hit its integrator step budget \(max_steps=4\)"):
+        r_tight.solve(C0, params=p, t_span=(0.0, 5.0))     # no t_eval path
 
     sol = _reactor(
         net, cond,

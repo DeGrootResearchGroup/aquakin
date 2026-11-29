@@ -15,13 +15,14 @@ import pytest
 import aquakin
 from aquakin.plant import CSTRUnit, Plant
 from aquakin.plant.influent import InfluentSeries
+from tests.conftest import FIXTURES
 
 
 # ---------------------------------------------------------------------------
 # Shared fixtures: the toy A -> B decay model and a one-CSTR plant on it.
 # ---------------------------------------------------------------------------
 def _decay_model():
-    return aquakin.load_model_from_file("tests/fixtures/simple_model.yaml")
+    return aquakin.load_model_from_file(FIXTURES / "simple_model.yaml")
 
 
 def _single_cstr_plant(net):

@@ -20,6 +20,7 @@ from aquakin.core.precipitation_equilibrium import (
 )
 from aquakin.core.speciation import build_ph_derived_fn
 from aquakin.core.vector_kernel import build_vectorized_rates
+from tests.conftest import FIXTURES
 
 
 def _load_yaml(text: str):
@@ -505,6 +506,6 @@ def test_precipitation_produces_declared_condition_raises():
 def test_check_nitrogen_without_composition_metadata_raises():
     # A model with no per-species composition: metadata cannot be nitrogen-
     # balanced; the guard asks the user to declare it or pass composition=.
-    model = aquakin.load_model_from_file("tests/fixtures/simple_model.yaml")
+    model = aquakin.load_model_from_file(FIXTURES / "simple_model.yaml")
     with pytest.raises(ValueError, match="no composition metadata"):
         model.check_nitrogen()
