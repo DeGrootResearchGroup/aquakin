@@ -753,15 +753,15 @@ jobs:
   # ---- Fast-gate aggregator: the single required status check ------------------
   # Sharding renames the per-shard jobs (and their count may change), so make ONE
   # stable job the required check. It succeeds iff every unit, integration and
-  # ui job succeeded, and the test-integrity and bug-fix-test checks passed (or
-  # was skipped -- a bare `labeled` event skips the test shards, which must not
-  # block, and a push to main skips the two pull-request checks). `needs.<job>.result` is the aggregate of a matrix:
+  # ui job succeeded, and the test-integrity, bug-fix-test and mutation checks
+  # passed (or was skipped -- a bare `labeled` event skips the test shards, which must not
+  # block, and a push to main skips the three pull-request checks). `needs.<job>.result` is the aggregate of a matrix:
   # success only if all its shards pass, failure/cancelled if any did. Always runs
   # on push/PR (never schedule/dispatch) so it always reports a concrete status
   # for branch protection.
   fast-gate:
     name: fast gate
-    needs: [unit, integration, ui, docs-examples, test-integrity, bug-fix-test]
+    needs: [unit, integration, ui, docs-examples, test-integrity, bug-fix-test, mutation]
     if: >-
       always() && github.event_name != 'schedule'
       && github.event_name != 'workflow_dispatch'
@@ -775,7 +775,8 @@ jobs:
                       "ui=${{ needs.ui.result }}" \
                       "docs-examples=${{ needs.docs-examples.result }}" \
                       "test-integrity=${{ needs.test-integrity.result }}" \
-                      "bug-fix-test=${{ needs.bug-fix-test.result }}"; do
+                      "bug-fix-test=${{ needs.bug-fix-test.result }}" \
+                      "mutation=${{ needs.mutation.result }}"; do
             job="${pair%%=*}"; result="${pair#*=}"
             echo "$job matrix result: $result"
             if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then

@@ -84,7 +84,8 @@ nor concentrating it in a few files makes the whole suite fast.
   their tests against each mutant, and `scripts/check_mutants.py --modules`
   fails when a module has more surviving mutants than its `RECORDED` entry (a
   ratchet, which the `test integrity` job also refuses to raise). A whole run
-  is about 20 minutes on 4 cores, so it is not part of `fast gate`.
+  is about 20 minutes on 4 cores. It is required through `fast gate`, which
+  needs it; a PR that touches none of those files spends seconds on it.
 - The **`docs`** job (job name **`docs (sphinx)`**, 3.12) runs on **every PR and
   every push**: it installs the `docs` extra (`pip install -e ".[docs]"`, so
   autodoc can import the package) and builds the Sphinx site with
@@ -265,9 +266,10 @@ nor concentrating it in a few files makes the whole suite fast.
 
   The per-shard jobs are **not** the required check. The **`fast-gate`**
   aggregator (job name **`fast gate`**) is: it `needs:` the unit, integration
-  and ui matrices, `docs-examples`, `test-integrity` and `bug-fix-test`, and is
+  and ui matrices, `docs-examples`, `test-integrity`, `bug-fix-test` and
+  `mutation`, and is
   green iff every one of them succeeded (or was skipped, since a bare `labeled`
-  event skips the test shards, which must not block, and a push skips the two
+  event skips the test shards, which must not block, and a push skips the three
   pull-request checks). It is a *stable* required-check name
   that survives shard-count changes, so **branch protection requires
   `fast gate`**, not the per-shard `unit tests (...)` / `integration tests (...)`
