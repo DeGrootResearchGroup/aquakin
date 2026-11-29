@@ -88,11 +88,13 @@ def pool_yields(pop: str, origin: str, delta: float) -> dict:
     return stoich.yields(*pool_composition(pop, origin), pao=(pop == "PAO"))
 
 
-def m_s(pop: str, origin: str) -> float:
-    """Aerobic maintenance on PHA, C-mol/(C-mol h) (Appendix 3)."""
+def m_s_per_atp(pop: str, origin: str) -> float:
+    """Aerobic maintenance on PHA per unit of the maintenance ATP requirement,
+    C-mol PHA per ATP-mol (Appendix 3: m_S = 12 m_ATP / (6 lambda + 27 lambda
+    delta + 8 beta + 30 beta delta))."""
     lam, beta, _ = stoich.phase(*pool_composition(pop, origin))
     d = DELTA_AEROBIC
-    return 12 * 0.019 / (6 * lam + 27 * lam * d + 8 * beta + 30 * beta * d)
+    return 12 / (6 * lam + 27 * lam * d + 8 * beta + 30 * beta * d)
 
 
 # --- species -----------------------------------------------------------------
@@ -207,15 +209,35 @@ def parameters() -> dict:
     # zones, where the source has none, and shifted its PAO-GAO competition by
     # up to 48 points at 30 C; 0.02 1/d stays within a few points.
     add("b_BIOP", 0.02, "1/d", bounds=(0.005, 0.5))
+    # Temperature coefficients (per C) of Appendix 5, which the source's model
+    # ran with; its Table 2 prints different values for some of them (PAO
+    # uptake 1.054, GAO PHA degradation 1.141, glycogen production 1.090,
+    # aerobic maintenance 1.054). PAO uptake and aerobic rates are constant
+    # above 20 C (dT_capped); the GAO uptake rate is capped at its 20-30 C
+    # value (qmax_ratio_*).
+    for name, value in THETA.items():
+        add(f"theta_{name}", value, "-")
+    # GAO uptake falls with pH: 10^-pH / (K + 10^-pH) (Filipe et al. 2001a, as
+    # Appendix 5).
+    add("K_pH_GAO", 1.2e-8, "mol/L")
+    # PAO propionate: transport energy rises by 0.2 P-mol per pH unit above
+    # 7.5, and glycogen used falls by 0.2 C-mol per pH unit above 7
+    # (Appendix 2).
+    add("dalpha_PAO_HPr", 0.2, "-")
+    add("dGLY_PAO_HPr", 0.2, "-")
+    # Aerobic maintenance ATP requirement, ATP-mol/(C-mol h) (Appendix 3); the
+    # maintenance rates scale with it through Zeng et al.'s m_S.
+    add("m_ATP_AER", M_ATP_AER, "1/h")
     return p
 
 
 # --- expressions -----------------------------------------------------------------
 
-THETA = dict(  # Appendix 5 / Table 2
+THETA = dict(  # Appendix 5; decay as the core's heterotrophs (ASM2d, 2 ** 0.1)
     PAO_upt=1.095, PAO_ana=1.096, PAO_PHA=1.129, PAO_GLY=1.125, PAO_PP=1.031, PAO_maint=1.064,
     GAO_upt=1.211, GAO_ana=1.028, GAO_PHA=1.109, GAO_GLY=1.071, GAO_maint=1.046, decay=1.0717735,
 )
+M_ATP_AER = 0.019  # ATP-mol/(C-mol h), Appendix 3
 
 
 def expressions() -> dict:
@@ -226,9 +248,9 @@ def expressions() -> dict:
         "dT": "{T} - 293.15",
         "dT_capped": "min({T}, 293.15) - 293.15",
         # GAO uptake falls with pH (Filipe et al. 2001a, as the source).
-        "ph_gao": "1 / (1 + 1.2e-8 * 10 ** {pH})",
+        "ph_gao": "1 / (1 + K_pH_GAO * 10 ** {pH})",
         "alpha_PAO_HAc": "max(alpha_PAO_HAc_slope * {pH} + alpha_PAO_HAc_int, 0)",
-        "alpha_PAO_HPr_pH": "alpha_PAO_HPr + 0.2 * max({pH} - 7.5, 0)",
+        "alpha_PAO_HPr_pH": "alpha_PAO_HPr + dalpha_PAO_HPr * max({pH} - 7.5, 0)",
         "alpha_GAO_HAc": "max(alpha_GAO_HAc_slope * {pH} + alpha_GAO_HAc_int, 0)",
         "decay_switch": "anaerobic",
     }
@@ -293,13 +315,13 @@ def anaerobic_reactions(pop: str) -> list[dict]:
     s = POPS[pop]
     X, GLY, AC, PR = s["X"], s["GLY"], s["AC"], s["PR"]
     rx = []
-    upt_T = "1.095 ** dT_capped" if pop == "PAO" else None
+    upt_T = "theta_PAO_upt ** dT_capped" if pop == "PAO" else None
     for acid, S, pool in (("HAc", "SA", AC), ("HPr", "SPRO", PR)):
         if pop == "PAO":
             rate = f"q_PAO_{acid} * {upt_T} * monod([{S}], K_VFA_BIOP) * [{X}] * ana_store_PAO * anaerobic"
         else:
             ratio = "qmax_ratio_GAOC" if pop == "GAOC" else f"qmax_ratio_GAOA_{acid}"
-            rate = (f"q_{pop}_{acid} * min(1.211 ** dT, {ratio}) * ph_gao"
+            rate = (f"q_{pop}_{acid} * min(theta_GAO_upt ** dT, {ratio}) * ph_gao"
                     f" * monod([{S}], K_VFA_BIOP) * [{X}] * ana_store_{pop} * anaerobic")
         name = f"{pop}_uptake_of_{'acetate' if acid == 'HAc' else 'propionate'}"
         # Base stoichiometry at alpha = 0, per g COD acid, COD-balanced.
@@ -328,7 +350,7 @@ def anaerobic_reactions(pop: str) -> list[dict]:
                 rx.append(dict(
                     name="PAO_propionate_glycogen_above_pH_7",
                     description="Less glycogen used per propionate above pH 7 (0.2 C-mol per pH unit); PHA follows by COD balance.",
-                    rate=f"0.2 * max({{pH}} - 7, 0) * ({rate})",
+                    rate=f"dGLY_PAO_HPr * max({{pH}} - 7, 0) * ({rate})",
                     stoichiometry={GLY: num(COD["GLY"] / COD["HPr"]), PR: -num(COD["GLY"] / COD["HPr"]), "SIC": "auto"},
                     conserved_for=["COD", "C"]))
         elif acid == "HAc":
@@ -339,12 +361,12 @@ def anaerobic_reactions(pop: str) -> list[dict]:
                 stoichiometry={GLY: -2.0, AC: 2.0, "SIC": "auto"},
                 conserved_for=["COD", "C"]))
     if pop == "PAO":
-        rx.append(dict(name="PAO_anaerobic_maintenance", rate="m_ANA_PAO * 1.096 ** dT * [XPAO] * monod(f_PP, K_fPP) * anaerobic",
+        rx.append(dict(name="PAO_anaerobic_maintenance", rate="m_ANA_PAO * theta_PAO_ana ** dT * [XPAO] * monod(f_PP, K_fPP) * anaerobic",
                        stoichiometry={"XPP": -1.0, "SPO4": "auto"}, conserved_for=["P"]))
     else:
         rx.append(dict(name=f"{pop}_anaerobic_maintenance",
                        description="Glycogen to propionyl-rich PHA (Zeng et al. 2003a, Eq. 21).",
-                       rate=f"m_ANA_GAO * 1.028 ** dT * [{X}] * monod(f_GLY_{pop}, K_fGLY) * anaerobic",
+                       rate=f"m_ANA_GAO * theta_GAO_ana ** dT * [{X}] * monod(f_GLY_{pop}, K_fGLY) * anaerobic",
                        stoichiometry={GLY: -1.0, PR: 1.0, "SIC": "auto"}, conserved_for=["COD", "C"]))
     return rx
 
@@ -390,7 +412,7 @@ def oxidative_reactions(pop: str) -> tuple[list[dict], dict]:
     X, GLY = s["X"], s["GLY"]
     rx, e = [], {}
     is_pao = pop == "PAO"
-    th = (lambda k: f"{THETA['PAO_' + k]} ** dT_capped") if is_pao else (lambda k: f"{THETA['GAO_' + k]} ** dT")
+    th = (lambda k: f"theta_PAO_{k} ** dT_capped") if is_pao else (lambda k: f"theta_GAO_{k} ** dT")
     zones = ZONES[pop]
     supply = {zone: [] for zone in zones}
     demand = {zone: [] for zone in zones}
@@ -443,12 +465,12 @@ def oxidative_reactions(pop: str) -> tuple[list[dict], dict]:
                     stoichiometry={"XPP": 1.0, **known, **acceptor(known), "SNH4": "auto", "SPO4": "auto", "SIC": "auto"}))
                 demand[zone].append(f"{x_pp} * {r_pp}")
             # Maintenance: biomass oxidized at m_S Y_SX (rate: g COD biomass).
-            m = num(m_s(pop, origin) * y["Y_SX"] * 24)
+            m = num(m_s_per_atp(pop, origin) * y["Y_SX"] * 24)
             known = {X: -1.0}
-            th_m = f"{THETA['PAO_maint' if is_pao else 'GAO_maint']} ** dT"
+            th_m = f"theta_{'PAO' if is_pao else 'GAO'}_maint ** dT"
             rx.append(dict(
                 name=f"{pop}_{zone}_maintenance_{origin}",
-                rate=f"{m} * {th_m} * {share} * [{X}] * {zf}",
+                rate=f"m_ATP_AER * {m} * {th_m} * {share} * [{X}] * {zf}",
                 stoichiometry={**known, **acceptor(known), "SNH4": "auto", "SPO4": "auto", "SIC": "auto"}))
     for zone in zones:
         e[f"store_cap_{pop}_{zone}"] = (
@@ -461,7 +483,7 @@ def decay_reactions(pop: str) -> list[dict]:
     """Death-regeneration without O2 and NO3, releasing the storage pools
     (decision 12)."""
     s = POPS[pop]
-    rate = f"b_BIOP * {THETA['decay']} ** dT * decay_switch"
+    rate = "b_BIOP * theta_decay ** dT * decay_switch"
     rx = [dict(name=f"decay_of_{pop}", rate=f"{rate} * [{s['X']}]",
                stoichiometry={s["X"]: -1.0, "XS": "1 - fXI", "XI": "fXI", "SNH4": "auto", "SPO4": "auto", "SIC": "auto"},
                conserved_for=["N", "C", "P"])]
