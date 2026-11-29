@@ -266,6 +266,9 @@ jobs:
 
       - name: Mutate them and run their tests
         if: steps.select.outputs.modules != ''
+        # A whole run is about 20 minutes; a hung one fails here, with its log,
+        # rather than at the job's limit.
+        timeout-minutes: 45
         run: |
           globs=()
           for module in ${{ steps.select.outputs.modules }}; do globs+=("$module.*"); done
