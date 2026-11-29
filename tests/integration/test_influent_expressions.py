@@ -310,17 +310,7 @@ def test_a_flow_unit_with_no_model_clock_is_refused(clockless_model):
         clockless_model, Q="100", composition={"A": "1"}, units={"Q": "m3/h"}, time_unit="h"
     )
     assert float(feed.at(0.0).Q) == pytest.approx(100.0)
+    # With no Q unit there is nothing to convert, so no clock is needed.
+    plain = InfluentExpression(clockless_model, Q="100", composition={"A": "1"}, units={"A": "mmol/L"})
+    assert float(plain.at(0.0).Q) == pytest.approx(100.0)
 
-
-def test_a_series_time_or_flow_unit_with_no_model_clock_is_refused(clockless_model):
-    """The series reads its units as the expression does (one rule for both)."""
-    from aquakin.plant import InfluentSeries
-
-    t = np.array([0.0, 1.0])
-    C = np.ones((2, clockless_model.n_species))
-    for key in ("t", "Q"):
-        with pytest.raises(ValueError, match=rf"units declares \['{key}'\], but model"):
-            InfluentSeries(t=t, Q=np.full(2, 100.0), C=C, model=clockless_model, units={key: "h" if key == "t" else "m3/h"})
-    # Units that need no clock are still read.
-    series = InfluentSeries(t=t, Q=np.full(2, 100.0), C=C, model=clockless_model, units={"A": "mmol/L"})
-    assert float(series.C[0, 0]) == pytest.approx(1e-3)

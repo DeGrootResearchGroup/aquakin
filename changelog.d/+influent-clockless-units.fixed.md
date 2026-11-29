@@ -1,6 +1,6 @@
-An influent that declares a unit for its time (`t`) or flow (`Q`) on a model
-whose rate constants fix no time unit now raises `ValueError`, for both
-`InfluentSeries` and `InfluentExpression`. There is nothing to convert such a
-unit to, and it used to be silently left unconverted, so the feed ran on the
-wrong clock. Give the values in the model's own time unit, or, for an
-`InfluentExpression`, give its clock with `time_unit=`.
+An `InfluentExpression` that declares a flow unit (`units={"Q": ...}`) on a
+model whose rate constants fix no time unit, and is given no clock of its own,
+now raises `ValueError`. The unit used to be silently ignored, so the feed's
+flow was read unconverted. Give the expression its clock with `time_unit=` (or
+`units["t"]`). `InfluentSeries` is unchanged: it keeps such units and converts
+from them when it is put on a clock.
