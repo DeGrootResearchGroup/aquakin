@@ -75,6 +75,16 @@ nor concentrating it in a few files makes the whole suite fast.
   `fast gate`, which needs them (a push to `main` skips them, which the gate
   accepts). Because they run on the `labeled` event, applying an approval
   label re-runs `fast gate`, which then passes on the approved report.
+- The **`mutation`** job (job name **`mutation testing`**, 3.12, pull requests
+  only) runs mutmut over the modules in `[tool.mutmut]` (`pyproject.toml`): the
+  expression languages, pure Python whose tests run in seconds. Its first step
+  (`scripts/check_mutants.py --select`) picks the modules the PR changed, or all
+  of them when the PR changes a test the configuration runs, the configuration
+  or the script; any other PR installs nothing. It then mutates them, runs
+  their tests against each mutant, and `scripts/check_mutants.py --modules`
+  fails when a module has more surviving mutants than its `RECORDED` entry (a
+  ratchet, which the `test integrity` job also refuses to raise). A whole run
+  is about 45 minutes on the 4-core runner, so it is not part of `fast gate`.
 - The **`docs`** job (job name **`docs (sphinx)`**, 3.12) runs on **every PR and
   every push**: it installs the `docs` extra (`pip install -e ".[docs]"`, so
   autodoc can import the package) and builds the Sphinx site with

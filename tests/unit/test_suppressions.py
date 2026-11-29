@@ -8,8 +8,9 @@ the diff. This module checks them over every Python file of the repository
 (the packages, ``tests/``, ``scripts/``, ``examples/``, ``docs/`` and the root
 files):
 
-- a ``# noqa: CODE``, ``# type: ignore[...]``, ``# pyright: ignore[...]`` or
-  ``# pragma: no cover`` comment has text after its codes, saying why. A bare
+- a ``# noqa: CODE``, ``# type: ignore[...]``, ``# pyright: ignore[...]``,
+  ``# pragma: no cover`` or ``# pragma: no mutate`` (mutmut's, see
+  ``scripts/check_mutants.py``) comment has text after its codes, saying why. A bare
   ``# noqa`` (no code) is refused outright, as ruff's ``PGH004`` also does.
   ``if TYPE_CHECKING:  # pragma: no cover`` needs no more: the condition is the
   reason. Unused ``noqa`` codes are ruff's ``RUF100``.
@@ -68,6 +69,7 @@ RECORDED = {
 NOQA = re.compile(r"#\s*noqa\b(?P<codes>:\s*[A-Z]+[0-9]+(?:\s*,\s*[A-Z]+[0-9]+)*)?(?P<rest>.*)")
 IGNORE = re.compile(r"#\s*(?:type|pyright):\s*ignore(?:\[[^\]]*\])?(?P<rest>.*)")
 PRAGMA = re.compile(r"#\s*pragma:\s*no\s+cover(?P<rest>.*)")
+NO_MUTATE = re.compile(r"#\s*pragma:\s*no\s+mutate(?P<rest>.*)")
 TYPE_CHECKING_LINE = re.compile(r"^\s*(?:el)?if\s+(?:typing\.)?TYPE_CHECKING\s*:")
 # Text that says something: at least one letter after the separators.
 REASON = re.compile(r"[A-Za-z]")
@@ -107,6 +109,7 @@ def unexplained_suppressions(source):
             ("# noqa", noqa),
             ("# type/pyright: ignore", IGNORE.search(comment)),
             ("# pragma: no cover", PRAGMA.search(comment)),
+            ("# pragma: no mutate", NO_MUTATE.search(comment)),
         ):
             if match is None or REASON.search(match.group("rest")):
                 continue
@@ -227,6 +230,8 @@ if d:  # pragma: no cover
 if e:  # pragma: no cover - only without pandas
     pass
 s = "# noqa"
+g = 1  # pragma: no mutate
+h = 2  # pragma: no mutate - an unused default, no test can see it
 '''
 
 
@@ -237,6 +242,7 @@ def test_unexplained_suppressions_finds_each_kind():
         (5, "# type/pyright: ignore without a reason after it"),
         (7, "# type/pyright: ignore without a reason after it"),
         (10, "# pragma: no cover without a reason after it"),
+        (15, "# pragma: no mutate without a reason after it"),
     ]
 
 

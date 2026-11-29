@@ -22,7 +22,6 @@ respective domain nodes. Any other identifier with parentheses is rejected.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from dataclasses import fields
 from functools import reduce
 
@@ -138,9 +137,9 @@ class _Parser(PrecedenceParser):
     def __init__(self, text: str) -> None:
         super().__init__(text)
 
-    def _eat(self, kind: str | Iterable[str]) -> Token:
+    def _eat(self, kind: str) -> Token:
         tok = self.peek()
-        kinds = (kind,) if isinstance(kind, str) else tuple(kind)
+        kinds = (kind,)
         if tok.kind not in kinds:
             raise located(
                 ParseError,

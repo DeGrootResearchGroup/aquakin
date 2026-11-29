@@ -65,3 +65,6 @@ mcp-types==2.3.0
 
 # --- The editor's browser tests (the `browser` extra; `browser` CI job only) ---
 playwright==1.63.0
+
+# --- Mutation testing (the `mutation` extra; `mutation` CI job only) ----------
+mutmut==3.8.1

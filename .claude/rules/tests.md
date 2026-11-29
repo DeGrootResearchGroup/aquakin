@@ -46,6 +46,12 @@ hides the gap from the coverage number.
   before pushing) refuses a removed test, fewer checks in a test, an added
   `skip` / `xfail`, a loosened tolerance or a raised `RECORDED` entry; only the
   owner may approve one, with the `test-weakening-approved` label.
+- **A surviving mutant is a missing assertion.** For the modules in
+  `[tool.mutmut]` (`pyproject.toml`), the `mutation` CI job fails when a module
+  has more mutants no test kills than `scripts/check_mutants.py` records. Kill
+  one with a test of the behaviour it changed (`mutmut show <name>` gives the
+  diff); mark a mutant no test can kill with `# pragma: no mutate` and the
+  reason. Never raise its `RECORDED` entry.
 - **A repository-wide count check is a ratchet built on `tests/ratchet.py`**
   (`ratchet_problems`): record today's debt per file, fail on a new one and on
   a stale entry. A script under `scripts/` is tested by loading it with
