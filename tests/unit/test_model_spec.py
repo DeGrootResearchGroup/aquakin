@@ -6,7 +6,6 @@ malformed YAML written to ``tmp_path`` or by constructing the Pydantic model
 directly.
 """
 
-import textwrap
 
 import pytest
 
@@ -23,14 +22,7 @@ from aquakin.schema.model_spec import (
     SpeciesSpec,
     TemperatureCorrectionSpec,
 )
-
-
-def _write(tmp_path, body: str):
-    """Write a dedented YAML body to ``net.yaml`` in ``tmp_path``."""
-    p = tmp_path / "net.yaml"
-    p.write_text(textwrap.dedent(body))
-    return p
-
+from tests.helpers import write_yaml
 
 # ----- SpeciesSpec.composition (lines 51, 53) ------------------------------
 
@@ -238,7 +230,7 @@ def test_precipitation_ion_without_species_raises():
 def test_model_no_reactions_raises(tmp_path):
     """A model with no reactions (and no auto-derived precipitation) is rejected
     (line 577)."""
-    p = _write(
+    p = write_yaml(
         tmp_path,
         """
         model: {name: bad}
@@ -281,7 +273,7 @@ def test_model_duplicate_reaction_names_raises():
 def test_precipitation_solid_not_declared_species_raises(tmp_path):
     """An auto-derived precipitation reaction whose solid is not a declared
     species is rejected (line 506)."""
-    p = _write(
+    p = write_yaml(
         tmp_path,
         """
         model: {name: bad}
@@ -307,7 +299,7 @@ def test_precipitation_solid_not_declared_species_raises(tmp_path):
 def test_precipitation_ion_species_not_declared_raises(tmp_path):
     """An auto-derived precipitation reaction whose ion species is not declared
     is rejected (line 512)."""
-    p = _write(
+    p = write_yaml(
         tmp_path,
         """
         model: {name: bad}

@@ -18,12 +18,6 @@ import aquakin
 from aquakin.plant import FerricDose, a2o_influent, a2o_warm_start, build_a2o
 from tests.conftest import TSS_FACTOR_PARAMS
 
-
-@pytest.fixture(scope="module")
-def asm2d():
-    return aquakin.load_model("asm2d")
-
-
 # --------------------------------------------------------------------------
 # Fast model-level checks (no plant solve): the process-matrix fixes.
 # --------------------------------------------------------------------------
@@ -309,11 +303,6 @@ def test_a2o_settler_weighs_the_solids_by_their_itss_factors(asm2d):
     assert set(got) == set(expected)
     for s, w in expected.items():
         assert got[s] == pytest.approx(w, rel=1e-12, abs=1e-12), s
-
-
-@pytest.fixture(scope="module")
-def asm2d_chemp():
-    return aquakin.load_model("asm2d_chemp")
 
 
 @pytest.mark.parametrize("use_takacs", [True, False])

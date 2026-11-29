@@ -14,22 +14,11 @@ import pytest
 import aquakin
 from aquakin.plant.bsm import (
     BSM2Evaluation,
-    bsm2_asm1_model,
     bsm2_constant_influent,
     bsm2_parameters,
     build_bsm2,
     evaluate_bsm2,
 )
-
-
-@pytest.fixture(scope="module")
-def asm1():
-    return bsm2_asm1_model()
-
-
-@pytest.fixture(scope="module")
-def adm1():
-    return aquakin.load_model("adm1")
 
 
 @pytest.fixture(scope="module")
@@ -315,25 +304,25 @@ def test_time_averaged_kernels_single_point_dont_crash():
     assert me == pytest.approx(24.0 * 0.005 * (1500.0 + 3400.0), rel=1e-9)
 
 
-def test_eqi_single_point_is_instantaneous(asm1):
+def test_eqi_single_point_is_instantaneous(bsm2_asm1):
     from aquakin.plant.metrics import effluent_quality_index
 
-    C0 = asm1.concentrations({"XS": 10.0, "SS": 5.0, "SNO": 8.0, "SNH": 2.0})
+    C0 = bsm2_asm1.concentrations({"XS": 10.0, "SS": 5.0, "SNO": 8.0, "SNH": 2.0})
     C = C0[None, :]  # (1, n_species)
     t1 = jnp.array([4.0])
     Q = jnp.array([18000.0])
-    eqi1 = effluent_quality_index(t1, C, Q, asm1)
+    eqi1 = effluent_quality_index(t1, C, Q, bsm2_asm1)
     # Equals the constant-trajectory two-point average.
-    eqi2 = effluent_quality_index(jnp.array([4.0, 5.0]), jnp.tile(C, (2, 1)), jnp.tile(Q, 2), asm1)
+    eqi2 = effluent_quality_index(jnp.array([4.0, 5.0]), jnp.tile(C, (2, 1)), jnp.tile(Q, 2), bsm2_asm1)
     assert jnp.isfinite(eqi1) and eqi1 > 0.0
     assert eqi1 == pytest.approx(eqi2, rel=1e-9)
 
 
-def test_effluent_averages_single_point(asm1):
+def test_effluent_averages_single_point(bsm2_asm1):
     from aquakin.plant.metrics import effluent_averages
 
-    C0 = asm1.concentrations({"XS": 10.0, "SS": 5.0, "SNO": 8.0, "SNH": 2.0})
-    avg = effluent_averages(jnp.array([4.0]), C0[None, :], jnp.array([18000.0]), asm1)
+    C0 = bsm2_asm1.concentrations({"XS": 10.0, "SS": 5.0, "SNO": 8.0, "SNH": 2.0})
+    avg = effluent_averages(jnp.array([4.0]), C0[None, :], jnp.array([18000.0]), bsm2_asm1)
     assert avg["SNH"] == pytest.approx(2.0, rel=1e-9)
     assert avg["SNO"] == pytest.approx(8.0, rel=1e-9)
     assert all(jnp.isfinite(v) for v in avg.values())
@@ -495,7 +484,7 @@ def test_digester_gas_requires_adm1_digester():
         plant.digester_gas(None)
 
 
-def test_eqi_weights_are_copp_alex_standard(asm1):
+def test_eqi_weights_are_copp_alex_standard(bsm2_asm1):
     """EQI uses the updated BSM1 / BSM2 weights (Alex et al. 2008: TSS 2, COD 1,
     BOD 2, TKN 30, NO 10), not the original BSM1 ones (Copp 2002: TKN 20,
     NO 20). Guards against a regression in the nitrogen weighting,
@@ -509,7 +498,7 @@ def test_eqi_weights_are_copp_alex_standard(asm1):
         effluent_quality_index,
     )
 
-    C = asm1.concentrations(
+    C = bsm2_asm1.concentrations(
         {
             "SI": 28.0,
             "SS": 5.0,
@@ -525,18 +514,18 @@ def test_eqi_weights_are_copp_alex_standard(asm1):
     Ctraj = jnp.stack([C, C])
     t = jnp.array([0.0, 1.0])
     Q = jnp.array([1.0e4, 1.0e4])
-    tss = float(derived_TSS(Ctraj, asm1)[0])
-    cod = float(derived_COD(Ctraj, asm1)[0])
-    bod = float(derived_BOD(Ctraj, asm1)[0])
-    tkn = float(derived_TKN(Ctraj, asm1)[0])
-    sno = float(C[asm1.species_index["SNO"]])
+    tss = float(derived_TSS(Ctraj, bsm2_asm1)[0])
+    cod = float(derived_COD(Ctraj, bsm2_asm1)[0])
+    bod = float(derived_BOD(Ctraj, bsm2_asm1)[0])
+    tkn = float(derived_TKN(Ctraj, bsm2_asm1)[0])
+    sno = float(C[bsm2_asm1.species_index["SNO"]])
     expected = 1.0e4 * (2.0 * tss + 1.0 * cod + 2.0 * bod + 30.0 * tkn + 10.0 * sno) / 1000.0
-    got = effluent_quality_index(t, Ctraj, Q, asm1)
+    got = effluent_quality_index(t, Ctraj, Q, bsm2_asm1)
     assert got == pytest.approx(expected, rel=1e-9)
 
 
 
-def test_time_unit_override_leaves_bsm2_metrics_unchanged(asm1, adm1):
+def test_time_unit_override_leaves_bsm2_metrics_unchanged(bsm2_asm1, adm1):
     """The DO-controlled kLa history, the digester-feed temperature and the
     biogas COD read the control signals and streams at native time and
     integrate per-native-unit rates, so a solution reported in hours gives the
@@ -551,9 +540,9 @@ def test_time_unit_override_leaves_bsm2_metrics_unchanged(asm1, adm1):
     from aquakin.plant.bsm.evaluation import _feed_temperature_C, _kla_history
     from aquakin.plant.plant import PlantSolution
 
-    plant = build_bsm2(asm1, adm1, do_control=True)
-    plant.add_influent("feed", bsm2_constant_influent(asm1, T=BSM2_CONSTANT_INFLUENT_T))
-    params = bsm2_parameters(asm1, adm1)
+    plant = build_bsm2(bsm2_asm1, adm1, do_control=True)
+    plant.add_influent("feed", bsm2_constant_influent(bsm2_asm1, T=BSM2_CONSTANT_INFLUENT_T))
+    params = bsm2_parameters(bsm2_asm1, adm1)
     y0 = bsm2_warm_start(plant)
     states = jnp.stack([y0, y0])
     days = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=states, plant=plant)

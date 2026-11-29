@@ -20,11 +20,6 @@ from aquakin.plant.streams import Stream
 ASM1_TSS = ("XS", "XI", "XB_H", "XB_A", "XP")
 
 
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
-
-
 def _stream(model, **conc):
     C = model.concentrations(conc, base="zero")
     return {"measured": Stream(Q=jnp.zeros(()), C=C, model=model)}

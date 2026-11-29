@@ -20,6 +20,7 @@ from aquakin_ui.app import Editor
 
 from .conftest import PROJECTS
 from .inprocess import InProcessWorker
+from .waiting import until
 
 _names = itertools.count()
 
@@ -138,21 +139,12 @@ def bsm1(tmp_path):
     return Editor(server, worker=worker, path=path), worker, path
 
 
-async def _until(condition, timeout=60.0):
-    loop = asyncio.get_running_loop()
-    end = loop.time() + timeout
-    while not condition():
-        if loop.time() > end:
-            raise AssertionError("timed out")
-        await asyncio.sleep(0.01)
-
-
 def _check(ed, draft):
     """Send the page's draft as a field losing focus does, and wait for the checks."""
 
     async def go():
         ed.model_edited(draft)
-        await _until(lambda: not ed.state.checking)
+        await until(lambda: not ed.state.checking)
 
     asyncio.run(go())
 
@@ -217,7 +209,7 @@ def test_an_unknown_parameter_is_offered_as_a_new_row(bsm1):
 
     async def add():
         ed.add_model_parameter(_draft(ed), "k_decay")
-        await _until(lambda: not ed.state.checking)
+        await until(lambda: not ed.state.checking)
 
     asyncio.run(add())
     draft = _draft(ed)

@@ -11,18 +11,12 @@ import numpy as np
 import pytest
 import yaml
 
-import aquakin
 from aquakin.plant import CSTRUnit, InfluentExpression, Plant
 from aquakin.plant.influent import InfluentSeries, read_influent_table, write_influent_table
 from aquakin.plant.spec import SpecError
 
 TIMES_H = (0.0, 6.0, 12.0, 30.0)
 PROJECTS = Path(__file__).resolve().parents[2] / "examples" / "projects"
-
-
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
 
 
 def _hourly(model, feed):

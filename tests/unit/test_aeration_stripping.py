@@ -339,11 +339,6 @@ def test_mass_balance_without_any_composition_raises(tmp_path):
 # and for the unaerated one in front of it.
 
 
-@pytest.fixture(scope="module")
-def n2o_model():
-    return aquakin.load_model("asm3_2step_n2o")
-
-
 def _so2_tank(model, aeration, name="tank", volume=V):
     return CSTRUnit(
         name=name,
@@ -372,20 +367,20 @@ def _so2_plant(model, aeration):
     return plant
 
 
-def test_oxygen_kla_reads_the_aerations_oxygen_species(n2o_model):
-    tank = _so2_tank(n2o_model, Aeration(kla=KLA, species="SO2", stripped={"SN2O": RATIO}))
+def test_oxygen_kla_reads_the_aerations_oxygen_species(asm3_2step_n2o):
+    tank = _so2_tank(asm3_2step_n2o, Aeration(kla=KLA, species="SO2", stripped={"SN2O": RATIO}))
     assert float(tank.oxygen_kla()) == KLA
     assert tank.stripped_gases == {"SN2O": RATIO}
-    assert float(_so2_tank(n2o_model, None).oxygen_kla()) == 0.0
-    controlled = _so2_tank(n2o_model, Aeration(do_setpoint=2.0, species="SO2", gain=0.5))
+    assert float(_so2_tank(asm3_2step_n2o, None).oxygen_kla()) == 0.0
+    controlled = _so2_tank(asm3_2step_n2o, Aeration(do_setpoint=2.0, species="SO2", gain=0.5))
     assert float(controlled.oxygen_kla({"_aer_tank_kla": 100.0})) == 50.0
     with pytest.raises(ValueError, match="closed-loop aeration control"):
         controlled.oxygen_kla()
 
 
-def test_direct_n2o_emission_open_loop_so2_matches_hand_flux(n2o_model):
+def test_direct_n2o_emission_open_loop_so2_matches_hand_flux(asm3_2step_n2o):
     aer = Aeration(kla=KLA, species="SO2", stripped={"SN2O": RATIO})
-    plant = _so2_plant(n2o_model, aer)
+    plant = _so2_plant(asm3_2step_n2o, aer)
     sol = _solve(plant, t_end=1.0, n=11)
     # By hand: only the aerated tank strips, at RATIO * KLA * SN2O * V (g N/d),
     # time-averaged over the window by the trapezoid rule, in kg N/d.
@@ -398,13 +393,13 @@ def test_direct_n2o_emission_open_loop_so2_matches_hand_flux(n2o_model):
 
 @pytest.mark.parametrize("stripped, kla_ratio", [(None, None), ({"SN2O": RATIO}, 0.5)])
 def test_direct_n2o_emission_estimates_gas_the_solve_did_not_strip(
-    n2o_model, stripped, kla_ratio
+    asm3_2step_n2o, stripped, kla_ratio
 ):
     """A tank that keeps its N2O in the solve, or an explicit ``kla_ratio``,
     gives the post-solve estimate ``ratio * kLa * SN2O * V`` (ratio 1 by
     default), not the in-solve transfer."""
     aer = Aeration(kla=KLA, species="SO2", stripped=stripped)
-    plant = _so2_plant(n2o_model, aer)
+    plant = _so2_plant(asm3_2step_n2o, aer)
     sol = _solve(plant, t_end=1.0, n=11)
     t = np.asarray(sol.t)
     ratio = 1.0 if kla_ratio is None else kla_ratio
@@ -415,9 +410,9 @@ def test_direct_n2o_emission_estimates_gas_the_solve_did_not_strip(
     assert got == pytest.approx(expected, rel=1e-12)
 
 
-def test_direct_n2o_emission_closed_loop_so2_equals_stripped_n(n2o_model):
+def test_direct_n2o_emission_closed_loop_so2_equals_stripped_n(asm3_2step_n2o):
     aer = Aeration(do_setpoint=2.0, species="SO2", stripped={"SN2O": RATIO})
-    plant = _so2_plant(n2o_model, aer)
+    plant = _so2_plant(asm3_2step_n2o, aer)
     sol = _solve(plant, t_end=1.0, n=11)
     # The emission is the N2O the solve stripped: the stripped-N gas term of the
     # nitrogen balance. The balance closes to the trapezoid accuracy of 11 saved

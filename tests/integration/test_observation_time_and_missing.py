@@ -28,14 +28,9 @@ LOG = {"A_to_B.k": "positive_log"}
 
 
 @pytest.fixture
-def reactor(simple_model):
-    return aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(1, T=293.15))
-
-
-@pytest.fixture
-def truth(reactor, simple_model):
+def truth(decay_reactor, simple_model):
     p = simple_model.default_parameters().at[0].set(K)
-    C = reactor.solve(C0, params=p, t_span=(0.0, 12.0), t_eval=T_OBS).C
+    C = decay_reactor.solve(C0, params=p, t_span=(0.0, 12.0), t_eval=T_OBS).C
     rng = np.random.default_rng(3)
     return C + SIGMA * jnp.asarray(rng.standard_normal(C.shape))
 
@@ -104,19 +99,19 @@ def test_time_aware_observe_passes_the_sample_time():
     assert observation_size(lambda t, C, p: jnp.stack([C[0], t]), ys[0], jnp.ones(1)) == 2
 
 
-def test_fisher_setup_mask_gives_unmeasured_entries_infinite_sigma(reactor):
+def test_fisher_setup_mask_gives_unmeasured_entries_infinite_sigma(decay_reactor):
     """Experiment(mask=...) sets an infinite sigma (zero information) on the
     unmeasured entries and validates the mask, all before any solve."""
     mask = np.ones((T_OBS.shape[0], 2), dtype=bool)
     mask[::2, 1] = False
-    setup = _FisherSetup(reactor, [Experiment(C0, T_OBS, sigma=SIGMA, mask=mask)], FREE)
+    setup = _FisherSetup(decay_reactor, [Experiment(C0, T_OBS, sigma=SIGMA, mask=mask)], FREE)
     sig = np.asarray(setup.sigma[0])
     assert np.all(np.isinf(sig[~mask]))
     np.testing.assert_array_equal(sig[mask], SIGMA)
     with pytest.raises(ValueError, match="does not broadcast"):
-        _FisherSetup(reactor, [Experiment(C0, T_OBS, sigma=SIGMA, mask=np.ones(3, bool))], FREE)
+        _FisherSetup(decay_reactor, [Experiment(C0, T_OBS, sigma=SIGMA, mask=np.ones(3, bool))], FREE)
     with pytest.raises(ValueError, match="no observation"):
-        _FisherSetup(reactor, [Experiment(C0, T_OBS, sigma=SIGMA, mask=False)], FREE)
+        _FisherSetup(decay_reactor, [Experiment(C0, T_OBS, sigma=SIGMA, mask=False)], FREE)
 
 
 class _StubReactor:
@@ -128,7 +123,7 @@ class _StubReactor:
         return type("Sol", (), {"C": jnp.stack([A, jnp.zeros_like(A)], axis=1)})()
 
 
-def test_fisher_time_aware_fn_sees_t_obs_exactly(reactor):
+def test_fisher_time_aware_fn_sees_t_obs_exactly(decay_reactor):
     """With a unit conversion whose round trip is inexact (x * 60 / 60 != x),
     a time-aware observation_fn still receives the entries of t_obs exactly:
     the indicator t == t_obs[i] is 1 at every sample, so every Jacobian row is
@@ -138,7 +133,7 @@ def test_fisher_time_aware_fn_sees_t_obs_exactly(reactor):
     hit = lambda t, C, p: C[0] / t * jnp.any(t == t_user)
     ex = Experiment(C0, t_user, sigma=SIGMA, observation_fn=hit, time_unit="min")
     setup = _FisherSetup(
-        reactor, [ex], FREE, params=reactor.model.default_parameters().at[0].set(K)
+        decay_reactor, [ex], FREE, params=decay_reactor.model.default_parameters().at[0].set(K)
     )
     np.testing.assert_array_equal(setup.tobs[0], t_user)
     setup.reactors = [_StubReactor()]
@@ -146,7 +141,7 @@ def test_fisher_time_aware_fn_sees_t_obs_exactly(reactor):
     assert np.all(J != 0.0) and np.all(J[0] == J)
 
 
-def test_fisher_mask_drops_a_non_finite_prediction(reactor):
+def test_fisher_mask_drops_a_non_finite_prediction(decay_reactor):
     """A prediction that is -inf (log 0) at a masked entry, with a NaN tangent,
     adds an exact zero row to the Jacobian; the other rows are unchanged."""
     t = jnp.asarray([0.0, 1.0, 2.0])
@@ -155,7 +150,7 @@ def test_fisher_mask_drops_a_non_finite_prediction(reactor):
         C0, t, sigma=SIGMA, observation_fn=lambda C, p: jnp.log(C[0]), mask=mask[:, None]
     )
     setup = _FisherSetup(
-        reactor, [ex], FREE, params=reactor.model.default_parameters().at[0].set(K)
+        decay_reactor, [ex], FREE, params=decay_reactor.model.default_parameters().at[0].set(K)
     )
     setup.reactors = [_StubReactor()]
     J = np.asarray(setup.jacobian(setup.p0, setup.tobs, setup.C0))
@@ -170,15 +165,15 @@ def test_time_aware_observe_needs_sample_times():
 
 
 @pytest.mark.slow  # full fits / Fisher solves; cheap fast-tier coverage in tests/unit
-def test_time_dependent_observation_matches_per_entry_sigma(reactor, truth):
+def test_time_dependent_observation_matches_per_entry_sigma(decay_reactor, truth):
     """A drifting sensor y = B (1 + a t) through a time-aware observation_fn
     equals observing B on the de-drifted data y / (1 + a t) with the per-entry
     noise sigma / (1 + a t)."""
     gain = 1.0 + DRIFT * np.asarray(T_OBS)
     y = truth[:, 1] * jnp.asarray(gain)
-    timed = _fit(reactor, y, observation_fn=lambda t, C, p: C[1] * (1.0 + DRIFT * t), sigma=SIGMA)
+    timed = _fit(decay_reactor, y, observation_fn=lambda t, C, p: C[1] * (1.0 + DRIFT * t), sigma=SIGMA)
     ref = _fit(
-        reactor,
+        decay_reactor,
         y / jnp.asarray(gain),
         observed_species=["B"],
         sigma=jnp.asarray(SIGMA / gain)[:, None],
@@ -187,21 +182,21 @@ def test_time_dependent_observation_matches_per_entry_sigma(reactor, truth):
 
 
 @pytest.mark.slow  # full fits / Fisher solves; cheap fast-tier coverage in tests/unit
-def test_time_is_in_the_unit_of_t_obs(reactor, truth):
+def test_time_is_in_the_unit_of_t_obs(decay_reactor, truth):
     """With t_obs in minutes on a seconds model, the time-aware function sees
     minutes: a drift of DRIFT per minute fitted on minute times equals a drift
     of DRIFT / 60 per second fitted on second times."""
     gain = 1.0 + DRIFT * np.asarray(T_OBS)  # T_OBS read as minutes
     y = truth[:, 1] * jnp.asarray(gain)
     per_min = _fit(
-        reactor,
+        decay_reactor,
         y,
         observation_fn=lambda t, C, p: C[1] * (1.0 + DRIFT * t),
         sigma=SIGMA,
         time_unit="min",
     )
     per_s = aquakin.calibrate(
-        reactor,
+        decay_reactor,
         C0,
         y,
         T_OBS * 60.0,
@@ -217,20 +212,20 @@ def test_time_is_in_the_unit_of_t_obs(reactor, truth):
 
 
 @pytest.mark.slow  # full fits / Fisher solves; cheap fast-tier coverage in tests/unit
-def test_nan_masked_observations_match_per_entry_sigma(reactor, truth):
+def test_nan_masked_observations_match_per_entry_sigma(decay_reactor, truth):
     """An output measured only at t = 0 (an initial total A + B), the other
     entries NaN, gives the same fit as the huge-sigma trick it replaces, and
     the loss differs only by the constant sum(log sigma) of the dummy entries."""
     total = truth[:, 0] + truth[:, 1]
     obs = jnp.stack([truth[:, 1], jnp.where(T_OBS == 0.0, total, jnp.nan)], axis=1)
     fn = lambda C, p: jnp.stack([C[1], C[0] + C[1]])
-    masked = _fit(reactor, obs, observation_fn=fn, sigma=SIGMA)
+    masked = _fit(decay_reactor, obs, observation_fn=fn, sigma=SIGMA)
 
     big = 1e8
     sig = np.full(obs.shape, SIGMA)
     sig[1:, 1] = big
     trick = _fit(
-        reactor,
+        decay_reactor,
         jnp.nan_to_num(obs, nan=0.0),
         observation_fn=fn,
         sigma=jnp.asarray(sig),
@@ -241,13 +236,13 @@ def test_nan_masked_observations_match_per_entry_sigma(reactor, truth):
 
 
 @pytest.mark.slow  # full fits / Fisher solves; cheap fast-tier coverage in tests/unit
-def test_nan_masked_mse_averages_over_observed_entries(reactor, truth):
+def test_nan_masked_mse_averages_over_observed_entries(decay_reactor, truth):
     """For mse a missing entry drops out of the mean; with all of one output's
     entries missing the fit equals observing the other output alone."""
     obs = jnp.stack([truth[:, 0], jnp.full(T_OBS.shape, jnp.nan)], axis=1)
-    masked = aquakin.calibrate(reactor, C0, obs, T_OBS, FREE, loss="mse", laplace=False)
+    masked = aquakin.calibrate(decay_reactor, C0, obs, T_OBS, FREE, loss="mse", laplace=False)
     only_a = aquakin.calibrate(
-        reactor, C0, truth[:, 0], T_OBS, FREE, observed_species=["A"], loss="mse", laplace=False
+        decay_reactor, C0, truth[:, 0], T_OBS, FREE, observed_species=["A"], loss="mse", laplace=False
     )
     assert masked.params_named["A_to_B.k"] == pytest.approx(
         only_a.params_named["A_to_B.k"], rel=1e-7
@@ -255,15 +250,15 @@ def test_nan_masked_mse_averages_over_observed_entries(reactor, truth):
     assert masked.loss == pytest.approx(only_a.loss, rel=1e-7)
 
 
-def test_missing_observation_validation(reactor, truth):
+def test_missing_observation_validation(decay_reactor, truth):
     with pytest.raises(ValueError, match="inf"):
-        aquakin.calibrate(reactor, C0, truth.at[3, 0].set(jnp.inf), T_OBS, FREE, laplace=False)
+        aquakin.calibrate(decay_reactor, C0, truth.at[3, 0].set(jnp.inf), T_OBS, FREE, laplace=False)
     with pytest.raises(ValueError, match="every observation is missing"):
-        aquakin.calibrate(reactor, C0, jnp.full(truth.shape, jnp.nan), T_OBS, FREE, laplace=False)
+        aquakin.calibrate(decay_reactor, C0, jnp.full(truth.shape, jnp.nan), T_OBS, FREE, laplace=False)
 
 
 @pytest.mark.slow  # full fits / Fisher solves; cheap fast-tier coverage in tests/unit
-def test_fisher_mask_matches_per_entry_sigma(reactor, simple_model):
+def test_fisher_mask_matches_per_entry_sigma(decay_reactor, simple_model):
     """Experiment(mask=...) equals the same design with huge sigma on the
     unmeasured entries, and the measured and unmeasured entries' information
     adds up to the fully measured design's."""
@@ -271,20 +266,20 @@ def test_fisher_mask_matches_per_entry_sigma(reactor, simple_model):
     mask = np.ones((T_OBS.shape[0], 2), dtype=bool)
     mask[::2, 1] = False
     fim = aquakin.fisher_information(
-        reactor, Experiment(C0, T_OBS, sigma=SIGMA, mask=mask), FREE, params=p, transforms=LOG
+        decay_reactor, Experiment(C0, T_OBS, sigma=SIGMA, mask=mask), FREE, params=p, transforms=LOG
     )
     sig = np.where(mask, SIGMA, 1e12)
     ref = aquakin.fisher_information(
-        reactor, Experiment(C0, T_OBS, sigma=sig), FREE, params=p, transforms=LOG
+        decay_reactor, Experiment(C0, T_OBS, sigma=sig), FREE, params=p, transforms=LOG
     )
     np.testing.assert_allclose(fim.matrix, ref.matrix, rtol=1e-12)
     # Independent entries add their information: the measured entries' matrix
     # plus the unmeasured entries' one is the fully measured design's.
     rest = aquakin.fisher_information(
-        reactor, Experiment(C0, T_OBS, sigma=SIGMA, mask=~mask), FREE, params=p, transforms=LOG
+        decay_reactor, Experiment(C0, T_OBS, sigma=SIGMA, mask=~mask), FREE, params=p, transforms=LOG
     )
     full = aquakin.fisher_information(
-        reactor, Experiment(C0, T_OBS, sigma=SIGMA), FREE, params=p, transforms=LOG
+        decay_reactor, Experiment(C0, T_OBS, sigma=SIGMA), FREE, params=p, transforms=LOG
     )
     assert rest.matrix[0, 0] > 0.0
     np.testing.assert_allclose(fim.matrix + rest.matrix, full.matrix, rtol=1e-12)
@@ -299,17 +294,17 @@ def test_design_structure_key_distinguishes_masks():
     assert len({_structure_key(a), _structure_key(b), _structure_key(c)}) == 3
 
 
-def test_fit_refuses_a_nan_observation_that_calibrate_masks(reactor, simple_model):
+def test_fit_refuses_a_nan_observation_that_calibrate_masks(decay_reactor, simple_model):
     """``fit`` has no missing-data support, so a NaN observation is refused up
     front with its position and time. Following the advice, ``calibrate`` masks
     it and recovers the rate of the noise-free data."""
     p = simple_model.default_parameters().at[0].set(K)
-    clean = reactor.solve(C0, params=p, t_span=(0.0, 12.0), t_eval=T_OBS).C
+    clean = decay_reactor.solve(C0, params=p, t_span=(0.0, 12.0), t_eval=T_OBS).C
     obs = clean.at[4, 1].set(jnp.nan)
     with pytest.raises(
         ValueError, match=r"observations\[4, 1\] is NaN \(t_obs = 2\); fit\(\) has no missing"
     ):
-        aquakin.fit(reactor, C0, obs, T_OBS, FREE)
-    masked = aquakin.calibrate(reactor, C0, obs, T_OBS, FREE, transforms=LOG, laplace=False)
+        aquakin.fit(decay_reactor, C0, obs, T_OBS, FREE)
+    masked = aquakin.calibrate(decay_reactor, C0, obs, T_OBS, FREE, transforms=LOG, laplace=False)
     # Noise-free data: the optimum is the true rate, to the optimizer's tolerance.
     assert masked.params_named["A_to_B.k"] == pytest.approx(K, rel=1e-5)

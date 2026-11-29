@@ -11,17 +11,11 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import aquakin
 from aquakin.plant import Aeration
 from aquakin.plant.cstr import CSTRUnit, oxygen_saturation
 from aquakin.plant.plant import Plant
 from aquakin.plant.streams import Stream
 from tests.finite_difference import central_fd
-
-
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
 
 
 def _tank(asm1, name, aeration, **kw):

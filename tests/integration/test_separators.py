@@ -4,15 +4,9 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import aquakin
 from aquakin.plant._constants import ASM1_TSS_FACTOR, ASM1_TSS_SPECIES
 from aquakin.plant.separators import IdealThickener
 from aquakin.plant.streams import Stream
-
-
-@pytest.fixture
-def asm1():
-    return aquakin.load_model("asm1")
 
 
 def _inlet(asm1, Q, overrides):

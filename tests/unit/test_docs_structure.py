@@ -27,6 +27,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.helpers import count_lines
+
 ROOT = Path(__file__).parents[2]
 DOCS = ROOT / "docs"
 DOCS_RULE = ROOT / ".claude" / "rules" / "docs.md"
@@ -51,11 +53,6 @@ SPLIT_ADVICE = (
 _TOCTREE = re.compile(r"```\{toctree\}\n(.*?)```", re.S)
 _ENTRY = re.compile(r"^(?:.*<(?P<target>[^>]+)>|(?P<name>\S+))\s*$")
 _LINK = re.compile(r"\]\((?P<target>[\w-]+)\.md(?:#[\w-]*)?\)")
-
-
-def count_lines(text):
-    """The number of lines in ``text``, ignoring blank lines at its end."""
-    return len(text.rstrip().splitlines())
 
 
 def module_assignment(path, name):

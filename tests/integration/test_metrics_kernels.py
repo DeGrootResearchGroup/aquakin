@@ -13,11 +13,6 @@ import pytest
 import aquakin
 
 
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
-
-
 def test_derived_BOD_matches_closed_form(asm1):
     # BOD5 proxy = 0.25 * (SS + XS + (1 - f_P) * (XB_H + XB_A)), f_P = 0.08.
     C = asm1.concentrations(

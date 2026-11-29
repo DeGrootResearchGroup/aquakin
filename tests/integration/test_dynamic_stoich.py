@@ -18,7 +18,7 @@ from tests.finite_difference import central_fd
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "dynamic_stoich_model.yaml"
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def model():
     return aquakin.load_model_from_file(FIXTURE)
 

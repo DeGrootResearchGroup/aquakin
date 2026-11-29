@@ -15,38 +15,18 @@ import pytest
 
 import aquakin
 from aquakin.plant import (
-    CSTRUnit,
     Plant,
     PrimaryClarifier,
     UnitsError,
     UVUnit,
 )
 from aquakin.plant.takacs import TakacsClarifier
-
-
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
-
-
-@pytest.fixture(scope="module")
-def ozone():
-    return aquakin.load_model("ozone_bromate")
-
-
-def _cstr(name, model, volume=1000.0):
-    return CSTRUnit(
-        name,
-        model,
-        volume=volume,
-        input_port_names=["inlet"],
-        conditions=model.condition_defaults(),
-    )
+from tests.helpers import cstr
 
 
 def _tank_plant(model, time_unit, Q, volume=1000.0, **feed):
     plant = Plant("tank", time_unit=time_unit)
-    plant.add_unit(_cstr("tank", model, volume=volume))
+    plant.add_unit(cstr("tank", model, volume=volume))
     plant.add_influent("feed", model.influent(feed, Q=Q), to="tank")
     return plant
 
@@ -69,21 +49,21 @@ def test_a_model_runs_the_same_on_any_clock(asm1):
     np.testing.assert_allclose(hours, days, rtol=1e-6, atol=1e-9)
 
 
-def test_models_on_different_time_units_share_a_declared_clock(asm1, ozone):
+def test_models_on_different_time_units_share_a_declared_clock(asm1, ozone_bromate):
     # A per-second model next to a per-day one: on a day clock the ozone tank's
     # chemistry is scaled to per-day rates. Its derivative is the per-second
     # one times 86400.
     plant = Plant("mixed_clock", time_unit="d")
-    plant.add_unit(_cstr("a", asm1))
-    plant.add_unit(_cstr("o", ozone, volume=10.0))
+    plant.add_unit(cstr("a", asm1))
+    plant.add_unit(cstr("o", ozone_bromate, volume=10.0))
     plant.add_influent("fa", asm1.influent(Q=100.0), to="a")
-    plant.add_influent("fo", ozone.influent(Q=0.0), to="o")
+    plant.add_influent("fo", ozone_bromate.influent(Q=0.0), to="o")
     report = plant.check_units()
     assert report.ok and report.time_unit == "d"
 
     alone = Plant("ozone_alone", time_unit="s")
-    alone.add_unit(_cstr("o", ozone, volume=10.0))
-    alone.add_influent("fo", ozone.influent(Q=0.0), to="o")
+    alone.add_unit(cstr("o", ozone_bromate, volume=10.0))
+    alone.add_influent("fo", ozone_bromate.influent(Q=0.0), to="o")
 
     y_mixed = plant.initial_state()
     d_mixed = plant.states_by_unit(plant.derivative(y_mixed))["o"]
@@ -143,12 +123,12 @@ def test_declared_time_unit_does_not_warn(asm1):
         plant.solve(t_span=(0.0, 0.1))
 
 
-def test_missing_time_unit_with_disagreeing_models_is_an_error(asm1, ozone):
+def test_missing_time_unit_with_disagreeing_models_is_an_error(asm1, ozone_bromate):
     plant = Plant("mixed_clock")
-    plant.add_unit(_cstr("a", asm1))
-    plant.add_unit(_cstr("o", ozone, volume=10.0))
+    plant.add_unit(cstr("a", asm1))
+    plant.add_unit(cstr("o", ozone_bromate, volume=10.0))
     plant.add_influent("fa", asm1.influent(Q=100.0), to="a")
-    plant.add_influent("fo", ozone.influent(Q=1.0), to="o")
+    plant.add_influent("fo", ozone_bromate.influent(Q=1.0), to="o")
     report = plant.check_units()
     assert not report.ok and report.time_unit is None
     (err,) = report.errors
@@ -188,7 +168,7 @@ reactions:
 def test_influents_are_put_on_the_plant_clock(asm1):
     series = asm1.influent({"SS": 60.0}, Q=2400.0)
     plant = Plant("p", time_unit="h")
-    plant.add_unit(_cstr("tank", asm1))
+    plant.add_unit(cstr("tank", asm1))
     plant.add_influent("feed", series, to="tank")
     feed = plant.influents["feed"]
     np.testing.assert_allclose(feed.Q, 100.0)
@@ -257,11 +237,11 @@ def _resolved(plant):
     return plant
 
 
-def test_uv_exposure_is_in_seconds_on_any_clock(ozone):
+def test_uv_exposure_is_in_seconds_on_any_clock(ozone_bromate):
     def uv_plant(time_unit):
         plant = Plant("uv", time_unit=time_unit)
-        plant.add_unit(UVUnit("uv", ozone, volume=1.0, intensity=10.0, d10=5.0))
-        plant.add_influent("f", ozone.influent(Q=1.0), to="uv")
+        plant.add_unit(UVUnit("uv", ozone_bromate, volume=1.0, intensity=10.0, d10=5.0))
+        plant.add_influent("f", ozone_bromate.influent(Q=1.0), to="uv")
         return _resolved(plant)
 
     in_seconds = uv_plant("s").units["uv"]

@@ -13,14 +13,8 @@ import warnings
 import jax.numpy as jnp
 import pytest
 
-import aquakin
 from aquakin.plant.mixer import MixerUnit, RatioSplitter, ThresholdSplitter
 from aquakin.plant.plant import Plant
-
-
-@pytest.fixture(scope="module")
-def net():
-    return aquakin.load_model("asm1")
 
 
 def _recycle_plant(net, threshold):
@@ -57,33 +51,33 @@ def test_warn_helper_silent_when_consistent():
         p._warn_if_flow_nonaffine(jnp.asarray([100.0]), jnp.asarray([100.0]))
 
 
-def test_recycle_crossing_threshold_warns(net):
+def test_recycle_crossing_threshold_warns(asm1):
     """Threshold 50.5: the recycle drives the split's inlet across the kink, so
     the affine probe linearises across it and the solve is inconsistent."""
-    plant = _recycle_plant(net, threshold=50.5)
+    plant = _recycle_plant(asm1, threshold=50.5)
     with pytest.warns(UserWarning, match="Recycle-flow solve is inconsistent"):
-        _check(plant, net)
+        _check(plant, asm1)
 
 
-def test_recycle_below_threshold_is_silent(net):
+def test_recycle_below_threshold_is_silent(asm1):
     """A threshold the flow never reaches: the split stays in one linear piece,
     so the flow rule is affine over the operating range and there is no warning."""
-    plant = _recycle_plant(net, threshold=1e9)
+    plant = _recycle_plant(asm1, threshold=1e9)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        _check(plant, net)
+        _check(plant, asm1)
 
 
-def test_affine_recycle_plant_is_silent(net):
+def test_affine_recycle_plant_is_silent(asm1):
     """A ratio splitter (affine) in the same recycle topology never warns."""
     p = Plant("affine", time_unit="d")
-    p.add_unit(MixerUnit("mix", ["feed_in", "recycle_in"], net))
-    p.add_unit(RatioSplitter("split", net, output_port_ratios={"out": 0.7, "rem": 0.3}))
-    p.add_influent("feed", net.influent({}, Q=50.0), to="mix.feed_in")
+    p.add_unit(MixerUnit("mix", ["feed_in", "recycle_in"], asm1))
+    p.add_unit(RatioSplitter("split", asm1, output_port_ratios={"out": 0.7, "rem": 0.3}))
+    p.add_influent("feed", asm1.influent({}, Q=50.0), to="mix.feed_in")
     p.connect("mix.out", "split.in")
     p.connect("split.rem", "mix.recycle_in")
     p._build_state_layout()
     p._build_parameter_layout()
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        _check(p, net)
+        _check(p, asm1)

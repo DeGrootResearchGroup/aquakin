@@ -30,11 +30,6 @@ from aquakin.plant.plant import Plant
 # otherwise exhausts the 16 GB hosted runner and is OOM-reclaimed mid-suite.
 
 
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
-
-
 def _recycle_plant(asm1, carry_T=False):
     """Mixer (fresh + recycle) -> CSTR -> splitter, splitter.rec back to mixer.
     Fixed-ratio splitter -> fixed recycle flows -> state-invariant M."""

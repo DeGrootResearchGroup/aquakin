@@ -376,11 +376,6 @@ def _srt_by_hand(plant, sol, model):
 
 
 @pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
-
-
-@pytest.fixture(scope="module")
 def ideal_warm(asm1):
     plant = _bsm1(asm1)
     return plant, _warm_solution(plant)
