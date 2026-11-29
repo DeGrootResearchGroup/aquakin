@@ -231,6 +231,49 @@ def test_registering_over_a_builtin_kind_is_refused():
         register_rate_function(KindClash)
 
 
+def _scaling_cls(name, factor, kind="test_shared_kind"):
+    """A one-argument function ``name(x) = factor * x`` under ``kind``."""
+
+    @dataclass(frozen=True)
+    class Scale(RateFunction):
+        X: ASTNode
+
+        KIND = kind
+        FUNCTION_NAME = name
+
+        @staticmethod
+        def op(o):
+            return factor * o[0]
+
+    return Scale
+
+
+def test_registering_a_second_function_under_a_kind_already_registered_is_refused():
+    """The batched kernel keys on KIND and the scalar closure on the class, so
+    two functions sharing a KIND would evaluate differently on the two paths:
+    ``double([A])`` gave 2 on the scalar closure and 3 (``triple``'s op) in the
+    vectorized kernel. The second registration must be refused, and the first
+    must stay registered and unchanged."""
+    double = register_rate_function(_scaling_cls("double", 2.0))
+    with pytest.raises(ValueError, match="KIND 'test_shared_kind' is already used by 'double'"):
+        register_rate_function(_scaling_cls("triple", 3.0))
+    assert "triple" not in registered_rate_functions()
+    assert registered_rate_functions()["double"] is double
+
+
+def test_replacing_a_function_by_name_may_keep_its_kind():
+    """Re-defining a class under the same name (iterating in a notebook)
+    replaces the old one, so its own KIND is not a collision."""
+    register_rate_function(_scaling_cls("double", 2.0))
+    redefined = register_rate_function(_scaling_cls("double", 2.5))
+    assert registered_rate_functions()["double"] is redefined
+    from aquakin.core.vector_kernel import build_vectorized_rates
+
+    node = parse_rate_expression("double([A])")
+    kernel = build_vectorized_rates([node], ["r"], {"A": 0}, {})
+    assert float(kernel(jnp.asarray([1.0]), jnp.asarray([]), {}, 0)[0]) == 2.5
+
+
 def test_unregistering_removes_it_from_the_grammar():
     register_rate_function(_hill_cls())
     assert "hill" in registered_rate_functions()

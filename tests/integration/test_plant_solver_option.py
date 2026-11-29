@@ -141,3 +141,21 @@ def test_solver_override_grad_flows(asm1):
 
     g = jax.grad(loss)(1.0)
     assert jnp.isfinite(g)
+
+
+def test_dtmax_warns_when_time_unit_rescales(asm1):
+    """``dtmax`` caps the step in the plant's native time while ``time_unit``
+    rescales t_span / t_eval, so setting both is flagged, as
+    ``BatchReactor.solve`` does; in native units nothing is flagged."""
+    import warnings
+
+    plant = _mini_plant(asm1)
+    capped = dict(
+        integrator=aquakin.IntegratorConfig(dtmax=0.01),
+        diff=aquakin.DifferentiationConfig(method="through_solve"),  # the one dtmax serves
+    )
+    with pytest.warns(UserWarning, match=r"dtmax=0\.01 is in the native time unit \('d'\)"):
+        plant.solve(t_span=(0.0, 1.0), time_unit="h", **capped)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        plant.solve(t_span=(0.0, 1.0 / 24.0), **capped)

@@ -115,16 +115,20 @@ def register_rate_function(node_cls: type) -> type:
         or is missing ``FUNCTION_NAME`` / ``KIND`` / ``op``.
     ValueError
         If it takes no arguments, if a field does not hold an AST child, or if
-        its name or kind collides with a built-in. A collision is refused
-        rather than resolved: silently shadowing ``monod`` would change the
-        meaning of every model file that uses it.
+        its name or kind collides with a built-in, or its kind is already
+        used by another registered function. A collision is refused rather
+        than resolved: silently shadowing ``monod`` would change the meaning
+        of every model file that uses it, and two functions sharing a kind
+        would evaluate differently in the batched kernel and the scalar
+        closure.
 
     Notes
     -----
     Registering the same class twice is a no-op. Registering a *different*
     class under a name already registered replaces it -- which is what you want
-    while iterating in a notebook, and is why collisions are only checked
-    against the built-ins.
+    while iterating in a notebook, and is why a name is only checked against
+    the built-ins. A kind is also checked against the other registered
+    functions, since the batched kernel holds one ``op`` per kind.
     """
     if not isinstance(node_cls, type) or not issubclass(node_cls, RateFunction):
         raise TypeError(
@@ -157,9 +161,19 @@ def register_rate_function(node_cls: type) -> type:
             f"'{name}' is a built-in rate function; choose another FUNCTION_NAME. "
             "Shadowing a built-in would change what existing model files mean."
         )
-    if kind in builtin_kinds:
+    # The kinds already taken, each with what holds it. A registered entry under
+    # this same name is the one this call replaces, so it does not hold its kind.
+    kind_owners = dict.fromkeys(builtin_kinds, "a built-in node")
+    kind_owners.update(
+        {
+            cls.KIND: f"'{other}', a registered rate function"
+            for other, cls in _REGISTERED.items()
+            if other != name
+        }
+    )
+    if kind in kind_owners:
         raise ValueError(
-            f"KIND '{kind}' is already used by a built-in node; choose another. "
+            f"KIND '{kind}' is already used by {kind_owners[kind]}; choose another. "
             "The batched kernel keys on KIND, so a clash would mis-dispatch."
         )
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -30,7 +29,7 @@ from aquakin.integrate._common import (
     validate_t_eval,
 )
 from aquakin.integrate._config import SolverSettings
-from aquakin.integrate._solver import check_solve_result
+from aquakin.integrate._solver import check_solve_result, warn_if_dtmax_not_rescaled
 from aquakin.integrate.events import (
     Event,
     SegmentSettings,
@@ -207,7 +206,8 @@ class BatchReactor(GradientCheckMixin):
             ``time_unit`` (with ``solution.time_unit`` set to it). Default
             ``None`` uses the model's native unit. Raises if the model's own
             time unit is undeclared (``model.time_unit is None``), since there
-            is then no native unit to convert to.
+            is then no native unit to convert to. ``dtmax`` stays in the native
+            unit, and a ``UserWarning`` says so when both are set.
         events : sequence of Event, optional
             Located discontinuities (on/off switches, SBR phases, level limits)
             applied during the solve. Each :class:`~aquakin.Event` fires at a
@@ -236,19 +236,7 @@ class BatchReactor(GradientCheckMixin):
         t_span, t_eval, _time_factor = to_native_time(
             self.model.time_unit, time_unit, t_span, t_eval
         )
-        # ``time_unit`` rescales t_span/t_eval into native time, but ``dtmax`` is
-        # always native (it caps the integrator's own step). A user who set both
-        # in the requested unit would get a cap off by the unit ratio, so warn
-        # that dtmax stays native and must be scaled by hand.
-        if _time_factor != 1.0 and self.dtmax is not None:
-            warnings.warn(
-                f"dtmax={self.dtmax} is in the model's native time unit "
-                f"('{self.model.time_unit}'), but solve(time_unit='{time_unit}') "
-                f"rescales t_span/t_eval; dtmax is NOT rescaled. Express dtmax in "
-                f"native units (multiply your intended cap by {_time_factor:g}).",
-                stacklevel=2,
-            )
-
+        warn_if_dtmax_not_rescaled(self.dtmax, self.model.time_unit, time_unit, _time_factor)
         t0, t1 = require_increasing_t_span(t_span)
         active_conditions = conditions if conditions is not None else self.conditions
         condition_arrays = active_conditions.fields

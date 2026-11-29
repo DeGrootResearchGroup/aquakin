@@ -318,3 +318,19 @@ def test_default_fixed_mask_check_inside_jit(net, cond):
         warnings.simplefilter("error", UserWarning)
         out = jax.jit(solve_traced_mask)(1.0)
     assert np.isfinite(float(out))
+
+
+def test_dtmax_warns_when_time_unit_rescales(net, cond):
+    """``dtmax`` caps the step in native time while ``time_unit`` rescales
+    t_span / t_eval, so setting both is flagged, as ``BatchReactor.solve`` does."""
+    r = _tiny(
+        net,
+        cond,
+        settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(dtmax=0.1)),
+    )
+    # simple_model is in seconds; requesting minutes rescales the times.
+    with pytest.warns(UserWarning, match=r"dtmax=0\.1 is in the native time unit \('s'\)"):
+        r.solve(jnp.array([1.0, 0.0]), t_span=(0.0, 0.01), time_unit="min")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # native units: nothing to flag
+        r.solve(jnp.array([1.0, 0.0]), t_span=(0.0, 0.6))
