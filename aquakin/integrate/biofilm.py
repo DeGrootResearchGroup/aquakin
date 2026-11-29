@@ -990,6 +990,13 @@ class BiofilmReactor(GradientCheckMixin):
             A result with ``converged=False`` is the last iterate, not a
             steady profile.
 
+        Warns
+        -----
+        RuntimeWarning
+            When the iteration stops without reaching ``rtol``, with its
+            iteration count and residual. Not under an outer ``jit`` / ``grad``
+            trace, where ``converged`` is a traced value: read it from the result.
+
         Notes
         -----
         Not compatible with ``clamp_bulk`` or held-fixed species (their RHS rows
@@ -1041,6 +1048,16 @@ class BiofilmReactor(GradientCheckMixin):
             converged, iterations, residual = bool(converged), int(iterations), float(residual)
         except jax.errors.ConcretizationTypeError:
             pass  # under an outer jit/grad trace the diagnostics stay traced values
+        else:
+            if not converged:
+                warnings.warn(
+                    f"BiofilmReactor.steady_state did not converge: {iterations} "
+                    f"iterations left the scaled residual at {residual:.3g} (rtol={rtol:g}). "
+                    "The result is the last iterate, not a steady profile; raise "
+                    "newton_steps, give a closer C0, or integrate forward first with warmup=.",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
         return BiofilmSolution(
             t=jnp.asarray([jnp.inf]),
             C=y_star[0][None, :],
