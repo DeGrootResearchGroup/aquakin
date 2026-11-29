@@ -131,6 +131,25 @@ nor concentrating it in a few files makes the whole suite fast.
   (pytest-timeout) still does. Both work under xdist: the worker's dump reaches
   the job log.
 
+  **A process can hold only so many compiled programs.** XLA's CPU backend
+  links each compiled kernel into its own pages (code, read-only data,
+  writable data), each a separate entry in `/proc/self/maps`: one distinct
+  batch-reactor solve adds about 180, a plant solve thousands. JAX keeps every
+  compiled program until the process exits, and Linux refuses `mmap` past
+  `vm.max_map_count` (65530 by default), so a long enough process fails every
+  later compile with `JaxRuntimeError: INTERNAL: Failed to materialize symbols:
+  { (<xla_jit_dylib_N>, ...) }`, or aborts with `LLVM ERROR: Unable to allocate
+  section memory!`. A serial run of `tests/integration` holds about 50000 a
+  sixth of the way in; jax 0.10.2 and 0.12.1 behave the same, and neither a
+  persistent compilation cache nor the CPU `XLA_FLAGS` changes the count per
+  solve. A CI worker runs about 1/12 of the integration set and stays
+  below it. To keep a serial run, `--dist loadfile` or a fewer-shard layout
+  from reaching it, a module-scoped autouse fixture in `tests/conftest.py`
+  calls `jax.clear_caches()` after a module once the process holds more than
+  half of `vm.max_map_count` (`tests/jit_maps.py`); clearing unmaps the pages.
+  Below that it only reads `/proc/self/maps` (a few milliseconds), so the
+  compiled solves stay shared.
+
   Coverage goes to Codecov **once per run**: each fast shard keeps its
   `coverage.xml` as an artifact, and the **`fast-coverage`** job (after the
   unit, integration and ui matrices, under the `fast` flag) uploads them all in
