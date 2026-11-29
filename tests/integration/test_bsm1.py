@@ -116,7 +116,6 @@ def test_recycle_presolve_makes_mopup_passes_irrelevant(
     assert np.allclose(d2, d10, rtol=1e-8, atol=tol)
 
 
-@pytest.mark.slow
 def test_recycle_passes_validated_and_configurable(asm1):
     from aquakin.plant import Plant
 

@@ -298,7 +298,6 @@ def test_interp_ci_genuinely_open_does_not_warn():
     assert lo is None and hi is None
 
 
-@pytest.mark.slow  # heavy: profile_likelihood
 def test_profile_all_failed_returns_unidentified(simple_model, monkeypatch):
     """If every inner fit fails, the profile is all-NaN: return a clean
     'unidentified' result (mle=nan, open CI) rather than raising on nanmin/
