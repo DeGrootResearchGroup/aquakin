@@ -21,6 +21,7 @@ from aquakin.plant.bsm.bsm2 import (
 )
 from aquakin.plant.control import PIController
 from aquakin.plant.streams import Stream
+from tests.finite_difference import central_fd
 
 # ----- PIController unit (no plant solve) ---------------------------------
 
@@ -169,7 +170,8 @@ def test_closed_loop_differs_from_open_loop(closed_sol, open_sol):
 
 @pytest.mark.slow  # heavy: jax.grad through the plant RHS
 def test_ad_flows_through_control_bus(closed_plant, asm1, adm1):
-    """jax.grad flows through the control-signal bus without NaNs.
+    """jax.grad through the control-signal bus matches a central finite
+    difference.
 
     Differentiated at the RHS level (one ``Plant._rhs`` evaluation) and with
     respect to the *state*, so the gradient traverses the whole new control path:
@@ -196,6 +198,9 @@ def test_ad_flows_through_control_bus(closed_plant, asm1, adm1):
     so4_idx = (plant._state_layout["tank4"][0]
                + asm1.species_index["SO"])
     assert float(jnp.abs(g[so4_idx])) > 0.0
+    # One right-hand-side evaluation, no solve: a central difference in the
+    # controlled SO is limited only by its O(h**2) truncation.
+    assert float(g[so4_idx]) == pytest.approx(central_fd(loss, y0, so4_idx), rel=1e-6)
 
 
 def test_controller_rejects_mismatched_sensed_model(asm1):

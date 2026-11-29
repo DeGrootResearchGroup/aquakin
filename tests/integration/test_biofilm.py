@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from tests.finite_difference import central_fd
 
 # Slow module: stiff biofilm diffusion-reaction solves. Excluded from the fast
 # PR gate; runs in the merge-to-main suite (see the ``slow`` marker).
@@ -323,7 +324,8 @@ def test_solution_shapes_and_named_accessors(net, cond):
 
 
 def test_grad_flows_through_layered_solve(net, cond):
-    # jax.grad must flow through the diffusion-reaction solve without NaNs.
+    # jax.grad through the diffusion-reaction solve matches a central
+    # finite difference of the same loss.
     r = _reactor(net, cond)
     ki = net.param_index["A_to_B.k"]
     n_comp = r.n_layers + 1
@@ -337,6 +339,8 @@ def test_grad_flows_through_layered_solve(net, cond):
     assert np.isfinite(float(g))
     # more decay with larger k -> final bulk A decreases
     assert float(g) < 0.0
+    fd = central_fd(lambda k: final_bulk_A(k[0]), jnp.asarray([0.1]), 0)
+    assert float(g) == pytest.approx(fd, rel=1e-4)
 
 
 # --- steady_state() root-find ------------------------------------------------
@@ -352,7 +356,8 @@ def _fed_reactor(net, cond, **kw):
 def test_steady_state_converges_to_a_fixed_point(net, cond):
     """steady_state finds y* with RHS(y*) = 0: a short forward solve started from
     the returned profile does not move it. The bulk sits at its feed-driven
-    value, and the gradient flows through the implicit-function-theorem adjoint."""
+    value, and the gradient through the implicit-function-theorem adjoint
+    matches a central finite difference."""
     r = _fed_reactor(net, cond)
     p = net.default_parameters()
     n_comp = r.n_layers + 1
@@ -368,12 +373,21 @@ def test_steady_state_converges_to_a_fixed_point(net, cond):
 
     # Differentiable w.r.t. a rate constant via the implicit-function-theorem
     # adjoint of the pseudo-transient steady state.
+    # The loss is the A profile alone: A -> B conserves A + B, which the feed
+    # fixes in every compartment, so the whole-profile sum does not depend on k
+    # and its gradient is 0 whatever the adjoint does.
     def loss(k):
         pk = p.at[net.param_index["A_to_B.k"]].set(k)
-        return jnp.sum(r.steady_state(C0, pk, warmup=5.0).profile[-1])
+        return jnp.sum(r.steady_state(C0, pk, warmup=5.0).profile[-1][:, net.species_index["A"]])
 
-    g = jax.grad(loss)(float(p[net.param_index["A_to_B.k"]]))
+    k0 = float(p[net.param_index["A_to_B.k"]])
+    g = jax.grad(loss)(k0)
     assert np.isfinite(float(g))
+    assert float(g) < 0.0  # faster decay leaves less A at steady state
+    # The difference quotient converges (to 1e-9 over steps 1e-5..1e-3) to
+    # within ~1e-6 of the IFT gradient, the root tolerance of the steady state.
+    fd = central_fd(lambda k: loss(k[0]), jnp.asarray([k0]), 0)
+    assert float(g) == pytest.approx(fd, rel=1e-4)
 
 
 def test_a_stalled_steady_state_warns_and_is_not_steady(net, cond):
