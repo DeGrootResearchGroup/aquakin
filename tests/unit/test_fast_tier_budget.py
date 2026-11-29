@@ -61,6 +61,20 @@ def test_budget_problems_ratchet(budget):
     assert "not a recorded fast-tier test" in problems[3]
 
 
+def test_cheap_slow_tests_lists_slow_tests_under_the_threshold(budget):
+    durations = {
+        "a::slow_cheap": budget.CHEAP - 1,
+        "a::slow_cheaper": 0.5,
+        "a::slow_costly": budget.CHEAP + 1,
+        "a::fast_cheap": 0.1,
+    }
+    slow_ids = {"a::slow_cheap", "a::slow_cheaper", "a::slow_costly", "a::unrecorded"}
+    assert budget.cheap_slow_tests(durations, slow_ids) == [
+        "a::slow_cheaper is marked slow but recorded at 0.5 s",
+        "a::slow_cheap is marked slow but recorded at 4.0 s",
+    ]
+
+
 def test_fast_tier_ids_follow_the_markers(collected_fast_ids):
     plain = "tests/integration/test_batch_simple.py::test_first_order_decay_matches_analytical"
     marked_slow = "tests/integration/test_calibrate.py::test_gauss_newton_laplace_matches_fd"
@@ -80,14 +94,22 @@ def test_recorded_entries_are_fast_tier_tests(budget, collected_fast_ids):
 
 def test_main_reports_and_exits_nonzero(budget, tmp_path, monkeypatch, capsys):
     node = "tests/x.py::test_y"
+    slow = "tests/x.py::test_slow"
     monkeypatch.setattr(budget, "fast_tier_ids", lambda: {node})
+    monkeypatch.setattr(budget, "slow_tier_ids", lambda: {slow})
     monkeypatch.setattr(budget, "RECORDED", {})
     path = tmp_path / "durations.json"
 
-    path.write_text(json.dumps({node: budget.BUDGET + 5}))
+    path.write_text(json.dumps({node: budget.BUDGET + 5, slow: 60.0}))
     assert budget.main(["--durations", str(path)]) == 1
-    assert "over the 30 s budget" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "over the 30 s budget" in out
+    assert "Advisory" not in out
 
-    path.write_text(json.dumps({node: 1.0}))
+    # A cheap slow test is listed, and does not fail the check.
+    path.write_text(json.dumps({node: 1.0, slow: 0.5}))
     assert budget.main(["--durations", str(path)]) == 0
-    assert "within the 30 s budget" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "within the 30 s budget" in out
+    assert "Advisory: 1 slow tests are recorded under 5 s" in out
+    assert f"{slow} is marked slow but recorded at 0.5 s" in out
