@@ -221,8 +221,8 @@ jobs:
   # ---- Mutation testing of the expression languages (pull requests only) ------
   # mutmut mutates the modules in [tool.mutmut] (pyproject.toml) and runs their
   # tests against each mutant; scripts/check_mutants.py fails when a module has
-  # more surviving mutants than it records. A whole run is the better part of
-  # an hour, so the first step picks the modules this PR can have changed (all
+  # more surviving mutants than it records. A whole run is about 20 minutes on
+  # 4 cores, so the first step picks the modules this PR can have changed (all
   # of them when it changes a test the configuration runs, the configuration or
   # the script); any other PR installs nothing. Runs on `labeled` like the two
   # jobs above, so a run skipped on a label never stands in for a failed one.

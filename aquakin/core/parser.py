@@ -237,12 +237,14 @@ class _Parser(PrecedenceParser):
         ident = self._eat("IDENT")
         parts.append(ident.value)
         prev_end = ident.pos + len(ident.value)
-        # Then any number of adjacent '+', '-', integer, or ident tokens.
+        # Then any number of adjacent '+', '-', integer, or ident tokens. Every
+        # break below leaves a token that is not ']', which the caller's
+        # _eat("RBRACK") refuses, so returning there instead is not observable.
         while self.peek().kind in ("PLUS", "MINUS", "NUMBER", "IDENT"):
             tok = self.peek()
             if tok.pos != prev_end:
                 # Whitespace separated the previous token from this one — stop.
-                break
+                break  # pragma: no mutate - see the loop's comment
             if tok.kind == "PLUS":
                 self._eat("PLUS")
                 parts.append("+")
@@ -252,14 +254,14 @@ class _Parser(PrecedenceParser):
             elif tok.kind == "NUMBER":
                 # Only accept pure-integer numbers as part of a species name.
                 if "." in tok.value or "e" in tok.value.lower():
-                    break
+                    break  # pragma: no mutate - see the loop's comment
                 self._eat("NUMBER")
                 parts.append(tok.value)
             elif tok.kind == "IDENT":
                 self._eat("IDENT")
                 parts.append(tok.value)
             else:  # pragma: no cover - the loop condition admits only the kinds above
-                break
+                break  # pragma: no mutate - unreachable, as above
             prev_end = tok.pos + len(tok.value)
         return "".join(parts)
 

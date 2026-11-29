@@ -203,3 +203,35 @@ def test_the_unit_of_each_kind_of_channel():
             _channel_unit(asm1, mixed, "d")
     with pytest.raises(KeyError, match="Unknown observed channel 'nope'"):
         _channel_unit(asm1, "nope", "d")
+
+
+def test_no_channels_measures_every_species():
+    """``channels=None`` is the identity: each species is its own channel, with
+    no flow, temperature or composition parameter in it."""
+    m = aquakin.load_model("asm1")
+    n = m.n_species
+    mm = measure_map(m, None)
+    np.testing.assert_array_equal(mm.W, np.eye(n))
+    np.testing.assert_array_equal(mm.q, np.zeros(n))
+    np.testing.assert_array_equal(mm.t, np.zeros(n))
+    assert mm.params == ()
+    assert mm.theta0.shape == (0,)
+    assert mm.dW.shape == (0, n, n)
+    with pytest.raises(ValueError, match=r"^an observable must measure at least one channel$"):
+        measure_map(m, ())
+
+
+def test_the_unit_of_a_measure_s_keyword_and_flow_terms():
+    """A measure's keyword and flow terms are in the units the bare keywords are:
+    the flow per the plant's clock, TSS in the model's lumped species' unit."""
+    from aquakin.plant.measures import _channel_unit
+
+    asm1, asm2d = aquakin.load_model("asm1"), aquakin.load_model("asm2d")
+    assert _channel_unit(asm1, Measure("q", keywords={"Q": 1.0}), "h") == "m3/h"
+    assert _channel_unit(asm1, Measure("f", flow=2.0), "h") == "m3/h"
+    assert _channel_unit(asm1, Measure("f", flow=2.0), None) == ""
+    tss = Measure("tss", keywords={"TSS": 1.0})
+    assert _channel_unit(asm2d, tss, "d") == asm2d.species_units["XTSS"]
+    with pytest.raises(ValueError, match=r"it adds terms in 'g_N/m³', 'g_COD/m³', so its"):
+        _channel_unit(asm1, "Mix = [SNH] + [SS]", "d")
+

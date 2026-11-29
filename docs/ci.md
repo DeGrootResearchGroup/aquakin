@@ -84,7 +84,7 @@ nor concentrating it in a few files makes the whole suite fast.
   their tests against each mutant, and `scripts/check_mutants.py --modules`
   fails when a module has more surviving mutants than its `RECORDED` entry (a
   ratchet, which the `test integrity` job also refuses to raise). A whole run
-  is about 45 minutes on the 4-core runner, so it is not part of `fast gate`.
+  is about 20 minutes on 4 cores, so it is not part of `fast gate`.
 - The **`docs`** job (job name **`docs (sphinx)`**, 3.12) runs on **every PR and
   every push**: it installs the `docs` extra (`pip install -e ".[docs]"`, so
   autodoc can import the package) and builds the Sphinx site with

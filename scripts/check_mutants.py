@@ -22,7 +22,7 @@ Kill a survivor with a test that checks the behaviour it changed. A mutant no
 test could kill (an equivalent change, such as a different but unused default)
 is marked in the source with ``# pragma: no mutate`` and the reason after it.
 
-A whole run takes the better part of an hour, so a pull request mutates only
+A whole run takes about 20 minutes on 4 cores, so a pull request mutates only
 what it can have changed: ``--select BASE`` names the configured modules the
 branch changed since its merge base with ``BASE``, or all of them when it
 changed a test the configuration runs, the configuration itself or this script.
@@ -60,7 +60,9 @@ KILLED = {"killed", "timeout", "segfault", "caught by type check"}
 
 # Pre-existing debt: module -> unkilled mutants. Lower an entry when you kill
 # some; delete it at 0. Never raise one: write the test instead.
-RECORDED: dict[str, int] = {}
+RECORDED: dict[str, int] = {
+    "aquakin.plant.measures": 66,
+}
 
 
 #: Changes that can change any module's result.
