@@ -28,6 +28,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from tests.plantwide_states import conditions, state_vector
 
 MODELS = Path(__file__).parents[2] / "examples" / "plantwide" / "models"
 T20, PH = 293.15, 7.0
@@ -43,12 +44,11 @@ def bio_p():
     return aquakin.load_model_from_file(MODELS / "plantwide_bio_p.yaml")
 
 
-def _vector(model, values):
-    return jnp.array([values.get(s, 0.0) for s in model.species])
+_vector = state_vector
 
 
 def _conditions():
-    return {"T": jnp.asarray([T20]), "pH": jnp.asarray([PH])}
+    return conditions(T20, PH)
 
 
 def test_every_reaction_conserves_cod_n_c_and_p_and_units_are_clean(nitrite):
@@ -77,7 +77,7 @@ def test_without_nitrite_every_process_runs_as_in_the_bio_p_level(nitrite, bio_p
     r_b = dict(zip(bio_p.reaction_names, np.asarray(
         bio_p.rates(_vector(bio_p, state), bio_p.default_parameters(), _conditions(), 0))))  # fmt: skip
     split = [name for name in r_b if f"{name}_NO3_NO2" in r_n]
-    assert len(split) == 23  # 3 heterotroph and 20 PAO / GAO anoxic processes
+    assert len(split) == 11  # 3 heterotroph and 8 PAO anoxic processes (GAOs have none)
     for name, rate in r_b.items():
         if name in split:
             assert r_n[f"{name}_NO3_NO2"] == pytest.approx(0.28 / 0.8 * rate, rel=1e-10, abs=1e-12), name
@@ -110,8 +110,10 @@ def _rates_at(model, state, T, pH):
 @pytest.mark.parametrize(("T", "pH"), [(293.15, 7.0), (288.15, 7.8)])
 def test_nitrifier_growth_is_monod_on_ammonium_and_nitrite_inhibited_by_fa_and_fna(nitrite, T, pH):
     """AOB and NOB growth written out by hand: AOB 0.9 1/d (Jones et al. 2005),
-    NOB 0.78 1/d (Hiatt & Grady 2008), with the growth thetas fitted to Kaelin
-    et al.'s (2009) net growth (1.103899434 and 1.075318211, as generated);
+    NOB 0.78 1/d (Hiatt & Grady 2008), with the growth thetas the generator
+    fits to Kaelin et al.'s (2009) net growth (1.103899434 and 1.075318211:
+    regression values here; the fit itself is checked against Kaelin by
+    ``test_net_growth_follows_kaelin_and_aob_overtake_nob_when_warm``);
     Monod on total ammonium (0.6, Mannucci et al. 2020) and total nitrite
     (0.1); apparent floc oxygen half-saturations 0.65 and 0.23 (Daebel et al.
     2007); free ammonia and free nitrous acid from Hiatt & Grady's eqs 2-5. AOB
@@ -169,7 +171,8 @@ def test_nitrifier_decay_is_the_werf_measurement(nitrite, T):
 
 
 def test_anammox_growth_is_hao_at_30_and_20_c(nitrite):
-    """Hao et al. (2002), from Strous et al. (1998): 0.072 1/d at 30 C, with
+    """Hao et al. (2002): 0.072 1/d at 30 C (their Table AIII; Strous et al.
+    1998 report 0.065 at 32-33 C), with
     oxygen inhibition 0.01 and affinities 0.07 (ammonium) and 0.05 (nitrite);
     at 20 C the activation energy of 70 kJ/mol gives 0.028 1/d (Hao et al.
     quote 0.03). theta is rounded to 10 figures, hence rel=1e-8."""
@@ -201,9 +204,9 @@ def test_net_growth_follows_kaelin_and_aob_overtake_nob_when_warm(nitrite):
     """Net growth relative to 20 C follows Kaelin et al.'s (2009) measured
     exp(0.120 (T - 20)) for AOB and exp(0.078 (T - 20)) for NOB over 10-25 C,
     to the fit's error (growth theta fitted with decay on its own theta: 6% for
-    AOB, 1% for NOB). NOB outgrow AOB at 16 C and AOB outgrow NOB at 25 and
-    35 C (Hellinga et al. 1998, 1999: NOB faster at typical plant temperatures,
-    AOB faster when warm)."""
+    AOB, 1% for NOB). NOB outgrow AOB at 16 C, inside the 5-20 C range where
+    Hellinga et al. (1998) report nitrite oxidizers growing faster, and AOB
+    outgrow NOB at 25 and 35 C, as in the SHARON process."""
     aob20, nob20 = _net_max_growth(nitrite, 293.15)
     for t_c in (10.0, 15.0, 25.0):
         aob, nob = _net_max_growth(nitrite, 273.15 + t_c)

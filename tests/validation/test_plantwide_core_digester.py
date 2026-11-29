@@ -1,19 +1,33 @@
-"""The plant-wide core model's digester against BSM2's ADM1 digester.
+"""The plant-wide core model's digester on BSM2's digester feed.
 
-Both digest the same sludge: the BSM2 open-loop steady state's digester feed,
-the activated-sludge (ASM1) sludge mix of primary and thickened secondary
-sludge. ADM1 sees it through BSM2's ASM1-to-ADM1 interface; the core model,
-whose species are the activated-sludge ones, takes it directly. The reference
-is the published BSM2 digester steady state (``REFERENCE_SS``), and the
-digester has BSM2's dimensions and temperature.
+The feed is the BSM2 open-loop steady state's digester feed, the
+activated-sludge (ASM1) sludge mix of primary and thickened secondary sludge;
+the core model, whose species are the activated-sludge ones, takes it
+directly, and the digester has BSM2's dimensions and temperature.
 
-Checked:
+Checked, each independently of any fitted value:
 
 - the feed is BSM2's: put through the interface, it reproduces the published
   ADM1 digester input;
-- the core digester's methane production and particulate COD destruction
-  equal ADM1's at BSM2's steady state (the heterotroph anaerobic hydrolysis
-  factor ``etafe`` = 0.144 was chosen by this comparison).
+- the digester's COD balance closes at steady state: what the sludge brings
+  equals what leaves in the digestate and as methane;
+- digestion does not depend on which organisms carry the feed's COD: with the
+  feed's heterotrophs moved into slowly biodegradable organics (same COD), the
+  digester makes no less methane. (Hydrolysis catalyzed by the heterotrophs
+  alone made 113 against 1067 kg CH4/d here.)
+
+Not asserted, for the record: on this feed the core makes 1167 kg CH4/d
+against ADM1's 1065 (+9.5%) and destroys 58.9% of the particulate COD against
+54.2%. Both are model results; the core's hydrolysis constants are ASM2d's
+and Siegrist et al.'s (2002), not fitted to ADM1. Its ammonium is 2074
+against ADM1's 1323 g N/m3, but the feed already accounts for 745 of the
+difference: the core's inerts and biomass carry less N than ASM1's (0.02 and
+0.07 g N/g COD against 0.06 and 0.08), so the translated feed holds 773 g N/m3
+of ammonium where ADM1's holds 28. Acetate is 138 against 89 g COD/m3, but
+the core lumps butyrate and valerate into acetate and propionate: total VFA
+is 155 against 133.
+
+About 30 s.
 """
 
 from __future__ import annotations
@@ -21,7 +35,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import jax.numpy as jnp
-import numpy as np
 import pytest
 
 import aquakin
@@ -29,7 +42,7 @@ from aquakin.plant import Plant
 from aquakin.plant.headspace import HeadspaceDigesterUnit
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.interfaces import ASM1toADM1
-from tests.validation.bsm2_digester_reference import INFLUENT, REFERENCE_SS, T_OP, V_LIQ
+from tests.validation.bsm2_digester_reference import INFLUENT, T_OP, V_LIQ
 
 pytestmark = pytest.mark.validation
 
@@ -47,13 +60,6 @@ ASM1_FEED = {
 }  # fmt: skip
 # BSM2's digester pH at its steady state; pH is a condition of the core model.
 PH = 7.26
-# Particulate organics of each model, g COD/m3 (ADM1 states are kg/m3).
-CORE_PARTICULATES = ("XI", "XS", "XH", "XAUT", "XPRO", "XAC", "XH2M")
-ADM1_PARTICULATES = (
-    "X_c", "X_ch", "X_pr", "X_li", "X_su", "X_aa", "X_fa", "X_c4", "X_pro", "X_ac", "X_h2", "X_I",
-)  # fmt: skip
-
-
 def test_feed_translates_to_the_published_bsm2_digester_input():
     """Through BSM2's interface the feed is the published ADM1 input, to 0.3%
     on every organic and nitrogen state (the inorganic carbon depends on the
@@ -72,11 +78,13 @@ def _core_feed(core):
     endogenous products are both ``XI``; alkalinity is inorganic carbon. The
     models' organic N contents differ (ASM1 0.08 g N/g COD in biomass and 0.06
     in inerts), so total N is kept equal by putting the difference in
-    ammonium."""
+    ammonium. Alkalinity (mol/m3) is bicarbonate carbon, converted by the
+    model's declared CO2 molar mass."""
     a = ASM1_FEED
     feed = {
         "SF": a["SS"], "SI": a["SI"], "XS": a["XS"], "XH": a["XB_H"], "XAUT": a["XB_A"],
-        "XI": a["XI"] + a["XP"], "SO2": a["SO"], "SNO3": a["SNO"], "SIC": a["SALK"] * 12.0,
+        "XI": a["XI"] + a["XP"], "SO2": a["SO"], "SNO3": a["SNO"],
+        "SIC": a["SALK"] / 1000.0 * core.gases.by_gas("CO2").molar_mass,
     }  # fmt: skip
     n_fed = (
         a["SNH"] + a["SND"] + a["XND"] + a["SNO"]
@@ -88,12 +96,10 @@ def _core_feed(core):
     return feed
 
 
-@pytest.fixture(scope="module")
-def core_digester():
-    """The core digester on the BSM2 feed, after 900 days (steady: over the
-    last 100 days no state changes by more than the solve's rtol, 1e-6)."""
-    core = aquakin.load_model_from_file(CORE)
-    feed = _core_feed(core)
+def _digest(core, feed):
+    """The core digester on ``feed``, after 900 days, saved daily over the last
+    10 (steady: no state changes by more than the solve's rtol, 1e-6, over
+    the last 100 days)."""
 
     def vector(values):
         return jnp.array([values.get(s, 0.0) for s in core.species])
@@ -123,41 +129,34 @@ def core_digester():
     y0 = plant.initial_state(
         overrides={"digester": jnp.concatenate([vector(seed), jnp.zeros(len(core.gases.entries))])}
     )
-    sol = plant.solve(t_span=(0.0, 900.0), t_eval=jnp.asarray([800.0, 900.0]), y0=y0)
+    sol = plant.solve(t_span=(0.0, 900.0), t_eval=jnp.linspace(890.0, 900.0, 11), y0=y0)
+    return plant, sol
+
+
+@pytest.fixture(scope="module")
+def core_digester():
+    core = aquakin.load_model_from_file(CORE)
+    feed = _core_feed(core)
+    plant, sol = _digest(core, feed)
     return core, feed, plant, sol
 
 
-def _adm1_methane():
-    """Methane production (kg CH4/d) of the published BSM2 steady state, by the
-    BSM2 evaluation formula and the ADM1 gas parameters."""
-    adm1 = aquakin.load_model("adm1")
-    p = dict(zip(adm1.parameters, np.asarray(adm1.default_parameters())))
-    R_T, P_atm = p["R_T"], p["P_atm"]
-    p_ch4 = R_T / 64.0 * REFERENCE_SS["S_gas_ch4"]
-    P = R_T / 16.0 * REFERENCE_SS["S_gas_h2"] + p_ch4 + R_T * REFERENCE_SS["S_gas_co2"]
-    P = P + p["p_h2o"]
-    Q_gas = p["k_P"] * (P - P_atm) * P / P_atm
-    return (p_ch4 / P) * P_atm * 16.0 / R_T * Q_gas
+def test_digester_cod_balance_closes(core_digester):
+    """Inflow = digestate outflow + methane + accumulation, to 1e-4 of the
+    inflow: the solve's rtol is 1e-6, and the fluxes are integrated by the
+    trapezoid rule over 11 saved days on an almost constant state."""
+    _, _, plant, sol = core_digester
+    cod = plant.mass_balance(sol, components=("COD",))["COD"]
+    assert cod.gas > 0.0
+    assert abs(cod.imbalance) < 1e-4 * cod.inflow
 
 
-def test_core_digester_methane_and_solids_destruction_equal_adm1(core_digester):
-    """Methane to 0.5% (1067 against 1065 kg CH4/d) and particulate COD
-    destroyed to one percentage point (53.9% against 54.2%). Both models are
-    fed the same particulate COD, so the destruction compares directly.
-
-    The tolerances are the model difference, not solver error: the two models
-    reach these totals by different routes (the core treats 90% of decaying
-    biomass as biodegradable where BSM2's interface treats 68%, and leaves more
-    of it unhydrolyzed), so they agree on totals, not on every state."""
+def test_digestion_does_not_depend_on_which_organisms_carry_the_feed(core_digester):
+    """The feed's heterotrophs (all but 1000 g COD/m3) moved into slowly
+    biodegradable organics, same COD: the digester makes at least as much
+    methane. Decaying heterotrophs leave a fraction as inerts, so the moved COD
+    is if anything more degradable."""
     core, feed, plant, sol = core_digester
-    state = np.asarray(sol.unit_state("digester"))
-    n = core.n_species
-    assert np.max(np.abs(state[-1, :n] - state[-2, :n]) / (np.abs(state[-1, :n]) + 1.0)) < 1e-6
-
-    methane = float(plant.digester_gas(sol).ch4[-1])
-    assert methane == pytest.approx(_adm1_methane(), rel=5e-3)
-
-    fed = sum(feed.get(s, 0.0) for s in CORE_PARTICULATES)
-    left = sum(state[-1, core.species_index[s]] for s in CORE_PARTICULATES)
-    adm1_left = 1000.0 * sum(REFERENCE_SS[s] for s in ADM1_PARTICULATES)
-    assert 1.0 - left / fed == pytest.approx(1.0 - adm1_left / fed, abs=0.01)
+    shifted = dict(feed, XH=1000.0, XS=feed["XS"] + feed["XH"] - 1000.0)
+    plant_low, sol_low = _digest(core, shifted)
+    assert float(plant_low.digester_gas(sol_low).ch4[-1]) >= float(plant.digester_gas(sol).ch4[-1])

@@ -35,8 +35,6 @@ STABILITY_DAYS = 150.0
 
 # ASM2d species the plant-wide model has under another name or not at all.
 _RENAMED = {"SALK": "SIC"}
-# g C per kmol of alkalinity (bicarbonate): ASM2d's SALK is in kmol/m3.
-_SALK_TO_SIC = 12_000.0
 # A healthy mixed liquor seeds the plant-wide reactors: ASM2d's warm start, with
 # its PHA as acetate-derived PAO PHA, PAO glycogen at a mid storage fraction,
 # and GAOs at a few percent of the PAOs so the competition starts from both.
@@ -50,17 +48,42 @@ _PLANTWIDE_WARM_EXTRA = {
 
 
 def plantwide_model():
+    """Load the plant-wide bio-P model from ``MODEL``.
+
+    Returns
+    -------
+    CompiledModel
+        The compiled ``plantwide_bio_p`` model.
+    """
     return aquakin.load_model_from_file(MODEL)
 
 
 def _carry_over(asm2d_values, model):
-    """ASM2d concentrations in the plant-wide model's species: alkalinity as
-    inorganic carbon, ASM2d's PHA as the PAOs' acetate-derived PHA, and the
-    species the plant-wide model lacks (TSS, metal precipitates) dropped."""
+    """Map ASM2d concentrations onto the plant-wide model's species.
+
+    Alkalinity becomes inorganic carbon, ASM2d's PHA becomes the PAOs'
+    acetate-derived PHA, and the species the plant-wide model lacks (TSS,
+    metal precipitates) are dropped.
+
+    Parameters
+    ----------
+    asm2d_values : dict of str to float
+        ASM2d concentrations by species name, in ASM2d's units (g COD/m3,
+        g N/m3, g P/m3; ``SALK`` in kmol/m3).
+    model : CompiledModel
+        The plant-wide model, for its species and the CO2 molar mass.
+
+    Returns
+    -------
+    dict of str to float
+        Concentrations by plant-wide species name, ``SIC`` in g C/m3.
+    """
     out = {}
     for s, v in asm2d_values.items():
         if s == "SALK":
-            out[_RENAMED[s]] = v * _SALK_TO_SIC
+            # Alkalinity as bicarbonate carbon: ASM2d's SALK is in kmol/m3,
+            # i.e. mol/L, which the model's CO2 molar mass takes to g C/m3.
+            out[_RENAMED[s]] = v * model.gases.by_gas("CO2").molar_mass
         elif s == "XPHA":
             out["XPHA_PAO_AC"] = v
         elif s in model.species_index:
@@ -69,8 +92,25 @@ def _carry_over(asm2d_values, model):
 
 
 def plantwide_influent(model, acetate_fraction=0.75):
-    """ASM2d's default A2O influent in the plant-wide model's species, its VFA
-    split into acetate and propionate."""
+    """ASM2d's default A2O influent in the plant-wide model's species.
+
+    ASM2d's one VFA (``SA``) is split into acetate (``SA``) and propionate
+    (``SPRO``).
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The plant-wide model.
+    acetate_fraction : float, optional
+        Fraction of the influent VFA COD taken as acetate; the rest is
+        propionate.
+
+    Returns
+    -------
+    dict of str to float
+        Influent concentrations by species name (g COD/m3, g N/m3, g P/m3,
+        g C/m3).
+    """
     values = _carry_over(A2O_INFLUENT, model)
     vfa = values.pop("SA")
     values["SA"] = acetate_fraction * vfa
@@ -79,7 +119,28 @@ def plantwide_influent(model, acetate_fraction=0.75):
 
 
 def plantwide_plant(model, acetate_fraction=0.75):
-    """The A2O on the plant-wide model, its influent added, and the warm start."""
+    """The A2O on the plant-wide model, its influent added, and the warm start.
+
+    The activated-sludge reactors start from ASM2d's warm-start mixed liquor
+    carried over to the plant-wide species, with PAO glycogen and both GAO
+    groups added (``_PLANTWIDE_WARM_EXTRA``).
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The plant-wide model.
+    acetate_fraction : float, optional
+        Fraction of the influent VFA COD taken as acetate (see
+        ``plantwide_influent``).
+
+    Returns
+    -------
+    plant : Plant
+        The A2O with the ideal clarifier and the influent ``feed``.
+    y0 : jax.Array, shape (n_states,)
+        The plant's initial state, warm-started in every activated-sludge
+        reactor.
+    """
     plant = build_a2o(model, use_takacs=False)
     plant.add_influent(
         "feed", model.influent(plantwide_influent(model, acetate_fraction), Q=A2O_Q_AVG)
@@ -93,8 +154,25 @@ def plantwide_plant(model, acetate_fraction=0.75):
 
 
 def _seeded(plant, model, state):
-    """``state`` with each GAO group added at ``SEED_GAO`` (and glycogen) in
-    every activated-sludge reactor."""
+    """Add a seed of each GAO group to a plant state.
+
+    ``SEED_GAO`` (g COD/m3) of each GAO group, and 0.3 of it again as its
+    glycogen, is added in every activated-sludge reactor.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant ``state`` belongs to.
+    model : CompiledModel
+        The plant-wide model, for its species index.
+    state : jax.Array, shape (n_states,)
+        The plant state to seed.
+
+    Returns
+    -------
+    jax.Array, shape (n_states,)
+        ``state`` with the seeds added.
+    """
     blocks = {r: plant.states_by_unit(state)[r] for r in plant.activated_sludge_reactors()}
     for r, block in blocks.items():
         for x, gly in GAOS.items():
@@ -109,6 +187,20 @@ def _seeded(plant, model, state):
 
 def run_plantwide(model=None, acetate_fraction=0.75, params=None):
     """Steady state and its stability check.
+
+    The steady state is found by pseudo-transient continuation, then both GAO
+    groups are seeded (``_seeded``) and the plant is run ``STABILITY_DAYS``.
+
+    Parameters
+    ----------
+    model : CompiledModel, optional
+        The plant-wide model; ``plantwide_model()`` if not given.
+    acetate_fraction : float, optional
+        Fraction of the influent VFA COD taken as acetate (see
+        ``plantwide_influent``).
+    params : jax.Array, shape (n_params,), optional
+        The plant's parameter vector; ``plant.default_parameters()`` if not
+        given.
 
     Returns
     -------
@@ -133,6 +225,7 @@ def run_plantwide(model=None, acetate_fraction=0.75, params=None):
     )
 
     def held(state, species):
+        """Return the mass of ``species`` in the activated-sludge reactors (concentration times volume)."""
         by_unit = plant.states_by_unit(state)
         return sum(
             float(by_unit[r][model.species_index[species]]) * plant.units[r].volume
@@ -147,7 +240,14 @@ def run_plantwide(model=None, acetate_fraction=0.75, params=None):
 
 
 def run_asm2d():
-    """ASM2d's A2O at its steady state (``a2o_influent``, ``a2o_warm_start``)."""
+    """ASM2d's A2O at its steady state (``a2o_influent``, ``a2o_warm_start``).
+
+    Returns
+    -------
+    dict
+        ``plant`` (the A2O with the ideal clarifier), ``model`` (ASM2d) and
+        ``steady`` (the steady-state result).
+    """
     model = aquakin.load_model("asm2d")
     plant = build_a2o(model, use_takacs=False)
     plant.add_influent("feed", a2o_influent(model))
@@ -156,12 +256,29 @@ def run_asm2d():
 
 
 def summary(result):
-    """End of the anaerobic zone (``SF``, VFA, phosphate), the aerobic zone's
-    PAOs, and the effluent phosphate, at the steady state."""
+    """Key concentrations of a plant at its steady state.
+
+    The end of the anaerobic zone (``SF``, VFA, phosphate), the aerobic zone's
+    PAOs, and the effluent phosphate.
+
+    Parameters
+    ----------
+    result : dict
+        The result of ``run_plantwide`` or ``run_asm2d``: ``plant``, ``model``
+        and ``steady``.
+
+    Returns
+    -------
+    dict of str to float
+        ``SF_anaerobic`` and ``VFA_anaerobic`` (g COD/m3), ``PO4_anaerobic``
+        (g P/m3), ``PAO`` (g COD/m3) and ``PO4_effluent`` (g P/m3). A species
+        the model lacks counts as zero.
+    """
     plant, model, state = result["plant"], result["model"], result["steady"].state
     by_unit = plant.states_by_unit(state)
 
     def at(unit, species):
+        """Return ``species`` in ``unit`` at the steady state, or 0 if the model lacks it."""
         return (
             float(by_unit[unit][model.species_index[species]])
             if species in model.species_index

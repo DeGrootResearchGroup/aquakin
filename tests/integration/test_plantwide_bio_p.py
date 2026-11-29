@@ -7,11 +7,17 @@ Checked against independent references:
   is clean;
 - the PAO's metabolic yields equal those of the shipped TU Delft model
   (``asm2d_tud``), which the PAO is built on: anaerobic PHA and glycogen per
-  acetate exactly, aerobic and anoxic growth on PHA to 1%;
+  acetate exactly, aerobic growth on PHA to 1%. The anoxic growth yield is
+  checked too, but it is a regression pin, not an independent check: the
+  anoxic ATP/NADH ratio was chosen to give it;
 - the GAO acetate uptake at pH 7 equals Zeng et al. (2003a, Eq. I), converted
   to g COD, the pH-dependent part included;
 - an anaerobic batch: the phosphate released per acetate is ``(1/4 + alpha)``
-  P-mol per C-mol, and its gradient in alpha's intercept is the closed form.
+  P-mol per C-mol, and its gradient in alpha's intercept is the closed form;
+- each PAO and GAO population, alone, never produces oxygen, nitrate or nitrite
+  nor consumes N2, at any storage state, here and in the nitrite level built on
+  it: storing glycogen or poly-P takes its electrons from PHA (Zeng et al.
+  2003a, Eq. 24-25), so it cannot outrun PHA oxidation.
 """
 
 from __future__ import annotations
@@ -24,8 +30,10 @@ import numpy as np
 import pytest
 
 import aquakin
+from tests.plantwide_states import conditions, state_vector
 
-MODEL = Path(__file__).parents[2] / "examples" / "plantwide" / "models" / "plantwide_bio_p.yaml"
+MODELS = Path(__file__).parents[2] / "examples" / "plantwide" / "models"
+MODEL = MODELS / "plantwide_bio_p.yaml"
 T20, PH = 293.15, 7.0
 
 
@@ -49,10 +57,13 @@ def test_pao_yields_equal_the_tu_delft_model(biop):
     tud = aquakin.load_model("asm2d_tud")
     p = dict(zip(tud.parameters, np.asarray(tud.default_parameters())))
     ana = _row(biop, "PAO_uptake_of_acetate")
-    assert -ana["XGLY_PAO"] == pytest.approx(1 - p["YSA_AN"] + 1, rel=1e-12)  # 0.5
+    # asm2d_tud's glycogen coefficient is 1 - YSA_AN (COD balance: acetate plus
+    # glycogen make the PHA).
+    assert ana["XGLY_PAO"] == pytest.approx(1 - p["YSA_AN"], rel=1e-12)  # -0.5
     assert ana["XPHA_PAO_AC"] == pytest.approx(p["YSA_AN"], rel=1e-12)
     aer = _row(biop, "PAO_aerobic_growth_on_PHA_AC")
     assert aer["XPAO"] == pytest.approx(1 / p["YPHA_O"], rel=1e-2)
+    # Regression pin: DELTA_ANOXIC in the generator is set to give this yield.
     anox = _row(biop, "PAO_anoxic_growth_on_PHA_AC")
     assert anox["XPAO"] == pytest.approx(1 / p["YPHA_NO"], rel=1e-2)
     # Nitrate reduced to N2, one for one in N.
@@ -174,3 +185,46 @@ def test_a_population_grows_at_the_same_rate_whatever_its_size(biop, pop, so2):
     full, small = rates(1.0), rates(1e-3)
     assert np.any(full[own] > 0.0)
     np.testing.assert_allclose(small[own], 1e-3 * full[own], rtol=1e-9, atol=0)
+
+
+# Each population's biomass, glycogen and acetate-derived PHA.
+STORES = {
+    "PAO": ("XPAO", "XGLY_PAO", "XPHA_PAO_AC"),
+    "GAOC": ("XGAOC", "XGLY_GAOC", "XPHA_GAOC_AC"),
+    "GAOA": ("XGAOA", "XGLY_GAOA", "XPHA_GAOA_AC"),
+}
+
+
+@pytest.fixture(scope="module", params=["plantwide_bio_p.yaml", "plantwide_nitrite.yaml"])
+def level(request):
+    return aquakin.load_model_from_file(MODELS / request.param)
+
+
+@pytest.mark.parametrize("population", sorted(STORES))
+@pytest.mark.parametrize("zone", ["aerobic", "anoxic"])
+def test_a_storing_population_never_makes_an_electron_acceptor(level, population, zone):
+    """One population (1000 g COD/m3) with nutrients in excess, over a grid of
+    stored PHA, glycogen and poly-P (C-mol per C-mol of biomass, from no store
+    to above the maximum): the net rate of every reaction together releases no
+    oxygen, nitrate or nitrite and takes up no N2. The tolerance is 1e-9 of the
+    population's maximum PHA oxidation, i.e. none."""
+    X, gly, pha = STORES[population]
+    c_per_cod = level.species_composition[X]["C"] / 12.0  # C-mol per g COD of biomass
+    S = np.asarray(level.compute_stoich(level.default_parameters()))
+    acceptors = [s for s in ("SO2", "SNO3", "SNO2") if s in level.species_index]
+    base = dict(SNH4=10.0, SPO4=10.0, SIC=60.0)
+    base.update(SO2=2.0) if zone == "aerobic" else base.update(SNO3=5.0, **({"SNO2": 1.0} if "SNO2" in acceptors else {}))
+    x_c = 1000.0 * c_per_cod
+    for f_pha in (0.0, 0.003, 0.1, 0.3):
+        for f_gly in (0.0, 0.02, 0.1, 0.3, 0.5):
+            for f_pp in (0.01, 0.3) if population == "PAO" else (0.0,):
+                state = dict(base, **{X: 1000.0, gly: f_gly * x_c * 32.0, pha: f_pha * x_c * 36.0})
+                if population == "PAO":
+                    state["XPP"] = f_pp * x_c * 31.0
+                dc = S.T @ np.asarray(level.rates(state_vector(level, state), level.default_parameters(), conditions(), 0))
+                where = (f_pha, f_gly, f_pp)
+                for s in acceptors:
+                    assert dc[level.species_index[s]] <= 1e-9, (s, where, float(dc[level.species_index[s]]))
+                if "SN2" in level.species_index:
+                    assert dc[level.species_index["SN2"]] >= -1e-9, ("SN2", where)
+

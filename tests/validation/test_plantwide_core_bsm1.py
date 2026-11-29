@@ -5,8 +5,8 @@ constant dry-weather influent carried into their species
 (``examples/plantwide/bsm1``). Checked:
 
 - with the processes the two models do not share switched off (the core's
-  fermentation and slower anaerobic decay; ASM2d's fermentation, with its
-  anaerobic hydrolysis factor set to the core's) and without ASM2d's
+  fermentation, slower anaerobic decay and first-order anaerobic hydrolysis;
+  ASM2d's fermentation) and without ASM2d's
   positivity limiter, the two plants' steady states are the same: the core is
   ASM2d at plant scale wherever their processes coincide. ASM2d's limiter
   (threshold 1e-3) alone moves its steady state by 0.2%: in the anoxic tanks
@@ -40,11 +40,9 @@ def comparison():
 
     core = aquakin.load_model_from_file(b.CORE)
     asm2d = dataclasses.replace(aquakin.load_model("asm2d"), positivity_threshold=None)
-    etafe = float(core.default_parameters()[core.param_index["etafe"]])
-
     def aligned(model):
         plant, _ = b.bsm1_plant(model)
-        return b.run(model, b.aligned_parameters(plant, model, etafe))
+        return b.run(model, b.aligned_parameters(plant, model))
 
     return dict(
         module=b,
@@ -70,7 +68,7 @@ def test_core_as_shipped_treats_bsm1_and_oxidizes_its_fermentation_products(comp
     """Effluent ammonium below 2 g N/m3 (nitrification); propionate and
     hydrogen below 0.05 g COD/m3 (without heterotroph growth on propionate,
     1.3 g/m3 of it left the plant). The core's effluent nitrate is higher than
-    ASM2d's (11.0 against 10.4 g N/m3), mostly because its fermentation in the
+    ASM2d's (11.2 against 10.4 g N/m3), mostly because its fermentation in the
     anoxic tanks turns some substrate into hydrogen, which is stripped rather
     than used for denitrification; it is compared to 1 g N/m3."""
     b = comparison["module"]
