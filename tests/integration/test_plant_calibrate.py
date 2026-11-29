@@ -342,6 +342,51 @@ def test_plant_free_ic_normalizer():
         _normalize_free_ic([123])
 
 
+def test_each_dataset_hands_the_forward_model_its_c0(decay_plant):
+    """The ``C0`` each dataset hands the forward model: its own ``y0`` in a
+    multi-batch fit; the base state whose free slot the fit overrides in a
+    free-IC fit (the plant's initial state, or the ``y0`` given); and, in a
+    plain fit, a placeholder the forward model does not read."""
+    from aquakin.plant.calibrate import PlantObservable, _resolve_plant_problem
+
+    net, plant = decay_plant
+    obs, t_obs = jnp.array([[0.5], [0.4]]), jnp.array([1.0, 2.0])
+    kwargs = dict(
+        observables=[PlantObservable("tank", ["A"])],
+        t_span=None,
+        params=None,
+        transforms=None,
+        use_priors=True,
+        priors=None,
+        loss="nll",
+        sigma=0.1,
+        ic_bounds=(1e-3, 1e4),
+        ic_prior_log_std=1.0,
+    )
+
+    def c0s(observations, times, **kw):
+        problem, _, use_c0 = _resolve_plant_problem(plant, observations, times, [PARAM],
+                                                    **kwargs, **kw)
+        return [np.asarray(c) for c in problem.C0_base], use_c0, problem
+
+    starts = [jnp.array([1.0, 0.0]), jnp.array([0.5, 0.5])]
+    C0, use_c0, _ = c0s([obs, obs], [t_obs, t_obs], free_ic=None, y0=starts)
+    assert use_c0
+    np.testing.assert_array_equal(np.stack(C0), np.stack(starts))
+
+    a = net.species_index["A"]
+    for y0, base in ((None, plant.initial_state()), (jnp.array([0.7, 0.3]), [0.7, 0.3])):
+        C0, use_c0, problem = c0s(obs, t_obs, free_ic=[("tank", "A")], y0=y0)
+        assert use_c0
+        np.testing.assert_array_equal(np.stack(C0), np.asarray([base]))
+        assert problem.free_ic == ["tank.A"]
+        assert np.asarray(problem.ic_species_idx).tolist() == [a]
+
+    C0, use_c0, _ = c0s(obs, t_obs, free_ic=None, y0=None)
+    assert not use_c0
+    np.testing.assert_array_equal(np.stack(C0), np.zeros((1, 1)))
+
+
 def test_plant_calibrate_free_ic_unknown_species(decay_plant):
     net, plant = decay_plant
     with pytest.raises(KeyError, match="Unknown free_ic species"):
