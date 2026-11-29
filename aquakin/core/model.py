@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.core.context import CompileContext
+from aquakin.core.context import CompileContext, resolve_param_key
 from aquakin.core.gases import ModelGases, compile_gases
 from aquakin.core.hints import did_you_mean
 from aquakin.core.nodes import (
@@ -1325,8 +1325,7 @@ def _resolve_theta_params(theta_refs, temperature, param_index, defaults, bounds
     corrected = {entry[0] for entry in temperature}
     out: dict[int, int] = {}
     for key, reaction, name, _tc in theta_refs:
-        candidates = ([f"{reaction}.{name}"] if reaction else []) + [name]
-        theta_key = next((c for c in candidates if c in param_index), None)
+        theta_key = resolve_param_key(name, reaction, param_index)
         if theta_key is None:
             hint = did_you_mean(name, list(param_index))
             raise ValueError(

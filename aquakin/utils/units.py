@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import NamedTuple
 
+from aquakin.core.context import resolve_param_key
 from aquakin.core.nodes import (
     AddNode,
     ArrheniusNode,
@@ -623,12 +624,10 @@ class _Ctx:
 
 
 def _param_dim(ctx: _Ctx, local_name: str) -> Dimension | None:
-    """Resolve a (local) parameter name to its declared dimension, trying the
-    reaction-local namespaced key first, then the model-level key."""
-    for key in (f"{ctx.reaction}.{local_name}", local_name):
-        if key in ctx.param_dim:
-            return ctx.param_dim[key]
-    return None
+    """Resolve a (local) parameter name to its declared dimension, through
+    :func:`~aquakin.core.context.resolve_param_key`."""
+    key = resolve_param_key(local_name, ctx.reaction, ctx.param_dim)
+    return None if key is None else ctx.param_dim[key]
 
 
 def _additive_terms(node: ASTNode):

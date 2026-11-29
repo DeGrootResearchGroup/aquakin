@@ -35,6 +35,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.context import resolve_param_key
 from aquakin.core.nodes import (
     ASTNode,
     ConditionNode,
@@ -176,17 +177,11 @@ def refresh_kernels() -> None:
 
 
 def _resolve_param(name: str, reaction_name: str, param_index: dict[str, int]) -> int:
-    """Resolve a (possibly reaction-local) parameter name to its flat index.
-
-    Mirrors :meth:`ParamNode.compile`: reaction-local (``<reaction>.<name>``)
-    first, then model-level.
-    """
-    if reaction_name:
-        local = f"{reaction_name}.{name}"
-        if local in param_index:
-            return param_index[local]
-    if name in param_index:
-        return param_index[name]
+    """Resolve a (possibly reaction-local) parameter name to its flat index,
+    through :func:`~aquakin.core.context.resolve_param_key`."""
+    key = resolve_param_key(name, reaction_name, param_index)
+    if key is not None:
+        return param_index[key]
     raise KeyError(
         f"Parameter '{name}' (reaction '{reaction_name}') not found in the "
         f"parameter index while building the vectorized rate kernel."

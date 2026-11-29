@@ -45,8 +45,6 @@ MODULE_ALLOWANCE = 25
 # A file may grow to its entry plus the allowance for its kind. Lower an entry
 # to the file's new length when it shrinks (see the module docstring).
 RECORDED_LINES = {
-    # Rule files over RULE_BUDGET, still narrative from being split out verbatim.
-    ".claude/rules/core.md": 298,
     # The modules the Engineering Standards name as not to grow.
     "aquakin/plant/plant.py": 2855,
     "aquakin_ui/app.py": 570,

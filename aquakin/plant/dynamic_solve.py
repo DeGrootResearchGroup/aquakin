@@ -467,7 +467,7 @@ def _validate_solve_args(self, *, events, event, integrator, forward_fast, gradi
     # to pin the jax_adjoint path.
     if gradient == "auto" and integrator.dtmax is not None:
         raise ValueError(
-            "diff=DifferentiationConfig(method='stable') forms its own discrete "
+            f"{STABLE_REVERSE_DIFF} forms its own discrete "
             "adjoint and controls its own steps; do not also pass "
             "integrator=IntegratorConfig(dtmax=...) (the stable method is "
             "cap-free). Use method='through_solve' if you need the dtmax cap."
