@@ -69,7 +69,7 @@ from aquakin.integrate._common import (
     validate_t_eval,
 )
 from aquakin.integrate._config import SolverSettings
-from aquakin.integrate._solver import check_solve_result
+from aquakin.integrate._solver import check_solve_result, warn_if_dtmax_not_rescaled
 from aquakin.integrate.finite_volume import diffusive_flux, divergence
 from aquakin.integrate.steady import solve_steady_state
 
@@ -100,6 +100,20 @@ class BiofilmSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSoluti
         ``(n_layers,)`` (metres). Bulk has no depth and is omitted.
     model : CompiledModel
         The model that produced this solution.
+    converged : bool or None
+        From :meth:`BiofilmReactor.steady_state`: ``True`` if the scaled
+        residual fell to ``rtol`` within ``newton_steps`` iterations. A
+        ``False`` result is the last iterate, not a steady profile. ``None``
+        for a time integration.
+    iterations : int or None
+        From :meth:`BiofilmReactor.steady_state`: the iteration count.
+        ``None`` for a time integration.
+    residual : float or None
+        From :meth:`BiofilmReactor.steady_state`: the final scaled residual
+        ``max_i |f_i| / max(|y_i|, 1)``. ``None`` for a time integration.
+        Under an outer ``jit`` / ``grad`` trace, ``converged``, ``iterations``
+        and ``residual`` are traced values, as for
+        :meth:`aquakin.Plant.steady_state`.
     """
 
     t: jnp.ndarray
@@ -107,6 +121,9 @@ class BiofilmSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSoluti
     profile: jnp.ndarray
     depth: jnp.ndarray
     model: CompiledModel
+    converged: bool | None = None
+    iterations: int | None = None
+    residual: float | None = None
 
     def profile_named(self, species: str) -> jnp.ndarray:
         """Depth profile of one species over time, shape ``(n_t, n_compartments)``."""
@@ -596,7 +613,8 @@ class BiofilmReactor(GradientCheckMixin):
         time_unit : str, optional
             The time unit ``t_span`` / ``t_eval`` are in (``"s"``/``"min"``/
             ``"h"``/``"d"``); see :meth:`BatchReactor.solve`. Default ``None``
-            uses the model's native unit.
+            uses the model's native unit. ``dtmax`` stays in the native unit,
+            and a ``UserWarning`` says so when both are set.
 
         Returns
         -------
@@ -612,6 +630,7 @@ class BiofilmReactor(GradientCheckMixin):
         t_span, t_eval, _time_factor = to_native_time(
             self.model.time_unit, time_unit, t_span, t_eval
         )
+        warn_if_dtmax_not_rescaled(self.dtmax, self.model.time_unit, time_unit, _time_factor)
         t0, t1 = require_increasing_t_span(t_span)
         active = conditions if conditions is not None else self.conditions
         condition_arrays = active.fields
@@ -966,7 +985,10 @@ class BiofilmReactor(GradientCheckMixin):
         Returns
         -------
         BiofilmSolution
-            With ``t = [inf]`` and a single time slice holding the steady profile.
+            With ``t = [inf]``, a single time slice holding the steady profile,
+            and the iteration's ``converged``, ``iterations`` and ``residual``.
+            A result with ``converged=False`` is the last iterate, not a
+            steady profile.
 
         Notes
         -----
@@ -1014,10 +1036,18 @@ class BiofilmReactor(GradientCheckMixin):
             nonneg=True,
         )
         y_star = sol.state.reshape(n_comp, n)
+        converged, iterations, residual = sol.converged, sol.iterations, sol.residual
+        try:
+            converged, iterations, residual = bool(converged), int(iterations), float(residual)
+        except jax.errors.ConcretizationTypeError:
+            pass  # under an outer jit/grad trace the diagnostics stay traced values
         return BiofilmSolution(
             t=jnp.asarray([jnp.inf]),
             C=y_star[0][None, :],
             profile=y_star[None, :, :],
             depth=self._depth,
             model=self.model,
+            converged=converged,
+            iterations=iterations,
+            residual=residual,
         )

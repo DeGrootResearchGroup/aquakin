@@ -8,6 +8,7 @@ Not part of the public API; ``aquakin.integrate._common`` re-exports every name.
 from __future__ import annotations
 
 import contextlib
+import warnings
 from collections.abc import Callable, Mapping
 
 import diffrax
@@ -291,6 +292,45 @@ def to_native_time(model_time_unit, requested_unit, t_span, t_eval):
     if t_eval is not None:
         t_eval = jnp.asarray(t_eval) * factor
     return t_span, t_eval, factor
+
+
+def warn_if_dtmax_not_rescaled(dtmax, native_unit, requested_unit, factor) -> None:
+    """Warn that ``dtmax`` stays in native time when ``time_unit`` rescales the times.
+
+    A solve's ``time_unit=`` converts ``t_span`` / ``t_eval`` into the native
+    (rate-constant) unit, but ``dtmax`` caps the integrator's own step, so it is
+    always native. A caller who wrote both in the requested unit would get a
+    cap off by the unit ratio. Every ``solve`` that takes ``time_unit`` calls
+    this, so they flag it alike.
+
+    Parameters
+    ----------
+    dtmax : float or None
+        The step cap, in native time; ``None`` means uncapped (nothing to flag).
+    native_unit : str or None
+        The model's (or plant's) native time unit.
+    requested_unit : str or None
+        The ``time_unit`` the solve was given.
+    factor : float
+        The :func:`native_time_factor` from ``requested_unit`` to native time;
+        ``1.0`` means no rescaling (nothing to flag).
+
+    Warns
+    -----
+    UserWarning
+        If ``dtmax`` is set and ``factor`` is not ``1.0``. It points at the
+        caller of the ``solve`` that called this.
+    """
+    if factor == 1.0 or dtmax is None:
+        return
+    warnings.warn(
+        f"dtmax={dtmax} is in the native time unit ('{native_unit}'), but "
+        f"solve(time_unit='{requested_unit}') rescales t_span/t_eval; dtmax is NOT "
+        f"rescaled. Express dtmax in native units (multiply your intended cap by "
+        f"{factor:g}).",
+        UserWarning,
+        stacklevel=3,
+    )
 
 
 def resolve_state_atol(model, atol):

@@ -393,6 +393,52 @@ def test_steady_state_can_stall_silently(net, cond):
     assert float(jnp.max(jnp.abs(advanced - stalled))) > 0.1
 
 
+def test_steady_state_reports_whether_it_converged(net, cond):
+    """As ``Plant.steady_state`` does, the result says whether the PTC
+    iteration reached ``rtol``, with its iteration count and final scaled
+    residual, so the stalled result above is distinguishable from a steady one."""
+    r = _fed_reactor(net, cond)
+    p = net.default_parameters()
+    n_comp = r.n_layers + 1
+
+    stalled = r.steady_state(
+        jnp.full((n_comp, net.n_species), 0.01), p, warmup=0.0, newton_steps=1
+    )
+    assert stalled.converged is False
+    assert stalled.iterations == 1
+    assert stalled.residual > 1e-9
+
+    steady = r.steady_state(jnp.full((n_comp, net.n_species), 0.5), p, warmup=5.0, rtol=1e-9)
+    assert steady.converged is True
+    assert 1 <= steady.iterations < 200
+    assert steady.residual <= 1e-9
+
+
+def test_steady_state_convergence_flag_is_a_traced_value_under_jit(net, cond):
+    """Under an outer ``jit`` the diagnostics cannot be read as Python values;
+    they come back traced, and agree with the eager result."""
+    r = _fed_reactor(net, cond)
+    p = net.default_parameters()
+    seed = jnp.full((r.n_layers + 1, net.n_species), 0.01)
+
+    def run(params):
+        sol = r.steady_state(seed, params, warmup=0.0, newton_steps=1)
+        return sol.converged, sol.iterations, sol.residual
+
+    converged, iterations, residual = jax.jit(run)(p)
+    eager = r.steady_state(seed, p, warmup=0.0, newton_steps=1)
+    assert not bool(converged) and int(iterations) == 1
+    assert float(residual) == pytest.approx(eager.residual, rel=1e-12)
+
+
+def test_a_solve_result_carries_no_convergence_verdict(net, cond):
+    """The steady-state diagnostics belong to ``steady_state``; a time
+    integration leaves them unset rather than claiming a verdict."""
+    r = _fed_reactor(net, cond)
+    sol = r.solve(jnp.full((r.n_layers + 1, net.n_species), 0.5), t_span=(0.0, 0.1))
+    assert sol.converged is None and sol.iterations is None and sol.residual is None
+
+
 def test_64bit_precision_enabled():
     import jax
     assert jax.config.x64_enabled
