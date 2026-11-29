@@ -21,14 +21,14 @@ temperature:
 | tank 5 (g/m3) | NH4-N | NO2-N | NO3-N | O2 | nitrifiers |
 |---|---|---|---|---|---|
 | BSM1 benchmark (ASM1), 15 C | 1.73 | - | 10.42 | 0.49 | 149.8 |
-| core, 15 C | 3.79 | - | 10.91 | 0.39 | 125.6 |
-| nitrite level, 15 C | 13.45 | 0.24 | 5.83 | 0.71 | 62.8 AOB + 26.0 NOB |
-| core, 20 C | 1.07 | - | 11.22 | 0.35 | 107.9 |
-| nitrite level, 20 C | 1.44 | 0.07 | 12.15 | 0.27 | 87.0 AOB + 39.3 NOB |
+| core, 15 C | 5.01 | - | 11.90 | 0.34 | 131.1 |
+| nitrite level, 15 C | 15.91 | 0.28 | 5.93 | 0.69 | 63.8 AOB + 26.2 NOB |
+| core, 20 C | 1.54 | - | 12.25 | 0.27 | 114.1 |
+| nitrite level, 20 C | 2.41 | 0.09 | 12.97 | 0.23 | 91.5 AOB + 41.1 NOB |
 
 The core's autotrophs are ASM2d's (growth 1.0 1/d and decay 0.15 1/d at
 20 C, 0.59 and 0.087 at 15 C), against BSM1's ASM1 values at 15 C (0.5 and
-0.05); its tank 5 also holds less oxygen (0.39 against 0.49).
+0.05); its tank 5 also holds less oxygen (0.34 against 0.49).
 
 The nitrite level keeps its NOB and holds nitrite below 0.3 g N/m3, as plants
 at low DO do. Its nitrifiers decay at measured rates (AOB 0.17 1/d at 20 C,
@@ -42,11 +42,11 @@ ASM1's low decay rate.
 
 | | NH4-N | NO3-N | XH | XS | propionate | H2 |
 |---|---|---|---|---|---|---|
-| core, aligned | 1.114 | 10.351 | 1957.6 | 63.36 | 0 | 0 |
-| ASM2d, aligned, without its positivity limiter | 1.114 | 10.351 | 1957.6 | 63.36 | - | - |
-| ASM2d, aligned, with its limiter | 1.112 | 10.362 | 1957.6 | 63.35 | - | - |
-| core, as shipped | 1.066 | 11.216 | 1978.8 | 61.96 | 0.007 | 0.012 |
-| ASM2d, as shipped | 1.119 | 10.425 | 1957.4 | 63.35 | - | - |
+| core, aligned | 1.611 | 11.424 | 1958.9 | 64.54 | 0 | 0 |
+| ASM2d, aligned, without its positivity limiter | 1.611 | 11.424 | 1958.9 | 64.54 | - | - |
+| ASM2d, aligned, with its limiter | 1.607 | 11.435 | 1958.9 | 64.53 | - | - |
+| core, as shipped | 1.540 | 12.247 | 1978.0 | 63.26 | 0.007 | 0.013 |
+| ASM2d, as shipped | 1.618 | 11.488 | 1958.6 | 64.53 | - | - |
 
 *Aligned* switches off the processes the models do not share: the core's
 fermentation, slower anaerobic decay and first-order hydrolysis without oxygen
@@ -68,7 +68,7 @@ as AOB and NOB in the ratio of their yields and phosphate at a non-limiting
 10 g P/m3 (BSM1's influent has none). Its results at 15 and 20 C are in the
 benchmark table above. The NOB's oxygen half-saturation decides whether nitrite
 accumulates: with Hiatt & Grady's (2008) 1.2 g O2/m3 the NOB wash out at 15 C
-and nitrite reaches 3.2 g N/m3 at 20 C; with the apparent floc value measured on
+and nitrite reaches 6.2 g N/m3 at 20 C; with the apparent floc value measured on
 activated sludge, 0.23 (Daebel et al. 2007), they persist. From the steady state
 the plant's N, P and COD balances close over 10 days, the stripped N2 and the
 oxygen taken up counted (`tests/validation/test_plantwide_nitrite_bsm1.py`).

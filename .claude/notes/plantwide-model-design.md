@@ -750,7 +750,8 @@ minus decay follow Kaelin: AOB 1.104 (6% worst error), NOB 1.075 (0.6%);
 NOB outgrow AOB below about 19 C. The earlier choices, AOB 1.072 (WERF) and
 NOB 1.11 (Mehrani et al. 2021), had the order reversed. On BSM1 at 15 C the
 fitted pair left 17.4 g N/m3 of ammonium (Hunik's pair 14.3; AOB 1.072,
-7.84); after decisions 21-26 it leaves 13.45 (`examples/plantwide/bsm1`).
+7.84); after decisions 21-26 and the influent's XI nitrogen it leaves 15.91
+(`examples/plantwide/bsm1`).
 
 **SHARON (Hellinga et al. 1998).** Lab CSTR without sludge retention, 35 C,
 1.5 d residence, 80 min aerobic / 40 min anoxic with methanol; centrate with
@@ -815,10 +816,11 @@ check is clean. Checked (`tests/integration/test_plantwide_nitrite.py`,
 - the AOB and NOB rates equal the forms above written out by hand, at 20 C /
   pH 7 and 15 C / pH 7.8; anammox equals Hao et al.'s at 30 and 20 C;
 - anammox: 1.32 NO2 and 0.26 NO3 per NH4, N2 1.02 (Strous);
-- on BSM1, tank 5 (g N/m3): at 20 C ammonium 1.44, nitrite 0.07, nitrate
-  12.15; at 15 C 13.45, 0.24 and 5.83; 26.6% of the influent N leaves as N2
-  at 20 C (after decisions 21-26). The heterotroph nitrite half-saturation 0.05 (Latimer et al. 2009;
-  ASMN's 0.2 left 13.21 nitrate at 20 C and 0.61 nitrite in anoxic tank 2). With ASMN's NOB oxygen half-saturation (1.2) instead, nitrite 3.23 (5.40 before decisions 21-26) at
+- on BSM1, tank 5 (g N/m3): at 20 C ammonium 2.41, nitrite 0.09, nitrate
+  12.97; at 15 C 15.91, 0.28 and 5.93 (after decisions 21-26 and the
+  influent's XI nitrogen, 2026-11-29; before it, 1.44, 0.07 and 12.15 at
+  20 C). The heterotroph nitrite half-saturation 0.05 (Latimer et al. 2009;
+  ASMN's 0.2 left 13.21 nitrate at 20 C and 0.61 nitrite in anoxic tank 2). With ASMN's NOB oxygen half-saturation (1.2) instead, nitrite 6.22 (5.40 before decisions 21-26, 3.23 before the influent's XI nitrogen) at
   20 C and NOB washout at 15 C. The published BSM1 steady state (ASM1, 15 C)
   is 1.73 ammonium and 10.42 nitrate; it is ASM1's output with agreed
   parameters, a reference between models, not data, and its nitrifier decay
