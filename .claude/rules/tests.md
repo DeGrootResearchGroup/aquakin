@@ -42,6 +42,14 @@ hides the gap from the coverage number.
 - **Do not weaken, skip, `xfail` or delete a failing test to get green.** An
   `xfail` is only for a documented open defect, is `strict=True`, and names the
   defect. A `skip` needs a condition that is actually about the environment.
+  The `test integrity` CI job (`scripts/check_test_integrity.py`; run it locally
+  before pushing) refuses a removed test, fewer checks in a test, an added
+  `skip` / `xfail`, a loosened tolerance or a raised `RECORDED` entry; only the
+  owner may approve one, with the `test-weakening-approved` label.
+- **A repository-wide count check is a ratchet built on `tests/ratchet.py`**
+  (`ratchet_problems`): record today's debt per file, fail on a new one and on
+  a stale entry. A script under `scripts/` is tested by loading it with
+  `tests/script_repo.py` (`load_script`, and `Repo` for one that reads git).
 - **Errors are tested by message**: `pytest.raises(SomeError, match="...")` with
   the specific exception class and a fragment of the message that identifies the
   branch. Never `pytest.raises(Exception)`, and not a bare
@@ -185,7 +193,7 @@ with `# pragma: no cover` or a test that only executes the line.
 
 | Change | Test |
 |---|---|
-| bug fix | a regression test that fails on the old code |
+| bug fix | a regression test that fails on the old code (the `bug fix test` CI job runs it on the old code when the PR adds a `.fixed.md` fragment) |
 | new public function or option | a value test of the behaviour, each error branch by message, an AD test if it is differentiated |
 | new AST node / rate function | `tests/unit/test_nodes.py` (value, gradient at the edge of the domain), parser round trip, kernel-vs-scalar equality in `test_vector_kernel.py` |
 | new plant unit | mass balance across the unit, steady state against a hand calculation, spec round trip, catalogue entry |

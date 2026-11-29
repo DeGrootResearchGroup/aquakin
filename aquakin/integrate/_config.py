@@ -421,7 +421,7 @@ class Reactor(Protocol):
     factormax: float | None
     solver: diffrax.AbstractSolver | None
 
-    def solve(self, C0, params=None, *args, **kwargs):  # pragma: no cover
+    def solve(self, C0, params=None, *args, **kwargs):  # pragma: no cover - a Protocol signature
         ...
 
 

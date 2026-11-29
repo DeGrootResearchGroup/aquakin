@@ -259,7 +259,7 @@ class _Parser(PrecedenceParser):
             elif tok.kind == "IDENT":
                 self._eat("IDENT")
                 parts.append(tok.value)
-            else:  # pragma: no cover
+            else:  # pragma: no cover - the loop condition admits only the kinds above
                 break
             prev_end = tok.pos + len(tok.value)
         return "".join(parts)
