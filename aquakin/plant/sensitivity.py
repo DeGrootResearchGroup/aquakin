@@ -80,9 +80,8 @@ def _params_and_wrt(plant, params, wrt):
     wrt_idx : list of int
         The flat index of each selected parameter.
     """
-    params = plant.default_parameters() if params is None else jnp.asarray(params)
-    n_given = int(params.shape[0])
-    params_full = plant._coerce_params(params)
+    params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
+    n_given = int(params_full.shape[0] if params is None else jnp.shape(params)[0])
     if wrt is None:
         return params_full, list(range(n_given))
     return params_full, [plant.parameter_index(w) if isinstance(w, str) else int(w) for w in wrt]

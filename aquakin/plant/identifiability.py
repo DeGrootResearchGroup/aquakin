@@ -464,9 +464,9 @@ class _PlantDesign:
         self.free_idx = jnp.asarray([self.ns.param_index[n] for n in free_params], dtype=int)
         # A kinetic-only vector is padded with the flow setpoints' defaults, as
         # every plant solve pads it, so a free setpoint indexes its value.
-        p0 = self.plants[0].default_parameters() if params is None else jnp.asarray(params)
-        self.n_given = int(p0.shape[0])
-        self.p0 = self.plants[0]._coerce_params(p0)
+        plant0 = self.plants[0]
+        self.p0 = plant0.default_parameters() if params is None else plant0._coerce_params(params)
+        self.n_given = int(self.p0.shape[0] if params is None else jnp.shape(params)[0])
         self.active_priors = _information_priors(self.ns, free_params, priors, use_priors)
 
         self.runs = []
