@@ -6,12 +6,15 @@ so these check the transport operator (conservation, the well-mixed limit, and
 diffusion limitation) and that gradients flow through the layered solve.
 """
 
+import warnings
+
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
 import aquakin
+from tests.finite_difference import central_fd
 
 # Slow module: stiff biofilm diffusion-reaction solves. Excluded from the fast
 # PR gate; runs in the merge-to-main suite (see the ``slow`` marker).
@@ -321,7 +324,8 @@ def test_solution_shapes_and_named_accessors(net, cond):
 
 
 def test_grad_flows_through_layered_solve(net, cond):
-    # jax.grad must flow through the diffusion-reaction solve without NaNs.
+    # jax.grad through the diffusion-reaction solve matches a central
+    # finite difference of the same loss.
     r = _reactor(net, cond)
     ki = net.param_index["A_to_B.k"]
     n_comp = r.n_layers + 1
@@ -335,6 +339,8 @@ def test_grad_flows_through_layered_solve(net, cond):
     assert np.isfinite(float(g))
     # more decay with larger k -> final bulk A decreases
     assert float(g) < 0.0
+    fd = central_fd(lambda k: final_bulk_A(k[0]), jnp.asarray([0.1]), 0)
+    assert float(g) == pytest.approx(fd, rel=1e-4)
 
 
 # --- steady_state() root-find ------------------------------------------------
@@ -350,7 +356,8 @@ def _fed_reactor(net, cond, **kw):
 def test_steady_state_converges_to_a_fixed_point(net, cond):
     """steady_state finds y* with RHS(y*) = 0: a short forward solve started from
     the returned profile does not move it. The bulk sits at its feed-driven
-    value, and the gradient flows through the implicit-function-theorem adjoint."""
+    value, and the gradient through the implicit-function-theorem adjoint
+    matches a central finite difference."""
     r = _fed_reactor(net, cond)
     p = net.default_parameters()
     n_comp = r.n_layers + 1
@@ -366,31 +373,90 @@ def test_steady_state_converges_to_a_fixed_point(net, cond):
 
     # Differentiable w.r.t. a rate constant via the implicit-function-theorem
     # adjoint of the pseudo-transient steady state.
+    # The loss is the A profile alone: A -> B conserves A + B, which the feed
+    # fixes in every compartment, so the whole-profile sum does not depend on k
+    # and its gradient is 0 whatever the adjoint does.
     def loss(k):
         pk = p.at[net.param_index["A_to_B.k"]].set(k)
-        return jnp.sum(r.steady_state(C0, pk, warmup=5.0).profile[-1])
+        return jnp.sum(r.steady_state(C0, pk, warmup=5.0).profile[-1][:, net.species_index["A"]])
 
-    g = jax.grad(loss)(float(p[net.param_index["A_to_B.k"]]))
+    k0 = float(p[net.param_index["A_to_B.k"]])
+    g = jax.grad(loss)(k0)
     assert np.isfinite(float(g))
+    assert float(g) < 0.0  # faster decay leaves less A at steady state
+    # The difference quotient converges (to 1e-9 over steps 1e-5..1e-3) to
+    # within ~1e-6 of the IFT gradient, the root tolerance of the steady state.
+    fd = central_fd(lambda k: loss(k[0]), jnp.asarray([k0]), 0)
+    assert float(g) == pytest.approx(fd, rel=1e-4)
 
 
-def test_steady_state_can_stall_silently(net, cond):
-    """The documented failure mode: the solver returns a profile without raising,
-    so when it is not given enough iterations (or a good seed) the result is a
-    NON-steady profile. Here a 1-iteration solve from a far seed does not reach
-    the fixed point, and the returned profile is demonstrably not steady --
-    advancing it moves it substantially. Callers must therefore verify
-    convergence (or, for a genuinely slow/stiff maturation, integrate forward
-    instead)."""
+def test_a_stalled_steady_state_warns_and_is_not_steady(net, cond):
+    """The failure mode: given too few iterations (or a poor seed) the solver
+    returns the last iterate rather than raising. Here a 1-iteration solve from a
+    far seed does not reach the fixed point: it warns, and the returned profile
+    is demonstrably not steady -- advancing it moves it substantially."""
     r = _fed_reactor(net, cond)
     p = net.default_parameters()
     n_comp = r.n_layers + 1
     far_seed = jnp.full((n_comp, net.n_species), 0.01)   # far from the fed state
 
-    stalled = r.steady_state(far_seed, p, warmup=0.0, newton_steps=1).profile[-1]
+    with pytest.warns(RuntimeWarning, match=r"did not converge: 1 iterations"):
+        stalled = r.steady_state(far_seed, p, warmup=0.0, newton_steps=1).profile[-1]
     advanced = r.solve(stalled, params=p, t_span=(0.0, 0.5)).profile[-1]
     # NOT a fixed point: the under-iterated result still evolves a lot.
     assert float(jnp.max(jnp.abs(advanced - stalled))) > 0.1
+
+
+def test_steady_state_reports_whether_it_converged(net, cond):
+    """As ``Plant.steady_state`` does, the result says whether the PTC
+    iteration reached ``rtol``, with its iteration count and final scaled
+    residual, so the stalled result above is distinguishable from a steady one."""
+    r = _fed_reactor(net, cond)
+    p = net.default_parameters()
+    n_comp = r.n_layers + 1
+
+    with pytest.warns(RuntimeWarning, match=r"did not converge"):
+        stalled = r.steady_state(
+            jnp.full((n_comp, net.n_species), 0.01), p, warmup=0.0, newton_steps=1
+        )
+    assert stalled.converged is False
+    assert stalled.iterations == 1
+    assert stalled.residual > 1e-9
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)  # a converged run does not warn
+        steady = r.steady_state(jnp.full((n_comp, net.n_species), 0.5), p, warmup=5.0, rtol=1e-9)
+    assert steady.converged is True
+    assert 1 <= steady.iterations < 200
+    assert steady.residual <= 1e-9
+
+
+def test_steady_state_convergence_flag_is_a_traced_value_under_jit(net, cond):
+    """Under an outer ``jit`` the diagnostics cannot be read as Python values;
+    they come back traced, and agree with the eager result."""
+    r = _fed_reactor(net, cond)
+    p = net.default_parameters()
+    seed = jnp.full((r.n_layers + 1, net.n_species), 0.01)
+
+    def run(params):
+        sol = r.steady_state(seed, params, warmup=0.0, newton_steps=1)
+        return sol.converged, sol.iterations, sol.residual
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)  # no warning from a traced run
+        converged, iterations, residual = jax.jit(run)(p)
+    with pytest.warns(RuntimeWarning, match=r"did not converge"):
+        eager = r.steady_state(seed, p, warmup=0.0, newton_steps=1)
+    assert not bool(converged) and int(iterations) == 1
+    assert float(residual) == pytest.approx(eager.residual, rel=1e-12)
+
+
+def test_a_solve_result_carries_no_convergence_verdict(net, cond):
+    """The steady-state diagnostics belong to ``steady_state``; a time
+    integration leaves them unset rather than claiming a verdict."""
+    r = _fed_reactor(net, cond)
+    sol = r.solve(jnp.full((r.n_layers + 1, net.n_species), 0.5), t_span=(0.0, 0.1))
+    assert sol.converged is None and sol.iterations is None and sol.residual is None
 
 
 def test_64bit_precision_enabled():

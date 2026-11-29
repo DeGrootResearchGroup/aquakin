@@ -31,7 +31,7 @@ from aquakin.integrate._common import (
     to_native_time,
 )
 from aquakin.integrate._config import FORWARD_THROUGH_SOLVE_DIFF, STABLE_REVERSE_DIFF
-from aquakin.integrate._solver import check_solve_result
+from aquakin.integrate._solver import check_solve_result, warn_if_dtmax_not_rescaled
 from aquakin.integrate.discrete_adjoint import esdirk_adjoint_solve
 from aquakin.integrate.events import (
     Event,
@@ -180,7 +180,8 @@ def solve(
         The unit ``t_span`` / ``t_eval`` are in (``"s"``/``"min"``/``"h"``/
         ``"d"``). Default ``None`` uses the plant's native time unit. When
         given, the input times are converted to the native unit for the solve
-        and ``solution.t`` is reported back in ``time_unit``.
+        and ``solution.t`` is reported back in ``time_unit``. ``dtmax`` stays in
+        the native unit, and a ``UserWarning`` says so when both are set.
     event : diffrax.Event, optional
         The low-level single terminating event (used internally by
         :meth:`run_to_steady_state`); pins the forward ``jax_adjoint`` path.
@@ -250,6 +251,7 @@ def solve(
     # Convert t_span / t_eval from a caller-supplied time_unit into the
     # plant's native (rate-constant) unit; _time_factor scales back on output.
     t_span, t_eval, _time_factor = to_native_time(self.time_unit, time_unit, t_span, t_eval)
+    warn_if_dtmax_not_rescaled(dtmax, self.time_unit, time_unit, _time_factor)
     t0, t1 = float(t_span[0]), float(t_span[1])
     if not (t1 > t0):
         raise ValueError(f"t_span end must exceed start; got ({t0}, {t1}).")

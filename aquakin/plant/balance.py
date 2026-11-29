@@ -54,6 +54,7 @@ from aquakin.plant.units import (
     ComponentInventoryUnit,
     GasExportUnit,
     LiquidVolumeUnit,
+    ReagentDosingUnit,
 )
 from aquakin.utils.composition import canonical_content
 
@@ -283,11 +284,10 @@ def _dosing_inflow(plant, solution, t, comps, content_by_model, params):
     """
     inflow = dict.fromkeys(comps, 0.0)
     for uname, u in plant.units.items():
-        comp_vec = getattr(getattr(u, "reagent", None), "composition", None)
-        if comp_vec is None:
+        if not isinstance(u, ReagentDosingUnit):
             continue
         cvec = content_by_model[u.model.name]
-        comp_vec = np.asarray(comp_vec)
+        comp_vec = np.asarray(u.reagent.composition)
         if u.flow is not None:
             Q_dose = np.full(len(t), float(u.flow))
         else:
@@ -412,9 +412,8 @@ def mass_balance(
 ) -> MassBalance:
     """Results-level mass-balance closure for a solved plant. See
     :meth:`aquakin.plant.Plant.mass_balance`."""
-    import jax.numpy as jnp
 
-    params = plant.default_parameters() if params is None else jnp.asarray(params)
+    params = plant.default_parameters() if params is None else plant._coerce_params(params)
     plant._build_state_layout()
     plant._build_parameter_layout()
     # The window is reported in the solution's own unit (``solution.t``), but the

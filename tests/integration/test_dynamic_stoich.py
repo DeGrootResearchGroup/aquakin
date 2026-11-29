@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from tests.finite_difference import central_fd
 
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "dynamic_stoich_model.yaml"
 
@@ -78,7 +79,7 @@ def test_dCdt_uses_dynamic_stoich(model):
 
 
 def test_ad_grad_through_stoich_only_param(model):
-    """jax.grad through solve w.r.t. Y must be finite and non-zero.
+    """jax.grad through solve w.r.t. Y matches a central finite difference.
 
     Y appears only in stoichiometry, so this is the new code path: the
     gradient flows through compute_stoich rather than through rates.
@@ -96,6 +97,9 @@ def test_ad_grad_through_stoich_only_param(model):
     # Increasing Y reduces substrate consumption per unit X formation, so
     # the final S increases -> dS/dY > 0.
     assert float(g[Y_idx]) > 0.0
+    assert float(g[Y_idx]) == pytest.approx(
+        central_fd(loss, model.default_parameters(), Y_idx), rel=1e-4
+    )
 
 
 def test_static_path_unaffected():

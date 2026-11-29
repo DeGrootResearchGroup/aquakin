@@ -17,6 +17,7 @@ from aquakin.core.vector_kernel import (
     UnsupportedNode,
     build_vectorized_rates,
 )
+from tests.finite_difference import central_fd
 
 # Models spanning the node set: inline-division Monods (asm1), pH-switch /
 # pH-inhibit / safe_div / max (adm1), Arrhenius / state-derived pH (wats),
@@ -133,7 +134,8 @@ def test_kernel_jacobian_is_finite_and_matches_scalar(name):
 
 
 def test_grad_flows_through_kernel():
-    """jax.grad flows through a kernel-backed batch solve and is finite."""
+    """jax.grad through a kernel-backed batch solve matches a central finite
+    difference of the same loss, for a rate parameter and a yield."""
     net = aquakin.load_model("asm1")
     reactor = aquakin.BatchReactor(
         net, net.default_conditions(),
@@ -148,6 +150,9 @@ def test_grad_flows_through_kernel():
 
     g = jax.grad(loss)(p)
     assert bool(jnp.all(jnp.isfinite(g)))
+    for name in ("muH", "Y_H"):
+        i = net.param_index[name]
+        assert float(g[i]) == pytest.approx(central_fd(loss, p, i), rel=1e-4), name
 
 
 def test_kernel_matches_scalar_gradient():
@@ -324,5 +329,17 @@ def test_math_functions_parameter_gradient_is_finite_at_depletion():
     def total(p):
         return jnp.sum(net.rates(C, p, ca, 0))
 
-    g = jax.grad(total)(net.default_parameters())
+    p = net.default_parameters()
+    g = jax.grad(total)(p)
     assert jnp.all(jnp.isfinite(g))
+    # The singularity is in the state, not the parameters, so a central
+    # difference in each parameter is a valid reference here; an exactly-zero
+    # component must come out as 0. ``C_ref = 1`` puts ``log_driver`` on its
+    # ``max(0, log(...))`` kink, where AD takes the mean of the one-sided slopes
+    # (-k_l / 2) and the central difference reaches it only at O(h): 5e-5
+    # relative at the step of 1e-4, hence rtol=1e-4.
+    fd = np.array([central_fd(total, p, i) for i in range(net.n_params)])
+    np.testing.assert_allclose(np.asarray(g), fd, rtol=1e-4, atol=1e-12)
+    # And the scalar evaluator agrees on it exactly.
+    g_scalar = jax.grad(lambda q: jnp.sum(_scalar_rates(net, C, q, ca, 0)))(p)
+    assert jnp.array_equal(g, g_scalar)

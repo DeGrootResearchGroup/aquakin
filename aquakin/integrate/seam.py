@@ -6,7 +6,8 @@ of copying it: the problem resolution helpers, the shared fit driver, the
 objective and multistart, the Fisher-information helpers, the profile sweep and
 the design criteria. The plant's solves likewise reuse the reactor solve
 driver and ``atol`` coercion, the discrete adjoint's autonomization, the
-biofilm's soluble mask, the DGSM aggregation and the species-by-name mixin.
+biofilm's soluble mask, the DGSM aggregation and range validation, and the
+species-by-name mixin.
 Those pieces keep their leading underscore (they are not public API), and this
 module names them in one place, so the contract between ``aquakin.integrate``
 and ``aquakin.plant`` is a list someone can read rather than imports scattered
@@ -22,7 +23,7 @@ from aquakin.integrate._solution import _HasNamedSpecies
 from aquakin.integrate._solver import _coerce_atol, _run_diffeqsolve
 from aquakin.integrate.biofilm import _default_soluble_mask
 from aquakin.integrate.calibration.coords import _free_ic_fields, _resolve_ic_coords
-from aquakin.integrate.calibration.driver import _check_start_args, _run_fit
+from aquakin.integrate.calibration.driver import _check_start_args, _fit_ad_selectors, _run_fit
 from aquakin.integrate.calibration.loss import (
     _build_loss,
     _build_residual,
@@ -41,11 +42,13 @@ from aquakin.integrate.calibration.objective import _build_objective, _FitConfig
 from aquakin.integrate.calibration.problem import (
     _array_digest,
     _CalibrationProblem,
+    _check_dataset,
     _check_start_in_domain,
     _is_multi_dataset,
     _observation_record,
     _resolve_priors,
     _resolve_rate_bounds,
+    _resolve_transforms,
 )
 from aquakin.integrate.calibration.sampling import _check_sampling_result, _run_sampler
 from aquakin.integrate.discrete_adjoint import _autonomize
@@ -55,8 +58,8 @@ from aquakin.integrate.experiment_design import (
     _criterion,
     _subset_indices,
 )
-from aquakin.integrate.fisher import _active_priors, _observation_noise, _resolve_transforms
-from aquakin.integrate.global_sensitivity import _dgsm_aggregate
+from aquakin.integrate.fisher import _information_priors, _observation_noise
+from aquakin.integrate.global_sensitivity import _dgsm_aggregate, _validate_dgsm_ranges
 from aquakin.integrate.profile import (
     _check_profile_args,
     _cold_starts,
@@ -71,13 +74,13 @@ __all__ = [
     "_CalibrationProblem",
     "_FitConfig",
     "_HasNamedSpecies",
-    "_active_priors",
     "_array_digest",
     "_autonomize",
     "_build_loss",
     "_build_objective",
     "_build_residual",
     "_check_criterion",
+    "_check_dataset",
     "_check_profile_args",
     "_check_sampling_result",
     "_check_sigma_arg",
@@ -91,8 +94,10 @@ __all__ = [
     "_data_mean_square",
     "_default_soluble_mask",
     "_dgsm_aggregate",
+    "_fit_ad_selectors",
     "_free_ic_fields",
     "_guarded",
+    "_information_priors",
     "_is_multi_dataset",
     "_is_sigma_estimate",
     "_n_obs_per_output",
@@ -113,4 +118,5 @@ __all__ = [
     "_run_sampler",
     "_sigma_per_dataset",
     "_subset_indices",
+    "_validate_dgsm_ranges",
 ]

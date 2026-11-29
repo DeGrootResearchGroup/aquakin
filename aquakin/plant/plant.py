@@ -42,6 +42,7 @@ from aquakin.plant import sensitivity as _sensitivity
 from aquakin.plant import spec as _spec
 from aquakin.plant import steady_solve as _steady
 from aquakin.plant.colored import ColoredJacobianManager
+from aquakin.plant.cstr import AerationUnit, _aeration_signal_name
 from aquakin.plant.dynamic_solve import _auto_colored_backward, _concrete_teval_key
 from aquakin.plant.errors import (
     UnitsError,
@@ -73,6 +74,7 @@ from aquakin.plant.translators import (
     UnitScalingTranslator,
 )
 from aquakin.plant.units import (
+    FixedVolumeUnit,
     LiquidVolumeUnit,
     PHOperating,
     PlantTimeUnitAware,
@@ -572,14 +574,12 @@ class Plant:
         Returns ``self`` for chaining.
         """
         self.temperature_model = model
-        # Changing the temperature model changes the flat state length (an
-        # appended temperature block), so both the compiled solves and the
-        # structural colored-Jacobian builders (which cache seed matrices /
-        # patterns sized for the concrete state) are stale -- invalidate both
-        # (unlike set_temperature, which leaves the state size and pattern
-        # unchanged and so keeps the colored builders).
-        self._solve_cache.invalidate()
-        self._colored.reset()
+        # The temperature model is part of the plant's structure: it changes the
+        # flat state length (an appended temperature block), so the compiled
+        # solves and the colored-Jacobian builders are stale, and whether the
+        # recycle temperature map is state-invariant (heat balance: yes;
+        # algebraic: not in general), so the recycle verdicts are stale too.
+        self._structure_changed()
         return self
 
     def connect(
@@ -969,11 +969,11 @@ class Plant:
         self._aeration_materialized = True
 
         from aquakin.plant.control import PIController
-        from aquakin.plant.cstr import _aeration_signal_name
 
         groups: dict[str, list[tuple[str, Unit, object]]] = {}
         for name in list(self._insertion_order):
-            aer = getattr(self.units[name], "aeration", None)
+            unit = self.units[name]
+            aer = unit.aeration if isinstance(unit, AerationUnit) else None
             if aer is None or not aer.is_closed_loop:
                 continue
             groups.setdefault(aer.controller_id(name), []).append((name, self.units[name], aer))
@@ -1551,9 +1551,10 @@ class Plant:
     def activated_sludge_reactors(self, *, require_volume: bool = True) -> list[str]:
         """The activated-sludge reactor units (CSTR / MBR), in plant order.
 
-        Identified by the CSTR-only ``aeration`` attribute -- the digester and
-        the other volumed units lack it. ``require_volume`` (the default)
-        additionally requires a ``volume`` field: warm-starts and sizing need
+        Identified as an :class:`~aquakin.plant.cstr.AerationUnit` (a CSTR, MBR
+        or IFAS tank) -- the digester and the other volumed units are not.
+        ``require_volume`` (the default) additionally requires a fixed volume
+        (:class:`~aquakin.plant.units.FixedVolumeUnit`): warm-starts and sizing need
         the volume, whereas the mixing-energy term wants every mechanically
         mixed reactor regardless. The single source of truth behind the
         warm-start / design / evaluation reactor heuristics.
@@ -1561,9 +1562,9 @@ class Plant:
         names = []
         for name in self._unit_order:
             unit = self.units[name]
-            if not hasattr(unit, "aeration"):
+            if not isinstance(unit, AerationUnit):
                 continue
-            if require_volume and not hasattr(unit, "volume"):
+            if require_volume and not isinstance(unit, FixedVolumeUnit):
                 continue
             names.append(name)
         return names

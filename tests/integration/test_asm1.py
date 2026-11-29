@@ -5,6 +5,7 @@ import jax.numpy as jnp
 import pytest
 
 import aquakin
+from tests.finite_difference import central_fd
 
 
 @pytest.fixture
@@ -128,7 +129,8 @@ def test_transforms_default_to_positive_log(model):
 @pytest.mark.slow  # heavy: jax.grad to fit a yield
 def test_yield_is_calibratable(model):
     """v3 schema: Y_H now appears in the stoichiometry expressions, so
-    gradients of any species trajectory w.r.t. Y_H must be non-zero.
+    gradients of any species trajectory w.r.t. Y_H must be non-zero -- and
+    the right value, against a central finite difference of the same loss.
 
     Before this rewrite Y_H was a literature constant frozen at 0.67 in
     the YAML, and calibration could not see it.
@@ -147,6 +149,9 @@ def test_yield_is_calibratable(model):
     Y_H_idx = model.param_index["Y_H"]
     assert jnp.all(jnp.isfinite(g))
     assert float(g[Y_H_idx]) != 0.0
+    assert float(g[Y_H_idx]) == pytest.approx(
+        central_fd(loss, model.default_parameters(), Y_H_idx), rel=1e-4
+    )
 
 
 def test_kinetic_params_are_shared_not_duplicated(model):

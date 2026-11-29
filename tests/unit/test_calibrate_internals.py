@@ -1605,3 +1605,50 @@ def test_laplace_dtmax_rebuild_keeps_every_solver_setting(simple_model):
     assert (tight.rtol, tight.order, tight.dtmax, tight.max_steps) == (1e-9, 5, 0.05, 1234)
     assert tight.diff is diff
     assert jnp.all(jnp.asarray(tight.atol) == jnp.asarray(reactor.atol))
+
+
+def test_transforms_resolve_alike_for_calibrate_and_fisher():
+    """An explicit transform wins; a missing, ``None`` or empty one falls back
+    to the model's declaration, else ``"none"`` -- the same for ``calibrate``'s
+    problem and the Fisher information, which share one resolver."""
+    from aquakin.integrate.calibration.problem import _resolve_rate_params
+    from aquakin.integrate.fisher import _FisherSetup
+
+    model = aquakin.load_model("asm1")
+    free = ["muH", "KS", "KOH", "bH"]
+    given = {"muH": "logit", "KS": "", "KOH": None}
+    expected = ["logit", "positive_log", "positive_log", model.parameter_transforms.get("bH", "none")]
+    p0 = model.default_parameters().at[model.param_index["muH"]].set(0.5)
+    assert _resolve_rate_params(model, free, given, p0)[0] == expected
+    reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(1, T=293.15))
+    experiment = aquakin.Experiment(
+        C0=model.default_concentrations(), t_obs=jnp.array([1.0]), observed_species=["SS"], sigma=1.0
+    )
+    setup = _FisherSetup(reactor, [experiment], free, params=p0, transforms=given)
+    assert setup.rate_transforms == expected
+
+
+def test_priors_resolve_alike_for_calibrate_and_fisher():
+    """The model's priors of the free parameters, overridden by explicit ones:
+    ``calibrate`` applies explicit priors even with ``use_priors=False`` (which
+    drops only the declared ones), while the Fisher information's ``use_priors``
+    switches every prior."""
+    from aquakin.integrate.calibration.problem import _resolve_priors
+    from aquakin.integrate.fisher import _FisherSetup
+
+    model = aquakin.load_model("asm1")
+    free = ["muH", "KS"]
+    explicit = {"KS": (10.0, 1.0), "bH": (0.6, 0.1)}
+    active, mean, std, mask = _resolve_priors(model.parameter_priors, free, explicit, True)
+    assert active == {"muH": model.parameter_priors["muH"], "KS": (10.0, 1.0)}
+    np.testing.assert_array_equal(mask, [1.0, 1.0])
+    assert _resolve_priors(model.parameter_priors, free, explicit, False)[0] == {"KS": (10.0, 1.0)}
+    reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(1, T=293.15))
+    experiment = aquakin.Experiment(
+        C0=model.default_concentrations(), t_obs=jnp.array([1.0]), observed_species=["SS"], sigma=1.0
+    )
+    p0 = model.default_parameters()
+    on = _FisherSetup(reactor, [experiment], free, params=p0, priors=explicit, use_priors=True)
+    off = _FisherSetup(reactor, [experiment], free, params=p0, priors=explicit)
+    np.testing.assert_array_equal(on.prior_std, [model.parameter_priors["muH"][1], 1.0])
+    np.testing.assert_array_equal(off.prior_mask, [0.0, 0.0])

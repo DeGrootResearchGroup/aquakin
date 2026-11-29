@@ -16,6 +16,7 @@ import pytest
 import aquakin
 from aquakin.plant.cstr import Aeration, CSTRUnit
 from aquakin.plant.plant import Plant
+from tests.finite_difference import central_fd
 
 
 @pytest.fixture(scope="module")
@@ -127,17 +128,49 @@ def test_factormax_honored_with_events(asm1):
 
 
 def test_solver_override_grad_flows(asm1):
-    """jax.grad still flows through the solve with a non-default solver."""
+    """jax.grad through the solve with a non-default solver matches forward
+    mode through the same solve, and a coarse finite difference.
+
+    Reverse and forward mode differentiate the same discrete solve along
+    independent routes, so they agree to round-off. A finite difference is a
+    weak reference here -- each perturbed solve takes a different adaptive step
+    sequence, so the difference quotient scatters by ~1e-3 relative at a step
+    of 1e-4 -- but it is the one check that does not go through AD at all.
+    """
     plant = _mini_plant(asm1)
     y0 = plant.initial_state()
     snh = asm1.species_index["SNH"]
 
-    def loss(scale):
+    def loss(scale, mode="reverse"):
         sol = plant.solve(t_span=(0.0, 1.0), t_eval=jnp.array([1.0]),
                           params=plant.default_parameters() * scale, y0=y0,
                           integrator=aquakin.IntegratorConfig(solver=diffrax.Kvaerno3()),
-                          diff=aquakin.DifferentiationConfig(method="through_solve"))
+                          diff=aquakin.DifferentiationConfig(mode=mode, method="through_solve"))
         return jnp.sum(sol.state[-1, snh] ** 2)
 
     g = jax.grad(loss)(1.0)
     assert jnp.isfinite(g)
+    g_fwd = jax.jacfwd(lambda s: loss(s, mode="forward"))(1.0)
+    assert float(g) == pytest.approx(float(g_fwd), rel=1e-10)
+    # At a step of 1e-3 the scatter is 2e-4 relative (measured at steps 1e-5..1e-3
+    # and rtol 1e-6..1e-9); the tolerance is a decade above it.
+    fd = central_fd(lambda s: loss(s[0]), jnp.asarray([1.0]), 0, rel_step=1e-3)
+    assert float(g) == pytest.approx(fd, rel=2e-3)
+
+
+def test_dtmax_warns_when_time_unit_rescales(asm1):
+    """``dtmax`` caps the step in the plant's native time while ``time_unit``
+    rescales t_span / t_eval, so setting both is flagged, as
+    ``BatchReactor.solve`` does; in native units nothing is flagged."""
+    import warnings
+
+    plant = _mini_plant(asm1)
+    capped = dict(
+        integrator=aquakin.IntegratorConfig(dtmax=0.01),
+        diff=aquakin.DifferentiationConfig(method="through_solve"),  # the one dtmax serves
+    )
+    with pytest.warns(UserWarning, match=r"dtmax=0\.01 is in the native time unit \('d'\)"):
+        plant.solve(t_span=(0.0, 1.0), time_unit="h", **capped)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        plant.solve(t_span=(0.0, 1.0 / 24.0), **capped)

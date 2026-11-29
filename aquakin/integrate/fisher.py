@@ -48,6 +48,7 @@ from aquakin.integrate._transforms import (
 from aquakin.integrate.calibration.config import FreeICConfig
 from aquakin.integrate.calibration.coords import _ic_coordinate_names, _simplex_pools
 from aquakin.integrate.calibration.observation import observation_size, observe
+from aquakin.integrate.calibration.problem import _active_priors, _resolve_transforms
 
 
 @dataclass(frozen=True)
@@ -254,25 +255,13 @@ def _observation_noise(label, sigma, mask, n_t: int, n_out: int):
     return jnp.where(keep, sig, jnp.inf), keep, jnp.where(keep, sig, 1.0)
 
 
-def _active_priors(model, free_params, priors, use_priors) -> dict[str, tuple[float, float]]:
+def _information_priors(model, free_params, priors, use_priors) -> dict:
     """The Gaussian priors ``{name: (mean, std)}`` that enter the information:
-    none without ``use_priors``, else the model-declared priors of the free
-    parameters overridden by the explicit ``priors``."""
+    none without ``use_priors``, else :func:`_active_priors` (the model's
+    priors of the free parameters overridden by the explicit ``priors``)."""
     if not use_priors:
         return {}
-    declared = getattr(model, "parameter_priors", {})
-    active = {n: declared[n] for n in free_params if n in declared}
-    for n, ms in (priors or {}).items():
-        if n in free_params:
-            active[n] = (float(ms[0]), float(ms[1]))
-    return active
-
-
-def _resolve_transforms(model, free_params, transforms) -> list[str]:
-    """Each free parameter's transform: the explicit override, else the
-    model-declared one, else ``"none"``."""
-    transforms = dict(transforms or {})
-    return [transforms.get(n) or model.parameter_transforms.get(n, "none") for n in free_params]
+    return _active_priors(getattr(model, "parameter_priors", {}), free_params, priors, True)
 
 
 def fisher_information(
@@ -651,7 +640,7 @@ class _FisherSetup:
             self.t_end.append(float(tobs[-1] * factor) if end is None else float(end))
 
         # Prior rows (only their Jacobian matters, so the means drop out).
-        active = _active_priors(model, free_params, priors, use_priors)
+        active = _information_priors(model, free_params, priors, use_priors)
         self.has_rate_prior = bool(active)
         self.prior_mask = jnp.asarray([1.0 if n in active else 0.0 for n in free_params])
         self.prior_std = jnp.asarray([active.get(n, (0.0, 1.0))[1] for n in free_params])

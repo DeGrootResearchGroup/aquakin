@@ -40,21 +40,23 @@ def _params(method):
     return set(inspect.signature(getattr(Plant, method)).parameters)
 
 
-@pytest.mark.parametrize("steady, dynamic", _TWINS)
-def test_twins_expose_same_sensitivity_inputs(steady, dynamic):
+# The argnames must not be fixture names in conftest's ``_SLOW_PLANT_FIXTURES``
+# (``steady`` is one), or the collection hook marks these signature checks slow.
+@pytest.mark.parametrize("steady_method, dynamic_method", _TWINS)
+def test_twins_expose_same_sensitivity_inputs(steady_method, dynamic_method):
     """Each steady/dynamic twin must expose the SAME sensitivity-input parameters.
 
     The guard against the two stacks diverging quietly: if one twin gains (or
     loses) ``wrt`` or ``operating`` and the other does not, this fails and points
     at the offending pair.
     """
-    ps, pd = _params(steady), _params(dynamic)
+    ps, pd = _params(steady_method), _params(dynamic_method)
     for name in _INPUT_PARAMS:
         on_steady, on_dynamic = name in ps, name in pd
         assert on_steady == on_dynamic, (
             f"{name!r} is exposed by "
-            f"{steady if on_steady else dynamic} but not "
-            f"{dynamic if on_steady else steady}: the steady and dynamic "
+            f"{steady_method if on_steady else dynamic_method} but not "
+            f"{dynamic_method if on_steady else steady_method}: the steady and dynamic "
             f"sensitivity interfaces have diverged for this twin pair.")
 
 

@@ -483,7 +483,7 @@ Three things to know:
   unregistered function fails at load, listing what is available.
 - **Names cannot shadow a built-in.** Registering `monod` is refused, because it
   would change what every existing model file using that name means; a `KIND`
-  a built-in already uses is refused too. Defining a
+  a built-in or another registered function already uses is refused too. Defining a
   node class is never on its own enough to add a function — only
   `register_rate_function` is.
 - **Your `op` gets none of the built-in guards.** The built-in functions keep

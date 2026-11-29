@@ -47,6 +47,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
         {
             "_build_parameter_layout",
             "_cached_streams",
+            "_coerce_params",
             "_params_for_unit",
             "_parse_endpoint",
             "_resolve_streams",
@@ -57,6 +58,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     "plant/calibrate.py": frozenset(
         {
             "_build_state_layout",
+            "_coerce_params",
             "_is_concentration_unit",
             "_named_positions",
             "_ordered_models",
@@ -65,8 +67,9 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
         }
     ),
     # Sludge metrics read the reactors' model parameters for the BOD load.
-    "plant/design.py": frozenset({"_params_for_unit"}),
-    "plant/identifiability.py": frozenset({"_parse_endpoint"}),
+    "plant/design.py": frozenset({"_coerce_params", "_params_for_unit"}),
+    # Identifiability pads a kinetic-only parameter vector as the solves do.
+    "plant/identifiability.py": frozenset({"_coerce_params", "_parse_endpoint"}),
     # The coloured Jacobian maps the sparsity pattern onto the state layout.
     "plant/colored.py": frozenset(
         {
@@ -102,6 +105,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_build_state_layout",
             "_coerce_params",
             "_colored",
+            "_default_atol",
             "_operating_design",
             "_parse_operating",
             "_recycle",

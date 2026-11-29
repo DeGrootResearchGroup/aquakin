@@ -43,6 +43,7 @@ from aquakin.plant.metrics import (
     time_average,
 )
 from aquakin.plant.mixer import MixerUnit
+from aquakin.plant.units import SettledSolidsUnit
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Plant, PlantSolution
@@ -499,7 +500,7 @@ def sludge_metrics(
             f"substrate must be one of {sorted(_VALID_SUBSTRATES)}; got {substrate!r}."
         )
 
-    params_full = plant.default_parameters() if params is None else jnp.asarray(params)
+    params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
     reactors = _reactor_units(plant, reactor_units)
     model = plant.units[reactors[0]].model
     t = solution.t
@@ -516,7 +517,7 @@ def sludge_metrics(
     for name, unit in plant.units.items():
         # Any stateful separator that can report its sludge blanket (the Takács
         # clarifier); the stateless IdealClarifier holds ~0 inventory.
-        if hasattr(unit, "solids_mass") and unit.state_size > 0:
+        if isinstance(unit, SettledSolidsUnit) and unit.state_size > 0:
             states = solution.unit_state(name)  # (n_t, state_size)
             clarifier_solids = clarifier_solids + jax.vmap(unit.solids_mass)(states)
 
