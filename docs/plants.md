@@ -252,7 +252,8 @@ you also want to know how long the plant takes to settle (`ss.time`).
 `ss.solution` is that forward solve, saved at its last time only.
 `root.method` says how
 the state was found: `"ptc"`, or `"ptc->forward"` when PTC did not converge and
-`steady_state()` fell back to integrating forward. The fallback stops on the
+`steady_state()` fell back to integrating forward, with the influent held at
+its value at `influent_time` as PTC holds it. The fallback stops on the
 same scaled-residual test, with the `tol` and `scale_floor` you passed, and
 reports `converged` only when `root.residual` meets that `tol`; options for
 the forward run go in `fallback_kwargs`.

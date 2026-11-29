@@ -404,7 +404,7 @@ class SteadyStateResult:
         ``max_time`` if it did not; ``None`` for the algebraic solve.
     solution : PlantSolution or None
         The underlying forward solve (terminating at ``time``); ``None`` for the
-        algebraic solve.
+        algebraic solve and for its ``"ptc->forward"`` fallback.
     method : str
         How the steady state was found: ``"forward"`` (integrate-to-steady),
         ``"ptc"`` (pseudo-transient continuation), or ``"ptc->forward"`` (PTC did
