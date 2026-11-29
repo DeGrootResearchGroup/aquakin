@@ -2768,7 +2768,7 @@ class Plant:
     _steady_continuation_fallback = _steady._steady_continuation_fallback
     _steady_arclength_fallback = _steady._steady_arclength_fallback
     _steady_fallback_ladder = _steady._steady_fallback_ladder
-    _steady_forward_design = _steady._steady_forward_design
+    _steady_forward_frozen = _steady._steady_forward_frozen
     steady_state = _steady.steady_state
 
     # -- Operating-condition sensitivity inputs (shared steady + dynamic) -------
