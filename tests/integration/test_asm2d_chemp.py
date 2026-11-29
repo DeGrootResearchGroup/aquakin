@@ -74,7 +74,8 @@ _MIXED_LIQUOR = {
         "runs out: it swings between full dissolution and full precipitation "
         "across Fe3+ = 1e-16..1e-10 mol/m3, so near depletion the solve stalls "
         "(step size ~1e-17). With the corrected heterotroph growth rates the "
-        "closed batch reaches Fe3+ depletion while P uptake is still active."
+        "closed batch reaches Fe3+ depletion while P uptake is still active. "
+        "Tracked in #977."
     ),
 )
 def test_ferric_precipitates_phosphate_conserving_P(net):

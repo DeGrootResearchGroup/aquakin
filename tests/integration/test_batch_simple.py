@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from tests.conftest import FIXTURES
 
 
 def test_x64_enabled():
@@ -239,7 +240,7 @@ def test_batch_step_ceiling_gives_friendly_error():
     """A BatchReactor that hits the integrator step budget re-raises with a
     domain-level remedy (loosen rtol / raise max_steps), not a raw Equinox
     runtime traceback -- the catch works through the reactor's jitted solve."""
-    net = aquakin.load_model_from_file("tests/fixtures/simple_model.yaml")
+    net = aquakin.load_model_from_file(FIXTURES / "simple_model.yaml")
     cond = aquakin.SpatialConditions.uniform(T=293.15)
     reactor = aquakin.BatchReactor(
         net, cond, settings=aquakin.SolverSettings(

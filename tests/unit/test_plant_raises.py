@@ -19,11 +19,12 @@ import aquakin
 from aquakin import IntegratorConfig
 from aquakin.plant import CSTRUnit, MixerUnit, Plant
 from aquakin.plant.influent import InfluentSeries
+from tests.conftest import FIXTURES
 
 
 @pytest.fixture
 def simple_net():
-    return aquakin.load_model_from_file("tests/fixtures/simple_model.yaml")
+    return aquakin.load_model_from_file(FIXTURES / "simple_model.yaml")
 
 
 def _constant_influent(net, *, Q=10.0, C=(1.0, 0.0), t_end=100.0):
