@@ -19,6 +19,7 @@ from scipy.optimize import minimize
 
 from aquakin.integrate._common import Reactor, native_time_factor
 from aquakin.integrate.calibration.loss import _data_mean_square, _objective_scale
+from aquakin.integrate.calibration.problem import _check_dataset
 
 
 @dataclass
@@ -89,7 +90,9 @@ def fit(
     C0 : jnp.ndarray
         Initial concentration vector.
     observations : jnp.ndarray
-        Observed values. Shape ``(n_t, n_observed)`` or ``(n_t,)``.
+        Observed values. Shape ``(n_t, n_observed)`` or ``(n_t,)``. A ``NaN``
+        is refused: ``fit`` has no missing-data support, whereas
+        :func:`aquakin.calibrate` masks ``NaN`` observations.
     t_obs : jnp.ndarray
         Observation times, shape ``(n_t,)``. ``C0`` is taken to be the state
         at ``t = 0``; integration runs from ``0`` to ``t_obs[-1]`` and the
@@ -150,37 +153,27 @@ def fit(
         free_indices.append(model.param_index[name])
     free_indices_arr = jnp.asarray(free_indices)
 
-    observations = jnp.asarray(observations)
-    t_obs = jnp.asarray(t_obs)
-    if t_obs.ndim != 1 or t_obs.shape[0] < 1:
-        raise ValueError(f"t_obs must be a non-empty 1-D array, got shape {t_obs.shape}.")
-    if float(t_obs[0]) < 0.0:
-        raise ValueError(f"t_obs must be non-negative; got t_obs[0] = {float(t_obs[0])}.")
-    if t_obs.shape[0] > 1 and not bool(jnp.all(jnp.diff(t_obs) > 0)):
-        raise ValueError("t_obs must be strictly ascending.")
-    # Convert t_obs into the model's native (rate-constant) time unit, the same
-    # way reactor.solve(time_unit=...) does, so the data axis and the rate
-    # constants share a unit. native_time_factor raises if the model has no
-    # declared native unit to convert to (no silent mismatch at this boundary).
-    t_obs = t_obs * native_time_factor(model.time_unit, time_unit)
-    if observations.ndim == 1:
-        observations = observations[:, None]
-    if observations.shape[0] != t_obs.shape[0]:
-        raise ValueError(
-            f"observations has {observations.shape[0]} rows but t_obs has {t_obs.shape[0]} entries."
-        )
-
     if observed_species is None:
         obs_species_indices = jnp.arange(model.n_species)
         n_observed = model.n_species
     else:
         obs_species_indices = jnp.asarray([model.species_index[s] for s in observed_species])
         n_observed = len(observed_species)
-    if observations.shape[1] != n_observed:
-        raise ValueError(
-            f"observations has {observations.shape[1]} columns but "
-            f"{n_observed} species were specified."
-        )
+    t_obs, observations = _check_dataset(
+        t_obs,
+        observations,
+        n_observed,
+        what="species were specified",
+        refuse_nan=(
+            "fit() has no missing-data support: drop that observation's time, or "
+            "use aquakin.calibrate, which masks NaN observations."
+        ),
+    )
+    # Convert t_obs into the model's native (rate-constant) time unit, the same
+    # way reactor.solve(time_unit=...) does, so the data axis and the rate
+    # constants share a unit. native_time_factor raises if the model has no
+    # declared native unit to convert to (no silent mismatch at this boundary).
+    t_obs = t_obs * native_time_factor(model.time_unit, time_unit)
 
     t_span = (0.0, float(t_obs[-1]))
 

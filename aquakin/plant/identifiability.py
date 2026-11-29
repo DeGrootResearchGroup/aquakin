@@ -61,12 +61,12 @@ from aquakin.integrate.fisher import FisherInformation
 from aquakin.integrate.profile import ProfileResult
 from aquakin.integrate.seam import (
     _LARGER_IS_BETTER,
-    _active_priors,
     _check_criterion,
     _check_profile_args,
     _cold_starts,
     _criterion,
     _guarded,
+    _information_priors,
     _observation_noise,
     _point_optimizer,
     _profile_result,
@@ -464,10 +464,10 @@ class _PlantDesign:
         self.free_idx = jnp.asarray([self.ns.param_index[n] for n in free_params], dtype=int)
         # A kinetic-only vector is padded with the flow setpoints' defaults, as
         # every plant solve pads it, so a free setpoint indexes its value.
-        p0 = self.plants[0].default_parameters() if params is None else jnp.asarray(params)
-        self.n_given = int(p0.shape[0])
-        self.p0 = self.plants[0]._coerce_params(p0)
-        self.active_priors = _active_priors(self.ns, free_params, priors, use_priors)
+        plant0 = self.plants[0]
+        self.p0 = plant0.default_parameters() if params is None else plant0._coerce_params(params)
+        self.n_given = int(self.p0.shape[0] if params is None else jnp.shape(params)[0])
+        self.active_priors = _information_priors(self.ns, free_params, priors, use_priors)
 
         self.runs = []
         for r in range(self.n_runs):
@@ -975,9 +975,7 @@ def plant_profile_likelihood(
         If no free parameter remains, or ``grid`` / ``delta`` / ``optimizer``
         is invalid.
     """
-    grid = _check_profile_args(grid, delta, optimizer)
-    if "laplace" in calibrate_kwargs:
-        raise TypeError("plant_profile_likelihood runs its inner fits with laplace=False.")
+    grid = _check_profile_args(grid, delta, optimizer, calibrate_kwargs)
     ns = _PlantParamNamespace(plant)
     if profile_param not in ns.param_index:
         suffix = did_you_mean(profile_param, list(ns.param_index))

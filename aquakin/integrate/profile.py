@@ -35,6 +35,7 @@ from aquakin.integrate.calibrate import (
     OptimizerConfig,
     calibrate,
 )
+from aquakin.integrate.calibration.driver import _check_start_args
 
 
 @dataclass
@@ -160,6 +161,7 @@ def profile_likelihood(
     use_priors: bool = True,
     free_ic: FreeICConfig | None = None,
     optimizer: OptimizerConfig = OptimizerConfig(n_starts=8),
+    **calibrate_kwargs,
 ) -> ProfileResult:
     """Profile-likelihood analysis of one parameter or initial condition.
 
@@ -215,6 +217,11 @@ def profile_likelihood(
         start. The inner
         fits force ``laplace=False`` (the profile, not the Laplace posterior, is
         the identifiability estimate here).
+    **calibrate_kwargs
+        Forwarded to every inner :func:`aquakin.calibrate` call: ``time_unit``
+        and ``diff`` (whose ``check_finite`` is the start-gradient check), as
+        :func:`aquakin.plant.plant_profile_likelihood` forwards them to
+        :meth:`Plant.calibrate`.
 
     Returns
     -------
@@ -226,7 +233,7 @@ def profile_likelihood(
         raise NotImplementedError(
             "profile_likelihood supports a single batch; C0 must be one vector."
         )
-    grid = _check_profile_args(grid, delta, optimizer)
+    grid = _check_profile_args(grid, delta, optimizer, calibrate_kwargs)
 
     model = reactor.model
     C0 = jnp.asarray(C0)
@@ -292,6 +299,7 @@ def profile_likelihood(
         free_ic=inner_free_ic_cfg,
         laplace=False,
         _compiled_cache={},
+        **calibrate_kwargs,
     )
 
     cold_starts = _cold_starts(optimizer, profile_param)
@@ -334,24 +342,23 @@ def profile_likelihood(
 # --- The sweep shared by the reactor and plant profiles -----------------
 
 
-def _check_profile_args(grid, delta, optimizer) -> np.ndarray:
+def _check_profile_args(grid, delta, optimizer, calibrate_kwargs) -> np.ndarray:
     """Validate the arguments every profile shares; return ``grid`` as a 1-D
-    float array. An invalid start list is caught here, not left to the inner
-    fits, where it would fail every grid point and come back as a profile of
-    gaps."""
+    float array.
+
+    The multistart settings are checked by the inner fits' own
+    ``_check_start_args`` here, not left to the inner fits, where an invalid one
+    would fail every grid point and come back as a profile of gaps. The inner
+    fits run without a Laplace posterior, so ``laplace`` among the forwarded
+    ``calibrate_kwargs`` is refused."""
     grid = np.asarray(grid, dtype=float)
     if grid.ndim != 1 or grid.size == 0:
         raise ValueError("grid must be a non-empty 1-D array.")
     if delta <= 0:
         raise ValueError(f"delta must be > 0; got {delta}.")
-    if optimizer.starts is not None:
-        if optimizer.n_starts > 1:
-            raise ValueError(
-                "Pass optimizer.starts (an explicit start list) or optimizer.n_starts > 1 "
-                "(jittered restarts), not both."
-            )
-        if len(optimizer.starts) == 0:
-            raise ValueError("optimizer.starts must contain at least one start.")
+    _check_start_args(optimizer)
+    if "laplace" in calibrate_kwargs:
+        raise TypeError("A profile likelihood runs its inner fits with laplace=False.")
     return grid
 
 

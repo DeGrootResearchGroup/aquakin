@@ -579,6 +579,88 @@ def _channel(model, channel, params) -> tuple[np.ndarray, float, float]:
     )
 
 
+#: The unit each keyword measurement is in (``Q`` and ``TSS`` depend on the
+#: plant and the model; see :func:`_channel_unit`).
+_KEYWORD_UNITS = {
+    "T": "K",
+    "COD": "g_COD/m3",
+    "TKN": "g_N/m3",
+    "NOx": "g_N/m3",
+    "TN": "g_N/m3",
+    "TP": "g_P/m3",
+}
+
+
+def _keyword_unit(model, keyword: str, time_unit: str | None) -> str:
+    """The unit of one measurement keyword on a stream of ``model``."""
+    from aquakin.plant._constants import LUMPED_TSS_SPECIES
+
+    if keyword == "Q":
+        return f"m3/{time_unit}" if time_unit else ""
+    if keyword == "TSS":
+        lumped = next((s for s in LUMPED_TSS_SPECIES if s in model.species_index), None)
+        # The ASM1 convention weighs COD-unit particulates by g of solids per g COD.
+        return model.species_units.get(lumped, "") if lumped else "g/m3"
+    return _KEYWORD_UNITS[keyword]
+
+
+def _channel_unit(model, channel, time_unit: str | None) -> str:
+    """The unit a channel measures in, on a stream of ``model``.
+
+    A species is in its declared unit; a flow in m³ per the plant's
+    ``time_unit``; a temperature in kelvin; COD, TKN, NOx, TN and TP in
+    canonical g/m³ of COD, N or P; TSS in its lumped species' unit or, for the
+    ASM1 convention, g/m³. A :class:`Measure` or measure expression weighs its
+    terms by plain numbers, so it is in the unit its terms share.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The stream's model.
+    channel : str or Measure
+        The channel.
+    time_unit : str or None
+        The plant's clock, which the flow is per.
+
+    Returns
+    -------
+    str
+        The unit; ``""`` when it is not known (a species declared without one,
+        or a flow on a plant with no clock).
+
+    Raises
+    ------
+    KeyError
+        If the channel names no species or measurement of ``model``.
+    ValueError
+        If a measure adds terms in different units, so it has no single unit.
+    """
+    from aquakin.utils.units import conversion_factor
+
+    channel = as_measure(channel)
+    _channel(model, channel, model.default_parameters())  # the usual unknown-channel errors
+    if not isinstance(channel, Measure):
+        if channel in model.species_index:
+            return model.species_units.get(channel, "")
+        return _keyword_unit(model, channel, time_unit)
+    units = [model.species_units.get(s, "") for s, w in channel.weights if w]
+    units += [_keyword_unit(model, k, time_unit) for k, w in channel.keywords if w]
+    units += [_keyword_unit(model, "Q", time_unit)] if channel.flow else []
+    units += ["K"] if channel.temperature else []
+    for unit in units[1:]:
+        try:
+            same = conversion_factor(unit, units[0]) == 1.0
+        except ValueError:
+            same = False
+        if not same:
+            raise ValueError(
+                f"channel '{channel.name}' has no single unit: it adds terms in "
+                f"{', '.join(repr(u) for u in dict.fromkeys(units))}, so its observations "
+                f"cannot be converted from a declared unit."
+            )
+    return units[0] if units else ""
+
+
 def _weights(model, channels, params) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     cols = [_channel(model, c, params) for c in channels]
     return (

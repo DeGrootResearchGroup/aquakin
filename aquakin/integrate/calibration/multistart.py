@@ -154,9 +154,7 @@ def _resolve_starts(problem: _CalibrationProblem, starts) -> list:
             "optimizer.starts must be a list of starts (vectors or dicts), not a "
             "single vector; pass initial_params for one start."
         )
-    starts = list(starts)
-    if not starts:
-        raise ValueError("optimizer.starts must contain at least one start.")
+    starts = list(starts)  # not empty: _check_start_args refused that
     model = problem.model
     n_params = int(problem.p0_full.shape[0])
     out = []

@@ -49,7 +49,11 @@ from aquakin.integrate.calibration.config import (
     OptimizerConfig,
 )
 from aquakin.integrate.calibration.coords import _free_ic_fields
-from aquakin.integrate.calibration.driver import _check_start_args, _run_fit
+from aquakin.integrate.calibration.driver import (
+    _check_start_args,
+    _fit_ad_selectors,
+    _run_fit,
+)
 from aquakin.integrate.calibration.loss import (
     _check_sigma_arg,
     _convert_observations,
@@ -288,11 +292,9 @@ def calibrate(
     CalibrationResult
     """
     # Resolve the public DifferentiationConfig into the internal AD selectors
-    # (the config owns the vocabulary: diff.mode is the AD direction, and
-    # diff.gradient_backend() maps method -> "stable_adjoint" / "jax_adjoint").
-    diff.validated()
-    ad_mode = diff.mode
-    gradient = diff.gradient_backend()
+    # (diff.mode is the AD direction, and diff.gradient_backend() maps method ->
+    # "stable_adjoint" / "jax_adjoint"), refusing what a fit cannot run.
+    ad_mode, gradient = _fit_ad_selectors(diff)
 
     if not free_params:
         raise ValueError("free_params must be non-empty.")
@@ -300,13 +302,6 @@ def calibrate(
         raise ValueError(f"loss must be one of {_VALID_LOSSES}; got {loss!r}.")
     _check_sigma_arg(sigma, loss)
     _check_start_args(optimizer)
-    if ad_mode == "forward" and gradient == "stable_adjoint":
-        raise ValueError(
-            "diff=DifferentiationConfig(mode='forward', method='stable') is "
-            "incompatible: the stable discrete adjoint is reverse-only. Use "
-            "mode='forward', method='through_solve' (forward-mode through the "
-            "diffrax solve) OR mode='reverse', method='stable' (cap-free reverse)."
-        )
     # diff.mode='forward' needs a forward-capable adjoint; build it internally so
     # diffrax never appears in user code.
     if ad_mode == "forward":

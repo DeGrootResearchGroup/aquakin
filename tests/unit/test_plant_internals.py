@@ -119,3 +119,57 @@ def test_the_scan_sees_uses_and_skips_self(tmp_path):
     )
     assert _private_plant_members(tmp_path) == {"_cache", "_rhs"}
     assert _uses(tmp_path) == {"plant/probe.py": {"_rhs", "_cache"}}
+
+
+# --- A plant parameter vector is padded before it is used -----------------
+
+# A plant accepts a kinetic-only ``params`` (no flow setpoints) and every solve
+# pads it with ``Plant._coerce_params``. Code that converts ``params`` itself and
+# then indexes it by plant parameter position reads past the end for a setpoint,
+# and JAX silently clamps the read and drops the write (#918). Outside
+# ``plant.py``, a plant's ``params`` goes through ``_coerce_params`` instead.
+_RAW_PARAMS_ALLOWED = {
+    # A single model's own parameter vector, not a plant's.
+    "plant/metrics.py",
+}
+
+
+def _raw_params_conversions(source: str) -> list[int]:
+    """Line numbers of ``jnp.asarray(params)`` / ``np.array(params)`` and alike."""
+    lines = []
+    for node in ast.walk(ast.parse(source)):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in ("asarray", "array")
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in ("jnp", "np", "numpy", "jax_numpy")
+            and len(node.args) == 1
+            and isinstance(node.args[0], ast.Name)
+            and node.args[0].id == "params"
+        ):
+            lines.append(node.lineno)
+    return lines
+
+
+def test_the_raw_params_check_finds_a_conversion():
+    """The check itself: a converted ``params`` is found, a padded one is not."""
+    bad = "p = plant.default_parameters() if params is None else jnp.asarray(params)\n"
+    good = "p = plant.default_parameters() if params is None else plant._coerce_params(params)\n"
+    assert _raw_params_conversions(bad) == [1]
+    assert _raw_params_conversions(good) == []
+
+
+def test_plant_params_are_padded_rather_than_converted():
+    """No plant module outside ``plant.py`` converts ``params`` itself, so a
+    kinetic-only vector cannot be indexed past its end (#918)."""
+    found = []
+    for path in sorted((PACKAGE / "plant").rglob("*.py")):
+        rel = path.relative_to(PACKAGE).as_posix()
+        if rel == PLANT_MODULE or rel in _RAW_PARAMS_ALLOWED:
+            continue
+        found += [f"aquakin/{rel}:{n}" for n in _raw_params_conversions(path.read_text())]
+    assert not found, (
+        "Pad a plant's params with plant._coerce_params(params) instead of converting "
+        "it, so a kinetic-only vector is padded with the flow setpoints: " + ", ".join(found)
+    )

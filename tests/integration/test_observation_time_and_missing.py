@@ -297,3 +297,19 @@ def test_design_structure_key_distinguishes_masks():
     b = Experiment(C0, T_OBS, sigma=SIGMA, mask=np.array([True, True]))
     c = Experiment(C0, T_OBS, sigma=SIGMA)
     assert len({_structure_key(a), _structure_key(b), _structure_key(c)}) == 3
+
+
+def test_fit_refuses_a_nan_observation_that_calibrate_masks(reactor, simple_model):
+    """``fit`` has no missing-data support, so a NaN observation is refused up
+    front with its position and time. Following the advice, ``calibrate`` masks
+    it and recovers the rate of the noise-free data."""
+    p = simple_model.default_parameters().at[0].set(K)
+    clean = reactor.solve(C0, params=p, t_span=(0.0, 12.0), t_eval=T_OBS).C
+    obs = clean.at[4, 1].set(jnp.nan)
+    with pytest.raises(
+        ValueError, match=r"observations\[4, 1\] is NaN \(t_obs = 2\); fit\(\) has no missing"
+    ):
+        aquakin.fit(reactor, C0, obs, T_OBS, FREE)
+    masked = aquakin.calibrate(reactor, C0, obs, T_OBS, FREE, transforms=LOG, laplace=False)
+    # Noise-free data: the optimum is the true rate, to the optimizer's tolerance.
+    assert masked.params_named["A_to_B.k"] == pytest.approx(K, rel=1e-5)
