@@ -805,7 +805,7 @@ is what production simulators use to snap to steady state on any topology.
   **BSM2: 80 → 38 PTC iterations (run-only 39.4 → 18.9 ms, ~2.1×), same root
   (rel ≤ 7e-6)**; neutral on BSM1 (24 → 23). The small `1e-6` absolute floor
   anchors near-zero states — a *pure* `|y|` relative scale (no floor) is faster
-  still on BSM2 (~44 it) but **destabilises BSM1** (~280 it), so the `|y0|`-anchored
+  still on BSM2 (~44 it) but **destabilizes BSM1** (~280 it), so the `|y0|`-anchored
   floor is the robust choice. The win is in the **run/amortized** time (a jitted
   design sweep, calibration); the un-jitted one-shot `steady_state` wall is
   compile-bound, so its time is roughly unchanged. The change is confined to

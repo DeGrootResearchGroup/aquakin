@@ -932,7 +932,7 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         # Controlled flow fixed, the other the remainder, clamped into [0, Q_in]
         # so the up/down convective velocities stay non-negative (see
         # compute_outputs): a negative underflow would make the RAS recycle a
-        # negative-flow stream and destabilise the solve.
+        # negative-flow stream and destabilize the solve.
         overflow_Q, underflow_Q = self._split_flows(Q_in, clamp=True, t=t, params=params)
 
         # Particulate inlet concentrations — gather via the precomputed index array.

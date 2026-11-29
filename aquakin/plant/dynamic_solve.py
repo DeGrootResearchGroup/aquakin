@@ -115,6 +115,84 @@ def _auto_colored_backward(n_states, min_states):
     return "colored" if n_states >= min_states else "dense"
 
 
+def _solve_initial_state(self, y0):
+    """The solve's initial state: the per-unit defaults, or a caller-supplied
+    warm start (e.g. a previously-computed steady state -- the standard way to
+    start a dynamic-influent run, avoiding the stiff clean-start transient),
+    checked against the plant's state size."""
+    if y0 is None:
+        return self.initial_state()
+    y0 = jnp.asarray(y0)
+    if y0.shape != (self._total_state_size,):
+        raise ValueError(f"y0 has shape {y0.shape}, expected ({self._total_state_size},)")
+    return y0
+
+
+def _native_window(self, t_span, t_eval, time_unit, dtmax):
+    """The solve window in the plant's native (rate-constant) time unit.
+
+    ``t_span`` / ``t_eval`` are converted from a caller-supplied
+    ``time_unit``; the returned factor scales back on output.
+
+    Returns
+    -------
+    t0, t1 : float
+    t_eval : jnp.ndarray or None
+    time_factor : float
+    """
+    t_span, t_eval, time_factor = to_native_time(self.time_unit, time_unit, t_span, t_eval)
+    warn_if_dtmax_not_rescaled(dtmax, self.time_unit, time_unit, time_factor)
+    t0, t1 = float(t_span[0]), float(t_span[1])
+    if not (t1 > t0):
+        raise ValueError(f"t_span end must exceed start; got ({t0}, {t1}).")
+    if t_eval is not None:
+        t_eval = jnp.asarray(t_eval)
+    return t0, t1, t_eval, time_factor
+
+
+def _window_events(self, events, t0, t1, time_factor):
+    """Check the solve window and collect its events, in the native time unit.
+
+    Auto-collects located phase-transition events that units declare (an
+    SBRUnit's cycle boundaries), merged with any user-supplied events, so the
+    integrator lands exactly on every phase switch without the caller
+    hand-listing them. ``cycle_events`` takes the native-time span. The user's
+    events are in the requested time unit, so copies of them are converted to
+    native first (the unit events are already native). Between the two, the
+    inlet flows are checked and a window outside the influent records warns.
+
+    Returns
+    -------
+    list of Event or None
+        The events to locate, or ``None`` when there are none.
+    """
+    if events is not None:
+        events = events_to_native_time(events, time_factor)
+    _check_inlet_flows(self, t0, t1)
+    warn_if_outside_records(self.influents, t0, t1, self.time_unit)
+    unit_events: list[Event] = []
+    for unit in self.units.values():
+        if isinstance(unit, CycleEventSource):
+            unit_events.extend(unit.cycle_events(t0, t1))
+    if unit_events:
+        events = (list(events) + unit_events) if events is not None else unit_events
+    return events
+
+
+def _auto_gradient(params, y0, *, event, adjoint, dtmax):
+    """The route ``gradient="auto"`` takes.
+
+    A concrete forward solve takes the fast cached jax_adjoint path; a solve
+    under reverse-mode differentiation (params/y0 are tracers) takes the
+    cap-free stable_adjoint, so a stiff plant gradient is finite by default.
+    ``event=`` / ``adjoint=`` / ``dtmax=`` are jax_adjoint-only, so their
+    presence pins jax_adjoint.
+    """
+    differentiating = any(isinstance(v, jax.core.Tracer) for v in (params, y0) if v is not None)
+    pin_jax = event is not None or adjoint is not None or dtmax is not None
+    return "jax_adjoint" if (pin_jax or not differentiating) else "stable_adjoint"
+
+
 def solve(
     self,
     t_span: tuple[float, float],
@@ -224,12 +302,8 @@ def solve(
     dtmax = integrator.dtmax
     max_steps = int(integrator.max_steps)
     order = int(integrator.order)
-    # DifferentiationConfig -> the internal gradient / adjoint routing. A pure
-    # decode of (mode, method); the cross-argument combination checks (the
-    # single-argument gradient / colored_jacobian validity, the stable-vs-dtmax
-    # conflict, and the events / forward_fast combinations) are folded into
-    # _validate_solve_args below, so solve reads resolve -> validate ->
-    # collect-events -> dispatch.
+    # DifferentiationConfig -> the internal gradient / adjoint routing, a pure
+    # decode of (mode, method); the combination checks are _validate_solve_args.
     gradient, adjoint, adjoint_max_steps, adjoint_low_memory = self._resolve_diff_config(diff)
     self._build_state_layout()
     self._build_parameter_layout()
@@ -237,15 +311,7 @@ def solve(
         params = self.default_parameters()
     else:
         params = self._coerce_params(params)
-    # Initial state: the per-unit defaults, or a caller-supplied warm start
-    # (e.g. a previously-computed steady state -- the standard way to start a
-    # dynamic-influent run, avoiding the stiff clean-start transient).
-    if y0 is None:
-        y0 = self.initial_state()
-    else:
-        y0 = jnp.asarray(y0)
-        if y0.shape != (self._total_state_size,):
-            raise ValueError(f"y0 has shape {y0.shape}, expected ({self._total_state_size},)")
+    y0 = _solve_initial_state(self, y0)
     # Default atol is a per-component noise floor scaled off the operating
     # magnitudes (the warm start y0 and the per-unit defaults), so a g/m³
     # plant solves without the old fixed 1e-9 forcing the step ceiling.
@@ -253,33 +319,8 @@ def solve(
         atol_eff = self._default_atol(y0)
     else:
         atol_eff = _coerce_atol(atol, self._total_state_size)
-    # Convert t_span / t_eval from a caller-supplied time_unit into the
-    # plant's native (rate-constant) unit; _time_factor scales back on output.
-    t_span, t_eval, _time_factor = to_native_time(self.time_unit, time_unit, t_span, t_eval)
-    warn_if_dtmax_not_rescaled(dtmax, self.time_unit, time_unit, _time_factor)
-    t0, t1 = float(t_span[0]), float(t_span[1])
-    if not (t1 > t0):
-        raise ValueError(f"t_span end must exceed start; got ({t0}, {t1}).")
-    if t_eval is not None:
-        t_eval = jnp.asarray(t_eval)
-
-    # Auto-collect located phase-transition events that units declare (an
-    # SBRUnit's cycle boundaries), merged with any user-supplied events, so
-    # the integrator lands exactly on every phase switch without the caller
-    # hand-listing them. cycle_events takes the native-time span. The user's
-    # events are in the requested time unit, so convert copies of them to
-    # native first (the unit events are already native).
-    if events is not None:
-        events = events_to_native_time(events, _time_factor)
-    _check_inlet_flows(self, t0, t1)
-    warn_if_outside_records(self.influents, t0, t1, self.time_unit)
-    unit_events: list[Event] = []
-    for unit in self.units.values():
-        if isinstance(unit, CycleEventSource):
-            unit_events.extend(unit.cycle_events(t0, t1))
-    if unit_events:
-        events = (list(events) + unit_events) if events is not None else unit_events
-
+    t0, t1, t_eval, _time_factor = _native_window(self, t_span, t_eval, time_unit, dtmax)
+    events = _window_events(self, events, t0, t1, _time_factor)
     # Reject incompatible argument combinations BEFORE any concrete solve work
     # (the affinity/recycle-map probes below call _resolve_flows, which would
     # raise an obscure error on an intentionally-minimal plant).
@@ -293,63 +334,33 @@ def solve(
         y0=y0,
     )
 
-    # One-time, concrete check that the recycle-flow solve is self-consistent
-    # (every flow rule affine in the recycle flows). Skipped under tracing
-    # (params/y0 are JAX tracers -- can't compare/warn) and guarded to run
-    # once per plant. It only warns, never blocks the solve. Run before the
-    # events branch too, so an events-only plant (an SBR/control study) still
-    # gets these diagnostics and the cached recycle map.
-    #
-    # LIMITATION: this probes affinity only at (t0, y0). A unit with a
-    # piecewise-linear flow rule -- a ThresholdSplitter (influent
-    # bypass) or a StorageTank level-gated bypass -- that is on one side of
-    # its kink at t0 but crosses it *later* in a dynamic run is NOT caught:
-    # _resolve_flows then linearises across the kink at that time with no
-    # warning. The resolved flows stay exact only while every unit remains in
-    # the affine regime it occupied at t0. (Re-probing at sampled times would
-    # close this; deferred as a known limitation -- see issue #255.)
+    # Run before the events branch too, so an events-only plant (an SBR/control
+    # study) still gets these diagnostics and the cached recycle map.
     self._run_one_time_guards(t0, params, y0)
 
+    # What every route below takes: the window, the start, the tolerances and
+    # the time unit to report in.
+    window = (t0, t1, t_eval, params, y0)
+    common = dict(rtol=rtol, atol=atol_eff, time_factor=_time_factor, time_unit=time_unit)
     if events is not None:
         # (argument combinations validated above, before the concrete checks)
         return self._solve_with_events(
-            t0,
-            t1,
-            t_eval,
-            params,
-            y0,
+            *window,
             events,
-            rtol=rtol,
-            atol=atol_eff,
             dtmax=dtmax,
             adjoint=adjoint,
             max_steps=max_steps,
-            time_factor=_time_factor,
-            time_unit=time_unit,
             order=order,
             factormax=factormax,
             solver=solver,
+            **common,
         )
 
     if gradient == "auto":
-        # A concrete forward solve takes the fast cached jax_adjoint path; a
-        # solve under reverse-mode differentiation (params/y0 are tracers)
-        # takes the cap-free stable_adjoint, so a stiff plant gradient is
-        # finite by default. event=/adjoint=/dtmax= are jax_adjoint-only, so
-        # their presence pins jax_adjoint.
-        differentiating = any(isinstance(v, jax.core.Tracer) for v in (params, y0) if v is not None)
-        pin_jax = event is not None or adjoint is not None or dtmax is not None
-        gradient = "jax_adjoint" if (pin_jax or not differentiating) else "stable_adjoint"
-
+        gradient = _auto_gradient(params, y0, event=event, adjoint=adjoint, dtmax=dtmax)
     if gradient == "stable_adjoint":
         return self._solve_stable_adjoint(
-            t0,
-            t1,
-            t_eval,
-            params,
-            y0,
-            rtol=rtol,
-            atol=atol_eff,
+            *window,
             solver=solver,
             factormax=factormax,
             colored_jacobian=colored_jacobian,
@@ -359,34 +370,16 @@ def solve(
             event=event,
             adjoint_max_steps=adjoint_max_steps,
             adjoint_low_memory=adjoint_low_memory,
-            time_factor=_time_factor,
-            time_unit=time_unit,
+            **common,
         )
 
     if forward_fast:
-        sol = self._solve_forward_fast(
-            t0,
-            t1,
-            t_eval,
-            params,
-            y0,
-            rtol=rtol,
-            atol=atol_eff,
-            max_steps=max_steps,
-            time_factor=_time_factor,
-            time_unit=time_unit,
-        )
+        sol = self._solve_forward_fast(*window, max_steps=max_steps, **common)
         if sol is not None:
             return sol
 
     return self._solve_jax_adjoint(
-        t0,
-        t1,
-        t_eval,
-        params,
-        y0,
-        rtol=rtol,
-        atol=atol_eff,
+        *window,
         event=event,
         adjoint=adjoint,
         dtmax=dtmax,
@@ -396,8 +389,7 @@ def solve(
         factormax=factormax,
         order=order,
         colored_jacobian=colored_jacobian,
-        time_factor=_time_factor,
-        time_unit=time_unit,
+        **common,
     )
 
 
@@ -554,6 +546,17 @@ def _run_one_time_guards(self, t0, params, y0):
     the recycle concentration map ``M`` and flow map ``A`` are
     state-independent (so they can be cached once per solve). Only warns;
     never blocks the solve.
+
+    The affinity check confirms the recycle-flow solve is self-consistent
+    (every flow rule affine in the recycle flows). LIMITATION: it probes
+    affinity only at ``(t0, y0)``. A unit with a piecewise-linear flow rule --
+    a ThresholdSplitter (influent bypass) or a StorageTank level-gated bypass
+    -- that is on one side of its kink at t0 but crosses it *later* in a
+    dynamic run is NOT caught: ``_resolve_flows`` then linearizes across the
+    kink at that time with no warning. The resolved flows stay exact only
+    while every unit remains in the affine regime it occupied at t0.
+    (Re-probing at sampled times would close this; deferred as a known
+    limitation -- see issue #255.)
     """
     if not any(isinstance(v, jax.core.Tracer) for v in (params, y0)):
         if not self._flow_affinity_checked:
