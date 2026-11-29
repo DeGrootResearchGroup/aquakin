@@ -18,6 +18,13 @@ RESULTS = """\
     aquakin.core.lexer.x_spell__mutmut_1: killed
     aquakin.core.lexer.x_located__mutmut_3: survived
     aquakin.core.lexer.x_tokenize__mutmut_7: timeout
+    aquakin.core.lexer.x_tokenize__mutmut_10: killed
+    aquakin.core.lexer.x_tokenize__mutmut_11: killed
+    aquakin.core.lexer.x_tokenize__mutmut_12: killed
+    aquakin.core.lexer.x_tokenize__mutmut_13: killed
+    aquakin.core.lexer.x_tokenize__mutmut_14: killed
+    aquakin.core.lexer.x_tokenize__mutmut_15: killed
+    aquakin.core.lexer.x_tokenize__mutmut_16: killed
     aquakin.core.parser.xǁParserǁ_eat__mutmut_2: no tests
     aquakin.core.parser.xǁParserǁ_eat__mutmut_3: suspicious
     aquakin.core.parser.x_parse__mutmut_1: segfault
@@ -30,7 +37,7 @@ RESULTS = """\
 def test_parse_results_groups_by_module(cm):
     by_module = cm.parse_results(RESULTS)
     assert {m: dict(c) for m, c in by_module.items()} == {
-        "aquakin.core.lexer": {"killed": 1, "survived": 1, "timeout": 1},
+        "aquakin.core.lexer": {"killed": 8, "survived": 1, "timeout": 1},
         "aquakin.core.parser": {"no tests": 1, "suspicious": 1, "segfault": 1, "caught by type check": 1},
         "aquakin.plant.measures": {"killed": 1},
     }
@@ -60,7 +67,7 @@ def test_main_reports_and_fails_over_the_record(cm, tmp_path, monkeypatch, capsy
     monkeypatch.setattr(cm, "RECORDED", {"aquakin.core.lexer": 1, "aquakin.core.parser": 2})
     assert cm.main(["--results", str(saved)]) == 0
     out = capsys.readouterr().out
-    assert "aquakin.core.parser: 4 mutants, 2 killed, 2 unkilled" in out
+    assert "aquakin.core.parser: 4 mutants, 2 killed (0 timed out), 2 unkilled" in out
     monkeypatch.setattr(cm, "RECORDED", {"aquakin.core.parser": 2})
     assert cm.main(["--results", str(saved)]) == 1
     assert "aquakin.core.lexer has 1 mutants no test kills" in capsys.readouterr().out
@@ -71,7 +78,7 @@ def test_main_refuses_an_unfinished_or_missing_run(cm, tmp_path, capsys):
     saved.write_text("    aquakin.core.lexer.x_spell__mutmut_9: not checked\n")
     assert cm.main(["--results", str(saved)]) == 1
     out = capsys.readouterr().out
-    assert "aquakin.core.lexer: 1 mutants, 0 killed, 0 unkilled, 1 not checked" in out
+    assert "aquakin.core.lexer: 1 mutants, 0 killed (0 timed out), 0 unkilled, 1 not checked" in out
     assert "were not checked: the run did not finish" in out
     saved.write_text("")
     assert cm.main(["--results", str(saved)]) == 1
@@ -112,7 +119,7 @@ def test_main_checks_only_the_modules_asked_for(cm, tmp_path, monkeypatch, capsy
     monkeypatch.setattr(cm, "RECORDED", {"aquakin.core.lexer": 1, "aquakin.core.parser": 9})
     assert cm.main(["--results", str(saved), "--modules", "aquakin.core.lexer"]) == 0
     out = capsys.readouterr().out
-    assert "aquakin.core.lexer: 3 mutants, 2 killed, 1 unkilled" in out
+    assert "aquakin.core.lexer: 10 mutants, 9 killed (1 timed out), 1 unkilled" in out
     assert "parser" not in out and "measures" not in out
 
 
@@ -190,3 +197,35 @@ def test_list_prints_every_configured_module(cm, capsys):
     printed = capsys.readouterr().out.split()
     assert printed == sorted(cm.module_name(p) for p in cm.configuration()["source_paths"])
     assert "aquakin.plant.measures" in printed
+
+
+def test_a_flood_of_timeouts_is_refused_as_hung_workers(cm, tmp_path, monkeypatch, capsys):
+    """A hung worker is stopped by the wall-clock limit and reported as a
+    timeout, which counts as killed; so a module where many time out is an
+    error, not a well-tested module."""
+    from collections import Counter
+
+    healthy = Counter(killed=97, timeout=2, survived=1)
+    hung = Counter(killed=50, timeout=49, survived=1)
+    assert cm.hung_modules({"a": healthy, "b": hung}) == ["b"]
+    assert cm.hung_modules({"edge": Counter(killed=85, timeout=15)}) == []
+    saved = tmp_path / "results.txt"
+    saved.write_text("".join(
+        f"    aquakin.core.lexer.x_tokenize__mutmut_{n}: {'timeout' if n < 5 else 'killed'}\n"
+        for n in range(10)
+    ))
+    monkeypatch.setattr(cm, "RECORDED", {})
+    assert cm.main(["--results", str(saved), "--modules", "aquakin.core.lexer"]) == 1
+    assert "aquakin.core.lexer: more than 15% of its mutants timed out, which is workers hanging" in (
+        capsys.readouterr().out
+    )
+
+
+def test_workers_start_jax_after_the_fork(cm):
+    """Forked after JAX's backend started, a worker inherits none of its compiler
+    threads and hangs on its first new compilation; the default isolation forks
+    from mutmut's main process, which has run the whole selection, and limits
+    workers by CPU time only, so a hung one is never stopped."""
+    config = cm.configuration()
+    assert config["process_isolation"] == "forkserver"
+    assert config["forkserver_warmup"] == "none"
