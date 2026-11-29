@@ -50,6 +50,56 @@ def require_matplotlib():
     return plt
 
 
+def plot_species(x, series, *, xlabel, units_of, ylabel="concentration", ax=None, **kwargs):
+    """Draw species trajectories on one axes, labelled as every ``plot()`` does.
+
+    The one plotting body behind the reactor and plant ``plot`` methods. The
+    caller reads (and so validates) every series before this is called, so an
+    unknown name raises before a figure is created.
+
+    Parameters
+    ----------
+    x : array-like, shape ``(n_points,)``
+        The independent axis (time, or position for a PFR).
+    series : dict[str, array-like]
+        ``{species: values}`` in display order, each of shape ``(n_points,)``.
+    xlabel : str
+        The x-axis label.
+    units_of : callable
+        ``units_of(species) -> str``, the units shown on a one-species y-axis.
+    ylabel : str, optional
+        The y-axis label when several species are drawn (with a legend).
+    ax : matplotlib.axes.Axes, optional
+        Axes to draw on. If ``None``, a new figure/axes is created.
+    **kwargs
+        Forwarded to ``ax.plot``.
+
+    Returns
+    -------
+    matplotlib.axes.Axes
+        The axes drawn on.
+
+    Raises
+    ------
+    ImportError
+        If matplotlib is not installed.
+    """
+    plt = require_matplotlib()
+    if ax is None:
+        _, ax = plt.subplots()
+    x = np.asarray(x)
+    for sp, values in series.items():
+        ax.plot(x, np.asarray(values), label=sp, **kwargs)
+    ax.set_xlabel(xlabel)
+    names = list(series)
+    if len(names) == 1:
+        ax.set_ylabel(f"{names[0]} [{units_of(names[0])}]")
+    else:
+        ax.set_ylabel(ylabel)
+        ax.legend()
+    return ax
+
+
 def build_dataframe(
     index,
     columns,
@@ -373,21 +423,17 @@ class PlottableSolutionMixin:
         KeyError
             If a species name is unknown (with a "did you mean?" hint).
         """
-        plt = require_matplotlib()
         names = list(self.model.species) if species is None else name_list(species)
-        if ax is None:
-            _, ax = plt.subplots()
+        series = {sp: self.C_named(sp) for sp in names}
         _, x = self._table_index()
-        x = np.asarray(x)
-        for sp in names:
-            ax.plot(x, np.asarray(self.C_named(sp)), label=sp, **kwargs)
-        ax.set_xlabel(self._independent_axis_label())
-        if len(names) == 1:
-            ax.set_ylabel(f"{names[0]} [{self.units_named(names[0])}]")
-        else:
-            ax.set_ylabel("concentration")
-            ax.legend()
-        return ax
+        return plot_species(
+            x,
+            series,
+            xlabel=self._independent_axis_label(),
+            units_of=self.units_named,
+            ax=ax,
+            **kwargs,
+        )
 
 
 class ExportableSolutionMixin:
