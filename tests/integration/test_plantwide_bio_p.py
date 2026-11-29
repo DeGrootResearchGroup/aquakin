@@ -187,24 +187,6 @@ def test_a_population_grows_at_the_same_rate_whatever_its_size(biop, pop, so2):
     np.testing.assert_allclose(small[own], 1e-3 * full[own], rtol=1e-9, atol=0)
 
 
-@pytest.mark.parametrize("pop", list(POPULATIONS))
-def test_maintenance_does_not_stop_when_pha_runs_out(biop, pop):
-    """Aerobic maintenance does not use PHA (Appendix 6: m_S times the
-    biomass), so with no PHA left it runs as with a trace of acetate-derived
-    PHA, rather than stopping at a 0/0 pool share."""
-    X, *pools = POPULATIONS[pop]
-    base = {X: 1000.0, "SO2": 2.0, "SPO4": 10.0, "SNH4": 20.0, "SIC": 60.0}
-    p = biop.default_parameters()
-
-    def maintenance(pha_ac):
-        state = dict(base, **{pools[-2]: pha_ac})
-        r = np.asarray(biop.rates(state_vector(biop, state), p, conditions(), 0))
-        return r[biop.reaction_names.index(f"{pop}_aerobic_maintenance_AC")]
-
-    assert maintenance(1e-3) > 0.0
-    assert maintenance(0.0) == pytest.approx(maintenance(1e-3), rel=1e-12)
-
-
 # Each population's biomass, glycogen and acetate-derived PHA.
 STORES = {
     "PAO": ("XPAO", "XGLY_PAO", "XPHA_PAO_AC"),

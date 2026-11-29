@@ -350,7 +350,15 @@ Open from the review: the core's `eta_b_AN` 0.25 has no source (Barker &
 Dold's 0.08 is the endogenous-residue fraction, not a decay factor;
 Siegrist et al. 1999 is the candidate); temperature coefficients are applied
 outside their sources' ranges (ASM2d's in the digester, Siegrist's in cold
-activated sludge); `pKa_IN` is not temperature-corrected.
+activated sludge); `pKa_IN` is not temperature-corrected. PAO and GAO
+maintenance stops at exactly zero PHA, where both pool shares are 0/0; the
+reference implementation keeps it running (it takes the PHA as all PHB then).
+Writing the acetate share as `1 - share_PR` fixes that, but on the A2O the
+steady state then stalls (PTC falls back to a forward solve at a scaled
+residual of 2.2e-4, against a passing test before): the residual sits in the
+nearly washed-out Competibacter, about 1e-7 g COD/m3 still decaying at
+0.02 1/d. Left as it was until the steady solver's handling of a vanishing
+population is understood.
 
 **Digester states against ADM1 (2026-11-29, after decision 22).** The review
 found ammonium 1988 against ADM1's 1322 g N/m3 and acetate 47% high. Rerun on

@@ -386,11 +386,8 @@ def expressions() -> dict:
         e[f"x_C_{pop}"] = f"[{X}] / {num(COD_X)}"
         e[f"f_PHA_{pop}"] = f"safe_div(pha_C_{pop}, x_C_{pop})"
         e[f"f_GLY_{pop}"] = f"safe_div([{s['GLY']}] / 32.0, x_C_{pop})"
-        # Each pool's share of the PHA; without PHA, all of it counts as
-        # acetate-derived (the reference implementation's PHB), so maintenance,
-        # which does not use PHA, keeps running (Appendix 6).
+        e[f"share_AC_{pop}"] = f"safe_div([{s['AC']}] / {c_ac}, pha_C_{pop})"
         e[f"share_PR_{pop}"] = f"safe_div([{s['PR']}] / {c_pr}, pha_C_{pop})"
-        e[f"share_AC_{pop}"] = f"1 - share_PR_{pop}"
         fmax = "fGLY_max_PAO" if pop == "PAO" else "fGLY_max_GAO"
         e[f"room_GLY_{pop}"] = f"max({fmax} - f_GLY_{pop}, 0)"
         # Murnleitner kinetics on the storage fractions (Appendix 6), C-mol/h
