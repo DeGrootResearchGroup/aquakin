@@ -23,15 +23,16 @@ and Siegrist et al.'s (2002), not fitted to ADM1. Its ammonium is 2074
 against ADM1's 1323 g N/m3, but the feed already accounts for 745 of the
 difference: the core's inerts and biomass carry less N than ASM1's (0.02 and
 0.07 g N/g COD against 0.06 and 0.08), so the translated feed holds 773 g N/m3
-of ammonium where ADM1's holds 28. Acetate is 138 against 89 g COD/m3, but
+of ammonium where ADM1's holds 28. Acetate is 143 against 89 g COD/m3, but
 the core lumps butyrate and valerate into acetate and propionate: total VFA
-is 155 against 133.
+is 161 against 133.
 
 About 30 s.
 """
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import jax.numpy as jnp
@@ -43,6 +44,8 @@ from aquakin.plant.headspace import HeadspaceDigesterUnit
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.interfaces import ASM1toADM1
 from tests.validation.bsm2_digester_reference import INFLUENT, T_OP, V_LIQ
+
+sys.path.insert(0, str(Path(__file__).parents[2] / "examples" / "plantwide" / "bsm1"))
 
 pytestmark = pytest.mark.validation
 
@@ -74,26 +77,14 @@ def test_feed_translates_to_the_published_bsm2_digester_input():
 
 
 def _core_feed(core):
-    """The ASM1 feed in the core model's species. Inert particulates and
-    endogenous products are both ``XI``; alkalinity is inorganic carbon. The
-    models' organic N contents differ (ASM1 0.08 g N/g COD in biomass and 0.06
-    in inerts), so total N is kept equal by putting the difference in
-    ammonium. Alkalinity (mol/m3) is bicarbonate carbon, converted by the
-    model's declared CO2 molar mass."""
-    a = ASM1_FEED
-    feed = {
-        "SF": a["SS"], "SI": a["SI"], "XS": a["XS"], "XH": a["XB_H"], "XAUT": a["XB_A"],
-        "XI": a["XI"] + a["XP"], "SO2": a["SO"], "SNO3": a["SNO"],
-        "SIC": a["SALK"] / 1000.0 * core.gases.by_gas("CO2").molar_mass,
-    }  # fmt: skip
-    n_fed = (
-        a["SNH"] + a["SND"] + a["XND"] + a["SNO"]
-        + 0.08 * (a["XB_H"] + a["XB_A"]) + 0.06 * (a["XI"] + a["XP"])
-    )  # fmt: skip
-    comp = core.composition()
-    n_organic = sum(comp.get(s, {}).get("N", 0.0) * v for s, v in feed.items())
-    feed["SNH4"] = n_fed - n_organic
-    return feed
+    """The ASM1 feed in the core model's species, as the BSM1 comparison
+    carries ASM1 over (``bsm1_comparison.carry_over``): inert particulates and
+    endogenous products are both ``XI``, alkalinity is inorganic carbon, and
+    total N is kept by putting the difference between the two models' organic
+    N contents in ammonium."""
+    import bsm1_comparison
+
+    return bsm1_comparison.carry_over(core, ASM1_FEED)
 
 
 def _digest(core, feed):

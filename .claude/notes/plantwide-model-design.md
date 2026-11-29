@@ -350,7 +350,7 @@ Open from the review: the core's `eta_b_AN` 0.25 has no source (Barker &
 Dold's 0.08 is the endogenous-residue fraction, not a decay factor;
 Siegrist et al. 1999 is the candidate); temperature coefficients are applied
 outside their sources' ranges (ASM2d's in the digester, Siegrist's in cold
-activated sludge); `pKa_IN` is not temperature-corrected. PAO and GAO
+activated sludge). PAO and GAO
 maintenance stops at exactly zero PHA, where both pool shares are 0/0; the
 reference implementation keeps it running (it takes the PHA as all PHB then).
 Writing the acetate share as `1 - share_PR` fixes that, but on the A2O the
@@ -360,6 +360,14 @@ nearly washed-out Competibacter, about 1e-7 g COD/m3 still decaying at
 0.02 1/d. Left as it was until the steady solver's handling of a vanishing
 population is understood.
 
+**Free ammonia (2026-11-29).** The core's ammonia equilibrium was ADM1's
+pKa fixed at its 35 C value (8.955), while the nitrite level computed free
+ammonia with Anthonisen et al.'s temperature-dependent form. The core now
+defines Anthonisen's form once (`T_FA`, `free_ammonia`) and the nitrite level
+inherits it. Its pKa is within 0.015 of ADM1's van't Hoff form between 20 and
+35 C (8.94 against 8.955 at 35 C), so the digester moves little: acetate
+138 to 143 g COD/m3, methane unchanged at 1167 kg/d.
+
 **Digester states against ADM1 (2026-11-29, after decision 22).** The review
 found ammonium 1988 against ADM1's 1322 g N/m3 and acetate 47% high. Rerun on
 BSM2's digester feed (tank 5 of the 900-day run, g/m3):
@@ -368,8 +376,8 @@ BSM2's digester feed (tank 5 of the 900-day run, g/m3):
 |---|---|---|
 | ammonium (g N) | 2074 | 1323 |
 | ammonium in the feed (g N) | 773 | 28 |
-| acetate / propionate / butyrate + valerate (g COD) | 138 / 17.6 / - | 89 / 17.6 / 26 |
-| total VFA (g COD) | 155 | 133 |
+| acetate / propionate / butyrate + valerate (g COD) | 143 / 17.6 / - | 89 / 17.6 / 26 |
+| total VFA (g COD) | 161 | 133 |
 | soluble substrate: SF / sugars + amino acids + LCFA | 0.3 | 125 (LCFA 107) |
 | slowly biodegradable: XS / Xc + carbohydrates + proteins + lipids | 112 | 256 |
 | inerts | 14853 | 17216 |
@@ -380,7 +388,7 @@ The ammonium gap is the feed translation, not digestion: total N is kept
 equal, and the core's inerts and biomass carry less N than ASM1's (0.02 and
 0.07 g N/g COD against 0.06 and 0.08), so the difference enters as ammonium
 (745 of the 751 g N/m3). The acetate gap is mostly lumping: the core has no
-butyrate or valerate, so total VFA is 17% high. ADM1 holds 107 g COD/m3 of
+butyrate or valerate, so total VFA is 21% high. ADM1 holds 107 g COD/m3 of
 LCFA the core has no state for, and its inerts are higher because its
 interface puts part of the feed's biomass into them, which the core instead
 degrades (particulate COD destroyed 58.9% against 54.2%).

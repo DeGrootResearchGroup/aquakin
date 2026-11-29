@@ -27,6 +27,7 @@ import sys
 from pathlib import Path
 
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 import aquakin
@@ -66,6 +67,14 @@ def test_plant_conserves_nitrogen_phosphorus_and_cod(nitrite_bsm1):
 
 
 def test_level_nitrifies_through_nitrite_on_bsm1(nitrite_bsm1):
+    """Ammonium below a tenth of the influent's and nitrite below 0.5 g N/m3
+    (the module docstring's sources); NOB persist (Law et al. 2019, Liu et al.
+    2019). AOB outnumber NOB by at least ``(YAOB / YNOB) * (bNOB / bAOB)``: the
+    two groups oxidize nearly the same N flux (little nitrite leaves or cycles
+    through denitrification), and at steady state each group's biomass is its
+    yield times that flux times the sludge age over (1 + decay times sludge
+    age); with AOB decaying faster, the ratio falls with sludge age towards
+    that bound and stays above it."""
     b, model, result, _ = nitrite_bsm1
     tank5 = result["plant"].states_by_unit(result["steady"].state)["tank5"]
 
@@ -76,4 +85,7 @@ def test_level_nitrifies_through_nitrite_on_bsm1(nitrite_bsm1):
     assert at("SNH4") < 0.1 * influent_nh4
     assert at("SNO2") < 0.5
     assert at("SNO3") > 10.0 * at("SNO2")
-    assert at("XAOB") > at("XNOB") > 1.0
+    p = dict(zip(model.parameters, np.asarray(model.default_parameters())))
+    least = p["YAOB"] / p["YNOB"] * p["bNOB"] / p["bAOB"]
+    assert at("XAOB") / at("XNOB") > least
+    assert at("XNOB") > 1.0
