@@ -146,6 +146,11 @@ solve's adjoint.
 - Keep the fast gate meaningful: a feature whose only tests are `slow` is
   unprotected on a normal PR. Give it a small-plant or unit-level test in the
   fast tier that exercises the same code path, and keep the full-scale one slow.
+- **Mark slowness per test, never per module or class**: a module-level
+  `pytestmark = pytest.mark.slow` also hides every cheap test the file gains
+  later. `tests/unit/test_slow_marks.py` enforces it; the weekly
+  `commit-durations` job lists the `slow` tests recorded under 5 s as candidates
+  for the fast tier (advisory, `scripts/check_fast_tier_budget.py`).
 - New test file in `tests/integration` or `tests/unit`: the shard split reads
   `.test_durations`; CI refreshes it, so do not edit it by hand.
 - **Measure coverage with `--cov=aquakin`, never `--cov=<dotted.module.path>`.**

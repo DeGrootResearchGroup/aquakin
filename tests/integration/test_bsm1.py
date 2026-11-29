@@ -24,9 +24,8 @@ from aquakin import (
 from aquakin.plant.bsm import build_bsm1, load_bsm1_influent
 from aquakin.plant.influent import InfluentSeries
 
-# Slow module: full BSM1 plant solves (5 reactors + clarifier + recycles).
-# Excluded from the fast PR gate; runs in the merge-to-main suite.
-pytestmark = pytest.mark.slow
+# Each test is marked slow on its own: most solve the full BSM1 plant (5
+# reactors + clarifier + recycles) and run in the merge-to-main suite.
 
 
 @pytest.fixture(scope="module")
@@ -85,11 +84,13 @@ def sol_15d(bsm1_plant):
     return _run(bsm1_plant, t_end=15.0)
 
 
+@pytest.mark.slow
 def test_bsm1_builds_and_solves(sol_10d):
     sol = sol_10d
     assert jnp.all(jnp.isfinite(sol.state))
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("use_takacs", [False, True])
 def test_recycle_presolve_makes_mopup_passes_irrelevant(
     asm1, constant_influent, use_takacs
@@ -115,6 +116,7 @@ def test_recycle_presolve_makes_mopup_passes_irrelevant(
     assert np.allclose(d2, d10, rtol=1e-8, atol=tol)
 
 
+@pytest.mark.slow
 def test_recycle_passes_validated_and_configurable(asm1):
     from aquakin.plant import Plant
 
@@ -124,6 +126,7 @@ def test_recycle_passes_validated_and_configurable(asm1):
     assert Plant("p", time_unit="d").recycle_passes == 3  # default
 
 
+@pytest.mark.slow
 def test_bsm1_nitrification_active(sol_15d):
     """Under aerobic conditions in tank 5, NH4 should be largely oxidised."""
     sol = sol_15d
@@ -134,6 +137,7 @@ def test_bsm1_nitrification_active(sol_15d):
     assert tank5_SNO > 1.0, f"SNO not produced: {tank5_SNO}"
 
 
+@pytest.mark.slow
 def test_bsm1_biomass_sustained(sol_15d):
     """RAS recycle should keep biomass concentrations elevated."""
     sol = sol_15d
@@ -146,6 +150,7 @@ def test_bsm1_biomass_sustained(sol_15d):
     assert xba > 10.0, f"XB_A washed out: {xba}"
 
 
+@pytest.mark.slow
 def test_bsm1_aerobic_anoxic_separation(sol_10d):
     """Aerobic tanks should have positive SO; anoxic tanks ~zero."""
     sol = sol_10d
@@ -163,6 +168,7 @@ def test_bsm1_aerobic_anoxic_separation(sol_10d):
     assert so5 > 5 * so1
 
 
+@pytest.mark.slow
 def test_bsm1_grad_through_plant(bsm1_plant):
     """jax.grad through plant.solve is finite and its derivative along the
     autotroph growth rate ``muA`` matches a central finite difference."""
@@ -200,6 +206,7 @@ def test_bsm1_grad_through_plant(bsm1_plant):
     assert float(g @ v) == pytest.approx(fd, rel=2e-2)
 
 
+@pytest.mark.slow
 def test_bsm1_takacs_reaches_steady_state(asm1, constant_influent):
     """The full Takács 1-D clarifier plant integrates to the correct BSM1
     steady state (not just the fast stateless IdealClarifier). This exercises
@@ -221,6 +228,7 @@ def test_bsm1_takacs_reaches_steady_state(asm1, constant_influent):
     assert float(sol.C_named("tank5", "SNO")[-1]) > 1.0
 
 
+@pytest.mark.slow
 def test_bsm1_dry_weather_runs(asm1):
     """The dry-weather influent CSV drives the plant efficiently to a healthy
     state. This is the dynamic-influent counterpart of the steady-state test
@@ -241,6 +249,7 @@ def test_bsm1_dry_weather_runs(asm1):
     assert float(sol.C_named("tank5", "SNO")[-1]) > 1.0
 
 
+@pytest.mark.slow
 def test_bsm1_takacs_dry_weather_runs(asm1):
     """The full Takács 1-D clarifier plant also integrates the dynamic dry
     influent to a healthy state (issue #30): the fixed-setpoint recycle pumps
@@ -257,6 +266,7 @@ def test_bsm1_takacs_dry_weather_runs(asm1):
     assert float(sol.C_named("tank5", "SNH")[-1]) < 5.0
 
 
+@pytest.mark.slow
 def test_metrics_compute_finite(asm1, bsm1_plant, sol_10d):
     """The metrics module produces finite values on a BSM1 trajectory."""
     plant, sol = bsm1_plant, sol_10d
@@ -273,6 +283,7 @@ def test_metrics_compute_finite(asm1, bsm1_plant, sol_10d):
     assert float(tss) > 0.0
 
 
+@pytest.mark.slow
 def test_metrics_accept_stream_series(asm1, bsm1_plant, sol_10d):
     """The metric kernels take a StreamSeries directly (model from the stream),
     giving the same result as the unpacked-array call."""
@@ -294,6 +305,7 @@ def test_metrics_accept_stream_series(asm1, bsm1_plant, sol_10d):
     assert jnp.allclose(tss_stream, tss_arrays)
 
 
+@pytest.mark.slow
 def test_evaluate_bsm1_indices(asm1, constant_influent):
     """evaluate_bsm1 returns finite, positive EQI / OCI and component terms."""
     plant = build_bsm1(model=asm1)
@@ -320,6 +332,7 @@ def test_evaluate_bsm1_indices(asm1, constant_influent):
     assert ev.aerated_tanks == ["tank3", "tank4", "tank5"]
 
 
+@pytest.mark.slow
 def test_evaluate_bsm1_on_single_point_steady_state(asm1, constant_influent):
     """The natural 'run to steady state, then evaluate' flow used to crash with
     ZeroDivisionError, because run_to_steady_state returns a one-point solution
