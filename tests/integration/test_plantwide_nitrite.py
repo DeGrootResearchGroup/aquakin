@@ -110,8 +110,10 @@ def _rates_at(model, state, T, pH):
 @pytest.mark.parametrize(("T", "pH"), [(293.15, 7.0), (288.15, 7.8)])
 def test_nitrifier_growth_is_monod_on_ammonium_and_nitrite_inhibited_by_fa_and_fna(nitrite, T, pH):
     """AOB and NOB growth written out by hand: AOB 0.9 1/d (Jones et al. 2005),
-    NOB 0.78 1/d (Hiatt & Grady 2008), with the growth thetas fitted to Kaelin
-    et al.'s (2009) net growth (1.103899434 and 1.075318211, as generated);
+    NOB 0.78 1/d (Hiatt & Grady 2008), with the growth thetas the generator
+    fits to Kaelin et al.'s (2009) net growth (1.103899434 and 1.075318211:
+    regression values here; the fit itself is checked against Kaelin by
+    ``test_net_growth_follows_kaelin_and_aob_overtake_nob_when_warm``);
     Monod on total ammonium (0.6, Mannucci et al. 2020) and total nitrite
     (0.1); apparent floc oxygen half-saturations 0.65 and 0.23 (Daebel et al.
     2007); free ammonia and free nitrous acid from Hiatt & Grady's eqs 2-5. AOB

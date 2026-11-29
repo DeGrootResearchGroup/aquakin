@@ -10,9 +10,15 @@ anaerobic, 3.5 h aerobic, 50% exchange, 8-day sludge age, 5 C-mmol/L VFA,
   the biomass, otherwise the two largest coexist);
 - the population shares equal those of the faithful reference implementation
   of the source (``examples/plantwide/lopez_vazquez_2009``, PHA by type, yields
-  from the current composition) to 3 points: the most the model's
-  simplification (PHA pools by origin, constant yields) was measured to cost
-  over the whole grid is 3.1, and at these four it is 1.2.
+  from the current composition) to 3 points. The model's simplification
+  (PHA pools by origin, constant yields) was measured to cost at most 1.8
+  points over the grid's 24 conditions at pH 6.0 and 7.0, which is where
+  these four sit.
+
+Known gap, not tested here: at pH 7.5 the departure grows with temperature
+and with the propionate share, to 12.3 points on all-propionate feed at 30 C,
+where the model gives PAO (0.62) and both the reference and the source give
+Alphaproteobacteria GAOs. A case there would have to accept the wrong outcome.
 
 The whole grid (about 25 minutes) is ``aquakin_grid.py`` in that folder.
 """

@@ -7,7 +7,9 @@ Checked against independent references:
   is clean;
 - the PAO's metabolic yields equal those of the shipped TU Delft model
   (``asm2d_tud``), which the PAO is built on: anaerobic PHA and glycogen per
-  acetate exactly, aerobic and anoxic growth on PHA to 1%;
+  acetate exactly, aerobic growth on PHA to 1%. The anoxic growth yield is
+  checked too, but it is a regression pin, not an independent check: the
+  anoxic ATP/NADH ratio was chosen to give it;
 - the GAO acetate uptake at pH 7 equals Zeng et al. (2003a, Eq. I), converted
   to g COD, the pH-dependent part included;
 - an anaerobic batch: the phosphate released per acetate is ``(1/4 + alpha)``
@@ -59,6 +61,7 @@ def test_pao_yields_equal_the_tu_delft_model(biop):
     assert ana["XPHA_PAO_AC"] == pytest.approx(p["YSA_AN"], rel=1e-12)
     aer = _row(biop, "PAO_aerobic_growth_on_PHA_AC")
     assert aer["XPAO"] == pytest.approx(1 / p["YPHA_O"], rel=1e-2)
+    # Regression pin: DELTA_ANOXIC in the generator is set to give this yield.
     anox = _row(biop, "PAO_anoxic_growth_on_PHA_AC")
     assert anox["XPAO"] == pytest.approx(1 / p["YPHA_NO"], rel=1e-2)
     # Nitrate reduced to N2, one for one in N.

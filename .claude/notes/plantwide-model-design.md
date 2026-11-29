@@ -81,7 +81,8 @@ against.
    beside acidogens (500 g/m³) starved the acidogens out of a continuous
    digester (20 d, 35 C), taking the hydrogen and propionate pathways with
    them. With the BNRM1 structure every anaerobic group persists and 83% of the
-   biodegradable COD fed leaves as methane.
+   biodegradable COD fed leaves as methane. (Replaced by decision 16; the
+   figure is the 2026-11-23 model's, not the current one's.)
 5. **Branching:** model work continues on the session branch after the design
    note's PR merged.
 
@@ -156,7 +157,7 @@ kept equal by putting the organic-N difference in ammonium.
     is fixed at a reference pH. The error of both against a faithful
     implementation of the source is measured before the level is committed.
     *Measured (2026-11-26)* with a reference implementation of the source
-    (scratch, numpy/scipy; the corrections below applied; PHA by type, yields
+    (numpy/scipy, now `examples/plantwide/lopez_vazquez_2009`; the corrections below applied; PHA by type, yields
     from the current composition) on the source's own 36-condition grid
     (10/20/30 C, pH 6.0/7.0/7.5, four acetate:propionate ratios; reconstructed
     SBR: 6 h cycle, 2 h anaerobic, 3.5 h aerobic, 50% exchange, SRT 8 d, 5
@@ -349,8 +350,14 @@ Open from the review: the core's `eta_b_AN` 0.25 has no source (Barker &
 Dold's 0.08 is the endogenous-residue fraction, not a decay factor;
 Siegrist et al. 1999 is the candidate); temperature coefficients are applied
 outside their sources' ranges (ASM2d's in the digester, Siegrist's in cold
-activated sludge); `pKa_IN` is not temperature-corrected; the competition
-test's tolerance and the regression pins (item 4).
+activated sludge); `pKa_IN` is not temperature-corrected.
+
+The competition test's 3-point tolerance was justified by the simplified
+form's 3.1-point worst case; the generated model's is 12.3 points, all of it
+at pH 7.5 (1.8 at most at pH 6.0 and 7.0, where the test's four cases sit).
+The test now says so and names the pH 7.5 propionate case as a known gap. The
+anoxic PAO yield against `asm2d_tud` and the generated nitrifier thetas are
+labelled as regression pins in their tests.
 
 ## What the bio-P and acidogen sources give (read 2026-11-26)
 
@@ -701,15 +708,16 @@ So growth theta is fitted (least squares in log, 10-25 C) to make growth
 minus decay follow Kaelin: AOB 1.104 (6% worst error), NOB 1.075 (0.6%);
 NOB outgrow AOB below about 19 C. The earlier choices, AOB 1.072 (WERF) and
 NOB 1.11 (Mehrani et al. 2021), had the order reversed. On BSM1 at 15 C the
-fitted pair leaves 17.4 g N/m3 of ammonium (Hunik's pair 14.3; AOB 1.072,
-7.84).
+fitted pair left 17.4 g N/m3 of ammonium (Hunik's pair 14.3; AOB 1.072,
+7.84); after decisions 21-26 it leaves 13.45 (`examples/plantwide/bsm1`).
 
 **SHARON (Hellinga et al. 1998).** Lab CSTR without sludge retention, 35 C,
 1.5 d residence, 80 min aerobic / 40 min anoxic with methanol; centrate with
 1000 g NH4-N/m3, HCO3/N 1.1 mol/mol, pH 8.1-8.4: NOB washed out and the
 nitrite route held for two years, 80-85% conversion. Hellinga et al. found no
-ammonia inhibition of AOB up to 6000 g NH4-N/m3 at pH 7 and 40 C (about 95 g
-NH3-N/m3) and model AOB with FNA inhibition only (0.2 g HNO2-N/m3). With
+ammonia inhibition of AOB up to 6000 g NH4-N/m3 at pH 7 and 40 C (70 g
+NH3-N/m3 by Hellinga et al. 1999's conversion; Anthonisen et al.'s
+equilibrium gives about 95) and model AOB with FNA inhibition only (0.2 g HNO2-N/m3). With
 ASMN's free-ammonia inhibition of AOB (1.0 g N/m3) the level loses AOB and
 NOB in that reactor at 35 C (fixed pH 7.4, continuous aeration); without it,
 AOB stay and NOB wash out (nitrite 569, ammonium 401 g N/m3), and at 20 C both
@@ -844,13 +852,15 @@ anyone who knows the IWA family.
 | Organics | `SF` fermentable substrate, `SA` acetate, `SPRO` propionate, `SI` soluble inert, `XS` slowly biodegradable, `XI` particulate inert |
 | Biomass | `XH` heterotrophs (also the fermenters), `XAUT` nitrifiers, `XPRO` propionate oxidizers, `XAC` acetoclastic methanogens, `XH2M` hydrogenotrophic methanogens |
 | Dissolved | `SO2`, `SNH4`, `SNO3`, `SN2`, `SH2`, `SCH4`, `SIC` (total inorganic carbon, g C/m³) |
-| Not yet | inorganic suspended solids (for TSS) and the gas phase (see *Engine work*) |
+| Not in the model | inorganic suspended solids (for TSS); the gas phase belongs to the units (see *Gas phase*) |
 
-**`plantwide_bio_p` adds** `SPO4`, `XPAO`, `XPP`, `XPHA`, `XGLY` (the PAO's
-storage pools) and `XGAO`, `XPHA_GAO`, `XGLY_GAO` (decision 8).
+**`plantwide_bio_p` adds** `SPO4`, the PAOs `XPAO` with `XPP`, `XGLY_PAO` and
+two PHA pools by origin `XPHA_PAO_AC`, `XPHA_PAO_PR` (decision 10), and two
+GAO groups with the same three pools each: Competibacter `XGAOC` and
+Alphaproteobacteria `XGAOA` (decision 8). 32 states.
 
 **`plantwide_nitrite` replaces** `XAUT` with `XAOB`, `XNOB` and adds `SNO2`,
-`XAMX`.
+`XAMX`. 35 states.
 
 **`plantwide_chem` adds** `SCa`, `SMg`, `SK`, lumped strong cations / anions,
 `SFe3` / `SFe2` and the iron and mineral solids (calcite, struvite, a calcium
@@ -862,9 +872,10 @@ phosphate, iron phosphate / hydroxide), plus `G_NH3`.
 
 | Processes | Primary source |
 |---|---|
-| Hydrolysis of `XS` by heterotrophs (aerobic, anoxic, anaerobic), heterotroph growth on `SF` and `SA` (O₂, NO₃), nitrification | ASM2d (Henze et al., 1999) |
-| Decay of every group by death-regeneration (heterotrophs and nitrifiers with ASM2d's `fXI` = 0.1); heterotrophs at 0.25 of the rate without O₂ and NO₃ | ASM2d; Barker & Dold (1997) use the same form with 0.08, the value Ikumi et al. (2014) found consistent with digestion |
-| Fermentation as heterotroph growth without O₂ and NO₃, in every unit (decision 16) | Barker & Dold (1997); Hauduc et al. (2013); kinetics of the Varga et al. (2018) model |
+| Hydrolysis of `XS` by heterotrophs (aerobic, anoxic, and without O₂ and NO₃ at `etafe` 0.4), heterotroph growth on `SF` and `SA` (O₂, NO₃), nitrification | ASM2d (Henze et al., 1999) |
+| First-order hydrolysis of `XS` without O₂ and NO₃, independent of the heterotrophs (decision 22) | Siegrist et al. (2002), Table 3 |
+| Decay of every group by death-regeneration (heterotrophs and nitrifiers with ASM2d's `fXI` = 0.1); heterotrophs at `eta_b_AN` = 0.25 of the rate without O₂ and NO₃ | ASM2d; the 0.25 has no source yet (see *Independent review*) |
+| Fermentation as heterotroph growth without O₂ and NO₃, in every unit (decision 16) | Barker & Dold (1997), structure and kinetics (decision 24); Hauduc et al. (2013) |
 | Fermentation products: acetate, propionate, hydrogen | split of Siegrist et al. (2002), Table 2 |
 | Propionate oxidation, acetoclastic and hydrogenotrophic methanogenesis, their H₂ and NH₃ inhibition | ADM1 (Batstone et al., 2002; BSM2 values), temperature dependence of Siegrist et al. (2002) |
 | Carbon contents of the organic components | Siegrist et al. (2002), Table 2 |
@@ -889,16 +900,18 @@ phosphate, iron phosphate / hydroxide), plus `G_NH3`.
 
 | Processes | Primary source |
 |---|---|
-| PAO: anaerobic VFA uptake into PHA with P release and glycogen use, polyphosphate and glycogen storage, growth on PHA (aerobic, anoxic), maintenance, decay of the cell and its pools | TU Delft metabolic model (Meijer et al., 2001), as in the shipped `asm2d_tud` |
-| GAO: anaerobic VFA uptake into PHA from glycogen, glycogen storage and growth on PHA (aerobic, anoxic), maintenance, decay; acetate / propionate, temperature and pH effects on the competition | López-Vázquez et al. (2009) |
+| PAO: anaerobic VFA uptake into PHA with P release and glycogen use, polyphosphate and glycogen storage, growth on PHA (aerobic, anoxic), maintenance, decay of the cell and its pools | TU Delft metabolic model (Meijer et al., 2001), as in the shipped `asm2d_tud`; rates and temperature dependence of López-Vázquez et al. (2009), Appendices 5-6 |
+| Storage capped by the PHA the population oxidizes (decision 21) | Zeng et al. (2003a), Eq. 24-25 |
+| GAO (Competibacter, Alphaproteobacteria): anaerobic VFA uptake into PHA from glycogen, glycogen storage and growth on PHA (aerobic only, decision 23), maintenance, decay; acetate / propionate, temperature and pH effects on the competition | López-Vázquez et al. (2009), Appendices 1, 5, 6; Zeng et al. (2003a) |
 | P release in the sludge line | checked against Solon et al. (2017) |
 
 ### `plantwide_nitrite`
 
 | Processes | Primary source |
 |---|---|
-| AOB and NOB growth on ammonium / nitrite, FA and FNA inhibition, decay | Jones et al. (2005); Friedrich et al. (2017); Mannucci et al. (2020); Hiatt & Grady (2008); Anthonisen et al. (1976); Daebel et al. (2007); Mehrani et al. (2021) |
-| Two-step denitrification | Hiatt & Grady (2008) |
+| AOB and NOB growth on ammonium / nitrite, decay | Jones et al. (2005); Hiatt & Grady (2008); Mannucci et al. (2020); Daebel et al. (2007); Mehrani et al. (2021); Friedrich et al. (2017); growth thetas fitted to Kaelin et al. (2009) |
+| FNA inhibition of AOB (no FA inhibition); FA and FNA inhibition of NOB | Hellinga et al. (1998, 1999); Hiatt & Grady (2008); Anthonisen et al. (1976) |
+| Two-step denitrification by heterotrophs and PAOs, nitrite half-saturation | Hiatt & Grady (2008); Latimer et al. (2009) |
 | Anammox growth and decay | Hao et al. (2002); Strous et al. (1998, 1999) |
 
 ### `plantwide_chem`
