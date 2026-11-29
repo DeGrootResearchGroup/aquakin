@@ -234,7 +234,9 @@ ever formed.
   (`time_dependent=True`), so a stiff plant gradient is finite with nothing to set.
   `event=` pins the through-solve path (so `run_to_steady_state` is unaffected);
   `integrator=IntegratorConfig(dtmax=...)` with `method="stable"` raises
-  `ValueError`. A `jax.jit`-wrapped forward solve looks traced and so takes the
+  `ValueError`; reverse-mode `dynamic_sensitivity` / `dynamic_dgsm` refuse
+  `dtmax=` themselves first, with advice in their own arguments
+  (`mode="forward"`). A `jax.jit`-wrapped forward solve looks traced and so takes the
   discrete adjoint (correct but uncached); pass `method="through_solve"` for the
   cached path.
 - **The plant's cached recycle map is used only on the primal right-hand side and

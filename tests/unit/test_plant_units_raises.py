@@ -484,6 +484,21 @@ def test_dynamic_sensitivity_operating_requires_forward(decay_plant):
         )
 
 
+@pytest.mark.parametrize("screen", ["steady_state_dgsm", "dynamic_dgsm"])
+@pytest.mark.parametrize("bad", [[0.2, 0.05], [0.1, 0.1]], ids=["reversed", "empty"])
+def test_dgsm_range_upper_must_exceed_lower(decay_plant, screen, bad):
+    # Both plant screens check hi > lo per range before any solve, with the
+    # reactor DGSM's message.
+    extra = {"t_span": (0.0, 1.0)} if screen == "dynamic_dgsm" else {}
+    with pytest.raises(ValueError, match=r"each range must satisfy upper > lower"):
+        getattr(decay_plant, screen)(
+            ranges=[bad],
+            output_fn=lambda _: jnp.zeros((1,)),
+            wrt=["simple_decay.A_to_B.k"],
+            **extra,
+        )
+
+
 def test_dynamic_dgsm_ranges_wrong_shape(decay_plant):
     with pytest.raises(ValueError, match=r"ranges must have shape"):
         decay_plant.dynamic_dgsm(
