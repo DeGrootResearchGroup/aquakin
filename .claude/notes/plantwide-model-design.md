@@ -350,15 +350,31 @@ Open from the review: the core's `eta_b_AN` 0.25 has no source (Barker &
 Dold's 0.08 is the endogenous-residue fraction, not a decay factor;
 Siegrist et al. 1999 is the candidate); temperature coefficients are applied
 outside their sources' ranges (ASM2d's in the digester, Siegrist's in cold
-activated sludge); `pKa_IN` is not temperature-corrected. PAO and GAO
+activated sludge). PAO and GAO
 maintenance stops at exactly zero PHA, where both pool shares are 0/0; the
 reference implementation keeps it running (it takes the PHA as all PHB then).
 Writing the acetate share as `1 - share_PR` fixes that, but on the A2O the
 steady state then stalls (PTC falls back to a forward solve at a scaled
-residual of 2.2e-4, against a passing test before): the residual sits in the
-nearly washed-out Competibacter, about 1e-7 g COD/m3 still decaying at
-0.02 1/d. Left as it was until the steady solver's handling of a vanishing
-population is understood.
+residual of 2.2e-4). Diagnosed 2026-11-29: the residual is the washed-out
+Competibacter's PHA, about 1e-8 g COD/m3, still declining at 0.02 1/d. The
+solver scales each state by its warm-start magnitude with a floor of 1e-6
+(`_steady_scale_floor`), and GAO PHA starts at zero, so to meet `tol` 1e-8 a
+population declining at 0.02 1/d has to reach about 5e-13 g/m3, which a
+forward solve takes hundreds of days to do. Without the fix the PTC iteration
+happens to land Competibacter near 1e-16 at once (converged at 5.6e-10), so
+the test passing there is luck of the path, not a property of the model. The
+model change is right; what is open is the convergence test for a population
+that vanishes (a floor sized to the plant's biomass, or the solver treating
+an extinct population as converged), which is the steady solver's, not the
+model's.
+
+**Free ammonia (2026-11-29).** The core's ammonia equilibrium was ADM1's
+pKa fixed at its 35 C value (8.955), while the nitrite level computed free
+ammonia with Anthonisen et al.'s temperature-dependent form. The core now
+defines Anthonisen's form once (`T_FA`, `free_ammonia`) and the nitrite level
+inherits it. Its pKa is within 0.015 of ADM1's van't Hoff form between 20 and
+35 C (8.94 against 8.955 at 35 C), so the digester moves little: acetate
+138 to 143 g COD/m3, methane unchanged at 1167 kg/d.
 
 **Digester states against ADM1 (2026-11-29, after decision 22).** The review
 found ammonium 1988 against ADM1's 1322 g N/m3 and acetate 47% high. Rerun on
@@ -368,8 +384,8 @@ BSM2's digester feed (tank 5 of the 900-day run, g/m3):
 |---|---|---|
 | ammonium (g N) | 2074 | 1323 |
 | ammonium in the feed (g N) | 773 | 28 |
-| acetate / propionate / butyrate + valerate (g COD) | 138 / 17.6 / - | 89 / 17.6 / 26 |
-| total VFA (g COD) | 155 | 133 |
+| acetate / propionate / butyrate + valerate (g COD) | 143 / 17.6 / - | 89 / 17.6 / 26 |
+| total VFA (g COD) | 161 | 133 |
 | soluble substrate: SF / sugars + amino acids + LCFA | 0.3 | 125 (LCFA 107) |
 | slowly biodegradable: XS / Xc + carbohydrates + proteins + lipids | 112 | 256 |
 | inerts | 14853 | 17216 |
@@ -380,7 +396,7 @@ The ammonium gap is the feed translation, not digestion: total N is kept
 equal, and the core's inerts and biomass carry less N than ASM1's (0.02 and
 0.07 g N/g COD against 0.06 and 0.08), so the difference enters as ammonium
 (745 of the 751 g N/m3). The acetate gap is mostly lumping: the core has no
-butyrate or valerate, so total VFA is 17% high. ADM1 holds 107 g COD/m3 of
+butyrate or valerate, so total VFA is 21% high. ADM1 holds 107 g COD/m3 of
 LCFA the core has no state for, and its inerts are higher because its
 interface puts part of the feed's biomass into them, which the core instead
 degrades (particulate COD destroyed 58.9% against 54.2%).
@@ -742,7 +758,8 @@ minus decay follow Kaelin: AOB 1.104 (6% worst error), NOB 1.075 (0.6%);
 NOB outgrow AOB below about 19 C. The earlier choices, AOB 1.072 (WERF) and
 NOB 1.11 (Mehrani et al. 2021), had the order reversed. On BSM1 at 15 C the
 fitted pair left 17.4 g N/m3 of ammonium (Hunik's pair 14.3; AOB 1.072,
-7.84); after decisions 21-26 it leaves 13.45 (`examples/plantwide/bsm1`).
+7.84); after decisions 21-26 and the influent's XI nitrogen it leaves 15.91
+(`examples/plantwide/bsm1`).
 
 **SHARON (Hellinga et al. 1998).** Lab CSTR without sludge retention, 35 C,
 1.5 d residence, 80 min aerobic / 40 min anoxic with methanol; centrate with
@@ -807,10 +824,11 @@ check is clean. Checked (`tests/integration/test_plantwide_nitrite.py`,
 - the AOB and NOB rates equal the forms above written out by hand, at 20 C /
   pH 7 and 15 C / pH 7.8; anammox equals Hao et al.'s at 30 and 20 C;
 - anammox: 1.32 NO2 and 0.26 NO3 per NH4, N2 1.02 (Strous);
-- on BSM1, tank 5 (g N/m3): at 20 C ammonium 1.44, nitrite 0.07, nitrate
-  12.15; at 15 C 13.45, 0.24 and 5.83; 26.6% of the influent N leaves as N2
-  at 20 C (after decisions 21-26). The heterotroph nitrite half-saturation 0.05 (Latimer et al. 2009;
-  ASMN's 0.2 left 13.21 nitrate at 20 C and 0.61 nitrite in anoxic tank 2). With ASMN's NOB oxygen half-saturation (1.2) instead, nitrite 3.23 (5.40 before decisions 21-26) at
+- on BSM1, tank 5 (g N/m3): at 20 C ammonium 2.41, nitrite 0.09, nitrate
+  12.97; at 15 C 15.91, 0.28 and 5.93 (after decisions 21-26 and the
+  influent's XI nitrogen, 2026-11-29; before it, 1.44, 0.07 and 12.15 at
+  20 C). The heterotroph nitrite half-saturation 0.05 (Latimer et al. 2009;
+  ASMN's 0.2 left 13.21 nitrate at 20 C and 0.61 nitrite in anoxic tank 2). With ASMN's NOB oxygen half-saturation (1.2) instead, nitrite 6.22 (5.40 before decisions 21-26, 3.23 before the influent's XI nitrogen) at
   20 C and NOB washout at 15 C. The published BSM1 steady state (ASM1, 15 C)
   is 1.73 ammonium and 10.42 nitrate; it is ASM1's output with agreed
   parameters, a reference between models, not data, and its nitrifier decay

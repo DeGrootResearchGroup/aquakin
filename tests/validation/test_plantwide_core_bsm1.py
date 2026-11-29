@@ -68,7 +68,7 @@ def test_core_as_shipped_treats_bsm1_and_oxidizes_its_fermentation_products(comp
     """Effluent ammonium below 2 g N/m3 (nitrification); propionate and
     hydrogen below 0.05 g COD/m3 (without heterotroph growth on propionate,
     1.3 g/m3 of it left the plant). The core's effluent nitrate is higher than
-    ASM2d's (11.2 against 10.4 g N/m3), mostly because its fermentation in the
+    ASM2d's (12.2 against 11.5 g N/m3), mostly because its fermentation in the
     anoxic tanks turns some substrate into hydrogen, which is stripped rather
     than used for denitrification; it is compared to 1 g N/m3."""
     b = comparison["module"]

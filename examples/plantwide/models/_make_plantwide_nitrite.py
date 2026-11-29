@@ -316,9 +316,8 @@ def parameters() -> dict:
     add("KI_FA_NOB", 0.2, "g_N/m3", bounds=(0.02, 2.0))
     add("KO2_NOB", 0.23, "g_O2/m3", bounds=(0.02, 2.0))
     add("YNOB", 0.06, "g_COD/g_N", bounds=(0.02, 0.3))
-    # Temperatures in the free-ammonia and free-nitrous-acid equilibria
-    # (Anthonisen et al. 1976): Kb/Kw = exp(6344/T), Ka = exp(-2300/T).
-    add("T_FA", 6344.0, "K")
+    # Temperature in the free-nitrous-acid equilibrium (Anthonisen et al.
+    # 1976): Ka = exp(-2300/T). Free ammonia is the core's (T_FA).
     add("T_FNA", 2300.0, "K")
     # Anammox: Hao et al.'s (2002) 0.072 1/d at 30 C (their Table AIII cites
     # Strous et al. 1998, who report 0.065 1/d at 32-33 C, as Hao et al.'s own
@@ -367,9 +366,8 @@ def expressions() -> dict:
         "anaerobic": "monod_inh([SO2], KO2_H) * monod_inh([SNO3] + [SNO2], KNO3_H)",
         "anaerobic_only": "monod_inh([SO2], KI_O2_AN) * monod_inh([SNO3] + [SNO2], KI_NO3_AN)",
         "decay_switch_AUT": "aerobic + eta_b_NOX_AUT * anoxic + eta_b_AN * anaerobic",
-        # Free ammonia and free nitrous acid, as N (Anthonisen et al. 1976, in
-        # the form of Hiatt & Grady 2008).
-        "free_ammonia": "[SNH4] * 10 ** {pH} / (exp(T_FA / {T}) + 10 ** {pH})",
+        # Free nitrous acid, as N (Anthonisen et al. 1976, in the form of
+        # Hiatt & Grady 2008); free ammonia is the core's.
         "free_nitrous_acid": "[SNO2] / (exp(-T_FNA / {T}) * 10 ** {pH})",
     }
 

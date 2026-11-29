@@ -35,9 +35,12 @@ from __future__ import annotations
 import dataclasses
 from pathlib import Path
 
+import jax.numpy as jnp
+
 import aquakin
 from aquakin.plant.bsm import build_bsm1
 from aquakin.plant.bsm.bsm1 import BSM1_DO_SATURATION, BSM1_KLA, BSM1_Q_AVG
+from aquakin.plant.bsm.bsm2 import BSM2_ASM1_PARAMETERS
 from aquakin.plant.bsm.warmstart import BSM1_WARM_REACTOR_COMPOSITION
 from aquakin.plant.cstr import Aeration
 
@@ -51,9 +54,6 @@ BSM1_INFLUENT = {
     "XP": 0.0, "SO": 0.0, "SNO": 0.0, "SNH": 31.56, "SND": 6.95, "XND": 10.59,
     "SALK": 7.0,
 }  # fmt: skip
-# ASM1's organic N contents (g N/g COD): biomass 0.086 (i_XB), inert products
-# 0.06 (i_XP); the remaining organic N is the influent's SND and XND.
-ASM1_I_XB, ASM1_I_XP = 0.086, 0.06
 EXCESS = 1.0e6  # ASM2d's phosphate and alkalinity, far above their half-saturations
 # Phosphate for the plant-wide levels that carry it: BSM1's influent has none,
 # and 10 g P/m3 keeps growth unlimited by it (half-saturation 0.01 g P/m3).
@@ -64,7 +64,10 @@ AOB_SHARE = 0.18 / (0.18 + 0.06)
 
 
 def asm1_total_n(values):
-    """Total nitrogen of an ASM1 composition.
+    """Total nitrogen of an ASM1 composition: its TKN (``aquakin.derived_TKN``,
+    biomass N at ``i_XB`` and inert N at ``i_XP`` on both ``XP`` and ``XI``)
+    plus nitrate, with the benchmarks' N contents (0.08 and 0.06 g N/g COD,
+    BSM1's and BSM2's shared ASM1 set).
 
     Parameters
     ----------
@@ -76,10 +79,12 @@ def asm1_total_n(values):
     float
         Total nitrogen, g N/m3.
     """
-    return (
-        values["SNH"] + values["SNO"] + values["SND"] + values["XND"]
-        + ASM1_I_XB * (values["XB_H"] + values["XB_A"]) + ASM1_I_XP * values["XP"]
-    )  # fmt: skip
+    asm1 = aquakin.load_model("asm1")
+    C = jnp.array([values.get(s, 0.0) for s in asm1.species])
+    tkn = aquakin.derived_TKN(
+        C, asm1, i_XB=BSM2_ASM1_PARAMETERS["i_XB"], i_XP=BSM2_ASM1_PARAMETERS["i_XP"]
+    )
+    return float(tkn) + values["SNO"]
 
 
 def carry_over(model, values):

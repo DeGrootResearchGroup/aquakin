@@ -27,6 +27,7 @@ from aquakin.plant import Plant
 from aquakin.plant.headspace import HeadspaceDigesterUnit
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.streams import Stream
+from tests.validation.bsm2_digester_reference import REFERENCE_SS
 
 CORE = Path(__file__).parents[2] / "examples" / "plantwide" / "models" / "plantwide_core.yaml"
 GAS_REACTIONS = (
@@ -173,7 +174,10 @@ def test_steady_digester_closes_cod_and_n_with_the_biogas(steady_digester):
 
 
 def test_steady_biogas_is_methane_and_carbon_dioxide(core, steady_digester):
-    """The headspace holds methane and CO2, methane the larger share; the
+    """The headspace holds methane and CO2, methane within 5 points of the share
+    in BSM2's published ADM1 headspace at steady state (65.6%; the feed here
+    is close to BSM2's digester feed, and the two models differ, so this is a
+    model comparison, not a match); the
     dissolved methane is supersaturated relative to it, as at BSM2's reference
     state (ADM1's defaults: 0.0555 dissolved against 0.0492 at saturation); and
     at steady state each gas crosses into the headspace as fast as it leaves
@@ -186,7 +190,9 @@ def test_steady_biogas_is_methane_and_carbon_dioxide(core, steady_digester):
     T = 308.15
     p = {g.gas: float(partial_pressure(g, T, state[n + k])) for k, g in enumerate(unit._gases)}
     dry = sum(p.values())
-    assert 0.55 < p["CH4"] / dry < 0.75
+    bsm2_ch4 = REFERENCE_SS["S_gas_ch4"] / 64.0  # kmol CH4 per m3 of headspace
+    bsm2_share = bsm2_ch4 / (bsm2_ch4 + REFERENCE_SS["S_gas_co2"] + REFERENCE_SS["S_gas_h2"] / 16.0)
+    assert p["CH4"] / dry == pytest.approx(bsm2_share, abs=0.05)
     assert p["CH4"] + p["CO2"] == pytest.approx(dry, rel=1e-3)
     ch4 = core.gases.by_gas("CH4")
     assert state[ch4.index] > float(saturation(ch4, T, p["CH4"]))
