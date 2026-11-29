@@ -6,6 +6,8 @@ so these check the transport operator (conservation, the well-mixed limit, and
 diffusion limitation) and that gradients flow through the layered solve.
 """
 
+import warnings
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -374,20 +376,18 @@ def test_steady_state_converges_to_a_fixed_point(net, cond):
     assert np.isfinite(float(g))
 
 
-def test_steady_state_can_stall_silently(net, cond):
-    """The documented failure mode: the solver returns a profile without raising,
-    so when it is not given enough iterations (or a good seed) the result is a
-    NON-steady profile. Here a 1-iteration solve from a far seed does not reach
-    the fixed point, and the returned profile is demonstrably not steady --
-    advancing it moves it substantially. Callers must therefore verify
-    convergence (or, for a genuinely slow/stiff maturation, integrate forward
-    instead)."""
+def test_a_stalled_steady_state_warns_and_is_not_steady(net, cond):
+    """The failure mode: given too few iterations (or a poor seed) the solver
+    returns the last iterate rather than raising. Here a 1-iteration solve from a
+    far seed does not reach the fixed point: it warns, and the returned profile
+    is demonstrably not steady -- advancing it moves it substantially."""
     r = _fed_reactor(net, cond)
     p = net.default_parameters()
     n_comp = r.n_layers + 1
     far_seed = jnp.full((n_comp, net.n_species), 0.01)   # far from the fed state
 
-    stalled = r.steady_state(far_seed, p, warmup=0.0, newton_steps=1).profile[-1]
+    with pytest.warns(RuntimeWarning, match=r"did not converge: 1 iterations"):
+        stalled = r.steady_state(far_seed, p, warmup=0.0, newton_steps=1).profile[-1]
     advanced = r.solve(stalled, params=p, t_span=(0.0, 0.5)).profile[-1]
     # NOT a fixed point: the under-iterated result still evolves a lot.
     assert float(jnp.max(jnp.abs(advanced - stalled))) > 0.1
@@ -401,14 +401,17 @@ def test_steady_state_reports_whether_it_converged(net, cond):
     p = net.default_parameters()
     n_comp = r.n_layers + 1
 
-    stalled = r.steady_state(
-        jnp.full((n_comp, net.n_species), 0.01), p, warmup=0.0, newton_steps=1
-    )
+    with pytest.warns(RuntimeWarning, match=r"did not converge"):
+        stalled = r.steady_state(
+            jnp.full((n_comp, net.n_species), 0.01), p, warmup=0.0, newton_steps=1
+        )
     assert stalled.converged is False
     assert stalled.iterations == 1
     assert stalled.residual > 1e-9
 
-    steady = r.steady_state(jnp.full((n_comp, net.n_species), 0.5), p, warmup=5.0, rtol=1e-9)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)  # a converged run does not warn
+        steady = r.steady_state(jnp.full((n_comp, net.n_species), 0.5), p, warmup=5.0, rtol=1e-9)
     assert steady.converged is True
     assert 1 <= steady.iterations < 200
     assert steady.residual <= 1e-9
@@ -425,8 +428,11 @@ def test_steady_state_convergence_flag_is_a_traced_value_under_jit(net, cond):
         sol = r.steady_state(seed, params, warmup=0.0, newton_steps=1)
         return sol.converged, sol.iterations, sol.residual
 
-    converged, iterations, residual = jax.jit(run)(p)
-    eager = r.steady_state(seed, p, warmup=0.0, newton_steps=1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)  # no warning from a traced run
+        converged, iterations, residual = jax.jit(run)(p)
+    with pytest.warns(RuntimeWarning, match=r"did not converge"):
+        eager = r.steady_state(seed, p, warmup=0.0, newton_steps=1)
     assert not bool(converged) and int(iterations) == 1
     assert float(residual) == pytest.approx(eager.residual, rel=1e-12)
 
