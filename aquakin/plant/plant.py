@@ -2764,7 +2764,7 @@ class Plant:
     _describe_state_index = _steady._describe_state_index
     _steady_forward_event = _steady._steady_forward_event
     _steady_forward_result = _steady._steady_forward_result
-    _steady_scale_floor = staticmethod(_steady._steady_scale_floor)
+    _steady_scale_floor = _steady._steady_scale_floor
     _steady_continuation_fallback = _steady._steady_continuation_fallback
     _steady_arclength_fallback = _steady._steady_arclength_fallback
     _steady_fallback_ladder = _steady._steady_fallback_ladder

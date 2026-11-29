@@ -1316,3 +1316,28 @@ def test_bsm2_digester_forward_scaled_residual_matches_ptc():
 
     norm = plant.run_to_steady_state(y0=y0, scale_floor=floor)
     assert norm.converged and norm.residual > 1e3 * tol  # the gap the option closes
+
+
+def test_steady_state_default_floor_is_per_unit(simple_model):
+    """The default steady-state scale floor is each state's warm-start
+    magnitude, floored at a millionth of the largest warm-start value of its
+    own unit, so a state that starts at zero is scaled in its unit's units:
+    here a tank at 1000 floors its empty species at 1e-3 and a tank at 2 at
+    2e-6, where a fixed absolute floor would give both 1e-6. An explicit
+    ``scale_floor`` is returned as given."""
+    from aquakin.plant import CSTRUnit, Plant
+
+    plant = Plant("two_tanks", time_unit="s")
+    for name in ("big", "small"):
+        plant.add_unit(
+            CSTRUnit(name=name, model=simple_model, volume=100.0, input_port_names=["inlet"],
+                     conditions={"T": 293.15})
+        )  # fmt: skip
+    plant.connect("big.out", "small.inlet")
+    y0 = plant.initial_state(
+        overrides={"big": jnp.asarray([1000.0, 0.0]), "small": jnp.asarray([2.0, 0.0])}
+    )
+    floor = plant.states_by_unit(plant._steady_scale_floor(y0, None))
+    np.testing.assert_allclose(floor["big"], [1000.0, 1e-3], rtol=1e-12)
+    np.testing.assert_allclose(floor["small"], [2.0, 2e-6], rtol=1e-12)
+    assert plant._steady_scale_floor(y0, 0.5) == 0.5

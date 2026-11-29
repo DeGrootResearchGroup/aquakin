@@ -22,6 +22,7 @@ import diffrax
 import jax
 import jax.numpy as jnp
 
+from aquakin.core.tolerance import default_atol
 from aquakin.integrate._common import IntegratorConfig, atol_cache_key, friendly_solve_errors
 from aquakin.integrate._solver import check_solve_result
 from aquakin.integrate.seam import _run_diffeqsolve
@@ -141,8 +142,8 @@ def run_to_steady_state(
         ``"norm"``.
     scale_floor : float or array, optional
         Floor on ``|y|`` in the scaled residual, as in :meth:`steady_state`.
-        Default ``None`` uses the per-state ``max(|y0|, 1e-6)``. Used for the
-        stopping test with ``criterion="scaled_residual"`` and, with either
+        Default ``None`` uses the per-state floor :meth:`steady_state`
+        describes. Used for the stopping test with ``criterion="scaled_residual"`` and, with either
         criterion, for the reported ``residual``.
 
     Returns
@@ -307,18 +308,51 @@ def _steady_forward_result(
     )
 
 
-def _steady_scale_floor(y0: jnp.ndarray, scale_floor):
-    """The ``|y|`` floor of the scaled steady-state residual.
+# Fraction of a unit's bulk warm-start magnitude below which one of its states
+# counts as negligible in the steady-state scaling: the near-zero floor of the
+# integrators' absolute tolerance (``default_atol``'s ``floor_frac``).
+STEADY_FLOOR_FRAC = 1e-6
 
-    ``scale_floor`` when given (scalar or per-state array), else the per-state
-    ``max(|y0|, 1e-6)``: each state scaled by its own warm-start magnitude,
-    with a small absolute floor for near-zero states. Shared by
+
+def _steady_scale_floor(self, y0: jnp.ndarray, scale_floor):
+    """The ``|y|`` floor of the steady-state scaling.
+
+    ``scale_floor`` when given (scalar or per-state array). Otherwise each
+    state is scaled by its own warm-start magnitude, floored at
+    ``STEADY_FLOOR_FRAC`` times the largest warm-start magnitude of its unit:
+    ``max(|y0_i|, STEADY_FLOOR_FRAC * max_{j in unit(i)} |y0_j|)``, the
+    near-zero floor the integrators' absolute tolerance uses
+    (:func:`aquakin.core.tolerance.default_atol`), taken per unit so that each
+    unit's floor is in that unit's own units (a digester's kg/m3 beside an
+    aeration tank's g/m3). A state outside every unit (a plant-level
+    temperature block) keeps the system-wide floor. The floor sets the PTC
+    step damping, its step-size ramp and the convergence test alike, so a
+    state that starts at zero is neither stepped undamped nor held to a
+    residual far below what its unit can resolve. Shared by
     :meth:`steady_state` and :meth:`run_to_steady_state` so the two use the
     same criterion.
+
+    Parameters
+    ----------
+    y0 : jnp.ndarray
+        The warm start, shape ``(total_state_size,)``.
+    scale_floor : float or jnp.ndarray or None
+        An explicit floor (scalar or per-state), or ``None`` for the default.
+
+    Returns
+    -------
+    float or jnp.ndarray
+        The floor, per state unless an explicit scalar was given.
     """
-    if scale_floor is None:
-        return jnp.maximum(jnp.abs(y0), 1e-6)
-    return scale_floor
+    if scale_floor is not None:
+        return scale_floor
+    y0 = jnp.asarray(y0)
+    floor = default_atol(y0, atol_factor=1.0, floor_frac=STEADY_FLOOR_FRAC)
+    for index in self.states_by_unit(jnp.arange(y0.size)).values():
+        if index.size:
+            block = default_atol(y0[index], atol_factor=1.0, floor_frac=STEADY_FLOOR_FRAC)
+            floor = floor.at[index].set(block)
+    return floor
 
 
 def _steady_continuation_fallback(
@@ -752,10 +786,12 @@ def steady_state(
         Floor on ``|y|`` in the per-state pseudo-time / residual scaling (so
         near-zero states do not distort the damping or the convergence
         criterion). Default ``None`` builds a **per-state** floor
-        ``max(|y0|, 1e-6)`` -- each state scaled by its own warm-start
-        magnitude, which roughly halves the iteration count on a stiff
-        multi-model plant (the flat scalar floor over-damps small-magnitude
-        states). Pass a scalar or per-state array to override.
+        ``max(|y0_i|, 1e-6 * max_{j in unit(i)} |y0_j|)``: each state scaled
+        by its own warm-start magnitude, which roughly halves the iteration
+        count on a stiff multi-model plant (a flat scalar floor over-damps
+        small-magnitude states), and a state that starts near zero floored at
+        a millionth of its unit's largest warm-start value, in that unit's own
+        units. Pass a scalar or per-state array to override.
     nonneg : bool
         Clamp the state to ``>= 0`` each step (concentrations are
         non-negative).
@@ -852,10 +888,12 @@ def steady_state(
     # floor over-damps the small-magnitude states (gas fractions ~1e-3,
     # dissolved hydrogen ~1e-7), throttling their residual and so the SER ramp,
     # which roughly doubles the iteration count. Defaulting the floor to each
-    # state's own warm-start magnitude ``max(|y0|, 1e-6)`` gives every state a
-    # magnitude-consistent scale -- ~half the iterations on BSM2 (80 -> 38),
-    # neutral on BSM1, same root. The small 1e-6 absolute floor anchors
-    # near-zero states (a pure-|y| relative scale destabilises the iteration).
+    # state's own warm-start magnitude gives every state a magnitude-consistent
+    # scale -- ~half the iterations on BSM2 (80 -> 38), neutral on BSM1, same
+    # root. A near-zero state is anchored at a millionth of its unit's bulk
+    # magnitude (a pure-|y| relative scale destabilises the iteration, and a
+    # fixed absolute floor is in no particular units: at 1e-6 a GAO pool that
+    # starts empty stepped undamped and sent PTC off course on the A2O).
     # An explicit ``scale_floor`` (scalar or per-state array) is honoured.
     scale_floor = self._steady_scale_floor(y0, scale_floor)
 
