@@ -39,6 +39,7 @@ from aquakin.integrate._common import (
     reactor_settings_key,
     with_adjoint,
 )
+from aquakin.integrate._config import DTMAX_REACTOR_SETTINGS
 from aquakin.integrate._linalg import _NULL_RTOL
 from aquakin.integrate._transforms import (
     dphysical_dunconstrained,
@@ -345,7 +346,7 @@ def fisher_information(
     check_finite_gradient(
         J,
         what="the Fisher-information sensitivity",
-        remedy="cap the reactor's integrator step with IntegratorConfig(dtmax=...)",
+        remedy=f"cap the reactor's integrator step with {DTMAX_REACTOR_SETTINGS}",
     )
     J = np.asarray(J)
     F = J.T @ J

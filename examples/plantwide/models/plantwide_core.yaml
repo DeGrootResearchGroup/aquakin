@@ -29,6 +29,7 @@ model:
     - "Siegrist, Vogt, Garcia-Heras & Gujer (2002). Mathematical model for meso- and thermophilic anaerobic sewage sludge digestion. Environ. Sci. Technol. 36(5), 1113-1123. doi:10.1021/es010139p"
     - "Barker & Dold (1997). General model for biological nutrient removal activated-sludge systems: model presentation. Water Environ. Res. 69(5), 969-984."
     - "Hauduc, Rieger, Oehmen, van Loosdrecht, Comeau, Heduit, Vanrolleghem & Gillot (2013). Critical review of activated sludge modeling: state of process knowledge, modeling concepts, and limitations. Biotechnol. Bioeng. 110(1), 24-46. doi:10.1002/bit.24624"
+    - "Anthonisen, Loehr, Prakasam & Srinath (1976). Inhibition of nitrification by ammonia and nitrous acid. J. Water Pollut. Control Fed. 48(5), 835-852."
     - "Ikumi, Harding & Ekama (2014). Biodegradability of wastewater and activated sludge organics in anaerobic digestion. Water Res. 56, 267-279. doi:10.1016/j.watres.2014.02.008"
     - "Seco, Ribes, Serralta & Ferrer (2004). Biological nutrient removal model No.1 (BNRM1). Water Sci. Technol. 50(6), 69-78. doi:10.2166/wst.2004.0361"
     - "Insel, Ozyildiz, Okutman-Tas, Guven, Zengin, Pala-Ozkok, Sagir Kurt, Atli, Artan, Takacs & Cokgor (2022). A comprehensive evaluation of process kinetics: a plant-wide approach for nutrient removal and biogas production. Water Res. 217, 118410. doi:10.1016/j.watres.2022.118410"
@@ -142,7 +143,10 @@ parameters:
   K_I_h2_pro: {value: 0.0035, units: "g_COD/m3", bounds: [0.00035, 0.035], transform: positive_log, prior: {mean: 0.0035, std: 0.00175}}
   K_S_IN:     {value: 1.4,   units: "g_N/m3",   bounds: [0.14, 14.0],  transform: positive_log, prior: {mean: 1.4, std: 0.7}}
   K_I_nh3:    {value: 25.2,  units: "g_N/m3",   bounds: [2.52, 252.0], transform: positive_log, prior: {mean: 25.2, std: 12.6}}
-  pKa_IN:     {value: 8.955, units: "-"}
+  # Temperature of the ammonium / ammonia equilibrium (Anthonisen et al.
+  # 1976): Kb/Kw = exp(T_FA / T). Its pKa, 9.40 at 20 C and 8.94 at 35 C,
+  # is within 0.015 of ADM1's van't Hoff form over that range.
+  T_FA:       {value: 6344.0, units: "K"}
   pH_LL_su:   {value: 4.0,   units: "-"}
   pH_UL_su:   {value: 5.5,   units: "-"}
   pH_LL_ac:   {value: 6.0,   units: "-"}
@@ -187,7 +191,9 @@ expressions:
   ph_inhibition_su: "pH_inhibit(pH_LL_su, pH_UL_su)"
   ph_inhibition_ac: "pH_inhibit(pH_LL_ac, pH_UL_ac)"
   ph_inhibition_h2: "pH_inhibit(pH_LL_h2, pH_UL_h2)"
-  nh3_inhibition_ac: "monod_inh([SNH4] * (1 - pH_switch(pKa_IN)), K_I_nh3)"
+  # Free ammonia, as N, at the temperature and pH of the unit.
+  free_ammonia: "[SNH4] * 10 ** {pH} / (exp(T_FA / {T}) + 10 ** {pH})"
+  nh3_inhibition_ac: "monod_inh(free_ammonia, K_I_nh3)"
   h2_inhibition_pro: "monod_inh([SH2], K_I_h2_pro)"
   # Heterotroph substrate terms (ASM2d): SF and the fermentation products
   # compete in proportion. ASM2d's SA is all the fermentation products; here

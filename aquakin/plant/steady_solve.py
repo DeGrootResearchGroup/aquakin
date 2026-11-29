@@ -43,6 +43,10 @@ _TEMPERATURE_KEY = "__temperature__"
 #: plant never trips it.
 NORM_RESIDUAL_WARN_FACTOR = 100.0
 
+#: The integrator :meth:`Plant.solve` runs by default, whose ``order`` and
+#: ``factormax`` the forward fallback (:func:`_steady_forward_frozen`) uses too.
+_DEFAULT_INTEGRATOR = IntegratorConfig()
+
 
 def run_to_steady_state(
     self,
@@ -256,7 +260,7 @@ def _describe_state_index(self, index: int) -> str:
 def _steady_forward_event(self, y0, *, criterion, ss_rtol, ss_atol, tol, scale_floor):
     """The stopping event and ``|y|`` floor of a forward steady-state solve.
 
-    Shared by :meth:`run_to_steady_state` and :meth:`_steady_forward_design`
+    Shared by :meth:`run_to_steady_state` and :meth:`_steady_forward_frozen`
     so both stop on the same test. ``criterion="norm"`` is diffrax's
     steady-state event (``ss_rtol`` / ``ss_atol``); ``"scaled_residual"``
     stops once the scaled residual with floor ``scale_floor`` is at most
@@ -507,10 +511,10 @@ def _steady_fallback_ladder(
     With ``design`` overrides, ``rhs`` takes ``theta = (params, design)``. The
     continuation rungs deform in the parameter vector alone, so they are
     skipped (with a ``UserWarning`` when ``continuation_from`` was given, so an
-    explicit request is not dropped silently), and the forward rung integrates
-    that same design ``rhs`` (see :meth:`_steady_forward_design`) so the
-    overrides are honoured rather than silently replaced by the recorded
-    influent.
+    explicit request is not dropped silently). The forward rung integrates
+    ``rhs`` itself either way (see :meth:`_steady_forward_frozen`), so it
+    seeks the root PTC was seeking: the influent frozen at ``influent_time``,
+    with any overrides applied.
     """
     if design is not None:
         if continuation_from is not None:
@@ -564,9 +568,9 @@ def _steady_fallback_ladder(
 def _forward_fallback(self, rhs, params, y0, design, tol, scale_floor, fallback_kwargs):
     """The forward-integration rung of :func:`_steady_fallback_ladder`.
 
-    Integrates to steady state -- :meth:`run_to_steady_state` on the recorded
-    influent, or :meth:`_steady_forward_design` on the design ``rhs`` when
-    ``design`` overrides are given -- holding the run to the caller's
+    Integrates the steady-state ``rhs`` (influent frozen at ``influent_time``,
+    with any ``design`` overrides) forward with :meth:`_steady_forward_frozen`,
+    holding the run to the caller's
     :meth:`steady_state` test: ``criterion="scaled_residual"`` with its
     ``tol`` and ``scale_floor``, unless ``fallback_kwargs`` overrides them.
     Without this the forward run stops on its own default norm test, whose
@@ -579,16 +583,14 @@ def _forward_fallback(self, rhs, params, y0, design, tol, scale_floor, fallback_
     """
     kwargs = {"criterion": "scaled_residual", "tol": tol, "scale_floor": scale_floor}
     kwargs.update(fallback_kwargs or {})
-    if design is None:
-        fb = self.run_to_steady_state(params, y0=y0, **kwargs)
-    else:
-        fb = self._steady_forward_design(rhs, (params, design), y0, **kwargs)
+    theta = params if design is None else (params, design)
+    fb = self._steady_forward_frozen(rhs, theta, y0, **kwargs)
     fb.converged = bool(fb.converged and fb.residual <= kwargs["tol"])
     fb.method = "ptc->forward"
     return fb
 
 
-def _steady_forward_design(
+def _steady_forward_frozen(
     self,
     rhs,
     theta,
@@ -605,23 +607,25 @@ def _steady_forward_design(
     tol: float = 1e-6,
     scale_floor: float | jnp.ndarray | None = None,
 ) -> SteadyStateResult:
-    """Forward-integration steady state of a design-override ``rhs``.
+    """Forward-integration steady state of the frozen-influent ``rhs``.
 
-    The forward fallback of :meth:`steady_state` when ``design`` overrides
-    are given. :meth:`run_to_steady_state` integrates the recorded influent,
-    so it cannot see the overrides; this integrates the same autonomous
-    ``rhs(y, theta)`` whose root PTC was seeking (influent frozen at
-    ``influent_time`` with the overrides applied) until the stopping event
-    fires. Takes every keyword argument of :meth:`run_to_steady_state`
-    except ``params`` (carried in ``theta``) and ``y0`` (positional here),
-    with the same meaning, stopping test and ``residual``.
+    The forward fallback of :meth:`steady_state`, with or without ``design``
+    overrides. :meth:`run_to_steady_state` integrates the recorded influent,
+    which may vary in time and cannot carry the overrides; this integrates the
+    autonomous ``rhs(y, theta)`` whose root PTC was seeking (influent frozen at
+    ``influent_time``, overrides applied) until the stopping event fires, with
+    :meth:`solve`'s default integrator (``IntegratorConfig()``'s ``order`` and
+    ``factormax``). Takes every keyword argument of
+    :meth:`run_to_steady_state` except ``params`` (carried in ``theta``) and
+    ``y0`` (positional here), with the same meaning, stopping test and
+    ``residual``.
 
     Parameters
     ----------
     rhs : callable
-        ``rhs(y, theta) -> dy/dt`` with ``theta = (params, design)``.
-    theta : tuple
-        ``(params, design)``.
+        ``rhs(y, theta) -> dy/dt``.
+    theta : jnp.ndarray or tuple
+        The parameter vector, or ``(params, design)`` with design overrides.
     y0 : jnp.ndarray
         Initial state.
     max_time, ss_rtol, ss_atol, rtol, atol, atol_factor, max_steps, criterion, tol, scale_floor
@@ -649,8 +653,8 @@ def _steady_forward_design(
         scale_floor=scale_floor,
     )
     with friendly_solve_errors(what="plant steady-state fallback"):
-        # The shared forward-solve wrapper builds the canonical implicit
-        # solver and step controller.
+        # The shared forward-solve wrapper builds the implicit solver and step
+        # controller, configured as plant.solve's default integrator.
         sol = _run_diffeqsolve(
             lambda _t, y, th: rhs(y, th),
             t0=0.0,
@@ -662,6 +666,8 @@ def _steady_forward_design(
             atol=atol,
             max_steps=max_steps,
             event=event,
+            order=_DEFAULT_INTEGRATOR.order,
+            factormax=_DEFAULT_INTEGRATOR.factormax,
         )
         sol = check_solve_result(
             sol.result, sol, max_steps=max_steps, what="plant steady-state fallback"
@@ -786,13 +792,15 @@ def steady_state(
         Default ``False``.
     fallback : bool
         If PTC does not converge within ``max_iter`` (eager use only), fall
-        back to :meth:`run_to_steady_state` and return that result (with
-        ``method="ptc->forward"``). The forward run stops on the same test as
-        PTC (``criterion="scaled_residual"`` with this call's ``tol`` and
+        back to integrating forward in time and return that result (with
+        ``method="ptc->forward"``). The forward run integrates the right-hand
+        side PTC was solving, with the influent frozen at ``influent_time`` (and
+        any ``design`` overrides applied), not the recorded time-varying
+        influent :meth:`run_to_steady_state` follows. It stops on the same test
+        as PTC (``criterion="scaled_residual"`` with this call's ``tol`` and
         ``scale_floor``), and its result is ``converged`` only if its scaled
-        ``residual`` is at most that ``tol``. With ``design`` overrides the forward
-        fallback integrates the design right-hand side (influent frozen at
-        ``influent_time`` with the overrides applied) instead, and the
+        ``residual`` is at most that ``tol``; it carries no ``solution``. With
+        ``design`` overrides the
         ``continuation_from`` / arclength rungs are skipped: they deform the
         parameter vector alone and cannot carry the design overrides. A
         ``UserWarning`` names the skipped rung(s) when ``continuation_from`` was

@@ -526,6 +526,63 @@ def test_steady_state_design_forward_fallback_rejects_bad_criterion(make_cstr_pl
                            fallback_kwargs={"criterion": "bogus"})
 
 
+def _step_feed_cstr(simple_model):
+    """The conftest single CSTR, but fed A = 1 g/m3 until t = 5 s and A = 5 from
+    t = 10 s on: the steady state at ``influent_time=2`` is A = B = 0.5, and the
+    one under the later feed A = B = 2.5."""
+    from aquakin.plant import CSTRUnit, Plant
+    from aquakin.plant.influent import InfluentSeries
+
+    plant = Plant("step_feed_cstr", time_unit="s")
+    plant.add_unit(CSTRUnit(name="tank", model=simple_model, volume=100.0,
+                            input_port_names=["inlet"], conditions={"T": 293.15}))
+    feed = InfluentSeries(
+        t=jnp.asarray([0.0, 5.0, 10.0, 1e6]),
+        Q=jnp.full((4,), 10.0),
+        C=jnp.asarray([[1.0, 0.0], [1.0, 0.0], [5.0, 0.0], [5.0, 0.0]]),
+        model=simple_model,
+    )
+    plant.add_influent("feed", feed, to="tank.inlet")
+    return plant
+
+
+def test_steady_state_forward_fallback_freezes_influent_at_influent_time(simple_model):
+    # PTC seeks the root with the influent read at ``influent_time``; the
+    # forward fallback must integrate that same frozen feed. Integrating the
+    # recorded, time-varying influent from t = 0 instead settled under the
+    # later feed (A = B = 2.5) and reported it converged.
+    plant = _step_feed_cstr(simple_model)
+    tol = 1e-10
+    root = plant.steady_state(influent_time=2.0, tol=tol, max_iter=200, fallback=False)
+    assert root.method == "ptc" and bool(root.converged)
+    np.testing.assert_allclose(np.asarray(root.state), [0.5, 0.5], rtol=1e-8)
+    fb = plant.steady_state(influent_time=2.0, tol=tol, max_iter=1, arclength=False)
+    assert fb.method == "ptc->forward"
+    assert bool(fb.converged) and fb.residual <= tol
+    # A scaled residual of at most tol puts each state within about
+    # tol / k = 1e-9 of the root, relative to its size.
+    np.testing.assert_allclose(np.asarray(fb.state), np.asarray(root.state), rtol=1e-8)
+
+
+@pytest.mark.parametrize("use_design", [False, True], ids=["plain", "design"])
+def test_steady_state_forward_fallback_matches_tight_ptc_root(use_design, make_cstr_plant):
+    # With and without design overrides the forward rung lands on the root a
+    # tightly converged PTC finds for the same feed, within the caller's tol.
+    plant, design = _design_cstr(make_cstr_plant)
+    d = design if use_design else None
+    tol = 1e-9
+    root = plant.steady_state(design=d, tol=1e-13, max_iter=400, fallback=False)
+    assert root.method == "ptc" and bool(root.converged)
+    fb = plant.steady_state(design=d, tol=tol, max_iter=1, arclength=False)
+    assert fb.method == "ptc->forward" and bool(fb.converged)
+    # The slowest decay rate is the washout Q/V = 0.1 /s, so a scaled residual of
+    # at most tol bounds each state's relative distance from the root by tol / 0.1.
+    rel = np.abs(np.asarray(fb.state) - np.asarray(root.state)) / np.abs(np.asarray(root.state))
+    assert rel.max() <= 10 * tol
+    np.testing.assert_allclose(np.asarray(root.state), [2.5, 2.5] if use_design else [0.5, 0.5],
+                               rtol=1e-10)
+
+
 @pytest.mark.parametrize("arclength, named", [
     (True, "continuation_from and arclength"),
     (False, "continuation_from fallback"),

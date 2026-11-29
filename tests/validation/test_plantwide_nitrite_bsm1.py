@@ -14,8 +14,8 @@ in excess), at 20 C. Checked:
   sludge age; Liu et al. 2019: none at DO 0.3), and BSM1's last tank runs at
   about 0.2-0.5 g O2/m3.
 
-This level leaves 1.44 g N/m3 of ammonium, 0.07 of nitrite and 12.15 of
-nitrate (the core: 1.07 and 11.22); its AOB decay is the measured 0.17 1/d
+This level leaves 2.41 g N/m3 of ammonium, 0.09 of nitrite and 12.97 of
+nitrate (the core: 1.54 and 12.25); its AOB decay is the measured 0.17 1/d
 (the core's ASM2d autotrophs: 0.15).
 
 About 2 minutes.
@@ -27,6 +27,7 @@ import sys
 from pathlib import Path
 
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 import aquakin
@@ -55,8 +56,7 @@ def nitrite_bsm1():
 def test_plant_conserves_nitrogen_phosphorus_and_cod(nitrite_bsm1):
     """Each balance to 1e-9 of the inflow: the plant is at steady state, the
     fluxes are integrated over 11 saved times, and the solve's rtol is 1e-8.
-    The N balance counts the denitrified N leaving as stripped N2 (26.6% of
-    the influent N at 20 C)."""
+    The N balance counts the denitrified N leaving as stripped N2."""
     _, _, result, solution = nitrite_bsm1
     assert bool(result["steady"].converged)
     balance = result["plant"].mass_balance(solution, components=("N", "P", "COD"))
@@ -66,6 +66,14 @@ def test_plant_conserves_nitrogen_phosphorus_and_cod(nitrite_bsm1):
 
 
 def test_level_nitrifies_through_nitrite_on_bsm1(nitrite_bsm1):
+    """Ammonium below a tenth of the influent's and nitrite below 0.5 g N/m3
+    (the module docstring's sources); NOB persist (Law et al. 2019, Liu et al.
+    2019). AOB outnumber NOB by at least ``(YAOB / YNOB) * (bNOB / bAOB)``: the
+    two groups oxidize nearly the same N flux (little nitrite leaves or cycles
+    through denitrification), and at steady state each group's biomass is its
+    yield times that flux times the sludge age over (1 + decay times sludge
+    age); with AOB decaying faster, the ratio falls with sludge age towards
+    that bound and stays above it."""
     b, model, result, _ = nitrite_bsm1
     tank5 = result["plant"].states_by_unit(result["steady"].state)["tank5"]
 
@@ -76,4 +84,7 @@ def test_level_nitrifies_through_nitrite_on_bsm1(nitrite_bsm1):
     assert at("SNH4") < 0.1 * influent_nh4
     assert at("SNO2") < 0.5
     assert at("SNO3") > 10.0 * at("SNO2")
-    assert at("XAOB") > at("XNOB") > 1.0
+    p = dict(zip(model.parameters, np.asarray(model.default_parameters())))
+    least = p["YAOB"] / p["YNOB"] * p["bNOB"] / p["bAOB"]
+    assert at("XAOB") / at("XNOB") > least
+    assert at("XNOB") > 1.0
