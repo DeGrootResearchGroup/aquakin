@@ -10,6 +10,7 @@ import jax.numpy as jnp
 from aquakin.plant.coupling import CouplingAware
 
 if TYPE_CHECKING:  # pragma: no cover
+    from aquakin.core.model import CompiledModel
     from aquakin.plant.dosing import Reagent
     from aquakin.plant.streams import Stream
 
@@ -562,6 +563,8 @@ class ModelTimeScaling:
     untouched, so a plant on its models' own time unit is unchanged.
     """
 
+    #: The unit's kinetic model, set by the consuming unit (declared here, not stored).
+    model: CompiledModel
     _rate_factor: float = 1.0
 
     def set_time_unit(self, time_unit: str | None) -> None:

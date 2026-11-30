@@ -681,6 +681,11 @@ class AerationUnit:
     ``self.name`` and calls :meth:`_setup_aeration` from its ``__post_init__``.
     """
 
+    # Declared, not stored: the consuming unit's own fields.
+    aeration: Aeration | None
+    model: CompiledModel
+    name: str
+
     def _setup_aeration(self) -> None:
         """Build the per-species aeration vectors (fixed-kLa / saturation, the
         closed-loop signal map, the temperature-correction config) into

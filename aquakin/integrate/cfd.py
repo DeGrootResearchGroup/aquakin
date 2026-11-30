@@ -41,11 +41,11 @@ from aquakin.integrate._common import (
     resolve_state_atol,
     solve_chemistry,
 )
-from aquakin.integrate._config import SolverSettings
+from aquakin.integrate._config import SolverAttributes, SolverSettings
 from aquakin.integrate._solver import check_solve_result
 
 
-class CFDReactor:
+class CFDReactor(SolverAttributes):
     """
     Vectorised batch reactor for CFD operator-splitting.
 
