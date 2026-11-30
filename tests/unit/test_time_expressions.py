@@ -211,10 +211,10 @@ def test_a_syntax_error_is_a_value_error():
 def test_every_value_is_a_float_array_even_from_integers():
     """Every leaf returns a float array, so integer literals and an integer
     clock still give float arithmetic (``1/0`` is ``inf``, not an exception)."""
-    for value, t in [("2*3", 0.0), ("t*3", 2)]:
+    for value, t, expected in [("2*3", 0.0, 6.0), ("t*3", 2, 6.0), ("t", 2, 2.0)]:
         out = compile_time_expression(value)(t)
         assert out.dtype == jnp.float64
-        assert float(out) == 6.0
+        assert float(out) == expected
 
 
 @pytest.mark.parametrize(

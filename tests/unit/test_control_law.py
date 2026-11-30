@@ -415,6 +415,11 @@ def test_a_law_s_value_is_a_float_and_it_keeps_its_text():
     assert value.dtype == jnp.float64
     assert float(value) == 2.0
     assert law.text == "2"
+    # The clock and a signal are read as given; the law's value is still a float.
+    for text, t, signals, expected in [("t", 2, {}, 2.0), ("s", 0.0, {"s": 3}, 3.0)]:
+        value = compile_law(text, {}, what="tank4")(t, None, signals, None)
+        assert value.dtype == jnp.float64
+        assert float(value) == expected
 
 
 @pytest.mark.parametrize(
