@@ -52,6 +52,10 @@ class Unit(Protocol):
       read-only ``@property`` on every shipped unit -- a constant ``0`` on
       stateless ones, derived from the unit's config on stateful ones.
     - ``input_ports`` / ``output_ports``: named stream ports.
+    - ``model``: the :class:`~aquakin.core.model.CompiledModel` of the streams
+      the unit handles. The plant reads it from every unit (to seed a recycle
+      stream, to resolve a calibration target, to index a unit's state by
+      species), so every unit carries one, a mixer or splitter included.
 
     And implement:
 
@@ -152,6 +156,7 @@ class Unit(Protocol):
     state_size: int
     input_ports: list[str]
     output_ports: list[str]
+    model: CompiledModel
 
     def initial_state(self) -> jnp.ndarray: ...
 
@@ -287,6 +292,8 @@ class GasExportUnit(Protocol):
     time unit, in each species' units times m³, so a species' component
     content applies to its entry."""
 
+    model: CompiledModel
+
     def gas_export(self, state: jnp.ndarray, params: jnp.ndarray) -> jnp.ndarray: ...
 
 
@@ -358,6 +365,8 @@ class InletFlowCheckedUnit(Protocol):
     the plant's clock. It raises ``ValueError`` when the inlets do not, or
     cannot be shown to, follow the schedule.
     """
+
+    input_ports: list[str]
 
     def check_inlet_flows(self, inlets: dict, t0: float, t1: float) -> None: ...
 
@@ -532,8 +541,19 @@ class ReagentDosingUnit(Protocol):
     the reagent's mass as an inflow, and the BSM2 evaluation the external-carbon
     cost; both read the neat composition ``reagent.composition``."""
 
+    model: CompiledModel
+
     @property
     def reagent(self) -> Reagent: ...
+
+    @property
+    def required_signals(self) -> tuple[str, ...]:
+        """The control signal the dose flow reads; empty for a fixed dose."""
+        ...
+
+    def dose_flow(self, signals: dict | None) -> jnp.ndarray:
+        """The dose flow (m³/d) given the signal bus at one step."""
+        ...
 
 
 @runtime_checkable

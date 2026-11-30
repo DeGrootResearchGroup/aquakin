@@ -19,12 +19,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
+import numpy as np
 
 from aquakin.plant._constants import EPS_Q
 from aquakin.plant.streams import Stream
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
+    from aquakin.plant.units import ReagentDosingUnit
 
 
 # eq=False: a Reagent holds a jnp array (unhashable by value), so use identity
@@ -260,9 +262,26 @@ class DosingUnit:
         return jnp.zeros((0,))
 
     # ----- behaviour ------------------------------------------------------
-    def _dose_flow(self, signals: dict | None) -> jnp.ndarray:
-        """The dose flow this step: the fixed setpoint, or the (gain-scaled)
-        signal for a feedback or signal-driven dose."""
+    def dose_flow(self, signals: dict | None) -> jnp.ndarray:
+        """The dose flow at one step: the fixed ``flow``, or the gain-scaled
+        signal of a feedback or signal-driven dose.
+
+        Parameters
+        ----------
+        signals : dict or None
+            The control-signal bus at this step; ``None`` is enough for a fixed
+            dose.
+
+        Returns
+        -------
+        jnp.ndarray
+            The dose flow (m³/d), a scalar.
+
+        Raises
+        ------
+        ValueError
+            If the dose reads a signal and ``signals`` is ``None``.
+        """
         if self.flow is not None:
             return jnp.asarray(float(self.flow))
         if signals is None:
@@ -283,7 +302,7 @@ class DosingUnit:
         signals: dict | None = None,
     ) -> dict[str, Stream]:
         s_in = inputs[self.input_port]
-        q_dose = self._dose_flow(signals)
+        q_dose = self.dose_flow(signals)
         q_out = s_in.Q + q_dose
         mass = s_in.Q * s_in.C + q_dose * self.reagent.composition
         c_out = mass / (q_out + EPS_Q)
@@ -312,3 +331,40 @@ class DosingUnit:
         signals: dict | None = None,
     ) -> jnp.ndarray:
         return jnp.zeros((0,))  # stateless
+
+
+def dose_flow_series(plant, unit: ReagentDosingUnit, solution, params) -> np.ndarray:
+    """
+    A dosing unit's dose flow at each saved time of a plant solution.
+
+    The one reconstruction the mass balance and the BSM2 carbon cost share: a
+    fixed dose is its flow throughout; a dose read from a control signal is the
+    unit's :meth:`~ReagentDosingUnit.dose_flow` of the signal bus rebuilt at
+    each saved state.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant ``solution`` came from (its signal bus is rebuilt only for a
+        signal-driven dose).
+    unit : ReagentDosingUnit
+        The dosing unit.
+    solution : PlantSolution
+        Its ``t_native`` and ``state`` give the saved times and states.
+    params : jnp.ndarray
+        The full plant parameter vector the solve used.
+
+    Returns
+    -------
+    numpy.ndarray
+        The dose flow (m³/d) at each saved time, shape ``(n_t,)``.
+    """
+    t = solution.t_native
+    if not unit.required_signals:
+        return np.full(len(t), float(unit.dose_flow(None)))
+    return np.asarray(
+        [
+            float(unit.dose_flow(plant.signals_at(ti, solution.state[i], params)))
+            for i, ti in enumerate(t)
+        ]
+    )

@@ -47,6 +47,7 @@ from aquakin.integrate._common import native_time_factor
 from aquakin.plant._constants import CH4_G_PER_MOL, PA_PER_BAR
 from aquakin.plant.aeration_system import blower_airflow_total, blower_energy
 from aquakin.plant.balance import oxygen_transfer_history, unit_terms
+from aquakin.plant.dosing import dose_flow_series
 from aquakin.plant.errors import NoDigesterError
 from aquakin.plant.metrics import (
     _EQI_WEIGHTS,
@@ -569,16 +570,7 @@ def _external_carbon_load(plant, solution, t, params_full, model) -> float:
         return 0.0
     ss_idx = model.species_index["SS"]
     conc = float(carbon_unit.reagent.composition[ss_idx])
-    if carbon_unit.flow is not None:
-        Q_carbon = jnp.full_like(jnp.asarray(t, dtype=float), float(carbon_unit.flow))
-    else:
-        sig = carbon_unit.required_signals[0]
-        Q_carbon = jnp.stack(
-            [
-                plant.signals_at(ti, solution.state[i], params_full)[sig] * carbon_unit.gain
-                for i, ti in enumerate(solution.t_native)
-            ]
-        )
+    Q_carbon = dose_flow_series(plant, carbon_unit, solution, params_full)
     return carbon_mass(t, Q_carbon, conc)
 
 
