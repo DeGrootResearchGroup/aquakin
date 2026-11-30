@@ -320,3 +320,24 @@ def test_weights_follow_a_single_composition_parameter(asm1):
     moved = np.asarray(weights_at(tn.W, np.asarray([k]), tn.theta0[:1], tn.dW[:1], p))
     assert moved[asm1.species_index["XB_H"], 0] == pytest.approx(0.07, rel=1e-12)
     assert tn.W[asm1.species_index["XB_H"], 0] == pytest.approx(0.086, rel=1e-12)
+
+
+def test_every_keyword_has_its_own_weights(asm2d):
+    """``_keyword`` ends on TSS, so a keyword added to ``KEYWORDS`` without a
+    case of its own would read as TSS: each keyword's weights must be its own.
+    asm2d gives every keyword (it carries phosphorus and a lumped TSS)."""
+    from aquakin.plant.measures import _keyword, _tss_weights
+
+    params = asm2d.default_parameters()
+    tss = _tss_weights(asm2d)
+    expected_q_t = {"Q": (1.0, 0.0), "T": (0.0, 1.0)}
+    seen = {}
+    for keyword in KEYWORDS:
+        w, q, t = _keyword(asm2d, keyword, params)
+        assert (q, t) == expected_q_t.get(keyword, (0.0, 0.0)), keyword
+        seen[keyword] = w
+    np.testing.assert_array_equal(seen["TSS"], tss)
+    for keyword in set(KEYWORDS) - {"TSS", "Q", "T"}:
+        assert np.any(seen[keyword]) and not np.array_equal(seen[keyword], tss), keyword
+    for keyword in ("Q", "T"):
+        assert not np.any(seen[keyword]), keyword

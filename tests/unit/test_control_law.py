@@ -48,6 +48,14 @@ def test_a_species_and_constants_give_the_hand_computed_value(asm1):
     assert _value(ctrl, _stream(asm1, SNH=2.5)) == pytest.approx(120.0 + 40.0 * 1.5, rel=1e-14)
 
 
+def test_a_species_read_twice_is_listed_once_and_read_from_its_own_slot(asm1):
+    law = compile_law("[SNH] * [SNO] + [SNH]", {}, asm1, what="x")
+    assert law.species == ("SNH", "SNO")
+    C = jnp.zeros(asm1.n_species)
+    C = C.at[asm1.species_index["SNH"]].set(2.0).at[asm1.species_index["SNO"]].set(3.0)
+    assert float(law(0.0, C, {}, asm1.default_parameters())) == pytest.approx(8.0, rel=1e-14)
+
+
 def test_a_division_by_a_zero_constant_is_jax_arithmetic():
     """A named constant is a float array like a literal, so ``Kp / Ti`` with
     ``Ti = 0`` gives ``inf`` as it would with a signal in it, rather than
@@ -420,6 +428,11 @@ def test_a_law_s_value_is_a_float_and_it_keeps_its_text():
         value = compile_law(text, {}, what="tank4")(t, None, signals, None)
         assert value.dtype == jnp.float64
         assert float(value) == expected
+    # A named constant given as an integer is converted where every constant is.
+    for constants in ({"k": 3}, {"k": "3"}):
+        value = compile_law("k", constants, what="tank4")(0.0, None, {}, None)
+        assert value.dtype == jnp.float64
+        assert float(value) == 3.0
 
 
 @pytest.mark.parametrize(
