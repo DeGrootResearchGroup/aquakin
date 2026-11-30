@@ -214,29 +214,24 @@ slaves `V_liq`). A unit whose temperature an operator sets inherits
 unit: the SBR runs at its static `T`, and IFAS evaluates its reaction per
 compartment inside the biofilm RHS (which also calls `model.dCdt`).
 
-**Sizes are checked at construction**: `_constants.check_positive(name, "volume", value)` first in
-`__post_init__` (a zero, negative or infinite volume makes a steady state never end).
+**Sizes are checked at construction**: `_constants.check_positive` first in `__post_init__`
+(a zero, negative or infinite volume makes a steady state never end).
 
 **Co-stripped gases (`Aeration(stripped=...)`).** `build_aeration_vectors` folds
-a gas into oxygen's per-species vectors (kLa or gain times ratio); `C_s(T)`
-corrects oxygen only; `required_signals` must de-duplicate. **`rhs` and
-`mass_balance` both call `aeration_term`**.
+a gas into oxygen's per-species vectors (kLa or gain times ratio); `C_s(T)` corrects
+oxygen only; `required_signals` must de-duplicate. **`rhs` and `mass_balance` both call `aeration_term`**.
 
-- **Read a tank's aeration through the `AerationUnit` readers** (`oxygen_kla`,
-  `kla_vector`, `saturation_vector`, `stripped_gases`), never by a species name
-  (oxygen is `SO` in ASM1, `SO2` in ASM3-based models).
+- **Read a tank's aeration through the `AerationUnit` readers** (`oxygen_kla`, `kla_vector`,
+  `saturation_vector`, `stripped_gases`), never by a species name (`SO` vs `SO2`).
 - **The stored and reported kLa is the clean-water kLa** (fixed `kla`, or signal
   times gain, via `cstr.clean_water_kla`); only `cstr.delivered_kla` applies
   `alpha` and `kla_theta`, in every mode. Never fold `alpha` into `kla_shape` or
   a gain. Blower / air-flow / mixing read clean-water kLa; BSM `AE`, delivered.
-- **An open-loop `kla` is a plant parameter (`"<tank>.kla"`)**: `AerationUnit`
-  is `FlowParameterized` and resolves it with `_kla(params)`. Every reader that
-  can run after a solve (`kla_vector`, `oxygen_kla`, `delivered_oxygen_kla`)
-  takes the unit's `params`, and a caller with a parameter vector must pass it,
-  or the report uses the spec's `kla` while the solve used the parameter.
-- In a closed-loop plant whose only effluent is a sensed tank, the DO sensor
-  tap consumes `tank.out`, so it is not a dangling output: pass it to
-  `plant.mass_balance` as `effluent_ports`.
+- **An open-loop `kla` is the plant parameter `"<tank>.kla"`**, resolved by
+  `_kla(params)`. A caller holding a parameter vector must pass it to the kLa
+  readers, or the report uses the spec's `kla` while the solve used the parameter.
+- In a closed-loop plant whose only effluent is a sensed tank, the DO sensor tap
+  consumes `tank.out`: pass it to `plant.mass_balance` as `effluent_ports`.
 
 **Builders on other models.** `build_bsm1(model, aeration=, settling_species=,
 tss_species=)` and `build_a2o` take clarifier solids from `_constants.solids_species`
