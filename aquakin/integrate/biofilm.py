@@ -54,6 +54,7 @@ import numpy as np
 
 from aquakin.core.conditions import SpatialConditions
 from aquakin.core.model import CompiledModel
+from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import (
     ExportableSolutionMixin,
     GradientCheckMixin,
@@ -440,7 +441,7 @@ class BiofilmReactor(GradientCheckMixin):
         # ``bool()`` of a traced value. A ``soluble_mask`` that is itself traced
         # (computed inside the jitted function) cannot be checked, so it is
         # skipped.
-        if fixed_defaulted and not isinstance(soluble_mask, jax.core.Tracer):
+        if fixed_defaulted and not is_traced(soluble_mask):
             with jax.ensure_compile_time_eval():
                 stoich = model.compute_stoich(model.default_parameters())
                 reactive = np.any(np.asarray(stoich) != 0.0, axis=0)  # (n_species,)

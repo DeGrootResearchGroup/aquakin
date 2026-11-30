@@ -23,6 +23,7 @@ import jax
 import jax.numpy as jnp
 
 from aquakin.core.tolerance import default_atol
+from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import IntegratorConfig, atol_cache_key, friendly_solve_errors
 from aquakin.integrate._solver import check_solve_result
 from aquakin.integrate.seam import _run_diffeqsolve
@@ -764,9 +765,7 @@ def _colored_steady_jacobian(self, t, params, y0, theta, tol, design):
     keeps the map-recomputing ``rhs`` (primal_rhs is forward-only), so a
     flow-setpoint parameter retains its recycle-map dependence.
     """
-    concrete = not any(
-        isinstance(leaf, jax.core.Tracer) for leaf in jax.tree_util.tree_leaves((params, y0))
-    )
+    concrete = not any(is_traced(leaf) for leaf in jax.tree_util.tree_leaves((params, y0)))
     if design is None and concrete:
         self._recycle._check_recycle_map_constant(t, y0, params)
         self._recycle._check_flow_map_constant(t, y0, params)
@@ -1052,8 +1051,7 @@ def steady_state(
     # The dense, design-free, concrete path reuses a compiled forward solver
     # (see ``_cached_steady_forward``); the others keep ``solve_steady_state``.
     under_trace = any(
-        isinstance(leaf, jax.core.Tracer)
-        for leaf in jax.tree_util.tree_leaves((theta, y0, scale_floor))
+        is_traced(leaf) for leaf in jax.tree_util.tree_leaves((theta, y0, scale_floor))
     )
     if design is None and jac_fn is None and not under_trace:
         y_star, residual_a, iters_a, conv_a = _cached_steady_forward(

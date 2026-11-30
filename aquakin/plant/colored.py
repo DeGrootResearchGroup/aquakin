@@ -46,6 +46,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import default_atol
 from aquakin.plant.coupling import CouplingAware
 
@@ -303,7 +304,7 @@ class ColoredJacobianManager:
         """
         plant = self.plant
         if self._root_finder is None:
-            if isinstance(params, jax.core.Tracer) or isinstance(y0, jax.core.Tracer):
+            if is_traced(params) or is_traced(y0):
                 return None  # can't build under trace
             t0a = jnp.asarray(float(t0))
             cached, _ = plant._recycle.cached_rhs(t0a, plant._split_state(y0), params)
@@ -392,7 +393,7 @@ class ColoredJacobianManager:
         plant = self.plant
         if self._adjoint_builder is not None:
             return self._adjoint_builder[0]
-        y_solve = None if y0 is None or isinstance(y0, jax.core.Tracer) else np.asarray(y0)
+        y_solve = None if y0 is None or is_traced(y0) else np.asarray(y0)
 
         # Build from the plant's OWN default operating point -- a concrete,
         # always-available representative state -- so the pattern (a structural
@@ -440,7 +441,7 @@ class ColoredJacobianManager:
             # atol avoids augmenting the per-component vector for the probe. A
             # traced atol (derived from a traced y0 under a gradient) has no
             # concrete value, so fall back to the default operating point's.
-            atol_ref = default_atol(y0, y0) if isinstance(atol, jax.core.Tracer) else atol
+            atol_ref = default_atol(y0, y0) if is_traced(atol) else atol
             atol_s = float(jnp.max(jnp.asarray(atol_ref)))
             rf, n_colors, ok = self._build_and_guard(
                 rhs_aug_y,
@@ -534,9 +535,7 @@ class ColoredJacobianManager:
         from aquakin.integrate.colored_jacobian import materialize_colored_jacobian
 
         if self._steady_builder is None:
-            if any(
-                isinstance(leaf, jax.core.Tracer) for leaf in jax.tree_util.tree_leaves((theta, y0))
-            ):
+            if any(is_traced(leaf) for leaf in jax.tree_util.tree_leaves((theta, y0))):
                 return None  # can't build under trace; fall back
 
             def rhs_y(y):
