@@ -33,6 +33,7 @@ from dataclasses import dataclass
 import jax
 import jax.numpy as jnp
 
+from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import DifferentiationConfig, IntegratorConfig
 from aquakin.integrate._solver import check_solve_result
 from aquakin.integrate._transforms import (
@@ -1120,9 +1121,7 @@ def solve_sensitivity(
     plant._build_parameter_layout()
     params_full, free_list = _params_and_wrt(plant, params, wrt)
     y0 = plant.initial_state() if y0 is None else jnp.asarray(y0)
-    if corrector == "staggered" and (
-        isinstance(params_full, jax.core.Tracer) or isinstance(y0, jax.core.Tracer)
-    ):
+    if corrector == "staggered" and (is_traced(params_full) or is_traced(y0)):
         raise TypeError(
             "solve_sensitivity(corrector='staggered') needs concrete params / y0: "
             "it is a forward-only integrator and cannot be traced or "
