@@ -1520,7 +1520,9 @@ def _compile_reaction(rxn, species_index, param_index, condition_fields, express
     return static_coeffs, dynamic_entries, ast.compile(ctx), ast
 
 
-def _reaction_fields(spec, species_index, param_index, condition_fields, expression_asts):
+def _reaction_fields(
+    spec, species_index, param_index, condition_fields, expression_asts
+) -> dict[str, Any]:
     """Compile each reaction's stoichiometry and rate: the ``CompiledModel``
     fields for the stoichiometry matrix (and its parameter-dependent entries),
     the reaction names and the rate callables and ASTs."""
@@ -1562,7 +1564,7 @@ def _reaction_fields(spec, species_index, param_index, condition_fields, express
     )
 
 
-def _metadata_fields(spec) -> dict:
+def _metadata_fields(spec) -> dict[str, Any]:
     """The ``CompiledModel`` fields that describe the model rather than compute
     with it: its name and references, the species' units and descriptions, and
     the declared conditions with their defaults and units."""
