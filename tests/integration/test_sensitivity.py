@@ -621,7 +621,7 @@ def test_dgsm_through_reactor_matches_closed_form(simple_model):
 
     res = aquakin.dgsm(fn, [(0.1, 0.5)], input_names=["A_to_B.k"], n_samples=8)
     # The points dgsm draws: 8 scrambled-Sobol points (its default seed 0) on [0.1, 0.5].
-    k = 0.1 + 0.4 * qmc.Sobol(d=1, scramble=True, seed=0).random_base2(3)[:, 0]
+    k = 0.1 + 0.4 * qmc.Sobol(d=1, scramble=True, rng=0).random_base2(3)[:, 0]
     nu = np.mean((10.0 * np.exp(-10.0 * k)) ** 2)
     var = np.var(1.0 - np.exp(-10.0 * k))
     assert res.n_valid == 8

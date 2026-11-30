@@ -46,7 +46,7 @@ dependencies = [
     "pydantic>=2.0",
     "pyyaml>=6.0",
     "numpy>=1.24",
-    "scipy>=1.10",
+    "scipy>=1.15",  # rng= in scipy.stats.qmc (_qmc.py), which 1.15 introduced
 ]
 
 [project.scripts]
