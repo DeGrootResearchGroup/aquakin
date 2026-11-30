@@ -32,9 +32,20 @@ always wrong (a test that was itself wrong, a tolerance a new method justifies):
 the owner then applies the ``test-weakening-approved`` label, and the job reruns
 with ``--report-only``, which lists the findings and passes.
 
+It also reports, as a separate group with its own label, **a recorded number
+changed**: a value of a ``tests/golden/*.json`` record that differs from the
+merge base's, a record deleted, or a change to the settings in
+``tests/golden_numbers.py`` that decide what is recorded and how closely it must
+match (``GOVERNING``). Those records are the numbers the shipped models and
+benchmark plants give, and changing them is the owner's decision
+(``CLAUDE.md``, *Decisions that are the owner's*); a new record is not a
+change. The owner approves with ``numbers-changed-approved``
+(``--numbers-approved``), which does not approve a weakened test, nor the other
+way round.
+
 Usage::
 
-    python scripts/check_test_integrity.py [--base origin/main] [--report-only]
+    python scripts/check_test_integrity.py [--base origin/main] [--report-only] [--numbers-approved]
 """
 
 from __future__ import annotations
@@ -42,6 +53,7 @@ from __future__ import annotations
 import argparse
 import ast
 import difflib
+import json
 import re
 import sys
 from dataclasses import dataclass
@@ -63,6 +75,14 @@ _DIGITS = {"decimal", "places"}
 _TOLERANCE_KWARG = re.compile(r",\s*(?:rtol|atol|rel|abs)\s*=\s*[^,()]+")
 _SKIP_MARKS = {"skip", "xfail"}
 _SKIP_CALLS = {"skip", "xfail"}
+#: The recorded numbers, and the module whose ``GOVERNING`` settings decide them.
+GOLDEN = "tests/golden/"
+GOLDEN_MODULE = "tests/golden_numbers.py"
+#: The settings of ``GOLDEN_MODULE`` whose change changes what is recorded or
+#: how closely a recomputed number must match.
+GOVERNING = ("BATCH_T", "BATCH_RTOL", "BATCH_ATOL", "TOLERANCE", "FLOOR")
+#: How many changed names a finding lists before it says "and N more".
+LISTED = 5
 #: How alike (difflib ratio of the unparsed bodies) a new test must be to a
 #: vanished one of the same file to count as that test renamed.
 RENAMED_SIMILARITY = 0.6
@@ -311,6 +331,82 @@ def ratchet_findings(old: dict[str, str | None], new: dict[str, str | None]) -> 
     return findings
 
 
+def _flatten(tree, prefix: str = "") -> dict[str, object]:
+    """``{"a": {"b": 1.0}}`` -> ``{"a.b": 1.0}``."""
+    if not isinstance(tree, dict):
+        return {prefix: tree}
+    flat = {}
+    for key, value in tree.items():
+        flat.update(_flatten(value, f"{prefix}.{key}" if prefix else str(key)))
+    return flat
+
+
+def _settings(source: str | None) -> dict[str, str]:
+    """The ``GOVERNING`` module-level assignments of ``source``, as unparsed text."""
+    found = {}
+    for node in ast.parse(source or "").body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
+            if isinstance(target, ast.Name) and target.id in GOVERNING:
+                found[target.id] = ast.unparse(node.value)
+    return found
+
+
+def number_findings(old: dict[str, str | None], new: dict[str, str | None]) -> list[Finding]:
+    """
+    The recorded numbers the branch changes.
+
+    Parameters
+    ----------
+    old, new : dict of str to str or None
+        Path -> its text at the merge base and at the head (``None`` where the
+        file does not exist), for the changed ``tests/golden/*.json`` records
+        and ``tests/golden_numbers.py``.
+
+    Returns
+    -------
+    list of Finding
+        One per record whose values changed or that was deleted, naming the
+        first ``LISTED`` changed values, and one per changed ``GOVERNING``
+        setting. A record added is not a finding.
+    """
+    findings = []
+    for path in sorted(old):
+        if path == GOLDEN_MODULE:
+            before, after = _settings(old[path]), _settings(new.get(path))
+            findings += [
+                Finding(path, 1, f"changes {name} from {before.get(name)} to {after.get(name)}")
+                for name in GOVERNING
+                if before.get(name) != after.get(name)
+            ]
+            continue
+        if old[path] is None:
+            continue
+        if new.get(path) is None:
+            findings.append(Finding(path, 1, "deletes the record"))
+            continue
+        was, now = _flatten(json.loads(old[path])), _flatten(json.loads(new[path]))
+        moved = sorted(k for k in set(was) | set(now) if was.get(k) != now.get(k))
+        if moved:
+            more = f" and {len(moved) - LISTED} more" if len(moved) > LISTED else ""
+            names = ", ".join(moved[:LISTED])
+            findings.append(Finding(path, 1, f"changes {len(moved)} recorded numbers: {names}{more}"))
+    return findings
+
+
+def _is_numbers_file(path: str) -> bool:
+    return path == GOLDEN_MODULE or (path.startswith(GOLDEN) and path.endswith(".json"))
+
+
+def golden_findings(base: str, head: str = "HEAD") -> list[Finding]:
+    """Every recorded number the commits from the merge base of ``base`` to ``head`` change."""
+    base_sha = merge_base(base, head)
+    changed = [path for path in changed_files(base_sha, head) if _is_numbers_file(path)]
+    old = {path: source_at(base_sha, path) for path in changed}
+    new = {path: source_at(head, path) for path in changed}
+    return number_findings(old, new)
+
+
 def integrity_findings(base: str, head: str = "HEAD") -> list[Finding]:
     """Every way the commits from the merge base of ``base`` to ``head`` weaken a test."""
     base_sha = merge_base(base, head)
@@ -337,24 +433,55 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", default="origin/main", help="branch compared with")
     parser.add_argument("--head", default="HEAD", help="commit checked")
     parser.add_argument(
-        "--report-only", action="store_true", help="list the findings but exit 0 (owner approved)"
+        "--report-only",
+        action="store_true",
+        help="list the weakened tests but pass on them (test-weakening-approved)",
+    )
+    parser.add_argument(
+        "--numbers-approved",
+        action="store_true",
+        help="list the changed recorded numbers but pass on them (numbers-changed-approved)",
     )
     args = parser.parse_args(argv)
-    findings = integrity_findings(args.base, args.head)
+    weakened = _report_weakened(integrity_findings(args.base, args.head), args.report_only)
+    numbers = _report_numbers(golden_findings(args.base, args.head), args.numbers_approved)
+    return 1 if weakened or numbers else 0
+
+
+def _report_weakened(findings: list[Finding], approved: bool) -> bool:
+    """Print the weakened tests; whether they fail the check."""
     for finding in findings:
         print(finding)
     if not findings:
         print("No test was weakened.")
-        return 0
-    if args.report_only:
+        return False
+    if approved:
         print(f"{len(findings)} finding(s), approved with the test-weakening-approved label.")
-        return 0
+        return False
     print(
         f"\n{len(findings)} finding(s). Do not weaken a test to make it pass (CLAUDE.md, "
         "'No shortcuts'). If the test itself was wrong, say why in the PR and ask the "
         "owner to apply the test-weakening-approved label."
     )
-    return 1
+    return True
+
+
+def _report_numbers(findings: list[Finding], approved: bool) -> bool:
+    """Print the changed recorded numbers, if any; whether they fail the check."""
+    if not findings:
+        return False
+    print()
+    for finding in findings:
+        print(finding)
+    if approved:
+        print(f"{len(findings)} recorded-number change(s), approved with the numbers-changed-approved label.")
+        return False
+    print(
+        f"\n{len(findings)} recorded-number change(s). A change that makes a shipped model or "
+        "benchmark give different numbers is the owner's decision (CLAUDE.md). Say in the PR "
+        "what moved and why, and ask the owner to apply the numbers-changed-approved label."
+    )
+    return True
 
 
 if __name__ == "__main__":

@@ -5,6 +5,8 @@ the findings are compared with the ones known by inspection; the line-level
 tolerance comparison is tested on hand-written line pairs.
 """
 
+import json
+
 import pytest
 
 from tests.script_repo import Repo, load_script
@@ -185,3 +187,67 @@ def test_checks_in_counts_asserts_assert_calls_and_raises(cti):
         "    h(a)\n"
     ).body[0]
     assert cti.checks_in(node) == 5
+
+
+GOLDEN_SETTINGS = 'TOLERANCE = {"rates": 1e-6}\nFLOOR = 1e-9\nPLANTS = ("bsm1",)\n'
+
+
+@pytest.fixture(scope="module")
+def renumbered(tmp_path_factory):
+    """A branch that changes two values of one record, deletes another, adds a
+    third, widens a tolerance, and changes a setting that is not governing."""
+    repo = Repo(tmp_path_factory.mktemp("golden"))
+    repo.commit(
+        {
+            "tests/golden/m.json": '{"rates": {"r1": 1.0, "r2": 2.0, "r3": 3.0}}\n',
+            "tests/golden/gone.json": '{"rates": {"r1": 1.0}}\n',
+            "tests/golden_numbers.py": GOLDEN_SETTINGS,
+        }
+    )
+    repo.git("checkout", "-q", "-b", "branch")
+    repo.commit(
+        {
+            "tests/golden/m.json": '{"rates": {"r1": 1.0, "r2": 2.5, "r4": 3.0}}\n',
+            "tests/golden/gone.json": None,
+            "tests/golden/new.json": '{"rates": {"r1": 1.0}}\n',
+            "tests/golden_numbers.py": GOLDEN_SETTINGS.replace("1e-6", "1e-3").replace("bsm1", "a2o"),
+        }
+    )
+    return repo
+
+
+def test_golden_findings_name_each_changed_number(renumbered, cti, monkeypatch):
+    monkeypatch.chdir(renumbered.root)
+    assert [str(f) for f in cti.golden_findings("main", "branch")] == [
+        "tests/golden/gone.json:1: deletes the record",
+        "tests/golden/m.json:1: changes 3 recorded numbers: rates.r2, rates.r3, rates.r4",
+        "tests/golden_numbers.py:1: changes TOLERANCE from {'rates': 1e-06} to {'rates': 0.001}",
+    ]
+    # Recorded numbers are not test weakenings, and are approved separately.
+    assert cti.integrity_findings("main", "branch") == []
+
+
+def test_a_long_list_of_changed_numbers_is_cut_short(cti):
+    old = {"tests/golden/m.json": json.dumps({"q": {f"k{i}": i for i in range(8)}})}
+    new = {"tests/golden/m.json": json.dumps({"q": {f"k{i}": -i - 1 for i in range(8)}})}
+    (finding,) = cti.number_findings(old, new)
+    assert finding.message == "changes 8 recorded numbers: q.k0, q.k1, q.k2, q.k3, q.k4 and 3 more"
+
+
+def test_main_fails_on_changed_numbers_unless_approved_by_their_own_label(
+    renumbered, cti, monkeypatch, capsys
+):
+    monkeypatch.chdir(renumbered.root)
+    assert cti.main(["--base", "main", "--head", "branch"]) == 1
+    assert "ask the owner to apply the numbers-changed-approved label" in capsys.readouterr().out
+    # The test-weakening label does not approve changed numbers ...
+    assert cti.main(["--base", "main", "--head", "branch", "--report-only"]) == 1
+    capsys.readouterr()
+    assert cti.main(["--base", "main", "--head", "branch", "--numbers-approved"]) == 0
+    assert "approved with the numbers-changed-approved label" in capsys.readouterr().out
+
+
+def test_the_numbers_label_does_not_approve_a_weakened_test(weakened, cti, monkeypatch, capsys):
+    monkeypatch.chdir(weakened.root)
+    assert cti.main(["--base", "main", "--head", "branch", "--numbers-approved"]) == 1
+    assert "test-weakening-approved" in capsys.readouterr().out

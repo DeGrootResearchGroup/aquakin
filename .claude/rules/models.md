@@ -16,3 +16,8 @@ When adding or editing a shipped model:
 - Run `scripts/verify_sumo_asm.py` after any hand-edit to a SUMO-derived ASM model.
 - Per the comment convention (see root `CLAUDE.md`), scientific provenance goes in
   a model YAML's `references:` block, not in code comments.
+- **The numbers each shipped model gives are recorded** in `tests/golden/<name>.json`
+  (`tests/integration/test_golden_numbers.py`). A new model needs a record
+  (`python scripts/update_golden.py <name>`); an edit that moves a recorded
+  number is the owner's decision, and the `test integrity` job waits for their
+  `numbers-changed-approved` label. Rules: `.claude/rules/tests.md`.

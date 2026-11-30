@@ -60,6 +60,14 @@ nor concentrating it in a few files makes the whole suite fast.
   it and a run skipped on some other label never replaces a failed one. Of the
   60 merges to `main` before it was added it would have stopped 5: three that
   removed tests, one that added a ratchet entry and one that added a skip.
+  The same job also fails when a PR changes a recorded number: a value in a
+  `tests/golden/*.json` record (the numbers each shipped model and BSM1, A2O
+  and BSM2 give, which `tests/integration/test_golden_numbers.py` compares
+  against), a deleted record, or a setting in `tests/golden_numbers.py` that
+  decides what is recorded or how closely it must match. A new record passes.
+  That group has its own label, **`numbers-changed-approved`**; neither label
+  approves the other group's findings. The comparison tolerances were measured
+  between the two JAX versions CI runs (the module docstring has the figures).
 - The **`bug-fix-test`** job (job name **`bug fix test`**, 3.12, pull requests
   only) checks a bug fix's regression test. A PR that adds a
   `changelog.d/*.fixed.md` fragment is a bug fix; for one, the job installs the
