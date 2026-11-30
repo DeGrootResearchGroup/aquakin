@@ -194,6 +194,148 @@ def _resolve_starts(problem: _CalibrationProblem, starts) -> list:
     return out
 
 
+def _lbfgsb_from(cfg: _FitConfig, bundle: _ObjectiveBundle, bounds, tick, x_start) -> _OptOut:
+    """One L-BFGS-B run from ``x_start``; ``tick`` is called per evaluation."""
+
+    def _np_loss_and_grad(x_np):
+        tick()
+        x = jnp.asarray(x_np)
+        val, grad = bundle.value_and_grad(x)
+        return float(val), np.asarray(grad)
+
+    r = minimize(
+        _np_loss_and_grad,
+        np.asarray(x_start),
+        jac=True,
+        method="L-BFGS-B",
+        bounds=bounds,
+        options={"maxiter": cfg.max_iter, "gtol": cfg.tol},
+    )
+    return _OptOut(np.asarray(r.x), float(r.fun), bool(r.success), str(r.message), int(r.nit))
+
+
+def _lsq_from(cfg: _FitConfig, bundle: _ObjectiveBundle, ls_bounds, tick, x0):
+    """One trust-region least-squares run from ``x0``; ``tick`` is called per
+    residual evaluation.
+
+    Returns
+    -------
+    tuple
+        scipy's result and the iteration count.
+    """
+
+    def _residual(x):
+        tick()
+        return np.asarray(bundle.res_j(jnp.asarray(x)), dtype=float)
+
+    r = least_squares(
+        _residual,
+        np.asarray(x0),
+        jac=lambda x: np.asarray(bundle.jac_j(jnp.asarray(x)), dtype=float),
+        method="trf",
+        bounds=ls_bounds,
+        max_nfev=cfg.max_iter,
+        xtol=cfg.tol,
+        ftol=cfg.tol,
+    )
+    # ``n_iter`` reports optimiser ITERATIONS, consistent with L-BFGS-B's
+    # ``nit``. scipy.least_squares exposes no iteration count, so use the
+    # Jacobian-evaluation count ``njev`` (~one per trust-region iteration).
+    return r, int(r.njev) if r.njev is not None else int(r.nfev)
+
+
+def _concentrated_from(
+    cfg: _FitConfig, bundle: _ObjectiveBundle, ls_bounds, tick, x_start
+) -> _OptOut:
+    """The concentrated-likelihood fit from ``x_start``.
+
+    Alternates a least-squares solve at a fixed noise level with re-estimating
+    it from the residuals. At the fixed point the weighted-least-squares
+    gradient equals the gradient of the concentrated objective, so this is a
+    stationary point of it.
+    """
+    x = np.asarray(x_start, dtype=float)
+    sig = np.asarray(bundle.sigma_hat_of(x))
+    n_iter_total, converged = 0, False
+    for _ in range(_IRLS_MAX_ITER):
+        bundle.set_sigma_hat(sig)
+        r, n_it = _lsq_from(cfg, bundle, ls_bounds, tick, x)
+        n_iter_total += n_it
+        x = np.asarray(r.x)
+        sig_new = np.asarray(bundle.sigma_hat_of(x))
+        converged = bool(np.max(np.abs(sig_new / sig - 1.0)) <= max(cfg.tol, 1e-12))
+        sig = sig_new
+        if converged:
+            break
+    bundle.set_sigma_hat(sig)
+    message = str(r.message) if converged else "noise re-estimation did not converge"
+    fun = float(bundle.value_and_grad(jnp.asarray(x))[0])
+    return _OptOut(x, fun, bool(r.success) and converged, message, n_iter_total)
+
+
+def _optimize_from(cfg: _FitConfig, bundle: _ObjectiveBundle, opt_bounds, tick, x_start):
+    """One optimizer run from ``x_start``, by ``cfg.optimizer`` and, for least
+    squares, by whether the noise level is estimated."""
+    bounds, _lb, _ub, ls_bounds, _has = opt_bounds
+    if cfg.optimizer == "lbfgsb":
+        return _lbfgsb_from(cfg, bundle, bounds, tick, x_start)
+    if bundle.sigma_hat_of is None:
+        r, n_iter_ls = _lsq_from(cfg, bundle, ls_bounds, tick, x_start)
+        return _OptOut(np.asarray(r.x), float(r.cost), bool(r.success), str(r.message), n_iter_ls)
+    return _concentrated_from(cfg, bundle, ls_bounds, tick, x_start)
+
+
+def _jittered_starts(cfg: _FitConfig, theta0, opt_bounds):
+    """The restarts ``1 .. n_starts - 1`` around ``theta0``, as ``(index, theta)``.
+
+    Default: a single Gaussian stream of scale ``jitter`` seeded once.
+    ``jitter_schedule`` (a tuple of scales): start s uses scale
+    schedule[(s-1) % len] with its own generator (seed + s). Each start is
+    clipped to the bounds. The starts are drawn one at a time, as the caller
+    asks for them.
+    """
+    bounds, lb, ub, _ls_bounds, _has = opt_bounds
+    theta0_np = np.asarray(theta0)
+    seq_rng = None if cfg.jitter_schedule else np.random.default_rng(cfg.seed)
+    for s in range(1, cfg.n_starts):
+        if cfg.jitter_schedule:
+            jit = cfg.jitter_schedule[(s - 1) % len(cfg.jitter_schedule)]
+            noise = np.random.default_rng(cfg.seed + s).normal(0.0, jit, size=theta0_np.shape)
+        else:
+            noise = seq_rng.normal(0.0, cfg.jitter, size=theta0_np.shape)
+        perturbed = theta0_np + noise
+        if bounds is not None:
+            perturbed = np.clip(perturbed, lb, ub)
+        yield s, perturbed
+
+
+def _report_failures(failures, n_run: int, result, *, explicit: bool) -> None:
+    """Raise when every start's solve failed; warn when some did.
+
+    ``failures`` holds ``(start index, exception)`` pairs; ``explicit`` says
+    the starts were ``OptimizerConfig.starts``. The warning names the caller of
+    :func:`calibrate` (as it did when this was inline in
+    :func:`_run_multistart`, one frame shallower).
+    """
+    if result is None:
+        what = "the optimiser run" if n_run == 1 else f"all {n_run} optimiser starts"
+        raise RuntimeError(
+            f"Calibration failed: the forward solve failed in {what}, at a parameter "
+            f"point the optimiser reached. {_SOLVE_FAILURE_HINT} The first solve "
+            "error is the direct cause above."
+        ) from failures[0][1]
+    if failures:
+        idx = ", ".join(str(s) for s, _exc in failures)
+        which = "indexing optimizer.starts" if explicit else "0 is the unperturbed start"
+        warnings.warn(
+            f"calibrate: the forward solve failed in {len(failures)} of {n_run} "
+            f"optimiser starts (start index {idx}; {which}); "
+            f"they were skipped and the best remaining start was kept. {_SOLVE_FAILURE_HINT}",
+            RuntimeWarning,
+            stacklevel=4,
+        )
+
+
 def _run_multistart(
     cfg: _FitConfig, bundle: _ObjectiveBundle, theta0, opt_bounds, starts=None, progress=None
 ) -> _OptOut:
@@ -211,7 +353,7 @@ def _run_multistart(
     """
     from aquakin.progress import report
 
-    bounds, lb, ub, ls_bounds, _has = opt_bounds
+    bounds, lb, ub, _ls_bounds, _has = opt_bounds
     n_planned = len(starts) if starts is not None else cfg.n_starts
     evaluations = [0]
     current = [0]
@@ -226,80 +368,13 @@ def _run_multistart(
             f"start {current[0] + 1} of {n_planned}, evaluation {evaluations[0]}",
         )
 
-    def _np_loss_and_grad(x_np):
-        _tick()
-        x = jnp.asarray(x_np)
-        val, grad = bundle.value_and_grad(x)
-        return float(val), np.asarray(grad)
-
-    def _run_from(x_start):
-        if cfg.optimizer == "lbfgsb":
-            r = minimize(
-                _np_loss_and_grad,
-                np.asarray(x_start),
-                jac=True,
-                method="L-BFGS-B",
-                bounds=bounds,
-                options={"maxiter": cfg.max_iter, "gtol": cfg.tol},
-            )
-            return _OptOut(
-                np.asarray(r.x), float(r.fun), bool(r.success), str(r.message), int(r.nit)
-            )
-
-        def _lsq(x0):
-            def _residual(x):
-                _tick()
-                return np.asarray(bundle.res_j(jnp.asarray(x)), dtype=float)
-
-            r = least_squares(
-                _residual,
-                np.asarray(x0),
-                jac=lambda x: np.asarray(bundle.jac_j(jnp.asarray(x)), dtype=float),
-                method="trf",
-                bounds=ls_bounds,
-                max_nfev=cfg.max_iter,
-                xtol=cfg.tol,
-                ftol=cfg.tol,
-            )
-            # ``n_iter`` reports optimiser ITERATIONS, consistent with L-BFGS-B's
-            # ``nit``. scipy.least_squares exposes no iteration count, so use the
-            # Jacobian-evaluation count ``njev`` (~one per trust-region iteration).
-            return r, int(r.njev) if r.njev is not None else int(r.nfev)
-
-        if bundle.sigma_hat_of is None:
-            r, n_iter_ls = _lsq(x_start)
-            return _OptOut(
-                np.asarray(r.x), float(r.cost), bool(r.success), str(r.message), n_iter_ls
-            )
-        # Concentrated likelihood: alternate a least-squares solve at a fixed
-        # noise level with re-estimating it from the residuals. At the fixed
-        # point the weighted-least-squares gradient equals the gradient of the
-        # concentrated objective, so this is a stationary point of it.
-        x = np.asarray(x_start, dtype=float)
-        sig = np.asarray(bundle.sigma_hat_of(x))
-        n_iter_total, converged = 0, False
-        for _ in range(_IRLS_MAX_ITER):
-            bundle.set_sigma_hat(sig)
-            r, n_it = _lsq(x)
-            n_iter_total += n_it
-            x = np.asarray(r.x)
-            sig_new = np.asarray(bundle.sigma_hat_of(x))
-            converged = bool(np.max(np.abs(sig_new / sig - 1.0)) <= max(cfg.tol, 1e-12))
-            sig = sig_new
-            if converged:
-                break
-        bundle.set_sigma_hat(sig)
-        message = str(r.message) if converged else "noise re-estimation did not converge"
-        fun = float(bundle.value_and_grad(jnp.asarray(x))[0])
-        return _OptOut(x, fun, bool(r.success) and converged, message, n_iter_total)
-
     failures = []  # (start index, exception) of starts whose solve failed
 
     def _try_from(s, x_start):
         current[0] = s
         try:
             _scale_objective(bundle, x_start)
-            out = _run_from(x_start)
+            out = _optimize_from(cfg, bundle, opt_bounds, _tick, x_start)
         except Exception as exc:
             if not _is_solve_failure(exc):
                 raise
@@ -325,40 +400,11 @@ def _run_multistart(
         result = _try_from(0, theta0)
         n_run = cfg.n_starts
     if starts is None and cfg.n_starts > 1:
-        theta0_np = np.asarray(theta0)
-        # Default: a single Gaussian stream of scale ``jitter`` seeded once.
-        # ``jitter_schedule`` (a tuple of scales): start s uses scale
-        # schedule[(s-1) % len] with its own generator (seed + s).
-        seq_rng = None if cfg.jitter_schedule else np.random.default_rng(cfg.seed)
-        for s in range(1, cfg.n_starts):
-            if cfg.jitter_schedule:
-                jit = cfg.jitter_schedule[(s - 1) % len(cfg.jitter_schedule)]
-                noise = np.random.default_rng(cfg.seed + s).normal(0.0, jit, size=theta0_np.shape)
-            else:
-                noise = seq_rng.normal(0.0, cfg.jitter, size=theta0_np.shape)
-            perturbed = theta0_np + noise
-            if bounds is not None:
-                perturbed = np.clip(perturbed, lb, ub)
+        for s, perturbed in _jittered_starts(cfg, theta0, opt_bounds):
             cand = _try_from(s, perturbed)
             if cand is None:
                 continue
             if _better(cand, result):
                 result = cand
-    if result is None:
-        what = "the optimiser run" if n_run == 1 else f"all {n_run} optimiser starts"
-        raise RuntimeError(
-            f"Calibration failed: the forward solve failed in {what}, at a parameter "
-            f"point the optimiser reached. {_SOLVE_FAILURE_HINT} The first solve "
-            "error is the direct cause above."
-        ) from failures[0][1]
-    if failures:
-        idx = ", ".join(str(s) for s, _exc in failures)
-        which = "indexing optimizer.starts" if starts is not None else "0 is the unperturbed start"
-        warnings.warn(
-            f"calibrate: the forward solve failed in {len(failures)} of {n_run} "
-            f"optimiser starts (start index {idx}; {which}); "
-            f"they were skipped and the best remaining start was kept. {_SOLVE_FAILURE_HINT}",
-            RuntimeWarning,
-            stacklevel=3,
-        )
+    _report_failures(failures, n_run, result, explicit=starts is not None)
     return result

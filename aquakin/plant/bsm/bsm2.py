@@ -440,6 +440,413 @@ def _register_bsm2_streams(plant, *, influent_bypass, use_delay):
     plant.register_stream("disposal_sludge", "dewatering.underflow")
 
 
+@dataclasses.dataclass(frozen=True)
+class _BSM2Features:
+    """``build_bsm2``'s feature option objects decoded into the flags and values
+    the stages read. A ``None`` argument means the feature is off."""
+
+    Q_ref: float
+    reject_storage: bool
+    reject_control: bool
+    storage_volume: float
+    storage_output_flow: float
+    influent_bypass: bool
+    bypass_threshold: float
+    use_delay: bool
+    delay_tau: float
+    carbon_flow: float
+    carbon_conc: float
+
+    @property
+    def use_storage(self) -> bool:
+        """A storage tank is built when either the fixed-release storage or the
+        closed-loop reject controller is requested."""
+        return self.reject_storage or self.reject_control
+
+
+def _bsm2_features(Q_ref, carbon, reject, bypass, hydraulic_delay) -> _BSM2Features:
+    """Decode ``build_bsm2``'s feature options (see :class:`_BSM2Features`)."""
+    return _BSM2Features(
+        Q_ref=Q_ref,
+        reject_storage=reject is not None,
+        reject_control=reject is not None and reject.control,
+        storage_volume=reject.volume if reject is not None else BSM2_STORAGE_VOLUME,
+        storage_output_flow=reject.output_flow if reject is not None else BSM2_STORAGE_OUTFLOW,
+        influent_bypass=bypass is not None,
+        bypass_threshold=bypass.threshold if bypass is not None else BSM2_BYPASS_Q,
+        use_delay=hydraulic_delay is not None,
+        delay_tau=hydraulic_delay.tau if hydraulic_delay is not None else BSM2_HYDRAULIC_DELAY_TAU,
+        carbon_flow=carbon.flow if carbon is not None else 0.0,
+        carbon_conc=carbon.conc if carbon is not None else BSM2_CARBON_CONC,
+    )
+
+
+def _bsm2_models(asm1_model, adm1_model, conditions):
+    """The ASM1 and ADM1 models and the AS reactors' conditions.
+
+    Returns
+    -------
+    tuple
+        ``(asm1, adm1, conditions)``.
+    """
+    import aquakin
+
+    # Default to the BSM2-configured ASM1 model (temperature corrections
+    # referenced to 15 degC, matching bsm2_parameters and the BSM2 influent), not
+    # the plain 20 degC shipped asm1. With the plain model a temperature-carrying
+    # influent would apply a spurious Arrhenius slowdown relative to the already
+    # 15 degC parameter values; the BSM2 model makes 15 degC the unity point so
+    # seasonal kinetics are referenced correctly. A constant-temperature run is
+    # unaffected (the correction is unity at the static T either way). Pass an
+    # explicit asm1_model to override (e.g. the plain 20 degC asm1).
+    asm1 = asm1_model if asm1_model is not None else bsm2_asm1_model()
+    adm1 = adm1_model if adm1_model is not None else aquakin.load_model("adm1")
+
+    # The AS reactors operate at the temperature where their parameters are
+    # defined -- the reference temperature of the ASM1 temperature corrections
+    # (288.15 K for the default BSM2-configured model, 293.15 K for the plain
+    # shipped asm1 if passed explicitly). Setting the static condition there makes
+    # the correction unity at steady state, so a constant-temperature run
+    # reproduces the (uncorrected) reference exactly; a temperature-carrying
+    # influent then drives the correction away from it (seasonal kinetics).
+    if conditions is None:
+        conditions = reactor_conditions(asm1)
+        if "T" in conditions and getattr(asm1, "temperature_corrections", None):
+            conditions["T"] = float(asm1.temperature_corrections[0][2])
+    return asm1, adm1, conditions
+
+
+def _bsm2_underflow(Q_ref, wastage_schedule):
+    """The internal-recycle, RAS and secondary-clarifier underflow flows.
+
+    Returns
+    -------
+    tuple
+        ``(Qintr, Qr, Q_settler_underflow, Q_settler_underflow_init)``.
+    """
+    Qintr, Qr, Qw, Q_underflow = recycle_pump_flows(
+        internal_ratio=3.0, ras_ratio=1.0, Q_design=Q_ref, wastage=BSM2_WASTAGE
+    )
+    # The secondary-clarifier underflow is RAS + wastage. With a wastage schedule
+    # it becomes a time schedule Qr + Qw(t); the underflow_split then sends Qr to
+    # RAS and the remainder (the scheduled Qw) to wastage. The IC operating point
+    # uses the schedule's first value so the settled-blanket start is consistent.
+    if wastage_schedule is not None:
+        Q_settler_underflow = wastage_schedule.shifted(Qr)
+        Q_settler_underflow_init = Qr + float(wastage_schedule.at(0.0))
+    else:
+        Q_settler_underflow = Q_underflow  # Qr + Qw
+        Q_settler_underflow_init = Q_settler_underflow
+    return Qintr, Qr, Q_settler_underflow, Q_settler_underflow_init
+
+
+def _add_bsm2_front(plant, asm1, f: _BSM2Features):
+    """The optional influent delay and bypass, the front mixer and the primary
+    clarifier."""
+    from aquakin.plant.delay import HydraulicDelayUnit
+
+    # ----- Influent hydraulic delay (optional): a first-order lag on the raw
+    # influent flow and load, modelling the sewer/channel transport delay. Added
+    # front-most; its outlet feeds whatever the influent would otherwise enter.
+    if f.use_delay:
+        delay_C = asm1.concentrations(BSM2_CONSTANT_INFLUENT)
+        plant.add_unit(
+            HydraulicDelayUnit(
+                name="influent_delay",
+                model=asm1,
+                tau=float(f.delay_tau),
+                initial_flow=f.Q_ref,
+                initial_concentrations=delay_C,
+            )
+        )
+
+    # ----- Influent bypass (optional): divert wet-weather peak flow around the
+    # whole treatment train. The split is on the *raw influent* flow (an external
+    # input, so the exact recycle-flow solve stays valid); the diverted raw flow
+    # rejoins the clarified effluent downstream of the secondary clarifier.
+    if f.influent_bypass:
+        plant.add_unit(
+            ThresholdSplitter(
+                name="bypass_split",
+                model=asm1,
+                threshold=float(f.bypass_threshold),
+                threshold_port="bypass",
+                remainder_port="to_plant",
+            )
+        )
+
+    # ----- Front: combine raw influent with the recycled reject water. With a
+    # reject storage tank the reject returns on two ports (the released stream
+    # and the level-gated overflow bypass); otherwise on one combined port.
+    front_reject_ports = ["storage_out", "storage_bypass"] if f.use_storage else ["reject"]
+    plant.add_unit(
+        MixerUnit(name="front_mix", input_port_names=["fresh"] + front_reject_ports, model=asm1)
+    )
+    plant.add_unit(
+        PrimaryClarifier(
+            name="primary",
+            model=asm1,
+            volume=BSM2_PRIMARY_VOLUME,
+            f_PS=BSM2_PRIMARY_FPS,
+            t_m=BSM2_PRIMARY_T_M,
+            initial_flow=f.Q_ref,
+        )
+    )
+
+
+def _add_bsm2_activated_sludge(
+    plant, asm1, f: _BSM2Features, conditions, do_control, do_temperature_correction, Qintr
+):
+    """The AS mixer, the optional external carbon, the five reactors and the
+    internal-recycle split."""
+    # ----- Activated sludge: mixer + 5 CSTRs + internal recycle. -----
+    as_ports = ["primary_eff", "internal_recycle", "ras"]
+    plant.add_unit(MixerUnit(name="as_mix", input_port_names=as_ports, model=asm1))
+    if f.carbon_flow > 0:
+        # External carbon (a readily-biodegradable SS source) dosed into reactor 1
+        # to support denitrification -- a fixed-flow DosingUnit on the
+        # as_mix -> tank1 line, generalising the former hard-coded carbon influent.
+        plant.add_unit(
+            DosingUnit(
+                name="external_carbon",
+                flow=f.carbon_flow,
+                reagent=Reagent.from_species(asm1, SS=f.carbon_conc, label="external carbon"),
+            )
+        )
+    # Aeration temperature-correction kwargs, shared by both construction
+    # branches. The reference temperature is the reactors' static T, so the
+    # correction is unity at the benchmark operating point and only a
+    # temperature-carrying influent drives it. Empty (no correction) by default.
+    do_corr = (
+        {
+            "temperature_correction": True,
+            "ref_T": float(conditions["T"]),
+            "saturation_model": "bsm2",
+        }
+        if do_temperature_correction and "T" in conditions
+        else {}
+    )
+    for i in range(5):
+        tank = f"tank{i + 1}"
+        if do_control and tank in BSM2_DO_KLA_GAINS:
+            # Closed DO loop: one PI controller (named 'do_control') sensing
+            # reactor 4's oxygen drives the aerobic reactors' kLa, at per-tank
+            # gains. The plant auto-wires the shared controller from these specs.
+            aeration = Aeration(
+                do_setpoint=BSM2_DO_SETPOINT,
+                do_sat=BSM2_DO_SATURATION,
+                controller="do_control",
+                sensor="tank4",
+                gain=BSM2_DO_KLA_GAINS[tank],
+                Kp=BSM2_DO_KP,
+                Ti=BSM2_DO_TI,
+                Tt=BSM2_DO_TT,
+                kla_offset=BSM2_DO_KLA_OFFSET,
+                kla_min=0.0,
+                kla_max=BSM2_DO_KLA_MAX,
+                **do_corr,
+            )
+        elif BSM2_KLA[i] > 0:
+            aeration = Aeration(kla=BSM2_KLA[i], do_sat=BSM2_DO_SATURATION, **do_corr)
+        else:
+            aeration = None
+        plant.add_unit(
+            CSTRUnit(
+                name=tank,
+                model=asm1,
+                volume=BSM2_TANK_VOLUMES[i],
+                input_port_names=["inlet"],
+                conditions=conditions,
+                aeration=aeration,
+            )
+        )
+
+    plant.add_unit(
+        SetpointSplitter(
+            name="tank5_split",
+            model=asm1,
+            output_port_flows={"internal_recycle": Qintr},
+            remainder_port="to_settler",
+        )
+    )
+
+
+def _add_bsm2_settler(plant, asm1, f: _BSM2Features, underflow, settler):
+    """The Takács secondary clarifier, the RAS / wastage split and, with the
+    bypass, the final-effluent combiner.
+
+    ``underflow`` is ``(Qr, Q_settler_underflow, Q_settler_underflow_init)``;
+    ``settler`` is ``(composition_mode, soluble_holdup, interface_flux)``.
+    """
+    Qr, Q_settler_underflow, Q_settler_underflow_init = underflow
+    settler_composition_mode, settler_soluble_holdup, settler_interface_flux = settler
+    # ----- Secondary clarifier (Takács) + RAS/wastage split. -----
+    plant.add_unit(
+        TakacsClarifier(
+            name="settler",
+            model=asm1,
+            area=BSM2_CLARIFIER_AREA,
+            height=BSM2_CLARIFIER_HEIGHT,
+            underflow_Q=Q_settler_underflow,
+            init_underflow_Q=Q_settler_underflow_init,
+            composition_mode=settler_composition_mode,
+            soluble_holdup=settler_soluble_holdup,
+            interface_flux=settler_interface_flux,
+        )
+    )
+    plant.add_unit(
+        SetpointSplitter(
+            name="underflow_split",
+            model=asm1,
+            output_port_flows={"ras": Qr},
+            remainder_port="waste",
+        )
+    )
+
+    # Final-effluent combiner: clarified effluent + the bypassed raw influent.
+    if f.influent_bypass:
+        plant.add_unit(
+            MixerUnit(name="effluent_mix", input_port_names=["treated", "bypass"], model=asm1)
+        )
+
+
+def _add_bsm2_sludge_train(plant, asm1, adm1, f: _BSM2Features):
+    """The thickener, digester and dewatering, the reject mixer and the
+    optional reject storage tank."""
+    from aquakin.plant.storage import StorageTank
+
+    # ----- Sludge train: thickener -> digester -> dewatering. -----
+    plant.add_unit(
+        IdealThickener(
+            name="thickener",
+            model=asm1,
+            target_tss_percent=BSM2_THICKENER_TSS_PERCENT,
+            tss_removal_percent=BSM2_SEPARATOR_REMOVAL,
+            nominal_underflow_fraction=0.03,
+        )
+    )
+    # Combine primary sludge + thickened secondary sludge into the digester feed.
+    plant.add_unit(
+        MixerUnit(
+            name="sludge_mix", input_port_names=["primary_sludge", "thickener_under"], model=asm1
+        )
+    )
+    plant.add_unit(
+        ADM1DigesterUnit(
+            name="digester",
+            model=adm1,
+            volume=BSM2_DIGESTER_VOLUME,
+            conditions={"T": BSM2_DIGESTER_T},
+        )
+    )
+    plant.add_unit(
+        IdealThickener(
+            name="dewatering",
+            model=asm1,
+            target_tss_percent=BSM2_DEWATERING_TSS_PERCENT,
+            tss_removal_percent=BSM2_SEPARATOR_REMOVAL,
+            nominal_underflow_fraction=0.02,
+        )
+    )
+
+    # Combine the two reject-water streams for the recycle to the front.
+    plant.add_unit(
+        MixerUnit(
+            name="reject_mix",
+            input_port_names=["thickener_reject", "dewatering_reject"],
+            model=asm1,
+        )
+    )
+
+    # Optional reject equalisation tank: buffer the combined reject and release
+    # it at a controlled rate, with a level-gated overflow bypass. Under
+    # reject_control the release follows a proportional level controller (the
+    # tank holds a mid setpoint and releases the reject smoothly); otherwise it
+    # is the fixed storage_output_flow.
+    if f.use_storage:
+        if f.reject_control:
+            storage = StorageTank(
+                name="reject_storage",
+                model=asm1,
+                volume=f.storage_volume,
+                level_setpoint=BSM2_STORAGE_LEVEL_SETPOINT_FRAC * f.storage_volume,
+                level_gain=BSM2_STORAGE_LEVEL_GAIN,
+                output_flow_max=BSM2_STORAGE_OUTFLOW_MAX,
+            )
+        else:
+            storage = StorageTank(
+                name="reject_storage",
+                model=asm1,
+                volume=f.storage_volume,
+                output_flow=f.storage_output_flow,
+            )
+        plant.add_unit(storage)
+
+
+def _wire_bsm2(plant, asm1, adm1, f: _BSM2Features, seed):
+    """Connect the BSM2 units and register the named streams. ``seed`` is the
+    temperature-carrying zero-flow stream the recycle back-edges start from."""
+    # Cross-model interfaces (ASM1 <-> ADM1).
+    asm2adm = ASM1toADM1(source_model=asm1, target_model=adm1)
+    adm2asm = ADM1toASM1(source_model=adm1, target_model=asm1)
+
+    # ----- Wiring -----
+    # The raw influent enters at the bypass splitter if present, else the front
+    # mixer; a hydraulic delay (if present) sits ahead of that and feeds it.
+    fresh_entry = "bypass_split.in" if f.influent_bypass else "front_mix.fresh"
+    if f.use_delay:
+        plant.connect("influent_delay.out", fresh_entry)
+    # Influent bypass: the raw influent enters the splitter; the within-capacity
+    # flow goes to the plant, the excess skips the train and rejoins the effluent.
+    if f.influent_bypass:
+        plant.connect("bypass_split.to_plant", "front_mix.fresh")
+        plant.connect("bypass_split.bypass", "effluent_mix.bypass")
+        plant.connect("settler.overflow", "effluent_mix.treated")
+    # Front line (bare endpoints use each unit's sole in/out port).
+    plant.connect("front_mix", "primary")
+    plant.connect("primary.effluent", "as_mix.primary_eff")
+    if f.carbon_flow > 0:
+        plant.connect("as_mix", "external_carbon.in")
+        plant.connect("external_carbon.out", "tank1")
+    else:
+        plant.connect("as_mix", "tank1")
+    plant.connect("tank1", "tank2")
+    plant.connect("tank2", "tank3")
+    plant.connect("tank3", "tank4")
+    plant.connect("tank4", "tank5")
+    plant.connect("tank5", "tank5_split")
+    # The DO controller and its reactor-4 measurement tap are auto-wired from the
+    # reactors' closed-loop Aeration specs (Plant._materialize_aeration).
+    plant.connect("tank5_split.to_settler", "settler")
+    plant.connect("settler.underflow", "underflow_split")
+    # AS recycles (back-edges). Seeded with a temperature-carrying zero-flow
+    # stream (not the default auto-seed, which is temperature-agnostic) so a
+    # temperature-aware influent ignites T propagation around the loop.
+    plant.connect("tank5_split.internal_recycle", "as_mix.internal_recycle", initial_value=seed)
+    plant.connect("underflow_split.ras", "as_mix.ras", initial_value=seed)
+    # Sludge train (the digester crosses ASM1 <-> ADM1 via the interfaces).
+    plant.connect("primary.underflow", "sludge_mix.primary_sludge")
+    plant.connect("underflow_split.waste", "thickener")
+    plant.connect("thickener.underflow", "sludge_mix.thickener_under")
+    plant.connect("sludge_mix", "digester", translator=asm2adm)
+    plant.connect("digester", "dewatering", translator=adm2asm)
+    # Reject-water recycle to the front (back-edge; temperature-carrying seed).
+    plant.connect("thickener.overflow", "reject_mix.thickener_reject")
+    plant.connect("dewatering.overflow", "reject_mix.dewatering_reject")
+    if f.use_storage:
+        # reject_mix -> storage tank; the released stream and the overflow
+        # bypass both return to the front (both back-edges, seeded).
+        plant.connect("reject_mix", "reject_storage.in", initial_value=seed)
+        plant.connect("reject_storage.out", "front_mix.storage_out", initial_value=seed)
+        plant.connect("reject_storage.bypass", "front_mix.storage_bypass", initial_value=seed)
+    else:
+        plant.connect("reject_mix", "front_mix.reject", initial_value=seed)
+    # dewatering:underflow -> sludge disposal (leaves the plant; not routed).
+    # (External carbon is dosed by the `external_carbon` DosingUnit wired above.)
+
+    _register_bsm2_streams(plant, influent_bypass=f.influent_bypass, use_delay=f.use_delay)
+
+
 def build_bsm2(
     asm1_model: object | None = None,
     adm1_model: object | None = None,
@@ -559,59 +966,11 @@ def build_bsm2(
         ``plant.add_influent("feed", series)`` (which wires to the recorded
         front) or ``to=plant.influent_endpoint``. Mirrors :func:`build_bsm1`.
     """
-    import aquakin
-    from aquakin.plant.delay import HydraulicDelayUnit
-    from aquakin.plant.storage import StorageTank
-
-    # ----- Translate the feature option objects into the internal flags/values
-    # the wiring below uses. A ``None`` argument means the feature is off.
-    reject_storage = reject is not None
-    reject_control = reject is not None and reject.control
-    storage_volume = reject.volume if reject is not None else BSM2_STORAGE_VOLUME
-    storage_output_flow = reject.output_flow if reject is not None else BSM2_STORAGE_OUTFLOW
-    influent_bypass = bypass is not None
-    bypass_threshold = bypass.threshold if bypass is not None else BSM2_BYPASS_Q
-    use_delay = hydraulic_delay is not None
-    delay_tau = hydraulic_delay.tau if hydraulic_delay is not None else BSM2_HYDRAULIC_DELAY_TAU
-    carbon_flow = carbon.flow if carbon is not None else 0.0
-    carbon_conc = carbon.conc if carbon is not None else BSM2_CARBON_CONC
-
-    # Default to the BSM2-configured ASM1 model (temperature corrections
-    # referenced to 15 degC, matching bsm2_parameters and the BSM2 influent), not
-    # the plain 20 degC shipped asm1. With the plain model a temperature-carrying
-    # influent would apply a spurious Arrhenius slowdown relative to the already
-    # 15 degC parameter values; the BSM2 model makes 15 degC the unity point so
-    # seasonal kinetics are referenced correctly. A constant-temperature run is
-    # unaffected (the correction is unity at the static T either way). Pass an
-    # explicit asm1_model to override (e.g. the plain 20 degC asm1).
-    asm1 = asm1_model if asm1_model is not None else bsm2_asm1_model()
-    adm1 = adm1_model if adm1_model is not None else aquakin.load_model("adm1")
-
-    # The AS reactors operate at the temperature where their parameters are
-    # defined -- the reference temperature of the ASM1 temperature corrections
-    # (288.15 K for the default BSM2-configured model, 293.15 K for the plain
-    # shipped asm1 if passed explicitly). Setting the static condition there makes
-    # the correction unity at steady state, so a constant-temperature run
-    # reproduces the (uncorrected) reference exactly; a temperature-carrying
-    # influent then drives the correction away from it (seasonal kinetics).
-    if conditions is None:
-        conditions = reactor_conditions(asm1)
-        if "T" in conditions and getattr(asm1, "temperature_corrections", None):
-            conditions["T"] = float(asm1.temperature_corrections[0][2])
-
-    Qintr, Qr, Qw, Q_underflow = recycle_pump_flows(
-        internal_ratio=3.0, ras_ratio=1.0, Q_design=Q_ref, wastage=BSM2_WASTAGE
+    f = _bsm2_features(Q_ref, carbon, reject, bypass, hydraulic_delay)
+    asm1, adm1, conditions = _bsm2_models(asm1_model, adm1_model, conditions)
+    Qintr, Qr, Q_settler_underflow, Q_settler_underflow_init = _bsm2_underflow(
+        Q_ref, wastage_schedule
     )
-    # The secondary-clarifier underflow is RAS + wastage. With a wastage schedule
-    # it becomes a time schedule Qr + Qw(t); the underflow_split then sends Qr to
-    # RAS and the remainder (the scheduled Qw) to wastage. The IC operating point
-    # uses the schedule's first value so the settled-blanket start is consistent.
-    if wastage_schedule is not None:
-        Q_settler_underflow = wastage_schedule.shifted(Qr)
-        Q_settler_underflow_init = Qr + float(wastage_schedule.at(0.0))
-    else:
-        Q_settler_underflow = Q_underflow  # Qr + Qw
-        Q_settler_underflow_init = Q_settler_underflow
 
     plant = Plant("BSM2", time_unit="d")
     # Recycle seeds carry a nominal temperature so a temperature-aware influent
@@ -626,284 +985,19 @@ def build_bsm2(
         scalars={"T": jnp.asarray(BSM2_AS_TEMPERATURE_K)},
     )
 
-    # A storage tank is built when either the fixed-release storage or the
-    # closed-loop reject controller is requested.
-    use_storage = reject_storage or reject_control
-
-    # ----- Influent hydraulic delay (optional): a first-order lag on the raw
-    # influent flow and load, modelling the sewer/channel transport delay. Added
-    # front-most; its outlet feeds whatever the influent would otherwise enter.
-    if use_delay:
-        delay_C = asm1.concentrations(BSM2_CONSTANT_INFLUENT)
-        plant.add_unit(
-            HydraulicDelayUnit(
-                name="influent_delay",
-                model=asm1,
-                tau=float(delay_tau),
-                initial_flow=Q_ref,
-                initial_concentrations=delay_C,
-            )
-        )
-
-    # ----- Influent bypass (optional): divert wet-weather peak flow around the
-    # whole treatment train. The split is on the *raw influent* flow (an external
-    # input, so the exact recycle-flow solve stays valid); the diverted raw flow
-    # rejoins the clarified effluent downstream of the secondary clarifier.
-    if influent_bypass:
-        plant.add_unit(
-            ThresholdSplitter(
-                name="bypass_split",
-                model=asm1,
-                threshold=float(bypass_threshold),
-                threshold_port="bypass",
-                remainder_port="to_plant",
-            )
-        )
-
-    # ----- Front: combine raw influent with the recycled reject water. With a
-    # reject storage tank the reject returns on two ports (the released stream
-    # and the level-gated overflow bypass); otherwise on one combined port.
-    front_reject_ports = ["storage_out", "storage_bypass"] if use_storage else ["reject"]
-    plant.add_unit(
-        MixerUnit(name="front_mix", input_port_names=["fresh"] + front_reject_ports, model=asm1)
+    _add_bsm2_front(plant, asm1, f)
+    _add_bsm2_activated_sludge(
+        plant, asm1, f, conditions, do_control, do_temperature_correction, Qintr
     )
-    plant.add_unit(
-        PrimaryClarifier(
-            name="primary",
-            model=asm1,
-            volume=BSM2_PRIMARY_VOLUME,
-            f_PS=BSM2_PRIMARY_FPS,
-            t_m=BSM2_PRIMARY_T_M,
-            initial_flow=Q_ref,
-        )
+    _add_bsm2_settler(
+        plant,
+        asm1,
+        f,
+        (Qr, Q_settler_underflow, Q_settler_underflow_init),
+        (settler_composition_mode, settler_soluble_holdup, settler_interface_flux),
     )
-
-    # ----- Activated sludge: mixer + 5 CSTRs + internal recycle. -----
-    as_ports = ["primary_eff", "internal_recycle", "ras"]
-    plant.add_unit(MixerUnit(name="as_mix", input_port_names=as_ports, model=asm1))
-    if carbon_flow > 0:
-        # External carbon (a readily-biodegradable SS source) dosed into reactor 1
-        # to support denitrification -- a fixed-flow DosingUnit on the
-        # as_mix -> tank1 line, generalising the former hard-coded carbon influent.
-        plant.add_unit(
-            DosingUnit(
-                name="external_carbon",
-                flow=carbon_flow,
-                reagent=Reagent.from_species(asm1, SS=carbon_conc, label="external carbon"),
-            )
-        )
-    # Aeration temperature-correction kwargs, shared by both construction
-    # branches. The reference temperature is the reactors' static T, so the
-    # correction is unity at the benchmark operating point and only a
-    # temperature-carrying influent drives it. Empty (no correction) by default.
-    do_corr = (
-        {
-            "temperature_correction": True,
-            "ref_T": float(conditions["T"]),
-            "saturation_model": "bsm2",
-        }
-        if do_temperature_correction and "T" in conditions
-        else {}
-    )
-    for i in range(5):
-        tank = f"tank{i + 1}"
-        if do_control and tank in BSM2_DO_KLA_GAINS:
-            # Closed DO loop: one PI controller (named 'do_control') sensing
-            # reactor 4's oxygen drives the aerobic reactors' kLa, at per-tank
-            # gains. The plant auto-wires the shared controller from these specs.
-            aeration = Aeration(
-                do_setpoint=BSM2_DO_SETPOINT,
-                do_sat=BSM2_DO_SATURATION,
-                controller="do_control",
-                sensor="tank4",
-                gain=BSM2_DO_KLA_GAINS[tank],
-                Kp=BSM2_DO_KP,
-                Ti=BSM2_DO_TI,
-                Tt=BSM2_DO_TT,
-                kla_offset=BSM2_DO_KLA_OFFSET,
-                kla_min=0.0,
-                kla_max=BSM2_DO_KLA_MAX,
-                **do_corr,
-            )
-        elif BSM2_KLA[i] > 0:
-            aeration = Aeration(kla=BSM2_KLA[i], do_sat=BSM2_DO_SATURATION, **do_corr)
-        else:
-            aeration = None
-        plant.add_unit(
-            CSTRUnit(
-                name=tank,
-                model=asm1,
-                volume=BSM2_TANK_VOLUMES[i],
-                input_port_names=["inlet"],
-                conditions=conditions,
-                aeration=aeration,
-            )
-        )
-
-    plant.add_unit(
-        SetpointSplitter(
-            name="tank5_split",
-            model=asm1,
-            output_port_flows={"internal_recycle": Qintr},
-            remainder_port="to_settler",
-        )
-    )
-
-    # ----- Secondary clarifier (Takács) + RAS/wastage split. -----
-    plant.add_unit(
-        TakacsClarifier(
-            name="settler",
-            model=asm1,
-            area=BSM2_CLARIFIER_AREA,
-            height=BSM2_CLARIFIER_HEIGHT,
-            underflow_Q=Q_settler_underflow,
-            init_underflow_Q=Q_settler_underflow_init,
-            composition_mode=settler_composition_mode,
-            soluble_holdup=settler_soluble_holdup,
-            interface_flux=settler_interface_flux,
-        )
-    )
-    plant.add_unit(
-        SetpointSplitter(
-            name="underflow_split",
-            model=asm1,
-            output_port_flows={"ras": Qr},
-            remainder_port="waste",
-        )
-    )
-
-    # Final-effluent combiner: clarified effluent + the bypassed raw influent.
-    if influent_bypass:
-        plant.add_unit(
-            MixerUnit(name="effluent_mix", input_port_names=["treated", "bypass"], model=asm1)
-        )
-
-    # ----- Sludge train: thickener -> digester -> dewatering. -----
-    plant.add_unit(
-        IdealThickener(
-            name="thickener",
-            model=asm1,
-            target_tss_percent=BSM2_THICKENER_TSS_PERCENT,
-            tss_removal_percent=BSM2_SEPARATOR_REMOVAL,
-            nominal_underflow_fraction=0.03,
-        )
-    )
-    # Combine primary sludge + thickened secondary sludge into the digester feed.
-    plant.add_unit(
-        MixerUnit(
-            name="sludge_mix", input_port_names=["primary_sludge", "thickener_under"], model=asm1
-        )
-    )
-    plant.add_unit(
-        ADM1DigesterUnit(
-            name="digester",
-            model=adm1,
-            volume=BSM2_DIGESTER_VOLUME,
-            conditions={"T": BSM2_DIGESTER_T},
-        )
-    )
-    plant.add_unit(
-        IdealThickener(
-            name="dewatering",
-            model=asm1,
-            target_tss_percent=BSM2_DEWATERING_TSS_PERCENT,
-            tss_removal_percent=BSM2_SEPARATOR_REMOVAL,
-            nominal_underflow_fraction=0.02,
-        )
-    )
-
-    # Combine the two reject-water streams for the recycle to the front.
-    plant.add_unit(
-        MixerUnit(
-            name="reject_mix",
-            input_port_names=["thickener_reject", "dewatering_reject"],
-            model=asm1,
-        )
-    )
-
-    # Optional reject equalisation tank: buffer the combined reject and release
-    # it at a controlled rate, with a level-gated overflow bypass. Under
-    # reject_control the release follows a proportional level controller (the
-    # tank holds a mid setpoint and releases the reject smoothly); otherwise it
-    # is the fixed storage_output_flow.
-    if use_storage:
-        if reject_control:
-            storage = StorageTank(
-                name="reject_storage",
-                model=asm1,
-                volume=storage_volume,
-                level_setpoint=BSM2_STORAGE_LEVEL_SETPOINT_FRAC * storage_volume,
-                level_gain=BSM2_STORAGE_LEVEL_GAIN,
-                output_flow_max=BSM2_STORAGE_OUTFLOW_MAX,
-            )
-        else:
-            storage = StorageTank(
-                name="reject_storage",
-                model=asm1,
-                volume=storage_volume,
-                output_flow=storage_output_flow,
-            )
-        plant.add_unit(storage)
-
-    # Cross-model interfaces (ASM1 <-> ADM1).
-    asm2adm = ASM1toADM1(source_model=asm1, target_model=adm1)
-    adm2asm = ADM1toASM1(source_model=adm1, target_model=asm1)
-
-    # ----- Wiring -----
-    # The raw influent enters at the bypass splitter if present, else the front
-    # mixer; a hydraulic delay (if present) sits ahead of that and feeds it.
-    fresh_entry = "bypass_split.in" if influent_bypass else "front_mix.fresh"
-    if use_delay:
-        plant.connect("influent_delay.out", fresh_entry)
-    # Influent bypass: the raw influent enters the splitter; the within-capacity
-    # flow goes to the plant, the excess skips the train and rejoins the effluent.
-    if influent_bypass:
-        plant.connect("bypass_split.to_plant", "front_mix.fresh")
-        plant.connect("bypass_split.bypass", "effluent_mix.bypass")
-        plant.connect("settler.overflow", "effluent_mix.treated")
-    # Front line (bare endpoints use each unit's sole in/out port).
-    plant.connect("front_mix", "primary")
-    plant.connect("primary.effluent", "as_mix.primary_eff")
-    if carbon_flow > 0:
-        plant.connect("as_mix", "external_carbon.in")
-        plant.connect("external_carbon.out", "tank1")
-    else:
-        plant.connect("as_mix", "tank1")
-    plant.connect("tank1", "tank2")
-    plant.connect("tank2", "tank3")
-    plant.connect("tank3", "tank4")
-    plant.connect("tank4", "tank5")
-    plant.connect("tank5", "tank5_split")
-    # The DO controller and its reactor-4 measurement tap are auto-wired from the
-    # reactors' closed-loop Aeration specs (Plant._materialize_aeration).
-    plant.connect("tank5_split.to_settler", "settler")
-    plant.connect("settler.underflow", "underflow_split")
-    # AS recycles (back-edges). Seeded with a temperature-carrying zero-flow
-    # stream (not the default auto-seed, which is temperature-agnostic) so a
-    # temperature-aware influent ignites T propagation around the loop.
-    plant.connect("tank5_split.internal_recycle", "as_mix.internal_recycle", initial_value=seed)
-    plant.connect("underflow_split.ras", "as_mix.ras", initial_value=seed)
-    # Sludge train (the digester crosses ASM1 <-> ADM1 via the interfaces).
-    plant.connect("primary.underflow", "sludge_mix.primary_sludge")
-    plant.connect("underflow_split.waste", "thickener")
-    plant.connect("thickener.underflow", "sludge_mix.thickener_under")
-    plant.connect("sludge_mix", "digester", translator=asm2adm)
-    plant.connect("digester", "dewatering", translator=adm2asm)
-    # Reject-water recycle to the front (back-edge; temperature-carrying seed).
-    plant.connect("thickener.overflow", "reject_mix.thickener_reject")
-    plant.connect("dewatering.overflow", "reject_mix.dewatering_reject")
-    if use_storage:
-        # reject_mix -> storage tank; the released stream and the overflow
-        # bypass both return to the front (both back-edges, seeded).
-        plant.connect("reject_mix", "reject_storage.in", initial_value=seed)
-        plant.connect("reject_storage.out", "front_mix.storage_out", initial_value=seed)
-        plant.connect("reject_storage.bypass", "front_mix.storage_bypass", initial_value=seed)
-    else:
-        plant.connect("reject_mix", "front_mix.reject", initial_value=seed)
-    # dewatering:underflow -> sludge disposal (leaves the plant; not routed).
-    # (External carbon is dosed by the `external_carbon` DosingUnit wired above.)
-
-    _register_bsm2_streams(plant, influent_bypass=influent_bypass, use_delay=use_delay)
+    _add_bsm2_sludge_train(plant, asm1, adm1, f)
+    _wire_bsm2(plant, asm1, adm1, f, seed)
 
     # Optional dynamic-temperature (heat-balance) model. Default (None) leaves the
     # plant's algebraic instantaneous temperature, so the validated steady state
