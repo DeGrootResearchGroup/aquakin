@@ -420,6 +420,11 @@ def test_a_law_s_value_is_a_float_and_it_keeps_its_text():
         value = compile_law(text, {}, what="tank4")(t, None, signals, None)
         assert value.dtype == jnp.float64
         assert float(value) == expected
+    # A named constant given as an integer is converted where every constant is.
+    for constants in ({"k": 3}, {"k": "3"}):
+        value = compile_law("k", constants, what="tank4")(0.0, None, {}, None)
+        assert value.dtype == jnp.float64
+        assert float(value) == 3.0
 
 
 @pytest.mark.parametrize(
