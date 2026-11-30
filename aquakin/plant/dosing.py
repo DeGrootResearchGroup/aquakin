@@ -333,7 +333,7 @@ class DosingUnit:
         return jnp.zeros((0,))  # stateless
 
 
-def dose_flow_series(plant, unit: ReagentDosingUnit, solution, params) -> np.ndarray:
+def dose_flow_series(plant, unit: ReagentDosingUnit, t, solution, params) -> np.ndarray:
     """
     A dosing unit's dose flow at each saved time of a plant solution.
 
@@ -349,8 +349,11 @@ def dose_flow_series(plant, unit: ReagentDosingUnit, solution, params) -> np.nda
         signal-driven dose).
     unit : ReagentDosingUnit
         The dosing unit.
+    t : array-like
+        The saved times, shape ``(n_t,)``; a fixed dose needs only their count.
     solution : PlantSolution
-        Its ``t_native`` and ``state`` give the saved times and states.
+        For a signal-driven dose, its ``t_native`` and ``state`` give the
+        times and states the signal bus is rebuilt at; unused for a fixed dose.
     params : jnp.ndarray
         The full plant parameter vector the solve used.
 
@@ -359,12 +362,11 @@ def dose_flow_series(plant, unit: ReagentDosingUnit, solution, params) -> np.nda
     numpy.ndarray
         The dose flow (m³/d) at each saved time, shape ``(n_t,)``.
     """
-    t = solution.t_native
     if not unit.required_signals:
         return np.full(len(t), float(unit.dose_flow(None)))
     return np.asarray(
         [
             float(unit.dose_flow(plant.signals_at(ti, solution.state[i], params)))
-            for i, ti in enumerate(t)
+            for i, ti in enumerate(solution.t_native)
         ]
     )

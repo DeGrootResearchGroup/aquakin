@@ -570,7 +570,7 @@ def _external_carbon_load(plant, solution, t, params_full, model) -> float:
         return 0.0
     ss_idx = model.species_index["SS"]
     conc = float(carbon_unit.reagent.composition[ss_idx])
-    Q_carbon = dose_flow_series(plant, carbon_unit, solution, params_full)
+    Q_carbon = dose_flow_series(plant, carbon_unit, t, solution, params_full)
     return carbon_mass(t, Q_carbon, conc)
 
 

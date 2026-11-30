@@ -289,7 +289,7 @@ def _dosing_inflow(plant, solution, t, comps, content_by_model, params):
             continue
         cvec = content_by_model[u.model.name]
         comp_vec = np.asarray(u.reagent.composition)
-        Q_dose = dose_flow_series(plant, u, solution, params)
+        Q_dose = dose_flow_series(plant, u, t, solution, params)
         C_dose = np.broadcast_to(comp_vec, (len(t), comp_vec.shape[0]))
         for q in comps:
             inflow[q] += float(np.trapezoid(_flux(Q_dose, C_dose, cvec[q]), t))
