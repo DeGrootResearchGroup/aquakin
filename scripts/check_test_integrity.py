@@ -62,7 +62,12 @@ from _test_changes import changed_files, git, is_test_file, merge_base, source_a
 
 #: Paths outside ``tests/`` whose changes are read: the root pytest
 #: configuration and the scripts whose ``RECORDED`` tables are ratchets.
-EXTRA_PATHS = ("conftest.py", "scripts/check_fast_tier_budget.py", "scripts/check_mutants.py")
+EXTRA_PATHS = (
+    "conftest.py",
+    "scripts/check_fast_tier_budget.py",
+    "scripts/check_mutants.py",
+    "scripts/check_types.py",
+)
 NUMBER = r"[-+]?(?:\d[\d_]*\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
 _NUMBER = re.compile(NUMBER)
 _NAMED = re.compile(rf"\b(\w+)\s*=\s*({NUMBER})")
