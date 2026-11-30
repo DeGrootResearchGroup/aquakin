@@ -1520,6 +1520,82 @@ def _compile_reaction(rxn, species_index, param_index, condition_fields, express
     return static_coeffs, dynamic_entries, ast.compile(ctx), ast
 
 
+def _reaction_fields(spec, species_index, param_index, condition_fields, expression_asts):
+    """Compile each reaction's stoichiometry and rate: the ``CompiledModel``
+    fields for the stoichiometry matrix (and its parameter-dependent entries),
+    the reaction names and the rate callables and ASTs."""
+    n_species = len(spec.species)
+    n_reactions = len(spec.reactions)
+    stoich_np = np.zeros((n_reactions, n_species), dtype=np.float64)
+    stoich_dynamic: list[tuple[int, int, Any]] = []
+    reaction_names: list[str] = []
+    rate_callables: list[RateCallable] = []
+    rate_asts: list[ASTNode] = []
+    for i, rxn in enumerate(spec.reactions):
+        reaction_names.append(rxn.name)
+        static_coeffs, dynamic_entries, rate_callable, ast = _compile_reaction(
+            rxn, species_index, param_index, condition_fields, expression_asts
+        )
+        for j, coef in static_coeffs:
+            stoich_np[i, j] = coef
+        for j, fn in dynamic_entries:
+            stoich_dynamic.append((i, j, fn))
+        rate_callables.append(rate_callable)
+        rate_asts.append(ast)
+
+    stoich = jnp.asarray(stoich_np)
+    if stoich_dynamic:
+        dyn_rows = jnp.asarray([i for (i, _, _) in stoich_dynamic])
+        dyn_cols = jnp.asarray([j for (_, j, _) in stoich_dynamic])
+    else:
+        dyn_rows = None
+        dyn_cols = None
+
+    return dict(
+        stoich_matrix=stoich,
+        reaction_names=reaction_names,
+        rate_callables=rate_callables,
+        rate_asts=rate_asts,
+        stoich_dynamic=stoich_dynamic,
+        _stoich_dynamic_rows=dyn_rows,
+        _stoich_dynamic_cols=dyn_cols,
+    )
+
+
+def _metadata_fields(spec) -> dict:
+    """The ``CompiledModel`` fields that describe the model rather than compute
+    with it: its name and references, the species' units and descriptions, and
+    the declared conditions with their defaults and units."""
+    return dict(
+        name=spec.model.name,
+        description=spec.model.description or "",
+        references=list(spec.model.references or []),
+        # Units are prettified for display (plain-ASCII ``m3`` -> ``m³``); the YAML
+        # keeps the easy-to-type ASCII form.
+        species_units={s.name: prettify_units(s.units) for s in spec.species},
+        species_descriptions={s.name: s.description for s in spec.species},
+        # The declared conditions; reactors validate runtime SpatialConditions
+        # against this list.
+        conditions_required=[c.name for c in spec.conditions],
+        _condition_defaults={c.name: float(c.default) for c in spec.conditions},
+        # Advisory units per condition field (blank when undeclared), for check_units.
+        condition_units={c.name: getattr(c, "units", "") or "" for c in spec.conditions},
+        units_acknowledged={
+            r.name: r.units_acknowledged for r in spec.reactions if r.units_acknowledged
+        },
+    )
+
+
+def _positivity_threshold(spec) -> float | None:
+    """The optional positivity limiter's threshold, or ``None`` without one."""
+    limiter_cfg = getattr(spec, "positivity_limiter", None)
+    if limiter_cfg is None:
+        return None
+    return float(
+        limiter_cfg["threshold"] if isinstance(limiter_cfg, dict) else limiter_cfg.threshold
+    )
+
+
 def compile_model(spec: Any) -> CompiledModel:
     """
     Build a :class:`CompiledModel` from a validated :class:`ModelSpec`.
@@ -1582,95 +1658,35 @@ def compile_model(spec: Any) -> CompiledModel:
     )
 
     # Stage 4: compile each reaction's stoichiometry + rate.
-    n_species = len(species_names)
-    n_reactions = len(spec.reactions)
-    stoich_np = np.zeros((n_reactions, n_species), dtype=np.float64)
-    stoich_dynamic: list[tuple[int, int, Any]] = []
-    reaction_names: list[str] = []
-    rate_callables: list[RateCallable] = []
-    rate_asts: list[ASTNode] = []
-    for i, rxn in enumerate(spec.reactions):
-        reaction_names.append(rxn.name)
-        static_coeffs, dynamic_entries, rate_callable, ast = _compile_reaction(
-            rxn, species_index, param_index, condition_fields, expression_asts
-        )
-        for j, coef in static_coeffs:
-            stoich_np[i, j] = coef
-        for j, fn in dynamic_entries:
-            stoich_dynamic.append((i, j, fn))
-        rate_callables.append(rate_callable)
-        rate_asts.append(ast)
+    reactions = _reaction_fields(
+        spec, species_index, param_index, condition_fields, expression_asts
+    )
 
     default_concentrations = jnp.asarray([float(s.default_concentration) for s in spec.species])
     default_parameters = jnp.asarray(parameter_defaults)
 
-    # Per-species metadata carried through to the runtime model and results.
-    # Units are prettified for display (plain-ASCII ``m3`` -> ``m³``); the YAML
-    # keeps the easy-to-type ASCII form.
-    species_units = {s.name: prettify_units(s.units) for s in spec.species}
-    species_descriptions = {s.name: s.description for s in spec.species}
-    # species_composition was built in Stage 3b (above) for the auto-coefficient
-    # resolver; it is carried verbatim onto the runtime model here.
-
-    # conditions_required = declared conditions; reactors validate runtime
-    # SpatialConditions against this list.
-    conditions_required = [c.name for c in spec.conditions]
-    condition_defaults = {c.name: float(c.default) for c in spec.conditions}
-    # Advisory units per condition field (blank when undeclared), for check_units.
-    condition_units = {c.name: getattr(c, "units", "") or "" for c in spec.conditions}
-
-    # --- Optional positivity limiter --------------------------------
+    metadata = _metadata_fields(spec)
     gases = compile_gases(spec, species_index, condition_fields)
-    positivity_threshold = None
-    limiter_cfg = getattr(spec, "positivity_limiter", None)
-    if limiter_cfg is not None:
-        positivity_threshold = float(
-            limiter_cfg["threshold"] if isinstance(limiter_cfg, dict) else limiter_cfg.threshold
-        )
-
-    stoich = jnp.asarray(stoich_np)
-    if stoich_dynamic:
-        dyn_rows = jnp.asarray([i for (i, _, _) in stoich_dynamic])
-        dyn_cols = jnp.asarray([j for (_, j, _) in stoich_dynamic])
-    else:
-        dyn_rows = None
-        dyn_cols = None
 
     return CompiledModel(
-        name=spec.model.name,
-        description=spec.model.description or "",
-        references=list(spec.model.references or []),
+        **metadata,
+        **reactions,
         species=species_names,
         parameters=parameters,
-        conditions_required=conditions_required,
-        stoich_matrix=stoich,
-        reaction_names=reaction_names,
-        rate_callables=rate_callables,
-        rate_asts=rate_asts,
         param_index=param_index,
         species_index=species_index,
         _default_concentrations=default_concentrations,
         _default_parameters=default_parameters,
-        _condition_defaults=condition_defaults,
-        species_units=species_units,
-        species_descriptions=species_descriptions,
         species_composition=species_composition,
         parameter_units=parameter_units,
-        condition_units=condition_units,
-        units_acknowledged={
-            r.name: r.units_acknowledged for r in spec.reactions if r.units_acknowledged
-        },
         parameter_bounds=parameter_bounds,
         parameter_transforms=parameter_transforms,
         parameter_priors=parameter_priors,
-        stoich_dynamic=stoich_dynamic,
-        _stoich_dynamic_rows=dyn_rows,
-        _stoich_dynamic_cols=dyn_cols,
         derived_condition_fn=derived_condition_fn,
         derived_fields=derived_fields,
         precipitation_equilibrium_fn=precipitation_equilibrium_fn,
         gases=gases,
-        positivity_threshold=positivity_threshold,
+        positivity_threshold=_positivity_threshold(spec),
         clip_negative_states=bool(getattr(spec, "clip_negative_states", False)),
         temperature_corrections=temperature_corrections,
         temperature_theta_params=temperature_theta_params,
