@@ -168,6 +168,8 @@ jobs:
           python scripts/check_test_integrity.py --base "origin/${{ github.base_ref }}"
           ${{ contains(github.event.pull_request.labels.*.name, 'test-weakening-approved')
               && '--report-only' || '' }}
+          ${{ contains(github.event.pull_request.labels.*.name, 'numbers-changed-approved')
+              && '--numbers-approved' || '' }}
 
   # ---- Bug fix test: a fix's test fails without the fix (pull requests only) --
   # A PR that adds a changelog.d/*.fixed.md fragment is a bug fix; its new and

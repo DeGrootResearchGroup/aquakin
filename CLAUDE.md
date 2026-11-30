@@ -350,7 +350,10 @@ Stop and ask, with the options and a recommendation, before:
 - removing or renaming public API, removing a deprecated argument, or changing
   what a public function skips, warns about or raises;
 - changing a numerical default or a tolerance, or anything that makes a shipped
-  model or benchmark give different numbers;
+  model or benchmark give different numbers. `tests/integration/test_golden_numbers.py`
+  fails when one moves; rewrite the record with `scripts/update_golden.py` only
+  for a change the owner agreed to, and the `test integrity` job then waits for
+  their `numbers-changed-approved` label (never apply it yourself);
 - a default that departs from a published benchmark;
 - deleting or overwriting a user's saved files or results;
 - an exception to a convention in this file;
