@@ -72,7 +72,7 @@ RECORDED: dict[str, int] = {
     "aquakin/integrate/cfd.py": 3,
     "aquakin/integrate/colored_jacobian.py": 4,
     "aquakin/integrate/design.py": 1,
-    "aquakin/integrate/discrete_adjoint.py": 6,
+    "aquakin/integrate/discrete_adjoint.py": 5,
     "aquakin/integrate/dispersed_flow.py": 14,
     "aquakin/integrate/events.py": 9,
     "aquakin/integrate/experiment_design.py": 5,

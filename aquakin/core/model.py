@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 import jax.numpy as jnp
 import numpy as np
@@ -1520,7 +1520,35 @@ def _compile_reaction(rxn, species_index, param_index, condition_fields, express
     return static_coeffs, dynamic_entries, ast.compile(ctx), ast
 
 
-def _reaction_fields(spec, species_index, param_index, condition_fields, expression_asts):
+class _ReactionFields(TypedDict):
+    """The :class:`CompiledModel` fields :func:`_reaction_fields` returns."""
+
+    stoich_matrix: jnp.ndarray
+    reaction_names: list[str]
+    rate_callables: list[RateCallable]
+    rate_asts: list[ASTNode]
+    stoich_dynamic: list[tuple[int, int, Callable]]
+    _stoich_dynamic_rows: jnp.ndarray | None
+    _stoich_dynamic_cols: jnp.ndarray | None
+
+
+class _MetadataFields(TypedDict):
+    """The :class:`CompiledModel` fields :func:`_metadata_fields` returns."""
+
+    name: str
+    description: str
+    references: list[str]
+    species_units: dict[str, str]
+    species_descriptions: dict[str, str]
+    conditions_required: list[str]
+    _condition_defaults: dict[str, float]
+    condition_units: dict[str, str]
+    units_acknowledged: dict[str, str]
+
+
+def _reaction_fields(
+    spec, species_index, param_index, condition_fields, expression_asts
+) -> _ReactionFields:
     """Compile each reaction's stoichiometry and rate: the ``CompiledModel``
     fields for the stoichiometry matrix (and its parameter-dependent entries),
     the reaction names and the rate callables and ASTs."""
@@ -1551,7 +1579,7 @@ def _reaction_fields(spec, species_index, param_index, condition_fields, express
         dyn_rows = None
         dyn_cols = None
 
-    return dict(
+    return _ReactionFields(
         stoich_matrix=stoich,
         reaction_names=reaction_names,
         rate_callables=rate_callables,
@@ -1562,11 +1590,11 @@ def _reaction_fields(spec, species_index, param_index, condition_fields, express
     )
 
 
-def _metadata_fields(spec) -> dict:
+def _metadata_fields(spec) -> _MetadataFields:
     """The ``CompiledModel`` fields that describe the model rather than compute
     with it: its name and references, the species' units and descriptions, and
     the declared conditions with their defaults and units."""
-    return dict(
+    return _MetadataFields(
         name=spec.model.name,
         description=spec.model.description or "",
         references=list(spec.model.references or []),
