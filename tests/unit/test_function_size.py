@@ -51,7 +51,6 @@ RECORDED_LINES = {
     "aquakin/integrate/steady.py::ptc_forward": 158,
     "aquakin/plant/a2o.py::build_a2o": 144,
     "aquakin/plant/bsm/bsm1.py::build_bsm1": 171,
-    "aquakin/plant/bsm/bsm2.py::build_bsm2": 354,
     "aquakin/plant/bsm/evaluation.py::evaluate_bsm2": 112,
     "aquakin/plant/ifas.py::IFASUnit.__post_init__": 110,
     "aquakin/plant/interfaces.py::ASM1toADM1.translate": 127,
