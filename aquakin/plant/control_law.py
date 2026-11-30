@@ -79,7 +79,7 @@ class _LawParser(ClosureParser):
         super().__init__(text)
         self.constants = constants
         self.species_index = species
-        self.species: dict[str, int] = {}
+        self.species: list[str] = []
         self.channels: list[str] = []
         self.signals: list[str] = []
 
@@ -92,7 +92,7 @@ class _LawParser(ClosureParser):
     def variable(self, token: Token) -> Callable:
         name = token.value
         if name in self.constants:
-            return constant(float(self.constants[name]))
+            return constant(self.constants[name])
         if name == "t":
             return lambda x: x.t
         if name in CHANNELS:
@@ -113,8 +113,11 @@ class _LawParser(ClosureParser):
                 f"'[{name.value}]' at position {token.pos} is not a species of the sensed "
                 f"model.{hint}"
             )
-        self.species.setdefault(name.value, self.species_index.get(name.value, -1))
-        return lambda x, i=self.species[name.value]: x.C[i]
+        if name.value not in self.species:
+            self.species.append(name.value)
+        # The index is looked up when the law is evaluated: a law compiled with no
+        # model is refused by compile_law before it is ever evaluated.
+        return lambda x, n=name.value, index=self.species_index: x.C[index[n]]
 
 
 @dataclass(frozen=True)
