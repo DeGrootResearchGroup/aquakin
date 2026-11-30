@@ -248,7 +248,7 @@ aquakin/
 │       │                            #   reading, the Fisher and profile writers
 │       └── form.py                  # setting a study up and reading its results
 │
-├── aquakin_ui/                         # browser flowsheet editor `aquakin-ui` (`ui` extra)
+├── aquakin_ui/                         # flowsheet editor `aquakin-ui` (`ui` extra)
 │   ├── app.py                          # Editor: its state, drawing, undo, canvas events,
 │   │                                   #   the unit form, wiring of the modules below
 │   ├── page.py / study_page.py         # the trame / Vuetify page; the Studies tab + dialogs
@@ -267,9 +267,12 @@ aquakin/
 │   ├── catalog.py / icons.py           # catalogue reply, port rules; icons + colours
 │   ├── worker.py                       # client of the `aquakin serve` worker
 │   ├── jobs.py                         # a study run in its own process (StudyRun)
-│   ├── process.py                      # start_piped: one way to start those two processes
+│   ├── process.py                      # start_piped: one way to start those processes
+│   ├── window.py                       # the editor's own window (pywebview), a child process
+│   ├── launcher.py                     # --install-launcher: the macOS app, Windows shortcuts, Linux entry
 │   ├── widget/                         # Vue Flow trame widget + built bundle (serve/)
-│   └── icons/                          # line icons per unit kind
+│   └── icons/                          # line icons per unit kind; app/ the application icon
+│                                       #   (scripts/make_app_icon.py)
 │
 ├── installers/                         # install-aquakin.sh / .bat: uv-based editor installers for non-Python users;
 │                                       #   scripts/stamp_installers.py pins each release's copy (release.yml)

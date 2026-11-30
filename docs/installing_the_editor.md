@@ -31,16 +31,19 @@ An **aquakin** shortcut is now on your Desktop and in the Start menu.
 
 3. Wait for it to say "aquakin is installed", then close Terminal.
 
-On a Mac, an **aquakin** launcher is now on your Desktop. On Linux, **aquakin**
-is in your applications menu.
+On a Mac, **aquakin** is now in your Applications folder, so Launchpad and
+Spotlight find it too. On Linux, **aquakin** is in your applications menu.
 
 ## Using the editor
 
-Double-click **aquakin**. A small window opens and starts the editor, and the
-editor then opens in your web browser. The first start can take a minute.
+Open **aquakin**. The editor opens in a window of its own; the first start can
+take a minute. Close the window when you are done to stop aquakin. The editor
+starts in your Documents folder.
 
-Keep the small window open while you work. Close it when you are done to stop
-aquakin. The editor starts in your Documents folder.
+On Linux the window needs the GTK or Qt bindings for Python, which the
+installer does not fetch. Without them the editor opens in your web browser
+instead, and a terminal window opens beside it: keep that open while you work,
+and close it to stop aquakin.
 
 The editor itself is described in
 [Flowsheet files, studies and the editor](plant_files.md#the-flowsheet-editor).
@@ -50,8 +53,9 @@ The editor itself is described in
 To update, download and run the installer again, the same way as the first
 time. It replaces the installed version with the newest release.
 
-To remove aquakin, delete the **aquakin** shortcut or launcher and run this in
-a terminal (Command Prompt on Windows):
+To remove aquakin, delete the **aquakin** shortcuts (Windows), the **aquakin**
+app in Applications (macOS) or `~/.local/share/applications/aquakin.desktop`
+(Linux), and run this in a terminal (Command Prompt on Windows):
 
 ```bash
 uv tool uninstall aquakin

@@ -56,7 +56,8 @@ Claude-facing files** at the end.
 | `.claude/rules/models.md` | `aquakin/models/**` | model authoring: pointers to the catalog and the schema rules |
 | `.claude/rules/study.md` | `aquakin/study/**`, `utils/result_files.py` | studies: the study folder layout, results keyed by name, staleness, freezing / unfreezing, the `aquakin study` command |
 | `.claude/rules/mcp.md` | `aquakin/mcp/**`, `setup.py`, `MANIFEST.in`, `plugins/**`, `.claude-plugin/**`, `packaging/claude-desktop/**`, `scripts/build_mcpb.py` | `aquakin mcp`, the tools for an AI assistant: tools as thin wrappers of the editor worker's functions, errors that reach the assistant, each tool's declared effect and aquakin's refusals, study runs as detached processes, the opt-in script tool, the Claude Code plugin, the Claude Desktop extension, the guide bundled into the wheel |
-| `.claude/rules/ui.md` | `aquakin_ui/**`, `tests/ui/**`, `tests/browser/**`, `ui-widget/**`, `installers/**` | the browser flowsheet editor `aquakin-ui`: the independence rule (never imports aquakin or JAX), the `aquakin serve` worker, the document / forms / page split, the Vue Flow widget and its sync rules, the uv installers |
+| `.claude/rules/ui.md` | `aquakin_ui/**`, `tests/ui/**`, `tests/browser/**`, `ui-widget/**` | the browser flowsheet editor `aquakin-ui`: the independence rule (never imports aquakin or JAX), the `aquakin serve` worker, the document / forms / page split, the Vue Flow widget and its sync rules |
+| `.claude/rules/ui-desktop.md` | `aquakin_ui/__main__.py`, `window.py`, `launcher.py`, `installers/**`, `scripts/make_app_icon.py` | the editor as an application: its pywebview window as a child process and what its exit means, the launchers `--install-launcher` writes per platform, the installers |
 
 **On-demand docs (read when needed):**
 

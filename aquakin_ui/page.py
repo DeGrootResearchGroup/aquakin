@@ -364,6 +364,7 @@ def _unit_form(self: Editor) -> None:
                     **common,
                 )
                 _mapping_inputs(common)
+                _species_table_input()
                 _records_input()
                 v3.VTextField(
                     v_else_if="row.widget === 'readonly'",
@@ -430,6 +431,58 @@ def _pairs_input(common: dict, widget: str, key: str, value_label: str, add: str
             classes="text-caption text-error mb-1",
         )
         add_button(add, "row.value", f"{{{key}: '', value: ''}}", "sel_rows", _DIRTY)
+
+
+#: A species table longer than this gets a box that narrows it by name.
+_FILTER_FROM = 12
+
+
+def _species_table_input() -> None:
+    """A value per species (``row.value``, an entry for every species of the
+    unit's model, its unit from ``row.units``): a field each, labelled with the
+    species, an empty one leaving the species out. Focusing one shows the
+    species' description; a long table can be narrowed by name."""
+    with html.Div(v_else_if="row.widget === 'species_table'", classes="ak-species-table mb-2"):
+        html.Div("{{ row.label }}", classes="text-caption text-medium-emphasis mb-1")
+        html.Div(
+            "One value per species of the model; an empty one leaves that species out.",
+            classes="text-caption text-medium-emphasis mb-1",
+        )
+        v3.VTextField(
+            v_if=f"row.value.length > {_FILTER_FROM}",
+            **bound("row.filter", "sel_rows"),
+            placeholder="Filter species",
+            prepend_inner_icon="mdi-magnify",
+            clearable=True,
+            density="compact",
+            variant="outlined",
+            hide_details=True,
+            classes="mb-1",
+        )
+        with html.Div(v_for="(e, ei) in row.value", key="e.species"):
+            v3.VTextField(
+                v_show=(
+                    "!row.filter || e.species.toLowerCase().includes(row.filter.toLowerCase())"
+                ),
+                **bound("e.value", "sel_rows", _DIRTY),
+                label=("e.species",),
+                suffix=("(row.units || {})[e.species] || ''",),
+                update_focused=(
+                    "if ($event) { focus_label = row.label + ': ' + e.species; "
+                    "focus_help = [(row.descriptions || {})[e.species], row.hint]"
+                    ".filter(Boolean).join('. ') }"
+                ),
+                placeholder="not set",
+                density="compact",
+                variant="outlined",
+                hide_details=True,
+                classes="mb-1",
+            )
+        html.Div(
+            "{{ sel_errors[row.key] }}",
+            v_if="sel_errors[row.key]",
+            classes="text-caption text-error mb-1",
+        )
 
 
 def _records_input() -> None:

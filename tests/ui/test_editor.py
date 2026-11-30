@@ -730,9 +730,11 @@ def test_an_influent_pattern_is_typed_into_the_form_and_saved_as_text(tmp_path):
         assert rows["Q"]["value"] == "2000"
 
         edited = _rows_with(ed, "Q", "2000 + 500*sin(2*pi*t)")
-        next(r for r in edited if r["key"] == "composition")["value"] = (
-            "SS: 60, SNH: 30 + 10*sin(2*pi*t)"
-        )
+        composition = next(r for r in edited if r["key"] == "composition")
+        # One field per species of the feed's model, typed into like the page does.
+        assert composition["widget"] == "species_table"
+        for entry in composition["value"]:
+            entry["value"] = {"SS": "60", "SNH": "30 + 10*sin(2*pi*t)"}.get(entry["species"], "")
         assert ed.apply_properties(edited)
 
         ed.save()

@@ -4,12 +4,12 @@ paths:
   - "tests/ui/**"
   - "tests/browser/**"
   - "ui-widget/**"
-  - "installers/**"
 ---
 
-# Rules — `aquakin_ui/` (the browser flowsheet editor, `aquakin-ui`)
+# Rules — `aquakin_ui/` (the flowsheet editor, `aquakin-ui`)
 
-A local trame + Vuetify editor (`ui` extra; `aquakin_ui.__main__:main`): palette,
+A local trame + Vuetify editor (`ui` extra; `aquakin_ui.__main__:main`), shown in
+a pywebview window of its own (`window.py`) or, with `--browser`, a browser tab: palette,
 Vue Flow canvas, a unit form generated from aquakin's unit catalogue, aquakin's
 checks, and Open / Save of flowsheet specs (`.claude/rules/plant-spec.md`).
 
@@ -36,7 +36,7 @@ tested, not asserted away.
 |---|---|
 | `worker.py`, `catalog.py` | the only worker client; the catalogue as plain data (ports without a round trip) |
 | `document.py` | **pure** (no page, no worker); units keyed by stable id (the plant's unit name), labels display only; `from_spec` refuses a kind the catalogue lacks (it would break every redraw) |
-| `forms.py` | **pure**; lists no setting, type or choice: every row follows from the catalogue. **Numbers are shown exactly** (`_float_text`): Apply reads every field back, so a rounded display changes values nobody edited. The aeration value is read only in the mode the form was drawn with; a unit's conditions are kept when its model could not be described; read-only settings and unshown aeration fields survive read-back. An unreadable field raises `FieldError` with its row key. Each row's `suffix` is the unit its help names, flows and times on the plant's clock (an influent's own clock, `units.t` then `time_unit`, and a value with a `units` entry in that unit: the spec reads it there). A choice that redraws the form carries `reshape` (the page reads the flag, never a key). A `choice` setting is a select, with `reshape` when another setting's `when` names it; a setting whose `when` does not hold (an SBR's holding volume without a storage feed) is not drawn and reads back unset, so switching mode does not leave it behind. A reagent is three rows (`reagent.model`, `.label`, `.composition`, its species from the reagent's own model); all empty reads back as unset. A `records` setting (an SBR's phases) is one `records` row whose fields come from the catalogue's `fields` (a box for a true / false field, a default / true / false choice for an optional one); every box and choice is read back, an empty text field is left out, an entry left blank is skipped, and an error names the entry and field. A `tagged` setting (the settling model) is a `<name>.kind` choice that redraws the form and a row per argument of that kind; switching kind keeps the arguments both take. A `number_map` (constants, settling parameters) is one `named` row of `{name, value}` entries; a `kla_signal` aeration's value is a signal's name, required except just after switching to that mode |
+| `forms.py` | **pure**; lists no setting, type or choice: every row follows from the catalogue. **Numbers are shown exactly** (`_float_text`): Apply reads every field back, so a rounded display changes values nobody edited. The aeration value is read only in the mode the form was drawn with; a unit's conditions are kept when its model could not be described; read-only settings and unshown aeration fields survive read-back. An unreadable field raises `FieldError` with its row key. Each row's `suffix` is the unit its help names, flows and times on the plant's clock (an influent's own clock, `units.t` then `time_unit`, and a value with a `units` entry in that unit: the spec reads it there). A choice that redraws the form carries `reshape` (the page reads the flag, never a key). A `choice` setting is a select, with `reshape` when another setting's `when` names it; a setting whose `when` does not hold (an SBR's holding volume without a storage feed) is not drawn and reads back unset, so switching mode does not leave it behind. A reagent is three rows (`reagent.model`, `.label`, `.composition`, its species from the reagent's own model); all empty reads back as unset. A `records` setting (an SBR's phases) is one `records` row whose fields come from the catalogue's `fields` (a box for a true / false field, a default / true / false choice for an optional one); every box and choice is read back, an empty text field is left out, an entry left blank is skipped, and an error names the entry and field. A `tagged` setting (the settling model) is a `<name>.kind` choice that redraws the form and a row per argument of that kind; switching kind keeps the arguments both take. A `number_map` (constants, settling parameters) is one `named` row of `{name, value}` entries; a `kla_signal` aeration's value is a signal's name, required except just after switching to that mode. A `scheduled_species_values` setting (an influent's composition) is one `species_table` row with an entry for every species of the unit's model, in its order, plus any stored species the model lacks (kept, not dropped unseen); empty entries read back left out, each value through `_scheduled`; with no model description it is a text field of `name: value` entries |
 | `icons.py` | the only per-kind presentation table; an unlisted kind gets the tank icon |
 | `study_form.py` | **pure**; lists no setting of its own (all from the worker's `study_form`) |
 | `results.py` | **pure**; one channel per chart, never two y-axes; colours are the dataviz palette (dark-mode blue set in `PAGE_CSS`); `analysis_view` raises on a kind `ANALYSIS_VIEWS` lacks |
@@ -46,6 +46,7 @@ tested, not asserted away.
 | `checks.py`, `files.py`, `studies.py`, `disk.py`, `page.py`, `study_page.py`, `unit_form.py`, `model_panel.py`, `model_page.py` | bound `Editor` concerns: checks; Open / Save; studies; following the project folder as other programs change it; the page; the Studies tab; the unit form's redrawing choices and resending its rows; the Model tab and its page |
 | `model_form.py` | **pure**; the model panel's draft and the edit set it makes (only what changed, every value as typed: nothing here reads an expression or a number) |
 | `repeated.py` | the one implementation of lists of records edited on the page (`bound`, `redraw`, `add_button`, `move_button`, `remove_button`), shared by the study dialog and the unit form (composition, named numbers, phase table) |
+| `window.py`, `launcher.py` | the application window and the launchers: `.claude/rules/ui-desktop.md` |
 | `widget/` | the built Vue Flow bundle, committed; source in `ui-widget/` |
 
 **`Editor` is split by concern, bound like `Plant`'s modules.** Each module holds
@@ -66,7 +67,9 @@ New icons (`icons/*.svg`) keep to `icons/README.md`: 24-unit viewBox,
 
 - **Start every child process through `process.start_piped`**, never another
   `Popen`: piped text stdin / stdout, stdout on a reader thread it keeps, stderr
-  to its own `mkstemp` log (two processes never share one), a new session.
+  to its own `mkstemp` log (two processes never share one), a new session (on
+  Windows a process group and `CREATE_NO_WINDOW`: a shortcut starts the editor
+  through `pythonw.exe`, which has no console for a child to share).
 - **Discard every child through `Piped.close`, on every path that lets go of it**
   (stop, replacement, timeout, exit, a finished run): it kills, reaps, then joins
   the reader and closes stdout (closing a pipe another thread reads can block).
@@ -239,12 +242,7 @@ editor needs at run time goes in its `REQUIRED`.
   header chip and messages through a recorder (the snackbar closes after four
   seconds); never a negative check with no sync point after it.
 
-## The installers (`installers/`)
+## The window, the launchers and the installers
 
-`install-aquakin.sh` (macOS, Linux) and `install-aquakin.bat` (Windows) install
-the editor with uv. **The two must install the same thing**: the same
-`PYTHON_VERSION`, uv options and, once `scripts/stamp_installers.py` fills in
-`AQUAKIN_VERSION` at release, that release's `constraints.txt`.
-`tests/unit/test_installers.py` compares them and runs the shell one against a
-stand-in uv; test a change to the batch file on Windows and say so. It is
-checked out with CRLF (`.gitattributes`); cmd misreads bare LF.
+`window.py`, `launcher.py`, `installers/` and the application icon have their
+own rule, `.claude/rules/ui-desktop.md` (it loads for those files).

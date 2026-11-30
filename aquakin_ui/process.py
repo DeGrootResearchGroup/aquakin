@@ -114,7 +114,10 @@ def start_piped(command: list[str], log_prefix: str, read: Callable[[Piped], Non
         with :meth:`Piped.close`.
     """
     if sys.platform == "win32":
-        creationflags, new_session = subprocess.CREATE_NEW_PROCESS_GROUP, False
+        # No console window of its own: the editor started from a shortcut
+        # (pythonw.exe) has no console for a child to share.
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+        creationflags, new_session = flags, False
     else:
         creationflags, new_session = 0, True
     fd, name = tempfile.mkstemp(prefix=log_prefix, suffix=".log")
