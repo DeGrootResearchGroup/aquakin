@@ -41,7 +41,7 @@ quantities even with every candidate included raises an error instead.
 
 from __future__ import annotations
 
-from collections.abc import Hashable, Sequence
+from collections.abc import Callable, Hashable, Sequence
 from dataclasses import dataclass
 
 import jax
@@ -244,6 +244,49 @@ def design_from_candidates(
     sub, nui = _subset_indices(names, subset)
     q = p if subset is None else len(subset)
 
+    cost, budget, lower, upper = _design_bounds(labels, budget, costs, max_repeats, required)
+
+    sign = 1.0 if _LARGER_IS_BETTER[criterion] else -1.0
+    strict = _utility_fn(criterion, sub, nui, rtol=None, sign=sign)
+    _check_pool_determines(F, B0, upper, strict, subset)
+    scorer = _Scorer(F, B0, strict, *_selection_utility(F, B0, strict, criterion, sub, nui, sign))
+
+    ctx = _Context(n_c, cost, budget, lower, upper, criterion)
+    relaxed = None
+    if method in ("auto", "relaxed") and criterion in _RELAXABLE:
+        relaxed = _solve_relaxed(
+            F, B0, cost, budget, lower, upper, criterion, sub, nui, tol, max_iter
+        )
+    name, counts = _best_design(
+        _candidate_designs(method, ctx, scorer, relaxed, exhaustive_limit), scorer.utility
+    )
+
+    M = B0 + np.einsum("c,dcij->dij", counts, F)
+    u_final = float(strict(M[None])[0])
+    value = sign * u_final
+    with np.errstate(invalid="ignore"):
+        gains = np.asarray(strict(M[None] + scorer.F_add)) - u_final
+
+    result = CandidateDesign(
+        counts=counts.astype(int),
+        selected=[labels[i] for i in np.flatnonzero(counts)],
+        labels=labels,
+        value=value,
+        cost=float(counts @ cost),
+        matrix=M.mean(axis=0),
+        method=name,
+        gains=gains,
+        regularized=scorer.regularized,
+    )
+    if relaxed is not None:
+        _attach_relaxed(result, relaxed, ctx, sign, q, base is None)
+    return result
+
+
+def _design_bounds(labels, budget, costs, max_repeats, required):
+    """The cost of each candidate, the budget, and the least and most times each
+    may be chosen, checked against each other."""
+    n_c = len(labels)
     cost = np.ones(n_c) if costs is None else np.asarray(costs, dtype=float).reshape(-1)
     if cost.shape != (n_c,) or not np.all(cost > 0.0):
         raise ValueError(f"costs must be {n_c} positive values, one per candidate.")
@@ -269,12 +312,12 @@ def design_from_candidates(
         raise ValueError(
             f"The budget {budget:g} buys no candidate; the cheapest costs {cost.min():g}."
         )
+    return cost, budget, lower, upper
 
-    sign = 1.0 if _LARGER_IS_BETTER[criterion] else -1.0
-    strict = _utility_fn(criterion, sub, nui, rtol=None, sign=sign)
 
-    # The pool in full (each candidate at its cap, or once if uncapped) must
-    # determine the scored quantities, or no design can.
+def _check_pool_determines(F, B0, upper, strict, subset):
+    """Raise unless the pool in full (each candidate at its cap, or once if
+    uncapped) determines the scored quantities, without which no design can."""
     full = B0 + np.einsum("c,dcij->dij", np.where(np.isinf(upper), 1.0, upper), F)
     if not np.isfinite(strict(full[None])[0]):
         what = "the parameters" if subset is None else f"the subset {list(subset)}"
@@ -284,100 +327,116 @@ def design_from_candidates(
             "(a prior) with base=, or score fewer parameters with subset=."
         )
 
+
+def _selection_utility(F, B0, strict, criterion, sub, nui, sign):
+    """The utility the integer methods select with, the base it adds designs to,
+    and whether that base is regularized: a small ridge on the base when the
+    base alone does not determine the scored quantities, so a design that does
+    not either still scores finite and the methods can compare such designs."""
     regularized = not np.isfinite(strict(B0[None])[0])
     if regularized:
+        p = F.shape[2]
         scale = max(float(np.max(np.trace(F, axis1=-2, axis2=-1))) / p, np.finfo(float).tiny)
         ridge = _RIDGE * scale * np.eye(p)
         select = _utility_fn(criterion, sub, nui, rtol=0.0, sign=sign)
-        B_sel = B0 + ridge
-    else:
-        select, B_sel = strict, B0
+        return select, B0 + ridge, regularized
+    return strict, B0, regularized
 
-    def design_matrix(n, B=B_sel):
-        return B + np.einsum("c,dcij->dij", n, F)
 
-    def utility(n):
-        return float(select(design_matrix(n)[None])[0])
+@dataclass
+class _Scorer:
+    """The criterion of a design of counts, as the integer methods score it."""
 
-    # Candidates' information summed into every possible one-unit addition:
-    # (n_c, n_d, p, p) on top of a design matrix.
-    F_add = np.moveaxis(F, 1, 0)
+    F: np.ndarray
+    B0: np.ndarray
+    strict: Callable
+    select: Callable
+    B_sel: np.ndarray
+    regularized: bool
 
-    def add_utilities(n):
-        return np.asarray(select(design_matrix(n)[None] + F_add))
+    @property
+    def F_add(self):
+        """Each candidate's information, ``(n_c, n_d, p, p)``, to sum onto a
+        design matrix as every possible one-unit addition."""
+        return np.moveaxis(self.F, 1, 0)
 
-    def determined(n):
-        return bool(np.isfinite(strict(design_matrix(n, B0)[None])[0]))
+    def design_matrix(self, n, B=None):
+        """The information of counts ``n`` on top of ``B`` (the selection base)."""
+        return (self.B_sel if B is None else B) + np.einsum("c,dcij->dij", n, self.F)
 
-    ctx = _Context(n_c, cost, budget, lower, upper, criterion)
-    designs = []
-    relaxed = None
-    if method in ("auto", "relaxed") and criterion in _RELAXABLE:
-        relaxed = _solve_relaxed(
-            F, B0, cost, budget, lower, upper, criterion, sub, nui, tol, max_iter
+    def utility(self, n):
+        """The selection utility of counts ``n``."""
+        return float(self.select(self.design_matrix(n)[None])[0])
+
+    def add_utilities(self, n):
+        """The selection utility of ``n`` plus one unit of each candidate."""
+        return np.asarray(self.select(self.design_matrix(n)[None] + self.F_add))
+
+    def determined(self, n):
+        """Whether counts ``n`` determine the scored quantities without the ridge."""
+        return bool(np.isfinite(self.strict(self.design_matrix(n, self.B0)[None])[0]))
+
+    def every(self, designs):
+        """The selection utility of each row of a ``(k, n_c)`` array of designs."""
+        return np.concatenate(
+            [
+                self.select(np.einsum("kc,dcij->kdij", chunk, self.F) + self.B_sel)
+                for chunk in np.array_split(designs, max(1, len(designs) // 2048))
+            ]
         )
+
+
+def _candidate_designs(method, ctx, scorer, relaxed, exhaustive_limit):
+    """The designs ``method`` produces, as ``(name, counts)`` in order of
+    preference on a tie."""
+    utility, add_utilities = scorer.utility, scorer.add_utilities
+    designs = []
+    if relaxed is not None:
         rounded = _greedy(
-            np.maximum(np.floor(relaxed[0] + 1e-9), lower), ctx, utility, add_utilities
+            np.maximum(np.floor(relaxed[0] + 1e-9), ctx.lower), ctx, utility, add_utilities
         )
         designs.append(("relaxed", rounded))
         if method == "auto":
             designs.append(("exchange", _exchange(rounded, ctx, utility, add_utilities)))
     every = _enumerate(ctx, exhaustive_limit) if method == "auto" else None
     if every is not None:
-        u_all = np.concatenate(
-            [
-                select(np.einsum("kc,dcij->kdij", chunk, F) + B_sel)
-                for chunk in np.array_split(every, max(1, len(every) // 2048))
-            ]
-        )
-        designs = [("exhaustive", every[int(np.argmax(u_all))])]
+        designs = [("exhaustive", every[int(np.argmax(scorer.every(every)))])]
     elif method in ("auto", "greedy", "exchange"):
-        greedy = _greedy(lower.copy(), ctx, utility, add_utilities, determined)
+        greedy = _greedy(ctx.lower.copy(), ctx, utility, add_utilities, scorer.determined)
         if method == "greedy":
             designs.append(("greedy", greedy))
         else:
             designs.append(("exchange", _exchange(greedy, ctx, utility, add_utilities)))
+    return designs
 
-    # Keep the best; on a tie, the earlier entry (the rounded relaxed design
-    # before its exchange refinement, which is then identical).
+
+def _best_design(designs, utility):
+    """The best ``(name, counts)``; on a tie, the earlier entry (the rounded
+    relaxed design before its exchange refinement, which is then identical)."""
     best_u, best = -np.inf, None
     for name, n in designs:
         u = utility(n)
         if best is None or u > best_u + 1e-12 * max(1.0, abs(best_u)):
             best_u, best = u, (name, n)
-    name, counts = best
+    return best
 
-    M = B0 + np.einsum("c,dcij->dij", counts, F)
-    u_final = float(strict(M[None])[0])
-    value = sign * u_final
-    with np.errstate(invalid="ignore"):
-        gains = np.asarray(strict(M[None] + F_add)) - u_final
 
-    result = CandidateDesign(
-        counts=counts.astype(int),
-        selected=[labels[i] for i in np.flatnonzero(counts)],
-        labels=labels,
-        value=value,
-        cost=float(counts @ cost),
-        matrix=M.mean(axis=0),
-        method=name,
-        gains=gains,
-        regularized=regularized,
-    )
-    if relaxed is not None:
-        w, f_rel, gap, grad = relaxed
-        result.relaxed_weights = w
-        result.relaxed_value = sign * f_rel
-        result.gap = gap
-        result.bound = sign * (f_rel + gap)
-        if criterion == "D":
-            result.efficiency = float(np.exp(min(0.0, (value - result.bound) / q)))
-        else:
-            result.efficiency = float(min(1.0, result.bound / value))
-        caps_bind = np.any(w > upper - 1e-9)
-        if criterion == "D" and base is None and not lower.any() and not caps_bind:
-            result.equivalence = (float(np.max(budget * grad / cost)), float(q))
-    return result
+def _attach_relaxed(result, relaxed, ctx, sign, q, no_base):
+    """Record the relaxed optimum on ``result``: its weights and value, the
+    bound it gives, the design's efficiency against that bound, and, where the
+    equivalence theorem applies, its check."""
+    w, f_rel, gap, grad = relaxed
+    result.relaxed_weights = w
+    result.relaxed_value = sign * f_rel
+    result.gap = gap
+    result.bound = sign * (f_rel + gap)
+    if ctx.criterion == "D":
+        result.efficiency = float(np.exp(min(0.0, (result.value - result.bound) / q)))
+    else:
+        result.efficiency = float(min(1.0, result.bound / result.value))
+    caps_bind = np.any(w > ctx.upper - 1e-9)
+    if ctx.criterion == "D" and no_base and not ctx.lower.any() and not caps_bind:
+        result.equivalence = (float(np.max(ctx.budget * grad / ctx.cost)), float(q))
 
 
 def _candidate_stack(candidates, names, param_draws_axis):
