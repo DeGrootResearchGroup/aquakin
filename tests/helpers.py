@@ -10,6 +10,7 @@ import subprocess
 import textwrap
 
 import jax.numpy as jnp
+import numpy as np
 
 import aquakin
 from aquakin.plant import CSTRUnit, Plant
@@ -53,6 +54,25 @@ def single_cstr_plant(net):
     )
     plant.add_influent("feed", influent, to="tank.inlet")
     return plant
+
+
+def reject_colored_pattern(monkeypatch):
+    """Cut a plant's probed and structural sparsity patterns to the diagonal:
+    the coloured Jacobian then misses every off-diagonal coupling (a tank's
+    A -> B, say), and the guard against the dense Jacobian rejects it."""
+    from aquakin.integrate import colored_jacobian
+    from aquakin.plant.colored import ColoredJacobianManager
+
+    monkeypatch.setattr(
+        colored_jacobian,
+        "jacobian_sparsity_pattern",
+        lambda rhs, y0, **kw: np.eye(jnp.asarray(y0).shape[0], dtype=bool),
+    )
+    monkeypatch.setattr(
+        ColoredJacobianManager,
+        "_structural_plant_pattern",
+        lambda self, coupling_mask=None: np.zeros_like(coupling_mask, dtype=bool),
+    )
 
 
 def cstr(name, model, volume=1000.0):

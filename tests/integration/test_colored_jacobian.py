@@ -26,7 +26,7 @@ from aquakin.integrate.colored_jacobian import (
     greedy_color,
     jacobian_sparsity_pattern,
 )
-from aquakin.plant.colored import ColoredJacobianManager
+from tests.helpers import reject_colored_pattern
 
 # --------------------------------------------------------------------------
 # Synthetic sparse RHS (fast, no plant) -- the coloring/reconstruction math.
@@ -399,22 +399,10 @@ _TANK_SOLVE = dict(
 )
 
 
-def _reject_the_pattern(monkeypatch):
-    """Cut the plant's probed and structural sparsity patterns to the diagonal:
-    the colored Jacobian then misses the tank's A -> B coupling, and the
-    start-state guard rejects it."""
-    monkeypatch.setattr(
-        cj, "jacobian_sparsity_pattern",
-        lambda rhs, y0, **kw: np.eye(jnp.asarray(y0).shape[0], dtype=bool))
-    monkeypatch.setattr(
-        ColoredJacobianManager, "_structural_plant_pattern",
-        lambda self, coupling_mask=None: np.zeros_like(coupling_mask, dtype=bool))
-
-
 def test_forward_fast_falls_back_to_diffrax_on_a_rejected_pattern(cstr_plant, monkeypatch):
     """``forward_fast`` needs the colored Jacobian; when the guard rejects the
     pattern it warns and returns the diffrax solve itself."""
-    _reject_the_pattern(monkeypatch)
+    reject_colored_pattern(monkeypatch)
     params = cstr_plant.default_parameters()
     with pytest.warns(RuntimeWarning, match="falling back to the diffrax forward path"):
         fast = cstr_plant.solve(**_TANK_SOLVE, params=params, forward_fast=True)
@@ -426,7 +414,7 @@ def test_forward_fast_falls_back_to_diffrax_on_a_rejected_pattern(cstr_plant, mo
 def test_colored_solve_keeps_the_dense_solver_on_a_rejected_pattern(cstr_plant, monkeypatch):
     """``colored_jacobian=True`` with a rejected pattern solves with the solver
     it was given: the dense solve's trajectory."""
-    _reject_the_pattern(monkeypatch)
+    reject_colored_pattern(monkeypatch)
     params = cstr_plant.default_parameters()
     with pytest.warns(RuntimeWarning, match="falling back to dense"):
         colored = cstr_plant.solve(
@@ -454,7 +442,7 @@ def test_staggered_sensitivity_uses_the_dense_jacobian_on_a_rejected_pattern(
     colored = sensitivity(accepted)
     assert accepted._colored._root_finder[2] is True
 
-    _reject_the_pattern(monkeypatch)
+    reject_colored_pattern(monkeypatch)
     rejected = make_cstr_plant()
     with pytest.warns(RuntimeWarning, match="falling back to dense"):
         dense = sensitivity(rejected)

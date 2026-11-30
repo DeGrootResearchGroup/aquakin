@@ -14,6 +14,7 @@ import pytest
 import aquakin
 from aquakin.plant.steady import ptc_forward, solve_steady_state
 from tests.conftest import FIXTURES
+from tests.helpers import reject_colored_pattern
 
 # --- solver core, no plant (fast) --------------------------------------------
 
@@ -830,40 +831,79 @@ def test_steady_state_solve_is_cached(make_cstr_plant):
     assert len(plant._steady_jit_cache) == 1
 
 
+def _recycle_loop_plant(net):
+    """A mixer -> CSTR -> 50/50 splitter loop on the A -> B model (V = 100),
+    fed Q = 10 of A = 1; the splitter's other half recycles to the mixer."""
+    from aquakin.plant import CSTRUnit, MixerUnit, Plant, RatioSplitter
+    from aquakin.plant.influent import InfluentSeries
+
+    plant = Plant("loop", time_unit="s")
+    plant.add_unit(MixerUnit(name="mix", input_port_names=["fresh", "recycle"], model=net))
+    plant.add_unit(CSTRUnit(name="tank", model=net, volume=100.0,
+                            input_port_names=["inlet"], conditions={"T": 293.15}))
+    plant.add_unit(RatioSplitter(name="split", model=net,
+                                 output_port_ratios={"out_product": 0.5,
+                                                     "out_recycle": 0.5}))
+    plant.add_influent("feed", InfluentSeries(
+        t=jnp.asarray([0.0, 100.0]), Q=jnp.asarray([10.0, 10.0]),
+        C=jnp.asarray([[1.0, 0.0], [1.0, 0.0]]), model=net), to="mix.fresh")
+    plant.connect("mix", "tank")
+    plant.connect("tank", "split")
+    plant.connect("split.out_recycle", "mix.recycle")
+    return plant
+
+
 def test_colored_steady_state_on_a_recycle_loop_matches_closed_form(simple_model):
     # A mixer -> CSTR -> 50/50 splitter loop (simple A -> B model, V = 100,
     # fresh feed Q = 10 of A = 1). The recycle only raises the flow through the
     # tank; the overall balance gives A = Q / (Q + k V) = 0.5, B = 0.5. The
     # colored PTC needs the cached recycle map, which this loop has.
-    from aquakin.plant import CSTRUnit, MixerUnit, Plant, RatioSplitter
-    from aquakin.plant.influent import InfluentSeries
-
-    net = simple_model
-
-    def loop():
-        plant = Plant("loop", time_unit="s")
-        plant.add_unit(MixerUnit(name="mix", input_port_names=["fresh", "recycle"], model=net))
-        plant.add_unit(CSTRUnit(name="tank", model=net, volume=100.0,
-                                input_port_names=["inlet"], conditions={"T": 293.15}))
-        plant.add_unit(RatioSplitter(name="split", model=net,
-                                     output_port_ratios={"out_product": 0.5,
-                                                         "out_recycle": 0.5}))
-        plant.add_influent("feed", InfluentSeries(
-            t=jnp.asarray([0.0, 100.0]), Q=jnp.asarray([10.0, 10.0]),
-            C=jnp.asarray([[1.0, 0.0], [1.0, 0.0]]), model=net), to="mix.fresh")
-        plant.connect("mix", "tank")
-        plant.connect("tank", "split")
-        plant.connect("split.out_recycle", "mix.recycle")
-        return plant
-
-    plant = loop()
+    plant = _recycle_loop_plant(simple_model)
     colored = plant.steady_state(tol=1e-10, colored_jacobian=True)
     assert plant._recycle._recycle_map_constant is True  # the colored path ran
     assert bool(colored.converged)
     np.testing.assert_allclose(np.asarray(colored.state), [0.5, 0.5], rtol=1e-8)
-    dense = loop().steady_state(tol=1e-10)
+    dense = _recycle_loop_plant(simple_model).steady_state(tol=1e-10)
     np.testing.assert_allclose(np.asarray(colored.state), np.asarray(dense.state),
                                rtol=1e-10)
+
+
+def test_colored_steady_state_gradient_is_the_dense_gradient(simple_model):
+    # The coloured PTC is built from concrete arrays; under jax.grad the solve is
+    # traced, so on the recycle loop colored_jacobian=True builds nothing and
+    # takes the dense path and its implicit-function-theorem tangent. The
+    # overall balance A = Q / (Q + k V) gives dA/dk = -Q V / (Q + k V)^2.
+    plant = _recycle_loop_plant(simple_model)
+    params = plant.default_parameters()
+    k = float(params[0])
+
+    def steady_A(p, colored):
+        return plant.steady_state(p, tol=1e-10, colored_jacobian=colored).state[0]
+
+    g_colored = jax.grad(steady_A)(params, True)
+    assert plant._colored._steady_builder is None
+    assert plant._recycle._recycle_map_constant is None  # no concrete probe ran
+    assert float(g_colored[0]) == pytest.approx(-1000.0 / (10.0 + 100.0 * k) ** 2, rel=1e-8)
+    assert float(g_colored[0]) == float(jax.grad(steady_A)(params, False)[0])
+
+
+def test_colored_steady_state_rejected_by_its_guard_is_the_dense_solve(simple_model, monkeypatch):
+    # With the sparsity pattern cut to the diagonal, the coloured Jacobian misses
+    # the tank's A -> B coupling, the guard against the dense Jacobian rejects
+    # it, and colored_jacobian=True solves exactly as the dense PTC does: through
+    # the plant's cached compiled solve.
+    dense = _recycle_loop_plant(simple_model).steady_state(tol=1e-10)
+
+    reject_colored_pattern(monkeypatch)
+    plant = _recycle_loop_plant(simple_model)
+    with pytest.warns(RuntimeWarning, match="falling back to dense"):
+        colored = plant.steady_state(tol=1e-10, colored_jacobian=True)
+    builder, _n, ok = plant._colored._steady_builder
+    assert ok is False and builder is None
+    assert bool(dense.converged) and bool(colored.converged)
+    np.testing.assert_array_equal(np.asarray(colored.state), np.asarray(dense.state))
+    assert colored.iterations == dense.iterations
+    assert len(plant._steady_jit_cache) == 1
 
 
 def _fold_cstr_plant(net):
