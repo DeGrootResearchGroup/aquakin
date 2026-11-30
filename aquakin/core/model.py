@@ -1072,7 +1072,7 @@ def _compile_speciation(spec, species_index, declared_conditions):
     derived_condition_fn = None
     derived_fields: list[str] = []
     condition_fields = declared_conditions
-    speciation_cfg = getattr(spec, "speciation", None)
+    speciation_cfg = spec.speciation
     if speciation_cfg is None:
         return derived_condition_fn, derived_fields, condition_fields
 
@@ -1182,7 +1182,7 @@ def _compile_precipitation(spec, species_index, condition_fields, derived_fields
     Returns ``(derived_condition_fn, derived_fields, condition_fields)`` with the
     valid condition set extended by each mineral's ``SI_<name>`` / ``R_<name>``.
     """
-    precip_cfg = getattr(spec, "precipitation", None)
+    precip_cfg = spec.precipitation
     if precip_cfg is None:
         return speciation_fn, derived_fields, condition_fields, None
 
@@ -1263,11 +1263,11 @@ def _build_param_index(spec):
         if pspec.bounds is not None:
             bounds[key] = (float(pspec.bounds[0]), float(pspec.bounds[1]))
         transforms[key] = pspec.transform
-        units[key] = getattr(pspec, "units", "") or ""
-        prior = getattr(pspec, "prior", None)
+        units[key] = pspec.units or ""
+        prior = pspec.prior
         if prior is not None:
             priors[key] = prior.resolved()
-        tc = getattr(pspec, "temperature", None)
+        tc = pspec.temperature
         if tc is None:
             return
         if isinstance(tc.theta, str):
@@ -1278,7 +1278,7 @@ def _build_param_index(spec):
         else:
             temperature.append((idx, math.log(float(tc.theta)), float(tc.ref_T), tc.condition))
 
-    for local_name, pspec in getattr(spec, "parameters", {}).items():
+    for local_name, pspec in spec.parameters.items():
         record(local_name, pspec)
     for rxn in spec.reactions:
         for local_name, pspec in rxn.parameters.items():
@@ -1368,7 +1368,7 @@ def _resolve_expressions(spec) -> dict[str, ASTNode]:
     inter-expression references, and inline them so each resolved AST contains
     only leaf / parameter / species / condition references.
     """
-    raw_expressions = getattr(spec, "expressions", {})
+    raw_expressions = spec.expressions
     expression_asts_raw: dict[str, ASTNode] = {}
     for name, formula in raw_expressions.items():
         try:
@@ -1581,7 +1581,7 @@ def _metadata_fields(spec) -> dict[str, Any]:
         conditions_required=[c.name for c in spec.conditions],
         _condition_defaults={c.name: float(c.default) for c in spec.conditions},
         # Advisory units per condition field (blank when undeclared), for check_units.
-        condition_units={c.name: getattr(c, "units", "") or "" for c in spec.conditions},
+        condition_units={c.name: c.units or "" for c in spec.conditions},
         units_acknowledged={
             r.name: r.units_acknowledged for r in spec.reactions if r.units_acknowledged
         },
@@ -1590,7 +1590,7 @@ def _metadata_fields(spec) -> dict[str, Any]:
 
 def _positivity_threshold(spec) -> float | None:
     """The optional positivity limiter's threshold, or ``None`` without one."""
-    limiter_cfg = getattr(spec, "positivity_limiter", None)
+    limiter_cfg = spec.positivity_limiter
     if limiter_cfg is None:
         return None
     return float(
@@ -1653,11 +1653,9 @@ def compile_model(spec: Any) -> CompiledModel:
     species_composition = {
         s.name: {q: float(v) for q, v in s.composition.items()}
         for s in spec.species
-        if getattr(s, "composition", None)
+        if s.composition
     }
-    resolve_auto_coefficients(
-        spec.reactions, species_composition, getattr(spec, "conserved_for", None)
-    )
+    resolve_auto_coefficients(spec.reactions, species_composition, spec.conserved_for)
 
     # Stage 4: compile each reaction's stoichiometry + rate.
     reactions = _reaction_fields(
@@ -1689,7 +1687,7 @@ def compile_model(spec: Any) -> CompiledModel:
         precipitation_equilibrium_fn=precipitation_equilibrium_fn,
         gases=gases,
         positivity_threshold=_positivity_threshold(spec),
-        clip_negative_states=bool(getattr(spec, "clip_negative_states", False)),
+        clip_negative_states=bool(spec.clip_negative_states),
         temperature_corrections=temperature_corrections,
         temperature_theta_params=temperature_theta_params,
     )
