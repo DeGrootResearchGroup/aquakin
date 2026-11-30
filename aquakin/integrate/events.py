@@ -40,6 +40,7 @@ import jax.numpy as jnp
 import numpy as np
 import optimistix as optx
 
+from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import (
     _run_diffeqsolve,
     concrete_settings_key,
@@ -491,7 +492,7 @@ def run_segmented(
     if t_eval is not None:
         t_eval = jnp.asarray(t_eval, dtype=float)
         # A traced grid (the solve under an outer jit) cannot be inspected.
-        if not isinstance(t_eval, jax.core.Tracer) and np.any(np.diff(np.asarray(t_eval)) < 0):
+        if not is_traced(t_eval) and np.any(np.diff(np.asarray(t_eval)) < 0):
             raise ValueError("t_eval must be sorted (ascending).")
 
     # Wrap the segmented drive so a segment exhausting the integrator step budget

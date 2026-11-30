@@ -98,7 +98,13 @@ def test_external_carbon_load_fixed_dose():
     model = bsm2_asm1_model()
     ss = model.species_index["SS"]
     comp = jnp.zeros(model.n_species).at[ss].set(400000.0)  # reagent SS conc (gCOD/m3)
-    unit = SimpleNamespace(reagent=SimpleNamespace(composition=comp), flow=2.0)
+    # A fixed 2.0 m3/d dose, with the members ReagentDosingUnit declares.
+    unit = SimpleNamespace(
+        reagent=SimpleNamespace(composition=comp),
+        model=model,
+        required_signals=(),
+        dose_flow=lambda signals: jnp.asarray(2.0),
+    )
     plant = SimpleNamespace(units={"external_carbon": unit})
     t = jnp.array([0.0, 1.0])
 

@@ -29,6 +29,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import (
     ConditionedReactor,
     Reactor,
@@ -249,7 +250,7 @@ def _observation_noise(label, sigma, mask, n_t: int, n_out: int):
         if not measured.any():
             raise ValueError(f"{label}: mask leaves no observation.")
         keep = jnp.asarray(measured)
-    if not isinstance(sig, jax.core.Tracer) and np.any(np.asarray(sig)[measured] <= 0.0):
+    if not is_traced(sig) and np.any(np.asarray(sig)[measured] <= 0.0):
         raise ValueError(f"{label}: sigma must be positive at every measured entry.")
     if keep is None:
         return sig, None, sig

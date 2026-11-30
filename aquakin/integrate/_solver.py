@@ -13,12 +13,12 @@ from collections.abc import Callable, Mapping
 
 import diffrax
 import equinox as eqx
-import jax
 import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.model import CompiledModel
 from aquakin.core.tolerance import default_atol
+from aquakin.core.tracing import is_traced
 from aquakin.integrate._config import (
     FORWARD_DIFF,
     FORWARD_REACTOR_REMEDY,
@@ -50,7 +50,7 @@ def validate_t_eval(t_eval_arr: jnp.ndarray, t0: float, t1: float) -> None:
     """
     if t_eval_arr.ndim != 1:
         raise ValueError(f"t_eval must be 1-D; got shape {tuple(t_eval_arr.shape)}.")
-    if isinstance(t_eval_arr, jax.core.Tracer):
+    if is_traced(t_eval_arr):
         return
     t_eval_np = np.asarray(t_eval_arr)
     if t_eval_np.size == 0:
@@ -102,7 +102,7 @@ def _coerce_atol(atol, n_species: int):
         # Python float, but a traced value is returned as the 0-d array: calling
         # ``float()`` on a tracer raises a concretization error, which would
         # otherwise prevent jitting a solve whose ``atol`` flows in under tracing.
-        if isinstance(arr, jax.core.Tracer):
+        if is_traced(arr):
             return arr
         return float(arr)
     if arr.shape != (n_species,):
@@ -178,7 +178,7 @@ def check_solve_result(result, outputs, *, max_steps, what: str):
         (``equinox.EquinoxRuntimeError``, a subclass, unless the budget ran out).
     """
     failed = jnp.invert(diffrax.is_okay(result))
-    if isinstance(failed, jax.core.Tracer):
+    if is_traced(failed):
         return result.error_if(outputs, failed)
     failed = np.asarray(failed)
     if not failed.any():

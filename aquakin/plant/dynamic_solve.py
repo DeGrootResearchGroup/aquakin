@@ -23,6 +23,7 @@ import diffrax
 import jax
 import jax.numpy as jnp
 
+from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import (
     DifferentiationConfig,
     IntegratorConfig,
@@ -188,7 +189,7 @@ def _auto_gradient(params, y0, *, event, adjoint, dtmax):
     ``event=`` / ``adjoint=`` / ``dtmax=`` are jax_adjoint-only, so their
     presence pins jax_adjoint.
     """
-    differentiating = any(isinstance(v, jax.core.Tracer) for v in (params, y0) if v is not None)
+    differentiating = any(is_traced(v) for v in (params, y0) if v is not None)
     pin_jax = event is not None or adjoint is not None or dtmax is not None
     return "jax_adjoint" if (pin_jax or not differentiating) else "stable_adjoint"
 
@@ -507,7 +508,7 @@ def _validate_solve_args(self, *, events, event, integrator, forward_fast, gradi
                 f"incompatible with the stable discrete adjoint ({STABLE_REVERSE_DIFF}). "
                 "For a reverse-mode gradient use the default solve."
             )
-        if any(isinstance(v, jax.core.Tracer) for v in (params, y0)):
+        if any(is_traced(v) for v in (params, y0)):
             raise ValueError(
                 "forward_fast requires concrete params/y0 -- it is a non-AD "
                 "fast path that is not differentiable and cannot be traced "
@@ -558,7 +559,7 @@ def _run_one_time_guards(self, t0, params, y0):
     (Re-probing at sampled times would close this; deferred as a known
     limitation -- see issue #255.)
     """
-    if not any(isinstance(v, jax.core.Tracer) for v in (params, y0)):
+    if not any(is_traced(v) for v in (params, y0)):
         if not self._flow_affinity_checked:
             self._flow_affinity_checked = True
             self._recycle._resolve_flows(

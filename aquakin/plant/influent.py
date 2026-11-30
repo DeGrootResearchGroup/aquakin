@@ -30,6 +30,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.time_expr import compile_time_expression
+from aquakin.core.tracing import is_traced
 from aquakin.plant.streams import Stream, make_scalars
 from aquakin.utils.units import (
     CELSIUS_SPELLINGS,
@@ -1077,7 +1078,7 @@ def _varies_in_time(series: InfluentSeries) -> bool:
     """Whether the record's flow, concentrations or temperature differ between
     samples. A traced record cannot be inspected, so it counts as varying."""
     arrays = [a for a in (series.Q, series.C, series.T) if a is not None]
-    if any(isinstance(a, jax.core.Tracer) for a in arrays):
+    if any(is_traced(a) for a in arrays):
         return True
     return any(bool(np.any(np.asarray(a) != np.asarray(a)[:1])) for a in arrays)
 
@@ -1109,7 +1110,7 @@ def warn_if_outside_records(
     """
     unit = f" {time_unit}" if time_unit else ""
     for name, series in influents.items():
-        if not isinstance(series, InfluentSeries) or isinstance(series.t, jax.core.Tracer):
+        if not isinstance(series, InfluentSeries) or is_traced(series.t):
             continue
         if not _varies_in_time(series):
             continue

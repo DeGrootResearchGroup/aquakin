@@ -32,6 +32,7 @@ import jax.numpy as jnp
 
 from aquakin.core.hints import did_you_mean
 from aquakin.core.model import CompiledModel
+from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import (
     default_atol,
 )
@@ -1633,13 +1634,13 @@ class Plant:
         # forward solve, the results-level stream reconstruction); under a trace the
         # slices are static-index slices that XLA constant-folds and CSE-dedupes
         # anyway, so recomputing them costs nothing and nothing is cached.
-        if isinstance(params_full, jax.core.Tracer):
+        if is_traced(params_full):
             return self._slice_unit_params(unit_name, params_full)
         cache = self.__dict__.get("_params_unit_cache")
         if cache is None or cache[0] is not params_full:
             # Slicing a concrete array closed over by jit still produces tracers.
             unit_params = self._slice_unit_params(unit_name, params_full)
-            if isinstance(unit_params, jax.core.Tracer):
+            if is_traced(unit_params):
                 return unit_params
             built = {
                 name: unit_params

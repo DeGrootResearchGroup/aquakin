@@ -141,6 +141,27 @@ def test_feedback_dose_solves_and_publishes_signal(feedback_plant):
     assert flow == pytest.approx(10.0, abs=1e-6)
 
 
+def test_dose_flow_series_rebuilds_a_feedback_dose_at_each_saved_state(feedback_plant):
+    """A feedback dose's flow at each saved state is the controller's signal
+    there times the unit's gain: the bus rebuilt by signals_at, not a constant."""
+    from aquakin.plant.dosing import dose_flow_series
+
+    p = feedback_plant
+    sol = p.solve(t_span=(0.0, 2.0), t_eval=jnp.array([0.0, 1.0, 2.0]))
+    params = p.default_parameters()
+    unit = p.units["carbon"]
+    Q = dose_flow_series(p, unit, sol.t_native, sol, params)
+    expected = [
+        float(p.signals_at(ti, sol.state[i], params)["_dose_carbon_dosing_flow"]) * unit.gain
+        for i, ti in enumerate(sol.t_native)
+    ]
+    assert Q.shape == (3,)
+    assert list(Q) == expected
+    # Saturated at the controller's upper bound by t = 2 (see the test above),
+    # and not before the controller has acted at t = 0.
+    assert Q[-1] == pytest.approx(10.0, abs=1e-6) and Q[0] != Q[-1]
+
+
 def test_feedback_dosing_plant_extended_after_a_solve(asm1):
     """A unit added after a solve re-runs the controller set-up, which keeps the
     dosing controller it already derived (not a second one, which would collide
