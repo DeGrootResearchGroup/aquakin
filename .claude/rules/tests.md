@@ -46,6 +46,13 @@ hides the gap from the coverage number.
   before pushing) refuses a removed test, fewer checks in a test, an added
   `skip` / `xfail`, a loosened tolerance or a raised `RECORDED` entry; only the
   owner may approve one, with the `test-weakening-approved` label.
+- **The numbers the shipped models and benchmark plants give are recorded** in
+  `tests/golden/*.json` and compared by `tests/integration/test_golden_numbers.py`.
+  When one fails, find what moved them; rewrite a record
+  (`python scripts/update_golden.py <name>`) only for a change the owner agreed
+  to, never to get green. A new shipped model gets a record in the same change
+  (the test fails on a model without one). The `test integrity` job refuses a
+  changed record until the owner applies `numbers-changed-approved`.
 - **A surviving mutant is a missing assertion.** For the modules in
   `[tool.mutmut]` (`pyproject.toml`), the `mutation` CI job fails when a module
   has more mutants no test kills than `scripts/check_mutants.py` records. Kill

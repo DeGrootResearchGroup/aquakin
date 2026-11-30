@@ -1,0 +1,46 @@
+{
+ "batch_end": {
+  "SALK": 0.00450432865529945,
+  "SI": 30.0,
+  "SN2": 5.325454019348549,
+  "SNH4": 12.06060413571601,
+  "SNOX": 2.9615237296453925e-06,
+  "SO2": 4.02496305907679e-232,
+  "SS": 35.68493755721239,
+  "XA": 99.84739074987687,
+  "XH": 498.9732070843474,
+  "XI": 75.50107148126169,
+  "XS": 160.39818696686316,
+  "XSS": 745.1334378403822,
+  "XSTO": 48.86742658914577
+ },
+ "dCdt": {
+  "SALK": -0.032317469563873394,
+  "SI": 0.0,
+  "SN2": 9.809330845107969,
+  "SNH4": -192.89363537906647,
+  "SNOX": 259.55093851516136,
+  "SO2": -1578.9540629024498,
+  "SS": -1890.8100696957,
+  "XA": 51.73737373737373,
+  "XH": -95.04132231404958,
+  "XI": 21.590082644628104,
+  "XS": -428.57142857142856,
+  "XSS": 835.075960696195,
+  "XSTO": 1965.475873100506
+ },
+ "rates": {
+  "Aerobic_endogenous_respiration_of_XA": 12.0,
+  "Aerobic_endogenous_respiration_of_XH": 90.9090909090909,
+  "Aerobic_growth_of_XH": 0.0,
+  "Aerobic_respiration_of_XSTO": 0.0,
+  "Aerobic_storage_of_XSTO": 2199.41348973607,
+  "Anoxic_endogenous_respiration_of_XA": 0.9090909090909092,
+  "Anoxic_endogenous_respiration_of_XH": 4.132231404958678,
+  "Anoxic_growth_of_XH_denitrification": 0.0,
+  "Anoxic_respiration_of_XSTO": 0.0,
+  "Anoxic_storage_of_XSTO": 119.96800853105837,
+  "Growth_of_autotrophic_nitrifying_organisms": 64.64646464646464,
+  "Hydrolysis": 428.57142857142856
+ }
+}
