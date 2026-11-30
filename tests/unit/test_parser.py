@@ -387,3 +387,15 @@ def test_an_unknown_function_lists_the_known_ones_and_how_to_add_one():
         "A function defined outside aquakin has to be registered with "
         "aquakin.register_rate_function() before the model is loaded."
     ) in message
+
+
+def test_a_parse_error_quotes_the_whole_expression():
+    with pytest.raises(
+        ParseError, match=re.escape("Unexpected token ')' at position 4 in expression 'k * )'")
+    ):
+        parse_rate_expression("k * )")
+    with pytest.raises(
+        ParseError,
+        match=re.escape("Expected ']' at position 6, got the end of the expression in expression 'k * [A'"),
+    ):
+        parse_rate_expression("k * [A")

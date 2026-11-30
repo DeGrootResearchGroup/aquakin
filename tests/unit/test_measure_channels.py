@@ -299,3 +299,24 @@ def test_a_non_affine_content_s_slope_is_a_fine_central_difference():
     assert np.abs(reference).max() > 0  # the content does depend on it
     # The map's own step (1e-3 relative) leaves a truncation error of order 1e-6.
     np.testing.assert_allclose(mm.dW[i], reference, rtol=1e-5, atol=0)
+
+
+def test_channels_with_no_parameter_have_no_slopes(asm1):
+    mm = measure_map(asm1, ("SNH", "COD"))
+    assert mm.params == ()
+    assert mm.dW.shape == (0, asm1.n_species, 2)
+
+
+def test_weights_follow_a_single_composition_parameter(asm1):
+    """``weights_at`` moves the weights with every parameter it is given, one
+    included: TN on biomass follows ``i_XB`` alone when that is all it gets."""
+    from aquakin.plant.measures import weights_at
+
+    tn = measure_map(asm1, ("TN",))
+    assert tn.params[0] == "i_XB"
+    k = asm1.param_index["i_XB"]
+    p = np.asarray(asm1.default_parameters(), float).copy()
+    p[k] = 0.07
+    moved = np.asarray(weights_at(tn.W, np.asarray([k]), tn.theta0[:1], tn.dW[:1], p))
+    assert moved[asm1.species_index["XB_H"], 0] == pytest.approx(0.07, rel=1e-12)
+    assert tn.W[asm1.species_index["XB_H"], 0] == pytest.approx(0.086, rel=1e-12)

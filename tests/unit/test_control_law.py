@@ -6,6 +6,8 @@ check the producer order and the build-time checks; the solves are in
 ``tests/integration/test_expression_controller.py``.
 """
 
+import re
+
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -405,3 +407,30 @@ def test_the_catalogue_gives_the_measured_port_only_with_a_model(settings, input
     built = check_unit("expression_controller", "c", settings)
     assert built["ok"] and built["inputs"] == inputs
     assert unit_kind("expression_controller").ports_for(settings) == (inputs, [])
+
+
+def test_a_law_s_value_is_a_float_and_it_keeps_its_text():
+    law = compile_law("2", {}, what="tank4")
+    value = law(0.0, None, {}, None)
+    assert value.dtype == jnp.float64
+    assert float(value) == 2.0
+    assert law.text == "2"
+    # The clock and a signal are read as given; the law's value is still a float.
+    for text, t, signals, expected in [("t", 2, {}, 2.0), ("s", 0.0, {"s": 3}, 3.0)]:
+        value = compile_law(text, {}, what="tank4")(t, None, signals, None)
+        assert value.dtype == jnp.float64
+        assert float(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "model", "message"),
+    [
+        ("COD + TN", None, "tank4: the law reads COD, TN, but the controller senses no stream."),
+        ("[SNH] + COD", None, "tank4: the law reads [SNH], COD, but the controller senses no stream."),
+        ("TSS", "adm1", "tank4: model 'adm1' has no TSS species (XTSS, XSS)"),
+    ],
+)
+def test_a_law_reading_what_its_controller_cannot_sense_names_both(text, model, message, request):
+    sensed = request.getfixturevalue(model) if model else None
+    with pytest.raises(ControlLawError, match=re.escape(message)):
+        compile_law(text, {}, sensed, what="tank4")

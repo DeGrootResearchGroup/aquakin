@@ -71,11 +71,10 @@ KILLED = {"killed", "timeout", "segfault", "caught by type check"}
 # Pre-existing debt: module -> unkilled mutants. Lower an entry when you kill
 # some; delete it at 0. Never raise one: write the test instead.
 RECORDED: dict[str, int] = {
-    "aquakin.core.lexer": 14,
-    "aquakin.core.precedence": 6,
-    "aquakin.core.time_expr": 14,
-    "aquakin.plant.control_law": 10,
-    "aquakin.plant.measures": 38,
+    "aquakin.core.precedence": 1,
+    "aquakin.core.time_expr": 2,
+    "aquakin.plant.control_law": 5,
+    "aquakin.plant.measures": 36,
 }
 
 
