@@ -368,10 +368,12 @@ def number_findings(old: dict[str, str | None], new: dict[str, str | None]) -> l
     list of Finding
         One per record whose values changed or that was deleted, naming the
         first ``LISTED`` changed values, and one per changed ``GOVERNING``
-        setting. A record added is not a finding.
+        setting. A record, or the module, added is not a finding.
     """
     findings = []
     for path in sorted(old):
+        if old[path] is None:
+            continue
         if path == GOLDEN_MODULE:
             before, after = _settings(old[path]), _settings(new.get(path))
             findings += [
@@ -379,8 +381,6 @@ def number_findings(old: dict[str, str | None], new: dict[str, str | None]) -> l
                 for name in GOVERNING
                 if before.get(name) != after.get(name)
             ]
-            continue
-        if old[path] is None:
             continue
         if new.get(path) is None:
             findings.append(Finding(path, 1, "deletes the record"))

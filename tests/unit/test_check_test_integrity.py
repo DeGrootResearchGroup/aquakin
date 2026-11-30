@@ -251,3 +251,8 @@ def test_the_numbers_label_does_not_approve_a_weakened_test(weakened, cti, monke
     monkeypatch.chdir(weakened.root)
     assert cti.main(["--base", "main", "--head", "branch", "--numbers-approved"]) == 1
     assert "test-weakening-approved" in capsys.readouterr().out
+
+
+def test_records_and_settings_new_on_the_branch_are_not_changes(cti):
+    new = {"tests/golden/m.json": '{"q": {"k": 1.0}}', "tests/golden_numbers.py": GOLDEN_SETTINGS}
+    assert cti.number_findings(dict.fromkeys(new), new) == []
