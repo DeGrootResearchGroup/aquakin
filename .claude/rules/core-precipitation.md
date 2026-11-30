@@ -130,7 +130,7 @@ what lets metal hydroxides (Fe(OH)₃, Al(OH)₃) and hydroxide-bearing minerals
 `fraction` (or an undeclared `species`) is a load-time error.
 
 **Composition with speciation.** `precipitation:` is wired in a `_compile_precipitation`
-stage in `core/model.py` *after* `_compile_speciation`, so when both blocks
+stage in `core/compiler.py` *after* `_compile_speciation`, so when both blocks
 are present the precipitation reads the **charge-balance pH** the speciation
 block produces (the two derived functions compose via `_compose_derived`:
 speciation runs, its pH is broadcast into the conditions, then precipitation
