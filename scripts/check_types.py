@@ -54,7 +54,6 @@ RECORDED: dict[str, int] = {
     "aquakin/core/registry.py": 2,
     "aquakin/core/speciation.py": 14,
     "aquakin/core/vector_kernel.py": 1,
-    "aquakin/integrate/_qmc.py": 3,
     "aquakin/integrate/_solution.py": 9,
     "aquakin/integrate/_solver.py": 8,
     "aquakin/integrate/batch.py": 19,

@@ -51,7 +51,7 @@ def _sobol_sample(lo, hi, d, n_samples, seed):
     """
     from scipy.stats import qmc
 
-    U = qmc.Sobol(d=d, scramble=True, seed=seed).random_base2(_sobol_log2_size(n_samples))
+    U = qmc.Sobol(d=d, scramble=True, rng=seed).random_base2(_sobol_log2_size(n_samples))
     Z = lo[None, :] + (hi - lo)[None, :] * U
     return Z, int(Z.shape[0])
 
@@ -71,7 +71,7 @@ def _sobol_normal_sample(mean, std, d, n_samples, seed):
     """
     from scipy.stats import norm, qmc
 
-    U = qmc.Sobol(d=d, scramble=True, seed=seed).random_base2(_sobol_log2_size(n_samples))
+    U = qmc.Sobol(d=d, scramble=True, rng=seed).random_base2(_sobol_log2_size(n_samples))
     U = np.clip(U, 1e-12, 1.0 - 1e-12)  # avoid +/-inf at the 0/1 endpoints
     mean = np.asarray(mean)
     std = np.asarray(std)
@@ -87,7 +87,7 @@ def _unit_sample(d, n_samples, sampler, seed):
     if sampler == "lhs":
         from scipy.stats import qmc
 
-        U = qmc.LatinHypercube(d=d, seed=seed).random(n=n_samples)
+        U = qmc.LatinHypercube(d=d, rng=seed).random(n=n_samples)
         return np.asarray(U), int(U.shape[0])
     if sampler == "random":
         U = np.random.default_rng(seed).random((n_samples, d))
