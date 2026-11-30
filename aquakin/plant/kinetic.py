@@ -37,6 +37,11 @@ class KineticUnit(ModelTimeScaling):
     from :meth:`_operating_conditions`.
     """
 
+    # Declared, not stored: the consuming unit's own fields.
+    name: str
+    input_ports: list[str]
+    conditions: dict[str, float]
+
     def _init_conditions(self, conditions: Mapping[str, float]) -> None:
         """Check ``conditions`` covers the model and store the rate-call arrays.
 

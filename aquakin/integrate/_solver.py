@@ -19,7 +19,12 @@ import numpy as np
 
 from aquakin.core.model import CompiledModel
 from aquakin.core.tolerance import default_atol
-from aquakin.integrate._config import FORWARD_DIFF, FORWARD_REACTOR_REMEDY, SolverSettings
+from aquakin.integrate._config import (
+    FORWARD_DIFF,
+    FORWARD_REACTOR_REMEDY,
+    SolverAttributes,
+    SolverSettings,
+)
 
 
 def validate_t_eval(t_eval_arr: jnp.ndarray, t0: float, t1: float) -> None:
@@ -389,7 +394,7 @@ def resolve_layered_atol(model, atol, n_compartments):
     )
 
 
-def init_solver_settings(reactor, model, settings: SolverSettings) -> None:
+def init_solver_settings(reactor: SolverAttributes, model, settings: SolverSettings) -> None:
     """Store the solver settings every reactor shares, on ``reactor``.
 
     Resolves the public :class:`SolverSettings` (its ``rtol`` and its

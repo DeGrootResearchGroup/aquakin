@@ -331,7 +331,29 @@ def check_finite_gradient(value, *, what: str, remedy: str) -> None:
         )
 
 
-class GradientCheckMixin:
+class SolverAttributes:
+    """The attributes :func:`~aquakin.integrate._solver.init_solver_settings`
+    stores on a reactor, declared.
+
+    Annotations only: no values, methods or ``__init__``. Every reactor that
+    calls ``init_solver_settings`` inherits this class (through
+    :class:`GradientCheckMixin`, or directly), so a type checker, and a reader,
+    sees what ``self.model`` or ``self.dtmax`` is where the reactor reads it.
+    """
+
+    model: CompiledModel
+    rtol: float
+    integrator: IntegratorConfig
+    diff: DifferentiationConfig
+    adjoint: diffrax.AbstractAdjoint | None
+    dtmax: float | None
+    max_steps: int
+    order: int
+    factormax: float | None
+    solver: diffrax.AbstractSolver | None
+
+
+class GradientCheckMixin(SolverAttributes):
     """Give every reactor a finiteness check for a hand-rolled reverse gradient.
 
     A reverse-mode gradient (``jax.grad``/``jax.jacrev``) taken *directly*
