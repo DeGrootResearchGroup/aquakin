@@ -977,7 +977,13 @@ def _ift_state_jvp(rhs, primals, tangents):
     # (J = dF/dy), giving dy = -J^{-1} (dF/dparams . dparams). The directional
     # parameter derivative dF/dparams . dparams is one forward JVP of the RHS; the
     # input-guess tangent does not enter (the converged root is guess-independent).
-    _, dF = jax.jvp(lambda p: rhs(y_star, p), (params,), (dparams,))
-    J = jax.jacfwd(lambda y: rhs(y, params))(y_star)
+    # J and dF are evaluated at the root as a function of ``params`` (this rule
+    # applied once more), not at the bare ``y_star``, which carries no tangent:
+    # differentiating dy again then includes how the root moves with ``params``,
+    # so second and higher derivatives are right. At first order it is the same
+    # value, ``y`` being ``y_star``.
+    y = _ift_state(rhs, y_star, params)
+    _, dF = jax.jvp(lambda p: rhs(y, p), (params,), (dparams,))
+    J = jax.jacfwd(lambda yy: rhs(yy, params))(y)
     dy = -jnp.linalg.solve(J, dF)
-    return y_star, dy
+    return y, dy
