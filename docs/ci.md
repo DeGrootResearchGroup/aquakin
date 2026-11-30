@@ -89,7 +89,7 @@ nor concentrating it in a few files makes the whole suite fast.
   `scripts/check_mutants.py --modules` fails when a module has more surviving
   mutants than its `RECORDED` entry (a ratchet, which the `test integrity` job
   also refuses to raise), or when a selected module produced no results. A whole run
-  is about 20 minutes on 4 cores. It is required through `fast gate`, which
+  is about 15 minutes on 4 cores. It is required through `fast gate`, which
   needs it; a PR that touches none of those files spends seconds on it.
 - The **`docs`** job (job name **`docs (sphinx)`**, 3.12) runs on **every PR and
   every push**: it installs the `docs` extra (`pip install -e ".[docs]"`, so

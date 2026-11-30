@@ -25,7 +25,7 @@ from __future__ import annotations
 from dataclasses import fields
 from functools import reduce
 
-from aquakin.core.lexer import Token, located
+from aquakin.core.lexer import Token, located, spell
 from aquakin.core.nodes import (
     AddNode,
     ASTNode,
@@ -137,18 +137,11 @@ class _Parser(PrecedenceParser):
     def __init__(self, text: str) -> None:
         super().__init__(text)
 
-    def _eat(self, kind: str) -> Token:
-        tok = self.peek()
-        kinds = (kind,)
-        if tok.kind not in kinds:
-            raise located(
-                ParseError,
-                f"Expected {kinds} at position {tok.pos}, got {tok.kind} ({tok.value!r}) "
-                f"in expression {self.text!r}",
-                tok.pos,
-            )
-        self.i += 1
-        return tok
+    def expected_message(self, kind: str, token: Token) -> str:
+        return (
+            f"Expected {spell(kind)} at position {token.pos}, got {self.describe(token)} "
+            f"in expression {self.text!r}"
+        )
 
     def trailing_message(self, token: Token) -> str:
         return (
@@ -180,20 +173,20 @@ class _Parser(PrecedenceParser):
     def primary(self) -> ASTNode:
         tok = self.peek()
         if tok.kind == "NUMBER":
-            self._eat("NUMBER")
+            self.expect("NUMBER")
             return ConstantNode(float(tok.value))
         if tok.kind == "LPAREN":
-            self._eat("LPAREN")
+            self.expect("LPAREN")
             node = self.expression()
-            self._eat("RPAREN")
+            self.expect("RPAREN")
             return node
         if tok.kind == "LBRACE":
-            self._eat("LBRACE")
-            name_tok = self._eat("IDENT")
-            self._eat("RBRACE")
+            self.expect("LBRACE")
+            name_tok = self.expect("IDENT")
+            self.expect("RBRACE")
             return ConditionNode(name_tok.value)
         if tok.kind == "LBRACK":
-            self._eat("LBRACK")
+            self.expect("LBRACK")
             name_tok = self.peek()
             if name_tok.kind != "IDENT":
                 # A species name must START with an identifier token; its charge
@@ -202,19 +195,19 @@ class _Parser(PrecedenceParser):
                 raise located(
                     ParseError,
                     f"Expected species name after '[' at position {tok.pos}, "
-                    f"got {name_tok.kind} {name_tok.value!r}",
+                    f"got {self.describe(name_tok)}",
                     name_tok.pos,
                 )
             name = self._read_species_name()
-            self._eat("RBRACK")
+            self.expect("RBRACK")
             return SpeciesNode(name)
         if tok.kind == "IDENT":
-            self._eat("IDENT")
+            self.expect("IDENT")
             name = tok.value
             if self.peek().kind == "LPAREN":
-                self._eat("LPAREN")
+                self.expect("LPAREN")
                 args = self.arglist()
-                self._eat("RPAREN")
+                self.expect("RPAREN")
                 return self._make_function_call(name, args, tok.pos)
             return ParamNode(name)
         raise located(
@@ -234,31 +227,31 @@ class _Parser(PrecedenceParser):
         """
         parts: list[str] = []
         # First piece must be an identifier (letters/digits/underscore).
-        ident = self._eat("IDENT")
+        ident = self.expect("IDENT")
         parts.append(ident.value)
         prev_end = ident.pos + len(ident.value)
         # Then any number of adjacent '+', '-', integer, or ident tokens. Every
         # break below leaves a token that is not ']', which the caller's
-        # _eat("RBRACK") refuses, so returning there instead is not observable.
+        # expect("RBRACK") refuses, so returning there instead is not observable.
         while self.peek().kind in ("PLUS", "MINUS", "NUMBER", "IDENT"):
             tok = self.peek()
             if tok.pos != prev_end:
                 # Whitespace separated the previous token from this one — stop.
                 break  # pragma: no mutate - see the loop's comment
             if tok.kind == "PLUS":
-                self._eat("PLUS")
+                self.expect("PLUS")
                 parts.append("+")
             elif tok.kind == "MINUS":
-                self._eat("MINUS")
+                self.expect("MINUS")
                 parts.append("-")
             elif tok.kind == "NUMBER":
                 # Only accept pure-integer numbers as part of a species name.
                 if "." in tok.value or "e" in tok.value.lower():
                     break  # pragma: no mutate - see the loop's comment
-                self._eat("NUMBER")
+                self.expect("NUMBER")
                 parts.append(tok.value)
             elif tok.kind == "IDENT":
-                self._eat("IDENT")
+                self.expect("IDENT")
                 parts.append(tok.value)
             else:  # pragma: no cover - the loop condition admits only the kinds above
                 break  # pragma: no mutate - unreachable, as above

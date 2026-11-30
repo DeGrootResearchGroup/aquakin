@@ -91,12 +91,12 @@ def test_condition_reference_underscore_name():
 
 
 def test_unclosed_condition_brace():
-    with pytest.raises(ParseError, match=re.escape("Expected ('RBRACE',) at position 3")):
+    with pytest.raises(ParseError, match=re.escape("Expected '}' at position 3")):
         parse_rate_expression("{pH")
 
 
 def test_empty_condition_brace():
-    with pytest.raises(ParseError, match=re.escape("Expected ('IDENT',) at position 1")):
+    with pytest.raises(ParseError, match=re.escape("Expected a name at position 1")):
         parse_rate_expression("{}")
 
 
@@ -193,7 +193,7 @@ def test_unexpected_character():
 
 
 def test_unbalanced_parens():
-    with pytest.raises(ParseError, match=re.escape("Expected ('RPAREN',) at position 8, got EOF")):
+    with pytest.raises(ParseError, match=re.escape("Expected ')' at position 8, got the end of the expression")):
         parse_rate_expression("(k * [A]")
 
 
@@ -213,9 +213,9 @@ def test_empty_or_whitespace_expression_is_parse_error(expr):
 @pytest.mark.parametrize(
     ("expr", "message"),
     [
-        ("[]", "Expected species name after '[' at position 0, got RBRACK"),
-        ("[3A]", "Expected species name after '[' at position 0, got NUMBER"),
-        ("[Br -]", "Expected ('RBRACK',) at position 4, got MINUS"),
+        ("[]", "Expected species name after '[' at position 0, got ']'"),
+        ("[3A]", "Expected species name after '[' at position 0, got '3'"),
+        ("[Br -]", "Expected ']' at position 4, got '-'"),
     ],
 )
 def test_malformed_species_bracket_is_parse_error(expr, message):
@@ -230,9 +230,9 @@ def test_malformed_species_bracket_is_parse_error(expr, message):
 @pytest.mark.parametrize(
     ("expr", "message"),
     [
-        ("{3}", "Expected ('IDENT',) at position 1, got NUMBER"),
-        ("{a b}", "Expected ('RBRACE',) at position 3, got IDENT"),
-        ("{1pH}", "Expected ('IDENT',) at position 1, got NUMBER"),
+        ("{3}", "Expected a name at position 1, got '3'"),
+        ("{a b}", "Expected '}' at position 3, got 'b'"),
+        ("{1pH}", "Expected a name at position 1, got '1'"),
     ],
 )
 def test_malformed_condition_brace_is_parse_error(expr, message):
@@ -355,7 +355,7 @@ def test_a_charged_species_name_is_read_whole(text, name):
     ],
 )
 def test_a_species_name_stops_at_whitespace_or_a_non_integer(text, position):
-    with pytest.raises(ParseError, match=rf"Expected \('RBRACK',\) at position {position}") as excinfo:
+    with pytest.raises(ParseError, match=rf"Expected '\]' at position {position}") as excinfo:
         parse_rate_expression(text)
     assert excinfo.value.position == position
 
@@ -367,7 +367,7 @@ def test_a_species_name_stops_at_whitespace_or_a_non_integer(text, position):
         ("k * foo(1)", "Unknown function 'foo'", 4),  # at the function's name
         ("k + monod(1)", "monod\\(\\) takes 2 argument", 4),
         ("k * )", "Unexpected token '\\)' at position 4", 4),
-        ("(k", "Expected \\('RPAREN',\\) at position 2", 2),
+        ("(k", "Expected '\\)' at position 2", 2),
     ],
 )
 def test_a_parse_error_carries_its_position(text, message, position):

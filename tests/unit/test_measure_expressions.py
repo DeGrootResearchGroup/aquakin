@@ -201,6 +201,7 @@ def test_a_measure_is_hashable_like_any_channel():
         ("COD", "COD"),
         ("BOD5 = 0.65*[SS]", "BOD5"),
         ("  spaced   =  [SS] ", "spaced"),
+        ("tight=0.5*[SS]", "tight"),  # no space before '=': the name still ends there
         (Measure("m", {"SS": 1.0}), "m"),
     ],
 )
@@ -220,3 +221,20 @@ def test_only_an_expression_holds_an_equals_sign():
 def test_a_non_string_is_refused_clearly():
     with pytest.raises(TypeError, match="a measure expression is a string"):
         parse_measure(3.0)
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("x = ", "^the expression is empty$"),
+        ("x = [SNH] + COOD", r"'COOD' at position 12 is not one of .*\. Did you mean: COD\?$"),
+        ("x = 2*([SNH] + 3)", "measure 'x' adds the constant 6; a channel is a weighted sum"),
+        # The name ends at the first '='; a second one is not part of any expression.
+        ("x = [SNH] = 2", r"^Unexpected character '=' at position 10$"),
+    ],
+)
+def test_what_an_expression_cannot_be(text, message):
+    """An empty body, an unknown bare name (with the keyword it was probably
+    meant to be), and a constant term, even one scaled inside brackets."""
+    with pytest.raises(MeasureSyntaxError, match=message):
+        parse_measure(text)
