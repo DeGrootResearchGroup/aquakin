@@ -194,3 +194,22 @@ def test_cod_needs_a_cod_species(tmp_path):
     model = _model_file(tmp_path, _TWO_ROUTES.replace('"g_COD/m3"', '"g_N/m3"'))
     with pytest.raises(ValueError, match="has no species that carries COD"):
         aquakin.derived_COD(jnp.ones(4), model)
+
+
+@pytest.mark.parametrize("metric", [aquakin.effluent_averages, aquakin.effluent_quality_index])
+def test_the_explicit_form_names_what_is_missing_and_works_once_given(metric, asm1):
+    """Given a time vector, the effluent metrics name the missing arguments
+    rather than failing inside the integral; passing them, as the message
+    says, gives the value of a constant effluent."""
+    t = jnp.array([0.0, 2.0])
+    C = jnp.stack([asm1.concentrations({"SNH": 4.0, "SNO": 6.0}, base="zero")] * 2)
+    with pytest.raises(TypeError, match=r"need C_traj, Q_traj and model; missing Q_traj, model\."):
+        metric(t, C)
+    Q = jnp.array([500.0, 500.0])
+    value = metric(t, C, Q, asm1)
+    if metric is aquakin.effluent_averages:
+        assert float(value["SNH"]) == pytest.approx(4.0, rel=1e-12)
+        assert float(value["SNO"]) == pytest.approx(6.0, rel=1e-12)
+    else:
+        # EQI of a constant effluent: Q * (B_TKN*TKN + B_NO*SNO) / 1000, with TKN = SNH here.
+        assert float(value) == pytest.approx(500.0 * (30.0 * 4.0 + 10.0 * 6.0) / 1000.0, rel=1e-12)

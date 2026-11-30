@@ -469,10 +469,13 @@ act on the following:
    `[tool.ruff]` config in `pyproject.toml` for the rule set and per-file
    ignores. Not needed for docs/config-only changes that touch no `.py` files.
 
-   **Type check** (a change under `aquakin_ui/`): run `pyright` from the repo
-   root (`pip install -e ".[ui,typecheck]"`). The CI `typecheck (pyright)` job
-   runs it in basic mode over `aquakin_ui` (`[tool.pyright]` in
-   `pyproject.toml`) and it must report 0 errors. Fix a type error where the
+   **Type check**: run `pyright` from the repo root (`pip install -e
+   ".[test,typecheck]"`) for a change under `aquakin_ui/`, and
+   `python scripts/check_types.py` for a change under `aquakin/`. The CI
+   `typecheck (pyright)` job runs both, in basic mode (`[tool.pyright]` in
+   `pyproject.toml`): `aquakin_ui` must report 0 errors, and no file of
+   `aquakin` may report more than its entry in the script's `RECORDED` table
+   (lower the entry when you fix some; never raise it). Fix a type error where the
    value comes from: narrow a value that can be `None` on that path, or correct
    a wrong annotation. A `# type: ignore` needs a reason on the line.
 

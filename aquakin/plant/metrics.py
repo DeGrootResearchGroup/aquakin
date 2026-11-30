@@ -113,11 +113,23 @@ def _effluent_args(stream_or_t, C, Q, model):
     Accepts either a ``StreamSeries`` -- in which case the *second* positional is
     an optional ``model`` override (the stream already carries ``t/C/Q``), so
     ``effluent_quality_index(eff)`` and ``effluent_quality_index(eff, model)``
-    both work -- or the explicit ``(t, C, Q, model)`` form.
+    both work -- or the explicit ``(t, C, Q, model)`` form, which needs all four.
+
+    Raises
+    ------
+    TypeError
+        If ``stream_or_t`` is not a stream and ``C``, ``Q`` or ``model`` is missing.
     """
     if _is_stream(stream_or_t):
         s = stream_or_t
         return s.t, s.C, s.Q, (C if C is not None else s.model)
+    missing = [name for name, v in (("C_traj", C), ("Q_traj", Q), ("model", model)) if v is None]
+    if missing:
+        raise TypeError(
+            f"given times rather than a StreamSeries, the effluent metrics also need "
+            f"C_traj, Q_traj and model; missing {', '.join(missing)}. Pass them, or pass "
+            f"the effluent stream (plant.stream(sol, ...)) alone."
+        )
     return stream_or_t, C, Q, model
 
 
@@ -363,6 +375,12 @@ def effluent_averages(
     -------
     dict[str, float]
         Time-averaged COD, BOD, TSS, TKN, SNH, SNO (g/m³).
+
+    Raises
+    ------
+    TypeError
+        If ``stream_or_t`` is a time vector and ``C_traj``, ``Q_traj`` or
+        ``model`` is missing.
     """
     t, C_traj, Q_traj, model = _effluent_args(stream_or_t, C_traj, Q_traj, model)
     i_XB, i_XP, _ = _composition(model, params)
@@ -411,7 +429,8 @@ def effluent_quality_index(
 
     Units: kg pollutant / day, averaged over the simulation window. Accepts either
     a :class:`~aquakin.plant.streams.StreamSeries` -- ``effluent_quality_index(eff)``
-    -- or the explicit ``(t, C_traj, Q_traj, model)`` form.
+    -- or the explicit ``(t, C_traj, Q_traj, model)`` form, which needs all four
+    (a :class:`TypeError` names the ones missing).
     """
     t, C_traj, Q_traj, model = _effluent_args(stream_or_t, C_traj, Q_traj, model)
     i_XB, i_XP, _ = _composition(model, params)

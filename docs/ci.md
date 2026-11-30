@@ -42,10 +42,15 @@ nor concentrating it in a few files makes the whole suite fast.
   schedule / dispatch refresh, exactly like the fast gate.
 - The **`typecheck`** job (job name **`typecheck (pyright)`**, 3.12) runs
   `pyright` in basic mode over `aquakin_ui/` on **every PR and every push**, with
-  the configuration in `[tool.pyright]` in `pyproject.toml`. It installs the
-  `ui` extra (so trame's types resolve) and the `typecheck` extra, which pins
-  pyright exactly, since a pyright release can add errors: bump it on purpose.
-  `aquakin` itself is not type-checked. Like the lint job it skips the bare
+  the configuration in `[tool.pyright]` in `pyproject.toml`, which must report
+  no errors. It then runs `scripts/check_types.py`, which runs pyright over
+  `aquakin/` and holds each file's errors to its entry in the script's
+  `RECORDED` table: a file may not gain one, and an entry must be lowered when
+  its file improves (the package had about 700 when the check was added). It
+  installs the `test` extra, which includes `ui`, as a development checkout
+  does: what pyright can resolve changes what it reports, so CI and a local run
+  must see the same packages. The `typecheck` extra pins pyright exactly, since
+  a pyright release can add errors: bump it on purpose. Like the lint job it skips the bare
   `labeled` event and the schedule / dispatch refresh. It is not a required
   check until the owner adds it to branch protection.
 - The **`test-integrity`** job (job name **`test integrity`**, 3.12, pull
