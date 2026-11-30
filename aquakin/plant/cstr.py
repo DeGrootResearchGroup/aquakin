@@ -31,6 +31,7 @@ from aquakin.core.gases import (
 from aquakin.core.temperature import T_REF_20C
 from aquakin.plant._constants import check_positive
 from aquakin.plant.coupling import CouplingAware
+from aquakin.plant.flow_setpoint import FlowParameterized, FlowSetpoint, Setpoint
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.streams import Stream, mixed_scalars
 
@@ -417,19 +418,25 @@ class AerationVectors:
     constant beta/pressure folds, alpha and the temperature correction live in
     one place.
 
-    ``kla_vec`` and ``controlled`` hold the **clean-water** kLa (the fixed
-    ``kla``, or the control signal times its gain), each times the gas's
-    transfer ratio; :func:`delivered_kla` turns it into the process kLa by
-    ``alpha`` and the temperature factor, the same way for every mode.
+    The open-loop clean-water kLa is ``kla_shape * kla``: ``kla_shape`` is 1 on
+    the aerated species, each stripped gas's transfer ratio on that gas and 0
+    elsewhere, and ``kla`` is the fixed ``kla`` (``kla_default``) or, inside a
+    plant, the tank's ``kla`` parameter. ``controlled`` holds each
+    signal-driven species' signal and gain instead. :func:`delivered_kla` turns
+    the clean-water kLa into the process kLa by ``alpha`` and the temperature
+    factor, the same way for every mode.
     """
 
-    kla_vec: jnp.ndarray  # (n_species,) fixed open-loop clean-water kLa
+    kla_shape: jnp.ndarray  # (n_species,) open-loop kLa per unit of oxygen kLa
     sat_vec: jnp.ndarray  # (n_species,) saturation (beta/P folded)
     controlled: dict  # species -> (signal_name, gain)
     ref_T: float
     kla_theta: float
     temp_correct: bool
     saturation_model: str = "benson_krause"
+    # The fixed open-loop oxygen kLa (0 when the kLa is signal-driven or the
+    # tank is unaerated, where ``kla_shape`` is all zero).
+    kla_default: float = 0.0
     # Co-stripped gases: species -> kLa_gas / kLa_O2. A closed-loop gas also
     # appears in ``controlled`` with gain * ratio.
     stripped: dict = field(default_factory=dict)
@@ -474,7 +481,8 @@ def build_aeration_vectors(aeration, model, unit_name: str) -> AerationVectors:
     """
     controlled: dict[str, tuple[str, float]] = {}
     stripped: dict[str, float] = {}
-    kla_vec = jnp.zeros((model.n_species,))
+    kla_shape = jnp.zeros((model.n_species,))
+    kla_default = 0.0
     sat_vec = jnp.zeros((model.n_species,))
     o2_mask = None
     ref_T, kla_theta, temp_correct, alpha = T_REF_20C, 1.024, False, 1.0
@@ -493,7 +501,8 @@ def build_aeration_vectors(aeration, model, unit_name: str) -> AerationVectors:
         if aeration.reads_signal:
             controlled[aeration.species] = (aeration.signal_name(unit_name), aeration.gain)
         else:
-            kla_vec = kla_vec.at[idx].set(float(aeration.kla))
+            kla_shape = kla_shape.at[idx].set(1.0)
+            kla_default = float(aeration.kla)
         # Co-stripped gases ride on the oxygen kLa: ratio * (open-loop kla, or
         # the controller signal * gain), corrected with it by delivered_kla.
         listed = aeration.stripped
@@ -509,20 +518,21 @@ def build_aeration_vectors(aeration, model, unit_name: str) -> AerationVectors:
             if aeration.reads_signal:
                 controlled[sp] = (aeration.signal_name(unit_name), aeration.gain * ratio)
             else:
-                kla_vec = kla_vec.at[g].set(float(aeration.kla) * ratio)
+                kla_shape = kla_shape.at[g].set(ratio)
         ref_T = float(aeration.ref_T)
         alpha = float(aeration.alpha)
         kla_theta = float(aeration.kla_theta)
         temp_correct = bool(aeration.temperature_correction)
         saturation_model = aeration.saturation_model
     return AerationVectors(
-        kla_vec,
+        kla_shape,
         sat_vec,
         controlled,
         ref_T,
         kla_theta,
         temp_correct,
         saturation_model,
+        kla_default=kla_default,
         stripped=stripped,
         o2_mask=o2_mask,
         gases=gases,
@@ -549,7 +559,9 @@ def _declared_gases(aeration, model, unit_name: str) -> tuple:
     )
 
 
-def aeration_transfer(av: AerationVectors, C, T_eff, signals, model, conditions=None, params=None):
+def aeration_transfer(
+    av: AerationVectors, C, T_eff, signals, model, conditions=None, params=None, kla=None
+):
     """The per-species mass-transfer term ``kLa * (C_sat - C)`` for state ``C``.
 
     The kLa is the process kLa of :func:`delivered_kla` (the clean-water kLa,
@@ -561,9 +573,10 @@ def aeration_transfer(av: AerationVectors, C, T_eff, signals, model, conditions=
     correction. A gas stripped as one the model declares (``stripped="model"``)
     is driven by ``kLa * (H(T) p - C_volatile)`` at the temperature and pH of
     ``conditions`` (the kinetics' conditions) and ``params``, which it then
-    requires.
+    requires. ``kla`` is the open-loop oxygen kLa (the tank's plant parameter);
+    ``None`` uses the fixed ``kla``.
     """
-    kla_vec = delivered_kla(av, T_eff, signals, model)
+    kla_vec = delivered_kla(av, T_eff, signals, model, kla)
     sat_vec = av.sat_vec
     if av.temp_correct and T_eff is not None:
         c_s = _SATURATION_MODELS[av.saturation_model]
@@ -596,8 +609,8 @@ def _declared_gas_driving(av: AerationVectors, sat_vec, C, model, conditions, pa
     return sat_vec, volatile
 
 
-def clean_water_kla(av: AerationVectors, signals, model):
-    """The per-species clean-water kLa: the fixed ``kla`` vector with each
+def clean_water_kla(av: AerationVectors, signals, model, kla=None):
+    """The per-species clean-water kLa: the open-loop kLa vector with each
     signal-driven species' entry set to its control signal times its gain
     (oxygen at ``gain``, a co-stripped gas at ``gain * ratio``).
 
@@ -612,6 +625,9 @@ def clean_water_kla(av: AerationVectors, signals, model):
         The control-signal bus; needed only when a kLa is signal-driven.
     model : CompiledModel
         The tank's kinetic model.
+    kla : float or jnp.ndarray, optional
+        The open-loop oxygen kLa (the tank's ``kla`` plant parameter). ``None``
+        (default) uses the fixed ``kla`` of the spec.
 
     Returns
     -------
@@ -623,7 +639,7 @@ def clean_water_kla(av: AerationVectors, signals, model):
     ValueError
         If a kLa is signal-driven and ``signals`` is ``None``.
     """
-    kla_vec = av.kla_vec
+    kla_vec = av.kla_shape * (av.kla_default if kla is None else kla)
     if not av.controlled:
         return kla_vec
     if signals is None:
@@ -640,7 +656,7 @@ def clean_water_kla(av: AerationVectors, signals, model):
     return kla_vec
 
 
-def delivered_kla(av: AerationVectors, T_eff, signals, model):
+def delivered_kla(av: AerationVectors, T_eff, signals, model, kla=None):
     """The per-species process kLa the aeration term applies.
 
     The clean-water kLa of :func:`clean_water_kla` (fixed, or the control
@@ -659,19 +675,21 @@ def delivered_kla(av: AerationVectors, T_eff, signals, model):
         The control-signal bus; needed only when a kLa is signal-driven.
     model : CompiledModel
         The tank's kinetic model.
+    kla : float or jnp.ndarray, optional
+        The open-loop oxygen kLa (see :func:`clean_water_kla`).
 
     Returns
     -------
     jnp.ndarray
         Process kLa per species, shape ``(n_species,)`` (1/time).
     """
-    kla_vec = clean_water_kla(av, signals, model) * av.alpha
+    kla_vec = clean_water_kla(av, signals, model, kla) * av.alpha
     if av.temp_correct and T_eff is not None:
         kla_vec = kla_vec * av.kla_theta ** (T_eff - av.ref_T)
     return kla_vec
 
 
-class AerationUnit:
+class AerationUnit(FlowParameterized):
     """Mixin for a plant unit that aerates through an :class:`Aeration` spec.
 
     Translates the ``Aeration`` spec into the per-species RHS vectors once and
@@ -679,6 +697,14 @@ class AerationUnit:
     use, so a CSTR, an IFAS/MBBR tank and an MBR share one definition instead of
     each re-deriving them. A consumer sets ``self.aeration`` / ``self.model`` /
     ``self.name`` and calls :meth:`_setup_aeration` from its ``__post_init__``.
+
+    An open-loop tank's fixed ``kla`` is a plant parameter, ``"<tank>.kla"``
+    (a :class:`~aquakin.plant.flow_setpoint.FlowSetpoint` in the unit's
+    flow-parameter block), so steady states, dynamic solves and calibration are
+    differentiable with respect to it. Every kLa the unit applies or reports is
+    read from ``params`` through :meth:`_kla`; with no parameters it is the
+    spec's ``kla``. A signal-driven kLa (closed loop, ``kla_signal``) is not a
+    parameter.
     """
 
     # Declared, not stored: the consuming unit's own fields.
@@ -692,6 +718,22 @@ class AerationUnit:
         ``self._av``. Call from ``__post_init__`` once ``aeration`` / ``model``
         / ``name`` are set."""
         self._av = build_aeration_vectors(self.aeration, self.model, self.name)
+        self._kla_setpoint: FlowSetpoint | None = None
+        if self.aeration is not None and not self.aeration.reads_signal:
+            self._kla_setpoint = FlowSetpoint(self._av.kla_default, 0)
+
+    def _flow_setpoints(self) -> dict[str, Setpoint]:
+        """The open-loop ``kla`` setpoint (none when the kLa is signal-driven or
+        the tank is unaerated)."""
+        return {} if self._kla_setpoint is None else {"kla": self._kla_setpoint}
+
+    def _kla(self, params):
+        """The open-loop oxygen kLa: the tank's ``kla`` parameter from its slice
+        of ``params``, the spec's ``kla`` when ``params`` is ``None`` or carries no
+        flow block, and ``None`` when the kLa is not open loop."""
+        if self._kla_setpoint is None:
+            return None
+        return self._kla_setpoint.resolve(self._flow_params(params))
 
     def aeration_term(self, C, inputs: dict, params, signals: dict | None):
         """The aeration mass-transfer term ``dC/dt`` the unit's ``rhs`` adds,
@@ -714,7 +756,9 @@ class AerationUnit:
             Shape ``(n_species,)``, per the plant's time unit.
         """
         conditions, T_op = self._operating_conditions(inputs, signals)
-        return aeration_transfer(self._av, C, T_op, signals, self.model, conditions, params)
+        return aeration_transfer(
+            self._av, C, T_op, signals, self.model, conditions, params, self._kla(params)
+        )
 
     @property
     def required_signals(self) -> tuple[str, ...]:
@@ -741,7 +785,7 @@ class AerationUnit:
         return self._av.sat_vec
 
     def kla_vector(
-        self, signals: dict | None = None, *, process_water: bool = False
+        self, signals: dict | None = None, *, process_water: bool = False, params=None
     ) -> jnp.ndarray:
         """Per-species mass-transfer coefficient, shape ``(n_species,)``.
 
@@ -765,6 +809,9 @@ class AerationUnit:
             signal-driven; ``None`` otherwise.
         process_water : bool
             Multiply by ``alpha`` (default ``False``).
+        params : jnp.ndarray, optional
+            The unit's parameter vector, whose flow block holds the open-loop
+            ``kla`` parameter. ``None`` (default) reads the spec's ``kla``.
 
         Returns
         -------
@@ -781,10 +828,10 @@ class AerationUnit:
                 f"'{self.name}' is under closed-loop aeration control, so its kLa "
                 "is the controller signal; pass the signal bus (plant.signals_at)."
             )
-        kla = clean_water_kla(self._av, signals, self.model)
+        kla = clean_water_kla(self._av, signals, self.model, self._kla(params))
         return kla * self._av.alpha if process_water else kla
 
-    def oxygen_kla(self, signals: dict | None = None, *, process_water: bool = False):
+    def oxygen_kla(self, signals: dict | None = None, *, process_water: bool = False, params=None):
         """The tank's oxygen kLa: the entry of :meth:`kla_vector` for the
         aerated species named by ``aeration.species`` (``"SO"`` in ASM1,
         ``"SO2"`` in ASM3-based models), or 0 for an unaerated tank.
@@ -797,6 +844,8 @@ class AerationUnit:
         process_water : bool
             The process-water kLa (times ``alpha``) instead of the clean-water
             one (default ``False``; see :meth:`kla_vector`).
+        params : jnp.ndarray, optional
+            The unit's parameter vector (see :meth:`kla_vector`).
 
         Returns
         -------
@@ -805,7 +854,7 @@ class AerationUnit:
         """
         if self.aeration is None:
             return jnp.asarray(0.0)
-        kla = self.kla_vector(signals, process_water=process_water)
+        kla = self.kla_vector(signals, process_water=process_water, params=params)
         return kla[self.model.species_index[self.aeration.species]]
 
     @property
@@ -815,7 +864,7 @@ class AerationUnit:
         the operating temperature and not only on the control signals."""
         return self._av.temp_correct
 
-    def delivered_oxygen_kla(self, inputs: dict, signals: dict | None):
+    def delivered_oxygen_kla(self, inputs: dict, signals: dict | None, params=None):
         """The tank's oxygen kLa as its aeration term applies it: the
         clean-water kLa times ``alpha`` and, with the temperature correction on,
         ``kla_theta**(T - ref_T)`` at the operating temperature the inputs and
@@ -827,6 +876,8 @@ class AerationUnit:
             The unit's input streams, which set its operating temperature.
         signals : dict or None
             The control-signal bus, needed only when the kLa is signal-driven.
+        params : jnp.ndarray, optional
+            The unit's parameter vector (see :meth:`kla_vector`).
 
         Returns
         -------
@@ -836,7 +887,7 @@ class AerationUnit:
         if self.aeration is None:
             return jnp.asarray(0.0)
         _conditions, T_op = self._operating_conditions(inputs, signals)
-        kla = delivered_kla(self._av, T_op, signals, self.model)
+        kla = delivered_kla(self._av, T_op, signals, self.model, self._kla(params))
         return kla[self.model.species_index[self.aeration.species]]
 
     def oxygen_transfer(
