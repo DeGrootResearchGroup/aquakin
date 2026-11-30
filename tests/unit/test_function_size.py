@@ -48,7 +48,6 @@ RECORDED_LINES = {
     "aquakin/integrate/forward_solve.py::_integrate": 130,
     "aquakin/integrate/profile.py::profile_likelihood": 109,
     "aquakin/integrate/steady.py::arclength_continuation_solve": 111,
-    "aquakin/integrate/steady.py::ptc_forward": 158,
     "aquakin/plant/a2o.py::build_a2o": 144,
     "aquakin/plant/bsm/bsm1.py::build_bsm1": 171,
     "aquakin/plant/bsm/evaluation.py::evaluate_bsm2": 112,
