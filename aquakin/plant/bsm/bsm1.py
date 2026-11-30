@@ -82,6 +82,105 @@ def _settler_tss_factors(model, settling, tss, derived: bool) -> dict[str, float
     return {sp: (ASM1_TSS_FACTOR if sp in tss else 0.0) for sp in settling}
 
 
+def _bsm1_solids(model, settling_species, tss_species) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The clarifier's settling and TSS species: those given, else the ASM1 sets
+    for ASM1 and otherwise derived from ``model``. Raises ``ValueError`` if a TSS
+    species does not settle."""
+    derived_settling, derived_tss = solids_species(model)
+    settling = tuple(settling_species) if settling_species is not None else derived_settling
+    tss = tuple(tss_species) if tss_species is not None else derived_tss
+    not_settling = set(tss) - set(settling)
+    if not_settling:
+        raise ValueError(
+            f"build_bsm1 tss_species {sorted(not_settling)} are not settling species; "
+            "every TSS species must also be in settling_species."
+        )
+    return settling, tss
+
+
+def _add_bsm1_tanks(plant: Plant, model, conditions, aeration) -> None:
+    """Add the five CSTRs ``tank1`` .. ``tank5``, aerated at the reference
+    open-loop kLa unless ``aeration`` overrides a tank."""
+    for i in range(5):
+        name = f"tank{i + 1}"
+        if aeration is not None and name in aeration:
+            tank_aeration = aeration[name]
+        elif BSM1_KLA[i] > 0:
+            tank_aeration = Aeration(kla=BSM1_KLA[i], do_sat=BSM1_DO_SATURATION)
+        else:
+            tank_aeration = None
+        plant.add_unit(
+            CSTRUnit(
+                name=name,
+                model=model,
+                volume=BSM1_TANK_VOLUMES[i],
+                input_port_names=["inlet"],
+                conditions=conditions,
+                aeration=tank_aeration,
+            )
+        )
+
+
+def _wire_bsm1(plant: Plant, model, Qr: float) -> None:
+    """Add the underflow splitter (RAS ``Qr`` + wastage), connect the BSM1
+    flowsheet and set its endpoints and named streams."""
+    # ----- Underflow splitter (RAS + wastage) -----
+    # The clarifier underflow (Qr + Qw) splits into the fixed RAS pump flow Qr
+    # back to tank 1 and the remainder (wastage Qw), which leaves the plant.
+    plant.add_unit(
+        SetpointSplitter(
+            name="underflow_split",
+            model=model,
+            output_port_flows={"ras": Qr},
+            remainder_port="waste",
+        )
+    )
+
+    # ----- Wire feed-forward edges -----
+    # Influent and recycles will be added by caller via add_influent;
+    # the wiring below assumes:
+    #   inlet_mix:fresh  <- influent named "feed" (added by caller)
+    #   tank1:inlet      <- inlet_mix:out
+    #   tank2:inlet      <- tank1:out
+    #   ...
+    #   tank5_split:in   <- tank5:out
+    #   clarifier:inlet  <- tank5_split:to_clarifier
+    #   underflow_split:in <- clarifier:underflow
+    # Recycles seeded with zero-flow streams:
+    #   inlet_mix:internal_recycle <- tank5_split:internal_recycle
+    #   inlet_mix:ras              <- underflow_split:ras
+    # Note: clarifier.overflow is the effluent (not routed onward).
+
+    # Reactor cascade: bare endpoints use each unit's sole in/out port.
+    plant.connect("inlet_mix", "tank1")
+    plant.connect("tank1", "tank2")
+    plant.connect("tank2", "tank3")
+    plant.connect("tank3", "tank4")
+    plant.connect("tank4", "tank5")
+    plant.connect("tank5", "tank5_split")
+    plant.connect("tank5_split.to_clarifier", "clarifier")
+    plant.connect("clarifier.underflow", "underflow_split")
+    # Recycles (source evaluated after destination): auto-seeded with a
+    # zero-flow stream, so no initial_value is needed.
+    plant.connect("tank5_split.internal_recycle", "inlet_mix.internal_recycle")
+    plant.connect("underflow_split.ras", "inlet_mix.ras")
+
+    # Canonical entry / exit endpoints, so callers wire the influent with
+    # ``plant.add_influent("feed", series)`` and read the effluent off
+    # ``plant.effluent_endpoint`` instead of hard-coding a port.
+    plant.influent_endpoint = "inlet_mix.fresh"
+    plant.effluent_endpoint = "clarifier.overflow"
+
+    # Semantic stream shortcuts (plant.stream(sol, "effluent"), plant.list_streams())
+    # so the engineer reads by role rather than the internal "unit.port".
+    register_recycle_streams(
+        plant,
+        internal_recycle="tank5_split.internal_recycle",
+        ras="underflow_split.ras",
+        wastage="underflow_split.waste",
+    )
+
+
 def build_bsm1(
     model: CompiledModel | None = None,
     *,
@@ -199,16 +298,7 @@ def build_bsm1(
     if conditions is None:
         conditions = reactor_conditions(model)
 
-    # Clarifier solids: the ASM1 sets for ASM1, else derived from the model.
-    derived_settling, derived_tss = solids_species(model)
-    settling = tuple(settling_species) if settling_species is not None else derived_settling
-    tss = tuple(tss_species) if tss_species is not None else derived_tss
-    not_settling = set(tss) - set(settling)
-    if not_settling:
-        raise ValueError(
-            f"build_bsm1 tss_species {sorted(not_settling)} are not settling species; "
-            "every TSS species must also be in settling_species."
-        )
+    settling, tss = _bsm1_solids(model, settling_species, tss_species)
     unknown_tanks = set(aeration or {}) - {f"tank{i + 1}" for i in range(5)}
     if unknown_tanks:
         raise ValueError(
@@ -228,25 +318,7 @@ def build_bsm1(
         )
     )
 
-    # ----- 5 CSTR tanks -----
-    for i in range(5):
-        name = f"tank{i + 1}"
-        if aeration is not None and name in aeration:
-            tank_aeration = aeration[name]
-        elif BSM1_KLA[i] > 0:
-            tank_aeration = Aeration(kla=BSM1_KLA[i], do_sat=BSM1_DO_SATURATION)
-        else:
-            tank_aeration = None
-        plant.add_unit(
-            CSTRUnit(
-                name=name,
-                model=model,
-                volume=BSM1_TANK_VOLUMES[i],
-                input_port_names=["inlet"],
-                conditions=conditions,
-                aeration=tank_aeration,
-            )
-        )
+    _add_bsm1_tanks(plant, model, conditions, aeration)
 
     # Controlled recycle-pump flows (BSM convention: constant volumetric setpoints
     # off the design flow ``Q_avg``, not fractions of throughput -- see
@@ -303,60 +375,5 @@ def build_bsm1(
         ideal_kwargs=dict(particulate_species=list(settling)),
     )
 
-    # ----- Underflow splitter (RAS + wastage) -----
-    # The clarifier underflow (Qr + Qw) splits into the fixed RAS pump flow Qr
-    # back to tank 1 and the remainder (wastage Qw), which leaves the plant.
-    plant.add_unit(
-        SetpointSplitter(
-            name="underflow_split",
-            model=model,
-            output_port_flows={"ras": Qr},
-            remainder_port="waste",
-        )
-    )
-
-    # ----- Wire feed-forward edges -----
-    # Influent and recycles will be added by caller via add_influent;
-    # the wiring below assumes:
-    #   inlet_mix:fresh  <- influent named "feed" (added by caller)
-    #   tank1:inlet      <- inlet_mix:out
-    #   tank2:inlet      <- tank1:out
-    #   ...
-    #   tank5_split:in   <- tank5:out
-    #   clarifier:inlet  <- tank5_split:to_clarifier
-    #   underflow_split:in <- clarifier:underflow
-    # Recycles seeded with zero-flow streams:
-    #   inlet_mix:internal_recycle <- tank5_split:internal_recycle
-    #   inlet_mix:ras              <- underflow_split:ras
-    # Note: clarifier.overflow is the effluent (not routed onward).
-
-    # Reactor cascade: bare endpoints use each unit's sole in/out port.
-    plant.connect("inlet_mix", "tank1")
-    plant.connect("tank1", "tank2")
-    plant.connect("tank2", "tank3")
-    plant.connect("tank3", "tank4")
-    plant.connect("tank4", "tank5")
-    plant.connect("tank5", "tank5_split")
-    plant.connect("tank5_split.to_clarifier", "clarifier")
-    plant.connect("clarifier.underflow", "underflow_split")
-    # Recycles (source evaluated after destination): auto-seeded with a
-    # zero-flow stream, so no initial_value is needed.
-    plant.connect("tank5_split.internal_recycle", "inlet_mix.internal_recycle")
-    plant.connect("underflow_split.ras", "inlet_mix.ras")
-
-    # Canonical entry / exit endpoints, so callers wire the influent with
-    # ``plant.add_influent("feed", series)`` and read the effluent off
-    # ``plant.effluent_endpoint`` instead of hard-coding a port.
-    plant.influent_endpoint = "inlet_mix.fresh"
-    plant.effluent_endpoint = "clarifier.overflow"
-
-    # Semantic stream shortcuts (plant.stream(sol, "effluent"), plant.list_streams())
-    # so the engineer reads by role rather than the internal "unit.port".
-    register_recycle_streams(
-        plant,
-        internal_recycle="tank5_split.internal_recycle",
-        ras="underflow_split.ras",
-        wastage="underflow_split.waste",
-    )
-
+    _wire_bsm1(plant, model, Qr)
     return plant
