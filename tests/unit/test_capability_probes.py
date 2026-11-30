@@ -30,7 +30,7 @@ ROOT = Path(__file__).parents[2]
 # probes. Lower an entry when you fix some; delete it at 0. Never raise one.
 RECORDED = {
     "aquakin/core/gases.py": 1,
-    "aquakin/core/model.py": 12,
+    "aquakin/core/model.py": 11,
     "aquakin/core/registry.py": 1,
     "aquakin/core/stoich_resolve.py": 1,
     "aquakin/integrate/_cache.py": 3,

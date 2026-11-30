@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TYPE_CHECKING, Any
 
 import jax.numpy as jnp
 import numpy as np
@@ -12,6 +12,7 @@ import numpy as np
 from aquakin.core.context import CompileContext, resolve_param_key
 from aquakin.core.gases import ModelGases, compile_gases
 from aquakin.core.hints import did_you_mean
+from aquakin.core.model_fields import ReactionFields, metadata_fields
 from aquakin.core.nodes import (
     ASTNode,
     ConditionNode,
@@ -26,7 +27,6 @@ from aquakin.core.parser import parse_rate_expression
 from aquakin.core.stoich_resolve import resolve_auto_coefficients
 from aquakin.core.temperature import arrhenius_factor
 from aquakin.core.tolerance import default_atol
-from aquakin.core.units import prettify_units
 
 # Used to detect references-to-other-expressions during AST inspection.
 _LEAF_TYPES = (ConstantNode, SpeciesNode, ConditionNode, ParamNode)
@@ -1520,35 +1520,9 @@ def _compile_reaction(rxn, species_index, param_index, condition_fields, express
     return static_coeffs, dynamic_entries, ast.compile(ctx), ast
 
 
-class _ReactionFields(TypedDict):
-    """The :class:`CompiledModel` fields :func:`_reaction_fields` returns."""
-
-    stoich_matrix: jnp.ndarray
-    reaction_names: list[str]
-    rate_callables: list[RateCallable]
-    rate_asts: list[ASTNode]
-    stoich_dynamic: list[tuple[int, int, Callable]]
-    _stoich_dynamic_rows: jnp.ndarray | None
-    _stoich_dynamic_cols: jnp.ndarray | None
-
-
-class _MetadataFields(TypedDict):
-    """The :class:`CompiledModel` fields :func:`_metadata_fields` returns."""
-
-    name: str
-    description: str
-    references: list[str]
-    species_units: dict[str, str]
-    species_descriptions: dict[str, str]
-    conditions_required: list[str]
-    _condition_defaults: dict[str, float]
-    condition_units: dict[str, str]
-    units_acknowledged: dict[str, str]
-
-
 def _reaction_fields(
     spec, species_index, param_index, condition_fields, expression_asts
-) -> _ReactionFields:
+) -> ReactionFields:
     """Compile each reaction's stoichiometry and rate: the ``CompiledModel``
     fields for the stoichiometry matrix (and its parameter-dependent entries),
     the reaction names and the rate callables and ASTs."""
@@ -1579,7 +1553,7 @@ def _reaction_fields(
         dyn_rows = None
         dyn_cols = None
 
-    return _ReactionFields(
+    return ReactionFields(
         stoich_matrix=stoich,
         reaction_names=reaction_names,
         rate_callables=rate_callables,
@@ -1587,30 +1561,6 @@ def _reaction_fields(
         stoich_dynamic=stoich_dynamic,
         _stoich_dynamic_rows=dyn_rows,
         _stoich_dynamic_cols=dyn_cols,
-    )
-
-
-def _metadata_fields(spec) -> _MetadataFields:
-    """The ``CompiledModel`` fields that describe the model rather than compute
-    with it: its name and references, the species' units and descriptions, and
-    the declared conditions with their defaults and units."""
-    return _MetadataFields(
-        name=spec.model.name,
-        description=spec.model.description or "",
-        references=list(spec.model.references or []),
-        # Units are prettified for display (plain-ASCII ``m3`` -> ``m³``); the YAML
-        # keeps the easy-to-type ASCII form.
-        species_units={s.name: prettify_units(s.units) for s in spec.species},
-        species_descriptions={s.name: s.description for s in spec.species},
-        # The declared conditions; reactors validate runtime SpatialConditions
-        # against this list.
-        conditions_required=[c.name for c in spec.conditions],
-        _condition_defaults={c.name: float(c.default) for c in spec.conditions},
-        # Advisory units per condition field (blank when undeclared), for check_units.
-        condition_units={c.name: getattr(c, "units", "") or "" for c in spec.conditions},
-        units_acknowledged={
-            r.name: r.units_acknowledged for r in spec.reactions if r.units_acknowledged
-        },
     )
 
 
@@ -1693,7 +1643,7 @@ def compile_model(spec: Any) -> CompiledModel:
     default_concentrations = jnp.asarray([float(s.default_concentration) for s in spec.species])
     default_parameters = jnp.asarray(parameter_defaults)
 
-    metadata = _metadata_fields(spec)
+    metadata = metadata_fields(spec)
     gases = compile_gases(spec, species_index, condition_fields)
 
     return CompiledModel(

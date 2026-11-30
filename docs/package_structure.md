@@ -18,6 +18,8 @@ aquakin/
 │   │   │                            #   scalar stack, smaller jaxpr -> faster compile)
 │   │   ├── model.py               # CompiledModel dataclass + compile()
 │   │   │                            #   (runtime hot path: rates / dCdt / stoich)
+│   │   ├── model_fields.py          # the TypedDict field groups compile_model unpacks
+│   │   │                            #   into CompiledModel, and its metadata group
 │   │   ├── introspect.py            # model summary / to_latex / unit + conservation
 │   │   │                            #   audits (advisory surface, delegated from
 │   │   │                            #   CompiledModel; lazy utils imports)
