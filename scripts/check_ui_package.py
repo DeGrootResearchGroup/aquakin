@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 #: The files the editor needs at run time, as globs under the repository.
-REQUIRED = ("aquakin_ui/widget/serve/*", "aquakin_ui/icons/*.svg")
+REQUIRED = ("aquakin_ui/widget/serve/*", "aquakin_ui/icons/*.svg", "aquakin_ui/icons/app/*")
 #: The bundle's two files, named here so an empty ``serve/`` cannot pass.
 BUNDLE = ("aquakin-flowsheet.umd.js", "aquakin-flowsheet.css")
 
