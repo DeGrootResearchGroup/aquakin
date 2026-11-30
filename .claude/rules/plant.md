@@ -227,8 +227,13 @@ corrects oxygen only; `required_signals` must de-duplicate. **`rhs` and
   (oxygen is `SO` in ASM1, `SO2` in ASM3-based models).
 - **The stored and reported kLa is the clean-water kLa** (fixed `kla`, or signal
   times gain, via `cstr.clean_water_kla`); only `cstr.delivered_kla` applies
-  `alpha` and `kla_theta`, in every mode. Never fold `alpha` into `kla_vec` or
+  `alpha` and `kla_theta`, in every mode. Never fold `alpha` into `kla_shape` or
   a gain. Blower / air-flow / mixing read clean-water kLa; BSM `AE`, delivered.
+- **An open-loop `kla` is a plant parameter (`"<tank>.kla"`)**: `AerationUnit`
+  is `FlowParameterized` and resolves it with `_kla(params)`. Every reader that
+  can run after a solve (`kla_vector`, `oxygen_kla`, `delivered_oxygen_kla`)
+  takes the unit's `params`, and a caller with a parameter vector must pass it,
+  or the report uses the spec's `kla` while the solve used the parameter.
 - In a closed-loop plant whose only effluent is a sensed tank, the DO sensor
   tap consumes `tank.out`, so it is not a dangling output: pass it to
   `plant.mass_balance` as `effluent_ports`.
