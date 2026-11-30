@@ -178,3 +178,28 @@ def test_a_refused_power_carries_its_position():
 )
 def test_spell_arity(name, arities, spelled):
     assert spell_arity(name, arities) == spelled
+
+
+class _Located(_Sexpr):
+    """Records which operator token each arithmetic hook was handed."""
+
+    def add(self, left, right, token):
+        return f"(+@{token.pos} {left} {right})"
+
+    def subtract(self, left, right, token):
+        return f"(-@{token.pos} {left} {right})"
+
+    def negate(self, operand, token):
+        return f"(neg@{token.pos} {operand})"
+
+
+def test_each_hook_is_handed_its_operator_token():
+    """A language reports a refused operation at its operator (as measures do
+    for a product of two measured quantities), so the hook must get that token."""
+    assert _Located("a + b - -c").parse() == "(-@6 (+@2 a b) (neg@8 c))"
+
+
+def test_a_trailing_token_error_carries_its_position():
+    with pytest.raises(ValueError, match="unexpected 'b' at position 2") as excinfo:
+        read("a b")
+    assert excinfo.value.position == 2
