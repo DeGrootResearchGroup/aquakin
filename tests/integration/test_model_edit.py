@@ -59,7 +59,7 @@ def bsm1_project(tmp_path):
 @pytest.mark.parametrize(
     "text, position, message",
     [
-        ("k * [A", 6, "Expected \\('RBRACK',\\) at position 6"),
+        ("k * [A", 6, "Expected '\\]' at position 6"),
         ("k * * 2", 4, "Unexpected token '\\*' at position 4"),
         ("k $ 2", 2, "Unexpected character '\\$' at position 2"),
         ("k + 1..2", 4, "'1..2' at position 4 is not a number"),
@@ -240,7 +240,7 @@ def test_valid_edits_pass():
     "edits, field, message, position",
     [
         ({"reactions": {"decay_heterotrophs": {"rate": "bH * ([XB_H]"}}},
-         "reactions.decay_heterotrophs.rate", "Expected \\('RPAREN',\\)", 12),
+         "reactions.decay_heterotrophs.rate", "Expected '\\)'", 12),
         ({"reactions": {"decay_heterotrophs": {"rate": "bH2 * [XB_H]"}}},
          "reactions.decay_heterotrophs.rate", "'bH2' is not a parameter .* Did you mean: bH", 0),
         ({"reactions": {"decay_heterotrophs": {"stoichiometry": {"XP": "[XP]"}}}},

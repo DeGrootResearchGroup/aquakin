@@ -15,14 +15,18 @@ tables under ``tests/unit/``:
   ``skipped``) may not exceed its entry in ``RECORDED``, and an entry must be
   lowered when the module improves;
 - a ``timeout`` counts as killed (the change made the code loop), as does a
-  ``segfault`` or a ``caught by type check``;
+  ``segfault`` or a ``caught by type check``; but a module where more than
+  ``TIMEOUT_SHARE`` of the mutants timed out is an error. A worker that hangs
+  (one forked after JAX started, which ``[tool.mutmut]`` exists to prevent) is
+  stopped by the wall-clock limit and reported as a timeout, so a flood of
+  timeouts means hung workers counted as kills, not mutants that looped;
 - a mutant still ``not checked`` means the run did not finish, which is an error.
 
 Kill a survivor with a test that checks the behaviour it changed. A mutant no
 test could kill (an equivalent change, such as a different but unused default)
 is marked in the source with ``# pragma: no mutate`` and the reason after it.
 
-A whole run takes about 20 minutes on 4 cores, so a pull request mutates only
+A whole run takes about 15 minutes on 4 cores, so a pull request mutates only
 what it can have changed: ``--select BASE`` names the configured modules whose
 source, or a package module they import, the branch changed since its merge base
 with ``BASE``, or all of them when it changed anything in ``ALWAYS`` (the
@@ -67,7 +71,11 @@ KILLED = {"killed", "timeout", "segfault", "caught by type check"}
 # Pre-existing debt: module -> unkilled mutants. Lower an entry when you kill
 # some; delete it at 0. Never raise one: write the test instead.
 RECORDED: dict[str, int] = {
-    "aquakin.plant.measures": 66,
+    "aquakin.core.lexer": 14,
+    "aquakin.core.precedence": 6,
+    "aquakin.core.time_expr": 14,
+    "aquakin.plant.control_law": 10,
+    "aquakin.plant.measures": 38,
 }
 
 
@@ -199,6 +207,20 @@ def unkilled_counts(by_module: dict[str, Counter]) -> dict[str, int]:
     return {m: n for m, n in counts.items() if n}
 
 
+#: The share of a module's mutants that may time out before the run is
+#: refused as hung workers rather than looping mutants. A healthy run times out
+#: on about 2% (an index that stops advancing); the run that hung timed out on
+#: about half.
+TIMEOUT_SHARE = 0.15
+
+
+def hung_modules(by_module: dict[str, Counter], share: float = TIMEOUT_SHARE) -> list[str]:
+    """The modules where more than ``share`` of the mutants timed out, sorted."""
+    return sorted(
+        m for m, c in by_module.items() if c["timeout"] > share * sum(c.values())
+    )
+
+
 def unfinished(by_module: dict[str, Counter]) -> list[str]:
     """The modules with a mutant whose status is neither killed nor unkilled."""
     known = UNKILLED | KILLED
@@ -227,7 +249,7 @@ def summary(by_module: dict[str, Counter]) -> str:
         total = sum(c.values())
         killed = sum(c[s] for s in KILLED)
         unkilled = sum(c[s] for s in UNKILLED)
-        row = f"{module}: {total} mutants, {killed} killed, {unkilled} unkilled"
+        row = f"{module}: {total} mutants, {killed} killed ({c['timeout']} timed out), {unkilled} unkilled"
         unchecked = total - killed - unkilled
         rows.append(row + (f", {unchecked} not checked" if unchecked else ""))
     return "\n".join(rows)
@@ -271,6 +293,11 @@ def main(argv: list[str] | None = None) -> int:
     problems += [
         f"{m} has mutants that were not checked: the run did not finish."
         for m in unfinished(by_module)
+    ]
+    problems += [
+        f"{m}: more than {TIMEOUT_SHARE:.0%} of its mutants timed out, which is workers "
+        "hanging, not mutants looping; see process_isolation in [tool.mutmut]."
+        for m in hung_modules(by_module)
     ]
     recorded = RECORDED if args.modules is None else {m: n for m, n in RECORDED.items() if m in args.modules}
     problems += mutant_problems(unkilled_counts(by_module), recorded)
