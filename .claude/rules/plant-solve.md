@@ -107,6 +107,13 @@ docstrings of `aquakin/plant/colored.py`, `aquakin/plant/solve_cache.py` and
   other branch as the operating point. Keep this check when changing the step
   control or the corrector.
 
+## The steady state's IFT rule
+
+- **`_ift_state`'s JVP evaluates `J` and `dF` at `_ift_state(rhs, y_star, params)`,
+  never at the bare `y_star`**, which carries no tangent: otherwise a derivative
+  of the derivative drops how the root moves with `params`, and second
+  derivatives through a steady state come out wrong with no error.
+
 ## Recycle resolution
 
 - **Recycle resolution lives in `RecycleResolver`** (`plant._recycle`), with

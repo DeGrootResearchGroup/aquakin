@@ -66,6 +66,63 @@ def test_ptc_ift_gradient_matches_analytic():
     np.testing.assert_allclose(np.asarray(J), np.diag(np.asarray(1.0 / k)), atol=1e-6)
 
 
+def test_ptc_ift_second_derivatives_match_analytic():
+    # dy/dt = p - k*y^2 has y* = sqrt(p/k), whose second derivatives depend on
+    # the state, so they test that the IFT rule differentiates through y*
+    # itself and not only through the explicit parameter dependence (a linear
+    # root, as above, has zero second derivatives and cannot tell). Checked in
+    # both nestings: forward-over-reverse (jax.hessian) and reverse-over-reverse.
+    def rhs(y, theta):
+        p, k = theta
+        return p - k * y**2
+
+    def y_star(theta):
+        return solve_steady_state(rhs, theta, jnp.ones(1), tol=1e-12).state[0]
+
+    p, k = 2.0, 0.5
+    theta = jnp.array([p, k])
+    y = np.sqrt(p / k)
+    exact = np.array([
+        [-y / (4 * p**2), -y / (4 * p * k)],
+        [-y / (4 * p * k), 3 * y / (4 * k**2)],
+    ])
+    np.testing.assert_allclose(np.asarray(jax.hessian(y_star)(theta)), exact, rtol=1e-8)
+    np.testing.assert_allclose(
+        np.asarray(jax.jacrev(jax.grad(y_star))(theta)), exact, rtol=1e-8
+    )
+
+
+def test_plant_steady_state_second_derivatives_match_closed_form(make_cstr_plant):
+    # The one-tank plant fed A = 1 at dilution d = Q/V has the steady state
+    # A = d / (d + k). Its second derivatives in the rate constant k (a kinetic
+    # parameter) and in the feed flow Q (a design input) need the state's own
+    # dependence on the parameter, which a gradient of the gradient through
+    # Plant.steady_state must carry. The root is converged well below the
+    # 1e-6 tolerance, since a second derivative amplifies its error.
+    plant = make_cstr_plant()
+    base = plant.default_parameters()
+    ik = plant.parameter_index("simple_decay.A_to_B.k")
+    k = float(base[ik])
+    V = 100.0
+
+    def a_of_k(kk):
+        return plant.steady_state(base.at[ik].set(kk), tol=1e-13).state[0]
+
+    def a_of_q(q):
+        design = {"influent": {"feed": {"Q": q, "C": jnp.asarray([1.0, 0.0])}}}
+        return plant.steady_state(design=design, tol=1e-13).state[0]
+
+    d = 10.0 / V
+    assert float(jax.grad(jax.grad(a_of_k))(k)) == pytest.approx(
+        2 * d / (d + k) ** 3, rel=1e-6
+    )
+    # A(Q) = Q / (Q + k V), so d2A/dQ2 = -2 k V / (Q + k V)^3.
+    q = 10.0
+    assert float(jax.grad(jax.grad(a_of_q))(q)) == pytest.approx(
+        -2 * k * V / (q + k * V) ** 3, rel=1e-6
+    )
+
+
 def test_ptc_reports_non_convergence():
     # A one-iteration budget cannot converge; the flag says so (and the eager
     # diagnostics are concrete).
