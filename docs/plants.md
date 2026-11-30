@@ -458,6 +458,12 @@ applies, because its 1.8 kg O₂/kWh is a field efficiency. An `AerationSystem`'
 air flow and blower energy, and the mixing energy, are computed on the
 clean-water kLa, because that is what the blowers produce: a fouled tank needs
 more of it for the same oxygen.
+
+An open-loop tank's `kla` is also a plant parameter, `"<tank>.kla"` (`"tank3.kla"`
+in BSM1 and BSM2), whose default is the value given to `Aeration`. Sensitivities,
+calibration and design treat it like any kinetic parameter or pump flow. A kLa
+set by a DO controller or by `kla_signal` is not a parameter.
+
 `AerationSystem` adds the diffusers and blower behind it (submergence depth,
 standard oxygen-transfer efficiency SOTE, fouling, blower efficiency) and turns
 a kLa into an air flow and a blower power:

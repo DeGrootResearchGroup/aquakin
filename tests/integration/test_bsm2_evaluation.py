@@ -92,6 +92,24 @@ def test_aeration_energy_matches_fixed_kla(evaluated):
     assert ev.aeration_energy == pytest.approx(expected, rel=1e-6)
 
 
+def test_aeration_energy_reads_the_kla_parameters(evaluated):
+    """The aeration energy is computed on the ``"<tank>.kla"`` parameters it is
+    given, not the builder's fixed kLa: doubling ``tank4.kla`` adds
+    ``S_sat / 1800 * V_4 * kLa_4``."""
+    from aquakin.plant.bsm.bsm2 import (
+        BSM2_DO_SATURATION,
+        BSM2_KLA,
+        BSM2_TANK_VOLUMES,
+    )
+
+    plant, sol, params, ev = evaluated
+    full = plant._coerce_params(params)
+    doubled = full.at[plant.parameter_index("tank4.kla")].set(2.0 * BSM2_KLA[3])
+    ev2 = evaluate_bsm2(plant, sol, doubled)
+    added = BSM2_DO_SATURATION / 1800.0 * BSM2_TANK_VOLUMES[3] * BSM2_KLA[3]
+    assert ev2.aeration_energy == pytest.approx(ev.aeration_energy + added, rel=1e-6)
+
+
 def test_mixing_energy_counts_anoxic_reactors_and_digester(evaluated):
     """Open-loop: only the anoxic reactors (kLa=0) and the always-mixed digester
     contribute; ``ME = 24 * 0.005 * (V_anoxic + V_digester)``."""

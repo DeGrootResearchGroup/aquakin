@@ -172,7 +172,7 @@ def test_no_fouling_by_default(asm1):
 def test_open_loop_aeration(asm1):
     mbr = _mbr(asm1, aeration=Aeration(kla=180.0))
     assert mbr.required_signals == ()
-    assert float(mbr._av.kla_vec[asm1.species_index["SO"]]) == 180.0
+    assert float(mbr.oxygen_kla()) == 180.0
 
 
 def test_do_control_auto_wires_a_controller(asm1):

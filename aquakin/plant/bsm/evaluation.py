@@ -292,16 +292,25 @@ def _kla_history(plant, solution, params, tanks, *, process_water=False) -> jnp.
     read on the oxygen species its own ``Aeration`` names (so a model calling
     oxygen ``SO2`` works as well as ASM1's ``SO``): 0 for an anoxic tank, the
     control signal times the tank's gain under DO control (via
-    :meth:`Plant.signals_at`), otherwise the fixed ``kLa``. That is the
+    :meth:`Plant.signals_at`), otherwise the open-loop ``kLa``, read from the
+    tank's ``kla`` parameter in ``params`` (the spec's ``kla`` when ``params``
+    is ``None``). That is the
     clean-water kLa, the one the blowers deliver, on which the blower / air-flow
     formulas and the mixing threshold are defined; ``process_water=True``
     multiplies it by the tank's ``alpha`` (no temperature factor).
     """
     n_t = solution.t.shape[0]
     units = [plant.units[n] for n in tanks]
+    params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
+    unit_params = [plant._params_for_unit(n, params_full) for n in tanks]
     if not any(unit.required_signals for unit in units):
         # Every tank's kLa is fixed: one constant row, tiled over time.
-        row = jnp.asarray([float(unit.oxygen_kla(process_water=process_water)) for unit in units])
+        row = jnp.stack(
+            [
+                jnp.asarray(unit.oxygen_kla(process_water=process_water, params=p), dtype=float)
+                for unit, p in zip(units, unit_params, strict=True)
+            ]
+        )
         return jnp.broadcast_to(row, (n_t, len(tanks)))
 
     # Closed-loop DO control: the manipulated kLa comes from the control signal,
@@ -311,8 +320,10 @@ def _kla_history(plant, solution, params, tanks, *, process_water=False) -> jnp.
         sig = plant.signals_at(t_i, state_row, params)
         return jnp.stack(
             [
-                jnp.asarray(unit.oxygen_kla(sig, process_water=process_water), dtype=float)
-                for unit in units
+                jnp.asarray(
+                    unit.oxygen_kla(sig, process_water=process_water, params=p), dtype=float
+                )
+                for unit, p in zip(units, unit_params, strict=True)
             ]
         )
 
@@ -321,7 +332,7 @@ def _kla_history(plant, solution, params, tanks, *, process_water=False) -> jnp.
 
 def _delivered_oxygen_kla_term(unit, t, state, inputs, signals, params):
     """A tank's delivered oxygen kLa, for :func:`~aquakin.plant.balance.unit_terms`."""
-    return unit.delivered_oxygen_kla(inputs, signals)
+    return unit.delivered_oxygen_kla(inputs, signals, params)
 
 
 def _delivered_kla_history(plant, solution, params, tanks) -> jnp.ndarray:

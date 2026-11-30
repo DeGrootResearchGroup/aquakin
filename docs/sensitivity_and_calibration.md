@@ -265,7 +265,10 @@ independent.
 ### Plant sensitivity
 
 A plant has its own sensitivity methods, all taking parameters by name
-(`"asm1.muA"`, see `plant.parameter_names()`) through `wrt=`. The example
+(`"asm1.muA"`, see `plant.parameter_names()`) through `wrt=`. The operating
+settings are parameters too: each pump flow setpoint (`"underflow_split.ras"`)
+and each open-loop tank's aeration kLa (`"tank3.kla"`, see
+[Aeration design](plants.md#aeration-design)). The example
 uses the BSM1 plant of
 [Plant-wide simulation](plants.md#the-benchmark-plants), with its constant
 average-load influent:
