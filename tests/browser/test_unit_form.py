@@ -64,6 +64,35 @@ def test_a_reagent_is_composed_in_the_form_and_reaches_python_on_apply(page, tmp
     expect(spec).to_contain_text(re.compile(r"composition:\n\s+SS: 250000\.0\n(?!\s+SNO)"))
 
 
+
+def test_an_influents_composition_is_typed_per_species_and_reaches_python_on_apply(page):
+    """The feed's composition lists every species of its model, each field
+    labelled with the species and its unit; a typed value and an emptied one
+    reach Python on Apply."""
+    page.locator('.vue-flow__node[data-id="influent"]').click()
+    table = page.locator(".ak-species-table")
+    species = table.locator("input:not([placeholder='Filter species'])")
+    expect(species).to_have_count(13)  # ASM1's species, set or not
+    # A list this long can be narrowed by name.
+    table.get_by_placeholder("Filter species").fill("SN")
+    expect(species.locator("visible=true")).to_have_count(3)  # SNO, SNH, SND
+    table.get_by_placeholder("Filter species").fill("")
+    expect(species.locator("visible=true")).to_have_count(13)
+    expect(table.get_by_label("SS", exact=True)).to_have_value("69.5")
+    expect(table.get_by_label("SO", exact=True)).to_have_value("")
+    expect(table.locator(".v-text-field__suffix").first).to_have_text("g_COD/m³")
+    # Focusing a species shows what it is in the help panel.
+    table.get_by_label("SNH", exact=True).focus()
+    expect(page.get_by_text("composition: SNH")).to_be_visible()
+    table.get_by_label("SNH", exact=True).fill("40 + 5*sin(2*pi*t)")
+    table.get_by_label("SND", exact=True).fill("")
+    page.get_by_role("button", name="Apply changes").click()
+    page.get_by_role("tab", name="Spec").click()
+    spec = page.locator("#app pre")
+    expect(spec).to_contain_text("SNH: 40 + 5*sin(2*pi*t)")
+    expect(spec).to_contain_text("SS: 69.5")
+    expect(spec).not_to_contain_text("SND: 6.95")
+
 _SBR = """  sbr:
     kind: sbr
     model: asm1

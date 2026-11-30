@@ -299,6 +299,90 @@ def test_a_pump_map_entry_may_be_an_expression_with_commas_inside():
     }
 
 
+def _feed(ui_catalog, composition, **settings):
+    doc = Flowsheet(ui_catalog, "feed")
+    feed = doc.add(
+        "influent", {"x": 0, "y": 0}, {"model": "asm1", "Q": 1000.0, "composition": composition, **settings}
+    )
+    return doc, feed
+
+
+def _set(row, values):
+    for entry in row["value"]:
+        if entry["species"] in values:
+            entry["value"] = values[entry["species"]]
+
+
+def test_an_influents_composition_is_a_field_per_species_of_its_model(ui_catalog):
+    """The composition lists every species of the influent's model in the
+    model's order, each with its unit and description, so the user sees what
+    may be given instead of an empty box."""
+    doc, feed = _feed(ui_catalog, {"SNH": 25.0, "SS": "60 + 10*sin(2*pi*t)"})
+    row = _rows(doc, feed)["composition"]
+    asm1 = model_info("asm1")["species"]
+    assert row["widget"] == "species_table"
+    assert [e["species"] for e in row["value"]] == [s["name"] for s in asm1]
+    shown = {e["species"]: e["value"] for e in row["value"]}
+    assert shown["SNH"] == "25" and shown["SS"] == "60 + 10*sin(2*pi*t)" and shown["SO"] == ""
+    assert row["units"]["SNO"] == next(s["unit"] for s in asm1 if s["name"] == "SNO")
+    assert row["descriptions"]["SS"] == next(s["description"] for s in asm1 if s["name"] == "SS")
+    assert row["descriptions"]["SS"]
+
+
+def test_a_species_unit_the_influent_declares_is_the_one_shown(ui_catalog):
+    doc, feed = _feed(ui_catalog, {"SS": 60.0}, units={"SS": "kg/m3"})
+    assert _rows(doc, feed)["composition"]["units"]["SS"] == "kg/m³"
+
+
+def test_a_composition_typed_per_species_builds_that_feed(ui_catalog):
+    """Numbers stay numbers, an expression is kept as typed, an emptied species
+    leaves the feed, and aquakin builds the plant from what the form gave."""
+    doc, feed = _feed(ui_catalog, {"SNH": 25.0, "SO": 2.0})
+    rows = forms.rows_for(doc, feed, _info)
+    row = next(r for r in rows if r["key"] == "composition")
+    _set(row, {"SS": " 60 ", "SNH": "30 + 10*sin(2*pi*t)", "SO": ""})
+    _, settings = forms.read_rows(doc, feed, rows)
+    assert settings["composition"] == {"SS": 60.0, "SNH": "30 + 10*sin(2*pi*t)"}
+    doc.apply(feed, settings, None)
+    tank = doc.add(
+        "cstr", {"x": 1, "y": 0}, {"model": "asm1", "volume": 1000.0, "conditions": {"T": 293.15}}
+    )
+    doc.connect(feed, "out", tank, doc.ports(tank)[0][0])
+    plant = Plant.from_spec(doc.to_spec())
+    species = list(plant.influents[feed].model.species)
+    C = plant.influents[feed].at(0.25).C
+    assert float(C[species.index("SS")]) == 60.0
+    assert float(C[species.index("SNH")]) == pytest.approx(40.0, rel=1e-12)
+    assert float(C[species.index("SO")]) == 0.0
+
+
+def test_a_composition_left_all_empty_reads_back_unset(ui_catalog):
+    doc, feed = _feed(ui_catalog, {"SS": 60.0})
+    rows = forms.rows_for(doc, feed, _info)
+    _set(next(r for r in rows if r["key"] == "composition"), {"SS": ""})
+    assert "composition" not in forms.read_rows(doc, feed, rows)[1]
+
+
+def test_a_stored_species_the_model_lacks_is_shown_and_kept(ui_catalog):
+    """A species from another model (the feed's model was switched) is listed
+    after the model's own, so Apply does not drop it unseen; aquakin's check
+    reports it."""
+    doc, feed = _feed(ui_catalog, {"SS": 60.0, "SNOX": 4.0})
+    rows = forms.rows_for(doc, feed, _info)
+    row = next(r for r in rows if r["key"] == "composition")
+    assert row["value"][-1] == {"species": "SNOX", "value": "4"}
+    assert forms.read_rows(doc, feed, rows)[1]["composition"] == {"SS": 60.0, "SNOX": 4.0}
+
+
+def test_a_composition_is_typed_text_when_the_model_cannot_be_described(ui_catalog):
+    doc, feed = _feed(ui_catalog, {"SS": 60.0})
+    rows = forms.rows_for(doc, feed, lambda name: None)
+    row = next(r for r in rows if r["key"] == "composition")
+    assert row["widget"] == "text" and row["value"] == "SS: 60"
+    row["value"] = "SS: 70, SNH: 5"
+    assert forms.read_rows(doc, feed, rows)[1]["composition"] == {"SS": 70.0, "SNH": 5.0}
+
+
 def test_setpoint_expressions_are_shown_and_read_back_as_text(bsm1_flowsheet):
     """The clarifier underflow and a pump flow of BSM1 written as expressions:
     the form shows the text, gives it back unchanged, and the plant it describes

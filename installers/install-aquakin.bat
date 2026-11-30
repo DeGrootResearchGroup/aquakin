@@ -54,22 +54,14 @@ if errorlevel 1 goto failed
 for /f "usebackq delims=" %%i in (`uv tool dir --bin`) do set "AQUAKIN_BIN=%%i"
 if not exist "%AQUAKIN_BIN%\aquakin-ui.exe" goto failed
 
-rem The shortcuts start in Documents, so the editor opens and saves files there.
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-    "$shell = New-Object -ComObject WScript.Shell;" ^
-    "foreach ($folder in 'Desktop', 'Programs') {" ^
-    "  $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath($folder)) 'aquakin.lnk'));" ^
-    "  $link.TargetPath = Join-Path $env:AQUAKIN_BIN 'aquakin-ui.exe';" ^
-    "  $link.WorkingDirectory = [Environment]::GetFolderPath('MyDocuments');" ^
-    "  $link.Description = 'aquakin flowsheet editor';" ^
-    "  $link.Save()" ^
-    "}"
+rem aquakin-ui writes the shortcuts (Desktop and Start menu, starting in
+rem Documents, with no console window) and says where they are.
+"%AQUAKIN_BIN%\aquakin-ui.exe" --install-launcher
 if errorlevel 1 goto failed
 
 echo.
-echo aquakin is installed.
-echo Double-click "aquakin" on your Desktop or in the Start menu to open the flowsheet editor in your browser.
-echo It opens a small window too: keep it open while you work, and close it to stop aquakin.
+echo aquakin is installed. It opens the flowsheet editor in a window of its own;
+echo closing the window stops aquakin.
 echo Run this installer again at any time to update.
 echo.
 pause

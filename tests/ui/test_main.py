@@ -1,7 +1,7 @@
 """``aquakin-ui``: its arguments, its failure messages, and a real start-up.
 
 The argument tests replace the trame server and the editor with recorders, so
-nothing is served and no browser opens. The start-up test serves the real page
+nothing is served and no window or browser opens. The start-up test serves the real page
 on a port the system picks (``--port 0``) and reads it over HTTP.
 """
 
@@ -27,10 +27,20 @@ class _Recorder:
 
     def __init__(self, fail_with=None):
         self.calls = []
+        self.ready = []
         self.fail_with = fail_with
         recorder = self
 
+        class Ready:
+            def add(self, callback):
+                recorder.ready.append(callback)
+
+        class Controller:
+            on_server_ready = Ready()
+
         class Server:
+            controller = Controller()
+
             def start(self, **kwargs):
                 recorder.calls.append(("start", kwargs))
                 if recorder.fail_with is not None:
@@ -64,21 +74,30 @@ def recorder(monkeypatch):
     return rec
 
 
-def test_with_no_arguments_an_empty_editor_is_served_locally_on_a_free_port(recorder):
+def test_with_no_arguments_an_empty_editor_is_served_locally_and_shown_in_a_window(recorder):
+    """No browser is opened: once the server is ready, the page is shown in the
+    editor's own window."""
     assert main([]) == 0
     assert recorder.calls == [
         ("get_server", "vue3"),
         ("Editor", None),
-        ("start", {"port": 0, "host": "127.0.0.1", "open_browser": True}),
+        ("start", {"port": 0, "host": "127.0.0.1", "open_browser": False}),
         ("stop_runs", None),
         ("worker.stop", None),
     ]
+    assert len(recorder.ready) == 1
 
 
-def test_the_flowsheet_port_and_browser_options_reach_the_editor_and_server(recorder):
-    assert main(["plant.yaml", "--port", "8123", "--no-browser"]) == 0
+@pytest.mark.parametrize(("option", "browser"), [("--no-browser", False), ("--browser", True)])
+def test_the_flowsheet_port_and_browser_options_reach_the_editor_and_server(
+    recorder, option, browser
+):
+    """``--browser`` opens the page in the browser, ``--no-browser`` only
+    prints its address; neither opens a window."""
+    assert main(["plant.yaml", "--port", "8123", option]) == 0
     assert ("Editor", "plant.yaml") in recorder.calls
-    assert ("start", {"port": 8123, "host": "127.0.0.1", "open_browser": False}) in recorder.calls
+    assert ("start", {"port": 8123, "host": "127.0.0.1", "open_browser": browser}) in recorder.calls
+    assert recorder.ready == []
 
 
 def test_runs_and_the_worker_are_stopped_when_the_server_stops_with_an_error(recorder):
@@ -95,7 +114,8 @@ def test_runs_and_the_worker_are_stopped_when_the_server_stops_with_an_error(rec
     [
         (["--port", "eighty"], "argument --port: invalid int value: 'eighty'"),
         (["a.yaml", "b.yaml"], "unrecognized arguments: b.yaml"),
-        (["--browser"], "unrecognized arguments: --browser"),
+        (["--browser", "--no-browser"], "argument --no-browser: not allowed with argument --browser"),
+        (["--app"], "unrecognized arguments: --app"),
     ],
 )
 def test_bad_arguments_are_refused_before_anything_starts(recorder, capsys, argv, message):
@@ -103,7 +123,10 @@ def test_bad_arguments_are_refused_before_anything_starts(recorder, capsys, argv
         main(argv)
     assert info.value.code == 2
     err = capsys.readouterr().err
-    assert err.startswith("usage: aquakin-ui [-h] [--port PORT] [--no-browser] [flowsheet]")
+    assert " ".join(err.split()).startswith(  # argparse wraps it to the terminal's width
+        "usage: aquakin-ui [-h] [--port PORT] [--browser | --no-browser | --install-launcher]"
+        " [flowsheet]"
+    )
     assert message in err
     assert recorder.calls == []
 
@@ -113,10 +136,41 @@ def test_help_names_every_option(recorder, capsys):
         main(["--help"])
     assert info.value.code == 0
     out = capsys.readouterr().out
-    for text in ("a flowsheet spec file to open", "port (default: a free one)", "--no-browser"):
+    for text in (
+        "a flowsheet spec file to open",
+        "port (default: a free one)",
+        "--no-browser",
+        "open in the browser, not a window of its own",
+        "add aquakin to this computer's applications",
+    ):
         assert text in out
     assert recorder.calls == []
 
+
+
+def test_install_launcher_adds_the_launcher_says_where_and_serves_nothing(
+    recorder, monkeypatch, capsys
+):
+    import aquakin_ui.launcher
+
+    monkeypatch.setattr(aquakin_ui.launcher, "install_launcher", lambda: "Open it from there.")
+    assert main(["--install-launcher"]) == 0
+    assert capsys.readouterr().out == "Open it from there.\n"
+    assert recorder.calls == []
+
+
+def test_with_no_console_the_output_goes_to_a_log_file(recorder, monkeypatch):
+    """Started from a Windows shortcut (``pythonw.exe``) there is no standard
+    output or error; what the server prints is kept in a log file instead."""
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    assert main(["--no-browser"]) == 0
+    log = sys.stdout
+    assert log is sys.stderr and Path(log.name).name.startswith("aquakin-ui-")
+    print("App running at: here")
+    log.close()
+    assert Path(log.name).read_text() == "App running at: here\n"
+    Path(log.name).unlink()
 
 def test_the_editor_starts_and_serves_its_page(tmp_path):
     """``python -m aquakin_ui flowsheet.yaml --no-browser --port 0`` serves the

@@ -334,8 +334,9 @@ aquakin-ui flowsheet.yaml
 ([Installing the editor without Python](installing_the_editor.md) covers a
 computer without Python: one download or one pasted line.)
 
-opens a flowsheet editor in your browser on the flowsheet saved above (or an
-empty one, without a file), served on this machine only. Drag
+opens a flowsheet editor in a window of its own on the flowsheet saved above
+(or an empty one, without a file), served on this machine only; closing the
+window stops it. Drag
 units from the palette, wire their ports, and edit each unit in a form generated
 from its own documentation; aquakin builds each unit and then the whole plant as
 you edit and lists any errors.
@@ -358,6 +359,10 @@ you edit and lists any errors.
   selected units and wires (Backspace does not).
 - Edits typed into a unit's form are applied when you select another unit, and
   a value that cannot be read is named under its field.
+- An influent's composition lists every species of its model, each with its
+  unit; type a number or an expression of time for each species in the feed
+  and leave the rest empty. Focusing a species shows its description, and a
+  long list can be narrowed by typing part of a name.
 - A chemical dosing unit's reagent is set in its form: choose the model it is
   written in first, then add each species it contains with its concentration.
 - A sequencing batch reactor's phases are a table in its form: add a phase,
@@ -425,7 +430,8 @@ Installing aquakin installs two commands:
 | `aquakin study copy <study> <name>` | copies the study, results included, beside it under `<name>`, and prints the new folder |
 | `aquakin catalog` | prints every unit kind a flowsheet file may use, with its settings and ports, as JSON |
 | `aquakin mcp [--allow-python]` | serves aquakin's tools to an AI assistant; `--allow-python` also lets it run Python scripts it writes (see [Using aquakin from an AI assistant](ai_assistants.md)) |
-| `aquakin-ui [<flowsheet>] [--port <n>] [--no-browser]` | opens the editor; `--port` serves it on a fixed port (by default a free one), and `--no-browser` prints the address instead of opening a browser |
+| `aquakin-ui [<flowsheet>] [--port <n>] [--browser \| --no-browser]` | opens the editor in a window of its own (in the browser where no window can be drawn); `--port` serves it on a fixed port (by default a free one), `--browser` opens it in the browser instead, and `--no-browser` only prints its address |
+| `aquakin-ui --install-launcher` | adds aquakin to this computer's applications (an app on macOS, Start menu and Desktop shortcuts on Windows, an applications-menu entry on Linux); the installers run it |
 
 `<study>` is the study's folder, such as `studies/effluent`. A command that
 fails exits with 2 and prints the reason.

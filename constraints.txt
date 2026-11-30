@@ -58,6 +58,11 @@ trame-client==4.1.4
 trame-common==1.2.9
 trame-server==4.1.2
 trame-vuetify==3.3.0
+# The editor's own window (`aquakin_ui/window.py`); its platform toolkits
+# (pyobjc on macOS, pythonnet on Windows) follow from it.
+pywebview==6.2.1
+bottle==0.13.5
+proxy-tools==0.1.0
 
 # --- the MCP server's extra (`mcp`); the SDK and its wire types release together
 mcp==2.3.0

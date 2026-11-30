@@ -1,0 +1,251 @@
+"""The editor's own window: the child process that shows it, and what the
+editor does when it closes or cannot open.
+
+A stand-in command takes the window's place, so a test decides how it ends (the
+user closed it, no window could be opened, the editor stopped first) without a
+window on the screen. A pipe or process left open is an error, as in
+``test_processes.py``; every test collects at its end so a leak is charged to
+the test that made it. ``window.main`` is run against a stand-in ``webview``
+module.
+"""
+
+import asyncio
+import sys
+import threading
+import types
+
+import pytest
+
+from aquakin_ui import window
+from aquakin_ui.__main__ import _show
+
+from .children import collect_at_the_end  # noqa: F401 -- autouse fixture, active by being imported
+from .children import discarded as _discarded
+from .children import script as _script
+
+pytestmark = pytest.mark.filterwarnings(
+    "error::ResourceWarning", "error::pytest.PytestUnraisableExceptionWarning"
+)
+
+URL = "http://127.0.0.1:8123/"
+
+
+@pytest.fixture
+def browser(monkeypatch):
+    """The addresses opened in the browser, none really opened."""
+    opened = []
+    monkeypatch.setattr(window.webbrowser, "open", opened.append)
+    return opened
+
+
+def test_closing_the_window_calls_on_closed_and_opens_no_browser(browser):
+    closed = threading.Event()
+    piped = window.open_window(URL, closed.set, _script("raise SystemExit(0)"))
+    assert closed.wait(30)
+    piped.reader.join(30)
+    assert _discarded(piped) and piped.proc.returncode == 0
+    assert browser == []
+
+
+def test_with_no_window_the_page_opens_in_the_browser_and_the_reason_is_shown(browser, capsys):
+    """A window process that cannot open a window exits with ``NO_WINDOW``:
+    the editor keeps serving and opens the page in the browser, saying why."""
+    closed = threading.Event()
+    piped = window.open_window(
+        URL,
+        closed.set,
+        _script(
+            f"""
+            import sys
+            print("Traceback ...", file=sys.stderr)
+            print("You must have either QT or GTK installed", file=sys.stderr)
+            raise SystemExit({window.NO_WINDOW})
+            """
+        ),
+    )
+    piped.reader.join(30)
+    assert _discarded(piped) and piped.proc.returncode == window.NO_WINDOW
+    assert browser == [URL] and not closed.is_set()
+    assert capsys.readouterr().out == (
+        f"No application window (You must have either QT or GTK installed); "
+        f"opening {URL} in the browser.\n"
+    )
+    assert not piped.log_path.exists()
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        ("raise RuntimeError('the web view crashed')", "RuntimeError: the web view crashed"),
+        ("raise SystemExit(7)", "exit status 7"),
+    ],
+)
+def test_a_window_that_fails_says_why_and_stops_the_editor(browser, capsys, body, reason):
+    """A window that ends in an error is gone as surely as a closed one: the
+    editor stops rather than serve a page nobody can see (from a launcher
+    there is no terminal to stop it from). No browser opens."""
+    closed = threading.Event()
+    piped = window.open_window(URL, closed.set, _script(body))
+    piped.reader.join(30)
+    assert closed.is_set() and browser == []
+    assert capsys.readouterr().out == f"The application window stopped ({reason}).\n"
+    assert not piped.log_path.exists()
+
+
+def test_stopping_the_editor_closes_a_window_still_open(browser):
+    """The editor stopped another way (Ctrl-C): ``close`` ends the window, and
+    no browser opens for it."""
+    piped = window.open_window(URL, lambda: None, _script("import time; time.sleep(60)"))
+    piped.close()
+    piped.reader.join(30)
+    assert _discarded(piped) and piped.proc.returncode != 0
+    assert browser == [] and not piped.log_path.exists()
+
+
+def test_the_default_window_command_runs_this_module_on_the_url(monkeypatch):
+    started = []
+    monkeypatch.setattr(window, "start_piped", lambda command, prefix, read: started.append(command))
+    window.open_window(URL, lambda: None)
+    assert started == [[sys.executable, "-m", "aquakin_ui.window", URL]]
+
+
+def test_closing_the_window_stops_the_server(monkeypatch):
+    """``_show`` opens the served page, and the window's closing (reported on
+    another thread) stops the server on the server's own loop."""
+
+    class Server:
+        port = 8123
+        stopped_on = None
+        stopped: asyncio.Event
+
+        async def stop(self):
+            Server.stopped_on = asyncio.get_running_loop()
+            self.stopped.set()
+
+    def open_now(url, on_closed):
+        assert url == URL
+        threading.Thread(target=on_closed).start()  # as the reader thread would
+        return "the window"
+
+    monkeypatch.setattr(window, "open_window", open_now)
+
+    async def serve():
+        server = Server()
+        server.stopped = asyncio.Event()
+        assert _show(server, threading.Event()) == "the window"
+        await asyncio.wait_for(server.stopped.wait(), 30)
+        return asyncio.get_running_loop()
+
+    loop = asyncio.run(serve())
+    assert Server.stopped_on is loop
+
+
+def test_a_window_closed_while_the_editor_stops_does_not_stop_it_again(monkeypatch):
+    """The editor closes its window as it stops (Ctrl-C): that closing must
+    not schedule a second stop on a loop that is ending."""
+    closings = []
+    monkeypatch.setattr(window, "open_window", lambda url, on_closed: closings.append(on_closed))
+    stopping = threading.Event()
+
+    class Server:
+        port = 8123
+
+        async def stop(self):
+            raise AssertionError("stopped twice")
+
+    scheduled = []
+
+    async def serve():
+        loop = asyncio.get_running_loop()
+        monkeypatch.setattr(loop, "call_soon_threadsafe", lambda *args: scheduled.append(args))
+        _show(Server(), stopping)
+        stopping.set()
+        closings[0]()
+
+    asyncio.run(serve())
+    assert scheduled == []
+
+
+class _Webview(types.ModuleType):
+    """A stand-in ``webview`` module recording the window it was asked for."""
+
+    class WebViewException(Exception):
+        pass
+
+    def __init__(self, fail=None):
+        super().__init__("webview")
+        self.calls = []
+        self.fail = fail
+
+    def create_window(self, *args, **kwargs):
+        self.calls.append(("create_window", args, kwargs))
+
+    def start(self, **kwargs):
+        self.calls.append(("start", (), kwargs))
+        if self.fail:
+            raise self.WebViewException(self.fail)
+
+
+def test_the_window_shows_the_page_with_the_application_title_and_icon(monkeypatch):
+    webview = _Webview()
+    monkeypatch.setitem(sys.modules, "webview", webview)
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert window.main([URL]) == 0
+    assert webview.calls == [
+        ("create_window", ("aquakin", URL), {"width": 1440, "height": 900, "min_size": (900, 600)}),
+        ("start", (), {"icon": str(window.ICON)}),
+    ]
+    assert window.ICON.is_file()
+
+
+def test_with_no_gui_toolkit_the_window_process_exits_with_no_window(monkeypatch, capsys):
+    monkeypatch.setitem(sys.modules, "webview", _Webview(fail="You must have either QT or GTK"))
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert window.main([URL]) == window.NO_WINDOW
+    assert capsys.readouterr().err == "You must have either QT or GTK\n"
+
+
+def test_without_pywebview_the_window_process_exits_with_no_window(monkeypatch, capsys):
+    monkeypatch.setitem(sys.modules, "webview", None)  # import fails
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert window.main([URL]) == window.NO_WINDOW
+    assert capsys.readouterr().err == "pywebview is not installed\n"
+
+
+@pytest.mark.parametrize("has_bundle", [True, False])
+def test_on_macos_the_application_is_named_aquakin_before_it_starts(monkeypatch, has_bundle):
+    """The menu bar and the Dock name the application from its bundle, which is
+    the Python's own: the name is replaced before pywebview starts it. A Python
+    with no bundle has nothing to rename."""
+    info = {"CFBundleName": "Python"} if has_bundle else None
+    seen = []
+
+    class NSBundle:
+        @staticmethod
+        def mainBundle():
+            return types.SimpleNamespace(infoDictionary=lambda: info)
+
+    foundation = types.ModuleType("Foundation")
+    foundation.NSBundle = NSBundle
+    webview = _Webview()
+    webview.start = lambda **kwargs: seen.append(dict(info) if info is not None else None)
+    monkeypatch.setitem(sys.modules, "Foundation", foundation)
+    monkeypatch.setitem(sys.modules, "webview", webview)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert window.main([URL]) == 0
+    assert seen == [{"CFBundleName": "aquakin"} if has_bundle else None]
+
+
+def test_run_as_a_module_the_window_shows_its_argument_and_exits_with_its_status(monkeypatch):
+    """``python -m aquakin_ui.window URL``, the command the editor starts."""
+    import runpy
+
+    webview = _Webview(fail="no toolkit")
+    monkeypatch.setitem(sys.modules, "webview", webview)
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(sys, "argv", ["window.py", URL])
+    monkeypatch.delitem(sys.modules, "aquakin_ui.window")  # run afresh, as `-m` does
+    with pytest.raises(SystemExit) as info:
+        runpy.run_module("aquakin_ui.window", run_name="__main__")
+    assert info.value.code == window.NO_WINDOW
+    assert webview.calls[0][1] == ("aquakin", URL)

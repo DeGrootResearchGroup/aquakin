@@ -81,8 +81,10 @@ release = ["towncrier>=24.8"]
 # trame serves the page and Vuetify draws it; the canvas is one Vue Flow widget
 # shipped pre-built in the package, so it needs no JavaScript toolchain. The
 # interface never imports aquakin or JAX (it asks an `aquakin serve` worker).
-# trame-client pins the Vue the widget is built against (Vue 3.5).
-ui = ["trame>=3.6", "trame-vuetify>=2.7", "trame-client>=3.6"]
+# trame-client pins the Vue the widget is built against (Vue 3.5). pywebview
+# shows the page in the editor's own window (WebKit on macOS, Edge WebView2 on
+# Windows, GTK or Qt on Linux, falling back to the browser where neither is).
+ui = ["trame>=3.6", "trame-vuetify>=2.7", "trame-client>=3.6", "pywebview>=5.0"]
 # `mcp` is the Model Context Protocol SDK behind `aquakin mcp`, which serves
 # aquakin's tools to an AI assistant (Claude Desktop, Claude Code, any MCP
 # client) running under the user's own account. Only `aquakin.mcp.server`
@@ -148,7 +150,7 @@ include = ["aquakin*"]
 [tool.setuptools.package-data]
 "aquakin.models" = ["*.yaml"]
 "aquakin.plant.bsm.data" = ["*.csv"]
-"aquakin_ui" = ["icons/*.svg"]
+"aquakin_ui" = ["icons/*.svg", "icons/app/*"]
 "aquakin_ui.widget" = ["serve/*"]
 
 [tool.pytest.ini_options]

@@ -159,11 +159,13 @@ def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
     list of dict
         One row per field: ``key``, ``label``, ``widget`` (``text``,
         ``select``, ``multi``, ``readonly``, ``composition``, ``named``,
-        ``records``),
-        ``value``, ``items``, ``hint``, ``placeholder``, ``suffix``; ``reshape``
-        marks a choice that changes which rows the form has. A ``composition``
-        row's value is a list of ``{species, value}`` entries, its ``items`` the
-        species to choose from and its ``units`` each species' unit. A
+        ``records``, ``species_table``), ``value``, ``items``, ``hint``,
+        ``placeholder``, ``suffix``; ``reshape`` marks a choice that changes
+        which rows the form has. A ``composition`` row's value is a list of
+        ``{species, value}`` entries, its ``items`` the species to choose from
+        and its ``units`` each species' unit. A ``species_table`` row (an
+        influent's composition) has an entry for every species of the model,
+        with ``units`` and ``descriptions``; an empty value leaves one out. A
         ``named`` row (a ``number_map``) is a list of ``{name, value}`` entries. A
         ``records`` row's value is a list of records, one mapping of field to
         shown value each; its ``fields`` describe them, ``blank`` is a new
@@ -245,6 +247,8 @@ def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
             rows.append(_records_row(s, value or [], clock))
         elif t == "tagged":
             rows += _tagged_rows(s, value or {}, clock)
+        elif t == "scheduled_species_values" and info:
+            rows.append(_species_table_row(key, label, value or {}, info, declared, common))
         elif t == "number_map":
             entries = [{"name": k, "value": _text(v)} for k, v in (value or {}).items()]
             rows.append(_row(key, label, "named", entries, **common))
@@ -302,6 +306,37 @@ def _aeration_rows(s: dict, value, info, clock: str) -> list[dict]:
             )
         )
     return rows
+
+
+def _species_table_row(
+    key: str, label: str, value: dict, info: dict, declared: dict, common: dict
+) -> dict:
+    """A ``species_table`` row (an influent's composition): one entry per
+    species of the unit's model, in its order, so every species that may be
+    given is listed with its unit rather than left for the user to name.
+
+    An empty entry is a species the setting leaves out. A stored species the
+    model lacks keeps an entry after the model's, so Apply does not drop it
+    unseen (aquakin's check reports it). Each species' unit is the one the unit
+    declares for it (``units``), else the model's.
+    """
+    names = [sp["name"] for sp in info["species"]]
+    entries = [{"species": n, "value": _text(value.get(n))} for n in names]
+    entries += [{"species": n, "value": _text(v)} for n, v in value.items() if n not in names]
+    units = {
+        sp["name"]: _written(declared[sp["name"]]) if sp["name"] in declared else sp.get("unit", "")
+        for sp in info["species"]
+    }
+    descriptions = {sp["name"]: sp.get("description", "") for sp in info["species"]}
+    return _row(
+        key,
+        label,
+        "species_table",
+        entries,
+        units=units,
+        descriptions=descriptions,
+        **{**common, "suffix": ""},
+    )
 
 
 def _reagent_rows(doc: Flowsheet, s: dict, value: dict, model_info) -> list[dict]:
@@ -533,6 +568,8 @@ def _parse(s: dict, text):
         return [p.strip() for p in text.split(",") if p.strip()]
     if t == "scheduled_number":
         return _scheduled(text)
+    if t == "scheduled_species_values" and isinstance(text, list):
+        return _species_entries(text)
     if t in ("scheduled_species_values", "scheduled_port_map"):
         return _mapping(text, _scheduled)
     if t in ("port_map", "species_values", "number_map"):
@@ -540,6 +577,13 @@ def _parse(s: dict, text):
     if t == "units":
         return _mapping(text, str)
     return text
+
+
+def _species_entries(entries: list[dict]) -> dict | None:
+    """A ``species_table`` row's entries as a mapping of species to a scheduled
+    value (``_scheduled``), the species left empty out; ``None`` when all are."""
+    out = {name: _scheduled(text) for name, text in _pairs(entries, "species") if text}
+    return out or None
 
 
 def _entries(text: str) -> list[str]:

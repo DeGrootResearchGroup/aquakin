@@ -7,8 +7,8 @@
 #
 # It installs uv (a small program that fetches Python and aquakin into a folder
 # of their own, leaving any other Python on the computer alone), installs
-# aquakin with its editor, and puts an "aquakin" launcher on the Desktop
-# (macOS) or in the applications menu (Linux). Run it again to update.
+# aquakin with its editor, and adds "aquakin" to the applications (macOS) or
+# the applications menu (Linux). Run it again to update.
 #
 # A release's installer installs that release with the dependency versions it
 # was tested with (its constraints.txt). For trying a build before release,
@@ -69,38 +69,11 @@ bin="$(uv tool dir --bin)"
 editor="$bin/aquakin-ui"
 [ -x "$editor" ] || fail "the editor was not found at $editor."
 
-case "$(uname -s)" in
-    Darwin)
-        launcher="$HOME/Desktop/aquakin.command"
-        mkdir -p "$HOME/Desktop"
-        cat >"$launcher" <<EOF
-#!/bin/sh
-# Opens the aquakin flowsheet editor in the browser. Closing this window stops it.
-cd "\$HOME/Documents" 2>/dev/null || cd "\$HOME"
-exec "$editor"
-EOF
-        chmod +x "$launcher"
-        where="Double-click \"aquakin\" on your Desktop"
-        ;;
-    *)
-        apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-        launcher="$apps/aquakin.desktop"
-        mkdir -p "$apps"
-        cat >"$launcher" <<EOF
-[Desktop Entry]
-Type=Application
-Name=aquakin
-Comment=aquakin flowsheet editor
-Exec="$editor"
-Terminal=true
-Categories=Science;Education;
-EOF
-        where="Open \"aquakin\" from your applications menu"
-        ;;
-esac
+# aquakin-ui adds itself to the applications (an app on macOS, an entry in the
+# applications menu on Linux) and says where; it opens in a window of its own.
+"$editor" --install-launcher || fail "the launcher could not be added (see above)."
 
 say ""
-say "aquakin is installed."
-say "$where to open the flowsheet editor in your browser."
-say "It opens a small window too: keep it open while you work, and close it to stop aquakin."
+say "aquakin is installed. It opens the flowsheet editor in a window of its own;"
+say "closing the window stops aquakin."
 say "Run this installer again at any time to update."

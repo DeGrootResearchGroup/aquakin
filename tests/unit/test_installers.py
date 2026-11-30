@@ -2,7 +2,7 @@
 
 The shell installer is run for real against a stand-in ``uv`` that records its
 arguments, in a temporary home, so the test sees what it would install and the
-launcher it writes without downloading anything. The batch installer cannot run
+launcher it asks the editor to add without downloading anything. The batch installer cannot run
 off Windows; it is held to the shell one by comparing what both declare.
 """
 
@@ -12,7 +12,6 @@ import re
 import shutil
 import stat
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -55,6 +54,16 @@ def test_both_installers_install_the_same_package_with_the_same_uv_options():
         assert "/constraints.txt" in text, path.name
 
 
+def test_both_installers_have_the_editor_add_its_own_launcher():
+    """The launchers are written by ``aquakin-ui --install-launcher`` (tested in
+    ``tests/ui/test_launcher.py``), not by either installer."""
+    assert '"$editor" --install-launcher' in SH.read_text(encoding="utf-8")
+    assert '"%AQUAKIN_BIN%\\aquakin-ui.exe" --install-launcher' in BAT.read_text(encoding="utf-8")
+    for path in (SH, BAT):
+        text = path.read_text(encoding="utf-8")
+        assert "CreateShortcut" not in text and "[Desktop Entry]" not in text, path.name
+
+
 @pytest.mark.parametrize("path", [SH, BAT], ids=["sh", "bat"])
 def test_stamp_fills_in_the_version(stamper, path):
     stamped = stamper.stamp(path.read_text(encoding="utf-8"), "1.2.3")
@@ -89,12 +98,20 @@ def test_main_explains_its_usage(stamper, capsys):
 
 
 @pytest.mark.skipif(shutil.which("sh") is None, reason="the shell installer needs a POSIX sh")
-def test_shell_installer_installs_the_stamped_release_and_writes_a_launcher(stamper, tmp_path):
+def _stand_in_editor(tools, launcher_log, status=0):
+    """An ``aquakin-ui`` that records its arguments and says where it put the launcher."""
+    (tools / "aquakin-ui").write_text(
+        f'#!/bin/sh\nprintf "%s\\n" "$@" >> "{launcher_log}"\necho "Open it from there."\n'
+        f"exit {status}\n"
+    )
+    (tools / "aquakin-ui").chmod(0o755)
+
+
+def test_shell_installer_installs_the_stamped_release_and_adds_the_launcher(stamper, tmp_path):
     home, fake, tools = tmp_path / "home", tmp_path / "fake", tmp_path / "tools"
     for d in (home, fake, tools):
         d.mkdir()
-    (tools / "aquakin-ui").write_text("#!/bin/sh\n")
-    (tools / "aquakin-ui").chmod(0o755)
+    _stand_in_editor(tools, tmp_path / "editor.log")
     log = tmp_path / "uv.log"
     # A stand-in uv: answers `uv tool dir --bin`, records every other call and
     # the constraints file it was given.
@@ -122,14 +139,27 @@ def test_shell_installer_installs_the_stamped_release_and_writes_a_launcher(stam
         "aquakin[ui]==9.8.7",
         "constraints=https://raw.githubusercontent.com/DeGrootResearchGroup/aquakin/v9.8.7/constraints.txt",
     ]
-    if sys.platform == "darwin":
-        launcher = home / "Desktop" / "aquakin.command"
-        assert os.access(launcher, os.X_OK)
-        assert f'exec "{tools}/aquakin-ui"' in launcher.read_text()
-    else:
-        launcher = home / ".local" / "share" / "applications" / "aquakin.desktop"
-        assert f'Exec="{tools}/aquakin-ui"' in launcher.read_text()
+    assert (tmp_path / "editor.log").read_text() == "--install-launcher\n"
+    assert "Open it from there.\n" in result.stdout
     assert "aquakin is installed." in result.stdout
+    assert not (home / "Desktop").exists()  # no launcher of the installer's own
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="the shell installer needs a POSIX sh")
+def test_shell_installer_stops_when_the_launcher_cannot_be_added(tmp_path):
+    home, fake, tools = tmp_path / "home", tmp_path / "fake", tmp_path / "tools"
+    for d in (home, fake, tools):
+        d.mkdir()
+    _stand_in_editor(tools, tmp_path / "editor.log", status=1)
+    (fake / "uv").write_text(f'#!/bin/sh\n[ "$2" = dir ] && echo "{tools}"\nexit 0\n')
+    (fake / "uv").chmod(0o755)
+    env = {"HOME": str(home), "PATH": f"{fake}{os.pathsep}/usr/bin{os.pathsep}/bin"}
+
+    result = subprocess.run(["sh", str(SH)], env=env, capture_output=True, text=True)
+
+    assert result.returncode == 1
+    assert "aquakin was not installed: the launcher could not be added" in result.stdout
+    assert "aquakin is installed." not in result.stdout
 
 
 @pytest.mark.skipif(shutil.which("sh") is None, reason="the shell installer needs a POSIX sh")
