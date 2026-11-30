@@ -235,6 +235,114 @@ def _add_a2o_clarifier(
     )
 
 
+def _add_a2o_zones(plant: Plant, model: CompiledModel, conditions) -> None:
+    """Add the anaerobic selector, the anoxic mixer, the anoxic zone and the
+    aerated aerobic zone, in flow order."""
+    # ----- Anaerobic selector (no aeration) -----
+    for i, vol in enumerate(A2O_ANAEROBIC_VOLUMES):
+        plant.add_unit(
+            CSTRUnit(
+                name=f"anaer{i + 1}",
+                model=model,
+                volume=vol,
+                input_port_names=["inlet"],
+                conditions=conditions,
+                aeration=None,
+            )
+        )
+
+    # ----- Anoxic mixer: anaerobic outlet + internal (nitrate) recycle -----
+    plant.add_unit(
+        MixerUnit(
+            name="anoxic_mix",
+            input_port_names=["upstream", "internal_recycle"],
+            model=model,
+        )
+    )
+
+    # ----- Anoxic zone (denitrification, no aeration) -----
+    for i, vol in enumerate(A2O_ANOXIC_VOLUMES):
+        plant.add_unit(
+            CSTRUnit(
+                name=f"anox{i + 1}",
+                model=model,
+                volume=vol,
+                input_port_names=["inlet"],
+                conditions=conditions,
+                aeration=None,
+            )
+        )
+
+    # ----- Aerobic zone (nitrification + luxury P uptake) -----
+    for i, vol in enumerate(A2O_AEROBIC_VOLUMES):
+        plant.add_unit(
+            CSTRUnit(
+                name=f"aer{i + 1}",
+                model=model,
+                volume=vol,
+                input_port_names=["inlet"],
+                conditions=conditions,
+                aeration=Aeration(kla=A2O_AEROBIC_KLA[i], do_sat=A2O_DO_SATURATION, species="SO2"),
+            )
+        )
+
+
+def _wire_a2o(plant: Plant, model: CompiledModel, Qr: float, ferric: FerricDose | None) -> None:
+    """Add the underflow splitter (RAS ``Qr`` + wastage) and the optional ferric
+    dose, connect the A²O flowsheet and set its endpoints and named streams."""
+    n_aer = len(A2O_AEROBIC_VOLUMES)
+    # ----- Underflow splitter: RAS Qr + wastage Qw -----
+    plant.add_unit(
+        SetpointSplitter(
+            name="underflow_split",
+            model=model,
+            output_port_flows={"ras": Qr},
+            remainder_port="waste",
+        )
+    )
+
+    # ----- Feed-forward edges -----
+    plant.connect("front_mix", "anaer1")
+    for i in range(1, len(A2O_ANAEROBIC_VOLUMES)):
+        plant.connect(f"anaer{i}", f"anaer{i + 1}")
+    plant.connect(f"anaer{len(A2O_ANAEROBIC_VOLUMES)}", "anoxic_mix.upstream")
+    plant.connect("anoxic_mix", "anox1")
+    for i in range(1, len(A2O_ANOXIC_VOLUMES)):
+        plant.connect(f"anox{i}", f"anox{i + 1}")
+    last_anox = f"anox{len(A2O_ANOXIC_VOLUMES)}"
+    if ferric is not None:
+        # Insert a metal-salt dosing unit on the line into the aerobic zone, so
+        # the dosed metal hydroxide precipitates phosphate (chemical-P) in the
+        # aerated reactors alongside the biological uptake.
+        reagent = Reagent.from_species(model, {"XMeOH": ferric.xmeoh_conc}, label="ferric")
+        plant.add_unit(DosingUnit("ferric_dose", reagent, flow=ferric.flow))
+        plant.connect(last_anox, "ferric_dose.in")
+        plant.connect("ferric_dose.out", "aer1")
+    else:
+        plant.connect(last_anox, "aer1")
+    for i in range(1, n_aer):
+        plant.connect(f"aer{i}", f"aer{i + 1}")
+    plant.connect(f"aer{n_aer}", "aer_split")
+    plant.connect("aer_split.to_clarifier", "clarifier")
+    plant.connect("clarifier.underflow", "underflow_split")
+
+    # ----- Recycles (auto-seeded zero-flow back-edges) -----
+    plant.connect("aer_split.internal_recycle", "anoxic_mix.internal_recycle")
+    plant.connect("underflow_split.ras", "front_mix.ras")
+
+    # Canonical entry / exit endpoints.
+    plant.influent_endpoint = "front_mix.fresh"
+    plant.effluent_endpoint = "clarifier.overflow"
+
+    # Semantic stream shortcuts.
+    register_recycle_streams(
+        plant,
+        internal_recycle="aer_split.internal_recycle",
+        ras="underflow_split.ras",
+        wastage="underflow_split.waste",
+    )
+
+
 def build_a2o(
     model: CompiledModel | None = None,
     *,
@@ -323,55 +431,7 @@ def build_a2o(
         )
     )
 
-    # ----- Anaerobic selector (no aeration) -----
-    for i, vol in enumerate(A2O_ANAEROBIC_VOLUMES):
-        plant.add_unit(
-            CSTRUnit(
-                name=f"anaer{i + 1}",
-                model=model,
-                volume=vol,
-                input_port_names=["inlet"],
-                conditions=conditions,
-                aeration=None,
-            )
-        )
-
-    # ----- Anoxic mixer: anaerobic outlet + internal (nitrate) recycle -----
-    plant.add_unit(
-        MixerUnit(
-            name="anoxic_mix",
-            input_port_names=["upstream", "internal_recycle"],
-            model=model,
-        )
-    )
-
-    # ----- Anoxic zone (denitrification, no aeration) -----
-    for i, vol in enumerate(A2O_ANOXIC_VOLUMES):
-        plant.add_unit(
-            CSTRUnit(
-                name=f"anox{i + 1}",
-                model=model,
-                volume=vol,
-                input_port_names=["inlet"],
-                conditions=conditions,
-                aeration=None,
-            )
-        )
-
-    # ----- Aerobic zone (nitrification + luxury P uptake) -----
-    for i, vol in enumerate(A2O_AEROBIC_VOLUMES):
-        plant.add_unit(
-            CSTRUnit(
-                name=f"aer{i + 1}",
-                model=model,
-                volume=vol,
-                input_port_names=["inlet"],
-                conditions=conditions,
-                aeration=Aeration(kla=A2O_AEROBIC_KLA[i], do_sat=A2O_DO_SATURATION, species="SO2"),
-            )
-        )
-
-    n_aer = len(A2O_AEROBIC_VOLUMES)
+    _add_a2o_zones(plant, model, conditions)
 
     # ----- Aerobic outlet splitter: internal recycle Qa + clarifier feed -----
     plant.add_unit(
@@ -386,55 +446,5 @@ def build_a2o(
     # ----- Secondary clarifier (Takács 1-D settler, or the fast IdealClarifier) -----
     _add_a2o_clarifier(plant, model, Q_underflow, use_takacs)
 
-    # ----- Underflow splitter: RAS Qr + wastage Qw -----
-    plant.add_unit(
-        SetpointSplitter(
-            name="underflow_split",
-            model=model,
-            output_port_flows={"ras": Qr},
-            remainder_port="waste",
-        )
-    )
-
-    # ----- Feed-forward edges -----
-    plant.connect("front_mix", "anaer1")
-    for i in range(1, len(A2O_ANAEROBIC_VOLUMES)):
-        plant.connect(f"anaer{i}", f"anaer{i + 1}")
-    plant.connect(f"anaer{len(A2O_ANAEROBIC_VOLUMES)}", "anoxic_mix.upstream")
-    plant.connect("anoxic_mix", "anox1")
-    for i in range(1, len(A2O_ANOXIC_VOLUMES)):
-        plant.connect(f"anox{i}", f"anox{i + 1}")
-    last_anox = f"anox{len(A2O_ANOXIC_VOLUMES)}"
-    if ferric is not None:
-        # Insert a metal-salt dosing unit on the line into the aerobic zone, so
-        # the dosed metal hydroxide precipitates phosphate (chemical-P) in the
-        # aerated reactors alongside the biological uptake.
-        reagent = Reagent.from_species(model, {"XMeOH": ferric.xmeoh_conc}, label="ferric")
-        plant.add_unit(DosingUnit("ferric_dose", reagent, flow=ferric.flow))
-        plant.connect(last_anox, "ferric_dose.in")
-        plant.connect("ferric_dose.out", "aer1")
-    else:
-        plant.connect(last_anox, "aer1")
-    for i in range(1, n_aer):
-        plant.connect(f"aer{i}", f"aer{i + 1}")
-    plant.connect(f"aer{n_aer}", "aer_split")
-    plant.connect("aer_split.to_clarifier", "clarifier")
-    plant.connect("clarifier.underflow", "underflow_split")
-
-    # ----- Recycles (auto-seeded zero-flow back-edges) -----
-    plant.connect("aer_split.internal_recycle", "anoxic_mix.internal_recycle")
-    plant.connect("underflow_split.ras", "front_mix.ras")
-
-    # Canonical entry / exit endpoints.
-    plant.influent_endpoint = "front_mix.fresh"
-    plant.effluent_endpoint = "clarifier.overflow"
-
-    # Semantic stream shortcuts.
-    register_recycle_streams(
-        plant,
-        internal_recycle="aer_split.internal_recycle",
-        ras="underflow_split.ras",
-        wastage="underflow_split.waste",
-    )
-
+    _wire_a2o(plant, model, Qr, ferric)
     return plant
