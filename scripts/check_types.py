@@ -48,7 +48,7 @@ PACKAGE = "aquakin"
 RECORDED: dict[str, int] = {
     "aquakin/__main__.py": 1,
     "aquakin/core/lexer.py": 1,
-    "aquakin/core/model.py": 3,
+    "aquakin/core/model.py": 2,
     "aquakin/core/nodes.py": 3,
     "aquakin/core/parser.py": 1,
     "aquakin/core/registry.py": 2,

@@ -11,7 +11,7 @@ numerics, parameter namespacing and conditions. Loaded automatically when
 editing files under `aquakin/core/` or `aquakin/utils/`.
 
 **Topic rules split out of this file** (each auto-loads for its own files; read
-it on demand when a change elsewhere, e.g. the wiring in `core/model.py` or the
+it on demand when a change elsewhere, e.g. the wiring in `core/compiler.py` or the
 schema in `schema/model_spec.py`, touches the topic):
 
 | Rule | Loads for | Covers |

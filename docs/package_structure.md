@@ -16,8 +16,11 @@ aquakin/
 │   │   ├── vector_kernel.py         # vectorized rate kernel: intern subexprs +
 │   │   │                            #   batch each primitive (bit-identical to the
 │   │   │                            #   scalar stack, smaller jaxpr -> faster compile)
-│   │   ├── model.py               # CompiledModel dataclass + compile()
-│   │   │                            #   (runtime hot path: rates / dCdt / stoich)
+│   │   ├── model.py                 # CompiledModel dataclass (runtime hot path:
+│   │   │                            #   rates / dCdt / stoich)
+│   │   ├── compiler.py              # compile_model(): spec -> CompiledModel, in
+│   │   │                            #   stages (speciation, precipitation, parameters,
+│   │   │                            #   expressions, reactions)
 │   │   ├── introspect.py            # model summary / to_latex / unit + conservation
 │   │   │                            #   audits (advisory surface, delegated from
 │   │   │                            #   CompiledModel; lazy utils imports)
