@@ -53,10 +53,13 @@ hides the gap from the coverage number.
   to, never to get green. A new shipped model gets a record in the same change
   (the test fails on a model without one). The `test integrity` job refuses a
   changed record until the owner applies `numbers-changed-approved`.
-- **Physical invariants are property tests over every shipped model**: conservation
-  (`check_conservation`), and positivity (`test_positivity_properties.py`: no
-  reaction drains a species at zero). Their recorded exceptions say why; a new
-  shipped model is checked automatically and must pass or be listed with a reason.
+- **Physical invariants are property tests**: over every shipped model,
+  conservation (`check_conservation`) and positivity
+  (`test_positivity_properties.py`: no reaction drains a species at zero); over
+  randomly generated small plants (`test_random_plant_properties.py`), the mass
+  balance's closure and the steady state against a long dynamic solve. Recorded
+  exceptions say why; a new shipped model is checked automatically and must pass
+  or be listed with a reason.
 - **A surviving mutant is a missing assertion.** For the modules in
   `[tool.mutmut]` (`pyproject.toml`), the `mutation` CI job fails when a module
   has more mutants no test kills than `scripts/check_mutants.py` records. Kill
