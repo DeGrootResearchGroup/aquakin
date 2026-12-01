@@ -67,7 +67,7 @@ from aquakin.integrate._common import (
     build_step_controller,
     validate_C0_params,
 )
-from aquakin.integrate._solver import check_solve_result
+from aquakin.integrate._solver import check_solve_result, saved_steps
 
 # The label a failed reactor sensitivity solve is reported under.
 _SENS_WHAT = "forward-sensitivity solve"
@@ -346,10 +346,10 @@ def augmented_forward_sensitivity(
         # with check_solve_result (raising in the program logs Equinox's banner).
         throw=False,
     )
-    ts = sol.ts
-    y_traj = sol.ys[:, :ndof]
+    ts, ys = saved_steps(sol)
+    y_traj = ys[:, :ndof]
     # Column-major -> (n_t, ndof, k).
-    S_traj = sol.ys[:, ndof:].reshape(sol.ys.shape[0], k, ndof).transpose(0, 2, 1)
+    S_traj = ys[:, ndof:].reshape(ys.shape[0], k, ndof).transpose(0, 2, 1)
     return ts, y_traj, S_traj, sol.result
 
 
@@ -442,7 +442,7 @@ def run_forward_sensitivity(
     shared_factor: bool,
     cache: dict,
     cache_key,
-):
+) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]:
     """Run a forward-sensitivity solve and return ``(ts, y_traj, S_traj)``.
 
     The single dispatch shared by every reactor's ``solve_sensitivity`` (Batch /
@@ -493,7 +493,7 @@ def run_forward_sensitivity(
         If the solve fails (:func:`~aquakin.integrate._solver.check_solve_result`).
     """
     if sens_atol is not None or param_scale is not None:
-        *outputs, result = augmented_forward_sensitivity(
+        ts, y_traj, S_traj, result = augmented_forward_sensitivity(
             make_f_flat(cond),
             y0_flat,
             params,
@@ -510,7 +510,9 @@ def run_forward_sensitivity(
             max_steps=max_steps,
             shared_factor=shared_factor,
         )
-        return check_solve_result(result, tuple(outputs), max_steps=max_steps, what=_SENS_WHAT)
+        return check_solve_result(
+            result, (ts, y_traj, S_traj), max_steps=max_steps, what=_SENS_WHAT
+        )
     jitted = cache.get(cache_key)
     if jitted is None:
         jitted = build_jitted_sensitivity_solve(

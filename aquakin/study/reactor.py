@@ -66,7 +66,11 @@ from aquakin.study.common import (
 from aquakin.utils.result_files import write_trajectory, write_yaml
 
 if TYPE_CHECKING:
-    from aquakin.study.study import _Study
+    import jax.numpy as jnp
+
+    from aquakin.core.model import CompiledModel
+    from aquakin.integrate.batch import BatchReactor
+    from aquakin.study.study import _Reactor, _Study
 
 #: The kinds a reactor study can be, each with the settings it needs.
 REQUIRED = {
@@ -198,12 +202,19 @@ def experiment_names(study: _Study) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+def _reactor_of(study: _Study) -> _Reactor:
+    """The study's reactor target: every function here serves a reactor study,
+    which is one because it has a ``reactor`` block."""
+    assert study.reactor is not None, "a reactor study has a reactor"
+    return study.reactor
+
+
 def _model_source(folder: Path, study: _Study, frozen: bool) -> tuple[str, str | Path]:
     """``("shipped", name)`` or ``("file", path)``: the model the study reads,
     the snapshot's flattened copy when ``frozen``."""
     from aquakin.plant.spec import _is_file_base, _shipped_names
 
-    ref = study.reactor.model
+    ref = _reactor_of(study).model
     if frozen:
         path = folder / SNAPSHOT / _MODELS / f"{Path(ref).stem}.yaml"
     elif _is_file_base(ref):
@@ -253,8 +264,9 @@ def reactor_inputs(folder: Path, study: _Study, *, frozen: bool) -> tuple[dict[s
     from aquakin.plant.spec import _model_fingerprint, _shipped_fingerprint
 
     kind, source = _model_source(folder, study, frozen)
-    model = _shipped_fingerprint(source) if kind == "shipped" else _model_fingerprint(source)
-    inputs = {f"model:{study.reactor.model}": model}
+    # A shipped model is named by a str; a model file is a Path.
+    model = _model_fingerprint(source) if isinstance(source, Path) else _shipped_fingerprint(source)
+    inputs = {f"model:{_reactor_of(study).model}": model}
     for i, experiment in enumerate(study.experiments):
         if experiment.data is None:
             continue
@@ -271,7 +283,7 @@ def freeze_reactor(folder: Path, study: _Study, snapshot: Path) -> None:
     shipped model included), and its data tables into ``snapshot``."""
     kind, source = _model_source(folder, study, frozen=False)
     (snapshot / _MODELS).mkdir(parents=True)
-    stem = Path(study.reactor.model).stem
+    stem = Path(_reactor_of(study).model).stem
     ref = {"source": "shipped"} if kind == "shipped" else {"source": str(Path(source).resolve())}
     (snapshot / _MODELS / f"{stem}.yaml").write_text(_flattened(ref, stem, folder))
     (snapshot / _DATA).mkdir()
@@ -295,9 +307,9 @@ class _Batch:
     experiment's initial state, with the factor that takes the study's times
     to the model's."""
 
-    model: object
-    reactor: object
-    params: object
+    model: CompiledModel
+    reactor: BatchReactor
+    params: jnp.ndarray
     initial: list
     names: list[str]
     to_model_time: float
@@ -324,17 +336,18 @@ def _set_up(folder: Path, study: _Study, frozen: bool) -> _Batch:
     from aquakin.integrate._common import native_time_factor
 
     kind, source = _model_source(folder, study, frozen)
-    model = load_model(source) if kind == "shipped" else load_model_from_file(source)
+    model = load_model_from_file(source) if isinstance(source, Path) else load_model(source)
     unknown = [s for s in study.observed if s not in model.species_index]
     if unknown:
         raise StudyError(
             f"observed: the model has no species {', '.join(unknown)} (its species: "
             f"{', '.join(model.species)})"
         )
-    integrator = study.reactor.integrator.model_dump(exclude_none=True)
+    reactor_spec = _reactor_of(study)
+    integrator = reactor_spec.integrator.model_dump(exclude_none=True)
     tolerances = {k: integrator.pop(k) for k in ("rtol", "atol") if k in integrator}
     conditions = _setting(
-        "reactor.conditions", lambda: model.default_conditions().with_(**study.reactor.conditions)
+        "reactor.conditions", lambda: model.default_conditions().with_(**reactor_spec.conditions)
     )
     params = _setting("parameters", lambda: model.parameter_values(study.parameters))
     initial = [
@@ -358,12 +371,12 @@ def _named(model, params) -> dict[str, float]:
 
 def _observations(folder: Path, study: _Study, frozen: bool) -> list[tuple]:
     """Each experiment's ``(t, observations (n_t, n_observed))`` from its table."""
-    return [
-        _read_observations(
-            _data_file(folder, e.data, frozen), list(study.observed), f"experiments[{i}].data"
-        )
-        for i, e in enumerate(study.experiments)
-    ]
+    tables = []
+    for i, e in enumerate(study.experiments):
+        assert e.data is not None, "check_reactor_study refuses a fit experiment without data"
+        path = _data_file(folder, e.data, frozen)
+        tables.append(_read_observations(path, list(study.observed), f"experiments[{i}].data"))
+    return tables
 
 
 def _on_one_grid(series: list[tuple[str, np.ndarray, dict]]) -> tuple[np.ndarray, dict]:
@@ -471,6 +484,7 @@ def _planned(study: _Study, entries, initial) -> list:
 
     from aquakin import Experiment
 
+    assert study.sigma is not None, "REQUIRED makes sigma a planned study's setting"
     sigma = np.asarray(study.sigma, dtype=float) if isinstance(study.sigma, list) else study.sigma
     return [
         Experiment(

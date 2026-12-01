@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import warnings
 from collections.abc import Callable, Mapping
+from typing import TypeVar
 
 import diffrax
 import equinox as eqx
@@ -25,6 +26,9 @@ from aquakin.integrate._config import (
     SolverAttributes,
     SolverSettings,
 )
+
+#: What :func:`check_solve_result` passes through unchanged.
+_T = TypeVar("_T")
 
 
 def validate_t_eval(t_eval_arr: jnp.ndarray, t0: float, t1: float) -> None:
@@ -139,7 +143,7 @@ def step_budget_message(max_steps, what: str) -> str:
     )
 
 
-def check_solve_result(result, outputs, *, max_steps, what: str):
+def check_solve_result(result, outputs: _T, *, max_steps, what: str) -> _T:
     """Raise if a solve run with ``throw=False`` did not finish; else return ``outputs``.
 
     A solve whose ``diffeqsolve`` raises on failure (``throw=True``) does so
@@ -189,6 +193,26 @@ def check_solve_result(result, outputs, *, max_steps, what: str):
     # Equinox's error type, as ``throw=True`` raised: callers that recognize a
     # failed solve by it (the calibration multistart) keep doing so.
     raise eqx.EquinoxRuntimeError(f"The {what} stopped before the end of its span: {reason}")
+
+
+def saved_steps(sol) -> tuple[jnp.ndarray, jnp.ndarray]:
+    """The saved times and states ``(sol.ts, sol.ys)`` of a diffrax solve.
+
+    Diffrax types both as optional, ``None`` when the ``SaveAt`` saves no step;
+    every caller here saves some (``t1=True`` or ``ts=``), so they are arrays.
+
+    Parameters
+    ----------
+    sol : diffrax.Solution
+        A solve whose ``SaveAt`` saves at least one step.
+
+    Returns
+    -------
+    ts, ys : jnp.ndarray
+        The saved times and the states at them.
+    """
+    assert sol.ts is not None and sol.ys is not None, "this solve's SaveAt saves steps"
+    return sol.ts, sol.ys
 
 
 @contextlib.contextmanager
