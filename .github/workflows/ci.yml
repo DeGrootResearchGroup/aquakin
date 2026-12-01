@@ -11,6 +11,15 @@ on:
     # The `refresh-durations` label likewise records the fast tier's durations
     # on the PR's branch (see `refresh-fast-durations`).
     types: [opened, synchronize, reopened, labeled]
+  # The merge queue: GitHub builds main + the PRs ahead + this PR on a temporary
+  # gh-readonly-queue/main/... branch and merges it only when the required checks
+  # pass there, so main only ever becomes a tested combination. The fast jobs and
+  # the three required checks (fast gate, lint, typecheck) run on it; the checks
+  # of a PR's own diff (test integrity, bug fix test, mutation, smoke) already
+  # passed on the PR and skip, as do the coverage upload and the path-filtered
+  # widget / browser jobs. tests/unit/test_ci_merge_queue.py pins which run.
+  merge_group:
+    types: [checks_requested]
   schedule:
     # Weekly (Mon 07:23 UTC): refresh `.test_durations` so the unit and the
     # slow/validation pytest-split shards stay duration-balanced as tests are
@@ -602,7 +611,7 @@ jobs:
     name: widget bundle and package
     if: >-
       github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
-      && github.event.action != 'labeled'
+      && github.event_name != 'merge_group' && github.event.action != 'labeled'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -672,7 +681,7 @@ jobs:
     name: browser tests (editor in Chromium)
     if: >-
       github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
-      && github.event.action != 'labeled'
+      && github.event_name != 'merge_group' && github.event.action != 'labeled'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -738,7 +747,7 @@ jobs:
     needs: [unit, integration, ui]
     if: >-
       always() && github.event_name != 'schedule'
-      && github.event_name != 'workflow_dispatch'
+      && github.event_name != 'workflow_dispatch' && github.event_name != 'merge_group'
       && github.event.action != 'labeled'
     runs-on: ubuntu-latest
     timeout-minutes: 10

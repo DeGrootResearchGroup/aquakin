@@ -406,6 +406,9 @@ an informational status.
 **Pushing and merging.**
 - When other sessions are working in the repository, look at the open PRs
   before starting and stay out of files another PR is rewriting.
+- When the merge queue is on (`docs/ci.md`), a PR merges through it: the
+  required checks rerun on `main` plus the PRs ahead of it. A PR the queue
+  removes failed on that combination; fix it like any CI failure.
 - Check the PR's state before pushing to its branch: a commit pushed while it
   is being merged is lost. After a merge, new work starts a new branch from
   `main`.

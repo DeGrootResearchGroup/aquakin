@@ -474,6 +474,31 @@ protection must be repointed to `fast gate` or merges block forever waiting on
 checks that never report.) The **`lint (ruff)`** job is also a required check,
 under that stable name.
 
+**Merge queue.** The workflow also runs on `merge_group`, the event of GitHub's
+merge queue. Choosing "Merge when ready" on an approved PR adds it to the queue.
+GitHub then builds `main` plus the PRs ahead of it plus this PR on a temporary
+`gh-readonly-queue/main/...` branch, runs the required checks there, and moves
+`main` to that commit only if they pass. A PR that fails in the queue is removed
+from it, and the PRs behind it are retested without it. `main` therefore only
+becomes a combination that was tested as a whole: a PR whose own CI passed
+before another PR changed what it is checked against cannot break `main`.
+
+On a queue event the fast shards, `docs`, `docs-examples`, `lint` and
+`typecheck` run, and `fast gate` aggregates them. The checks of a PR's own diff
+(`test integrity`, `bug fix test`, `mutation`, `smoke`) passed on the PR and
+read its base ref, so they skip, and `fast gate` counts a skipped job as passed.
+The coverage upload and the path-filtered `widget` / `browser` jobs skip too.
+`tests/unit/test_ci_merge_queue.py` evaluates every job's `if:` for a queue
+event and fails when a job outside its `RUN_IN_QUEUE` list would run there.
+A required check that skips on `merge_group` reports nothing, and the queue
+would wait for it forever.
+
+To turn it on (repository settings, owner only): in the branch protection rule
+for `main` (or a ruleset), enable **Require merge queue** with merge method
+**Squash**, keep the same required checks, and start with build concurrency 1 /
+group size 1. Each queued PR then reruns the fast gate on the combination, about
+30 minutes and the cost of one more fast-gate run per merge.
+
 A green fast gate is the merge gate. The package requires Python 3.11 or later
 (`requires-python >= 3.11`), because the dependency floors (jax/jaxlib 0.10,
 diffrax 0.7, optimistix 0.1) require it; CI tests 3.11, 3.12 and 3.13. The
