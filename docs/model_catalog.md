@@ -78,7 +78,11 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   numerical guard that is not part of the published model, aquakin floors
   that 1/f_PP factor at f_min = 0.001 g P/g COD, so the rate is capped and
   finite down to XPP = 0. The floor is inactive whenever f_PP is above
-  f_min, where the rate is exactly the published one.
+  f_min, where the rate is exactly the published one. As published,
+  glycogen and poly-P are formed from the PAO biomass, which PHA
+  consumption forms from PHA, so a glycogen-formation process on its own
+  returns some oxygen (or nitrate); only together with PHA consumption is
+  it the physical conversion of PHA to glycogen.
   *(18 species, 22 reactions.)*
 
 `asm2d_chemp`

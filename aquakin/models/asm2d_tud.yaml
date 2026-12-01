@@ -11,7 +11,14 @@ model:
     the published model, that 1/f_PP factor is floored at
     f_min = 1e-3 g P/g COD, so the rates stay finite at XPP = 0; the floor is
     inactive, and the rates are exactly the published ones, whenever
-    f_PP > f_min.
+    f_PP > f_min. As in the published model, glycogen and poly-P formation
+    draw on the PAO biomass, which the PHA-consumption processes form from
+    PHA: glycogen needs less oxidation than biomass, so a glycogen-formation
+    process on its own returns electron acceptor (O2, or nitrate from N2), and
+    only its sum with PHA consumption is the physical PHA -> glycogen
+    conversion. The glycogen rate does not require PHA consumption to be
+    running, so a state where glycogen forms while PHA consumption is stopped
+    produces O2 or nitrate.
   references:
     - "Meijer, van Loosdrecht & Heijnen (2001). Metabolic modelling of full-scale biological nitrogen and phosphorus removing WWTP's. Water Res. 35(11), 2711-2723. doi:10.1016/S0043-1354(00)00567-4"
     - "Murnleitner, Kuba, van Loosdrecht & Heijnen (1997). An integrated metabolic model for the aerobic and denitrifying biological phosphorus removal. Biotechnol. Bioeng. 54(5), 434-450."
