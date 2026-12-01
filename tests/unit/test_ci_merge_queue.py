@@ -7,19 +7,17 @@ there but needs a pull request (its base ref, its diff) fails every queued PR.
 So which jobs run on a queue event is pinned here, by evaluating each job's
 ``if:`` as GitHub would for a ``merge_group`` event.
 
-The evaluator handles the subset of GitHub's expression syntax the workflow
-uses (``==``, ``!=``, ``&&``, ``||``, ``!``, parentheses, ``always()``,
-``contains(...)``). As GitHub does, it reads an event property the queue event
-does not carry (a PR's labels, a label name) as null, and a skipped job's
-``needs.<job>.outputs`` as empty. Any other term fails the test, rather than
-being guessed.
+The evaluator (``tests/github_expressions.py``) reads an event property the
+queue event does not carry (a PR's labels, a label name) as null, as GitHub
+does, and a skipped job's ``needs.<job>.outputs`` as empty.
 """
 
-import re
 from pathlib import Path
 
 import pytest
 import yaml
+
+from tests.github_expressions import evaluate
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -30,10 +28,6 @@ RUN_IN_QUEUE = {
     "lint", "typecheck", "fast-gate", "unit", "integration", "ui", "docs-examples", "docs",
 }  # fmt: skip
 
-_TOKEN = re.compile(
-    r"\s*(?:(?P<str>'[^']*')|(?P<op>==|!=|&&|\|\||!|\(|\)|,)"
-    r"|(?P<name>[A-Za-z_][\w.\-*]*(?:\(\))?))"
-)
 CONTEXT = {
     "github.event_name": "merge_group",
     "github.event.action": "",
@@ -45,95 +39,8 @@ def _workflow():
     return yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())
 
 
-def _tokens(expr):
-    pos, out = 0, []
-    expr = expr.strip()
-    if expr.startswith("${{") and expr.endswith("}}"):
-        expr = expr[3:-2]
-    while pos < len(expr.rstrip()):
-        m = _TOKEN.match(expr, pos)
-        if not m:
-            raise ValueError(f"cannot read {expr[pos:]!r} in {expr!r}")
-        out.append(next((k, v) for k, v in m.groupdict().items() if v is not None))
-        pos = m.end()
-    return out
-
-
-def evaluate(expr, context=CONTEXT):
-    """The value of a GitHub ``if:`` expression in ``context`` (bool or str)."""
-    toks = _tokens(expr)
-    i = 0
-
-    def peek():
-        return toks[i] if i < len(toks) else (None, None)
-
-    def take(expected=None):
-        nonlocal i
-        tok = toks[i]
-        if expected is not None and tok[1] != expected:
-            raise ValueError(f"expected {expected!r}, got {tok[1]!r} in {expr!r}")
-        i += 1
-        return tok
-
-    def atom():
-        kind, val = take()
-        if val == "(":
-            v = disjunction()
-            take(")")
-            return v
-        if val == "!":
-            return not atom()
-        if kind == "str":
-            return val[1:-1]
-        if kind == "name" and val.startswith("github.event.") and val not in context:
-            return None  # not carried by a merge_group event: null, as in GitHub
-        if kind == "name" and val.startswith("needs.") and ".outputs." in val:
-            return ""  # the job it reads skips on a queue event: no outputs
-        if val == "always()":
-            return True
-        if val == "contains":
-            take("(")
-            haystack = disjunction()
-            take(",")
-            needle = disjunction()
-            take(")")
-            return haystack is not None and needle in haystack
-        if kind == "name" and val in context:
-            return context[val]
-        raise ValueError(f"unknown term {val!r} in {expr!r}")
-
-    def comparison():
-        left = atom()
-        while peek()[1] in ("==", "!="):
-            op = take()[1]
-            right = atom()
-            left = (left == right) if op == "==" else (left != right)
-        return left
-
-    def conjunction():
-        v = comparison()
-        while peek()[1] == "&&":
-            take()
-            rhs = comparison()
-            v = v and rhs
-        return v
-
-    def disjunction():
-        v = conjunction()
-        while peek()[1] == "||":
-            take()
-            rhs = conjunction()
-            v = v or rhs
-        return v
-
-    value = disjunction()
-    if i != len(toks):
-        raise ValueError(f"unread tokens {toks[i:]} in {expr!r}")
-    return value
-
-
 def runs_in_queue(job):
-    return bool(evaluate(str(job.get("if", "true")))) if "if" in job else True
+    return bool(evaluate(str(job.get("if", "true")), CONTEXT)) if "if" in job else True
 
 
 def test_the_workflow_runs_on_the_merge_queue():
@@ -181,6 +88,6 @@ def test_fast_gate_passes_the_checks_that_skip_in_the_queue():
 def test_the_evaluator(expr, value):
     if value is None:
         with pytest.raises(ValueError, match="unknown term 'true'"):
-            evaluate(expr)
+            evaluate(expr, CONTEXT)
     else:
-        assert evaluate(expr) is value
+        assert evaluate(expr, CONTEXT) is value

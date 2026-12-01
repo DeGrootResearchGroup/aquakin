@@ -178,13 +178,20 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Each approval label is read into the environment and becomes one
+      # argument: a flag interpolated on a line of its own is run as a command
+      # of its own, and the script never sees it
+      # (tests/unit/test_ci_approval_labels.py).
       - name: Refuse a weakened test
-        run: >-
-          python scripts/check_test_integrity.py --base "origin/${{ github.base_ref }}"
-          ${{ contains(github.event.pull_request.labels.*.name, 'test-weakening-approved')
-              && '--report-only' || '' }}
-          ${{ contains(github.event.pull_request.labels.*.name, 'numbers-changed-approved')
-              && '--numbers-approved' || '' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          WEAKENING_APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'test-weakening-approved') }}
+          NUMBERS_APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'numbers-changed-approved') }}
+        run: |
+          args=(--base "origin/$BASE_REF")
+          if [ "$WEAKENING_APPROVED" = true ]; then args+=(--report-only); fi
+          if [ "$NUMBERS_APPROVED" = true ]; then args+=(--numbers-approved); fi
+          python scripts/check_test_integrity.py "${args[@]}"
 
   # ---- Bug fix test: a fix's test fails without the fix (pull requests only) --
   # A PR that adds a changelog.d/*.fixed.md fragment is a bug fix; its new and
