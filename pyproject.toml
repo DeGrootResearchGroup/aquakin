@@ -258,6 +258,10 @@ process_isolation = "forkserver"
 forkserver_warmup = "import"
 preload_modules_file = "scripts/mutmut_preload.txt"
 timeout_multiplier = 5.0
+# Collect garbage before each test (tests/mutation_gc.py), so a mutant is
+# never killed only by objects an earlier test left for the collector: when the
+# collector runs varies, and so would the verdict.
+pytest_add_cli_args = ["-p", "tests.mutation_gc"]
 pytest_add_cli_args_test_selection = [
     "tests/unit/test_lexer.py",
     "tests/unit/test_precedence.py",

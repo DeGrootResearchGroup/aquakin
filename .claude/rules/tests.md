@@ -65,7 +65,10 @@ hides the gap from the coverage number.
   has more mutants no test kills than `scripts/check_mutants.py` records. Kill
   one with a test of the behaviour it changed (`mutmut show <name>` gives the
   diff); mark a mutant no test can kill with `# pragma: no mutate` and the
-  reason. Never raise its `RECORDED` entry.
+  reason. Never raise its `RECORDED` entry. A killing test must kill the
+  mutant on its own: the mutation run collects garbage before every test
+  (`tests/mutation_gc.py`), so a kill that needed an earlier test's leftovers
+  shows as a survivor, and the fix is a test that sets up its own state.
 - **A repository-wide count check is a ratchet built on `tests/ratchet.py`**
   (`ratchet_problems`): record today's debt per file, fail on a new one and on
   a stale entry. A script under `scripts/` is tested by loading it with

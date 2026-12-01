@@ -94,14 +94,19 @@ nor concentrating it in a few files makes the whole suite fast.
   seconds. On a pull request its first step (`scripts/check_mutants.py
   --select`) picks the modules whose source, or a package module they import,
   the PR changed, or all of them when the PR changes the shared test setup
-  (`conftest.py`, `tests/conftest.py`, `tests/helpers.py`), a shipped model, a
+  (`conftest.py`, `tests/conftest.py`, `tests/helpers.py`,
+  `tests/mutation_gc.py`), a shipped model, a
   test the configuration runs, the configuration or the script; any other PR
   installs nothing. A push to `main` mutates every module (`--list`), so drift a
   selection missed shows on `main`, not on a later, unrelated PR. It then
   mutates them, runs their tests against each mutant, and
   `scripts/check_mutants.py --modules` fails when a module has more surviving
   mutants than its `RECORDED` entry (a ratchet, which the `test integrity` job
-  also refuses to raise), or when a selected module produced no results. A whole run
+  also refuses to raise), or when a selected module produced no results. The
+  run loads `tests/mutation_gc.py`, which collects garbage before each test, so
+  a verdict cannot depend on when Python's cyclic collector last ran (a mutant
+  killed only while an earlier test's classes were still uncollected flipped
+  between runs). A whole run
   is about 15 minutes on 4 cores. It is required through `fast gate`, which
   needs it; a PR that touches none of those files spends seconds on it.
 - The **`docs`** job (job name **`docs (sphinx)`**, 3.12) runs on **every PR and
