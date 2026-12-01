@@ -86,6 +86,7 @@ ALWAYS = (
     "conftest.py",
     "tests/conftest.py",
     "tests/helpers.py",
+    "tests/mutation_gc.py",
     "aquakin/models/",
 )
 
