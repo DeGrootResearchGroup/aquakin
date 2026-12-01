@@ -1,6 +1,6 @@
 # Study results as files: design proposal (2026-12-01)
 
-Status: **proposal, awaiting the owner's decisions** (D1–D6 at the end). Builds
+Status: **proposal**; D1 decided (CSV, with a per-project style), D2–D6 awaiting the owner (at the end). Builds
 on `.claude/notes/studies-design.md`; nothing here is implemented.
 
 ## The problem
@@ -126,6 +126,40 @@ aquakin.study.read_results(
   `aquakin.load_results(folder)`, through the same writer and reader, so a
   script's results are a study's results.
 
+## CSV style (owner's decision, 2026-12-01)
+
+Where the decimal mark is a comma (French Canadian, most of Europe), Excel
+opens a `,`-separated file as one column, and a `;`-separated file with `.`
+decimals reads its numbers as text or dates. So the style is a **named
+choice**, setting the field separator and the decimal mark together:
+
+| style | separator | decimal mark |
+|---|---|---|
+| `standard` (default) | `,` | `.` |
+| `excel-comma-decimal` | `;` | `,` |
+
+- **A per-project setting**, in a new project file `<project>/aquakin.yaml`
+  (`results: {csv: <style>}`): every program that runs a study (editor, CLI,
+  MCP) knows the project folder, and everyone sharing the project gets the same
+  files. A project without the file or the key writes `standard`.
+- **The user's preference seeds new projects.** The editor's preferences
+  (`aquakin_ui/settings.py`, `ui.json`) hold a default style, written into
+  `aquakin.yaml` when the editor creates a project. The preference is never
+  read at run time, so a run gives the same files whichever program starts it,
+  and `aquakin` reads no `aquakin_ui` file. The MCP and the CLI set the project
+  setting directly.
+- **Reading never depends on the setting.** Each CSV's style is recorded in
+  `index.yaml`, and the reader uses it; a CSV without an index entry (an older
+  study, a user's data table) has its style detected. Calibration `data:` and
+  influent tables may be in either style.
+- **Changing the style never makes a study stale** (it is not one of the run's
+  inputs) and rewrites no existing results; the next run writes the new style.
+- Lossless either way: `repr`, with `,` for `.` in `excel-comma-decimal`.
+- The writer and the reader also stop holding the whole table as Python
+  strings (`_write_csv` builds the file in a `StringIO`, `read_trajectory`
+  parses every row into lists): that, more than the size, is what makes a
+  large CSV hurt.
+
 ## Size control
 
 - The save interval is the study's `time` (today's `t_eval`); the form says it
@@ -148,7 +182,7 @@ written next, and plugs into this layout without changing it.
 
 | | decision | options | recommendation |
 |---|---|---|---|
-| D1 | format of the full state record | (a) CSV per unit, the existing writer: no dependency, opens in a spreadsheet, ~2× Parquet's size; (b) Parquet: 2× smaller, 100× faster to read one column, needs pyarrow (166 MB) as a dependency or an extra (an extra means two formats for one file); (c) `.npz`: no dependency, fast, but Python-only | **(a)**, keeping the format behind `result_files` so a change to (b) later is one module. Revisit if a real run's write time or size hurts. |
+| D1 | format of the full state record | (a) CSV per unit, the existing writer: no dependency, opens in a spreadsheet, ~2× Parquet's size; (b) Parquet: 2× smaller, 100× faster to read one column, needs pyarrow (166 MB) as a dependency or an extra (an extra means two formats for one file); (c) `.npz`: no dependency, fast, but Python-only | **Decided: (a)**, with the CSV style above (per project, seeded from the user's preference, read from the index). The format stays behind `result_files`, so a change to (b) later is one module. |
 | D2 | what a dynamic `simulate` saves by default, and the warning threshold | all unit states, or none unless asked | **all unit states**, plus plant inlets and outlets; warn above **200 MB** estimated |
 | D3 | precision | lossless `repr` (the existing rule, bit-for-bit) or 7 significant digits (half the size) | **lossless**; it is what makes a reloaded state reproduce a run |
 | D4 | every internal stream over time | write all, or named + inlets/outlets and rebuild others from the states | **named + inlets/outlets**; an internal stream is derived from the states, and a rebuild through the plant is offered when the plant still builds |
