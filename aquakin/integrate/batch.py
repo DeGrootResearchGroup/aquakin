@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import diffrax
 import jax
@@ -454,7 +455,7 @@ class BatchReactor(GradientCheckMixin):
     def _build_jitted_solve(self, t0: float, t1: float, has_t_eval: bool):
         """Build a jit-compiled inner solver for a specific call signature."""
         model = self.model
-        kw = dict(
+        kw: dict[str, Any] = dict(
             t0=t0,
             t1=t1,
             rtol=self.rtol,

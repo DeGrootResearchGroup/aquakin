@@ -525,7 +525,7 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
                 return jnp.full((self.n_layers,), X_f)
             return jnp.asarray(np.tile(part_defaults, self.n_layers))
 
-        tss = self._initial_blanket_tss(X_f)
+        tss = self._initial_blanket_tss(X_f, self.init_underflow_Q)
         if self.composition_mode == "lumped_tss":
             return jnp.asarray(tss)
 
@@ -535,7 +535,7 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         state = scale[:, None] * part_defaults[None, :]  # (n_layers, n_part)
         return jnp.asarray(state.reshape(-1))
 
-    def _initial_blanket_tss(self, default_tss: float) -> np.ndarray:
+    def _initial_blanket_tss(self, default_tss: float, init_underflow_Q: float) -> np.ndarray:
         """Per-layer TSS (g/m³) for a settled-blanket start, shape ``(n_layers,)``.
 
         Builds a state-point-analysis profile -- clarification (above-feed)
@@ -549,6 +549,9 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         default_tss : float
             TSS (g/m³) of the model's default particulate concentrations, used
             as the feed TSS when ``init_feed_tss`` is not set.
+        init_underflow_Q : float
+            The design underflow flow (m³/d): ``self.init_underflow_Q``, which
+            the caller has found set.
 
         Returns
         -------
@@ -566,11 +569,11 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         # In underflow-controlled mode the design overflow is not given, so use
         # the blanket underflow as a stand-in (ratio ~2, right for BSM loading) --
         # this only seeds the initial profile, which then relaxes.
-        Q_u = float(self.init_underflow_Q)
+        Q_u = float(init_underflow_Q)
         design_over = (
             self._setpoints["overflow_Q"].initial()
             if "overflow_Q" in self._setpoints
-            else self.init_underflow_Q
+            else init_underflow_Q
         )
         ratio = (float(design_over) + Q_u) / Q_u
         X_u = X_f * ratio
@@ -831,7 +834,7 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         t: jnp.ndarray,
         state: jnp.ndarray,
         inputs: dict[str, Stream],
-        params: jnp.ndarray,
+        params: jnp.ndarray | None,
         signals: dict | None = None,
     ) -> dict[str, Stream]:
         """Split the feed into a clarified overflow and a thickened underflow.
@@ -859,7 +862,7 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
 
         # Soluble outlets: feed pass-through by default; the held top/bottom
         # layers when soluble_holdup is on (so the liquid volume has damped them).
-        if self.soluble_holdup:
+        if sol_layered is not None:
             sol_overflow = sol_layered[self.n_layers - 1]
             sol_underflow = sol_layered[0]
         else:
@@ -924,7 +927,7 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         t: jnp.ndarray,
         state: jnp.ndarray,
         inputs: dict[str, Stream],
-        params: jnp.ndarray,
+        params: jnp.ndarray | None,
         signals: dict | None = None,
     ) -> jnp.ndarray:
         s_in = inputs[self.input_port]
@@ -968,7 +971,7 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
             convection = self._convection(layered, C_in_part, Q_in, v_up, v_down, h_layer)
             part_dstate = (convection + settling).reshape((-1,))
 
-        if not self.soluble_holdup:
+        if sol_layered is None:
             return part_dstate
 
         # Soluble holdup: bulk convection through the layers, no settling (the
