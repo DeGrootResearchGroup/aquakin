@@ -21,3 +21,9 @@ When adding or editing a shipped model:
   (`python scripts/update_golden.py <name>`); an edit that moves a recorded
   number is the owner's decision, and the `test integrity` job waits for their
   `numbers-changed-approved` label. Rules: `.claude/rules/tests.md`.
+- **No reaction may consume a species at zero** (`tests/integration/test_positivity_properties.py`):
+  give every consumer a switching function on what it consumes, or, where the
+  published model has none, list the `model/species` pair in `RECORDED_DRAINS`
+  with the reason; a new entry needs the owner's `test-weakening-approved`. A
+  drain the model's source does not have is a stoichiometry or rate error that
+  conservation cannot see.
