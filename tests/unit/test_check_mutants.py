@@ -255,3 +255,48 @@ def test_workers_start_jax_after_the_fork(cm):
         [sys.executable, "-c", probe, "aquakin"], capture_output=True, text=True, check=True
     )
     assert started.stdout.strip() == "True"
+
+
+_DROPPED_CYCLE = '''
+import gc
+import weakref
+
+REFS = []
+
+
+class Node:
+    pass
+
+
+def test_drops_a_cycle():
+    gc.disable()  # only an explicit collection may free it
+    node = Node()
+    node.self = node
+    REFS.append(weakref.ref(node))
+
+
+def test_the_cycle_is_gone():
+    gc.enable()
+    assert REFS[0]() is None
+'''
+
+
+@pytest.mark.parametrize("plugin, collected", [(True, True), (False, False)])
+def test_the_mutation_run_collects_what_an_earlier_test_dropped(cm, tmp_path, plugin, collected):
+    """A mutation run collects garbage before each test, so no test passes or
+    fails on objects an earlier test left for the collector, whose timing
+    varies between runs. The cycle the first test drops is gone by the second
+    with the plugin the configuration loads, and only with it."""
+    import subprocess
+    import sys
+
+    assert cm.configuration()["pytest_add_cli_args"] == ["-p", "tests.mutation_gc"]
+    (tmp_path / "test_cycle.py").write_text(_DROPPED_CYCLE)
+    args = ["-p", "tests.mutation_gc"] if plugin else []
+    run = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *args,
+         str(tmp_path / "test_cycle.py")],
+        cwd=cm.ROOT, capture_output=True, text=True,
+    )
+    assert (run.returncode == 0) is collected, run.stdout
+    assert ("2 passed" if collected else "1 failed, 1 passed") in run.stdout
