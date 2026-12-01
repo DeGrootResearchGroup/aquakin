@@ -38,6 +38,7 @@ import jax.numpy as jnp
 
 from aquakin.plant._constants import check_positive
 from aquakin.plant.streams import Stream
+from aquakin.plant.units import context_state
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -191,7 +192,7 @@ class StorageTank:
         The overflow bypass (and, under level control, the release) is gated by
         the liquid level, so this reads the unit's own state from ``ctx``.
         """
-        V = jnp.asarray(ctx.state)[-1]
+        V = context_state(ctx, self.name)[-1]
         Q_out, Q_bypass, _ = self._flow_split(V, input_flows[self.input_port])
         return {"out": Q_out, "bypass": Q_bypass}
 

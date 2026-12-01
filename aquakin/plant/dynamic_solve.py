@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Sequence
+from typing import Any
 
 import diffrax
 import jax
@@ -74,8 +75,11 @@ def _check_inlet_flows(self, t0: float, t1: float) -> None:
             source = next(
                 (c for c in self.connections if c.to_unit == name and c.to_port == port), None
             )
-            fed_by_influent = source is not None and source.from_unit is None
-            inlets[port] = self.influents[source.from_port] if fed_by_influent else None
+            # Only an edge from an influent (no source unit) carries an influent record.
+            if source is not None and source.from_unit is None:
+                inlets[port] = self.influents[source.from_port]
+            else:
+                inlets[port] = None
         unit.check_inlet_flows(inlets, t0, t1)
 
 
@@ -129,7 +133,7 @@ def _solve_initial_state(self, y0):
     return y0
 
 
-def _native_window(self, t_span, t_eval, time_unit, dtmax):
+def _native_window(self, t_span: tuple[float, float], t_eval, time_unit, dtmax):
     """The solve window in the plant's native (rate-constant) time unit.
 
     ``t_span`` / ``t_eval`` are converted from a caller-supplied
@@ -672,7 +676,7 @@ def _solve_stable_adjoint(
         self._colored.adjoint_jacobian_builder(t0, rtol, atol, y0=y0)
     cab = self._colored._adjoint_builder
     use_colored = bool(want_colored and cab is not None and cab[2])  # built + guard ok
-    jac_builder = cab[0] if use_colored else None
+    jac_builder = cab[0] if use_colored and cab is not None else None
     # The infrastructure to also color the *forward* solve's per-step
     # implicit Jacobian is in place (``cab[4]`` is the ColoredVeryChord for
     # the autonomized forward RHS, and ``esdirk_adjoint_solve`` accepts it
@@ -1055,7 +1059,7 @@ def _build_jitted_solve(
         rhs, _ = self._recycle.cached_rhs(t0_arr, self._split_state(y0), params)
         return rhs
 
-    kw = dict(
+    kw: dict[str, Any] = dict(
         t0=t0,
         t1=t1,
         rtol=rtol,

@@ -56,6 +56,7 @@ from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.settling import SettlingModel
 from aquakin.plant.streams import Stream
+from aquakin.plant.units import context_state
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -327,6 +328,20 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
     def _storage(self) -> bool:
         return self.feed == "storage"
 
+    @property
+    def _feed_rate(self) -> float:
+        """``feed_flow`` (m³/d) where it applies: ``__post_init__`` requires a
+        positive one unless ``feed="continuous"``."""
+        assert self.feed_flow is not None, "checked in __post_init__"
+        return float(self.feed_flow)
+
+    @property
+    def _storage_capacity(self) -> float:
+        """``storage_volume`` (m³) with ``feed="storage"``, where
+        ``__post_init__`` requires a positive one."""
+        assert self.storage_volume is not None, "checked in __post_init__"
+        return float(self.storage_volume)
+
     # ----- protocol: identity / layout -----------------------------------
     @property
     def state_size(self) -> int:
@@ -393,7 +408,7 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
             self.settling.initial_extra_state(),
         ]
         if self._storage:
-            V_s0 = self.storage_initial_fraction * float(self.storage_volume)
+            V_s0 = self.storage_initial_fraction * self._storage_capacity
             parts += [self._initial(self.storage_initial_concentrations), jnp.asarray([V_s0])]
         return jnp.concatenate(parts)
 
@@ -440,9 +455,9 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
             and ``shortfall`` (the demand the holding volume could not supply),
             each a flow (m³/d).
         """
-        demand = self._feed[self._phase_index(jnp.asarray(t))] * self.feed_flow
+        demand = self._feed[self._phase_index(jnp.asarray(t))] * self._feed_rate
         V_s = self._split_storage(state)[1]
-        capacity = float(self.storage_volume)
+        capacity = self._storage_capacity
         band = STORAGE_BAND * capacity
         pumping = jnp.clip((V_s - band) / band, 0.0, 1.0)
         draw = pumping * demand + (1.0 - pumping) * jnp.minimum(demand, inflow)
@@ -499,7 +514,7 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         with jax.ensure_compile_time_eval():
             Q = np.asarray(jax.vmap(lambda t: source.at(t).Q)(jnp.asarray(times)))
         Q = np.broadcast_to(Q, times.shape)
-        off = np.abs(Q - expected) > BATCH_FLOW_RTOL * float(self.feed_flow)
+        off = np.abs(Q - expected) > BATCH_FLOW_RTOL * self._feed_rate
         if off.any():
             i = int(np.argmax(off))
             where = "a fill phase" if expected[i] > 0.0 else "a phase that is not a fill"
@@ -529,7 +544,7 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
                 lo, hi = np.searchsorted(samples, [a + inset, b - inset])
                 points = [a + inset, 0.5 * (a + b), b - inset, *samples[lo:hi]]
                 times += points
-                expected += [float(self.feed_flow) if phase.feed else 0.0] * len(points)
+                expected += [self._feed_rate if phase.feed else 0.0] * len(points)
             k += 1
         return np.asarray(times), np.asarray(expected)
 
@@ -634,7 +649,9 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         idx = self._phase_index(t)
         out = {self.output_port: self._decant[idx] * self.decant_flow}
         if self._storage:
-            flows = self.storage_flows(t, jnp.asarray(ctx.state), input_flows[self.input_port])
+            flows = self.storage_flows(
+                t, context_state(ctx, self.name), input_flows[self.input_port]
+            )
             out[self.overflow_port] = flows["overflow"]
         return out
 
@@ -884,7 +901,7 @@ def storage_report(plant, solution, unit: str, params=None) -> StorageReport:
         draw=draw,
         overflow=overflow,
         shortfall=shortfall,
-        capacity=float(sbr.storage_volume),
+        capacity=sbr._storage_capacity,
         overflow_volume=float(np.trapezoid(overflow, t)),
         shortfall_volume=float(np.trapezoid(shortfall, t)),
     )

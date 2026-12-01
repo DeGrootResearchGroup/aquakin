@@ -21,6 +21,7 @@ from aquakin.plant import (
 )
 from aquakin.plant.influent import InfluentExpression, InfluentSeries
 from aquakin.plant.plant import Plant
+from aquakin.plant.units import FlowContext
 
 _PARTS = ["XI", "XS", "XB_H", "XB_A", "XP", "XND"]
 
@@ -378,6 +379,23 @@ def test_a_feed_mode_refuses_the_settings_it_does_not_use(sbr_model):
     assert storage.output_ports == ["effluent", "overflow"]
     assert storage.state_names()[-3:] == ("storage.A", "storage.B", "storage.V")
     np.testing.assert_array_equal(np.asarray(storage.initial_state()[-3:]), [1.0, 0.0, 5.0])
+
+
+@pytest.mark.parametrize("ctx", [None, FlowContext(state=None)])
+def test_a_storage_feed_needs_its_state_for_the_overflow(sbr_model, ctx):
+    """The overflow comes from the holding volume's level, so a storage-fed SBR
+    asks for its state when the flow context has none; given it, the overflow
+    is the holding volume's own rule."""
+    sbr = SBRUnit("s", sbr_model, [SBRPhase("fill", 1.0, feed=True)], 100.0, 1.0, 1.0,
+                  InterfaceSettling(1.0, 1.0), conditions={"T": 293.15}, feed="storage",
+                  storage_volume=10.0)
+    inflow = {"feed": jnp.asarray(3.0)}
+    with pytest.raises(ValueError, match="unit 's' splits its flow by its own state"):
+        sbr.flow_outputs(inflow, None, ctx)
+    state = sbr.initial_state()
+    flows = sbr.flow_outputs(inflow, None, FlowContext(state=state, t=jnp.asarray(0.5)))
+    expected = sbr.storage_flows(0.5, state, inflow["feed"])["overflow"]
+    assert float(flows["overflow"]) == float(expected)
 
 
 @pytest.fixture(scope="module")
