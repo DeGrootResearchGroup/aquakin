@@ -40,6 +40,34 @@ class FlowContext:
     t: jnp.ndarray | None = None
 
 
+def context_state(ctx: FlowContext | None, unit: str) -> jnp.ndarray:
+    """The unit's own state from ``ctx``, for a flow split that depends on it.
+
+    Parameters
+    ----------
+    ctx : FlowContext or None
+        The flow context :meth:`Unit.flow_outputs` was given.
+    unit : str
+        The unit's name, for the error.
+
+    Returns
+    -------
+    jnp.ndarray
+        The unit's internal state vector.
+
+    Raises
+    ------
+    ValueError
+        If ``ctx`` carries no state: the split cannot be evaluated without it.
+    """
+    if ctx is None or ctx.state is None:
+        raise ValueError(
+            f"unit '{unit}' splits its flow by its own state, so its flow_outputs "
+            "needs a FlowContext carrying that state."
+        )
+    return jnp.asarray(ctx.state)
+
+
 @runtime_checkable
 class Unit(Protocol):
     """A plant unit operation.

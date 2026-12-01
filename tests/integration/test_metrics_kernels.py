@@ -196,6 +196,29 @@ def test_cod_needs_a_cod_species(tmp_path):
         aquakin.derived_COD(jnp.ones(4), model)
 
 
+@pytest.mark.parametrize(
+    "metric, expected",
+    [
+        (aquakin.derived_TSS, 0.75 * 10.0),  # 0.75 x XS
+        (aquakin.derived_COD, 10.0),  # XS carries 1 g COD / g COD
+        (aquakin.derived_TKN, 4.0),  # SNH, with no organic N present
+        (aquakin.derived_BOD, None),
+    ],
+)
+def test_a_concentration_array_without_a_model_names_it(metric, expected, asm1):
+    """Given a bare concentration array, a derived quantity says it needs the
+    model rather than failing on ``None`` inside; passing the model, as the
+    message says, gives the quantity."""
+    C = asm1.concentrations({"XS": 10.0, "SNH": 4.0}, base="zero")
+    with pytest.raises(TypeError, match=r"also need model; pass model="):
+        metric(C)
+    value = float(metric(C, asm1))
+    if expected is not None:
+        assert value == pytest.approx(expected, rel=1e-12)
+    else:
+        assert value > 0.0
+
+
 @pytest.mark.parametrize("metric", [aquakin.effluent_averages, aquakin.effluent_quality_index])
 def test_the_explicit_form_names_what_is_missing_and_works_once_given(metric, asm1):
     """Given a time vector, the effluent metrics name the missing arguments

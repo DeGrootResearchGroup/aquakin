@@ -314,7 +314,7 @@ class Plant:
         self._model_param_index: dict[str, int] = {}
         # Static connection adjacency, rebuilt by _build_state_layout():
         self._inputs_by_unit: dict[str, list[Connection]] = {}
-        self._recycle_keys: list[tuple[str | None, str]] = []
+        self._recycle_keys: list[tuple[str, str]] = []
         # Model / unit / influent set last put on the plant's clock by
         # _resolve_time_unit, and whether the missing-time_unit warning was given.
         self._time_unit_key: tuple | None = None
@@ -929,7 +929,10 @@ class Plant:
         forced = [c for c in unit_conns if id(c) in forced_ids]
         auto_cut = [c for c in unit_conns if id(c) in cut_ids]
         self._recycle_conns = forced + auto_cut
-        self._recycle_keys = [(c.from_unit, c.from_port) for c in self._recycle_conns]
+        # Every recycle edge comes from unit_conns, so its source is a unit.
+        self._recycle_keys = [
+            (c.from_unit, c.from_port) for c in self._recycle_conns if c.from_unit is not None
+        ]
         self._recycle_seeds = {}
         for c in auto_cut:
             net = self.units[c.from_unit].model
