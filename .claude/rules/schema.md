@@ -92,7 +92,7 @@ shipped model is: `docs/model_catalog.md`.
   `asm1` and `asm3_2step*` models use Kelvin, `ref_T = 293.15`), so a model run at
   `ref_T` is unchanged by the correction. Keep it that way when adding one.
 - **A `theta` given as a parameter name is resolved at compile time**
-  (`_resolve_theta_params` in `core/model.py`). The `ln_theta` slot of its
+  (`_resolve_theta_params` in `core/compiler.py`). The `ln_theta` slot of its
   `temperature_corrections` entry holds only the log of the theta default; the
   live value comes from the parameter vector through
   `temperature_theta_params`. A new consumer that reads or rewrites

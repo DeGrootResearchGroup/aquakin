@@ -9,7 +9,8 @@ from pathlib import Path
 import yaml
 from pydantic import ValidationError
 
-from aquakin.core.model import CompiledModel, compile_model
+from aquakin.core.compiler import compile_model
+from aquakin.core.model import CompiledModel
 from aquakin.schema.inheritance import (
     apply_remove,
     merge_spec,

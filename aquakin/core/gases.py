@@ -32,6 +32,7 @@ form (Rosen & Jeppsson 2006).
 from __future__ import annotations
 
 import math
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 
 import jax.numpy as jnp
@@ -265,7 +266,7 @@ def water_vapour_pressure(T_kelvin):
     return 0.0313e5 * jnp.exp(5290.0 * (1.0 / T_REF - 1.0 / T_kelvin))
 
 
-def compile_gases(spec, species_index: dict[str, int], condition_fields: set[str]):
+def compile_gases(spec, species_index: dict[str, int], condition_fields: AbstractSet[str]):
     """Compile a model spec's ``gases:`` block, or return ``None`` without one.
 
     Parameters
