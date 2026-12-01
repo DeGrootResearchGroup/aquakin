@@ -74,8 +74,12 @@ RECORDED_DRAINS = {
     # turns negative there.
     "asm2d_tud/SNH",
     "asm3_biop/SN2",
-    # Known defect #1013: glycogen formation runs its electron acceptor
-    # backwards, so anoxic formation makes nitrate from N2.
+    # The published metabolic model forms glycogen from PAO biomass, which is
+    # itself formed from PHA by the PHA-consumption reaction; glycogen needs
+    # less oxidation than biomass, so the glycogen row on its own returns
+    # electron acceptor (makes nitrate from N2, or O2). With PHA consumption it
+    # nets to PHA -> glycogen, which consumes the acceptor; the glycogen rate
+    # does not require PHA consumption to be running.
     "asm2d_tud/SN2",
     # NOB growth takes ammonium for its biomass N with no ammonium switch.
     "asm3_2step/SNH4",
