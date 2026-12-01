@@ -110,6 +110,15 @@ def test_flow_outputs_match_compute_outputs(bsm2_asm1):
     assert float(flows["bypass"]) == pytest.approx(float(outs["bypass"].Q), rel=1e-6, abs=0)
 
 
+@pytest.mark.parametrize("ctx", [None, FlowContext(state=None)])
+def test_flow_outputs_without_the_state_names_it(bsm2_asm1, ctx):
+    """The level-gated split needs the tank's own state; without it the unit
+    says so, naming itself, rather than failing on ``None``."""
+    tank = _tank(bsm2_asm1, output_flow=200.0)
+    with pytest.raises(ValueError, match="unit 'store' splits its flow by its own state"):
+        tank.flow_outputs({"in": jnp.asarray(500.0)}, None, ctx)
+
+
 # ----- Wired BSM2 plant with reject storage -------------------------------
 
 
