@@ -13,6 +13,7 @@ import jax.numpy as jnp
 import pytest
 
 import aquakin
+from aquakin.core.tracing import is_traced
 from aquakin.plant import (
     CSTRUnit,
     MixerUnit,
@@ -910,7 +911,7 @@ def test_plant_solve_gradient_leaks_no_tracer(gradient, wrt, make_cstr_plant):
     # The per-unit param memo retains no tracer from the traced grad above.
     cache = plant.__dict__.get("_params_unit_cache")
     if cache is not None:
-        assert not any(isinstance(v, jax.core.Tracer) for v in cache[1].values())
+        assert not is_traced(*cache[1].values())
 
 
 def test_bsm1_rhs_traces_do_not_cache_slices_of_closed_over_parameters():
@@ -934,7 +935,7 @@ def test_bsm1_rhs_traces_do_not_cache_slices_of_closed_over_parameters():
     eager = plant._rhs(jnp.asarray(0.5), state, params)
     assert bool(jnp.allclose(second, eager, rtol=1e-10, atol=1e-10))
     cache = plant._params_unit_cache
-    assert not any(isinstance(value, jax.core.Tracer) for value in cache[1].values())
+    assert not is_traced(*cache[1].values())
     assert plant._params_for_unit("tank1", params) is cache[1]["tank1"]
 
 
