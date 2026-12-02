@@ -31,7 +31,7 @@ class KineticUnit(ModelTimeScaling):
     :meth:`_init_conditions` from its ``__post_init__``. Its ``rhs`` then builds
     the reaction term with :meth:`_reaction`, which is the model's canonical
     :meth:`~aquakin.core.model.CompiledModel.dCdt` (rate inputs clipped at zero
-    when the model asks for it, net consumption throttled by the positivity
+    when the model asks for it, each process throttled by the positivity
     limiter) scaled to the plant's time unit, and adds its own transport on top.
     A unit whose kinetics follow the plant temperature takes its rate conditions
     from :meth:`_operating_conditions`.
