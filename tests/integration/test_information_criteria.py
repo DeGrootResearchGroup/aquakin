@@ -328,6 +328,26 @@ def test_compare_models_refuses_different_data(known_fit, shared_decay_reactor, 
         aquakin.compare_models({"a": known_fit, "bare": bare})
 
 
+def test_a_fit_without_its_counts_is_refused(known_fit):
+    """A result that carries a log-likelihood but not how many quantities it
+    estimated from how many observations is refused by every criterion, rather
+    than failing on ``None`` in the arithmetic."""
+    uncounted = aquakin.CalibrationResult(
+        params=known_fit.params,
+        params_named=known_fit.params_named,
+        loss=known_fit.loss,
+        converged=True,
+        message="",
+        n_iter=0,
+        parameter_names=known_fit.parameter_names,
+        transforms=known_fit.transforms,
+        log_likelihood=known_fit.log_likelihood,
+    )
+    for criterion in (aquakin.aic, aquakin.aicc, aquakin.bic):
+        with pytest.raises(ValueError, match="records no count of the quantities it estimated"):
+            criterion(uncounted)
+
+
 def test_plant_fit_log_likelihood_is_the_hand_gaussian(cstr_plant):
     """The same statistics from ``Plant.calibrate`` on the single-CSTR plant,
     whose effluent is ``B = 1 - A``, ``A = A_ss + (1 - A_ss) exp(-(0.1 + k) t)``

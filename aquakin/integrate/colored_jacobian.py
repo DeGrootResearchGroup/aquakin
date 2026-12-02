@@ -33,6 +33,7 @@ through ``colored_jacobian=True``; the heavy lifting (pattern, coloring,
 root-finder) is built once per plant and reused.
 """
 
+import dataclasses
 import warnings
 from collections.abc import Callable
 
@@ -390,9 +391,11 @@ class ColoredVeryChord(VeryChord):
         Jacobian-vector product back to its columns (diagonal included).
     """
 
-    seed_matrix: jax.Array = None
-    color_of: jax.Array = None
-    pattern: jax.Array = None
+    # Required keyword fields: the parent's fields have defaults, so these
+    # cannot be positional ones without a default.
+    seed_matrix: jax.Array = dataclasses.field(kw_only=True)
+    color_of: jax.Array = dataclasses.field(kw_only=True)
+    pattern: jax.Array = dataclasses.field(kw_only=True)
     linear_solver: lx.AbstractLinearSolver = lx.LU()
 
     def init(self, fn, y, args, options, f_struct, aux_struct, tags):
