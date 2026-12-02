@@ -62,6 +62,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 import diffrax
 import jax
@@ -184,6 +185,7 @@ def _discrete_adjoint_solve(
         ys_eval, idx = _extract(sol, y0_)
         if save_stages:
             # Per-step stage derivatives k_j = f(Y_j), shape (max_steps, s, n).
+            assert sol.interpolation is not None, "a stage-saving solve keeps its dense output"
             ks = sol.interpolation.infos["k"]
             return ys_eval, (sol.ts, sol.ys, y0_, params_, idx, ks)
         return ys_eval, (sol.ts, sol.ys, y0_, params_, idx)
@@ -514,7 +516,8 @@ class _EsdirkStages:
         A, b, diag, n, s = self.A, self.b, self.diag, self.n, self.s
         f = lambda y: self.primal(0.0, y, params_)
         Js = jax.vmap(lambda Y: self.build_jac(f, Y))(Ys)
-        Ybar = [None] * s
+        # Filled from the last stage back, each before it is read.
+        Ybar: list[Any] = [None] * s
         pbar = jnp.zeros_like(params_)
         for i in range(s - 1, -1, -1):
             rhs_i = dt * b[i] * lam
