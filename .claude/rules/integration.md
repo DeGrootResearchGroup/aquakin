@@ -141,10 +141,14 @@ recompile (timings: `docs/plant_performance.md`; the plant's caches:
   a `CompiledModel` must not be mutated after its first solve.
 - **Reactor solves share a module-level cache** (`integrate/_cache.py`) keyed by
   model identity, solver settings and call signature, across instances.
-  `BatchReactor`, `PlugFlowReactor` and `ParticleTrackReactor` use it;
-  `BiofilmReactor` keeps a per-instance cache. Anything that varies between calls
-  (the particle track's times and fields, a segment's bounds, `y0`, `args`) is a
-  runtime argument, never baked into the closure.
+  `BatchReactor`, `PlugFlowReactor` and `ParticleTrackReactor` use it (the
+  batch key carries only the `t_eval` shape, the PFR key its fixed geometry);
+  `BiofilmReactor` keeps a per-instance cache.
+- **Times are runtime arguments, never baked into a compiled solve or its
+  key**: the batch and biofilm `t0` / `t1`, the particle track's sample times
+  and fields, a segment's bounds, `y0`, `args`. So a solve to a new end time (a
+  Fisher information to a new last sample, a sweep over durations) or an
+  ensemble of same-shape tracks compiles once.
 - **Located-event segments share one compiled program per solve**
   (`events.build_segment_solver`), keyed by `SegmentSettings.cache_key()`,
   whether a grid is reported, and `events.segment_signature` (the state events'
