@@ -17,6 +17,15 @@ from aquakin.plant import CSTRUnit, Plant
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.streams import Stream
 
+FORWARD_MODE_MAX_STEPS = 4096
+"""``max_steps`` for a small test reactor differentiated in forward mode through
+its solve. The forward-capable adjoint (``DirectAdjoint``) compiles a program
+that grows with ``max_steps``: a Gauss-Newton fit of the A -> B decay model
+compiles in about 10 s at 4096 and 19 s at the default 100 000, with the same
+result. The small models these tests solve take far fewer steps, and a solve
+that needed more fails with a max-steps error instead of returning a wrong
+value. The library default stays: some real models need it."""
+
 
 def inlet_stream(model, Q):
     """A unit's ``in`` port fed ``Q`` of ``model``'s default concentrations."""
