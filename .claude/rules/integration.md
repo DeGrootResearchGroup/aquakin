@@ -182,15 +182,19 @@ compiled solve (timings: `docs/plant_performance.md`):
   time. (The `_build_jitted_solve` closure captures only the model and the
   scalar settings, so the key is complete; argument shapes/dtypes are handled by
   JAX's own per-function cache.) `BatchReactor`, `PlugFlowReactor` and
-  `ParticleTrackReactor` all route through this cache: the batch key carries the
-  `(t0, t1, t_eval shape)` call signature, the PFR key the fixed geometry
+  `ParticleTrackReactor` all route through this cache: the batch key carries
+  only whether there is a `t_eval` and its shape, the PFR key the fixed geometry
   (`velocity`/`length`/`n_points`/`n_locations`), and the particle key only the
   `(model, settings)` — the particle reactor passes the track's sample times
   and condition fields as **runtime arguments** (not baked into the closure), so
   an `integrate_ensemble` over same-shape tracks compiles **once** and JAX's
   per-shape cache covers tracks of differing length. (`BiofilmReactor` keeps a
   per-instance cache — its multi-compartment geometry makes a complete
-  cross-instance key less clear-cut.)
+  cross-instance key less clear-cut.) **The batch and biofilm solves take
+  `t0` / `t1` as arguments of the compiled solve, never baked into it**, so a
+  solve to a new end time (a Fisher information or design to a new last
+  sample, a sweep over durations) compiles nothing; keep a time value out of
+  any solve's cache key unless the program cannot take it as an argument.
 - **Plant solves** are cached **per instance** (`Plant._jit_cache`), keyed by
   signature + settings. The plant RHS closes over the (static) unit graph, so
   the first solve compiles and every later solve of that plant reuses it —

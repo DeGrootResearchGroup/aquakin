@@ -55,6 +55,34 @@ def test_fresh_reactors_share_one_compiled_solver(simple_model):
     assert np.allclose(np.asarray(s1.C), np.asarray(s2.C))
 
 
+def test_a_solve_over_a_new_time_span_compiles_nothing(simple_model, xla_compiles):
+    """The time span is an argument of the compiled solve, not part of its key:
+    once a reactor has solved with and without a ``t_eval`` of a shape, solves
+    over other spans compile nothing, and each is the closed form
+    ``A(t) = exp(-k (t - t0))`` from ``A(t0) = 1``."""
+    reactor = aquakin.BatchReactor(
+        simple_model,
+        aquakin.SpatialConditions.uniform(1, T=293.15),
+        settings=aquakin.SolverSettings(rtol=1e-10, atol=1e-12),
+    )
+    C0, p = jnp.asarray([1.0, 0.0]), simple_model.default_parameters()
+    k = float(p[0])
+
+    def final_and_trajectory(t0, t1):
+        end = reactor.solve(C0, (t0, t1), params=p).C
+        mid = reactor.solve(C0, (t0, t1), jnp.asarray([0.5 * (t0 + t1), t1]), params=p).C
+        return np.asarray(end)[-1, 0], np.asarray(mid)[:, 0]
+
+    final_and_trajectory(0.0, 1.0)
+    xla_compiles.clear()
+    for t0, t1 in ((0.0, 2.0), (0.5, 3.7)):
+        end, mid = final_and_trajectory(t0, t1)
+        # An adaptive solve at rtol = 1e-10: two decades above it.
+        assert end == pytest.approx(np.exp(-k * (t1 - t0)), rel=1e-8)
+        np.testing.assert_allclose(mid, np.exp(-k * np.asarray([0.5, 1.0]) * (t1 - t0)), rtol=1e-8)
+    assert xla_compiles == []
+
+
 def test_different_settings_do_not_collide(simple_model):
     """A different tolerance is a different compile (no false cache hit): the
     loose and tight solves differ, and the tight one has the tight solve's
