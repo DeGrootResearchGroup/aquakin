@@ -9,6 +9,7 @@ first.
 | use a published model as it is: ozonation, UV/H₂O₂, ASM1–ASM3, ADM1, WATS, precipitation | [Model catalogue](model_catalog.md) |
 | write a model of your own, step by step | [Your first model](adding_models.md) |
 | look up a key, a function or a rule of the model file | [YAML model format](model_format.md) |
+| compute the pH from the state, precipitate minerals or declare dissolved gases | [pH, precipitation and dissolved gases](model_chemistry.md) |
 
 A shipped model can also be the starting point for your own: a model file that
 `extends:` one changes only what differs
@@ -20,4 +21,5 @@ A shipped model can also be the starting point for your own: a model file that
 model_catalog
 adding_models
 model_format
+model_chemistry
 ```

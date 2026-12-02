@@ -23,6 +23,7 @@ paths:
   - "docs/plant_calibration.md"
   - "docs/worked_example_design.md"
   - "docs/model_format.md"
+  - "docs/model_chemistry.md"
   - "docs/adding_models.md"
   - "docs/model_catalog.md"
   - "docs/public_api.md"

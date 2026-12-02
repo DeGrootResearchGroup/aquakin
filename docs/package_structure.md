@@ -331,6 +331,7 @@ aquakin/
 ├── docs/
 │   ├── index.md
 │   ├── model_format.md
+│   ├── model_chemistry.md
 │   ├── adding_models.md
 │   └── project_reference.md         # reference moved out of CLAUDE.md (not built)
 │
