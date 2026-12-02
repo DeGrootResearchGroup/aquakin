@@ -182,7 +182,7 @@ class ColoredJacobianManager:
         # through the plant's flows rather than a concentration path (a
         # TSS-dependent thickener flow changing every downstream dilution) are not
         # modelled here; the probe supplies them.
-        tcache: dict[tuple, np.ndarray] = {}
+        tcache: dict[tuple, np.ndarray | None] = {}
 
         def _translator(src_net, tgt_net):
             key = (id(src_net), id(tgt_net))
@@ -220,7 +220,7 @@ class ColoredJacobianManager:
                 ):
                     continue  # not really coupled
                 if a_net is b_net:
-                    coupling = np.eye(a_net.n_species, dtype=bool)
+                    coupling = np.eye(b_net.n_species, dtype=bool)
                 else:
                     coupling = _translator(b_net, a_net)  # (a_nsp, b_nsp)
                     if coupling is None:

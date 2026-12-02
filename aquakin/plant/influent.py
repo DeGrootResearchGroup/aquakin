@@ -251,10 +251,12 @@ class InfluentSeries:
             raise ValueError(f"T shape {self.T.shape} does not match t shape {self.t.shape}")
         if self.units is not None:
             _check_declared_units(self.units, self.model)
-            self._convert_to_model_units()
+            self._convert_to_model_units(self.units)
 
-    def _convert_to_model_units(self) -> None:
+    def _convert_to_model_units(self, declared: dict[str, str]) -> None:
         """Convert the declared data to the units the plant works in.
+
+        ``declared`` is ``self.units``, the units the data are given in.
 
         ``t`` goes to the model's time unit, ``Q`` to m3 per that unit, ``T`` to
         Kelvin, and each species to the unit the model declares for it. Only
@@ -267,7 +269,7 @@ class InfluentSeries:
         data are in, which :meth:`in_time_unit` converts from. A factor of
         exactly 1 leaves the data untouched.
         """
-        units = dict(self.units)
+        units = dict(declared)
         time_unit = self.model.time_unit
         if time_unit is not None:
             for key, target in (("t", time_unit), ("Q", f"m3/{time_unit}")):
@@ -834,6 +836,7 @@ def load_bsm2_influent(profile: str, model: CompiledModel) -> InfluentSeries:
         source=f"BSM2_{profile}.csv",
     )
     # The file stores temperature in degC; reactors expect Kelvin.
+    assert series.T is not None, "the BSM2 influent files carry a temperature column"
     return dataclasses.replace(
         series, T=series.T + 273.15, units=_declared_for(model, _BSM2_INFLUENT_UNITS)
     )
@@ -977,6 +980,7 @@ class InfluentExpression:
             self._T_fn = read(self.T, "the temperature", t_scale, 273.15 if celsius else 0.0)
 
         self._C_fns = []
+        assert self.composition is not None, "__post_init__ makes it a dict"
         for species, value in self.composition.items():
             scale = self._scale(species, self.model.species_units.get(species, ""))
             self._C_fns.append(

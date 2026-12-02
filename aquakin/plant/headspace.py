@@ -136,9 +136,9 @@ class HeadspaceDigesterUnit(KineticUnit, CouplingAware):
 
     def _temperature(self):
         """The headspace temperature (K): the digester's fixed temperature."""
-        return self.model.gases.kelvin(
-            self._condition_arrays[self.model.gases.temperature_field][0]
-        )
+        gases = self.model.gases
+        assert gases is not None, "__post_init__ refuses a model without gases"
+        return gases.kelvin(self._condition_arrays[gases.temperature_field][0])
 
     def _vented(self, pressure):
         """Biogas flow (m³ per plant time unit) at headspace pressure ``pressure`` (Pa)."""

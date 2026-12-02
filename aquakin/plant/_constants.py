@@ -255,7 +255,9 @@ def _unit_cod(units: str | None) -> float | None:
     if dim.as_dict().get("COD") != 1:
         return 0.0
     base, _ = _to_base_units(dim)
-    return 1.0 if base == _to_base_units(parse_units("g_COD/m3"))[0] else 0.0
+    reference = parse_units("g_COD/m3")
+    assert reference is not None, "g_COD/m3 is a unit parse_units reads"
+    return 1.0 if base == _to_base_units(reference)[0] else 0.0
 
 
 def cod_content(model: CompiledModel, params=None) -> dict[str, float]:
@@ -299,7 +301,8 @@ def cod_content(model: CompiledModel, params=None) -> dict[str, float]:
                 f"model '{model.name}' has no composition, and the units of {unknown} do "
                 "not say whether they carry COD; declare a `composition:` block."
             )
-    cod = {s: c for s, c in cod.items() if c > 0.0}
+    # Every content is known here (an unknown one is refused above).
+    cod = {s: c for s, c in cod.items() if c is not None and c > 0.0}
     if not cod:
         raise ValueError(f"model '{model.name}' has no species that carries COD.")
     return cod

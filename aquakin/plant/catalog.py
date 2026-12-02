@@ -561,7 +561,10 @@ def record_settings(value: dict, cls: type, what: str, owner: str, skip=()) -> d
             continue
         if not same_kind(example, v):
             raise ValueError(f"{what} setting '{key}' has the wrong type ({v!r})")
-        full[key] = float(v) if isinstance(example, float) else v
+        if isinstance(example, float):
+            assert v is not None, "same_kind accepts only a finite number here"
+            v = float(v)
+        full[key] = v
     for key, v in full.items():
         if v is inspect.Parameter.empty:
             raise ValueError(f"{what} setting '{key}' is required")

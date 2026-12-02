@@ -54,7 +54,7 @@ from aquakin.plant.results import PlantSolution
 logger = logging.getLogger(__name__)
 
 
-def _params_and_wrt(plant, params, wrt):
+def _params_and_wrt(plant, params, wrt) -> tuple[jnp.ndarray, list[int]]:
     """The full plant parameter vector and the flat indices of ``wrt``.
 
     A kinetic-only ``params`` (the model parameters without the flow setpoints
@@ -913,6 +913,7 @@ def steady_state_dgsm(
             # Chain rule dg/dz = (dg/dtheta) * (dtheta/dz): express the
             # sensitivity in the transform space where the input is Gaussian,
             # so the DGSM and its Poincare constant are consistent.
+            assert input_transforms is not None, "checked for input_dist='normal' above"
             mult = np.array([_dtheta_dz(float(Z[i, j]), input_transforms[j]) for j in range(k)])
             S = S * mult[None, :]
         outs.append(np.asarray(o))

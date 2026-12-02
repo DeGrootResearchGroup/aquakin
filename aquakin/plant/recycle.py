@@ -76,7 +76,7 @@ class RecycleResolver:
         params_full: jnp.ndarray,
         resolved_flows: dict[tuple[str | None, str], jnp.ndarray],
         signals: dict | None = None,
-        recycle_map: list | None = None,
+        recycle_map: tuple | None = None,
     ) -> dict[tuple[str, str], Stream]:
         """Pre-solve the recycle back-edge concentrations exactly, as a seed.
 
