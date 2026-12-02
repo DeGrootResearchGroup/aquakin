@@ -86,10 +86,10 @@ RECORDED_DRAINS = {
     "asm3_2step_anammox/SNH4",
     "asm3_2step_comammox/SNH4",
     "asm3_2step_n2o/SNH4",
-    # Known defect #1014: at low totals the equilibrium solve puts more of a
-    # component in its solids than the state holds, and relaxing toward that
-    # drains the dissolved species.
-    "precipitation_metal_phosphate_equilibrium/S_PO4",
+    # A metal moves from one equilibrium solid to the other through solution:
+    # the phosphate relaxing down releases it as the hydroxide relaxing up takes
+    # it, so the hydroxide's reaction alone consumes a metal at zero while the
+    # net term (the equilibrium conserves each total) does not.
     "precipitation_metal_phosphate_equilibrium/S_Fe3",
     "precipitation_metal_phosphate_equilibrium/S_Al",
 }

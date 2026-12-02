@@ -20,18 +20,39 @@ concentrations that satisfy, simultaneously,
     sits exactly on its solubility (``SI = 0``) and every absent mineral is
     undersaturated (``SI < 0``): ``X_m >= 0``, ``-SI_m >= 0``, ``X_m * SI_m = 0``.
 
-This is the classical chemical-equilibrium (equilibrium-phase) problem. It is
-solved as a smooth nonlinear system -- log-free-ion + phase-amount unknowns, the
-complementarity written with a smoothed Fischer--Burmeister function -- by a
-fixed-iteration safeguarded Newton scan (the pattern of
-:func:`aquakin.core.ph_solver.solve_ph`): epsilon-continuation on the
-complementarity smoothing, residual-adaptive Levenberg--Marquardt damping, and a
-bounded step on the log-free-ion unknowns make it globally convergent even when a
-component is driven to near-complete consumption (free ion ``~1e-18`` mol/L).
-Because the iteration count is fixed and every step is a smooth JAX primitive,
-the converged solution is differentiable end-to-end (the exact
-implicit-function-theorem sensitivity), and the algebraic Jacobian it inverts is
-well conditioned -- so the ``1e13`` stiffness of the kinetic transient is gone.
+This is the classical chemical-equilibrium (equilibrium-phase) problem, and at
+fixed activity coefficients it is a convex one. With ``lam_j = ln c_j`` the log of
+each conserved ion's dissolved total, every saturation index is affine in
+``lam`` (``SI_m * ln10 = (C @ lam)_m + d_m``), and the conditions above are
+exactly the optimality conditions of
+
+    maximize  F(lam) = sum_j (T_j * lam_j - exp(lam_j))
+    subject to  C @ lam + d <= 0      (no mineral supersaturated),
+
+whose multipliers are the phase amounts ``X``: stationarity is the mass balance
+``exp(lam) + C^T X = T``, the constraints are ``SI <= 0`` and complementary
+slackness is ``X * SI = 0``. ``F`` is strictly concave, so the solution is unique.
+The solve has two stages:
+
+  * a primal-dual interior-point method (:func:`_barrier_solve`) follows the
+    central path of that problem from any start, which finds which minerals are
+    present without a guess. The activity coefficients depend on the ionic
+    strength, hence on the solution, so they are updated in an outer
+    fixed-point loop around it;
+  * Newton on the active-set conditions (:func:`_finish_on_active_set`): mass
+    balance, ``SI = 0`` for each mineral present and ``X = 0`` for the rest, a
+    smooth square system, starting from the interior-point answer, with the set
+    updated between rounds. It reaches the precision the interior point cannot,
+    where a slack nears the round-off of the saturation index.
+
+The solve checks its answer against the conditions themselves (mass balance,
+saturation, complementarity, at activity coefficients consistent with it); an
+answer that does not meet them is returned as NaN, so a failure to converge
+stops the integration or the projection that asked for it rather than passing
+on a plausible but wrong amount. The solution is attached to its inputs by the
+implicit function theorem (the derivative of one Newton step on the active-set
+conditions, at the converged point), so it is differentiable and well
+conditioned -- the ``1e13`` stiffness of the kinetic transient is gone.
 
 The equilibrium phase amounts are exposed per mineral as a derived condition
 field ``Xeq_<name>``. An equilibrium-mode precipitation reaction relaxes its
@@ -65,15 +86,39 @@ from aquakin.core.temperature import van_t_hoff_factor
 
 _LN10 = jnp.log(10.0)
 
-# Solver controls. The defaults converge the worked metal-phosphate equilibrium
-# (four competing minerals, free ion driven to ~1e-18 mol/L) to SI = 0 on the
-# present phases with the residual at machine zero; see the module tests.
-_N_ITER = 80
-_EPS_START = 1.0  # complementarity smoothing at the first iteration
-_EPS_END = 1.0e-9  # ... annealed geometrically to here (near-exact NCP)
-_LM_FLOOR = 1.0e-8  # Levenberg-Marquardt damping floor
-_LM_SCALE = 1.0e-2  # ... plus this times the residual norm (robust far out)
-_MAX_DLOG = 2.0  # max change in log10(free ion) per iteration
+# Interior-point controls: _IP_STEPS primal-dual Newton steps, each aiming the
+# barrier weight (relative to each mineral's capacity) at _SIGMA of its current
+# value, down to _MU_END, and stepping _TO_BOUNDARY of the way to the nearest
+# bound at most. The activity coefficients are updated between _GAMMA_PASSES
+# passes. The module tests and the positivity property test check that every
+# state they draw converges.
+_IP_STEPS = 60
+_SIGMA = 0.1
+_MU_END = 1.0e-12
+_TO_BOUNDARY = 0.99
+_GAMMA_PASSES = 3
+# The barrier's phase amounts mu * cap / slack lose their precision as a slack
+# nears the round-off of the saturation index, so the barrier stops at a moderate
+# mu and the solve finishes on the active set: the minerals present solve
+# "on solubility" exactly, the rest hold none. _ACTIVE_ROUNDS updates of that set,
+# _ACTIVE_NEWTON Newton steps on each.
+_ACTIVE_ROUNDS = 5
+_ACTIVE_NEWTON = 8
+_LINE_SEARCH = 0.5 ** jnp.arange(40.0)  # step lengths tried, longest first
+_FLOOR = 1.0e-16  # a component's total is floored at this times the largest
+# The answer is accepted when, at activity coefficients consistent with it, the
+# mass balance closes to _MASS_TOL of each total, no mineral is supersaturated by
+# more than _SI_TOL (log10 units), and each present mineral (amount above
+# _X_TOL of the largest total) is within _SI_TOL of saturation.
+_MASS_TOL = 1.0e-8
+_SI_TOL = 1.0e-6
+_X_TOL = 1.0e-10
+# A damping floor on the active-set Newton matrix, for a mineral set whose ion
+# counts are linearly dependent.
+_LM_FLOOR = 1.0e-8
+# The slack (ln units) added to a mineral made of an absent component, so it is
+# never near saturation in the interior-point solve.
+_EXCLUDED_SLACK = 1.0e4
 
 
 def _build_equilibrium_system(minerals_cfg, species_index):
@@ -189,6 +234,91 @@ def _make_si_fn(mineral_ions, log_ksp_ref, dH_sp):
     return si
 
 
+def _barrier_solve(lam, X, slack, totals, Cmat, slack_of):
+    """Maximize ``sum(T * lam - exp(lam))`` subject to ``slack_of(lam) >= 0``.
+
+    A primal-dual interior-point method on the problem's optimality conditions:
+    the mass balance ``T - exp(lam) - C^T X = 0``, the slacks ``slack_of(lam) -
+    slack = 0`` and the perturbed complementarity ``X * slack = mu * cap``, with
+    ``X`` and ``slack`` kept positive. The slacks are unknowns of their own,
+    since one computed from ``lam`` loses its last digits to cancellation and
+    can come out negative near saturation. ``cap`` is the most of each mineral
+    the totals could form, so ``mu`` is the same small fraction of what each
+    mineral could hold whatever the component's size: with one weight for all, a
+    component a trace of the largest would be swamped by it. Each of the
+    ``_IP_STEPS`` Newton steps aims at ``mu = _SIGMA`` times the current average
+    of ``X * slack / cap`` (never below ``_MU_END``) and takes the longest length
+    up to one that keeps ``X`` and the slacks positive (``_TO_BOUNDARY`` of the
+    way to the nearest bound); no dissolved amount is let above its total.
+
+    Parameters
+    ----------
+    lam : jnp.ndarray, shape (N,)
+        The log dissolved totals to start from (``lam <= ln(T)``).
+    X, slack : jnp.ndarray, shape (M,), or None
+        The phase amounts and slacks to start from (positive; each slack is
+        raised to ``slack_of(lam)`` where that is larger); ``None`` starts the
+        slacks at ``slack_of(lam)``, at least one, and ``X`` at ``cap / slack``.
+    totals : jnp.ndarray, shape (N,)
+        The conserved-ion totals ``T``, positive (floored by the caller).
+    Cmat : jnp.ndarray, shape (M, N)
+        Ion counts per mineral; ``slack_of(lam) = b - Cmat @ lam`` is affine.
+    slack_of : callable
+        ``lam -> (M,)`` the distance of each mineral below saturation
+        (``-SI * ln10``).
+
+    Returns
+    -------
+    (lam, X, slack, active) : tuple of jnp.ndarray
+        The log dissolved totals, the phase amounts ``X`` (the multipliers), the
+        slacks, and which minerals are present.
+    """
+    cap = jnp.min(jnp.where(Cmat > 0, totals / jnp.where(Cmat > 0, Cmat, 1.0), jnp.inf), axis=1)
+    # No component dissolves more than its total (the solids hold the rest), so
+    # lam <= ln(T) bounds it exactly; without it a step from a tiny start
+    # overshoots, and Newton on -exp(lam) comes back down one e-fold a step.
+    upper = jnp.log(totals)
+
+    def longest(values, changes):
+        """The largest length in (0, 1] keeping ``values + length * changes``
+        positive, ``_TO_BOUNDARY`` of the way to the first that would not be."""
+        ratios = jnp.where(
+            changes < 0.0, -values / jnp.where(changes < 0.0, changes, -1.0), jnp.inf
+        )
+        return jnp.minimum(1.0, _TO_BOUNDARY * jnp.min(ratios))
+
+    def newton(carry, _):
+        lam, X, s = carry
+        mu = jnp.maximum(_SIGMA * jnp.mean(X * s / cap), _MU_END)
+        mass = totals - jnp.exp(lam) - Cmat.T @ X
+        primal = slack_of(lam) - s
+        comp = mu * cap - X * s
+        # From ds = primal - C @ dlam and s * dX + X * ds = comp, eliminate dX
+        # = (comp - X * primal + X * C @ dlam) / s from the mass balance.
+        rhs = comp - X * primal
+        matrix = jnp.diag(jnp.exp(lam)) + (Cmat.T * (X / s)) @ Cmat
+        dlam = jnp.linalg.solve(matrix, mass - Cmat.T @ (rhs / s))
+        ds = primal - Cmat @ dlam
+        dX = (rhs + X * (Cmat @ dlam)) / s
+        length = jnp.minimum(longest(s, ds), longest(X, dX))
+        good = jnp.all(jnp.isfinite(dlam)) & jnp.all(jnp.isfinite(dX))
+        new = (jnp.minimum(lam + length * dlam, upper), X + length * dX, s + length * ds)
+        return tuple(jnp.where(good, n, o) for n, o in zip(new, carry, strict=True)), None
+
+    if slack is None:
+        slack = jnp.maximum(slack_of(lam), 1.0)
+        X = cap / slack
+    else:
+        # A mineral the new activity coefficients move away from saturation
+        # starts there, not at its old slack: a slack far below the one ``lam``
+        # gives would make ``X / slack`` huge and the Newton matrix singular.
+        slack = jnp.maximum(slack_of(lam), slack)
+    (lam, X, slack), _ = jax.lax.scan(newton, (lam, X, slack), None, _IP_STEPS)
+    # Present: a larger share of what it could form than its distance from
+    # saturation (the two are each mu's square root at the switch-over).
+    return lam, X, slack, X / cap > slack
+
+
 def solve_equilibrium_amounts(
     totals, h, T_kelvin, *, si_fn, Cmat, model, ionic_strength, ionic_strength_ions=()
 ):
@@ -227,10 +357,16 @@ def solve_equilibrium_amounts(
     -------
     jnp.ndarray, shape (M,)
         Equilibrium phase amount of each mineral, in the state's units
-        (non-negative). Differentiable w.r.t. ``totals`` / ``h`` / ``T`` via the
-        implicit function theorem.
+        (non-negative), or NaN for every mineral when the solve does not meet
+        the equilibrium conditions (see :func:`_accepted`). Differentiable
+        w.r.t. ``totals`` / ``h`` / ``T`` via the implicit function theorem.
     """
     M, N = Cmat.shape
+    # With none of the conserved ions there is nothing to precipitate. The solve
+    # runs on unit totals instead (a double-where, so no NaN reaches the
+    # gradient) and its answer is replaced by zeros.
+    empty = jnp.max(totals) <= 0.0
+    totals = jnp.where(empty, 1.0, totals)
     K = equilibrium_constants(T_kelvin)
     # van't Hoff factor for the Ksp(T) correction inside si_fn (unity at T_ref).
     vant_hoff = van_t_hoff_factor(T_kelvin)
@@ -249,48 +385,133 @@ def solve_equilibrium_amounts(
         sqrt_I = jnp.sqrt(I)
         return lambda z2: jnp.power(10.0, _log10_gamma(z2, sqrt_I, I, A, model))
 
-    def residual(w, eps):
-        u = w[:N]
-        X = w[N:]
-        mass = jnp.power(10.0, u) + X @ Cmat - totals  # (N,) feasibility
-        si = si_fn(u, h, K, gamma_at(u), vant_hoff)  # (M,)
-        # Smoothed Fischer-Burmeister: phi(X, -SI) = 0  <=>  X>=0, SI<=0, X*SI=0.
-        fb = X + (-si) - jnp.sqrt(X * X + si * si + eps * eps)
-        return jnp.concatenate([mass, fb])
+    def si_at(u):
+        return si_fn(u, h, K, gamma_at(u), vant_hoff)
 
-    # Start fully dissolved (u = log10 totals), no solid.
-    u0 = jnp.log10(jnp.maximum(totals, 1e-12))
-    w = jnp.concatenate([u0, jnp.full((M,), 1e-2)])
-    eps_sched = jnp.geomspace(_EPS_START, _EPS_END, _N_ITER)
-    eye = jnp.eye(N + M)
+    # A component the state lacks is given a trace total, so every log is finite;
+    # the trace is far below what the acceptance test resolves. A mineral made
+    # of an absent component cannot form (the mass balance holds it at zero), so
+    # it is left out: never saturated in the interior-point solve, never in the
+    # active set, and not checked for supersaturation by the trace.
+    scale = jnp.max(totals)
+    floored = jnp.maximum(totals, _FLOOR * scale)
+    excluded = jnp.any((Cmat > 0) & (totals <= 0.0)[None, :], axis=1)
 
-    def step(w, eps):
-        r = residual(w, eps)
-        J = jax.jacobian(lambda ww: residual(ww, eps))(w)
-        nrm = jnp.sqrt(jnp.sum(r * r))
-        lam = _LM_FLOOR + _LM_SCALE * nrm  # residual-adaptive damping
-        dw = jnp.linalg.solve(J.T @ J + lam * eye, -(J.T @ r))
-        du = jnp.clip(dw[:N], -_MAX_DLOG, _MAX_DLOG)  # bounded log-free-ion step
-        return w + jnp.concatenate([du, dw[N:]]), None
+    def residual(w, active):
+        """Mass balance, relative to each total, and per mineral ``SI = 0`` when
+        it is active or ``X = 0`` (relative to the largest total) when not."""
+        u, X = w[:N], w[N:]
+        mass = (jnp.power(10.0, u) + X @ Cmat - floored) / floored
+        return jnp.concatenate([mass, jnp.where(active, si_at(u), X / scale)])
 
-    # Forward: run the robust globalized iteration WITHOUT differentiating through
-    # it (backprop through the unrolled scan + its per-step Jacobians is huge and
-    # unnecessary). Detach, then attach the *exact* gradient via the implicit
-    # function theorem with a single Newton step on the converged residual: with
-    # ``w`` detached and ``G(w*) ~ 0``, ``w - (dG/dw)^-1 G(w, theta)`` leaves the
-    # value unchanged but carries the derivative ``-(dG/dw)^-1 dG/dtheta`` -- the
-    # IFT sensitivity. Backward is then one (N+M) linear solve, not a 200-step
-    # backprop.
-    def solve_scan(w):
-        w, _ = jax.lax.scan(step, w, eps_sched)
-        return w
+    def one_pass(lam, X, slack):
+        """An interior-point solve at the activity coefficients of ``lam``."""
+        gamma = gamma_at(lam / _LN10)
+        d = si_fn(jnp.zeros(N), h, K, gamma, vant_hoff) * _LN10  # SI*ln10 at lam = 0
 
-    w_star = jax.lax.stop_gradient(solve_scan(w))
-    eps_exact = _EPS_END
-    G = residual(w_star, eps_exact)
-    JG = jax.jacobian(lambda ww: residual(ww, eps_exact))(w_star)
-    w_star = w_star - jnp.linalg.solve(JG + _LM_FLOOR * eye, G)
-    return jnp.maximum(w_star[N:], 0.0)
+        def slack_of(lam_):
+            return -(Cmat @ lam_ + d) + jnp.where(excluded, _EXCLUDED_SLACK, 0.0)
+
+        return _barrier_solve(lam, X, slack, floored, Cmat, slack_of)
+
+    def forward(lam):
+        """Interior-point solves at fixed activity coefficients, updated between
+        passes, each starting from the last."""
+        lam, X, slack, active = one_pass(lam, None, None)
+        for _ in range(_GAMMA_PASSES - 1):
+            lam, X, slack, active = one_pass(lam, X, slack)
+        return jnp.concatenate([lam / _LN10, X]), active
+
+    w_star, active = forward(jnp.log(floored))
+    w_star, active = _finish_on_active_set(w_star, active, excluded, residual, si_at)
+    w_star = jax.lax.stop_gradient(w_star)
+    ok = _accepted(w_star, floored, Cmat, si_at, excluded)
+
+    # Attach the exact gradient by the implicit function theorem: with ``w``
+    # detached and the conditions met at ``w*``, the Newton step
+    # ``-(dG/dw)^-1 G(w, theta)`` carries the derivative
+    # ``-(dG/dw)^-1 dG/dtheta``, in one linear solve. Only its derivative is
+    # kept, so the value is exactly the accepted answer, and the solve is
+    # undamped: a damping floor would bias the derivative wherever a mass row
+    # depends only weakly on its log total.
+    def at_active(w):
+        return residual(w, active)
+
+    step = jnp.linalg.solve(jax.jacobian(at_active)(w_star), at_active(w_star))
+    w_star = w_star - (step - jax.lax.stop_gradient(step))
+    return jnp.where(empty, 0.0, jnp.where(ok, jnp.maximum(w_star[N:], 0.0), jnp.nan))
+
+
+def _newton_step(G, w):
+    """The (floor-damped) Newton step ``(dG/dw)^-1 G(w)``."""
+    J = jax.jacobian(G)(w)
+    return jnp.linalg.solve(J + _LM_FLOOR * jnp.eye(w.shape[0]), G(w))
+
+
+def _finish_on_active_set(w, active, excluded, residual, si_at):
+    """Newton on the active-set conditions from the barrier's answer.
+
+    For ``_ACTIVE_ROUNDS`` rounds: ``_ACTIVE_NEWTON`` Newton steps on
+    ``residual(w, active)`` (a smooth square system); between rounds the set is
+    updated: a mineral whose amount came out negative leaves it, a mineral
+    supersaturated beyond ``_SI_TOL`` joins it, and an ``excluded`` one (made of
+    a component the state lacks) is never in it. Each step moves no log total by more than one
+    decade (a component almost wholly in the solids has a log total the
+    linearization cannot place) and takes the length in ``_LINE_SEARCH`` that
+    shrinks the residual most, or none when no length shrinks it.
+
+    Returns
+    -------
+    (w, active) : tuple of jnp.ndarray
+        The solution ``(log10 dissolved totals, X)`` and the final active set.
+    """
+    N = w.shape[0] - excluded.shape[0]
+    active = active & ~excluded
+    w = w.at[N:].set(jnp.where(excluded, 0.0, w[N:]))
+
+    def size(w, active):
+        value = jnp.linalg.norm(residual(w, active))
+        return jnp.where(jnp.isfinite(value), value, jnp.inf)
+
+    def newton(carry, _):
+        w, active = carry
+        step = _newton_step(lambda ww: residual(ww, active), w)
+        # Scaled as a whole, so it stays a descent direction for the residual.
+        step = step / jnp.maximum(1.0, jnp.max(jnp.abs(step[:N])))
+        trials = w[None, :] - _LINE_SEARCH[:, None] * step[None, :]
+        sizes = jax.vmap(lambda t: size(t, active))(trials)
+        best = jnp.argmin(sizes)
+        return (jnp.where(sizes[best] < size(w, active), trials[best], w), active), None
+
+    for round_ in range(_ACTIVE_ROUNDS):
+        if round_:
+            X, si = w[N:], si_at(w[:N])
+            active = ((active & (X >= 0.0)) | (si > _SI_TOL)) & ~excluded
+            w = w.at[N:].set(jnp.where(active, X, 0.0))
+        (w, active), _ = jax.lax.scan(newton, (w, active), None, _ACTIVE_NEWTON)
+    return w, active
+
+
+def _accepted(w, totals, Cmat, si_at, excluded):
+    """Whether ``w = (log10 dissolved totals, X)`` meets the equilibrium conditions.
+
+    At the activity coefficients of ``w`` itself: every value finite, the mass
+    balance closed to ``_MASS_TOL`` of each total (floored at ``_FLOOR`` of the
+    largest), no mineral supersaturated by more than ``_SI_TOL`` (one made of an
+    absent component is ``excluded`` and holds none), and every
+    mineral holding more than ``_X_TOL`` of the largest total within ``_SI_TOL``
+    of saturation.
+    """
+    N = Cmat.shape[1]
+    scale = jnp.max(totals)
+    u, X = w[:N], w[N:]
+    mass = jnp.power(10.0, u) + X @ Cmat - totals
+    si = si_at(u)
+    closed = jnp.all(jnp.abs(mass) <= _MASS_TOL * totals)
+    unsaturated = jnp.all((si <= _SI_TOL) | excluded)
+    on_solubility = jnp.all((scale * _X_TOL >= X) | (si >= -_SI_TOL))
+    finite = jnp.all(jnp.isfinite(w)) & jnp.all(jnp.isfinite(si))
+    return finite & closed & unsaturated & on_solubility & jnp.all(-_X_TOL * scale <= X)
 
 
 def build_precipitation_equilibrium_derived_fn(

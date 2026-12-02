@@ -514,10 +514,10 @@ class CompiledModel:
         Returns
         -------
         jnp.ndarray
-            The equilibrium-projected composition, shape ``(n_species,)``. Read a
-            residual dissolved ion or a solid amount with
-            :meth:`species_index`-based indexing or a ``BatchSolution``-style
-            accessor.
+            The equilibrium-projected composition, shape ``(n_species,)``; the
+            ions and solids of the equilibrium minerals are NaN where the solve
+            does not meet the equilibrium conditions, rather than a wrong
+            amount. Index it with ``species_index``.
 
         Raises
         ------
