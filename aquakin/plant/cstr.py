@@ -745,6 +745,7 @@ class AerationUnit(FlowParameterized):
         if self.aeration is None:
             return av
         o2 = av.o2_mask
+        assert o2 is not None, "build_aeration_vectors sets it for an aerated tank"
         sat_o2 = (
             self._setting("do_sat", params)
             * self._setting("beta", params)
