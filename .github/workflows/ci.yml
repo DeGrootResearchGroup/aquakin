@@ -801,6 +801,9 @@ jobs:
       always() && github.event_name != 'schedule'
       && github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read             # the PR's labels and changed files
     steps:
       - name: Require all fast shards to pass
         run: |
@@ -820,6 +823,35 @@ jobs:
             fi
           done
           exit $status
+
+      # A convergence-sensitive change needs the `full-ci` label
+      # (scripts/check_full_ci.py). The labels are read live rather than from
+      # the event: this job runs last, so a label applied while the push run's
+      # shards ran is seen, and the push run cannot report red after the
+      # `labeled` run (another concurrency group) reported green.
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+      - uses: actions/setup-python@v5
+        if: github.event_name == 'pull_request'
+        with:
+          python-version: "3.12"
+      - name: Require full-ci for convergence-sensitive changes
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # A step without `shell: bash` runs as `bash -e`, without pipefail:
+          # set it, or a failed file listing reads as an empty diff and passes.
+          set -o pipefail
+          # Read whole before grep: `grep -q` stops at its first match, and
+          # under pipefail the writer's SIGPIPE would read as "no label".
+          labels=$(gh api "repos/$REPO/pulls/$PR" --jq '.labels[].name')
+          args=()
+          if grep -qx 'full-ci' <<< "$labels"; then args+=(--labelled); fi
+          gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' \
+            | python scripts/check_full_ci.py "${args[@]}"
 
   # ---- Full slow integration suite: merge-to-main + opt-in on a PR ------------
   # The multi-minute stiff/plant solves. Runs on every push to main so a

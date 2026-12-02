@@ -11,16 +11,10 @@ combination of labels.
 """
 
 import itertools
-import re
-import subprocess
-from pathlib import Path
 
 import pytest
-import yaml
 
-from tests.github_expressions import evaluate
-
-ROOT = Path(__file__).resolve().parents[2]
+from tests.github_expressions import run_step, workflow_step
 
 #: (job, step name, script, {label: flag}) for every step that reads a label.
 STEPS = [
@@ -38,21 +32,6 @@ STEPS = [
     ),
 ]
 
-_EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}", re.S)
-
-
-def _step(job, name):
-    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())
-    return next(s for s in workflow["jobs"][job]["steps"] if s.get("name") == name)
-
-
-def _render(value):
-    """An expression's value as GitHub writes it into a string."""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    return "" if value is None else str(value)
-
-
 def _arguments(step, labels):
     """The arguments ``python`` receives when the step runs with ``labels``."""
     context = {
@@ -60,23 +39,14 @@ def _arguments(step, labels):
         "github.base_ref": "main",
         "github.event.pull_request.labels.*.name": list(labels),
     }
-
-    def substitute(text):
-        return _EXPRESSION.sub(lambda m: _render(evaluate(m.group(1), context)), str(text))
-
-    env = {"PATH": "/usr/bin:/bin"}
-    env.update({k: substitute(v) for k, v in step.get("env", {}).items()})
-    script = 'python() { printf "%s\\n" "$@"; }\n' + substitute(step["run"])
-    run = subprocess.run(
-        ["bash", "-e", "-c", script], capture_output=True, text=True, env=env, check=False
-    )
+    run = run_step(step, context, 'python() { printf "%s\\n" "$@"; }')
     assert run.returncode == 0, run.stderr
     return run.stdout.splitlines()
 
 
 @pytest.mark.parametrize(("job", "name", "script", "flags"), STEPS)
 def test_each_label_passes_its_flag_and_only_then(job, name, script, flags):
-    step = _step(job, name)
+    step = workflow_step(job, name)
     for count in range(len(flags) + 1):
         for labels in itertools.combinations(flags, count):
             args = _arguments(step, labels)
