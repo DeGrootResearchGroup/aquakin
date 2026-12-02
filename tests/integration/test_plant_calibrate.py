@@ -1214,6 +1214,82 @@ def test_plant_calibrate_forward_mode_jacobian_matches_fd(decay_plant, monkeypat
     np.testing.assert_allclose(np.asarray(bundle.jac_j(seen["theta0"]))[:, 0], fd, rtol=1e-5)
 
 
+def _gn_through_solve_fit(simple_model, mode):
+    """A Gauss-Newton ``method="through_solve"`` fit of the decay plant's rate
+    constant to noise-free ``B(t)``: the plant, the true parameters, the
+    observation times, the data and the fit's keyword arguments.
+
+    The data come from a concrete solve of the same plant over the fit's span
+    ``(t_obs[0], t_obs[-1])``, saved on a denser grid that holds ``t_obs``, so
+    the compiled solve the fit needs (keyed by the number of save times) is
+    first built inside the traced start-gradient Jacobian, after a concrete
+    solve has run. That cached solve once closed over an array made inside the
+    Jacobian's trace, and every residual call after the first failed with an
+    XLA argument-count mismatch."""
+    plant = single_cstr_plant(simple_model)
+    base = plant.default_parameters()
+    t_dense = jnp.linspace(1.0, 20.0, 77)
+    t_obs = t_dense[::19]
+    sol = plant.solve(t_span=(1.0, 20.0), t_eval=t_dense, params=base)
+    obs_B = np.asarray(plant.stream(sol, "tank", base).C_named("B"))[::19]
+    fit = dict(
+        target="tank",
+        observed_channels=["B"],
+        transforms={PARAM: "positive_log"},
+        use_priors=False,
+        optimizer=OptimizerConfig(method="gauss_newton"),
+        diff=aquakin.DifferentiationConfig(mode=mode, method="through_solve"),
+    )
+    return plant, base, t_obs, obs_B, fit
+
+
+@pytest.mark.parametrize("mode", ["forward", "reverse"])
+def test_plant_gauss_newton_through_solve_residual_repeats(simple_model, mode, monkeypatch):
+    """The Gauss-Newton residual of a ``method="through_solve"`` plant fit can be
+    called again and again, in both AD modes, and each call equals the
+    ``"mse"`` residual ``sqrt(2 / N) (B(k) - obs)`` from a concrete plant solve
+    over the same span (see :func:`_gn_through_solve_fit` for the case it
+    guards). The residual calls run back to back, before any other solve."""
+    import aquakin.plant.calibrate as plant_cal
+
+    plant, base, t_obs, obs_B, fit = _gn_through_solve_fit(simple_model, mode)
+    gidx = plant.parameter_index(PARAM)
+    seen = {}
+
+    def capture(cfg, bundle, theta0, opt_bounds, starts=None, **kw):
+        seen["bundle"] = bundle
+        raise _Stop("objective captured")
+
+    monkeypatch.setattr(plant_cal, "_run_multistart", capture)
+    with pytest.raises(_Stop, match="objective captured"):
+        plant.calibrate(obs_B, t_obs, [PARAM], params=base, **fit)
+    ks = (0.05, 0.06, 0.07)
+    residuals = [np.asarray(seen["bundle"].res_j(jnp.asarray([np.log(k)]))) for k in ks]
+    for k, residual in zip(ks, residuals):
+        p = base.at[gidx].set(k)
+        sol = plant.solve(t_span=(1.0, 20.0), t_eval=t_obs, params=p)
+        B = np.asarray(plant.stream(sol, "tank", p).C_named("B"))
+        np.testing.assert_allclose(residual, np.sqrt(2.0 / t_obs.size) * (B - obs_B), rtol=1e-8)
+
+
+@pytest.mark.slow  # a plant solve inside a Gauss-Newton loop
+@pytest.mark.parametrize("mode", ["forward", "reverse"])
+def test_plant_gauss_newton_through_solve_fit_recovers_parameter(simple_model, mode):
+    """A whole Gauss-Newton plant fit with ``method="through_solve"`` runs to
+    convergence in both AD modes and recovers, from half of it, the rate
+    constant the noise-free data were made with (see
+    :func:`_gn_through_solve_fit`). The data and the fit solve the same span with
+    the same solver, so the minimum sits at the true value to within the
+    solver's tolerance."""
+    plant, base, t_obs, obs_B, fit = _gn_through_solve_fit(simple_model, mode)
+    gidx = plant.parameter_index(PARAM)
+    true_k = float(base[gidx])
+    start = base.at[gidx].set(0.5 * true_k)
+    result = plant.calibrate(obs_B, t_obs, [PARAM], params=start, **fit)
+    assert result.converged
+    assert result.params_named[PARAM] == pytest.approx(true_k, rel=1e-6)
+
+
 def test_plant_calibrate_refuses_negative_observation_times(decay_plant):
     """A plant fit checks its datasets with the reactor fit's checks, including
     the one that observation times are not negative."""
