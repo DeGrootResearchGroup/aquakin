@@ -627,14 +627,16 @@ def _metadata_fields(spec) -> dict[str, Any]:
     )
 
 
-def _positivity_threshold(spec) -> float | None:
-    """The optional positivity limiter's threshold, or ``None`` without one."""
-    limiter_cfg = spec.positivity_limiter
-    if limiter_cfg is None:
-        return None
-    return float(
-        limiter_cfg["threshold"] if isinstance(limiter_cfg, dict) else limiter_cfg.threshold
-    )
+def _positivity_limiter(spec, species_index: dict[str, int]) -> dict[str, Any]:
+    """The optional positivity limiter's threshold (``None`` without one) and the
+    indices of the species it excludes."""
+    cfg = spec.positivity_limiter
+    if cfg is None:
+        return {"positivity_threshold": None, "positivity_excluded": ()}
+    return {
+        "positivity_threshold": float(cfg.threshold),
+        "positivity_excluded": tuple(sorted(species_index[sp] for sp in cfg.exclude)),
+    }
 
 
 def compile_model(spec: Any) -> CompiledModel:
@@ -725,7 +727,7 @@ def compile_model(spec: Any) -> CompiledModel:
         derived_fields=derived_fields,
         precipitation_equilibrium_fn=precipitation_equilibrium_fn,
         gases=gases,
-        positivity_threshold=_positivity_threshold(spec),
+        **_positivity_limiter(spec, species_index),
         clip_negative_states=bool(spec.clip_negative_states),
         temperature_corrections=temperature_corrections,
         temperature_theta_params=temperature_theta_params,

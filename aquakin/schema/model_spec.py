@@ -395,16 +395,33 @@ class GasesSpec(BaseModel):
         return self
 
 
+def _check_limiter_species(limiter: PositivityLimiterSpec | None, species_set: set[str]) -> None:
+    """Refuse a ``positivity_limiter.exclude`` entry that names no species."""
+    if limiter is None:
+        return
+    for sp in limiter.exclude:
+        if sp not in species_set:
+            raise ValueError(
+                f"positivity_limiter.exclude names undeclared species '{sp}'."
+                f"{did_you_mean(sp, species_set)}"
+            )
+
+
 class PositivityLimiterSpec(BaseModel):
     """Optional ``positivity_limiter:`` block.
 
     Throttles each species' net reaction term as its concentration approaches
     ``threshold``, preventing negative states and the stiffness they cause.
+    ``exclude`` lists species the limiter leaves alone: one whose working range
+    lies far below ``threshold`` in its own units (a dissolved metal held near
+    its solubility), where throttling its consumption but not its partners'
+    would break the mass balance.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     threshold: float = Field(default=1.0e-3, gt=0.0)
+    exclude: list[str] = Field(default_factory=list)
 
 
 # Single source of truth lives in core/precipitation.py (the runtime consumer).
@@ -792,6 +809,7 @@ class ModelSpec(BaseModel):
                         f"Reaction '{rxn.name}' stoichiometry references undeclared "
                         f"species '{sp}'.{did_you_mean(sp, species_set)}"
                     )
+        _check_limiter_species(self.positivity_limiter, species_set)
 
         # Bare-identifier namespace collisions. Within a rate expression the
         # parser sees `name` as a parameter or expression reference; species

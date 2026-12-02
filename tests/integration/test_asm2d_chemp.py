@@ -60,19 +60,57 @@ _MIXED_LIQUOR = {
     "X_FePO4": 1e-4, "X_FeOH3": 1e-4,
 }
 
+_IRON = ("S_Fe3", "X_FePO4", "X_FeOH3")
 
-@pytest.mark.slow
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "The kinetic FePO4 precipitation rate does not vanish as dissolved Fe3+ "
-        "runs out: it swings between full dissolution and full precipitation "
-        "across Fe3+ = 1e-16..1e-10 mol/m3, so near depletion the solve stalls "
-        "(step size ~1e-17). With the corrected heterotroph growth rates the "
-        "closed batch reaches Fe3+ depletion while P uptake is still active. "
-        "Tracked in #977."
-    ),
-)
+
+def _iron(model, C):
+    return sum(float(C[model.species_index[s]]) for s in _IRON)
+
+
+def test_reaction_term_conserves_iron_at_the_default_state(asm2d_chemp):
+    """Every process that touches iron moves it between the dissolved and solid
+    pools one for one, so the net iron term is zero. At the default state the
+    dissolved iron is 0 and the seed solids are 1e-6 mol/m3, so both seeds
+    dissolve at ``R = -1``. ASM2d's positivity limiter once throttled the
+    solids' loss by ``X / 1e-3`` but not the iron they released, creating about
+    a thousand times more iron than dissolved."""
+    d = asm2d_chemp.dCdt(
+        asm2d_chemp.default_concentrations(),
+        asm2d_chemp.default_parameters(),
+        asm2d_chemp.default_conditions().fields,
+        0,
+    )
+    released = float(d[asm2d_chemp.species_index["S_Fe3"]])
+    # k_FePO4 * 1e-6 + k_FeOH3 * 1e-6 = (300 + 50) * 1e-6 per day, at R = -1
+    # to far below this tolerance (SI is about -9 and -12).
+    assert released == pytest.approx(3.5e-4, rel=1e-9)
+    assert _iron(asm2d_chemp, d) == pytest.approx(0.0, abs=1e-12 * released)
+
+
+@pytest.mark.parametrize("dose", [0.0, 0.6])
+def test_batch_near_depletion_solves_and_conserves_iron(asm2d_chemp, dose):
+    """Undosed, the seed solids dissolve until the dissolved iron reaches its
+    solubility (about 1e-13 mol/m3) and then exchange iron through that tiny
+    pool. Dosed above the phosphate present (0.6 mol Fe against 15 g/m3 P),
+    precipitation drives SPO4 toward zero. Both batches complete within a
+    modest step budget and conserve the total iron to round-off. With ASM2d's
+    positivity limiter acting on the iron and the phosphate, both solves
+    stalled and the limiter created iron."""
+    cond = aquakin.OperatingConditions(T=293.15, pH=7.0)
+    C0 = asm2d_chemp.concentrations({**_MIXED_LIQUOR, "S_Fe3": dose}, base="zero")
+    r = aquakin.BatchReactor(
+        asm2d_chemp,
+        cond,
+        settings=aquakin.SolverSettings(
+            integrator=aquakin.IntegratorConfig(dtmax=1e-3, max_steps=20_000),
+        ),
+    )
+    sol = r.solve(C0, t_span=(0.0, 0.3), t_eval=jnp.array([0.3]))
+    start = _iron(asm2d_chemp, C0)
+    assert start == pytest.approx(dose + 2e-4, rel=1e-12)
+    assert _iron(asm2d_chemp, sol.C[-1]) == pytest.approx(start, rel=1e-10)
+
+
 def test_ferric_precipitates_phosphate_conserving_P(asm2d_chemp):
     cond = aquakin.OperatingConditions(T=293.15, pH=7.0)
 
