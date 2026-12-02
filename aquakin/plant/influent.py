@@ -32,6 +32,7 @@ import numpy as np
 from aquakin.core.time_expr import compile_time_expression
 from aquakin.core.tracing import is_traced
 from aquakin.plant.streams import Stream, make_scalars
+from aquakin.utils.result_files import standard_row
 from aquakin.utils.units import (
     CELSIUS_SPELLINGS,
     check_time_unit,
@@ -453,8 +454,9 @@ def read_influent_csv(
         Fractionation parameters for the aggregate columns (defaults to the SUMO
         Sumo1 raw-influent values).
     delimiter : str, optional
-        Field delimiter. Defaults to auto-sniffing (whitespace and comma both
-        work).
+        Field delimiter. Defaults to auto-sniffing: whitespace, commas, or
+        semicolons with a decimal comma (``0,5;18446``, as a spreadsheet saves
+        a CSV where the decimal mark is a comma) all work.
     units : dict[str, str], optional
         The units the file's data are in, keyed by ``"t"``, ``"Q"``, ``"T"`` or a
         species name. The data are converted to the model's units on
@@ -516,8 +518,10 @@ def read_influent_table(path: str | Path, model: CompiledModel) -> InfluentSerie
 
     The file has a header row naming its columns: ``t`` (time, in the model's
     time unit), ``Q`` (flow), optionally ``T`` (temperature, K), and any of the
-    model's species; species not given are zero. The series records the file it
-    was read from, so a flowsheet spec can refer to it.
+    model's species; species not given are zero. Fields are separated by
+    commas (or whitespace), or by semicolons with a decimal comma, as a
+    spreadsheet saves a CSV where the decimal mark is a comma. The series
+    records the file it was read from, so a flowsheet spec can refer to it.
 
     Parameters
     ----------
@@ -590,13 +594,13 @@ def _influent_from_text(
 
     rows = []
     for raw_line in text.splitlines():
-        line = raw_line.strip()
+        line, row_delimiter = _comma_decimal_as_standard(raw_line.strip(), delimiter)
         if not line or line.startswith("#"):
             continue
         # Skip a leading column-name header (only checked before any data row).
         if not rows and _looks_like_header(line):
             continue
-        tokens = _tokenize(line, delimiter, expected_n=len(column_order))
+        tokens = _tokenize(line, row_delimiter, expected_n=len(column_order))
         if len(tokens) != len(column_order):
             raise ValueError(
                 f"Influent row '{raw_line}' has {len(tokens)} fields but "
@@ -640,6 +644,16 @@ def _influent_from_text(
     return InfluentSeries(t=t, Q=Q, C=C, model=model, T=T)
 
 
+def _comma_decimal_as_standard(line: str, delimiter: str | None) -> tuple[str, str | None]:
+    """A row with ``;`` between fields (sniffed, or the ``delimiter`` given) read
+    as a spreadsheet writes it where the decimal mark is a comma
+    (``"0,5;18446"``), as the standard row ``"0.5,18446"`` and its delimiter
+    ``","``; any other row and delimiter as they are."""
+    if delimiter == ";" or (delimiter is None and ";" in line):
+        return standard_row(line), ","
+    return line, delimiter
+
+
 def _tokenize(line: str, delimiter: str | None, expected_n: int | None = None) -> list[str]:
     """Split one line into trimmed, non-empty tokens.
 
@@ -678,10 +692,11 @@ def _parse_named_table(text: str, delimiter: str | None):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        toks = _tokenize(line, delimiter)
         if header is None:
-            header = toks
+            separator = ";" if delimiter is None and ";" in line else delimiter
+            header = _tokenize(line, separator)
             continue
+        toks = _tokenize(*_comma_decimal_as_standard(line, delimiter))
         try:
             rows.append([float(tok) for tok in toks])
         except ValueError as exc:

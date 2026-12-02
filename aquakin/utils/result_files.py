@@ -7,24 +7,39 @@ tables with named columns (and rows). Nothing is stored by position, so a
 result still reads correctly after the plant's units, models or parameter
 vector are reordered.
 Floats are written with Python's ``repr``, so every file reads back bit for bit.
+
+A CSV table is written in a **style** (:data:`CSV_STYLES`): ``standard``
+(``,`` between fields, ``.`` as the decimal mark) or ``excel-comma-decimal``
+(``;`` and ``,``, as a spreadsheet expects where the decimal mark is a comma).
+A writer uses the style it is given, else the one :func:`csv_style` set for the
+code it runs (a study run sets its project's), else ``standard``. A reader never
+needs telling: it reads each file's style from the file
+(:func:`detect_csv_style`), so the two styles read back to the same values.
 """
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import csv
 import math
 import warnings
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 
 import numpy as np
 import yaml
 
 __all__ = [
+    "CSV_STYLES",
+    "csv_style",
+    "current_csv_style",
+    "detect_csv_style",
     "read_matrix",
     "read_named_values",
     "read_table",
     "read_trajectory",
+    "standard_row",
     "trajectory_header",
     "write_matrix",
     "write_named_values",
@@ -38,13 +53,104 @@ def _number(value) -> float:
     return float(np.asarray(value).item())
 
 
-def _text(value: float) -> str:
+#: Each CSV style: its field separator and its decimal mark.
+CSV_STYLES = {"standard": (",", "."), "excel-comma-decimal": (";", ",")}
+
+#: The style a writer uses when it is given none (see :func:`csv_style`).
+_STYLE: contextvars.ContextVar[str] = contextvars.ContextVar("csv_style", default="standard")
+
+
+def _checked_style(style: str) -> str:
+    if style not in CSV_STYLES:
+        raise ValueError(f"no CSV style {style!r}; the styles are {list(CSV_STYLES)}")
+    return style
+
+
+@contextlib.contextmanager
+def csv_style(style: str) -> Iterator[str]:
+    """Write CSV tables in ``style`` within the block, unless a writer is given one.
+
+    Parameters
+    ----------
+    style : str
+        One of :data:`CSV_STYLES`.
+
+    Raises
+    ------
+    ValueError
+        If ``style`` is not a style.
+    """
+    token = _STYLE.set(_checked_style(style))
+    try:
+        yield style
+    finally:
+        _STYLE.reset(token)
+
+
+def current_csv_style() -> str:
+    """The style a CSV writer given none uses here (:func:`csv_style`)."""
+    return _STYLE.get()
+
+
+def _style(style: str | None) -> str:
+    return current_csv_style() if style is None else _checked_style(style)
+
+
+def _text(value: float, decimal: str = ".") -> str:
     value = float(value)
     if math.isnan(value):
         return "nan"
     if math.isinf(value):
         return "inf" if value > 0 else "-inf"
-    return repr(value)
+    text = repr(value)
+    return text if decimal == "." else text.replace(".", decimal)
+
+
+def _parse(text: str, decimal: str) -> float:
+    """A number as :func:`_text` wrote it, in either decimal mark."""
+    return float(text if decimal == "." else text.replace(decimal, "."))
+
+
+def standard_row(line: str) -> str:
+    """A row of numbers in the comma-decimal style, as the standard style writes
+    it (``"0,5;1e-05"`` is ``"0.5,1e-05"``).
+
+    Parameters
+    ----------
+    line : str
+        One row of a comma-decimal table (not its header).
+
+    Returns
+    -------
+    str
+    """
+    return line.replace(",", ".").replace(";", ",")
+
+
+def detect_csv_style(path) -> str:
+    """The style a CSV table was written in, read from its first two lines.
+
+    The header decides when it splits into more fields on one separator than
+    on the other; a one-column table is decided by its first row (a ``;`` or
+    a decimal ``,`` is the comma-decimal style).
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        The table.
+
+    Returns
+    -------
+    str
+        One of :data:`CSV_STYLES`.
+    """
+    with open(path, newline="") as handle:
+        header, first = handle.readline(), handle.readline()
+    by_semicolon = len(next(csv.reader([header], delimiter=";"), []))
+    by_comma = len(next(csv.reader([header], delimiter=","), []))
+    if by_semicolon != by_comma:
+        return "excel-comma-decimal" if by_semicolon > by_comma else "standard"
+    return "excel-comma-decimal" if ("," in first or ";" in first) else "standard"
 
 
 def _write_text(path: Path, text: str) -> Path:
@@ -115,26 +221,28 @@ def read_named_values(path) -> dict:
     return data
 
 
-def _write_csv(path, header: Sequence[str], rows) -> Path:
+def _write_csv(path, header: Sequence[str], rows, style: str) -> Path:
     """Write a CSV table row by row, so a long table is never held as one text."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w") as handle:
-        writer = csv.writer(handle, lineterminator="\n")
+        writer = csv.writer(handle, delimiter=CSV_STYLES[style][0], lineterminator="\n")
         writer.writerow(header)
         writer.writerows(rows)
     return path
 
 
-def _read_csv(path) -> tuple[list[str], list[list[str]]]:
+def _read_csv(path) -> tuple[list[str], list[list[str]], str]:
+    """A table's header, its rows as text, and its decimal mark."""
+    separator, decimal = CSV_STYLES[detect_csv_style(path)]
     with open(path, newline="") as handle:
-        rows = list(csv.reader(handle))
+        rows = list(csv.reader(handle, delimiter=separator))
     if not rows:
         raise ValueError(f"{path} is empty")
-    return rows[0], rows[1:]
+    return rows[0], rows[1:], decimal
 
 
-def write_trajectory(path, t, columns: Mapping) -> Path:
+def write_trajectory(path, t, columns: Mapping, *, style: str | None = None) -> Path:
     """Write named time series as a CSV table: a ``t`` column, then one per name.
 
     Parameters
@@ -146,6 +254,8 @@ def write_trajectory(path, t, columns: Mapping) -> Path:
     columns : mapping of str to array-like
         ``{name: values}``, each of shape ``(n_t,)``, such as
         ``{"effluent.SNH": ..., "effluent.TN": ...}``.
+    style : str, optional
+        One of :data:`CSV_STYLES` (default: :func:`current_csv_style`).
 
     Returns
     -------
@@ -154,8 +264,11 @@ def write_trajectory(path, t, columns: Mapping) -> Path:
     Raises
     ------
     ValueError
-        If a column's length differs from ``t``'s, or a name is ``t`` or repeats.
+        If a column's length differs from ``t``'s, a name is ``t`` or repeats,
+        or ``style`` is not a style.
     """
+    style = _style(style)
+    decimal = CSV_STYLES[style][1]
     t = np.asarray(t, dtype=float).reshape(-1)
     names = list(columns)
     if "t" in names:
@@ -166,8 +279,8 @@ def write_trajectory(path, t, columns: Mapping) -> Path:
         if values.shape != t.shape:
             raise ValueError(f"column '{name}' has {values.size} values for {t.size} times")
         data.append(values)
-    rows = ([_text(t[i]), *(_text(v[i]) for v in data)] for i in range(t.size))
-    return _write_csv(path, ["t", *names], rows)
+    rows = ([_text(t[i], decimal), *(_text(v[i], decimal) for v in data)] for i in range(t.size))
+    return _write_csv(path, ["t", *names], rows, style)
 
 
 def read_trajectory(path, columns: Sequence[str] | None = None):
@@ -175,7 +288,7 @@ def read_trajectory(path, columns: Sequence[str] | None = None):
 
     The numbers are parsed by numpy rather than held as text first, so a long
     table reads in a fraction of its size in memory, and reading a few
-    ``columns`` parses only those.
+    ``columns`` parses only those. Either CSV style reads.
 
     Parameters
     ----------
@@ -200,12 +313,16 @@ def read_trajectory(path, columns: Sequence[str] | None = None):
     if missing:
         raise ValueError(f"{path} has no column {', '.join(map(repr, missing))}")
     use = [0, *(header.index(n) for n in names)]
+    standard = detect_csv_style(path) == "standard"
     with open(path, newline="") as handle:
         next(handle)
+        # A row holds numbers only, so a comma-decimal row reads as a standard
+        # one once its marks are swapped back.
+        lines = handle if standard else (standard_row(r) for r in handle)
         with warnings.catch_warnings():
             # A table of no rows is a valid trajectory (an empty run): read as empty.
             warnings.filterwarnings("ignore", "loadtxt: input contained no data")
-            values = np.loadtxt(handle, delimiter=",", ndmin=2, usecols=use, dtype=float)
+            values = np.loadtxt(lines, delimiter=",", ndmin=2, usecols=use, dtype=float)
     values = values.reshape(-1, len(use))
     return values[:, 0], {name: values[:, j] for j, name in enumerate(names, start=1)}
 
@@ -218,8 +335,9 @@ def trajectory_header(path) -> list[str]:
     ValueError
         If the file is empty or its first column is not ``t``.
     """
+    separator = CSV_STYLES[detect_csv_style(path)][0]
     with open(path, newline="") as handle:
-        header = next(csv.reader(handle), None)
+        header = next(csv.reader(handle, delimiter=separator), None)
     if not header:
         raise ValueError(f"{path} is empty")
     if header[0] != "t":
@@ -227,7 +345,14 @@ def trajectory_header(path) -> list[str]:
     return header
 
 
-def write_matrix(path, matrix, rows: Sequence[str], columns: Sequence[str] | None = None) -> Path:
+def write_matrix(
+    path,
+    matrix,
+    rows: Sequence[str],
+    columns: Sequence[str] | None = None,
+    *,
+    style: str | None = None,
+) -> Path:
     """Write a matrix with named rows and columns (a Fisher information, a covariance).
 
     Parameters
@@ -240,19 +365,22 @@ def write_matrix(path, matrix, rows: Sequence[str], columns: Sequence[str] | Non
         Row names.
     columns : sequence of str, optional
         Column names (default: the row names, for a square matrix).
+    style : str, optional
+        One of :data:`CSV_STYLES` (default: :func:`current_csv_style`).
 
     Returns
     -------
     pathlib.Path
     """
+    style = _style(style)
+    decimal = CSV_STYLES[style][1]
     columns = list(rows if columns is None else columns)
     rows = list(rows)
     m = np.asarray(matrix, dtype=float)
     if m.shape != (len(rows), len(columns)):
         raise ValueError(f"the matrix has shape {m.shape} for {len(rows)} x {len(columns)} names")
-    return _write_csv(
-        path, ["", *columns], ([name, *(_text(v) for v in m[i])] for i, name in enumerate(rows))
-    )
+    body = ([name, *(_text(v, decimal) for v in m[i])] for i, name in enumerate(rows))
+    return _write_csv(path, ["", *columns], body, style)
 
 
 def read_matrix(path) -> tuple[np.ndarray, list[str], list[str]]:
@@ -263,16 +391,16 @@ def read_matrix(path) -> tuple[np.ndarray, list[str], list[str]]:
     matrix : numpy.ndarray
     rows, columns : list of str
     """
-    header, body = _read_csv(path)
+    header, body, decimal = _read_csv(path)
     columns = header[1:]
     names = [row[0] for row in body]
-    m = np.asarray([[float(x) for x in row[1:]] for row in body], dtype=float).reshape(
+    m = np.asarray([[_parse(x, decimal) for x in row[1:]] for row in body], dtype=float).reshape(
         len(names), len(columns)
     )
     return m, names, columns
 
 
-def write_table(path, columns: Mapping) -> Path:
+def write_table(path, columns: Mapping, *, style: str | None = None) -> Path:
     """Write named columns of equal length as a CSV table (a profile, a ranking).
 
     Parameters
@@ -282,11 +410,15 @@ def write_table(path, columns: Mapping) -> Path:
     columns : mapping of str to sequence
         ``{name: values}``; numbers are written exactly, text as it is, and
         ``None`` as an empty cell.
+    style : str, optional
+        One of :data:`CSV_STYLES` (default: :func:`current_csv_style`).
 
     Returns
     -------
     pathlib.Path
     """
+    style = _style(style)
+    decimal = CSV_STYLES[style][1]
     names = list(columns)
     data = [list(columns[n]) for n in names]
     if len({len(c) for c in data}) > 1:
@@ -297,10 +429,10 @@ def write_table(path, columns: Mapping) -> Path:
             return ""
         if isinstance(v, str):
             return v
-        return _text(_number(v))
+        return _text(_number(v), decimal)
 
     n = len(data[0]) if data else 0
-    return _write_csv(path, names, ([cell(c[i]) for c in data] for i in range(n)))
+    return _write_csv(path, names, ([cell(c[i]) for c in data] for i in range(n)), style)
 
 
 def read_table(path) -> dict[str, list]:
@@ -317,9 +449,9 @@ def read_table(path) -> dict[str, list]:
         if text == "":
             return None
         try:
-            return float(text)
+            return _parse(text, decimal)
         except ValueError:
             return text
 
-    header, rows = _read_csv(path)
+    header, rows, decimal = _read_csv(path)
     return {name: [value(row[j]) for row in rows] for j, name in enumerate(header)}

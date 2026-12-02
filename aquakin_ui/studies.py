@@ -60,13 +60,19 @@ def refresh_studies(self: Editor) -> None:
         self._list([])
         return
 
-    def done(studies):
-        if isinstance(studies, Exception):
-            self.say(f"could not list the studies: {studies}")
+    def read():
+        studies = self.worker.request("list_studies", project=str(project))
+        return studies, self.worker.request("project_settings", project=str(project))
+
+    def done(found):
+        if isinstance(found, Exception):
+            self.say(f"could not list the studies: {found}")
             return
+        studies, settings = found
+        self.state.csv_style = settings["csv"]
         self._list(studies)
 
-    self._off_page(lambda: self.worker.request("list_studies", project=str(project)), done)
+    self._off_page(read, done)
 
 
 def _study(self: Editor, name: str) -> dict | None:
@@ -451,7 +457,14 @@ def _write_study(self: Editor, form: dict, name: str, kind: str, draft: dict) ->
         if next((k for k in form["kinds"] if k["kind"] == kind), {}).get("flowsheet", True):
             study["flowsheet"] = str(self._spec_file())
         project = str(self._project())
-        work = lambda: self.worker.request("create_study", project=project, name=name, study=study)
+        default = self.settings["csv_style"]
+
+        def work():
+            # The user's default style is the project's from its first study on,
+            # unless the project already names one.
+            if not self.worker.request("project_settings", project=project)["set"]:
+                self.worker.request("set_csv_style", project=project, style=default)
+            return self.worker.request("create_study", project=project, name=name, study=study)
 
     def done(result):
         if isinstance(result, Exception):
@@ -481,6 +494,30 @@ def set_ask_replace(self: Editor, ask: bool) -> None:
     if ask != self.settings["ask_before_replacing"]:
         if not self.settings.set("ask_before_replacing", ask):
             self.say(f"could not save the preference to {self.settings.path}")
+
+
+def set_csv_style(self: Editor, style: str) -> None:
+    """The style the project's runs write CSV tables in (the Studies tab's
+    choice); kept as the user's default for the projects they set up next."""
+    project = self._project()
+    if project is None:
+        self.say("save the flowsheet first: the style is kept in its project folder")
+        return
+    if style != self.settings["csv_style"] and not self.settings.set("csv_style", style):
+        self.say(f"could not save the preference to {self.settings.path}")
+    # Shown at once; put back if refused, so the page (which trame updates only
+    # on a change) shows the project's style again.
+    previous, self.state.csv_style = self.state.csv_style, style
+
+    def done(settings):
+        if isinstance(settings, Exception):
+            self.state.csv_style = previous
+            self.say(f"could not set the CSV style: {settings}")
+            return
+        self.state.csv_style = settings["csv"]
+
+    request = lambda: self.worker.request("set_csv_style", project=str(project), style=style)
+    self._off_page(request, done)
 
 
 def answer_study(self: Editor, choice: str) -> None:

@@ -364,7 +364,13 @@ def test_the_results_of_a_run_in_time_read_by_stream(project):
     )
     (fisher / "results").mkdir()
     found = study_results(fisher)
-    assert found["index"] == {"kind": "fisher", "time_unit": None, "tables": {}, "files": []}
+    assert found["index"] == {
+        "kind": "fisher",
+        "time_unit": None,
+        "csv": None,  # no table written
+        "tables": {},
+        "files": [],
+    }
     assert _no_index(found) == {
         "kind": "fisher",
         "files": [],
@@ -653,3 +659,39 @@ def test_read_results_refuses_what_it_cannot_read(run_in_time, project):
     fresh = create_study(project, "fresh", {"kind": "simulate", "streams": ["effluent"]})
     with pytest.raises(StudyError, match="study fresh has no results; run it first"):
         read_results(fresh)
+
+
+def test_a_projects_csv_style_is_set_kept_beside_other_settings_and_checked(tmp_path):
+    from aquakin.study import project_settings, set_csv_style
+
+    project = tmp_path / "project"
+    project.mkdir()
+    assert project_settings(project) == {
+        "csv": "standard",
+        "csv_styles": ["standard", "excel-comma-decimal"],
+        "file": str(project / "aquakin.yaml"),
+        "set": False,
+    }
+    (project / "aquakin.yaml").write_text("owner: lab\nresults: {other: 1}\n")
+    assert set_csv_style(project, "excel-comma-decimal")["set"]
+    assert yaml.safe_load((project / "aquakin.yaml").read_text()) == {
+        "owner": "lab",
+        "results": {"other": 1, "csv": "excel-comma-decimal"},
+    }
+    with pytest.raises(StudyError, match=r"'tab' is not a CSV style; the styles are \['standard'"):
+        set_csv_style(project, "tab")
+    with pytest.raises(StudyError, match="no project folder"):
+        set_csv_style(tmp_path / "gone", "standard")
+    (project / "aquakin.yaml").write_text("results: {csv: tab}\n")
+    with pytest.raises(StudyError, match=r"results.csv 'tab' is not a style"):
+        project_settings(project)
+    (project / "aquakin.yaml").write_text("results: [csv]\n")
+    with pytest.raises(StudyError, match="results is not a mapping"):
+        project_settings(project)
+    with pytest.raises(StudyError, match="results is not a mapping"):
+        set_csv_style(project, "standard")
+    (project / "aquakin.yaml").write_text("- a list\n")
+    with pytest.raises(StudyError, match="is not a mapping of settings"):
+        project_settings(project)
+    (project / "aquakin.yaml").write_text("")
+    assert project_settings(project)["csv"] == "standard"
