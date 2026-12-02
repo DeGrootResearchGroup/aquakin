@@ -30,7 +30,7 @@ from typing import Any
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.integrate._common import Reactor
+from aquakin.integrate._common import ConditionedReactor
 from aquakin.integrate.calibrate import (
     FreeICConfig,
     OptimizerConfig,
@@ -136,7 +136,7 @@ def _interp_ci(grid, delta_loss, delta):
 
 
 def profile_likelihood(
-    reactor: Reactor,
+    reactor: ConditionedReactor,
     C0: jnp.ndarray,
     observations: jnp.ndarray,
     t_obs: jnp.ndarray,

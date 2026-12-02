@@ -36,8 +36,8 @@ from __future__ import annotations
 import jax.numpy as jnp
 
 from aquakin.integrate._common import (
+    ConditionedReactor,
     DifferentiationConfig,
-    Reactor,
     forward_adjoint,
     with_adjoint,
 )
@@ -82,7 +82,7 @@ __all__ = [
 
 
 def calibrate(
-    reactor: Reactor,
+    reactor: ConditionedReactor,
     C0: jnp.ndarray,
     observations: jnp.ndarray,
     t_obs: jnp.ndarray,
@@ -109,9 +109,9 @@ def calibrate(
 
     Parameters
     ----------
-    reactor : Reactor
-        Batch reactor (or anything with a compatible ``solve``). Same usage
-        contract as :func:`fit`.
+    reactor : ConditionedReactor
+        Batch reactor (or anything with ``conditions`` and a ``solve`` that
+        takes ``t_span`` / ``t_eval``). Same usage contract as :func:`fit`.
     C0 : jnp.ndarray or list of jnp.ndarray
         Initial concentration vector. Pass a *list* of vectors for a joint
         multi-batch fit: each entry is one dataset's initial state, the

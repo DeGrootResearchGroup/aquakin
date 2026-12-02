@@ -60,8 +60,10 @@ aquakin/
 │   │   ├── _config.py               # IntegratorConfig, DifferentiationConfig, SolverSettings, forward_adjoint /
 │   │   │                            #   with_adjoint, check_finite_gradient + GradientCheckMixin;
 │   │   │                            #   Reactor & ConditionedReactor Protocols (the latter adds
-│   │   │                            #   `conditions`; sensitivity requires it. CFDReactor has
-│   │   │                            #   step() not solve() -> not a Reactor)
+│   │   │                            #   `conditions`; sensitivity, calibrate and
+│   │   │                            #   profile_likelihood require it. CFDReactor has
+│   │   │                            #   step() not solve() -> not a Reactor); ReactorSolution
+│   │   │                            #   (what solve() returns: a `C` array)
 │   │   ├── _solution.py             # _HasNamedSpecies (C_named/units_named), Plottable /
 │   │   │                            #   ExportableSolutionMixin (to_dataframe/to_csv),
 │   │   │                            #   build_dataframe, require_pandas / require_matplotlib

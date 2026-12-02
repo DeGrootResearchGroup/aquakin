@@ -32,7 +32,7 @@ from aquakin.integrate.calibration.loss import (
 from aquakin.integrate.calibration.observation import observation_size, observe
 
 if TYPE_CHECKING:
-    from aquakin.integrate._common import Reactor
+    from aquakin.integrate._common import ConditionedReactor
 
 
 # --- Forward-model seam ------------------------------------------------
@@ -57,7 +57,7 @@ class _ReactorForwardModel:
     explicit ``solver``, and its ``factormax`` step-growth cap); otherwise it calls the reactor's own diffrax ``solve``.
     """
 
-    reactor: Reactor
+    reactor: ConditionedReactor
     gradient: str
     stable_adjoint_max_steps: int
     stable_adjoint_low_memory: bool

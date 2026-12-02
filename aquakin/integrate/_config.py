@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 import diffrax
 import jax.numpy as jnp
@@ -415,6 +415,14 @@ class GradientCheckMixin(SolverAttributes):
         return grad_value
 
 
+class ReactorSolution(Protocol):
+    """What a reactor's ``solve`` returns, as far as its consumers read it: the
+    concentrations ``C`` (a :class:`~aquakin.BatchSolution`, a
+    :class:`~aquakin.PFRSolution`, ...; each adds its own time or space axes)."""
+
+    C: jnp.ndarray
+
+
 @runtime_checkable
 class Reactor(Protocol):
     """Structural type for the solve-based reactors that ``sensitivity`` /
@@ -423,7 +431,7 @@ class Reactor(Protocol):
     Declares the contract those consumers actually rely on: the compiled
     ``model``, the five solver settings every reactor exposes (set uniformly
     by :func:`init_solver_settings` + :func:`resolve_state_atol`), and a
-    ``solve(C0, params=None, ...)`` whose extra arguments are reactor-specific
+    ``solve(C0, ..., params=...)`` whose other arguments are reactor-specific
     (a batch/biofilm reactor takes ``t_span`` / ``t_eval``; a PFR fixes its grid
     at construction; a particle reactor takes neither). ``CFDReactor`` is
     deliberately **not** a ``Reactor`` -- it exposes ``step()``, not ``solve()``.
@@ -436,6 +444,8 @@ class Reactor(Protocol):
     model: CompiledModel
     rtol: float
     atol: float | jnp.ndarray
+    integrator: IntegratorConfig
+    diff: DifferentiationConfig
     adjoint: diffrax.AbstractAdjoint | None
     dtmax: float | None
     max_steps: int
@@ -443,7 +453,11 @@ class Reactor(Protocol):
     factormax: float | None
     solver: diffrax.AbstractSolver | None
 
-    def solve(self, C0, params=None, *args, **kwargs):  # pragma: no cover - a Protocol signature
+    def solve(
+        self, C0: jnp.ndarray, *args: Any, **kwargs: Any
+    ) -> ReactorSolution:  # pragma: no cover - a Protocol signature
+        """Integrate from ``C0``; consumers pass ``params=`` and the reactor's own
+        arguments (``t_span`` / ``t_eval`` for a batch reactor) by keyword."""
         ...
 
 
