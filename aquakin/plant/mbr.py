@@ -108,6 +108,14 @@ class MBRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
     permeate_port: str = "permeate"
     waste_port: str = "waste"
 
+    parameter_settings = (
+        "fouling_rate",
+        "fouling_relax",
+        "waste_flow",
+        "rejection",
+        "membrane_area",
+    )
+
     def __post_init__(self) -> None:
         check_positive(self.name, "volume", self.volume)
         if not (0.0 <= self.rejection <= 1.0):
@@ -123,13 +131,13 @@ class MBRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
                     f"MBRUnit '{self.name}' particulate species '{s}' not in the model."
                 )
 
-        # Permeate multiplier: 1 for solubles, (1 - rejection) for particulates.
+        # The rejected species: the permeate carries (1 - rejection) of each.
         n = self.model.n_species
         mask = jnp.zeros((n,))
         if self.particulate_species:
             idx = [self.model.species_index[s] for s in self.particulate_species]
             mask = mask.at[jnp.asarray(idx, dtype=int)].set(1.0)
-        self._perm_mult = 1.0 - self.rejection * mask
+        self._rejected_mask = mask
 
         # Aeration vectors via the AerationUnit mixin (the same CSTR machinery,
         # incl. auto-wired DO control).
@@ -201,18 +209,40 @@ class MBRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         return CouplingPattern(self_pattern=self_pat, inlet_pattern=inlet_pat)
 
     # ----- membrane diagnostics ------------------------------------------
-    def tmp(self, fouling_resistance: jnp.ndarray, permeate_flow: jnp.ndarray) -> jnp.ndarray:
-        """Trans-membrane pressure ``tmp_viscosity * J * (R_m + R_f)`` at the
-        given fouling resistance and permeate flow (``J = Q/area``)."""
-        J = permeate_flow / self.membrane_area
+    def tmp(
+        self, fouling_resistance: jnp.ndarray, permeate_flow: jnp.ndarray, params=None
+    ) -> jnp.ndarray:
+        """Trans-membrane pressure ``tmp_viscosity * J * (R_m + R_f)``.
+
+        Parameters
+        ----------
+        fouling_resistance : jnp.ndarray
+            The fouling resistance ``R_f``.
+        permeate_flow : jnp.ndarray
+            The permeate flow (m³/d); the flux is ``J = Q / membrane_area``.
+        params : jnp.ndarray, optional
+            The unit's parameter vector, whose ``membrane_area`` the flux uses.
+            ``None`` (default) uses the unit's own ``membrane_area``.
+
+        Returns
+        -------
+        jnp.ndarray
+            The trans-membrane pressure.
+        """
+        J = permeate_flow / self._setting("membrane_area", params)
         return self.tmp_viscosity * J * (self.membrane_resistance + fouling_resistance)
 
     # ----- protocol: behaviour -------------------------------------------
-    def _flows(self, q_in: jnp.ndarray):
+    def _flows(self, q_in: jnp.ndarray, params):
         """Permeate / waste split for an inflow ``q_in`` (constant volume)."""
-        q_waste = jnp.asarray(float(self.waste_flow))
+        q_waste = self._setting("waste_flow", params)
         q_perm = jnp.maximum(q_in - q_waste, 0.0)
         return q_perm, q_waste
+
+    def _permeate_multiplier(self, params) -> jnp.ndarray:
+        """Per species, the fraction the permeate carries: 1 for a soluble,
+        ``1 - rejection`` for a rejected particulate."""
+        return 1.0 - self._setting("rejection", params) * self._rejected_mask
 
     def compute_outputs(
         self,
@@ -224,17 +254,20 @@ class MBRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
     ) -> dict[str, Stream]:
         C, _R_f = self._split(state)
         q_in = inputs[self.input_port].Q
-        q_perm, q_waste = self._flows(q_in)
+        q_perm, q_waste = self._flows(q_in, params)
         scalars_out = mixed_scalars(inputs, self.input_ports)  # carry inlet scalars on
         return {
             self.permeate_port: Stream(
-                Q=q_perm, C=self._perm_mult * C, model=self.model, scalars=scalars_out
+                Q=q_perm,
+                C=self._permeate_multiplier(params) * C,
+                model=self.model,
+                scalars=scalars_out,
             ),
             self.waste_port: Stream(Q=q_waste, C=C, model=self.model, scalars=scalars_out),
         }
 
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
-        q_perm, q_waste = self._flows(input_flows[self.input_port])
+        q_perm, q_waste = self._flows(input_flows[self.input_port], params)
         return {self.permeate_port: q_perm, self.waste_port: q_waste}
 
     def rhs(
@@ -248,13 +281,15 @@ class MBRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         C, R_f = self._split(state)
         s_in = inputs[self.input_port]
         q_in = s_in.Q
-        q_perm, q_waste = self._flows(q_in)
+        q_perm, q_waste = self._flows(q_in, params)
 
         # Constant-volume mass balance: d(VC)/dt = Q_in C_in - Q_perm C_perm
         # - Q_waste C + V(r + aer), with C_perm = perm_mult * C (membrane rejects
         # the particulates). Solids leave only via the waste draw, so the MLSS
         # concentrates -- the defining MBR behaviour, SRT = V / Q_waste.
-        convection = (q_in * s_in.C - q_perm * (self._perm_mult * C) - q_waste * C) / self.volume
+        convection = (
+            q_in * s_in.C - q_perm * (self._permeate_multiplier(params) * C) - q_waste * C
+        ) / self.volume
 
         # Kinetics and aeration at the operating temperature (under a heat-balance
         # model the tank's own temperature state), exactly as the CSTR does.
@@ -266,6 +301,8 @@ class MBRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
 
         # Membrane fouling: resistance grows with the permeate flux and relaxes
         # (reversible fouling), reaching a quasi-steady fouled TMP.
-        J = q_perm / self.membrane_area
-        dR_f = jnp.reshape(self.fouling_rate * J - self.fouling_relax * R_f, (1,))
+        J = q_perm / self._setting("membrane_area", params)
+        fouling_rate = self._setting("fouling_rate", params)
+        fouling_relax = self._setting("fouling_relax", params)
+        dR_f = jnp.reshape(fouling_rate * J - fouling_relax * R_f, (1,))
         return jnp.concatenate([dC, dR_f])

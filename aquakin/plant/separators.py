@@ -37,6 +37,7 @@ from aquakin.plant._constants import (
     species_mask,
     tss_concentration,
 )
+from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import StatelessUnit
 
@@ -45,7 +46,7 @@ if TYPE_CHECKING:  # pragma: no cover
 
 
 @dataclass
-class IdealThickener(StatelessUnit):
+class IdealThickener(StatelessUnit, FlowParameterized):
     """Stateless ideal %TSS separator (BSM2 thickener / dewatering).
 
     Parameters
@@ -55,10 +56,12 @@ class IdealThickener(StatelessUnit):
     target_tss_percent : float
         Target solids fraction of the underflow (%); BSM2 uses 7 for the
         thickener and 28 for dewatering. The underflow is concentrated so its TSS
-        equals ``target_tss_percent · 10000`` mg/L (``%`` → mg/L).
+        equals ``target_tss_percent · 10000`` mg/L (``%`` → mg/L). The plant
+        parameter ``"<unit>.target_tss_percent"``.
     tss_removal_percent : float
         Fraction of inflowing solids captured to the underflow (%), 98 by
         default as in BSM2. The remainder leaves with the overflow (reject).
+        The plant parameter ``"<unit>.tss_removal_percent"``.
     settling_species : tuple[str, ...]
         Particulates that are separated (concentrated to the underflow).
         Defaults to the ASM1 settling set (includes XND).
@@ -88,6 +91,8 @@ class IdealThickener(StatelessUnit):
     overflow_port: str = "overflow"
     underflow_port: str = "underflow"
 
+    parameter_settings = ("target_tss_percent", "tss_removal_percent")
+
     # state_size / initial_state / rhs come from StatelessUnit.
 
     def __post_init__(self) -> None:
@@ -116,8 +121,6 @@ class IdealThickener(StatelessUnit):
             self._tss_vec = self._tss_vec.at[jnp.asarray(idx, dtype=int)].multiply(
                 jnp.asarray(to_g)
             )
-        self._target_tss = float(self.target_tss_percent) * 1.0e4  # %TSS -> mg/L
-        self._removal_frac = float(self.tss_removal_percent) / 100.0
 
     @property
     def input_ports(self) -> list[str]:
@@ -161,10 +164,12 @@ class IdealThickener(StatelessUnit):
         # Thickening factor f = target_TSS / TSS_in. f > 1 means the feed can be
         # concentrated to the target; f <= 1 means it is already at/above target,
         # so everything leaves with the underflow (overflow is empty).
-        f = self._target_tss / jnp.maximum(tss_in, EPS_Q)
+        target_tss = self._setting("target_tss_percent", params) * 1.0e4  # %TSS -> mg/L
+        removal_frac = self._setting("tss_removal_percent", params) / 100.0
+        f = target_tss / jnp.maximum(tss_in, EPS_Q)
         can = f > 1.0
-        Qu_factor = self._removal_frac / jnp.maximum(f, EPS_Q)
-        thin_factor = (1.0 - self._removal_frac) / jnp.maximum(1.0 - Qu_factor, EPS_Q)
+        Qu_factor = removal_frac / jnp.maximum(f, EPS_Q)
+        thin_factor = (1.0 - removal_frac) / jnp.maximum(1.0 - Qu_factor, EPS_Q)
 
         # Per-species multipliers for the two outlets. Settled particulates scale
         # by f (underflow) / thin_factor (overflow); solubles pass through (×1)

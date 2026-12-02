@@ -43,6 +43,7 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 
 from aquakin.plant._constants import EPS_Q, SECONDS_PER_DAY, check_positive
+from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.streams import Stream
 from aquakin.utils.units import conversion_factor
 
@@ -154,7 +155,7 @@ def _apply_log_removal(org_in, log_inactivation):
 
 
 @dataclass
-class UVUnit:
+class UVUnit(FlowParameterized):
     """A UV disinfection reactor (stateless): dose-driven log-inactivation.
 
     Passes the process stream through unchanged and reduces the indicator-organism
@@ -170,7 +171,8 @@ class UVUnit:
     volume : float
         Reactor volume (m³); the exposure time is ``baffling_factor·V/Q``.
     intensity : float
-        Average UV fluence rate (mW/cm²) at the reference UVT.
+        Average UV fluence rate (mW/cm²) at the reference UVT. The plant
+        parameter ``"<unit>.intensity"``.
     d10 : float
         Dose for one log of inactivation (mJ/cm²/log).
     uvt, uvt_ref : float, optional
@@ -199,6 +201,8 @@ class UVUnit:
     inlet_density: float = 0.0
     input_port: str = "in"
     output_port: str = "out"
+
+    parameter_settings = ("intensity",)
 
     # ----- stateless ------------------------------------------------------
     def __post_init__(self) -> None:
@@ -239,10 +243,14 @@ class UVUnit:
         hrt = self.baffling_factor * self.volume / (jnp.asarray(flow) + EPS_Q)
         return hrt * getattr(self, "_seconds_per_time", SECONDS_PER_DAY)
 
-    def log_inactivation(self, flow) -> jnp.ndarray:
-        """The UV log-inactivation at the given throughflow."""
+    def log_inactivation(self, flow, params=None) -> jnp.ndarray:
+        """The UV log-inactivation at the given throughflow, at the ``intensity``
+        of the unit's parameter vector ``params`` (its own when ``None``)."""
         dose = uv_dose(
-            self.intensity, self.exposure_seconds(flow), uvt=self.uvt, uvt_ref=self.uvt_ref
+            self._setting("intensity", params),
+            self.exposure_seconds(flow),
+            uvt=self.uvt,
+            uvt_ref=self.uvt_ref,
         )
         return uv_log_inactivation(dose, self.d10, max_log=self.max_log)
 
@@ -250,7 +258,7 @@ class UVUnit:
         s_in = inputs[self.input_port]
         org_carried = s_in.scalars.get("org")
         org_in = org_carried if org_carried is not None else self.inlet_density
-        org_out = _apply_log_removal(org_in, self.log_inactivation(s_in.Q))
+        org_out = _apply_log_removal(org_in, self.log_inactivation(s_in.Q, params))
         return {
             self.output_port: Stream(
                 Q=s_in.Q, C=s_in.C, model=self.model, scalars={**s_in.scalars, "org": org_out}
@@ -265,7 +273,7 @@ class UVUnit:
 
 
 @dataclass
-class ChlorineContactUnit:
+class ChlorineContactUnit(FlowParameterized):
     """A chlorine contact tank: CT-driven log-removal with residual decay.
 
     The applied chlorine **residual** is a dynamic state (a completely-mixed tank
@@ -282,7 +290,8 @@ class ChlorineContactUnit:
     volume : float
         Contact-tank volume (m³).
     dose : float
-        Applied chlorine dose at the inlet (g/m³, i.e. mg/L of chlorine).
+        Applied chlorine dose at the inlet (g/m³, i.e. mg/L of chlorine). The
+        plant parameter ``"<unit>.dose"``.
     ct_per_log : float
         CT (residual × T10) that earns one log of inactivation, in the same units
         as ``residual × time`` (from the regulatory CT tables for the organism /
@@ -321,6 +330,8 @@ class ChlorineContactUnit:
     dechlorinate: bool = False
     input_port: str = "in"
     output_port: str = "out"
+
+    parameter_settings = ("dose",)
 
     def __post_init__(self) -> None:
         check_positive(self.name, "volume", self.volume)
@@ -377,7 +388,7 @@ class ChlorineContactUnit:
         # the residual fills toward it and decays first-order.
         s_in = inputs[self.input_port]
         residual = state[0]
-        loading = s_in.Q / self.volume * (self.dose - residual)
+        loading = s_in.Q / self.volume * (self._setting("dose", params) - residual)
         d_res = loading - self.decay_rate * residual
         return jnp.reshape(d_res, (1,))
 

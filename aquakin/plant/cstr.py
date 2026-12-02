@@ -31,7 +31,7 @@ from aquakin.core.gases import (
 from aquakin.core.temperature import T_REF_20C
 from aquakin.plant._constants import check_positive
 from aquakin.plant.coupling import CouplingAware
-from aquakin.plant.flow_setpoint import FlowParameterized, FlowSetpoint, Setpoint
+from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.streams import Stream, mixed_scalars
 
@@ -718,22 +718,23 @@ class AerationUnit(FlowParameterized):
         ``self._av``. Call from ``__post_init__`` once ``aeration`` / ``model``
         / ``name`` are set."""
         self._av = build_aeration_vectors(self.aeration, self.model, self.name)
-        self._kla_setpoint: FlowSetpoint | None = None
-        if self.aeration is not None and not self.aeration.reads_signal:
-            self._kla_setpoint = FlowSetpoint(self._av.kla_default, 0)
 
-    def _flow_setpoints(self) -> dict[str, Setpoint]:
-        """The open-loop ``kla`` setpoint (none when the kLa is signal-driven or
-        the tank is unaerated)."""
-        return {} if self._kla_setpoint is None else {"kla": self._kla_setpoint}
+    @property
+    def _open_loop(self) -> bool:
+        """Whether the tank is aerated at a fixed (open-loop) ``kla``."""
+        return self.aeration is not None and not self.aeration.reads_signal
+
+    def _setpoint_values(self) -> dict[str, float | str]:
+        """The open-loop ``kla`` first (none when the kLa is signal-driven or the
+        tank is unaerated), then the unit's own parameter settings."""
+        own = super()._setpoint_values()
+        return {"kla": self._av.kla_default, **own} if self._open_loop else own
 
     def _kla(self, params):
         """The open-loop oxygen kLa: the tank's ``kla`` parameter from its slice
         of ``params``, the spec's ``kla`` when ``params`` is ``None`` or carries no
-        flow block, and ``None`` when the kLa is not open loop."""
-        if self._kla_setpoint is None:
-            return None
-        return self._kla_setpoint.resolve(self._flow_params(params))
+        parameter block, and ``None`` when the kLa is not open loop."""
+        return self._setting("kla", params) if self._open_loop else None
 
     def aeration_term(self, C, inputs: dict, params, signals: dict | None):
         """The aeration mass-transfer term ``dC/dt`` the unit's ``rhs`` adds,

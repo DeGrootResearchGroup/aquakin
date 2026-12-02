@@ -103,7 +103,7 @@ def test_external_carbon_load_fixed_dose():
         reagent=SimpleNamespace(composition=comp),
         model=model,
         required_signals=(),
-        dose_flow=lambda signals: jnp.asarray(2.0),
+        dose_flow=lambda signals, params=None: jnp.asarray(2.0),
     )
     plant = SimpleNamespace(units={"external_carbon": unit})
     t = jnp.array([0.0, 1.0])
