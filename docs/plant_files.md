@@ -115,6 +115,7 @@ studies of it beside them:
 ```text
 my_project/
 ├── flowsheet.yaml          the plant
+├── aquakin.yaml            the project's settings (optional; below)
 ├── models/                 model files the flowsheet uses (shipped models stay in aquakin)
 │   └── asm1_bsm2.yaml
 ├── data/                   influent tables
@@ -163,7 +164,28 @@ name, trajectories as CSV columns such as `effluent.SNH`), so results stay
 readable after the flowsheet is reorganized. Each run also writes
 `results/index.yaml`, which lists every result table with its columns (grouped
 by stream), its number of rows, its time range and its units, so you can see
-what a run saved without opening the tables. A channel is a species, a
+what a run saved without opening the tables.
+
+The tables are CSV files. By default they use commas between fields and a
+decimal point. A spreadsheet set up for a language whose decimal mark is a comma
+(French, German, Spanish and many others) opens such a file as one column; for
+it, set the project to write semicolons between fields and decimal commas, in
+an `aquakin.yaml` beside the flowsheet:
+
+```yaml
+# aquakin.yaml
+results:
+  csv: excel-comma-decimal   # or standard (the default)
+```
+
+or with `aquakin.study.set_csv_style(project, "excel-comma-decimal")`, or the
+Studies tab's **Results tables** choice in the editor. Every study of the project
+writes its tables that way from its next run on; results already written keep
+their style, and no study needs running again. aquakin reads either style back,
+as it does a calibration's data table or an influent table saved from such a
+spreadsheet.
+
+A channel is a species, a
 laboratory measurement (`COD`, `TKN`, `NOx`, `TN`, `TP`, `TSS`, `Q`, `T`) or a
 weighted sum of your own; see
 [A channel of your own](plant_calibration.md#a-channel-of-your-own).
@@ -416,7 +438,9 @@ frozen study runs its snapshot). Replacing results or unfreezing asks first and
 offers to keep a copy. Tick **Don't ask again** to replace results without the
 question from then on; the **Ask before replacing results** switch at the top of
 the tab brings it back (the choice is kept in `aquakin/ui.json` in your
-configuration folder). Unfreezing always asks.
+configuration folder). Unfreezing always asks. **Results tables** chooses the
+CSV style the project's runs write (above); the style you choose last is also
+given to the next project you set up a study in.
 
 **New study** sets one up in a dialog: pick its kind, and the fields that kind
 uses appear, with the plant's own streams, parameters and measurable channels to

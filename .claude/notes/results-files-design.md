@@ -202,7 +202,9 @@ written next, and plugs into this layout without changing it.
 1. **Done.** `index.yaml` and `read_results` (+ `study_results` without series; editor
    fetch; MCP `query_results`). Old studies get an index built on read. The
    CSV reader and writer stop holding the table as Python strings.
-2. The CSV style (`aquakin.yaml`, the editor's default, detection on read).
+2. **Done.** The CSV style (`aquakin.yaml`, the editor's default, detection on read).
+   The preference seeds a project when the editor creates its first study there
+   (the editor has no "new project"), and the Studies tab's choice updates it.
 3. `states/<unit>.csv` and inlets/outlets by default; the size estimate;
    internal streams rebuilt on request.
 4. `statistics.yaml` (a Fisher study already writes a `summary.yaml`, so the

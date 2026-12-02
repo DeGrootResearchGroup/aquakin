@@ -22,6 +22,9 @@ __all__ = ["DEFAULTS", "Settings", "settings_path"]
 DEFAULTS = {
     # Ask before a run replaces a study's results (with "Copy first" offered).
     "ask_before_replacing": True,
+    # The style a project's results are written in, given to each project the
+    # editor sets up a first study in (the last one chosen in the Studies tab).
+    "csv_style": "standard",
 }
 
 

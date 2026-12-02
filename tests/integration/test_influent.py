@@ -510,3 +510,42 @@ def test_traced_records_warn_only_when_their_range_is_known(simple_model):
     with warnings.catch_warnings():
         warnings.simplefilter("error", InfluentRangeWarning)
         traced_times(jnp.asarray([0.0, 100.0]))
+
+
+def _comma_decimal(text: str) -> str:
+    """``text`` as a spreadsheet saves a CSV where the decimal mark is a comma."""
+    return text.replace(",", ";").replace(".", ",")
+
+
+def test_an_influent_saved_with_decimal_commas_reads_as_the_same_feed(asm1, tmp_path):
+    """The positional reader, the headered table and a column map each read the
+    ``;``-separated, decimal-comma form to exactly the standard form's values."""
+    import numpy as np
+
+    from aquakin.plant.influent import read_influent_table, write_influent_table
+
+    text = _csv_text(asm1).replace("0.25", "0.125")  # a fractional time
+    standard = _influent_from_text(text, asm1)
+    comma = _influent_from_text(_comma_decimal(text), asm1)
+    assert float(comma.t[1]) == 0.125
+    for field in ("t", "Q", "C"):
+        np.testing.assert_array_equal(getattr(comma, field), getattr(standard, field))
+
+    feed = asm1.influent({"SS": 60.5, "SNH": 25.25}, Q=18446.5)
+    table = write_influent_table(feed, tmp_path / "a.csv")
+    saved = tmp_path / "b.csv"
+    saved.write_text(_comma_decimal(table.read_text()))
+    a, b = read_influent_table(table, asm1), read_influent_table(saved, asm1)
+    for field in ("t", "Q", "C"):
+        np.testing.assert_array_equal(getattr(b, field), getattr(a, field))
+    assert float(b.Q[0]) == 18446.5
+
+    lab = tmp_path / "lab.csv"
+    lab.write_text("day;flow;ammonia\n0,5;100,25;30,5\n1;101;31\n")
+    mapped = read_influent_csv(lab, asm1, column_map={"t": "day", "Q": "flow", "SNH": "ammonia"})
+    np.testing.assert_array_equal(mapped.t, [0.5, 1.0])
+    np.testing.assert_array_equal(mapped.Q, [100.25, 101.0])
+    np.testing.assert_array_equal(mapped.C[:, asm1.species_index["SNH"]], [30.5, 31.0])
+    # A ";" given as the delimiter reads decimal commas too.
+    explicit = read_influent_csv(lab, asm1, column_map={"t": "day", "Q": "flow"}, delimiter=";")
+    np.testing.assert_array_equal(explicit.Q, mapped.Q)

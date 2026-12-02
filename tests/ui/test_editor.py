@@ -901,3 +901,65 @@ def test_a_posterior_study_from_the_dialog_names_no_flowsheet(tmp_path):
         assert sim["study"]["flowsheet"] == "../../second.yaml"
     finally:
         ed.worker.stop()
+
+
+def test_the_csv_style_is_the_projects_and_new_projects_start_with_the_last_chosen(tmp_path):
+    """The Studies tab's choice writes the project's aquakin.yaml and becomes the
+    default the next project gets with its first study; a project that names
+    its style keeps it."""
+    first = _study_project(tmp_path / "first")
+    second = _study_project(tmp_path / "second")
+    third = _study_project(tmp_path / "third")
+    (third / "aquakin.yaml").write_text("results: {csv: standard}\n")
+    server = get_server(name="aquakin-ui-csv-style-test", client_type="vue3")
+    ed = Editor(server, worker=InProcessWorker(), path=first / "flowsheet.yaml")
+    try:
+        ed.refresh_studies()
+        assert ed.state.csv_style == "standard"
+        ed.set_csv_style("excel-comma-decimal")
+        assert ed.state.csv_style == "excel-comma-decimal"
+        assert yaml.safe_load((first / "aquakin.yaml").read_text()) == {
+            "results": {"csv": "excel-comma-decimal"}
+        }
+        assert ed.settings["csv_style"] == "excel-comma-decimal"
+
+        for project, expected in ((second, "excel-comma-decimal"), (third, "standard")):
+            ed.open(project / "flowsheet.yaml")
+            ed.new_study()
+            draft = {**ed.state.study_draft, "streams": ["tank.out"]}
+            ed.save_study_dialog("first_study", "simulate", draft)
+            assert (project / "studies" / "first_study" / "study.yaml").is_file()
+            stored = yaml.safe_load((project / "aquakin.yaml").read_text())
+            assert stored == {"results": {"csv": expected}}
+            assert ed.state.csv_style == expected  # the list refreshed after the create
+    finally:
+        ed.worker.stop()
+
+
+def test_a_csv_style_that_cannot_be_kept_says_why(tmp_path):
+    project = _study_project(tmp_path)
+    blocked = tmp_path / "blocked"
+    blocked.write_text("")  # a file where the preferences folder would be
+    worker = _Failing()
+    server = get_server(name="aquakin-ui-csv-style-fail-test", client_type="vue3")
+    ed = Editor(
+        server, worker=worker, path=project / "flowsheet.yaml", settings=Settings(blocked / "ui.json")
+    )
+    try:
+        ed.set_csv_style("excel-comma-decimal")  # the project's file is written all the same
+        assert "could not save the preference" in ed.state.message
+        assert ed.state.csv_style == "excel-comma-decimal"
+        assert "excel-comma-decimal" in (project / "aquakin.yaml").read_text()
+        worker.fail = {"set_csv_style"}
+        ed.set_csv_style("standard")
+        assert "could not set the CSV style: set_csv_style failed" in ed.state.message
+        assert ed.state.csv_style == "excel-comma-decimal"  # as the project still has it
+        assert "excel-comma-decimal" in (project / "aquakin.yaml").read_text()
+    finally:
+        ed.worker.stop()
+    nofile = Editor(get_server(name="aquakin-ui-csv-nofile", client_type="vue3"), worker=InProcessWorker())
+    try:
+        nofile.set_csv_style("excel-comma-decimal")
+        assert "save the flowsheet first" in nofile.state.message
+    finally:
+        nofile.worker.stop()

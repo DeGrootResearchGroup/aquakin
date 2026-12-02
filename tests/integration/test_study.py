@@ -125,6 +125,34 @@ def test_a_run_writes_its_results_index_and_records_its_digest(project):
     assert status.state == "damaged" and "results/index.yaml has been edited" in status.reasons
 
 
+def test_a_run_writes_its_tables_in_the_projects_csv_style(project):
+    """The project's style is used for every table; read back, the values are
+    those of a run in the standard style, bit for bit; changing the style makes
+    nothing stale."""
+    from aquakin.study import project_settings, read_results, set_csv_style
+
+    standard = _study(project, "standard", DYNAMIC)
+    run_study(standard)
+    assert project_settings(project)["csv"] == "standard"
+    assert not project_settings(project)["set"]
+    assert set_csv_style(project, "excel-comma-decimal")["csv"] == "excel-comma-decimal"
+    assert check_study(standard).state == "fresh"  # a setting of the output only
+    comma = _study(project, "comma", DYNAMIC)
+    run_study(comma)
+    text = (comma / "results" / "streams.csv").read_text()
+    assert text.startswith("t;effluent.") and "0,1;" in text  # t = 0.1 d
+    assert yaml.safe_load((comma / "results" / "index.yaml").read_text())["csv"] == (
+        "excel-comma-decimal"
+    )
+    for table in ("streams", "measured"):
+        assert read_results(comma, table) == read_results(standard, table)
+    t_comma, comma_values = read_trajectory(comma / "results" / "streams.csv")
+    t_standard, standard_values = read_trajectory(standard / "results" / "streams.csv")
+    np.testing.assert_array_equal(t_comma, t_standard)
+    for name, values in standard_values.items():
+        np.testing.assert_array_equal(comma_values[name], values)
+
+
 def test_a_steady_state_simulation_from_a_named_state(project):
     seed = project / "studies" / "seed.yaml"
     seed.parent.mkdir(parents=True)

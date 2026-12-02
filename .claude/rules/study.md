@@ -20,6 +20,7 @@ study samples another study's fit (`fit:`, below). The design and the owner's de
 
 `common.py` (file names, kinds, states, `StudyError`, time grids) <
 `running.py` (the run in progress) <
+`project.py` (the project's `aquakin.yaml`) <
 `analysis.py` (what both targets share) < `reactor.py` (the reactor target) <
 `index.py` (the results index, units by stream) <
 `study.py` (schema, run, check, freeze) < `form.py`, `query.py`
@@ -120,22 +121,20 @@ re-exports the names tests and the worker take from it.
 
 ## The results index and reading a slice (`index.py`, `query.py`)
 
-- **Every run writes `results/index.yaml`** (`write_index`, in `_run_held`,
-  hashed with the other result files); a study without one has it built on
-  read (`read_index`). Both call `build_index` with `_index_inputs(folder,
-  study)` (`study.py`), so the file and the fallback cannot disagree. A new
-  kind or target whose series are named after other groups extends
-  `_index_inputs`, not the readers.
+- **Every run writes `results/index.yaml`** (`write_index` in `_run_held`, hashed
+  like the other files); without one it is built on read (`read_index`). Both
+  call `build_index(out, _index_inputs(folder, study))`, so they cannot
+  disagree; a kind or target with new series groups extends `_index_inputs`.
 - **`study_results` returns nothing with a time or draw axis** (owner's
-  decision, `.claude/notes/results-files-design.md`): series, a calibration's
-  `fitted` and `data`, and a posterior's draws are read with `read_results`,
-  which every front end calls (the editor's charts through the worker, the
-  MCP's `query_results`). Never put a series back into a reader of `_READERS`.
-- **A calibration's observations are the table `data`**, read from the
-  study's own data table through `_index_inputs(...).observations`; it is not
-  a result file. An experiment whose table has since gone is left out.
-- `read_results` converts a simulation's `T` columns of `streams` / `measured`
-  to °C, as `study_results` does for a steady state; the files keep kelvin.
+  decision): series, a calibration's `fitted` and `data` (its own data table,
+  via `_index_inputs(...).observations`, an experiment whose table has gone
+  left out) and a posterior's draws come from `read_results`, which every front
+  end calls. It shows `streams` / `measured` `T` in °C; the files keep kelvin.
+- **A run writes CSV in its project's style** (`aquakin.yaml` `results.csv`,
+  owner's decision) through `csv_style(...)` around the runner, never a style
+  passed by a runner; **every reader detects a file's style**
+  (`detect_csv_style`), so a changed setting leaves results readable and
+  nothing stale. Keep the setting out of every fingerprint.
 
 ## The reactor target (`reactor.py`, owner's decisions on #691)
 

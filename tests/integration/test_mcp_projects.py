@@ -231,3 +231,14 @@ def test_query_results_reads_a_slice_and_refuses_a_whole_long_run(project):
     )
     thinned = value("query_results", path=str(path), table="streams", every=5)
     assert len(thinned["t"]) == 600 and thinned["columns"]["tank.Q"][0] == 2000.0
+
+
+def test_a_projects_csv_style_is_read_and_set_as_aquakin_study_does(project):
+    assert value("project_settings", project=str(project)) == st.project_settings(project)
+    assert value("project_settings", project=str(project))["csv"] == "standard"
+    changed = value("set_csv_style", project=str(project), style="excel-comma-decimal")
+    assert changed["csv"] == "excel-comma-decimal" and changed["set"]
+    assert st.project_settings(project) == changed
+    assert error("set_csv_style", project=str(project), style="tab").endswith(
+        "StudyError: 'tab' is not a CSV style; the styles are ['standard', 'excel-comma-decimal']"
+    )
