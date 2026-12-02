@@ -545,12 +545,12 @@ concentration is non-negative.
   with negative concentrations treated as zero. Transport and the reported
   states still use the unclipped values, so mass balances stay exact. Every
   shipped model sets it.
-- `positivity_limiter: {threshold: 1.0e-3}` scales down the net consumption of
-  a species once its concentration falls below `threshold`, so it approaches
-  zero without crossing it. The shipped `asm2d` and WATS sewer models use it.
-  Below `threshold` it no longer balances a reaction's reactants and products,
-  so `exclude: [...]` exempts species that normally sit there, such as a
-  dissolved metal at its solubility (`asm2d_chemp` excludes iron and phosphate).
+- `positivity_limiter: {threshold: 1.0e-3}` slows each process once one of the
+  species it consumes falls below `threshold`, so that species approaches zero
+  without crossing it. The whole process slows, so every reaction stays
+  balanced. The shipped `asm2d` and WATS sewer models use it. `exclude: [...]`
+  exempts species that normally sit below `threshold`, such as a dissolved
+  metal at its solubility (`asm2d_chemp` excludes iron and phosphate).
 
 They act at different points: the clip protects the rate laws from a negative
 input, and the limiter keeps the state from going negative in the first place.

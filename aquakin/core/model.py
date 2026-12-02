@@ -134,10 +134,11 @@ class CompiledModel:
     # The dissolved gases a ``gases:`` block declares (aquakin.core.gases), read by
     # the plant units that own a gas phase; None without the block.
     gases: ModelGases | None = None
-    # Optional positivity limiter on the net reaction term. When set, each
-    # species' net reaction rate is throttled as its concentration approaches
-    # zero, so consumption cannot drive a state negative. Applied to the
-    # reaction term only (transport is added by the reactor afterwards).
+    # Optional positivity limiter on the process rates. When set, each process
+    # is throttled as a whole as its most-depleted reactant approaches zero, so
+    # consumption cannot drive a state negative and every reaction stays
+    # balanced. Applied to the reaction term only (transport is added by the
+    # reactor afterwards).
     positivity_threshold: float | None = None
     # State indices the limiter leaves alone (``positivity_limiter.exclude``).
     positivity_excluded: tuple[int, ...] = ()
@@ -655,7 +656,8 @@ class CompiledModel:
 
         This is the single canonical reaction term — ``stoich.T @ rates(...)``
         with ``clip_negative_states`` applied to the rate inputs (inside
-        :meth:`rates`) and the ``positivity_limiter`` applied to the net term.
+        :meth:`rates`) and the ``positivity_limiter`` applied to the process
+        rates.
         Reactors that add their own transport build their RHS as
         ``dCdt(...) + transport`` rather than re-deriving this, so the clip and
         limiter are applied identically everywhere.
@@ -674,32 +676,35 @@ class CompiledModel:
             r = r * rate_scale
         if stoich is None:
             stoich = self.compute_stoich(params)
-        R = stoich.T @ r
         if self.positivity_threshold is not None:
-            R = self._apply_positivity_limiter(R, C)
-        return R
+            r = r * self._positivity_factor(r, stoich, C)
+        return stoich.T @ r
 
-    def _apply_positivity_limiter(self, R: jnp.ndarray, C: jnp.ndarray) -> jnp.ndarray:
-        """Throttle net consumption as a species approaches zero.
+    def _positivity_factor(
+        self, r: jnp.ndarray, stoich: jnp.ndarray, C: jnp.ndarray
+    ) -> jnp.ndarray:
+        """Per-process throttle as the most-depleted reactant approaches zero.
 
-            R_lim = max(R, 0) + min(R, 0) * C / max(C, threshold)
+            factor_i = min over reactants j of process i of  C_j / max(C_j, threshold)
 
-        Positive (production) terms pass through unchanged; negative
-        (consumption) terms are scaled by ``C / max(C, threshold)``, which is
-        1 well away from zero and decays to 0 as ``C`` falls below
-        ``threshold`` — preventing the state from crossing into negative
-        values and removing the associated stiffness. Smooth enough for AD
-        (uses only ``maximum``/``minimum``). The species in
-        ``positivity_excluded`` keep their net term unscaled.
+        A reactant is a species the process consumes in the direction it runs:
+        a negative stoichiometric coefficient for a forward rate (``r >= 0``), a
+        positive one for a backward rate. The factor is 1 while every reactant
+        is above ``threshold``, so a feasible state well away from zero is
+        unchanged, and it falls linearly to 0 as a reactant does, so
+        consumption cannot carry a state below zero. Scaling the whole process
+        moves every species in it by the same factor, so each reaction stays
+        balanced and every conserved quantity is conserved exactly. A process
+        with no reactant (a source) and the species in ``positivity_excluded``
+        are never throttled. Smooth enough for AD (``maximum``/``minimum``).
         """
         thr = self.positivity_threshold
         assert thr is not None, "called only when it is set"
-        pos = jnp.maximum(R, 0.0)
-        neg = jnp.minimum(R, 0.0)
-        scale = C / jnp.maximum(C, thr)
+        depletion = jnp.clip(C / jnp.maximum(C, thr), 0.0, 1.0)
         if self.positivity_excluded:
-            scale = scale.at[..., self.positivity_excluded].set(1.0)
-        return pos + neg * scale
+            depletion = depletion.at[jnp.asarray(self.positivity_excluded)].set(1.0)
+        consumed = jnp.where(r[:, None] >= 0.0, stoich < 0.0, stoich > 0.0)
+        return jnp.min(jnp.where(consumed, depletion[None, :], 1.0), axis=1)
 
     # ----- Species / model metadata accessors ---------------------------------
 
