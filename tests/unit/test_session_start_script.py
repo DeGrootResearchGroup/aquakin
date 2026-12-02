@@ -124,6 +124,7 @@ def test_plan_installs_the_pinned_extras_when_there_is_no_marker(ss):
         "--progress-bar",
         "off",
         "--quiet",
+        "--use-pep517",
         "--editable",
         ".[test,lint,typecheck,docs]",
         "--constraint",
@@ -250,7 +251,10 @@ def test_execute_failed_install_reports_and_retries_next_time(ss, tmp_path, resu
     assert "Installing aquakin failed" in out["systemMessage"]
     context = out["hookSpecificOutput"]["additionalContext"]
     assert out["hookSpecificOutput"]["hookEventName"] == "SessionStart"
-    assert "/py/python3 -m pip install -e '.[test,lint,typecheck,docs]' -c constraints.txt" in context
+    assert (
+        "/py/python3 -m pip install --use-pep517 -e '.[test,lint,typecheck,docs]' -c constraints.txt"
+        in context
+    )
     assert detail in context
 
 
