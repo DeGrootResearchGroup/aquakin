@@ -415,6 +415,14 @@ def test_sludge_metrics_rejects_unknown_substrate(bad):
         sludge_metrics(None, None, substrate=bad)
 
 
+def test_sludge_metrics_rejects_an_explicit_reactor_without_a_volume(ideal_warm):
+    """An explicit ``reactor_units`` entry with no fixed volume (a splitter) is
+    named in a ``TypeError``: its volume is part of the solids inventory."""
+    plant, sol = ideal_warm
+    with pytest.raises(TypeError, match=r"unit 'underflow_split' .* not a FixedVolumeUnit"):
+        sludge_metrics(plant, sol, reactor_units=[_REACTORS[0], "underflow_split"])
+
+
 def test_plant_sludge_age_matches_sludge_metrics(ideal_warm):
     plant, sol = ideal_warm
     a = plant.sludge_age(sol)

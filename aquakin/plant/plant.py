@@ -79,8 +79,10 @@ from aquakin.plant.units import (
     LiquidVolumeUnit,
     PHOperating,
     PlantTimeUnitAware,
+    SignalProducer,
     TemperatureSettable,
     Unit,
+    unit_as,
 )
 from aquakin.plant.units_check import (
     PlantUnitsReport,
@@ -542,22 +544,24 @@ class Plant:
             If a named unit does not support a temperature (e.g. a separator).
         """
         kelvin = float(celsius) + 273.15
+        targets: list[TemperatureSettable] = []
         if units is None:
             targets = [
-                n
-                for n, u in self.units.items()
+                u
+                for u in self.units.values()
                 if isinstance(u, TemperatureSettable)
                 and "T" in getattr(u.model, "conditions_required", ())
             ]
         else:
-            targets = list(units)
-            for name in targets:
+            for name in units:
                 if name not in self.units:
                     raise UnknownUnitError(f"Unknown unit '{name}'.")
-                if not isinstance(self.units[name], TemperatureSettable):
+                unit = self.units[name]
+                if not isinstance(unit, TemperatureSettable):
                     raise WiringError(f"Unit '{name}' does not support set_temperature.")
-        for name in targets:
-            self.units[name].set_temperature(kelvin)
+                targets.append(unit)
+        for unit in targets:
+            unit.set_temperature(kelvin)
         # The compiled solves bake in the (now-changed) condition values, so they
         # must be recompiled on the next solve. The colored-Jacobian pattern is a
         # structural property of the (unchanged) state layout, so it stays valid.
@@ -1177,7 +1181,11 @@ class Plant:
         # keeps its index, so warm-starts and states_by_unit are unaffected.
         self._temperature_units = self.temperature_model.tracked_units(self)
         self._temperature_volumes = jnp.asarray(
-            [float(self.units[n].volume) for n in self._temperature_units], dtype=float
+            [
+                float(unit_as(self.units, n, FixedVolumeUnit).volume)
+                for n in self._temperature_units
+            ],
+            dtype=float,
         )
         temp_size = self.temperature_model.state_size(self)
         self._temperature_block = (cursor, temp_size)
@@ -2528,7 +2536,7 @@ class Plant:
         """
         signals: dict = {}
         for name in self._signal_order:
-            unit = self.units[name]
+            unit = unit_as(self.units, name, SignalProducer)
             # Reconstruct each sensed source's stream from its state (a reactor's
             # output concentration is its state), so no swept stream is needed.
             sensed_outputs: dict[tuple[str, str], Stream] = {}

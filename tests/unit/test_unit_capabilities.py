@@ -18,7 +18,7 @@ from aquakin.plant import (
 from aquakin.plant.cstr import AerationUnit
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.results import PlantSolution
-from aquakin.plant.units import FixedVolumeUnit
+from aquakin.plant.units import FixedVolumeUnit, unit_as
 
 
 def test_an_aeration_attribute_alone_does_not_make_an_activated_sludge_reactor(
@@ -56,6 +56,39 @@ def test_an_aerated_unit_without_a_volume_needs_require_volume_false(
     assert plant.activated_sludge_reactors() == ["tank"]
     assert plant.activated_sludge_reactors(require_volume=False) == ["tank", "chamber"]
     assert aquakin.HeatBalanceTemperature().tracked_units(plant) == ["tank"]
+
+
+def test_unit_as_returns_the_unit_or_names_the_one_lacking_the_capability(
+    make_cstr_plant, simple_model
+):
+    """``unit_as`` hands back a unit that has the capability and raises a
+    ``TypeError`` naming the unit (and its class) for one that does not."""
+    plant = make_cstr_plant()
+    plant.add_unit(MixerUnit("mix", input_port_names=["a"], model=simple_model))
+
+    assert unit_as(plant.units, "tank", FixedVolumeUnit) is plant.units["tank"]
+    with pytest.raises(TypeError, match=r"unit 'mix' \(MixerUnit\) is not a FixedVolumeUnit"):
+        unit_as(plant.units, "mix", FixedVolumeUnit)
+
+
+def test_a_temperature_model_tracking_a_unit_without_a_volume_is_named(
+    make_cstr_plant, simple_model
+):
+    """A custom temperature model whose ``tracked_units`` lists a unit with no
+    fixed volume fails when the plant lays out its state, naming the unit,
+    rather than with an ``AttributeError`` on ``volume``."""
+
+    class TracksTheMixer(aquakin.HeatBalanceTemperature):
+        """Tracks every unit, volumed or not."""
+
+        def tracked_units(self, plant):
+            return list(plant.units)
+
+    plant = make_cstr_plant()
+    plant.add_unit(MixerUnit("mix", input_port_names=["a"], model=simple_model))
+    plant.set_temperature_model(TracksTheMixer())
+    with pytest.raises(TypeError, match=r"unit 'mix' .* not a FixedVolumeUnit"):
+        plant.initial_state()
 
 
 def test_the_mass_balance_counts_a_dosed_reagent_as_inflow():
