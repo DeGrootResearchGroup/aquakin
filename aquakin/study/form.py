@@ -39,6 +39,7 @@ from aquakin.study.common import (
 from aquakin.study.index import finite, model_of, read_index, stream_units
 from aquakin.study.reactor import REQUIRED as REACTOR_REQUIRED
 from aquakin.study.running import refuse_while_running
+from aquakin.study.saving import plant_outlets, state_positions
 from aquakin.study.study import (
     _REQUIRED,
     _check_kind,
@@ -133,7 +134,7 @@ _KINDS = {
     "simulate": (
         "Simulation",
         "A steady state, or a dynamic run, with chosen streams and measured channels saved.",
-        (*_COMMON, "time", "streams", "observables"),
+        (*_COMMON, "time", "streams", "states", "boundaries", "observables"),
     ),
     "fisher": (
         "Fisher information",
@@ -262,6 +263,20 @@ _FIELDS = {
         "Streams saved",
         "Streams saved whole: flow, temperature and every species.",
         [],
+    ),
+    "states": (
+        "unit_set",
+        "Unit states saved",
+        "In a run in time, the units whose state is saved over time, one table each: "
+        "all of them, none, or those chosen.",
+        "all",
+    ),
+    "boundaries": (
+        "boolean",
+        "Save the plant's inlets and outlets",
+        "Also save the influents that enter the plant and the streams that leave it, "
+        "whole, beside the streams named (influents in a run in time).",
+        True,
     ),
     "observables": (
         "observables",
@@ -510,17 +525,23 @@ def plant_choices(spec, *, base_dir=None) -> dict:
     Returns
     -------
     dict
-        ``{"streams": [...], "parameters": [...], "channels": {stream: [...]}}``:
-        the named streams then every ``unit.port`` output, the plant's parameter
-        names, and per stream the measurements its model gives then its species
-        (temperature only when an influent carries one).
+        ``{"streams": [...], "parameters": [...], "channels": {stream: [...]},
+        "units": [...]}``: the named streams then every ``unit.port`` output, the
+        plant's parameter names, per stream the measurements its model gives then
+        its species (temperature only when an influent carries one), and the
+        units with a state (those a simulation may save over time).
     """
     from aquakin.plant import Plant
 
     plant = Plant.from_spec(spec, base_dir=base_dir)
     streams = [*plant.list_streams(), *plant.list_ports()]
     channels = {s: [*_measures(plant, s), *model_of(plant, s).species] for s in streams}
-    return {"streams": streams, "parameters": plant.parameter_names(), "channels": channels}
+    return {
+        "streams": streams,
+        "parameters": plant.parameter_names(),
+        "channels": channels,
+        "units": list(state_positions(plant)),
+    }
 
 
 def _measures(plant, stream: str) -> list[str]:
@@ -569,13 +590,7 @@ def simulation_study(spec, *, base_dir=None) -> dict:
     from aquakin.plant import Plant
 
     plant = Plant.from_spec(spec, base_dir=base_dir)
-    fed = {f"{c.from_unit}.{c.from_port}" for c in plant.connections if c.from_unit is not None}
-    named = {endpoint: name for name, endpoint in plant.list_streams().items()}
-    streams = [
-        named.get(port, port)
-        for port in plant.list_ports()
-        if port not in fed and hasattr(plant.units[port.split(".", 1)[0]], "model")
-    ]
+    streams = plant_outlets(plant)
     if not streams:
         streams = list(plant.list_streams())
     if not streams:

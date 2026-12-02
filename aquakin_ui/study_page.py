@@ -332,6 +332,7 @@ def _study_field() -> None:
     _times_input()
     _run_time_input()
     _initial_state_input()
+    _unit_set_input()
     _parameter_values_input()
     _transforms_input()
     with html.Div(v_if="f.type === 'observables'"):
@@ -446,6 +447,29 @@ def _initial_state_input() -> None:
             v_if=f"{_DRAFT}.mode === 'file'",
             **_bound(f"{_DRAFT}.file"),
             label="File (from the project folder)",
+            **_COMMON,
+        )
+
+
+def _unit_set_input() -> None:
+    """Which units' states a run in time saves: all, none, or those chosen."""
+    with html.Div(v_if="f.type === 'unit_set'", classes="d-flex ga-2"):
+        v3.VSelect(
+            **_bound(f"{_DRAFT}.mode"),
+            items=(
+                "[{title: 'every unit', value: 'all'}, {title: 'none', value: 'none'}, "
+                "{title: 'the units chosen', value: 'chosen'}]",
+            ),
+            **_COMMON,
+        )
+        v3.VCombobox(
+            v_if=f"{_DRAFT}.mode === 'chosen'",
+            **_bound(f"{_DRAFT}.units"),
+            items=("study_choices.units || []",),
+            multiple=True,
+            chips=True,
+            closable_chips=True,
+            label="Units",
             **_COMMON,
         )
 

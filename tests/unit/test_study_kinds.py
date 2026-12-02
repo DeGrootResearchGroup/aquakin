@@ -98,6 +98,7 @@ def test_result_file_names_are_the_stored_ones():
         "study.yaml",
         "flowsheet.yaml",
     )
+    assert (s.INDEX_FILE, s.STATES_DIR) == ("index.yaml", "states")
 
 
 @pytest.mark.parametrize(

@@ -62,6 +62,10 @@ DRAWS_FILE = "draws.csv"
 POSTERIOR_FILE = "posterior.yaml"
 # design: the optimized experiments, the criterion and the standard errors.
 DESIGN_FILE = "design.yaml"
+# every run: what each result table holds (aquakin.study.index)
+INDEX_FILE = "index.yaml"
+# simulate in time: each unit's state over time, one file per unit
+STATES_DIR = "states"
 #: Inside a frozen posterior study's ``snapshot/``: the frozen copy of its fit.
 FIT_SNAPSHOT = "fit"
 

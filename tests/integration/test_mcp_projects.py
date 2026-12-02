@@ -242,3 +242,10 @@ def test_a_projects_csv_style_is_read_and_set_as_aquakin_study_does(project):
     assert error("set_csv_style", project=str(project), style="tab").endswith(
         "StudyError: 'tab' is not a CSV style; the styles are ['standard', 'excel-comma-decimal']"
     )
+
+
+def test_estimate_results_answers_as_aquakin_study_does(project):
+    path = project / "studies" / "short"
+    estimate = value("estimate_results", path=str(path))
+    assert estimate == st.estimate_results(path)
+    assert estimate["rows"] == 3 and estimate["warning"] is None

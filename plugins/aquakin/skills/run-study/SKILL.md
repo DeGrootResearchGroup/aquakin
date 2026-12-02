@@ -19,8 +19,9 @@ results and run record. Use the aquakin MCP tools for every step.
    `experiment_design` or `analysis_concepts`.
 3. **Create or edit** with `create_study` / `update_study`. They validate the
    settings exactly as a run reads them, so fix what they report.
-4. **Run** with `run_study`. It returns once the run has started; it goes on
-   in its own process. Poll `study_status` (its `running.progress`) until
+4. **Run** with `run_study`; for a simulation in time, call `estimate_results`
+   first and tell the user when it warns (it says what to save less of). It
+   returns once the run has started; it goes on in its own process. Poll `study_status` (its `running.progress`) until
    `running` is null, then read `state` and `reasons`.
    - A study with results is not run again unless `replace=true`; only pass
      it when the user asked, and offer `copy_study` to keep the old results.
