@@ -284,16 +284,29 @@ def test_repeat_optimize_compiles_nothing(decay_reactor, decay_params, xla_compi
     assert float(moved.experiments[0].t_obs[0]) == pytest.approx(1.0 / K, rel=1e-4)
 
 
-def _criterion_of_design(reactor, res, criterion, **kw):
-    """The criterion of ``res``'s design, evaluated afresh (no design program)."""
-    fim = aquakin.fisher_information(reactor, res.experiments, ["A_to_B.k"], **kw)
-    return aquakin.design_criterion(fim, criterion)
+def _criterion_of_design(res, criterion, free_ic=False):
+    """The criterion of ``res``'s design from the closed form, with no solve.
+
+    Each sample of ``A = A0 exp(-k t)`` at time ``t`` has sensitivities
+    ``-t A0 exp(-k t)`` to ``k`` and, with the initial ``A`` estimated (in log
+    space, as ``FreeICConfig`` fits it), ``A0 exp(-k t)`` to ``log A0``; the
+    information is ``J^T J / sigma^2`` over every sample of every experiment."""
+    rows = []
+    for experiment in res.experiments:
+        a0 = float(experiment.C0[0])
+        t = np.asarray(experiment.t_obs, dtype=float)
+        remaining = a0 * np.exp(-K * t)
+        columns = [-t * remaining] + ([remaining] if free_ic else [])
+        rows.append(np.stack(columns, axis=1) / SIGMA)
+    jacobian = np.concatenate(rows)
+    return aquakin.design_criterion(jacobian.T @ jacobian, criterion)
 
 
 def test_changed_structure_compiles_a_new_program(decay_reactor, decay_params, xla_compiles):
     """The cached program is keyed on what it bakes in: a different criterion,
     estimated set or reactor setting compiles a new program instead of reusing
-    the first one, and each result is the criterion of its own design."""
+    the first one, and each result is the criterion of its own design (the
+    closed form: the program is decay at the fixed rate ``K``)."""
     k = ["A_to_B.k"]
     kw = dict(params=decay_params, time_bounds=(0.1, 20.0), min_spacing=0.5)
     start = _exp([1.0, 2.0, 3.0])
@@ -303,9 +316,8 @@ def test_changed_structure_compiles_a_new_program(decay_reactor, decay_params, x
         res = aquakin.optimize_experiment(decay_reactor, start, k, **kw, **change)
         assert xla_compiles
         criterion = change.get("criterion", "D")
-        free_ic = change.get("free_ic")
-        expected = _criterion_of_design(decay_reactor, res, criterion, params=decay_params, free_ic=free_ic)
-        # rel 1e-5: the two evaluations integrate to different end times.
+        expected = _criterion_of_design(res, criterion, free_ic="free_ic" in change)
+        # rel 1e-5: a solve at the reactor's default rtol (1e-6) against the closed form.
         assert res.value == pytest.approx(expected, rel=1e-5)
 
     # A reactor attribute changed in place is re-read: a new program.
@@ -313,7 +325,7 @@ def test_changed_structure_compiles_a_new_program(decay_reactor, decay_params, x
     xla_compiles.clear()
     res = aquakin.optimize_experiment(decay_reactor, start, k, **kw)
     assert xla_compiles
-    assert res.value == pytest.approx(_criterion_of_design(decay_reactor, res, "D", params=decay_params))
+    assert res.value == pytest.approx(_criterion_of_design(res, "D"))
 
 
 def test_optimize_validation(decay_reactor, decay_params):

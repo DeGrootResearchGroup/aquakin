@@ -36,9 +36,9 @@ from aquakin.study import (
 FEED = dict(SI=30.0, SS=69.5, XI=51.2, XS=202.32, XB_H=28.17, SNH=31.56, SND=6.95, XND=10.59)
 
 
-@pytest.fixture
-def project(tmp_path):
-    folder = tmp_path / "project"
+def _plant_project(folder):
+    """A project at ``folder``: a one-tank ASM1 plant (``asm1_local`` extends
+    ``asm1``) fed a constant influent, with its effluent named."""
     (folder / "models").mkdir(parents=True)
     model_file = folder / "models" / "asm1_local.yaml"
     model_file.write_text("model:\n  name: asm1_local\n  extends: asm1\n")
@@ -49,6 +49,11 @@ def project(tmp_path):
     p.register_stream("effluent", "tank.out")
     p.to_spec(folder / "flowsheet.yaml")
     return folder
+
+
+@pytest.fixture
+def project(tmp_path):
+    return _plant_project(tmp_path / "project")
 
 
 def _study(project, name, study):
@@ -284,12 +289,13 @@ FIT = {
 }
 
 
-def test_a_calibration_study_recovers_a_parameter_and_is_sampled(project):
-    """The fit recovers the value the data were made with; without ``laplace``
-    there is no posterior, so no std and no covariance file. A posterior study
-    samples it all the same (re-entering the fit computes the Laplace posterior
-    the sampler starts from), briefly here: this is the plant path, whose fit
-    has no cheaper analogue than this one-tank plant."""
+@pytest.fixture(scope="module")
+def fitted_plant(tmp_path_factory):
+    """A plant project whose calibrate study ``fit`` (of ``muH``, from 3, to data
+    made at 5) has run once: the plant path, whose fit has no cheaper analogue
+    than this one-tank plant. A test that changes it works on a copy
+    (:func:`_copy_project`)."""
+    project = _plant_project(tmp_path_factory.mktemp("plant") / "project")
     folder = project / "studies" / "fit"
     _synthetic_data(project, folder, 5.0)
     (folder / "study.yaml").write_text(
@@ -298,7 +304,16 @@ def test_a_calibration_study_recovers_a_parameter_and_is_sampled(project):
         )
     )
     seen = []
-    assert run_study(folder, progress=seen.append).state == "fresh"
+    status = run_study(folder, progress=seen.append)
+    return project, status, seen
+
+
+def test_a_calibration_study_recovers_a_parameter(fitted_plant):
+    """The fit recovers the value the data were made with; without ``laplace``
+    there is no posterior, so no std and no covariance file."""
+    project, status, seen = fitted_plant
+    folder = project / "studies" / "fit"
+    assert status.state == "fresh"
     assert seen[0].stage == "setup" and seen[1].stage == "fit"
     fit = yaml.safe_load((folder / "results" / "fit.yaml").read_text())
     assert fit["fitted"]["asm1_local.muH"] == pytest.approx(5.0, rel=1e-3)
@@ -310,6 +325,14 @@ def test_a_calibration_study_recovers_a_parameter_and_is_sampled(project):
     _, fitted = read_trajectory(folder / "results" / "fitted.csv")
     _, data = read_trajectory(folder / "data.csv")
     np.testing.assert_allclose(fitted["effluent.SNH"], data["effluent.SNH"], rtol=1e-4)
+
+
+def test_a_plant_calibration_study_is_sampled(fitted_plant, tmp_path):
+    """A posterior study samples a fit without ``laplace`` all the same
+    (re-entering the fit computes the Laplace posterior the sampler starts
+    from), briefly here; its data table is one of its inputs."""
+    project, folder = _copy_project(fitted_plant, tmp_path)
+    fit = yaml.safe_load((folder / "results" / "fit.yaml").read_text())
     post = _study(project, "post", {**POSTERIOR, "n_draws": 4, "n_warmup": 0})
     assert run_study(post).state == "fresh"
     summary = yaml.safe_load((post / "results" / "posterior.yaml").read_text())
@@ -972,9 +995,10 @@ def fitted_reactor(tmp_path_factory):
     return project, [p.stage for p in seen]
 
 
-def _copy_project(fitted_reactor, tmp_path):
+def _copy_project(fitted, tmp_path):
+    """A copy of a fitted project fixture's project, and its ``fit`` study."""
     project = tmp_path / "project"
-    shutil.copytree(fitted_reactor[0], project)
+    shutil.copytree(fitted[0], project)
     return project, project / "studies" / "fit"
 
 
@@ -1404,8 +1428,8 @@ def test_a_design_study_finds_the_closed_form_optimum(designed_decay):
     """The sample moves to t = 1/k (1/6 min) and A0 to its upper bound; the
     standard deviations at the start and at the optimum are the closed form
     1 / sqrt(information), the batch already run included; the criterion is
-    the D criterion of those designs."""
-    from aquakin import design_criterion, fisher_information
+    the D criterion of that information, at the start and at the optimum."""
+    from aquakin import design_criterion
 
     _, folder, seen = designed_decay
     assert [p.stage for p in seen] == ["setup", "design", "design"]
@@ -1420,15 +1444,9 @@ def test_a_design_study_finds_the_closed_form_optimum(designed_decay):
     assert design["std"]["A_to_B.k"]["start"] == pytest.approx(start**-0.5, rel=1e-6)
     assert design["std"]["A_to_B.k"]["optimum"] == pytest.approx(optimum**-0.5, rel=1e-6)
     assert design["optimum"] > design["start"]
-    model = aquakin.load_model_from_file(folder.parents[1] / "models" / "decay.yaml")
-    reactor = aquakin.BatchReactor(model, model.default_conditions(), settings=aquakin.SolverSettings(rtol=1.0e-10))
-    experiments = [
-        aquakin.Experiment(model.concentrations({"A": a0}), t_obs=np.asarray([t]),
-                           sigma=DECAY_SIGMA, observed_species=["A"])
-        for t, a0 in ((BASE_T, BASE_A0), (3.0, 1.0))
-    ]  # fmt: skip
-    fim = fisher_information(reactor, experiments, ["A_to_B.k"])
-    assert design["start"] == pytest.approx(float(design_criterion(fim, "D")), rel=1e-8)
+    # One parameter's D criterion is the log of its information.
+    assert design["start"] == pytest.approx(float(design_criterion(np.array([[start]]), "D")), rel=1e-8)
+    assert design["optimum"] == pytest.approx(np.log(optimum), rel=1e-8)
 
 
 def test_a_designed_experiment_pastes_into_a_fisher_study(designed_decay, tmp_path):
