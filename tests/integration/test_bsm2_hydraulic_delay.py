@@ -58,6 +58,15 @@ def test_flow_outputs_use_held_flow(bsm2_asm1):
     assert float(flows["out"]) == pytest.approx(137.0)
 
 
+@pytest.mark.parametrize("ctx", [None, FlowContext(state=None)])
+def test_flow_outputs_without_the_state_names_it(bsm2_asm1, ctx):
+    """The outlet flow is the held-flow state; without it the unit says so,
+    naming itself, rather than failing on ``None``."""
+    d = _delay(bsm2_asm1)
+    with pytest.raises(ValueError, match="unit 'd' splits its flow by its own state"):
+        d.flow_outputs({"in": jnp.asarray(200.0)}, None, ctx)
+
+
 def test_inlet_is_a_fixed_point(bsm2_asm1):
     """When the held state matches the inlet (load=Q_in*C_in, flow=Q_in), the
     derivative is zero -- the delay is a pass-through at steady state."""

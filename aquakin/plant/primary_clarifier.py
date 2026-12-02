@@ -170,6 +170,7 @@ class PrimaryClarifier(FlowParameterized):
         C0 = self.model.default_concentrations()
         if not self._filtered:
             return C0
+        assert self.initial_flow is not None, "__post_init__ requires it when t_m > 0"
         return jnp.concatenate([C0, jnp.asarray([float(self.initial_flow)])])
 
     def _hrt_flow(self, state: jnp.ndarray, Q_in: jnp.ndarray) -> jnp.ndarray:

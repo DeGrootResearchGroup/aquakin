@@ -205,7 +205,11 @@ def size_activated_sludge(
         raise ValueError(f"Q must be > 0; got {Q}")
     if (HRT is None) == (HRT_h is None):
         raise ValueError("Supply exactly one of HRT (days) or HRT_h (hours).")
-    HRT_days = float(HRT) if HRT is not None else float(HRT_h) / 24.0
+    if HRT is not None:
+        HRT_days = float(HRT)
+    else:
+        assert HRT_h is not None, "exactly one of HRT and HRT_h is given (checked above)"
+        HRT_days = float(HRT_h) / 24.0
     if HRT_days <= 0:
         raise ValueError(f"HRT must be > 0; got {HRT_days} d")
     if wastage_from not in ("mixed_liquor", "underflow"):

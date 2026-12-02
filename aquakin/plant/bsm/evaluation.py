@@ -840,7 +840,10 @@ class BSM1Evaluation:
         ae_label = (
             "Aeration energy  AE (blower)" if self.air_flow is not None else "Aeration energy  AE"
         )
-        terms = [(ae_label, self.aeration_energy, "kWh/d", self.aeration_energy)]
+        # (label, value, units, signed contribution to the index; None if it adds none)
+        terms: list[tuple[str, float, str, float | None]] = [
+            (ae_label, self.aeration_energy, "kWh/d", self.aeration_energy)
+        ]
         if self.air_flow is not None:
             terms.append(("  air flow", self.air_flow, "m3/d", None))
         terms += [
