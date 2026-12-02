@@ -176,6 +176,7 @@ results have gone stale.
 |---|---|
 | Create, read and change a study | `aquakin.study.create_study`, `aquakin.study.load_study`, `aquakin.study.read_study`, `aquakin.study.update_study`, `aquakin.study.copy_study` |
 | Run it and read its results | `aquakin.study.run_study`, `aquakin.study.study_results`, `aquakin.study.read_results` |
+| Choose the CSV style a project's results are written in | `aquakin.study.set_csv_style`, `aquakin.study.project_settings` |
 | Check whether its results are up to date | `aquakin.study.check_study` → `aquakin.study.StudyStatus` (`aquakin.study.StudyError`) |
 | Pin it to a snapshot of the flowsheet, or release it | `aquakin.study.freeze_study`, `aquakin.study.unfreeze_study` |
 | Read and write result files | `aquakin.study.read_table` / `write_table`, `read_trajectory` / `write_trajectory`, `read_matrix` / `write_matrix`, `read_named_values` / `write_named_values` (all in `aquakin.study`) |

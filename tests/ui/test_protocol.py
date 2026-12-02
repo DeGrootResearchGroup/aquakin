@@ -69,6 +69,13 @@ def test_the_interface_colours_every_state_a_study_can_be_in():
     assert app.UNREADABLE == UNREADABLE
 
 
+def test_the_interface_offers_every_csv_style_aquakin_writes():
+    from aquakin.utils.result_files import CSV_STYLES
+    from aquakin_ui.study_page import CSV_STYLE_ITEMS
+
+    assert [item["value"] for item in CSV_STYLE_ITEMS] == list(CSV_STYLES)
+
+
 def test_the_state_table_goes_into_a_template_without_double_quotes():
     """The chip colour is a template expression inside a double-quoted HTML
     attribute: a double quote there ends the attribute and the page renders

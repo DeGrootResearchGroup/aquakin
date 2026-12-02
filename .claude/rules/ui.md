@@ -172,7 +172,9 @@ that imports both. Keep it that way rather than copying knowledge across:
   for a study with results, and offer "Copy first" (owner's decision). Unfreezing
   always asks; replacing may be turned off ("Don't ask again", the Studies tab's
   switch), and both go through `Editor.set_ask_replace`: nothing watches the
-  state, so code calls the method, never sets the state.
+  state, so code calls the method, never sets the state. The **CSV style** is the
+  project's (`set_csv_style`, written by the worker into `aquakin.yaml`); the
+  preference only seeds a project whose first study the editor creates.
 - **Lists of records inside page state are nested, and the page does not redraw
   on a nested change**: every widget bound into one uses `repeated.bound` and
   every add / remove ends with `repeated.redraw` (the buttons do), or rows do not
