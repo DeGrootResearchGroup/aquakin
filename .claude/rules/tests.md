@@ -108,6 +108,10 @@ Compiling a solve costs far more than running it, so tests share compiled progra
   that asserts nothing recompiles (`xla_compiles`) warms the solve up itself.
 - **Use the single-CSTR plant** (`make_cstr_plant`) for any property that does
   not depend on plant size; build BSM1 / BSM2 only to test what needs them.
+- **A test reactor differentiated in forward mode through its solve caps
+  `max_steps`** at `FORWARD_MODE_MAX_STEPS` (`tests/helpers.py`), unless the
+  test is about the step limit: the forward-capable adjoint's compile grows
+  with `max_steps`, and the library default (100 000) is sized for real models.
 - **A fast-tier test over about 10 s needs a reason**; otherwise shrink it or mark
   it `slow`. `scripts/check_fast_tier_budget.py` flags one recorded over 30 s,
   in the weekly `commit-durations` job (not the fast gate: a recorded time is
