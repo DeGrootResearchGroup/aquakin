@@ -122,16 +122,9 @@ def test_factormax_honored_with_events(asm1):
     assert jnp.all(jnp.isfinite(sol.state))
 
 
-def test_solver_override_grad_flows(asm1):
-    """jax.grad through the solve with a non-default solver matches forward
-    mode through the same solve, and a coarse finite difference.
-
-    Reverse and forward mode differentiate the same discrete solve along
-    independent routes, so they agree to round-off. A finite difference is a
-    weak reference here -- each perturbed solve takes a different adaptive step
-    sequence, so the difference quotient scatters by ~1e-3 relative at a step
-    of 1e-4 -- but it is the one check that does not go through AD at all.
-    """
+def _kvaerno3_loss(asm1):
+    """The squared final SNH of the mini plant solved over 1 d with an explicit
+    ``Kvaerno3``, as a function of a scale on every parameter and the AD mode."""
     plant = _mini_plant(asm1)
     y0 = plant.initial_state()
     snh = asm1.species_index["SNH"]
@@ -143,6 +136,38 @@ def test_solver_override_grad_flows(asm1):
                           diff=aquakin.DifferentiationConfig(mode=mode, method="through_solve"))
         return jnp.sum(sol.state[-1, snh] ** 2)
 
+    return loss
+
+
+def test_solver_override_reverse_gradient_matches_a_central_difference(asm1):
+    """jax.grad through the solve with a non-default solver matches a coarse
+    central difference: the fast-tier check of the slow test below, without its
+    forward-mode route. One jitted ``value_and_grad`` gives the gradient and
+    the perturbed losses, so the solve compiles once. At a step of 1e-3 the
+    difference quotient scatters by 2e-4 relative (see below); the tolerance is
+    a decade above it."""
+    value_and_grad = jax.jit(jax.value_and_grad(_kvaerno3_loss(asm1)))
+    g = value_and_grad(1.0)[1]
+    fd = central_fd(lambda s: value_and_grad(s[0])[0], jnp.asarray([1.0]), 0, rel_step=1e-3)
+    assert float(g) == pytest.approx(fd, rel=2e-3)
+
+
+@pytest.mark.slow
+def test_solver_override_grad_flows(asm1):
+    """jax.grad through the solve with a non-default solver matches forward
+    mode through the same solve, and a coarse finite difference.
+
+    Reverse and forward mode differentiate the same discrete solve along
+    independent routes, so they agree to round-off. A finite difference is a
+    weak reference here -- each perturbed solve takes a different adaptive step
+    sequence, so the difference quotient scatters by ~1e-3 relative at a step
+    of 1e-4 -- but it is the one check that does not go through AD at all.
+
+    ``slow``: about 34 s on a CI runner, compiling the reverse-mode, the
+    forward-mode and the plain solve. The fast tier checks the reverse gradient
+    against the central difference (the test above).
+    """
+    loss = _kvaerno3_loss(asm1)
     g = jax.grad(loss)(1.0)
     assert jnp.isfinite(g)
     g_fwd = jax.jacfwd(lambda s: loss(s, mode="forward"))(1.0)
