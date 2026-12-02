@@ -1,6 +1,6 @@
 # Study results as files: design proposal (2026-12-01)
 
-Status: **proposal**; D1–D4 decided, D5–D6 awaiting the owner (at the end). Builds
+Status: **proposal**; D1–D5 decided, D6 awaiting the owner (at the end). Builds
 on `.claude/notes/studies-design.md`; nothing here is implemented.
 
 ## The problem
@@ -114,9 +114,14 @@ aquakin.study.read_results(
 )
 ```
 
-- **`study_results` changes** to return the index and the summary and no series.
-  The editor fetches the series a plot needs; the MCP's `study_results` becomes
-  cheap.
+- **`study_results` changes** (owner's decision, D5) to return everything
+  without a time or draw axis: the index, the summary, steady-state values, fit
+  and Fisher summaries, matrices, ranking and profile tables, posterior
+  statistics. Time series (simulation, a calibration's fitted curves and its
+  data) and posterior draws come only from `read_results`; the editor requests
+  what a chart plots, through a new worker command. It is a public function, so
+  the change gets a `changed` changelog fragment pointing scripts at
+  `read_results`.
 - **MCP**: `study_results` (index + summary), and `query_results` wrapping
   `read_results` with a default `max_values` (about 2,000), whose refusal tells
   the assistant how to narrow the request.
@@ -188,7 +193,7 @@ written next, and plugs into this layout without changing it.
 | D2 | what a dynamic `simulate` saves by default, and the warning threshold | all unit states, or none unless asked | **Decided: all unit states**, plus plant inlets and outlets; warn above **200 MB** estimated |
 | D3 | precision | lossless `repr` (the existing rule, bit-for-bit) or 7 significant digits (half the size) | **Decided: lossless for every file**, report tables included (one rule); it is what makes a reloaded state reproduce a run and a rerun compare exactly |
 | D4 | every internal stream over time | write all, or named + inlets/outlets and rebuild others from the states | **Decided: named + inlets/outlets.** `read_results` computes any other stream on request from the saved states, `parameters.yaml` and the influent at the saved times, by rebuilding the plant; only for a **fresh or frozen** study (a frozen one from its snapshot). A stale study is refused with the reason, never answered from a plant that is not the one that ran. A stream wanted on disk is added to `streams:`. |
-| D5 | `study_results` stops returning series | editor and MCP fetch them on demand | **yes**: the editor gains a fetch; this is an interface change to the worker protocol |
+| D5 | `study_results` stops returning series | editor and MCP fetch them on demand | **Decided: yes**, everything without a time or draw axis stays in the reply; series and draws only through `read_results` (the editor's charts, the MCP's `query_results`) |
 | D6 | indices and compliance | in this change, or a design of their own | **their own design**, after this layout lands |
 
 ## Order
