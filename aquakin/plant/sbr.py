@@ -345,11 +345,15 @@ class SBRUnit(AdjustableTemperatureUnit, FlowParameterized, CouplingAware):
     def _setpoint_values(self) -> dict[str, float | str]:
         """``decant_flow``, ``feed_flow`` where it sets a flow (the draw from the
         holding volume, ``feed="storage"``; a batch feed's only checks the inlet),
-        ``do_sat``, then each aerated phase's kLa as ``"<phase>.kla"``."""
+        and when a phase is aerated ``do_sat`` and each aerated phase's kLa as
+        ``"<phase>.kla"``."""
         values = super()._setpoint_values()
         if not self._storage:
             values.pop("feed_flow", None)
-        return {**values, **{f"{p.name}.kla": p.kla for p in self.phases if p.kla > 0}}
+        klas = {f"{p.name}.kla": p.kla for p in self.phases if p.kla > 0}
+        if not klas:
+            values.pop("do_sat")
+        return {**values, **klas}
 
     @property
     def _feed_rate(self) -> float:
@@ -692,6 +696,8 @@ class SBRUnit(AdjustableTemperatureUnit, FlowParameterized, CouplingAware):
         ``kLa`` of phase ``idx`` (zero in an unaerated phase), with the kLa and
         ``do_sat`` of the unit's parameter vector ``params`` (its own when
         ``None``)."""
+        if not any(p.kla > 0 for p in self.phases):
+            return jnp.zeros_like(C)
         kla = jnp.stack(
             [
                 self._setting(f"{p.name}.kla", params) if p.kla > 0 else jnp.asarray(0.0)
