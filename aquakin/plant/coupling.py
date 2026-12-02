@@ -120,13 +120,17 @@ def ad_union(
     import jax
     import jax.numpy as jnp
 
+    if n_states < 1:
+        raise ValueError(f"ad_union needs n_states >= 1 samples; got {n_states}.")
+
     base = np.asarray(base, dtype=float)
     base = np.where(np.abs(base) > 0.0, np.abs(base), 1e-3)
     rng = np.random.default_rng(seed)
     fj = jax.jit(jac_fn)
-    P = None
+    P: np.ndarray | None = None
     for _ in range(n_states):
         x = jnp.asarray(base * 10.0 ** rng.uniform(-decades, decades, size=base.shape))
         Pi = np.abs(np.asarray(fj(x))) > 0.0
         P = Pi if P is None else (P | Pi)
+    assert P is not None, "n_states >= 1 samples were taken"
     return P

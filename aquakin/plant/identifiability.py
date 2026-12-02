@@ -1003,10 +1003,12 @@ def plant_profile_likelihood(
         report(progress, "profile", fitted[0], len(grid), label)
         inner = None
         if progress is not None:
-            done = fitted[0]
+            done, outer = fitted[0], progress
 
-            def inner(p):
-                progress(Progress("profile", done, len(grid), f"{label}: {p.message}"))
+            def report_inner(p):
+                outer(Progress("profile", done, len(grid), f"{label}: {p.message}"))
+
+            inner = report_inner
 
         fitted[0] += 1
         init_p = base_params if warm is None else warm.params

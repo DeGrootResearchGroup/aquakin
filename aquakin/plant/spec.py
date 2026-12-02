@@ -663,7 +663,7 @@ class _ModelRefs:
     it would build a different plant; so is a file edited since it was loaded.
     """
 
-    def __init__(self, extra_files: dict):
+    def __init__(self, extra_files: dict | None):
         self._files = {name: Path(p).resolve() for name, p in (extra_files or {}).items()}
         self.used: dict[str, dict] = {}
 
@@ -721,7 +721,10 @@ def _influent_entry(name, added, clock, refs) -> tuple[dict, dict]:
             "model": refs(added.model),
             "Q": _scheduled(name, "Q", added.Q),
             "T": None if added.T is None else _scheduled(name, "T", added.T),
-            "composition": {sp: _scheduled(name, sp, v) for sp, v in added.composition.items()},
+            # __post_init__ makes the composition a dict.
+            "composition": {
+                sp: _scheduled(name, sp, v) for sp, v in (added.composition or {}).items()
+            },
             "series": None,
             "time_unit": None if "t" in units else own_clock,
             "units": units or None,
@@ -942,7 +945,7 @@ def _model_chain(src: Path, where: str) -> list[Path]:
     chain = [src.resolve()]
     while True:
         base = _extends_of(chain[-1].read_text(), str(chain[-1]))
-        if not _is_file_base(base):
+        if base is None or not _is_file_base(base):
             return chain
         nxt = Path(base)
         nxt = (nxt if nxt.is_absolute() else chain[-1].parent / nxt).resolve()
@@ -980,7 +983,9 @@ def _plan_model(name: str, src: Path, folder: Path, writes: list) -> str:
     where = f"models.{name}"
     chain = _model_chain(src, where)
     if all(_within(p, folder) is not None for p in chain):
-        return _within(src, folder).as_posix()
+        inside = _within(src, folder)
+        assert inside is not None, "src is the chain's first file"
+        return inside.as_posix()
     dests = [folder / "models" / f"{name}.yaml"]
     used = {dests[0].name}
     for p in chain[1:]:

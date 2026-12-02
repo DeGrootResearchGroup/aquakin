@@ -35,6 +35,7 @@ import jax.numpy as jnp
 
 from aquakin.plant._constants import EPS_Q
 from aquakin.plant.streams import Stream
+from aquakin.plant.units import context_state
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -130,7 +131,7 @@ class HydraulicDelayUnit:
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
         """The outlet flow is the held-flow state (the delayed flow), read from
         the unit's own state in ``ctx``."""
-        return {self.output_port: jnp.asarray(ctx.state)[-1]}
+        return {self.output_port: context_state(ctx, self.name)[-1]}
 
     def rhs(
         self,

@@ -72,8 +72,7 @@ def sample_posterior_plant(
         with ``loss="nll"`` and a Laplace posterior, or ``prior_space`` is not
         ``"transformed"`` or ``"physical"``.
     """
-    _check_sampling_result(result)
-    fm = result._fit_record.forward_model
+    fm = _check_sampling_result(result).forward_model
     if not isinstance(fm, _PlantForwardModel):
         raise ValueError(
             "This result comes from aquakin.calibrate; sample it with "

@@ -893,26 +893,27 @@ class Plant:
         """
         units = self._insertion_order
         pos = {u: i for i, u in enumerate(units)}
-        unit_conns = [c for c in self.connections if c.from_unit is not None]
-        forced_ids = {id(c) for c in unit_conns if c.initial_value is not None}
+        # Each edge between units, with its source unit's name.
+        unit_conns = [(c.from_unit, c) for c in self.connections if c.from_unit is not None]
+        forced_ids = {id(c) for _src, c in unit_conns if c.initial_value is not None}
 
         incoming = {u: [] for u in units}
         succ = {u: [] for u in units}
-        for c in unit_conns:
+        for src, c in unit_conns:
             if id(c) not in forced_ids:
                 incoming[c.to_unit].append(c)
-                succ[c.from_unit].append(c)
+                succ[src].append(c)
         indeg = {u: len(incoming[u]) for u in units}
 
         remaining = set(units)
         cut_ids: set[int] = set()
         order: list[str] = []
         while remaining:
-            ready = sorted((u for u in remaining if indeg[u] == 0), key=pos.get)
+            ready = sorted((u for u in remaining if indeg[u] == 0), key=pos.__getitem__)
             if not ready:
                 # Cycle: break it at the earliest-added remaining unit by cutting
                 # its still-active incoming edges (sources not yet emitted).
-                node = min(remaining, key=pos.get)
+                node = min(remaining, key=pos.__getitem__)
                 for c in incoming[node]:
                     if c.from_unit in remaining and id(c) not in cut_ids:
                         cut_ids.add(id(c))
@@ -926,17 +927,14 @@ class Plant:
                     indeg[c.to_unit] -= 1
 
         self._unit_order = order
-        forced = [c for c in unit_conns if id(c) in forced_ids]
-        auto_cut = [c for c in unit_conns if id(c) in cut_ids]
-        self._recycle_conns = forced + auto_cut
-        # Every recycle edge comes from unit_conns, so its source is a unit.
-        self._recycle_keys = [
-            (c.from_unit, c.from_port) for c in self._recycle_conns if c.from_unit is not None
-        ]
+        forced = [(src, c) for src, c in unit_conns if id(c) in forced_ids]
+        auto_cut = [(src, c) for src, c in unit_conns if id(c) in cut_ids]
+        self._recycle_conns = [c for _src, c in forced + auto_cut]
+        self._recycle_keys = [(src, c.from_port) for src, c in forced + auto_cut]
         self._recycle_seeds = {}
-        for c in auto_cut:
-            net = self.units[c.from_unit].model
-            self._recycle_seeds[(c.from_unit, c.from_port)] = Stream(
+        for src, c in auto_cut:
+            net = self.units[src].model
+            self._recycle_seeds[(src, c.from_port)] = Stream(
                 Q=jnp.asarray(0.0), C=net.default_concentrations(), model=net
             )
 
@@ -1130,6 +1128,9 @@ class Plant:
                 )
             if cid in self._derived_units:
                 continue
+            assert d0.setpoint is not None and d0.measured_species is not None, (
+                "a closed-loop dose has both (DosingUnit.__post_init__)"
+            )
             self.add_unit(
                 PIController(
                     name=cid,
@@ -1954,11 +1955,11 @@ class Plant:
         params_full: jnp.ndarray,
         signals: dict | None = None,
         design: dict | None = None,
-        recycle_map: list | None = None,
+        recycle_map: tuple | None = None,
         flow_map: jnp.ndarray | None = None,
     ) -> tuple[
-        dict[tuple[str | None, str], Stream],
         dict[tuple[str, str], Stream],
+        dict[tuple[str | None, str], Stream],
     ]:
         """Resolve every unit's output streams at one instant.
 
@@ -2401,7 +2402,7 @@ class Plant:
         state_full: jnp.ndarray,
         params_full: jnp.ndarray,
         design: dict | None = None,
-        recycle_map: list | None = None,
+        recycle_map: tuple | None = None,
         flow_map: jnp.ndarray | None = None,
     ) -> jnp.ndarray:
         states = self._split_state(state_full)

@@ -107,7 +107,7 @@ def _text(value) -> str:
     return repr(float(value))
 
 
-def _parameter_rows(block: dict, reaction: str | None) -> list[dict]:
+def _parameter_rows(block: dict | None, reaction: str | None) -> list[dict]:
     return [
         {
             "name": name,

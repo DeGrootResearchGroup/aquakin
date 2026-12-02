@@ -336,6 +336,18 @@ def test_ad_union_recovers_a_known_pattern():
     assert np.array_equal(P, expected)
 
 
+def test_ad_union_needs_a_sample():
+    """With no sample there is no pattern to union; ad_union says so rather than
+    returning ``None`` for an array; one sample already gives the pattern."""
+    def jac(x):
+        return jax.jacfwd(lambda z: jnp.array([z[0] * z[1], z[2]]))(x)
+
+    with pytest.raises(ValueError, match="needs n_states >= 1 samples; got 0"):
+        ad_union(jac, np.array([1.0, 1.0, 1.0]), n_states=0)
+    one = ad_union(jac, np.array([1.0, 1.0, 1.0]), n_states=1)
+    assert np.array_equal(one, [[True, True, False], [False, False, True]])
+
+
 # --------------------------------------------------------------------------
 # The assembled plant pattern (slow: builds a plant + solves for states).
 # --------------------------------------------------------------------------

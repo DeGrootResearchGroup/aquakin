@@ -90,7 +90,9 @@ def register_recycle_streams(
     ``plant.list_streams()`` read by role rather than by ``"unit.port"``. Each value
     is the source endpoint string.
     """
-    plant.register_stream("effluent", effluent or plant.effluent_endpoint)
+    endpoint = effluent or plant.effluent_endpoint
+    assert endpoint is not None, "the builders set effluent_endpoint before registering streams"
+    plant.register_stream("effluent", endpoint)
     plant.register_stream("internal_recycle", internal_recycle)
     plant.register_stream("ras", ras)
     plant.register_stream("wastage", wastage)
