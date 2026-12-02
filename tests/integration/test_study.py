@@ -1798,8 +1798,12 @@ def test_a_runs_results_size_is_estimated_before_it_runs(project, monkeypatch):
     monkeypatch.setattr(size_module, "WARN_BYTES", estimate["bytes"] - 1)
     warned = estimate_results(folder)
     assert warned["warning"].startswith("this run will write about 0 MB of results; save fewer")
-    fewer = _study(project, "fewer", {**DYNAMIC, "states": "none"})  # as it advises
-    assert estimate_results(fewer)["warning"] is None
+    fewer = _study(project, "fewer", {**DYNAMIC, "states": "none", "boundaries": False})
+    smaller = estimate_results(fewer)  # as it advises: under the threshold, and still exact
+    assert smaller["warning"] is None
+    run_study(fewer)
+    tables = read_results(fewer)["tables"].values()
+    assert smaller["columns"] == sum(len(e["columns"]) for e in tables) < estimate["columns"]
     free_times = _study(project, "free_times", {**DYNAMIC, "time": {"t_span": [0, 0.5]}})
     unknown = estimate_results(free_times)
     assert unknown["rows"] is None and unknown["bytes"] is None
