@@ -34,12 +34,11 @@ per unit volume with the local biomass as an explicit reactant (so a compartment
 with little biomass carries little rate), rather than lumping the biofilm into an
 area-to-volume multiplier.
 
-The diffusion operator conserves the volume-weighted total exactly. Element
-(COD/S/N) conservation across reactions is exact only when the model's
-``positivity_limiter`` is *off*: the limiter throttles a species' net rate near
-zero independently of its reaction partners, so it trades a small (~1e-3)
-mass-balance residual for guaranteed positivity. Per-reaction stoichiometric
-balance (checked by ``aquakin.utils.balance``) is unaffected.
+The diffusion operator conserves the volume-weighted total exactly, and the
+reactions conserve every element their stoichiometry balances (checked by
+``aquakin.utils.balance``): the model's ``positivity_limiter`` throttles each
+process as a whole, so it keeps the states non-negative without breaking a
+balance.
 """
 
 from __future__ import annotations
