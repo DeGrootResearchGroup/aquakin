@@ -76,10 +76,10 @@ def unit_as(units: Mapping[str, object], name: str, kind: type[_Kind]) -> _Kind:
     """The unit ``name``, checked to provide the capability ``kind``.
 
     The plant keeps lists of unit names filtered by a capability (the volumed
-    units, the signal producers); this reads one back with its capability's
-    type, and names the unit when a list given from outside (a
-    ``reactor_units`` argument, a custom temperature model) holds one without
-    it.
+    units, the signal producers, the units with operating parameters); this
+    reads one back with its capability's type, and names the unit when a list
+    given from outside (a ``reactor_units`` argument, a custom temperature
+    model) holds one without it.
 
     Parameters
     ----------
@@ -211,11 +211,14 @@ class Unit(Protocol):
       are in another time unit (a kinetic model's rates, a UV reactor's
       seconds). :class:`ModelTimeScaling` implements it for kinetic units.
 
+    A unit whose operating settings are plant parameters inherits
+    :class:`~aquakin.plant.flow_setpoint.FlowParameterized`; the plant gives a
+    parameter block only to a unit of that class.
+
     A few further optional hooks are read as *values with a default* rather than
     checked for presence, so they stay plain attribute look-ups (not Protocols):
     ``signal_names`` / ``required_signals`` (the signals a unit publishes /
-    consumes), ``flow_param_defaults`` (a flow-parameterized unit's setpoint
-    defaults), and, on a :class:`StateTranslator`, ``needs_src_pH`` /
+    consumes) and, on a :class:`StateTranslator`, ``needs_src_pH`` /
     ``needs_dest_pH`` (a pH-feedback interface).
 
     See :mod:`aquakin.plant.control` and ``Plant._rhs``.

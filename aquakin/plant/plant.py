@@ -52,6 +52,7 @@ from aquakin.plant.errors import (
     WiringError,
     check_name,
 )
+from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.recycle import RecycleResolver
 from aquakin.plant.results import (
@@ -1363,8 +1364,7 @@ class Plant:
     @staticmethod
     def _unit_flow_defaults(unit) -> list[float]:
         """A flow-bearing unit's ordered setpoint defaults (``[]`` otherwise)."""
-        fn = getattr(unit, "flow_param_defaults", None)
-        return list(fn()) if fn is not None else []
+        return list(unit.flow_param_defaults()) if isinstance(unit, FlowParameterized) else []
 
     def _kinetic_param_size(self) -> int:
         """Total length of the kinetic (model) parameter blocks."""
@@ -1426,7 +1426,7 @@ class Plant:
         # Flow setpoints are addressed ``"<unit>.<setpoint>"`` (e.g.
         # ``"underflow_split.ras"``), the differentiable design-variable knobs.
         for name, (fstart, _) in self._parameter_layout.unit_flow_blocks.items():
-            local_names = self.units[name].flow_param_local_names()
+            local_names = unit_as(self.units, name, FlowParameterized).flow_param_local_names()
             for j, local_name in enumerate(local_names):
                 key = f"{name}.{local_name}"
                 if key in index:

@@ -91,6 +91,25 @@ def test_a_temperature_model_tracking_a_unit_without_a_volume_is_named(
         plant.initial_state()
 
 
+def test_only_a_flow_parameterized_unit_gets_plant_parameters(make_cstr_plant, simple_model):
+    """The plant gives operating parameters to a ``FlowParameterized`` unit
+    only: a unit with a ``flow_param_defaults`` method of its own (no mixin)
+    adds no ``"<unit>.<setting>"`` parameter."""
+
+    class LooksParameterized(MixerUnit):
+        """Carries the hooks without inheriting ``FlowParameterized``."""
+
+        def flow_param_defaults(self):
+            return [1.0]
+
+        def flow_param_local_names(self):
+            return ["q"]
+
+    plant = make_cstr_plant()
+    plant.add_unit(LooksParameterized("mix", input_port_names=["a"], model=simple_model))
+    assert not any(n.startswith("mix.") for n in plant.parameter_names())
+
+
 def test_the_mass_balance_counts_a_dosed_reagent_as_inflow():
     """A ``ReagentDosingUnit``'s reagent enters the COD balance as inflow:
     ``Q_feed C_feed + Q_dose C_reagent`` over the window, once (the mixer after
