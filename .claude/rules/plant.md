@@ -227,8 +227,8 @@ oxygen only; `required_signals` must de-duplicate. **`rhs` and `mass_balance` bo
   times gain, via `cstr.clean_water_kla`); only `cstr.delivered_kla` applies
   `alpha` and `kla_theta`, in every mode. Never fold `alpha` into `kla_shape` or
   a gain. Blower / air-flow / mixing read clean-water kLa; BSM `AE`, delivered.
-- **An open-loop `kla` is the plant parameter `"<tank>.kla"`**, resolved by
-  `_kla(params)`. A caller holding a parameter vector must pass it to the kLa
+- **An open-loop `kla` is the plant parameter `"<tank>.kla"`** (`_kla(params)`); an `MBRUnit`'s
+  `fouling_rate` / `fouling_relax` are parameters too. Pass a held parameter vector to the kLa
   readers, or the report uses the spec's `kla` while the solve used the parameter.
 - In a closed-loop plant whose only effluent is a sensed tank, the DO sensor tap
   consumes `tank.out`: pass it to `plant.mass_balance` as `effluent_ports`.

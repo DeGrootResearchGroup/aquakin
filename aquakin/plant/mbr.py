@@ -33,6 +33,7 @@ import jax.numpy as jnp
 from aquakin.plant._constants import check_positive
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.cstr import Aeration, AerationUnit
+from aquakin.plant.flow_setpoint import FlowSetpoint, Setpoint
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.streams import Stream, mixed_scalars
 
@@ -70,10 +71,12 @@ class MBRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         drives fouling and TMP.
     fouling_rate : float
         Fouling-resistance growth per unit flux (``dR_f/dt`` gains
-        ``fouling_rate * J``). Default 0 (no fouling).
+        ``fouling_rate * J``). Default 0 (no fouling). In a plant it is the
+        parameter ``"<unit>.fouling_rate"``, with this value as its default.
     fouling_relax : float
         First-order recovery rate (1/d) of the fouling resistance (reversible
-        fouling / relaxation). Default 0.
+        fouling / relaxation). Default 0. In a plant it is the parameter
+        ``"<unit>.fouling_relax"``.
     membrane_resistance : float
         Clean-membrane resistance ``R_m`` in the TMP relation.
     tmp_viscosity : float
@@ -134,6 +137,18 @@ class MBRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         # Aeration vectors via the AerationUnit mixin (the same CSTR machinery,
         # incl. auto-wired DO control).
         self._setup_aeration()
+
+        # The fouling coefficients are plant parameters, in the unit's
+        # flow-parameter slots after the aeration's kLa (when it has one).
+        first = len(super()._flow_setpoints())
+        self._fouling_setpoints = {
+            "fouling_rate": FlowSetpoint(float(self.fouling_rate), first),
+            "fouling_relax": FlowSetpoint(float(self.fouling_relax), first + 1),
+        }
+
+    def _flow_setpoints(self) -> dict[str, Setpoint]:
+        """The aeration's kLa setpoint, if any, then the two fouling coefficients."""
+        return {**super()._flow_setpoints(), **self._fouling_setpoints}
 
     # ----- protocol: identity / layout -----------------------------------
     @property
@@ -267,5 +282,8 @@ class MBRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         # Membrane fouling: resistance grows with the permeate flux and relaxes
         # (reversible fouling), reaching a quasi-steady fouled TMP.
         J = q_perm / self.membrane_area
-        dR_f = jnp.reshape(self.fouling_rate * J - self.fouling_relax * R_f, (1,))
+        flow_params = self._flow_params(params)
+        rate = self._fouling_setpoints["fouling_rate"].resolve(flow_params)
+        relax = self._fouling_setpoints["fouling_relax"].resolve(flow_params)
+        dR_f = jnp.reshape(rate * J - relax * R_f, (1,))
         return jnp.concatenate([dC, dR_f])
