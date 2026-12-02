@@ -109,11 +109,11 @@ class MBRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
     waste_port: str = "waste"
 
     parameter_settings = (
+        "fouling_rate",
+        "fouling_relax",
         "waste_flow",
         "rejection",
         "membrane_area",
-        "fouling_rate",
-        "fouling_relax",
     )
 
     def __post_init__(self) -> None:

@@ -217,11 +217,11 @@ CASES = {
     "mbr": Case(
         _mbr,
         [
+            "mbr.fouling_rate",
+            "mbr.fouling_relax",
             "mbr.waste_flow",
             "mbr.rejection",
             "mbr.membrane_area",
-            "mbr.fouling_rate",
-            "mbr.fouling_relax",
         ],
         {
             "mbr.waste_flow": ("waste_flow", 3.0),
