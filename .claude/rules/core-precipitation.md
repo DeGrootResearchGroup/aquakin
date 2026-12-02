@@ -189,35 +189,43 @@ Solve the precipitation *equilibrium* algebraically instead of integrating the
 stiff kinetics — the geochemistry-standard equilibrium-phase problem: find the
 phase amounts and dissolved ions that satisfy mass balance **and** the mineral
 complementarity (every precipitated mineral on its solubility `IAP = Ksp`, every
-absent one undersaturated, coupled across the shared ions). It is the MINEQL /
-PHREEQC structure — unknowns are log-free-ion + phase amounts, the complementarity
-written with a smoothed Fischer–Burmeister function — solved by a **fixed-iteration
-safeguarded Newton scan** (the `solve_ph` pattern): ε-continuation on the
-complementarity smoothing, residual-adaptive Levenberg–Marquardt damping, and a
-bounded log-free-ion step make it globally convergent even when a component is
-driven to near-complete consumption (free ion `~1e-18` mol/L). The converged
-solution is **differentiated via the implicit function theorem** (the forward
-scan runs under `stop_gradient`; one Newton step on the converged residual
-attaches the exact `−(∂G/∂w)⁻¹∂G/∂θ` sensitivity in a single linear solve — *not*
-a backprop through the iterations, which is huge and unnecessary), and the
-algebraic Jacobian it inverts is well-conditioned, so the `1e13` stiffness is
-gone. A mineral declares `mode: equilibrium` + a `solid:` species; the engine
-exposes `Xeq_<name>` (the equilibrium phase amount) and
-**`CompiledModel.precipitation_equilibrium(C, conditions)`** returns the
-equilibrium-projected state (each equilibrium solid set to `Xeq`, dissolved ions
-rebalanced — mass-conserving). Verified on the metal-phosphate: equilibrium P
-removal reproduces the kinetic `t→∞` limit, mass closes exactly, the pH trend is
-right, and `jax.grad` (w.r.t. dose, pH) is finite. **This is "solve, don't
-integrate":** it covers the equilibrium-outcome sensitivity / calibration use
-(#295's impact list) but is not an in-ODE reaction (embedding the per-RHS Newton
-solve inside the time integration is impractically slow — a documented future
-optimization needing solver warm-starting). The solver van't Hoff-corrects each
-`Ksp` with temperature (the per-mineral `dH_sp`, same form / reference temperature
-as the kinetic engine), so the equilibrium tracks `T` consistently with the
-kinetic path. Kinetic minerals in the same block are untouched
-(`build_precipitation_derived_fn` skips `mode: equilibrium` minerals; the
-equilibrium engine handles them and composes after the speciation pH like the
-kinetic one).
+absent one undersaturated, coupled across the shared ions).
+
+- **The solve is convex at fixed activity coefficients; keep it that way.** With
+  `lam = ln(dissolved total)` every SI is affine in `lam`, and the conditions are
+  the optimality conditions of maximizing `sum(T*lam - exp(lam))` subject to
+  `SI <= 0`, whose multipliers are the phase amounts. A primal-dual interior
+  point (`_barrier_solve`) finds the active set from any start; Newton on the
+  active-set conditions (`_finish_on_active_set`) brings it to precision; the
+  activity coefficients are an outer fixed-point loop. Do not go back to one
+  Newton/Levenberg–Marquardt scan on a smoothed complementarity residual: it
+  stalls at stationary non-solutions and returned wrong amounts silently.
+- **Every scale is relative to a mineral's or a component's own size**: the
+  barrier weight per mineral is `mu * cap` (`cap` = the most of it the totals
+  could form), the mass rows are relative to each total, and a component the
+  state lacks excludes its minerals rather than solving on its floored trace. A
+  weight relative to the largest total swamps a trace component.
+- **Non-convergence is never silent.** `_accepted` checks the answer against the
+  conditions themselves (mass, `SI <= _SI_TOL`, present minerals on solubility,
+  `X >= 0`, finite) at activity coefficients consistent with it; a failure
+  returns NaN. Never clip or replace a refused answer with a plausible one.
+  `tests/unit/test_precipitation_equilibrium_solver.py` (closed form, each
+  refusal) and the random-state test in
+  `tests/integration/test_precipitation_equilibrium.py` guard this.
+- **The gradient is the implicit function theorem's**, from the derivative only
+  of one undamped Newton step on the active-set conditions at the accepted
+  point (the forward solve under `stop_gradient`, the value unchanged). A
+  damping floor there biases the derivative where a mass row depends weakly on
+  its log total.
+
+A mineral declares `mode: equilibrium` + a `solid:` species; the engine exposes
+`Xeq_<name>` and **`CompiledModel.precipitation_equilibrium(C, conditions)`**
+returns the projected state (each solid set to `Xeq`, the dissolved ions
+rebalanced, mass-conserving; NaN where the solve is refused). It is "solve, don't
+integrate": the relaxation reactions pull toward `Xeq`, the Newton solve is not
+embedded in the ODE. The solver van't Hoff-corrects each `Ksp` exactly as the
+kinetic engine does, and kinetic minerals in the same block are untouched
+(`build_precipitation_derived_fn` skips `mode: equilibrium` minerals).
 
 **(B) Bounded-driver kinetics — `supersaturation_form: bounded`**
 ([`core/precipitation.py`](aquakin/core/precipitation.py)). For a differentiable
