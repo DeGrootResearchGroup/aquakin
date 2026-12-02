@@ -65,9 +65,11 @@ class PrimaryClarifier(FlowParameterized):
         Incoming-stream ports; multiple inflows are Q-weighted-mixed (the raw
         influent plus any recycled reject water).
     f_corr : float
-        Efficiency correction factor ``rho`` (BSM2: 0.65).
+        Efficiency correction factor ``rho`` (BSM2: 0.65). The plant parameter
+        ``"<unit>.f_corr"``.
     f_X : float
-        Mean particulate-COD / total-COD ratio ``K`` (BSM2: 0.85).
+        Mean particulate-COD / total-COD ratio ``K`` (BSM2: 0.85). The plant
+        parameter ``"<unit>.f_X"``.
     f_PS : float or str
         Primary-sludge (underflow) flow as a fraction of the feed (BSM2: 0.007).
         May be an expression of time (``"0.007 + 0.002*step(t - 30)"``),
@@ -99,7 +101,7 @@ class PrimaryClarifier(FlowParameterized):
     effluent_port: str = "effluent"
     sludge_port: str = "underflow"
 
-    parameter_settings = ("f_PS",)
+    parameter_settings = ("f_PS", "f_corr", "f_X")
     setting_ranges: ClassVar = {"f_PS": FRACTION_RANGE}
 
     def __post_init__(self) -> None:
@@ -166,8 +168,11 @@ class PrimaryClarifier(FlowParameterized):
         """The flow the HRT is computed from: the filtered flow, or ``Q_in``."""
         return state[self.model.n_species] if self._filtered else Q_in
 
-    def _removal_fraction(self, Q: jnp.ndarray) -> jnp.ndarray:
-        """Particulate-COD removal fraction n_X in [0, 1] from the HRT ``V/Q``."""
+    def _removal_fraction(self, Q: jnp.ndarray, params=None) -> jnp.ndarray:
+        """Particulate-COD removal fraction n_X in [0, 1] from the HRT ``V/Q``, at
+        the ``f_corr`` and ``f_X`` of the unit's parameter vector ``params``
+        (its own when ``None``)."""
+        f_corr, f_X = self._setting("f_corr", params), self._setting("f_X", params)
         # The two floors here are deliberate *physical* floors, not the shared
         # numerical EPS_Q divide-by-zero guard: 1e-3 m3 per time unit caps the HRT at a large
         # but finite value as the feed vanishes (a zero-flow clarifier does not
@@ -175,12 +180,8 @@ class PrimaryClarifier(FlowParameterized):
         # magnitudes are modelling choices, so they stay local.
         hrt = self.volume / (Q + 1e-3)
         hrt_min = hrt * getattr(self, "_minutes_per_time", MINUTES_PER_DAY)
-        n_cod = (
-            self.f_corr
-            * (2.88 * self.f_X - 0.118)
-            * (1.45 + 6.15 * jnp.log(jnp.maximum(hrt_min, 1e-6)))
-        )
-        n_x = jnp.clip(n_cod / self.f_X, 0.0, 100.0) / 100.0
+        n_cod = f_corr * (2.88 * f_X - 0.118) * (1.45 + 6.15 * jnp.log(jnp.maximum(hrt_min, 1e-6)))
+        n_x = jnp.clip(n_cod / f_X, 0.0, 100.0) / 100.0
         return n_x
 
     def compute_outputs(
@@ -212,7 +213,7 @@ class PrimaryClarifier(FlowParameterized):
         # Thickening factor Q_in/Q_u. The guard only bites for an expression
         # clipped to a zero fraction (a constant is refused outside (0, 1)).
         E = 1.0 / jnp.maximum(f_PS, EPS_Q)
-        n_x = self._removal_fraction(self._hrt_flow(state, Q_in))
+        n_x = self._removal_fraction(self._hrt_flow(state, Q_in), params)
 
         # ff_i = fraction of species i that stays in the effluent. Solubles
         # (settle_mask=0) keep ff=1; particulates lose n_x to the sludge.

@@ -271,14 +271,15 @@ at the value the unit was built with:
 
 | Unit | Parameters |
 |---|---|
-| Splitters, clarifiers | each pump flow setpoint (`"underflow_split.ras"`, `"clarifier.underflow_Q"`), the threshold, the primary clarifier's `f_PS`, the ideal clarifier's `capture_efficiency` |
-| Aerated tanks | an open-loop `kla` (`"tank3.kla"`, see [Aeration design](plants.md#aeration-design)) |
+| Splitters | each pump flow setpoint (`"underflow_split.ras"`), the threshold, and every port's fraction of a `RatioSplitter` but the last, which takes the rest (`"split.out1"`) |
+| Clarifiers | the controlled flow (`"clarifier.underflow_Q"`); the Takács settling parameters `v0`, `vmax`, `rh`, `rp`, `fns`; the ideal clarifier's `capture_efficiency`; the primary clarifier's `f_PS`, `f_corr`, `f_X` |
+| Aerated tanks | an open-loop `kla` (`"tank3.kla"`, see [Aeration design](plants.md#aeration-design)), and in every mode `alpha`, `beta` and `do_sat` (`beta` and `do_sat` enter only as their product) |
 | Controllers | the `setpoint` of a PI controller, including the one a DO setpoint or a feedback dose adds (`"tank5_aeration.setpoint"`, `"carbon_dosing.setpoint"`) |
 | `MBRUnit` | `waste_flow`, `rejection`, `membrane_area`, `fouling_rate`, `fouling_relax` |
 | `DosingUnit` | a fixed dose `flow` |
 | `HeadspaceDigesterUnit` | `kla`, `k_p` |
 | `StorageTank` | `output_flow`, or under level control `level_setpoint`, `level_gain`, `output_flow_bias` |
-| `SBRUnit` | `decant_flow`, and `feed_flow` with `feed="storage"` |
+| `SBRUnit` | `decant_flow`, `feed_flow` with `feed="storage"`, and with an aerated phase `do_sat` and each aerated phase's kLa (`"sbr.react.kla"`) |
 | `UVUnit`, `ChlorineContactUnit` | `intensity`, `dose` |
 | `IdealThickener` | `target_tss_percent`, `tss_removal_percent` |
 | `HydraulicDelayUnit` | `tau` |

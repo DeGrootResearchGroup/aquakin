@@ -49,7 +49,13 @@ def _tank_a(plant):
 
 
 def test_open_loop_kla_is_a_named_parameter_seeded_by_the_spec(plant):
-    assert plant.parameter_names() == ["simple_decay.A_to_B.k", KLA_NAME]
+    assert plant.parameter_names() == [
+        "simple_decay.A_to_B.k",
+        KLA_NAME,
+        "tank.alpha",
+        "tank.beta",
+        "tank.do_sat",
+    ]
     assert float(plant.default_parameters()[plant.parameter_index(KLA_NAME)]) == KLA
 
 

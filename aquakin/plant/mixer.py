@@ -133,7 +133,9 @@ class RatioSplitter(_SplitterBase):
         Unit identifier.
     model : CompiledModel
     output_port_ratios : dict[str, float]
-        Output port name -> fraction of inlet flow. Must sum to 1.
+        Output port name -> fraction of inlet flow. Must sum to 1. Each port's
+        fraction but the last is the plant parameter ``"<unit>.<port>"``; the
+        last port takes what the others leave, so the fractions keep their sum.
     """
 
     output_port_ratios: dict[str, float]
@@ -147,6 +149,21 @@ class RatioSplitter(_SplitterBase):
     def output_ports(self) -> list[str]:
         return list(self.output_port_ratios.keys())
 
+    def _setpoint_values(self) -> dict[str, float | str]:
+        """The fraction of every port but the last."""
+        return dict(list(self.output_port_ratios.items())[:-1])
+
+    def _ratios(self, params) -> dict[str, jnp.ndarray]:
+        """Each port's fraction at the unit's parameter vector ``params`` (its own
+        when ``None``). The last port's is its given fraction less the others'
+        change from theirs, so the sum is kept and, at the given fractions, it is
+        exactly the given value."""
+        given = self.output_port_ratios
+        *free, last = given
+        ratios = {port: self._setting(port, params) for port in free}
+        moved = sum((ratios[port] - given[port] for port in free), jnp.asarray(0.0))
+        return {**ratios, last: given[last] - moved}
+
     def compute_outputs(
         self,
         t: jnp.ndarray,
@@ -157,14 +174,13 @@ class RatioSplitter(_SplitterBase):
     ) -> dict[str, Stream]:
         s_in = inputs["in"]
         return {
-            port: self._outlet(s_in.Q * jnp.asarray(ratio), s_in)
-            for port, ratio in self.output_port_ratios.items()
+            port: self._outlet(s_in.Q * ratio, s_in) for port, ratio in self._ratios(params).items()
         }
 
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
         """Output port flows: each a fixed fraction of the inlet flow (affine)."""
         Q_in = input_flows["in"]
-        return {port: Q_in * jnp.asarray(ratio) for port, ratio in self.output_port_ratios.items()}
+        return {port: Q_in * ratio for port, ratio in self._ratios(params).items()}
 
 
 @dataclass

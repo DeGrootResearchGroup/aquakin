@@ -30,15 +30,21 @@ from aquakin.plant import (
     HydraulicDelayUnit,
     IdealClarifier,
     IdealThickener,
+    InterfaceSettling,
     MBRUnit,
     Plant,
+    PrimaryClarifier,
     Reagent,
+    SBRPhase,
+    SBRUnit,
     StorageTank,
+    TakacsClarifier,
     UVUnit,
     storage_report,
 )
 from aquakin.plant.dosing import dose_flow_series
-from aquakin.plant.influent import InfluentSeries
+from aquakin.plant.influent import InfluentExpression, InfluentSeries
+from aquakin.plant.mixer import RatioSplitter
 from tests.helpers import constant_feed
 
 T_REF = {"T": 293.15}
@@ -193,8 +199,103 @@ def _digester_state(plant):
     return y.at[-n_gas:].set(200.0)
 
 
+def _aerated(m, **a):
+    """The tank aerated on ``A`` at a fixed kLa, with ``alpha`` and ``beta`` off 1."""
+    aeration = Aeration(species="A", **{"kla": 0.3, "do_sat": 4.0, "alpha": 0.8, "beta": 0.95, **a})
+    plant = Plant("p", time_unit="s")
+    plant.add_unit(_tank(m, aeration))
+    plant.add_influent("feed", constant_feed(m), to="tank.inlet")
+    return plant
+
+
+def _primary(m, **s):
+    """A primary clarifier with an HRT of 2 d (the feed is 10 m3/s), where its
+    removal fraction is inside its clip, so ``f_corr`` and ``f_X`` act."""
+    unit = PrimaryClarifier(
+        name="primary",
+        model=m,
+        volume=10.0 * 2 * 86400.0,
+        settling_species=("B",),
+        **{"f_PS": 0.2, "f_corr": 0.65, "f_X": 0.85, **s},
+    )
+    return _plant(m, unit, "primary.inlet")
+
+
+def _ratio(m, a=0.3):
+    unit = RatioSplitter(name="split", model=m, output_port_ratios={"a": a, "b": 1.0 - a})
+    return _plant(m, unit, "split.in")
+
+
+def _takacs(asm1, **settling):
+    """A Takács settler on the day clock fed mixed liquor, with the BSM
+    settling parameters but those given."""
+    from aquakin.plant.takacs import _BSM1_TAKACS_DEFAULTS
+
+    unit = TakacsClarifier(
+        name="settler",
+        model=asm1,
+        area=1500.0,
+        height=4.0,
+        underflow_Q=18000.0,
+        settling_params={**_BSM1_TAKACS_DEFAULTS, **settling},
+    )
+    plant = Plant("p", time_unit="d")
+    plant.add_unit(unit)
+    feed = InfluentSeries.constant(asm1, XS=200.0, XI=1000.0, XB_H=2000.0, Q=36000.0)
+    plant.add_influent("feed", feed, to="settler.inlet")
+    return plant
+
+
+def _takacs_state(plant):
+    """A blanket of layer TSS from thick at the bottom to dilute at the top,
+    each layer in a different settling regime; the layer at 700 g/m3 is near
+    the velocity's peak, where ``vmax`` caps it."""
+    unit = plant.units["settler"]
+    factors = unit._factors_arr
+    tss = jnp.asarray([8000.0, 4000.0, 2000.0, 1200.0, 700.0, 500.0, 300.0, 100.0, 30.0, 5.0])
+    layers = tss[:, None] * jnp.ones((1, factors.shape[0])) / jnp.sum(factors)
+    return layers.reshape(-1)
+
+
+def _aerated_sbr(m, **s):
+    """A continuously fed SBR aerating ``A`` in its react phase."""
+    react_kla = s.pop("react_kla", 2.0)
+    phases = [
+        SBRPhase("fill", 5.0, feed=True),
+        SBRPhase("react", 10.0, kla=react_kla),
+        SBRPhase("settle", 5.0, settle=True),
+        SBRPhase("decant", 5.0, decant=True),
+        SBRPhase("idle", 2.0),
+    ]
+    sbr = SBRUnit(
+        "sbr",
+        m,
+        phases,
+        **{
+            "full_volume": 100.0,
+            "feed_flow": None,
+            "decant_flow": 10.0,
+            "settling": InterfaceSettling(v_settle=2.0, area=10.0, remix_rate=1.0),
+            "particulate_species": ["B"],
+            "initial_fraction": 0.5,
+            "conditions": T_REF,
+            "feed": "continuous",
+            "oxygen_species": "A",
+            "do_sat": 4.0,
+            **s,
+        },
+    )
+    plant = Plant("p", time_unit="s")
+    plant.add_unit(sbr)
+    plant.add_influent(
+        "feed", InfluentExpression(m, Q=50.0 / 27.0, composition={"A": 1.0}), to="sbr.feed"
+    )
+    return plant
+
+
 def _mbr_state(plant):
-    """The MBR's default state with solids ``B = 2`` held, so ``rejection`` acts."""
+    """The unit's default state with solids ``B = 2`` held (so an MBR's
+    ``rejection`` and a primary clarifier's removal act)."""
     return plant.initial_state().at[1].set(2.0)
 
 
@@ -214,6 +315,51 @@ class Case:
 
 
 CASES = {
+    "aerated_tank": Case(
+        _aerated,
+        ["tank.kla", "tank.alpha", "tank.beta", "tank.do_sat"],
+        {
+            "tank.kla": ("kla", 0.5),
+            "tank.alpha": ("alpha", 0.6),
+            "tank.beta": ("beta", 0.9),
+            "tank.do_sat": ("do_sat", 5.0),
+        },
+    ),
+    "primary_clarifier": Case(
+        _primary,
+        ["primary.f_PS", "primary.f_corr", "primary.f_X"],
+        {"primary.f_corr": ("f_corr", 0.7), "primary.f_X": ("f_X", 0.8)},
+        state=_mbr_state,  # solids B = 2 held, so the removal acts
+    ),
+    "ratio_splitter": Case(_ratio, ["split.a"], {"split.a": ("a", 0.5)}),
+    "takacs": Case(
+        _takacs,
+        [
+            "settler.underflow_Q",
+            "settler.v0",
+            "settler.vmax",
+            "settler.rh",
+            "settler.rp",
+            "settler.fns",
+        ],
+        {
+            "settler.v0": ("v0", 400.0),
+            "settler.vmax": ("vmax", 200.0),
+            "settler.rh": ("rh", 0.0005),
+            "settler.rp": ("rp", 0.003),
+            "settler.fns": ("fns", 0.003),
+        },
+        model="asm1",
+        state=_takacs_state,
+    ),
+    # The fill (t = 1), react (t = 10) and decant (t = 22) phases.
+    "aerated_sbr": Case(
+        _aerated_sbr,
+        ["sbr.decant_flow", "sbr.do_sat", "sbr.react.kla"],
+        {"sbr.do_sat": ("do_sat", 5.0), "sbr.react.kla": ("react_kla", 3.0)},
+        model="sbr_model",
+        times=(1.0, 10.0, 22.0),
+    ),
     "mbr": Case(
         _mbr,
         [
@@ -234,7 +380,7 @@ CASES = {
     ),
     "do_setpoint": Case(
         _do_loop,
-        ["tank_aeration.setpoint"],
+        ["tank.alpha", "tank.beta", "tank.do_sat", "tank_aeration.setpoint"],
         {"tank_aeration.setpoint": ("do_setpoint", 2.5)},
     ),
     "fixed_dose": Case(_fixed_dose, ["dose.flow"], {"dose.flow": ("flow", 0.8)}),
@@ -351,8 +497,10 @@ def test_the_parameter_acts_exactly_as_the_setting(case_id, build):
 @pytest.mark.parametrize("case_id", list(CASES))
 def test_the_derivative_by_each_parameter_matches_a_finite_difference(case_id, build):
     """Forward-mode AD of the RHS and streams along one parameter against a
-    central difference with a relative step of 1e-6 (truncation ~1e-12, round-off
-    ~1e-10 relative), and the parameter moves something at one of the times."""
+    central difference with a step of 1e-4 of the parameter's value (truncation
+    ~1e-8 relative; a smaller step loses the weak dependences, such as the
+    settler's on ``fns``, to round-off), and the parameter moves something at
+    one of the times."""
     case = CASES[case_id]
     plant = build(case)
     y = _state(case, plant)
@@ -360,7 +508,7 @@ def test_the_derivative_by_each_parameter_matches_a_finite_difference(case_id, b
     for name in case.names:
         i = plant.parameter_index(name)
         e = jnp.zeros_like(p0).at[i].set(1.0)
-        h = 1e-6 * max(abs(float(p0[i])), 1.0)
+        h = 1e-4 * (abs(float(p0[i])) or 1.0)
         moved = 0.0
         for t in case.times:
 
@@ -519,7 +667,15 @@ def test_parameter_order_is_the_same_before_and_after_the_first_solve(simple_mod
     plant.add_influent("feed", constant_feed(simple_model), to="tank.inlet")
     before = (plant.parameter_names(), np.asarray(plant.default_parameters()))
     plant.solve((0.0, 1.0))
-    assert before[0] == plant.parameter_names() == ["simple_decay.A_to_B.k", "tank.kla", "split.r"]
+    assert before[0] == plant.parameter_names()
+    assert before[0] == [
+        "simple_decay.A_to_B.k",
+        "tank.kla",
+        "tank.alpha",
+        "tank.beta",
+        "tank.do_sat",
+        "split.r",
+    ]
     np.testing.assert_array_equal(before[1], plant.default_parameters())
 
 
@@ -585,3 +741,45 @@ def test_dynamic_sensitivity_to_a_fraction_in_a_recycle_loop_matches_a_finite_di
     got = np.asarray(S[:, plant.states_by_unit(jnp.arange(y0.shape[0]))["tank2"][0], 0])
     assert np.max(np.abs(fd)) > 0.05
     np.testing.assert_allclose(got, fd, rtol=1e-5, atol=1e-8)
+
+
+def test_aeration_factors_set_the_steady_tank_by_their_closed_form(simple_model):
+    """The tank of ``_aerated`` at steady state: with ``d = Q/V``, the process kLa
+    ``a = alpha kLa`` and saturation ``s = beta do_sat``,
+    ``A = (d A_in + a s) / (d + k + a)``. Its derivatives are
+    ``dA/dalpha = kLa (s (d + k) - d A_in) / (d + k + a)**2`` and
+    ``dA/dbeta = a do_sat / (d + k + a)``, ``dA/ddo_sat = a beta / (d + k + a)``."""
+    plant = _aerated(simple_model)
+    kla, alpha, beta, do_sat = 0.3, 0.8, 0.95, 4.0
+    d, a, s = Q / V, alpha * kla, beta * do_sat
+    D = d + K + a
+    params = plant.default_parameters()
+    state = plant.steady_state(params, tol=1e-12).state
+
+    def tank_a(y):
+        return plant.states_by_unit(y)["tank"][0]
+
+    assert float(tank_a(state)) == pytest.approx((d * A_IN + a * s) / D, rel=1e-8)
+    sens = plant.steady_state_sensitivity(
+        params, state=state, output_fn=tank_a, wrt=["tank.alpha", "tank.beta", "tank.do_sat"]
+    )
+    expected = [[kla * (s * (d + K) - d * A_IN) / D**2, a * do_sat / D, a * beta / D]]
+    np.testing.assert_allclose(np.asarray(sens), expected, rtol=1e-7)
+
+
+def test_aerated_sbr_phases_must_have_distinct_names(sbr_model):
+    """Each aerated phase's kLa is named after the phase, so two aerated phases
+    sharing a name are refused."""
+    with pytest.raises(ValueError, match=r"aerated phases \['react'\] share a name"):
+        SBRUnit(
+            "sbr",
+            sbr_model,
+            [SBRPhase("react", 5.0, kla=1.0), SBRPhase("react", 5.0, kla=2.0)],
+            full_volume=100.0,
+            feed_flow=None,
+            decant_flow=10.0,
+            settling=InterfaceSettling(v_settle=2.0, area=10.0, remix_rate=1.0),
+            feed="continuous",
+            oxygen_species="A",
+            conditions=T_REF,
+        )
