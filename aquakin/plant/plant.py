@@ -52,6 +52,7 @@ from aquakin.plant.errors import (
     WiringError,
     check_name,
 )
+from aquakin.plant.flow_setpoint import influent_T_offset, parameter_owners
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.recycle import RecycleResolver
 from aquakin.plant.results import (
@@ -1333,13 +1334,13 @@ class Plant:
             net_index[net.name] = i
             cursor += net.n_params
 
-        # Flow-setpoint blocks: one per unit carrying differentiable flow
-        # setpoints, appended after the kinetic blocks (so kinetic indices are
-        # unchanged). Each unit's setpoint defaults seed these slots; the unit
-        # reads the live values from the tail of its ``params_unit`` slice.
+        # Operating-parameter blocks: one per unit (then influent) with
+        # parameters, appended after the kinetic blocks (so kinetic indices are
+        # unchanged). Each owner's defaults seed these slots; a unit reads the
+        # live values from the tail of its ``params_unit`` slice.
         flow_blocks: dict[str, tuple[int, int]] = {}
-        for name in self._unit_order:
-            defaults = self._unit_flow_defaults(self.units[name])
+        for name, owner in self._parameter_owners().items():
+            defaults = self._unit_flow_defaults(owner)
             if defaults:
                 flow_blocks[name] = (cursor, len(defaults))
                 cursor += len(defaults)
@@ -1351,6 +1352,9 @@ class Plant:
             total_size=cursor,
         )
         return self._parameter_layout
+
+    _parameter_owners = parameter_owners
+    _influent_T_offset = influent_T_offset
 
     @staticmethod
     def _unit_flow_defaults(unit) -> list[float]:
@@ -1394,8 +1398,8 @@ class Plant:
             jnp.concatenate([net.default_parameters() for net in nets]) if nets else jnp.zeros((0,))
         )
         flow_defaults: list[float] = []
-        for name in self._unit_order:
-            flow_defaults.extend(self._unit_flow_defaults(self.units[name]))
+        for owner in self._parameter_owners().values():
+            flow_defaults.extend(self._unit_flow_defaults(owner))
         if flow_defaults:
             return jnp.concatenate([kinetic, jnp.asarray(flow_defaults, dtype=float)])
         return kinetic
@@ -1417,8 +1421,9 @@ class Plant:
                 index[f"{net.name}.{pname}"] = start + local
         # Flow setpoints are addressed ``"<unit>.<setpoint>"`` (e.g.
         # ``"underflow_split.ras"``), the differentiable design-variable knobs.
+        owners = self._parameter_owners()
         for name, (fstart, _) in self._parameter_layout.unit_flow_blocks.items():
-            local_names = self.units[name].flow_param_local_names()
+            local_names = owners[name].flow_param_local_names()
             for j, local_name in enumerate(local_names):
                 key = f"{name}.{local_name}"
                 if key in index:
@@ -1991,9 +1996,12 @@ class Plant:
         influent_override = (design or {}).get("influent", {})
         streams: dict[tuple[str | None, str], Stream] = {}
         for port_name, series in self.influents.items():
+            base = series.at(t)
+            # An influent carrying a temperature is shifted by its T_offset
+            # parameter (0 by default, an exact no-op).
+            T_offset = self._influent_T_offset(port_name, params_full)
             if port_name in influent_override:
                 ov = influent_override[port_name]
-                base = series.at(t)
                 # An influent override may be an ABSOLUTE replacement (a constant
                 # design, e.g. the steady-state IFT samples the influent at one
                 # time and overrides it) and/or a MULTIPLICATIVE scale on the
@@ -2003,14 +2011,15 @@ class Plant:
                 # unchanged. ``C_scale`` may be a scalar or a per-species array.
                 Q = ov.get("Q", base.Q) * ov.get("Q_scale", 1.0)
                 C = ov.get("C", base.C) * ov.get("C_scale", 1.0)
-                streams[(None, port_name)] = Stream(
-                    Q=Q,
-                    C=C,
-                    model=series.model,
-                    scalars=make_scalars(T=ov.get("T", base.scalars.get("T"))),
-                )
+                T = ov.get("T", base.scalars.get("T"))
             else:
-                streams[(None, port_name)] = series.at(t)
+                Q, C, T = base.Q, base.C, base.scalars.get("T")
+            streams[(None, port_name)] = Stream(
+                Q=Q,
+                C=C,
+                model=series.model,
+                scalars=make_scalars(**{**base.scalars, "T": None if T is None else T + T_offset}),
+            )
         resolved_flows = self._recycle._resolve_flows(
             t, params_full, states, design=design, flow_map=flow_map
         )

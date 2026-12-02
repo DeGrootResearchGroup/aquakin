@@ -333,3 +333,75 @@ class FlowParameterized:
         return tuple(
             n for n, sp in self._flow_setpoints().items() if isinstance(sp, ExpressionSetpoint)
         )
+
+
+class InfluentTemperatureOffset(FlowParameterized):
+    """An influent's temperature offset, the plant parameter ``"<influent>.T_offset"`` (K).
+
+    Added to the temperature the influent carries (a constant, a record or an
+    expression of time), so a sensitivity or a calibration can move a plant
+    whose temperature arrives with its feed. Its default, 0, is the influent's
+    own temperature. Only an influent that carries a temperature has one.
+
+    Parameters
+    ----------
+    name : str
+        The influent's name.
+    """
+
+    parameter_settings = ("T_offset",)
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.T_offset = 0.0
+
+
+def parameter_owners(self) -> dict:
+    """What holds each operating-parameter block of a plant, in layout order.
+
+    Bound onto ``Plant`` as ``_parameter_owners``: the units (in evaluation
+    order), then each influent that carries a temperature (its
+    :class:`InfluentTemperatureOffset`). The layout, the defaults and the names
+    of the plant's parameters all read it, so they cannot disagree.
+
+    Parameters
+    ----------
+    self : Plant
+        The plant.
+
+    Returns
+    -------
+    dict
+        Owner name to an object with ``flow_param_defaults`` and
+        ``flow_param_local_names``.
+    """
+    owners = {name: self.units[name] for name in self._unit_order}
+    for name, series in self.influents.items():
+        if series.at(jnp.asarray(0.0)).scalars.get("T") is not None:
+            owners[name] = InfluentTemperatureOffset(name)
+    return owners
+
+
+def influent_T_offset(self, name: str, params_full: jnp.ndarray):
+    """An influent's ``"<name>.T_offset"`` in a plant's parameter vector.
+
+    Bound onto ``Plant`` as ``_influent_T_offset``.
+
+    Parameters
+    ----------
+    self : Plant
+        The plant.
+    name : str
+        The influent.
+    params_full : jnp.ndarray
+        The plant's parameter vector.
+
+    Returns
+    -------
+    jnp.ndarray or float
+        The offset (K); 0 when the vector holds no slot for it.
+    """
+    block = self._parameter_layout.unit_flow_blocks.get(name)
+    if block is None or params_full.shape[0] <= block[0]:
+        return 0.0
+    return params_full[block[0]]
