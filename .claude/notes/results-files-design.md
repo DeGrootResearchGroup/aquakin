@@ -1,6 +1,6 @@
 # Study results as files: design proposal (2026-12-01)
 
-Status: **proposal**; D1–D5 decided, D6 awaiting the owner (at the end). Builds
+Status: **proposal**; D1–D6 decided (at the end). Builds
 on `.claude/notes/studies-design.md`; nothing here is implemented.
 
 ## The problem
@@ -194,14 +194,16 @@ written next, and plugs into this layout without changing it.
 | D3 | precision | lossless `repr` (the existing rule, bit-for-bit) or 7 significant digits (half the size) | **Decided: lossless for every file**, report tables included (one rule); it is what makes a reloaded state reproduce a run and a rerun compare exactly |
 | D4 | every internal stream over time | write all, or named + inlets/outlets and rebuild others from the states | **Decided: named + inlets/outlets.** `read_results` computes any other stream on request from the saved states, `parameters.yaml` and the influent at the saved times, by rebuilding the plant; only for a **fresh or frozen** study (a frozen one from its snapshot). A stale study is refused with the reason, never answered from a plant that is not the one that ran. A stream wanted on disk is added to `streams:`. |
 | D5 | `study_results` stops returning series | editor and MCP fetch them on demand | **Decided: yes**, everything without a time or draw axis stays in the reply; series and draws only through `read_results` (the editor's charts, the MCP's `query_results`) |
-| D6 | indices and compliance | in this change, or a design of their own | **their own design**, after this layout lands |
+| D6 | indices and compliance | in this change, or a design of their own | **Decided: their own design**, started after this one; `summary.yaml` reserves `indices:` and `limits:` for it |
 
 ## Order
 
-1. `index.yaml` and `read_results` (+ `study_results` returning index and
-   summary; editor fetch; MCP `query_results`). Old studies get an index built
-   on read.
-2. `states/<unit>.csv` and inlets/outlets by default; the size estimate.
-3. `summary.yaml` statistics.
-4. `PlantSolution.save` / `load_results` through the same writer.
-5. The indices and compliance design.
+1. `index.yaml` and `read_results` (+ `study_results` without series; editor
+   fetch; MCP `query_results`). Old studies get an index built on read. The
+   CSV reader and writer stop holding the table as Python strings.
+2. The CSV style (`aquakin.yaml`, the editor's default, detection on read).
+3. `states/<unit>.csv` and inlets/outlets by default; the size estimate;
+   internal streams rebuilt on request.
+4. `summary.yaml` statistics.
+5. `PlantSolution.save` / `load_results` through the same writer.
+6. The indices and compliance design (its own issue).
