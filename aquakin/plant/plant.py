@@ -29,6 +29,7 @@ from dataclasses import dataclass, field, replace
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from aquakin.core.hints import did_you_mean
 from aquakin.core.model import CompiledModel
@@ -1391,18 +1392,20 @@ class Plant:
         )
 
     def default_parameters(self) -> jnp.ndarray:
-        """Concatenated default parameters: kinetic models then flow setpoints."""
+        """Concatenated default parameters: kinetic models then flow setpoints.
+
+        Evaluated eagerly, so the vector is a constant even inside a ``jax.jit``
+        trace: a traced default would route a forward solve to the
+        differentiated (discrete-adjoint) path.
+        """
         self._settle_structure()
-        nets = self._ordered_models()
-        kinetic = (
-            jnp.concatenate([net.default_parameters() for net in nets]) if nets else jnp.zeros((0,))
-        )
-        flow_defaults: list[float] = []
+        blocks = [
+            np.asarray(net.default_parameters(), dtype=float) for net in self._ordered_models()
+        ]
         for owner in self._parameter_owners().values():
-            flow_defaults.extend(self._unit_flow_defaults(owner))
-        if flow_defaults:
-            return jnp.concatenate([kinetic, jnp.asarray(flow_defaults, dtype=float)])
-        return kinetic
+            blocks.append(np.asarray(self._unit_flow_defaults(owner), dtype=float))
+        with jax.ensure_compile_time_eval():
+            return jnp.asarray(np.concatenate([np.zeros((0,)), *blocks]))
 
     def _plant_param_index(self) -> dict[str, int]:
         """Map ``"<model>.<param>"`` -> index in the flat plant parameter vector.

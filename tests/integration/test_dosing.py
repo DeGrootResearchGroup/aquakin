@@ -208,22 +208,28 @@ def test_feedback_dosing_plant_extended_after_a_solve(asm1):
 def test_grad_flows_through_feedback_dosing(feedback_plant):
     """The gradient through the saturating feedback-dosing solve matches a
     central finite difference (step 1e-3 in a common scale on every
-    parameter). At the default solver tolerance the two agree to ~1e-3, so the
-    check is held at 5e-3. The solve uses the same span and save grid as
-    test_feedback_dose_solves_and_publishes_signal, so the difference's forward
-    solves reuse that test's compiled solve."""
+    parameter, the tank's temperature among them). The solves run at
+    rtol = atol = 1e-10, so the difference is limited by its O(h**2)
+    truncation (~1e-4 relative here) and the check is held at 1e-3. The solve
+    uses the same span and save grid as
+    test_feedback_dose_solves_and_publishes_signal, and the tolerances are
+    runtime arguments, so the difference's forward solves reuse that test's
+    compiled solve. About 18 s, over the fast tier's 10 s guideline: the tight
+    tolerance doubles the solves, and at 1e-8 the difference is still 2e-3 off
+    (the temperature dependence is strong), while it is the fast tier's only
+    gradient check through a feedback dose."""
     p = feedback_plant
     base = p.default_parameters()
 
     def loss(scale):
         sol = p.solve(t_span=(0.0, 2.0), t_eval=jnp.array([2.0]),
-                      params=base * scale)
+                      params=base * scale, rtol=1e-10, atol=1e-10)
         return jnp.sum(sol.state ** 2)
 
     g = float(jax.grad(loss)(1.0))
     h = 1e-3
     fd = (float(loss(1.0 + h)) - float(loss(1.0 - h))) / (2.0 * h)
-    assert g == pytest.approx(fd, rel=5e-3)
+    assert g == pytest.approx(fd, rel=1e-3)
 
 
 def test_shared_dosing_controller_disagreement_raises(asm1):
