@@ -6,9 +6,19 @@ The subset of GitHub's expression syntax ``.github/workflows/ci.yml`` uses
 does, an event property the context does not carry reads as null, and a
 ``needs.<job>.outputs`` value as empty. Any other term raises ``ValueError``,
 rather than being guessed.
+
+:func:`run_step` runs one step of the workflow as GitHub would, with its
+expressions substituted and the commands it calls replaced by shell functions.
 """
 
 import re
+import subprocess
+from pathlib import Path
+
+import yaml
+
+WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci.yml"
+_EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}", re.S)
 
 _TOKEN = re.compile(
     r"\s*(?:(?P<str>'[^']*')|(?P<op>==|!=|&&|\|\||!|\(|\)|,)"
@@ -100,3 +110,53 @@ def evaluate(expr, context):
     if i != len(toks):
         raise ValueError(f"unread tokens {toks[i:]} in {expr!r}")
     return value
+
+
+def workflow_step(job, name):
+    """The step called ``name`` of ``job`` in ``ci.yml``."""
+    workflow = yaml.safe_load(WORKFLOW.read_text())
+    return next(s for s in workflow["jobs"][job]["steps"] if s.get("name") == name)
+
+
+def _render(value):
+    """An expression's value as GitHub writes it into a string."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return "" if value is None else str(value)
+
+
+def run_step(step, context, stubs):
+    """
+    Run a workflow step's ``run:`` script as GitHub does, and return its output.
+
+    Parameters
+    ----------
+    step : dict
+        The step, as :func:`workflow_step` returns it.
+    context : dict
+        Expression context for its ``${{ }}`` expressions (see :func:`evaluate`).
+    stubs : str
+        Shell function definitions put before the script, standing in for the
+        commands it calls (``python``, ``gh``).
+
+    Returns
+    -------
+    subprocess.CompletedProcess
+        The finished run, its ``env:`` evaluated in ``context``. Like GitHub,
+        a step with no ``shell:`` runs as ``bash -e``, without ``pipefail``,
+        which only ``shell: bash`` adds.
+    """
+
+    def substitute(text):
+        return _EXPRESSION.sub(lambda m: _render(evaluate(m.group(1), context)), str(text))
+
+    env = {"PATH": "/usr/bin:/bin"}
+    env.update({k: substitute(v) for k, v in step.get("env", {}).items()})
+    pipefail = ["-o", "pipefail"] if step.get("shell") == "bash" else []
+    return subprocess.run(
+        ["bash", "-e", *pipefail, "-c", stubs + "\n" + substitute(step["run"])],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )

@@ -106,12 +106,11 @@ class PriorSpec(BaseModel):
         if self.dist != "gaussian":
             raise ValueError(f"prior.dist must be 'gaussian', got {self.dist!r}")
         has_mean_std = self.mean is not None and self.std is not None
-        has_range = self.range is not None
-        if has_mean_std == has_range:
+        if has_mean_std == (self.range is not None):
             raise ValueError("prior must declare exactly one of {mean and std} or {range}")
-        if has_mean_std and self.std <= 0.0:
+        if self.std is not None and has_mean_std and self.std <= 0.0:
             raise ValueError(f"prior std must be > 0, got {self.std}")
-        if has_range:
+        if self.range is not None:
             low, high = self.range
             if not (low < high):
                 raise ValueError(f"prior range must satisfy low < high, got {self.range}")
@@ -122,6 +121,7 @@ class PriorSpec(BaseModel):
         if self.range is not None:
             low, high = self.range
             return (0.5 * (low + high), (high - low) / 4.0)
+        assert self.mean is not None and self.std is not None, "the validator requires them"
         return (float(self.mean), float(self.std))
 
 
@@ -395,16 +395,33 @@ class GasesSpec(BaseModel):
         return self
 
 
+def _check_limiter_species(limiter: PositivityLimiterSpec | None, species_set: set[str]) -> None:
+    """Refuse a ``positivity_limiter.exclude`` entry that names no species."""
+    if limiter is None:
+        return
+    for sp in limiter.exclude:
+        if sp not in species_set:
+            raise ValueError(
+                f"positivity_limiter.exclude names undeclared species '{sp}'."
+                f"{did_you_mean(sp, species_set)}"
+            )
+
+
 class PositivityLimiterSpec(BaseModel):
     """Optional ``positivity_limiter:`` block.
 
     Throttles each species' net reaction term as its concentration approaches
     ``threshold``, preventing negative states and the stiffness they cause.
+    ``exclude`` lists species the limiter leaves alone: one whose working range
+    lies far below ``threshold`` in its own units (a dissolved metal held near
+    its solubility), where throttling its consumption but not its partners'
+    would break the mass balance.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     threshold: float = Field(default=1.0e-3, gt=0.0)
+    exclude: list[str] = Field(default_factory=list)
 
 
 # Single source of truth lives in core/precipitation.py (the runtime consumer).
@@ -612,6 +629,8 @@ def _synthesize_precipitation_reactions(
                 )
             stoich[ion.species] = stoich.get(ion.species, 0.0) - float(ion.count)
         stoich[m.solid] = stoich.get(m.solid, 0.0) + 1.0
+        # A solid comes with its rate constant (the mineral's validator).
+        assert m.rate_constant is not None, "a kinetic mineral with a solid has a rate"
         out.append(
             ReactionSpec(
                 name=f"{m.name}_precipitation",
@@ -792,6 +811,7 @@ class ModelSpec(BaseModel):
                         f"Reaction '{rxn.name}' stoichiometry references undeclared "
                         f"species '{sp}'.{did_you_mean(sp, species_set)}"
                     )
+        _check_limiter_species(self.positivity_limiter, species_set)
 
         # Bare-identifier namespace collisions. Within a rate expression the
         # parser sees `name` as a parameter or expression reference; species

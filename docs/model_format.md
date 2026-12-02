@@ -106,7 +106,7 @@ reactions:                # list of reactions
 speciation: {...}         # a pH computed from the state (see below)
 precipitation: {...}      # mineral precipitation (see below)
 gases: {...}              # which species are dissolved gases (see below)
-positivity_limiter: {threshold: <float>}  # see "Keeping states non-negative"
+positivity_limiter: {threshold: <float>, exclude: [...]}  # see "Keeping states non-negative"
 clip_negative_states: <bool>              # default false; every shipped model sets it
 
 remove: {...}             # with `extends:` only (see below)
@@ -528,6 +528,9 @@ concentration is non-negative.
 - `positivity_limiter: {threshold: 1.0e-3}` scales down the net consumption of
   a species once its concentration falls below `threshold`, so it approaches
   zero without crossing it. The shipped `asm2d` and WATS sewer models use it.
+  Below `threshold` it no longer balances a reaction's reactants and products,
+  so `exclude: [...]` exempts species that normally sit there, such as a
+  dissolved metal at its solubility (`asm2d_chemp` excludes iron and phosphate).
 
 They act at different points: the clip protects the rate laws from a negative
 input, and the limiter keeps the state from going negative in the first place.

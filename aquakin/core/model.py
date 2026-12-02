@@ -139,6 +139,8 @@ class CompiledModel:
     # zero, so consumption cannot drive a state negative. Applied to the
     # reaction term only (transport is added by the reactor afterwards).
     positivity_threshold: float | None = None
+    # State indices the limiter leaves alone (``positivity_limiter.exclude``).
+    positivity_excluded: tuple[int, ...] = ()
     # Optional clamp of the concentration vector to >= 0 when evaluating the
     # reaction rates (and any state-derived condition such as pH). This protects
     # the nonlinear kinetics (Monod / ratio terms) from evaluating at a
@@ -615,6 +617,7 @@ class CompiledModel:
         ``loc_idx``), so the entry read at ``loc_idx`` is the correct one;
         other indices are never consulted within this call.
         """
+        assert self.derived_condition_fn is not None, "called only when it is set"
         derived = self.derived_condition_fn(C, params, condition_arrays, loc_idx)
         return _merge_derived(condition_arrays, derived)
 
@@ -686,12 +689,16 @@ class CompiledModel:
         1 well away from zero and decays to 0 as ``C`` falls below
         ``threshold`` — preventing the state from crossing into negative
         values and removing the associated stiffness. Smooth enough for AD
-        (uses only ``maximum``/``minimum``).
+        (uses only ``maximum``/``minimum``). The species in
+        ``positivity_excluded`` keep their net term unscaled.
         """
         thr = self.positivity_threshold
+        assert thr is not None, "called only when it is set"
         pos = jnp.maximum(R, 0.0)
         neg = jnp.minimum(R, 0.0)
         scale = C / jnp.maximum(C, thr)
+        if self.positivity_excluded:
+            scale = scale.at[..., self.positivity_excluded].set(1.0)
         return pos + neg * scale
 
     # ----- Species / model metadata accessors ---------------------------------

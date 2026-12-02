@@ -44,6 +44,35 @@ def map_count():
         return None
 
 
+def jit_code_count():
+    """The number of anonymous executable mappings, or ``None``.
+
+    Each kernel XLA's CPU backend compiles gets one anonymous executable
+    mapping for its code (beside its data pages), and ``jax.clear_caches()``
+    unmaps it. Nothing else in the process maps anonymous executable memory, so
+    this counts the JIT's code alone, while :func:`map_count` also counts what
+    the C allocator and new threads map and keep (an arena, a stack and its
+    guard page), which no clear returns.
+
+    Returns
+    -------
+    int or None
+        The lines of ``/proc/self/maps`` with ``x`` permission and no backing
+        path; ``None`` where it cannot be read (not Linux).
+    """
+    try:
+        with open("/proc/self/maps", "rb") as fh:
+            return sum(1 for line in fh if _anonymous_executable(line.split()))
+    except OSError:
+        return None
+
+
+def _anonymous_executable(fields):
+    """Whether a split ``/proc/self/maps`` line is executable with no path:
+    the permissions are the second field, the path the optional sixth."""
+    return len(fields) == 5 and fields[1][2:3] == b"x"
+
+
 def map_limit():
     """The kernel's per-process mapping limit ``vm.max_map_count``, or ``None``.
 
