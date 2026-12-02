@@ -583,6 +583,7 @@ class Editor:
     _write_study = studies._write_study
     _ask = studies._ask
     set_ask_replace = studies.set_ask_replace
+    set_csv_style = studies.set_csv_style
     answer_study = studies.answer_study
     _start_run = studies._start_run
     cancel_run = studies.cancel_run

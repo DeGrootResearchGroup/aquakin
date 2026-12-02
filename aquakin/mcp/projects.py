@@ -405,6 +405,50 @@ def unfreeze_study(path: str, discard_results: bool = False) -> dict:
     return study_status(path)
 
 
+def project_settings(project: str) -> dict:
+    """Read a project's settings (its ``aquakin.yaml``): ``csv``, the style its
+    study runs write CSV tables in (``standard``: ``,`` between fields and
+    ``.`` decimals; ``excel-comma-decimal``: ``;`` and ``,``, for a spreadsheet
+    where the decimal mark is a comma).
+
+    Parameters
+    ----------
+    project : str
+        The project folder.
+
+    Returns
+    -------
+    dict
+        ``csv``, ``csv_styles`` (every style), ``file`` and ``set`` (whether
+        the project names its style, or the default applies).
+    """
+    from aquakin.study import project_settings as settings
+
+    return settings(project)
+
+
+def set_csv_style(project: str, style: str) -> dict:
+    """Set the style a project's study runs write their CSV tables in. Results
+    already written keep their style (every reader reads both), and no study
+    goes stale. Only set it when the user asked.
+
+    Parameters
+    ----------
+    project : str
+        The project folder.
+    style : str
+        ``standard`` or ``excel-comma-decimal`` (see ``project_settings``).
+
+    Returns
+    -------
+    dict
+        The project's settings, as ``project_settings`` gives them.
+    """
+    from aquakin.study import set_csv_style as set_style
+
+    return set_style(project, style)
+
+
 #: The tools here and what each may do to the user's files: ``"read"`` reads
 #: only, ``"write"`` adds files or records, ``"overwrite"`` may replace or
 #: delete what is there (given its ``replace`` / ``discard_results``).
@@ -424,4 +468,6 @@ TOOLS = (
     (copy_study, "write"),
     (freeze_study, "write"),
     (unfreeze_study, "overwrite"),
+    (project_settings, "read"),
+    (set_csv_style, "overwrite"),
 )
