@@ -67,16 +67,23 @@ def _fit_statistics(problem: _CalibrationProblem, physical, ic_thetas, map_loss:
     }
 
 
-def _counts(result: CalibrationResult) -> tuple[float, int, int]:
+def _counts(result: CalibrationResult, *, warn_prior: bool = True) -> tuple[float, int, int]:
     """``(log_likelihood, k, n)`` of a fit, or a ``ValueError`` saying why the
-    fit has no likelihood; warns when the fit's objective carried a prior."""
+    fit has no likelihood or no record of its counts; warns, unless
+    ``warn_prior`` is False, when the fit's objective carried a prior."""
     if result.log_likelihood is None:
         raise ValueError(
             "This fit has no log-likelihood: information criteria need loss='nll'. "
             "Refit with loss='nll' and a known sigma, or with sigma='estimate' "
             "(the least-squares form, which estimates one noise level per output)."
         )
-    if result._prior_in_loss:
+    if result.n_estimated is None or result.n_observations is None:
+        raise ValueError(
+            "This fit records no count of the quantities it estimated or of the "
+            "observations it fitted, which information criteria need; a fit "
+            "returned by calibrate or Plant.calibrate records both."
+        )
+    if warn_prior and result._prior_in_loss:
         warnings.warn(
             "This fit's objective included a prior, so its parameters are the MAP "
             "estimate, not the maximum-likelihood one, and the log-likelihood there "
@@ -279,6 +286,8 @@ def compare_models(
         )
     score = {"aic": aic, "aicc": aicc, "bic": bic}[criterion]
     values = {name: score(r) for name, r in results.items()}
+    # Each fit's (log_likelihood, k, n), which scoring it has already checked.
+    counts = {name: _counts(r, warn_prior=False) for name, r in results.items()}
     names = sorted(values, key=values.__getitem__)
     delta = {name: values[name] - values[names[0]] for name in names}
     raw = {name: math.exp(-0.5 * d) for name, d in delta.items()}
@@ -289,7 +298,7 @@ def compare_models(
         values=values,
         delta=delta,
         weights={name: w / total for name, w in raw.items()},
-        log_likelihood={name: results[name].log_likelihood for name in names},
-        n_estimated={name: results[name].n_estimated for name in names},
-        n_observations=results[first].n_observations,
+        log_likelihood={name: counts[name][0] for name in names},
+        n_estimated={name: counts[name][1] for name in names},
+        n_observations=counts[first][2],
     )

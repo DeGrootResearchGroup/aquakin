@@ -183,6 +183,7 @@ def _build_masked_loss(loss_type, observations, sigma, missing):
     gap, sig, n_kept = _masked_parts(loss_type, observations, sigma, missing)
     if loss_type == "mse":
         return lambda pred: jnp.sum(gap(pred) ** 2) / n_kept
+    assert sig is not None, "_masked_parts refuses wmse and nll without a sigma"
     if loss_type == "wmse":
         return lambda pred: jnp.sum((gap(pred) / sig) ** 2) / n_kept
     # sig is 1 at a missing entry, so its log-normalizer term is 0 there.
@@ -196,6 +197,7 @@ def _build_masked_residual(loss_type, observations, sigma, missing):
     if loss_type == "mse":
         scale = jnp.sqrt(2.0 / n_kept)
         return lambda pred: (scale * gap(pred)).reshape(-1)
+    assert sig is not None, "_masked_parts refuses wmse and nll without a sigma"
     if loss_type == "wmse":
         scale = jnp.sqrt(2.0 / n_kept)
         return lambda pred: (scale * gap(pred) / sig).reshape(-1)

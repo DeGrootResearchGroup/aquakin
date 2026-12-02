@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 import diffrax
 import jax
@@ -365,7 +366,7 @@ class _AxialFlowReactor(GradientCheckMixin):
         """Build the compiled solve; geometry, inlet expressions and span are baked in."""
         make_rhs = self._make_rhs
         model = self.model
-        kw = dict(
+        kw: dict[str, Any] = dict(
             t0=t0,
             t1=t1,
             rtol=self.rtol,
@@ -609,7 +610,8 @@ class DispersedFlowReactor(_AxialFlowReactor):
         grid = Grid1D.uniform(length, n_cells)
         self.length = float(length)
         self.velocity = float(velocity)
-        if dispersion is None:
+        # Exactly one is given (checked above).
+        if dispersion_number is not None:
             _require_nonnegative(dispersion_number, "dispersion_number")
             dispersion = dispersion_number * self.velocity * self.length
         else:

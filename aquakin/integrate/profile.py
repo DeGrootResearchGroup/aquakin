@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import warnings
 from dataclasses import dataclass, replace
+from typing import Any
 
 import jax.numpy as jnp
 import numpy as np
@@ -287,7 +288,7 @@ def profile_likelihood(
         if isinstance(inner_bounds, dict):
             inner_bounds = {s: b for s, b in inner_bounds.items() if s in inner_free_ic}
         inner_free_ic_cfg = replace(free_ic, species=inner_free_ic, bounds=inner_bounds)
-    inner_kw = dict(
+    inner_kw: dict[str, Any] = dict(
         transforms=transforms,
         observed_species=observed_species,
         observation_fn=observation_fn,

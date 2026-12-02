@@ -79,6 +79,7 @@ class _ReactorForwardModel:
     def solve_trajectory(self, p, C0_k, tspan, tobs):
         """Full ``(n_t, n_species)`` trajectory for one dataset."""
         if self.gradient == "stable_adjoint":
+            assert self._da_rhs is not None, "set in __post_init__ for stable_adjoint"
             return self._esdirk(
                 self._da_rhs,
                 C0_k,

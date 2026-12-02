@@ -761,8 +761,8 @@ class _BranchRecorder:
 
     def __init__(self, enabled, y_known):
         self.enabled = bool(enabled)
-        self._s = [0.0] if self.enabled else None
-        self._y = [jnp.asarray(y_known)] if self.enabled else None
+        self._s: list[float] = [0.0] if self.enabled else []
+        self._y: list[jnp.ndarray] = [jnp.asarray(y_known)] if self.enabled else []
 
     def record(self, s, y):
         """Append an accepted continuation point (a no-op when disabled)."""

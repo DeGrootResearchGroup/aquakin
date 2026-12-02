@@ -25,6 +25,7 @@ a prior or a calibration posterior -- and averages the criterion over them
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -66,6 +67,7 @@ def _criterion(F, criterion, sub=None, nui=None, rtol=_NULL_RTOL):
     construction, is scored with ``rtol=0``."""
     F = 0.5 * (F + F.T)
     if sub is not None:
+        assert nui is not None, "sub and nui come as a pair (_subset_indices)"
         Fss = F[jnp.ix_(sub, sub)]
         if nui.shape[0]:
             Fsn = F[jnp.ix_(sub, nui)]
@@ -242,7 +244,7 @@ def rank_experiments(
     base = list(base or [])
     if not candidates:
         raise ValueError("candidates must contain at least one Experiment.")
-    common = dict(
+    common: dict[str, Any] = dict(
         params=params, transforms=transforms, free_ic=free_ic, priors=priors, use_priors=use_priors
     )
 
