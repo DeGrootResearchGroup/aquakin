@@ -302,6 +302,7 @@ def _jittered_starts(cfg: _FitConfig, theta0, opt_bounds):
             jit = cfg.jitter_schedule[(s - 1) % len(cfg.jitter_schedule)]
             noise = np.random.default_rng(cfg.seed + s).normal(0.0, jit, size=theta0_np.shape)
         else:
+            assert seq_rng is not None, "made above when there is no jitter schedule"
             noise = seq_rng.normal(0.0, cfg.jitter, size=theta0_np.shape)
         perturbed = theta0_np + noise
         if bounds is not None:
@@ -309,8 +310,9 @@ def _jittered_starts(cfg: _FitConfig, theta0, opt_bounds):
         yield s, perturbed
 
 
-def _report_failures(failures, n_run: int, result, *, explicit: bool) -> None:
-    """Raise when every start's solve failed; warn when some did.
+def _report_failures(failures, n_run: int, result: _OptOut | None, *, explicit: bool) -> _OptOut:
+    """Raise when every start's solve failed; warn when some did; return the
+    best start's result, which is then there.
 
     ``failures`` holds ``(start index, exception)`` pairs; ``explicit`` says
     the starts were ``OptimizerConfig.starts``. The warning names the caller of
@@ -334,6 +336,7 @@ def _report_failures(failures, n_run: int, result, *, explicit: bool) -> None:
             RuntimeWarning,
             stacklevel=4,
         )
+    return result
 
 
 def _run_multistart(
@@ -406,5 +409,4 @@ def _run_multistart(
                 continue
             if _better(cand, result):
                 result = cand
-    _report_failures(failures, n_run, result, explicit=starts is not None)
-    return result
+    return _report_failures(failures, n_run, result, explicit=starts is not None)
