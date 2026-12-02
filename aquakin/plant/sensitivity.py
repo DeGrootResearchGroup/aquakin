@@ -1037,10 +1037,15 @@ def solve_sensitivity(
     params : jnp.ndarray
         Plant parameter vector.
     wrt : sequence of str or int
-        The sensitivity parameters, as ``"<model>.<param>"`` names or flat
-        indices. The cached recycle map drops the ``dM/dtheta`` term, so this
-        is exact for kinetic parameters; a flow-setpoint sensitivity would
-        need the per-call map (not wired here).
+        The sensitivity parameters, as ``"<model>.<param>"`` kinetic names,
+        ``"<unit>.<setting>"`` operating-parameter names (a pump flow, a kLa, a
+        dose, a controller setpoint) or flat indices. The recycle and flow maps
+        are built once from ``params`` and held fixed through the solve, so their
+        own dependence on a parameter is not differentiated: exact for kinetic
+        parameters and for settings that set no flow. A flow or a split fraction
+        inside a recycle loop has matched a finite difference on the loops tried
+        (recycles through stateful tanks); check one in a new topology against a
+        finite difference before relying on it.
     operating : sequence of dict, optional
         Operating-parameter sensitivities computed alongside ``wrt``, each a
         differentiable multiplicative scale on an influent (nominal 1.0, so

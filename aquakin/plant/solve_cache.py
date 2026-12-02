@@ -228,7 +228,7 @@ def structure_changed(plant) -> None:
     way. It clears the compiled solves and kernels (:meth:`SolveCache.invalidate`),
     the colored-Jacobian builders, the recycle map-constancy verdicts, the
     per-unit parameter slices, the one-time recycle diagnostics and the
-    controller-materialization guards; the state layout, topology and clock
+    controller-materialization and settled-structure guards; the state layout, topology and clock
     are rebuilt by ``Plant._build_state_layout`` on every solve anyway. A new
     memo derived from the structure is cleared here, not by each mutator.
 
@@ -245,3 +245,27 @@ def structure_changed(plant) -> None:
     plant._recycle_convergence_checked = False
     plant._aeration_materialized = False
     plant._dosing_materialized = False
+    plant._structure_settled = False
+
+
+def settle_structure(plant) -> None:
+    """Derive what a :class:`Plant`'s flowsheet implies, once per structure.
+
+    Bound onto ``Plant`` as ``_settle_structure``. Adds the PI controllers a
+    closed-loop ``Aeration`` or a feedback ``DosingUnit`` needs and sorts the
+    units into their evaluation order, as the first solve does, so the parameter
+    layout read before a solve is the one the solve uses: the derived
+    controllers' setpoints are in it, and each unit's parameter block is where it
+    will stay. :func:`structure_changed` clears the guard.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant whose structure to settle.
+    """
+    if plant._structure_settled:
+        return
+    plant._materialize_aeration()
+    plant._materialize_dosing()
+    plant._finalize_topology()
+    plant._structure_settled = True

@@ -100,7 +100,8 @@ optional hooks); these are the invariants around it.
   `Plant._finalize_topology` (every solve) sorts the connections into
   `_unit_order` and cuts the back-edges as recycles, with an insertion-order
   tie-break so the layouts are deterministic. `_insertion_order` (the raw add
-  order) fixes the parameter-block order; do not confuse the two.
+  order) fixes the model-block order, the settled `_unit_order` the unit blocks
+  (`solve_cache.settle_structure`, before any layout read); do not confuse the two.
 - `plant.check()` is the pre-solve wiring check: an unfed input port is an
   error, an unconsumed output is information (a terminal stream legitimately
   leaves the plant).
@@ -178,9 +179,11 @@ A language that compiles to a callable subclasses `time_expr.ClosureParser` (the
 a user-named signal takes the name as a setting (`Aeration(kla_signal=)`) and lists it in
 `required_signals`; one whose reads must be checked implements `SignalCheckedUnit`.
 
-**Flow setpoints are built by `flow_setpoint.build_setpoints` and read with `resolve(flow_params,
-t)`** in `flow_outputs` and `compute_outputs` alike (one clip of an expression to its range); any
-expression disables the cached recycle maps (`plant-solve.md`).
+**Operating settings are plant parameters `"<unit>.<setting>"`** (`FlowParameterized.parameter_settings`,
+or extend `_setpoint_values`). Read one with `self._setting(name, params, t)` in every path and report
+(which then takes `params`), never `self.<setting>`: the parameter is silently ignored there. Each has a
+case in `tests/integration/test_operating_parameters.py`. One written as an expression of time is not a
+parameter and disables the cached recycle maps (`plant-solve.md`).
 
 **Units in the help.** A setting's numpydoc entry names its unit in parentheses, per day on the
 plant's clock (`Fixed dose flow (m³/d).`), shown in the editor; one entry per setting.
@@ -214,9 +217,7 @@ oxygen only; `required_signals` must de-duplicate. **`rhs` and `mass_balance` bo
 - **The stored and reported kLa is the clean-water kLa** (`cstr.clean_water_kla`);
   only `cstr.delivered_kla` applies `alpha` and `kla_theta`. Never fold `alpha`
   into `kla_shape` or a gain. Blower / air-flow / mixing read clean-water; BSM `AE`, delivered.
-- **An open-loop `kla` is the plant parameter `"<tank>.kla"`**, resolved by
-  `_kla(params)`. A caller holding a parameter vector must pass it to the kLa
-  readers, or the report uses the spec's `kla` while the solve used the parameter.
+- **An open-loop `kla` is the parameter `"<tank>.kla"`** (`_kla(params)`): pass `params` to the kLa readers.
 - In a closed-loop plant whose only effluent is a sensed tank, the DO sensor tap
   consumes `tank.out`: pass it to `plant.mass_balance` as `effluent_ports`.
 

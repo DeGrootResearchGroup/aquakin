@@ -68,6 +68,8 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     ),
     # Sludge metrics read the reactors' model parameters for the BOD load.
     "plant/design.py": frozenset({"_coerce_params", "_params_for_unit"}),
+    # The dose-flow series reads a fixed dose's flow parameter from the unit's slice.
+    "plant/dosing.py": frozenset({"_coerce_params", "_params_for_unit"}),
     # Identifiability pads a kinetic-only parameter vector as the solves do.
     "plant/identifiability.py": frozenset({"_coerce_params", "_parse_endpoint"}),
     # The coloured Jacobian maps the sparsity pattern onto the state layout.
@@ -114,17 +116,22 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_split_state",
         }
     ),
-    # The solve cache resets the plant's per-structure caches and flags.
+    # The solve cache resets the plant's per-structure caches and flags, and
+    # settles the structure (derived controllers, evaluation order) once.
     "plant/solve_cache.py": frozenset(
         {
             "_aeration_materialized",
             "_colored",
             "_dosing_materialized",
+            "_finalize_topology",
             "_flow_affinity_checked",
+            "_materialize_aeration",
+            "_materialize_dosing",
             "_params_unit_cache",
             "_recycle",
             "_recycle_convergence_checked",
             "_solve_cache",
+            "_structure_settled",
         }
     ),
     # A plant built from a spec shares its compiled solves under its fingerprint.

@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 
 from aquakin.plant._constants import EPS_Q
+from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import context_state
 
@@ -42,7 +43,7 @@ if TYPE_CHECKING:  # pragma: no cover
 
 
 @dataclass
-class HydraulicDelayUnit:
+class HydraulicDelayUnit(FlowParameterized):
     """A first-order hydraulic lag on a stream's flow and load.
 
     Parameters
@@ -52,7 +53,8 @@ class HydraulicDelayUnit:
     model : CompiledModel
         Model of the passed stream.
     tau : float
-        Lag time constant (d). Smaller is faster (less delay).
+        Lag time constant (d). Smaller is faster (less delay). The plant
+        parameter ``"<unit>.tau"``.
     initial_flow : float, optional
         Initial held flow ``Q`` (m³/d) seeding the state. Default 0. **Set this
         to the expected influent flow** for a steady start: the outlet flow IS
@@ -74,6 +76,8 @@ class HydraulicDelayUnit:
     initial_concentrations: jnp.ndarray | None = None
     input_port: str = "in"
     output_port: str = "out"
+
+    parameter_settings = ("tau",)
 
     def __post_init__(self) -> None:
         if self.tau <= 0:
@@ -144,7 +148,7 @@ class HydraulicDelayUnit:
         s_in = inputs[self.input_port]
         loads = state[: self.model.n_species]
         Q = state[-1]
-        inv_tau = 1.0 / float(self.tau)
+        inv_tau = 1.0 / self._setting("tau", params)
         dloads = (s_in.Q * s_in.C - loads) * inv_tau
         dQ = jnp.reshape((s_in.Q - Q) * inv_tau, (1,))
         return jnp.concatenate([dloads, dQ])
