@@ -142,8 +142,9 @@ def run_step(step, context, stubs):
     Returns
     -------
     subprocess.CompletedProcess
-        The finished ``bash -eo pipefail`` run (GitHub's default shell), its
-        ``env:`` evaluated in ``context``.
+        The finished run, its ``env:`` evaluated in ``context``. Like GitHub,
+        a step with no ``shell:`` runs as ``bash -e``, without ``pipefail``,
+        which only ``shell: bash`` adds.
     """
 
     def substitute(text):
@@ -151,8 +152,9 @@ def run_step(step, context, stubs):
 
     env = {"PATH": "/usr/bin:/bin"}
     env.update({k: substitute(v) for k, v in step.get("env", {}).items()})
+    pipefail = ["-o", "pipefail"] if step.get("shell") == "bash" else []
     return subprocess.run(
-        ["bash", "-e", "-o", "pipefail", "-c", stubs + "\n" + substitute(step["run"])],
+        ["bash", "-e", *pipefail, "-c", stubs + "\n" + substitute(step["run"])],
         capture_output=True,
         text=True,
         env=env,

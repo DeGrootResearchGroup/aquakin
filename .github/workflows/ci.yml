@@ -842,6 +842,9 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
         run: |
+          # A step without `shell: bash` runs as `bash -e`, without pipefail:
+          # set it, or a failed file listing reads as an empty diff and passes.
+          set -o pipefail
           # Read whole before grep: `grep -q` stops at its first match, and
           # under pipefail the writer's SIGPIPE would read as "no label".
           labels=$(gh api "repos/$REPO/pulls/$PR" --jq '.labels[].name')

@@ -139,6 +139,17 @@ def test_the_step_fails_when_the_label_request_does():
     assert run_step(workflow_step(*STEP), CONTEXT, stubs).returncode != 0
 
 
+def test_the_step_fails_when_the_file_listing_does():
+    """A failed file listing must fail the step, not pass as an empty diff:
+    GitHub runs the step without pipefail unless it sets it."""
+    stubs = _stubs(["skip-heavy"], []).replace(
+        "repos/owner/repo/pulls/7/files) printf ''", "repos/owner/repo/pulls/7/files) return 1"
+    )
+    assert "files) return 1" in stubs
+    run = run_step(workflow_step(*STEP), CONTEXT, stubs)
+    assert run.returncode != 0, run.stdout
+
+
 @pytest.mark.parametrize("event", ["merge_group", "push"])
 def test_the_check_runs_only_on_a_pull_request(event):
     """A queue or main run has no pull request and no labels: skipped, it
