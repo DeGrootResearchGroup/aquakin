@@ -28,6 +28,7 @@ from aquakin.core.hints import did_you_mean
 from aquakin.core.time_expr import CONSTANTS
 from aquakin.plant.control_law import CHANNELS, ControlLawError, compile_law
 from aquakin.plant.errors import WiringError
+from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import StatelessUnit
 
@@ -71,7 +72,7 @@ def check_sensed_model(owner: str, model, sensed, what: str) -> None:
 
 
 @dataclass
-class PIController:
+class PIController(FlowParameterized):
     """A PI controller with back-calculation anti-windup.
 
     Reads ``measured_species`` from the stream on ``input_port`` (e.g. the
@@ -94,7 +95,11 @@ class PIController:
     measured_species : str
         Species read from the sensed inlet stream (e.g. ``"SO"``).
     setpoint : float
-        Target value for the measured variable.
+        Target value for the measured variable. A plant parameter,
+        ``"<controller>.setpoint"``: the DO setpoint of an ``Aeration`` with
+        ``do_setpoint`` is ``"<tank>_aeration.setpoint"`` (or its shared
+        ``controller`` id's), the setpoint of a feedback ``DosingUnit``
+        ``"<unit>_dosing.setpoint"``.
     Kp : float
         Proportional gain (output per unit of the measured variable). BSM2's DO
         loop uses 25.
@@ -127,6 +132,8 @@ class PIController:
     signal_name: str
     use_antiwindup: bool = True
     input_port: str = "measured"
+
+    parameter_settings = ("setpoint",)
 
     def __post_init__(self) -> None:
         if self.measured_species not in self.model.species_index:
@@ -166,8 +173,10 @@ class PIController:
     def initial_state(self) -> jnp.ndarray:
         return jnp.zeros((1,))
 
-    def _output(self, state: jnp.ndarray, inputs: dict[str, Stream]):
-        """Return ``(u, u_sat, e)``: raw output, saturated output, error."""
+    def _output(self, state: jnp.ndarray, inputs: dict[str, Stream], params=None):
+        """Return ``(u, u_sat, e)``: raw output, saturated output, error, at the
+        ``setpoint`` of the unit's parameter vector ``params`` (its own when
+        ``None``)."""
         stream = inputs[self.input_port]
         # ``_meas_idx`` was resolved against ``self.model``; it indexes the right
         # species only if the sensed stream shares that model's species ordering.
@@ -178,7 +187,7 @@ class PIController:
             f"its measured_species '{self.measured_species}' index",
         )
         measured = stream.C[self._meas_idx]
-        e = self.setpoint - measured
+        e = self._setting("setpoint", params) - measured
         u = self.offset + self.Kp * e + state[0]
         u_sat = jnp.clip(u, self.out_min, self.out_max)
         return u, u_sat, e
@@ -192,7 +201,7 @@ class PIController:
         signals: dict | None = None,
     ) -> dict:
         """Publish the saturated output; the bus so far (``signals``) is not read."""
-        _, u_sat, _ = self._output(state, inputs)
+        _, u_sat, _ = self._output(state, inputs, params)
         return {self.signal_name: u_sat}
 
     def compute_outputs(
@@ -216,7 +225,7 @@ class PIController:
         params: jnp.ndarray,
         signals: dict | None = None,
     ) -> jnp.ndarray:
-        u, u_sat, e = self._output(state, inputs)
+        u, u_sat, e = self._output(state, inputs, params)
         dxi = (self.Kp / self.Ti) * e
         if self.use_antiwindup:
             dxi = dxi + (1.0 / self.Tt) * (u_sat - u)

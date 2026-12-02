@@ -354,11 +354,11 @@ class Biogas(NamedTuple):
 @runtime_checkable
 class BiogasHeadspaceUnit(Protocol):
     """A unit whose own gas headspace vents biogas (the headspace digester).
-    :meth:`Plant.digester_gas` reports the biogas from ``biogas(state)``, the
-    unit's :class:`Biogas` at its state ``state``, so it does not need to know
-    how the unit holds its gas phase."""
+    :meth:`Plant.digester_gas` reports the biogas from ``biogas(state, params)``,
+    the unit's :class:`Biogas` at its state ``state`` and its parameter vector
+    ``params``, so it does not need to know how the unit holds its gas phase."""
 
-    def biogas(self, state: jnp.ndarray) -> Biogas: ...
+    def biogas(self, state: jnp.ndarray, params=None) -> Biogas: ...
 
 
 @runtime_checkable
@@ -579,8 +579,9 @@ class ReagentDosingUnit(Protocol):
         """The control signal the dose flow reads; empty for a fixed dose."""
         ...
 
-    def dose_flow(self, signals: dict | None) -> jnp.ndarray:
-        """The dose flow (m³/d) given the signal bus at one step."""
+    def dose_flow(self, signals: dict | None, params=None) -> jnp.ndarray:
+        """The dose flow (m³/d) given the signal bus and the unit's parameter
+        vector at one step."""
         ...
 
 

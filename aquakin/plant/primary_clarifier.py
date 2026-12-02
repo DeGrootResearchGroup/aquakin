@@ -31,7 +31,7 @@ pre-solve.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 import jax.numpy as jnp
 
@@ -43,12 +43,7 @@ from aquakin.plant._constants import (
     check_positive,
     species_mask,
 )
-from aquakin.plant.flow_setpoint import (
-    FRACTION_RANGE,
-    FlowParameterized,
-    Setpoint,
-    build_setpoints,
-)
+from aquakin.plant.flow_setpoint import FRACTION_RANGE, FlowParameterized
 from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars, total_flow
 from aquakin.utils.units import conversion_factor
 
@@ -104,6 +99,9 @@ class PrimaryClarifier(FlowParameterized):
     effluent_port: str = "effluent"
     sludge_port: str = "underflow"
 
+    parameter_settings = ("f_PS",)
+    setting_ranges: ClassVar = {"f_PS": FRACTION_RANGE}
+
     def __post_init__(self) -> None:
         check_positive(self.name, "volume", self.volume)
         if not is_time_expression(self.f_PS) and not (0.0 < float(self.f_PS) < 1.0):
@@ -118,16 +116,7 @@ class PrimaryClarifier(FlowParameterized):
                 f"initial_flow (the design inflow, m3/d) must be given."
             )
         self._settle_mask = species_mask(self.model, self.settling_species, what="settling species")
-        # Primary-sludge fraction as a differentiable setpoint, read by both the
-        # flow rule and the material split.
-        self._setpoints = build_setpoints(
-            {"f_PS": self.f_PS},
-            owner=f"PrimaryClarifier '{self.name}'",
-            value_range=FRACTION_RANGE,
-        )
-
-    def _flow_setpoints(self) -> dict[str, Setpoint]:
-        return self._setpoints
+        self._flow_setpoints()  # read any expression now: a bad one fails here
 
     @property
     def _filtered(self) -> bool:
@@ -218,7 +207,7 @@ class PrimaryClarifier(FlowParameterized):
         # through to both outlets.
         scalars_out = mixed_scalars(inputs, self.input_port_names)
 
-        f_PS = self._setpoints["f_PS"].resolve(self._flow_params(params), t)
+        f_PS = self._setting("f_PS", params, t)
         Qu = f_PS * Q_in
         # Thickening factor Q_in/Q_u. The guard only bites for an expression
         # clipped to a zero fraction (a constant is refused outside (0, 1)).
@@ -240,7 +229,7 @@ class PrimaryClarifier(FlowParameterized):
         """Exact linear flow rule: underflow = f_PS·Q_in, effluent the rest."""
         Q_in = total_flow(input_flows[name] for name in self.input_port_names)
         t = None if ctx is None else ctx.t
-        f_PS = self._setpoints["f_PS"].resolve(self._flow_params(params), t)
+        f_PS = self._setting("f_PS", params, t)
         Qu = f_PS * Q_in
         return {self.effluent_port: Q_in - Qu, self.sludge_port: Qu}
 

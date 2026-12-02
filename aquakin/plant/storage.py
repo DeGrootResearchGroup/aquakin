@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 
 from aquakin.plant._constants import check_positive
+from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import context_state
 
@@ -47,7 +48,7 @@ _EPS_V = 1e-9  # guard the 1/V mixing term
 
 
 @dataclass
-class StorageTank:
+class StorageTank(FlowParameterized):
     """A variable-volume storage tank with a level-gated overflow bypass.
 
     Parameters
@@ -61,7 +62,9 @@ class StorageTank:
     output_flow : float, optional
         Requested release flow ``Q_out`` (m³/d), the controlled pump-out rate.
         Default 0 -- with no release the tank fills and bypasses (the BSM2
-        open-loop default). Ignored when ``level_setpoint`` is set.
+        open-loop default). Ignored when ``level_setpoint`` is set. The plant
+        parameter ``"<unit>.output_flow"``, as are the level controller's
+        ``level_setpoint``, ``level_gain`` and ``output_flow_bias`` when it runs.
     level_setpoint : float, optional
         The liquid volume to hold (m³). If given, run a **proportional level
         controller**: the release request
@@ -109,8 +112,20 @@ class StorageTank:
     initial_concentrations: jnp.ndarray | None = None
     input_port: str = "in"
 
+    parameter_settings = ("output_flow", "level_setpoint", "level_gain", "output_flow_bias")
+
     def __post_init__(self) -> None:
         check_positive(self.name, "volume", self.volume)
+
+    def _setpoint_values(self) -> dict[str, float | str]:
+        """The release settings of the tank's mode: ``output_flow`` for a fixed
+        release, else the level controller's ``level_setpoint``, ``level_gain``
+        and ``output_flow_bias``."""
+        values = super()._setpoint_values()
+        if self.level_setpoint is None:
+            return {"output_flow": values["output_flow"]}
+        values.pop("output_flow")
+        return values
 
     @property
     def state_size(self) -> int:
@@ -148,17 +163,20 @@ class StorageTank:
         V0 = jnp.asarray([self.initial_fraction * float(self.volume)])
         return jnp.concatenate([C0, V0])
 
-    def _release_request(self, V: jnp.ndarray) -> jnp.ndarray:
-        """The requested release flow: fixed, or the level-control law."""
+    def _release_request(self, V: jnp.ndarray, params=None) -> jnp.ndarray:
+        """The requested release flow: fixed, or the level-control law, at the
+        unit's parameter vector ``params`` (its own settings when ``None``)."""
         if self.level_setpoint is None:
-            return jnp.asarray(float(self.output_flow))
-        Q = self.output_flow_bias + self.level_gain * (V - float(self.level_setpoint))
+            return self._setting("output_flow", params)
+        bias = self._setting("output_flow_bias", params)
+        gain = self._setting("level_gain", params)
+        Q = bias + gain * (V - self._setting("level_setpoint", params))
         return jnp.clip(Q, 0.0, self.output_flow_max)
 
-    def _flow_split(self, V: jnp.ndarray, Q_in: jnp.ndarray):
+    def _flow_split(self, V: jnp.ndarray, Q_in: jnp.ndarray, params):
         """Return ``(Q_out, Q_bypass, Q_in_stored)`` from the level and inflow."""
         Vmax = float(self.volume)
-        Q_req = self._release_request(V)
+        Q_req = self._release_request(V, params)
         full = self.full_fraction * Vmax <= V
         empty = self.empty_fraction * Vmax >= V
         filling_full = full & (Q_in > Q_req)
@@ -178,7 +196,7 @@ class StorageTank:
         s_in = inputs[self.input_port]
         C_tank = state[: self.model.n_species]
         V = state[-1]
-        Q_out, Q_bypass, _ = self._flow_split(V, s_in.Q)
+        Q_out, Q_bypass, _ = self._flow_split(V, s_in.Q, params)
         return {
             # Released stream carries the (well-mixed) tank concentration.
             "out": Stream(Q=Q_out, C=C_tank, model=self.model, scalars=s_in.scalars),
@@ -193,7 +211,7 @@ class StorageTank:
         the liquid level, so this reads the unit's own state from ``ctx``.
         """
         V = context_state(ctx, self.name)[-1]
-        Q_out, Q_bypass, _ = self._flow_split(V, input_flows[self.input_port])
+        Q_out, Q_bypass, _ = self._flow_split(V, input_flows[self.input_port], params)
         return {"out": Q_out, "bypass": Q_bypass}
 
     def rhs(
@@ -207,7 +225,7 @@ class StorageTank:
         s_in = inputs[self.input_port]
         C_tank = state[: self.model.n_species]
         V = state[-1]
-        Q_out, _, Q_in_stored = self._flow_split(V, s_in.Q)
+        Q_out, _, Q_in_stored = self._flow_split(V, s_in.Q, params)
         V_safe = jnp.maximum(V, _EPS_V)
         dC = Q_in_stored / V_safe * (s_in.C - C_tank)
         dV = jnp.reshape(Q_in_stored - Q_out, (1,))

@@ -245,7 +245,8 @@ def test_every_setpoint_unit_reads_its_expression_and_clips_it(simple_model):
     ideal = IdealClarifier("c", simple_model, overflow_Q="4 - t", particulate_species=["A"])
     assert ideal.flow_outputs({"inlet": 10.0}, none, _ctx(1.0))["overflow"] == 3.0
     assert ideal.flow_outputs({"inlet": 10.0}, none, _ctx(6.0))["overflow"] == 0.0
-    assert ideal.flow_param_defaults() == []
+    # The expression takes no slot; the capture efficiency is the one parameter.
+    assert ideal.flow_param_local_names() == ["capture_efficiency"]
 
     takacs = TakacsClarifier(
         "s", simple_model, area=10.0, height=4.0, underflow_Q="2*t", particulate_species=["A"]

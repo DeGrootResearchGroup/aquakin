@@ -102,15 +102,20 @@ whose controller bounds `S`, with the primal uncapped.
   dynamic plant over a long horizon:** `jacfwd` goes non-finite numerically while
   the true sensitivity stays bounded (the plant-sensitivity note).
 - **It runs on the plant's cached recycle / flow maps**, built once per solve from
-  the runtime `params` and closed over, so the linearization drops `∂M/∂θ`. This
-  is exact for kinetic `wrt` parameters and for `operating=` influent scales; a
-  flow-setpoint sensitivity needs the per-call map and is not wired, so do not
-  offer one without it.
-- **Operating parameters go through the influent `design=` override**
+  the runtime `params` and closed over, so the linearization drops `∂M/∂θ` and
+  `∂A/∂θ` (the flows resolved through a cached `A` do miss a fraction's
+  derivative). It is exact for
+  kinetic `wrt` parameters, `operating=` influent scales and any unit operating
+  parameter that sets no flow. A flow setpoint or a split fraction in a recycle
+  loop matches a finite difference on the loops tested
+  (`tests/integration/test_operating_parameters.py`): before claiming more, or
+  changing how the cached maps feed the RHS, check one against a finite
+  difference.
+- **Influent operating inputs go through the influent `design=` override**
   (`Q_scale` / `C_scale` multipliers on the sampled series), the same path the
-  steady-state IFT uses: do not add a second one. Unit-level setpoints such as
-  `kLa` have no per-RHS `design` hook (they are baked into precomputed aeration
-  vectors), so they are not supported.
+  steady-state IFT uses: do not add a second one. A unit's operating settings
+  (a kLa, a pump flow, a dose, a setpoint) are plant parameters
+  (`FlowParameterized`, `plant.md`) and reach the sensitivity through `wrt`.
 - **Two correctors, one builder:** `_CORRECTORS` in `plant/sensitivity.py`, both
   built by `_build_sensitivity_solve`. `"staggered"` (default) is forward-only and
   needs concrete `params` / `y0` (a tracer raises `TypeError` naming

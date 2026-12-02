@@ -77,6 +77,7 @@ _BSM1_WASTE_PORT = "underflow_split.waste"
 
 # Default BSM2 port names (as wired by build_bsm2).
 _EFFLUENT_PORT = "settler.overflow"
+_CARBON_UNIT = "external_carbon"
 _DISPOSAL_PORT = "dewatering.underflow"
 _INTERNAL_RECYCLE_PORT = "tank5_split.internal_recycle"
 _RAS_PORT = "underflow_split.ras"
@@ -457,12 +458,12 @@ def digester_gas(plant, solution, params=None) -> DigesterGas:
     plant's time unit. Reached as ``plant.digester_gas(solution)``.
     """
     name = _digester_unit_name(plant)
-    if isinstance(plant.units[name], BiogasHeadspaceUnit):
-        return _headspace_digester_gas(plant, solution, name)
-    adm1 = plant.units[name].model
     params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
     plant._build_parameter_layout()
     p = plant._params_for_unit(name, params_full)
+    if isinstance(plant.units[name], BiogasHeadspaceUnit):
+        return _headspace_digester_gas(plant, solution, name, p)
+    adm1 = plant.units[name].model
 
     def pv(pname):
         return float(p[adm1.parameters.index(pname)])
@@ -490,12 +491,13 @@ def digester_gas(plant, solution, params=None) -> DigesterGas:
     )
 
 
-def _headspace_digester_gas(plant, solution, name) -> DigesterGas:
+def _headspace_digester_gas(plant, solution, name, unit_params) -> DigesterGas:
     """:func:`digester_gas` of a :class:`~aquakin.plant.units.BiogasHeadspaceUnit`,
     in the BSM2 convention: the flow normalized to the vent pressure, partial
-    pressures in bar, and the CH₄ mass flow, all per day."""
+    pressures in bar, and the CH₄ mass flow, all per day. ``unit_params`` is the
+    unit's slice of the run's parameter vector."""
     unit = plant.units[name]
-    gas = jax.vmap(unit.biogas)(jnp.asarray(solution.unit_state(name)))
+    gas = jax.vmap(lambda s: unit.biogas(s, unit_params))(jnp.asarray(solution.unit_state(name)))
     zero = jnp.zeros_like(gas.pressure)
 
     def bar(g):
@@ -576,12 +578,12 @@ def _external_carbon_load(plant, solution, t, params_full, model) -> float:
     ``external_carbon`` dosing unit. Fixed dose -> constant flow over the window;
     feedback dose -> the (gain-scaled) controller signal reconstructed per saved
     state from the control bus."""
-    carbon_unit = plant.units.get("external_carbon")
+    carbon_unit = plant.units.get(_CARBON_UNIT)
     if not isinstance(carbon_unit, ReagentDosingUnit):
         return 0.0
     ss_idx = model.species_index["SS"]
     conc = float(carbon_unit.reagent.composition[ss_idx])
-    Q_carbon = dose_flow_series(plant, carbon_unit, t, solution, params_full)
+    Q_carbon = dose_flow_series(plant, _CARBON_UNIT, t, solution, params_full)
     return carbon_mass(t, Q_carbon, conc)
 
 

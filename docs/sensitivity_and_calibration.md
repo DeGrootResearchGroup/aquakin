@@ -265,10 +265,25 @@ independent.
 ### Plant sensitivity
 
 A plant has its own sensitivity methods, all taking parameters by name
-(`"asm1.muA"`, see `plant.parameter_names()`) through `wrt=`. The operating
-settings are parameters too: each pump flow setpoint (`"underflow_split.ras"`)
-and each open-loop tank's aeration kLa (`"tank3.kla"`, see
-[Aeration design](plants.md#aeration-design)). The example
+(`"asm1.muA"`, see `plant.parameter_names()`) through `wrt=`. A unit's
+operating settings are parameters too, named `"<unit>.<setting>"` and starting
+at the value the unit was built with:
+
+| Unit | Parameters |
+|---|---|
+| Splitters, clarifiers | each pump flow setpoint (`"underflow_split.ras"`, `"clarifier.underflow_Q"`), the threshold, the primary clarifier's `f_PS`, the ideal clarifier's `capture_efficiency` |
+| Aerated tanks | an open-loop `kla` (`"tank3.kla"`, see [Aeration design](plants.md#aeration-design)) |
+| Controllers | the `setpoint` of a PI controller, including the one a DO setpoint or a feedback dose adds (`"tank5_aeration.setpoint"`, `"carbon_dosing.setpoint"`) |
+| `MBRUnit` | `waste_flow`, `rejection`, `membrane_area`, `fouling_rate`, `fouling_relax` |
+| `DosingUnit` | a fixed dose `flow` |
+| `HeadspaceDigesterUnit` | `kla`, `k_p` |
+| `StorageTank` | `output_flow`, or under level control `level_setpoint`, `level_gain`, `output_flow_bias` |
+| `SBRUnit` | `decant_flow`, and `feed_flow` with `feed="storage"` |
+| `UVUnit`, `ChlorineContactUnit` | `intensity`, `dose` |
+| `IdealThickener` | `target_tss_percent`, `tss_removal_percent` |
+| `HydraulicDelayUnit` | `tau` |
+
+A setting written as an expression of time is not a parameter. The example
 uses the BSM1 plant of
 [Plant-wide simulation](plants.md#the-benchmark-plants), with its constant
 average-load influent:

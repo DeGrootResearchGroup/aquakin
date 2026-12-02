@@ -459,10 +459,10 @@ air flow and blower energy, and the mixing energy, are computed on the
 clean-water kLa, because that is what the blowers produce: a fouled tank needs
 more of it for the same oxygen.
 
-An open-loop tank's `kla` is also a plant parameter, `"<tank>.kla"` (`"tank3.kla"`
-in BSM1 and BSM2), whose default is the value given to `Aeration`. Sensitivities,
-calibration and design treat it like any kinetic parameter or pump flow. A kLa
-set by a DO controller or by `kla_signal` is not a parameter.
+An open-loop tank's `kla` is a plant parameter, `"<tank>.kla"` (`"tank3.kla"` in
+BSM1 and BSM2), defaulting to the value given to `Aeration`; under DO control the
+setpoint is (`"<tank>_aeration.setpoint"`) and the kLa is not. The other operating
+parameters are listed under [Plant sensitivity](sensitivity_and_calibration.md#plant-sensitivity).
 
 `AerationSystem` adds the diffusers and blower behind it (submergence depth,
 standard oxygen-transfer efficiency SOTE, fouling, blower efficiency) and turns

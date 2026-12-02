@@ -62,7 +62,7 @@ from aquakin.plant.results import (
 # Re-exported, as ``aquakin.plant.plant.<name>`` is an import path for them.
 from aquakin.plant.results import SteadyStateResult as SteadyStateResult
 from aquakin.plant.signal_bus import order_signal_producers, validate_control_signals
-from aquakin.plant.solve_cache import SolveCache, structure_changed
+from aquakin.plant.solve_cache import SolveCache, settle_structure, structure_changed
 from aquakin.plant.steady_solve import NORM_RESIDUAL_WARN_FACTOR as NORM_RESIDUAL_WARN_FACTOR
 from aquakin.plant.streams import Stream, StreamSeries, make_scalars
 from aquakin.plant.temperature import (
@@ -341,6 +341,7 @@ class Plant:
         # _materialize_aeration / _materialize_dosing); reset by a structure change.
         self._aeration_materialized: bool = False
         self._dosing_materialized: bool = False
+        self._structure_settled: bool = False  # see solve_cache.settle_structure
         # Units the plant derived itself (the PI controllers a closed-loop
         # Aeration or a feedback DosingUnit requires). They follow from other
         # units' settings, so a flowsheet spec leaves them out.
@@ -388,6 +389,7 @@ class Plant:
         self._structure_changed()
 
     _structure_changed = structure_changed
+    _settle_structure = settle_structure
 
     def _check_unit_name(self, unit) -> None:
         """Refuse a unit name or port name the plant's addressing cannot read.
@@ -1322,6 +1324,7 @@ class Plant:
         Each model contributes one block, in the order models first
         appear via the unit-list iteration.
         """
+        self._settle_structure()
         blocks: dict[str, tuple[int, int]] = {}
         cursor = 0
         net_index: dict[str, int] = {}
@@ -1385,6 +1388,7 @@ class Plant:
 
     def default_parameters(self) -> jnp.ndarray:
         """Concatenated default parameters: kinetic models then flow setpoints."""
+        self._settle_structure()
         nets = self._ordered_models()
         kinetic = (
             jnp.concatenate([net.default_parameters() for net in nets]) if nets else jnp.zeros((0,))

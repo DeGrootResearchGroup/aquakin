@@ -150,7 +150,7 @@ def test_dose_flow_series_rebuilds_a_feedback_dose_at_each_saved_state(feedback_
     sol = p.solve(t_span=(0.0, 2.0), t_eval=jnp.array([0.0, 1.0, 2.0]))
     params = p.default_parameters()
     unit = p.units["carbon"]
-    Q = dose_flow_series(p, unit, sol.t_native, sol, params)
+    Q = dose_flow_series(p, "carbon", sol.t_native, sol, params)
     expected = [
         float(p.signals_at(ti, sol.state[i], params)["_dose_carbon_dosing_flow"]) * unit.gain
         for i, ti in enumerate(sol.t_native)
