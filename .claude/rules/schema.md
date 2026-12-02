@@ -169,6 +169,13 @@ shipped model is: `docs/model_catalog.md`.
   what stops the Monod-at-negative-`C` blow-up, which the limiter does not
   (`asm1` needs it once a settler recycles concentrated solids into a small
   reactor).
+- The limiter scales each species' consumption on its own, so below
+  `threshold` it breaks the balance of every reaction whose partners are not
+  throttled alike: it creates mass. **List in `positivity_limiter.exclude` any
+  species whose working range lies below the threshold in its own units** (a
+  dissolved metal at its solubility, a seed solid, an ion a precipitation
+  drives to zero), as `asm2d_chemp` does for its iron and phosphate; a model
+  that `extends:` a limited one inherits the limiter for its new species too.
 - **Every shipped model sets `clip_negative_states: true`**, and a new one must
   too: `tests/unit/test_shipped_rate_singularities.py` requires every shipped
   model's rates at a `-1e-9` state to equal those at `0`, because a Monod or
