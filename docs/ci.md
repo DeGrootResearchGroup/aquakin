@@ -110,11 +110,14 @@ nor concentrating it in a few files makes the whole suite fast.
   is about 15 minutes on 4 cores. It is required through `fast gate`, which
   needs it; a PR that touches none of those files spends seconds on it.
 - The **`docs`** job (job name **`docs (sphinx)`**, 3.12) runs on **every PR and
-  every push**: it installs the `docs` extra (`pip install -e ".[docs]"`, so
-  autodoc can import the package) and builds the Sphinx site with
+  every push**: it installs the `docs` and `test` extras (autodoc imports the
+  package), runs `tests/unit/test_docs_inventories.py` (the one test file that
+  needs Sphinx, which the fast gate skips), and builds the Sphinx site with
   `sphinx-build -b html -W --keep-going` — any warning (a page missing from the
   nav, a broken internal cross-reference, an autodoc import failure, a malformed
-  directive) fails the job — then runs the `doctest` builder over the intentional
+  directive) fails the job, except an intersphinx inventory that cannot be
+  fetched, which `docs/conf.py` logs as information so a third-party host's
+  outage cannot fail an unrelated change — then runs the `doctest` builder over the intentional
   `.. testcode::` / `.. doctest::` examples. This mirrors the Read the Docs build
   (`.readthedocs.yaml`, `fail_on_warning: true`), so a docs break is caught on the
   PR rather than as a silent red RTD build. `docutils`-level RST nitpicks inside

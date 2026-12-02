@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib
 import inspect
+import logging
 import os
 import sys
 from importlib.metadata import version as _dist_version
@@ -17,6 +18,7 @@ from pathlib import Path
 
 from sphinx.errors import PycodeError
 from sphinx.pycode import ModuleAnalyzer
+from sphinx.util import logging as sphinx_logging
 from sphinx.util.docstrings import prepare_docstring
 
 # -- Project information ------------------------------------------------------
@@ -110,11 +112,40 @@ intersphinx_mapping = {
 # Missing cross-refs into third-party APIs should not fail the -W build.
 intersphinx_disabled_reftypes = ["*"]
 # A sandbox without network access (a Claude Code cloud session) cannot fetch
-# the inventories, and each failed fetch is a warning that -W turns into an
-# error. AQUAKIN_DOCS_OFFLINE=1 skips them; with the reftypes above disabled,
-# no page depends on them to build.
+# the inventories. AQUAKIN_DOCS_OFFLINE=1 skips the fetches rather than waiting
+# for each to fail; with the reftypes above disabled, no page depends on them.
 if os.environ.get("AQUAKIN_DOCS_OFFLINE") == "1":
     intersphinx_mapping = {}
+
+# The message intersphinx logs, as a warning with no type that
+# ``suppress_warnings`` could name, when none of a project's inventory
+# locations could be read.
+_UNREACHABLE_INVENTORY = "failed to reach any of the inventories"
+
+
+class _UnreachableInventoryIsInfo(logging.Filter):
+    """Log an unreachable intersphinx inventory as information, not a warning.
+
+    A third-party docs host that times out, or answers with an HTML page where
+    its ``objects.inv`` should be, would otherwise fail the ``-W`` build of a
+    change that had nothing to do with it. No page depends on the inventories
+    (``intersphinx_disabled_reftypes`` above), so the build loses only the
+    cross-links of that one run. Every other warning keeps failing the build.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if str(record.msg).startswith(_UNREACHABLE_INVENTORY):
+            record.levelno, record.levelname = logging.INFO, "INFO"
+            record.nonl = False
+        return True
+
+
+def downgrade_unreachable_inventories() -> None:
+    """Attach `_UnreachableInventoryIsInfo` to the intersphinx logger, once."""
+    logger = sphinx_logging.getLogger("sphinx.ext.intersphinx").logger
+    if not any(isinstance(f, _UnreachableInventoryIsInfo) for f in logger.filters):
+        logger.addFilter(_UnreachableInventoryIsInfo())
+
 
 # -- HTML output --------------------------------------------------------------
 
@@ -311,5 +342,6 @@ def _constant_comment(app, what, name, obj, options, lines):
 
 
 def setup(app):
+    downgrade_unreachable_inventories()
     app.connect("config-inited", lambda app, config: _write_api_page(app))
     app.connect("autodoc-process-docstring", _constant_comment)
