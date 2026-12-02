@@ -20,3 +20,13 @@ on the instantaneous inflow; `build_bsm2` sets `t_m = 0.125 d`,
 `initial_flow = Q_ref`. On the 609-day BSM2 dynamic influent, running without
 the filter put the average effluent S_NH 2.8% above the MATLAB benchmark
 implementation; with the filter the gap was 0.1% (#646).
+
+## JAX's persistent compilation cache and Diffrax solves
+
+Moved from `.claude/rules/integration.md` on 2026-12-02. JAX's persistent
+(cross-process) compilation cache was tried on an ASM1 reactor solve and on the
+BSM2 plant solve: neither reused anything across processes. The cache stores
+only the XLA compile step, not tracing and lowering, and the Diffrax programs
+missed it between processes. The in-process caches (`integrate/_cache.py`,
+the plant's `SolveCache`) are therefore what removes repeat compiles; a cold
+test suite still compiles each distinct configuration once.
