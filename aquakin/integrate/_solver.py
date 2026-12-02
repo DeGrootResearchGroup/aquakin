@@ -480,11 +480,11 @@ def build_implicit_solver(
     atol,
     *,
     order=5,
-    solver=None,
+    solver: diffrax.AbstractSolver | None = None,
     colored_root_finder=None,
     force_root_finder=False,
     linear_solver=None,
-):
+) -> diffrax.AbstractSolver:
     """The single source of truth for the implicit ODE solver, shared by EVERY
     aquakin solve so the forward and discrete-adjoint paths cannot silently drift.
 

@@ -192,7 +192,9 @@ def fit(
     # of squares, matching this loss being a sum rather than a mean.
     x0_np = np.asarray(p0_full[free_indices_arr])
     start_loss = float(loss_value_and_grad(jnp.asarray(x0_np))[0])
-    data_sum_square = _data_mean_square("mse", [observations]) * observations.size
+    mean_square = _data_mean_square("mse", [observations])
+    assert mean_square is not None, "the mse loss has a data mean square"
+    data_sum_square = mean_square * observations.size
     loss_scale = _objective_scale(data_sum_square, start_loss)
 
     def _np_loss_and_grad(x_np):
