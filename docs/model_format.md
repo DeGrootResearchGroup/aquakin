@@ -73,11 +73,14 @@ conditions:               # list of condition fields (pH, T, light, ...)
     units: <str>                  # default "" (read by check_units only)
     default: <float>              # default 0.0
 
+parameters_reference: <str>   # source of every parameter without its own `reference`
+
 parameters:               # model-level (shared) parameters
   <name>:
     value: <float>
     units: <str>                  # also sets the model's time unit (see below)
     description: <str>            # optional: what the parameter is
+    reference: <str>              # where the value comes from (see below)
     bounds: [<low>, <high>]
     transform: <str>              # "none" (default) | "positive_log" | "logit"
     prior: {mean: <float>, std: <float>}   # or {range: [<low>, <high>]}
@@ -155,6 +158,21 @@ example in the list of parameters to fit,
 ([Calibration](calibration.md)). A name cannot appear in both a
 model-level and a reaction-local `parameters:` block; the loader rejects the
 shadowing.
+
+## Where a value comes from: `reference` and `parameters_reference`
+
+A parameter's `reference:` names the source of its `value`, ideally one of the
+citations in `model: references:`. A top-level `parameters_reference:` covers
+every parameter declared in the same file (model-level, reaction-local or a
+mineral's `rate_constant`) that gives none of its own; one inherited through
+`extends:` keeps its base model's. Neither key changes a result.
+
+```yaml
+parameters_reference: "Henze et al. (1987)"
+parameters:
+  muH: {value: 6.0, units: "1/d"}                     # Henze et al. (1987)
+  KX:  {value: 0.03, units: "-", reference: "Gujer (2006)"}
+```
 
 ## Bounds, transforms and priors
 
