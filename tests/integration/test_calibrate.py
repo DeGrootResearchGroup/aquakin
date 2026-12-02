@@ -216,9 +216,15 @@ def test_mse_fit_and_posterior_do_not_depend_on_the_data_unit(setup, method):
     assert micro.loss == pytest.approx(1e-12 * unit.loss, rel=1e-5, abs=0)
 
 
+@pytest.mark.slow
 def test_ad_mode_forward_matches_reverse(setup):
     """ad_mode='forward' builds the forward-capable adjoint internally (no
-    diffrax in user code) and reaches the same optimum as reverse mode."""
+    diffrax in user code) and reaches the same optimum as reverse mode.
+
+    ``slow``: about 37 s on a CI runner, most of it compiling the forward-mode
+    fit. The fast tier fits the same data in each mode on its own:
+    ``test_non_finite_gradient_forward_remedy_fits`` through this forward route,
+    ``test_gauss_newton_recovers_known_parameter`` in reverse mode."""
     reactor, C0, t_obs, obs_clean, true_k = setup
     common = dict(
         observations=obs_clean,

@@ -169,9 +169,10 @@ def test_gradient_through_a_solve_matches_a_central_difference(plantwide_core):
     """d(final inorganic carbon)/d(muH) on an aerated, seeded tank, where the
     heterotrophs make the CO2 the aeration strips.
 
-    About 30 s, mostly compiling the reverse-mode solve of the 19-state model;
-    kept in the fast tier because it is this feature's only gradient check
-    through a solve.
+    Kept in the fast tier because it is this feature's only gradient check
+    through a solve. One jitted ``value_and_grad`` gives the gradient and the
+    perturbed values, so only the reverse-mode solve of the 19-state model is
+    compiled (about 15 s), not a plain forward solve beside it.
     """
     feed = {"SA": 100.0, "SNH4": 30.0, "SIC": 60.0, "SN2": 15.0}
     plant = _single_tank_plant(
@@ -191,9 +192,11 @@ def test_gradient_through_a_solve_matches_a_central_difference(plantwide_core):
         )
         return sol.state[-1][sic]
 
-    grad = float(jax.grad(final_sic)(p0)[k])
+    value_and_grad = jax.jit(jax.value_and_grad(final_sic))
+    grad = float(value_and_grad(p0)[1][k])
     h = 1e-4 * float(p0[k])
-    fd = (float(final_sic(p0.at[k].add(h))) - float(final_sic(p0.at[k].add(-h)))) / (2 * h)
+    up, down = (float(value_and_grad(p0.at[k].add(d))[0]) for d in (h, -h))
+    fd = (up - down) / (2 * h)
     assert abs(fd) > 1e-3
     np.testing.assert_allclose(grad, fd, rtol=1e-4)
 

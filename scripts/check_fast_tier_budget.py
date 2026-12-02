@@ -63,9 +63,7 @@ CHEAP = 5.0
 # fixture, then delete its entry. Never add an entry to make a failure pass
 # without saying why in the PR.
 RECORDED = {
-    "tests/integration/test_precipitation.py::test_shared_ionic_strength_solves_and_differentiates": 29.2,
     "tests/integration/test_a2o.py::test_asm2d_grad_flows": 29.0,
-    "tests/integration/test_experiment_design.py::test_rank_experiments_orders_by_information": 26.4,
     "tests/integration/test_bsm2_evaluation.py::test_time_unit_override_leaves_bsm2_metrics_unchanged": 25.8,
     "tests/integration/test_calibrate.py::test_compiled_cache_rebuilds_on_every_baked_in_change": 25.8,
 }

@@ -83,9 +83,10 @@ def test_gao_acetate_uptake_at_ph_7_equals_zeng_eq_i(biop):
     assert pha == pytest.approx((1.358 * 36 + 0.456 * 38.4 + 0.0367 * 40) / 32, rel=2e-3)
 
 
-def _anaerobic_batch(biop, acetate):
+def _anaerobic_batch(biop, acetate, diff=None):
     """A PAO culture (no GAOs) with full poly-P and glycogen, no O2 or NO3,
-    fed `acetate` g COD/m3 at 20 C and pH 7; 0.1 d, long enough to take it all up."""
+    fed `acetate` g COD/m3 at 20 C and pH 7; 0.1 d, long enough to take it all up.
+    ``diff`` is the reactor's differentiation settings (the default's when None)."""
     C0 = jnp.zeros(biop.n_species)
     for s, v in dict(XPAO=1000.0, XPP=250.0, XGLY_PAO=200.0, SPO4=5.0, SNH4=30.0, SIC=60.0,
                      SA=acetate).items():
@@ -94,11 +95,57 @@ def _anaerobic_batch(biop, acetate):
         biop, aquakin.SpatialConditions.uniform(T=T20, pH=PH), settings=aquakin.SolverSettings(
             rtol=1e-10,
             atol=1e-10,
+            diff=diff or aquakin.DifferentiationConfig(),
         )
     )
     return reactor, C0
 
 
+def _uptake_only_parameters(biop):
+    """The defaults with decay and anaerobic maintenance at zero, so only the
+    acetate uptake differs between a batch with acetate and one without: decay
+    lyses the PHA made from the acetate back to acetate, taken up again (0.09%
+    more release in 0.1 d), and maintenance slows with the lower poly-P (3e-5)."""
+    p = biop.default_parameters()
+    for off in ("b_BIOP", "m_ANA_PAO"):
+        p = p.at[biop.param_index[off]].set(0.0)
+    return p
+
+
+def test_anaerobic_phosphate_release_per_acetate_and_its_derivative(biop):
+    """With and without 100 g COD/m3 of acetate, the extra phosphate released
+    is (1/4 + alpha) P-mol per C-mol acetate, alpha = 0.16 pH - 0.7985: times
+    31/32 g P per g COD. Its derivative in alpha's intercept is then 31/32 g P
+    per g COD of acetate, exactly; forward mode through the solve must give it.
+
+    The fast-tier check of the release and its derivative: one jitted
+    ``jax.jvp`` gives both runs' values and tangents from one compiled program.
+    Reverse mode, whose compile alone is about 30 s for the 33-state model, is
+    checked by the ``slow`` test below."""
+    S_A0 = 100.0
+    k = biop.param_index["alpha_PAO_HAc_int"]
+    p = _uptake_only_parameters(biop)
+    forward = aquakin.DifferentiationConfig(mode="forward", method="through_solve")
+    reactor, C0 = _anaerobic_batch(biop, 0.0, forward)
+    sa = biop.species_index["SA"]
+    tangent = jnp.zeros_like(p).at[k].set(1.0)
+
+    @jax.jit
+    def release_and_derivative(acetate):
+        def release(q):
+            sol = reactor.solve(C0.at[sa].set(acetate), t_span=(0.0, 0.1), params=q)
+            return sol.C_named("SPO4")[-1]
+
+        return jax.jvp(release, (p,), (tangent,))
+
+    fed, d_fed = release_and_derivative(S_A0)
+    unfed, d_unfed = release_and_derivative(0.0)
+    alpha = 0.16 * PH - 0.7985
+    assert float(fed - unfed) == pytest.approx((0.25 + alpha) * 31 / 32 * S_A0, rel=1e-6)
+    assert float(d_fed - d_unfed) == pytest.approx(31 / 32 * S_A0, rel=1e-6)
+
+
+@pytest.mark.slow
 def test_anaerobic_phosphate_release_per_acetate_and_its_gradient(biop):
     """With and without 100 g COD/m3 of acetate, the extra phosphate released
     is (1/4 + alpha) P-mol per C-mol acetate, alpha = 0.16 pH - 0.7985: times
@@ -109,8 +156,9 @@ def test_anaerobic_phosphate_release_per_acetate_and_its_gradient(biop):
     up again (0.09% more release in 0.1 d), and maintenance slows with the
     lower poly-P (3e-5).
 
-    About 11 s, nearly all compiling the reverse-mode solve of the 33-state
-    model; it is this level's only gradient check through a solve."""
+    ``slow``: about 40 s on a CI runner, nearly all compiling the reverse-mode
+    solve of the 33-state model. The fast tier checks the same release and its
+    derivative in forward mode (the test above)."""
     S_A0 = 100.0
     k = biop.param_index["alpha_PAO_HAc_int"]
 
@@ -118,9 +166,7 @@ def test_anaerobic_phosphate_release_per_acetate_and_its_gradient(biop):
         reactor, C0 = _anaerobic_batch(biop, acetate)
         return reactor.solve(C0, t_span=(0.0, 0.1), params=params).C_named("SPO4")[-1]
 
-    p = biop.default_parameters()
-    for off in ("b_BIOP", "m_ANA_PAO"):
-        p = p.at[biop.param_index[off]].set(0.0)
+    p = _uptake_only_parameters(biop)
     extra = float(release(p, S_A0) - release(p, 0.0))
     alpha = 0.16 * PH - 0.7985
     assert extra == pytest.approx((0.25 + alpha) * 31 / 32 * S_A0, rel=1e-6)
