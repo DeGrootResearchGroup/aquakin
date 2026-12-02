@@ -79,7 +79,7 @@ argument `mcp`, speaking over standard input and output.
 | `list_unit_kinds`, `describe_unit_kind`, `check_unit` | list the units a flowsheet can contain; show every setting of one kind; build one unit from settings and report its ports or why it cannot be built |
 | `read_flowsheet`, `check_flowsheet`, `write_flowsheet` | read a flowsheet file; build the plant and report every problem in it, as the editor does; write a flowsheet file, as the editor's Save does |
 | `list_studies`, `study_settings`, `study_choices`, `read_study`, `create_study`, `update_study` | list a project's studies and where each stands; describe every kind of study and its settings; list the streams, parameters and channels a study may name; read, create and edit a study |
-| `run_study`, `study_status`, `cancel_study`, `study_results` | start a run in the background, follow its progress, stop it, and read the results |
+| `run_study`, `study_status`, `cancel_study`, `study_results`, `query_results` | start a run in the background, follow its progress, stop it, and read the results: the summaries and an index of the tables, then the columns, time window or statistics of a series the answer needs |
 | `copy_study`, `freeze_study`, `unfreeze_study` | copy a study with its results; freeze it on a snapshot of its plant, or make it follow the flowsheet again |
 | `list_doc_pages`, `search_docs`, `read_doc_page` | list, search and read this user guide, for the version of aquakin you have installed |
 | `list_api`, `describe_api` | list the public functions and classes; give one's signature and full docstring |

@@ -1,8 +1,10 @@
 """What the results view shows: tables of a steady state and charts of a run in time.
 
-**Pure** (no aquakin, no trame). The worker reads a study's results
-(``study_results``: values by stream and channel, with units); this module
-turns them into rows of text and SVG charts the page displays as they are.
+**Pure** (no aquakin, no trame). The worker reads a study's results:
+``study_results`` gives everything but the series, with the results ``index``
+saying what each table holds, and ``read_results`` the columns a chart draws.
+This module turns them into rows of text and SVG charts the page displays as
+they are, and says which columns a chart needs (:func:`chart_requests`).
 """
 
 from __future__ import annotations
@@ -14,8 +16,10 @@ __all__ = [
     "NO_VALUE",
     "analysis_view",
     "channels_of",
+    "chart_requests",
     "fmt",
     "line_chart",
+    "series_streams",
     "steady_table",
     "xy_chart",
 ]
@@ -75,21 +79,64 @@ def steady_table(values: dict, units: dict) -> dict:
     return {"columns": streams, "rows": rows}
 
 
-def channels_of(results: dict, stream: str) -> list[str]:
-    """The channels a run in time recorded for ``stream``: its measurements
-    first, then its flow, species and temperature."""
+#: A simulation's tables in time, in the order their channels are offered:
+#: the measurements first, then each stream's flow, species and temperature.
+SERIES_TABLES = ("measured", "streams")
+
+
+def _groups(index: dict, table: str) -> dict:
+    return (index.get("tables", {}).get(table) or {}).get("groups") or {}
+
+
+def series_streams(index: dict) -> list[str]:
+    """The streams a run in time recorded, in the order of :data:`SERIES_TABLES`."""
     out: list[str] = []
-    for key in ("measured", "streams"):
-        out += [c for c in (results.get(key) or {}).get(stream, {}) if c not in out]
+    for table in SERIES_TABLES:
+        out += [s for s in _groups(index, table) if s not in out]
     return out
 
 
-def _series(results: dict, stream: str, channel: str) -> list:
-    for key in ("measured", "streams"):
-        values = (results.get(key) or {}).get(stream, {}).get(channel)
-        if values is not None:
-            return values
-    raise KeyError(f"{stream} has no channel {channel!r}")
+def channels_of(index: dict, stream: str, tables=SERIES_TABLES) -> list[str]:
+    """The channels a run in time recorded for ``stream``: its measurements
+    first, then its flow, species and temperature (those of ``tables`` only,
+    when given)."""
+    out: list[str] = []
+    for table in tables:
+        out += [c for c in _groups(index, table).get(stream, []) if c not in out]
+    return out
+
+
+def chart_requests(index: dict, stream: str, channels: list[str]) -> list[dict]:
+    """What to ask the worker's ``read_results`` for to chart ``channels`` of
+    ``stream``: one request per table holding some of them (the first of
+    :data:`SERIES_TABLES` that has a channel), each thinned to about
+    :data:`MAX_POINTS` rows, as a chart draws no more.
+
+    Returns
+    -------
+    list of dict
+        ``{"table", "columns", "every"}`` per table.
+
+    Raises
+    ------
+    KeyError
+        If no table holds one of the channels.
+    """
+    wanted: dict[str, list[str]] = {}
+    for channel in channels:
+        table = next(
+            (t for t in SERIES_TABLES if channel in _groups(index, t).get(stream, [])), None
+        )
+        if table is None:
+            raise KeyError(f"{stream} has no channel {channel!r}")
+        wanted.setdefault(table, []).append(f"{stream}.{channel}")
+    requests = []
+    for table, columns in wanted.items():
+        rows = index["tables"][table].get("rows") or 0
+        requests.append(
+            {"table": table, "columns": columns, "every": max(1, math.ceil(rows / MAX_POINTS))}
+        )
+    return requests
 
 
 def _ticks(low: float, high: float, count: int = 4) -> list[float]:
@@ -116,7 +163,7 @@ def _tick_text(value: float, step: float) -> str:
     return f"{value:,.{decimals}f}"
 
 
-def line_chart(results: dict, stream: str, channel: str, *, width=420, height=200) -> str:
+def line_chart(series: dict, stream: str, channel: str, *, width=420, height=200) -> str:
     """One channel of a stream over time, as an SVG chart.
 
     A single 2px line on a hairline grid; the title names the channel and its
@@ -125,8 +172,9 @@ def line_chart(results: dict, stream: str, channel: str, *, width=420, height=20
 
     Parameters
     ----------
-    results : dict
-        The worker's ``study_results`` reply for a run in time.
+    series : dict
+        The worker's ``read_results`` reply holding the column
+        ``"<stream>.<channel>"`` (``t``, ``columns``, ``units``, ``time_unit``).
     stream, channel : str
         What to draw.
     width, height : int
@@ -136,16 +184,25 @@ def line_chart(results: dict, stream: str, channel: str, *, width=420, height=20
     -------
     str
         The ``<svg>`` element.
+
+    Raises
+    ------
+    KeyError
+        If the reply holds no such column.
     """
-    unit = _unit(results.get("units") or {}, stream, channel)
-    time_unit = results.get("time_unit") or ""
+    column = f"{stream}.{channel}"
+    values = (series.get("columns") or {}).get(column)
+    if values is None:
+        raise KeyError(f"{stream} has no channel {channel!r}")
+    unit = (series.get("units") or {}).get(column, "")
+    time_unit = series.get("time_unit") or ""
     return xy_chart(
         title=channel + (f" ({unit})" if unit else ""),
         label=f"{channel} of {stream} over time",
         x_name="t",
         x_unit=time_unit,
         y_unit=unit,
-        line=list(zip(results["t"], _series(results, stream, channel))),
+        line=list(zip(series["t"], values)),
         width=width,
         height=height,
     )
@@ -350,7 +407,8 @@ def _rank_view(results: dict, summary: dict, lines: list, tables: list, charts: 
 
 def _calibrate_view(results: dict, summary: dict, lines: list, tables: list, charts: list) -> None:
     """A calibration: the fitted parameters, how the fit ended, any estimated
-    measurement error, and a chart of fit and data per channel."""
+    measurement error, and a chart of fit and data per channel (the tables
+    ``fitted`` and ``data`` the editor reads into ``results["series"]``)."""
     fitted = summary.get("fitted") or {}
     std = summary.get("std") or {}
     if fitted:
@@ -376,14 +434,19 @@ def _calibrate_view(results: dict, summary: dict, lines: list, tables: list, cha
                 [[n, fmt(v)] for n, v in estimate.items()],
             )
         )
-    fit = results.get("fitted") or {}
-    data = results.get("data") or {}
-    for stream, channels in (fit.get("values") or {}).items():
-        for channel, values in channels.items():
-            observed = (data.get("values") or {}).get(stream, {}).get(channel)
+    series = results.get("series") or {}
+    fit = series.get("fitted") or {}
+    data = series.get("data") or {}
+    for stream, channels in _groups(results.get("index") or {}, "fitted").items():
+        for channel in channels:
+            column = f"{stream}.{channel}"
+            values = (fit.get("columns") or {}).get(column)
+            if values is None:
+                continue
+            observed = (data.get("columns") or {}).get(column)
             charts.append(
                 {
-                    "channel": f"{stream}.{channel}",
+                    "channel": column,
                     "svg": xy_chart(
                         title=f"{stream} {channel}",
                         label=f"{channel} of {stream}: data and fit",

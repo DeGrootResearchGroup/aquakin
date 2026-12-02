@@ -41,8 +41,10 @@ kind's settings, study_choices what a study may name). A posterior study samples
 a calibrate study's fit, named by fit:; a design study optimizes a batch
 reactor's experiments. run_study starts a run in the background
 and returns at once: poll study_status until it is no longer running, then read
-study_results. A user may have the project open in the aquakin editor, which
-shows each change as it is written. Never replace a file or results
+study_results, which lists each results table in its index; read a series with
+query_results, asking for the columns, time window or statistics needed. A user
+may have the project open in the aquakin editor, which shows each change as it
+is written. Never replace a file or results
 (replace=true, discard_results=true) unless the user asked for it.
 """
 

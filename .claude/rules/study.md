@@ -21,9 +21,10 @@ study samples another study's fit (`fit:`, below). The design and the owner's de
 `common.py` (file names, kinds, states, `StudyError`, time grids) <
 `running.py` (the run in progress) <
 `analysis.py` (what both targets share) < `reactor.py` (the reactor target) <
-`study.py` (schema, run, check, freeze) < `form.py`. A lower module never
-imports a higher one; `study.py` re-exports the names tests and the worker
-take from it.
+`index.py` (the results index, units by stream) <
+`study.py` (schema, run, check, freeze) < `form.py`, `query.py`
+(`read_results`). A lower module never imports a higher one; `study.py`
+re-exports the names tests and the worker take from it.
 
 ## Files of a study (`<project>/studies/<name>/`)
 
@@ -31,7 +32,7 @@ take from it.
 |---|---|---|
 | `study.yaml` | the user / the editor, **never rewritten by the runner** | `study:` inputs, validated strictly (`_Study`, Pydantic, `allow_inf_nan=False`) |
 | `run.yaml` | `run_study` | the run record: times, aquakin version, `spec_fingerprint`, `spec_inputs`, the study's own fingerprint (`_study_fingerprint`: settings + any file they read), outcome / error, `results: {path: sha256}` |
-| `results/` | `run_study` | result files (`aquakin/utils/result_files.py`), every value keyed by name |
+| `results/` | `run_study` | result files (`aquakin/utils/result_files.py`), every value keyed by name, and `index.yaml` (`index.py`) |
 | `results.partial/` | `run_study` | where a run writes; renamed to `results/` only on success (a killed run leaves it; the next run deletes it, copies leave it out) |
 | `running.yaml` | `run_study` (`RunLock`) | present while a run is in progress, **held under an OS lock** (`flock` / `msvcrt.locking`): when it started, its pid, its latest progress; removed at the end; one nobody holds (a killed run) is ignored |
 | `cancel` | `cancel_study` | asks the run in progress to stop at its next checkpoint; cleared when a run starts and ends |
@@ -116,6 +117,25 @@ take from it.
   Data and initial-state files are part of the study's fingerprint.
   A new kind adds a runner, its required fields, a form entry, a reader, a view
   in `aquakin_ui`, and a test in `tests/integration/test_study.py`.
+
+## The results index and reading a slice (`index.py`, `query.py`)
+
+- **Every run writes `results/index.yaml`** (`write_index`, in `_run_held`,
+  hashed with the other result files); a study without one has it built on
+  read (`read_index`). Both call `build_index` with `_index_inputs(folder,
+  study)` (`study.py`), so the file and the fallback cannot disagree. A new
+  kind or target whose series are named after other groups extends
+  `_index_inputs`, not the readers.
+- **`study_results` returns nothing with a time or draw axis** (owner's
+  decision, `.claude/notes/results-files-design.md`): series, a calibration's
+  `fitted` and `data`, and a posterior's draws are read with `read_results`,
+  which every front end calls (the editor's charts through the worker, the
+  MCP's `query_results`). Never put a series back into a reader of `_READERS`.
+- **A calibration's observations are the table `data`**, read from the
+  study's own data table through `_index_inputs(...).observations`; it is not
+  a result file. An experiment whose table has since gone is left out.
+- `read_results` converts a simulation's `T` columns of `streams` / `measured`
+  to °C, as `study_results` does for a steady state; the files keep kelvin.
 
 ## The reactor target (`reactor.py`, owner's decisions on #691)
 
@@ -207,16 +227,10 @@ take from it.
   settings without defaults. `simulation_study(spec)` is the editor's Simulate:
   steady state, the plant's outlets (outputs nothing is connected to, by stream
   name when they have one, else every named stream) with their measurement
-  keywords. `study_results(path)` reads results for a front end: every kind
-  gives its file names; Fisher, rank, calibrate and profile their summaries,
-  tables, matrix, and (calibrate) the fitted and the data trajectories by stream
-  (`_read_<kind>` in `_READERS`); `simulate` also its values by stream and channel
-  (`_by_stream` splits `<stream>.<channel>` columns by the study's own stream
-  names, since a stream name may hold a dot), non-finite values as `None`, and
-  temperature converted to °C (the files keep kelvin), and
-  units built from the plant when it still builds (`_measure_units` reads the
-  measurement keywords' units off the species'). Every reply also carries where
-  the study stands (`state`, `has_results`, `reasons`, `notes`). The worker
+  keywords. `study_results(path)` gives a front end the file names, the
+  index, each kind's summaries and tables (`_read_<kind>` in `_READERS`) and
+  where the study stands; `by_group` splits `<stream>.<channel>` columns by the
+  study's own stream names (a stream name may hold a dot). The worker
   answers all of them.
 - **States**: `STATES` lists every state `check_study` reports (and
   `RESULT_STATES` those with results, `StudyStatus.has_results`); the worker adds

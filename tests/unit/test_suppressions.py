@@ -54,7 +54,7 @@ RECORDED = {
     "aquakin/plant/plant.py": 1,
     "aquakin/plant/spec.py": 1,
     "aquakin/plant/steady_solve.py": 1,
-    "aquakin/study/form.py": 2,
+    "aquakin/study/form.py": 1,
     "aquakin/study/study.py": 1,
     "aquakin_ui/app.py": 2,
     "aquakin_ui/files.py": 1,

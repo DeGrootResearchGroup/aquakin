@@ -177,11 +177,15 @@ def test_a_calibrate_view_charts_each_fitted_channel():
                 "iterations": 7,
                 "message": "converged",
             },
-            "fitted": {
-                "t": [0.0, 5.0, 10.0],
-                "values": {"eff": {"SNH": [0.0, 5.0, 10.0], "SNO": [10.0, 5.0, 0.0]}},
+            # NO3 is in the index but was not read: no chart for it.
+            "index": {"tables": {"fitted": {"groups": {"eff": ["SNH", "SNO", "NO3"]}}}},
+            "series": {
+                "fitted": {
+                    "t": [0.0, 5.0, 10.0],
+                    "columns": {"eff.SNH": [0.0, 5.0, 10.0], "eff.SNO": [10.0, 5.0, 0.0]},
+                },
+                "data": {"t": [0.0, 10.0], "columns": {"eff.SNH": [1.0, 9.0]}},
             },
-            "data": {"t": [0.0, 10.0], "values": {"eff": {"SNH": [1.0, 9.0]}}},
         }
     )
     assert view["lines"] == ["The fit converged after 7 iterations (converged)."]
