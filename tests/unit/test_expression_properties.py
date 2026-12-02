@@ -39,6 +39,7 @@ import aquakin
 from aquakin import compile_model
 from aquakin.core.kernels import safe_log, safe_sqrt
 from aquakin.core.time_expr import compile_time_expression
+from aquakin.plant.catalog import shipped_models
 from aquakin.schema.model_spec import ModelSpec
 
 # --- generated expressions ----------------------------------------------
@@ -320,17 +321,79 @@ def test_kernel_matches_scalar_on_generated_models(rates, state):
 # constant that is itself calibratable -- passes every default-point check and
 # breaks mass balance as soon as a fit moves it.
 
-_CONSERVING_MODELS = [
-    "asm2d", "asm2d_tud", "asm3", "asm3_biop",
-    "asm3_2step", "asm3_2step_anammox", "asm3_2step_comammox", "asm3_2step_n2o",
-]
+#: "model/reaction/quantity" triples a shipped model does not conserve at its
+#: default parameters. Each is left out of the check below (the rest of that
+#: model is still checked across its bounds), and each must still be flagged
+#: there, so the list cannot outlive what it records. Whether each one is a
+#: modelling convention or an error is tracked in #1000. Do not add a triple to
+#: make the test pass: ``scripts/check_test_integrity.py`` reads this table, so
+#: a new entry waits for the owner's ``test-weakening-approved``.
+RECORDED_UNCONSERVED = {
+    # N2 is not a state: the nitrogen denitrification removes, and the oxygen
+    # demand its electrons meet, leave the balance.
+    "asm1/anoxic_growth_heterotrophs/COD",
+    "asm1/anoxic_growth_heterotrophs/N",
+    "asm1_ammonia_limitation/anoxic_growth_heterotrophs/COD",
+    "asm1_ammonia_limitation/anoxic_growth_heterotrophs/N",
+    # The published oxygen demand of nitrification is rounded to 4.57 g O2/g N
+    # (64/14 = 4.5714), so the row is off by (64/14 - 4.57)/Y_A.
+    "asm1/aerobic_growth_autotrophs/COD",
+    "asm1_ammonia_limitation/aerobic_growth_autotrophs/COD",
+    # The headspace concentrations are per gas volume (the V_liq / V_gas
+    # factor), and the gas outflow leaves the reactor.
+    "adm1/transfer_h2/COD",
+    "adm1/transfer_ch4/COD",
+    "adm1/gas_outflow_h2/COD",
+    "adm1/gas_outflow_ch4/COD",
+    # Not yet reviewed (#1000): anoxic growth and maintenance lose nitrogen
+    # (N2 is not a state), maintenance on biomass loses its N, P and S content,
+    # and the sulfur rows are off by a few thousandths.
+    "wats_sewer/anox_growth_SB_bulk/N",
+    "wats_sewer/anox_growth_VFA_bulk/N",
+    "wats_sewer/anox_growth_SB_biofilm/N",
+    "wats_sewer/anox_growth_VFA_biofilm/N",
+    "wats_sewer/maint_aer_SB_substrate/S",
+    "wats_sewer/maint_aer_SB_biomass/N",
+    "wats_sewer/maint_aer_SB_biomass/P",
+    "wats_sewer/maint_aer_SB_biomass/S",
+    "wats_sewer/maint_aer_VFA_biomass/N",
+    "wats_sewer/maint_aer_VFA_biomass/P",
+    "wats_sewer/maint_aer_VFA_biomass/S",
+    "wats_sewer/maint_anox_SB_substrate/N",
+    "wats_sewer/maint_anox_SB_substrate/S",
+    "wats_sewer/maint_anox_SB_biomass/N",
+    "wats_sewer/maint_anox_SB_biomass/P",
+    "wats_sewer/maint_anox_SB_biomass/S",
+    "wats_sewer/maint_anox_VFA_substrate/N",
+    "wats_sewer/maint_anox_VFA_biomass/N",
+    "wats_sewer/maint_anox_VFA_biomass/P",
+    "wats_sewer/maint_anox_VFA_biomass/S",
+    "wats_sewer/sulfate_reduction_biofilm/S",
+}
+
+
+def _conserving_models():
+    """Every shipped model that declares a composition table, so a new one is
+    checked without being added here."""
+    names = (m["name"] for m in shipped_models())
+    return sorted(n for n in names if aquakin.load_model(n).composition())
+
+
+def _recorded_mask(net, quantities, name):
+    """``(n_reactions, n_quantities)``: True where RECORDED_UNCONSERVED lists the pair."""
+    return np.array(
+        [[f"{name}/{r}/{q}" in RECORDED_UNCONSERVED for q in quantities] for r in net.reaction_names]
+    )
 
 
 def _parameters_in_bounds(net, fractions):
     """Map one fraction per parameter onto its declared bounds (log-uniform
-    for a ``positive_log`` parameter, uniform otherwise)."""
+    for a ``positive_log`` parameter, uniform otherwise). A parameter with no
+    declared bounds keeps its default: there is no range to draw it from."""
     p = np.asarray(net.default_parameters(), dtype=float).copy()
     for (name, i), u in zip(net.param_index.items(), fractions, strict=True):
+        if name not in net.parameter_bounds:
+            continue
         lo, hi = net.parameter_bounds[name]
         if net.parameter_transforms.get(name) == "positive_log":
             p[i] = float(np.exp(np.log(lo) + u * (np.log(hi) - np.log(lo))))
@@ -339,38 +402,48 @@ def _parameters_in_bounds(net, fractions):
     return p
 
 
+def _residuals_and_scale(net, p):
+    """Each reaction's conservation residual per quantity, and the size of the
+    coefficient-times-content products that sum to it."""
+    from aquakin.utils.balance import _composition_matrix, conservation_residuals
+
+    composition = net.composition(params=p)
+    _, quantities, residuals = conservation_residuals(net, composition, p)
+    _, content = _composition_matrix(net, composition)
+    scale = np.abs(np.asarray(net.compute_stoich(p))) @ np.abs(content.T)
+    return quantities, np.asarray(residuals), scale, content
+
+
 @given(data=st.data())
 @settings(max_examples=max(1, settings().max_examples // 5))
 def _check_conservation_across_bounds(name, data):
-    from aquakin.utils.balance import _composition_matrix, conservation_residuals
-
     net = aquakin.load_model(name)
     fractions = data.draw(st.lists(st.floats(0.0, 1.0), min_size=net.n_params, max_size=net.n_params))
     p = _parameters_in_bounds(net, fractions)
-    composition = net.composition(params=p)
-    _, quantities, residuals = conservation_residuals(net, composition, p)
-    stoich = np.asarray(net.compute_stoich(p))
+    quantities, residuals, scale, content = _residuals_and_scale(net, p)
+    recorded = _recorded_mask(net, quantities, name)
     # Each residual is a sum of products of coefficients and contents; rounding
     # leaves at most a few ulps of the largest such product.
-    _, content = _composition_matrix(net, composition)
-    scale = np.abs(stoich) @ np.abs(content.T)
-    bad = np.argwhere(np.abs(residuals) > 1e-12 * np.maximum(scale, 1.0))
+    bad = np.argwhere((np.abs(residuals) > 1e-12 * np.maximum(scale, 1.0)) & ~recorded)
     assert bad.size == 0, [
         (net.reaction_names[i], quantities[j], float(residuals[i, j])) for i, j in bad[:5]
     ]
 
     # The canonical reaction term conserves too, at a state above the
     # positivity limiter's threshold (below it the limiter scales each
-    # species' consumption on its own, which is its purpose).
+    # species' consumption on its own, which is its purpose), once the
+    # recorded reactions' own imbalance is taken out.
     C = jnp.asarray(data.draw(st.lists(st.floats(0.01, 100.0), min_size=net.n_species, max_size=net.n_species)))
     ca = net.default_conditions().fields
     r = np.asarray(net.rates(C, jnp.asarray(p), ca, 0))
+    stoich = np.asarray(net.compute_stoich(p))
     net_change = content @ np.asarray(net.dCdt(C, jnp.asarray(p), ca, 0))
+    net_change = net_change - (np.where(recorded, residuals, 0.0) * r[:, None]).sum(axis=0)
     budget = np.abs(content) @ (np.abs(stoich).T @ np.abs(r))
     np.testing.assert_array_less(np.abs(net_change), 1e-12 * np.maximum(budget, 1.0))
 
 
-@pytest.mark.parametrize("name", _CONSERVING_MODELS)
+@pytest.mark.parametrize("name", _conserving_models())
 def test_conservation_holds_everywhere_in_the_parameter_bounds(name):
     """Every reaction conserves every declared quantity at parameters drawn
     from anywhere inside their bounds, not only at the defaults, and the full
@@ -380,3 +453,20 @@ def test_conservation_holds_everywhere_in_the_parameter_bounds(name):
     product in the sum, so a coefficient off in its last printed digit fails.
     """
     _check_conservation_across_bounds(name)
+
+
+def test_every_recorded_imbalance_is_still_there():
+    """A RECORDED_UNCONSERVED triple that the model now conserves at its
+    defaults is stale, and one naming no model, reaction or quantity is a typo."""
+    stale = []
+    for name in sorted({t.split("/")[0] for t in RECORDED_UNCONSERVED}):
+        assert name in _conserving_models(), name
+        net = aquakin.load_model(name)
+        p = np.asarray(net.default_parameters(), dtype=float)
+        quantities, residuals, scale, _ = _residuals_and_scale(net, p)
+        flagged = {
+            f"{name}/{net.reaction_names[i]}/{quantities[j]}"
+            for i, j in np.argwhere(np.abs(residuals) > 1e-12 * np.maximum(scale, 1.0))
+        }
+        stale += sorted(t for t in RECORDED_UNCONSERVED if t.startswith(f"{name}/") and t not in flagged)
+    assert stale == []
