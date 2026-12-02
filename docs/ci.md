@@ -415,23 +415,24 @@ nor concentrating it in a few files makes the whole suite fast.
   the label those jobs run only **after** merge to `main`, so a regression they
   catch surfaces post-merge and is reverted from there; the label moves that
   signal earlier at the cost of the runtime. The bare `labeled` event
-  deliberately does **not** re-run the fast gate / smoke (they already ran on the
-  latest commit) and does not cancel an in-progress run, so labelling never
-  disturbs the required checks.
-  - **Convention — apply `full-ci` to any PR that touches convergence-sensitive
-    code:** the integrators / adjoints, the PTC steady-state solver
-    (`integrate/steady.py`), the plant assembly / recycle resolution, a model's
-    stoichiometry, the pH / precipitation solvers, or the metric / mass-balance
-    kernels. Those are exactly the changes whose regressions live in the `slow` /
-    `validation` suites, which **do not run on the PR fast gate** — so the
-    fast-gate-plus-rotating-smoke coverage can pass while a whole-plant solve or a
-    published-data check is broken. (Concretely: a brittle slow test added in
-    #394 — a BSM2 PTC cold-start convergence with a platform-sensitive iteration
-    count — passed the fast gate and broke `main` only on the post-merge slow run;
-    `full-ci` before merge would have caught it. The fix was to make the test
-    deterministic, but the label is the process guard.) Skipping the label is fine
-    only for changes that cannot reach the slow/validation paths (docs, a new
-    isolated unit, a fast-gated model add).
+  deliberately does **not** re-run the fast shards / smoke (they already ran on
+  the latest commit) and does not cancel an in-progress run; the `fast gate`
+  job itself re-runs, re-reading the labels and accepting the skipped shards.
+  - **A PR that touches convergence-sensitive code must carry `full-ci`, and
+    `fast gate` checks it.** Its last step runs `scripts/check_full_ci.py` on
+    the PR's changed files; `CONVERGENCE_SENSITIVE` there lists the code: the
+    integrators and adjoints, the PTC steady-state solver, plant assembly,
+    recycle resolution and the dynamic solve, the calibration objective and
+    optimizer, the pH and precipitation solvers, the metric and mass-balance
+    kernels, and the shipped models. Their regressions live in the `slow`,
+    `validation` and `heavy` suites, which do not run on a PR otherwise, so the
+    fast gate can pass while a whole-plant solve or a published-data check is
+    broken (a calibration change once left `main`'s slow suite red for seven
+    merges). The step reads the labels through the API when it runs, not from
+    the event: it is the last job, so a label applied while the shards ran is
+    seen, and applying the label re-runs `fast gate` (the `labeled` event),
+    which then passes. It skips on the merge queue and on `main`. A change
+    elsewhere (docs, an isolated unit, a test) needs no label.
 
 **Memory watchdog (all sharded jobs).** Sharding bounds each process to ~1/N but
 does **not prevent** the OOM it mitigates — as heavy whole-plant / adjoint tests

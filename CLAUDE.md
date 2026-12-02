@@ -439,10 +439,11 @@ an informational status.
 > The full CI architecture — pytest-split sharding, the fast PR gate vs the
 > merge-to-main `slow`/`validation`/`heavy` suites, the memory/heavy-runner
 > rationale, and the `full-ci` / `skip-heavy` labels — is in **`docs/ci.md`**.
-> A green **`fast gate`** is the merge gate; apply the **`full-ci`** label to any
-> PR touching convergence-sensitive code (integrators/adjoints, the PTC steady
-> solver, plant assembly/recycle, model stoichiometry, the pH/precipitation
-> solvers, or the metric/mass-balance kernels).
+> A green **`fast gate`** is the merge gate. A PR touching convergence-sensitive
+> code (integrators/adjoints, the PTC steady solver, plant assembly/recycle, the
+> calibration objective, model stoichiometry, the pH/precipitation solvers, the
+> metric/mass-balance kernels) needs the **`full-ci`** label: `fast gate` fails
+> without it (`scripts/check_full_ci.py` holds the path list).
 
 ---
 
