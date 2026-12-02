@@ -89,6 +89,8 @@ _FLOWSHEET_ONLY = (
     "initial_state",
     "time",
     "streams",
+    "states",
+    "boundaries",
     "observables",
     "t_span",
     "relative_sigma",

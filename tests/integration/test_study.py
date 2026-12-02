@@ -105,7 +105,13 @@ def test_a_run_writes_its_results_index_and_records_its_digest(project):
     index = yaml.safe_load((out / "index.yaml").read_text())
     assert index == build_index(out, _index_inputs(folder, load_study(folder)))
     assert index["kind"] == "simulate" and index["time_unit"] == "d"
-    assert index["files"] == ["final_state.yaml", "measured.csv", "parameters.yaml", "streams.csv"]
+    assert index["files"] == [
+        "final_state.yaml",
+        "measured.csv",
+        "parameters.yaml",
+        "states/tank.csv",  # every unit's state, by default
+        "streams.csv",
+    ]
     measured = index["tables"]["measured"]
     assert measured == {
         "file": "measured.csv",
@@ -140,7 +146,7 @@ def test_a_run_writes_its_tables_in_the_projects_csv_style(project):
     comma = _study(project, "comma", DYNAMIC)
     run_study(comma)
     text = (comma / "results" / "streams.csv").read_text()
-    assert text.startswith("t;effluent.") and "0,1;" in text  # t = 0.1 d
+    assert text.startswith("t;feed.Q;") and ";effluent.Q;" in text and "0,1;" in text  # t = 0.1 d
     assert yaml.safe_load((comma / "results" / "index.yaml").read_text())["csv"] == (
         "excel-comma-decimal"
     )
@@ -151,6 +157,50 @@ def test_a_run_writes_its_tables_in_the_projects_csv_style(project):
     np.testing.assert_array_equal(t_comma, t_standard)
     for name, values in standard_values.items():
         np.testing.assert_array_equal(comma_values[name], values)
+
+
+def test_a_run_in_time_saves_each_units_state_and_the_plants_boundaries(project):
+    """By default every unit's state is saved over time, one table per unit,
+    and the influents beside the streams: a CSTR's state is its outlet, its last
+    row the final state, and the feed the constant influent written."""
+    from aquakin.study import read_results
+
+    folder = _study(project, "everything", {**DYNAMIC, "observables": []})
+    run_study(folder)
+    out = folder / "results"
+    t, tank = read_trajectory(out / "states" / "tank.csv")
+    t_streams, streams = read_trajectory(out / "streams.csv")
+    np.testing.assert_array_equal(t, t_streams)
+    final = read_named_values(out / "final_state.yaml")["tank"]
+    assert {c.removeprefix("tank.") for c in tank} == set(final)
+    for name, value in final.items():
+        assert tank[f"tank.{name}"][-1] == value  # bit for bit: the same solve
+        if f"effluent.{name}" in streams:
+            np.testing.assert_array_equal(streams[f"effluent.{name}"], tank[f"tank.{name}"])
+    np.testing.assert_array_equal(streams["feed.Q"], np.full(t.size, 2000.0))
+    for species, value in FEED.items():
+        np.testing.assert_array_equal(streams[f"feed.{species}"], np.full(t.size, value))
+    index = read_results(folder)
+    assert index["tables"]["states/tank"]["groups"] == {"tank": list(final)}
+    assert index["tables"]["streams"]["units"]["feed"]["Q"] == "m³/d"
+    assert index["tables"]["states/tank"]["units"]["tank"]["SNH"] == "g_N/m³"
+    snh = read_results(folder, "states/tank", columns="tank.SNH", t=(0.5, 0.5))
+    assert snh["columns"]["tank.SNH"] == [final["SNH"]]
+
+
+def test_a_simulation_saves_the_states_and_boundaries_asked_for(project):
+    named = _study(project, "named", {**DYNAMIC, "states": ["tank"], "boundaries": False})
+    run_study(named)
+    _, streams = read_trajectory(named / "results" / "streams.csv")
+    assert not any(c.startswith("feed.") for c in streams)
+    assert (named / "results" / "states" / "tank.csv").is_file()
+    wrong = _study(project, "wrong", {**DYNAMIC, "states": ["tank", "pump"]})
+    with pytest.raises(StudyError, match=r"states: \['pump'\] are not units with a state; .*'tank'"):
+        run_study(wrong)
+    steady = _study(project, "steady", {"kind": "simulate", "observables": []})
+    run_study(steady)  # the outlets alone: a steady state has no states over time
+    assert set(read_named_values(steady / "results" / "streams.yaml")) == {"effluent"}
+    assert not (steady / "results" / "states").exists()
 
 
 def test_a_steady_state_simulation_from_a_named_state(project):
@@ -577,7 +627,10 @@ def test_a_singular_fisher_design_is_reported_without_failing(project):
 @pytest.mark.parametrize(
     ("study", "message"),
     [
-        ({"kind": "simulate"}, "saves at least one stream or observable"),
+        (
+            {"kind": "simulate", "boundaries": False},
+            "saves at least one stream, observable, the plant's boundaries",
+        ),
         ({"kind": "rank", "free": ["a"]}, "a rank study needs candidates, t_obs"),
         (
             {**FIT, "kind": "calibrate", "observables": [{"stream": "effluent"}]},
@@ -810,10 +863,17 @@ def test_simulations_that_save_only_streams_or_only_channels(project):
     run_study(streams)
     assert (streams / "results" / "streams.csv").exists()
     assert not (streams / "results" / "measured.csv").exists()
-    channels = _study(project, "channels_only", {**DYNAMIC, "streams": []})
+    # Saving only channels means leaving out the boundaries and the states,
+    # which a simulation in time saves by default.
+    channels = _study(
+        project,
+        "channels_only",
+        {**DYNAMIC, "streams": [], "boundaries": False, "states": "none"},
+    )
     run_study(channels)
     assert (channels / "results" / "measured.csv").exists()
     assert not (channels / "results" / "streams.csv").exists()
+    assert not (channels / "results" / "states").exists()
 
 
 def test_criteria_that_cannot_be_computed_are_left_empty(project, monkeypatch):
@@ -1718,3 +1778,31 @@ def test_a_calibration_being_run_is_not_sampled(sampled_reactor, tmp_path, hold_
     hold_run(project / "studies" / "fit")
     with pytest.raises(StudyError, match="fit: the calibrate study 'fit' is running; sample it"):
         run_study(project / "studies" / "post", replace=True)
+
+
+def test_a_runs_results_size_is_estimated_before_it_runs(project, monkeypatch):
+    """The estimate counts the values the run then writes, exactly; above the
+    threshold it warns, saying what to change, and following that advice brings
+    it under."""
+    from aquakin.study import estimate_results, read_results
+    from aquakin.study import size as size_module
+
+    folder = _study(project, "sized", DYNAMIC)
+    estimate = estimate_results(folder)
+    run_study(folder)
+    index = read_results(folder)
+    written = sum(len(e["columns"]) for e in index["tables"].values() if e["layout"] == "trajectory")
+    assert estimate["rows"] == 6 and estimate["columns"] == written
+    assert estimate["bytes"] == 6 * written * size_module.BYTES_PER_VALUE
+    assert estimate["warning"] is None
+    monkeypatch.setattr(size_module, "WARN_BYTES", estimate["bytes"] - 1)
+    warned = estimate_results(folder)
+    assert warned["warning"].startswith("this run will write about 0 MB of results; save fewer")
+    fewer = _study(project, "fewer", {**DYNAMIC, "states": "none"})  # as it advises
+    assert estimate_results(fewer)["warning"] is None
+    free_times = _study(project, "free_times", {**DYNAMIC, "time": {"t_span": [0, 0.5]}})
+    unknown = estimate_results(free_times)
+    assert unknown["rows"] is None and unknown["bytes"] is None
+    assert "give the times to save (time.t_eval)" in unknown["warning"]
+    steady = _study(project, "steady_size", {"kind": "simulate"})
+    assert estimate_results(steady) == {"rows": None, "columns": None, "bytes": None, "warning": None}

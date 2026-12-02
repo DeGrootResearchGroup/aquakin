@@ -327,7 +327,7 @@ def _plant_choices(self: Editor) -> dict:
         return self.worker.request("plant_choices", spec=spec, base_dir=base)
     except WorkerError:
         ports = [f"{uid}.{port}" for uid in self.doc.units for port in self.doc.ports(uid)[1]]
-        return {"streams": ports, "parameters": [], "channels": {}}
+        return {"streams": ports, "parameters": [], "channels": {}, "units": list(self.doc.units)}
 
 
 def _open_study_dialog(
@@ -335,7 +335,7 @@ def _open_study_dialog(
 ):
     def done(choices):
         if isinstance(choices, Exception):
-            choices = {"streams": [], "parameters": [], "channels": {}}
+            choices = {"streams": [], "parameters": [], "channels": {}, "units": []}
         s = self.state
         s.study_kinds = [
             {"title": k["label"], "value": k["kind"], "summary": k["summary"]}
@@ -562,6 +562,15 @@ def _start_run(self: Editor, study: dict, *, replace: bool) -> None:
         study["path"], lambda event: self._on_run_event(name, event), replace=replace
     )
     self._mark_running()
+
+    def warned(estimate):
+        # A run is never refused for its size; one that will write a lot says so.
+        if isinstance(estimate, Exception):
+            self.say(f"{name}: could not estimate the size of its results: {estimate}")
+        elif estimate["warning"]:
+            self.say(f"{name}: {estimate['warning']}")
+
+    self._off_page(lambda: self.worker.request("estimate_results", path=study["path"]), warned)
 
 
 def cancel_run(self: Editor, name: str) -> None:

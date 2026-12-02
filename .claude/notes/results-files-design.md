@@ -205,8 +205,10 @@ written next, and plugs into this layout without changing it.
 2. **Done.** The CSV style (`aquakin.yaml`, the editor's default, detection on read).
    The preference seeds a project when the editor creates its first study there
    (the editor has no "new project"), and the Studies tab's choice updates it.
-3. `states/<unit>.csv` and inlets/outlets by default; the size estimate;
-   internal streams rebuilt on request.
+3. **3a done.** `states/<unit>.csv` (`states: all | none | [units]`) and the
+   outlets and influents (`boundaries: true`) by default; `estimate_results`,
+   warning above 200 MB (the editor when a run starts, an MCP tool).
+   **3b:** internal streams rebuilt on request from the saved states.
 4. `statistics.yaml` (a Fisher study already writes a `summary.yaml`, so the
    name `summary.yaml` is taken).
 5. `PlantSolution.save` / `load_results` through the same writer.

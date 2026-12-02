@@ -963,3 +963,30 @@ def test_a_csv_style_that_cannot_be_kept_says_why(tmp_path):
         assert "save the flowsheet first" in nofile.state.message
     finally:
         nofile.worker.stop()
+
+
+def test_a_run_that_will_write_a_lot_says_so_and_runs_all_the_same(tmp_path, in_process_runs, monkeypatch):
+    from aquakin.study import size
+
+    project = _study_project(tmp_path)
+    monkeypatch.setattr(size, "WARN_BYTES", 0)  # every estimate is over
+    server = get_server(name="aquakin-ui-size-test", client_type="vue3")
+    worker = _Failing()
+    ed = Editor(server, worker=worker, path=project / "flowsheet.yaml")
+    try:
+        ed.refresh_studies()
+        ed.run_study("short")
+        assert "short" in ed._runs  # started, not refused
+        assert ed.state.message.startswith("short: this run will write about 0 MB of results")
+        assert ed._runs["short"].wait(300)["event"] == "done"
+        worker.fail = {"estimate_results"}
+        ed.set_ask_replace(False)
+        ed.run_study("short")  # the estimate fails: said, and the run goes ahead
+        assert "short" in ed._runs
+        assert ed.state.message == (
+            "short: could not estimate the size of its results: estimate_results failed"
+        )
+        assert ed._runs["short"].wait(300)["event"] == "done"
+    finally:
+        ed.stop_runs()
+        ed.worker.stop()

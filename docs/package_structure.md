@@ -255,6 +255,9 @@ aquakin/
 │       ├── index.py                 # results/index.yaml: each table's columns, rows,
 │       │                            #   time range and units (written by a run)
 │       ├── query.py                 # read_results: a slice of one table, or its statistics
+│       ├── saving.py                # what a simulation saves beyond its named streams: each
+│       │                            #   unit's state over time, the influents and outlets
+│       ├── size.py                  # estimate_results: a run's rows, columns and bytes
 │       └── form.py                  # setting a study up and reading its results
 │
 ├── aquakin_ui/                         # flowsheet editor `aquakin-ui` (`ui` extra)
