@@ -1,6 +1,6 @@
 # Study results as files: design proposal (2026-12-01)
 
-Status: **proposal**; D1 decided (CSV, with a per-project style), D2–D6 awaiting the owner (at the end). Builds
+Status: **proposal**; D1 and D2 decided, D3–D6 awaiting the owner (at the end). Builds
 on `.claude/notes/studies-design.md`; nothing here is implemented.
 
 ## The problem
@@ -166,9 +166,11 @@ choice**, setting the field separator and the decimal mark together:
   sets the file size.
 - `create_study` / `update_study` return an **estimated size** (rows × columns
   × bytes per value), and the editor and the MCP show it before a run. Above a
-  threshold the reply warns (D2).
+  200 MB the reply warns (owner's decision, D2); the run is not refused.
 - A `save:` setting on `simulate` chooses `states: all | none | [units]` and
-  `streams:`; the default is D2.
+  `streams:`. By default (owner's decision, D2) a dynamic run saves **every
+  unit's state** and the plant's inlets and outlets, as well as the streams
+  named; `states: none` restores today's behaviour.
 
 ## Indices and compliance (separate design)
 
@@ -183,7 +185,7 @@ written next, and plugs into this layout without changing it.
 | | decision | options | recommendation |
 |---|---|---|---|
 | D1 | format of the full state record | (a) CSV per unit, the existing writer: no dependency, opens in a spreadsheet, ~2× Parquet's size; (b) Parquet: 2× smaller, 100× faster to read one column, needs pyarrow (166 MB) as a dependency or an extra (an extra means two formats for one file); (c) `.npz`: no dependency, fast, but Python-only | **Decided: (a)**, with the CSV style above (per project, seeded from the user's preference, read from the index). The format stays behind `result_files`, so a change to (b) later is one module. |
-| D2 | what a dynamic `simulate` saves by default, and the warning threshold | all unit states, or none unless asked | **all unit states**, plus plant inlets and outlets; warn above **200 MB** estimated |
+| D2 | what a dynamic `simulate` saves by default, and the warning threshold | all unit states, or none unless asked | **Decided: all unit states**, plus plant inlets and outlets; warn above **200 MB** estimated |
 | D3 | precision | lossless `repr` (the existing rule, bit-for-bit) or 7 significant digits (half the size) | **lossless**; it is what makes a reloaded state reproduce a run |
 | D4 | every internal stream over time | write all, or named + inlets/outlets and rebuild others from the states | **named + inlets/outlets**; an internal stream is derived from the states, and a rebuild through the plant is offered when the plant still builds |
 | D5 | `study_results` stops returning series | editor and MCP fetch them on demand | **yes**: the editor gains a fetch; this is an interface change to the worker protocol |
