@@ -177,6 +177,10 @@ class ParameterSpec(BaseModel):
     transform: str = "none"
     prior: PriorSpec | None = None
     temperature: TemperatureCorrectionSpec | None = None
+    # The literature source of ``value``, as free text (a citation, ideally one
+    # of the model's ``references``). Empty falls back to the file's
+    # ``parameters_reference``. Advisory: nothing at run time reads it.
+    reference: str = ""
 
     @model_validator(mode="after")
     def _bounds_bracket_value(self) -> ParameterSpec:
@@ -749,6 +753,9 @@ class ModelSpec(BaseModel):
     species: list[SpeciesSpec] = Field(min_length=1)
     conditions: list[ConditionSpec] = Field(default_factory=list)
     parameters: dict[str, ParameterSpec] = Field(default_factory=dict)
+    # The source of every parameter declared in the same file (model-level and
+    # reaction-local) that gives no ``reference`` of its own.
+    parameters_reference: str = ""
     expressions: dict[str, str] = Field(default_factory=dict)
     # Default conserved quantities (e.g. ``[COD, N, P]``) used to solve any
     # ``auto`` stoichiometric coefficient in a reaction that does not declare its

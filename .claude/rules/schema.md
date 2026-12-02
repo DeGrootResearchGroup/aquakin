@@ -63,6 +63,12 @@ shipped model is: `docs/model_catalog.md`.
 
 ## Parameters and priors
 
+- **Give every parameter value a literature source**: its own `reference:`, or
+  the file's `parameters_reference:` when one source supplies most values, so a
+  number can be checked against where it came from when the model is reviewed.
+  `tests/unit/test_parameter_sources.py` holds each shipped and example model to
+  its recorded count of unsourced parameters; lower an entry when you add
+  sources, never raise one.
 - **`bounds` are the hard feasibility fence; a `prior` is the plausible-
   uncertainty belief.** Keep both: priors are far tighter than the ±decade
   bounds, and a global-sensitivity screen or Bayesian calibration must sample
