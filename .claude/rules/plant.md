@@ -81,9 +81,6 @@ optional hooks); these are the invariants around it.
 - **The bound modules import nothing from `plant.py`** (it imports them): a
   helper both need lives in the lower module and `plant.py` imports it; a name
   that is an import path of `aquakin.plant.plant` stays re-exported from it.
-- Calibration, identifiability and measured channels: `plant-analysis.md`. The
-  coloured Jacobian, the caches and recycle resolution: `plant-solve.md`. The
-  unit audit and the mass balance: `plant-audits.md`.
 
 ### Wiring, topology and errors
 
@@ -100,13 +97,11 @@ optional hooks); these are the invariants around it.
   replaced, so existing handlers keep working; detect the no-digester case by
   catching `NoDigesterError`, not `ValueError`.
 - **Add order is free; recycles are detected, not declared.**
-  `Plant._finalize_topology` (run at every solve) topologically sorts the
-  connections into `_unit_order` and cuts the back-edges as recycles,
-  deterministically (insertion-order tie-break), so the state and parameter
-  layouts are stable and a plant added in a valid order keeps that order and
-  recycle set exactly. `_insertion_order` (the raw add order) fixes the
-  parameter-block order; do not confuse it with `_unit_order`. How the recycles
-  are then resolved is in `plant-solve.md`.
+  `Plant._finalize_topology` (every solve) sorts the connections into
+  `_unit_order` and cuts the back-edges as recycles, with an insertion-order
+  tie-break so the layouts are deterministic. `_insertion_order` (the raw add
+  order) fixes the model-block order, the settled `_unit_order` the unit blocks
+  (`solve_cache.settle_structure`, before any layout read); do not confuse the two.
 - `plant.check()` is the pre-solve wiring check: an unfed input port is an
   error, an unconsumed output is information (a terminal stream legitimately
   leaves the plant).
@@ -132,8 +127,7 @@ optional hooks); these are the invariants around it.
   `dgsm` and `sobol_indices` jit the user's function. No `float()`, `np.asarray` or Python `if` on a
   `jnp`-built value in the solve path (`initial_state`, a `TemperatureModel`'s
   methods); Python scalars only for static layout data.
-- `plant.set_temperature` changes baked-in conditions, so it invalidates
-  `_solve_cache`; it leaves the heated digester alone (see *Kinetic units*).
+- `plant.set_temperature` changes baked-in conditions, so it invalidates `_solve_cache`.
 - **Seed a plant through `plant.initial_state(overrides=...)` or the shipped
   `bsm1_warm_start` / `bsm2_warm_start`**, never by indexing the private
   `_state_layout`. BSM2 should always be warm-started: the digester's long
@@ -152,11 +146,9 @@ optional hooks); these are the invariants around it.
   start, sizing, evaluation); do not write another.
 - **Streams are recomputed from saved states, never stored in the solution.**
   `plant.stream`, `plant.outputs_at`, `plant.derivative` and the RHS all go
-  through the one `_resolve_streams`, so a reconstruction matches the integrated
-  wiring exactly. The full output sweep is reconstructed once, vectorized over
-  the saved times, and cached on the solution (`Plant._cached_streams`), so
-  reading several streams costs one reconstruction, not a per-stream or
-  per-time loop.
+  through the one `_resolve_streams`. The sweep is vectorized over the saved
+  times and cached on the solution (`Plant._cached_streams`); do not add a
+  per-stream or per-time loop.
 - **Builders register engineering names for their streams**
   (`plant.register_stream`), and `effluent` must follow the builder's
   option-dependent `effluent_endpoint`. A derived output that is not a material
@@ -182,12 +174,10 @@ them); the topic rules above cover IFAS / MBBR and the settlers. Deliberate:
 call `aquakin.core.lexer.tokenize`; do not write another tokenizer (`core.md`, not auto-loaded).
 A language that compiles to a callable subclasses `time_expr.ClosureParser` (the control law does).
 
-**The signal bus (`plant/signal_bus.py`).** Producers run in `order_signal_producers` order (each
-after the producers whose `signal_names` it lists in `required_signals`; a cycle is a build error)
-and get the bus so far as `signal_outputs(..., signals)`. A unit whose reads need the published
-names to be checked implements `SignalCheckedUnit`; a unit that reads a user-named signal takes
-the name as a setting (`Aeration(kla_signal=)`, `DosingUnit(flow_signal=)`) and lists it in
-`required_signals`.
+**The signal bus (`plant/signal_bus.py`).** Producers run in `order_signal_producers` order
+(after the producers they list in `required_signals`; a cycle is a build error). A unit that reads
+a user-named signal takes the name as a setting (`Aeration(kla_signal=)`) and lists it in
+`required_signals`; one whose reads must be checked implements `SignalCheckedUnit`.
 
 **Operating settings are plant parameters `"<unit>.<setting>"`** (`FlowParameterized.parameter_settings`,
 or extend `_setpoint_values`). Read one with `self._setting(name, params, t)` in every path and report
@@ -198,23 +188,22 @@ parameter and disables the cached recycle maps (`plant-solve.md`).
 **Units in the help.** A setting's numpydoc entry names its unit in parentheses, per day on the
 plant's clock (`Fixed dose flow (m³/d).`), shown in the editor; one entry per setting.
 
-**Kinetic units share one reaction term (`plant/kinetic.py`).** Every unit that
-evaluates a model in its `rhs` inherits `KineticUnit` and builds its reaction
-term with `_reaction` (the model's `dCdt`, so the clip and positivity limiter
-apply, scaled to the plant clock) and its conditions with `_init_conditions` /
-`_operating_conditions`. **A unit's `rhs` passes `_reaction_conditions(inputs,
-signals)` to `_reaction`** (the operating conditions by default; the heated
-digester and the SBR override it to their static ones), so the mass balance can
-ask for the same conditions. Never write `stoich.T @ rates` in a unit or in
-`balance.py`: `_reaction_terms_at` calls the unit's public `reaction_term`
-(`_reaction` at `_reaction_conditions`), fed by `Plant._unit_inputs_and_signals`
-(the RHS's own assembly), so the balance integrates what the unit integrated.
-A unit needing extra parameter handling overrides `_reaction` (the digester
-slaves `V_liq`). A unit whose temperature an operator sets inherits
-`AdjustableTemperatureUnit`; the heated digester does not, so
-`Plant.set_temperature` leaves it alone. Deliberate exceptions, stated in the
-unit: the SBR runs at its static `T`, and IFAS evaluates its reaction per
-compartment inside the biofilm RHS (which also calls `model.dCdt`).
+**Kinetic units share one reaction term (`plant/kinetic.py`).**
+
+- **Every unit that evaluates a model in its `rhs` inherits `KineticUnit`** and
+  gets its reaction term from `_reaction` (the model's `dCdt`, so the clip and
+  positivity limiter apply, scaled to the plant clock). Never write
+  `stoich.T @ rates` in a unit or in `balance.py`.
+- **`rhs` passes `_reaction_conditions(inputs, signals)` to `_reaction`**, and
+  `balance._reaction_terms_at` calls the public `reaction_term` (the same pair),
+  fed by `Plant._unit_inputs_and_signals`, so the balance integrates what the
+  unit integrated. Override `_reaction_conditions` for static conditions (the
+  heated digester, the SBR at its static `T`) and `_reaction` for extra
+  parameter handling (the digester slaves `V_liq`).
+- **A unit whose temperature an operator sets inherits
+  `AdjustableTemperatureUnit`**; the heated digester does not, so
+  `Plant.set_temperature` leaves it alone. IFAS evaluates per compartment inside
+  the biofilm RHS, which also calls `model.dCdt`.
 
 **Sizes are checked at construction**: `_constants.check_positive` first in `__post_init__`
 (a zero, negative or infinite volume makes a steady state never end).
@@ -225,26 +214,20 @@ oxygen only; `required_signals` must de-duplicate. **`rhs` and `mass_balance` bo
 
 - **Read a tank's aeration through the `AerationUnit` readers** (`oxygen_kla`, `kla_vector`,
   `saturation_vector`, `stripped_gases`), never by a species name (`SO` vs `SO2`).
-- **The stored and reported kLa is the clean-water kLa** (fixed `kla`, or signal
-  times gain, via `cstr.clean_water_kla`); only `cstr.delivered_kla` applies
-  `alpha` and `kla_theta`, in every mode. Never fold `alpha` into `kla_shape` or
-  a gain. Blower / air-flow / mixing read clean-water kLa; BSM `AE`, delivered.
+- **The stored and reported kLa is the clean-water kLa** (`cstr.clean_water_kla`);
+  only `cstr.delivered_kla` applies `alpha` and `kla_theta`. Never fold `alpha`
+  into `kla_shape` or a gain. Blower / air-flow / mixing read clean-water; BSM `AE`, delivered.
 - **An open-loop `kla` is the parameter `"<tank>.kla"`** (`_kla(params)`): pass `params` to the kLa readers.
 - In a closed-loop plant whose only effluent is a sensed tank, the DO sensor tap
   consumes `tank.out`: pass it to `plant.mass_balance` as `effluent_ports`.
 
-**Builders on other models.** `build_bsm1(model, aeration=, settling_species=,
-tss_species=)` and `build_a2o` take clarifier solids from `_constants.solids_species`
-(never a fixed list), which must return the ASM1 constants unchanged for a model whose
-particulates are exactly the ASM1 settling species (so ASM1 stays bit-identical).
-The BSM1 metrics
-(`derived_TSS`, `evaluate_bsm1`'s EQI) still use the ASM1 species only.
+**Builders on other models.** `build_bsm1` and `build_a2o` take clarifier solids from
+`_constants.solids_species` (never a fixed list), which must return the ASM1 constants
+unchanged for ASM1's particulates, so ASM1 stays bit-identical. The BSM1 metrics
+(`derived_TSS`, `evaluate_bsm1`'s EQI) use the ASM1 species only.
 
-**Shared numeric constants (`plant/_constants.py`).** Use `EPS_Q` for every
-flow-, volume- or mass-weighted division guard and `SECONDS_PER_DAY` /
-`HOURS_PER_DAY` / `MINUTES_PER_DAY` for time conversions, never an inline
-literal, so each magnitude is defined once. Do **not** fold a physically
-meaningful floor into `EPS_Q` (a minimum settler depth in `settling.py`, the
-minimum flow and `log` floor in `PrimaryClarifier._removal_fraction`, a
-linearization-probe floor in `ifas` / `takacs`): each is a modelling choice
-with its own magnitude.
+**Shared numeric constants (`plant/_constants.py`).** Use `EPS_Q` for every weighted
+division guard and `SECONDS_PER_DAY` / `HOURS_PER_DAY` / `MINUTES_PER_DAY` for time
+conversions, never an inline literal. Do **not** fold a physically meaningful floor
+into `EPS_Q` (the minimum settler depth, `PrimaryClarifier._removal_fraction`'s flow
+and `log` floors, the `ifas` / `takacs` probe floors): each is a modelling choice.
