@@ -462,7 +462,10 @@ more of it for the same oxygen.
 An open-loop tank's `kla` is also a plant parameter, `"<tank>.kla"` (`"tank3.kla"`
 in BSM1 and BSM2), whose default is the value given to `Aeration`. Sensitivities,
 calibration and design treat it like any kinetic parameter or pump flow. A kLa
-set by a DO controller or by `kla_signal` is not a parameter.
+set by a DO controller or by `kla_signal` is not a parameter; the DO setpoint
+is, as the controller's `"<tank>_aeration.setpoint"` (the other operating
+parameters are listed under
+[Plant sensitivity](sensitivity_and_calibration.md#plant-sensitivity)).
 
 `AerationSystem` adds the diffusers and blower behind it (submergence depth,
 standard oxygen-transfer efficiency SOTE, fouling, blower efficiency) and turns

@@ -1,7 +1,11 @@
-"""Differentiable flow setpoints (RAS / recycle / wastage pumps, clarifier splits).
+"""Unit operating settings as plant parameters (pump flows, splits, kLa, doses, setpoints).
 
-A flow setpoint -- a recycle or wastage pump flow, a clarifier underflow, a
-primary-sludge fraction -- is consumed in **two** plant code paths: the recycle
+A unit's operating setting -- a recycle or wastage pump flow, a clarifier
+underflow, a primary-sludge fraction, an aeration kLa, a dose, a controller
+setpoint -- is a plant parameter ``"<unit>.<setting>"``: a unit lists them in
+:attr:`FlowParameterized.parameter_settings` and reads each with
+:meth:`FlowParameterized._setting`. A flow setpoint is consumed in **two** plant
+code paths: the recycle
 flow-model resolution (:meth:`Plant._resolve_flows` -> ``unit.flow_outputs``)
 and the material-stream sweep (:meth:`Plant._sweep_outputs` ->
 ``unit.compute_outputs``). Reading a raw ``float`` in each place duplicates the
@@ -165,7 +169,7 @@ def build_setpoints(
     values: Mapping[str, float | str],
     *,
     owner: str,
-    value_range=FLOW_RANGE,
+    value_range: tuple[float, float] = FLOW_RANGE,
     ranges: Mapping[str, tuple[float, float]] | None = None,
 ) -> dict[str, Setpoint]:
     """A unit's setpoints from their values, in order.

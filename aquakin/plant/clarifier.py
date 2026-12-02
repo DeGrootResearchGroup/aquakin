@@ -68,7 +68,8 @@ class IdealClarifier(StatelessUnit, FlowParameterized):
     capture_efficiency : float
         Fraction of inflowing particulate mass directed to the underflow.
         Default 0.998 (typical BSM1 clarifier; corresponds to ~99.8% of
-        biomass returned via RAS).
+        biomass returned via RAS). The plant parameter
+        ``"<unit>.capture_efficiency"``, as is the controlled flow.
     particulate_species : list[str]
         Species names treated as particulates. Default is the ASM1 set.
     input_port : str
@@ -86,7 +87,7 @@ class IdealClarifier(StatelessUnit, FlowParameterized):
     overflow_port: str = "overflow"
     underflow_port: str = "underflow"
 
-    parameter_settings = ("overflow_Q", "underflow_Q")
+    parameter_settings = ("overflow_Q", "underflow_Q", "capture_efficiency")
 
     # state_size / initial_state / rhs come from StatelessUnit.
 
@@ -144,7 +145,7 @@ class IdealClarifier(StatelessUnit, FlowParameterized):
         C_under, C_over = split_by_capture(
             s_in.C,
             self._particulate_mask,
-            jnp.asarray(self.capture_efficiency),
+            self._setting("capture_efficiency", params),
             Q_in,
             Q_under,
             Q_over,

@@ -85,7 +85,7 @@ RECORDED: dict[str, int] = {
     "aquakin/plant/catalog.py": 5,
     "aquakin/plant/cstr.py": 3,
     "aquakin/plant/design.py": 2,
-    "aquakin/plant/disinfection.py": 10,
+    "aquakin/plant/disinfection.py": 9,
     "aquakin/plant/ifas.py": 3,
     "aquakin/plant/influent.py": 3,
     "aquakin/plant/kinetic.py": 1,
