@@ -278,12 +278,11 @@ class FlowParameterized:
         return cached[1]
 
     def _setting(self, name: str, params_unit, t=None):
-        """The live value of setting ``name``.
+        """The live value of setting ``name``, one of :meth:`_setpoint_values`.
 
         The plant parameter when the setting is one (from the unit's slice of
-        ``params_unit``, or its own value when that holds no parameter block), the
-        expression's value at ``t`` when it is an expression of time, and the
-        attribute itself otherwise (``None`` for a mode the unit is not in).
+        ``params_unit``, or its own value when that holds no parameter block),
+        and the expression's value at ``t`` when it is an expression of time.
 
         Parameters
         ----------
@@ -296,13 +295,10 @@ class FlowParameterized:
 
         Returns
         -------
-        jnp.ndarray or None
-            A scalar, or ``None`` for a setting that does not apply.
+        jnp.ndarray
+            A scalar.
         """
-        setpoint = self._flow_setpoints().get(name)
-        if setpoint is None:
-            return getattr(self, name)
-        return setpoint.resolve(self._flow_params(params_unit), t)
+        return self._flow_setpoints()[name].resolve(self._flow_params(params_unit), t)
 
     def _parameter_setpoints(self) -> dict[str, FlowSetpoint]:
         """The setpoints that are parameters (the numbers), in slot order."""

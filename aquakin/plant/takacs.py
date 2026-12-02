@@ -810,15 +810,12 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         """Evaluate a setpoint: a time schedule, a differentiable parameter, an
         expression of time, or a constant. A scheduled setpoint (``.at(t)``)
         takes precedence; otherwise the controlled flow is read through its
-        setpoint (so a constant is differentiable), falling back to the raw
-        value."""
+        setpoint (so a constant is differentiable)."""
         if q is None:
             return None
         if hasattr(q, "at"):
             return q.at(t)
-        if name in self._flow_setpoints():
-            return self._setting(name, params, t)
-        return q
+        return self._setting(name, params, t)
 
     def _split_flows(self, Q_in: jnp.ndarray, clamp: bool, t, params):
         return split_controlled_flows(
