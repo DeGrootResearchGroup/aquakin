@@ -169,12 +169,15 @@ def test_no_fouling_by_default(asm1):
 
 def test_fouling_coefficients_are_named_plant_parameters(fouling_plant):
     """The fouling rate and relaxation are plant parameters right after the
-    tank's kLa (then the unit's other operating parameters), seeded by the
-    values the unit was built with."""
+    tank's aeration parameters (then the unit's other operating parameters),
+    seeded by the values the unit was built with."""
     _, p = fouling_plant
     names = p.parameter_names()
-    assert names[-6:] == [
+    assert names[-9:] == [
         "mbr.kla",
+        "mbr.alpha",
+        "mbr.beta",
+        "mbr.do_sat",
         "mbr.fouling_rate",
         "mbr.fouling_relax",
         "mbr.waste_flow",
