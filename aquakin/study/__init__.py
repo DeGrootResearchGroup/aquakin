@@ -30,6 +30,7 @@ from aquakin.study.form import (
     study_results,
     update_study,
 )
+from aquakin.study.query import read_results
 from aquakin.study.running import cancel_study
 from aquakin.study.study import (
     StudyError,
@@ -56,6 +57,7 @@ __all__ = [
     "plant_choices",
     "read_matrix",
     "read_named_values",
+    "read_results",
     "read_study",
     "read_table",
     "read_trajectory",

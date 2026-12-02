@@ -1,0 +1,251 @@
+"""A study's results index: what each result table holds, for a reader to ask
+for a slice of it rather than read it whole.
+
+The run writes ``results/index.yaml`` beside its result files (its digest is in
+``run.yaml`` with theirs); a study run by an earlier aquakin has none, and its
+index is built from its files when it is read. Either way the same
+:func:`build_index` describes the files, so the two cannot disagree.
+
+Each CSV table is described by its ``layout`` (``trajectory``: a ``t`` column
+and named series; ``table``: named columns, such as the posterior's draws;
+``matrix``: named rows and columns), its ``columns``, its ``rows``, and for a
+trajectory its ``t`` range; a table keyed by stream (or experiment) has its
+columns grouped as ``groups: {stream: [channels]}`` and their ``units`` where
+the plant still builds. The observations a calibration was fitted to are the
+table ``data``, read from the study's own data table.
+"""
+
+from __future__ import annotations
+
+import csv
+import math
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+import yaml
+
+from aquakin.study.common import DRAWS_FILE, RESULTS
+from aquakin.utils.result_files import read_trajectory, trajectory_header, write_yaml
+
+#: The index of a study's results, inside ``results/``. Its name is part of
+#: the stored format.
+INDEX_FILE = "index.yaml"
+
+#: The table of a calibration's observations (not a result file: read from the
+#: study's data table).
+DATA_TABLE = "data"
+
+
+@dataclass
+class IndexInputs:
+    """What the index needs to know about a study beyond its files.
+
+    Attributes
+    ----------
+    kind : str
+        The study's kind.
+    groups : list of str
+        The streams (or a reactor study's experiments) the series columns are
+        named after, ``"<group>.<channel>"``.
+    flowsheet : pathlib.Path or None
+        The flowsheet the units are read from (``None``: no units).
+    time_unit : str or None
+        The unit of the series' times, when the study sets one (otherwise the
+        plant's clock).
+    observations : callable or None
+        Returns the calibration's observations ``(t, {column: values})``, or
+        ``None`` when there are none.
+    """
+
+    kind: str
+    groups: list[str] = field(default_factory=list)
+    flowsheet: Path | None = None
+    time_unit: str | None = None
+    observations: Callable[[], tuple[np.ndarray, dict] | None] | None = None
+
+
+def build_index(out: Path, inputs: IndexInputs) -> dict:
+    """Describe the result files in ``out``.
+
+    Parameters
+    ----------
+    out : pathlib.Path
+        The results folder.
+    inputs : IndexInputs
+        What the files do not say themselves.
+
+    Returns
+    -------
+    dict
+        ``{"kind", "time_unit", "tables": {name: entry}, "files": [...]}``.
+    """
+    units, clock = stream_units(inputs.flowsheet, inputs.groups)
+    tables: dict = {}
+    files = sorted(p.name for p in out.iterdir() if p.name != INDEX_FILE)
+    for name in files:
+        if name.endswith(".csv"):
+            tables[Path(name).stem] = _describe(out / name, inputs.groups, units)
+    if inputs.observations is not None:
+        observed = inputs.observations()
+        if observed is not None:
+            t, columns = observed
+            tables[DATA_TABLE] = {
+                "layout": "trajectory",
+                **_series(t, list(columns), inputs.groups, units),
+            }
+    return {
+        "kind": inputs.kind,
+        "time_unit": inputs.time_unit or clock,
+        "tables": tables,
+        "files": files,
+    }
+
+
+def write_index(out: Path, inputs: IndexInputs) -> Path:
+    """Write :func:`build_index`'s description of ``out`` as ``out/index.yaml``."""
+    return write_yaml(out / INDEX_FILE, build_index(out, inputs))
+
+
+def read_index(folder: Path, inputs: Callable[[], IndexInputs]) -> dict:
+    """A study's results index: its ``index.yaml``, or one built from its files
+    (a study run before aquakin wrote one).
+
+    Parameters
+    ----------
+    folder : pathlib.Path
+        The study folder.
+    inputs : callable
+        Gives the :class:`IndexInputs`, called only when there is no file.
+    """
+    file = folder / RESULTS / INDEX_FILE
+    if file.is_file():
+        return yaml.safe_load(file.read_text())
+    return build_index(folder / RESULTS, inputs())
+
+
+def _describe(path: Path, groups: list[str], units: dict) -> dict:
+    """One CSV result file's entry."""
+    with open(path, newline="") as handle:
+        header = next(csv.reader(handle), [])
+    if header and header[0] == "t":
+        t, _ = read_trajectory(path, [])
+        entry = {"layout": "trajectory", **_series(t, trajectory_header(path)[1:], groups, units)}
+    elif header and header[0] == "":
+        entry = {"layout": "matrix", "columns": header[1:], "rows": _count_rows(path)}
+    else:
+        entry = {"layout": "table", "columns": header, "rows": _count_rows(path)}
+        if path.name == DRAWS_FILE:
+            entry["axis"] = "draw"
+    return {"file": path.name, **entry}
+
+
+def _series(t, columns: list[str], groups: list[str], units: dict) -> dict:
+    """A trajectory's columns, rows and time range, its columns grouped by
+    stream when they are named after one, with their units."""
+    t = np.asarray(t, dtype=float)
+    entry: dict = {
+        "columns": columns,
+        "rows": int(t.size),
+        "t": [finite(t[0]), finite(t[-1])] if t.size else None,
+    }
+    if groups:
+        grouped = by_group(dict.fromkeys(columns), groups)
+        entry["groups"] = {g: list(channels) for g, channels in grouped.items()}
+        known = {
+            g: {c: units[g][c] for c in channels if c in units.get(g, {})}
+            for g, channels in grouped.items()
+        }
+        if any(known.values()):
+            entry["units"] = {g: u for g, u in known.items() if u}
+    return entry
+
+
+def _count_rows(path: Path) -> int:
+    with open(path, newline="") as handle:
+        return max(sum(1 for _ in handle) - 1, 0)
+
+
+def finite(value):
+    """``value`` as plain floats, ``None`` where one is not finite (lists and
+    mappings element by element)."""
+    if isinstance(value, dict):
+        return {k: finite(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [finite(v) for v in value]
+    value = float(value)
+    return value if math.isfinite(value) else None
+
+
+def by_group(columns: dict, groups: list[str]) -> dict:
+    """``{"<group>.<channel>": values}`` as ``{group: {channel: values}}`` (a
+    stream name may hold a dot, so the longest group that prefixes a column wins)."""
+    out: dict = {}
+    longest = sorted(groups, key=len, reverse=True)
+    for column, values in columns.items():
+        group = next((g for g in longest if column.startswith(g + ".")), None)
+        if group is None:
+            group, _, channel = column.rpartition(".")
+        else:
+            channel = column[len(group) + 1 :]
+        out.setdefault(group, {})[channel] = values
+    return out
+
+
+def model_of(plant, stream: str):
+    """The kinetic model of the unit a stream leaves."""
+    unit = plant.named_streams.get(stream, stream).split(".", 1)[0]
+    return plant.units[unit].model
+
+
+def stream_units(flowsheet: Path | None, streams: list[str]) -> tuple[dict, str | None]:
+    """Each stream's units by channel, and the plant's clock; empty when there is
+    no flowsheet or it no longer builds (the results are shown without units then)."""
+    if flowsheet is None:
+        return {}, None
+    from aquakin.plant import Plant
+
+    try:
+        plant = Plant.from_spec(flowsheet)
+        clock = plant.time_unit
+        units = {}
+        for stream in streams:
+            model = model_of(plant, stream)
+            species = {sp: model.units_of(sp) for sp in model.species}
+            units[stream] = {
+                "Q": f"m³/{clock}" if clock else "",
+                "T": "°C",
+                **measure_units(species.values()),
+                **species,
+            }
+        return units, clock
+    except (ValueError, KeyError, OSError, yaml.YAMLError):
+        # Units are a courtesy: the results are shown without them when the
+        # flowsheet no longer builds (an edited spec, a missing model or table).
+        return {}, None
+
+
+def measure_units(species_units) -> dict:
+    """The units of the measurement keywords, read off the species' own: COD in
+    the unit of the COD species, the nitrogen and phosphorus measures in those of
+    the N and P species, TSS in the COD species' mass per volume."""
+    units = list(species_units)
+
+    def first(tag: str) -> str:
+        return next((u for u in units if tag in u), "")
+
+    cod, n, p = first("COD"), first("_N/"), first("_P/")
+    out = {"COD": cod, "TKN": n, "NOx": n, "TN": n, "TP": p}
+    if cod:
+        out["TSS"] = cod.replace("_COD", "")
+    return {k: v for k, v in out.items() if v}
+
+
+def plant_observations(data: Path | None, names: list[str]):
+    """The measured channels ``names`` of a flowsheet study's data table, as
+    ``(t, {column: values})``, or ``None`` when it has no table."""
+    if data is None or not data.is_file():
+        return None
+    header = trajectory_header(data)
+    return read_trajectory(data, [n for n in header[1:] if n in names])

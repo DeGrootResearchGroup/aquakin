@@ -27,6 +27,7 @@ from aquakin.study import (
     freeze_study,
     read_matrix,
     read_named_values,
+    read_results,
     read_table,
     read_trajectory,
     run_study,
@@ -81,6 +82,42 @@ def test_a_dynamic_simulation_saves_named_results(project):
     assert final["tank"]["SNH"] == pytest.approx(streams["effluent.SNH"][-1])
     params = read_named_values(folder / "results" / "parameters.yaml")
     assert "asm1_local.muH" in params
+
+
+def test_a_run_writes_its_results_index_and_records_its_digest(project):
+    """The run's ``index.yaml`` describes the files it wrote (the same as one
+    built from them), carries the streams' units, and is checked for edits like
+    every result file."""
+    import hashlib
+
+    from aquakin.study import read_results
+    from aquakin.study.index import build_index
+    from aquakin.study.study import _index_inputs, load_study
+
+    folder = _study(project, "indexed", DYNAMIC)
+    run_study(folder)
+    out = folder / "results"
+    index = yaml.safe_load((out / "index.yaml").read_text())
+    assert index == build_index(out, _index_inputs(folder, load_study(folder)))
+    assert index["kind"] == "simulate" and index["time_unit"] == "d"
+    assert index["files"] == ["final_state.yaml", "measured.csv", "parameters.yaml", "streams.csv"]
+    measured = index["tables"]["measured"]
+    assert measured == {
+        "file": "measured.csv",
+        "layout": "trajectory",
+        "columns": ["effluent.TN", "effluent.Q"],
+        "rows": 6,
+        "t": [0.0, 0.5],
+        "groups": {"effluent": ["TN", "Q"]},
+        "units": {"effluent": {"TN": "g_N/m³", "Q": "m³/d"}},
+    }
+    run = yaml.safe_load((folder / "run.yaml").read_text())
+    digest = hashlib.sha256((out / "index.yaml").read_bytes()).hexdigest()
+    assert run["results"]["results/index.yaml"] == digest
+    assert read_results(folder) == index  # read from the file
+    (out / "index.yaml").write_text(yaml.safe_dump({**index, "kind": "fisher"}))
+    status = check_study(folder)
+    assert status.state == "damaged" and "results/index.yaml has been edited" in status.reasons
 
 
 def test_a_steady_state_simulation_from_a_named_state(project):
@@ -1013,9 +1050,12 @@ def test_a_reactor_calibration_study_recovers_its_parameters(fitted_reactor):
 
     shown = study_results(folder)
     assert shown["summary"]["fitted"] == fit["fitted"]
-    assert shown["fitted"]["values"]["run2"]["B"] == list(fitted["run2.B"])
+    assert shown["index"]["tables"]["fitted"]["groups"] == {"run1": ["A", "B"], "run2": ["A", "B"]}
+    assert read_results(folder, "fitted", columns="run2.B")["columns"]["run2.B"] == list(
+        fitted["run2.B"]
+    )
     _, data = read_trajectory(folder / "run2.csv")
-    assert shown["data"]["values"]["run2"]["B"] == list(data["B"])
+    assert read_results(folder, "data", columns="run2.B")["columns"]["run2.B"] == list(data["B"])
 
     with pytest.raises(StudyError, match="already has results"):
         run_study(folder)
@@ -1056,11 +1096,9 @@ def test_a_reactor_study_goes_stale_naming_what_changed(fitted_reactor, tmp_path
     # The results still show, beside the data that is left.
     from aquakin.study import study_results
 
-    shown = study_results(folder)
-    assert set(shown["data"]["values"]) == {"run1"} and set(shown["fitted"]["values"]) == {
-        "run1",
-        "run2",
-    }
+    tables = study_results(folder)["index"]["tables"]
+    assert set(tables["fitted"]["groups"]) == {"run1", "run2"}
+    assert set(read_results(folder, "data")["columns"]) == {"run1.A", "run1.B"}
 
 
 def test_a_frozen_reactor_study_runs_from_its_snapshot(fitted_reactor, tmp_path):
@@ -1452,7 +1490,7 @@ def test_a_designed_experiment_pastes_into_a_fisher_study(designed_decay, tmp_pa
         design["std"]["A_to_B.k"]["optimum"], rel=1e-8
     )
     results = study_results(folder)
-    assert results["kind"] == "design" and results["files"] == ["design.yaml"]
+    assert results["kind"] == "design" and results["files"] == ["design.yaml", "index.yaml"]
     assert results["summary"]["experiments"] == design["experiments"]
 
 
@@ -1513,7 +1551,7 @@ def test_posterior_results_read_back_for_the_editor(sampled_reactor):
 
     listed = {s["name"]: s for s in list_studies(project)}
     assert listed["post"]["flowsheet"] is None and listed["post"]["state"] == "fresh"
-    assert results["files"] == ["draws.csv", "posterior.yaml"]
+    assert results["files"] == ["draws.csv", "index.yaml", "posterior.yaml"]
     for name in TRUE:
         histogram = results["histograms"][name]
         assert sum(histogram["counts"]) == 800 and len(histogram["edges"]) == 31
