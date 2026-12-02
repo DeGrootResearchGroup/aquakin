@@ -208,7 +208,7 @@ written next, and plugs into this layout without changing it.
 3. **3a done.** `states/<unit>.csv` (`states: all | none | [units]`) and the
    outlets and influents (`boundaries: true`) by default; `estimate_results`,
    warning above 200 MB (the editor when a run starts, an MCP tool).
-   **3b:** internal streams rebuilt on request from the saved states.
+   **3b done:** internal streams rebuilt on request (`read_results(path, "stream:<name>")`).
 4. `statistics.yaml` (a Fisher study already writes a `summary.yaml`, so the
    name `summary.yaml` is taken).
 5. `PlantSolution.save` / `load_results` through the same writer.

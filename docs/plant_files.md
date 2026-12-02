@@ -281,7 +281,12 @@ draws are read with `read_results(path, table)`, which reads only the columns,
 time window (`t=(start, end)`) and every n-th row asked for, or gives their
 statistics (`stats=True`: minimum, maximum, mean, time-weighted mean,
 percentiles and final value), so a long run is never read whole to look at
-one channel.
+one channel. A stream a simulation in time did not save, the return sludge or
+the flow between two tanks, is rebuilt from the unit states it did save:
+`read_results(path, "stream:ras")` (by its name, or `"unit.port"`) gives its
+flow, temperature and every species at the saved times, exactly as if the run
+had saved it. That needs every unit's state saved, and the study fresh (or
+frozen), so the plant is the one that ran.
 
 ### A study of a batch reactor
 

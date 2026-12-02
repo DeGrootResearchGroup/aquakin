@@ -331,7 +331,10 @@ def query_results(
     path : str
         The study folder.
     table : str
-        A table of the index.
+        A table of the index, or ``"stream:<name>"`` for a stream the run did
+        not save (by its name or ``"unit.port"``), rebuilt from the unit states
+        it did (a simulation in time that saved every unit's state, while the
+        study is fresh).
     columns : list of str, optional
         Column names or patterns, ``"<stream>.<channel>"`` (``"effluent.*"``,
         ``"*.SNH"``). Default: every column.
