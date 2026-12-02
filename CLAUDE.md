@@ -167,9 +167,6 @@ pytest README.md docs -m "not slow" -n 2 --dist loadfile   # the README / user-g
 pytest docs -m slow -n 2 --dist loadfile  # the user-guide pages of whole-plant solves
 ```
 
-A test under `tests/validation/` must carry `@pytest.mark.validation`, or no CI
-job selects it.
-
 **Mutation testing** checks that the tests of the expression languages can fail:
 `pip install -e ".[test,mutation]"`, then `mutmut run` and
 `python scripts/check_mutants.py` (the modules and their tests are in
