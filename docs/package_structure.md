@@ -251,6 +251,9 @@ aquakin/
 │       │                            #   of the flowsheet): inputs, freeze, runners
 │       ├── analysis.py              # what both targets share: fit settings, data
 │       │                            #   reading, the Fisher and profile writers
+│       ├── index.py                 # results/index.yaml: each table's columns, rows,
+│       │                            #   time range and units (written by a run)
+│       ├── query.py                 # read_results: a slice of one table, or its statistics
 │       └── form.py                  # setting a study up and reading its results
 │
 ├── aquakin_ui/                         # flowsheet editor `aquakin-ui` (`ui` extra)

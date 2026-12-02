@@ -14,6 +14,7 @@ from aquakin.study import (
     check_study,
     create_study,
     plant_choices,
+    read_results,
     read_study,
     run_study,
     simulation_study,
@@ -265,6 +266,12 @@ def test_the_results_of_a_steady_simulation_read_with_units(project):
     units = results["units"]["effluent"]
     assert units["Q"] == "m³/d" and units["SNH"] == units["TN"] == "g_N/m³"
     assert units["COD"] == "g_COD/m³" and units["TSS"] == "g/m³"
+    # A temperature on file (kelvin) is given in °C.
+    streams = folder / "results" / "streams.yaml"
+    values = yaml.safe_load(streams.read_text())
+    values["effluent"]["T"] = 288.15
+    streams.write_text(yaml.safe_dump(values))
+    assert study_results(folder)["streams"]["effluent"]["T"] == pytest.approx(15.0)
     (folder / "results" / "measured.yaml").unlink()  # only the streams were saved
     assert "measured" not in study_results(folder)
 
@@ -272,7 +279,7 @@ def test_the_results_of_a_steady_simulation_read_with_units(project):
 def test_a_plant_nothing_leaves_simulates_its_named_streams(tmp_path):
     import aquakin
     from aquakin.plant import CSTRUnit, InfluentSeries, Plant
-    from aquakin.study.form import _measure_units
+    from aquakin.study.index import measure_units
 
     m = aquakin.load_model("asm1")
     p = Plant("loop", time_unit="d")
@@ -288,7 +295,7 @@ def test_a_plant_nothing_leaves_simulates_its_named_streams(tmp_path):
     p.to_spec(tmp_path / "named.yaml")
     assert simulation_study(tmp_path / "named.yaml")["streams"] == ["loop"]
     # Without COD species there is no COD (nor TSS) unit to give.
-    assert _measure_units(["mol/L", "g_N/m3"]) == {"TKN": "g_N/m3", "NOx": "g_N/m3", "TN": "g_N/m3"}
+    assert measure_units(["mol/L", "g_N/m3"]) == {"TKN": "g_N/m3", "NOx": "g_N/m3", "TN": "g_N/m3"}
 
 
 def test_the_results_of_a_run_in_time_read_by_stream(project):
@@ -321,18 +328,34 @@ def test_the_results_of_a_run_in_time_read_by_stream(project):
     )
     results = study_results(folder)
     json.dumps(results, allow_nan=False)
-    assert not results["steady"] and results["t"] == [0.0, 1.0] and results["time_unit"] == "h"
-    overflow = results["streams"]["clarifier.overflow"]
-    assert overflow["Q"] == [1.0, 2.0] and overflow["SNH"] == [3.0, None]
-    assert overflow["T"] == pytest.approx([20.0, 15.0])  # kelvin on file, shown in °C
-    assert results["units"]["clarifier.overflow"]["T"] == "°C"
+    # The reply carries no series: the index says what each table holds.
+    assert not results["steady"] and "streams" not in results and "t" not in results
+    index = results["index"]
+    assert index["time_unit"] == "h"
+    streams = index["tables"]["streams"]
+    assert streams["layout"] == "trajectory" and streams["rows"] == 2 and streams["t"] == [0.0, 1.0]
+    assert streams["groups"] == {"clarifier.overflow": ["Q", "SNH", "T"]}
+    assert streams["units"]["clarifier.overflow"]["T"] == "°C"
+    assert read_results(folder) == index
+    # The series are read by column, non-finite values as None.
+    found = read_results(folder, "streams")
+    json.dumps(found, allow_nan=False)
+    assert found["t"] == [0.0, 1.0] and found["time_unit"] == "h"
+    overflow = found["columns"]
+    assert overflow["clarifier.overflow.Q"] == [1.0, 2.0]
+    assert overflow["clarifier.overflow.SNH"] == [3.0, None]
+    assert overflow["clarifier.overflow.T"] == pytest.approx([20.0, 15.0])  # kelvin on file
+    assert found["units"]["clarifier.overflow.T"] == "°C"
     # A column of a stream the study no longer names is still read by its name.
-    assert results["measured"] == {"effluent": {"TN": [5.0, 6.0]}, "gone": {"Q": [1.0, 1.0]}}
+    assert index["tables"]["measured"]["groups"] == {"effluent": ["TN"], "gone": ["Q"]}
+    measured = read_results(folder, "measured.csv", columns="*.Q")
+    assert measured["columns"] == {"gone.Q": [1.0, 1.0]}
     (out / "measured.csv").unlink()
-    assert "measured" not in study_results(folder)
-    # Another kind gives its files only; a plant that no longer builds, no units.
+    assert "measured" not in study_results(folder)["index"]["tables"]
+    # A plant that no longer builds: no units.
     (project / "flowsheet.yaml").write_text("not a flowsheet")
-    assert study_results(folder)["units"] == {}
+    assert "units" not in study_results(folder)["index"]["tables"]["streams"]
+    assert read_results(folder, "streams")["units"] == {}
     fisher = folder.parent / "fisher"
     fisher.mkdir()
     (fisher / "study.yaml").write_text(
@@ -340,7 +363,19 @@ def test_the_results_of_a_run_in_time_read_by_stream(project):
         "t_obs: [1.0], sigma: 1.0}\n"
     )
     (fisher / "results").mkdir()
-    assert study_results(fisher) == {"kind": "fisher", "files": [], "summary": None, **NOT_RUN}
+    found = study_results(fisher)
+    assert found["index"] == {"kind": "fisher", "time_unit": None, "tables": {}, "files": []}
+    assert _no_index(found) == {
+        "kind": "fisher",
+        "files": [],
+        "summary": None,
+        **NOT_RUN,
+    }
+
+
+def _no_index(reply: dict) -> dict:
+    """A ``study_results`` reply without its index (checked where it matters)."""
+    return {k: v for k, v in reply.items() if k != "index"}
 
 
 def test_the_results_of_each_analysis_read_as_plain_data(project):
@@ -352,7 +387,7 @@ def test_the_results_of_each_analysis_read_as_plain_data(project):
 
     fisher = create_study(project, "f", {"kind": "fisher", **common, "t_obs": [1.0], "sigma": 0.1})
     (fisher / "results").mkdir()
-    assert study_results(fisher) == {"kind": "fisher", "files": [], "summary": None, **NOT_RUN}
+    assert _no_index(study_results(fisher)) == {"kind": "fisher", "files": [], "summary": None, **NOT_RUN}
     write_matrix(fisher / "results" / "fisher.csv", np.array([[4.0]]), ["asm1.muH"])
     (fisher / "results" / "summary.yaml").write_text("values: {asm1.muH: 6.0}\nstd: null\n")
     found = study_results(fisher)
@@ -363,21 +398,34 @@ def test_the_results_of_each_analysis_read_as_plain_data(project):
         project, "c", {"kind": "calibrate", **common, "data": str(data), "sigma": 0.1}
     )
     (fit / "results").mkdir()
-    assert study_results(fit) == {  # no results yet: the data alone
+    found = study_results(fit)  # no results yet: the data alone
+    assert _no_index(found) == {
         "kind": "calibrate",
         "files": [],
         "summary": None,
-        "data": {"t": [0.5, 1.0], "values": {"effluent": {"SNH": [1.0, 1.2]}}},
         **NOT_RUN,
     }
+    assert list(found["index"]["tables"]) == ["data"]
+    observed = read_results(fit, "data")
+    assert observed["t"] == [0.5, 1.0]
+    assert observed["columns"] == {"effluent.SNH": [1.0, 1.2]}  # TN not measured
     write_trajectory(fit / "results" / "fitted.csv", [0.5, 1.0], {"effluent.SNH": [1.05, math.inf]})
     (fit / "results" / "fit.yaml").write_text("fitted: {asm1.muH: 5.9}\nconverged: true\n")
     found = study_results(fit)
-    assert found["fitted"] == {"t": [0.5, 1.0], "values": {"effluent": {"SNH": [1.05, None]}}}
-    assert found["data"]["values"] == {"effluent": {"SNH": [1.0, 1.2]}}  # TN not measured
+    assert "fitted" not in found and "data" not in found
     assert found["summary"]["converged"] is True
+    fitted = read_results(fit, "fitted")
+    assert fitted["t"] == [0.5, 1.0] and fitted["columns"] == {"effluent.SNH": [1.05, None]}
+    assert read_results(fit, "data")["columns"] == {"effluent.SNH": [1.0, 1.2]}
+    from aquakin.study.index import write_index
+    from aquakin.study.study import _index_inputs, load_study
+
+    write_index(fit / "results", _index_inputs(fit, load_study(fit)))  # as a run writes it
     (fit / "obs.csv").unlink()  # the data gone: the fit alone
-    assert "data" not in study_results(fit)
+    with pytest.raises(StudyError, match="study c no longer has its data table"):
+        read_results(fit, "data")
+    (fit / "results" / "index.yaml").unlink()
+    assert "data" not in study_results(fit)["index"]["tables"]
 
     prof = create_study(
         project,
@@ -386,7 +434,7 @@ def test_the_results_of_each_analysis_read_as_plain_data(project):
          "grid": [5.0, 6.0]},
     )  # fmt: skip
     (prof / "results").mkdir()
-    assert study_results(prof) == {"kind": "profile", "files": [], "summary": None, **NOT_RUN}
+    assert _no_index(study_results(prof)) == {"kind": "profile", "files": [], "summary": None, **NOT_RUN}
     write_table(
         prof / "results" / "profile.csv", {"asm1.muH": [5.0, 6.0], "delta_loss": [2.0, 0.0]}
     )
@@ -401,10 +449,21 @@ def test_the_results_of_each_analysis_read_as_plain_data(project):
          "candidates": [{"name": "a", "observables": common["observables"], "sigma": 0.1}]},
     )  # fmt: skip
     (rank / "results").mkdir()
-    assert study_results(rank) == {"kind": "rank", "files": [], "criterion": "A", **NOT_RUN}
-    write_table(rank / "results" / "ranking.csv", {"rank": [1], "candidate": ["a"], "A": [0.5]})
+    assert _no_index(study_results(rank)) == {"kind": "rank", "files": [], "criterion": "A", **NOT_RUN}
+    write_table(
+        rank / "results" / "ranking.csv",
+        {"rank": [1, 2], "candidate": ["a", "b"], "A": [0.5, None]},
+    )
     found = study_results(rank)
-    assert found["criterion"] == "A" and found["table"]["candidate"] == ["a"]
+    assert found["criterion"] == "A" and found["table"]["candidate"] == ["a", "b"]
+    # A table named by no stream: its columns as they are, text and empty cells kept.
+    entry = found["index"]["tables"]["ranking"]
+    assert entry["columns"] == ["rank", "candidate", "A"] and "groups" not in entry
+    table = read_results(rank, "ranking")
+    assert table["columns"] == {"rank": [1.0, 2.0], "candidate": ["a", "b"], "A": [0.5, None]}
+    stats = read_results(rank, "ranking", columns=["candidate", "A"], stats=True)["stats"]
+    assert stats["candidate"] == dict.fromkeys(["min", "max", "mean", "p05", "p50", "p95", "final"])
+    assert stats["A"]["mean"] == 0.5 and stats["A"]["final"] == 0.5
 
 
 def test_a_reactor_study_is_created_with_its_data_and_model_where_a_run_reads_them(
@@ -483,3 +542,114 @@ def test_a_reactor_model_on_another_drive_is_kept_absolute(project, monkeypatch)
     }
     folder = create_study(project, "far", study)
     assert read_study(folder)["reactor"] == {"model": str(model)}
+
+
+@pytest.fixture
+def run_in_time(project):
+    """A simulation in time with hand-written results: ``effluent.SNH`` is
+    ``t**2`` on ``t = 0, 1, ..., 10``, temperature in kelvin, and ``waste.Q``
+    with a value that is not finite."""
+    folder = create_study(
+        project,
+        "week",
+        {
+            "kind": "simulate",
+            "time": {"t_span": [0.0, 10.0]},
+            "streams": ["effluent", "waste"],
+        },
+    )
+    t = np.arange(11.0)
+    write_trajectory(
+        folder / "results" / "streams.csv",
+        t,
+        {
+            "effluent.SNH": t**2,
+            "effluent.Q": np.full(11, 100.0),
+            "effluent.T": np.full(11, 293.15),
+            "waste.Q": np.r_[np.nan, np.ones(10)],
+        },
+    )
+    return folder
+
+
+def test_read_results_selects_columns_a_time_window_and_a_stride(run_in_time):
+    found = read_results(run_in_time, "streams", columns=["effluent.S*", "effluent.T"])
+    assert list(found["columns"]) == ["effluent.SNH", "effluent.T"]  # in the table's order
+    assert found["rows"] == 11 and found["layout"] == "trajectory"
+    assert found["columns"]["effluent.T"] == pytest.approx([20.0] * 11)  # °C
+    window = read_results(run_in_time, "streams", columns="effluent.SNH", t=(2, 5))
+    assert window["t"] == [2.0, 3.0, 4.0, 5.0]
+    assert window["columns"]["effluent.SNH"] == [4.0, 9.0, 16.0, 25.0]
+    strided = read_results(run_in_time, "streams", columns="effluent.SNH", t=(2, 9), every=3)
+    assert strided["t"] == [2.0, 5.0, 8.0] and strided["rows"] == 3
+    assert read_results(run_in_time, "streams", columns="waste.Q")["columns"]["waste.Q"][:2] == [
+        None,
+        1.0,
+    ]
+
+
+def test_read_results_gives_statistics_of_the_rows_selected(run_in_time):
+    found = read_results(run_in_time, "streams", columns=["effluent.SNH", "waste.Q"], stats=True)
+    assert "columns" not in found and found["t_range"] == [0.0, 10.0]
+    snh = found["stats"]["effluent.SNH"]  # 0, 1, 4, ..., 100
+    assert snh["min"] == 0.0 and snh["max"] == 100.0 and snh["final"] == 100.0
+    assert snh["mean"] == pytest.approx(385 / 11)  # the sum of squares to 10, over 11
+    assert snh["p50"] == 25.0
+    assert snh["p05"] == pytest.approx(0.5)  # halfway between 0 and 1
+    assert snh["p95"] == pytest.approx(90.5)  # halfway between 81 and 100
+    # Trapezoids on the unit grid: the sum of squares less half the ends, over 10.
+    assert snh["time_mean"] == pytest.approx((385 - 100 / 2) / 10)
+    waste = found["stats"]["waste.Q"]  # the first value is not finite: left out
+    assert waste["mean"] == 1.0 and waste["time_mean"] == 1.0 and waste["min"] == 1.0
+    late = read_results(run_in_time, "streams", columns="effluent.SNH", t=(9, 10), stats=True)
+    assert late["stats"]["effluent.SNH"]["time_mean"] == pytest.approx((81 + 100) / 2)
+
+
+def test_read_results_refuses_a_reply_too_large_and_says_how_to_narrow_it(run_in_time):
+    with pytest.raises(StudyError, match=r"11 rows of 2 columns is 33 values, more than 10.*every=4"):
+        read_results(run_in_time, "streams", columns="effluent.[SQ]*", max_values=10)
+    narrowed = read_results(
+        run_in_time, "streams", columns="effluent.[SQ]*", every=4, max_values=10
+    )
+    assert narrowed["t"] == [0.0, 4.0, 8.0]
+    assert narrowed["columns"]["effluent.SNH"] == [0.0, 16.0, 64.0]
+    big = read_results(run_in_time, "streams", stats=True, max_values=1)  # never refused
+    assert set(big["stats"]) == {"effluent.SNH", "effluent.Q", "effluent.T", "waste.Q"}
+
+
+def test_read_results_reads_a_table_without_times(run_in_time):
+    from aquakin.study import write_table
+
+    write_table(
+        run_in_time / "results" / "draws.csv",
+        {"chain": [0, 0, 1], "draw": [0, 1, 0], "asm1.muH": [6.0, 6.2, 5.8], "asm1.KS": [9, 10, 11]},
+    )
+    entry = read_results(run_in_time)["tables"]["draws"]
+    assert entry["layout"] == "table" and entry["axis"] == "draw" and entry["rows"] == 3
+    found = read_results(run_in_time, "draws.csv", columns="asm1.*")
+    assert found["columns"] == {"asm1.muH": [6.0, 6.2, 5.8], "asm1.KS": [9.0, 10.0, 11.0]}
+    assert "t" not in found and found["time_unit"] is None
+    stats = read_results(run_in_time, "draws", columns="asm1.muH", stats=True)
+    assert stats["stats"]["asm1.muH"]["mean"] == pytest.approx(6.0)
+    assert "time_mean" not in stats["stats"]["asm1.muH"] and stats["t_range"] is None
+
+
+def test_read_results_refuses_what_it_cannot_read(run_in_time, project):
+    from aquakin.study import write_matrix
+
+    write_matrix(run_in_time / "results" / "fisher.csv", np.eye(1), ["asm1.muH"])
+    write_trajectory(run_in_time / "results" / "ranking.csv", [0.0], {"x": [1.0]})
+    (run_in_time / "results" / "ranking.csv").write_text("rank,candidate\n1,a\n")
+    with pytest.raises(StudyError, match=r"no table 'gone' in the results; the tables are"):
+        read_results(run_in_time, "gone")
+    with pytest.raises(StudyError, match="fisher is a matrix; study_results gives it whole"):
+        read_results(run_in_time, "fisher")
+    with pytest.raises(StudyError, match=r"no column of streams matches 'tank\.\*'.*'effluent'"):
+        read_results(run_in_time, "streams", columns="tank.*")
+    with pytest.raises(StudyError, match="ranking has no time axis to select a window of"):
+        read_results(run_in_time, "ranking", t=(0, 1))
+    with pytest.raises(StudyError, match="every must be 1 or more, not 0"):
+        read_results(run_in_time, "streams", every=0)
+    fresh = create_study(project, "fresh", {"kind": "simulate", "streams": ["effluent"]})
+    with pytest.raises(StudyError, match="study fresh has no results; run it first"):
+        read_results(fresh)

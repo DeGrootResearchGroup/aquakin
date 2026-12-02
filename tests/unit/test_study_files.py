@@ -46,6 +46,42 @@ def test_a_trajectory_reads_back_exactly(tmp_path):
         write_trajectory(tmp_path / "x.csv", t, {"t": t})
 
 
+def test_a_trajectory_reads_only_the_columns_asked_for(tmp_path):
+    t = np.array([0.0, 0.5, 1.0])
+    columns = {"a.SNH": np.array(AWKWARD[:3]), "a.Q": np.array([1.0, np.nan, 3.0]), "b": -t}
+    path = write_trajectory(tmp_path / "s.csv", t, columns)
+    from aquakin.utils.result_files import trajectory_header
+
+    assert trajectory_header(path) == ["t", "a.SNH", "a.Q", "b"]
+    t2, back = read_trajectory(path, ["b", "a.SNH"])
+    np.testing.assert_array_equal(t2, t)
+    assert list(back) == ["b", "a.SNH"]  # in the order asked for
+    np.testing.assert_array_equal(back["b"], -t)
+    np.testing.assert_array_equal(back["a.SNH"], columns["a.SNH"])
+    t3, none = read_trajectory(path, [])
+    np.testing.assert_array_equal(t3, t)
+    assert none == {}
+    with pytest.raises(ValueError, match=r"has no column 'a\.SO'"):
+        read_trajectory(path, ["a.SO"])
+
+
+def test_a_trajectory_of_no_rows_reads_back_empty(tmp_path):
+    import warnings
+
+    path = write_trajectory(tmp_path / "s.csv", [], {"a": []})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # an empty run is not something to warn about
+        t, back = read_trajectory(path)
+    assert t.shape == (0,) and back["a"].shape == (0,)
+
+
+def test_a_one_row_trajectory_keeps_its_shape(tmp_path):
+    path = write_trajectory(tmp_path / "s.csv", [2.0], {"a": [1 / 3], "b": [AWKWARD[4]]})
+    t, back = read_trajectory(path)
+    np.testing.assert_array_equal(t, [2.0])
+    np.testing.assert_array_equal(back["b"], [AWKWARD[4]])
+
+
 def test_a_matrix_keeps_its_row_and_column_names(tmp_path):
     names = ["asm1.muH", "asm1.KS"]
     F = np.array([[AWKWARD[0], AWKWARD[1]], [AWKWARD[1], AWKWARD[3]]])

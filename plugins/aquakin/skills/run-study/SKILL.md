@@ -25,8 +25,11 @@ results and run record. Use the aquakin MCP tools for every step.
    - A study with results is not run again unless `replace=true`; only pass
      it when the user asked, and offer `copy_study` to keep the old results.
    - A study runs once at a time; `cancel_study` stops a run.
-5. **Read** with `study_results` and report the numbers the user asked for,
-   with their units, and any notes (stale inputs, a newer aquakin).
+5. **Read** with `study_results`: summaries, steady values and the results
+   `index`. For a series, use `query_results` with the columns and time window
+   the question needs, or `stats=true`, rather than the whole table. Report
+   the numbers the user asked for, with their units, and any notes (stale
+   inputs, a newer aquakin).
    - For a fit's full uncertainty, add a `posterior` study naming the
      calibrate study (`fit:`), once that study is fresh. Before reporting its
      intervals, check every parameter's R-hat is below about 1.01 and its

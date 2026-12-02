@@ -25,35 +25,31 @@ from aquakin.study.common import (
     FISHER_FILE,
     FISHER_SUMMARY_FILE,
     FIT_FILE,
-    FITTED_FILE,
-    MEASURED_FILE,
     MEASURED_STEADY_FILE,
     POSTERIOR_FILE,
     PROFILE_FILE,
     PROFILE_SUMMARY_FILE,
     RANKING_FILE,
     RESULTS,
-    STREAMS_FILE,
     STREAMS_STEADY_FILE,
     STUDIES_DIR,
     STUDY_FILE,
     StudyError,
 )
+from aquakin.study.index import finite, model_of, read_index, stream_units
 from aquakin.study.reactor import REQUIRED as REACTOR_REQUIRED
-from aquakin.study.reactor import experiment_names, observed_data
 from aquakin.study.running import refuse_while_running
 from aquakin.study.study import (
     _REQUIRED,
-    _channel_names,
-    _channels,
     _check_kind,
     _flowsheet,
     _folder,
+    _index_inputs,
     _Study,
     check_study,
     load_study,
 )
-from aquakin.utils.result_files import read_matrix, read_named_values, read_table, read_trajectory
+from aquakin.utils.result_files import read_matrix, read_named_values, read_table
 
 __all__ = [
     "UNREADABLE",
@@ -523,13 +519,8 @@ def plant_choices(spec, *, base_dir=None) -> dict:
 
     plant = Plant.from_spec(spec, base_dir=base_dir)
     streams = [*plant.list_streams(), *plant.list_ports()]
-    channels = {s: [*_measures(plant, s), *_model_of(plant, s).species] for s in streams}
+    channels = {s: [*_measures(plant, s), *model_of(plant, s).species] for s in streams}
     return {"streams": streams, "parameters": plant.parameter_names(), "channels": channels}
-
-
-def _model_of(plant, stream: str):
-    unit = plant.named_streams.get(stream, stream).split(".", 1)[0]
-    return plant.units[unit].model
 
 
 def _measures(plant, stream: str) -> list[str]:
@@ -538,7 +529,7 @@ def _measures(plant, stream: str) -> list[str]:
     from aquakin.plant.measures import KEYWORDS, measure_map
 
     warm = any(series.T is not None for series in plant.influents.values())
-    model = _model_of(plant, stream)
+    model = model_of(plant, stream)
     given = []
     for keyword in KEYWORDS:
         if keyword == "T" and not warm:
@@ -596,69 +587,6 @@ def simulation_study(spec, *, base_dir=None) -> dict:
         "streams": streams,
         "observables": [{"stream": s, "channels": _measures(plant, s)} for s in streams],
     }
-
-
-def _finite(value):
-    if isinstance(value, dict):
-        return {k: _finite(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_finite(v) for v in value]
-    value = float(value)
-    return value if math.isfinite(value) else None
-
-
-def _by_stream(columns: dict, streams: list[str]) -> dict:
-    """``{"<stream>.<channel>": values}`` as ``{stream: {channel: values}}`` (a
-    stream name may hold a dot, so the longest stream that prefixes a column wins)."""
-    out: dict = {}
-    longest = sorted(streams, key=len, reverse=True)
-    for column, values in columns.items():
-        stream = next((s for s in longest if column.startswith(s + ".")), None)
-        if stream is None:
-            stream, _, channel = column.rpartition(".")
-        else:
-            channel = column[len(stream) + 1 :]
-        out.setdefault(stream, {})[channel] = values
-    return out
-
-
-def _units(folder: Path, study, streams: list[str]) -> tuple[dict, str | None]:
-    """Each stream's units by channel, and the plant's clock; empty when the
-    plant no longer builds (the results are shown without units then)."""
-    from aquakin.plant import Plant
-
-    try:
-        plant = Plant.from_spec(_flowsheet(folder, study))
-        clock = plant.time_unit
-        units = {}
-        for stream in streams:
-            model = _model_of(plant, stream)
-            species = {sp: model.units_of(sp) for sp in model.species}
-            units[stream] = {
-                "Q": f"m³/{clock}" if clock else "",
-                "T": "°C",
-                **_measure_units(species.values()),
-                **species,
-            }
-        return units, clock
-    except Exception:  # units are a courtesy: shown without them when the plant no longer builds
-        return {}, None
-
-
-def _measure_units(species_units) -> dict:
-    """The units of the measurement keywords, read off the species' own: COD in
-    the unit of the COD species, the nitrogen and phosphorus measures in those of
-    the N and P species, TSS in the COD species' mass per volume."""
-    units = list(species_units)
-
-    def first(tag: str) -> str:
-        return next((u for u in units if tag in u), "")
-
-    cod, n, p = first("COD"), first("_N/"), first("_P/")
-    out = {"COD": cod, "TKN": n, "NOx": n, "TN": n, "TP": p}
-    if cod:
-        out["TSS"] = cod.replace("_COD", "")
-    return {k: v for k, v in out.items() if v}
 
 
 #: The state of a listed study whose ``study.yaml`` cannot be read (beside
@@ -731,7 +659,13 @@ def list_studies(project) -> list[dict]:
 
 
 def study_results(path) -> dict:
-    """A study's results as plain data, for a front end to show.
+    """A study's results as plain data, for a front end to show: everything but
+    the series.
+
+    The values with a time or draw axis (a simulation in time, a calibration's
+    fitted curves and its data, a posterior's draws) can be far larger than a
+    reply should be, so they are left to :func:`~aquakin.study.read_results`,
+    which reads the slice asked for; ``"index"`` says what each table holds.
 
     Parameters
     ----------
@@ -743,17 +677,16 @@ def study_results(path) -> dict:
     dict
         ``{"kind", "files"}`` (the result file names), the study's standing as
         :func:`~aquakin.study.check_study` gives it (``"state"``,
-        ``"has_results"``, ``"reasons"``, ``"notes"``), and what its kind's
-        reader finds (``_READERS``). A ``simulate`` study gives ``"steady"`` and
-        per stream its values by channel: ``"streams"`` (flow, species,
-        temperature) and ``"measured"`` (the observables' channels), each
-        ``{stream: {channel: value}}`` at a steady state or
-        ``{stream: {channel: [values]}}`` with ``"t"`` and ``"time_unit"`` for a
-        run in time; ``"units"`` gives ``{stream: {channel: unit}}`` where known.
-        Temperature is in °C (the files keep the plant's kelvin). Fisher, rank,
-        calibrate and profile studies give their summaries, tables and matrices
-        (see :func:`_read_fisher` and its neighbours). A value that is not finite
-        is ``None``.
+        ``"has_results"``, ``"reasons"``, ``"notes"``), ``"index"`` (the
+        results index: each table's columns, rows, time range and units), and
+        what its kind's reader finds (``_READERS``). A ``simulate`` study gives
+        ``"steady"``, and at a steady state ``"units"`` and per stream its
+        values by channel: ``"streams"`` (flow, species, temperature) and
+        ``"measured"`` (the observables' channels), each ``{stream: {channel:
+        value}}``. Temperature is in °C (the files keep the plant's kelvin).
+        Fisher, rank, calibrate and profile studies give their summaries,
+        tables and matrices; a posterior its summary and a histogram of each
+        parameter's draws. A value that is not finite is ``None``.
 
     Raises
     ------
@@ -773,6 +706,7 @@ def study_results(path) -> dict:
         "has_results": status.has_results,
         "reasons": status.reasons,
         "notes": status.notes,
+        "index": read_index(folder, lambda: _index_inputs(folder, study)),
     }
     result.update(_reader(study.kind)(folder, study, out))
     return result
@@ -791,33 +725,21 @@ def _yaml_file(path: Path):
 
 
 def _read_simulate(folder: Path, study, out: Path) -> dict:
-    """A simulation's streams and measured channels, by stream, with their units."""
-    streams = [*study.streams, *(o.stream for o in study.observables)]
-    units, clock = _units(folder, study, list(dict.fromkeys(streams)))
-    found: dict = {"units": units, "steady": study.time is None}
-    files = (
-        {"streams": STREAMS_STEADY_FILE, "measured": MEASURED_STEADY_FILE}
-        if study.time is None
-        else {"streams": STREAMS_FILE, "measured": MEASURED_FILE}
-    )
-    for key, name in files.items():
-        file = out / name
-        if not file.is_file():
-            continue
-        if study.time is None:
-            found[key] = _finite(read_named_values(file))
-        else:
-            t, columns = read_trajectory(file)
-            found["t"] = _finite(list(t))
-            found[key] = _by_stream(
-                {name: _finite(list(v)) for name, v in columns.items()}, streams
-            )
-    for key in ("streams", "measured"):
-        for channels in (found.get(key) or {}).values():
-            if "T" in channels:
-                channels["T"] = _celsius(channels["T"])
+    """A steady state's streams and measured channels, by stream, with their
+    units; a run in time gives only ``steady`` (its series are read with
+    :func:`~aquakin.study.read_results`)."""
+    found: dict = {"steady": study.time is None}
     if study.time is not None:
-        found["time_unit"] = study.time.time_unit or clock
+        return found
+    streams = [*study.streams, *(o.stream for o in study.observables)]
+    found["units"] = stream_units(_flowsheet(folder, study), list(dict.fromkeys(streams)))[0]
+    for key, name in (("streams", STREAMS_STEADY_FILE), ("measured", MEASURED_STEADY_FILE)):
+        file = out / name
+        if file.is_file():
+            found[key] = finite(read_named_values(file))
+            for channels in found[key].values():
+                if "T" in channels:
+                    channels["T"] = _celsius(channels["T"])
     return found
 
 
@@ -826,7 +748,7 @@ def _read_fisher(folder: Path, study, out: Path) -> dict:
     found: dict = {"summary": _yaml_file(out / FISHER_SUMMARY_FILE)}
     if (out / FISHER_FILE).is_file():
         matrix, rows, _ = read_matrix(out / FISHER_FILE)
-        found["matrix"] = {"names": rows, "rows": _finite(matrix.tolist())}
+        found["matrix"] = {"names": rows, "rows": finite(matrix.tolist())}
     return found
 
 
@@ -839,38 +761,9 @@ def _read_rank(folder: Path, study, out: Path) -> dict:
 
 
 def _read_calibrate(folder: Path, study, out: Path) -> dict:
-    """The fit's summary, and the fitted and the observed channels by stream (by
-    experiment, for a reactor)."""
-    found: dict = {"summary": _yaml_file(out / FIT_FILE)}
-    if study.reactor is not None:
-        streams = experiment_names(study)
-        observed = observed_data(folder, study)
-    else:
-        streams = [o.stream for o in study.observables]
-        observed = _plant_data(folder, study)
-    if (out / FITTED_FILE).is_file():
-        t, columns = read_trajectory(out / FITTED_FILE)
-        found["fitted"] = {
-            "t": _finite(list(t)),
-            "values": _by_stream({n: _finite(list(v)) for n, v in columns.items()}, streams),
-        }
-    if observed is not None:
-        t, columns = observed
-        found["data"] = {
-            "t": _finite(list(t)),
-            "values": _by_stream({n: _finite(list(v)) for n, v in columns.items()}, streams),
-        }
-    return found
-
-
-def _plant_data(folder: Path, study):
-    """The measured channels of a flowsheet study's data table, or ``None``."""
-    data = folder / (study.data or "")
-    if not (study.data and data.is_file()):
-        return None
-    names = [f"{o.stream}.{n}" for o in study.observables for n in _channel_names(_channels(o))]
-    t, columns = read_trajectory(data)
-    return t, {n: v for n, v in columns.items() if n in names}
+    """The fit's summary; the fitted channels and the observations are the
+    tables ``fitted`` and ``data`` of :func:`~aquakin.study.read_results`."""
+    return {"summary": _yaml_file(out / FIT_FILE)}
 
 
 def _read_profile(folder: Path, study, out: Path) -> dict:
@@ -902,7 +795,7 @@ def _read_posterior(folder: Path, study, out: Path) -> dict:
             if name in ("chain", "draw"):
                 continue
             counts, edges = np.histogram(np.asarray(values, dtype=float), HISTOGRAM_BINS)
-            histograms[name] = {"edges": _finite(edges.tolist()), "counts": counts.tolist()}
+            histograms[name] = {"edges": finite(edges.tolist()), "counts": counts.tolist()}
         found["histograms"] = histograms
     return found
 

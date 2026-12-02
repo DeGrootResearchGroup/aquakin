@@ -89,10 +89,13 @@ from aquakin.study.common import PROFILE_FILE as PROFILE_FILE
 from aquakin.study.common import PROFILE_SUMMARY_FILE as PROFILE_SUMMARY_FILE
 from aquakin.study.common import STATES as STATES
 from aquakin.study.common import STUDIES_DIR as STUDIES_DIR
+from aquakin.study.index import IndexInputs, plant_observations, write_index
 from aquakin.study.reactor import REQUIRED as REACTOR_REQUIRED
 from aquakin.study.reactor import (
     check_reactor_study,
+    experiment_names,
     freeze_reactor,
+    observed_data,
     reactor_inputs,
     run_reactor_study,
     sample_reactor_fit,
@@ -715,6 +718,38 @@ def _channel_names(observable) -> list[str]:
     return [channel_name(c) for c in observable.channels]
 
 
+def _index_inputs(folder: Path, study: _Study) -> IndexInputs:
+    """What a study's results index needs beyond its files (:mod:`aquakin.study.index`):
+    the streams (or experiments) its series are named after, the flowsheet
+    their units come from, the unit of their times, and its observations."""
+    if study.reactor is not None:
+        names = experiment_names(study)
+        if study.kind != "calibrate":
+            return IndexInputs(study.kind, names, None, study.time_unit)
+
+        def observed():
+            return observed_data(folder, study)
+
+        return IndexInputs(study.kind, names, None, study.time_unit, observed)
+    if study.kind == "posterior":  # its draws are named by parameter, not by stream
+        return IndexInputs(study.kind)
+    flowsheet = _flowsheet(folder, study)
+    if study.kind == "simulate":
+        groups = [*study.streams, *(o.stream for o in study.observables)]
+        time_unit = study.time.time_unit if study.time is not None else None
+        return IndexInputs(study.kind, list(dict.fromkeys(groups)), flowsheet, time_unit)
+    groups = list(dict.fromkeys(o.stream for o in study.observables))
+    if study.kind != "calibrate":
+        return IndexInputs(study.kind, groups, flowsheet, study.time_unit)
+    names = [f"{o.stream}.{n}" for o in study.observables for n in _channel_names(_channels(o))]
+    data = folder / study.data if study.data else None
+
+    def observations():
+        return plant_observations(data, names)
+
+    return IndexInputs(study.kind, groups, flowsheet, study.time_unit, observations)
+
+
 def _initial_state(plant, folder: Path, study: _Study, params):
     if study.initial_state == "default":
         return plant.initial_state()
@@ -1207,6 +1242,7 @@ def _run_held(folder: Path, replace: bool, progress) -> None:
                 shutil.rmtree(out)  # files no finished run recorded
             write_yaml(folder / RUN_FILE, record)
         raise
+    written.append(write_index(partial, _index_inputs(folder, study)))
     digests = {
         (Path(RESULTS) / p.relative_to(partial)).as_posix(): hashlib.sha256(
             p.read_bytes()

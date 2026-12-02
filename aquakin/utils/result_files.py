@@ -12,8 +12,8 @@ Floats are written with Python's ``repr``, so every file reads back bit for bit.
 from __future__ import annotations
 
 import csv
-import io
 import math
+import warnings
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -25,6 +25,7 @@ __all__ = [
     "read_named_values",
     "read_table",
     "read_trajectory",
+    "trajectory_header",
     "write_matrix",
     "write_named_values",
     "write_table",
@@ -115,11 +116,14 @@ def read_named_values(path) -> dict:
 
 
 def _write_csv(path, header: Sequence[str], rows) -> Path:
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, lineterminator="\n")
-    writer.writerow(header)
-    writer.writerows(rows)
-    return _write_text(path, buffer.getvalue())
+    """Write a CSV table row by row, so a long table is never held as one text."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w") as handle:
+        writer = csv.writer(handle, lineterminator="\n")
+        writer.writerow(header)
+        writer.writerows(rows)
+    return path
 
 
 def _read_csv(path) -> tuple[list[str], list[list[str]]]:
@@ -166,21 +170,61 @@ def write_trajectory(path, t, columns: Mapping) -> Path:
     return _write_csv(path, ["t", *names], rows)
 
 
-def read_trajectory(path) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+def read_trajectory(path, columns: Sequence[str] | None = None):
     """Read a file written by :func:`write_trajectory`.
+
+    The numbers are parsed by numpy rather than held as text first, so a long
+    table reads in a fraction of its size in memory, and reading a few
+    ``columns`` parses only those.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        The file.
+    columns : sequence of str, optional
+        The columns to read (default: every one).
 
     Returns
     -------
     t : numpy.ndarray
     columns : dict of str to numpy.ndarray
+
+    Raises
+    ------
+    ValueError
+        If the file is not a trajectory table, or names a column it lacks.
     """
-    header, rows = _read_csv(path)
-    if not header or header[0] != "t":
+    header = trajectory_header(path)
+    names = header[1:] if columns is None else list(columns)
+    missing = [n for n in names if n not in header[1:]]
+    if missing:
+        raise ValueError(f"{path} has no column {', '.join(map(repr, missing))}")
+    use = [0, *(header.index(n) for n in names)]
+    with open(path, newline="") as handle:
+        next(handle)
+        with warnings.catch_warnings():
+            # A table of no rows is a valid trajectory (an empty run): read as empty.
+            warnings.filterwarnings("ignore", "loadtxt: input contained no data")
+            values = np.loadtxt(handle, delimiter=",", ndmin=2, usecols=use, dtype=float)
+    values = values.reshape(-1, len(use))
+    return values[:, 0], {name: values[:, j] for j, name in enumerate(names, start=1)}
+
+
+def trajectory_header(path) -> list[str]:
+    """The column names of a file written by :func:`write_trajectory`, ``"t"`` first.
+
+    Raises
+    ------
+    ValueError
+        If the file is empty or its first column is not ``t``.
+    """
+    with open(path, newline="") as handle:
+        header = next(csv.reader(handle), None)
+    if not header:
+        raise ValueError(f"{path} is empty")
+    if header[0] != "t":
         raise ValueError(f"{path} is not a trajectory table (its first column is not 't')")
-    values = np.asarray([[float(x) for x in row] for row in rows], dtype=float).reshape(
-        len(rows), len(header)
-    )
-    return values[:, 0], {name: values[:, j] for j, name in enumerate(header[1:], start=1)}
+    return header
 
 
 def write_matrix(path, matrix, rows: Sequence[str], columns: Sequence[str] | None = None) -> Path:
