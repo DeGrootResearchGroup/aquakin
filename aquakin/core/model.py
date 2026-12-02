@@ -617,6 +617,7 @@ class CompiledModel:
         ``loc_idx``), so the entry read at ``loc_idx`` is the correct one;
         other indices are never consulted within this call.
         """
+        assert self.derived_condition_fn is not None, "called only when it is set"
         derived = self.derived_condition_fn(C, params, condition_arrays, loc_idx)
         return _merge_derived(condition_arrays, derived)
 
@@ -692,6 +693,7 @@ class CompiledModel:
         ``positivity_excluded`` keep their net term unscaled.
         """
         thr = self.positivity_threshold
+        assert thr is not None, "called only when it is set"
         pos = jnp.maximum(R, 0.0)
         neg = jnp.minimum(R, 0.0)
         scale = C / jnp.maximum(C, thr)

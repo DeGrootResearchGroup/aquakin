@@ -189,7 +189,7 @@ class KPIComparison:
         finite = {n: v for n, v in col.items() if v == v}  # drop NaNs
         if not finite:
             raise ValueError(f"KPI '{kpi}' has no finite value across results.")
-        return (min if minimize else max)(finite, key=finite.get)
+        return (min if minimize else max)(finite, key=finite.__getitem__)
 
     def table(self) -> str:
         """A human-readable KPI table, one column per result."""

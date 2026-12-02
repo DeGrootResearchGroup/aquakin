@@ -215,6 +215,7 @@ def _source_fields(source, names, values, transforms):
         at_bound = dict(getattr(source, "at_bound", None) or {})
         if source.joint_hessian is not None:
             F, nm = source.joint_hessian, source.joint_names
+            assert nm is not None, "a fit with a joint Hessian names its rows"
             vals = dict(source.params_named)
             for k, pools in enumerate(source.ic_named or []):
                 vals.update({f"ic[{k}].{s}": v for s, v in pools.items()})

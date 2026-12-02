@@ -106,12 +106,11 @@ class PriorSpec(BaseModel):
         if self.dist != "gaussian":
             raise ValueError(f"prior.dist must be 'gaussian', got {self.dist!r}")
         has_mean_std = self.mean is not None and self.std is not None
-        has_range = self.range is not None
-        if has_mean_std == has_range:
+        if has_mean_std == (self.range is not None):
             raise ValueError("prior must declare exactly one of {mean and std} or {range}")
-        if has_mean_std and self.std <= 0.0:
+        if self.std is not None and has_mean_std and self.std <= 0.0:
             raise ValueError(f"prior std must be > 0, got {self.std}")
-        if has_range:
+        if self.range is not None:
             low, high = self.range
             if not (low < high):
                 raise ValueError(f"prior range must satisfy low < high, got {self.range}")
@@ -122,6 +121,7 @@ class PriorSpec(BaseModel):
         if self.range is not None:
             low, high = self.range
             return (0.5 * (low + high), (high - low) / 4.0)
+        assert self.mean is not None and self.std is not None, "the validator requires them"
         return (float(self.mean), float(self.std))
 
 
@@ -629,6 +629,8 @@ def _synthesize_precipitation_reactions(
                 )
             stoich[ion.species] = stoich.get(ion.species, 0.0) - float(ion.count)
         stoich[m.solid] = stoich.get(m.solid, 0.0) + 1.0
+        # A solid comes with its rate constant (the mineral's validator).
+        assert m.rate_constant is not None, "a kinetic mineral with a solid has a rate"
         out.append(
             ReactionSpec(
                 name=f"{m.name}_precipitation",
