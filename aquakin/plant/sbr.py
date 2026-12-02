@@ -116,7 +116,8 @@ class SBRPhase:
         Draw clarified effluent out at ``decant_flow`` during this phase (decant).
     kla : float
         Oxygen mass-transfer coefficient (1/d) applied during this phase (aerobic
-        react). 0 (default) = no aeration (anoxic / settle / fill).
+        react). 0 (default) = no aeration (anoxic / settle / fill). An aerated
+        phase's kLa is the plant parameter ``"<sbr>.<phase name>.kla"``.
     settle : bool
         Let the contents settle this phase (the settling model's clarity grows).
     mixed : bool, optional
@@ -175,7 +176,8 @@ class SBRUnit(AdjustableTemperatureUnit, FlowParameterized, CouplingAware):
         during fill phases only, and a heat-balance temperature model does not
         track it, since its liquid volume varies over the cycle.
     do_sat : float
-        Oxygen saturation (g/m³) in the aeration term ``kLa*(do_sat - C_O2)``.
+        Oxygen saturation (g/m³) in the aeration term ``kLa*(do_sat - C_O2)``. The
+        plant parameter ``"<unit>.do_sat"``.
     oxygen_species : str
         The aerated species (default ``"SO"``); ignored if absent from the model.
     initial_concentrations : jnp.ndarray, optional
@@ -230,7 +232,7 @@ class SBRUnit(AdjustableTemperatureUnit, FlowParameterized, CouplingAware):
     storage_initial_concentrations: jnp.ndarray | None = None
     overflow_port: str = "overflow"
 
-    parameter_settings = ("feed_flow", "decant_flow")
+    parameter_settings = ("feed_flow", "decant_flow", "do_sat")
 
     def __post_init__(self) -> None:
         check_positive(self.name, "full_volume", self.full_volume)
@@ -262,7 +264,14 @@ class SBRUnit(AdjustableTemperatureUnit, FlowParameterized, CouplingAware):
         # Per-phase flag/value arrays, indexed by phase index.
         self._feed = jnp.asarray([1.0 if p.feed else 0.0 for p in self.phases])
         self._decant = jnp.asarray([1.0 if p.decant else 0.0 for p in self.phases])
-        self._kla = jnp.asarray([float(p.kla) for p in self.phases])
+        aerated = [p.name for p in self.phases if p.kla > 0]
+        repeated = sorted({n for n in aerated if aerated.count(n) > 1})
+        if repeated:
+            raise ValueError(
+                f"SBRUnit '{self.name}': aerated phases {repeated} share a name; each "
+                "aerated phase's kLa is the plant parameter '<sbr>.<phase>.kla', so give "
+                "them distinct names."
+            )
         self._settle = jnp.asarray([1.0 if p.settle else 0.0 for p in self.phases])
 
         # Mixing flag: a settle phase is never mixed; otherwise use the explicit
@@ -334,13 +343,13 @@ class SBRUnit(AdjustableTemperatureUnit, FlowParameterized, CouplingAware):
         return self.feed == "storage"
 
     def _setpoint_values(self) -> dict[str, float | str]:
-        """``decant_flow``, and ``feed_flow`` where it sets a flow: the draw
-        from the holding volume (``feed="storage"``). A batch feed's
-        ``feed_flow`` only checks the inlet, so it is not a parameter."""
+        """``decant_flow``, ``feed_flow`` where it sets a flow (the draw from the
+        holding volume, ``feed="storage"``; a batch feed's only checks the inlet),
+        ``do_sat``, then each aerated phase's kLa as ``"<phase>.kla"``."""
         values = super()._setpoint_values()
         if not self._storage:
             values.pop("feed_flow", None)
-        return values
+        return {**values, **{f"{p.name}.kla": p.kla for p in self.phases if p.kla > 0}}
 
     @property
     def _feed_rate(self) -> float:
@@ -678,10 +687,18 @@ class SBRUnit(AdjustableTemperatureUnit, FlowParameterized, CouplingAware):
         (see the class docstring)."""
         return self._condition_arrays
 
-    def _aeration(self, idx: jnp.ndarray, C: jnp.ndarray) -> jnp.ndarray:
+    def _aeration(self, idx: jnp.ndarray, C: jnp.ndarray, params=None) -> jnp.ndarray:
         """The aeration term ``kLa*(do_sat - C)`` on the oxygen species, at the
-        ``kLa`` of phase ``idx`` (zero in an unaerated phase)."""
-        return self._kla[idx] * self._o2_mask * (self.do_sat - C)
+        ``kLa`` of phase ``idx`` (zero in an unaerated phase), with the kLa and
+        ``do_sat`` of the unit's parameter vector ``params`` (its own when
+        ``None``)."""
+        kla = jnp.stack(
+            [
+                self._setting(f"{p.name}.kla", params) if p.kla > 0 else jnp.asarray(0.0)
+                for p in self.phases
+            ]
+        )
+        return kla[idx] * self._o2_mask * (self._setting("do_sat", params) - C)
 
     # ----- the mass balance's transfer and volume contracts --------------
     @property
@@ -710,7 +727,7 @@ class SBRUnit(AdjustableTemperatureUnit, FlowParameterized, CouplingAware):
         inputs : dict[str, Stream]
             The unit's input streams (unused).
         params : jnp.ndarray
-            The unit's parameter vector (unused).
+            The unit's parameter vector (its phases' kLa and ``do_sat``).
         signals : dict or None
             The control-signal bus (unused).
 
@@ -723,7 +740,7 @@ class SBRUnit(AdjustableTemperatureUnit, FlowParameterized, CouplingAware):
         """
         C = self._split(state)[0]
         idx = self._phase_index(jnp.asarray(t))
-        return self._aeration(idx, C), jnp.zeros_like(C)
+        return self._aeration(idx, C, params), jnp.zeros_like(C)
 
     def reaction_volumes(self, state: jnp.ndarray, params: jnp.ndarray):
         """The volume each species' reaction term acts in: the tank's current
@@ -771,7 +788,7 @@ class SBRUnit(AdjustableTemperatureUnit, FlowParameterized, CouplingAware):
 
         chemistry = self._reaction(C, params, self._reaction_conditions(inputs, signals))
 
-        aeration = self._aeration(idx, C)
+        aeration = self._aeration(idx, C, params)
 
         dC = convection + chemistry + aeration
         dV = jnp.reshape(q_in - q_out, (1,))

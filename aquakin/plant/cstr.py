@@ -16,7 +16,7 @@ further species with ``kLa_gas = ratio * kLa_O2`` and a saturation of ~0
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
@@ -154,7 +154,9 @@ class Aeration:
     ----------
     kla : float, optional
         Open-loop mass-transfer coefficient (1/time). Give exactly one of
-        ``kla``, ``do_setpoint`` and ``kla_signal``.
+        ``kla``, ``do_setpoint`` and ``kla_signal``. In a plant, the tank's
+        ``kla``, ``alpha``, ``beta`` and ``do_sat`` are the parameters
+        ``"<tank>.kla"`` and so on (``kla`` in open loop only).
     do_setpoint : float, optional
         Closed-loop dissolved-oxygen target (same units as ``species``).
     kla_signal : str, optional
@@ -725,10 +727,34 @@ class AerationUnit(FlowParameterized):
         return self.aeration is not None and not self.aeration.reads_signal
 
     def _setpoint_values(self) -> dict[str, float | str]:
-        """The open-loop ``kla`` first (none when the kLa is signal-driven or the
-        tank is unaerated), then the unit's own parameter settings."""
+        """The aeration's parameters first -- the open-loop ``kla`` (none when the
+        kLa is signal-driven), then ``alpha``, ``beta`` and ``do_sat`` in every
+        mode (none for an unaerated tank) -- then the unit's own."""
         own = super()._setpoint_values()
-        return {"kla": self._av.kla_default, **own} if self._open_loop else own
+        if self.aeration is None:
+            return own
+        kla = {"kla": self._av.kla_default} if self._open_loop else {}
+        factors = {k: getattr(self.aeration, k) for k in ("alpha", "beta", "do_sat")}
+        return {**kla, **factors, **own}
+
+    def _vectors(self, params) -> AerationVectors:
+        """The aeration vectors at the unit's parameter vector ``params`` (its own
+        settings when ``None``): ``alpha``, and the oxygen saturation
+        ``do_sat * beta * pressure_factor``, from the tank's parameters."""
+        av = self._av
+        if self.aeration is None:
+            return av
+        o2 = av.o2_mask
+        sat_o2 = (
+            self._setting("do_sat", params)
+            * self._setting("beta", params)
+            * float(self.aeration.pressure_factor)
+        )
+        return replace(
+            av,
+            sat_vec=av.sat_vec * (1.0 - o2) + o2 * sat_o2,
+            alpha=self._setting("alpha", params),
+        )
 
     def _kla(self, params):
         """The open-loop oxygen kLa: the tank's ``kla`` parameter from its slice
@@ -758,7 +784,14 @@ class AerationUnit(FlowParameterized):
         """
         conditions, T_op = self._operating_conditions(inputs, signals)
         return aeration_transfer(
-            self._av, C, T_op, signals, self.model, conditions, params, self._kla(params)
+            self._vectors(params),
+            C,
+            T_op,
+            signals,
+            self.model,
+            conditions,
+            params,
+            self._kla(params),
         )
 
     @property
@@ -811,8 +844,8 @@ class AerationUnit(FlowParameterized):
         process_water : bool
             Multiply by ``alpha`` (default ``False``).
         params : jnp.ndarray, optional
-            The unit's parameter vector, whose flow block holds the open-loop
-            ``kla`` parameter. ``None`` (default) reads the spec's ``kla``.
+            The unit's parameter vector, which holds the open-loop ``kla`` and
+            ``alpha`` parameters. ``None`` (default) reads the spec's.
 
         Returns
         -------
@@ -830,7 +863,7 @@ class AerationUnit(FlowParameterized):
                 "is the controller signal; pass the signal bus (plant.signals_at)."
             )
         kla = clean_water_kla(self._av, signals, self.model, self._kla(params))
-        return kla * self._av.alpha if process_water else kla
+        return kla * self._vectors(params).alpha if process_water else kla
 
     def oxygen_kla(self, signals: dict | None = None, *, process_water: bool = False, params=None):
         """The tank's oxygen kLa: the entry of :meth:`kla_vector` for the
@@ -888,7 +921,7 @@ class AerationUnit(FlowParameterized):
         if self.aeration is None:
             return jnp.asarray(0.0)
         _conditions, T_op = self._operating_conditions(inputs, signals)
-        kla = delivered_kla(self._av, T_op, signals, self.model, self._kla(params))
+        kla = delivered_kla(self._vectors(params), T_op, signals, self.model, self._kla(params))
         return kla[self.model.species_index[self.aeration.species]]
 
     def oxygen_transfer(
