@@ -42,7 +42,7 @@ PAGE_BUDGET = 600
 PAGE_ALLOWANCE = 20
 # Published pages over PAGE_BUDGET: page -> length in lines when recorded.
 RECORDED_PAGE_LINES = {
-    "model_format": 709,
+    "model_format": 625,
 }
 
 SPLIT_ADVICE = (
