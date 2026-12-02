@@ -27,7 +27,7 @@ from aquakin.plant._flow_split import (
     split_controlled_flows,
     validate_controlled_split,
 )
-from aquakin.plant.flow_setpoint import FlowParameterized, Setpoint, build_setpoints
+from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.streams import Stream, split_by_capture
 from aquakin.plant.units import StatelessUnit
 
@@ -86,6 +86,8 @@ class IdealClarifier(StatelessUnit, FlowParameterized):
     overflow_port: str = "overflow"
     underflow_port: str = "underflow"
 
+    parameter_settings = ("overflow_Q", "underflow_Q")
+
     # state_size / initial_state / rhs come from StatelessUnit.
 
     def __post_init__(self) -> None:
@@ -97,12 +99,9 @@ class IdealClarifier(StatelessUnit, FlowParameterized):
         # The controlled outflow (underflow or overflow) is a flow setpoint (a
         # differentiable parameter, or an expression of time); the other
         # outflow is the remainder. Both the flow rule and the material split
-        # read it through one setpoint.
+        # read it through ``_setting``.
         self._ctrl = "underflow" if self.underflow_Q is not None else "overflow"
-        name = f"{self._ctrl}_Q"
-        self._setpoints = build_setpoints(
-            {name: getattr(self, name)}, owner=f"IdealClarifier '{self.name}'"
-        )
+        self._flow_setpoints()  # read any expression now: a bad one fails here
         # Pre-build a (n_species,) mask: 1.0 for particulates, 0.0 for solubles.
         self._particulate_mask = species_mask(
             self.model, self.particulate_species, what="particulate species"
@@ -116,11 +115,8 @@ class IdealClarifier(StatelessUnit, FlowParameterized):
     def output_ports(self) -> list[str]:
         return [self.overflow_port, self.underflow_port]
 
-    def _flow_setpoints(self) -> dict[str, Setpoint]:
-        return self._setpoints
-
     def _split_flows(self, Q_in: jnp.ndarray, params: jnp.ndarray, clamp: bool, t):
-        val = self._setpoints[f"{self._ctrl}_Q"].resolve(self._flow_params(params), t)
+        val = self._setting(f"{self._ctrl}_Q", params, t)
         if self._ctrl == "underflow":
             return split_controlled_flows(None, val, Q_in, clamp)
         return split_controlled_flows(val, None, Q_in, clamp)

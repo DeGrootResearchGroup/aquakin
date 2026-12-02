@@ -69,7 +69,7 @@ from aquakin.plant._flow_split import (
     validate_controlled_split,
 )
 from aquakin.plant.coupling import CouplingAware
-from aquakin.plant.flow_setpoint import FlowParameterized, Setpoint, build_setpoints
+from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.streams import Stream
 from aquakin.utils.units import conversion_factor
 
@@ -331,15 +331,9 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         self._is_feed = (layer_idx == self.feed_layer).astype(jnp.float64)
 
     def _unpack_settling_params(self) -> None:
-        """Wire the controlled-outflow setpoint and unpack the settling params to
+        """Read the controlled-outflow setpoint and unpack the settling params to
         scalar attributes read by ``rhs`` without per-call Python branching."""
-        # The controlled outflow is a flow setpoint (a differentiable parameter,
-        # or an expression of time) -- but a *scheduled* setpoint (a
-        # PiecewiseConstantSchedule with ``.at(t)``) is left as the schedule.
-        ctrl_name = "underflow_Q" if self.underflow_Q is not None else "overflow_Q"
-        ctrl_val = getattr(self, ctrl_name)
-        controlled = {} if hasattr(ctrl_val, "at") else {ctrl_name: ctrl_val}
-        self._setpoints = build_setpoints(controlled, owner=f"TakacsClarifier '{self.name}'")
+        self._flow_setpoints()  # read any expression now: a bad one fails here
         self._v0 = float(self.settling_params["v0"])
         self._vmax = float(self.settling_params["vmax"])
         self._rh = float(self.settling_params["rh"])
@@ -571,8 +565,8 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         # this only seeds the initial profile, which then relaxes.
         Q_u = float(init_underflow_Q)
         design_over = (
-            self._setpoints["overflow_Q"].initial()
-            if "overflow_Q" in self._setpoints
+            self._flow_setpoints()["overflow_Q"].initial()
+            if "overflow_Q" in self._flow_setpoints()
             else init_underflow_Q
         )
         ratio = (float(design_over) + Q_u) / Q_u
@@ -804,8 +798,13 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         v_takacs = self._v0 * (jnp.exp(-self._rh * excess) - jnp.exp(-self._rp * excess))
         return jnp.clip(v_takacs, 0.0, self._vmax)
 
-    def _flow_setpoints(self) -> dict[str, Setpoint]:
-        return self._setpoints
+    def _setpoint_values(self) -> dict[str, float | str]:
+        """The controlled outflow, a flow setpoint (a differentiable parameter, or
+        an expression of time) -- but a *scheduled* setpoint (a
+        ``PiecewiseConstantSchedule`` with ``.at(t)``) is left as the schedule."""
+        name = "underflow_Q" if self.underflow_Q is not None else "overflow_Q"
+        value = getattr(self, name)
+        return {} if hasattr(value, "at") else {name: value}
 
     def _resolve_setpoint(self, q, t, params, name):
         """Evaluate a setpoint: a time schedule, a differentiable parameter, an
@@ -817,8 +816,8 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
             return None
         if hasattr(q, "at"):
             return q.at(t)
-        if name in self._setpoints:
-            return self._setpoints[name].resolve(self._flow_params(params), t)
+        if name in self._flow_setpoints():
+            return self._setting(name, params, t)
         return q
 
     def _split_flows(self, Q_in: jnp.ndarray, clamp: bool, t, params):
