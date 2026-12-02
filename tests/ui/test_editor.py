@@ -332,9 +332,15 @@ def test_simulate_results_and_the_dialog_say_what_went_wrong(tmp_path, in_proces
         worker.fail = {"plant_choices"}  # the plant does not build: the drawn ports
         ed.new_study()
         assert ed.state.study_dialog_open and "tank.out" in ed.state.study_choices["streams"]
+        assert ed.state.study_choices["units"] == ["tank"]  # the drawn units
         worker.fail, worker.crash = set(), {"plant_choices"}
         ed.new_study()
-        assert ed.state.study_choices == {"streams": [], "parameters": [], "channels": {}}
+        assert ed.state.study_choices == {
+            "streams": [],
+            "parameters": [],
+            "channels": {},
+            "units": [],
+        }
         ed.edit_study("nope")
         worker.fail = {"read_study"}
         ed.edit_study("short")

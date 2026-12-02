@@ -146,7 +146,7 @@ def test_a_run_writes_its_tables_in_the_projects_csv_style(project):
     comma = _study(project, "comma", DYNAMIC)
     run_study(comma)
     text = (comma / "results" / "streams.csv").read_text()
-    assert text.startswith("t;feed.Q;") and ";effluent.Q;" in text and "0,1;" in text  # t = 0.1 d
+    assert text.startswith("t;effluent.Q;") and ";feed.Q;" in text and "0,1;" in text  # t = 0.1 d
     assert yaml.safe_load((comma / "results" / "index.yaml").read_text())["csv"] == (
         "excel-comma-decimal"
     )

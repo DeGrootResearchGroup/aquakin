@@ -846,7 +846,7 @@ def _run_simulate(
     sol = plant.solve(
         study.time.t_span, t_eval=t_eval, params=params, y0=y0, time_unit=study.time.time_unit
     )
-    columns = influent_columns(plant, sol.t_native) if study.boundaries else {}
+    columns = {}
     for name in saved:
         s = plant.stream(sol, name, params)
         columns[f"{name}.Q"] = s.Q
@@ -854,6 +854,8 @@ def _run_simulate(
             columns[f"{name}.T"] = s.T
         for i, sp in enumerate(s.model.species):
             columns[f"{name}.{sp}"] = np.asarray(s.C)[:, i]
+    if study.boundaries:  # after the streams named: the influents entering
+        columns.update(influent_columns(plant, sol.t_native))
     report(progress, "simulate", 1, 1, "writing the results")
     if columns:
         written.append(write_trajectory(out / STREAMS_FILE, sol.t, columns))

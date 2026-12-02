@@ -327,7 +327,9 @@ def _plant_choices(self: Editor) -> dict:
         return self.worker.request("plant_choices", spec=spec, base_dir=base)
     except WorkerError:
         ports = [f"{uid}.{port}" for uid in self.doc.units for port in self.doc.ports(uid)[1]]
-        return {"streams": ports, "parameters": [], "channels": {}, "units": list(self.doc.units)}
+        # The units something flows into (an influent has no state to save).
+        units = [uid for uid in self.doc.units if self.doc.ports(uid)[0]]
+        return {"streams": ports, "parameters": [], "channels": {}, "units": units}
 
 
 def _open_study_dialog(
