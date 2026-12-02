@@ -96,155 +96,69 @@ Transport and reaction are decoupled at all scales:
 The ODE integrator only ever sees the reaction sub-problem — a pure chemistry
 integration over one transport timestep at a fixed spatial location.
 
-### Located events / discontinuities ([`integrate/events.py`](aquakin/integrate/events.py))
+### Located events (`integrate/events.py`)
 
-A plain solve is continuous; on/off pumps, SBR fill/react/settle/decant phase
-switches, relay/saturating control, dosing on/off and tank-level limits are
-**discontinuous**. `aquakin.Event` + `solve_with_events` locate the switch
-exactly and apply a **state reset / mode switch** there, then continue —
-instead of smoothing it or grid-snapping with `searchsorted`. Exposed as an
-`events=` argument on `BatchReactor.solve` and `Plant.solve`; both build their
-RHS and hand it to the shared driver, which returns the trajectory on the
-requested `t_eval` grid plus a `solution.events_log` of `(time, name)` firings.
-**No drift from the plain solve:** the event path reuses the *same* two pieces
-the plain solve uses — the reaction RHS comes from the shared
-`make_chemistry_rhs` factory (batch) or `self._rhs` (plant), and each segment is
-integrated by the canonical `_run_diffeqsolve` (the configured Kvaerno +
-`PIDController` + adjoint), so the per-step integration and the RHS cannot diverge between
-`solve()` and `solve_with_events`. A parity test pins this: an identity reset (or
-a never-firing state event) reproduces the plain `solve()` trajectory, so any
-future change to the RHS/kernel that reaches only one path fails the test
-(`tests/integration/test_events.py`).
+`aquakin.Event` + `solve_with_events` locate a discontinuity (a pump switch, an
+SBR phase, a relay, a level limit) exactly and apply a reset there, instead of
+smoothing it or snapping it to a grid. `BatchReactor.solve` and `Plant.solve`
+take `events=`; the solution carries `events_log` of `(time, name)`.
 
-An `Event` carries exactly one trigger — `at_times=[...]` (a **time event**) or
-`cond_fn(t, y, args)` (a **state event**, located by an optimistix root find on
-the zero crossing, filtered by `direction` ±1) — plus an optional
-`apply(t, y, args) -> y` reset and a `terminal` flag. The driver splits the
-solve into segments at the firings; the boundary convention is that a `t_eval`
-point coinciding with a firing reports its **pre-reset** value (it belongs to
-the segment ending at the event), so the reset defines the next segment's
-initial condition.
-The same holds for the single final point returned when `t_eval` is `None`
-(an event at exactly `t1`, or a terminal event, is applied and logged, but the
-reported state is pre-reset, and its time is where the solve actually stopped),
-so `t_eval=None` and `t_eval=[t_end]` agree. A time event at exactly `t0` is
-applied to `y0` before the first segment and logged. With
-`time_unit=` (`BatchReactor.solve` and `Plant.solve`), events are in the
-requested unit: `events_to_native_time` converts copies (`at_times` scaled,
-`cond_fn`/`apply` wrapped to receive the requested-unit `t`) and the log is
-scaled back. In the plant only the user's events are converted; the SBR unit
-cycle events are built natively and merged after the conversion.
-
-Two paths, one driver (`_drive`), chosen by whether any state event is present:
-- **Time events only** — the segment boundaries are static Python constants and
-  no branch depends on traced state, so the whole solve is a fixed sequence of
-  differentiable diffrax sub-solves: **`jax.grad` flows through it** (the SBR /
-  scheduled-dosing / AD-safe case). It still needs the `dtmax` cap for a stiff
-  reverse-mode gradient, exactly like the plain solve.
-  With time events only the drive also traces under `jax.jit`: the `t_eval`
-  points are assigned to segments by mask, never by reading their values, so
-  a traced grid works. Do not add a concrete conversion (`np.asarray`,
-  `float()`, a Python `if`) of `t_eval`, `y` or `args` to that path.
-- **Any state event** — the firing time/count is discovered at runtime (located
-  via a terminating `diffrax.Event` whose `event_mask` says which fired), so the
-  loop is an **eager forward simulation**, not differentiable through the switch
-  (use a smoothed `cond_fn` where a gradient through the threshold is needed). A
-  `max_segments` guard raises a clear error if a reset fails to clear the
-  threshold and the event re-fires without advancing.
-
-This is distinct from the low-level `Plant.solve(event=<diffrax.Event>)` used
-internally by `run_to_steady_state` (a single terminating event); the
-user-facing API is `events=[Event(...)]`. `events=` is rejected with
-`gradient="stable_adjoint"` (it runs its own segmented solve). It is the
-prerequisite for the SBR unit (#273) and relay/on-off control studies.
-Demonstrated in `examples/event_handling.py` (scheduled ozone re-dosing + a
-bromate-limit terminal cut-off); tested in `tests/integration/test_events.py`
-(reset/terminal/direction/multi-event, AD through a time event, the runaway
-guard, and plant resets checked against the closed form).
-
+- **The event path reuses the plain solve's two pieces**: the RHS
+  (`make_chemistry_rhs` for a reactor, `self._rhs` for the plant) and
+  `_run_diffeqsolve` per segment, through one driver (`_drive`) for both kinds
+  of event. Do not give it its own RHS or integrator: an
+  identity reset must reproduce `solve()` (`tests/integration/test_events.py`).
+- **An `Event` has exactly one trigger**: `at_times=` (time event) or `cond_fn`
+  (state event, root-found, filtered by `direction`), plus an optional `apply`
+  reset and `terminal`.
+- **A reported point at a firing is pre-reset**, for `t_eval` points and for the
+  single final point with `t_eval=None` alike, so the two agree; a time event at
+  exactly `t0` is applied to `y0` and logged.
+- **With `time_unit=`, events are in the requested unit**:
+  `events_to_native_time` converts copies and scales the log back. The plant
+  converts only the user's events; the SBR cycle events are native.
+- **Time events only: the solve is differentiable and traces under `jax.jit`.**
+  Segment boundaries are static and `t_eval` points are assigned by mask, so do
+  not add a concrete conversion (`np.asarray`, `float()`, a Python `if`) of
+  `t_eval`, `y` or `args` on that path. A stiff reverse gradient still needs the
+  `dtmax` cap.
+- **Any state event: the loop is an eager forward simulation**, not
+  differentiable through the switch (use a smoothed `cond_fn` for that);
+  `max_segments` refuses a reset that re-fires without advancing.
+- **The plant's `events=` cannot be differentiated through the stable discrete
+  adjoint** (it has no segmented form) and refuses `integrator.solver` /
+  `colored_jacobian=True`. The low-level `Plant.solve(event=<diffrax.Event>)`
+  (one terminating event, used by `run_to_steady_state`) is a different thing.
 
 ### Compiled-solve caching
 
-Compiling a stiff solve (JAX trace + lower + XLA) dominates its cost, so code
-that solves repeatedly pays in *recompilation*; the integrators cache the
-compiled solve (timings: `docs/plant_performance.md`):
+Compiling a stiff solve dominates its cost, so repeated solving must not
+recompile (timings: `docs/plant_performance.md`; the plant's caches:
+`plant-solve.md`).
 
-- **Models** (`load_model`) are cached by name, so repeated
-  `load_model("asm1")` returns the **same** object (and skips re-parsing the
-  YAML). A `CompiledModel` is immutable in use; `clear_model_cache()` resets
-  the cache. The stable identity is what lets the solver caches key on the
-  model across calls.
-- **Reactor solves** are cached **across instances** in a module-level cache
-  (`integrate/_cache.py`) keyed by `(model identity, solver settings, call
-  signature)`. Two *fresh* reactors for the same model + settings + signature
-  reuse one compiled solve — so building many short-lived reactors (ensembles,
-  library code that constructs reactors internally) no longer recompiles each
-  time. (The `_build_jitted_solve` closure captures only the model and the
-  scalar settings, so the key is complete; argument shapes/dtypes are handled by
-  JAX's own per-function cache.) `BatchReactor`, `PlugFlowReactor` and
-  `ParticleTrackReactor` all route through this cache: the batch key carries the
-  `(t0, t1, t_eval shape)` call signature, the PFR key the fixed geometry
-  (`velocity`/`length`/`n_points`/`n_locations`), and the particle key only the
-  `(model, settings)` — the particle reactor passes the track's sample times
-  and condition fields as **runtime arguments** (not baked into the closure), so
-  an `integrate_ensemble` over same-shape tracks compiles **once** and JAX's
-  per-shape cache covers tracks of differing length. (`BiofilmReactor` keeps a
-  per-instance cache — its multi-compartment geometry makes a complete
-  cross-instance key less clear-cut.)
-- **Plant solves** are cached **per instance** (`Plant._jit_cache`), keyed by
-  signature + settings. The plant RHS closes over the (static) unit graph, so
-  the first solve compiles and every later solve of that plant reuses it —
-  e.g. a parameter sweep / Monte Carlo that builds the plant once and solves
-  many times, or a warm-started steady-state-then-dynamic run. Cross-*instance*
-  sharing is only between plants built by `Plant.from_spec` from specs of the
-  same fingerprint (as built, model and table content included) and unchanged
-  since: a structural key computed from an arbitrary plant would be fragile,
-  but the spec fingerprint already defines what is simulated (the study
-  staleness check relies on it), and any mutator ends the sharing
-  (`.claude/rules/plant-solve.md`). **Located-event solves** (`events=`) are cached too: every
-  segment runs one jitted program from `events.build_segment_solver` whose
-  segment bounds, save grid, `y0`, `args` and RHS context (the plant's cached
-  recycle maps; the batch reactor's `params` and conditions) are runtime
-  arguments, so all segments of a solve share one compile and a repeat solve
-  compiles nothing. The key is `SegmentSettings.cache_key()` (the settings key
-  plus the root-find tolerances), whether a grid is reported, and
-  `events.segment_signature` (the state events' `cond_fn` / `direction`: time
-  events, resets and names stay in the eager driver and are not compiled);
-  the plant adds its recycle `cache_flags()` and keeps the entry in
-  `_jit_cache` under `"events"`, the batch reactor uses the shared
-  `cached_jitted_solver` keyed on the model. A `cond_fn` keys by its own
-  equality, so `events_to_native_time` wraps it in a value object
-  (`_InRequestedTime`) rather than a lambda. `Plant.solve_sensitivity` is cached the same way (keyed
-  by its static structure, everything else a runtime argument — see its bullet
-  above). The event path (`run_to_steady_state`) is not cached
-  (run-once). The `stable_adjoint` path is **not** cached: `solve` routes to it
-  only under reverse-mode differentiation (traced `params` / `y0`), and there the
-  adjoint's `custom_vjp` is traced directly into the outer computation — routing
-  it through an inner `jax.jit` does not compose with an outer reverse-mode pass.
-  A jitted calibration loss amortizes the (large) plant compile across optimizer
-  iterations through the *outer* jit. Do not add a concrete-input cache to that
-  path: no public call reaches it with concrete inputs. Jitting that loss is possible because
-  `_coerce_atol` returns the 0-d `atol` array unchanged under tracing instead of
-  forcing it to a Python `float` (a `float()` on a tracer raises a
-  concretization error).
-
-**Correctness guarantees.** A cache key never omits anything that changes the
-compiled result, so a hit always returns a solver compiled for the exact same
-computation. The key materializes `atol` values, which is impossible **under
-tracing** (a calibration loss differentiating through `solve`); in that case the
-key is `None` and the cache is bypassed (the solve is traced into the outer
-computation, which JAX compiles as a whole, so caching gives nothing there
-anyway). The reactor cache assumes the model is not mutated after the first
-solve; the plant's is dropped by `Plant._structure_changed()` whenever a unit,
-connection or influent is added (`.claude/rules/plant-solve.md`).
-
-**What this is and isn't.** It removes *duplicate* compiles; it does not remove
-the first compile of each distinct `(model/plant, settings, signature)`, and
-the JAX **persistent** (cross-process / cross-run) compilation cache does *not*
-help these Diffrax solves (verified: no reuse across processes for either an
-ASM1 reactor or the BSM2 plant — it caches only the XLA step, not tracing, and
-Diffrax programs miss it across processes). So this speeds repeated solving
-within a process; it does not by itself shrink a cold test suite where each test
-compiles a distinct configuration once.
-
----
+- **`load_model` is cached by name** and returns the same object
+  (`clear_model_cache()` resets it); the solver caches key on that identity, so
+  a `CompiledModel` must not be mutated after its first solve.
+- **Reactor solves share a module-level cache** (`integrate/_cache.py`) keyed by
+  model identity, solver settings and call signature, across instances.
+  `BatchReactor`, `PlugFlowReactor` and `ParticleTrackReactor` use it;
+  `BiofilmReactor` keeps a per-instance cache. Anything that varies between calls
+  (the particle track's times and fields, a segment's bounds, `y0`, `args`) is a
+  runtime argument, never baked into the closure.
+- **Located-event segments share one compiled program per solve**
+  (`events.build_segment_solver`), keyed by `SegmentSettings.cache_key()`,
+  whether a grid is reported, and `events.segment_signature` (the state events'
+  `cond_fn` / `direction`). A `cond_fn` keys by its own equality, so wrap it in a
+  value object (as `_InRequestedTime`), never a fresh lambda.
+- **A key never omits anything that changes the compiled result.** Under
+  tracing the key (which materializes `atol`) is `None` and the cache is
+  bypassed: the solve is traced into the outer computation. `_coerce_atol`
+  returns a traced `atol` unchanged, so do not add a `float()` there.
+- **Do not cache the plant's stable-adjoint route**: its `custom_vjp` is traced
+  into the outer reverse pass, which an inner `jax.jit` does not compose with,
+  and no public call reaches it with concrete inputs. `run_to_steady_state` is
+  run-once and uncached.
+- **These caches remove duplicate compiles within a process only.** JAX's
+  persistent compilation cache does not help a Diffrax solve across processes
+  (`.claude/notes/plant-log.md`), so a cold test suite pays each distinct
+  configuration's compile once.
