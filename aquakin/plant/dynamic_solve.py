@@ -1053,9 +1053,13 @@ def _build_jitted_solve(
     collapsing the per-RHS recycle resolution from ``n_recycle_edges + 1``
     sweeps to one. Bit-identical to probing it every call.
     """
-    t0_arr = jnp.asarray(float(t0))
 
     def make_rhs(y0, params):
+        # Built inside the compiled solve's own trace: an array made here at
+        # build time would be a tracer when the build runs inside an outer
+        # ``jax.jit`` / ``jacfwd``, and the cached solve would carry it into
+        # every later trace.
+        t0_arr = jnp.asarray(float(t0))
         rhs, _ = self._recycle.cached_rhs(t0_arr, self._split_state(y0), params)
         return rhs
 
