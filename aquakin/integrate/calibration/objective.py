@@ -318,11 +318,13 @@ def _build_objective(
 
         _sig_core = _cached_jit(("sigma_hat",) + struct_key, lambda: jax.jit(_sigma_hat))
 
-        def sigma_hat_of(theta):
+        def _sigma_hat_at(theta):
             return _sig_core(jnp.asarray(theta), *data)
 
-        def set_sigma_hat(value):
+        def _set_sigma(value):
             sigma_box[0] = jnp.asarray(value)
+
+        sigma_hat_of, set_sigma_hat = _sigma_hat_at, _set_sigma
 
     if cfg.optimizer == "gauss_newton":
         # Minimise the residual vector (0.5||r||^2 == the scalar objective) with
