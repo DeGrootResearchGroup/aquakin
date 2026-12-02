@@ -157,7 +157,7 @@ shipped model is: `docs/model_catalog.md`.
 
 ## Non-negative states
 
-- `positivity_limiter:` (throttles the *net reaction* output near zero) and
+- `positivity_limiter:` (throttles each *process* by its most-depleted reactant) and
   `clip_negative_states:` (clamps the rate *inputs*, and a state-derived pH, to
   `>= 0`) are distinct and both act inside `CompiledModel.dCdt` on the
   reaction term only. **Never apply either to transport**: transport on the raw
@@ -169,13 +169,17 @@ shipped model is: `docs/model_catalog.md`.
   what stops the Monod-at-negative-`C` blow-up, which the limiter does not
   (`asm1` needs it once a settler recycles concentrated solids into a small
   reactor).
-- The limiter scales each species' consumption on its own, so below
-  `threshold` it breaks the balance of every reaction whose partners are not
-  throttled alike: it creates mass. **List in `positivity_limiter.exclude` any
-  species whose working range lies below the threshold in its own units** (a
-  dissolved metal at its solubility, a seed solid, an ion a precipitation
-  drives to zero), as `asm2d_chemp` does for its iron and phosphate; a model
-  that `extends:` a limited one inherits the limiter for its new species too.
+- **The limiter scales whole processes, never a species' net term**: a
+  per-species scale throttles one side of a reaction and not the other, so it
+  creates mass. A process depends on every reactant through the limiter, so
+  the structural Jacobian pattern (`structural_sparsity_pattern`) must include
+  them.
+- **List in `positivity_limiter.exclude` any species whose normal range lies
+  below the threshold in its own units** (a dissolved metal at its solubility,
+  a seed solid, dissolved hydrogen) and any lumped tracker such as `XTSS`
+  (`test_positivity_properties.py` checks that one): throttling there holds its consumers back
+  and moves the steady state, as `asm2d_chemp` shows for its iron and phosphate.
+  A model that `extends:` a limited one inherits the limiter for its new species.
 - **Every shipped model sets `clip_negative_states: true`**, and a new one must
   too: `tests/unit/test_shipped_rate_singularities.py` requires every shipped
   model's rates at a `-1e-9` state to equal those at `0`, because a Monod or

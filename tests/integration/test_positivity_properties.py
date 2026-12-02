@@ -172,6 +172,75 @@ def test_the_reaction_term_never_drives_a_species_below_zero(name):
     assert driven_negative(model) - _expected(name) == set()
 
 
+def _limited_names():
+    return [n for n in _model_names() if _limited(aquakin.load_model(n))]
+
+
+def _limited_rates(model):
+    """The process rates a limited model integrates: each rate times its
+    positivity factor."""
+
+    def rates(c, params, fields, loc):
+        r = model.rates(c, params, fields, loc)
+        return r * model._positivity_factor(r, model.compute_stoich(params), c)
+
+    return rates
+
+
+@pytest.mark.parametrize("name", _limited_names())
+def test_no_limited_process_drains_a_species_at_zero(name):
+    """The positivity limiter throttles whole processes, so a limited model is
+    checked process by process too: once limited, no process consumes a
+    species at zero. A species the model excludes from the limiter is checked
+    by its own switching functions."""
+    model = aquakin.load_model(name)
+    rates, zero, params = _evaluate(model, _limited_rates(model))
+    stoich = np.asarray(model.compute_stoich(params))
+    flux = rates[:, :, None] * stoich[None, :, :]
+    tol = RELATIVE_TOL * np.abs(flux).max(axis=(1, 2), keepdims=True)
+    drained = (zero[:, None, :] & (flux < -tol)).any(axis=(0, 1))
+    assert {model.species[i] for i in np.flatnonzero(drained)} == set()
+
+
+@pytest.mark.parametrize("name", _limited_names())
+def test_the_positivity_limiter_adds_no_conservation_residual(name):
+    """In the random states with every zeroed species raised to 0.3 of the
+    threshold, where the limiter throttles its consumers but their rates are
+    not already zero, the limited reaction term balances every quantity of
+    the model's composition table exactly as well as the unlimited
+    ``stoich.T @ rates`` does: the limiter scales whole processes, so it adds
+    no residual beyond round-off of the flux through each quantity. A
+    per-species limiter left a residual of about 1e-3 of the flux on asm2d."""
+    from aquakin.utils.balance import _composition_matrix
+
+    model = aquakin.load_model(name)
+    params = model.default_parameters()
+    fields = model.default_conditions().fields
+    _, content = _composition_matrix(model, model.composition(params=params))
+    C, zero = _states(model)
+    C = jnp.asarray(np.where(zero, 0.3 * model.positivity_threshold, C))
+    stoich = np.asarray(model.compute_stoich(params))
+    limited, rates = (
+        np.asarray(jax.jit(jax.vmap(lambda c, f=f: f(c, params, fields, 0)))(C))
+        for f in (model.dCdt, model.rates)
+    )
+    raw = rates @ stoich
+    assert np.abs(limited - raw).max() > 1e-3 * np.abs(raw).max(), "the limiter is not active"
+    flux = np.abs(rates) @ np.abs(stoich) @ np.abs(content).T
+    added = np.abs(limited @ content.T) - np.abs(raw @ content.T)
+    assert np.all(added <= 1e-12 * flux)
+
+
+@pytest.mark.parametrize("name", _limited_names())
+def test_a_lumped_solids_tracker_is_excluded_from_the_limiter(name):
+    """A lumped suspended-solids state (``XTSS``) is a weighted sum of the
+    particulates, not a reactant: a process that lowers it must not stop
+    because it is low. Every limited model that tracks one excludes it."""
+    model = aquakin.load_model(name)
+    lumped = {model.species_index[s] for s in model.species if s in LUMPED_TSS_SPECIES}
+    assert lumped <= set(model.positivity_excluded)
+
+
 def test_recorded_drains_name_real_models_and_species():
     names = set(_model_names())
     for pair in RECORDED_DRAINS:

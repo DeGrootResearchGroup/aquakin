@@ -410,12 +410,12 @@ def _check_limiter_species(limiter: PositivityLimiterSpec | None, species_set: s
 class PositivityLimiterSpec(BaseModel):
     """Optional ``positivity_limiter:`` block.
 
-    Throttles each species' net reaction term as its concentration approaches
-    ``threshold``, preventing negative states and the stiffness they cause.
-    ``exclude`` lists species the limiter leaves alone: one whose working range
-    lies far below ``threshold`` in its own units (a dissolved metal held near
-    its solubility), where throttling its consumption but not its partners'
-    would break the mass balance.
+    Throttles each process as a whole as its most-depleted reactant falls below
+    ``threshold``, preventing negative states and the stiffness they cause while
+    keeping every reaction balanced. ``exclude`` lists species the limiter does
+    not count as depleted: one whose normal range lies below ``threshold`` in
+    its own units (a dissolved metal held near its solubility, dissolved
+    hydrogen), where throttling would hold its consumers back.
     """
 
     model_config = ConfigDict(extra="forbid")

@@ -43,19 +43,17 @@ species:
 conditions:
   - {name: pH, default: 7.0, description: "Operating pH (fixed)."}
 
-# ASM2d's positivity limiter (threshold 1e-3, in each species' own units) is kept
-# for the biological species but not applied to the species the precipitation
-# reactions consume: the iron and the phosphate. The limiter throttles each
-# species' consumption on its own, so near zero it would slow one side of a
-# precipitation reaction and not the other, creating iron or phosphorus, and the
-# solve would stall. Dissolved Fe3+ sits near its solubility, around 1e-13
-# mol/m3, ten decades below the threshold; the seed solids start at 1e-6 mol/m3;
-# and a dose above the phosphate present drives SPO4 toward zero.
-# clip_negative_states still guards the rates against a transiently negative
-# state, and ASM2d's phosphate uptake vanishes with SPO4 through its own
-# half-saturation terms.
+# ASM2d's positivity limiter (threshold 1e-3, in each species' own units) does
+# not count the iron or the phosphate as depleted. Dissolved Fe3+ sits near its
+# solubility, around 1e-13 mol/m3, ten decades below the threshold; the seed
+# solids start at 1e-6 mol/m3; and a dose above the phosphate present drives
+# SPO4 toward zero. Throttled there, precipitation would be held away from its
+# equilibrium. clip_negative_states still guards the rates against a
+# transiently negative state, and ASM2d's phosphate uptake vanishes with SPO4
+# through its own half-saturation terms. The list replaces ASM2d's, so it
+# repeats ASM2d's XTSS.
 positivity_limiter:
-  exclude: [S_Fe3, X_FePO4, X_FeOH3, SPO4]
+  exclude: [XTSS, S_Fe3, X_FePO4, X_FeOH3, SPO4]
 
 precipitation:
   pH_field: pH

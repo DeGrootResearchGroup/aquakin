@@ -57,8 +57,8 @@ speciation:
   - {species: S_SO4, molar_mass: 32000, charge: 2}
   - {species: S_NO, molar_mass: 14000, charge: 1}
 
-# --- Positivity scheme: throttle net consumption as a species approaches
-#     `threshold`, preventing negative states / stiffness.
+# --- Positivity scheme: throttle each process as its most-depleted reactant
+#     approaches `threshold`, preventing negative states / stiffness.
 positivity_limiter:
   threshold: 1.0e-3
 

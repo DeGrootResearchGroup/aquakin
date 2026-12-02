@@ -45,15 +45,20 @@ conditions:
 # rates blow up to the trivial zero state).
 clip_negative_states: true
 
-# Throttle each species' net reaction term as its concentration approaches zero
-# (R_lim = max(R,0) + min(R,0)*C/max(C,threshold)). clip_negative_states guards
+# Throttle each process as its most-depleted reactant approaches zero (the rate
+# times min over its reactants of C/max(C,threshold)), which keeps every
+# reaction balanced. clip_negative_states guards
 # the rate *inputs*, but in a tight-recycle plant a soluble that is fully consumed
 # in one zone (VFA, nitrate) can still integrate slightly negative and recirculate
 # as a conserved negative pool; this limiter keeps the *state* non-negative. It is
 # identity at feasible states (concentrations above the threshold), so a healthy
 # steady state is unchanged.
+# XTSS is the lumped suspended solids, a weighted sum of the particulates the
+# processes already track, so it never counts as depleted: hydrolysis and decay
+# lower it, but must not stop because it is low.
 positivity_limiter:
   threshold: 1.0e-3
+  exclude: [XTSS]
 
 parameters:
   KALK_H: {value: 0.0001, transform: positive_log, bounds: [1e-06, 0.01], units: "kmol/m3"}
