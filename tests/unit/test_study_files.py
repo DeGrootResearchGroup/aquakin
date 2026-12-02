@@ -127,3 +127,60 @@ def test_progress_reports_a_fraction_when_the_total_is_known():
     assert Progress("profile", 1, 4).fraction == 0.25
     assert Progress("fit", 5).fraction is None
     assert Progress("design", 3, 2).fraction == 1.0
+
+
+@pytest.mark.parametrize("style", ["standard", "excel-comma-decimal"])
+def test_every_table_reads_back_exactly_in_either_csv_style(tmp_path, style):
+    from aquakin.utils.result_files import detect_csv_style, read_table, write_table
+
+    t = np.array([0.0, 0.5, 1.0])
+    columns = {"a.SNH": np.array(AWKWARD[:3]), "a.Q": np.array([1.0, np.nan, -np.inf])}
+    path = write_trajectory(tmp_path / "s.csv", t, columns, style=style)
+    assert detect_csv_style(path) == style
+    t2, back = read_trajectory(path)
+    np.testing.assert_array_equal(t2, t)
+    for name, values in columns.items():
+        np.testing.assert_array_equal(back[name], values)
+    np.testing.assert_array_equal(read_trajectory(path, ["a.Q"])[1]["a.Q"], columns["a.Q"])
+    F = np.array([[AWKWARD[0], AWKWARD[3]], [AWKWARD[3], AWKWARD[4]]])
+    m, rows, cols = read_matrix(write_matrix(tmp_path / "F.csv", F, ["x;1", "y"], style=style))
+    np.testing.assert_array_equal(m, F)
+    assert rows == ["x;1", "y"] and cols == ["x;1", "y"]
+    table = read_table(
+        write_table(tmp_path / "r.csv", {"name": ["a,b", "c"], "v": [1 / 3, None]}, style=style)
+    )
+    assert table == {"name": ["a,b", "c"], "v": [1 / 3, None]}
+
+
+def test_the_comma_decimal_style_is_what_a_comma_decimal_spreadsheet_opens():
+    """``;`` between fields, ``,`` as the decimal mark, nothing else changed."""
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = write_trajectory(
+            Path(folder) / "s.csv", [0.5], {"a.Q": [1e-05], "b": [2.25]}, style="excel-comma-decimal"
+        )
+        assert path.read_text() == "t;a.Q;b\n0,5;1e-05;2,25\n"
+
+
+def test_a_block_sets_the_style_writers_use_unless_given_one(tmp_path):
+    from aquakin.utils.result_files import csv_style, current_csv_style, detect_csv_style
+
+    assert current_csv_style() == "standard"
+    with csv_style("excel-comma-decimal"):
+        assert current_csv_style() == "excel-comma-decimal"
+        inside = write_trajectory(tmp_path / "in.csv", [1.5], {"x": [2.5]})
+        given = write_trajectory(tmp_path / "given.csv", [1.5], {"x": [2.5]}, style="standard")
+    assert current_csv_style() == "standard"
+    assert inside.read_text() == "t;x\n1,5;2,5\n"
+    assert given.read_text() == "t,x\n1.5,2.5\n"
+    with pytest.raises(ValueError, match=r"no CSV style 'tab'; the styles are \['standard', "):
+        write_trajectory(tmp_path / "bad.csv", [1.0], {"x": [1.0]}, style="tab")
+    with pytest.raises(ValueError, match="no CSV style 'tab'"), csv_style("tab"):
+        pass  # never reached: the style is refused on entry
+    assert detect_csv_style(write_trajectory(tmp_path / "one.csv", [2.0], {})) == "standard"
+    one = tmp_path / "one_comma.csv"
+    one.write_text("t\n2,5\n")  # one column: its decimal comma says the style
+    assert detect_csv_style(one) == "excel-comma-decimal"
+    np.testing.assert_array_equal(read_trajectory(one)[0], [2.5])

@@ -27,7 +27,13 @@ import numpy as np
 import yaml
 
 from aquakin.study.common import DRAWS_FILE, RESULTS
-from aquakin.utils.result_files import read_trajectory, trajectory_header, write_yaml
+from aquakin.utils.result_files import (
+    CSV_STYLES,
+    detect_csv_style,
+    read_trajectory,
+    trajectory_header,
+    write_yaml,
+)
 
 #: The index of a study's results, inside ``results/``. Its name is part of
 #: the stored format.
@@ -79,7 +85,9 @@ def build_index(out: Path, inputs: IndexInputs) -> dict:
     Returns
     -------
     dict
-        ``{"kind", "time_unit", "tables": {name: entry}, "files": [...]}``.
+        ``{"kind", "time_unit", "csv", "tables": {name: entry}, "files": [...]}``;
+        ``csv`` is the style the result tables are written in (``None`` when
+        there are none, or they differ).
     """
     units, clock = stream_units(inputs.flowsheet, inputs.groups)
     tables: dict = {}
@@ -95,9 +103,11 @@ def build_index(out: Path, inputs: IndexInputs) -> dict:
                 "layout": "trajectory",
                 **_series(t, list(columns), inputs.groups, units),
             }
+    styles = {detect_csv_style(out / entry["file"]) for entry in tables.values() if "file" in entry}
     return {
         "kind": inputs.kind,
         "time_unit": inputs.time_unit or clock,
+        "csv": styles.pop() if len(styles) == 1 else None,
         "tables": tables,
         "files": files,
     }
@@ -127,8 +137,9 @@ def read_index(folder: Path, inputs: Callable[[], IndexInputs]) -> dict:
 
 def _describe(path: Path, groups: list[str], units: dict) -> dict:
     """One CSV result file's entry."""
+    separator = CSV_STYLES[detect_csv_style(path)][0]
     with open(path, newline="") as handle:
-        header = next(csv.reader(handle), [])
+        header = next(csv.reader(handle, delimiter=separator), [])
     if header and header[0] == "t":
         t, _ = read_trajectory(path, [])
         entry = {"layout": "trajectory", **_series(t, trajectory_header(path)[1:], groups, units)}

@@ -90,6 +90,7 @@ from aquakin.study.common import PROFILE_SUMMARY_FILE as PROFILE_SUMMARY_FILE
 from aquakin.study.common import STATES as STATES
 from aquakin.study.common import STUDIES_DIR as STUDIES_DIR
 from aquakin.study.index import IndexInputs, plant_observations, write_index
+from aquakin.study.project import project_csv_style
 from aquakin.study.reactor import REQUIRED as REACTOR_REQUIRED
 from aquakin.study.reactor import (
     check_reactor_study,
@@ -102,6 +103,7 @@ from aquakin.study.reactor import (
 )
 from aquakin.study.running import RunLock, refuse_while_running, run_state
 from aquakin.utils.result_files import (
+    csv_style,
     read_named_values,
     write_named_values,
     write_trajectory,
@@ -1221,10 +1223,13 @@ def _run_held(folder: Path, replace: bool, progress) -> None:
     if partial.exists():
         shutil.rmtree(partial)  # left by a run that was killed
     try:
-        if study.reactor is not None:
-            written = run_reactor_study(folder, study, partial, progress)
-        else:
-            written = _RUNNERS[study.kind](folder, study, partial, progress)
+        # The project's style for every CSV table the run writes (a study is
+        # <project>/studies/<name>).
+        with csv_style(project_csv_style(folder.parent.parent)):
+            if study.reactor is not None:
+                written = run_reactor_study(folder, study, partial, progress)
+            else:
+                written = _RUNNERS[study.kind](folder, study, partial, progress)
     except BaseException as exc:
         from aquakin.progress import Cancelled
 
