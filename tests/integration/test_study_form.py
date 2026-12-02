@@ -266,6 +266,12 @@ def test_the_results_of_a_steady_simulation_read_with_units(project):
     units = results["units"]["effluent"]
     assert units["Q"] == "m³/d" and units["SNH"] == units["TN"] == "g_N/m³"
     assert units["COD"] == "g_COD/m³" and units["TSS"] == "g/m³"
+    # A temperature on file (kelvin) is given in °C.
+    streams = folder / "results" / "streams.yaml"
+    values = yaml.safe_load(streams.read_text())
+    values["effluent"]["T"] = 288.15
+    streams.write_text(yaml.safe_dump(values))
+    assert study_results(folder)["streams"]["effluent"]["T"] == pytest.approx(15.0)
     (folder / "results" / "measured.yaml").unlink()  # only the streams were saved
     assert "measured" not in study_results(folder)
 
@@ -411,7 +417,14 @@ def test_the_results_of_each_analysis_read_as_plain_data(project):
     fitted = read_results(fit, "fitted")
     assert fitted["t"] == [0.5, 1.0] and fitted["columns"] == {"effluent.SNH": [1.05, None]}
     assert read_results(fit, "data")["columns"] == {"effluent.SNH": [1.0, 1.2]}
+    from aquakin.study.index import write_index
+    from aquakin.study.study import _index_inputs, load_study
+
+    write_index(fit / "results", _index_inputs(fit, load_study(fit)))  # as a run writes it
     (fit / "obs.csv").unlink()  # the data gone: the fit alone
+    with pytest.raises(StudyError, match="study c no longer has its data table"):
+        read_results(fit, "data")
+    (fit / "results" / "index.yaml").unlink()
     assert "data" not in study_results(fit)["index"]["tables"]
 
     prof = create_study(
@@ -437,9 +450,20 @@ def test_the_results_of_each_analysis_read_as_plain_data(project):
     )  # fmt: skip
     (rank / "results").mkdir()
     assert _no_index(study_results(rank)) == {"kind": "rank", "files": [], "criterion": "A", **NOT_RUN}
-    write_table(rank / "results" / "ranking.csv", {"rank": [1], "candidate": ["a"], "A": [0.5]})
+    write_table(
+        rank / "results" / "ranking.csv",
+        {"rank": [1, 2], "candidate": ["a", "b"], "A": [0.5, None]},
+    )
     found = study_results(rank)
-    assert found["criterion"] == "A" and found["table"]["candidate"] == ["a"]
+    assert found["criterion"] == "A" and found["table"]["candidate"] == ["a", "b"]
+    # A table named by no stream: its columns as they are, text and empty cells kept.
+    entry = found["index"]["tables"]["ranking"]
+    assert entry["columns"] == ["rank", "candidate", "A"] and "groups" not in entry
+    table = read_results(rank, "ranking")
+    assert table["columns"] == {"rank": [1.0, 2.0], "candidate": ["a", "b"], "A": [0.5, None]}
+    stats = read_results(rank, "ranking", columns=["candidate", "A"], stats=True)["stats"]
+    assert stats["candidate"] == dict.fromkeys(["min", "max", "mean", "p05", "p50", "p95", "final"])
+    assert stats["A"]["mean"] == 0.5 and stats["A"]["final"] == 0.5
 
 
 def test_a_reactor_study_is_created_with_its_data_and_model_where_a_run_reads_them(

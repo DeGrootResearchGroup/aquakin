@@ -1,9 +1,19 @@
 """The results view's tables and charts (``aquakin_ui.results``), from results
-shaped as the worker's ``study_results`` gives them."""
+shaped as the worker's ``study_results`` and ``read_results`` give them."""
 
 import pytest
 
-from aquakin_ui.results import MAX_HOVER, NO_VALUE, channels_of, fmt, line_chart, steady_table
+from aquakin_ui.results import (
+    MAX_HOVER,
+    MAX_POINTS,
+    NO_VALUE,
+    channels_of,
+    chart_requests,
+    fmt,
+    line_chart,
+    series_streams,
+    steady_table,
+)
 
 
 def test_values_read_at_four_significant_figures():
@@ -32,19 +42,37 @@ def test_a_steady_state_is_a_table_of_channels_by_stream():
     }
 
 
+#: A run in time's results index, as ``study_results`` gives it.
+INDEX = {
+    "kind": "simulate",
+    "time_unit": "d",
+    "tables": {
+        "measured": {"layout": "trajectory", "rows": 5, "groups": {"tank.out": ["TN"]}},
+        "streams": {
+            "layout": "trajectory",
+            "rows": 5,
+            "groups": {"tank.out": ["Q", "SNH", "TN"], "waste": ["Q"]},
+        },
+    },
+}
+
+#: The columns of it ``read_results`` gives for a chart.
 RUN = {
     "t": [0.0, 0.5, 1.0, 1.5, 2.0],
     "time_unit": "d",
-    "units": {"tank.out": {"SNH": "g_N/m³", "Q": "m³/d"}},
-    "measured": {"tank.out": {"TN": [20.0, 15.0, 12.5, 12.0, 11.9]}},
-    "streams": {
-        "tank.out": {"Q": [2000.0] * 5, "SNH": [30.0, 10.0, None, 4.0, 3.9], "TN": [0] * 5}
+    "units": {"tank.out.SNH": "g_N/m³", "tank.out.Q": "m³/d"},
+    "columns": {
+        "tank.out.TN": [20.0, 15.0, 12.5, 12.0, 11.9],
+        "tank.out.Q": [2000.0] * 5,
+        "tank.out.SNH": [30.0, 10.0, None, 4.0, 3.9],
     },
 }
 
 
 def test_a_run_in_time_is_a_chart_per_channel():
-    assert channels_of(RUN, "tank.out") == ["TN", "Q", "SNH"]
+    assert series_streams(INDEX) == ["tank.out", "waste"]
+    assert channels_of(INDEX, "tank.out") == ["TN", "Q", "SNH"]
+    assert channels_of(INDEX, "tank.out", ("measured",)) == ["TN"]
     svg = line_chart(RUN, "tank.out", "SNH")
     assert svg.startswith('<svg class="ak-chart"') and svg.endswith("</svg>")
     assert "SNH (g_N/m³)" in svg and "time (d)" in svg
@@ -54,19 +82,32 @@ def test_a_run_in_time_is_a_chart_per_channel():
     flat = line_chart(RUN, "tank.out", "Q")
     assert ">2,000<" in flat and "1,900" in flat
     # Large values on a fine step are labelled in full, not in thousands.
-    big = {"t": [0.0, 1.0], "streams": {"s": {"Q": [18061.0, 18064.0]}}}
+    big = {"t": [0.0, 1.0], "columns": {"s.Q": [18061.0, 18064.0]}}
     assert ">18,062<" in line_chart(big, "s", "Q")
     with pytest.raises(KeyError, match="no channel 'NH4'"):
         line_chart(RUN, "tank.out", "NH4")
 
 
+def test_a_chart_asks_for_its_columns_from_the_table_that_holds_them():
+    """A measurement comes from ``measured``, flow and species from ``streams``,
+    each table asked once, thinned to what a chart draws."""
+    assert chart_requests(INDEX, "tank.out", ["TN", "Q", "SNH"]) == [
+        {"table": "measured", "columns": ["tank.out.TN"], "every": 1},
+        {"table": "streams", "columns": ["tank.out.Q", "tank.out.SNH"], "every": 1},
+    ]
+    long = {"tables": {"streams": {"rows": 2 * MAX_POINTS + 1, "groups": {"s": ["Q"]}}}}
+    assert chart_requests(long, "s", ["Q"]) == [{"table": "streams", "columns": ["s.Q"], "every": 3}]
+    with pytest.raises(KeyError, match="waste has no channel 'TN'"):
+        chart_requests(INDEX, "waste", ["TN"])
+
+
 def test_a_long_run_is_thinned_and_an_empty_one_says_so():
     n = 5000
-    run = {"t": [i / 100 for i in range(n)], "streams": {"s": {"Q": [float(i) for i in range(n)]}}}
+    run = {"t": [i / 100 for i in range(n)], "columns": {"s.Q": [float(i) for i in range(n)]}}
     svg = line_chart(run, "s", "Q")
     assert svg.count("<title>") <= MAX_HOVER + 1
     assert "time (" not in svg  # no unit given, none shown
-    empty = line_chart({"t": [0.0], "streams": {"s": {"Q": [None]}}}, "s", "Q")
+    empty = line_chart({"t": [0.0], "columns": {"s.Q": [None]}}, "s", "Q")
     assert "no finite values" in empty and "<polyline" not in empty
 
 
@@ -107,8 +148,11 @@ def test_each_analysis_is_shown_as_tables_and_charts():
                 "message": "ok",
                 "sigma_estimate": {"eff.SNH": 0.3},
             },
-            "fitted": {"t": [0.0, 1.0], "values": {"eff": {"SNH": [1.0, 2.0]}}},
-            "data": {"t": [0.0, 1.0], "values": {"eff": {"SNH": [1.1, None]}}},
+            "index": {"tables": {"fitted": {"groups": {"eff": ["SNH"]}}}},
+            "series": {
+                "fitted": {"t": [0.0, 1.0], "columns": {"eff.SNH": [1.0, 2.0]}},
+                "data": {"t": [0.0, 1.0], "columns": {"eff.SNH": [1.1, None]}},
+            },
         }
     )
     assert calibrate["lines"] == ["The fit converged after 4 iterations (ok)."]

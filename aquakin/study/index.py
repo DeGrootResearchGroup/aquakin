@@ -142,23 +142,22 @@ def _describe(path: Path, groups: list[str], units: dict) -> dict:
 
 
 def _series(t, columns: list[str], groups: list[str], units: dict) -> dict:
-    """A trajectory's columns, rows and time range, its columns grouped by
-    stream when they are named after one, with their units."""
+    """A trajectory's columns, rows and time range, its columns grouped by the
+    stream (or experiment) each is named after, with their units."""
     t = np.asarray(t, dtype=float)
+    grouped = by_group(dict.fromkeys(columns), groups)
     entry: dict = {
         "columns": columns,
         "rows": int(t.size),
         "t": [finite(t[0]), finite(t[-1])] if t.size else None,
+        "groups": {g: list(channels) for g, channels in grouped.items()},
     }
-    if groups:
-        grouped = by_group(dict.fromkeys(columns), groups)
-        entry["groups"] = {g: list(channels) for g, channels in grouped.items()}
-        known = {
-            g: {c: units[g][c] for c in channels if c in units.get(g, {})}
-            for g, channels in grouped.items()
-        }
-        if any(known.values()):
-            entry["units"] = {g: u for g, u in known.items() if u}
+    known = {
+        g: {c: units[g][c] for c in channels if c in units.get(g, {})}
+        for g, channels in grouped.items()
+    }
+    if any(known.values()):
+        entry["units"] = {g: u for g, u in known.items() if u}
     return entry
 
 

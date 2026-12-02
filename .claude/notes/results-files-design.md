@@ -1,6 +1,7 @@
 # Study results as files: design proposal (2026-12-01)
 
-Status: **proposal**; D1–D6 decided (at the end). Builds
+Status: D1–D6 decided (at the end); step 1 implemented (`aquakin/study/index.py`,
+`query.py`). Builds
 on `.claude/notes/studies-design.md`; nothing here is implemented.
 
 ## The problem
@@ -79,7 +80,7 @@ Typical sizes in today's CSV (~19 bytes a value):
 ```
 results/
   index.yaml          NEW  every table: file, columns, units, rows, t range, time unit, bytes
-  summary.yaml        NEW  per saved channel: min, max, mean, time-weighted mean, p05/p50/p95, final;
+  statistics.yaml     NEW  per saved channel: min, max, mean, time-weighted mean, p05/p50/p95, final;
                            per stream: flow-weighted concentrations, loads; (later) indices, limits
   streams.csv         as today: the named streams, now with every plant inlet and outlet by default
   measured.csv        as today
@@ -105,7 +106,7 @@ One library function, used by all:
 
 ```python
 aquakin.study.read_results(
-    path, table=None,           # None: index.yaml + summary.yaml only
+    path, table=None,           # None: the index only
     columns=None,               # names or glob patterns ("effluent.*", "settler.X_*")
     t=None,                     # (start, end) in the study's time unit
     every=None,                 # keep every n-th row, or a resampling interval
@@ -115,14 +116,14 @@ aquakin.study.read_results(
 ```
 
 - **`study_results` changes** (owner's decision, D5) to return everything
-  without a time or draw axis: the index, the summary, steady-state values, fit
+  without a time or draw axis: the index, steady-state values, fit
   and Fisher summaries, matrices, ranking and profile tables, posterior
   statistics. Time series (simulation, a calibration's fitted curves and its
   data) and posterior draws come only from `read_results`; the editor requests
   what a chart plots, through a new worker command. It is a public function, so
   the change gets a `changed` changelog fragment pointing scripts at
   `read_results`.
-- **MCP**: `study_results` (index + summary), and `query_results` wrapping
+- **MCP**: `study_results` (the index, summaries and steady values), and `query_results` wrapping
   `read_results` with a default `max_values` (about 2,000), whose refusal tells
   the assistant how to narrow the request.
 - **CLI**: `aquakin study show <path> [--table] [--columns] [--stats]`, for
@@ -179,7 +180,7 @@ choice**, setting the field separator and the decimal mark together:
 
 ## Indices and compliance (separate design)
 
-`summary.yaml` reserves `indices:` and `limits:` sections. Filling them needs
+`statistics.yaml` reserves `indices:` and `limits:` sections. Filling them needs
 a plant to declare roles (effluent, influent, waste, aerated tanks): the BSM
 evaluators take those as ports with BSM defaults. That is its own design
 (a `limits:` setting on a stream; an `evaluation:` block naming the roles),
@@ -194,16 +195,17 @@ written next, and plugs into this layout without changing it.
 | D3 | precision | lossless `repr` (the existing rule, bit-for-bit) or 7 significant digits (half the size) | **Decided: lossless for every file**, report tables included (one rule); it is what makes a reloaded state reproduce a run and a rerun compare exactly |
 | D4 | every internal stream over time | write all, or named + inlets/outlets and rebuild others from the states | **Decided: named + inlets/outlets.** `read_results` computes any other stream on request from the saved states, `parameters.yaml` and the influent at the saved times, by rebuilding the plant; only for a **fresh or frozen** study (a frozen one from its snapshot). A stale study is refused with the reason, never answered from a plant that is not the one that ran. A stream wanted on disk is added to `streams:`. |
 | D5 | `study_results` stops returning series | editor and MCP fetch them on demand | **Decided: yes**, everything without a time or draw axis stays in the reply; series and draws only through `read_results` (the editor's charts, the MCP's `query_results`) |
-| D6 | indices and compliance | in this change, or a design of their own | **Decided: their own design**, started after this one; `summary.yaml` reserves `indices:` and `limits:` for it |
+| D6 | indices and compliance | in this change, or a design of their own | **Decided: their own design**, started after this one; `statistics.yaml` reserves `indices:` and `limits:` for it |
 
 ## Order
 
-1. `index.yaml` and `read_results` (+ `study_results` without series; editor
+1. **Done.** `index.yaml` and `read_results` (+ `study_results` without series; editor
    fetch; MCP `query_results`). Old studies get an index built on read. The
    CSV reader and writer stop holding the table as Python strings.
 2. The CSV style (`aquakin.yaml`, the editor's default, detection on read).
 3. `states/<unit>.csv` and inlets/outlets by default; the size estimate;
    internal streams rebuilt on request.
-4. `summary.yaml` statistics.
+4. `statistics.yaml` (a Fisher study already writes a `summary.yaml`, so the
+   name `summary.yaml` is taken).
 5. `PlantSolution.save` / `load_results` through the same writer.
 6. The indices and compliance design (its own issue).

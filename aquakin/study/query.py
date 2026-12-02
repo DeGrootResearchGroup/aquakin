@@ -117,7 +117,7 @@ def read_results(
     reply = {
         "table": name,
         "layout": entry["layout"],
-        "rows": len(next(iter(values.values()))) if values else _rows(times),
+        "rows": int(times.size) if times is not None else len(next(iter(values.values()))),
         "time_unit": index.get("time_unit") if times is not None else None,
         "units": _units(entry, names),
     }
@@ -161,9 +161,7 @@ def _entry(index: dict, table: str) -> tuple[str, dict]:
 
 def _select(name: str, entry: dict, columns) -> list[str]:
     """The columns of ``entry`` that ``columns`` names or matches, in table order."""
-    available = list(entry["columns"])
-    if entry["layout"] == "trajectory" and "t" in available:
-        available.remove("t")
+    available = list(entry["columns"])  # a trajectory's without its "t"
     if columns is None:
         return available
     wanted = [columns] if isinstance(columns, str) else list(columns)
@@ -213,10 +211,6 @@ def _units(entry: dict, names: list[str]) -> dict:
     return out
 
 
-def _rows(times) -> int:
-    return 0 if times is None else int(times.size)
-
-
 def _statistics(values, times) -> dict:
     """A column's statistics over its finite values (``None`` without any)."""
     numbers = np.array([_number(v) for v in values], dtype=float)
@@ -226,7 +220,7 @@ def _statistics(values, times) -> dict:
         return dict.fromkeys(keys + (("time_mean",) if times is not None else ()))
     kept = numbers[ok]
     p05, p50, p95 = np.percentile(kept, [5, 50, 95])
-    out = {
+    out: dict[str, float | None] = {
         "min": float(kept.min()),
         "max": float(kept.max()),
         "mean": float(kept.mean()),

@@ -160,7 +160,10 @@ or `aquakin.study.run_study(path)` / `check_study(path)` from Python (the
 commands are listed in [The command line](#the-command-line)). Every
 result is keyed by name (parameters by `model.param`, states by unit and state
 name, trajectories as CSV columns such as `effluent.SNH`), so results stay
-readable after the flowsheet is reorganized. A channel is a species, a
+readable after the flowsheet is reorganized. Each run also writes
+`results/index.yaml`, which lists every result table with its columns (grouped
+by stream), its number of rows, its time range and its units, so you can see
+what a run saved without opening the tables. A channel is a species, a
 laboratory measurement (`COD`, `TKN`, `NOx`, `TN`, `TP`, `TSS`, `Q`, `T`) or a
 weighted sum of your own; see
 [A channel of your own](plant_calibration.md#a-channel-of-your-own).
@@ -236,7 +239,14 @@ computed on the snapshot.
 From Python, `aquakin.study.create_study(project, name, settings)` and
 `update_study(path, settings)` write a `study.yaml`, checking the settings as a
 run would read them; `plant_choices(spec)` lists what a study of that flowsheet
-may name, and `study_results(path)` reads a study's results back.
+may name, and `study_results(path)` reads a study's results back: the values
+of a steady state, an analysis's summaries and tables, and the results index.
+Series in time, a calibration's fitted channels and data, and a posterior's
+draws are read with `read_results(path, table)`, which reads only the columns,
+time window (`t=(start, end)`) and every n-th row asked for, or gives their
+statistics (`stats=True`: minimum, maximum, mean, time-weighted mean,
+percentiles and final value), so a long run is never read whole to look at
+one channel.
 
 ### A study of a batch reactor
 

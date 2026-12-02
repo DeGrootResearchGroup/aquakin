@@ -724,8 +724,13 @@ def _index_inputs(folder: Path, study: _Study) -> IndexInputs:
     their units come from, the unit of their times, and its observations."""
     if study.reactor is not None:
         names = experiment_names(study)
-        observations = (lambda: observed_data(folder, study)) if study.kind == "calibrate" else None
-        return IndexInputs(study.kind, names, None, study.time_unit, observations)
+        if study.kind != "calibrate":
+            return IndexInputs(study.kind, names, None, study.time_unit)
+
+        def observed():
+            return observed_data(folder, study)
+
+        return IndexInputs(study.kind, names, None, study.time_unit, observed)
     if study.kind == "posterior":  # its draws are named by parameter, not by stream
         return IndexInputs(study.kind)
     flowsheet = _flowsheet(folder, study)

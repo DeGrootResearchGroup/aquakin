@@ -232,6 +232,8 @@ def test_simulate_saves_sets_up_runs_and_shows_the_plant(tmp_path, in_process_ru
         assert [c["channel"] for c in ed.state.results_charts] == ["Q", "SI", "SS", "XI"]
         ed.show_charts(["SNH"])
         assert "<polyline" in ed.state.results_charts[0]["svg"]
+        ed.show_charts([])  # every channel unticked: nothing read, nothing drawn
+        assert ed.state.results_charts == [] and ed.state.results_channels == []
     finally:
         ed.stop_runs()
         ed.worker.stop()
@@ -616,6 +618,13 @@ def test_unsaved_edits_are_saved_or_kept_before_open_and_run(tmp_path, in_proces
         ed.state.studies = [{**st, "state": "stale"} for st in ed.state.studies]
         ed.show_results("short")
         assert ed.state.results_note == ""
+        working = ed.worker
+        ed.worker = _Failing()  # the series cannot be read: said, not drawn
+        ed.worker.fail = {"read_results"}
+        ed.show_charts(["SNH"])
+        assert "could not read the series of tank: read_results failed" in ed.state.message
+        ed.worker.stop()
+        ed.worker = working
         ed.state.spec_path = "  "
         ed.request_open()
         assert ed.state.message == "type the path of a flowsheet file to open"
