@@ -40,12 +40,14 @@ interval interpolation as the reactor profile.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+from jax.typing import ArrayLike
 
 from aquakin.core.hints import did_you_mean
 from aquakin.integrate._common import (
@@ -600,7 +602,7 @@ class SensorSet:
     """
 
     observables: list
-    sigma: float | jnp.ndarray
+    sigma: ArrayLike | Sequence[float]
     mask: jnp.ndarray | None = None
     relative_sigma: bool = False
     sigma_floor: float = 0.0
