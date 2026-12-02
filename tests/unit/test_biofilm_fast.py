@@ -268,6 +268,27 @@ def test_traced_atol_bypasses_the_compile_cache(simple_model, uniform_conditions
     assert len(r._jit_cache) == 1
 
 
+def test_a_solve_over_a_new_time_span_reuses_the_compiled_solve(
+    simple_model, uniform_conditions, xla_compiles
+):
+    """The time span is an argument of the compiled solve, not part of its key:
+    after one solve, solves over (0, 2), (0, 1) and (1, 2) compile nothing and
+    add no cache entry, and the solve over (0, 2) equals the one over (0, 1)
+    continued from its final profile over (1, 2)."""
+    r = _tiny(simple_model, uniform_conditions, settings=aquakin.SolverSettings(rtol=1e-10, atol=1e-12))
+    C0 = simple_model.concentrations({"A": 1.0})
+    # The same steps over (0, 0.5) and (0.5, 0.7) first, so the eager slicing and
+    # the start from a full profile have run once too.
+    r.solve(r.solve(C0, (0.0, 0.5)).profile[-1], (0.5, 0.7))
+    xla_compiles.clear()
+    whole = r.solve(C0, (0.0, 2.0)).profile
+    first = r.solve(C0, (0.0, 1.0)).profile
+    second = r.solve(first[-1], (1.0, 2.0)).profile
+    assert xla_compiles == [] and len(r._jit_cache) == 1
+    # Two adaptive solves at rtol = 1e-10 against one: two decades above it.
+    np.testing.assert_allclose(second[-1], whole[-1], rtol=1e-8, atol=1e-12)
+
+
 def test_construct_and_solve_inside_jit(simple_model, uniform_conditions):
     """The reactor can be built and solved inside ``jax.jit`` with the default
     ``fixed_mask`` and a traced scalar ``atol`` (issue #631), matching the

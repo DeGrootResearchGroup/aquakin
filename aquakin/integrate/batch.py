@@ -154,11 +154,8 @@ class BatchReactor(GradientCheckMixin):
         init_solver_settings(self, model, settings)
         self.conditions = conditions
         self.atol = resolve_state_atol(model, settings.atol)
-        # Cache jit-compiled inner solve keyed on (t0, t1, t_eval_shape).
-        # First call with a new signature pays the trace cost; subsequent
-        # calls reuse the compiled graph.
-        self._jit_cache: dict = {}
-        # Separate cache for the forward-sensitivity solves.
+        # The forward-sensitivity solves' compile cache (the plain solve uses the
+        # shared cache, :func:`cached_jitted_solver`).
         self._sens_jit_cache: dict = {}
 
     def solve(
@@ -252,30 +249,32 @@ class BatchReactor(GradientCheckMixin):
 
         if t_eval is None:
             t_eval_arr = None
-            sig = (t0, t1, None)
+            sig = None
         else:
             t_eval_arr = jnp.asarray(t_eval)
             self._validate_t_eval(t_eval_arr, t0, t1)
-            sig = (t0, t1, tuple(t_eval_arr.shape))
+            sig = tuple(t_eval_arr.shape)
 
         # Shared across reactor instances: the same model + settings + call
-        # signature reuses one compiled solver (see cached_jitted_solver). A
+        # signature (whether there is a t_eval, and its shape) reuses one compiled
+        # solver (see cached_jitted_solver); the time span is an argument, so a
+        # solve to a new end time compiles nothing. A
         # traced call (solve inside an outer jit/grad) yields a None settings key
         # and bypasses the cache -- it cannot benefit from it anyway.
         settings = reactor_settings_key(self)
         cache_key = None if settings is None else ("batch", id(self.model), sig, settings)
         jitted = cached_jitted_solver(
             cache_key,
-            lambda: self._build_jitted_solve(t0, t1, t_eval_arr is not None),
+            lambda: self._build_jitted_solve(t_eval_arr is not None),
             self.model,
             self.adjoint,
         )
 
         with friendly_solve_errors(what="batch reactor solve"):
             if t_eval_arr is None:
-                ts, ys, result = jitted(C0, params, condition_arrays)
+                ts, ys, result = jitted(C0, params, condition_arrays, t0, t1)
             else:
-                ts, ys, result = jitted(C0, params, condition_arrays, t_eval_arr)
+                ts, ys, result = jitted(C0, params, condition_arrays, t0, t1, t_eval_arr)
             ts, ys = check_solve_result(
                 result, (ts, ys), max_steps=self.max_steps, what="batch reactor solve"
             )
@@ -452,12 +451,11 @@ class BatchReactor(GradientCheckMixin):
 
     _validate_t_eval = staticmethod(validate_t_eval)
 
-    def _build_jitted_solve(self, t0: float, t1: float, has_t_eval: bool):
-        """Build a jit-compiled inner solver for a specific call signature."""
+    def _build_jitted_solve(self, has_t_eval: bool):
+        """Build the jit-compiled solve, ``(C0, params, condition_arrays, t0, t1[,
+        t_eval])``: the time span is an argument, so one compile serves every span."""
         model = self.model
         kw: dict[str, Any] = dict(
-            t0=t0,
-            t1=t1,
             rtol=self.rtol,
             atol=self.atol,
             adjoint=self.adjoint,
@@ -471,13 +469,15 @@ class BatchReactor(GradientCheckMixin):
         if has_t_eval:
 
             @jax.jit
-            def _solve(C0, params, condition_arrays, t_eval):
+            def _solve(C0, params, condition_arrays, t0, t1, t_eval):
                 sol = solve_chemistry(
                     model,
                     C0,
                     params,
                     cond_fn=lambda t: condition_arrays,
                     saveat=diffrax.SaveAt(ts=t_eval),
+                    t0=t0,
+                    t1=t1,
                     **kw,
                 )
                 return sol.ts, sol.ys, sol.result
@@ -485,13 +485,15 @@ class BatchReactor(GradientCheckMixin):
             return _solve
 
         @jax.jit
-        def _solve(C0, params, condition_arrays):
+        def _solve(C0, params, condition_arrays, t0, t1):
             sol = solve_chemistry(
                 model,
                 C0,
                 params,
                 cond_fn=lambda t: condition_arrays,
                 saveat=diffrax.SaveAt(t1=True),
+                t0=t0,
+                t1=t1,
                 **kw,
             )
             return sol.ts, sol.ys, sol.result

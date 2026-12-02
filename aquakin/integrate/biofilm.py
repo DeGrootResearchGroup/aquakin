@@ -637,31 +637,32 @@ class BiofilmReactor(GradientCheckMixin):
         condition_arrays = active.fields
 
         if t_eval is None:
-            t_eval_arr, sig = None, (t0, t1, None)
+            t_eval_arr, sig = None, None
         else:
             t_eval_arr = jnp.asarray(t_eval)
             validate_t_eval(t_eval_arr, t0, t1)
-            sig = (t0, t1, tuple(t_eval_arr.shape))
+            sig = tuple(t_eval_arr.shape)
 
         # Key the compiled solve on the solver settings too (adjoint, tolerances,
-        # dtmax, max_steps, ...), which the build bakes into the closure. A traced
+        # dtmax, max_steps, ...), which the build bakes into the closure; the time
+        # span is an argument, so a solve to a new end time reuses it. A traced
         # call (solve inside an outer jit/grad) yields a None settings key and
         # bypasses the cache.
         settings = reactor_settings_key(self)
         if settings is None:
-            jitted = self._build_jitted_solve(t0, t1, t_eval_arr is not None)
+            jitted = self._build_jitted_solve(t_eval_arr is not None)
         else:
             cache_key = (sig, settings)
             jitted = self._jit_cache.get(cache_key)
             if jitted is None:
-                jitted = self._build_jitted_solve(t0, t1, t_eval_arr is not None)
+                jitted = self._build_jitted_solve(t_eval_arr is not None)
                 self._jit_cache[cache_key] = jitted
 
         with friendly_solve_errors(what="biofilm reactor solve"):
             if t_eval_arr is None:
-                ts, ys, result = jitted(y0, params, condition_arrays)
+                ts, ys, result = jitted(y0, params, condition_arrays, t0, t1)
             else:
-                ts, ys, result = jitted(y0, params, condition_arrays, t_eval_arr)
+                ts, ys, result = jitted(y0, params, condition_arrays, t0, t1, t_eval_arr)
             ts, ys = check_solve_result(
                 result, (ts, ys), max_steps=self.max_steps, what="biofilm reactor solve"
             )
@@ -884,7 +885,9 @@ class BiofilmReactor(GradientCheckMixin):
 
         return rhs
 
-    def _build_jitted_solve(self, t0: float, t1: float, has_t_eval: bool):
+    def _build_jitted_solve(self, has_t_eval: bool):
+        """Build the jit-compiled solve, ``(y0, params, condition_arrays, t0, t1[,
+        t_eval])``: the time span is an argument, so one compile serves every span."""
         make_rhs = self._make_rhs
         rtol, atol, adjoint, dtmax = self.rtol, self.atol, self.adjoint, self.dtmax
         max_steps = self.max_steps
@@ -893,7 +896,7 @@ class BiofilmReactor(GradientCheckMixin):
         if has_t_eval:
 
             @jax.jit
-            def _solve(y0, params, condition_arrays, t_eval):
+            def _solve(y0, params, condition_arrays, t0, t1, t_eval):
                 sol = _run_diffeqsolve(
                     make_rhs(condition_arrays, params),
                     t0=t0,
@@ -915,7 +918,7 @@ class BiofilmReactor(GradientCheckMixin):
             return _solve
 
         @jax.jit
-        def _solve(y0, params, condition_arrays):
+        def _solve(y0, params, condition_arrays, t0, t1):
             sol = _run_diffeqsolve(
                 make_rhs(condition_arrays, params),
                 t0=t0,
