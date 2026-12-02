@@ -26,7 +26,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from aquakin.study.common import DRAWS_FILE, RESULTS
+from aquakin.study.common import DRAWS_FILE, INDEX_FILE, RESULTS
 from aquakin.utils.result_files import (
     CSV_STYLES,
     detect_csv_style,
@@ -34,10 +34,6 @@ from aquakin.utils.result_files import (
     trajectory_header,
     write_yaml,
 )
-
-#: The index of a study's results, inside ``results/``. Its name is part of
-#: the stored format.
-INDEX_FILE = "index.yaml"
 
 #: The table of a calibration's observations (not a result file: read from the
 #: study's data table).
@@ -89,20 +85,29 @@ def build_index(out: Path, inputs: IndexInputs) -> dict:
         ``csv`` is the style the result tables are written in (``None`` when
         there are none, or they differ).
     """
-    units, clock = stream_units(inputs.flowsheet, inputs.groups)
     tables: dict = {}
-    files = sorted(p.name for p in out.iterdir() if p.name != INDEX_FILE)
+    files = sorted(
+        p.relative_to(out).as_posix()
+        for p in out.rglob("*")
+        if p.is_file() and p.name != INDEX_FILE
+    )
     for name in files:
         if name.endswith(".csv"):
-            tables[Path(name).stem] = _describe(out / name, inputs.groups, units)
+            tables[name.removesuffix(".csv")] = _describe(out, name, inputs.groups)
     if inputs.observations is not None:
         observed = inputs.observations()
         if observed is not None:
             t, columns = observed
             tables[DATA_TABLE] = {
                 "layout": "trajectory",
-                **_series(t, list(columns), inputs.groups, units),
+                **_series(t, list(columns), inputs.groups),
             }
+    # The units of every group the tables hold: named streams, outlets,
+    # influents and (for the states) units.
+    names = sorted({g for entry in tables.values() for g in entry.get("groups", {})})
+    units, clock = stream_units(inputs.flowsheet, names)
+    for entry in tables.values():
+        _attach_units(entry, units)
     styles = {detect_csv_style(out / entry["file"]) for entry in tables.values() if "file" in entry}
     return {
         "kind": inputs.kind,
@@ -135,26 +140,27 @@ def read_index(folder: Path, inputs: Callable[[], IndexInputs]) -> dict:
     return build_index(folder / RESULTS, inputs())
 
 
-def _describe(path: Path, groups: list[str], units: dict) -> dict:
-    """One CSV result file's entry."""
+def _describe(out: Path, name: str, groups: list[str]) -> dict:
+    """One CSV result file's entry (``name`` relative to the results folder)."""
+    path = out / name
     separator = CSV_STYLES[detect_csv_style(path)][0]
     with open(path, newline="") as handle:
         header = next(csv.reader(handle, delimiter=separator), [])
     if header and header[0] == "t":
         t, _ = read_trajectory(path, [])
-        entry = {"layout": "trajectory", **_series(t, trajectory_header(path)[1:], groups, units)}
+        entry = {"layout": "trajectory", **_series(t, trajectory_header(path)[1:], groups)}
     elif header and header[0] == "":
         entry = {"layout": "matrix", "columns": header[1:], "rows": _count_rows(path)}
     else:
         entry = {"layout": "table", "columns": header, "rows": _count_rows(path)}
         if path.name == DRAWS_FILE:
             entry["axis"] = "draw"
-    return {"file": path.name, **entry}
+    return {"file": name, **entry}
 
 
-def _series(t, columns: list[str], groups: list[str], units: dict) -> dict:
+def _series(t, columns: list[str], groups: list[str]) -> dict:
     """A trajectory's columns, rows and time range, its columns grouped by the
-    stream (or experiment) each is named after, with their units."""
+    stream (or experiment, or unit) each is named after."""
     t = np.asarray(t, dtype=float)
     grouped = by_group(dict.fromkeys(columns), groups)
     entry: dict = {
@@ -163,13 +169,17 @@ def _series(t, columns: list[str], groups: list[str], units: dict) -> dict:
         "t": [finite(t[0]), finite(t[-1])] if t.size else None,
         "groups": {g: list(channels) for g, channels in grouped.items()},
     }
+    return entry
+
+
+def _attach_units(entry: dict, units: dict) -> None:
+    """Give a table entry the units its grouped columns have, where known."""
     known = {
         g: {c: units[g][c] for c in channels if c in units.get(g, {})}
-        for g, channels in grouped.items()
+        for g, channels in (entry.get("groups") or {}).items()
     }
     if any(known.values()):
         entry["units"] = {g: u for g, u in known.items() if u}
-    return entry
 
 
 def _count_rows(path: Path) -> int:
@@ -204,7 +214,10 @@ def by_group(columns: dict, groups: list[str]) -> dict:
 
 
 def model_of(plant, stream: str):
-    """The kinetic model of the unit a stream leaves."""
+    """The kinetic model of a stream: an influent's, or that of the unit the
+    stream leaves (or the unit itself, named alone)."""
+    if stream in plant.influents:
+        return plant.influents[stream].model
     unit = plant.named_streams.get(stream, stream).split(".", 1)[0]
     return plant.units[unit].model
 
@@ -218,22 +231,25 @@ def stream_units(flowsheet: Path | None, streams: list[str]) -> tuple[dict, str 
 
     try:
         plant = Plant.from_spec(flowsheet)
-        clock = plant.time_unit
-        units = {}
-        for stream in streams:
-            model = model_of(plant, stream)
-            species = {sp: model.units_of(sp) for sp in model.species}
-            units[stream] = {
-                "Q": f"m³/{clock}" if clock else "",
-                "T": "°C",
-                **measure_units(species.values()),
-                **species,
-            }
-        return units, clock
     except (ValueError, KeyError, OSError, yaml.YAMLError):
         # Units are a courtesy: the results are shown without them when the
         # flowsheet no longer builds (an edited spec, a missing model or table).
         return {}, None
+    clock = plant.time_unit
+    units = {}
+    for stream in streams:
+        try:
+            model = model_of(plant, stream)
+        except KeyError:
+            continue  # a stream (or unit) the plant no longer has: no units
+        species = {sp: model.units_of(sp) for sp in model.species}
+        units[stream] = {
+            "Q": f"m³/{clock}" if clock else "",
+            "T": "°C",
+            **measure_units(species.values()),
+            **species,
+        }
+    return units, clock
 
 
 def measure_units(species_units) -> dict:

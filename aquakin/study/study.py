@@ -72,6 +72,7 @@ from aquakin.study.common import (
     RUNNING_FILE,
     SNAPSHOT,
     SPEC_FILE,
+    STATES_DIR,
     STREAMS_FILE,
     STREAMS_STEADY_FILE,
     STUDY_FILE,
@@ -85,6 +86,7 @@ from aquakin.study.common import COVARIANCE_FILE as COVARIANCE_FILE
 from aquakin.study.common import FISHER_FILE as FISHER_FILE
 from aquakin.study.common import FISHER_SUMMARY_FILE as FISHER_SUMMARY_FILE
 from aquakin.study.common import FIT_FILE as FIT_FILE
+from aquakin.study.common import INDEX_FILE as INDEX_FILE
 from aquakin.study.common import PROFILE_FILE as PROFILE_FILE
 from aquakin.study.common import PROFILE_SUMMARY_FILE as PROFILE_SUMMARY_FILE
 from aquakin.study.common import STATES as STATES
@@ -102,6 +104,12 @@ from aquakin.study.reactor import (
     sample_reactor_fit,
 )
 from aquakin.study.running import RunLock, refuse_while_running, run_state
+from aquakin.study.saving import (
+    influent_columns,
+    plant_outlets,
+    saved_units,
+    state_columns,
+)
 from aquakin.utils.result_files import (
     csv_style,
     read_named_values,
@@ -268,6 +276,12 @@ class _Study(BaseModel):
     time: _Time | None = None
     # simulate: streams saved whole (flow, temperature, every species).
     streams: list[str] = []
+    # simulate in time: the units whose state is saved over time ("all",
+    # "none" or their names), one file each under results/states/.
+    states: Literal["all", "none"] | list[str] = "all"
+    # simulate: also save the plant's boundaries, the influents and the
+    # streams that leave it, beside the streams named.
+    boundaries: bool = True
     # simulate: measured channels saved; fisher: the sensor design.
     observables: list[_Observable] = []
     # fisher
@@ -413,8 +427,12 @@ def _check_kind(study: _Study, where: str) -> None:
         return
     _check_target(study, where)
     if study.kind == "simulate":
-        if not study.streams and not study.observables:
-            raise StudyError(f"{where}: a simulate study saves at least one stream or observable")
+        saves_states = study.time is not None and study.states != "none"
+        if not (study.streams or study.observables or study.boundaries or saves_states):
+            raise StudyError(
+                f"{where}: a simulate study saves at least one stream, observable, the "
+                f"plant's boundaries or, in time, a unit's state"
+            )
         return
     required = _REQUIRED[study.kind] if study.reactor is None else REACTOR_REQUIRED[study.kind]
     missing = [
@@ -794,6 +812,7 @@ def _run_simulate(
     written = [write_named_values(out / PARAMETERS_FILE, _named_parameters(plant, params))]
     observables = [_channels(o) for o in study.observables]
     resolved = _resolve_observable_columns(plant, observables)[0] if observables else ()
+    saved = _saved_streams(plant, study)
     if study.time is None:
         report(progress, "simulate", 0, 1, "finding the steady state")
         result = plant.steady_state(params, y0=y0)
@@ -802,8 +821,8 @@ def _run_simulate(
         state = result.state
         outputs = plant.outputs_at(0.0, state, params)
         streams = {}
-        for name in study.streams:
-            s = outputs[plant._parse_endpoint(plant.named_streams.get(name, name), role="source")]
+        for name in saved:
+            s = _stream_of(plant, outputs, name)
             values = {"Q": s.Q, **{sp: s.C[i] for i, sp in enumerate(s.model.species)}}
             if s.scalars.get("T") is not None:
                 values["T"] = s.scalars["T"]
@@ -821,28 +840,48 @@ def _run_simulate(
         written.append(write_named_values(out / FINAL_STATE_FILE, plant.named_state(state)))
         return written
 
+    units = saved_units(plant, study.states)
     t_eval = None if study.time.t_eval is None else np.asarray(_times(study.time.t_eval))
     report(progress, "simulate", 0, 1, "solving")
     sol = plant.solve(
         study.time.t_span, t_eval=t_eval, params=params, y0=y0, time_unit=study.time.time_unit
     )
     columns = {}
-    for name in study.streams:
+    for name in saved:
         s = plant.stream(sol, name, params)
         columns[f"{name}.Q"] = s.Q
         if s.T is not None:
             columns[f"{name}.T"] = s.T
         for i, sp in enumerate(s.model.species):
             columns[f"{name}.{sp}"] = np.asarray(s.C)[:, i]
+    if study.boundaries:  # after the streams named: the influents entering
+        columns.update(influent_columns(plant, sol.t_native))
     report(progress, "simulate", 1, 1, "writing the results")
     if columns:
         written.append(write_trajectory(out / STREAMS_FILE, sol.t, columns))
     if resolved:
         measured_columns = _measured_columns(plant, sol, observables, params)
         written.append(write_trajectory(out / MEASURED_FILE, sol.t, measured_columns))
+    for unit, unit_columns in state_columns(plant, sol.state, units).items():
+        written.append(write_trajectory(out / STATES_DIR / f"{unit}.csv", sol.t, unit_columns))
     final = np.asarray(sol.state)[-1]
     written.append(write_named_values(out / FINAL_STATE_FILE, plant.named_state(final)))
     return written
+
+
+def _stream_of(plant, outputs: dict, name: str):
+    """The stream ``name`` (a stream's name, a ``unit.port``, or a unit with one
+    output) in an output sweep (:meth:`~aquakin.plant.Plant.outputs_at`)."""
+    return outputs[plant._parse_endpoint(plant.named_streams.get(name, name), role="source")]
+
+
+def _saved_streams(plant, study: _Study) -> list[str]:
+    """The streams a simulation saves whole: those it names, then (with
+    ``boundaries``) the plant's outlets it does not name."""
+    names = list(study.streams)
+    if study.boundaries:
+        names += [s for s in plant_outlets(plant) if s not in names]
+    return names
 
 
 def _run_fisher(plant, folder: Path, study: _Study, params, y0, out: Path, progress) -> list[Path]:

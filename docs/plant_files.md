@@ -147,6 +147,8 @@ study:
   initial_state: steady                # or default, or a named-state file
   time: {t_span: [0, 14], t_eval: {start: 0, stop: 14, num: 337}}
   streams: [effluent]                  # saved whole: flow, temperature, species
+  states: all                          # each unit's state over time (or none, or [tank1, ...])
+  boundaries: true                     # also the influents and the streams that leave the plant
   observables:
     - stream: effluent
       channels: [COD, TKN, NOx, TN, TSS]
@@ -165,6 +167,17 @@ readable after the flowsheet is reorganized. Each run also writes
 `results/index.yaml`, which lists every result table with its columns (grouped
 by stream), its number of rows, its time range and its units, so you can see
 what a run saved without opening the tables.
+
+A simulation in time keeps everything its solve computed unless told
+otherwise: every unit's state over time, one table per unit
+(`results/states/<unit>.csv`, columns such as `tank1.SNH`), and the plant's
+boundaries, the influents that enter it and the streams that leave it, beside
+the streams it names. `states: none` or a list of units, and
+`boundaries: false`, save less. A long run at a fine step can write hundreds of
+megabytes, so `aquakin.study.estimate_results(path)` says how many rows,
+columns and bytes a study will write before it runs, and warns above 200 MB with
+what to save less of; the editor shows that warning when a run starts. The run
+itself goes ahead whatever its size.
 
 The tables are CSV files. By default they use commas between fields and a
 decimal point. A spreadsheet set up for a language whose decimal mark is a comma

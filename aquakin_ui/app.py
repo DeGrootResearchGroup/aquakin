@@ -418,7 +418,7 @@ class Editor:
         s.study_kinds = []
         s.study_fields = []
         s.study_draft = {}
-        s.study_choices = {"streams": [], "parameters": [], "channels": {}}
+        s.study_choices = {"streams": [], "parameters": [], "channels": {}, "units": []}
         s.study_editing = ""
         s.study_error = ""
         s.simulating = False

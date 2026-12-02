@@ -93,7 +93,8 @@ def study_settings() -> dict:
 
 def study_choices(flowsheet: str) -> dict:
     """List what a study of a flowsheet may name: its streams, its parameters
-    (as ``"<model>.<parameter>"``) and each stream's measured channels.
+    (as ``"<model>.<parameter>"``), each stream's measured channels, and the
+    units with a state (those a simulation's ``states`` may name).
 
     Parameters
     ----------
@@ -103,7 +104,8 @@ def study_choices(flowsheet: str) -> dict:
     Returns
     -------
     dict
-        ``{"streams": [...], "parameters": [...], "channels": {stream: [...]}}``.
+        ``{"streams": [...], "parameters": [...], "channels": {stream: [...]},
+        "units": [...]}``.
     """
     from aquakin.study import plant_choices
 
@@ -207,6 +209,28 @@ def run_study(path: str, replace: bool = False) -> dict:
         )
     start_run(folder, replace=replace)
     return study_status(path)
+
+
+def estimate_results(path: str) -> dict:
+    """Say how large a study's results will be before running it: a simulation
+    in time writes a value per saved time for every state and channel it
+    saves. Above 200 MB the reply warns and says what to save less of
+    (``time.t_eval``, ``states``, ``streams``); tell the user before running.
+
+    Parameters
+    ----------
+    path : str
+        The study folder.
+
+    Returns
+    -------
+    dict
+        ``rows``, ``columns``, ``bytes`` (``None`` when the solver chooses the
+        times, or for a study whose results are small) and ``warning``.
+    """
+    from aquakin.study import estimate_results as estimate
+
+    return estimate(path)
 
 
 def study_status(path: str) -> dict:
@@ -460,6 +484,7 @@ TOOLS = (
     (read_study, "read"),
     (create_study, "write"),
     (update_study, "overwrite"),
+    (estimate_results, "read"),
     (run_study, "overwrite"),
     (study_status, "read"),
     (cancel_study, "write"),

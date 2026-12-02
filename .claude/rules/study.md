@@ -22,10 +22,11 @@ study samples another study's fit (`fit:`, below). The design and the owner's de
 `running.py` (the run in progress) <
 `project.py` (the project's `aquakin.yaml`) <
 `analysis.py` (what both targets share) < `reactor.py` (the reactor target) <
+`saving.py` (unit states and boundaries a simulation saves) <
 `index.py` (the results index, units by stream) <
 `study.py` (schema, run, check, freeze) < `form.py`, `query.py`
-(`read_results`). A lower module never imports a higher one; `study.py`
-re-exports the names tests and the worker take from it.
+(`read_results`), `size.py` (`estimate_results`). A lower module never imports
+a higher one; `study.py` re-exports the names tests and the worker take from it.
 
 ## Files of a study (`<project>/studies/<name>/`)
 
@@ -93,8 +94,10 @@ re-exports the names tests and the worker take from it.
   `aquakin/integrate/calibration/saved.py` and re-exported by `common.py`. The names on disk are the stored
   format and do not change (a test pins their spelling). Kinds and their files:
   - `simulate`: no `time` → steady state (`streams.yaml`, `measured.yaml`);
-    with `time` → `streams.csv` / `measured.csv`; always `final_state.yaml`
-    and `parameters.yaml`.
+    with `time` → `streams.csv` / `measured.csv` and `states/<unit>.csv` (owner's
+    decision: every unit's state by default, `states`); `boundaries` (default on)
+    adds the outlets (`plant_outlets`, also the editor's Simulate) and, in time,
+    the influents to the streams; always `final_state.yaml` and `parameters.yaml`.
   - `fisher`: `fisher.csv`, `summary.yaml` (values, transforms, std or null
     when singular, the four design criteria), `parameters.yaml`.
   - `calibrate`: observations from `data:` (a `write_trajectory` table, one

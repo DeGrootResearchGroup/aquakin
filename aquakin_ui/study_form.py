@@ -104,6 +104,10 @@ def _draft_value(field: dict, value):
     if t == "initial_state":
         mode = value if value in ("default", "steady") else "file"
         return {"mode": mode, "file": "" if mode != "file" else value}
+    if t == "unit_set":
+        if value in ("all", "none"):
+            return {"mode": value, "units": []}
+        return {"mode": "chosen", "units": list(value or [])}
     if t in ("streams", "parameters"):
         return list(value or [])
     if t == "parameter_values":
@@ -252,6 +256,13 @@ def _read(field: dict, value):
         if not path:
             raise ValueError(f"{label}: give the file of the state to start from")
         return path
+    if t == "unit_set":
+        if value["mode"] != "chosen":
+            return value["mode"]
+        units = [v for v in value.get("units") or [] if str(v).strip()]
+        if not units:
+            raise ValueError(f"{label}: choose the units, or save all of them or none")
+        return units
     if t in ("streams", "parameters"):
         return [v for v in value if str(v).strip()] or None
     if t == "parameter_values":

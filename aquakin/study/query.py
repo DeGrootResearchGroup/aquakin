@@ -22,8 +22,9 @@ from aquakin.utils.result_files import read_table, read_trajectory
 
 __all__ = ["read_results"]
 
-#: The tables of a simulation whose temperature columns are shown in °C (the
-#: files keep the plant's kelvin, as :func:`~aquakin.study.study_results` does).
+#: The tables of a simulation whose temperature columns are shown in °C, with
+#: each unit's states (``states/<unit>``); the files keep the plant's kelvin,
+#: as :func:`~aquakin.study.study_results` shows a steady state.
 _CELSIUS_TABLES = ("streams", "measured")
 
 
@@ -109,7 +110,7 @@ def read_results(
     if every is not None:
         times = None if times is None else times[::every]
         values = {n: v[::every] for n, v in values.items()}
-    if index["kind"] == "simulate" and name in _CELSIUS_TABLES:
+    if index["kind"] == "simulate" and (name in _CELSIUS_TABLES or name.startswith("states/")):
         groups = entry.get("groups") or {}
         for n in _channel_columns(groups, "T"):
             if n in values:

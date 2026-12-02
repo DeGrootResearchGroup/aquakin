@@ -66,7 +66,7 @@ RECORDED = {
     "aquakin/plant/translators.py": 1,
     "aquakin/plant/units.py": 1,
     "aquakin/plant/units_check.py": 1,
-    "aquakin/study/form.py": 1,
+    "aquakin/study/form.py": 0,
     "aquakin/utils/composition.py": 1,
     "aquakin/utils/latex.py": 1,
     "aquakin/utils/units.py": 2,

@@ -210,3 +210,29 @@ def test_the_channels_help_says_a_channel_can_be_written_out():
     learns the expression form exists."""
     [field] = [f for f in fields_for(FORM, "simulate") if f["name"] == "observables"]
     assert "0.65*[SS]" in field["help"]
+
+
+@pytest.mark.parametrize("states", ["none", ["tank1", "settler"]])
+def test_the_units_whose_states_are_saved_round_trip_through_the_draft(states):
+    study = {
+        "kind": "simulate",
+        "time": {"t_span": [0.0, 1.0]},
+        "streams": ["effluent"],
+        "states": states,
+        "boundaries": False,
+    }
+    draft = draft_for(FORM, "simulate", study)
+    expected = {"mode": states, "units": []} if states == "none" else {"mode": "chosen", "units": states}
+    assert draft["states"] == expected
+    assert draft["boundaries"] is False
+    assert study_from(FORM, "simulate", draft) == study
+    _check_kind(_Study.model_validate(study), "here")
+
+
+def test_every_units_state_is_the_default_and_an_empty_choice_is_refused():
+    draft = draft_for(FORM, "simulate")
+    assert draft["states"] == {"mode": "all", "units": []} and draft["boundaries"] is True
+    assert "states" not in study_from(FORM, "simulate", {**draft, "streams": ["effluent"]})
+    chosen = {**draft, "states": {"mode": "chosen", "units": [" "]}}
+    with pytest.raises(ValueError, match="Unit states saved: choose the units, or save all of them or none"):
+        study_from(FORM, "simulate", chosen)
