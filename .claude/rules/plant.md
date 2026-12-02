@@ -60,8 +60,9 @@ optional hooks); these are the invariants around it.
 - **A new optional capability is a named `runtime_checkable` Protocol in
   `plant/units.py`, detected with `isinstance`** (as `SignalProducer`,
   `LiquidVolumeUnit`, `TemperatureSettable`, `ReactionBalanceUnit`,
-  `OxygenTransferUnit`, ...), and is listed in the `Unit` docstring. Only hooks read as values with a default
-  (`signal_names`, `required_signals`, `flow_param_defaults`, a translator's
+  `OxygenTransferUnit`, ...), and is listed in the `Unit` docstring; a unit
+  with operating parameters is a `FlowParameterized`. Only hooks read as values
+  with a default (`signal_names`, `required_signals`, a translator's
   `needs_src_pH` / `needs_dest_pH`) stay plain look-ups.
 - **A stateless unit inherits `StatelessUnit`** rather than writing the zero-size state members.
 - **`state_names()` is unique within the unit, and stored results key states by

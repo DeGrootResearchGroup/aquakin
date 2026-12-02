@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, NamedTuple, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, NamedTuple, Protocol, TypeVar, runtime_checkable
 
 import jax.numpy as jnp
 
@@ -66,6 +67,46 @@ def context_state(ctx: FlowContext | None, unit: str) -> jnp.ndarray:
             "needs a FlowContext carrying that state."
         )
     return jnp.asarray(ctx.state)
+
+
+_Kind = TypeVar("_Kind")
+
+
+def unit_as(units: Mapping[str, object], name: str, kind: type[_Kind]) -> _Kind:
+    """The unit ``name``, checked to provide the capability ``kind``.
+
+    The plant keeps lists of unit names filtered by a capability (the volumed
+    units, the signal producers, the units with operating parameters); this
+    reads one back with its capability's type, and names the unit when a list
+    given from outside (a ``reactor_units`` argument, a custom temperature
+    model) holds one without it.
+
+    Parameters
+    ----------
+    units : Mapping[str, object]
+        The plant's units by name.
+    name : str
+        The unit to read.
+    kind : type
+        The capability: a ``runtime_checkable`` Protocol or a class.
+
+    Returns
+    -------
+    object
+        The unit, typed as ``kind``.
+
+    Raises
+    ------
+    TypeError
+        If the unit does not provide ``kind``.
+    """
+    unit = units[name]
+    if not isinstance(unit, kind):
+        raise TypeError(
+            f"unit '{name}' ({type(unit).__name__}) is not a {kind.__name__}, "
+            "which this operation needs."
+        )
+    return unit
 
 
 @runtime_checkable
@@ -170,21 +211,34 @@ class Unit(Protocol):
       are in another time unit (a kinetic model's rates, a UV reactor's
       seconds). :class:`ModelTimeScaling` implements it for kinetic units.
 
+    A unit whose operating settings are plant parameters inherits
+    :class:`~aquakin.plant.flow_setpoint.FlowParameterized`; the plant gives a
+    parameter block only to a unit of that class.
+
     A few further optional hooks are read as *values with a default* rather than
     checked for presence, so they stay plain attribute look-ups (not Protocols):
     ``signal_names`` / ``required_signals`` (the signals a unit publishes /
-    consumes), ``flow_param_defaults`` (a flow-parameterized unit's setpoint
-    defaults), and, on a :class:`StateTranslator`, ``needs_src_pH`` /
+    consumes) and, on a :class:`StateTranslator`, ``needs_src_pH`` /
     ``needs_dest_pH`` (a pH-feedback interface).
 
     See :mod:`aquakin.plant.control` and ``Plant._rhs``.
     """
 
     name: str
-    state_size: int
-    input_ports: list[str]
-    output_ports: list[str]
-    model: CompiledModel
+
+    # Read-only: the plant reads these, and a unit may derive them (a
+    # ``@property``); declaring them as properties accepts a plain attribute too.
+    @property
+    def model(self) -> CompiledModel: ...
+
+    @property
+    def state_size(self) -> int: ...
+
+    @property
+    def input_ports(self) -> list[str]: ...
+
+    @property
+    def output_ports(self) -> list[str]: ...
 
     def initial_state(self) -> jnp.ndarray: ...
 

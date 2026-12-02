@@ -43,7 +43,7 @@ from aquakin.plant.metrics import (
     time_average,
 )
 from aquakin.plant.mixer import MixerUnit
-from aquakin.plant.units import SettledSolidsUnit
+from aquakin.plant.units import FixedVolumeUnit, SettledSolidsUnit, unit_as
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Plant, PlantSolution
@@ -493,6 +493,14 @@ def sludge_metrics(
     SludgeMetrics
         SRT, HRT, F:M and the intermediate inventories / loads.
 
+    Raises
+    ------
+    ValueError
+        If ``substrate`` is not recognized, a ``reactor_units`` name is not a
+        unit, or no reactor can be auto-detected.
+    TypeError
+        If a ``reactor_units`` entry has no fixed volume.
+
     Examples
     --------
     >>> m = aquakin.plant.design.sludge_metrics(plant, solution)  # doctest: +SKIP
@@ -511,11 +519,12 @@ def sludge_metrics(
     tss = _tss_of(model)
 
     # ----- System solids inventory (g): reactors + secondary clarifier. -----
-    reactor_volume = sum(float(plant.units[n].volume) for n in reactors)
+    volumes = {n: float(unit_as(plant.units, n, FixedVolumeUnit).volume) for n in reactors}
+    reactor_volume = sum(volumes.values())
     reactor_solids = jnp.zeros_like(t)  # (n_t,) g
     for name in reactors:
         X = solution.unit_state(name)  # (n_t, n_species)
-        reactor_solids = reactor_solids + tss(X) * float(plant.units[name].volume)
+        reactor_solids = reactor_solids + tss(X) * volumes[name]
 
     clarifier_solids = jnp.zeros_like(t)
     for name, unit in plant.units.items():
