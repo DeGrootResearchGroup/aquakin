@@ -52,6 +52,7 @@ from aquakin.plant.errors import (
     WiringError,
     check_name,
 )
+from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.recycle import RecycleResolver
 from aquakin.plant.results import (
@@ -79,8 +80,10 @@ from aquakin.plant.units import (
     LiquidVolumeUnit,
     PHOperating,
     PlantTimeUnitAware,
+    SignalProducer,
     TemperatureSettable,
     Unit,
+    unit_as,
 )
 from aquakin.plant.units_check import (
     PlantUnitsReport,
@@ -542,22 +545,24 @@ class Plant:
             If a named unit does not support a temperature (e.g. a separator).
         """
         kelvin = float(celsius) + 273.15
+        targets: list[TemperatureSettable] = []
         if units is None:
             targets = [
-                n
-                for n, u in self.units.items()
+                u
+                for u in self.units.values()
                 if isinstance(u, TemperatureSettable)
                 and "T" in getattr(u.model, "conditions_required", ())
             ]
         else:
-            targets = list(units)
-            for name in targets:
+            for name in units:
                 if name not in self.units:
                     raise UnknownUnitError(f"Unknown unit '{name}'.")
-                if not isinstance(self.units[name], TemperatureSettable):
+                unit = self.units[name]
+                if not isinstance(unit, TemperatureSettable):
                     raise WiringError(f"Unit '{name}' does not support set_temperature.")
-        for name in targets:
-            self.units[name].set_temperature(kelvin)
+                targets.append(unit)
+        for unit in targets:
+            unit.set_temperature(kelvin)
         # The compiled solves bake in the (now-changed) condition values, so they
         # must be recompiled on the next solve. The colored-Jacobian pattern is a
         # structural property of the (unchanged) state layout, so it stays valid.
@@ -1177,7 +1182,11 @@ class Plant:
         # keeps its index, so warm-starts and states_by_unit are unaffected.
         self._temperature_units = self.temperature_model.tracked_units(self)
         self._temperature_volumes = jnp.asarray(
-            [float(self.units[n].volume) for n in self._temperature_units], dtype=float
+            [
+                float(unit_as(self.units, n, FixedVolumeUnit).volume)
+                for n in self._temperature_units
+            ],
+            dtype=float,
         )
         temp_size = self.temperature_model.state_size(self)
         self._temperature_block = (cursor, temp_size)
@@ -1355,8 +1364,7 @@ class Plant:
     @staticmethod
     def _unit_flow_defaults(unit) -> list[float]:
         """A flow-bearing unit's ordered setpoint defaults (``[]`` otherwise)."""
-        fn = getattr(unit, "flow_param_defaults", None)
-        return list(fn()) if fn is not None else []
+        return list(unit.flow_param_defaults()) if isinstance(unit, FlowParameterized) else []
 
     def _kinetic_param_size(self) -> int:
         """Total length of the kinetic (model) parameter blocks."""
@@ -1418,7 +1426,7 @@ class Plant:
         # Flow setpoints are addressed ``"<unit>.<setpoint>"`` (e.g.
         # ``"underflow_split.ras"``), the differentiable design-variable knobs.
         for name, (fstart, _) in self._parameter_layout.unit_flow_blocks.items():
-            local_names = self.units[name].flow_param_local_names()
+            local_names = unit_as(self.units, name, FlowParameterized).flow_param_local_names()
             for j, local_name in enumerate(local_names):
                 key = f"{name}.{local_name}"
                 if key in index:
@@ -2528,7 +2536,7 @@ class Plant:
         """
         signals: dict = {}
         for name in self._signal_order:
-            unit = self.units[name]
+            unit = unit_as(self.units, name, SignalProducer)
             # Reconstruct each sensed source's stream from its state (a reactor's
             # output concentration is its state), so no swept stream is needed.
             sensed_outputs: dict[tuple[str, str], Stream] = {}
