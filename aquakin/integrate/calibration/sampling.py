@@ -57,7 +57,7 @@ from aquakin.integrate.calibration.result import PosteriorSamples, _FitRecord
 from aquakin.progress import report
 
 if TYPE_CHECKING:
-    from aquakin.integrate._common import Reactor
+    from aquakin.integrate._common import ConditionedReactor
     from aquakin.integrate.calibration.problem import _CalibrationProblem
     from aquakin.integrate.calibration.result import CalibrationResult
 
@@ -505,7 +505,7 @@ def _run_sampler(
 
 def sample_posterior(
     result: CalibrationResult,
-    reactor: Reactor,
+    reactor: ConditionedReactor,
     *,
     config: SamplerConfig = SamplerConfig(),
     prior_space: str = "transformed",
@@ -556,7 +556,7 @@ def sample_posterior(
         posterior (``LaplaceConfig(include_ic=True)`` when initial pools were
         fitted). It supplies the problem (data, priors, transforms, bounds),
         the starting point and the proposal covariance.
-    reactor : Reactor
+    reactor : ConditionedReactor
         The reactor the forward solves run on: the one calibrated, or one on
         the same model with other solver settings.
     config : SamplerConfig, optional
