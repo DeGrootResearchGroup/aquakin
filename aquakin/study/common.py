@@ -8,6 +8,7 @@ aquakin must still read, so they do not change.
 from __future__ import annotations
 
 import datetime as _dt
+from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
@@ -72,7 +73,8 @@ FIT_SNAPSHOT = "fit"
 
 #: The kinds of study. Each has a runner (``_RUNNERS``), required fields
 #: (``_REQUIRED``), a form entry and a result reader (:mod:`aquakin.study.form`).
-KINDS = ("simulate", "fisher", "calibrate", "profile", "rank", "posterior", "design")
+Kind = Literal["simulate", "fisher", "calibrate", "profile", "rank", "posterior", "design"]
+KINDS: tuple[str, ...] = get_args(Kind)
 #: Every state :func:`check_study` can report (see :class:`StudyStatus`).
 STATES = ("not run", "fresh", "stale", "damaged", "failed", "cancelled")
 #: The states of a study whose last run finished, so it has results to show or replace.

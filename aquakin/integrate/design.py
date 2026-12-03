@@ -243,6 +243,7 @@ def optimize_design(
         if best is None or key < best[0]:
             best = (key, res, feas)
 
+    assert best is not None, "there is always at least one start"
     _, res, feas = best
     cvals = {(c.name or f"c{i}"): float(cval(res.x)) for i, (c, cval, _) in enumerate(con_val_grad)}
     return OptimizeResult(

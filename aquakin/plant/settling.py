@@ -158,7 +158,9 @@ class InterfaceSettling(SettlingModel):
     def decant_multiplier(self, C, V, extra) -> jnp.ndarray:
         c = jnp.clip(extra[0], 0.0, 1.0)
         # Particulates drawn at (1-c) of bulk; solubles at 1.0.
-        return 1.0 - c * self._particulate_mask
+        mask = self._particulate_mask
+        assert mask is not None, "the SBR binds its settling model at construction"
+        return 1.0 - c * mask
 
 
 @dataclass
@@ -235,4 +237,6 @@ class LayeredSettling(SettlingModel):
     def decant_multiplier(self, C, V, extra) -> jnp.ndarray:
         # Top layer's particulate ratio (clamped to >= 0) scales the bulk draw.
         top = jnp.clip(extra[0], 0.0, None)
-        return 1.0 - (1.0 - top) * self._particulate_mask
+        mask = self._particulate_mask
+        assert mask is not None, "the SBR binds its settling model at construction"
+        return 1.0 - (1.0 - top) * mask

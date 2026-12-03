@@ -418,6 +418,9 @@ def _best_design(designs, utility):
         u = utility(n)
         if best is None or u > best_u + 1e-12 * max(1.0, abs(best_u)):
             best_u, best = u, (name, n)
+    assert best is not None, (
+        "every method yields a design; design_from_candidates refuses one that would not"
+    )
     return best
 
 
