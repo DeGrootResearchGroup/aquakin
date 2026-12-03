@@ -1,0 +1,717 @@
+"""How a solved plant performs: its effluent, energy and sludge, and whether
+the effluent meets its limits.
+
+:func:`evaluate_plant` reads any plant, not only a benchmark one. It finds what
+it needs from the plant's own record (:func:`plant_roles`): the streams named
+``effluent``, ``wastage``, ``ras`` and ``internal_recycle`` (or the plant's
+``effluent_endpoint``), and its aerated tanks by type. What a plant does not
+declare is left out of the evaluation and said in its ``notes``, never guessed.
+
+The figures reuse the benchmark definitions of :mod:`aquakin.plant.metrics`:
+aeration energy ``S_sat·V·kLa / 1800``, pumping energy with the per-stream
+factors of the updated BSM1 evaluation, mixing energy for the unaerated tanks
+and the digester, and, when asked, the EQI and OCI. Those two are benchmark
+indices: they compare plants scored the same way, so they are reported only on
+request.
+
+A :class:`Limit` states a permit's condition on a stream's channel (a flow-
+weighted mean over each period, a period's maximum, a percentile, a fraction
+of time over a value, or a load); :func:`check_limit` evaluates one on a
+series.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import asdict, dataclass, field, replace
+from typing import TYPE_CHECKING, cast
+
+import jax.numpy as jnp
+import numpy as np
+
+from aquakin.plant._constants import EPS_Q
+from aquakin.plant.bsm.evaluation import (
+    _DO_SATURATION,
+    _aeration_energy,
+    _as_reactors,
+    _digester_unit_name,
+)
+from aquakin.plant.calibrate import PlantObservable
+from aquakin.plant.cost import CostFactors, OperatingCost, operating_cost
+from aquakin.plant.design import main_influent, sludge_metrics
+from aquakin.plant.errors import NoDigesterError
+from aquakin.plant.ghg import CarbonFootprint, carbon_footprint
+from aquakin.plant.measures import channel_name, measure_map
+from aquakin.plant.metrics import (
+    derived_BOD,
+    effluent_quality_index,
+    mixing_energy,
+    operational_cost_index,
+    pumping_energy,
+    time_average,
+)
+from aquakin.plant.saved.index import plant_units
+from aquakin.plant.saved.writer import measured_columns
+from aquakin.plant.units import FixedVolumeUnit, unit_as
+
+if TYPE_CHECKING:
+    from aquakin.plant.plant import Plant
+    from aquakin.plant.results import PlantSolution
+
+#: The stream names that give a plant's streams their role in an evaluation.
+ROLES = ("effluent", "wastage", "ras", "internal_recycle")
+
+#: The effluent channels reported by default, where the model has them.
+DEFAULT_CHANNELS = ("COD", "BOD", "TSS", "TKN", "NOx", "TN", "TP")
+
+#: The statistics a :class:`Limit` can state.
+BASES = ("mean", "max", "percentile", "time_above", "load")
+
+# The BOD channel: the benchmark BOD5 of the model's biodegradable COD
+# (:func:`~aquakin.plant.metrics.derived_BOD`), not a measure expression.
+_BOD = "BOD"
+
+
+@dataclass(frozen=True)
+class Limit:
+    """A limit on a stream's channel, with the statistic a permit states.
+
+    Attributes
+    ----------
+    stream : str
+        The stream: a name the plant registers (``"effluent"``) or a
+        ``"unit.port"``.
+    channel : str
+        What is limited: a measurement (``"TN"``, ``"TSS"``, ...), a species
+        (``"SNH"``), ``"BOD"``, or a measure expression.
+    max : float
+        The limit, in the channel's unit (a load's in kg per the plant's clock;
+        for ``time_above``, the value the channel must stay under).
+    basis : str
+        ``"mean"``: the flow-weighted mean over each ``period`` (over the whole
+        window without one), the worst period counted. ``"max"``: the largest
+        period mean, or without a period the largest value. ``"percentile"``:
+        the ``q``-th percentile of the values (of the period means with a
+        period). ``"time_above"``: the fraction of the time the channel is
+        over ``max``, which must not exceed ``allowed``. ``"load"``: the mean
+        mass flow, ``Q·C``, over each period, the worst counted.
+    period : float, optional
+        The averaging period, in the solution's time unit (``30`` for a
+        monthly limit on a plant clocked in days). Periods are counted from the
+        start of the evaluation window; a trailing part period is left out
+        unless the window is shorter than one period.
+    q : float, optional
+        The percentile, for ``basis="percentile"`` only (``95``).
+    allowed : float
+        The fraction of time allowed over ``max``, for ``basis="time_above"``
+        only. Default 0.
+
+    Raises
+    ------
+    ValueError
+        If ``basis`` is not one of :data:`BASES`, ``q`` is missing or out of
+        ``(0, 100]`` for a percentile or given for another basis, ``period``
+        is not positive, or ``allowed`` is outside ``[0, 1)`` or given for a
+        basis other than ``time_above``.
+    """
+
+    stream: str
+    channel: str
+    max: float
+    basis: str = "mean"
+    period: float | None = None
+    q: float | None = None
+    allowed: float = 0.0
+
+    def __post_init__(self):
+        if self.basis not in BASES:
+            raise ValueError(f"basis must be one of {list(BASES)}, not {self.basis!r}")
+        if self.basis == "percentile" and (self.q is None or not 0 < self.q <= 100):
+            raise ValueError(f"a percentile limit needs q in (0, 100], not {self.q}")
+        if self.basis != "percentile" and self.q is not None:
+            raise ValueError(f"q is for a percentile limit, not a {self.basis} one")
+        if self.period is not None and not self.period > 0:
+            raise ValueError(f"period must be positive, not {self.period}")
+        if self.basis == "time_above" and not 0 <= self.allowed < 1:
+            raise ValueError(f"allowed must be in [0, 1), not {self.allowed}")
+        if self.basis != "time_above" and self.allowed != 0:
+            raise ValueError(f"allowed is for a time_above limit, not a {self.basis} one")
+
+
+@dataclass(frozen=True)
+class LimitResult:
+    """How a series met one :class:`Limit`.
+
+    Attributes
+    ----------
+    limit : Limit
+    value : float
+        The statistic the limit states: the worst period's mean or load, the
+        maximum, the percentile, or the fraction of time over the limit.
+    unit : str
+        The unit of ``value`` (``"fraction"`` for ``time_above``).
+    passed : bool
+        Whether ``value`` is within the limit.
+    margin : float
+        How far within it: the limit (``allowed`` for ``time_above``) minus
+        ``value``; negative when it is exceeded.
+    worst_start : float or None
+        The start of the worst period (the time of the largest value for a
+        ``max`` without a period); ``None`` for a percentile or a fraction.
+    periods : int
+        The number of whole periods counted; 0 when the window is shorter than
+        one period and was taken whole, 1 without a period.
+    time_over : float
+        The fraction of the time the channel (the mass flow, for a load) is
+        over ``max``.
+    """
+
+    limit: Limit
+    value: float
+    unit: str
+    passed: bool
+    margin: float
+    worst_start: float | None
+    periods: int
+    time_over: float
+
+
+@dataclass(frozen=True)
+class EvaluationSettings:
+    """What :func:`evaluate_plant` reports.
+
+    Attributes
+    ----------
+    channels : tuple of str
+        The effluent channels averaged. A default channel the model cannot give
+        (``TP`` of a model without phosphorus) is left out with a note; one
+        named here otherwise raises.
+    limits : tuple of Limit
+        The limits checked.
+    window : (float, float), optional
+        The part of the solution evaluated, in its time unit (to leave out the
+        start-up). Default: all of it.
+    indices : bool
+        Also report the benchmark EQI and OCI (updated BSM1 weights). Default
+        ``False``.
+    cost_factors : CostFactors, optional
+        Prices; with them the operating cost is reported.
+    grid_factor : float, optional
+        Grid carbon intensity (kg CO₂e/kWh); with it the carbon footprint of
+        the energy is reported.
+    do_saturation : float
+        The dissolved-oxygen saturation of the aeration energy (g O₂/m³).
+    """
+
+    channels: tuple = DEFAULT_CHANNELS
+    limits: tuple = ()
+    window: tuple | None = None
+    indices: bool = False
+    cost_factors: CostFactors | None = None
+    grid_factor: float | None = None
+    do_saturation: float = _DO_SATURATION
+
+
+@dataclass
+class PlantEvaluation:
+    """A solved plant's performance (:func:`evaluate_plant`).
+
+    Attributes
+    ----------
+    roles : dict
+        ``{role: "unit.port"}`` of the streams found (:func:`plant_roles`).
+    window : (float, float)
+        The times evaluated, in ``time_unit``.
+    time_unit : str or None
+        The solution's time unit.
+    effluent : dict
+        ``{channel: {"mean", "unit", "load", "load_unit"}}``: the flow-weighted
+        mean and the mean load of each effluent channel.
+    energy : dict
+        ``aeration``, ``pumping``, ``mixing``, ``total`` (kWh/d), ``per_m3``
+        (kWh/m³ of influent) and ``aerated_tanks``.
+    sludge : dict
+        ``production`` (kg TSS/d wasted), ``SRT`` and ``HRT`` (d), ``FM_COD``
+        (the influent COD load per kg of reactor solids, 1/d; COD rather than
+        BOD, which not every model determines) and ``MLSS`` (g/m³).
+    indices : dict
+        ``EQI`` (kg/d) and ``OCI`` when asked for.
+    cost : OperatingCost or None
+    carbon : CarbonFootprint or None
+    compliance : list of LimitResult
+    notes : list of str
+        What was left out, and why.
+    """
+
+    roles: dict
+    window: tuple
+    time_unit: str | None
+    effluent: dict = field(default_factory=dict)
+    energy: dict = field(default_factory=dict)
+    sludge: dict = field(default_factory=dict)
+    indices: dict = field(default_factory=dict)
+    cost: OperatingCost | None = None
+    carbon: CarbonFootprint | None = None
+    compliance: list = field(default_factory=list)
+    notes: list = field(default_factory=list)
+
+    @property
+    def compliant(self) -> bool:
+        """Whether every limit was met (``True`` with none)."""
+        return all(r.passed for r in self.compliance)
+
+    def as_dict(self) -> dict:
+        """The evaluation as plain data (floats, strings, lists, dicts)."""
+        out = asdict(self)
+        out["compliance"] = [_result_dict(r) for r in self.compliance]
+        out["compliant"] = self.compliant
+        return out
+
+
+def _result_dict(result: LimitResult) -> dict:
+    """A :class:`LimitResult` as one flat record."""
+    record = asdict(result)
+    return {**record.pop("limit"), **record}
+
+
+def plant_roles(plant) -> dict[str, str]:
+    """The streams that play a role in an evaluation, ``{role: "unit.port"}``.
+
+    A role is a stream the plant registers under that name (:data:`ROLES`;
+    ``plant.register_stream`` or a flowsheet's ``streams:``); the effluent
+    falls back to the plant's ``effluent_endpoint``. A role the plant does not
+    declare is absent.
+
+    Parameters
+    ----------
+    plant : Plant
+
+    Returns
+    -------
+    dict
+    """
+    named = plant.list_streams()
+    roles = {role: named[role] for role in ROLES if role in named}
+    if "effluent" not in roles and plant.effluent_endpoint is not None:
+        roles["effluent"] = plant.effluent_endpoint
+    return roles
+
+
+def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluation:
+    """Evaluate a solved plant: its effluent, energy, sludge and limits.
+
+    Parameters
+    ----------
+    plant : Plant
+    solution : PlantSolution
+        A solution of ``plant`` in time, or a steady state (one saved time,
+        whose values are then the figures).
+    params : array-like, optional
+        The parameter vector it was solved with (the plant's defaults if
+        omitted; a kinetic-only vector is padded as a solve pads it).
+    settings : EvaluationSettings, optional
+        What to report; the defaults when omitted.
+
+    Returns
+    -------
+    PlantEvaluation
+
+    Raises
+    ------
+    ValueError
+        If the ``window`` holds no saved time, or a channel named in
+        ``settings.channels`` or a limit cannot be measured on its stream.
+    KeyError
+        If a limit's stream is not one of the plant's.
+
+    Examples
+    --------
+    >>> limits = (Limit("effluent", "TN", 10.0, period=30.0),)  # doctest: +SKIP
+    >>> ev = evaluate_plant(plant, sol, settings=EvaluationSettings(limits=limits))  # doctest: +SKIP
+    >>> ev.compliant, ev.energy["total"]  # doctest: +SKIP
+    """
+    settings = EvaluationSettings() if settings is None else settings
+    params = plant._coerce_params(plant.default_parameters() if params is None else params)
+    solution = _windowed(solution, settings.window)
+    t = np.asarray(solution.t, dtype=float)
+    ev = PlantEvaluation(plant_roles(plant), (float(t[0]), float(t[-1])), solution.time_unit)
+    run = _Run(plant, solution, params, ev)
+    if "effluent" in ev.roles:
+        ev.effluent = _effluent(run, settings.channels)
+    else:
+        ev.notes.append("no effluent: name a stream 'effluent' or set the effluent endpoint")
+    ev.energy = _energy(run, settings.do_saturation)
+    ev.sludge = _sludge(run)
+    if settings.indices:
+        ev.indices = _indices(run)
+    _money_and_carbon(ev, settings)
+    ev.compliance = [_check(run, limit) for limit in settings.limits]
+    return ev
+
+
+@dataclass(frozen=True)
+class _Run:
+    """What every part of an evaluation reads: the plant, the windowed
+    solution, the full parameter vector and the evaluation being filled."""
+
+    plant: Plant
+    solution: PlantSolution
+    params: jnp.ndarray
+    ev: PlantEvaluation
+
+    @property
+    def t(self):
+        return np.asarray(self.solution.t, dtype=float)
+
+
+def _windowed(solution, window):
+    """``solution`` cut to the times in ``window`` (whole without one)."""
+    if window is None:
+        return solution
+    t = np.asarray(solution.t, dtype=float)
+    keep = (t >= float(window[0])) & (t <= float(window[1]))
+    if not keep.any():
+        raise ValueError(
+            f"the window {tuple(window)} holds none of the solution's times "
+            f"({t[0]:g} to {t[-1]:g} {solution.time_unit or ''})".rstrip()
+        )
+    return replace(solution, t=solution.t[keep], state=solution.state[keep])
+
+
+def channel_series(plant, solution, params, stream: str, channels) -> tuple:
+    """A stream's flow and channels over a solution, with their units.
+
+    Parameters
+    ----------
+    plant : Plant
+    solution : PlantSolution
+    params : array-like
+        The full parameter vector.
+    stream : str
+        A registered stream name or a ``"unit.port"``.
+    channels : sequence
+        Measurements, species, ``"BOD"`` or measure expressions.
+
+    Returns
+    -------
+    Q : numpy.ndarray
+        The flow, ``(n_t,)``.
+    values : dict
+        ``{channel name: (n_t,) array}``.
+    units : dict
+        ``{channel name: unit}``, ``""`` where it is not known.
+
+    Raises
+    ------
+    KeyError
+        If a channel cannot be measured on the stream's model.
+    ValueError
+        If ``"BOD"`` is asked of a model whose BOD is not determined.
+    """
+    s = plant.stream(solution, stream, params)
+    known, clock = plant_units(plant, [stream])
+    known = known.get(stream, {})
+    others = [c for c in channels if c != _BOD]
+    values = {}
+    if others:
+        columns = measured_columns(
+            plant, solution, [PlantObservable(stream, tuple(others))], params
+        )
+        values = {
+            channel_name(c): np.asarray(columns[f"{stream}.{channel_name(c)}"]) for c in others
+        }
+    if _BOD in channels:
+        unit_params = plant._params_for_unit(_source_unit(plant, stream), params)
+        values[_BOD] = np.asarray(derived_BOD(s.C, s.model, params=unit_params))
+    values = {channel_name(c): values[channel_name(c)] for c in channels}  # as asked
+    units = {c: known.get(c, "") for c in values}
+    if _BOD in values:
+        units[_BOD] = known.get("COD", "").replace("_COD", "")
+    return np.asarray(s.Q, dtype=float), values, units
+
+
+def _source_unit(plant, stream: str) -> str:
+    """The unit a stream (a registered name or a ``"unit.port"``) leaves."""
+    endpoint = plant.list_streams().get(stream, stream)
+    return plant._parse_endpoint(endpoint, role="source")[0]
+
+
+def _available(model, channels, notes) -> list:
+    """The default ``channels`` the model can give; the rest noted."""
+    kept = []
+    for channel in channels:
+        try:
+            if channel == _BOD:
+                derived_BOD(jnp.zeros((1, len(model.species))), model)
+            else:
+                measure_map(model, [channel])
+            ok = True
+        except (KeyError, ValueError):
+            ok = False
+        if ok:
+            kept.append(channel)
+        else:
+            notes.append(f"effluent {channel}: the model {model.name!r} does not give it")
+    return kept
+
+
+def _effluent(run: _Run, channels) -> dict:
+    """The effluent's flow-weighted mean and mean load per channel."""
+    stream = run.ev.roles["effluent"]
+    model = run.plant.stream(run.solution, stream, run.params).model
+    if tuple(channels) == DEFAULT_CHANNELS:
+        channels = _available(model, channels, run.ev.notes)
+    Q, values, units = channel_series(run.plant, run.solution, run.params, stream, channels)
+    clock = run.plant.time_unit
+    out = {}
+    for name, v in values.items():
+        scale, load_unit = _load_unit(units[name], clock)
+        flow = float(time_average(Q, run.t))
+        mass = float(time_average(Q * v, run.t))
+        out[name] = {
+            "mean": mass / (flow + EPS_Q),
+            "unit": units[name],
+            "load": mass * scale,
+            "load_unit": load_unit,
+        }
+    return out
+
+
+def _load_unit(unit: str, clock: str | None) -> tuple[float, str]:
+    """The scale from ``Q·C`` to a load, and the load's unit: a concentration
+    in ``g…/m³`` gives ``kg…/<clock>``; anything else is left unscaled."""
+    per = f"/{clock}" if clock else ""
+    if unit.endswith("/m³") and unit.startswith("g"):
+        return 1e-3, f"kg{unit.removesuffix('/m³')[1:]}{per}"
+    if unit.endswith("/m³"):
+        return 1.0, f"{unit.removesuffix('/m³')}{per}"
+    return 1.0, ""
+
+
+def _role_flow(run: _Run, role: str):
+    """The flow of a role's stream over the solution, zero without one."""
+    if role not in run.ev.roles:
+        return jnp.zeros(run.t.shape)
+    return run.plant.stream(run.solution, run.ev.roles[role], run.params).Q
+
+
+def _energy(run: _Run, do_saturation: float) -> dict:
+    """Aeration, pumping and mixing energy (kWh/d)."""
+    plant, notes = run.plant, run.ev.notes
+    if plant.time_unit not in (None, "d"):
+        notes.append(f"energy: the plant's clock is {plant.time_unit!r}; it needs days")
+        return {}
+    reactors = _as_reactors(plant)
+    if not reactors:
+        notes.append("energy: the plant has no activated-sludge reactor")
+        return {}
+    t = run.solution.t
+    ae, _, kla = _aeration_energy(plant, run.solution, run.params, t, reactors, None, do_saturation)
+    pumped = [_role_flow(run, r) for r in ("internal_recycle", "ras", "wastage")]
+    pe = pumping_energy(t, *pumped)
+    missing = [r for r in ("internal_recycle", "ras", "wastage") if r not in run.ev.roles]
+    if missing:
+        notes.append(f"pumping energy: no stream named {missing}; counted as no flow")
+    volumes = jnp.asarray([unit_as(plant.units, n, FixedVolumeUnit).volume for n in reactors])
+    me = mixing_energy(t, kla, volumes, _digester_volume(plant))
+    total = ae + pe + me
+    influent = _influent_flow(run)
+    return {
+        "aeration": ae,
+        "pumping": pe,
+        "mixing": me,
+        "total": total,
+        "per_m3": total / (influent + EPS_Q),
+        "aerated_tanks": [n for i, n in enumerate(reactors) if float(jnp.max(kla[:, i])) > 0.0],
+    }
+
+
+def _digester_volume(plant) -> float:
+    """The anaerobic digester's volume, which is always mixed (0 without one)."""
+    try:
+        return float(plant.units[_digester_unit_name(plant)].volume)
+    except NoDigesterError:
+        return 0.0
+
+
+def _influent_flow(run: _Run) -> float:
+    """The plant's mean total influent flow."""
+    t_native = np.asarray(run.solution.t_native)
+    total = np.zeros(t_native.shape)
+    for influent in run.plant.influents.values():
+        total = total + np.asarray([float(influent.at(ti).Q) for ti in t_native])
+    return float(time_average(total, run.t))
+
+
+def _sludge(run: _Run) -> dict:
+    """Sludge production and the sludge age, hydraulic retention and F:M."""
+    plant, roles, notes = run.plant, run.ev.roles, run.ev.notes
+    if "wastage" not in roles or "effluent" not in roles:
+        notes.append("sludge: name the streams 'wastage' and 'effluent' to report it")
+        return {}
+    if not plant.activated_sludge_reactors(require_volume=True):
+        notes.append("sludge: the plant has no activated-sludge reactor with a volume")
+        return {}
+    try:
+        main_influent(plant)
+    except ValueError:
+        notes.append(
+            f"sludge: the plant has influents {sorted(plant.influents)}; name the main one "
+            f"'feed' to report the HRT and F:M against it"
+        )
+        return {}
+    m = sludge_metrics(
+        plant,
+        run.solution,
+        run.params,
+        effluent_port=roles["effluent"],
+        waste_port=roles["wastage"],
+        substrate="COD",
+    )
+    return {
+        "production": m.solids_wasted,
+        "SRT": m.SRT,
+        "HRT": m.HRT,
+        "FM_COD": m.FM,
+        "MLSS": m.mlss,
+    }
+
+
+def _indices(run: _Run) -> dict:
+    """The benchmark EQI and OCI, where the plant and its model allow them."""
+    out = {}
+    notes = run.ev.notes
+    if "effluent" in run.ev.roles:
+        stream = run.plant.stream(run.solution, run.ev.roles["effluent"], run.params)
+        if {"SNH", "SNO"} <= set(stream.model.species_index):
+            unit = _source_unit(run.plant, run.ev.roles["effluent"])
+            unit_params = run.plant._params_for_unit(unit, run.params)
+            out["EQI"] = effluent_quality_index(stream, params=unit_params)
+        else:
+            notes.append(f"EQI: it is defined on ASM1's states, which {stream.model.name!r} lacks")
+    energy, sludge = run.ev.energy, run.ev.sludge
+    if energy and sludge:
+        out["OCI"] = operational_cost_index(
+            energy["aeration"], energy["pumping"], sludge["production"], mixing=energy["mixing"]
+        )
+    else:
+        notes.append("OCI: it needs the energy and the sludge production")
+    return out
+
+
+def _money_and_carbon(ev: PlantEvaluation, settings: EvaluationSettings) -> None:
+    """The operating cost and the energy's carbon footprint, when asked for."""
+    wanted = settings.cost_factors is not None or settings.grid_factor is not None
+    if wanted and not ev.energy:
+        ev.notes.append("cost and carbon: they need the energy")
+        return
+    sludge = ev.sludge.get("production", 0.0)
+    if settings.cost_factors is not None:
+        ev.cost = operating_cost(
+            energy_kwh_per_d=ev.energy["total"],
+            sludge_kg_tss_per_d=sludge,
+            factors=settings.cost_factors,
+        )
+    if settings.grid_factor is not None:
+        ev.carbon = carbon_footprint(ev.energy["total"], grid_factor=settings.grid_factor)
+
+
+def _check(run: _Run, limit: Limit) -> LimitResult:
+    """One limit on the solution."""
+    Q, values, units = channel_series(
+        run.plant, run.solution, run.params, limit.stream, [limit.channel]
+    )
+    name = channel_name(limit.channel)
+    unit = units[name]
+    if limit.basis == "load":
+        scale, unit = _load_unit(unit, run.plant.time_unit)
+        if not unit:
+            raise ValueError(f"a load limit needs a concentration; {name} is in {units[name]!r}")
+        return check_limit(run.t, Q, values[name], limit, unit, load_scale=scale)
+    return check_limit(run.t, Q, values[name], limit, unit)
+
+
+def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -> LimitResult:
+    """Check one limit on a series.
+
+    Parameters
+    ----------
+    t : array-like
+        The times, ``(n_t,)``, in the unit of ``limit.period``.
+    Q : array-like
+        The stream's flow, ``(n_t,)``.
+    values : array-like
+        The channel, ``(n_t,)``.
+    limit : Limit
+    unit : str
+        The unit of ``value`` (the load's unit for a load limit).
+    load_scale : float
+        For a load limit: the factor from ``Q·C`` to the load's unit.
+
+    Returns
+    -------
+    LimitResult
+    """
+    t = np.asarray(t, dtype=float)
+    Q = np.asarray(Q, dtype=float)
+    series = np.asarray(values, dtype=float)
+    if limit.basis == "load":
+        series = Q * series * load_scale
+    windows, whole = _periods(t, limit.period)
+    if limit.basis == "time_above":
+        value, worst, unit = _fraction_over(t, series, limit.max), None, "fraction"
+    elif limit.basis == "percentile":
+        sample = series if limit.period is None else _window_means(t, Q, series, windows, limit)
+        q = cast(float, limit.q)  # Limit refuses a percentile without q
+        value, worst = float(np.percentile(sample, q)), None
+    elif limit.basis == "max" and limit.period is None:
+        i = int(np.argmax(series))
+        value, worst = float(series[i]), float(t[i])
+    else:
+        means = _window_means(t, Q, series, windows, limit)
+        i = int(np.argmax(means))
+        value, worst = float(means[i]), float(t[windows[i]][0])
+    bound = limit.allowed if limit.basis == "time_above" else limit.max
+    return LimitResult(
+        limit=limit,
+        value=value,
+        unit=unit,
+        passed=value <= bound,
+        margin=bound - value,
+        worst_start=worst,
+        periods=0 if whole else len(windows),
+        time_over=_fraction_over(t, series, limit.max),
+    )
+
+
+def _periods(t, period) -> tuple[list, bool]:
+    """The index arrays of each whole ``period`` from ``t[0]``, and whether the
+    window was taken whole instead (no period, or shorter than one)."""
+    if period is None:
+        return [np.arange(t.size)], False
+    # A whole period count, robust to the rounding of a span that is an exact
+    # multiple of the period (60 days of 30 computed as 1.9999999999).
+    count = math.floor((t[-1] - t[0]) / period + 1e-9)
+    if count == 0:
+        return [np.arange(t.size)], True
+    starts = t[0] + period * np.arange(count)
+    return [np.flatnonzero((t >= s) & (t <= s + period)) for s in starts], False
+
+
+def _window_means(t, Q, series, windows, limit: Limit) -> np.ndarray:
+    """Each window's mean: flow-weighted for a concentration, plain for a load
+    (already a mass flow)."""
+    means = []
+    for idx in windows:
+        if limit.basis == "load":
+            means.append(float(time_average(series[idx], t[idx])))
+            continue
+        flow = float(time_average(Q[idx], t[idx]))
+        mass = float(time_average(Q[idx] * series[idx], t[idx]))
+        means.append(mass / (flow + EPS_Q))
+    return np.asarray(means)
+
+
+def _fraction_over(t, series, bound: float) -> float:
+    """The fraction of the time ``series`` is over ``bound``."""
+    return float(time_average((series > bound).astype(float), t))

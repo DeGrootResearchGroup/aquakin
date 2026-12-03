@@ -75,6 +75,7 @@ task needs the detail):**
 |---|---|
 | `.claude/notes/studies-design.md` | the studies design and the owner's decisions (live / frozen, replace with a warning, version notes, unfreezing discards results) |
 | `.claude/notes/results-files-design.md` | decided and implemented (steps 1–5): study results as files (an index, summaries, unit states per unit, one `read_results` for every front end), with the format size measurements |
+| `.claude/notes/indices-compliance-design.md` | decided, not yet built (#1036): performance indices and effluent compliance from a study (roles, limits, an `evaluate` kind) |
 | `.claude/notes/plantwide-model-design.md` | draft proposal for a unified plant-wide model built from the literature: the `extends:` chain, state set, sources per level, validation plan, open decisions |
 | `.claude/notes/rate-kernel-log.md` | the vectorized rate kernel's compile measurements (jaxpr share, reduction, end-to-end speedup per model) |
 | `.claude/notes/plant-solve-log.md` | accuracy and validation measurements behind the recycle-resolution rules (affine residuals, `rho`, fixed-pass errors, IFT gradient checks) |

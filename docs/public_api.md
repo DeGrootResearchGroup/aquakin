@@ -198,6 +198,7 @@ results have gone stale.
 | To… | Use |
 |---|---|
 | Score BSM1 / BSM2 performance | `evaluate_bsm1` → `BSM1Evaluation`, `evaluate_bsm2` → `BSM2Evaluation` (`NoDigesterError`) |
+| Evaluate any plant: effluent, energy, sludge, limits | `evaluate_plant` → `PlantEvaluation` (`EvaluationSettings`, `Limit`; `aquakin.plant`: `LimitResult`, `check_limit`, `plant_roles`) |
 | Effluent quality / operating-cost indices | `effluent_quality_index`, `operational_cost_index`, `operational_cost_index_bsm2` |
 | Sludge and effluent statistics | `sludge_metrics` → `SludgeMetrics`, `effluent_averages`, `time_average` |
 | Lumped measurements from model states | `derived_COD`, `derived_BOD`, `derived_TKN`, `derived_TSS` |

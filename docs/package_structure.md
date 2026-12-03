@@ -195,6 +195,8 @@ aquakin/
 │   │   ├── control_law.py           # control laws as expressions, compiled to JAX
 │   │   ├── signal_bus.py            # signal checks and the cascade order of producers
 │   │   ├── steady.py                # re-exports integrate/steady.py's PTC kernels
+│   │   ├── performance.py           # evaluate_plant: effluent, energy, sludge and limits
+│   │   │                            #   of any plant, from the streams it names (roles)
 │   │   └── saved/                   # folders of saved results (a study's results/,
 │   │       │                        #   PlantSolution.save): one writer, one reader
 │   │       ├── common.py            # the file names, ResultsError

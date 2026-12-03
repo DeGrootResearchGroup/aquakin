@@ -150,6 +150,11 @@ optional hooks); these are the invariants around it.
   through the one `_resolve_streams`. The sweep is vectorized over the saved
   times and cached on the solution (`Plant._cached_streams`); do not add a
   per-stream or per-time loop.
+- **An evaluation finds a stream's role by the name the plant registers**
+  (`plant_roles`: `effluent`, `wastage`, `ras`, `internal_recycle`; the
+  effluent falls back to `effluent_endpoint`), never by a unit's name (owner's
+  decision on #1036). `evaluate_plant` leaves out what a plant does not declare
+  and says so in `PlantEvaluation.notes`; it never guesses a port.
 - **Builders register engineering names for their streams**
   (`plant.register_stream`), and `effluent` must follow the builder's
   option-dependent `effluent_endpoint`. A derived output that is not a material
