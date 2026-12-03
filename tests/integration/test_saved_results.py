@@ -110,18 +110,22 @@ def test_saving_and_reading_refuse_what_they_cannot_do(solved, tmp_path):
         saved.read("fitted")
 
 
-def test_a_kinetic_only_parameter_vector_is_padded_with_the_flow_setpoints(tmp_path):
-    """``params`` without the flow setpoints is padded with their defaults, as
-    a solve pads it, so the saved ``parameters.yaml`` names every parameter."""
+def test_a_kinetic_only_parameter_vector_is_padded_with_the_plants_own(tmp_path):
+    """``params`` without the plant's own parameters (flow setpoints, tank
+    temperatures) is padded with their defaults, as a solve pads it, so the
+    saved ``parameters.yaml`` names every parameter."""
     m = aquakin.load_model("asm1")
     plant = Plant("split", time_unit="d")
     plant.add_unit(CSTRUnit("tank", m, 1000.0, ["in"], conditions={"T": 293.15}))
     plant.add_unit(RatioSplitter("split", m, {"a": 0.6, "b": 0.4}))
     plant.add_influent("feed", InfluentSeries.constant(m, Q=2000.0, **FEED), to="tank.in")
     plant.connect("tank.out", "split.in")
-    kinetic = np.asarray(plant.parameter_values({"asm1.muH": 4.0}))[:-1]
-    assert plant.parameter_names()[-1] == "split.a"  # the one flow setpoint, dropped
+    names = plant.parameter_names()
+    n_kinetic = sum(name.startswith("asm1.") for name in names)  # the kinetic block leads
+    kinetic = np.asarray(plant.parameter_values({"asm1.muH": 4.0}))[:n_kinetic]
+    assert names[n_kinetic:] == ["tank.T", "split.a"]  # the plant's own parameters, dropped
     sol = plant.solve((0.0, 0.1), t_eval=np.linspace(0, 0.1, 3), params=kinetic)
     saved = load_results(sol.save(tmp_path / "run", params=kinetic, states="none"))
     assert saved.parameters["asm1.muH"] == 4.0
     assert saved.parameters["split.a"] == 0.6  # the default setpoint
+    assert saved.parameters["tank.T"] == 293.15  # the tank's own temperature
