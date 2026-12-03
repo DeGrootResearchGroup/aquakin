@@ -32,7 +32,6 @@ from aquakin.utils.result_files import (
     detect_csv_style,
     read_trajectory,
     trajectory_header,
-    write_yaml,
 )
 
 #: The table of a calibration's observations (not a result file: read from the
@@ -116,11 +115,6 @@ def build_index(out: Path, inputs: IndexInputs) -> dict:
         "tables": tables,
         "files": files,
     }
-
-
-def write_index(out: Path, inputs: IndexInputs) -> Path:
-    """Write :func:`build_index`'s description of ``out`` as ``out/index.yaml``."""
-    return write_yaml(out / INDEX_FILE, build_index(out, inputs))
 
 
 def read_index(folder: Path, inputs: Callable[[], IndexInputs]) -> dict:

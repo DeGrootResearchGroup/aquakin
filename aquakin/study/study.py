@@ -90,8 +90,9 @@ from aquakin.study.common import INDEX_FILE as INDEX_FILE
 from aquakin.study.common import PROFILE_FILE as PROFILE_FILE
 from aquakin.study.common import PROFILE_SUMMARY_FILE as PROFILE_SUMMARY_FILE
 from aquakin.study.common import STATES as STATES
+from aquakin.study.common import STATISTICS_FILE as STATISTICS_FILE
 from aquakin.study.common import STUDIES_DIR as STUDIES_DIR
-from aquakin.study.index import IndexInputs, plant_observations, write_index
+from aquakin.study.index import IndexInputs, plant_observations
 from aquakin.study.project import project_csv_style
 from aquakin.study.reactor import REQUIRED as REACTOR_REQUIRED
 from aquakin.study.reactor import (
@@ -110,6 +111,7 @@ from aquakin.study.saving import (
     saved_units,
     state_columns,
 )
+from aquakin.study.statistics import write_summaries
 from aquakin.utils.result_files import (
     csv_style,
     read_named_values,
@@ -1286,7 +1288,7 @@ def _run_held(folder: Path, replace: bool, progress) -> None:
                 shutil.rmtree(out)  # files no finished run recorded
             write_yaml(folder / RUN_FILE, record)
         raise
-    written.append(write_index(partial, _index_inputs(folder, study)))
+    written.extend(write_summaries(partial, _index_inputs(folder, study)))
     digests = {
         (Path(RESULTS) / p.relative_to(partial)).as_posix(): hashlib.sha256(
             p.read_bytes()
