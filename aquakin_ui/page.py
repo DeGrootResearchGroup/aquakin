@@ -286,6 +286,21 @@ def _confirm_dialog(self: Editor) -> None:
                 )
 
 
+def _apply_button(self: Editor) -> None:
+    """Apply: sends the form's rows, its first marked waiting until they come back."""
+    v3.VBtn(
+        "{{ sel_dirty ? 'Apply changes' : 'Apply' }}",
+        click=(
+            "if (sel_rows.length) { sel_rows[0].waiting = true; sel_rows = [...sel_rows] } "
+            f"trigger('{self.server.trigger_name(self.apply_form)}', [sel_rows])"
+        ),
+        color="primary",
+        block=True,
+        variant=("sel_dirty ? 'flat' : 'tonal'",),
+        classes="mb-3 text-none",
+    )
+
+
 def _unit_form(self: Editor) -> None:
     html.Div(
         "Select a unit to edit it.",
@@ -297,20 +312,13 @@ def _unit_form(self: Editor) -> None:
             html.Span(v_html="sel_icon", classes="ak-sel-icon d-inline-flex")
             html.Div("{{ sel_kind }}", classes="text-subtitle-1 font-weight-medium")
         html.Div("{{ sel_summary }}", classes="text-caption text-medium-emphasis mb-3")
-        # A choice that redraws the form marks its row "waiting" until Python's
-        # rows replace them: anything entered meanwhile would be overwritten, so
-        # the form takes no input until then.
+        # Apply, and a choice that redraws the form, mark a row "waiting" until
+        # Python's rows replace them: anything entered meanwhile would be
+        # overwritten, so the form takes no input until then.
         with html.Div(
             raw_attrs=[f':inert="{_WAITING}"'], style=(f"{_WAITING} ? 'opacity: 0.6' : ''",)
         ):
-            v3.VBtn(
-                "{{ sel_dirty ? 'Apply changes' : 'Apply' }}",
-                click=(self.apply_properties, "[sel_rows]"),
-                color="primary",
-                block=True,
-                variant=("sel_dirty ? 'flat' : 'tonal'",),
-                classes="mb-3 text-none",
-            )
+            _apply_button(self)
             html.Div(
                 "Selecting another unit applies these changes.",
                 v_if="sel_dirty",

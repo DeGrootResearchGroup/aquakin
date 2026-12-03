@@ -96,6 +96,46 @@ def test_a_strengthened_existing_test_is_run(repo, cff, capsys):
     assert "fails on the code before it: the fix is tested" in out
 
 
+#: A test module that skips itself where a dependency is missing, as the editor's
+#: browser tests do without Playwright.
+SKIPPED_HERE = (
+    'import pytest\n\npytest.importorskip("no_such_module")\n\n\n'
+    "def test_in_a_browser():\n    assert False\n"
+)
+
+
+def test_a_test_module_skipped_here_is_left_out_and_the_rest_run(repo, cff, capsys):
+    """The tests of a module skipped in this environment cannot be run here:
+    they are named, left out, and the branch's other tests still decide."""
+    repo.commit(
+        {
+            "aquakin/calc.py": FIXED,
+            "tests/test_browser.py": SKIPPED_HERE,
+            "tests/test_regression.py": REGRESSION,
+            "changelog.d/+double.fixed.md": "Fixed double.\n",
+        }
+    )
+    assert cff.main(["--base", "main"]) == 0
+    out = capsys.readouterr().out
+    assert "not collected here, so not run: tests/test_browser.py::test_in_a_browser" in out
+    assert "fails on the code before it: the fix is tested" in out
+
+
+def test_a_fix_whose_only_tests_are_skipped_here_is_refused(repo, cff, capsys):
+    """With nothing left to run, the check cannot tell, and refuses."""
+    repo.commit(
+        {
+            "aquakin/calc.py": FIXED,
+            "tests/test_browser.py": SKIPPED_HERE,
+            "changelog.d/+double.fixed.md": "Fixed double.\n",
+        }
+    )
+    assert cff.main(["--base", "main"]) == 1
+    out = capsys.readouterr().out
+    assert "not collected here, so not run: tests/test_browser.py::test_in_a_browser" in out
+    assert "could not run the tests (exit code 5)" in out
+
+
 def test_a_fix_with_no_test_is_refused(repo, cff, capsys):
     repo.commit({"aquakin/calc.py": FIXED, "changelog.d/+double.fixed.md": "Fixed double.\n"})
     assert cff.main(["--base", "main"]) == 1

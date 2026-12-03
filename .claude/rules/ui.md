@@ -133,13 +133,13 @@ that imports both. Keep it that way rather than copying knowledge across:
   (`_apply_pending`) and wait when they cannot be applied. A reset of the form
   (`cancel_apply`, and a choice that cannot be applied) marks its first row
   with a new `revision` (`_resend_rows`); only there: a background redraw must
-  never overwrite typing, nor clear `sel_dirty` (the redraw that ends a round
-  of checks keeps it, `_run_checks`).
-- **A choice that redraws the form blocks the form until Python's rows
-  arrive.** The page marks the choice's row `waiting` and the form is `inert`
-  while any row is, because the rows Python sends replace whatever was entered
-  meanwhile. So `reshape_form` must send rows back on every path, the form as
-  it was when the choice cannot be applied (`_resend_rows` drops the mark).
+  never overwrite typing, nor clear `sel_dirty`, so `draw_form` redraws only
+  rows that differ from those it last drew (not trame's last push, which a
+  revision-marked resend makes differ from every redraw).
+- **Apply and a choice that redraws the form block it (a row `waiting`, the
+  form `inert`) until Python's rows, which replace any entry, arrive**: so
+  `apply_form` / `reshape_form` send rows back on every path (`_resend_rows`).
+  `fill` ignores `inert`: `tests/ui/test_browser_typing.py` refuses it while held.
 - **Removing a wired port asks first** (`Flowsheet.dropped_by`; nothing changes
   until `confirm_apply`).
 - **aquakin's checks run in the background** (`schedule_checks`, after
