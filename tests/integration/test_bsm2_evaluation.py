@@ -552,10 +552,11 @@ def test_time_unit_override_leaves_bsm2_metrics_unchanged(bsm2_asm1, adm1):
     influent so the feed temperature is read from the streams."""
     import numpy as np
 
+    from aquakin.plant.aeration_history import _kla_history
     from aquakin.plant.balance import _biogas_cod
     from aquakin.plant.bsm import bsm2_warm_start
     from aquakin.plant.bsm.bsm2 import BSM2_CONSTANT_INFLUENT_T
-    from aquakin.plant.bsm.evaluation import _feed_temperature_C, _kla_history
+    from aquakin.plant.bsm.evaluation import _feed_temperature_C
     from aquakin.plant.plant import PlantSolution
 
     plant = build_bsm2(bsm2_asm1, adm1, do_control=True)

@@ -18,9 +18,9 @@ import numpy as np
 import pytest
 
 from aquakin.plant import Aeration, AerationSystem, ExpressionController
+from aquakin.plant.aeration_history import _aeration_energy, _delivered_kla_history, _kla_history
 from aquakin.plant.aeration_system import blower_power_kw, required_airflow
 from aquakin.plant.balance import oxygen_transfer_history
-from aquakin.plant.bsm.evaluation import _aeration_energy, _delivered_kla_history, _kla_history
 
 SIGNAL, GAIN, ALPHA, DO_SAT = 0.04, 0.5, 0.5, 2.0
 T_END = 200.0  # 40 time constants of the slowest tank below

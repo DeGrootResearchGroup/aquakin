@@ -1,0 +1,151 @@
+"""The anaerobic digester's biogas, rebuilt from a solved plant.
+
+A digester's gas is not a material stream between units: it is computed from
+the digester's headspace state (an ADM1 digester's gas states, or a unit whose
+own headspace vents biogas). :func:`digester_gas` gives its flow, partial
+pressures and methane mass flow over a solution, per day.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import jax
+import jax.numpy as jnp
+
+from aquakin.core.gases import R_GAS
+from aquakin.integrate._common import native_time_factor
+from aquakin.plant._constants import CH4_G_PER_MOL, PA_PER_BAR
+from aquakin.plant.errors import NoDigesterError
+from aquakin.plant.metrics import time_average
+from aquakin.plant.units import BiogasHeadspaceUnit
+
+
+@dataclass
+class DigesterGas:
+    """The anaerobic digester's biogas trajectory (the semantic ``digester_gas``
+    stream -- a *derived* output computed from the ADM1 headspace state, not a
+    material port).
+
+    Attributes
+    ----------
+    t : jnp.ndarray
+        Save times, shape ``(n_t,)``.
+    Q : jnp.ndarray
+        Total biogas flow ``Q_gas`` (m³/d), shape ``(n_t,)``, normalized to
+        atmospheric pressure (the benchmark convention: the raw overpressure
+        outflow ``k_P*(P_gas - P_atm)`` times ``P_gas/P_atm``).
+    p_ch4, p_co2, p_h2 : jnp.ndarray
+        CH₄ / CO₂ / H₂ partial pressures (bar), shape ``(n_t,)``.
+    ch4 : jnp.ndarray
+        CH₄ mass flow (kg CH₄/d), shape ``(n_t,)`` -- the OCI biogas credit.
+    """
+
+    t: jnp.ndarray
+    Q: jnp.ndarray
+    p_ch4: jnp.ndarray
+    p_co2: jnp.ndarray
+    p_h2: jnp.ndarray
+    ch4: jnp.ndarray
+
+    def methane_production(self) -> float:
+        """Time-averaged CH₄ production (kg CH₄/d) over the solution window."""
+        return float(time_average(self.ch4, self.t))
+
+
+def _digester_unit_name(plant) -> str:
+    """The name of the anaerobic digester: the first unit whose headspace vents
+    biogas (:class:`~aquakin.plant.units.BiogasHeadspaceUnit`) or that runs an
+    ADM1 model with its gas headspace states, or a clear error if the plant has
+    none."""
+    for name in plant.list_units():
+        unit = plant.units[name]
+        if isinstance(unit, BiogasHeadspaceUnit):
+            return name
+        net = getattr(unit, "model", None)
+        if net is not None and "S_gas_ch4" in net.species_index:
+            return name
+    raise NoDigesterError(
+        "This plant has no anaerobic digester (no unit with a gas headspace), so "
+        "it has no biogas. digester_gas() needs an ADM1DigesterUnit (as in a "
+        "build_bsm2 plant) or a HeadspaceDigesterUnit."
+    )
+
+
+def digester_gas(plant, solution, params=None) -> DigesterGas:
+    """The digester biogas trajectory (flow, partial pressures, CH₄ mass flow).
+
+    For an ADM1 digester, from its headspace states and gas parameters: the
+    partial pressures give the biogas flow ``Q_gas = k_P·(P_gas − P_atm)`` and
+    the CH₄ fraction, so ``CH4 = (p_ch4/P_gas)·P_atm·16/R_T · Q_gas`` (the BSM2
+    evaluation formula). For a unit whose own headspace vents the biogas
+    (:class:`~aquakin.plant.units.BiogasHeadspaceUnit`, such as
+    :class:`~aquakin.plant.headspace.HeadspaceDigesterUnit`), the same quantities
+    from the unit's :class:`~aquakin.plant.units.Biogas`, per day whatever the
+    plant's time unit. Reached as ``plant.digester_gas(solution)``.
+    """
+    name = _digester_unit_name(plant)
+    params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
+    plant._build_parameter_layout()
+    p = plant._params_for_unit(name, params_full)
+    if isinstance(plant.units[name], BiogasHeadspaceUnit):
+        return _headspace_digester_gas(plant, solution, name, p)
+    adm1 = plant.units[name].model
+
+    def pv(pname):
+        return float(p[adm1.parameters.index(pname)])
+
+    R_T, P_atm, k_P, p_h2o = pv("R_T"), pv("P_atm"), pv("k_P"), pv("p_h2o")
+    s_h2 = solution.C_named(name, "S_gas_h2")
+    s_ch4 = solution.C_named(name, "S_gas_ch4")
+    s_co2 = solution.C_named(name, "S_gas_co2")
+    p_h2 = R_T / 16.0 * s_h2
+    p_ch4 = R_T / 64.0 * s_ch4
+    p_co2 = R_T * s_co2
+    P_gas = p_h2 + p_ch4 + p_co2 + p_h2o
+    # Headspace overpressure drives the raw outflow k_P*(P_gas - P_atm); this is
+    # the flow the gas-phase ODE uses. The *reported* biogas flow is recalculated
+    # to atmospheric pressure by the factor P_gas/P_atm, the benchmark
+    # normalization (the BSM2 ADM1 reports q_gas*P_gas/P_atm as the gas flow, and
+    # the methane-production / OCI credit is computed from it). Omitting the
+    # normalization understates the biogas flow, and hence the methane production
+    # and its OCI credit, by P_gas/P_atm (about 5% at the benchmark operating
+    # point), while leaving the gas-phase concentrations unchanged.
+    Q_gas = k_P * (P_gas - P_atm) * P_gas / P_atm  # m3/d, normalized to P_atm
+    ch4_density = (p_ch4 / P_gas) * P_atm * CH4_G_PER_MOL / R_T  # kg CH4/m3
+    return DigesterGas(
+        t=solution.t, Q=Q_gas, p_ch4=p_ch4, p_co2=p_co2, p_h2=p_h2, ch4=ch4_density * Q_gas
+    )
+
+
+def _headspace_digester_gas(plant, solution, name, unit_params) -> DigesterGas:
+    """:func:`digester_gas` of a :class:`~aquakin.plant.units.BiogasHeadspaceUnit`,
+    in the BSM2 convention: the flow normalized to the vent pressure, partial
+    pressures in bar, and the CH₄ mass flow, all per day. ``unit_params`` is the
+    unit's slice of the run's parameter vector."""
+    unit = plant.units[name]
+    gas = jax.vmap(lambda s: unit.biogas(s, unit_params))(jnp.asarray(solution.unit_state(name)))
+    zero = jnp.zeros_like(gas.pressure)
+
+    def bar(g):
+        return gas.partial_pressures.get(g, zero) / PA_PER_BAR
+
+    # The unit's flows are per its plant time unit; report per day.
+    flow = gas.flow * _per_day(plant)
+    # Moles of CH4 per m3 of headspace gas (ideal gas), times the vented flow.
+    ch4 = flow * bar("CH4") * PA_PER_BAR / (R_GAS * gas.temperature) * CH4_G_PER_MOL / 1e3
+    return DigesterGas(
+        t=solution.t,
+        Q=flow * gas.pressure / gas.vent_pressure,
+        p_ch4=bar("CH4"),
+        p_co2=bar("CO2"),
+        p_h2=bar("H2"),
+        ch4=ch4,
+    )
+
+
+def _per_day(plant) -> float:
+    """The factor taking a rate per the plant's time unit to a rate per day:
+    1 on a plant in days, and on one with no time unit (no day to convert to).
+    """
+    return 1.0 if plant.time_unit is None else native_time_factor(plant.time_unit, "d")

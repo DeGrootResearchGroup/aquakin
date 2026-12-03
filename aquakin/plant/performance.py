@@ -30,12 +30,8 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.plant._constants import EPS_Q
-from aquakin.plant.bsm.evaluation import (
-    _DO_SATURATION,
-    _aeration_energy,
-    _as_reactors,
-    _digester_unit_name,
-)
+from aquakin.plant.aeration_history import _DO_SATURATION, _aeration_energy, _as_reactors
+from aquakin.plant.biogas import _digester_unit_name
 from aquakin.plant.calibrate import PlantObservable
 from aquakin.plant.cost import CostFactors, OperatingCost, operating_cost
 from aquakin.plant.design import main_influent, sludge_metrics

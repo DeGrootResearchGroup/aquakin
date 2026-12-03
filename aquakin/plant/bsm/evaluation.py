@@ -42,17 +42,18 @@ from dataclasses import dataclass, field
 import jax
 import jax.numpy as jnp
 
-from aquakin.core.gases import R_GAS
-from aquakin.integrate._common import native_time_factor
-from aquakin.plant._constants import CH4_G_PER_MOL, PA_PER_BAR
-from aquakin.plant.aeration_system import blower_airflow_total, blower_energy
-from aquakin.plant.balance import oxygen_transfer_history, unit_terms
+from aquakin.plant.aeration_history import (
+    _DO_SATURATION,
+    _aeration_energy,
+    _as_reactors,
+    _kla_history,
+)
+from aquakin.plant.balance import oxygen_transfer_history
+from aquakin.plant.biogas import _per_day, digester_gas
 from aquakin.plant.dosing import dose_flow_series
-from aquakin.plant.errors import NoDigesterError
 from aquakin.plant.metrics import (
     _EQI_WEIGHTS,
     _composition,
-    aeration_energy,
     bsm2_oci_terms,
     carbon_mass,
     derived_BOD,
@@ -67,7 +68,7 @@ from aquakin.plant.metrics import (
     pumping_energy_bsm2,
     time_average,
 )
-from aquakin.plant.units import BiogasHeadspaceUnit, ReagentDosingUnit
+from aquakin.plant.units import ReagentDosingUnit
 
 # Default BSM1 port names (as wired by build_bsm1).
 _BSM1_EFFLUENT_PORT = "clarifier.overflow"
@@ -84,7 +85,6 @@ _RAS_PORT = "underflow_split.ras"
 _WASTE_PORT = "underflow_split.waste"
 _PRIMARY_UNDERFLOW_PORT = "primary.underflow"
 _THICKENER_UNDERFLOW_PORT = "thickener.underflow"
-_DO_SATURATION = 8.0  # gO2/m^3
 _DIGESTER_FEED_PORT = "sludge_mix.out"
 _DIGESTER_TARGET_T_C = 35.0  # digester operating temperature (BSM2)
 _DIGESTER_FEED_T_C = 15.0  # default feed temperature when streams carry no T
@@ -276,111 +276,6 @@ class BSM2Evaluation:
         return self.report()
 
 
-def _as_reactors(plant) -> list:
-    """The activated-sludge reactor CSTRs (anoxic and aerated), in plant order.
-
-    Identified by the CSTR-only ``aeration`` attribute (the digester and other
-    units lack it). All of them are mechanically mixed when unaerated, so the
-    mixing-energy term needs the full set, not just the aerated tanks -- hence
-    ``require_volume=False`` (an MBR-style reactor need not declare a volume).
-    """
-    return plant.activated_sludge_reactors(require_volume=False)
-
-
-def _kla_history(plant, solution, params, tanks, *, process_water=False) -> jnp.ndarray:
-    """Reconstruct each reactor's oxygen kLa at every saved time, ``(n_t, n_tanks)``.
-
-    Each tank's kLa is its :meth:`~aquakin.plant.cstr.AerationUnit.oxygen_kla`,
-    read on the oxygen species its own ``Aeration`` names (so a model calling
-    oxygen ``SO2`` works as well as ASM1's ``SO``): 0 for an anoxic tank, the
-    control signal times the tank's gain under DO control (via
-    :meth:`Plant.signals_at`), otherwise the open-loop ``kLa``, read from the
-    tank's ``kla`` parameter in ``params`` (the spec's ``kla`` when ``params``
-    is ``None``). That is the
-    clean-water kLa, the one the blowers deliver, on which the blower / air-flow
-    formulas and the mixing threshold are defined; ``process_water=True``
-    multiplies it by the tank's ``alpha`` (no temperature factor).
-    """
-    n_t = solution.t.shape[0]
-    units = [plant.units[n] for n in tanks]
-    params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
-    unit_params = [plant._params_for_unit(n, params_full) for n in tanks]
-    if not any(unit.required_signals for unit in units):
-        # Every tank's kLa is fixed: one constant row, tiled over time.
-        row = jnp.stack(
-            [
-                jnp.asarray(unit.oxygen_kla(process_water=process_water, params=p), dtype=float)
-                for unit, p in zip(units, unit_params, strict=True)
-            ]
-        )
-        return jnp.broadcast_to(row, (n_t, len(tanks)))
-
-    # Closed-loop DO control: the manipulated kLa comes from the control signal,
-    # reconstructed per saved state. vmap it over all times in one sweep instead
-    # of a per-step Python call to signals_at.
-    def _row(t_i, state_row):
-        sig = plant.signals_at(t_i, state_row, params)
-        return jnp.stack(
-            [
-                jnp.asarray(
-                    unit.oxygen_kla(sig, process_water=process_water, params=p), dtype=float
-                )
-                for unit, p in zip(units, unit_params, strict=True)
-            ]
-        )
-
-    return jax.vmap(_row)(jnp.asarray(solution.t_native), jnp.asarray(solution.state))
-
-
-def _delivered_oxygen_kla_term(unit, t, state, inputs, signals, params):
-    """A tank's delivered oxygen kLa, for :func:`~aquakin.plant.balance.unit_terms`."""
-    return unit.delivered_oxygen_kla(inputs, signals, params)
-
-
-def _delivered_kla_history(plant, solution, params, tanks) -> jnp.ndarray:
-    """Each reactor's delivered (process) oxygen kLa at every saved time,
-    ``(n_t, n_tanks)``: the clean-water kLa of :func:`_kla_history` times
-    ``alpha`` and, for a tank with the aeration temperature correction on,
-    ``kla_theta**(T - ref_T)`` at its operating temperature in the solve.
-
-    Without a temperature-corrected tank the factor is ``alpha`` alone, so the
-    history is ``_kla_history(..., process_water=True)``, which needs no stream
-    reconstruction; otherwise each tank's operating temperature is rebuilt from
-    the inputs the solve handed it (:func:`~aquakin.plant.balance.unit_terms`).
-    """
-    units = [plant.units[n] for n in tanks]
-    if not any(unit.kla_temperature_corrected for unit in units):
-        return _kla_history(plant, solution, params, tanks, process_water=True)
-    params = plant.default_parameters() if params is None else params
-    per_unit = unit_terms(plant, solution, params, list(tanks), _delivered_oxygen_kla_term)
-    return jnp.stack([jnp.asarray(per_unit[n], dtype=float) for n in tanks], axis=1)
-
-
-def _aeration_energy(plant, solution, params, t, reactors, aeration_system, do_saturation):
-    """The aeration energy of ``reactors`` (kWh/d), the total air flow (m³/d,
-    ``None`` without an ``aeration_system``), and their clean-water kLa history.
-
-    With an :class:`~aquakin.plant.aeration_system.AerationSystem` the energy
-    is the mechanistic blower energy, defined on the clean-water kLa (the
-    standard transfer the air must deliver). Otherwise it is the benchmark
-    correlation ``AE = S_sat·V·kLa/1800``, whose 1.8 kg O₂/kWh is an empirical
-    field efficiency and so is applied to the delivered process kLa (``alpha``
-    and the temperature factor included), never counting a tank's ``alpha``
-    twice. The two coincide at the default ``alpha = 1`` without temperature
-    correction.
-    """
-    kla_hist = _kla_history(plant, solution, params, reactors)
-    volumes = jnp.asarray([float(plant.units[n].volume) for n in reactors])
-    if aeration_system is not None:
-        AE = blower_energy(t, kla_hist, volumes, aeration_system)
-        air_flow = blower_airflow_total(t, kla_hist, volumes, aeration_system)
-    else:
-        delivered = _delivered_kla_history(plant, solution, params, reactors)
-        AE = aeration_energy(t, delivered, volumes, saturation=do_saturation)
-        air_flow = None
-    return AE, air_flow, kla_hist
-
-
 def _reconstruct(plant, solution, params_full, endpoints):
     """Reconstruct several output streams from the saved states.
 
@@ -392,129 +287,6 @@ def _reconstruct(plant, solution, params_full, endpoints):
     """
     allstreams = plant._cached_streams(solution, params_full)
     return {ep: allstreams[plant._parse_endpoint(ep, role="source")] for ep in endpoints}
-
-
-@dataclass
-class DigesterGas:
-    """The anaerobic digester's biogas trajectory (the semantic ``digester_gas``
-    stream -- a *derived* output computed from the ADM1 headspace state, not a
-    material port).
-
-    Attributes
-    ----------
-    t : jnp.ndarray
-        Save times, shape ``(n_t,)``.
-    Q : jnp.ndarray
-        Total biogas flow ``Q_gas`` (m³/d), shape ``(n_t,)``, normalized to
-        atmospheric pressure (the benchmark convention: the raw overpressure
-        outflow ``k_P*(P_gas - P_atm)`` times ``P_gas/P_atm``).
-    p_ch4, p_co2, p_h2 : jnp.ndarray
-        CH₄ / CO₂ / H₂ partial pressures (bar), shape ``(n_t,)``.
-    ch4 : jnp.ndarray
-        CH₄ mass flow (kg CH₄/d), shape ``(n_t,)`` -- the OCI biogas credit.
-    """
-
-    t: jnp.ndarray
-    Q: jnp.ndarray
-    p_ch4: jnp.ndarray
-    p_co2: jnp.ndarray
-    p_h2: jnp.ndarray
-    ch4: jnp.ndarray
-
-    def methane_production(self) -> float:
-        """Time-averaged CH₄ production (kg CH₄/d) over the solution window."""
-        return float(time_average(self.ch4, self.t))
-
-
-def _digester_unit_name(plant) -> str:
-    """The name of the anaerobic digester: the first unit whose headspace vents
-    biogas (:class:`~aquakin.plant.units.BiogasHeadspaceUnit`) or that runs an
-    ADM1 model with its gas headspace states, or a clear error if the plant has
-    none."""
-    for name in plant.list_units():
-        unit = plant.units[name]
-        if isinstance(unit, BiogasHeadspaceUnit):
-            return name
-        net = getattr(unit, "model", None)
-        if net is not None and "S_gas_ch4" in net.species_index:
-            return name
-    raise NoDigesterError(
-        "This plant has no anaerobic digester (no unit with a gas headspace), so "
-        "it has no biogas. digester_gas() needs an ADM1DigesterUnit (as in a "
-        "build_bsm2 plant) or a HeadspaceDigesterUnit."
-    )
-
-
-def digester_gas(plant, solution, params=None) -> DigesterGas:
-    """The digester biogas trajectory (flow, partial pressures, CH₄ mass flow).
-
-    For an ADM1 digester, from its headspace states and gas parameters: the
-    partial pressures give the biogas flow ``Q_gas = k_P·(P_gas − P_atm)`` and
-    the CH₄ fraction, so ``CH4 = (p_ch4/P_gas)·P_atm·16/R_T · Q_gas`` (the BSM2
-    evaluation formula). For a unit whose own headspace vents the biogas
-    (:class:`~aquakin.plant.units.BiogasHeadspaceUnit`, such as
-    :class:`~aquakin.plant.headspace.HeadspaceDigesterUnit`), the same quantities
-    from the unit's :class:`~aquakin.plant.units.Biogas`, per day whatever the
-    plant's time unit. Reached as ``plant.digester_gas(solution)``.
-    """
-    name = _digester_unit_name(plant)
-    params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
-    plant._build_parameter_layout()
-    p = plant._params_for_unit(name, params_full)
-    if isinstance(plant.units[name], BiogasHeadspaceUnit):
-        return _headspace_digester_gas(plant, solution, name, p)
-    adm1 = plant.units[name].model
-
-    def pv(pname):
-        return float(p[adm1.parameters.index(pname)])
-
-    R_T, P_atm, k_P, p_h2o = pv("R_T"), pv("P_atm"), pv("k_P"), pv("p_h2o")
-    s_h2 = solution.C_named(name, "S_gas_h2")
-    s_ch4 = solution.C_named(name, "S_gas_ch4")
-    s_co2 = solution.C_named(name, "S_gas_co2")
-    p_h2 = R_T / 16.0 * s_h2
-    p_ch4 = R_T / 64.0 * s_ch4
-    p_co2 = R_T * s_co2
-    P_gas = p_h2 + p_ch4 + p_co2 + p_h2o
-    # Headspace overpressure drives the raw outflow k_P*(P_gas - P_atm); this is
-    # the flow the gas-phase ODE uses. The *reported* biogas flow is recalculated
-    # to atmospheric pressure by the factor P_gas/P_atm, the benchmark
-    # normalization (the BSM2 ADM1 reports q_gas*P_gas/P_atm as the gas flow, and
-    # the methane-production / OCI credit is computed from it). Omitting the
-    # normalization understates the biogas flow, and hence the methane production
-    # and its OCI credit, by P_gas/P_atm (about 5% at the benchmark operating
-    # point), while leaving the gas-phase concentrations unchanged.
-    Q_gas = k_P * (P_gas - P_atm) * P_gas / P_atm  # m3/d, normalized to P_atm
-    ch4_density = (p_ch4 / P_gas) * P_atm * CH4_G_PER_MOL / R_T  # kg CH4/m3
-    return DigesterGas(
-        t=solution.t, Q=Q_gas, p_ch4=p_ch4, p_co2=p_co2, p_h2=p_h2, ch4=ch4_density * Q_gas
-    )
-
-
-def _headspace_digester_gas(plant, solution, name, unit_params) -> DigesterGas:
-    """:func:`digester_gas` of a :class:`~aquakin.plant.units.BiogasHeadspaceUnit`,
-    in the BSM2 convention: the flow normalized to the vent pressure, partial
-    pressures in bar, and the CH₄ mass flow, all per day. ``unit_params`` is the
-    unit's slice of the run's parameter vector."""
-    unit = plant.units[name]
-    gas = jax.vmap(lambda s: unit.biogas(s, unit_params))(jnp.asarray(solution.unit_state(name)))
-    zero = jnp.zeros_like(gas.pressure)
-
-    def bar(g):
-        return gas.partial_pressures.get(g, zero) / PA_PER_BAR
-
-    # The unit's flows are per its plant time unit; report per day.
-    flow = gas.flow * _per_day(plant)
-    # Moles of CH4 per m3 of headspace gas (ideal gas), times the vented flow.
-    ch4 = flow * bar("CH4") * PA_PER_BAR / (R_GAS * gas.temperature) * CH4_G_PER_MOL / 1e3
-    return DigesterGas(
-        t=solution.t,
-        Q=flow * gas.pressure / gas.vent_pressure,
-        p_ch4=bar("CH4"),
-        p_co2=bar("CO2"),
-        p_h2=bar("H2"),
-        ch4=ch4,
-    )
 
 
 def _methane_production(plant, solution, params_full) -> float:
@@ -1066,13 +838,6 @@ def direct_n2o_emission(
     )
     # The transfers are rates per the plant's time unit; report per day.
     return per_time_unit * _per_day(plant)
-
-
-def _per_day(plant) -> float:
-    """The factor taking a rate per the plant's time unit to a rate per day:
-    1 on a plant in days, and on one with no time unit (no day to convert to).
-    """
-    return 1.0 if plant.time_unit is None else native_time_factor(plant.time_unit, "d")
 
 
 def _solved_n2o_emission(plant, solution, params, tanks, n2o_species) -> float:

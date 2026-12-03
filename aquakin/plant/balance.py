@@ -682,7 +682,7 @@ def _reaction_and_aeration_gas(plant, solution, params, content_by_model, comps)
 def _biogas_cod(plant, solution, params):
     """Digester biogas COD exported over the window (g COD), or ``None`` if the
     plant has no ADM1 digester. CH₄ at 4 g COD/g (H₂ is negligible)."""
-    from aquakin.plant.bsm.evaluation import digester_gas
+    from aquakin.plant.biogas import digester_gas
     from aquakin.plant.errors import NoDigesterError
 
     try:

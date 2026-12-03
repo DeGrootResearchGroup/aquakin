@@ -175,7 +175,7 @@ def test_ifas_plant_evaluates_kla_history(asm1):
     ``AerationUnit`` mixin supplies (``required_signals``, ``oxygen_kla``), so the
     evaluation does not raise ``AttributeError`` mid-way. Open-loop, so the
     constant-kLa tiling path is exercised."""
-    from aquakin.plant.bsm.evaluation import _as_reactors, _kla_history
+    from aquakin.plant.aeration_history import _as_reactors, _kla_history
 
     p = _plant(_ifas(asm1, aeration=Aeration(kla=600.0)), asm1)
     sol = p.solve(t_span=(0.0, 0.5), t_eval=jnp.array([0.25, 0.5]), y0=p.initial_state())
