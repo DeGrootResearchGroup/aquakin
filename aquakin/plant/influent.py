@@ -23,7 +23,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import jax
 import jax.numpy as jnp
@@ -748,7 +748,7 @@ def _influent_from_column_map(
                     f"column_map maps aggregate measurements but not '{need}', "
                     f"which the influent fractionation requires."
                 )
-        kw = dict(aggregates)
+        kw: dict[str, Any] = dict(aggregates)
         if fractions is not None:
             kw["fractions"] = fractions
         produced = fractionate(**kw)

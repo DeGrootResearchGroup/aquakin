@@ -71,6 +71,7 @@ from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
+from jax.typing import ArrayLike
 
 from aquakin.core.temperature import (
     LN10 as _LN10,
@@ -780,21 +781,21 @@ def _solve_ph_activity(
 
 def solve_ph(
     *,
-    tot_carbonate=0.0,
-    tot_acetate=0.0,
-    tot_propionate=0.0,
-    tot_butyrate=0.0,
-    tot_valerate=0.0,
-    tot_ammonia=0.0,
-    tot_phosphate=0.0,
-    tot_sulfide=0.0,
-    strong_anion_eq=0.0,
-    z_cation_eq=0.0,
-    T_kelvin=T_REF_20C,
+    tot_carbonate: ArrayLike = 0.0,
+    tot_acetate: ArrayLike = 0.0,
+    tot_propionate: ArrayLike = 0.0,
+    tot_butyrate: ArrayLike = 0.0,
+    tot_valerate: ArrayLike = 0.0,
+    tot_ammonia: ArrayLike = 0.0,
+    tot_phosphate: ArrayLike = 0.0,
+    tot_sulfide: ArrayLike = 0.0,
+    strong_anion_eq: ArrayLike = 0.0,
+    z_cation_eq: ArrayLike = 0.0,
+    T_kelvin: ArrayLike = T_REF_20C,
     n_iter: int = 40,
     h_init: float = 1e-7,
     activity_model: str = "none",
-    ionic_strength_strong=0.0,
+    ionic_strength_strong: ArrayLike = 0.0,
     return_ionic_strength: bool = False,
 ):
     """Solve the charge balance for pH.

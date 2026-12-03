@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 import jax
 import jax.numpy as jnp
 import numpy as np
+from jax.typing import ArrayLike
 
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import (
@@ -66,7 +67,7 @@ class Experiment:
     t_obs : jnp.ndarray
         Sampling times, strictly ascending and non-negative, shape ``(n_t,)``.
         The solve starts at ``t = 0``.
-    sigma : float or jnp.ndarray
+    sigma : float or array-like
         Measurement standard deviation: a scalar, one value per observed
         species ``(n_observed,)``, or one per observation ``(n_t, n_observed)``.
     observed_species : list of str, optional
@@ -97,7 +98,7 @@ class Experiment:
 
     C0: jnp.ndarray
     t_obs: jnp.ndarray
-    sigma: float | jnp.ndarray
+    sigma: ArrayLike
     observed_species: list[str] | None = None
     reactor: Reactor | None = None
     observation_fn: Callable | None = None

@@ -395,10 +395,11 @@ class SteadyStateResult:
         per-unit values, or as ``solve(y0=...)`` to start a dynamic run. From
         :meth:`steady_state` it carries the implicit-function-theorem parameter
         gradient (``jax.grad`` of a loss on it flows to the plant parameters).
-    converged : bool
+    converged : bool or jnp.ndarray
         ``True`` if steady state was reached -- the dynamics died out before the
         ``max_time`` cap (forward) or the residual fell below ``tol`` within
-        ``max_iter`` (algebraic PTC).
+        ``max_iter`` (algebraic PTC). Under an outer ``jit`` / ``grad`` trace
+        this and the other diagnostics are traced arrays.
     time : float or None
         The time (plant units) at which a *forward* solve settled, or
         ``max_time`` if it did not; ``None`` for the algebraic solve.
@@ -409,9 +410,9 @@ class SteadyStateResult:
         How the steady state was found: ``"forward"`` (integrate-to-steady),
         ``"ptc"`` (pseudo-transient continuation), or ``"ptc->forward"`` (PTC did
         not converge and the forward fallback was used).
-    iterations : int or None
+    iterations : int, jnp.ndarray or None
         PTC iteration count (``None`` for the forward method).
-    residual : float or None
+    residual : float, jnp.ndarray or None
         The scaled steady-state residual ``max_i |dy_i/dt| /
         max(|y_i|, scale_floor)`` of ``state``: the final PTC residual for the
         algebraic solve, and the residual of the returned state for the forward
@@ -420,12 +421,12 @@ class SteadyStateResult:
     """
 
     state: jnp.ndarray
-    converged: bool
+    converged: bool | jnp.ndarray
     time: float | None = None
     solution: PlantSolution | None = None
     method: str = "forward"
-    iterations: int | None = None
-    residual: float | None = None
+    iterations: int | jnp.ndarray | None = None
+    residual: float | jnp.ndarray | None = None
     # Whether an *operating-branch* steady state exists at these parameters.
     # ``True`` for a converged solve; ``False`` when pseudo-arclength continuation
     # found the operating branch folds before the target (a saddle-node

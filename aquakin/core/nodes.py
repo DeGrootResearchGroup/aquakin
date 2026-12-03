@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields, replace
 from typing import Any, ClassVar
 
@@ -15,7 +15,7 @@ from aquakin.core.hints import did_you_mean
 from aquakin.core.kernels import safe_log, safe_pow, safe_sqrt
 
 RateCallable = Callable[
-    [jnp.ndarray, jnp.ndarray, dict[str, jnp.ndarray], int | jnp.ndarray], jnp.ndarray
+    [jnp.ndarray, jnp.ndarray, Mapping[str, jnp.ndarray], int | jnp.ndarray], jnp.ndarray
 ]
 
 GAS_CONSTANT = 8.314462618  # J / (mol K)

@@ -41,6 +41,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
+from jax.typing import ArrayLike
 
 from aquakin.plant._constants import EPS_Q, SECONDS_PER_DAY, check_positive
 from aquakin.plant.flow_setpoint import FlowParameterized
@@ -60,7 +61,7 @@ def _seconds_per(time_unit: str | None) -> float:
     return SECONDS_PER_DAY if factor is None else float(factor)
 
 
-def uvt_intensity_factor(uvt: jnp.ndarray | None, uvt_ref: jnp.ndarray | None) -> jnp.ndarray:
+def uvt_intensity_factor(uvt: ArrayLike | None, uvt_ref: ArrayLike | None) -> jnp.ndarray | float:
     """First-order UV-transmittance correction on the average fluence rate.
 
     The average intensity in a UV reactor falls as the water absorbs more UV. With
@@ -74,11 +75,11 @@ def uvt_intensity_factor(uvt: jnp.ndarray | None, uvt_ref: jnp.ndarray | None) -
 
 
 def uv_dose(
-    intensity: jnp.ndarray,
-    exposure_time: jnp.ndarray,
+    intensity: ArrayLike,
+    exposure_time: ArrayLike,
     *,
-    uvt: jnp.ndarray | None = None,
-    uvt_ref: jnp.ndarray | None = None,
+    uvt: ArrayLike | None = None,
+    uvt_ref: ArrayLike | None = None,
 ) -> jnp.ndarray:
     """UV dose (fluence) = average fluence rate × exposure time.
 
@@ -89,7 +90,7 @@ def uv_dose(
 
 
 def uv_log_inactivation(
-    dose: jnp.ndarray, d10: jnp.ndarray, *, max_log: jnp.ndarray | None = None
+    dose: ArrayLike, d10: ArrayLike, *, max_log: ArrayLike | None = None
 ) -> jnp.ndarray:
     """Log-inactivation from a UV dose by a log-linear dose-response.
 
@@ -106,14 +107,14 @@ def uv_log_inactivation(
 
 
 def t10_from_baffling(
-    volume: jnp.ndarray, flow: jnp.ndarray, baffling_factor: jnp.ndarray
+    volume: ArrayLike, flow: ArrayLike, baffling_factor: ArrayLike
 ) -> jnp.ndarray:
     """T10 contact time from the baffling factor: ``T10 = baffling·V/Q``.
 
     The baffling factor is the ratio of the T10 (the time below which 10 % of the
     flow exits) to the mean hydraulic residence time ``V/Q`` -- ~0.1 for an
     unbaffled tank, ~0.7 for a well-baffled one, 1.0 for ideal plug flow."""
-    return baffling_factor * jnp.asarray(volume) / (jnp.asarray(flow) + EPS_Q)
+    return jnp.asarray(baffling_factor) * jnp.asarray(volume) / (jnp.asarray(flow) + EPS_Q)
 
 
 def t10_from_rtd(t: jnp.ndarray, C: jnp.ndarray) -> jnp.ndarray:
@@ -127,13 +128,13 @@ def t10_from_rtd(t: jnp.ndarray, C: jnp.ndarray) -> jnp.ndarray:
     return percentile_time(t, C, 0.10)
 
 
-def ct_value(residual: jnp.ndarray, t10: jnp.ndarray) -> jnp.ndarray:
+def ct_value(residual: ArrayLike, t10: ArrayLike) -> jnp.ndarray:
     """CT = disinfectant residual × T10 contact time (e.g. mg·min/L)."""
     return jnp.asarray(residual) * jnp.asarray(t10)
 
 
 def ct_log_removal(
-    ct: jnp.ndarray, ct_per_log: jnp.ndarray, *, max_log: jnp.ndarray | None = None
+    ct: ArrayLike, ct_per_log: ArrayLike, *, max_log: ArrayLike | None = None
 ) -> jnp.ndarray:
     """Log-removal from a CT value by a CT-based credit (Chick–Watson form).
 

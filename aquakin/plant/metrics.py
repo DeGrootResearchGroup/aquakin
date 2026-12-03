@@ -38,6 +38,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import jax.numpy as jnp
+from jax.typing import ArrayLike
 
 from aquakin.plant._constants import (
     ASM1_TSS_FACTOR,
@@ -637,7 +638,7 @@ def mixing_energy(
 
 def carbon_mass(
     t: jnp.ndarray,
-    Q_carbon: jnp.ndarray,
+    Q_carbon: ArrayLike,
     carbon_conc: float,
 ) -> float:
     """External-carbon mass dose (kg COD/d), time-averaged.
@@ -656,8 +657,8 @@ def carbon_mass(
 
 def heating_energy(
     t: jnp.ndarray,
-    Q_feed: jnp.ndarray,
-    T_feed_C: jnp.ndarray,
+    Q_feed: ArrayLike,
+    T_feed_C: ArrayLike,
     T_target_C: float = 35.0,
     rho: float = 1000.0,
     cp: float = 4.186,

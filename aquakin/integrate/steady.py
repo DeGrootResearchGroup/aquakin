@@ -58,6 +58,7 @@ from __future__ import annotations
 import functools
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -89,7 +90,7 @@ class PTCResult:
     converged: jnp.ndarray
 
 
-def scaled_resnorm(F: jnp.ndarray, y: jnp.ndarray, floor: float) -> jnp.ndarray:
+def scaled_resnorm(F: jnp.ndarray, y: jnp.ndarray, floor: float | jnp.ndarray) -> jnp.ndarray:
     """Infinity norm of the *relative* rate ``F / max(|y|, floor)``.
 
     Scaling by the state magnitude weighs every component comparably -- without
@@ -134,7 +135,7 @@ class _PTCSettings:
     jac: Callable
     ser_resnorm: Callable
     eye: jnp.ndarray
-    scale_floor: object
+    scale_floor: float | jnp.ndarray
     nonneg: bool
     divergence_factor: float
     shrink_floor: float
@@ -285,8 +286,8 @@ def _ptc_step(carry, cfg: _PTCSettings):
 
 
 def ptc_forward(
-    rhs: Callable[[jnp.ndarray, jnp.ndarray], jnp.ndarray],
-    params: jnp.ndarray,
+    rhs: Callable[[jnp.ndarray, Any], jnp.ndarray],
+    params: Any,
     y0: jnp.ndarray,
     *,
     dt0: float = 1e-2,
@@ -314,8 +315,8 @@ def ptc_forward(
     rhs : callable
         ``rhs(y, params) -> dydt`` -- the flat plant right-hand side at a fixed
         (constant) influent.
-    params : jnp.ndarray
-        Parameter vector passed to ``rhs``.
+    params : pytree
+        The parameters passed to ``rhs``: a vector, or any pytree of arrays.
     y0 : jnp.ndarray
         Initial guess / warm start, shape ``(n_states,)``.
     dt0 : float
@@ -425,16 +426,16 @@ def ptc_forward(
     F0 = F(y0)
     r0 = scaled_resnorm(F0, y0, scale_floor)
     rs0 = _ser_resnorm(F0, y0)
-    dt0 = jnp.asarray(dt0)
-    init = (y0, dt0, r0, rs0, r0, y0, rs0, dt0, rs0, jnp.asarray(0), jnp.asarray(0))
+    dt_init = jnp.asarray(dt0)
+    init = (y0, dt_init, r0, rs0, r0, y0, rs0, dt_init, rs0, jnp.asarray(0), jnp.asarray(0))
     y_star, _, r_star, *_, k_star = jax.lax.while_loop(cond, step, init)
     converged = r_star <= tol
     return y_star, r_star, k_star, converged
 
 
 def solve_steady_state(
-    rhs: Callable[[jnp.ndarray, jnp.ndarray], jnp.ndarray],
-    params: jnp.ndarray,
+    rhs: Callable[[jnp.ndarray, Any], jnp.ndarray],
+    params: Any,
     y0: jnp.ndarray,
     *,
     jac_fn: Callable | None = None,
@@ -466,8 +467,9 @@ def solve_steady_state(
     ----------
     rhs : callable
         ``rhs(y, params) -> dydt``.
-    params : jnp.ndarray
-        Parameter vector (the differentiable input).
+    params : pytree
+        The parameters passed to ``rhs`` (the differentiable input): a vector,
+        or any pytree of arrays.
     y0 : jnp.ndarray
         Warm start.
     jac_fn : callable, optional

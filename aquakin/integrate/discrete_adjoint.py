@@ -292,7 +292,7 @@ def implicit_euler_adjoint_solve(
     t_eval: jnp.ndarray | None = None,
     *,
     rtol: float = _DEFAULT_RTOL,
-    atol: float = _DEFAULT_ATOL,
+    atol: float | jnp.ndarray = _DEFAULT_ATOL,
     dt0: float = _DEFAULT_DT0,
     max_steps: int = _DEFAULT_MAX_STEPS,
     time_dependent: bool = False,
@@ -325,7 +325,8 @@ def implicit_euler_adjoint_solve(
         exact. ``None`` (default) returns only the final state.
     rtol, atol : float
         Forward-solve tolerances (the adaptive controller meets these; the
-        adjoint is exact for whatever step sequence results).
+        adjoint is exact for whatever step sequence results). ``atol`` may
+        also be a per-state array.
     dt0 : float
         Initial step.
     max_steps : int
@@ -590,7 +591,7 @@ def esdirk_adjoint_solve(
     solver: diffrax.AbstractSolver | None = None,
     order: int = 5,
     rtol: float = _DEFAULT_RTOL,
-    atol: float = _DEFAULT_ATOL,
+    atol: float | jnp.ndarray = _DEFAULT_ATOL,
     dt0: float = _DEFAULT_DT0,
     max_steps: int = _DEFAULT_MAX_STEPS,
     time_dependent: bool = False,

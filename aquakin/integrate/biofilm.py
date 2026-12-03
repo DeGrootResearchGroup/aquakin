@@ -50,6 +50,7 @@ import diffrax
 import jax
 import jax.numpy as jnp
 import numpy as np
+from jax.typing import ArrayLike
 
 from aquakin.core.conditions import SpatialConditions
 from aquakin.core.model import CompiledModel
@@ -100,15 +101,15 @@ class BiofilmSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSoluti
         ``(n_layers,)`` (metres). Bulk has no depth and is omitted.
     model : CompiledModel
         The model that produced this solution.
-    converged : bool or None
+    converged : bool, jnp.ndarray or None
         From :meth:`BiofilmReactor.steady_state`: ``True`` if the scaled
         residual fell to ``rtol`` within ``newton_steps`` iterations. A
         ``False`` result is the last iterate, not a steady profile. ``None``
         for a time integration.
-    iterations : int or None
+    iterations : int, jnp.ndarray or None
         From :meth:`BiofilmReactor.steady_state`: the iteration count.
         ``None`` for a time integration.
-    residual : float or None
+    residual : float, jnp.ndarray or None
         From :meth:`BiofilmReactor.steady_state`: the final scaled residual
         ``max_i |f_i| / max(|y_i|, 1)``. ``None`` for a time integration.
         Under an outer ``jit`` / ``grad`` trace, ``converged``, ``iterations``
@@ -121,9 +122,9 @@ class BiofilmSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSoluti
     profile: jnp.ndarray
     depth: jnp.ndarray
     model: CompiledModel
-    converged: bool | None = None
-    iterations: int | None = None
-    residual: float | None = None
+    converged: bool | jnp.ndarray | None = None
+    iterations: int | jnp.ndarray | None = None
+    residual: float | jnp.ndarray | None = None
 
     def profile_named(self, species: str) -> jnp.ndarray:
         """Depth profile of one species over time, shape ``(n_t, n_compartments)``."""
@@ -369,7 +370,7 @@ class BiofilmReactor(GradientCheckMixin):
         diffusivity,
         boundary_layer: float,
         boundary_diffusivity=None,
-        soluble_mask: jnp.ndarray | None = None,
+        soluble_mask: ArrayLike | None = None,
         fixed_mask: jnp.ndarray | None = None,
         max_density=None,
         packing_fraction: float = 0.8,

@@ -174,7 +174,7 @@ def greedy_color(pattern: np.ndarray) -> np.ndarray:
     order = np.argsort(-conflict.sum(axis=1))  # most-constrained first
     color = -np.ones(n, dtype=int)
     for j in order:
-        used = {color[k] for k in np.where(conflict[j])[0] if color[k] >= 0}
+        used = {int(color[k]) for k in np.where(conflict[j])[0] if color[k] >= 0}
         c = 0
         while c in used:
             c += 1

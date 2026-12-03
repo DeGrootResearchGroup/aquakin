@@ -524,7 +524,7 @@ def steady_state_sensitivity(
     elasticity: bool = False,
     return_jacobian: bool = False,
     **steady_kwargs,
-) -> jnp.ndarray:
+) -> jnp.ndarray | tuple[jnp.ndarray, jnp.ndarray]:
     """Exact steady-state output sensitivities via the implicit function theorem.
 
     Solves the plant to steady state once, then returns ``d(output)/d(params)``
@@ -581,9 +581,10 @@ def steady_state_sensitivity(
 
     Returns
     -------
-    jnp.ndarray
+    jnp.ndarray or tuple[jnp.ndarray, jnp.ndarray]
         ``(m, k)`` sensitivity of the ``m`` outputs to the ``k`` selected
-        parameters (``k == n_params`` when ``wrt`` is ``None``).
+        parameters (``k == n_params`` when ``wrt`` is ``None``); with
+        ``return_jacobian=True``, the pair ``(sensitivity, dF/dy)``.
 
     Notes
     -----

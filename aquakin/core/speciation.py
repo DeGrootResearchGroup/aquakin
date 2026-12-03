@@ -20,8 +20,10 @@ dicts/floats and the model's ``species_index``.
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Any
 
 import jax.numpy as jnp
+from jax.typing import ArrayLike
 
 from aquakin.core.hints import did_you_mean
 from aquakin.core.ph_solver import solve_ph
@@ -45,7 +47,7 @@ VALID_TOTAL_KEYS = (
 def build_ph_derived_fn(
     config: dict,
     species_index: dict[str, int],
-) -> tuple[Callable, str, set[str]]:
+) -> tuple[Callable, list[str], set[str]]:
     """Compile a speciation declaration into a derived-condition callable.
 
     Parameters
@@ -171,7 +173,9 @@ def build_ph_derived_fn(
         T = condition_arrays[temp_field][loc_idx]
         T_kelvin = T + 273.15 if temp_units == "celsius" else T
 
-        kwargs = dict.fromkeys((f"tot_{key}" for key in VALID_TOTAL_KEYS), 0.0)
+        kwargs: dict[str, ArrayLike] = dict.fromkeys(
+            (f"tot_{key}" for key in VALID_TOTAL_KEYS), 0.0
+        )
         for solver_kw, idx, mm in total_terms:
             kwargs[solver_kw] = jnp.maximum(C[idx], 0.0) / mm
 
@@ -187,7 +191,7 @@ def build_ph_derived_fn(
         for idx, mm, charge in cation_terms:
             z_cation_eq = z_cation_eq + charge * jnp.maximum(C[idx], 0.0) / mm
 
-        extra = {}
+        extra: dict[str, Any] = {}
         if activity_model != "none" or ic_field is not None:
             # The pH-independent strong-ion ionic strength 1/2 sum c*z^2. Only the
             # speciation layer knows each strong ion's charge (the solver receives

@@ -33,6 +33,7 @@ import textwrap
 from dataclasses import dataclass
 
 import jax.numpy as jnp
+from jax.typing import ArrayLike
 
 from aquakin.plant.metrics import time_average
 
@@ -89,8 +90,8 @@ def stripped_n2o(
     s_n2o_history: jnp.ndarray,
     volumes: jnp.ndarray,
     *,
-    kla_ratio=1.0,
-    s_n2o_sat=0.0,
+    kla_ratio: ArrayLike = 1.0,
+    s_n2o_sat: ArrayLike = 0.0,
 ) -> float:
     """Time-averaged N₂O stripped from the aerated reactors (kg N₂O-N/d).
 
