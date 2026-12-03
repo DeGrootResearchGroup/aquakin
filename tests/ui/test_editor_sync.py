@@ -103,6 +103,26 @@ def test_a_unit_error_is_published_and_skips_the_plant_check(make_editor):
     assert worker.count("check_spec") == 0
 
 
+def test_the_forms_status_is_the_check_of_the_units_current_settings(make_editor):
+    """The unit form shows aquakin's verdict on the settings it holds: "checking"
+    until their check has finished, never the error an earlier check gave for
+    settings since applied (it stood until the next round, then the line
+    vanished under the user's pointer)."""
+    ed, _ = make_editor()
+
+    async def go():
+        ed.on_dropped({"kind": "cstr", "position": {"x": 0, "y": 0}})  # no volume
+        assert (ed.state.sel_check, ed.state.sel_error) == ("checking", None)
+        await until(lambda: ed.state.checked and not ed.state.checking)
+        assert (ed.state.sel_check, ed.state.sel_error) == ("error", "'volume' is required")
+        ed.apply_properties(_with(ed.state.sel_rows, "volume", "1000"))
+        assert (ed.state.sel_check, ed.state.sel_error) == ("checking", None)
+        await until(lambda: ed.state.sel_check != "checking")
+        assert (ed.state.sel_check, ed.state.sel_error) == ("ok", None)
+
+    asyncio.run(go())
+
+
 def test_each_check_is_cached_by_the_units_spec(make_editor):
     """A unit is checked again only when its settings change, and the plant only
     when the spec does; the other units' answers stand."""

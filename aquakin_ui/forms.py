@@ -47,6 +47,12 @@ def _text(value) -> str:
 _SOLIDS_SETTINGS = ("particulate_species", "settling_species")
 
 
+def needs_python(kind: dict) -> bool:
+    """Whether a kind has a required setting the form cannot edit (an SBR's
+    phases and settling model)."""
+    return any(s["required"] and s["type"] == "unsupported" for s in kind["settings"])
+
+
 def suggest_species(setting: dict, value, species: list[str]) -> list[str] | None:
     """The settling species to suggest for a unit on a model with ``species``, or
     ``None`` to keep what it has.

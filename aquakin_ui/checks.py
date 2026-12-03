@@ -100,6 +100,18 @@ def unit_errors(self: Editor) -> dict[str, str]:
     return {uid: e for uid, (_, e) in self._unit_checks.items() if e and uid in self.doc.units}
 
 
+def unit_status(self: Editor, uid: str) -> tuple[str, str | None]:
+    """aquakin's verdict on unit ``uid`` as the unit form shows it:
+    ``("checking", None)`` until a check of its current settings has finished
+    (an earlier check's error is about settings the form no longer holds),
+    then ``("error", message)`` or ``("ok", None)``."""
+    _, pending = self._unit_check(uid)
+    if pending is not None:
+        return "checking", None
+    error = self._unit_checks[uid][1]
+    return ("error", error) if error else ("ok", None)
+
+
 def schedule_checks(self: Editor) -> None:
     """Run aquakin's checks after a short quiet spell, off the page's thread."""
     try:

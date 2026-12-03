@@ -124,8 +124,8 @@ that imports both. Keep it that way rather than copying knowledge across:
   key (it reached the canvas behind a dialog).
 - **The form is edited in the browser and sent whole** on Apply (or when the
   aeration mode / model changes the rows); never a per-keystroke round trip (it
-  lost clicks and overwrote text). Help sits in a fixed panel, not under each
-  field (a collapsing hint moved Apply between press and release).
+  lost clicks and overwrote text). Nothing above the fields changes height (a moved
+  field takes the click): help is a panel below, `page._unit_status` fixed lines.
 - **Unapplied form edits are never lost:** every form widget sets `sel_dirty`;
   while it is set the canvas's select event carries `sel_rows`, and `on_select`
   applies them to the unit selected until then (or keeps it selected, with the
