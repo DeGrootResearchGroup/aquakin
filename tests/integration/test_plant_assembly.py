@@ -443,7 +443,9 @@ def test_param_layout_and_defaults_agree_for_shared_model(simple_model):
             )
         )
     layout = plant._build_parameter_layout()
-    assert layout.total_size == simple_model.n_params  # one shared block
+    # One shared kinetic block, then each tank's own static temperature "T".
+    assert layout.model_param_blocks == {simple_model.name: (0, simple_model.n_params)}
+    assert layout.total_size == simple_model.n_params + 2
     assert plant.default_parameters().shape == (layout.total_size,)
 
 

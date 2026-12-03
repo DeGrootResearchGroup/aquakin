@@ -123,7 +123,7 @@ class CFDReactor(SolverAttributes):
         params: np.ndarray | None = None,
         *,
         return_mask: bool = False,
-    ) -> np.ndarray:
+    ) -> np.ndarray | tuple[np.ndarray, np.ndarray]:
         """
         Advance chemistry by ``dt`` for every cell.
 

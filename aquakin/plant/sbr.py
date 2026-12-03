@@ -52,7 +52,6 @@ from aquakin.plant._constants import check_positive
 from aquakin.plant.balance import unit_terms
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.errors import WiringError
-from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.settling import SettlingModel
@@ -140,7 +139,7 @@ class SBRPhase:
 
 
 @dataclass
-class SBRUnit(AdjustableTemperatureUnit, FlowParameterized, CouplingAware):
+class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
     """A sequencing batch reactor: variable-volume, time-phased single tank.
 
     Parameters
@@ -686,10 +685,12 @@ class SBRUnit(AdjustableTemperatureUnit, FlowParameterized, CouplingAware):
             out[self.overflow_port] = flows["overflow"]
         return out
 
-    def _reaction_conditions(self, inputs: dict[str, Stream], signals: dict | None) -> dict:
+    def _reaction_conditions(
+        self, inputs: dict[str, Stream], signals: dict | None, params=None
+    ) -> dict:
         """The static conditions: the SBR runs its kinetics at its static ``T``
-        (see the class docstring)."""
-        return self._condition_arrays
+        (see the class docstring), the temperature at its ``T`` parameter."""
+        return self._static_conditions(params)
 
     def _aeration(self, idx: jnp.ndarray, C: jnp.ndarray, params=None) -> jnp.ndarray:
         """The aeration term ``kLa*(do_sat - C)`` on the oxygen species, at the
@@ -792,7 +793,7 @@ class SBRUnit(AdjustableTemperatureUnit, FlowParameterized, CouplingAware):
         # solids -- mass is conserved whatever the settling model reports.
         convection = q_in / V_safe * (C_in - C) - q_out / V_safe * (c_decant - C)
 
-        chemistry = self._reaction(C, params, self._reaction_conditions(inputs, signals))
+        chemistry = self._reaction(C, params, self._reaction_conditions(inputs, signals, params))
 
         aeration = self._aeration(idx, C, params)
 
