@@ -16,6 +16,7 @@ further species with ``kLa_gas = ratio * kLa_O2`` and a saturation of ~0
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
@@ -328,11 +329,12 @@ class Aeration:
         return _aeration_signal_name(self.controller_id(unit_name))
 
 
-def _normalize_stripped(stripped, aerated_species: str) -> tuple:
-    """``Aeration.stripped`` as a tuple of ``(species, ratio, saturation)``.
+def _normalize_stripped(stripped, aerated_species: str) -> tuple | str:
+    """``Aeration.stripped`` as a tuple of ``(species, ratio, saturation)``, or
+    the string ``STRIP_MODEL_GASES`` unchanged.
 
-    Accepts ``None``, a ``{species: ratio}`` / ``{species: (ratio, sat)}``
-    mapping, or an already-normalized tuple of triples.
+    Accepts ``None``, that string, a ``{species: ratio}`` /
+    ``{species: (ratio, sat)}`` mapping, or an already-normalized tuple of triples.
     """
     if stripped is None:
         return ()
@@ -713,6 +715,9 @@ class AerationUnit(FlowParameterized):
     aeration: Aeration | None
     model: CompiledModel
     name: str
+    # Every aerated unit is a KineticUnit, whose rate conditions at the
+    # operating temperature the transfer terms read.
+    _operating_conditions: Callable[..., tuple]
 
     def _setup_aeration(self) -> None:
         """Build the per-species aeration vectors (fixed-kLa / saturation, the
