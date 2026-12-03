@@ -437,13 +437,23 @@ def main_influent(plant, influent_name=None):
     )
 
 
-def _tss_of(model):
+def tss_of(model):
     """The TSS of a concentration array of ``model`` (g/m³).
 
     A model that tracks its suspended solids as a state (ASM2d, ASM3) weighs
     each particulate by its own TSS factor (:func:`lumped_tss_weights`), the
     weighting its Takács settler's blanket uses; any other is read with the
     ASM1 benchmark convention of :func:`derived_TSS`.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The model whose concentrations are read.
+
+    Returns
+    -------
+    callable
+        ``tss(C) -> TSS``, for ``C`` of shape ``(..., n_species)``.
     """
     if lumped_tss_state(model) is None:
         return lambda C: derived_TSS(C, model)
@@ -524,7 +534,7 @@ def sludge_metrics(
     reactors = _reactor_units(plant, reactor_units)
     model = plant.units[reactors[0]].model
     t = solution.t
-    tss = _tss_of(model)
+    tss = tss_of(model)
 
     # ----- System solids inventory (g): reactors + secondary clarifier. -----
     volumes = {n: float(unit_as(plant.units, n, FixedVolumeUnit).volume) for n in reactors}
