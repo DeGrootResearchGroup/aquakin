@@ -597,7 +597,7 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         # temperature state) drives the bulk + biofilm kinetics, as for a CSTR.
         # The reaction itself runs per compartment inside the biofilm RHS, which
         # calls the same canonical model.dCdt.
-        conditions = self._reaction_conditions(inputs, signals)
+        conditions = self._reaction_conditions(inputs, signals, params)
 
         # Biofilm diffusion + per-compartment reaction (no internal feed): this is
         # the BiofilmReactor RHS, finite-volume face fluxes between bulk<->surface

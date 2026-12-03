@@ -718,13 +718,14 @@ def test_grad_through_a_cycle_matches_finite_difference(asm1):
         return jnp.sum(sol.state ** 2)
 
     g = float(jax.grad(loss)(1.0))
-    h = 1e-3
+    h = 3e-4
     fd = (float(loss(1.0 + h)) - float(loss(1.0 - h))) / (2.0 * h)
     assert np.isfinite(g)
     # The tight tolerances keep the solve's error out of the difference
-    # quotient: at these the central difference agrees with itself to ~2e-6
-    # for h from 1e-4 to 1e-3, while at the default tolerances (the
-    # auto-scaled atol) it moves by ~1e-3.
+    # quotient: at these the central difference agrees with itself to ~1e-6
+    # for h from 1e-4 to 3e-4, while at the default tolerances (the
+    # auto-scaled atol) it moves by ~1e-3. At h = 1e-3 the scale on the SBR's
+    # temperature (0.3 K) already costs ~2e-5 of truncation.
     assert g == pytest.approx(fd, rel=1e-5)
 
 

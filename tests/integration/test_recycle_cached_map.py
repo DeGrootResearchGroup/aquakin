@@ -176,16 +176,17 @@ def test_grad_through_cached_maps_matches_central_difference(primed):
         sol = plant.solve(t_span=(0.0, 2.0), t_eval=jnp.array([2.0]),
                           params=base * scale, y0=y0,
                           diff=aquakin.DifferentiationConfig(method="through_solve"),
-                          rtol=1e-5, atol=1e-3,
+                          rtol=1e-7, atol=1e-5,
                           integrator=aquakin.IntegratorConfig(max_steps=1_000_000))
         return jnp.sum(sol.state[-1] ** 2)
 
     g = float(jax.grad(loss)(1.0))
-    h = 1e-2
+    h = 1e-3
     fd = (float(loss(1.0 + h)) - float(loss(1.0 - h))) / (2.0 * h)
-    # The step's truncation error is about 7e-5 relative (measured with the
-    # solve at rtol = 1e-8) and the adaptive solve at rtol = 1e-5 adds noise of
-    # the same order to the difference, so 1e-3 sits a decade above both.
+    # The scale moves the tanks' temperatures too, whose curvature sets the
+    # truncation: measured with the solve at rtol = 1e-8, about 5e-3 relative at
+    # h = 1e-2 and 5e-5 at h = 1e-3 (quadratic). The solve at rtol = 1e-7 adds
+    # ~1e-5 of noise at this step, so 1e-3 sits a decade above both.
     assert g == pytest.approx(fd, rel=1e-3)
 
 

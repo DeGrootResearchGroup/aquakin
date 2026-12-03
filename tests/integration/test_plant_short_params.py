@@ -90,7 +90,7 @@ def plant(simple_model):
 def vectors(plant):
     """``(short, full)``: the kinetic-only vector and the full plant vector."""
     full = plant.default_parameters()
-    assert plant.parameter_names() == [K_NAME, QR_NAME]
+    assert plant.parameter_names() == [K_NAME, "tank1.T", "tank2.T", QR_NAME]
     return full[:1], full
 
 
@@ -148,7 +148,7 @@ def test_dynamic_sensitivity_short_params_differentiates_the_setpoint(plant, vec
     assert float(plant.dynamic_sensitivity(short, **kw)[0, 0]) == pytest.approx(2.0, rel=1e-12)
     e = plant.dynamic_sensitivity(short, elasticity=True, **kw)
     assert float(e[0, 0]) == pytest.approx(1.0, rel=1e-12)
-    assert set(seen) == {2}
+    assert set(seen) == {4}  # k, the two tanks' T, the recycle
 
 
 @pytest.mark.slow
@@ -247,7 +247,7 @@ def test_rank_sensor_sets_pads_short_param_draws(plant, vectors, monkeypatch):
             t_span=(0.0, 20.0),
             mode="reverse",
         )
-    np.testing.assert_array_equal(seen[0], [0.2, QR])
+    np.testing.assert_array_equal(seen[0], [0.2, 293.15, 293.15, QR])
 
 
 def test_profile_short_params_pins_the_setpoint(plant, vectors, monkeypatch):
@@ -279,4 +279,4 @@ def test_profile_short_params_pins_the_setpoint(plant, vectors, monkeypatch):
         optimizer=aquakin.OptimizerConfig(n_starts=1),
         polish=False,
     )
-    assert sorted(pinned) == [(2, 4.0), (2, 5.0), (2, 6.0)]
+    assert sorted(pinned) == [(4, 4.0), (4, 5.0), (4, 6.0)]

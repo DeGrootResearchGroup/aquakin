@@ -208,6 +208,21 @@ def test_plant_solve_with_traced_t_eval_bypasses_the_cache(make_cstr_plant):
     assert len(plant._jit_cache) == 1  # nothing added for the traced call
 
 
+def test_a_jitted_solve_of_a_plant_with_operating_parameters_gives_the_eager_result(
+    make_cstr_plant,
+):
+    """The same for a plant whose parameter vector holds operating parameters
+    (the tank's open-loop kLa): its default parameters are a constant inside
+    the trace, so the solve is the forward solve, not the differentiated path."""
+    from aquakin.plant import Aeration
+
+    plant = make_cstr_plant(aeration=Aeration(species="A", kla=0.3, do_sat=4.0))
+    te = jnp.linspace(0.0, 5.0, 4)
+    eager = plant.solve((0.0, 5.0), t_eval=te, rtol=1e-8, atol=1e-10).state
+    jitted = jax.jit(lambda t: plant.solve((0.0, 5.0), t_eval=t, rtol=1e-8, atol=1e-10).state)
+    np.testing.assert_allclose(np.asarray(jitted(te)), np.asarray(eager), rtol=1e-12, atol=0)
+
+
 def test_plant_different_signature_compiles_separately(make_cstr_plant):
     plant = make_cstr_plant()
     p = plant.default_parameters()

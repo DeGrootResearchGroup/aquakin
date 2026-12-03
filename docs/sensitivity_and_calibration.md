@@ -282,6 +282,8 @@ at the value the unit was built with:
 | `SBRUnit` | `decant_flow`, `feed_flow` with `feed="storage"`, and with an aerated phase `do_sat` and each aerated phase's kLa (`"sbr.react.kla"`) |
 | `UVUnit`, `ChlorineContactUnit` | `intensity`, `dose` |
 | `IdealThickener` | `target_tss_percent`, `tss_removal_percent` |
+| Reactors and digesters | the static temperature `T` (K), where nothing else sets it: a temperature carried by the inflow or a heat-balance state takes precedence |
+| Influents carrying a temperature | `T_offset` (K, default 0), added to the influent's temperature (`"feed.T_offset"`) |
 | `HydraulicDelayUnit` | `tau` |
 
 A setting written as an expression of time is not a parameter. The example

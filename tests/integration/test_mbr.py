@@ -173,7 +173,7 @@ def test_fouling_coefficients_are_named_plant_parameters(fouling_plant):
     seeded by the values the unit was built with."""
     _, p = fouling_plant
     names = p.parameter_names()
-    assert names[-9:] == [
+    assert names[-10:] == [
         "mbr.kla",
         "mbr.alpha",
         "mbr.beta",
@@ -183,6 +183,7 @@ def test_fouling_coefficients_are_named_plant_parameters(fouling_plant):
         "mbr.waste_flow",
         "mbr.rejection",
         "mbr.membrane_area",
+        "mbr.T",
     ]
     base = p.default_parameters()
     assert float(base[p.parameter_index("mbr.fouling_rate")]) == 1e-3

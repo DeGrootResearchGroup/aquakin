@@ -15,7 +15,9 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
+import numpy as np
 
+from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.streams import mixed_scalars
 from aquakin.plant.temperature import OPERATING_T_SIGNAL
 from aquakin.plant.units import ModelTimeScaling
@@ -24,7 +26,7 @@ if TYPE_CHECKING:
     from aquakin.plant.streams import Stream
 
 
-class KineticUnit(ModelTimeScaling):
+class KineticUnit(ModelTimeScaling, FlowParameterized):
     """Mixin for a plant unit whose ``rhs`` evaluates a kinetic model.
 
     A consumer sets ``self.model`` and ``self.name`` and calls
@@ -35,6 +37,13 @@ class KineticUnit(ModelTimeScaling):
     limiter) scaled to the plant's time unit, and adds its own transport on top.
     A unit whose kinetics follow the plant temperature takes its rate conditions
     from :meth:`_operating_conditions`.
+
+    A model with a ``T`` condition makes the unit's static temperature the plant
+    parameter ``"<unit>.T"`` (K), read by :meth:`_static_conditions`. It sets the
+    kinetics only where nothing else does: a temperature carried by the inflow
+    or a heat-balance state takes precedence (:meth:`_operating_conditions`),
+    and a unit held at its static conditions (the heated digester, the SBR)
+    always runs at it.
     """
 
     # Declared, not stored: the consuming unit's own fields.
@@ -65,7 +74,23 @@ class KineticUnit(ModelTimeScaling):
             for cname in self.model.conditions_required
         }
 
-    def _operating_conditions(self, inputs: dict[str, Stream], signals: dict | None):
+    def _setpoint_values(self) -> dict[str, float | str]:
+        """The other parameters, then the static temperature ``T`` when the model
+        has a ``T`` condition."""
+        values = super()._setpoint_values()
+        if "T" in self._condition_arrays:
+            # Through NumPy: a concrete array indexed inside a trace is staged.
+            values["T"] = float(np.asarray(self._condition_arrays["T"])[0])
+        return values
+
+    def _static_conditions(self, params=None) -> dict:
+        """The static condition arrays, the temperature at the unit's ``T``
+        parameter in ``params`` (its own when ``None``)."""
+        if "T" not in self._condition_arrays:
+            return self._condition_arrays
+        return {**self._condition_arrays, "T": jnp.reshape(self._setting("T", params), (1,))}
+
+    def _operating_conditions(self, inputs: dict[str, Stream], signals: dict | None, params=None):
         """The rate conditions at the unit's operating temperature.
 
         The operating temperature is, in order: the temperature the plant hands
@@ -73,7 +98,8 @@ class KineticUnit(ModelTimeScaling):
         state under a heat-balance temperature model); else the flow-weighted
         inlet temperature (the algebraic default: the well-mixed tank is at its
         inlet temperature, with no thermal lag); else none, and the static
-        conditions stand. It replaces the ``T`` condition when the model has one.
+        conditions (:meth:`_static_conditions` at ``params``) stand. It
+        replaces the ``T`` condition when the model has one.
 
         Returns
         -------
@@ -88,13 +114,18 @@ class KineticUnit(ModelTimeScaling):
         if T_op is None:
             T_op = mixed_scalars(inputs, self.input_ports, keys=("T",)).get("T")
         if T_op is None:
-            return self._condition_arrays, self.conditions.get("T")
+            static = self._static_conditions(params)
+            T_static = static["T"][0] if "T" in static else self.conditions.get("T")
+            return static, T_static
         if "T" in self._condition_arrays:
             return {**self._condition_arrays, "T": jnp.reshape(T_op, (1,))}, T_op
         return self._condition_arrays, T_op
 
-    def _reaction_conditions(self, inputs: dict[str, Stream], signals: dict | None) -> dict:
-        """The conditions this unit's ``rhs`` evaluates its reaction term at.
+    def _reaction_conditions(
+        self, inputs: dict[str, Stream], signals: dict | None, params=None
+    ) -> dict:
+        """The conditions this unit's ``rhs`` evaluates its reaction term at, at
+        the unit's parameter vector ``params``.
 
         The operating conditions (:meth:`_operating_conditions`) by default; a
         unit held at its static conditions (the heated digester, the SBR)
@@ -102,7 +133,7 @@ class KineticUnit(ModelTimeScaling):
         integral calls it with the inputs and signals the solve's ``rhs`` saw, so
         it integrates the reaction the unit integrated.
         """
-        return self._operating_conditions(inputs, signals)[0]
+        return self._operating_conditions(inputs, signals, params)[0]
 
     def _reaction(self, C: jnp.ndarray, params: jnp.ndarray, conditions: dict) -> jnp.ndarray:
         """The reaction term ``model.dCdt`` at ``C``, per the plant's time unit."""
@@ -142,7 +173,7 @@ class KineticUnit(ModelTimeScaling):
             plant's time unit.
         """
         C = state[: self.model.n_species]
-        return self._reaction(C, params, self._reaction_conditions(inputs, signals))
+        return self._reaction(C, params, self._reaction_conditions(inputs, signals, params))
 
     def reaction_volumes(self, state: jnp.ndarray, params: jnp.ndarray):
         """The volume each species' reaction term acts in: the unit's fixed
@@ -160,7 +191,6 @@ class KineticUnit(ModelTimeScaling):
         numpy.ndarray
             Shape ``(n_species,)`` (m³).
         """
-        import numpy as np
 
         return np.full(self.model.n_species, float(self.volume))
 

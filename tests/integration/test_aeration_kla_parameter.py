@@ -55,6 +55,7 @@ def test_open_loop_kla_is_a_named_parameter_seeded_by_the_spec(plant):
         "tank.alpha",
         "tank.beta",
         "tank.do_sat",
+        "tank.T",
     ]
     assert float(plant.default_parameters()[plant.parameter_index(KLA_NAME)]) == KLA
 

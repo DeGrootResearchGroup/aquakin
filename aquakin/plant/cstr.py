@@ -783,7 +783,7 @@ class AerationUnit(FlowParameterized):
         jnp.ndarray
             Shape ``(n_species,)``, per the plant's time unit.
         """
-        conditions, T_op = self._operating_conditions(inputs, signals)
+        conditions, T_op = self._operating_conditions(inputs, signals, params)
         return aeration_transfer(
             self._vectors(params),
             C,
@@ -921,7 +921,7 @@ class AerationUnit(FlowParameterized):
         """
         if self.aeration is None:
             return jnp.asarray(0.0)
-        _conditions, T_op = self._operating_conditions(inputs, signals)
+        _conditions, T_op = self._operating_conditions(inputs, signals, params)
         kla = delivered_kla(self._vectors(params), T_op, signals, self.model, self._kla(params))
         return kla[self.model.species_index[self.aeration.species]]
 
@@ -1103,7 +1103,7 @@ class CSTRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         # temperature, else the flow-weighted inlet, else the static condition),
         # through the canonical dCdt. Convection and aeration are added on top,
         # unlimited (the reaction term is the only one the limiter guards).
-        conditions = self._reaction_conditions(inputs, signals)
+        conditions = self._reaction_conditions(inputs, signals, params)
         chemistry = self._reaction(state, params, conditions)
         # Aeration (mass transfer) at the process kLa (fixed or from its control
         # signal, times alpha and the optional temperature factor), with the

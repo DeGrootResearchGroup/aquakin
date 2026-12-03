@@ -166,13 +166,13 @@ def _delay(m, tau=0.5):
     return _plant(m, HydraulicDelayUnit("delay", m, tau=tau, initial_flow=5.0), "delay.in")
 
 
-def _digester(core, **s):
+def _digester(core, T=308.15, **s):
     unit = HeadspaceDigesterUnit(
         name="dig",
         model=core,
         volume=2000.0,
         gas_volume=200.0,
-        conditions={"T": 308.15, "pH": 7.1},
+        conditions={"T": T, "pH": 7.1},
         **{"kla": 200.0, "k_p": 5.0e4, **s},
     )
     plant = Plant("p", time_unit="d")
@@ -293,6 +293,21 @@ def _aerated_sbr(m, **s):
     return plant
 
 
+def _asm1_tank(asm1, influent_T, T=293.15, T_offset=0.0):
+    """An unaerated ASM1 tank on the day clock at static ``T``, fed mixed liquor
+    at ``influent_T + T_offset`` (no temperature when ``influent_T`` is None)."""
+    plant = Plant("p", time_unit="d")
+    plant.add_unit(
+        CSTRUnit(
+            name="tank", model=asm1, volume=1000.0, input_port_names=["inlet"], conditions={"T": T}
+        )
+    )
+    temperature = {} if influent_T is None else {"T": influent_T + T_offset}
+    feed = InfluentSeries.constant(asm1, SS=60.0, SNH=30.0, XB_H=500.0, Q=5000.0, **temperature)
+    plant.add_influent("feed", feed, to="tank.inlet")
+    return plant
+
+
 def _mbr_state(plant):
     """The unit's default state with solids ``B = 2`` held (so an MBR's
     ``rejection`` and a primary clarifier's removal act)."""
@@ -312,18 +327,23 @@ class Case:
     times: tuple = (0.0,)
     state: object = None
     extra: dict = field(default_factory=dict)
+    # Parameters that are there but move nothing in this plant: a static
+    # temperature where the model's rates do not depend on it, or where the
+    # inflow carries the temperature.
+    inert: tuple = ()
 
 
 CASES = {
     "aerated_tank": Case(
         _aerated,
-        ["tank.kla", "tank.alpha", "tank.beta", "tank.do_sat"],
+        ["tank.kla", "tank.alpha", "tank.beta", "tank.do_sat", "tank.T"],
         {
             "tank.kla": ("kla", 0.5),
             "tank.alpha": ("alpha", 0.6),
             "tank.beta": ("beta", 0.9),
             "tank.do_sat": ("do_sat", 5.0),
         },
+        inert=("tank.T",),
     ),
     "primary_clarifier": Case(
         _primary,
@@ -355,10 +375,11 @@ CASES = {
     # The fill (t = 1), react (t = 10) and decant (t = 22) phases.
     "aerated_sbr": Case(
         _aerated_sbr,
-        ["sbr.decant_flow", "sbr.do_sat", "sbr.react.kla"],
+        ["sbr.decant_flow", "sbr.do_sat", "sbr.T", "sbr.react.kla"],
         {"sbr.do_sat": ("do_sat", 5.0), "sbr.react.kla": ("react_kla", 3.0)},
         model="sbr_model",
         times=(1.0, 10.0, 22.0),
+        inert=("sbr.T",),
     ),
     "mbr": Case(
         _mbr,
@@ -368,6 +389,7 @@ CASES = {
             "mbr.waste_flow",
             "mbr.rejection",
             "mbr.membrane_area",
+            "mbr.T",
         ],
         {
             "mbr.waste_flow": ("waste_flow", 3.0),
@@ -377,17 +399,22 @@ CASES = {
             "mbr.fouling_relax": ("fouling_relax", 0.2),
         },
         state=_mbr_state,
+        inert=("mbr.T",),
     ),
     "do_setpoint": Case(
         _do_loop,
-        ["tank.alpha", "tank.beta", "tank.do_sat", "tank_aeration.setpoint"],
+        ["tank.alpha", "tank.beta", "tank.do_sat", "tank.T", "tank_aeration.setpoint"],
         {"tank_aeration.setpoint": ("do_setpoint", 2.5)},
+        inert=("tank.T",),
     ),
-    "fixed_dose": Case(_fixed_dose, ["dose.flow"], {"dose.flow": ("flow", 0.8)}),
+    "fixed_dose": Case(
+        _fixed_dose, ["dose.flow", "tank.T"], {"dose.flow": ("flow", 0.8)}, inert=("tank.T",)
+    ),
     "feedback_dose": Case(
         _feedback_dose,
-        ["dose_dosing.setpoint"],
+        ["tank.T", "dose_dosing.setpoint"],
         {"dose_dosing.setpoint": ("setpoint", 0.6)},
+        inert=("tank.T",),
     ),
     "fixed_release": Case(
         _fixed_release, ["store.output_flow"], {"store.output_flow": ("output_flow", 9.0)}
@@ -419,18 +446,34 @@ CASES = {
     "delay": Case(_delay, ["delay.tau"], {"delay.tau": ("tau", 0.25)}),
     "headspace_digester": Case(
         _digester,
-        ["dig.kla", "dig.k_p"],
-        {"dig.kla": ("kla", 150.0), "dig.k_p": ("k_p", 3.0e4)},
+        ["dig.kla", "dig.k_p", "dig.T"],
+        {"dig.kla": ("kla", 150.0), "dig.k_p": ("k_p", 3.0e4), "dig.T": ("T", 303.15)},
         model="plantwide_core",
         state=_digester_state,
     ),
     # The fill (t = 1) and decant (t = 22) phases of the small SBR's cycle.
     "sbr_storage": Case(
         None,
-        ["sbr.feed_flow", "sbr.decant_flow"],
+        ["sbr.feed_flow", "sbr.decant_flow", "sbr.T"],
         {"sbr.feed_flow": ("feed_flow", 12.0), "sbr.decant_flow": ("decant_flow", 8.0)},
         model="sbr_model",
         times=(1.0, 22.0),
+        inert=("sbr.T",),
+    ),
+    # ASM1's rates depend on temperature: a tank fed no temperature runs at its
+    # own T; fed one, at the influent's, shifted by its offset.
+    "reactor_T": Case(
+        lambda asm1, **s: _asm1_tank(asm1, influent_T=None, **s),
+        ["tank.T"],
+        {"tank.T": ("T", 288.15)},
+        model="asm1",
+    ),
+    "influent_T": Case(
+        lambda asm1, **s: _asm1_tank(asm1, influent_T=293.15, **s),
+        ["tank.T", "feed.T_offset"],
+        {"feed.T_offset": ("T_offset", -5.0)},
+        model="asm1",
+        inert=("tank.T",),
     ),
 }
 
@@ -474,7 +517,7 @@ def test_each_setting_is_a_named_parameter_seeded_with_its_value(case_id, build)
     defaults = plant.default_parameters()
     for name in case.names:
         unit, setting = name.split(".", 1)
-        expected = plant.units[unit]._flow_setpoints()[setting].default
+        expected = plant._parameter_owners()[unit]._flow_setpoints()[setting].default
         assert float(defaults[plant.parameter_index(name)]) == expected
 
 
@@ -500,7 +543,7 @@ def test_the_derivative_by_each_parameter_matches_a_finite_difference(case_id, b
     central difference with a step of 1e-4 of the parameter's value (truncation
     ~1e-8 relative; a smaller step loses the weak dependences, such as the
     settler's on ``fns``, to round-off), and the parameter moves something at
-    one of the times."""
+    one of the times; a parameter the case lists as inert moves nothing."""
     case = CASES[case_id]
     plant = build(case)
     y = _state(case, plant)
@@ -508,6 +551,11 @@ def test_the_derivative_by_each_parameter_matches_a_finite_difference(case_id, b
     for name in case.names:
         i = plant.parameter_index(name)
         e = jnp.zeros_like(p0).at[i].set(1.0)
+        if name in case.inert:
+            for t in case.times:
+                _, ad = jax.jvp(lambda p, _t=t: _evaluate(plant, y, p, _t), (p0,), (e,))
+                np.testing.assert_array_equal(ad, 0.0, err_msg=f"{name} at t={t}")
+            continue
         h = 1e-4 * (abs(float(p0[i])) or 1.0)
         moved = 0.0
         for t in case.times:
@@ -533,7 +581,7 @@ def test_a_setting_out_of_its_mode_is_no_parameter(simple_model, make_small_sbr_
     fixed = _operating_names(_fixed_release(simple_model))
     assert "store.output_flow" not in level
     assert fixed == ["store.output_flow"]
-    assert _operating_names(make_small_sbr_plant(feed="batch")) == ["sbr.decant_flow"]
+    assert _operating_names(make_small_sbr_plant(feed="batch")) == ["sbr.decant_flow", "sbr.T"]
 
 
 # --- through a steady state, against closed forms -----------------------------
@@ -674,6 +722,7 @@ def test_parameter_order_is_the_same_before_and_after_the_first_solve(simple_mod
         "tank.alpha",
         "tank.beta",
         "tank.do_sat",
+        "tank.T",
         "split.r",
     ]
     np.testing.assert_array_equal(before[1], plant.default_parameters())
@@ -783,3 +832,26 @@ def test_aerated_sbr_phases_must_have_distinct_names(sbr_model):
             oxygen_species="A",
             conditions=T_REF,
         )
+
+
+def test_an_influent_temperature_offset_acts_as_the_reactor_temperature_it_sets(asm1):
+    """A tank fed at a carried temperature runs its kinetics at it, so the
+    steady state's sensitivity to the influent's ``T_offset`` equals that to
+    ``tank.T`` of the same tank fed no temperature, at the same temperature.
+    Both are IFT sensitivities of steady states solved to 1e-12."""
+    carried = _asm1_tank(asm1, influent_T=288.15)
+    static = _asm1_tank(asm1, influent_T=None, T=288.15)
+
+    def sensitivity(plant, name):
+        params = plant.default_parameters()
+        state = plant.steady_state(params, tol=1e-12).state
+        return np.asarray(
+            plant.steady_state_sensitivity(params, state=state, output_fn=lambda y: y, wrt=[name])
+        )
+
+    by_offset = sensitivity(carried, "feed.T_offset")
+    by_reactor = sensitivity(static, "tank.T")
+    assert np.max(np.abs(by_reactor)) > 0.0
+    np.testing.assert_allclose(
+        by_offset, by_reactor, rtol=1e-8, atol=1e-12 * np.max(np.abs(by_reactor))
+    )

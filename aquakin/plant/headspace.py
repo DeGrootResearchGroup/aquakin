@@ -35,7 +35,6 @@ from aquakin.core.gases import (
 )
 from aquakin.plant._constants import PA_PER_BAR, check_positive
 from aquakin.plant.coupling import CouplingAware
-from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.kinetic import KineticUnit
 from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars, total_flow
 from aquakin.plant.units import Biogas
@@ -45,7 +44,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 
 @dataclass
-class HeadspaceDigesterUnit(KineticUnit, FlowParameterized, CouplingAware):
+class HeadspaceDigesterUnit(KineticUnit, CouplingAware):
     """A continuously fed digester at a fixed temperature, with a gas headspace.
 
     Parameters
@@ -138,11 +137,12 @@ class HeadspaceDigesterUnit(KineticUnit, FlowParameterized, CouplingAware):
         """Partial pressure (Pa) of each headspace gas."""
         return jnp.stack([partial_pressure(g, T, G[k]) for k, g in enumerate(self._gases)])
 
-    def _temperature(self):
-        """The headspace temperature (K): the digester's fixed temperature."""
+    def _temperature(self, params=None):
+        """The headspace temperature (K): the digester's fixed temperature, at its
+        ``T`` parameter in ``params`` (its own when ``None``)."""
         gases = self.model.gases
         assert gases is not None, "__post_init__ refuses a model without gases"
-        return gases.kelvin(self._condition_arrays[gases.temperature_field][0])
+        return gases.kelvin(self._static_conditions(params)[gases.temperature_field][0])
 
     def _vented(self, pressure, params):
         """Biogas flow (m³ per plant time unit) at headspace pressure ``pressure`` (Pa)."""
@@ -173,7 +173,7 @@ class HeadspaceDigesterUnit(KineticUnit, FlowParameterized, CouplingAware):
             Its outflow, total and vent pressures, temperature and the partial
             pressure of each declared gas.
         """
-        T = self._temperature()
+        T = self._temperature(params)
         p = self._partial_pressures(state[self.n_species :], T)
         pressure = jnp.sum(p) + water_vapour_pressure(T)
         return Biogas(
@@ -187,7 +187,7 @@ class HeadspaceDigesterUnit(KineticUnit, FlowParameterized, CouplingAware):
     def _transfer(self, C: jnp.ndarray, G: jnp.ndarray, params: jnp.ndarray) -> jnp.ndarray:
         """Gas-liquid transfer of each declared gas, per m³ of liquid per plant
         time unit."""
-        T, pH = temperature_and_pH(self.model, C, params, self._condition_arrays)
+        T, pH = temperature_and_pH(self.model, C, params, self._static_conditions(params))
         p = self._partial_pressures(G, T)
         driving = jnp.stack(
             [
@@ -210,10 +210,12 @@ class HeadspaceDigesterUnit(KineticUnit, FlowParameterized, CouplingAware):
 
     # --- the Unit contract -----------------------------------------------------
 
-    def _reaction_conditions(self, inputs: dict[str, Stream], signals: dict | None) -> dict:
+    def _reaction_conditions(
+        self, inputs: dict[str, Stream], signals: dict | None, params=None
+    ) -> dict:
         """The static conditions: the heated digester runs at its fixed
-        temperature, never a plant temperature."""
-        return self._condition_arrays
+        temperature (its ``T`` parameter), never a plant temperature."""
+        return self._static_conditions(params)
 
     def rhs(
         self,
@@ -229,7 +231,7 @@ class HeadspaceDigesterUnit(KineticUnit, FlowParameterized, CouplingAware):
         transfer = self._transfer(C, G, params)
         q_gas = self.gas_flow(state, params)
         dC = (
-            self._reaction(C, params, self._reaction_conditions(inputs, signals))
+            self._reaction(C, params, self._reaction_conditions(inputs, signals, params))
             + (Q_total / self.volume) * (C_in - C)
             - jnp.zeros(n).at[self._gas_index].add(transfer)
         )

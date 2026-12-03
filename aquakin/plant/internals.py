@@ -68,6 +68,8 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     ),
     # Sludge metrics read the reactors' model parameters for the BOD load.
     "plant/design.py": frozenset({"_coerce_params", "_params_for_unit"}),
+    # The influent stream reads an influent's temperature-offset slot.
+    "plant/flow_setpoint.py": frozenset({"_parameter_layout"}),
     # The dose-flow series reads a fixed dose's flow parameter from the unit's slice.
     "plant/dosing.py": frozenset({"_coerce_params", "_params_for_unit"}),
     # Identifiability pads a kinetic-only parameter vector as the solves do.

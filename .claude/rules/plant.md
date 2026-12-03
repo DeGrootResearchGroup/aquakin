@@ -184,7 +184,9 @@ a user-named signal takes the name as a setting (`Aeration(kla_signal=)`) and li
 or extend `_setpoint_values`). Read one with `self._setting(name, params, t)` in every path and report
 (which then takes `params`), never `self.<setting>`: the parameter is silently ignored there. Each has a
 case in `tests/integration/test_operating_parameters.py`. One written as an expression of time is not a
-parameter and disables the cached recycle maps (`plant-solve.md`).
+parameter and disables the cached recycle maps (`plant-solve.md`). A kinetic unit's static `T` is one: read
+static conditions with `_static_conditions(params)`, never `_condition_arrays`. An influent carrying a
+temperature has `"<influent>.T_offset"`; `Plant._parameter_owners` lists every block's owner.
 
 **Units in the help.** A setting's numpydoc entry names its unit in parentheses, per day on the
 plant's clock (`Fixed dose flow (m³/d).`), shown in the editor; one entry per setting.
