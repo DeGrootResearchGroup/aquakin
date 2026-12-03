@@ -175,6 +175,9 @@ _API_PACKAGES = {
         "and measured channels."
     ),
     "aquakin.study": "Studies: a folder holding a flowsheet, its runs and their results.",
+    "aquakin.core.charts": (
+        "Charts: a plain description of a chart, drawn as SVG or with matplotlib."
+    ),
 }
 
 
