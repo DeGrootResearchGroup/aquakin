@@ -450,15 +450,16 @@ def _moving_film(model, n_layers, co2_bulk=C_O2, boundary_layer=1e-9, t_end=200.
 def test_the_film_finds_the_thickness_the_benchmark_reports(model, name):
     """BM1's two moving-thickness cases, which a fixed ``L_f`` cannot reach.
 
-    The discretization is first order, so where a case needs a fine grid the two
-    runs are Richardson-extrapolated; where one grid is already converged it is
-    used directly.
+    The discretization is second order -- in the thickness the film settles at
+    as much as in the solute profile -- so where a case needs a fine grid the
+    two runs are Richardson-extrapolated as ``(4 h - l) / 3``; where one grid is
+    already converged it is used directly.
     """
     spec = PUBLISHED_MOVING[name]
     runs = [_moving_film(model, n, **spec["case"]) for n in spec["n_layers"]]
     if len(runs) == 2:
         coarse, fine = runs
-        got = {k: 2.0 * fine[k] - coarse[k] for k in fine}
+        got = {k: (4.0 * fine[k] - coarse[k]) / 3.0 for k in fine}
     else:
         got = runs[0]
 
