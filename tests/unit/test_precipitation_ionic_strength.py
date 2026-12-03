@@ -25,6 +25,7 @@ from aquakin.core.ph_solver import solve_ph
 from aquakin.core.precipitation import (
     build_precipitation_derived_fn,
     ionic_strength_ions,
+    mineral_ionic_strength,
 )
 from aquakin.core.precipitation_equilibrium import (
     build_precipitation_equilibrium_derived_fn,
@@ -54,6 +55,22 @@ def test_shared_ions_counted_once_in_kinetic_ionic_strength():
     si_full = float(full(C, None, cf, 0)["SI_FePO4"])
     si_alone = float(alone(C, None, cf, 0)["SI_FePO4"])
     assert si_full == pytest.approx(si_alone, rel=1e-12)
+
+
+def test_mineral_ionic_strength_by_hand():
+    """``I = I_offset + 1/2 sum z^2 c`` with ``c`` the total over its molar mass,
+    times the free fraction where one is declared, and a negative total counted
+    as zero. Ions: a free divalent cation, ammonium (``h / (h + K_nh)`` of the
+    total is NH4+) and a phosphate whose total has gone negative."""
+    ions = [(0, 40.0, 4.0, None), (1, 14.0, 1.0, "ammonia"), (2, 31.0, 9.0, "phosphate")]
+    C = jnp.array([0.08, 0.028, -0.5])
+    h = 10.0**-9.0
+    K = {"nh": 10.0**-9.25, "po4_1": 1e-2, "po4_2": 1e-7, "po4_3": 1e-12}
+    nh4_fraction = h / (h + 10.0**-9.25)
+    expected = 0.01 + 0.5 * (4.0 * 0.08 / 40.0 + 1.0 * (0.028 / 14.0) * nh4_fraction)
+    assert float(mineral_ionic_strength(C, h, K, ions, 0.01)) == pytest.approx(
+        expected, rel=1e-14
+    )
 
 
 def test_ionic_strength_ions_are_unique():

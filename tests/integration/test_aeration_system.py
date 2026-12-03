@@ -15,6 +15,7 @@ import pytest
 
 from aquakin import (
     AerationSystem,
+    blower_airflow_total,
     blower_energy,
     blower_power_kw,
     design_summary,
@@ -92,6 +93,21 @@ def test_blower_energy_is_time_averaged_power_over_a_day():
     q = required_airflow(kla[0], volumes, s)
     power_kw = float(jnp.sum(blower_power_kw(q, s)))
     assert blower_energy(t, kla, volumes, s) == pytest.approx(power_kw * 24.0, rel=1e-9)
+
+
+def test_blower_airflow_total_is_the_trapezoidal_average_summed_over_tanks():
+    """Hand-computed: each tank's airflow is ``kLa·C_s,std·V/1000/(SOTE·o2_per_air)``,
+    the tanks are summed at each save time, and the sum is trapezoid-averaged
+    over the uneven window ``[0, 1, 3]``."""
+    s = AerationSystem(depth=5.0, sote=0.20, standard_do_sat=9.09, o2_per_air=0.279)
+    t = jnp.array([0.0, 1.0, 3.0])
+    volumes = jnp.array([1000.0, 2000.0])
+    kla = jnp.array([[100.0, 50.0], [200.0, 50.0], [100.0, 150.0]])
+    per_unit = 9.09 / 1000.0 / (0.20 * 0.279)  # m3/d of air per (1/d · m3)
+    totals = [100 * 1000 + 50 * 2000, 200 * 1000 + 50 * 2000, 100 * 1000 + 150 * 2000]
+    # Trapezoids of width 1 and 2 over a window of 3 days.
+    mean = (0.5 * (totals[0] + totals[1]) * 1.0 + 0.5 * (totals[1] + totals[2]) * 2.0) / 3.0
+    assert blower_airflow_total(t, kla, volumes, s) == pytest.approx(mean * per_unit, rel=1e-12)
 
 
 # --- sizing summary ---------------------------------------------------------
