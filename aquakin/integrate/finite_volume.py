@@ -185,6 +185,57 @@ def diffusive_flux(cells, diffusivity, spacing):
     return diffusivity[None, :] * (cells[:-1] - cells[1:]) / _per_row(spacing)
 
 
+def robin_face_value(interior, exterior, exterior_coeff, conductance):
+    """Concentration at a boundary face where two transport resistances meet.
+
+    A boundary face carries whatever the outside delivers to it and whatever
+    the half-cell behind it can conduct away, and those two must agree. The
+    cell value is at the centre, half a cell in, so using it as the face value
+    drops that half-cell resistance and overstates the flux by an error first
+    order in the cell width.
+
+    Writing the balance at the face,
+    ``exterior_coeff * exterior = exterior_coeff * c_b + conductance * (c_b - interior)``
+    for a transfer boundary, or the same with the outside flux matched against
+    the half cell, both give
+
+    .. math:: c_b = \\frac{a\\,C_\\infty + g\\,C_0}{a + g}
+
+    with ``a`` the exterior coefficient and ``g`` the half-cell conductance
+    ``D / (dz / 2)``. The flux that follows is the two resistances in series,
+    ``(C_inf - C_0) / (1/a + 1/g)``.
+
+    Parameters
+    ----------
+    interior : jnp.ndarray
+        Concentration at the adjacent cell centre, shape ``(n_species,)``.
+    exterior : jnp.ndarray
+        Concentration outside the boundary, shape ``(n_species,)``.
+    exterior_coeff : jnp.ndarray
+        What the outside contributes per unit of its own concentration: a
+        mass-transfer coefficient across a boundary layer, or a velocity for a
+        total-flux inlet. Shape ``(n_species,)`` or a scalar.
+    conductance : jnp.ndarray
+        Conductance of the half cell behind the face, ``D / (dz / 2)``. Shape
+        ``(n_species,)`` or a scalar.
+
+    Returns
+    -------
+    jnp.ndarray
+        The face concentration, shape ``(n_species,)``. Where neither side
+        conducts (a species that neither crosses the boundary nor diffuses)
+        the face takes the interior value, so the face carries no flux.
+    """
+    total = exterior_coeff + conductance
+    # A species with no transport on either side leaves 0/0; it takes the
+    # interior value, which makes its flux exactly zero. The denominator is
+    # replaced before the divide as well so no NaN reaches a gradient.
+    carries = total != 0
+    safe = jnp.where(carries, total, 1.0)
+    value = (exterior_coeff * exterior + conductance * interior) / safe
+    return jnp.where(carries, value, interior)
+
+
 def upwind_flux(cells, velocity, left, right):
     """First-order upwind advective flux at every face.
 

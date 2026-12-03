@@ -105,8 +105,8 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         Number of biofilm layers resolved between the bulk and the carrier wall
         (default 16).
 
-        The layer discretization is **first order**, so halving the layer
-        thickness halves the error in the substrate flux, and the error at a
+        The layer discretization is **second order**, so halving the layer
+        thickness quarters the error in the substrate flux, and the error at a
         given layer count is set by how far the rate-limiting substrate
         penetrates rather than by ``L_f`` alone. The scale that matters is the
         penetration depth ``delta = sqrt(D_eff * K_s / (k * X_f))`` (``k`` the
@@ -116,9 +116,9 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         ==============  =====  =====  ======  ======
         ``L_f/delta``   n=4    n=8    n=16    n=32
         ==============  =====  =====  ======  ======
-        1 (penetrated)  1.4%   0.7%   0.4%    0.2%
-        2               6.9%   3.6%   1.8%    0.9%
-        4               25.7%  12.4%  6.0%    2.9%
+        1 (penetrated)  0.13%  0.03%  0.01%   0.00%
+        2               0.62%  0.15%  0.04%   0.01%
+        4               2.57%  0.64%  0.16%   0.04%
         ==============  =====  =====  ======  ======
 
         So a thin, fully penetrated film is accurate with very few layers, while
@@ -439,7 +439,7 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
     def layer_resolution(self, state: jnp.ndarray) -> dict[str, float]:
         """How well ``n_layers`` resolves each soluble's gradient in a solved state.
 
-        The layer discretization is first order, so its error is governed by how
+        The layer discretization is second order, so its error is governed by how
         much of a soluble's profile falls across a single layer. This reports,
         per soluble species, the largest fractional drop over one layer step,
         measured from the bulk inward:

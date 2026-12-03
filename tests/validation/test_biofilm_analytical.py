@@ -17,9 +17,9 @@ published table to round-trip.
 The tests pin three things:
 
 1. The converged flux matches the closed form.
-2. Convergence in ``n_layers`` is **first order**, so halving the layer
-   thickness halves the error. That is a property of the scheme worth pinning:
-   it sets how many layers a given biofilm needs.
+2. Convergence in ``n_layers`` is **second order**, so halving the layer
+   thickness quarters the error. That is a property of the scheme worth
+   pinning: it sets how many layers a given biofilm needs.
 3. The accuracy at a given ``n_layers`` is governed by the penetration ratio
    ``L_f/delta``, where ``delta = sqrt(D*Ks/(k*Xf))``. A fully penetrated film
    is accurate with very few layers; a deeply penetration-limited one is not.
@@ -99,33 +99,36 @@ def _flux(model, thickness, n_layers):
 def test_deep_biofilm_flux_matches_the_closed_form(model):
     """The converged flux reproduces the analytical deep-biofilm solution.
 
-    The scheme is first order, so neither grid is converged on its own; the
+    The scheme is second order, so neither grid is converged on its own; the
     Richardson extrapolation of the two is what the scheme converges to, and
     that is what must equal the exact flux.
     """
     thickness = 20.0 * DELTA  # unambiguously deep: substrate never reaches the wall
     coarse = _flux(model, thickness, 64)
     fine = _flux(model, thickness, 128)
-    extrapolated = 2.0 * fine - coarse  # first-order Richardson
+    extrapolated = (4.0 * fine - coarse) / 3.0  # second-order Richardson
 
     exact = _exact_flux()
-    assert extrapolated == pytest.approx(exact, rel=2e-3)
-    # Both grids must also bracket sensibly: the scheme over-predicts the flux
-    # on a coarse grid (the surface cell resolves the steep gradient poorly).
-    assert exact < fine < coarse
+    assert extrapolated == pytest.approx(exact, rel=1e-4)
+    # Both grids must also bracket sensibly: the scheme reaches the exact flux
+    # from below, each refinement resolving more of the surface gradient.
+    assert coarse < fine < exact
 
 
-def test_layer_convergence_is_first_order(model):
-    """Halving the layer thickness halves the flux error.
+def test_layer_convergence_is_second_order(model):
+    """Halving the layer thickness quarters the flux error.
 
     Pins the convergence order, which is what turns "how thick is the biofilm"
-    into "how many layers do I need".
+    into "how many layers do I need". The order is second because the surface
+    boundary condition is applied at the face; applying it at the first cell's
+    centre instead leaves the boundary half a cell inside the film, which costs
+    an order and is what this pins against.
     """
     thickness = 20.0 * DELTA
     exact = _exact_flux()
     errors = [abs(_flux(model, thickness, n) / exact - 1.0) for n in (16, 32, 64, 128)]
     ratios = [b / a for a, b in zip(errors, errors[1:])]
-    assert all(0.4 < r < 0.6 for r in ratios), f"not first order: {errors} -> {ratios}"
+    assert all(0.2 < r < 0.3 for r in ratios), f"not second order: {errors} -> {ratios}"
 
 
 @pytest.mark.parametrize(
