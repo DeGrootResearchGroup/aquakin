@@ -41,12 +41,6 @@ from aquakin_ui.worker import AquakinWorker
 UNDO_DEPTH = 50  # edits of the flowsheet Undo can take back
 
 
-def _needs_python(kind: dict) -> bool:
-    """Whether a kind has a required setting the form cannot edit (an SBR's
-    phases and settling model)."""
-    return any(s["required"] and s["type"] == "unsupported" for s in kind["settings"])
-
-
 class Editor:
     """The editor on one trame server.
 
@@ -466,10 +460,10 @@ class Editor:
                         "summary": k["summary"]
                         + (
                             " Some of its settings can only be set from Python."
-                            if _needs_python(k)
+                            if forms.needs_python(k)
                             else ""
                         ),
-                        "python": _needs_python(k),
+                        "python": forms.needs_python(k),
                         "icon": SVG[ICONS.get(k["kind"], "cstr")],
                         "colour": COLOURS.get(cat, "#57606a"),
                     }
