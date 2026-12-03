@@ -11,6 +11,7 @@ import jax.numpy as jnp
 from aquakin.core.gases import ModelGases
 from aquakin.core.hints import did_you_mean
 from aquakin.core.nodes import ASTNode, RateCallable
+from aquakin.core.provenance import Source
 from aquakin.core.temperature import arrhenius_factor
 from aquakin.core.tolerance import default_atol
 
@@ -196,6 +197,9 @@ class CompiledModel:
     # __post_init__; ``None`` falls back to the scalar path (an unsupported AST
     # node type, or a model with no reactions).
     _rate_kernel: Any | None = field(default=None, init=False, repr=False)
+
+    # Where the model was loaded from, set by the loaders (see Source).
+    _aquakin_source: Source | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         grouped: dict[str, tuple[list, list, list, list, list]] = {}

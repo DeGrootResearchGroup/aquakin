@@ -64,14 +64,11 @@ RECORDED: dict[str, int] = {
     "aquakin/plant/catalog.py": 5,
     "aquakin/plant/cstr.py": 3,
     "aquakin/plant/ifas.py": 2,
-    "aquakin/plant/influent.py": 1,
     "aquakin/plant/kinetic.py": 1,
     "aquakin/plant/plant.py": 30,
     "aquakin/plant/recycle.py": 1,
-    "aquakin/plant/spec.py": 10,
-    "aquakin/schema/loader.py": 2,
+    "aquakin/plant/spec.py": 2,
     "aquakin/schema/model_spec.py": 1,
-    "aquakin/utils/composition.py": 1,
     "aquakin/utils/units.py": 1,
 }
 
