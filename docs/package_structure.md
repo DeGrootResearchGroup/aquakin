@@ -194,7 +194,18 @@ aquakin/
 │   │   ├── control.py               # PIController, ExpressionController (signal producers)
 │   │   ├── control_law.py           # control laws as expressions, compiled to JAX
 │   │   ├── signal_bus.py            # signal checks and the cascade order of producers
-│   │   └── steady.py                # re-exports integrate/steady.py's PTC kernels
+│   │   ├── steady.py                # re-exports integrate/steady.py's PTC kernels
+│   │   └── saved/                   # folders of saved results (a study's results/,
+│   │       │                        #   PlantSolution.save): one writer, one reader
+│   │       ├── common.py            # the file names, ResultsError
+│   │       ├── index.py             # index.yaml: each table's columns, rows,
+│   │       │                        #   time range and units
+│   │       ├── statistics.py        # statistics.yaml: each series' statistics,
+│   │       │                        #   a stream's flow-weighted means and loads
+│   │       ├── saving.py            # each unit's state over time, the influents and outlets
+│   │       ├── writer.py            # write_solution: a solution in time as saved results
+│   │       ├── reader.py            # read_slice: a slice of one table, or its statistics
+│   │       └── folder.py            # PlantSolution.save, load_results → SavedResults
 │   │
 │   ├── transport/
 │   │   └── openfoam/
@@ -254,13 +265,8 @@ aquakin/
 │       ├── analysis.py              # what both targets share: fit settings, data
 │       │                            #   reading, the Fisher and profile writers
 │       ├── project.py               # a project's aquakin.yaml: the CSV style of its results
-│       ├── index.py                 # results/index.yaml: each table's columns, rows,
-│       │                            #   time range and units (written by a run)
-│       ├── statistics.py            # results/statistics.yaml: each series' statistics,
-│       │                            #   a stream's flow-weighted means and loads
-│       ├── query.py                 # read_results: a slice of one table, or its statistics
-│       ├── saving.py                # what a simulation saves beyond its named streams: each
-│       │                            #   unit's state over time, the influents and outlets
+│       ├── query.py                 # read_results: a study's table (its data, a rebuilt
+│       │                            #   stream) through plant/saved/reader.py
 │       ├── size.py                  # estimate_results: a run's rows, columns and bytes
 │       └── form.py                  # setting a study up and reading its results
 │

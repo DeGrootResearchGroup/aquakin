@@ -105,6 +105,8 @@ from aquakin.plant.plant import (
     SteadyStateResult,
 )
 from aquakin.plant.primary_clarifier import PrimaryClarifier
+from aquakin.plant.saved.common import ResultsError
+from aquakin.plant.saved.folder import SavedResults, load_results
 from aquakin.plant.schedule import PiecewiseConstantSchedule
 from aquakin.plant.sbr import SBRPhase, SBRUnit, StorageReport, storage_report
 from aquakin.plant.separators import IdealThickener
@@ -234,8 +236,10 @@ __all__ = [
     "PrimaryClarifier",
     "RatioSplitter",
     "Reagent",
+    "ResultsError",
     "SBRPhase",
     "SBRUnit",
+    "SavedResults",
     "SensorSet",
     "SetpointSplitter",
     "SettlingModel",
@@ -289,6 +293,7 @@ __all__ = [
     "evaluate_bsm2",
     "fractionate",
     "heating_energy",
+    "load_results",
     "load_spec_file",
     "mass_balance",
     "methane_to_co2e",

@@ -6,6 +6,8 @@ paths:
   - "tests/integration/test_study_form.py"
   - "tests/ui/test_study_form.py"
   - "aquakin/utils/result_files.py"
+  - "aquakin/plant/saved/**"
+  - "tests/integration/test_saved_results.py"
 ---
 
 # Rules — `aquakin/study/` (studies)
@@ -22,11 +24,10 @@ study samples another study's fit (`fit:`, below). The design and the owner's de
 `running.py` (the run in progress) <
 `project.py` (the project's `aquakin.yaml`) <
 `analysis.py` (what both targets share) < `reactor.py` (the reactor target) <
-`saving.py` (unit states and boundaries a simulation saves) <
-`index.py` (the results index, units by stream) < `statistics.py` (each
-series' statistics) < `study.py` (schema, run, check, freeze) < `form.py`,
-`query.py` (`read_results`), `size.py` (`estimate_results`). A lower module
-never imports a higher one; `study.py` re-exports what tests and the worker take.
+`study.py` (schema, run, check, freeze) < `form.py`, `query.py`
+(`read_results`), `size.py` (`estimate_results`). A lower module never imports
+a higher one; `study.py` re-exports what tests and the worker take. The results
+folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/`.
 
 ## Files of a study (`<project>/studies/<name>/`)
 
@@ -34,7 +35,7 @@ never imports a higher one; `study.py` re-exports what tests and the worker take
 |---|---|---|
 | `study.yaml` | the user / the editor, **never rewritten by the runner** | `study:` inputs, validated strictly (`_Study`, Pydantic, `allow_inf_nan=False`) |
 | `run.yaml` | `run_study` | the run record: times, aquakin version, `spec_fingerprint`, `spec_inputs`, the study's own fingerprint (`_study_fingerprint`: settings + any file they read), outcome / error, `results: {path: sha256}` |
-| `results/` | `run_study` | result files (`aquakin/utils/result_files.py`), every value keyed by name, and `index.yaml` (`index.py`) |
+| `results/` | `run_study` | result files (`aquakin/utils/result_files.py`), every value keyed by name, `index.yaml` and `statistics.yaml` (`plant/saved/`) |
 | `results.partial/` | `run_study` | where a run writes; renamed to `results/` only on success (a killed run leaves it; the next run deletes it, copies leave it out) |
 | `running.yaml` | `run_study` (`RunLock`) | present while a run is in progress, **held under an OS lock** (`flock` / `msvcrt.locking`): when it started, its pid, its latest progress; removed at the end; one nobody holds (a killed run) is ignored |
 | `cancel` | `cancel_study` | asks the run in progress to stop at its next checkpoint; cleared when a run starts and ends |
@@ -122,7 +123,7 @@ never imports a higher one; `study.py` re-exports what tests and the worker take
   A new kind adds a runner, its required fields, a form entry, a reader, a view
   in `aquakin_ui`, and a test in `tests/integration/test_study.py`.
 
-## The results index and reading a slice (`index.py`, `query.py`)
+## Saved results: index, statistics, reading a slice (`plant/saved/`, `query.py`)
 
 - **Every run writes `results/index.yaml`** and, with series in time,
   `statistics.yaml` (`write_summaries`, hashed like the other files); an index
@@ -130,6 +131,11 @@ never imports a higher one; `study.py` re-exports what tests and the worker take
   _index_inputs(folder, study))`; new series groups extend `_index_inputs`.
   The run and `read_results(stats=True)` compute statistics through one
   `table_statistics` (°C by `in_celsius`), so the file is what a reader gets.
+- **One writer and one reader for every folder of saved results**: a study's run
+  in time and `PlantSolution.save` write through `write_solution`; `read_results`
+  and `SavedResults.read` read through `read_slice` (owner's decision: a script's
+  results are a study's). A study adds only its own (data table, rebuilt stream)
+  and turns `ResultsError` into `StudyError`.
 - **`study_results` returns nothing with a time or draw axis** (owner's
   decision): series, a fit's `fitted` and `data` (via `_index_inputs(...).observations`,
   a deleted experiment table left out) and posterior draws come from
@@ -218,24 +224,14 @@ never imports a higher one; `study.py` re-exports what tests and the worker take
   Rewrite `running.yaml` in place (the lock is on that file; replacing it
   would release it), and remove it before releasing the lock.
 - **Setting a study up** (`form.py`): `study_form()` describes every `_Study`
-  field (type, label, help, default) and each kind's fields and required ones
-  (`_REQUIRED`), and its `reactor_fields` / `reactor_required` (`_REACTOR_FIELDS`,
-  `reactor.REQUIRED`); a test pins that it covers every field but `kind` and
-  `flowsheet`, so a new setting needs an entry. The editor's dialog shows only
-  `fields`, so it refuses to edit a reactor study (saving would drop the
-  reactor), and `list_studies` gives a reactor study `flowsheet: None` and
-  `reactor: <model>`. `plant_choices(spec)` gives the
-  streams (named, then every `unit.port`), parameters and per-stream channels.
-  `create_study` / `update_study` validate exactly as a run reads (`_Study` +
-  `_check_kind`) and copy a data or initial-state file from elsewhere into the
-  study (never overwriting another file of that name); `read_study` returns the
-  settings without defaults. `simulation_study(spec)` is the editor's Simulate:
-  steady state, `plant_outlets` (else every named stream) with their
-  measurement keywords. `study_results(path)` gives a front end the file names, the
-  index, each kind's summaries and tables (`_read_<kind>` in `_READERS`) and
-  where the study stands; `by_group` splits `<stream>.<channel>` columns by the
-  study's own stream names (a stream name may hold a dot). The worker
-  answers all of them.
+  field and each kind's fields and required ones; a test pins that it covers
+  every field but `kind` and `flowsheet`, so a new setting needs an entry. The
+  editor's dialog shows only `fields`, so it refuses to edit a reactor study
+  (saving would drop the reactor). `create_study` / `update_study` validate
+  exactly as a run reads (`_Study` + `_check_kind`) and copy a data or
+  initial-state file in, never overwriting another of that name. `by_group`
+  splits `<stream>.<channel>` columns by the study's own stream names (a stream
+  name may hold a dot). The worker answers every study function.
 - **States**: `STATES` lists every state `check_study` reports (and
   `RESULT_STATES` those with results, `StudyStatus.has_results`); the worker adds
   `UNREADABLE` (`list_studies`, `aquakin/study/form.py`) for a listed study whose `study.yaml`
