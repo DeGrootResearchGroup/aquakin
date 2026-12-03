@@ -147,3 +147,33 @@ def git_commit(repo, message):
 def count_lines(text):
     """The number of lines in ``text``, ignoring blank lines at its end."""
     return len(text.rstrip().splitlines())
+
+
+def gauss_newton_through_solve_fit(simple_model, mode, param):
+    """A Gauss-Newton ``method="through_solve"`` fit of the decay plant's rate
+    constant ``param`` to noise-free ``B(t)``, in AD mode ``mode``: the plant,
+    the true parameters, the observation times, the data and the fit's
+    keyword arguments.
+
+    The data come from a concrete solve of the same plant over the fit's span
+    ``(t_obs[0], t_obs[-1])``, saved on a denser grid that holds ``t_obs``, so
+    the compiled solve the fit needs (keyed by the number of save times) is
+    first built inside the traced start-gradient Jacobian, after a concrete
+    solve has run. That cached solve once closed over an array made inside the
+    Jacobian's trace, and every residual call after the first failed with an
+    XLA argument-count mismatch."""
+    plant = single_cstr_plant(simple_model)
+    base = plant.default_parameters()
+    t_dense = jnp.linspace(1.0, 20.0, 77)
+    t_obs = t_dense[::19]
+    sol = plant.solve(t_span=(1.0, 20.0), t_eval=t_dense, params=base)
+    obs_B = np.asarray(plant.stream(sol, "tank", base).C_named("B"))[::19]
+    fit = dict(
+        target="tank",
+        observed_channels=["B"],
+        transforms={param: "positive_log"},
+        use_priors=False,
+        optimizer=aquakin.OptimizerConfig(method="gauss_newton"),
+        diff=aquakin.DifferentiationConfig(mode=mode, method="through_solve"),
+    )
+    return plant, base, t_obs, obs_B, fit
