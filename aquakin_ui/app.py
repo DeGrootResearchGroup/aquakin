@@ -289,20 +289,6 @@ class Editor:
 
     # -- the unit form ------------------------------------------------------
 
-    def refresh_selection(self) -> None:
-        uid = self.state.selected
-        if uid not in self.doc.units:
-            self.draw_form([])
-            return
-        u = self.doc.units[uid]
-        k = self.catalog.kind(u.kind)
-        self.state.sel_kind = k["label"]
-        self.state.sel_summary = k["summary"]
-        self.state.sel_icon = SVG[icon_name(u.kind, u.settings)]
-        self.state.sel_error = self.unit_errors().get(uid)
-        self.draw_form(forms.rows_for(self.doc, uid, self.model_info))
-        self.state.focus_help = ""
-
     def apply_properties(self, rows: list[dict], confirmed: bool = False) -> bool:
         """Read the form (sent whole, so no keystroke waits on the server) into the unit.
 
@@ -339,19 +325,6 @@ class Editor:
             self.say("removed " + "; ".join(dropped), error=False)
         self.publish()
         return True
-
-    def confirm_apply(self) -> None:
-        """Apply the form the user confirmed, removing the listed connections."""
-        rows, self._pending_rows = self._pending_rows, None
-        if rows is not None:
-            self.apply_properties(rows, confirmed=True)
-
-    def cancel_apply(self) -> None:
-        """Keep the unit as it was; the form shows its settings again."""
-        self._pending_rows = None
-        self.state.confirm_open = False
-        self.refresh_selection()
-        self.reset_form()
 
     # -- work off the page's thread -----------------------------------------
 
@@ -503,6 +476,9 @@ class Editor:
     draw_form = unit_form.draw_form
     reset_form = unit_form.reset_form
     reshape_form = unit_form.reshape_form
+    refresh_selection = unit_form.refresh_selection
+    confirm_apply = unit_form.confirm_apply
+    cancel_apply = unit_form.cancel_apply
     _resend_rows = unit_form.resend_rows
 
     # -- the Studies tab and dialogs (study_page.py) -----------------------

@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from aquakin_ui import forms
+from aquakin_ui.icons import SVG, icon_name
 
 if TYPE_CHECKING:
     from aquakin_ui.app import Editor
@@ -112,3 +113,33 @@ def mark_applied(self: Editor) -> None:
     with self.state:
         self.state.sel_dirty = True
     self.state.sel_dirty = False
+
+
+def refresh_selection(self: Editor) -> None:
+    uid = self.state.selected
+    if uid not in self.doc.units:
+        self.draw_form([])
+        return
+    u = self.doc.units[uid]
+    k = self.catalog.kind(u.kind)
+    self.state.sel_kind = k["label"]
+    self.state.sel_summary = k["summary"]
+    self.state.sel_icon = SVG[icon_name(u.kind, u.settings)]
+    self.state.sel_error = self.unit_errors().get(uid)
+    self.draw_form(forms.rows_for(self.doc, uid, self.model_info))
+    self.state.focus_help = ""
+
+
+def confirm_apply(self: Editor) -> None:
+    """Apply the form the user confirmed, removing the listed connections."""
+    rows, self._pending_rows = self._pending_rows, None
+    if rows is not None:
+        self.apply_properties(rows, confirmed=True)
+
+
+def cancel_apply(self: Editor) -> None:
+    """Keep the unit as it was; the form shows its settings again."""
+    self._pending_rows = None
+    self.state.confirm_open = False
+    self.refresh_selection()
+    self.reset_form()
