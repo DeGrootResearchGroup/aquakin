@@ -49,6 +49,8 @@ PAGE_CSS = """
 .ak-pal-icon svg { width: 20px; height: 20px; }
 .ak-sel-icon svg { width: 28px; height: 28px; }
 .ak-pointer { font-family: monospace; white-space: pre; overflow-x: auto; margin: 0; }
+.ak-unit-status { height: 2.6em; line-height: 1.3em; overflow: hidden; display: -webkit-box;
+  -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 """
 
 
@@ -301,6 +303,27 @@ def _apply_button(self: Editor) -> None:
     )
 
 
+def _unit_status() -> None:
+    """The lines under Apply. Their height never changes, so typing, Apply and a
+    check's answer do not move the fields below between press and release: the
+    hint is always shown, and aquakin's verdict on the unit's applied settings
+    takes two lines (a longer message is cut short there; the Checks tab and
+    the tooltip have it whole)."""
+    html.Div(
+        "Changes apply with Apply, or when you select another unit.",
+        classes="text-caption text-medium-emphasis mb-1",
+    )
+    html.Div(
+        "{{ sel_check === 'error' ? sel_error : sel_check === 'ok' "
+        "? 'aquakin builds this unit.' : 'Checking this unit…' }}",
+        title=("sel_check === 'error' ? sel_error : ''",),
+        classes=(
+            "'ak-unit-status text-caption mb-2 ' + (sel_check === 'error' ? 'text-error' "
+            ": 'text-medium-emphasis')",
+        ),
+    )
+
+
 def _unit_form(self: Editor) -> None:
     html.Div(
         "Select a unit to edit it.",
@@ -319,19 +342,7 @@ def _unit_form(self: Editor) -> None:
             raw_attrs=[f':inert="{_WAITING}"'], style=(f"{_WAITING} ? 'opacity: 0.6' : ''",)
         ):
             _apply_button(self)
-            html.Div(
-                "Selecting another unit applies these changes.",
-                v_if="sel_dirty",
-                classes="text-caption text-medium-emphasis mb-2",
-            )
-            v3.VAlert(
-                "{{ sel_error }}",
-                v_if="sel_error",
-                type="error",
-                variant="tonal",
-                density="compact",
-                classes="mb-3 text-caption",
-            )
+            _unit_status()
             with html.Div(v_for="(row, i) in sel_rows", key="row.key"):
                 common = dict(
                     label=("row.label",),

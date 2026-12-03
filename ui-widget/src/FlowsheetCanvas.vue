@@ -105,16 +105,28 @@ watch(() => props.edges, (v) => syncEdges(v || []), { immediate: true, deep: tru
 // Keep the whole flowsheet in view until the user pans or zooms: refit once
 // the nodes are measured and whenever the canvas is resized (the page lays
 // out after the first fit, so a single fit frames the wrong width).
+// A fit never enlarges past full size: framing one or two units would
+// otherwise zoom far in, and every unit dropped next would land on them.
+const FIT = { padding: 0.06, maxZoom: 1 };
 const container = ref(null);
 let autoFit = true;
 let measured = false;
-const refit = () => autoFit && measured && fitView({ padding: 0.06 });
+const refit = () => autoFit && measured && fitView(FIT);
 function onNodesInitialized() {
   measured = true;
   refit();
 }
 function onMoveStart(e) {
   if (e && e.event) autoFit = false;
+}
+// The zoom buttons move the view without a pointer event: they too end the
+// automatic framing, or the next refit undoes them. The fit button frames the
+// flowsheet again and keeps it framed.
+function stopAutoFit() {
+  autoFit = false;
+}
+function startAutoFit() {
+  autoFit = true;
 }
 watch(
   () => props.fitKey,
@@ -220,7 +232,7 @@ function onDrop(evt) {
       @edges-change="onEdgesChange"
     >
       <Background :gap="20" pattern-color="var(--ak-grid)" />
-      <Controls position="bottom-left" />
+      <Controls position="bottom-left" :fit-view-params="FIT" @zoom-in="stopAutoFit" @zoom-out="stopAutoFit" @fit-view="startAutoFit" />
       <MiniMap position="bottom-right" :width="160" :height="100" mask-color="rgba(127, 127, 127, 0.18)" pannable zoomable :node-color="(n) => (n.data && n.data.colour) || '#888'" />
     </VueFlow>
   </div>
