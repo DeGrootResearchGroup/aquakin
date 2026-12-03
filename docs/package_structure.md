@@ -46,6 +46,8 @@ aquakin/
 │   │   ├── gases.py                 # gas library (Henry, diffusivity) + the
 │   │   │                            #   gases: block -> CompiledModel.gases, read by
 │   │   │                            #   the units that own a gas phase
+│   │   ├── populations.py           # populations: block -> CompiledModel.populations
+│   │   │                            #   (biomass, stores, substrates; metadata only)
 │   │   ├── tracing.py               # is_traced: whether a value is a JAX tracer (the one
 │   │   │                            #   check code that may run under jit / grad uses)
 │   │   ├── tolerance.py             # default_atol: the per-component solver noise floor

@@ -63,6 +63,17 @@ species:
   - {name: XAC,  units: "g_COD/m3", default_concentration: 0.1,  description: "Acetoclastic methanogens", composition: {COD: 1.0, N: 0.07, C: 0.36}}
   - {name: XH2M, units: "g_COD/m3", default_concentration: 0.1,  description: "Hydrogenotrophic methanogens", composition: {COD: 1.0, N: 0.07, C: 0.36}}
 
+# The microbial populations: each one's biomass, its internal stores, the
+# species it grows on, and the oxidized nitrogen it may produce. Metadata for
+# checks and tools (tests/integration/test_population_invariants.py); the rates
+# do not read it.
+populations:
+  - {name: H, biomass: XH, substrates: [SF, SA, SPRO, XS], description: "Ordinary heterotrophic organisms"}
+  - {name: PRO, biomass: XPRO, substrates: [SPRO], description: "Propionate-oxidizing organisms"}
+  - {name: AC, biomass: XAC, substrates: [SA], description: "Acetoclastic methanogens"}
+  - {name: H2M, biomass: XH2M, substrates: [SH2], description: "Hydrogenotrophic methanogens"}
+  - {name: AUT, biomass: XAUT, substrates: [SNH4], may_produce: [SNO3], description: "Autotrophic nitrifiers (ammonium to nitrate)"}
+
 conditions:
   - {name: T,  units: "K", default: 293.15, description: "Temperature (K)."}
   - {name: pH, units: "-", default: 7.0,    description: "pH. A condition at this level; the chemistry level computes it from the state."}

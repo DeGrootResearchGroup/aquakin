@@ -11,6 +11,7 @@ import jax.numpy as jnp
 from aquakin.core.gases import ModelGases
 from aquakin.core.hints import did_you_mean
 from aquakin.core.nodes import ASTNode, RateCallable
+from aquakin.core.populations import Population
 from aquakin.core.temperature import arrhenius_factor
 from aquakin.core.tolerance import default_atol
 
@@ -135,6 +136,8 @@ class CompiledModel:
     # The dissolved gases a ``gases:`` block declares (aquakin.core.gases), read by
     # the plant units that own a gas phase; None without the block.
     gases: ModelGases | None = None
+    # The ``populations:`` block (aquakin.core.populations); metadata only.
+    populations: tuple[Population, ...] = ()
     # Optional positivity limiter on the process rates. When set, each process
     # is throttled as a whole as its most-depleted reactant approaches zero, so
     # consumption cannot drive a state negative and every reaction stays
