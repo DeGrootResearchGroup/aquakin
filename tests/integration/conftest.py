@@ -1,7 +1,8 @@
 """Shared whole-plant solves for the integration tests.
 
-A fixture here that builds and solves a full plant must also be named in
-``_SLOW_PLANT_FIXTURES`` in ``tests/conftest.py``, so every test using it is
+A fixture here that builds and solves a full plant must also be listed in
+``_SLOW_PLANT_FIXTURES`` in ``tests/conftest.py`` (as
+``tests/integration/conftest.py::<name>``), so every test using it is
 deferred to the merge-only ``slow`` job.
 """
 

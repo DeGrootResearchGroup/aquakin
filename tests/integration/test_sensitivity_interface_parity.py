@@ -40,8 +40,6 @@ def _params(method):
     return set(inspect.signature(getattr(Plant, method)).parameters)
 
 
-# The argnames must not be fixture names in conftest's ``_SLOW_PLANT_FIXTURES``
-# (``steady`` is one), or the collection hook marks these signature checks slow.
 @pytest.mark.parametrize("steady_method, dynamic_method", _TWINS)
 def test_twins_expose_same_sensitivity_inputs(steady_method, dynamic_method):
     """Each steady/dynamic twin must expose the SAME sensitivity-input parameters.
