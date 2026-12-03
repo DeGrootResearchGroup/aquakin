@@ -1,0 +1,221 @@
+"""Reading a slice of a study's results: the tables its index describes, by
+column, time window and stride, or their statistics.
+
+:func:`read_results` is how every front end reads a series (the editor's
+charts, the assistant's ``query_results``, a script), so a long run is never
+read whole to show one channel. :func:`~aquakin.study.study_results` gives
+everything else.
+"""
+
+from __future__ import annotations
+
+from functools import partial
+from pathlib import Path
+
+import numpy as np
+
+from aquakin.plant.saved.common import ResultsError
+from aquakin.plant.saved.index import DATA_TABLE, read_index, stream_units
+from aquakin.plant.saved.reader import find_table, load_file, read_slice
+from aquakin.plant.saved.saving import state_positions
+from aquakin.study.common import PARAMETERS_FILE, RESULTS, STATES_DIR, STREAM_PREFIX, StudyError
+from aquakin.study.study import _flowsheet, _folder, _index_inputs, check_study, load_study
+from aquakin.utils.result_files import read_named_values, read_trajectory
+
+__all__ = ["STREAM_PREFIX", "read_results"]
+
+
+def read_results(
+    path,
+    table: str | None = None,
+    *,
+    columns=None,
+    t=None,
+    every: int | None = None,
+    stats: bool = False,
+    max_values: int | None = None,
+) -> dict:
+    """Read a study's results index, or a slice of one of its tables.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        The study folder.
+    table : str, optional
+        A table of the index (``"streams"``, ``"measured"``, ``"fitted"``,
+        ``"data"``, ``"draws"``, ...), by name or file name; or
+        ``"stream:<name>"``, a stream the run did not save, rebuilt from the
+        unit states it did (a simulation in time that saved every unit's state,
+        while the study is fresh). Without it, the index alone is returned.
+    columns : str or sequence of str, optional
+        The columns to read: names, or patterns such as ``"effluent.*"``
+        (``*`` and ``?`` as in file names). Default: every column.
+    t : (float, float), optional
+        Only the rows with a time in this window (ends included), in the
+        index's ``time_unit``. A table without a time axis refuses it.
+    every : int, optional
+        Only every ``every``-th row of those selected, the first included.
+    stats : bool, optional
+        Give each selected column's statistics instead of its values:
+        ``min``, ``max``, ``mean``, ``p05``, ``p50``, ``p95``, ``final`` and,
+        for a series in time, ``time_mean`` (the trapezoidal average over the
+        rows selected); and for each stream that carries its flow, its
+        concentrations' ``flow_weighted`` means and mean ``load``. Rows that
+        are not finite are left out of them. Over a whole table they are read
+        from ``statistics.yaml``, which the run wrote.
+    max_values : int, optional
+        Refuse a reply of more values than this (times included), saying how
+        to narrow the request. Statistics are never refused.
+
+    Returns
+    -------
+    dict
+        Without ``table``, the index (``{"kind", "time_unit", "tables",
+        "files"}``). With it: ``table``, ``layout``, ``rows`` (selected),
+        ``time_unit``, ``units`` (``{column: unit}`` where known) and either
+        ``t`` and ``columns`` (``{column: values}``, a value that is not finite
+        as ``None``) or ``stats`` (``{column: {statistic: value}}``),
+        ``t_range`` and, where a stream carries its flow, ``streams``
+        (``{stream: {"flow_weighted": {channel: value}, "load": {channel:
+        value}, "load_units": {channel: unit}}}``).
+
+    Raises
+    ------
+    StudyError
+        If the study has no results, the table is not in its index or is a
+        matrix, a stream cannot be rebuilt (see ``table``), a column matches
+        nothing, ``t`` is given for a table without times, ``every`` is below 1,
+        or the reply would exceed ``max_values``.
+
+    Examples
+    --------
+    >>> read_results("project/studies/week")  # doctest: +SKIP
+    >>> read_results("project/studies/week", "streams",
+    ...              columns="effluent.S*", t=(7, 14), stats=True)  # doctest: +SKIP
+    """
+    folder = _folder(path)
+    study = load_study(folder)
+    if not (folder / RESULTS).is_dir():
+        raise StudyError(f"study {folder.name} has no results; run it first")
+    index = read_index(folder / RESULTS, lambda: _index_inputs(folder, study))
+    if table is None:
+        return index
+    query = {"columns": columns, "t": t, "every": every, "stats": stats, "max_values": max_values}
+    out = folder / RESULTS
+    try:
+        if table.startswith(STREAM_PREFIX):
+            name, entry, (times, rebuilt) = _rebuilt_stream(folder, study, table)
+            load = partial(_columns_of, times, rebuilt)
+        else:
+            name, entry = find_table(index, table)
+            load = partial(_load, folder, study, name, entry)
+        return read_slice(
+            out, index, name, entry, load, query=query, matrix="study_results gives it whole"
+        )
+    except ResultsError as exc:
+        raise StudyError(str(exc)) from exc
+
+
+def _columns_of(times, columns: dict, names: list[str]):
+    """``(times, {name: values})`` of the columns ``names`` of a table in memory."""
+    return times, {n: columns[n] for n in names}
+
+
+def _rebuilt_stream(folder: Path, study, table: str):
+    """``(name, entry, (times, columns))`` of a stream a run did not save,
+    rebuilt from the states it did (owner's decision): the plant the study ran,
+    its parameters, each unit's state at every saved time, and the plant's own
+    stream reconstruction, which the run used for the streams it saved.
+
+    Raises
+    ------
+    StudyError
+        Unless the study is a simulation in time that saved every unit's state
+        and is fresh (a frozen study runs its snapshot, so it stays fresh).
+    """
+    import jax.numpy as jnp
+
+    from aquakin.plant import Plant
+    from aquakin.plant.results import PlantSolution
+
+    stream = table[len(STREAM_PREFIX) :]
+    if study.kind != "simulate" or study.time is None:
+        raise StudyError(
+            f"{table}: a stream is rebuilt from every unit's state over time, which only "
+            f"a simulation in time saves"
+        )
+    status = check_study(folder)
+    if status.state != "fresh":
+        why = "; ".join(status.reasons) or status.state
+        raise StudyError(
+            f"{table}: study {folder.name} is {status.state} ({why}), so its plant is no "
+            f"longer the one that ran; run it again to rebuild its streams"
+        )
+    flowsheet = _flowsheet(folder, study)
+    plant = Plant.from_spec(flowsheet)
+    out = folder / RESULTS
+    params = plant.parameter_values(read_named_values(out / PARAMETERS_FILE))
+    times, states = _saved_states(plant, out, table)
+    solution = PlantSolution(
+        t=jnp.asarray(times),
+        state=jnp.asarray(states),
+        plant=plant,
+        _requested_time_unit=study.time.time_unit,
+    )
+    series = plant.stream(solution, stream, params)
+    columns = {f"{stream}.Q": np.asarray(series.Q, dtype=float)}
+    if series.T is not None:
+        columns[f"{stream}.T"] = np.asarray(series.T, dtype=float)
+    C = np.asarray(series.C, dtype=float)
+    for i, species in enumerate(series.model.species):
+        columns[f"{stream}.{species}"] = C[:, i]
+    channels = [c[len(stream) + 1 :] for c in columns]
+    units = stream_units(flowsheet, [stream])[0].get(stream, {})
+    entry = {
+        "layout": "trajectory",
+        "columns": list(columns),
+        "groups": {stream: channels},
+        "units": {stream: {c: units[c] for c in channels if c in units}},
+    }
+    return table, entry, (np.asarray(times, dtype=float), columns)
+
+
+def _saved_states(plant, out: Path, table: str) -> tuple[np.ndarray, np.ndarray]:
+    """The saved times and the plant's whole state at each, from
+    ``states/<unit>.csv`` (one file per unit with a state).
+
+    Raises
+    ------
+    StudyError
+        If a unit's state was not saved.
+    """
+    positions = state_positions(plant)
+    missing = [u for u in positions if not (out / STATES_DIR / f"{u}.csv").is_file()]
+    if missing:
+        raise StudyError(
+            f"{table}: a stream is rebuilt from every unit's state, and this run did not "
+            f"save {missing}'s; run it with states: all"
+        )
+    tables = {u: read_trajectory(out / STATES_DIR / f"{u}.csv") for u in positions}
+    times = next(iter(tables.values()))[0] if tables else np.zeros(0)
+    states = np.tile(np.asarray(plant.initial_state(), dtype=float), (times.size, 1))
+    for unit, entries in positions.items():
+        columns = tables[unit][1]
+        for name, i in entries.items():
+            states[:, i] = columns[f"{unit}.{name}"]
+    return times, states
+
+
+def _load(folder: Path, study, name: str, entry: dict, names: list[str]):
+    """``(times or None, {column: values})`` of the chosen columns."""
+    if name == DATA_TABLE and "file" not in entry:
+        observed = _index_inputs(folder, study).observations
+        found = observed() if observed is not None else None
+        if found is None:
+            raise StudyError(f"study {folder.name} no longer has its data table")
+        times, columns = found
+        # A table deleted since the run leaves its experiment's columns out:
+        # the data that is left still shows beside the fit.
+        kept = {n: np.asarray(columns[n]) for n in names if n in columns}
+        return np.asarray(times, dtype=float), kept
+    return load_file(folder / RESULTS, entry, names)

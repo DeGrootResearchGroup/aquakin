@@ -23,14 +23,16 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.time_expr import compile_time_expression
+from aquakin.core.tracing import is_traced
 from aquakin.plant.streams import Stream, make_scalars
+from aquakin.utils.result_files import standard_row
 from aquakin.utils.units import (
     CELSIUS_SPELLINGS,
     check_time_unit,
@@ -110,6 +112,90 @@ def _declared_for(model: CompiledModel, units: dict) -> dict:
     return {k: v for k, v in units.items() if k in keep}
 
 
+def _check_declared_units(units: dict, model: CompiledModel) -> None:
+    """Refuse an influent's ``units`` that name something other than ``t``,
+    ``Q``, ``T`` or a species of ``model``, give a non-string, or cannot be
+    read (and so could not be converted).
+
+    Shared by :class:`InfluentSeries` and :class:`InfluentExpression`, which
+    read ``units`` the same way.
+
+    Raises
+    ------
+    ValueError
+        Naming the offending entries.
+    """
+    allowed = {"t", "Q", "T", *model.species}
+    unknown = sorted(k for k in units if k not in allowed)
+    if unknown:
+        raise ValueError(
+            f"units declares {unknown}, which are not 't', 'Q', 'T' or a "
+            f"species of model '{model.name}'."
+        )
+    bad = sorted(k for k, v in units.items() if not isinstance(v, str))
+    if bad:
+        raise ValueError(f"units values must be strings; got non-strings for {bad}.")
+    # A Celsius temperature is recognized by name (``C`` alone parses as the
+    # carbon currency).
+    unreadable = sorted(
+        k
+        for k, v in units.items()
+        if parse_units(v) is None and not (k == "T" and v.strip().lower() in CELSIUS_SPELLINGS)
+    )
+    if unreadable:
+        raise ValueError(
+            f"units declares {unreadable} in units that cannot be read: "
+            + ", ".join(f"{k}={units[k]!r}" for k in unreadable)
+            + ". Use e.g. 'd', 'm3/d', 'K', 'g_N/m3' or 'mg/L'."
+        )
+
+
+def _declared_factor(units: dict, key: str, target: str, model: CompiledModel) -> float | None:
+    """Factor from the unit ``units`` declares for ``key`` to ``target``.
+
+    ``None`` when ``key`` declares nothing, or when the factor is unknown (a
+    ``target`` that cannot be read).
+
+    Raises
+    ------
+    ValueError
+        When the declared unit measures another quantity than ``target``.
+    """
+    unit = units.get(key)
+    if unit is None:
+        return None
+    try:
+        return conversion_factor(unit, target)
+    except ValueError as exc:
+        raise ValueError(
+            f"units declares '{key}' in '{unit}', which cannot be converted to "
+            f"'{target}' as model '{model.name}' requires: {exc}"
+        ) from None
+
+
+def _refuse_clockless_units(units: dict, keys, model: CompiledModel) -> None:
+    """Refuse a declared time or flow unit an expression has no clock for.
+
+    An :class:`InfluentExpression` on a model whose rate constants fix no time
+    unit, given no ``time_unit`` of its own, has nothing to convert a declared
+    ``Q`` to, and keeps no record a later conversion could read (unlike
+    :class:`InfluentSeries`, whose ``units`` :meth:`InfluentSeries.in_time_unit`
+    converts from), so the unit would be silently ignored.
+
+    Raises
+    ------
+    ValueError
+        Naming the declared entries.
+    """
+    declared = [k for k in keys if k in units]
+    if declared:
+        raise ValueError(
+            f"units declares {declared}, but model '{model.name}' has no time unit "
+            "to convert them to (its rate constants do not fix one). Give the "
+            "values in the model's own time unit and drop them from units."
+        )
+
+
 @dataclass
 class InfluentSeries:
     """A time-series of influent data.
@@ -165,35 +251,13 @@ class InfluentSeries:
         if self.T is not None and self.T.shape != self.t.shape:
             raise ValueError(f"T shape {self.T.shape} does not match t shape {self.t.shape}")
         if self.units is not None:
-            allowed = {"t", "Q", "T", *self.model.species}
-            unknown = sorted(k for k in self.units if k not in allowed)
-            if unknown:
-                raise ValueError(
-                    f"units declares {unknown}, which are not 't', 'Q', 'T' or a "
-                    f"species of model '{self.model.name}'."
-                )
-            bad = sorted(k for k, v in self.units.items() if not isinstance(v, str))
-            if bad:
-                raise ValueError(f"units values must be strings; got non-strings for {bad}.")
-            # A declared unit must be readable, or it could not be converted. A
-            # Celsius temperature is recognized by name (``C`` alone parses as
-            # the carbon currency).
-            unreadable = sorted(
-                k
-                for k, v in self.units.items()
-                if parse_units(v) is None
-                and not (k == "T" and v.strip().lower() in CELSIUS_SPELLINGS)
-            )
-            if unreadable:
-                raise ValueError(
-                    f"units declares {unreadable} in units that cannot be read: "
-                    + ", ".join(f"{k}={self.units[k]!r}" for k in unreadable)
-                    + ". Use e.g. 'd', 'm3/d', 'K', 'g_N/m3' or 'mg/L'."
-                )
-            self._convert_to_model_units()
+            _check_declared_units(self.units, self.model)
+            self._convert_to_model_units(self.units)
 
-    def _convert_to_model_units(self) -> None:
+    def _convert_to_model_units(self, declared: dict[str, str]) -> None:
         """Convert the declared data to the units the plant works in.
+
+        ``declared`` is ``self.units``, the units the data are given in.
 
         ``t`` goes to the model's time unit, ``Q`` to m3 per that unit, ``T`` to
         Kelvin, and each species to the unit the model declares for it. Only
@@ -203,9 +267,10 @@ class InfluentSeries:
         mass. Where the model's own unit is unknown (a blank or unreadable
         species unit, or no inferable time unit) there is nothing to convert to,
         and that entry is kept as declared. ``units`` then records the units the
-        data are in. A factor of exactly 1 leaves the data untouched.
+        data are in, which :meth:`in_time_unit` converts from. A factor of
+        exactly 1 leaves the data untouched.
         """
-        units = dict(self.units)
+        units = dict(declared)
         time_unit = self.model.time_unit
         if time_unit is not None:
             for key, target in (("t", time_unit), ("Q", f"m3/{time_unit}")):
@@ -234,16 +299,7 @@ class InfluentSeries:
         """Factor from the declared unit of ``key`` to ``target``, recording
         ``target`` in ``units``; ``None`` when nothing is declared or ``target``
         is unknown."""
-        unit = units.get(key)
-        if unit is None:
-            return None
-        try:
-            factor = conversion_factor(unit, target)
-        except ValueError as exc:
-            raise ValueError(
-                f"units declares '{key}' in '{unit}', which cannot be converted to "
-                f"'{target}' as model '{self.model.name}' requires: {exc}"
-            ) from None
+        factor = _declared_factor(units, key, target, self.model)
         if factor is not None:
             units[key] = target
         return factor
@@ -398,8 +454,9 @@ def read_influent_csv(
         Fractionation parameters for the aggregate columns (defaults to the SUMO
         Sumo1 raw-influent values).
     delimiter : str, optional
-        Field delimiter. Defaults to auto-sniffing (whitespace and comma both
-        work).
+        Field delimiter. Defaults to auto-sniffing: whitespace, commas, or
+        semicolons with a decimal comma (``0,5;18446``, as a spreadsheet saves
+        a CSV where the decimal mark is a comma) all work.
     units : dict[str, str], optional
         The units the file's data are in, keyed by ``"t"``, ``"Q"``, ``"T"`` or a
         species name. The data are converted to the model's units on
@@ -461,8 +518,10 @@ def read_influent_table(path: str | Path, model: CompiledModel) -> InfluentSerie
 
     The file has a header row naming its columns: ``t`` (time, in the model's
     time unit), ``Q`` (flow), optionally ``T`` (temperature, K), and any of the
-    model's species; species not given are zero. The series records the file it
-    was read from, so a flowsheet spec can refer to it.
+    model's species; species not given are zero. Fields are separated by
+    commas (or whitespace), or by semicolons with a decimal comma, as a
+    spreadsheet saves a CSV where the decimal mark is a comma. The series
+    records the file it was read from, so a flowsheet spec can refer to it.
 
     Parameters
     ----------
@@ -535,13 +594,13 @@ def _influent_from_text(
 
     rows = []
     for raw_line in text.splitlines():
-        line = raw_line.strip()
+        line, row_delimiter = _comma_decimal_as_standard(raw_line.strip(), delimiter)
         if not line or line.startswith("#"):
             continue
         # Skip a leading column-name header (only checked before any data row).
         if not rows and _looks_like_header(line):
             continue
-        tokens = _tokenize(line, delimiter, expected_n=len(column_order))
+        tokens = _tokenize(line, row_delimiter, expected_n=len(column_order))
         if len(tokens) != len(column_order):
             raise ValueError(
                 f"Influent row '{raw_line}' has {len(tokens)} fields but "
@@ -585,6 +644,16 @@ def _influent_from_text(
     return InfluentSeries(t=t, Q=Q, C=C, model=model, T=T)
 
 
+def _comma_decimal_as_standard(line: str, delimiter: str | None) -> tuple[str, str | None]:
+    """A row with ``;`` between fields (sniffed, or the ``delimiter`` given) read
+    as a spreadsheet writes it where the decimal mark is a comma
+    (``"0,5;18446"``), as the standard row ``"0.5,18446"`` and its delimiter
+    ``","``; any other row and delimiter as they are."""
+    if delimiter == ";" or (delimiter is None and ";" in line):
+        return standard_row(line), ","
+    return line, delimiter
+
+
 def _tokenize(line: str, delimiter: str | None, expected_n: int | None = None) -> list[str]:
     """Split one line into trimmed, non-empty tokens.
 
@@ -623,10 +692,11 @@ def _parse_named_table(text: str, delimiter: str | None):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        toks = _tokenize(line, delimiter)
         if header is None:
-            header = toks
+            separator = ";" if delimiter is None and ";" in line else delimiter
+            header = _tokenize(line, separator)
             continue
+        toks = _tokenize(*_comma_decimal_as_standard(line, delimiter))
         try:
             rows.append([float(tok) for tok in toks])
         except ValueError as exc:
@@ -678,7 +748,7 @@ def _influent_from_column_map(
                     f"column_map maps aggregate measurements but not '{need}', "
                     f"which the influent fractionation requires."
                 )
-        kw = dict(aggregates)
+        kw: dict[str, Any] = dict(aggregates)
         if fractions is not None:
             kw["fractions"] = fractions
         produced = fractionate(**kw)
@@ -781,6 +851,7 @@ def load_bsm2_influent(profile: str, model: CompiledModel) -> InfluentSeries:
         source=f"BSM2_{profile}.csv",
     )
     # The file stores temperature in degC; reactors expect Kelvin.
+    assert series.T is not None, "the BSM2 influent files carry a temperature column"
     return dataclasses.replace(
         series, T=series.T + 273.15, units=_declared_for(model, _BSM2_INFLUENT_UNITS)
     )
@@ -826,7 +897,10 @@ class InfluentExpression:
         The units the values are given in, keyed by ``"t"``, ``"Q"``, ``"T"``
         or a species name -- read exactly as :class:`InfluentSeries` reads them,
         except that the conversion is applied as the expression is evaluated
-        rather than to stored data (a string cannot be scaled in place).
+        rather than to stored data (a string cannot be scaled in place). A
+        ``Q`` unit needs a clock to convert to: on a model with no inferable
+        time unit, give ``time_unit`` (or ``units["t"]``), or it raises
+        ``ValueError``.
     time_unit : str, optional
         The clock the expressions are written on; the model's when ``None``.
         ``units["t"]`` sets it too, and wins when both are given. A value that
@@ -864,35 +938,11 @@ class InfluentExpression:
         for what in ("time_unit", "clock"):
             if getattr(self, what) is not None:
                 check_time_unit(getattr(self, what), what)
-        self._check_units()
+        if self.units:
+            _check_declared_units(self.units, self.model)
         # Read every expression now, so a typo is a load-time error naming the
         # field rather than a failure inside the first solve.
         self._compile()
-
-    def _check_units(self) -> None:
-        if not self.units:
-            return
-        allowed = {"t", "Q", "T", *self.model.species}
-        unknown = sorted(k for k in self.units if k not in allowed)
-        if unknown:
-            raise ValueError(
-                f"units declares {unknown}, which are not 't', 'Q', 'T' or a "
-                f"species of model '{self.model.name}'."
-            )
-        bad = sorted(k for k, v in self.units.items() if not isinstance(v, str))
-        if bad:
-            raise ValueError(f"units values must be strings; got non-strings for {bad}.")
-        unreadable = sorted(
-            k
-            for k, v in self.units.items()
-            if parse_units(v) is None and not (k == "T" and v.strip().lower() in CELSIUS_SPELLINGS)
-        )
-        if unreadable:
-            raise ValueError(
-                f"units declares {unreadable} in units that cannot be read: "
-                + ", ".join(f"{k}={self.units[k]!r}" for k in unreadable)
-                + ". Use e.g. 'd', 'm3/d', 'K', 'g_N/m3' or 'mg/L'."
-            )
 
     @property
     def _expression_clock(self) -> str | None:
@@ -901,17 +951,8 @@ class InfluentExpression:
 
     def _scale(self, key: str, target: str) -> float:
         """Factor from the declared unit of ``key`` to ``target`` (1 when nothing
-        is declared, or the target is unknown)."""
-        unit = (self.units or {}).get(key)
-        if unit is None or not target:
-            return 1.0
-        try:
-            factor = conversion_factor(unit, target)
-        except ValueError as exc:
-            raise ValueError(
-                f"units declares '{key}' in '{unit}', which cannot be converted to "
-                f"'{target}' as model '{self.model.name}' requires: {exc}"
-            ) from None
+        is declared, or the target cannot be read)."""
+        factor = _declared_factor(self.units or {}, key, target, self.model)
         return 1.0 if factor is None else factor
 
     def _compile(self) -> None:
@@ -938,6 +979,8 @@ class InfluentExpression:
         flow_target = "" if caller_clock is None else f"m3/{caller_clock}"
         # Q is declared per the expressions' own clock; it leaves per the
         # caller's, so the two conversions compose.
+        if not expr_clock:
+            _refuse_clockless_units(self.units or {}, ("Q",), self.model)
         q_scale = self._scale("Q", f"m3/{expr_clock}" if expr_clock else "")
         if expr_clock is not None and caller_clock is not None and flow_target:
             per_clock = conversion_factor(f"m3/{expr_clock}", flow_target)
@@ -952,6 +995,7 @@ class InfluentExpression:
             self._T_fn = read(self.T, "the temperature", t_scale, 273.15 if celsius else 0.0)
 
         self._C_fns = []
+        assert self.composition is not None, "__post_init__ makes it a dict"
         for species, value in self.composition.items():
             scale = self._scale(species, self.model.species_units.get(species, ""))
             self._C_fns.append(
@@ -1053,7 +1097,7 @@ def _varies_in_time(series: InfluentSeries) -> bool:
     """Whether the record's flow, concentrations or temperature differ between
     samples. A traced record cannot be inspected, so it counts as varying."""
     arrays = [a for a in (series.Q, series.C, series.T) if a is not None]
-    if any(isinstance(a, jax.core.Tracer) for a in arrays):
+    if any(is_traced(a) for a in arrays):
         return True
     return any(bool(np.any(np.asarray(a) != np.asarray(a)[:1])) for a in arrays)
 
@@ -1085,7 +1129,7 @@ def warn_if_outside_records(
     """
     unit = f" {time_unit}" if time_unit else ""
     for name, series in influents.items():
-        if not isinstance(series, InfluentSeries) or isinstance(series.t, jax.core.Tracer):
+        if not isinstance(series, InfluentSeries) or is_traced(series.t):
             continue
         if not _varies_in_time(series):
             continue

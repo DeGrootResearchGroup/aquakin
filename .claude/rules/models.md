@@ -16,3 +16,20 @@ When adding or editing a shipped model:
 - Run `scripts/verify_sumo_asm.py` after any hand-edit to a SUMO-derived ASM model.
 - Per the comment convention (see root `CLAUDE.md`), scientific provenance goes in
   a model YAML's `references:` block, not in code comments.
+- **The numbers each shipped model gives are recorded** in `tests/golden/<name>.json`
+  (`tests/integration/test_golden_numbers.py`). A new model needs a record
+  (`python scripts/update_golden.py <name>`); an edit that moves a recorded
+  number is the owner's decision, and the `test integrity` job waits for their
+  `numbers-changed-approved` label. Rules: `.claude/rules/tests.md`.
+- **No reaction may consume a species at zero** (`tests/integration/test_positivity_properties.py`):
+  give every consumer a switching function on what it consumes, or, where the
+  published model has none, list the `model/species` pair in `RECORDED_DRAINS`
+  with the reason; a new entry needs the owner's `test-weakening-approved`. A
+  drain the model's source does not have is a stoichiometry or rate error that
+  conservation cannot see.
+- **No model may make oxygen or consume N2** (`tests/integration/test_electron_acceptor_signs.py`,
+  over the shipped and example models): net of every reaction, at sampled
+  states. A process that returns acceptor (a storage row booked against
+  biomass) must be outweighed wherever its rate can run; where the published
+  model is not, list the pair in `RECORDED_ACCEPTOR_REVERSALS` with the reason
+  and a witness state.

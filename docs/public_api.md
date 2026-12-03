@@ -83,6 +83,7 @@ share by-name accessors: `C_named`, `C_named_many`, `final_named`, `final`,
 | Catch wiring mistakes | `WiringError`, `UnknownUnitError`, `UnknownPortError` |
 | Move water between units | `Stream`, `InfluentSeries` |
 | Read a plant result | `PlantSolution`, `PlantCheck` |
+| Save a run to a folder and read it back a slice at a time | `PlantSolution.save`; `load_results` → `SavedResults`; `ResultsError` |
 | Check a plant's units before solving | `Plant.check_units` → `PlantUnitsReport` (`PlantUnitIssue`); `UnitsError` |
 | Select a temperature model | `AlgebraicTemperature`, `HeatBalanceTemperature` (both `TemperatureModel`s) |
 | Configure aeration | `Aeration`, `AerationSystem` |
@@ -175,7 +176,9 @@ results have gone stale.
 | To… | Use |
 |---|---|
 | Create, read and change a study | `aquakin.study.create_study`, `aquakin.study.load_study`, `aquakin.study.read_study`, `aquakin.study.update_study`, `aquakin.study.copy_study` |
-| Run it and read its results | `aquakin.study.run_study`, `aquakin.study.study_results` |
+| Run it and read its results | `aquakin.study.run_study`, `aquakin.study.study_results`, `aquakin.study.read_results` |
+| Know how large a run's results will be before it runs | `aquakin.study.estimate_results` |
+| Choose the CSV style a project's results are written in | `aquakin.study.set_csv_style`, `aquakin.study.project_settings` |
 | Check whether its results are up to date | `aquakin.study.check_study` → `aquakin.study.StudyStatus` (`aquakin.study.StudyError`) |
 | Pin it to a snapshot of the flowsheet, or release it | `aquakin.study.freeze_study`, `aquakin.study.unfreeze_study` |
 | Read and write result files | `aquakin.study.read_table` / `write_table`, `read_trajectory` / `write_trajectory`, `read_matrix` / `write_matrix`, `read_named_values` / `write_named_values` (all in `aquakin.study`) |
@@ -195,6 +198,7 @@ results have gone stale.
 | To… | Use |
 |---|---|
 | Score BSM1 / BSM2 performance | `evaluate_bsm1` → `BSM1Evaluation`, `evaluate_bsm2` → `BSM2Evaluation` (`NoDigesterError`) |
+| Evaluate any plant: effluent, energy, sludge, limits | `evaluate_plant` → `PlantEvaluation` (`EvaluationSettings`, `Limit`; `aquakin.plant`: `LimitResult`, `check_limit`, `plant_roles`) |
 | Effluent quality / operating-cost indices | `effluent_quality_index`, `operational_cost_index`, `operational_cost_index_bsm2` |
 | Sludge and effluent statistics | `sludge_metrics` → `SludgeMetrics`, `effluent_averages`, `time_average` |
 | Lumped measurements from model states | `derived_COD`, `derived_BOD`, `derived_TKN`, `derived_TSS` |

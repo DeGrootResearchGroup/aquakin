@@ -682,7 +682,7 @@ is what production simulators use to snap to steady state on any topology.
 - Returns the same `SteadyStateResult` (now `method="ptc"`, with `iterations`
   and the scaled `residual`; `time`/`solution` are `None`). Eager calls get
   concrete diagnostics and, if PTC fails to converge within `max_iter`, an
-  automatic **fallback** to `run_to_steady_state` (`method="ptc->forward"`);
+  automatic **fallback** to a forward integration (`method="ptc->forward"`);
   under a `jit`/`grad` trace the diagnostics are traced values and the fallback
   is skipped (only the differentiable `state` is used there). Constant influent
   is assumed (the residual samples the influent at `influent_time`, default 0).
@@ -805,7 +805,7 @@ is what production simulators use to snap to steady state on any topology.
   **BSM2: 80 → 38 PTC iterations (run-only 39.4 → 18.9 ms, ~2.1×), same root
   (rel ≤ 7e-6)**; neutral on BSM1 (24 → 23). The small `1e-6` absolute floor
   anchors near-zero states — a *pure* `|y|` relative scale (no floor) is faster
-  still on BSM2 (~44 it) but **destabilises BSM1** (~280 it), so the `|y0|`-anchored
+  still on BSM2 (~44 it) but **destabilizes BSM1** (~280 it), so the `|y0|`-anchored
   floor is the robust choice. The win is in the **run/amortized** time (a jitted
   design sweep, calibration); the un-jitted one-shot `steady_state` wall is
   compile-bound, so its time is roughly unchanged. The change is confined to
@@ -1982,3 +1982,34 @@ Dynamic-solve performance numbers formerly in `.claude/rules/plant-solve.md`
 Compiling a stiff solve dominates its cost: measured ~1.6 s compile against
 ~0.02 s run for an ASM1 batch solve, and ~34 s against ~4 s for the full BSM2
 plant. This is why every integrator caches its compiled solve.
+
+## The steady-state floor follows each unit's scale (2026-11-29, #974)
+
+The default floor of `plant.steady_state`'s per-state scaling was
+`max(|y0_i|, 1e-6)`, an absolute number in each state's own units. It sets the
+PTC step damping `V`, the SER ramp and the convergence test at once, so a state
+that starts at exactly zero was scaled at 1e-6 beside biomass in the thousands
+and stepped almost undamped from the first iteration. On the plant-wide bio-P
+level's A2O (`examples/plantwide/a2o`), whose warm start gives the GAO groups
+biomass but no PHA, that sent PTC alone to a GAO-dominated state after 2000
+iterations (scaled residual 25.8) once the model kept maintenance running at
+zero PHA; the Jacobian of the population block there had full rank, so the
+scaling, not a singular Jacobian, was the cause. The floor is now
+`max(|y0_i|, 1e-6 * max_{j in unit(i)} |y0_j|)`, `default_atol`'s near-zero
+floor taken per unit (a plant-wide maximum would floor BSM2's kg/m3 digester at
+the activated sludge's g/m3 scale).
+
+Before → after, method / PTC iterations / scaled residual, and the largest
+relative change in the root over states above a millionth of the largest:
+
+| plant | before | after | root |
+|---|---|---|---|
+| BSM1 | PTC / 34 / 8.9e-8 | PTC / 34 / 8.9e-8 | identical |
+| BSM2 (ADM1 digester) | PTC / 37 / 2.2e-10 | PTC / 31 / 8.8e-9 | 1e-7 |
+| A2O, ASM2d | PTC / 65 / 5.7e-7 | PTC / 65 / 5.7e-7 | 9e-10 |
+| A2O, plant-wide bio-P | PTC / 150 / 5.6e-10 | PTC / 37 / 8.6e-10 | 1e-12 |
+| headspace digester (plant-wide core) | PTC / 36 / 1.0e-10 | PTC / 38 / 1.1e-12 | 7e-11 |
+
+With the maintenance-at-zero-PHA model the A2O went from a forward fallback
+stalled at 2.2e-4 to PTC in 38 iterations. Regression:
+`test_steady_state.py::test_steady_state_default_floor_is_per_unit`.

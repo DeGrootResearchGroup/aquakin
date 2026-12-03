@@ -109,6 +109,28 @@ def test_a_number_is_a_constant_not_an_expression():
         assert value(given, 12345.0) == 2000.0
 
 
+@pytest.mark.parametrize(
+    ("text", "t", "expected"),
+    [
+        ("1 / t", 0.0, math.inf),  # a Python float for t
+        ("1 / t", 0, math.inf),  # an int
+        ("1 / 0", 5.0, math.inf),  # constants alone
+        ("(0 - 1) ** 0.5", 5.0, math.nan),  # not Python's complex result
+        ("t / 2", 3, 1.5),  # an int t still divides as a float
+    ],
+)
+def test_the_arithmetic_is_jaxs_whatever_t_is(text, t, expected):
+    """Every leaf is a float array, so the operators run as JAX arithmetic even
+    when ``t`` is a Python number and when a sub-expression has no ``t`` at
+    all: a division by zero gives ``inf``, as it does inside a solve, rather
+    than raising ``ZeroDivisionError``."""
+    got = float(compile_time_expression(text)(t))
+    if math.isnan(expected):
+        assert math.isnan(got)
+    else:
+        assert got == expected
+
+
 def test_the_time_scale_puts_an_expression_on_the_callers_clock():
     """An expression written in days, read by a plant running on hours: six
     hours in is a quarter of the way through the day's cycle."""
@@ -184,3 +206,47 @@ def test_a_syntax_error_is_a_value_error():
     assert issubclass(TimeExpressionError, ValueError)
     with pytest.raises(ValueError, match="empty"):
         compile_time_expression("")
+
+
+def test_every_value_is_a_float_array_even_from_integers():
+    """Every leaf returns a float array, so integer literals and an integer
+    clock still give float arithmetic (``1/0`` is ``inf``, not an exception)."""
+    for value, t, expected in [("2*3", 0.0, 6.0), ("t*3", 2, 6.0), ("t", 2, 2.0)]:
+        out = compile_time_expression(value)(t)
+        assert out.dtype == jnp.float64
+        assert float(out) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "t", "expected"),
+    [
+        ("max(t, 1, 2)", 5.0, 5.0),  # the clock in the first, folded-left argument
+        ("max(0, 1, t)", 5.0, 5.0),  # ... and in the last
+        ("min(t, 9, 8)", 1.0, 1.0),
+    ],
+)
+def test_an_associative_call_folds_every_argument(value, t, expected):
+    assert float(compile_time_expression(value)(t)) == expected
+
+
+def test_a_time_scale_converts_the_clock():
+    """``time_scale`` is the factor from the caller's clock to the expression's."""
+    assert float(compile_time_expression("t", time_scale=2.0)(3.0)) == 6.0
+    assert float(compile_time_expression("t", time_scale=1.0)(3.0)) == 3.0
+
+
+def test_an_unknown_name_lists_what_can_be_read():
+    builtins = ", ".join(sorted(FUNCTIONS))
+    with pytest.raises(
+        TimeExpressionError,
+        match=re.escape(
+            "value: 'tt' at position 0 is not a value an expression of time can read. "
+            f"Use 't', {', '.join(sorted(CONSTANTS))}, or one of {builtins}. Did you mean: t?"
+        ),
+    ):
+        compile_time_expression("tt + 1")
+    with pytest.raises(
+        TimeExpressionError,
+        match=re.escape(f"value: 'foo' at position 0 is not a function an expression of time can call. Built-ins are: {builtins}."),
+    ):
+        compile_time_expression("foo(t)")

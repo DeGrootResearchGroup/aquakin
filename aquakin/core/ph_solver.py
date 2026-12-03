@@ -67,9 +67,11 @@ The base (25 degC) dissociation constants and van't Hoff reaction enthalpies in
 from __future__ import annotations
 
 import math
+from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
+from jax.typing import ArrayLike
 
 from aquakin.core.temperature import (
     LN10 as _LN10,
@@ -628,23 +630,172 @@ def _adaptive_activity_solve(
     return h, I
 
 
+class _ChargeBalance(NamedTuple):
+    """What both pH regimes solve: the equilibrium constants, the acid/base
+    totals, the strong-ion and fixed-cation charges, and the broadcast shape of
+    the result."""
+
+    K: dict
+    totals: dict
+    strong_anion_eq: object
+    z_cation_eq: object
+    out_shape: tuple
+
+
+def _solve_ph_ideal(cb, h_init, n_iter, ionic_strength_strong, return_ionic_strength):
+    """The pH with every activity coefficient 1 (``activity_model="none"``),
+    as :func:`solve_ph` returns it."""
+    K, totals, strong_anion_eq, z_cation_eq, out_shape = cb
+
+    def residual(h):
+        return charge_balance_residual(
+            h, strong_anion_eq=strong_anion_eq, z_cation_eq=z_cation_eq, K=K, **totals
+        )
+
+    def dresidual_dh(h):
+        return charge_balance_residual_deriv(h, K=K, **totals)
+
+    # Ideal (g = 1), the hot path (ADM1/BSM2 default). The residual is an
+    # elementwise scalar root, solved by an ADAPTIVE safeguarded
+    # Newton-bisection (``_adaptive_newton_bisection``) wrapped in
+    # ``jax.lax.custom_root``. The forward solve stops at convergence (a
+    # handful of Newton steps) capped at ``n_iter`` for the bisection
+    # worst case, and the pH sensitivity is the exact implicit-function-
+    # theorem tangent -- a single scalar solve of ``df/d[H+]`` at the root --
+    # so AD (forward and reverse) is O(1) in the iteration count rather than
+    # differentiating through every step. The root is the same one the old
+    # fixed scan converged to, so every steady state is unchanged; only the
+    # cost of the solve and of its derivative drops.
+    h0 = jnp.broadcast_to(jnp.asarray(h_init, dtype=float), out_shape)
+
+    def solve_root(f, h_start):
+        return _adaptive_newton_bisection(f, dresidual_dh, h_start, n_iter, out_shape)
+
+    def tangent_solve(g, y):
+        # ``g`` is the elementwise linearisation ``z -> (df/d[H+]) z`` of
+        # ``residual`` at the root; solving ``g(z) = y`` is a scalar division
+        # by ``df/d[H+]``. This is the implicit-function-theorem inverse that
+        # custom_root composes with the autodiff of ``residual`` w.r.t. the
+        # totals / strong ions / temperature.
+        return y / g(jnp.ones_like(y))
+
+    h = jax.lax.custom_root(residual, h0, solve_root, tangent_solve)
+    pH = -jnp.log(h) / _LN10
+    if return_ionic_strength:
+        # The ionic strength does not feed back into the ideal solve, but
+        # report the real one at the root (strong ions + weak-acid
+        # speciation + water) so a downstream activity calculation sees the
+        # solution's actual ionic strength.
+        I_strong = jnp.broadcast_to(jnp.asarray(ionic_strength_strong, dtype=float), out_shape)
+        return pH, _ionic_strength_total(h, K, I_strong, totals=totals)
+    return pH
+
+
+def _activity_tangent_solve(g, y, out_shape):
+    """Solve the activity path's 2x2 implicit-function-theorem system ``J z = y``
+    elementwise, ``g`` being the linear JVP of the coupled residual at the root."""
+    # g is the elementwise linear JVP of F_act at the root: (dh, dI) ->
+    # (df1, df2). Materialise the 2x2 Jacobian by probing with unit tangents
+    # and solve ``J z = y`` explicitly per element. det != 0: df1/dh <= -1
+    # and the I-fixed-point is a contraction (df2/dI ~ -1), so the Jacobian
+    # is well-conditioned.
+    zero = jnp.zeros(out_shape)
+    one = jnp.ones(out_shape)
+    a, c = g((one, zero))  # (df1/dh, df2/dh)
+    b, d = g((zero, one))  # (df1/dI, df2/dI)
+    det = a * d - b * c
+    # At a physical root the 2x2 is well-conditioned (df1/dh <= -1 and the
+    # I-fixed-point is a contraction, df2/dI ~ -1), so ``det`` is O(1). But a
+    # degenerate input under outer differentiation -- all-zero totals with zero
+    # ionic strength -- can drive it near zero; floor its magnitude so the
+    # tangent stays finite there instead of dividing by ~0. Identity whenever
+    # ``|det|`` exceeds the tiny floor, i.e. at every real root.
+    det = jnp.where(jnp.abs(det) > 1e-300, det, 1e-300)
+    y1, y2 = y
+    z1 = (d * y1 - b * y2) / det
+    z2 = (-c * y1 + a * y2) / det
+    return (z1, z2)
+
+
+def _solve_ph_activity(
+    cb, T_kelvin, h_init, n_iter, activity_model, ionic_strength_strong, return_ionic_strength
+):
+    """The activity-corrected pH, ``-log10(a_H)``, as :func:`solve_ph` returns it.
+
+    Activity-corrected path (opt-in, not on the ADM1/BSM2 hot path). The
+    conditional constants depend on the ionic strength, which depends on the
+    speciation, which depends on [H+] -- a coupled (h, I) fixed point:
+      f1(h, I) = charge_balance_residual(h, Kc(I)) = 0      (electroneutrality)
+      f2(h, I) = ionic_strength_total(h, Kc(I)) - I = 0     (self-consistent I)
+    It is solved by an outer fixed-point loop over I around the ideal path's
+    bracketed pH solve (``_adaptive_activity_solve``), wrapped in
+    ``jax.lax.custom_root`` over the pair (h, I). The pH / ionic-strength sensitivity is the exact
+    implicit-function-theorem tangent -- here a 2x2 linear solve of the joint
+    Jacobian at the root -- so AD is O(1) in the iteration count in both modes,
+    as on the ideal path.
+    """
+    K, totals, strong_anion_eq, z_cation_eq, out_shape = cb
+    A = debye_huckel_A(jnp.asarray(T_kelvin, dtype=float))
+    I_strong = jnp.broadcast_to(jnp.asarray(ionic_strength_strong, dtype=float), out_shape)
+    I0 = jnp.maximum(I_strong, 0.0)
+    h0 = jnp.broadcast_to(jnp.asarray(h_init, dtype=float), out_shape)
+
+    def F_act(x):
+        h, I = x
+        Kc, _g1 = _conditional_constants(K, I, A, activity_model)
+        f1 = charge_balance_residual(
+            h, strong_anion_eq=strong_anion_eq, z_cation_eq=z_cation_eq, K=Kc, **totals
+        )
+        f2 = _ionic_strength_total(h, Kc, I_strong, totals=totals) - I
+        return (f1, f2)
+
+    def solve_act(_F, x_init):
+        h_start, I_start = x_init
+        return _adaptive_activity_solve(
+            K,
+            A,
+            I_strong,
+            activity_model,
+            totals,
+            strong_anion_eq,
+            z_cation_eq,
+            h_start,
+            I_start,
+            n_iter,
+            out_shape,
+        )
+
+    def tangent_solve_act(g, y):
+        return _activity_tangent_solve(g, y, out_shape)
+
+    h, I = jax.lax.custom_root(F_act, (h0, I0), solve_act, tangent_solve_act)
+    # Report the measurable pH = -log10(a_H) = -log10(g_H [H+]).
+    _, g1 = _conditional_constants(K, I, A, activity_model)
+    pH = -jnp.log(g1 * h) / _LN10
+    if return_ionic_strength:
+        # The self-consistent solution ionic strength at the converged speciation
+        # (strong ions + weak-acid speciation + water).
+        return pH, I
+    return pH
+
+
 def solve_ph(
     *,
-    tot_carbonate=0.0,
-    tot_acetate=0.0,
-    tot_propionate=0.0,
-    tot_butyrate=0.0,
-    tot_valerate=0.0,
-    tot_ammonia=0.0,
-    tot_phosphate=0.0,
-    tot_sulfide=0.0,
-    strong_anion_eq=0.0,
-    z_cation_eq=0.0,
-    T_kelvin=T_REF_20C,
+    tot_carbonate: ArrayLike = 0.0,
+    tot_acetate: ArrayLike = 0.0,
+    tot_propionate: ArrayLike = 0.0,
+    tot_butyrate: ArrayLike = 0.0,
+    tot_valerate: ArrayLike = 0.0,
+    tot_ammonia: ArrayLike = 0.0,
+    tot_phosphate: ArrayLike = 0.0,
+    tot_sulfide: ArrayLike = 0.0,
+    strong_anion_eq: ArrayLike = 0.0,
+    z_cation_eq: ArrayLike = 0.0,
+    T_kelvin: ArrayLike = T_REF_20C,
     n_iter: int = 40,
     h_init: float = 1e-7,
     activity_model: str = "none",
-    ionic_strength_strong=0.0,
+    ionic_strength_strong: ArrayLike = 0.0,
     return_ionic_strength: bool = False,
 ):
     """Solve the charge balance for pH.
@@ -746,14 +897,6 @@ def solve_ph(
         tot_sulfide=tot_sulfide,
     )
 
-    def residual(h):
-        return charge_balance_residual(
-            h, strong_anion_eq=strong_anion_eq, z_cation_eq=z_cation_eq, K=K, **totals
-        )
-
-    def dresidual_dh(h):
-        return charge_balance_residual_deriv(h, K=K, **totals)
-
     # The Newton state ``u = ln[H+]`` broadcasts to the shape of the residual,
     # which is the broadcast of every input it depends on (the totals, the
     # strong-ion / fixed-cation charges, and -- via the temperature-corrected
@@ -766,113 +909,10 @@ def solve_ph(
         jnp.shape(T_kelvin),
         *(jnp.shape(v) for v in totals.values()),
     )
+    cb = _ChargeBalance(K, totals, strong_anion_eq, z_cation_eq, out_shape)
     # Two solver regimes, selected by the (static) activity model.
     if activity_model == "none":
-        # Ideal (g = 1), the hot path (ADM1/BSM2 default). The residual is an
-        # elementwise scalar root, solved by an ADAPTIVE safeguarded
-        # Newton-bisection (``_adaptive_newton_bisection``) wrapped in
-        # ``jax.lax.custom_root``. The forward solve stops at convergence (a
-        # handful of Newton steps) capped at ``n_iter`` for the bisection
-        # worst case, and the pH sensitivity is the exact implicit-function-
-        # theorem tangent -- a single scalar solve of ``df/d[H+]`` at the root --
-        # so AD (forward and reverse) is O(1) in the iteration count rather than
-        # differentiating through every step. The root is the same one the old
-        # fixed scan converged to, so every steady state is unchanged; only the
-        # cost of the solve and of its derivative drops.
-        h0 = jnp.broadcast_to(jnp.asarray(h_init, dtype=float), out_shape)
-
-        def solve_root(f, h_start):
-            return _adaptive_newton_bisection(f, dresidual_dh, h_start, n_iter, out_shape)
-
-        def tangent_solve(g, y):
-            # ``g`` is the elementwise linearisation ``z -> (df/d[H+]) z`` of
-            # ``residual`` at the root; solving ``g(z) = y`` is a scalar division
-            # by ``df/d[H+]``. This is the implicit-function-theorem inverse that
-            # custom_root composes with the autodiff of ``residual`` w.r.t. the
-            # totals / strong ions / temperature.
-            return y / g(jnp.ones_like(y))
-
-        h = jax.lax.custom_root(residual, h0, solve_root, tangent_solve)
-        pH = -jnp.log(h) / _LN10
-        if return_ionic_strength:
-            # The ionic strength does not feed back into the ideal solve, but
-            # report the real one at the root (strong ions + weak-acid
-            # speciation + water) so a downstream activity calculation sees the
-            # solution's actual ionic strength.
-            I_strong = jnp.broadcast_to(jnp.asarray(ionic_strength_strong, dtype=float), out_shape)
-            return pH, _ionic_strength_total(h, K, I_strong, totals=totals)
-        return pH
-
-    # Activity-corrected path (opt-in, not on the ADM1/BSM2 hot path). The
-    # conditional constants depend on the ionic strength, which depends on the
-    # speciation, which depends on [H+] -- a coupled (h, I) fixed point:
-    #   f1(h, I) = charge_balance_residual(h, Kc(I)) = 0      (electroneutrality)
-    #   f2(h, I) = ionic_strength_total(h, Kc(I)) - I = 0     (self-consistent I)
-    # It is solved by an outer fixed-point loop over I around the ideal path's
-    # bracketed pH solve (``_adaptive_activity_solve``), wrapped in
-    # ``jax.lax.custom_root`` over the pair (h, I). The pH / ionic-strength sensitivity is the exact
-    # implicit-function-theorem tangent -- here a 2x2 linear solve of the joint
-    # Jacobian at the root -- so AD is O(1) in the iteration count in both modes,
-    # as on the ideal path.
-    A = debye_huckel_A(jnp.asarray(T_kelvin, dtype=float))
-    I_strong = jnp.broadcast_to(jnp.asarray(ionic_strength_strong, dtype=float), out_shape)
-    I0 = jnp.maximum(I_strong, 0.0)
-    h0 = jnp.broadcast_to(jnp.asarray(h_init, dtype=float), out_shape)
-
-    def F_act(x):
-        h, I = x
-        Kc, _g1 = _conditional_constants(K, I, A, activity_model)
-        f1 = charge_balance_residual(
-            h, strong_anion_eq=strong_anion_eq, z_cation_eq=z_cation_eq, K=Kc, **totals
-        )
-        f2 = _ionic_strength_total(h, Kc, I_strong, totals=totals) - I
-        return (f1, f2)
-
-    def solve_act(_F, x_init):
-        h_start, I_start = x_init
-        return _adaptive_activity_solve(
-            K,
-            A,
-            I_strong,
-            activity_model,
-            totals,
-            strong_anion_eq,
-            z_cation_eq,
-            h_start,
-            I_start,
-            n_iter,
-            out_shape,
-        )
-
-    def tangent_solve_act(g, y):
-        # g is the elementwise linear JVP of F_act at the root: (dh, dI) ->
-        # (df1, df2). Materialise the 2x2 Jacobian by probing with unit tangents
-        # and solve ``J z = y`` explicitly per element. det != 0: df1/dh <= -1
-        # and the I-fixed-point is a contraction (df2/dI ~ -1), so the Jacobian
-        # is well-conditioned.
-        zero = jnp.zeros(out_shape)
-        one = jnp.ones(out_shape)
-        a, c = g((one, zero))  # (df1/dh, df2/dh)
-        b, d = g((zero, one))  # (df1/dI, df2/dI)
-        det = a * d - b * c
-        # At a physical root the 2x2 is well-conditioned (df1/dh <= -1 and the
-        # I-fixed-point is a contraction, df2/dI ~ -1), so ``det`` is O(1). But a
-        # degenerate input under outer differentiation -- all-zero totals with zero
-        # ionic strength -- can drive it near zero; floor its magnitude so the
-        # tangent stays finite there instead of dividing by ~0. Identity whenever
-        # ``|det|`` exceeds the tiny floor, i.e. at every real root.
-        det = jnp.where(jnp.abs(det) > 1e-300, det, 1e-300)
-        y1, y2 = y
-        z1 = (d * y1 - b * y2) / det
-        z2 = (-c * y1 + a * y2) / det
-        return (z1, z2)
-
-    h, I = jax.lax.custom_root(F_act, (h0, I0), solve_act, tangent_solve_act)
-    # Report the measurable pH = -log10(a_H) = -log10(g_H [H+]).
-    _, g1 = _conditional_constants(K, I, A, activity_model)
-    pH = -jnp.log(g1 * h) / _LN10
-    if return_ionic_strength:
-        # The self-consistent solution ionic strength at the converged speciation
-        # (strong ions + weak-acid speciation + water).
-        return pH, I
-    return pH
+        return _solve_ph_ideal(cb, h_init, n_iter, ionic_strength_strong, return_ionic_strength)
+    return _solve_ph_activity(
+        cb, T_kelvin, h_init, n_iter, activity_model, ionic_strength_strong, return_ionic_strength
+    )

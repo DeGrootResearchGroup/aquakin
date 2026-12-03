@@ -14,21 +14,12 @@ import numpy as np
 import pytest
 
 import aquakin
+from tests.finite_difference import central_fd
 
-# Slow module: stiff biofilm diffusion-reaction solves. Excluded from the fast
-# PR gate; runs in the merge-to-main suite (see the ``slow`` marker).
-pytestmark = pytest.mark.slow
-
-@pytest.fixture(scope="module")
-def net(simple_model):
-    """The session A -> B model (shared so compiled solves are reused)."""
-    return simple_model
-
-
-@pytest.fixture
-def cond():
-    return aquakin.SpatialConditions.uniform(T=293.15)
-
+# Each test compiles its own stiff layered solve, most in under 5 s, so most run
+# in the fast tier. The four marked ``slow`` (the merge-to-main suite) cost more,
+# and what they check is also exercised on the PR gate by
+# tests/unit/test_biofilm_fast.py.
 
 def _reactor(net, cond, **kw):
     defaults = dict(
@@ -39,18 +30,18 @@ def _reactor(net, cond, **kw):
     return aquakin.BiofilmReactor(net, cond, **defaults)
 
 
-def test_pure_diffusion_conserves_and_equilibrates(net, cond):
+def test_pure_diffusion_conserves_and_equilibrates(simple_model, uniform_conditions):
     # With the reaction switched off (k=0), diffusion alone must conserve the
     # volume-weighted total and relax every compartment to a common value.
-    r = _reactor(net, cond, diffusivity=1e-3)
-    p = net.parameter_values({"A_to_B.k": 0.0})
+    r = _reactor(simple_model, uniform_conditions, diffusivity=1e-3)
+    p = simple_model.parameter_values({"A_to_B.k": 0.0})
     n_comp = r.n_layers + 1
     # bulk full of A, biofilm empty.
-    y0 = jnp.zeros((n_comp, net.n_species))
-    y0 = y0.at[0, net.species_index["A"]].set(1.0)
+    y0 = jnp.zeros((n_comp, simple_model.n_species))
+    y0 = y0.at[0, simple_model.species_index["A"]].set(1.0)
     sol = r.solve(y0, params=p, t_span=(0.0, 2.0))
     final = np.asarray(sol.profile[-1])  # (n_comp, n_species)
-    a = final[:, net.species_index["A"]]
+    a = final[:, simple_model.species_index["A"]]
     # all compartments equal at steady state
     assert np.ptp(a) < 1e-4
     # volume-weighted A conserved: bulk weight 1/A_V, each layer weight dz
@@ -61,46 +52,46 @@ def test_pure_diffusion_conserves_and_equilibrates(net, cond):
     assert total1 == pytest.approx(total0, rel=1e-4)
 
 
-def test_boundary_diffusivity_sets_transfer_and_defaults(net, cond):
+def test_boundary_diffusivity_sets_transfer_and_defaults(simple_model, uniform_conditions):
     # The external boundary layer is liquid: its mass-transfer coefficient k_L
     # must come from the supplied (free-water) boundary diffusivity, not the
     # density-reduced in-biofilm value. Passing it equal to ``diffusivity``
     # reproduces the default (None) behaviour; a larger value speeds bulk<->film
     # exchange.
     d_film = 1e-4
-    r_default = _reactor(net, cond, diffusivity=d_film)
-    r_equal = _reactor(net, cond, diffusivity=d_film, boundary_diffusivity=d_film)
-    r_fast = _reactor(net, cond, diffusivity=d_film, boundary_diffusivity=10 * d_film)
+    r_default = _reactor(simple_model, uniform_conditions, diffusivity=d_film)
+    r_equal = _reactor(simple_model, uniform_conditions, diffusivity=d_film, boundary_diffusivity=d_film)
+    r_fast = _reactor(simple_model, uniform_conditions, diffusivity=d_film, boundary_diffusivity=10 * d_film)
     # k_L = D_bl / boundary_layer, applied to solubles only.
-    sidx = net.species_index["A"]  # A is soluble in the toy model
+    sidx = simple_model.species_index["A"]  # A is soluble in the toy model
     assert float(r_default._kL[sidx]) == pytest.approx(float(r_equal._kL[sidx]))
     assert float(r_fast._kL[sidx]) == pytest.approx(10 * float(r_default._kL[sidx]))
 
     # A faster boundary layer equilibrates the bulk with the film sooner. Bulk
     # full, film empty, reaction off: the bulk drains faster with the larger k_L.
-    p = net.parameter_values({"A_to_B.k": 0.0})
+    p = simple_model.parameter_values({"A_to_B.k": 0.0})
     n_comp = r_default.n_layers + 1
-    y0 = jnp.zeros((n_comp, net.n_species)).at[0, sidx].set(1.0)
+    y0 = jnp.zeros((n_comp, simple_model.n_species)).at[0, sidx].set(1.0)
     bulk_default = float(r_default.solve(y0, params=p, t_span=(0.0, 0.5)).C_named("A")[-1])
     bulk_fast = float(r_fast.solve(y0, params=p, t_span=(0.0, 0.5)).C_named("A")[-1])
     assert bulk_fast < bulk_default
 
 
-def test_reactive_particulate_evolves_and_conserves(net, cond):
+def test_reactive_particulate_evolves_and_conserves(simple_model, uniform_conditions):
     # A reactive particulate does not diffuse (soluble_mask False) but must still
     # react (fixed_mask False) -- the two roles are decoupled. Freezing such a
     # species (the old default) turns it into a non-depleting source/sink and
     # breaks mass balance. Here B is made a non-diffusing reactive product of
     # A -> B; with B reactive it accumulates, frozen it cannot.
-    ia, ib = net.species_index["A"], net.species_index["B"]
+    ia, ib = simple_model.species_index["A"], simple_model.species_index["B"]
     soluble = jnp.array([True, False])  # A diffuses, B does not
-    p = net.default_parameters()  # A_to_B.k > 0
+    p = simple_model.default_parameters()  # A_to_B.k > 0
     n_comp = 5
-    y0 = jnp.zeros((n_comp, net.n_species)).at[:, ia].set(1.0)
+    y0 = jnp.zeros((n_comp, simple_model.n_species)).at[:, ia].set(1.0)
 
-    reactive = _reactor(net, cond, n_layers=n_comp - 1,
+    reactive = _reactor(simple_model, uniform_conditions, n_layers=n_comp - 1,
                         soluble_mask=soluble, fixed_mask=jnp.array([False, False]))
-    frozen = _reactor(net, cond, n_layers=n_comp - 1,
+    frozen = _reactor(simple_model, uniform_conditions, n_layers=n_comp - 1,
                       soluble_mask=soluble, fixed_mask=jnp.array([False, True]))
     sr = reactive.solve(y0, params=p, t_span=(0.0, 1.0))
     sf = frozen.solve(y0, params=p, t_span=(0.0, 1.0))
@@ -116,7 +107,7 @@ def test_reactive_particulate_evolves_and_conserves(net, cond):
     assert tot1 == pytest.approx(tot0, rel=1e-5)
 
 
-def test_default_fixed_mask_warns_on_reactive_particulate(net, cond):
+def test_default_fixed_mask_warns_on_reactive_particulate(simple_model, uniform_conditions):
     # The toy model A -> B; mark B a (reactive) particulate via soluble_mask.
     # The DEFAULT fixed_mask freezes every particulate, which would silently turn
     # the reactive B into a non-depleting sink -> the reactor must warn. An
@@ -129,39 +120,39 @@ def test_default_fixed_mask_warns_on_reactive_particulate(net, cond):
     # This test therefore locks the any-nonzero choice in.
     soluble = jnp.array([True, False])  # A diffuses, B is particulate
     with pytest.warns(UserWarning, match="reactive particulate"):
-        _reactor(net, cond, soluble_mask=soluble)  # fixed_mask defaulted
+        _reactor(simple_model, uniform_conditions, soluble_mask=soluble)  # fixed_mask defaulted
     import warnings as _w
     with _w.catch_warnings():
         _w.simplefilter("error")  # any warning would raise
-        _reactor(net, cond, soluble_mask=soluble,
+        _reactor(simple_model, uniform_conditions, soluble_mask=soluble,
                  fixed_mask=jnp.array([False, False]))  # explicit -> no warning
 
 
-def test_solve_validates_c0_and_params_shape(net, cond):
+def test_solve_validates_c0_and_params_shape(simple_model, uniform_conditions):
     # The shared _coerce_y0 / _check_params helpers must reject a wrong-shaped
     # C0 or params uniformly across the solve paths.
-    r = _reactor(net, cond)
-    p = net.default_parameters()
-    bad_C0 = jnp.zeros(net.n_species + 1)
+    r = _reactor(simple_model, uniform_conditions)
+    p = simple_model.default_parameters()
+    bad_C0 = jnp.zeros(simple_model.n_species + 1)
     with pytest.raises(ValueError, match="C0 has shape"):
         r.solve(bad_C0, params=p, t_span=(0.0, 1.0))
     with pytest.raises(ValueError, match="params has shape"):
-        r.solve(jnp.zeros(net.n_species), params=jnp.zeros(net.n_params + 1), t_span=(0.0, 1.0))
+        r.solve(jnp.zeros(simple_model.n_species), params=jnp.zeros(simple_model.n_params + 1), t_span=(0.0, 1.0))
     # Both the (n,) and (n_layers+1, n) C0 shapes are accepted.
     n_comp = r.n_layers + 1
-    sol_flat = r.solve(jnp.zeros(net.n_species), params=p, t_span=(0.0, 0.5))
-    sol_prof = r.solve(jnp.zeros((n_comp, net.n_species)), params=p, t_span=(0.0, 0.5))
-    assert sol_flat.profile.shape[1:] == (n_comp, net.n_species)
-    assert sol_prof.profile.shape[1:] == (n_comp, net.n_species)
+    sol_flat = r.solve(jnp.zeros(simple_model.n_species), params=p, t_span=(0.0, 0.5))
+    sol_prof = r.solve(jnp.zeros((n_comp, simple_model.n_species)), params=p, t_span=(0.0, 0.5))
+    assert sol_flat.profile.shape[1:] == (n_comp, simple_model.n_species)
+    assert sol_prof.profile.shape[1:] == (n_comp, simple_model.n_species)
 
 
-def test_solve_validates_t_eval(net, cond):
+def test_solve_validates_t_eval(simple_model, uniform_conditions):
     # Diffrax silently returns NaN for save times outside the span; the solve
     # must reject them up front (same guarantee as BatchReactor) rather than
     # produce a silently-corrupt BiofilmSolution.
-    r = _reactor(net, cond)
+    r = _reactor(simple_model, uniform_conditions)
     C0 = jnp.array([1.0, 0.0])
-    p = net.default_parameters()
+    p = simple_model.default_parameters()
     with pytest.raises(ValueError, match="within t_span"):
         r.solve(C0, params=p, t_span=(0.0, 1.0), t_eval=jnp.array([0.0, 2.0]))
     with pytest.raises(ValueError, match="ascending"):
@@ -174,44 +165,40 @@ def test_solve_validates_t_eval(net, cond):
         )
 
 
-def test_max_steps_is_enforced(net, cond):
+@pytest.mark.slow
+def test_max_steps_is_enforced(simple_model, uniform_conditions):
     # ``max_steps`` is a construction-time attribute threaded into BOTH solve
     # paths (with and without t_eval). A budget far too small for the adaptive
     # solve makes it fail; the generous default completes finite. (This also
     # guards the no-t_eval path, where the knob was once silently dropped.)
     C0 = jnp.array([1.0, 0.0])
-    p = net.default_parameters()
+    p = simple_model.default_parameters()
     assert _reactor(
-        net, cond,
+        simple_model, uniform_conditions,
         settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(max_steps=7)),
     ).max_steps == 7
 
-    r_tight = _reactor(net, cond, settings=aquakin.SolverSettings(
+    r_tight = _reactor(simple_model, uniform_conditions, settings=aquakin.SolverSettings(
         integrator=aquakin.IntegratorConfig(max_steps=4),
     ))
-    capped = False
-    try:
-        sol = r_tight.solve(C0, params=p, t_span=(0.0, 5.0))     # no t_eval path
-        capped = not np.all(np.isfinite(np.asarray(sol.C)))
-    except Exception:
-        capped = True
-    assert capped
+    with pytest.raises(RuntimeError, match=r"hit its integrator step budget \(max_steps=4\)"):
+        r_tight.solve(C0, params=p, t_span=(0.0, 5.0))     # no t_eval path
 
     sol = _reactor(
-        net, cond,
+        simple_model, uniform_conditions,
         settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(max_steps=100_000)),
     ).solve(C0, params=p, t_span=(0.0, 5.0))
     assert np.all(np.isfinite(np.asarray(sol.C)))
 
 
-def test_attachment_detachment_conserve_particulate(net, cond):
+def test_attachment_detachment_conserve_particulate(simple_model, uniform_conditions):
     # Attachment (bulk -> surface) and detachment (layers -> bulk) are pure
     # transport: with the reaction off they must conserve the volume-weighted
     # total of the particulate they move. B is the particulate here.
-    ib = net.species_index["B"]
+    ib = simple_model.species_index["B"]
     soluble = jnp.array([True, False])      # A diffuses, B is particulate
     pmask = jnp.array([False, True])        # move/transport B
-    p = net.parameter_values({"A_to_B.k": 0.0})
+    p = simple_model.parameter_values({"A_to_B.k": 0.0})
     n_comp = 1 + 5
 
     def total_B(sol):
@@ -221,10 +208,10 @@ def test_attachment_detachment_conserve_particulate(net, cond):
 
     for kw in (dict(k_att=2.0, attach_mask=pmask),
                dict(k_det=2.0, detach_mask=pmask)):
-        r = _reactor(net, cond, n_layers=5, soluble_mask=soluble,
+        r = _reactor(simple_model, uniform_conditions, n_layers=5, soluble_mask=soluble,
                      fixed_mask=jnp.array([False, False]), **kw)
         # start with B only in the bulk (attachment) or only in the film (detach)
-        y0 = jnp.zeros((n_comp, net.n_species))
+        y0 = jnp.zeros((n_comp, simple_model.n_species))
         if "k_att" in kw:
             y0 = y0.at[0, ib].set(1.0)
         else:
@@ -242,29 +229,29 @@ def test_attachment_detachment_conserve_particulate(net, cond):
             assert float(np.asarray(sol.profile[-1, 1:, ib]).max()) < 0.95  # film drained
 
 
-def test_density_cap_throttles_growth(net, cond):
+def test_density_cap_throttles_growth(simple_model, uniform_conditions):
     # With a max-density cap, an autocatalytic A->B growth (B feeds back) cannot
     # push the capped species past the packing limit. Here cap B at rho with
     # packing 1.0 so the ceiling is rho; reaction A->B with B uncapped would run
     # to A_0; capped, B saturates at rho.
-    ib = net.species_index["B"]
+    ib = simple_model.species_index["B"]
     rho = 0.3
     maxd = jnp.array([jnp.inf, rho])        # cap B only
-    r = _reactor(net, cond, n_layers=3, max_density=maxd, packing_fraction=1.0)
+    r = _reactor(simple_model, uniform_conditions, n_layers=3, max_density=maxd, packing_fraction=1.0)
     C0 = jnp.array([1.0, 0.0])              # all A; A->B
-    sol = r.solve(C0, params=net.default_parameters(), t_span=(0.0, 50.0))
+    sol = r.solve(C0, params=simple_model.default_parameters(), t_span=(0.0, 50.0))
     b_final = np.asarray(sol.profile[-1, :, ib])
     assert np.all(b_final <= rho + 1e-6)    # never exceeds the cap
     assert np.max(b_final) > 0.5 * rho      # but does fill toward it
 
 
-def test_well_mixed_limit_matches_batch(net, cond):
+def test_well_mixed_limit_matches_batch(simple_model, uniform_conditions):
     # Started uniform with a uniform reaction, every compartment stays identical
     # and transport is zero, so the bulk must follow the batch first-order decay.
-    r = _reactor(net, cond)
-    batch = aquakin.BatchReactor(net, cond)
+    r = _reactor(simple_model, uniform_conditions)
+    batch = aquakin.BatchReactor(simple_model, uniform_conditions)
     C0 = jnp.array([1.0, 0.0])  # A, B
-    p = net.default_parameters()
+    p = simple_model.default_parameters()
     t_eval = jnp.linspace(0.0, 5.0, 11)
     bio = r.solve(C0, params=p, t_span=(0.0, 5.0), t_eval=t_eval)  # uniform IC broadcast
     bat = batch.solve(C0, params=p, t_span=(0.0, 5.0), t_eval=t_eval)
@@ -272,16 +259,16 @@ def test_well_mixed_limit_matches_batch(net, cond):
                        rtol=1e-5, atol=1e-7)
 
 
-def test_diffusion_limitation_starves_deep_layers(net, cond):
+def test_diffusion_limitation_starves_deep_layers(simple_model, uniform_conditions):
     # Bulk starts full, biofilm empty, reaction on. With fast diffusion A
     # penetrates and fills the deepest layer; with slow diffusion it is consumed
     # in the outer layers before reaching the wall, so the deepest layer stays
     # starved. This depth dependence is the whole point of resolving the biofilm.
-    p = net.default_parameters()  # slow reaction (k=0.1): bulk stays ~full
+    p = simple_model.default_parameters()  # slow reaction (k=0.1): bulk stays ~full
     n_comp = 7
-    y0 = jnp.zeros((n_comp, net.n_species)).at[0, net.species_index["A"]].set(1.0)
-    fast = _reactor(net, cond, diffusivity=1e-3)
-    slow = _reactor(net, cond, diffusivity=1e-6)
+    y0 = jnp.zeros((n_comp, simple_model.n_species)).at[0, simple_model.species_index["A"]].set(1.0)
+    fast = _reactor(simple_model, uniform_conditions, diffusivity=1e-3)
+    slow = _reactor(simple_model, uniform_conditions, diffusivity=1e-6)
     # Short time: fast diffusion (timescale L^2/D ~ 6e-4 d) fills the deepest
     # layer; slow diffusion (timescale ~0.6 d) has barely penetrated.
     deep_fast = float(fast.solve(y0, params=p, t_span=(0.0, 0.1)).profile_named("A")[-1, -1])
@@ -289,54 +276,58 @@ def test_diffusion_limitation_starves_deep_layers(net, cond):
     assert deep_fast > deep_slow + 0.3
 
 
-def test_phase_mask_confines_reaction_to_biofilm(net, cond):
+def test_phase_mask_confines_reaction_to_biofilm(simple_model, uniform_conditions):
     # With A_to_B marked biofilm-only, the bulk compartment has no reaction, so
     # the (large) bulk A pool falls only by diffusion into the (small) reacting
     # biofilm -- much slower than when the reaction also runs in the bulk. And
     # bulk B is then produced only in the layers, so it lags.
-    p = net.default_parameters()
+    p = simple_model.default_parameters()
     C0 = jnp.array([1.0, 0.0])  # uniform A everywhere
-    everywhere = _reactor(net, cond)                       # runs in every compartment
-    film_only = _reactor(net, cond, biofilm_reactions=["A_to_B"])
+    everywhere = _reactor(simple_model, uniform_conditions)                       # runs in every compartment
+    film_only = _reactor(simple_model, uniform_conditions, biofilm_reactions=["A_to_B"])
     se = everywhere.solve(C0, params=p, t_span=(0.0, 2.0))
     sf = film_only.solve(C0, params=p, t_span=(0.0, 2.0))
     assert float(sf.C_named("A")[-1]) > float(se.C_named("A")[-1]) + 1e-2
     assert float(sf.C_named("B")[-1]) < float(se.C_named("B")[-1])
 
 
-def test_unknown_biofilm_reaction_name_raises(net, cond):
+def test_unknown_biofilm_reaction_name_raises(simple_model, uniform_conditions):
     with pytest.raises(ValueError, match="Unknown biofilm reaction"):
-        _reactor(net, cond, biofilm_reactions=["not_a_reaction"])
+        _reactor(simple_model, uniform_conditions, biofilm_reactions=["not_a_reaction"])
 
 
-def test_solution_shapes_and_named_accessors(net, cond):
-    r = _reactor(net, cond)
-    p = net.default_parameters()
+def test_solution_shapes_and_named_accessors(simple_model, uniform_conditions):
+    r = _reactor(simple_model, uniform_conditions)
+    p = simple_model.default_parameters()
     t_eval = jnp.linspace(0.0, 1.0, 5)
     sol = r.solve(jnp.array([1.0, 0.0]), params=p, t_span=(0.0, 1.0), t_eval=t_eval)
-    assert sol.C.shape == (5, net.n_species)               # bulk trajectory
-    assert sol.profile.shape == (5, r.n_layers + 1, net.n_species)
+    assert sol.C.shape == (5, simple_model.n_species)               # bulk trajectory
+    assert sol.profile.shape == (5, r.n_layers + 1, simple_model.n_species)
     assert sol.depth.shape == (r.n_layers,)
     assert sol.profile_named("A").shape == (5, r.n_layers + 1)
     # bulk is compartment 0 of the profile
     assert np.allclose(np.asarray(sol.C), np.asarray(sol.profile[:, 0, :]))
 
 
-def test_grad_flows_through_layered_solve(net, cond):
-    # jax.grad must flow through the diffusion-reaction solve without NaNs.
-    r = _reactor(net, cond)
-    ki = net.param_index["A_to_B.k"]
+@pytest.mark.slow
+def test_grad_flows_through_layered_solve(simple_model, uniform_conditions):
+    # jax.grad through the diffusion-reaction solve matches a central
+    # finite difference of the same loss.
+    r = _reactor(simple_model, uniform_conditions)
+    ki = simple_model.param_index["A_to_B.k"]
     n_comp = r.n_layers + 1
-    y0 = jnp.zeros((n_comp, net.n_species)).at[0, net.species_index["A"]].set(1.0)
+    y0 = jnp.zeros((n_comp, simple_model.n_species)).at[0, simple_model.species_index["A"]].set(1.0)
 
     def final_bulk_A(k):
-        p = net.default_parameters().at[ki].set(k)
+        p = simple_model.default_parameters().at[ki].set(k)
         return r.solve(y0, params=p, t_span=(0.0, 1.0)).C_named("A")[-1]
 
     g = jax.grad(final_bulk_A)(0.1)
     assert np.isfinite(float(g))
     # more decay with larger k -> final bulk A decreases
     assert float(g) < 0.0
+    fd = central_fd(lambda k: final_bulk_A(k[0]), jnp.asarray([0.1]), 0)
+    assert float(g) == pytest.approx(fd, rel=1e-4)
 
 
 # --- steady_state() root-find ------------------------------------------------
@@ -349,14 +340,16 @@ def _fed_reactor(net, cond, **kw):
     return _reactor(net, cond, n_layers=4, feed=feed, dilution_rate=2.0, **kw)
 
 
-def test_steady_state_converges_to_a_fixed_point(net, cond):
+@pytest.mark.slow
+def test_steady_state_converges_to_a_fixed_point(simple_model, uniform_conditions):
     """steady_state finds y* with RHS(y*) = 0: a short forward solve started from
     the returned profile does not move it. The bulk sits at its feed-driven
-    value, and the gradient flows through the implicit-function-theorem adjoint."""
-    r = _fed_reactor(net, cond)
-    p = net.default_parameters()
+    value, and the gradient through the implicit-function-theorem adjoint
+    matches a central finite difference."""
+    r = _fed_reactor(simple_model, uniform_conditions)
+    p = simple_model.default_parameters()
     n_comp = r.n_layers + 1
-    C0 = jnp.full((n_comp, net.n_species), 0.5)
+    C0 = jnp.full((n_comp, simple_model.n_species), 0.5)
 
     ss = r.steady_state(C0, p, warmup=5.0, rtol=1e-9)
     prof = ss.profile[-1]
@@ -364,27 +357,37 @@ def test_steady_state_converges_to_a_fixed_point(net, cond):
     advanced = r.solve(prof, params=p, t_span=(0.0, 0.5)).profile[-1]
     assert float(jnp.max(jnp.abs(advanced - prof))) < 1e-8
     # The bulk equilibrates near the feed (dilution >> the slow decay loss).
-    assert 0.9 < float(prof[0, net.species_index["A"]]) < 1.0
+    assert 0.9 < float(prof[0, simple_model.species_index["A"]]) < 1.0
 
     # Differentiable w.r.t. a rate constant via the implicit-function-theorem
     # adjoint of the pseudo-transient steady state.
+    # The loss is the A profile alone: A -> B conserves A + B, which the feed
+    # fixes in every compartment, so the whole-profile sum does not depend on k
+    # and its gradient is 0 whatever the adjoint does.
     def loss(k):
-        pk = p.at[net.param_index["A_to_B.k"]].set(k)
-        return jnp.sum(r.steady_state(C0, pk, warmup=5.0).profile[-1])
+        pk = p.at[simple_model.param_index["A_to_B.k"]].set(k)
+        return jnp.sum(r.steady_state(C0, pk, warmup=5.0).profile[-1][:, simple_model.species_index["A"]])
 
-    g = jax.grad(loss)(float(p[net.param_index["A_to_B.k"]]))
+    k0 = float(p[simple_model.param_index["A_to_B.k"]])
+    g = jax.grad(loss)(k0)
     assert np.isfinite(float(g))
+    assert float(g) < 0.0  # faster decay leaves less A at steady state
+    # The difference quotient converges (to 1e-9 over steps 1e-5..1e-3) to
+    # within ~1e-6 of the IFT gradient, the root tolerance of the steady state.
+    fd = central_fd(lambda k: loss(k[0]), jnp.asarray([k0]), 0)
+    assert float(g) == pytest.approx(fd, rel=1e-4)
 
 
-def test_a_stalled_steady_state_warns_and_is_not_steady(net, cond):
+@pytest.mark.slow
+def test_a_stalled_steady_state_warns_and_is_not_steady(simple_model, uniform_conditions):
     """The failure mode: given too few iterations (or a poor seed) the solver
     returns the last iterate rather than raising. Here a 1-iteration solve from a
     far seed does not reach the fixed point: it warns, and the returned profile
     is demonstrably not steady -- advancing it moves it substantially."""
-    r = _fed_reactor(net, cond)
-    p = net.default_parameters()
+    r = _fed_reactor(simple_model, uniform_conditions)
+    p = simple_model.default_parameters()
     n_comp = r.n_layers + 1
-    far_seed = jnp.full((n_comp, net.n_species), 0.01)   # far from the fed state
+    far_seed = jnp.full((n_comp, simple_model.n_species), 0.01)   # far from the fed state
 
     with pytest.warns(RuntimeWarning, match=r"did not converge: 1 iterations"):
         stalled = r.steady_state(far_seed, p, warmup=0.0, newton_steps=1).profile[-1]
@@ -393,17 +396,17 @@ def test_a_stalled_steady_state_warns_and_is_not_steady(net, cond):
     assert float(jnp.max(jnp.abs(advanced - stalled))) > 0.1
 
 
-def test_steady_state_reports_whether_it_converged(net, cond):
+def test_steady_state_reports_whether_it_converged(simple_model, uniform_conditions):
     """As ``Plant.steady_state`` does, the result says whether the PTC
     iteration reached ``rtol``, with its iteration count and final scaled
     residual, so the stalled result above is distinguishable from a steady one."""
-    r = _fed_reactor(net, cond)
-    p = net.default_parameters()
+    r = _fed_reactor(simple_model, uniform_conditions)
+    p = simple_model.default_parameters()
     n_comp = r.n_layers + 1
 
     with pytest.warns(RuntimeWarning, match=r"did not converge"):
         stalled = r.steady_state(
-            jnp.full((n_comp, net.n_species), 0.01), p, warmup=0.0, newton_steps=1
+            jnp.full((n_comp, simple_model.n_species), 0.01), p, warmup=0.0, newton_steps=1
         )
     assert stalled.converged is False
     assert stalled.iterations == 1
@@ -411,18 +414,18 @@ def test_steady_state_reports_whether_it_converged(net, cond):
 
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)  # a converged run does not warn
-        steady = r.steady_state(jnp.full((n_comp, net.n_species), 0.5), p, warmup=5.0, rtol=1e-9)
+        steady = r.steady_state(jnp.full((n_comp, simple_model.n_species), 0.5), p, warmup=5.0, rtol=1e-9)
     assert steady.converged is True
     assert 1 <= steady.iterations < 200
     assert steady.residual <= 1e-9
 
 
-def test_steady_state_convergence_flag_is_a_traced_value_under_jit(net, cond):
+def test_steady_state_convergence_flag_is_a_traced_value_under_jit(simple_model, uniform_conditions):
     """Under an outer ``jit`` the diagnostics cannot be read as Python values;
     they come back traced, and agree with the eager result."""
-    r = _fed_reactor(net, cond)
-    p = net.default_parameters()
-    seed = jnp.full((r.n_layers + 1, net.n_species), 0.01)
+    r = _fed_reactor(simple_model, uniform_conditions)
+    p = simple_model.default_parameters()
+    seed = jnp.full((r.n_layers + 1, simple_model.n_species), 0.01)
 
     def run(params):
         sol = r.steady_state(seed, params, warmup=0.0, newton_steps=1)
@@ -437,11 +440,11 @@ def test_steady_state_convergence_flag_is_a_traced_value_under_jit(net, cond):
     assert float(residual) == pytest.approx(eager.residual, rel=1e-12)
 
 
-def test_a_solve_result_carries_no_convergence_verdict(net, cond):
+def test_a_solve_result_carries_no_convergence_verdict(simple_model, uniform_conditions):
     """The steady-state diagnostics belong to ``steady_state``; a time
     integration leaves them unset rather than claiming a verdict."""
-    r = _fed_reactor(net, cond)
-    sol = r.solve(jnp.full((r.n_layers + 1, net.n_species), 0.5), t_span=(0.0, 0.1))
+    r = _fed_reactor(simple_model, uniform_conditions)
+    sol = r.solve(jnp.full((r.n_layers + 1, simple_model.n_species), 0.5), t_span=(0.0, 0.1))
     assert sol.converged is None and sol.iterations is None and sol.residual is None
 
 

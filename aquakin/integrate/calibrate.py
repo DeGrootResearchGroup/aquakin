@@ -33,11 +33,14 @@ available two ways (``laplace_method``):
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import jax.numpy as jnp
+from jax.typing import ArrayLike
 
 from aquakin.integrate._common import (
+    ConditionedReactor,
     DifferentiationConfig,
-    Reactor,
     forward_adjoint,
     with_adjoint,
 )
@@ -55,6 +58,7 @@ from aquakin.integrate.calibration.driver import (
     _run_fit,
 )
 from aquakin.integrate.calibration.loss import (
+    SigmaArg,
     _check_sigma_arg,
     _convert_observations,
     _observation_unit_factors,
@@ -82,10 +86,10 @@ __all__ = [
 
 
 def calibrate(
-    reactor: Reactor,
-    C0: jnp.ndarray,
-    observations: jnp.ndarray,
-    t_obs: jnp.ndarray,
+    reactor: ConditionedReactor,
+    C0: ArrayLike | Sequence[ArrayLike],
+    observations: ArrayLike | Sequence[ArrayLike],
+    t_obs: ArrayLike | Sequence[ArrayLike],
     free_params: list[str],
     *,
     transforms: dict[str, str] | None = None,
@@ -95,7 +99,7 @@ def calibrate(
     observation_units: dict[str, str] | None = None,
     time_unit: str | None = None,
     loss: str = "mse",
-    sigma: jnp.ndarray | None = None,
+    sigma: SigmaArg = None,
     priors: dict[str, tuple[float, float]] | None = None,
     use_priors: bool = True,
     diff: DifferentiationConfig = DifferentiationConfig(method="through_solve"),
@@ -109,9 +113,9 @@ def calibrate(
 
     Parameters
     ----------
-    reactor : Reactor
-        Batch reactor (or anything with a compatible ``solve``). Same usage
-        contract as :func:`fit`.
+    reactor : ConditionedReactor
+        Batch reactor (or anything with ``conditions`` and a ``solve`` that
+        takes ``t_span`` / ``t_eval``). Same usage contract as :func:`fit`.
     C0 : jnp.ndarray or list of jnp.ndarray
         Initial concentration vector. Pass a *list* of vectors for a joint
         multi-batch fit: each entry is one dataset's initial state, the
@@ -178,7 +182,7 @@ def calibrate(
         fitted rate constants are always in native units.
     loss : {"mse", "wmse", "nll"}, optional
         Loss function.
-    sigma : jnp.ndarray or "estimate", optional
+    sigma : float, array-like, list of them, or "estimate", optional
         Per-observation standard deviation for ``"wmse"`` / ``"nll"``.
         Scalar, ``(n_observed,)``, or ``(n_t, n_observed)``. In multi-batch
         mode, either a single value/array shared across datasets or a list with

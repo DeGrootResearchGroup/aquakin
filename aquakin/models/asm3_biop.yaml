@@ -5,7 +5,13 @@ model:
     ASM3 extended with the EAWAG Bio-P module: phosphorus-accumulating
     organisms (PAOs) store PHA, take up and release polyphosphate, and grow
     aerobically and anoxically, alongside ASM3's heterotrophs and nitrifiers.
-    17 state variables, 23 processes.
+    17 state variables, 23 processes. As published, poly-P storage is
+    inhibited by (Kmax_PAO - f_PP)/(KiPP_PAO + Kmax_PAO - f_PP), with
+    f_PP = XPP/XPAO. The term falls to zero at f_PP = Kmax_PAO and is negative
+    for f_PP between Kmax_PAO and Kmax_PAO + KiPP_PAO, where the storage
+    processes run backwards: they release poly-P and return their electron
+    acceptor (O2, or nitrate made from N2). Above Kmax_PAO + KiPP_PAO the term
+    is positive again.
   references:
     - "Gujer, Henze, Mino & van Loosdrecht (1999). Activated Sludge Model No. 3. Water Sci. Technol. 39(1), 183-193. doi:10.1016/S0273-1223(98)00785-9"
     - "Rieger, Koch, Kuehni, Gujer & Siegrist (2001). The EAWAG Bio-P module for activated sludge model No. 3. Water Res. 35(16), 3887-3903. doi:10.1016/S0043-1354(01)00110-5"

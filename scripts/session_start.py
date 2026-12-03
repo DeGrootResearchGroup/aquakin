@@ -9,7 +9,12 @@ every session begins with a manual install and the committed pre-push hook
   which pulls in ``ui``; ``lint``; ``typecheck``; ``docs``), pinned by ``constraints.txt``
   so ruff and pyright match CI, unless the same install already succeeded in
   this Python environment (with ``PIP_NO_CACHE_DIR``, inherited by the build
-  subprocess too, so pip keeps no download cache outside the environment); and
+  subprocess too, so pip keeps no download cache outside the environment, and
+  with ``--use-pep517``, so every source distribution is built in an isolated
+  environment with current setuptools rather than through ``setup.py install``
+  against the interpreter's own: a distribution's patched setuptools can fail
+  that legacy path, as Debian's does building ``proxy_tools``, which
+  ``pywebview`` in the ``ui`` extra needs); and
 * points ``core.hooksPath`` at ``.githooks`` unless it already points somewhere
   else. An absolute path to this checkout's own ``.githooks`` is made relative:
   git reads the absolute path from every worktree, so each would run the main
@@ -188,6 +193,7 @@ def plan(
             "--progress-bar",
             "off",
             "--quiet",
+            "--use-pep517",
             "--editable",
             SPEC,
             "--constraint",
@@ -292,7 +298,17 @@ def execute(
 
     if todo.install is not None:
         retry = shlex.join(
-            [todo.install[0], "-m", "pip", "install", "-e", SPEC, "-c", "constraints.txt"]
+            [
+                todo.install[0],
+                "-m",
+                "pip",
+                "install",
+                "--use-pep517",
+                "-e",
+                SPEC,
+                "-c",
+                "constraints.txt",
+            ]
         )
         marker_error = _remove(marker)
         start = clock()

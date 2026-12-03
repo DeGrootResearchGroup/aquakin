@@ -23,6 +23,7 @@ def test_every_symbol_is_read():
     assert kinds("**") == ["POW", "EOF"]
     # ** is taken before *, so a power is never two multiplications.
     assert kinds("a**b") == ["IDENT", "POW", "IDENT", "EOF"]
+    assert tokenize("a**b")[1] == Token("POW", "**", 1)
     assert kinds("a*b") == ["IDENT", "STAR", "IDENT", "EOF"]
 
 
@@ -68,8 +69,10 @@ def test_each_language_raises_its_own_error():
     class Mine(ValueError):
         pass
 
-    with pytest.raises(Mine, match=re.escape("Unexpected character '@' at position 2")):
+    with pytest.raises(Mine, match=re.escape("Unexpected character '@' at position 2")) as excinfo:
         tokenize("a @ b", error=Mine)
+    # The offset is also an attribute, for the editor to mark the character.
+    assert excinfo.value.position == 2
     with pytest.raises(Mine, match=re.escape("'1.2.3' at position 0 is not a number")):
         tokenize("1.2.3", error=Mine)
     # The default keeps it a plain ValueError.
@@ -90,3 +93,42 @@ def test_a_kind_is_spelled_as_a_message_should_name_it():
 def test_a_token_carries_what_it_was_read_from():
     token = tokenize("abc")[0]
     assert token == Token("IDENT", "abc", 0)
+
+
+@pytest.mark.parametrize(
+    ("text", "tokens"),
+    [
+        # A leading-dot number needs a digit after the dot, not before it.
+        ("x*.5", [("IDENT", "x"), ("STAR", "*"), ("NUMBER", ".5")]),
+        # Underscores: a name may start with one; a number may group digits.
+        ("_x1 + a_b", [("IDENT", "_x1"), ("PLUS", "+"), ("IDENT", "a_b")]),
+        ("1_000", [("NUMBER", "1_000")]),
+        ("1e1_0", [("NUMBER", "1e1_0")]),
+        # A letter that is not e/E ends a number; one that is starts an
+        # exponent only when a digit (after an optional sign) follows.
+        ("2X5", [("NUMBER", "2"), ("IDENT", "X5")]),
+        ("1eX5", [("NUMBER", "1"), ("IDENT", "eX5")]),
+    ],
+)
+def test_where_a_number_or_a_name_ends(text, tokens):
+    assert [(t.kind, t.value) for t in tokenize(text)] == [*tokens, ("EOF", "")]
+
+
+def test_a_dot_with_no_digit_after_it_is_refused():
+    """At the end of the text a dot has no digit to start a number with: it is
+    an unexpected character, not an index past the end."""
+    with pytest.raises(ValueError, match=re.escape("Unexpected character '.' at position 1")):
+        tokenize("a.")
+
+
+def test_every_position_includes_the_offset():
+    """Tokens of every kind, and both lexer errors, report the position in the
+    caller's text."""
+    assert [t.pos for t in tokenize("a + 1", offset=5)] == [5, 7, 9, 10]
+    for text, message, position in [
+        ("@", "Unexpected character '@' at position 5", 5),
+        ("1.2.3", "'1.2.3' at position 5 is not a number", 5),
+    ]:
+        with pytest.raises(ValueError, match=re.escape(message)) as excinfo:
+            tokenize(text, offset=5)
+        assert excinfo.value.position == position

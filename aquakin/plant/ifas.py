@@ -247,10 +247,8 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
             raise ValueError(
                 f"IFASUnit '{self.name}' fill_fraction must be in (0, 1]; got {self.fill_fraction}."
             )
-        if self.specific_surface_area <= 0 or self.volume <= 0:
-            raise ValueError(
-                f"IFASUnit '{self.name}' specific_surface_area and volume must be positive."
-            )
+        if self.specific_surface_area <= 0:
+            raise ValueError(f"IFASUnit '{self.name}' specific_surface_area must be positive.")
 
         n = self.model.n_species
         soluble = (
@@ -637,7 +635,7 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         # temperature state) drives the bulk + biofilm kinetics, as for a CSTR.
         # The reaction itself runs per compartment inside the biofilm RHS, which
         # calls the same canonical model.dCdt.
-        conditions = self._reaction_conditions(inputs, signals)
+        conditions = self._reaction_conditions(inputs, signals, params)
 
         # Biofilm diffusion + per-compartment reaction (no internal feed): this is
         # the BiofilmReactor RHS, finite-volume face fluxes between bulk<->surface

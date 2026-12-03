@@ -60,6 +60,7 @@ from aquakin.plant._constants import (
     ASM1_TSS_FACTOR,
     ASM1_TSS_SPECIES,
     EPS_Q,
+    check_positive,
     grams_per_m3_factors,
     species_indices,
 )
@@ -68,7 +69,7 @@ from aquakin.plant._flow_split import (
     validate_controlled_split,
 )
 from aquakin.plant.coupling import CouplingAware
-from aquakin.plant.flow_setpoint import FlowParameterized, Setpoint, build_setpoints
+from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.streams import Stream
 from aquakin.utils.units import conversion_factor
 
@@ -103,6 +104,31 @@ _BSM1_TAKACS_DEFAULTS = dict(
     # exceeds this concentration (Takács 1991). NOT a settling-velocity cutoff.
     X_threshold=3000.0,
 )
+
+
+#: The settling parameters that are plant parameters (``"<unit>.v0"``, ...).
+_SETTLING_PARAMETERS = ("v0", "vmax", "rh", "rp", "fns")
+
+
+@dataclass(frozen=True)
+class SettlingCoefficients:
+    """The Takács settling coefficients one evaluation uses.
+
+    Attributes
+    ----------
+    v0, vmax : jnp.ndarray
+        Maximum Vesilind and practical settling velocities (m per plant time unit).
+    rh, rp : jnp.ndarray
+        Hindered- and flocculant-zone settling parameters (m³/g).
+    fns : jnp.ndarray
+        Non-settleable fraction of the inlet solids.
+    """
+
+    v0: jnp.ndarray
+    vmax: jnp.ndarray
+    rh: jnp.ndarray
+    rp: jnp.ndarray
+    fns: jnp.ndarray
 
 
 @dataclass
@@ -142,7 +168,9 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         XS, XI, XB_H, XB_A, XP, XND.
     settling_params : dict[str, float]
         Takács settling parameters (v0, vmax, rh, rp, fns, X_threshold).
-        Defaults to the standard BSM1 values.
+        Defaults to the standard BSM1 values. ``v0``, ``vmax``, ``rh``, ``rp``
+        and ``fns`` are plant parameters, ``"<unit>.v0"`` and so on, in the
+        units given here.
     composition_mode : str
         How the particulate composition of the outlet streams is determined.
 
@@ -265,6 +293,8 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
 
     def _validate(self) -> None:
         """Validate the configuration that does not depend on resolved indices."""
+        check_positive(self.name, "area", self.area)
+        check_positive(self.name, "height", self.height)
         if self.composition_mode not in ("per_species", "lumped_tss"):
             raise ValueError(
                 f"TakacsClarifier '{self.name}': composition_mode must be "
@@ -328,21 +358,36 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         self._is_feed = (layer_idx == self.feed_layer).astype(jnp.float64)
 
     def _unpack_settling_params(self) -> None:
-        """Wire the controlled-outflow setpoint and unpack the settling params to
-        scalar attributes read by ``rhs`` without per-call Python branching."""
-        # The controlled outflow is a flow setpoint (a differentiable parameter,
-        # or an expression of time) -- but a *scheduled* setpoint (a
-        # PiecewiseConstantSchedule with ``.at(t)``) is left as the schedule.
-        ctrl_name = "underflow_Q" if self.underflow_Q is not None else "overflow_Q"
-        ctrl_val = getattr(self, ctrl_name)
-        controlled = {} if hasattr(ctrl_val, "at") else {ctrl_name: ctrl_val}
-        self._setpoints = build_setpoints(controlled, owner=f"TakacsClarifier '{self.name}'")
-        self._v0 = float(self.settling_params["v0"])
-        self._vmax = float(self.settling_params["vmax"])
-        self._rh = float(self.settling_params["rh"])
-        self._rp = float(self.settling_params["rp"])
-        self._fns = float(self.settling_params["fns"])
+        """Read the controlled-outflow setpoint and the settling threshold; the
+        settling coefficients are read per evaluation (:meth:`_settling`)."""
+        self._flow_setpoints()  # read any expression now: a bad one fails here
+        # The factor taking v0 and vmax as given to metres per plant time unit
+        # (set by set_time_unit for the BSM defaults, which are in m/d).
+        self._velocity_scale = 1.0
         self._X_threshold = float(self.settling_params["X_threshold"])
+
+    def _settling(self, params=None) -> SettlingCoefficients:
+        """The settling coefficients at the unit's parameter vector ``params``
+        (its own ``settling_params`` when ``None``), the velocities on the plant
+        clock."""
+        scale = self._velocity_scale
+        return SettlingCoefficients(
+            v0=self._setting("v0", params) * scale,
+            vmax=self._setting("vmax", params) * scale,
+            rh=self._setting("rh", params),
+            rp=self._setting("rp", params),
+            fns=self._setting("fns", params),
+        )
+
+    @property
+    def _v0(self) -> float:
+        """The given ``v0`` on the plant clock."""
+        return float(self.settling_params["v0"]) * self._velocity_scale
+
+    @property
+    def _vmax(self) -> float:
+        """The given ``vmax`` on the plant clock."""
+        return float(self.settling_params["vmax"]) * self._velocity_scale
 
     @property
     def _part_block_size(self) -> int:
@@ -427,9 +472,7 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         if self.settling_params != _BSM1_TAKACS_DEFAULTS:
             return
         factor = None if time_unit is None else conversion_factor("m/d", f"m/{time_unit}")
-        scale = 1.0 if factor is None else float(factor)
-        self._v0 = float(self.settling_params["v0"]) * scale
-        self._vmax = float(self.settling_params["vmax"]) * scale
+        self._velocity_scale = 1.0 if factor is None else float(factor)
 
     def coupling_pattern(self):
         """Structural Jacobian sparsity, AD-derived.
@@ -522,7 +565,7 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
                 return jnp.full((self.n_layers,), X_f)
             return jnp.asarray(np.tile(part_defaults, self.n_layers))
 
-        tss = self._initial_blanket_tss(X_f)
+        tss = self._initial_blanket_tss(X_f, self.init_underflow_Q)
         if self.composition_mode == "lumped_tss":
             return jnp.asarray(tss)
 
@@ -532,7 +575,7 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         state = scale[:, None] * part_defaults[None, :]  # (n_layers, n_part)
         return jnp.asarray(state.reshape(-1))
 
-    def _initial_blanket_tss(self, default_tss: float) -> np.ndarray:
+    def _initial_blanket_tss(self, default_tss: float, init_underflow_Q: float) -> np.ndarray:
         """Per-layer TSS (g/m³) for a settled-blanket start, shape ``(n_layers,)``.
 
         Builds a state-point-analysis profile -- clarification (above-feed)
@@ -546,6 +589,9 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         default_tss : float
             TSS (g/m³) of the model's default particulate concentrations, used
             as the feed TSS when ``init_feed_tss`` is not set.
+        init_underflow_Q : float
+            The design underflow flow (m³/d): ``self.init_underflow_Q``, which
+            the caller has found set.
 
         Returns
         -------
@@ -563,16 +609,16 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         # In underflow-controlled mode the design overflow is not given, so use
         # the blanket underflow as a stand-in (ratio ~2, right for BSM loading) --
         # this only seeds the initial profile, which then relaxes.
-        Q_u = float(self.init_underflow_Q)
+        Q_u = float(init_underflow_Q)
         design_over = (
-            self._setpoints["overflow_Q"].initial()
-            if "overflow_Q" in self._setpoints
-            else self.init_underflow_Q
+            self._flow_setpoints()["overflow_Q"].initial()
+            if "overflow_Q" in self._flow_setpoints()
+            else init_underflow_Q
         )
         ratio = (float(design_over) + Q_u) / Q_u
         X_u = X_f * ratio
         # Clarification (above-feed) layers sit at the non-settleable floor.
-        X_clar = max(self._fns * X_f, 1.0)
+        X_clar = max(float(self.settling_params["fns"]) * X_f, 1.0)
 
         # Per-layer TSS, layer 0 = bottom (underflow) ... n-1 = top (effluent).
         # Below feed and the feed layer carry the mixed-liquor TSS; the very
@@ -723,7 +769,7 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         particulate concentrations."""
         return jnp.sum(layer_C * self._factors_arr)
 
-    def _interface_flux(self, tss_above, tss_below, f_above, f_below, X_min):
+    def _interface_flux(self, tss_above, tss_below, f_above, f_below, X_min, coef=None):
         """Downward TSS flux across each interface, shape ``(n_layers - 1,)``.
 
         Interface ``i`` lies between layer ``i`` (below) and ``i + 1`` (above);
@@ -742,6 +788,9 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
           unimodal); if it is the denser, the maximum of ``F`` between them --
           ``F`` at its peak when the two straddle it, else the larger of the two
           fluxes.
+
+        ``coef`` is the evaluation's :class:`SettlingCoefficients` (the unit's
+        own when ``None``).
         """
         if self.interface_flux == "takacs":
             interface_idx = jnp.arange(self.n_layers - 1)
@@ -750,12 +799,12 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
             return jnp.where(
                 is_clarification & below_threshold, f_above, jnp.minimum(f_above, f_below)
             )
-        x_peak, f_peak = self._flux_peak(X_min)
+        x_peak, f_peak = self._flux_peak(X_min, coef)
         straddles = (tss_below < x_peak) & (x_peak < tss_above)
         expansion = jnp.where(straddles, f_peak, jnp.maximum(f_above, f_below))
         return jnp.where(tss_above <= tss_below, jnp.minimum(f_above, f_below), expansion)
 
-    def _flux_peak(self, X_min):
+    def _flux_peak(self, X_min, coef=None):
         """Location and value of the maximum of ``F(X) = v_s(X) * X``.
 
         ``F`` is unimodal (rising while the velocity grows or is capped at
@@ -764,12 +813,13 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         peak to round-off. The peak value is ``F`` at the (gradient-stopped)
         location: at an interior maximum ``F'`` vanishes, so its derivative with
         respect to ``X_min`` and the parameters is exact without
-        differentiating the search.
+        differentiating the search. ``coef`` as for :meth:`_interface_flux`.
         """
         X_min = jnp.asarray(X_min)
+        coef = self._settling() if coef is None else coef
 
         def flux(X):
-            return self._settling_velocity(X, X_min) * X
+            return self._settling_velocity(X, X_min, coef) * X
 
         def narrow(_, bounds):
             lo, hi = bounds
@@ -778,16 +828,18 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
             left = flux(m1) < flux(m2)
             return jnp.where(left, m1, lo), jnp.where(left, hi, m2)
 
-        lo, hi = jax.lax.fori_loop(0, _FLUX_PEAK_STEPS, narrow, (X_min, X_min + 20.0 / self._rh))
+        lo, hi = jax.lax.fori_loop(0, _FLUX_PEAK_STEPS, narrow, (X_min, X_min + 20.0 / coef.rh))
         x_peak = jax.lax.stop_gradient(0.5 * (lo + hi))
         return x_peak, flux(x_peak)
 
-    def _settling_velocity(self, X: jnp.ndarray, X_min: jnp.ndarray) -> jnp.ndarray:
+    def _settling_velocity(self, X: jnp.ndarray, X_min: jnp.ndarray, coef=None) -> jnp.ndarray:
         """Takács double-exponential settling velocity.
 
         ``X`` is total solids (g/m³) in a layer; ``X_min`` is the
-        non-settleable threshold based on the inflow.
+        non-settleable threshold based on the inflow; ``coef`` as for
+        :meth:`_interface_flux`.
         """
+        coef = self._settling() if coef is None else coef
         # The reference Takács expression clamps only the *output* velocity, not
         # the exponent argument: below the non-settleable floor (X < X_min) the
         # double exponential is already <= 0 (since rp > rh), so the outer
@@ -795,25 +847,29 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         # max(X-X_min, 0). The arguments stay O(1) (rh, rp ~ 1e-3; |X-X_min| is
         # bounded by X_min ~ f_ns*feed_tss), so no exp overflow.
         excess = X - X_min
-        v_takacs = self._v0 * (jnp.exp(-self._rh * excess) - jnp.exp(-self._rp * excess))
-        return jnp.clip(v_takacs, 0.0, self._vmax)
+        v_takacs = coef.v0 * (jnp.exp(-coef.rh * excess) - jnp.exp(-coef.rp * excess))
+        return jnp.clip(v_takacs, 0.0, coef.vmax)
 
-    def _flow_setpoints(self) -> dict[str, Setpoint]:
-        return self._setpoints
+    def _setpoint_values(self) -> dict[str, float | str]:
+        """The controlled outflow, a flow setpoint (a differentiable parameter, or
+        an expression of time) -- but a *scheduled* setpoint (a
+        ``PiecewiseConstantSchedule`` with ``.at(t)``) is left as the schedule --
+        then the settling coefficients ``v0``, ``vmax``, ``rh``, ``rp``, ``fns``."""
+        name = "underflow_Q" if self.underflow_Q is not None else "overflow_Q"
+        value = getattr(self, name)
+        controlled = {} if hasattr(value, "at") else {name: value}
+        return {**controlled, **{k: self.settling_params[k] for k in _SETTLING_PARAMETERS}}
 
     def _resolve_setpoint(self, q, t, params, name):
         """Evaluate a setpoint: a time schedule, a differentiable parameter, an
         expression of time, or a constant. A scheduled setpoint (``.at(t)``)
         takes precedence; otherwise the controlled flow is read through its
-        setpoint (so a constant is differentiable), falling back to the raw
-        value."""
+        setpoint (so a constant is differentiable)."""
         if q is None:
             return None
         if hasattr(q, "at"):
             return q.at(t)
-        if name in self._setpoints:
-            return self._setpoints[name].resolve(self._flow_params(params), t)
-        return q
+        return self._setting(name, params, t)
 
     def _split_flows(self, Q_in: jnp.ndarray, clamp: bool, t, params):
         return split_controlled_flows(
@@ -828,7 +884,7 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         t: jnp.ndarray,
         state: jnp.ndarray,
         inputs: dict[str, Stream],
-        params: jnp.ndarray,
+        params: jnp.ndarray | None,
         signals: dict | None = None,
     ) -> dict[str, Stream]:
         """Split the feed into a clarified overflow and a thickened underflow.
@@ -856,7 +912,7 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
 
         # Soluble outlets: feed pass-through by default; the held top/bottom
         # layers when soluble_holdup is on (so the liquid volume has damped them).
-        if self.soluble_holdup:
+        if sol_layered is not None:
             sol_overflow = sol_layered[self.n_layers - 1]
             sol_underflow = sol_layered[0]
         else:
@@ -921,7 +977,7 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         t: jnp.ndarray,
         state: jnp.ndarray,
         inputs: dict[str, Stream],
-        params: jnp.ndarray,
+        params: jnp.ndarray | None,
         signals: dict | None = None,
     ) -> jnp.ndarray:
         s_in = inputs[self.input_port]
@@ -929,7 +985,7 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         # Controlled flow fixed, the other the remainder, clamped into [0, Q_in]
         # so the up/down convective velocities stay non-negative (see
         # compute_outputs): a negative underflow would make the RAS recycle a
-        # negative-flow stream and destabilise the solve.
+        # negative-flow stream and destabilize the solve.
         overflow_Q, underflow_Q = self._split_flows(Q_in, clamp=True, t=t, params=params)
 
         # Particulate inlet concentrations — gather via the precomputed index array.
@@ -937,7 +993,8 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
 
         # Inlet TSS sets the non-settleable floor X_min.
         tss_in = jnp.sum(C_in_part * self._factors_arr)
-        X_min = self._fns * tss_in
+        coef = self._settling(params)
+        X_min = coef.fns * tss_in
 
         h_layer = self.height / self.n_layers
         v_up = overflow_Q / self.area
@@ -954,18 +1011,20 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
             # feed TSS as the single inlet "concentration". The result equals the
             # per-species dTSS/dt aggregated over species for the same profile.
             tss = part_state[:, None]  # (n_layers, 1)
-            settling = self._settling_divergence(tss, X_min, h_layer, factors=jnp.ones((1,)))
+            settling = self._settling_divergence(
+                tss, X_min, h_layer, factors=jnp.ones((1,)), coef=coef
+            )
             convection = self._convection(tss, tss_in[None], Q_in, v_up, v_down, h_layer)
             part_dstate = (convection + settling).reshape((-1,))
         else:
             layered = self._layered(part_state)  # (n_layers, n_part)
             # The per-layer derivative is convection (bulk up/down transport plus
             # the feed inflow) plus the Takács settling divergence.
-            settling = self._settling_divergence(layered, X_min, h_layer)
+            settling = self._settling_divergence(layered, X_min, h_layer, coef=coef)
             convection = self._convection(layered, C_in_part, Q_in, v_up, v_down, h_layer)
             part_dstate = (convection + settling).reshape((-1,))
 
-        if not self.soluble_holdup:
+        if sol_layered is None:
             return part_dstate
 
         # Soluble holdup: bulk convection through the layers, no settling (the
@@ -983,6 +1042,7 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         X_min: jnp.ndarray,
         h_layer: float,
         factors: jnp.ndarray | None = None,
+        coef: SettlingCoefficients | None = None,
     ) -> jnp.ndarray:
         """Net settling flux per layer, shape ``(n_layers, n_comp)``.
 
@@ -1002,8 +1062,9 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         single-column lumped-TSS state both route through here: the per-species
         caller passes the species TSS ``factors``, and the lumped caller a
         one-element ``[1.0]`` (the state already *is* the TSS, so its fraction
-        of the layer total is 1).
+        of the layer total is 1). ``coef`` as for :meth:`_interface_flux`.
         """
+        coef = self._settling() if coef is None else coef
         if factors is None:
             factors = self._factors_arr
         n_comp = layered.shape[1]
@@ -1011,10 +1072,10 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         # Interface i lies between layer i (below, receiving) and i+1 (above).
         tss_above = tss_per_layer[1:]  # upper layer at each interface (n-1,)
         tss_below = tss_per_layer[:-1]  # lower (receiving) layer at each interface
-        f_above = self._settling_velocity(tss_above, X_min) * tss_above
-        f_below = self._settling_velocity(tss_below, X_min) * tss_below
+        f_above = self._settling_velocity(tss_above, X_min, coef) * tss_above
+        f_below = self._settling_velocity(tss_below, X_min, coef) * tss_below
 
-        flux_tss = self._interface_flux(tss_above, tss_below, f_above, f_below, X_min)
+        flux_tss = self._interface_flux(tss_above, tss_below, f_above, f_below, X_min, coef)
 
         species_frac_above = layered[1:, :] / (tss_above[:, None] + EPS_Q)
         flux_per_species = flux_tss[:, None] * species_frac_above

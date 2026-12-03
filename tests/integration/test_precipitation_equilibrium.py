@@ -170,6 +170,55 @@ def test_equilibrium_solver_satisfies_complementarity():
     assert "Xeq_FePO4" in derived
 
 
+# Each conserved ion, the equilibrium solids holding it and the minerals made of
+# it (the kinetic and equilibrium models declare the same chemistry).
+_HELD_IN = {"S_Fe3": ("X_FePO4", "X_FeOH3"), "S_Al": ("X_AlPO4", "X_AlOH3"),
+            "S_PO4": ("X_FePO4", "X_AlPO4")}
+_MADE_OF = {"FePO4": ("S_Fe3", "S_PO4"), "AlPO4": ("S_Al", "S_PO4"),
+            "FeOH3": ("S_Fe3",), "AlOH3": ("S_Al",)}
+
+
+def test_projection_meets_the_equilibrium_conditions_over_random_states():
+    """At 2000 random compositions, pH and temperatures (#1014): every total is
+    conserved, nothing dissolved goes negative, no mineral is supersaturated and
+    every mineral present is on its solubility. The saturation indices are the
+    kinetic model's, computed from the projected state by its own engine."""
+    eq, kin = aquakin.load_model(_EQ), aquakin.load_model(_KIN)
+    assert eq.species == kin.species
+    rng = np.random.default_rng(0)
+    n = 2000
+    C = 10.0 ** rng.uniform(-8.0, 3.0, size=(n, eq.n_species))
+    C[rng.random(C.shape) < 0.3] = 0.0
+    pH, T = rng.uniform(4.0, 10.0, n), rng.uniform(278.0, 308.0, n)
+    p_kin = kin.default_parameters()
+
+    def project(c, ph, t):
+        cond = {"pH": jnp.atleast_1d(ph), "T": jnp.atleast_1d(t)}
+        out = eq.precipitation_equilibrium_fn(c, cond, 0)
+        si = kin.derived_condition_fn(out, p_kin, cond, 0)
+        return out, jnp.stack([si[f"SI_{m}"] for m in _MADE_OF])
+
+    out, si = (np.asarray(a) for a in jax.jit(jax.vmap(project))(C, pH, T))
+    assert np.all(np.isfinite(out))
+    i = eq.species_index
+    totals = {}
+    for ion, solids in _HELD_IN.items():
+        idx = [i[ion], *(i[x] for x in solids)]
+        totals[ion] = C[:, idx].sum(axis=1)
+        np.testing.assert_allclose(out[:, idx].sum(axis=1), totals[ion], rtol=1e-12)
+        # The projection rebuilds the dissolved ion as total minus solids, so a
+        # nearly wholly precipitated ion is known to the round-off of its total.
+        assert np.all(out[:, i[ion]] >= -1e-14 * totals[ion])
+    # That round-off, relative to the dissolved amount, bounds the error of each
+    # saturation index (log10 units) beyond the solve's own 1e-6.
+    rel = {ion: 1e-15 * totals[ion] / np.maximum(out[:, i[ion]], 1e-300) for ion in _HELD_IN}
+    tol = np.stack([1e-6 + sum(rel[ion] for ion in ions) / np.log(10.0)
+                    for ions in _MADE_OF.values()], axis=1)
+    present = np.stack([out[:, i[f"X_{m}"]] for m in _MADE_OF], axis=1) > 1e-10 * C.sum(axis=1)[:, None]
+    assert np.all(si <= tol)
+    assert np.all(~present | (si >= -tol))
+
+
 # --- van't Hoff Ksp(T) in the equilibrium solver ----------------------------
 
 def _moderate_equilibrium_yaml(dH_sp):

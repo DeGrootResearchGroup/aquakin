@@ -115,6 +115,7 @@ studies of it beside them:
 ```text
 my_project/
 ├── flowsheet.yaml          the plant
+├── aquakin.yaml            the project's settings (optional; below)
 ├── models/                 model files the flowsheet uses (shipped models stay in aquakin)
 │   └── asm1_bsm2.yaml
 ├── data/                   influent tables
@@ -146,6 +147,8 @@ study:
   initial_state: steady                # or default, or a named-state file
   time: {t_span: [0, 14], t_eval: {start: 0, stop: 14, num: 337}}
   streams: [effluent]                  # saved whole: flow, temperature, species
+  states: all                          # each unit's state over time (or none, or [tank1, ...])
+  boundaries: true                     # also the influents and the streams that leave the plant
   observables:
     - stream: effluent
       channels: [COD, TKN, NOx, TN, TSS]
@@ -160,7 +163,42 @@ or `aquakin.study.run_study(path)` / `check_study(path)` from Python (the
 commands are listed in [The command line](#the-command-line)). Every
 result is keyed by name (parameters by `model.param`, states by unit and state
 name, trajectories as CSV columns such as `effluent.SNH`), so results stay
-readable after the flowsheet is reorganized. A channel is a species, a
+readable after the flowsheet is reorganized. Each run also writes
+`results/index.yaml`, which lists every result table with its columns (grouped
+by stream), its number of rows, its time range and its units, so you can see
+what a run saved without opening the tables.
+
+A simulation in time keeps everything its solve computed unless told
+otherwise: every unit's state over time, one table per unit
+(`results/states/<unit>.csv`, columns such as `tank1.SNH`), and the plant's
+boundaries, the influents that enter it and the streams that leave it, beside
+the streams it names. `states: none` or a list of units, and
+`boundaries: false`, save less. A long run at a fine step can write hundreds of
+megabytes, so `aquakin.study.estimate_results(path)` says how many rows,
+columns and bytes a study will write before it runs, and warns above 200 MB with
+what to save less of; the editor shows that warning when a run starts. The run
+itself goes ahead whatever its size.
+
+The tables are CSV files. By default they use commas between fields and a
+decimal point. A spreadsheet set up for a language whose decimal mark is a comma
+(French, German, Spanish and many others) opens such a file as one column; for
+it, set the project to write semicolons between fields and decimal commas, in
+an `aquakin.yaml` beside the flowsheet:
+
+```yaml
+# aquakin.yaml
+results:
+  csv: excel-comma-decimal   # or standard (the default)
+```
+
+or with `aquakin.study.set_csv_style(project, "excel-comma-decimal")`, or the
+Studies tab's **Results tables** choice in the editor. Every study of the project
+writes its tables that way from its next run on; results already written keep
+their style, and no study needs running again. aquakin reads either style back,
+as it does a calibration's data table or an influent table saved from such a
+spreadsheet.
+
+A channel is a species, a
 laboratory measurement (`COD`, `TKN`, `NOx`, `TN`, `TP`, `TSS`, `Q`, `T`) or a
 weighted sum of your own; see
 [A channel of your own](plant_calibration.md#a-channel-of-your-own).
@@ -236,7 +274,47 @@ computed on the snapshot.
 From Python, `aquakin.study.create_study(project, name, settings)` and
 `update_study(path, settings)` write a `study.yaml`, checking the settings as a
 run would read them; `plant_choices(spec)` lists what a study of that flowsheet
-may name, and `study_results(path)` reads a study's results back.
+may name, and `study_results(path)` reads a study's results back: the values
+of a steady state, an analysis's summaries and tables, and the results index.
+Series in time, a calibration's fitted channels and data, and a posterior's
+draws are read with `read_results(path, table)`, which reads only the columns,
+time window (`t=(start, end)`) and every n-th row asked for, or gives their
+statistics (`stats=True`: minimum, maximum, mean, time-weighted mean,
+percentiles and final value, and for a stream that carries its flow, each
+concentration's flow-weighted mean and mean load), so a long run is never read
+whole to look at one channel. A run writes the statistics of every series it
+saved to `results/statistics.yaml`, where `read_results` finds them for a
+whole table; a time window or a stride computes them afresh. A stream a simulation in time did not save, the return sludge or
+the flow between two tanks, is rebuilt from the unit states it did save:
+`read_results(path, "stream:ras")` (by its name, or `"unit.port"`) gives its
+flow, temperature and every species at the saved times, exactly as if the run
+had saved it. That needs every unit's state saved, and the study fresh (or
+frozen), so the plant is the one that ran.
+
+A run from a script is saved the same way: `sol.save(folder)` writes the files
+a simulation study writes (every unit's state, the plant's inlets and outlets,
+the streams and measured channels named, the final state, the parameters, the
+index and the statistics), and `aquakin.load_results(folder)` reads them back a
+slice at a time, as `read_results` reads a study:
+
+% skip: next "a BSM1 solve; save and load_results are checked by the saved-results tests"
+
+```python
+from aquakin.plant import PlantObservable
+
+week = bsm1.solve((0.0, 7.0), t_eval=[i / 96 for i in range(673)])
+week.save("runs/week", streams=["effluent"],
+          observables=[PlantObservable("effluent", ("TN", "COD"))])
+saved = aquakin.load_results("runs/week")
+print(saved.tables)                  # streams, measured, states/tank1, ...
+saved.read("measured", columns="effluent.TN", t=(6, 7))
+saved.read("streams", columns="effluent.S*", stats=True)
+```
+
+Pass `params=` the vector the plant was solved with, if it was not the
+default: the streams and channels are computed with it. A folder that already
+holds saved results is refused rather than overwritten. `load_results` also
+opens a study's `results/` folder.
 
 ### A study of a batch reactor
 
@@ -334,8 +412,9 @@ aquakin-ui flowsheet.yaml
 ([Installing the editor without Python](installing_the_editor.md) covers a
 computer without Python: one download or one pasted line.)
 
-opens a flowsheet editor in your browser on the flowsheet saved above (or an
-empty one, without a file), served on this machine only. Drag
+opens a flowsheet editor in a window of its own on the flowsheet saved above
+(or an empty one, without a file), served on this machine only; closing the
+window stops it. Drag
 units from the palette, wire their ports, and edit each unit in a form generated
 from its own documentation; aquakin builds each unit and then the whole plant as
 you edit and lists any errors.
@@ -358,6 +437,10 @@ you edit and lists any errors.
   selected units and wires (Backspace does not).
 - Edits typed into a unit's form are applied when you select another unit, and
   a value that cannot be read is named under its field.
+- An influent's composition lists every species of its model, each with its
+  unit; type a number or an expression of time for each species in the feed
+  and leave the rest empty. Focusing a species shows its description, and a
+  long list can be narrowed by typing part of a name.
 - A chemical dosing unit's reagent is set in its form: choose the model it is
   written in first, then add each species it contains with its concentration.
 - A sequencing batch reactor's phases are a table in its form: add a phase,
@@ -401,7 +484,9 @@ frozen study runs its snapshot). Replacing results or unfreezing asks first and
 offers to keep a copy. Tick **Don't ask again** to replace results without the
 question from then on; the **Ask before replacing results** switch at the top of
 the tab brings it back (the choice is kept in `aquakin/ui.json` in your
-configuration folder). Unfreezing always asks.
+configuration folder). Unfreezing always asks. **Results tables** chooses the
+CSV style the project's runs write (above); the style you choose last is also
+given to the next project you set up a study in.
 
 **New study** sets one up in a dialog: pick its kind, and the fields that kind
 uses appear, with the plant's own streams, parameters and measurable channels to
@@ -425,7 +510,8 @@ Installing aquakin installs two commands:
 | `aquakin study copy <study> <name>` | copies the study, results included, beside it under `<name>`, and prints the new folder |
 | `aquakin catalog` | prints every unit kind a flowsheet file may use, with its settings and ports, as JSON |
 | `aquakin mcp [--allow-python]` | serves aquakin's tools to an AI assistant; `--allow-python` also lets it run Python scripts it writes (see [Using aquakin from an AI assistant](ai_assistants.md)) |
-| `aquakin-ui [<flowsheet>] [--port <n>] [--no-browser]` | opens the editor; `--port` serves it on a fixed port (by default a free one), and `--no-browser` prints the address instead of opening a browser |
+| `aquakin-ui [<flowsheet>] [--port <n>] [--browser \| --no-browser]` | opens the editor in a window of its own (in the browser where no window can be drawn); `--port` serves it on a fixed port (by default a free one), `--browser` opens it in the browser instead, and `--no-browser` only prints its address |
+| `aquakin-ui --install-launcher` | adds aquakin to this computer's applications (an app on macOS, Start menu and Desktop shortcuts on Windows, an applications-menu entry on Linux); the installers run it |
 
 `<study>` is the study's folder, such as `studies/effluent`. A command that
 fails exits with 2 and prints the reason.

@@ -34,6 +34,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.helpers import count_lines
+
 ROOT = Path(__file__).parents[2]
 RULES_DIR = Path(".claude/rules")
 
@@ -45,12 +47,10 @@ MODULE_ALLOWANCE = 25
 # A file may grow to its entry plus the allowance for its kind. Lower an entry
 # to the file's new length when it shrinks (see the module docstring).
 RECORDED_LINES = {
-    # Rule files over RULE_BUDGET, still narrative from being split out verbatim.
-    ".claude/rules/core.md": 298,
     # The modules the Engineering Standards name as not to grow.
     "aquakin/plant/plant.py": 2855,
     "aquakin_ui/app.py": 570,
-    "aquakin/core/model.py": 1670,
+    "aquakin/core/model.py": 978,
 }
 
 # Rule files meant to load in every session, so deliberately without ``paths:``.
@@ -68,11 +68,6 @@ MODULE_ADVICE = (
     "of plant/sensitivity.py, plant/calibrate.py and plant/spec.py); new "
     "calibration code goes under integrate/calibration/."
 )
-
-
-def count_lines(text):
-    """The number of lines in ``text``, ignoring blank lines at its end."""
-    return len(text.rstrip().splitlines())
 
 
 def rule_paths(text):

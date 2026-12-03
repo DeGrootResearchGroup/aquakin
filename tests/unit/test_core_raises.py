@@ -502,9 +502,9 @@ def test_precipitation_produces_declared_condition_raises():
 # --- introspection / composition-metadata guards (core/introspect.py) --------
 
 
-def test_check_nitrogen_without_composition_metadata_raises():
+def test_check_nitrogen_without_composition_metadata_raises(simple_model):
     # A model with no per-species composition: metadata cannot be nitrogen-
     # balanced; the guard asks the user to declare it or pass composition=.
-    model = aquakin.load_model_from_file("tests/fixtures/simple_model.yaml")
+    model = simple_model
     with pytest.raises(ValueError, match="no composition metadata"):
         model.check_nitrogen()

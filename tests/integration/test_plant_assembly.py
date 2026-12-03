@@ -13,6 +13,7 @@ import jax.numpy as jnp
 import pytest
 
 import aquakin
+from aquakin.core.tracing import is_traced
 from aquakin.plant import (
     CSTRUnit,
     MixerUnit,
@@ -22,15 +23,9 @@ from aquakin.plant import (
     Stream,
 )
 from aquakin.plant.influent import InfluentSeries
-
-
-def _constant_influent(net, *, Q=10.0, C=(1.0, 0.0), t_end=100.0):
-    return InfluentSeries(
-        t=jnp.asarray([0.0, t_end]),
-        Q=jnp.asarray([Q, Q]),
-        C=jnp.asarray([list(C), list(C)]),
-        model=net,
-    )
+from tests.conftest import FIXTURES
+from tests.finite_difference import central_fd
+from tests.helpers import constant_feed
 
 
 def test_single_cstr_steady_state(make_cstr_plant):
@@ -110,7 +105,7 @@ def test_two_cstrs_in_series(simple_model):
                 conditions={"T": 293.15},
             )
         )
-    plant.add_influent("feed", _constant_influent(simple_model), to="t1.inlet")
+    plant.add_influent("feed", constant_feed(simple_model), to="t1.inlet")
     plant.connect("t1", "t2")
     sol = plant.solve(t_span=(0.0, 400.0), t_eval=jnp.linspace(0.0, 400.0, 5))
     assert float(sol.C_named("t1", "A")[-1]) == pytest.approx(0.5, abs=1e-3)
@@ -154,8 +149,8 @@ def test_mixer_mass_balance(simple_model):
             conditions={"T": 293.15},
         )
     )
-    plant.add_influent("feed_main", _constant_influent(simple_model, Q=10.0), to="t1.inlet")
-    plant.add_influent("feed_side", _constant_influent(simple_model, Q=5.0, C=(2.0, 0.0)), to="mix.b")
+    plant.add_influent("feed_main", constant_feed(simple_model, Q=10.0), to="t1.inlet")
+    plant.add_influent("feed_side", constant_feed(simple_model, Q=5.0, C=(2.0, 0.0)), to="mix.b")
     plant.connect("t1", "mix.a")
     plant.connect("mix", "t2")
     sol = plant.solve(t_span=(0.0, 500.0), t_eval=jnp.linspace(0.0, 500.0, 5))
@@ -262,7 +257,7 @@ def test_splitter_flow_ratios(simple_model):
             conditions={"T": 293.15},
         )
     )
-    plant.add_influent("feed", _constant_influent(simple_model), to="src.inlet")
+    plant.add_influent("feed", constant_feed(simple_model), to="src.inlet")
     plant.connect("src", "split")
     plant.connect("split.a", "sink_a")
     plant.connect("split.b", "sink_b")
@@ -306,7 +301,7 @@ def test_recycle_with_initial_value(simple_model):
             model=simple_model,
         )
     )
-    plant.add_influent("feed", _constant_influent(simple_model, Q=10.0), to="mix.fresh")
+    plant.add_influent("feed", constant_feed(simple_model, Q=10.0), to="mix.fresh")
     plant.connect("mix", "tank")
     plant.connect("tank", "split")
     # Explicit initial_value override (a non-zero warm seed); the recycle would
@@ -352,7 +347,7 @@ def test_connection_index_groups_inputs_and_recycle_keys(simple_model):
             model=simple_model,
         )
     )
-    plant.add_influent("feed", _constant_influent(simple_model, Q=10.0), to="mix.fresh")
+    plant.add_influent("feed", constant_feed(simple_model, Q=10.0), to="mix.fresh")
     plant.connect("mix", "tank")
     plant.connect("tank", "split")
     # Recycle edge with no initial_value -> auto-seeded.
@@ -377,7 +372,8 @@ def test_connection_index_groups_inputs_and_recycle_keys(simple_model):
 
 
 def test_ad_grad_through_plant(simple_model):
-    """jax.grad through Plant.solve w.r.t. params returns a finite gradient."""
+    """jax.grad through Plant.solve w.r.t. params matches a central finite
+    difference of the same loss."""
     plant = Plant("grad_test", time_unit="s")
     plant.add_unit(
         CSTRUnit(
@@ -388,21 +384,18 @@ def test_ad_grad_through_plant(simple_model):
             conditions={"T": 293.15},
         )
     )
-    plant.add_influent("feed", _constant_influent(simple_model), to="t1.inlet")
+    plant.add_influent("feed", constant_feed(simple_model), to="t1.inlet")
 
     def loss(params):
         sol = plant.solve(t_span=(0.0, 100.0), t_eval=jnp.asarray([0.0, 100.0]), params=params)
-        return float(jnp.sum(sol.C_named("t1", "B")))
-
-    # Wrap properly for jax.grad.
-    def loss_traced(params):
-        sol = plant.solve(t_span=(0.0, 100.0), t_eval=jnp.asarray([0.0, 100.0]), params=params)
         return jnp.sum(sol.C_named("t1", "B"))
 
-    g = jax.grad(loss_traced)(plant.default_parameters())
+    g = jax.grad(loss)(plant.default_parameters())
     assert jnp.all(jnp.isfinite(g))
     # Increasing k (the only kinetic param) increases B at steady state.
     assert float(g[0]) > 0.0
+    p = plant.default_parameters()
+    assert float(g[0]) == pytest.approx(central_fd(loss, p, 0), rel=1e-4)
 
 
 def test_influent_interpolation(simple_model):
@@ -450,7 +443,9 @@ def test_param_layout_and_defaults_agree_for_shared_model(simple_model):
             )
         )
     layout = plant._build_parameter_layout()
-    assert layout.total_size == simple_model.n_params  # one shared block
+    # One shared kinetic block, then each tank's own static temperature "T".
+    assert layout.model_param_blocks == {simple_model.name: (0, simple_model.n_params)}
+    assert layout.total_size == simple_model.n_params + 2
     assert plant.default_parameters().shape == (layout.total_size,)
 
 
@@ -458,8 +453,8 @@ def test_distinct_models_sharing_a_name_rejected():
     """Two *distinct* models with the same name would collide in the
     name-keyed parameter blocks; the plant must reject that rather than
     silently mis-slice the parameter vector."""
-    net_a = aquakin.load_model_from_file("tests/fixtures/simple_model.yaml")
-    net_b = aquakin.load_model_from_file("tests/fixtures/simple_model.yaml")
+    net_a = aquakin.load_model_from_file(FIXTURES / "simple_model.yaml")
+    net_b = aquakin.load_model_from_file(FIXTURES / "simple_model.yaml")
     assert net_a is not net_b and net_a.name == net_b.name
     plant = Plant("collision", time_unit="s")
     plant.add_unit(
@@ -609,7 +604,7 @@ def test_connect_influent_as_source_errors(simple_model):
     """Using an influent name as a connect source points the user to
     add_influent(to=...)."""
     plant = _recycle_plant(simple_model)
-    plant.add_influent("feed", _constant_influent(simple_model), to="mix.fresh")
+    plant.add_influent("feed", constant_feed(simple_model), to="mix.fresh")
     with pytest.raises(ValueError, match="is an influent"):
         plant.connect("feed", "tank")
 
@@ -618,7 +613,7 @@ def test_add_influent_to_creates_connection(simple_model):
     """add_influent(to=...) registers the influent AND wires it, with no
     separate connect call."""
     plant = _recycle_plant(simple_model)
-    plant.add_influent("feed", _constant_influent(simple_model), to="mix.fresh")
+    plant.add_influent("feed", constant_feed(simple_model), to="mix.fresh")
     assert "feed" in plant.influents
     inf_conn = [c for c in plant.connections if c.from_unit is None]
     assert len(inf_conn) == 1
@@ -918,7 +913,7 @@ def test_plant_solve_gradient_leaks_no_tracer(gradient, wrt, make_cstr_plant):
     # The per-unit param memo retains no tracer from the traced grad above.
     cache = plant.__dict__.get("_params_unit_cache")
     if cache is not None:
-        assert not any(isinstance(v, jax.core.Tracer) for v in cache[1].values())
+        assert not is_traced(*cache[1].values())
 
 
 def test_bsm1_rhs_traces_do_not_cache_slices_of_closed_over_parameters():
@@ -942,7 +937,7 @@ def test_bsm1_rhs_traces_do_not_cache_slices_of_closed_over_parameters():
     eager = plant._rhs(jnp.asarray(0.5), state, params)
     assert bool(jnp.allclose(second, eager, rtol=1e-10, atol=1e-10))
     cache = plant._params_unit_cache
-    assert not any(isinstance(value, jax.core.Tracer) for value in cache[1].values())
+    assert not is_traced(*cache[1].values())
     assert plant._params_for_unit("tank1", params) is cache[1]["tank1"]
 
 
@@ -1103,7 +1098,7 @@ def test_recycle_presolve_skipped_without_recycle(simple_model):
             conditions={"T": 293.15},
         )
     )
-    plant.add_influent("feed", _constant_influent(simple_model), to="tank.inlet")
+    plant.add_influent("feed", constant_feed(simple_model), to="tank.inlet")
     assert _recycle_warnings(plant) == []
 
 

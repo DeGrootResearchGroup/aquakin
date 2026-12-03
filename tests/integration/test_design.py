@@ -261,23 +261,23 @@ def test_reactor_units_autodetect_fails_without_as_reactors():
 
 
 def test_pick_influent_branches():
-    """`_pick_influent` reads only `plant.influents`, so exercise its four
+    """`main_influent` reads only `plant.influents`, so exercise its four
     branches with lightweight stubs (no plant build/solve needed)."""
     from types import SimpleNamespace
 
-    from aquakin.plant.design import _pick_influent
+    from aquakin.plant.design import main_influent
 
     a, b, feed = object(), object(), object()
     # Sole influent -> returned.
-    assert _pick_influent(SimpleNamespace(influents={"only": a}), None) is a
+    assert main_influent(SimpleNamespace(influents={"only": a}), None) is a
     # Several, one named "feed" -> the feed.
-    assert _pick_influent(SimpleNamespace(influents={"x": a, "feed": feed}), None) is feed
+    assert main_influent(SimpleNamespace(influents={"x": a, "feed": feed}), None) is feed
     # Several, no "feed" -> must disambiguate.
     with pytest.raises(ValueError, match="pass influent_name="):
-        _pick_influent(SimpleNamespace(influents={"x": a, "y": b}), None)
+        main_influent(SimpleNamespace(influents={"x": a, "y": b}), None)
     # Explicit unknown name -> clear error.
     with pytest.raises(ValueError, match="Unknown influent"):
-        _pick_influent(SimpleNamespace(influents={"x": a}), "ghost")
+        main_influent(SimpleNamespace(influents={"x": a}), "ghost")
 
 
 # ----- Achieved metrics from a plant solution ------------------------------
@@ -376,11 +376,6 @@ def _srt_by_hand(plant, sol, model):
 
 
 @pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
-
-
-@pytest.fixture(scope="module")
 def ideal_warm(asm1):
     plant = _bsm1(asm1)
     return plant, _warm_solution(plant)
@@ -418,6 +413,14 @@ def test_sludge_metrics_rejects_unknown_substrate(bad):
     ``plant``/``solution``, so no solve is needed."""
     with pytest.raises(ValueError, match="substrate must be one of"):
         sludge_metrics(None, None, substrate=bad)
+
+
+def test_sludge_metrics_rejects_an_explicit_reactor_without_a_volume(ideal_warm):
+    """An explicit ``reactor_units`` entry with no fixed volume (a splitter) is
+    named in a ``TypeError``: its volume is part of the solids inventory."""
+    plant, sol = ideal_warm
+    with pytest.raises(TypeError, match=r"unit 'underflow_split' .* not a FixedVolumeUnit"):
+        sludge_metrics(plant, sol, reactor_units=[_REACTORS[0], "underflow_split"])
 
 
 def test_plant_sludge_age_matches_sludge_metrics(ideal_warm):

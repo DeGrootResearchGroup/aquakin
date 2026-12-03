@@ -42,6 +42,7 @@ pytest-xdist==3.8.0
 pytest-timeout==2.4.0
 pytest-split==0.11.0
 sybil==10.1.0
+hypothesis==6.170.24
 
 # --- lint tooling (the `lint` extra): uv resolves this file per Python version
 uv==0.13.7
@@ -57,6 +58,11 @@ trame-client==4.1.4
 trame-common==1.2.9
 trame-server==4.1.2
 trame-vuetify==3.3.0
+# The editor's own window (`aquakin_ui/window.py`); its platform toolkits
+# (pyobjc on macOS, pythonnet on Windows) follow from it.
+pywebview==6.2.1
+bottle==0.13.5
+proxy-tools==0.1.0
 
 # --- the MCP server's extra (`mcp`); the SDK and its wire types release together
 mcp==2.3.0
@@ -64,3 +70,6 @@ mcp-types==2.3.0
 
 # --- The editor's browser tests (the `browser` extra; `browser` CI job only) ---
 playwright==1.63.0
+
+# --- Mutation testing (the `mutation` extra; `mutation` CI job only) ----------
+mutmut==3.8.1

@@ -67,6 +67,7 @@ class _Inputs(NamedTuple):
     C: object
     channels: object
     signals: Mapping
+    constants: Mapping
 
 
 class _LawParser(ClosureParser):
@@ -79,7 +80,7 @@ class _LawParser(ClosureParser):
         super().__init__(text)
         self.constants = constants
         self.species_index = species
-        self.species: dict[str, int] = {}
+        self.species: list[str] = []
         self.channels: list[str] = []
         self.signals: list[str] = []
 
@@ -92,7 +93,7 @@ class _LawParser(ClosureParser):
     def variable(self, token: Token) -> Callable:
         name = token.value
         if name in self.constants:
-            return lambda x, v=float(self.constants[name]): v
+            return lambda x, c=name: x.constants[c]
         if name == "t":
             return lambda x: x.t
         if name in CHANNELS:
@@ -113,8 +114,11 @@ class _LawParser(ClosureParser):
                 f"'[{name.value}]' at position {token.pos} is not a species of the sensed "
                 f"model.{hint}"
             )
-        self.species.setdefault(name.value, self.species_index.get(name.value, -1))
-        return lambda x, i=self.species[name.value]: x.C[i]
+        if name.value not in self.species:
+            self.species.append(name.value)
+        # The index is looked up when the law is evaluated: a law compiled with no
+        # model is refused by compile_law before it is ever evaluated.
+        return lambda x, n=name.value, index=self.species_index: x.C[index[n]]
 
 
 @dataclass(frozen=True)
@@ -139,13 +143,14 @@ class ControlLaw:
     signals: tuple[str, ...]
     _fn: Callable
     _weights: tuple | None
+    _constants: Mapping
 
     @property
     def reads_stream(self) -> bool:
         """Whether the law reads the sensed stream (a species or a channel)."""
         return bool(self.species or self.channels)
 
-    def __call__(self, t, C, signals: Mapping, params) -> jnp.ndarray:
+    def __call__(self, t, C, signals: Mapping, params, constants=None) -> jnp.ndarray:
         """The law's value.
 
         Parameters
@@ -159,6 +164,9 @@ class ControlLaw:
             The signals published so far.
         params : jnp.ndarray
             The sensed model's parameter vector, which the channel weights follow.
+        constants : mapping, optional
+            The value of each named constant (its controller's parameters);
+            ``None`` (default) uses the values the law was compiled with.
 
         Returns
         -------
@@ -169,7 +177,10 @@ class ControlLaw:
         if self._weights is not None:
             W, idx, theta0, dW = self._weights
             channels = C @ weights_at(W, idx, theta0, dW, params)
-        return jnp.asarray(self._fn(_Inputs(t, C, channels, signals)), dtype=float)
+        values = self._constants if constants is None else constants
+        # Each a float array, as every leaf of the language is (core/time_expr.py).
+        values = {k: jnp.asarray(v, dtype=float) for k, v in values.items()}
+        return jnp.asarray(self._fn(_Inputs(t, C, channels, signals, values)), dtype=float)
 
 
 def compile_law(text: str, constants: Mapping[str, float], model=None, *, what: str) -> ControlLaw:
@@ -226,7 +237,13 @@ def compile_law(text: str, constants: Mapping[str, float], model=None, *, what: 
         )
     weights = _channel_weights(model, parser.channels, what) if parser.channels else None
     return ControlLaw(
-        text, tuple(parser.species), tuple(parser.channels), tuple(parser.signals), fn, weights
+        text,
+        tuple(parser.species),
+        tuple(parser.channels),
+        tuple(parser.signals),
+        fn,
+        weights,
+        dict(constants),
     )
 
 
@@ -240,5 +257,8 @@ def _channel_weights(model, channels: list[str], what: str) -> tuple:
         mm = measure_map(model, channels)
     except KeyError as exc:
         raise ControlLawError(f"{what}: {exc.args[0]}") from None
-    idx = np.asarray([model.param_index[name] for name in mm.params], int)
+    # The dtype is invisible to a test: asarray infers int for a non-empty index
+    # list, and an empty one is never indexed (weights_at returns W unchanged).
+    indices = [model.param_index[name] for name in mm.params]
+    idx = np.asarray(indices, int)  # pragma: no mutate - the dtype, as said above
     return jnp.asarray(mm.W), idx, jnp.asarray(mm.theta0), jnp.asarray(mm.dW)

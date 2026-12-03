@@ -198,6 +198,33 @@ def test_defining_a_node_cannot_shadow_a_builtin():
     assert type(parse_rate_expression("monod([A], K)")) is MonodNode
 
 
+def test_a_node_defined_elsewhere_does_not_hide_the_builtins_after_it():
+    """The walk skips a class defined outside ``core.nodes`` and goes on to
+    every built-in. A class defined straight on ``ASTNode`` is the first one
+    the walk visits, so stopping there would leave the grammar empty; the test
+    holds no matter which classes earlier tests left for the garbage collector."""
+    from aquakin.core import nodes
+    from aquakin.core import parser as P
+
+    @dataclass(frozen=True)
+    class Foreign(ASTNode):
+        pass
+
+    builtins = {
+        cls.__dict__["FUNCTION_NAME"]: cls
+        for cls in vars(nodes).values()
+        if isinstance(cls, type)
+        and issubclass(cls, ASTNode)
+        and cls.__module__ == nodes.__name__
+        and "FUNCTION_NAME" in cls.__dict__
+    }
+    assert "monod" in builtins
+
+    P.refresh_function_registry()
+    assert {name: cls for name, (cls, _) in P._FUNCTIONS.items()} == builtins
+    assert Foreign not in {cls for cls, _ in P._FUNCTIONS.values()}
+
+
 def test_registering_over_a_builtin_name_is_refused():
     @dataclass(frozen=True)
     class Clash(RateFunction):
@@ -284,7 +311,10 @@ def test_unregistering_removes_it_from_the_grammar():
 
 
 def test_unregistering_an_unknown_name_is_a_no_op():
-    unregister_rate_function("never_registered")  # must not raise
+    """It neither raises nor touches the registered functions."""
+    before = registered_rate_functions()
+    unregister_rate_function("never_registered")
+    assert registered_rate_functions() == before
 
 
 def test_registered_functions_mapping_is_a_copy():

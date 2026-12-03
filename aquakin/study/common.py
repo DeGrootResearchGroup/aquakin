@@ -8,12 +8,21 @@ aquakin must still read, so they do not change.
 from __future__ import annotations
 
 import datetime as _dt
+from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
 from aquakin.integrate.calibration.saved import COVARIANCE_FILE as COVARIANCE_FILE
 from aquakin.integrate.calibration.saved import FIT_FILE as FIT_FILE
 from aquakin.integrate.calibration.saved import PARAMETERS_FILE as PARAMETERS_FILE
+from aquakin.plant.saved.common import DRAWS_FILE as DRAWS_FILE
+from aquakin.plant.saved.common import FINAL_STATE_FILE as FINAL_STATE_FILE
+from aquakin.plant.saved.common import INDEX_FILE as INDEX_FILE
+from aquakin.plant.saved.common import MEASURED_FILE as MEASURED_FILE
+from aquakin.plant.saved.common import STATES_DIR as STATES_DIR
+from aquakin.plant.saved.common import STATISTICS_FILE as STATISTICS_FILE
+from aquakin.plant.saved.common import STREAM_PREFIX as STREAM_PREFIX
+from aquakin.plant.saved.common import STREAMS_FILE as STREAMS_FILE
 
 #: The folder of a project that holds its studies, one folder each.
 STUDIES_DIR = "studies"
@@ -39,14 +48,12 @@ SNAPSHOT = "snapshot"
 # a project written by an earlier aquakin must still read. A calibrate study's
 # fit files (PARAMETERS_FILE, FIT_FILE, COVARIANCE_FILE) are those of a saved
 # fit, imported above from aquakin.integrate.calibration.saved and re-exported
-# here, where the reader and the stored-names test take them.
-FINAL_STATE_FILE = "final_state.yaml"
+# here, where the reader and the stored-names test take them. The files any
+# folder of saved results holds (final state, streams, measured channels,
+# states, index, statistics, draws) are named in aquakin.plant.saved.common.
 # simulate at steady state
 STREAMS_STEADY_FILE = "streams.yaml"
 MEASURED_STEADY_FILE = "measured.yaml"
-# simulate in time
-STREAMS_FILE = "streams.csv"
-MEASURED_FILE = "measured.csv"
 # fisher
 FISHER_FILE = "fisher.csv"
 FISHER_SUMMARY_FILE = "summary.yaml"
@@ -57,8 +64,7 @@ PROFILE_FILE = "profile.csv"
 PROFILE_SUMMARY_FILE = "profile.yaml"
 # rank
 RANKING_FILE = "ranking.csv"
-# posterior: the draws of every chain, and their summary and diagnostics.
-DRAWS_FILE = "draws.csv"
+# posterior: the summary and diagnostics of its draws (DRAWS_FILE).
 POSTERIOR_FILE = "posterior.yaml"
 # design: the optimized experiments, the criterion and the standard errors.
 DESIGN_FILE = "design.yaml"
@@ -67,7 +73,8 @@ FIT_SNAPSHOT = "fit"
 
 #: The kinds of study. Each has a runner (``_RUNNERS``), required fields
 #: (``_REQUIRED``), a form entry and a result reader (:mod:`aquakin.study.form`).
-KINDS = ("simulate", "fisher", "calibrate", "profile", "rank", "posterior", "design")
+Kind = Literal["simulate", "fisher", "calibrate", "profile", "rank", "posterior", "design"]
+KINDS: tuple[str, ...] = get_args(Kind)
 #: Every state :func:`check_study` can report (see :class:`StudyStatus`).
 STATES = ("not run", "fresh", "stale", "damaged", "failed", "cancelled")
 #: The states of a study whose last run finished, so it has results to show or replace.

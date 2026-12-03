@@ -9,7 +9,8 @@ from pathlib import Path
 import yaml
 from pydantic import ValidationError
 
-from aquakin.core.model import CompiledModel, compile_model
+from aquakin.core.compiler import compile_model
+from aquakin.core.model import CompiledModel
 from aquakin.schema.inheritance import (
     apply_remove,
     merge_spec,
@@ -179,16 +180,35 @@ def model_fingerprint(text: str, source: str, base_dir=None) -> str:
     str
         A 64-character hex digest.
     """
+    return _data_fingerprint(
+        _resolve_inheritance(parse_model_yaml(text), source, base_dir, seen=())
+    )
+
+
+def _data_fingerprint(data: dict) -> str:
+    """:func:`model_fingerprint` of a mapping already resolved, so a loader that
+    has resolved the YAML to build the model does not parse it a second time."""
     import hashlib
     import json
 
-    data = _resolve_inheritance(parse_model_yaml(text), source, base_dir, seen=())
     canonical = json.dumps(data, sort_keys=True, default=str, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 def _yaml_to_spec(text: str, source: str, *, base_dir=None) -> ModelSpec:
+    return _validated(resolve_model_data(text, source, base_dir), source)
+
+
+def _resolved_spec(text: str, source: str, *, base_dir=None) -> tuple[ModelSpec, str]:
+    """The validated model and its :func:`model_fingerprint`, from one parse."""
     data = resolve_model_data(text, source, base_dir)
+    # Hashed before validation, so the fingerprint is of the content as written
+    # whatever validation does with the mapping.
+    fingerprint = _data_fingerprint(data)
+    return _validated(data, source), fingerprint
+
+
+def _validated(data: dict, source: str) -> ModelSpec:
     try:
         return ModelSpec.model_validate(data)
     except ValidationError as exc:
@@ -280,7 +300,7 @@ def load_model(name: str, *, activity_model: str | None = None) -> CompiledModel
         )
         raise FileNotFoundError(f"Built-in model '{name}' not found. Available: {available}")
     text = resource.read_text(encoding="utf-8")
-    spec = _yaml_to_spec(text, f"built-in model '{name}'")
+    spec, fingerprint = _resolved_spec(text, f"built-in model '{name}'")
     if activity_model is not None:
         spec = _apply_activity_override(spec, activity_model)
         return compile_model(spec)
@@ -288,7 +308,7 @@ def load_model(name: str, *, activity_model: str | None = None) -> CompiledModel
     # Where the model came from, for writing it into a flowsheet spec. A plain
     # attribute rather than a field, so a modified copy (dataclasses.replace)
     # does not carry it and is not mistaken for the shipped model.
-    net._aquakin_source = ("shipped", name, model_fingerprint(text, name))
+    net._aquakin_source = ("shipped", name, fingerprint)
     _MODEL_CACHE[name] = net
     return net
 
@@ -312,11 +332,11 @@ def load_model_from_file(path: str | Path, *, activity_model: str | None = None)
     if not p.is_file():
         raise FileNotFoundError(f"Model file not found: {p}")
     text = p.read_text(encoding="utf-8")
-    spec = _yaml_to_spec(text, str(p), base_dir=p.parent)
+    spec, fingerprint = _resolved_spec(text, str(p), base_dir=p.parent)
     if activity_model is not None:
         spec = _apply_activity_override(spec, activity_model)
         return compile_model(spec)
     net = compile_model(spec)
     # See load_model; the fingerprint is the content this model was built from.
-    net._aquakin_source = ("file", str(p.resolve()), model_fingerprint(text, str(p), p.parent))
+    net._aquakin_source = ("file", str(p.resolve()), fingerprint)
     return net

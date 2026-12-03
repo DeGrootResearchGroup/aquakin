@@ -25,11 +25,12 @@ from __future__ import annotations
 
 import warnings
 from dataclasses import dataclass, replace
+from typing import Any
 
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.integrate._common import Reactor
+from aquakin.integrate._common import ConditionedReactor
 from aquakin.integrate.calibrate import (
     FreeICConfig,
     OptimizerConfig,
@@ -135,7 +136,7 @@ def _interp_ci(grid, delta_loss, delta):
 
 
 def profile_likelihood(
-    reactor: Reactor,
+    reactor: ConditionedReactor,
     C0: jnp.ndarray,
     observations: jnp.ndarray,
     t_obs: jnp.ndarray,
@@ -287,7 +288,7 @@ def profile_likelihood(
         if isinstance(inner_bounds, dict):
             inner_bounds = {s: b for s, b in inner_bounds.items() if s in inner_free_ic}
         inner_free_ic_cfg = replace(free_ic, species=inner_free_ic, bounds=inner_bounds)
-    inner_kw = dict(
+    inner_kw: dict[str, Any] = dict(
         transforms=transforms,
         observed_species=observed_species,
         observation_fn=observation_fn,

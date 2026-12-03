@@ -33,6 +33,7 @@ from dataclasses import dataclass
 import jax
 import jax.numpy as jnp
 
+from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import DifferentiationConfig, IntegratorConfig
 from aquakin.integrate._solver import check_solve_result
 from aquakin.integrate._transforms import (
@@ -53,7 +54,7 @@ from aquakin.plant.results import PlantSolution
 logger = logging.getLogger(__name__)
 
 
-def _params_and_wrt(plant, params, wrt):
+def _params_and_wrt(plant, params, wrt) -> tuple[jnp.ndarray, list[int]]:
     """The full plant parameter vector and the flat indices of ``wrt``.
 
     A kinetic-only ``params`` (the model parameters without the flow setpoints
@@ -523,7 +524,7 @@ def steady_state_sensitivity(
     elasticity: bool = False,
     return_jacobian: bool = False,
     **steady_kwargs,
-) -> jnp.ndarray:
+) -> jnp.ndarray | tuple[jnp.ndarray, jnp.ndarray]:
     """Exact steady-state output sensitivities via the implicit function theorem.
 
     Solves the plant to steady state once, then returns ``d(output)/d(params)``
@@ -580,9 +581,10 @@ def steady_state_sensitivity(
 
     Returns
     -------
-    jnp.ndarray
+    jnp.ndarray or tuple[jnp.ndarray, jnp.ndarray]
         ``(m, k)`` sensitivity of the ``m`` outputs to the ``k`` selected
-        parameters (``k == n_params`` when ``wrt`` is ``None``).
+        parameters (``k == n_params`` when ``wrt`` is ``None``); with
+        ``return_jacobian=True``, the pair ``(sensitivity, dF/dy)``.
 
     Notes
     -----
@@ -912,6 +914,7 @@ def steady_state_dgsm(
             # Chain rule dg/dz = (dg/dtheta) * (dtheta/dz): express the
             # sensitivity in the transform space where the input is Gaussian,
             # so the DGSM and its Poincare constant are consistent.
+            assert input_transforms is not None, "checked for input_dist='normal' above"
             mult = np.array([_dtheta_dz(float(Z[i, j]), input_transforms[j]) for j in range(k)])
             S = S * mult[None, :]
         outs.append(np.asarray(o))
@@ -1035,10 +1038,15 @@ def solve_sensitivity(
     params : jnp.ndarray
         Plant parameter vector.
     wrt : sequence of str or int
-        The sensitivity parameters, as ``"<model>.<param>"`` names or flat
-        indices. The cached recycle map drops the ``dM/dtheta`` term, so this
-        is exact for kinetic parameters; a flow-setpoint sensitivity would
-        need the per-call map (not wired here).
+        The sensitivity parameters, as ``"<model>.<param>"`` kinetic names,
+        ``"<unit>.<setting>"`` operating-parameter names (a pump flow, a kLa, a
+        dose, a controller setpoint) or flat indices. The recycle and flow maps
+        are built once from ``params`` and held fixed through the solve, so their
+        own dependence on a parameter is not differentiated: exact for kinetic
+        parameters and for settings that set no flow. A flow or a split fraction
+        inside a recycle loop has matched a finite difference on the loops tried
+        (recycles through stateful tanks); check one in a new topology against a
+        finite difference before relying on it.
     operating : sequence of dict, optional
         Operating-parameter sensitivities computed alongside ``wrt``, each a
         differentiable multiplicative scale on an influent (nominal 1.0, so
@@ -1120,9 +1128,7 @@ def solve_sensitivity(
     plant._build_parameter_layout()
     params_full, free_list = _params_and_wrt(plant, params, wrt)
     y0 = plant.initial_state() if y0 is None else jnp.asarray(y0)
-    if corrector == "staggered" and (
-        isinstance(params_full, jax.core.Tracer) or isinstance(y0, jax.core.Tracer)
-    ):
+    if corrector == "staggered" and (is_traced(params_full) or is_traced(y0)):
         raise TypeError(
             "solve_sensitivity(corrector='staggered') needs concrete params / y0: "
             "it is a forward-only integrator and cannot be traced or "

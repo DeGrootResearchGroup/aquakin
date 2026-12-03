@@ -1,0 +1,959 @@
+"""A unit's operating settings are plant parameters, ``"<unit>.<setting>"``.
+
+A unit names the settings that are parameters in
+``FlowParameterized.parameter_settings``; the plant seeds each one's slot with
+the setting and the unit reads the live value from the parameter vector. For
+every such unit the plant here is built twice: once at the setting's value and
+once at another. Setting the parameter of the first to the other value must give
+exactly the right-hand side and the streams of the second (so the parameter is
+read everywhere the setting was), and the derivative with respect to it must
+equal a central finite difference.
+
+The closed-form tests below then follow three of them through a steady state:
+the MBR's wasting flow (its SRT), a DO controller's setpoint and a fixed dose
+flow.
+"""
+
+from dataclasses import dataclass, field
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+from aquakin.plant import (
+    Aeration,
+    ChlorineContactUnit,
+    CSTRUnit,
+    DosingUnit,
+    ExpressionController,
+    HeadspaceDigesterUnit,
+    HydraulicDelayUnit,
+    IdealClarifier,
+    IdealThickener,
+    InterfaceSettling,
+    MBRUnit,
+    PIController,
+    Plant,
+    PrimaryClarifier,
+    Reagent,
+    SBRPhase,
+    SBRUnit,
+    StorageTank,
+    TakacsClarifier,
+    UVUnit,
+    storage_report,
+)
+from aquakin.plant.dosing import dose_flow_series
+from aquakin.plant.influent import InfluentExpression, InfluentSeries
+from aquakin.plant.mixer import RatioSplitter
+from tests.helpers import constant_feed
+
+T_REF = {"T": 293.15}
+
+
+def _plant(model, unit, to, *downstream, connect=(), C=(1.0, 2.0)):
+    """A plant on the seconds clock: ``unit`` fed ``Q = 10`` of ``C`` on ``to``,
+    then the ``downstream`` units wired by ``connect``."""
+    plant = Plant("p", time_unit="s")
+    plant.add_unit(unit)
+    for d in downstream:
+        plant.add_unit(d)
+    for src, dst in connect:
+        plant.connect(src, dst)
+    plant.add_influent("feed", constant_feed(model, Q=10.0, C=C), to=to)
+    return plant
+
+
+def _tank(model, aeration=None):
+    return CSTRUnit(
+        name="tank",
+        model=model,
+        volume=100.0,
+        input_port_names=["inlet"],
+        conditions=T_REF,
+        aeration=aeration,
+    )
+
+
+def _mbr(m, **s):
+    unit = MBRUnit(
+        name="mbr",
+        model=m,
+        volume=100.0,
+        conditions=T_REF,
+        particulate_species=["B"],
+        initial_fouling=0.3,
+        **{
+            "waste_flow": 2.0,
+            "rejection": 0.999,
+            "membrane_area": 5.0,
+            "fouling_rate": 0.1,
+            "fouling_relax": 0.05,
+            **s,
+        },
+    )
+    return _plant(m, unit, "mbr.feed")
+
+
+def _do_loop(m, do_setpoint=2.0, **pi):
+    aeration = Aeration(species="A", do_setpoint=do_setpoint, do_sat=4.0, **pi)
+    plant = Plant("p", time_unit="s")
+    plant.add_unit(_tank(m, aeration))
+    plant.add_influent("feed", constant_feed(m), to="tank.inlet")
+    return plant
+
+
+def _saturated_loop_state(plant):
+    """The DO loop with its integral far above the kLa bound, so the output
+    saturates and the anti-windup term (and so ``Tt``) acts."""
+    return plant.initial_state().at[-1].set(1000.0)
+
+
+def _law_loop(m, **constants):
+    """A tank whose kLa an expression controller sets from its ``A``."""
+    plant = Plant("p", time_unit="s")
+    plant.add_unit(_tank(m, Aeration(species="A", kla_signal="kla", do_sat=4.0)))
+    plant.add_unit(
+        ExpressionController(
+            "ctrl",
+            model=m,
+            signal_name="kla",
+            law="clip(offset + Kp*(sp - [A]), 0, 10)",
+            constants={"Kp": 40.0, "sp": 1.0, "offset": 0.3, **constants},
+        )
+    )
+    plant.connect("tank.out", "ctrl.measured")
+    plant.add_influent("feed", constant_feed(m), to="tank.inlet")
+    return plant
+
+
+def _pi_loop(m, **pi):
+    """A tank whose kLa a PI controller without anti-windup sets from its ``A``."""
+    plant = Plant("p", time_unit="s")
+    plant.add_unit(_tank(m, Aeration(species="A", kla_signal="kla", do_sat=4.0)))
+    tuning = {"setpoint": 1.0, "Kp": 40.0, "Ti": 0.003, "Tt": 0.002, "offset": 0.3, **pi}
+    plant.add_unit(
+        PIController(
+            name="pi",
+            model=m,
+            measured_species="A",
+            out_min=0.0,
+            out_max=10.0,
+            signal_name="kla",
+            use_antiwindup=False,
+            **tuning,
+        )
+    )
+    plant.connect("tank.out", "pi.measured")
+    plant.add_influent("feed", constant_feed(m), to="tank.inlet")
+    return plant
+
+
+def _law_loop_state(plant):
+    """``A = 0.9``: the law's output, 4.3, is inside its clip, so every constant acts."""
+    return plant.initial_state().at[0].set(0.9)
+
+
+def _dose(m, **s):
+    unit = DosingUnit("dose", Reagent.from_species(m, A=5.0), **s)
+    return _plant(m, unit, "dose.in", _tank(m), connect=[("dose.out", "tank.inlet")])
+
+
+def _fixed_dose(m, flow=0.5):
+    return _dose(m, flow=flow)
+
+
+def _feedback_dose(m, setpoint=0.4):
+    return _dose(m, setpoint=setpoint, measured_species="A", sensor="tank")
+
+
+def _storage(m, **s):
+    return _plant(m, StorageTank("store", m, volume=50.0, **s), "store.in")
+
+
+def _fixed_release(m, output_flow=7.0):
+    return _storage(m, output_flow=output_flow)
+
+
+def _level_control(m, **s):
+    return _storage(m, **{"level_setpoint": 20.0, "level_gain": 0.5, "output_flow_bias": 8.0, **s})
+
+
+def _uv(m, intensity=3.5):
+    unit = UVUnit("uv", m, volume=1.0, intensity=intensity, d10=6.0, inlet_density=1.0e6)
+    return _plant(m, unit, "uv.in")
+
+
+def _chlorine(m, dose=2.0):
+    unit = ChlorineContactUnit(
+        "cl", m, volume=10.0, dose=dose, ct_per_log=1.0, decay_rate=0.01, initial_residual=0.5
+    )
+    return _plant(m, unit, "cl.in")
+
+
+def _thickener(m, **s):
+    unit = IdealThickener(
+        "thick",
+        m,
+        settling_species=("B",),
+        tss_species=("B",),
+        tss_factor=1.0,
+        **{"target_tss_percent": 0.01, "tss_removal_percent": 98.0, **s},
+    )
+    return _plant(m, unit, "thick.inlet")
+
+
+def _clarifier(m, capture_efficiency=0.9):
+    unit = IdealClarifier(
+        "clar",
+        m,
+        underflow_Q=2.0,
+        capture_efficiency=capture_efficiency,
+        particulate_species=["B"],
+    )
+    return _plant(m, unit, "clar.inlet")
+
+
+def _delay(m, tau=0.5):
+    return _plant(m, HydraulicDelayUnit("delay", m, tau=tau, initial_flow=5.0), "delay.in")
+
+
+def _digester(core, T=308.15, **s):
+    unit = HeadspaceDigesterUnit(
+        name="dig",
+        model=core,
+        volume=2000.0,
+        gas_volume=200.0,
+        conditions={"T": T, "pH": 7.1},
+        **{"kla": 200.0, "k_p": 5.0e4, **s},
+    )
+    plant = Plant("p", time_unit="d")
+    plant.add_unit(unit)
+    feed = core.default_concentrations()
+    plant.add_influent(
+        "feed",
+        InfluentSeries(
+            t=jnp.asarray([0.0, 10.0]),
+            Q=jnp.asarray([100.0, 100.0]),
+            C=jnp.stack([feed, feed]),
+            model=core,
+        ),
+        to="dig.inlet",
+    )
+    return plant
+
+
+def _digester_state(plant):
+    """The digester's default state with a headspace above the vent pressure
+    (about 1.2 bar), so the biogas outflow (and so ``k_p``) is live."""
+    y = plant.initial_state()
+    n_gas = plant.units["dig"].state_size - plant.units["dig"].model.n_species
+    return y.at[-n_gas:].set(200.0)
+
+
+def _aerated(m, **a):
+    """The tank aerated on ``A`` at a fixed kLa, with ``alpha`` and ``beta`` off 1."""
+    aeration = Aeration(species="A", **{"kla": 0.3, "do_sat": 4.0, "alpha": 0.8, "beta": 0.95, **a})
+    plant = Plant("p", time_unit="s")
+    plant.add_unit(_tank(m, aeration))
+    plant.add_influent("feed", constant_feed(m), to="tank.inlet")
+    return plant
+
+
+def _primary(m, **s):
+    """A primary clarifier with an HRT of 2 d (the feed is 10 m3/s), where its
+    removal fraction is inside its clip, so ``f_corr`` and ``f_X`` act."""
+    unit = PrimaryClarifier(
+        name="primary",
+        model=m,
+        volume=10.0 * 2 * 86400.0,
+        settling_species=("B",),
+        **{"f_PS": 0.2, "f_corr": 0.65, "f_X": 0.85, **s},
+    )
+    return _plant(m, unit, "primary.inlet")
+
+
+def _ratio(m, a=0.3):
+    unit = RatioSplitter(name="split", model=m, output_port_ratios={"a": a, "b": 1.0 - a})
+    return _plant(m, unit, "split.in")
+
+
+def _takacs(asm1, **settling):
+    """A Takács settler on the day clock fed mixed liquor, with the BSM
+    settling parameters but those given."""
+    from aquakin.plant.takacs import _BSM1_TAKACS_DEFAULTS
+
+    unit = TakacsClarifier(
+        name="settler",
+        model=asm1,
+        area=1500.0,
+        height=4.0,
+        underflow_Q=18000.0,
+        settling_params={**_BSM1_TAKACS_DEFAULTS, **settling},
+    )
+    plant = Plant("p", time_unit="d")
+    plant.add_unit(unit)
+    feed = InfluentSeries.constant(asm1, XS=200.0, XI=1000.0, XB_H=2000.0, Q=36000.0)
+    plant.add_influent("feed", feed, to="settler.inlet")
+    return plant
+
+
+def _takacs_state(plant):
+    """A blanket of layer TSS from thick at the bottom to dilute at the top,
+    each layer in a different settling regime; the layer at 700 g/m3 is near
+    the velocity's peak, where ``vmax`` caps it."""
+    unit = plant.units["settler"]
+    factors = unit._factors_arr
+    tss = jnp.asarray([8000.0, 4000.0, 2000.0, 1200.0, 700.0, 500.0, 300.0, 100.0, 30.0, 5.0])
+    layers = tss[:, None] * jnp.ones((1, factors.shape[0])) / jnp.sum(factors)
+    return layers.reshape(-1)
+
+
+def _aerated_sbr(m, **s):
+    """A continuously fed SBR aerating ``A`` in its react phase."""
+    react_kla = s.pop("react_kla", 2.0)
+    phases = [
+        SBRPhase("fill", 5.0, feed=True),
+        SBRPhase("react", 10.0, kla=react_kla),
+        SBRPhase("settle", 5.0, settle=True),
+        SBRPhase("decant", 5.0, decant=True),
+        SBRPhase("idle", 2.0),
+    ]
+    sbr = SBRUnit(
+        "sbr",
+        m,
+        phases,
+        **{
+            "full_volume": 100.0,
+            "feed_flow": None,
+            "decant_flow": 10.0,
+            "settling": InterfaceSettling(v_settle=2.0, area=10.0, remix_rate=1.0),
+            "particulate_species": ["B"],
+            "initial_fraction": 0.5,
+            "conditions": T_REF,
+            "feed": "continuous",
+            "oxygen_species": "A",
+            "do_sat": 4.0,
+            **s,
+        },
+    )
+    plant = Plant("p", time_unit="s")
+    plant.add_unit(sbr)
+    plant.add_influent(
+        "feed", InfluentExpression(m, Q=50.0 / 27.0, composition={"A": 1.0}), to="sbr.feed"
+    )
+    return plant
+
+
+def _asm1_tank(asm1, influent_T, T=293.15, T_offset=0.0):
+    """An unaerated ASM1 tank on the day clock at static ``T``, fed mixed liquor
+    at ``influent_T + T_offset`` (no temperature when ``influent_T`` is None)."""
+    plant = Plant("p", time_unit="d")
+    plant.add_unit(
+        CSTRUnit(
+            name="tank", model=asm1, volume=1000.0, input_port_names=["inlet"], conditions={"T": T}
+        )
+    )
+    temperature = {} if influent_T is None else {"T": influent_T + T_offset}
+    feed = InfluentSeries.constant(asm1, SS=60.0, SNH=30.0, XB_H=500.0, Q=5000.0, **temperature)
+    plant.add_influent("feed", feed, to="tank.inlet")
+    return plant
+
+
+def _mbr_state(plant):
+    """The unit's default state with solids ``B = 2`` held (so an MBR's
+    ``rejection`` and a primary clarifier's removal act)."""
+    return plant.initial_state().at[1].set(2.0)
+
+
+@dataclass
+class Case:
+    """One unit: its plant ``build(model, **settings)``, the names of the
+    plant's operating parameters, and for each parameter the setting the plant
+    is rebuilt with and a second value for it."""
+
+    build: object
+    names: list
+    changes: dict  # parameter name -> (setting keyword, other value)
+    model: str = "simple_model"
+    times: tuple = (0.0,)
+    state: object = None
+    extra: dict = field(default_factory=dict)
+    # Parameters that are there but move nothing in this plant: a static
+    # temperature where the model's rates do not depend on it, or where the
+    # inflow carries the temperature.
+    inert: tuple = ()
+
+
+CASES = {
+    "aerated_tank": Case(
+        _aerated,
+        ["tank.kla", "tank.alpha", "tank.beta", "tank.do_sat", "tank.T"],
+        {
+            "tank.kla": ("kla", 0.5),
+            "tank.alpha": ("alpha", 0.6),
+            "tank.beta": ("beta", 0.9),
+            "tank.do_sat": ("do_sat", 5.0),
+        },
+        inert=("tank.T",),
+    ),
+    "primary_clarifier": Case(
+        _primary,
+        ["primary.f_PS", "primary.f_corr", "primary.f_X"],
+        {"primary.f_corr": ("f_corr", 0.7), "primary.f_X": ("f_X", 0.8)},
+        state=_mbr_state,  # solids B = 2 held, so the removal acts
+    ),
+    "ratio_splitter": Case(_ratio, ["split.a"], {"split.a": ("a", 0.5)}),
+    "takacs": Case(
+        _takacs,
+        [
+            "settler.underflow_Q",
+            "settler.v0",
+            "settler.vmax",
+            "settler.rh",
+            "settler.rp",
+            "settler.fns",
+        ],
+        {
+            "settler.v0": ("v0", 400.0),
+            "settler.vmax": ("vmax", 200.0),
+            "settler.rh": ("rh", 0.0005),
+            "settler.rp": ("rp", 0.003),
+            "settler.fns": ("fns", 0.003),
+        },
+        model="asm1",
+        state=_takacs_state,
+    ),
+    # The fill (t = 1), react (t = 10) and decant (t = 22) phases.
+    "aerated_sbr": Case(
+        _aerated_sbr,
+        ["sbr.decant_flow", "sbr.do_sat", "sbr.T", "sbr.react.kla"],
+        {"sbr.do_sat": ("do_sat", 5.0), "sbr.react.kla": ("react_kla", 3.0)},
+        model="sbr_model",
+        times=(1.0, 10.0, 22.0),
+        inert=("sbr.T",),
+    ),
+    "mbr": Case(
+        _mbr,
+        [
+            "mbr.fouling_rate",
+            "mbr.fouling_relax",
+            "mbr.waste_flow",
+            "mbr.rejection",
+            "mbr.membrane_area",
+            "mbr.T",
+        ],
+        {
+            "mbr.waste_flow": ("waste_flow", 3.0),
+            "mbr.rejection": ("rejection", 0.9),
+            "mbr.membrane_area": ("membrane_area", 8.0),
+            "mbr.fouling_rate": ("fouling_rate", 0.3),
+            "mbr.fouling_relax": ("fouling_relax", 0.2),
+        },
+        state=_mbr_state,
+        inert=("mbr.T",),
+    ),
+    "do_setpoint": Case(
+        _do_loop,
+        [
+            "tank.alpha",
+            "tank.beta",
+            "tank.do_sat",
+            "tank.T",
+            "tank_aeration.setpoint",
+            "tank_aeration.Kp",
+            "tank_aeration.Ti",
+            "tank_aeration.Tt",
+            "tank_aeration.offset",
+        ],
+        {
+            "tank_aeration.setpoint": ("do_setpoint", 2.5),
+            "tank_aeration.Kp": ("Kp", 30.0),
+            "tank_aeration.Ti": ("Ti", 0.003),
+            "tank_aeration.Tt": ("Tt", 0.002),
+            "tank_aeration.offset": ("kla_offset", 100.0),
+        },
+        inert=("tank.T",),
+        state=_saturated_loop_state,
+    ),
+    "expression_controller": Case(
+        _law_loop,
+        ["tank.alpha", "tank.beta", "tank.do_sat", "tank.T", "ctrl.Kp", "ctrl.sp", "ctrl.offset"],
+        {"ctrl.Kp": ("Kp", 30.0), "ctrl.sp": ("sp", 1.2), "ctrl.offset": ("offset", 0.5)},
+        inert=("tank.T",),
+        state=_law_loop_state,
+    ),
+    "pi_without_antiwindup": Case(
+        _pi_loop,
+        ["tank.alpha", "tank.beta", "tank.do_sat", "tank.T", "pi.setpoint", "pi.Kp", "pi.Ti", "pi.offset"],
+        {
+            "pi.Kp": ("Kp", 30.0),
+            "pi.Ti": ("Ti", 0.004),
+            "pi.setpoint": ("setpoint", 1.2),
+            "pi.offset": ("offset", 0.5),
+        },
+        inert=("tank.T",),
+        state=_law_loop_state,
+    ),
+    "fixed_dose": Case(
+        _fixed_dose, ["dose.flow", "tank.T"], {"dose.flow": ("flow", 0.8)}, inert=("tank.T",)
+    ),
+    "feedback_dose": Case(
+        _feedback_dose,
+        [
+            "tank.T",
+            "dose_dosing.setpoint",
+            "dose_dosing.Kp",
+            "dose_dosing.Ti",
+            "dose_dosing.Tt",
+            "dose_dosing.offset",
+        ],
+        {"dose_dosing.setpoint": ("setpoint", 0.6)},
+        inert=("tank.T",),
+    ),
+    "fixed_release": Case(
+        _fixed_release, ["store.output_flow"], {"store.output_flow": ("output_flow", 9.0)}
+    ),
+    "level_control": Case(
+        _level_control,
+        ["store.level_setpoint", "store.level_gain", "store.output_flow_bias"],
+        {
+            "store.level_setpoint": ("level_setpoint", 22.0),
+            "store.level_gain": ("level_gain", 0.7),
+            "store.output_flow_bias": ("output_flow_bias", 9.0),
+        },
+    ),
+    "uv": Case(_uv, ["uv.intensity"], {"uv.intensity": ("intensity", 5.0)}),
+    "chlorine": Case(_chlorine, ["cl.dose"], {"cl.dose": ("dose", 3.0)}),
+    "thickener": Case(
+        _thickener,
+        ["thick.target_tss_percent", "thick.tss_removal_percent"],
+        {
+            "thick.target_tss_percent": ("target_tss_percent", 0.02),
+            "thick.tss_removal_percent": ("tss_removal_percent", 90.0),
+        },
+    ),
+    "ideal_clarifier": Case(
+        _clarifier,
+        ["clar.underflow_Q", "clar.capture_efficiency"],
+        {"clar.capture_efficiency": ("capture_efficiency", 0.8)},
+    ),
+    "delay": Case(_delay, ["delay.tau"], {"delay.tau": ("tau", 0.25)}),
+    "headspace_digester": Case(
+        _digester,
+        ["dig.kla", "dig.k_p", "dig.T"],
+        {"dig.kla": ("kla", 150.0), "dig.k_p": ("k_p", 3.0e4), "dig.T": ("T", 303.15)},
+        model="plantwide_core",
+        state=_digester_state,
+    ),
+    # The fill (t = 1) and decant (t = 22) phases of the small SBR's cycle.
+    "sbr_storage": Case(
+        None,
+        ["sbr.feed_flow", "sbr.decant_flow", "sbr.T"],
+        {"sbr.feed_flow": ("feed_flow", 12.0), "sbr.decant_flow": ("decant_flow", 8.0)},
+        model="sbr_model",
+        times=(1.0, 22.0),
+        inert=("sbr.T",),
+    ),
+    # ASM1's rates depend on temperature: a tank fed no temperature runs at its
+    # own T; fed one, at the influent's, shifted by its offset.
+    "reactor_T": Case(
+        lambda asm1, **s: _asm1_tank(asm1, influent_T=None, **s),
+        ["tank.T"],
+        {"tank.T": ("T", 288.15)},
+        model="asm1",
+    ),
+    "influent_T": Case(
+        lambda asm1, **s: _asm1_tank(asm1, influent_T=293.15, **s),
+        ["tank.T", "feed.T_offset"],
+        {"feed.T_offset": ("T_offset", -5.0)},
+        model="asm1",
+        inert=("tank.T",),
+    ),
+}
+
+
+@pytest.fixture
+def build(request):
+    """``build(case, **settings)``: the case's plant at its settings."""
+
+    def make(case, **settings):
+        if case.build is None:  # the shared small SBR (conftest.py)
+            return request.getfixturevalue("make_small_sbr_plant")(feed="storage", **settings)
+        return case.build(request.getfixturevalue(case.model), **settings)
+
+    return make
+
+
+def _evaluate(plant, y, params, t):
+    """The plant's RHS and every stream (flow, concentrations, scalars) at
+    ``(t, y)``, as one vector."""
+    parts = [plant.derivative(y, params, t=t)]
+    for key, s in sorted(plant.outputs_at(jnp.asarray(t), y, params).items()):
+        parts += [jnp.atleast_1d(s.Q), jnp.atleast_1d(s.C)]
+        parts += [jnp.atleast_1d(v) for _, v in sorted(s.scalars.items())]
+    return jnp.concatenate([jnp.ravel(p) for p in parts])
+
+
+def _state(case, plant):
+    return plant.initial_state() if case.state is None else case.state(plant)
+
+
+def _operating_names(plant):
+    models = {m.name for m in plant._ordered_models()}
+    return [n for n in plant.parameter_names() if n.split(".")[0] not in models]
+
+
+@pytest.mark.parametrize("case_id", list(CASES))
+def test_each_setting_is_a_named_parameter_seeded_with_its_value(case_id, build):
+    case = CASES[case_id]
+    plant = build(case)
+    assert _operating_names(plant) == case.names
+    defaults = plant.default_parameters()
+    for name in case.names:
+        unit, setting = name.split(".", 1)
+        expected = plant._parameter_owners()[unit]._flow_setpoints()[setting].default
+        assert float(defaults[plant.parameter_index(name)]) == expected
+
+
+@pytest.mark.parametrize("case_id", list(CASES))
+def test_the_parameter_acts_exactly_as_the_setting(case_id, build):
+    """The plant at the parameter's second value gives the RHS and streams of
+    the plant rebuilt with that setting, to round-off."""
+    case = CASES[case_id]
+    plant = build(case)
+    y = _state(case, plant)
+    for name, (setting, value) in case.changes.items():
+        rebuilt = build(case, **{setting: value})
+        params = plant.parameter_values({name: value})
+        for t in case.times:
+            got = _evaluate(plant, y, params, t)
+            want = _evaluate(rebuilt, y, rebuilt.default_parameters(), t)
+            np.testing.assert_allclose(got, want, rtol=1e-12, atol=0, err_msg=f"{name} at t={t}")
+
+
+@pytest.mark.parametrize("case_id", list(CASES))
+def test_the_derivative_by_each_parameter_matches_a_finite_difference(case_id, build):
+    """Forward-mode AD of the RHS and streams along one parameter against a
+    central difference with a step of 1e-4 of the parameter's value (truncation
+    ~1e-8 relative; a smaller step loses the weak dependences, such as the
+    settler's on ``fns``, to round-off), and the parameter moves something at
+    one of the times; a parameter the case lists as inert moves nothing."""
+    case = CASES[case_id]
+    plant = build(case)
+    y = _state(case, plant)
+    p0 = plant.default_parameters()
+    for name in case.names:
+        i = plant.parameter_index(name)
+        e = jnp.zeros_like(p0).at[i].set(1.0)
+        if name in case.inert:
+            for t in case.times:
+                _, ad = jax.jvp(lambda p, _t=t: _evaluate(plant, y, p, _t), (p0,), (e,))
+                np.testing.assert_array_equal(ad, 0.0, err_msg=f"{name} at t={t}")
+            continue
+        h = 1e-4 * (abs(float(p0[i])) or 1.0)
+        moved = 0.0
+        for t in case.times:
+
+            def f(p, _t=t):
+                return _evaluate(plant, y, p, _t)
+
+            _, ad = jax.jvp(f, (p0,), (e,))
+            fd = (f(p0 + h * e) - f(p0 - h * e)) / (2 * h)
+            scale = float(jnp.max(jnp.abs(f(p0))))
+            moved = max(moved, float(jnp.max(jnp.abs(ad))))
+            np.testing.assert_allclose(
+                ad, fd, rtol=1e-6, atol=1e-8 * scale, err_msg=f"{name} at t={t}"
+            )
+        assert moved > 0.0, f"{name} moves nothing at {case.times}"
+
+
+def test_a_setting_out_of_its_mode_is_no_parameter(simple_model, make_small_sbr_plant):
+    """A storage tank under level control has no ``output_flow`` parameter, one
+    with a fixed release no level-controller ones, and a batch-fed SBR's
+    ``feed_flow`` (which only checks its inlet) is none."""
+    level = _operating_names(_level_control(simple_model))
+    fixed = _operating_names(_fixed_release(simple_model))
+    assert "store.output_flow" not in level
+    assert fixed == ["store.output_flow"]
+    assert _operating_names(make_small_sbr_plant(feed="batch")) == ["sbr.decant_flow", "sbr.T"]
+
+
+# --- through a steady state, against closed forms -----------------------------
+
+Q, V, K, A_IN, B_IN = 10.0, 100.0, 0.1, 1.0, 2.0
+
+
+def test_mbr_steady_solids_follow_the_wasting_flow(simple_model):
+    """An MBR on ``A -> B`` (rate ``k A``) rejecting ``B``, fed ``A_in`` and
+    ``B_in``. At steady state ``A = Q A_in / (Q + k V)`` and the solids balance
+    ``Q B_in + k A V = D B`` with ``D = Q_w + (Q - Q_w)(1 - r)`` give ``B = S / D``
+    (``S = Q B_in + k A V``), ``dB/dQ_w = -S r / D**2`` and
+    ``dB/dr = S (Q - Q_w) / D**2``."""
+    plant = _mbr(simple_model, fouling_rate=0.0, fouling_relax=0.1)
+    r, q_w = 0.999, 2.0
+    a = Q * A_IN / (Q + K * V)
+    d = q_w + (Q - q_w) * (1 - r)
+    supply = Q * B_IN + K * a * V
+    params = plant.default_parameters()
+    state = plant.steady_state(params, tol=1e-12).state
+
+    def b(y):
+        return plant.states_by_unit(y)["mbr"][1]
+
+    assert float(b(state)) == pytest.approx(supply / d, rel=1e-8)
+    s = plant.steady_state_sensitivity(
+        params, state=state, output_fn=b, wrt=["mbr.waste_flow", "mbr.rejection"]
+    )
+    expected = [[-supply * r / d**2, supply * (Q - q_w) / d**2]]
+    np.testing.assert_allclose(np.asarray(s), expected, rtol=1e-7)
+
+
+def test_the_do_setpoint_moves_the_controlled_concentration_one_for_one(simple_model):
+    """With integral action the PI loop holds the sensed ``A`` at its setpoint,
+    so ``dA/d(setpoint) = 1`` at the steady state."""
+    plant = _do_loop(simple_model, do_setpoint=2.0)
+    params = plant.parameter_values({"tank_aeration.setpoint": 2.5})
+    state = plant.steady_state(params, tol=1e-12).state
+
+    def a(y):
+        return plant.states_by_unit(y)["tank"][0]
+
+    assert float(a(state)) == pytest.approx(2.5, rel=1e-8)
+    s = plant.steady_state_sensitivity(
+        params, state=state, output_fn=a, wrt=["tank_aeration.setpoint"]
+    )
+    np.testing.assert_allclose(np.asarray(s), [[1.0]], rtol=1e-7)
+
+
+def test_a_fixed_dose_flow_sets_the_steady_tank_by_its_closed_form(simple_model):
+    """``q`` of reagent ``A = 5`` dosed into the feed: at steady state
+    ``A = (Q A_in + 5 q) / (Q + q + k V)``, whose derivative by ``q`` is
+    ``(5 (Q + k V) - Q A_in) / (Q + q + k V)**2``."""
+    plant = _fixed_dose(simple_model, flow=0.5)
+    q, c_r = 0.8, 5.0
+    params = plant.parameter_values({"dose.flow": q})
+    state = plant.steady_state(params, tol=1e-12).state
+
+    def a(y):
+        return plant.states_by_unit(y)["tank"][0]
+
+    assert float(a(state)) == pytest.approx((Q * A_IN + c_r * q) / (Q + q + K * V), rel=1e-8)
+    s = plant.steady_state_sensitivity(params, state=state, output_fn=a, wrt=["dose.flow"])
+    expected = (c_r * (Q + K * V) - Q * A_IN) / (Q + q + K * V) ** 2
+    np.testing.assert_allclose(np.asarray(s), [[expected]], rtol=1e-7)
+
+
+# --- reports read the parameters the run used ---------------------------------
+
+
+def test_mbr_tmp_uses_the_membrane_area_parameter(simple_model):
+    """``tmp`` at a parameter vector equals ``tmp`` of the unit rebuilt with that
+    area: ``tmp_viscosity * (Q / area) * (R_m + R_f)``."""
+    plant = _mbr(simple_model)
+    unit = plant.units["mbr"]
+    plant.check()
+    params = plant._params_for_unit("mbr", plant.parameter_values({"mbr.membrane_area": 8.0}))
+    got = float(unit.tmp(jnp.asarray(0.3), jnp.asarray(4.0), params))
+    assert got == pytest.approx(1.0 * (4.0 / 8.0) * (1.0 + 0.3), rel=1e-12)
+    assert float(unit.tmp(jnp.asarray(0.3), jnp.asarray(4.0))) == pytest.approx(
+        (4.0 / 5.0) * 1.3, rel=1e-12
+    )
+
+
+def test_the_dose_flow_series_reads_the_dose_parameter(simple_model):
+    plant = _fixed_dose(simple_model, flow=0.5)
+    sol = plant.solve((0.0, 1.0), t_eval=jnp.asarray([0.0, 1.0]))
+    params = plant.parameter_values({"dose.flow": 0.8})
+    series = dose_flow_series(plant, "dose", sol.t, sol, params)
+    np.testing.assert_array_equal(series, [0.8, 0.8])
+
+
+def test_digester_gas_reads_the_outflow_coefficient_parameter(plantwide_core):
+    """The reported biogas of a run at ``k_p`` equals that of the digester built
+    with that ``k_p``, from the same states."""
+    plant, rebuilt = _digester(plantwide_core), _digester(plantwide_core, k_p=3.0e4)
+    y0 = _digester_state(plant)
+    sol = plant.solve((0.0, 0.01), y0=y0, t_eval=jnp.asarray([0.0, 0.01]))
+    got = plant.digester_gas(sol, plant.parameter_values({"dig.k_p": 3.0e4}))
+    want = rebuilt.digester_gas(sol)
+    np.testing.assert_allclose(np.asarray(got.Q), np.asarray(want.Q), rtol=1e-12)
+    assert float(got.Q[0]) != pytest.approx(float(plant.digester_gas(sol).Q[0]), rel=1e-3)
+
+
+def test_storage_report_reads_the_feed_flow_parameter(make_small_sbr_plant):
+    """The holding volume's draw in a fill phase is the ``feed_flow`` parameter
+    while the volume is above its band."""
+    plant = make_small_sbr_plant(feed="storage")
+    sol = plant.solve((0.0, 2.0), t_eval=jnp.asarray([0.5, 1.0]))
+    report = storage_report(plant, sol, "sbr", plant.parameter_values({"sbr.feed_flow": 12.0}))
+    np.testing.assert_allclose(report.draw, [12.0, 12.0], rtol=1e-12)
+
+
+# --- the parameter layout read before a solve is the solve's -------------------
+
+
+def test_parameter_order_is_the_same_before_and_after_the_first_solve(simple_model):
+    """A plant added out of evaluation order (the splitter before the tank that
+    feeds it) numbers its parameters as its solve will: the tank's block, then
+    the splitter's, whether read before or after the solve."""
+    from aquakin.plant.mixer import SetpointSplitter
+
+    plant = Plant("p", time_unit="s")
+    plant.add_unit(
+        SetpointSplitter(
+            name="split", model=simple_model, output_port_flows={"r": 3.0}, remainder_port="out"
+        )
+    )
+    plant.add_unit(_tank(simple_model, Aeration(species="A", kla=0.3, do_sat=4.0)))
+    plant.connect("tank.out", "split.in")
+    plant.add_influent("feed", constant_feed(simple_model), to="tank.inlet")
+    before = (plant.parameter_names(), np.asarray(plant.default_parameters()))
+    plant.solve((0.0, 1.0))
+    assert before[0] == plant.parameter_names()
+    assert before[0] == [
+        "simple_decay.A_to_B.k",
+        "tank.kla",
+        "tank.alpha",
+        "tank.beta",
+        "tank.do_sat",
+        "tank.T",
+        "split.r",
+    ]
+    np.testing.assert_array_equal(before[1], plant.default_parameters())
+
+
+def test_a_derived_controllers_setpoint_is_a_parameter_before_any_solve(simple_model):
+    """The DO controller an ``Aeration(do_setpoint=...)`` implies is derived when
+    the parameters are first read, so its setpoint can be set before solving."""
+    plant = _do_loop(simple_model, do_setpoint=2.0)
+    params = plant.parameter_values({"tank_aeration.setpoint": 2.5})
+    assert float(params[plant.parameter_index("tank_aeration.setpoint")]) == 2.5
+    assert plant.parameter_names()[-5:] == [
+        "tank_aeration.setpoint",
+        "tank_aeration.Kp",
+        "tank_aeration.Ti",
+        "tank_aeration.Tt",
+        "tank_aeration.offset",
+    ]
+
+
+def test_dynamic_sensitivity_to_a_fraction_in_a_recycle_loop_matches_a_finite_difference(
+    simple_model,
+):
+    """``Plant.solve_sensitivity`` along a primary clarifier's sludge fraction
+    ``f_PS``, whose underflow is recycled to the first of two tanks, against a
+    central difference of two solves (step 1e-5; both solves at ``rtol=1e-10``,
+    so the difference is good to about 1e-5 relative)."""
+    from aquakin.plant import PrimaryClarifier
+
+    plant = Plant("loop", time_unit="s")
+    plant.add_unit(
+        CSTRUnit(
+            name="tank",
+            model=simple_model,
+            volume=100.0,
+            input_port_names=["inlet", "rec"],
+            conditions=T_REF,
+        )
+    )
+    plant.add_unit(
+        CSTRUnit(
+            name="tank2",
+            model=simple_model,
+            volume=50.0,
+            input_port_names=["in"],
+            conditions=T_REF,
+        )
+    )
+    plant.add_unit(
+        PrimaryClarifier(
+            name="primary", model=simple_model, volume=20.0, f_PS=0.3, settling_species=("B",)
+        )
+    )
+    plant.connect("tank.out", "tank2.in")
+    plant.connect("tank2.out", "primary.inlet")
+    plant.connect("primary.underflow", "tank.rec")
+    plant.add_influent("feed", constant_feed(simple_model), to="tank.inlet")
+    p0 = plant.default_parameters()
+    y0 = plant.initial_state().at[0].set(0.2)
+    t_eval = jnp.linspace(0.0, 20.0, 5)
+    i, h = plant.parameter_index("primary.f_PS"), 1e-5
+
+    def a2(p):
+        sol = plant.solve((0.0, 20.0), params=p, y0=y0, t_eval=t_eval, rtol=1e-10, atol=1e-12)
+        return np.asarray(sol.C_named("tank2", "A"))
+
+    fd = (a2(p0.at[i].add(h)) - a2(p0.at[i].add(-h))) / (2 * h)
+    _, _, S = plant.solve_sensitivity(
+        p0, wrt=["primary.f_PS"], t_span=(0.0, 20.0), t_eval=t_eval, y0=y0, rtol=1e-10
+    )[:3]
+    got = np.asarray(S[:, plant.states_by_unit(jnp.arange(y0.shape[0]))["tank2"][0], 0])
+    assert np.max(np.abs(fd)) > 0.05
+    np.testing.assert_allclose(got, fd, rtol=1e-5, atol=1e-8)
+
+
+def test_aeration_factors_set_the_steady_tank_by_their_closed_form(simple_model):
+    """The tank of ``_aerated`` at steady state: with ``d = Q/V``, the process kLa
+    ``a = alpha kLa`` and saturation ``s = beta do_sat``,
+    ``A = (d A_in + a s) / (d + k + a)``. Its derivatives are
+    ``dA/dalpha = kLa (s (d + k) - d A_in) / (d + k + a)**2`` and
+    ``dA/dbeta = a do_sat / (d + k + a)``, ``dA/ddo_sat = a beta / (d + k + a)``."""
+    plant = _aerated(simple_model)
+    kla, alpha, beta, do_sat = 0.3, 0.8, 0.95, 4.0
+    d, a, s = Q / V, alpha * kla, beta * do_sat
+    D = d + K + a
+    params = plant.default_parameters()
+    state = plant.steady_state(params, tol=1e-12).state
+
+    def tank_a(y):
+        return plant.states_by_unit(y)["tank"][0]
+
+    assert float(tank_a(state)) == pytest.approx((d * A_IN + a * s) / D, rel=1e-8)
+    sens = plant.steady_state_sensitivity(
+        params, state=state, output_fn=tank_a, wrt=["tank.alpha", "tank.beta", "tank.do_sat"]
+    )
+    expected = [[kla * (s * (d + K) - d * A_IN) / D**2, a * do_sat / D, a * beta / D]]
+    np.testing.assert_allclose(np.asarray(sens), expected, rtol=1e-7)
+
+
+def test_aerated_sbr_phases_must_have_distinct_names(sbr_model):
+    """Each aerated phase's kLa is named after the phase, so two aerated phases
+    sharing a name are refused."""
+    with pytest.raises(ValueError, match=r"aerated phases \['react'\] share a name"):
+        SBRUnit(
+            "sbr",
+            sbr_model,
+            [SBRPhase("react", 5.0, kla=1.0), SBRPhase("react", 5.0, kla=2.0)],
+            full_volume=100.0,
+            feed_flow=None,
+            decant_flow=10.0,
+            settling=InterfaceSettling(v_settle=2.0, area=10.0, remix_rate=1.0),
+            feed="continuous",
+            oxygen_species="A",
+            conditions=T_REF,
+        )
+
+
+def test_an_influent_temperature_offset_acts_as_the_reactor_temperature_it_sets(asm1):
+    """A tank fed at a carried temperature runs its kinetics at it, so the
+    steady state's sensitivity to the influent's ``T_offset`` equals that to
+    ``tank.T`` of the same tank fed no temperature, at the same temperature.
+    Both are IFT sensitivities of steady states solved to 1e-12."""
+    carried = _asm1_tank(asm1, influent_T=288.15)
+    static = _asm1_tank(asm1, influent_T=None, T=288.15)
+
+    def sensitivity(plant, name):
+        params = plant.default_parameters()
+        state = plant.steady_state(params, tol=1e-12).state
+        return np.asarray(
+            plant.steady_state_sensitivity(params, state=state, output_fn=lambda y: y, wrt=[name])
+        )
+
+    by_offset = sensitivity(carried, "feed.T_offset")
+    by_reactor = sensitivity(static, "tank.T")
+    assert np.max(np.abs(by_reactor)) > 0.0
+    np.testing.assert_allclose(
+        by_offset, by_reactor, rtol=1e-8, atol=1e-12 * np.max(np.abs(by_reactor))
+    )

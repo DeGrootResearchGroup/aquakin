@@ -5,14 +5,10 @@ import numpy as np
 import pytest
 
 import aquakin
+from aquakin.core.tracing import is_traced
 from aquakin.plant import Plant
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.takacs import TakacsClarifier
-
-
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
 
 
 def _clarifier_plant(asm1, *, Q_inlet=56000.0, overflow_Q=18446.0, C_inlet=None,
@@ -779,7 +775,7 @@ def test_plant_default_atol_is_concrete_under_tracing(asm1):
 
     def f():
         atol = plant._default_atol(y0)
-        seen["concrete"] = not isinstance(atol, jax.core.Tracer)
+        seen["concrete"] = not is_traced(atol)
         return atol
 
     traced = jax.jit(f)()

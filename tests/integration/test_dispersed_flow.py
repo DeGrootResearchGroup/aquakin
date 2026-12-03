@@ -20,7 +20,6 @@ import aquakin
 from aquakin import DispersedFlowReactor, SolverSettings, TanksInSeries
 from aquakin.core.time_expr import TimeExpressionError
 from aquakin.utils.rtd import fit_dispersion, fit_tanks_in_series
-from tests.conftest import FIXTURES
 
 COND = aquakin.SpatialConditions.uniform(T=293.15)
 K = 0.1
@@ -302,7 +301,7 @@ def test_solution_reads_species_and_profiles_by_name(simple_model):
         sol.profile_named("AA")
 
 
-def test_per_cell_conditions_reach_their_own_cell():
+def test_per_cell_conditions_reach_their_own_cell(math_functions_model):
     """Each tank reads its own depth (the photolysis rate falls with depth).
 
     Tank 1 sees only the inlet and its own conditions, so with a depth per tank it
@@ -310,7 +309,7 @@ def test_per_cell_conditions_reach_their_own_cell():
     differs from tank 2 of an all-shallow one, which a reactor reading the first
     location everywhere would not show.
     """
-    model = aquakin.load_model_from_file(FIXTURES / "math_functions_model.yaml")
+    model = math_functions_model
     shallow, deep = 0.25, 5.0
 
     def profile(z_per_tank):

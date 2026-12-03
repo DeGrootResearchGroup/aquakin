@@ -76,7 +76,7 @@ class RecycleResolver:
         params_full: jnp.ndarray,
         resolved_flows: dict[tuple[str | None, str], jnp.ndarray],
         signals: dict | None = None,
-        recycle_map: list | None = None,
+        recycle_map: tuple | None = None,
     ) -> dict[tuple[str, str], Stream]:
         """Pre-solve the recycle back-edge concentrations exactly, as a seed.
 
@@ -126,8 +126,10 @@ class RecycleResolver:
         ctx = self._recycle_context(t, states, params_full, resolved_flows, signals)
         seed_net, group_lists, forward, zeroC, zeroT, forward_full = ctx
 
-        dC, dT = forward(zeroC, zeroT)  # constant part d
-        resolve_T = all(dT[k] is not None for k in keys)
+        dC, dT_all = forward(zeroC, zeroT)  # constant part d
+        # Temperature resolves only when every recycle edge carries one.
+        dT = {k: v for k, v in dT_all.items() if v is not None}
+        resolve_T = all(k in dT for k in keys)
 
         # Concentration map M: cached (state-invariant) or probed. The cached
         # ``recycle_map`` also carries MT when it is state-invariant (heat-balance
@@ -341,8 +343,8 @@ class RecycleResolver:
         """
         keys = self.plant._recycle_keys
         seed_net: dict = {}
-        for conn in self.plant._recycle_conns:
-            key = (conn.from_unit, conn.from_port)
+        # _recycle_keys is built from _recycle_conns, edge for edge.
+        for conn, key in zip(self.plant._recycle_conns, keys, strict=True):
             iv = (
                 conn.initial_value
                 if conn.initial_value is not None
@@ -361,7 +363,9 @@ class RecycleResolver:
         # The influent streams are independent of the probe trial values, so
         # interpolate them once rather than on every one of the ``n_edges + 1``
         # forward probe passes.
-        influent = {(None, pn): s.at(t) for pn, s in self.plant.influents.items()}
+        influent: dict[tuple[str | None, str], Stream] = {
+            (None, pn): s.at(t) for pn, s in self.plant.influents.items()
+        }
 
         def forward(c_by_key, T_by_key):
             seeded = {

@@ -43,6 +43,7 @@ from aquakin.plant.metrics import (
     time_average,
 )
 from aquakin.plant.mixer import MixerUnit
+from aquakin.plant.units import FixedVolumeUnit, SettledSolidsUnit, unit_as
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Plant, PlantSolution
@@ -204,7 +205,11 @@ def size_activated_sludge(
         raise ValueError(f"Q must be > 0; got {Q}")
     if (HRT is None) == (HRT_h is None):
         raise ValueError("Supply exactly one of HRT (days) or HRT_h (hours).")
-    HRT_days = float(HRT) if HRT is not None else float(HRT_h) / 24.0
+    if HRT is not None:
+        HRT_days = float(HRT)
+    else:
+        assert HRT_h is not None, "exactly one of HRT and HRT_h is given (checked above)"
+        HRT_days = float(HRT_h) / 24.0
     if HRT_days <= 0:
         raise ValueError(f"HRT must be > 0; got {HRT_days} d")
     if wastage_from not in ("mixed_liquor", "underflow"):
@@ -408,8 +413,16 @@ def _reactor_units(plant, explicit):
     return reactors
 
 
-def _pick_influent(plant, influent_name):
-    """Resolve the external influent series for HRT / F:M."""
+def main_influent(plant, influent_name=None):
+    """The plant's main influent series: the one named, the only one, or the
+    one named ``feed``.
+
+    Raises
+    ------
+    ValueError
+        If the named influent is not one of the plant's, or it has several and
+        none is named ``feed``.
+    """
     influents = plant.influents
     if influent_name is not None:
         if influent_name not in influents:
@@ -488,6 +501,14 @@ def sludge_metrics(
     SludgeMetrics
         SRT, HRT, F:M and the intermediate inventories / loads.
 
+    Raises
+    ------
+    ValueError
+        If ``substrate`` is not recognized, a ``reactor_units`` name is not a
+        unit, or no reactor can be auto-detected.
+    TypeError
+        If a ``reactor_units`` entry has no fixed volume.
+
     Examples
     --------
     >>> m = aquakin.plant.design.sludge_metrics(plant, solution)  # doctest: +SKIP
@@ -506,17 +527,18 @@ def sludge_metrics(
     tss = _tss_of(model)
 
     # ----- System solids inventory (g): reactors + secondary clarifier. -----
-    reactor_volume = sum(float(plant.units[n].volume) for n in reactors)
+    volumes = {n: float(unit_as(plant.units, n, FixedVolumeUnit).volume) for n in reactors}
+    reactor_volume = sum(volumes.values())
     reactor_solids = jnp.zeros_like(t)  # (n_t,) g
     for name in reactors:
         X = solution.unit_state(name)  # (n_t, n_species)
-        reactor_solids = reactor_solids + tss(X) * float(plant.units[name].volume)
+        reactor_solids = reactor_solids + tss(X) * volumes[name]
 
     clarifier_solids = jnp.zeros_like(t)
     for name, unit in plant.units.items():
         # Any stateful separator that can report its sludge blanket (the Takács
         # clarifier); the stateless IdealClarifier holds ~0 inventory.
-        if hasattr(unit, "solids_mass") and unit.state_size > 0:
+        if isinstance(unit, SettledSolidsUnit) and unit.state_size > 0:
             states = solution.unit_state(name)  # (n_t, state_size)
             clarifier_solids = clarifier_solids + jax.vmap(unit.solids_mass)(states)
 
@@ -535,7 +557,7 @@ def sludge_metrics(
     SRT = inventory_mean / (loss_mean + EPS_Q)  # days
 
     # ----- HRT and F:M from the external influent. -----
-    influent = _pick_influent(plant, influent_name)
+    influent = main_influent(plant, influent_name)
     # The influent is defined against native time (``solution.t`` may be in a
     # ``time_unit=`` override); the averages below are unit-independent.
     inf_streams = [influent.at(ti) for ti in solution.t_native]

@@ -58,6 +58,7 @@ from __future__ import annotations
 import functools
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -89,7 +90,7 @@ class PTCResult:
     converged: jnp.ndarray
 
 
-def scaled_resnorm(F: jnp.ndarray, y: jnp.ndarray, floor: float) -> jnp.ndarray:
+def scaled_resnorm(F: jnp.ndarray, y: jnp.ndarray, floor: float | jnp.ndarray) -> jnp.ndarray:
     """Infinity norm of the *relative* rate ``F / max(|y|, floor)``.
 
     Scaling by the state magnitude weighs every component comparably -- without
@@ -115,9 +116,178 @@ def scaled_residual_event(tol: float, scale_floor):
     return cond_fn
 
 
+# The PTC step's fixed factors (see :func:`_ptc_step`).
+_PTC_REJECT_SHRINK = 0.1  # dt multiplier on a rejected step (toward stability)
+_PTC_DT_MIN = 1e-12  # floor so a rejected dt cannot underflow to zero
+_PTC_FTB_TAU = 0.95  # fraction-to-boundary safety factor (item 1)
+_PTC_LS_BETA = 0.5  # backtracking step factor (item 2)
+_PTC_LS_MAX = 20  # max backtracks (alpha shrinks to ~1e-6)
+_PTC_HEALTHY_RISE = 1.05  # a full step whose SER residual rose <= 5% is healthy
+_PTC_STALL_SHRINK = 0.1  # dt multiplier on a stall restart (item 3)
+
+
+@dataclass(frozen=True)
+class _PTCSettings:
+    """What one :func:`_ptc_step` reads: the residual ``F(y)``, its Jacobian, the
+    identity, the SER residual norm and :func:`ptc_forward`'s step options."""
+
+    F: Callable
+    jac: Callable
+    ser_resnorm: Callable
+    eye: jnp.ndarray
+    scale_floor: float | jnp.ndarray
+    nonneg: bool
+    divergence_factor: float
+    shrink_floor: float
+    growth_cap: float
+    growth_floor: float
+    dt_max: float
+    stall_patience: int
+
+
+def _ptc_step(carry, cfg: _PTCSettings):
+    """One globalized pseudo-transient continuation step of :func:`ptc_forward`.
+
+    A bare backward-Euler step at a large
+    pseudo-time can overshoot -- through zero into the post-solve clip, or far
+    past the trajectory -- and, with no control on the residual, wander or
+    compound to a non-physical value that never recovers within ``max_iter``.
+    Three safeguards prevent this:
+     (1) a per-state positivity limit (fraction-to-boundary): each component that
+         would cross zero has its own update cut to ``_PTC_FTB_TAU`` of its distance to
+         zero. It is per state, not a common step length: a common length is set
+         by the single state nearest zero, and a near-zero state that the Newton
+         step drives negative (nitrate in an anoxic tank) then shrinks the whole
+         step ~20x per iteration until it stalls the solve (issue #627);
+     (2) a backtracking line search that shrinks the step until its residual is
+         within ``divergence_factor`` of the BEST residual seen so far. Gating
+         against the best (not the current) residual is what forbids the runaway:
+         a permissive bound on the *current* residual lets each accepted spike
+         raise the ceiling for the next, ratcheting up without limit, whereas the
+         best residual only decreases, so the bound only tightens -- while still
+         admitting PTC's benign transient spikes that a strictly monotone line
+         search would suppress (and which the pseudo-time ramp relies on). This is
+         deliberately PERMISSIVE (a wide ``divergence_factor``): the cheap
+         algebraic fallbacks downstream -- parameter continuation and pseudo-
+         arclength (:func:`continuation_solve`, :func:`arclength_continuation_solve`)
+         -- recover the out-of-basin / near-fold cases far faster than the
+         time-integration backstop, so the right design is a wide-basin PTC that
+         converges most cases quickly and hands the rest to those fallbacks; and
+     (3) a stall restart: a permissive step can still leave the basin, so after
+         ``stall_patience`` iterations without a new best residual the iterate is
+         reset to the best one with a smaller ``dt``.
+    On a step that cannot be brought within the bound, the iterate is held and dt
+    hard-shrunk for a stabler retry.
+
+    Parameters
+    ----------
+    carry : tuple
+        ``(y, dt, r, rs, r_best, y_best, rs_best, dt_best, rs_low, since, k)``:
+        the iterate, its pseudo-time step, its max- and SER-norm residuals, the
+        best iterate so far with its residuals and step, the lowest SER residual
+        seen, the iterations since progress, and the iteration count.
+    cfg : _PTCSettings
+
+    Returns
+    -------
+    tuple
+        The next ``carry``.
+    """
+    y, dt, r, rs, r_best, y_best, rs_best, dt_best, rs_low, since, k = carry
+    Fy = cfg.F(y)
+    J = cfg.jac(y)
+    s = jnp.maximum(jnp.abs(y), cfg.scale_floor)
+    # (V/dt - J) dy = F, with V = diag(s): backward-Euler pseudo-time step.
+    A = cfg.eye * (s / dt)[:, None] - J
+    dy = jnp.linalg.solve(A, Fy)
+
+    # (1) Per-state positivity limit: a currently-positive state may fall by at
+    # most ``_PTC_FTB_TAU`` of its value; other components keep their full update.
+    if cfg.nonneg:
+        dy = jnp.where((dy < 0.0) & (y > 0.0), jnp.maximum(dy, -_PTC_FTB_TAU * y), dy)
+
+    def _trial(alpha):
+        yt = y + alpha * dy
+        if cfg.nonneg:
+            yt = jnp.maximum(yt, 0.0)  # clip any residual roundoff negatives
+        Ft = cfg.F(yt)
+        return yt, scaled_resnorm(Ft, yt, cfg.scale_floor), cfg.ser_resnorm(Ft, yt)
+
+    # (2) Backtrack while the step overshoots beyond divergence_factor x the
+    # best residual so far (non-monotone bound). A converging step accepts the
+    # full step with no backtrack.
+    bound = cfg.divergence_factor * r_best
+    yt0, rt0, rst0 = _trial(jnp.asarray(1.0))
+
+    def _ls_cond(c):
+        _, _, rt, _, j = c
+        return (~(jnp.isfinite(rt) & (rt <= bound))) & (j < _PTC_LS_MAX)
+
+    def _ls_body(c):
+        alpha, _, _, _, j = c
+        a = alpha * _PTC_LS_BETA
+        yt, rt, rst = _trial(a)
+        return (a, yt, rt, rst, j + 1)
+
+    _, y_trial, r_trial, rs_trial, n_back = jax.lax.while_loop(
+        _ls_cond, _ls_body, (jnp.asarray(1.0), yt0, rt0, rst0, jnp.asarray(0))
+    )
+
+    # Accept a step within the bound; otherwise hold the iterate and hard-shrink
+    # dt for a stabler retry (the net for a direction the line search could not
+    # bring within the bound).
+    accept = jnp.isfinite(r_trial) & (r_trial <= bound)
+    y_new = jnp.where(accept, y_trial, y)
+    r_new = jnp.where(accept, r_trial, r)
+    rs_new = jnp.where(accept, rs_trial, rs)
+    # Accept: Switched-Evolution-Relaxation grows dt inversely to the residual
+    # ratio (capped above, floored below), and at least by ``growth_floor`` after
+    # a healthy step. Reject: hard-shrink dt toward the stable limit (floored so
+    # it cannot underflow to zero).
+    ser = jnp.clip(rs / jnp.maximum(rs_trial, 1e-30), cfg.shrink_floor, cfg.growth_cap)
+    healthy = (n_back == 0) & (rs_trial <= _PTC_HEALTHY_RISE * rs)
+    ser = jnp.where(healthy, jnp.maximum(ser, cfg.growth_floor), ser)
+    dt_new = jnp.where(
+        accept, jnp.minimum(cfg.dt_max, dt * ser), jnp.maximum(dt * _PTC_REJECT_SHRINK, _PTC_DT_MIN)
+    )
+
+    # (3) Track the best iterate; restart from it after a stall. Progress is a
+    # new best on either norm: the max-norm can sit on one slow state for many
+    # iterations while the mean (what SER steers by) is still falling, and a
+    # restart there would throw that progress away.
+    improved = r_new < r_best
+    progress = improved | (rs_new < rs_low)
+    rs_low = jnp.minimum(rs_low, rs_new)
+    r_best = jnp.where(improved, r_new, r_best)
+    y_best = jnp.where(improved, y_new, y_best)
+    rs_best = jnp.where(improved, rs_new, rs_best)
+    dt_best = jnp.where(improved, dt_new, dt_best)
+    since = jnp.where(progress, 0, since + 1)
+    restart = (cfg.stall_patience > 0) & (since >= cfg.stall_patience)
+    dt_best = jnp.where(restart, jnp.maximum(dt_best * _PTC_STALL_SHRINK, _PTC_DT_MIN), dt_best)
+    y_new = jnp.where(restart, y_best, y_new)
+    r_new = jnp.where(restart, r_best, r_new)
+    rs_new = jnp.where(restart, rs_best, rs_new)
+    dt_new = jnp.where(restart, dt_best, dt_new)
+    since = jnp.where(restart, 0, since)
+    return (
+        y_new,
+        dt_new,
+        r_new,
+        rs_new,
+        r_best,
+        y_best,
+        rs_best,
+        dt_best,
+        rs_low,
+        since,
+        k + 1,
+    )
+
+
 def ptc_forward(
-    rhs: Callable[[jnp.ndarray, jnp.ndarray], jnp.ndarray],
-    params: jnp.ndarray,
+    rhs: Callable[[jnp.ndarray, Any], jnp.ndarray],
+    params: Any,
     y0: jnp.ndarray,
     *,
     dt0: float = 1e-2,
@@ -145,8 +315,8 @@ def ptc_forward(
     rhs : callable
         ``rhs(y, params) -> dydt`` -- the flat plant right-hand side at a fixed
         (constant) influent.
-    params : jnp.ndarray
-        Parameter vector passed to ``rhs``.
+    params : pytree
+        The parameters passed to ``rhs``: a vector, or any pytree of arrays.
     y0 : jnp.ndarray
         Initial guess / warm start, shape ``(n_states,)``.
     dt0 : float
@@ -217,8 +387,6 @@ def ptc_forward(
     """
     n = y0.shape[0]
     eye = jnp.eye(n)
-    reject_shrink = 0.1  # dt multiplier on a rejected step (toward stability)
-    dt_min = 1e-12  # floor so a rejected dt cannot underflow to zero
 
     def F(y):
         return rhs(y, params)
@@ -233,133 +401,23 @@ def ptc_forward(
             return scaled_resnorm(Fv, yv, scale_floor)
         return jnp.mean(jnp.abs(Fv) / jnp.maximum(jnp.abs(yv), scale_floor))
 
-    # Globalization of the PTC step. A bare backward-Euler step at a large
-    # pseudo-time can overshoot -- through zero into the post-solve clip, or far
-    # past the trajectory -- and, with no control on the residual, wander or
-    # compound to a non-physical value that never recovers within ``max_iter``.
-    # Three safeguards prevent this:
-    #  (1) a per-state positivity limit (fraction-to-boundary): each component that
-    #      would cross zero has its own update cut to ``ftb_tau`` of its distance to
-    #      zero. It is per state, not a common step length: a common length is set
-    #      by the single state nearest zero, and a near-zero state that the Newton
-    #      step drives negative (nitrate in an anoxic tank) then shrinks the whole
-    #      step ~20x per iteration until it stalls the solve (issue #627);
-    #  (2) a backtracking line search that shrinks the step until its residual is
-    #      within ``divergence_factor`` of the BEST residual seen so far. Gating
-    #      against the best (not the current) residual is what forbids the runaway:
-    #      a permissive bound on the *current* residual lets each accepted spike
-    #      raise the ceiling for the next, ratcheting up without limit, whereas the
-    #      best residual only decreases, so the bound only tightens -- while still
-    #      admitting PTC's benign transient spikes that a strictly monotone line
-    #      search would suppress (and which the pseudo-time ramp relies on). This is
-    #      deliberately PERMISSIVE (a wide ``divergence_factor``): the cheap
-    #      algebraic fallbacks downstream -- parameter continuation and pseudo-
-    #      arclength (:func:`continuation_solve`, :func:`arclength_continuation_solve`)
-    #      -- recover the out-of-basin / near-fold cases far faster than the
-    #      time-integration backstop, so the right design is a wide-basin PTC that
-    #      converges most cases quickly and hands the rest to those fallbacks; and
-    #  (3) a stall restart: a permissive step can still leave the basin, so after
-    #      ``stall_patience`` iterations without a new best residual the iterate is
-    #      reset to the best one with a smaller ``dt``.
-    # On a step that cannot be brought within the bound, the iterate is held and dt
-    # hard-shrunk for a stabler retry.
-    ftb_tau = 0.95  # fraction-to-boundary safety factor (item 1)
-    ls_beta = 0.5  # backtracking step factor (item 2)
-    ls_max = 20  # max backtracks (alpha shrinks to ~1e-6)
-    healthy_rise = 1.05  # a full step whose SER residual rose <= 5% is healthy
-    stall_shrink = 0.1  # dt multiplier on a stall restart (item 3)
+    cfg = _PTCSettings(
+        F=F,
+        jac=jac,
+        ser_resnorm=_ser_resnorm,
+        eye=eye,
+        scale_floor=scale_floor,
+        nonneg=nonneg,
+        divergence_factor=divergence_factor,
+        shrink_floor=shrink_floor,
+        growth_cap=growth_cap,
+        growth_floor=growth_floor,
+        dt_max=dt_max,
+        stall_patience=stall_patience,
+    )
 
     def step(carry):
-        y, dt, r, rs, r_best, y_best, rs_best, dt_best, rs_low, since, k = carry
-        Fy = F(y)
-        J = jac(y)
-        s = jnp.maximum(jnp.abs(y), scale_floor)
-        # (V/dt - J) dy = F, with V = diag(s): backward-Euler pseudo-time step.
-        A = eye * (s / dt)[:, None] - J
-        dy = jnp.linalg.solve(A, Fy)
-
-        # (1) Per-state positivity limit: a currently-positive state may fall by at
-        # most ``ftb_tau`` of its value; other components keep their full update.
-        if nonneg:
-            dy = jnp.where((dy < 0.0) & (y > 0.0), jnp.maximum(dy, -ftb_tau * y), dy)
-
-        def _trial(alpha):
-            yt = y + alpha * dy
-            if nonneg:
-                yt = jnp.maximum(yt, 0.0)  # clip any residual roundoff negatives
-            Ft = F(yt)
-            return yt, scaled_resnorm(Ft, yt, scale_floor), _ser_resnorm(Ft, yt)
-
-        # (2) Backtrack while the step overshoots beyond divergence_factor x the
-        # best residual so far (non-monotone bound). A converging step accepts the
-        # full step with no backtrack.
-        bound = divergence_factor * r_best
-        yt0, rt0, rst0 = _trial(jnp.asarray(1.0))
-
-        def _ls_cond(c):
-            _, _, rt, _, j = c
-            return (~(jnp.isfinite(rt) & (rt <= bound))) & (j < ls_max)
-
-        def _ls_body(c):
-            alpha, _, _, _, j = c
-            a = alpha * ls_beta
-            yt, rt, rst = _trial(a)
-            return (a, yt, rt, rst, j + 1)
-
-        _, y_trial, r_trial, rs_trial, n_back = jax.lax.while_loop(
-            _ls_cond, _ls_body, (jnp.asarray(1.0), yt0, rt0, rst0, jnp.asarray(0))
-        )
-
-        # Accept a step within the bound; otherwise hold the iterate and hard-shrink
-        # dt for a stabler retry (the net for a direction the line search could not
-        # bring within the bound).
-        accept = jnp.isfinite(r_trial) & (r_trial <= bound)
-        y_new = jnp.where(accept, y_trial, y)
-        r_new = jnp.where(accept, r_trial, r)
-        rs_new = jnp.where(accept, rs_trial, rs)
-        # Accept: Switched-Evolution-Relaxation grows dt inversely to the residual
-        # ratio (capped above, floored below), and at least by ``growth_floor`` after
-        # a healthy step. Reject: hard-shrink dt toward the stable limit (floored so
-        # it cannot underflow to zero).
-        ser = jnp.clip(rs / jnp.maximum(rs_trial, 1e-30), shrink_floor, growth_cap)
-        healthy = (n_back == 0) & (rs_trial <= healthy_rise * rs)
-        ser = jnp.where(healthy, jnp.maximum(ser, growth_floor), ser)
-        dt_new = jnp.where(
-            accept, jnp.minimum(dt_max, dt * ser), jnp.maximum(dt * reject_shrink, dt_min)
-        )
-
-        # (3) Track the best iterate; restart from it after a stall. Progress is a
-        # new best on either norm: the max-norm can sit on one slow state for many
-        # iterations while the mean (what SER steers by) is still falling, and a
-        # restart there would throw that progress away.
-        improved = r_new < r_best
-        progress = improved | (rs_new < rs_low)
-        rs_low = jnp.minimum(rs_low, rs_new)
-        r_best = jnp.where(improved, r_new, r_best)
-        y_best = jnp.where(improved, y_new, y_best)
-        rs_best = jnp.where(improved, rs_new, rs_best)
-        dt_best = jnp.where(improved, dt_new, dt_best)
-        since = jnp.where(progress, 0, since + 1)
-        restart = (stall_patience > 0) & (since >= stall_patience)
-        dt_best = jnp.where(restart, jnp.maximum(dt_best * stall_shrink, dt_min), dt_best)
-        y_new = jnp.where(restart, y_best, y_new)
-        r_new = jnp.where(restart, r_best, r_new)
-        rs_new = jnp.where(restart, rs_best, rs_new)
-        dt_new = jnp.where(restart, dt_best, dt_new)
-        since = jnp.where(restart, 0, since)
-        return (
-            y_new,
-            dt_new,
-            r_new,
-            rs_new,
-            r_best,
-            y_best,
-            rs_best,
-            dt_best,
-            rs_low,
-            since,
-            k + 1,
-        )
+        return _ptc_step(carry, cfg)
 
     def cond(carry):
         r, k = carry[2], carry[-1]
@@ -368,16 +426,16 @@ def ptc_forward(
     F0 = F(y0)
     r0 = scaled_resnorm(F0, y0, scale_floor)
     rs0 = _ser_resnorm(F0, y0)
-    dt0 = jnp.asarray(dt0)
-    init = (y0, dt0, r0, rs0, r0, y0, rs0, dt0, rs0, jnp.asarray(0), jnp.asarray(0))
+    dt_init = jnp.asarray(dt0)
+    init = (y0, dt_init, r0, rs0, r0, y0, rs0, dt_init, rs0, jnp.asarray(0), jnp.asarray(0))
     y_star, _, r_star, *_, k_star = jax.lax.while_loop(cond, step, init)
     converged = r_star <= tol
     return y_star, r_star, k_star, converged
 
 
 def solve_steady_state(
-    rhs: Callable[[jnp.ndarray, jnp.ndarray], jnp.ndarray],
-    params: jnp.ndarray,
+    rhs: Callable[[jnp.ndarray, Any], jnp.ndarray],
+    params: Any,
     y0: jnp.ndarray,
     *,
     jac_fn: Callable | None = None,
@@ -409,8 +467,9 @@ def solve_steady_state(
     ----------
     rhs : callable
         ``rhs(y, params) -> dydt``.
-    params : jnp.ndarray
-        Parameter vector (the differentiable input).
+    params : pytree
+        The parameters passed to ``rhs`` (the differentiable input): a vector,
+        or any pytree of arrays.
     y0 : jnp.ndarray
         Warm start.
     jac_fn : callable, optional
@@ -704,8 +763,8 @@ class _BranchRecorder:
 
     def __init__(self, enabled, y_known):
         self.enabled = bool(enabled)
-        self._s = [0.0] if self.enabled else None
-        self._y = [jnp.asarray(y_known)] if self.enabled else None
+        self._s: list[float] = [0.0] if self.enabled else []
+        self._y: list[jnp.ndarray] = [jnp.asarray(y_known)] if self.enabled else []
 
     def record(self, s, y):
         """Append an accepted continuation point (a no-op when disabled)."""
@@ -920,7 +979,13 @@ def _ift_state_jvp(rhs, primals, tangents):
     # (J = dF/dy), giving dy = -J^{-1} (dF/dparams . dparams). The directional
     # parameter derivative dF/dparams . dparams is one forward JVP of the RHS; the
     # input-guess tangent does not enter (the converged root is guess-independent).
-    _, dF = jax.jvp(lambda p: rhs(y_star, p), (params,), (dparams,))
-    J = jax.jacfwd(lambda y: rhs(y, params))(y_star)
+    # J and dF are evaluated at the root as a function of ``params`` (this rule
+    # applied once more), not at the bare ``y_star``, which carries no tangent:
+    # differentiating dy again then includes how the root moves with ``params``,
+    # so second and higher derivatives are right. At first order it is the same
+    # value, ``y`` being ``y_star``.
+    y = _ift_state(rhs, y_star, params)
+    _, dF = jax.jvp(lambda p: rhs(y, p), (params,), (dparams,))
+    J = jax.jacfwd(lambda yy: rhs(yy, params))(y)
     dy = -jnp.linalg.solve(J, dF)
-    return y_star, dy
+    return y, dy

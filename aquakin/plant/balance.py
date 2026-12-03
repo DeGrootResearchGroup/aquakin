@@ -49,11 +49,13 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from aquakin.plant.dosing import dose_flow_series
 from aquakin.plant.units import (
     ApproximateInventoryUnit,
     ComponentInventoryUnit,
     GasExportUnit,
     LiquidVolumeUnit,
+    ReagentDosingUnit,
 )
 from aquakin.utils.composition import canonical_content
 
@@ -283,21 +285,11 @@ def _dosing_inflow(plant, solution, t, comps, content_by_model, params):
     """
     inflow = dict.fromkeys(comps, 0.0)
     for uname, u in plant.units.items():
-        comp_vec = getattr(getattr(u, "reagent", None), "composition", None)
-        if comp_vec is None:
+        if not isinstance(u, ReagentDosingUnit):
             continue
         cvec = content_by_model[u.model.name]
-        comp_vec = np.asarray(comp_vec)
-        if u.flow is not None:
-            Q_dose = np.full(len(t), float(u.flow))
-        else:
-            sig = u.required_signals[0]
-            Q_dose = np.asarray(
-                [
-                    float(plant.signals_at(tt, solution.state[i], params)[sig] * u.gain)
-                    for i, tt in enumerate(t)
-                ]
-            )
+        comp_vec = np.asarray(u.reagent.composition)
+        Q_dose = dose_flow_series(plant, uname, t, solution, params)
         C_dose = np.broadcast_to(comp_vec, (len(t), comp_vec.shape[0]))
         for q in comps:
             inflow[q] += float(np.trapezoid(_flux(Q_dose, C_dose, cvec[q]), t))

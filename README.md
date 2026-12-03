@@ -175,7 +175,7 @@ aquakin study run studies/effluent      # writes the results
 aquakin study check studies/effluent    # fresh, or stale and why
 ```
 
-To draw and edit flowsheets in your browser:
+To draw and edit flowsheets in an editor window of their own:
 
 ```bash
 pip install "aquakin[ui]"

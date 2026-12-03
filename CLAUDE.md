@@ -54,9 +54,10 @@ Claude-facing files** at the end.
 | `.claude/rules/plant-settling.md` | `plant/takacs.py`, `settling.py`, clarifier / separator modules | the Takács clarifier, shared separator helpers |
 | `.claude/rules/plant-spec.md` | `plant/spec.py`, `catalog.py`, `core/time_expr.py`, `influent.py`, `aquakin/__main__.py` | flowsheet spec, unit catalogue, time expressions, influent records / patterns |
 | `.claude/rules/models.md` | `aquakin/models/**` | model authoring: pointers to the catalog and the schema rules |
-| `.claude/rules/study.md` | `aquakin/study/**`, `utils/result_files.py` | studies: the study folder layout, results keyed by name, staleness, freezing / unfreezing, the `aquakin study` command |
+| `.claude/rules/study.md` | `aquakin/study/**`, `utils/result_files.py`, `plant/saved/**` | studies: the study folder layout, results keyed by name and saved results (`PlantSolution.save`), staleness, freezing / unfreezing, the `aquakin study` command |
 | `.claude/rules/mcp.md` | `aquakin/mcp/**`, `setup.py`, `MANIFEST.in`, `plugins/**`, `.claude-plugin/**`, `packaging/claude-desktop/**`, `scripts/build_mcpb.py` | `aquakin mcp`, the tools for an AI assistant: tools as thin wrappers of the editor worker's functions, errors that reach the assistant, each tool's declared effect and aquakin's refusals, study runs as detached processes, the opt-in script tool, the Claude Code plugin, the Claude Desktop extension, the guide bundled into the wheel |
-| `.claude/rules/ui.md` | `aquakin_ui/**`, `tests/ui/**`, `tests/browser/**`, `ui-widget/**`, `installers/**` | the browser flowsheet editor `aquakin-ui`: the independence rule (never imports aquakin or JAX), the `aquakin serve` worker, the document / forms / page split, the Vue Flow widget and its sync rules, the uv installers |
+| `.claude/rules/ui.md` | `aquakin_ui/**`, `tests/ui/**`, `tests/browser/**`, `ui-widget/**` | the browser flowsheet editor `aquakin-ui`: the independence rule (never imports aquakin or JAX), the `aquakin serve` worker, the document / forms / page split, the Vue Flow widget and its sync rules |
+| `.claude/rules/ui-desktop.md` | `aquakin_ui/__main__.py`, `window.py`, `launcher.py`, `installers/**`, `scripts/make_app_icon.py` | the editor as an application: its pywebview window as a child process and what its exit means, the launchers `--install-launcher` writes per platform, the installers |
 
 **On-demand docs (read when needed):**
 
@@ -73,6 +74,8 @@ task needs the detail):**
 | Note | Contents |
 |---|---|
 | `.claude/notes/studies-design.md` | the studies design and the owner's decisions (live / frozen, replace with a warning, version notes, unfreezing discards results) |
+| `.claude/notes/results-files-design.md` | decided and implemented (steps 1–5): study results as files (an index, summaries, unit states per unit, one `read_results` for every front end), with the format size measurements |
+| `.claude/notes/indices-compliance-design.md` | decided, not yet built (#1036): performance indices and effluent compliance from a study (roles, limits, an `evaluate` kind) |
 | `.claude/notes/plantwide-model-design.md` | draft proposal for a unified plant-wide model built from the literature: the `extends:` chain, state set, sources per level, validation plan, open decisions |
 | `.claude/notes/rate-kernel-log.md` | the vectorized rate kernel's compile measurements (jaxpr share, reduction, end-to-end speedup per model) |
 | `.claude/notes/plant-solve-log.md` | accuracy and validation measurements behind the recycle-resolution rules (affine residuals, `rho`, fixed-pass errors, IFT gradient checks) |
@@ -165,8 +168,10 @@ pytest README.md docs -m "not slow" -n 2 --dist loadfile   # the README / user-g
 pytest docs -m slow -n 2 --dist loadfile  # the user-guide pages of whole-plant solves
 ```
 
-A test under `tests/validation/` must carry `@pytest.mark.validation`, or no CI
-job selects it.
+**Mutation testing** checks that the tests of the expression languages can fail:
+`pip install -e ".[test,mutation]"`, then `mutmut run` and
+`python scripts/check_mutants.py` (the modules and their tests are in
+`[tool.mutmut]` in `pyproject.toml`; the rule is in `.claude/rules/tests.md`).
 
 ### Canonical Integration Test
 
@@ -210,7 +215,8 @@ Canadian/British forms elsewhere (*colour*, *behaviour*, *centre*, *metre*,
 *litre*, *modelling*). Do not change identifiers, file names, or quoted text to
 match. The public API already uses -ize (`optimize_experiment`,
 `optimize_design`). Existing -ise spellings in older files are converted as
-they are edited.
+they are edited; `tests/unit/test_spelling.py` refuses -ise in Markdown and
+counts the rest per file (lower its `RECORDED` entry when you convert some).
 
 
 ## Docstring Convention
@@ -218,6 +224,14 @@ they are edited.
 All functions, classes and methods use the **NumPy docstring format**
 (`Parameters`, `Returns`, `Raises`, `Examples` sections, each parameter with
 its type and shape); a full example is in `docs/project_reference.md`.
+
+## Array Annotations
+
+Annotate an input that accepts a float, a numpy array or a JAX array as
+`jax.typing.ArrayLike`; keep `jnp.ndarray` for values that are already JAX
+arrays (outputs, fields set from `jnp.asarray`). `jnp.ndarray` is
+`jax.Array`, so it rejects the floats and numpy arrays callers pass, and
+`scripts/check_types.py` counts every such call as an error.
 
 ---
 
@@ -261,7 +275,8 @@ codebase something; the examples are real.
 - **Dispatch on a declared interface.** A new per-unit capability is a
   `runtime_checkable` Protocol in `plant/units.py`, detected with `isinstance`;
   not a `hasattr` / `getattr(unit, "x", None)` probe, and never a check for a
-  private attribute of one unit class.
+  private attribute of one unit class. `tests/unit/test_capability_probes.py`
+  counts the probes per file and refuses a new one.
 
 ### No shortcuts
 
@@ -272,13 +287,19 @@ codebase something; the examples are real.
   claim that something cannot be done ("this line cannot be covered"): try it.
 - **Fix the cause.** Do not special-case the failing input, clamp the symptom,
   or wrap a call in `try` / `except Exception` so the failure disappears. Catch
-  the specific exception you expect and let the rest propagate.
+  the specific exception you expect and let the rest propagate
+  (`tests/unit/test_suppressions.py` refuses a new broad `except` that raises
+  nothing).
 - **Never change a test to make it pass** (loosen a tolerance, delete an
   assertion, add a skip or `xfail`) unless the test itself was wrong, and then
-  say so explicitly. See `.claude/rules/tests.md`.
+  say so explicitly. See `.claude/rules/tests.md`. The `test integrity` CI job
+  (`scripts/check_test_integrity.py`) refuses such a change, or a raised
+  `RECORDED` ratchet entry, until the owner applies `test-weakening-approved`:
+  never apply that label yourself.
 - **No suppressions without a reason on the line**: `# noqa`, a new ruff
-  `ignore`, `# pragma: no cover`, `warnings.simplefilter("ignore")`.
-- **No placeholders**: no `TODO` / `FIXME`, stub bodies, unused parameters kept
+  `ignore`, `# pragma: no cover`, `warnings.simplefilter("ignore")`
+  (`tests/unit/test_suppressions.py` checks all but the ruff `ignore`).
+- **No placeholders**: no `TODO` / `FIXME` (ruff's `FIX` rules), stub bodies, unused parameters kept
   "for later", or backward-compatibility shims nobody asked for. If part of the
   task is not done, say so in the hand-off instead of leaving a marker.
 - **Finish the change.** A new option reaches every entry point that should
@@ -337,7 +358,10 @@ Stop and ask, with the options and a recommendation, before:
 - removing or renaming public API, removing a deprecated argument, or changing
   what a public function skips, warns about or raises;
 - changing a numerical default or a tolerance, or anything that makes a shipped
-  model or benchmark give different numbers;
+  model or benchmark give different numbers. `tests/integration/test_golden_numbers.py`
+  fails when one moves; rewrite the record with `scripts/update_golden.py` only
+  for a change the owner agreed to, and the `test integrity` job then waits for
+  their `numbers-changed-approved` label (never apply it yourself);
 - a default that departs from a published benchmark;
 - deleting or overwriting a user's saved files or results;
 - an exception to a convention in this file;
@@ -389,6 +413,9 @@ an informational status.
 **Pushing and merging.**
 - When other sessions are working in the repository, look at the open PRs
   before starting and stay out of files another PR is rewriting.
+- When the merge queue is on (`docs/ci.md`), a PR merges through it: the
+  required checks rerun on `main` plus the PRs ahead of it. A PR the queue
+  removes failed on that combination; fix it like any CI failure.
 - Check the PR's state before pushing to its branch: a commit pushed while it
   is being merged is lost. After a merge, new work starts a new branch from
   `main`.
@@ -421,10 +448,11 @@ an informational status.
 > The full CI architecture — pytest-split sharding, the fast PR gate vs the
 > merge-to-main `slow`/`validation`/`heavy` suites, the memory/heavy-runner
 > rationale, and the `full-ci` / `skip-heavy` labels — is in **`docs/ci.md`**.
-> A green **`fast gate`** is the merge gate; apply the **`full-ci`** label to any
-> PR touching convergence-sensitive code (integrators/adjoints, the PTC steady
-> solver, plant assembly/recycle, model stoichiometry, the pH/precipitation
-> solvers, or the metric/mass-balance kernels).
+> A green **`fast gate`** is the merge gate. A PR touching convergence-sensitive
+> code (integrators/adjoints, the PTC steady solver, plant assembly/recycle, the
+> calibration objective, model stoichiometry, the pH/precipitation solvers, the
+> metric/mass-balance kernels) needs the **`full-ci`** label: `fast gate` fails
+> without it (`scripts/check_full_ci.py` holds the path list).
 
 ---
 
@@ -453,10 +481,13 @@ act on the following:
    `[tool.ruff]` config in `pyproject.toml` for the rule set and per-file
    ignores. Not needed for docs/config-only changes that touch no `.py` files.
 
-   **Type check** (a change under `aquakin_ui/`): run `pyright` from the repo
-   root (`pip install -e ".[ui,typecheck]"`). The CI `typecheck (pyright)` job
-   runs it in basic mode over `aquakin_ui` (`[tool.pyright]` in
-   `pyproject.toml`) and it must report 0 errors. Fix a type error where the
+   **Type check**: run `pyright` from the repo root (`pip install -e
+   ".[test,typecheck]"`) for a change under `aquakin_ui/`, and
+   `python scripts/check_types.py` for a change under `aquakin/`. The CI
+   `typecheck (pyright)` job runs both, in basic mode (`[tool.pyright]` in
+   `pyproject.toml`): `aquakin_ui` must report 0 errors, and no file of
+   `aquakin` may report more than its entry in the script's `RECORDED` table
+   (lower the entry when you fix some; never raise it). Fix a type error where the
    value comes from: narrow a value that can be `None` on that path, or correct
    a wrong annotation. A `# type: ignore` needs a reason on the line.
 
@@ -465,7 +496,11 @@ act on the following:
    - New node type → unit test in `test_nodes.py`
    - New public API function → integration test of its values and its errors
    - New built-in model → validation test against literature data
-   - Bug fix → regression test, **seen to fail on the unfixed code**
+   - Bug fix → regression test, **seen to fail on the unfixed code**. A PR
+     with a `changelog.d/*.fixed.md` fragment gets this checked by the
+     `bug fix test` CI job (`scripts/check_fix_fails_on_base.py`, which you can
+     run locally): its new and changed tests must fail on the merge base's
+     package source. Only the owner applies `untested-fix-approved`.
    - Run the tests you touched, and the fast gate for a cross-cutting change;
      report what ran and what did not.
    - **Measure patch coverage locally before you push**; do not find out from

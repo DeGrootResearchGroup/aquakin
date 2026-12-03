@@ -14,7 +14,6 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import aquakin
 from aquakin import (
     ChlorineContactUnit,
     UVUnit,
@@ -28,12 +27,6 @@ from aquakin import (
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.plant import Plant
 from aquakin.plant.streams import Stream, mixed_scalars
-
-
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
-
 
 # --- credit physics ---------------------------------------------------------
 
@@ -167,8 +160,10 @@ def test_grad_through_disinfection_plant(asm1):
     The residual obeys ``dCl/dt = (Q/V)(dose - Cl) - k Cl``, i.e. it relaxes at
     ``lam = Q/V + k = 4 /d`` to ``Cl_ss = (Q/V) dose / lam = 2.5``, so
     ``Cl(1) = Cl_ss + (Cl0 - Cl_ss) exp(-lam)`` and the loss ``Cl(1)**2`` has
-    ``dL/dCl0 = 2 Cl(1) exp(-lam)``. The train has no reactive unit, so the
-    model parameters do not enter it: the gradient in their scale is zero.
+    ``dL/dCl0 = 2 Cl(1) exp(-lam)``. The train has no reactive unit, so of
+    the parameters only the dose (the plant parameter ``"cl.dose"``) enters it,
+    through ``Cl(1)`` in proportion: the gradient in a scale ``s`` on every
+    parameter is ``dose * dL/d(dose) = 2 Cl(1)**2``.
     """
     p = Plant("disinfect", time_unit="d")
     p.add_unit(ChlorineContactUnit("cl", asm1, volume=500.0, dose=5.0,
@@ -184,7 +179,7 @@ def test_grad_through_disinfection_plant(asm1):
     g_s, g_y0 = jax.grad(loss, argnums=(0, 1))(1.0, jnp.zeros(1))
     lam, cl_ss = 1000.0 / 500.0 + 2.0, 2.5
     cl_1 = cl_ss * (1.0 - np.exp(-lam))  # from Cl0 = 0
-    assert float(g_s) == 0.0
+    assert float(g_s) == pytest.approx(2.0 * cl_1**2, rel=1e-4)
     assert float(g_y0[0]) == pytest.approx(2.0 * cl_1 * np.exp(-lam), rel=1e-4)
 
 

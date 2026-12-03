@@ -7,7 +7,7 @@ languages had this backwards until it lived in one place.
 
 import pytest
 
-from aquakin.core.precedence import PrecedenceParser
+from aquakin.core.precedence import PrecedenceParser, spell_arity
 
 
 class _Sexpr(PrecedenceParser):
@@ -151,3 +151,55 @@ def test_powers_are_refused_by_default():
 
     with pytest.raises(ValueError, match=r"'\*\*' is not allowed here \(at position 1\)"):
         Bare("a**b").parse()
+
+
+def test_the_end_of_the_text_is_named_in_words():
+    with pytest.raises(ValueError, match="expected a number, got the end of the expression at position 3"):
+        read("a +")
+
+
+def test_a_refused_power_carries_its_position():
+    class _NoPowers(_Sexpr):
+        power = PrecedenceParser.power
+
+    with pytest.raises(ValueError, match=r"'\*\*' is not allowed here \(at position 2\)") as excinfo:
+        _NoPowers("a ** b").parse()
+    assert excinfo.value.position == 2
+
+
+@pytest.mark.parametrize(
+    ("name", "arities", "spelled"),
+    [
+        ("f", (1,), "1"),
+        ("f", (1, 3), "1 or 3"),
+        ("max", (2,), "2 or more"),  # associative: folds over any further arguments
+        ("f", (2,), "2"),
+    ],
+)
+def test_spell_arity(name, arities, spelled):
+    assert spell_arity(name, arities) == spelled
+
+
+class _Located(_Sexpr):
+    """Records which operator token each arithmetic hook was handed."""
+
+    def add(self, left, right, token):
+        return f"(+@{token.pos} {left} {right})"
+
+    def subtract(self, left, right, token):
+        return f"(-@{token.pos} {left} {right})"
+
+    def negate(self, operand, token):
+        return f"(neg@{token.pos} {operand})"
+
+
+def test_each_hook_is_handed_its_operator_token():
+    """A language reports a refused operation at its operator (as measures do
+    for a product of two measured quantities), so the hook must get that token."""
+    assert _Located("a + b - -c").parse() == "(-@6 (+@2 a b) (neg@8 c))"
+
+
+def test_a_trailing_token_error_carries_its_position():
+    with pytest.raises(ValueError, match="unexpected 'b' at position 2") as excinfo:
+        read("a b")
+    assert excinfo.value.position == 2

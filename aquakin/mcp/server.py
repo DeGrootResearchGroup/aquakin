@@ -41,8 +41,10 @@ kind's settings, study_choices what a study may name). A posterior study samples
 a calibrate study's fit, named by fit:; a design study optimizes a batch
 reactor's experiments. run_study starts a run in the background
 and returns at once: poll study_status until it is no longer running, then read
-study_results. A user may have the project open in the aquakin editor, which
-shows each change as it is written. Never replace a file or results
+study_results, which lists each results table in its index; read a series with
+query_results, asking for the columns, time window or statistics needed. A user
+may have the project open in the aquakin editor, which shows each change as it
+is written. Never replace a file or results
 (replace=true, discard_results=true) unless the user asked for it.
 """
 
@@ -84,9 +86,11 @@ def _model(name: str | None, path: str | None):
     from aquakin.plant.catalog import load_model_file
     from aquakin.schema.loader import load_model
 
-    if (name is None) == (path is None):
-        raise ValueError("give either the name of a shipped model or the path of a model file")
-    return load_model(name) if path is None else load_model_file(path)
+    if name is not None and path is None:
+        return load_model(name)
+    if path is not None and name is None:
+        return load_model_file(path)
+    raise ValueError("give either the name of a shipped model or the path of a model file")
 
 
 def describe_model(name: str | None = None, path: str | None = None) -> str:

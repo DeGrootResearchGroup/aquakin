@@ -51,6 +51,7 @@ from aquakin.integrate.calibrate import (
     LaplaceConfig,
     OptimizerConfig,
 )
+from aquakin.integrate.calibration.loss import SigmaArg
 from aquakin.integrate.seam import (
     _array_digest,
     _build_loss,
@@ -185,7 +186,7 @@ class _PlantForwardModel:
     plant: Plant
     observables: tuple  # ((endpoint, _Measurement), ...)
     y0: jnp.ndarray | None
-    integrator: object
+    integrator: IntegratorConfig
     diff: DifferentiationConfig
     time_unit: str | None
     use_c0_as_y0: bool = False
@@ -219,7 +220,7 @@ class _PlantForwardModel:
     def with_dtmax(self, dtmax) -> _PlantForwardModel:
         """A clone whose integrator caps the step at ``dtmax`` (the tighter solve
         the Laplace Hessian may want). ``None`` reuses ``self``."""
-        if dtmax is None or dtmax == getattr(self.integrator, "dtmax", None):
+        if dtmax is None or dtmax == self.integrator.dtmax:
             return self
         return replace(self, integrator=replace(self.integrator, dtmax=dtmax))
 
@@ -420,6 +421,230 @@ def measured(C, Q, T, measurement: _Measurement, p):
     return out
 
 
+def _free_parameter_start(plant: Plant, ns, free_params, transforms, params):
+    """The free parameters' transforms, the full starting vector and their indices.
+
+    Returns
+    -------
+    resolved_transforms : list of str
+        Each free parameter's transform (an explicit override wins over the
+        parameter's model-declared transform, else ``"none"``).
+    p0_full : jnp.ndarray
+        The plant parameter vector the fit starts from.
+    free_indices : jnp.ndarray
+        The free parameters' positions in it.
+    """
+    resolved_transforms = _resolve_transforms(ns, free_params, transforms)
+
+    # A kinetic-only ``params`` is padded with the flow setpoints' defaults: a
+    # free setpoint indexes past its end, where a write would be dropped.
+    p0_full = plant.default_parameters() if params is None else plant._coerce_params(params)
+    free_indices = jnp.asarray([ns.param_index[n] for n in free_params])
+
+    _check_start_in_domain(free_params, resolved_transforms, p0_full, ns.param_index)
+    return resolved_transforms, p0_full, free_indices
+
+
+def _split_datasets(observations, t_obs):
+    """One plant run's observations, or several sharing the parameter vector.
+
+    A multi-batch fit is the plant analogue of the reactor's joint multi-batch:
+    the batches share the plant, parameters and prior and their data terms are
+    summed, differing in the per-dataset initial state ``y0`` (and its
+    observations / window). It is detected as a *list* of observation arrays.
+
+    Returns
+    -------
+    multi : bool
+        Whether the fit has several datasets.
+    obs_list, tobs_list : list
+        Each dataset's observations and their times.
+    """
+    multi = _is_multi_dataset(observations)
+    obs_list = list(observations) if multi else [observations]
+    tobs_list = list(t_obs) if multi else [t_obs]
+    n_datasets = len(obs_list)
+    if len(tobs_list) != n_datasets:
+        raise ValueError(
+            "In a multi-batch fit, observations and t_obs must be lists of equal "
+            f"length; got {n_datasets} and {len(tobs_list)}."
+        )
+    return multi, obs_list, tobs_list
+
+
+def _free_ic_slots(plant: Plant, free_ic_specs) -> tuple[list[str], list[int]]:
+    """Each free-IC ``(unit, species)`` slot's label and flat index in ``y0``.
+
+    A concentration unit's sub-state leads with its species vector, so the slot
+    is the unit's state offset plus the species position.
+
+    Returns
+    -------
+    labels : list of str
+        ``"unit.species"`` for each slot.
+    flat_idx : list of int
+        Each slot's index in the plant's assembled state.
+    """
+    ic_labels: list[str] = []
+    ic_flat_idx: list[int] = []
+    if free_ic_specs:
+        plant._build_state_layout()
+        for unit, species in free_ic_specs:
+            u = plant._unit_or_raise(unit)
+            if not plant._is_concentration_unit(u):
+                raise KeyError(
+                    f"free_ic unit '{unit}' has no per-species state (only "
+                    f"concentration units -- CSTRs, the digester, tanks whose state "
+                    f"leads with concentrations -- support "
+                    f"free ICs); read it as a stream instead."
+                )
+            if species not in u.model.species_index:
+                suffix = did_you_mean(species, list(u.model.species))
+                raise KeyError(
+                    f"Unknown free_ic species '{species}' in unit '{unit}' "
+                    f"(model '{u.model.name}').{suffix}"
+                )
+            start = plant._state_layout[unit][0]
+            ic_flat_idx.append(start + u.model.species_index[species])
+            ic_labels.append(f"{unit}.{species}")
+    return ic_labels, ic_flat_idx
+
+
+def _per_dataset_inputs(y0, t_span, sigma, multi: bool, n_datasets: int):
+    """Each dataset's initial state, time span and ``sigma``.
+
+    A multi-batch fit differs in ``y0``, so it must pass a list of concrete
+    states, one per dataset; a single fit takes one ``y0`` (or ``None`` -> the
+    plant default / fixed warm start). A single span or ``sigma`` broadcasts to
+    every dataset.
+
+    Returns
+    -------
+    y0_list, span_list, sigma_list : list
+        One entry per dataset.
+    """
+    if multi:
+        if not isinstance(y0, (list, tuple)) or len(y0) != n_datasets:
+            n_y0 = len(y0) if isinstance(y0, (list, tuple)) else "a single value"
+            raise ValueError(
+                "A multi-batch plant fit needs y0 as a list of initial states, one "
+                f"per dataset; got {n_y0} for {n_datasets} datasets."
+            )
+        y0_list = [jnp.asarray(v) for v in y0]
+    else:
+        y0_list = [y0]
+
+    if t_span is not None and multi and isinstance(t_span[0], (list, tuple)):
+        span_list = list(t_span)
+    else:
+        span_list = [t_span] * n_datasets
+    sigma_list = _sigma_per_dataset(sigma, n_datasets)
+    return y0_list, span_list, sigma_list
+
+
+def _plant_ic_coords(plant: Plant, ic_labels, ic_flat_idx, ic_bounds, ic_fixed_total, y0):
+    """The free-IC bounds, starting values and ``fixed_total`` split.
+
+    These share the reactor setup (:func:`_resolve_ic_coords`); a
+    ``{label: (lo, hi)}`` bounds dict may name a pool either way.
+
+    Returns
+    -------
+    y0_base : jnp.ndarray or None
+        The base state whose free slots a free-IC fit overrides; ``None``
+        without free ICs.
+    ic_species_idx : jnp.ndarray
+        The free slots' flat indices.
+    ic_bounds, ic_center_full, ic_fixed_total
+        As :func:`_resolve_ic_coords` returns them.
+    """
+    if isinstance(ic_bounds, dict):
+        ic_bounds = {
+            f"{unit}.{species}": pair
+            for (unit, species), pair in zip(
+                _normalize_free_ic(list(ic_bounds)), ic_bounds.values()
+            )
+        }
+    # ``C0_base`` carries a real assembled ``y0`` when the fit needs a per-dataset
+    # or fitted state -- a multi-batch fit (each dataset's own ``y0``) or a free-IC
+    # fit (the base ``y0`` whose slots are overridden). A plain single fit leaves
+    # it an unused placeholder and the forward model uses its fixed ``y0``.
+    m_ic = len(ic_labels)
+    y0_base = None
+    if m_ic:
+        y0_base = plant.initial_state() if y0 is None else jnp.asarray(y0)
+    # The pools' starting values (and, for a split, their total) come from it.
+    ic_species_idx = jnp.asarray(ic_flat_idx, dtype=int)
+    ic_bounds, ic_center_full, ic_fixed_total = _resolve_ic_coords(
+        ic_labels,
+        ic_bounds,
+        ic_fixed_total,
+        [np.asarray(y0_base, dtype=float)[ic_flat_idx]] if m_ic else [],
+    )
+    return y0_base, ic_species_idx, ic_bounds, ic_center_full, ic_fixed_total
+
+
+def _plant_datasets(per_dataset, C0_list, n_observed: int, loss):
+    """Check each dataset and build its ``(C0, t_obs, t_span, loss, residual)``.
+
+    Parameters
+    ----------
+    per_dataset : tuple of list
+        ``(obs_list, tobs_list, span_list, sigma_list)``, one entry per dataset.
+    C0_list : list
+        Each dataset's ``C0``.
+    n_observed : int
+        The number of observed columns.
+    loss : str
+        The loss type.
+
+    Returns
+    -------
+    datasets : list of tuple
+    digest_parts : list
+        What the loss / residual closures bake in.
+    obs_parts : list
+        The observations and their times, for the criteria.
+    obs_seen : list
+        Each dataset's observations, for the data mean square.
+    n_seen_per_output : np.ndarray
+        Each output's observed (non-NaN) entries.
+    """
+    obs_list, tobs_list, span_list, sigma_list = per_dataset
+    datasets = []
+    digest_parts: list = []
+    obs_parts: list = []
+    obs_seen = []
+    n_seen_per_output = np.zeros(n_observed, dtype=int)
+    for ds in range(len(obs_list)):
+        tobs_i, obs_i = _check_dataset(
+            tobs_list[ds],
+            obs_list[ds],
+            n_observed,
+            what="channels were specified across the observable(s)",
+            where=f"dataset {ds}: ",
+        )
+        obs_seen.append(obs_i)
+        n_seen_per_output += _observed_counts(ds, obs_i)
+        span_i = span_list[ds]
+        if span_i is None:
+            span_i = (float(tobs_i[0]), float(tobs_i[-1]))
+        tspan_i = (float(span_i[0]), float(span_i[1]))
+        sig_i = _coerce_sigma(sigma_list[ds])
+        digest_parts += [obs_i, sig_i, tobs_i]
+        obs_parts += [obs_i, tobs_i]
+        datasets.append(
+            (
+                C0_list[ds],
+                tobs_i,
+                tspan_i,
+                _build_loss(loss, obs_i, sig_i),
+                _build_residual(loss, obs_i, sig_i),
+            )
+        )
+    return datasets, digest_parts, obs_parts, obs_seen, n_seen_per_output
+
+
 def _resolve_plant_problem(
     plant: Plant,
     observations,
@@ -455,147 +680,40 @@ def _resolve_plant_problem(
     # per-dataset slice is the identity.
     obs_species_indices = jnp.arange(n_observed)
 
-    # Resolve transforms per free param (explicit override wins over the
-    # parameter's model-declared transform, else "none").
-    resolved_transforms = _resolve_transforms(ns, free_params, transforms)
-
-    # A kinetic-only ``params`` is padded with the flow setpoints' defaults: a
-    # free setpoint indexes past its end, where a write would be dropped.
-    p0_full = plant.default_parameters() if params is None else plant._coerce_params(params)
-    free_indices = jnp.asarray([ns.param_index[n] for n in free_params])
-
-    _check_start_in_domain(free_params, resolved_transforms, p0_full, ns.param_index)
+    resolved_transforms, p0_full, free_indices = _free_parameter_start(
+        plant, ns, free_params, transforms, params
+    )
 
     # --- Datasets: one plant run, or several sharing the parameter vector ---
-    # A multi-batch fit is the plant analogue of the reactor's joint multi-batch:
-    # the batches share the plant, parameters and prior and their data terms are
-    # summed, differing in the per-dataset initial state ``y0`` (and its
-    # observations / window). It is detected as a *list* of observation arrays.
-    multi = _is_multi_dataset(observations)
-    obs_list = list(observations) if multi else [observations]
-    tobs_list = list(t_obs) if multi else [t_obs]
+    multi, obs_list, tobs_list = _split_datasets(observations, t_obs)
     n_datasets = len(obs_list)
-    if len(tobs_list) != n_datasets:
-        raise ValueError(
-            "In a multi-batch fit, observations and t_obs must be lists of equal "
-            f"length; got {n_datasets} and {len(tobs_list)}."
-        )
 
     # --- Free initial conditions (single-batch only for now) -----------
     # Each free-IC spec names a (unit, species) slot of the plant's assembled
-    # state ``y0`` to fit (in log space, box-bounded). Resolve it to a flat state
-    # index: a concentration unit's sub-state leads with its species vector, so
-    # the slot is the unit's state offset plus the species position.
+    # state ``y0`` to fit (in log space, box-bounded).
     free_ic_specs = _normalize_free_ic(free_ic)
     m_ic = len(free_ic_specs)
     if multi and m_ic:
         raise ValueError("free_ic is not yet supported together with a multi-batch plant fit.")
-    ic_labels: list[str] = []
-    ic_flat_idx: list[int] = []
-    if m_ic:
-        plant._build_state_layout()
-        for unit, species in free_ic_specs:
-            u = plant._unit_or_raise(unit)
-            if not plant._is_concentration_unit(u):
-                raise KeyError(
-                    f"free_ic unit '{unit}' has no per-species state (only "
-                    f"concentration units -- CSTRs, the digester, tanks whose state "
-                    f"leads with concentrations -- support "
-                    f"free ICs); read it as a stream instead."
-                )
-            if species not in u.model.species_index:
-                suffix = did_you_mean(species, list(u.model.species))
-                raise KeyError(
-                    f"Unknown free_ic species '{species}' in unit '{unit}' "
-                    f"(model '{u.model.name}').{suffix}"
-                )
-            start = plant._state_layout[unit][0]
-            ic_flat_idx.append(start + u.model.species_index[species])
-            ic_labels.append(f"{unit}.{species}")
+    ic_labels, ic_flat_idx = _free_ic_slots(plant, free_ic_specs)
 
-    # Per-dataset initial states: a multi-batch fit differs in ``y0``, so it must
-    # pass a list of concrete states, one per dataset; a single fit takes one
-    # ``y0`` (or ``None`` -> the plant default / fixed warm start).
-    if multi:
-        if not isinstance(y0, (list, tuple)) or len(y0) != n_datasets:
-            n_y0 = len(y0) if isinstance(y0, (list, tuple)) else "a single value"
-            raise ValueError(
-                "A multi-batch plant fit needs y0 as a list of initial states, one "
-                f"per dataset; got {n_y0} for {n_datasets} datasets."
-            )
-        y0_list = [jnp.asarray(v) for v in y0]
-    else:
-        y0_list = [y0]
+    y0_list, span_list, sigma_list = _per_dataset_inputs(y0, t_span, sigma, multi, n_datasets)
 
-    # Per-dataset spans / sigmas (a single value broadcasts to every dataset).
-    if t_span is not None and multi and isinstance(t_span[0], (list, tuple)):
-        span_list = list(t_span)
-    else:
-        span_list = [t_span] * n_datasets
-    sigma_list = _sigma_per_dataset(sigma, n_datasets)
-
-    # The free-IC bounds / start / ``fixed_total`` split share the reactor
-    # setup; a ``{label: (lo, hi)}`` bounds dict may name a pool either way.
-    if isinstance(ic_bounds, dict):
-        ic_bounds = {
-            f"{unit}.{species}": pair
-            for (unit, species), pair in zip(
-                _normalize_free_ic(list(ic_bounds)), ic_bounds.values()
-            )
-        }
-    # ``C0_base`` carries a real assembled ``y0`` when the fit needs a per-dataset
-    # or fitted state -- a multi-batch fit (each dataset's own ``y0``) or a free-IC
-    # fit (the base ``y0`` whose slots are overridden). A plain single fit leaves
-    # it an unused placeholder and the forward model uses its fixed ``y0``.
-    y0_base = None
-    if m_ic:
-        y0_base = plant.initial_state() if y0 is None else jnp.asarray(y0)
-    # The pools' starting values (and, for a split, their total) come from it.
-    ic_species_idx = jnp.asarray(ic_flat_idx, dtype=int)
-    ic_bounds, ic_center_full, ic_fixed_total = _resolve_ic_coords(
-        ic_labels,
-        ic_bounds,
-        ic_fixed_total,
-        [np.asarray(y0_base, dtype=float)[ic_flat_idx]] if m_ic else [],
+    y0_base, ic_species_idx, ic_bounds, ic_center_full, ic_fixed_total = _plant_ic_coords(
+        plant, ic_labels, ic_flat_idx, ic_bounds, ic_fixed_total, y0
     )
 
-    datasets = []
-    digest_parts: list = []  # what the loss / residual closures bake in
-    obs_parts: list = []  # the observations and their times, for the criteria
-    obs_seen = []  # each dataset's observations, for the data mean square
-    n_seen_per_output = np.zeros(n_observed, dtype=int)  # observed (non-NaN) entries
-    for ds in range(n_datasets):
-        tobs_i, obs_i = _check_dataset(
-            tobs_list[ds],
-            obs_list[ds],
-            n_observed,
-            what="channels were specified across the observable(s)",
-            where=f"dataset {ds}: ",
-        )
-        obs_seen.append(obs_i)
-        n_seen_per_output += _observed_counts(ds, obs_i)
-        span_i = span_list[ds]
-        if span_i is None:
-            span_i = (float(tobs_i[0]), float(tobs_i[-1]))
-        tspan_i = (float(span_i[0]), float(span_i[1]))
-        sig_i = _coerce_sigma(sigma_list[ds])
-        digest_parts += [obs_i, sig_i, tobs_i]
-        obs_parts += [obs_i, tobs_i]
-        if multi:
-            C0_i = y0_list[ds]
-        elif m_ic:
-            C0_i = y0_base
-        else:
-            C0_i = jnp.zeros(1)
-        datasets.append(
-            (
-                C0_i,
-                tobs_i,
-                tspan_i,
-                _build_loss(loss, obs_i, sig_i),
-                _build_residual(loss, obs_i, sig_i),
-            )
-        )
+    # Each dataset's ``C0``: its own ``y0`` in a multi-batch fit, the base state
+    # in a free-IC fit, otherwise a placeholder the forward model does not read.
+    if multi:
+        C0_list = y0_list
+    elif m_ic:
+        C0_list = [y0_base]
+    else:
+        C0_list = [jnp.zeros(1)]
+    datasets, digest_parts, obs_parts, obs_seen, n_seen_per_output = _plant_datasets(
+        (obs_list, tobs_list, span_list, sigma_list), C0_list, n_observed, loss
+    )
 
     C0_base = tuple(d[0] for d in datasets)
     dataset_static = [(d[1], d[2], d[3], d[4]) for d in datasets]
@@ -672,7 +790,7 @@ def calibrate_plant(
     free_ic: FreeICConfig | None = None,
     time_unit: str | None = None,
     loss: str = "mse",
-    sigma: jnp.ndarray | None = None,
+    sigma: SigmaArg = None,
     priors: dict | None = None,
     use_priors: bool = True,
     optimizer: OptimizerConfig = OptimizerConfig(),

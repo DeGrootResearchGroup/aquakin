@@ -207,3 +207,45 @@ def test_two_studies_run_at_once_and_each_finishes(project):
     value("run_study", path=str(short), replace=True)  # starting a run forgets ended ones
     assert first not in [proc for proc, _ in runs._STARTED] and not first_log.exists()
     _finished(short)
+
+
+def test_query_results_reads_a_slice_and_refuses_a_whole_long_run(project):
+    """The tool answers as ``read_results`` does; a table read whole past the
+    default limit is refused, and the narrower request it suggests is answered."""
+    import numpy as np
+
+    path = project / "studies" / "short"
+    t = np.arange(3000) / 1000
+    st.write_trajectory(path / "results" / "streams.csv", t, {"tank.SNH": 30 - t, "tank.Q": 0 * t + 2000})
+    index = value("study_results", path=str(path))["index"]
+    assert index["tables"]["streams"]["rows"] == 3000
+    window = value("query_results", path=str(path), table="streams", columns=["*.SNH"], t=[1, 1.002])
+    assert window == st.read_results(path, "streams", columns=["*.SNH"], t=(1, 1.002))
+    assert window["t"] == [1.0, 1.001, 1.002]
+    stats = value("query_results", path=str(path), table="streams", stats=True)
+    assert stats["stats"]["tank.Q"]["mean"] == 2000.0
+    message = error("query_results", path=str(path), table="streams")
+    assert message.endswith(
+        "StudyError: streams: 3000 rows of 2 columns is 9000 values, more than 2000; ask for "
+        "fewer columns, a t window, every=5, or stats"
+    )
+    thinned = value("query_results", path=str(path), table="streams", every=5)
+    assert len(thinned["t"]) == 600 and thinned["columns"]["tank.Q"][0] == 2000.0
+
+
+def test_a_projects_csv_style_is_read_and_set_as_aquakin_study_does(project):
+    assert value("project_settings", project=str(project)) == st.project_settings(project)
+    assert value("project_settings", project=str(project))["csv"] == "standard"
+    changed = value("set_csv_style", project=str(project), style="excel-comma-decimal")
+    assert changed["csv"] == "excel-comma-decimal" and changed["set"]
+    assert st.project_settings(project) == changed
+    assert error("set_csv_style", project=str(project), style="tab").endswith(
+        "StudyError: 'tab' is not a CSV style; the styles are ['standard', 'excel-comma-decimal']"
+    )
+
+
+def test_estimate_results_answers_as_aquakin_study_does(project):
+    path = project / "studies" / "short"
+    estimate = value("estimate_results", path=str(path))
+    assert estimate == st.estimate_results(path)
+    assert estimate["rows"] == 3 and estimate["warning"] is None

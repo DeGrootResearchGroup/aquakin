@@ -11,18 +11,12 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import aquakin
 from aquakin.plant import Aeration, MBRUnit
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.plant import Plant
 from aquakin.plant.streams import Stream
 
 _PARTS = ["XI", "XS", "XB_H", "XB_A", "XP", "XND"]
-
-
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
 
 
 def _mbr(asm1, **kw):
@@ -173,12 +167,81 @@ def test_no_fouling_by_default(asm1):
     assert float(sol.state[-1, asm1.n_species]) == 0.0              # dR_f/dt = 0 exactly
 
 
+def test_fouling_coefficients_are_named_plant_parameters(fouling_plant):
+    """The fouling rate and relaxation are plant parameters right after the
+    tank's aeration parameters (then the unit's other operating parameters),
+    seeded by the values the unit was built with."""
+    _, p = fouling_plant
+    names = p.parameter_names()
+    assert names[-10:] == [
+        "mbr.kla",
+        "mbr.alpha",
+        "mbr.beta",
+        "mbr.do_sat",
+        "mbr.fouling_rate",
+        "mbr.fouling_relax",
+        "mbr.waste_flow",
+        "mbr.rejection",
+        "mbr.membrane_area",
+        "mbr.T",
+    ]
+    base = p.default_parameters()
+    assert float(base[p.parameter_index("mbr.fouling_rate")]) == 1e-3
+    assert float(base[p.parameter_index("mbr.fouling_relax")]) == 0.1
+
+
+def _fouling(a, b, J, t):
+    """The closed-form fouling resistance from R_f(0) = 0 and its derivatives
+    in the fouling rate ``a`` and relaxation ``b``."""
+    e = np.exp(-b * t)
+    R = a * J / b * (1.0 - e)
+    dR_da = J / b * (1.0 - e)
+    dR_db = -a * J / b**2 * (1.0 - e) + a * J / b * t * e
+    return R, dR_da, dR_db
+
+
+def test_fouling_follows_the_parameter_values_and_their_gradient(asm1, fouling_plant):
+    """A parameter vector with other fouling coefficients changes the solve,
+    and jax.grad of R_f(t) in each coefficient is the closed form. The solve
+    runs at rtol=1e-10, so the values and gradients hold to 1e-7."""
+    mbr, p = fouling_plant
+    base = p.default_parameters()
+    ia, ib = p.parameter_index("mbr.fouling_rate"), p.parameter_index("mbr.fouling_relax")
+    J = (1000.0 - mbr.waste_flow) / mbr.membrane_area
+    t_end, a, b = 5.0, 2e-3, 0.3
+
+    def r_f(theta):
+        params = base.at[ia].set(theta[0]).at[ib].set(theta[1])
+        sol = p.solve(t_span=(0.0, t_end), t_eval=jnp.array([t_end]), params=params,
+                      rtol=1e-10, atol=1e-12)
+        return sol.state[-1, asm1.n_species]
+
+    R, dR_da, dR_db = _fouling(a, b, J, t_end)
+    theta = jnp.array([a, b])
+    assert float(r_f(theta)) == pytest.approx(R, rel=1e-7)
+    np.testing.assert_allclose(np.asarray(jax.grad(r_f)(theta)), [dR_da, dR_db], rtol=1e-7)
+
+
+def test_steady_fouling_elasticities(asm1, fouling_plant):
+    """At steady state R_f = a J / b, so its elasticity is +1 in the fouling
+    rate and -1 in the relaxation, through the plant's IFT sensitivity."""
+    _, p = fouling_plant
+    params = p.default_parameters()
+    ss = p.steady_state(params, tol=1e-12)
+    names = ["mbr.fouling_rate", "mbr.fouling_relax"]
+    s = p.steady_state_sensitivity(
+        params, output_fn=lambda y: y[asm1.n_species], wrt=names, state=ss.state,
+        elasticity=True,
+    )
+    np.testing.assert_allclose(np.asarray(s).ravel(), [1.0, -1.0], rtol=1e-8)
+
+
 # --- aeration reuse (DO control auto-wiring) --------------------------------
 
 def test_open_loop_aeration(asm1):
     mbr = _mbr(asm1, aeration=Aeration(kla=180.0))
     assert mbr.required_signals == ()
-    assert float(mbr._av.kla_vec[asm1.species_index["SO"]]) == 180.0
+    assert float(mbr.oxygen_kla()) == 180.0
 
 
 def test_do_control_auto_wires_a_controller(asm1):

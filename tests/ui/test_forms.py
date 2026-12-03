@@ -13,12 +13,6 @@ from aquakin_ui.document import Flowsheet
 from .conftest import PROJECTS
 
 
-@pytest.fixture
-def bsm1(ui_catalog):
-    path = PROJECTS / "bsm1" / "flowsheet.yaml"
-    return Flowsheet.from_spec(ui_catalog, yaml.safe_load(path.read_text()), base_dir=path.parent)
-
-
 def _info(name):
     return model_info(name)
 
@@ -27,8 +21,8 @@ def _rows(doc, uid):
     return {r["key"]: r for r in forms.rows_for(doc, uid, _info)}
 
 
-def test_rows_come_from_the_catalogue(bsm1):
-    rows = _rows(bsm1, "tank3")
+def test_rows_come_from_the_catalogue(bsm1_flowsheet):
+    rows = _rows(bsm1_flowsheet, "tank3")
     assert rows["id"]["widget"] == "readonly" and rows["id"]["value"] == "tank3"
     assert rows["label"]["value"] == "Aerobic zone 1"
     assert rows["model"]["widget"] == "select" and "asm1" in rows["model"]["items"]
@@ -38,49 +32,49 @@ def test_rows_come_from_the_catalogue(bsm1):
     assert "Tank liquid volume" in rows["volume"]["hint"]
 
 
-def test_an_unedited_form_gives_back_the_same_plant(bsm1):
-    before = Plant.from_spec(bsm1.to_spec(), base_dir=PROJECTS / "bsm1").to_spec()
-    for uid in list(bsm1.units):
-        label, settings = forms.read_rows(bsm1, uid, forms.rows_for(bsm1, uid, _info))
-        bsm1.apply(uid, settings, label)
-    after = Plant.from_spec(bsm1.to_spec(), base_dir=PROJECTS / "bsm1").to_spec()
+def test_an_unedited_form_gives_back_the_same_plant(bsm1_flowsheet):
+    before = Plant.from_spec(bsm1_flowsheet.to_spec(), base_dir=PROJECTS / "bsm1").to_spec()
+    for uid in list(bsm1_flowsheet.units):
+        label, settings = forms.read_rows(bsm1_flowsheet, uid, forms.rows_for(bsm1_flowsheet, uid, _info))
+        bsm1_flowsheet.apply(uid, settings, label)
+    after = Plant.from_spec(bsm1_flowsheet.to_spec(), base_dir=PROJECTS / "bsm1").to_spec()
     assert after == before
 
 
-def test_edits_keep_what_the_form_does_not_show(bsm1):
-    rows = forms.rows_for(bsm1, "tank3", _info)
+def test_edits_keep_what_the_form_does_not_show(bsm1_flowsheet):
+    rows = forms.rows_for(bsm1_flowsheet, "tank3", _info)
     for r in rows:
         if r["key"] == "volume":
             r["value"] = "1500"
         if r["key"] == "aeration.value":
             r["value"] = "180"
-    label, settings = forms.read_rows(bsm1, "tank3", rows)
+    label, settings = forms.read_rows(bsm1_flowsheet, "tank3", rows)
     assert settings["volume"] == 1500.0
     assert settings["aeration"]["kla"] == 180.0 and settings["aeration"]["Kp"] == 25.0
 
 
-def test_a_value_of_the_wrong_type_is_refused(bsm1):
-    rows = forms.rows_for(bsm1, "tank3", _info)
+def test_a_value_of_the_wrong_type_is_refused(bsm1_flowsheet):
+    rows = forms.rows_for(bsm1_flowsheet, "tank3", _info)
     for r in rows:
         if r["key"] == "volume":
             r["value"] = "large"
     with pytest.raises(forms.FieldError, match="volume: 'large' is not a number"):
-        forms.read_rows(bsm1, "tank3", rows)
+        forms.read_rows(bsm1_flowsheet, "tank3", rows)
 
 
 @pytest.mark.parametrize("text", ["nan", "NaN", "1e999"])
-def test_nan_and_overflowing_numbers_are_refused(bsm1, text):
-    rows = forms.rows_for(bsm1, "tank3", _info)
+def test_nan_and_overflowing_numbers_are_refused(bsm1_flowsheet, text):
+    rows = forms.rows_for(bsm1_flowsheet, "tank3", _info)
     for r in rows:
         if r["key"] in ("volume", "conditions.T"):
             r["value"] = text
             with pytest.raises(ValueError, match="not a finite number"):
-                forms.read_rows(bsm1, "tank3", rows)
+                forms.read_rows(bsm1_flowsheet, "tank3", rows)
             r["value"] = "1000"
     for r in rows:
         if r["key"] == "volume":
             r["value"] = "inf"
-    assert forms.read_rows(bsm1, "tank3", rows)[1]["volume"] == "inf"
+    assert forms.read_rows(bsm1_flowsheet, "tank3", rows)[1]["volume"] == "inf"
 
 
 def test_numbers_are_shown_exactly_so_apply_changes_nothing_unedited(ui_catalog):
@@ -96,46 +90,46 @@ def test_numbers_are_shown_exactly_so_apply_changes_nothing_unedited(ui_catalog)
     assert forms._text(0.1 + 0.2) == "0.30000000000000004" and forms._text(1e-7) == "1e-07"
 
 
-def test_switching_aeration_mode_does_not_carry_the_old_number(bsm1):
-    rows = forms.rows_for(bsm1, "tank3", _info)  # kLa 240
+def test_switching_aeration_mode_does_not_carry_the_old_number(bsm1_flowsheet):
+    rows = forms.rows_for(bsm1_flowsheet, "tank3", _info)  # kLa 240
     mode = next(r for r in rows if r["key"] == "aeration.mode")
     mode["value"] = "do_setpoint"
-    _, settings = forms.read_rows(bsm1, "tank3", rows)
+    _, settings = forms.read_rows(bsm1_flowsheet, "tank3", rows)
     assert settings["aeration"]["do_setpoint"] == 0.0 and "kla" not in settings["aeration"]
     # In the same mode the field is read as usual.
-    rows = forms.rows_for(bsm1, "tank3", _info)
+    rows = forms.rows_for(bsm1_flowsheet, "tank3", _info)
     next(r for r in rows if r["key"] == "aeration.value")["value"] = "200"
-    assert forms.read_rows(bsm1, "tank3", rows)[1]["aeration"]["kla"] == 200.0
+    assert forms.read_rows(bsm1_flowsheet, "tank3", rows)[1]["aeration"]["kla"] == 200.0
 
 
-def test_conditions_are_kept_when_the_model_cannot_be_described(bsm1):
-    rows = forms.rows_for(bsm1, "tank3", lambda name: None)
+def test_conditions_are_kept_when_the_model_cannot_be_described(bsm1_flowsheet):
+    rows = forms.rows_for(bsm1_flowsheet, "tank3", lambda name: None)
     assert not any(r["key"].startswith("conditions.") for r in rows)
-    _, settings = forms.read_rows(bsm1, "tank3", rows)
+    _, settings = forms.read_rows(bsm1_flowsheet, "tank3", rows)
     assert settings["conditions"] == {"T": 293.15}
-    bsm1.units["tank3"].settings.pop("conditions")  # none to keep
-    assert "conditions" not in forms.read_rows(bsm1, "tank3", rows)[1]
+    bsm1_flowsheet.units["tank3"].settings.pop("conditions")  # none to keep
+    assert "conditions" not in forms.read_rows(bsm1_flowsheet, "tank3", rows)[1]
 
 
-def test_a_bad_value_is_named_by_its_field(bsm1):
+def test_a_bad_value_is_named_by_its_field(bsm1_flowsheet):
     for key, text, message in (
         ("volume", "0,5", "volume: '0,5' is not a number"),
         ("conditions.T", "warm", "condition T: 'warm' is not a number"),
         ("aeration.value", "lots", "kla: 'lots' is not a number"),
     ):
-        rows = forms.rows_for(bsm1, "tank3", _info)
+        rows = forms.rows_for(bsm1_flowsheet, "tank3", _info)
         next(r for r in rows if r["key"] == key)["value"] = text
         with pytest.raises(ValueError, match=message):
-            forms.read_rows(bsm1, "tank3", rows)
-    rows = forms.rows_for(bsm1, "clarifier", _info)
+            forms.read_rows(bsm1_flowsheet, "tank3", rows)
+    rows = forms.rows_for(bsm1_flowsheet, "clarifier", _info)
     next(r for r in rows if r["key"] == "n_layers")["value"] = "2.5"
     with pytest.raises(ValueError, match=r"n_layers: '2\.5' is not a whole number"):
-        forms.read_rows(bsm1, "clarifier", rows)
-    rows = forms.rows_for(bsm1, "tank5_split", _info)
+        forms.read_rows(bsm1_flowsheet, "clarifier", rows)
+    rows = forms.rows_for(bsm1_flowsheet, "tank5_split", _info)
     row = next(r for r in rows if r["widget"] == "text" and ":" in str(r["value"]))
     row["value"] = "internal_recycle 55338"
     with pytest.raises(ValueError, match="write each entry as 'name: value'"):
-        forms.read_rows(bsm1, "tank5_split", rows)
+        forms.read_rows(bsm1_flowsheet, "tank5_split", rows)
 
 
 def test_the_aerated_species_is_chosen_from_the_units_model(ui_catalog):
@@ -150,39 +144,39 @@ def test_the_aerated_species_is_chosen_from_the_units_model(ui_catalog):
     assert forms._oxygen(["SA", "S_O2_aq"]) == "S_O2_aq" and forms._oxygen(["SA"]) is None
 
 
-def test_help_text_is_plain_and_names_the_unit(bsm1):
+def test_help_text_is_plain_and_names_the_unit(bsm1_flowsheet):
     from aquakin_ui.catalog import plain
 
     assert plain("Sums ``Q_in``, see :class:`~aquakin.plant.Aeration` and *note*.") == (
         "Sums Q_in, see Aeration and note."
     )
-    assert "``" not in bsm1.catalog.kind("mixer")["summary"]
+    assert "``" not in bsm1_flowsheet.catalog.kind("mixer")["summary"]
     assert forms.unit_in("Clarifier liquid volume (m³); sets the HRT.") == "m³"
     assert forms.unit_in("Bulk liquid volume (m^3).") == "m³"
     assert forms.unit_in("Fixed underflow flow rate, m³/d (the pump).") == "m³/d"
     assert forms.unit_in("A ratio (e.g. 0.5).") == ""
-    rows = {r["key"]: r for r in forms.rows_for(bsm1, "tank3", _info)}
+    rows = {r["key"]: r for r in forms.rows_for(bsm1_flowsheet, "tank3", _info)}
     assert rows["volume"]["suffix"] == "m³" and rows["conditions.T"]["suffix"] == "K"
     assert rows["aeration.value"]["suffix"] == "1/d"
 
 
-def test_a_bad_value_names_its_row(bsm1):
-    rows = forms.rows_for(bsm1, "tank3", _info)
+def test_a_bad_value_names_its_row(bsm1_flowsheet):
+    rows = forms.rows_for(bsm1_flowsheet, "tank3", _info)
     next(r for r in rows if r["key"] == "volume")["value"] = "big"
     with pytest.raises(forms.FieldError, match="'big' is not a number") as caught:
-        forms.read_rows(bsm1, "tank3", rows)
+        forms.read_rows(bsm1_flowsheet, "tank3", rows)
     assert caught.value.key == "volume"
 
 
-def test_a_bad_value_is_reported_under_its_label(bsm1):
+def test_a_bad_value_is_reported_under_its_label(bsm1_flowsheet):
     """The message names the field as the form shows it, without the required
     mark ("volume *" is "volume"; aeration's value is "kla", not its row key),
     then says what is wrong with the text."""
     for key, label in [("volume", "volume"), ("aeration.value", "kla")]:
-        rows = forms.rows_for(bsm1, "tank3", _info)
+        rows = forms.rows_for(bsm1_flowsheet, "tank3", _info)
         next(r for r in rows if r["key"] == key)["value"] = "big"
         with pytest.raises(forms.FieldError, match="is not a number") as caught:
-            forms.read_rows(bsm1, "tank3", rows)
+            forms.read_rows(bsm1_flowsheet, "tank3", rows)
         assert str(caught.value) == f"{label}: 'big' is not a number"
         assert caught.value.key == key
 
@@ -305,29 +299,113 @@ def test_a_pump_map_entry_may_be_an_expression_with_commas_inside():
     }
 
 
-def test_setpoint_expressions_are_shown_and_read_back_as_text(bsm1):
+def _feed(ui_catalog, composition, **settings):
+    doc = Flowsheet(ui_catalog, "feed")
+    feed = doc.add(
+        "influent", {"x": 0, "y": 0}, {"model": "asm1", "Q": 1000.0, "composition": composition, **settings}
+    )
+    return doc, feed
+
+
+def _set(row, values):
+    for entry in row["value"]:
+        if entry["species"] in values:
+            entry["value"] = values[entry["species"]]
+
+
+def test_an_influents_composition_is_a_field_per_species_of_its_model(ui_catalog):
+    """The composition lists every species of the influent's model in the
+    model's order, each with its unit and description, so the user sees what
+    may be given instead of an empty box."""
+    doc, feed = _feed(ui_catalog, {"SNH": 25.0, "SS": "60 + 10*sin(2*pi*t)"})
+    row = _rows(doc, feed)["composition"]
+    asm1 = model_info("asm1")["species"]
+    assert row["widget"] == "species_table"
+    assert [e["species"] for e in row["value"]] == [s["name"] for s in asm1]
+    shown = {e["species"]: e["value"] for e in row["value"]}
+    assert shown["SNH"] == "25" and shown["SS"] == "60 + 10*sin(2*pi*t)" and shown["SO"] == ""
+    assert row["units"]["SNO"] == next(s["unit"] for s in asm1 if s["name"] == "SNO")
+    assert row["descriptions"]["SS"] == next(s["description"] for s in asm1 if s["name"] == "SS")
+    assert row["descriptions"]["SS"]
+
+
+def test_a_species_unit_the_influent_declares_is_the_one_shown(ui_catalog):
+    doc, feed = _feed(ui_catalog, {"SS": 60.0}, units={"SS": "kg/m3"})
+    assert _rows(doc, feed)["composition"]["units"]["SS"] == "kg/m³"
+
+
+def test_a_composition_typed_per_species_builds_that_feed(ui_catalog):
+    """Numbers stay numbers, an expression is kept as typed, an emptied species
+    leaves the feed, and aquakin builds the plant from what the form gave."""
+    doc, feed = _feed(ui_catalog, {"SNH": 25.0, "SO": 2.0})
+    rows = forms.rows_for(doc, feed, _info)
+    row = next(r for r in rows if r["key"] == "composition")
+    _set(row, {"SS": " 60 ", "SNH": "30 + 10*sin(2*pi*t)", "SO": ""})
+    _, settings = forms.read_rows(doc, feed, rows)
+    assert settings["composition"] == {"SS": 60.0, "SNH": "30 + 10*sin(2*pi*t)"}
+    doc.apply(feed, settings, None)
+    tank = doc.add(
+        "cstr", {"x": 1, "y": 0}, {"model": "asm1", "volume": 1000.0, "conditions": {"T": 293.15}}
+    )
+    doc.connect(feed, "out", tank, doc.ports(tank)[0][0])
+    plant = Plant.from_spec(doc.to_spec())
+    species = list(plant.influents[feed].model.species)
+    C = plant.influents[feed].at(0.25).C
+    assert float(C[species.index("SS")]) == 60.0
+    assert float(C[species.index("SNH")]) == pytest.approx(40.0, rel=1e-12)
+    assert float(C[species.index("SO")]) == 0.0
+
+
+def test_a_composition_left_all_empty_reads_back_unset(ui_catalog):
+    doc, feed = _feed(ui_catalog, {"SS": 60.0})
+    rows = forms.rows_for(doc, feed, _info)
+    _set(next(r for r in rows if r["key"] == "composition"), {"SS": ""})
+    assert "composition" not in forms.read_rows(doc, feed, rows)[1]
+
+
+def test_a_stored_species_the_model_lacks_is_shown_and_kept(ui_catalog):
+    """A species from another model (the feed's model was switched) is listed
+    after the model's own, so Apply does not drop it unseen; aquakin's check
+    reports it."""
+    doc, feed = _feed(ui_catalog, {"SS": 60.0, "SNOX": 4.0})
+    rows = forms.rows_for(doc, feed, _info)
+    row = next(r for r in rows if r["key"] == "composition")
+    assert row["value"][-1] == {"species": "SNOX", "value": "4"}
+    assert forms.read_rows(doc, feed, rows)[1]["composition"] == {"SS": 60.0, "SNOX": 4.0}
+
+
+def test_a_composition_is_typed_text_when_the_model_cannot_be_described(ui_catalog):
+    doc, feed = _feed(ui_catalog, {"SS": 60.0})
+    rows = forms.rows_for(doc, feed, lambda name: None)
+    row = next(r for r in rows if r["key"] == "composition")
+    assert row["widget"] == "text" and row["value"] == "SS: 60"
+    row["value"] = "SS: 70, SNH: 5"
+    assert forms.read_rows(doc, feed, rows)[1]["composition"] == {"SS": 70.0, "SNH": 5.0}
+
+
+def test_setpoint_expressions_are_shown_and_read_back_as_text(bsm1_flowsheet):
     """The clarifier underflow and a pump flow of BSM1 written as expressions:
     the form shows the text, gives it back unchanged, and the plant it describes
     builds with them."""
-    bsm1.apply("clarifier", {**bsm1.units["clarifier"].settings, "underflow_Q": "18831 + 385*sin(2*pi*t)"}, None)
-    split = bsm1.units["tank5_split"].settings
+    bsm1_flowsheet.apply("clarifier", {**bsm1_flowsheet.units["clarifier"].settings, "underflow_Q": "18831 + 385*sin(2*pi*t)"}, None)
+    split = bsm1_flowsheet.units["tank5_split"].settings
     flows = {**split["output_port_flows"]}
     port = next(iter(flows))
     flows[port] = "55338*(1 + 0.1*step(t - 7))"
-    bsm1.apply("tank5_split", {**split, "output_port_flows": flows}, None)
+    bsm1_flowsheet.apply("tank5_split", {**split, "output_port_flows": flows}, None)
 
-    rows = _rows(bsm1, "clarifier")
+    rows = _rows(bsm1_flowsheet, "clarifier")
     assert rows["underflow_Q"]["value"] == "18831 + 385*sin(2*pi*t)"
     assert rows["underflow_Q"]["suffix"] == "m³/d"
-    _, settings = forms.read_rows(bsm1, "clarifier", list(rows.values()))
+    _, settings = forms.read_rows(bsm1_flowsheet, "clarifier", list(rows.values()))
     assert settings["underflow_Q"] == "18831 + 385*sin(2*pi*t)"
 
-    rows = _rows(bsm1, "tank5_split")
+    rows = _rows(bsm1_flowsheet, "tank5_split")
     assert rows["output_port_flows"]["value"] == f"{port}: 55338*(1 + 0.1*step(t - 7))"
-    _, settings = forms.read_rows(bsm1, "tank5_split", list(rows.values()))
+    _, settings = forms.read_rows(bsm1_flowsheet, "tank5_split", list(rows.values()))
     assert settings["output_port_flows"] == flows
 
-    plant = Plant.from_spec(bsm1.to_spec(), base_dir=PROJECTS / "bsm1")
+    plant = Plant.from_spec(bsm1_flowsheet.to_spec(), base_dir=PROJECTS / "bsm1")
     assert plant.units["clarifier"].scheduled_setpoints() == ("underflow_Q",)
     assert plant.units["tank5_split"].scheduled_setpoints() == (port,)
 
@@ -440,8 +518,8 @@ def test_a_reagent_on_a_model_that_cannot_be_described_takes_any_species(dosing)
     assert settings["reagent"] == {"model": "mine", "composition": {"SANY": 3.0}}
 
 
-def test_the_choices_that_redraw_the_form_are_marked(bsm1):
-    marked = {r["key"] for r in forms.rows_for(bsm1, "tank3", _info) if r.get("reshape")}
+def test_the_choices_that_redraw_the_form_are_marked(bsm1_flowsheet):
+    marked = {r["key"] for r in forms.rows_for(bsm1_flowsheet, "tank3", _info) if r.get("reshape")}
     assert marked == {"model", "aeration.mode"}
 
 
@@ -745,10 +823,10 @@ def test_an_aeration_read_from_a_signal_is_its_name(controllers):
         forms.read_rows(controllers, "tank", list(rows.values()))
 
 
-def test_switching_to_a_signal_mode_leaves_its_name_to_fill_in(bsm1):
-    rows = forms.rows_for(bsm1, "tank3", _info)  # kLa 240
+def test_switching_to_a_signal_mode_leaves_its_name_to_fill_in(bsm1_flowsheet):
+    rows = forms.rows_for(bsm1_flowsheet, "tank3", _info)  # kLa 240
     next(r for r in rows if r["key"] == "aeration.mode")["value"] = "kla_signal"
-    _, settings = forms.read_rows(bsm1, "tank3", rows)
+    _, settings = forms.read_rows(bsm1_flowsheet, "tank3", rows)
     assert settings["aeration"]["kla_signal"] == "" and "kla" not in settings["aeration"]
 
 

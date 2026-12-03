@@ -30,6 +30,9 @@ ENV/
 .coverage.*
 htmlcov/
 coverage.xml
+.hypothesis/
+# mutmut's copy of the package and its results (`mutmut run`)
+mutants/
 
 # Type-checker / linter caches
 .mypy_cache/

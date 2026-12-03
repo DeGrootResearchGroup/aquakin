@@ -13,7 +13,6 @@ import os
 import signal
 import subprocess
 import sys
-import textwrap
 import threading
 from typing import ClassVar
 
@@ -23,16 +22,13 @@ from aquakin_ui import jobs, process, worker
 from aquakin_ui.jobs import StudyRun
 from aquakin_ui.worker import AquakinWorker, WorkerError
 
+from .children import collect_at_the_end  # noqa: F401 -- autouse fixture, active by being imported
+from .children import discarded as _discarded
+from .children import script as _script
+
 pytestmark = pytest.mark.filterwarnings(
     "error::ResourceWarning", "error::pytest.PytestUnraisableExceptionWarning"
 )
-
-
-@pytest.fixture(autouse=True)
-def _collect_at_the_end():
-    """Collect after each test, so a leaked pipe warns inside it."""
-    yield
-    gc.collect()
 
 
 @pytest.fixture
@@ -48,15 +44,6 @@ def started(monkeypatch):
 
     monkeypatch.setattr(worker, "start_piped", record)
     return kept
-
-
-def _discarded(piped) -> bool:
-    """The process has been waited for and both pipes are closed."""
-    return piped.proc.returncode is not None and piped.stdin.closed and piped.stdout.closed
-
-
-def _script(body: str) -> list[str]:
-    return [sys.executable, "-c", textwrap.dedent(body)]
 
 
 def test_a_reply_to_another_request_stops_the_worker():
@@ -364,17 +351,18 @@ class _FakePopen:
 
 @pytest.mark.parametrize(
     ("platform", "creationflags", "new_session"),
-    [("linux", 0, True), ("darwin", 0, True), ("win32", 0x200, False)],
+    [("linux", 0, True), ("darwin", 0, True), ("win32", 0x200 | 0x8000000, False)],
 )
 def test_a_child_gets_a_session_or_on_windows_a_process_group_of_its_own(
     monkeypatch, platform, creationflags, new_session
 ):
     """The exact arguments each platform passes to ``Popen``: a new session on
-    POSIX, a new process group (and no session, which Windows lacks) on
-    Windows; ``CREATE_NEW_PROCESS_GROUP`` is supplied where the platform has
-    none."""
+    POSIX, a new process group (and no session, which Windows lacks) and no
+    console window of its own on Windows; ``CREATE_NEW_PROCESS_GROUP`` and
+    ``CREATE_NO_WINDOW`` are supplied where the platform has none."""
     monkeypatch.setattr(sys, "platform", platform)
     monkeypatch.setattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200, raising=False)
+    monkeypatch.setattr(subprocess, "CREATE_NO_WINDOW", 0x8000000, raising=False)
     monkeypatch.setattr(subprocess, "Popen", _FakePopen)
     monkeypatch.setattr(_FakePopen, "calls", [])
     seen = []

@@ -59,9 +59,10 @@ class HeadspaceDigesterUnit(KineticUnit, CouplingAware):
         Headspace volume ``V_gas`` (m³). BSM2: 300.
     kla : float
         Gas-liquid transfer coefficient for every declared gas (1/d). BSM2: 200.
+        The plant parameter ``"<unit>.kla"``.
     k_p : float
         Biogas outflow coefficient (m³/(d·bar)), per bar of headspace
-        overpressure. BSM2: 5e4.
+        overpressure. BSM2: 5e4. The plant parameter ``"<unit>.k_p"``.
     p_atm : float
         Pressure the biogas vents to (bar). BSM2: 1.013.
     input_port_names : list[str]
@@ -86,6 +87,8 @@ class HeadspaceDigesterUnit(KineticUnit, CouplingAware):
 
     # Heated and held at its temperature, like the ADM1 digester.
     temperature_fixed = True
+
+    parameter_settings = ("kla", "k_p")
 
     def __post_init__(self) -> None:
         for setting in ("volume", "gas_volume", "kla", "k_p", "p_atm"):
@@ -134,21 +137,25 @@ class HeadspaceDigesterUnit(KineticUnit, CouplingAware):
         """Partial pressure (Pa) of each headspace gas."""
         return jnp.stack([partial_pressure(g, T, G[k]) for k, g in enumerate(self._gases)])
 
-    def _temperature(self):
-        """The headspace temperature (K): the digester's fixed temperature."""
-        return self.model.gases.kelvin(
-            self._condition_arrays[self.model.gases.temperature_field][0]
-        )
+    def _temperature(self, params=None):
+        """The headspace temperature (K): the digester's fixed temperature, at its
+        ``T`` parameter in ``params`` (its own when ``None``)."""
+        gases = self.model.gases
+        assert gases is not None, "__post_init__ refuses a model without gases"
+        return gases.kelvin(self._static_conditions(params)[gases.temperature_field][0])
 
-    def _vented(self, pressure):
+    def _vented(self, pressure, params):
         """Biogas flow (m³ per plant time unit) at headspace pressure ``pressure`` (Pa)."""
-        return self.k_p * jnp.maximum(0.0, pressure - self.p_atm * PA_PER_BAR) / PA_PER_BAR
+        k_p = self._setting("k_p", params)
+        return k_p * jnp.maximum(0.0, pressure - self.p_atm * PA_PER_BAR) / PA_PER_BAR
 
-    def gas_flow(self, state: jnp.ndarray) -> jnp.ndarray:
-        """Biogas flow leaving the headspace (m³ per plant time unit)."""
-        return self.biogas(state).flow
+    def gas_flow(self, state: jnp.ndarray, params=None) -> jnp.ndarray:
+        """Biogas flow leaving the headspace (m³ per plant time unit), at the
+        ``k_p`` of the unit's parameter vector ``params`` (its own ``k_p`` when
+        ``None``)."""
+        return self.biogas(state, params).flow
 
-    def biogas(self, state: jnp.ndarray) -> Biogas:
+    def biogas(self, state: jnp.ndarray, params=None) -> Biogas:
         """The biogas the headspace vents at ``state``
         (:class:`~aquakin.plant.units.BiogasHeadspaceUnit`).
 
@@ -156,6 +163,9 @@ class HeadspaceDigesterUnit(KineticUnit, CouplingAware):
         ----------
         state : jnp.ndarray
             The unit's state, shape ``(state_size,)``.
+        params : jnp.ndarray, optional
+            The unit's parameter vector, whose ``k_p`` sets the outflow. ``None``
+            (default) uses the unit's own ``k_p``.
 
         Returns
         -------
@@ -163,11 +173,11 @@ class HeadspaceDigesterUnit(KineticUnit, CouplingAware):
             Its outflow, total and vent pressures, temperature and the partial
             pressure of each declared gas.
         """
-        T = self._temperature()
+        T = self._temperature(params)
         p = self._partial_pressures(state[self.n_species :], T)
         pressure = jnp.sum(p) + water_vapour_pressure(T)
         return Biogas(
-            flow=self._vented(pressure),
+            flow=self._vented(pressure, params),
             pressure=pressure,
             vent_pressure=self.p_atm * PA_PER_BAR,
             temperature=T,
@@ -177,7 +187,7 @@ class HeadspaceDigesterUnit(KineticUnit, CouplingAware):
     def _transfer(self, C: jnp.ndarray, G: jnp.ndarray, params: jnp.ndarray) -> jnp.ndarray:
         """Gas-liquid transfer of each declared gas, per m³ of liquid per plant
         time unit."""
-        T, pH = temperature_and_pH(self.model, C, params, self._condition_arrays)
+        T, pH = temperature_and_pH(self.model, C, params, self._static_conditions(params))
         p = self._partial_pressures(G, T)
         driving = jnp.stack(
             [
@@ -185,7 +195,7 @@ class HeadspaceDigesterUnit(KineticUnit, CouplingAware):
                 for k, g in enumerate(self._gases)
             ]
         )
-        return self.kla * driving
+        return self._setting("kla", params) * driving
 
     def gas_export(self, state: jnp.ndarray, params: jnp.ndarray) -> jnp.ndarray:
         """What the biogas carries out of the unit, per species, per plant time
@@ -195,15 +205,17 @@ class HeadspaceDigesterUnit(KineticUnit, CouplingAware):
         N, ...) applies to its entry; zero for species that are not gases.
         """
         G = state[self.n_species :]
-        q = self.gas_flow(state)
+        q = self.gas_flow(state, params)
         return jnp.zeros(self.n_species).at[self._gas_index].add(q * G)
 
     # --- the Unit contract -----------------------------------------------------
 
-    def _reaction_conditions(self, inputs: dict[str, Stream], signals: dict | None) -> dict:
+    def _reaction_conditions(
+        self, inputs: dict[str, Stream], signals: dict | None, params=None
+    ) -> dict:
         """The static conditions: the heated digester runs at its fixed
-        temperature, never a plant temperature."""
-        return self._condition_arrays
+        temperature (its ``T`` parameter), never a plant temperature."""
+        return self._static_conditions(params)
 
     def rhs(
         self,
@@ -217,9 +229,9 @@ class HeadspaceDigesterUnit(KineticUnit, CouplingAware):
         C, G = state[:n], state[n:]
         Q_total, C_in = mixed_feed(inputs, self.input_port_names)
         transfer = self._transfer(C, G, params)
-        q_gas = self.gas_flow(state)
+        q_gas = self.gas_flow(state, params)
         dC = (
-            self._reaction(C, params, self._reaction_conditions(inputs, signals))
+            self._reaction(C, params, self._reaction_conditions(inputs, signals, params))
             + (Q_total / self.volume) * (C_in - C)
             - jnp.zeros(n).at[self._gas_index].add(transfer)
         )

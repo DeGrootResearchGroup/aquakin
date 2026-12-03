@@ -34,12 +34,11 @@ per unit volume with the local biomass as an explicit reactant (so a compartment
 with little biomass carries little rate), rather than lumping the biofilm into an
 area-to-volume multiplier.
 
-The diffusion operator conserves the volume-weighted total exactly. Element
-(COD/S/N) conservation across reactions is exact only when the model's
-``positivity_limiter`` is *off*: the limiter throttles a species' net rate near
-zero independently of its reaction partners, so it trades a small (~1e-3)
-mass-balance residual for guaranteed positivity. Per-reaction stoichiometric
-balance (checked by ``aquakin.utils.balance``) is unaffected.
+The diffusion operator conserves the volume-weighted total exactly, and the
+reactions conserve every element their stoichiometry balances (checked by
+``aquakin.utils.balance``): the model's ``positivity_limiter`` throttles each
+process as a whole, so it keeps the states non-negative without breaking a
+balance.
 """
 
 from __future__ import annotations
@@ -51,9 +50,11 @@ import diffrax
 import jax
 import jax.numpy as jnp
 import numpy as np
+from jax.typing import ArrayLike
 
 from aquakin.core.conditions import SpatialConditions
 from aquakin.core.model import CompiledModel
+from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import (
     ExportableSolutionMixin,
     GradientCheckMixin,
@@ -100,15 +101,15 @@ class BiofilmSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSoluti
         ``(n_layers,)`` (metres). Bulk has no depth and is omitted.
     model : CompiledModel
         The model that produced this solution.
-    converged : bool or None
+    converged : bool, jnp.ndarray or None
         From :meth:`BiofilmReactor.steady_state`: ``True`` if the scaled
         residual fell to ``rtol`` within ``newton_steps`` iterations. A
         ``False`` result is the last iterate, not a steady profile. ``None``
         for a time integration.
-    iterations : int or None
+    iterations : int, jnp.ndarray or None
         From :meth:`BiofilmReactor.steady_state`: the iteration count.
         ``None`` for a time integration.
-    residual : float or None
+    residual : float, jnp.ndarray or None
         From :meth:`BiofilmReactor.steady_state`: the final scaled residual
         ``max_i |f_i| / max(|y_i|, 1)``. ``None`` for a time integration.
         Under an outer ``jit`` / ``grad`` trace, ``converged``, ``iterations``
@@ -121,9 +122,9 @@ class BiofilmSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSoluti
     profile: jnp.ndarray
     depth: jnp.ndarray
     model: CompiledModel
-    converged: bool | None = None
-    iterations: int | None = None
-    residual: float | None = None
+    converged: bool | jnp.ndarray | None = None
+    iterations: int | jnp.ndarray | None = None
+    residual: float | jnp.ndarray | None = None
 
     def profile_named(self, species: str) -> jnp.ndarray:
         """Depth profile of one species over time, shape ``(n_t, n_compartments)``."""
@@ -369,7 +370,7 @@ class BiofilmReactor(GradientCheckMixin):
         diffusivity,
         boundary_layer: float,
         boundary_diffusivity=None,
-        soluble_mask: jnp.ndarray | None = None,
+        soluble_mask: ArrayLike | None = None,
         fixed_mask: jnp.ndarray | None = None,
         max_density=None,
         packing_fraction: float = 0.8,
@@ -440,7 +441,7 @@ class BiofilmReactor(GradientCheckMixin):
         # ``bool()`` of a traced value. A ``soluble_mask`` that is itself traced
         # (computed inside the jitted function) cannot be checked, so it is
         # skipped.
-        if fixed_defaulted and not isinstance(soluble_mask, jax.core.Tracer):
+        if fixed_defaulted and not is_traced(soluble_mask):
             with jax.ensure_compile_time_eval():
                 stoich = model.compute_stoich(model.default_parameters())
                 reactive = np.any(np.asarray(stoich) != 0.0, axis=0)  # (n_species,)
@@ -636,31 +637,32 @@ class BiofilmReactor(GradientCheckMixin):
         condition_arrays = active.fields
 
         if t_eval is None:
-            t_eval_arr, sig = None, (t0, t1, None)
+            t_eval_arr, sig = None, None
         else:
             t_eval_arr = jnp.asarray(t_eval)
             validate_t_eval(t_eval_arr, t0, t1)
-            sig = (t0, t1, tuple(t_eval_arr.shape))
+            sig = tuple(t_eval_arr.shape)
 
         # Key the compiled solve on the solver settings too (adjoint, tolerances,
-        # dtmax, max_steps, ...), which the build bakes into the closure. A traced
+        # dtmax, max_steps, ...), which the build bakes into the closure; the time
+        # span is an argument, so a solve to a new end time reuses it. A traced
         # call (solve inside an outer jit/grad) yields a None settings key and
         # bypasses the cache.
         settings = reactor_settings_key(self)
         if settings is None:
-            jitted = self._build_jitted_solve(t0, t1, t_eval_arr is not None)
+            jitted = self._build_jitted_solve(t_eval_arr is not None)
         else:
             cache_key = (sig, settings)
             jitted = self._jit_cache.get(cache_key)
             if jitted is None:
-                jitted = self._build_jitted_solve(t0, t1, t_eval_arr is not None)
+                jitted = self._build_jitted_solve(t_eval_arr is not None)
                 self._jit_cache[cache_key] = jitted
 
         with friendly_solve_errors(what="biofilm reactor solve"):
             if t_eval_arr is None:
-                ts, ys, result = jitted(y0, params, condition_arrays)
+                ts, ys, result = jitted(y0, params, condition_arrays, t0, t1)
             else:
-                ts, ys, result = jitted(y0, params, condition_arrays, t_eval_arr)
+                ts, ys, result = jitted(y0, params, condition_arrays, t0, t1, t_eval_arr)
             ts, ys = check_solve_result(
                 result, (ts, ys), max_steps=self.max_steps, what="biofilm reactor solve"
             )
@@ -883,7 +885,9 @@ class BiofilmReactor(GradientCheckMixin):
 
         return rhs
 
-    def _build_jitted_solve(self, t0: float, t1: float, has_t_eval: bool):
+    def _build_jitted_solve(self, has_t_eval: bool):
+        """Build the jit-compiled solve, ``(y0, params, condition_arrays, t0, t1[,
+        t_eval])``: the time span is an argument, so one compile serves every span."""
         make_rhs = self._make_rhs
         rtol, atol, adjoint, dtmax = self.rtol, self.atol, self.adjoint, self.dtmax
         max_steps = self.max_steps
@@ -892,7 +896,7 @@ class BiofilmReactor(GradientCheckMixin):
         if has_t_eval:
 
             @jax.jit
-            def _solve(y0, params, condition_arrays, t_eval):
+            def _solve(y0, params, condition_arrays, t0, t1, t_eval):
                 sol = _run_diffeqsolve(
                     make_rhs(condition_arrays, params),
                     t0=t0,
@@ -914,7 +918,7 @@ class BiofilmReactor(GradientCheckMixin):
             return _solve
 
         @jax.jit
-        def _solve(y0, params, condition_arrays):
+        def _solve(y0, params, condition_arrays, t0, t1):
             sol = _run_diffeqsolve(
                 make_rhs(condition_arrays, params),
                 t0=t0,

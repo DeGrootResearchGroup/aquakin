@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, NamedTuple, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, NamedTuple, Protocol, TypeVar, runtime_checkable
 
 import jax.numpy as jnp
 
 from aquakin.plant.coupling import CouplingAware
 
 if TYPE_CHECKING:  # pragma: no cover
+    from aquakin.core.model import CompiledModel
+    from aquakin.plant.dosing import Reagent
     from aquakin.plant.streams import Stream
 
 
@@ -38,6 +41,74 @@ class FlowContext:
     t: jnp.ndarray | None = None
 
 
+def context_state(ctx: FlowContext | None, unit: str) -> jnp.ndarray:
+    """The unit's own state from ``ctx``, for a flow split that depends on it.
+
+    Parameters
+    ----------
+    ctx : FlowContext or None
+        The flow context :meth:`Unit.flow_outputs` was given.
+    unit : str
+        The unit's name, for the error.
+
+    Returns
+    -------
+    jnp.ndarray
+        The unit's internal state vector.
+
+    Raises
+    ------
+    ValueError
+        If ``ctx`` carries no state: the split cannot be evaluated without it.
+    """
+    if ctx is None or ctx.state is None:
+        raise ValueError(
+            f"unit '{unit}' splits its flow by its own state, so its flow_outputs "
+            "needs a FlowContext carrying that state."
+        )
+    return jnp.asarray(ctx.state)
+
+
+_Kind = TypeVar("_Kind")
+
+
+def unit_as(units: Mapping[str, object], name: str, kind: type[_Kind]) -> _Kind:
+    """The unit ``name``, checked to provide the capability ``kind``.
+
+    The plant keeps lists of unit names filtered by a capability (the volumed
+    units, the signal producers, the units with operating parameters); this
+    reads one back with its capability's type, and names the unit when a list
+    given from outside (a ``reactor_units`` argument, a custom temperature
+    model) holds one without it.
+
+    Parameters
+    ----------
+    units : Mapping[str, object]
+        The plant's units by name.
+    name : str
+        The unit to read.
+    kind : type
+        The capability: a ``runtime_checkable`` Protocol or a class.
+
+    Returns
+    -------
+    object
+        The unit, typed as ``kind``.
+
+    Raises
+    ------
+    TypeError
+        If the unit does not provide ``kind``.
+    """
+    unit = units[name]
+    if not isinstance(unit, kind):
+        raise TypeError(
+            f"unit '{name}' ({type(unit).__name__}) is not a {kind.__name__}, "
+            "which this operation needs."
+        )
+    return unit
+
+
 @runtime_checkable
 class Unit(Protocol):
     """A plant unit operation.
@@ -50,6 +121,10 @@ class Unit(Protocol):
       read-only ``@property`` on every shipped unit -- a constant ``0`` on
       stateless ones, derived from the unit's config on stateful ones.
     - ``input_ports`` / ``output_ports``: named stream ports.
+    - ``model``: the :class:`~aquakin.core.model.CompiledModel` of the streams
+      the unit handles. The plant reads it from every unit (to seed a recycle
+      stream, to resolve a calibration target, to index a unit's state by
+      species), so every unit carries one, a mixer or splitter included.
 
     And implement:
 
@@ -96,6 +171,9 @@ class Unit(Protocol):
     - :class:`LiquidVolumeUnit` (``liquid_volume``) -- a single well-mixed liquid
       volume whose state leads with its concentration vector, read by the
       results-level mass balance and the per-species readers.
+    - :class:`FixedVolumeUnit` (``volume``) -- has a fixed liquid volume setting
+      (m³), read by the reactor sizing and warm starts and by the heat-balance
+      temperature model.
     - :class:`ComponentInventoryUnit` (``component_inventory``) -- owns its
       COD/N/P inventory for a non-concentration-vector state layout.
     - :class:`GasExportUnit` (``gas_export``) -- vents material through its own
@@ -124,25 +202,43 @@ class Unit(Protocol):
     - :class:`AssumedUnits` (``assumed_units``) -- declares the concentration
       basis its internal constants assume for some species, checked by
       :meth:`Plant.check_units`.
+    - :class:`SettledSolidsUnit` (``solids_mass``) -- a settler that reports the
+      settleable solids it holds, which the solids-retention time counts.
+    - :class:`ReagentDosingUnit` (``reagent``) -- doses a reagent from outside
+      the plant, which the mass balance and the BSM2 carbon cost count as input.
     - :class:`PlantTimeUnitAware` (``set_time_unit``) -- told the plant's time
       unit before a solve, so it can convert rates or built-in constants that
       are in another time unit (a kinetic model's rates, a UV reactor's
       seconds). :class:`ModelTimeScaling` implements it for kinetic units.
 
+    A unit whose operating settings are plant parameters inherits
+    :class:`~aquakin.plant.flow_setpoint.FlowParameterized`; the plant gives a
+    parameter block only to a unit of that class.
+
     A few further optional hooks are read as *values with a default* rather than
     checked for presence, so they stay plain attribute look-ups (not Protocols):
     ``signal_names`` / ``required_signals`` (the signals a unit publishes /
-    consumes), ``flow_param_defaults`` (a flow-parameterized unit's setpoint
-    defaults), and, on a :class:`StateTranslator`, ``needs_src_pH`` /
+    consumes) and, on a :class:`StateTranslator`, ``needs_src_pH`` /
     ``needs_dest_pH`` (a pH-feedback interface).
 
     See :mod:`aquakin.plant.control` and ``Plant._rhs``.
     """
 
     name: str
-    state_size: int
-    input_ports: list[str]
-    output_ports: list[str]
+
+    # Read-only: the plant reads these, and a unit may derive them (a
+    # ``@property``); declaring them as properties accepts a plain attribute too.
+    @property
+    def model(self) -> CompiledModel: ...
+
+    @property
+    def state_size(self) -> int: ...
+
+    @property
+    def input_ports(self) -> list[str]: ...
+
+    @property
+    def output_ports(self) -> list[str]: ...
 
     def initial_state(self) -> jnp.ndarray: ...
 
@@ -243,6 +339,22 @@ class LiquidVolumeUnit(Protocol):
 
 
 @runtime_checkable
+class FixedVolumeUnit(Protocol):
+    """A unit with a fixed liquid volume, its ``volume`` setting (m³): a CSTR,
+    the digester, an MBR, a storage tank, the Takacs clarifier (area × height).
+
+    It differs from :class:`LiquidVolumeUnit`, which reads a volume from the
+    *state* (``liquid_volume(state)``, for a tank whose level varies) and
+    promises a state that leads with the concentration vector. This one
+    promises only the setting: :meth:`Plant.activated_sludge_reactors` requires
+    it of a reactor by default (sizing and warm starts read it), and the
+    heat-balance temperature model gives each unit with a positive one a
+    temperature state."""
+
+    volume: float
+
+
+@runtime_checkable
 class ComponentInventoryUnit(Protocol):
     """A unit that owns its component (COD/N/P) inventory, for a state layout that
     is not a plain concentration vector (the layered Takacs settler, the ADM1
@@ -261,6 +373,8 @@ class GasExportUnit(Protocol):
     balance integrates ``gas_export`` as gas leaving: per species, per plant
     time unit, in each species' units times m³, so a species' component
     content applies to its entry."""
+
+    model: CompiledModel
 
     def gas_export(self, state: jnp.ndarray, params: jnp.ndarray) -> jnp.ndarray: ...
 
@@ -294,11 +408,11 @@ class Biogas(NamedTuple):
 @runtime_checkable
 class BiogasHeadspaceUnit(Protocol):
     """A unit whose own gas headspace vents biogas (the headspace digester).
-    :meth:`Plant.digester_gas` reports the biogas from ``biogas(state)``, the
-    unit's :class:`Biogas` at its state ``state``, so it does not need to know
-    how the unit holds its gas phase."""
+    :meth:`Plant.digester_gas` reports the biogas from ``biogas(state, params)``,
+    the unit's :class:`Biogas` at its state ``state`` and its parameter vector
+    ``params``, so it does not need to know how the unit holds its gas phase."""
 
-    def biogas(self, state: jnp.ndarray) -> Biogas: ...
+    def biogas(self, state: jnp.ndarray, params=None) -> Biogas: ...
 
 
 @runtime_checkable
@@ -333,6 +447,8 @@ class InletFlowCheckedUnit(Protocol):
     the plant's clock. It raises ``ValueError`` when the inlets do not, or
     cannot be shown to, follow the schedule.
     """
+
+    input_ports: list[str]
 
     def check_inlet_flows(self, inlets: dict, t0: float, t1: float) -> None: ...
 
@@ -492,6 +608,38 @@ class AssumedUnits(Protocol):
 
 
 @runtime_checkable
+class SettledSolidsUnit(Protocol):
+    """A settler that reports the settleable-solids mass its state holds (the
+    Takacs clarifier's sludge blanket), so the solids-retention time counts the
+    clarifier inventory with the reactors'. ``solids_mass(state)`` is in g."""
+
+    def solids_mass(self, state: jnp.ndarray) -> jnp.ndarray: ...
+
+
+@runtime_checkable
+class ReagentDosingUnit(Protocol):
+    """A unit that doses a reagent into its through-stream from outside the
+    plant (:class:`~aquakin.plant.dosing.DosingUnit`). The mass balance counts
+    the reagent's mass as an inflow, and the BSM2 evaluation the external-carbon
+    cost; both read the neat composition ``reagent.composition``."""
+
+    model: CompiledModel
+
+    @property
+    def reagent(self) -> Reagent: ...
+
+    @property
+    def required_signals(self) -> tuple[str, ...]:
+        """The control signal the dose flow reads; empty for a fixed dose."""
+        ...
+
+    def dose_flow(self, signals: dict | None, params=None) -> jnp.ndarray:
+        """The dose flow (m³/d) given the signal bus and the unit's parameter
+        vector at one step."""
+        ...
+
+
+@runtime_checkable
 class PlantTimeUnitAware(Protocol):
     """A unit with rates or built-in constants in a time unit of its own.
 
@@ -518,6 +666,8 @@ class ModelTimeScaling:
     untouched, so a plant on its models' own time unit is unchanged.
     """
 
+    #: The unit's kinetic model, set by the consuming unit (declared here, not stored).
+    model: CompiledModel
     _rate_factor: float = 1.0
 
     def set_time_unit(self, time_unit: str | None) -> None:

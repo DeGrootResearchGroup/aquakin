@@ -87,6 +87,7 @@ class Editor:
         self._results: dict = {}  # the results on show
         self._study_flowsheet: str | None = None  # the spec the study being edited follows
         self._form_revision = 0  # makes a reset of the unit form reach the page
+        self._drawn_rows: list[dict] | None = None  # the unit form as last drawn
         self._selection_revision = 0  # makes a kept selection reach the canvas
         self._history: list[tuple] = []  # document snapshots to undo to, oldest first
         self._after_unsaved = None  # what the unsaved-changes question goes on to do
@@ -291,8 +292,7 @@ class Editor:
     def refresh_selection(self) -> None:
         uid = self.state.selected
         if uid not in self.doc.units:
-            self.state.sel_rows = []
-            self.state.sel_dirty = False
+            self.draw_form([])
             return
         u = self.doc.units[uid]
         k = self.catalog.kind(u.kind)
@@ -300,9 +300,7 @@ class Editor:
         self.state.sel_summary = k["summary"]
         self.state.sel_icon = SVG[icon_name(u.kind, u.settings)]
         self.state.sel_error = self.unit_errors().get(uid)
-        self.state.sel_rows = forms.rows_for(self.doc, uid, self.model_info)
-        self.state.sel_errors = {}
-        self.state.sel_dirty = False
+        self.draw_form(forms.rows_for(self.doc, uid, self.model_info))
         self.state.focus_help = ""
 
     def apply_properties(self, rows: list[dict], confirmed: bool = False) -> bool:
@@ -353,7 +351,7 @@ class Editor:
         self._pending_rows = None
         self.state.confirm_open = False
         self.refresh_selection()
-        self._resend_rows(self.state.sel_rows)
+        self.reset_form()
 
     # -- work off the page's thread -----------------------------------------
 
@@ -418,7 +416,7 @@ class Editor:
         s.study_kinds = []
         s.study_fields = []
         s.study_draft = {}
-        s.study_choices = {"streams": [], "parameters": [], "channels": {}}
+        s.study_choices = {"streams": [], "parameters": [], "channels": {}, "units": []}
         s.study_editing = ""
         s.study_error = ""
         s.simulating = False
@@ -501,6 +499,9 @@ class Editor:
 
     # -- the unit form's redrawing choices (unit_form.py) ------------------
 
+    apply_form = unit_form.apply_form
+    draw_form = unit_form.draw_form
+    reset_form = unit_form.reset_form
     reshape_form = unit_form.reshape_form
     _resend_rows = unit_form.resend_rows
 
@@ -583,6 +584,7 @@ class Editor:
     _write_study = studies._write_study
     _ask = studies._ask
     set_ask_replace = studies.set_ask_replace
+    set_csv_style = studies.set_csv_style
     answer_study = studies.answer_study
     _start_run = studies._start_run
     cancel_run = studies.cancel_run

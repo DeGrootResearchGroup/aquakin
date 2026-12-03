@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 
 from aquakin.plant._constants import EPS_Q
-from aquakin.plant.flow_setpoint import FlowParameterized, Setpoint, build_setpoints
+from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.streams import Stream, mixed_scalars
 from aquakin.plant.units import StatelessUnit
 
@@ -133,7 +133,9 @@ class RatioSplitter(_SplitterBase):
         Unit identifier.
     model : CompiledModel
     output_port_ratios : dict[str, float]
-        Output port name -> fraction of inlet flow. Must sum to 1.
+        Output port name -> fraction of inlet flow. Must sum to 1. Each port's
+        fraction but the last is the plant parameter ``"<unit>.<port>"``; the
+        last port takes what the others leave, so the fractions keep their sum.
     """
 
     output_port_ratios: dict[str, float]
@@ -147,6 +149,21 @@ class RatioSplitter(_SplitterBase):
     def output_ports(self) -> list[str]:
         return list(self.output_port_ratios.keys())
 
+    def _setpoint_values(self) -> dict[str, float | str]:
+        """The fraction of every port but the last."""
+        return dict(list(self.output_port_ratios.items())[:-1])
+
+    def _ratios(self, params) -> dict[str, jnp.ndarray]:
+        """Each port's fraction at the unit's parameter vector ``params`` (its own
+        when ``None``). The last port's is its given fraction less the others'
+        change from theirs, so the sum is kept and, at the given fractions, it is
+        exactly the given value."""
+        given = self.output_port_ratios
+        *free, last = given
+        ratios = {port: self._setting(port, params) for port in free}
+        moved = sum((ratios[port] - given[port] for port in free), jnp.asarray(0.0))
+        return {**ratios, last: given[last] - moved}
+
     def compute_outputs(
         self,
         t: jnp.ndarray,
@@ -157,14 +174,13 @@ class RatioSplitter(_SplitterBase):
     ) -> dict[str, Stream]:
         s_in = inputs["in"]
         return {
-            port: self._outlet(s_in.Q * jnp.asarray(ratio), s_in)
-            for port, ratio in self.output_port_ratios.items()
+            port: self._outlet(s_in.Q * ratio, s_in) for port, ratio in self._ratios(params).items()
         }
 
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
         """Output port flows: each a fixed fraction of the inlet flow (affine)."""
         Q_in = input_flows["in"]
-        return {port: Q_in * jnp.asarray(ratio) for port, ratio in self.output_port_ratios.items()}
+        return {port: Q_in * ratio for port, ratio in self._ratios(params).items()}
 
 
 @dataclass
@@ -211,14 +227,13 @@ class SetpointSplitter(_SplitterBase):
                 f"SetpointSplitter '{self.name}': remainder_port "
                 f"'{self.remainder_port}' must not also be a setpoint port."
             )
-        # Wrap the absolute setpoints (a fixed order) so the recycle-flow rule and
-        # the material split read one shared value.
-        self._setpoints = build_setpoints(
-            self.output_port_flows, owner=f"SetpointSplitter '{self.name}'"
-        )
+        # The absolute setpoints (a fixed order) are read through one setpoint
+        # each, so the recycle-flow rule and the material split share a value.
+        self._flow_setpoints()  # read any expression now: a bad one fails here
 
-    def _flow_setpoints(self) -> dict[str, Setpoint]:
-        return self._setpoints
+    def _setpoint_values(self) -> dict[str, float | str]:
+        """The per-port setpoint flows, keyed by output port."""
+        return dict(self.output_port_flows)
 
     @property
     def output_ports(self) -> list[str]:
@@ -243,7 +258,7 @@ class SetpointSplitter(_SplitterBase):
         # unit is not starved, i.e. at any steady state.)
         s_in = inputs["in"]
         fp = self._flow_params(params)
-        setpts = {port: sp.resolve(fp, t) for port, sp in self._setpoints.items()}
+        setpts = {port: sp.resolve(fp, t) for port, sp in self._flow_setpoints().items()}
         total_set = jnp.zeros(())
         for q in setpts.values():
             total_set = total_set + q
@@ -261,7 +276,7 @@ class SetpointSplitter(_SplitterBase):
         Q_in = input_flows["in"]
         fp = self._flow_params(params)
         t = None if ctx is None else ctx.t
-        out = {port: sp.resolve(fp, t) for port, sp in self._setpoints.items()}
+        out = {port: sp.resolve(fp, t) for port, sp in self._flow_setpoints().items()}
         out[self.remainder_port] = Q_in - sum(out.values())
         return out
 
@@ -298,24 +313,21 @@ class ThresholdSplitter(_SplitterBase):
     threshold_port: str
     remainder_port: str
 
+    parameter_settings = ("threshold",)
+
     def __post_init__(self) -> None:
         if self.threshold_port == self.remainder_port:
             raise ValueError(
                 f"ThresholdSplitter '{self.name}': threshold_port and remainder_port must differ."
             )
-        self._setpoints = build_setpoints(
-            {"threshold": self.threshold}, owner=f"ThresholdSplitter '{self.name}'"
-        )
-
-    def _flow_setpoints(self) -> dict[str, Setpoint]:
-        return self._setpoints
+        self._flow_setpoints()  # read any expression now: a bad one fails here
 
     @property
     def output_ports(self) -> list[str]:
         return [self.threshold_port, self.remainder_port]
 
     def _limit(self, params, t) -> jnp.ndarray:
-        return self._setpoints["threshold"].resolve(self._flow_params(params), t)
+        return self._setting("threshold", params, t)
 
     def compute_outputs(
         self,

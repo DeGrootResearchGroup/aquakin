@@ -1,24 +1,17 @@
 """Tests for model-level shared parameters and named rate expressions."""
 
-import textwrap
 
 import jax.numpy as jnp
 import pytest
 
 import aquakin
-
-
-def _yaml(tmp_path, body: str):
-    p = tmp_path / "net.yaml"
-    p.write_text(textwrap.dedent(body))
-    return p
-
+from tests.helpers import write_yaml
 
 # ---------- Model-level shared parameters ----------
 
 
 def test_model_level_parameter_used_by_reaction(tmp_path):
-    p = _yaml(tmp_path, """
+    p = write_yaml(tmp_path, """
         model: {name: shared, version: "1.0"}
         species:
           - {name: A, default_concentration: 1.0}
@@ -38,7 +31,7 @@ def test_model_level_parameter_used_by_reaction(tmp_path):
 
 def test_model_param_shared_across_reactions(tmp_path):
     """The same k is used in two reactions; single parameter slot."""
-    p = _yaml(tmp_path, """
+    p = write_yaml(tmp_path, """
         model: {name: shared2, version: "1.0"}
         species:
           - {name: A, default_concentration: 1.0}
@@ -60,7 +53,7 @@ def test_model_param_shared_across_reactions(tmp_path):
 
 
 def test_local_param_shadowing_global_rejected(tmp_path):
-    p = _yaml(tmp_path, """
+    p = write_yaml(tmp_path, """
         model: {name: bad, version: "1.0"}
         species:
           - {name: A, default_concentration: 1.0}
@@ -82,7 +75,7 @@ def test_local_param_shadowing_global_rejected(tmp_path):
 
 def test_expression_reference_inlined(tmp_path):
     """A reaction whose rate is just an expression name evaluates correctly."""
-    p = _yaml(tmp_path, """
+    p = write_yaml(tmp_path, """
         model: {name: exp1, version: "1.0"}
         species:
           - {name: A, default_concentration: 1.0}
@@ -108,7 +101,7 @@ def test_expression_reference_inlined(tmp_path):
 
 def test_expression_referencing_another_expression(tmp_path):
     """Expression chain: rho2 references rho1."""
-    p = _yaml(tmp_path, """
+    p = write_yaml(tmp_path, """
         model: {name: exp2, version: "1.0"}
         species:
           - {name: A, default_concentration: 1.0}
@@ -136,7 +129,7 @@ def test_expression_referencing_another_expression(tmp_path):
 
 def test_expression_used_in_inline_formula(tmp_path):
     """A reaction's rate can mix an expression reference with other terms."""
-    p = _yaml(tmp_path, """
+    p = write_yaml(tmp_path, """
         model: {name: exp3, version: "1.0"}
         species:
           - {name: A, default_concentration: 1.0}
@@ -160,7 +153,7 @@ def test_expression_used_in_inline_formula(tmp_path):
 
 
 def test_expression_cycle_rejected(tmp_path):
-    p = _yaml(tmp_path, """
+    p = write_yaml(tmp_path, """
         model: {name: cyc, version: "1.0"}
         species:
           - {name: A, default_concentration: 1.0}
@@ -179,7 +172,7 @@ def test_expression_cycle_rejected(tmp_path):
 
 
 def test_expression_self_reference_rejected(tmp_path):
-    p = _yaml(tmp_path, """
+    p = write_yaml(tmp_path, """
         model: {name: self_ref, version: "1.0"}
         species:
           - {name: A, default_concentration: 1.0}
@@ -197,7 +190,7 @@ def test_expression_self_reference_rejected(tmp_path):
 
 
 def test_expression_name_collides_with_global_param_rejected(tmp_path):
-    p = _yaml(tmp_path, """
+    p = write_yaml(tmp_path, """
         model: {name: collide1, version: "1.0"}
         species:
           - {name: A, default_concentration: 1.0}
@@ -215,7 +208,7 @@ def test_expression_name_collides_with_global_param_rejected(tmp_path):
 
 
 def test_expression_name_collides_with_local_param_rejected(tmp_path):
-    p = _yaml(tmp_path, """
+    p = write_yaml(tmp_path, """
         model: {name: collide2, version: "1.0"}
         species:
           - {name: A, default_concentration: 1.0}
@@ -233,7 +226,7 @@ def test_expression_name_collides_with_local_param_rejected(tmp_path):
 
 
 def test_unknown_identifier_after_resolution_errors(tmp_path):
-    p = _yaml(tmp_path, """
+    p = write_yaml(tmp_path, """
         model: {name: unknown, version: "1.0"}
         species:
           - {name: A, default_concentration: 1.0}

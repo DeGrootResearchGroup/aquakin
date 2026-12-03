@@ -16,6 +16,7 @@ from aquakin.integrate._transforms import (
     to_unconstrained,
 )
 from aquakin.schema.model_spec import PriorSpec
+from tests.helpers import FORWARD_MODE_MAX_STEPS
 
 # ---------- transform roundtrips ----------
 
@@ -216,10 +217,25 @@ def test_mse_fit_and_posterior_do_not_depend_on_the_data_unit(setup, method):
     assert micro.loss == pytest.approx(1e-12 * unit.loss, rel=1e-5, abs=0)
 
 
-def test_ad_mode_forward_matches_reverse(setup):
+@pytest.mark.slow
+def test_ad_mode_forward_matches_reverse(setup, simple_model):
     """ad_mode='forward' builds the forward-capable adjoint internally (no
-    diffrax in user code) and reaches the same optimum as reverse mode."""
-    reactor, C0, t_obs, obs_clean, true_k = setup
+    diffrax in user code) and reaches the same optimum as reverse mode.
+
+    ``slow``: about 25 s on a CI runner even with the reactor's ``max_steps``
+    capped (:data:`tests.helpers.FORWARD_MODE_MAX_STEPS`, which takes a third
+    off the forward-mode fit's compile). The fast tier fits the same data in
+    each mode on its own: ``test_non_finite_gradient_forward_remedy_fits``
+    through this forward route, ``test_gauss_newton_recovers_known_parameter``
+    in reverse mode."""
+    _, C0, t_obs, obs_clean, true_k = setup
+    reactor = aquakin.BatchReactor(
+        simple_model,
+        aquakin.SpatialConditions.uniform(1, T=293.15),
+        settings=aquakin.SolverSettings(
+            integrator=aquakin.IntegratorConfig(max_steps=FORWARD_MODE_MAX_STEPS)
+        ),
+    )
     common = dict(
         observations=obs_clean,
         t_obs=t_obs,
@@ -1762,11 +1778,13 @@ def test_nll_loss_is_comparable_across_optimizers(setup):
 
 def test_gauss_newton_forward_mode_with_direct_adjoint(simple_model):
     """With a DirectAdjoint reactor the GN Jacobian is formed in forward mode
-    (jacfwd); it must still recover the parameter."""
+    (jacfwd); it must still recover the parameter. The reactor caps
+    ``max_steps`` (:data:`tests.helpers.FORWARD_MODE_MAX_STEPS`)."""
     reactor = aquakin.BatchReactor(
         simple_model,
         aquakin.SpatialConditions.uniform(1, T=293.15),
         settings=aquakin.SolverSettings(
+            integrator=aquakin.IntegratorConfig(max_steps=FORWARD_MODE_MAX_STEPS),
             diff=aquakin.DifferentiationConfig(mode="forward", method="through_solve"),
         ),
     )

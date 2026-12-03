@@ -56,6 +56,7 @@ from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.settling import SettlingModel
 from aquakin.plant.streams import Stream
+from aquakin.plant.units import context_state
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -114,7 +115,8 @@ class SBRPhase:
         Draw clarified effluent out at ``decant_flow`` during this phase (decant).
     kla : float
         Oxygen mass-transfer coefficient (1/d) applied during this phase (aerobic
-        react). 0 (default) = no aeration (anoxic / settle / fill).
+        react). 0 (default) = no aeration (anoxic / settle / fill). An aerated
+        phase's kLa is the plant parameter ``"<sbr>.<phase name>.kla"``.
     settle : bool
         Let the contents settle this phase (the settling model's clarity grows).
     mixed : bool, optional
@@ -152,9 +154,11 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         Fill-pump flow (m³/d) during ``feed`` phases: drawn from the holding
         volume with ``feed="storage"``, and the flow the inlet must deliver with
         ``feed="batch"``. Leave it unset (``None``) with ``feed="continuous"``,
-        where the tank takes the inlet flow as it comes.
+        where the tank takes the inlet flow as it comes. With
+        ``feed="storage"`` it is the plant parameter ``"<unit>.feed_flow"``.
     decant_flow : float
-        Effluent flow (m³/d) drawn during ``decant`` phases.
+        Effluent flow (m³/d) drawn during ``decant`` phases. The plant
+        parameter ``"<unit>.decant_flow"``.
     settling : SettlingModel
         Pluggable settle/decant clarification strategy.
     particulate_species : sequence of str
@@ -171,7 +175,8 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         during fill phases only, and a heat-balance temperature model does not
         track it, since its liquid volume varies over the cycle.
     do_sat : float
-        Oxygen saturation (g/m³) in the aeration term ``kLa*(do_sat - C_O2)``.
+        Oxygen saturation (g/m³) in the aeration term ``kLa*(do_sat - C_O2)``. The
+        plant parameter ``"<unit>.do_sat"``.
     oxygen_species : str
         The aerated species (default ``"SO"``); ignored if absent from the model.
     initial_concentrations : jnp.ndarray, optional
@@ -226,6 +231,8 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
     storage_initial_concentrations: jnp.ndarray | None = None
     overflow_port: str = "overflow"
 
+    parameter_settings = ("feed_flow", "decant_flow", "do_sat")
+
     def __post_init__(self) -> None:
         check_positive(self.name, "full_volume", self.full_volume)
         self._check_feed()
@@ -256,7 +263,14 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         # Per-phase flag/value arrays, indexed by phase index.
         self._feed = jnp.asarray([1.0 if p.feed else 0.0 for p in self.phases])
         self._decant = jnp.asarray([1.0 if p.decant else 0.0 for p in self.phases])
-        self._kla = jnp.asarray([float(p.kla) for p in self.phases])
+        aerated = [p.name for p in self.phases if p.kla > 0]
+        repeated = sorted({n for n in aerated if aerated.count(n) > 1})
+        if repeated:
+            raise ValueError(
+                f"SBRUnit '{self.name}': aerated phases {repeated} share a name; each "
+                "aerated phase's kLa is the plant parameter '<sbr>.<phase>.kla', so give "
+                "them distinct names."
+            )
         self._settle = jnp.asarray([1.0 if p.settle else 0.0 for p in self.phases])
 
         # Mixing flag: a settle phase is never mixed; otherwise use the explicit
@@ -327,6 +341,33 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
     def _storage(self) -> bool:
         return self.feed == "storage"
 
+    def _setpoint_values(self) -> dict[str, float | str]:
+        """``decant_flow``, ``feed_flow`` where it sets a flow (the draw from the
+        holding volume, ``feed="storage"``; a batch feed's only checks the inlet),
+        and when a phase is aerated ``do_sat`` and each aerated phase's kLa as
+        ``"<phase>.kla"``."""
+        values = super()._setpoint_values()
+        if not self._storage:
+            values.pop("feed_flow", None)
+        klas = {f"{p.name}.kla": p.kla for p in self.phases if p.kla > 0}
+        if not klas:
+            values.pop("do_sat")
+        return {**values, **klas}
+
+    @property
+    def _feed_rate(self) -> float:
+        """``feed_flow`` (m³/d) where it applies: ``__post_init__`` requires a
+        positive one unless ``feed="continuous"``."""
+        assert self.feed_flow is not None, "checked in __post_init__"
+        return float(self.feed_flow)
+
+    @property
+    def _storage_capacity(self) -> float:
+        """``storage_volume`` (m³) with ``feed="storage"``, where
+        ``__post_init__`` requires a positive one."""
+        assert self.storage_volume is not None, "checked in __post_init__"
+        return float(self.storage_volume)
+
     # ----- protocol: identity / layout -----------------------------------
     @property
     def state_size(self) -> int:
@@ -393,7 +434,7 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
             self.settling.initial_extra_state(),
         ]
         if self._storage:
-            V_s0 = self.storage_initial_fraction * float(self.storage_volume)
+            V_s0 = self.storage_initial_fraction * self._storage_capacity
             parts += [self._initial(self.storage_initial_concentrations), jnp.asarray([V_s0])]
         return jnp.concatenate(parts)
 
@@ -413,7 +454,7 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         n = self.model.n_species
         return state[-(n + 1) : -1], state[-1]
 
-    def storage_flows(self, t, state: jnp.ndarray, inflow) -> dict:
+    def storage_flows(self, t, state: jnp.ndarray, inflow, params=None) -> dict:
         """The holding volume's flows at ``t`` (``feed="storage"``).
 
         The draw is ``feed_flow`` in a fill phase while the level is above two
@@ -432,6 +473,9 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
             The unit's state.
         inflow : float or jnp.ndarray
             Flow arriving on the feed port (m³/d).
+        params : jnp.ndarray, optional
+            The unit's parameter vector, whose ``feed_flow`` the draw uses.
+            ``None`` (default) uses the unit's own ``feed_flow``.
 
         Returns
         -------
@@ -440,9 +484,9 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
             and ``shortfall`` (the demand the holding volume could not supply),
             each a flow (m³/d).
         """
-        demand = self._feed[self._phase_index(jnp.asarray(t))] * self.feed_flow
+        demand = self._feed[self._phase_index(jnp.asarray(t))] * self._setting("feed_flow", params)
         V_s = self._split_storage(state)[1]
-        capacity = float(self.storage_volume)
+        capacity = self._storage_capacity
         band = STORAGE_BAND * capacity
         pumping = jnp.clip((V_s - band) / band, 0.0, 1.0)
         draw = pumping * demand + (1.0 - pumping) * jnp.minimum(demand, inflow)
@@ -450,12 +494,13 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         overflow = full * jnp.maximum(inflow - draw, 0.0)
         return {"draw": draw, "overflow": overflow, "shortfall": demand - draw}
 
-    def _tank_feed(self, t, state: jnp.ndarray, inlet: Stream):
+    def _tank_feed(self, t, state: jnp.ndarray, inlet: Stream, params):
         """``(Q, C)`` of what enters the tank: the inlet itself, or the draw from
         the holding volume at its concentrations."""
         if not self._storage:
             return inlet.Q, inlet.C
-        return self.storage_flows(t, state, inlet.Q)["draw"], self._split_storage(state)[0]
+        draw = self.storage_flows(t, state, inlet.Q, params)["draw"]
+        return draw, self._split_storage(state)[0]
 
     # ----- the batch feed's inlet check -----------------------------------
     def check_inlet_flows(self, inlets: dict, t0: float, t1: float) -> None:
@@ -499,7 +544,7 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         with jax.ensure_compile_time_eval():
             Q = np.asarray(jax.vmap(lambda t: source.at(t).Q)(jnp.asarray(times)))
         Q = np.broadcast_to(Q, times.shape)
-        off = np.abs(Q - expected) > BATCH_FLOW_RTOL * float(self.feed_flow)
+        off = np.abs(Q - expected) > BATCH_FLOW_RTOL * self._feed_rate
         if off.any():
             i = int(np.argmax(off))
             where = "a fill phase" if expected[i] > 0.0 else "a phase that is not a fill"
@@ -529,7 +574,7 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
                 lo, hi = np.searchsorted(samples, [a + inset, b - inset])
                 points = [a + inset, 0.5 * (a + b), b - inset, *samples[lo:hi]]
                 times += points
-                expected += [float(self.feed_flow) if phase.feed else 0.0] * len(points)
+                expected += [self._feed_rate if phase.feed else 0.0] * len(points)
             k += 1
         return np.asarray(times), np.asarray(expected)
 
@@ -617,11 +662,11 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
     ) -> dict[str, Stream]:
         C, V, extra = self._split(state)
         idx = self._phase_index(t)
-        q_out = self._decant[idx] * self.decant_flow
+        q_out = self._decant[idx] * self._setting("decant_flow", params)
         c_decant = self.settling.decant_multiplier(C, V, extra) * C
         out = {self.output_port: Stream(Q=q_out, C=c_decant, model=self.model)}
         if self._storage:
-            overflow = self.storage_flows(t, state, inputs[self.input_port].Q)["overflow"]
+            overflow = self.storage_flows(t, state, inputs[self.input_port].Q, params)["overflow"]
             C_s = self._split_storage(state)[0]
             out[self.overflow_port] = Stream(Q=overflow, C=C_s, model=self.model)
         return out
@@ -632,21 +677,35 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         Reads the time and the state from the flow context."""
         t = jnp.zeros(()) if (ctx is None or ctx.t is None) else ctx.t
         idx = self._phase_index(t)
-        out = {self.output_port: self._decant[idx] * self.decant_flow}
+        out = {self.output_port: self._decant[idx] * self._setting("decant_flow", params)}
         if self._storage:
-            flows = self.storage_flows(t, jnp.asarray(ctx.state), input_flows[self.input_port])
+            flows = self.storage_flows(
+                t, context_state(ctx, self.name), input_flows[self.input_port], params
+            )
             out[self.overflow_port] = flows["overflow"]
         return out
 
-    def _reaction_conditions(self, inputs: dict[str, Stream], signals: dict | None) -> dict:
+    def _reaction_conditions(
+        self, inputs: dict[str, Stream], signals: dict | None, params=None
+    ) -> dict:
         """The static conditions: the SBR runs its kinetics at its static ``T``
-        (see the class docstring)."""
-        return self._condition_arrays
+        (see the class docstring), the temperature at its ``T`` parameter."""
+        return self._static_conditions(params)
 
-    def _aeration(self, idx: jnp.ndarray, C: jnp.ndarray) -> jnp.ndarray:
+    def _aeration(self, idx: jnp.ndarray, C: jnp.ndarray, params=None) -> jnp.ndarray:
         """The aeration term ``kLa*(do_sat - C)`` on the oxygen species, at the
-        ``kLa`` of phase ``idx`` (zero in an unaerated phase)."""
-        return self._kla[idx] * self._o2_mask * (self.do_sat - C)
+        ``kLa`` of phase ``idx`` (zero in an unaerated phase), with the kLa and
+        ``do_sat`` of the unit's parameter vector ``params`` (its own when
+        ``None``)."""
+        if not any(p.kla > 0 for p in self.phases):
+            return jnp.zeros_like(C)
+        kla = jnp.stack(
+            [
+                self._setting(f"{p.name}.kla", params) if p.kla > 0 else jnp.asarray(0.0)
+                for p in self.phases
+            ]
+        )
+        return kla[idx] * self._o2_mask * (self._setting("do_sat", params) - C)
 
     # ----- the mass balance's transfer and volume contracts --------------
     @property
@@ -675,7 +734,7 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         inputs : dict[str, Stream]
             The unit's input streams (unused).
         params : jnp.ndarray
-            The unit's parameter vector (unused).
+            The unit's parameter vector (its phases' kLa and ``do_sat``).
         signals : dict or None
             The control-signal bus (unused).
 
@@ -688,7 +747,7 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         """
         C = self._split(state)[0]
         idx = self._phase_index(jnp.asarray(t))
-        return self._aeration(idx, C), jnp.zeros_like(C)
+        return self._aeration(idx, C, params), jnp.zeros_like(C)
 
     def reaction_volumes(self, state: jnp.ndarray, params: jnp.ndarray):
         """The volume each species' reaction term acts in: the tank's current
@@ -720,8 +779,8 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         C, V, extra = self._split(state)
         idx = self._phase_index(t)
         inlet = inputs[self.input_port]
-        q_in, C_in = self._tank_feed(t, state, inlet)
-        q_out = self._decant[idx] * self.decant_flow
+        q_in, C_in = self._tank_feed(t, state, inlet, params)
+        q_out = self._decant[idx] * self._setting("decant_flow", params)
         settle_on = self._settle[idx]
         mix_on = self._mixed[idx]
 
@@ -734,9 +793,9 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         # solids -- mass is conserved whatever the settling model reports.
         convection = q_in / V_safe * (C_in - C) - q_out / V_safe * (c_decant - C)
 
-        chemistry = self._reaction(C, params, self._reaction_conditions(inputs, signals))
+        chemistry = self._reaction(C, params, self._reaction_conditions(inputs, signals, params))
 
-        aeration = self._aeration(idx, C)
+        aeration = self._aeration(idx, C, params)
 
         dC = convection + chemistry + aeration
         dV = jnp.reshape(q_in - q_out, (1,))
@@ -746,7 +805,7 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         # The holding volume is a non-reacting mixed tank: the inlet in, the draw
         # and the overflow out at its own concentrations.
         C_s, V_s = self._split_storage(state)
-        flows = self.storage_flows(t, state, inlet.Q)
+        flows = self.storage_flows(t, state, inlet.Q, params)
         dC_s = inlet.Q / jnp.maximum(V_s, _EPS_V) * (inlet.C - C_s)
         dV_s = jnp.reshape(inlet.Q - flows["draw"] - flows["overflow"], (1,))
         return jnp.concatenate([dC, dV, d_extra, dC_s, dV_s])
@@ -863,7 +922,7 @@ def storage_report(plant, solution, unit: str, params=None) -> StorageReport:
 
     def term(u, t, state, inputs, signals, unit_params):
         inflow = inputs[u.input_port].Q
-        flows = u.storage_flows(t, state, inflow)
+        flows = u.storage_flows(t, state, inflow, unit_params)
         return (
             u._split_storage(state)[1],
             inflow,
@@ -884,7 +943,7 @@ def storage_report(plant, solution, unit: str, params=None) -> StorageReport:
         draw=draw,
         overflow=overflow,
         shortfall=shortfall,
-        capacity=float(sbr.storage_volume),
+        capacity=sbr._storage_capacity,
         overflow_volume=float(np.trapezoid(overflow, t)),
         shortfall_volume=float(np.trapezoid(shortfall, t)),
     )

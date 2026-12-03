@@ -4,8 +4,9 @@ the resolved static problem (:class:`_CalibrationProblem`) and its resolver."""
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, Protocol
 
 import diffrax
 import jax.numpy as jnp
@@ -32,7 +33,7 @@ from aquakin.integrate.calibration.loss import (
 from aquakin.integrate.calibration.observation import observation_size, observe
 
 if TYPE_CHECKING:
-    from aquakin.integrate._common import Reactor
+    from aquakin.integrate._common import ConditionedReactor
 
 
 # --- Forward-model seam ------------------------------------------------
@@ -43,6 +44,31 @@ if TYPE_CHECKING:
 # batch-reactor one below; a plant-backed model implementing the same two-method
 # contract (``solve_trajectory`` + ``with_dtmax``) could be dropped in without
 # touching the generic layer.
+
+
+class _ForwardModel(Protocol):
+    """What the generic calibration layer drives: a forward solve of one
+    dataset to the trajectory it observes, whether forward-mode AD runs through
+    that solve, and a clone with the integrator step capped at ``dtmax``.
+    :class:`_ReactorForwardModel` and the plant's forward model implement it."""
+
+    def solve_trajectory(self, p, C0_k, tspan, tobs) -> jnp.ndarray: ...
+
+    def forward_capable(self) -> bool: ...
+
+    def with_dtmax(self, dtmax) -> _ForwardModel: ...
+
+
+class _ParameterModel(Protocol):
+    """What calibration reads from the model it fits: the parameter vector and
+    the initial-state vector by name. A :class:`~aquakin.CompiledModel` for a
+    reactor fit, the plant's parameter namespace for a plant fit."""
+
+    @property
+    def param_index(self) -> Mapping[str, int]: ...
+
+    @property
+    def species_index(self) -> Mapping[str, int]: ...
 
 
 @dataclass
@@ -57,7 +83,7 @@ class _ReactorForwardModel:
     explicit ``solver``, and its ``factormax`` step-growth cap); otherwise it calls the reactor's own diffrax ``solve``.
     """
 
-    reactor: Reactor
+    reactor: ConditionedReactor
     gradient: str
     stable_adjoint_max_steps: int
     stable_adjoint_low_memory: bool
@@ -79,6 +105,7 @@ class _ReactorForwardModel:
     def solve_trajectory(self, p, C0_k, tspan, tobs):
         """Full ``(n_t, n_species)`` trajectory for one dataset."""
         if self.gradient == "stable_adjoint":
+            assert self._da_rhs is not None, "set in __post_init__ for stable_adjoint"
             return self._esdirk(
                 self._da_rhs,
                 C0_k,
@@ -136,7 +163,7 @@ class _CalibrationProblem:
     unit-tested on its own.
     """
 
-    model: object
+    model: _ParameterModel
     # Free rate parameters.
     free_params: list
     free_indices: jnp.ndarray
@@ -166,7 +193,7 @@ class _CalibrationProblem:
     ic_bounds: tuple
     # Optional observation function (C, params) -> y, or (t, C, params) -> y;
     # replaces the species columns ``obs_species_indices`` when set.
-    observation_fn: object = None
+    observation_fn: Callable | None = None
     # Per-dataset observation times exactly as given, in ``t_obs``'s unit
     # (``dataset_static`` holds them converted to the model's native unit): a
     # time-aware ``observation_fn`` receives these, so ``t == t_obs[i]`` holds
@@ -176,7 +203,7 @@ class _CalibrationProblem:
     # loss returns per-output sums of squares, the residual raw residuals, and
     # ``n_obs_per_output`` holds the observation count of each output.
     sigma_estimate: bool = False
-    n_obs_per_output: object = None
+    n_obs_per_output: jnp.ndarray | None = None
     # Fingerprint of what the per-dataset loss / residual closures bake in (the
     # loss type, observations, sigma and observation times in both the native
     # unit and ``t_obs``'s unit), so a shared
@@ -206,7 +233,7 @@ class _CalibrationProblem:
     # per-dataset list, ``"estimate"`` or ``None``. Read only by
     # model-discrimination design for the fit's noise level; the loss closures
     # hold their own copy, so it is not part of :meth:`struct_key`.
-    fit_sigma: object = None
+    fit_sigma: jnp.ndarray | list | str | None = None
 
     @property
     def m_ic_theta(self) -> int:
@@ -713,11 +740,20 @@ def _resolve_problem(
 
 def _noise_estimate(problem: _CalibrationProblem, fm, theta):
     """``sqrt(SSE_j / N_j)`` per output at ``theta`` (concentrated likelihood)."""
-    theta = jnp.asarray(theta)
+    return _noise_at(problem, fm, jnp.asarray(theta), problem.p0_full, problem.C0_base)
+
+
+def _noise_at(problem: _CalibrationProblem, fm, theta, p0_full, C0s):
+    """``sqrt(SSE_j / N_j)`` per output at ``theta``, from the full parameter
+    vector ``p0_full`` and the datasets' initial states ``C0s``: the noise
+    estimate of the concentrated likelihood, which the compiled objective takes
+    those two as runtime arguments of."""
     physical = problem.physical_from_theta(theta[: problem.n_rate])
-    p = problem.p0_full.at[problem.free_indices].set(physical)
-    preds = _predict(problem, fm, p, theta[problem.n_rate :], problem.C0_base)
-    return jnp.sqrt(_pooled_sse(problem, preds) / problem.n_obs_per_output)
+    p = p0_full.at[problem.free_indices].set(physical)
+    preds = _predict(problem, fm, p, theta[problem.n_rate :], C0s)
+    n_obs = problem.n_obs_per_output
+    assert n_obs is not None, "set for every sigma='estimate' problem"
+    return jnp.sqrt(_pooled_sse(problem, preds) / n_obs)
 
 
 def _bound_to_unconstrained(value, transform: str, side: str) -> float:

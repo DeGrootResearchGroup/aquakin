@@ -13,7 +13,6 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import aquakin
 from aquakin.plant import (
     InterfaceSettling,
     LayeredSettling,
@@ -22,13 +21,9 @@ from aquakin.plant import (
 )
 from aquakin.plant.influent import InfluentExpression, InfluentSeries
 from aquakin.plant.plant import Plant
+from aquakin.plant.units import FlowContext
 
 _PARTS = ["XI", "XS", "XB_H", "XB_A", "XP", "XND"]
-
-
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
 
 
 def _phases():
@@ -386,6 +381,23 @@ def test_a_feed_mode_refuses_the_settings_it_does_not_use(sbr_model):
     np.testing.assert_array_equal(np.asarray(storage.initial_state()[-3:]), [1.0, 0.0, 5.0])
 
 
+@pytest.mark.parametrize("ctx", [None, FlowContext(state=None)])
+def test_a_storage_feed_needs_its_state_for_the_overflow(sbr_model, ctx):
+    """The overflow comes from the holding volume's level, so a storage-fed SBR
+    asks for its state when the flow context has none; given it, the overflow
+    is the holding volume's own rule."""
+    sbr = SBRUnit("s", sbr_model, [SBRPhase("fill", 1.0, feed=True)], 100.0, 1.0, 1.0,
+                  InterfaceSettling(1.0, 1.0), conditions={"T": 293.15}, feed="storage",
+                  storage_volume=10.0)
+    inflow = {"feed": jnp.asarray(3.0)}
+    with pytest.raises(ValueError, match="unit 's' splits its flow by its own state"):
+        sbr.flow_outputs(inflow, None, ctx)
+    state = sbr.initial_state()
+    flows = sbr.flow_outputs(inflow, None, FlowContext(state=state, t=jnp.asarray(0.5)))
+    expected = sbr.storage_flows(0.5, state, inflow["feed"])["overflow"]
+    assert float(flows["overflow"]) == float(expected)
+
+
 @pytest.fixture(scope="module")
 def feed_mode_runs(make_small_sbr_plant):
     """The small SBR solved over two cycles in each feed mode, on a 0.05 s grid:
@@ -706,13 +718,14 @@ def test_grad_through_a_cycle_matches_finite_difference(asm1):
         return jnp.sum(sol.state ** 2)
 
     g = float(jax.grad(loss)(1.0))
-    h = 1e-3
+    h = 3e-4
     fd = (float(loss(1.0 + h)) - float(loss(1.0 - h))) / (2.0 * h)
     assert np.isfinite(g)
     # The tight tolerances keep the solve's error out of the difference
-    # quotient: at these the central difference agrees with itself to ~2e-6
-    # for h from 1e-4 to 1e-3, while at the default tolerances (the
-    # auto-scaled atol) it moves by ~1e-3.
+    # quotient: at these the central difference agrees with itself to ~1e-6
+    # for h from 1e-4 to 3e-4, while at the default tolerances (the
+    # auto-scaled atol) it moves by ~1e-3. At h = 1e-3 the scale on the SBR's
+    # temperature (0.3 K) already costs ~2e-5 of truncation.
     assert g == pytest.approx(fd, rel=1e-5)
 
 

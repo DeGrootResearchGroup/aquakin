@@ -6,6 +6,8 @@ check the producer order and the build-time checks; the solves are in
 ``tests/integration/test_expression_controller.py``.
 """
 
+import re
+
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -18,11 +20,6 @@ from aquakin.plant.signal_bus import order_signal_producers
 from aquakin.plant.streams import Stream
 
 ASM1_TSS = ("XS", "XI", "XB_H", "XB_A", "XP")
-
-
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
 
 
 def _stream(model, **conc):
@@ -49,6 +46,22 @@ def _ctrl(law, model=None, constants=None, name="c", signal="u"):
 def test_a_species_and_constants_give_the_hand_computed_value(asm1):
     ctrl = _ctrl("offset + Kp*([SNH] - sp)", asm1, {"Kp": 40.0, "sp": 1.0, "offset": 120.0})
     assert _value(ctrl, _stream(asm1, SNH=2.5)) == pytest.approx(120.0 + 40.0 * 1.5, rel=1e-14)
+
+
+def test_a_species_read_twice_is_listed_once_and_read_from_its_own_slot(asm1):
+    law = compile_law("[SNH] * [SNO] + [SNH]", {}, asm1, what="x")
+    assert law.species == ("SNH", "SNO")
+    C = jnp.zeros(asm1.n_species)
+    C = C.at[asm1.species_index["SNH"]].set(2.0).at[asm1.species_index["SNO"]].set(3.0)
+    assert float(law(0.0, C, {}, asm1.default_parameters())) == pytest.approx(8.0, rel=1e-14)
+
+
+def test_a_division_by_a_zero_constant_is_jax_arithmetic():
+    """A named constant is a float array like a literal, so ``Kp / Ti`` with
+    ``Ti = 0`` gives ``inf`` as it would with a signal in it, rather than
+    raising ``ZeroDivisionError`` while the law is evaluated."""
+    ctrl = _ctrl("Kp / Ti", constants={"Kp": 1.0, "Ti": 0.0})
+    assert _value(ctrl) == float("inf")
 
 
 def test_clip_bounds_the_output(asm1):
@@ -402,3 +415,46 @@ def test_the_catalogue_gives_the_measured_port_only_with_a_model(settings, input
     built = check_unit("expression_controller", "c", settings)
     assert built["ok"] and built["inputs"] == inputs
     assert unit_kind("expression_controller").ports_for(settings) == (inputs, [])
+
+
+def test_a_law_s_value_is_a_float_and_it_keeps_its_text():
+    law = compile_law("2", {}, what="tank4")
+    value = law(0.0, None, {}, None)
+    assert value.dtype == jnp.float64
+    assert float(value) == 2.0
+    assert law.text == "2"
+    # The clock and a signal are read as given; the law's value is still a float.
+    for text, t, signals, expected in [("t", 2, {}, 2.0), ("s", 0.0, {"s": 3}, 3.0)]:
+        value = compile_law(text, {}, what="tank4")(t, None, signals, None)
+        assert value.dtype == jnp.float64
+        assert float(value) == expected
+    # A named constant given as an integer is converted where every constant is.
+    for constants in ({"k": 3}, {"k": "3"}):
+        value = compile_law("k", constants, what="tank4")(0.0, None, {}, None)
+        assert value.dtype == jnp.float64
+        assert float(value) == 3.0
+
+
+@pytest.mark.parametrize(
+    ("text", "model", "message"),
+    [
+        ("COD + TN", None, "tank4: the law reads COD, TN, but the controller senses no stream."),
+        ("[SNH] + COD", None, "tank4: the law reads [SNH], COD, but the controller senses no stream."),
+        ("TSS", "adm1", "tank4: model 'adm1' has no TSS species (XTSS, XSS)"),
+    ],
+)
+def test_a_law_reading_what_its_controller_cannot_sense_names_both(text, model, message, request):
+    sensed = request.getfixturevalue(model) if model else None
+    with pytest.raises(ControlLawError, match=re.escape(message)):
+        compile_law(text, {}, sensed, what="tank4")
+
+
+def test_the_law_reads_the_constants_it_is_given_and_otherwise_its_own():
+    """A controller's constants are plant parameters, so the law takes their
+    values at each evaluation; with none given it uses those it was compiled
+    with."""
+    law = compile_law("Kp*(sp - x) + c0", {"Kp": 2.0, "sp": 1.0, "c0": 0.5}, what="t")
+    signals = {"x": 0.25}
+    assert float(law(0.0, None, signals, None)) == pytest.approx(2.0, rel=1e-14)
+    live = {"Kp": 4.0, "sp": 1.5, "c0": -0.5}
+    assert float(law(0.0, None, signals, None, live)) == pytest.approx(4.5, rel=1e-14)

@@ -286,6 +286,21 @@ def _confirm_dialog(self: Editor) -> None:
                 )
 
 
+def _apply_button(self: Editor) -> None:
+    """Apply: sends the form's rows, its first marked waiting until they come back."""
+    v3.VBtn(
+        "{{ sel_dirty ? 'Apply changes' : 'Apply' }}",
+        click=(
+            "if (sel_rows.length) { sel_rows[0].waiting = true; sel_rows = [...sel_rows] } "
+            f"trigger('{self.server.trigger_name(self.apply_form)}', [sel_rows])"
+        ),
+        color="primary",
+        block=True,
+        variant=("sel_dirty ? 'flat' : 'tonal'",),
+        classes="mb-3 text-none",
+    )
+
+
 def _unit_form(self: Editor) -> None:
     html.Div(
         "Select a unit to edit it.",
@@ -297,20 +312,13 @@ def _unit_form(self: Editor) -> None:
             html.Span(v_html="sel_icon", classes="ak-sel-icon d-inline-flex")
             html.Div("{{ sel_kind }}", classes="text-subtitle-1 font-weight-medium")
         html.Div("{{ sel_summary }}", classes="text-caption text-medium-emphasis mb-3")
-        # A choice that redraws the form marks its row "waiting" until Python's
-        # rows replace them: anything entered meanwhile would be overwritten, so
-        # the form takes no input until then.
+        # Apply, and a choice that redraws the form, mark a row "waiting" until
+        # Python's rows replace them: anything entered meanwhile would be
+        # overwritten, so the form takes no input until then.
         with html.Div(
             raw_attrs=[f':inert="{_WAITING}"'], style=(f"{_WAITING} ? 'opacity: 0.6' : ''",)
         ):
-            v3.VBtn(
-                "{{ sel_dirty ? 'Apply changes' : 'Apply' }}",
-                click=(self.apply_properties, "[sel_rows]"),
-                color="primary",
-                block=True,
-                variant=("sel_dirty ? 'flat' : 'tonal'",),
-                classes="mb-3 text-none",
-            )
+            _apply_button(self)
             html.Div(
                 "Selecting another unit applies these changes.",
                 v_if="sel_dirty",
@@ -364,6 +372,7 @@ def _unit_form(self: Editor) -> None:
                     **common,
                 )
                 _mapping_inputs(common)
+                _species_table_input()
                 _records_input()
                 v3.VTextField(
                     v_else_if="row.widget === 'readonly'",
@@ -430,6 +439,58 @@ def _pairs_input(common: dict, widget: str, key: str, value_label: str, add: str
             classes="text-caption text-error mb-1",
         )
         add_button(add, "row.value", f"{{{key}: '', value: ''}}", "sel_rows", _DIRTY)
+
+
+#: A species table longer than this gets a box that narrows it by name.
+_FILTER_FROM = 12
+
+
+def _species_table_input() -> None:
+    """A value per species (``row.value``, an entry for every species of the
+    unit's model, its unit from ``row.units``): a field each, labelled with the
+    species, an empty one leaving the species out. Focusing one shows the
+    species' description; a long table can be narrowed by name."""
+    with html.Div(v_else_if="row.widget === 'species_table'", classes="ak-species-table mb-2"):
+        html.Div("{{ row.label }}", classes="text-caption text-medium-emphasis mb-1")
+        html.Div(
+            "One value per species of the model; an empty one leaves that species out.",
+            classes="text-caption text-medium-emphasis mb-1",
+        )
+        v3.VTextField(
+            v_if=f"row.value.length > {_FILTER_FROM}",
+            **bound("row.filter", "sel_rows"),
+            placeholder="Filter species",
+            prepend_inner_icon="mdi-magnify",
+            clearable=True,
+            density="compact",
+            variant="outlined",
+            hide_details=True,
+            classes="mb-1",
+        )
+        with html.Div(v_for="(e, ei) in row.value", key="e.species"):
+            v3.VTextField(
+                v_show=(
+                    "!row.filter || e.species.toLowerCase().includes(row.filter.toLowerCase())"
+                ),
+                **bound("e.value", "sel_rows", _DIRTY),
+                label=("e.species",),
+                suffix=("(row.units || {})[e.species] || ''",),
+                update_focused=(
+                    "if ($event) { focus_label = row.label + ': ' + e.species; "
+                    "focus_help = [(row.descriptions || {})[e.species], row.hint]"
+                    ".filter(Boolean).join('. ') }"
+                ),
+                placeholder="not set",
+                density="compact",
+                variant="outlined",
+                hide_details=True,
+                classes="mb-1",
+            )
+        html.Div(
+            "{{ sel_errors[row.key] }}",
+            v_if="sel_errors[row.key]",
+            classes="text-caption text-error mb-1",
+        )
 
 
 def _records_input() -> None:

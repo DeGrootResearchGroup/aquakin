@@ -6,7 +6,6 @@ composition and leave every other unit at its default.
 """
 
 import jax.numpy as jnp
-import pytest
 
 import aquakin
 from aquakin.plant.bsm import (
@@ -21,11 +20,6 @@ from aquakin.plant.bsm import (
 )
 
 _TANKS = ("tank1", "tank2", "tank3", "tank4", "tank5")
-
-
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
 
 
 def test_compositions_are_valid_asm1_species(asm1):

@@ -61,6 +61,8 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
 
 import diffrax
 import jax
@@ -183,6 +185,7 @@ def _discrete_adjoint_solve(
         ys_eval, idx = _extract(sol, y0_)
         if save_stages:
             # Per-step stage derivatives k_j = f(Y_j), shape (max_steps, s, n).
+            assert sol.interpolation is not None, "a stage-saving solve keeps its dense output"
             ks = sol.interpolation.infos["k"]
             return ys_eval, (sol.ts, sol.ys, y0_, params_, idx, ks)
         return ys_eval, (sol.ts, sol.ys, y0_, params_, idx)
@@ -289,7 +292,7 @@ def implicit_euler_adjoint_solve(
     t_eval: jnp.ndarray | None = None,
     *,
     rtol: float = _DEFAULT_RTOL,
-    atol: float = _DEFAULT_ATOL,
+    atol: float | jnp.ndarray = _DEFAULT_ATOL,
     dt0: float = _DEFAULT_DT0,
     max_steps: int = _DEFAULT_MAX_STEPS,
     time_dependent: bool = False,
@@ -322,7 +325,8 @@ def implicit_euler_adjoint_solve(
         exact. ``None`` (default) returns only the final state.
     rtol, atol : float
         Forward-solve tolerances (the adaptive controller meets these; the
-        adjoint is exact for whatever step sequence results).
+        adjoint is exact for whatever step sequence results). ``atol`` may
+        also be a per-state array.
     dt0 : float
         Initial step.
     max_steps : int
@@ -453,6 +457,130 @@ def _is_singly_diagonal_esdirk(diag):
     return bool(implicit.size and np.all(implicit > 0.0) and np.allclose(implicit, implicit[0]))
 
 
+def _use_low_memory(low_memory, diag_np):
+    """Whether to take the low-memory stage recompute: asked for, and the
+    tableau has the singly-diagonal ESDIRK shape it assumes (KV3/KV5). Any other
+    tableau falls back to the saved-stage path with a ``RuntimeWarning``, so
+    genericity over an exotic solver is never silently broken."""
+    use_low_memory = low_memory and _is_singly_diagonal_esdirk(diag_np)
+    if low_memory and not use_low_memory:
+        warnings.warn(
+            "low_memory=True needs a singly-diagonal ESDIRK tableau (explicit "
+            "first stage, constant implicit gamma); this solver is not one, so "
+            "the saved-stage path is used instead.",
+            RuntimeWarning,
+            stacklevel=3,
+        )
+    return use_low_memory
+
+
+@dataclass(frozen=True, eq=False)
+class _EsdirkStages:
+    """The per-step backward work of the ESDIRK discrete adjoint.
+
+    ``primal`` supplies the stage values and the ``df/dy`` stage Jacobians (it
+    may cache a state-invariant sub-computation); ``rhs`` always supplies the
+    ``df/dtheta`` vjp. ``A`` is the full lower-triangular Butcher matrix, ``b``
+    its weights and ``diag`` / ``diag_np`` its diagonal, for ``s`` stages of an
+    ``n``-state system.
+    """
+
+    rhs: Callable
+    primal: Callable
+    A: jnp.ndarray
+    b: jnp.ndarray
+    diag_np: np.ndarray
+    diag: jnp.ndarray
+    n: int
+    s: int
+    jacobian_builder: Callable | None
+    newton_iters: int
+
+    def build_jac(self, f, y):
+        """The df/dy stage Jacobian: dense ``jacfwd`` by default, or the caller's
+        sparsity-colored builder ``(f, y) -> J``. ``jacobian_builder is None`` is
+        a trace-time Python branch, so the dense path is bit-identical to the
+        historic code. ``J`` must equal the dense Jacobian (the colored builder
+        carries a superset sparsity pattern, guarded by the caller)."""
+        if self.jacobian_builder is None:
+            return jax.jacfwd(f)(y)
+        return self.jacobian_builder(f, y)
+
+    def sweep(self, Ys, params_, dt, lam):
+        """The transposed-stage discrete-adjoint recurrence, shared by both the
+        saved-stage and the low-memory recompute paths -- they differ ONLY in
+        how ``Ys`` (the stage values) is obtained. Sweeps the stages in reverse
+        applying the per-stage bounded transposed solve
+        (I - dt*gamma_i J_i^T)^{-1} and accumulating the parameter cotangent.
+        df/dy stage Jacobians from ``primal`` (cached sub-computation); the
+        df/dtheta vjp below from ``rhs`` (recomputes it -> exact dM/dtheta)."""
+        A, b, diag, n, s = self.A, self.b, self.diag, self.n, self.s
+        f = lambda y: self.primal(0.0, y, params_)
+        Js = jax.vmap(lambda Y: self.build_jac(f, Y))(Ys)
+        # Filled from the last stage back, each before it is read.
+        Ybar: list[Any] = [None] * s
+        pbar = jnp.zeros_like(params_)
+        for i in range(s - 1, -1, -1):
+            rhs_i = dt * b[i] * lam
+            for j in range(i + 1, s):
+                rhs_i = rhs_i + dt * A[j, i] * Ybar[j]
+            Ji = Js[i]
+            M = jnp.eye(n) - dt * diag[i] * Ji.T
+            Ybar_i = jnp.linalg.solve(M, Ji.T @ rhs_i)
+            Ybar[i] = Ybar_i
+            kappa = rhs_i + dt * diag[i] * Ybar_i
+            _, vjp = jax.vjp(lambda q: self.rhs(0.0, Ys[i], q), params_)
+            pbar = pbar + vjp(kappa)[0]
+        lam_n = lam + sum(Ybar)
+        return lam_n, pbar
+
+    def stages(self, y_n, params_, dt):
+        """Re-solve the ESDIRK stage values Y_i forward from the pre-step state.
+
+        Each stage solves Y_i = pred_i + dt*gamma_i f(Y_i) by Newton (the
+        explicit first stage, gamma_i=0, solves trivially). The stage operator
+        I - dt*gamma_i J is the same well-conditioned one the forward inverts,
+        so the fixed Newton scan converges to machine precision at the steps the
+        adaptive forward selects -- the reconstruction matches the saved-stage
+        path. Uses ``primal`` (the stage VALUES need only the correct f / df-dy).
+        """
+        A, diag, diag_np, n, s = self.A, self.diag, self.diag_np, self.n, self.s
+        f = lambda y: self.primal(0.0, y, params_)
+        ks, Ys = [], []
+        for i in range(s):
+            pred = y_n
+            for j in range(i):
+                pred = pred + dt * A[i, j] * ks[j]
+            Yi = pred
+            if diag_np[i] != 0.0:
+                gi = diag[i]
+
+                def newton(Y, _, pred=pred, gi=gi):
+                    G = Y - pred - dt * gi * f(Y)
+                    J = self.build_jac(f, Y)
+                    return Y - jnp.linalg.solve(jnp.eye(n) - dt * gi * J, G), None
+
+                Yi, _ = jax.lax.scan(newton, Yi, None, length=self.newton_iters)
+            Ys.append(Yi)
+            ks.append(f(Yi))
+        return jnp.stack(Ys)  # (s, n)
+
+    def recomputed_step(self, y_prev_k, y_k, params_, dt, lam):
+        """One step of the low-memory backward: recompute the stages from the
+        pre-step state, then sweep. The post-step state y_k is unused (the
+        stages carry the dependence)."""
+        return self.sweep(self.stages(y_prev_k, params_, dt), params_, dt, lam)
+
+    def saved_step(self, y_prev_k, y_k, params_, dt, lam, ks):
+        """One step of the saved-stage backward: reconstruct the stages from the
+        saved dt-scaled stage increments ks (diffrax dense output) as
+        Y_i = y_n + sum_j A[i,j]*k_j, with A the full lower-triangular Butcher
+        matrix (dt already folded into k) -- exact, no Newton recompute. The
+        post-step state y_k is unused."""
+        Ys = y_prev_k[None, :] + (self.A @ ks)  # (s, n)
+        return self.sweep(Ys, params_, dt, lam)
+
+
 def esdirk_adjoint_solve(
     rhs: Callable,
     y0: jnp.ndarray,
@@ -463,7 +591,7 @@ def esdirk_adjoint_solve(
     solver: diffrax.AbstractSolver | None = None,
     order: int = 5,
     rtol: float = _DEFAULT_RTOL,
-    atol: float = _DEFAULT_ATOL,
+    atol: float | jnp.ndarray = _DEFAULT_ATOL,
     dt0: float = _DEFAULT_DT0,
     max_steps: int = _DEFAULT_MAX_STEPS,
     time_dependent: bool = False,
@@ -607,105 +735,11 @@ def esdirk_adjoint_solve(
     )
     A, b, diag_np, s = _esdirk_tableau(solver)
     diag = jnp.asarray(diag_np)
-    n = y0.shape[0]
-
-    # The df/dy stage Jacobian builder: dense ``jacfwd`` by default, or the
-    # caller's sparsity-colored builder ``(f, y) -> J``. ``jacobian_builder is
-    # None`` is a trace-time Python branch, so the dense path is bit-identical to
-    # the historic code. ``J`` must equal the dense Jacobian (the colored builder
-    # carries a superset sparsity pattern, guarded by the caller).
-    def _build_jac(f, y):
-        if jacobian_builder is None:
-            return jax.jacfwd(f)(y)
-        return jacobian_builder(f, y)
-
-    def _stage_adjoint_sweep(Ys, params_, dt, lam):
-        # The transposed-stage discrete-adjoint recurrence, shared by both the
-        # saved-stage and the low-memory recompute paths -- they differ ONLY in
-        # how ``Ys`` (the stage values) is obtained. Sweeps the stages in reverse
-        # applying the per-stage bounded transposed solve
-        # (I - dt*gamma_i J_i^T)^{-1} and accumulating the parameter cotangent.
-        # df/dy stage Jacobians from ``primal`` (cached sub-computation); the
-        # df/dtheta vjp below from ``rhs`` (recomputes it -> exact dM/dtheta).
-        f = lambda y: primal(0.0, y, params_)
-        Js = jax.vmap(lambda Y: _build_jac(f, Y))(Ys)
-        Ybar = [None] * s
-        pbar = jnp.zeros_like(params_)
-        for i in range(s - 1, -1, -1):
-            rhs_i = dt * b[i] * lam
-            for j in range(i + 1, s):
-                rhs_i = rhs_i + dt * A[j, i] * Ybar[j]
-            Ji = Js[i]
-            M = jnp.eye(n) - dt * diag[i] * Ji.T
-            Ybar_i = jnp.linalg.solve(M, Ji.T @ rhs_i)
-            Ybar[i] = Ybar_i
-            kappa = rhs_i + dt * diag[i] * Ybar_i
-            _, vjp = jax.vjp(lambda q: rhs(0.0, Ys[i], q), params_)
-            pbar = pbar + vjp(kappa)[0]
-        lam_n = lam + sum(Ybar)
-        return lam_n, pbar
-
-    # The low-memory option recomputes the stage values in the backward pass, so
-    # the forward need NOT store the dense-output stage increments (the
-    # ``(max_steps, s, n)`` ``k`` buffer, ~``s``x the trajectory). It is guarded
-    # to the singly-diagonal ESDIRK shape the recompute assumes (KV3/KV5); any
-    # other tableau falls back to the saved-stage path, so genericity over an
-    # exotic solver is never silently broken.
-    use_low_memory = low_memory and _is_singly_diagonal_esdirk(diag_np)
-    if low_memory and not use_low_memory:
-        warnings.warn(
-            "low_memory=True needs a singly-diagonal ESDIRK tableau (explicit "
-            "first stage, constant implicit gamma); this solver is not one, so "
-            "the saved-stage path is used instead.",
-            RuntimeWarning,
-            stacklevel=2,
-        )
-
-    if use_low_memory:
-
-        def _stages(y_n, params_, dt):
-            # Re-solve the ESDIRK stage values Y_i forward from the pre-step
-            # state: each stage solves Y_i = pred_i + dt*gamma_i f(Y_i) by Newton
-            # (the explicit first stage, gamma_i=0, solves trivially). The stage
-            # operator I - dt*gamma_i J is the same well-conditioned one the
-            # forward inverts, so the fixed Newton scan converges to machine
-            # precision at the steps the adaptive forward selects -- the
-            # reconstruction matches the saved-stage path. Uses ``primal`` (the
-            # stage VALUES need only the correct f / df-dy).
-            f = lambda y: primal(0.0, y, params_)
-            ks, Ys = [], []
-            for i in range(s):
-                pred = y_n
-                for j in range(i):
-                    pred = pred + dt * A[i, j] * ks[j]
-                Yi = pred
-                if diag_np[i] != 0.0:
-                    gi = diag[i]
-
-                    def newton(Y, _, pred=pred, gi=gi):
-                        G = Y - pred - dt * gi * f(Y)
-                        J = _build_jac(f, Y)
-                        return Y - jnp.linalg.solve(jnp.eye(n) - dt * gi * J, G), None
-
-                    Yi, _ = jax.lax.scan(newton, Yi, None, length=newton_iters)
-                Ys.append(Yi)
-                ks.append(f(Yi))
-            return jnp.stack(Ys)  # (s, n)
-
-        def step_adjoint(y_prev_k, y_k, params_, dt, lam):
-            # Recompute the stages from the pre-step state, then sweep. The
-            # post-step state y_k is unused (the stages carry the dependence).
-            Ys = _stages(y_prev_k, params_, dt)
-            return _stage_adjoint_sweep(Ys, params_, dt, lam)
-    else:
-
-        def step_adjoint(y_prev_k, y_k, params_, dt, lam, ks):
-            # Reconstruct the stages from the saved dt-scaled stage increments ks
-            # (diffrax dense output): Y_i = y_n + sum_j A[i,j]*k_j with A the full
-            # lower-triangular Butcher matrix (dt already folded into k) -- exact,
-            # no Newton recompute. The post-step state y_k is unused.
-            Ys = y_prev_k[None, :] + (A @ ks)  # (s, n)
-            return _stage_adjoint_sweep(Ys, params_, dt, lam)
+    stages = _EsdirkStages(
+        rhs, primal, A, b, diag_np, diag, y0.shape[0], s, jacobian_builder, newton_iters
+    )
+    use_low_memory = _use_low_memory(low_memory, diag_np)
+    step_adjoint = stages.recomputed_step if use_low_memory else stages.saved_step
 
     out = _discrete_adjoint_solve(
         primal,

@@ -47,6 +47,7 @@ from aquakin.integrate._common import native_time_factor
 from aquakin.plant._constants import CH4_G_PER_MOL, PA_PER_BAR
 from aquakin.plant.aeration_system import blower_airflow_total, blower_energy
 from aquakin.plant.balance import oxygen_transfer_history, unit_terms
+from aquakin.plant.dosing import dose_flow_series
 from aquakin.plant.errors import NoDigesterError
 from aquakin.plant.metrics import (
     _EQI_WEIGHTS,
@@ -66,7 +67,7 @@ from aquakin.plant.metrics import (
     pumping_energy_bsm2,
     time_average,
 )
-from aquakin.plant.units import BiogasHeadspaceUnit
+from aquakin.plant.units import BiogasHeadspaceUnit, ReagentDosingUnit
 
 # Default BSM1 port names (as wired by build_bsm1).
 _BSM1_EFFLUENT_PORT = "clarifier.overflow"
@@ -76,6 +77,7 @@ _BSM1_WASTE_PORT = "underflow_split.waste"
 
 # Default BSM2 port names (as wired by build_bsm2).
 _EFFLUENT_PORT = "settler.overflow"
+_CARBON_UNIT = "external_carbon"
 _DISPOSAL_PORT = "dewatering.underflow"
 _INTERNAL_RECYCLE_PORT = "tank5_split.internal_recycle"
 _RAS_PORT = "underflow_split.ras"
@@ -292,16 +294,25 @@ def _kla_history(plant, solution, params, tanks, *, process_water=False) -> jnp.
     read on the oxygen species its own ``Aeration`` names (so a model calling
     oxygen ``SO2`` works as well as ASM1's ``SO``): 0 for an anoxic tank, the
     control signal times the tank's gain under DO control (via
-    :meth:`Plant.signals_at`), otherwise the fixed ``kLa``. That is the
+    :meth:`Plant.signals_at`), otherwise the open-loop ``kLa``, read from the
+    tank's ``kla`` parameter in ``params`` (the spec's ``kla`` when ``params``
+    is ``None``). That is the
     clean-water kLa, the one the blowers deliver, on which the blower / air-flow
     formulas and the mixing threshold are defined; ``process_water=True``
     multiplies it by the tank's ``alpha`` (no temperature factor).
     """
     n_t = solution.t.shape[0]
     units = [plant.units[n] for n in tanks]
+    params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
+    unit_params = [plant._params_for_unit(n, params_full) for n in tanks]
     if not any(unit.required_signals for unit in units):
         # Every tank's kLa is fixed: one constant row, tiled over time.
-        row = jnp.asarray([float(unit.oxygen_kla(process_water=process_water)) for unit in units])
+        row = jnp.stack(
+            [
+                jnp.asarray(unit.oxygen_kla(process_water=process_water, params=p), dtype=float)
+                for unit, p in zip(units, unit_params, strict=True)
+            ]
+        )
         return jnp.broadcast_to(row, (n_t, len(tanks)))
 
     # Closed-loop DO control: the manipulated kLa comes from the control signal,
@@ -311,8 +322,10 @@ def _kla_history(plant, solution, params, tanks, *, process_water=False) -> jnp.
         sig = plant.signals_at(t_i, state_row, params)
         return jnp.stack(
             [
-                jnp.asarray(unit.oxygen_kla(sig, process_water=process_water), dtype=float)
-                for unit in units
+                jnp.asarray(
+                    unit.oxygen_kla(sig, process_water=process_water, params=p), dtype=float
+                )
+                for unit, p in zip(units, unit_params, strict=True)
             ]
         )
 
@@ -321,7 +334,7 @@ def _kla_history(plant, solution, params, tanks, *, process_water=False) -> jnp.
 
 def _delivered_oxygen_kla_term(unit, t, state, inputs, signals, params):
     """A tank's delivered oxygen kLa, for :func:`~aquakin.plant.balance.unit_terms`."""
-    return unit.delivered_oxygen_kla(inputs, signals)
+    return unit.delivered_oxygen_kla(inputs, signals, params)
 
 
 def _delivered_kla_history(plant, solution, params, tanks) -> jnp.ndarray:
@@ -445,12 +458,12 @@ def digester_gas(plant, solution, params=None) -> DigesterGas:
     plant's time unit. Reached as ``plant.digester_gas(solution)``.
     """
     name = _digester_unit_name(plant)
-    if isinstance(plant.units[name], BiogasHeadspaceUnit):
-        return _headspace_digester_gas(plant, solution, name)
-    adm1 = plant.units[name].model
     params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
     plant._build_parameter_layout()
     p = plant._params_for_unit(name, params_full)
+    if isinstance(plant.units[name], BiogasHeadspaceUnit):
+        return _headspace_digester_gas(plant, solution, name, p)
+    adm1 = plant.units[name].model
 
     def pv(pname):
         return float(p[adm1.parameters.index(pname)])
@@ -478,12 +491,13 @@ def digester_gas(plant, solution, params=None) -> DigesterGas:
     )
 
 
-def _headspace_digester_gas(plant, solution, name) -> DigesterGas:
+def _headspace_digester_gas(plant, solution, name, unit_params) -> DigesterGas:
     """:func:`digester_gas` of a :class:`~aquakin.plant.units.BiogasHeadspaceUnit`,
     in the BSM2 convention: the flow normalized to the vent pressure, partial
-    pressures in bar, and the CH₄ mass flow, all per day."""
+    pressures in bar, and the CH₄ mass flow, all per day. ``unit_params`` is the
+    unit's slice of the run's parameter vector."""
     unit = plant.units[name]
-    gas = jax.vmap(unit.biogas)(jnp.asarray(solution.unit_state(name)))
+    gas = jax.vmap(lambda s: unit.biogas(s, unit_params))(jnp.asarray(solution.unit_state(name)))
     zero = jnp.zeros_like(gas.pressure)
 
     def bar(g):
@@ -564,21 +578,12 @@ def _external_carbon_load(plant, solution, t, params_full, model) -> float:
     ``external_carbon`` dosing unit. Fixed dose -> constant flow over the window;
     feedback dose -> the (gain-scaled) controller signal reconstructed per saved
     state from the control bus."""
-    carbon_unit = plant.units.get("external_carbon")
-    if carbon_unit is None or not hasattr(carbon_unit, "reagent"):
+    carbon_unit = plant.units.get(_CARBON_UNIT)
+    if not isinstance(carbon_unit, ReagentDosingUnit):
         return 0.0
     ss_idx = model.species_index["SS"]
     conc = float(carbon_unit.reagent.composition[ss_idx])
-    if carbon_unit.flow is not None:
-        Q_carbon = jnp.full_like(jnp.asarray(t, dtype=float), float(carbon_unit.flow))
-    else:
-        sig = carbon_unit.required_signals[0]
-        Q_carbon = jnp.stack(
-            [
-                plant.signals_at(ti, solution.state[i], params_full)[sig] * carbon_unit.gain
-                for i, ti in enumerate(solution.t_native)
-            ]
-        )
+    Q_carbon = dose_flow_series(plant, _CARBON_UNIT, t, solution, params_full)
     return carbon_mass(t, Q_carbon, conc)
 
 
@@ -837,7 +842,10 @@ class BSM1Evaluation:
         ae_label = (
             "Aeration energy  AE (blower)" if self.air_flow is not None else "Aeration energy  AE"
         )
-        terms = [(ae_label, self.aeration_energy, "kWh/d", self.aeration_energy)]
+        # (label, value, units, signed contribution to the index; None if it adds none)
+        terms: list[tuple[str, float, str, float | None]] = [
+            (ae_label, self.aeration_energy, "kWh/d", self.aeration_energy)
+        ]
         if self.air_flow is not None:
             terms.append(("  air flow", self.air_flow, "m3/d", None))
         terms += [

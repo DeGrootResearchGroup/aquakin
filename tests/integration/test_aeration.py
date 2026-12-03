@@ -11,16 +11,11 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import aquakin
 from aquakin.plant import Aeration
 from aquakin.plant.cstr import CSTRUnit, oxygen_saturation
 from aquakin.plant.plant import Plant
 from aquakin.plant.streams import Stream
-
-
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
+from tests.finite_difference import central_fd
 
 
 def _tank(asm1, name, aeration, **kw):
@@ -319,8 +314,9 @@ def test_build_bsm2_do_temperature_correction_flag():
 
 
 def test_temperature_corrected_aeration_is_ad_clean(asm1):
-    """jax.grad flows through the corrected aeration term w.r.t. the inlet
-    temperature without error or NaN (it stays in the monolithic plant solve)."""
+    """jax.grad through the corrected aeration term w.r.t. the inlet
+    temperature matches a central finite difference (it stays in the
+    monolithic plant solve)."""
     so = asm1.species_index["SO"]
     C = asm1.default_concentrations()
     p = asm1.default_parameters()
@@ -333,3 +329,8 @@ def test_temperature_corrected_aeration_is_ad_clean(asm1):
 
     g = jax.grad(so_rhs)(jnp.asarray(300.0))
     assert np.isfinite(float(g))
+    # One smooth right-hand-side evaluation, no solve. The saturation term is
+    # curved enough in T that the default step (0.03 K) leaves 1.3e-6 of
+    # truncation; at 0.003 K it is ~1e-8 (the difference converges as h**2).
+    fd = central_fd(lambda T: so_rhs(T[0]), jnp.asarray([300.0]), 0, rel_step=1e-5)
+    assert float(g) == pytest.approx(fd, rel=1e-6)

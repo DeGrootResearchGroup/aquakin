@@ -55,6 +55,7 @@ __all__ = [
     "ClosureParser",
     "TimeExpressionError",
     "compile_time_expression",
+    "constant",
     "is_time_expression",
 ]
 
@@ -102,6 +103,21 @@ FUNCTIONS: dict[str, tuple[Callable, tuple[int, ...]]] = {
 
 #: The named constants an expression may use.
 CONSTANTS: dict[str, float] = {"pi": math.pi, "e": math.e}
+
+
+def constant(value: float | int | str) -> Callable:
+    """A leaf that ignores its argument and returns ``value`` as a float array.
+
+    ``value`` is converted here, once, for every language: a number token's
+    text, a named constant, or a number a caller supplied.
+
+    An array, not a Python float: a sub-expression of constants alone (``1 / 0``)
+    must run as JAX arithmetic, giving ``inf`` as it would with a variable in it,
+    rather than as Python arithmetic, which raises ``ZeroDivisionError`` for a
+    division by zero and returns a complex number for ``(-1) ** 0.5``.
+    """
+    v = jnp.asarray(float(value))
+    return lambda x: v
 
 
 class ClosureParser(PrecedenceParser):
@@ -158,7 +174,7 @@ class ClosureParser(PrecedenceParser):
         token = self.peek()
         if token.kind == "NUMBER":
             self.advance()
-            return lambda x, v=float(token.value): v
+            return constant(token.value)
         if token.kind == "LPAREN":
             self.advance()
             fn = self.expression()
@@ -169,7 +185,7 @@ class ClosureParser(PrecedenceParser):
             if self.peek().kind == "LPAREN":
                 return self._call(token)
             if token.value in CONSTANTS:
-                return lambda x, v=CONSTANTS[token.value]: v
+                return constant(CONSTANTS[token.value])
             return self.variable(token)
         if token.kind == "LBRACK":
             return self.bracket(token)
@@ -218,7 +234,7 @@ class _Parser(ClosureParser):
     def variable(self, token: Token) -> Callable:
         name = token.value
         if name == "t":
-            return lambda t: t
+            return lambda t: jnp.asarray(t, dtype=float)
         known = ["t", *CONSTANTS, *FUNCTIONS]
         raise TimeExpressionError(
             f"'{name}' at position {token.pos} is not a value an expression of time can "

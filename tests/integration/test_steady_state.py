@@ -14,8 +14,15 @@ import pytest
 import aquakin
 from aquakin.plant.steady import ptc_forward, solve_steady_state
 from tests.conftest import FIXTURES
+from tests.helpers import reject_colored_pattern
 
 # --- solver core, no plant (fast) --------------------------------------------
+
+@pytest.fixture(scope="module")
+def substrate_inhibition():
+    """The substrate-inhibited uptake model of the fold tests, once per module."""
+    return aquakin.load_model_from_file(FIXTURES / "substrate_inhibition.yaml")
+
 
 def test_ptc_converges_to_linear_root():
     # dy/dt = -k*y + b has the steady state y* = b/k. PTC must find it from a
@@ -57,6 +64,63 @@ def test_ptc_ift_gradient_matches_analytic():
     # full Jacobian dy*/dp = diag(1/k)
     J = jax.jacrev(lambda pp: solve_steady_state(rhs, pp, y0, tol=1e-11).state)(p)
     np.testing.assert_allclose(np.asarray(J), np.diag(np.asarray(1.0 / k)), atol=1e-6)
+
+
+def test_ptc_ift_second_derivatives_match_analytic():
+    # dy/dt = p - k*y^2 has y* = sqrt(p/k), whose second derivatives depend on
+    # the state, so they test that the IFT rule differentiates through y*
+    # itself and not only through the explicit parameter dependence (a linear
+    # root, as above, has zero second derivatives and cannot tell). Checked in
+    # both nestings: forward-over-reverse (jax.hessian) and reverse-over-reverse.
+    def rhs(y, theta):
+        p, k = theta
+        return p - k * y**2
+
+    def y_star(theta):
+        return solve_steady_state(rhs, theta, jnp.ones(1), tol=1e-12).state[0]
+
+    p, k = 2.0, 0.5
+    theta = jnp.array([p, k])
+    y = np.sqrt(p / k)
+    exact = np.array([
+        [-y / (4 * p**2), -y / (4 * p * k)],
+        [-y / (4 * p * k), 3 * y / (4 * k**2)],
+    ])
+    np.testing.assert_allclose(np.asarray(jax.hessian(y_star)(theta)), exact, rtol=1e-8)
+    np.testing.assert_allclose(
+        np.asarray(jax.jacrev(jax.grad(y_star))(theta)), exact, rtol=1e-8
+    )
+
+
+def test_plant_steady_state_second_derivatives_match_closed_form(make_cstr_plant):
+    # The one-tank plant fed A = 1 at dilution d = Q/V has the steady state
+    # A = d / (d + k). Its second derivatives in the rate constant k (a kinetic
+    # parameter) and in the feed flow Q (a design input) need the state's own
+    # dependence on the parameter, which a gradient of the gradient through
+    # Plant.steady_state must carry. The root is converged well below the
+    # 1e-6 tolerance, since a second derivative amplifies its error.
+    plant = make_cstr_plant()
+    base = plant.default_parameters()
+    ik = plant.parameter_index("simple_decay.A_to_B.k")
+    k = float(base[ik])
+    V = 100.0
+
+    def a_of_k(kk):
+        return plant.steady_state(base.at[ik].set(kk), tol=1e-13).state[0]
+
+    def a_of_q(q):
+        design = {"influent": {"feed": {"Q": q, "C": jnp.asarray([1.0, 0.0])}}}
+        return plant.steady_state(design=design, tol=1e-13).state[0]
+
+    d = 10.0 / V
+    assert float(jax.grad(jax.grad(a_of_k))(k)) == pytest.approx(
+        2 * d / (d + k) ** 3, rel=1e-6
+    )
+    # A(Q) = Q / (Q + k V), so d2A/dQ2 = -2 k V / (Q + k V)^3.
+    q = 10.0
+    assert float(jax.grad(jax.grad(a_of_q))(q)) == pytest.approx(
+        -2 * k * V / (q + k * V) ** 3, rel=1e-6
+    )
 
 
 def test_ptc_reports_non_convergence():
@@ -526,6 +590,63 @@ def test_steady_state_design_forward_fallback_rejects_bad_criterion(make_cstr_pl
                            fallback_kwargs={"criterion": "bogus"})
 
 
+def _step_feed_cstr(simple_model):
+    """The conftest single CSTR, but fed A = 1 g/m3 until t = 5 s and A = 5 from
+    t = 10 s on: the steady state at ``influent_time=2`` is A = B = 0.5, and the
+    one under the later feed A = B = 2.5."""
+    from aquakin.plant import CSTRUnit, Plant
+    from aquakin.plant.influent import InfluentSeries
+
+    plant = Plant("step_feed_cstr", time_unit="s")
+    plant.add_unit(CSTRUnit(name="tank", model=simple_model, volume=100.0,
+                            input_port_names=["inlet"], conditions={"T": 293.15}))
+    feed = InfluentSeries(
+        t=jnp.asarray([0.0, 5.0, 10.0, 1e6]),
+        Q=jnp.full((4,), 10.0),
+        C=jnp.asarray([[1.0, 0.0], [1.0, 0.0], [5.0, 0.0], [5.0, 0.0]]),
+        model=simple_model,
+    )
+    plant.add_influent("feed", feed, to="tank.inlet")
+    return plant
+
+
+def test_steady_state_forward_fallback_freezes_influent_at_influent_time(simple_model):
+    # PTC seeks the root with the influent read at ``influent_time``; the
+    # forward fallback must integrate that same frozen feed. Integrating the
+    # recorded, time-varying influent from t = 0 instead settled under the
+    # later feed (A = B = 2.5) and reported it converged.
+    plant = _step_feed_cstr(simple_model)
+    tol = 1e-10
+    root = plant.steady_state(influent_time=2.0, tol=tol, max_iter=200, fallback=False)
+    assert root.method == "ptc" and bool(root.converged)
+    np.testing.assert_allclose(np.asarray(root.state), [0.5, 0.5], rtol=1e-8)
+    fb = plant.steady_state(influent_time=2.0, tol=tol, max_iter=1, arclength=False)
+    assert fb.method == "ptc->forward"
+    assert bool(fb.converged) and fb.residual <= tol
+    # A scaled residual of at most tol puts each state within about
+    # tol / k = 1e-9 of the root, relative to its size.
+    np.testing.assert_allclose(np.asarray(fb.state), np.asarray(root.state), rtol=1e-8)
+
+
+@pytest.mark.parametrize("use_design", [False, True], ids=["plain", "design"])
+def test_steady_state_forward_fallback_matches_tight_ptc_root(use_design, make_cstr_plant):
+    # With and without design overrides the forward rung lands on the root a
+    # tightly converged PTC finds for the same feed, within the caller's tol.
+    plant, design = _design_cstr(make_cstr_plant)
+    d = design if use_design else None
+    tol = 1e-9
+    root = plant.steady_state(design=d, tol=1e-13, max_iter=400, fallback=False)
+    assert root.method == "ptc" and bool(root.converged)
+    fb = plant.steady_state(design=d, tol=tol, max_iter=1, arclength=False)
+    assert fb.method == "ptc->forward" and bool(fb.converged)
+    # The slowest decay rate is the washout Q/V = 0.1 /s, so a scaled residual of
+    # at most tol bounds each state's relative distance from the root by tol / 0.1.
+    rel = np.abs(np.asarray(fb.state) - np.asarray(root.state)) / np.abs(np.asarray(root.state))
+    assert rel.max() <= 10 * tol
+    np.testing.assert_allclose(np.asarray(root.state), [2.5, 2.5] if use_design else [0.5, 0.5],
+                               rtol=1e-10)
+
+
 @pytest.mark.parametrize("arclength, named", [
     (True, "continuation_from and arclength"),
     (False, "continuation_from fallback"),
@@ -767,43 +888,82 @@ def test_steady_state_solve_is_cached(make_cstr_plant):
     assert len(plant._steady_jit_cache) == 1
 
 
-def test_colored_steady_state_on_a_recycle_loop_matches_closed_form():
+def _recycle_loop_plant(net):
+    """A mixer -> CSTR -> 50/50 splitter loop on the A -> B model (V = 100),
+    fed Q = 10 of A = 1; the splitter's other half recycles to the mixer."""
+    from aquakin.plant import CSTRUnit, MixerUnit, Plant, RatioSplitter
+    from aquakin.plant.influent import InfluentSeries
+
+    plant = Plant("loop", time_unit="s")
+    plant.add_unit(MixerUnit(name="mix", input_port_names=["fresh", "recycle"], model=net))
+    plant.add_unit(CSTRUnit(name="tank", model=net, volume=100.0,
+                            input_port_names=["inlet"], conditions={"T": 293.15}))
+    plant.add_unit(RatioSplitter(name="split", model=net,
+                                 output_port_ratios={"out_product": 0.5,
+                                                     "out_recycle": 0.5}))
+    plant.add_influent("feed", InfluentSeries(
+        t=jnp.asarray([0.0, 100.0]), Q=jnp.asarray([10.0, 10.0]),
+        C=jnp.asarray([[1.0, 0.0], [1.0, 0.0]]), model=net), to="mix.fresh")
+    plant.connect("mix", "tank")
+    plant.connect("tank", "split")
+    plant.connect("split.out_recycle", "mix.recycle")
+    return plant
+
+
+def test_colored_steady_state_on_a_recycle_loop_matches_closed_form(simple_model):
     # A mixer -> CSTR -> 50/50 splitter loop (simple A -> B model, V = 100,
     # fresh feed Q = 10 of A = 1). The recycle only raises the flow through the
     # tank; the overall balance gives A = Q / (Q + k V) = 0.5, B = 0.5. The
     # colored PTC needs the cached recycle map, which this loop has.
-    from aquakin.plant import CSTRUnit, MixerUnit, Plant, RatioSplitter
-    from aquakin.plant.influent import InfluentSeries
-
-    net = aquakin.load_model_from_file(FIXTURES / "simple_model.yaml")
-
-    def loop():
-        plant = Plant("loop", time_unit="s")
-        plant.add_unit(MixerUnit(name="mix", input_port_names=["fresh", "recycle"], model=net))
-        plant.add_unit(CSTRUnit(name="tank", model=net, volume=100.0,
-                                input_port_names=["inlet"], conditions={"T": 293.15}))
-        plant.add_unit(RatioSplitter(name="split", model=net,
-                                     output_port_ratios={"out_product": 0.5,
-                                                         "out_recycle": 0.5}))
-        plant.add_influent("feed", InfluentSeries(
-            t=jnp.asarray([0.0, 100.0]), Q=jnp.asarray([10.0, 10.0]),
-            C=jnp.asarray([[1.0, 0.0], [1.0, 0.0]]), model=net), to="mix.fresh")
-        plant.connect("mix", "tank")
-        plant.connect("tank", "split")
-        plant.connect("split.out_recycle", "mix.recycle")
-        return plant
-
-    plant = loop()
+    plant = _recycle_loop_plant(simple_model)
     colored = plant.steady_state(tol=1e-10, colored_jacobian=True)
     assert plant._recycle._recycle_map_constant is True  # the colored path ran
     assert bool(colored.converged)
     np.testing.assert_allclose(np.asarray(colored.state), [0.5, 0.5], rtol=1e-8)
-    dense = loop().steady_state(tol=1e-10)
+    dense = _recycle_loop_plant(simple_model).steady_state(tol=1e-10)
     np.testing.assert_allclose(np.asarray(colored.state), np.asarray(dense.state),
                                rtol=1e-10)
 
 
-def _fold_cstr_plant():
+def test_colored_steady_state_gradient_is_the_dense_gradient(simple_model):
+    # The coloured PTC is built from concrete arrays; under jax.grad the solve is
+    # traced, so on the recycle loop colored_jacobian=True builds nothing and
+    # takes the dense path and its implicit-function-theorem tangent. The
+    # overall balance A = Q / (Q + k V) gives dA/dk = -Q V / (Q + k V)^2.
+    plant = _recycle_loop_plant(simple_model)
+    params = plant.default_parameters()
+    k = float(params[0])
+
+    def steady_A(p, colored):
+        return plant.steady_state(p, tol=1e-10, colored_jacobian=colored).state[0]
+
+    g_colored = jax.grad(steady_A)(params, True)
+    assert plant._colored._steady_builder is None
+    assert plant._recycle._recycle_map_constant is None  # no concrete probe ran
+    assert float(g_colored[0]) == pytest.approx(-1000.0 / (10.0 + 100.0 * k) ** 2, rel=1e-8)
+    assert float(g_colored[0]) == float(jax.grad(steady_A)(params, False)[0])
+
+
+def test_colored_steady_state_rejected_by_its_guard_is_the_dense_solve(simple_model, monkeypatch):
+    # With the sparsity pattern cut to the diagonal, the coloured Jacobian misses
+    # the tank's A -> B coupling, the guard against the dense Jacobian rejects
+    # it, and colored_jacobian=True solves exactly as the dense PTC does: through
+    # the plant's cached compiled solve.
+    dense = _recycle_loop_plant(simple_model).steady_state(tol=1e-10)
+
+    reject_colored_pattern(monkeypatch)
+    plant = _recycle_loop_plant(simple_model)
+    with pytest.warns(RuntimeWarning, match="falling back to dense"):
+        colored = plant.steady_state(tol=1e-10, colored_jacobian=True)
+    builder, _n, ok = plant._colored._steady_builder
+    assert ok is False and builder is None
+    assert bool(dense.converged) and bool(colored.converged)
+    np.testing.assert_array_equal(np.asarray(colored.state), np.asarray(dense.state))
+    assert colored.iterations == dense.iterations
+    assert len(plant._steady_jit_cache) == 1
+
+
+def _fold_cstr_plant(net):
     """A CSTR (Q/V = 0.1, feed A = 10) with substrate-inhibited uptake
     k[A]/(1 + [A]^2). Steady states solve 0.1 (10 - A) = k A / (1 + A^2), so
     k(A) = 0.1 (10 - A)(1 + A^2) / A along the branch; its high-A arm ends in a
@@ -811,7 +971,6 @@ def _fold_cstr_plant():
     from aquakin.plant import CSTRUnit, Plant
     from aquakin.plant.influent import InfluentSeries
 
-    net = aquakin.load_model_from_file(FIXTURES / "substrate_inhibition.yaml")
     plant = Plant("fold", time_unit="s")
     plant.add_unit(CSTRUnit(name="tank", model=net, volume=100.0,
                             input_port_names=["inlet"], conditions={"T": 293.15}))
@@ -822,13 +981,13 @@ def _fold_cstr_plant():
     return plant
 
 
-def test_plant_steady_state_arclength_rung_reports_past_fold():
+def test_plant_steady_state_arclength_rung_reports_past_fold(substrate_inhibition):
     # From the high branch at k = 2 (A = 7.3166, the root above the fold) toward
     # k = 3, past the fold: the operating branch does not reach the target, so the
     # ladder reports it as not existing and returns the last point before the nose.
     from scipy.optimize import brentq
 
-    plant = _fold_cstr_plant()
+    plant = _fold_cstr_plant(substrate_inhibition)
     p_known = plant.default_parameters()
     assert float(p_known[0]) == 2.0
     a_known = brentq(lambda a: 0.1 * (10.0 - a) - 2.0 * a / (1.0 + a * a), 4.79, 10.0)
@@ -1259,3 +1418,28 @@ def test_bsm2_digester_forward_scaled_residual_matches_ptc():
 
     norm = plant.run_to_steady_state(y0=y0, scale_floor=floor)
     assert norm.converged and norm.residual > 1e3 * tol  # the gap the option closes
+
+
+def test_steady_state_default_floor_is_per_unit(simple_model):
+    """The default steady-state scale floor is each state's warm-start
+    magnitude, floored at a millionth of the largest warm-start value of its
+    own unit, so a state that starts at zero is scaled in its unit's units:
+    here a tank at 1000 floors its empty species at 1e-3 and a tank at 2 at
+    2e-6, where a fixed absolute floor would give both 1e-6. An explicit
+    ``scale_floor`` is returned as given."""
+    from aquakin.plant import CSTRUnit, Plant
+
+    plant = Plant("two_tanks", time_unit="s")
+    for name in ("big", "small"):
+        plant.add_unit(
+            CSTRUnit(name=name, model=simple_model, volume=100.0, input_port_names=["inlet"],
+                     conditions={"T": 293.15})
+        )  # fmt: skip
+    plant.connect("big.out", "small.inlet")
+    y0 = plant.initial_state(
+        overrides={"big": jnp.asarray([1000.0, 0.0]), "small": jnp.asarray([2.0, 0.0])}
+    )
+    floor = plant.states_by_unit(plant._steady_scale_floor(y0, None))
+    np.testing.assert_allclose(floor["big"], [1000.0, 1e-3], rtol=1e-12)
+    np.testing.assert_allclose(floor["small"], [2.0, 2e-6], rtol=1e-12)
+    assert plant._steady_scale_floor(y0, 0.5) == 0.5

@@ -232,6 +232,8 @@ def test_simulate_saves_sets_up_runs_and_shows_the_plant(tmp_path, in_process_ru
         assert [c["channel"] for c in ed.state.results_charts] == ["Q", "SI", "SS", "XI"]
         ed.show_charts(["SNH"])
         assert "<polyline" in ed.state.results_charts[0]["svg"]
+        ed.show_charts([])  # every channel unticked: nothing read, nothing drawn
+        assert ed.state.results_charts == [] and ed.state.results_channels == []
     finally:
         ed.stop_runs()
         ed.worker.stop()
@@ -330,9 +332,15 @@ def test_simulate_results_and_the_dialog_say_what_went_wrong(tmp_path, in_proces
         worker.fail = {"plant_choices"}  # the plant does not build: the drawn ports
         ed.new_study()
         assert ed.state.study_dialog_open and "tank.out" in ed.state.study_choices["streams"]
+        assert ed.state.study_choices["units"] == ["tank"]  # the drawn units
         worker.fail, worker.crash = set(), {"plant_choices"}
         ed.new_study()
-        assert ed.state.study_choices == {"streams": [], "parameters": [], "channels": {}}
+        assert ed.state.study_choices == {
+            "streams": [],
+            "parameters": [],
+            "channels": {},
+            "units": [],
+        }
         ed.edit_study("nope")
         worker.fail = {"read_study"}
         ed.edit_study("short")
@@ -616,6 +624,13 @@ def test_unsaved_edits_are_saved_or_kept_before_open_and_run(tmp_path, in_proces
         ed.state.studies = [{**st, "state": "stale"} for st in ed.state.studies]
         ed.show_results("short")
         assert ed.state.results_note == ""
+        working = ed.worker
+        ed.worker = _Failing()  # the series cannot be read: said, not drawn
+        ed.worker.fail = {"read_results"}
+        ed.show_charts(["SNH"])
+        assert "could not read the series of tank: read_results failed" in ed.state.message
+        ed.worker.stop()
+        ed.worker = working
         ed.state.spec_path = "  "
         ed.request_open()
         assert ed.state.message == "type the path of a flowsheet file to open"
@@ -730,9 +745,11 @@ def test_an_influent_pattern_is_typed_into_the_form_and_saved_as_text(tmp_path):
         assert rows["Q"]["value"] == "2000"
 
         edited = _rows_with(ed, "Q", "2000 + 500*sin(2*pi*t)")
-        next(r for r in edited if r["key"] == "composition")["value"] = (
-            "SS: 60, SNH: 30 + 10*sin(2*pi*t)"
-        )
+        composition = next(r for r in edited if r["key"] == "composition")
+        # One field per species of the feed's model, typed into like the page does.
+        assert composition["widget"] == "species_table"
+        for entry in composition["value"]:
+            entry["value"] = {"SS": "60", "SNH": "30 + 10*sin(2*pi*t)"}.get(entry["species"], "")
         assert ed.apply_properties(edited)
 
         ed.save()
@@ -889,4 +906,93 @@ def test_a_posterior_study_from_the_dialog_names_no_flowsheet(tmp_path):
         sim = yaml.safe_load((project / "studies" / "sim" / "study.yaml").read_text())
         assert sim["study"]["flowsheet"] == "../../second.yaml"
     finally:
+        ed.worker.stop()
+
+
+def test_the_csv_style_is_the_projects_and_new_projects_start_with_the_last_chosen(tmp_path):
+    """The Studies tab's choice writes the project's aquakin.yaml and becomes the
+    default the next project gets with its first study; a project that names
+    its style keeps it."""
+    first = _study_project(tmp_path / "first")
+    second = _study_project(tmp_path / "second")
+    third = _study_project(tmp_path / "third")
+    (third / "aquakin.yaml").write_text("results: {csv: standard}\n")
+    server = get_server(name="aquakin-ui-csv-style-test", client_type="vue3")
+    ed = Editor(server, worker=InProcessWorker(), path=first / "flowsheet.yaml")
+    try:
+        ed.refresh_studies()
+        assert ed.state.csv_style == "standard"
+        ed.set_csv_style("excel-comma-decimal")
+        assert ed.state.csv_style == "excel-comma-decimal"
+        assert yaml.safe_load((first / "aquakin.yaml").read_text()) == {
+            "results": {"csv": "excel-comma-decimal"}
+        }
+        assert ed.settings["csv_style"] == "excel-comma-decimal"
+
+        for project, expected in ((second, "excel-comma-decimal"), (third, "standard")):
+            ed.open(project / "flowsheet.yaml")
+            ed.new_study()
+            draft = {**ed.state.study_draft, "streams": ["tank.out"]}
+            ed.save_study_dialog("first_study", "simulate", draft)
+            assert (project / "studies" / "first_study" / "study.yaml").is_file()
+            stored = yaml.safe_load((project / "aquakin.yaml").read_text())
+            assert stored == {"results": {"csv": expected}}
+            assert ed.state.csv_style == expected  # the list refreshed after the create
+    finally:
+        ed.worker.stop()
+
+
+def test_a_csv_style_that_cannot_be_kept_says_why(tmp_path):
+    project = _study_project(tmp_path)
+    blocked = tmp_path / "blocked"
+    blocked.write_text("")  # a file where the preferences folder would be
+    worker = _Failing()
+    server = get_server(name="aquakin-ui-csv-style-fail-test", client_type="vue3")
+    ed = Editor(
+        server, worker=worker, path=project / "flowsheet.yaml", settings=Settings(blocked / "ui.json")
+    )
+    try:
+        ed.set_csv_style("excel-comma-decimal")  # the project's file is written all the same
+        assert "could not save the preference" in ed.state.message
+        assert ed.state.csv_style == "excel-comma-decimal"
+        assert "excel-comma-decimal" in (project / "aquakin.yaml").read_text()
+        worker.fail = {"set_csv_style"}
+        ed.set_csv_style("standard")
+        assert "could not set the CSV style: set_csv_style failed" in ed.state.message
+        assert ed.state.csv_style == "excel-comma-decimal"  # as the project still has it
+        assert "excel-comma-decimal" in (project / "aquakin.yaml").read_text()
+    finally:
+        ed.worker.stop()
+    nofile = Editor(get_server(name="aquakin-ui-csv-nofile", client_type="vue3"), worker=InProcessWorker())
+    try:
+        nofile.set_csv_style("excel-comma-decimal")
+        assert "save the flowsheet first" in nofile.state.message
+    finally:
+        nofile.worker.stop()
+
+
+def test_a_run_that_will_write_a_lot_says_so_and_runs_all_the_same(tmp_path, in_process_runs, monkeypatch):
+    from aquakin.study import size
+
+    project = _study_project(tmp_path)
+    monkeypatch.setattr(size, "WARN_BYTES", 0)  # every estimate is over
+    server = get_server(name="aquakin-ui-size-test", client_type="vue3")
+    worker = _Failing()
+    ed = Editor(server, worker=worker, path=project / "flowsheet.yaml")
+    try:
+        ed.refresh_studies()
+        ed.run_study("short")
+        assert "short" in ed._runs  # started, not refused
+        assert ed.state.message.startswith("short: this run will write about 0 MB of results")
+        assert ed._runs["short"].wait(300)["event"] == "done"
+        worker.fail = {"estimate_results"}
+        ed.set_ask_replace(False)
+        ed.run_study("short")  # the estimate fails: said, and the run goes ahead
+        assert "short" in ed._runs
+        assert ed.state.message == (
+            "short: could not estimate the size of its results: estimate_results failed"
+        )
+        assert ed._runs["short"].wait(300)["event"] == "done"
+    finally:
+        ed.stop_runs()
         ed.worker.stop()

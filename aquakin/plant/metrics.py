@@ -35,9 +35,10 @@ Scientific and Technical Report No. 23. IWA Publishing, London.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import jax.numpy as jnp
+from jax.typing import ArrayLike
 
 from aquakin.plant._constants import (
     ASM1_TSS_FACTOR,
@@ -78,11 +79,23 @@ def _is_stream(x) -> bool:
     return hasattr(x, "C") and hasattr(x, "model") and hasattr(x, "t")
 
 
-def _conc_model(C, model):
+def _conc_model(C, model) -> tuple[Any, CompiledModel]:
     """Accept a ``StreamSeries`` (use its ``C`` + ``model``) or an explicit
-    ``(C, model)`` pair. Lets ``derived_TSS(effluent)`` work."""
+    ``(C, model)`` pair. Lets ``derived_TSS(effluent)`` work.
+
+    Raises
+    ------
+    TypeError
+        If ``C`` is a concentration array and ``model`` is missing.
+    """
     if _is_stream(C):
         return C.C, (model if model is not None else C.model)
+    if model is None:
+        raise TypeError(
+            "given a concentration array rather than a StreamSeries, the derived "
+            "quantities also need model; pass model=, or pass the stream "
+            "(plant.stream(sol, ...)) alone."
+        )
     return C, model
 
 
@@ -107,17 +120,29 @@ def _composition(model, params=None):
     return g("i_XB", 0.086), g("i_XP", 0.06), g("f_P", 0.08)
 
 
-def _effluent_args(stream_or_t, C, Q, model):
+def _effluent_args(stream_or_t, C, Q, model) -> tuple[Any, Any, Any, CompiledModel]:
     """Normalise the effluent-metric arguments.
 
     Accepts either a ``StreamSeries`` -- in which case the *second* positional is
     an optional ``model`` override (the stream already carries ``t/C/Q``), so
     ``effluent_quality_index(eff)`` and ``effluent_quality_index(eff, model)``
-    both work -- or the explicit ``(t, C, Q, model)`` form.
+    both work -- or the explicit ``(t, C, Q, model)`` form, which needs all four.
+
+    Raises
+    ------
+    TypeError
+        If ``stream_or_t`` is not a stream and ``C``, ``Q`` or ``model`` is missing.
     """
     if _is_stream(stream_or_t):
         s = stream_or_t
         return s.t, s.C, s.Q, (C if C is not None else s.model)
+    missing = [name for name, v in (("C_traj", C), ("Q_traj", Q), ("model", model)) if v is None]
+    if missing:
+        raise TypeError(
+            f"given times rather than a StreamSeries, the effluent metrics also need "
+            f"C_traj, Q_traj and model; missing {', '.join(missing)}. Pass them, or pass "
+            f"the effluent stream (plant.stream(sol, ...)) alone."
+        )
     return stream_or_t, C, Q, model
 
 
@@ -363,6 +388,12 @@ def effluent_averages(
     -------
     dict[str, float]
         Time-averaged COD, BOD, TSS, TKN, SNH, SNO (g/m³).
+
+    Raises
+    ------
+    TypeError
+        If ``stream_or_t`` is a time vector and ``C_traj``, ``Q_traj`` or
+        ``model`` is missing.
     """
     t, C_traj, Q_traj, model = _effluent_args(stream_or_t, C_traj, Q_traj, model)
     i_XB, i_XP, _ = _composition(model, params)
@@ -411,7 +442,8 @@ def effluent_quality_index(
 
     Units: kg pollutant / day, averaged over the simulation window. Accepts either
     a :class:`~aquakin.plant.streams.StreamSeries` -- ``effluent_quality_index(eff)``
-    -- or the explicit ``(t, C_traj, Q_traj, model)`` form.
+    -- or the explicit ``(t, C_traj, Q_traj, model)`` form, which needs all four
+    (a :class:`TypeError` names the ones missing).
     """
     t, C_traj, Q_traj, model = _effluent_args(stream_or_t, C_traj, Q_traj, model)
     i_XB, i_XP, _ = _composition(model, params)
@@ -606,7 +638,7 @@ def mixing_energy(
 
 def carbon_mass(
     t: jnp.ndarray,
-    Q_carbon: jnp.ndarray,
+    Q_carbon: ArrayLike,
     carbon_conc: float,
 ) -> float:
     """External-carbon mass dose (kg COD/d), time-averaged.
@@ -625,8 +657,8 @@ def carbon_mass(
 
 def heating_energy(
     t: jnp.ndarray,
-    Q_feed: jnp.ndarray,
-    T_feed_C: jnp.ndarray,
+    Q_feed: ArrayLike,
+    T_feed_C: ArrayLike,
     T_target_C: float = 35.0,
     rho: float = 1000.0,
     cp: float = 4.186,

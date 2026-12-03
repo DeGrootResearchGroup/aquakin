@@ -142,7 +142,7 @@ class ADM1DigesterUnit(KineticUnit, CouplingAware):
         fn = self.model.derived_condition_fn
         if fn is None:
             return jnp.reshape(self._condition_arrays["pH"], ())
-        return fn(state, params, self._condition_arrays, 0)["pH"]
+        return fn(state, params, self._static_conditions(params), 0)["pH"]
 
     def _state_volume_vector(self, params: jnp.ndarray):
         """Per-species holdup volume (m³): the liquid volume for every state,
@@ -258,10 +258,12 @@ class ADM1DigesterUnit(KineticUnit, CouplingAware):
             params = params.at[self._v_liq_idx].set(float(self.volume))
         return super()._reaction(C, params, conditions)
 
-    def _reaction_conditions(self, inputs: dict[str, Stream], signals: dict | None) -> dict:
+    def _reaction_conditions(
+        self, inputs: dict[str, Stream], signals: dict | None, params=None
+    ) -> dict:
         """The static conditions: the heated digester runs at its fixed
-        temperature, never a plant temperature."""
-        return self._condition_arrays
+        temperature (its ``T`` parameter), never a plant temperature."""
+        return self._static_conditions(params)
 
     def rhs(
         self,
@@ -275,6 +277,6 @@ class ADM1DigesterUnit(KineticUnit, CouplingAware):
         Q_total, C_in = mixed_feed(inputs, self.input_port_names)
 
         # Reactions, gas transfer and gas outflow, per the plant's time unit.
-        reaction = self._reaction(state, params, self._reaction_conditions(inputs, signals))
+        reaction = self._reaction(state, params, self._reaction_conditions(inputs, signals, params))
         dilution = (Q_total / self.volume) * (C_in - state) * self._liquid_mask
         return reaction + dilution

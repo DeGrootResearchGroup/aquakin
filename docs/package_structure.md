@@ -16,8 +16,11 @@ aquakin/
 │   │   ├── vector_kernel.py         # vectorized rate kernel: intern subexprs +
 │   │   │                            #   batch each primitive (bit-identical to the
 │   │   │                            #   scalar stack, smaller jaxpr -> faster compile)
-│   │   ├── model.py               # CompiledModel dataclass + compile()
-│   │   │                            #   (runtime hot path: rates / dCdt / stoich)
+│   │   ├── model.py                 # CompiledModel dataclass (runtime hot path:
+│   │   │                            #   rates / dCdt / stoich)
+│   │   ├── compiler.py              # compile_model(): spec -> CompiledModel, in
+│   │   │                            #   stages (speciation, precipitation, parameters,
+│   │   │                            #   expressions, reactions)
 │   │   ├── introspect.py            # model summary / to_latex / unit + conservation
 │   │   │                            #   audits (advisory surface, delegated from
 │   │   │                            #   CompiledModel; lazy utils imports)
@@ -39,6 +42,8 @@ aquakin/
 │   │   ├── gases.py                 # gas library (Henry, diffusivity) + the
 │   │   │                            #   gases: block -> CompiledModel.gases, read by
 │   │   │                            #   the units that own a gas phase
+│   │   ├── tracing.py               # is_traced: whether a value is a JAX tracer (the one
+│   │   │                            #   check code that may run under jit / grad uses)
 │   │   ├── tolerance.py             # default_atol: the per-component solver noise floor
 │   │   │                            #   (CompiledModel.atol and every integrator; re-exported
 │   │   │                            #   from integrate/_solver.py and _common.py)
@@ -55,8 +60,10 @@ aquakin/
 │   │   ├── _config.py               # IntegratorConfig, DifferentiationConfig, SolverSettings, forward_adjoint /
 │   │   │                            #   with_adjoint, check_finite_gradient + GradientCheckMixin;
 │   │   │                            #   Reactor & ConditionedReactor Protocols (the latter adds
-│   │   │                            #   `conditions`; sensitivity requires it. CFDReactor has
-│   │   │                            #   step() not solve() -> not a Reactor)
+│   │   │                            #   `conditions`; sensitivity, calibrate and
+│   │   │                            #   profile_likelihood require it. CFDReactor has
+│   │   │                            #   step() not solve() -> not a Reactor); ReactorSolution
+│   │   │                            #   (what solve() returns: a `C` array)
 │   │   ├── _solution.py             # _HasNamedSpecies (C_named/units_named), Plottable /
 │   │   │                            #   ExportableSolutionMixin (to_dataframe/to_csv),
 │   │   │                            #   build_dataframe, require_pandas / require_matplotlib
@@ -187,7 +194,20 @@ aquakin/
 │   │   ├── control.py               # PIController, ExpressionController (signal producers)
 │   │   ├── control_law.py           # control laws as expressions, compiled to JAX
 │   │   ├── signal_bus.py            # signal checks and the cascade order of producers
-│   │   └── steady.py                # re-exports integrate/steady.py's PTC kernels
+│   │   ├── steady.py                # re-exports integrate/steady.py's PTC kernels
+│   │   ├── performance.py           # evaluate_plant: effluent, energy, sludge and limits
+│   │   │                            #   of any plant, from the streams it names (roles)
+│   │   └── saved/                   # folders of saved results (a study's results/,
+│   │       │                        #   PlantSolution.save): one writer, one reader
+│   │       ├── common.py            # the file names, ResultsError
+│   │       ├── index.py             # index.yaml: each table's columns, rows,
+│   │       │                        #   time range and units
+│   │       ├── statistics.py        # statistics.yaml: each series' statistics,
+│   │       │                        #   a stream's flow-weighted means and loads
+│   │       ├── saving.py            # each unit's state over time, the influents and outlets
+│   │       ├── writer.py            # write_solution: a solution in time as saved results
+│   │       ├── reader.py            # read_slice: a slice of one table, or its statistics
+│   │       └── folder.py            # PlantSolution.save, load_results → SavedResults
 │   │
 │   ├── transport/
 │   │   └── openfoam/
@@ -246,9 +266,13 @@ aquakin/
 │       │                            #   of the flowsheet): inputs, freeze, runners
 │       ├── analysis.py              # what both targets share: fit settings, data
 │       │                            #   reading, the Fisher and profile writers
+│       ├── project.py               # a project's aquakin.yaml: the CSV style of its results
+│       ├── query.py                 # read_results: a study's table (its data, a rebuilt
+│       │                            #   stream) through plant/saved/reader.py
+│       ├── size.py                  # estimate_results: a run's rows, columns and bytes
 │       └── form.py                  # setting a study up and reading its results
 │
-├── aquakin_ui/                         # browser flowsheet editor `aquakin-ui` (`ui` extra)
+├── aquakin_ui/                         # flowsheet editor `aquakin-ui` (`ui` extra)
 │   ├── app.py                          # Editor: its state, drawing, undo, canvas events,
 │   │                                   #   the unit form, wiring of the modules below
 │   ├── page.py / study_page.py         # the trame / Vuetify page; the Studies tab + dialogs
@@ -267,15 +291,20 @@ aquakin/
 │   ├── catalog.py / icons.py           # catalogue reply, port rules; icons + colours
 │   ├── worker.py                       # client of the `aquakin serve` worker
 │   ├── jobs.py                         # a study run in its own process (StudyRun)
-│   ├── process.py                      # start_piped: one way to start those two processes
+│   ├── process.py                      # start_piped: one way to start those processes
+│   ├── window.py                       # the editor's own window (pywebview), a child process
+│   ├── launcher.py                     # --install-launcher: the macOS app, Windows shortcuts, Linux entry
 │   ├── widget/                         # Vue Flow trame widget + built bundle (serve/)
-│   └── icons/                          # line icons per unit kind
+│   └── icons/                          # line icons per unit kind; app/ the application icon
+│                                       #   (scripts/make_app_icon.py)
 │
 ├── installers/                         # install-aquakin.sh / .bat: uv-based editor installers for non-Python users;
 │                                       #   scripts/stamp_installers.py pins each release's copy (release.yml)
 ├── ui-widget/                          # Vue source of the canvas widget (npm run build)
 │
 ├── tests/
+│   ├── conftest.py                # shared fixtures: the shipped models, simple_model, make_cstr_plant, ...
+│   ├── helpers.py                 # plain functions tests call, written once (test_shared_fixtures.py)
 │   ├── unit/
 │   │   ├── test_parser.py
 │   │   ├── test_nodes.py
@@ -315,6 +344,7 @@ aquakin/
 ├── docs/
 │   ├── index.md
 │   ├── model_format.md
+│   ├── model_chemistry.md
 │   ├── adding_models.md
 │   └── project_reference.md         # reference moved out of CLAUDE.md (not built)
 │

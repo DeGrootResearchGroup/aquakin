@@ -461,9 +461,7 @@ def _composition_weights(model, keyword: str, params) -> np.ndarray:
             canonical_content(model, component, electron_acceptor_cod=False, params=params), float
         )
     except KeyError as exc:
-        raise KeyError(
-            f"no {keyword} for model '{model.name}': {exc.args[0] if exc.args else exc}"
-        ) from None
+        raise KeyError(f"no {keyword} for model '{model.name}': {exc.args[0]}") from None
     excluded = set(_gas_phase(model))
     nox, gases = _nitrogen_classes(model)
     if keyword == "COD":
@@ -514,9 +512,10 @@ def _keyword(model, keyword: str, params) -> tuple[np.ndarray, float, float]:
         if not np.any(w):
             raise KeyError(f"model '{model.name}' carries nothing measured as {keyword}")
         return w, 0.0, 0.0
-    if keyword == "TSS":
-        return _tss_weights(model), 0.0, 0.0
-    raise KeyError(f"'{keyword}' is not one of {KEYWORDS}")  # pragma: no cover - Measure checks
+    # TSS, the one keyword left: Measure refuses a name that is not in
+    # KEYWORDS, and test_every_keyword_has_its_own_weights fails on a keyword
+    # added there without a case here.
+    return _tss_weights(model), 0.0, 0.0
 
 
 def _measure(model, channel: Measure, params) -> tuple[np.ndarray, float, float]:
@@ -535,8 +534,9 @@ def _measure(model, channel: Measure, params) -> tuple[np.ndarray, float, float]
         try:
             kw, kq, kt = _keyword(model, keyword, params)
         except KeyError as exc:
-            message = exc.args[0] if exc.args else str(exc)
-            raise KeyError(f"measure '{channel.name}' weighs {keyword}, but {message}") from None
+            raise KeyError(
+                f"measure '{channel.name}' weighs {keyword}, but {exc.args[0]}"
+            ) from None
         w = w + float(weight) * kw
         q += float(weight) * kq
         t += float(weight) * kt

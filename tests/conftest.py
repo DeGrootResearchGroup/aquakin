@@ -3,13 +3,26 @@
 from pathlib import Path
 
 import pytest
+from hypothesis import settings
 
 import aquakin
 
-from . import mem_watchdog
+from . import jit_maps, mem_watchdog
+from .decay_fits import K as DECAY_K
 
 FIXTURES = Path(__file__).parent / "fixtures"
 EXAMPLES = Path(__file__).parent.parent / "examples"
+
+# Hypothesis profiles. The default is derandomized, so the fast gate draws the
+# same examples on every run and a failure reproduces on any machine (a test
+# that fails only sometimes is a bug, `.claude/rules/tests.md`); with a fixed
+# seed there is nothing for the example database to replay, so it is off.
+# ``pytest --hypothesis-profile=explore`` searches far more examples at random
+# when hunting for a counterexample. No deadline in either: the first call of a
+# JAX operation compiles it, so one example's time says nothing about the code.
+settings.register_profile("default", derandomize=True, database=None, deadline=None, max_examples=50)
+settings.register_profile("explore", max_examples=2000, deadline=None)
+settings.load_profile("default")
 
 # Each shipped model with a TSS state: that state's name and, per particulate,
 # the parameter converting it to TSS (iTSS_* in ASM2d, iSS_* in ASM3).
@@ -49,6 +62,20 @@ def pytest_runtest_teardown(item, nextitem):
         pytest.fail(mem_watchdog.watchdog_message(item.nodeid, available, floor), pytrace=False)
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _release_compiled_programs_near_map_limit():
+    """After each test module, drop JAX's compiled programs if this process has
+    used half its memory-map budget (see ``tests/jit_maps.py``).
+
+    A long single process (a serial run, or ``--dist loadfile``) otherwise
+    reaches ``vm.max_map_count`` and every later compile fails with "Failed to
+    materialize symbols". Below the threshold this only reads
+    ``/proc/self/maps``, so the session's shared compiled solves are kept.
+    """
+    yield
+    jit_maps.release_if_near_limit()
+
+
 # The duration event JAX records for every XLA compilation.
 _BACKEND_COMPILE = "/jax/core/compile/backend_compile_duration"
 
@@ -81,6 +108,13 @@ def simple_model():
 
 
 @pytest.fixture(scope="session")
+def math_functions_model():
+    """The fixture model exercising exp / log / sqrt / min together, once per
+    session. Do not mutate it."""
+    return aquakin.load_model_from_file(FIXTURES / "math_functions_model.yaml")
+
+
+@pytest.fixture(scope="session")
 def stiff_sewer_model():
     """Load the stiff sewer sulfur-cycle test model, once per session.
 
@@ -91,6 +125,91 @@ def stiff_sewer_model():
     not a shipped model. Do not mutate it.
     """
     return aquakin.load_model_from_file(FIXTURES / "wats_sewer_khalil_paper_balanced.yaml")
+
+
+# --- Models, conditions and reactors several test modules share -------------
+# ``load_model`` caches by name, so the shipped-model fixtures return the one
+# object every test of that name already shares; each keeps the scope the
+# per-module copies it replaced had, so no test sees a different object.
+
+
+@pytest.fixture(scope="session")
+def asm1():
+    """The shipped ASM1."""
+    return aquakin.load_model("asm1")
+
+
+@pytest.fixture(scope="session")
+def adm1():
+    """The shipped ADM1."""
+    return aquakin.load_model("adm1")
+
+
+@pytest.fixture(scope="session")
+def asm2d():
+    """The shipped ASM2d."""
+    return aquakin.load_model("asm2d")
+
+
+@pytest.fixture(scope="session")
+def asm2d_chemp():
+    """The shipped ASM2d with saturation-driven chemical-P precipitation."""
+    return aquakin.load_model("asm2d_chemp")
+
+
+@pytest.fixture(scope="session")
+def asm3_2step_n2o():
+    """The shipped two-step-nitrification ASM3 with N2O."""
+    return aquakin.load_model("asm3_2step_n2o")
+
+
+@pytest.fixture(scope="session")
+def ozone_bromate():
+    """The shipped ozone / bromate model."""
+    return aquakin.load_model("ozone_bromate")
+
+
+@pytest.fixture(scope="module")
+def bsm2_asm1():
+    """ASM1 with its temperature corrections referenced to BSM2's 15 °C. Built
+    once per module: it is a new object each time, as each BSM2 module's own
+    copy was."""
+    from aquakin.plant.bsm.bsm2 import bsm2_asm1_model
+
+    return bsm2_asm1_model()
+
+
+@pytest.fixture(scope="module")
+def plantwide_core():
+    """The plant-wide core model from the examples, once per module (a file
+    load is not cached)."""
+    return aquakin.load_model_from_file(EXAMPLES / "plantwide" / "models" / "plantwide_core.yaml")
+
+
+@pytest.fixture(scope="module")
+def uniform_conditions():
+    """One-location conditions at 293.15 K."""
+    return aquakin.SpatialConditions.uniform(T=293.15)
+
+
+@pytest.fixture(scope="module")
+def shared_decay_reactor(simple_model):
+    """A batch reactor on the A -> B model, shared by a module's tests (so they
+    share its compiled solves)."""
+    return aquakin.BatchReactor(simple_model, simple_model.default_conditions())
+
+
+@pytest.fixture
+def decay_reactor(simple_model):
+    """A batch reactor on the A -> B model, new for each test (its compiled
+    solves are its own)."""
+    return aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(1, T=293.15))
+
+
+@pytest.fixture(scope="module")
+def decay_params(simple_model):
+    """The A -> B model's parameters at the decay fits' true rate constant."""
+    return simple_model.default_parameters().at[0].set(DECAY_K)
 
 
 @pytest.fixture

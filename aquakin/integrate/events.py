@@ -40,12 +40,13 @@ import jax.numpy as jnp
 import numpy as np
 import optimistix as optx
 
+from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import (
     _run_diffeqsolve,
     concrete_settings_key,
     friendly_solve_errors,
 )
-from aquakin.integrate._solver import check_solve_result
+from aquakin.integrate._solver import check_solve_result, saved_steps
 
 # Relative tolerance (scaled by the span) for deciding a save time coincides with
 # a segment boundary, so it is assigned to the segment ending there (its
@@ -107,7 +108,7 @@ class Event:
             )
         if self.direction not in (-1, 0, 1):
             raise ValueError("direction must be -1, 0 or +1.")
-        if has_times:
+        if self.at_times is not None:
             ts = [float(t) for t in self.at_times]
             if any(b <= a for a, b in zip(ts, ts[1:])):
                 raise ValueError("at_times must be strictly increasing.")
@@ -184,7 +185,7 @@ class SegmentSettings:
     adjoint: diffrax.AbstractAdjoint | None = None
     order: int = 5
     factormax: float | None = None
-    solver: object = None
+    solver: diffrax.AbstractSolver | None = None
     root_rtol: float = 1e-6
     root_atol: float = 1e-9
     max_segments: int = 10_000
@@ -315,10 +316,15 @@ def build_segment_solver(
             factormax=settings.factormax,
             solver=settings.solver,
         )
-        t_end = sol.ts[-1]
-        y_end = sol.ys[-1]
+        ts_saved, ys_saved = saved_steps(sol)
+        t_end = ts_saved[-1]
+        y_end = ys_saved[-1]
         fired = sol.result == diffrax.RESULTS.event_occurred
-        mask = () if diffrax_event is None else tuple(sol.event_mask)
+        if diffrax_event is None:
+            mask = ()
+        else:
+            assert sol.event_mask is not None, "a solve with an Event reports its mask"
+            mask = tuple(sol.event_mask)
         ys = None
         if has_t_eval:
             # A point at the segment end takes the exact end state rather than
@@ -491,7 +497,7 @@ def run_segmented(
     if t_eval is not None:
         t_eval = jnp.asarray(t_eval, dtype=float)
         # A traced grid (the solve under an outer jit) cannot be inspected.
-        if not isinstance(t_eval, jax.core.Tracer) and np.any(np.diff(np.asarray(t_eval)) < 0):
+        if not is_traced(t_eval) and np.any(np.diff(np.asarray(t_eval)) < 0):
             raise ValueError("t_eval must be sorted (ascending).")
 
     # Wrap the segmented drive so a segment exhausting the integrator step budget
@@ -575,8 +581,9 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
             t_end = seg_t1
         t_report, y_report = t_end, y_end
 
-        # Emit the t_eval points in (previous end, t_end] (pre-reset).
-        if t_eval is not None:
+        # Emit the t_eval points in (previous end, t_end] (pre-reset); out and
+        # claimed are set exactly when t_eval is given.
+        if t_eval is not None and out is not None and claimed is not None:
             own = ~claimed & (t_eval <= t_end + tol)
             out = jnp.where(own[:, None], ys, out)
             claimed = claimed | own
@@ -667,6 +674,7 @@ def events_to_native_time(events: Sequence[Event], time_factor: float) -> list[E
 def _wrap_cond(ev: Event):
     """Adapt our ``cond_fn(t, y, args)`` to diffrax's ``(t, y, args, **kwargs)``."""
     fn = ev.cond_fn
+    assert fn is not None, "a state event has a cond_fn (Event.__post_init__)"
     return lambda t, y, args, **kwargs: fn(t, y, args)
 
 

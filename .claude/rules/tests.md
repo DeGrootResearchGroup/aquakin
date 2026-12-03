@@ -42,6 +42,40 @@ hides the gap from the coverage number.
 - **Do not weaken, skip, `xfail` or delete a failing test to get green.** An
   `xfail` is only for a documented open defect, is `strict=True`, and names the
   defect. A `skip` needs a condition that is actually about the environment.
+  The `test integrity` CI job (`scripts/check_test_integrity.py`; run it locally
+  before pushing) refuses a removed test, fewer checks in a test, an added
+  `skip` / `xfail`, a loosened tolerance or a raised `RECORDED` entry; only the
+  owner may approve one, with the `test-weakening-approved` label.
+- **The numbers the shipped models and benchmark plants give are recorded** in
+  `tests/golden/*.json` and compared by `tests/integration/test_golden_numbers.py`.
+  When one fails, find what moved them; rewrite a record
+  (`python scripts/update_golden.py <name>`) only for a change the owner agreed
+  to, never to get green. A new shipped model gets a record in the same change
+  (the test fails on a model without one). The `test integrity` job refuses a
+  changed record until the owner applies `numbers-changed-approved`.
+- **Physical invariants are property tests**: over every shipped model,
+  conservation (`check_conservation`) and positivity
+  (`test_positivity_properties.py`: no reaction drains a species at zero),
+  and over the example models too, the electron acceptors' direction
+  (`test_electron_acceptor_signs.py`: net of every reaction, no state makes
+  oxygen or consumes N2, which a reaction can do while it balances); over
+  randomly generated small plants (`test_random_plant_properties.py`), the mass
+  balance's closure and the steady state against a long dynamic solve. Recorded
+  exceptions say why; a new shipped model is checked automatically and must pass
+  or be listed with a reason.
+- **A surviving mutant is a missing assertion.** For the modules in
+  `[tool.mutmut]` (`pyproject.toml`), the `mutation` CI job fails when a module
+  has more mutants no test kills than `scripts/check_mutants.py` records. Kill
+  one with a test of the behaviour it changed (`mutmut show <name>` gives the
+  diff); mark a mutant no test can kill with `# pragma: no mutate` and the
+  reason. Never raise its `RECORDED` entry. A killing test must kill the
+  mutant on its own: the mutation run collects garbage before every test
+  (`tests/mutation_gc.py`), so a kill that needed an earlier test's leftovers
+  shows as a survivor, and the fix is a test that sets up its own state.
+- **A repository-wide count check is a ratchet built on `tests/ratchet.py`**
+  (`ratchet_problems`): record today's debt per file, fail on a new one and on
+  a stale entry. A script under `scripts/` is tested by loading it with
+  `tests/script_repo.py` (`load_script`, and `Repo` for one that reads git).
 - **Errors are tested by message**: `pytest.raises(SomeError, match="...")` with
   the specific exception class and a fragment of the message that identifies the
   branch. Never `pytest.raises(Exception)`, and not a bare
@@ -71,8 +105,16 @@ Compiling a solve costs far more than running it, so tests share compiled progra
   `simple_model` or `load_model(...)` (cached), and put reactors, plants and
   solves several tests read in module or session fixtures. A test that mutates
   a shared object (sets an attribute, counts or clears a cache) builds its own.
+- **A compiled program is not guaranteed to outlive its module.** A process
+  past half its memory-map budget drops every compiled program between modules
+  (`tests/jit_maps.py`, so XLA's JIT never hits `vm.max_map_count`). A test
+  that asserts nothing recompiles (`xla_compiles`) warms the solve up itself.
 - **Use the single-CSTR plant** (`make_cstr_plant`) for any property that does
   not depend on plant size; build BSM1 / BSM2 only to test what needs them.
+- **A test reactor differentiated in forward mode through its solve caps
+  `max_steps`** at `FORWARD_MODE_MAX_STEPS` (`tests/helpers.py`), unless the
+  test is about the step limit: the forward-capable adjoint's compile grows
+  with `max_steps`, and the library default (100 000) is sized for real models.
 - **A fast-tier test over about 10 s needs a reason**; otherwise shrink it or mark
   it `slow`. `scripts/check_fast_tier_budget.py` flags one recorded over 30 s,
   in the weekly `commit-durations` job (not the fast gate: a recorded time is
@@ -91,9 +133,11 @@ Every integration suite that solves has an AD test, and it **checks the value**:
 
 "Finite and the right sign" is the minimum for a whole-plant solve too expensive
 to difference in the fast gate, and then the same code path needs a value check
-on a small analogue (the single-CSTR plant in `conftest.py`). Many older suites
-assert finiteness only; when you touch one, upgrade its gradient test rather
-than copying it.
+on a small analogue (the single-CSTR plant in `conftest.py`).
+`tests/unit/test_gradient_values.py` fails on a new test that differentiates
+and checks no value (only finiteness, a sign, or a bound against a constant); a
+test that differentiates for another purpose goes in its `EXEMPT` list with
+the reason.
 
 A gradient test through a `calibrate` / `Plant.calibrate` objective must pass
 `use_priors=False` (or subtract the prior's gradient) unless the prior is under
@@ -103,15 +147,19 @@ solve's adjoint.
 
 ## Reuse before writing
 
-- **Look in `tests/conftest.py` first.** `simple_model`, `make_cstr_plant` /
-  `cstr_plant` and `FIXTURES` are there. Use `FIXTURES / "x.yaml"`, never the
-  cwd-relative `"tests/fixtures/x.yaml"`.
+- **Look in `tests/conftest.py` first, then `tests/helpers.py`.** The shipped
+  models (`asm1`, `adm1`, `asm2d`, ... and `bsm2_asm1`), `simple_model`,
+  `make_cstr_plant` / `cstr_plant`, the decay reactors and `FIXTURES` are
+  fixtures in conftest; plain functions a test calls (`single_cstr_plant`,
+  `constant_feed`, `write_yaml`, ...) are in `helpers.py`. Use
+  `FIXTURES / "x.yaml"`, never the cwd-relative `"tests/fixtures/x.yaml"`.
 - **A fixture or helper needed by a second file moves to `conftest.py`** (or a
-  `tests/` helper module) in the same change; it is not copied. Known debt to
-  pay down as files are touched, not to add to: per-file `asm1` / `adm1` model
-  fixtures, local `_single_cstr_plant` / `_constant_influent` builders that
-  duplicate `make_cstr_plant`, and the identical `reactor` and stream helpers
-  repeated across the Fisher / observation and BSM2 files.
+  `tests/` helper module) in the same change; it is not copied, and a test
+  module does not redefine a conftest fixture. A model file a test needs is
+  loaded by a module- or session-scoped fixture, not in the test or a
+  per-test helper. `tests/unit/test_shared_fixtures.py` fails on a copy, a
+  redefinition, or a new in-test load; a test that needs a model object of its
+  own goes in its `EXEMPT` list with the reason.
 - **The same checks over several models or cases are one parametrized test**
   (`pytest.mark.parametrize`, as `test_asm_family.py` does), not a file per
   model with the tests pasted in.
@@ -142,6 +190,11 @@ solve's adjoint.
 - Keep the fast gate meaningful: a feature whose only tests are `slow` is
   unprotected on a normal PR. Give it a small-plant or unit-level test in the
   fast tier that exercises the same code path, and keep the full-scale one slow.
+- **Mark slowness per test, never per module or class**: a module-level
+  `pytestmark = pytest.mark.slow` also hides every cheap test the file gains
+  later. `tests/unit/test_slow_marks.py` enforces it; the weekly
+  `commit-durations` job lists the `slow` tests recorded under 5 s as candidates
+  for the fast tier (advisory, `scripts/check_fast_tier_budget.py`).
 - New test file in `tests/integration` or `tests/unit`: the shard split reads
   `.test_durations`; CI refreshes it, so do not edit it by hand.
 - **Measure coverage with `--cov=aquakin`, never `--cov=<dotted.module.path>`.**
@@ -176,7 +229,7 @@ with `# pragma: no cover` or a test that only executes the line.
 
 | Change | Test |
 |---|---|
-| bug fix | a regression test that fails on the old code |
+| bug fix | a regression test that fails on the old code (the `bug fix test` CI job runs it on the old code when the PR adds a `.fixed.md` fragment) |
 | new public function or option | a value test of the behaviour, each error branch by message, an AD test if it is differentiated |
 | new AST node / rate function | `tests/unit/test_nodes.py` (value, gradient at the edge of the domain), parser round trip, kernel-vs-scalar equality in `test_vector_kernel.py` |
 | new plant unit | mass balance across the unit, steady state against a hand calculation, spec round trip, catalogue entry |

@@ -6,12 +6,7 @@ from pathlib import Path
 import pytest
 
 import aquakin
-
-
-def _write(tmp_path, body: str):
-    p = tmp_path / "net.yaml"
-    p.write_text(textwrap.dedent(body))
-    return p
+from tests.helpers import write_yaml
 
 
 def test_load_builtin_ozone_bromate():
@@ -32,7 +27,7 @@ def test_unknown_builtin_raises():
 
 
 def test_undeclared_species_in_stoichiometry_rejected(tmp_path):
-    p = _write(
+    p = write_yaml(
         tmp_path,
         """
         model: {name: bad, version: "1.0"}
@@ -53,7 +48,7 @@ def test_undeclared_species_in_stoichiometry_rejected(tmp_path):
 
 
 def test_undeclared_condition_rejected(tmp_path):
-    p = _write(
+    p = write_yaml(
         tmp_path,
         """
         model: {name: bad, version: "1.0"}
@@ -73,7 +68,7 @@ def test_undeclared_condition_rejected(tmp_path):
 
 
 def test_bounds_validation(tmp_path):
-    p = _write(
+    p = write_yaml(
         tmp_path,
         """
         model: {name: bad, version: "1.0"}
@@ -95,7 +90,7 @@ def test_bounds_validation(tmp_path):
 
 
 def test_duplicate_species_rejected(tmp_path):
-    p = _write(
+    p = write_yaml(
         tmp_path,
         """
         model: {name: bad, version: "1.0"}
@@ -119,7 +114,7 @@ def test_unreferenced_expression_bad_species_rejected(tmp_path):
     """A named expression that NO reaction consumes is still validated -- a typo'd
     species reference in it must be rejected, not loaded silently (it used to be
     checked only when a reaction inlined the expression)."""
-    p = _write(
+    p = write_yaml(
         tmp_path,
         """
         model: {name: bad, version: "1.0"}
@@ -142,7 +137,7 @@ def test_unreferenced_expression_bad_species_rejected(tmp_path):
 
 def test_unreferenced_expression_valid_refs_loads(tmp_path):
     """An unused expression with valid species/condition references loads fine."""
-    p = _write(
+    p = write_yaml(
         tmp_path,
         """
         model: {name: ok, version: "1.0"}
@@ -177,7 +172,7 @@ def test_non_validation_error_propagates(tmp_path, monkeypatch):
         raise RecursionError("maximum recursion depth exceeded")
 
     monkeypatch.setattr(loader.ModelSpec, "model_validate", staticmethod(_boom))
-    p = _write(
+    p = write_yaml(
         tmp_path,
         """
         model: {name: ok, version: "1.0"}
@@ -212,7 +207,7 @@ def test_extends_base_not_a_mapping_rejected(tmp_path):
 
 def test_empty_composition_quantity_name_rejected(tmp_path):
     """A composition entry keyed by the empty string is rejected at validation."""
-    p = _write(
+    p = write_yaml(
         tmp_path,
         """
         model: {name: bad}
@@ -324,7 +319,7 @@ def test_speciation_activity_model_validated_in_yaml(tmp_path):
       - {name: r, rate: "0.0 * [S_IC]", stoichiometry: {S_IC: -1}}
     """
     with pytest.raises(ValueError, match="activity_model"):
-        aquakin.load_model_from_file(_write(tmp_path, body))
+        aquakin.load_model_from_file(write_yaml(tmp_path, body))
 
 
 def test_clear_model_cache_is_exported():
@@ -365,7 +360,7 @@ def test_extends_relative_base_file_not_found_rejected(tmp_path):
     (loader.py line 34)."""
     with pytest.raises(FileNotFoundError, match="extends: base file not found"):
         aquakin.load_model_from_file(
-            _write(
+            write_yaml(
                 tmp_path,
                 """
                 model: {name: d, extends: ./no_such_base.yaml}
@@ -392,7 +387,7 @@ def test_duplicate_stoichiometry_key_rejected_naming_key_and_lines(tmp_path):
     """A mapping that repeats a key is refused, naming the key and both lines,
     rather than loaded as whichever value came last (``asm2d`` once listed
     XMeOH / XMeP twice in a stoichiometry)."""
-    p = _write(
+    p = write_yaml(
         tmp_path,
         """
         model: {name: dup, version: "1.0"}
@@ -506,3 +501,53 @@ def test_asm1_adm1_ship_literature_priors():
     # ADM1 yields: Brun class-1 (5%).
     mean, std = adm1.parameter_priors["Y_su"]
     assert std / mean == pytest.approx(0.05, rel=1e-3)
+
+
+def _counting_parses(monkeypatch):
+    """Count the YAML documents the loader parses (a base an ``extends:`` names
+    counts as one more)."""
+    from aquakin.schema import loader
+
+    calls = []
+    real = loader.parse_model_yaml
+
+    def counted(text):
+        calls.append(text)
+        return real(text)
+
+    monkeypatch.setattr(loader, "parse_model_yaml", counted)
+    return calls
+
+
+def test_a_model_is_parsed_once_and_fingerprinted_from_that_parse(tmp_path, monkeypatch):
+    """Loading a model resolves its YAML (and its ``extends:`` chain) once: the
+    fingerprint that records what it was built from is hashed from that same
+    resolution, and equals ``model_fingerprint`` of the file, which a spec
+    compares against later to see whether the file changed."""
+    from aquakin.schema import loader
+
+    (tmp_path / "base.yaml").write_text((Path(__file__).parents[1] / "fixtures" / "simple_model.yaml").read_text())
+    child = tmp_path / "child.yaml"
+    child.write_text("extends: base.yaml\nmodel:\n  name: child\n")
+    text = child.read_text()
+    calls = _counting_parses(monkeypatch)
+    loader.resolve_model_data(text, str(child), tmp_path)
+    per_resolution = len(calls)
+    calls.clear()
+
+    model = aquakin.load_model_from_file(child)
+
+    assert len(calls) == per_resolution == 2  # the child and its base, each once
+    assert model._aquakin_source == (
+        "file",
+        str(child.resolve()),
+        loader.model_fingerprint(text, str(child), tmp_path),
+    )
+
+    # A shipped model the same way (an empty cache for this test only).
+    monkeypatch.setattr(loader, "_MODEL_CACHE", {})
+    calls.clear()
+    asm1 = aquakin.load_model("asm1")
+    assert len(calls) == 1
+    shipped = (Path(loader.__file__).parents[1] / "models" / "asm1.yaml").read_text()
+    assert asm1._aquakin_source == ("shipped", "asm1", loader.model_fingerprint(shipped, "asm1"))

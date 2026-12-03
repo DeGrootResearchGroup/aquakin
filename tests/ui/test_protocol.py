@@ -6,15 +6,14 @@ is pinned here, where a test may import both.
 """
 
 import ast
-import io
-import json
 from pathlib import Path
 
 import pytest
 
 import aquakin_ui
-from aquakin.__main__ import UNREADABLE, _handlers, serve
+from aquakin.__main__ import UNREADABLE, _handlers
 from aquakin.study import study as study_module
+from tests.helpers import serve_lines
 
 UI = Path(aquakin_ui.__file__).parent
 
@@ -70,6 +69,13 @@ def test_the_interface_colours_every_state_a_study_can_be_in():
     assert app.UNREADABLE == UNREADABLE
 
 
+def test_the_interface_offers_every_csv_style_aquakin_writes():
+    from aquakin.utils.result_files import CSV_STYLES
+    from aquakin_ui.study_page import CSV_STYLE_ITEMS
+
+    assert [item["value"] for item in CSV_STYLE_ITEMS] == list(CSV_STYLES)
+
+
 def test_the_state_table_goes_into_a_template_without_double_quotes():
     """The chip colour is a template expression inside a double-quoted HTML
     attribute: a double quote there ends the attribute and the page renders
@@ -97,15 +103,9 @@ def test_a_kind_without_a_view_is_refused_not_drawn_as_another():
         analysis_view({"kind": "survey"})
 
 
-def _serve(*requests) -> list[dict]:
-    out = io.StringIO()
-    serve(io.StringIO("".join(json.dumps(r) + "\n" for r in requests)), out)
-    return [json.loads(line) for line in out.getvalue().splitlines()]
-
-
 def test_a_refusal_carries_its_message_and_type_apart(tmp_path):
     missing = tmp_path / "none"
-    (reply,) = _serve({"id": 1, "command": "study_results", "path": str(missing)})
+    (reply,) = serve_lines({"id": 1, "command": "study_results", "path": str(missing)})
     assert reply == {
         "id": 1,
         "ok": False,

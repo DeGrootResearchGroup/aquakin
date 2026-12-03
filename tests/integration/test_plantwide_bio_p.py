@@ -7,11 +7,17 @@ Checked against independent references:
   is clean;
 - the PAO's metabolic yields equal those of the shipped TU Delft model
   (``asm2d_tud``), which the PAO is built on: anaerobic PHA and glycogen per
-  acetate exactly, aerobic and anoxic growth on PHA to 1%;
+  acetate exactly, aerobic growth on PHA to 1%. The anoxic growth yield is
+  checked too, but it is a regression pin, not an independent check: the
+  anoxic ATP/NADH ratio was chosen to give it;
 - the GAO acetate uptake at pH 7 equals Zeng et al. (2003a, Eq. I), converted
   to g COD, the pH-dependent part included;
 - an anaerobic batch: the phosphate released per acetate is ``(1/4 + alpha)``
-  P-mol per C-mol, and its gradient in alpha's intercept is the closed form.
+  P-mol per C-mol, and its gradient in alpha's intercept is the closed form;
+- each PAO and GAO population, alone, never produces oxygen, nitrate or nitrite
+  nor consumes N2, at any storage state, here and in the nitrite level built on
+  it: storing glycogen or poly-P takes its electrons from PHA (Zeng et al.
+  2003a, Eq. 24-25), so it cannot outrun PHA oxidation.
 """
 
 from __future__ import annotations
@@ -24,8 +30,10 @@ import numpy as np
 import pytest
 
 import aquakin
+from tests.plantwide_states import conditions, state_vector
 
-MODEL = Path(__file__).parents[2] / "examples" / "plantwide" / "models" / "plantwide_bio_p.yaml"
+MODELS = Path(__file__).parents[2] / "examples" / "plantwide" / "models"
+MODEL = MODELS / "plantwide_bio_p.yaml"
 T20, PH = 293.15, 7.0
 
 
@@ -49,10 +57,13 @@ def test_pao_yields_equal_the_tu_delft_model(biop):
     tud = aquakin.load_model("asm2d_tud")
     p = dict(zip(tud.parameters, np.asarray(tud.default_parameters())))
     ana = _row(biop, "PAO_uptake_of_acetate")
-    assert -ana["XGLY_PAO"] == pytest.approx(1 - p["YSA_AN"] + 1, rel=1e-12)  # 0.5
+    # asm2d_tud's glycogen coefficient is 1 - YSA_AN (COD balance: acetate plus
+    # glycogen make the PHA).
+    assert ana["XGLY_PAO"] == pytest.approx(1 - p["YSA_AN"], rel=1e-12)  # -0.5
     assert ana["XPHA_PAO_AC"] == pytest.approx(p["YSA_AN"], rel=1e-12)
     aer = _row(biop, "PAO_aerobic_growth_on_PHA_AC")
     assert aer["XPAO"] == pytest.approx(1 / p["YPHA_O"], rel=1e-2)
+    # Regression pin: DELTA_ANOXIC in the generator is set to give this yield.
     anox = _row(biop, "PAO_anoxic_growth_on_PHA_AC")
     assert anox["XPAO"] == pytest.approx(1 / p["YPHA_NO"], rel=1e-2)
     # Nitrate reduced to N2, one for one in N.
@@ -72,9 +83,10 @@ def test_gao_acetate_uptake_at_ph_7_equals_zeng_eq_i(biop):
     assert pha == pytest.approx((1.358 * 36 + 0.456 * 38.4 + 0.0367 * 40) / 32, rel=2e-3)
 
 
-def _anaerobic_batch(biop, acetate):
+def _anaerobic_batch(biop, acetate, diff=None):
     """A PAO culture (no GAOs) with full poly-P and glycogen, no O2 or NO3,
-    fed `acetate` g COD/m3 at 20 C and pH 7; 0.1 d, long enough to take it all up."""
+    fed `acetate` g COD/m3 at 20 C and pH 7; 0.1 d, long enough to take it all up.
+    ``diff`` is the reactor's differentiation settings (the default's when None)."""
     C0 = jnp.zeros(biop.n_species)
     for s, v in dict(XPAO=1000.0, XPP=250.0, XGLY_PAO=200.0, SPO4=5.0, SNH4=30.0, SIC=60.0,
                      SA=acetate).items():
@@ -83,11 +95,57 @@ def _anaerobic_batch(biop, acetate):
         biop, aquakin.SpatialConditions.uniform(T=T20, pH=PH), settings=aquakin.SolverSettings(
             rtol=1e-10,
             atol=1e-10,
+            diff=diff or aquakin.DifferentiationConfig(),
         )
     )
     return reactor, C0
 
 
+def _uptake_only_parameters(biop):
+    """The defaults with decay and anaerobic maintenance at zero, so only the
+    acetate uptake differs between a batch with acetate and one without: decay
+    lyses the PHA made from the acetate back to acetate, taken up again (0.09%
+    more release in 0.1 d), and maintenance slows with the lower poly-P (3e-5)."""
+    p = biop.default_parameters()
+    for off in ("b_BIOP", "m_ANA_PAO"):
+        p = p.at[biop.param_index[off]].set(0.0)
+    return p
+
+
+def test_anaerobic_phosphate_release_per_acetate_and_its_derivative(biop):
+    """With and without 100 g COD/m3 of acetate, the extra phosphate released
+    is (1/4 + alpha) P-mol per C-mol acetate, alpha = 0.16 pH - 0.7985: times
+    31/32 g P per g COD. Its derivative in alpha's intercept is then 31/32 g P
+    per g COD of acetate, exactly; forward mode through the solve must give it.
+
+    The fast-tier check of the release and its derivative: one jitted
+    ``jax.jvp`` gives both runs' values and tangents from one compiled program.
+    Reverse mode, whose compile alone is about 30 s for the 33-state model, is
+    checked by the ``slow`` test below."""
+    S_A0 = 100.0
+    k = biop.param_index["alpha_PAO_HAc_int"]
+    p = _uptake_only_parameters(biop)
+    forward = aquakin.DifferentiationConfig(mode="forward", method="through_solve")
+    reactor, C0 = _anaerobic_batch(biop, 0.0, forward)
+    sa = biop.species_index["SA"]
+    tangent = jnp.zeros_like(p).at[k].set(1.0)
+
+    @jax.jit
+    def release_and_derivative(acetate):
+        def release(q):
+            sol = reactor.solve(C0.at[sa].set(acetate), t_span=(0.0, 0.1), params=q)
+            return sol.C_named("SPO4")[-1]
+
+        return jax.jvp(release, (p,), (tangent,))
+
+    fed, d_fed = release_and_derivative(S_A0)
+    unfed, d_unfed = release_and_derivative(0.0)
+    alpha = 0.16 * PH - 0.7985
+    assert float(fed - unfed) == pytest.approx((0.25 + alpha) * 31 / 32 * S_A0, rel=1e-6)
+    assert float(d_fed - d_unfed) == pytest.approx(31 / 32 * S_A0, rel=1e-6)
+
+
+@pytest.mark.slow
 def test_anaerobic_phosphate_release_per_acetate_and_its_gradient(biop):
     """With and without 100 g COD/m3 of acetate, the extra phosphate released
     is (1/4 + alpha) P-mol per C-mol acetate, alpha = 0.16 pH - 0.7985: times
@@ -98,8 +156,9 @@ def test_anaerobic_phosphate_release_per_acetate_and_its_gradient(biop):
     up again (0.09% more release in 0.1 d), and maintenance slows with the
     lower poly-P (3e-5).
 
-    About 11 s, nearly all compiling the reverse-mode solve of the 33-state
-    model; it is this level's only gradient check through a solve."""
+    ``slow``: about 40 s on a CI runner, nearly all compiling the reverse-mode
+    solve of the 33-state model. The fast tier checks the same release and its
+    derivative in forward mode (the test above)."""
     S_A0 = 100.0
     k = biop.param_index["alpha_PAO_HAc_int"]
 
@@ -107,9 +166,7 @@ def test_anaerobic_phosphate_release_per_acetate_and_its_gradient(biop):
         reactor, C0 = _anaerobic_batch(biop, acetate)
         return reactor.solve(C0, t_span=(0.0, 0.1), params=params).C_named("SPO4")[-1]
 
-    p = biop.default_parameters()
-    for off in ("b_BIOP", "m_ANA_PAO"):
-        p = p.at[biop.param_index[off]].set(0.0)
+    p = _uptake_only_parameters(biop)
     extra = float(release(p, S_A0) - release(p, 0.0))
     alpha = 0.16 * PH - 0.7985
     assert extra == pytest.approx((0.25 + alpha) * 31 / 32 * S_A0, rel=1e-6)
@@ -174,3 +231,64 @@ def test_a_population_grows_at_the_same_rate_whatever_its_size(biop, pop, so2):
     full, small = rates(1.0), rates(1e-3)
     assert np.any(full[own] > 0.0)
     np.testing.assert_allclose(small[own], 1e-3 * full[own], rtol=1e-9, atol=0)
+
+
+@pytest.mark.parametrize("pop", list(POPULATIONS))
+def test_maintenance_does_not_stop_when_pha_runs_out(biop, pop):
+    """Aerobic maintenance does not use PHA (Appendix 6: m_S times the
+    biomass), so with no PHA left it runs as with a trace of acetate-derived
+    PHA, rather than stopping at a 0/0 pool share."""
+    X, *pools = POPULATIONS[pop]
+    base = {X: 1000.0, "SO2": 2.0, "SPO4": 10.0, "SNH4": 20.0, "SIC": 60.0}
+    p = biop.default_parameters()
+
+    def maintenance(pha_ac):
+        state = dict(base, **{pools[-2]: pha_ac})
+        r = np.asarray(biop.rates(state_vector(biop, state), p, conditions(), 0))
+        return r[biop.reaction_names.index(f"{pop}_aerobic_maintenance_AC")]
+
+    assert maintenance(1e-3) > 0.0
+    assert maintenance(0.0) == pytest.approx(maintenance(1e-3), rel=1e-12)
+
+
+# Each population's biomass, glycogen and acetate-derived PHA.
+STORES = {
+    "PAO": ("XPAO", "XGLY_PAO", "XPHA_PAO_AC"),
+    "GAOC": ("XGAOC", "XGLY_GAOC", "XPHA_GAOC_AC"),
+    "GAOA": ("XGAOA", "XGLY_GAOA", "XPHA_GAOA_AC"),
+}
+
+
+@pytest.fixture(scope="module", params=["plantwide_bio_p.yaml", "plantwide_nitrite.yaml"])
+def level(request):
+    return aquakin.load_model_from_file(MODELS / request.param)
+
+
+@pytest.mark.parametrize("population", sorted(STORES))
+@pytest.mark.parametrize("zone", ["aerobic", "anoxic"])
+def test_a_storing_population_never_makes_an_electron_acceptor(level, population, zone):
+    """One population (1000 g COD/m3) with nutrients in excess, over a grid of
+    stored PHA, glycogen and poly-P (C-mol per C-mol of biomass, from no store
+    to above the maximum): the net rate of every reaction together releases no
+    oxygen, nitrate or nitrite and takes up no N2. The tolerance is 1e-9 of the
+    population's maximum PHA oxidation, i.e. none."""
+    X, gly, pha = STORES[population]
+    c_per_cod = level.species_composition[X]["C"] / 12.0  # C-mol per g COD of biomass
+    S = np.asarray(level.compute_stoich(level.default_parameters()))
+    acceptors = [s for s in ("SO2", "SNO3", "SNO2") if s in level.species_index]
+    base = dict(SNH4=10.0, SPO4=10.0, SIC=60.0)
+    base.update(SO2=2.0) if zone == "aerobic" else base.update(SNO3=5.0, **({"SNO2": 1.0} if "SNO2" in acceptors else {}))
+    x_c = 1000.0 * c_per_cod
+    for f_pha in (0.0, 0.003, 0.1, 0.3):
+        for f_gly in (0.0, 0.02, 0.1, 0.3, 0.5):
+            for f_pp in (0.01, 0.3) if population == "PAO" else (0.0,):
+                state = dict(base, **{X: 1000.0, gly: f_gly * x_c * 32.0, pha: f_pha * x_c * 36.0})
+                if population == "PAO":
+                    state["XPP"] = f_pp * x_c * 31.0
+                dc = S.T @ np.asarray(level.rates(state_vector(level, state), level.default_parameters(), conditions(), 0))
+                where = (f_pha, f_gly, f_pp)
+                for s in acceptors:
+                    assert dc[level.species_index[s]] <= 1e-9, (s, where, float(dc[level.species_index[s]]))
+                if "SN2" in level.species_index:
+                    assert dc[level.species_index["SN2"]] >= -1e-9, ("SN2", where)
+

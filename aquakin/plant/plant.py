@@ -29,9 +29,11 @@ from dataclasses import dataclass, field, replace
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from aquakin.core.hints import did_you_mean
 from aquakin.core.model import CompiledModel
+from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import (
     default_atol,
 )
@@ -42,6 +44,7 @@ from aquakin.plant import sensitivity as _sensitivity
 from aquakin.plant import spec as _spec
 from aquakin.plant import steady_solve as _steady
 from aquakin.plant.colored import ColoredJacobianManager
+from aquakin.plant.cstr import AerationUnit, _aeration_signal_name
 from aquakin.plant.dynamic_solve import _auto_colored_backward, _concrete_teval_key
 from aquakin.plant.errors import (
     UnitsError,
@@ -50,6 +53,7 @@ from aquakin.plant.errors import (
     WiringError,
     check_name,
 )
+from aquakin.plant.flow_setpoint import FlowParameterized, influent_stream, parameter_owners
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.recycle import RecycleResolver
 from aquakin.plant.results import (
@@ -60,9 +64,9 @@ from aquakin.plant.results import (
 # Re-exported, as ``aquakin.plant.plant.<name>`` is an import path for them.
 from aquakin.plant.results import SteadyStateResult as SteadyStateResult
 from aquakin.plant.signal_bus import order_signal_producers, validate_control_signals
-from aquakin.plant.solve_cache import SolveCache, structure_changed
+from aquakin.plant.solve_cache import SolveCache, settle_structure, structure_changed
 from aquakin.plant.steady_solve import NORM_RESIDUAL_WARN_FACTOR as NORM_RESIDUAL_WARN_FACTOR
-from aquakin.plant.streams import Stream, StreamSeries, make_scalars
+from aquakin.plant.streams import Stream, StreamSeries
 from aquakin.plant.temperature import (
     OPERATING_T_SIGNAL as _OPERATING_T_SIGNAL,
 )
@@ -73,11 +77,14 @@ from aquakin.plant.translators import (
     UnitScalingTranslator,
 )
 from aquakin.plant.units import (
+    FixedVolumeUnit,
     LiquidVolumeUnit,
     PHOperating,
     PlantTimeUnitAware,
+    SignalProducer,
     TemperatureSettable,
     Unit,
+    unit_as,
 )
 from aquakin.plant.units_check import (
     PlantUnitsReport,
@@ -305,13 +312,16 @@ class Plant:
         self._temperature_units: list[str] = []
         # Volumes (m^3) of the tracked units, in the same order -- precomputed
         # once so the heat-balance RHS need not re-read float(unit.volume) per call.
-        self._temperature_volumes: jnp.ndarray = jnp.zeros((0,))
+        # Plain floats, not a jnp array: the layout is often built inside a trace
+        # (the first solve under jax.jit), where a jnp array would be a tracer the
+        # plant then keeps after that trace ends.
+        self._temperature_volumes: tuple[float, ...] = ()
         self._temperature_block: tuple[int, int] = (0, 0)
         self._parameter_layout: ParameterLayout = ParameterLayout()
         self._model_param_index: dict[str, int] = {}
         # Static connection adjacency, rebuilt by _build_state_layout():
         self._inputs_by_unit: dict[str, list[Connection]] = {}
-        self._recycle_keys: list[tuple[str | None, str]] = []
+        self._recycle_keys: list[tuple[str, str]] = []
         # Model / unit / influent set last put on the plant's clock by
         # _resolve_time_unit, and whether the missing-time_unit warning was given.
         self._time_unit_key: tuple | None = None
@@ -338,6 +348,7 @@ class Plant:
         # _materialize_aeration / _materialize_dosing); reset by a structure change.
         self._aeration_materialized: bool = False
         self._dosing_materialized: bool = False
+        self._structure_settled: bool = False  # see solve_cache.settle_structure
         # Units the plant derived itself (the PI controllers a closed-loop
         # Aeration or a feedback DosingUnit requires). They follow from other
         # units' settings, so a flowsheet spec leaves them out.
@@ -385,6 +396,7 @@ class Plant:
         self._structure_changed()
 
     _structure_changed = structure_changed
+    _settle_structure = settle_structure
 
     def _check_unit_name(self, unit) -> None:
         """Refuse a unit name or port name the plant's addressing cannot read.
@@ -537,22 +549,24 @@ class Plant:
             If a named unit does not support a temperature (e.g. a separator).
         """
         kelvin = float(celsius) + 273.15
+        targets: list[TemperatureSettable] = []
         if units is None:
             targets = [
-                n
-                for n, u in self.units.items()
+                u
+                for u in self.units.values()
                 if isinstance(u, TemperatureSettable)
                 and "T" in getattr(u.model, "conditions_required", ())
             ]
         else:
-            targets = list(units)
-            for name in targets:
+            for name in units:
                 if name not in self.units:
                     raise UnknownUnitError(f"Unknown unit '{name}'.")
-                if not isinstance(self.units[name], TemperatureSettable):
+                unit = self.units[name]
+                if not isinstance(unit, TemperatureSettable):
                     raise WiringError(f"Unit '{name}' does not support set_temperature.")
-        for name in targets:
-            self.units[name].set_temperature(kelvin)
+                targets.append(unit)
+        for unit in targets:
+            unit.set_temperature(kelvin)
         # The compiled solves bake in the (now-changed) condition values, so they
         # must be recompiled on the next solve. The colored-Jacobian pattern is a
         # structural property of the (unchanged) state layout, so it stays valid.
@@ -572,14 +586,12 @@ class Plant:
         Returns ``self`` for chaining.
         """
         self.temperature_model = model
-        # Changing the temperature model changes the flat state length (an
-        # appended temperature block), so both the compiled solves and the
-        # structural colored-Jacobian builders (which cache seed matrices /
-        # patterns sized for the concrete state) are stale -- invalidate both
-        # (unlike set_temperature, which leaves the state size and pattern
-        # unchanged and so keeps the colored builders).
-        self._solve_cache.invalidate()
-        self._colored.reset()
+        # The temperature model is part of the plant's structure: it changes the
+        # flat state length (an appended temperature block), so the compiled
+        # solves and the colored-Jacobian builders are stale, and whether the
+        # recycle temperature map is state-invariant (heat balance: yes;
+        # algebraic: not in general), so the recycle verdicts are stale too.
+        self._structure_changed()
         return self
 
     def connect(
@@ -892,26 +904,27 @@ class Plant:
         """
         units = self._insertion_order
         pos = {u: i for i, u in enumerate(units)}
-        unit_conns = [c for c in self.connections if c.from_unit is not None]
-        forced_ids = {id(c) for c in unit_conns if c.initial_value is not None}
+        # Each edge between units, with its source unit's name.
+        unit_conns = [(c.from_unit, c) for c in self.connections if c.from_unit is not None]
+        forced_ids = {id(c) for _src, c in unit_conns if c.initial_value is not None}
 
         incoming = {u: [] for u in units}
         succ = {u: [] for u in units}
-        for c in unit_conns:
+        for src, c in unit_conns:
             if id(c) not in forced_ids:
                 incoming[c.to_unit].append(c)
-                succ[c.from_unit].append(c)
+                succ[src].append(c)
         indeg = {u: len(incoming[u]) for u in units}
 
         remaining = set(units)
         cut_ids: set[int] = set()
         order: list[str] = []
         while remaining:
-            ready = sorted((u for u in remaining if indeg[u] == 0), key=pos.get)
+            ready = sorted((u for u in remaining if indeg[u] == 0), key=pos.__getitem__)
             if not ready:
                 # Cycle: break it at the earliest-added remaining unit by cutting
                 # its still-active incoming edges (sources not yet emitted).
-                node = min(remaining, key=pos.get)
+                node = min(remaining, key=pos.__getitem__)
                 for c in incoming[node]:
                     if c.from_unit in remaining and id(c) not in cut_ids:
                         cut_ids.add(id(c))
@@ -925,14 +938,14 @@ class Plant:
                     indeg[c.to_unit] -= 1
 
         self._unit_order = order
-        forced = [c for c in unit_conns if id(c) in forced_ids]
-        auto_cut = [c for c in unit_conns if id(c) in cut_ids]
-        self._recycle_conns = forced + auto_cut
-        self._recycle_keys = [(c.from_unit, c.from_port) for c in self._recycle_conns]
+        forced = [(src, c) for src, c in unit_conns if id(c) in forced_ids]
+        auto_cut = [(src, c) for src, c in unit_conns if id(c) in cut_ids]
+        self._recycle_conns = [c for _src, c in forced + auto_cut]
+        self._recycle_keys = [(src, c.from_port) for src, c in forced + auto_cut]
         self._recycle_seeds = {}
-        for c in auto_cut:
-            net = self.units[c.from_unit].model
-            self._recycle_seeds[(c.from_unit, c.from_port)] = Stream(
+        for src, c in auto_cut:
+            net = self.units[src].model
+            self._recycle_seeds[(src, c.from_port)] = Stream(
                 Q=jnp.asarray(0.0), C=net.default_concentrations(), model=net
             )
 
@@ -969,11 +982,11 @@ class Plant:
         self._aeration_materialized = True
 
         from aquakin.plant.control import PIController
-        from aquakin.plant.cstr import _aeration_signal_name
 
         groups: dict[str, list[tuple[str, Unit, object]]] = {}
         for name in list(self._insertion_order):
-            aer = getattr(self.units[name], "aeration", None)
+            unit = self.units[name]
+            aer = unit.aeration if isinstance(unit, AerationUnit) else None
             if aer is None or not aer.is_closed_loop:
                 continue
             groups.setdefault(aer.controller_id(name), []).append((name, self.units[name], aer))
@@ -1126,6 +1139,9 @@ class Plant:
                 )
             if cid in self._derived_units:
                 continue
+            assert d0.setpoint is not None and d0.measured_species is not None, (
+                "a closed-loop dose has both (DosingUnit.__post_init__)"
+            )
             self.add_unit(
                 PIController(
                     name=cid,
@@ -1169,8 +1185,8 @@ class Plant:
         # parameter-block pattern, but for state): every per-unit slice above
         # keeps its index, so warm-starts and states_by_unit are unaffected.
         self._temperature_units = self.temperature_model.tracked_units(self)
-        self._temperature_volumes = jnp.asarray(
-            [float(self.units[n].volume) for n in self._temperature_units], dtype=float
+        self._temperature_volumes = tuple(
+            float(unit_as(self.units, n, FixedVolumeUnit).volume) for n in self._temperature_units
         )
         temp_size = self.temperature_model.state_size(self)
         self._temperature_block = (cursor, temp_size)
@@ -1317,6 +1333,7 @@ class Plant:
         Each model contributes one block, in the order models first
         appear via the unit-list iteration.
         """
+        self._settle_structure()
         blocks: dict[str, tuple[int, int]] = {}
         cursor = 0
         net_index: dict[str, int] = {}
@@ -1325,13 +1342,13 @@ class Plant:
             net_index[net.name] = i
             cursor += net.n_params
 
-        # Flow-setpoint blocks: one per unit carrying differentiable flow
-        # setpoints, appended after the kinetic blocks (so kinetic indices are
-        # unchanged). Each unit's setpoint defaults seed these slots; the unit
-        # reads the live values from the tail of its ``params_unit`` slice.
+        # Operating-parameter blocks: one per unit (then influent) with
+        # parameters, appended after the kinetic blocks (so kinetic indices are
+        # unchanged). Each owner's defaults seed these slots; a unit reads the
+        # live values from the tail of its ``params_unit`` slice.
         flow_blocks: dict[str, tuple[int, int]] = {}
-        for name in self._unit_order:
-            defaults = self._unit_flow_defaults(self.units[name])
+        for name, owner in self._parameter_owners().items():
+            defaults = self._unit_flow_defaults(owner)
             if defaults:
                 flow_blocks[name] = (cursor, len(defaults))
                 cursor += len(defaults)
@@ -1344,11 +1361,12 @@ class Plant:
         )
         return self._parameter_layout
 
+    _parameter_owners = parameter_owners
+
     @staticmethod
     def _unit_flow_defaults(unit) -> list[float]:
         """A flow-bearing unit's ordered setpoint defaults (``[]`` otherwise)."""
-        fn = getattr(unit, "flow_param_defaults", None)
-        return list(fn()) if fn is not None else []
+        return list(unit.flow_param_defaults()) if isinstance(unit, FlowParameterized) else []
 
     def _kinetic_param_size(self) -> int:
         """Total length of the kinetic (model) parameter blocks."""
@@ -1379,17 +1397,16 @@ class Plant:
         )
 
     def default_parameters(self) -> jnp.ndarray:
-        """Concatenated default parameters: kinetic models then flow setpoints."""
-        nets = self._ordered_models()
-        kinetic = (
-            jnp.concatenate([net.default_parameters() for net in nets]) if nets else jnp.zeros((0,))
-        )
-        flow_defaults: list[float] = []
-        for name in self._unit_order:
-            flow_defaults.extend(self._unit_flow_defaults(self.units[name]))
-        if flow_defaults:
-            return jnp.concatenate([kinetic, jnp.asarray(flow_defaults, dtype=float)])
-        return kinetic
+        """Concatenated default parameters: kinetic models then flow setpoints.
+
+        Evaluated eagerly, so it is a constant inside a ``jax.jit`` trace (a traced
+        default would route a forward solve to the differentiated path).
+        """
+        self._settle_structure()
+        blocks = [np.asarray(net.default_parameters()) for net in self._ordered_models()]
+        blocks += [self._unit_flow_defaults(o) for o in self._parameter_owners().values()]
+        with jax.ensure_compile_time_eval():
+            return jnp.asarray(np.concatenate([np.zeros((0,)), *blocks]).astype(float))
 
     def _plant_param_index(self) -> dict[str, int]:
         """Map ``"<model>.<param>"`` -> index in the flat plant parameter vector.
@@ -1408,8 +1425,9 @@ class Plant:
                 index[f"{net.name}.{pname}"] = start + local
         # Flow setpoints are addressed ``"<unit>.<setpoint>"`` (e.g.
         # ``"underflow_split.ras"``), the differentiable design-variable knobs.
+        owners = self._parameter_owners()
         for name, (fstart, _) in self._parameter_layout.unit_flow_blocks.items():
-            local_names = self.units[name].flow_param_local_names()
+            local_names = owners[name].flow_param_local_names()
             for j, local_name in enumerate(local_names):
                 key = f"{name}.{local_name}"
                 if key in index:
@@ -1551,9 +1569,10 @@ class Plant:
     def activated_sludge_reactors(self, *, require_volume: bool = True) -> list[str]:
         """The activated-sludge reactor units (CSTR / MBR), in plant order.
 
-        Identified by the CSTR-only ``aeration`` attribute -- the digester and
-        the other volumed units lack it. ``require_volume`` (the default)
-        additionally requires a ``volume`` field: warm-starts and sizing need
+        Identified as an :class:`~aquakin.plant.cstr.AerationUnit` (a CSTR, MBR
+        or IFAS tank) -- the digester and the other volumed units are not.
+        ``require_volume`` (the default) additionally requires a fixed volume
+        (:class:`~aquakin.plant.units.FixedVolumeUnit`): warm-starts and sizing need
         the volume, whereas the mixing-energy term wants every mechanically
         mixed reactor regardless. The single source of truth behind the
         warm-start / design / evaluation reactor heuristics.
@@ -1561,9 +1580,9 @@ class Plant:
         names = []
         for name in self._unit_order:
             unit = self.units[name]
-            if not hasattr(unit, "aeration"):
+            if not isinstance(unit, AerationUnit):
                 continue
-            if require_volume and not hasattr(unit, "volume"):
+            if require_volume and not isinstance(unit, FixedVolumeUnit):
                 continue
             names.append(name)
         return names
@@ -1632,13 +1651,13 @@ class Plant:
         # forward solve, the results-level stream reconstruction); under a trace the
         # slices are static-index slices that XLA constant-folds and CSE-dedupes
         # anyway, so recomputing them costs nothing and nothing is cached.
-        if isinstance(params_full, jax.core.Tracer):
+        if is_traced(params_full):
             return self._slice_unit_params(unit_name, params_full)
         cache = self.__dict__.get("_params_unit_cache")
         if cache is None or cache[0] is not params_full:
             # Slicing a concrete array closed over by jit still produces tracers.
             unit_params = self._slice_unit_params(unit_name, params_full)
-            if isinstance(unit_params, jax.core.Tracer):
+            if is_traced(unit_params):
                 return unit_params
             built = {
                 name: unit_params
@@ -1949,11 +1968,11 @@ class Plant:
         params_full: jnp.ndarray,
         signals: dict | None = None,
         design: dict | None = None,
-        recycle_map: list | None = None,
+        recycle_map: tuple | None = None,
         flow_map: jnp.ndarray | None = None,
     ) -> tuple[
-        dict[tuple[str | None, str], Stream],
         dict[tuple[str, str], Stream],
+        dict[tuple[str | None, str], Stream],
     ]:
         """Resolve every unit's output streams at one instant.
 
@@ -1979,28 +1998,10 @@ class Plant:
         if signals is None:
             signals = self._compute_signals(t, states, params_full)
         influent_override = (design or {}).get("influent", {})
-        streams: dict[tuple[str | None, str], Stream] = {}
-        for port_name, series in self.influents.items():
-            if port_name in influent_override:
-                ov = influent_override[port_name]
-                base = series.at(t)
-                # An influent override may be an ABSOLUTE replacement (a constant
-                # design, e.g. the steady-state IFT samples the influent at one
-                # time and overrides it) and/or a MULTIPLICATIVE scale on the
-                # time-sampled series (a dynamic operating-parameter sensitivity:
-                # scale the flow or a species' load). Both default to identity, so
-                # an absent key / a scale of 1.0 leaves the recorded influent
-                # unchanged. ``C_scale`` may be a scalar or a per-species array.
-                Q = ov.get("Q", base.Q) * ov.get("Q_scale", 1.0)
-                C = ov.get("C", base.C) * ov.get("C_scale", 1.0)
-                streams[(None, port_name)] = Stream(
-                    Q=Q,
-                    C=C,
-                    model=series.model,
-                    scalars=make_scalars(T=ov.get("T", base.scalars.get("T"))),
-                )
-            else:
-                streams[(None, port_name)] = series.at(t)
+        streams: dict[tuple[str | None, str], Stream] = {
+            (None, name): influent_stream(self, name, t, params_full, influent_override.get(name))
+            for name in self.influents
+        }
         resolved_flows = self._recycle._resolve_flows(
             t, params_full, states, design=design, flow_map=flow_map
         )
@@ -2396,7 +2397,7 @@ class Plant:
         state_full: jnp.ndarray,
         params_full: jnp.ndarray,
         design: dict | None = None,
-        recycle_map: list | None = None,
+        recycle_map: tuple | None = None,
         flow_map: jnp.ndarray | None = None,
     ) -> jnp.ndarray:
         states = self._split_state(state_full)
@@ -2518,7 +2519,7 @@ class Plant:
         """
         signals: dict = {}
         for name in self._signal_order:
-            unit = self.units[name]
+            unit = unit_as(self.units, name, SignalProducer)
             # Reconstruct each sensed source's stream from its state (a reactor's
             # output concentration is its state), so no swept stream is needed.
             sensed_outputs: dict[tuple[str, str], Stream] = {}
@@ -2763,11 +2764,11 @@ class Plant:
     _describe_state_index = _steady._describe_state_index
     _steady_forward_event = _steady._steady_forward_event
     _steady_forward_result = _steady._steady_forward_result
-    _steady_scale_floor = staticmethod(_steady._steady_scale_floor)
+    _steady_scale_floor = _steady._steady_scale_floor
     _steady_continuation_fallback = _steady._steady_continuation_fallback
     _steady_arclength_fallback = _steady._steady_arclength_fallback
     _steady_fallback_ladder = _steady._steady_fallback_ladder
-    _steady_forward_design = _steady._steady_forward_design
+    _steady_forward_frozen = _steady._steady_forward_frozen
     steady_state = _steady.steady_state
 
     # -- Operating-condition sensitivity inputs (shared steady + dynamic) -------

@@ -44,7 +44,8 @@ import logging as _logging
 _logging.getLogger("aquakin").addHandler(_logging.NullHandler())
 
 from aquakin.core.conditions import OperatingConditions, SpatialConditions
-from aquakin.core.model import CompiledModel, compile_model
+from aquakin.core.compiler import compile_model
+from aquakin.core.model import CompiledModel
 from aquakin.core.nodes import ASTNode, RateFunction
 from aquakin.core.parser import parse_rate_expression
 from aquakin.core.registry import register_rate_function, registered_rate_functions
@@ -174,6 +175,13 @@ from aquakin.plant import (
     Plant,
     PlantCheck,
     PlantSolution,
+    ResultsError,
+    SavedResults,
+    load_results,
+    EvaluationSettings,
+    Limit,
+    PlantEvaluation,
+    evaluate_plant,
     HeatBalanceTemperature,
     RatioSplitter,
     SetpointSplitter,
@@ -278,6 +286,7 @@ __all__ = [
     "DifferentiationConfig",
     "DispersedFlowReactor",
     "EigenDirection",
+    "EvaluationSettings",
     "Event",
     "EventedResult",
     "Experiment",
@@ -294,6 +303,7 @@ __all__ = [
     "IntegratorConfig",
     "KPIComparison",
     "LaplaceConfig",
+    "Limit",
     "MassBalance",
     "MixerUnit",
     "ModelComparison",
@@ -307,6 +317,7 @@ __all__ = [
     "ParticleTrackReactor",
     "Plant",
     "PlantCheck",
+    "PlantEvaluation",
     "PlantSolution",
     "PlantUnitIssue",
     "PlantUnitsReport",
@@ -317,7 +328,9 @@ __all__ = [
     "Progress",
     "RateFunction",
     "RatioSplitter",
+    "ResultsError",
     "SamplerConfig",
+    "SavedResults",
     "ScenarioComparison",
     "SensitivityResult",
     "SetpointSplitter",
@@ -380,6 +393,7 @@ __all__ = [
     "esdirk_adjoint_solve",
     "evaluate_bsm1",
     "evaluate_bsm2",
+    "evaluate_plant",
     "fisher_information",
     "fisher_information_from_fn",
     "fit",
@@ -396,6 +410,7 @@ __all__ = [
     "load_calibration",
     "load_model",
     "load_model_from_file",
+    "load_results",
     "mass_balance",
     "methane_to_co2e",
     "mixing_energy",

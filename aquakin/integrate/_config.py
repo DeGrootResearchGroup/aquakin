@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 import diffrax
 import jax.numpy as jnp
@@ -212,6 +212,9 @@ FORWARD_THROUGH_SOLVE_DIFF = (
 )
 #: The cap-free reverse-mode setting (the hand-written discrete adjoint).
 STABLE_REVERSE_DIFF = 'diff=aquakin.DifferentiationConfig(method="stable")'
+#: Forward mode with the stable method: the plant's augmented variational solve,
+#: refused by a fit and by ``Plant.solve`` (which do not serve it).
+FORWARD_STABLE_DIFF = 'diff=aquakin.DifferentiationConfig(mode="forward", method="stable")'
 #: How to make a solve the user builds forward-mode differentiable.
 FORWARD_REACTOR_REMEDY = (
     f"build the reactor with settings=aquakin.SolverSettings({FORWARD_THROUGH_SOLVE_DIFF}) "
@@ -221,6 +224,8 @@ FORWARD_REACTOR_REMEDY = (
 DTMAX_REACTOR_SETTINGS = (
     "settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(dtmax=...))"
 )
+#: How to cap ``Plant.solve``'s step (the plant takes its integrator directly).
+DTMAX_PLANT_INTEGRATOR = "integrator=aquakin.IntegratorConfig(dtmax=...)"
 
 
 @dataclass(frozen=True)
@@ -326,7 +331,29 @@ def check_finite_gradient(value, *, what: str, remedy: str) -> None:
         )
 
 
-class GradientCheckMixin:
+class SolverAttributes:
+    """The attributes :func:`~aquakin.integrate._solver.init_solver_settings`
+    stores on a reactor, declared.
+
+    Annotations only: no values, methods or ``__init__``. Every reactor that
+    calls ``init_solver_settings`` inherits this class (through
+    :class:`GradientCheckMixin`, or directly), so a type checker, and a reader,
+    sees what ``self.model`` or ``self.dtmax`` is where the reactor reads it.
+    """
+
+    model: CompiledModel
+    rtol: float
+    integrator: IntegratorConfig
+    diff: DifferentiationConfig
+    adjoint: diffrax.AbstractAdjoint | None
+    dtmax: float | None
+    max_steps: int
+    order: int
+    factormax: float | None
+    solver: diffrax.AbstractSolver | None
+
+
+class GradientCheckMixin(SolverAttributes):
     """Give every reactor a finiteness check for a hand-rolled reverse gradient.
 
     A reverse-mode gradient (``jax.grad``/``jax.jacrev``) taken *directly*
@@ -388,6 +415,14 @@ class GradientCheckMixin:
         return grad_value
 
 
+class ReactorSolution(Protocol):
+    """What a reactor's ``solve`` returns, as far as its consumers read it: the
+    concentrations ``C`` (a :class:`~aquakin.BatchSolution`, a
+    :class:`~aquakin.PFRSolution`, ...; each adds its own time or space axes)."""
+
+    C: jnp.ndarray
+
+
 @runtime_checkable
 class Reactor(Protocol):
     """Structural type for the solve-based reactors that ``sensitivity`` /
@@ -396,7 +431,7 @@ class Reactor(Protocol):
     Declares the contract those consumers actually rely on: the compiled
     ``model``, the five solver settings every reactor exposes (set uniformly
     by :func:`init_solver_settings` + :func:`resolve_state_atol`), and a
-    ``solve(C0, params=None, ...)`` whose extra arguments are reactor-specific
+    ``solve(C0, ..., params=...)`` whose other arguments are reactor-specific
     (a batch/biofilm reactor takes ``t_span`` / ``t_eval``; a PFR fixes its grid
     at construction; a particle reactor takes neither). ``CFDReactor`` is
     deliberately **not** a ``Reactor`` -- it exposes ``step()``, not ``solve()``.
@@ -409,6 +444,8 @@ class Reactor(Protocol):
     model: CompiledModel
     rtol: float
     atol: float | jnp.ndarray
+    integrator: IntegratorConfig
+    diff: DifferentiationConfig
     adjoint: diffrax.AbstractAdjoint | None
     dtmax: float | None
     max_steps: int
@@ -416,7 +453,11 @@ class Reactor(Protocol):
     factormax: float | None
     solver: diffrax.AbstractSolver | None
 
-    def solve(self, C0, params=None, *args, **kwargs):  # pragma: no cover
+    def solve(
+        self, C0: jnp.ndarray, *args: Any, **kwargs: Any
+    ) -> ReactorSolution:  # pragma: no cover - a Protocol signature
+        """Integrate from ``C0``; consumers pass ``params=`` and the reactor's own
+        arguments (``t_span`` / ``t_eval`` for a batch reactor) by keyword."""
         ...
 
 

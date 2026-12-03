@@ -27,19 +27,25 @@ pseudo-transient solver's convergence test can see. So each plant-wide steady
 state is followed by a stability run: both GAO groups seeded at 1 g COD/m3 and
 150 days forward; a negative growth rate means the state stands.
 
-On an all-acetate VFA at 20 C and pH 7 the PAO / GAO competition is close to
-neutral, and the GAOs' anoxic processes favour Competibacter; a propionate
-share, a lower temperature or a higher pH favour the PAOs, as López-Vázquez et
-al. (2009) predict. The heterotrophs' fermentation also makes propionate, so
-both influents below give a stable PAO state.
+The GAOs grow aerobically only (they are given no anoxic processes: no source
+in hand supports GAO denitrification). A propionate share, a lower temperature
+or a higher pH favour the PAOs, as López-Vázquez et al. (2009) predict, and the
+heterotrophs' fermentation also makes propionate, so both influents below give
+a stable PAO state.
 
 ## Results (20 C, pH 7)
 
 | | SF end of anaerobic zone (g COD/m3) | PAO (g COD/m3) | Effluent PO4 (g P/m3) |
 |---|---|---|---|
 | ASM2d | 1.05 | 581 | 3.00 |
-| plant-wide, VFA 75/25 | 0.41 | 707 | 2.68 |
-| plant-wide, all acetate | 0.42 | 685 | 2.88 |
+| plant-wide, VFA 75/25 | 0.35 | 1014 | 0.11 |
+| plant-wide, all acetate | 0.35 | 996 | 0.20 |
 
-Seeded GAOs die out in both plant-wide cases (Competibacter -0.042 and -0.019
-1/d, Alphaproteobacteria -0.041 and -0.051 1/d).
+Seeded GAOs die out in both plant-wide cases (Competibacter -0.020 and -0.004
+1/d, Alphaproteobacteria -0.023 and -0.031 1/d). The plant-wide level removes
+far more phosphate than ASM2d here: its anaerobic zone releases 33 g P/m3
+against the influent's 8, with more substrate fermented there (hydrolysis by
+the heterotrophs plus first-order hydrolysis, and fermentation at Barker and
+Dold's rate) and no GAO denitrification competing in the anoxic zone. The
+models differ in these processes, so the gap is a model difference, not a
+check.

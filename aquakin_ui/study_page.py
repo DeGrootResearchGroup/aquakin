@@ -48,6 +48,13 @@ def _js(value) -> str:
 
 
 #: The state holding the study dialog's draft.
+#: The styles a project's result tables may be written in, as aquakin names
+#: them (pinned to ``aquakin.utils.result_files.CSV_STYLES`` by the protocol test).
+CSV_STYLE_ITEMS = [
+    {"title": "Commas, decimal point (standard)", "value": "standard"},
+    {"title": "Semicolons, decimal comma", "value": "excel-comma-decimal"},
+]
+
 _STATE = "study_draft"
 _REDRAW = redraw(_STATE)
 
@@ -87,6 +94,20 @@ def _studies_panel(self: Editor) -> None:
         hide_details=True,
         classes="mb-2 ml-2",
         title="When off, running a study again replaces its results without asking",
+    )
+    v3.VSelect(
+        model_value=("csv_style", "standard"),
+        update_modelValue=(self.set_csv_style, "[$event]"),
+        items=("csv_style_items", CSV_STYLE_ITEMS),
+        label="Results tables (CSV)",
+        density="compact",
+        variant="outlined",
+        hide_details=True,
+        classes="mb-3",
+        title=(
+            "How this project's runs write their tables: for a spreadsheet whose decimal "
+            "mark is a comma, choose semicolons. New projects start with the style chosen last."
+        ),
     )
     html.Div(
         "No studies yet: set one up with New study (once the flowsheet has a file).",
@@ -311,6 +332,7 @@ def _study_field() -> None:
     _times_input()
     _run_time_input()
     _initial_state_input()
+    _unit_set_input()
     _parameter_values_input()
     _transforms_input()
     with html.Div(v_if="f.type === 'observables'"):
@@ -425,6 +447,29 @@ def _initial_state_input() -> None:
             v_if=f"{_DRAFT}.mode === 'file'",
             **_bound(f"{_DRAFT}.file"),
             label="File (from the project folder)",
+            **_COMMON,
+        )
+
+
+def _unit_set_input() -> None:
+    """Which units' states a run in time saves: all, none, or those chosen."""
+    with html.Div(v_if="f.type === 'unit_set'", classes="d-flex ga-2"):
+        v3.VSelect(
+            **_bound(f"{_DRAFT}.mode"),
+            items=(
+                "[{title: 'every unit', value: 'all'}, {title: 'none', value: 'none'}, "
+                "{title: 'the units chosen', value: 'chosen'}]",
+            ),
+            **_COMMON,
+        )
+        v3.VCombobox(
+            v_if=f"{_DRAFT}.mode === 'chosen'",
+            **_bound(f"{_DRAFT}.units"),
+            items=("study_choices.units || []",),
+            multiple=True,
+            chips=True,
+            closable_chips=True,
+            label="Units",
             **_COMMON,
         )
 

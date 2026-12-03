@@ -93,7 +93,8 @@ def study_settings() -> dict:
 
 def study_choices(flowsheet: str) -> dict:
     """List what a study of a flowsheet may name: its streams, its parameters
-    (as ``"<model>.<parameter>"``) and each stream's measured channels.
+    (as ``"<model>.<parameter>"``), each stream's measured channels, and the
+    units with a state (those a simulation's ``states`` may name).
 
     Parameters
     ----------
@@ -103,7 +104,8 @@ def study_choices(flowsheet: str) -> dict:
     Returns
     -------
     dict
-        ``{"streams": [...], "parameters": [...], "channels": {stream: [...]}}``.
+        ``{"streams": [...], "parameters": [...], "channels": {stream: [...]},
+        "units": [...]}``.
     """
     from aquakin.study import plant_choices
 
@@ -209,6 +211,28 @@ def run_study(path: str, replace: bool = False) -> dict:
     return study_status(path)
 
 
+def estimate_results(path: str) -> dict:
+    """Say how large a study's results will be before running it: a simulation
+    in time writes a value per saved time for every state and channel it
+    saves. Above 200 MB the reply warns and says what to save less of
+    (``time.t_eval``, ``states``, ``streams``); tell the user before running.
+
+    Parameters
+    ----------
+    path : str
+        The study folder.
+
+    Returns
+    -------
+    dict
+        ``rows``, ``columns``, ``bytes`` (``None`` when the solver chooses the
+        times, or for a study whose results are small) and ``warning``.
+    """
+    from aquakin.study import estimate_results as estimate
+
+    return estimate(path)
+
+
 def study_status(path: str) -> dict:
     """Say where a study stands and, while a run of it is in progress (started
     here, in the editor or anywhere else), how far it has got.
@@ -260,8 +284,11 @@ def cancel_study(path: str) -> dict:
 
 
 def study_results(path: str) -> dict:
-    """Read a study's results as data: per stream its values by channel for a
-    simulation; the summaries, tables and matrices of an analysis.
+    """Read a study's results as data, all but the series: the values of a
+    steady state by stream and channel; the summaries, tables and matrices of an
+    analysis; and the results ``index``, which says what each table in time
+    holds (its columns grouped by stream, rows, time range and units). Read a
+    series with ``query_results``.
 
     Parameters
     ----------
@@ -272,11 +299,76 @@ def study_results(path: str) -> dict:
     -------
     dict
         ``kind``, ``files``, the study's standing (``state``, ``has_results``,
-        ``reasons``, ``notes``) and its kind's results.
+        ``reasons``, ``notes``), ``index`` and its kind's results.
     """
     from aquakin.study import study_results as results
 
     return results(path)
+
+
+#: The most values ``query_results`` returns unless asked for more: a long run
+#: read whole would fill the conversation.
+QUERY_LIMIT = 2000
+
+
+def query_results(
+    path: str,
+    table: str,
+    columns: list[str] | None = None,
+    t: list[float] | None = None,
+    every: int | None = None,
+    stats: bool = False,
+    max_values: int = QUERY_LIMIT,
+) -> dict:
+    """Read part of one results table of a study (a simulation's ``streams`` or
+    ``measured`` series, a calibration's ``fitted`` and ``data``, a posterior's
+    ``draws``, ...), as ``study_results``' ``index`` lists them. Ask for the
+    columns and time window needed, or for statistics, rather than the whole
+    table: a reply over ``max_values`` values is refused with how to narrow it.
+
+    Parameters
+    ----------
+    path : str
+        The study folder.
+    table : str
+        A table of the index, or ``"stream:<name>"`` for a stream the run did
+        not save (by its name or ``"unit.port"``), rebuilt from the unit states
+        it did (a simulation in time that saved every unit's state, while the
+        study is fresh).
+    columns : list of str, optional
+        Column names or patterns, ``"<stream>.<channel>"`` (``"effluent.*"``,
+        ``"*.SNH"``). Default: every column.
+    t : list of float, optional
+        ``[start, end]``: only the rows in this time window, in the index's
+        ``time_unit``.
+    every : int, optional
+        Only every ``every``-th row.
+    stats : bool, optional
+        Each column's min, max, mean, time-weighted mean, 5th / 50th / 95th
+        percentiles and final value instead of its values, and each stream's
+        flow-weighted concentrations and mean loads (never refused).
+    max_values : int, optional
+        The most values to return (default 2000).
+
+    Returns
+    -------
+    dict
+        ``table``, ``rows``, ``time_unit``, ``units`` by column, and ``t`` and
+        ``columns`` (values by column, ``None`` where not finite) or ``stats``
+        (and ``streams``, the flow-weighted means and loads).
+    """
+    from aquakin.study import read_results
+
+    window = None if t is None else (t[0], t[1])
+    return read_results(
+        path,
+        table,
+        columns=columns,
+        t=window,
+        every=every,
+        stats=stats,
+        max_values=max_values,
+    )
 
 
 def copy_study(path: str, name: str) -> str:
@@ -342,6 +434,50 @@ def unfreeze_study(path: str, discard_results: bool = False) -> dict:
     return study_status(path)
 
 
+def project_settings(project: str) -> dict:
+    """Read a project's settings (its ``aquakin.yaml``): ``csv``, the style its
+    study runs write CSV tables in (``standard``: ``,`` between fields and
+    ``.`` decimals; ``excel-comma-decimal``: ``;`` and ``,``, for a spreadsheet
+    where the decimal mark is a comma).
+
+    Parameters
+    ----------
+    project : str
+        The project folder.
+
+    Returns
+    -------
+    dict
+        ``csv``, ``csv_styles`` (every style), ``file`` and ``set`` (whether
+        the project names its style, or the default applies).
+    """
+    from aquakin.study import project_settings as settings
+
+    return settings(project)
+
+
+def set_csv_style(project: str, style: str) -> dict:
+    """Set the style a project's study runs write their CSV tables in. Results
+    already written keep their style (every reader reads both), and no study
+    goes stale. Only set it when the user asked.
+
+    Parameters
+    ----------
+    project : str
+        The project folder.
+    style : str
+        ``standard`` or ``excel-comma-decimal`` (see ``project_settings``).
+
+    Returns
+    -------
+    dict
+        The project's settings, as ``project_settings`` gives them.
+    """
+    from aquakin.study import set_csv_style as set_style
+
+    return set_style(project, style)
+
+
 #: The tools here and what each may do to the user's files: ``"read"`` reads
 #: only, ``"write"`` adds files or records, ``"overwrite"`` may replace or
 #: delete what is there (given its ``replace`` / ``discard_results``).
@@ -353,11 +489,15 @@ TOOLS = (
     (read_study, "read"),
     (create_study, "write"),
     (update_study, "overwrite"),
+    (estimate_results, "read"),
     (run_study, "overwrite"),
     (study_status, "read"),
     (cancel_study, "write"),
     (study_results, "read"),
+    (query_results, "read"),
     (copy_study, "write"),
     (freeze_study, "write"),
     (unfreeze_study, "overwrite"),
+    (project_settings, "read"),
+    (set_csv_style, "overwrite"),
 )

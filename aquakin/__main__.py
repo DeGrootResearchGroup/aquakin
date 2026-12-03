@@ -36,7 +36,13 @@ form), ``plant_choices`` (``spec``, ``base_dir``: the streams, parameters and
 channels a study of it may name), ``read_study`` (``path``), ``create_study``
 (``project``, ``name``, ``study``), ``update_study`` (``path``, ``study``),
 ``simulation_study`` (``spec``, ``base_dir``: the settings of a plain simulation)
-and ``study_results`` (``path``: the results as plain data). A study is run in a process of its
+``study_results`` (``path``: the results as plain data, but the series) and
+``read_results`` (``path``, ``table``, ``columns``, ``t``, ``every``,
+``stats``, ``max_values``: the results index, or a slice of one table),
+``estimate_results`` (``path``: the rows, columns and bytes a run will write,
+with a warning above 200 MB), ``project_settings`` (``project``: its
+``aquakin.yaml`` settings, defaults filled in) and ``set_csv_style`` (``project``, ``style``: the style its runs write CSV
+tables in). A study is run in a process of its
 own, ``aquakin study run --json <path>``, which streams progress events.
 A failed request is answered
 ``{"id": ..., "ok": false, "error": message, "type": class name}`` (the message
@@ -136,6 +142,18 @@ def _handlers():
             req["spec"], base_dir=req.get("base_dir")
         ),
         "study_results": lambda req: _study_module().study_results(req["path"]),
+        "estimate_results": lambda req: _study_module().estimate_results(req["path"]),
+        "project_settings": lambda req: _study_module().project_settings(req["project"]),
+        "set_csv_style": lambda req: _study_module().set_csv_style(req["project"], req["style"]),
+        "read_results": lambda req: _study_module().read_results(
+            req["path"],
+            req.get("table"),
+            columns=req.get("columns"),
+            t=req.get("t"),
+            every=req.get("every"),
+            stats=bool(req.get("stats")),
+            max_values=req.get("max_values"),
+        ),
         "create_study": lambda req: str(
             _study_module().create_study(req["project"], req["name"], req["study"])
         ),
@@ -319,7 +337,7 @@ def _study_command(args) -> int:
 
 def main(argv=None) -> int:
     """Run the ``aquakin`` command line."""
-    parser = argparse.ArgumentParser(prog="aquakin", description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(prog="aquakin", description=(__doc__ or "").split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("serve", help="answer JSON-line requests from a front end")
     sub.add_parser("catalog", help="print the unit catalogue as JSON")

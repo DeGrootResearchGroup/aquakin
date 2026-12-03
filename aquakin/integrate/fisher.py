@@ -28,7 +28,9 @@ from dataclasses import dataclass, field
 import jax
 import jax.numpy as jnp
 import numpy as np
+from jax.typing import ArrayLike
 
+from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import (
     ConditionedReactor,
     Reactor,
@@ -39,6 +41,7 @@ from aquakin.integrate._common import (
     reactor_settings_key,
     with_adjoint,
 )
+from aquakin.integrate._config import DTMAX_REACTOR_SETTINGS
 from aquakin.integrate._linalg import _NULL_RTOL
 from aquakin.integrate._transforms import (
     dphysical_dunconstrained,
@@ -64,7 +67,7 @@ class Experiment:
     t_obs : jnp.ndarray
         Sampling times, strictly ascending and non-negative, shape ``(n_t,)``.
         The solve starts at ``t = 0``.
-    sigma : float or jnp.ndarray
+    sigma : float or array-like
         Measurement standard deviation: a scalar, one value per observed
         species ``(n_observed,)``, or one per observation ``(n_t, n_observed)``.
     observed_species : list of str, optional
@@ -95,7 +98,7 @@ class Experiment:
 
     C0: jnp.ndarray
     t_obs: jnp.ndarray
-    sigma: float | jnp.ndarray
+    sigma: ArrayLike
     observed_species: list[str] | None = None
     reactor: Reactor | None = None
     observation_fn: Callable | None = None
@@ -248,7 +251,7 @@ def _observation_noise(label, sigma, mask, n_t: int, n_out: int):
         if not measured.any():
             raise ValueError(f"{label}: mask leaves no observation.")
         keep = jnp.asarray(measured)
-    if not isinstance(sig, jax.core.Tracer) and np.any(np.asarray(sig)[measured] <= 0.0):
+    if not is_traced(sig) and np.any(np.asarray(sig)[measured] <= 0.0):
         raise ValueError(f"{label}: sigma must be positive at every measured entry.")
     if keep is None:
         return sig, None, sig
@@ -345,7 +348,7 @@ def fisher_information(
     check_finite_gradient(
         J,
         what="the Fisher-information sensitivity",
-        remedy="cap the reactor's integrator step with IntegratorConfig(dtmax=...)",
+        remedy=f"cap the reactor's integrator step with {DTMAX_REACTOR_SETTINGS}",
     )
     J = np.asarray(J)
     F = J.T @ J

@@ -46,7 +46,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import default_atol
+from aquakin.plant.coupling import CouplingAware
 
 if TYPE_CHECKING:
     from aquakin.plant.plant import Plant
@@ -155,9 +157,8 @@ class ColoredJacobianManager:
         # over diverse solids profiles, stateless units are empty.
         cps = {}
         for name, unit in plant.units.items():
-            fn = getattr(unit, "coupling_pattern", None)
-            if fn is not None:
-                cps[name] = (unit, fn())
+            if isinstance(unit, CouplingAware):
+                cps[name] = (unit, unit.coupling_pattern())
 
         # Diagonal: each unit's self_pattern, placed on its own state block.
         for name, (unit, cp) in cps.items():
@@ -181,7 +182,7 @@ class ColoredJacobianManager:
         # through the plant's flows rather than a concentration path (a
         # TSS-dependent thickener flow changing every downstream dilution) are not
         # modelled here; the probe supplies them.
-        tcache: dict[tuple, np.ndarray] = {}
+        tcache: dict[tuple, np.ndarray | None] = {}
 
         def _translator(src_net, tgt_net):
             key = (id(src_net), id(tgt_net))
@@ -219,7 +220,7 @@ class ColoredJacobianManager:
                 ):
                     continue  # not really coupled
                 if a_net is b_net:
-                    coupling = np.eye(a_net.n_species, dtype=bool)
+                    coupling = np.eye(b_net.n_species, dtype=bool)
                 else:
                     coupling = _translator(b_net, a_net)  # (a_nsp, b_nsp)
                     if coupling is None:
@@ -303,7 +304,7 @@ class ColoredJacobianManager:
         """
         plant = self.plant
         if self._root_finder is None:
-            if isinstance(params, jax.core.Tracer) or isinstance(y0, jax.core.Tracer):
+            if is_traced(params) or is_traced(y0):
                 return None  # can't build under trace
             t0a = jnp.asarray(float(t0))
             cached, _ = plant._recycle.cached_rhs(t0a, plant._split_state(y0), params)
@@ -392,7 +393,7 @@ class ColoredJacobianManager:
         plant = self.plant
         if self._adjoint_builder is not None:
             return self._adjoint_builder[0]
-        y_solve = None if y0 is None or isinstance(y0, jax.core.Tracer) else np.asarray(y0)
+        y_solve = None if y0 is None or is_traced(y0) else np.asarray(y0)
 
         # Build from the plant's OWN default operating point -- a concrete,
         # always-available representative state -- so the pattern (a structural
@@ -440,7 +441,7 @@ class ColoredJacobianManager:
             # atol avoids augmenting the per-component vector for the probe. A
             # traced atol (derived from a traced y0 under a gradient) has no
             # concrete value, so fall back to the default operating point's.
-            atol_ref = default_atol(y0, y0) if isinstance(atol, jax.core.Tracer) else atol
+            atol_ref = default_atol(y0, y0) if is_traced(atol) else atol
             atol_s = float(jnp.max(jnp.asarray(atol_ref)))
             rf, n_colors, ok = self._build_and_guard(
                 rhs_aug_y,
@@ -534,9 +535,7 @@ class ColoredJacobianManager:
         from aquakin.integrate.colored_jacobian import materialize_colored_jacobian
 
         if self._steady_builder is None:
-            if any(
-                isinstance(leaf, jax.core.Tracer) for leaf in jax.tree_util.tree_leaves((theta, y0))
-            ):
+            if any(is_traced(leaf) for leaf in jax.tree_util.tree_leaves((theta, y0))):
                 return None  # can't build under trace; fall back
 
             def rhs_y(y):

@@ -13,11 +13,6 @@ import pytest
 import aquakin
 
 
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
-
-
 def test_derived_BOD_matches_closed_form(asm1):
     # BOD5 proxy = 0.25 * (SS + XS + (1 - f_P) * (XB_H + XB_A)), f_P = 0.08.
     C = asm1.concentrations(
@@ -199,3 +194,45 @@ def test_cod_needs_a_cod_species(tmp_path):
     model = _model_file(tmp_path, _TWO_ROUTES.replace('"g_COD/m3"', '"g_N/m3"'))
     with pytest.raises(ValueError, match="has no species that carries COD"):
         aquakin.derived_COD(jnp.ones(4), model)
+
+
+@pytest.mark.parametrize(
+    "metric, expected",
+    [
+        (aquakin.derived_TSS, 0.75 * 10.0),  # 0.75 x XS
+        (aquakin.derived_COD, 10.0),  # XS carries 1 g COD / g COD
+        (aquakin.derived_TKN, 4.0),  # SNH, with no organic N present
+        (aquakin.derived_BOD, None),
+    ],
+)
+def test_a_concentration_array_without_a_model_names_it(metric, expected, asm1):
+    """Given a bare concentration array, a derived quantity says it needs the
+    model rather than failing on ``None`` inside; passing the model, as the
+    message says, gives the quantity."""
+    C = asm1.concentrations({"XS": 10.0, "SNH": 4.0}, base="zero")
+    with pytest.raises(TypeError, match=r"also need model; pass model="):
+        metric(C)
+    value = float(metric(C, asm1))
+    if expected is not None:
+        assert value == pytest.approx(expected, rel=1e-12)
+    else:
+        assert value > 0.0
+
+
+@pytest.mark.parametrize("metric", [aquakin.effluent_averages, aquakin.effluent_quality_index])
+def test_the_explicit_form_names_what_is_missing_and_works_once_given(metric, asm1):
+    """Given a time vector, the effluent metrics name the missing arguments
+    rather than failing inside the integral; passing them, as the message
+    says, gives the value of a constant effluent."""
+    t = jnp.array([0.0, 2.0])
+    C = jnp.stack([asm1.concentrations({"SNH": 4.0, "SNO": 6.0}, base="zero")] * 2)
+    with pytest.raises(TypeError, match=r"need C_traj, Q_traj and model; missing Q_traj, model\."):
+        metric(t, C)
+    Q = jnp.array([500.0, 500.0])
+    value = metric(t, C, Q, asm1)
+    if metric is aquakin.effluent_averages:
+        assert float(value["SNH"]) == pytest.approx(4.0, rel=1e-12)
+        assert float(value["SNO"]) == pytest.approx(6.0, rel=1e-12)
+    else:
+        # EQI of a constant effluent: Q * (B_TKN*TKN + B_NO*SNO) / 1000, with TKN = SNH here.
+        assert float(value) == pytest.approx(500.0 * (30.0 * 4.0 + 10.0 * 6.0) / 1000.0, rel=1e-12)

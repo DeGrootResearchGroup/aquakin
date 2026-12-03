@@ -14,11 +14,14 @@ model:
     oxidizing organisms and acetoclastic and hydrogenotrophic methanogens
     complete the digestion, with ADM1 kinetics and temperature dependence after
     Siegrist et al. Slowly biodegradable organics are hydrolyzed by the
-    heterotrophs under every electron-acceptor condition (ASM2d). Which groups are
+    heterotrophs (ASM2d) and, without oxygen or nitrate, also first-order in
+    themselves (Siegrist et al.). Which groups are
     active in a unit follows from its conditions alone; no process or parameter
     depends on the unit type. COD, nitrogen and carbon are balanced in every process through
     declared compositions and solved coefficients. pH enters as a condition at
-    this level; there is no phosphorus, alkalinity or gas phase.
+    this level; there is no phosphorus or alkalinity. The dissolved gases are
+    declared (gases:), and the unit that owns a gas phase (aeration, a
+    digester headspace) transfers them.
   references:
     - "Henze, Gujer, Mino, Matsuo, Wentzel, Marais & van Loosdrecht (1999). Activated Sludge Model No. 2d, ASM2d. Water Sci. Technol. 39(1), 165-182. doi:10.1016/S0273-1223(98)00829-4"
     - "Batstone, Keller, Angelidaki, Kalyuzhnyi, Pavlostathis, Rozzi, Sanders, Siegrist & Vavilin (2002). Anaerobic Digestion Model No. 1 (ADM1). IWA Scientific and Technical Report No. 13."
@@ -26,6 +29,7 @@ model:
     - "Siegrist, Vogt, Garcia-Heras & Gujer (2002). Mathematical model for meso- and thermophilic anaerobic sewage sludge digestion. Environ. Sci. Technol. 36(5), 1113-1123. doi:10.1021/es010139p"
     - "Barker & Dold (1997). General model for biological nutrient removal activated-sludge systems: model presentation. Water Environ. Res. 69(5), 969-984."
     - "Hauduc, Rieger, Oehmen, van Loosdrecht, Comeau, Heduit, Vanrolleghem & Gillot (2013). Critical review of activated sludge modeling: state of process knowledge, modeling concepts, and limitations. Biotechnol. Bioeng. 110(1), 24-46. doi:10.1002/bit.24624"
+    - "Anthonisen, Loehr, Prakasam & Srinath (1976). Inhibition of nitrification by ammonia and nitrous acid. J. Water Pollut. Control Fed. 48(5), 835-852."
     - "Ikumi, Harding & Ekama (2014). Biodegradability of wastewater and activated sludge organics in anaerobic digestion. Water Res. 56, 267-279. doi:10.1016/j.watres.2014.02.008"
     - "Seco, Ribes, Serralta & Ferrer (2004). Biological nutrient removal model No.1 (BNRM1). Water Sci. Technol. 50(6), 69-78. doi:10.2166/wst.2004.0361"
     - "Insel, Ozyildiz, Okutman-Tas, Guven, Zengin, Pala-Ozkok, Sagir Kurt, Atli, Artan, Takacs & Cokgor (2022). A comprehensive evaluation of process kinetics: a plant-wide approach for nutrient removal and biogas production. Water Res. 217, 118410. doi:10.1016/j.watres.2022.118410"
@@ -67,7 +71,7 @@ conditions:
 # to the air and a digester to its headspace (aquakin.core.gases has the gas
 # properties and their sources). molar_mass converts each species' units to
 # mol/L: g O2, g N (28 g per mol N2), g COD (64 per mol CH4, 16 per mol H2) and
-# g C per m3. Only the un-ionised H2CO3* of the inorganic carbon transfers.
+# g C per m3. Only the un-ionized H2CO3* of the inorganic carbon transfers.
 gases:
   temperature_field: T
   pH_field: pH
@@ -99,27 +103,24 @@ parameters:
   KNH4_AUT:   {value: 1.0,   units: "g_N/m3",   bounds: [0.1, 10.0],  transform: positive_log}
   etaNO3_H:   {value: 0.8,   units: "-", bounds: [0.1, 1.0], transform: logit}
   etaNO3_HYD: {value: 0.6,   units: "-", bounds: [0.1, 1.0], transform: logit}
-  # Heterotroph hydrolysis without oxygen or nitrate, relative to aerobic.
-  # 0.144 matches the methane production (+0.1%) and particulate COD
-  # destruction (53.9% against 54.2%) of BSM2's ADM1 digester on the BSM2
-  # feed, consistent with full-scale plant-wide fits that find anaerobic
-  # hydrolysis well below the activated-sludge literature values (Insel et al.
-  # 2022). At digester solids the hydrolysis is saturated in XS/XH, so it runs
-  # at a capacity proportional to this factor: 0.12 leaves 15% less methane,
-  # 0.2 makes 8% more (ASM2d's 0.4, 9%).
-  etafe:      {value: 0.144, units: "-", bounds: [0.05, 1.0], transform: logit}
+  # Hydrolysis without oxygen or nitrate has two terms. The heterotrophs
+  # hydrolyze at ASM2d's reduced factor (Henze et al. 1999), which dominates
+  # in activated sludge, where heterotrophs are abundant; and the slowly
+  # biodegradable organics hydrolyze first-order, whichever organisms are
+  # present (Siegrist et al. 2002, Table 3: 0.25 1/d at 35 C, 0.4 at 55 C,
+  # exp(0.024 (T - 35))), which dominates in a digester.
+  etafe:      {value: 0.4,   units: "-", bounds: [0.05, 1.0], transform: logit}
+  kH_AN:      {value: 0.25,  units: "1/d", bounds: [0.02, 2.0], transform: positive_log, prior: {mean: 0.25, std: 0.125}, temperature: {theta: 1.024290318, ref_T: 308.15}}
   YH:         {value: 0.625, units: "g_COD/g_COD", bounds: [0.4, 0.8], transform: logit}
   YAUT:       {value: 0.24,  units: "g_COD/g_N",   bounds: [0.1, 0.4], transform: positive_log}
   fXI:        {value: 0.1,   units: "g_COD/g_COD", bounds: [0.02, 0.3], transform: logit}
 
   # Fermentation: heterotroph growth on SF without oxygen or nitrate (Barker
-  # and Dold 1997; Hauduc et al. 2013). Substrate uptake rate at 20 C (the
-  # anaerobic growth rate 0.3 1/d over the yield 0.1) and its temperature
-  # coefficient, and the half-saturation (ASM2d's is 4, Barker and Dold's 2),
-  # are provisional until a literature source is found; the anaerobic yield
-  # is Ekama and Wentzel's.
-  q_FE:       {value: 3.0,   units: "1/d", bounds: [0.5, 20.0], transform: positive_log, prior: {mean: 3.0, std: 1.5}, temperature: {theta: 1.04, ref_T: 293.15}}
-  K_FE:       {value: 5.0,   units: "g_COD/m3", bounds: [0.5, 500.0], transform: positive_log, prior: {mean: 5.0, std: 2.5}}
+  # and Dold 1997; Hauduc et al. 2013). Barker and Dold's Tables 5-6, at 20 C:
+  # maximum fermentation rate (substrate uptake) 4.0 1/d with theta 1.029,
+  # half-saturation 2.0 g COD/m3, anaerobic yield 0.100.
+  q_FE:       {value: 4.0,   units: "1/d", bounds: [0.5, 20.0], transform: positive_log, prior: {mean: 4.0, std: 2.0}, temperature: {theta: 1.029, ref_T: 293.15}}
+  K_FE:       {value: 2.0,   units: "g_COD/m3", bounds: [0.2, 500.0], transform: positive_log, prior: {mean: 2.0, std: 1.0}}
   Y_FE:       {value: 0.10,  units: "g_COD/g_COD", bounds: [0.02, 0.2], transform: logit, prior: {mean: 0.1, std: 0.02}}
   # Heterotroph decay without oxygen or nitrate, relative to aerobic
   # (provisional, as above): what lets the heterotrophs persist in a digester on
@@ -142,7 +143,10 @@ parameters:
   K_I_h2_pro: {value: 0.0035, units: "g_COD/m3", bounds: [0.00035, 0.035], transform: positive_log, prior: {mean: 0.0035, std: 0.00175}}
   K_S_IN:     {value: 1.4,   units: "g_N/m3",   bounds: [0.14, 14.0],  transform: positive_log, prior: {mean: 1.4, std: 0.7}}
   K_I_nh3:    {value: 25.2,  units: "g_N/m3",   bounds: [2.52, 252.0], transform: positive_log, prior: {mean: 25.2, std: 12.6}}
-  pKa_IN:     {value: 8.955, units: "-"}
+  # Temperature of the ammonium / ammonia equilibrium (Anthonisen et al.
+  # 1976): Kb/Kw = exp(T_FA / T). Its pKa, 9.40 at 20 C and 8.94 at 35 C,
+  # is within 0.015 of ADM1's van't Hoff form over that range.
+  T_FA:       {value: 6344.0, units: "K"}
   pH_LL_su:   {value: 4.0,   units: "-"}
   pH_UL_su:   {value: 5.5,   units: "-"}
   pH_LL_ac:   {value: 6.0,   units: "-"}
@@ -187,7 +191,9 @@ expressions:
   ph_inhibition_su: "pH_inhibit(pH_LL_su, pH_UL_su)"
   ph_inhibition_ac: "pH_inhibit(pH_LL_ac, pH_UL_ac)"
   ph_inhibition_h2: "pH_inhibit(pH_LL_h2, pH_UL_h2)"
-  nh3_inhibition_ac: "monod_inh([SNH4] * (1 - pH_switch(pKa_IN)), K_I_nh3)"
+  # Free ammonia, as N, at the temperature and pH of the unit.
+  free_ammonia: "[SNH4] * 10 ** {pH} / (exp(T_FA / {T}) + 10 ** {pH})"
+  nh3_inhibition_ac: "monod_inh(free_ammonia, K_I_nh3)"
   h2_inhibition_pro: "monod_inh([SH2], K_I_h2_pro)"
   # Heterotroph substrate terms (ASM2d): SF and the fermentation products
   # compete in proportion. ASM2d's SA is all the fermentation products; here
@@ -201,10 +207,17 @@ reactions:
   # --- Hydrolysis ---------------------------------------------------------
   - name: hydrolysis
     description: >
-      Hydrolysis of slowly biodegradable organics by the heterotrophs under
-      every condition (ASM2d: full rate with oxygen, reduced with nitrate and
-      further reduced without either).
+      Hydrolysis of slowly biodegradable organics by the heterotrophs (ASM2d:
+      full rate with oxygen, reduced with nitrate and further without either).
     rate: "Kh * monod_ratio([XS], [XH], KX) * [XH] * (aerobic + etaNO3_HYD * anoxic + etafe * anaerobic)"
+    stoichiometry: {XS: -1.0, SF: 1.0, SNH4: auto, SIC: auto}
+  - name: anaerobic_hydrolysis
+    description: >
+      Hydrolysis without oxygen or nitrate, first-order in the slowly
+      biodegradable organics (Siegrist et al. 2002), alongside the
+      heterotrophs' own, so a digester hydrolyses whatever biomass its feed
+      carries.
+    rate: "kH_AN * [XS] * anaerobic"
     stoichiometry: {XS: -1.0, SF: 1.0, SNH4: auto, SIC: auto}
 
   # --- Heterotrophs (ASM2d) -----------------------------------------------

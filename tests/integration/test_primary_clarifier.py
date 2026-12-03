@@ -4,14 +4,8 @@ import jax
 import jax.numpy as jnp
 import pytest
 
-import aquakin
 from aquakin.plant.primary_clarifier import PrimaryClarifier
 from aquakin.plant.streams import Stream
-
-
-@pytest.fixture
-def asm1():
-    return aquakin.load_model("asm1")
 
 
 def _state(asm1, overrides):

@@ -10,16 +10,25 @@ from __future__ import annotations
 import contextlib
 import warnings
 from collections.abc import Callable, Mapping
+from typing import TypeVar
 
 import diffrax
 import equinox as eqx
-import jax
 import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.model import CompiledModel
 from aquakin.core.tolerance import default_atol
-from aquakin.integrate._config import FORWARD_DIFF, FORWARD_REACTOR_REMEDY, SolverSettings
+from aquakin.core.tracing import is_traced
+from aquakin.integrate._config import (
+    FORWARD_DIFF,
+    FORWARD_REACTOR_REMEDY,
+    SolverAttributes,
+    SolverSettings,
+)
+
+#: What :func:`check_solve_result` passes through unchanged.
+_T = TypeVar("_T")
 
 
 def validate_t_eval(t_eval_arr: jnp.ndarray, t0: float, t1: float) -> None:
@@ -45,7 +54,7 @@ def validate_t_eval(t_eval_arr: jnp.ndarray, t0: float, t1: float) -> None:
     """
     if t_eval_arr.ndim != 1:
         raise ValueError(f"t_eval must be 1-D; got shape {tuple(t_eval_arr.shape)}.")
-    if isinstance(t_eval_arr, jax.core.Tracer):
+    if is_traced(t_eval_arr):
         return
     t_eval_np = np.asarray(t_eval_arr)
     if t_eval_np.size == 0:
@@ -97,7 +106,7 @@ def _coerce_atol(atol, n_species: int):
         # Python float, but a traced value is returned as the 0-d array: calling
         # ``float()`` on a tracer raises a concretization error, which would
         # otherwise prevent jitting a solve whose ``atol`` flows in under tracing.
-        if isinstance(arr, jax.core.Tracer):
+        if is_traced(arr):
             return arr
         return float(arr)
     if arr.shape != (n_species,):
@@ -134,7 +143,7 @@ def step_budget_message(max_steps, what: str) -> str:
     )
 
 
-def check_solve_result(result, outputs, *, max_steps, what: str):
+def check_solve_result(result, outputs: _T, *, max_steps, what: str) -> _T:
     """Raise if a solve run with ``throw=False`` did not finish; else return ``outputs``.
 
     A solve whose ``diffeqsolve`` raises on failure (``throw=True``) does so
@@ -173,7 +182,7 @@ def check_solve_result(result, outputs, *, max_steps, what: str):
         (``equinox.EquinoxRuntimeError``, a subclass, unless the budget ran out).
     """
     failed = jnp.invert(diffrax.is_okay(result))
-    if isinstance(failed, jax.core.Tracer):
+    if is_traced(failed):
         return result.error_if(outputs, failed)
     failed = np.asarray(failed)
     if not failed.any():
@@ -184,6 +193,26 @@ def check_solve_result(result, outputs, *, max_steps, what: str):
     # Equinox's error type, as ``throw=True`` raised: callers that recognize a
     # failed solve by it (the calibration multistart) keep doing so.
     raise eqx.EquinoxRuntimeError(f"The {what} stopped before the end of its span: {reason}")
+
+
+def saved_steps(sol) -> tuple[jnp.ndarray, jnp.ndarray]:
+    """The saved times and states ``(sol.ts, sol.ys)`` of a diffrax solve.
+
+    Diffrax types both as optional, ``None`` when the ``SaveAt`` saves no step;
+    every caller here saves some (``t1=True`` or ``ts=``), so they are arrays.
+
+    Parameters
+    ----------
+    sol : diffrax.Solution
+        A solve whose ``SaveAt`` saves at least one step.
+
+    Returns
+    -------
+    ts, ys : jnp.ndarray
+        The saved times and the states at them.
+    """
+    assert sol.ts is not None and sol.ys is not None, "this solve's SaveAt saves steps"
+    return sol.ts, sol.ys
 
 
 @contextlib.contextmanager
@@ -389,7 +418,7 @@ def resolve_layered_atol(model, atol, n_compartments):
     )
 
 
-def init_solver_settings(reactor, model, settings: SolverSettings) -> None:
+def init_solver_settings(reactor: SolverAttributes, model, settings: SolverSettings) -> None:
     """Store the solver settings every reactor shares, on ``reactor``.
 
     Resolves the public :class:`SolverSettings` (its ``rtol`` and its
@@ -451,11 +480,11 @@ def build_implicit_solver(
     atol,
     *,
     order=5,
-    solver=None,
+    solver: diffrax.AbstractSolver | None = None,
     colored_root_finder=None,
     force_root_finder=False,
     linear_solver=None,
-):
+) -> diffrax.AbstractSolver:
     """The single source of truth for the implicit ODE solver, shared by EVERY
     aquakin solve so the forward and discrete-adjoint paths cannot silently drift.
 

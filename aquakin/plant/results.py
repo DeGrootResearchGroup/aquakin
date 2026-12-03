@@ -24,11 +24,13 @@ import jax.numpy as jnp
 from aquakin.core.hints import did_you_mean
 from aquakin.integrate._solution import (
     name_list,
+    plot_species,
     requested_units,
     species_columns,
     species_in_unit,
 )
 from aquakin.plant.errors import UnknownUnitError
+from aquakin.plant.saved.folder import save_solution
 
 if TYPE_CHECKING:
     from aquakin.plant.plant import Plant
@@ -297,26 +299,19 @@ class PlantSolution:
         KeyError
             For an unknown unit / species, or a non-concentration unit (hinted).
         """
-        import numpy as np
-
-        from aquakin.integrate._common import require_matplotlib
-
-        plt = require_matplotlib()
+        unit = self.plant._unit_or_raise(unit_name)
         names = self.plant.list_species(unit_name) if species is None else name_list(species)
-        if ax is None:
-            _, ax = plt.subplots()
-        t = np.asarray(self.t)
-        net = self.plant.units[unit_name].model
-        for sp in names:
-            ax.plot(t, np.asarray(self.C_named(unit_name, sp)), label=sp, **kwargs)
-        unit = self.time_unit
-        ax.set_xlabel(f"time [{unit}]" if unit else "time")
-        if len(names) == 1:
-            ax.set_ylabel(f"{names[0]} [{net.units_of(names[0])}]")
-        else:
-            ax.set_ylabel(f"{unit_name} concentration")
-            ax.legend()
-        return ax
+        series = {sp: self.C_named(unit_name, sp) for sp in names}
+        clock = self.time_unit
+        return plot_species(
+            self.t,
+            series,
+            xlabel=f"time [{clock}]" if clock else "time",
+            units_of=unit.model.units_of,
+            ylabel=f"{unit_name} concentration",
+            ax=ax,
+            **kwargs,
+        )
 
     def to_dataframe(self, unit: str, *, units_in_columns: bool = False, units=None):
         """Return one unit's state trajectory as a pandas ``DataFrame``.
@@ -388,6 +383,73 @@ class PlantSolution:
         df = self.to_dataframe(unit, units_in_columns=units_in_columns, units=units)
         return df.to_csv(path_or_buf, **kwargs)
 
+    def save(
+        self,
+        folder,
+        *,
+        params=None,
+        streams=(),
+        observables=(),
+        states: str | list[str] = "all",
+        boundaries: bool = True,
+    ):
+        """Save the solution to a folder, as a ``simulate`` study's run saves
+        its results, to read back with :func:`aquakin.load_results`.
+
+        The folder holds ``streams.csv`` (each stream saved whole,
+        ``<stream>.<Q|T|species>``), ``measured.csv`` (the measured channels),
+        ``states/<unit>.csv`` (each unit's state over time),
+        ``final_state.yaml``, ``parameters.yaml``, and ``index.yaml`` and
+        ``statistics.yaml`` (what each table holds, with units, and each
+        series' statistics). Floats are written with ``repr``, so every number
+        reads back exactly; the tables are CSV in the standard style.
+
+        Parameters
+        ----------
+        folder : str or pathlib.Path
+            The folder to write (created if needed). It must not hold saved
+            results already.
+        params : array-like, optional
+            The parameter vector the solution was solved with; default the
+            plant's defaults, as :meth:`Plant.solve` uses. Streams and measured
+            channels are computed with it.
+        streams : sequence of str, optional
+            Streams to save whole, by name or ``"unit.port"``.
+        observables : sequence of PlantObservable, optional
+            Measured channels to save.
+        states : "all", "none" or list of str, optional
+            The units whose state over time is saved (default every unit).
+        boundaries : bool, optional
+            Also save the streams that leave the plant and the influents that
+            enter it (default ``True``).
+
+        Returns
+        -------
+        pathlib.Path
+            The folder.
+
+        Raises
+        ------
+        ResultsError
+            If the folder already holds saved results, or ``states`` names a
+            unit without a state.
+
+        Examples
+        --------
+        >>> sol = plant.solve((0.0, 14.0), t_eval=jnp.linspace(0, 14, 1345))  # doctest: +SKIP
+        >>> sol.save("runs/week", streams=["effluent"])  # doctest: +SKIP
+        >>> aquakin.load_results("runs/week").read("streams", stats=True)  # doctest: +SKIP
+        """
+        return save_solution(
+            self,
+            folder,
+            params=params,
+            streams=streams,
+            observables=observables,
+            states=states,
+            boundaries=boundaries,
+        )
+
 
 @dataclass
 class SteadyStateResult:
@@ -401,23 +463,24 @@ class SteadyStateResult:
         per-unit values, or as ``solve(y0=...)`` to start a dynamic run. From
         :meth:`steady_state` it carries the implicit-function-theorem parameter
         gradient (``jax.grad`` of a loss on it flows to the plant parameters).
-    converged : bool
+    converged : bool or jnp.ndarray
         ``True`` if steady state was reached -- the dynamics died out before the
         ``max_time`` cap (forward) or the residual fell below ``tol`` within
-        ``max_iter`` (algebraic PTC).
+        ``max_iter`` (algebraic PTC). Under an outer ``jit`` / ``grad`` trace
+        this and the other diagnostics are traced arrays.
     time : float or None
         The time (plant units) at which a *forward* solve settled, or
         ``max_time`` if it did not; ``None`` for the algebraic solve.
     solution : PlantSolution or None
         The underlying forward solve (terminating at ``time``); ``None`` for the
-        algebraic solve.
+        algebraic solve and for its ``"ptc->forward"`` fallback.
     method : str
         How the steady state was found: ``"forward"`` (integrate-to-steady),
         ``"ptc"`` (pseudo-transient continuation), or ``"ptc->forward"`` (PTC did
         not converge and the forward fallback was used).
-    iterations : int or None
+    iterations : int, jnp.ndarray or None
         PTC iteration count (``None`` for the forward method).
-    residual : float or None
+    residual : float, jnp.ndarray or None
         The scaled steady-state residual ``max_i |dy_i/dt| /
         max(|y_i|, scale_floor)`` of ``state``: the final PTC residual for the
         algebraic solve, and the residual of the returned state for the forward
@@ -426,12 +489,12 @@ class SteadyStateResult:
     """
 
     state: jnp.ndarray
-    converged: bool
+    converged: bool | jnp.ndarray
     time: float | None = None
     solution: PlantSolution | None = None
     method: str = "forward"
-    iterations: int | None = None
-    residual: float | None = None
+    iterations: int | jnp.ndarray | None = None
+    residual: float | jnp.ndarray | None = None
     # Whether an *operating-branch* steady state exists at these parameters.
     # ``True`` for a converged solve; ``False`` when pseudo-arclength continuation
     # found the operating branch folds before the target (a saddle-node

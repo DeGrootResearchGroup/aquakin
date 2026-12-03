@@ -22,6 +22,7 @@ from aquakin_ui.icons import SVG
 
 from .conftest import PROJECTS
 from .inprocess import InProcessWorker
+from .waiting import until
 
 BSM1 = PROJECTS / "bsm1" / "flowsheet.yaml"
 _names = itertools.count()
@@ -38,16 +39,6 @@ def make_editor():
         return Editor(server, worker=worker, path=path), worker
 
     return make
-
-
-async def _until(condition, timeout=60.0):
-    """Wait on the running loop until ``condition()`` holds."""
-    loop = asyncio.get_running_loop()
-    end = loop.time() + timeout
-    while not condition():
-        if loop.time() > end:
-            raise AssertionError("timed out")
-        await asyncio.sleep(0.01)
 
 
 # -- aquakin's checks run in the background ---------------------------------
@@ -70,7 +61,7 @@ def test_checks_wait_for_quiet_then_run_once_off_the_loop(make_editor):
         assert ed.state.checking and not ed.state.checked
         await asyncio.sleep(CHECK_DELAY / 2)
         assert worker.count("check_unit") == 0  # still quiet
-        await _until(lambda: not ed.state.checking)
+        await until(lambda: not ed.state.checking)
 
     asyncio.run(go())
     assert ed.state.checked
@@ -89,7 +80,7 @@ def test_the_redraw_after_the_checks_keeps_unapplied_edits_marked(make_editor):
     async def go():
         ed.schedule_checks()
         ed.state.sel_dirty = True  # the page marks a typed edit
-        await _until(lambda: not ed.state.checking)
+        await until(lambda: not ed.state.checking)
 
     asyncio.run(go())
     assert ed.state.checked and ed.state.sel_dirty
@@ -102,7 +93,7 @@ def test_a_unit_error_is_published_and_skips_the_plant_check(make_editor):
 
     async def go():
         ed.on_dropped({"kind": "cstr", "position": {"x": 0, "y": 600}})  # no volume
-        await _until(lambda: ed.state.checked and not ed.state.checking)
+        await until(lambda: ed.state.checked and not ed.state.checking)
 
     asyncio.run(go())
     uid = ed.state.selected
@@ -147,7 +138,7 @@ def test_a_background_round_asks_only_for_what_changed(make_editor):
 
     async def round_of_checks():
         ed.schedule_checks()
-        await _until(lambda: not ed.state.checking)
+        await until(lambda: not ed.state.checking)
 
     asyncio.run(round_of_checks())
     assert worker.count("check_unit") == n_units and worker.count("check_spec") == 1
@@ -199,7 +190,7 @@ def test_save_runs_off_the_page_and_keeps_an_edit_made_meanwhile(make_editor, tm
         ed.save()
         assert ed.state.busy
         ed.on_move([{"id": "tank1", "position": {"x": 5.0, "y": 7.0}}])
-        await _until(lambda: not ed.state.busy)
+        await until(lambda: not ed.state.busy)
 
     asyncio.run(go())
     assert ed.state.message == f"saved {target}"
@@ -217,7 +208,7 @@ def test_a_save_the_worker_refuses_is_reported_and_frees_the_buttons(make_editor
 
     async def go():
         ed.save()
-        await _until(lambda: not ed.state.busy)
+        await until(lambda: not ed.state.busy)
 
     asyncio.run(go())
     assert ed.state.message == f"could not save {target}: the disk is full"
@@ -525,6 +516,118 @@ def test_an_sbr_set_up_in_the_form_builds_and_survives_save_and_open(make_editor
 
 def _node(ed, uid):
     return next(n for n in ed.state.nodes if n["id"] == uid)
+
+
+def _waiting(rows):
+    """``rows`` as the page sends them from Apply: the first marked waiting."""
+    return [{**rows[0], "waiting": True}, *(dict(r) for r in rows[1:])]
+
+
+def _drawn(ed):
+    """Whether the form is drawn without a waiting mark, the first row carrying
+    a revision: rows the page takes over whatever it holds."""
+    rows = ed.state.sel_rows
+    return "revision" in rows[0] and not any(r.get("waiting") for r in rows)
+
+
+def test_apply_draws_the_applied_form_over_the_page_rows(make_editor):
+    """The page marks a row waiting when Apply is pressed and takes no input
+    until rows come back; an applied form comes back as the document has it,
+    marked so the page takes it, and no longer unapplied."""
+    ed, _ = make_editor(BSM1)
+    ed.on_select({"nodes": ["tank1"], "edges": []})
+    ed.state.sel_dirty = True
+    ed.apply_form(_waiting(_with(ed.state.sel_rows, "volume", "1200")))
+    assert ed.doc.units["tank1"].settings["volume"] == 1200
+    assert _drawn(ed) and _with(ed.state.sel_rows, "volume", None)["value"] == "1200"
+    assert not ed.state.sel_dirty and ed.state.sel_errors == {}
+
+
+@pytest.mark.parametrize("action", ["apply", "select another unit"])
+def test_the_page_is_sent_the_form_applied_whatever_python_last_heard(make_editor, action):
+    """The page sends a request at once but queues its mark of a typed edit
+    (``sel_dirty``) behind Python's answers to its earlier messages, so Python
+    can apply or redraw the form before it hears the mark, still holding
+    ``False``. ``False`` is sent all the same; trame alone would send nothing,
+    it being the value last pushed, and the page would keep "Apply changes"."""
+    ed, _ = make_editor(BSM1)
+    ed.on_select({"nodes": ["tank1"], "edges": []})
+    ed.state.ready()
+    ed.state.flush()
+    sent = []
+    ed.state.change("sel_dirty")(lambda sel_dirty, **_: sent.append(sel_dirty))
+    assert ed.state.sel_dirty is False  # the page's mark has not arrived
+    if action == "apply":
+        ed.apply_form(_waiting(_with(ed.state.sel_rows, "volume", "1200")))
+    else:
+        ed.on_select({"nodes": ["tank2"], "edges": []})
+    ed.state.flush()
+    assert sent and sent[-1] is False
+
+
+def test_apply_with_nothing_changed_still_draws_the_form(make_editor):
+    """An Apply that changes nothing redraws no rows from the document, and
+    rows come back all the same, or the page would wait for them for good."""
+    ed, _ = make_editor(BSM1)
+    ed.on_select({"nodes": ["tank1"], "edges": []})
+    before = ed.doc.snapshot()
+    ed.state.sel_dirty = True
+    ed.apply_form(_waiting(ed.state.sel_rows))
+    assert ed.doc.snapshot() == before
+    assert _drawn(ed) and not ed.state.sel_dirty
+
+
+def test_an_apply_that_cannot_be_read_draws_the_page_rows_again(make_editor):
+    """An unreadable field leaves the unit as it was; the page's own rows come
+    back, the edit kept, still unapplied, and the field named."""
+    ed, _ = make_editor(BSM1)
+    ed.on_select({"nodes": ["tank1"], "edges": []})
+    before = ed.doc.snapshot()
+    ed.state.sel_dirty = True
+    ed.apply_form(_waiting(_with(ed.state.sel_rows, "volume", "lots")))
+    assert ed.doc.snapshot() == before
+    assert _drawn(ed) and _with(ed.state.sel_rows, "volume", None)["value"] == "lots"
+    assert ed.state.sel_dirty and set(ed.state.sel_errors) == {"volume"}
+
+
+def test_an_apply_awaiting_confirmation_draws_the_page_rows_again(make_editor):
+    """Settings that remove a wired port wait for the user's confirmation, and
+    the page's rows come back meanwhile."""
+    ed, _ = make_editor(BSM1)
+    ed.on_select({"nodes": ["tank1"], "edges": []})
+    before = ed.doc.snapshot()
+    ed.apply_form(_waiting(_with(ed.state.sel_rows, "input_port_names", "a")))
+    assert ed.state.confirm_open and ed.doc.snapshot() == before
+    assert _drawn(ed) and _with(ed.state.sel_rows, "input_port_names", None)["value"] == "a"
+
+
+def test_a_move_keeps_the_form_edits_unapplied(make_editor):
+    """A unit moved while the form holds unapplied edits redraws the flowsheet;
+    the edits stay marked unapplied, so the next selection still applies them."""
+    ed, _ = make_editor(BSM1)
+    ed.on_select({"nodes": ["tank1"], "edges": []})
+    ed.state.sel_dirty = True  # the page marks a typed edit
+    ed.on_move([{"id": "tank2", "position": {"x": 11.0, "y": 22.0}}])
+    assert ed.state.sel_dirty
+
+
+def test_a_redraw_keeps_the_page_rows_sent_back_with_their_mark(make_editor):
+    """Rows sent back unapplied carry a revision mark, so they never equal the
+    document's; a later redraw of the flowsheet (a round of checks ending, a
+    move) still leaves the page's rows and their unapplied mark alone while the
+    unit's settings are unchanged, and draws them again once they change."""
+    ed, _ = make_editor(BSM1)
+    ed.on_select({"nodes": ["tank1"], "edges": []})
+    rows = _with(ed.state.sel_rows, "volume", "lots")
+    i = next(i for i, r in enumerate(rows) if r["key"] == "model")
+    ed.reshape_form(rows, i, "asm3")
+    ed.state.sel_dirty = True
+    ed.publish(checks=False)
+    assert _with(ed.state.sel_rows, "volume", None)["value"] == "lots"
+    assert ed.state.sel_dirty and set(ed.state.sel_errors) == {"volume"}
+    ed.cancel_apply()  # the user keeps the unit as it was
+    assert _with(ed.state.sel_rows, "volume", None)["value"] == "1000"
+    assert not ed.state.sel_dirty and ed.state.sel_errors == {}
 
 
 def _with(rows, key, value, copy=False):

@@ -42,11 +42,6 @@ D_O2 = 2.42e-9
 T, PH, KLA = 288.15, 7.2, 100.0
 
 
-@pytest.fixture(scope="module")
-def core():
-    return aquakin.load_model_from_file(CORE)
-
-
 def _tank(core, **aeration):
     return CSTRUnit(
         name="tank",
@@ -83,16 +78,16 @@ def _hand_transfer(species, C, y=None):
 
 
 @pytest.mark.parametrize("air", [None, {"CO2": 0.02}])
-def test_transfer_of_each_declared_gas_equals_the_hand_calculation(core, air):
+def test_transfer_of_each_declared_gas_equals_the_hand_calculation(plantwide_core, air):
     """Every declared gas but oxygen transfers at its library ratio toward its
     share of the air; oxygen keeps ``do_sat``; nothing else transfers."""
-    unit = _tank(core, air=air)
+    unit = _tank(plantwide_core, air=air)
     values = {"SO2": 2.0, "SN2": 10.0, "SCH4": 0.5, "SH2": 0.01, "SIC": 50.0}
-    C = jnp.array([values.get(s, 1.0) for s in core.species])
-    inlet = Stream(Q=jnp.asarray(10.0), C=C, model=core)
-    term = np.asarray(unit.aeration_term(C, {"inlet": inlet}, core.default_parameters(), None))
+    C = jnp.array([values.get(s, 1.0) for s in plantwide_core.species])
+    inlet = Stream(Q=jnp.asarray(10.0), C=C, model=plantwide_core)
+    term = np.asarray(unit.aeration_term(C, {"inlet": inlet}, plantwide_core.default_parameters(), None))
 
-    idx = core.species_index
+    idx = plantwide_core.species_index
     for sp in PUBLISHED:
         share = (air or {}).get("CO2") if sp == "SIC" else None
         np.testing.assert_allclose(term[idx[sp]], _hand_transfer(sp, values[sp], share), rtol=1e-9)
@@ -126,24 +121,24 @@ def _single_tank_plant(core, feed, conditions, aeration):
 
 
 @pytest.fixture(scope="module")
-def abiotic(core):
+def abiotic(plantwide_core):
     """A tank with no biomass, fed water holding only inorganic carbon and
     aerated for long enough (40 transfer times) to reach its steady state."""
     plant = _single_tank_plant(
-        core, {"SIC": 60.0}, {"T": T, "pH": PH}, Aeration(kla=KLA, species="SO2", stripped="model")
+        plantwide_core, {"SIC": 60.0}, {"T": T, "pH": PH}, Aeration(kla=KLA, species="SO2", stripped="model")
     )
-    y0 = plant.initial_state(overrides={"tank": jnp.zeros(core.n_species)})
+    y0 = plant.initial_state(overrides={"tank": jnp.zeros(plantwide_core.n_species)})
     # Fine sampling: the balance integrates the transfer by the trapezoid rule
     # and the start-up transient lasts about 1/80 d.
     t = np.linspace(0.0, 2.0, 2001)
     return plant, plant.solve(t_span=(0.0, 2.0), y0=y0, t_eval=t)
 
 
-def test_tank_without_biomass_reaches_the_closed_form_steady_state(core, abiotic):
+def test_tank_without_biomass_reaches_the_closed_form_steady_state(plantwide_core, abiotic):
     """Dilution against transfer: ``C = (D C_in + k sat) / (D + k f)`` with
     ``D = Q/V``, ``k`` the gas's kLa and ``f`` its volatile fraction."""
     plant, sol = abiotic
-    final = {s: float(sol.state[-1][core.species_index[s]]) for s in core.species}
+    final = {s: float(sol.state[-1][plantwide_core.species_index[s]]) for s in plantwide_core.species}
     D = 1.0
     for sp in PUBLISHED:
         k = _ratio(sp) * KLA
@@ -153,7 +148,7 @@ def test_tank_without_biomass_reaches_the_closed_form_steady_state(core, abiotic
     np.testing.assert_allclose(final["SO2"], KLA * 8.0 / (D + KLA), rtol=1e-5)
 
 
-def test_mass_balance_counts_the_nitrogen_taken_up_from_the_air(core, abiotic):
+def test_mass_balance_counts_the_nitrogen_taken_up_from_the_air(plantwide_core, abiotic):
     """The liquid takes up N2 from the air, which the balance reports as
     negative stripped N; with it counted, N closes. The fed water holds no
     nitrogen, so all the N leaving or held came in from the air.
@@ -170,23 +165,24 @@ def test_mass_balance_counts_the_nitrogen_taken_up_from_the_air(core, abiotic):
     assert mb.closed(rtol=1e-3), mb.summary()
 
 
-def test_gradient_through_a_solve_matches_a_central_difference(core):
+def test_gradient_through_a_solve_matches_a_central_difference(plantwide_core):
     """d(final inorganic carbon)/d(muH) on an aerated, seeded tank, where the
     heterotrophs make the CO2 the aeration strips.
 
-    About 30 s, mostly compiling the reverse-mode solve of the 19-state model;
-    kept in the fast tier because it is this feature's only gradient check
-    through a solve.
+    Kept in the fast tier because it is this feature's only gradient check
+    through a solve. One jitted ``value_and_grad`` gives the gradient and the
+    perturbed values, so only the reverse-mode solve of the 19-state model is
+    compiled (about 15 s), not a plain forward solve beside it.
     """
     feed = {"SA": 100.0, "SNH4": 30.0, "SIC": 60.0, "SN2": 15.0}
     plant = _single_tank_plant(
-        core, feed, {"T": T, "pH": PH}, Aeration(kla=KLA, species="SO2", stripped="model")
+        plantwide_core, feed, {"T": T, "pH": PH}, Aeration(kla=KLA, species="SO2", stripped="model")
     )
-    seeds = dict.fromkeys(core.species, 0.0)
+    seeds = dict.fromkeys(plantwide_core.species, 0.0)
     seeds.update({"XH": 2000.0, "SA": 50.0, "SIC": 60.0, "SO2": 2.0})
-    y0 = plant.initial_state(overrides={"tank": jnp.array([seeds[s] for s in core.species])})
-    k = plant.parameter_index(f"{core.name}.muH")
-    sic = plant._state_layout["tank"][0] + core.species_index["SIC"]
+    y0 = plant.initial_state(overrides={"tank": jnp.array([seeds[s] for s in plantwide_core.species])})
+    k = plant.parameter_index(f"{plantwide_core.name}.muH")
+    sic = plant._state_layout["tank"][0] + plantwide_core.species_index["SIC"]
     p0 = plant.parameter_values()
 
     def final_sic(p):
@@ -196,14 +192,16 @@ def test_gradient_through_a_solve_matches_a_central_difference(core):
         )
         return sol.state[-1][sic]
 
-    grad = float(jax.grad(final_sic)(p0)[k])
+    value_and_grad = jax.jit(jax.value_and_grad(final_sic))
+    grad = float(value_and_grad(p0)[1][k])
     h = 1e-4 * float(p0[k])
-    fd = (float(final_sic(p0.at[k].add(h))) - float(final_sic(p0.at[k].add(-h)))) / (2 * h)
+    up, down = (float(value_and_grad(p0.at[k].add(d))[0]) for d in (h, -h))
+    fd = (up - down) / (2 * h)
     assert abs(fd) > 1e-3
     np.testing.assert_allclose(grad, fd, rtol=1e-4)
 
 
-def test_errors_name_the_problem(core):
+def test_errors_name_the_problem(plantwide_core):
     with pytest.raises(ValueError, match="stripped must be 'model'"):
         Aeration(kla=1.0, stripped="all")
     with pytest.raises(ValueError, match="it needs stripped='model'"):
@@ -222,24 +220,24 @@ def test_errors_name_the_problem(core):
             conditions={"T": 293.15},
             aeration=Aeration(kla=1.0, stripped="model", species="SO"),
         )
-    unit = _tank(core)
-    C = core.default_concentrations()
+    unit = _tank(plantwide_core)
+    C = plantwide_core.default_concentrations()
     with pytest.raises(ValueError, match="needs the tank's conditions"):
         from aquakin.plant.cstr import aeration_transfer
 
-        aeration_transfer(unit._av, C, None, None, core)
+        aeration_transfer(unit._av, C, None, None, plantwide_core)
 
 
-def test_settings_round_trip_through_the_catalogue(core):
+def test_settings_round_trip_through_the_catalogue(plantwide_core):
     """``stripped="model"`` and ``air`` are written as plain settings and build
     the same aeration back."""
     from aquakin.plant.catalog import build_unit, unit_settings
 
-    unit = _tank(core, air={"CO2": 0.02})
+    unit = _tank(plantwide_core, air={"CO2": 0.02})
     kind, settings = unit_settings(unit, model_ref=lambda m: m.name)
     assert settings["aeration"]["stripped"] == "model"
     assert settings["aeration"]["air"] == [["CO2", 0.02]]
-    rebuilt = build_unit(kind, "tank", settings, models={core.name: core})
+    rebuilt = build_unit(kind, "tank", settings, models={plantwide_core.name: plantwide_core})
     assert rebuilt.aeration == unit.aeration
 
 

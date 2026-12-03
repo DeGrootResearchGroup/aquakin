@@ -252,7 +252,8 @@ you also want to know how long the plant takes to settle (`ss.time`).
 `ss.solution` is that forward solve, saved at its last time only.
 `root.method` says how
 the state was found: `"ptc"`, or `"ptc->forward"` when PTC did not converge and
-`steady_state()` fell back to integrating forward. The fallback stops on the
+`steady_state()` fell back to integrating forward, with the influent held at
+its value at `influent_time` as PTC holds it. The fallback stops on the
 same scaled-residual test, with the `tol` and `scale_floor` you passed, and
 reports `converged` only when `root.residual` meets that `tol`; options for
 the forward run go in `fallback_kwargs`.
@@ -457,6 +458,12 @@ applies, because its 1.8 kg O₂/kWh is a field efficiency. An `AerationSystem`'
 air flow and blower energy, and the mixing energy, are computed on the
 clean-water kLa, because that is what the blowers produce: a fouled tank needs
 more of it for the same oxygen.
+
+An open-loop tank's `kla` is a plant parameter, `"<tank>.kla"` (`"tank3.kla"` in
+BSM1 and BSM2), defaulting to the value given to `Aeration`; under DO control the
+setpoint is (`"<tank>_aeration.setpoint"`) and the kLa is not. The other operating
+parameters are listed under [Plant sensitivity](sensitivity_and_calibration.md#plant-sensitivity).
+
 `AerationSystem` adds the diffusers and blower behind it (submergence depth,
 standard oxygen-transfer efficiency SOTE, fouling, blower efficiency) and turns
 a kLa into an air flow and a blower power:

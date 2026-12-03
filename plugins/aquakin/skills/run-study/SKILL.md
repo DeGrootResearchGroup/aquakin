@@ -19,14 +19,21 @@ results and run record. Use the aquakin MCP tools for every step.
    `experiment_design` or `analysis_concepts`.
 3. **Create or edit** with `create_study` / `update_study`. They validate the
    settings exactly as a run reads them, so fix what they report.
-4. **Run** with `run_study`. It returns once the run has started; it goes on
-   in its own process. Poll `study_status` (its `running.progress`) until
+4. **Run** with `run_study`; for a simulation in time, call `estimate_results`
+   first and tell the user when it warns (it says what to save less of). It
+   returns once the run has started; it goes on in its own process. Poll `study_status` (its `running.progress`) until
    `running` is null, then read `state` and `reasons`.
    - A study with results is not run again unless `replace=true`; only pass
      it when the user asked, and offer `copy_study` to keep the old results.
    - A study runs once at a time; `cancel_study` stops a run.
-5. **Read** with `study_results` and report the numbers the user asked for,
-   with their units, and any notes (stale inputs, a newer aquakin).
+5. **Read** with `study_results`: summaries, steady values and the results
+   `index`. For a series, use `query_results` with the columns and time window
+   the question needs, or `stats=true` (with a stream's flow-weighted means
+   and loads), rather than the whole table; a stream
+   the run did not save is the table `stream:<name>`, rebuilt from the saved
+   states. Report
+   the numbers the user asked for, with their units, and any notes (stale
+   inputs, a newer aquakin).
    - For a fit's full uncertainty, add a `posterior` study naming the
      calibrate study (`fit:`), once that study is fresh. Before reporting its
      intervals, check every parameter's R-hat is below about 1.01 and its

@@ -13,34 +13,30 @@ import numpy as np
 import pytest
 
 import aquakin
+from tests.finite_difference import central_fd
 
 
-@pytest.fixture(scope="module")
-def net():
-    return aquakin.load_model("asm2d_chemp")
-
-
-def test_inherits_asm2d_and_swaps_the_precipitation_model(net):
+def test_inherits_asm2d_and_swaps_the_precipitation_model(asm2d_chemp):
     # The simple ASM2d metal model is removed; the saturation-driven one added.
-    assert "XMeOH" not in net.species and "XMeP" not in net.species
-    assert "S_Fe3" in net.species and "X_FePO4" in net.species
-    assert "Precipitation" not in net.reaction_names           # the simple kPRE law
-    assert "FePO4_precipitation" in net.reaction_names
+    assert "XMeOH" not in asm2d_chemp.species and "XMeP" not in asm2d_chemp.species
+    assert "S_Fe3" in asm2d_chemp.species and "X_FePO4" in asm2d_chemp.species
+    assert "Precipitation" not in asm2d_chemp.reaction_names           # the simple kPRE law
+    assert "FePO4_precipitation" in asm2d_chemp.reaction_names
     # The biological core is inherited.
-    assert "Aerobic_storage_of_XPP" in net.reaction_names
+    assert "Aerobic_storage_of_XPP" in asm2d_chemp.reaction_names
     # The saturation engine exposes its derived SI / driver fields.
     for f in ("SI_FePO4", "R_FePO4", "SI_FeOH3", "R_FeOH3"):
-        assert f in net.derived_fields
+        assert f in asm2d_chemp.derived_fields
 
 
-def test_saturation_index_tracks_the_dose_and_pH(net):
-    params = net.default_parameters()
+def test_saturation_index_tracks_the_dose_and_pH(asm2d_chemp):
+    params = asm2d_chemp.default_parameters()
 
     def fields(pH, fe):
-        C = net.concentrations({"SPO4": 15.0, "S_Fe3": fe, "X_FePO4": 1e-4,
+        C = asm2d_chemp.concentrations({"SPO4": 15.0, "S_Fe3": fe, "X_FePO4": 1e-4,
                                 "X_FeOH3": 1e-4, "SALK": 0.007}, base="zero")
         cond = aquakin.OperatingConditions(T=293.15, pH=pH)
-        d = net.derived_condition_fn(C, params, cond.fields, 0)
+        d = asm2d_chemp.derived_condition_fn(C, params, cond.fields, 0)
         return {k: float(v) for k, v in d.items()}
 
     # No metal -> massively undersaturated, driver pushes toward dissolution.
@@ -64,25 +60,64 @@ _MIXED_LIQUOR = {
     "X_FePO4": 1e-4, "X_FeOH3": 1e-4,
 }
 
+_IRON = ("S_Fe3", "X_FePO4", "X_FeOH3")
 
-@pytest.mark.slow
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "The kinetic FePO4 precipitation rate does not vanish as dissolved Fe3+ "
-        "runs out: it swings between full dissolution and full precipitation "
-        "across Fe3+ = 1e-16..1e-10 mol/m3, so near depletion the solve stalls "
-        "(step size ~1e-17). With the corrected heterotroph growth rates the "
-        "closed batch reaches Fe3+ depletion while P uptake is still active."
-    ),
-)
-def test_ferric_precipitates_phosphate_conserving_P(net):
+
+def _iron(model, C):
+    return sum(float(C[model.species_index[s]]) for s in _IRON)
+
+
+def test_reaction_term_conserves_iron_at_the_default_state(asm2d_chemp):
+    """Every process that touches iron moves it between the dissolved and solid
+    pools one for one, so the net iron term is zero. At the default state the
+    dissolved iron is 0 and the seed solids are 1e-6 mol/m3, so both seeds
+    dissolve at ``R = -1``. ASM2d's positivity limiter once throttled the
+    solids' loss by ``X / 1e-3`` but not the iron they released, creating about
+    a thousand times more iron than dissolved."""
+    d = asm2d_chemp.dCdt(
+        asm2d_chemp.default_concentrations(),
+        asm2d_chemp.default_parameters(),
+        asm2d_chemp.default_conditions().fields,
+        0,
+    )
+    released = float(d[asm2d_chemp.species_index["S_Fe3"]])
+    # k_FePO4 * 1e-6 + k_FeOH3 * 1e-6 = (300 + 50) * 1e-6 per day, at R = -1
+    # to far below this tolerance (SI is about -9 and -12).
+    assert released == pytest.approx(3.5e-4, rel=1e-9)
+    assert _iron(asm2d_chemp, d) == pytest.approx(0.0, abs=1e-12 * released)
+
+
+@pytest.mark.parametrize("dose", [0.0, 0.6])
+def test_batch_near_depletion_solves_and_conserves_iron(asm2d_chemp, dose):
+    """Undosed, the seed solids dissolve until the dissolved iron reaches its
+    solubility (about 1e-13 mol/m3) and then exchange iron through that tiny
+    pool. Dosed above the phosphate present (0.6 mol Fe against 15 g/m3 P),
+    precipitation drives SPO4 toward zero. Both batches complete within a
+    modest step budget and conserve the total iron to round-off. With ASM2d's
+    positivity limiter acting on the iron and the phosphate, both solves
+    stalled and the limiter created iron."""
+    cond = aquakin.OperatingConditions(T=293.15, pH=7.0)
+    C0 = asm2d_chemp.concentrations({**_MIXED_LIQUOR, "S_Fe3": dose}, base="zero")
+    r = aquakin.BatchReactor(
+        asm2d_chemp,
+        cond,
+        settings=aquakin.SolverSettings(
+            integrator=aquakin.IntegratorConfig(dtmax=1e-3, max_steps=20_000),
+        ),
+    )
+    sol = r.solve(C0, t_span=(0.0, 0.3), t_eval=jnp.array([0.3]))
+    start = _iron(asm2d_chemp, C0)
+    assert start == pytest.approx(dose + 2e-4, rel=1e-12)
+    assert _iron(asm2d_chemp, sol.C[-1]) == pytest.approx(start, rel=1e-10)
+
+
+def test_ferric_precipitates_phosphate_conserving_P(asm2d_chemp):
     cond = aquakin.OperatingConditions(T=293.15, pH=7.0)
 
     def final(fe):
-        C0 = net.concentrations({**_MIXED_LIQUOR, "S_Fe3": fe}, base="zero")
+        C0 = asm2d_chemp.concentrations({**_MIXED_LIQUOR, "S_Fe3": fe}, base="zero")
         r = aquakin.BatchReactor(
-            net, cond, settings=aquakin.SolverSettings(
+            asm2d_chemp, cond, settings=aquakin.SolverSettings(
                 integrator=aquakin.IntegratorConfig(dtmax=1e-3),
             ))
         sol = r.solve(C0, t_span=(0.0, 0.3), t_eval=jnp.array([0.3]))
@@ -106,19 +141,26 @@ def test_ferric_precipitates_phosphate_conserving_P(net):
     assert p_in_solid == pytest.approx(p_removed, rel=0.15)
 
 
-def test_bounded_driver_is_differentiable(net):
+def test_bounded_driver_is_differentiable(asm2d_chemp):
     """The bounded supersaturation driver R = tanh(SI/(2v)*ln10) is smooth, so
-    jax.grad of the precipitation driver w.r.t. the ferric dose is finite (the
+    jax.grad of the precipitation driver w.r.t. the ferric dose is finite and
+    matches a central finite difference (the
     reason a dynamic solve of this model is differentiable -- the power-law
     driver of the ultra-insoluble metal phosphate would not be)."""
-    params = net.default_parameters()
+    params = asm2d_chemp.default_parameters()
     cond = aquakin.OperatingConditions(T=293.15, pH=7.0)
-    fe_idx = net.species_index["S_Fe3"]
+    fe_idx = asm2d_chemp.species_index["S_Fe3"]
 
     def driver(fe):
-        C = net.concentrations({"SPO4": 15.0, "X_FePO4": 1e-4, "X_FeOH3": 1e-4,
+        C = asm2d_chemp.concentrations({"SPO4": 15.0, "X_FePO4": 1e-4, "X_FeOH3": 1e-4,
                                 "SALK": 0.007}, base="zero").at[fe_idx].set(fe)
-        return net.derived_condition_fn(C, params, cond.fields, 0)["R_FePO4"]
+        return asm2d_chemp.derived_condition_fn(C, params, cond.fields, 0)["R_FePO4"]
 
     g = float(jax.grad(driver)(0.3))
     assert np.isfinite(g)
+    # No solve, but R ~ 1 - 1e-6 here, deep in the tanh's saturation, which
+    # squeezes the usable step: below h ~ 1e-4 the change in R is too few ulps
+    # for round-off, while sech**2 is steep enough that truncation (as h**2)
+    # is 6e-7 relative at h = 3e-4, the step taken.
+    fd = central_fd(lambda fe: driver(fe[0]), jnp.asarray([0.3]), 0, rel_step=1e-3)
+    assert g == pytest.approx(fd, rel=1e-5)

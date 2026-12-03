@@ -46,7 +46,7 @@ dependencies = [
     "pydantic>=2.0",
     "pyyaml>=6.0",
     "numpy>=1.24",
-    "scipy>=1.10",
+    "scipy>=1.15",  # rng= in scipy.stats.qmc (_qmc.py), which 1.15 introduced
 ]
 
 [project.scripts]
@@ -81,8 +81,10 @@ release = ["towncrier>=24.8"]
 # trame serves the page and Vuetify draws it; the canvas is one Vue Flow widget
 # shipped pre-built in the package, so it needs no JavaScript toolchain. The
 # interface never imports aquakin or JAX (it asks an `aquakin serve` worker).
-# trame-client pins the Vue the widget is built against (Vue 3.5).
-ui = ["trame>=3.6", "trame-vuetify>=2.7", "trame-client>=3.6"]
+# trame-client pins the Vue the widget is built against (Vue 3.5). pywebview
+# shows the page in the editor's own window (WebKit on macOS, Edge WebView2 on
+# Windows, GTK or Qt on Linux, falling back to the browser where neither is).
+ui = ["trame>=3.6", "trame-vuetify>=2.7", "trame-client>=3.6", "pywebview>=5.0"]
 # `mcp` is the Model Context Protocol SDK behind `aquakin mcp`, which serves
 # aquakin's tools to an AI assistant (Claude Desktop, Claude Code, any MCP
 # client) running under the user's own account. Only `aquakin.mcp.server`
@@ -97,6 +99,11 @@ typecheck = ["pyright==1.1.414"]
 # chromium`), which only the `browser` CI job and a developer running those
 # tests want.
 browser = ["playwright>=1.63"]
+# `mutation` is the mutation tester the `mutation` CI job runs over the modules
+# listed in [tool.mutmut] (scripts/check_mutants.py reads its results). Pinned
+# exactly, like ruff and pyright: a release can add mutation operators, and so
+# survivors, without a change to aquakin.
+mutation = ["mutmut==3.8.1"]
 # `docs` pins the Sphinx documentation toolchain (Read the Docs build + the CI
 # docs job). Floors are the known-good minimums; kept in one place so the RTD
 # build and CI resolve the same set. `myst-parser` lets the docs stay Markdown;
@@ -124,6 +131,9 @@ test = [
     "pytest-cov>=5",
     # sybil runs the code examples in README.md and the user guide (conftest.py).
     "sybil>=9",
+    # hypothesis generates the inputs of the property-based tests
+    # (tests/unit/test_expression_properties.py; profiles in tests/conftest.py).
+    "hypothesis>=6.100",
     "aquakin[dataframe,plot,ui,mcp]",
 ]
 
@@ -140,7 +150,7 @@ include = ["aquakin*"]
 [tool.setuptools.package-data]
 "aquakin.models" = ["*.yaml"]
 "aquakin.plant.bsm.data" = ["*.csv"]
-"aquakin_ui" = ["icons/*.svg"]
+"aquakin_ui" = ["icons/*.svg", "icons/app/*"]
 "aquakin_ui.widget" = ["serve/*"]
 
 [tool.pytest.ini_options]
@@ -219,6 +229,53 @@ typeCheckingMode = "basic"
 pythonVersion = "3.11"
 
 # ---------------------------------------------------------------------------
+# mutmut -- mutation testing (the `mutation` extra and CI job). It mutates the
+# modules in `source_paths`, runs the tests in `pytest_add_cli_args_test_selection`
+# against each mutant, and scripts/check_mutants.py holds each module's surviving
+# mutants to its recorded count. The modules are the expression languages: pure
+# Python whose tests run in seconds, where a mutation run is affordable.
+# `also_copy` gives mutmut's copy of the package the modules it does not mutate,
+# and the example projects one of the tests reads.
+[tool.mutmut]
+source_paths = [
+    "aquakin/core/lexer.py",
+    "aquakin/core/precedence.py",
+    "aquakin/core/parser.py",
+    "aquakin/core/time_expr.py",
+    "aquakin/plant/measures.py",
+    "aquakin/plant/control_law.py",
+]
+also_copy = ["aquakin", "conftest.py", "examples/projects"]
+# JAX must start after the fork, never before: a process forked from one that
+# has started JAX's backend inherits none of its compiler threads, and its
+# first new compilation waits on them forever (and the default "fork" mode
+# limits a worker by CPU time only, so it is never stopped). So workers fork
+# from a server that has imported only the libraries in preload_modules_file,
+# none of which starts the backend, and each imports aquakin itself. The server
+# also stops a worker after a wall-clock limit, timeout_multiplier times its
+# tests' measured time.
+process_isolation = "forkserver"
+forkserver_warmup = "import"
+preload_modules_file = "scripts/mutmut_preload.txt"
+timeout_multiplier = 5.0
+# Collect garbage before each test (tests/mutation_gc.py), so a mutant is
+# never killed only by objects an earlier test left for the collector: when the
+# collector runs varies, and so would the verdict.
+pytest_add_cli_args = ["-p", "tests.mutation_gc"]
+pytest_add_cli_args_test_selection = [
+    "tests/unit/test_lexer.py",
+    "tests/unit/test_precedence.py",
+    "tests/unit/test_parser.py",
+    "tests/unit/test_time_expressions.py",
+    "tests/unit/test_python_consistency.py",
+    "tests/unit/test_measure_expressions.py",
+    "tests/unit/test_measure_channels.py",
+    "tests/unit/test_control_law.py",
+    "tests/unit/test_core_raises.py",
+    "tests/unit/test_rate_function_registry.py",
+]
+
+# ---------------------------------------------------------------------------
 # ruff -- linter (and formatter config). The CI `lint` job is a required gate: it
 # runs `ruff check` over `aquakin/`, `aquakin_ui/`, `tests/`, `scripts/` and
 # `examples/`, and `ruff format --check` over the two packages. The 100-column
@@ -246,7 +303,15 @@ target-version = "py311"
 # (each its own PR). `UP` (pyupgrade) modernizes the typing surface (Optional ->
 # X | None, dropping quoted annotations now that every module has `from __future__
 # import annotations`); its large one-time auto-fix landed as its own PR (#467).
-select = ["E", "F", "W", "I", "B", "RUF", "NPY", "PIE", "ICN", "FA", "UP", "C420", "SIM300"]
+# FIX (no TODO / FIXME / XXX / HACK markers), PGH004 (no blanket `# noqa`) and
+# RUF100 (no unused `# noqa`) check CLAUDE.md's "No placeholders" and "No
+# suppressions without a reason"; tests/unit/test_suppressions.py checks the
+# reason itself. TID251 refuses the names in `banned-api` below, each of which has
+# one shared replacement (CLAUDE.md's "Search before you write").
+select = [
+    "E", "F", "W", "I", "B", "RUF", "NPY", "PIE", "ICN", "FA", "UP", "C420", "SIM300",
+    "FIX", "PGH004", "RUF100", "TID251",
+]
 ignore = [
     # `ruff format` owns line width: it reflows all code to line-length and
     # leaves only un-splittable lines long (string literals, URLs/refs in
@@ -277,3 +342,8 @@ ignore = [
 # Speciation/precipitation are imported mid-module to break an import cycle with
 # core (documented at the import sites).
 "aquakin/schema/model_spec.py" = ["E402"]
+# The one place that asks whether a value is traced; every other caller uses it.
+"aquakin/core/tracing.py" = ["TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"jax.core.Tracer".msg = "use aquakin.core.tracing.is_traced"

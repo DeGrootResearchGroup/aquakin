@@ -22,8 +22,10 @@ import diffrax
 import jax
 import jax.numpy as jnp
 
+from aquakin.core.tolerance import default_atol
+from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import IntegratorConfig, atol_cache_key, friendly_solve_errors
-from aquakin.integrate._solver import check_solve_result
+from aquakin.integrate._solver import check_solve_result, saved_steps
 from aquakin.integrate.seam import _run_diffeqsolve
 from aquakin.plant.results import (
     SteadyStateResult,
@@ -42,6 +44,10 @@ _TEMPERATURE_KEY = "__temperature__"
 #: two orders of magnitude inside this threshold, so an ordinary converged
 #: plant never trips it.
 NORM_RESIDUAL_WARN_FACTOR = 100.0
+
+#: The integrator :meth:`Plant.solve` runs by default, whose ``order`` and
+#: ``factormax`` the forward fallback (:func:`_steady_forward_frozen`) uses too.
+_DEFAULT_INTEGRATOR = IntegratorConfig()
 
 
 def run_to_steady_state(
@@ -137,8 +143,8 @@ def run_to_steady_state(
         ``"norm"``.
     scale_floor : float or array, optional
         Floor on ``|y|`` in the scaled residual, as in :meth:`steady_state`.
-        Default ``None`` uses the per-state ``max(|y0|, 1e-6)``. Used for the
-        stopping test with ``criterion="scaled_residual"`` and, with either
+        Default ``None`` uses the per-state floor :meth:`steady_state`
+        describes. Used for the stopping test with ``criterion="scaled_residual"`` and, with either
         criterion, for the reported ``residual``.
 
     Returns
@@ -256,7 +262,7 @@ def _describe_state_index(self, index: int) -> str:
 def _steady_forward_event(self, y0, *, criterion, ss_rtol, ss_atol, tol, scale_floor):
     """The stopping event and ``|y|`` floor of a forward steady-state solve.
 
-    Shared by :meth:`run_to_steady_state` and :meth:`_steady_forward_design`
+    Shared by :meth:`run_to_steady_state` and :meth:`_steady_forward_frozen`
     so both stop on the same test. ``criterion="norm"`` is diffrax's
     steady-state event (``ss_rtol`` / ``ss_atol``); ``"scaled_residual"``
     stops once the scaled residual with floor ``scale_floor`` is at most
@@ -303,18 +309,60 @@ def _steady_forward_result(
     )
 
 
-def _steady_scale_floor(y0: jnp.ndarray, scale_floor):
-    """The ``|y|`` floor of the scaled steady-state residual.
+# Fraction of a unit's bulk warm-start magnitude below which one of its states
+# counts as negligible in the steady-state scaling: the near-zero floor of the
+# integrators' absolute tolerance (``default_atol``'s ``floor_frac``).
+STEADY_FLOOR_FRAC = 1e-6
 
-    ``scale_floor`` when given (scalar or per-state array), else the per-state
-    ``max(|y0|, 1e-6)``: each state scaled by its own warm-start magnitude,
-    with a small absolute floor for near-zero states. Shared by
+
+def _steady_scale_floor(self, y0: jnp.ndarray, scale_floor):
+    """The ``|y|`` floor of the steady-state scaling.
+
+    ``scale_floor`` when given (scalar or per-state array). Otherwise each
+    state is scaled by its own warm-start magnitude, floored at
+    ``STEADY_FLOOR_FRAC`` times the largest warm-start magnitude of its unit:
+    ``max(|y0_i|, STEADY_FLOOR_FRAC * max_{j in unit(i)} |y0_j|)``, the
+    near-zero floor the integrators' absolute tolerance uses
+    (:func:`aquakin.core.tolerance.default_atol`), taken per unit so that each
+    unit's floor is in that unit's own units (a digester's kg/m3 beside an
+    aeration tank's g/m3). A state outside every unit (a plant-level
+    temperature block) keeps the system-wide floor. The floor sets the PTC
+    step damping, its step-size ramp and the convergence test alike, so a
+    state that starts at zero is neither stepped undamped nor held to a
+    residual far below what its unit can resolve. Shared by
     :meth:`steady_state` and :meth:`run_to_steady_state` so the two use the
     same criterion.
+
+    A flat scalar floor over-damps the small-magnitude states (gas fractions
+    ~1e-3, dissolved hydrogen ~1e-7), throttling their residual and so the
+    SER ramp, which roughly doubles the iteration count; the per-state floor
+    gives every state a magnitude-consistent scale -- ~half the iterations on
+    BSM2 (80 -> 38), neutral on BSM1, same root. A pure-``|y|`` relative scale
+    destabilizes the iteration, and a fixed absolute floor is in no
+    particular units: at 1e-6 a GAO pool that starts empty stepped undamped
+    and sent PTC off course on the A2O.
+
+    Parameters
+    ----------
+    y0 : jnp.ndarray
+        The warm start, shape ``(total_state_size,)``.
+    scale_floor : float or jnp.ndarray or None
+        An explicit floor (scalar or per-state), or ``None`` for the default.
+
+    Returns
+    -------
+    float or jnp.ndarray
+        The floor, per state unless an explicit scalar was given.
     """
-    if scale_floor is None:
-        return jnp.maximum(jnp.abs(y0), 1e-6)
-    return scale_floor
+    if scale_floor is not None:
+        return scale_floor
+    y0 = jnp.asarray(y0)
+    floor = default_atol(y0, atol_factor=1.0, floor_frac=STEADY_FLOOR_FRAC)
+    for index in self.states_by_unit(jnp.arange(y0.size)).values():
+        if index.size:
+            block = default_atol(y0[index], atol_factor=1.0, floor_frac=STEADY_FLOOR_FRAC)
+            floor = floor.at[index].set(block)
+    return floor
 
 
 def _steady_continuation_fallback(
@@ -507,10 +555,10 @@ def _steady_fallback_ladder(
     With ``design`` overrides, ``rhs`` takes ``theta = (params, design)``. The
     continuation rungs deform in the parameter vector alone, so they are
     skipped (with a ``UserWarning`` when ``continuation_from`` was given, so an
-    explicit request is not dropped silently), and the forward rung integrates
-    that same design ``rhs`` (see :meth:`_steady_forward_design`) so the
-    overrides are honoured rather than silently replaced by the recorded
-    influent.
+    explicit request is not dropped silently). The forward rung integrates
+    ``rhs`` itself either way (see :meth:`_steady_forward_frozen`), so it
+    seeks the root PTC was seeking: the influent frozen at ``influent_time``,
+    with any overrides applied.
     """
     if design is not None:
         if continuation_from is not None:
@@ -564,9 +612,9 @@ def _steady_fallback_ladder(
 def _forward_fallback(self, rhs, params, y0, design, tol, scale_floor, fallback_kwargs):
     """The forward-integration rung of :func:`_steady_fallback_ladder`.
 
-    Integrates to steady state -- :meth:`run_to_steady_state` on the recorded
-    influent, or :meth:`_steady_forward_design` on the design ``rhs`` when
-    ``design`` overrides are given -- holding the run to the caller's
+    Integrates the steady-state ``rhs`` (influent frozen at ``influent_time``,
+    with any ``design`` overrides) forward with :meth:`_steady_forward_frozen`,
+    holding the run to the caller's
     :meth:`steady_state` test: ``criterion="scaled_residual"`` with its
     ``tol`` and ``scale_floor``, unless ``fallback_kwargs`` overrides them.
     Without this the forward run stops on its own default norm test, whose
@@ -579,16 +627,14 @@ def _forward_fallback(self, rhs, params, y0, design, tol, scale_floor, fallback_
     """
     kwargs = {"criterion": "scaled_residual", "tol": tol, "scale_floor": scale_floor}
     kwargs.update(fallback_kwargs or {})
-    if design is None:
-        fb = self.run_to_steady_state(params, y0=y0, **kwargs)
-    else:
-        fb = self._steady_forward_design(rhs, (params, design), y0, **kwargs)
+    theta = params if design is None else (params, design)
+    fb = self._steady_forward_frozen(rhs, theta, y0, **kwargs)
     fb.converged = bool(fb.converged and fb.residual <= kwargs["tol"])
     fb.method = "ptc->forward"
     return fb
 
 
-def _steady_forward_design(
+def _steady_forward_frozen(
     self,
     rhs,
     theta,
@@ -605,23 +651,25 @@ def _steady_forward_design(
     tol: float = 1e-6,
     scale_floor: float | jnp.ndarray | None = None,
 ) -> SteadyStateResult:
-    """Forward-integration steady state of a design-override ``rhs``.
+    """Forward-integration steady state of the frozen-influent ``rhs``.
 
-    The forward fallback of :meth:`steady_state` when ``design`` overrides
-    are given. :meth:`run_to_steady_state` integrates the recorded influent,
-    so it cannot see the overrides; this integrates the same autonomous
-    ``rhs(y, theta)`` whose root PTC was seeking (influent frozen at
-    ``influent_time`` with the overrides applied) until the stopping event
-    fires. Takes every keyword argument of :meth:`run_to_steady_state`
-    except ``params`` (carried in ``theta``) and ``y0`` (positional here),
-    with the same meaning, stopping test and ``residual``.
+    The forward fallback of :meth:`steady_state`, with or without ``design``
+    overrides. :meth:`run_to_steady_state` integrates the recorded influent,
+    which may vary in time and cannot carry the overrides; this integrates the
+    autonomous ``rhs(y, theta)`` whose root PTC was seeking (influent frozen at
+    ``influent_time``, overrides applied) until the stopping event fires, with
+    :meth:`solve`'s default integrator (``IntegratorConfig()``'s ``order`` and
+    ``factormax``). Takes every keyword argument of
+    :meth:`run_to_steady_state` except ``params`` (carried in ``theta``) and
+    ``y0`` (positional here), with the same meaning, stopping test and
+    ``residual``.
 
     Parameters
     ----------
     rhs : callable
-        ``rhs(y, theta) -> dy/dt`` with ``theta = (params, design)``.
-    theta : tuple
-        ``(params, design)``.
+        ``rhs(y, theta) -> dy/dt``.
+    theta : jnp.ndarray or tuple
+        The parameter vector, or ``(params, design)`` with design overrides.
     y0 : jnp.ndarray
         Initial state.
     max_time, ss_rtol, ss_atol, rtol, atol, atol_factor, max_steps, criterion, tol, scale_floor
@@ -649,8 +697,8 @@ def _steady_forward_design(
         scale_floor=scale_floor,
     )
     with friendly_solve_errors(what="plant steady-state fallback"):
-        # The shared forward-solve wrapper builds the canonical implicit
-        # solver and step controller.
+        # The shared forward-solve wrapper builds the implicit solver and step
+        # controller, configured as plant.solve's default integrator.
         sol = _run_diffeqsolve(
             lambda _t, y, th: rhs(y, th),
             t0=0.0,
@@ -662,12 +710,15 @@ def _steady_forward_design(
             atol=atol,
             max_steps=max_steps,
             event=event,
+            order=_DEFAULT_INTEGRATOR.order,
+            factormax=_DEFAULT_INTEGRATOR.factormax,
         )
         sol = check_solve_result(
             sol.result, sol, max_steps=max_steps, what="plant steady-state fallback"
         )
-    t_final = float(sol.ts[-1])
-    state = sol.ys[-1]
+    ts, ys = saved_steps(sol)
+    t_final = float(ts[-1])
+    state = ys[-1]
     return self._steady_forward_result(
         state,
         rhs(state, theta),
@@ -678,6 +729,114 @@ def _steady_forward_design(
         floor=floor,
         ss_rtol=ss_rtol,
     )
+
+
+def _steady_rhs(self, t, params, design):
+    """The steady residual ``rhs(y, theta)`` and the ``theta`` it is differentiated in.
+
+    When design variables are supplied, the differentiated quantity is the
+    pytree ``theta = (params, design)`` -- the implicit-function-theorem
+    gradient then flows to BOTH the kinetic parameters and the design
+    overrides (e.g. the influent load). Without design, theta is just the
+    parameter vector.
+    """
+    if design is None:
+
+        def rhs(y, theta):
+            return self._rhs(t, y, theta)
+
+        return rhs, params
+
+    def rhs(y, theta):
+        p, d = theta
+        return self._rhs(t, y, p, design=d)
+
+    return rhs, (params, design)
+
+
+def _colored_steady_jacobian(self, t, params, y0, theta, tol, design):
+    """The coloured PTC Jacobian builder and its forward rhs, or ``(None, None)``.
+
+    Colored PTC needs a leak-free, cached-recycle-map forward rhs: the
+    per-call recycle probing in ``_rhs(recycle_map=None)`` leaks a traced
+    intermediate under the ``jit`` used for the structural pattern probe on
+    a multi-model self. The cached map equals the probed map, so the
+    operating point is unchanged; it is built only on the concrete,
+    constant-map, design-free path (else fall back to dense). The gradient
+    keeps the map-recomputing ``rhs`` (primal_rhs is forward-only), so a
+    flow-setpoint parameter retains its recycle-map dependence.
+    """
+    concrete = not any(is_traced(leaf) for leaf in jax.tree_util.tree_leaves((params, y0)))
+    if design is None and concrete:
+        self._recycle._check_recycle_map_constant(t, y0, params)
+        self._recycle._check_flow_map_constant(t, y0, params)
+        cached, (rmap, _) = self._recycle.cached_rhs(t, self._split_state(y0), params)
+        if rmap is not None:
+
+            def primal_rhs(y, theta):
+                return cached(t, y, theta)
+
+            jac_fn = self._colored.steady_jacobian_builder(primal_rhs, y0, theta, tol=tol)
+            if jac_fn is not None:
+                return jac_fn, primal_rhs
+    return None, None  # colored unavailable -> dense forward too
+
+
+def _cached_steady_forward(self, rhs, ptc, influent_time, start):
+    """Run the PTC forward solve through the plant's compiled-solve cache.
+
+    Compiled-solve cache (the single-run compile lever). The eager
+    ``while_loop`` in ``ptc_forward`` re-traces and recompiles on EVERY call
+    (~12-17 s for BSM2, dominated by the plant-RHS ``jacfwd``), so a repeated
+    concrete ``steady_state`` -- a temperature/SRT sweep, multistart, or
+    regenerating a figure -- pays that compile each time. Persisting a jitted
+    forward solver and reusing it lets JAX skip the recompile (~40 ms run
+    thereafter). Used only on the **dense, design-free, concrete** path:
+    the ``rhs`` recomputes the recycle map from the argument ``params``, so
+    one compiled solver is correct for any params (a sweep); the colored
+    primal bakes a params-derived map, the ``design`` path differentiates a
+    pytree, and a traced (gradient) call needs the IFT ``custom_vjp`` and is
+    amortized by the caller's own ``jit`` -- those keep ``solve_steady_state``.
+
+    Parameters
+    ----------
+    self : Plant
+    rhs : callable
+        ``rhs(y, params)``, recomputing the recycle map from ``params``.
+    ptc : dict
+        The PTC options ``dt0``, ``dt_max``, ``growth_cap``, ``max_iter``,
+        ``tol`` and ``nonneg``.
+    influent_time : float
+        The influent time ``rhs`` is evaluated at (part of the cache key).
+    start : tuple
+        ``(y0, params, scale_floor)``.
+
+    Returns
+    -------
+    tuple
+        ``ptc_forward``'s ``(state, residual, iterations, converged)``.
+    """
+    from aquakin.integrate.steady import ptc_forward
+
+    key = (
+        float(ptc["dt0"]),
+        float(ptc["dt_max"]),
+        float(ptc["growth_cap"]),
+        int(ptc["max_iter"]),
+        float(ptc["tol"]),
+        bool(ptc["nonneg"]),
+        float(influent_time),
+    )
+    jitted = self._solve_cache.get("steady_jit", key)
+    if jitted is None:
+
+        def _fwd(y0_, params_, scale_floor_):
+            return ptc_forward(rhs, params_, y0_, scale_floor=scale_floor_, **ptc)
+
+        jitted = jax.jit(_fwd)
+        self._solve_cache.put("steady_jit", key, jitted)
+    y0, params, scale_floor = start
+    return jitted(y0, params, jnp.asarray(scale_floor))
 
 
 def steady_state(
@@ -746,10 +905,12 @@ def steady_state(
         Floor on ``|y|`` in the per-state pseudo-time / residual scaling (so
         near-zero states do not distort the damping or the convergence
         criterion). Default ``None`` builds a **per-state** floor
-        ``max(|y0|, 1e-6)`` -- each state scaled by its own warm-start
-        magnitude, which roughly halves the iteration count on a stiff
-        multi-model plant (the flat scalar floor over-damps small-magnitude
-        states). Pass a scalar or per-state array to override.
+        ``max(|y0_i|, 1e-6 * max_{j in unit(i)} |y0_j|)``: each state scaled
+        by its own warm-start magnitude, which roughly halves the iteration
+        count on a stiff multi-model plant (a flat scalar floor over-damps
+        small-magnitude states), and a state that starts near zero floored at
+        a millionth of its unit's largest warm-start value, in that unit's own
+        units. Pass a scalar or per-state array to override.
     nonneg : bool
         Clamp the state to ``>= 0`` each step (concentrations are
         non-negative).
@@ -786,13 +947,15 @@ def steady_state(
         Default ``False``.
     fallback : bool
         If PTC does not converge within ``max_iter`` (eager use only), fall
-        back to :meth:`run_to_steady_state` and return that result (with
-        ``method="ptc->forward"``). The forward run stops on the same test as
-        PTC (``criterion="scaled_residual"`` with this call's ``tol`` and
+        back to integrating forward in time and return that result (with
+        ``method="ptc->forward"``). The forward run integrates the right-hand
+        side PTC was solving, with the influent frozen at ``influent_time`` (and
+        any ``design`` overrides applied), not the recorded time-varying
+        influent :meth:`run_to_steady_state` follows. It stops on the same test
+        as PTC (``criterion="scaled_residual"`` with this call's ``tol`` and
         ``scale_floor``), and its result is ``converged`` only if its scaled
-        ``residual`` is at most that ``tol``. With ``design`` overrides the forward
-        fallback integrates the design right-hand side (influent frozen at
-        ``influent_time`` with the overrides applied) instead, and the
+        ``residual`` is at most that ``tol``; it carries no ``solution``. With
+        ``design`` overrides the
         ``continuation_from`` / arclength rungs are skipped: they deform the
         parameter vector alone and cannot carry the design overrides. A
         ``UserWarning`` names the skipped rung(s) when ``continuation_from`` was
@@ -831,7 +994,7 @@ def steady_state(
     (True, 75)
     >>> g = jax.grad(lambda p: plant.steady_state(p, y0=warm).state[idx])(params)
     """
-    from aquakin.integrate.steady import ptc_forward, solve_steady_state
+    from aquakin.integrate.steady import solve_steady_state
 
     self._build_state_layout()
     self._build_parameter_layout()
@@ -839,63 +1002,22 @@ def steady_state(
     y0 = self.initial_state() if y0 is None else jnp.asarray(y0)
     t = jnp.asarray(float(influent_time))
 
-    # Per-state pseudo-time / residual scaling. The PTC step damping V and the
-    # convergence criterion both use ``max(|y|, scale_floor)``; a flat scalar
-    # floor over-damps the small-magnitude states (gas fractions ~1e-3,
-    # dissolved hydrogen ~1e-7), throttling their residual and so the SER ramp,
-    # which roughly doubles the iteration count. Defaulting the floor to each
-    # state's own warm-start magnitude ``max(|y0|, 1e-6)`` gives every state a
-    # magnitude-consistent scale -- ~half the iterations on BSM2 (80 -> 38),
-    # neutral on BSM1, same root. The small 1e-6 absolute floor anchors
-    # near-zero states (a pure-|y| relative scale destabilises the iteration).
-    # An explicit ``scale_floor`` (scalar or per-state array) is honoured.
+    # Per-state pseudo-time / residual scaling (see ``_steady_scale_floor``).
     scale_floor = self._steady_scale_floor(y0, scale_floor)
 
-    # When design variables are supplied, the differentiated quantity is the
-    # pytree ``theta = (params, design)`` -- the implicit-function-theorem
-    # gradient then flows to BOTH the kinetic parameters and the design
-    # overrides (e.g. the influent load). Without design, theta is just the
-    # parameter vector (unchanged path).
-    if design is None:
-
-        def rhs(y, theta):
-            return self._rhs(t, y, theta)
-
-        theta = params
-    else:
-
-        def rhs(y, theta):
-            p, d = theta
-            return self._rhs(t, y, p, design=d)
-
-        theta = (params, design)
-
-    # Colored PTC needs a leak-free, cached-recycle-map forward rhs: the
-    # per-call recycle probing in ``_rhs(recycle_map=None)`` leaks a traced
-    # intermediate under the ``jit`` used for the structural pattern probe on
-    # a multi-model plant. The cached map equals the probed map, so the
-    # operating point is unchanged; it is built only on the concrete,
-    # constant-map, design-free path (else fall back to dense). The gradient
-    # keeps the map-recomputing ``rhs`` (primal_rhs is forward-only), so a
-    # flow-setpoint parameter retains its recycle-map dependence.
-    jac_fn = None
-    primal_rhs = None
+    rhs, theta = _steady_rhs(self, t, params, design)
+    jac_fn, primal_rhs = None, None
     if colored_jacobian:
-        concrete = not any(
-            isinstance(leaf, jax.core.Tracer) for leaf in jax.tree_util.tree_leaves((params, y0))
-        )
-        if design is None and concrete:
-            self._recycle._check_recycle_map_constant(t, y0, params)
-            self._recycle._check_flow_map_constant(t, y0, params)
-            cached, (rmap, _) = self._recycle.cached_rhs(t, self._split_state(y0), params)
-            if rmap is not None:
-
-                def primal_rhs(y, theta):
-                    return cached(t, y, theta)
-
-                jac_fn = self._colored.steady_jacobian_builder(primal_rhs, y0, theta, tol=tol)
-        if jac_fn is None:
-            primal_rhs = None  # colored unavailable -> dense forward too
+        jac_fn, primal_rhs = _colored_steady_jacobian(self, t, params, y0, theta, tol, design)
+    # The PTC iteration's options, passed as they are to every solver below.
+    ptc = dict(
+        dt0=dt0,
+        dt_max=dt_max,
+        growth_cap=growth_cap,
+        max_iter=max_iter,
+        tol=tol,
+        nonneg=nonneg,
+    )
 
     def finish(state, converged, iterations, residual):
         # A concrete PTC result. A non-converged one escalates through the
@@ -913,14 +1035,9 @@ def steady_state(
                 arclength_kwargs=arclength_kwargs,
                 fallback=fallback,
                 fallback_kwargs=fallback_kwargs,
-                dt0=dt0,
-                dt_max=dt_max,
-                growth_cap=growth_cap,
-                max_iter=max_iter,
-                tol=tol,
-                nonneg=nonneg,
                 influent_time=influent_time,
                 design=design,
+                **ptc,
             )
             if fb is not None:
                 return fb
@@ -932,52 +1049,15 @@ def steady_state(
             residual=residual,
         )
 
-    # Compiled-solve cache (the single-run compile lever). The eager
-    # ``while_loop`` in ``ptc_forward`` re-traces and recompiles on EVERY call
-    # (~12-17 s for BSM2, dominated by the plant-RHS ``jacfwd``), so a repeated
-    # concrete ``steady_state`` -- a temperature/SRT sweep, multistart, or
-    # regenerating a figure -- pays that compile each time. Persisting a jitted
-    # forward solver and reusing it lets JAX skip the recompile (~40 ms run
-    # thereafter). Cached only on the **dense, design-free, concrete** path:
-    # the ``rhs`` recomputes the recycle map from the argument ``params``, so
-    # one compiled solver is correct for any params (a sweep); the colored
-    # primal bakes a params-derived map, the ``design`` path differentiates a
-    # pytree, and a traced (gradient) call needs the IFT ``custom_vjp`` and is
-    # amortized by the caller's own ``jit`` -- those keep ``solve_steady_state``.
+    # The dense, design-free, concrete path reuses a compiled forward solver
+    # (see ``_cached_steady_forward``); the others keep ``solve_steady_state``.
     under_trace = any(
-        isinstance(leaf, jax.core.Tracer)
-        for leaf in jax.tree_util.tree_leaves((theta, y0, scale_floor))
+        is_traced(leaf) for leaf in jax.tree_util.tree_leaves((theta, y0, scale_floor))
     )
     if design is None and jac_fn is None and not under_trace:
-        key = (
-            float(dt0),
-            float(dt_max),
-            float(growth_cap),
-            int(max_iter),
-            float(tol),
-            bool(nonneg),
-            float(influent_time),
+        y_star, residual_a, iters_a, conv_a = _cached_steady_forward(
+            self, rhs, ptc, influent_time, (y0, params, scale_floor)
         )
-        jitted = self._solve_cache.get("steady_jit", key)
-        if jitted is None:
-
-            def _fwd(y0_, params_, scale_floor_):
-                return ptc_forward(
-                    rhs,
-                    params_,
-                    y0_,
-                    dt0=dt0,
-                    dt_max=dt_max,
-                    growth_cap=growth_cap,
-                    max_iter=max_iter,
-                    tol=tol,
-                    scale_floor=scale_floor_,
-                    nonneg=nonneg,
-                )
-
-            jitted = jax.jit(_fwd)
-            self._solve_cache.put("steady_jit", key, jitted)
-        y_star, residual_a, iters_a, conv_a = jitted(y0, params, jnp.asarray(scale_floor))
         return finish(y_star, bool(conv_a), int(iters_a), float(residual_a))
 
     res = solve_steady_state(
@@ -986,13 +1066,8 @@ def steady_state(
         y0,
         jac_fn=jac_fn,
         primal_rhs=primal_rhs,
-        dt0=dt0,
-        dt_max=dt_max,
-        growth_cap=growth_cap,
-        max_iter=max_iter,
-        tol=tol,
         scale_floor=scale_floor,
-        nonneg=nonneg,
+        **ptc,
     )
 
     # Eager use gets concrete diagnostics and the forward fallback; under an

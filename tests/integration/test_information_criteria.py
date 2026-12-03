@@ -62,11 +62,6 @@ def _concentrated_loglik(obs, pred):
 
 
 @pytest.fixture(scope="module")
-def reactor(simple_model):
-    return aquakin.BatchReactor(simple_model, simple_model.default_conditions())
-
-
-@pytest.fixture(scope="module")
 def data():
     """Noisy observations of A and B at ``K_TRUE`` (seeded)."""
     rng = np.random.default_rng(1)
@@ -92,8 +87,8 @@ def _fit(reactor, obs, **kw):
 
 
 @pytest.fixture(scope="module")
-def known_fit(reactor, data):
-    return _fit(reactor, jnp.asarray(data), sigma=jnp.asarray(SIGMA))
+def known_fit(shared_decay_reactor, data):
+    return _fit(shared_decay_reactor, jnp.asarray(data), sigma=jnp.asarray(SIGMA))
 
 
 def test_known_sigma_log_likelihood_is_the_hand_gaussian_at_the_mle(known_fit, data):
@@ -122,35 +117,35 @@ def test_loss_is_not_the_negative_log_likelihood(known_fit):
     assert gap == pytest.approx(10.0 * math.log(2.0 * math.pi), rel=1e-12)
 
 
-def test_sigma_estimate_counts_one_noise_level_per_output(reactor, data, known_fit):
+def test_sigma_estimate_counts_one_noise_level_per_output(shared_decay_reactor, data, known_fit):
     """With ``sigma="estimate"`` the log-likelihood is at each output's MLE
     noise level, and k counts the rate plus one noise level per observed output
     (1 + 2 here, against 1 with a known sigma)."""
-    fit = _fit(reactor, jnp.asarray(data), sigma="estimate")
+    fit = _fit(shared_decay_reactor, jnp.asarray(data), sigma="estimate")
     expected, tol = _concentrated_loglik(data, _decay(fit.params_named[K], T_OBS))
     assert fit.log_likelihood == pytest.approx(expected, abs=tol)
     assert fit.n_estimated == known_fit.n_estimated + 2 == 3
     assert aquakin.aic(fit) == pytest.approx(6.0 - 2.0 * expected, abs=2 * tol)
 
 
-def test_missing_observations_are_not_counted(reactor, data):
+def test_missing_observations_are_not_counted(shared_decay_reactor, data):
     """NaN entries are left out of n and of the log-likelihood."""
     obs = np.array(data)
     obs[[0, 3, 7], [1, 0, 1]] = np.nan
-    fit = _fit(reactor, jnp.asarray(obs), sigma=jnp.asarray(SIGMA))
+    fit = _fit(shared_decay_reactor, jnp.asarray(obs), sigma=jnp.asarray(SIGMA))
     assert fit.n_observations == 17
     expected, tol = _gauss_loglik(obs, _decay(fit.params_named[K], T_OBS), SIGMA)
     assert fit.log_likelihood == pytest.approx(expected, abs=tol)
     assert aquakin.bic(fit) == pytest.approx(math.log(17) - 2.0 * expected, abs=2 * tol)
 
 
-def test_prior_is_excluded_from_the_log_likelihood(reactor, data, known_fit):
+def test_prior_is_excluded_from_the_log_likelihood(shared_decay_reactor, data, known_fit):
     """A strong prior moves the fit off the MLE; ``log_likelihood`` is still the
     data likelihood at the fitted rate, the loss carries the prior penalty on
     top, and the criteria warn. Refitting as the warning advises gives the
     prior-free fit, whose likelihood is higher and which does not warn."""
     prior = (0.2, 0.003)  # the data alone determine k to about 1e-3
-    fit = _fit(reactor, jnp.asarray(data), sigma=jnp.asarray(SIGMA), priors={K: prior})
+    fit = _fit(shared_decay_reactor, jnp.asarray(data), sigma=jnp.asarray(SIGMA), priors={K: prior})
     k_map = fit.params_named[K]
     assert k_map > 1.1 * known_fit.params_named[K]  # pulled towards the prior
     expected, tol = _gauss_loglik(data, _decay(k_map, T_OBS), SIGMA)
@@ -165,15 +160,15 @@ def test_prior_is_excluded_from_the_log_likelihood(reactor, data, known_fit):
         aquakin.aic(known_fit)
 
 
-def test_free_initial_pools_are_counted_per_dataset(reactor):
+def test_free_initial_pools_are_counted_per_dataset(shared_decay_reactor):
     """A fitted initial pool adds one estimated quantity per dataset; the
     likelihood is at the fitted pools (``B = A0 (1 - exp(-k t))``)."""
     a0 = [1.0, 0.6]
     rng = np.random.default_rng(2)
     obs = [_decay(K_TRUE, T_OBS, a) + SIGMA * rng.standard_normal((10, 2)) for a in a0]
-    base = reactor.model.default_concentrations()
+    base = shared_decay_reactor.model.default_concentrations()
     fit = _fit(
-        reactor,
+        shared_decay_reactor,
         [jnp.asarray(o) for o in obs],
         C0=[base, base.at[0].set(0.8)],
         t_obs=[jnp.asarray(T_OBS)] * 2,
@@ -217,7 +212,7 @@ def two_path_model(tmp_path_factory):
 # Two fits per case, one of a model compiled only here: about 12 s per case.
 @pytest.mark.slow
 @pytest.mark.parametrize("k2_true, preferred", [(0.0, "first_order"), (0.3, "two_path")])
-def test_bic_prefers_the_true_structure(reactor, two_path_model, k2_true, preferred):
+def test_bic_prefers_the_true_structure(shared_decay_reactor, two_path_model, k2_true, preferred):
     """Fits of the first-order model and of the two-path model that nests it:
     on data from the first-order model BIC prefers it (the extra rate buys too
     little likelihood), on data from the two-path model it prefers that. The
@@ -233,7 +228,7 @@ def test_bic_prefers_the_true_structure(reactor, two_path_model, k2_true, prefer
     rng = np.random.default_rng(3)
     obs = np.asarray(sol.C) + SIGMA * rng.standard_normal((t.size, 2))
     common = {"t_obs": jnp.asarray(t), "sigma": jnp.asarray(SIGMA)}
-    simple = _fit(reactor, jnp.asarray(obs), **common)
+    simple = _fit(shared_decay_reactor, jnp.asarray(obs), **common)
     k_simple = simple.params_named[K]
     with warnings.catch_warnings():
         # On first-order data the best k2 is at or below 0, so it may end on its
@@ -264,9 +259,9 @@ def test_bic_prefers_the_true_structure(reactor, two_path_model, k2_true, prefer
     assert table.n_estimated == {"first_order": 1, "two_path": 2}
 
 
-def test_compare_models_aic_table(known_fit, reactor, data):
+def test_compare_models_aic_table(known_fit, shared_decay_reactor, data):
     """The AIC table: values, names best first, Akaike weights from the deltas."""
-    est = _fit(reactor, jnp.asarray(data), sigma="estimate")
+    est = _fit(shared_decay_reactor, jnp.asarray(data), sigma="estimate")
     table = aquakin.compare_models({"known": known_fit, "est": est})
     values = {"known": aquakin.aic(known_fit), "est": aquakin.aic(est)}
     best = min(values, key=values.get)
@@ -280,15 +275,15 @@ def test_compare_models_aic_table(known_fit, reactor, data):
     assert table.log_likelihood["known"] == known_fit.log_likelihood
 
 
-def test_mse_fit_is_refused_and_the_advice_works(reactor, data):
+def test_mse_fit_is_refused_and_the_advice_works(shared_decay_reactor, data):
     """An "mse" fit has no likelihood; refitting with sigma="estimate", as the
     error advises, gives the least-squares AIC,
     ``2k + sum_j n_j (log(2 pi SSE_j / n_j) + 1)`` with k = 1 + 2."""
-    fit = _fit(reactor, jnp.asarray(data), loss="mse")
+    fit = _fit(shared_decay_reactor, jnp.asarray(data), loss="mse")
     assert fit.log_likelihood is None
     with pytest.raises(ValueError, match="no log-likelihood: information criteria need"):
         aquakin.aic(fit)
-    refit = _fit(reactor, jnp.asarray(data), sigma="estimate")
+    refit = _fit(shared_decay_reactor, jnp.asarray(data), sigma="estimate")
     pred = _decay(refit.params_named[K], T_OBS)
     sse = np.sum((np.asarray(data) - pred) ** 2, axis=0)
     expected_aic = 2 * 3 + float(np.sum(10 * (np.log(2 * np.pi * sse / 10) + 1)))
@@ -296,20 +291,20 @@ def test_mse_fit_is_refused_and_the_advice_works(reactor, data):
     assert aquakin.aic(refit) == pytest.approx(expected_aic, abs=2 * tol)
 
 
-def test_aicc_needs_more_observations_than_parameters(reactor):
+def test_aicc_needs_more_observations_than_parameters(shared_decay_reactor):
     """Two observations of one output with an estimated sigma: n = k = 2."""
     obs = jnp.asarray(_decay(K_TRUE, [5.0, 10.0])[:, 1])
     fit = _fit(
-        reactor, obs, t_obs=jnp.asarray([5.0, 10.0]), observed_species=["B"], sigma="estimate"
+        shared_decay_reactor, obs, t_obs=jnp.asarray([5.0, 10.0]), observed_species=["B"], sigma="estimate"
     )
     with pytest.raises(ValueError, match="AICc is undefined for 2 observations"):
         aquakin.aicc(fit)
 
 
-def test_compare_models_refuses_different_data(known_fit, reactor, data):
+def test_compare_models_refuses_different_data(known_fit, shared_decay_reactor, data):
     """Fits of different observations, an unknown criterion, a single fit and a
     result that carries no record of its data are each refused."""
-    other = _fit(reactor, jnp.asarray(data + 1e-3), sigma=jnp.asarray(SIGMA))
+    other = _fit(shared_decay_reactor, jnp.asarray(data + 1e-3), sigma=jnp.asarray(SIGMA))
     with pytest.raises(ValueError, match=r"fits \['b'\] are not of the same observations"):
         aquakin.compare_models({"a": known_fit, "b": other})
     with pytest.raises(ValueError, match="criterion must be one of"):
@@ -331,6 +326,26 @@ def test_compare_models_refuses_different_data(known_fit, reactor, data):
     )
     with pytest.raises(ValueError, match=r"fits \['bare'\] carry no record"):
         aquakin.compare_models({"a": known_fit, "bare": bare})
+
+
+def test_a_fit_without_its_counts_is_refused(known_fit):
+    """A result that carries a log-likelihood but not how many quantities it
+    estimated from how many observations is refused by every criterion, rather
+    than failing on ``None`` in the arithmetic."""
+    uncounted = aquakin.CalibrationResult(
+        params=known_fit.params,
+        params_named=known_fit.params_named,
+        loss=known_fit.loss,
+        converged=True,
+        message="",
+        n_iter=0,
+        parameter_names=known_fit.parameter_names,
+        transforms=known_fit.transforms,
+        log_likelihood=known_fit.log_likelihood,
+    )
+    for criterion in (aquakin.aic, aquakin.aicc, aquakin.bic):
+        with pytest.raises(ValueError, match="records no count of the quantities it estimated"):
+            criterion(uncounted)
 
 
 def test_plant_fit_log_likelihood_is_the_hand_gaussian(cstr_plant):

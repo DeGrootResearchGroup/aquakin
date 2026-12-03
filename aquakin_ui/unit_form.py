@@ -1,10 +1,10 @@
-"""The unit form's choices that redraw it, and sending its rows again.
+"""The unit form's Apply button and choices that redraw it, and sending its rows again.
 
-A choice that changes which rows the form has (an aeration mode, a model) is
-applied by Python, which sends the redrawn rows back. Until they arrive the
-page marks the choice's row ``waiting`` and takes no input: anything entered
+Apply, and a choice that changes which rows the form has (an aeration mode, a
+model), are applied by Python, which sends the form's rows back. Until they
+arrive the page marks a row ``waiting`` and takes no input: anything entered
 meanwhile would be overwritten by them. So rows always come back, the redrawn
-form or, when the choice cannot be applied, the form as it was. Each function
+form or, when the form cannot be applied, the form as it was. Each function
 is bound onto :class:`~aquakin_ui.app.Editor` as a method (``self`` is the
 editor).
 """
@@ -17,6 +17,19 @@ from aquakin_ui import forms
 
 if TYPE_CHECKING:
     from aquakin_ui.app import Editor
+
+
+def apply_form(self: Editor, rows: list[dict]) -> None:
+    """The Apply button: read ``rows``, the page's rows when it was pressed.
+
+    The form is drawn again on every path, applied or not (a field cannot be
+    read, or the removal of wired ports waits on the user's confirmation), so
+    the page's ``waiting`` mark is always cleared.
+    """
+    if self.apply_properties(rows):
+        reset_form(self)
+    else:
+        resend_rows(self, rows)
 
 
 def reshape_form(self: Editor, rows: list[dict], i: int, value) -> None:
@@ -56,3 +69,46 @@ def resend_rows(self: Editor, rows: list[dict]) -> None:
     if rows:
         rows[0] = {**rows[0], "revision": self._form_revision}
         self.state.sel_rows = rows
+
+
+def draw_form(self: Editor, rows: list[dict]) -> None:
+    """Draw ``rows``, the selected unit's form read from the document, unless
+    they are the rows last drawn.
+
+    A redraw of the flowsheet (a checks round ending, a unit moved) reads the
+    form again; when the unit's settings are unchanged, the page keeps what it
+    holds, its unapplied edits and their mark (``sel_dirty``) included. This is
+    compared here, with the rows last drawn, not left to trame's comparison
+    with its last push: rows sent again with a revision mark (`resend_rows`)
+    are a push the document's rows never equal.
+    """
+    if rows == self._drawn_rows:
+        return
+    self._drawn_rows = rows
+    self.state.sel_rows = rows
+    self.state.sel_errors = {}
+    mark_applied(self)
+
+
+def reset_form(self: Editor) -> None:
+    """Draw the selected unit's form as the document has it, whatever the page
+    holds: after Apply, or when the user keeps the unit as it was."""
+    self.state.sel_errors = {}
+    mark_applied(self)
+    resend_rows(self, self._drawn_rows or [])
+
+
+def mark_applied(self: Editor) -> None:
+    """Clear the page's mark of unapplied edits (``sel_dirty``), whatever
+    Python last heard of it.
+
+    The page sends a request (Apply, a selection) at once, but queues its
+    state updates behind Python's answers to its earlier messages, so the
+    ``true`` it set while typing can reach Python after the request that
+    applies the edits. Python then holds ``False``, trame (which sends only a
+    value that differs from its last push) sends nothing, and the page keeps
+    ``true``. ``true`` pushed first makes ``False`` a change that is sent.
+    """
+    with self.state:
+        self.state.sel_dirty = True
+    self.state.sel_dirty = False

@@ -17,28 +17,7 @@ from aquakin import FreeICConfig, OptimizerConfig
 from aquakin.plant import CSTRUnit, Plant
 from aquakin.plant.influent import InfluentSeries
 from tests.conftest import FIXTURES
-
-
-def _single_cstr_plant(net):
-    """A one-unit plant: a CSTR on the toy A -> B decay model, constant feed."""
-    plant = Plant("single_cstr", time_unit="s")
-    plant.add_unit(
-        CSTRUnit(
-            name="tank",
-            model=net,
-            volume=100.0,
-            input_port_names=["inlet"],
-            conditions={"T": 293.15},
-        )
-    )
-    influent = InfluentSeries(
-        t=jnp.asarray([0.0, 100.0]),
-        Q=jnp.asarray([10.0, 10.0]),
-        C=jnp.asarray([[1.0, 0.0], [1.0, 0.0]]),
-        model=net,
-    )
-    plant.add_influent("feed", influent, to="tank.inlet")
-    return plant
+from tests.helpers import gauss_newton_through_solve_fit, single_cstr_plant
 
 
 def _two_cstr_plant(net):
@@ -73,7 +52,7 @@ def _two_cstr_plant(net):
 def decay_plant(simple_model):
     """The single-CSTR plant on the session decay model, shared by the module: no
     test mutates it, so its compiled solves are reused across the fits."""
-    return simple_model, _single_cstr_plant(simple_model)
+    return simple_model, single_cstr_plant(simple_model)
 
 
 @pytest.fixture
@@ -361,6 +340,51 @@ def test_plant_free_ic_normalizer():
         _normalize_free_ic(["no_dot"])
     with pytest.raises(TypeError, match="free_ic entry must be"):
         _normalize_free_ic([123])
+
+
+def test_each_dataset_hands_the_forward_model_its_c0(decay_plant):
+    """The ``C0`` each dataset hands the forward model: its own ``y0`` in a
+    multi-batch fit; the base state whose free slot the fit overrides in a
+    free-IC fit (the plant's initial state, or the ``y0`` given); and, in a
+    plain fit, a placeholder the forward model does not read."""
+    from aquakin.plant.calibrate import PlantObservable, _resolve_plant_problem
+
+    net, plant = decay_plant
+    obs, t_obs = jnp.array([[0.5], [0.4]]), jnp.array([1.0, 2.0])
+    kwargs = dict(
+        observables=[PlantObservable("tank", ["A"])],
+        t_span=None,
+        params=None,
+        transforms=None,
+        use_priors=True,
+        priors=None,
+        loss="nll",
+        sigma=0.1,
+        ic_bounds=(1e-3, 1e4),
+        ic_prior_log_std=1.0,
+    )
+
+    def c0s(observations, times, **kw):
+        problem, _, use_c0 = _resolve_plant_problem(plant, observations, times, [PARAM],
+                                                    **kwargs, **kw)
+        return [np.asarray(c) for c in problem.C0_base], use_c0, problem
+
+    starts = [jnp.array([1.0, 0.0]), jnp.array([0.5, 0.5])]
+    C0, use_c0, _ = c0s([obs, obs], [t_obs, t_obs], free_ic=None, y0=starts)
+    assert use_c0
+    np.testing.assert_array_equal(np.stack(C0), np.stack(starts))
+
+    a = net.species_index["A"]
+    for y0, base in ((None, plant.initial_state()), (jnp.array([0.7, 0.3]), [0.7, 0.3])):
+        C0, use_c0, problem = c0s(obs, t_obs, free_ic=[("tank", "A")], y0=y0)
+        assert use_c0
+        np.testing.assert_array_equal(np.stack(C0), np.asarray([base]))
+        assert problem.free_ic == ["tank.A"]
+        assert np.asarray(problem.ic_species_idx).tolist() == [a]
+
+    C0, use_c0, _ = c0s(obs, t_obs, free_ic=None, y0=None)
+    assert not use_c0
+    np.testing.assert_array_equal(np.stack(C0), np.zeros((1, 1)))
 
 
 def test_plant_calibrate_free_ic_unknown_species(decay_plant):
@@ -837,7 +861,7 @@ def test_plant_param_namespace_reads_model_bounds(monkeypatch):
     from aquakin.plant.calibrate import _PlantParamNamespace
 
     net = aquakin.load_model_from_file(FIXTURES / "simple_model.yaml")
-    plant = _single_cstr_plant(net)
+    plant = single_cstr_plant(net)
     ns = _PlantParamNamespace(plant)
     assert ns.parameter_bounds[PARAM] == tuple(net.parameter_bounds["A_to_B.k"])
     monkeypatch.delitem(net.parameter_bounds, "A_to_B.k")
@@ -1190,6 +1214,53 @@ def test_plant_calibrate_forward_mode_jacobian_matches_fd(decay_plant, monkeypat
     np.testing.assert_allclose(np.asarray(bundle.jac_j(seen["theta0"]))[:, 0], fd, rtol=1e-5)
 
 
+@pytest.mark.parametrize("mode", ["forward", "reverse"])
+def test_plant_gauss_newton_through_solve_residual_repeats(simple_model, mode, monkeypatch):
+    """The Gauss-Newton residual of a ``method="through_solve"`` plant fit can be
+    called again and again, in both AD modes, and each call equals the
+    ``"mse"`` residual ``sqrt(2 / N) (B(k) - obs)`` from a concrete plant solve
+    over the same span (see :func:`tests.helpers.gauss_newton_through_solve_fit` for the case it
+    guards). The residual calls run back to back, before any other solve."""
+    import aquakin.plant.calibrate as plant_cal
+
+    plant, base, t_obs, obs_B, fit = gauss_newton_through_solve_fit(simple_model, mode, PARAM)
+    gidx = plant.parameter_index(PARAM)
+    seen = {}
+
+    def capture(cfg, bundle, theta0, opt_bounds, starts=None, **kw):
+        seen["bundle"] = bundle
+        raise _Stop("objective captured")
+
+    monkeypatch.setattr(plant_cal, "_run_multistart", capture)
+    with pytest.raises(_Stop, match="objective captured"):
+        plant.calibrate(obs_B, t_obs, [PARAM], params=base, **fit)
+    ks = (0.05, 0.06, 0.07)
+    residuals = [np.asarray(seen["bundle"].res_j(jnp.asarray([np.log(k)]))) for k in ks]
+    for k, residual in zip(ks, residuals):
+        p = base.at[gidx].set(k)
+        sol = plant.solve(t_span=(1.0, 20.0), t_eval=t_obs, params=p)
+        B = np.asarray(plant.stream(sol, "tank", p).C_named("B"))
+        np.testing.assert_allclose(residual, np.sqrt(2.0 / t_obs.size) * (B - obs_B), rtol=1e-8)
+
+
+@pytest.mark.slow  # a plant solve inside a Gauss-Newton loop
+@pytest.mark.parametrize("mode", ["forward", "reverse"])
+def test_plant_gauss_newton_through_solve_fit_recovers_parameter(simple_model, mode):
+    """A whole Gauss-Newton plant fit with ``method="through_solve"`` runs to
+    convergence in both AD modes and recovers, from half of it, the rate
+    constant the noise-free data were made with (see
+    :func:`tests.helpers.gauss_newton_through_solve_fit`). The data and the fit solve the same span with
+    the same solver, so the minimum sits at the true value to within the
+    solver's tolerance."""
+    plant, base, t_obs, obs_B, fit = gauss_newton_through_solve_fit(simple_model, mode, PARAM)
+    gidx = plant.parameter_index(PARAM)
+    true_k = float(base[gidx])
+    start = base.at[gidx].set(0.5 * true_k)
+    result = plant.calibrate(obs_B, t_obs, [PARAM], params=start, **fit)
+    assert result.converged
+    assert result.params_named[PARAM] == pytest.approx(true_k, rel=1e-6)
+
+
 def test_plant_calibrate_refuses_negative_observation_times(decay_plant):
     """A plant fit checks its datasets with the reactor fit's checks, including
     the one that observation times are not negative."""
@@ -1210,7 +1281,7 @@ def setpoint_plant(simple_model):
     flow parameter past the kinetic block."""
     from aquakin.plant.mixer import SetpointSplitter
 
-    plant = _single_cstr_plant(simple_model)
+    plant = single_cstr_plant(simple_model)
     plant.add_unit(
         SetpointSplitter(
             name="split",

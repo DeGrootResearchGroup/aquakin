@@ -23,8 +23,9 @@ from tests.conftest import FIXTURES
 
 
 @pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
+def bm1_model():
+    """The BM1 biofilm benchmark model, once for this module's tests."""
+    return aquakin.load_model_from_file(FIXTURES / "bm1_biofilm.yaml")
 
 
 def _ifas(asm1, **kw):
@@ -278,7 +279,7 @@ def test_norm_steady_state_warning_threshold_and_message(asm1):
 
 
 @pytest.mark.slow
-def test_norm_steady_state_warns_when_frozen_biomass_hides_a_moving_bulk():
+def test_norm_steady_state_warns_when_frozen_biomass_hides_a_moving_bulk(bm1_model):
     """A held-fixed biofilm inventory defeats the norm steady-state test.
 
     The attached biomass contributes ``n_layers * density`` to ``||y||`` but
@@ -291,11 +292,8 @@ def test_norm_steady_state_warns_when_frozen_biomass_hides_a_moving_bulk():
     relative to the bulk's own concentration, which is exactly the gap the norm
     test cannot see.
     """
-    import os
 
-    model = aquakin.load_model_from_file(
-        os.path.join(os.path.dirname(__file__), "..", "fixtures", "bm1_biofilm.yaml")
-    )
+    model = bm1_model
     unit = IFASUnit(
         "reactor",
         model,
@@ -332,14 +330,6 @@ def test_norm_steady_state_warns_when_frozen_biomass_hides_a_moving_bulk():
 # --- a biofilm that grows (moving boundary) ---------------------------------
 
 
-def _bm1_model():
-    import os
-
-    return aquakin.load_model_from_file(
-        os.path.join(os.path.dirname(__file__), "..", "fixtures", "bm1_biofilm.yaml")
-    )
-
-
 def _growing(model, **kw):
     base = dict(
         name="r",
@@ -364,9 +354,9 @@ def _growing(model, **kw):
     return IFASUnit(**base)
 
 
-def test_dynamic_thickness_adds_one_state_entry():
+def test_dynamic_thickness_adds_one_state_entry(bm1_model):
     """``L_f`` becomes a state: the last entry, named and seeded."""
-    model = _bm1_model()
+    model = bm1_model
     u = _growing(model, n_layers=8)
     assert u.state_size == (8 + 1) * model.n_species + 1
     assert u.state_names()[-1] == "L_f"
@@ -382,8 +372,8 @@ def test_dynamic_thickness_adds_one_state_entry():
     assert "L_f" not in fixed.state_names()
 
 
-def test_dynamic_thickness_requires_a_coherent_configuration():
-    model = _bm1_model()
+def test_dynamic_thickness_requires_a_coherent_configuration(bm1_model):
+    model = bm1_model
     with pytest.raises(ValueError, match="biofilm_density"):
         _growing(model, biofilm_density=None)
     with pytest.raises(ValueError, match="detachment_law"):
@@ -396,15 +386,15 @@ def test_dynamic_thickness_requires_a_coherent_configuration():
         _growing(model, biofilm_fixed_mask=frozen)
 
 
-def test_dynamic_thickness_warns_on_a_seed_off_the_stated_density():
-    model = _bm1_model()
+def test_dynamic_thickness_warns_on_a_seed_off_the_stated_density(bm1_model):
+    model = bm1_model
     with pytest.warns(RuntimeWarning, match="incompressible"):
         _growing(model, biofilm_initial=model.concentrations({"XH": 50.0}))
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("detach_rate", [1.0e5, 2.0e5, 4.0e5])
-def test_growing_biofilm_settles_at_the_thickness_the_closure_predicts(detach_rate):
+def test_growing_biofilm_settles_at_the_thickness_the_closure_predicts(detach_rate, bm1_model):
     """A fully penetrated film balances growth against quadratic detachment.
 
     With the substrate abundant everywhere inside, the net specific production
@@ -412,7 +402,7 @@ def test_growing_biofilm_settles_at_the_thickness_the_closure_predicts(detach_ra
     thickness is ``mu_net/lambda``. A flow-dominated tank holds the bulk at the
     influent composition, which fixes ``mu_net`` without a second unknown.
     """
-    model = _bm1_model()
+    model = bm1_model
     unit = _growing(model, detachment_rate=detach_rate)
     plant = Plant("g", time_unit="d")
     plant.add_unit(unit)
@@ -429,14 +419,14 @@ def test_growing_biofilm_settles_at_the_thickness_the_closure_predicts(detach_ra
 
 
 @pytest.mark.slow
-def test_growing_biofilm_stays_incompressible():
+def test_growing_biofilm_stays_incompressible(bm1_model):
     """The film holds its stated density at every depth, which is the premise.
 
     The displacement velocity is derived from incompressibility, so if the
     advection were wrong the total particulate concentration would drift away
     from ``biofilm_density`` -- the sharpest check on the transport.
     """
-    model = _bm1_model()
+    model = bm1_model
     unit = _growing(model)
     plant = Plant("g", time_unit="d")
     plant.add_unit(unit)
@@ -453,10 +443,10 @@ def test_growing_biofilm_stays_incompressible():
 
 
 @pytest.mark.slow
-def test_a_starved_biofilm_thins_instead_of_holding_its_thickness():
+def test_a_starved_biofilm_thins_instead_of_holding_its_thickness(bm1_model):
     """Decay outrunning growth must shrink the film -- the case a fixed
     thickness cannot represent at all."""
-    model = _bm1_model()
+    model = bm1_model
     unit = _growing(model, biofilm_thickness=1.0e-4)
     plant = Plant("g", time_unit="d")
     plant.add_unit(unit)
@@ -493,9 +483,9 @@ def test_the_tank_declares_its_inventory_to_the_mass_balance(asm1):
     assert got > 0.0
 
 
-def test_a_growing_biofilm_reports_the_inventory_of_its_current_thickness():
+def test_a_growing_biofilm_reports_the_inventory_of_its_current_thickness(bm1_model):
     """The attached inventory follows ``L_f``, not the configured seed value."""
-    model = _bm1_model()
+    model = bm1_model
     u = _growing(model, n_layers=8)
     table = {s: {"COD": 1.0} for s in model.species}
     cod = np.asarray([table[s]["COD"] for s in model.species])
@@ -511,7 +501,7 @@ def test_a_growing_biofilm_reports_the_inventory_of_its_current_thickness():
     assert (inv_thick - bulk_only) == pytest.approx(3.0 * (inv_thin - bulk_only), rel=1e-12)
 
 
-def test_growing_biofilm_declares_the_thickness_coupling():
+def test_growing_biofilm_declares_the_thickness_coupling(bm1_model):
     """``L_f`` must be declared coupled to everything, and everything to it.
 
     The thickness scales every flux in the film, and its own rate integrates
@@ -520,7 +510,7 @@ def test_growing_biofilm_declares_the_thickness_coupling():
     discovered. A gap here does not fail loudly; it silently corrupts gradients
     through the unit, which is why the declaration is pinned.
     """
-    model = _bm1_model()
+    model = bm1_model
     unit = _growing(model, n_layers=6)
     pattern = unit.coupling_pattern()
 
@@ -542,17 +532,17 @@ def test_growing_biofilm_declares_the_thickness_coupling():
 
 
 @pytest.mark.parametrize("density", [0.0, -1.0])
-def test_dynamic_thickness_rejects_a_non_positive_density(density):
+def test_dynamic_thickness_rejects_a_non_positive_density(density, bm1_model):
     """Zero or negative density would divide by zero in the displacement
     velocity, so it is refused alongside the missing case."""
     with pytest.raises(ValueError, match="biofilm_density"):
-        _growing(_bm1_model(), biofilm_density=density)
+        _growing(bm1_model, biofilm_density=density)
 
 
-def test_dynamic_thickness_accepts_no_seed_without_warning():
+def test_dynamic_thickness_accepts_no_seed_without_warning(bm1_model):
     """With no explicit seed there is nothing to compare against the density,
     so the incompressibility warning must stay quiet."""
-    model = _bm1_model()
+    model = bm1_model
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)
         unit = _growing(model, biofilm_initial=None)
@@ -587,23 +577,23 @@ def test_unknown_state_index_is_described_by_position(asm1):
 # --- a specified total thickness (detachment_law="balance") ------------------
 
 
-def test_balanced_detachment_rejects_a_rate():
+def test_balanced_detachment_rejects_a_rate(bm1_model):
     """The balanced law has no rate of its own, so supplying one is a mistake
     worth naming rather than silently ignoring."""
     with pytest.raises(ValueError, match="takes no detachment_rate"):
-        _growing(_bm1_model(), detachment_law="balance", detachment_rate=1.0)
+        _growing(bm1_model, detachment_law="balance", detachment_rate=1.0)
 
 
-def test_balanced_detachment_is_an_accepted_law():
+def test_balanced_detachment_is_an_accepted_law(bm1_model):
     """It builds with no rate, and an unknown law still names every option."""
-    unit = _growing(_bm1_model(), detachment_law="balance", detachment_rate=0.0)
+    unit = _growing(bm1_model, detachment_law="balance", detachment_rate=0.0)
     assert unit.detachment_law == "balance"
     with pytest.raises(ValueError, match="balance"):
-        _growing(_bm1_model(), detachment_law="exponential")
+        _growing(bm1_model, detachment_law="exponential")
 
 
 @pytest.mark.slow
-def test_a_specified_thickness_is_held_while_the_film_still_grows():
+def test_a_specified_thickness_is_held_while_the_film_still_grows(bm1_model):
     """``"balance"`` pins the total without freezing the film.
 
     This is the mode for a problem that specifies a biofilm thickness: the
@@ -611,7 +601,7 @@ def test_a_specified_thickness_is_held_while_the_film_still_grows():
     where it was put -- exactly, not to a tolerance, so a long solve cannot
     drift off the posed value.
     """
-    model = _bm1_model()
+    model = bm1_model
     unit = _growing(
         model, biofilm_thickness=5.0e-4, n_layers=12, detachment_law="balance", detachment_rate=0.0
     )
@@ -631,14 +621,14 @@ def test_a_specified_thickness_is_held_while_the_film_still_grows():
 
 
 @pytest.mark.slow
-def test_the_two_thickness_modes_remain_independent():
+def test_the_two_thickness_modes_remain_independent(bm1_model):
     """A specified thickness and a predicted one are both available.
 
     The rate-driven laws still let the thickness follow from the physics; the
     balanced law still pins it. Adding the second must not have disturbed the
     first.
     """
-    model = _bm1_model()
+    model = bm1_model
     common = dict(biofilm_thickness=3.0e-5, n_layers=16)
 
     pinned = _growing(model, detachment_law="balance", detachment_rate=0.0, **common)

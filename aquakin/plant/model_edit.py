@@ -34,9 +34,9 @@ from pathlib import Path
 import yaml
 from pydantic import ValidationError
 
+from aquakin.core.compiler import compile_model, validate_stoich_ast
 from aquakin.core.hints import did_you_mean
 from aquakin.core.lexer import tokenize
-from aquakin.core.model import compile_model, validate_stoich_ast
 from aquakin.core.parser import ParseError, parse_rate_expression
 from aquakin.core.stoich_resolve import is_auto
 from aquakin.plant.catalog import load_model_file
@@ -107,7 +107,7 @@ def _text(value) -> str:
     return repr(float(value))
 
 
-def _parameter_rows(block: dict, reaction: str | None) -> list[dict]:
+def _parameter_rows(block: dict | None, reaction: str | None) -> list[dict]:
     return [
         {
             "name": name,

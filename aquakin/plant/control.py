@@ -28,6 +28,7 @@ from aquakin.core.hints import did_you_mean
 from aquakin.core.time_expr import CONSTANTS
 from aquakin.plant.control_law import CHANNELS, ControlLawError, compile_law
 from aquakin.plant.errors import WiringError
+from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import StatelessUnit
 
@@ -71,7 +72,7 @@ def check_sensed_model(owner: str, model, sensed, what: str) -> None:
 
 
 @dataclass
-class PIController:
+class PIController(FlowParameterized):
     """A PI controller with back-calculation anti-windup.
 
     Reads ``measured_species`` from the stream on ``input_port`` (e.g. the
@@ -94,10 +95,15 @@ class PIController:
     measured_species : str
         Species read from the sensed inlet stream (e.g. ``"SO"``).
     setpoint : float
-        Target value for the measured variable.
+        Target value for the measured variable. A plant parameter,
+        ``"<controller>.setpoint"``: the DO setpoint of an ``Aeration`` with
+        ``do_setpoint`` is ``"<tank>_aeration.setpoint"`` (or its shared
+        ``controller`` id's), the setpoint of a feedback ``DosingUnit``
+        ``"<unit>_dosing.setpoint"``.
     Kp : float
         Proportional gain (output per unit of the measured variable). BSM2's DO
-        loop uses 25.
+        loop uses 25. ``Kp``, ``Ti``, ``Tt`` (with anti-windup) and ``offset`` are
+        plant parameters, ``"<controller>.Kp"`` and so on, like ``setpoint``.
     Ti : float
         Integral time (d, on the plant's clock). BSM2's DO loop uses 0.002.
     Tt : float
@@ -128,6 +134,8 @@ class PIController:
     use_antiwindup: bool = True
     input_port: str = "measured"
 
+    parameter_settings = ("setpoint", "Kp", "Ti", "Tt", "offset")
+
     def __post_init__(self) -> None:
         if self.measured_species not in self.model.species_index:
             raise ValueError(
@@ -139,6 +147,13 @@ class PIController:
             raise ValueError(f"PIController '{self.name}': Ti must be > 0.")
         if self.use_antiwindup and self.Tt <= 0.0:
             raise ValueError(f"PIController '{self.name}': Tt must be > 0 with anti-windup.")
+
+    def _setpoint_values(self) -> dict[str, float | str]:
+        """The setpoint and the tuning; ``Tt`` only with anti-windup, where it acts."""
+        values = super()._setpoint_values()
+        if not self.use_antiwindup:
+            values.pop("Tt")
+        return values
 
     @property
     def state_size(self) -> int:
@@ -166,8 +181,10 @@ class PIController:
     def initial_state(self) -> jnp.ndarray:
         return jnp.zeros((1,))
 
-    def _output(self, state: jnp.ndarray, inputs: dict[str, Stream]):
-        """Return ``(u, u_sat, e)``: raw output, saturated output, error."""
+    def _output(self, state: jnp.ndarray, inputs: dict[str, Stream], params=None):
+        """Return ``(u, u_sat, e)``: raw output, saturated output, error, at the
+        ``setpoint`` of the unit's parameter vector ``params`` (its own when
+        ``None``)."""
         stream = inputs[self.input_port]
         # ``_meas_idx`` was resolved against ``self.model``; it indexes the right
         # species only if the sensed stream shares that model's species ordering.
@@ -178,8 +195,8 @@ class PIController:
             f"its measured_species '{self.measured_species}' index",
         )
         measured = stream.C[self._meas_idx]
-        e = self.setpoint - measured
-        u = self.offset + self.Kp * e + state[0]
+        e = self._setting("setpoint", params) - measured
+        u = self._setting("offset", params) + self._setting("Kp", params) * e + state[0]
         u_sat = jnp.clip(u, self.out_min, self.out_max)
         return u, u_sat, e
 
@@ -192,7 +209,7 @@ class PIController:
         signals: dict | None = None,
     ) -> dict:
         """Publish the saturated output; the bus so far (``signals``) is not read."""
-        _, u_sat, _ = self._output(state, inputs)
+        _, u_sat, _ = self._output(state, inputs, params)
         return {self.signal_name: u_sat}
 
     def compute_outputs(
@@ -216,15 +233,15 @@ class PIController:
         params: jnp.ndarray,
         signals: dict | None = None,
     ) -> jnp.ndarray:
-        u, u_sat, e = self._output(state, inputs)
-        dxi = (self.Kp / self.Ti) * e
+        u, u_sat, e = self._output(state, inputs, params)
+        dxi = (self._setting("Kp", params) / self._setting("Ti", params)) * e
         if self.use_antiwindup:
-            dxi = dxi + (1.0 / self.Tt) * (u_sat - u)
+            dxi = dxi + (1.0 / self._setting("Tt", params)) * (u_sat - u)
         return jnp.reshape(dxi, (1,))
 
 
 @dataclass
-class ExpressionController(StatelessUnit):
+class ExpressionController(StatelessUnit, FlowParameterized):
     """A stateless controller whose output is a law written as an expression.
 
     The law is read once, at construction, into plain JAX arithmetic, and its
@@ -258,8 +275,9 @@ class ExpressionController(StatelessUnit):
     law : str
         The control law, e.g. ``"clip(offset + Kp*([SNH] - sp), 0, 240)"``.
     constants : dict[str, float]
-        Named numbers the law uses (gains, setpoints, bounds). They are fixed
-        numbers, not plant parameters.
+        Named numbers the law uses (gains, setpoints, bounds). Each is a plant
+        parameter, ``"<controller>.<name>"`` (``"nh4_loop.Kp"``), that the law
+        reads at every evaluation.
     """
 
     name: str
@@ -268,6 +286,10 @@ class ExpressionController(StatelessUnit):
     signal_name: str
     law: str
     constants: dict[str, float] = field(default_factory=dict)
+
+    def _setpoint_values(self) -> dict[str, float | str]:
+        """The law's named constants, in the order given."""
+        return dict(self.constants)
 
     def __post_init__(self) -> None:
         what = f"ExpressionController '{self.name}'"
@@ -352,7 +374,8 @@ class ExpressionController(StatelessUnit):
                 f"ExpressionController '{self.name}'", self.model, stream.model, "its law"
             )
             C = stream.C
-        return {self.signal_name: self._law(t, C, signals or {}, params)}
+        constants = {name: self._setting(name, params) for name in self.constants}
+        return {self.signal_name: self._law(t, C, signals or {}, params, constants)}
 
     def compute_outputs(
         self,

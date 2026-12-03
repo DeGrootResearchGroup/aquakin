@@ -17,7 +17,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from aquakin_ui.jobs import StudyRun
-from aquakin_ui.results import SIMULATE, analysis_view, channels_of, line_chart, steady_table
+from aquakin_ui.results import (
+    SIMULATE,
+    analysis_view,
+    channels_of,
+    chart_requests,
+    line_chart,
+    series_streams,
+    steady_table,
+)
 from aquakin_ui.study_form import draft_for, fields_for, missing, study_from
 from aquakin_ui.worker import WorkerError
 
@@ -52,13 +60,19 @@ def refresh_studies(self: Editor) -> None:
         self._list([])
         return
 
-    def done(studies):
-        if isinstance(studies, Exception):
-            self.say(f"could not list the studies: {studies}")
+    def read():
+        studies = self.worker.request("list_studies", project=str(project))
+        return studies, self.worker.request("project_settings", project=str(project))
+
+    def done(found):
+        if isinstance(found, Exception):
+            self.say(f"could not list the studies: {found}")
             return
+        studies, settings = found
+        self.state.csv_style = settings["csv"]
         self._list(studies)
 
-    self._off_page(lambda: self.worker.request("list_studies", project=str(project)), done)
+    self._off_page(read, done)
 
 
 def _study(self: Editor, name: str) -> dict | None:
@@ -211,6 +225,20 @@ def show_results(self: Editor, name: str) -> None:
     study = self._study(name)
     if study is None:
         return
+    path = study["path"]
+
+    def read():
+        results = self.worker.request("study_results", path=path)
+        tables = results["index"]["tables"]
+        # A calibration's chart draws its fit and its data whole: both are as
+        # long as the data table, which a person measured.
+        results["series"] = {
+            table: self.worker.request("read_results", path=path, table=table)
+            for table in ("fitted", "data")
+            if results["kind"] == "calibrate" and table in tables
+        }
+        results["path"] = path  # where show_charts reads the series from
+        return results
 
     def done(results):
         if isinstance(results, Exception):
@@ -219,7 +247,7 @@ def show_results(self: Editor, name: str) -> None:
         s = self.state
         self._results = results
         s.results_title = f"Results of {name}"
-        s.results_folder = str(Path(study["path"]) / "results")
+        s.results_folder = str(Path(path) / "results")
         s.results_files = results["files"]
         reasons = results["reasons"]
         s.results_note = (
@@ -238,30 +266,55 @@ def show_results(self: Editor, name: str) -> None:
             s.results_streams = steady_table(results.get("streams") or {}, units)
         else:
             s.results_mode = "time"
-            streams = [*(results.get("measured") or {}), *(results.get("streams") or {})]
-            s.results_stream_choices = list(dict.fromkeys(streams))
+            streams = series_streams(results["index"])
+            s.results_stream_choices = streams
             self.choose_results_stream(streams[0] if streams else "")
         s.results_open = True
 
-    self._off_page(lambda: self.worker.request("study_results", path=study["path"]), done)
+    self._off_page(read, done)
 
 
 def choose_results_stream(self: Editor, stream: str) -> None:
     """Show ``stream``'s charts: its measurements, or its flow and first species."""
     self.state.results_stream = stream
-    channels = channels_of(self._results, stream) if stream else []
+    index = self._results["index"]
+    channels = channels_of(index, stream) if stream else []
     self.state.results_channel_choices = channels
-    measured = list((self._results.get("measured") or {}).get(stream, {}))
+    measured = channels_of(index, stream, ("measured",))
     self.show_charts(measured or channels[:4])
 
 
 def show_charts(self: Editor, channels: list[str]) -> None:
-    """Draw a chart per channel of the chosen stream (each on its own axis)."""
+    """Draw a chart per channel of the chosen stream (each on its own axis),
+    reading only those columns, thinned to what a chart draws."""
     stream = self.state.results_stream
-    self.state.results_channels = list(channels)
-    self.state.results_charts = [
-        {"channel": c, "svg": line_chart(self._results, stream, c)} for c in channels
-    ]
+    channels = list(channels)
+    self.state.results_channels = channels
+    if not channels:
+        self.state.results_charts = []
+        return
+    path = self._results["path"]
+    requests = chart_requests(self._results["index"], stream, channels)
+
+    def read():
+        series: dict = {"t": [], "columns": {}, "units": {}, "time_unit": None}
+        for request in requests:
+            reply = self.worker.request("read_results", path=path, **request)
+            series["t"] = reply["t"]
+            series["columns"].update(reply["columns"])
+            series["units"].update(reply["units"])
+            series["time_unit"] = reply["time_unit"]
+        return series
+
+    def done(series):
+        if isinstance(series, Exception):
+            self.say(f"could not read the series of {stream}: {series}")
+            return
+        self.state.results_charts = [
+            {"channel": c, "svg": line_chart(series, stream, c)} for c in channels
+        ]
+
+    self._off_page(read, done)
 
 
 def _plant_choices(self: Editor) -> dict:
@@ -274,7 +327,9 @@ def _plant_choices(self: Editor) -> dict:
         return self.worker.request("plant_choices", spec=spec, base_dir=base)
     except WorkerError:
         ports = [f"{uid}.{port}" for uid in self.doc.units for port in self.doc.ports(uid)[1]]
-        return {"streams": ports, "parameters": [], "channels": {}}
+        # The units something flows into (an influent has no state to save).
+        units = [uid for uid in self.doc.units if self.doc.ports(uid)[0]]
+        return {"streams": ports, "parameters": [], "channels": {}, "units": units}
 
 
 def _open_study_dialog(
@@ -282,7 +337,7 @@ def _open_study_dialog(
 ):
     def done(choices):
         if isinstance(choices, Exception):
-            choices = {"streams": [], "parameters": [], "channels": {}}
+            choices = {"streams": [], "parameters": [], "channels": {}, "units": []}
         s = self.state
         s.study_kinds = [
             {"title": k["label"], "value": k["kind"], "summary": k["summary"]}
@@ -404,7 +459,14 @@ def _write_study(self: Editor, form: dict, name: str, kind: str, draft: dict) ->
         if next((k for k in form["kinds"] if k["kind"] == kind), {}).get("flowsheet", True):
             study["flowsheet"] = str(self._spec_file())
         project = str(self._project())
-        work = lambda: self.worker.request("create_study", project=project, name=name, study=study)
+        default = self.settings["csv_style"]
+
+        def work():
+            # The user's default style is the project's from its first study on,
+            # unless the project already names one.
+            if not self.worker.request("project_settings", project=project)["set"]:
+                self.worker.request("set_csv_style", project=project, style=default)
+            return self.worker.request("create_study", project=project, name=name, study=study)
 
     def done(result):
         if isinstance(result, Exception):
@@ -434,6 +496,30 @@ def set_ask_replace(self: Editor, ask: bool) -> None:
     if ask != self.settings["ask_before_replacing"]:
         if not self.settings.set("ask_before_replacing", ask):
             self.say(f"could not save the preference to {self.settings.path}")
+
+
+def set_csv_style(self: Editor, style: str) -> None:
+    """The style the project's runs write CSV tables in (the Studies tab's
+    choice); kept as the user's default for the projects they set up next."""
+    project = self._project()
+    if project is None:
+        self.say("save the flowsheet first: the style is kept in its project folder")
+        return
+    if style != self.settings["csv_style"] and not self.settings.set("csv_style", style):
+        self.say(f"could not save the preference to {self.settings.path}")
+    # Shown at once; put back if refused, so the page (which trame updates only
+    # on a change) shows the project's style again.
+    previous, self.state.csv_style = self.state.csv_style, style
+
+    def done(settings):
+        if isinstance(settings, Exception):
+            self.state.csv_style = previous
+            self.say(f"could not set the CSV style: {settings}")
+            return
+        self.state.csv_style = settings["csv"]
+
+    request = lambda: self.worker.request("set_csv_style", project=str(project), style=style)
+    self._off_page(request, done)
 
 
 def answer_study(self: Editor, choice: str) -> None:
@@ -478,6 +564,15 @@ def _start_run(self: Editor, study: dict, *, replace: bool) -> None:
         study["path"], lambda event: self._on_run_event(name, event), replace=replace
     )
     self._mark_running()
+
+    def warned(estimate):
+        # A run is never refused for its size; one that will write a lot says so.
+        if isinstance(estimate, Exception):
+            self.say(f"{name}: could not estimate the size of its results: {estimate}")
+        elif estimate["warning"]:
+            self.say(f"{name}: {estimate['warning']}")
+
+    self._off_page(lambda: self.worker.request("estimate_results", path=study["path"]), warned)
 
 
 def cancel_run(self: Editor, name: str) -> None:

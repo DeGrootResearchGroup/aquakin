@@ -42,18 +42,84 @@ nor concentrating it in a few files makes the whole suite fast.
   schedule / dispatch refresh, exactly like the fast gate.
 - The **`typecheck`** job (job name **`typecheck (pyright)`**, 3.12) runs
   `pyright` in basic mode over `aquakin_ui/` on **every PR and every push**, with
-  the configuration in `[tool.pyright]` in `pyproject.toml`. It installs the
-  `ui` extra (so trame's types resolve) and the `typecheck` extra, which pins
-  pyright exactly, since a pyright release can add errors: bump it on purpose.
-  `aquakin` itself is not type-checked. Like the lint job it skips the bare
+  the configuration in `[tool.pyright]` in `pyproject.toml`, which must report
+  no errors. It then runs `scripts/check_types.py`, which runs pyright over
+  `aquakin/` and holds each file's errors to its entry in the script's
+  `RECORDED` table: a file may not gain one, and an entry must be lowered when
+  its file improves (the package had about 700 when the check was added). It
+  installs the `test` extra, which includes `ui`, as a development checkout
+  does: what pyright can resolve changes what it reports, so CI and a local run
+  must see the same packages. The `typecheck` extra pins pyright exactly, since
+  a pyright release can add errors: bump it on purpose. Like the lint job it skips the bare
   `labeled` event and the schedule / dispatch refresh. It is not a required
   check until the owner adds it to branch protection.
+- The **`test-integrity`** job (job name **`test integrity`**, 3.12, pull
+  requests only) runs `scripts/check_test_integrity.py` against the merge base
+  with the PR's base branch: it fails on a removed test (a moved or renamed one
+  is matched, not counted), a test with fewer checks, an added `skip` / `xfail`,
+  a loosened tolerance, or a raised or added entry of an existing `RECORDED*`
+  ratchet. It needs only git and the standard library, so it installs nothing
+  and finishes in seconds. When the owner agrees the change is right, the
+  **`test-weakening-approved`** label makes it list the findings and pass. Being
+  cheap, it runs on the `labeled` event too, so applying the label re-evaluates
+  it and a run skipped on some other label never replaces a failed one. Of the
+  60 merges to `main` before it was added it would have stopped 5: three that
+  removed tests, one that added a ratchet entry and one that added a skip.
+  The same job also fails when a PR changes a recorded number: a value in a
+  `tests/golden/*.json` record (the numbers each shipped model and BSM1, A2O
+  and BSM2 give, which `tests/integration/test_golden_numbers.py` compares
+  against), a deleted record, or a setting in `tests/golden_numbers.py` that
+  decides what is recorded or how closely it must match. A new record passes.
+  That group has its own label, **`numbers-changed-approved`**; neither label
+  approves the other group's findings. The comparison tolerances were measured
+  between the two JAX versions CI runs (the module docstring has the figures).
+- The **`bug-fix-test`** job (job name **`bug fix test`**, 3.12, pull requests
+  only) checks a bug fix's regression test. A PR that adds a
+  `changelog.d/*.fixed.md` fragment is a bug fix; for one, the job installs the
+  `test` extra and runs `scripts/check_fix_fails_on_base.py`, which runs the
+  PR's new and changed tests in a separate git worktree whose `aquakin/` and
+  `aquakin_ui/` are put back to the merge base, and passes only when one fails
+  (or cannot be collected, because it needs a name the fix adds). A test whose
+  module skips itself there (the editor's `tests/browser`, without Playwright)
+  is named and left out; when nothing else is left, the job fails. Any other PR
+  is recognized in the first step and installs nothing. A fix that cannot have
+  a failing test is approved by the owner with the **`untested-fix-approved`**
+  label.
+- Neither label may be applied by an agent: they are the owner's approval of
+  a change that the checks exist to stop. Both jobs are required through
+  `fast gate`, which needs them (a push to `main` skips them, which the gate
+  accepts). Because they run on the `labeled` event, applying an approval
+  label re-runs `fast gate`, which then passes on the approved report.
+- The **`mutation`** job (job name **`mutation testing`**, 3.12, pull requests
+  and pushes to `main`) runs mutmut over the modules in `[tool.mutmut]`
+  (`pyproject.toml`): the expression languages, pure Python whose tests run in
+  seconds. On a pull request its first step (`scripts/check_mutants.py
+  --select`) picks the modules whose source, or a package module they import,
+  the PR changed, or all of them when the PR changes the shared test setup
+  (`conftest.py`, `tests/conftest.py`, `tests/helpers.py`,
+  `tests/mutation_gc.py`), a shipped model, a
+  test the configuration runs, the configuration or the script; any other PR
+  installs nothing. A push to `main` mutates every module (`--list`), so drift a
+  selection missed shows on `main`, not on a later, unrelated PR. It then
+  mutates them, runs their tests against each mutant, and
+  `scripts/check_mutants.py --modules` fails when a module has more surviving
+  mutants than its `RECORDED` entry (a ratchet, which the `test integrity` job
+  also refuses to raise), or when a selected module produced no results. The
+  run loads `tests/mutation_gc.py`, which collects garbage before each test, so
+  a verdict cannot depend on when Python's cyclic collector last ran (a mutant
+  killed only while an earlier test's classes were still uncollected flipped
+  between runs). A whole run
+  is about 15 minutes on 4 cores. It is required through `fast gate`, which
+  needs it; a PR that touches none of those files spends seconds on it.
 - The **`docs`** job (job name **`docs (sphinx)`**, 3.12) runs on **every PR and
-  every push**: it installs the `docs` extra (`pip install -e ".[docs]"`, so
-  autodoc can import the package) and builds the Sphinx site with
+  every push**: it installs the `docs` and `test` extras (autodoc imports the
+  package), runs `tests/unit/test_docs_inventories.py` (the one test file that
+  needs Sphinx, which the fast gate skips), and builds the Sphinx site with
   `sphinx-build -b html -W --keep-going` — any warning (a page missing from the
   nav, a broken internal cross-reference, an autodoc import failure, a malformed
-  directive) fails the job — then runs the `doctest` builder over the intentional
+  directive) fails the job, except an intersphinx inventory that cannot be
+  fetched, which `docs/conf.py` logs as information so a third-party host's
+  outage cannot fail an unrelated change — then runs the `doctest` builder over the intentional
   `.. testcode::` / `.. doctest::` examples. This mirrors the Read the Docs build
   (`.readthedocs.yaml`, `fail_on_warning: true`), so a docs break is caught on the
   PR rather than as a silent red RTD build. `docutils`-level RST nitpicks inside
@@ -120,6 +186,36 @@ nor concentrating it in a few files makes the whole suite fast.
   the runner's free memory and swap every 30 s (`vmstat`) and prints it at the
   end, so a slow, swapping or killed shard can be told apart.
 
+  **A stalled integration shard names its test.** The integration step runs
+  `-v`, so each finished test is its own timestamped line and a shard cancelled
+  at the job timeout shows how far each worker got (under `-q` a progress line
+  appeared only every 72 results, so a stall could not be placed). It also sets
+  `-o faulthandler_timeout=120`, pytest's built-in option: when one test runs
+  past 120 s (over three times the slowest recorded fast integration test),
+  the worker dumps the stack of every thread to the log, which names the test
+  and the line it is on. The dump does not fail the test; `--timeout=600`
+  (pytest-timeout) still does. Both work under xdist: the worker's dump reaches
+  the job log.
+
+  **A process can hold only so many compiled programs.** XLA's CPU backend
+  links each compiled kernel into its own pages (code, read-only data,
+  writable data), each a separate entry in `/proc/self/maps`: one distinct
+  batch-reactor solve adds about 180, a plant solve thousands. JAX keeps every
+  compiled program until the process exits, and Linux refuses `mmap` past
+  `vm.max_map_count` (65530 by default), so a long enough process fails every
+  later compile with `JaxRuntimeError: INTERNAL: Failed to materialize symbols:
+  { (<xla_jit_dylib_N>, ...) }`, or aborts with `LLVM ERROR: Unable to allocate
+  section memory!`. A serial run of `tests/integration` holds about 50000 a
+  sixth of the way in; jax 0.10.2 and 0.12.1 behave the same, and neither a
+  persistent compilation cache nor the CPU `XLA_FLAGS` changes the count per
+  solve. A CI worker runs about 1/12 of the integration set and stays
+  below it. To keep a serial run, `--dist loadfile` or a fewer-shard layout
+  from reaching it, a module-scoped autouse fixture in `tests/conftest.py`
+  calls `jax.clear_caches()` after a module once the process holds more than
+  half of `vm.max_map_count` (`tests/jit_maps.py`); clearing unmaps the pages.
+  Below that it only reads `/proc/self/maps` (a few milliseconds), so the
+  compiled solves stay shared.
+
   Coverage goes to Codecov **once per run**: each fast shard keeps its
   `coverage.xml` as an artifact, and the **`fast-coverage`** job (after the
   unit, integration and ui matrices, under the `fast` flag) uploads them all in
@@ -185,8 +281,9 @@ nor concentrating it in a few files makes the whole suite fast.
   same `.test_durations` by `commit-durations`. That job then runs
   `scripts/check_fast_tier_budget.py` on the fresh times: it fails (after the
   refresh PR is opened, so the refresh is never held up) on a fast-tier test
-  recorded over 30 s that is not in the script's `RECORDED` list. It runs there,
-  not in the fast gate, because a recorded time belongs to the code that
+  recorded over 30 s that is not in the script's `RECORDED` list, and lists,
+  without failing, the `slow` tests recorded under 5 s as candidates to move
+  into the fast tier. It runs there, not in the fast gate, because a recorded time belongs to the code that
   produced it: a test moved from `slow` keeps its slow time until the next
   refresh. A PR labelled
   **`refresh-durations`** also runs it, on the `labeled` action only. That is
@@ -197,8 +294,11 @@ nor concentrating it in a few files makes the whole suite fast.
 
   The per-shard jobs are **not** the required check. The **`fast-gate`**
   aggregator (job name **`fast gate`**) is: it `needs:` the unit, integration
-  and ui matrices and is green iff every job in them succeeded (or was skipped, since a bare `labeled` event
-  skips the gate, which must not block). It is a *stable* required-check name
+  and ui matrices, `docs-examples`, `test-integrity`, `bug-fix-test` and
+  `mutation`, and is
+  green iff every one of them succeeded (or was skipped, since a bare `labeled`
+  event skips the test shards, which must not block, and a push skips the two
+  pull-request-only checks). It is a *stable* required-check name
   that survives shard-count changes, so **branch protection requires
   `fast gate`**, not the per-shard `unit tests (...)` / `integration tests (...)`
   jobs.
@@ -320,23 +420,24 @@ nor concentrating it in a few files makes the whole suite fast.
   the label those jobs run only **after** merge to `main`, so a regression they
   catch surfaces post-merge and is reverted from there; the label moves that
   signal earlier at the cost of the runtime. The bare `labeled` event
-  deliberately does **not** re-run the fast gate / smoke (they already ran on the
-  latest commit) and does not cancel an in-progress run, so labelling never
-  disturbs the required checks.
-  - **Convention — apply `full-ci` to any PR that touches convergence-sensitive
-    code:** the integrators / adjoints, the PTC steady-state solver
-    (`integrate/steady.py`), the plant assembly / recycle resolution, a model's
-    stoichiometry, the pH / precipitation solvers, or the metric / mass-balance
-    kernels. Those are exactly the changes whose regressions live in the `slow` /
-    `validation` suites, which **do not run on the PR fast gate** — so the
-    fast-gate-plus-rotating-smoke coverage can pass while a whole-plant solve or a
-    published-data check is broken. (Concretely: a brittle slow test added in
-    #394 — a BSM2 PTC cold-start convergence with a platform-sensitive iteration
-    count — passed the fast gate and broke `main` only on the post-merge slow run;
-    `full-ci` before merge would have caught it. The fix was to make the test
-    deterministic, but the label is the process guard.) Skipping the label is fine
-    only for changes that cannot reach the slow/validation paths (docs, a new
-    isolated unit, a fast-gated model add).
+  deliberately does **not** re-run the fast shards / smoke (they already ran on
+  the latest commit) and does not cancel an in-progress run; the `fast gate`
+  job itself re-runs, re-reading the labels and accepting the skipped shards.
+  - **A PR that touches convergence-sensitive code must carry `full-ci`, and
+    `fast gate` checks it.** Its last step runs `scripts/check_full_ci.py` on
+    the PR's changed files; `CONVERGENCE_SENSITIVE` there lists the code: the
+    integrators and adjoints, the PTC steady-state solver, plant assembly,
+    recycle resolution and the dynamic solve, the calibration objective and
+    optimizer, the pH and precipitation solvers, the metric and mass-balance
+    kernels, and the shipped models. Their regressions live in the `slow`,
+    `validation` and `heavy` suites, which do not run on a PR otherwise, so the
+    fast gate can pass while a whole-plant solve or a published-data check is
+    broken (a calibration change once left `main`'s slow suite red for seven
+    merges). The step reads the labels through the API when it runs, not from
+    the event: it is the last job, so a label applied while the shards ran is
+    seen, and applying the label re-runs `fast gate` (the `labeled` event),
+    which then passes. It skips on the merge queue and on `main`. A change
+    elsewhere (docs, an isolated unit, a test) needs no label.
 
 **Memory watchdog (all sharded jobs).** Sharding bounds each process to ~1/N but
 does **not prevent** the OOM it mitigates — as heavy whole-plant / adjoint tests
@@ -383,6 +484,31 @@ required checks `fast tests (py3.11)` / `(py3.12)` ceased to exist; branch
 protection must be repointed to `fast gate` or merges block forever waiting on
 checks that never report.) The **`lint (ruff)`** job is also a required check,
 under that stable name.
+
+**Merge queue.** The workflow also runs on `merge_group`, the event of GitHub's
+merge queue. Choosing "Merge when ready" on an approved PR adds it to the queue.
+GitHub then builds `main` plus the PRs ahead of it plus this PR on a temporary
+`gh-readonly-queue/main/...` branch, runs the required checks there, and moves
+`main` to that commit only if they pass. A PR that fails in the queue is removed
+from it, and the PRs behind it are retested without it. `main` therefore only
+becomes a combination that was tested as a whole: a PR whose own CI passed
+before another PR changed what it is checked against cannot break `main`.
+
+On a queue event the fast shards, `docs`, `docs-examples`, `lint` and
+`typecheck` run, and `fast gate` aggregates them. The checks of a PR's own diff
+(`test integrity`, `bug fix test`, `mutation`, `smoke`) passed on the PR and
+read its base ref, so they skip, and `fast gate` counts a skipped job as passed.
+The coverage upload and the path-filtered `widget` / `browser` jobs skip too.
+`tests/unit/test_ci_merge_queue.py` evaluates every job's `if:` for a queue
+event and fails when a job outside its `RUN_IN_QUEUE` list would run there.
+A required check that skips on `merge_group` reports nothing, and the queue
+would wait for it forever.
+
+To turn it on (repository settings, owner only): in the branch protection rule
+for `main` (or a ruleset), enable **Require merge queue** with merge method
+**Squash**, keep the same required checks, and start with build concurrency 1 /
+group size 1. Each queued PR then reruns the fast gate on the combination, about
+30 minutes and the cost of one more fast-gate run per merge.
 
 A green fast gate is the merge gate. The package requires Python 3.11 or later
 (`requires-python >= 3.11`), because the dependency floors (jax/jaxlib 0.10,

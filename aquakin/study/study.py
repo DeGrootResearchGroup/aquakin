@@ -40,6 +40,19 @@ import yaml
 from pydantic import BaseModel, ValidationError, field_validator
 
 from aquakin.integrate.calibration.saved import fit_summary, write_fit_files
+from aquakin.plant.saved.common import ResultsError
+from aquakin.plant.saved.index import IndexInputs, plant_observations
+from aquakin.plant.saved.saving import (
+    saved_units,
+)
+from aquakin.plant.saved.statistics import write_summaries
+from aquakin.plant.saved.writer import (
+    channel_names,
+    measured_columns,
+    named_parameters,
+    saved_streams,
+    write_solution,
+)
 from aquakin.study.analysis import (
     _fit_options,
     _flattened,
@@ -60,8 +73,6 @@ from aquakin.study.common import (
     FIT_SNAPSHOT,
     FITTED_FILE,
     FROZEN_FILE,
-    KINDS,
-    MEASURED_FILE,
     MEASURED_STEADY_FILE,
     PARAMETERS_FILE,
     PARTIAL,
@@ -72,9 +83,9 @@ from aquakin.study.common import (
     RUNNING_FILE,
     SNAPSHOT,
     SPEC_FILE,
-    STREAMS_FILE,
     STREAMS_STEADY_FILE,
     STUDY_FILE,
+    Kind,
     StudyError,
     _Grid,
     _now,
@@ -85,20 +96,30 @@ from aquakin.study.common import COVARIANCE_FILE as COVARIANCE_FILE
 from aquakin.study.common import FISHER_FILE as FISHER_FILE
 from aquakin.study.common import FISHER_SUMMARY_FILE as FISHER_SUMMARY_FILE
 from aquakin.study.common import FIT_FILE as FIT_FILE
+from aquakin.study.common import INDEX_FILE as INDEX_FILE
+from aquakin.study.common import KINDS as KINDS
+from aquakin.study.common import MEASURED_FILE as MEASURED_FILE
 from aquakin.study.common import PROFILE_FILE as PROFILE_FILE
 from aquakin.study.common import PROFILE_SUMMARY_FILE as PROFILE_SUMMARY_FILE
 from aquakin.study.common import STATES as STATES
+from aquakin.study.common import STATES_DIR as STATES_DIR
+from aquakin.study.common import STATISTICS_FILE as STATISTICS_FILE
+from aquakin.study.common import STREAMS_FILE as STREAMS_FILE
 from aquakin.study.common import STUDIES_DIR as STUDIES_DIR
+from aquakin.study.project import project_csv_style
 from aquakin.study.reactor import REQUIRED as REACTOR_REQUIRED
 from aquakin.study.reactor import (
     check_reactor_study,
+    experiment_names,
     freeze_reactor,
+    observed_data,
     reactor_inputs,
     run_reactor_study,
     sample_reactor_fit,
 )
 from aquakin.study.running import RunLock, refuse_while_running, run_state
 from aquakin.utils.result_files import (
+    csv_style,
     read_named_values,
     write_named_values,
     write_trajectory,
@@ -243,7 +264,7 @@ class _Experiment(BaseModel):
 
 class _Study(BaseModel):
     model_config = _STRICT
-    kind: Literal[KINDS]
+    kind: Kind
     description: str | None = None
     # The flowsheet, relative to the study folder (a live study's plant).
     flowsheet: str = f"../../{SPEC_FILE}"
@@ -263,6 +284,12 @@ class _Study(BaseModel):
     time: _Time | None = None
     # simulate: streams saved whole (flow, temperature, every species).
     streams: list[str] = []
+    # simulate in time: the units whose state is saved over time ("all",
+    # "none" or their names), one file each under results/states/.
+    states: Literal["all", "none"] | list[str] = "all"
+    # simulate: also save the plant's boundaries, the influents and the
+    # streams that leave it, beside the streams named.
+    boundaries: bool = True
     # simulate: measured channels saved; fisher: the sensor design.
     observables: list[_Observable] = []
     # fisher
@@ -408,8 +435,12 @@ def _check_kind(study: _Study, where: str) -> None:
         return
     _check_target(study, where)
     if study.kind == "simulate":
-        if not study.streams and not study.observables:
-            raise StudyError(f"{where}: a simulate study saves at least one stream or observable")
+        saves_states = study.time is not None and study.states != "none"
+        if not (study.streams or study.observables or study.boundaries or saves_states):
+            raise StudyError(
+                f"{where}: a simulate study saves at least one stream, observable, the "
+                f"plant's boundaries or, in time, a unit's state"
+            )
         return
     required = _REQUIRED[study.kind] if study.reactor is None else REACTOR_REQUIRED[study.kind]
     missing = [
@@ -444,7 +475,7 @@ def _check_sigma_count(study: _Study, where: str) -> None:
     n_channels = (
         len(study.observed)
         if study.reactor is not None
-        else sum(len(_channel_names(_channels(o))) for o in study.observables)
+        else sum(len(channel_names(_channels(o))) for o in study.observables)
     )
     if len(study.sigma) != n_channels:
         raise StudyError(
@@ -702,17 +733,36 @@ def _channels(observable: _Observable):
     return PlantObservable(observable.stream, channels)
 
 
-def _channel_names(observable) -> list[str]:
-    """The names a resolved observable's channels are reported under.
+def _index_inputs(folder: Path, study: _Study) -> IndexInputs:
+    """What a study's results index needs beyond its files (:mod:`aquakin.plant.saved.index`):
+    the streams (or experiments) its series are named after, the flowsheet
+    their units come from, the unit of their times, and its observations."""
+    if study.reactor is not None:
+        names = experiment_names(study)
+        if study.kind != "calibrate":
+            return IndexInputs(study.kind, names, None, study.time_unit)
 
-    A measure expression is reported under its own name, not the text that
-    defines it, so ``"BOD5 = 0.65*[SS]"`` becomes the column ``"<stream>.BOD5"``.
-    """
-    from aquakin.plant import channel_name
+        def observed():
+            return observed_data(folder, study)
 
-    if observable.channels is None:
-        return []
-    return [channel_name(c) for c in observable.channels]
+        return IndexInputs(study.kind, names, None, study.time_unit, observed)
+    if study.kind == "posterior":  # its draws are named by parameter, not by stream
+        return IndexInputs(study.kind)
+    flowsheet = _flowsheet(folder, study)
+    if study.kind == "simulate":
+        groups = [*study.streams, *(o.stream for o in study.observables)]
+        time_unit = study.time.time_unit if study.time is not None else None
+        return IndexInputs(study.kind, list(dict.fromkeys(groups)), flowsheet, time_unit)
+    groups = list(dict.fromkeys(o.stream for o in study.observables))
+    if study.kind != "calibrate":
+        return IndexInputs(study.kind, groups, flowsheet, study.time_unit)
+    names = [f"{o.stream}.{n}" for o in study.observables for n in channel_names(_channels(o))]
+    data = folder / study.data if study.data else None
+
+    def observations():
+        return plant_observations(data, names)
+
+    return IndexInputs(study.kind, groups, flowsheet, study.time_unit, observations)
 
 
 def _initial_state(plant, folder: Path, study: _Study, params):
@@ -729,23 +779,6 @@ def _initial_state(plant, folder: Path, study: _Study, params):
     return plant.state_from_named(read_named_values(path))
 
 
-def _measured_columns(plant, sol, observables, params) -> dict:
-    """``{"<stream>.<channel>": values}`` of measured channels over a solution."""
-    import numpy as np
-
-    from aquakin.plant.calibrate import _resolve_observable_columns, measured
-
-    columns = {}
-    resolved = _resolve_observable_columns(plant, observables)[0]
-    for observable, (_, m) in zip(observables, resolved):
-        s = plant.stream(sol, observable.stream, params)
-        values = np.asarray(measured(s.C, s.Q, s.T, m, params))
-        names = _channel_names(observable) or list(s.model.species)
-        for j, channel in enumerate(names):
-            columns[f"{observable.stream}.{channel}"] = values[:, j]
-    return columns
-
-
 def _run_simulate(
     plant, folder: Path, study: _Study, params, y0, out: Path, progress
 ) -> list[Path]:
@@ -754,10 +787,11 @@ def _run_simulate(
     from aquakin.plant.calibrate import _resolve_observable_columns, measured
     from aquakin.progress import report
 
-    written = [write_named_values(out / PARAMETERS_FILE, _named_parameters(plant, params))]
     observables = [_channels(o) for o in study.observables]
-    resolved = _resolve_observable_columns(plant, observables)[0] if observables else ()
     if study.time is None:
+        written = [write_named_values(out / PARAMETERS_FILE, named_parameters(plant, params))]
+        resolved = _resolve_observable_columns(plant, observables)[0] if observables else ()
+        saved = saved_streams(plant, study.streams, study.boundaries)
         report(progress, "simulate", 0, 1, "finding the steady state")
         result = plant.steady_state(params, y0=y0)
         if not bool(result.converged):
@@ -765,8 +799,8 @@ def _run_simulate(
         state = result.state
         outputs = plant.outputs_at(0.0, state, params)
         streams = {}
-        for name in study.streams:
-            s = outputs[plant._parse_endpoint(plant.named_streams.get(name, name), role="source")]
+        for name in saved:
+            s = _stream_of(plant, outputs, name)
             values = {"Q": s.Q, **{sp: s.C[i] for i, sp in enumerate(s.model.species)}}
             if s.scalars.get("T") is not None:
                 values["T"] = s.scalars["T"]
@@ -778,34 +812,43 @@ def _run_simulate(
             for observable, (endpoint, m) in zip(observables, resolved):
                 s = outputs[plant._parse_endpoint(endpoint, role="source")]
                 values = np.asarray(measured(s.C, s.Q, s.scalars.get("T"), m, params))
-                names = _channel_names(observable) or list(s.model.species)
+                names = channel_names(observable) or list(s.model.species)
                 channels[observable.stream] = dict(zip(names, values))
             written.append(write_named_values(out / MEASURED_STEADY_FILE, channels))
         written.append(write_named_values(out / FINAL_STATE_FILE, plant.named_state(state)))
         return written
 
+    units = _saved_units(plant, study.states)
     t_eval = None if study.time.t_eval is None else np.asarray(_times(study.time.t_eval))
     report(progress, "simulate", 0, 1, "solving")
     sol = plant.solve(
         study.time.t_span, t_eval=t_eval, params=params, y0=y0, time_unit=study.time.time_unit
     )
-    columns = {}
-    for name in study.streams:
-        s = plant.stream(sol, name, params)
-        columns[f"{name}.Q"] = s.Q
-        if s.T is not None:
-            columns[f"{name}.T"] = s.T
-        for i, sp in enumerate(s.model.species):
-            columns[f"{name}.{sp}"] = np.asarray(s.C)[:, i]
     report(progress, "simulate", 1, 1, "writing the results")
-    if columns:
-        written.append(write_trajectory(out / STREAMS_FILE, sol.t, columns))
-    if resolved:
-        measured_columns = _measured_columns(plant, sol, observables, params)
-        written.append(write_trajectory(out / MEASURED_FILE, sol.t, measured_columns))
-    final = np.asarray(sol.state)[-1]
-    written.append(write_named_values(out / FINAL_STATE_FILE, plant.named_state(final)))
-    return written
+    return write_solution(
+        out,
+        sol,
+        params,
+        streams=study.streams,
+        observables=observables,
+        states=units,
+        boundaries=study.boundaries,
+    )
+
+
+def _saved_units(plant, states) -> list[str]:
+    """The units whose state a run saves (:func:`~aquakin.plant.saved.saving.saved_units`),
+    a unit that is not in the plant refused as a study's error."""
+    try:
+        return saved_units(plant, states)
+    except ResultsError as exc:
+        raise StudyError(str(exc)) from exc
+
+
+def _stream_of(plant, outputs: dict, name: str):
+    """The stream ``name`` (a stream's name, a ``unit.port``, or a unit with one
+    output) in an output sweep (:meth:`~aquakin.plant.Plant.outputs_at`)."""
+    return outputs[plant._parse_endpoint(plant.named_streams.get(name, name), role="source")]
 
 
 def _run_fisher(plant, folder: Path, study: _Study, params, y0, out: Path, progress) -> list[Path]:
@@ -829,13 +872,14 @@ def _run_fisher(plant, folder: Path, study: _Study, params, y0, out: Path, progr
         time_unit=study.time_unit,
         progress=progress,
     )
-    return _write_fisher_files(out, fim, _named_parameters(plant, params))
+    return _write_fisher_files(out, fim, named_parameters(plant, params))
 
 
 def _observations(folder: Path, study: _Study):
     """``(t, observations (n_t, n_channels), channel names)`` from the study's data table."""
+    assert study.data is not None, "_check_kind requires data of a calibrate or profile study"
     names = [
-        f"{o.stream}.{name}" for o in study.observables for name in _channel_names(_channels(o))
+        f"{o.stream}.{name}" for o in study.observables for name in channel_names(_channels(o))
     ]
     t, observations = _read_observations(folder / study.data, names, "data")
     return t, observations, names
@@ -884,7 +928,7 @@ def _run_calibrate(
     result, t, names = _fit_plant(plant, folder, study, params, y0, progress)
     fitted = np.asarray(result.params)
     written = write_fit_files(
-        out, result, fit_summary(result, names), _named_parameters(plant, fitted)
+        out, result, fit_summary(result, names), named_parameters(plant, fitted)
     )
     # The fitted plant's channels at the observation times, beside the data.
     span = study.t_span or (0.0, float(t[-1]))
@@ -892,7 +936,7 @@ def _run_calibrate(
     observables = [_channels(o) for o in study.observables]
     written.append(
         write_trajectory(
-            out / FITTED_FILE, sol.t, _measured_columns(plant, sol, observables, fitted)
+            out / FITTED_FILE, sol.t, measured_columns(plant, sol, observables, fitted)
         )
     )
     return written
@@ -903,6 +947,7 @@ def _run_profile(plant, folder: Path, study: _Study, params, y0, out: Path, prog
 
     from aquakin.plant import plant_profile_likelihood
 
+    assert study.profile is not None, "_check_kind requires profile of a profile study"
     t, observations, _ = _observations(folder, study)
     arguments = _fit_arguments(plant, study, params, y0, progress)
     prof = plant_profile_likelihood(
@@ -960,7 +1005,7 @@ def _run_rank(plant, folder: Path, study: _Study, params, y0, out: Path, progres
                 "improvement": [c.improvement for c in ranked],
             },
         ),
-        write_named_values(out / PARAMETERS_FILE, _named_parameters(plant, params)),
+        write_named_values(out / PARAMETERS_FILE, named_parameters(plant, params)),
     ]
     return written
 
@@ -974,13 +1019,6 @@ _PLANT_RUNNERS = {
     "profile": _run_profile,
     "rank": _run_rank,
 }
-
-
-def _named_parameters(plant, params) -> dict[str, float]:
-    import numpy as np
-
-    values = np.asarray(params, dtype=float)
-    return {name: float(values[plant.parameter_index(name)]) for name in plant.parameter_names()}
 
 
 def _plant_set_up(folder: Path, study: _Study):
@@ -1026,6 +1064,7 @@ def _fit_of(folder: Path, study: _Study) -> tuple[Path, _Study]:
     StudyError
         If there is no such study, or it is not a calibrate study.
     """
+    assert study.fit is not None, "_check_posterior requires fit"
     if (folder / FROZEN_FILE).is_file():
         fit_folder = folder / SNAPSHOT / FIT_SNAPSHOT
     else:
@@ -1186,10 +1225,13 @@ def _run_held(folder: Path, replace: bool, progress) -> None:
     if partial.exists():
         shutil.rmtree(partial)  # left by a run that was killed
     try:
-        if study.reactor is not None:
-            written = run_reactor_study(folder, study, partial, progress)
-        else:
-            written = _RUNNERS[study.kind](folder, study, partial, progress)
+        # The project's style for every CSV table the run writes (a study is
+        # <project>/studies/<name>).
+        with csv_style(project_csv_style(folder.parent.parent)):
+            if study.reactor is not None:
+                written = run_reactor_study(folder, study, partial, progress)
+            else:
+                written = _RUNNERS[study.kind](folder, study, partial, progress)
     except BaseException as exc:
         from aquakin.progress import Cancelled
 
@@ -1207,6 +1249,7 @@ def _run_held(folder: Path, replace: bool, progress) -> None:
                 shutil.rmtree(out)  # files no finished run recorded
             write_yaml(folder / RUN_FILE, record)
         raise
+    written.extend(write_summaries(partial, _index_inputs(folder, study)))
     digests = {
         (Path(RESULTS) / p.relative_to(partial)).as_posix(): hashlib.sha256(
             p.read_bytes()

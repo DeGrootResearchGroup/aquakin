@@ -33,6 +33,7 @@ through ``colored_jacobian=True``; the heavy lifting (pattern, coloring,
 root-finder) is built once per plant and reused.
 """
 
+import dataclasses
 import warnings
 from collections.abc import Callable
 
@@ -173,7 +174,7 @@ def greedy_color(pattern: np.ndarray) -> np.ndarray:
     order = np.argsort(-conflict.sum(axis=1))  # most-constrained first
     color = -np.ones(n, dtype=int)
     for j in order:
-        used = {color[k] for k in np.where(conflict[j])[0] if color[k] >= 0}
+        used = {int(color[k]) for k in np.where(conflict[j])[0] if color[k] >= 0}
         c = 0
         while c in used:
             c += 1
@@ -298,7 +299,8 @@ def structural_sparsity_pattern(model, params=None) -> np.ndarray:
     symbolic ``stoich_dynamic`` entries), and the species its rate can depend on
     are the syntactic species of its rate AST (:meth:`ASTNode.species`) plus --
     when the rate reads a derived condition such as a state-derived ``pH`` -- the
-    species feeding that derived field. The derived-field dependencies are found
+    species feeding that derived field, plus, under a positivity limiter, every
+    species the reaction can consume. The derived-field dependencies are found
     by one forward-AD pass of the (always-on, non-saturating) charge-balance
     ``derived_condition_fn``: ``d(pH)/d(total_i)`` is nonzero for every total the
     charge balance carries, regardless of regime, so a single evaluation gives
@@ -350,8 +352,15 @@ def structural_sparsity_pattern(model, params=None) -> np.ndarray:
         for k, f in enumerate(fields):
             derived_deps[f] = set(np.nonzero(jac_derived[k] != 0.0)[0].tolist())
 
+    # The positivity limiter throttles each process by its most-depleted
+    # reactant (CompiledModel._positivity_factor), so a process depends on every
+    # species it can consume, whether or not its rate expression reads it.
+    limited = set()
+    if model.positivity_threshold is not None:
+        limited = set(range(n)) - set(model.positivity_excluded)
+
     for r, ast in enumerate(model.rate_asts):
-        deps = {si[s] for s in ast.species()}
+        deps = {si[s] for s in ast.species()} | (affects[r] & limited)
         for cond in ast.condition_names():
             if cond in derived_deps:
                 deps |= derived_deps[cond]
@@ -390,9 +399,11 @@ class ColoredVeryChord(VeryChord):
         Jacobian-vector product back to its columns (diagonal included).
     """
 
-    seed_matrix: jax.Array = None
-    color_of: jax.Array = None
-    pattern: jax.Array = None
+    # Required keyword fields: the parent's fields have defaults, so these
+    # cannot be positional ones without a default.
+    seed_matrix: jax.Array = dataclasses.field(kw_only=True)
+    color_of: jax.Array = dataclasses.field(kw_only=True)
+    pattern: jax.Array = dataclasses.field(kw_only=True)
     linear_solver: lx.AbstractLinearSolver = lx.LU()
 
     def init(self, fn, y, args, options, f_struct, aux_struct, tags):

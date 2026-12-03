@@ -65,6 +65,7 @@ from aquakin.integrate.calibration.problem import (
     _ReactorForwardModel,
     _resolve_problem,
 )
+from tests.helpers import batch_reactor, decay_observations
 
 
 def _resolve(model, C0, obs, t_obs, free, **overrides):
@@ -790,21 +791,9 @@ def test_resolve_problem_rejects_obs_col_mismatch(base):
 # ---------- calibrate(): top-level argument guards (no solve) ----------
 
 
-def _batch_reactor(model):
-    conditions = aquakin.SpatialConditions.uniform(1, T=293.15)
-    return aquakin.BatchReactor(model, conditions)
-
-
-def _cal_args(model):
-    C0 = jnp.array([1.0, 0.0])
-    t_obs = jnp.array([0.0, 1.0, 2.0])
-    obs = jnp.zeros((3, model.n_species))
-    return C0, obs, t_obs
-
-
 def test_calibrate_forward_plus_stable_is_rejected(simple_model):
-    reactor = _batch_reactor(simple_model)
-    C0, obs, t_obs = _cal_args(simple_model)
+    reactor = batch_reactor(simple_model)
+    C0, obs, t_obs = decay_observations(simple_model)
     with pytest.raises(ValueError, match="incompatible: the stable discrete adjoint"):
         calibrate(
             reactor,
@@ -822,7 +811,7 @@ def test_calibrate_stable_adjoint_requires_batch_reactor(simple_model):
     class _NoConditions:
         model = simple_model
 
-    C0, obs, t_obs = _cal_args(simple_model)
+    C0, obs, t_obs = decay_observations(simple_model)
     msg = 'diff=aquakin.DifferentiationConfig(method="stable") is implemented for batch'
     with pytest.raises(ValueError, match=re.escape(msg)):
         calibrate(
@@ -855,7 +844,7 @@ def _minimal_result(model, posterior_cov):
 
 def test_predictive_band_requires_laplace(simple_model):
     result = _minimal_result(simple_model, posterior_cov=None)
-    reactor = _batch_reactor(simple_model)
+    reactor = batch_reactor(simple_model)
     with pytest.raises(ValueError, match="predictive_band requires a Laplace posterior"):
         result.predictive_band(reactor, jnp.array([1.0, 0.0]), jnp.array([0.0, 1.0]))
 
@@ -864,7 +853,7 @@ def test_predictive_band_rejects_degenerate_covariance(simple_model):
     # A zero posterior covariance has no positive-variance directions; the
     # guard fires before any solve is attempted.
     result = _minimal_result(simple_model, posterior_cov=np.zeros((1, 1)))
-    reactor = _batch_reactor(simple_model)
+    reactor = batch_reactor(simple_model)
     with pytest.raises(ValueError, match="no positive-variance directions"):
         result.predictive_band(reactor, jnp.array([1.0, 0.0]), jnp.array([0.0, 1.0]))
 
@@ -1011,7 +1000,7 @@ def test_laplace_posterior_at_bound_mask(simple_model):
     negative of it), so the std is ``sigma / sqrt(2 sum (t exp(-kt))^2)``. The
     finite-difference Hessian (step 1e-3) matches it to 7e-6 (measured)."""
     m = simple_model
-    reactor = _batch_reactor(m)
+    reactor = batch_reactor(m)
     C0 = jnp.array([1.0, 0.0])
     t_obs = jnp.array([1.0, 2.0, 4.0])
     sigma = 0.05
@@ -1358,7 +1347,7 @@ def test_laplace_posterior_sigma_estimate_needs_noise_estimate(base):
     m, C0, obs, t_obs, free = base
     prob = _resolve(m, C0, obs, t_obs, free, loss="nll", sigma="estimate")
     cfg = dataclasses.replace(_cfg("auto", "jax_adjoint"), laplace_method="gauss_newton")
-    fm = _ReactorForwardModel(_batch_reactor(m), "jax_adjoint", 1, False)
+    fm = _ReactorForwardModel(batch_reactor(m), "jax_adjoint", 1, False)
     with pytest.raises(ValueError, match="needs the noise estimate"):
         _laplace_posterior(prob, fm, cfg, prob.rate_theta0(), jnp.zeros(0))
 
@@ -1606,6 +1595,29 @@ def test_laplace_dtmax_rebuild_keeps_every_solver_setting(simple_model):
     assert tight.diff is diff
     assert jnp.all(jnp.asarray(tight.atol) == jnp.asarray(reactor.atol))
 
+
+
+def test_plant_laplace_dtmax_clone_changes_only_dtmax(cstr_plant):
+    """The plant forward model's ``with_dtmax`` returns itself for ``None`` or
+    the step cap it already has, and otherwise a clone whose integrator differs
+    only in ``dtmax``: the Laplace Hessian's tighter solve must keep the fit's
+    other integrator settings."""
+    from aquakin.plant.calibrate import _PlantForwardModel
+
+    integrator = aquakin.IntegratorConfig(order=5, dtmax=0.5, max_steps=1234)
+    fm = _PlantForwardModel(
+        plant=cstr_plant,
+        observables=(),
+        y0=None,
+        integrator=integrator,
+        diff=DifferentiationConfig(),
+        time_unit=None,
+    )
+    assert fm.with_dtmax(None) is fm
+    assert fm.with_dtmax(0.5) is fm
+    tight = fm.with_dtmax(0.05)
+    assert tight.integrator == dataclasses.replace(integrator, dtmax=0.05)
+    assert tight.plant is cstr_plant
 
 def test_transforms_resolve_alike_for_calibrate_and_fisher():
     """An explicit transform wins; a missing, ``None`` or empty one falls back

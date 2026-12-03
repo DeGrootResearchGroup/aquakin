@@ -265,7 +265,28 @@ independent.
 ### Plant sensitivity
 
 A plant has its own sensitivity methods, all taking parameters by name
-(`"asm1.muA"`, see `plant.parameter_names()`) through `wrt=`. The example
+(`"asm1.muA"`, see `plant.parameter_names()`) through `wrt=`. A unit's
+operating settings are parameters too, named `"<unit>.<setting>"` and starting
+at the value the unit was built with:
+
+| Unit | Parameters |
+|---|---|
+| Splitters | each pump flow setpoint (`"underflow_split.ras"`), the threshold, and every port's fraction of a `RatioSplitter` but the last, which takes the rest (`"split.out1"`) |
+| Clarifiers | the controlled flow (`"clarifier.underflow_Q"`); the Takács settling parameters `v0`, `vmax`, `rh`, `rp`, `fns`; the ideal clarifier's `capture_efficiency`; the primary clarifier's `f_PS`, `f_corr`, `f_X` |
+| Aerated tanks | an open-loop `kla` (`"tank3.kla"`, see [Aeration design](plants.md#aeration-design)), and in every mode `alpha`, `beta` and `do_sat` (`beta` and `do_sat` enter only as their product) |
+| Controllers | a PI controller's `setpoint`, gain `Kp`, integral time `Ti`, output `offset` and, with anti-windup, tracking time `Tt`, including the controller a DO setpoint or a feedback dose adds (`"tank5_aeration.Kp"`, `"carbon_dosing.setpoint"`); every named constant of an `ExpressionController` (`"ctrl.Kp"` for `constants={"Kp": ...}`) |
+| `MBRUnit` | `waste_flow`, `rejection`, `membrane_area`, `fouling_rate`, `fouling_relax` |
+| `DosingUnit` | a fixed dose `flow` |
+| `HeadspaceDigesterUnit` | `kla`, `k_p` |
+| `StorageTank` | `output_flow`, or under level control `level_setpoint`, `level_gain`, `output_flow_bias` |
+| `SBRUnit` | `decant_flow`, `feed_flow` with `feed="storage"`, and with an aerated phase `do_sat` and each aerated phase's kLa (`"sbr.react.kla"`) |
+| `UVUnit`, `ChlorineContactUnit` | `intensity`, `dose` |
+| `IdealThickener` | `target_tss_percent`, `tss_removal_percent` |
+| Reactors and digesters | the static temperature `T` (K), where nothing else sets it: a temperature carried by the inflow or a heat-balance state takes precedence |
+| Influents carrying a temperature | `T_offset` (K, default 0), added to the influent's temperature (`"feed.T_offset"`) |
+| `HydraulicDelayUnit` | `tau` |
+
+A setting written as an expression of time is not a parameter. The example
 uses the BSM1 plant of
 [Plant-wide simulation](plants.md#the-benchmark-plants), with its constant
 average-load influent:

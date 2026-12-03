@@ -51,7 +51,7 @@ def validate_control_signals(units: Mapping) -> None:
         If two units publish one signal, or a unit reads a signal none publishes.
     """
     unknown_publisher = any(
-        hasattr(u, "signal_outputs") and not hasattr(u, "signal_names") for u in units.values()
+        isinstance(u, SignalProducer) and not hasattr(u, "signal_names") for u in units.values()
     )
     if unknown_publisher:
         return

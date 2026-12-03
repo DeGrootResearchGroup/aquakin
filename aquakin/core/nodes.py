@@ -3,19 +3,19 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields, replace
 from typing import Any, ClassVar
 
 import jax
 import jax.numpy as jnp
 
-from aquakin.core.context import CompileContext
+from aquakin.core.context import CompileContext, resolve_param_key
 from aquakin.core.hints import did_you_mean
 from aquakin.core.kernels import safe_log, safe_pow, safe_sqrt
 
 RateCallable = Callable[
-    [jnp.ndarray, jnp.ndarray, dict[str, jnp.ndarray], int | jnp.ndarray], jnp.ndarray
+    [jnp.ndarray, jnp.ndarray, Mapping[str, jnp.ndarray], int | jnp.ndarray], jnp.ndarray
 ]
 
 GAS_CONSTANT = 8.314462618  # J / (mol K)
@@ -192,22 +192,14 @@ class ParamNode(ASTNode):
     name: str  # local (un-namespaced) name
 
     def compile(self, ctx: CompileContext) -> RateCallable:
-        if ctx.reaction_name:
-            local_key = f"{ctx.reaction_name}.{self.name}"
-            if local_key in ctx.param_index:
-                idx = ctx.param_index[local_key]
+        key = resolve_param_key(self.name, ctx.reaction_name, ctx.param_index)
+        if key is not None:
+            idx = ctx.param_index[key]
 
-                def _eval_local(C, params, condition_arrays, loc_idx):
-                    return params[idx]
-
-                return _eval_local
-        if self.name in ctx.param_index:
-            idx = ctx.param_index[self.name]
-
-            def _eval_global(C, params, condition_arrays, loc_idx):
+            def _eval(C, params, condition_arrays, loc_idx):
                 return params[idx]
 
-            return _eval_global
+            return _eval
         raise KeyError(
             f"Parameter '{self.name}' is referenced in a rate expression but "
             f"not declared (neither as a reaction-local parameter on "

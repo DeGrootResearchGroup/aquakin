@@ -31,7 +31,7 @@ pre-solve.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 import jax.numpy as jnp
 
@@ -43,12 +43,7 @@ from aquakin.plant._constants import (
     check_positive,
     species_mask,
 )
-from aquakin.plant.flow_setpoint import (
-    FRACTION_RANGE,
-    FlowParameterized,
-    Setpoint,
-    build_setpoints,
-)
+from aquakin.plant.flow_setpoint import FRACTION_RANGE, FlowParameterized
 from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars, total_flow
 from aquakin.utils.units import conversion_factor
 
@@ -70,9 +65,11 @@ class PrimaryClarifier(FlowParameterized):
         Incoming-stream ports; multiple inflows are Q-weighted-mixed (the raw
         influent plus any recycled reject water).
     f_corr : float
-        Efficiency correction factor ``rho`` (BSM2: 0.65).
+        Efficiency correction factor ``rho`` (BSM2: 0.65). The plant parameter
+        ``"<unit>.f_corr"``.
     f_X : float
-        Mean particulate-COD / total-COD ratio ``K`` (BSM2: 0.85).
+        Mean particulate-COD / total-COD ratio ``K`` (BSM2: 0.85). The plant
+        parameter ``"<unit>.f_X"``.
     f_PS : float or str
         Primary-sludge (underflow) flow as a fraction of the feed (BSM2: 0.007).
         May be an expression of time (``"0.007 + 0.002*step(t - 30)"``),
@@ -104,6 +101,9 @@ class PrimaryClarifier(FlowParameterized):
     effluent_port: str = "effluent"
     sludge_port: str = "underflow"
 
+    parameter_settings = ("f_PS", "f_corr", "f_X")
+    setting_ranges: ClassVar = {"f_PS": FRACTION_RANGE}
+
     def __post_init__(self) -> None:
         check_positive(self.name, "volume", self.volume)
         if not is_time_expression(self.f_PS) and not (0.0 < float(self.f_PS) < 1.0):
@@ -118,16 +118,7 @@ class PrimaryClarifier(FlowParameterized):
                 f"initial_flow (the design inflow, m3/d) must be given."
             )
         self._settle_mask = species_mask(self.model, self.settling_species, what="settling species")
-        # Primary-sludge fraction as a differentiable setpoint, read by both the
-        # flow rule and the material split.
-        self._setpoints = build_setpoints(
-            {"f_PS": self.f_PS},
-            owner=f"PrimaryClarifier '{self.name}'",
-            value_range=FRACTION_RANGE,
-        )
-
-    def _flow_setpoints(self) -> dict[str, Setpoint]:
-        return self._setpoints
+        self._flow_setpoints()  # read any expression now: a bad one fails here
 
     @property
     def _filtered(self) -> bool:
@@ -170,14 +161,18 @@ class PrimaryClarifier(FlowParameterized):
         C0 = self.model.default_concentrations()
         if not self._filtered:
             return C0
+        assert self.initial_flow is not None, "__post_init__ requires it when t_m > 0"
         return jnp.concatenate([C0, jnp.asarray([float(self.initial_flow)])])
 
     def _hrt_flow(self, state: jnp.ndarray, Q_in: jnp.ndarray) -> jnp.ndarray:
         """The flow the HRT is computed from: the filtered flow, or ``Q_in``."""
         return state[self.model.n_species] if self._filtered else Q_in
 
-    def _removal_fraction(self, Q: jnp.ndarray) -> jnp.ndarray:
-        """Particulate-COD removal fraction n_X in [0, 1] from the HRT ``V/Q``."""
+    def _removal_fraction(self, Q: jnp.ndarray, params=None) -> jnp.ndarray:
+        """Particulate-COD removal fraction n_X in [0, 1] from the HRT ``V/Q``, at
+        the ``f_corr`` and ``f_X`` of the unit's parameter vector ``params``
+        (its own when ``None``)."""
+        f_corr, f_X = self._setting("f_corr", params), self._setting("f_X", params)
         # The two floors here are deliberate *physical* floors, not the shared
         # numerical EPS_Q divide-by-zero guard: 1e-3 m3 per time unit caps the HRT at a large
         # but finite value as the feed vanishes (a zero-flow clarifier does not
@@ -185,12 +180,8 @@ class PrimaryClarifier(FlowParameterized):
         # magnitudes are modelling choices, so they stay local.
         hrt = self.volume / (Q + 1e-3)
         hrt_min = hrt * getattr(self, "_minutes_per_time", MINUTES_PER_DAY)
-        n_cod = (
-            self.f_corr
-            * (2.88 * self.f_X - 0.118)
-            * (1.45 + 6.15 * jnp.log(jnp.maximum(hrt_min, 1e-6)))
-        )
-        n_x = jnp.clip(n_cod / self.f_X, 0.0, 100.0) / 100.0
+        n_cod = f_corr * (2.88 * f_X - 0.118) * (1.45 + 6.15 * jnp.log(jnp.maximum(hrt_min, 1e-6)))
+        n_x = jnp.clip(n_cod / f_X, 0.0, 100.0) / 100.0
         return n_x
 
     def compute_outputs(
@@ -217,12 +208,12 @@ class PrimaryClarifier(FlowParameterized):
         # through to both outlets.
         scalars_out = mixed_scalars(inputs, self.input_port_names)
 
-        f_PS = self._setpoints["f_PS"].resolve(self._flow_params(params), t)
+        f_PS = self._setting("f_PS", params, t)
         Qu = f_PS * Q_in
         # Thickening factor Q_in/Q_u. The guard only bites for an expression
         # clipped to a zero fraction (a constant is refused outside (0, 1)).
         E = 1.0 / jnp.maximum(f_PS, EPS_Q)
-        n_x = self._removal_fraction(self._hrt_flow(state, Q_in))
+        n_x = self._removal_fraction(self._hrt_flow(state, Q_in), params)
 
         # ff_i = fraction of species i that stays in the effluent. Solubles
         # (settle_mask=0) keep ff=1; particulates lose n_x to the sludge.
@@ -239,7 +230,7 @@ class PrimaryClarifier(FlowParameterized):
         """Exact linear flow rule: underflow = f_PS·Q_in, effluent the rest."""
         Q_in = total_flow(input_flows[name] for name in self.input_port_names)
         t = None if ctx is None else ctx.t
-        f_PS = self._setpoints["f_PS"].resolve(self._flow_params(params), t)
+        f_PS = self._setting("f_PS", params, t)
         Qu = f_PS * Q_in
         return {self.effluent_port: Q_in - Qu, self.sludge_port: Qu}
 

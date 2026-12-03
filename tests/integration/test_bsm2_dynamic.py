@@ -24,18 +24,11 @@ from aquakin.plant.bsm.bsm2 import (
 )
 from aquakin.plant.influent import load_bsm2_influent
 
-# Slow module: full two-model BSM2 plant solves (an algebraic steady state +
-# dynamic runs). Excluded from the fast PR gate; runs in the merge-to-main suite.
-pytestmark = pytest.mark.slow
+# Both tests solve the full two-model BSM2 plant (an algebraic steady state +
+# dynamic runs), so they are marked slow: merge-to-main suite, not the fast gate.
 
 
 _SS_CACHE = {}
-
-
-def _models():
-    # The BSM2-configured ASM1 (temperature corrections referenced to 15 °C) so
-    # the seasonal influent temperature drives the kinetics from the right base.
-    return bsm2_asm1_model(), aquakin.load_model("adm1")
 
 
 def _build(asm1, adm1, influent):
@@ -62,7 +55,7 @@ def _steady_state(asm1, adm1):
 
 
 def _run_dynamic(profile, t_end=14.0):
-    asm1, adm1 = _models()
+    asm1, adm1 = (bsm2_asm1_model(), aquakin.load_model("adm1"))
     y_ss = _steady_state(asm1, adm1)
     plant = _build(asm1, adm1, load_bsm2_influent(profile, asm1))
     n_save = int(t_end) + 1
@@ -75,6 +68,7 @@ def _run_dynamic(profile, t_end=14.0):
     return plant, sol
 
 
+@pytest.mark.slow
 def test_bsm2_dry_weather_runs_dynamic():
     """The dynamic dry-weather influent drives the full plant efficiently to a
     finite, healthy trajectory (the recycle flows stay bounded -- issue #30 at
@@ -91,6 +85,7 @@ def test_bsm2_dry_weather_runs_dynamic():
     assert float(dstate[adm1.species_index["S_gas_ch4"]]) > 1.0
 
 
+@pytest.mark.slow
 def test_bsm2_rain_weather_stable():
     """A wet-weather (rain) event -- doubling the influent flow -- stays finite
     and stable (the fixed recycle pumps keep throughput bounded)."""

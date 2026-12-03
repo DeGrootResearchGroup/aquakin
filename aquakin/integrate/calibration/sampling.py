@@ -53,11 +53,11 @@ from aquakin.integrate.calibration.coords import _joint_names
 from aquakin.integrate.calibration.multistart import _is_solve_failure, _optimizer_bounds
 from aquakin.integrate.calibration.objective import _objective_fn
 from aquakin.integrate.calibration.problem import _ReactorForwardModel
-from aquakin.integrate.calibration.result import PosteriorSamples
+from aquakin.integrate.calibration.result import PosteriorSamples, _FitRecord
 from aquakin.progress import report
 
 if TYPE_CHECKING:
-    from aquakin.integrate._common import Reactor
+    from aquakin.integrate._common import ConditionedReactor
     from aquakin.integrate.calibration.problem import _CalibrationProblem
     from aquakin.integrate.calibration.result import CalibrationResult
 
@@ -150,17 +150,14 @@ def _log_density(problem: _CalibrationProblem, fm, prior_space: str):
     """
     objective = _objective_fn(problem, fm)
     data = problem.data
-    if prior_space == "transformed":
 
-        def log_p(theta):
-            return -objective(theta, *data)
+    def log_p_transformed(theta):
+        return -objective(theta, *data)
 
-    else:
+    def log_p_physical(theta):
+        return -objective(theta, *data) + _log_jacobian(problem, theta[: problem.n_rate])
 
-        def log_p(theta):
-            return -objective(theta, *data) + _log_jacobian(problem, theta[: problem.n_rate])
-
-    return log_p
+    return log_p_transformed if prior_space == "transformed" else log_p_physical
 
 
 class _BatchDensity:
@@ -387,8 +384,13 @@ def _ess_bulk(x: np.ndarray) -> float:
 # --- Entry points --------------------------------------------------------
 
 
-def _check_sampling_result(result: CalibrationResult) -> None:
-    """Refuse a result the sampler cannot start from.
+def _check_sampling_result(result: CalibrationResult) -> _FitRecord:
+    """Refuse a result the sampler cannot start from; return its fit record.
+
+    Returns
+    -------
+    _FitRecord
+        ``result._fit_record``, checked to be there.
 
     Raises
     ------
@@ -419,6 +421,7 @@ def _check_sampling_result(result: CalibrationResult) -> None:
             "it needs their joint Laplace covariance; calibrate with "
             "laplace=aquakin.LaplaceConfig(include_ic=True)."
         )
+    return record
 
 
 def _samples_result(problem, params, chains, acceptance) -> PosteriorSamples:
@@ -485,8 +488,10 @@ def _run_sampler(
         If ``prior_space`` is not ``"transformed"`` or ``"physical"``.
     """
     _check_prior_space(prior_space)
-    problem = result._fit_record.problem
-    theta_map = np.asarray(result._fit_record.theta_map, dtype=float)
+    record = result._fit_record
+    assert record is not None, "_check_sampling_result has accepted the result"
+    problem = record.problem
+    theta_map = np.asarray(record.theta_map, dtype=float)
     cov = result.joint_cov if problem.m_ic else result.posterior_cov
     _bounds, lb, ub, _ls, _has = _optimizer_bounds(problem, problem.rate_theta0())
     density = _BatchDensity(_log_density(problem, fm, prior_space), lb, ub)
@@ -497,7 +502,7 @@ def _run_sampler(
 
 def sample_posterior(
     result: CalibrationResult,
-    reactor: Reactor,
+    reactor: ConditionedReactor,
     *,
     config: SamplerConfig = SamplerConfig(),
     prior_space: str = "transformed",
@@ -548,7 +553,7 @@ def sample_posterior(
         posterior (``LaplaceConfig(include_ic=True)`` when initial pools were
         fitted). It supplies the problem (data, priors, transforms, bounds),
         the starting point and the proposal covariance.
-    reactor : Reactor
+    reactor : ConditionedReactor
         The reactor the forward solves run on: the one calibrated, or one on
         the same model with other solver settings.
     config : SamplerConfig, optional
@@ -580,9 +585,9 @@ def sample_posterior(
         Laplace posterior, ``reactor`` is on another model, or ``prior_space``
         is not ``"transformed"`` or ``"physical"``.
     """
-    _check_sampling_result(result)
-    problem = result._fit_record.problem
-    if not isinstance(result._fit_record.forward_model, _ReactorForwardModel):
+    record = _check_sampling_result(result)
+    problem = record.problem
+    if not isinstance(record.forward_model, _ReactorForwardModel):
         raise ValueError(
             "This result comes from Plant.calibrate; sample it with plant.sample_posterior(result)."
         )

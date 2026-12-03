@@ -41,11 +41,11 @@ from aquakin.integrate._common import (
     resolve_state_atol,
     solve_chemistry,
 )
-from aquakin.integrate._config import SolverSettings
-from aquakin.integrate._solver import check_solve_result
+from aquakin.integrate._config import SolverAttributes, SolverSettings
+from aquakin.integrate._solver import check_solve_result, saved_steps
 
 
-class CFDReactor:
+class CFDReactor(SolverAttributes):
     """
     Vectorised batch reactor for CFD operator-splitting.
 
@@ -123,7 +123,7 @@ class CFDReactor:
         params: np.ndarray | None = None,
         *,
         return_mask: bool = False,
-    ) -> np.ndarray:
+    ) -> np.ndarray | tuple[np.ndarray, np.ndarray]:
         """
         Advance chemistry by ``dt`` for every cell.
 
@@ -270,7 +270,7 @@ class CFDReactor:
                 factormax=factormax,
                 solver=solver,
             )
-            return sol.ys[-1], sol.result
+            return saved_steps(sol)[1][-1], sol.result
 
         vmapped = jax.vmap(_per_cell, in_axes=(0, 0, None, None))
         return jax.jit(vmapped)

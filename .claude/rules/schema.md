@@ -63,6 +63,12 @@ shipped model is: `docs/model_catalog.md`.
 
 ## Parameters and priors
 
+- **Give every parameter value a literature source**: its own `reference:`, or
+  the file's `parameters_reference:` when one source supplies most values, so a
+  number can be checked against where it came from when the model is reviewed.
+  `tests/unit/test_parameter_sources.py` holds each shipped and example model to
+  its recorded count of unsourced parameters; lower an entry when you add
+  sources, never raise one.
 - **`bounds` are the hard feasibility fence; a `prior` is the plausible-
   uncertainty belief.** Keep both: priors are far tighter than the ±decade
   bounds, and a global-sensitivity screen or Bayesian calibration must sample
@@ -92,7 +98,7 @@ shipped model is: `docs/model_catalog.md`.
   `asm1` and `asm3_2step*` models use Kelvin, `ref_T = 293.15`), so a model run at
   `ref_T` is unchanged by the correction. Keep it that way when adding one.
 - **A `theta` given as a parameter name is resolved at compile time**
-  (`_resolve_theta_params` in `core/model.py`). The `ln_theta` slot of its
+  (`_resolve_theta_params` in `core/compiler.py`). The `ln_theta` slot of its
   `temperature_corrections` entry holds only the log of the theta default; the
   live value comes from the parameter vector through
   `temperature_theta_params`. A new consumer that reads or rewrites
@@ -157,7 +163,7 @@ shipped model is: `docs/model_catalog.md`.
 
 ## Non-negative states
 
-- `positivity_limiter:` (throttles the *net reaction* output near zero) and
+- `positivity_limiter:` (throttles each *process* by its most-depleted reactant) and
   `clip_negative_states:` (clamps the rate *inputs*, and a state-derived pH, to
   `>= 0`) are distinct and both act inside `CompiledModel.dCdt` on the
   reaction term only. **Never apply either to transport**: transport on the raw
@@ -169,6 +175,17 @@ shipped model is: `docs/model_catalog.md`.
   what stops the Monod-at-negative-`C` blow-up, which the limiter does not
   (`asm1` needs it once a settler recycles concentrated solids into a small
   reactor).
+- **The limiter scales whole processes, never a species' net term**: a
+  per-species scale throttles one side of a reaction and not the other, so it
+  creates mass. A process depends on every reactant through the limiter, so
+  the structural Jacobian pattern (`structural_sparsity_pattern`) must include
+  them.
+- **List in `positivity_limiter.exclude` any species whose normal range lies
+  below the threshold in its own units** (a dissolved metal at its solubility,
+  a seed solid, dissolved hydrogen) and any lumped tracker such as `XTSS`
+  (`test_positivity_properties.py` checks that one): throttling there holds its consumers back
+  and moves the steady state, as `asm2d_chemp` shows for its iron and phosphate.
+  A model that `extends:` a limited one inherits the limiter for its new species.
 - **Every shipped model sets `clip_negative_states: true`**, and a new one must
   too: `tests/unit/test_shipped_rate_singularities.py` requires every shipped
   model's rates at a `-1e-9` state to equal those at `0`, because a Monod or

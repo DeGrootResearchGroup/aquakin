@@ -15,9 +15,40 @@ PAPER = {
     (0.0, 20, 6.0): "Alpha", (0.0, 20, 7.0): "Alpha+PAO", (0.0, 20, 7.5): "PAO",
 }
 def paper(f, T, pH):
+    """The outcome López-Vázquez et al. (2009) Fig. 6 prints for one condition.
+
+    Parameters
+    ----------
+    f : float
+        Fraction of the fed VFA carbon that is acetate (the rest propionate).
+    T : float
+        Temperature, C.
+    pH : float
+        The pH.
+
+    Returns
+    -------
+    str
+        The dominant population, or two coexisting ones joined by ``+``;
+        conditions not in ``PAPER`` are PAO-dominated.
+    """
     return PAPER.get((f, T, pH), "PAO")
 
 def classify(fr):
+    """Classify a population split as in López-Vázquez et al. (2009) Fig. 6.
+
+    Parameters
+    ----------
+    fr : dict of str to float
+        Each population's share of the biomass (``"PAO"``, ``"CMP"``,
+        ``"ALP"``), summing to 1.
+
+    Returns
+    -------
+    str
+        The dominant population's name if its share is at least 0.6, else the
+        two largest joined by ``+`` in alphabetical order.
+    """
     top = sorted(fr.items(), key=lambda kv: -kv[1])
     if top[0][1] >= 0.6:
         return NAME[top[0][0]]

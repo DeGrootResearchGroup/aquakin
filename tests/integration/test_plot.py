@@ -5,12 +5,13 @@ import pytest
 
 matplotlib = pytest.importorskip("matplotlib")   # optional `plot` extra
 matplotlib.use("Agg")            # headless: no display needed
-import matplotlib.pyplot as plt  # noqa: E402
+import matplotlib.pyplot as plt  # noqa: E402 - after matplotlib.use above
 
-import aquakin  # noqa: E402
-from aquakin.plant.cstr import Aeration, CSTRUnit  # noqa: E402
-from aquakin.plant.plant import Plant  # noqa: E402
-from aquakin.plant.streams import StreamSeries  # noqa: E402
+import aquakin  # noqa: E402 - after the importorskip above
+from aquakin.plant.cstr import Aeration, CSTRUnit  # noqa: E402 - after the importorskip above
+from aquakin.plant.errors import UnknownUnitError  # noqa: E402 - after the importorskip above
+from aquakin.plant.plant import Plant  # noqa: E402 - after the importorskip above
+from aquakin.plant.streams import StreamSeries  # noqa: E402 - after the importorskip above
 
 
 @pytest.fixture(autouse=True)
@@ -95,10 +96,14 @@ def _single_cstr_plant(net):
     return plant
 
 
-def test_plant_solution_plot_by_unit():
-    net = aquakin.load_model("asm1")
-    plant = _single_cstr_plant(net)
-    sol = plant.solve(t_span=(0.0, 3.0), t_eval=jnp.linspace(0.0, 3.0, 6))
+@pytest.fixture(scope="module")
+def plant_solution():
+    plant = _single_cstr_plant(aquakin.load_model("asm1"))
+    return plant.solve(t_span=(0.0, 3.0), t_eval=jnp.linspace(0.0, 3.0, 6))
+
+
+def test_plant_solution_plot_by_unit(plant_solution):
+    sol = plant_solution
 
     ax = sol.plot("tank", "SNH")
     assert ax.get_xlabel() == "time [d]"
@@ -108,3 +113,18 @@ def test_plant_solution_plot_by_unit():
     # an unknown species on a real unit is hinted
     with pytest.raises(KeyError, match="Did you mean"):
         sol.plot("tank", "SNHH")
+
+
+def test_plant_plot_of_an_unknown_unit_is_hinted_before_drawing(plant_solution):
+    """An unknown unit raises the hinted ``UnknownUnitError`` (not a bare
+    ``KeyError``), and no figure is left behind."""
+    with pytest.raises(UnknownUnitError, match=r"Unknown unit 'tank2'.*Did you mean: tank\?"):
+        plant_solution.plot("tank2", "SNH")
+    assert plt.get_fignums() == []
+
+
+def test_plant_plot_of_an_unknown_species_names_the_unit(plant_solution):
+    """An unknown species names its unit and hints, before a figure is drawn."""
+    with pytest.raises(KeyError, match=r"Unknown species 'SNHH' in unit 'tank'.*Did you mean"):
+        plant_solution.plot("tank", ["SNH", "SNHH"])
+    assert plt.get_fignums() == []

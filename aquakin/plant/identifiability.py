@@ -40,12 +40,14 @@ interval interpolation as the reactor profile.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+from jax.typing import ArrayLike
 
 from aquakin.core.hints import did_you_mean
 from aquakin.integrate._common import (
@@ -600,7 +602,7 @@ class SensorSet:
     """
 
     observables: list
-    sigma: float | jnp.ndarray
+    sigma: ArrayLike | Sequence[float]
     mask: jnp.ndarray | None = None
     relative_sigma: bool = False
     sigma_floor: float = 0.0
@@ -1003,10 +1005,12 @@ def plant_profile_likelihood(
         report(progress, "profile", fitted[0], len(grid), label)
         inner = None
         if progress is not None:
-            done = fitted[0]
+            done, outer = fitted[0], progress
 
-            def inner(p):
-                progress(Progress("profile", done, len(grid), f"{label}: {p.message}"))
+            def report_inner(p):
+                outer(Progress("profile", done, len(grid), f"{label}: {p.message}"))
+
+            inner = report_inner
 
         fitted[0] += 1
         init_p = base_params if warm is None else warm.params
