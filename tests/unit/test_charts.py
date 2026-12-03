@@ -343,13 +343,13 @@ def test_a_chart_with_no_values_says_so():
     assert _texts(svg) == ["no finite values"] and svg.find("polyline") is None
 
 
-# -- a calibration's charts (integrate/calibration/charts.py) -----------------
+# -- a calibration's charts (integrate/charts.py) -----------------
 
 
 def test_a_calibrate_view_charts_each_fitted_channel():
     """A fit and its data: the fit as a line, the data as points with a legend;
     a channel without data is the fit alone, with the axis title."""
-    from aquakin.integrate.calibration.charts import fit_chart
+    from aquakin.integrate.charts import fit_chart
 
     snh = _svg(fit_chart("eff", "SNH", ([0.0, 5.0, 10.0], [0.0, 5.0, 10.0]),
                          ([0.0, 10.0], [1.0, 9.0])))
@@ -367,7 +367,7 @@ def test_a_calibrate_view_charts_each_fitted_channel():
 
 
 def test_a_profile_view_charts_the_rise_against_its_threshold():
-    from aquakin.integrate.calibration.charts import profile_chart
+    from aquakin.integrate.charts import profile_chart
 
     svg = _svg(profile_chart("m.a", [0.0, 1.0, 2.0], [10.0, 0.0, 20.0], 5.0))
     # y ticks 0, 10, 20 (20/4 = 5 rounds up to 10); the threshold at 5 sits a
@@ -385,7 +385,7 @@ def test_a_profile_view_charts_the_rise_against_its_threshold():
 
 def test_a_posterior_is_a_histogram_of_each_parameters_draws():
     """The counts at the bins' centres."""
-    from aquakin.integrate.calibration.charts import histogram_chart
+    from aquakin.integrate.charts import histogram_chart
 
     spec = histogram_chart("m.a", [1.9, 2.0, 2.1], [3, 7])
     assert spec.series[0].x == pytest.approx((1.95, 2.05), abs=1e-12)

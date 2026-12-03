@@ -1982,7 +1982,7 @@ def test_a_calibrations_charts_are_its_fit_against_its_data(fitted_plant):
     """A chart per fitted channel: the fitted table as the line, the data table
     as the points."""
     from aquakin.core.charts import to_svg
-    from aquakin.integrate.calibration.charts import fit_chart
+    from aquakin.integrate.charts import fit_chart
     from aquakin.study import study_charts
 
     project, _, _ = fitted_plant
@@ -2015,7 +2015,7 @@ def test_a_profiles_and_a_posteriors_charts(fitted_plant, tmp_path):
     """A profile's rise against its threshold; a posterior's histogram per
     parameter, from the histograms ``study_results`` gives."""
     from aquakin.core.charts import to_svg
-    from aquakin.integrate.calibration.charts import histogram_chart, profile_chart
+    from aquakin.integrate.charts import histogram_chart, profile_chart
     from aquakin.study import study_charts, study_results
 
     project, _ = _copy_project(fitted_plant, tmp_path)

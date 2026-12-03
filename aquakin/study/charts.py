@@ -13,7 +13,7 @@ from functools import partial
 
 from aquakin.core.charts import to_svg
 from aquakin.core.charts.svg import MAX_POINTS
-from aquakin.integrate.calibration.charts import fit_chart, histogram_chart, profile_chart
+from aquakin.integrate.charts import fit_chart, histogram_chart, profile_chart
 from aquakin.plant.charts import saved_table, stream_chart
 from aquakin.plant.saved.index import DATA_TABLE
 from aquakin.study.common import StudyError

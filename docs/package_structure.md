@@ -136,8 +136,6 @@ aquakin/
 │   │   │                            #   the entry point and its public names; private
 │   │   │                            #   helpers are imported from calibration/ directly
 │   │   ├── calibration/             # calibrate()'s implementation, one concern each:
-│   │   │   ├── charts.py            #   fit_chart / profile_chart / histogram_chart: a
-│   │   │   │                        #   calibration's results as ChartSpecs
 │   │   │   ├── config.py            #   OptimizerConfig / LaplaceConfig / FreeICConfig /
 │   │   │   │                        #   SamplerConfig
 │   │   │   ├── observation.py       #   observe(), observation_fn handling (+ fisher.py)
@@ -155,6 +153,8 @@ aquakin/
 │   │   │   │                        #   fit's density, R-hat / ESS (+ Plant.sample_posterior)
 │   │   │   └── criteria.py          #   log-likelihood / k / n of a fit; aic, aicc, bic,
 │   │   │                            #   compare_models (public, re-exported by aquakin)
+│   │   ├── charts.py                # fit_chart / profile_chart / histogram_chart: a
+│   │   │                            #   calibration's results as ChartSpecs
 │   │   ├── seam.py                  # the private integrate names aquakin.plant reuses,
 │   │   │                            #   listed in one place (the only route; test-checked)
 │   │   ├── _linalg.py               # null-direction tolerances shared by the Laplace
