@@ -24,6 +24,7 @@ from aquakin import (
     uv_dose,
     uv_log_inactivation,
 )
+from aquakin.plant.disinfection import uvt_intensity_factor
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.plant import Plant
 from aquakin.plant.streams import Stream, mixed_scalars
@@ -39,6 +40,19 @@ def test_uv_dose_and_log_inactivation():
         30.24 * 65.0 / 98.0, rel=1e-9)
     # tailing cap
     assert float(uv_log_inactivation(1000.0, 6.0, max_log=4.0)) == pytest.approx(4.0)
+
+
+def test_uvt_intensity_factor_is_the_transmittance_ratio():
+    """The first-order correction is ``uvt / uvt_ref``, elementwise, and exactly
+    1 when either transmittance is missing."""
+    assert float(uvt_intensity_factor(65.0, 98.0)) == pytest.approx(65.0 / 98.0, rel=1e-15)
+    np.testing.assert_allclose(
+        np.asarray(uvt_intensity_factor(jnp.array([70.0, 98.0]), 98.0)),
+        [70.0 / 98.0, 1.0],
+        rtol=1e-15,
+    )
+    assert uvt_intensity_factor(None, 98.0) == 1.0
+    assert uvt_intensity_factor(65.0, None) == 1.0
 
 
 def test_chlorine_ct_and_log_removal():

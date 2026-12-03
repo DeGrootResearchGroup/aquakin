@@ -21,6 +21,7 @@ from aquakin.integrate.biofilm_growth import (
     DETACHMENT_POWERS,
     advection_transport,
     advection_velocity,
+    balanced_detachment_velocity,
     detachment_velocity,
     layer_thickness,
     surface_detachment,
@@ -208,6 +209,16 @@ def test_balanced_detachment_holds_the_thickness_exactly():
 
     assert float(u_det) == float(faces[0])
     assert float(thickness_derivative(faces, u_det)) == 0.0
+
+
+def test_balanced_detachment_velocity_is_the_surface_face_velocity():
+    """The balanced law returns the velocity at the surface face (entry 0),
+    unclipped, so an inward surface velocity gives an inward detachment and the
+    thickness still does not move."""
+    for faces in (jnp.array([3.0e-5, 2.0e-5, 0.0]), jnp.array([-4.0e-6, -1.0e-6, 0.0])):
+        u_det = balanced_detachment_velocity(faces)
+        assert float(u_det) == float(faces[0])
+        assert float(thickness_derivative(faces, u_det)) == 0.0
 
 
 def test_balanced_detachment_still_sheds_biomass_at_the_surface():
