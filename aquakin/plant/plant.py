@@ -1179,6 +1179,10 @@ class Plant:
         # parameter-block pattern, but for state): every per-unit slice above
         # keeps its index, so warm-starts and states_by_unit are unaffected.
         self._temperature_units = self.temperature_model.tracked_units(self)
+        # The heat balance reads each tracked unit's volume per call (it can be a
+        # parameter); refuse a unit without one here, at layout, by name.
+        for n in self._temperature_units:
+            unit_as(self.units, n, FixedVolumeUnit)
         temp_size = self.temperature_model.state_size(self)
         self._temperature_block = (cursor, temp_size)
         cursor += temp_size
