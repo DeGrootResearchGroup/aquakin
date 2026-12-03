@@ -50,6 +50,8 @@ aquakin/
 │   │   │                            #   (biomass, stores, substrates; metadata only)
 │   │   ├── tracing.py               # is_traced: whether a value is a JAX tracer (the one
 │   │   │                            #   check code that may run under jit / grad uses)
+│   │   ├── provenance.py            # Source: where a loaded model or influent table came
+│   │   │                            #   from (shipped / file, fingerprint), for the spec writer
 │   │   ├── tolerance.py             # default_atol: the per-component solver noise floor
 │   │   │                            #   (CompiledModel.atol and every integrator; re-exported
 │   │   │                            #   from integrate/_solver.py and _common.py)
