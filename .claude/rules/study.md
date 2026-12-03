@@ -23,10 +23,10 @@ study samples another study's fit (`fit:`, below). The design and the owner's de
 `project.py` (the project's `aquakin.yaml`) <
 `analysis.py` (what both targets share) < `reactor.py` (the reactor target) <
 `saving.py` (unit states and boundaries a simulation saves) <
-`index.py` (the results index, units by stream) <
-`study.py` (schema, run, check, freeze) < `form.py`, `query.py`
-(`read_results`), `size.py` (`estimate_results`). A lower module never imports
-a higher one; `study.py` re-exports the names tests and the worker take from it.
+`index.py` (the results index, units by stream) < `statistics.py` (each
+series' statistics) < `study.py` (schema, run, check, freeze) < `form.py`,
+`query.py` (`read_results`), `size.py` (`estimate_results`). A lower module
+never imports a higher one; `study.py` re-exports what tests and the worker take.
 
 ## Files of a study (`<project>/studies/<name>/`)
 
@@ -124,23 +124,23 @@ a higher one; `study.py` re-exports the names tests and the worker take from it.
 
 ## The results index and reading a slice (`index.py`, `query.py`)
 
-- **Every run writes `results/index.yaml`** (`write_index` in `_run_held`, hashed
-  like the other files); without one it is built on read (`read_index`). Both
-  call `build_index(out, _index_inputs(folder, study))`, so they cannot
-  disagree; a kind or target with new series groups extends `_index_inputs`.
+- **Every run writes `results/index.yaml`** and, with series in time,
+  `statistics.yaml` (`write_summaries`, hashed like the other files); an index
+  missing is built on read (`read_index`), both by `build_index(out,
+  _index_inputs(folder, study))`; new series groups extend `_index_inputs`.
+  The run and `read_results(stats=True)` compute statistics through one
+  `table_statistics` (°C by `in_celsius`), so the file is what a reader gets.
 - **`study_results` returns nothing with a time or draw axis** (owner's
-  decision): series, a calibration's `fitted` and `data` (its own data table,
-  via `_index_inputs(...).observations`, an experiment whose table has gone
-  left out) and a posterior's draws come from `read_results`, which every front
-  end calls. It shows `streams` / `measured` `T` in °C; the files keep kelvin.
+  decision): series, a fit's `fitted` and `data` (via `_index_inputs(...).observations`,
+  a deleted experiment table left out) and posterior draws come from
+  `read_results`, for every front end. `T` is shown in °C; files keep kelvin.
 - **`read_results(path, "stream:<name>")` rebuilds a stream** from `states/*.csv`
-  and `parameters.yaml` through `plant.stream`, as the run saves streams (owner's
-  decision D4): only for a fresh study with every unit's state saved.
+  and `parameters.yaml` through `plant.stream` (owner's decision D4): only for a
+  fresh study with every unit's state saved.
 - **A run writes CSV in its project's style** (`aquakin.yaml` `results.csv`,
   owner's decision) through `csv_style(...)` around the runner, never a style
-  passed by a runner; **every reader detects a file's style**
-  (`detect_csv_style`), so a changed setting leaves results readable and
-  nothing stale. Keep the setting out of every fingerprint.
+  passed by a runner; **every reader detects a file's style** (`detect_csv_style`),
+  so a changed setting leaves results readable and nothing stale (no fingerprint).
 
 ## The reactor target (`reactor.py`, owner's decisions on #691)
 

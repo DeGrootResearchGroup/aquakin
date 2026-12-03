@@ -66,6 +66,11 @@ DESIGN_FILE = "design.yaml"
 INDEX_FILE = "index.yaml"
 # simulate in time: each unit's state over time, one file per unit
 STATES_DIR = "states"
+# simulate in time (any series in time): each series' statistics (aquakin.study.statistics)
+STATISTICS_FILE = "statistics.yaml"
+#: A results table named ``"stream:<name>"`` is that stream rebuilt from the
+#: saved unit states (a stream the run did not save whole; aquakin.study.query).
+STREAM_PREFIX = "stream:"
 #: Inside a frozen posterior study's ``snapshot/``: the frozen copy of its fit.
 FIT_SNAPSHOT = "fit"
 

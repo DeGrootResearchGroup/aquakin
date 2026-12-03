@@ -256,6 +256,8 @@ aquakin/
 │       ├── project.py               # a project's aquakin.yaml: the CSV style of its results
 │       ├── index.py                 # results/index.yaml: each table's columns, rows,
 │       │                            #   time range and units (written by a run)
+│       ├── statistics.py            # results/statistics.yaml: each series' statistics,
+│       │                            #   a stream's flow-weighted means and loads
 │       ├── query.py                 # read_results: a slice of one table, or its statistics
 │       ├── saving.py                # what a simulation saves beyond its named streams: each
 │       │                            #   unit's state over time, the influents and outlets

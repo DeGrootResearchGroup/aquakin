@@ -423,10 +423,10 @@ def test_the_results_of_each_analysis_read_as_plain_data(project):
     fitted = read_results(fit, "fitted")
     assert fitted["t"] == [0.5, 1.0] and fitted["columns"] == {"effluent.SNH": [1.05, None]}
     assert read_results(fit, "data")["columns"] == {"effluent.SNH": [1.0, 1.2]}
-    from aquakin.study.index import write_index
+    from aquakin.study.statistics import write_summaries
     from aquakin.study.study import _index_inputs, load_study
 
-    write_index(fit / "results", _index_inputs(fit, load_study(fit)))  # as a run writes it
+    write_summaries(fit / "results", _index_inputs(fit, load_study(fit)))  # as a run writes it
     (fit / "obs.csv").unlink()  # the data gone: the fit alone
     with pytest.raises(StudyError, match="study c no longer has its data table"):
         read_results(fit, "data")
@@ -609,6 +609,39 @@ def test_read_results_gives_statistics_of_the_rows_selected(run_in_time):
     assert waste["mean"] == 1.0 and waste["time_mean"] == 1.0 and waste["min"] == 1.0
     late = read_results(run_in_time, "streams", columns="effluent.SNH", t=(9, 10), stats=True)
     assert late["stats"]["effluent.SNH"]["time_mean"] == pytest.approx((81 + 100) / 2)
+
+
+def test_read_results_gives_a_streams_flow_weighted_means_and_loads(project):
+    """A stream that carries its flow has its concentrations' flow-weighted
+    means and mean loads, in the load's units; a channel that is not a
+    concentration (flow, temperature) has none."""
+    folder = create_study(
+        project, "loads", {"kind": "simulate", "time": {"t_span": [0.0, 10.0]}, "streams": ["effluent"]}
+    )
+    write_trajectory(
+        folder / "results" / "streams.csv",
+        [0.0, 10.0],
+        {
+            "effluent.SNH": [10.0, 30.0],
+            "effluent.Q": [100.0, 300.0],
+            "effluent.T": [293.15, 293.15],
+        },
+    )
+    found = read_results(folder, "streams", stats=True)
+    # Trapezoids: ∫Q·C = 10 (1000 + 9000) / 2 = 50000, ∫Q = 10 (100 + 300) / 2 = 2000.
+    assert found["stats"]["effluent.SNH"]["time_mean"] == 20.0
+    assert found["streams"] == {
+        "effluent": {
+            "flow_weighted": {"SNH": 25.0},
+            "load": {"SNH": 5000.0},
+            "load_units": {"SNH": "g_N/d"},
+        }
+    }
+    alone = read_results(folder, "streams", columns="effluent.SNH", stats=True)
+    assert alone["streams"] == found["streams"]  # its flow read though not asked for
+    assert "streams" not in read_results(folder, "streams", columns="effluent.Q", stats=True)
+    short = read_results(folder, "streams", t=(0, 0), stats=True)  # one row: no span
+    assert short["streams"]["effluent"]["flow_weighted"] == {"SNH": None}
 
 
 def test_read_results_refuses_a_reply_too_large_and_says_how_to_narrow_it(run_in_time):

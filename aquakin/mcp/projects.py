@@ -345,7 +345,8 @@ def query_results(
         Only every ``every``-th row.
     stats : bool, optional
         Each column's min, max, mean, time-weighted mean, 5th / 50th / 95th
-        percentiles and final value instead of its values (never refused).
+        percentiles and final value instead of its values, and each stream's
+        flow-weighted concentrations and mean loads (never refused).
     max_values : int, optional
         The most values to return (default 2000).
 
@@ -353,7 +354,8 @@ def query_results(
     -------
     dict
         ``table``, ``rows``, ``time_unit``, ``units`` by column, and ``t`` and
-        ``columns`` (values by column, ``None`` where not finite) or ``stats``.
+        ``columns`` (values by column, ``None`` where not finite) or ``stats``
+        (and ``streams``, the flow-weighted means and loads).
     """
     from aquakin.study import read_results
 
