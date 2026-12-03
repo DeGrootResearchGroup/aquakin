@@ -115,6 +115,66 @@ def test_settings_come_from_the_constructor_and_its_docstring():
         assert all(s.type in SETTING_TYPES for s in kind.settings), kind.kind
 
 
+def _sized_kinds():
+    """The catalogue kinds whose class is a ``SizedUnit`` with sizes (the SBR is
+    one with none: its volume is its state)."""
+    from aquakin.plant.sized import SizedUnit
+
+    # A list, not a set: some exports are dicts. MBBRUnit is IFASUnit again.
+    exported = [getattr(plant, name) for name in plant.__all__]
+    return sorted(
+        {
+            kind
+            for kind, k in unit_kinds().items()
+            for cls in exported
+            if isinstance(cls, type)
+            and f"{cls.__module__}.{cls.__qualname__}" == k.python_class
+            and issubclass(cls, SizedUnit)
+            and cls.size_settings
+        }
+    )
+
+
+def test_the_sized_kinds_are_the_units_with_a_size():
+    """The scan below finds every unit with a built size, so a sizable unit
+    cannot drop out of it unnoticed."""
+    assert _sized_kinds() == sorted(
+        [
+            "cstr",
+            "mbr",
+            "ifas",
+            "digester",
+            "headspace_digester",
+            "clarifier",
+            "primary_clarifier",
+            "storage",
+            "uv",
+            "chlorine_contact",
+        ]
+    )
+
+
+@pytest.mark.parametrize("kind", _sized_kinds())
+def test_a_sized_unit_makes_each_of_its_sizes_a_parameter(kind, plantwide_core):
+    """Built with ``size_parameters=True``, every size the unit lists in
+    ``size_settings`` is the plant parameter ``"u.<size>"``, seeded with the
+    built value, beside the operating settings it has unsized. A unit
+    that builds its settings without ``super()`` drops the sizes, and this
+    fails for it."""
+    models = {"plantwide_core": plantwide_core}
+    fixed = plant.Plant("fixed", time_unit="d")
+    fixed.add_unit(build_unit(kind, "u", BUILDABLE[kind], models=models))
+    sized = plant.Plant("sized", time_unit="d")
+    unit = build_unit(kind, "u", {**BUILDABLE[kind], "size_parameters": True}, models=models)
+    sized.add_unit(unit)
+    assert unit.size_settings
+    names = [f"u.{s}" for s in unit.size_settings]
+    assert set(sized.parameter_names()) == set(fixed.parameter_names()) | set(names)
+    defaults = sized.default_parameters()
+    for name, size in zip(names, unit.size_settings, strict=True):
+        assert float(defaults[sized.parameter_index(name)]) == float(getattr(unit, size))
+
+
 def test_exactly_one_of_is_reported():
     out = check_unit("clarifier", "c", {"model": "asm1", "area": 1500.0, "height": 4.0})
     assert not out["ok"] and "exactly one of overflow_Q, underflow_Q" in out["error"]
