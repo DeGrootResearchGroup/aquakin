@@ -112,3 +112,29 @@ def mark_applied(self: Editor) -> None:
     with self.state:
         self.state.sel_dirty = True
     self.state.sel_dirty = False
+
+
+def use_model(self: Editor, old: str, new: str, pending: list[dict] | None = None) -> None:
+    """Move the units on model ``old`` that are wired to the selected unit
+    without a translator to ``new``, its model, as one edit (one Undo): those
+    units must share a model, and the form edits one unit at a time.
+
+    The form's unapplied edits (``pending``) are applied first; nothing changes
+    when they cannot be.
+    """
+    if not self._apply_pending(pending):
+        return
+    group = self.doc.wired_without_translator(self.state.selected)
+    moved = [
+        u for u, unit in self.doc.units.items() if u in group and unit.settings.get("model") == old
+    ]
+    if not moved:
+        return
+    self._remember()
+    info = self.model_info(new)
+    for uid in moved:
+        u = self.doc.units[uid]
+        self.doc.apply(uid, forms.with_model(u.settings, new, info), u.label)
+    self.publish()
+    count = f"{len(moved)} unit" + ("" if len(moved) == 1 else "s")
+    self.say(f"{count} moved from {old} to {new}: Undo brings them back", error=False)

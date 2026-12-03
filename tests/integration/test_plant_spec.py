@@ -265,7 +265,7 @@ def _units(change):
         (lambda s: s | {"extra": 1}, "extra: Extra inputs are not permitted"),
         (lambda s: s | {"format": 1}, "spec format 1 is not supported"),
         (lambda s: s | {"options": {"tol": 1}}, "options.tol: Extra inputs"),
-        (_units(lambda u: u.update(tank1={"kind": "vat"})), "units.tank1: KeyError"),
+        (_units(lambda u: u.update(tank1={"kind": "vat"})), "units.tank1: unknown unit kind .vat.; known kinds"),
         (_units(lambda u: u.update(tank1={"kind": "cstr", "model": "asm1"})), "units.tank1: .*'volume' is required"),
         (_units(lambda u: u.update(tank1={**u["tank1"], "aeraton": {"kla": 240.0}})), "'aeraton' is not a setting of cstr. Did you mean: aeration"),
         (_units(lambda u: u.update(tank1={**u["tank1"], "volume": "1000"})), "'volume' must be a real number"),
@@ -709,7 +709,7 @@ def test_specs_that_name_things_wrongly_are_refused(tmp_path):
     with pytest.raises(SpecError, match=r"models\.mine: "):
         Plant.from_spec(spec)
     good = _bsm1().to_spec()
-    with pytest.raises(SpecError, match=r"streams\.bad name: WiringError"):
+    with pytest.raises(SpecError, match=r"streams\.bad name: stream name .bad name. must start"):
         Plant.from_spec(dict(good, streams={"bad name": "clarifier.overflow"}))
 
 
@@ -949,7 +949,7 @@ def test_translator_and_seed_helpers(monkeypatch):
             raise ValueError("these two models do not meet")
 
     monkeypatch.setattr(spec_module, "_translators", lambda: {"refusing": Refusing})
-    with pytest.raises(SpecError, match="x: translator: ValueError: these two models"):
+    with pytest.raises(SpecError, match="x: translator: these two models"):
         _build_translator({"kind": "refusing", "rate": 2}, aquakin.load_model("asm1"), aquakin.load_model("adm1"), "x")
     seed = _build_seed(_Seed(), aquakin.load_model("asm1"))
     np.testing.assert_array_equal(np.asarray(seed.C), np.asarray(aquakin.load_model("asm1").default_concentrations()))
@@ -1159,7 +1159,7 @@ def test_an_sbr_spec_without_a_feed_mode_is_refused_naming_the_modes(make_small_
     old = {**spec, "units": {**spec["units"], "sbr": unit}}
     with pytest.raises(
         SpecError,
-        match=r"^units\.sbr: ValueError: 'feed' is required: one of 'continuous', 'storage', "
+        match=r"^units\.sbr: 'feed' is required: one of 'continuous', 'storage', "
         r"'batch'",
     ):
         Plant.from_spec(old)
@@ -1221,5 +1221,5 @@ def test_an_sbr_spec_that_cannot_be_read_names_the_entry(phases, settling, messa
         unit["phases"] = phases
     if settling is not None:
         unit["settling"] = settling
-    with pytest.raises(SpecError, match=rf"^units\.sbr: ValueError: {message}"):
+    with pytest.raises(SpecError, match=rf"^units\.sbr: {message}"):
         Plant.from_spec({**spec, "units": {**spec["units"], "sbr": unit}})

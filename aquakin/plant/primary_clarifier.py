@@ -64,6 +64,10 @@ class PrimaryClarifier(FlowParameterized):
     input_port_names : list[str]
         Incoming-stream ports; multiple inflows are Q-weighted-mixed (the raw
         influent plus any recycled reject water).
+    effluent_port, sludge_port : str
+
+    Other Parameters
+    ----------------
     f_corr : float
         Efficiency correction factor ``rho`` (BSM2: 0.65). The plant parameter
         ``"<unit>.f_corr"``.
@@ -85,7 +89,6 @@ class PrimaryClarifier(FlowParameterized):
         steady state.
     settling_species : tuple[str, ...]
         Particulates removed to the sludge. Defaults to the ASM1 settling set.
-    effluent_port, sludge_port : str
     """
 
     name: str

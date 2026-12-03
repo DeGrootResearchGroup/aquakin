@@ -180,6 +180,10 @@ class UVUnit(FlowParameterized):
         Operating / reference UV transmittance (% per cm) for the first-order
         intensity correction (:func:`uvt_intensity_factor`). Both ``None`` = no
         correction.
+    input_port, output_port : str
+
+    Other Parameters
+    ----------------
     max_log : float, optional
         Cap on the log-inactivation (tailing). ``None`` = uncapped.
     baffling_factor : float
@@ -187,7 +191,6 @@ class UVUnit(FlowParameterized):
     inlet_density : float
         Indicator density used when the inlet stream carries none (``org`` is
         ``None``). Default 0.
-    input_port, output_port : str
     """
 
     name: str
@@ -305,6 +308,12 @@ class ChlorineContactUnit(FlowParameterized):
         that same plant time unit.
     decay_rate : float
         First-order chlorine-decay rate (1/d). Default 0.
+    dechlorinate : bool
+        If true, the reported discharged residual is 0. Default False.
+    input_port, output_port : str
+
+    Other Parameters
+    ----------------
     baffling_factor : float
         T10/HRT factor for the contact time (``T10 = baffling·V/Q``). Default 0.5.
     max_log : float, optional
@@ -313,9 +322,6 @@ class ChlorineContactUnit(FlowParameterized):
         Indicator density used when the inlet carries none. Default 0.
     initial_residual : float
         Initial chlorine residual state (g/m³). Default 0.
-    dechlorinate : bool
-        If true, the reported discharged residual is 0. Default False.
-    input_port, output_port : str
     """
 
     name: str

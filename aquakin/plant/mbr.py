@@ -62,12 +62,19 @@ class MBRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
     rejection : float
         Membrane particulate rejection in [0, 1]; the permeate carries
         ``(1 - rejection)`` of each particulate. Default 0.999.
-    particulate_species : sequence of str
-        Species the membrane rejects (the solids, e.g. the ASM ``X*``). Solubles
-        pass through unhindered.
     membrane_area : float
         Membrane area (m²), for the permeate flux ``J = Q_permeate / area`` that
         drives fouling and TMP.
+    conditions : dict
+        Per-model condition values (e.g. ``{"T": 293.15}``).
+    input_port, permeate_port, waste_port : str
+        Port names (``"feed"`` / ``"permeate"`` / ``"waste"``).
+
+    Other Parameters
+    ----------------
+    particulate_species : sequence of str
+        Species the membrane rejects (the solids, e.g. the ASM ``X*``). Solubles
+        pass through unhindered.
     fouling_rate : float
         Fouling-resistance growth per unit flux (``dR_f/dt`` gains
         ``fouling_rate * J``). Default 0 (no fouling).
@@ -79,14 +86,10 @@ class MBRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
     tmp_viscosity : float
         Permeate viscosity factor in ``TMP = tmp_viscosity * J * (R_m + R_f)``.
         Default 1 (TMP reported in the model's consistent flux*resistance units).
-    conditions : dict
-        Per-model condition values (e.g. ``{"T": 293.15}``).
     initial_concentrations : jnp.ndarray, optional
         Initial bulk concentrations (defaults to the model defaults).
     initial_fouling : float
         Initial fouling resistance (default 0).
-    input_port, permeate_port, waste_port : str
-        Port names (``"feed"`` / ``"permeate"`` / ``"waste"``).
     """
 
     name: str

@@ -497,6 +497,7 @@ class Editor:
     draw_form = unit_form.draw_form
     reset_form = unit_form.reset_form
     reshape_form = unit_form.reshape_form
+    use_model = unit_form.use_model
     _resend_rows = unit_form.resend_rows
 
     # -- the Studies tab and dialogs (study_page.py) -----------------------

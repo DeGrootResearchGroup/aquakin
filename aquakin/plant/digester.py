@@ -51,10 +51,13 @@ class ADM1DigesterUnit(KineticUnit, CouplingAware):
         Spatially-uniform condition values (e.g. ``{"T": 308.15}``). Defaults to
         the model's declared condition defaults. The digester pH is *derived*
         from the state (charge balance) and must not be supplied here.
-    gas_species : tuple[str, ...]
-        Headspace states excluded from feed dilution.
     output_port : str
         Liquid-effluent output port.
+
+    Other Parameters
+    ----------------
+    gas_species : tuple[str, ...]
+        Headspace states excluded from feed dilution.
     """
 
     name: str

@@ -62,6 +62,10 @@ class IdealThickener(StatelessUnit, FlowParameterized):
         Fraction of inflowing solids captured to the underflow (%), 98 by
         default as in BSM2. The remainder leaves with the overflow (reject).
         The plant parameter ``"<unit>.tss_removal_percent"``.
+    input_port, overflow_port, underflow_port : str
+
+    Other Parameters
+    ----------------
     settling_species : tuple[str, ...]
         Particulates that are separated (concentrated to the underflow).
         Defaults to the ASM1 settling set (includes XND).
@@ -76,7 +80,6 @@ class IdealThickener(StatelessUnit, FlowParameterized):
         Fixed underflow/feed flow ratio used *only* by ``flow_outputs`` to seed
         the linear recycle-flow pre-solve (which cannot see concentration). The
         true, concentration-dependent split is applied in ``compute_outputs``.
-    input_port, overflow_port, underflow_port : str
     """
 
     name: str

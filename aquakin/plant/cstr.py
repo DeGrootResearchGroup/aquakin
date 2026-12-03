@@ -110,7 +110,7 @@ _SATURATION_MODELS = {
 
 
 #: The modes of an :class:`Aeration`, exactly one of which is given.
-_AERATION_MODES = ("kla", "do_setpoint", "kla_signal")
+AERATION_MODES = ("kla", "do_setpoint", "kla_signal")
 
 
 @dataclass(frozen=True)
@@ -280,7 +280,7 @@ class Aeration:
         # triples (the dataclass is frozen and hashable).
         object.__setattr__(self, "stripped", _normalize_stripped(self.stripped, self.species))
         object.__setattr__(self, "air", _normalize_air(self.air, self.stripped))
-        given = [m for m in _AERATION_MODES if getattr(self, m) is not None]
+        given = [m for m in AERATION_MODES if getattr(self, m) is not None]
         if not given:
             raise ValueError(
                 "Aeration requires exactly one of kla= (open loop), do_setpoint= "
