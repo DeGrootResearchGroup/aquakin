@@ -1,8 +1,11 @@
 """Integration tests for the expanded ozone/bromate model."""
 
+import jax
 import jax.numpy as jnp
+import pytest
 
 import aquakin
+from tests.finite_difference import central_fd
 from tests.helpers import oh_radical_atol
 
 
@@ -57,3 +60,25 @@ def test_bromate_bounded_by_bromide_inventory(ozone_bromate):
     sol = _run(ozone_bromate, OH_scavenging=1.0e3)
     bro3_final = float(sol.C_named("BrO3-")[-1])
     assert bro3_final <= 1.0e-5 + 1e-12
+
+
+def test_grad_of_bromate_matches_finite_difference(ozone_bromate):
+    """``jax.grad`` of the final BrO3- through the solve, in the direct ozone
+    route's ``k1`` and the radical route's ``k_dec`` and ``k_OH_HOBr``, matches a
+    central finite difference (relative step 1e-4). The solve runs at the default
+    ``rtol = 1e-6``; they agree to under 1e-6, so 1e-5 is a decade of margin."""
+    model = ozone_bromate
+    conditions = aquakin.SpatialConditions.uniform(1, pH=7.5, T=293.15, OH_scavenging=5.0e4)
+    reactor = aquakin.BatchReactor(
+        model, conditions, settings=aquakin.SolverSettings(atol=oh_radical_atol(model))
+    )
+    C0 = model.concentrations({"O3": 1.0e-4, "Br-": 1.0e-5})
+
+    def bromate(p):
+        return reactor.solve(C0, params=p, t_span=(0.0, 600.0)).C_named("BrO3-")[-1]
+
+    p0 = model.default_parameters()
+    g = jax.grad(bromate)(p0)
+    for name in ("O3_Br_direct.k1", "O3_decay_OH.k_dec", "OH_HOBr_to_bromate.k_OH_HOBr"):
+        i = model.param_index[name]
+        assert float(g[i]) == pytest.approx(central_fd(bromate, p0, i), rel=1e-5, abs=0.0)
