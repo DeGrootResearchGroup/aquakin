@@ -57,6 +57,7 @@ from aquakin.plant.metrics import (
     time_average,
 )
 from aquakin.plant.performance import EvaluationSettings, evaluate_plant
+from aquakin.plant.sized import unit_volume
 
 # Default BSM1 port names (as wired by build_bsm1).
 _BSM1_EFFLUENT_PORT = "clarifier.overflow"
@@ -700,7 +701,7 @@ def _solved_n2o_emission(plant, solution, params, tanks, n2o_species) -> float:
     for n in tanks:
         unit = plant.units[n]
         stripped = transfers[n][1][:, unit.model.species_index[n2o_species]]
-        flux = flux - stripped * float(unit.volume)
+        flux = flux - stripped * float(unit_volume(plant, n, params))
     return float(time_average(flux * 1e-3, solution.t))
 
 
@@ -714,7 +715,7 @@ def _estimated_n2o_emission(plant, solution, params, tanks, n2o_species, kla_rat
     if not tanks:
         return 0.0
     kla_hist = kla_history(plant, solution, params, tanks, process_water=True)
-    volumes = jnp.asarray([float(plant.units[n].volume) for n in tanks])
+    volumes = jnp.asarray([float(unit_volume(plant, n, params)) for n in tanks])
     s_n2o = jnp.stack([solution.C_named(n, n2o_species) for n in tanks], axis=1)
     sats = []
     for n in tanks:

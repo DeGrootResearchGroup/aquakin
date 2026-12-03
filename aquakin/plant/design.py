@@ -43,7 +43,8 @@ from aquakin.plant.metrics import (
     time_average,
 )
 from aquakin.plant.mixer import MixerUnit
-from aquakin.plant.units import FixedVolumeUnit, SettledSolidsUnit, unit_as
+from aquakin.plant.sized import unit_volume
+from aquakin.plant.units import SettledSolidsUnit
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Plant, PlantSolution
@@ -537,7 +538,7 @@ def sludge_metrics(
     tss = tss_of(model)
 
     # ----- System solids inventory (g): reactors + secondary clarifier. -----
-    volumes = {n: float(unit_as(plant.units, n, FixedVolumeUnit).volume) for n in reactors}
+    volumes = {n: float(unit_volume(plant, n, params_full)) for n in reactors}
     reactor_volume = sum(volumes.values())
     reactor_solids = jnp.zeros_like(t)  # (n_t,) g
     for name in reactors:
@@ -550,7 +551,9 @@ def sludge_metrics(
         # clarifier); the stateless IdealClarifier holds ~0 inventory.
         if isinstance(unit, SettledSolidsUnit) and unit.state_size > 0:
             states = solution.unit_state(name)  # (n_t, state_size)
-            clarifier_solids = clarifier_solids + jax.vmap(unit.solids_mass)(states)
+            params_unit = plant._params_for_unit(name, params_full)
+            solids = jax.vmap(lambda s, u=unit, p=params_unit: u.solids_mass(s, p))(states)
+            clarifier_solids = clarifier_solids + solids
 
     system_solids = reactor_solids + clarifier_solids  # (n_t,) g
     inventory_mean = float(time_average(system_solids, t))  # g

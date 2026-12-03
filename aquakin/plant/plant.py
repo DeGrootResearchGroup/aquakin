@@ -326,12 +326,6 @@ class Plant:
         # order) and the (start, size) slice of the flat state vector. Empty for
         # the default AlgebraicTemperature.
         self._temperature_units: list[str] = []
-        # Volumes (m^3) of the tracked units, in the same order -- precomputed
-        # once so the heat-balance RHS need not re-read float(unit.volume) per call.
-        # Plain floats, not a jnp array: the layout is often built inside a trace
-        # (the first solve under jax.jit), where a jnp array would be a tracer the
-        # plant then keeps after that trace ends.
-        self._temperature_volumes: tuple[float, ...] = ()
         self._temperature_block: tuple[int, int] = (0, 0)
         self._parameter_layout: ParameterLayout = ParameterLayout()
         self._model_param_index: dict[str, int] = {}
@@ -1182,9 +1176,10 @@ class Plant:
         # parameter-block pattern, but for state): every per-unit slice above
         # keeps its index, so warm-starts and states_by_unit are unaffected.
         self._temperature_units = self.temperature_model.tracked_units(self)
-        self._temperature_volumes = tuple(
-            float(unit_as(self.units, n, FixedVolumeUnit).volume) for n in self._temperature_units
-        )
+        # The heat balance reads each tracked unit's volume per call (it can be a
+        # parameter); refuse a unit without one here, at layout, by name.
+        for n in self._temperature_units:
+            unit_as(self.units, n, FixedVolumeUnit)
         temp_size = self.temperature_model.state_size(self)
         self._temperature_block = (cursor, temp_size)
         cursor += temp_size
@@ -2415,7 +2410,9 @@ class Plant:
             dstates.append(self.units[name].rhs(t, states[name], inputs, params_unit, unit_signals))
         if self._temperature_block[1]:
             dstates.append(
-                self.temperature_model.state_rhs(self, states[_TEMPERATURE_KEY], inlet_by_unit)
+                self.temperature_model.state_rhs(
+                    self, states[_TEMPERATURE_KEY], inlet_by_unit, params_full
+                )
             )
         return jnp.concatenate(dstates) if dstates else jnp.zeros((0,))
 

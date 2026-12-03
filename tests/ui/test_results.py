@@ -1,19 +1,9 @@
-"""The results view's tables and charts (``aquakin_ui.results``), from results
-shaped as the worker's ``study_results`` and ``read_results`` give them."""
+"""The results view's tables (``aquakin_ui.results``), from results shaped as
+the worker's ``study_results`` gives them; its charts come drawn by the worker
+(``study_charts``, tested with the drawing in ``tests/unit/test_charts.py`` and
+``tests/integration/test_plant_charts.py``)."""
 
-import pytest
-
-from aquakin_ui.results import (
-    MAX_HOVER,
-    MAX_POINTS,
-    NO_VALUE,
-    channels_of,
-    chart_requests,
-    fmt,
-    line_chart,
-    series_streams,
-    steady_table,
-)
+from aquakin_ui.results import NO_VALUE, channels_of, fmt, series_streams, steady_table
 
 
 def test_values_read_at_four_significant_figures():
@@ -56,59 +46,11 @@ INDEX = {
     },
 }
 
-#: The columns of it ``read_results`` gives for a chart.
-RUN = {
-    "t": [0.0, 0.5, 1.0, 1.5, 2.0],
-    "time_unit": "d",
-    "units": {"tank.out.SNH": "g_N/m³", "tank.out.Q": "m³/d"},
-    "columns": {
-        "tank.out.TN": [20.0, 15.0, 12.5, 12.0, 11.9],
-        "tank.out.Q": [2000.0] * 5,
-        "tank.out.SNH": [30.0, 10.0, None, 4.0, 3.9],
-    },
-}
-
-
-def test_a_run_in_time_is_a_chart_per_channel():
+def test_a_run_in_time_offers_its_streams_and_channels():
+    """Its streams, and each stream's measurements before its flow and species."""
     assert series_streams(INDEX) == ["tank.out", "waste"]
     assert channels_of(INDEX, "tank.out") == ["TN", "Q", "SNH"]
     assert channels_of(INDEX, "tank.out", ("measured",)) == ["TN"]
-    svg = line_chart(RUN, "tank.out", "SNH")
-    assert svg.startswith('<svg class="ak-chart"') and svg.endswith("</svg>")
-    assert "SNH (g_N/m³)" in svg and "time (d)" in svg
-    assert svg.count("<polyline") == 1 and svg.count("<title>") == 4  # the gap is skipped
-    assert "t = 1.500 d: 4.000 g_N/m³" in svg
-    # A flat series sits in the middle of its axis, labelled in full.
-    flat = line_chart(RUN, "tank.out", "Q")
-    assert ">2,000<" in flat and "1,900" in flat
-    # Large values on a fine step are labelled in full, not in thousands.
-    big = {"t": [0.0, 1.0], "columns": {"s.Q": [18061.0, 18064.0]}}
-    assert ">18,062<" in line_chart(big, "s", "Q")
-    with pytest.raises(KeyError, match="no channel 'NH4'"):
-        line_chart(RUN, "tank.out", "NH4")
-
-
-def test_a_chart_asks_for_its_columns_from_the_table_that_holds_them():
-    """A measurement comes from ``measured``, flow and species from ``streams``,
-    each table asked once, thinned to what a chart draws."""
-    assert chart_requests(INDEX, "tank.out", ["TN", "Q", "SNH"]) == [
-        {"table": "measured", "columns": ["tank.out.TN"], "every": 1},
-        {"table": "streams", "columns": ["tank.out.Q", "tank.out.SNH"], "every": 1},
-    ]
-    long = {"tables": {"streams": {"rows": 2 * MAX_POINTS + 1, "groups": {"s": ["Q"]}}}}
-    assert chart_requests(long, "s", ["Q"]) == [{"table": "streams", "columns": ["s.Q"], "every": 3}]
-    with pytest.raises(KeyError, match="waste has no channel 'TN'"):
-        chart_requests(INDEX, "waste", ["TN"])
-
-
-def test_a_long_run_is_thinned_and_an_empty_one_says_so():
-    n = 5000
-    run = {"t": [i / 100 for i in range(n)], "columns": {"s.Q": [float(i) for i in range(n)]}}
-    svg = line_chart(run, "s", "Q")
-    assert svg.count("<title>") <= MAX_HOVER + 1
-    assert "time (" not in svg  # no unit given, none shown
-    empty = line_chart({"t": [0.0], "columns": {"s.Q": [None]}}, "s", "Q")
-    assert "no finite values" in empty and "<polyline" not in empty
 
 
 def test_each_analysis_is_shown_as_tables_and_charts():
@@ -148,18 +90,13 @@ def test_each_analysis_is_shown_as_tables_and_charts():
                 "message": "ok",
                 "sigma_estimate": {"eff.SNH": 0.3},
             },
-            "index": {"tables": {"fitted": {"groups": {"eff": ["SNH"]}}}},
-            "series": {
-                "fitted": {"t": [0.0, 1.0], "columns": {"eff.SNH": [1.0, 2.0]}},
-                "data": {"t": [0.0, 1.0], "columns": {"eff.SNH": [1.1, None]}},
-            },
+            "charts": [{"channel": "eff.SNH", "svg": "<svg/>"}],  # as the worker drew it
         }
     )
     assert calibrate["lines"] == ["The fit converged after 4 iterations (ok)."]
     assert calibrate["tables"][1]["title"] == "Estimated measurement error"
-    svg = calibrate["charts"][0]["svg"]
-    assert svg.count('class="ak-chart-dot"') == 2  # one data point, and the legend's
-    assert ">data<" in svg and ">fit<" in svg
+    assert calibrate["tables"][1]["rows"] == [["eff.SNH", "0.3000"]]
+    assert calibrate["charts"] == [{"channel": "eff.SNH", "svg": "<svg/>"}]
 
     profile = analysis_view(
         {
@@ -173,7 +110,7 @@ def test_each_analysis_is_shown_as_tables_and_charts():
         }
     )
     assert "0.9000 to above the grid" in profile["lines"][0]
-    assert 'class="ak-chart-ref"' in profile["charts"][0]["svg"]
+    assert profile["charts"] == []  # none came with it
     assert profile["tables"][0]["rows"][1] == ["1.000", "1.000", "0"]
     # A table without its loss columns gives an empty profile table, not an error.
     bare = analysis_view(
@@ -215,7 +152,7 @@ def test_a_posterior_shows_its_parameters_diagnostics_and_histograms():
         {
             "kind": "posterior",
             "summary": summary,
-            "histograms": {"m.a": {"edges": [1.9, 2.0, 2.1], "counts": [3, 7]}},
+            "charts": [{"channel": "m.a", "svg": "<svg>Posterior of m.a</svg>"}],
         }
     )
     assert view["lines"] == [
@@ -226,8 +163,8 @@ def test_a_posterior_shows_its_parameters_diagnostics_and_histograms():
     assert view["tables"][0]["rows"] == [
         ["m.a", "2.000", "2.010", "0.05000", "1.920", "2.010", "2.090", "1.002", "840.0"]
     ]
-    (chart,) = view["charts"]
-    assert chart["channel"] == "m.a" and "Posterior of m.a" in chart["svg"]
+    (chart,) = view["charts"]  # as the worker drew it
+    assert chart == {"channel": "m.a", "svg": "<svg>Posterior of m.a</svg>"}
 
     # Draws that fail the diagnostics are flagged, naming each parameter.
     poor = {**parameter, "r_hat": R_HAT_LIMIT + 0.05, "ess_bulk": ESS_FLOOR - 1}

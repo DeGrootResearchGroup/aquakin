@@ -120,7 +120,6 @@ RECORDED_PARAMS = {
     "aquakin/plant/steady_solve.py::_steady_forward_result": 9,
     "aquakin/plant/steady_solve.py::run_to_steady_state": 12,
     "aquakin/plant/steady_solve.py::steady_state": 18,
-    "aquakin_ui/results.py::xy_chart": 11,
 }
 
 ADVICE = (

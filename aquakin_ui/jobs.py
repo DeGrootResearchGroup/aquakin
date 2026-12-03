@@ -16,13 +16,34 @@ import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
+from typing import Protocol
 
 from aquakin_ui.process import Piped, start_piped
 
-__all__ = ["StudyRun"]
+__all__ = ["Run", "RunStarter", "StudyRun"]
 
 #: Seconds a cancelled run may take to reach a checkpoint before it is killed.
 CANCEL_GRACE = 30.0
+
+
+class Run(Protocol):
+    """What the editor keeps of a started study run: a way to stop it."""
+
+    def cancel(self) -> None:
+        """Stop the run at its next checkpoint."""
+        ...
+
+
+class RunStarter(Protocol):
+    """Starts a study run and returns it; :class:`StudyRun` is the editor's.
+
+    The editor takes one (``Editor(start_run=...)``), so a test can run studies
+    another way without patching this module.
+    """
+
+    def __call__(
+        self, folder, on_event: Callable[[dict], None], *, replace: bool = False
+    ) -> Run: ...
 
 
 def _log_tail(path: Path, n: int = 5) -> str:
@@ -41,10 +62,9 @@ class StudyRun:
     folder : str or pathlib.Path
         The study folder.
     on_event : callable
-        Called (on a reader thread) with each event: ``{"event": "progress",
-        "stage", "done", "total", "fraction", "message"}``, then exactly one of
-        ``{"event": "done", "state", "reasons", "notes"}``, ``{"event":
-        "cancelled"}`` or ``{"event": "error", "error"}``.
+        Called (on a reader thread) with each event the run reports: progress,
+        then exactly one of done, cancelled or error, as aquakin's
+        ``study_events`` (``aquakin/__main__.py``) writes them.
     replace : bool, optional
         Replace the study's results (the run refuses otherwise when it has some).
     command : list of str, optional

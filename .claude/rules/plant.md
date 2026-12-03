@@ -150,14 +150,11 @@ optional hooks); these are the invariants around it.
   through the one `_resolve_streams`. The sweep is vectorized over the saved
   times and cached on the solution (`Plant._cached_streams`); do not add a
   per-stream or per-time loop.
-- **An evaluation finds a stream's role by the name the plant registers**
-  (`performance.ROLES`; the effluent falls back to `effluent_endpoint`), never
-  by a unit's name (owner's decision on #1036); a digester and dosing units are
-  found by their Protocols, the digester's feed by its one inlet connection.
-  `evaluate_plant` leaves out what a plant does not declare and says so in
-  `PlantEvaluation.notes`; it never guesses a port.
-- **`evaluate_bsm1` / `evaluate_bsm2` wrap `evaluate_plant`** (`EvaluationSettings.roles`): compute a
-  shared figure once, in `performance.py`; only the effluent averages and bypass BOD stay in `bsm/`.
+- **An evaluation finds a stream's role by its registered name** (`performance.ROLES`, effluent falling back to
+  `effluent_endpoint`), never a unit's name (owner's decision, #1036); digester and dosing by Protocol. It never
+  guesses a port: what is undeclared is left out and noted.
+- **`evaluate_bsm1` / `evaluate_bsm2` wrap `evaluate_plant`**: a shared figure is computed
+  once, in `performance.py`; only the effluent averages and bypass BOD stay in `bsm/`.
 - **Builders register engineering names for their streams**
   (`plant.register_stream`), and `effluent` must follow the builder's
   option-dependent `effluent_endpoint`. A derived output that is not a material
@@ -198,7 +195,10 @@ or extend `_setpoint_values`). Read one with `self._setting(name, params, t)` in
 case in `tests/integration/test_operating_parameters.py`. One written as an expression of time is not a
 parameter and disables the cached recycle maps (`plant-solve.md`). A kinetic unit's static `T` is one: read
 static conditions with `_static_conditions(params)`, never `_condition_arrays`. An influent carrying a
-temperature has `"<influent>.T_offset"`; `Plant._parameter_owners` lists every block's owner.
+temperature has `"<influent>.T_offset"`; `Plant._parameter_owners` lists every block's owner. **Sizes are
+opt-in** (`plant/sized.py`: `SizedUnit`, its `size_settings`, a `size_parameters: bool = False` field): read one
+with `self._size(name, params)` (the built value when off, bit-identical) and outside the unit with
+`unit_volume(plant, name, params)`, never `unit.volume`, which ignores the parameter.
 
 **Units in the help.** A setting's numpydoc entry names its unit in parentheses, per day on the
 plant's clock (`Fixed dose flow (m³/d).`), shown in the editor; one entry per setting.

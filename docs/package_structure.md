@@ -50,6 +50,8 @@ aquakin/
 │   │   │                            #   (biomass, stores, substrates; metadata only)
 │   │   ├── tracing.py               # is_traced: whether a value is a JAX tracer (the one
 │   │   │                            #   check code that may run under jit / grad uses)
+│   │   ├── provenance.py            # Source: where a loaded model or influent table came
+│   │   │                            #   from (shipped / file, fingerprint), for the spec writer
 │   │   ├── tolerance.py             # default_atol: the per-component solver noise floor
 │   │   │                            #   (CompiledModel.atol and every integrator; re-exported
 │   │   │                            #   from integrate/_solver.py and _common.py)
@@ -155,6 +157,8 @@ aquakin/
 │   │   │   │                        #   fit's density, R-hat / ESS (+ Plant.sample_posterior)
 │   │   │   └── criteria.py          #   log-likelihood / k / n of a fit; aic, aicc, bic,
 │   │   │                            #   compare_models (public, re-exported by aquakin)
+│   │   ├── charts.py                # fit_chart / profile_chart / histogram_chart: a
+│   │   │                            #   calibration's results as ChartSpecs
 │   │   ├── seam.py                  # the private integrate names aquakin.plant reuses,
 │   │   │                            #   listed in one place (the only route; test-checked)
 │   │   ├── _linalg.py               # null-direction tolerances shared by the Laplace
@@ -199,6 +203,8 @@ aquakin/
 │   │   ├── colored.py               # ColoredJacobianManager: sparse plant Jacobians
 │   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches
 │   │   ├── internals.py             # the private Plant members other modules may use
+│   │   ├── sized.py                 # SizedUnit: unit sizes as opt-in plant parameters,
+│   │   │                            #   unit_volume (the one reader outside a unit)
 │   │   ├── control.py               # PIController, ExpressionController (signal producers)
 │   │   ├── control_law.py           # control laws as expressions, compiled to JAX
 │   │   ├── signal_bus.py            # signal checks and the cascade order of producers
@@ -281,6 +287,7 @@ aquakin/
 │       ├── query.py                 # read_results: a study's table (its data, a rebuilt
 │       │                            #   stream) through plant/saved/reader.py
 │       ├── size.py                  # estimate_results: a run's rows, columns and bytes
+│       ├── charts.py                # study_charts: a study's charts as SVG, for the editor
 │       └── form.py                  # setting a study up and reading its results
 │
 ├── aquakin_ui/                         # flowsheet editor `aquakin-ui` (`ui` extra)
@@ -297,7 +304,8 @@ aquakin/
 │   ├── studies.py                      # list / run / freeze studies, Simulate, results
 │   ├── document.py                     # the flowsheet document (pure)
 │   ├── forms.py                        # unit form from the catalogue (pure)
-│   ├── study_form.py / results.py      # study dialog draft; results tables + charts (pure)
+│   ├── study_form.py / results.py      # study dialog draft; results tables (pure; the
+│   │                                   #   charts come drawn by the worker's study_charts)
 │   ├── settings.py                     # the user's preferences file
 │   ├── catalog.py / icons.py           # catalogue reply, port rules; icons + colours
 │   ├── worker.py                       # client of the `aquakin serve` worker

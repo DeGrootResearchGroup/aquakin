@@ -15,6 +15,7 @@ import pytest
 
 import aquakin
 from aquakin.core.charts import to_svg
+from aquakin.core.charts.svg import MAX_HOVER, MAX_POINTS
 from aquakin.plant import PlantObservable
 from aquakin.plant.charts import saved_table, solution_table, stream_chart
 from aquakin.plant.cstr import Aeration, CSTRUnit
@@ -130,3 +131,91 @@ def test_an_unknown_channel_is_named(solved, tmp_path):
         stream_chart(saved, "tank.out", "BOD")
     with pytest.raises(KeyError, match="s has no channel 'Q'"):
         stream_chart({"t": [0.0], "columns": {}}, "s", "Q")
+
+
+# -- the editor's time-series tests, moved with its drawing --------------------
+
+#: A run in time's results index, as ``read_results`` gives it.
+INDEX = {
+    "kind": "simulate",
+    "time_unit": "d",
+    "tables": {
+        "measured": {"layout": "trajectory", "rows": 5, "groups": {"tank.out": ["TN"]}},
+        "streams": {
+            "layout": "trajectory",
+            "rows": 5,
+            "groups": {"tank.out": ["Q", "SNH", "TN"], "waste": ["Q"]},
+        },
+    },
+}
+
+#: The columns of it ``read_results`` gives for a chart.
+RUN = {
+    "t": [0.0, 0.5, 1.0, 1.5, 2.0],
+    "time_unit": "d",
+    "units": {"tank.out.SNH": "g_N/m³", "tank.out.Q": "m³/d"},
+    "columns": {
+        "tank.out.TN": [20.0, 15.0, 12.5, 12.0, 11.9],
+        "tank.out.Q": [2000.0] * 5,
+        "tank.out.SNH": [30.0, 10.0, None, 4.0, 3.9],
+    },
+}
+
+
+def _chart(table, stream, channel):
+    return to_svg(stream_chart(table, stream, channel))
+
+
+def test_a_run_in_time_is_a_chart_per_channel():
+    spec = stream_chart(RUN, "tank.out", "SNH")
+    assert [s.label for s in spec.series] == ["SNH"] and spec.series[0].unit == "g_N/m³"
+    assert spec.series[0].y == (30.0, 10.0, None, 4.0, 3.9)
+    assert spec.description == "SNH of tank.out over time"
+    svg = _chart(RUN, "tank.out", "SNH")
+    assert svg.startswith('<svg class="ak-chart"') and svg.endswith("</svg>")
+    assert "SNH (g_N/m³)" in svg and "time (d)" in svg
+    assert svg.count("<polyline") == 1 and svg.count("<title>") == 4  # the gap is skipped
+    assert "t = 1.500 d: 4.000 g_N/m³" in svg
+    # A flat series sits in the middle of its axis, labelled in full.
+    flat = _chart(RUN, "tank.out", "Q")
+    assert ">2,000<" in flat and "1,900" in flat
+    # Large values on a fine step are labelled in full, not in thousands.
+    big = {"t": [0.0, 1.0], "columns": {"s.Q": [18061.0, 18064.0]}}
+    assert ">18,062<" in _chart(big, "s", "Q")
+    with pytest.raises(KeyError, match="no channel 'NH4'"):
+        _chart(RUN, "tank.out", "NH4")
+
+
+def test_a_chart_asks_for_its_columns_from_the_table_that_holds_them():
+    """A measurement comes from ``measured``, flow and species from ``streams``,
+    each table asked once, thinned to about ``max_rows``."""
+    asked = []
+
+    def read(table, columns, every):
+        asked.append({"table": table, "columns": columns, "every": every})
+        return {"t": RUN["t"], "columns": {c: RUN["columns"][c] for c in columns},
+                "units": {c: RUN["units"][c] for c in columns if c in RUN["units"]}}
+
+    table = saved_table(read, INDEX, ["tank.out"], ["TN", "Q", "SNH"], max_rows=MAX_POINTS)
+    assert asked == [
+        {"table": "measured", "columns": ["tank.out.TN"], "every": 1},
+        {"table": "streams", "columns": ["tank.out.Q", "tank.out.SNH"], "every": 1},
+    ]
+    assert table["columns"] == RUN["columns"] and table["time_unit"] == "d"
+    long = {"tables": {"streams": {"rows": 2 * MAX_POINTS + 1, "groups": {"s": ["Q"]}}}}
+    asked.clear()
+    saved_table(lambda t, columns, every: asked.append(every) or {"t": [], "columns": {}},
+                long, ["s"], ["Q"], max_rows=MAX_POINTS)
+    assert asked == [3]
+    with pytest.raises(KeyError, match="waste has no channel 'TN'"):
+        saved_table(read, INDEX, ["waste"], ["TN"])
+
+
+def test_a_long_run_is_thinned_and_an_empty_one_says_so():
+    n = 5000
+    run = {"t": [i / 100 for i in range(n)], "columns": {"s.Q": [float(i) for i in range(n)]}}
+    svg = _chart(run, "s", "Q")
+    assert svg.count("<title>") <= MAX_HOVER + 1
+    assert "time (" not in svg  # no unit given, none shown
+    empty = _chart({"t": [0.0], "columns": {"s.Q": [None]}}, "s", "Q")
+    assert "no finite values" in empty and "<polyline" not in empty

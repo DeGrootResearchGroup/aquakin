@@ -15,6 +15,7 @@ import jax.numpy as jnp
 from aquakin.plant.aeration_system import blower_airflow_total, blower_energy
 from aquakin.plant.balance import unit_terms
 from aquakin.plant.metrics import aeration_energy
+from aquakin.plant.sized import unit_volume
 
 #: The dissolved-oxygen saturation of the benchmark aeration energy (g O₂/m³).
 DO_SATURATION = 8.0
@@ -182,7 +183,7 @@ def plant_aeration_energy(plant, solution, params, t, reactors, aeration_system,
         ``aeration_system``) and :func:`kla_history`'s clean-water kLa.
     """
     kla_hist = kla_history(plant, solution, params, reactors)
-    volumes = jnp.asarray([float(plant.units[n].volume) for n in reactors])
+    volumes = jnp.asarray([float(unit_volume(plant, n, params)) for n in reactors])
     if aeration_system is not None:
         AE = blower_energy(t, kla_hist, volumes, aeration_system)
         air_flow = blower_airflow_total(t, kla_hist, volumes, aeration_system)
