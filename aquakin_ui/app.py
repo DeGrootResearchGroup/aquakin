@@ -293,7 +293,7 @@ class Editor:
         self.state.sel_kind = k["label"]
         self.state.sel_summary = k["summary"]
         self.state.sel_icon = SVG[icon_name(u.kind, u.settings)]
-        self.state.sel_error = self.unit_errors().get(uid)
+        self.state.sel_check, self.state.sel_error = self.unit_status(uid)
         self.draw_form(forms.rows_for(self.doc, uid, self.model_info))
         self.state.focus_help = ""
 
@@ -530,6 +530,7 @@ class Editor:
     _ask_plant = checks._ask_plant
     _check_plant = checks._check_plant
     unit_errors = checks.unit_errors
+    unit_status = checks.unit_status
     schedule_checks = checks.schedule_checks
     _run_checks = checks._run_checks
 
