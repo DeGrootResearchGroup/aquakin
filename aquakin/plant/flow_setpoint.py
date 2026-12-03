@@ -40,6 +40,7 @@ from typing import ClassVar
 import jax.numpy as jnp
 
 from aquakin.core.time_expr import compile_time_expression, is_time_expression
+from aquakin.plant.streams import Stream, make_scalars
 
 #: The range a flow setpoint is clipped into when it is an expression.
 FLOW_RANGE = (0.0, math.inf)
@@ -382,26 +383,42 @@ def parameter_owners(self) -> dict:
     return owners
 
 
-def influent_T_offset(self, name: str, params_full: jnp.ndarray):
-    """An influent's ``"<name>.T_offset"`` in a plant's parameter vector.
+def influent_stream(plant, name: str, t, params_full: jnp.ndarray, override: dict | None):
+    """A plant influent's stream at ``t``, its temperature shifted by its offset.
 
-    Bound onto ``Plant`` as ``_influent_T_offset``.
+    The one place the plant samples an influent for its right-hand side and
+    stream reconstruction. An influent carrying a temperature is shifted by its
+    ``"<name>.T_offset"`` from ``params_full`` (0 when the vector holds no slot,
+    an exact no-op). An ``override`` may replace the sample's ``Q``, ``C`` or
+    ``T`` (a constant design: the steady-state IFT samples the influent at one
+    time) and/or scale it (``Q_scale``, ``C_scale``: a dynamic
+    operating-parameter sensitivity); both default to identity.
 
     Parameters
     ----------
-    self : Plant
+    plant : Plant
         The plant.
     name : str
         The influent.
+    t : jnp.ndarray
+        The time on the plant clock.
     params_full : jnp.ndarray
         The plant's parameter vector.
+    override : dict or None
+        The influent's entry of a ``design``'s ``"influent"`` map.
 
     Returns
     -------
-    jnp.ndarray or float
-        The offset (K); 0 when the vector holds no slot for it.
+    Stream
+        The influent stream.
     """
-    block = self._parameter_layout.unit_flow_blocks.get(name)
-    if block is None or params_full.shape[0] <= block[0]:
-        return 0.0
-    return params_full[block[0]]
+    series = plant.influents[name]
+    base = series.at(t)
+    ov = override or {}
+    Q = ov.get("Q", base.Q) * ov.get("Q_scale", 1.0)
+    C = ov.get("C", base.C) * ov.get("C_scale", 1.0)
+    T = ov.get("T", base.scalars.get("T"))
+    block = plant._parameter_layout.unit_flow_blocks.get(name)
+    if T is not None and block is not None and params_full.shape[0] > block[0]:
+        T = T + params_full[block[0]]
+    return Stream(Q=Q, C=C, model=series.model, scalars=make_scalars(**{**base.scalars, "T": T}))

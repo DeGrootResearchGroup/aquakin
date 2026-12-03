@@ -53,7 +53,7 @@ from aquakin.plant.errors import (
     WiringError,
     check_name,
 )
-from aquakin.plant.flow_setpoint import influent_T_offset, parameter_owners
+from aquakin.plant.flow_setpoint import FlowParameterized, influent_stream, parameter_owners
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.recycle import RecycleResolver
 from aquakin.plant.results import (
@@ -66,7 +66,7 @@ from aquakin.plant.results import SteadyStateResult as SteadyStateResult
 from aquakin.plant.signal_bus import order_signal_producers, validate_control_signals
 from aquakin.plant.solve_cache import SolveCache, settle_structure, structure_changed
 from aquakin.plant.steady_solve import NORM_RESIDUAL_WARN_FACTOR as NORM_RESIDUAL_WARN_FACTOR
-from aquakin.plant.streams import Stream, StreamSeries, make_scalars
+from aquakin.plant.streams import Stream, StreamSeries
 from aquakin.plant.temperature import (
     OPERATING_T_SIGNAL as _OPERATING_T_SIGNAL,
 )
@@ -81,8 +81,10 @@ from aquakin.plant.units import (
     LiquidVolumeUnit,
     PHOperating,
     PlantTimeUnitAware,
+    SignalProducer,
     TemperatureSettable,
     Unit,
+    unit_as,
 )
 from aquakin.plant.units_check import (
     PlantUnitsReport,
@@ -544,22 +546,24 @@ class Plant:
             If a named unit does not support a temperature (e.g. a separator).
         """
         kelvin = float(celsius) + 273.15
+        targets: list[TemperatureSettable] = []
         if units is None:
             targets = [
-                n
-                for n, u in self.units.items()
+                u
+                for u in self.units.values()
                 if isinstance(u, TemperatureSettable)
                 and "T" in getattr(u.model, "conditions_required", ())
             ]
         else:
-            targets = list(units)
-            for name in targets:
+            for name in units:
                 if name not in self.units:
                     raise UnknownUnitError(f"Unknown unit '{name}'.")
-                if not isinstance(self.units[name], TemperatureSettable):
+                unit = self.units[name]
+                if not isinstance(unit, TemperatureSettable):
                     raise WiringError(f"Unit '{name}' does not support set_temperature.")
-        for name in targets:
-            self.units[name].set_temperature(kelvin)
+                targets.append(unit)
+        for unit in targets:
+            unit.set_temperature(kelvin)
         # The compiled solves bake in the (now-changed) condition values, so they
         # must be recompiled on the next solve. The colored-Jacobian pattern is a
         # structural property of the (unchanged) state layout, so it stays valid.
@@ -1179,7 +1183,11 @@ class Plant:
         # keeps its index, so warm-starts and states_by_unit are unaffected.
         self._temperature_units = self.temperature_model.tracked_units(self)
         self._temperature_volumes = jnp.asarray(
-            [float(self.units[n].volume) for n in self._temperature_units], dtype=float
+            [
+                float(unit_as(self.units, n, FixedVolumeUnit).volume)
+                for n in self._temperature_units
+            ],
+            dtype=float,
         )
         temp_size = self.temperature_model.state_size(self)
         self._temperature_block = (cursor, temp_size)
@@ -1355,13 +1363,11 @@ class Plant:
         return self._parameter_layout
 
     _parameter_owners = parameter_owners
-    _influent_T_offset = influent_T_offset
 
     @staticmethod
     def _unit_flow_defaults(unit) -> list[float]:
         """A flow-bearing unit's ordered setpoint defaults (``[]`` otherwise)."""
-        fn = getattr(unit, "flow_param_defaults", None)
-        return list(fn()) if fn is not None else []
+        return list(unit.flow_param_defaults()) if isinstance(unit, FlowParameterized) else []
 
     def _kinetic_param_size(self) -> int:
         """Total length of the kinetic (model) parameter blocks."""
@@ -1993,32 +1999,10 @@ class Plant:
         if signals is None:
             signals = self._compute_signals(t, states, params_full)
         influent_override = (design or {}).get("influent", {})
-        streams: dict[tuple[str | None, str], Stream] = {}
-        for port_name, series in self.influents.items():
-            base = series.at(t)
-            # An influent carrying a temperature is shifted by its T_offset
-            # parameter (0 by default, an exact no-op).
-            T_offset = self._influent_T_offset(port_name, params_full)
-            if port_name in influent_override:
-                ov = influent_override[port_name]
-                # An influent override may be an ABSOLUTE replacement (a constant
-                # design, e.g. the steady-state IFT samples the influent at one
-                # time and overrides it) and/or a MULTIPLICATIVE scale on the
-                # time-sampled series (a dynamic operating-parameter sensitivity:
-                # scale the flow or a species' load). Both default to identity, so
-                # an absent key / a scale of 1.0 leaves the recorded influent
-                # unchanged. ``C_scale`` may be a scalar or a per-species array.
-                Q = ov.get("Q", base.Q) * ov.get("Q_scale", 1.0)
-                C = ov.get("C", base.C) * ov.get("C_scale", 1.0)
-                T = ov.get("T", base.scalars.get("T"))
-            else:
-                Q, C, T = base.Q, base.C, base.scalars.get("T")
-            streams[(None, port_name)] = Stream(
-                Q=Q,
-                C=C,
-                model=series.model,
-                scalars=make_scalars(**{**base.scalars, "T": None if T is None else T + T_offset}),
-            )
+        streams: dict[tuple[str | None, str], Stream] = {
+            (None, name): influent_stream(self, name, t, params_full, influent_override.get(name))
+            for name in self.influents
+        }
         resolved_flows = self._recycle._resolve_flows(
             t, params_full, states, design=design, flow_map=flow_map
         )
@@ -2536,7 +2520,7 @@ class Plant:
         """
         signals: dict = {}
         for name in self._signal_order:
-            unit = self.units[name]
+            unit = unit_as(self.units, name, SignalProducer)
             # Reconstruct each sensed source's stream from its state (a reactor's
             # output concentration is its state), so no swept stream is needed.
             sensed_outputs: dict[tuple[str, str], Stream] = {}
