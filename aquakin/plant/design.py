@@ -413,8 +413,16 @@ def _reactor_units(plant, explicit):
     return reactors
 
 
-def _pick_influent(plant, influent_name):
-    """Resolve the external influent series for HRT / F:M."""
+def main_influent(plant, influent_name=None):
+    """The plant's main influent series: the one named, the only one, or the
+    one named ``feed``.
+
+    Raises
+    ------
+    ValueError
+        If the named influent is not one of the plant's, or it has several and
+        none is named ``feed``.
+    """
     influents = plant.influents
     if influent_name is not None:
         if influent_name not in influents:
@@ -549,7 +557,7 @@ def sludge_metrics(
     SRT = inventory_mean / (loss_mean + EPS_Q)  # days
 
     # ----- HRT and F:M from the external influent. -----
-    influent = _pick_influent(plant, influent_name)
+    influent = main_influent(plant, influent_name)
     # The influent is defined against native time (``solution.t`` may be in a
     # ``time_unit=`` override); the averages below are unit-independent.
     inf_streams = [influent.at(ti) for ti in solution.t_native]

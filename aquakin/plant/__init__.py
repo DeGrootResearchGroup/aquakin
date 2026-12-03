@@ -106,6 +106,15 @@ from aquakin.plant.plant import (
 )
 from aquakin.plant.primary_clarifier import PrimaryClarifier
 from aquakin.plant.saved.common import ResultsError
+from aquakin.plant.performance import (
+    EvaluationSettings,
+    Limit,
+    LimitResult,
+    PlantEvaluation,
+    check_limit,
+    evaluate_plant,
+    plant_roles,
+)
 from aquakin.plant.saved.folder import SavedResults, load_results
 from aquakin.plant.schedule import PiecewiseConstantSchedule
 from aquakin.plant.sbr import SBRPhase, SBRUnit, StorageReport, storage_report
@@ -197,6 +206,7 @@ __all__ = [
     "Connection",
     "CostFactors",
     "DosingUnit",
+    "EvaluationSettings",
     "ExpressionController",
     "FerricDose",
     "FlowContext",
@@ -215,6 +225,8 @@ __all__ = [
     "InfluentSeries",
     "InterfaceSettling",
     "LayeredSettling",
+    "Limit",
+    "LimitResult",
     "MBBRUnit",
     "MBRUnit",
     "MassBalance",
@@ -229,6 +241,7 @@ __all__ = [
     "PiecewiseConstantSchedule",
     "Plant",
     "PlantCheck",
+    "PlantEvaluation",
     "PlantObservable",
     "PlantSolution",
     "PlantUnitIssue",
@@ -276,6 +289,7 @@ __all__ = [
     "carbon_mass",
     "channel_name",
     "characterize_influent",
+    "check_limit",
     "check_spec",
     "co2e_from_energy",
     "compile_time_expression",
@@ -291,6 +305,7 @@ __all__ = [
     "effluent_quality_index",
     "evaluate_bsm1",
     "evaluate_bsm2",
+    "evaluate_plant",
     "fractionate",
     "heating_energy",
     "load_results",
@@ -307,6 +322,7 @@ __all__ = [
     "plant_fisher_information",
     "plant_profile_likelihood",
     "plant_rank_sensor_sets",
+    "plant_roles",
     "ptc_forward",
     "pumping_energy",
     "pumping_energy_bsm2",
