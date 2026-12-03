@@ -25,8 +25,8 @@ study samples another study's fit (`fit:`, below). The design and the owner's de
 `project.py` (the project's `aquakin.yaml`) <
 `analysis.py` (what both targets share) < `reactor.py` (the reactor target) <
 `study.py` (schema, run, check, freeze) < `form.py`, `query.py`
-(`read_results`), `size.py` (`estimate_results`). A lower module never imports
-a higher one; `study.py` re-exports what tests and the worker take. The results
+(`read_results`), `size.py` (`estimate_results`) < `charts.py`
+(`study_charts`). A lower module never imports a higher one; `study.py` re-exports what tests and the worker take. The results
 folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/`.
 
 ## Files of a study (`<project>/studies/<name>/`)
@@ -82,8 +82,10 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   wrapped by `_on_plant`, which builds the plant), its required fields in `_REQUIRED`
   (`simulate`'s are `()`; `_check_kind` refuses one that saves nothing), its
   form entry in `form._KINDS`, its result reader in
-  `form._READERS`, and its view in `aquakin_ui/results.py` (`ANALYSIS_VIEWS`, or
-  the editor's own for `SIMULATE`). `tests/unit/test_study_kinds.py` and
+  `form._READERS`, its charts in `charts.CHARTED` (drawn here, shown by the
+  editor as SVG; `_none` for a kind of tables), and its view in
+  `aquakin_ui/results.py` (`ANALYSIS_VIEWS`, or the editor's own for
+  `SIMULATE`). `tests/unit/test_study_kinds.py` and
   `tests/ui/test_protocol.py` pin that each registry holds exactly `KINDS`. Never
   dispatch on a kind with an if / elif whose last branch assumes one: an unknown
   kind raises (`form._reader`, `results.analysis_view`).

@@ -43,6 +43,11 @@ def _xy_spec(line=None, dots=None, *, title, label, x_name, x_unit="", y_unit=""
 XY_CASES = [name for name, case in CASES.items() if case["call"] == "xy_chart"]
 
 
+def _xy(**kwargs):
+    """The SVG element of :func:`_xy_spec`'s chart."""
+    return ET.fromstring(to_svg(_xy_spec(**kwargs)))
+
+
 @pytest.mark.parametrize("name", XY_CASES)
 def test_svg_draws_what_the_editor_drew(name):
     """Every xy case is drawn byte for byte as the editor drew it."""
@@ -240,3 +245,151 @@ def test_draw_one_series_has_no_legend_and_a_unit_only_axis(plt):
     out = draw(ChartSpec([Series("a", [0, 1], [1, 2])], y=Axis("", "m³/d")), ax)
     assert out is ax and ax.get_legend() is None
     assert (ax.get_xlabel(), ax.get_ylabel(), ax.get_title()) == ("", "[m³/d]", "")
+
+
+# -- the editor's chart tests, moved with its drawing --------------------------
+# Drawn to hand-computed geometry: the chart is 420 x 200 with margins left 52,
+# right 12, top 26, bottom 22, so the plot area is 356 x 152: x runs from 52 to
+# 408 and y from 178 (the lowest tick) up to 26 (the highest).
+
+
+def _texts(svg, cls="ak-chart-axis"):
+    return [t.text for t in svg.iter("text") if t.get("class") == cls]
+
+
+def _points(svg):
+    (line,) = [p for p in svg.iter("polyline")]
+    return [tuple(map(float, p.split(","))) for p in line.get("points").split()]
+
+
+DIAGONAL = [(0.0, 0.0), (10.0, 10.0)]
+
+
+def test_a_line_is_drawn_to_its_ticks():
+    """``[0, 10]`` gets y ticks 0, 5, 10 (four steps of 2.5 round up to 5) and
+    x ticks every 2 (five steps of 2); the line runs corner to corner."""
+    svg = _xy(title="SNH", label="SNH of eff", x_name="t", line=DIAGONAL)
+    assert svg.get("viewBox") == "0 0 420 200" and svg.get("aria-label") == "SNH of eff"
+    assert _texts(svg, "ak-chart-title") == ["SNH"]
+    assert _texts(svg) == ["0", "5", "10", "0", "2", "4", "6", "8", "10"]
+    grid = [float(g.get("y1")) for g in svg.iter("line") if g.get("class") == "ak-chart-grid"]
+    assert grid == [178.0, 102.0, 26.0]
+    assert _points(svg) == [(52.0, 178.0), (408.0, 26.0)]
+
+
+def test_hovering_a_line_shows_each_sampled_point():
+    """One band per point, split halfway between neighbours, each with its
+    value in a tooltip."""
+    svg = _xy(title="T", label="L", x_name="t", x_unit="d", y_unit="g/m³", line=DIAGONAL)
+    bands = [g for g in svg.iter("g") if g.get("class") == "ak-chart-hit"]
+    assert [g.find("title").text for g in bands] == ["t = 0 d: 0 g/m³", "t = 10.00 d: 10.00 g/m³"]
+    rects = [(float(g.find("rect").get("x")), float(g.find("rect").get("width"))) for g in bands]
+    assert rects == [(52.0, 178.0), (230.0, 178.0)]
+    assert _texts(svg)[-1] == "time (d)"  # the axis title, from the unit
+
+
+def test_missing_values_are_left_out_of_the_line():
+    svg = _xy(title="T", label="L", x_name="t", line=[(0.0, 0.0), (5.0, None), (10.0, 10.0)])
+    assert _points(svg) == [(52.0, 178.0), (408.0, 26.0)]
+
+
+def test_a_reference_is_a_labelled_hairline_at_its_value():
+    svg = _xy(title="T", label="L", x_name="k", line=DIAGONAL, reference=(5.0, "threshold"))
+    (ref,) = [g for g in svg.iter("line") if g.get("class") == "ak-chart-ref"]
+    assert (float(ref.get("y1")), float(ref.get("y2"))) == (102.0, 102.0)
+    label = next(t for t in svg.iter("text") if t.text == "threshold")
+    assert float(label.get("y")) == 98.0
+
+
+def test_a_reference_outside_the_data_widens_the_axis():
+    svg = _xy(title="T", label="L", x_name="k", line=DIAGONAL, reference=(20.0, "limit"))
+    assert _texts(svg)[:5] == ["0", "5", "10", "15", "20"]
+    (ref,) = [g for g in svg.iter("line") if g.get("class") == "ak-chart-ref"]
+    assert float(ref.get("y1")) == 26.0
+
+
+def test_data_and_fit_together_get_a_legend_instead_of_the_axis_title():
+    svg = _xy(
+        title="T",
+        label="L",
+        x_name="t",
+        line=DIAGONAL,
+        dots=[(0.0, 1.0), (10.0, None)],
+        x_axis="time",
+    )
+    texts = _texts(svg)
+    assert "fit" in texts and "data" in texts and "time" not in texts
+    dots = [c for c in svg.iter("circle") if c.get("class") == "ak-chart-dot"]
+    assert len(dots) == 2  # the one data point, and the legend's
+    point = dots[1]
+    assert (float(point.get("cx")), float(point.get("cy"))) == (52.0, 162.8)
+    assert point.find("title").text == "data t = 0: 1.000"
+
+
+def test_a_data_point_tooltip_carries_its_units():
+    svg = _xy(title="T", label="L", x_name="t", x_unit="d", y_unit="g/m³", dots=DIAGONAL)
+    tips = [c.find("title").text for c in svg.iter("circle") if c.get("class") == "ak-chart-dot"]
+    assert tips == ["data t = 0 d: 0 g/m³", "data t = 10.00 d: 10.00 g/m³"]
+
+
+def test_markup_in_a_title_is_text():
+    svg = to_svg(_xy_spec(title="<b>&", label='"x"', x_name="t", line=DIAGONAL))
+    assert "&lt;b&gt;&amp;" in svg and 'aria-label="&quot;x&quot;"' in svg
+    assert ET.fromstring(svg).find("text").text == "<b>&"
+
+
+def test_a_chart_with_no_values_says_so():
+    svg = _xy(title="T", label="L", x_name="t", line=[(0.0, None)], dots=[])
+    assert _texts(svg) == ["no finite values"] and svg.find("polyline") is None
+
+
+# -- a calibration's charts (integrate/charts.py) -----------------
+
+
+def test_a_calibrate_view_charts_each_fitted_channel():
+    """A fit and its data: the fit as a line, the data as points with a legend;
+    a channel without data is the fit alone, with the axis title."""
+    from aquakin.integrate.charts import fit_chart
+
+    snh = _svg(fit_chart("eff", "SNH", ([0.0, 5.0, 10.0], [0.0, 5.0, 10.0]),
+                         ([0.0, 10.0], [1.0, 9.0])))
+    sno = _svg(fit_chart("eff", "SNO", ([0.0, 5.0, 10.0], [10.0, 5.0, 0.0])))
+    assert snh.get("aria-label") == "SNH of eff: data and fit"
+    assert _texts(snh, "ak-chart-title") == ["eff SNH"]
+    assert _points(snh) == [(52.0, 178.0), (230.0, 102.0), (408.0, 26.0)]
+    assert len([c for c in snh.iter("circle") if c.get("class") == "ak-chart-dot"]) == 3
+    assert {"fit", "data"} <= set(_texts(snh)) and "time" not in _texts(snh)  # the legend
+    tips = [c.find("title").text for c in snh.iter("circle") if c.find("title") is not None]
+    assert tips == ["data t = 0: 1.000", "data t = 10.00: 9.000"]
+    # No data for SNO: the fit alone, with the axis title instead of a legend.
+    assert [c for c in sno.iter("circle") if c.get("class") == "ak-chart-dot"] == []
+    assert _texts(sno)[-1] == "time"
+
+
+def test_a_profile_view_charts_the_rise_against_its_threshold():
+    from aquakin.integrate.charts import profile_chart
+
+    svg = _svg(profile_chart("m.a", [0.0, 1.0, 2.0], [10.0, 0.0, 20.0], 5.0))
+    # y ticks 0, 10, 20 (20/4 = 5 rounds up to 10); the threshold at 5 sits a
+    # quarter of the way up: 178 - 152/4 = 140.
+    (ref,) = [g for g in svg.iter("line") if g.get("class") == "ak-chart-ref"]
+    assert float(ref.get("y1")) == 140.0
+    assert _points(svg) == [(52.0, 102.0), (230.0, 178.0), (408.0, 26.0)]
+    assert "m.a" in _texts(svg)  # the x-axis title
+    assert _texts(svg, "ak-chart-title") == ["Profile of m.a"]
+    assert svg.get("aria-label") == "likelihood profile of m.a"
+    # a table without its rise draws no line, only the threshold
+    bare = _svg(profile_chart("m.a", [0.8, 1.0], [], 1.92))
+    assert _texts(bare) == ["no finite values"]
+
+
+def test_a_posterior_is_a_histogram_of_each_parameters_draws():
+    """The counts at the bins' centres."""
+    from aquakin.integrate.charts import histogram_chart
+
+    spec = histogram_chart("m.a", [1.9, 2.0, 2.1], [3, 7])
+    assert spec.series[0].x == pytest.approx((1.95, 2.05), abs=1e-12)
+    assert spec.series[0].y == (3.0, 7.0)
+    assert (spec.title, spec.x.label, spec.description) == (
+        "Posterior of m.a", "m.a", "histogram of the draws of m.a")
+    assert _texts(_svg(spec), "ak-chart-title") == ["Posterior of m.a"]

@@ -51,7 +51,39 @@ PAGE_CSS = """
 .ak-pointer { font-family: monospace; white-space: pre; overflow-x: auto; margin: 0; }
 .ak-unit-status { height: 2.6em; line-height: 1.3em; overflow: hidden; display: -webkit-box;
   -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.ak-chart-span { fill: rgba(var(--v-theme-on-surface), .06); }
 """
+
+#: The charts' series colours in order, ``(light, dark)``: the dataviz palette's
+#: categorical slots (the first two as the line and the points above). The
+#: worker's SVG marks a series in the ``i``-th with ``ak-chart-c<i>`` when that
+#: is not its mark's own (a line's is the first, points' the second).
+SERIES_COLOURS = (
+    ("#2a78d6", "#3987e5"),
+    ("#eb6834", "#d95926"),
+    ("#00b894", "#00a888"),
+    ("#f2a600", "#d28e05"),
+    ("#ee7fac", "#e24d8b"),
+    ("#008a17", "#0aac23"),
+    ("#6a4ce2", "#9887ef"),
+    ("#ec4647", "#eb6263"),
+)
+
+
+def _series_css() -> str:
+    """Each series colour on a line, on points and on a hover dot, in both themes."""
+    rules = []
+    for i, (light, dark) in enumerate(SERIES_COLOURS):
+        for theme, colour in (("", light), (".v-theme--dark ", dark)):
+            rules.append(
+                f"{theme}.ak-chart-line.ak-chart-c{i} {{ stroke: {colour}; }}\n"
+                f"{theme}.ak-chart-dot.ak-chart-c{i}, {theme}.ak-chart-hit circle.ak-chart-c{i} "
+                f"{{ fill: {colour}; }}\n"
+            )
+    return "".join(rules)
+
+
+PAGE_CSS += _series_css()
 
 
 def _build(self: Editor) -> None:

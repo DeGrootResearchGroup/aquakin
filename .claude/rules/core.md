@@ -42,10 +42,11 @@ Add no third: move the shared piece down instead.
   solutions' `species_chart`, `plant/charts.py`'s `stream_chart`) holds what the
   numbers mean; the renderers know nothing of wastewater, so the editor, the
   assistant and a notebook draw one chart the same way. Do not draw a chart
-  anywhere else (the editor's `aquakin_ui/results.py` drawing is the old copy,
-  removed when the worker draws: `.claude/notes/charts-design.md`).
+  anywhere else: the editor shows the SVG the worker's `study_charts` drew
+  (`.claude/notes/charts-design.md`).
 - **The SVG carries classes, never colours**, so the page's CSS themes it
-  (light and dark, the hover). A change to what `to_svg` writes is checked
+  (light and dark, the hover; `aquakin_ui/page.py` styles every class `to_svg`
+  writes, `ak-chart-c<i>` included). A change to what `to_svg` writes is checked
   against the files in `tests/fixtures/charts/`, the editor's own drawing
   before the move: change them only for a change meant to be seen.
 - **`draw` leaves colours to matplotlib's cycle and passes `**kwargs` to

@@ -30,6 +30,7 @@ from aquakin.study.form import (
     study_results,
     update_study,
 )
+from aquakin.study.charts import study_charts
 from aquakin.study.project import project_settings, set_csv_style
 from aquakin.study.query import read_results
 from aquakin.study.running import cancel_study
@@ -68,6 +69,7 @@ __all__ = [
     "run_study",
     "set_csv_style",
     "simulation_study",
+    "study_charts",
     "study_form",
     "study_results",
     "unfreeze_study",

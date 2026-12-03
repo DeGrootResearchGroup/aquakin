@@ -645,9 +645,9 @@ def test_unsaved_edits_are_saved_or_kept_before_open_and_run(tmp_path, in_proces
         assert ed.state.results_note == ""
         working = ed.worker
         ed.worker = _Failing()  # the series cannot be read: said, not drawn
-        ed.worker.fail = {"read_results"}
+        ed.worker.fail = {"study_charts"}
         ed.show_charts(["SNH"])
-        assert "could not read the series of tank: read_results failed" in ed.state.message
+        assert "could not read the series of tank: study_charts failed" in ed.state.message
         ed.worker.stop()
         ed.worker = working
         ed.state.spec_path = "  "
