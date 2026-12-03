@@ -198,6 +198,31 @@ def test_fmt(value, text):
     assert fmt(value) == text
 
 
+def test_summarize_says_each_series_reference_and_span():
+    from aquakin.core.charts import summarize
+
+    spec = ChartSpec(
+        [Series("TN", [0, 1, 2], [9, 14, 11], unit="g_N/m³"), Series("gap", [0, 1], [None, None])],
+        x=Axis("time", "d", "t"),
+        title="TN (g_N/m³)",
+        description="TN of effluent over time",
+        references=[Reference(12), Reference(14, "limit")],
+        spans=[Span(1, 2, "worst day"), Span(0, 0.5)],
+    )
+    assert summarize(spec).splitlines() == [
+        "TN (g_N/m³)",
+        "TN of effluent over time",
+        "time (d) from 0 to 2.000",
+        "TN: min 9.000 g_N/m³, max 14.00 g_N/m³, last 11.00 g_N/m³",
+        "gap: no finite values",
+        "reference 12.00: TN above it at 1 of 3 points",  # the gap has no points to count
+        "limit 14.00: TN above it at 0 of 3 points",  # a value at the limit is not above it
+        "worst day: 1.000 to 2.000",
+        "span: 0 to 0.5000",
+    ]
+    assert summarize(ChartSpec([Series("a", [], [])])) == "a: no finite values"
+
+
 matplotlib = pytest.importorskip("matplotlib")  # the optional `plot` extra
 matplotlib.use("Agg")
 
@@ -393,3 +418,24 @@ def test_a_posterior_is_a_histogram_of_each_parameters_draws():
     assert (spec.title, spec.x.label, spec.description) == (
         "Posterior of m.a", "m.a", "histogram of the draws of m.a")
     assert _texts(_svg(spec), "ak-chart-title") == ["Posterior of m.a"]
+
+
+def test_to_png_draws_the_spec_at_its_size_without_pyplot(plt):
+    """A PNG of ``width * dpi`` by ``height * dpi`` pixels (read from its
+    header), drawn as ``draw`` draws, and no pyplot figure left open."""
+    import struct
+    from io import BytesIO
+
+    from aquakin.core.charts import draw, to_png
+
+    spec = ChartSpec([Series("a", [0, 1, 2], [1, 3, 2])], x=Axis("time", "d"), title="A")
+    png = to_png(spec, width=5, height=3, dpi=80)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert struct.unpack(">II", png[16:24]) == (400, 240)
+    assert plt.get_fignums() == []
+    # the same picture as drawing the spec on axes of that size and saving them
+    fig = plt.figure(figsize=(5, 3), dpi=80, layout="constrained")
+    draw(spec, fig.subplots())
+    out = BytesIO()
+    fig.savefig(out, format="png")
+    assert out.getvalue() == png
