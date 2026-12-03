@@ -1,4 +1,5 @@
-"""The unit form's Apply button and choices that redraw it, and sending its rows again.
+"""The unit form: drawing it for the selected unit, its Apply button, the
+choices that redraw it, confirming or cancelling an Apply, and sending its rows again.
 
 Apply, and a choice that changes which rows the form has (an aeration mode, a
 model), are applied by Python, which sends the form's rows back. Until they

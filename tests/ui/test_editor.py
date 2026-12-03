@@ -181,7 +181,12 @@ def test_a_run_can_be_cancelled(tmp_path):
 def test_simulate_saves_sets_up_runs_and_shows_the_plant(tmp_path, in_process_runs):
     project = _study_project(tmp_path)
     server = get_server(name="aquakin-ui-simulate-test", client_type="vue3")
-    ed = Editor(server, worker=InProcessWorker(), path=project / "flowsheet.yaml")
+    ed = Editor(
+        server,
+        worker=InProcessWorker(),
+        path=project / "flowsheet.yaml",
+        start_run=in_process_runs.start,
+    )
     try:
         # A moved unit is an unsaved change: Simulate saves it first.
         ed.on_move([{"id": "tank", "position": {"x": 300.0, "y": 40.0}}])
@@ -267,7 +272,11 @@ def test_simulate_results_and_the_dialog_say_what_went_wrong(tmp_path, in_proces
     worker = _Failing()
     server = get_server(name="aquakin-ui-failing-test", client_type="vue3")
     ed = Editor(
-        server, worker=worker, path=project / "plant.yaml", settings=Settings(blocked / "ui.json")
+        server,
+        worker=worker,
+        path=project / "plant.yaml",
+        settings=Settings(blocked / "ui.json"),
+        start_run=in_process_runs.start,
     )
     try:
         worker.fail = {"simulation_study"}
@@ -354,7 +363,12 @@ def test_studies_follow_the_spec_that_is_open(tmp_path, in_process_runs):
     project = _study_project(tmp_path)
     (project / "second.yaml").write_text((project / "flowsheet.yaml").read_text())
     server = get_server(name="aquakin-ui-follow-test", client_type="vue3")
-    ed = Editor(server, worker=InProcessWorker(), path=project / "flowsheet.yaml")
+    ed = Editor(
+        server,
+        worker=InProcessWorker(),
+        path=project / "flowsheet.yaml",
+        start_run=in_process_runs.start,
+    )
 
     def settings(name):
         return yaml.safe_load((project / "studies" / name / "study.yaml").read_text())["study"]
@@ -590,7 +604,12 @@ def test_unsaved_edits_are_saved_or_kept_before_open_and_run(tmp_path, in_proces
     project = _study_project(tmp_path)
     (project / "other.yaml").write_text((project / "flowsheet.yaml").read_text())
     server = get_server(name="aquakin-ui-unsaved-test", client_type="vue3")
-    ed = Editor(server, worker=InProcessWorker(), path=project / "flowsheet.yaml")
+    ed = Editor(
+        server,
+        worker=InProcessWorker(),
+        path=project / "flowsheet.yaml",
+        start_run=in_process_runs.start,
+    )
     try:
         ed.state.spec_path = str(project / "other.yaml")
         ed.request_open()  # nothing unsaved: opens at once
@@ -675,7 +694,12 @@ def test_toolbar_actions_apply_the_forms_edits_and_aeration_suits_the_model(
 ):
     project = _study_project(tmp_path)
     server = get_server(name="aquakin-ui-pending-test", client_type="vue3")
-    ed = Editor(server, worker=InProcessWorker(), path=project / "flowsheet.yaml")
+    ed = Editor(
+        server,
+        worker=InProcessWorker(),
+        path=project / "flowsheet.yaml",
+        start_run=in_process_runs.start,
+    )
     try:
         ed.on_select({"nodes": ["tank"], "edges": []})
         ed.save_button(_rows_with(ed, "volume", "1300"))
@@ -978,7 +1002,12 @@ def test_a_run_that_will_write_a_lot_says_so_and_runs_all_the_same(tmp_path, in_
     monkeypatch.setattr(size, "WARN_BYTES", 0)  # every estimate is over
     server = get_server(name="aquakin-ui-size-test", client_type="vue3")
     worker = _Failing()
-    ed = Editor(server, worker=worker, path=project / "flowsheet.yaml")
+    ed = Editor(
+        server,
+        worker=worker,
+        path=project / "flowsheet.yaml",
+        start_run=in_process_runs.start,
+    )
     try:
         ed.refresh_studies()
         ed.run_study("short")

@@ -34,7 +34,7 @@ from aquakin_ui import (
 from aquakin_ui.catalog import Catalog
 from aquakin_ui.document import Flowsheet, edge_id
 from aquakin_ui.icons import CATEGORY_LABELS, COLOURS, ICONS, SVG, icon_name
-from aquakin_ui.jobs import StudyRun
+from aquakin_ui.jobs import Run, RunStarter, StudyRun
 from aquakin_ui.settings import Settings
 from aquakin_ui.worker import AquakinWorker
 
@@ -58,13 +58,24 @@ class Editor:
         The line to aquakin (default: a new ``aquakin serve`` process).
     path : str or pathlib.Path, optional
         A spec file to open; the editor starts empty otherwise.
+    start_run : RunStarter, optional
+        Starts each study run (default :class:`~aquakin_ui.jobs.StudyRun`, a
+        process of its own per run).
     """
 
-    def __init__(self, server, worker: AquakinWorker | None = None, path=None, settings=None):
+    def __init__(
+        self,
+        server,
+        worker: AquakinWorker | None = None,
+        path=None,
+        settings=None,
+        start_run: RunStarter = StudyRun,
+    ):
         self.server = server
         self.settings = settings if settings is not None else Settings()
         self.state = server.state
         self.worker = worker or AquakinWorker()
+        self.start_run = start_run
         self.catalog = Catalog(self.worker.request("catalog"), self.worker.request("models"))
         self.doc = Flowsheet(self.catalog)
         self._model_info: dict = {}
@@ -73,7 +84,7 @@ class Editor:
         self._plant_check: tuple[str | None, dict | None] = (None, None)
         self._check_task: asyncio.Task | None = None
         self._pending_rows = None
-        self._runs: dict[str, StudyRun] = {}
+        self._runs: dict[str, Run] = {}
         self._listed: list[dict] = []  # the worker's list_studies, as last asked
         self._loop: asyncio.AbstractEventLoop | None = None
         # The file opened, and its sha256 (None when it had gone by the time it was read).
