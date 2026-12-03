@@ -21,11 +21,12 @@ from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
 
+from aquakin.core.charts import Axis, draw
 from aquakin.core.hints import did_you_mean
 from aquakin.integrate._solution import (
     name_list,
-    plot_species,
     requested_units,
+    species_chart,
     species_columns,
     species_in_unit,
 )
@@ -302,16 +303,14 @@ class PlantSolution:
         unit = self.plant._unit_or_raise(unit_name)
         names = self.plant.list_species(unit_name) if species is None else name_list(species)
         series = {sp: self.C_named(unit_name, sp) for sp in names}
-        clock = self.time_unit
-        return plot_species(
+        spec = species_chart(
             self.t,
             series,
-            xlabel=f"time [{clock}]" if clock else "time",
+            x_axis=Axis("time", self.time_unit or "", "t"),
             units_of=unit.model.units_of,
             ylabel=f"{unit_name} concentration",
-            ax=ax,
-            **kwargs,
         )
+        return draw(spec, ax, **kwargs)
 
     def to_dataframe(self, unit: str, *, units_in_columns: bool = False, units=None):
         """Return one unit's state trajectory as a pandas ``DataFrame``.

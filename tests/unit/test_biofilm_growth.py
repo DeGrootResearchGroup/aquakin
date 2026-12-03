@@ -21,8 +21,10 @@ from aquakin.integrate.biofilm_growth import (
     DETACHMENT_POWERS,
     advection_transport,
     advection_velocity,
+    balanced_detachment_velocity,
     detachment_velocity,
     layer_thickness,
+    matrix_diffusion,
     surface_detachment,
     thickness_derivative,
 )
@@ -210,6 +212,16 @@ def test_balanced_detachment_holds_the_thickness_exactly():
     assert float(thickness_derivative(faces, u_det)) == 0.0
 
 
+def test_balanced_detachment_velocity_is_the_surface_face_velocity():
+    """The balanced law returns the velocity at the surface face (entry 0),
+    unclipped, so an inward surface velocity gives an inward detachment and the
+    thickness still does not move."""
+    for faces in (jnp.array([3.0e-5, 2.0e-5, 0.0]), jnp.array([-4.0e-6, -1.0e-6, 0.0])):
+        u_det = balanced_detachment_velocity(faces)
+        assert float(u_det) == float(faces[0])
+        assert float(thickness_derivative(faces, u_det)) == 0.0
+
+
 def test_balanced_detachment_still_sheds_biomass_at_the_surface():
     """Pinning the thickness must not pin the film: growth still leaves.
 
@@ -246,3 +258,91 @@ def test_every_accepted_law_is_listed():
     """``DETACHMENT_LAWS`` is what the unit validates against, so it must cover
     the rate-driven powers and the balanced case."""
     assert set(DETACHMENT_LAWS) == set(DETACHMENT_POWERS) | {BALANCED_DETACHMENT}
+
+
+# --- mixing within the matrix -------------------------------------------------
+
+
+def test_matrix_diffusion_matches_the_discrete_laplacian_eigenvalue():
+    """A cosine mode is an exact eigenvector of the sealed-end operator.
+
+    With both boundary faces carrying no flux, ``cos(k*pi*z/L)`` sampled at the
+    cell centres satisfies the operator exactly, with eigenvalue
+    ``-4 D sin^2(k*pi/(2n)) / dz**2`` -- the discrete counterpart of
+    ``-D (k*pi/L)**2``. That is a closed form for every layer including the two
+    at the ends, so it pins the boundary treatment as well as the interior.
+    """
+    thickness, diffusivity = 4.0e-4, 2.5e-9
+    dz = layer_thickness(thickness, N)
+    centres = (np.arange(N) + 0.5) / N  # fractional depth of each layer
+    for mode in (1, 2, 3):
+        profile = np.cos(mode * np.pi * centres)
+        d_layers = matrix_diffusion(
+            jnp.asarray(profile)[:, None], diffusivity, dz, jnp.asarray([True])
+        )
+        eigenvalue = -4.0 * diffusivity * np.sin(mode * np.pi / (2 * N)) ** 2 / float(dz) ** 2
+        np.testing.assert_allclose(np.asarray(d_layers)[:, 0], eigenvalue * profile, rtol=1e-11)
+
+
+def test_matrix_diffusion_moves_no_mass_out_of_the_film():
+    """Both faces are sealed, so the depth-integrated inventory cannot change."""
+    dz = layer_thickness(4.0e-4, N)
+    rng = np.random.default_rng(3)
+    layers = jnp.asarray(rng.uniform(100.0, 5000.0, size=(N, 2)))
+    d_layers = np.asarray(matrix_diffusion(layers, 3.0e-9, dz, jnp.asarray([True, True])))
+    assert np.max(np.abs(d_layers)) > 0.0  # the term is actually doing something
+    # The sum telescopes to the two sealed faces, so all that is left is the
+    # round-off of adding the layer rates up: a few ulp of their own magnitude.
+    scale = np.sum(np.abs(d_layers), axis=0) * float(dz)
+    np.testing.assert_allclose(d_layers.sum(axis=0) * float(dz), 0.0, atol=1e-15 * scale.max())
+
+
+def test_matrix_diffusion_leaves_an_incompressible_film_incompressible():
+    """One diffusivity for every carried species moves composition, not mass.
+
+    The species sum to the density at every depth, so their gradients cancel at
+    every face: the mixing may rearrange who is where, but the total each layer
+    holds must not move, or the film would stop being incompressible and the
+    displacement velocity would no longer follow from its production.
+    """
+    dz = layer_thickness(4.0e-4, N)
+    heterotrophs = np.linspace(0.9, 0.1, N) * RHO
+    stratified = jnp.asarray(np.column_stack([heterotrophs, RHO - heterotrophs]))
+    d_layers = matrix_diffusion(stratified, 5.0e-9, dz, jnp.asarray([True, True]))
+    assert np.max(np.abs(np.asarray(d_layers))) > 0.0  # the two species do move
+    np.testing.assert_allclose(np.asarray(jnp.sum(d_layers, axis=1)), 0.0, atol=1e-9)
+
+
+def test_matrix_diffusion_flattens_a_step_toward_the_mean():
+    """Mixing must run down the gradient, which is the point of the term.
+
+    A step profile has to lose from the rich side and gain on the poor side,
+    and nowhere overshoot: the sign of the rate is the sign of the distance to
+    the film's mean.
+    """
+    dz = layer_thickness(4.0e-4, N)
+    step = np.where(np.arange(N) < N // 2, 4000.0, 1000.0)
+    d_layers = np.asarray(
+        matrix_diffusion(jnp.asarray(step)[:, None], 4.0e-9, dz, jnp.asarray([True]))
+    )[:, 0]
+    assert np.all(np.sign(d_layers) * np.sign(step.mean() - step) >= 0)
+    assert d_layers[N // 2 - 1] < 0 < d_layers[N // 2]  # the step itself is being eroded
+
+
+def test_matrix_diffusion_carries_only_the_masked_species():
+    """Solubles diffuse against the bulk already; moving them here double-counts."""
+    dz = layer_thickness(4.0e-4, N)
+    rng = np.random.default_rng(5)
+    layers = jnp.asarray(rng.uniform(10.0, 100.0, size=(N, 2)))
+    d_layers = np.asarray(matrix_diffusion(layers, 1.0e-9, dz, jnp.asarray([True, False])))
+    assert np.max(np.abs(d_layers[:, 0])) > 0.0
+    np.testing.assert_allclose(d_layers[:, 1], 0.0, atol=0.0)
+
+
+def test_zero_matrix_diffusivity_changes_nothing():
+    """The default must be exactly inert, not merely small."""
+    dz = layer_thickness(4.0e-4, N)
+    rng = np.random.default_rng(7)
+    layers = jnp.asarray(rng.uniform(10.0, 100.0, size=(N, 2)))
+    d_layers = matrix_diffusion(layers, 0.0, dz, jnp.asarray([True, True]))
+    np.testing.assert_allclose(np.asarray(d_layers), 0.0, atol=0.0)

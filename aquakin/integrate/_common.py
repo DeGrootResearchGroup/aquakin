@@ -16,6 +16,7 @@ modules import only from ``aquakin.core``, JAX and Diffrax, never from the rest
 of ``aquakin.integrate``.
 """
 
+from aquakin.core.charts.mpl import require_matplotlib
 from aquakin.core.tolerance import default_atol
 from aquakin.integrate._cache import (
     _SOLVER_CACHE,
@@ -41,7 +42,6 @@ from aquakin.integrate._solution import (
     PlottableSolutionMixin,
     _HasNamedSpecies,
     build_dataframe,
-    require_matplotlib,
     require_pandas,
 )
 from aquakin.integrate._solver import (

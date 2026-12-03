@@ -156,15 +156,17 @@ optional hooks); these are the invariants around it.
   found by their Protocols, the digester's feed by its one inlet connection.
   `evaluate_plant` leaves out what a plant does not declare and says so in
   `PlantEvaluation.notes`; it never guesses a port.
-- **`evaluate_bsm1` / `evaluate_bsm2` are wrappers of `evaluate_plant`** (roles
-  passed in `EvaluationSettings.roles`): a figure both report is computed once,
-  in `performance.py`. Only the benchmark's own parts stay in `bsm/evaluation.py`
-  (the effluent averages on `tank1`'s composition, the bypass BOD factor).
+- **`evaluate_bsm1` / `evaluate_bsm2` wrap `evaluate_plant`** (`EvaluationSettings.roles`): compute a
+  shared figure once, in `performance.py`; only the effluent averages and bypass BOD stay in `bsm/`.
 - **Builders register engineering names for their streams**
   (`plant.register_stream`), and `effluent` must follow the builder's
   option-dependent `effluent_endpoint`. A derived output that is not a material
   port (the digester biogas, `plant.digester_gas`) gets its own accessor rather
   than a fake port.
+- **Chart streams through `plant/charts.py`**: a solution (`solution_table`, via
+  `performance.channel_series`) and saved results (`saved_table`) become one table,
+  and `stream_chart` builds the `ChartSpec` from it, so both paths give one chart.
+  Do not read channels for a chart another way (`core.md`, Charts).
 
 ### Shipped units
 
