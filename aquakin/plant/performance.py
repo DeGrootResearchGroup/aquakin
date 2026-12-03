@@ -52,7 +52,7 @@ from aquakin.plant.metrics import (
 )
 from aquakin.plant.saved.index import plant_units
 from aquakin.plant.saved.writer import measured_columns
-from aquakin.plant.units import FixedVolumeUnit, unit_as
+from aquakin.plant.sized import unit_volume
 
 if TYPE_CHECKING:
     from aquakin.plant.plant import Plant
@@ -512,8 +512,8 @@ def _energy(run: _Run, do_saturation: float) -> dict:
     missing = [r for r in ("internal_recycle", "ras", "wastage") if r not in run.ev.roles]
     if missing:
         notes.append(f"pumping energy: no stream named {missing}; counted as no flow")
-    volumes = jnp.asarray([unit_as(plant.units, n, FixedVolumeUnit).volume for n in reactors])
-    me = mixing_energy(t, kla, volumes, _digester_volume(plant))
+    volumes = jnp.asarray([unit_volume(plant, n, run.params) for n in reactors])
+    me = mixing_energy(t, kla, volumes, _digester_volume(plant, run.params))
     total = ae + pe + me
     influent = _influent_flow(run)
     return {
@@ -526,10 +526,11 @@ def _energy(run: _Run, do_saturation: float) -> dict:
     }
 
 
-def _digester_volume(plant) -> float:
-    """The anaerobic digester's volume, which is always mixed (0 without one)."""
+def _digester_volume(plant, params) -> float:
+    """The anaerobic digester's volume at ``params``, which is always mixed (0
+    without one)."""
     try:
-        return float(plant.units[_digester_unit_name(plant)].volume)
+        return float(unit_volume(plant, _digester_unit_name(plant), params))
     except NoDigesterError:
         return 0.0
 

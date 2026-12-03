@@ -195,7 +195,10 @@ or extend `_setpoint_values`). Read one with `self._setting(name, params, t)` in
 case in `tests/integration/test_operating_parameters.py`. One written as an expression of time is not a
 parameter and disables the cached recycle maps (`plant-solve.md`). A kinetic unit's static `T` is one: read
 static conditions with `_static_conditions(params)`, never `_condition_arrays`. An influent carrying a
-temperature has `"<influent>.T_offset"`; `Plant._parameter_owners` lists every block's owner.
+temperature has `"<influent>.T_offset"`; `Plant._parameter_owners` lists every block's owner. **Sizes are
+opt-in** (`plant/sized.py`: `SizedUnit`, its `size_settings`, a `size_parameters: bool = False` field): read one
+with `self._size(name, params)` (the built value when off, bit-identical) and outside the unit with
+`unit_volume(plant, name, params)`, never `unit.volume`, which ignores the parameter.
 
 **Units in the help.** A setting's numpydoc entry names its unit in parentheses, per day on the
 plant's clock (`Fixed dose flow (m³/d).`), shown in the editor; one entry per setting.

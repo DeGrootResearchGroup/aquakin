@@ -335,7 +335,7 @@ class LiquidVolumeUnit(Protocol):
     mass balance weights ``C`` by this volume to get the unit's component
     inventory, and the plant reads the concentration head by species."""
 
-    def liquid_volume(self, state: jnp.ndarray) -> jnp.ndarray: ...
+    def liquid_volume(self, state: jnp.ndarray, params=None) -> jnp.ndarray: ...
 
 
 @runtime_checkable
@@ -349,9 +349,13 @@ class FixedVolumeUnit(Protocol):
     promises only the setting: :meth:`Plant.activated_sludge_reactors` requires
     it of a reactor by default (sizing and warm starts read it), and the
     heat-balance temperature model gives each unit with a positive one a
-    temperature state."""
+    temperature state. A reader that has the plant's parameters takes the
+    volume from :meth:`volume_at`, since it is a parameter when the unit sizes
+    itself (:class:`~aquakin.plant.sized.SizedUnit`)."""
 
     volume: float
+
+    def volume_at(self, params_unit) -> float | jnp.ndarray: ...
 
 
 @runtime_checkable
@@ -611,9 +615,10 @@ class AssumedUnits(Protocol):
 class SettledSolidsUnit(Protocol):
     """A settler that reports the settleable-solids mass its state holds (the
     Takacs clarifier's sludge blanket), so the solids-retention time counts the
-    clarifier inventory with the reactors'. ``solids_mass(state)`` is in g."""
+    clarifier inventory with the reactors'. ``solids_mass(state, params)`` is in
+    g, at the unit's parameter vector (its own sizes when ``None``)."""
 
-    def solids_mass(self, state: jnp.ndarray) -> jnp.ndarray: ...
+    def solids_mass(self, state: jnp.ndarray, params=None) -> jnp.ndarray: ...
 
 
 @runtime_checkable

@@ -34,6 +34,7 @@ from abc import ABC, abstractmethod
 
 import jax.numpy as jnp
 
+from aquakin.plant.sized import unit_volume
 from aquakin.plant.units import FixedVolumeUnit
 
 # Reserved control-signal key under which the plant threads a unit's operating
@@ -88,7 +89,7 @@ class TemperatureModel(ABC):
         """Initial temperatures (K) for the tracked units, shape ``(state_size,)``."""
 
     @abstractmethod
-    def state_rhs(self, plant, temp_state, inlet_by_unit: dict) -> jnp.ndarray:
+    def state_rhs(self, plant, temp_state, inlet_by_unit: dict, params=None) -> jnp.ndarray:
         """``dT/dt`` for the temperature block, shape ``(state_size,)``.
 
         Parameters
@@ -100,6 +101,9 @@ class TemperatureModel(ABC):
             flow-weighted inlet temperature of each tracked unit. ``T_in`` is
             ``None`` for a temperature-agnostic inlet (the model then holds that
             state fixed).
+        params : jnp.ndarray, optional
+            The plant's parameter vector, from which a unit whose volume is a
+            parameter is read (the built volumes when ``None``).
         """
 
 
@@ -117,7 +121,7 @@ class AlgebraicTemperature(TemperatureModel):
     def initial_state(self, plant) -> jnp.ndarray:
         return jnp.zeros((0,))
 
-    def state_rhs(self, plant, temp_state, inlet_by_unit: dict) -> jnp.ndarray:
+    def state_rhs(self, plant, temp_state, inlet_by_unit: dict, params=None) -> jnp.ndarray:
         return jnp.zeros((0,))
 
 
@@ -149,14 +153,13 @@ class HeatBalanceTemperature(TemperatureModel):
             return jnp.zeros((0,))
         return jnp.stack([_unit_reference_T(plant.units[n]) for n in names])
 
-    def state_rhs(self, plant, temp_state, inlet_by_unit: dict) -> jnp.ndarray:
-        # The tracked-unit list and their volumes are fixed for the plant's
-        # lifetime, so read the values the plant precomputed at layout time
-        # rather than rebuilding tracked_units / re-reading float(volume) here.
+    def state_rhs(self, plant, temp_state, inlet_by_unit: dict, params=None) -> jnp.ndarray:
+        # The tracked-unit list is fixed for the plant's lifetime, so read the
+        # one the plant built at layout time rather than rebuilding it here.
         names = plant._temperature_units
         if not names:
             return jnp.zeros((0,))
-        volumes = plant._temperature_volumes
+        volumes = [unit_volume(plant, name, params) for name in names]
         deriv = []
         for i, name in enumerate(names):
             Q_in, T_in = inlet_by_unit.get(name, (None, None))

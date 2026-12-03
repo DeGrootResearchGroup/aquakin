@@ -68,6 +68,8 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     ),
     # Sludge metrics read the reactors' model parameters for the BOD load.
     "plant/design.py": frozenset({"_coerce_params", "_params_for_unit"}),
+    # A unit's volume, read from the plant's parameter vector when it is one.
+    "plant/sized.py": frozenset({"_coerce_params", "_params_for_unit"}),
     # The influent stream reads an influent's temperature-offset slot.
     "plant/flow_setpoint.py": frozenset({"_parameter_layout"}),
     # The dose-flow series reads a fixed dose's flow parameter from the unit's slice.
@@ -142,6 +144,6 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     ),
     # A plant built from a spec shares its compiled solves under its fingerprint.
     "plant/spec.py": frozenset({"_influents_added", "_insertion_order", "_solve_cache"}),
-    "plant/temperature.py": frozenset({"_temperature_units", "_temperature_volumes"}),
+    "plant/temperature.py": frozenset({"_temperature_units"}),
     "study/study.py": frozenset({"_parse_endpoint"}),
 }

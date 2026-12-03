@@ -802,7 +802,7 @@ class BiofilmReactor(GradientCheckMixin):
             )
         )
 
-    def _make_rhs(self, condition_arrays, params, dz=None):
+    def _make_rhs(self, condition_arrays, params, dz=None, area_per_volume=None):
         """Build the depth-resolved diffusion--reaction RHS ``f(t, y, args)``.
 
         Shared by the time-stepping solve and :meth:`steady_state`. Reads only
@@ -816,13 +816,17 @@ class BiofilmReactor(GradientCheckMixin):
         current value -- it may be a tracer, since the RHS is rebuilt per
         evaluation there -- so the diffusion operator follows the moving
         boundary. See :mod:`aquakin.integrate.biofilm_growth`.
+
+        ``area_per_volume`` overrides the biofilm area per bulk volume likewise:
+        a caller whose carrier geometry is a (possibly traced) parameter passes
+        its current value.
         """
         model = self.model
         fixed_mask = self.fixed_mask
         biofilm_mask = self._biofilm_mask
         D, kL = self._D, self._kL
         dz = self._dz if dz is None else dz
-        area_per_volume = self.area_per_volume
+        area_per_volume = self.area_per_volume if area_per_volume is None else area_per_volume
         n_species = model.n_species
         inv_rho, packing = self._inv_rho, self.packing_fraction
         has_cap, has_att = self._has_cap, self._has_att

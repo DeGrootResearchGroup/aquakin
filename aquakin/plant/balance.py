@@ -53,6 +53,7 @@ from aquakin.plant.dosing import dose_flow_series
 from aquakin.plant.units import (
     ApproximateInventoryUnit,
     ComponentInventoryUnit,
+    FixedVolumeUnit,
     GasExportUnit,
     LiquidVolumeUnit,
     ReagentDosingUnit,
@@ -165,7 +166,7 @@ def _unit_inventory(plant, unit_name, state_vec, content_by_model, params):
       weighting its three gas-headspace states by ``V_gas``) returns its own
       inventory;
     - a unit holding a single well-mixed liquid volume declares that volume via
-      ``liquid_volume(state)`` (StorageTank / MBR / SBR / the primary clarifier,
+      ``liquid_volume(state, params)`` (StorageTank / MBR / SBR / the primary clarifier,
       whose states are ``[C..., one-or-more scalars]``), so the inventory is
       ``V·Σ C·content`` over the concentration head block;
     - a plain concentration-vector unit at its fixed ``volume`` (CSTR) holds
@@ -182,22 +183,21 @@ def _unit_inventory(plant, unit_name, state_vec, content_by_model, params):
         return {}
     content = content_by_model[net.name]  # {component: (n_species,) array}
 
+    params_unit = plant._params_for_unit(unit_name, params)
     if isinstance(unit, ComponentInventoryUnit):
-        return unit.component_inventory(
-            state_vec, content, plant._params_for_unit(unit_name, params)
-        )
+        return unit.component_inventory(state_vec, content, params_unit)
 
     sv = np.asarray(state_vec)
     if isinstance(unit, LiquidVolumeUnit):
-        V = float(unit.liquid_volume(state_vec))
+        V = float(unit.liquid_volume(state_vec, params_unit))
         C = sv[: net.n_species]
         return {comp: V * float(np.dot(C, vec)) for comp, vec in content.items()}
 
     if sv.size != net.n_species:
         return {}  # non-concentration state; skip
-    volume = float(getattr(unit, "volume", 0.0))
-    if volume <= 0.0:
+    if not isinstance(unit, FixedVolumeUnit):
         return {}
+    volume = float(unit.volume_at(params_unit))
     return {comp: volume * float(np.dot(sv, vec)) for comp, vec in content.items()}
 
 

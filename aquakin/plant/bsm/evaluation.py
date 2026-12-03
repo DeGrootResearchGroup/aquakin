@@ -67,6 +67,7 @@ from aquakin.plant.metrics import (
     pumping_energy_bsm2,
     time_average,
 )
+from aquakin.plant.sized import unit_volume
 from aquakin.plant.units import BiogasHeadspaceUnit, ReagentDosingUnit
 
 # Default BSM1 port names (as wired by build_bsm1).
@@ -370,7 +371,7 @@ def _aeration_energy(plant, solution, params, t, reactors, aeration_system, do_s
     correction.
     """
     kla_hist = _kla_history(plant, solution, params, reactors)
-    volumes = jnp.asarray([float(plant.units[n].volume) for n in reactors])
+    volumes = jnp.asarray([float(unit_volume(plant, n, params)) for n in reactors])
     if aeration_system is not None:
         AE = blower_energy(t, kla_hist, volumes, aeration_system)
         air_flow = blower_airflow_total(t, kla_hist, volumes, aeration_system)
@@ -702,11 +703,11 @@ def evaluate_bsm2(
     # reactors: anoxic tanks add no aeration (kLa=0) but do need mixing. The
     # mixing threshold reads the clean-water kLa: the air flow mixes the tank.
     reactors = _as_reactors(plant)
-    volumes = jnp.asarray([float(plant.units[n].volume) for n in reactors])
+    volumes = jnp.asarray([float(unit_volume(plant, n, params)) for n in reactors])
     AE, air_flow, kla_hist = _aeration_energy(
         plant, solution, params, t, reactors, aeration_system, do_saturation
     )
-    V_digester = float(plant.units["digester"].volume)
+    V_digester = float(unit_volume(plant, "digester", params))
     ME = mixing_energy(t, kla_hist, volumes, V_digester)
     aerated = [reactors[i] for i in range(len(reactors)) if float(jnp.max(kla_hist[:, i])) > 0.0]
 
@@ -949,7 +950,7 @@ def evaluate_bsm1(
 
     # ----- Aeration energy (actual kLa over the run; see _aeration_energy). -----
     reactors = _as_reactors(plant)
-    volumes = jnp.asarray([float(plant.units[n].volume) for n in reactors])
+    volumes = jnp.asarray([float(unit_volume(plant, n, params)) for n in reactors])
     AE, air_flow, kla_hist = _aeration_energy(
         plant, solution, params, t, reactors, aeration_system, do_saturation
     )
@@ -1085,7 +1086,7 @@ def _solved_n2o_emission(plant, solution, params, tanks, n2o_species) -> float:
     for n in tanks:
         unit = plant.units[n]
         stripped = transfers[n][1][:, unit.model.species_index[n2o_species]]
-        flux = flux - stripped * float(unit.volume)
+        flux = flux - stripped * float(unit_volume(plant, n, params))
     return float(time_average(flux * 1e-3, solution.t))
 
 
@@ -1099,7 +1100,7 @@ def _estimated_n2o_emission(plant, solution, params, tanks, n2o_species, kla_rat
     if not tanks:
         return 0.0
     kla_hist = _kla_history(plant, solution, params, tanks, process_water=True)
-    volumes = jnp.asarray([float(plant.units[n].volume) for n in tanks])
+    volumes = jnp.asarray([float(unit_volume(plant, n, params)) for n in tanks])
     s_n2o = jnp.stack([solution.C_named(n, n2o_species) for n in tanks], axis=1)
     sats = []
     for n in tanks:
