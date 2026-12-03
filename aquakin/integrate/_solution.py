@@ -8,6 +8,8 @@ here.
 
 from __future__ import annotations
 
+from typing import Any, Protocol
+
 import jax.numpy as jnp
 import numpy as np
 
@@ -262,6 +264,11 @@ class _HasNamedSpecies:
 
     C: jnp.ndarray  # set by the dataclass subclass
     model: CompiledModel  # set by the dataclass subclass
+    # The sample times of a time-indexed solution; a space-indexed one (PFR)
+    # overrides ``_table_index`` instead.
+    t: jnp.ndarray
+    # The unit a solve called with ``time_unit=`` reports its times in.
+    _requested_time_unit: str | None = None
 
     def C_named(self, species: str, *, units: str | None = None) -> jnp.ndarray:
         """Return the trajectory of a single species by name.
@@ -366,7 +373,7 @@ class _HasNamedSpecies:
         surfaced here so a plot or table can label the time axis unambiguously.
         When the solve was called with an explicit ``time_unit=`` the result times
         are reported in *that* unit, and this returns it."""
-        override = getattr(self, "_requested_time_unit", None)
+        override = self._requested_time_unit
         return override if override is not None else self.model.time_unit
 
     def _table_index(self) -> tuple[str, jnp.ndarray]:
@@ -381,6 +388,29 @@ class _HasNamedSpecies:
         return f"time [{unit}]" if unit else "time"
 
 
+class _NamedSpeciesSolution(Protocol):
+    """What the presentation mixins read from the solution they are composed
+    onto: the :class:`_HasNamedSpecies` members a solution dataclass provides."""
+
+    C: jnp.ndarray
+    model: CompiledModel
+
+    def C_named(self, species: str, *, units: str | None = None) -> jnp.ndarray: ...
+
+    def units_named(self, species: str) -> str: ...
+
+    def _table_index(self) -> tuple[str, jnp.ndarray]: ...
+
+    def _independent_axis_label(self) -> str: ...
+
+
+class _ExportableSolution(_NamedSpeciesSolution, Protocol):
+    """A solution composed with :class:`ExportableSolutionMixin`, as ``to_csv``
+    reads it."""
+
+    def to_dataframe(self, *, units_in_columns: bool = False, units=None) -> Any: ...
+
+
 class PlottableSolutionMixin:
     """Mixin: matplotlib rendering of a solution's species trajectories.
 
@@ -391,7 +421,7 @@ class PlottableSolutionMixin:
     reactor depends on, and so the optional matplotlib dependency stays isolated.
     """
 
-    def plot(self, species=None, *, ax=None, **kwargs):
+    def plot(self: _NamedSpeciesSolution, species=None, *, ax=None, **kwargs):
         """Plot one or more species against the independent axis (time, or axial
         position for a PFR).
 
@@ -445,7 +475,7 @@ class ExportableSolutionMixin:
     does not touch the core ``C_named`` accessor.
     """
 
-    def to_dataframe(self, *, units_in_columns: bool = False, units=None):
+    def to_dataframe(self: _NamedSpeciesSolution, *, units_in_columns: bool = False, units=None):
         """Return the solution as a pandas ``DataFrame``.
 
         One row per recorded point, one column per species (in model
@@ -487,7 +517,14 @@ class ExportableSolutionMixin:
             units_in_columns=units_in_columns,
         )
 
-    def to_csv(self, path_or_buf=None, *, units_in_columns: bool = True, units=None, **kwargs):
+    def to_csv(
+        self: _ExportableSolution,
+        path_or_buf=None,
+        *,
+        units_in_columns: bool = True,
+        units=None,
+        **kwargs,
+    ):
         """Write the solution to CSV (delegates to :meth:`to_dataframe`).
 
         Parameters

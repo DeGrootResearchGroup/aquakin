@@ -34,7 +34,6 @@ RECORDED = {
     "aquakin/core/stoich_resolve.py": 1,
     "aquakin/integrate/_cache.py": 3,
     "aquakin/integrate/_config.py": 1,
-    "aquakin/integrate/_solution.py": 1,
     "aquakin/integrate/calibrate.py": 1,
     "aquakin/integrate/calibration/problem.py": 4,
     "aquakin/integrate/calibration/saved.py": 1,

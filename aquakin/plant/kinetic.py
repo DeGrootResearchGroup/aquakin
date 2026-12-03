@@ -12,7 +12,7 @@ implementation of each, so the units cannot drift apart.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 import jax.numpy as jnp
 import numpy as np
@@ -23,7 +23,16 @@ from aquakin.plant.temperature import OPERATING_T_SIGNAL
 from aquakin.plant.units import ModelTimeScaling
 
 if TYPE_CHECKING:
+    from aquakin.core.model import CompiledModel
     from aquakin.plant.streams import Stream
+
+
+class _FixedVolumeUnit(Protocol):
+    """A kinetic unit of fixed volume, as the default ``reaction_volumes``
+    reads it; a unit whose volume is a state (the SBR) overrides that method."""
+
+    model: CompiledModel
+    volume: float
 
 
 class KineticUnit(ModelTimeScaling, FlowParameterized):
@@ -175,7 +184,7 @@ class KineticUnit(ModelTimeScaling, FlowParameterized):
         C = state[: self.model.n_species]
         return self._reaction(C, params, self._reaction_conditions(inputs, signals, params))
 
-    def reaction_volumes(self, state: jnp.ndarray, params: jnp.ndarray):
+    def reaction_volumes(self: _FixedVolumeUnit, state: jnp.ndarray, params: jnp.ndarray):
         """The volume each species' reaction term acts in: the unit's fixed
         ``volume`` for every species.
 
