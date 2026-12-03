@@ -14,6 +14,7 @@ from aquakin.integrate.calibration.saved import read_calibration, save_calibrati
 
 if TYPE_CHECKING:
     from aquakin.integrate._common import Reactor
+    from aquakin.integrate.calibration.problem import _CalibrationProblem, _ForwardModel
 
 
 # --- Result dataclasses ------------------------------------------------
@@ -24,8 +25,8 @@ class _FitRecord(NamedTuple):
     sampler: the resolved problem, the forward model it was fitted through, and
     the MAP in the unconstrained coordinates (rates, then fitted pools)."""
 
-    problem: object
-    forward_model: object
+    problem: _CalibrationProblem
+    forward_model: _ForwardModel
     theta_map: np.ndarray
 
 
@@ -493,7 +494,7 @@ class CalibrationResult:
             median=median,
             lo=lo,
             hi=hi,
-            percentiles=tuple(percentiles),
+            percentiles=(percentiles[0], percentiles[1]),
             n_valid=len(curves),
             species=list(observed_species) if observed_species is not None else None,
         )

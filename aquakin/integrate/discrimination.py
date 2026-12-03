@@ -146,7 +146,7 @@ def _rival(model, label: str, criterion: str) -> _Rival:
         observes = ("observation_fn", problem.observation_fn)
     else:
         idx = np.asarray(problem.obs_species_indices)
-        observes = ("species", tuple(problem.model.species[int(i)] for i in idx))
+        observes = ("species", tuple(reactor.model.species[int(i)] for i in idx))
     return _Rival(reactor, fit, observes, _fit_noise(fit, problem))
 
 

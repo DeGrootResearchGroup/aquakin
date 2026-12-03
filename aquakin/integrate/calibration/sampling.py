@@ -150,17 +150,14 @@ def _log_density(problem: _CalibrationProblem, fm, prior_space: str):
     """
     objective = _objective_fn(problem, fm)
     data = problem.data
-    if prior_space == "transformed":
 
-        def log_p(theta):
-            return -objective(theta, *data)
+    def log_p_transformed(theta):
+        return -objective(theta, *data)
 
-    else:
+    def log_p_physical(theta):
+        return -objective(theta, *data) + _log_jacobian(problem, theta[: problem.n_rate])
 
-        def log_p(theta):
-            return -objective(theta, *data) + _log_jacobian(problem, theta[: problem.n_rate])
-
-    return log_p
+    return log_p_transformed if prior_space == "transformed" else log_p_physical
 
 
 class _BatchDensity:

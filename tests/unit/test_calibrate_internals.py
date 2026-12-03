@@ -1596,6 +1596,29 @@ def test_laplace_dtmax_rebuild_keeps_every_solver_setting(simple_model):
     assert jnp.all(jnp.asarray(tight.atol) == jnp.asarray(reactor.atol))
 
 
+
+def test_plant_laplace_dtmax_clone_changes_only_dtmax(cstr_plant):
+    """The plant forward model's ``with_dtmax`` returns itself for ``None`` or
+    the step cap it already has, and otherwise a clone whose integrator differs
+    only in ``dtmax``: the Laplace Hessian's tighter solve must keep the fit's
+    other integrator settings."""
+    from aquakin.plant.calibrate import _PlantForwardModel
+
+    integrator = aquakin.IntegratorConfig(order=5, dtmax=0.5, max_steps=1234)
+    fm = _PlantForwardModel(
+        plant=cstr_plant,
+        observables=(),
+        y0=None,
+        integrator=integrator,
+        diff=DifferentiationConfig(),
+        time_unit=None,
+    )
+    assert fm.with_dtmax(None) is fm
+    assert fm.with_dtmax(0.5) is fm
+    tight = fm.with_dtmax(0.05)
+    assert tight.integrator == dataclasses.replace(integrator, dtmax=0.05)
+    assert tight.plant is cstr_plant
+
 def test_transforms_resolve_alike_for_calibrate_and_fisher():
     """An explicit transform wins; a missing, ``None`` or empty one falls back
     to the model's declaration, else ``"none"`` -- the same for ``calibrate``'s

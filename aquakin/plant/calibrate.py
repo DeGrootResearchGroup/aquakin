@@ -51,6 +51,7 @@ from aquakin.integrate.calibrate import (
     LaplaceConfig,
     OptimizerConfig,
 )
+from aquakin.integrate.calibration.loss import SigmaArg
 from aquakin.integrate.seam import (
     _array_digest,
     _build_loss,
@@ -185,7 +186,7 @@ class _PlantForwardModel:
     plant: Plant
     observables: tuple  # ((endpoint, _Measurement), ...)
     y0: jnp.ndarray | None
-    integrator: object
+    integrator: IntegratorConfig
     diff: DifferentiationConfig
     time_unit: str | None
     use_c0_as_y0: bool = False
@@ -219,7 +220,7 @@ class _PlantForwardModel:
     def with_dtmax(self, dtmax) -> _PlantForwardModel:
         """A clone whose integrator caps the step at ``dtmax`` (the tighter solve
         the Laplace Hessian may want). ``None`` reuses ``self``."""
-        if dtmax is None or dtmax == getattr(self.integrator, "dtmax", None):
+        if dtmax is None or dtmax == self.integrator.dtmax:
             return self
         return replace(self, integrator=replace(self.integrator, dtmax=dtmax))
 
@@ -789,7 +790,7 @@ def calibrate_plant(
     free_ic: FreeICConfig | None = None,
     time_unit: str | None = None,
     loss: str = "mse",
-    sigma: jnp.ndarray | None = None,
+    sigma: SigmaArg = None,
     priors: dict | None = None,
     use_priors: bool = True,
     optimizer: OptimizerConfig = OptimizerConfig(),
