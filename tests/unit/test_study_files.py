@@ -184,3 +184,14 @@ def test_a_block_sets_the_style_writers_use_unless_given_one(tmp_path):
     one.write_text("t\n2,5\n")  # one column: its decimal comma says the style
     assert detect_csv_style(one) == "excel-comma-decimal"
     np.testing.assert_array_equal(read_trajectory(one)[0], [2.5])
+
+
+def test_a_load_has_no_unit_when_the_flow_has_none():
+    """A plant without a clock gives its flow no unit, so a load's unit is not
+    known either: the load is given, its unit left out rather than guessed."""
+    from aquakin.study.statistics import table_statistics
+
+    entry = {"groups": {"out": ["SNH", "Q"]}, "units": {"out": {"SNH": "g_N/m³"}}}
+    values = {"out.SNH": np.array([10.0, 30.0]), "out.Q": np.array([100.0, 300.0])}
+    found = table_statistics(np.array([0.0, 10.0]), values, entry, ["out.SNH"])
+    assert found["streams"] == {"out": {"flow_weighted": {"SNH": 25.0}, "load": {"SNH": 5000.0}}}

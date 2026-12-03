@@ -23,10 +23,10 @@ study samples another study's fit (`fit:`, below). The design and the owner's de
 `project.py` (the project's `aquakin.yaml`) <
 `analysis.py` (what both targets share) < `reactor.py` (the reactor target) <
 `saving.py` (unit states and boundaries a simulation saves) <
-`index.py` (the results index, units by stream) <
-`study.py` (schema, run, check, freeze) < `form.py`, `query.py`
-(`read_results`), `size.py` (`estimate_results`). A lower module never imports
-a higher one; `study.py` re-exports the names tests and the worker take from it.
+`index.py` (the results index, units by stream) < `statistics.py` (each
+series' statistics) < `study.py` (schema, run, check, freeze) < `form.py`,
+`query.py` (`read_results`), `size.py` (`estimate_results`). A lower module
+never imports a higher one; `study.py` re-exports what tests and the worker take.
 
 ## Files of a study (`<project>/studies/<name>/`)
 
@@ -79,8 +79,8 @@ a higher one; `study.py` re-exports the names tests and the worker take from it.
   `_Study.kind` accepts): its runner in `_RUNNERS` (`(folder, study, out,
   progress) -> files`; a flowsheet kind's is its `_PLANT_RUNNERS` analysis
   wrapped by `_on_plant`, which builds the plant), its required fields in `_REQUIRED`
-  (`simulate`'s are `()`: it needs streams or observables, checked in
-  `_check_kind`), its form entry in `form._KINDS`, its result reader in
+  (`simulate`'s are `()`; `_check_kind` refuses one that saves nothing), its
+  form entry in `form._KINDS`, its result reader in
   `form._READERS`, and its view in `aquakin_ui/results.py` (`ANALYSIS_VIEWS`, or
   the editor's own for `SIMULATE`). `tests/unit/test_study_kinds.py` and
   `tests/ui/test_protocol.py` pin that each registry holds exactly `KINDS`. Never
@@ -124,20 +124,23 @@ a higher one; `study.py` re-exports the names tests and the worker take from it.
 
 ## The results index and reading a slice (`index.py`, `query.py`)
 
-- **Every run writes `results/index.yaml`** (`write_index` in `_run_held`, hashed
-  like the other files); without one it is built on read (`read_index`). Both
-  call `build_index(out, _index_inputs(folder, study))`, so they cannot
-  disagree; a kind or target with new series groups extends `_index_inputs`.
+- **Every run writes `results/index.yaml`** and, with series in time,
+  `statistics.yaml` (`write_summaries`, hashed like the other files); an index
+  missing is built on read (`read_index`), both by `build_index(out,
+  _index_inputs(folder, study))`; new series groups extend `_index_inputs`.
+  The run and `read_results(stats=True)` compute statistics through one
+  `table_statistics` (°C by `in_celsius`), so the file is what a reader gets.
 - **`study_results` returns nothing with a time or draw axis** (owner's
-  decision): series, a calibration's `fitted` and `data` (its own data table,
-  via `_index_inputs(...).observations`, an experiment whose table has gone
-  left out) and a posterior's draws come from `read_results`, which every front
-  end calls. It shows `streams` / `measured` `T` in °C; the files keep kelvin.
+  decision): series, a fit's `fitted` and `data` (via `_index_inputs(...).observations`,
+  a deleted experiment table left out) and posterior draws come from
+  `read_results`, for every front end. `T` is shown in °C; files keep kelvin.
+- **`read_results(path, "stream:<name>")` rebuilds a stream** from `states/*.csv`
+  and `parameters.yaml` through `plant.stream` (owner's decision D4): only for a
+  fresh study with every unit's state saved.
 - **A run writes CSV in its project's style** (`aquakin.yaml` `results.csv`,
   owner's decision) through `csv_style(...)` around the runner, never a style
-  passed by a runner; **every reader detects a file's style**
-  (`detect_csv_style`), so a changed setting leaves results readable and
-  nothing stale. Keep the setting out of every fingerprint.
+  passed by a runner; **every reader detects a file's style** (`detect_csv_style`),
+  so a changed setting leaves results readable and nothing stale (no fingerprint).
 
 ## The reactor target (`reactor.py`, owner's decisions on #691)
 
@@ -227,9 +230,8 @@ a higher one; `study.py` re-exports the names tests and the worker take from it.
   `_check_kind`) and copy a data or initial-state file from elsewhere into the
   study (never overwriting another file of that name); `read_study` returns the
   settings without defaults. `simulation_study(spec)` is the editor's Simulate:
-  steady state, the plant's outlets (outputs nothing is connected to, by stream
-  name when they have one, else every named stream) with their measurement
-  keywords. `study_results(path)` gives a front end the file names, the
+  steady state, `plant_outlets` (else every named stream) with their
+  measurement keywords. `study_results(path)` gives a front end the file names, the
   index, each kind's summaries and tables (`_read_<kind>` in `_READERS`) and
   where the study stands; `by_group` splits `<stream>.<channel>` columns by the
   study's own stream names (a stream name may hold a dot). The worker
@@ -240,10 +242,8 @@ a higher one; `study.py` re-exports the names tests and the worker take from it.
   cannot be read. A new state goes in `STATES` and in `aquakin_ui`'s
   `STATE_COLOURS` (`tests/ui/test_protocol.py` pins the match). Front ends read
   `has_results` rather than deciding from a state's name.
-- **A `flowsheet:` given as an absolute path** (as the editor sends the spec it
-  has open) is stored relative to the study folder by `create_study` /
-  `update_study`, and left out when it is the default; a relative one is kept as
-  written.
+- **A `flowsheet:` given as an absolute path** (the editor's open spec) is stored
+  relative to the study folder, and left out when it is the default.
 - The editor reads, creates, edits and freezes studies through the worker's
   study commands (`aquakin/__main__.py`), and runs one as its own process,
   `aquakin study run --json <path>` (`aquakin_ui/jobs.py`'s `StudyRun`), never

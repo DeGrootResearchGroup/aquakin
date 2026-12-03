@@ -110,6 +110,7 @@ def test_a_run_writes_its_results_index_and_records_its_digest(project):
         "measured.csv",
         "parameters.yaml",
         "states/tank.csv",  # every unit's state, by default
+        "statistics.yaml",  # each series' statistics
         "streams.csv",
     ]
     measured = index["tables"]["measured"]
@@ -129,6 +130,42 @@ def test_a_run_writes_its_results_index_and_records_its_digest(project):
     (out / "index.yaml").write_text(yaml.safe_dump({**index, "kind": "fisher"}))
     status = check_study(folder)
     assert status.state == "damaged" and "results/index.yaml has been edited" in status.reasons
+
+
+def test_a_run_writes_the_statistics_of_every_series(project):
+    """``statistics.yaml`` holds each saved series' statistics, those a reader
+    computes from the files (temperatures in °C, a stream's flow-weighted
+    means); ``read_results`` gives them from the file for a whole table, and
+    recomputes them for a window."""
+    from aquakin.study import read_results
+
+    folder = _study(project, "summarized", DYNAMIC)
+    run_study(folder)
+    out = folder / "results"
+    saved = yaml.safe_load((out / "statistics.yaml").read_text())
+    assert saved["kind"] == "simulate" and saved["time_unit"] == "d"
+    assert set(saved["tables"]) == {"streams", "measured", "states/tank"}
+    run = yaml.safe_load((folder / "run.yaml").read_text())
+    assert "results/statistics.yaml" in run["results"]  # checked for edits like the others
+    for table in saved["tables"]:
+        whole = read_results(folder, table, t=(0, 0.5), stats=True)  # a window: recomputed
+        assert read_results(folder, table, stats=True) == whole
+        assert saved["tables"][table]["stats"] == whole["stats"]
+    streams = saved["tables"]["streams"]
+    assert streams["rows"] == 6 and streams["t_range"] == [0.0, 0.5]
+    _, values = read_trajectory(out / "streams.csv", ["effluent.SNH"])
+    assert streams["stats"]["effluent.SNH"]["final"] == values["effluent.SNH"][-1]
+    effluent = streams["streams"]["effluent"]
+    assert set(effluent["flow_weighted"]) >= {"SNH", "SI"} and "Q" not in effluent["load"]
+    assert effluent["load_units"]["SNH"] == "g_N/d"
+    # A whole table's statistics come from the file.
+    streams["stats"]["effluent.SNH"]["max"] = -1.0
+    (out / "statistics.yaml").write_text(yaml.safe_dump(saved))
+    found = read_results(folder, "streams", columns="effluent.S*", stats=True)
+    assert found["stats"]["effluent.SNH"]["max"] == -1.0
+    assert set(found["streams"]["effluent"]["flow_weighted"]) == {
+        c.removeprefix("effluent.") for c in found["stats"]
+    }
 
 
 def test_a_run_writes_its_tables_in_the_projects_csv_style(project):
@@ -201,6 +238,79 @@ def test_a_simulation_saves_the_states_and_boundaries_asked_for(project):
     run_study(steady)  # the outlets alone: a steady state has no states over time
     assert set(read_named_values(steady / "results" / "streams.yaml")) == {"effluent"}
     assert not (steady / "results" / "states").exists()
+    assert not (steady / "results" / "statistics.yaml").exists()  # no series to summarize
+
+
+def test_a_stream_not_saved_is_rebuilt_from_the_saved_states(project):
+    """``stream:<name>`` rebuilds a stream from the unit states and parameters a
+    run saved: the stream the run also saved comes back exactly as it wrote it,
+    and a frozen study (its snapshot's plant) rebuilds too."""
+    from aquakin.study import read_results
+
+    folder = _study(project, "rebuild", DYNAMIC)
+    run_study(folder)
+    saved = read_results(folder, "streams", columns="effluent.*")
+    rebuilt = read_results(folder, "stream:tank.out")
+    assert rebuilt["t"] == saved["t"] and rebuilt["time_unit"] == saved["time_unit"]
+    for column, values in saved["columns"].items():
+        assert rebuilt["columns"][column.replace("effluent.", "tank.out.", 1)] == values
+    assert rebuilt["units"]["tank.out.SNH"] == "g_N/m³"
+    stats = read_results(folder, "stream:effluent", columns="effluent.SNH", stats=True)
+    assert stats["stats"]["effluent.SNH"]["final"] == saved["columns"]["effluent.SNH"][-1]
+    freeze_study(folder)
+    assert read_results(folder, "stream:effluent")["columns"] == saved["columns"]
+
+
+def test_a_rebuilt_stream_carries_its_temperature_in_celsius(project):
+    """A stream whose feed has a temperature is rebuilt with it, shown in °C as
+    the run's own streams are."""
+    from aquakin.study import read_results
+
+    m = aquakin.load_model("asm1")
+    warm = Plant("warm", time_unit="d")
+    warm.add_unit(CSTRUnit("tank", m, 1000.0, ["in"], conditions={"T": 293.15}))
+    warm.add_influent("feed", InfluentSeries.constant(m, Q=2000.0, T=288.15, **FEED), to="tank.in")
+    warm.register_stream("effluent", "tank.out")
+    warm.to_spec(project / "warm.yaml")
+    folder = _study(project, "warm", {**DYNAMIC, "flowsheet": "../../warm.yaml"})
+    run_study(folder)
+    saved = read_results(folder, "streams", columns="effluent.T")["columns"]["effluent.T"]
+    rebuilt = read_results(folder, "stream:tank.out", columns="tank.out.T")
+    assert rebuilt["columns"]["tank.out.T"] == saved
+    # The feed's 288.15 K, less 273.15 for °C: equal to rounding in that subtraction.
+    assert saved[0] == pytest.approx(15.0, rel=1e-12, abs=0)
+    assert rebuilt["units"]["tank.out.T"] == "°C"
+    summary = yaml.safe_load((folder / "results" / "statistics.yaml").read_text())
+    assert summary["tables"]["streams"]["stats"]["effluent.T"]["final"] == saved[-1]  # in °C
+
+
+def test_a_stream_is_not_rebuilt_from_a_plant_that_is_not_the_one_that_ran(project):
+    from aquakin.study import read_results
+
+    folder = _study(project, "stale_rebuild", DYNAMIC)
+    run_study(folder)
+    study = yaml.safe_load((folder / "study.yaml").read_text())
+    study["study"]["description"] = "edited after the run"
+    (folder / "study.yaml").write_text(yaml.safe_dump(study))
+    with pytest.raises(
+        StudyError,
+        match=r"stream:tank.out: study stale_rebuild is stale \(the study's settings have "
+        r"changed\), so its plant is no longer the one that ran; run it again",
+    ):
+        read_results(folder, "stream:tank.out")
+    run_study(folder, replace=True)  # as the message says: rebuilt again
+    assert read_results(folder, "stream:tank.out", columns="tank.out.Q")["rows"] == 6
+    named = _study(project, "every_unit_named", {**DYNAMIC, "states": ["tank"]})
+    run_study(named)  # every unit named: as good as all
+    assert read_results(named, "stream:tank.out", columns="tank.out.Q")["rows"] == 6
+    none = _study(project, "no_states", {**DYNAMIC, "states": "none"})
+    run_study(none)
+    with pytest.raises(StudyError, match=r"this run did not save \['tank'\]'s; run it with states: all"):
+        read_results(none, "stream:tank.out")
+    steady = _study(project, "steady_rebuild", {"kind": "simulate"})
+    run_study(steady)
+    with pytest.raises(StudyError, match="which only a simulation in time saves"):
+        read_results(steady, "stream:tank.out")
 
 
 def test_a_steady_state_simulation_from_a_named_state(project):

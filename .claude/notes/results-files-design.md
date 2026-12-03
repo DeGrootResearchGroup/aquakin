@@ -1,8 +1,7 @@
 # Study results as files: design proposal (2026-12-01)
 
-Status: D1–D6 decided (at the end); step 1 implemented (`aquakin/study/index.py`,
-`query.py`). Builds
-on `.claude/notes/studies-design.md`; nothing here is implemented.
+Status: D1–D6 decided (at the end); steps 1–4 implemented (see Order). Builds
+on `.claude/notes/studies-design.md`.
 
 ## The problem
 
@@ -208,8 +207,13 @@ written next, and plugs into this layout without changing it.
 3. **3a done.** `states/<unit>.csv` (`states: all | none | [units]`) and the
    outlets and influents (`boundaries: true`) by default; `estimate_results`,
    warning above 200 MB (the editor when a run starts, an MCP tool).
-   **3b:** internal streams rebuilt on request from the saved states.
-4. `statistics.yaml` (a Fisher study already writes a `summary.yaml`, so the
-   name `summary.yaml` is taken).
+   **3b done:** internal streams rebuilt on request (`read_results(path, "stream:<name>")`).
+4. **Done.** `statistics.yaml` (a Fisher study already writes a `summary.yaml`, so the
+   name `summary.yaml` is taken): every saved series in time (any kind), with
+   `flow_weighted` means and mean `load`s for a stream that carries `Q` (a
+   concentration is a channel in `…/m³`). `read_results(stats=True)` reads it
+   for a whole table and recomputes for a window; `study_results` does not
+   include it (a BSM2 run's states are ~1,500 numbers). `indices:` and
+   `limits:` are not written until #1036 fills them.
 5. `PlantSolution.save` / `load_results` through the same writer.
 6. The indices and compliance design (its own issue).

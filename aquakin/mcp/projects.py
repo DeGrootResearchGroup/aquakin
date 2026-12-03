@@ -331,7 +331,10 @@ def query_results(
     path : str
         The study folder.
     table : str
-        A table of the index.
+        A table of the index, or ``"stream:<name>"`` for a stream the run did
+        not save (by its name or ``"unit.port"``), rebuilt from the unit states
+        it did (a simulation in time that saved every unit's state, while the
+        study is fresh).
     columns : list of str, optional
         Column names or patterns, ``"<stream>.<channel>"`` (``"effluent.*"``,
         ``"*.SNH"``). Default: every column.
@@ -342,7 +345,8 @@ def query_results(
         Only every ``every``-th row.
     stats : bool, optional
         Each column's min, max, mean, time-weighted mean, 5th / 50th / 95th
-        percentiles and final value instead of its values (never refused).
+        percentiles and final value instead of its values, and each stream's
+        flow-weighted concentrations and mean loads (never refused).
     max_values : int, optional
         The most values to return (default 2000).
 
@@ -350,7 +354,8 @@ def query_results(
     -------
     dict
         ``table``, ``rows``, ``time_unit``, ``units`` by column, and ``t`` and
-        ``columns`` (values by column, ``None`` where not finite) or ``stats``.
+        ``columns`` (values by column, ``None`` where not finite) or ``stats``
+        (and ``streams``, the flow-weighted means and loads).
     """
     from aquakin.study import read_results
 
