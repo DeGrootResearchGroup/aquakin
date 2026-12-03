@@ -58,6 +58,7 @@ from aquakin.integrate.calibration.driver import (
     _run_fit,
 )
 from aquakin.integrate.calibration.loss import (
+    SigmaArg,
     _check_sigma_arg,
     _convert_observations,
     _observation_unit_factors,
@@ -98,7 +99,7 @@ def calibrate(
     observation_units: dict[str, str] | None = None,
     time_unit: str | None = None,
     loss: str = "mse",
-    sigma: jnp.ndarray | None = None,
+    sigma: SigmaArg = None,
     priors: dict[str, tuple[float, float]] | None = None,
     use_priors: bool = True,
     diff: DifferentiationConfig = DifferentiationConfig(method="through_solve"),
@@ -181,7 +182,7 @@ def calibrate(
         fitted rate constants are always in native units.
     loss : {"mse", "wmse", "nll"}, optional
         Loss function.
-    sigma : jnp.ndarray or "estimate", optional
+    sigma : float, array-like, list of them, or "estimate", optional
         Per-observation standard deviation for ``"wmse"`` / ``"nll"``.
         Scalar, ``(n_observed,)``, or ``(n_t, n_observed)``. In multi-batch
         mode, either a single value/array shared across datasets or a list with

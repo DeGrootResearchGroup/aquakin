@@ -54,7 +54,7 @@ Claude-facing files** at the end.
 | `.claude/rules/plant-settling.md` | `plant/takacs.py`, `settling.py`, clarifier / separator modules | the Takács clarifier, shared separator helpers |
 | `.claude/rules/plant-spec.md` | `plant/spec.py`, `catalog.py`, `core/time_expr.py`, `influent.py`, `aquakin/__main__.py` | flowsheet spec, unit catalogue, time expressions, influent records / patterns |
 | `.claude/rules/models.md` | `aquakin/models/**` | model authoring: pointers to the catalog and the schema rules |
-| `.claude/rules/study.md` | `aquakin/study/**`, `utils/result_files.py` | studies: the study folder layout, results keyed by name, staleness, freezing / unfreezing, the `aquakin study` command |
+| `.claude/rules/study.md` | `aquakin/study/**`, `utils/result_files.py`, `plant/saved/**` | studies: the study folder layout, results keyed by name and saved results (`PlantSolution.save`), staleness, freezing / unfreezing, the `aquakin study` command |
 | `.claude/rules/mcp.md` | `aquakin/mcp/**`, `setup.py`, `MANIFEST.in`, `plugins/**`, `.claude-plugin/**`, `packaging/claude-desktop/**`, `scripts/build_mcpb.py` | `aquakin mcp`, the tools for an AI assistant: tools as thin wrappers of the editor worker's functions, errors that reach the assistant, each tool's declared effect and aquakin's refusals, study runs as detached processes, the opt-in script tool, the Claude Code plugin, the Claude Desktop extension, the guide bundled into the wheel |
 | `.claude/rules/ui.md` | `aquakin_ui/**`, `tests/ui/**`, `tests/browser/**`, `ui-widget/**` | the browser flowsheet editor `aquakin-ui`: the independence rule (never imports aquakin or JAX), the `aquakin serve` worker, the document / forms / page split, the Vue Flow widget and its sync rules |
 | `.claude/rules/ui-desktop.md` | `aquakin_ui/__main__.py`, `window.py`, `launcher.py`, `installers/**`, `scripts/make_app_icon.py` | the editor as an application: its pywebview window as a child process and what its exit means, the launchers `--install-launcher` writes per platform, the installers |
@@ -74,7 +74,7 @@ task needs the detail):**
 | Note | Contents |
 |---|---|
 | `.claude/notes/studies-design.md` | the studies design and the owner's decisions (live / frozen, replace with a warning, version notes, unfreezing discards results) |
-| `.claude/notes/results-files-design.md` | decided, being implemented in steps: study results as files (an index, summaries, unit states per unit, one `read_results` for every front end), with the format size measurements |
+| `.claude/notes/results-files-design.md` | decided and implemented (steps 1–5): study results as files (an index, summaries, unit states per unit, one `read_results` for every front end), with the format size measurements |
 | `.claude/notes/plantwide-model-design.md` | draft proposal for a unified plant-wide model built from the literature: the `extends:` chain, state set, sources per level, validation plan, open decisions |
 | `.claude/notes/rate-kernel-log.md` | the vectorized rate kernel's compile measurements (jaxpr share, reduction, end-to-end speedup per model) |
 | `.claude/notes/plant-solve-log.md` | accuracy and validation measurements behind the recycle-resolution rules (affine residuals, `rho`, fixed-pass errors, IFT gradient checks) |
@@ -223,6 +223,14 @@ counts the rest per file (lower its `RECORDED` entry when you convert some).
 All functions, classes and methods use the **NumPy docstring format**
 (`Parameters`, `Returns`, `Raises`, `Examples` sections, each parameter with
 its type and shape); a full example is in `docs/project_reference.md`.
+
+## Array Annotations
+
+Annotate an input that accepts a float, a numpy array or a JAX array as
+`jax.typing.ArrayLike`; keep `jnp.ndarray` for values that are already JAX
+arrays (outputs, fields set from `jnp.asarray`). `jnp.ndarray` is
+`jax.Array`, so it rejects the floats and numpy arrays callers pass, and
+`scripts/check_types.py` counts every such call as an error.
 
 ---
 

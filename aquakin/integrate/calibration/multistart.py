@@ -224,14 +224,17 @@ def _lsq_from(cfg: _FitConfig, bundle: _ObjectiveBundle, ls_bounds, tick, x0):
         scipy's result and the iteration count.
     """
 
+    res_j, jac_j = bundle.res_j, bundle.jac_j
+    assert res_j is not None and jac_j is not None, "built for the gauss_newton optimizer"
+
     def _residual(x):
         tick()
-        return np.asarray(bundle.res_j(jnp.asarray(x)), dtype=float)
+        return np.asarray(res_j(jnp.asarray(x)), dtype=float)
 
     r = least_squares(
         _residual,
         np.asarray(x0),
-        jac=lambda x: np.asarray(bundle.jac_j(jnp.asarray(x)), dtype=float),
+        jac=lambda x: np.asarray(jac_j(jnp.asarray(x)), dtype=float),
         method="trf",
         bounds=ls_bounds,
         max_nfev=cfg.max_iter,
@@ -254,20 +257,22 @@ def _concentrated_from(
     gradient equals the gradient of the concentrated objective, so this is a
     stationary point of it.
     """
+    sigma_hat_of, set_sigma_hat = bundle.sigma_hat_of, bundle.set_sigma_hat
+    assert sigma_hat_of is not None and set_sigma_hat is not None, "built for sigma='estimate'"
     x = np.asarray(x_start, dtype=float)
-    sig = np.asarray(bundle.sigma_hat_of(x))
+    sig = np.asarray(sigma_hat_of(x))
     n_iter_total, converged = 0, False
     for _ in range(_IRLS_MAX_ITER):
-        bundle.set_sigma_hat(sig)
+        set_sigma_hat(sig)
         r, n_it = _lsq_from(cfg, bundle, ls_bounds, tick, x)
         n_iter_total += n_it
         x = np.asarray(r.x)
-        sig_new = np.asarray(bundle.sigma_hat_of(x))
+        sig_new = np.asarray(sigma_hat_of(x))
         converged = bool(np.max(np.abs(sig_new / sig - 1.0)) <= max(cfg.tol, 1e-12))
         sig = sig_new
         if converged:
             break
-    bundle.set_sigma_hat(sig)
+    set_sigma_hat(sig)
     message = str(r.message) if converged else "noise re-estimation did not converge"
     fun = float(bundle.value_and_grad(jnp.asarray(x))[0])
     return _OptOut(x, fun, bool(r.success) and converged, message, n_iter_total)

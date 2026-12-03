@@ -291,6 +291,31 @@ flow, temperature and every species at the saved times, exactly as if the run
 had saved it. That needs every unit's state saved, and the study fresh (or
 frozen), so the plant is the one that ran.
 
+A run from a script is saved the same way: `sol.save(folder)` writes the files
+a simulation study writes (every unit's state, the plant's inlets and outlets,
+the streams and measured channels named, the final state, the parameters, the
+index and the statistics), and `aquakin.load_results(folder)` reads them back a
+slice at a time, as `read_results` reads a study:
+
+% skip: next "a BSM1 solve; save and load_results are checked by the saved-results tests"
+
+```python
+from aquakin.plant import PlantObservable
+
+week = bsm1.solve((0.0, 7.0), t_eval=[i / 96 for i in range(673)])
+week.save("runs/week", streams=["effluent"],
+          observables=[PlantObservable("effluent", ("TN", "COD"))])
+saved = aquakin.load_results("runs/week")
+print(saved.tables)                  # streams, measured, states/tank1, ...
+saved.read("measured", columns="effluent.TN", t=(6, 7))
+saved.read("streams", columns="effluent.S*", stats=True)
+```
+
+Pass `params=` the vector the plant was solved with, if it was not the
+default: the streams and channels are computed with it. A folder that already
+holds saved results is refused rather than overwritten. `load_results` also
+opens a study's `results/` folder.
+
 ### A study of a batch reactor
 
 A `calibrate`, `profile` or `fisher` study can study a batch reactor instead of

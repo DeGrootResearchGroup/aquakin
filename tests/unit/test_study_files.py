@@ -189,7 +189,7 @@ def test_a_block_sets_the_style_writers_use_unless_given_one(tmp_path):
 def test_a_load_has_no_unit_when_the_flow_has_none():
     """A plant without a clock gives its flow no unit, so a load's unit is not
     known either: the load is given, its unit left out rather than guessed."""
-    from aquakin.study.statistics import table_statistics
+    from aquakin.plant.saved.statistics import table_statistics
 
     entry = {"groups": {"out": ["SNH", "Q"]}, "units": {"out": {"SNH": "g_N/m³"}}}
     values = {"out.SNH": np.array([10.0, 30.0]), "out.Q": np.array([100.0, 300.0])}

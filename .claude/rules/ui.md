@@ -101,12 +101,12 @@ that imports both. Keep it that way rather than copying knowledge across:
 
 ## Sync rules (each was a bug found in the browser)
 
-- **trame sends a value only when it differs from the one it last pushed**
-  (`state.dirty` cannot force it; a page's first state does not count). A value
-  that must reach the page again unchanged carries a new `revision`
-  (`_resend_rows`, `_show_kept_selection`). Push state set outside a page handler
-  where it is set (`with self.state:`, `schedule_checks`), or a later change back
-  to the last pushed value is dropped.
+- **trame sends a value only when it differs from its last push** (`state.dirty`
+  cannot force it; a page's first state does not count). A value that must reach
+  the page again unchanged carries a new `revision` (`_resend_rows`,
+  `_show_kept_selection`); a flag the page also sets, perhaps late, goes through
+  its opposite (`mark_applied`). Push state set outside a page handler at once
+  (`with self.state:`, `schedule_checks`), or a later change back is dropped.
 - **Python owns the flowsheet.** The canvas emits only finished edits (`connect`,
   `move`, `remove`, `dropped`, `select`); dragging and wire drawing stay in it.
 - **Apply Python's updates as a diff** (`syncNodes` / `syncEdges` in
