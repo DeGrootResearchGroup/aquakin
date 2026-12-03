@@ -1,0 +1,127 @@
+"""A plant's solution saved from a script (``PlantSolution.save``) and read back
+(``aquakin.load_results``): a plant built in Python, with no flowsheet file,
+saves the files a study writes and reads them back through the same reader.
+
+That the files are a simulate study's, byte for byte, is
+``tests/integration/test_study.py::test_a_solution_saved_from_a_script_is_a_studys_results``.
+"""
+
+import numpy as np
+import pytest
+
+import aquakin
+from aquakin.plant import (
+    CSTRUnit,
+    InfluentSeries,
+    Plant,
+    PlantObservable,
+    RatioSplitter,
+    ResultsError,
+    SavedResults,
+    load_results,
+)
+from aquakin.utils.result_files import read_trajectory
+
+FEED = dict(SI=30.0, SS=69.5, XI=51.2, XS=202.32, XB_H=28.17, SNH=31.56, SND=6.95, XND=10.59)
+
+
+@pytest.fixture(scope="module")
+def solved():
+    """Two ASM1 tanks in series, solved for half a day; the plant, the
+    solution, and a parameter vector with ``muH`` changed."""
+    m = aquakin.load_model("asm1")
+    plant = Plant("pair", time_unit="d")
+    plant.add_unit(CSTRUnit("first", m, 1000.0, ["in"], conditions={"T": 293.15}))
+    plant.add_unit(CSTRUnit("second", m, 500.0, ["in"], conditions={"T": 293.15}))
+    plant.add_influent("feed", InfluentSeries.constant(m, Q=2000.0, **FEED), to="first.in")
+    plant.connect("first.out", "second.in")
+    plant.register_stream("effluent", "second.out")
+    params = plant.parameter_values({"asm1.muH": 4.0})
+    sol = plant.solve((0.0, 0.5), t_eval=np.linspace(0, 0.5, 6), params=params)
+    return plant, sol, params
+
+
+def test_a_saved_solution_reads_back_with_its_units(solved, tmp_path):
+    plant, sol, params = solved
+    folder = sol.save(tmp_path / "run", params=params, streams=["first.out"])
+    assert folder == tmp_path / "run"
+    saved = load_results(folder)
+    assert isinstance(saved, SavedResults)
+    assert saved.index["kind"] == "simulate" and saved.index["time_unit"] == "d"
+    assert set(saved.tables) == {"streams", "states/first", "states/second"}
+    # The units come from the plant itself: it has no flowsheet file.
+    streams = saved.read("streams", columns=["first.out.SNH", "effluent.Q"])
+    assert streams["units"] == {"first.out.SNH": "g_N/m³", "effluent.Q": "m³/d"}
+    between = plant.stream(sol, "first.out", params)  # computed with the vector given
+    snh = between.model.species.index("SNH")
+    assert streams["columns"]["first.out.SNH"] == np.asarray(between.C)[:, snh].tolist()
+    assert streams["t"] == np.asarray(sol.t).tolist()
+    assert saved.parameters["asm1.muH"] == 4.0  # the vector it was solved with
+    last = saved.read("states/second", columns="second.SNH")["columns"]["second.SNH"][-1]
+    assert saved.final_state["second"]["SNH"] == last
+    stats = saved.read("streams", columns="effluent.SNH", stats=True)  # from statistics.yaml
+    assert stats["stats"]["effluent.SNH"]["final"] == _final_snh(plant, sol, params)
+    assert stats["streams"]["effluent"]["load_units"] == {"SNH": "g_N/d"}
+
+
+def _final_snh(plant, sol, params):
+    """The effluent's last SNH, computed from the solution."""
+    effluent = plant.stream(sol, "effluent", params)
+    return float(np.asarray(effluent.C)[-1, effluent.model.species.index("SNH")])
+
+
+def test_a_solution_saves_what_it_is_asked_to(solved, tmp_path):
+    """``states``, ``boundaries`` and ``observables`` choose the files, as a
+    study's settings of the same names do; the plant's own clock or the one
+    the solve asked for times the rows."""
+    plant, sol, params = solved
+    lean_folder = sol.save(tmp_path / "lean", params=params, states=["second"], boundaries=False)
+    lean = load_results(lean_folder)
+    assert lean.tables == ["states/second"]  # no stream named, no outlet, no influent
+    measured = sol.save(
+        tmp_path / "measured",
+        params=params,
+        observables=[PlantObservable("effluent", ("TN",))],
+        states="none",
+    )
+    t, columns = read_trajectory(measured / "measured.csv")
+    assert list(columns) == ["effluent.TN"] and t.tolist() == np.asarray(sol.t).tolist()
+    _, streams = read_trajectory(measured / "streams.csv")
+    assert {c.split(".")[0] for c in streams} == {"effluent", "feed"}  # outlet and influent
+    hours = plant.solve((0.0, 12.0), t_eval=np.linspace(0, 12, 4), params=params, time_unit="h")
+    in_hours = load_results(hours.save(tmp_path / "hours", params=params, states="none"))
+    assert in_hours.index["time_unit"] == "h"
+    assert in_hours.read("streams", columns="effluent.Q")["t"] == [0.0, 4.0, 8.0, 12.0]
+
+
+def test_saving_and_reading_refuse_what_they_cannot_do(solved, tmp_path):
+    plant, sol, params = solved
+    sol.save(tmp_path / "once", params=params)
+    with pytest.raises(ResultsError, match="already holds saved results; save to another folder"):
+        sol.save(tmp_path / "once", params=params)
+    again = sol.save(tmp_path / "another", params=params)  # the advice followed
+    assert load_results(again).tables == load_results(tmp_path / "once").tables
+    with pytest.raises(ResultsError, match=r"states: \['pump'\] are not units with a state"):
+        sol.save(tmp_path / "pump", params=params, states=["pump"])
+    with pytest.raises(ResultsError, match="holds no saved results"):
+        load_results(tmp_path / "empty")
+    saved = load_results(again)
+    with pytest.raises(ResultsError, match="no table 'fitted' in the results"):
+        saved.read("fitted")
+
+
+def test_a_kinetic_only_parameter_vector_is_padded_with_the_flow_setpoints(tmp_path):
+    """``params`` without the flow setpoints is padded with their defaults, as
+    a solve pads it, so the saved ``parameters.yaml`` names every parameter."""
+    m = aquakin.load_model("asm1")
+    plant = Plant("split", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", m, 1000.0, ["in"], conditions={"T": 293.15}))
+    plant.add_unit(RatioSplitter("split", m, {"a": 0.6, "b": 0.4}))
+    plant.add_influent("feed", InfluentSeries.constant(m, Q=2000.0, **FEED), to="tank.in")
+    plant.connect("tank.out", "split.in")
+    kinetic = np.asarray(plant.parameter_values({"asm1.muH": 4.0}))[:-1]
+    assert plant.parameter_names()[-1] == "split.a"  # the one flow setpoint, dropped
+    sol = plant.solve((0.0, 0.1), t_eval=np.linspace(0, 0.1, 3), params=kinetic)
+    saved = load_results(sol.save(tmp_path / "run", params=kinetic, states="none"))
+    assert saved.parameters["asm1.muH"] == 4.0
+    assert saved.parameters["split.a"] == 0.6  # the default setpoint

@@ -83,6 +83,7 @@ share by-name accessors: `C_named`, `C_named_many`, `final_named`, `final`,
 | Catch wiring mistakes | `WiringError`, `UnknownUnitError`, `UnknownPortError` |
 | Move water between units | `Stream`, `InfluentSeries` |
 | Read a plant result | `PlantSolution`, `PlantCheck` |
+| Save a run to a folder and read it back a slice at a time | `PlantSolution.save`; `load_results` → `SavedResults`; `ResultsError` |
 | Check a plant's units before solving | `Plant.check_units` → `PlantUnitsReport` (`PlantUnitIssue`); `UnitsError` |
 | Select a temperature model | `AlgebraicTemperature`, `HeatBalanceTemperature` (both `TemperatureModel`s) |
 | Configure aeration | `Aeration`, `AerationSystem` |

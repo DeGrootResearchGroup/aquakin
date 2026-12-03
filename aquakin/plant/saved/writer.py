@@ -52,7 +52,7 @@ def channel_names(observable) -> list[str]:
 
 def named_parameters(plant, params) -> dict[str, float]:
     """The plant's parameter vector ``params`` by name, ``{"<model>.<param>": value}``."""
-    values = np.asarray(params, dtype=float)
+    values = np.asarray(plant._coerce_params(params), dtype=float)
     return {name: float(values[plant.parameter_index(name)]) for name in plant.parameter_names()}
 
 

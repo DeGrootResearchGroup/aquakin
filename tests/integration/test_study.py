@@ -168,6 +168,32 @@ def test_a_run_writes_the_statistics_of_every_series(project):
     }
 
 
+def test_a_solution_saved_from_a_script_is_a_studys_results(project, tmp_path):
+    """``PlantSolution.save`` writes what a simulate study's run writes, file
+    for file and byte for byte, and ``load_results`` reads it as
+    ``read_results`` reads the study."""
+    from aquakin.plant import PlantObservable
+
+    folder = _study(project, "scripted", DYNAMIC)
+    run_study(folder)
+    plant = Plant.from_spec(project / "flowsheet.yaml")
+    sol = plant.solve((0, 0.5), t_eval=np.linspace(0, 0.5, 6))
+    saved = tmp_path / "saved"
+    sol.save(saved, streams=["effluent"], observables=[PlantObservable("effluent", ("TN", "Q"))])
+    out = folder / "results"
+    files = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
+    assert files == sorted(p.relative_to(saved).as_posix() for p in saved.rglob("*") if p.is_file())
+    for name in files:
+        assert (saved / name).read_bytes() == (out / name).read_bytes(), name
+    loaded = aquakin.load_results(saved)
+    assert loaded.index == read_results(folder)
+    for table in loaded.tables:
+        window = {"t": (0.1, 0.4), "every": 2}
+        assert loaded.read(table, **window) == read_results(folder, table, **window)
+    assert loaded.read("streams", stats=True) == read_results(folder, "streams", stats=True)
+    assert aquakin.load_results(out).index == loaded.index  # a study's results folder reads too
+
+
 def test_a_run_writes_its_tables_in_the_projects_csv_style(project):
     """The project's style is used for every table; read back, the values are
     those of a run in the standard style, bit for bit; changing the style makes
