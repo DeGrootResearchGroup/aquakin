@@ -9,7 +9,8 @@ rate expression is a few lines, and a fix to the base reaches every variant.
 
 Merge semantics (applied to the raw mappings, before validation):
 
-- **named-list blocks** (``species``, ``conditions``, ``reactions``) are matched
+- **named-list blocks** (``species``, ``conditions``, ``reactions``,
+  ``populations``) are matched
   by ``name``: a derived entry's fields are deep-merged onto the base entry (so
   overriding just ``rate`` keeps the base ``stoichiometry``); a name absent from
   the base is appended in order.
@@ -26,9 +27,16 @@ The recursion and base-file resolution live in :mod:`aquakin.schema.loader`
 from __future__ import annotations
 
 # Blocks that are lists of ``{name: ..., ...}`` entries, merged by name.
-NAMED_LIST_BLOCKS = ("species", "conditions", "reactions")
+NAMED_LIST_BLOCKS = ("species", "conditions", "reactions", "populations")
 # Blocks a ``remove:`` mapping may target.
-REMOVABLE_BLOCKS = ("species", "conditions", "reactions", "parameters", "expressions")
+REMOVABLE_BLOCKS = (
+    "species",
+    "conditions",
+    "reactions",
+    "populations",
+    "parameters",
+    "expressions",
+)
 
 
 def pop_inheritance_keys(data: dict, source: str):
