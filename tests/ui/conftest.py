@@ -7,7 +7,6 @@ import pytest
 import yaml
 
 from aquakin.plant.catalog import catalog, shipped_models
-from aquakin_ui import studies
 from aquakin_ui.catalog import Catalog
 from aquakin_ui.document import Flowsheet
 from aquakin_ui.worker import AquakinWorker
@@ -58,12 +57,12 @@ class InProcessRuns:
 
 
 @pytest.fixture
-def in_process_runs(monkeypatch):
-    """The editor's study runs made :class:`~tests.ui.inprocess.InProcessRun`
-    instances; every run started is cancelled and waited for at the end, so
+def in_process_runs():
+    """Study runs in this process: pass ``start_run=in_process_runs.start`` to an
+    ``Editor`` to make its runs :class:`~tests.ui.inprocess.InProcessRun`
+    instances. Every run started is cancelled and waited for at the end, so
     none outlives its test."""
     runs = InProcessRuns()
-    monkeypatch.setattr(studies, "StudyRun", runs.start)
     yield runs
     runs.release()
     for run in runs.started:

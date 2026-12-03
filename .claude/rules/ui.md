@@ -226,9 +226,9 @@ editor needs at run time goes in its `REQUIRED`.
 ## Testing
 
 - An `Editor` test passes `worker=InProcessWorker()` (`tests/ui/inprocess.py`)
-  unless the subprocess is its subject (those share `real_worker`). A run whose
-  ending is not under test uses `in_process_runs` (`hold()` keeps it running);
-  keep one real run per ending end to end.
+  unless the subprocess is its subject (those share `real_worker`); a run whose
+  ending is not under test, `start_run=in_process_runs.start` (`hold()` keeps it
+  running), never a patched `StudyRun`. Keep one real run per ending end to end.
 - A test that needs the page's loop runs inside `asyncio.run`; a `state.change`
   handler fires only after `state.ready()`.
 - An `Editor` test cannot see what trame drops (the first sync rule): pin that
