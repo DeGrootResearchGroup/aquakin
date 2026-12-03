@@ -224,6 +224,14 @@ All functions, classes and methods use the **NumPy docstring format**
 (`Parameters`, `Returns`, `Raises`, `Examples` sections, each parameter with
 its type and shape); a full example is in `docs/project_reference.md`.
 
+## Array Annotations
+
+Annotate an input that accepts a float, a numpy array or a JAX array as
+`jax.typing.ArrayLike`; keep `jnp.ndarray` for values that are already JAX
+arrays (outputs, fields set from `jnp.asarray`). `jnp.ndarray` is
+`jax.Array`, so it rejects the floats and numpy arrays callers pass, and
+`scripts/check_types.py` counts every such call as an error.
+
 ---
 
 ## Engineering Standards
