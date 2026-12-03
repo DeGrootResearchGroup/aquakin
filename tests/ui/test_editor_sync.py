@@ -543,6 +543,28 @@ def test_apply_draws_the_applied_form_over_the_page_rows(make_editor):
     assert not ed.state.sel_dirty and ed.state.sel_errors == {}
 
 
+@pytest.mark.parametrize("action", ["apply", "select another unit"])
+def test_the_page_is_sent_the_form_applied_whatever_python_last_heard(make_editor, action):
+    """The page sends a request at once but queues its mark of a typed edit
+    (``sel_dirty``) behind Python's answers to its earlier messages, so Python
+    can apply or redraw the form before it hears the mark, still holding
+    ``False``. ``False`` is sent all the same; trame alone would send nothing,
+    it being the value last pushed, and the page would keep "Apply changes"."""
+    ed, _ = make_editor(BSM1)
+    ed.on_select({"nodes": ["tank1"], "edges": []})
+    ed.state.ready()
+    ed.state.flush()
+    sent = []
+    ed.state.change("sel_dirty")(lambda sel_dirty, **_: sent.append(sel_dirty))
+    assert ed.state.sel_dirty is False  # the page's mark has not arrived
+    if action == "apply":
+        ed.apply_form(_waiting(_with(ed.state.sel_rows, "volume", "1200")))
+    else:
+        ed.on_select({"nodes": ["tank2"], "edges": []})
+    ed.state.flush()
+    assert sent and sent[-1] is False
+
+
 def test_apply_with_nothing_changed_still_draws_the_form(make_editor):
     """An Apply that changes nothing redraws no rows from the document, and
     rows come back all the same, or the page would wait for them for good."""
