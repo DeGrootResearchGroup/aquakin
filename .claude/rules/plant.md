@@ -198,8 +198,7 @@ static conditions with `_static_conditions(params)`, never `_condition_arrays`. 
 temperature has `"<influent>.T_offset"`; `Plant._parameter_owners` lists every block's owner. **Sizes are
 opt-in** (`plant/sized.py`: `SizedUnit`, its `size_settings`, a `size_parameters: bool = False` field): read one
 with `self._size(name, params)` (the built value when off, bit-identical) and outside the unit with
-`unit_volume(plant, name, params)`, never `unit.volume`; a unit building its settings without `super()`
-appends `self._size_values()`.
+`unit_volume(plant, name, params)`, never `unit.volume`, which ignores the parameter.
 
 **Units in the help.** A setting's numpydoc entry names its unit in parentheses, per day on the
 plant's clock (`Fixed dose flow (m³/d).`), shown in the editor; one entry per setting.
