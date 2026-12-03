@@ -157,6 +157,10 @@ shipped model is: `docs/model_catalog.md`.
   the block: it is metadata.
 - `may_produce` lists only the oxidized nitrogen a nitrifier makes; a
   heterotroph or a PAO lists none, so the test fails if it oxidizes nitrogen.
+- **Read biomass and stores from `model.populations`, never from a list of
+  species names**: the shipped composition table (`utils/composition.py`)
+  takes its biomass and COD stores from the block, so a variant that adds or
+  removes a population gets the right content without a code change.
 
 ## `extends:`
 

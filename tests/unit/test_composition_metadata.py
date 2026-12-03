@@ -16,6 +16,7 @@ through :meth:`composition`, and dots it against the stoichiometry in
 """
 
 import textwrap
+import warnings
 
 import numpy as np
 import pytest
@@ -131,9 +132,10 @@ class _StubModel:
     directly with an arbitrary species list (no parameters, so every ``i*``
     fraction defaults to 0)."""
 
-    def __init__(self, name, species):
+    def __init__(self, name, species, populations=()):
         self.name = name
         self.species = species
+        self.populations = populations
         self.param_index: dict = {}
 
     def default_parameters(self):
@@ -145,9 +147,11 @@ def test_unmapped_species_warns_instead_of_silent_empty_content():
     silently get zero COD/N/P -- which would make a conservation check validate
     against wrong reference data. Recognised no-content species (SALK) stay
     silent."""
+    from aquakin.core.populations import Population
     from aquakin.utils.composition import _asm_composition
 
-    model = _StubModel("asm1_variant", ["XB_H", "SNH", "SALK", "XWEIRD", "SNEW_N"])
+    heterotrophs = (Population("H", "XB_H", substrates=("SS",)),)
+    model = _StubModel("asm1_variant", ["XB_H", "SNH", "SALK", "XWEIRD", "SNEW_N"], heterotrophs)
     with pytest.warns(UserWarning, match="not recognised"):
         comp = _asm_composition(model)
     # The recognised species keep their content; the unknowns get empty content
@@ -155,6 +159,53 @@ def test_unmapped_species_warns_instead_of_silent_empty_content():
     assert comp["XWEIRD"] == {} and comp["SNEW_N"] == {}
     assert comp["SALK"] == {}  # a known-inert carrier -- did not trigger the warning
     assert comp["SNH"] == {"N": 1.0}
+
+
+_ASM1_WITHOUT_NITRIFIERS = """
+model: {name: asm1_without_nitrifiers, extends: asm1}
+remove:
+  populations: [A]
+"""
+
+
+def test_a_species_no_population_claims_is_not_biomass(tmp_path):
+    """The shipped table reads biomass from the ``populations:`` block, not the
+    names: with the nitrifier population removed, ``XB_A`` gets no content and
+    is reported, while ``XB_H`` keeps the biomass content."""
+    net = aquakin.load_model_from_file(_write(tmp_path, _ASM1_WITHOUT_NITRIFIERS))
+    i_xb = float(net.default_parameters()[net.param_index["i_XB"]])
+    with pytest.warns(UserWarning, match=r"species \['XB_A'\] are not"):
+        comp = net.composition()
+    assert comp["XB_A"] == {}
+    assert comp["XB_H"] == {"COD": 1.0, "N": i_xb}
+
+
+@pytest.mark.parametrize(
+    ("builder", "substrate"), [("_asm_composition", "SS"), ("_adm1_composition", "S_su")]
+)
+def test_a_declared_biomass_of_any_name_gets_the_biomass_content(builder, substrate):
+    """A population's biomass is biomass whatever it is called (with no
+    parameters, every N / P fraction is 0, so the content is COD 1)."""
+    from aquakin.core.populations import Population
+    from aquakin.utils import composition
+
+    model = _StubModel(
+        "variant",
+        ["X_methylotrophs", substrate],
+        (Population("M", "X_methylotrophs", substrates=(substrate,)),),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # a declared biomass raises no warning
+        comp = getattr(composition, builder)(model)
+    assert comp["X_methylotrophs"] == {"COD": 1.0}
+
+
+def test_stores_carry_cod_and_polyphosphate_carries_phosphorus():
+    """asm2d's PAOs store PHA and polyphosphate: the PHA store carries COD only,
+    the polyphosphate store phosphorus only."""
+    comp = aquakin.load_model("asm2d").composition()
+    assert comp["XPHA"] == {"COD": 1.0}
+    assert comp["XPP"] == {"P": 1.0}
 
 
 def test_unmapped_adm1_species_warns():
