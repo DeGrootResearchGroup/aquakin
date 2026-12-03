@@ -61,7 +61,6 @@ RECORDED = {
     "docs/conf.py": 1,
     "scripts/verify_sumo_asm.py": 1,
     "tests/mem_watchdog.py": 1,
-    "tests/ui/inprocess.py": 1,
 }
 
 # A suppression comment, and what must follow it. The codes are a
