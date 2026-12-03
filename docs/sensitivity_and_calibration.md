@@ -303,8 +303,9 @@ design study take gradients with respect to a size:
 from aquakin.plant import CSTRUnit, Plant
 
 sized = Plant("sized", time_unit="d")
-sized.add_unit(CSTRUnit(name="tank", model=asm1, volume=1000.0,
-                        input_port_names=["in"], size_parameters=True))
+sized.add_unit(CSTRUnit(name="tank", model=aquakin.load_model("asm1"), volume=1000.0,
+                        input_port_names=["in"], conditions={"T": 293.15},
+                        size_parameters=True))
 assert "tank.volume" in sized.parameter_names()
 ```
 
