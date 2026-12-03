@@ -20,7 +20,13 @@ from aquakin.plant.digester import ADM1DigesterUnit
 from aquakin.plant.dosing import DosingUnit, Reagent
 from aquakin.plant.interfaces import ADM1toASM1, ASM1toADM1
 from aquakin.plant.metrics import derived_TSS
-from aquakin.plant.performance import EvaluationSettings, Limit, evaluate_plant, plant_roles
+from aquakin.plant.performance import (
+    EvaluationSettings,
+    Limit,
+    evaluate_plant,
+    missing_roles,
+    plant_roles,
+)
 from aquakin.plant.results import PlantSolution
 
 LIMITS = (
@@ -165,6 +171,29 @@ def test_a_plant_without_a_wastage_stream_reports_what_it_can(two_tanks):
         "sludge: name the streams 'wastage' and 'effluent' to report it",
         "OCI: it needs the energy and the sludge production",
     ]
+
+
+def test_plant_evaluate_is_evaluate_plant(two_tanks):
+    plant, sol = two_tanks
+    settings = EvaluationSettings(indices=True)
+    bound = plant.evaluate(sol, settings=settings)
+    free = evaluate_plant(plant, sol, settings=settings)
+    assert bound.as_dict() == free.as_dict()
+
+
+def test_the_roles_an_activated_sludge_plant_lacks_are_listed(held_bsm1, two_tanks, asm1):
+    """BSM1 names both; the two tanks name only their effluent; a plant
+    without an activated-sludge reactor needs neither, named or not."""
+    assert missing_roles(held_bsm1[0]) == []
+    assert missing_roles(two_tanks[0]) == ["wastage"]
+    unnamed = Plant("unnamed", time_unit="d")
+    unnamed.add_unit(two_tanks[0].units["first"])
+    unnamed.add_influent("feed", two_tanks[0].influents["feed"], to="first.in")
+    assert missing_roles(unnamed) == ["effluent", "wastage"]
+    separator = Plant("separator", time_unit="d")
+    separator.add_unit(IdealClarifier("clarifier", asm1, underflow_Q=100.0))
+    separator.add_influent("feed", InfluentSeries.constant(asm1, Q=2000.0), to="clarifier.inlet")
+    assert missing_roles(separator) == []
 
 
 def test_a_plant_that_declares_less_says_what_it_left_out(asm2d):

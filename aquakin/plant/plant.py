@@ -39,6 +39,7 @@ from aquakin.integrate._common import (
 )
 from aquakin.plant import calibrate as _calibrate
 from aquakin.plant import dynamic_solve as _dynamic
+from aquakin.plant import performance as _performance
 from aquakin.plant import posterior as _posterior
 from aquakin.plant import sensitivity as _sensitivity
 from aquakin.plant import spec as _spec
@@ -2848,6 +2849,8 @@ class Plant:
     # (:mod:`aquakin.plant.posterior`), reusing the reactor machinery through the seam.
     calibrate = _calibrate.calibrate_plant
     sample_posterior = _posterior.sample_posterior_plant
+    # The performance evaluation (:mod:`aquakin.plant.performance`).
+    evaluate = _performance.evaluate_plant
 
     # The flowsheet spec (:mod:`aquakin.plant.spec`): a plant as plain data and
     # back, the file format a flowsheet editor saves.

@@ -365,6 +365,30 @@ def plant_roles(plant, roles=None) -> dict[str, str]:
     return roles
 
 
+def missing_roles(plant) -> list[str]:
+    """The roles an evaluation of an activated-sludge plant needs that it lacks.
+
+    A plant with an activated-sludge reactor is evaluated on its ``effluent``
+    and ``wastage`` streams (the effluent quality, the sludge production and
+    age); one that names neither cannot report them. A plant without such a
+    reactor needs neither.
+
+    Parameters
+    ----------
+    plant : Plant
+
+    Returns
+    -------
+    list of str
+        ``"effluent"`` and / or ``"wastage"``, in that order; empty when the
+        plant names both or has no activated-sludge reactor.
+    """
+    if not plant.activated_sludge_reactors(require_volume=False):
+        return []
+    roles = plant_roles(plant)
+    return [role for role in ("effluent", "wastage") if role not in roles]
+
+
 def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluation:
     """Evaluate a solved plant: its effluent, energy, sludge and limits.
 

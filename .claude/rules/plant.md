@@ -152,8 +152,8 @@ optional hooks); these are the invariants around it.
   per-stream or per-time loop.
 - **An evaluation finds a stream's role by its registered name** (`performance.ROLES`, effluent falling back to
   `effluent_endpoint`), never a unit's name (owner's decision, #1036); digester and dosing by Protocol. It never
-  guesses a port: what is undeclared is left out and noted.
-- **`evaluate_bsm1` / `evaluate_bsm2` wrap `evaluate_plant`**: a shared figure is computed
+  guesses a port: what is undeclared is left out and noted; `check_spec` warns via `missing_roles`.
+- **`evaluate_bsm1` / `evaluate_bsm2` wrap `evaluate_plant`** (`Plant.evaluate`): a shared figure is computed
   once, in `performance.py`; only the effluent averages and bypass BOD stay in `bsm/`.
 - **Builders register engineering names for their streams**
   (`plant.register_stream`), and `effluent` must follow the builder's
