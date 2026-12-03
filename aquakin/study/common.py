@@ -14,6 +14,14 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from aquakin.integrate.calibration.saved import COVARIANCE_FILE as COVARIANCE_FILE
 from aquakin.integrate.calibration.saved import FIT_FILE as FIT_FILE
 from aquakin.integrate.calibration.saved import PARAMETERS_FILE as PARAMETERS_FILE
+from aquakin.plant.saved.names import DRAWS_FILE as DRAWS_FILE
+from aquakin.plant.saved.names import FINAL_STATE_FILE as FINAL_STATE_FILE
+from aquakin.plant.saved.names import INDEX_FILE as INDEX_FILE
+from aquakin.plant.saved.names import MEASURED_FILE as MEASURED_FILE
+from aquakin.plant.saved.names import STATES_DIR as STATES_DIR
+from aquakin.plant.saved.names import STATISTICS_FILE as STATISTICS_FILE
+from aquakin.plant.saved.names import STREAM_PREFIX as STREAM_PREFIX
+from aquakin.plant.saved.names import STREAMS_FILE as STREAMS_FILE
 
 #: The folder of a project that holds its studies, one folder each.
 STUDIES_DIR = "studies"
@@ -39,14 +47,12 @@ SNAPSHOT = "snapshot"
 # a project written by an earlier aquakin must still read. A calibrate study's
 # fit files (PARAMETERS_FILE, FIT_FILE, COVARIANCE_FILE) are those of a saved
 # fit, imported above from aquakin.integrate.calibration.saved and re-exported
-# here, where the reader and the stored-names test take them.
-FINAL_STATE_FILE = "final_state.yaml"
+# here, where the reader and the stored-names test take them. The files any
+# folder of saved results holds (final state, streams, measured channels,
+# states, index, statistics, draws) are named in aquakin.plant.saved.names.
 # simulate at steady state
 STREAMS_STEADY_FILE = "streams.yaml"
 MEASURED_STEADY_FILE = "measured.yaml"
-# simulate in time
-STREAMS_FILE = "streams.csv"
-MEASURED_FILE = "measured.csv"
 # fisher
 FISHER_FILE = "fisher.csv"
 FISHER_SUMMARY_FILE = "summary.yaml"
@@ -57,20 +63,10 @@ PROFILE_FILE = "profile.csv"
 PROFILE_SUMMARY_FILE = "profile.yaml"
 # rank
 RANKING_FILE = "ranking.csv"
-# posterior: the draws of every chain, and their summary and diagnostics.
-DRAWS_FILE = "draws.csv"
+# posterior: the summary and diagnostics of its draws (DRAWS_FILE).
 POSTERIOR_FILE = "posterior.yaml"
 # design: the optimized experiments, the criterion and the standard errors.
 DESIGN_FILE = "design.yaml"
-# every run: what each result table holds (aquakin.study.index)
-INDEX_FILE = "index.yaml"
-# simulate in time: each unit's state over time, one file per unit
-STATES_DIR = "states"
-# simulate in time (any series in time): each series' statistics (aquakin.study.statistics)
-STATISTICS_FILE = "statistics.yaml"
-#: A results table named ``"stream:<name>"`` is that stream rebuilt from the
-#: saved unit states (a stream the run did not save whole; aquakin.study.query).
-STREAM_PREFIX = "stream:"
 #: Inside a frozen posterior study's ``snapshot/``: the frozen copy of its fit.
 FIT_SNAPSHOT = "fit"
 

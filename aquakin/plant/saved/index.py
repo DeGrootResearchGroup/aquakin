@@ -26,7 +26,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from aquakin.study.common import DRAWS_FILE, INDEX_FILE, RESULTS
+from aquakin.plant.saved.names import DRAWS_FILE, INDEX_FILE
 from aquakin.utils.result_files import (
     CSV_STYLES,
     detect_csv_style,
@@ -117,21 +117,21 @@ def build_index(out: Path, inputs: IndexInputs) -> dict:
     }
 
 
-def read_index(folder: Path, inputs: Callable[[], IndexInputs]) -> dict:
-    """A study's results index: its ``index.yaml``, or one built from its files
-    (a study run before aquakin wrote one).
+def read_index(out: Path, inputs: Callable[[], IndexInputs]) -> dict:
+    """A folder of results' index: its ``index.yaml``, or one built from its
+    files (a study run before aquakin wrote one).
 
     Parameters
     ----------
-    folder : pathlib.Path
-        The study folder.
+    out : pathlib.Path
+        The results folder.
     inputs : callable
         Gives the :class:`IndexInputs`, called only when there is no file.
     """
-    file = folder / RESULTS / INDEX_FILE
+    file = out / INDEX_FILE
     if file.is_file():
         return yaml.safe_load(file.read_text())
-    return build_index(folder / RESULTS, inputs())
+    return build_index(out, inputs())
 
 
 def _describe(out: Path, name: str, groups: list[str]) -> dict:

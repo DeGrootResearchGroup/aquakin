@@ -40,6 +40,14 @@ import yaml
 from pydantic import BaseModel, ValidationError, field_validator
 
 from aquakin.integrate.calibration.saved import fit_summary, write_fit_files
+from aquakin.plant.saved.index import IndexInputs, plant_observations
+from aquakin.plant.saved.saving import (
+    influent_columns,
+    plant_outlets,
+    saved_units,
+    state_columns,
+)
+from aquakin.plant.saved.statistics import write_summaries
 from aquakin.study.analysis import (
     _fit_options,
     _flattened,
@@ -92,7 +100,6 @@ from aquakin.study.common import PROFILE_SUMMARY_FILE as PROFILE_SUMMARY_FILE
 from aquakin.study.common import STATES as STATES
 from aquakin.study.common import STATISTICS_FILE as STATISTICS_FILE
 from aquakin.study.common import STUDIES_DIR as STUDIES_DIR
-from aquakin.study.index import IndexInputs, plant_observations
 from aquakin.study.project import project_csv_style
 from aquakin.study.reactor import REQUIRED as REACTOR_REQUIRED
 from aquakin.study.reactor import (
@@ -105,13 +112,6 @@ from aquakin.study.reactor import (
     sample_reactor_fit,
 )
 from aquakin.study.running import RunLock, refuse_while_running, run_state
-from aquakin.study.saving import (
-    influent_columns,
-    plant_outlets,
-    saved_units,
-    state_columns,
-)
-from aquakin.study.statistics import write_summaries
 from aquakin.utils.result_files import (
     csv_style,
     read_named_values,
@@ -741,7 +741,7 @@ def _channel_names(observable) -> list[str]:
 
 
 def _index_inputs(folder: Path, study: _Study) -> IndexInputs:
-    """What a study's results index needs beyond its files (:mod:`aquakin.study.index`):
+    """What a study's results index needs beyond its files (:mod:`aquakin.plant.saved.index`):
     the streams (or experiments) its series are named after, the flowsheet
     their units come from, the unit of their times, and its observations."""
     if study.reactor is not None:
@@ -842,7 +842,7 @@ def _run_simulate(
         written.append(write_named_values(out / FINAL_STATE_FILE, plant.named_state(state)))
         return written
 
-    units = saved_units(plant, study.states)
+    units = _saved_units(plant, study.states)
     t_eval = None if study.time.t_eval is None else np.asarray(_times(study.time.t_eval))
     report(progress, "simulate", 0, 1, "solving")
     sol = plant.solve(
@@ -869,6 +869,15 @@ def _run_simulate(
     final = np.asarray(sol.state)[-1]
     written.append(write_named_values(out / FINAL_STATE_FILE, plant.named_state(final)))
     return written
+
+
+def _saved_units(plant, states) -> list[str]:
+    """The units whose state a run saves (:func:`~aquakin.plant.saved.saving.saved_units`),
+    a unit that is not in the plant refused as a study's error."""
+    try:
+        return saved_units(plant, states)
+    except ValueError as exc:
+        raise StudyError(str(exc)) from exc
 
 
 def _stream_of(plant, outputs: dict, name: str):

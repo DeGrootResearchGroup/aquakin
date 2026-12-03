@@ -279,7 +279,7 @@ def test_the_results_of_a_steady_simulation_read_with_units(project):
 def test_a_plant_nothing_leaves_simulates_its_named_streams(tmp_path):
     import aquakin
     from aquakin.plant import CSTRUnit, InfluentSeries, Plant
-    from aquakin.study.index import measure_units
+    from aquakin.plant.saved.index import measure_units
 
     m = aquakin.load_model("asm1")
     p = Plant("loop", time_unit="d")
@@ -423,7 +423,7 @@ def test_the_results_of_each_analysis_read_as_plain_data(project):
     fitted = read_results(fit, "fitted")
     assert fitted["t"] == [0.5, 1.0] and fitted["columns"] == {"effluent.SNH": [1.05, None]}
     assert read_results(fit, "data")["columns"] == {"effluent.SNH": [1.0, 1.2]}
-    from aquakin.study.statistics import write_summaries
+    from aquakin.plant.saved.statistics import write_summaries
     from aquakin.study.study import _index_inputs, load_study
 
     write_summaries(fit / "results", _index_inputs(fit, load_study(fit)))  # as a run writes it

@@ -1,0 +1,26 @@
+"""The names of the files in a folder of saved results, a study's ``results/``
+or one written by :meth:`~aquakin.plant.PlantSolution.save`.
+
+They are part of the stored format: results written by an earlier aquakin must
+still read, so a name never changes (a test pins their spelling).
+"""
+
+from aquakin.integrate.calibration.saved import PARAMETERS_FILE as PARAMETERS_FILE
+
+#: The plant's state at the last saved time, by unit and state name.
+FINAL_STATE_FILE = "final_state.yaml"
+#: The streams saved whole over time, ``<stream>.<Q|T|species>``.
+STREAMS_FILE = "streams.csv"
+#: The measured channels over time, ``<stream>.<channel>``.
+MEASURED_FILE = "measured.csv"
+#: A posterior's draws: every chain, stacked.
+DRAWS_FILE = "draws.csv"
+#: What each result table holds (:mod:`aquakin.plant.saved.index`).
+INDEX_FILE = "index.yaml"
+#: Each unit's state over time, one file per unit.
+STATES_DIR = "states"
+#: Each series' statistics (:mod:`aquakin.plant.saved.statistics`).
+STATISTICS_FILE = "statistics.yaml"
+#: A results table named ``"stream:<name>"`` is that stream rebuilt from the
+#: saved unit states (a stream the run did not save whole).
+STREAM_PREFIX = "stream:"

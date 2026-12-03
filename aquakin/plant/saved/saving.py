@@ -13,8 +13,6 @@ from __future__ import annotations
 
 import numpy as np
 
-from aquakin.study.common import StudyError
-
 
 def plant_outlets(plant) -> list[str]:
     """The streams that leave the plant: each output port no connection takes
@@ -49,7 +47,7 @@ def saved_units(plant, states) -> list[str]:
 
     Raises
     ------
-    StudyError
+    ValueError
         If a named unit has no state, or is not in the plant.
     """
     positions = state_positions(plant)
@@ -59,7 +57,7 @@ def saved_units(plant, states) -> list[str]:
         return []
     unknown = [u for u in states if u not in positions]
     if unknown:
-        raise StudyError(
+        raise ValueError(
             f"states: {unknown} are not units with a state; the units with one are "
             f"{list(positions)}"
         )

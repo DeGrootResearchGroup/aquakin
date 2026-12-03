@@ -95,8 +95,8 @@ def test_a_run_writes_its_results_index_and_records_its_digest(project):
     every result file."""
     import hashlib
 
+    from aquakin.plant.saved.index import build_index
     from aquakin.study import read_results
-    from aquakin.study.index import build_index
     from aquakin.study.study import _index_inputs, load_study
 
     folder = _study(project, "indexed", DYNAMIC)

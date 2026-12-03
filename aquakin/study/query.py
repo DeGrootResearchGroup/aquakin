@@ -15,16 +15,16 @@ from pathlib import Path
 
 import numpy as np
 
-from aquakin.study.common import PARAMETERS_FILE, RESULTS, STATES_DIR, STREAM_PREFIX, StudyError
-from aquakin.study.index import DATA_TABLE, by_group, finite, read_index, stream_units
-from aquakin.study.saving import state_positions
-from aquakin.study.statistics import (
+from aquakin.plant.saved.index import DATA_TABLE, by_group, finite, read_index, stream_units
+from aquakin.plant.saved.saving import state_positions
+from aquakin.plant.saved.statistics import (
     flow_columns,
     in_celsius,
     saved_statistics,
     select_statistics,
     table_statistics,
 )
+from aquakin.study.common import PARAMETERS_FILE, RESULTS, STATES_DIR, STREAM_PREFIX, StudyError
 from aquakin.study.study import _flowsheet, _folder, _index_inputs, check_study, load_study
 from aquakin.utils.result_files import read_named_values, read_table, read_trajectory
 
@@ -103,7 +103,7 @@ def read_results(
     study = load_study(folder)
     if not (folder / RESULTS).is_dir():
         raise StudyError(f"study {folder.name} has no results; run it first")
-    index = read_index(folder, lambda: _index_inputs(folder, study))
+    index = read_index(folder / RESULTS, lambda: _index_inputs(folder, study))
     if table is None:
         return index
     rebuilt = None
