@@ -14,14 +14,14 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from aquakin.integrate.calibration.saved import COVARIANCE_FILE as COVARIANCE_FILE
 from aquakin.integrate.calibration.saved import FIT_FILE as FIT_FILE
 from aquakin.integrate.calibration.saved import PARAMETERS_FILE as PARAMETERS_FILE
-from aquakin.plant.saved.names import DRAWS_FILE as DRAWS_FILE
-from aquakin.plant.saved.names import FINAL_STATE_FILE as FINAL_STATE_FILE
-from aquakin.plant.saved.names import INDEX_FILE as INDEX_FILE
-from aquakin.plant.saved.names import MEASURED_FILE as MEASURED_FILE
-from aquakin.plant.saved.names import STATES_DIR as STATES_DIR
-from aquakin.plant.saved.names import STATISTICS_FILE as STATISTICS_FILE
-from aquakin.plant.saved.names import STREAM_PREFIX as STREAM_PREFIX
-from aquakin.plant.saved.names import STREAMS_FILE as STREAMS_FILE
+from aquakin.plant.saved.common import DRAWS_FILE as DRAWS_FILE
+from aquakin.plant.saved.common import FINAL_STATE_FILE as FINAL_STATE_FILE
+from aquakin.plant.saved.common import INDEX_FILE as INDEX_FILE
+from aquakin.plant.saved.common import MEASURED_FILE as MEASURED_FILE
+from aquakin.plant.saved.common import STATES_DIR as STATES_DIR
+from aquakin.plant.saved.common import STATISTICS_FILE as STATISTICS_FILE
+from aquakin.plant.saved.common import STREAM_PREFIX as STREAM_PREFIX
+from aquakin.plant.saved.common import STREAMS_FILE as STREAMS_FILE
 
 #: The folder of a project that holds its studies, one folder each.
 STUDIES_DIR = "studies"
@@ -49,7 +49,7 @@ SNAPSHOT = "snapshot"
 # fit, imported above from aquakin.integrate.calibration.saved and re-exported
 # here, where the reader and the stored-names test take them. The files any
 # folder of saved results holds (final state, streams, measured channels,
-# states, index, statistics, draws) are named in aquakin.plant.saved.names.
+# states, index, statistics, draws) are named in aquakin.plant.saved.common.
 # simulate at steady state
 STREAMS_STEADY_FILE = "streams.yaml"
 MEASURED_STEADY_FILE = "measured.yaml"

@@ -9,24 +9,18 @@ everything else.
 
 from __future__ import annotations
 
-import fnmatch
-import math
+from functools import partial
 from pathlib import Path
 
 import numpy as np
 
-from aquakin.plant.saved.index import DATA_TABLE, by_group, finite, read_index, stream_units
+from aquakin.plant.saved.common import ResultsError
+from aquakin.plant.saved.index import DATA_TABLE, read_index, stream_units
+from aquakin.plant.saved.reader import find_table, load_file, read_slice
 from aquakin.plant.saved.saving import state_positions
-from aquakin.plant.saved.statistics import (
-    flow_columns,
-    in_celsius,
-    saved_statistics,
-    select_statistics,
-    table_statistics,
-)
 from aquakin.study.common import PARAMETERS_FILE, RESULTS, STATES_DIR, STREAM_PREFIX, StudyError
 from aquakin.study.study import _flowsheet, _folder, _index_inputs, check_study, load_study
-from aquakin.utils.result_files import read_named_values, read_table, read_trajectory
+from aquakin.utils.result_files import read_named_values, read_trajectory
 
 __all__ = ["STREAM_PREFIX", "read_results"]
 
@@ -106,73 +100,25 @@ def read_results(
     index = read_index(folder / RESULTS, lambda: _index_inputs(folder, study))
     if table is None:
         return index
-    rebuilt = None
-    if table.startswith(STREAM_PREFIX):
-        name, entry, rebuilt = _rebuilt_stream(folder, study, table)
-    else:
-        name, entry = _entry(index, table)
-    if entry["layout"] == "matrix":
-        raise StudyError(f"{name} is a matrix; study_results gives it whole")
-    if every is not None and every < 1:
-        raise StudyError(f"every must be 1 or more, not {every}")
-    names = _select(name, entry, columns)
-    reply = {
-        "table": name,
-        "layout": entry["layout"],
-        "time_unit": None,
-        "units": _units(entry, names),
-    }
-    saved = None
-    if stats and t is None and every is None and rebuilt is None:
-        saved = saved_statistics(folder / RESULTS, name)
-    if saved is not None:
-        reply["time_unit"] = index.get("time_unit")
-        return {
-            **reply,
-            "rows": saved["rows"],
-            "t_range": saved["t_range"],
-            **select_statistics(saved, names),
-        }
-    wanted = names + [q for q in flow_columns(entry, names) if q not in names] if stats else names
-    if rebuilt is None:
-        times, values = _load(folder, study, name, entry, wanted)
-    else:
-        times, values = rebuilt[0], {n: rebuilt[1][n] for n in wanted}
-    if t is not None:
-        if times is None:
-            raise StudyError(f"{name} has no time axis to select a window of")
-        keep = (times >= float(t[0])) & (times <= float(t[1]))
-        times, values = times[keep], {n: v[keep] for n, v in values.items()}
-    if every is not None:
-        times = None if times is None else times[::every]
-        values = {n: v[::every] for n, v in values.items()}
-    values = in_celsius(index["kind"], name, entry, values)
-    reply["rows"] = int(times.size) if times is not None else len(next(iter(values.values())))
-    reply["time_unit"] = index.get("time_unit") if times is not None else None
-    if stats:
-        reply["t_range"] = (
-            None if times is None or not times.size else finite([times[0], times[-1]])
+    query = {"columns": columns, "t": t, "every": every, "stats": stats, "max_values": max_values}
+    out = folder / RESULTS
+    try:
+        if table.startswith(STREAM_PREFIX):
+            name, entry, (times, rebuilt) = _rebuilt_stream(folder, study, table)
+            load = partial(_columns_of, times, rebuilt)
+        else:
+            name, entry = find_table(index, table)
+            load = partial(_load, folder, study, name, entry)
+        return read_slice(
+            out, index, name, entry, load, query=query, matrix="study_results gives it whole"
         )
-        return reply | table_statistics(times, values, entry, names)
-    count = reply["rows"] * (len(values) + (times is not None))
-    if max_values is not None and count > max_values:
-        stride = math.ceil(count / max_values)
-        raise StudyError(
-            f"{name}: {reply['rows']} rows of {len(values)} columns is {count} values, more "
-            f"than {max_values}; ask for fewer columns, a t window, every={stride}, or stats"
-        )
-    if times is not None:
-        reply["t"] = finite(times.tolist())
-    reply["columns"] = {n: [_cell(v) for v in values[n]] for n in values}
-    return reply
+    except ResultsError as exc:
+        raise StudyError(str(exc)) from exc
 
 
-def _cell(value):
-    """A value as plain data: a finite float, ``None``, or a table's text."""
-    if isinstance(value, str) or value is None:
-        return value
-    value = float(value)
-    return value if math.isfinite(value) else None
+def _columns_of(times, columns: dict, names: list[str]):
+    """``(times, {name: values})`` of the columns ``names`` of a table in memory."""
+    return times, {n: columns[n] for n in names}
 
 
 def _rebuilt_stream(folder: Path, study, table: str):
@@ -260,34 +206,6 @@ def _saved_states(plant, out: Path, table: str) -> tuple[np.ndarray, np.ndarray]
     return times, states
 
 
-def _entry(index: dict, table: str) -> tuple[str, dict]:
-    """The index entry of ``table``, named or by its file."""
-    tables = index["tables"]
-    if table in tables:
-        return table, tables[table]
-    for name, entry in tables.items():
-        if entry.get("file") == table:
-            return name, entry
-    raise StudyError(f"no table {table!r} in the results; the tables are {sorted(tables)}")
-
-
-def _select(name: str, entry: dict, columns) -> list[str]:
-    """The columns of ``entry`` that ``columns`` names or matches, in table order."""
-    available = list(entry["columns"])  # a trajectory's without its "t"
-    if columns is None:
-        return available
-    wanted = [columns] if isinstance(columns, str) else list(columns)
-    chosen: list[str] = []
-    for pattern in wanted:
-        found = [c for c in available if c == pattern or fnmatch.fnmatchcase(c, pattern)]
-        if not found:
-            groups = sorted(entry.get("groups") or {})
-            hint = f"; its streams are {groups}" if groups else f"; its columns are {available}"
-            raise StudyError(f"no column of {name} matches {pattern!r}{hint}")
-        chosen.extend(c for c in found if c not in chosen)
-    return [c for c in available if c in chosen]
-
-
 def _load(folder: Path, study, name: str, entry: dict, names: list[str]):
     """``(times or None, {column: values})`` of the chosen columns."""
     if name == DATA_TABLE and "file" not in entry:
@@ -300,20 +218,4 @@ def _load(folder: Path, study, name: str, entry: dict, names: list[str]):
         # the data that is left still shows beside the fit.
         kept = {n: np.asarray(columns[n]) for n in names if n in columns}
         return np.asarray(times, dtype=float), kept
-    file = folder / RESULTS / entry["file"]
-    if entry["layout"] == "trajectory":
-        return read_trajectory(file, names)
-    table = read_table(file)
-    return None, {n: np.asarray(table[n], dtype=object) for n in names}
-
-
-def _units(entry: dict, names: list[str]) -> dict:
-    """``{column: unit}`` of the chosen columns, where the index knows it."""
-    units = entry.get("units") or {}
-    out = {}
-    for group, channels in by_group(dict.fromkeys(names), list(entry.get("groups") or {})).items():
-        for channel in channels:
-            unit = (units.get(group) or {}).get(channel)
-            if unit:
-                out[f"{group}.{channel}"] = unit
-    return out
+    return load_file(folder / RESULTS, entry, names)

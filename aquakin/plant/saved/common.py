@@ -1,8 +1,9 @@
-"""The names of the files in a folder of saved results, a study's ``results/``
-or one written by :meth:`~aquakin.plant.PlantSolution.save`.
+"""What every module of a folder of saved results shares: the names of its
+files (a study's ``results/``, or a folder written by
+:meth:`~aquakin.plant.PlantSolution.save`) and the error a reader raises.
 
-They are part of the stored format: results written by an earlier aquakin must
-still read, so a name never changes (a test pins their spelling).
+The names are part of the stored format: results written by an earlier aquakin
+must still read, so a name never changes (a test pins their spelling).
 """
 
 from aquakin.integrate.calibration.saved import PARAMETERS_FILE as PARAMETERS_FILE
@@ -24,3 +25,8 @@ STATISTICS_FILE = "statistics.yaml"
 #: A results table named ``"stream:<name>"`` is that stream rebuilt from the
 #: saved unit states (a stream the run did not save whole).
 STREAM_PREFIX = "stream:"
+
+
+class ResultsError(ValueError):
+    """Results that cannot be saved or read as asked (a study reports it as its
+    :class:`~aquakin.study.StudyError`)."""
