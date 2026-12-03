@@ -88,7 +88,9 @@ port rules beyond the naming convention (`input_port`/`input_port_names` are
 inputs, every other `*_port` and the port-keyed mappings are outputs, in
 constructor order; fixed ports such as the splitters' `in`, the mixer's `out`,
 the storage tank's `out`/`bypass` are `PortRule(form="fixed")`), GUI-friendly
-defaults for required port settings, and `exactly_one_of` groups.
+defaults for required port settings, and `exactly_one_of` groups. `catalog()`
+also sends `stream_roles` (`performance.ROLES`), the stream names a front end
+suggests, so a role is defined once.
 **A setting whose value is a class's constructor arguments** reads and writes them through one set of functions: `record_settings` / `record_plain` (fill every argument from its default, check each by name and type, refuse an unknown one) and `kind_settings` / `kind_plain` for a mapping that picks the class by `kind`. A connection's translator, an SBR's `phases` (`records`, the classes in `_RECORDS`) and its `settling` (`tagged`, in `_TAGGED`) all use them, and the catalogue sends each such setting's `fields` (per kind for `tagged`); a new one is a row in those tables, not another reader. `filled_value` is the canonical form (every argument written), so leaving a default out does not change `spec_fingerprint`. **A setting or port that applies in one mode only** carries `when` (`{setting, values}`, or `{setting}` alone for "while it is set", as the
 expression controller's `measured` port with a `model`; declared per kind through `_kind(overrides=)`; `catalog.applies` and `aquakin_ui.catalog.applies` read it, pinned by the catalogue and form tests): the SBR's holding-volume settings and `overflow_port` with `feed: storage`. A `Literal[...]` annotation is a `choice` setting with `choices`; a mode the class defaults to `None` only to refuse it with its own message (the SBR's `feed`) is marked required in those overrides, so the catalogue, the spec reader and the form treat it as required. `check_unit` builds the real unit and is the authority. **When adding a unit
 class or changing a unit's ports**, add or update its kind:
@@ -132,7 +134,9 @@ settings are checked with `validate_settings` (unset required settings are allow
 so a draft saves) and canonicalized (`_canonical_settings`: every number a float,
 infinities `"inf"`), the output is checked as strict JSON (no NaN), and the planned
 copies are checked for conflicts (`_check_writes`); only then are files copied and
-the spec replaced atomically. A model file whose `extends:` chain leaves the
+the spec replaced atomically. Its YAML is written by `utils/yaml_text.dump_yaml`
+(no anchors or aliases), the writer of every YAML file a person reads; an
+unset endpoint is left out, but a unit's unset settings are written as `null`. A model file whose `extends:` chain leaves the
 project folder has its **whole chain** copied into `models/` (`_plan_model`: the
 model as `<name>.yaml`, each base beside it with its `extends:` line rewritten
 textually so comments survive; a project model is rewritten in place). An

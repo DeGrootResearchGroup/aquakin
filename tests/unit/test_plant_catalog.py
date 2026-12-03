@@ -681,3 +681,9 @@ def test_a_phase_with_no_plain_form_cannot_be_written():
         ValueError, match=r"^unit 's': 'phases' entry 1 setting 'duration' has no plain form$"
     ):
         unit_settings(sbr)
+
+
+def test_the_catalogue_offers_the_stream_names_an_evaluation_reads():
+    from aquakin.plant.performance import ROLES
+
+    assert catalog()["stream_roles"] == list(ROLES) == ["effluent", "wastage", "ras", "internal_recycle"]

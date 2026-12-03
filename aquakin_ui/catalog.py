@@ -38,6 +38,8 @@ class Catalog:
         self.categories: list[str] = list(data["categories"])
         self.kinds: dict[str, dict] = {k["kind"]: _plain_kind(k) for k in data["kinds"]}
         self.shipped_models: list[str] = [m["name"] for m in models]
+        #: Stream names an evaluation reads a role from (``effluent``, ...).
+        self.stream_roles: list[str] = list(data["stream_roles"])
 
     def kind(self, kind: str) -> dict:
         """The description of one kind."""

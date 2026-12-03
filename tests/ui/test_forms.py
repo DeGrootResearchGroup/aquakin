@@ -449,7 +449,8 @@ def test_a_reagent_composed_in_the_form_builds_that_reagent(dosing):
     from aquakin.plant.catalog import build_unit
 
     rows = _reagent_rows(dosing, model="asm1")
-    assert rows[-1]["items"] == []  # the species come with the model, on the redraw
+    composition = next(r for r in rows if r["key"] == "reagent.composition")
+    assert composition["items"] == []  # the species come with the model, on the redraw
     dosing.apply("dose", forms.read_rows(dosing, "dose", rows)[1], None)
     assert dosing.units["dose"].settings["reagent"] == {"model": "asm1", "composition": {}}
     composition = _rows(dosing, "dose")["reagent.composition"]
@@ -835,3 +836,42 @@ def test_a_dose_read_from_a_signal_is_a_text_field(controllers):
     assert rows["flow_signal"]["widget"] == "text" and rows["flow_signal"]["value"] == "q"
     _, settings = forms.read_rows(controllers, "dose", list(rows.values()))
     assert settings["flow_signal"] == "q" and "flow" not in settings
+
+
+def test_each_output_stream_has_a_name_field_suggesting_the_roles(bsm1_flowsheet):
+    """A name per output port, its current name filled in, the evaluation's
+    roles offered; the BSM1 example names its clarifier's overflow ``effluent``."""
+    rows = _rows(bsm1_flowsheet, "clarifier")
+    overflow = rows["stream.overflow"]
+    assert (overflow["widget"], overflow["value"]) == ("combo", "effluent")
+    assert overflow["items"] == ["effluent", "wastage", "ras", "internal_recycle"]
+    assert overflow["label"] == "overflow stream name"
+    assert rows["stream.underflow"]["value"] == ""
+    assert [k for k in rows if k.startswith("stream.")] == ["stream.overflow", "stream.underflow"]
+
+
+def test_stream_names_are_read_and_applied_and_a_name_means_one_stream(bsm1_flowsheet):
+    doc = bsm1_flowsheet
+    rows = forms.rows_for(doc, "clarifier", _info)
+    next(r for r in rows if r["key"] == "stream.underflow")["value"] = " sludge "
+    next(r for r in rows if r["key"] == "stream.overflow")["value"] = None  # cleared
+    names = forms.stream_names(doc, "clarifier", rows)
+    assert names == {"overflow": "", "underflow": "sludge"}
+    doc.name_streams("clarifier", names)
+    assert doc.stream_names("clarifier") == {"underflow": "sludge"}
+    assert "effluent" not in doc.to_spec()["streams"]
+    assert doc.to_spec()["streams"]["sludge"] == "clarifier.underflow"
+    assert doc.stream_names("underflow_split") == {"ras": "ras", "waste": "wastage"}
+
+    # A name another unit's stream has, or two of this unit's, is refused.
+    next(r for r in rows if r["key"] == "stream.underflow")["value"] = "ras"
+    with pytest.raises(forms.FieldError, match=r"^underflow stream name: ras already names underflow_split\.ras$") as caught:
+        forms.stream_names(doc, "clarifier", rows)
+    assert caught.value.key == "stream.underflow"
+    next(r for r in rows if r["key"] == "stream.underflow")["value"] = "out"
+    next(r for r in rows if r["key"] == "stream.overflow")["value"] = "out"
+    with pytest.raises(forms.FieldError, match=r"out already names clarifier\.overflow"):
+        forms.stream_names(doc, "clarifier", rows)
+    # A port the unit no longer has keeps no name.
+    doc.name_streams("clarifier", {"gone": "lost", "underflow": "sludge"})
+    assert doc.stream_names("clarifier") == {"underflow": "sludge"}

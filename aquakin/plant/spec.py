@@ -86,6 +86,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from aquakin.core.time_expr import is_time_expression
 from aquakin.plant.errors import NAME_PATTERN, error_reply
+from aquakin.utils.yaml_text import dump_yaml
 
 __all__ = [
     "SPEC_FORMAT",
@@ -1197,9 +1198,10 @@ def write_spec(spec: dict, path, *, base_dir=None) -> dict:
         "units": units,
         "connections": list(spec.get("connections") or []),
         "streams": dict(spec.get("streams") or {}),
-        "influent_endpoint": spec.get("influent_endpoint"),
-        "effluent_endpoint": spec.get("effluent_endpoint"),
     }
+    for key in ("influent_endpoint", "effluent_endpoint"):
+        if spec.get(key):  # unset is the default: a "null" line would only clutter the file
+            out[key] = spec[key]
     if spec.get("layout"):
         out["layout"] = spec["layout"]
     try:
@@ -1209,7 +1211,7 @@ def write_spec(spec: dict, path, *, base_dir=None) -> dict:
     if path.suffix == ".json":
         text = json_text
     else:
-        text = yaml.safe_dump(out, sort_keys=False, allow_unicode=True)
+        text = dump_yaml(out)
     _check_writes(writes)
 
     _do_writes(writes)

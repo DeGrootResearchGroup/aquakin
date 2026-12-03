@@ -213,3 +213,23 @@ def test_nothing_entered_while_a_choice_redraws_the_form_is_lost(page, relay, tm
     expect(species).to_have_count(taken)
     add.click()
     expect(species).to_have_count(taken + 1)
+
+
+def test_every_panel_tab_fits_the_panel(page):
+    """The five tabs show at once, with nothing behind a scroll arrow."""
+    tabs = page.get_by_role("tab")
+    expect(tabs).to_have_count(5)
+    bar = page.locator(".v-tabs").bounding_box()
+    last = tabs.nth(4).bounding_box()
+    assert bar is not None and last is not None
+    assert last["x"] + last["width"] <= bar["x"] + bar["width"] + 0.5
+
+
+def test_a_stream_named_in_the_form_reaches_the_spec(page):
+    page.locator('.vue-flow__node[data-id="clarifier"]').click()
+    underflow = page.get_by_role("combobox", name="underflow stream name")
+    expect(underflow).to_have_value("")
+    underflow.fill("sludge")
+    page.get_by_role("button", name="Apply changes").click()
+    page.get_by_role("tab", name="Spec").click()
+    expect(page.locator("#app pre")).to_contain_text("sludge: clarifier.underflow")
