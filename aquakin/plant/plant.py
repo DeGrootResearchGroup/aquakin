@@ -1394,18 +1394,14 @@ class Plant:
     def default_parameters(self) -> jnp.ndarray:
         """Concatenated default parameters: kinetic models then flow setpoints.
 
-        Evaluated eagerly, so the vector is a constant even inside a ``jax.jit``
-        trace: a traced default would route a forward solve to the
-        differentiated (discrete-adjoint) path.
+        Evaluated eagerly, so it is a constant inside a ``jax.jit`` trace (a traced
+        default would route a forward solve to the differentiated path).
         """
         self._settle_structure()
-        blocks = [
-            np.asarray(net.default_parameters(), dtype=float) for net in self._ordered_models()
-        ]
-        for owner in self._parameter_owners().values():
-            blocks.append(np.asarray(self._unit_flow_defaults(owner), dtype=float))
+        blocks = [np.asarray(net.default_parameters()) for net in self._ordered_models()]
+        blocks += [self._unit_flow_defaults(o) for o in self._parameter_owners().values()]
         with jax.ensure_compile_time_eval():
-            return jnp.asarray(np.concatenate([np.zeros((0,)), *blocks]))
+            return jnp.asarray(np.concatenate([np.zeros((0,)), *blocks]).astype(float))
 
     def _plant_param_index(self) -> dict[str, int]:
         """Map ``"<model>.<param>"`` -> index in the flat plant parameter vector.
