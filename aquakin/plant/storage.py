@@ -31,7 +31,7 @@ plant passes into :meth:`flow_outputs` when resolving the flow network.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
@@ -115,7 +115,7 @@ class StorageTank(SizedUnit):
     empty_fraction: float = 0.1
     initial_concentrations: jnp.ndarray | None = None
     input_port: str = "in"
-    size_parameters: bool = False
+    size_parameters: bool = field(default=False, metadata={"written_when_set": True})
 
     parameter_settings = ("output_flow", "level_setpoint", "level_gain", "output_flow_bias")
 

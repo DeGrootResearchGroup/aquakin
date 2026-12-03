@@ -27,7 +27,7 @@ from aquakin.plant._flow_split import (
     split_controlled_flows,
     validate_controlled_split,
 )
-from aquakin.plant.flow_setpoint import FlowParameterized
+from aquakin.plant.flow_setpoint import NamedConstantsUnit
 from aquakin.plant.streams import Stream, split_by_capture
 from aquakin.plant.units import StatelessUnit
 
@@ -36,7 +36,7 @@ if TYPE_CHECKING:  # pragma: no cover
 
 
 @dataclass
-class IdealClarifier(StatelessUnit, FlowParameterized):
+class IdealClarifier(StatelessUnit, NamedConstantsUnit):
     """Stateless ideal solid/liquid separator.
 
     Soluble species pass through to both outflow streams at the inlet
@@ -75,6 +75,9 @@ class IdealClarifier(StatelessUnit, FlowParameterized):
     input_port : str
     overflow_port : str
     underflow_port : str
+    constants : dict[str, float]
+        Named numbers the settings written as expressions read (``"Q0 + A*sin(2*pi*t)"`` with ``{"Q0": 385.0, "A": 75.0}``).
+        Each is the plant parameter ``"<unit>.<name>"`` (default: none).
     """
 
     name: str
@@ -86,6 +89,7 @@ class IdealClarifier(StatelessUnit, FlowParameterized):
     input_port: str = "inlet"
     overflow_port: str = "overflow"
     underflow_port: str = "underflow"
+    constants: dict[str, float] = field(default_factory=dict, metadata={"written_when_set": True})
 
     parameter_settings = ("overflow_Q", "underflow_Q", "capture_efficiency")
 

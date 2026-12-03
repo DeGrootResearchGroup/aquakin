@@ -38,7 +38,7 @@ from typing import Any
 
 import yaml
 
-from aquakin.core.time_expr import TimeExpressionError, compile_time_expression, is_time_expression
+from aquakin.core.time_expr import TimeExpressionError, is_time_expression, time_expression_reads
 from aquakin.plant.clarifier import IdealClarifier
 from aquakin.plant.control import ExpressionController, PIController
 from aquakin.plant.cstr import Aeration, CSTRUnit
@@ -219,6 +219,11 @@ class Setting:
         ``{"setting": name, "values": [...]}``: the setting applies only while
         that setting holds one of those values; a front end hides it otherwise
         and leaves it unset.
+    written_when_set : bool
+        A setting added after plants were first saved (its field's
+        ``metadata={"written_when_set": True}``): left out of a saved spec and
+        its fingerprint while at its default, so such a plant saves and
+        fingerprints as it did before the setting existed.
     """
 
     name: str
@@ -231,6 +236,7 @@ class Setting:
     fields: Any = None
     choices: list[str] | None = None
     when: dict | None = None
+    written_when_set: bool = False
 
     def to_json(self) -> dict:
         """The setting as plain data."""
@@ -444,12 +450,14 @@ def _settings_of(cls, skip: tuple[str, ...] = ("name",)) -> tuple[Setting, ...]:
     """The settings of a unit class, read from its signature and docstring."""
     _, helps = _docstring_parts(cls)
     factories = {}
+    when_set: set[str] = set()
     if dataclasses.is_dataclass(cls):
         factories = {
             f.name: f.default_factory
             for f in dataclasses.fields(cls)
             if f.default_factory is not dataclasses.MISSING
         }
+        when_set = {f.name for f in dataclasses.fields(cls) if f.metadata.get("written_when_set")}
     out = []
     for p in inspect.signature(cls).parameters.values():
         if p.name in skip:
@@ -475,6 +483,7 @@ def _settings_of(cls, skip: tuple[str, ...] = ("name",)) -> tuple[Setting, ...]:
                 python_type=annotation,
                 fields=_fields(kind, annotation),
                 choices=_choices(_base(annotation)),
+                written_when_set=p.name in when_set,
             )
         )
     return tuple(out)
@@ -1139,6 +1148,9 @@ def validate_settings(kind: UnitKind, settings: dict) -> None:
     if not isinstance(settings, dict):
         raise ValueError(f"settings must be a mapping, got {type(settings).__name__}")
     known = {s.name: s for s in kind.settings}
+    # The names an expression of the unit may read beside 't' (its constants).
+    named = settings.get("constants") if "constants" in known else None
+    names = tuple(named) if isinstance(named, dict) else ()
     for name, value in settings.items():
         if name not in known:
             hint = did_you_mean(str(name), list(known))
@@ -1152,11 +1164,11 @@ def validate_settings(kind: UnitKind, settings: dict) -> None:
         if t in ("number",):
             ok = _is_number(value)
         elif t == "scheduled_number":
-            ok = _is_scheduled(name, value)
+            ok = _is_scheduled(name, value, names)
         elif t == "scheduled_species_values":
             ok = _check_scheduled_map(name, value, "a species")
         elif t == "scheduled_port_map":
-            ok = _check_scheduled_map(name, value, "a port name")
+            ok = _check_scheduled_map(name, value, "a port name", names)
         elif t == "integer":
             ok = isinstance(value, int) and not isinstance(value, bool)
         elif t == "boolean":
@@ -1209,7 +1221,7 @@ def _required(s: Setting) -> str:
     return f"'{s.name}' is required"
 
 
-def _check_scheduled_map(name: str, value, what: str) -> bool:
+def _check_scheduled_map(name: str, value, what: str, constants=()) -> bool:
     """Check a mapping of name to a number or an expression of time.
 
     Checked key by key rather than through :func:`_check_map`, so an unreadable
@@ -1226,7 +1238,7 @@ def _check_scheduled_map(name: str, value, what: str) -> bool:
     for key, entry in value.items():
         if not isinstance(key, str):
             raise ValueError(f"'{name}' key {key!r} must be a string ({what})")
-        if not _is_scheduled(f"{name}.{key}", entry):
+        if not _is_scheduled(f"{name}.{key}", entry, constants):
             raise ValueError(
                 f"'{name}.{key}' must be "
                 f"{SETTING_TYPES['scheduled_number'].split(' (')[0]}, got {entry!r}"
@@ -1240,7 +1252,7 @@ def _scheduled_value(value):
     return value if is_time_expression(value) else float(_number(value))
 
 
-def _is_scheduled(name: str, value) -> bool:
+def _is_scheduled(name: str, value, constants=()) -> bool:
     """Whether a value is a number or a readable expression of time.
 
     An expression is checked here, as the spec is read, so a typo names the
@@ -1251,7 +1263,7 @@ def _is_scheduled(name: str, value) -> bool:
     if not isinstance(value, str):
         return False
     try:
-        compile_time_expression(value, what=f"'{name}'")
+        time_expression_reads(value, constants, what=f"'{name}'")
     except TimeExpressionError as exc:
         raise ValueError(exc.args[0]) from None
     return True
@@ -1548,8 +1560,9 @@ def unit_settings(unit, *, full=False, model_ref=None) -> tuple[str, dict]:
     full : bool, optional
         Write every setting, defaults included, so the result does not depend
         on the defaults of the aquakin that reads it. By default, settings at
-        their default are left out. Settings only Python can give are left out
-        either way when they are at their default.
+        their default are left out. Settings only Python can give, and those
+        marked ``written_when_set``, are left out either way when they are at
+        their default.
     model_ref : callable, optional
         Maps a model object to the name to write for it (default: its shipped
         name, refusing a model not loaded by name).
@@ -1574,7 +1587,7 @@ def unit_settings(unit, *, full=False, model_ref=None) -> tuple[str, dict]:
             plain = _setting_value(s, value, model_ref=model_ref, full=full)
         except ValueError as exc:
             raise ValueError(f"unit '{unit.name}': {exc}") from None
-        if not full and not s.required and plain == s.default:
+        if (not full or s.written_when_set) and not s.required and plain == s.default:
             continue
         out[s.name] = plain
     return k.kind, out

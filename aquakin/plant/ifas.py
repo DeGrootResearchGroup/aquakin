@@ -245,7 +245,7 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
     detachment_law: str = "quadratic"
     matrix_diffusivity: float = 0.0
     output_port: str = "out"
-    size_parameters: bool = False
+    size_parameters: bool = field(default=False, metadata={"written_when_set": True})
 
     size_settings = ("volume", "fill_fraction", "specific_surface_area")
 

@@ -12,7 +12,10 @@ it stays a **string** in a flowsheet spec -- it fingerprints, diffs and round
 trips, where a Python callable would make opening someone else's flowsheet
 arbitrary code execution.
 
-``t`` is the only variable. It is the plant's own clock, so an expression
+``t`` is the one variable. A caller may also name constants
+(``compile_time_expression("Q0 + A*sin(2*pi*t)", constants={"Q0": 385.0, "A":
+75.0})``) whose values it can pass at every evaluation, which is how a plant
+makes them parameters. ``t`` is the plant's own clock, so an expression
 written for a plant running on days means something different on one running on
 hours; :func:`compile_time_expression` takes a ``time_scale`` for that, and the
 callers that know both clocks (an influent's ``in_time_unit``) pass it.
@@ -40,8 +43,9 @@ grammar), so the two languages never disagree about the same text.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import reduce
+from typing import NamedTuple
 
 import jax.numpy as jnp
 
@@ -52,11 +56,14 @@ from aquakin.core.precedence import PrecedenceParser, accepts, spell_arity
 __all__ = [
     "CONSTANTS",
     "FUNCTIONS",
+    "RESERVED",
     "ClosureParser",
     "TimeExpressionError",
+    "check_constant_names",
     "compile_time_expression",
     "constant",
     "is_time_expression",
+    "time_expression_reads",
 ]
 
 
@@ -103,6 +110,36 @@ FUNCTIONS: dict[str, tuple[Callable, tuple[int, ...]]] = {
 
 #: The named constants an expression may use.
 CONSTANTS: dict[str, float] = {"pi": math.pi, "e": math.e}
+
+#: Names an expression of time gives a meaning, so a caller's constant cannot take them.
+RESERVED = ("t", *CONSTANTS, *FUNCTIONS)
+
+
+def check_constant_names(names, *, reserved, what: str, meaning: str, error) -> None:
+    """Refuse a caller's constant that takes a name the language already reads.
+
+    Parameters
+    ----------
+    names : iterable of str
+        The constants' names.
+    reserved : collection of str
+        The names the language gives a meaning.
+    what : str
+        What the constants belong to, for the message.
+    meaning : str
+        What the reserved names are, for the message (``"the clock 't', 'pi',
+        'e' or a function"``).
+    error : type
+        The language's error class.
+
+    Raises
+    ------
+    error
+        If a name is reserved.
+    """
+    for name in names:
+        if name in reserved:
+            raise error(f"{what}: the constant '{name}' takes a name the {meaning}; rename it")
 
 
 def constant(value: float | int | str) -> Callable:
@@ -228,17 +265,35 @@ class ClosureParser(PrecedenceParser):
         return lambda x, f=func, a=tuple(args): f(*(g(x) for g in a))
 
 
+class _Inputs(NamedTuple):
+    """What one evaluation of an expression of time reads."""
+
+    t: object
+    constants: Mapping
+
+
 class _Parser(ClosureParser):
-    """An expression of time: ``t`` is its one variable."""
+    """An expression of time: ``t`` is its one variable, beside the caller's constants."""
+
+    def __init__(self, text: str, constants=()) -> None:
+        super().__init__(text)
+        self.constants = tuple(constants)
+        #: The names read, ``t`` and the constants, in order of first use.
+        self.reads: list[str] = []
 
     def variable(self, token: Token) -> Callable:
         name = token.value
-        if name == "t":
-            return lambda t: jnp.asarray(t, dtype=float)
-        known = ["t", *CONSTANTS, *FUNCTIONS]
+        if name == "t" or name in self.constants:
+            if name not in self.reads:
+                self.reads.append(name)
+            if name == "t":
+                return lambda x: jnp.asarray(x.t, dtype=float)
+            return lambda x, c=name: x.constants[c]
+        known = ["t", *self.constants, *CONSTANTS, *FUNCTIONS]
+        own = "".join(f"'{c}', " for c in self.constants)
         raise TimeExpressionError(
             f"'{name}' at position {token.pos} is not a value an expression of time can "
-            f"read. Use 't', {', '.join(sorted(CONSTANTS))}, or one of "
+            f"read. Use 't', {own}{', '.join(sorted(CONSTANTS))}, or one of "
             f"{', '.join(sorted(FUNCTIONS))}.{_hint(name, known)}"
         )
 
@@ -264,7 +319,62 @@ def is_time_expression(value) -> bool:
     return False
 
 
-def compile_time_expression(value, *, time_scale: float = 1.0, what: str = "value") -> Callable:
+def _read(value, constants, what: str) -> tuple[Callable, list[str]]:
+    """Parse ``value`` with ``constants``' names: its closure and the names it reads."""
+    check_constant_names(
+        constants,
+        reserved=RESERVED,
+        what=what,
+        meaning="expression already gives a meaning (the clock 't', 'pi', 'e' or a function)",
+        error=TimeExpressionError,
+    )
+    parser = _Parser(value, constants)
+    try:
+        fn = parser.parse()
+    except TimeExpressionError as exc:
+        raise TimeExpressionError(f"{what}: {exc.args[0]}") from None
+    return fn, parser.reads
+
+
+def time_expression_reads(value, constants=(), *, what: str = "value") -> tuple[str, ...]:
+    """The names an expression of time reads: ``t`` and the constants it uses.
+
+    Parameters
+    ----------
+    value : str or float
+        The expression, or a plain number (which reads nothing).
+    constants : collection of str, optional
+        The names of the caller's constants.
+    what : str, optional
+        What the value is, for the error message.
+
+    Returns
+    -------
+    tuple of str
+        In order of first use.
+
+    Raises
+    ------
+    TimeExpressionError
+        If the expression cannot be read.
+
+    Examples
+    --------
+    >>> time_expression_reads("Q0 + A*sin(2*pi*t)", ("Q0", "A", "B"))
+    ('Q0', 'A', 't')
+    """
+    if not is_time_expression(value):
+        return ()
+    return tuple(_read(value, constants, what)[1])
+
+
+def compile_time_expression(
+    value,
+    *,
+    time_scale: float = 1.0,
+    what: str = "value",
+    constants: Mapping[str, float] | None = None,
+) -> Callable:
     """Read ``value`` as a function of time.
 
     Parameters
@@ -279,16 +389,22 @@ def compile_time_expression(value, *, time_scale: float = 1.0, what: str = "valu
     what : str, optional
         What the value is, for the error message (``"the flow of influent
         'feed'"``).
+    constants : mapping of str to float, optional
+        Named numbers the expression may read, beside ``t``; the values are
+        the ones used when an evaluation passes none.
 
     Returns
     -------
     callable
-        ``f(t) -> value``, JAX-traceable and differentiable.
+        ``f(t, values=None) -> value``, JAX-traceable and differentiable.
+        ``values`` maps each constant to the value this evaluation reads
+        (``None``: the values given here), so the constants can be parameters.
 
     Raises
     ------
     TimeExpressionError
-        If the expression cannot be read.
+        If the expression cannot be read, or a constant takes a name the
+        expression gives a meaning (``t``, ``pi``, ``e``, a function).
 
     Examples
     --------
@@ -298,14 +414,21 @@ def compile_time_expression(value, *, time_scale: float = 1.0, what: str = "valu
     >>> constant = compile_time_expression(2000.0)
     >>> float(constant(123.0))
     2000.0
+    >>> g = compile_time_expression("Q0 + A*sin(2*pi*t)", constants={"Q0": 385.0, "A": 75.0})
+    >>> float(g(0.25)), float(g(0.25, {"Q0": 400.0, "A": 75.0}))
+    (460.0, 475.0)
     """
     if not is_time_expression(value):
         number = float(value)
-        return lambda t, v=number: v
-    try:
-        fn = _Parser(value).parse()
-    except TimeExpressionError as exc:
-        raise TimeExpressionError(f"{what}: {exc.args[0]}") from None
-    if time_scale == 1.0:
-        return fn
-    return lambda t, f=fn, s=time_scale: f(t * s)
+        return lambda t, values=None, v=number: v
+    constants = {} if constants is None else constants
+    fn = _read(value, constants, what)[0]
+    # Each a float array, as every leaf of the language is.
+    defaults = {k: jnp.asarray(float(v)) for k, v in constants.items()}
+
+    def evaluate(t, values=None):
+        given = defaults if values is None else values
+        read = {k: jnp.asarray(v, dtype=float) for k, v in given.items()}
+        return fn(_Inputs(t * time_scale, read))
+
+    return evaluate

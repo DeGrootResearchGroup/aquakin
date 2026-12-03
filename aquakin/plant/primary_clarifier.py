@@ -43,7 +43,7 @@ from aquakin.plant._constants import (
     check_positive,
     species_mask,
 )
-from aquakin.plant.flow_setpoint import FRACTION_RANGE
+from aquakin.plant.flow_setpoint import FRACTION_RANGE, NamedConstantsUnit
 from aquakin.plant.sized import SizedUnit
 from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars, total_flow
 from aquakin.utils.units import conversion_factor
@@ -53,7 +53,7 @@ if TYPE_CHECKING:  # pragma: no cover
 
 
 @dataclass
-class PrimaryClarifier(SizedUnit):
+class PrimaryClarifier(SizedUnit, NamedConstantsUnit):
     """Otterpohl–Freund dynamic primary clarifier.
 
     Parameters
@@ -90,6 +90,9 @@ class PrimaryClarifier(SizedUnit):
     size_parameters : bool
         Make ``volume`` the plant parameter ``"<unit>.volume"``, for a design
         study that sizes the clarifier (default ``False``: a fixed size).
+    constants : dict[str, float]
+        Named numbers the settings written as expressions read (``"f0 + 0.002*step(t - 30)"`` with ``{"f0": 0.007}``).
+        Each is the plant parameter ``"<unit>.<name>"`` (default: none).
     """
 
     name: str
@@ -104,7 +107,8 @@ class PrimaryClarifier(SizedUnit):
     settling_species: tuple[str, ...] = ASM1_SETTLING_SPECIES
     effluent_port: str = "effluent"
     sludge_port: str = "underflow"
-    size_parameters: bool = False
+    size_parameters: bool = field(default=False, metadata={"written_when_set": True})
+    constants: dict[str, float] = field(default_factory=dict, metadata={"written_when_set": True})
 
     parameter_settings = ("f_PS", "f_corr", "f_X")
     setting_ranges: ClassVar = {"f_PS": FRACTION_RANGE}
