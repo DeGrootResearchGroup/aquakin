@@ -30,6 +30,7 @@ from aquakin.integrate._solution import (
     species_in_unit,
 )
 from aquakin.plant.errors import UnknownUnitError
+from aquakin.plant.saved.folder import save_solution
 
 if TYPE_CHECKING:
     from aquakin.plant.plant import Plant
@@ -381,6 +382,73 @@ class PlantSolution:
         """
         df = self.to_dataframe(unit, units_in_columns=units_in_columns, units=units)
         return df.to_csv(path_or_buf, **kwargs)
+
+    def save(
+        self,
+        folder,
+        *,
+        params=None,
+        streams=(),
+        observables=(),
+        states: str | list[str] = "all",
+        boundaries: bool = True,
+    ):
+        """Save the solution to a folder, as a ``simulate`` study's run saves
+        its results, to read back with :func:`aquakin.load_results`.
+
+        The folder holds ``streams.csv`` (each stream saved whole,
+        ``<stream>.<Q|T|species>``), ``measured.csv`` (the measured channels),
+        ``states/<unit>.csv`` (each unit's state over time),
+        ``final_state.yaml``, ``parameters.yaml``, and ``index.yaml`` and
+        ``statistics.yaml`` (what each table holds, with units, and each
+        series' statistics). Floats are written with ``repr``, so every number
+        reads back exactly; the tables are CSV in the standard style.
+
+        Parameters
+        ----------
+        folder : str or pathlib.Path
+            The folder to write (created if needed). It must not hold saved
+            results already.
+        params : array-like, optional
+            The parameter vector the solution was solved with; default the
+            plant's defaults, as :meth:`Plant.solve` uses. Streams and measured
+            channels are computed with it.
+        streams : sequence of str, optional
+            Streams to save whole, by name or ``"unit.port"``.
+        observables : sequence of PlantObservable, optional
+            Measured channels to save.
+        states : "all", "none" or list of str, optional
+            The units whose state over time is saved (default every unit).
+        boundaries : bool, optional
+            Also save the streams that leave the plant and the influents that
+            enter it (default ``True``).
+
+        Returns
+        -------
+        pathlib.Path
+            The folder.
+
+        Raises
+        ------
+        ResultsError
+            If the folder already holds saved results, or ``states`` names a
+            unit without a state.
+
+        Examples
+        --------
+        >>> sol = plant.solve((0.0, 14.0), t_eval=jnp.linspace(0, 14, 1345))  # doctest: +SKIP
+        >>> sol.save("runs/week", streams=["effluent"])  # doctest: +SKIP
+        >>> aquakin.load_results("runs/week").read("streams", stats=True)  # doctest: +SKIP
+        """
+        return save_solution(
+            self,
+            folder,
+            params=params,
+            streams=streams,
+            observables=observables,
+            states=states,
+            boundaries=boundaries,
+        )
 
 
 @dataclass

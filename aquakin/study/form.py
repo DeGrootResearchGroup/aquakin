@@ -19,6 +19,8 @@ from pathlib import Path
 
 import yaml
 
+from aquakin.plant.saved.index import finite, model_of, read_index, stream_units
+from aquakin.plant.saved.saving import plant_outlets, state_positions
 from aquakin.study.common import (
     DESIGN_FILE,
     DRAWS_FILE,
@@ -36,10 +38,8 @@ from aquakin.study.common import (
     STUDY_FILE,
     StudyError,
 )
-from aquakin.study.index import finite, model_of, read_index, stream_units
 from aquakin.study.reactor import REQUIRED as REACTOR_REQUIRED
 from aquakin.study.running import refuse_while_running
-from aquakin.study.saving import plant_outlets, state_positions
 from aquakin.study.study import (
     _REQUIRED,
     _check_kind,
@@ -721,7 +721,7 @@ def study_results(path) -> dict:
         "has_results": status.has_results,
         "reasons": status.reasons,
         "notes": status.notes,
-        "index": read_index(folder, lambda: _index_inputs(folder, study)),
+        "index": read_index(out, lambda: _index_inputs(folder, study)),
     }
     result.update(_reader(study.kind)(folder, study, out))
     return result

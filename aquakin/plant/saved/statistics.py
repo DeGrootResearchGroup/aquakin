@@ -18,8 +18,8 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from aquakin.study.common import INDEX_FILE, STATES_DIR, STATISTICS_FILE, STREAM_PREFIX
-from aquakin.study.index import IndexInputs, build_index, by_group, finite
+from aquakin.plant.saved.common import INDEX_FILE, STATES_DIR, STATISTICS_FILE, STREAM_PREFIX
+from aquakin.plant.saved.index import IndexInputs, build_index, by_group, finite
 from aquakin.utils.result_files import read_trajectory, write_yaml
 
 #: The tables of a simulation whose temperature columns are shown in °C, with

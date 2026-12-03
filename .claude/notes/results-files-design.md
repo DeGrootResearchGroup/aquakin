@@ -1,6 +1,6 @@
 # Study results as files: design proposal (2026-12-01)
 
-Status: D1–D6 decided (at the end); steps 1–4 implemented (see Order). Builds
+Status: D1–D6 decided (at the end); steps 1–5 implemented (see Order). Builds
 on `.claude/notes/studies-design.md`.
 
 ## The problem
@@ -215,5 +215,11 @@ written next, and plugs into this layout without changing it.
    for a whole table and recomputes for a window; `study_results` does not
    include it (a BSM2 run's states are ~1,500 numbers). `indices:` and
    `limits:` are not written until #1036 fills them.
-5. `PlantSolution.save` / `load_results` through the same writer.
+5. **Done.** `PlantSolution.save` / `load_results` through the same writer and
+   reader (`aquakin/plant/saved/`, moved there from `aquakin/study/` so the
+   plant layer can write; a study's run in time saves byte for byte what
+   `save` does). `load_results` returns a `SavedResults` reader (owner's
+   choice over a rebuilt `PlantSolution`): its index, `read(...)`,
+   `final_state`, `parameters`; it needs no plant, and opens a study's
+   `results/` too.
 6. The indices and compliance design (its own issue).

@@ -22,11 +22,12 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import yaml
 
-from aquakin.study.common import DRAWS_FILE, INDEX_FILE, RESULTS
+from aquakin.plant.saved.common import DRAWS_FILE, INDEX_FILE
 from aquakin.utils.result_files import (
     CSV_STYLES,
     detect_csv_style,
@@ -51,13 +52,17 @@ class IndexInputs:
         The streams (or a reactor study's experiments) the series columns are
         named after, ``"<group>.<channel>"``.
     flowsheet : pathlib.Path or None
-        The flowsheet the units are read from (``None``: no units).
+        The flowsheet the units are read from (``None``: no units, unless
+        ``plant`` gives them).
     time_unit : str or None
         The unit of the series' times, when the study sets one (otherwise the
         plant's clock).
     observations : callable or None
         Returns the calibration's observations ``(t, {column: values})``, or
         ``None`` when there are none.
+    plant : Plant or None
+        The plant the units are read from, in place of a flowsheet (a solution
+        saved from a script).
     """
 
     kind: str
@@ -65,6 +70,7 @@ class IndexInputs:
     flowsheet: Path | None = None
     time_unit: str | None = None
     observations: Callable[[], tuple[np.ndarray, dict] | None] | None = None
+    plant: Any = None
 
 
 def build_index(out: Path, inputs: IndexInputs) -> dict:
@@ -104,7 +110,10 @@ def build_index(out: Path, inputs: IndexInputs) -> dict:
     # The units of every group the tables hold: named streams, outlets,
     # influents and (for the states) units.
     names = sorted({g for entry in tables.values() for g in entry.get("groups", {})})
-    units, clock = stream_units(inputs.flowsheet, names)
+    if inputs.plant is not None:
+        units, clock = plant_units(inputs.plant, names)
+    else:
+        units, clock = stream_units(inputs.flowsheet, names)
     for entry in tables.values():
         _attach_units(entry, units)
     styles = {detect_csv_style(out / entry["file"]) for entry in tables.values() if "file" in entry}
@@ -117,21 +126,21 @@ def build_index(out: Path, inputs: IndexInputs) -> dict:
     }
 
 
-def read_index(folder: Path, inputs: Callable[[], IndexInputs]) -> dict:
-    """A study's results index: its ``index.yaml``, or one built from its files
-    (a study run before aquakin wrote one).
+def read_index(out: Path, inputs: Callable[[], IndexInputs]) -> dict:
+    """A folder of results' index: its ``index.yaml``, or one built from its
+    files (a study run before aquakin wrote one).
 
     Parameters
     ----------
-    folder : pathlib.Path
-        The study folder.
+    out : pathlib.Path
+        The results folder.
     inputs : callable
         Gives the :class:`IndexInputs`, called only when there is no file.
     """
-    file = folder / RESULTS / INDEX_FILE
+    file = out / INDEX_FILE
     if file.is_file():
         return yaml.safe_load(file.read_text())
-    return build_index(folder / RESULTS, inputs())
+    return build_index(out, inputs())
 
 
 def _describe(out: Path, name: str, groups: list[str]) -> dict:
@@ -229,6 +238,11 @@ def stream_units(flowsheet: Path | None, streams: list[str]) -> tuple[dict, str 
         # Units are a courtesy: the results are shown without them when the
         # flowsheet no longer builds (an edited spec, a missing model or table).
         return {}, None
+    return plant_units(plant, streams)
+
+
+def plant_units(plant, streams: list[str]) -> tuple[dict, str | None]:
+    """Each stream's (or unit's) units by channel, and the plant's clock."""
     clock = plant.time_unit
     units = {}
     for stream in streams:

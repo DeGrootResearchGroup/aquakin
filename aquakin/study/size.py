@@ -10,15 +10,15 @@ what to change; the run is never refused for its size.
 
 from __future__ import annotations
 
+from aquakin.plant.saved.index import model_of
+from aquakin.plant.saved.saving import influent_columns, state_positions
+from aquakin.plant.saved.writer import channel_names, saved_streams
 from aquakin.study.common import _Grid
-from aquakin.study.index import model_of
-from aquakin.study.saving import influent_columns, saved_units, state_positions
 from aquakin.study.study import (
-    _channel_names,
     _channels,
     _flowsheet,
     _folder,
-    _saved_streams,
+    _saved_units,
     _stream_of,
     load_study,
 )
@@ -65,17 +65,17 @@ def estimate_results(path) -> dict:
         return {"rows": None, "columns": None, "bytes": None, "warning": None}
     plant = Plant.from_spec(_flowsheet(folder, study))
     positions = state_positions(plant)
-    columns = sum(len(positions[u]) for u in saved_units(plant, study.states))
+    columns = sum(len(positions[u]) for u in _saved_units(plant, study.states))
     # A stream's columns are its flow, its species and its temperature when it
     # carries one, as at the plant's initial state.
     outputs = plant.outputs_at(0.0, plant.initial_state())
-    for stream in _saved_streams(plant, study):
+    for stream in saved_streams(plant, study.streams, study.boundaries):
         s = _stream_of(plant, outputs, stream)
         columns += 1 + len(s.model.species) + (s.scalars.get("T") is not None)
     if study.boundaries:
         columns += len(influent_columns(plant, [0.0]))
     for observable in study.observables:
-        names = _channel_names(_channels(observable))
+        names = channel_names(_channels(observable))
         columns += len(names) or len(model_of(plant, observable.stream).species)
     grid = study.time.t_eval
     if grid is None:
