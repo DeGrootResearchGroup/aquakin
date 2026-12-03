@@ -316,6 +316,21 @@ default: the streams and channels are computed with it. A folder that already
 holds saved results is refused rather than overwritten. `load_results` also
 opens a study's `results/` folder.
 
+To chart channels of streams, `stream_chart` reads them from a solution or from
+saved results alike and gives a `ChartSpec`, a plain description of the chart;
+`to_svg` draws it as SVG and `draw` on matplotlib axes (the `plot` extra):
+
+% skip: next "a BSM1 solve; the charts are checked by the plant chart tests"
+
+```python
+from aquakin.core.charts import draw, to_svg
+from aquakin.plant import stream_chart
+
+spec = stream_chart(week, ["influent", "effluent"], "SNH")   # one line per stream
+svg = to_svg(spec)
+ax = draw(stream_chart(saved, "effluent", ["TN"]))
+```
+
 ### A study of a batch reactor
 
 A `calibrate`, `profile` or `fisher` study can study a batch reactor instead of

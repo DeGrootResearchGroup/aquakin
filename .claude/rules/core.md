@@ -36,6 +36,21 @@ public `CompiledModel` method needs the layer above:
 
 Add no third: move the shared piece down instead.
 
+## Charts (`core/charts/`)
+
+- **Every chart is a `ChartSpec` drawn by `to_svg` or `draw`.** A builder (the
+  solutions' `species_chart`, `plant/charts.py`'s `stream_chart`) holds what the
+  numbers mean; the renderers know nothing of wastewater, so the editor, the
+  assistant and a notebook draw one chart the same way. Do not draw a chart
+  anywhere else (the editor's `aquakin_ui/results.py` drawing is the old copy,
+  removed when the worker draws: `.claude/notes/charts-design.md`).
+- **The SVG carries classes, never colours**, so the page's CSS themes it
+  (light and dark, the hover). A change to what `to_svg` writes is checked
+  against the files in `tests/fixtures/charts/`, the editor's own drawing
+  before the move: change them only for a change meant to be seen.
+- **`draw` leaves colours to matplotlib's cycle and passes `**kwargs` to
+  every `ax.plot`**: `sol.plot` is built on it and must keep its figure.
+
 ## AST Rate Expression Evaluation
 
 A rate expression is parsed to an AST once, at load time, and compiled to a

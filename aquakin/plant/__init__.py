@@ -115,6 +115,7 @@ from aquakin.plant.performance import (
     evaluate_plant,
     plant_roles,
 )
+from aquakin.plant.charts import stream_chart
 from aquakin.plant.saved.folder import SavedResults, load_results
 from aquakin.plant.schedule import PiecewiseConstantSchedule
 from aquakin.plant.sbr import SBRPhase, SBRUnit, StorageReport, storage_report
@@ -336,6 +337,7 @@ __all__ = [
     "spec_fingerprint",
     "spec_inputs",
     "storage_report",
+    "stream_chart",
     "stripped_n2o",
     "t10_from_baffling",
     "t10_from_rtd",

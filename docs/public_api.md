@@ -84,6 +84,7 @@ share by-name accessors: `C_named`, `C_named_many`, `final_named`, `final`,
 | Move water between units | `Stream`, `InfluentSeries` |
 | Read a plant result | `PlantSolution`, `PlantCheck` |
 | Save a run to a folder and read it back a slice at a time | `PlantSolution.save`; `load_results` → `SavedResults`; `ResultsError` |
+| Chart a plant's streams, from a solution or saved results | `aquakin.plant.stream_chart` → `aquakin.core.charts.ChartSpec`, drawn by `aquakin.core.charts.to_svg` (SVG) or `aquakin.core.charts.draw` (matplotlib) |
 | Check a plant's units before solving | `Plant.check_units` → `PlantUnitsReport` (`PlantUnitIssue`); `UnitsError` |
 | Select a temperature model | `AlgebraicTemperature`, `HeatBalanceTemperature` (both `TemperatureModel`s) |
 | Configure aeration | `Aeration`, `AerationSystem` |

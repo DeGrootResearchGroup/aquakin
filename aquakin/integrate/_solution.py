@@ -13,6 +13,7 @@ from typing import Any, Protocol
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.charts import Axis, ChartSpec, Series, draw
 from aquakin.core.hints import did_you_mean
 from aquakin.core.model import CompiledModel
 
@@ -36,28 +37,12 @@ def require_pandas():
     return pd
 
 
-def require_matplotlib():
-    """Import and return ``matplotlib.pyplot``, with a helpful message if missing.
+def species_chart(x, series, *, x_axis, units_of, ylabel="concentration", kind="time"):
+    """A chart of species trajectories on one axis, labelled as every ``plot()`` is.
 
-    matplotlib is an optional dependency, used only by the ``plot()`` result
-    helpers.
-    """
-    try:
-        import matplotlib.pyplot as plt
-    except ImportError as e:  # pragma: no cover - exercised only without mpl
-        raise ImportError(
-            "plot() requires matplotlib, an optional dependency. Install it with "
-            "`pip install matplotlib` or `pip install aquakin[plot]`."
-        ) from e
-    return plt
-
-
-def plot_species(x, series, *, xlabel, units_of, ylabel="concentration", ax=None, **kwargs):
-    """Draw species trajectories on one axes, labelled as every ``plot()`` does.
-
-    The one plotting body behind the reactor and plant ``plot`` methods. The
-    caller reads (and so validates) every series before this is called, so an
-    unknown name raises before a figure is created.
+    The one chart behind the reactor and plant ``plot`` methods. The caller
+    reads (and so validates) every series first, so an unknown name raises
+    before anything is drawn.
 
     Parameters
     ----------
@@ -65,41 +50,25 @@ def plot_species(x, series, *, xlabel, units_of, ylabel="concentration", ax=None
         The independent axis (time, or position for a PFR).
     series : dict[str, array-like]
         ``{species: values}`` in display order, each of shape ``(n_points,)``.
-    xlabel : str
-        The x-axis label.
+    x_axis : Axis
+        The x-axis's title and unit.
     units_of : callable
-        ``units_of(species) -> str``, the units shown on a one-species y-axis.
+        ``units_of(species) -> str``, each species' unit; a one-species chart
+        titles its y-axis with the species and its unit.
     ylabel : str, optional
-        The y-axis label when several species are drawn (with a legend).
-    ax : matplotlib.axes.Axes, optional
-        Axes to draw on. If ``None``, a new figure/axes is created.
-    **kwargs
-        Forwarded to ``ax.plot``.
+        The y-axis title when several species are drawn (with a legend).
+    kind : {"time", "xy"}, optional
+        Whether ``x`` is time.
 
     Returns
     -------
-    matplotlib.axes.Axes
-        The axes drawn on.
-
-    Raises
-    ------
-    ImportError
-        If matplotlib is not installed.
+    ChartSpec
     """
-    plt = require_matplotlib()
-    if ax is None:
-        _, ax = plt.subplots()
     x = np.asarray(x)
-    for sp, values in series.items():
-        ax.plot(x, np.asarray(values), label=sp, **kwargs)
-    ax.set_xlabel(xlabel)
     names = list(series)
-    if len(names) == 1:
-        ax.set_ylabel(f"{names[0]} [{units_of(names[0])}]")
-    else:
-        ax.set_ylabel(ylabel)
-        ax.legend()
-    return ax
+    lines = [Series(sp, x, np.asarray(values), unit=units_of(sp)) for sp, values in series.items()]
+    y_axis = Axis(names[0], units_of(names[0])) if len(names) == 1 else Axis(ylabel)
+    return ChartSpec(lines, x=x_axis, y=y_axis, kind=kind)
 
 
 def build_dataframe(
@@ -254,7 +223,7 @@ class _HasNamedSpecies:
     Solution dataclasses inherit from this to share the species-by-name accessor
     (``C_named`` / ``C_named_many`` / ``final_named`` / ``final`` / ``units_named``
     / ``time_unit``) plus the independent-axis description (``_table_index`` /
-    ``_independent_axis_label``) that the presentation mixins build on. The two
+    ``_independent_axis``) that the presentation mixins build on. The two
     presentation concerns are **separate mixins** -- :class:`PlottableSolutionMixin`
     (matplotlib) and :class:`ExportableSolutionMixin` (pandas / CSV) -- composed
     alongside this one, so a change to the plotting API or the CSV schema (and
@@ -381,11 +350,11 @@ class _HasNamedSpecies:
         space-indexed solutions (PFR) override this."""
         return "t", self.t
 
-    def _independent_axis_label(self) -> str:
-        """Label for the plot's independent axis. Time (with the model's
-        time unit) by default; a space-indexed PFR overrides this."""
-        unit = self.time_unit
-        return f"time [{unit}]" if unit else "time"
+    def _independent_axis(self) -> tuple[str, Axis]:
+        """The chart kind and the axis of the plot's independent variable: time
+        (in the solution's time unit) by default; a space-indexed PFR overrides
+        this."""
+        return "time", Axis("time", self.time_unit or "", "t")
 
 
 class _NamedSpeciesSolution(Protocol):
@@ -401,7 +370,7 @@ class _NamedSpeciesSolution(Protocol):
 
     def _table_index(self) -> tuple[str, jnp.ndarray]: ...
 
-    def _independent_axis_label(self) -> str: ...
+    def _independent_axis(self) -> tuple[str, Axis]: ...
 
 
 class _ExportableSolution(_NamedSpeciesSolution, Protocol):
@@ -416,7 +385,7 @@ class PlottableSolutionMixin:
 
     Composed onto a solution dataclass **alongside** :class:`_HasNamedSpecies`,
     whose ``C_named`` / ``units_named`` accessors and ``_table_index`` /
-    ``_independent_axis_label`` it reads. Kept separate from the pure accessor so
+    ``_independent_axis`` it reads. Kept separate from the pure accessor so
     a change to the plotting API does not touch the numeric ``C_named`` every
     reactor depends on, and so the optional matplotlib dependency stays isolated.
     """
@@ -456,14 +425,9 @@ class PlottableSolutionMixin:
         names = list(self.model.species) if species is None else name_list(species)
         series = {sp: self.C_named(sp) for sp in names}
         _, x = self._table_index()
-        return plot_species(
-            x,
-            series,
-            xlabel=self._independent_axis_label(),
-            units_of=self.units_named,
-            ax=ax,
-            **kwargs,
-        )
+        kind, x_axis = self._independent_axis()
+        spec = species_chart(x, series, x_axis=x_axis, units_of=self.units_named, kind=kind)
+        return draw(spec, ax, **kwargs)
 
 
 class ExportableSolutionMixin:
