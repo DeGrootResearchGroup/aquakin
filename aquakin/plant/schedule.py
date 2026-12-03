@@ -26,9 +26,9 @@ class PiecewiseConstantSchedule:
 
     Parameters
     ----------
-    t_breaks : sequence of float
+    t_breaks : sequence of float or array
         Strictly increasing step times.
-    values : sequence of float
+    values : sequence of float or array
         The held values; one more than ``t_breaks``.
 
     Examples
@@ -39,8 +39,8 @@ class PiecewiseConstantSchedule:
     (300.0, 450.0, 300.0)
     """
 
-    t_breaks: Sequence[float]
-    values: Sequence[float]
+    t_breaks: Sequence[float] | jnp.ndarray
+    values: Sequence[float] | jnp.ndarray
 
     # Converted JAX arrays for the AD-safe ``at`` gather, derived from the public
     # sequences at construction. Declared (not stashed) so the value object stays

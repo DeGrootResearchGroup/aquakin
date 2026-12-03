@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -541,7 +542,7 @@ class CompiledModel:
         self,
         C: jnp.ndarray,
         params: jnp.ndarray,
-        condition_arrays: dict[str, jnp.ndarray],
+        condition_arrays: Mapping[str, jnp.ndarray],
         loc_idx,
     ) -> jnp.ndarray:
         """
@@ -576,7 +577,7 @@ class CompiledModel:
         return jnp.stack([f(C, params, condition_arrays, loc_idx) for f in self.rate_callables])
 
     def _apply_temperature(
-        self, params: jnp.ndarray, condition_arrays: dict, loc_idx
+        self, params: jnp.ndarray, condition_arrays: Mapping[str, jnp.ndarray], loc_idx
     ) -> jnp.ndarray:
         """Multiply temperature-corrected rate constants by ``theta^(T-ref_T)``.
 
@@ -605,7 +606,7 @@ class CompiledModel:
         self,
         C: jnp.ndarray,
         params: jnp.ndarray,
-        condition_arrays: dict[str, jnp.ndarray],
+        condition_arrays: Mapping[str, jnp.ndarray],
         loc_idx,
     ) -> dict[str, jnp.ndarray]:
         """Merge state-derived condition fields into ``condition_arrays``.
@@ -646,7 +647,7 @@ class CompiledModel:
         self,
         C: jnp.ndarray,
         params: jnp.ndarray,
-        condition_arrays: dict[str, jnp.ndarray],
+        condition_arrays: Mapping[str, jnp.ndarray],
         loc_idx,
         *,
         stoich: jnp.ndarray | None = None,
@@ -972,7 +973,7 @@ class CompiledModel:
         )
 
 
-def _merge_derived(conditions: dict, produced: dict) -> dict:
+def _merge_derived(conditions: Mapping, produced: dict) -> dict:
     """Return ``conditions`` augmented with each ``produced`` derived scalar,
     broadcast across the spatial-location axis (the originals untouched).
 

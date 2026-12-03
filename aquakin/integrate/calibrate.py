@@ -33,7 +33,10 @@ available two ways (``laplace_method``):
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import jax.numpy as jnp
+from jax.typing import ArrayLike
 
 from aquakin.integrate._common import (
     ConditionedReactor,
@@ -83,9 +86,9 @@ __all__ = [
 
 def calibrate(
     reactor: ConditionedReactor,
-    C0: jnp.ndarray,
-    observations: jnp.ndarray,
-    t_obs: jnp.ndarray,
+    C0: ArrayLike | Sequence[ArrayLike],
+    observations: ArrayLike | Sequence[ArrayLike],
+    t_obs: ArrayLike | Sequence[ArrayLike],
     free_params: list[str],
     *,
     transforms: dict[str, str] | None = None,
