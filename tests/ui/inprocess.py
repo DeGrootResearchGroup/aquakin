@@ -14,10 +14,11 @@ makes it.
 test's subject is what the editor does with a run, not the run's process: it
 runs aquakin's :func:`~aquakin.study.run_study` on a thread of the test process,
 so the one-tank solve is compiled once per test process rather than once per
-run (each real run imports JAX and compiles it afresh). Its events have the
-shape ``aquakin study run --json`` writes; the tests that keep a real run
+run (each real run imports JAX and compiles it afresh). Its events come from
+:func:`aquakin.__main__.study_events`, the function ``aquakin study run --json``
+reports through, so they are the process's own; the tests that keep a real run
 (``test_editor.py``: done and cancelled; ``test_editor_runs.py``: an error)
-pin that shape against the process itself.
+cover what only the process adds, its standard input and output.
 """
 
 from __future__ import annotations
@@ -27,10 +28,7 @@ import json
 import threading
 from pathlib import Path
 
-from aquakin.__main__ import serve
-from aquakin.plant.errors import error_reply
-from aquakin.progress import Cancelled
-from aquakin.study import run_study
+from aquakin.__main__ import serve, study_events
 from aquakin_ui.worker import WorkerError
 
 
@@ -95,47 +93,28 @@ class InProcessRun:
         self._gate = gate
         self.finished = threading.Event()
         self.final: dict | None = None
-        self.cancelled = False  # a cancel was asked for
+        self._cancel = threading.Event()
         threading.Thread(target=self._run, daemon=True).start()
 
-    def _progress(self, p) -> None:
-        if self.cancelled:
-            raise Cancelled()
-        self.on_event(
-            {
-                "event": "progress",
-                "stage": p.stage,
-                "done": p.done,
-                "total": p.total,
-                "fraction": p.fraction,
-                "message": p.message,
-            }
-        )
+    def _emit(self, event: dict) -> None:
+        if event["event"] != "progress":
+            self.final = event
+        self.on_event(event)
 
     def _run(self) -> None:
         if self._gate is not None:
             self._gate.wait()
-        try:
-            status = run_study(self.folder, replace=self.replace, progress=self._progress)
-        except Cancelled:
-            final = {"event": "cancelled"}
-        except Exception as exc:  # any failure is an error event, as the run process reports it
-            final = {"event": "error", **error_reply(exc)}
-        else:
-            final = {
-                "event": "done",
-                "state": status.state,
-                "has_results": status.has_results,
-                "reasons": status.reasons,
-                "notes": status.notes,
-            }
-        self.final = final
-        self.on_event(final)
+        study_events(self.folder, replace=self.replace, emit=self._emit, cancel=self._cancel)
         self.finished.set()
+
+    @property
+    def cancelled(self) -> bool:
+        """Whether a cancel was asked for."""
+        return self._cancel.is_set()
 
     def cancel(self) -> None:
         """Stop the run at its next checkpoint."""
-        self.cancelled = True
+        self._cancel.set()
 
     def wait(self, timeout: float | None = None) -> dict | None:
         """Wait for the run to end; return its final event (``None`` on timeout)."""

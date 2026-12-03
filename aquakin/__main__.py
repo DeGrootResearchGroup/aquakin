@@ -229,39 +229,37 @@ def serve(stdin=None, stdout=None) -> None:
         stdout.flush()
 
 
-def _study_job(path, replace: bool) -> int:
-    """Run a study for a front end: JSON-line events out, ``cancel`` in.
+def study_events(path, *, replace: bool, emit, cancel) -> int:
+    """Run a study, reporting it as the events ``aquakin study run --json`` writes.
 
     Events: ``{"event": "progress", "stage", "done", "total", "fraction",
     "message"}`` while it runs, then one of ``{"event": "done", "state",
     "has_results", "reasons", "notes"}``, ``{"event": "cancelled"}`` or
     ``{"event": "error", "error", "type"}`` (as a refused request's, see
-    :func:`aquakin.plant.errors.error_reply`). Standard output carries events
-    only (as for ``serve``).
-    """
-    import threading
+    :func:`aquakin.plant.errors.error_reply`). This is the one place the
+    format is written: the command's process and a run in another program's
+    process both report through it.
 
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        The study folder.
+    replace : bool
+        Replace the study's results (as :func:`aquakin.study.run_study`).
+    emit : callable
+        Called with each event, a JSON-ready dict, in order.
+    cancel : threading.Event
+        Once set, the run stops at its next checkpoint and reports
+        ``cancelled``.
+
+    Returns
+    -------
+    int
+        The exit status: 0 done, 1 cancelled, 2 failed.
+    """
     from aquakin import study as st
     from aquakin.plant.errors import error_reply
     from aquakin.progress import Cancelled
-
-    sys.stdout.flush()
-    out = os.fdopen(os.dup(1), "w", buffering=1)
-    os.dup2(2, 1)
-    sys.stdout = sys.stderr
-    cancel = threading.Event()
-
-    def listen():
-        for line in sys.stdin:
-            if line.strip() == "cancel":
-                cancel.set()
-        # A closed input means the front end has gone: stop as well.
-        cancel.set()
-
-    threading.Thread(target=listen, daemon=True).start()
-
-    def emit(event):
-        out.write(json.dumps(event, allow_nan=False) + "\n")
 
     def progress(p):
         if cancel.is_set():
@@ -295,6 +293,34 @@ def _study_job(path, replace: bool) -> int:
         }
     )
     return 0
+
+
+def _study_job(path, replace: bool) -> int:
+    """Run a study for a front end: :func:`study_events` as JSON lines on
+    standard output, ``cancel`` lines (or a closed input) on standard input.
+    Standard output carries events only (as for ``serve``).
+    """
+    import threading
+
+    sys.stdout.flush()
+    out = os.fdopen(os.dup(1), "w", buffering=1)
+    os.dup2(2, 1)
+    sys.stdout = sys.stderr
+    cancel = threading.Event()
+
+    def listen():
+        for line in sys.stdin:
+            if line.strip() == "cancel":
+                cancel.set()
+        # A closed input means the front end has gone: stop as well.
+        cancel.set()
+
+    threading.Thread(target=listen, daemon=True).start()
+
+    def emit(event):
+        out.write(json.dumps(event, allow_nan=False) + "\n")
+
+    return study_events(path, replace=replace, emit=emit, cancel=cancel)
 
 
 def _study_command(args) -> int:
