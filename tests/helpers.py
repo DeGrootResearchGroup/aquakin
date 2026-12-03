@@ -8,14 +8,19 @@ import io
 import json
 import subprocess
 import textwrap
+from pathlib import Path
 
 import jax.numpy as jnp
 import numpy as np
+import yaml
 
 import aquakin
 from aquakin.plant import CSTRUnit, Plant
+from aquakin.plant._constants import LUMPED_TSS_SPECIES, lumped_tss_weights
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.streams import Stream
+
+ROOT = Path(__file__).resolve().parents[1]
 
 FORWARD_MODE_MAX_STEPS = 4096
 """``max_steps`` for a small test reactor differentiated in forward mode through
@@ -147,3 +152,48 @@ def git_commit(repo, message):
 def count_lines(text):
     """The number of lines in ``text``, ignoring blank lines at its end."""
     return len(text.rstrip().splitlines())
+
+
+def random_states(model, n_per_species, zero_share, seed=0):
+    """Seeded non-negative states of ``model`` and which entries are zero.
+
+    Each species is drawn on a log scale from 1e-3 to 10 times its default
+    concentration (1 where the default is zero), a random ``zero_share`` of
+    the entries is set to exactly zero, and block ``i`` of ``n_per_species``
+    states has species ``i`` among the zeros. A lumped suspended-solids state
+    (``XTSS``) is never zeroed: it is set from the particulates, as the
+    reactions keep it.
+
+    Returns
+    -------
+    C : np.ndarray
+        Shape ``(n_per_species * n_species, n_species)``.
+    zero : np.ndarray of bool
+        The same shape: which entries of ``C`` were set to zero.
+    """
+    rng = np.random.default_rng(seed)
+    default = np.asarray(model.default_concentrations())
+    scale = np.where(default > 0, default, 1.0)
+    n = model.n_species
+    C = scale * 10.0 ** rng.uniform(-3.0, 1.0, size=(n_per_species * n, n))
+    zero = rng.random(C.shape) < zero_share
+    zero[np.arange(n_per_species * n), np.repeat(np.arange(n), n_per_species)] = True
+    tss = [i for i, s in enumerate(model.species) if s in LUMPED_TSS_SPECIES]
+    zero[:, tss] = False
+    C[zero] = 0.0
+    if tss:
+        weights = lumped_tss_weights(model)
+        C[:, tss[0]] = sum(w * C[:, model.species_index[s]] for s, w in weights.items())
+    return C, zero
+
+
+def model_files():
+    """The shipped and example model files, repository-relative: every YAML
+    document under ``aquakin/models`` and ``examples`` with a ``model:`` block
+    (a flowsheet or study file has none)."""
+    paths = sorted(ROOT.glob("aquakin/models/*.yaml")) + sorted(ROOT.glob("examples/**/*.yaml"))
+    return [
+        p.relative_to(ROOT).as_posix()
+        for p in paths
+        if isinstance(doc := yaml.safe_load(p.read_text()), dict) and "model" in doc
+    ]
