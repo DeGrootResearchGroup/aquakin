@@ -47,7 +47,6 @@ RECORDED = {
     "aquakin/plant/_flow_split.py": 1,
     "aquakin/plant/balance.py": 4,
     "aquakin/plant/bsm/bsm2.py": 3,
-    "aquakin/plant/bsm/evaluation.py": 1,
     "aquakin/plant/catalog.py": 4,
     "aquakin/plant/colored.py": 6,
     "aquakin/plant/control.py": 2,

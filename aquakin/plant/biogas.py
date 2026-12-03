@@ -175,3 +175,55 @@ def per_day_factor(plant) -> float:
         to); otherwise the number of the plant's time units in a day.
     """
     return 1.0 if plant.time_unit is None else native_time_factor(plant.time_unit, "d")
+
+
+def digester_feed(plant) -> str | None:
+    """The ``"unit.port"`` that feeds the anaerobic digester.
+
+    Parameters
+    ----------
+    plant : Plant
+
+    Returns
+    -------
+    str or None
+        ``None`` when the plant has no digester (:func:`digester_unit_name`).
+
+    Raises
+    ------
+    ValueError
+        If the digester is fed by other than one unit's outlet.
+    """
+    try:
+        name = digester_unit_name(plant)
+    except NoDigesterError:
+        return None
+    feeds = [c for c in plant.connections if c.to_unit == name]
+    if len(feeds) != 1 or feeds[0].from_unit is None:
+        raise ValueError(
+            f"the digester {name!r} must be fed by one unit's outlet to evaluate its heating; "
+            f"mix its feeds in a unit first"
+        )
+    return f"{feeds[0].from_unit}.{feeds[0].from_port}"
+
+
+def digester_feed_temperature(plant, solution, params, default_C: float):
+    """The digester feed's temperature (°C) at each saved time.
+
+    Parameters
+    ----------
+    plant : Plant
+        A plant with a digester fed by one unit (:func:`digester_feed`).
+    solution : PlantSolution
+    params : array-like
+        The plant parameter vector the solve used.
+    default_C : float
+        The temperature (°C) returned when the plant's streams carry none.
+
+    Returns
+    -------
+    jnp.ndarray or float
+        ``(n_t,)``, or ``default_C`` when the streams carry no temperature.
+    """
+    feed = plant.stream(solution, digester_feed(plant), params)
+    return default_C if feed.T is None else jnp.asarray(feed.T) - 273.15  # K -> °C

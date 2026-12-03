@@ -23,11 +23,12 @@ import numpy as np
 
 from aquakin.plant._constants import EPS_Q
 from aquakin.plant.flow_setpoint import FlowParameterized
+from aquakin.plant.metrics import carbon_mass, derived_COD
 from aquakin.plant.streams import Stream
+from aquakin.plant.units import ReagentDosingUnit
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
-    from aquakin.plant.units import ReagentDosingUnit
 
 
 # eq=False: a Reagent holds a jnp array (unhashable by value), so use identity
@@ -387,3 +388,39 @@ def dose_flow_series(plant, name: str, t, solution, params) -> np.ndarray:
             for i, ti in enumerate(solution.t_native)
         ]
     )
+
+
+def dosed_cod(plant, solution, t, params) -> float:
+    """The COD the plant's dosing units add (kg COD/d), time-averaged.
+
+    Each :class:`~aquakin.plant.units.ReagentDosingUnit`'s dose flow
+    (:func:`dose_flow_series`) times its reagent's COD
+    (:func:`~aquakin.plant.metrics.derived_COD`): an external-carbon dose
+    counts, a metal salt adds nothing.
+
+    Parameters
+    ----------
+    plant : Plant
+    solution : PlantSolution
+        Read only for a signal-driven dose.
+    t : array-like
+        The saved times, ``(n_t,)``.
+    params : jnp.ndarray or None
+        The plant parameter vector the solve used.
+
+    Returns
+    -------
+    float
+        0 when the plant has no dosing unit.
+
+    Raises
+    ------
+    ValueError
+        If a dosing unit's model does not say which of its species carry COD.
+    """
+    total = 0.0
+    for name, unit in plant.units.items():
+        if isinstance(unit, ReagentDosingUnit):
+            cod = float(derived_COD(unit.reagent.composition, unit.model))
+            total = total + carbon_mass(t, dose_flow_series(plant, name, t, solution, params), cod)
+    return total

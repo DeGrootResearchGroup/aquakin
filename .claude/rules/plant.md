@@ -151,10 +151,15 @@ optional hooks); these are the invariants around it.
   times and cached on the solution (`Plant._cached_streams`); do not add a
   per-stream or per-time loop.
 - **An evaluation finds a stream's role by the name the plant registers**
-  (`plant_roles`: `effluent`, `wastage`, `ras`, `internal_recycle`; the
-  effluent falls back to `effluent_endpoint`), never by a unit's name (owner's
-  decision on #1036). `evaluate_plant` leaves out what a plant does not declare
-  and says so in `PlantEvaluation.notes`; it never guesses a port.
+  (`performance.ROLES`; the effluent falls back to `effluent_endpoint`), never
+  by a unit's name (owner's decision on #1036); a digester and dosing units are
+  found by their Protocols, the digester's feed by its one inlet connection.
+  `evaluate_plant` leaves out what a plant does not declare and says so in
+  `PlantEvaluation.notes`; it never guesses a port.
+- **`evaluate_bsm1` / `evaluate_bsm2` are wrappers of `evaluate_plant`** (roles
+  passed in `EvaluationSettings.roles`): a figure both report is computed once,
+  in `performance.py`. Only the benchmark's own parts stay in `bsm/evaluation.py`
+  (the effluent averages on `tank1`'s composition, the bypass BOD factor).
 - **Builders register engineering names for their streams**
   (`plant.register_stream`), and `effluent` must follow the builder's
   option-dependent `effluent_endpoint`. A derived output that is not a material

@@ -554,9 +554,9 @@ def test_time_unit_override_leaves_bsm2_metrics_unchanged(bsm2_asm1, adm1):
 
     from aquakin.plant.aeration_history import kla_history
     from aquakin.plant.balance import _biogas_cod
+    from aquakin.plant.biogas import digester_feed_temperature
     from aquakin.plant.bsm import bsm2_warm_start
     from aquakin.plant.bsm.bsm2 import BSM2_CONSTANT_INFLUENT_T
-    from aquakin.plant.bsm.evaluation import _feed_temperature_C
     from aquakin.plant.plant import PlantSolution
 
     plant = build_bsm2(bsm2_asm1, adm1, do_control=True)
@@ -577,7 +577,7 @@ def test_time_unit_override_leaves_bsm2_metrics_unchanged(bsm2_asm1, adm1):
 
     # Every stream carries the influent temperature (K), not the 35 °C fallback.
     np.testing.assert_allclose(
-        _feed_temperature_C(plant, hours, params, 35.0), BSM2_CONSTANT_INFLUENT_T - 273.15
+        digester_feed_temperature(plant, hours, params, 35.0), BSM2_CONSTANT_INFLUENT_T - 273.15
     )
 
     cod_days = _biogas_cod(plant, days, params)
