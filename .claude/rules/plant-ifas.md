@@ -69,3 +69,28 @@ load-bearing and easy to get wrong.
   the physics. A benchmark that fixes the film at a stated thickness (BM3, and
   BM1 cases 1, 3, 4) wants `"balance"`; one that lets lysis thin it (BM1 cases 2
   and 5) wants a rate-driven law with `detachment_rate=0`.
+- **Mixing within the matrix (`matrix_diffusivity`).** Advection alone sorts the
+  species as sharply as their growth rates differ, because nothing carries a
+  population back against the displacement. `matrix_diffusion` adds the Fickian
+  flux a one-dimensional model uses in place of resolving that spreading in two
+  dimensions. Three things must hold. **One diffusivity serves every carried
+  species**, so their fluxes sum to zero at every face and the film stays at
+  `biofilm_density`; a per-species value breaks the incompressibility the
+  displacement velocity rests on. **Both boundary faces carry no flux** — the
+  wall is impermeable, and the surface already sheds at the one velocity the
+  thickness balance is written with, so a surface flux would lose biomass
+  `dL_f/dt` never accounted for. **It is added after the displacement velocity
+  has been taken from the production**, because mixing carries no net mass and
+  must not drive the moving boundary. It requires `dynamic_thickness=True` and
+  is refused otherwise, since a mature biofilm's attached biomass is held fixed
+  and the coefficient would do nothing. Raising it walks a multispecies film
+  from the stratification advection alone produces toward an even distribution.
+- **A biofilm benchmark's reactor is a mixing volume, not an IFAS tank.** The
+  published models report the biofilm flux as `Q(C_in − C)/A_f`, which is the
+  biofilm's only if nothing reacts in the bulk; this unit's bulk does react, and
+  detached biomass went on degrading substrate there, inflating `J_S` past what
+  a film of pure heterotrophs at the stated density can deliver. Reproducing
+  such a benchmark means passing every reaction in `biofilm_reactions`, which
+  runs them in the layers alone and leaves the bulk a mixing volume. Closing
+  this is what moved BM3's heterotroph coverage and COD flux onto the published
+  values.

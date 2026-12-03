@@ -1,5 +1,7 @@
 """Shared pytest fixtures."""
 
+import inspect
+import os
 from pathlib import Path
 
 import pytest
@@ -125,6 +127,18 @@ def stiff_sewer_model():
     not a shipped model. Do not mutate it.
     """
     return aquakin.load_model_from_file(FIXTURES / "wats_sewer_khalil_paper_balanced.yaml")
+
+
+@pytest.fixture(scope="session")
+def bm3_biofilm_model():
+    """Load the IWA Benchmark 3 biofilm test model, once per session.
+
+    Three particulate species -- heterotrophs, nitrifiers and inerts -- sharing
+    one film depth, over soluble substrate, ammonium and oxygen. It is the
+    multispecies input both the IFAS mixing tests and the benchmark validation
+    run on. It is a frozen test input, not a shipped model. Do not mutate it.
+    """
+    return aquakin.load_model_from_file(FIXTURES / "bm3_biofilm.yaml")
 
 
 # --- Models, conditions and reactors several test modules share -------------
@@ -345,29 +359,61 @@ def cstr_plant(make_cstr_plant):
 # test_plant_assembly -- which is where a developer's bug surfaces fastest.
 #
 # To defer a new plant-solving test, give it (or have it use) one of these
-# fixtures, or add its fixture name here. A heavy test that does NOT use a
+# fixtures, or add its fixture here. An entry is ``<file>::<name>``, the file
+# where the fixture is defined, relative to the repository root: a fixture of
+# the same name defined elsewhere, or a parametrize argname, is not the slow
+# one and leaves a test in the fast tier. A heavy test that does NOT use a
 # fixture (e.g. a parametrized ``jax.grad`` check) carries an explicit
 # ``@pytest.mark.slow`` in its own file instead.
 _SLOW_PLANT_FIXTURES = frozenset({
-    "steady",        # test_bsm2: open-loop steady-state solve
-    "bsm2_open_loop_10d",  # integration/conftest: shared 10-day open-loop BSM2 solve
-    "evaluated",     # test_bsm2_evaluation: EQI/OCI on a solved plant
-    "storage_run",   # test_bsm2_storage
-    "closed_sol",    # test_bsm2_control: DO closed-loop solve
-    "open_sol",      # test_bsm2_control: open-loop contrast solve
-    "control_run",   # test_bsm2_reject_control
-    "wastage_run",   # test_bsm2_wastage
-    "delay_run",     # test_bsm2_hydraulic_delay
-    "bypass_run",    # test_bsm2_bypass
-    "growth_setup",  # test_profile: calibrate + profile_likelihood on a growth model
+    "tests/integration/test_bsm2.py::steady",  # open-loop steady-state solve
+    "tests/integration/conftest.py::bsm2_open_loop_10d",  # shared 10-day open-loop BSM2 solve
+    "tests/integration/test_bsm2_evaluation.py::evaluated",  # EQI/OCI on a solved plant
+    "tests/integration/test_bsm2_storage.py::storage_run",
+    "tests/integration/test_bsm2_control.py::closed_sol",  # DO closed-loop solve
+    "tests/integration/test_bsm2_control.py::open_sol",  # open-loop contrast solve
+    "tests/integration/test_bsm2_reject_control.py::control_run",
+    "tests/integration/test_bsm2_wastage.py::wastage_run",
+    "tests/integration/test_bsm2_hydraulic_delay.py::delay_run",
+    "tests/integration/test_bsm2_bypass.py::bypass_run",
+    "tests/integration/test_profile.py::growth_setup",  # calibrate + profile_likelihood
 })
+
+
+def fixture_keys(item, root: Path) -> set[str]:
+    """``<file>::<name>`` of each fixture a test uses, where it is defined.
+
+    The definition in effect is the last of a name's definitions (a module's
+    fixture overrides a conftest's of the same name). A parametrize argname
+    is a pseudo-fixture defined inside pytest, outside ``root``, so its key
+    matches no entry of :data:`_SLOW_PLANT_FIXTURES`.
+
+    Parameters
+    ----------
+    item : pytest.Item
+        A collected test.
+    root : Path
+        The repository root the keys' files are relative to.
+
+    Returns
+    -------
+    set[str]
+        One key per fixture name the test requests.
+    """
+    keys = set()
+    info = getattr(item, "_fixtureinfo", None)  # absent on a non-function item
+    for name, defs in (info.name2fixturedefs.items() if info else ()):
+        source = Path(inspect.getsourcefile(defs[-1].func) or "").resolve()
+        keys.add(f"{os.path.relpath(source, root.resolve()).replace(os.sep, '/')}::{name}")
+    return keys
 
 
 def pytest_collection_modifyitems(config, items):
     """Mark any test using a full-plant-solving fixture ``slow`` (see above)."""
     slow = pytest.mark.slow
+    root = Path(config.rootpath)
     for item in items:
-        if _SLOW_PLANT_FIXTURES.intersection(getattr(item, "fixturenames", ())):
+        if _SLOW_PLANT_FIXTURES & fixture_keys(item, root):
             item.add_marker(slow)
 
 

@@ -44,7 +44,7 @@ from aquakin.plant import sensitivity as _sensitivity
 from aquakin.plant import spec as _spec
 from aquakin.plant import steady_solve as _steady
 from aquakin.plant.colored import ColoredJacobianManager
-from aquakin.plant.cstr import AerationUnit, _aeration_signal_name
+from aquakin.plant.cstr import Aeration, AerationUnit, _aeration_signal_name
 from aquakin.plant.dynamic_solve import _auto_colored_backward, _concrete_teval_key
 from aquakin.plant.errors import (
     UnitsError,
@@ -135,6 +135,22 @@ class ParameterLayout:
     # name. Appended after the kinetic blocks, so kinetic indices are unchanged.
     unit_flow_blocks: dict[str, tuple[int, int]] = field(default_factory=dict)
     total_size: int = 0
+
+
+def _shared_controller_settings(aeration: Aeration) -> tuple:
+    """The settings tanks sharing one aeration controller must agree on: its
+    setpoint, sensor, measured species and PI tuning (only ``gain`` is per tank)."""
+    return (
+        aeration.do_setpoint,
+        aeration.sensor,
+        aeration.species,
+        aeration.Kp,
+        aeration.Ti,
+        aeration.Tt,
+        aeration.kla_offset,
+        aeration.kla_min,
+        aeration.kla_max,
+    )
 
 
 def _senses_concentration(unit) -> bool:
@@ -977,7 +993,7 @@ class Plant:
 
         from aquakin.plant.control import PIController
 
-        groups: dict[str, list[tuple[str, Unit, object]]] = {}
+        groups: dict[str, list[tuple[str, Unit, Aeration]]] = {}
         for name in list(self._insertion_order):
             unit = self.units[name]
             aer = unit.aeration if isinstance(unit, AerationUnit) else None
@@ -987,29 +1003,9 @@ class Plant:
 
         for cid, members in groups.items():
             first_name, first_unit, a0 = members[0]
-            key = (
-                a0.do_setpoint,
-                a0.sensor,
-                a0.species,
-                a0.Kp,
-                a0.Ti,
-                a0.Tt,
-                a0.kla_offset,
-                a0.kla_min,
-                a0.kla_max,
-            )
+            key = _shared_controller_settings(a0)
             for nm, _u, a in members[1:]:
-                if (
-                    a.do_setpoint,
-                    a.sensor,
-                    a.species,
-                    a.Kp,
-                    a.Ti,
-                    a.Tt,
-                    a.kla_offset,
-                    a.kla_min,
-                    a.kla_max,
-                ) != key:
+                if _shared_controller_settings(a) != key:
                     raise ValueError(
                         f"CSTRUnits sharing aeration controller '{cid}' "
                         f"('{first_name}', '{nm}') must agree on its setpoint, "
@@ -1035,6 +1031,7 @@ class Plant:
             ctrl_name = a0.controller if a0.controller is not None else f"{first_name}_aeration"
             if ctrl_name in self._derived_units:
                 continue
+            assert a0.do_setpoint is not None, "only closed-loop aeration is grouped"
             self.add_unit(
                 PIController(
                     name=ctrl_name,

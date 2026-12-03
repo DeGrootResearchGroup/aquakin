@@ -17,6 +17,11 @@ supplies, the one-dimensional multispecies biofilm of Wanner & Gujer (1986):
 - The **thickness** then moves at the difference between the velocity arriving
   at the surface and the velocity at which detachment strips it:
   ``dL_f/dt = u(L_f) - u_det``.
+- Displacement alone sorts the species as sharply as their growth rates
+  differ, since nothing carries a population back against it. A film that
+  spreads sideways blunts that front, and a one-dimensional model stands in for
+  that with a **Fickian flux** down each species' own gradient
+  (:func:`matrix_diffusion`), which is optional and off by default.
 
 Discretization. The film is divided into a fixed number of layers spanning the
 *current* thickness, so the grid stretches and shrinks with ``L_f``. Writing the
@@ -41,7 +46,7 @@ from __future__ import annotations
 
 import jax.numpy as jnp
 
-from aquakin.integrate.finite_volume import divergence, upwind_flux
+from aquakin.integrate.finite_volume import diffusive_flux, divergence, upwind_flux
 
 #: Detachment laws, as the exponent of ``L_f`` in ``u_det = rate * L_f**power``.
 #: Constant erosion (0) strips a fixed velocity; linear (1) is proportional to
@@ -204,6 +209,56 @@ def advection_transport(layers, bulk, face_velocities, dLdt, dz, advect_mask):
     dilation = dLdt / (n_layers * dz)
     d_layers = advected - layers * dilation * advect_mask[None, :]
     return d_layers, -flux[0]  # positive leaving the film
+
+
+def matrix_diffusion(layers, diffusivity, dz, advect_mask):
+    """Spreading of the biofilm matrix itself, with both ends sealed.
+
+    Advection alone sorts the species as sharply as the production profile
+    does: nothing moves material against the displacement, so a layer's
+    composition is whatever was produced below it, and the front between two
+    populations stays a step. Real biofilms blunt that front -- cells divide
+    into their neighbours' space, the matrix is pushed about, and the surface
+    is rough rather than flat -- and models represent it either by resolving
+    the spreading in two dimensions or, in one dimension, by a Fickian flux
+    down the gradient of each particulate species. This is the second.
+
+    A single diffusivity for every carried species is what keeps the film
+    incompressible: the total particulate concentration is uniform at the
+    density, so the fluxes of the individual species sum to zero at every face
+    and the mixing moves composition without moving mass. Give each species its
+    own and that no longer holds.
+
+    Both boundary faces carry no flux. The wall is impermeable, and the surface
+    is where detachment already strips the film at the one velocity the
+    thickness balance is written with, so letting the matrix diffuse across it
+    as well would shed biomass the thickness never accounted for.
+
+    Parameters
+    ----------
+    layers : jnp.ndarray
+        Layer concentrations, shape ``(n_layers, n_species)``, surface first.
+    diffusivity : float or jnp.ndarray
+        Biomass diffusivity within the matrix (m^2 / time), one value for every
+        carried species. Zero disables the term.
+    dz : float or jnp.ndarray
+        Layer thickness.
+    advect_mask : jnp.ndarray
+        Boolean ``(n_species,)``: which species the biofilm matrix carries, the
+        same mask :func:`advection_transport` is given. Solubles have their own
+        diffusion against the bulk and must not be moved again here.
+
+    Returns
+    -------
+    jnp.ndarray
+        The diffusive contribution to each layer's rate, shape
+        ``(n_layers, n_species)``. It sums to zero over the film, weighted by
+        the layer thickness, because neither boundary face carries anything.
+    """
+    per_species = jnp.where(advect_mask, diffusivity, 0.0)
+    interior = diffusive_flux(layers, per_species, dz)
+    sealed = jnp.zeros((1, layers.shape[1]), dtype=interior.dtype)
+    return divergence(jnp.concatenate([sealed, interior, sealed], axis=0), dz)
 
 
 def layer_thickness(thickness, n_layers, floor: float = 1e-9):

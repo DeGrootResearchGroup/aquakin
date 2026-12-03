@@ -41,6 +41,7 @@ from aquakin.integrate.biofilm_growth import (
     advection_transport,
     advection_velocity,
     layer_thickness,
+    matrix_diffusion,
     surface_detachment,
     thickness_derivative,
 )
@@ -200,6 +201,17 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         Detachment coefficient, in the units its law implies: m/time for
         ``"constant"``, 1/time for ``"linear"``, 1/(m time) for ``"quadratic"``.
         Must be left at zero for ``"balance"``, which has no rate of its own.
+    matrix_diffusivity : float
+        How far the biofilm matrix mixes the attached species into each other
+        (m^2/time on the plant's clock), zero (the default) for none. Advection
+        alone stratifies as sharply as the production profile does, because
+        nothing carries a population back against the displacement; a real
+        biofilm blunts that front by spreading sideways, which a
+        one-dimensional model represents as a flux down each species' own
+        gradient. One value serves every attached species, so the mixing moves
+        composition without moving mass and the film stays at
+        ``biofilm_density``. Requires ``dynamic_thickness=True``, the only mode
+        whose attached biomass moves at all.
     output_port : str
         Name of the single output port (default ``"out"``).
     size_parameters : bool
@@ -231,6 +243,7 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
     biofilm_density: float | None = None
     detachment_rate: float = 0.0
     detachment_law: str = "quadratic"
+    matrix_diffusivity: float = 0.0
     output_port: str = "out"
     size_parameters: bool = False
 
@@ -306,45 +319,70 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         # Species the biofilm matrix carries with it: the particulates. Solubles
         # move by diffusion instead, so advecting them would double-count.
         self._advect_mask = ~soluble
-        if self.dynamic_thickness:
-            if self.biofilm_density is None or self.biofilm_density <= 0:
-                raise ValueError(
-                    f"IFASUnit '{self.name}' needs a positive biofilm_density (the total "
-                    f"particulate density of the film, e.g. 1e4 g_COD/m3) when "
-                    f"dynamic_thickness=True: it sets the displacement velocity."
-                )
-            if self.detachment_rate < 0:
-                raise ValueError(f"IFASUnit '{self.name}' detachment_rate must not be negative.")
-            if self.detachment_law not in DETACHMENT_LAWS:
-                raise ValueError(
-                    f"IFASUnit '{self.name}' detachment_law must be one of "
-                    f"{sorted(DETACHMENT_LAWS)}; got {self.detachment_law!r}."
-                )
-            if self.detachment_law == BALANCED_DETACHMENT and self.detachment_rate:
-                raise ValueError(
-                    f"IFASUnit '{self.name}' takes no detachment_rate with "
-                    f"detachment_law='{BALANCED_DETACHMENT}': the detachment velocity is "
-                    f"whatever holds the thickness, not something set independently. "
-                    f"Got detachment_rate={self.detachment_rate!r}."
-                )
-            seeded = self.biofilm_initial
-            if seeded is not None:
-                total = float(jnp.sum(jnp.asarray(seeded) * self._advect_mask))
-                if total > 0 and not 0.5 <= total / float(self.biofilm_density) <= 2.0:
-                    warnings.warn(
-                        f"IFASUnit '{self.name}': the seeded attached biomass sums to "
-                        f"{total:.4g} but biofilm_density is {self.biofilm_density:.4g}. "
-                        f"The film is modelled as incompressible at that density, so a "
-                        f"seed far from it starts the solve off its own constraint.",
-                        RuntimeWarning,
-                        stacklevel=3,
-                    )
+        self._check_growth_settings()
 
         # Bulk aeration vectors (the AerationUnit mixin, shared with CSTRUnit).
         self._setup_aeration()
 
         self._n = n
         self._n_comp = self.n_layers + 1
+
+    def _check_growth_settings(self) -> None:
+        """Check the settings that only a growing film uses, and warn on a bad seed.
+
+        Reads ``self._advect_mask``, so it runs after that is built.
+
+        Raises
+        ------
+        ValueError
+            If ``matrix_diffusivity`` is set without ``dynamic_thickness``, or
+            if a growing film has no positive ``biofilm_density``, a negative
+            ``detachment_rate`` or ``matrix_diffusivity``, an unknown
+            ``detachment_law``, or a ``detachment_rate`` under the balanced law.
+        """
+        if self.matrix_diffusivity and not self.dynamic_thickness:
+            raise ValueError(
+                f"IFASUnit '{self.name}' matrix_diffusivity needs dynamic_thickness=True: "
+                f"with a mature biofilm the attached biomass is held as a fixed reservoir, "
+                f"so there is nothing for it to mix."
+            )
+        if not self.dynamic_thickness:
+            return
+        if self.biofilm_density is None or self.biofilm_density <= 0:
+            raise ValueError(
+                f"IFASUnit '{self.name}' needs a positive biofilm_density (the total "
+                f"particulate density of the film, e.g. 1e4 g_COD/m3) when "
+                f"dynamic_thickness=True: it sets the displacement velocity."
+            )
+        if self.detachment_rate < 0:
+            raise ValueError(f"IFASUnit '{self.name}' detachment_rate must not be negative.")
+        if self.detachment_law not in DETACHMENT_LAWS:
+            raise ValueError(
+                f"IFASUnit '{self.name}' detachment_law must be one of "
+                f"{sorted(DETACHMENT_LAWS)}; got {self.detachment_law!r}."
+            )
+        if self.detachment_law == BALANCED_DETACHMENT and self.detachment_rate:
+            raise ValueError(
+                f"IFASUnit '{self.name}' takes no detachment_rate with "
+                f"detachment_law='{BALANCED_DETACHMENT}': the detachment velocity is "
+                f"whatever holds the thickness, not something set independently. "
+                f"Got detachment_rate={self.detachment_rate!r}."
+            )
+        if self.matrix_diffusivity < 0:
+            raise ValueError(f"IFASUnit '{self.name}' matrix_diffusivity must not be negative.")
+        seeded = self.biofilm_initial
+        if seeded is None:
+            return
+        total = float(jnp.sum(jnp.asarray(seeded) * self._advect_mask))
+        if total > 0 and not 0.5 <= total / float(self.biofilm_density) <= 2.0:
+            warnings.warn(
+                f"IFASUnit '{self.name}': the seeded attached biomass sums to "
+                f"{total:.4g} but biofilm_density is {self.biofilm_density:.4g}. "
+                f"The film is modelled as incompressible at that density, so a "
+                f"seed far from it starts the solve off its own constraint.",
+                RuntimeWarning,
+                stacklevel=4,
+            )
 
     # --- Unit protocol surface ------------------------------------------------
 
@@ -657,6 +695,12 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         d_layers, surface_flux = advection_transport(
             y[1:], bulk, faces, dLdt, dz, self._advect_mask
         )
+        # Mixing within the matrix carries no net mass, so it is added after the
+        # displacement velocity has been taken from the production alone.
+        if self.matrix_diffusivity:
+            d_layers = d_layers + matrix_diffusion(
+                y[1:], self.matrix_diffusivity, dz, self._advect_mask
+            )
         dydt = dydt.at[1:].add(d_layers)
         # What detaches enters the bulk, over the bulk volume it is shed into.
         dydt = dydt.at[0].add(surface_flux * area_per_volume)
