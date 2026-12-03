@@ -337,7 +337,7 @@ def _study_command(args) -> int:
 
 def main(argv=None) -> int:
     """Run the ``aquakin`` command line."""
-    parser = argparse.ArgumentParser(prog="aquakin", description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(prog="aquakin", description=(__doc__ or "").split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("serve", help="answer JSON-line requests from a front end")
     sub.add_parser("catalog", help="print the unit catalogue as JSON")

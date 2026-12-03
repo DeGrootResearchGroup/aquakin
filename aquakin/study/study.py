@@ -73,7 +73,6 @@ from aquakin.study.common import (
     FIT_SNAPSHOT,
     FITTED_FILE,
     FROZEN_FILE,
-    KINDS,
     MEASURED_STEADY_FILE,
     PARAMETERS_FILE,
     PARTIAL,
@@ -86,6 +85,7 @@ from aquakin.study.common import (
     SPEC_FILE,
     STREAMS_STEADY_FILE,
     STUDY_FILE,
+    Kind,
     StudyError,
     _Grid,
     _now,
@@ -97,6 +97,7 @@ from aquakin.study.common import FISHER_FILE as FISHER_FILE
 from aquakin.study.common import FISHER_SUMMARY_FILE as FISHER_SUMMARY_FILE
 from aquakin.study.common import FIT_FILE as FIT_FILE
 from aquakin.study.common import INDEX_FILE as INDEX_FILE
+from aquakin.study.common import KINDS as KINDS
 from aquakin.study.common import MEASURED_FILE as MEASURED_FILE
 from aquakin.study.common import PROFILE_FILE as PROFILE_FILE
 from aquakin.study.common import PROFILE_SUMMARY_FILE as PROFILE_SUMMARY_FILE
@@ -263,7 +264,7 @@ class _Experiment(BaseModel):
 
 class _Study(BaseModel):
     model_config = _STRICT
-    kind: Literal[KINDS]
+    kind: Kind
     description: str | None = None
     # The flowsheet, relative to the study folder (a live study's plant).
     flowsheet: str = f"../../{SPEC_FILE}"
@@ -876,6 +877,7 @@ def _run_fisher(plant, folder: Path, study: _Study, params, y0, out: Path, progr
 
 def _observations(folder: Path, study: _Study):
     """``(t, observations (n_t, n_channels), channel names)`` from the study's data table."""
+    assert study.data is not None, "_check_kind requires data of a calibrate or profile study"
     names = [
         f"{o.stream}.{name}" for o in study.observables for name in channel_names(_channels(o))
     ]
@@ -945,6 +947,7 @@ def _run_profile(plant, folder: Path, study: _Study, params, y0, out: Path, prog
 
     from aquakin.plant import plant_profile_likelihood
 
+    assert study.profile is not None, "_check_kind requires profile of a profile study"
     t, observations, _ = _observations(folder, study)
     arguments = _fit_arguments(plant, study, params, y0, progress)
     prof = plant_profile_likelihood(
@@ -1061,6 +1064,7 @@ def _fit_of(folder: Path, study: _Study) -> tuple[Path, _Study]:
     StudyError
         If there is no such study, or it is not a calibrate study.
     """
+    assert study.fit is not None, "_check_posterior requires fit"
     if (folder / FROZEN_FILE).is_file():
         fit_folder = folder / SNAPSHOT / FIT_SNAPSHOT
     else:
