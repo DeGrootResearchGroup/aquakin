@@ -86,9 +86,11 @@ def _model(name: str | None, path: str | None):
     from aquakin.plant.catalog import load_model_file
     from aquakin.schema.loader import load_model
 
-    if (name is None) == (path is None):
-        raise ValueError("give either the name of a shipped model or the path of a model file")
-    return load_model(name) if path is None else load_model_file(path)
+    if name is not None and path is None:
+        return load_model(name)
+    if path is not None and name is None:
+        return load_model_file(path)
+    raise ValueError("give either the name of a shipped model or the path of a model file")
 
 
 def describe_model(name: str | None = None, path: str | None = None) -> str:
