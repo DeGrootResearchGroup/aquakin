@@ -447,3 +447,14 @@ def test_a_law_reading_what_its_controller_cannot_sense_names_both(text, model, 
     sensed = request.getfixturevalue(model) if model else None
     with pytest.raises(ControlLawError, match=re.escape(message)):
         compile_law(text, {}, sensed, what="tank4")
+
+
+def test_the_law_reads_the_constants_it_is_given_and_otherwise_its_own():
+    """A controller's constants are plant parameters, so the law takes their
+    values at each evaluation; with none given it uses those it was compiled
+    with."""
+    law = compile_law("Kp*(sp - x) + c0", {"Kp": 2.0, "sp": 1.0, "c0": 0.5}, what="t")
+    signals = {"x": 0.25}
+    assert float(law(0.0, None, signals, None)) == pytest.approx(2.0, rel=1e-14)
+    live = {"Kp": 4.0, "sp": 1.5, "c0": -0.5}
+    assert float(law(0.0, None, signals, None, live)) == pytest.approx(4.5, rel=1e-14)

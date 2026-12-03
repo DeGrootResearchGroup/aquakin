@@ -102,7 +102,8 @@ class PIController(FlowParameterized):
         ``"<unit>_dosing.setpoint"``.
     Kp : float
         Proportional gain (output per unit of the measured variable). BSM2's DO
-        loop uses 25.
+        loop uses 25. ``Kp``, ``Ti``, ``Tt`` (with anti-windup) and ``offset`` are
+        plant parameters, ``"<controller>.Kp"`` and so on, like ``setpoint``.
     Ti : float
         Integral time (d, on the plant's clock). BSM2's DO loop uses 0.002.
     Tt : float
@@ -133,7 +134,7 @@ class PIController(FlowParameterized):
     use_antiwindup: bool = True
     input_port: str = "measured"
 
-    parameter_settings = ("setpoint",)
+    parameter_settings = ("setpoint", "Kp", "Ti", "Tt", "offset")
 
     def __post_init__(self) -> None:
         if self.measured_species not in self.model.species_index:
@@ -146,6 +147,13 @@ class PIController(FlowParameterized):
             raise ValueError(f"PIController '{self.name}': Ti must be > 0.")
         if self.use_antiwindup and self.Tt <= 0.0:
             raise ValueError(f"PIController '{self.name}': Tt must be > 0 with anti-windup.")
+
+    def _setpoint_values(self) -> dict[str, float | str]:
+        """The setpoint and the tuning; ``Tt`` only with anti-windup, where it acts."""
+        values = super()._setpoint_values()
+        if not self.use_antiwindup:
+            values.pop("Tt")
+        return values
 
     @property
     def state_size(self) -> int:
@@ -188,7 +196,7 @@ class PIController(FlowParameterized):
         )
         measured = stream.C[self._meas_idx]
         e = self._setting("setpoint", params) - measured
-        u = self.offset + self.Kp * e + state[0]
+        u = self._setting("offset", params) + self._setting("Kp", params) * e + state[0]
         u_sat = jnp.clip(u, self.out_min, self.out_max)
         return u, u_sat, e
 
@@ -226,14 +234,14 @@ class PIController(FlowParameterized):
         signals: dict | None = None,
     ) -> jnp.ndarray:
         u, u_sat, e = self._output(state, inputs, params)
-        dxi = (self.Kp / self.Ti) * e
+        dxi = (self._setting("Kp", params) / self._setting("Ti", params)) * e
         if self.use_antiwindup:
-            dxi = dxi + (1.0 / self.Tt) * (u_sat - u)
+            dxi = dxi + (1.0 / self._setting("Tt", params)) * (u_sat - u)
         return jnp.reshape(dxi, (1,))
 
 
 @dataclass
-class ExpressionController(StatelessUnit):
+class ExpressionController(StatelessUnit, FlowParameterized):
     """A stateless controller whose output is a law written as an expression.
 
     The law is read once, at construction, into plain JAX arithmetic, and its
@@ -267,8 +275,9 @@ class ExpressionController(StatelessUnit):
     law : str
         The control law, e.g. ``"clip(offset + Kp*([SNH] - sp), 0, 240)"``.
     constants : dict[str, float]
-        Named numbers the law uses (gains, setpoints, bounds). They are fixed
-        numbers, not plant parameters.
+        Named numbers the law uses (gains, setpoints, bounds). Each is a plant
+        parameter, ``"<controller>.<name>"`` (``"nh4_loop.Kp"``), that the law
+        reads at every evaluation.
     """
 
     name: str
@@ -277,6 +286,10 @@ class ExpressionController(StatelessUnit):
     signal_name: str
     law: str
     constants: dict[str, float] = field(default_factory=dict)
+
+    def _setpoint_values(self) -> dict[str, float | str]:
+        """The law's named constants, in the order given."""
+        return dict(self.constants)
 
     def __post_init__(self) -> None:
         what = f"ExpressionController '{self.name}'"
@@ -361,7 +374,8 @@ class ExpressionController(StatelessUnit):
                 f"ExpressionController '{self.name}'", self.model, stream.model, "its law"
             )
             C = stream.C
-        return {self.signal_name: self._law(t, C, signals or {}, params)}
+        constants = {name: self._setting(name, params) for name in self.constants}
+        return {self.signal_name: self._law(t, C, signals or {}, params, constants)}
 
     def compute_outputs(
         self,
