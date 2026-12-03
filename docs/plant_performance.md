@@ -1846,7 +1846,7 @@ cost-OPEX deliverables, plus a standardized side-by-side KPI table:
   AR6 100-yr GWP defaults (N₂O 273, biogenic CH₄ 27) and a representative grid
   factor, all overridable. The plant-coupled `direct_n2o_emission(plant, solution,
   params)` (in [`bsm/evaluation.py`](aquakin/plant/bsm/evaluation.py)) reconstructs
-  the stripped N₂O from a solved plant (reusing the control-aware `_kla_history`
+  the stripped N₂O from a solved plant (reusing the control-aware `kla_history`
   and reading the dissolved `SN2O` per reactor); it returns **0** when the AS
   model has no `SN2O` state (the standard ASM1 BSM2 plant — only an N₂O-capable
   model such as `asm3_2step_n2o` gives a non-zero direct term).

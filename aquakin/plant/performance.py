@@ -30,8 +30,8 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.plant._constants import EPS_Q
-from aquakin.plant.aeration_history import _DO_SATURATION, _aeration_energy, _as_reactors
-from aquakin.plant.biogas import _digester_unit_name
+from aquakin.plant.aeration_history import DO_SATURATION, mixed_reactors, plant_aeration_energy
+from aquakin.plant.biogas import digester_unit_name
 from aquakin.plant.calibrate import PlantObservable
 from aquakin.plant.cost import CostFactors, OperatingCost, operating_cost
 from aquakin.plant.design import main_influent, sludge_metrics
@@ -205,7 +205,7 @@ class EvaluationSettings:
     indices: bool = False
     cost_factors: CostFactors | None = None
     grid_factor: float | None = None
-    do_saturation: float = _DO_SATURATION
+    do_saturation: float = DO_SATURATION
 
 
 @dataclass
@@ -497,12 +497,14 @@ def _energy(run: _Run, do_saturation: float) -> dict:
     if plant.time_unit not in (None, "d"):
         notes.append(f"energy: the plant's clock is {plant.time_unit!r}; it needs days")
         return {}
-    reactors = _as_reactors(plant)
+    reactors = mixed_reactors(plant)
     if not reactors:
         notes.append("energy: the plant has no activated-sludge reactor")
         return {}
     t = run.solution.t
-    ae, _, kla = _aeration_energy(plant, run.solution, run.params, t, reactors, None, do_saturation)
+    ae, _, kla = plant_aeration_energy(
+        plant, run.solution, run.params, t, reactors, None, do_saturation
+    )
     pumped = [_role_flow(run, r) for r in ("internal_recycle", "ras", "wastage")]
     pe = pumping_energy(t, *pumped)
     missing = [r for r in ("internal_recycle", "ras", "wastage") if r not in run.ev.roles]
@@ -525,7 +527,7 @@ def _energy(run: _Run, do_saturation: float) -> dict:
 def _digester_volume(plant) -> float:
     """The anaerobic digester's volume, which is always mixed (0 without one)."""
     try:
-        return float(plant.units[_digester_unit_name(plant)].volume)
+        return float(plant.units[digester_unit_name(plant)].volume)
     except NoDigesterError:
         return 0.0
 

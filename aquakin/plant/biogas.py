@@ -53,17 +53,33 @@ class DigesterGas:
         return float(time_average(self.ch4, self.t))
 
 
-def _digester_unit_name(plant) -> str:
-    """The name of the anaerobic digester: the first unit whose headspace vents
-    biogas (:class:`~aquakin.plant.units.BiogasHeadspaceUnit`) or that runs an
-    ADM1 model with its gas headspace states, or a clear error if the plant has
-    none."""
+def digester_unit_name(plant) -> str:
+    """The name of the anaerobic digester.
+
+    It is the first unit whose headspace vents biogas
+    (:class:`~aquakin.plant.units.BiogasHeadspaceUnit`) or that runs an ADM1
+    model with its gas headspace states.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant.
+
+    Returns
+    -------
+    str
+        The digester's unit name.
+
+    Raises
+    ------
+    NoDigesterError
+        If the plant has no such unit.
+    """
     for name in plant.list_units():
         unit = plant.units[name]
         if isinstance(unit, BiogasHeadspaceUnit):
             return name
-        net = getattr(unit, "model", None)
-        if net is not None and "S_gas_ch4" in net.species_index:
+        if "S_gas_ch4" in unit.model.species_index:
             return name
     raise NoDigesterError(
         "This plant has no anaerobic digester (no unit with a gas headspace), so "
@@ -84,7 +100,7 @@ def digester_gas(plant, solution, params=None) -> DigesterGas:
     from the unit's :class:`~aquakin.plant.units.Biogas`, per day whatever the
     plant's time unit. Reached as ``plant.digester_gas(solution)``.
     """
-    name = _digester_unit_name(plant)
+    name = digester_unit_name(plant)
     params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
     plant._build_parameter_layout()
     p = plant._params_for_unit(name, params_full)
@@ -131,7 +147,7 @@ def _headspace_digester_gas(plant, solution, name, unit_params) -> DigesterGas:
         return gas.partial_pressures.get(g, zero) / PA_PER_BAR
 
     # The unit's flows are per its plant time unit; report per day.
-    flow = gas.flow * _per_day(plant)
+    flow = gas.flow * per_day_factor(plant)
     # Moles of CH4 per m3 of headspace gas (ideal gas), times the vented flow.
     ch4 = flow * bar("CH4") * PA_PER_BAR / (R_GAS * gas.temperature) * CH4_G_PER_MOL / 1e3
     return DigesterGas(
@@ -144,8 +160,18 @@ def _headspace_digester_gas(plant, solution, name, unit_params) -> DigesterGas:
     )
 
 
-def _per_day(plant) -> float:
-    """The factor taking a rate per the plant's time unit to a rate per day:
-    1 on a plant in days, and on one with no time unit (no day to convert to).
+def per_day_factor(plant) -> float:
+    """The factor taking a rate per the plant's time unit to a rate per day.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant.
+
+    Returns
+    -------
+    float
+        1 on a plant in days, and on one with no time unit (no day to convert
+        to); otherwise the number of the plant's time units in a day.
     """
     return 1.0 if plant.time_unit is None else native_time_factor(plant.time_unit, "d")

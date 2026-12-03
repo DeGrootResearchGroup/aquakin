@@ -43,13 +43,13 @@ import jax
 import jax.numpy as jnp
 
 from aquakin.plant.aeration_history import (
-    _DO_SATURATION,
-    _aeration_energy,
-    _as_reactors,
-    _kla_history,
+    DO_SATURATION,
+    kla_history,
+    mixed_reactors,
+    plant_aeration_energy,
 )
 from aquakin.plant.balance import oxygen_transfer_history
-from aquakin.plant.biogas import _per_day, digester_gas
+from aquakin.plant.biogas import digester_gas, per_day_factor
 from aquakin.plant.dosing import dose_flow_series
 from aquakin.plant.metrics import (
     _EQI_WEIGHTS,
@@ -369,7 +369,7 @@ def evaluate_bsm2(
     internal_recycle_port: str = _INTERNAL_RECYCLE_PORT,
     ras_port: str = _RAS_PORT,
     waste_port: str = _WASTE_PORT,
-    do_saturation: float = _DO_SATURATION,
+    do_saturation: float = DO_SATURATION,
     digester_feed_T_C: float = _DIGESTER_FEED_T_C,
     aeration_system=None,
 ) -> BSM2Evaluation:
@@ -473,9 +473,9 @@ def evaluate_bsm2(
     # ----- Aeration + mixing energy (actual kLa over the run). Both span all AS
     # reactors: anoxic tanks add no aeration (kLa=0) but do need mixing. The
     # mixing threshold reads the clean-water kLa: the air flow mixes the tank.
-    reactors = _as_reactors(plant)
+    reactors = mixed_reactors(plant)
     volumes = jnp.asarray([float(plant.units[n].volume) for n in reactors])
-    AE, air_flow, kla_hist = _aeration_energy(
+    AE, air_flow, kla_hist = plant_aeration_energy(
         plant, solution, params, t, reactors, aeration_system, do_saturation
     )
     V_digester = float(plant.units["digester"].volume)
@@ -654,7 +654,7 @@ def evaluate_bsm1(
     internal_recycle_port: str = _BSM1_INTERNAL_RECYCLE_PORT,
     ras_port: str = _BSM1_RAS_PORT,
     waste_port: str = _BSM1_WASTE_PORT,
-    do_saturation: float = _DO_SATURATION,
+    do_saturation: float = DO_SATURATION,
     aeration_system=None,
 ) -> BSM1Evaluation:
     """Compute the BSM1 performance indices from a solved plant.
@@ -719,10 +719,10 @@ def evaluate_bsm1(
     eqi = effluent_quality_index(t, eff_C, eff_Q, model, params=params_asm)
     averages = effluent_averages(t, eff_C, eff_Q, model, params=params_asm)
 
-    # ----- Aeration energy (actual kLa over the run; see _aeration_energy). -----
-    reactors = _as_reactors(plant)
+    # ----- Aeration energy (actual kLa over the run; see plant_aeration_energy). -----
+    reactors = mixed_reactors(plant)
     volumes = jnp.asarray([float(plant.units[n].volume) for n in reactors])
-    AE, air_flow, kla_hist = _aeration_energy(
+    AE, air_flow, kla_hist = plant_aeration_energy(
         plant, solution, params, t, reactors, aeration_system, do_saturation
     )
     aerated = [reactors[i] for i in range(len(reactors)) if float(jnp.max(kla_hist[:, i])) > 0.0]
@@ -820,7 +820,7 @@ def direct_n2o_emission(
         time unit; on a plant without one (``plant.time_unit`` is ``None``), kg N
         per unit of its clock.
     """
-    reactors = _as_reactors(plant)
+    reactors = mixed_reactors(plant)
     # Reactors whose model resolves the dissolved N₂O state.
     n2o_reactors = [n for n in reactors if n2o_species in plant.units[n].model.species_index]
     if not n2o_reactors:
@@ -837,7 +837,7 @@ def direct_n2o_emission(
         _estimated_n2o_emission(plant, solution, params, estimated, n2o_species, kla_ratio)
     )
     # The transfers are rates per the plant's time unit; report per day.
-    return per_time_unit * _per_day(plant)
+    return per_time_unit * per_day_factor(plant)
 
 
 def _solved_n2o_emission(plant, solution, params, tanks, n2o_species) -> float:
@@ -863,7 +863,7 @@ def _estimated_n2o_emission(plant, solution, params, tanks, n2o_species, kla_rat
 
     if not tanks:
         return 0.0
-    kla_hist = _kla_history(plant, solution, params, tanks, process_water=True)
+    kla_hist = kla_history(plant, solution, params, tanks, process_water=True)
     volumes = jnp.asarray([float(plant.units[n].volume) for n in tanks])
     s_n2o = jnp.stack([solution.C_named(n, n2o_species) for n in tanks], axis=1)
     sats = []

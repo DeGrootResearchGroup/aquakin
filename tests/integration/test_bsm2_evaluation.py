@@ -552,7 +552,7 @@ def test_time_unit_override_leaves_bsm2_metrics_unchanged(bsm2_asm1, adm1):
     influent so the feed temperature is read from the streams."""
     import numpy as np
 
-    from aquakin.plant.aeration_history import _kla_history
+    from aquakin.plant.aeration_history import kla_history
     from aquakin.plant.balance import _biogas_cod
     from aquakin.plant.bsm import bsm2_warm_start
     from aquakin.plant.bsm.bsm2 import BSM2_CONSTANT_INFLUENT_T
@@ -571,9 +571,9 @@ def test_time_unit_override_leaves_bsm2_metrics_unchanged(bsm2_asm1, adm1):
     np.testing.assert_allclose(np.asarray(hours.t_native), [0.0, 1.0])
 
     tanks = plant.activated_sludge_reactors(require_volume=True)
-    kla = _kla_history(plant, days, params, tanks)
+    kla = kla_history(plant, days, params, tanks)
     assert kla.shape == (2, len(tanks)) and np.all(np.isfinite(kla))
-    np.testing.assert_allclose(_kla_history(plant, hours, params, tanks), kla)
+    np.testing.assert_allclose(kla_history(plant, hours, params, tanks), kla)
 
     # Every stream carries the influent temperature (K), not the 35 °C fallback.
     np.testing.assert_allclose(
