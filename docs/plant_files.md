@@ -280,8 +280,11 @@ Series in time, a calibration's fitted channels and data, and a posterior's
 draws are read with `read_results(path, table)`, which reads only the columns,
 time window (`t=(start, end)`) and every n-th row asked for, or gives their
 statistics (`stats=True`: minimum, maximum, mean, time-weighted mean,
-percentiles and final value), so a long run is never read whole to look at
-one channel. A stream a simulation in time did not save, the return sludge or
+percentiles and final value, and for a stream that carries its flow, each
+concentration's flow-weighted mean and mean load), so a long run is never read
+whole to look at one channel. A run writes the statistics of every series it
+saved to `results/statistics.yaml`, where `read_results` finds them for a
+whole table; a time window or a stride computes them afresh. A stream a simulation in time did not save, the return sludge or
 the flow between two tanks, is rebuilt from the unit states it did save:
 `read_results(path, "stream:ras")` (by its name, or `"unit.port"`) gives its
 flow, temperature and every species at the saved times, exactly as if the run
