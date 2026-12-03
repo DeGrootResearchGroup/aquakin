@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.plant.flow_setpoint import FlowParameterized
+from aquakin.plant.sized import SizedUnit
 from aquakin.plant.streams import mixed_scalars
 from aquakin.plant.temperature import OPERATING_T_SIGNAL
 from aquakin.plant.units import ModelTimeScaling
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from aquakin.plant.streams import Stream
 
 
-class KineticUnit(ModelTimeScaling, FlowParameterized):
+class KineticUnit(ModelTimeScaling, SizedUnit):
     """Mixin for a plant unit whose ``rhs`` evaluates a kinetic model.
 
     A consumer sets ``self.model`` and ``self.name`` and calls
@@ -176,15 +176,15 @@ class KineticUnit(ModelTimeScaling, FlowParameterized):
         return self._reaction(C, params, self._reaction_conditions(inputs, signals, params))
 
     def reaction_volumes(self, state: jnp.ndarray, params: jnp.ndarray):
-        """The volume each species' reaction term acts in: the unit's fixed
-        ``volume`` for every species.
+        """The volume each species' reaction term acts in: the unit's
+        ``volume`` (:meth:`volume_at`) for every species.
 
         Parameters
         ----------
         state : jnp.ndarray
-            The unit's state (unused: the volume is fixed).
+            The unit's state (unused: the volume is not a state).
         params : jnp.ndarray
-            The unit's parameter vector (unused).
+            The unit's parameter vector.
 
         Returns
         -------
@@ -192,7 +192,7 @@ class KineticUnit(ModelTimeScaling, FlowParameterized):
             Shape ``(n_species,)`` (m³).
         """
 
-        return np.full(self.model.n_species, float(self.volume))
+        return np.full(self.model.n_species, float(self.volume_at(params)))
 
 
 class AdjustableTemperatureUnit(KineticUnit):

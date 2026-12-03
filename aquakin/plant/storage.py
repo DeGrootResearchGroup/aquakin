@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 
 from aquakin.plant._constants import check_positive
-from aquakin.plant.flow_setpoint import FlowParameterized
+from aquakin.plant.sized import SizedUnit
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import context_state
 
@@ -48,7 +48,7 @@ _EPS_V = 1e-9  # guard the 1/V mixing term
 
 
 @dataclass
-class StorageTank(FlowParameterized):
+class StorageTank(SizedUnit):
     """A variable-volume storage tank with a level-gated overflow bypass.
 
     Parameters
@@ -96,6 +96,10 @@ class StorageTank(FlowParameterized):
         model's default concentrations.
     input_port : str, optional
         Inlet port name (default ``"in"``).
+    size_parameters : bool
+        Make ``volume`` the plant parameter ``"<unit>.volume"``, for a design
+        study that sizes the tank (default ``False``: a fixed size). It sets the
+        safety levels; the initial level is a fraction of the built ``volume``.
     """
 
     name: str
@@ -111,6 +115,7 @@ class StorageTank(FlowParameterized):
     empty_fraction: float = 0.1
     initial_concentrations: jnp.ndarray | None = None
     input_port: str = "in"
+    size_parameters: bool = False
 
     parameter_settings = ("output_flow", "level_setpoint", "level_gain", "output_flow_bias")
 
@@ -136,8 +141,8 @@ class StorageTank(FlowParameterized):
         the liquid volume ``V``."""
         return (*self.model.species, "V")
 
-    def liquid_volume(self, state: jnp.ndarray):
-        """The liquid volume held (the trailing state entry).
+    def liquid_volume(self, state: jnp.ndarray, params=None):
+        """The liquid volume held (the trailing state entry; ``params`` is unused).
 
         The explicit mass-balance inventory contract (see
         :func:`aquakin.plant.balance._unit_inventory`): a unit holding a single
@@ -175,7 +180,7 @@ class StorageTank(FlowParameterized):
 
     def _flow_split(self, V: jnp.ndarray, Q_in: jnp.ndarray, params):
         """Return ``(Q_out, Q_bypass, Q_in_stored)`` from the level and inflow."""
-        Vmax = float(self.volume)
+        Vmax = self._size("volume", params)
         Q_req = self._release_request(V, params)
         full = self.full_fraction * Vmax <= V
         empty = self.empty_fraction * Vmax >= V

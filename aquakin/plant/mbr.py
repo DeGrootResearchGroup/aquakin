@@ -87,6 +87,9 @@ class MBRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         Initial fouling resistance (default 0).
     input_port, permeate_port, waste_port : str
         Port names (``"feed"`` / ``"permeate"`` / ``"waste"``).
+    size_parameters : bool
+        Make ``volume`` the plant parameter ``"<unit>.volume"``, for a design
+        study that sizes the bioreactor (default ``False``: a fixed size).
     """
 
     name: str
@@ -107,6 +110,7 @@ class MBRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
     input_port: str = "feed"
     permeate_port: str = "permeate"
     waste_port: str = "waste"
+    size_parameters: bool = False
 
     parameter_settings = (
         "fouling_rate",
@@ -173,14 +177,14 @@ class MBRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         n = self.model.n_species
         return state[:n], state[n]
 
-    def liquid_volume(self, state: jnp.ndarray):
-        """The (fixed) reactor liquid volume.
+    def liquid_volume(self, state: jnp.ndarray, params=None):
+        """The reactor liquid volume (:meth:`volume_at`; not a state).
 
         The explicit mass-balance inventory contract (see
         :func:`aquakin.plant.balance._unit_inventory`): the trailing fouling
         resistance ``R_f`` carries no mass, so the inventory is ``volume*C``.
         """
-        return jnp.asarray(self.volume)
+        return jnp.asarray(self.volume_at(params))
 
     def coupling_pattern(self):
         """Structural Jacobian sparsity.
@@ -289,7 +293,7 @@ class MBRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         # concentrates -- the defining MBR behaviour, SRT = V / Q_waste.
         convection = (
             q_in * s_in.C - q_perm * (self._permeate_multiplier(params) * C) - q_waste * C
-        ) / self.volume
+        ) / self._size("volume", params)
 
         # Kinetics and aeration at the operating temperature (under a heat-balance
         # model the tank's own temperature state), exactly as the CSTR does.

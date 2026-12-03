@@ -69,7 +69,7 @@ from aquakin.plant._flow_split import (
     validate_controlled_split,
 )
 from aquakin.plant.coupling import CouplingAware
-from aquakin.plant.flow_setpoint import FlowParameterized
+from aquakin.plant.sized import SizedUnit
 from aquakin.plant.streams import Stream
 from aquakin.utils.units import conversion_factor
 
@@ -132,7 +132,7 @@ class SettlingCoefficients:
 
 
 @dataclass
-class TakacsClarifier(FlowParameterized, CouplingAware):
+class TakacsClarifier(SizedUnit, CouplingAware):
     """A 10-layer 1-D secondary clarifier.
 
     Parameters
@@ -253,6 +253,10 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
     input_port : str
     overflow_port : str
     underflow_port : str
+    size_parameters : bool
+        Make ``area`` and ``height`` the plant parameters ``"<unit>.area"`` and
+        ``"<unit>.height"``, for a design study that sizes the settler (default
+        ``False``: fixed sizes). The layer count and the feed layer stay fixed.
     """
 
     name: str
@@ -281,6 +285,9 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
     input_port: str = "inlet"
     overflow_port: str = "overflow"
     underflow_port: str = "underflow"
+    size_parameters: bool = False
+
+    size_settings = ("area", "height")
 
     def __post_init__(self) -> None:
         # Ordered: index resolution (validates species) feeds the geometry
@@ -443,6 +450,27 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         not enter the settling physics, which are layered.
         """
         return float(self.area) * float(self.height)
+
+    def volume_at(self, params_unit):
+        """Total liquid volume (m³), area × depth, at ``params_unit``.
+
+        Parameters
+        ----------
+        params_unit : jnp.ndarray or None
+            The unit's parameter vector.
+
+        Returns
+        -------
+        float or jnp.ndarray
+            The volume.
+        """
+        if not self.size_parameters:
+            return self.volume
+        return self._size("area", params_unit) * self._size("height", params_unit)
+
+    def _layer_volume(self, params_unit):
+        """The volume of one layer (m³), ``area × height / n_layers``."""
+        return self._size("area", params_unit) * self._size("height", params_unit) / self.n_layers
 
     @property
     def input_ports(self) -> list[str]:
@@ -633,7 +661,7 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         """Reshape the flat state into ``(n_layers, n_part)``."""
         return state.reshape((self.n_layers, self._n_part))
 
-    def solids_mass(self, state: jnp.ndarray) -> jnp.ndarray:
+    def solids_mass(self, state: jnp.ndarray, params=None) -> jnp.ndarray:
         """Total settleable-solids mass held in the clarifier (g).
 
         Sums each layer's TSS over the equal layer volumes
@@ -646,6 +674,9 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         state : jnp.ndarray
             The clarifier's flat state vector: shape ``(n_layers × n_part,)`` in
             ``"per_species"`` mode, ``(n_layers,)`` in ``"lumped_tss"`` mode.
+        params : jnp.ndarray, optional
+            The unit's parameter vector, for its ``area`` and ``height`` when they
+            are parameters (its own sizes when ``None``).
 
         Returns
         -------
@@ -658,8 +689,7 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         else:
             layered = self._layered(part_state)  # (n_layers, n_part)
             tss_per_layer = jnp.sum(layered * self._factors_arr[None, :], axis=1)
-        layer_volume = self.area * self.height / self.n_layers
-        return jnp.sum(tss_per_layer) * layer_volume
+        return jnp.sum(tss_per_layer) * self._layer_volume(params)
 
     def component_inventory(self, state, content, params):
         """Canonical-component inventory held in the settler blanket
@@ -699,7 +729,8 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         content : dict of str to ndarray
             ``{component: (n_species,) canonical content}`` for this model.
         params : jnp.ndarray
-            This unit's parameter vector (unused; part of the shared contract).
+            This unit's parameter vector (for ``area`` and ``height`` when they
+            are parameters).
 
         Returns
         -------
@@ -709,7 +740,8 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         """
         import numpy as np
 
-        layer_vol = float(self.area) * float(self.height) / int(self.n_layers)
+        area, height = self._size("area", params), self._size("height", params)
+        layer_vol = float(area) * float(height) / int(self.n_layers)
         sv = np.asarray(state)
         pb = int(self._part_block_size)
         out = {}
@@ -996,9 +1028,10 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         coef = self._settling(params)
         X_min = coef.fns * tss_in
 
-        h_layer = self.height / self.n_layers
-        v_up = overflow_Q / self.area
-        v_down = underflow_Q / self.area
+        area = self._size("area", params)
+        h_layer = self._size("height", params) / self.n_layers
+        v_up = overflow_Q / area
+        v_down = underflow_Q / area
 
         part_state, sol_layered = self._unpack(state)
 
@@ -1014,14 +1047,14 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
             settling = self._settling_divergence(
                 tss, X_min, h_layer, factors=jnp.ones((1,)), coef=coef
             )
-            convection = self._convection(tss, tss_in[None], Q_in, v_up, v_down, h_layer)
+            convection = self._convection(tss, tss_in[None], Q_in, v_up, v_down, h_layer, area)
             part_dstate = (convection + settling).reshape((-1,))
         else:
             layered = self._layered(part_state)  # (n_layers, n_part)
             # The per-layer derivative is convection (bulk up/down transport plus
             # the feed inflow) plus the Takács settling divergence.
             settling = self._settling_divergence(layered, X_min, h_layer, coef=coef)
-            convection = self._convection(layered, C_in_part, Q_in, v_up, v_down, h_layer)
+            convection = self._convection(layered, C_in_part, Q_in, v_up, v_down, h_layer, area)
             part_dstate = (convection + settling).reshape((-1,))
 
         if sol_layered is None:
@@ -1031,9 +1064,9 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         # feed soluble enters at the feed layer and is carried up/down by the
         # same v_up/v_down field). The shared _convection serves both blocks.
         C_in_sol = s_in.C[self._sol_idx_arr]  # (n_sol,)
-        sol_dstate = self._convection(sol_layered, C_in_sol, Q_in, v_up, v_down, h_layer).reshape(
-            (-1,)
-        )
+        sol_dstate = self._convection(
+            sol_layered, C_in_sol, Q_in, v_up, v_down, h_layer, area
+        ).reshape((-1,))
         return jnp.concatenate([part_dstate, sol_dstate])
 
     def _settling_divergence(
@@ -1100,6 +1133,7 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         v_up: jnp.ndarray,
         v_down: jnp.ndarray,
         h_layer: float,
+        area,
     ) -> jnp.ndarray:
         """Net convective transport per layer (inflow minus outflow), shape
         ``(n_layers, n_comp)``.
@@ -1124,7 +1158,7 @@ class TakacsClarifier(FlowParameterized, CouplingAware):
         # in the clarification zone, and the inlet at the feed layer.
         conv_in_down = (v_down / h_layer) * below * is_below_feed[:, None]
         conv_in_up = (v_up / h_layer) * above * is_above_feed[:, None]
-        feed_inflow = (Q_in / (self.area * h_layer)) * C_in_part[None, :] * is_feed[:, None]
+        feed_inflow = (Q_in / (area * h_layer)) * C_in_part[None, :] * is_feed[:, None]
         conv_in = conv_in_down + conv_in_up + feed_inflow
 
         # Outflow: v_down below feed, v_up above, (v_up + v_down) at the feed.
