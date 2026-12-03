@@ -139,7 +139,7 @@ that imports both. Keep it that way rather than copying knowledge across:
 - **Apply and a choice that redraws the form block it (a row `waiting`, the
   form `inert`) until Python's rows, which replace any entry, arrive**: so
   `apply_form` / `reshape_form` send rows back on every path (`_resend_rows`).
-  Browser tests type with click and keyboard: Playwright's `fill` ignores `inert`.
+  `fill` ignores `inert`: `tests/ui/test_browser_typing.py` refuses it while held.
 - **Removing a wired port asks first** (`Flowsheet.dropped_by`; nothing changes
   until `confirm_apply`).
 - **aquakin's checks run in the background** (`schedule_checks`, after
