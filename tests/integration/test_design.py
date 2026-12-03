@@ -261,23 +261,23 @@ def test_reactor_units_autodetect_fails_without_as_reactors():
 
 
 def test_pick_influent_branches():
-    """`_pick_influent` reads only `plant.influents`, so exercise its four
+    """`main_influent` reads only `plant.influents`, so exercise its four
     branches with lightweight stubs (no plant build/solve needed)."""
     from types import SimpleNamespace
 
-    from aquakin.plant.design import _pick_influent
+    from aquakin.plant.design import main_influent
 
     a, b, feed = object(), object(), object()
     # Sole influent -> returned.
-    assert _pick_influent(SimpleNamespace(influents={"only": a}), None) is a
+    assert main_influent(SimpleNamespace(influents={"only": a}), None) is a
     # Several, one named "feed" -> the feed.
-    assert _pick_influent(SimpleNamespace(influents={"x": a, "feed": feed}), None) is feed
+    assert main_influent(SimpleNamespace(influents={"x": a, "feed": feed}), None) is feed
     # Several, no "feed" -> must disambiguate.
     with pytest.raises(ValueError, match="pass influent_name="):
-        _pick_influent(SimpleNamespace(influents={"x": a, "y": b}), None)
+        main_influent(SimpleNamespace(influents={"x": a, "y": b}), None)
     # Explicit unknown name -> clear error.
     with pytest.raises(ValueError, match="Unknown influent"):
-        _pick_influent(SimpleNamespace(influents={"x": a}), "ghost")
+        main_influent(SimpleNamespace(influents={"x": a}), "ghost")
 
 
 # ----- Achieved metrics from a plant solution ------------------------------

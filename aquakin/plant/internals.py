@@ -104,6 +104,8 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     "plant/results.py": frozenset({"_is_concentration_unit", "_state_layout", "_unit_or_raise"}),
     # Saving a solution pads a kinetic-only parameter vector as the solves do.
     "plant/saved/writer.py": frozenset({"_coerce_params"}),
+    # An evaluation pads the parameters, reads a stream's unit and its model's parameters.
+    "plant/performance.py": frozenset({"_coerce_params", "_params_for_unit", "_parse_endpoint"}),
     # Sensitivity builds its own compiled solves around the plant's RHS.
     "plant/sensitivity.py": frozenset(
         {
