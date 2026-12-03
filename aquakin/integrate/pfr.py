@@ -8,6 +8,7 @@ import diffrax
 import jax
 import jax.numpy as jnp
 
+from aquakin.core.charts import Axis
 from aquakin.core.conditions import SpatialConditions
 from aquakin.core.model import CompiledModel
 from aquakin.integrate._common import (
@@ -58,8 +59,8 @@ class PFRSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSolutionMi
         # A PFR profile is indexed by axial position, not time.
         return "x", self.x
 
-    def _independent_axis_label(self) -> str:
-        return "axial position [m]"
+    def _independent_axis(self) -> tuple[str, Axis]:
+        return "xy", Axis("axial position", "m", "x")
 
 
 class PlugFlowReactor(GradientCheckMixin):

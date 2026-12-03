@@ -16,7 +16,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from aquakin_ui.jobs import StudyRun
 from aquakin_ui.results import (
     SIMULATE,
     analysis_view,
@@ -560,7 +559,7 @@ def _start_run(self: Editor, study: dict, *, replace: bool) -> None:
         **self.state.study_progress,
         name: {"fraction": None, "message": "starting"},
     }
-    self._runs[name] = StudyRun(
+    self._runs[name] = self.start_run(
         study["path"], lambda event: self._on_run_event(name, event), replace=replace
     )
     self._mark_running()
