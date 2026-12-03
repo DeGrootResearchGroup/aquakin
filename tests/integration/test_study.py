@@ -1946,3 +1946,100 @@ def test_a_runs_results_size_is_estimated_before_it_runs(project, monkeypatch):
     assert "give the times to save (time.t_eval)" in unknown["warning"]
     steady = _study(project, "steady_size", {"kind": "simulate"})
     assert estimate_results(steady) == {"rows": None, "columns": None, "bytes": None, "warning": None}
+
+
+# -- a study's charts, drawn for the editor (study_charts) ---------------------
+
+
+def test_a_run_in_times_charts_are_its_saved_streams_drawn(project):
+    """A chart per channel, each the chart of that channel of the saved results
+    (read through ``load_results``, the other reader of the same files)."""
+    from aquakin.core.charts import to_svg
+    from aquakin.plant import load_results, stream_chart
+    from aquakin.study import study_charts
+
+    folder = _study(project, "dynamic", DYNAMIC)
+    run_study(folder)
+    charts = study_charts(folder, "effluent", ["TN", "SNH"])
+    saved = load_results(folder / "results")
+    assert charts == [
+        {"channel": c, "svg": to_svg(stream_chart(saved, "effluent", c))} for c in ("TN", "SNH")
+    ]
+    assert "TN (g_N/m³)" in charts[0]["svg"] and charts[0]["svg"].count("<polyline") == 1
+    with pytest.raises(StudyError, match="need a stream and its channels"):
+        study_charts(folder)
+    with pytest.raises(KeyError, match="effluent has no channel 'NH4'"):
+        study_charts(folder, "effluent", ["NH4"])
+    # a kind whose results are tables has no charts
+    fisher = _study(project, "fisher", {"kind": "fisher", "free": ["asm1_local.muH"],
+                                        "observables": [{"stream": "effluent", "channels": ["SS"]}],
+                                        "t_obs": [0.1, 0.2], "t_span": [0, 0.2], "sigma": 1})
+    run_study(fisher)
+    assert study_charts(fisher) == []
+
+
+def test_a_calibrations_charts_are_its_fit_against_its_data(fitted_plant):
+    """A chart per fitted channel: the fitted table as the line, the data table
+    as the points."""
+    from aquakin.core.charts import to_svg
+    from aquakin.integrate.calibration.charts import fit_chart
+    from aquakin.study import study_charts
+
+    project, _, _ = fitted_plant
+    folder = project / "studies" / "fit"
+    charts = study_charts(folder)
+    assert [c["channel"] for c in charts] == ["effluent.SNH", "effluent.SS"]
+    fitted, data = read_results(folder, "fitted"), read_results(folder, "data")
+    for chart in charts:
+        column = chart["channel"]
+        channel = column.split(".", 1)[1]
+        expected = fit_chart("effluent", channel, (fitted["t"], fitted["columns"][column]),
+                             (data["t"], data["columns"][column]))
+        assert chart["svg"] == to_svg(expected)
+        # the five data points, and the legend's
+        assert chart["svg"].count('class="ak-chart-dot"') == 6
+
+
+
+def test_a_calibration_saved_without_its_fitted_channels_has_no_charts(fitted_plant, tmp_path):
+    """Results from before a calibration saved ``fitted.csv`` (and an index)."""
+    from aquakin.study import study_charts
+
+    _, folder = _copy_project(fitted_plant, tmp_path)
+    (folder / "results" / "fitted.csv").unlink()
+    (folder / "results" / "index.yaml").unlink()
+    assert study_charts(folder) == []
+
+
+def test_a_profiles_and_a_posteriors_charts(fitted_plant, tmp_path):
+    """A profile's rise against its threshold; a posterior's histogram per
+    parameter, from the histograms ``study_results`` gives."""
+    from aquakin.core.charts import to_svg
+    from aquakin.integrate.calibration.charts import histogram_chart, profile_chart
+    from aquakin.study import study_charts, study_results
+
+    project, _ = _copy_project(fitted_plant, tmp_path)
+    post = _study(project, "post", {**POSTERIOR, "n_draws": 4, "n_warmup": 0})
+    run_study(post)
+    (hist,) = study_results(post)["histograms"].items()
+    assert study_charts(post) == [
+        {"channel": "asm1_local.muH", "svg": to_svg(histogram_chart(hist[0], **hist[1]))}
+    ]
+    folder = project / "studies" / "profile"
+    _synthetic_data(project, folder, 4.0)
+    study = {**FIT, "kind": "profile", "free": ["asm1_local.muH", "asm1_local.KS"],
+             "transforms": {}, "profile": "asm1_local.muH", "grid": [3.5, 4.0], "sigma": 0.1,
+             "max_iter": 15}
+    (folder / "study.yaml").write_text(yaml.safe_dump({"study": study}))
+    run_study(folder)
+    table = read_table(folder / "results" / "profile.csv")
+    delta = yaml.safe_load((folder / "results" / "profile.yaml").read_text()).get("delta", 1.92)
+    (chart,) = study_charts(folder)
+    assert chart == {
+        "channel": "asm1_local.muH",
+        "svg": to_svg(profile_chart("asm1_local.muH", table["asm1_local.muH"],
+                                    table["delta_loss"], delta)),
+    }
+    # a profile whose table lost its parameter's column draws nothing
+    (folder / "results" / "profile.csv").write_text("loss\n1.0\n")
+    assert study_charts(folder) == []

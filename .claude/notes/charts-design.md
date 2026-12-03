@@ -1,6 +1,7 @@
 # Charts: one description in core, drawn for every front end
 
-Status: **decided** (C1–C5 as recommended, owner's decision); not yet built.
+Status: **decided** (C1–C5 as recommended, owner's decision); steps 1 and 2
+built (#1085 and its successor), steps 3 and 4 not yet.
 It answers the MCP usability gap "no charts" and covers most of "no scenario
 comparison".
 

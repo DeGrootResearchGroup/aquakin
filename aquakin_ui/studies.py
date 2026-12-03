@@ -21,8 +21,6 @@ from aquakin_ui.results import (
     SIMULATE,
     analysis_view,
     channels_of,
-    chart_requests,
-    line_chart,
     series_streams,
     steady_table,
 )
@@ -229,15 +227,11 @@ def show_results(self: Editor, name: str) -> None:
 
     def read():
         results = self.worker.request("study_results", path=path)
-        tables = results["index"]["tables"]
-        # A calibration's chart draws its fit and its data whole: both are as
-        # long as the data table, which a person measured.
-        results["series"] = {
-            table: self.worker.request("read_results", path=path, table=table)
-            for table in ("fitted", "data")
-            if results["kind"] == "calibrate" and table in tables
-        }
-        results["path"] = path  # where show_charts reads the series from
+        # Another kind's charts come drawn: a run in time's, a stream at a time
+        # (show_charts).
+        if results["kind"] != SIMULATE:
+            results["charts"] = self.worker.request("study_charts", path=path)
+        results["path"] = path  # where show_charts asks for the charts of
         return results
 
     def done(results):
@@ -285,8 +279,8 @@ def choose_results_stream(self: Editor, stream: str) -> None:
 
 
 def show_charts(self: Editor, channels: list[str]) -> None:
-    """Draw a chart per channel of the chosen stream (each on its own axis),
-    reading only those columns, thinned to what a chart draws."""
+    """Show a chart per channel of the chosen stream (each on its own axis),
+    drawn by the worker from only those columns."""
     stream = self.state.results_stream
     channels = list(channels)
     self.state.results_channels = channels
@@ -294,25 +288,15 @@ def show_charts(self: Editor, channels: list[str]) -> None:
         self.state.results_charts = []
         return
     path = self._results["path"]
-    requests = chart_requests(self._results["index"], stream, channels)
 
     def read():
-        series: dict = {"t": [], "columns": {}, "units": {}, "time_unit": None}
-        for request in requests:
-            reply = self.worker.request("read_results", path=path, **request)
-            series["t"] = reply["t"]
-            series["columns"].update(reply["columns"])
-            series["units"].update(reply["units"])
-            series["time_unit"] = reply["time_unit"]
-        return series
+        return self.worker.request("study_charts", path=path, stream=stream, channels=channels)
 
-    def done(series):
-        if isinstance(series, Exception):
-            self.say(f"could not read the series of {stream}: {series}")
+    def done(charts):
+        if isinstance(charts, Exception):
+            self.say(f"could not read the series of {stream}: {charts}")
             return
-        self.state.results_charts = [
-            {"channel": c, "svg": line_chart(series, stream, c)} for c in channels
-        ]
+        self.state.results_charts = charts
 
     self._off_page(read, done)
 

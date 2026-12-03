@@ -136,6 +136,8 @@ aquakin/
 │   │   │                            #   the entry point and its public names; private
 │   │   │                            #   helpers are imported from calibration/ directly
 │   │   ├── calibration/             # calibrate()'s implementation, one concern each:
+│   │   │   ├── charts.py            #   fit_chart / profile_chart / histogram_chart: a
+│   │   │   │                        #   calibration's results as ChartSpecs
 │   │   │   ├── config.py            #   OptimizerConfig / LaplaceConfig / FreeICConfig /
 │   │   │   │                        #   SamplerConfig
 │   │   │   ├── observation.py       #   observe(), observation_fn handling (+ fisher.py)
@@ -276,6 +278,7 @@ aquakin/
 │       ├── query.py                 # read_results: a study's table (its data, a rebuilt
 │       │                            #   stream) through plant/saved/reader.py
 │       ├── size.py                  # estimate_results: a run's rows, columns and bytes
+│       ├── charts.py                # study_charts: a study's charts as SVG, for the editor
 │       └── form.py                  # setting a study up and reading its results
 │
 ├── aquakin_ui/                         # flowsheet editor `aquakin-ui` (`ui` extra)
@@ -292,7 +295,8 @@ aquakin/
 │   ├── studies.py                      # list / run / freeze studies, Simulate, results
 │   ├── document.py                     # the flowsheet document (pure)
 │   ├── forms.py                        # unit form from the catalogue (pure)
-│   ├── study_form.py / results.py      # study dialog draft; results tables + charts (pure)
+│   ├── study_form.py / results.py      # study dialog draft; results tables (pure; the
+│   │                                   #   charts come drawn by the worker's study_charts)
 │   ├── settings.py                     # the user's preferences file
 │   ├── catalog.py / icons.py           # catalogue reply, port rules; icons + colours
 │   ├── worker.py                       # client of the `aquakin serve` worker
