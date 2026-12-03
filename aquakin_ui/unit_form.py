@@ -87,12 +87,28 @@ def draw_form(self: Editor, rows: list[dict]) -> None:
     self._drawn_rows = rows
     self.state.sel_rows = rows
     self.state.sel_errors = {}
-    self.state.sel_dirty = False
+    mark_applied(self)
 
 
 def reset_form(self: Editor) -> None:
     """Draw the selected unit's form as the document has it, whatever the page
     holds: after Apply, or when the user keeps the unit as it was."""
     self.state.sel_errors = {}
-    self.state.sel_dirty = False
+    mark_applied(self)
     resend_rows(self, self._drawn_rows or [])
+
+
+def mark_applied(self: Editor) -> None:
+    """Clear the page's mark of unapplied edits (``sel_dirty``), whatever
+    Python last heard of it.
+
+    The page sends a request (Apply, a selection) at once, but queues its
+    state updates behind Python's answers to its earlier messages, so the
+    ``true`` it set while typing can reach Python after the request that
+    applies the edits. Python then holds ``False``, trame (which sends only a
+    value that differs from its last push) sends nothing, and the page keeps
+    ``true``. ``true`` pushed first makes ``False`` a change that is sent.
+    """
+    with self.state:
+        self.state.sel_dirty = True
+    self.state.sel_dirty = False
