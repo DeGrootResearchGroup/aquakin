@@ -66,7 +66,12 @@ phosphorus-accumulating organisms), a starting point for trying the model.
 `asm2d`
 : Activated Sludge Model No. 2d: ASM1 extended with biological phosphorus
   removal by polyphosphate-accumulating organisms (PAOs), denitrifying PAOs,
-  and simple chemical phosphorus precipitation (Henze et al. 1999).
+  and simple chemical phosphorus precipitation (Henze et al. 1999). As
+  published, poly-P storage slows to zero as the stored fraction
+  f_PP = XPP/XPAO reaches its maximum KMAX, but its inhibition term is
+  negative for f_PP between KMAX and KMAX + KiPP (0.34 to 0.36 g P/g COD at
+  the defaults). There the storage processes run backwards, releasing poly-P
+  and returning oxygen (or nitrate from N₂). aquakin keeps the published form.
   *(19 species, 21 reactions.)*
 
 `asm2d_tud`
@@ -105,7 +110,10 @@ phosphorus-accumulating organisms), a starting point for trying the model.
 : ASM3 extended with the EAWAG Bio-P module (Rieger et al. 2001):
   phosphorus-accumulating organisms store PHA, take up and release
   polyphosphate, and grow aerobically and anoxically alongside ASM3's
-  heterotrophs and nitrifiers. *(17 species, 23 reactions.)*
+  heterotrophs and nitrifiers. Its poly-P storage takes ASM2d's inhibition
+  term, so between Kmax_PAO and Kmax_PAO + KiPP_PAO (0.20 to 0.25 g P/g COD at
+  the defaults) storage runs backwards in the same way, as published.
+  *(17 species, 23 reactions.)*
 
 ### Two-step nitrogen variants
 

@@ -38,8 +38,9 @@ import numpy as np
 import pytest
 
 import aquakin
-from aquakin.plant._constants import LUMPED_TSS_SPECIES, lumped_tss_weights
+from aquakin.plant._constants import LUMPED_TSS_SPECIES
 from aquakin.plant.catalog import shipped_models
+from tests.helpers import random_states
 
 #: Random states drawn per species of each model, with that species at zero.
 N_PER_SPECIES = 300
@@ -99,29 +100,10 @@ def _model_names():
     return sorted(m["name"] for m in shipped_models())
 
 
-def _states(model, seed=0):
-    """Non-negative states, ``(N_PER_SPECIES * n_species, n_species)``, and which
-    entries are zero: block ``i`` has species ``i`` at zero among the others."""
-    rng = np.random.default_rng(seed)
-    default = np.asarray(model.default_concentrations())
-    scale = np.where(default > 0, default, 1.0)
-    n = model.n_species
-    C = scale * 10.0 ** rng.uniform(-3.0, 1.0, size=(N_PER_SPECIES * n, n))
-    zero = rng.random(C.shape) < ZERO_SHARE
-    zero[np.arange(N_PER_SPECIES * n), np.repeat(np.arange(n), N_PER_SPECIES)] = True
-    tss = [i for i, s in enumerate(model.species) if s in LUMPED_TSS_SPECIES]
-    zero[:, tss] = False
-    C[zero] = 0.0
-    if tss:
-        weights = lumped_tss_weights(model)
-        C[:, tss[0]] = sum(w * C[:, model.species_index[s]] for s, w in weights.items())
-    return C, zero
-
-
 def _evaluate(model, method):
     params = model.default_parameters()
     fields = model.default_conditions().fields
-    C, zero = _states(model)
+    C, zero = random_states(model, N_PER_SPECIES, ZERO_SHARE)
     values = jax.jit(jax.vmap(lambda c: method(c, params, fields, 0)))(jnp.asarray(C))
     values = np.asarray(values)
     assert np.all(np.isfinite(values)), f"{model.name}: non-finite at a non-negative state"
@@ -217,7 +199,7 @@ def test_the_positivity_limiter_adds_no_conservation_residual(name):
     params = model.default_parameters()
     fields = model.default_conditions().fields
     _, content = _composition_matrix(model, model.composition(params=params))
-    C, zero = _states(model)
+    C, zero = random_states(model, N_PER_SPECIES, ZERO_SHARE)
     C = jnp.asarray(np.where(zero, 0.3 * model.positivity_threshold, C))
     stoich = np.asarray(model.compute_stoich(params))
     limited, rates = (
