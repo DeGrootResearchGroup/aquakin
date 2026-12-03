@@ -293,7 +293,7 @@ class MBRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
 
         # Kinetics and aeration at the operating temperature (under a heat-balance
         # model the tank's own temperature state), exactly as the CSTR does.
-        conditions = self._reaction_conditions(inputs, signals)
+        conditions = self._reaction_conditions(inputs, signals, params)
         chemistry = self._reaction(C, params, conditions)
         aeration = self.aeration_term(C, inputs, params, signals)
 
