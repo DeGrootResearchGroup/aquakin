@@ -58,7 +58,8 @@ hides the gap from the coverage number.
   (`test_positivity_properties.py`: no reaction drains a species at zero),
   and over the example models too, the electron acceptors' direction
   (`test_electron_acceptor_signs.py`: net of every reaction, no state makes
-  oxygen or consumes N2, which a reaction can do while it balances); over
+  oxygen or consumes N2, which a reaction can do while it balances) and the
+  declared populations' roles (`test_population_invariants.py`); over
   randomly generated small plants (`test_random_plant_properties.py`), the mass
   balance's closure and the steady state against a long dynamic solve. Recorded
   exceptions say why; a new shipped model is checked automatically and must pass

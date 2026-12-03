@@ -227,3 +227,17 @@ def model_files():
         for p in paths
         if isinstance(doc := yaml.safe_load(p.read_text()), dict) and "model" in doc
     ]
+
+
+def load_model_file(path):
+    """The model of a :func:`model_files` entry: a shipped model by name (so the
+    cached model is reused), an example model from its file."""
+    if path.startswith("aquakin/models/"):
+        return aquakin.load_model(Path(path).stem)
+    return aquakin.load_model_from_file(ROOT / path)
+
+
+#: N2's COD per g N relative to ammonium, the reference of the composition
+#: tables: three electrons per N, 8 g COD per electron-mole, 14 g N per mole.
+#: A nitrogen species below it is more oxidized than N2.
+N2_COD_PER_N = -24.0 / 14.0

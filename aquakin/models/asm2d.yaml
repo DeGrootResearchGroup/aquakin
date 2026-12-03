@@ -39,6 +39,15 @@ species:
   - {name: XMeOH, default_concentration: 0.0, units: "g_TSS/m3", description: "Metal hydroxide compounds"}
   - {name: XMeP, default_concentration: 0.0, units: "g_TSS/m3", description: "Metal phosphate compounds"}
 
+# The microbial populations: each one's biomass, its internal stores, the
+# species it grows on, and the oxidized nitrogen it may produce. Metadata for
+# checks and tools (tests/integration/test_population_invariants.py); the rates
+# do not read it.
+populations:
+  - {name: H, biomass: XH, substrates: [SF, SA, XS], description: "Ordinary heterotrophic organisms"}
+  - {name: PAO, biomass: XPAO, stores: [XPP, XPHA], substrates: [XPHA, SA], description: "Phosphorus-accumulating organisms"}
+  - {name: AUT, biomass: XAUT, substrates: [SNH4], may_produce: [SNO3], description: "Autotrophic nitrifiers (ammonium to nitrate)"}
+
 conditions:
   - {name: T, default: 293.15, description: "Temperature (K)."}
 

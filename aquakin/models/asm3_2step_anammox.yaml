@@ -38,6 +38,9 @@ model:
 species:
   - {name: XAMX, default_concentration: 10.0, units: "g_COD/m3", description: "Anaerobic ammonium-oxidising bacteria (anammox)"}
 
+populations:
+  - {name: AMX, biomass: XAMX, substrates: [SNH4, SNO2], may_produce: [SNO3], description: "Anammox bacteria"}
+
 parameters:
   # Very slow growth; reversible O2 inhibition; high substrate affinity (Strous).
   # Growth carries the source activation-energy temperature dependency (70 kJ/mol

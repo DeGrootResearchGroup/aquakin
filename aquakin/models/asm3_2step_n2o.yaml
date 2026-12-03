@@ -45,6 +45,10 @@ species:
   - {name: SNO,    default_concentration: 0.0, units: "g_N/m3", description: "Nitric oxide (NO-N), AOB intermediate"}
   - {name: SN2O,   default_concentration: 0.0, units: "g_N/m3", description: "Nitrous oxide (N2O-N), dissolved"}
 
+# Ammonia oxidizers here also release nitric and nitrous oxide.
+populations:
+  - {name: AOB, may_produce: [SNO2, SNO, SN2O]}
+
 parameters:
   # Pocquet (2016) AOB yield (overrides the asm3_2step value).
   YAOB: {value: 0.15, units: "g_COD/g_N", bounds: [0.05, 0.5], transform: logit}

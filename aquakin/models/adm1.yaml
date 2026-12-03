@@ -86,6 +86,19 @@ species:
   - {name: S_gas_ch4, description: "Methane in headspace",   units: "kgCOD/m3", default_concentration: 1.6535}
   - {name: S_gas_co2, description: "Carbon dioxide in headspace", units: "kmolC/m3", default_concentration: 0.0135}
 
+# The microbial populations: each one's biomass, its internal stores, the
+# species it grows on, and the oxidized nitrogen it may produce. Metadata for
+# checks and tools (tests/integration/test_population_invariants.py); the rates
+# do not read it.
+populations:
+  - {name: su, biomass: X_su, substrates: [S_su], description: "Sugar degraders"}
+  - {name: aa, biomass: X_aa, substrates: [S_aa], description: "Amino-acid degraders"}
+  - {name: fa, biomass: X_fa, substrates: [S_fa], description: "LCFA degraders"}
+  - {name: c4, biomass: X_c4, substrates: [S_va, S_bu], description: "Valerate and butyrate degraders"}
+  - {name: pro, biomass: X_pro, substrates: [S_pro], description: "Propionate degraders"}
+  - {name: ac, biomass: X_ac, substrates: [S_ac], description: "Acetoclastic methanogens"}
+  - {name: h2, biomass: X_h2, substrates: [S_h2], description: "Hydrogenotrophic methanogens"}
+
 conditions:
   - name: T
     description: "Operating temperature (K). Default ADM1 parameters are at 35 C."

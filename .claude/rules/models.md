@@ -33,3 +33,9 @@ When adding or editing a shipped model:
   biomass) must be outweighed wherever its rate can run; where the published
   model is not, list the pair in `RECORDED_ACCEPTOR_REVERSALS` with the reason
   and a witness state.
+- **Each population does only what its `populations:` entry declares**
+  (`tests/integration/test_population_invariants.py`): only a population with
+  `may_produce` oxidizes nitrogen, only to those species, and its biomass grows
+  only while a declared substrate is consumed. Where the published model does
+  not, list the case in `RECORDED_POPULATION_EXCEPTIONS` with the reason and a
+  witness state.

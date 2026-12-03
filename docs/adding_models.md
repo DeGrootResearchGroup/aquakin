@@ -191,6 +191,39 @@ decay then works on less chlorine for the rest of the day. The
 - **`log` of something that can reach zero.** Write `log(1 + [X]/K)`, or keep
   the argument positive some other way.
 
+## Declaring the microbial populations
+
+A model with biomass declares its populations: which species is each one's
+biomass, which stores it keeps, what it grows on, and which oxidized nitrogen
+species it may produce. The rates do not read the block, but checks and tools
+do, so they need not guess from species names:
+
+```yaml
+populations:
+  - {name: H, biomass: XH, stores: [XSTO], substrates: [SS, XS, XSTO]}
+  - {name: AOB, biomass: XAOB, substrates: [SNH4], may_produce: [SNO2]}
+```
+
+`substrates` needs at least one entry; `stores` and `may_produce` default to
+empty, and `description` is free text. Each biomass belongs to one population,
+and a population cannot list its own biomass as a store or substrate. Every
+shipped model with biomass declares the block. Its tests check that only a
+population with `may_produce` oxidizes nitrogen, and only to those species, and
+that a biomass grows only while one of its substrates is consumed. The compiled
+model lists the block:
+
+```python
+asm3 = aquakin.load_model("asm3")
+print([p.name for p in asm3.populations])   # ['H', 'A']
+```
+
+% invisible-code-block: python
+% assert [p.name for p in asm3.populations] == ["H", "A"]
+% assert asm3.populations[1].may_produce == ("SNOX",)
+
+Under `extends:`, populations merge by `name` like reactions, and
+`remove: {populations: [...]}` drops one.
+
 ## Building on a shipped model
 
 To change a model aquakin ships, such as one rate constant or one rate law,
@@ -205,7 +238,8 @@ A model that others would use can be added to the shipped set:
 1. Put the YAML file in `aquakin/models/`. It then loads by name with
    `aquakin.load_model("<name>")`.
 2. Cite the literature in `references:` and on each reaction's `reference:`.
-3. Make sure `model.check_units()` returns no findings.
+3. Make sure `model.check_units()` returns no findings, and declare its
+   `populations:` if it has biomass.
 4. Add tests of its structure (species, key stoichiometry) and, where published
    data exist, a validation test against that data.
 5. Describe it in the [Model catalogue](model_catalog.md) and the README.

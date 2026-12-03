@@ -60,6 +60,15 @@ species:
   - {name: XNOB, default_concentration: 50.0, units: "g_COD/m3", description: "Nitrite-oxidising bacteria (NO2 -> NO3)"}
   - {name: XSS,  default_concentration: 1000.0, units: "g_TSS/m3", description: "Total suspended solids (TSS)"}
 
+# The microbial populations: each one's biomass, its internal stores, the
+# species it grows on, and the oxidized nitrogen it may produce. Metadata for
+# checks and tools (tests/integration/test_population_invariants.py); the rates
+# do not read it.
+populations:
+  - {name: H, biomass: XH, stores: [XSTO], substrates: [SS, XS, XSTO], description: "Ordinary heterotrophic organisms"}
+  - {name: AOB, biomass: XAOB, substrates: [SNH4], may_produce: [SNO2], description: "Ammonia-oxidizing bacteria"}
+  - {name: NOB, biomass: XNOB, substrates: [SNO2], may_produce: [SNO3], description: "Nitrite-oxidizing bacteria"}
+
 conditions:
   - {name: T, default: 293.15, description: "Temperature (K). Rate constants are at the 293.15 K (20 deg C) reference."}
 

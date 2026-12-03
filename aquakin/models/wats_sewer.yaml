@@ -35,6 +35,13 @@ species:
 - {name: S_CO2, description: "Dissolved inorganic carbon (as C)", units: gC/m3, default_concentration: 20.0}
 - {name: S_I, description: "Inert soluble COD (non-reactive)", units: gCOD/m3, default_concentration: 20.0, composition: {COD: 1.0}}
 - {name: X_I, description: "Inert particulate COD (non-reactive)", units: gCOD/m3, default_concentration: 20.0, composition: {COD: 1.0}}
+
+# The microbial populations: each one's biomass, its internal stores, the
+# species it grows on, and the oxidized nitrogen it may produce. Metadata for
+# checks and tools (tests/integration/test_population_invariants.py); the rates
+# do not read it.
+populations:
+  - {name: H, biomass: X_BH, substrates: [S_B, S_VFA, X_S1, X_S2], description: "Ordinary heterotrophic organisms"}
 conditions:
 - {name: T, description: "Temperature (degC)", default: 20.0}
 - {name: A_V, description: "Biofilm area-to-volume ratio (m2/m3)", default: 56.7}

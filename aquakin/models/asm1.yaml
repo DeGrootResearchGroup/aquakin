@@ -45,6 +45,14 @@ species:
   - {name: XND,   description: "Particulate biodegradable organic nitrogen",   units: "g_N/m3",   default_concentration: 5.0}
   - {name: SALK,  description: "Alkalinity (carbonate-equivalent charge)",     units: "mol/m3",   default_concentration: 4.0}
 
+# The microbial populations: each one's biomass, its internal stores, the
+# species it grows on, and the oxidized nitrogen it may produce. Metadata for
+# checks and tools (tests/integration/test_population_invariants.py); the rates
+# do not read it.
+populations:
+  - {name: H, biomass: XB_H, substrates: [SS, XS], description: "Ordinary heterotrophic organisms"}
+  - {name: A, biomass: XB_A, substrates: [SNH], may_produce: [SNO], description: "Autotrophic nitrifiers (ammonium to nitrate)"}
+
 conditions:
   - name: T
     description: "Temperature (K). Provided for completeness; default ASM1 rate constants are at 20 deg C."
