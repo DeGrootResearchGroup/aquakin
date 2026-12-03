@@ -125,12 +125,13 @@ class StorageTank(SizedUnit):
     def _setpoint_values(self) -> dict[str, float | str]:
         """The release settings of the tank's mode: ``output_flow`` for a fixed
         release, else the level controller's ``level_setpoint``, ``level_gain``
-        and ``output_flow_bias``."""
+        and ``output_flow_bias``; then the sizes when they are parameters."""
         values = super()._setpoint_values()
         if self.level_setpoint is None:
-            return {"output_flow": values["output_flow"]}
-        values.pop("output_flow")
-        return values
+            unused = ("level_setpoint", "level_gain", "output_flow_bias")
+        else:
+            unused = ("output_flow",)
+        return {k: v for k, v in values.items() if k not in unused}
 
     @property
     def state_size(self) -> int:

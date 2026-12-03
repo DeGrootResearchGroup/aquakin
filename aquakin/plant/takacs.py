@@ -54,6 +54,7 @@ from typing import TYPE_CHECKING
 import jax
 import jax.numpy as jnp
 import numpy as np
+from jax.typing import ArrayLike
 
 from aquakin.plant._constants import (
     ASM1_SETTLING_SPECIES,
@@ -886,11 +887,13 @@ class TakacsClarifier(SizedUnit, CouplingAware):
         """The controlled outflow, a flow setpoint (a differentiable parameter, or
         an expression of time) -- but a *scheduled* setpoint (a
         ``PiecewiseConstantSchedule`` with ``.at(t)``) is left as the schedule --
-        then the settling coefficients ``v0``, ``vmax``, ``rh``, ``rp``, ``fns``."""
+        then the settling coefficients ``v0``, ``vmax``, ``rh``, ``rp``, ``fns``,
+        then the sizes when they are parameters."""
         name = "underflow_Q" if self.underflow_Q is not None else "overflow_Q"
         value = getattr(self, name)
         controlled = {} if hasattr(value, "at") else {name: value}
-        return {**controlled, **{k: self.settling_params[k] for k in _SETTLING_PARAMETERS}}
+        settling = {k: self.settling_params[k] for k in _SETTLING_PARAMETERS}
+        return {**controlled, **settling, **self._size_values()}
 
     def _resolve_setpoint(self, q, t, params, name):
         """Evaluate a setpoint: a time schedule, a differentiable parameter, an
@@ -1073,7 +1076,7 @@ class TakacsClarifier(SizedUnit, CouplingAware):
         self,
         layered: jnp.ndarray,
         X_min: jnp.ndarray,
-        h_layer: float,
+        h_layer: ArrayLike,
         factors: jnp.ndarray | None = None,
         coef: SettlingCoefficients | None = None,
     ) -> jnp.ndarray:
@@ -1132,8 +1135,8 @@ class TakacsClarifier(SizedUnit, CouplingAware):
         Q_in: jnp.ndarray,
         v_up: jnp.ndarray,
         v_down: jnp.ndarray,
-        h_layer: float,
-        area,
+        h_layer: ArrayLike,
+        area: ArrayLike,
     ) -> jnp.ndarray:
         """Net convective transport per layer (inflow minus outflow), shape
         ``(n_layers, n_comp)``.

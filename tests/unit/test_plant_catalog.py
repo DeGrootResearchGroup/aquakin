@@ -102,7 +102,10 @@ def test_settings_come_from_the_constructor_and_its_docstring():
         "conditions",
         "aeration",
         "output_port",
+        "size_parameters",
     ]
+    assert by_name["size_parameters"].type == "boolean" and by_name["size_parameters"].optional
+    assert "design study" in by_name["size_parameters"].help
     assert by_name["volume"].type == "number" and by_name["volume"].required
     assert by_name["aeration"].type == "aeration" and by_name["aeration"].optional
     assert "Tank liquid volume" in by_name["volume"].help

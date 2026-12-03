@@ -39,11 +39,14 @@ class SizedUnit(FlowParameterized):
 
     def _setpoint_values(self) -> dict[str, float | str]:
         """The operating settings and, when they are parameters, the sizes."""
-        values = super()._setpoint_values()
-        if self.size_parameters:
-            for name in self.size_settings:
-                values[name] = float(getattr(self, name))
-        return values
+        return {**super()._setpoint_values(), **self._size_values()}
+
+    def _size_values(self) -> dict[str, float | str]:
+        """The sizes that are parameters, ``{size: value}`` (none unless
+        ``size_parameters``), for a unit that builds its settings itself."""
+        if not self.size_parameters:
+            return {}
+        return {name: float(getattr(self, name)) for name in self.size_settings}
 
     def _size(self, name: str, params_unit):
         """The live value of size ``name``.

@@ -286,6 +286,29 @@ at the value the unit was built with:
 | Influents carrying a temperature | `T_offset` (K, default 0), added to the influent's temperature (`"feed.T_offset"`) |
 | `HydraulicDelayUnit` | `tau` |
 
+A unit's sizes become parameters only when it is built with
+`size_parameters=True`, so a plant that does not size its units keeps its
+parameter vector. The unit's dynamics, the heat and mass balances, and the
+energy, sludge-age and N₂O figures then all read the parameter, which lets a
+design study take gradients with respect to a size:
+
+| Unit | Sizes |
+|---|---|
+| `CSTRUnit`, `MBRUnit`, `PrimaryClarifier`, `StorageTank`, `UVUnit`, `ChlorineContactUnit`, `ADM1DigesterUnit` | `volume` (the ADM1 digester's `V_liq` follows it) |
+| `HeadspaceDigesterUnit` | `volume`, `gas_volume` |
+| `TakacsClarifier` | `area`, `height` (the number of layers stays fixed) |
+| `IFASUnit` | `volume`, `fill_fraction`, `specific_surface_area` |
+
+```python
+from aquakin.plant import CSTRUnit, Plant
+
+sized = Plant("sized", time_unit="d")
+sized.add_unit(CSTRUnit(name="tank", model=asm1, volume=1000.0,
+                        input_port_names=["in"], size_parameters=True))
+assert "tank.volume" in sized.parameter_names()
+```
+
+A storage tank's initial level is a fraction of the volume it was built with.
 A setting written as an expression of time is not a parameter. The example
 uses the BSM1 plant of
 [Plant-wide simulation](plants.md#the-benchmark-plants), with its constant
