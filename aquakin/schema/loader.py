@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from aquakin.core.compiler import compile_model
 from aquakin.core.model import CompiledModel
+from aquakin.core.provenance import Source
 from aquakin.schema.inheritance import (
     apply_remove,
     merge_spec,
@@ -305,10 +306,10 @@ def load_model(name: str, *, activity_model: str | None = None) -> CompiledModel
         spec = _apply_activity_override(spec, activity_model)
         return compile_model(spec)
     net = compile_model(spec)
-    # Where the model came from, for writing it into a flowsheet spec. A plain
-    # attribute rather than a field, so a modified copy (dataclasses.replace)
-    # does not carry it and is not mistaken for the shipped model.
-    net._aquakin_source = ("shipped", name, fingerprint)
+    # Where the model came from, for writing it into a flowsheet spec. Set after
+    # construction, so a modified copy (dataclasses.replace) does not carry it
+    # and is not mistaken for the shipped model.
+    net._aquakin_source = Source("shipped", name, fingerprint)
     _MODEL_CACHE[name] = net
     return net
 
@@ -338,5 +339,5 @@ def load_model_from_file(path: str | Path, *, activity_model: str | None = None)
         return compile_model(spec)
     net = compile_model(spec)
     # See load_model; the fingerprint is the content this model was built from.
-    net._aquakin_source = ("file", str(p.resolve()), fingerprint)
+    net._aquakin_source = Source("file", str(p.resolve()), fingerprint)
     return net

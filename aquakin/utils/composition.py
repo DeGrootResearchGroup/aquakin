@@ -358,11 +358,12 @@ def composition_base(model: CompiledModel) -> str | None:
         # may take a shipped name without being that model).
         same = list(load_model(model.name).species) == list(model.species)
         return model.name if same else None
-    source = tuple(getattr(model, "_aquakin_source", ()) or ())
+    # Any object with a name may be asked for its table; only a loaded model has a source.
+    source = getattr(model, "_aquakin_source", None)
+    path = Path(source.location) if source is not None and source.kind == "file" else None
     for _ in range(16):
-        if source[:1] != ("file",):
+        if path is None:
             return None
-        path = Path(source[1])
         try:
             data = yaml.safe_load(path.read_text())
         except OSError:
@@ -372,7 +373,7 @@ def composition_base(model: CompiledModel) -> str | None:
         if not isinstance(base, str):
             return _base_by_species(model)
         if "/" in base or base.endswith(".yaml"):
-            source = ("file", str((path.parent / base).resolve()))
+            path = (path.parent / base).resolve()
             continue
         if base in _BUILDERS and list(load_model(base).species) == list(model.species):
             return base
