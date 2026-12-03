@@ -26,6 +26,7 @@ from aquakin.plant import (
     ChlorineContactUnit,
     CSTRUnit,
     DosingUnit,
+    ExpressionController,
     HeadspaceDigesterUnit,
     HydraulicDelayUnit,
     IdealClarifier,
@@ -94,12 +95,41 @@ def _mbr(m, **s):
     return _plant(m, unit, "mbr.feed")
 
 
-def _do_loop(m, do_setpoint=2.0):
-    aeration = Aeration(species="A", do_setpoint=do_setpoint, do_sat=4.0)
+def _do_loop(m, do_setpoint=2.0, **pi):
+    aeration = Aeration(species="A", do_setpoint=do_setpoint, do_sat=4.0, **pi)
     plant = Plant("p", time_unit="s")
     plant.add_unit(_tank(m, aeration))
     plant.add_influent("feed", constant_feed(m), to="tank.inlet")
     return plant
+
+
+def _saturated_loop_state(plant):
+    """The DO loop with its integral far above the kLa bound, so the output
+    saturates and the anti-windup term (and so ``Tt``) acts."""
+    return plant.initial_state().at[-1].set(1000.0)
+
+
+def _law_loop(m, **constants):
+    """A tank whose kLa an expression controller sets from its ``A``."""
+    plant = Plant("p", time_unit="s")
+    plant.add_unit(_tank(m, Aeration(species="A", kla_signal="kla", do_sat=4.0)))
+    plant.add_unit(
+        ExpressionController(
+            "ctrl",
+            model=m,
+            signal_name="kla",
+            law="clip(offset + Kp*(sp - [A]), 0, 10)",
+            constants={"Kp": 40.0, "sp": 1.0, "offset": 0.3, **constants},
+        )
+    )
+    plant.connect("tank.out", "ctrl.measured")
+    plant.add_influent("feed", constant_feed(m), to="tank.inlet")
+    return plant
+
+
+def _law_loop_state(plant):
+    """``A = 0.9``: the law's output, 4.3, is inside its clip, so every constant acts."""
+    return plant.initial_state().at[0].set(0.9)
 
 
 def _dose(m, **s):
@@ -403,16 +433,47 @@ CASES = {
     ),
     "do_setpoint": Case(
         _do_loop,
-        ["tank.alpha", "tank.beta", "tank.do_sat", "tank.T", "tank_aeration.setpoint"],
-        {"tank_aeration.setpoint": ("do_setpoint", 2.5)},
+        [
+            "tank.alpha",
+            "tank.beta",
+            "tank.do_sat",
+            "tank.T",
+            "tank_aeration.setpoint",
+            "tank_aeration.Kp",
+            "tank_aeration.Ti",
+            "tank_aeration.Tt",
+            "tank_aeration.offset",
+        ],
+        {
+            "tank_aeration.setpoint": ("do_setpoint", 2.5),
+            "tank_aeration.Kp": ("Kp", 30.0),
+            "tank_aeration.Ti": ("Ti", 0.003),
+            "tank_aeration.Tt": ("Tt", 0.002),
+            "tank_aeration.offset": ("kla_offset", 100.0),
+        },
         inert=("tank.T",),
+        state=_saturated_loop_state,
+    ),
+    "expression_controller": Case(
+        _law_loop,
+        ["tank.alpha", "tank.beta", "tank.do_sat", "tank.T", "ctrl.Kp", "ctrl.sp", "ctrl.offset"],
+        {"ctrl.Kp": ("Kp", 30.0), "ctrl.sp": ("sp", 1.2), "ctrl.offset": ("offset", 0.5)},
+        inert=("tank.T",),
+        state=_law_loop_state,
     ),
     "fixed_dose": Case(
         _fixed_dose, ["dose.flow", "tank.T"], {"dose.flow": ("flow", 0.8)}, inert=("tank.T",)
     ),
     "feedback_dose": Case(
         _feedback_dose,
-        ["tank.T", "dose_dosing.setpoint"],
+        [
+            "tank.T",
+            "dose_dosing.setpoint",
+            "dose_dosing.Kp",
+            "dose_dosing.Ti",
+            "dose_dosing.Tt",
+            "dose_dosing.offset",
+        ],
         {"dose_dosing.setpoint": ("setpoint", 0.6)},
         inert=("tank.T",),
     ),

@@ -38,7 +38,7 @@ import numpy as np
 
 from aquakin.core.hints import did_you_mean
 from aquakin.core.lexer import Token
-from aquakin.core.time_expr import CONSTANTS, FUNCTIONS, ClosureParser, constant
+from aquakin.core.time_expr import CONSTANTS, FUNCTIONS, ClosureParser
 from aquakin.plant.measures import KEYWORDS, measure_map, weights_at
 
 __all__ = ["CHANNELS", "ControlLaw", "ControlLawError", "compile_law"]
@@ -67,6 +67,7 @@ class _Inputs(NamedTuple):
     C: object
     channels: object
     signals: Mapping
+    constants: Mapping
 
 
 class _LawParser(ClosureParser):
@@ -92,7 +93,7 @@ class _LawParser(ClosureParser):
     def variable(self, token: Token) -> Callable:
         name = token.value
         if name in self.constants:
-            return constant(self.constants[name])
+            return lambda x, c=name: x.constants[c]
         if name == "t":
             return lambda x: x.t
         if name in CHANNELS:
@@ -142,13 +143,14 @@ class ControlLaw:
     signals: tuple[str, ...]
     _fn: Callable
     _weights: tuple | None
+    _constants: Mapping
 
     @property
     def reads_stream(self) -> bool:
         """Whether the law reads the sensed stream (a species or a channel)."""
         return bool(self.species or self.channels)
 
-    def __call__(self, t, C, signals: Mapping, params) -> jnp.ndarray:
+    def __call__(self, t, C, signals: Mapping, params, constants=None) -> jnp.ndarray:
         """The law's value.
 
         Parameters
@@ -162,6 +164,9 @@ class ControlLaw:
             The signals published so far.
         params : jnp.ndarray
             The sensed model's parameter vector, which the channel weights follow.
+        constants : mapping, optional
+            The value of each named constant (its controller's parameters);
+            ``None`` (default) uses the values the law was compiled with.
 
         Returns
         -------
@@ -172,7 +177,10 @@ class ControlLaw:
         if self._weights is not None:
             W, idx, theta0, dW = self._weights
             channels = C @ weights_at(W, idx, theta0, dW, params)
-        return jnp.asarray(self._fn(_Inputs(t, C, channels, signals)), dtype=float)
+        values = self._constants if constants is None else constants
+        # Each a float array, as every leaf of the language is (core/time_expr.py).
+        values = {k: jnp.asarray(v, dtype=float) for k, v in values.items()}
+        return jnp.asarray(self._fn(_Inputs(t, C, channels, signals, values)), dtype=float)
 
 
 def compile_law(text: str, constants: Mapping[str, float], model=None, *, what: str) -> ControlLaw:
@@ -229,7 +237,13 @@ def compile_law(text: str, constants: Mapping[str, float], model=None, *, what: 
         )
     weights = _channel_weights(model, parser.channels, what) if parser.channels else None
     return ControlLaw(
-        text, tuple(parser.species), tuple(parser.channels), tuple(parser.signals), fn, weights
+        text,
+        tuple(parser.species),
+        tuple(parser.channels),
+        tuple(parser.signals),
+        fn,
+        weights,
+        dict(constants),
     )
 
 
