@@ -311,7 +311,10 @@ class Plant:
         self._temperature_units: list[str] = []
         # Volumes (m^3) of the tracked units, in the same order -- precomputed
         # once so the heat-balance RHS need not re-read float(unit.volume) per call.
-        self._temperature_volumes: jnp.ndarray = jnp.zeros((0,))
+        # Plain floats, not a jnp array: the layout is often built inside a trace
+        # (the first solve under jax.jit), where a jnp array would be a tracer the
+        # plant then keeps after that trace ends.
+        self._temperature_volumes: tuple[float, ...] = ()
         self._temperature_block: tuple[int, int] = (0, 0)
         self._parameter_layout: ParameterLayout = ParameterLayout()
         self._model_param_index: dict[str, int] = {}
@@ -1181,12 +1184,8 @@ class Plant:
         # parameter-block pattern, but for state): every per-unit slice above
         # keeps its index, so warm-starts and states_by_unit are unaffected.
         self._temperature_units = self.temperature_model.tracked_units(self)
-        self._temperature_volumes = jnp.asarray(
-            [
-                float(unit_as(self.units, n, FixedVolumeUnit).volume)
-                for n in self._temperature_units
-            ],
-            dtype=float,
+        self._temperature_volumes = tuple(
+            float(unit_as(self.units, n, FixedVolumeUnit).volume) for n in self._temperature_units
         )
         temp_size = self.temperature_model.state_size(self)
         self._temperature_block = (cursor, temp_size)
