@@ -249,3 +249,16 @@ def test_bod_alone_is_measured_without_the_other_channels(held_evaluation):
     ev = evaluate_plant(plant, sol, settings=EvaluationSettings(channels=("BOD",)))
     assert list(ev.effluent) == ["BOD"]
     assert ev.effluent["BOD"]["mean"] == pytest.approx(bsm.effluent["BOD"], rel=1e-12)
+
+
+def test_the_temperature_is_reported_in_celsius():
+    """The plant runs in kelvin; the evaluation labels T in °C, so its values
+    are in °C too."""
+    m = aquakin.load_model("asm1")
+    plant = Plant("warm", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", m, 1000.0, ["in"], conditions={"T": 293.15}))
+    plant.add_influent("feed", InfluentSeries.constant(m, Q=2000.0, T=288.15, SNH=30.0), to="tank.in")
+    plant.register_stream("effluent", "tank.out")
+    ev = evaluate_plant(plant, _held(plant), settings=EvaluationSettings(channels=("T",)))
+    assert ev.effluent["T"]["unit"] == "°C"
+    assert ev.effluent["T"]["mean"] == pytest.approx(15.0, rel=1e-9)

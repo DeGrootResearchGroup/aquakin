@@ -47,6 +47,7 @@ from aquakin.plant.metrics import (
     time_average,
 )
 from aquakin.plant.saved.index import plant_units
+from aquakin.plant.saved.statistics import in_celsius
 from aquakin.plant.saved.writer import measured_columns
 from aquakin.plant.units import FixedVolumeUnit, unit_as
 
@@ -393,7 +394,7 @@ def channel_series(plant, solution, params, stream: str, channels) -> tuple:
     Q : numpy.ndarray
         The flow, ``(n_t,)``.
     values : dict
-        ``{channel name: (n_t,) array}``.
+        ``{channel name: (n_t,) array}``; the temperature ``"T"`` in °C.
     units : dict
         ``{channel name: unit}``, ``""`` where it is not known.
 
@@ -413,6 +414,8 @@ def channel_series(plant, solution, params, stream: str, channels) -> tuple:
         columns = measured_columns(
             plant, solution, [PlantObservable(stream, tuple(others))], params
         )
+        names = [channel_name(c) for c in others]  # T in °C, as plant_units labels it
+        columns = in_celsius("simulate", "measured", {"groups": {stream: names}}, columns)
         values = {
             channel_name(c): np.asarray(columns[f"{stream}.{channel_name(c)}"]) for c in others
         }
