@@ -122,6 +122,8 @@ def test_an_unknown_channel_is_named(solved, tmp_path):
     _, sol = solved
     with pytest.raises(KeyError, match="NH4"):
         stream_chart(sol, "tank.out", "NH4")
+    with pytest.raises(KeyError, match="feed has no channel 'TN' \\(an influent gives its flow"):
+        stream_chart(sol, "feed", ["SNH", "TN"])
     sol.save(tmp_path / "run", streams=["tank.out"])
     saved = aquakin.load_results(tmp_path / "run")
     with pytest.raises(KeyError, match=r"tank\.out has no channel 'BOD'"):

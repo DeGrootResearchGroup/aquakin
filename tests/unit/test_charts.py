@@ -147,15 +147,17 @@ def test_each_series_takes_its_marks_colour_unless_taken():
 def test_span_is_shaded_within_the_data_and_labelled():
     spec = ChartSpec(
         [Series("TN", [0, 10], [5, 15])],
-        spans=[Span(8, 20, "worst"), Span(-5, -1, "before the run")],
+        spans=[Span(8, 20, "worst"), Span(-5, -1, "before the run"), Span(2, 3)],
     )
     svg = _svg(spec, width=420)
-    (rect,) = _by_class(svg, "rect", "ak-chart-span")
+    rect, unlabelled = _by_class(svg, "rect", "ak-chart-span")
+    assert float(unlabelled.get("x")) == pytest.approx(52 + 0.2 * 356, abs=0.05)
     # x from 8 to the data's end at 10: 80 % to 100 % of the 356 px plot from x = 52
     assert float(rect.get("x")) == pytest.approx(52 + 0.8 * 356, abs=0.05)
     assert float(rect.get("width")) == pytest.approx(0.2 * 356, abs=0.1)
     assert "worst" in [t.text for t in svg.iter("text")]
-    assert "before the run" not in [t.text for t in svg.iter("text")]
+    texts = [t.text for t in svg.iter("text")]
+    assert "before the run" not in texts and texts.count("worst") == 1
 
 
 def test_reference_widens_the_y_range():
@@ -212,21 +214,23 @@ def test_draw_puts_every_part_of_the_spec_on_the_axes(plt):
         x=Axis("time", "d", "t"),
         y=Axis("TN", "g/m³"),
         title="Effluent TN",
-        references=[Reference(2.5, "limit")],
-        spans=[Span(1.0, 2.0, "worst day")],
+        references=[Reference(2.5, "limit"), Reference(0.5)],
+        spans=[Span(1.0, 2.0, "worst day"), Span(0.0, 0.5)],
     )
     ax = draw(spec, lw=3)
     assert (ax.get_xlabel(), ax.get_ylabel(), ax.get_title()) == (
         "time [d]", "TN [g/m³]", "Effluent TN")
-    model, data, limit = ax.lines
+    model, data, limit, floor = ax.lines
     assert model.get_label() == "model" and model.get_linewidth() == 3
     assert list(model.get_ydata()[[0, 2]]) == [1.0, 3.0] and model.get_ydata()[1] != model.get_ydata()[1]
     assert data.get_linestyle() == "None" and data.get_marker() == "o"
-    assert list(limit.get_ydata()) == [2.5, 2.5]
+    assert list(limit.get_ydata()) == [2.5, 2.5] and list(floor.get_ydata()) == [0.5, 0.5]
     assert [t.get_text() for t in ax.get_legend().get_texts()] == ["model", "data"]
+    # the unlabelled reference and span get no text
     assert sorted(t.get_text() for t in ax.texts) == ["limit", "worst day"]
-    (band,) = ax.patches
+    band, first = ax.patches
     assert band.get_x() == 1.0 and band.get_width() == 1.0
+    assert first.get_x() == 0.0 and first.get_width() == 0.5
 
 
 def test_draw_one_series_has_no_legend_and_a_unit_only_axis(plt):
