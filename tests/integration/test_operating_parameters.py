@@ -33,6 +33,7 @@ from aquakin.plant import (
     IdealThickener,
     InterfaceSettling,
     MBRUnit,
+    PIController,
     Plant,
     PrimaryClarifier,
     Reagent,
@@ -123,6 +124,28 @@ def _law_loop(m, **constants):
         )
     )
     plant.connect("tank.out", "ctrl.measured")
+    plant.add_influent("feed", constant_feed(m), to="tank.inlet")
+    return plant
+
+
+def _pi_loop(m, **pi):
+    """A tank whose kLa a PI controller without anti-windup sets from its ``A``."""
+    plant = Plant("p", time_unit="s")
+    plant.add_unit(_tank(m, Aeration(species="A", kla_signal="kla", do_sat=4.0)))
+    tuning = {"setpoint": 1.0, "Kp": 40.0, "Ti": 0.003, "Tt": 0.002, "offset": 0.3, **pi}
+    plant.add_unit(
+        PIController(
+            name="pi",
+            model=m,
+            measured_species="A",
+            out_min=0.0,
+            out_max=10.0,
+            signal_name="kla",
+            use_antiwindup=False,
+            **tuning,
+        )
+    )
+    plant.connect("tank.out", "pi.measured")
     plant.add_influent("feed", constant_feed(m), to="tank.inlet")
     return plant
 
@@ -461,6 +484,18 @@ CASES = {
         inert=("tank.T",),
         state=_law_loop_state,
     ),
+    "pi_without_antiwindup": Case(
+        _pi_loop,
+        ["tank.alpha", "tank.beta", "tank.do_sat", "tank.T", "pi.setpoint", "pi.Kp", "pi.Ti", "pi.offset"],
+        {
+            "pi.Kp": ("Kp", 30.0),
+            "pi.Ti": ("Ti", 0.004),
+            "pi.setpoint": ("setpoint", 1.2),
+            "pi.offset": ("offset", 0.5),
+        },
+        inert=("tank.T",),
+        state=_law_loop_state,
+    ),
     "fixed_dose": Case(
         _fixed_dose, ["dose.flow", "tank.T"], {"dose.flow": ("flow", 0.8)}, inert=("tank.T",)
     ),
@@ -795,7 +830,13 @@ def test_a_derived_controllers_setpoint_is_a_parameter_before_any_solve(simple_m
     plant = _do_loop(simple_model, do_setpoint=2.0)
     params = plant.parameter_values({"tank_aeration.setpoint": 2.5})
     assert float(params[plant.parameter_index("tank_aeration.setpoint")]) == 2.5
-    assert plant.parameter_names()[-1] == "tank_aeration.setpoint"
+    assert plant.parameter_names()[-5:] == [
+        "tank_aeration.setpoint",
+        "tank_aeration.Kp",
+        "tank_aeration.Ti",
+        "tank_aeration.Tt",
+        "tank_aeration.offset",
+    ]
 
 
 def test_dynamic_sensitivity_to_a_fraction_in_a_recycle_loop_matches_a_finite_difference(
