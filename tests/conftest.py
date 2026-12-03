@@ -127,6 +127,18 @@ def stiff_sewer_model():
     return aquakin.load_model_from_file(FIXTURES / "wats_sewer_khalil_paper_balanced.yaml")
 
 
+@pytest.fixture(scope="session")
+def bm3_biofilm_model():
+    """Load the IWA Benchmark 3 biofilm test model, once per session.
+
+    Three particulate species -- heterotrophs, nitrifiers and inerts -- sharing
+    one film depth, over soluble substrate, ammonium and oxygen. It is the
+    multispecies input both the IFAS mixing tests and the benchmark validation
+    run on. It is a frozen test input, not a shipped model. Do not mutate it.
+    """
+    return aquakin.load_model_from_file(FIXTURES / "bm3_biofilm.yaml")
+
+
 # --- Models, conditions and reactors several test modules share -------------
 # ``load_model`` caches by name, so the shipped-model fixtures return the one
 # object every test of that name already shares; each keeps the scope the

@@ -1,6 +1,6 @@
 """Validation: the growing IFAS/MBBR film reproduces IWA biofilm Benchmark 3.
 
-BM3 is the multispecies benchmark of the IWA Task Group on Biofilm Modeling.
+BM3 is the multispecies benchmark of the IWA task group on biofilm modelling.
 Aerobic heterotrophs, aerobic autotrophic nitrifiers and inert biomass share one
 film on BM1's physical domain, competing for the same 500 um of space at a fixed
 total density. The point of the benchmark is not the fluxes but the
@@ -54,9 +54,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import aquakin
 from aquakin.plant import Aeration, IFASUnit, Plant
-from tests.conftest import FIXTURES
 
 pytestmark = pytest.mark.validation
 
@@ -128,11 +126,6 @@ def published_mean(cn_in, output):
     return sum(column) / len(column)
 
 
-@pytest.fixture(scope="module")
-def model():
-    return aquakin.load_model_from_file(str(FIXTURES / "bm3_biofilm.yaml"))
-
-
 def _solve(model, cn_in, n_layers=96, t_end=1500.0):
     """The benchmark case, run out to a steady biofilm; returns its seven outputs."""
     params = model.parameter_values(
@@ -191,8 +184,8 @@ def _solve(model, cn_in, n_layers=96, t_end=1500.0):
 
 
 @pytest.fixture(scope="module")
-def solved(model):
-    return {cn_in: _solve(model, cn_in) for cn_in in sorted(PUBLISHED)}
+def solved(bm3_biofilm_model):
+    return {cn_in: _solve(bm3_biofilm_model, cn_in) for cn_in in sorted(PUBLISHED)}
 
 
 @pytest.mark.parametrize("cn_in", sorted(PUBLISHED))

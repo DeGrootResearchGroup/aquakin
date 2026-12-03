@@ -661,11 +661,6 @@ def test_the_two_thickness_modes_remain_independent(bm1_model):
 # --- mixing within the biofilm matrix ----------------------------------------
 
 
-def _bm3_model():
-    """A multispecies film: heterotrophs, nitrifiers and inerts sharing the depth."""
-    return aquakin.load_model_from_file(str(FIXTURES / "bm3_biofilm.yaml"))
-
-
 def _multispecies(model, **kw):
     base = dict(
         name="r",
@@ -708,13 +703,13 @@ def _stratified_state(unit, model):
     return jnp.concatenate([jnp.asarray(rows).reshape(-1), jnp.asarray([5.0e-4])])
 
 
-def test_matrix_diffusivity_needs_a_growing_film():
+def test_matrix_diffusivity_needs_a_growing_film(bm3_biofilm_model):
     """A mature biofilm holds its biomass fixed, so mixing it would do nothing.
 
     Silently ignoring a transport coefficient hides a misconfigured model, and
     the message has to name the keyword that turns the mode on.
     """
-    model = _bm3_model()
+    model = bm3_biofilm_model
     with pytest.raises(ValueError, match="matrix_diffusivity needs dynamic_thickness=True"):
         _multispecies(
             model,
@@ -728,13 +723,13 @@ def test_matrix_diffusivity_needs_a_growing_film():
     assert unit.matrix_diffusivity == 1.0e-9
 
 
-def test_matrix_diffusivity_must_not_be_negative():
+def test_matrix_diffusivity_must_not_be_negative(bm3_biofilm_model):
     """A negative diffusivity would run the mixing backwards and sharpen fronts."""
     with pytest.raises(ValueError, match="matrix_diffusivity must not be negative"):
-        _multispecies(_bm3_model(), matrix_diffusivity=-1.0e-9)
+        _multispecies(bm3_biofilm_model, matrix_diffusivity=-1.0e-9)
 
 
-def test_matrix_diffusivity_adds_exactly_the_kernel_term():
+def test_matrix_diffusivity_adds_exactly_the_kernel_term(bm3_biofilm_model):
     """The unit's right-hand side gains the mixing operator and nothing else.
 
     Checked against :func:`matrix_diffusion` applied to the same layers, which
@@ -745,7 +740,7 @@ def test_matrix_diffusivity_adds_exactly_the_kernel_term():
     """
     from aquakin.integrate.biofilm_growth import matrix_diffusion
 
-    model = _bm3_model()
+    model = bm3_biofilm_model
     diffusivity = 4.0e-9
     plain = _multispecies(model)
     mixing = _multispecies(model, matrix_diffusivity=diffusivity)
@@ -770,7 +765,7 @@ def test_matrix_diffusivity_adds_exactly_the_kernel_term():
 
 
 @pytest.mark.slow
-def test_mixing_blunts_the_stratification_the_benchmark_distinguishes():
+def test_mixing_blunts_the_stratification_the_benchmark_distinguishes(bm3_biofilm_model):
     """Mixing moves a multispecies film toward an even biomass distribution.
 
     Advection alone sorts the species as sharply as their growth rates differ,
@@ -779,7 +774,7 @@ def test_mixing_blunts_the_stratification_the_benchmark_distinguishes():
     distribution of the models that impose one, without disturbing the total:
     the film stays at its density and its thickness stays where it was put.
     """
-    model = _bm3_model()
+    model = bm3_biofilm_model
     feed = model.influent({"SS": 30.0, "SN": 6.0, "SO2": 10.0}, Q=0.02)
     spread = {}
     for name, dmix in (("sharp", 0.0), ("mixed", 2.0e-8)):
