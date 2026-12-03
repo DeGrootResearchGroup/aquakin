@@ -1245,3 +1245,45 @@ def test_unit_volume_refuses_a_unit_without_a_fixed_volume(simple_model):
     plant = _ratio(simple_model)
     with pytest.raises(TypeError, match="split"):
         unit_volume(plant, "split")
+
+
+@pytest.mark.parametrize("case_id", [k for k, c in SIZE_CASES.items() if "volume" in str(c.changes)])
+def test_the_volume_readers_return_the_volume_parameter(case_id, build):
+    """``unit_volume`` (the plant-level reader) and, for a unit that declares
+    one, ``liquid_volume`` read the volume parameter, not the built volume."""
+    from aquakin.plant.sized import unit_volume
+    from aquakin.plant.units import LiquidVolumeUnit
+
+    case = CASES[case_id]
+    name, (_, value) = next((n, c) for n, c in case.changes.items() if n.endswith(".volume"))
+    unit_name = name.split(".")[0]
+    plant = build(case)
+    params = plant.parameter_values({name: value})
+    assert float(unit_volume(plant, unit_name, params)) == value
+    unit = plant.units[unit_name]
+    if isinstance(unit, LiquidVolumeUnit) and not isinstance(unit, StorageTank):
+        y = plant.states_by_unit(_state(case, plant))[unit_name]
+        assert float(unit.liquid_volume(y, plant._params_for_unit(unit_name, params))) == value
+
+
+def test_a_stateful_unit_without_a_volume_holds_nothing_in_the_balance(simple_model):
+    """A unit whose state is a concentration vector but which declares no
+    volume (no ``FixedVolumeUnit``) contributes no inventory, rather than one
+    at a volume it does not have; the tank beside it holds its volume times its
+    content."""
+    from aquakin.plant import MixerUnit
+    from aquakin.plant.balance import _unit_inventory
+
+    class HoldsConcentrations(MixerUnit):
+        @property
+        def state_size(self):
+            return self.model.n_species
+
+    held = HoldsConcentrations("held", input_port_names=["a"], model=simple_model)
+    plant = _plant(simple_model, _tank(simple_model), "tank.inlet", held)
+    params = plant._coerce_params(plant.default_parameters())
+    content = {simple_model.name: {"COD": np.ones(simple_model.n_species)}}
+    state = jnp.ones(simple_model.n_species)
+    assert _unit_inventory(plant, "held", state, content, params) == {}
+    tank = _unit_inventory(plant, "tank", state, content, params)
+    assert tank["COD"] == 100.0 * simple_model.n_species
