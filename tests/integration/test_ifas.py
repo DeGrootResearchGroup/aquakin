@@ -656,3 +656,141 @@ def test_the_two_thickness_modes_remain_independent(bm1_model):
     mu_net = 6.0 * ss / (4.0 + ss) * o2 / (0.2 + o2) - 0.4
     assert predicted_thickness == pytest.approx(mu_net / 2.0e5, rel=0.01)
     assert abs(predicted_thickness - pinned_thickness) > 0.1 * pinned_thickness
+
+
+# --- mixing within the biofilm matrix ----------------------------------------
+
+
+def _multispecies(model, **kw):
+    base = dict(
+        name="r",
+        model=model,
+        volume=1.25e-3,
+        input_port_names=["in"],
+        specific_surface_area=80.0,
+        fill_fraction=1.0,
+        biofilm_thickness=5.0e-4,
+        n_layers=8,
+        diffusivity=jnp.array([1.0e-4, 1.7e-4, 2.0e-4, 0.0, 0.0, 0.0]),
+        boundary_layer=1.0e-8,
+        conditions={"T": 293.15},
+        aeration=Aeration(kla=1.0e6, do_sat=10.0, species="SO2"),
+        biofilm_reactions=list(model.reaction_names),
+        dynamic_thickness=True,
+        biofilm_density=1.0e4,
+        detachment_law="balance",
+        detachment_rate=0.0,
+        biofilm_initial=model.concentrations(
+            {"XH": 5000.0, "XN": 2500.0, "XI": 2500.0, "SS": 30.0, "SN": 6.0, "SO2": 10.0}
+        ),
+    )
+    base.update(kw)
+    return IFASUnit(**base)
+
+
+def _stratified_state(unit, model):
+    """A film whose composition varies with depth but whose total is the density."""
+    n_layers, n = unit.n_layers, model.n_species
+    rows = np.zeros((n_layers + 1, n))
+    rows[:, model.species_index["SS"]] = 20.0
+    rows[:, model.species_index["SN"]] = 5.0
+    rows[:, model.species_index["SO2"]] = 8.0
+    het = np.linspace(0.85, 0.15, n_layers) * 1.0e4  # surface-rich heterotrophs
+    nit = np.linspace(0.05, 0.45, n_layers) * 1.0e4
+    rows[1:, model.species_index["XH"]] = het
+    rows[1:, model.species_index["XN"]] = nit
+    rows[1:, model.species_index["XI"]] = 1.0e4 - het - nit
+    return jnp.concatenate([jnp.asarray(rows).reshape(-1), jnp.asarray([5.0e-4])])
+
+
+def test_matrix_diffusivity_needs_a_growing_film(bm3_biofilm_model):
+    """A mature biofilm holds its biomass fixed, so mixing it would do nothing.
+
+    Silently ignoring a transport coefficient hides a misconfigured model, and
+    the message has to name the keyword that turns the mode on.
+    """
+    model = bm3_biofilm_model
+    with pytest.raises(ValueError, match="matrix_diffusivity needs dynamic_thickness=True"):
+        _multispecies(
+            model,
+            matrix_diffusivity=1.0e-9,
+            dynamic_thickness=False,
+            biofilm_density=None,
+            biofilm_initial=None,
+        )
+    # Following the advice gives a unit that builds and carries the setting.
+    unit = _multispecies(model, matrix_diffusivity=1.0e-9)
+    assert unit.matrix_diffusivity == 1.0e-9
+
+
+def test_matrix_diffusivity_must_not_be_negative(bm3_biofilm_model):
+    """A negative diffusivity would run the mixing backwards and sharpen fronts."""
+    with pytest.raises(ValueError, match="matrix_diffusivity must not be negative"):
+        _multispecies(bm3_biofilm_model, matrix_diffusivity=-1.0e-9)
+
+
+def test_matrix_diffusivity_adds_exactly_the_kernel_term(bm3_biofilm_model):
+    """The unit's right-hand side gains the mixing operator and nothing else.
+
+    Checked against :func:`matrix_diffusion` applied to the same layers, which
+    is itself pinned against the closed-form eigenvalue of the sealed-end
+    operator in ``tests/unit/test_biofilm_growth.py``. The displacement
+    velocity must *not* pick the term up -- mixing carries no net mass, so it
+    cannot drive the moving boundary.
+    """
+    from aquakin.integrate.biofilm_growth import matrix_diffusion
+
+    model = bm3_biofilm_model
+    diffusivity = 4.0e-9
+    plain = _multispecies(model)
+    mixing = _multispecies(model, matrix_diffusivity=diffusivity)
+    state = _stratified_state(plain, model)
+    inflow = {"in": Stream(Q=jnp.asarray(0.02), C=model.default_concentrations(), model=model)}
+    params = model.default_parameters()
+
+    d_plain = np.asarray(plain.rhs(jnp.asarray(0.0), state, inflow, params))
+    d_mixing = np.asarray(mixing.rhs(jnp.asarray(0.0), state, inflow, params))
+
+    layers = state[: -1].reshape(plain.n_layers + 1, model.n_species)[1:]
+    expected = np.asarray(
+        matrix_diffusion(layers, diffusivity, 5.0e-4 / plain.n_layers, plain._advect_mask)
+    )
+    difference = (d_mixing - d_plain)[: -1].reshape(plain.n_layers + 1, model.n_species)
+    # The two right-hand sides are differenced, so a layer the mixing does not
+    # reach cancels only to the round-off of the rates themselves.
+    roundoff = 1e-15 * float(np.max(np.abs(d_plain)))
+    np.testing.assert_allclose(difference[1:], expected, rtol=1e-12, atol=roundoff)
+    np.testing.assert_allclose(difference[0], 0.0, atol=roundoff)  # the bulk sees nothing
+    assert d_mixing[-1] == d_plain[-1]  # nor does dL_f/dt
+
+
+@pytest.mark.slow
+def test_mixing_blunts_the_stratification_the_benchmark_distinguishes(bm3_biofilm_model):
+    """Mixing moves a multispecies film toward an even biomass distribution.
+
+    Advection alone sorts the species as sharply as their growth rates differ,
+    which is the distinguishing feature of a model that lets the distribution
+    develop naturally. Mixing has to interpolate from there toward the uniform
+    distribution of the models that impose one, without disturbing the total:
+    the film stays at its density and its thickness stays where it was put.
+    """
+    model = bm3_biofilm_model
+    feed = model.influent({"SS": 30.0, "SN": 6.0, "SO2": 10.0}, Q=0.02)
+    spread = {}
+    for name, dmix in (("sharp", 0.0), ("mixed", 2.0e-8)):
+        unit = _multispecies(model, n_layers=12, matrix_diffusivity=dmix)
+        plant = Plant("bm3", time_unit="d")
+        plant.add_unit(unit)
+        plant.add_influent("feed", feed, to="r.in")
+        sol = plant.solve(
+            t_span=(0.0, 400.0), y0=plant.initial_state(), t_eval=jnp.asarray([400.0])
+        )
+        rows, thickness = unit._split(jnp.asarray(np.asarray(sol.state)[-1]))
+        layers = np.asarray(rows)[1:]
+        assert float(thickness) == pytest.approx(5.0e-4, rel=1e-9)
+        particulate = layers[:, np.asarray(unit._advect_mask)]
+        np.testing.assert_allclose(particulate.sum(axis=1), 1.0e4, rtol=1e-6)
+        fraction = layers[:, model.species_index["XH"]] / 1.0e4
+        spread[name] = float(fraction.max() - fraction.min())
+
+    assert spread["mixed"] < 0.6 * spread["sharp"]
