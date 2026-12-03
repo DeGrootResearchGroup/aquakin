@@ -29,7 +29,6 @@ witness state in ``WITNESS_STATES``.
 """
 
 import math
-from pathlib import Path
 
 import jax
 import jax.numpy as jnp
@@ -37,7 +36,7 @@ import numpy as np
 import pytest
 
 import aquakin
-from tests.helpers import ROOT, model_files, random_states, write_yaml
+from tests.helpers import N2_COD_PER_N, load_model_file, model_files, random_states, write_yaml
 
 #: Random states drawn per species of each model.
 N_PER_SPECIES = 100
@@ -102,10 +101,6 @@ WITNESS_STATES = {
     ),
 }
 
-#: N2's electron-accepting capacity relative to ammonium, g COD per g N: three
-#: electrons per N, 8 g COD per electron-mole, 14 g N per mole.
-N2_COD_PER_N = -24.0 / 14.0
-
 #: The sign the net rate must not take: oxygen is never produced (+1), N2 is
 #: never consumed (-1).
 NEVER_PRODUCED, NEVER_CONSUMED = 1.0, -1.0
@@ -129,11 +124,6 @@ def acceptors(composition):
             found[species] = NEVER_CONSUMED
     return found
 
-
-def _load(path):
-    if path.startswith("aquakin/models/"):
-        return aquakin.load_model(Path(path).stem)
-    return aquakin.load_model_from_file(ROOT / path)
 
 
 def reversed_acceptors(model, C=None):
@@ -174,7 +164,7 @@ def _recorded(path):
 def test_no_model_makes_oxygen_or_consumes_n2(path):
     """At every sampled state, net of every reaction, oxygen is not produced
     and N2 is not consumed, unless RECORDED_ACCEPTOR_REVERSALS says why."""
-    found = reversed_acceptors(_load(path))
+    found = reversed_acceptors(load_model_file(path))
     assert found - _recorded(path) == set(), "runs backwards, not in RECORDED_ACCEPTOR_REVERSALS"
 
 
@@ -185,7 +175,7 @@ def test_every_recorded_reversal_is_still_there(pair):
     one: the corner a reversal needs can be too rare for the random states to
     hit every time (asm2d's poly-P store above its maximum)."""
     path, species = pair.rsplit("/", 1)
-    model = _load(path)
+    model = load_model_file(path)
     C = np.array([[WITNESS_STATES[pair].get(s, 0.0) for s in model.species]])
     assert reversed_acceptors(model, C) == {species}
 
