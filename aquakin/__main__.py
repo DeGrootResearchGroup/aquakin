@@ -154,6 +154,9 @@ def _handlers():
             stats=bool(req.get("stats")),
             max_values=req.get("max_values"),
         ),
+        "study_charts": lambda req: _study_module().study_charts(
+            req["path"], stream=req.get("stream"), channels=req.get("channels")
+        ),
         "create_study": lambda req: str(
             _study_module().create_study(req["project"], req["name"], req["study"])
         ),
