@@ -40,6 +40,9 @@ model:
 species:
   - {name: XCMX, default_concentration: 10.0, units: "g_COD/m3", description: "Complete ammonia oxidisers (comammox Nitrospira)"}
 
+populations:
+  - {name: CMX, biomass: XCMX, substrates: [SNH4], may_produce: [SNO2, SNO3], description: "Complete ammonia oxidizers (comammox)"}
+
 parameters:
   # Oligotroph: high ammonia affinity (K_NH4_CMX ~ 0.012 gN/m3, Kits 2017), low
   # maximum rate (below the AOB max so the AOB win at high ammonium). Growth
