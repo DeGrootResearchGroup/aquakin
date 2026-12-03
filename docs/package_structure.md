@@ -11,6 +11,10 @@ aquakin/
 │   ├── __main__.py                  # `aquakin` command: `catalog`, `serve` (JSON lines), `mcp`, `study`
 │   │
 │   ├── core/
+│   │   ├── charts/                  # charts drawn for every front end:
+│   │   │   ├── spec.py              #   ChartSpec (series, axes, references, spans), plain data
+│   │   │   ├── svg.py               #   to_svg: SVG in pure Python (the editor, the docs)
+│   │   │   └── mpl.py               #   draw: on matplotlib axes (sol.plot; the plot extra)
 │   │   ├── nodes.py                 # ASTNode base class + all node types
 │   │   ├── parser.py                # recursive descent parser -> AST
 │   │   ├── vector_kernel.py         # vectorized rate kernel: intern subexprs +
@@ -42,6 +46,8 @@ aquakin/
 │   │   ├── gases.py                 # gas library (Henry, diffusivity) + the
 │   │   │                            #   gases: block -> CompiledModel.gases, read by
 │   │   │                            #   the units that own a gas phase
+│   │   ├── populations.py           # populations: block -> CompiledModel.populations
+│   │   │                            #   (biomass, stores, substrates; metadata only)
 │   │   ├── tracing.py               # is_traced: whether a value is a JAX tracer (the one
 │   │   │                            #   check code that may run under jit / grad uses)
 │   │   ├── tolerance.py             # default_atol: the per-component solver noise floor
@@ -183,6 +189,8 @@ aquakin/
 │   │   │                            #   Plant.run_to_steady_state
 │   │   ├── sensitivity.py           # Plant steady / dynamic sensitivity + DGSM
 │   │   ├── calibrate.py             # Plant.calibrate
+│   │   ├── charts.py                # stream_chart: a solution's or saved streams as one
+│   │   │                            #   table (solution_table / saved_table), then a ChartSpec
 │   │   ├── posterior.py             # Plant.sample_posterior
 │   │   ├── spec.py                  # Plant.from_spec / to_spec: the flowsheet spec
 │   │   ├── model_edit.py            # a model's reactions / parameters edited from the

@@ -109,6 +109,7 @@ reactions:                # list of reactions
 speciation: {...}         # a pH computed from the state
 precipitation: {...}      # mineral precipitation
 gases: {...}              # which species are dissolved gases
+populations: [...]        # biomass, stores, substrates (see "Your first model")
 positivity_limiter: {threshold: <float>, exclude: [...]}  # see "Keeping states non-negative"
 clip_negative_states: <bool>              # default false; every shipped model sets it
 
@@ -578,14 +579,14 @@ remove:
 
 The derived file is merged onto the base before it is validated:
 
-- In `species:`, `conditions:` and `reactions:`, an entry whose `name` matches
-  one in the base changes only the fields it gives (override a reaction's
-  `rate` and it keeps its `stoichiometry`); a new name is added at the end.
+- In `species:`, `conditions:`, `reactions:` and `populations:`, an entry
+  whose `name` is in the base changes only the fields it gives (a new `rate`
+  keeps the reaction's `stoichiometry`); a new name is added at the end.
 - Every other block merges key by key; a value that is not a mapping, such as a
   list or a number, replaces the base's.
 - `remove:` then drops named entries from `species`, `conditions`,
-  `reactions`, `parameters` or `expressions`. Removing a name that is not
-  there is an error.
+  `reactions`, `populations`, `parameters` or `expressions`. Removing a name
+  that is not there is an error.
 
 New parameters are added after the base's, so the order of the parameter vector
 can differ from a hand-written copy; refer to parameters by name. The shipped

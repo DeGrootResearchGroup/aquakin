@@ -1,6 +1,7 @@
 """The optional matplotlib ``sol.plot(...)`` helper (#151)."""
 
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 matplotlib = pytest.importorskip("matplotlib")   # optional `plot` extra
@@ -128,3 +129,19 @@ def test_plant_plot_of_an_unknown_species_names_the_unit(plant_solution):
     with pytest.raises(KeyError, match=r"Unknown species 'SNHH' in unit 'tank'.*Did you mean"):
         plant_solution.plot("tank", ["SNH", "SNHH"])
     assert plt.get_fignums() == []
+
+
+def test_plot_draws_each_species_trajectory_and_nothing_else(batch_solution):
+    """The lines are the species' values at the solution's times, with their
+    names and the styling passed; no title and no extra artists. (``plot`` is
+    drawn through a ``ChartSpec``; this pins the figure it always drew.)"""
+    ax = batch_solution.plot(["SNH", "SO"], lw=3, ls="--")
+    for line, sp in zip(ax.lines, ["SNH", "SO"]):
+        assert line.get_label() == sp
+        assert (line.get_linewidth(), line.get_linestyle()) == (3, "--")
+        assert line.get_marker() == "None"
+        np.testing.assert_array_equal(line.get_xdata(), np.asarray(batch_solution.t))
+        np.testing.assert_array_equal(line.get_ydata(), np.asarray(batch_solution.C_named(sp)))
+    colours = plt.rcParams["axes.prop_cycle"].by_key()["color"]
+    assert [line.get_color() for line in ax.lines] == colours[:2]  # matplotlib's own cycle
+    assert ax.get_title() == "" and len(ax.texts) == 0 and len(ax.patches) == 0

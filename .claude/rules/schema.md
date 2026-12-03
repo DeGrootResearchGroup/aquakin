@@ -147,6 +147,17 @@ shipped model is: `docs/model_catalog.md`.
 - `molar_mass` follows the `speciation:` convention (`mol/L = state /
   molar_mass`).
 
+## `populations:`
+
+- **A model with biomass declares every population** (biomass, stores,
+  substrates, `may_produce`), because checks and tools read roles from the
+  block rather than guessing from species names;
+  `tests/integration/test_population_invariants.py` finds a biomass from the
+  rates and fails on one the block does not declare. The rates must never read
+  the block: it is metadata.
+- `may_produce` lists only the oxidized nitrogen a nitrifier makes; a
+  heterotroph or a PAO lists none, so the test fails if it oxidizes nitrogen.
+
 ## `extends:`
 
 - **Write a variant as `extends:` rather than a copy** when it differs from a
