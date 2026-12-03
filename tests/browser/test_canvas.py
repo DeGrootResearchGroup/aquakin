@@ -10,7 +10,8 @@ import pytest
 
 from .conftest import checks_done
 
-expect = pytest.importorskip("playwright.sync_api").expect
+sync_api = pytest.importorskip("playwright.sync_api")
+expect = sync_api.expect
 
 NODE = ".vue-flow__node"
 EDGE = ".vue-flow__edge"
@@ -157,6 +158,12 @@ def test_selecting_another_unit_applies_the_forms_edits_first(page):
     expect(page.get_by_label("identifier")).to_have_value("tank2")
 
 
+def _answered(page):
+    """Wait until Python's answer to the form has arrived: until then a row is
+    marked waiting and the form takes no entries."""
+    page.wait_for_function("() => !window.trame.state.get('sel_rows').some(r => r.waiting)")
+
+
 def test_edits_typed_while_the_checks_run_still_travel_with_the_next_selection(page):
     """The checks an Apply starts end with a redraw of the flowsheet; edits typed
     before it are still unapplied edits after it, so the next selection applies
@@ -164,11 +171,40 @@ def test_edits_typed_while_the_checks_run_still_travel_with_the_next_selection(p
     _unit(page, "tank1").click()
     page.get_by_label("volume *").fill("1500")
     page.get_by_role("button", name="Apply changes").click()  # starts a round of checks
+    _answered(page)
     page.get_by_role("tab", name="Unit").click()
     page.get_by_label("volume *").fill("1700")
     checks_done(page)  # the round has ended, with its redraw
     _unit(page, "tank2").click()
     expect(_unit(page, "tank1").locator(".ak-summary")).to_have_text("volume 1700")
+
+
+def test_nothing_entered_while_apply_is_answered_is_lost(page, relay):
+    """Python answers Apply with the form's rows, which replace the page's; an
+    entry the form took before they arrived would vanish under them, and the
+    next selection would not apply it. So until then the form takes none, and
+    afterwards what it shows is what the next selection applies."""
+    _unit(page, "tank1").click()
+    volume = page.get_by_label("volume *")
+    volume.fill("1500")
+    relay.hold()
+    page.get_by_role("button", name="Apply changes").click()
+    try:  # typed as a person types: `fill` writes into a form that takes no input
+        volume.click(timeout=1000)
+        page.keyboard.press("ControlOrMeta+A")
+        page.keyboard.type("1700")
+        taken = "1700"
+    except sync_api.TimeoutError:
+        taken = "1500"
+    relay.release()
+    # Python's answer has arrived: the canvas draws the applied volume.
+    expect(_unit(page, "tank1").locator(".ak-summary")).to_have_text("volume 1500")
+    _answered(page)
+    expect(volume).to_have_value(taken)
+    volume.fill("1800")  # and the form takes entries again
+    checks_done(page)
+    _unit(page, "tank2").click()
+    expect(_unit(page, "tank1").locator(".ak-summary")).to_have_text("volume 1800")
 
 
 @pytest.mark.parametrize("bad", ["nan", "lots"])

@@ -41,9 +41,9 @@ from _test_changes import changed_files, git, is_test_file, merge_base, source_a
 #: The package source put back to the merge base.
 SOURCE = ("aquakin/", "aquakin_ui/")
 #: pytest exit codes: some tests failed; the run was interrupted, which a
-#: collection error (a test importing a name the fix adds) also gives; a usage
-#: error, which a node id in a module that failed to import also gives.
-FAILED, COLLECTION_ERROR, USAGE_ERROR = 1, 2, 4
+#: collection error (a test importing a name the fix adds) also gives; no
+#: tests were collected.
+FAILED, COLLECTION_ERROR, NO_TESTS = 1, 2, 5
 
 
 def is_bug_fix(changed: dict[str, str]) -> bool:
@@ -116,15 +116,29 @@ def run_on_base(ids: list[str], base_sha: str, changed: dict[str, str]) -> int:
             # Run from the worktree so its aquakin is the one imported (the
             # current folder comes first on sys.path, before an editable install).
             pytest = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
-            code = subprocess.run([*pytest, "-x", *ids], cwd=worktree, env=env, check=False).returncode
-            if code == USAGE_ERROR:
-                # A node id is "not found" when its module does not import: tell
-                # that apart from a real usage error by collecting the files alone.
-                files = sorted({i.split("::", 1)[0] for i in ids})
-                collect = [*pytest, "--collect-only", *files]
-                if subprocess.run(collect, cwd=worktree, env=env, check=False).returncode == COLLECTION_ERROR:
-                    return COLLECTION_ERROR
-            return code
+            # A module that does not import on the old code is a collection
+            # error; one that skips itself here (the editor's browser tests
+            # without Playwright) collects nothing, and its ids are left out.
+            files = sorted({i.split("::", 1)[0] for i in ids})
+            listed = subprocess.run(
+                [*pytest, "--collect-only", *files],
+                cwd=worktree,
+                env=env,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            if listed.returncode == COLLECTION_ERROR:
+                print(listed.stdout)
+                return COLLECTION_ERROR
+            collected = {line.split("[", 1)[0] for line in listed.stdout.splitlines()}
+            runnable = [i for i in ids if i in collected]
+            for i in ids:
+                if i not in collected:
+                    print(f"  not collected here, so not run: {i}")
+            if not runnable:
+                return NO_TESTS
+            return subprocess.run([*pytest, "-x", *runnable], cwd=worktree, env=env, check=False).returncode
         finally:
             git("worktree", "remove", "--force", str(worktree))
 

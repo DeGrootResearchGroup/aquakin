@@ -79,7 +79,9 @@ nor concentrating it in a few files makes the whole suite fast.
   `test` extra and runs `scripts/check_fix_fails_on_base.py`, which runs the
   PR's new and changed tests in a separate git worktree whose `aquakin/` and
   `aquakin_ui/` are put back to the merge base, and passes only when one fails
-  (or cannot be collected, because it needs a name the fix adds). Any other PR
+  (or cannot be collected, because it needs a name the fix adds). A test whose
+  module skips itself there (the editor's `tests/browser`, without Playwright)
+  is named and left out; when nothing else is left, the job fails. Any other PR
   is recognized in the first step and installs nothing. A fix that cannot have
   a failing test is approved by the owner with the **`untested-fix-approved`**
   label.
