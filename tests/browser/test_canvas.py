@@ -207,6 +207,24 @@ def test_nothing_entered_while_apply_is_answered_is_lost(page, relay):
     expect(_unit(page, "tank1").locator(".ak-summary")).to_have_text("volume 1800")
 
 
+def test_an_applied_form_is_shown_applied_though_the_page_said_otherwise_late(page, relay):
+    """The page queues its mark of a typed edit behind Python's answer to its
+    earlier messages, but sends Apply at once, so the mark can reach Python
+    after Apply has cleared it. Apply still shows the form applied ("Apply",
+    not "Apply changes"), and the next selection carries no stale edits."""
+    _unit(page, "tank1").click()
+    expect(page.get_by_label("volume *")).to_have_value("1000")  # the form is drawn
+    relay.hold()  # Python's answers wait, so the page's mark waits behind them
+    page.get_by_label("volume *").click()
+    page.keyboard.press("ControlOrMeta+A")
+    page.keyboard.type("1500")
+    page.get_by_role("button", name="Apply changes").click()
+    relay.release()
+    expect(_unit(page, "tank1").locator(".ak-summary")).to_have_text("volume 1500")
+    _answered(page)
+    expect(page.get_by_role("button", name="Apply", exact=True)).to_be_visible()
+
+
 @pytest.mark.parametrize("bad", ["nan", "lots"])
 def test_an_unreadable_edit_keeps_its_unit_and_names_the_field(page, bad):
     """Edits that cannot be read are not applied, and not dropped: the form
