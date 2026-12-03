@@ -201,6 +201,8 @@ aquakin/
 │   │   ├── colored.py               # ColoredJacobianManager: sparse plant Jacobians
 │   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches
 │   │   ├── internals.py             # the private Plant members other modules may use
+│   │   ├── sized.py                 # SizedUnit: unit sizes as opt-in plant parameters,
+│   │   │                            #   unit_volume (the one reader outside a unit)
 │   │   ├── control.py               # PIController, ExpressionController (signal producers)
 │   │   ├── control_law.py           # control laws as expressions, compiled to JAX
 │   │   ├── signal_bus.py            # signal checks and the cascade order of producers
