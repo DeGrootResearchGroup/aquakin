@@ -3,6 +3,7 @@ jit-cached value-and-gradient, residual and Jacobian, and the start-gradient che
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -12,9 +13,9 @@ import jax.numpy as jnp
 from aquakin.integrate._common import check_finite_gradient
 from aquakin.integrate._config import FORWARD_THROUGH_SOLVE_DIFF, STABLE_REVERSE_DIFF
 from aquakin.integrate.calibration.config import _resolve_laplace
-from aquakin.integrate.calibration.loss import _data_term, _pooled_sse
+from aquakin.integrate.calibration.loss import _data_term
 from aquakin.integrate.calibration.multistart import _is_solve_failure
-from aquakin.integrate.calibration.problem import _predict
+from aquakin.integrate.calibration.problem import _noise_at, _predict
 
 if TYPE_CHECKING:
     from aquakin.integrate.calibration.config import OptimizerConfig
@@ -207,15 +208,15 @@ class _ObjectiveBundle:
     so SciPy's absolute tolerances act relative to the starting misfit;
     multiply a value by ``loss_scale`` to get the loss itself."""
 
-    value_and_grad: object
-    res_j: object
-    jac_j: object
+    value_and_grad: Callable
+    res_j: Callable | None
+    jac_j: Callable | None
     use_forward_jac: bool
     # Concentrated likelihood only: ``sigma_hat_of(theta)`` is the noise
     # estimate per output at ``theta``, and ``set_sigma_hat`` sets the noise
     # level the Gauss-Newton residual / Jacobian are scaled by.
-    sigma_hat_of: object = None
-    set_sigma_hat: object = None
+    sigma_hat_of: Callable | None = None
+    set_sigma_hat: Callable | None = None
     # One-element holder of the scale, shared with the callables above.
     scale_box: list = field(default_factory=lambda: [1.0])
     # The problem's data mean square for loss="mse" (None: never scaled), from
@@ -225,7 +226,7 @@ class _ObjectiveBundle:
     # ``objective_value_and_grad(theta, *problem.data) -> (loss, gradient)``,
     # which the finite-difference Laplace Hessian reuses rather than compiling
     # a second gradient of the same loss.
-    objective_value_and_grad: object = None
+    objective_value_and_grad: Callable | None = None
 
     @property
     def loss_scale(self) -> float:
@@ -311,10 +312,7 @@ def _build_objective(
     if problem.sigma_estimate:
 
         def _sigma_hat(theta, p0_full_arg, C0s, ic_center):
-            physical = problem.physical_from_theta(theta[: problem.n_rate])
-            p = p0_full_arg.at[problem.free_indices].set(physical)
-            preds = _predict(problem, fm, p, theta[problem.n_rate :], C0s)
-            return jnp.sqrt(_pooled_sse(problem, preds) / problem.n_obs_per_output)
+            return _noise_at(problem, fm, theta, p0_full_arg, C0s)
 
         _sig_core = _cached_jit(("sigma_hat",) + struct_key, lambda: jax.jit(_sigma_hat))
 
@@ -376,9 +374,11 @@ def _check_start_gradient(cfg: _FitConfig, bundle: _ObjectiveBundle, theta0):
     """Evaluate the gradient / Jacobian once at the start point and fail loudly
     (with the remedy) if it is non-finite -- a stiff reverse-mode adjoint
     overflowing -- rather than letting the optimizer wander on NaNs."""
+    jac_j = bundle.jac_j
+    assert cfg.optimizer != "gauss_newton" or jac_j is not None, "built for gauss_newton"
     try:
-        if cfg.optimizer == "gauss_newton":
-            probe = bundle.jac_j(jnp.asarray(theta0))
+        if jac_j is not None and cfg.optimizer == "gauss_newton":
+            probe = jac_j(jnp.asarray(theta0))
         else:
             _v0, probe = bundle.value_and_grad(jnp.asarray(theta0))
     except Exception as exc:

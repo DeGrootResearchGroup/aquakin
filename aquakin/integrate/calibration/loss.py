@@ -3,8 +3,12 @@ observation-unit conversion."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from typing import Any, Literal
+
 import jax.numpy as jnp
 import numpy as np
+from jax.typing import ArrayLike
 
 from aquakin.integrate.calibration.config import _VALID_LOSSES
 
@@ -19,7 +23,7 @@ _SSE_FLOOR = 1e-300
 def _build_loss(
     loss_type: str,
     observations: jnp.ndarray,
-    sigma: jnp.ndarray | None,
+    sigma: jnp.ndarray | Literal["estimate"] | None,
 ):
     """Return ``loss(pred) -> scalar``.
 
@@ -32,7 +36,7 @@ def _build_loss(
     before taking the log.
     """
     missing = _missing_mask(observations)
-    if _is_sigma_estimate(sigma):
+    if isinstance(sigma, str):  # "estimate", the one string _coerce_sigma passes
         if loss_type != "nll":
             raise ValueError('sigma="estimate" requires loss="nll".')
         _obs, gap = _fill_missing(observations, missing)
@@ -73,7 +77,7 @@ def _build_loss(
 def _build_residual(
     loss_type: str,
     observations: jnp.ndarray,
-    sigma: jnp.ndarray | None,
+    sigma: jnp.ndarray | Literal["estimate"] | None,
 ):
     """Return ``residual(pred) -> 1-D array`` whose half-sum-of-squares equals
     the (theta-dependent part of the) scalar loss from :func:`_build_loss`.
@@ -86,7 +90,7 @@ def _build_residual(
     """
     obs = observations
     missing = _missing_mask(observations)
-    if _is_sigma_estimate(sigma):
+    if isinstance(sigma, str):  # "estimate", the one string _coerce_sigma passes
         if loss_type != "nll":
             raise ValueError('sigma="estimate" requires loss="nll".')
         # Raw (n_t, n_observed) residuals, zero at missing entries: the caller
@@ -337,7 +341,12 @@ def _observation_unit_factors(columns, units) -> np.ndarray | None:
     return None if np.all(factors == 1.0) else factors
 
 
-def _convert_observations(observations, sigma, factors):
+# The forms a fit's ``sigma`` takes: one value or array for every dataset, one
+# per dataset (``None`` for a dataset without one), ``"estimate"``, or ``None``.
+SigmaArg = ArrayLike | Sequence[ArrayLike | None] | Literal["estimate"] | None
+
+
+def _convert_observations(observations, sigma: SigmaArg, factors) -> tuple[Any, SigmaArg]:
     """Observations (and an absolute ``sigma``) multiplied into model units.
 
     ``factors`` is the per-column array of :func:`_observation_unit_factors`.
@@ -413,7 +422,7 @@ def _sigma_per_dataset(sigma, n_datasets: int) -> list:
     return sigma_list
 
 
-def _coerce_sigma(sig_i):
+def _coerce_sigma(sig_i) -> jnp.ndarray | Literal["estimate"] | None:
     """One dataset's ``sigma`` as the loss builders take it: ``"estimate"``,
     an array, or ``None``."""
     if _is_sigma_estimate(sig_i):
