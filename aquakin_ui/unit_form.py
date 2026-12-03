@@ -126,7 +126,7 @@ def refresh_selection(self: Editor) -> None:
     self.state.sel_kind = k["label"]
     self.state.sel_summary = k["summary"]
     self.state.sel_icon = SVG[icon_name(u.kind, u.settings)]
-    self.state.sel_error = self.unit_errors().get(uid)
+    self.state.sel_check, self.state.sel_error = self.unit_status(uid)
     self.draw_form(forms.rows_for(self.doc, uid, self.model_info))
     self.state.focus_help = ""
 

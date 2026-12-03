@@ -29,6 +29,7 @@ from aquakin.core.nodes import (
     _BinaryNode,
 )
 from aquakin.core.parser import parse_rate_expression
+from aquakin.core.populations import compile_populations
 from aquakin.core.stoich_resolve import resolve_auto_coefficients
 from aquakin.core.units import prettify_units
 
@@ -727,6 +728,7 @@ def compile_model(spec: Any) -> CompiledModel:
         derived_fields=derived_fields,
         precipitation_equilibrium_fn=precipitation_equilibrium_fn,
         gases=gases,
+        populations=compile_populations(spec),
         **_positivity_limiter(spec, species_index),
         clip_negative_states=bool(spec.clip_negative_states),
         temperature_corrections=temperature_corrections,

@@ -411,6 +411,62 @@ def _check_limiter_species(limiter: PositivityLimiterSpec | None, species_set: s
             )
 
 
+class PopulationSpec(BaseModel):
+    """One entry of the optional ``populations:`` block: a microbial population.
+
+    ``biomass`` is the species that is its active biomass, ``stores`` the
+    internal storage species it keeps, ``substrates`` the species it grows on
+    (wherever its biomass grows, one of them is consumed) and ``may_produce``
+    the oxidized nitrogen species it may produce (a nitrifier's nitrite or
+    nitrate). The block is metadata: the rates never read it.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    biomass: str
+    stores: list[str] = Field(default_factory=list)
+    substrates: list[str] = Field(min_length=1)
+    may_produce: list[str] = Field(default_factory=list)
+    description: str = ""
+
+
+def _check_populations(populations: list[PopulationSpec], species_set: set[str]) -> None:
+    """Refuse a ``populations:`` block that names an undeclared species, repeats
+    a name, gives two populations one biomass, or lists a population's biomass
+    among its own stores or substrates."""
+    names = [p.name for p in populations]
+    if len(set(names)) != len(names):
+        raise ValueError(f"Duplicate population names: {names}")
+    owner: dict[str, str] = {}
+    for pop in populations:
+        fields = {
+            "biomass": [pop.biomass],
+            "stores": pop.stores,
+            "substrates": pop.substrates,
+            "may_produce": pop.may_produce,
+        }
+        for field_name, entries in fields.items():
+            for sp in entries:
+                if sp not in species_set:
+                    raise ValueError(
+                        f"Population '{pop.name}' {field_name} names undeclared species "
+                        f"'{sp}'.{did_you_mean(sp, species_set)}"
+                    )
+        if pop.biomass in owner:
+            raise ValueError(
+                f"Populations '{owner[pop.biomass]}' and '{pop.name}' both declare "
+                f"'{pop.biomass}' as their biomass; each biomass species belongs to "
+                f"one population."
+            )
+        owner[pop.biomass] = pop.name
+        if pop.biomass in pop.stores or pop.biomass in pop.substrates:
+            raise ValueError(
+                f"Population '{pop.name}' lists its biomass '{pop.biomass}' among its "
+                f"own stores or substrates."
+            )
+
+
 class PositivityLimiterSpec(BaseModel):
     """Optional ``positivity_limiter:`` block.
 
@@ -766,6 +822,7 @@ class ModelSpec(BaseModel):
     precipitation: PrecipitationSpec | None = None
     gases: GasesSpec | None = None
     positivity_limiter: PositivityLimiterSpec | None = None
+    populations: list[PopulationSpec] = Field(default_factory=list)
     # Clamp concentrations to >= 0 when evaluating reaction rates (and any
     # state-derived condition). Protects the nonlinear kinetics from a
     # transiently-negative state; the raw state still drives transport and
@@ -819,6 +876,7 @@ class ModelSpec(BaseModel):
                         f"species '{sp}'.{did_you_mean(sp, species_set)}"
                     )
         _check_limiter_species(self.positivity_limiter, species_set)
+        _check_populations(self.populations, species_set)
 
         # Bare-identifier namespace collisions. Within a rate expression the
         # parser sees `name` as a parameter or expression reference; species

@@ -279,3 +279,52 @@ def test_a_wire_python_holds_is_drawn_though_drawing_it_would_be_refused(page, t
     _counts(page, 10, 12)
     expect(page.locator(EDGE)).to_have_count(12)
     assert _messages(page) == [f"opened {two}"]
+
+
+def _zoom(page):
+    """The canvas's zoom, read from its transformation pane."""
+    transform = page.locator(".vue-flow__transformationpane").evaluate("el => el.style.transform")
+    return float(re.search(r"scale\(([\d.]+)\)", transform).group(1))
+
+
+def _drop_cstr(page, units):
+    canvas = page.locator(".vue-flow__pane")
+    page.get_by_text("CSTR", exact=True).first.drag_to(canvas, target_position={"x": 300, "y": 300})
+    expect(page.locator(NODE)).to_have_count(units)
+    # The new node is measured, so a refit it would start has happened.
+    expect(page.locator(f"{NODE}.selected")).to_have_count(1)
+
+
+def test_a_zoom_button_ends_the_automatic_framing(page):
+    """The zoom buttons, like a wheel or a drag, leave the view where the user
+    put it: dropping a unit afterwards does not frame the flowsheet again
+    (which undid the button's zoom)."""
+    fitted = _zoom(page)
+    page.locator(".vue-flow__controls-zoomout").click()
+    page.locator(".vue-flow__controls-zoomout").click()
+    expect(page.locator(".vue-flow__transformationpane")).not_to_have_attribute(
+        "style", re.compile(rf"scale\({fitted}\)")
+    )
+    zoomed = _zoom(page)
+    assert zoomed < fitted
+    _drop_cstr(page, 11)
+    _counts(page, 11, 11)
+    assert _zoom(page) == zoomed
+
+
+def test_framing_a_few_units_does_not_enlarge_them(page):
+    """With one unit left, framing the flowsheet keeps it at full size rather
+    than zooming in as far as the canvas allows."""
+    box = page.locator(".vue-flow__pane").bounding_box()
+    page.keyboard.down("Shift")
+    page.mouse.move(box["x"] + 2, box["y"] + 2)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] - 2, box["y"] + box["height"] - 2, steps=12)
+    page.mouse.up()
+    page.keyboard.up("Shift")
+    page.keyboard.press("Delete")
+    _counts(page, 0, 0)
+    _drop_cstr(page, 1)
+    _counts(page, 1, 0)
+    page.locator(".vue-flow__controls-fitview").click()
+    assert _zoom(page) <= 1

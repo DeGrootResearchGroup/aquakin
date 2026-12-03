@@ -16,6 +16,7 @@ from aquakin.core.ph_solver import (
     debye_huckel_A,
     equilibrium_constants,
     solve_ph,
+    water_dielectric,
 )
 
 
@@ -327,6 +328,19 @@ def test_debye_huckel_A_value():
     assert float(debye_huckel_A(298.15)) == pytest.approx(0.51, abs=0.01)
     # Rises slowly with temperature.
     assert float(debye_huckel_A(308.15)) > float(debye_huckel_A(298.15))
+
+
+def test_water_dielectric_matches_the_malmberg_maryott_fit_and_data():
+    """The cubic in degrees Celsius, evaluated by hand, and the measured
+    permittivity it fits (Malmberg & Maryott 1956: 87.74 at 0 °C, 78.30 at
+    25 °C, 55.72 at 100 °C). The fit reproduces its data to about 0.1, the
+    tolerance on the measured points."""
+    assert float(water_dielectric(273.15)) == pytest.approx(87.74, rel=1e-12)
+    t = 40.0
+    by_hand = 87.74 - 0.4008 * t + 9.398e-4 * t**2 - 1.410e-6 * t**3
+    assert float(water_dielectric(273.15 + t)) == pytest.approx(by_hand, rel=1e-12)
+    assert float(water_dielectric(298.15)) == pytest.approx(78.30, abs=0.1)
+    assert float(water_dielectric(373.15)) == pytest.approx(55.72, abs=0.1)
 
 
 @pytest.mark.parametrize("model", ["davies", "debye_huckel"])
