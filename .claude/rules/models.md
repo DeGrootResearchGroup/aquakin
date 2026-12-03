@@ -27,3 +27,9 @@ When adding or editing a shipped model:
   with the reason; a new entry needs the owner's `test-weakening-approved`. A
   drain the model's source does not have is a stoichiometry or rate error that
   conservation cannot see.
+- **No model may make oxygen or consume N2** (`tests/integration/test_electron_acceptor_signs.py`,
+  over the shipped and example models): net of every reaction, at sampled
+  states. A process that returns acceptor (a storage row booked against
+  biomass) must be outweighed wherever its rate can run; where the published
+  model is not, list the pair in `RECORDED_ACCEPTOR_REVERSALS` with the reason
+  and a witness state.

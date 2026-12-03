@@ -17,6 +17,7 @@ from pathlib import Path
 import yaml
 
 import aquakin
+from tests.helpers import model_files
 from tests.ratchet import ratchet_problems
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -50,18 +51,6 @@ RECORDED_UNSOURCED = {
     "examples/plantwide/models/plantwide_nitrite.yaml": 25,
     "examples/projects/bsm2/models/asm1_bsm2.yaml": 19,
 }
-
-
-def model_files():
-    """The shipped and example model files, repository-relative: every YAML
-    document under ``aquakin/models`` and ``examples`` with a ``model:`` block
-    (a flowsheet or study file has none)."""
-    paths = sorted(ROOT.glob("aquakin/models/*.yaml")) + sorted(ROOT.glob("examples/**/*.yaml"))
-    return [
-        p.relative_to(ROOT).as_posix()
-        for p in paths
-        if isinstance(doc := yaml.safe_load(p.read_text()), dict) and "model" in doc
-    ]
 
 
 def declared_parameters(doc):

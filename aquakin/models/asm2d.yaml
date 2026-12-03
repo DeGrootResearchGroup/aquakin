@@ -6,7 +6,12 @@ model:
     removal extended with biological phosphorus removal by phosphorus-
     accumulating organisms (PAOs), including denitrifying PAOs, and a simple
     chemical phosphorus precipitation with metal hydroxides. 19 state
-    variables, 21 processes.
+    variables, 21 processes. As published, poly-P storage is inhibited by
+    (KMAX - f_PP)/(KiPP + KMAX - f_PP), with f_PP = XPP/XPAO. The term falls to
+    zero at f_PP = KMAX and is negative for f_PP between KMAX and
+    KMAX + KiPP, where the storage processes run backwards: they release
+    poly-P and return their electron acceptor (O2, or nitrate made from N2).
+    Above KMAX + KiPP the term is positive again.
   references:
     - "Henze, Gujer, Mino, Matsuo, Wentzel, Marais & van Loosdrecht (1999). Activated Sludge Model No. 2d, ASM2d. Water Sci. Technol. 39(1), 165-182. doi:10.1016/S0273-1223(98)00829-4"
 
@@ -162,8 +167,10 @@ expressions:
   Monod_XPP_over_XPAO: "monod_ratio([XPP], [XPAO], KPP)"
   Monod_XPHA_over_XPAO: "monod_ratio([XPHA], [XPAO], KPHA)"
   # Inhibition of poly-P storage as the stored fraction XPP/XPAO approaches its
-  # maximum KMAX: (KMAX - XPP/XPAO) / (KiPP + KMAX - XPP/XPAO). The storage rate
-  # falls to zero at XPP/XPAO = KMAX. safe_div takes the ratio to 0 (not NaN) when
+  # maximum KMAX: (KMAX - XPP/XPAO) / (KiPP + KMAX - XPP/XPAO), as published. The
+  # storage rate falls to zero at XPP/XPAO = KMAX, is negative (storage runs
+  # backwards) up to KMAX + KiPP, and is positive again above that. It is not
+  # clamped. safe_div takes the ratio to 0 (not NaN) when
   # XPAO = 0; the rate carries a [XPAO] factor, so that point contributes nothing.
   Monod_inh_XPP_max: "(KMAX - safe_div([XPP], [XPAO])) / (KiPP + KMAX - safe_div([XPP], [XPAO]))"
   Monod_KO2_PAO: "monod_inh([SO2], KO2_PAO)"
