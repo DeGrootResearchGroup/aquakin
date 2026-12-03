@@ -25,7 +25,7 @@ LIMITS = (
 
 
 @pytest.fixture(scope="module")
-def evaluated(held_bsm1):
+def held_evaluation(held_bsm1):
     """The held BSM1 plant, its benchmark evaluation, and evaluate_plant's
     with the indices, prices, a grid factor and three limits."""
     plant, sol, bsm = held_bsm1
@@ -45,8 +45,8 @@ def test_the_roles_are_the_plants_named_streams(held_bsm1):
     }
 
 
-def test_a_bsm1_plant_evaluates_to_the_benchmark_figures(evaluated):
-    _, _, bsm, ev = evaluated
+def test_a_bsm1_plant_evaluates_to_the_benchmark_figures(held_evaluation):
+    _, _, bsm, ev = held_evaluation
     assert ev.energy["aeration"] == pytest.approx(bsm.aeration_energy, rel=1e-12)
     assert ev.energy["pumping"] == pytest.approx(bsm.pumping_energy, rel=1e-12)
     assert ev.energy["mixing"] == pytest.approx(bsm.mixing_energy, rel=1e-12)
@@ -64,15 +64,15 @@ def test_a_bsm1_plant_evaluates_to_the_benchmark_figures(evaluated):
     assert ev.notes == ["effluent TP: the model 'asm1' does not give it"]
 
 
-def test_the_load_is_the_flow_times_the_concentration(evaluated):
-    plant, sol, _, ev = evaluated
+def test_the_load_is_the_flow_times_the_concentration(held_evaluation):
+    plant, sol, _, ev = held_evaluation
     effluent = sol.stream("effluent")
     q = float(np.asarray(effluent.Q)[0])
     assert ev.effluent["TN"]["load"] == pytest.approx(q * ev.effluent["TN"]["mean"] * 1e-3, rel=1e-12)
 
 
-def test_the_energy_per_cubic_metre_is_of_the_influent(evaluated):
-    plant, sol, _, ev = evaluated
+def test_the_energy_per_cubic_metre_is_of_the_influent(held_evaluation):
+    plant, sol, _, ev = held_evaluation
     q_in = float(plant.influents["feed"].at(0.0).Q)
     assert ev.energy["total"] == pytest.approx(
         ev.energy["aeration"] + ev.energy["pumping"] + ev.energy["mixing"], rel=1e-12
@@ -80,8 +80,8 @@ def test_the_energy_per_cubic_metre_is_of_the_influent(evaluated):
     assert ev.energy["per_m3"] == pytest.approx(ev.energy["total"] / q_in, rel=1e-12)
 
 
-def test_cost_and_carbon_price_the_energy_and_the_sludge(evaluated):
-    _, _, _, ev = evaluated
+def test_cost_and_carbon_price_the_energy_and_the_sludge(held_evaluation):
+    _, _, _, ev = held_evaluation
     factors = CostFactors()
     assert ev.cost.energy_cost == pytest.approx(ev.energy["total"] * factors.energy_price, rel=1e-12)
     assert ev.cost.sludge_cost == pytest.approx(
@@ -90,8 +90,8 @@ def test_cost_and_carbon_price_the_energy_and_the_sludge(evaluated):
     assert ev.carbon.energy_co2e == pytest.approx(ev.energy["total"] * 0.4, rel=1e-12)
 
 
-def test_limits_are_checked_on_the_effluent(evaluated):
-    _, sol, _, ev = evaluated
+def test_limits_are_checked_on_the_effluent(held_evaluation):
+    _, sol, _, ev = held_evaluation
     mean, snh_max, load = ev.compliance
     assert mean.value == pytest.approx(ev.effluent["TN"]["mean"], rel=1e-12) and mean.passed
     snh = float(np.asarray(sol.stream("effluent").C)[0, sol.plant.units["tank1"].model.species_index["SNH"]])
@@ -244,8 +244,8 @@ def test_the_sludge_figures_need_the_main_influent_named_feed(asm1):
     assert sludge["production"] == pytest.approx(0.1 * 2001.0 * sludge["MLSS"] * 1e-3, rel=1e-12)
 
 
-def test_bod_alone_is_measured_without_the_other_channels(evaluated):
-    plant, sol, bsm, _ = evaluated
+def test_bod_alone_is_measured_without_the_other_channels(held_evaluation):
+    plant, sol, bsm, _ = held_evaluation
     ev = evaluate_plant(plant, sol, settings=EvaluationSettings(channels=("BOD",)))
     assert list(ev.effluent) == ["BOD"]
     assert ev.effluent["BOD"]["mean"] == pytest.approx(bsm.effluent["BOD"], rel=1e-12)
