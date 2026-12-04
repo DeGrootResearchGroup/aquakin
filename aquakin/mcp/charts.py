@@ -107,7 +107,8 @@ def chart(
     drawn. For a calibration, profile or posterior, give none of them: its own
     charts are drawn (the fit against the data per channel, the profile, each
     parameter's histogram), at most six; ``which`` picks them by name. A
-    steady state and the other kinds have tables, not charts (study_results).
+    steady state and the other kinds (an evaluation's figures and limits
+    among them) have tables, not charts (study_results).
 
     Parameters
     ----------

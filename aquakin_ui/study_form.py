@@ -73,6 +73,21 @@ def _list(values) -> str:
     return ", ".join(_text(v) for v in values)
 
 
+#: A limit's settings beside its stream and channel, all optional.
+_LIMIT_NUMBERS = ("period", "q", "allowed")
+
+
+def _limit(value: dict) -> dict:
+    """A limit as the dialog edits it: every number as text, its basis a choice."""
+    return {
+        "stream": value.get("stream", ""),
+        "channel": value.get("channel", ""),
+        "max": _text(value.get("max")),
+        "basis": value.get("basis", "mean"),
+        **{k: _text(value.get(k)) for k in _LIMIT_NUMBERS},
+    }
+
+
 def _draft_value(field: dict, value):
     t = field["type"]
     if t in ("text", "file", "parameter"):
@@ -108,10 +123,12 @@ def _draft_value(field: dict, value):
         if value in ("all", "none"):
             return {"mode": value, "units": []}
         return {"mode": "chosen", "units": list(value or [])}
-    if t in ("streams", "parameters"):
+    if t in ("streams", "parameters", "channels"):
         return list(value or [])
-    if t == "parameter_values":
+    if t in ("parameter_values", "prices"):
         return [{"name": k, "value": _text(v)} for k, v in (value or {}).items()]
+    if t == "limits":
+        return [_limit(v) for v in value or []]
     if t == "transforms":
         return [{"name": k, "transform": v} for k, v in (value or {}).items()]
     if t == "observables":
@@ -213,6 +230,34 @@ def _read_candidate(label: str, value: dict) -> dict | None:
     }
 
 
+def _read_limits(label: str, rows) -> list[dict]:
+    """The limits of the dialog's rows; a row with neither stream nor channel is skipped."""
+    out = []
+    for row in rows:
+        stream, channel = (str(row.get(k) or "").strip() for k in ("stream", "channel"))
+        if not stream and not channel:
+            continue
+        if not stream or not channel or not str(row.get("max") or "").strip():
+            raise ValueError(f"{label}: give each limit its stream, channel and limit")
+        where = f"{label} {stream} {channel}"
+        limit = {"stream": stream, "channel": channel, "max": _number(where, row["max"])}
+        if row.get("basis") and row["basis"] != "mean":
+            limit["basis"] = row["basis"]
+        for key in _LIMIT_NUMBERS:
+            if str(row.get(key) or "").strip():
+                limit[key] = _number(f"{where} {key}", row[key])
+        out.append(limit)
+    return out
+
+
+def _price(text: str):
+    """A price's value: a number, or text where it is not one (the currency)."""
+    try:
+        return _number("", text)
+    except ValueError:
+        return text
+
+
 def _read(field: dict, value):
     """A field's settings value from its draft, or ``None`` when left empty."""
     t, label = field["type"], field["label"]
@@ -263,8 +308,17 @@ def _read(field: dict, value):
         if not units:
             raise ValueError(f"{label}: choose the units, or save all of them or none")
         return units
-    if t in ("streams", "parameters"):
+    if t in ("streams", "parameters", "channels"):
         return [v for v in value if str(v).strip()] or None
+    if t == "limits":
+        return _read_limits(label, value) or None
+    if t == "prices":
+        out = {}
+        for row in value:
+            name, text = (str(row.get(k) or "").strip() for k in ("name", "value"))
+            if name and text:
+                out[name] = _price(text)
+        return out or None
     if t == "parameter_values":
         out = {}
         for row in value:

@@ -19,7 +19,10 @@ The kinds of study: ``simulate`` (a steady state, or a dynamic run from a
 chosen initial state), ``fisher`` (the Fisher information of a sensor design),
 ``calibrate`` (a fit to observations in a data table), ``profile`` (the profile
 likelihood of one parameter) and ``rank`` (sensor sets ranked by the
-information they give).
+information they give). Two kinds read another study's results instead of
+building a plant of their own: ``posterior`` (samples a calibrate study's fit)
+and ``evaluate`` (judges a simulate study's plant: its effluent, energy, sludge
+and limits, :mod:`aquakin.study.evaluation`).
 
 A ``calibrate``, ``profile`` or ``fisher`` study can instead study a batch
 reactor, given by a ``reactor:`` block in place of the flowsheet
@@ -81,6 +84,7 @@ from aquakin.study.common import (
     RESULTS,
     RUN_FILE,
     RUNNING_FILE,
+    SIMULATION_SNAPSHOT,
     SNAPSHOT,
     SPEC_FILE,
     STREAMS_STEADY_FILE,
@@ -106,6 +110,7 @@ from aquakin.study.common import STATES_DIR as STATES_DIR
 from aquakin.study.common import STATISTICS_FILE as STATISTICS_FILE
 from aquakin.study.common import STREAMS_FILE as STREAMS_FILE
 from aquakin.study.common import STUDIES_DIR as STUDIES_DIR
+from aquakin.study.evaluation import _Costs, _Limit, limits_of, run_evaluation
 from aquakin.study.project import project_csv_style
 from aquakin.study.reactor import REQUIRED as REACTOR_REQUIRED
 from aquakin.study.reactor import (
@@ -337,6 +342,24 @@ class _Study(BaseModel):
     time_bounds: tuple[float, float] | None = None
     min_spacing: float = 0.0
     initial_bounds: dict[str, tuple[float, float]] = {}
+    # evaluate: the simulate study of the same project whose results are
+    # evaluated (by name), the part of them evaluated, the effluent channels
+    # averaged (the defaults when empty), the benchmark indices, the limits,
+    # and the prices and grid carbon intensity of the cost and the footprint.
+    simulation: str | None = None
+    window: tuple[float, float] | None = None
+    channels: list[str] = []
+    indices: bool = False
+    limits: list[_Limit] = []
+    costs: _Costs | None = None
+    grid_factor: float | None = None
+
+    _grid_factor = field_validator("grid_factor", mode="before")(_to_float)
+
+    @field_validator("window", mode="before")
+    @classmethod
+    def _int_window(cls, v):
+        return tuple(_to_float(x) for x in v) if isinstance(v, (list, tuple)) else v
 
     @field_validator("grid", mode="before")
     @classmethod
@@ -390,6 +413,7 @@ _REQUIRED = {
     "profile": ("free", "observables", "data", "profile", "grid"),
     "rank": ("free", "candidates", "t_obs"),
     "posterior": ("fit",),
+    "evaluate": ("simulation",),
     # A design optimizes a batch reactor's experiments: it has no flowsheet form.
     "design": ("reactor",),
 }
@@ -408,16 +432,21 @@ def _check_target(study: _Study, where: str) -> None:
         )
 
 
+def _a(word: str) -> str:
+    """``word`` after its indefinite article (``"an evaluate"``, ``"a fisher"``)."""
+    return f"{'an' if word[0] in 'aeiou' else 'a'} {word}"
+
+
 def _check_source(study: _Study, where: str) -> None:
     """A study that reads another study's results (:data:`_SOURCES`) does so on
     that study's own plant or reactor: it names no target of its own."""
     source = _SOURCES[study.kind]
     name = getattr(study, source.field)
     if name is None or name == "":
-        raise StudyError(f"{where}: a {study.kind} study needs {source.field}")
+        raise StudyError(f"{where}: {_a(study.kind)} study needs {source.field}")
     if study.reactor is not None or "flowsheet" in study.model_fields_set:
         raise StudyError(
-            f"{where}: a {study.kind} study {source.verb} {source.noun} of its {source.kind} "
+            f"{where}: {_a(study.kind)} study {source.verb} {source.noun} of its {source.kind} "
             f"study, on that study's {source.target}; it takes no flowsheet or reactor of "
             f"its own"
         )
@@ -426,6 +455,16 @@ def _check_source(study: _Study, where: str) -> None:
             f"{where}: {source.field} names a {source.kind} study of this project by its "
             f"name (the folder under studies/), not {name!r}"
         )
+
+
+def _check_evaluate(study: _Study, where: str) -> None:
+    """An evaluate study's window and limits are refused when read, not only when run."""
+    if study.window is not None and not study.window[0] < study.window[1]:
+        raise StudyError(f"{where}: window must run from an earlier time to a later one")
+    try:
+        limits_of(study)
+    except ValueError as exc:
+        raise StudyError(f"{where}: limits: {exc}") from None
 
 
 def _check_posterior(study: _Study, where: str) -> None:
@@ -441,6 +480,8 @@ def _check_kind(study: _Study, where: str) -> None:
         _check_source(study, where)
         if study.kind == "posterior":
             _check_posterior(study, where)
+        else:
+            _check_evaluate(study, where)
         return
     _check_target(study, where)
     if study.kind == "simulate":
@@ -756,7 +797,7 @@ def _index_inputs(folder: Path, study: _Study) -> IndexInputs:
             return observed_data(folder, study)
 
         return IndexInputs(study.kind, names, None, study.time_unit, observed)
-    if study.kind == "posterior":  # its draws are named by parameter, not by stream
+    if study.kind in _SOURCES:  # its tables are named by parameter or limit, not by stream
         return IndexInputs(study.kind)
     flowsheet = _flowsheet(folder, study)
     if study.kind == "simulate":
@@ -1107,6 +1148,17 @@ _SOURCES = {
         "sampling its fit",
         "sample it",
     ),
+    "evaluate": _Source(
+        "simulation",
+        "simulate",
+        "simulation/",
+        SIMULATION_SNAPSHOT,
+        "evaluates",
+        "the run",
+        "plant",
+        "evaluating them",
+        "evaluate it",
+    ),
 }
 
 
@@ -1131,7 +1183,7 @@ def _source_of(folder: Path, study: _Study) -> tuple[Path, _Study]:
     source_study = load_study(source_folder)
     if source_study.kind != source.kind:
         raise StudyError(
-            f"{source.field}: {name!r} is a {source_study.kind} study; a {study.kind} study "
+            f"{source.field}: {name!r} is {_a(source_study.kind)} study; {_a(study.kind)} study "
             f"{source.verb} {source.noun} of a {source.kind} study"
         )
     return source_folder, source_study
@@ -1211,14 +1263,23 @@ def _run_posterior(folder: Path, study: _Study, out: Path, progress) -> list[Pat
     return _write_posterior_files(out, study, samples, result)
 
 
+def _run_evaluate(folder: Path, study: _Study, out: Path, progress) -> list[Path]:
+    """Evaluate a simulate study's results, on the plant it ran."""
+    sim_folder, sim_study = _fresh_source(folder, study)
+    flowsheet = _flowsheet(sim_folder, sim_study)
+    return run_evaluation(sim_folder, flowsheet, sim_study, study, out, progress)
+
+
 #: Each kind's run of a study that has no reactor, ``(folder, study, out,
 #: progress) -> files``: the flowsheet kinds on the study's plant, and the
-#: posterior on its calibrate study's plant or reactor. A reactor study of any
-#: kind runs through :func:`~aquakin.study.reactor.run_reactor_study`, the only
-#: run of a design (which always has one).
+#: posterior and the evaluation on the plant (or reactor) of the study they
+#: read. A reactor study of any kind runs through
+#: :func:`~aquakin.study.reactor.run_reactor_study`, the only run of a design
+#: (which always has one).
 _RUNNERS = {
     **{kind: _on_plant(analysis) for kind, analysis in _PLANT_RUNNERS.items()},
     "posterior": _run_posterior,
+    "evaluate": _run_evaluate,
     "design": run_reactor_study,
 }
 

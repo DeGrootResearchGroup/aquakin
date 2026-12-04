@@ -294,6 +294,8 @@ aquakin/
 │       │                            #   stream) through plant/saved/reader.py
 │       ├── rebuild.py               # a simulation's plant and solution rebuilt from
 │       │                            #   its saved unit states
+│       ├── evaluation.py            # the evaluate kind: a simulation's plant judged by
+│       │                            #   evaluate_plant (evaluation.yaml, compliance.csv)
 │       ├── size.py                  # estimate_results: a run's rows, columns and bytes
 │       ├── charts.py                # study_charts: a study's charts as SVG, for the editor
 │       └── form.py                  # setting a study up and reading its results

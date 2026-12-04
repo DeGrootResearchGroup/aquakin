@@ -2,6 +2,7 @@
 paths:
   - "aquakin/study/**"
   - "tests/integration/test_study.py"
+  - "tests/integration/test_study_evaluate.py"
   - "tests/unit/test_study_files.py"
   - "tests/integration/test_study_form.py"
   - "tests/ui/test_study_form.py"
@@ -15,7 +16,7 @@ paths:
 A study is one analysis of a flowsheet project, saved in the project with its
 results; a `calibrate`, `profile` or `fisher` study may instead study a batch
 reactor (`reactor:`, below), a `design` study always does, and a `posterior`
-study samples another study's fit (`fit:`, below). The design and the owner's decisions are in
+or `evaluate` study reads another study's results (`fit:` / `simulation:`, below). The design and the owner's decisions are in
 `.claude/notes/studies-design.md`; this file is how the code realizes them.
 
 ## Modules
@@ -24,7 +25,8 @@ study samples another study's fit (`fit:`, below). The design and the owner's de
 `running.py` (the run in progress) <
 `project.py` (the project's `aquakin.yaml`) <
 `analysis.py` (what both targets share) < `reactor.py` (the reactor target) <
-`study.py` (schema, run, check, freeze) < `form.py`, `query.py`
+`rebuild.py` (a simulation's plant from its saved states) < `evaluation.py`
+(the evaluate kind) < `study.py` (schema, run, check, freeze) < `form.py`, `query.py`
 (`read_results`), `size.py` (`estimate_results`) < `charts.py`
 (`study_charts`). A lower module never imports a higher one; `study.py` re-exports what tests and the worker take. The results
 folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/`.
@@ -63,15 +65,13 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   the study keeps its state. "Has results" means a finished `run.yaml`, so a
   failed or cancelled study runs again without `replace`.
 - **Calibration and profile fit the likelihood** (`loss="nll"`, owner's
-  decision): there is no `loss` setting; `_check_kind` requires `sigma` or
-  `estimate_sigma`, and a `sigma` list must have one entry per measured channel
-  (`_fit_sigma` passes it as an array, which broadcasts over the times; a list
-  would mean one per dataset). Least squares stays a Python option.
-- **Replacing results needs `replace=True`**; the message points at
-  `copy_study`. **Unfreezing deletes the results and needs
-  `discard_results=True`** (owner's decision: results computed on the snapshot
-  do not describe the live plant). The editor must say so before doing either
-  and offer a copy.
+  decision; least squares stays a Python option): `_check_kind` requires `sigma`
+  or `estimate_sigma`, a `sigma` list one entry per measured channel
+  (`_fit_sigma` passes an array, broadcast over the times; a list would mean one
+  per dataset).
+- **Replacing results needs `replace=True`** (the message points at `copy_study`);
+  **unfreezing deletes them and needs `discard_results=True`** (owner's decision:
+  they do not describe the live plant). The editor asks first and offers a copy.
 - A flattened model has no `extends`, so `composition_base` finds its shipped
   base by an unambiguous species match (`_base_by_species`); keep that working
   when changing `aquakin/utils/composition.py`, or measured channels (TN, COD)
@@ -117,13 +117,15 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   - `posterior`: `fit` (a calibrate study's name) and the sampler's settings;
     `draws.csv` (one column per fitted parameter, the chains stacked),
     `posterior.yaml` (per parameter optimum, mean, std, quantiles, R-hat, ESS).
+  - `evaluate`: `simulation` (a simulate study's name), `window`, `channels`,
+    `limits`, `indices`, `costs`, `grid_factor`; `evaluation.yaml`
+    (`PlantEvaluation.as_dict` but its limits, with each figure's unit) and
+    `compliance.csv` (one row per limit).
   - `design` (reactor only): `design.yaml`, the optimized experiments as an
     `experiments:` list (the stored layout of `study.yaml`, owner's decision on
     #933, so it pastes into a fisher or calibrate study), the criterion at the
     start and at the optimum, and each parameter's std at both.
   Data and initial-state files are part of the study's fingerprint.
-  A new kind adds a runner, its required fields, a form entry, a reader, a view
-  in `aquakin_ui`, and a test in `tests/integration/test_study.py`.
 
 ## Saved results: index, statistics, reading a slice (`plant/saved/`, `query.py`)
 
@@ -142,9 +144,10 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   decision): series, a fit's `fitted` and `data` (via `_index_inputs(...).observations`,
   a deleted experiment table left out) and posterior draws come from
   `read_results`, for every front end. `T` is shown in °C; files keep kelvin.
-- **`read_results(path, "stream:<name>")` rebuilds a stream** from `states/*.csv`
-  and `parameters.yaml` through `plant.stream` (owner's decision D4): only for a
-  fresh study with every unit's state saved.
+- **A stream the run did not save (`read_results(path, "stream:<name>")`) and an
+  evaluation's plant are rebuilt** from `states/*.csv` and `parameters.yaml` by
+  `rebuild.py` (owner's decision D4): only a fresh simulation with every unit's
+  state saved; otherwise refused, saying to save `states: all`.
 - **A run writes CSV in its project's style** (`aquakin.yaml` `results.csv`,
   owner's decision) through `csv_style(...)` around the runner, never a style
   passed by a runner; **every reader detects a file's style** (`detect_csv_style`),
@@ -189,20 +192,21 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   `update_study` store a project-relative or absolute one relative to it and
   copy each experiment's table in. A frozen study reads the snapshot's model and
   tables (`frozen=` on the `reactor.py` functions).
-## The posterior kind (owner's decisions on #932)
 
-- **A posterior study samples a calibrate study, named by `fit:`**, and has no
-  target of its own (`study_form` marks it `flowsheet: false`; `list_studies`
-  gives `flowsheet: None`). It refuses a fit that is not fresh or is running
-  (`_fresh_fit`).
-- **Its run re-enters the fit at the saved optimum** (`OptimizerConfig` with
-  that one start, Laplace on) through the calibrate study's own fit code
-  (`_fit_plant`, `reactor._fit`), because the sampler needs the fit record a
-  saved calibration lacks. Never rebuild the objective a second way.
-- **Its inputs are the fit's** (`_posterior_inputs`: the calibrate study's
-  inputs, settings and results hash under `fit/`), so refitting or editing the
-  calibrate study makes the posterior stale. Freezing puts a frozen copy of the
-  calibrate study, results included, in `snapshot/fit/` (`_freeze_posterior`).
+## Kinds that read another study (posterior, #932; evaluate, #1036)
+
+- **One `_Source` record per such kind in `_SOURCES`** (the field naming the
+  study, its kind, its inputs' key prefix, its snapshot folder, the messages'
+  words), served by `_source_of`, `_source_inputs`, `_fresh_source` and
+  `_freeze_source`; never a second copy. Such a study has no target of its own
+  (`flowsheet: false` / `None`), refuses a source not fresh or running, takes
+  the source's inputs, settings and results hash (under `fit/`, `simulation/`)
+  so it goes stale with it, and freezes a copy of it, results included.
+- **A posterior re-enters the fit at the saved optimum** (one start, Laplace on)
+  through the calibrate study's own fit code (`_fit_plant`, `reactor._fit`):
+  the sampler needs the fit record a saved calibration lacks. Never rebuild the
+  objective a second way. **An evaluation calls `evaluate_plant`** on the
+  rebuilt plant (above); never a second evaluation of a plant.
 
 ## Running
 
@@ -234,15 +238,13 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   initial-state file in, never overwriting another of that name. `by_group`
   splits `<stream>.<channel>` columns by the study's own stream names (a stream
   name may hold a dot). The worker answers every study function.
-- **States**: `STATES` lists every state `check_study` reports (and
-  `RESULT_STATES` those with results, `StudyStatus.has_results`); the worker adds
-  `UNREADABLE` (`list_studies`, `aquakin/study/form.py`) for a listed study whose `study.yaml`
-  cannot be read. A new state goes in `STATES` and in `aquakin_ui`'s
+- **States**: `STATES` lists every state `check_study` reports (`RESULT_STATES`
+  those with results); the worker adds `UNREADABLE` (`list_studies`) for a listed
+  study whose `study.yaml` cannot be read. A new state goes in `STATES` and in `aquakin_ui`'s
   `STATE_COLOURS` (`tests/ui/test_protocol.py` pins the match). Front ends read
   `has_results` rather than deciding from a state's name.
 - **A `flowsheet:` given as an absolute path** (the editor's open spec) is stored
   relative to the study folder, and left out when it is the default.
-- The editor reads, creates, edits and freezes studies through the worker's
-  study commands (`aquakin/__main__.py`), and runs one as its own process,
-  `aquakin study run --json <path>` (`aquakin_ui/jobs.py`'s `StudyRun`), never
-  as a worker request; see `.claude/rules/ui.md`.
+- The editor uses studies through the worker's commands (`aquakin/__main__.py`)
+  and runs one as its own process, `aquakin study run --json <path>`
+  (`aquakin_ui/jobs.py`'s `StudyRun`), never a worker request (`ui.md`).

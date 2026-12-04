@@ -38,10 +38,12 @@ list_models and list_unit_kinds.
 
 A project is a folder holding a flowsheet file and its studies (studies/<name>/).
 write_flowsheet writes a flowsheet; a study is one analysis of it (simulate,
-fisher, calibrate, profile, rank, posterior, design: study_settings lists each
-kind's settings, study_choices what a study may name). A posterior study samples
-a calibrate study's fit, named by fit:; a design study optimizes a batch
-reactor's experiments. run_study starts a run in the background
+fisher, calibrate, profile, rank, posterior, design, evaluate: study_settings
+lists each kind's settings, study_choices what a study may name). A posterior
+study samples a calibrate study's fit, named by fit:; an evaluate study judges a
+simulate study's plant, named by simulation: (its effluent against limits, its
+energy, sludge, cost and carbon, in study_results whole); a design study
+optimizes a batch reactor's experiments. run_study starts a run in the background
 and returns at once: poll study_status until it is no longer running, then read
 study_results, which lists each results table in its index; read a series with
 query_results, asking for the columns, time window or statistics needed, and

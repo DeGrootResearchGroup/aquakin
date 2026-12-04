@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from aquakin.plant.saved.saving import state_positions
-from aquakin.study.common import PARAMETERS_FILE, STATES_DIR, StudyError
+from aquakin.study.common import FINAL_STATE_FILE, PARAMETERS_FILE, STATES_DIR, StudyError
 from aquakin.utils.result_files import read_named_values, read_trajectory
 
 
@@ -74,7 +74,7 @@ def saved_states(plant, out: Path, table: str) -> tuple[np.ndarray, np.ndarray]:
     missing = [u for u in positions if not (out / STATES_DIR / f"{u}.csv").is_file()]
     if missing:
         raise StudyError(
-            f"{table}: a stream is rebuilt from every unit's state, and this run did not "
+            f"{table}: it is rebuilt from every unit's state, and this run did not "
             f"save {missing}'s; run it with states: all"
         )
     tables = {u: read_trajectory(out / STATES_DIR / f"{u}.csv") for u in positions}
@@ -85,3 +85,36 @@ def saved_states(plant, out: Path, table: str) -> tuple[np.ndarray, np.ndarray]:
         for name, i in entries.items():
             states[:, i] = columns[f"{unit}.{name}"]
     return times, states
+
+
+def saved_steady_state(flowsheet: Path, out: Path):
+    """The plant a steady-state simulation ran, its state as a solution of one
+    time (``t = 0``) and its parameters, from ``final_state.yaml``.
+
+    Parameters
+    ----------
+    flowsheet : pathlib.Path
+        The spec the simulation built its plant from.
+    out : pathlib.Path
+        Its results folder.
+
+    Returns
+    -------
+    plant : Plant
+    solution : PlantSolution
+    params : jax.Array
+    """
+    import jax.numpy as jnp
+
+    from aquakin.plant import Plant
+    from aquakin.plant.results import PlantSolution
+
+    plant = Plant.from_spec(flowsheet)
+    params = plant.parameter_values(read_named_values(out / PARAMETERS_FILE))
+    saved = read_named_values(out / FINAL_STATE_FILE)
+    state = np.array(plant.initial_state(), dtype=float)
+    for unit, entries in state_positions(plant).items():
+        for name, i in entries.items():
+            state[i] = saved[unit][name]
+    solution = PlantSolution(t=jnp.zeros(1), state=jnp.asarray(state)[None, :], plant=plant)
+    return plant, solution, params

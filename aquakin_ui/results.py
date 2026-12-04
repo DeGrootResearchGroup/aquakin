@@ -279,8 +279,6 @@ def _posterior_view(results: dict, summary: dict, lines: list, tables: list) -> 
 SIMULATE = "simulate"
 
 
-#: Each other kind's view; ``tests/ui/test_protocol.py`` pins that these and
-#: :data:`SIMULATE` are exactly aquakin's study kinds.
 def _design_view(results: dict, summary: dict, lines: list, tables: list) -> None:
     """A design: the criterion before and after, the optimized experiments, and
     each parameter's standard deviation at the start and at the optimum."""
@@ -319,6 +317,76 @@ def _design_view(results: dict, summary: dict, lines: list, tables: list) -> Non
     )
 
 
+#: The sections of an evaluation shown as tables of figures, with their titles.
+_FIGURE_SECTIONS = (
+    ("energy", "Energy"),
+    ("sludge", "Sludge"),
+    ("digester", "Digester"),
+    ("dosing", "Dosing"),
+    ("indices", "Benchmark indices"),
+    ("cost", "Operating cost"),
+    ("carbon", "Carbon footprint"),
+)
+
+
+def _evaluate_view(results: dict, summary: dict, lines: list, tables: list) -> None:
+    """An evaluation: the window, whether every limit was met, the effluent,
+    each limit, and every other figure with its unit; then what was left out."""
+    ev = results.get("evaluation") or {}
+    start, end = (ev.get("window") or [None, None])[:2]
+    unit = ev.get("time_unit") or ""
+    lines.append(f"Evaluated from {fmt(start)} to {fmt(end)} {unit}".rstrip() + ".")
+    limits = results.get("table") or {}
+    passed = limits.get("passed") or []
+    if passed:
+        failed = passed.count("false")
+        lines.append(
+            "Every limit was met."
+            if not failed
+            else f"{failed} of {len(passed)} limits were not met."
+        )
+    effluent = ev.get("effluent") or {}
+    if effluent:
+        tables.append(
+            _table(
+                "Effluent",
+                ["channel", "mean", "unit", "load", "load unit"],
+                [
+                    [
+                        c,
+                        fmt(v.get("mean")),
+                        v.get("unit") or "",
+                        fmt(v.get("load")),
+                        v.get("load_unit") or "",
+                    ]
+                    for c, v in effluent.items()
+                ],
+            )
+        )
+    if passed:
+        columns = ["stream", "channel", "basis", "max", "value", "unit", "passed", "margin"]
+        tables.append(
+            _table(
+                "Limits",
+                ["stream", "channel", "statistic", "limit", "value", "unit", "met", "margin"],
+                [
+                    [v if isinstance(v, str) else fmt(v) for v in (limits[c][i] for c in columns)]
+                    for i in range(len(passed))
+                ],
+            )
+        )
+    units = ev.get("units") or {}
+    for section, title in _FIGURE_SECTIONS:
+        figures = ev.get(section) or {}
+        shown = units.get(section) or {}
+        rows = [[k, fmt(figures[k]), u] for k, u in shown.items() if k in figures]
+        if rows:
+            tables.append(_table(title, ["figure", "value", "unit"], rows))
+    lines.extend(f"Left out: {note}" for note in ev.get("notes") or [])
+
+
+#: Each other kind's view; ``tests/ui/test_protocol.py`` pins that these and
+#: :data:`SIMULATE` are exactly aquakin's study kinds.
 ANALYSIS_VIEWS = {
     "fisher": _fisher_view,
     "rank": _rank_view,
@@ -326,6 +394,7 @@ ANALYSIS_VIEWS = {
     "profile": _profile_view,
     "posterior": _posterior_view,
     "design": _design_view,
+    "evaluate": _evaluate_view,
 }
 
 

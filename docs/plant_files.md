@@ -247,6 +247,30 @@ flags those that are not. The study goes stale when its calibrate study is run
 again or changed, and freezing it keeps a frozen copy of the calibrate study,
 results included.
 
+An `evaluate` study judges a simulation's plant the way `Plant.evaluate` does:
+the effluent's flow-weighted averages and loads, the energy, the sludge, the
+benchmark indices when asked for, the operating cost and carbon footprint with
+their prices, and each limit, with the statistic a permit states. It names a
+`simulate` study of the same project, whose results must be fresh; a simulation
+in time must save every unit's state (`states: all`, the default), from which
+the plant is rebuilt. Changing a limit or a price reruns only the evaluation.
+
+```yaml
+study:
+  kind: evaluate
+  simulation: two-weeks   # the simulate study, studies/two-weeks
+  window: [7, 14]         # leave out the start-up
+  limits:
+    - {stream: effluent, channel: TN, max: 10, basis: mean, period: 7}
+    - {stream: effluent, channel: SNH, max: 4, basis: time_above, allowed: 0.05}
+  costs: {energy_price: 0.12, sludge_disposal_price: 0.35, currency: CAD}
+```
+
+It writes every figure with its unit (`evaluation.yaml`, with what was left out
+and why) and one row per limit (`compliance.csv`: the value, whether it was met
+and by what margin). Like a posterior, it goes stale with its simulation, and
+freezing it keeps a frozen copy of the simulation.
+
 A study follows the flowsheet: once a setting, a connection, a model or an
 influent table it was run on changes, `check` reports it **stale** and names
 what changed. A newer aquakin is noted but does not make a result stale; read
