@@ -705,7 +705,7 @@ def test_stream_reconstruction_is_cached_on_the_solution(make_cstr_plant):
     eff = plant.stream(sol, "tank")
     cache = sol.__dict__["_stream_cache"]
     assert len(cache) == 1  # one params key
-    cached_map, _ = next(iter(cache.values()))
+    cached_map, _, _ = next(iter(cache.values()))  # streams, temperatures, organisms
     assert ("tank", "out") in cached_map  # all ports reconstructed
 
     # A second call (same params) does not rebuild -- still one key.

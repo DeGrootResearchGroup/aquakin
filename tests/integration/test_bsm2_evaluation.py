@@ -16,6 +16,7 @@ from aquakin.plant.bsm import (
     BSM2Evaluation,
     bsm2_constant_influent,
     bsm2_parameters,
+    bsm2_warm_start,
     build_bsm2,
     evaluate_bsm2,
 )
@@ -583,3 +584,52 @@ def test_time_unit_override_leaves_bsm2_metrics_unchanged(bsm2_asm1, adm1):
     cod_days = _biogas_cod(plant, days, params)
     assert cod_days > 0.0
     assert _biogas_cod(plant, hours, params) == pytest.approx(cod_days, rel=1e-12)
+
+
+def test_bsm2_wrapper_on_held_states_scores_the_bypass_and_its_cost_index(bsm2_asm1, adm1):
+    """``evaluate_bsm2`` on three held states of a bypass plant (no solve).
+
+    The OCI is the published BSM2 sum of the components it returns, and the
+    effluent BOD is the flow-weighted mix of the treated overflow (BOD5 =
+    0.25 of its biodegradable COD) and the bypassed raw influent (0.65).
+    About 20 s, almost all of it one compile of the stream sweep: the only
+    fast-tier test of the BSM2 wrapper's wiring, which the slow suite
+    otherwise covers alone.
+    """
+    from aquakin.plant.bsm.bsm2 import BSM2_CONSTANT_INFLUENT_T, InfluentBypass
+    from aquakin.plant.metrics import _composition
+    from aquakin.plant.results import PlantSolution
+
+    plant = build_bsm2(bsm2_asm1, adm1, bypass=InfluentBypass(threshold=10000.0))
+    plant.add_influent("feed", bsm2_constant_influent(bsm2_asm1, T=BSM2_CONSTANT_INFLUENT_T))
+    params = bsm2_parameters(bsm2_asm1, adm1)
+    y0 = bsm2_warm_start(plant)
+    t = jnp.asarray([0.0, 0.5, 1.0])
+    sol = PlantSolution(t=t, state=jnp.stack([y0 * (1.0 + 0.01 * i) for i in range(3)]), plant=plant)
+    ev = evaluate_bsm2(plant, sol, params)
+
+    net_heating = max(0.0, ev.heating_energy - 7.0 * ev.methane_production)
+    oci = (
+        ev.aeration_energy
+        + ev.pumping_energy
+        + ev.mixing_energy
+        + 3.0 * ev.sludge_production
+        + 3.0 * ev.carbon_mass
+        - 6.0 * ev.methane_production
+        + net_heating
+    )
+    assert ev.oci == pytest.approx(oci, rel=1e-12)
+
+    _, _, f_P = _composition(bsm2_asm1, plant._params_for_unit("tank1", params))
+
+    def bod_load(stream, factor):
+        C = stream.C_named
+        biodegradable = C("SS") + C("XS") + (1.0 - f_P) * (C("XB_H") + C("XB_A"))
+        return factor * biodegradable * stream.Q
+
+    treated = plant.stream(sol, "settler.overflow", params)
+    bypassed = plant.stream(sol, "bypass_split.bypass", params)
+    assert float(jnp.min(bypassed.Q)) > 0.0
+    load = jnp.trapezoid(bod_load(treated, 0.25) + bod_load(bypassed, 0.65), t)
+    flow = jnp.trapezoid(treated.Q + bypassed.Q, t)
+    assert ev.effluent["BOD"] == pytest.approx(float(load / flow), rel=1e-10)
