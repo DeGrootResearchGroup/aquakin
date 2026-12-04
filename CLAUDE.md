@@ -237,7 +237,7 @@ Annotate an input that accepts a float, a numpy array or a JAX array as
 `jax.typing.ArrayLike`; keep `jnp.ndarray` for values that are already JAX
 arrays (outputs, fields set from `jnp.asarray`). `jnp.ndarray` is
 `jax.Array`, so it rejects the floats and numpy arrays callers pass, and
-`scripts/check_types.py` counts every such call as an error.
+pyright reports every such call as an error.
 
 ---
 
@@ -489,12 +489,10 @@ act on the following:
    ignores. Not needed for docs/config-only changes that touch no `.py` files.
 
    **Type check**: run `pyright` from the repo root (`pip install -e
-   ".[test,typecheck]"`) for a change under `aquakin_ui/`, and
-   `python scripts/check_types.py` for a change under `aquakin/`. The CI
-   `typecheck (pyright)` job runs both, in basic mode (`[tool.pyright]` in
-   `pyproject.toml`), and blocks a merge through `fast gate`: both packages
-   must report 0 errors (the script's `RECORDED` table is empty; never add an
-   entry). Fix a type error where the
+   ".[test,typecheck]"`) for a change under `aquakin/` or `aquakin_ui/`. The CI
+   `typecheck (pyright)` job runs it in basic mode over both packages
+   (`[tool.pyright]` in `pyproject.toml`) and blocks a merge through
+   `fast gate`: it must report 0 errors. Fix a type error where the
    value comes from: narrow a value that can be `None` on that path, or correct
    a wrong annotation. A `# type: ignore` needs a reason on the line.
 
