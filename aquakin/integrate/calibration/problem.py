@@ -5,15 +5,14 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, NamedTuple, Protocol
 
 import diffrax
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.integrate._common import native_time_factor
-from aquakin.integrate._config import SolverSettings
+from aquakin.integrate._common import native_time_factor, with_dtmax
 from aquakin.integrate._transforms import from_unconstrained, to_unconstrained
 from aquakin.integrate.calibration.coords import (
     _resolve_ic_coords,
@@ -133,16 +132,7 @@ class _ReactorForwardModel:
         """
         if dtmax is None or dtmax == getattr(self.reactor, "dtmax", None):
             return self
-        rctr = type(self.reactor)(
-            self.reactor.model,
-            self.reactor.conditions,
-            settings=SolverSettings(
-                rtol=self.reactor.rtol,
-                atol=self.reactor.atol,
-                integrator=replace(self.reactor.integrator, dtmax=dtmax),
-                diff=self.reactor.diff,
-            ),
-        )
+        rctr = with_dtmax(self.reactor, dtmax)
         return _ReactorForwardModel(
             rctr, self.gradient, self.stable_adjoint_max_steps, self.stable_adjoint_low_memory
         )

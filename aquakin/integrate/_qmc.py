@@ -105,7 +105,7 @@ def _eval_fn_over(fn, X, batched):
         Y = np.asarray(jax.vmap(f_arr)(Xj))
     else:
         Y = np.stack([np.asarray(f_arr(x)) for x in Xj])
-    finite = np.isfinite(Y).all(axis=1)
+    finite = np.all(np.isfinite(Y), axis=1)
     return Y, finite
 
 

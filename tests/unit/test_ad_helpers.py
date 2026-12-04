@@ -12,6 +12,7 @@ from aquakin.integrate._common import (
     check_finite_gradient,
     forward_adjoint,
     with_adjoint,
+    with_dtmax,
 )
 from aquakin.integrate.batch import BatchReactor
 from aquakin.integrate.biofilm import BiofilmReactor
@@ -34,6 +35,35 @@ def test_with_adjoint_swaps_adjoint_without_mutating_original(simple_model):
     assert isinstance(fwd.adjoint, diffrax.DirectAdjoint)
     assert base.adjoint is None                  # original untouched
     assert fwd.model is base.model           # shallow copy shares the model
+
+
+def test_with_dtmax_keeps_what_the_reactor_was_built_with(simple_model):
+    """The copy carries the new step cap and keeps the rest: a biofilm
+    reactor's layers and an adjoint swapped in after construction, neither of
+    which a reactor rebuilt from (model, conditions, settings) would have."""
+    base = with_adjoint(
+        BiofilmReactor(
+            simple_model,
+            aquakin.SpatialConditions.uniform(T=293.15),
+            n_layers=4,
+            thickness=1e-3,
+            area_per_volume=100.0,
+            diffusivity=1e-3,
+            boundary_layer=1e-4,
+        ),
+        forward_adjoint(),
+    )
+    capped = with_dtmax(base, 0.05)
+    assert capped.dtmax == 0.05
+    assert capped.integrator.dtmax == 0.05
+    assert base.dtmax is None and base.integrator.dtmax is None  # original untouched
+    assert capped.n_layers == 4
+    assert capped.adjoint is base.adjoint
+    caches = [n for n, v in vars(base).items() if n.endswith("_cache") and isinstance(v, dict)]
+    assert caches
+    for name in caches:
+        assert getattr(capped, name) == {}
+        assert getattr(capped, name) is not getattr(base, name)
 
 
 def test_check_finite_gradient_passes_and_raises():

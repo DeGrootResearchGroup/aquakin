@@ -259,22 +259,16 @@ class RecycleResolver:
         # through ``forward_full`` separately.
         none_T = dict.fromkeys(keys)
 
-        if resolve_T:
-
-            def G(x):
+        def G(x):
+            if resolve_T:
                 Q, C, T = x
                 Cn, Tn, Qn = forward_full(Q, C, T)
                 return (Qn, Cn, Tn)
+            Q, C = x
+            Cn, _, Qn = forward_full(Q, C, none_T)
+            return (Qn, Cn)
 
-            x0 = (seed_Q, seed_C, seed_T)
-        else:
-
-            def G(x):
-                Q, C = x
-                Cn, _, Qn = forward_full(Q, C, none_T)
-                return (Qn, Cn)
-
-            x0 = (seed_Q, seed_C)
+        x0 = (seed_Q, seed_C, seed_T) if resolve_T else (seed_Q, seed_C)
 
         def F(x):
             gx = G(x)
