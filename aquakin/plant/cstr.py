@@ -997,6 +997,12 @@ class CSTRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         on this tank's kLa (see :class:`Aeration`).
     output_port : str
         Name of the single output port.
+
+    Other Parameters
+    ----------------
+    size_parameters : bool
+        Make ``volume`` the plant parameter ``"<unit>.volume"``, for a design
+        study that sizes the tank (default ``False``: a fixed size).
     """
 
     name: str
@@ -1006,6 +1012,7 @@ class CSTRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
     conditions: dict[str, float] = field(default_factory=dict)
     aeration: Aeration | None = None
     output_port: str = "out"
+    size_parameters: bool = False
 
     def __post_init__(self) -> None:
         check_positive(self.name, "volume", self.volume)
@@ -1102,7 +1109,7 @@ class CSTRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         C_in = mass_total / (Q_total + 1e-12)
 
         # Convection.
-        convection = (Q_total / self.volume) * (C_in - state)
+        convection = (Q_total / self._size("volume", params)) * (C_in - state)
 
         # Chemistry at the operating temperature (the plant-supplied lagged tank
         # temperature, else the flow-weighted inlet, else the static condition),

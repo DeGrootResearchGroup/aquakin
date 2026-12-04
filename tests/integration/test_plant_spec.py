@@ -1223,3 +1223,22 @@ def test_an_sbr_spec_that_cannot_be_read_names_the_entry(phases, settling, messa
         unit["settling"] = settling
     with pytest.raises(SpecError, match=rf"^units\.sbr: {message}"):
         Plant.from_spec({**spec, "units": {**spec["units"], "sbr": unit}})
+
+
+def test_sized_units_round_trip_with_their_sizes_as_parameters():
+    """``size_parameters`` is written, and the rebuilt plant has the same size
+    parameters, at the same values."""
+    p = Plant("sized", time_unit="d")
+    p.add_unit(build_unit("cstr", "tank", {**BUILDABLE["cstr"], "size_parameters": True}))
+    p.add_unit(build_unit("cstr", "fixed", BUILDABLE["cstr"]))
+    spec = p.to_spec()
+    assert spec["units"]["tank"]["size_parameters"] is True
+    assert spec["units"]["fixed"].get("size_parameters", False) is False
+    q = Plant.from_spec(spec)
+    assert q.units["tank"].size_parameters and not q.units["fixed"].size_parameters
+    assert "tank.volume" in q.parameter_names() and "fixed.volume" not in q.parameter_names()
+    assert q.parameter_names() == p.parameter_names()
+    np.testing.assert_array_equal(
+        np.asarray(q.default_parameters()), np.asarray(p.default_parameters())
+    )
+    assert q.to_spec() == spec

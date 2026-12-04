@@ -235,6 +235,8 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
     overflow_port: str = "overflow"
 
     parameter_settings = ("feed_flow", "decant_flow", "do_sat")
+    # The tank's volume is its state, so the SBR has no fixed size to make a parameter.
+    size_settings = ()
 
     def __post_init__(self) -> None:
         check_positive(self.name, "full_volume", self.full_volume)
@@ -388,9 +390,10 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         )
         return (*self.model.species, "V", *self.settling.extra_state_names(), *storage)
 
-    def liquid_volume(self, state: jnp.ndarray):
+    def liquid_volume(self, state: jnp.ndarray, params=None):
         """The tank's current liquid volume (the settling-state tail carries no
-        mass), whose concentrations head the state."""
+        mass), whose concentrations head the state. ``params`` is unused: the
+        volume is a state."""
         return self._split(state)[1]
 
     def component_inventory(self, state: jnp.ndarray, content: dict, params) -> dict:
@@ -769,7 +772,7 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         numpy.ndarray
             Shape ``(n_species,)`` (m³).
         """
-        return np.full(self.model.n_species, float(self.liquid_volume(state)))
+        return np.full(self.model.n_species, float(self.liquid_volume(state, params)))
 
     def rhs(
         self,

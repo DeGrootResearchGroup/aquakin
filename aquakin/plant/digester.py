@@ -58,6 +58,10 @@ class ADM1DigesterUnit(KineticUnit, CouplingAware):
     ----------------
     gas_species : tuple[str, ...]
         Headspace states excluded from feed dilution.
+    size_parameters : bool
+        Make ``volume`` the plant parameter ``"<unit>.volume"``, for a design
+        study that sizes the digester (default ``False``: a fixed size). The
+        model's ``V_liq`` follows it.
     """
 
     name: str
@@ -67,6 +71,7 @@ class ADM1DigesterUnit(KineticUnit, CouplingAware):
     conditions: dict[str, float] = field(default_factory=dict)
     gas_species: tuple[str, ...] = ADM1_GAS_SPECIES
     output_port: str = "effluent"
+    size_parameters: bool = False
 
     # The digester is heated and held at a fixed operating temperature, so a
     # HeatBalanceTemperature model does NOT give it a dynamic temperature state
@@ -169,7 +174,7 @@ class ADM1DigesterUnit(KineticUnit, CouplingAware):
         """
         import numpy as np
 
-        V = float(self.volume)
+        V = float(self._size("volume", params))
         vol = np.full(self.model.n_species, V)
         idx = self.model.param_index.get("V_gas")
         v_gas = float(params[idx]) if idx is not None else V
@@ -258,7 +263,7 @@ class ADM1DigesterUnit(KineticUnit, CouplingAware):
         ``V_liq/V_gas`` matches the actual geometry (the model default is BSM2's
         3400 m³)."""
         if self._v_liq_idx is not None:
-            params = params.at[self._v_liq_idx].set(float(self.volume))
+            params = params.at[self._v_liq_idx].set(self._size("volume", params))
         return super()._reaction(C, params, conditions)
 
     def _reaction_conditions(
@@ -281,5 +286,5 @@ class ADM1DigesterUnit(KineticUnit, CouplingAware):
 
         # Reactions, gas transfer and gas outflow, per the plant's time unit.
         reaction = self._reaction(state, params, self._reaction_conditions(inputs, signals, params))
-        dilution = (Q_total / self.volume) * (C_in - state) * self._liquid_mask
+        dilution = (Q_total / self._size("volume", params)) * (C_in - state) * self._liquid_mask
         return reaction + dilution

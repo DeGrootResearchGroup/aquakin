@@ -75,6 +75,10 @@ class HeadspaceDigesterUnit(KineticUnit, CouplingAware):
         overpressure. BSM2: 5e4. The plant parameter ``"<unit>.k_p"``.
     p_atm : float
         Pressure the biogas vents to (bar). BSM2: 1.013.
+    size_parameters : bool
+        Make ``volume`` and ``gas_volume`` the plant parameters
+        ``"<unit>.volume"`` and ``"<unit>.gas_volume"``, for a design study that
+        sizes the digester (default ``False``: fixed sizes).
     """
 
     name: str
@@ -87,11 +91,13 @@ class HeadspaceDigesterUnit(KineticUnit, CouplingAware):
     input_port_names: list[str] = field(default_factory=lambda: ["inlet"])
     conditions: dict[str, float] = field(default_factory=dict)
     output_port: str = "effluent"
+    size_parameters: bool = False
 
     # Heated and held at its temperature, like the ADM1 digester.
     temperature_fixed = True
 
     parameter_settings = ("kla", "k_p")
+    size_settings = ("volume", "gas_volume")
 
     def __post_init__(self) -> None:
         for setting in ("volume", "gas_volume", "kla", "k_p", "p_atm"):
@@ -233,12 +239,13 @@ class HeadspaceDigesterUnit(KineticUnit, CouplingAware):
         Q_total, C_in = mixed_feed(inputs, self.input_port_names)
         transfer = self._transfer(C, G, params)
         q_gas = self.gas_flow(state, params)
+        volume, gas_volume = self._size("volume", params), self._size("gas_volume", params)
         dC = (
             self._reaction(C, params, self._reaction_conditions(inputs, signals, params))
-            + (Q_total / self.volume) * (C_in - C)
+            + (Q_total / volume) * (C_in - C)
             - jnp.zeros(n).at[self._gas_index].add(transfer)
         )
-        dG = transfer * self.volume / self.gas_volume - q_gas / self.gas_volume * G
+        dG = transfer * volume / gas_volume - q_gas / gas_volume * G
         return jnp.concatenate([dC, dG])
 
     def compute_outputs(
@@ -268,7 +275,8 @@ class HeadspaceDigesterUnit(KineticUnit, CouplingAware):
         sv = np.asarray(state)
         gas_species = np.zeros(n)
         np.add.at(gas_species, np.asarray(self._gas_index), sv[n:])
-        held = sv[:n] * float(self.volume) + gas_species * float(self.gas_volume)
+        volume = float(self._size("volume", params))
+        held = sv[:n] * volume + gas_species * float(self._size("gas_volume", params))
         return {comp: float(np.dot(held, vec)) for comp, vec in content.items()}
 
     def coupling_pattern(self):

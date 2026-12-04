@@ -44,7 +44,7 @@ import jax.numpy as jnp
 from jax.typing import ArrayLike
 
 from aquakin.plant._constants import EPS_Q, SECONDS_PER_DAY, check_positive
-from aquakin.plant.flow_setpoint import FlowParameterized
+from aquakin.plant.sized import SizedUnit
 from aquakin.plant.streams import Stream
 from aquakin.utils.units import conversion_factor
 
@@ -156,7 +156,7 @@ def _apply_log_removal(org_in, log_inactivation):
 
 
 @dataclass
-class UVUnit(FlowParameterized):
+class UVUnit(SizedUnit):
     """A UV disinfection reactor (stateless): dose-driven log-inactivation.
 
     Passes the process stream through unchanged and reduces the indicator-organism
@@ -191,6 +191,9 @@ class UVUnit(FlowParameterized):
     inlet_density : float
         Indicator density used when the inlet stream carries none (``org`` is
         ``None``). Default 0.
+    size_parameters : bool
+        Make ``volume`` the plant parameter ``"<unit>.volume"``, for a design
+        study that sizes the reactor (default ``False``: a fixed size).
     """
 
     name: str
@@ -205,6 +208,7 @@ class UVUnit(FlowParameterized):
     inlet_density: float = 0.0
     input_port: str = "in"
     output_port: str = "out"
+    size_parameters: bool = False
 
     parameter_settings = ("intensity",)
 
@@ -241,10 +245,11 @@ class UVUnit(FlowParameterized):
         return jnp.zeros((0,))
 
     # ----- behaviour ------------------------------------------------------
-    def exposure_seconds(self, flow) -> jnp.ndarray:
+    def exposure_seconds(self, flow, params=None) -> jnp.ndarray:
         """Exposure time (s): the baffling-scaled residence ``V/Q`` (in the
-        plant's time unit) converted to seconds."""
-        hrt = self.baffling_factor * self.volume / (jnp.asarray(flow) + EPS_Q)
+        plant's time unit) converted to seconds, at the ``volume`` of the unit's
+        parameter vector ``params`` (its own when ``None``)."""
+        hrt = self.baffling_factor * self._size("volume", params) / (jnp.asarray(flow) + EPS_Q)
         return hrt * getattr(self, "_seconds_per_time", SECONDS_PER_DAY)
 
     def log_inactivation(self, flow, params=None) -> jnp.ndarray:
@@ -252,7 +257,7 @@ class UVUnit(FlowParameterized):
         of the unit's parameter vector ``params`` (its own when ``None``)."""
         dose = uv_dose(
             self._setting("intensity", params),
-            self.exposure_seconds(flow),
+            self.exposure_seconds(flow, params),
             uvt=self.uvt,
             uvt_ref=self.uvt_ref,
         )
@@ -277,7 +282,7 @@ class UVUnit(FlowParameterized):
 
 
 @dataclass
-class ChlorineContactUnit(FlowParameterized):
+class ChlorineContactUnit(SizedUnit):
     """A chlorine contact tank: CT-driven log-removal with residual decay.
 
     The applied chlorine **residual** is a dynamic state (a completely-mixed tank
@@ -322,6 +327,9 @@ class ChlorineContactUnit(FlowParameterized):
         Indicator density used when the inlet carries none. Default 0.
     initial_residual : float
         Initial chlorine residual state (g/m³). Default 0.
+    size_parameters : bool
+        Make ``volume`` the plant parameter ``"<unit>.volume"``, for a design
+        study that sizes the contact tank (default ``False``: a fixed size).
     """
 
     name: str
@@ -337,6 +345,7 @@ class ChlorineContactUnit(FlowParameterized):
     dechlorinate: bool = False
     input_port: str = "in"
     output_port: str = "out"
+    size_parameters: bool = False
 
     parameter_settings = ("dose",)
 
@@ -366,21 +375,26 @@ class ChlorineContactUnit(FlowParameterized):
         return jnp.asarray([float(self.initial_residual)])
 
     # ----- behaviour ------------------------------------------------------
-    def ct(self, residual, flow) -> jnp.ndarray:
-        """CT = residual × T10, with ``T10 = baffling·V/Q`` (plant time unit)."""
-        t10 = t10_from_baffling(self.volume, flow, self.baffling_factor)
+    def ct(self, residual, flow, params=None) -> jnp.ndarray:
+        """CT = residual × T10, with ``T10 = baffling·V/Q`` (plant time unit), at
+        the ``volume`` of the unit's parameter vector ``params`` (its own when
+        ``None``)."""
+        t10 = t10_from_baffling(self._size("volume", params), flow, self.baffling_factor)
         return ct_value(residual, t10)
 
-    def log_removal(self, residual, flow) -> jnp.ndarray:
-        """The chlorine CT log-removal at the given residual and throughflow."""
-        return ct_log_removal(self.ct(residual, flow), self.ct_per_log, max_log=self.max_log)
+    def log_removal(self, residual, flow, params=None) -> jnp.ndarray:
+        """The chlorine CT log-removal at the given residual and throughflow, at
+        the unit's parameter vector ``params`` (its own when ``None``)."""
+        return ct_log_removal(
+            self.ct(residual, flow, params), self.ct_per_log, max_log=self.max_log
+        )
 
     def compute_outputs(self, t, state, inputs, params, signals=None) -> dict:
         s_in = inputs[self.input_port]
         residual = state[0]
         org_carried = s_in.scalars.get("org")
         org_in = org_carried if org_carried is not None else self.inlet_density
-        org_out = _apply_log_removal(org_in, self.log_removal(residual, s_in.Q))
+        org_out = _apply_log_removal(org_in, self.log_removal(residual, s_in.Q, params))
         return {
             self.output_port: Stream(
                 Q=s_in.Q, C=s_in.C, model=self.model, scalars={**s_in.scalars, "org": org_out}
@@ -395,7 +409,8 @@ class ChlorineContactUnit(FlowParameterized):
         # the residual fills toward it and decays first-order.
         s_in = inputs[self.input_port]
         residual = state[0]
-        loading = s_in.Q / self.volume * (self._setting("dose", params) - residual)
+        volume = self._size("volume", params)
+        loading = s_in.Q / volume * (self._setting("dose", params) - residual)
         d_res = loading - self.decay_rate * residual
         return jnp.reshape(d_res, (1,))
 
