@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
 
 from aquakin.plant._constants import EPS_Q
-from aquakin.plant.flow_setpoint import FlowParameterized
+from aquakin.plant.flow_setpoint import FlowParameterized, NamedConstantsUnit
 from aquakin.plant.streams import Stream, mixed_scalars
 from aquakin.plant.units import StatelessUnit
 
@@ -184,7 +184,7 @@ class RatioSplitter(_SplitterBase):
 
 
 @dataclass
-class SetpointSplitter(_SplitterBase):
+class SetpointSplitter(_SplitterBase, NamedConstantsUnit):
     """Splits the inlet flow into fixed absolute *setpoint* flows plus a remainder.
 
     The named outputs are *flow-controlled pumps* delivering fixed absolute
@@ -216,10 +216,14 @@ class SetpointSplitter(_SplitterBase):
     remainder_port : str
         The output port carrying the remaining flow. Must not also be a setpoint
         port.
+    constants : dict[str, float]
+        Named numbers the settings written as expressions read (``"Q0 + A*sin(2*pi*t)"`` with ``{"Q0": 385.0, "A": 75.0}``).
+        Each is the plant parameter ``"<unit>.<name>"`` (default: none).
     """
 
     output_port_flows: dict[str, float | str]
     remainder_port: str
+    constants: dict[str, float] = field(default_factory=dict, metadata={"written_when_set": True})
 
     def __post_init__(self) -> None:
         if self.remainder_port in self.output_port_flows:
@@ -282,7 +286,7 @@ class SetpointSplitter(_SplitterBase):
 
 
 @dataclass
-class ThresholdSplitter(_SplitterBase):
+class ThresholdSplitter(_SplitterBase, NamedConstantsUnit):
     """Diverts inlet flow *above* a threshold, passing the rest through.
 
     Inlet flow above ``threshold`` goes to ``threshold_port``
@@ -307,11 +311,15 @@ class ThresholdSplitter(_SplitterBase):
     remainder_port : str
         The output port carrying the remaining (below-threshold) flow. Must differ
         from ``threshold_port``.
+    constants : dict[str, float]
+        Named numbers the settings written as expressions read (``"Q0*(1 + 0.2*sin(2*pi*t))"`` with ``{"Q0": 60000.0}``).
+        Each is the plant parameter ``"<unit>.<name>"`` (default: none).
     """
 
     threshold: float | str
     threshold_port: str
     remainder_port: str
+    constants: dict[str, float] = field(default_factory=dict, metadata={"written_when_set": True})
 
     parameter_settings = ("threshold",)
 

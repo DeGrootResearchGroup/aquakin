@@ -279,7 +279,7 @@ def _ratio(m, a=0.3):
     return _plant(m, unit, "split.in")
 
 
-def _takacs(asm1, **settling):
+def _takacs(asm1, underflow_Q=18000.0, constants=None, **settling):
     """A Takács settler on the day clock fed mixed liquor, with the BSM
     settling parameters but those given."""
     from aquakin.plant.takacs import _BSM1_TAKACS_DEFAULTS
@@ -289,8 +289,9 @@ def _takacs(asm1, **settling):
         model=asm1,
         area=1500.0,
         height=4.0,
-        underflow_Q=18000.0,
+        underflow_Q=underflow_Q,
         settling_params={**_BSM1_TAKACS_DEFAULTS, **settling},
+        constants=constants or {},
     )
     plant = Plant("p", time_unit="d")
     plant.add_unit(unit)
@@ -771,6 +772,92 @@ SIZE_CASES = {
 CASES.update(SIZE_CASES)
 
 
+# A setting written as an expression whose numbers are named constants: each
+# constant is the parameter "<unit>.<name>". The cases rebuild the unit with
+# the constant's other value, at a time where the expression's terms in t act.
+SCHEDULE = "Q0 + A*sin(2*pi*t)"
+
+
+def _scheduled_clarifier(m, Q0=2.0, A=0.5):
+    unit = IdealClarifier(
+        "clar",
+        m,
+        underflow_Q=SCHEDULE,
+        capture_efficiency=0.9,
+        particulate_species=["B"],
+        constants={"Q0": Q0, "A": A},
+    )
+    return _plant(m, unit, "clar.inlet")
+
+
+def _scheduled_splitter(m, Q0=3.0, A=0.5):
+    from aquakin.plant.mixer import SetpointSplitter
+
+    unit = SetpointSplitter(
+        name="split",
+        model=m,
+        output_port_flows={"a": "Q0*(1 + A*t)"},
+        remainder_port="b",
+        constants={"Q0": Q0, "A": A},
+    )
+    return _plant(m, unit, "split.in")
+
+
+def _scheduled_threshold(m, Q0=6.0, A=1.0):
+    from aquakin.plant.mixer import ThresholdSplitter
+
+    unit = ThresholdSplitter(
+        name="split",
+        model=m,
+        threshold="Q0 + A*t",
+        threshold_port="over",
+        remainder_port="under",
+        constants={"Q0": Q0, "A": A},
+    )
+    return _plant(m, unit, "split.in")
+
+
+CONSTANT_CASES = {
+    "ideal_clarifier_constants": Case(
+        _scheduled_clarifier,
+        ["clar.capture_efficiency", "clar.Q0", "clar.A"],
+        {"clar.Q0": ("Q0", 2.5), "clar.A": ("A", 0.8)},
+        times=(0.0, 0.2),
+    ),
+    "setpoint_splitter_constants": Case(
+        _scheduled_splitter,
+        ["split.Q0", "split.A"],
+        {"split.Q0": ("Q0", 4.0), "split.A": ("A", 0.2)},
+        times=(0.0, 0.4),
+    ),
+    "threshold_splitter_constants": Case(
+        _scheduled_threshold,
+        ["split.Q0", "split.A"],
+        {"split.Q0": ("Q0", 5.0), "split.A": ("A", 2.0)},
+        times=(0.0, 0.5),
+    ),
+    "primary_clarifier_constants": Case(
+        lambda m, f0=0.2, A=0.5: _primary(m, f_PS="f0*(1 + A*t)", constants={"f0": f0, "A": A}),
+        ["primary.f_corr", "primary.f_X", "primary.f0", "primary.A"],
+        {"primary.f0": ("f0", 0.3), "primary.A": ("A", 0.2)},
+        times=(0.0, 0.5),
+        state=_mbr_state,
+    ),
+    "takacs_constants": Case(
+        lambda asm1, Q0=18000.0, A=1800.0: _takacs(
+            asm1, underflow_Q=SCHEDULE, constants={"Q0": Q0, "A": A}
+        ),
+        ["settler.v0", "settler.vmax", "settler.rh", "settler.rp", "settler.fns", "settler.Q0",
+         "settler.A"],
+        {"settler.Q0": ("Q0", 16000.0), "settler.A": ("A", 2500.0)},
+        model="asm1",
+        times=(0.0, 0.2),
+        state=_takacs_state,
+    ),
+}
+CASES.update(CONSTANT_CASES)
+
+
 @pytest.fixture
 def build(request):
     """``build(case, **settings)``: the case's plant at its settings."""
@@ -810,7 +897,7 @@ def test_each_setting_is_a_named_parameter_seeded_with_its_value(case_id, build)
     defaults = plant.default_parameters()
     for name in case.names:
         unit, setting = name.split(".", 1)
-        expected = plant._parameter_owners()[unit]._flow_setpoints()[setting].default
+        expected = plant._parameter_owners()[unit]._parameter_setpoints()[setting].default
         assert float(defaults[plant.parameter_index(name)]) == expected
 
 

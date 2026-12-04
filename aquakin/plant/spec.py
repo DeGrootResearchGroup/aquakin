@@ -1328,6 +1328,9 @@ def _inputs_of(doc: _Document, model_digest, table_digest) -> dict[str, str]:
         extra = dict(entry.model_extra or {})
         extra.pop("series_sha256", None)
         settings = _canonical_settings(kind, {**kind.defaults(), **extra}, f"units.{uid}")
+        # A setting added after plants were first saved counts only once set.
+        when_set = {s.name: s.default for s in kind.settings if s.written_when_set}
+        settings = {k: v for k, v in settings.items() if k not in when_set or v != when_set[k]}
         ports[uid] = kind.ports_for(settings)
         if settings.get("series") is not None:
             inputs[f"table:{uid}"] = table_digest(uid, settings["series"])
