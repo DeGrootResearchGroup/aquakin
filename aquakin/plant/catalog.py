@@ -41,7 +41,7 @@ import yaml
 from aquakin.core.time_expr import TimeExpressionError, is_time_expression, time_expression_reads
 from aquakin.plant.clarifier import IdealClarifier
 from aquakin.plant.control import ExpressionController, PIController
-from aquakin.plant.cstr import Aeration, CSTRUnit
+from aquakin.plant.cstr import AERATION_MODES, Aeration, CSTRUnit
 from aquakin.plant.delay import HydraulicDelayUnit
 from aquakin.plant.digester import ADM1DigesterUnit
 from aquakin.plant.disinfection import ChlorineContactUnit, UVUnit
@@ -224,6 +224,9 @@ class Setting:
         ``metadata={"written_when_set": True}``): left out of a saved spec and
         its fingerprint while at its default, so such a plant saves and
         fingerprints as it did before the setting existed.
+    advanced : bool
+        Whether a front end may keep it out of sight until asked: a port name,
+        or an argument the unit's docstring lists under ``Other Parameters``.
     """
 
     name: str
@@ -237,10 +240,81 @@ class Setting:
     choices: list[str] | None = None
     when: dict | None = None
     written_when_set: bool = False
+    advanced: bool = False
 
     def to_json(self) -> dict:
-        """The setting as plain data."""
-        return dataclasses.asdict(self)
+        """The setting as plain data, with its ``label`` (:func:`label_of` its
+        name) and, for a setting with choices, the ``choice_labels`` to show
+        for them: an aeration's modes (``none`` first), a tagged setting's
+        kinds or a choice's values."""
+        if self.type == "aeration":
+            choices = ["none", *AERATION_MODES]
+        elif self.type == "tagged" and self.fields:
+            choices = list(self.fields)
+        else:
+            choices = self.choices
+        return dataclasses.asdict(self) | {
+            "label": label_of(self.name),
+            "choice_labels": {c: label_of(c) for c in choices} if choices else None,
+        }
+
+
+#: How a word of an identifier is written in a label: an abbreviation or a
+#: symbol keeps its case, and a few prefixes are spelled out.
+_LABEL_WORDS = {
+    "kla": "kLa",
+    "do": "DO",
+    "tss": "TSS",
+    "cod": "COD",
+    "ph": "pH",
+    "uv": "UV",
+    "uvt": "UVT",
+    "tmp": "TMP",
+    "ct": "CT",
+    "srt": "SRT",
+    "hrt": "HRT",
+    "pi": "PI",
+    "id": "ID",
+    "init": "initial",
+    "n": "number of",
+    "max": "maximum",
+    "min": "minimum",
+}
+
+
+def label_of(name: str) -> str:
+    """A label for a setting or a choice, read from its identifier.
+
+    The words are joined with spaces in sentence case. A word written with a
+    capital (``Q``, ``Kp``) is a symbol and keeps its case, as do the
+    abbreviations in ``_LABEL_WORDS`` (``kla`` is ``kLa``). A name that starts
+    with a one-letter word (``k_p``, ``f_X``) is a symbol with a subscript and
+    is kept as it is.
+
+    Parameters
+    ----------
+    name : str
+        The identifier, such as ``"input_port_names"`` or ``"do_setpoint"``.
+
+    Returns
+    -------
+    str
+        The label, such as ``"Input port names"`` or ``"DO setpoint"``.
+
+    Examples
+    --------
+    >>> label_of("init_feed_tss"), label_of("underflow_Q"), label_of("n_layers")
+    ('Initial feed TSS', 'Underflow Q', 'Number of layers')
+    >>> label_of("do_setpoint"), label_of("f_X")
+    ('DO setpoint', 'f_X')
+    """
+    words = [w for w in name.split("_") if w]
+    if len(words) > 1 and len(words[0]) == 1 and words[0] not in _LABEL_WORDS:
+        return name  # a symbol with a subscript (k_p, f_X, t_m), as its help writes it
+    words = [w if w != w.lower() else _LABEL_WORDS.get(w, w) for w in words]
+    if words and words[0] == words[0].lower():
+        words[0] = words[0][:1].upper() + words[0][1:]
+    return " ".join(words)
 
 
 @dataclass(frozen=True)
@@ -317,28 +391,44 @@ _SECTION_END = re.compile(r"^(Returns|Raises|Notes|Examples|Attributes|See Also|
 
 
 def _docstring_parts(cls) -> tuple[str, dict[str, str]]:
-    """The summary paragraph and the per-parameter help of a NumPy docstring."""
+    """The summary paragraph and the per-parameter help of a NumPy docstring
+    (its ``Parameters`` and ``Other Parameters`` sections)."""
+    summary, params, _ = _docstring_sections(cls)
+    return summary, params
+
+
+def _docstring_sections(cls) -> tuple[str, dict[str, str], set[str]]:
+    """:func:`_docstring_parts`, and the names its ``Other Parameters`` lists."""
     doc = inspect.getdoc(cls) or ""
     summary = doc.split("\n\n", 1)[0].replace("\n", " ").strip()
     params: dict[str, str] = {}
+    other: set[str] = set()
     lines = doc.splitlines()
     try:
         start = next(i for i, ln in enumerate(lines) if ln.strip() == "Parameters") + 2
     except StopIteration:
-        return summary, params
+        return summary, params, other
     current = None
+    in_other = False
     for ln in lines[start:]:
         if _SECTION_END.match(ln):
             break
+        if ln.strip() == "Other Parameters":
+            in_other, current = True, None
+            continue
+        if set(ln.strip()) == {"-"}:
+            continue  # a section's underline
         if ln and not ln.startswith(" "):
             current = ln.split(":", 1)[0].strip()
-            for name in current.split(","):
-                params.setdefault(name.strip(), "")
             current = [n.strip() for n in current.split(",")]
+            for name in current:
+                params.setdefault(name, "")
+            if in_other:
+                other.update(current)
         elif current and ln.strip():
             for name in current:
                 params[name] = (params[name] + " " + ln.strip()).strip()
-    return summary, params
+    return summary, params, other
 
 
 def _plain(value) -> Any:
@@ -447,8 +537,10 @@ def _generic_help(name: str, kind: str) -> str:
 
 
 def _settings_of(cls, skip: tuple[str, ...] = ("name",)) -> tuple[Setting, ...]:
-    """The settings of a unit class, read from its signature and docstring."""
-    _, helps = _docstring_parts(cls)
+    """The settings of a unit class, read from its signature and docstring;
+    the arguments its ``Other Parameters`` lists, and its port names, are
+    ``advanced``."""
+    _, helps, other = _docstring_sections(cls)
     factories = {}
     when_set: set[str] = set()
     if dataclasses.is_dataclass(cls):
@@ -484,6 +576,7 @@ def _settings_of(cls, skip: tuple[str, ...] = ("name",)) -> tuple[Setting, ...]:
                 fields=_fields(kind, annotation),
                 choices=_choices(_base(annotation)),
                 written_when_set=p.name in when_set,
+                advanced=p.name in other or kind in ("port_name", "port_names"),
             )
         )
     return tuple(out)
@@ -766,9 +859,9 @@ def _influent_kind() -> UnitKind:
         label="Influent",
         category="boundary",
         summary=(
-            "A plant inflow, wired to one unit input with Plant.add_influent: constant "
-            "(Q, T, composition), a pattern written as expressions of time, or a time "
-            "series read from a table file (series)."
+            "A plant inflow into one unit input: constant (Q, T, composition), a "
+            "pattern written as expressions of time, or a time series read from a "
+            "table file (series)."
         ),
         python_class="aquakin.plant.influent.InfluentSeries.constant",
         settings=(
@@ -829,6 +922,7 @@ def _influent_kind() -> UnitKind:
                 False,
                 None,
                 optional=True,
+                advanced=True,
                 help=(
                     "The clock the feed's t and Q are written on when it is not the "
                     "plant's: 'd' for a feed written per day on a plant running on hours. "
@@ -842,6 +936,7 @@ def _influent_kind() -> UnitKind:
                 False,
                 None,
                 optional=True,
+                advanced=True,
                 help=(
                     "The units Q, T and the composition are written in when they are not "
                     "the model's, by name: {Q: m3/h, T: degC, SNH: mg/L}. Not for a "
@@ -1473,7 +1568,8 @@ def _model_name(model) -> str:
     modified copy (``dataclasses.replace``) or a model from a file is refused
     rather than written under a shipped name it does not match.
     """
-    if tuple(getattr(model, "_aquakin_source", ()) or ())[:2] != ("shipped", model.name):
+    source = model._aquakin_source
+    if source is None or source[:2] != ("shipped", model.name):
         raise ValueError(
             f"model '{model.name}' is not a shipped model as aquakin.load_model('{model.name}') "
             f"returns it (a model from a file, or modified), so it cannot be named in a spec"

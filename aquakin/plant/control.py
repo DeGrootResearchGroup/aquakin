@@ -106,6 +106,12 @@ class PIController(FlowParameterized):
         plant parameters, ``"<controller>.Kp"`` and so on, like ``setpoint``.
     Ti : float
         Integral time (d, on the plant's clock). BSM2's DO loop uses 0.002.
+    signal_name : str
+        Name under which the output is published on the signal bus.
+    input_port : str
+
+    Other Parameters
+    ----------------
     Tt : float
         Anti-windup tracking time (d, on the plant's clock). BSM2's DO loop
         uses 0.001.
@@ -113,11 +119,8 @@ class PIController(FlowParameterized):
         Output bias (the output when ``e`` and the integral are zero).
     out_min, out_max : float
         Output saturation limits (e.g. kLa in [0, kLa_max]).
-    signal_name : str
-        Name under which the output is published on the signal bus.
     use_antiwindup : bool
         If False, the integrator is the plain ``(Kp/Ti)*e`` (no tracking term).
-    input_port : str
     """
 
     name: str

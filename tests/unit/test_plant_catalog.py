@@ -773,3 +773,105 @@ def test_a_phase_with_no_plain_form_cannot_be_written():
         ValueError, match=r"^unit 's': 'phases' entry 1 setting 'duration' has no plain form$"
     ):
         unit_settings(sbr)
+
+
+@pytest.mark.parametrize(
+    "name, label",
+    [
+        ("volume", "Volume"),
+        ("kla", "kLa"),
+        ("do_setpoint", "DO setpoint"),
+        ("kla_signal", "kLa signal"),
+        ("n_layers", "Number of layers"),
+        ("initial_tss", "Initial TSS"),
+        ("max_log", "Maximum log"),
+        ("Q", "Q"),
+        ("k_p", "k_p"),
+        ("f_X", "f_X"),
+        ("input_port_names", "Input port names"),
+    ],
+)
+def test_a_settings_label_is_its_name_in_words(name, label):
+    """Words of a name are spaced, abbreviations spelled as written in the field
+    (kLa, DO, TSS) and shorthand expanded; a symbol such as ``k_p`` stays."""
+    from aquakin.plant.catalog import label_of
+
+    assert label_of(name) == label
+
+
+def test_an_abbreviation_is_spelled_the_same_anywhere_in_a_label():
+    """``kLa`` keeps its lowercase ``k`` first and later in a label, because
+    capitalizing it would write a different quantity."""
+    from aquakin.plant.catalog import label_of
+
+    assert label_of("max_kla") == "Maximum kLa"
+    assert label_of("kla_theta") == "kLa theta"
+
+
+def test_settings_under_other_parameters_and_port_names_are_advanced():
+    """A setting is advanced when the docstring lists it under ``Other
+    Parameters`` (each of a grouped entry) or names a port; the rest are not."""
+    uv = {s.name: s.advanced for s in unit_kind("uv").settings}
+    assert uv == {
+        "model": False,
+        "volume": False,
+        "intensity": False,
+        "d10": False,
+        "uvt": False,
+        "uvt_ref": False,
+        "max_log": True,
+        "baffling_factor": True,
+        "inlet_density": True,
+        "input_port": True,
+        "output_port": True,
+        "size_parameters": True,
+    }
+    influent = {s.name for s in unit_kind("influent").settings if s.advanced}
+    assert influent == {"time_unit", "units"}
+
+
+def test_a_grouped_other_parameters_entry_marks_every_name():
+    from aquakin.plant.catalog import _docstring_sections
+
+    class Unit:
+        """A unit.
+
+        Parameters
+        ----------
+        volume : float
+            Volume (m³).
+
+        Other Parameters
+        ----------------
+        alpha, beta : float
+            Correction factors.
+        """
+
+    summary, params, other = _docstring_sections(Unit)
+    assert summary == "A unit."
+    assert params == {
+        "volume": "Volume (m³).",
+        "alpha": "Correction factors.",
+        "beta": "Correction factors.",
+    }
+    assert other == {"alpha", "beta"}
+
+
+def test_the_catalogue_sends_each_setting_its_label_and_choice_labels():
+    sent = {s["name"]: s for s in unit_kind("cstr").to_json()["settings"]}
+    assert sent["volume"]["label"] == "Volume" and sent["volume"]["choice_labels"] is None
+    assert sent["aeration"]["choice_labels"] == {
+        "none": "None",
+        "kla": "kLa",
+        "do_setpoint": "DO setpoint",
+        "kla_signal": "kLa signal",
+    }
+    assert sent["output_port"]["advanced"] and not sent["volume"]["advanced"]
+    sbr = {s["name"]: s for s in unit_kind("sbr").to_json()["settings"]}
+    assert sbr["settling"]["choice_labels"] == {"interface": "Interface", "layered": "Layered"}
+    feed = sbr["feed"]
+    assert feed["choice_labels"] == {
+        "continuous": "Continuous",
+        "storage": "Storage",
+        "batch": "Batch",
+    }

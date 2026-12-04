@@ -22,14 +22,20 @@ following the project folder (`aquakin_ui/disk.py`, `.claude/rules/ui.md`).
   copy of its logic, so the assistant and the editor cannot disagree about a
   flowsheet. If a tool needs behaviour the worker lacks, add it to the shared
   function, not to `server.py`.
-- **A tool is a plain function in `server.py` listed in `TOOLS`**, with a NumPy
-  docstring: the whole docstring is the description the assistant reads, so its
-  Parameters section is how the model learns each argument.
+- **A tool is a plain function listed in `server.py`'s `TOOLS`** (defined
+  there, in `projects.py` or in `charts.py`), with a NumPy docstring: the whole
+  docstring is the description the assistant reads, so its Parameters section
+  is how the model learns each argument.
 - **Every tool is registered through `_reported`**. The SDK replaces any
   exception other than its `ToolError` with a bare "Error executing tool", so
   without it the assistant never sees aquakin's message.
 - **Return plain data** (dicts, lists, strings of JSON-able values). The SDK
-  serializes it; a JAX array or a `Plant` does not cross the protocol.
+  serializes it; a JAX array or a `Plant` does not cross the protocol. A tool
+  that answers with pictures returns a `charts.Picture`, which `_reported`
+  turns into the SDK's content (text, then each image) inside `build_server`:
+  so no other module imports `mcp`. Its charts come from `aquakin.study.charts`,
+  the ones the editor shows, drawn by `aquakin.core.charts`; never build or
+  draw a chart here.
 - **Keep tools small in what they return.** A whole catalogue or every model's
   full description in one answer costs the user's context window: list names
   and summaries, and describe one item on request.

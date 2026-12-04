@@ -20,7 +20,7 @@ from __future__ import annotations
 import dataclasses
 import warnings
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib.resources import files
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -29,6 +29,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.provenance import Source
 from aquakin.core.time_expr import compile_time_expression
 from aquakin.core.tracing import is_traced
 from aquakin.plant.streams import Stream, make_scalars
@@ -236,6 +237,8 @@ class InfluentSeries:
     model: CompiledModel
     T: jnp.ndarray | None = None
     units: dict[str, str] | None = None
+    # The table file it was read from, set by read_influent_table (see Source).
+    _aquakin_source: Source | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.t.ndim != 1:
@@ -567,7 +570,7 @@ def read_influent_table(path: str | Path, model: CompiledModel) -> InfluentSerie
     import hashlib
 
     digest = hashlib.sha256(p.read_bytes()).hexdigest()
-    series._aquakin_source = ("file", str(p.resolve()), digest)
+    series._aquakin_source = Source("file", str(p.resolve()), digest)
     return series
 
 

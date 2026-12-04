@@ -147,12 +147,6 @@ class TakacsClarifier(SizedUnit, NamedConstantsUnit, CouplingAware):
         Cross-sectional area (m²).
     height : float
         Total settler depth (m). Divided equally among layers.
-    n_layers : int
-        Number of layers (default 10 per BSM1).
-    feed_layer : int
-        Index of the layer where the inlet enters (0-based from the
-        bottom; BSM1 uses index 5 for a 10-layer clarifier, counting
-        from the bottom).
     overflow_Q : float or str, optional
         Fixed overflow (clarified effluent) flow rate, m³/d; underflow takes
         ``Q_in - overflow_Q``. Supply exactly one of ``overflow_Q`` /
@@ -165,6 +159,18 @@ class TakacsClarifier(SizedUnit, NamedConstantsUnit, CouplingAware):
         the feed (``Q_e = Q_f - Q_u``). Preferred under dynamic influent -- a
         fixed overflow forces a near-singular recycle-flow gain. Supply exactly
         one of ``overflow_Q`` / ``underflow_Q``.
+    input_port : str
+    overflow_port : str
+    underflow_port : str
+
+    Other Parameters
+    ----------------
+    n_layers : int
+        Number of layers (default 10 per BSM1).
+    feed_layer : int
+        Index of the layer where the inlet enters (0-based from the
+        bottom; BSM1 uses index 5 for a 10-layer clarifier, counting
+        from the bottom).
     particulate_species : list[str]
         Species names that settle. Defaults to ASM1's standard set:
         XS, XI, XB_H, XB_A, XP, XND.
@@ -252,9 +258,6 @@ class TakacsClarifier(SizedUnit, NamedConstantsUnit, CouplingAware):
     tss_factors : dict of str to float
         TSS per unit of each particulate species (g TSS/g COD); a species not
         listed counts 1.
-    input_port : str
-    overflow_port : str
-    underflow_port : str
     size_parameters : bool
         Make ``area`` and ``height`` the plant parameters ``"<unit>.area"`` and
         ``"<unit>.height"``, for a design study that sizes the settler (default

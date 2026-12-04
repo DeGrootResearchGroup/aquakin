@@ -70,14 +70,17 @@ class IdealClarifier(StatelessUnit, NamedConstantsUnit):
         Default 0.998 (typical BSM1 clarifier; corresponds to ~99.8% of
         biomass returned via RAS). The plant parameter
         ``"<unit>.capture_efficiency"``, as is the controlled flow.
-    particulate_species : list[str]
-        Species names treated as particulates. Default is the ASM1 set.
     input_port : str
     overflow_port : str
     underflow_port : str
     constants : dict[str, float]
         Named numbers the settings written as expressions read (``"Q0 + A*sin(2*pi*t)"`` with ``{"Q0": 385.0, "A": 75.0}``).
         Each is the plant parameter ``"<unit>.<name>"`` (default: none).
+
+    Other Parameters
+    ----------------
+    particulate_species : list[str]
+        Species names treated as particulates. Default is the ASM1 set.
     """
 
     name: str

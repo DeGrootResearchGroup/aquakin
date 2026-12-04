@@ -14,9 +14,11 @@ from __future__ import annotations
 import functools
 import inspect
 import re
+import typing
 from importlib.resources import files
 
 from aquakin.mcp import api, docs, projects
+from aquakin.mcp.charts import Picture, chart
 from aquakin.mcp.scripts import run_python
 
 #: What the assistant is told about the server when it connects.
@@ -42,7 +44,9 @@ a calibrate study's fit, named by fit:; a design study optimizes a batch
 reactor's experiments. run_study starts a run in the background
 and returns at once: poll study_status until it is no longer running, then read
 study_results, which lists each results table in its index; read a series with
-query_results, asking for the columns, time window or statistics needed. A user
+query_results, asking for the columns, time window or statistics needed, and
+look at a run in time or an analysis with chart, which shows its charts as
+pictures with their numbers. A user
 may have the project open in the aquakin editor, which shows each change as it
 is written. Never replace a file or results
 (replace=true, discard_results=true) unless the user asked for it.
@@ -365,6 +369,7 @@ TOOLS = (
         )
     ),
     *projects.TOOLS,
+    (chart, "read"),
 )
 
 
@@ -378,8 +383,23 @@ def _annotations(effect: str) -> dict:
     }[effect]
 
 
-def _reported(fn, tool_error):
-    """``fn``, with any exception it raises turned into ``tool_error(message)``.
+def _returns_picture(fn) -> bool:
+    """Whether a tool answers with a :class:`~aquakin.mcp.charts.Picture`."""
+    return typing.get_type_hints(fn).get("return") is Picture
+
+
+def _content(result, image):
+    """A tool's answer as the SDK sends it: a :class:`~aquakin.mcp.charts.Picture`
+    as its text and then each picture (``image``, the SDK's ``Image``, for a
+    PNG; the text of an SVG); anything else as it is."""
+    if not isinstance(result, Picture):
+        return result
+    return [result.summary, *(image(data=png, format="png") for png in result.png), *result.svg]
+
+
+def _reported(fn, tool_error, image=None):
+    """``fn``, with any exception it raises turned into ``tool_error(message)``,
+    and its answer passed through :func:`_content` (with ``image``).
 
     The MCP SDK answers an exception other than its ``ToolError`` with only
     "Error executing tool", so without this the assistant would never see why
@@ -390,7 +410,7 @@ def _reported(fn, tool_error):
     @functools.wraps(fn)
     def tool(*args, **kwargs):
         try:
-            return fn(*args, **kwargs)
+            return _content(fn(*args, **kwargs), image)
         except Exception as exc:  # the protocol boundary: every failure is an answer
             reply = error_reply(exc)
             raise tool_error(f"{reply['type']}: {reply['error']}") from exc
@@ -419,6 +439,7 @@ def build_server(*, allow_python: bool = False):
     """
     try:
         from mcp.server import MCPServer
+        from mcp.server.mcpserver import Image
         from mcp.server.mcpserver.exceptions import ToolError
         from mcp_types import ToolAnnotations
     except ImportError as exc:
@@ -431,10 +452,13 @@ def build_server(*, allow_python: bool = False):
     for fn, effect in tools:
         # The whole docstring: its Parameters section is how the assistant
         # learns what each argument means.
+        # A picture is content (text and images), not data the SDK would
+        # describe with a schema.
         server.add_tool(
-            _reported(fn, ToolError),
+            _reported(fn, ToolError, Image),
             description=inspect.getdoc(fn),
             annotations=ToolAnnotations(open_world_hint=False, **_annotations(effect)),
+            structured_output=False if _returns_picture(fn) else None,
         )
     return server
 

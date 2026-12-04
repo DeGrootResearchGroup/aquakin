@@ -82,7 +82,11 @@ clock of its own: it is on the plant's clock, like every unit setting.
 `aquakin.plant.catalog`, never by importing unit classes. A kind's *settings* are
 read from the class: constructor signature (types mapped to front-end types
 such as `number`, `port_name`, `aeration`, `records`, `tagged`, `unsupported`), dataclass default
-factories, and the docstring's `Parameters` section for help. Only what the
+factories, and the docstring's `Parameters` section for help. A setting listed
+under the docstring's `Other Parameters` (or naming a port) is `advanced`, which
+a form folds away; to hide a setting, move its entry there, never list it in
+code. A setting's `label` is `label_of(name)` (abbreviations in `_LABEL_WORDS`),
+sent with `to_json`; front ends never make their own. Only what the
 signature cannot say is declared per kind in `_build_kinds`: label, category,
 port rules beyond the naming convention (`input_port`/`input_port_names` are
 inputs, every other `*_port` and the port-keyed mappings are outputs, in
@@ -152,7 +156,8 @@ species match. Parse errors from `load_spec_file` are `SpecError`s. Every
 model is listed under `models:` as `shipped` or a YAML file path relative to the
 spec, with a sha256 of its content (`extends` resolved; a mismatch on read is a
 `SpecWarning`). A model is recognized by the provenance `load_model` /
-`load_model_from_file` record on it (`_aquakin_source`, a plain attribute, so a
+`load_model_from_file` record on it (`_aquakin_source`, a `core.provenance.Source`
+in an `init=False` field the loader sets after construction, so a
 `dataclasses.replace` copy such as `bsm2_asm1_model()` does not carry it and is
 refused rather than written under the shipped name); this survives
 `clear_model_cache`. Reading validates the document with Pydantic and each
