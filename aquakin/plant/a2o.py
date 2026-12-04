@@ -211,7 +211,7 @@ def _add_a2o_clarifier(
 ) -> None:
     """Add the A²O secondary clarifier, named ``clarifier``, to ``plant``.
 
-    Every X-prefixed species of ``model`` settles: ASM2d's biomass, storage
+    Every particulate species of ``model`` (its ``phase``) settles: ASM2d's biomass, storage
     pools, inerts, TSS state and metal precipitates, or the particulates of
     whichever activated-sludge model is passed. The Takács settler reads the
     solids as TSS (each particulate through the model's ``iTSS`` factor, the TSS

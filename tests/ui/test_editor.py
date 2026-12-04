@@ -1054,3 +1054,25 @@ def test_one_click_moves_every_unit_on_another_model_to_the_forms(tmp_path):
         assert ed.doc.units["tank"].settings["model"] == "asm3"
     finally:
         ed.worker.stop()
+
+
+def test_naming_a_stream_in_the_form_is_an_edit_studies_see(tmp_path):
+    """Apply gives the tank's outlet the name, which the spec and the study
+    dialog's choices then carry; a name already taken is refused at its field;
+    Undo takes the name back."""
+    project = _study_project(tmp_path)
+    server = get_server(name="aquakin-ui-stream-name-test", client_type="vue3")
+    ed = Editor(server, worker=InProcessWorker(), path=project / "flowsheet.yaml")
+    try:
+        ed.on_select({"nodes": ["tank"], "edges": []})
+        assert ed.apply_properties(_rows_with(ed, "stream.out", "effluent"))
+        assert ed.doc.to_spec()["streams"] == {"effluent": "tank.out"}
+        assert "effluent" in ed._plant_choices()["streams"]
+        ed.doc.meta["streams"]["ras"] = "feed.out"
+        assert not ed.apply_properties(_rows_with(ed, "stream.out", "ras"))
+        assert ed.state.sel_errors == {"stream.out": "ras already names feed.out"}
+        del ed.doc.meta["streams"]["ras"]
+        ed.undo()
+        assert ed.doc.to_spec()["streams"] == {}
+    finally:
+        ed.worker.stop()

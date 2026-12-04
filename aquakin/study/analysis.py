@@ -11,8 +11,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import yaml
-
 from aquakin.study.common import (
     DRAWS_FILE,
     FISHER_FILE,
@@ -24,6 +22,7 @@ from aquakin.study.common import (
     StudyError,
 )
 from aquakin.utils.result_files import write_matrix, write_named_values, write_yaml
+from aquakin.utils.yaml_text import dump_yaml
 
 if TYPE_CHECKING:
     from aquakin.study.study import _Study
@@ -56,7 +55,7 @@ def _flattened(ref, name: str, base_dir: Path) -> str:
         path = path if path.is_absolute() else base_dir / path
         text, base = path.read_text(), path.parent
     data = _resolve_inheritance(parse_model_yaml(text), name, base, seen=())
-    return yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
+    return dump_yaml(data)
 
 
 def _fit_options(study: _Study, start=None) -> dict:

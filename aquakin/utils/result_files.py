@@ -30,6 +30,8 @@ from pathlib import Path
 import numpy as np
 import yaml
 
+from aquakin.utils.yaml_text import dump_yaml
+
 __all__ = [
     "CSV_STYLES",
     "csv_style",
@@ -176,7 +178,7 @@ def write_yaml(path, data: Mapping) -> Path:
     -------
     pathlib.Path
     """
-    return _write_text(path, yaml.safe_dump(dict(data), sort_keys=False, allow_unicode=True))
+    return _write_text(path, dump_yaml(dict(data)))
 
 
 def _plain(values: Mapping) -> dict:
@@ -204,7 +206,7 @@ def write_named_values(path, values: Mapping) -> Path:
     -------
     pathlib.Path
     """
-    return _write_text(path, yaml.safe_dump(_plain(values), sort_keys=False))
+    return _write_text(path, dump_yaml(_plain(values)))
 
 
 def read_named_values(path) -> dict:

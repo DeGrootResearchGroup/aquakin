@@ -150,8 +150,8 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         Diffusivity in the (liquid) external boundary layer; ``None`` reuses
         ``diffusivity`` (see :class:`~aquakin.integrate.biofilm.BiofilmReactor`).
     soluble_mask : jnp.ndarray, optional
-        Boolean ``(n_species,)``: which species diffuse. Defaults to the ``S``/
-        ``X`` name heuristic.
+        Boolean ``(n_species,)``: which species diffuse. Defaults to every
+        species whose ``phase`` is not particulate.
     biofilm_fixed_mask : jnp.ndarray, optional
         Boolean ``(n_species,)``: which species are held as a fixed mature-biofilm
         reservoir **in the layers** (their layer rate is zeroed). The bulk is

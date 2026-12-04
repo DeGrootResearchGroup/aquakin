@@ -252,9 +252,8 @@ class Editor:
                 defaults = {c["name"]: c["default"] for c in info["conditions"]}
                 settings["conditions"] = {k: v for k, v in defaults.items() if v is not None}
             if info:
-                species = [s["name"] for s in info["species"]]
                 for s in self.catalog.settings(kind):
-                    suggested = forms.suggest_species(s, None, species)
+                    suggested = forms.suggest_species(s, None, info["species"])
                     if suggested is not None:
                         settings[s["name"]] = suggested
         self._remember()
@@ -310,6 +309,7 @@ class Editor:
             return False
         try:
             label, settings = forms.read_rows(self.doc, uid, rows)
+            names = forms.stream_names(self.doc, uid, rows)
         except ValueError as exc:
             self.say(f"{uid}: {exc}")
             # Shown under the field too, where it stays until the form is applied.
@@ -326,6 +326,7 @@ class Editor:
         self.state.confirm_open = False
         self._remember()
         self.doc.apply(uid, settings, label)
+        self.doc.name_streams(uid, names)
         if dropped:
             self.say("removed " + "; ".join(dropped), error=False)
         self.publish()
