@@ -356,6 +356,88 @@ def _unit_status() -> None:
     )
 
 
+def _form_rows(self: Editor, advanced: bool) -> None:
+    """The form's rows, either those always shown or the ``advanced`` ones.
+
+    Each loop runs over every row so that ``i`` stays the row's index in
+    ``sel_rows`` (a choice that redraws the form sends it)."""
+    shown = "row.advanced" if advanced else "!row.advanced"
+    with html.Div(v_for="(row, i) in sel_rows", key="row.key"):
+        with html.Template(v_if=shown):
+            common = dict(
+                label=("row.label",),
+                hide_details="auto",
+                update_focused="if ($event) { focus_label = row.label; focus_help = row.hint }",
+                placeholder=("row.placeholder",),
+                persistent_placeholder=True,
+                density="compact",
+                variant="outlined",
+                classes="mb-2",
+            )
+            v3.VSelect(
+                v_if="row.widget === 'select' && row.reshape",
+                items=("row.items",),
+                model_value=("row.value",),
+                update_modelValue=(
+                    "row.waiting = true; sel_rows = [...sel_rows]; "
+                    f"trigger('{self.server.trigger_name(self.reshape_form)}', "
+                    "[sel_rows, i, $event])"
+                ),
+                **common,
+            )
+            v3.VSelect(
+                v_else_if="row.widget === 'select'",
+                items=("row.items",),
+                v_model="row.value",
+                update_modelValue="sel_dirty = true",
+                **common,
+            )
+            v3.VSelect(
+                v_else_if="row.widget === 'multi'",
+                items=("row.items",),
+                multiple=True,
+                chips=True,
+                closable_chips=True,
+                v_model="row.value",
+                update_modelValue="sel_dirty = true",
+                **common,
+            )
+            _mapping_inputs(common)
+            _species_table_input()
+            _records_input()
+            v3.VTextField(
+                v_else_if="row.widget === 'readonly'",
+                disabled=True,
+                model_value=("row.value",),
+                **common,
+            )
+            v3.VTextField(
+                v_else=True,
+                v_model="row.value",
+                update_modelValue="sel_dirty = true",
+                suffix=("row.suffix",),
+                error_messages=("sel_errors[row.key] || []",),
+                **common,
+            )
+            # Units on another model are moved to this one in one step: units
+            # wired together must share a model, and the form edits one unit.
+            v3.VBtn(
+                "Use {{ row.value }} for the {{ o.count }} "
+                "{{ o.count === 1 ? 'unit' : 'units' }} on {{ o.model }}",
+                v_for="o in row.others || []",
+                key="o.model",
+                click=(
+                    f"trigger('{self.server.trigger_name(self.use_model)}', "
+                    "[o.model, row.value, sel_dirty ? sel_rows : null])"
+                ),
+                variant="text",
+                density="compact",
+                size="small",
+                prepend_icon="mdi-swap-horizontal",
+                classes="text-none mb-2 mt-n1",
+            )
+
+
 def _unit_form(self: Editor) -> None:
     html.Div(
         "Select a unit to edit it.",
@@ -375,62 +457,19 @@ def _unit_form(self: Editor) -> None:
         ):
             _apply_button(self)
             _unit_status()
-            with html.Div(v_for="(row, i) in sel_rows", key="row.key"):
-                common = dict(
-                    label=("row.label",),
-                    hide_details="auto",
-                    update_focused="if ($event) { focus_label = row.label; focus_help = row.hint }",
-                    placeholder=("row.placeholder",),
-                    persistent_placeholder=True,
-                    density="compact",
-                    variant="outlined",
-                    classes="mb-2",
-                )
-                v3.VSelect(
-                    v_if="row.widget === 'select' && row.reshape",
-                    items=("row.items",),
-                    model_value=("row.value",),
-                    update_modelValue=(
-                        "row.waiting = true; sel_rows = [...sel_rows]; "
-                        f"trigger('{self.server.trigger_name(self.reshape_form)}', "
-                        "[sel_rows, i, $event])"
-                    ),
-                    **common,
-                )
-                v3.VSelect(
-                    v_else_if="row.widget === 'select'",
-                    items=("row.items",),
-                    v_model="row.value",
-                    update_modelValue="sel_dirty = true",
-                    **common,
-                )
-                v3.VSelect(
-                    v_else_if="row.widget === 'multi'",
-                    items=("row.items",),
-                    multiple=True,
-                    chips=True,
-                    closable_chips=True,
-                    v_model="row.value",
-                    update_modelValue="sel_dirty = true",
-                    **common,
-                )
-                _mapping_inputs(common)
-                _species_table_input()
-                _records_input()
-                v3.VTextField(
-                    v_else_if="row.widget === 'readonly'",
-                    disabled=True,
-                    model_value=("row.value",),
-                    **common,
-                )
-                v3.VTextField(
-                    v_else=True,
-                    v_model="row.value",
-                    update_modelValue="sel_dirty = true",
-                    suffix=("row.suffix",),
-                    error_messages=("sel_errors[row.key] || []",),
-                    **common,
-                )
+            _form_rows(self, advanced=False)
+            with v3.VExpansionPanels(
+                v_if="sel_rows.some(r => r.advanced)", variant="accordion", classes="mb-2"
+            ):
+                with v3.VExpansionPanel(elevation=0, classes="border"):
+                    v3.VExpansionPanelTitle(
+                        "More settings"
+                        "{{ sel_rows.some(r => r.advanced && sel_errors[r.key])"
+                        " ? ' (a field here needs attention)' : '' }}",
+                        classes="text-body-2",
+                    )
+                    with v3.VExpansionPanelText():
+                        _form_rows(self, advanced=True)
         with v3.VSheet(
             v_if="focus_help", rounded=True, border=True, classes="pa-2 mt-1 text-caption"
         ):

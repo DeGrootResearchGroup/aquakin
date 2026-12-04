@@ -579,7 +579,7 @@ def test_edits_can_be_undone_and_unapplied_form_edits_are_not_lost(tmp_path):
         ed.on_select({"nodes": ["tank"], "edges": []})
         ed.on_select({"nodes": ["feed"], "edges": []}, _rows_with(ed, "volume", "big"))
         assert ed.state.selected == "tank"
-        assert ed.state.message == "tank: volume: 'big' is not a number"
+        assert ed.state.message == "tank: Volume: 'big' is not a number"
 
         # Cancel in the remove-connections question sends the unit's rows again.
         ed.state.flush()
@@ -705,7 +705,7 @@ def test_toolbar_actions_apply_the_forms_edits_and_aeration_suits_the_model(
         ed.save_button(_rows_with(ed, "volume", "1300"))
         assert "volume: 1300.0" in (project / "flowsheet.yaml").read_text()
         ed.save_button(_rows_with(ed, "volume", "lots"))  # not applied, not saved
-        assert "volume: 'lots'" in ed.state.message
+        assert "Volume: 'lots'" in ed.state.message
         ed.request_open(_rows_with(ed, "volume", "lots"))
         assert not ed.state.unsaved_open
         ed.simulate(_rows_with(ed, "volume", "lots"))
@@ -1024,4 +1024,33 @@ def test_a_run_that_will_write_a_lot_says_so_and_runs_all_the_same(tmp_path, in_
         assert ed._runs["short"].wait(300)["event"] == "done"
     finally:
         ed.stop_runs()
+        ed.worker.stop()
+
+
+def test_one_click_moves_every_unit_on_another_model_to_the_forms(tmp_path):
+    """A tank switched to ASM3 offers to bring the influent still on ASM1 along;
+    the move is one edit Undo reverses, and it waits for the form's edits."""
+    project = _study_project(tmp_path)
+    server = get_server(name="aquakin-ui-use-model-test", client_type="vue3")
+    ed = Editor(server, worker=InProcessWorker(), path=project / "flowsheet.yaml")
+    try:
+        ed.on_select({"nodes": ["tank"], "edges": []})
+        assert next(r for r in ed.state.sel_rows if r["key"] == "model")["others"] == []
+        rows = ed.state.sel_rows
+        ed.reshape_form(rows, next(i for i, r in enumerate(rows) if r["key"] == "model"), "asm3")
+        model = next(r for r in ed.state.sel_rows if r["key"] == "model")
+        assert model["others"] == [{"model": "asm1", "count": 1}]
+
+        ed.use_model("asm1", "asm3", _rows_with(ed, "volume", "lots"))  # not applied
+        assert ed.doc.units["feed"].settings["model"] == "asm1"
+        ed.use_model("asm1", "asm3", _rows_with(ed, "volume", "1200"))
+        assert ed.doc.units["feed"].settings["model"] == "asm3"
+        assert ed.doc.units["tank"].settings["volume"] == 1200.0
+        assert ed.state.message == "1 unit moved from asm1 to asm3: Undo brings them back"
+        assert next(r for r in ed.state.sel_rows if r["key"] == "model")["others"] == []
+        ed.use_model("asm2d", "asm3")  # no unit on asm2d: no edit
+        ed.undo()
+        assert ed.doc.units["feed"].settings["model"] == "asm1"
+        assert ed.doc.units["tank"].settings["model"] == "asm3"
+    finally:
         ed.worker.stop()
