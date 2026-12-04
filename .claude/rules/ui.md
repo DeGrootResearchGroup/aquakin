@@ -96,8 +96,7 @@ that imports both. Keep it that way rather than copying knowledge across:
   `../../flowsheet.yaml` here: send a new study's `flowsheet:` as the spec's
   absolute path and aquakin stores it relative. `STATE_COLOURS` (`study_page.py`)
   is this side's one table of state names, pinned to aquakin's `STATES`.
-- **Every study kind has a view** (`results.SIMULATE` + `ANALYSIS_VIEWS` equal
-  aquakin's `KINDS`).
+- **Every study kind has a view** (`results.SIMULATE` + `ANALYSIS_VIEWS` = `KINDS`).
 
 ## Sync rules (each was a bug found in the browser)
 
@@ -141,26 +140,28 @@ that imports both. Keep it that way rather than copying knowledge across:
   `apply_form` / `reshape_form` send rows back on every path (`_resend_rows`).
   `fill` ignores `inert`: `tests/ui/test_browser_typing.py` refuses it while held.
 - **Removing a wired port asks first** (`Flowsheet.dropped_by`, then `confirm_apply`).
+  Icons are sent once; the spec text only while the Spec tab is open.
 - **aquakin's checks run in the background** (`schedule_checks`, after
   `CHECK_DELAY` of quiet), each unit and the plant cached by its spec, so the
   canvas never waits; "None" is claimed only after a check finished. Read the
   document on the loop thread (`_unit_check`, `_plant_request`) and run only the
   worker call (`_ask_unit`, `_ask_plant`) in the executor. A page handler must
   not call the synchronous `_check_unit` / `_check_plant`.
-- **Open and Save go through aquakin** (`read_spec` / `write_spec`); never write
-  the spec file from `aquakin_ui`. Both run off the page's thread (`_off_page`).
+- **Open and Save go through aquakin** (`read_spec` / `write_spec`, `_off_page`),
+  never a file written here. A window's dialog (`window.pywebview.api`, `in_window`)
+  passes its path to the handler, not `spec_path`; a browser tab types it.
 - **Save refuses to overwrite work** (`_save_refusal`): each window is its own
   document, so it refuses a file whose sha256 changed since this window opened or
-  saved it, and any other existing file. A change on disk (`reload_if_changed`,
+  saved it, and any other existing file, unless the user agreed to replace it in
+  the window's Save dialog (`replace`). A change on disk (`reload_if_changed`,
   polled by `watch_disk`) reloads unless unsaved; then it asks once, no "Save first".
 - **The flowsheet's file** (`_spec_file`) is the one last opened or saved here;
   the toolbar path is only where Open reads and Save writes next. A new one has
   none: Save, Simulate and New study ask for one rather than writing into the
   server's working folder. `_project` follows the file, never a half-typed path.
 - **Unsaved work is never dropped silently** (`_unsaved`, against the `_saved`
-  snapshot; a move counts): Open asks (`_unless_unsaved`; "Save first" saves to
-  the file, not the newly typed path); Run and Simulate save before a live study
-  runs the file.
+  snapshot; a move counts): Open asks (`_unless_unsaved`; "Save first" saves to the
+  file, not the newly typed path); Run and Simulate save before a live study runs it.
 - **Studies:** a run is a `StudyRun` process, never a worker request (the worker
   kills a request after `TIMEOUT`; a run must not hold up checks or Save). Apply
   its events on the page's loop (`call_soon_threadsafe`); one killed before a
@@ -199,9 +200,9 @@ that imports both. Keep it that way rather than copying knowledge across:
   before) and anything else as typed. Never parse an expression here; the
   background check or Save reports it. A mapping field is split into entries by
   `forms._entries` at commas outside brackets only (`clip(t, 0, 1)` is one value).
-- **NaN is never a value** (`forms._finite`); `inf` / `-inf` mean "no limit".
-- **A stored aeration species the model lacks** becomes its oxygen (`forms._oxygen`),
-  in `reshape_form` and `use_model` (`Flowsheet.wired_without_translator` only).
+- **NaN is never a value** (`forms._finite`; `inf` / `-inf` mean "no limit"); a stored
+  aeration species the model lacks becomes its oxygen (`forms._oxygen`, in
+  `reshape_form` and `use_model`; `Flowsheet.wired_without_translator` only).
 - **Labels and choice titles are the catalogue's** (`label`, `choice_labels`);
   a non-required `advanced` setting goes under "More settings".
 - **The model panel's draft** (`model_draft`, `client_only`, pushed with a new
@@ -210,7 +211,6 @@ that imports both. Keep it that way rather than copying knowledge across:
   ...), so a check never redraws typing. Apply checks the whole model, then
   `save_model_edits` writes it and the flowsheet; never write model YAML here,
   nor decide which units switch or what a rewrite loses (its dry run says).
-- Icons once; the spec text only while the Spec tab is open.
 
 ## The widget build
 

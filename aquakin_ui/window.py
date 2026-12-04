@@ -14,12 +14,12 @@ from __future__ import annotations
 
 import sys
 import webbrowser
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from aquakin_ui.process import Piped, start_piped
 
-__all__ = ["ICON", "NO_WINDOW", "TITLE", "main", "open_window"]
+__all__ = ["ICON", "NO_WINDOW", "TITLE", "Dialogs", "main", "open_window"]
 
 #: The window's title, and the application's name.
 TITLE = "aquakin"
@@ -33,6 +33,17 @@ NO_WINDOW = 3
 #: The window's first size in screen points, and the least it can be made.
 SIZE = (1440, 900)
 MIN_SIZE = (900, 600)
+
+#: The kinds of file the Open and Save dialogs offer, flowsheets first.
+FILE_TYPES = ("Flowsheet (*.yaml;*.yml)", "All files (*.*)")
+
+#: The name the Save dialog suggests for a flowsheet with no file yet.
+NEW_NAME = "flowsheet.yaml"
+
+#: pywebview's renderers whose Save dialog returns an existing file without
+#: asking whether to replace it (GTK's); :class:`Dialogs` asks instead, so a
+#: path the Save dialog returns has always been confirmed.
+ASKS_NOT_TO_REPLACE = ("gtkwebkit2",)
 
 
 def open_window(url: str, on_closed: Callable[[], None], command: list[str] | None = None) -> Piped:
@@ -82,6 +93,97 @@ def _reason(piped: Piped) -> str:
     return lines[-1] if lines else f"exit status {piped.proc.returncode}"
 
 
+class Dialogs:
+    """What the page may ask of the window: the computer's own file dialogs.
+
+    pywebview hands this object to the page as ``window.pywebview.api``, so the
+    page's Open and Save buttons can ask where a flowsheet is, rather than have
+    it typed. A page in a browser tab has no such object and keeps the typed path.
+
+    Parameters
+    ----------
+    windows : sequence, optional
+        Where the window is found when a dialog is asked for (default pywebview's
+        own list, whose first entry is the editor's window); a test passes a
+        stand-in.
+    """
+
+    def __init__(self, windows: Sequence | None = None) -> None:
+        self._windows = windows
+
+    def choose_file(self, purpose: str, current: str = "") -> str | None:
+        """Ask the user for a flowsheet file to open, or where to save one.
+
+        Parameters
+        ----------
+        purpose : {"open", "save"}
+            Which dialog to show.
+        current : str, optional
+            The flowsheet's path as the page has it: the dialog starts in its
+            folder and the Save dialog suggests its name. Empty starts where
+            the computer's dialog starts by itself and suggests :data:`NEW_NAME`.
+
+        Returns
+        -------
+        str or None
+            The chosen path, or ``None`` when the user cancelled. A Save path
+            that exists is one the user agreed to replace: the computer's dialog
+            asked, or this does where it does not (:data:`ASKS_NOT_TO_REPLACE`).
+        """
+        import webview
+
+        windows = webview.windows if self._windows is None else self._windows
+        chosen = windows[0].create_file_dialog(**dialog_options(purpose, current))
+        if not chosen:
+            return None
+        # an Open dialog returns a sequence of paths; a Save dialog a path, or
+        # one in a sequence, depending on the platform's backend
+        path = str(chosen) if isinstance(chosen, str) else str(chosen[0])
+        if purpose == "save" and webview.renderer in ASKS_NOT_TO_REPLACE and Path(path).exists():
+            question = f"{Path(path).name} already exists. Replace it?"
+            if not windows[0].create_confirmation_dialog(TITLE, question):
+                return None
+        return path
+
+
+def dialog_options(purpose: str, current: str = "") -> dict:
+    """The arguments of pywebview's ``create_file_dialog`` for one dialog.
+
+    Parameters
+    ----------
+    purpose : {"open", "save"}
+        Which dialog.
+    current : str, optional
+        The flowsheet's path as the page has it, perhaps empty.
+
+    Returns
+    -------
+    dict
+        ``dialog_type``, ``directory``, ``file_types`` and, for Save,
+        ``save_filename``.
+
+    Raises
+    ------
+    ValueError
+        For a ``purpose`` that is neither.
+    """
+    import webview
+
+    kinds = {"open": webview.FileDialog.OPEN, "save": webview.FileDialog.SAVE}
+    if purpose not in kinds:
+        raise ValueError(f"no {purpose!r} dialog: it is 'open' or 'save'")
+    path = Path(current.strip()).expanduser() if current.strip() else None
+    folder = path.parent if path is not None else None
+    options = {
+        "dialog_type": kinds[purpose],
+        "directory": str(folder) if folder is not None and folder.is_dir() else "",
+        "file_types": FILE_TYPES,
+    }
+    if purpose == "save":
+        options["save_filename"] = path.name if path is not None else NEW_NAME
+    return options
+
+
 def main(argv: list[str] | None = None) -> int:
     """Show one page in the application window until the user closes it.
 
@@ -102,7 +204,9 @@ def main(argv: list[str] | None = None) -> int:
     except ImportError:
         print("pywebview is not installed", file=sys.stderr)
         return NO_WINDOW
-    webview.create_window(TITLE, url, width=SIZE[0], height=SIZE[1], min_size=MIN_SIZE)
+    webview.create_window(
+        TITLE, url, width=SIZE[0], height=SIZE[1], min_size=MIN_SIZE, js_api=Dialogs()
+    )
     try:
         webview.start(icon=str(ICON))
     except webview.WebViewException as exc:  # no GUI toolkit to draw it with

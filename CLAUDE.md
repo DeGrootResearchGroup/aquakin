@@ -169,6 +169,11 @@ pytest README.md docs -m "not slow" -n 2 --dist loadfile   # the README / user-g
 pytest docs -m slow -n 2 --dist loadfile  # the user-guide pages of whole-plant solves
 ```
 
+In a Claude Code cloud session run the full fast tier with `-n 2`, not more:
+under `-n 4` the session's memory limit kills an xdist worker, and its test is
+reported as a failure with no traceback (the memory watchdog, on in a cloud
+session, names the cause).
+
 **Mutation testing** checks that the tests of the expression languages can fail:
 `pip install -e ".[test,mutation]"`, then `mutmut run` and
 `python scripts/check_mutants.py` (the modules and their tests are in
@@ -487,9 +492,9 @@ act on the following:
    ".[test,typecheck]"`) for a change under `aquakin_ui/`, and
    `python scripts/check_types.py` for a change under `aquakin/`. The CI
    `typecheck (pyright)` job runs both, in basic mode (`[tool.pyright]` in
-   `pyproject.toml`): `aquakin_ui` must report 0 errors, and no file of
-   `aquakin` may report more than its entry in the script's `RECORDED` table
-   (lower the entry when you fix some; never raise it). Fix a type error where the
+   `pyproject.toml`), and blocks a merge through `fast gate`: both packages
+   must report 0 errors (the script's `RECORDED` table is empty; never add an
+   entry). Fix a type error where the
    value comes from: narrow a value that can be `None` on that path, or correct
    a wrong annotation. A `# type: ignore` needs a reason on the line.
 

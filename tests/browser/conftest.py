@@ -46,6 +46,26 @@ def checks_done(page):
     expect(page.get_by_text("None: aquakin built every unit and the plant.")).to_be_visible()
 
 
+def record_messages(page):
+    """Keep every message the snackbar shows (it closes after a few seconds)."""
+    page.evaluate(
+        """() => {
+          window.akMessages = [];
+          new MutationObserver(() => {
+            for (const el of document.querySelectorAll('.v-snackbar__content')) {
+              const text = el.innerText.trim();
+              if (text && window.akMessages.at(-1) !== text) window.akMessages.push(text);
+            }
+          }).observe(document.body, {childList: true, subtree: true, characterData: true});
+        }"""
+    )
+
+
+def messages(page):
+    """The messages :func:`record_messages` kept, oldest first."""
+    return page.evaluate("() => window.akMessages")
+
+
 @pytest.fixture(scope="session")
 def browser():
     sync_api = pytest.importorskip("playwright.sync_api")
