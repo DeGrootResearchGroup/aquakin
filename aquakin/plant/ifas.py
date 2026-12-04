@@ -103,7 +103,7 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         Total biofilm thickness ``L_f`` (m).
     n_layers : int
         Number of biofilm layers resolved between the bulk and the carrier wall
-        (default 16).
+        (default 8).
 
         The layer discretization is **second order**, so halving the layer
         thickness quarters the error in the substrate flux, and the error at a
@@ -122,10 +122,10 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         ==============  =====  =====  ======  ======
 
         So a thin, fully penetrated film is accurate with very few layers, while
-        a thick partially penetrated one needs many. The default of 16 keeps a
-        typical carrier biofilm within a couple of per cent; raise it for a
-        deeply penetration-limited film, and lower it to make a well-penetrated
-        one cheaper. :meth:`layer_resolution` reads the achieved resolution back
+        a thick partially penetrated one needs many. The default of 8 keeps even
+        a deeply penetration-limited film under a per cent in the flux; raise it
+        where the bulk concentration itself must be tight, and lower it to make
+        a well-penetrated one cheaper. :meth:`layer_resolution` reads the achieved resolution back
         off a solved state.
     diffusivity : float or jnp.ndarray
         Effective soluble diffusivity inside the biofilm ``D_eff`` (m^2/day).
@@ -229,7 +229,7 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
     specific_surface_area: float
     fill_fraction: float
     biofilm_thickness: float
-    n_layers: int = 16
+    n_layers: int = 8
     diffusivity: object = 1e-4
     boundary_layer: float = 1e-4
     boundary_diffusivity: object = None

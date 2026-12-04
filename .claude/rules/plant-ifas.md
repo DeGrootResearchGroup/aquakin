@@ -25,7 +25,7 @@ load-bearing and easy to get wrong.
 - **Layer count.** The depth discretization is **second order**, and its error is
   set by the penetration ratio `L_f/delta`, `delta = sqrt(D_eff*K_s/(k*X_f))` —
   not by thickness alone. At `L_f/delta = 4`, four layers put the substrate flux
-  **2.6%** high and sixteen (the default) **0.16%**; halving the layer thickness
+  **2.6%** low and eight (the default) **0.64%**; halving the layer thickness
   quarters the error. `IFASUnit.layer_resolution(state)` reads the achieved
   resolution off a solved state (largest fractional soluble drop across one
   layer); a few per cent is fine, near 1 means the substrate dies inside one
