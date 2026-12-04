@@ -61,12 +61,15 @@ from typing import Any
 import diffrax
 import jax
 import jax.numpy as jnp
+from jax.typing import ArrayLike
 
 from aquakin.integrate._common import (
     build_implicit_solver,
     build_step_controller,
     validate_C0_params,
+    validate_t_eval,
 )
+from aquakin.integrate._config import SolverAttributes
 from aquakin.integrate._solver import check_solve_result, saved_steps
 
 # The label a failed reactor sensitivity solve is reported under.
@@ -112,42 +115,102 @@ def resolve_sens_indices(model, sens_params) -> jnp.ndarray:
     return jnp.asarray(idx, dtype=jnp.int64 if jax.config.x64_enabled else jnp.int32)
 
 
-def prepare_sensitivity(model, C0, params, sens_params, shared_factor):
-    """Shared preamble for the flat-state reactors' ``solve_sensitivity``.
+def prepare_sensitivity(model, C0, params) -> tuple[jnp.ndarray, jnp.ndarray]:
+    """Coerce and validate a flat-state reactor's ``C0`` and ``params``.
 
-    ``BatchReactor`` and ``PlugFlowReactor`` open their forward-sensitivity solve
-    with the same four steps: coerce ``C0`` / ``params`` to arrays and validate
-    their shapes against the model, resolve the ``sens_params`` names/indices to
-    a flat index array, and auto-select the ``shared_factor`` linear-solve
-    strategy when the caller left it ``None`` (the CVODES simultaneous corrector
-    pays off only for more than one sensitivity parameter). (``BiofilmReactor``
-    coerces its *layered* ``(n_comp, n_species)`` state differently and so keeps
-    its own preamble.)
+    ``BatchReactor`` and ``PlugFlowReactor`` open their forward-sensitivity
+    solve with it. (``BiofilmReactor`` coerces its *layered*
+    ``(n_comp, n_species)`` state differently and so keeps its own.)
 
     Parameters
     ----------
     model : CompiledModel
-        The reactor's model, for the shape validation and index resolution.
-    C0, params : jnp.ndarray
-        Initial state and full parameter vector (coerced here).
-    sens_params : list of str or int
-        Namespaced parameter names, or integer indices into ``params``.
-    shared_factor : bool or None
-        The caller's ``shared_factor``; ``None`` auto-selects.
+        The reactor's model, for the shape validation.
+    C0, params : array-like
+        Initial state and full parameter vector.
 
     Returns
     -------
     tuple
-        ``(C0, params, free_idx, shared_factor)`` -- the coerced arrays, the
-        resolved ``(n_sens,)`` index array, and the resolved boolean.
+        ``(C0, params)`` as arrays.
+
+    Raises
+    ------
+    ValueError
+        If either shape does not match the model.
     """
     C0 = jnp.asarray(C0)
     params = jnp.asarray(params)
     validate_C0_params(model, C0, params)
+    return C0, params
+
+
+@dataclass(frozen=True)
+class SensitivityRequest:
+    """The sensitivity a reactor's ``solve_sensitivity`` call asks for, resolved.
+
+    Built by :func:`sensitivity_request` from the call's arguments and passed
+    whole to :meth:`ForwardSensitivityMixin._forward_sensitivity_solve`.
+
+    Attributes
+    ----------
+    free_idx : jnp.ndarray
+        ``(k,)`` flat indices of the sensitivity parameters.
+    shared_factor : bool
+        Whether the simultaneous corrector is used.
+    sens_rtol : float or None
+        Relative tolerance on ``S``; ``None`` uses the state's.
+    sens_atol, param_scale : array-like or None
+        Absolute tolerance on ``S`` and the per-parameter scale; see
+        :func:`sensitivity_atol`.
+    """
+
+    free_idx: jnp.ndarray
+    shared_factor: bool
+    sens_rtol: float | None
+    sens_atol: ArrayLike | None
+    param_scale: ArrayLike | None
+
+
+def sensitivity_request(
+    model, sens_params, *, shared_factor, sens_rtol, sens_atol, param_scale
+) -> SensitivityRequest:
+    """Resolve a ``solve_sensitivity`` call's sensitivity arguments.
+
+    ``sens_params`` names / indices become a flat index array, and a
+    ``shared_factor`` left ``None`` is chosen: the CVODES simultaneous
+    corrector pays off only for more than one sensitivity parameter.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The reactor's model, for the index resolution.
+    sens_params : sequence of str or int
+        Namespaced parameter names, or integer indices into ``params``.
+    shared_factor : bool or None
+        The caller's ``shared_factor``; ``None`` auto-selects.
+    sens_rtol, sens_atol, param_scale
+        The caller's sensitivity tolerances, kept as given.
+
+    Returns
+    -------
+    SensitivityRequest
+
+    Raises
+    ------
+    ValueError, KeyError, IndexError
+        From :func:`resolve_sens_indices`.
+    """
     free_idx = resolve_sens_indices(model, sens_params)
     if shared_factor is None:
         shared_factor = free_idx.shape[0] > 1
-    return C0, params, free_idx, shared_factor
+    return SensitivityRequest(
+        free_idx=free_idx,
+        shared_factor=shared_factor,
+        sens_rtol=sens_rtol,
+        sens_atol=sens_atol,
+        param_scale=param_scale,
+    )
 
 
 def sensitivity_atol(atol_y, theta, *, sens_atol=None, param_scale=None) -> jnp.ndarray:
@@ -422,118 +485,131 @@ def build_jitted_sensitivity_solve(
     return _solve
 
 
-def run_forward_sensitivity(
-    make_f_flat,
-    y0_flat: jnp.ndarray,
-    params: jnp.ndarray,
-    free_idx: jnp.ndarray,
-    cond,
-    *,
-    t0: float,
-    t1: float,
-    t_eval,
-    rtol: float,
-    atol_y: jnp.ndarray,
-    sens_rtol,
-    sens_atol,
-    param_scale,
-    dtmax,
-    max_steps: int,
-    shared_factor: bool,
-    cache: dict,
-    cache_key,
-) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]:
-    """Run a forward-sensitivity solve and return ``(ts, y_traj, S_traj)``.
+class ForwardSensitivityMixin(SolverAttributes):
+    """The forward-sensitivity solve every reactor's ``solve_sensitivity`` runs.
 
-    The single dispatch shared by every reactor's ``solve_sensitivity`` (Batch /
-    PFR / Biofilm): each reactor builds its own flat RHS factory, flattened state,
-    error-control vector, time bounds, cache key and result wrapping; this routes
-    them through the two paths uniformly so the dispatch cannot drift between
-    reactors.
-
-    Two paths, matching the per-call jit caching of ``reactor.solve``:
-
-    - **Non-default sensitivity tolerances** (``sens_atol`` or ``param_scale``
-      given) bypass the compile cache -- they would bloat the key -- and call
-      :func:`augmented_forward_sensitivity` directly.
-    - **The default path** is cached: a jitted solve from
-      :func:`build_jitted_sensitivity_solve` is built once per ``cache_key`` and
-      reused, then called with the (runtime) conditions and optional ``t_eval``.
-
-    Parameters
-    ----------
-    make_f_flat : Callable
-        ``condition_arrays -> (t, y_flat, p) -> dy_flat`` flat RHS factory.
-    y0_flat : jnp.ndarray
-        Flattened initial state.
-    params : jnp.ndarray
-        Parameter vector.
-    free_idx : jnp.ndarray
-        Indices of the sensitivity parameters (from
-        :func:`resolve_sens_indices`).
-    cond : dict
-        The condition-field arrays.
-    t0, t1, t_eval
-        Integration bounds and save times (``t_eval`` ``None`` for solver-chosen).
-    rtol, atol_y, sens_rtol, sens_atol, param_scale, dtmax, max_steps, shared_factor
-        Solver / sensitivity controls, forwarded unchanged.
-    cache : dict
-        The reactor's ``_sens_jit_cache``.
-    cache_key : hashable
-        Per-call-signature key for the cached jitted solve.
-
-    Returns
-    -------
-    (ts, y_traj, S_traj)
-        Raw solver output; the caller reshapes / wraps it into its solution type.
-
-    Raises
-    ------
-    RuntimeError
-        If the solve fails (:func:`~aquakin.integrate._solver.check_solve_result`).
+    ``BatchReactor``, ``PlugFlowReactor`` and ``BiofilmReactor`` each supply
+    their flat right-hand-side factory, state and span, and wrap the raw result
+    in their own solution type; the tolerances, the cache key and the two solve
+    paths are here, so they cannot drift between reactors. A reactor using it
+    sets ``self._sens_jit_cache = {}`` in its constructor.
     """
-    if sens_atol is not None or param_scale is not None:
-        ts, y_traj, S_traj, result = augmented_forward_sensitivity(
-            make_f_flat(cond),
-            y0_flat,
-            params,
-            free_idx,
-            t0=t0,
-            t1=t1,
-            t_eval=t_eval,
-            rtol=rtol,
-            atol_y=atol_y,
-            sens_rtol=sens_rtol,
-            sens_atol=sens_atol,
-            param_scale=param_scale,
-            dtmax=dtmax,
-            max_steps=max_steps,
-            shared_factor=shared_factor,
+
+    atol: float | jnp.ndarray
+    _sens_jit_cache: dict
+
+    def _forward_sensitivity_solve(
+        self,
+        make_f_flat: Callable,
+        y0: jnp.ndarray,
+        params: jnp.ndarray,
+        cond: dict,
+        request: SensitivityRequest,
+        *,
+        span: tuple[float, float],
+        t_eval: ArrayLike | None,
+    ) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]:
+        """Run a forward-sensitivity solve and return ``(ts, y_traj, S_traj)``.
+
+        Two paths, matching the per-call jit caching of ``reactor.solve``:
+
+        - **Non-default sensitivity tolerances** (``sens_atol`` or
+          ``param_scale`` given) bypass the compile cache -- they would bloat
+          the key -- and call :func:`augmented_forward_sensitivity` directly.
+        - **The default path** is cached: a jitted solve from
+          :func:`build_jitted_sensitivity_solve` is built once per key (the
+          span, the ``t_eval`` shape, the indices, ``shared_factor`` and
+          ``sens_rtol``) in ``self._sens_jit_cache`` and reused, called with
+          the (runtime) conditions and ``t_eval``.
+
+        Parameters
+        ----------
+        make_f_flat : Callable
+            ``condition_arrays -> (t, y_flat, p) -> dy_flat`` flat RHS factory.
+        y0 : jnp.ndarray
+            Initial state in the reactor's own shape; flattened here, and
+            ``self.atol`` broadcast to it.
+        params : jnp.ndarray
+            Full parameter vector.
+        cond : dict
+            The condition-field arrays.
+        request : SensitivityRequest
+            The resolved sensitivity arguments.
+        span : tuple of float
+            ``(t0, t1)``, already checked increasing.
+        t_eval : array-like or None
+            Save times; ``None`` for the end point only.
+
+        Returns
+        -------
+        (ts, y_traj, S_traj)
+            Raw solver output; the caller reshapes / wraps it into its
+            solution type.
+
+        Raises
+        ------
+        ValueError
+            If ``t_eval`` is not 1-D, ascending and inside ``span``.
+        RuntimeError
+            If the solve fails (:func:`~aquakin.integrate._solver.check_solve_result`).
+        """
+        t0, t1 = span
+        t_eval_arr = None if t_eval is None else jnp.asarray(t_eval)
+        if t_eval_arr is not None:
+            validate_t_eval(t_eval_arr, t0, t1)
+        atol_y = jnp.broadcast_to(jnp.asarray(self.atol, dtype=float), y0.shape).reshape(-1)
+        y0_flat = y0.reshape(-1)
+        free_idx = request.free_idx
+        if request.sens_atol is not None or request.param_scale is not None:
+            ts, y_traj, S_traj, result = augmented_forward_sensitivity(
+                make_f_flat(cond),
+                y0_flat,
+                params,
+                free_idx,
+                t0=t0,
+                t1=t1,
+                t_eval=t_eval_arr,
+                rtol=self.rtol,
+                atol_y=atol_y,
+                sens_rtol=request.sens_rtol,
+                sens_atol=request.sens_atol,
+                param_scale=request.param_scale,
+                dtmax=self.dtmax,
+                max_steps=self.max_steps,
+                shared_factor=request.shared_factor,
+            )
+            return check_solve_result(
+                result, (ts, y_traj, S_traj), max_steps=self.max_steps, what=_SENS_WHAT
+            )
+        cache_key = (
+            t0,
+            t1,
+            None if t_eval_arr is None else tuple(t_eval_arr.shape),
+            tuple(int(i) for i in free_idx),
+            bool(request.shared_factor),
+            None if request.sens_rtol is None else float(request.sens_rtol),
         )
-        return check_solve_result(
-            result, (ts, y_traj, S_traj), max_steps=max_steps, what=_SENS_WHAT
-        )
-    jitted = cache.get(cache_key)
-    if jitted is None:
-        jitted = build_jitted_sensitivity_solve(
-            make_f_flat,
-            free_idx,
-            t0=t0,
-            t1=t1,
-            has_t_eval=t_eval is not None,
-            rtol=rtol,
-            atol_y=atol_y,
-            sens_rtol=sens_rtol,
-            dtmax=dtmax,
-            max_steps=max_steps,
-            shared_factor=shared_factor,
-        )
-        cache[cache_key] = jitted
-    if t_eval is None:
-        *outputs, result = jitted(y0_flat, params, cond)
-    else:
-        *outputs, result = jitted(y0_flat, params, cond, t_eval)
-    return check_solve_result(result, tuple(outputs), max_steps=max_steps, what=_SENS_WHAT)
+        jitted = self._sens_jit_cache.get(cache_key)
+        if jitted is None:
+            jitted = build_jitted_sensitivity_solve(
+                make_f_flat,
+                free_idx,
+                t0=t0,
+                t1=t1,
+                has_t_eval=t_eval_arr is not None,
+                rtol=self.rtol,
+                atol_y=atol_y,
+                sens_rtol=request.sens_rtol,
+                dtmax=self.dtmax,
+                max_steps=self.max_steps,
+                shared_factor=request.shared_factor,
+            )
+            self._sens_jit_cache[cache_key] = jitted
+        if t_eval_arr is None:
+            *outputs, result = jitted(y0_flat, params, cond)
+        else:
+            *outputs, result = jitted(y0_flat, params, cond, t_eval_arr)
+        return check_solve_result(result, tuple(outputs), max_steps=self.max_steps, what=_SENS_WHAT)
 
 
 @dataclass

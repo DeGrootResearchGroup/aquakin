@@ -120,7 +120,8 @@ aquakin/
 │   │   ├── forward_sensitivity.py   # solve_sensitivity / forward_sensitivity:
 │   │   │                            #   augmented [y; S] variational solve giving
 │   │   │                            #   cap-free exact stiff sensitivities
-│   │   │                            #   (prepare_sensitivity: the reactors' shared preamble)
+│   │   │                            #   (ForwardSensitivityMixin: the solve every
+│   │   │                            #   reactor's solve_sensitivity runs)
 │   │   ├── _simultaneous_corrector.py # CVODES simultaneous-corrector lineax
 │   │   │                            #   solver (shared_factor=True, Option A):
 │   │   │                            #   factorise the shared diagonal block once
