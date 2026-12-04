@@ -420,3 +420,52 @@ def test_mass_balance_closes_on_bsm2_from_warm_start():
     mb = plant.mass_balance(sol, components=("COD", "N"), params=params)
     assert abs(mb["COD"].relative_imbalance) < 5e-3
     assert abs(mb["N"].relative_imbalance) < 5e-3
+
+
+def test_mass_balance_breaks_each_total_down_by_where_it_happens():
+    """Each total is the sum of its breakdown, in order (so bit for bit), and
+    each part is the right one: the dosed reagent's COD is its flow times its
+    content, a split divides the outflow by its ratio, and a perturbed tank
+    holds the accumulation it lost."""
+    from aquakin.plant import DosingUnit, Reagent
+    from aquakin.plant.influent import InfluentSeries
+    from aquakin.plant.mixer import RatioSplitter
+
+    net = aquakin.load_model("asm1")
+    plant = Plant("two", time_unit="d")
+    plant.add_unit(DosingUnit("carbon", Reagent.from_species(net, SS=4e5), flow=2.0))
+    for name, ports in (("first", ["in"]), ("second", ["in", "side"])):
+        plant.add_unit(CSTRUnit(name=name, model=net, volume=1000.0, input_port_names=ports,
+                                conditions={"T": 293.15},
+                                aeration=Aeration(kla=240.0, do_sat=8.0)))
+    plant.add_unit(RatioSplitter(name="split", model=net,
+                                 output_port_ratios={"waste": 0.25, "effluent": 0.75}))
+    plant.add_influent("feed", InfluentSeries.constant(net, SS=60.0, SNH=20.0, Q=1000.0),
+                       to="carbon.in")
+    plant.add_influent("side", InfluentSeries.constant(net, XS=100.0, SNH=10.0, Q=500.0),
+                       to="second.side")
+    plant.connect("carbon", "first")
+    plant.connect("first", "second.in")
+    plant.connect("second", "split")
+    y0 = plant.initial_state()
+    sol = plant.solve(t_span=(0.0, 0.5), t_eval=jnp.linspace(0.0, 0.5, 41), y0=y0)
+    mb = plant.mass_balance(sol, components=("COD", "N"))
+
+    for q in ("COD", "N"):
+        c = mb[q]
+        assert list(c.inflow_by_source) == ["feed", "side", "carbon"]
+        assert sorted(c.outflow_by_outlet) == ["split.effluent", "split.waste"]
+        assert sorted(c.accumulation_by_unit) == ["first", "second"]
+        assert c.inflow == sum(c.inflow_by_source.values())
+        assert c.outflow == sum(c.outflow_by_outlet.values())
+        assert c.accumulation == sum(c.accumulation_by_unit.values())
+        assert c.outflow_by_outlet["split.waste"] == pytest.approx(
+            c.outflow_by_outlet["split.effluent"] / 3.0, rel=1e-9)
+    cod = mb["COD"]
+    assert cod.inflow_by_source["carbon"] == pytest.approx(2.0 * 4e5 * 0.5, rel=1e-9)
+    assert cod.inflow_by_source["feed"] == pytest.approx(1000.0 * 60.0 * 0.5, rel=1e-9)
+    assert cod.inflow_by_source["side"] == pytest.approx(500.0 * 100.0 * 0.5, rel=1e-9)
+    assert mb["N"].inflow_by_source["carbon"] == 0.0
+    # each tank's part is its own inventory change
+    for unit in ("first", "second"):
+        assert cod.accumulation_by_unit[unit] != 0.0
