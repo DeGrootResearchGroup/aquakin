@@ -57,6 +57,7 @@ from aquakin.plant.separators import IdealThickener
 from aquakin.plant.settling import InterfaceSettling, LayeredSettling
 from aquakin.plant.storage import StorageTank
 from aquakin.plant.takacs import TakacsClarifier
+from aquakin.plant.units import Unit
 
 __all__ = [
     "CATEGORIES",
@@ -530,7 +531,7 @@ def _generic_help(name: str, kind: str) -> str:
     return ""
 
 
-def _settings_of(cls, skip: tuple[str, ...] = ("name",)) -> tuple[Setting, ...]:
+def _settings_of(cls: type, skip: tuple[str, ...] = ("name",)) -> tuple[Setting, ...]:
     """The settings of a unit class, read from its signature and docstring;
     the arguments its ``Other Parameters`` lists, and its port names, are
     ``advanced``."""
@@ -1707,6 +1708,7 @@ def check_unit(
         unit = build_unit(kind, name, settings, models=models, base_dir=base_dir)
         if kind == "influent":
             return {"ok": True, "inputs": [], "outputs": ["out"]}
+        assert isinstance(unit, Unit), "every kind but an influent builds a unit"
         return {"ok": True, "inputs": list(unit.input_ports), "outputs": list(unit.output_ports)}
     except Exception as exc:  # the constructor's own message is the answer
         return {"ok": False, **error_reply(exc)}

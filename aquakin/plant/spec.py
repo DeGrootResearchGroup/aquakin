@@ -210,16 +210,18 @@ _Yaml12Loader.add_implicit_resolver(
 )
 
 
-def _yaml12_int(loader, node):
+def _yaml12_bool(loader: yaml.SafeLoader, node: yaml.ScalarNode) -> bool:
+    return loader.construct_scalar(node).lower() == "true"
+
+
+def _yaml12_int(loader: yaml.SafeLoader, node: yaml.ScalarNode) -> int:
     text = loader.construct_scalar(node)
     if text.startswith(("0o", "0x")):
         return int(text, 0)
     return int(text, 10)  # a leading zero is still decimal, as in YAML 1.2
 
 
-_Yaml12Loader.add_constructor(
-    "tag:yaml.org,2002:bool", lambda loader, node: loader.construct_scalar(node).lower() == "true"
-)
+_Yaml12Loader.add_constructor("tag:yaml.org,2002:bool", _yaml12_bool)
 _Yaml12Loader.add_constructor("tag:yaml.org,2002:int", _yaml12_int)
 
 

@@ -45,11 +45,7 @@ PACKAGE = "aquakin"
 
 # Pre-existing debt: file -> pyright errors. Lower an entry when you fix some;
 # delete it at 0. Never raise one: fix the error instead.
-RECORDED: dict[str, int] = {
-    "aquakin/plant/catalog.py": 5,
-    "aquakin/plant/ifas.py": 2,
-    "aquakin/plant/spec.py": 2,
-}
+RECORDED: dict[str, int] = {}
 
 
 def error_counts(report: dict, root: Path = ROOT) -> dict[str, int]:
