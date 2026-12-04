@@ -275,8 +275,9 @@ aquakin/
 │   │   │                            #   core/units.py, which only formats units
 │   │   ├── rtd.py                   # RTD analysis (E-curve, Morrill index) and the
 │   │   │                            #   moment fits fit_dispersion / fit_tanks_in_series
-│   │   └── result_files.py          # result files keyed by name (YAML / CSV),
-│   │                                #   read back bit for bit (studies, saved fits)
+│   │   ├── result_files.py          # result files keyed by name (YAML / CSV),
+│   │   │                            #   read back bit for bit (studies, saved fits)
+│   │   └── yaml_text.py             # dump_yaml: the YAML of every file a person reads
 │   │
 │   └── study/                       # studies: analyses saved in a project
 │       ├── common.py                # file names, kinds, states, StudyError, time grids
