@@ -946,7 +946,8 @@ _SPLITTER_IN = (PortRule("input", "fixed", names=("in",)),)
 def _sbr_kind() -> UnitKind:
     """The SBR: its ``feed`` mode is required (the class refuses it unset, listing
     the modes), the fill pump's flow applies with a storage or batch feed, and
-    the holding volume's settings and overflow port with a storage feed."""
+    the holding volume's settings and overflow port with a storage feed, and the
+    waste port with a ``waste_flow``."""
     pumped = {"when": {"setting": "feed", "values": ["storage", "batch"]}}
     storage = {"when": {"setting": "feed", "values": ["storage"]}}
     return _kind(
@@ -962,6 +963,8 @@ def _sbr_kind() -> UnitKind:
             "storage_initial_fraction": storage,
             "storage_initial_concentrations": storage,
             "overflow_port": storage,
+            # The unit requires waste_flow exactly when a phase wastes.
+            "waste_port": {"when": {"setting": "waste_flow"}},
         },
     )
 

@@ -642,6 +642,20 @@ def test_a_storage_fed_sbrs_port_rules_give_the_built_units_ports():
     assert (built.storage_volume, built.storage_initial_fraction) == (50.0, 0.5)
 
 
+
+def test_a_wasting_sbrs_port_rules_give_the_built_units_waste_port():
+    """The waste port follows ``waste_flow``, which the unit requires exactly
+    when a phase wastes, so the rules and the built unit agree; a waste phase
+    without the flow is refused by the check."""
+    phases = [*BUILDABLE["sbr"]["phases"], {"name": "waste", "duration": 0.05, "waste": True}]
+    settings = {**BUILDABLE["sbr"], "phases": phases, "waste_flow": 2.0, "waste_port": "was"}
+    out = check_unit("sbr", "s", settings)
+    assert out["ok"], out
+    assert (out["inputs"], out["outputs"]) == (["feed"], ["effluent", "was"])
+    assert unit_kind("sbr").ports_for(settings) == (out["inputs"], out["outputs"])
+    refused = check_unit("sbr", "s", {**settings, "waste_flow": None})
+    assert not refused["ok"] and "waste_flow must be a positive number" in refused["error"]
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [
@@ -680,13 +694,13 @@ def test_an_sbrs_phases_and_settling_describe_their_fields():
         True,
     )
     fields = {f["name"]: f for f in phases.fields}
-    assert list(fields) == ["name", "duration", "feed", "decant", "kla", "settle", "mixed"]
+    assert list(fields) == ["name", "duration", "feed", "decant", "waste", "kla", "settle", "mixed"]
     assert fields["duration"]["type"] == "number" and fields["duration"]["required"]
     assert fields["mixed"]["type"] == "boolean" and fields["mixed"]["optional"]
     assert fields["kla"]["default"] == 0.0 and "(1/d)" in fields["kla"]["help"]
     kinds = {k: [f["name"] for f in v] for k, v in settling.fields.items()}
     assert kinds == {
-        "interface": ["v_settle", "area", "remix_rate"],
+        "interface": ["v_settle", "area", "remix_rate", "max_thickening"],
         "layered": ["n_layers", "v_settle", "area", "remix_rate"],
     }
     layers = settling.fields["layered"][0]
@@ -715,6 +729,7 @@ def test_an_sbr_built_from_plain_settings_has_those_phases_and_settling():
         "duration": 0.1,
         "feed": False,
         "decant": True,
+        "waste": False,
         "kla": 0.0,
         "settle": False,
         "mixed": None,
@@ -724,6 +739,7 @@ def test_an_sbr_built_from_plain_settings_has_those_phases_and_settling():
         "v_settle": 1.0,
         "area": 10.0,
         "remix_rate": 1000.0,
+        "max_thickening": 3.0,
     }
 
 
