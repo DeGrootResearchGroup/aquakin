@@ -422,6 +422,7 @@ class Editor:
         s.focus_help = ""
         s.focus_label = ""
         s.spec_path = str(path) if path else ""
+        s.in_window = False  # the page sets it when the application window shows it
         s.can_undo = False
         s.sel_dirty = False
         s.sel_errors = {}

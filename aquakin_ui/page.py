@@ -129,6 +129,28 @@ def _build(self: Editor) -> None:
             )
 
 
+#: Sets ``in_window`` once pywebview has given the page its ``window.Dialogs``
+#: (it may do so before or after the page mounts); never in a browser tab.
+WATCH_WINDOW = (
+    "if (window.pywebview) { in_window = true; } "
+    "else { window.addEventListener('pywebviewready', () => { in_window = true; }); }"
+)
+
+
+def _through_dialog(self: Editor, purpose: str, handler, when: str) -> str:
+    """A toolbar button's click: when ``when`` holds, ask the window's
+    ``purpose`` dialog for a path and call ``handler`` with it (nothing when the
+    user cancels); otherwise call ``handler`` with the typed path, as before.
+    Either way the unit form's unapplied edits go along."""
+    name = self.server.trigger_name(handler)
+    pending = "sel_dirty ? sel_rows : null"
+    return (
+        f"if ({when}) {{ window.pywebview.api.choose_file('{purpose}', spec_path || '')"
+        f".then((path) => {{ if (path) trigger('{name}', [{pending}, path]); }}); }} "
+        f"else {{ trigger('{name}', [{pending}]); }}"
+    )
+
+
 def _toolbar(self: Editor, layout) -> None:
     with layout.toolbar:
         v3.VSpacer()
@@ -151,20 +173,32 @@ def _toolbar(self: Editor, layout) -> None:
             title="Undo the last edit of the flowsheet",
             classes="mr-1",
         )
+        # In the application window, Open and Save ask the computer's own file
+        # dialogs (window.Dialogs) for the path; in a browser tab it is typed.
+        client.ClientTriggers(mounted=WATCH_WINDOW)
         v3.VBtn(
             "Open",
-            click=(self.request_open, "[sel_dirty ? sel_rows : null]"),
+            click=_through_dialog(self, "open", self.request_open, "in_window"),
             disabled=("busy",),
             variant="tonal",
             classes="mr-1 text-none",
         )
         v3.VBtn(
             "Save",
-            click=(self.save_button, "[sel_dirty ? sel_rows : null]"),
+            click=_through_dialog(self, "save", self.save_button, "in_window && !spec_path"),
             loading=("busy",),
             disabled=("busy",),
             variant="tonal",
-            classes="mr-2 text-none",
+            classes="mr-1 text-none",
+        )
+        v3.VBtn(
+            icon="mdi-content-save-edit-outline",
+            v_if="in_window",
+            click=_through_dialog(self, "save", self.save_button, "true"),
+            disabled=("busy",),
+            variant="text",
+            title="Save as: choose where to keep the flowsheet",
+            classes="mr-2",
         )
         v3.VBtn(
             "Simulate",

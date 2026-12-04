@@ -91,17 +91,22 @@ def _apply_pending(self: Editor, pending: list[dict] | None) -> bool:
     return self.apply_properties(pending)
 
 
-def save_button(self: Editor, pending: list[dict] | None = None) -> None:
-    """Save, with the unit form's unapplied edits applied first."""
+def save_button(self: Editor, pending: list[dict] | None = None, path: str | None = None) -> None:
+    """Save, with the unit form's unapplied edits applied first: to ``path``
+    when the window's Save dialog chose one, else to the path in the toolbar.
+
+    A file the dialog chose is replaced even if it exists: the user agreed to
+    that in the dialog (``window.Dialogs.choose_file``)."""
     if self._apply_pending(pending):
-        self.save()
+        self.save(path=path, replace=path is not None)
 
 
-def request_open(self: Editor, pending: list[dict] | None = None) -> None:
-    """Open the path in the toolbar, asking first when there are unsaved edits."""
+def request_open(self: Editor, pending: list[dict] | None = None, path: str | None = None) -> None:
+    """Open ``path`` (chosen in the window's Open dialog) or else the path in the
+    toolbar, asking first when there are unsaved edits."""
     if not self._apply_pending(pending):
         return
-    target = str(self.state.spec_path or "").strip()
+    target = str(path or self.state.spec_path or "").strip()
     if not target:
         self.say("type the path of a flowsheet file to open")
         return
@@ -140,13 +145,15 @@ def answer_unsaved(self: Editor, choice: str) -> None:
         then()
 
 
-def save(self: Editor, then=None, path=None) -> None:
+def save(self: Editor, then=None, path=None, replace: bool = False) -> None:
     """Save through aquakin's own spec writer: settings checked and filled in,
     the aquakin version and file hashes recorded, outside model and influent
     files copied into the project, and the file replaced atomically; then
     ``then()``, when given and the save went through.
 
-    ``path`` defaults to the path in the toolbar (so Save can save as)."""
+    ``path`` defaults to the path in the toolbar (so Save can save as).
+    ``replace`` writes over an existing file :func:`_save_refusal` would
+    refuse, for a path the user agreed to replace in the window's Save dialog."""
     if path is None:
         typed = str(self.state.spec_path or "").strip()
         if not typed:
@@ -157,7 +164,7 @@ def save(self: Editor, then=None, path=None) -> None:
             return
         path = typed
     path = Path(path).resolve()
-    refusal = self._save_refusal(path)
+    refusal = None if replace else self._save_refusal(path)
     if refusal:
         self.say(refusal)
         return

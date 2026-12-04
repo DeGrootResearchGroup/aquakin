@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from .conftest import checks_done
+from .conftest import checks_done, messages, record_messages
 
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
@@ -43,25 +43,6 @@ def _handle(page, uid, port):
     return _unit(page, uid).locator(f'.vue-flow__handle[data-handleid="{port}"]')
 
 
-def _record_messages(page):
-    """Keep every message the snackbar shows (it closes after a few seconds)."""
-    page.evaluate(
-        """() => {
-          window.akMessages = [];
-          new MutationObserver(() => {
-            for (const el of document.querySelectorAll('.v-snackbar__content')) {
-              const text = el.innerText.trim();
-              if (text && window.akMessages.at(-1) !== text) window.akMessages.push(text);
-            }
-          }).observe(document.body, {childList: true, subtree: true, characterData: true});
-        }"""
-    )
-
-
-def _messages(page):
-    return page.evaluate("() => window.akMessages")
-
-
 def _draw_wire(page, source, target):
     """Drag from one handle to another, as a user draws a wire."""
     a, b = source.bounding_box(), target.bounding_box()
@@ -75,14 +56,14 @@ def test_a_wire_into_a_fed_input_is_refused_while_drawn(page):
     """The handles judge a wire being drawn: one into an input that is already
     fed never reaches Python (which would refuse it with a message), while a
     valid one, drawn after it, does."""
-    _record_messages(page)
+    record_messages(page)
     _unit(page, "influent").click()
     page.keyboard.press("Delete")  # frees inlet_mix.fresh
     _counts(page, 9, 10)
     _draw_wire(page, _handle(page, "clarifier", "overflow"), _handle(page, "tank2", "inlet"))
     _draw_wire(page, _handle(page, "clarifier", "overflow"), _handle(page, "inlet_mix", "fresh"))
     _counts(page, 9, 11)  # Python has handled both, in order
-    assert _messages(page) == ["removed influent: Undo brings it back"]
+    assert messages(page) == ["removed influent: Undo brings it back"]
 
 
 def test_pythons_updates_are_applied_as_a_diff(page):
@@ -101,12 +82,12 @@ def test_pythons_updates_are_applied_as_a_diff(page):
 
 def test_a_unit_and_its_wires_are_one_removal(page):
     """Delete removes the unit and its two wires; one Undo brings all back."""
-    _record_messages(page)
+    record_messages(page)
     _unit(page, "tank3").click()
     page.keyboard.press("Delete")
     _counts(page, 9, 9)
     expect(page.locator(EDGE)).to_have_count(9)
-    assert _messages(page) == ["removed tank3: Undo brings it back"]
+    assert messages(page) == ["removed tank3: Undo brings it back"]
     _undo(page).click()
     _counts(page, 10, 11)
     expect(page.locator(EDGE)).to_have_count(11)
@@ -273,12 +254,12 @@ def test_a_wire_python_holds_is_drawn_though_drawing_it_would_be_refused(page, t
     assert fed in text
     two = spec.with_name("two_wires.yaml")
     two.write_text(text.replace(fed, fed + "- clarifier.overflow -> tank2.inlet\n"))
-    _record_messages(page)
+    record_messages(page)
     page.get_by_placeholder("path/to/flowsheet.yaml").fill(str(two))
     page.get_by_role("button", name="Open", exact=True).click()
     _counts(page, 10, 12)
     expect(page.locator(EDGE)).to_have_count(12)
-    assert _messages(page) == [f"opened {two}"]
+    assert messages(page) == [f"opened {two}"]
 
 
 def _zoom(page):

@@ -465,6 +465,30 @@ def test_save_refuses_a_file_changed_on_disk(tmp_path):
         ed.worker.stop()
 
 
+def test_a_file_the_save_dialog_chose_is_replaced(tmp_path):
+    """The window's Save dialog asked whether to replace an existing file, so
+    the path it hands Save is written over, where the same path typed in the
+    toolbar is refused; a file changed on disk is replaced too, as confirmed."""
+    project = _study_project(tmp_path)
+    server = get_server(name="aquakin-ui-replace-test", client_type="vue3")
+    ed = Editor(server, worker=InProcessWorker(), path=project / "flowsheet.yaml")
+    try:
+        other = project / "other.yaml"
+        other.write_text("# someone's notes\n")
+        ed.state.spec_path = str(other)
+        ed.save_button()
+        assert "already exists" in ed.state.message
+        assert other.read_text() == "# someone's notes\n"
+        ed.save_button(None, str(other))
+        assert ed.state.message == f"saved {other}"
+        assert "units:" in other.read_text() and ed.state.spec_path == str(other)
+        other.write_text(other.read_text() + "\n# edited elsewhere\n")
+        ed.save_button(None, str(other))
+        assert not other.read_text().endswith("# edited elsewhere\n")
+    finally:
+        ed.worker.stop()
+
+
 def test_a_study_is_set_up_and_edited_in_the_dialog(tmp_path):
     project = _study_project(tmp_path)
     server = get_server(name="aquakin-ui-study-dialog-test", client_type="vue3")
