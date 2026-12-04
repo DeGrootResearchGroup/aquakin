@@ -70,6 +70,7 @@ from aquakin.plant._flow_split import (
     validate_controlled_split,
 )
 from aquakin.plant.coupling import CouplingAware
+from aquakin.plant.flow_setpoint import NamedConstantsUnit
 from aquakin.plant.sized import SizedUnit
 from aquakin.plant.streams import Stream
 from aquakin.utils.units import conversion_factor
@@ -133,7 +134,7 @@ class SettlingCoefficients:
 
 
 @dataclass
-class TakacsClarifier(SizedUnit, CouplingAware):
+class TakacsClarifier(SizedUnit, NamedConstantsUnit, CouplingAware):
     """A 10-layer 1-D secondary clarifier.
 
     Parameters
@@ -261,6 +262,9 @@ class TakacsClarifier(SizedUnit, CouplingAware):
         Make ``area`` and ``height`` the plant parameters ``"<unit>.area"`` and
         ``"<unit>.height"``, for a design study that sizes the settler (default
         ``False``: fixed sizes). The layer count and the feed layer stay fixed.
+    constants : dict[str, float]
+        Named numbers the settings written as expressions read (``"Q0 + A*sin(2*pi*t)"`` with ``{"Q0": 385.0, "A": 75.0}``).
+        Each is the plant parameter ``"<unit>.<name>"`` (default: none).
     """
 
     name: str
@@ -289,7 +293,8 @@ class TakacsClarifier(SizedUnit, CouplingAware):
     input_port: str = "inlet"
     overflow_port: str = "overflow"
     underflow_port: str = "underflow"
-    size_parameters: bool = False
+    size_parameters: bool = field(default=False, metadata={"written_when_set": True})
+    constants: dict[str, float] = field(default_factory=dict, metadata={"written_when_set": True})
 
     size_settings = ("area", "height")
 

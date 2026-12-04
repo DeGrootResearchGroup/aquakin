@@ -71,7 +71,7 @@ class ADM1DigesterUnit(KineticUnit, CouplingAware):
     conditions: dict[str, float] = field(default_factory=dict)
     gas_species: tuple[str, ...] = ADM1_GAS_SPECIES
     output_port: str = "effluent"
-    size_parameters: bool = False
+    size_parameters: bool = field(default=False, metadata={"written_when_set": True})
 
     # The digester is heated and held at a fixed operating temperature, so a
     # HeatBalanceTemperature model does NOT give it a dynamic temperature state

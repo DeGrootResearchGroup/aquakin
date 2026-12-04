@@ -26,8 +26,13 @@ A setpoint may instead be written as an expression of the plant clock
 call. It takes no slot in the parameter vector, and its value is clipped into
 the setpoint's range (a flow to ``>= 0``, a fraction to ``[0, 1]``) as it is
 evaluated, since no check made when the unit is built can bound an arbitrary
-expression over a whole run. :func:`build_setpoints` builds a unit's setpoints
-of either kind and numbers the parameter slots, so every unit does it one way.
+expression over a whole run. The numbers of an expression are made parameters
+by naming them: a unit's ``constants`` (``"Q0 + A*sin(2*pi*t)"`` with
+``constants={"Q0": 385.0, "A": 75.0}``) are the plant parameters
+``"<unit>.<name>"``, each a :class:`FlowSetpoint` that the expressions reading it
+resolve at every evaluation. :func:`build_setpoints` builds a unit's setpoints
+of either kind and its constants and numbers the parameter slots, so every unit
+does it one way.
 """
 
 from __future__ import annotations
@@ -39,7 +44,11 @@ from typing import ClassVar
 
 import jax.numpy as jnp
 
-from aquakin.core.time_expr import compile_time_expression, is_time_expression
+from aquakin.core.time_expr import (
+    compile_time_expression,
+    is_time_expression,
+    time_expression_reads,
+)
 from aquakin.plant.streams import Stream, make_scalars
 
 #: The range a flow setpoint is clipped into when it is an expression.
@@ -110,6 +119,9 @@ class ExpressionSetpoint:
     what : str
         What the setpoint is, for error messages (``"IdealClarifier 'c':
         'underflow_Q'"``).
+    constants : tuple of (str, FlowSetpoint)
+        The unit's named constants the expression reads, each resolved from
+        the unit's parameter block at every evaluation.
 
     Raises
     ------
@@ -120,13 +132,23 @@ class ExpressionSetpoint:
     expression: str
     value_range: tuple[float, float] = FLOW_RANGE
     what: str = "setpoint"
+    constants: tuple[tuple[str, FlowSetpoint], ...] = ()
     _fn: Callable = field(init=False, repr=False, compare=False)
+    _reads_time: bool = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
-        fn = compile_time_expression(self.expression, what=self.what)
+        defaults = {n: sp.default for n, sp in self.constants}
+        fn = compile_time_expression(self.expression, what=self.what, constants=defaults)
         object.__setattr__(self, "_fn", fn)
+        reads = time_expression_reads(self.expression, defaults, what=self.what)
+        object.__setattr__(self, "_reads_time", "t" in reads)
         if not math.isfinite(float(fn(jnp.asarray(0.0)))):
             raise ValueError(f"{self.what}: {self.expression!r} is not finite at t = 0")
+
+    @property
+    def reads_time(self) -> bool:
+        """Whether the expression reads ``t``; one that does not is constant in time."""
+        return self._reads_time
 
     def resolve(self, flow_params: jnp.ndarray, t) -> jnp.ndarray:
         """The setpoint at time ``t``, clipped into its range.
@@ -134,10 +156,12 @@ class ExpressionSetpoint:
         Parameters
         ----------
         flow_params : jnp.ndarray
-            The unit's flow-parameter slice; not read (an expression has no
-            parameter slot), taken so every setpoint resolves through one call.
+            The unit's flow-parameter slice, which the named constants the
+            expression reads are resolved from (an expression has no slot of
+            its own).
         t : jnp.ndarray or None
-            The time on the plant's clock.
+            The time on the plant's clock; ``None`` is accepted only by an
+            expression that does not read it.
 
         Returns
         -------
@@ -147,15 +171,19 @@ class ExpressionSetpoint:
         Raises
         ------
         ValueError
-            If ``t`` is ``None`` (a unit used outside a plant, with no clock).
+            If ``t`` is ``None`` (a unit used outside a plant, with no clock)
+            and the expression reads it.
         """
         if t is None:
-            raise ValueError(
-                f"{self.what} is an expression of time, so it needs the time "
-                "(pass a FlowContext with t to flow_outputs)"
-            )
+            if self._reads_time:
+                raise ValueError(
+                    f"{self.what} is an expression of time, so it needs the time "
+                    "(pass a FlowContext with t to flow_outputs)"
+                )
+            t = jnp.asarray(0.0)
+        values = {n: sp.resolve(flow_params) for n, sp in self.constants}
         lower, upper = self.value_range
-        return jnp.clip(jnp.asarray(self._fn(t), dtype=float), lower, upper)
+        return jnp.clip(jnp.asarray(self._fn(t, values), dtype=float), lower, upper)
 
     def initial(self) -> float:
         """The setpoint's value at ``t = 0``, clipped into its range."""
@@ -172,13 +200,15 @@ def build_setpoints(
     owner: str,
     value_range: tuple[float, float] = FLOW_RANGE,
     ranges: Mapping[str, tuple[float, float]] | None = None,
+    constants: Mapping[str, float] | None = None,
 ) -> dict[str, Setpoint]:
-    """A unit's setpoints from their values, in order.
+    """A unit's setpoints from their values, in order, then its named constants.
 
     A number becomes a :class:`FlowSetpoint` (a slot in the unit's
     flow-parameter block, numbered in order over the numbers alone); an
     expression of time becomes an :class:`ExpressionSetpoint`, which has no
-    slot.
+    slot. Each named constant is a :class:`FlowSetpoint` too, slotted after the
+    settings, and an expression reads the ones it names.
 
     Parameters
     ----------
@@ -192,31 +222,57 @@ def build_setpoints(
     ranges : mapping of str to tuple of float, optional
         Per-setpoint ranges that replace ``value_range`` for the names they
         list.
+    constants : mapping of str to float, optional
+        The named numbers the expressions read.
 
     Returns
     -------
     dict of str to Setpoint
-        In the order of ``values``.
+        In the order of ``values``, then the constants.
 
     Raises
     ------
     ValueError
-        If an expression cannot be read, or is not finite at ``t = 0``.
+        If an expression cannot be read, or is not finite at ``t = 0``; if a
+        constant takes the name of a setting, or no expression reads it.
     """
     ranges = {} if ranges is None else ranges
+    constants = {} if constants is None else constants
+    for name in constants:
+        if name in values:
+            raise ValueError(
+                f"{owner}: the constant '{name}' has the name of one of its settings, "
+                "and both would be the parameter of that name; rename the constant"
+            )
+    n_numbers = sum(not is_time_expression(v) for v in values.values())
+    named = {
+        str(name): FlowSetpoint(float(v), n_numbers + i)
+        for i, (name, v) in enumerate(constants.items())
+    }
     out: dict[str, Setpoint] = {}
+    read: set[str] = set()
     pos = 0
     for name, value in values.items():
         if is_time_expression(value):
+            what = f"{owner}: '{name}'"
+            reads = time_expression_reads(value, named, what=what)
+            read.update(reads)
             out[name] = ExpressionSetpoint(
                 str(value),
                 value_range=ranges.get(name, value_range),
-                what=f"{owner}: '{name}'",
+                what=what,
+                constants=tuple((c, named[c]) for c in reads if c in named),
             )
         else:
             out[name] = FlowSetpoint(float(value), pos)
             pos += 1
-    return out
+    for name in named:
+        if name not in read:
+            raise ValueError(
+                f"{owner}: no setting written as an expression reads the constant "
+                f"'{name}'; use it in one, or remove it"
+            )
+    return {**out, **named}
 
 
 class FlowParameterized:
@@ -229,7 +285,8 @@ class FlowParameterized:
     seeded with that number (:meth:`flow_param_defaults` sizes the unit's
     parameter block); one holding an expression of time
     (:mod:`aquakin.core.time_expr`) is evaluated on the plant clock and is not a
-    parameter; one left ``None`` (a mode the unit is not in) is neither. A unit
+    parameter, but the named constants it reads (:meth:`_expression_constants`)
+    are; one left ``None`` (a mode the unit is not in) is neither. A unit
     whose parameters depend on its mode, or are not fields of their own (a
     splitter's per-port flows, the open-loop kLa of an ``Aeration``), overrides
     :meth:`_setpoint_values` instead, extending the base's values.
@@ -259,24 +316,39 @@ class FlowParameterized:
                 values[name] = value
         return values
 
-    def _flow_setpoints(self) -> dict[str, Setpoint]:
-        """Ordered ``name -> setpoint`` built from :meth:`_setpoint_values`.
+    def _expression_constants(self) -> dict[str, float]:
+        """The named numbers the unit's expressions of time read: none here.
+
+        Overridden by :class:`NamedConstantsUnit`; each is the parameter
+        ``"<unit>.<name>"``, after the settings in slot order.
+        """
+        return {}
+
+    def _built_setpoints(self) -> dict[str, Setpoint]:
+        """Ordered ``name -> setpoint`` of the settings, then the named constants.
 
         Built once and rebuilt only when a value changes, so a setting assigned
         after construction is still the one the plant reads.
         """
         values = self._setpoint_values()
-        key = tuple(values.items())
+        constants = self._expression_constants()
+        key = (tuple(values.items()), tuple(constants.items()))
         cached = self.__dict__.get("_setpoint_cache")
         if cached is None or cached[0] != key:
             built = build_setpoints(
                 values,
                 owner=f"{type(self).__name__} '{self.name}'",
                 ranges=self.setting_ranges,
+                constants=constants,
             )
             cached = (key, built)
             self.__dict__["_setpoint_cache"] = cached
         return cached[1]
+
+    def _flow_setpoints(self) -> dict[str, Setpoint]:
+        """Ordered ``name -> setpoint`` of the settings, :meth:`_setpoint_values`."""
+        built = self._built_setpoints()
+        return {n: built[n] for n in self._setpoint_values()}
 
     def _setting(self, name: str, params_unit, t=None):
         """The live value of setting ``name``, one of :meth:`_setpoint_values`.
@@ -302,8 +374,9 @@ class FlowParameterized:
         return self._flow_setpoints()[name].resolve(self._flow_params(params_unit), t)
 
     def _parameter_setpoints(self) -> dict[str, FlowSetpoint]:
-        """The setpoints that are parameters (the numbers), in slot order."""
-        return {n: sp for n, sp in self._flow_setpoints().items() if isinstance(sp, FlowSetpoint)}
+        """The setpoints that are parameters (the numbers, then the named
+        constants), in slot order."""
+        return {n: sp for n, sp in self._built_setpoints().items() if isinstance(sp, FlowSetpoint)}
 
     def _flow_params(self, params_unit) -> jnp.ndarray:
         """The unit's parameter block: ``params_unit`` after the kinetic block.
@@ -326,14 +399,39 @@ class FlowParameterized:
         return list(self._parameter_setpoints().keys())
 
     def scheduled_setpoints(self) -> tuple[str, ...]:
-        """The names of the setpoints written as expressions of time.
+        """The names of the setpoints written as expressions that read ``t``.
 
         A plant with any re-probes its recycle maps on every evaluation (see
-        :class:`~aquakin.plant.units.ScheduledSetpointUnit`).
+        :class:`~aquakin.plant.units.ScheduledSetpointUnit`). An expression of
+        named constants alone is constant in time, as a number setpoint is, so
+        it does not.
         """
         return tuple(
-            n for n, sp in self._flow_setpoints().items() if isinstance(sp, ExpressionSetpoint)
+            n
+            for n, sp in self._flow_setpoints().items()
+            if isinstance(sp, ExpressionSetpoint) and sp.reads_time
         )
+
+
+class NamedConstantsUnit(FlowParameterized):
+    """Mixin for a unit whose settings written as expressions may name constants.
+
+    The unit declares the field ``constants: dict[str, float]`` (default
+    empty, marked ``metadata={"written_when_set": True}`` so a plant without
+    constants saves and fingerprints as it did before the setting existed):
+    named numbers its expressions of time read
+    (``underflow_Q="Q0 + A*sin(2*pi*t)"`` with ``constants={"Q0": 385.0, "A":
+    75.0}``). Each is the plant parameter ``"<unit>.<name>"``, so a sensitivity
+    or a calibration reaches the numbers of a schedule; every constant must be
+    read by one of the unit's expressions.
+    """
+
+    # Declared, not stored: the consuming unit's own field.
+    constants: dict[str, float]
+
+    def _expression_constants(self) -> dict[str, float]:
+        """The unit's ``constants``, in the order given."""
+        return {str(k): float(v) for k, v in self.constants.items()}
 
 
 class InfluentTemperatureOffset(FlowParameterized):

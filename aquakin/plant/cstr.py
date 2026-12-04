@@ -1012,7 +1012,7 @@ class CSTRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
     conditions: dict[str, float] = field(default_factory=dict)
     aeration: Aeration | None = None
     output_port: str = "out"
-    size_parameters: bool = False
+    size_parameters: bool = field(default=False, metadata={"written_when_set": True})
 
     def __post_init__(self) -> None:
         check_positive(self.name, "volume", self.volume)

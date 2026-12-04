@@ -6,7 +6,8 @@ optional settings (every setting of a type it can generate), the unit goes
 through ``Plant.from_spec``, and the spec ``Plant.to_spec`` writes must
 
 - hold every drawn value unchanged: a reader that ignores a setting, or a writer
-  that drops or rewrites one, shows up as a default or a different value;
+  that drops or rewrites one, shows up as a default or a different value (a
+  setting written only when set may be absent at its default);
 - read back to itself: building from the written spec and writing again gives
   the same spec, so a second save never changes a project file.
 
@@ -114,8 +115,12 @@ def _round_trip(kind, data):
         assume(False)
     written = plant.to_spec()
     entry = written["units"]["u"]
+    # A setting written only when set (``size_parameters``) is left out at its
+    # default, so a saved plant that never set it keeps its fingerprint.
+    omitted = {s.name: s.default for s in chosen if s.written_when_set}
     for name, value in drawn.items():
-        assert _same(entry[name], value), f"{kind}.{name}: drew {value!r}, wrote {entry[name]!r}"
+        wrote = entry[name] if name not in omitted else entry.get(name, omitted[name])
+        assert _same(wrote, value), f"{kind}.{name}: drew {value!r}, wrote {wrote!r}"
     assert Plant.from_spec(written).to_spec() == written
 
 

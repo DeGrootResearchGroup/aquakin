@@ -158,9 +158,10 @@ docstrings of `aquakin/plant/colored.py`, `aquakin/plant/solve_cache.py` and
   but not in algebraic mode, where temperature passes through reactors on the
   concentration-dependent flows. Do not cache a map without this check: there is
   no mid-solve re-guard.
-- **A plant with a flow setpoint written as an expression of time caches none of
-  the maps** (`RecycleResolver.has_scheduled_setpoints`, read from the units'
-  `ScheduledSetpointUnit.scheduled_setpoints`, checked before any probe). The
+- **A plant with a flow setpoint written as an expression that reads `t` caches
+  none of the maps** (`RecycleResolver.has_scheduled_setpoints`, read from the units'
+  `ScheduledSetpointUnit.scheduled_setpoints`, checked before any probe). One over
+  named constants alone is constant in time, like a number, and keeps them. The
   guards probe states at one `t`, so they cannot see a map that moves in time,
   and such a setpoint moves both: a fraction (`f_PS`) or a threshold changes
   `A`, and any flow, absolute ones included, changes the mixing and thickening

@@ -189,6 +189,15 @@ def test_a_constant_cannot_take_a_name_the_law_reserves(name):
         _ctrl("1", constants={name: 1.0})
 
 
+def test_a_reserved_constant_is_refused_with_the_whole_message():
+    message = (
+        "ExpressionController 'c': the constant 'TSS' takes a name the law already gives a "
+        "meaning (the clock 't', 'pi', 'e', a function or a measurement channel); rename it"
+    )
+    with pytest.raises(ControlLawError, match=f"^{re.escape(message)}$"):
+        _ctrl("1", constants={"TSS": 1.0})
+
+
 def test_a_species_not_in_the_model_gets_a_hint(asm1):
     with pytest.raises(ControlLawError, match=r"'\[SNHH\]' at position 0 is not a species.*SNH"):
         _ctrl("[SNHH]", asm1)

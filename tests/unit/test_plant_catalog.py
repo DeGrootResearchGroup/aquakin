@@ -585,6 +585,34 @@ def test_a_setpoint_expression_builds_and_reads_back_as_written():
     assert unit_settings(clarifier)[1]["underflow_Q"] == "400 + 75*sin(2*pi*t)"
 
 
+@pytest.mark.parametrize(
+    "kind",
+    ["ideal_clarifier", "clarifier", "primary_clarifier", "setpoint_splitter", "threshold_splitter"],
+)
+def test_a_unit_with_scheduled_setpoints_takes_named_constants(kind):
+    """``constants`` is a name-to-number setting, empty by default and left out
+    of a saved plant (and its fingerprint) while empty."""
+    s = {x.name: x for x in unit_kind(kind).settings}["constants"]
+    assert (s.type, s.required, s.default, s.written_when_set) == ("number_map", False, {}, True)
+    assert "plant parameter" in s.help
+
+
+def test_checking_a_units_settings_reads_its_constants_names():
+    """An expression may read the unit's constants; one that reads a name the
+    unit does not give is refused by name, with the constants listed."""
+    from aquakin.plant.catalog import validate_settings
+
+    kind = unit_kind("setpoint_splitter")
+    flows = {"ras": "Q0 + A*sin(2*pi*t)"}
+    validate_settings(kind, {"output_port_flows": flows, "constants": {"Q0": 300.0, "A": 50.0}})
+    with pytest.raises(ValueError, match=r"'output_port_flows\.ras': 'A' at position 5 .*'Q0'"):
+        validate_settings(kind, {"output_port_flows": flows, "constants": {"Q0": 300.0}})
+    clarifier = unit_kind("ideal_clarifier")
+    validate_settings(clarifier, {"underflow_Q": "2*Q0", "constants": {"Q0": 300.0}})
+    with pytest.raises(ValueError, match=r"'underflow_Q': 'Q0' at position 2"):
+        validate_settings(clarifier, {"underflow_Q": "2*Q0"})
+
+
 def test_a_scheduled_port_map_names_the_port_that_holds_a_bad_value():
     from aquakin.plant.catalog import validate_settings
 
@@ -592,8 +620,9 @@ def test_a_scheduled_port_map_names_the_port_that_holds_a_bad_value():
     base = {"model": "asm1", "remainder_port": "rest"}
     with pytest.raises(ValueError, match=re.escape("'output_port_flows.ras'") + ".*wobble"):
         validate_settings(kind, {**base, "output_port_flows": {"ras": "wobble(t)"}})
+    # A valid port ahead of the bad one does not hide it.
     with pytest.raises(ValueError, match=re.escape("'output_port_flows.ras' must be")):
-        validate_settings(kind, {**base, "output_port_flows": {"ras": [1]}})
+        validate_settings(kind, {**base, "output_port_flows": {"was": 2.0, "ras": [1]}})
     with pytest.raises(ValueError, match="key 3 must be a string \\(a port name\\)"):
         validate_settings(kind, {**base, "output_port_flows": {3: 1.0}})
     assert check_unit(

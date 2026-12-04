@@ -162,12 +162,45 @@ sludge_split:
   remainder_port: ras
 ```
 
-A run driven by such a setpoint differentiates with respect to the model
-parameters and the other setpoints; the numbers inside an expression are not
-parameters, so to differentiate with respect to a pump flow, keep that flow a
-number. A plant with a setpoint that varies in time works out its recycle
-streams afresh at every step instead of reusing a map computed once per run, so
-it solves somewhat more slowly than the same plant with constant setpoints.
+A number written into an expression is not a parameter. To differentiate or
+calibrate with respect to one, name it: give the unit `constants`, and each
+becomes the plant parameter `"<unit>.<name>"`, read by the expression at every
+evaluation:
+
+```python
+from aquakin.plant import Plant
+
+scheduled = Plant("scheduled", time_unit="d")
+scheduled.add_unit(SetpointSplitter("sludge_split", model,
+                                    {"waste": "Qw + dQ*step(t - 30)"},
+                                    remainder_port="ras",
+                                    constants={"Qw": 385.0, "dQ": 75.0}))
+print([n for n in scheduled.parameter_names() if n.startswith("sludge_split")])
+# ['sludge_split.Qw', 'sludge_split.dQ']
+```
+
+% invisible-code-block: python
+%     assert [n for n in scheduled.parameter_names() if n.startswith("sludge_split")] == [
+%         "sludge_split.Qw", "sludge_split.dQ"]
+
+A unit's constants are shared by all its settings written as expressions, and
+each must be read by one of them. In a flowsheet file they are the unit's
+`constants` setting, beside the expression:
+
+```yaml
+sludge_split:
+  kind: setpoint_splitter
+  model: asm1
+  output_port_flows: {waste: Qw + dQ*step(t - 30)}
+  remainder_port: ras
+  constants: {Qw: 385.0, dQ: 75.0}
+```
+
+A plant with a setpoint that varies in time works out its recycle streams
+afresh at every step instead of reusing a map computed once per run, so it
+solves somewhat more slowly than the same plant with constant setpoints. An
+expression that reads only constants, not `t`, does not vary in time and keeps
+the map.
 
 ## A feed from laboratory measurements
 

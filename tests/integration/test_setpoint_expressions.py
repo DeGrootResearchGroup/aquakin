@@ -10,7 +10,10 @@ number. Checked here:
   caching them would give the wrong answer, while a plant without one keeps
   them;
 - the gradient through a solve against a central finite difference;
-- the spec round trip and fingerprint, and the errors by message.
+- the spec round trip and fingerprint, and the errors by message;
+- named constants: each the parameter ``"<unit>.<name>"``, its gradient
+  through a solve against the closed form, an expression of constants alone
+  keeping the recycle maps, and the refusals.
 """
 
 import math
@@ -110,7 +113,7 @@ UNDERFLOW = "5 + 1.5*sin(2*pi*t/20)"
 CAPTURE, Q_FEED, Q_RAS, V_POLISH = 0.9, 10.0, 3.0, 50.0
 
 
-def _loop_plant(net, underflow, **options):
+def _loop_plant(net, underflow, constants=None, **options):
     """Feed -> mixer -> ideal clarifier (underflow ``underflow``) -> splitter
     returning a fixed 3 to the mixer, the overflow polished in a 50-volume tank.
     The loop holds no state, so its recycle concentration map ``M`` is set by
@@ -124,6 +127,7 @@ def _loop_plant(net, underflow, **options):
             underflow_Q=underflow,
             capture_efficiency=CAPTURE,
             particulate_species=["A"],
+            constants=constants or {},
         )
     )
     plant.add_unit(SetpointSplitter("split", net, {"ras": Q_RAS}, remainder_port="waste"))
@@ -387,3 +391,185 @@ def test_a_spec_with_an_unreadable_expression_is_refused(asm1_spec_plant):
     bad["units"]["split"]["output_port_flows"] = {"ras": "300 + wobble(t)"}
     with pytest.raises(SpecError, match=r"units\.split: .*'output_port_flows\.ras'.*wobble"):
         Plant.from_spec(bad)
+
+
+# -- named constants -------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def named_pump_plant(simple_model):
+    """The pumped tank with the pump written over named constants,
+    ``Q0 + A*sin(2πt/50)`` at ``Q0 = 2``, ``A = 1``: the same pump as ``PUMP``."""
+    plant = Plant("pump", time_unit="s")
+    plant.add_unit(
+        SetpointSplitter(
+            "split",
+            simple_model,
+            {"tank": "Q0 + A*sin(2*pi*t/50)"},
+            remainder_port="bypass",
+            constants={"Q0": 2.0, "A": 1.0},
+        )
+    )
+    plant.add_unit(CSTRUnit("tank", simple_model, 100.0, ["inlet"], conditions=T_TANK))
+    plant.add_influent("feed", _feed(simple_model), to="split.in")
+    plant.connect("split.tank", "tank.inlet")
+    return plant
+
+
+def test_each_named_constant_is_a_parameter_seeded_with_its_value(named_pump_plant):
+    plant = named_pump_plant
+    defaults = plant.default_parameters()
+    assert float(defaults[plant.parameter_index("split.Q0")]) == 2.0
+    assert float(defaults[plant.parameter_index("split.A")]) == 1.0
+    # The expression itself takes no slot.
+    assert plant.units["split"].flow_param_local_names() == ["Q0", "A"]
+
+
+def test_the_gradient_by_each_constant_matches_its_closed_form(named_pump_plant):
+    """With no reaction, ``A(T) = 1 - exp(-I/V)`` with ``I = ∫0^T Q``, so
+    ``dA/dQ0 = exp(-I/V) T/V`` and ``dA/dA = exp(-I/V) (50/2π)(1 - cos(2πT/50))/V``,
+    by reverse mode through the solve; the value is the literal pump's closed form."""
+    plant = named_pump_plant
+    T = 40.0
+    t_eval = jnp.asarray([0.0, T])
+    y0 = plant.initial_state(overrides={"tank": jnp.zeros(2)})
+
+    def final_A(params):
+        sol = plant.solve(t_span=(0.0, T), t_eval=t_eval, y0=y0, params=params, **TIGHT)
+        return sol.C_named("tank", "A")[-1]
+
+    p0 = plant.parameter_values({"simple_decay.A_to_B.k": 0.0})
+    decay = math.exp(-_pump_integral(T) / 100.0)
+    assert float(final_A(p0)) == pytest.approx(1.0 - decay, rel=1e-8)
+    grad = jax.grad(final_A)(p0)
+    d_Q0 = decay * T / 100.0
+    d_A = decay * 50.0 / (2.0 * math.pi) * (1.0 - math.cos(2.0 * math.pi * T / 50.0)) / 100.0
+    assert float(grad[plant.parameter_index("split.Q0")]) == pytest.approx(d_Q0, rel=1e-7)
+    assert float(grad[plant.parameter_index("split.A")]) == pytest.approx(d_A, rel=1e-7)
+
+
+def test_an_expression_of_constants_alone_keeps_the_maps_cached(simple_model):
+    """``Q0`` alone does not read the clock, so the loop keeps its cached maps,
+    and its overflow is the hand solution at the constant underflow ``Q0 = 5``;
+    the parameter moves it as the number would."""
+    plant = _loop_plant(simple_model, "Q0", constants={"Q0": 5.0})
+    t_eval = jnp.asarray([0.0, 5.0])
+    sol = _loop_solve(plant, t_eval)
+    assert plant.units["clar"].scheduled_setpoints() == ()
+    assert plant._recycle.cache_flags() == (True, True, True)
+    _, A_o = _loop_overflow(np.zeros(2))  # sin(0) = 0: an underflow of 5
+    np.testing.assert_allclose(
+        np.asarray(plant.stream(sol, "clar.overflow").C_named("A")), A_o, rtol=1e-9
+    )
+
+
+def test_an_expression_of_the_clock_and_constants_keeps_the_maps_uncached(simple_model):
+    """The loop's underflow written over constants is still scheduled: neither
+    map is cached, and the overflow follows the hand solution as the literal
+    expression does."""
+    plant = _loop_plant(
+        simple_model, "Q0 + A*sin(2*pi*t/20)", constants={"Q0": 5.0, "A": 1.5}
+    )
+    t_eval = jnp.linspace(0.0, 10.0, 3)
+    sol = _loop_solve(plant, t_eval)
+    assert plant.units["clar"].scheduled_setpoints() == ("underflow_Q",)
+    assert plant._recycle.cache_flags() == (False, False, False)
+    Q_o, A_o = _loop_overflow(np.asarray(t_eval))
+    over = plant.stream(sol, "clar.overflow")
+    np.testing.assert_allclose(np.asarray(over.Q), Q_o, rtol=1e-12)
+    np.testing.assert_allclose(np.asarray(over.C_named("A")), A_o, rtol=1e-9)
+
+
+def test_an_expression_of_constants_alone_needs_no_time(simple_model):
+    """A unit used on its own reads it at its constants' values without a clock;
+    one that reads ``t`` still needs it."""
+    ideal = IdealClarifier(
+        "c", simple_model, underflow_Q="2*Q0", particulate_species=["A"], constants={"Q0": 3.0}
+    )
+    assert ideal.flow_outputs({"inlet": 10.0}, jnp.zeros((0,)))["underflow"] == 6.0
+    timed = IdealClarifier(
+        "c", simple_model, underflow_Q="Q0 + t", particulate_species=["A"], constants={"Q0": 3.0}
+    )
+    with pytest.raises(ValueError, match="needs the time"):
+        timed.flow_outputs({"inlet": 10.0}, jnp.zeros((0,)))
+
+
+def test_a_constant_no_expression_reads_is_refused(simple_model):
+    with pytest.raises(ValueError, match="no setting written as an expression reads the constant 'B'"):
+        IdealClarifier(
+            "c",
+            simple_model,
+            underflow_Q="Q0 + t",
+            particulate_species=["A"],
+            constants={"Q0": 3.0, "B": 1.0},
+        )
+    with pytest.raises(ValueError, match="reads the constant 'Q0'"):
+        IdealClarifier(
+            "c", simple_model, underflow_Q=3.0, particulate_species=["A"], constants={"Q0": 3.0}
+        )
+
+
+def test_a_constant_named_as_a_setting_is_refused(simple_model):
+    """Both would be the parameter ``"c.capture_efficiency"``."""
+    with pytest.raises(ValueError, match="'capture_efficiency' has the name of one of its settings"):
+        IdealClarifier(
+            "c",
+            simple_model,
+            underflow_Q="capture_efficiency*t",
+            particulate_species=["A"],
+            constants={"capture_efficiency": 3.0},
+        )
+
+
+@pytest.mark.parametrize("name", ["t", "pi", "sin"])
+def test_a_constant_named_as_the_clock_or_a_function_is_refused(simple_model, name):
+    with pytest.raises(ValueError, match=f"the constant '{name}' takes a name the expression"):
+        SetpointSplitter(
+            "sp", simple_model, {"a": "1 + t"}, remainder_port="r", constants={name: 1.0}
+        )
+
+
+def test_a_mistyped_constant_is_named_with_the_unit_and_setting(simple_model):
+    with pytest.raises(ValueError, match=r"'underflow_Q': 'Q1' .* Use 't', 'Q0'"):
+        IdealClarifier(
+            "c", simple_model, underflow_Q="Q1 + t", particulate_species=["A"], constants={"Q0": 3.0}
+        )
+
+
+def test_named_constants_round_trip_through_the_spec(asm1_spec_plant):
+    """A spec gives a unit its constants beside the expression reading them;
+    the rebuilt plant writes the same spec and has the same parameters."""
+    spec = asm1_spec_plant.to_spec()
+    units = {**spec["units"], "clar": {**spec["units"]["clar"]}}
+    units["clar"]["underflow_Q"] = "Q0 + A*sin(2*pi*t)"
+    units["clar"]["constants"] = {"Q0": 400.0, "A": 75.0}
+    named = {**spec, "units": units}
+    plant = Plant.from_spec(named)
+    assert plant.to_spec() == named
+    assert float(plant.default_parameters()[plant.parameter_index("clar.A")]) == 75.0
+    # The same schedule as the literal one, so the same derivative.
+    y0 = asm1_spec_plant.initial_state()
+    np.testing.assert_allclose(
+        np.asarray(plant.derivative(y0, t=0.25)),
+        np.asarray(asm1_spec_plant.derivative(y0, t=0.25)),
+        rtol=1e-13,
+        atol=0,
+    )
+    # A constant the spec leaves out is refused by name as the spec is read.
+    del units["clar"]["constants"]
+    with pytest.raises(SpecError, match=r"units\.clar: .*'Q0' at position 0"):
+        Plant.from_spec(named)
+
+
+def test_a_plant_without_constants_saves_and_fingerprints_as_before(asm1_spec_plant):
+    """``constants`` and ``size_parameters`` were added after plants were first
+    saved: at their defaults they are left out of the spec, and writing them
+    does not change the fingerprint."""
+    spec = asm1_spec_plant.to_spec()
+    assert "constants" not in spec["units"]["clar"]
+    assert "size_parameters" not in spec["units"]["tank"]
+    units = {**spec["units"], "clar": {**spec["units"]["clar"], "constants": {}}}
+    units["tank"] = {**spec["units"]["tank"], "size_parameters": False}
+    assert spec_fingerprint({**spec, "units": units}) == spec_fingerprint(spec)
+    units["tank"]["size_parameters"] = True
+    assert spec_fingerprint({**spec, "units": units}) != spec_fingerprint(spec)

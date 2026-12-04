@@ -19,6 +19,7 @@ from aquakin.core.time_expr import (
     TimeExpressionError,
     compile_time_expression,
     is_time_expression,
+    time_expression_reads,
 )
 
 
@@ -250,3 +251,57 @@ def test_an_unknown_name_lists_what_can_be_read():
         match=re.escape(f"value: 'foo' at position 0 is not a function an expression of time can call. Built-ins are: {builtins}."),
     ):
         compile_time_expression("foo(t)")
+
+
+# -- named constants --------------------------------------------------------
+
+
+def test_constants_are_read_at_their_given_values_or_the_evaluations():
+    f = compile_time_expression("Q0 + A*sin(2*pi*t)", constants={"Q0": 385.0, "A": 75.0})
+    assert float(f(0.25)) == 460.0
+    assert float(f(0.25, {"Q0": 400.0, "A": 10})) == 410.0  # an int is read as a float
+
+
+def test_a_constant_is_differentiable():
+    f = compile_time_expression("Q0*exp(-k*t)", constants={"Q0": 2.0, "k": 0.5})
+    grad = jax.grad(lambda v: f(2.0, {"Q0": v[0], "k": v[1]}))(jnp.asarray([2.0, 0.5]))
+    np.testing.assert_allclose(grad, [math.exp(-1.0), -2.0 * 2.0 * math.exp(-1.0)], rtol=1e-15)
+
+
+def test_constants_are_not_rescaled_by_the_time_scale():
+    f = compile_time_expression("A*t", constants={"A": 3.0}, time_scale=1 / 24)
+    assert float(f(48.0)) == pytest.approx(6.0, rel=1e-15)
+
+
+def test_the_names_an_expression_reads():
+    assert time_expression_reads("Q0 + A*sin(2*pi*t) + Q0", ("Q0", "A", "B")) == ("Q0", "A", "t")
+    assert time_expression_reads("2*pi") == ()
+    assert time_expression_reads(5.0, ("A",)) == ()
+
+
+@pytest.mark.parametrize("name", ["t", "e", "clip"])
+def test_a_constant_cannot_take_a_name_the_expression_reads(name):
+    message = (
+        f"flow: the constant '{name}' takes a name the expression already gives a meaning "
+        "(the clock 't', 'pi', 'e' or a function); rename it"
+    )
+    with pytest.raises(TimeExpressionError, match=f"^{re.escape(message)}$"):
+        compile_time_expression("1 + t", constants={name: 1.0}, what="flow")
+
+
+def test_an_unknown_name_lists_the_constants():
+    with pytest.raises(TimeExpressionError, match=r"'Q1' at position 0 .* Use 't', 'Q0', 'A', e, pi"):
+        compile_time_expression("Q1 + t", constants={"Q0": 1.0, "A": 2.0})
+
+
+def test_reading_the_names_says_what_the_expression_is():
+    with pytest.raises(TimeExpressionError, match=r"^value: 'Q1' at position 0"):
+        time_expression_reads("Q1 + t")
+    with pytest.raises(TimeExpressionError, match=r"^flow: 'Q1' at position 0"):
+        time_expression_reads("Q1 + t", what="flow")
+
+
+def test_a_constant_given_as_an_integer_is_read_as_a_float():
+    """``2**40`` squared overflows a 64-bit integer, not a float."""
+    f = compile_time_expression("Q0*Q0", constants={"Q0": 1.0})
+    assert float(f(0.0, {"Q0": 2**40})) == 2.0**80

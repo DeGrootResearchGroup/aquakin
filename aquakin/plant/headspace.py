@@ -91,7 +91,7 @@ class HeadspaceDigesterUnit(KineticUnit, CouplingAware):
     input_port_names: list[str] = field(default_factory=lambda: ["inlet"])
     conditions: dict[str, float] = field(default_factory=dict)
     output_port: str = "effluent"
-    size_parameters: bool = False
+    size_parameters: bool = field(default=False, metadata={"written_when_set": True})
 
     # Heated and held at its temperature, like the ADM1 digester.
     temperature_fixed = True

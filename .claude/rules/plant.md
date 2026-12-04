@@ -192,8 +192,8 @@ a user-named signal takes the name as a setting (`Aeration(kla_signal=)`) and li
 **Operating settings are plant parameters `"<unit>.<setting>"`** (`FlowParameterized.parameter_settings`,
 or extend `_setpoint_values`). Read one with `self._setting(name, params, t)` in every path and report
 (which then takes `params`), never `self.<setting>`: the parameter is silently ignored there. Each has a
-case in `tests/integration/test_operating_parameters.py`. One written as an expression of time is not a
-parameter and disables the cached recycle maps (`plant-solve.md`). A kinetic unit's static `T` is one: read
+case in `tests/integration/test_operating_parameters.py`. One written as an expression is not a parameter
+(its named `constants`, `NamedConstantsUnit`, are; `plant-solve.md` for the maps). A kinetic unit's static `T` is one: read
 static conditions with `_static_conditions(params)`, never `_condition_arrays`. An influent carrying a
 temperature has `"<influent>.T_offset"`; `Plant._parameter_owners` lists every block's owner. **Sizes are
 opt-in** (`plant/sized.py`: `SizedUnit`, its `size_settings`, a `size_parameters: bool = False` field): read one

@@ -38,7 +38,7 @@ import numpy as np
 
 from aquakin.core.hints import did_you_mean
 from aquakin.core.lexer import Token
-from aquakin.core.time_expr import CONSTANTS, FUNCTIONS, ClosureParser
+from aquakin.core.time_expr import RESERVED, ClosureParser, check_constant_names
 from aquakin.plant.measures import KEYWORDS, measure_map, weights_at
 
 __all__ = ["CHANNELS", "ControlLaw", "ControlLawError", "compile_law"]
@@ -49,7 +49,7 @@ __all__ = ["CHANNELS", "ControlLaw", "ControlLawError", "compile_law"]
 CHANNELS = tuple(k for k in KEYWORDS if k not in ("Q", "T"))
 
 #: Names a law gives a meaning of its own, so a constant cannot take them.
-_RESERVED = ("t", *CONSTANTS, *FUNCTIONS, *CHANNELS)
+_RESERVED = (*RESERVED, *CHANNELS)
 
 
 class ControlLawError(ValueError):
@@ -216,13 +216,14 @@ def compile_law(text: str, constants: Mapping[str, float], model=None, *, what: 
     >>> float(law(0.0, None, {"kla_tank3": 100.0}, None))
     60.0
     """
-    for name in constants:
-        if name in _RESERVED:
-            raise ControlLawError(
-                f"{what}: the constant '{name}' takes a name the law already gives a "
-                f"meaning (the clock 't', 'pi', 'e', a function or a measurement "
-                f"channel); rename it"
-            )
+    check_constant_names(
+        constants,
+        reserved=_RESERVED,
+        what=what,
+        meaning="law already gives a meaning (the clock 't', 'pi', 'e', a function or a "
+        "measurement channel)",
+        error=ControlLawError,
+    )
     parser = _LawParser(text, constants, model.species_index if model is not None else {})
     try:
         fn = parser.parse()

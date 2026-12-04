@@ -37,7 +37,7 @@ mW/cm², dose in mJ/cm²); the chlorine T10/CT stay in the plant time unit.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
@@ -208,7 +208,7 @@ class UVUnit(SizedUnit):
     inlet_density: float = 0.0
     input_port: str = "in"
     output_port: str = "out"
-    size_parameters: bool = False
+    size_parameters: bool = field(default=False, metadata={"written_when_set": True})
 
     parameter_settings = ("intensity",)
 
@@ -345,7 +345,7 @@ class ChlorineContactUnit(SizedUnit):
     dechlorinate: bool = False
     input_port: str = "in"
     output_port: str = "out"
-    size_parameters: bool = False
+    size_parameters: bool = field(default=False, metadata={"written_when_set": True})
 
     parameter_settings = ("dose",)
 
