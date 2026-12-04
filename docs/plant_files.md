@@ -75,8 +75,8 @@ field names, and its settling model a mapping that names its `kind`
 model's arguments. A field left out takes its default (`mixed: null` lets the
 phase decide from `feed` and `kla`), and `to_spec` writes every field. The
 `feed` mode is required (a flowsheet written before SBRs had one is refused,
-naming the three modes), and the holding volume's settings go with
-`feed: storage`:
+naming the three modes), the holding volume's settings go with
+`feed: storage`, and `waste_flow` goes with a phase that has `waste: true`:
 
 ```yaml
   sbr:
@@ -330,6 +330,11 @@ spec = stream_chart(week, ["influent", "effluent"], "SNH")   # one line per stre
 svg = to_svg(spec)
 ax = draw(stream_chart(saved, "effluent", ["TN"]))
 ```
+
+`comparison_chart` puts one channel of one stream from several runs on one
+chart, a line per run named as you name it (`comparison_chart({"base": week,
+"saved": saved}, "effluent", "TN")`); for studies, `aquakin.study.study_comparison`
+takes their folders.
 
 ### A study of a batch reactor
 
