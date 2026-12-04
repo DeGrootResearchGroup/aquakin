@@ -172,10 +172,14 @@ class _Webview(types.ModuleType):
     class WebViewException(Exception):
         pass
 
-    def __init__(self, fail=None):
+    class FileDialog:
+        OPEN, SAVE = "open dialog", "save dialog"
+
+    def __init__(self, fail=None, windows=()):
         super().__init__("webview")
         self.calls = []
         self.fail = fail
+        self.windows = list(windows)
 
     def create_window(self, *args, **kwargs):
         self.calls.append(("create_window", args, kwargs))
@@ -191,11 +195,73 @@ def test_the_window_shows_the_page_with_the_application_title_and_icon(monkeypat
     monkeypatch.setitem(sys.modules, "webview", webview)
     monkeypatch.setattr(sys, "platform", "linux")
     assert window.main([URL]) == 0
-    assert webview.calls == [
-        ("create_window", ("aquakin", URL), {"width": 1440, "height": 900, "min_size": (900, 600)}),
-        ("start", (), {"icon": str(window.ICON)}),
-    ]
+    (_, args, options), start = webview.calls
+    # the page's Open and Save reach the computer's own file dialogs through it
+    assert isinstance(options.pop("js_api"), window.Dialogs)
+    assert (args, options) == (("aquakin", URL), {"width": 1440, "height": 900, "min_size": (900, 600)})
+    assert start == ("start", (), {"icon": str(window.ICON)})
     assert window.ICON.is_file()
+
+
+class _DialogWindow:
+    """A stand-in window whose file dialog answers ``answer``."""
+
+    def __init__(self, answer):
+        self.answer = answer
+        self.asked = []
+
+    def create_file_dialog(self, **options):
+        self.asked.append(options)
+        return self.answer
+
+
+def test_the_open_dialog_starts_in_the_flowsheets_folder(monkeypatch, tmp_path):
+    monkeypatch.setitem(sys.modules, "webview", _Webview())
+    spec = tmp_path / "plant.yaml"
+    assert window.dialog_options("open", f"  {spec} ") == {
+        "dialog_type": "open dialog",
+        "directory": str(tmp_path),
+        "file_types": ("Flowsheet (*.yaml;*.yml)", "All files (*.*)"),
+    }
+
+
+def test_the_save_dialog_suggests_the_flowsheets_name_or_a_new_one(monkeypatch, tmp_path):
+    monkeypatch.setitem(sys.modules, "webview", _Webview())
+    named = window.dialog_options("save", str(tmp_path / "plant.yaml"))
+    assert (named["dialog_type"], named["directory"], named["save_filename"]) == (
+        "save dialog",
+        str(tmp_path),
+        "plant.yaml",
+    )
+    new = window.dialog_options("save", "")
+    assert (new["directory"], new["save_filename"]) == ("", "flowsheet.yaml")
+    # a typed folder that does not exist is left to the computer's dialog
+    gone = window.dialog_options("save", str(tmp_path / "nowhere" / "plant.yaml"))
+    assert (gone["directory"], gone["save_filename"]) == ("", "plant.yaml")
+
+
+def test_a_dialog_is_open_or_save(monkeypatch):
+    monkeypatch.setitem(sys.modules, "webview", _Webview())
+    with pytest.raises(ValueError, match="no 'folder' dialog"):
+        window.dialog_options("folder")
+
+
+@pytest.mark.parametrize(
+    ("answer", "chosen"),
+    [(("/a/plant.yaml",), "/a/plant.yaml"), ("/a/plant.yaml", "/a/plant.yaml"), (None, None), ((), None)],
+)
+def test_choose_file_returns_the_one_path_chosen_or_none(monkeypatch, tmp_path, answer, chosen):
+    monkeypatch.setitem(sys.modules, "webview", _Webview())
+    shown = _DialogWindow(answer)
+    assert window.Dialogs([shown]).choose_file("save", str(tmp_path / "plant.yaml")) == chosen
+    assert shown.asked == [window.dialog_options("save", str(tmp_path / "plant.yaml"))]
+
+
+def test_choose_file_asks_pywebviews_first_window_by_default(monkeypatch):
+    shown = _DialogWindow(("/a/plant.yaml",))
+    monkeypatch.setitem(sys.modules, "webview", _Webview(windows=[shown]))
+    assert window.Dialogs().choose_file("open") == "/a/plant.yaml"
+    assert shown.asked[0]["dialog_type"] == "open dialog"
 
 
 def test_with_no_gui_toolkit_the_window_process_exits_with_no_window(monkeypatch, capsys):

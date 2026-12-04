@@ -91,17 +91,19 @@ def _apply_pending(self: Editor, pending: list[dict] | None) -> bool:
     return self.apply_properties(pending)
 
 
-def save_button(self: Editor, pending: list[dict] | None = None) -> None:
-    """Save, with the unit form's unapplied edits applied first."""
+def save_button(self: Editor, pending: list[dict] | None = None, path: str | None = None) -> None:
+    """Save, with the unit form's unapplied edits applied first: to ``path``
+    when the window's Save dialog chose one, else to the path in the toolbar."""
     if self._apply_pending(pending):
-        self.save()
+        self.save(path=path)
 
 
-def request_open(self: Editor, pending: list[dict] | None = None) -> None:
-    """Open the path in the toolbar, asking first when there are unsaved edits."""
+def request_open(self: Editor, pending: list[dict] | None = None, path: str | None = None) -> None:
+    """Open ``path`` (chosen in the window's Open dialog) or else the path in the
+    toolbar, asking first when there are unsaved edits."""
     if not self._apply_pending(pending):
         return
-    target = str(self.state.spec_path or "").strip()
+    target = str(path or self.state.spec_path or "").strip()
     if not target:
         self.say("type the path of a flowsheet file to open")
         return

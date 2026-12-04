@@ -32,6 +32,10 @@ computer's applications.
   reader thread calls `on_closed`, which `__main__._show` turns into
   `server.stop()` on the server's loop, unless `__main__` is already stopping
   (it closes the window itself as it stops, and must not stop twice).
+- **The page reaches the window only through `Dialogs`** (pywebview's
+  `js_api`, `window.pywebview.api` in the page): the computer's file dialogs,
+  their options built by `dialog_options`. Expose nothing else there: every
+  public attribute of that object is callable from the page.
 - **On macOS the window process renames the application** (`CFBundleName`)
   before pywebview starts it, or the menu bar and Dock say "Python".
 - `--browser` and `--no-browser` open no window. With no console
