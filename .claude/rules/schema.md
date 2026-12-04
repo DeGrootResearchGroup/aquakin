@@ -162,6 +162,15 @@ shipped model is: `docs/model_catalog.md`.
   takes its biomass and COD stores from the block, so a variant that adds or
   removes a population gets the right content without a code change.
 
+## `phase:`
+
+- **Every shipped and example species declares its `phase:`**
+  (`tests/unit/test_species_phase.py`). Code that needs to know whether a
+  species is particulate, dissolved or a gas state reads
+  `model.species_phases` (or `core.phases.particulate_species`), never the
+  name: the `X...` / `S_gas_...` rule for an undeclared species lives only in
+  `core.phases.phase_from_name`, applied once at compile.
+
 ## `extends:`
 
 - **Write a variant as `extends:` rather than a copy** when it differs from a

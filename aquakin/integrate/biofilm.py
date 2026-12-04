@@ -54,6 +54,7 @@ from jax.typing import ArrayLike
 
 from aquakin.core.conditions import SpatialConditions
 from aquakin.core.model import CompiledModel
+from aquakin.core.phases import particulate_species
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import (
     ExportableSolutionMixin,
@@ -239,12 +240,13 @@ def _detachment_transport(C, k_det, detach_mask, dz, area_per_volume, n_species)
 def _default_soluble_mask(model: CompiledModel) -> np.ndarray:
     """Classify species as soluble (diffuses, evolves) vs particulate (fixed).
 
-    Heuristic for the WATS/ASM naming convention: soluble names start with
-    ``S`` (``S_*``, ``sumS``), particulate names start with ``X``. Callers can
-    override with an explicit mask. A NumPy array, so it stays concrete when
-    the reactor is built inside ``jax.jit``.
+    Every species that is not particulate (its ``phase``, see
+    :mod:`aquakin.core.phases`) diffuses. Callers can override with an explicit
+    mask. A NumPy array, so it stays concrete when the reactor is built inside
+    ``jax.jit``.
     """
-    return np.asarray([not s.startswith("X") for s in model.species], dtype=bool)
+    particulate = set(particulate_species(model))
+    return np.asarray([s not in particulate for s in model.species], dtype=bool)
 
 
 class BiofilmReactor(GradientCheckMixin):
@@ -285,8 +287,8 @@ class BiofilmReactor(GradientCheckMixin):
         values to model the boundary layer correctly.
     soluble_mask : jnp.ndarray, optional
         Boolean ``(n_species,)`` mask: ``True`` for solubles (which diffuse),
-        ``False`` for particulates (which do not). Defaults to the ``S``/``X``
-        name heuristic. This controls **diffusion only** --- whether a species is
+        ``False`` for particulates (which do not). Defaults to every species
+        whose ``phase`` is not particulate. This controls **diffusion only** --- whether a species is
         held fixed is a separate question governed by ``fixed_mask``.
     fixed_mask : jnp.ndarray, optional
         Boolean ``(n_species,)`` mask: ``True`` for species **held fixed** (net

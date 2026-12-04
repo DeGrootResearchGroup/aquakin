@@ -434,7 +434,7 @@ def as_measure(channel):
 
 
 def _gas_phase(model) -> set[str]:
-    return {s for s in model.species if s.startswith("S_gas_")}
+    return {s for s in model.species if model.species_phases[s] == "gas"}
 
 
 def _nitrogen_classes(model) -> tuple[set[str], set[str]]:

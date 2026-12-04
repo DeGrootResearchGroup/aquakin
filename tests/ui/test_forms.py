@@ -182,7 +182,11 @@ def test_a_bad_value_is_reported_under_its_label(bsm1_flowsheet):
 
 
 def test_settling_species_follow_the_units_model():
-    asm3 = ["SO2", "SS", "XI", "XS", "XH"]
+    """The suggestion is the model's particulates by the phase aquakin reports,
+    not by the name: a species named ``X...`` that is soluble does not settle."""
+    phases = {"SO2": "soluble", "SS": "soluble", "XI": "particulate", "XS": "particulate"}
+    phases |= {"XH": "particulate", "XSOL": "soluble"}
+    asm3 = [{"name": n, "phase": p} for n, p in phases.items()]
     settling = {"name": "particulate_species", "default": ["XS", "XB_H"]}
     assert forms.suggest_species(settling, None, asm3) == ["XI", "XS", "XH"]
     assert forms.suggest_species(settling, ["XS"], asm3) is None  # all in the model

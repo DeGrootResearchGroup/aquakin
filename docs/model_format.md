@@ -66,6 +66,7 @@ species:                  # list of species
     units: <str>                  # default "mol/L"
     default_concentration: <float>  # default 0.0
     composition: {<quantity>: <float>, ...}  # e.g. {COD: 1.0, N: 0.086}
+    phase: <str>                  # soluble | particulate | gas (see "Your first model")
 
 conditions:               # list of condition fields (pH, T, light, ...)
   - name: <str>

@@ -32,45 +32,57 @@ conserved_for:
 - P
 species:
 - name: SPO4
+  phase: soluble
   units: g_P/m3
   default_concentration: 5.0
   description: Ortho-phosphate
   composition:
     P: 1.0
 - name: SF
+  phase: soluble
   composition:
     P: 0.01
 - name: SI
+  phase: soluble
   composition:
     P: 0.0
 - name: XI
+  phase: particulate
   composition:
     P: 0.01
 - name: XS
+  phase: particulate
   composition:
     P: 0.01
 - name: XH
+  phase: particulate
   composition:
     P: 0.02
 - name: XAUT
+  phase: particulate
   composition:
     P: 0.02
 - name: XPRO
+  phase: particulate
   composition:
     P: 0.02
 - name: XAC
+  phase: particulate
   composition:
     P: 0.02
 - name: XH2M
+  phase: particulate
   composition:
     P: 0.02
 - name: XPP
+  phase: particulate
   units: g_P/m3
   default_concentration: 10.0
   description: Polyphosphate stored by the PAOs
   composition:
     P: 1.0
 - name: XPAO
+  phase: particulate
   units: g_COD/m3
   default_concentration: 1.0
   description: PAOs (Accumulibacter); storage polymers excluded
@@ -80,6 +92,7 @@ species:
     P: 0.01337744534
     C: 0.3452243959
 - name: XGLY_PAO
+  phase: particulate
   units: g_COD/m3
   default_concentration: 0.1
   description: Glycogen stored by the PAOs (Accumulibacter)
@@ -87,6 +100,7 @@ species:
     COD: 1.0
     C: 0.375
 - name: XPHA_PAO_AC
+  phase: particulate
   units: g_COD/m3
   default_concentration: 0.0
   description: PHA made from acetate by the PAOs (Accumulibacter) (fixed composition at pH 7)
@@ -94,6 +108,7 @@ species:
     COD: 1.0
     C: 0.3333333333
 - name: XPHA_PAO_PR
+  phase: particulate
   units: g_COD/m3
   default_concentration: 0.0
   description: PHA made from propionate by the PAOs (Accumulibacter) (fixed composition at pH 7)
@@ -101,6 +116,7 @@ species:
     COD: 1.0
     C: 0.3055647565
 - name: XGAOC
+  phase: particulate
   units: g_COD/m3
   default_concentration: 1.0
   description: Competibacter GAOs; storage polymers excluded
@@ -110,6 +126,7 @@ species:
     P: 0.01337744534
     C: 0.3452243959
 - name: XGLY_GAOC
+  phase: particulate
   units: g_COD/m3
   default_concentration: 0.1
   description: Glycogen stored by the Competibacter GAOs
@@ -117,6 +134,7 @@ species:
     COD: 1.0
     C: 0.375
 - name: XPHA_GAOC_AC
+  phase: particulate
   units: g_COD/m3
   default_concentration: 0.0
   description: PHA made from acetate by the Competibacter GAOs (fixed composition at pH 7)
@@ -124,6 +142,7 @@ species:
     COD: 1.0
     C: 0.3272544854
 - name: XPHA_GAOC_PR
+  phase: particulate
   units: g_COD/m3
   default_concentration: 0.0
   description: PHA made from propionate by the Competibacter GAOs (fixed composition at pH 7)
@@ -131,6 +150,7 @@ species:
     COD: 1.0
     C: 0.3067902918
 - name: XGAOA
+  phase: particulate
   units: g_COD/m3
   default_concentration: 1.0
   description: Alphaproteobacteria-GAOs; storage polymers excluded
@@ -140,6 +160,7 @@ species:
     P: 0.01337744534
     C: 0.3452243959
 - name: XGLY_GAOA
+  phase: particulate
   units: g_COD/m3
   default_concentration: 0.1
   description: Glycogen stored by the Alphaproteobacteria-GAOs
@@ -147,6 +168,7 @@ species:
     COD: 1.0
     C: 0.375
 - name: XPHA_GAOA_AC
+  phase: particulate
   units: g_COD/m3
   default_concentration: 0.0
   description: PHA made from acetate by the Alphaproteobacteria-GAOs (fixed composition at pH 7)
@@ -154,6 +176,7 @@ species:
     COD: 1.0
     C: 0.3272544854
 - name: XPHA_GAOA_PR
+  phase: particulate
   units: g_COD/m3
   default_concentration: 0.0
   description: PHA made from propionate by the Alphaproteobacteria-GAOs (fixed composition at pH 7)

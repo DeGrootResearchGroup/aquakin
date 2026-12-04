@@ -238,8 +238,9 @@ oxygen only; `required_signals` must de-duplicate. **`rhs` and `mass_balance` bo
   consumes `tank.out`: pass it to `plant.mass_balance` as `effluent_ports`.
 
 **Builders on other models.** `build_bsm1` and `build_a2o` take clarifier solids from
-`_constants.solids_species` (never a fixed list), which must return the ASM1 constants
-unchanged for ASM1's particulates, so ASM1 stays bit-identical. The BSM1 metrics
+`_constants.solids_species` (never a fixed list; it reads each species' `phase`, never its
+name), which must return the ASM1 constants unchanged for ASM1's particulates, so ASM1 stays
+bit-identical. The BSM1 metrics
 (`derived_TSS`, `evaluate_bsm1`'s EQI) use the ASM1 species only.
 
 **Shared numeric constants (`plant/_constants.py`).** Use `EPS_Q` for every weighted

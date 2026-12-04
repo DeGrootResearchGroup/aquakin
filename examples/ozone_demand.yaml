@@ -9,14 +9,17 @@ model:
 
 species:
   - name: O3
+    phase: soluble
     description: "Dissolved ozone"
     units: umol/L
     default_concentration: 50.0
   - name: D
+    phase: soluble
     description: "Fast ozone demand (consumed within seconds)"
     units: umol/L
     default_concentration: 15.0
   - name: M
+    phase: soluble
     description: "Organic matter reacting slowly with ozone"
     units: umol/L
     default_concentration: 1000.0

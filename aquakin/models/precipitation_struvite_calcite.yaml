@@ -28,13 +28,13 @@ model:
     - "Kazadi Mbamba, C., Tait, S., Flores-Alsina, X. & Batstone, D.J. (2015). A systematic study of multiple minerals precipitation modelling in wastewater treatment. Water Research 85, 359-370."
 
 species:
-  - {name: S_Mg,  default_concentration: 5.2,   units: "mol/m3", description: "Total magnesium (Mg2+)"}
-  - {name: S_NH,  default_concentration: 70.0,  units: "mol/m3", description: "Total ammonia nitrogen (NH4+ + NH3)"}
-  - {name: S_PO4, default_concentration: 3.1,   units: "mol/m3", description: "Total inorganic phosphate"}
-  - {name: S_Ca,  default_concentration: 2.7,   units: "mol/m3", description: "Total calcium (Ca2+)"}
-  - {name: S_IC,  default_concentration: 72.0,  units: "mol/m3", description: "Total inorganic carbon (CO2 + HCO3- + CO3 2-)"}
-  - {name: X_struvite, default_concentration: 1.0e-3, units: "mol/m3", description: "Struvite solid (MgNH4PO4.6H2O); small seed enables nucleation"}
-  - {name: X_calcite,  default_concentration: 1.0e-3, units: "mol/m3", description: "Calcite solid (CaCO3); small seed enables nucleation"}
+  - {name: S_Mg,  default_concentration: 5.2,   units: "mol/m3", description: "Total magnesium (Mg2+)", phase: soluble}
+  - {name: S_NH,  default_concentration: 70.0,  units: "mol/m3", description: "Total ammonia nitrogen (NH4+ + NH3)", phase: soluble}
+  - {name: S_PO4, default_concentration: 3.1,   units: "mol/m3", description: "Total inorganic phosphate", phase: soluble}
+  - {name: S_Ca,  default_concentration: 2.7,   units: "mol/m3", description: "Total calcium (Ca2+)", phase: soluble}
+  - {name: S_IC,  default_concentration: 72.0,  units: "mol/m3", description: "Total inorganic carbon (CO2 + HCO3- + CO3 2-)", phase: soluble}
+  - {name: X_struvite, default_concentration: 1.0e-3, units: "mol/m3", description: "Struvite solid (MgNH4PO4.6H2O); small seed enables nucleation", phase: particulate}
+  - {name: X_calcite,  default_concentration: 1.0e-3, units: "mol/m3", description: "Calcite solid (CaCO3); small seed enables nucleation", phase: particulate}
 
 conditions:
   - {name: T,  default: 308.15, description: "Temperature (K); 35 C digester."}

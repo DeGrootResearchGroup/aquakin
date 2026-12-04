@@ -144,8 +144,8 @@ no layer is denser than the one below, and has no such switch.
 
 `build_bsm1` runs any activated-sludge model that keeps the ASM1 names for the
 components it shares with ASM1, so the BSM1 influent maps onto it by name. The
-clarifier settles every species whose name starts with `X` and counts those
-carrying COD as suspended solids; pass `settling_species=` and `tss_species=` to
+clarifier settles every particulate species (its `phase:` in the model file)
+and counts those carrying COD as suspended solids; pass `settling_species=` and `tss_species=` to
 choose them yourself. The `aeration=` argument replaces the aeration of named
 tanks with your own `Aeration` objects, for example to put them under DO
 control (`Aeration(do_setpoint=2.0)`) or, for a model that calls oxygen

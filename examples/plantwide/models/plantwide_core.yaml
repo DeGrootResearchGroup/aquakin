@@ -44,24 +44,24 @@ model:
 conserved_for: [COD, N, C]
 
 species:
-  - {name: SO2,  units: "g_O2/m3",  default_concentration: 2.0,  description: "Dissolved oxygen", composition: {COD: -1.0}}
-  - {name: SF,   units: "g_COD/m3", default_concentration: 30.0, description: "Fermentable, readily biodegradable organic matter", composition: {COD: 1.0, N: 0.03, C: 0.36}}
-  - {name: SA,   units: "g_COD/m3", default_concentration: 20.0, description: "Acetate (fermentation product)", composition: {COD: 1.0, C: 0.375}}
-  - {name: SPRO, units: "g_COD/m3", default_concentration: 1.0,  description: "Propionate", composition: {COD: 1.0, C: 0.3214285714285714}}
-  - {name: SH2,  units: "g_COD/m3", default_concentration: 1.0e-4, description: "Dissolved hydrogen", composition: {COD: 1.0}}
-  - {name: SCH4, units: "g_COD/m3", default_concentration: 0.0,  description: "Dissolved methane", composition: {COD: 1.0, C: 0.1875}}
-  - {name: SI,   units: "g_COD/m3", default_concentration: 30.0, description: "Soluble unbiodegradable organic matter", composition: {COD: 1.0, N: 0.01, C: 0.36}}
-  - {name: SNH4, units: "g_N/m3",   default_concentration: 16.0, description: "Ammonium plus ammonia nitrogen", composition: {N: 1.0}}
-  - {name: SNO3, units: "g_N/m3",   default_concentration: 2.0,  description: "Nitrate plus nitrite nitrogen", composition: {COD: -4.571428571428571, N: 1.0}}
-  - {name: SN2,  units: "g_N/m3",   default_concentration: 15.0, description: "Dissolved dinitrogen", composition: {COD: -1.7142857142857142, N: 1.0}}
-  - {name: SIC,  units: "g_C/m3",   default_concentration: 60.0, description: "Total inorganic carbon", composition: {C: 1.0}}
-  - {name: XI,   units: "g_COD/m3", default_concentration: 25.0, description: "Particulate unbiodegradable organic matter", composition: {COD: 1.0, N: 0.02, C: 0.36}}
-  - {name: XS,   units: "g_COD/m3", default_concentration: 125.0, description: "Slowly biodegradable particulate organic matter", composition: {COD: 1.0, N: 0.04, C: 0.312}}
-  - {name: XH,   units: "g_COD/m3", default_concentration: 30.0, description: "Ordinary heterotrophic organisms", composition: {COD: 1.0, N: 0.07, C: 0.36}}
-  - {name: XAUT, units: "g_COD/m3", default_concentration: 1.0,  description: "Nitrifying organisms (ammonium to nitrate)", composition: {COD: 1.0, N: 0.07, C: 0.36}}
-  - {name: XPRO, units: "g_COD/m3", default_concentration: 0.1,  description: "Propionate-oxidizing organisms", composition: {COD: 1.0, N: 0.07, C: 0.36}}
-  - {name: XAC,  units: "g_COD/m3", default_concentration: 0.1,  description: "Acetoclastic methanogens", composition: {COD: 1.0, N: 0.07, C: 0.36}}
-  - {name: XH2M, units: "g_COD/m3", default_concentration: 0.1,  description: "Hydrogenotrophic methanogens", composition: {COD: 1.0, N: 0.07, C: 0.36}}
+  - {name: SO2,  units: "g_O2/m3",  default_concentration: 2.0,  description: "Dissolved oxygen", composition: {COD: -1.0}, phase: soluble}
+  - {name: SF,   units: "g_COD/m3", default_concentration: 30.0, description: "Fermentable, readily biodegradable organic matter", composition: {COD: 1.0, N: 0.03, C: 0.36}, phase: soluble}
+  - {name: SA,   units: "g_COD/m3", default_concentration: 20.0, description: "Acetate (fermentation product)", composition: {COD: 1.0, C: 0.375}, phase: soluble}
+  - {name: SPRO, units: "g_COD/m3", default_concentration: 1.0,  description: "Propionate", composition: {COD: 1.0, C: 0.3214285714285714}, phase: soluble}
+  - {name: SH2,  units: "g_COD/m3", default_concentration: 1.0e-4, description: "Dissolved hydrogen", composition: {COD: 1.0}, phase: soluble}
+  - {name: SCH4, units: "g_COD/m3", default_concentration: 0.0,  description: "Dissolved methane", composition: {COD: 1.0, C: 0.1875}, phase: soluble}
+  - {name: SI,   units: "g_COD/m3", default_concentration: 30.0, description: "Soluble unbiodegradable organic matter", composition: {COD: 1.0, N: 0.01, C: 0.36}, phase: soluble}
+  - {name: SNH4, units: "g_N/m3",   default_concentration: 16.0, description: "Ammonium plus ammonia nitrogen", composition: {N: 1.0}, phase: soluble}
+  - {name: SNO3, units: "g_N/m3",   default_concentration: 2.0,  description: "Nitrate plus nitrite nitrogen", composition: {COD: -4.571428571428571, N: 1.0}, phase: soluble}
+  - {name: SN2,  units: "g_N/m3",   default_concentration: 15.0, description: "Dissolved dinitrogen", composition: {COD: -1.7142857142857142, N: 1.0}, phase: soluble}
+  - {name: SIC,  units: "g_C/m3",   default_concentration: 60.0, description: "Total inorganic carbon", composition: {C: 1.0}, phase: soluble}
+  - {name: XI,   units: "g_COD/m3", default_concentration: 25.0, description: "Particulate unbiodegradable organic matter", composition: {COD: 1.0, N: 0.02, C: 0.36}, phase: particulate}
+  - {name: XS,   units: "g_COD/m3", default_concentration: 125.0, description: "Slowly biodegradable particulate organic matter", composition: {COD: 1.0, N: 0.04, C: 0.312}, phase: particulate}
+  - {name: XH,   units: "g_COD/m3", default_concentration: 30.0, description: "Ordinary heterotrophic organisms", composition: {COD: 1.0, N: 0.07, C: 0.36}, phase: particulate}
+  - {name: XAUT, units: "g_COD/m3", default_concentration: 1.0,  description: "Nitrifying organisms (ammonium to nitrate)", composition: {COD: 1.0, N: 0.07, C: 0.36}, phase: particulate}
+  - {name: XPRO, units: "g_COD/m3", default_concentration: 0.1,  description: "Propionate-oxidizing organisms", composition: {COD: 1.0, N: 0.07, C: 0.36}, phase: particulate}
+  - {name: XAC,  units: "g_COD/m3", default_concentration: 0.1,  description: "Acetoclastic methanogens", composition: {COD: 1.0, N: 0.07, C: 0.36}, phase: particulate}
+  - {name: XH2M, units: "g_COD/m3", default_concentration: 0.1,  description: "Hydrogenotrophic methanogens", composition: {COD: 1.0, N: 0.07, C: 0.36}, phase: particulate}
 
 # The microbial populations: each one's biomass, its internal stores, the
 # species it grows on, and the oxidized nitrogen it may produce. Metadata for

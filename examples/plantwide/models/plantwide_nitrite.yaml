@@ -49,8 +49,10 @@ model:
     J. Water Pollut. Control Fed. 48(5), 835-852.
 species:
 - name: SNO3
+  phase: soluble
   description: Nitrate nitrogen
 - name: SNO2
+  phase: soluble
   units: g_N/m3
   default_concentration: 0.1
   description: Nitrite nitrogen
@@ -58,6 +60,7 @@ species:
     COD: -3.428571429
     N: 1.0
 - name: XAOB
+  phase: particulate
   units: g_COD/m3
   default_concentration: 50.0
   description: Ammonia-oxidizing bacteria (NH4 to NO2)
@@ -67,6 +70,7 @@ species:
     C: 0.36
     P: 0.02
 - name: XNOB
+  phase: particulate
   units: g_COD/m3
   default_concentration: 50.0
   description: Nitrite-oxidizing bacteria (NO2 to NO3)
@@ -76,6 +80,7 @@ species:
     C: 0.36
     P: 0.02
 - name: XAMX
+  phase: particulate
   units: g_COD/m3
   default_concentration: 10.0
   description: Anaerobic ammonium-oxidizing bacteria (anammox)

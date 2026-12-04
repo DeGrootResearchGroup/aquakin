@@ -89,6 +89,8 @@ class CompiledModel:
     # re-derive units by string-matching species names.
     species_units: dict[str, str] = field(default_factory=dict)
     species_descriptions: dict[str, str] = field(default_factory=dict)
+    # Each species' phase (aquakin.core.phases), declared or by the X-name rule.
+    species_phases: dict[str, str] = field(default_factory=dict)
     # Optional per-species content of conserved quantities (COD / N / P / S / Fe /
     # charge / ...), in the species' own measure, declared in the YAML
     # ``species[].composition`` block. Empty unless declared. Consumed by
