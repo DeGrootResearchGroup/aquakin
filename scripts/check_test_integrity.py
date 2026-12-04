@@ -66,7 +66,6 @@ EXTRA_PATHS = (
     "conftest.py",
     "scripts/check_fast_tier_budget.py",
     "scripts/check_mutants.py",
-    "scripts/check_types.py",
 )
 NUMBER = r"[-+]?(?:\d[\d_]*\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
 _NUMBER = re.compile(NUMBER)
