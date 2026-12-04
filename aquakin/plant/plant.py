@@ -39,6 +39,7 @@ from aquakin.integrate._common import (
 )
 from aquakin.plant import calibrate as _calibrate
 from aquakin.plant import dynamic_solve as _dynamic
+from aquakin.plant import performance as _performance
 from aquakin.plant import posterior as _posterior
 from aquakin.plant import sensitivity as _sensitivity
 from aquakin.plant import spec as _spec
@@ -2240,13 +2241,13 @@ class Plant:
     def digester_gas(self, solution: PlantSolution, params: jnp.ndarray | None = None):
         """The anaerobic digester's biogas trajectory.
 
-        A :class:`~aquakin.plant.bsm.evaluation.DigesterGas` with the biogas flow
+        A :class:`~aquakin.plant.biogas.DigesterGas` with the biogas flow
         ``Q`` (m³/d), the CH₄/CO₂/H₂ partial pressures and the CH₄ mass flow
         ``ch4`` (kg/d), plus ``.methane_production()`` (time-averaged kg CH₄/d).
         Unlike :meth:`stream`, derived from the headspace state of an ADM1 or a
         :class:`~aquakin.plant.headspace.HeadspaceDigesterUnit` digester; raises if none.
         """
-        from aquakin.plant.bsm.evaluation import digester_gas
+        from aquakin.plant.biogas import digester_gas
 
         return digester_gas(self, solution, params)
 
@@ -2848,6 +2849,8 @@ class Plant:
     # (:mod:`aquakin.plant.posterior`), reusing the reactor machinery through the seam.
     calibrate = _calibrate.calibrate_plant
     sample_posterior = _posterior.sample_posterior_plant
+    # The performance evaluation (:mod:`aquakin.plant.performance`).
+    evaluate = _performance.evaluate_plant
 
     # The flowsheet spec (:mod:`aquakin.plant.spec`): a plant as plain data and
     # back, the file format a flowsheet editor saves.

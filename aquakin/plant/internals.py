@@ -29,6 +29,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
         {
             "_build_parameter_layout",
             "_build_state_layout",
+            "_cached_streams",
             "_coerce_params",
             "_params_for_unit",
             "_parse_endpoint",
@@ -42,18 +43,13 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     "plant/units_check.py": frozenset(
         {"_declared_time_unit", "_insertion_order", "_ordered_models"}
     ),
-    # The BSM evaluation rebuilds streams from a stored trajectory.
-    "plant/bsm/evaluation.py": frozenset(
-        {
-            "_build_parameter_layout",
-            "_cached_streams",
-            "_coerce_params",
-            "_params_for_unit",
-            "_parse_endpoint",
-            "_resolve_streams",
-            "_split_state",
-        }
-    ),
+    # The aeration history and the digester gas read a tank's or the digester's
+    # slice of the run's parameter vector.
+    "plant/aeration_history.py": frozenset({"_coerce_params", "_params_for_unit"}),
+    "plant/biogas.py": frozenset({"_build_parameter_layout", "_coerce_params", "_params_for_unit"}),
+    # The BSM evaluation pads the parameters and reads the activated-sludge
+    # model's composition for its effluent averages.
+    "plant/bsm/evaluation.py": frozenset({"_coerce_params", "_params_for_unit"}),
     # Calibration and identifiability address units and endpoints by name.
     "plant/calibrate.py": frozenset(
         {

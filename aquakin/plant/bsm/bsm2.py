@@ -437,6 +437,7 @@ def _register_bsm2_streams(plant, *, influent_bypass, use_delay):
     plant.register_stream("thickener_overflow", "thickener.overflow")
     plant.register_stream("reject", "reject_mix.out")
     plant.register_stream("dewatering_reject", "dewatering.overflow")
+    plant.register_stream("thickener_underflow", "thickener.underflow")
     plant.register_stream("disposal_sludge", "dewatering.underflow")
 
 

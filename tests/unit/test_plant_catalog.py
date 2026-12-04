@@ -269,7 +269,18 @@ def test_serve_checks_a_whole_spec():
     out = io.StringIO()
     serve(io.StringIO(requests + "\n"), out)
     good, bad = (json.loads(line)["result"] for line in out.getvalue().splitlines())
-    assert good == {"ok": True, "unfed": [], "dangling": ["tank.out"], "recycles": []}
+    assert good == {
+        "ok": True,
+        "unfed": [],
+        "dangling": ["tank.out"],
+        "recycles": [],
+        "warnings": [
+            "no stream is named 'effluent': name it under streams: for an evaluation "
+            "to report the effluent quality",
+            "no stream is named 'wastage': name it under streams: for an evaluation "
+            "to report the sludge production and age",
+        ],
+    }
     assert not bad["ok"] and bad["error"].startswith("units.tank:")
     assert bad["type"] == "SpecError"
 

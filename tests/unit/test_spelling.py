@@ -189,7 +189,7 @@ RECORDED = {
     "aquakin/plant/a2o.py": 2,
     "aquakin/plant/balance.py": 2,
     "aquakin/plant/bsm/bsm2.py": 5,
-    "aquakin/plant/bsm/evaluation.py": 6,
+    "aquakin/plant/bsm/evaluation.py": 5,
     "aquakin/plant/calibrate.py": 1,
     "aquakin/plant/catalog.py": 1,
     "aquakin/plant/characterize.py": 1,

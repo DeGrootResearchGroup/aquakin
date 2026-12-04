@@ -30,36 +30,63 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.plant._constants import EPS_Q
-from aquakin.plant.bsm.evaluation import (
-    _DO_SATURATION,
-    _aeration_energy,
-    _as_reactors,
-    _digester_unit_name,
+from aquakin.plant.aeration_history import DO_SATURATION, mixed_reactors, plant_aeration_energy
+from aquakin.plant.biogas import (
+    digester_feed,
+    digester_feed_temperature,
+    digester_gas,
+    digester_unit_name,
 )
 from aquakin.plant.calibrate import PlantObservable
 from aquakin.plant.cost import CostFactors, OperatingCost, operating_cost
-from aquakin.plant.design import main_influent, sludge_metrics
+from aquakin.plant.design import main_influent, sludge_metrics, tss_of
+from aquakin.plant.dosing import dosed_cod
 from aquakin.plant.errors import NoDigesterError
 from aquakin.plant.ghg import CarbonFootprint, carbon_footprint
 from aquakin.plant.measures import channel_name, measure_map
 from aquakin.plant.metrics import (
     derived_BOD,
     effluent_quality_index,
+    heating_energy,
     mixing_energy,
     operational_cost_index,
-    pumping_energy,
+    operational_cost_index_bsm2,
+    pumping_energy_bsm2,
     time_average,
 )
 from aquakin.plant.saved.index import plant_units
+from aquakin.plant.saved.statistics import in_celsius
 from aquakin.plant.saved.writer import measured_columns
 from aquakin.plant.sized import unit_volume
+from aquakin.plant.units import ReagentDosingUnit
 
 if TYPE_CHECKING:
+    from aquakin.plant.aeration_system import AerationSystem
     from aquakin.plant.plant import Plant
     from aquakin.plant.results import PlantSolution
 
 #: The stream names that give a plant's streams their role in an evaluation.
-ROLES = ("effluent", "wastage", "ras", "internal_recycle")
+ROLES = (
+    "effluent",
+    "wastage",
+    "ras",
+    "internal_recycle",
+    "primary_sludge",
+    "thickener_underflow",
+    "disposal_sludge",
+)
+
+# The pumped roles, each with its key in the benchmark pumping factors
+# (:func:`~aquakin.plant.metrics.pumping_energy_bsm2`). The disposal sludge is
+# the dewatering underflow, pumped at that factor.
+_PUMPED = {
+    "internal_recycle": "internal",
+    "ras": "ras",
+    "wastage": "wastage",
+    "primary_sludge": "primary_underflow",
+    "thickener_underflow": "thickener_underflow",
+    "disposal_sludge": "dewatering_underflow",
+}
 
 #: The effluent channels reported by default, where the model has them.
 DEFAULT_CHANNELS = ("COD", "BOD", "TSS", "TKN", "NOx", "TN", "TP")
@@ -201,6 +228,19 @@ class EvaluationSettings:
         the energy is reported.
     do_saturation : float
         The dissolved-oxygen saturation of the aeration energy (g O₂/m³).
+    roles : dict, optional
+        ``{role: "unit.port"}`` used in place of the plant's named streams
+        (:func:`plant_roles`), each role one of :data:`ROLES`. Default: the
+        plant's.
+    aeration_system : AerationSystem, optional
+        A diffuser and blower design; with it the aeration energy is the
+        blowers' and the air flow is reported. Default: the benchmark
+        correlation.
+    digester_feed_T_C : float
+        The digester feed's temperature (°C) for its heating, used when the
+        plant's streams carry no temperature. Default 15.
+    digester_T_C : float
+        The temperature the digester is heated to (°C). Default 35.
     """
 
     channels: tuple = DEFAULT_CHANNELS
@@ -209,7 +249,11 @@ class EvaluationSettings:
     indices: bool = False
     cost_factors: CostFactors | None = None
     grid_factor: float | None = None
-    do_saturation: float = _DO_SATURATION
+    do_saturation: float = DO_SATURATION
+    roles: dict | None = None
+    aeration_system: AerationSystem | None = None
+    digester_feed_T_C: float = 15.0
+    digester_T_C: float = 35.0
 
 
 @dataclass
@@ -228,14 +272,24 @@ class PlantEvaluation:
         ``{channel: {"mean", "unit", "load", "load_unit"}}``: the flow-weighted
         mean and the mean load of each effluent channel.
     energy : dict
-        ``aeration``, ``pumping``, ``mixing``, ``total`` (kWh/d), ``per_m3``
-        (kWh/m³ of influent) and ``aerated_tanks``.
+        ``aeration``, ``pumping``, ``mixing``, ``total`` (the electricity,
+        kWh/d), ``per_m3`` (kWh/m³ of influent) and ``aerated_tanks``; with an
+        ``aeration_system``, ``air_flow`` (m³/d).
     sludge : dict
-        ``production`` (kg TSS/d wasted), ``SRT`` and ``HRT`` (d), ``FM_COD``
-        (the influent COD load per kg of reactor solids, 1/d; COD rather than
-        BOD, which not every model determines) and ``MLSS`` (g/m³).
+        ``production`` (kg TSS/d: the ``disposal_sludge`` stream's when the
+        plant names one, else the ``wastage``'s), ``SRT`` and ``HRT`` (d),
+        ``FM_COD`` (the influent COD load per kg of reactor solids, 1/d; COD
+        rather than BOD, which not every model determines) and ``MLSS``
+        (g/m³).
+    digester : dict
+        When the plant has an anaerobic digester: ``methane`` (kg CH₄/d) and
+        ``heating`` (kWh/d of heat to bring its feed to ``digester_T_C``).
+    dosing : dict
+        ``carbon`` (kg COD/d): the COD the plant's dosing units add, when it
+        has any.
     indices : dict
-        ``EQI`` (kg/d) and ``OCI`` when asked for.
+        ``EQI`` (kg/d) and ``OCI`` when asked for: with a digester the BSM2
+        index (carbon, methane and heating counted), otherwise the BSM1 one.
     cost : OperatingCost or None
     carbon : CarbonFootprint or None
     compliance : list of LimitResult
@@ -249,6 +303,8 @@ class PlantEvaluation:
     effluent: dict = field(default_factory=dict)
     energy: dict = field(default_factory=dict)
     sludge: dict = field(default_factory=dict)
+    digester: dict = field(default_factory=dict)
+    dosing: dict = field(default_factory=dict)
     indices: dict = field(default_factory=dict)
     cost: OperatingCost | None = None
     carbon: CarbonFootprint | None = None
@@ -274,7 +330,7 @@ def _result_dict(result: LimitResult) -> dict:
     return {**record.pop("limit"), **record}
 
 
-def plant_roles(plant) -> dict[str, str]:
+def plant_roles(plant, roles=None) -> dict[str, str]:
     """The streams that play a role in an evaluation, ``{role: "unit.port"}``.
 
     A role is a stream the plant registers under that name (:data:`ROLES`;
@@ -285,16 +341,52 @@ def plant_roles(plant) -> dict[str, str]:
     Parameters
     ----------
     plant : Plant
+    roles : dict, optional
+        ``{role: "unit.port"}`` to use instead of the plant's named streams.
 
     Returns
     -------
     dict
+
+    Raises
+    ------
+    ValueError
+        If ``roles`` names a role that is not one of :data:`ROLES`.
     """
+    if roles is not None:
+        unknown = sorted(set(roles) - set(ROLES))
+        if unknown:
+            raise ValueError(f"unknown evaluation roles {unknown}; the roles are {list(ROLES)}")
+        return dict(roles)
     named = plant.list_streams()
     roles = {role: named[role] for role in ROLES if role in named}
     if "effluent" not in roles and plant.effluent_endpoint is not None:
         roles["effluent"] = plant.effluent_endpoint
     return roles
+
+
+def missing_roles(plant) -> list[str]:
+    """The roles an evaluation of an activated-sludge plant needs that it lacks.
+
+    A plant with an activated-sludge reactor is evaluated on its ``effluent``
+    and ``wastage`` streams (the effluent quality, the sludge production and
+    age); one that names neither cannot report them. A plant without such a
+    reactor needs neither.
+
+    Parameters
+    ----------
+    plant : Plant
+
+    Returns
+    -------
+    list of str
+        ``"effluent"`` and / or ``"wastage"``, in that order; empty when the
+        plant names both or has no activated-sludge reactor.
+    """
+    if not plant.activated_sludge_reactors(require_volume=False):
+        return []
+    roles = plant_roles(plant)
+    return [role for role in ("effluent", "wastage") if role not in roles]
 
 
 def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluation:
@@ -319,8 +411,10 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     Raises
     ------
     ValueError
-        If the ``window`` holds no saved time, or a channel named in
-        ``settings.channels`` or a limit cannot be measured on its stream.
+        If the ``window`` holds no saved time, a channel named in
+        ``settings.channels`` or a limit cannot be measured on its stream,
+        ``settings.roles`` names an unknown role, or the digester is fed by
+        other than one unit's outlet.
     KeyError
         If a limit's stream is not one of the plant's.
 
@@ -334,13 +428,20 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     params = plant._coerce_params(plant.default_parameters() if params is None else params)
     solution = _windowed(solution, settings.window)
     t = np.asarray(solution.t, dtype=float)
-    ev = PlantEvaluation(plant_roles(plant), (float(t[0]), float(t[-1])), solution.time_unit)
+    roles = plant_roles(plant, settings.roles)
+    ev = PlantEvaluation(roles, (float(t[0]), float(t[-1])), solution.time_unit)
     run = _Run(plant, solution, params, ev)
     if "effluent" in ev.roles:
         ev.effluent = _effluent(run, settings.channels)
     else:
         ev.notes.append("no effluent: name a stream 'effluent' or set the effluent endpoint")
-    ev.energy = _energy(run, settings.do_saturation)
+    if plant.time_unit in (None, "d"):
+        ev.energy = _energy(run, settings)
+        ev.digester = _digester(run, settings)
+        ev.dosing = _dosing(run)
+    else:
+        # The digester and dosing figures are per day too, so they go with it.
+        ev.notes.append(f"energy: the plant's clock is {plant.time_unit!r}; it needs days")
     ev.sludge = _sludge(run)
     if settings.indices:
         ev.indices = _indices(run)
@@ -397,7 +498,7 @@ def channel_series(plant, solution, params, stream: str, channels) -> tuple:
     Q : numpy.ndarray
         The flow, ``(n_t,)``.
     values : dict
-        ``{channel name: (n_t,) array}``.
+        ``{channel name: (n_t,) array}``; the temperature ``"T"`` in °C.
     units : dict
         ``{channel name: unit}``, ``""`` where it is not known.
 
@@ -417,6 +518,8 @@ def channel_series(plant, solution, params, stream: str, channels) -> tuple:
         columns = measured_columns(
             plant, solution, [PlantObservable(stream, tuple(others))], params
         )
+        names = [channel_name(c) for c in others]  # T in °C, as plant_units labels it
+        columns = in_celsius("simulate", "measured", {"groups": {stream: names}}, columns)
         values = {
             channel_name(c): np.asarray(columns[f"{stream}.{channel_name(c)}"]) for c in others
         }
@@ -495,20 +598,25 @@ def _role_flow(run: _Run, role: str):
     return run.plant.stream(run.solution, run.ev.roles[role], run.params).Q
 
 
-def _energy(run: _Run, do_saturation: float) -> dict:
-    """Aeration, pumping and mixing energy (kWh/d)."""
+def _energy(run: _Run, settings: EvaluationSettings) -> dict:
+    """Aeration, pumping and mixing energy (kWh/d), and a digester's heating."""
     plant, notes = run.plant, run.ev.notes
-    if plant.time_unit not in (None, "d"):
-        notes.append(f"energy: the plant's clock is {plant.time_unit!r}; it needs days")
-        return {}
-    reactors = _as_reactors(plant)
+    reactors = mixed_reactors(plant)
     if not reactors:
         notes.append("energy: the plant has no activated-sludge reactor")
         return {}
     t = run.solution.t
-    ae, _, kla = _aeration_energy(plant, run.solution, run.params, t, reactors, None, do_saturation)
-    pumped = [_role_flow(run, r) for r in ("internal_recycle", "ras", "wastage")]
-    pe = pumping_energy(t, *pumped)
+    ae, air_flow, kla = plant_aeration_energy(
+        plant,
+        run.solution,
+        run.params,
+        t,
+        reactors,
+        settings.aeration_system,
+        settings.do_saturation,
+    )
+    pumped = {key: _role_flow(run, role) for role, key in _PUMPED.items() if role in run.ev.roles}
+    pe = pumping_energy_bsm2(t, pumped)
     missing = [r for r in ("internal_recycle", "ras", "wastage") if r not in run.ev.roles]
     if missing:
         notes.append(f"pumping energy: no stream named {missing}; counted as no flow")
@@ -516,7 +624,7 @@ def _energy(run: _Run, do_saturation: float) -> dict:
     me = mixing_energy(t, kla, volumes, _digester_volume(plant, run.params))
     total = ae + pe + me
     influent = _influent_flow(run)
-    return {
+    out = {
         "aeration": ae,
         "pumping": pe,
         "mixing": me,
@@ -524,13 +632,42 @@ def _energy(run: _Run, do_saturation: float) -> dict:
         "per_m3": total / (influent + EPS_Q),
         "aerated_tanks": [n for i, n in enumerate(reactors) if float(jnp.max(kla[:, i])) > 0.0],
     }
+    if air_flow is not None:
+        out["air_flow"] = air_flow
+    return out
+
+
+def _digester(run: _Run, settings: EvaluationSettings) -> dict:
+    """The digester's methane production (kg CH₄/d) and the heat (kWh/d) that
+    brings its feed to its temperature, when there is one."""
+    feed = digester_feed(run.plant)
+    if feed is None:
+        return {}
+    plant, solution, params = run.plant, run.solution, run.params
+    methane = digester_gas(plant, solution, params).methane_production()
+    Q = plant.stream(solution, feed, params).Q
+    T = digester_feed_temperature(plant, solution, params, settings.digester_feed_T_C)
+    heating = heating_energy(solution.t, Q, T, T_target_C=settings.digester_T_C)
+    return {"methane": methane, "heating": heating}
+
+
+def _dosing(run: _Run) -> dict:
+    """The COD the dosing units add (kg COD/d), when the plant has any."""
+    plant = run.plant
+    if not any(isinstance(u, ReagentDosingUnit) for u in plant.units.values()):
+        return {}
+    try:
+        return {"carbon": dosed_cod(plant, run.solution, run.solution.t, run.params)}
+    except ValueError as err:
+        run.ev.notes.append(f"dosing: {err}")
+        return {}
 
 
 def _digester_volume(plant, params) -> float:
     """The anaerobic digester's volume at ``params``, which is always mixed (0
     without one)."""
     try:
-        return float(unit_volume(plant, _digester_unit_name(plant), params))
+        return float(unit_volume(plant, digester_unit_name(plant), params))
     except NoDigesterError:
         return 0.0
 
@@ -545,10 +682,21 @@ def _influent_flow(run: _Run) -> float:
 
 
 def _sludge(run: _Run) -> dict:
-    """Sludge production and the sludge age, hydraulic retention and F:M."""
+    """Sludge production, and the sludge age, hydraulic retention and F:M."""
+    roles = run.ev.roles
+    source = next((r for r in ("disposal_sludge", "wastage") if r in roles), None)
+    if source is None:
+        run.ev.notes.append("sludge: name the streams 'wastage' and 'effluent' to report it")
+        return {}
+    return {"production": _solids_flow(run, source), **_sludge_age(run)}
+
+
+def _sludge_age(run: _Run) -> dict:
+    """The sludge age, hydraulic retention, F:M and MLSS, where the plant
+    declares what they need."""
     plant, roles, notes = run.plant, run.ev.roles, run.ev.notes
     if "wastage" not in roles or "effluent" not in roles:
-        notes.append("sludge: name the streams 'wastage' and 'effluent' to report it")
+        notes.append("sludge: name the streams 'wastage' and 'effluent' to report its age")
         return {}
     if not plant.activated_sludge_reactors(require_volume=True):
         notes.append("sludge: the plant has no activated-sludge reactor with a volume")
@@ -569,13 +717,13 @@ def _sludge(run: _Run) -> dict:
         waste_port=roles["wastage"],
         substrate="COD",
     )
-    return {
-        "production": m.solids_wasted,
-        "SRT": m.SRT,
-        "HRT": m.HRT,
-        "FM_COD": m.FM,
-        "MLSS": m.mlss,
-    }
+    return {"SRT": m.SRT, "HRT": m.HRT, "FM_COD": m.FM, "MLSS": m.mlss}
+
+
+def _solids_flow(run: _Run, role: str) -> float:
+    """The mean TSS mass flow (kg/d) in a role's stream."""
+    s = run.plant.stream(run.solution, run.ev.roles[role], run.params)
+    return float(time_average(tss_of(s.model)(s.C) * s.Q * 1e-3, run.solution.t))
 
 
 def _indices(run: _Run) -> dict:
@@ -592,12 +740,31 @@ def _indices(run: _Run) -> dict:
             notes.append(f"EQI: it is defined on ASM1's states, which {stream.model.name!r} lacks")
     energy, sludge = run.ev.energy, run.ev.sludge
     if energy and sludge:
-        out["OCI"] = operational_cost_index(
-            energy["aeration"], energy["pumping"], sludge["production"], mixing=energy["mixing"]
-        )
+        out["OCI"] = _oci(run.ev)
     else:
         notes.append("OCI: it needs the energy and the sludge production")
     return out
+
+
+def _oci(ev: PlantEvaluation) -> float:
+    """The operational cost index: BSM2's with a digester, else BSM1's."""
+    energy, sludge = ev.energy, ev.sludge
+    carbon = ev.dosing.get("carbon", 0.0)
+    if "methane" not in ev.digester:
+        if carbon:
+            ev.notes.append("OCI: without a digester it is BSM1's, which does not count dosing")
+        return operational_cost_index(
+            energy["aeration"], energy["pumping"], sludge["production"], mixing=energy["mixing"]
+        )
+    return operational_cost_index_bsm2(
+        energy["aeration"],
+        energy["pumping"],
+        energy["mixing"],
+        sludge["production"],
+        carbon,
+        ev.digester["methane"],
+        ev.digester["heating"],
+    )
 
 
 def _money_and_carbon(ev: PlantEvaluation, settings: EvaluationSettings) -> None:

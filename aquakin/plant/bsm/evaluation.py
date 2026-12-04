@@ -39,36 +39,25 @@ from __future__ import annotations
 import textwrap
 from dataclasses import dataclass, field
 
-import jax
 import jax.numpy as jnp
 
-from aquakin.core.gases import R_GAS
-from aquakin.integrate._common import native_time_factor
-from aquakin.plant._constants import CH4_G_PER_MOL, PA_PER_BAR
-from aquakin.plant.aeration_system import blower_airflow_total, blower_energy
-from aquakin.plant.balance import oxygen_transfer_history, unit_terms
-from aquakin.plant.dosing import dose_flow_series
-from aquakin.plant.errors import NoDigesterError
+from aquakin.plant.aeration_history import (
+    DO_SATURATION,
+    kla_history,
+    mixed_reactors,
+)
+from aquakin.plant.balance import oxygen_transfer_history
+from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.metrics import (
     _EQI_WEIGHTS,
     _composition,
-    aeration_energy,
     bsm2_oci_terms,
-    carbon_mass,
     derived_BOD,
-    derived_TSS,
     effluent_averages,
-    effluent_quality_index,
-    heating_energy,
-    mixing_energy,
-    operational_cost_index,
-    operational_cost_index_bsm2,
-    pumping_energy,
-    pumping_energy_bsm2,
     time_average,
 )
+from aquakin.plant.performance import EvaluationSettings, evaluate_plant
 from aquakin.plant.sized import unit_volume
-from aquakin.plant.units import BiogasHeadspaceUnit, ReagentDosingUnit
 
 # Default BSM1 port names (as wired by build_bsm1).
 _BSM1_EFFLUENT_PORT = "clarifier.overflow"
@@ -78,17 +67,12 @@ _BSM1_WASTE_PORT = "underflow_split.waste"
 
 # Default BSM2 port names (as wired by build_bsm2).
 _EFFLUENT_PORT = "settler.overflow"
-_CARBON_UNIT = "external_carbon"
 _DISPOSAL_PORT = "dewatering.underflow"
 _INTERNAL_RECYCLE_PORT = "tank5_split.internal_recycle"
 _RAS_PORT = "underflow_split.ras"
 _WASTE_PORT = "underflow_split.waste"
 _PRIMARY_UNDERFLOW_PORT = "primary.underflow"
 _THICKENER_UNDERFLOW_PORT = "thickener.underflow"
-_DO_SATURATION = 8.0  # gO2/m^3
-_DIGESTER_FEED_PORT = "sludge_mix.out"
-_DIGESTER_TARGET_T_C = 35.0  # digester operating temperature (BSM2)
-_DIGESTER_FEED_T_C = 15.0  # default feed temperature when streams carry no T
 
 # Units for the keys returned by effluent_averages (g/m³, currency-specific).
 _EFFLUENT_UNITS = {
@@ -277,280 +261,6 @@ class BSM2Evaluation:
         return self.report()
 
 
-def _as_reactors(plant) -> list:
-    """The activated-sludge reactor CSTRs (anoxic and aerated), in plant order.
-
-    Identified by the CSTR-only ``aeration`` attribute (the digester and other
-    units lack it). All of them are mechanically mixed when unaerated, so the
-    mixing-energy term needs the full set, not just the aerated tanks -- hence
-    ``require_volume=False`` (an MBR-style reactor need not declare a volume).
-    """
-    return plant.activated_sludge_reactors(require_volume=False)
-
-
-def _kla_history(plant, solution, params, tanks, *, process_water=False) -> jnp.ndarray:
-    """Reconstruct each reactor's oxygen kLa at every saved time, ``(n_t, n_tanks)``.
-
-    Each tank's kLa is its :meth:`~aquakin.plant.cstr.AerationUnit.oxygen_kla`,
-    read on the oxygen species its own ``Aeration`` names (so a model calling
-    oxygen ``SO2`` works as well as ASM1's ``SO``): 0 for an anoxic tank, the
-    control signal times the tank's gain under DO control (via
-    :meth:`Plant.signals_at`), otherwise the open-loop ``kLa``, read from the
-    tank's ``kla`` parameter in ``params`` (the spec's ``kla`` when ``params``
-    is ``None``). That is the
-    clean-water kLa, the one the blowers deliver, on which the blower / air-flow
-    formulas and the mixing threshold are defined; ``process_water=True``
-    multiplies it by the tank's ``alpha`` (no temperature factor).
-    """
-    n_t = solution.t.shape[0]
-    units = [plant.units[n] for n in tanks]
-    params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
-    unit_params = [plant._params_for_unit(n, params_full) for n in tanks]
-    if not any(unit.required_signals for unit in units):
-        # Every tank's kLa is fixed: one constant row, tiled over time.
-        row = jnp.stack(
-            [
-                jnp.asarray(unit.oxygen_kla(process_water=process_water, params=p), dtype=float)
-                for unit, p in zip(units, unit_params, strict=True)
-            ]
-        )
-        return jnp.broadcast_to(row, (n_t, len(tanks)))
-
-    # Closed-loop DO control: the manipulated kLa comes from the control signal,
-    # reconstructed per saved state. vmap it over all times in one sweep instead
-    # of a per-step Python call to signals_at.
-    def _row(t_i, state_row):
-        sig = plant.signals_at(t_i, state_row, params)
-        return jnp.stack(
-            [
-                jnp.asarray(
-                    unit.oxygen_kla(sig, process_water=process_water, params=p), dtype=float
-                )
-                for unit, p in zip(units, unit_params, strict=True)
-            ]
-        )
-
-    return jax.vmap(_row)(jnp.asarray(solution.t_native), jnp.asarray(solution.state))
-
-
-def _delivered_oxygen_kla_term(unit, t, state, inputs, signals, params):
-    """A tank's delivered oxygen kLa, for :func:`~aquakin.plant.balance.unit_terms`."""
-    return unit.delivered_oxygen_kla(inputs, signals, params)
-
-
-def _delivered_kla_history(plant, solution, params, tanks) -> jnp.ndarray:
-    """Each reactor's delivered (process) oxygen kLa at every saved time,
-    ``(n_t, n_tanks)``: the clean-water kLa of :func:`_kla_history` times
-    ``alpha`` and, for a tank with the aeration temperature correction on,
-    ``kla_theta**(T - ref_T)`` at its operating temperature in the solve.
-
-    Without a temperature-corrected tank the factor is ``alpha`` alone, so the
-    history is ``_kla_history(..., process_water=True)``, which needs no stream
-    reconstruction; otherwise each tank's operating temperature is rebuilt from
-    the inputs the solve handed it (:func:`~aquakin.plant.balance.unit_terms`).
-    """
-    units = [plant.units[n] for n in tanks]
-    if not any(unit.kla_temperature_corrected for unit in units):
-        return _kla_history(plant, solution, params, tanks, process_water=True)
-    params = plant.default_parameters() if params is None else params
-    per_unit = unit_terms(plant, solution, params, list(tanks), _delivered_oxygen_kla_term)
-    return jnp.stack([jnp.asarray(per_unit[n], dtype=float) for n in tanks], axis=1)
-
-
-def _aeration_energy(plant, solution, params, t, reactors, aeration_system, do_saturation):
-    """The aeration energy of ``reactors`` (kWh/d), the total air flow (m³/d,
-    ``None`` without an ``aeration_system``), and their clean-water kLa history.
-
-    With an :class:`~aquakin.plant.aeration_system.AerationSystem` the energy
-    is the mechanistic blower energy, defined on the clean-water kLa (the
-    standard transfer the air must deliver). Otherwise it is the benchmark
-    correlation ``AE = S_sat·V·kLa/1800``, whose 1.8 kg O₂/kWh is an empirical
-    field efficiency and so is applied to the delivered process kLa (``alpha``
-    and the temperature factor included), never counting a tank's ``alpha``
-    twice. The two coincide at the default ``alpha = 1`` without temperature
-    correction.
-    """
-    kla_hist = _kla_history(plant, solution, params, reactors)
-    volumes = jnp.asarray([float(unit_volume(plant, n, params)) for n in reactors])
-    if aeration_system is not None:
-        AE = blower_energy(t, kla_hist, volumes, aeration_system)
-        air_flow = blower_airflow_total(t, kla_hist, volumes, aeration_system)
-    else:
-        delivered = _delivered_kla_history(plant, solution, params, reactors)
-        AE = aeration_energy(t, delivered, volumes, saturation=do_saturation)
-        air_flow = None
-    return AE, air_flow, kla_hist
-
-
-def _reconstruct(plant, solution, params_full, endpoints):
-    """Reconstruct several output streams from the saved states.
-
-    ``endpoints`` is a list of ``"unit.port"`` strings. Returns
-    ``{endpoint: (Q (n_t,), C (n_t, n_species))}``. The whole output sweep is
-    reconstructed once (resolving the flow + stream sweep per saved time) and
-    cached on the solution by :meth:`Plant._cached_streams`, so the metric
-    indices' ~8 streams and any later ``plant.stream`` call share one pass.
-    """
-    allstreams = plant._cached_streams(solution, params_full)
-    return {ep: allstreams[plant._parse_endpoint(ep, role="source")] for ep in endpoints}
-
-
-@dataclass
-class DigesterGas:
-    """The anaerobic digester's biogas trajectory (the semantic ``digester_gas``
-    stream -- a *derived* output computed from the ADM1 headspace state, not a
-    material port).
-
-    Attributes
-    ----------
-    t : jnp.ndarray
-        Save times, shape ``(n_t,)``.
-    Q : jnp.ndarray
-        Total biogas flow ``Q_gas`` (m³/d), shape ``(n_t,)``, normalized to
-        atmospheric pressure (the benchmark convention: the raw overpressure
-        outflow ``k_P*(P_gas - P_atm)`` times ``P_gas/P_atm``).
-    p_ch4, p_co2, p_h2 : jnp.ndarray
-        CH₄ / CO₂ / H₂ partial pressures (bar), shape ``(n_t,)``.
-    ch4 : jnp.ndarray
-        CH₄ mass flow (kg CH₄/d), shape ``(n_t,)`` -- the OCI biogas credit.
-    """
-
-    t: jnp.ndarray
-    Q: jnp.ndarray
-    p_ch4: jnp.ndarray
-    p_co2: jnp.ndarray
-    p_h2: jnp.ndarray
-    ch4: jnp.ndarray
-
-    def methane_production(self) -> float:
-        """Time-averaged CH₄ production (kg CH₄/d) over the solution window."""
-        return float(time_average(self.ch4, self.t))
-
-
-def _digester_unit_name(plant) -> str:
-    """The name of the anaerobic digester: the first unit whose headspace vents
-    biogas (:class:`~aquakin.plant.units.BiogasHeadspaceUnit`) or that runs an
-    ADM1 model with its gas headspace states, or a clear error if the plant has
-    none."""
-    for name in plant.list_units():
-        unit = plant.units[name]
-        if isinstance(unit, BiogasHeadspaceUnit):
-            return name
-        net = getattr(unit, "model", None)
-        if net is not None and "S_gas_ch4" in net.species_index:
-            return name
-    raise NoDigesterError(
-        "This plant has no anaerobic digester (no unit with a gas headspace), so "
-        "it has no biogas. digester_gas() needs an ADM1DigesterUnit (as in a "
-        "build_bsm2 plant) or a HeadspaceDigesterUnit."
-    )
-
-
-def digester_gas(plant, solution, params=None) -> DigesterGas:
-    """The digester biogas trajectory (flow, partial pressures, CH₄ mass flow).
-
-    For an ADM1 digester, from its headspace states and gas parameters: the
-    partial pressures give the biogas flow ``Q_gas = k_P·(P_gas − P_atm)`` and
-    the CH₄ fraction, so ``CH4 = (p_ch4/P_gas)·P_atm·16/R_T · Q_gas`` (the BSM2
-    evaluation formula). For a unit whose own headspace vents the biogas
-    (:class:`~aquakin.plant.units.BiogasHeadspaceUnit`, such as
-    :class:`~aquakin.plant.headspace.HeadspaceDigesterUnit`), the same quantities
-    from the unit's :class:`~aquakin.plant.units.Biogas`, per day whatever the
-    plant's time unit. Reached as ``plant.digester_gas(solution)``.
-    """
-    name = _digester_unit_name(plant)
-    params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
-    plant._build_parameter_layout()
-    p = plant._params_for_unit(name, params_full)
-    if isinstance(plant.units[name], BiogasHeadspaceUnit):
-        return _headspace_digester_gas(plant, solution, name, p)
-    adm1 = plant.units[name].model
-
-    def pv(pname):
-        return float(p[adm1.parameters.index(pname)])
-
-    R_T, P_atm, k_P, p_h2o = pv("R_T"), pv("P_atm"), pv("k_P"), pv("p_h2o")
-    s_h2 = solution.C_named(name, "S_gas_h2")
-    s_ch4 = solution.C_named(name, "S_gas_ch4")
-    s_co2 = solution.C_named(name, "S_gas_co2")
-    p_h2 = R_T / 16.0 * s_h2
-    p_ch4 = R_T / 64.0 * s_ch4
-    p_co2 = R_T * s_co2
-    P_gas = p_h2 + p_ch4 + p_co2 + p_h2o
-    # Headspace overpressure drives the raw outflow k_P*(P_gas - P_atm); this is
-    # the flow the gas-phase ODE uses. The *reported* biogas flow is recalculated
-    # to atmospheric pressure by the factor P_gas/P_atm, the benchmark
-    # normalization (the BSM2 ADM1 reports q_gas*P_gas/P_atm as the gas flow, and
-    # the methane-production / OCI credit is computed from it). Omitting the
-    # normalization understates the biogas flow, and hence the methane production
-    # and its OCI credit, by P_gas/P_atm (about 5% at the benchmark operating
-    # point), while leaving the gas-phase concentrations unchanged.
-    Q_gas = k_P * (P_gas - P_atm) * P_gas / P_atm  # m3/d, normalized to P_atm
-    ch4_density = (p_ch4 / P_gas) * P_atm * CH4_G_PER_MOL / R_T  # kg CH4/m3
-    return DigesterGas(
-        t=solution.t, Q=Q_gas, p_ch4=p_ch4, p_co2=p_co2, p_h2=p_h2, ch4=ch4_density * Q_gas
-    )
-
-
-def _headspace_digester_gas(plant, solution, name, unit_params) -> DigesterGas:
-    """:func:`digester_gas` of a :class:`~aquakin.plant.units.BiogasHeadspaceUnit`,
-    in the BSM2 convention: the flow normalized to the vent pressure, partial
-    pressures in bar, and the CH₄ mass flow, all per day. ``unit_params`` is the
-    unit's slice of the run's parameter vector."""
-    unit = plant.units[name]
-    gas = jax.vmap(lambda s: unit.biogas(s, unit_params))(jnp.asarray(solution.unit_state(name)))
-    zero = jnp.zeros_like(gas.pressure)
-
-    def bar(g):
-        return gas.partial_pressures.get(g, zero) / PA_PER_BAR
-
-    # The unit's flows are per its plant time unit; report per day.
-    flow = gas.flow * _per_day(plant)
-    # Moles of CH4 per m3 of headspace gas (ideal gas), times the vented flow.
-    ch4 = flow * bar("CH4") * PA_PER_BAR / (R_GAS * gas.temperature) * CH4_G_PER_MOL / 1e3
-    return DigesterGas(
-        t=solution.t,
-        Q=flow * gas.pressure / gas.vent_pressure,
-        p_ch4=bar("CH4"),
-        p_co2=bar("CO2"),
-        p_h2=bar("H2"),
-        ch4=ch4,
-    )
-
-
-def _methane_production(plant, solution, params_full) -> float:
-    """Digester methane production (kg CH4/d), time-averaged (the OCI credit)."""
-    return digester_gas(plant, solution, params_full).methane_production()
-
-
-def _feed_temperature_C(plant, solution, params_full, default_C):
-    """Digester-feed temperature (°C), per saved time, so ``heating_energy``
-    time-averages it consistently with the feed flow (rather than using only the
-    final instant). Falls back to ``default_C`` when the streams carry no
-    temperature.
-
-    Temperature presence is structural -- a temperature-agnostic influent leaves
-    every stream ``T = None``, a temperature-carrying one leaves every stream with
-    a ``T`` -- so a ``None`` at the final state means ``None`` throughout: the
-    common (default BSM2) case returns the scalar default after one reconstruction
-    and only a genuinely temperature-carrying run pays the per-step sweep."""
-    final = plant.outputs_at(solution.t_native[-1], solution.state[-1], params_full)
-    feed = final.get(("sludge_mix", "out"))
-    if feed is None or feed.scalars.get("T") is None:
-        return float(default_C)
-    # T is structurally present (a temperature-carrying influent leaves every
-    # stream with a T), so vmap the digester-feed temperature over all saved
-    # times in one vectorised sweep rather than a per-step Python loop.
-    ts = jnp.asarray(solution.t_native)
-
-    def _feed_T(t_i, state_row):
-        states = plant._split_state(state_row)
-        outs, _ = plant._resolve_streams(t_i, states, params_full)
-        return outs[("sludge_mix", "out")].scalars["T"]
-
-    return jax.vmap(_feed_T)(ts, jnp.asarray(solution.state)) - 273.15  # K -> C
-
-
 def _bypass_bod_correction(t, eqi_flat, Qt, Ct, Qb, Cb, model, f_P):
     """Re-weight the effluent BOD for an influent-bypass plant (pure array math).
 
@@ -573,21 +283,6 @@ def _bypass_bod_correction(t, eqi_flat, Qt, Ct, Qb, Cb, model, f_P):
     return eqi, bod_average
 
 
-def _external_carbon_load(plant, solution, t, params_full, model) -> float:
-    """External-carbon dose (kg COD/d, time-averaged): the dose flow times the
-    reagent's readily-biodegradable (SS) concentration. 0 when the plant has no
-    ``external_carbon`` dosing unit. Fixed dose -> constant flow over the window;
-    feedback dose -> the (gain-scaled) controller signal reconstructed per saved
-    state from the control bus."""
-    carbon_unit = plant.units.get(_CARBON_UNIT)
-    if not isinstance(carbon_unit, ReagentDosingUnit):
-        return 0.0
-    ss_idx = model.species_index["SS"]
-    conc = float(carbon_unit.reagent.composition[ss_idx])
-    Q_carbon = dose_flow_series(plant, _CARBON_UNIT, t, solution, params_full)
-    return carbon_mass(t, Q_carbon, conc)
-
-
 def evaluate_bsm2(
     plant,
     solution,
@@ -598,8 +293,8 @@ def evaluate_bsm2(
     internal_recycle_port: str = _INTERNAL_RECYCLE_PORT,
     ras_port: str = _RAS_PORT,
     waste_port: str = _WASTE_PORT,
-    do_saturation: float = _DO_SATURATION,
-    digester_feed_T_C: float = _DIGESTER_FEED_T_C,
+    do_saturation: float = DO_SATURATION,
+    digester_feed_T_C: float = EvaluationSettings.digester_feed_T_C,
     aeration_system=None,
 ) -> BSM2Evaluation:
     """Compute the BSM2 performance indices from a solved plant.
@@ -642,118 +337,80 @@ def evaluate_bsm2(
     BSM2Evaluation
         EQI, OCI and all component terms.
     """
-    model = plant.units["tank1"].model
-    params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
-    # Composition (i_XB / i_XP / f_P) is read with the ASM1 model's *local*
-    # param_index, so it must be sliced from the ASM1 block of the concatenated
-    # plant vector -- not indexed into the full vector (which is correct only while
-    # ASM1 sits at block offset 0).
-    params_asm = plant._params_for_unit("tank1", params_full)
-    t = solution.t
-
-    # The final effluent is whatever the builder recorded on the plant (the
-    # bypass combiner's outlet when an influent bypass is present, otherwise the
-    # secondary overflow); fall back to detection for a plant with no recorded
-    # endpoint.
+    params_full = _full_parameters(plant, params)
     if effluent_port is None:
-        effluent_port = getattr(plant, "effluent_endpoint", None) or (
+        effluent_port = plant.effluent_endpoint or (
             "effluent_mix.out" if "effluent_mix" in plant.units else _EFFLUENT_PORT
         )
-    # Reconstruct every needed output stream in a single pass over the states.
-    streams = _reconstruct(
-        plant,
-        solution,
-        params_full,
-        [
-            effluent_port,
-            disposal_port,
-            internal_recycle_port,
-            ras_port,
-            waste_port,
-            _PRIMARY_UNDERFLOW_PORT,
-            _THICKENER_UNDERFLOW_PORT,
-            _DIGESTER_FEED_PORT,
-        ],
+    roles = {
+        "effluent": effluent_port,
+        "internal_recycle": internal_recycle_port,
+        "ras": ras_port,
+        "wastage": waste_port,
+        "primary_sludge": _PRIMARY_UNDERFLOW_PORT,
+        "thickener_underflow": _THICKENER_UNDERFLOW_PORT,
+        "disposal_sludge": disposal_port,
+    }
+    settings = EvaluationSettings(
+        channels=(),
+        indices=True,
+        roles=roles,
+        aeration_system=aeration_system,
+        do_saturation=do_saturation,
+        digester_feed_T_C=digester_feed_T_C,
     )
-
-    # ----- Effluent quality. -----
-    eff_Q, eff_C = streams[effluent_port]
-    eqi = effluent_quality_index(t, eff_C, eff_Q, model, params=params_asm)
-    averages = effluent_averages(t, eff_C, eff_Q, model, params=params_asm)
-
-    # BSM2 weights the BOD of *bypassed* (untreated) flow at the raw-sewage 0.65
-    # BOD5/BODu coefficient rather than the 0.25 applied to treated effluent. When
-    # an influent bypass
-    # is present the scored effluent is the treated + bypassed mix, so the flat
-    # 0.25-coefficient BOD that effluent_averages returns understates it. Redo the
-    # BOD average as the load-weighted split over the two component streams; this
-    # branch is inert without a bypass (the validated no-bypass path is untouched).
+    ev = evaluate_plant(plant, solution, params_full, settings)
+    eqi = ev.indices["EQI"]
+    averages = _benchmark_averages(plant, solution, params_full, effluent_port)
     if "effluent_mix" in plant.units:
-        # The two source streams feeding the bypass combiner: the treated
-        # secondary-clarifier overflow and the diverted raw influent. The BOD
-        # re-weighting itself is the pure `_bypass_bod_correction` (fast-tested).
-        comp = _reconstruct(plant, solution, params_full, [_EFFLUENT_PORT, "bypass_split.bypass"])
-        Qt, Ct = comp[_EFFLUENT_PORT]
-        Qb, Cb = comp["bypass_split.bypass"]
-        _, _, f_P = _composition(model, params_asm)
-        eqi, bod_average = _bypass_bod_correction(t, eqi, Qt, Ct, Qb, Cb, model, f_P)
-        averages = {**averages, "BOD": bod_average}
-
-    # ----- Aeration + mixing energy (actual kLa over the run). Both span all AS
-    # reactors: anoxic tanks add no aeration (kLa=0) but do need mixing. The
-    # mixing threshold reads the clean-water kLa: the air flow mixes the tank.
-    reactors = _as_reactors(plant)
-    volumes = jnp.asarray([float(unit_volume(plant, n, params)) for n in reactors])
-    AE, air_flow, kla_hist = _aeration_energy(
-        plant, solution, params, t, reactors, aeration_system, do_saturation
-    )
-    V_digester = float(unit_volume(plant, "digester", params))
-    ME = mixing_energy(t, kla_hist, volumes, V_digester)
-    aerated = [reactors[i] for i in range(len(reactors)) if float(jnp.max(kla_hist[:, i])) > 0.0]
-
-    # ----- Pumping energy (the full BSM2 pump set). -----
-    PE = pumping_energy_bsm2(
-        t,
-        {
-            "internal": streams[internal_recycle_port][0],
-            "ras": streams[ras_port][0],
-            "wastage": streams[waste_port][0],
-            "primary_underflow": streams[_PRIMARY_UNDERFLOW_PORT][0],
-            "thickener_underflow": streams[_THICKENER_UNDERFLOW_PORT][0],
-            "dewatering_underflow": streams[disposal_port][0],
-        },
-    )
-
-    # ----- Sludge production (TSS mass flow leaving to disposal, kg/d). -----
-    disp_Q, disp_C = streams[disposal_port]
-    tss_mass_flow = derived_TSS(disp_C, model) * disp_Q * 1e-3
-    sludge = float(time_average(tss_mass_flow, t))
-
-    # ----- External-carbon dose (kg COD/d). -----
-    carbon = _external_carbon_load(plant, solution, t, params_full, model)
-
-    # ----- Digester methane credit + sludge-heating energy. -----
-    methane = _methane_production(plant, solution, params_full)
-    Q_feed = streams[_DIGESTER_FEED_PORT][0]
-    T_feed = _feed_temperature_C(plant, solution, params_full, digester_feed_T_C)
-    HE = heating_energy(t, Q_feed, T_feed, T_target_C=_DIGESTER_TARGET_T_C)
-
-    oci = operational_cost_index_bsm2(AE, PE, ME, sludge, carbon, methane, HE)
-
+        eqi, averages = _bypassed_effluent(plant, solution, params_full, eqi, averages)
+    energy = ev.energy
     return BSM2Evaluation(
         eqi=eqi,
-        oci=oci,
-        aeration_energy=AE,
-        pumping_energy=PE,
-        mixing_energy=ME,
-        sludge_production=sludge,
-        carbon_mass=carbon,
-        methane_production=methane,
-        heating_energy=HE,
+        oci=ev.indices["OCI"],
+        aeration_energy=energy["aeration"],
+        pumping_energy=energy["pumping"],
+        mixing_energy=energy["mixing"],
+        sludge_production=ev.sludge["production"],
+        carbon_mass=ev.dosing.get("carbon", 0.0),
+        methane_production=ev.digester["methane"],
+        heating_energy=ev.digester["heating"],
         effluent=averages,
-        aerated_tanks=aerated,
-        air_flow=air_flow,
+        aerated_tanks=energy["aerated_tanks"],
+        air_flow=energy.get("air_flow"),
     )
+
+
+def _full_parameters(plant, params):
+    """The plant's full parameter vector (its defaults without ``params``)."""
+    return plant._coerce_params(plant.default_parameters() if params is None else params)
+
+
+def _benchmark_averages(plant, solution, params_full, effluent_port):
+    """The benchmark effluent averages of the stream ``effluent_port``, with
+    the composition of the activated-sludge model (``tank1``'s)."""
+    params_asm = plant._params_for_unit("tank1", params_full)
+    eff = plant.stream(solution, effluent_port, params_full)
+    return effluent_averages(eff, params=params_asm)
+
+
+def _bypassed_effluent(plant, solution, params_full, eqi, averages):
+    """The EQI and averages of an influent-bypass plant, its bypassed BOD
+    weighted as raw sewage (:func:`_bypass_bod_correction`).
+
+    BSM2 scores the BOD of the bypassed (untreated) flow at the raw-sewage
+    BOD5/BODu factor 0.65 rather than the 0.25 of treated effluent, so the
+    BOD of the combined effluent is redone over its two component streams:
+    the secondary overflow and the diverted influent.
+    """
+    model = plant.units["tank1"].model
+    _, _, f_P = _composition(model, plant._params_for_unit("tank1", params_full))
+    treated = plant.stream(solution, _EFFLUENT_PORT, params_full)
+    bypassed = plant.stream(solution, "bypass_split.bypass", params_full)
+    eqi, bod_average = _bypass_bod_correction(
+        solution.t, eqi, treated.Q, treated.C, bypassed.Q, bypassed.C, model, f_P
+    )
+    return eqi, {**averages, "BOD": bod_average}
 
 
 @dataclass
@@ -883,7 +540,7 @@ def evaluate_bsm1(
     internal_recycle_port: str = _BSM1_INTERNAL_RECYCLE_PORT,
     ras_port: str = _BSM1_RAS_PORT,
     waste_port: str = _BSM1_WASTE_PORT,
-    do_saturation: float = _DO_SATURATION,
+    do_saturation: float = DO_SATURATION,
     aeration_system=None,
 ) -> BSM1Evaluation:
     """Compute the BSM1 performance indices from a solved plant.
@@ -923,68 +580,33 @@ def evaluate_bsm1(
     BSM1Evaluation
         EQI, OCI and all component terms.
     """
-    model = plant.units["tank1"].model
-    params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
-    # Composition is read with the ASM1 model's local param_index, so slice the
-    # ASM1 block from the concatenated plant vector (see evaluate_bsm2).
-    params_asm = plant._params_for_unit("tank1", params_full)
-    t = solution.t
-
-    # Reconstruct every needed output stream in a single pass over the states.
-    streams = _reconstruct(
-        plant,
-        solution,
-        params_full,
-        [
-            effluent_port,
-            internal_recycle_port,
-            ras_port,
-            waste_port,
-        ],
+    params_full = _full_parameters(plant, params)
+    roles = {
+        "effluent": effluent_port,
+        "internal_recycle": internal_recycle_port,
+        "ras": ras_port,
+        "wastage": waste_port,
+    }
+    settings = EvaluationSettings(
+        channels=(),
+        indices=True,
+        roles=roles,
+        aeration_system=aeration_system,
+        do_saturation=do_saturation,
     )
-
-    # ----- Effluent quality. -----
-    eff_Q, eff_C = streams[effluent_port]
-    eqi = effluent_quality_index(t, eff_C, eff_Q, model, params=params_asm)
-    averages = effluent_averages(t, eff_C, eff_Q, model, params=params_asm)
-
-    # ----- Aeration energy (actual kLa over the run; see _aeration_energy). -----
-    reactors = _as_reactors(plant)
-    volumes = jnp.asarray([float(unit_volume(plant, n, params)) for n in reactors])
-    AE, air_flow, kla_hist = _aeration_energy(
-        plant, solution, params, t, reactors, aeration_system, do_saturation
-    )
-    aerated = [reactors[i] for i in range(len(reactors)) if float(jnp.max(kla_hist[:, i])) > 0.0]
-
-    # ----- Pumping energy (internal recycle + RAS + wastage). -----
-    PE = pumping_energy(
-        t,
-        streams[internal_recycle_port][0],
-        streams[ras_port][0],
-        streams[waste_port][0],
-    )
-
-    # ----- Sludge production (TSS mass flow leaving via wastage, kg/d). -----
-    waste_Q, waste_C = streams[waste_port]
-    tss_mass_flow = derived_TSS(waste_C, model) * waste_Q * 1e-3
-    sludge = float(time_average(tss_mass_flow, t))
-
-    # ----- Mixing energy (mechanical mixing of the unaerated reactors). -----
-    # BSM1 has no digester, so the digester mixing volume is zero.
-    ME = mixing_energy(t, kla_hist, volumes, 0.0)
-
-    oci = operational_cost_index(AE, PE, sludge, mixing=ME)
-
+    ev = evaluate_plant(plant, solution, params_full, settings)
+    averages = _benchmark_averages(plant, solution, params_full, effluent_port)
+    energy = ev.energy
     return BSM1Evaluation(
-        eqi=eqi,
-        oci=oci,
-        aeration_energy=AE,
-        pumping_energy=PE,
-        sludge_production=sludge,
-        mixing_energy=ME,
+        eqi=ev.indices["EQI"],
+        oci=ev.indices["OCI"],
+        aeration_energy=energy["aeration"],
+        pumping_energy=energy["pumping"],
+        sludge_production=ev.sludge["production"],
+        mixing_energy=energy["mixing"],
         effluent=averages,
-        aerated_tanks=aerated,
-        air_flow=air_flow,
+        aerated_tanks=energy["aerated_tanks"],
+        air_flow=energy.get("air_flow"),
     )
 
 
@@ -1049,7 +671,7 @@ def direct_n2o_emission(
         time unit; on a plant without one (``plant.time_unit`` is ``None``), kg N
         per unit of its clock.
     """
-    reactors = _as_reactors(plant)
+    reactors = mixed_reactors(plant)
     # Reactors whose model resolves the dissolved N₂O state.
     n2o_reactors = [n for n in reactors if n2o_species in plant.units[n].model.species_index]
     if not n2o_reactors:
@@ -1066,14 +688,7 @@ def direct_n2o_emission(
         _estimated_n2o_emission(plant, solution, params, estimated, n2o_species, kla_ratio)
     )
     # The transfers are rates per the plant's time unit; report per day.
-    return per_time_unit * _per_day(plant)
-
-
-def _per_day(plant) -> float:
-    """The factor taking a rate per the plant's time unit to a rate per day:
-    1 on a plant in days, and on one with no time unit (no day to convert to).
-    """
-    return 1.0 if plant.time_unit is None else native_time_factor(plant.time_unit, "d")
+    return per_time_unit * per_day_factor(plant)
 
 
 def _solved_n2o_emission(plant, solution, params, tanks, n2o_species) -> float:
@@ -1099,7 +714,7 @@ def _estimated_n2o_emission(plant, solution, params, tanks, n2o_species, kla_rat
 
     if not tanks:
         return 0.0
-    kla_hist = _kla_history(plant, solution, params, tanks, process_water=True)
+    kla_hist = kla_history(plant, solution, params, tanks, process_water=True)
     volumes = jnp.asarray([float(unit_volume(plant, n, params)) for n in tanks])
     s_n2o = jnp.stack([solution.C_named(n, n2o_species) for n in tanks], axis=1)
     sats = []

@@ -54,7 +54,7 @@ def test_biogas_cod_swallows_only_no_digester_error(monkeypatch):
     def _no_digester(*args, **kwargs):
         raise NoDigesterError("this plant has no anaerobic digester")
 
-    monkeypatch.setattr("aquakin.plant.bsm.evaluation.digester_gas", _no_digester)
+    monkeypatch.setattr("aquakin.plant.biogas.digester_gas", _no_digester)
     assert balance._biogas_cod(object(), object(), None) is None
 
     # Any other ValueError is a genuine failure inside digester_gas and must
@@ -62,7 +62,7 @@ def test_biogas_cod_swallows_only_no_digester_error(monkeypatch):
     def _real_bug(*args, **kwargs):
         raise ValueError("genuine bug inside digester_gas")
 
-    monkeypatch.setattr("aquakin.plant.bsm.evaluation.digester_gas", _real_bug)
+    monkeypatch.setattr("aquakin.plant.biogas.digester_gas", _real_bug)
     with pytest.raises(ValueError, match="genuine bug inside digester_gas"):
         balance._biogas_cod(object(), object(), None)
 

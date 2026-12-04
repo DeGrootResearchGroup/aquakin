@@ -35,6 +35,7 @@ _EXPECTED_NAMES = {
     "thickener_overflow",
     "reject",
     "dewatering_reject",
+    "thickener_underflow",
     "disposal_sludge",
 }
 

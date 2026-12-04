@@ -76,15 +76,14 @@ def test_bypass_bod_correction_zero_and_positive_bypass():
 
 
 def test_external_carbon_load_no_unit_is_zero():
-    """No `external_carbon` dosing unit -> zero carbon load (the plant is only
+    """No dosing unit -> zero carbon load (the plant is only
     read for `.units`, so a lightweight stub suffices -- no solve)."""
     from types import SimpleNamespace
 
-    from aquakin.plant.bsm.evaluation import _external_carbon_load
+    from aquakin.plant.dosing import dosed_cod
 
-    model = bsm2_asm1_model()
     plant = SimpleNamespace(units={})
-    assert _external_carbon_load(plant, None, jnp.array([0.0, 1.0]), None, model) == 0.0
+    assert dosed_cod(plant, None, jnp.array([0.0, 1.0]), None) == 0.0
 
 
 def test_external_carbon_load_fixed_dose():
@@ -92,7 +91,7 @@ def test_external_carbon_load_fixed_dose():
     time-averaged. Stubbed unit + reagent, no solve."""
     from types import SimpleNamespace
 
-    from aquakin.plant.bsm.evaluation import _external_carbon_load
+    from aquakin.plant.dosing import dosed_cod
     from aquakin.plant.metrics import carbon_mass
 
     model = bsm2_asm1_model()
@@ -108,7 +107,7 @@ def test_external_carbon_load_fixed_dose():
     plant = SimpleNamespace(units={"external_carbon": unit})
     t = jnp.array([0.0, 1.0])
 
-    carbon = _external_carbon_load(plant, None, t, None, model)
+    carbon = dosed_cod(plant, None, t, None)
     expected = float(carbon_mass(t, jnp.full_like(t, 2.0), 400000.0))
     assert carbon == pytest.approx(expected)
     assert carbon > 0.0

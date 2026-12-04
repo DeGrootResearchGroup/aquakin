@@ -18,9 +18,9 @@ import numpy as np
 import pytest
 
 from aquakin.plant import Aeration, AerationSystem, ExpressionController
+from aquakin.plant.aeration_history import delivered_kla_history, kla_history, plant_aeration_energy
 from aquakin.plant.aeration_system import blower_power_kw, required_airflow
 from aquakin.plant.balance import oxygen_transfer_history
-from aquakin.plant.bsm.evaluation import _aeration_energy, _delivered_kla_history, _kla_history
 
 SIGNAL, GAIN, ALPHA, DO_SAT = 0.04, 0.5, 0.5, 2.0
 T_END = 200.0  # 40 time constants of the slowest tank below
@@ -74,8 +74,8 @@ def test_the_signal_and_energy_kla_stay_clean_water(fouled):
     plant, sol = fouled
     assert float(plant.signals_at(T_END, sol.state[-1])["kla"]) == SIGNAL
     params = plant.default_parameters()
-    clean = _kla_history(plant, sol, params, ["tank"])
-    process = _kla_history(plant, sol, params, ["tank"], process_water=True)
+    clean = kla_history(plant, sol, params, ["tank"])
+    process = kla_history(plant, sol, params, ["tank"], process_water=True)
     assert float(clean[-1, 0]) == pytest.approx(SIGNAL * GAIN, rel=1e-15)
     assert float(process[-1, 0]) == pytest.approx(ALPHA * SIGNAL * GAIN, rel=1e-15)
 
@@ -163,7 +163,7 @@ def test_benchmark_aeration_energy_reads_the_delivered_kla(make_cstr_plant, mode
     else:
         plant = _signal_plant(make_cstr_plant, ALPHA)
     sol = _energy_solve(plant)
-    ae, air_flow, clean = _aeration_energy(
+    ae, air_flow, clean = plant_aeration_energy(
         plant, sol, plant.default_parameters(), sol.t, ["tank"], None, S_SAT
     )
     assert air_flow is None
@@ -181,10 +181,10 @@ def test_benchmark_aeration_energy_includes_the_temperature_factor(make_cstr_pla
     plant = make_cstr_plant(aeration=aer)
     plant.add_unit(ExpressionController("ctl", signal_name="kla", law="c", constants={"c": SIGNAL}))
     sol = _energy_solve(plant)
-    delivered = _delivered_kla_history(plant, sol, None, ["tank"])
+    delivered = delivered_kla_history(plant, sol, None, ["tank"])
     expected = ALPHA * SIGNAL * GAIN * 1.024**10.0
     np.testing.assert_allclose(delivered, expected, rtol=1e-12)
-    ae, _air, _clean = _aeration_energy(plant, sol, None, sol.t, ["tank"], None, S_SAT)
+    ae, _air, _clean = plant_aeration_energy(plant, sol, None, sol.t, ["tank"], None, S_SAT)
     assert ae == pytest.approx(S_SAT / 1800.0 * expected * V_TANK, rel=1e-12)
 
 
@@ -194,7 +194,7 @@ def test_blower_energy_and_air_flow_read_the_clean_water_kla(fouled):
     plant, _sol = fouled
     sol = _energy_solve(plant)
     system = AerationSystem(depth=4.0)
-    ae, air_flow, _clean = _aeration_energy(
+    ae, air_flow, _clean = plant_aeration_energy(
         plant, sol, plant.default_parameters(), sol.t, ["tank"], system, S_SAT
     )
     clean_q = float(required_airflow(SIGNAL * GAIN, V_TANK, system))
