@@ -19,18 +19,29 @@ load-bearing: the operators' RHS, Jacobian and reverse-mode gradients are
 bit-identical to the hand-written versions they replaced, and a reordering that
 is equal only to round-off breaks that.
 
-**IFAS / MBBR biofilm (`plant/ifas.py`).** Three things about this unit are
+**IFAS / MBBR biofilm (`plant/ifas.py`).** These things about this unit are
 load-bearing and easy to get wrong.
 
-- **Layer count.** The depth discretization is **first order**, and its error is
+- **Layer count.** The depth discretization is **second order**, and its error is
   set by the penetration ratio `L_f/delta`, `delta = sqrt(D_eff*K_s/(k*X_f))` —
   not by thickness alone. At `L_f/delta = 4`, four layers put the substrate flux
-  **26%** high; sixteen (the default since the BM1 validation) give ~6% there and
-  ~2% at `L_f/delta = 2`. `IFASUnit.layer_resolution(state)` reads the achieved
+  **2.6%** low and eight (the default) **0.64%**; halving the layer thickness
+  quarters the error. `IFASUnit.layer_resolution(state)` reads the achieved
   resolution off a solved state (largest fractional soluble drop across one
   layer); a few per cent is fine, near 1 means the substrate dies inside one
   cell. The error table is in the class docstring and pinned by
   `tests/validation/test_biofilm_analytical.py`.
+- **A boundary face carries the half cell behind it.** The bulk<->surface
+  transfer and the half cell between the surface face and the first centre act
+  in series; `robin_face_value` (`integrate/finite_volume.py`) solves for the
+  face value both it and the axial-flow inlet need. Using the first cell's
+  centre as the face value instead applies the boundary condition half a cell
+  inside the film, which is a first-order error — it is what held this
+  discretization to first order. **Read the resulting flux from the film side**
+  (`half_cell * (c_face - layers[0])`), never as `kL * (bulk - c_face)`: with a
+  thin boundary layer `kL` is large and `c_face` sits almost on the bulk, so
+  that form cancels and the rounding error reaches the layer rate magnified by
+  `kL / dz`, which costs the solver its step budget on a fine grid.
 - **Steady state.** `run_to_steady_state`'s default `criterion="norm"` is
   **unreliable for this unit**: the held-fixed attached biomass adds
   `n_layers * density` to `||y||` and nothing to `||dy/dt||`, inflating the

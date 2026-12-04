@@ -252,11 +252,17 @@ def _ifas_solution(model, n_layers, thickness=L_F, co2_bulk=C_O2, diffusivity_ra
 
 
 def _extrapolated(model, coarse=32, fine=64, **case):
-    """First-order Richardson extrapolation of the unit's result in ``n_layers``."""
+    """Second-order Richardson extrapolation of the unit's result in ``n_layers``.
+
+    The depth discretization is second order (the surface boundary condition is
+    applied at the face), so the two grids combine as ``(4 h - l) / 3``. Each
+    grid is already close on its own; the extrapolation is what removes the
+    remaining grid dependence from the comparison with the published table.
+    """
     lo = _ifas_solution(model, coarse, **case)
     hi = _ifas_solution(model, fine, **case)
     keys = ("cs_bulk", "cs_base", "co2_base", "flux_s", "flux_o2")
-    return {k: 2.0 * hi[k] - lo[k] for k in keys}, lo, hi
+    return {k: (4.0 * hi[k] - lo[k]) / 3.0 for k in keys}, lo, hi
 
 
 # --- tests --------------------------------------------------------------------
@@ -344,20 +350,24 @@ def test_ifas_unit_reproduces_the_reduced_diffusivity_case(model):
     assert reference["flux_s"] / standard["flux_s"] == pytest.approx(0.80, abs=0.03)
 
 
-def test_coarse_layer_counts_are_inadequate_for_this_biofilm(model):
-    """Four layers -- the ``IFASUnit`` default -- are far off on this biofilm.
+def test_four_layers_are_inadequate_for_this_biofilm_but_the_default_is_not(model):
+    """Four layers are visibly off on this biofilm; sixteen, the default, is not.
 
     BM1's standard case is deeply penetration-limited (the film is several times
-    the penetration depth), which is the regime where the first-order layer
-    discretization needs many layers. Pinning the size of the error keeps the
-    default honest: a user who takes it on a biofilm like this gets a flux that
-    is high by close to ten per cent and an effluent that is wrong by half.
+    the penetration depth), which is the regime that needs the most layers.
+    Pinning both ends keeps the default honest: four layers leave the bulk
+    substrate well over a tenth high, while the default resolves the flux to
+    better than a per cent.
     """
     reference = _reference()
     coarse = _ifas_solution(model, 4)
+    default = _ifas_solution(model, 16)
 
-    assert coarse["flux_s"] > 1.05 * reference["flux_s"]
-    assert coarse["cs_bulk"] < 0.6 * reference["cs_bulk"]
+    assert coarse["flux_s"] < 0.98 * reference["flux_s"]
+    assert coarse["cs_bulk"] > 1.10 * reference["cs_bulk"]
+
+    assert default["flux_s"] == pytest.approx(reference["flux_s"], rel=0.01)
+    assert default["cs_bulk"] == pytest.approx(reference["cs_bulk"], rel=0.03)
 
 
 # --- the cases where the benchmark lets the thickness move -------------------
@@ -440,15 +450,16 @@ def _moving_film(model, n_layers, co2_bulk=C_O2, boundary_layer=1e-9, t_end=200.
 def test_the_film_finds_the_thickness_the_benchmark_reports(model, name):
     """BM1's two moving-thickness cases, which a fixed ``L_f`` cannot reach.
 
-    The discretization is first order, so where a case needs a fine grid the two
-    runs are Richardson-extrapolated; where one grid is already converged it is
-    used directly.
+    The discretization is second order -- in the thickness the film settles at
+    as much as in the solute profile -- so where a case needs a fine grid the
+    two runs are Richardson-extrapolated as ``(4 h - l) / 3``; where one grid is
+    already converged it is used directly.
     """
     spec = PUBLISHED_MOVING[name]
     runs = [_moving_film(model, n, **spec["case"]) for n in spec["n_layers"]]
     if len(runs) == 2:
         coarse, fine = runs
-        got = {k: 2.0 * fine[k] - coarse[k] for k in fine}
+        got = {k: (4.0 * fine[k] - coarse[k]) / 3.0 for k in fine}
     else:
         got = runs[0]
 
