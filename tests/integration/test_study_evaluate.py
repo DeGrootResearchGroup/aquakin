@@ -137,6 +137,8 @@ def test_an_evaluation_reads_the_window_it_is_given(project):
     assert ev["effluent"]["TN"]["mean"] == pytest.approx(tn, rel=1e-10)
     assert not (folder / "results" / "compliance.csv").exists()  # no limits
     assert ev["compliant"] is True
+    read = study_results(folder)
+    assert "table" not in read and read["evaluation"]["window"] == [0.5, 1.0]
 
 
 def test_an_evaluation_of_a_steady_state_reports_its_values(project):
