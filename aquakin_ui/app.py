@@ -252,9 +252,8 @@ class Editor:
                 defaults = {c["name"]: c["default"] for c in info["conditions"]}
                 settings["conditions"] = {k: v for k, v in defaults.items() if v is not None}
             if info:
-                species = [s["name"] for s in info["species"]]
                 for s in self.catalog.settings(kind):
-                    suggested = forms.suggest_species(s, None, species)
+                    suggested = forms.suggest_species(s, None, info["species"])
                     if suggested is not None:
                         settings[s["name"]] = suggested
         self._remember()
@@ -481,6 +480,7 @@ class Editor:
     draw_form = unit_form.draw_form
     reset_form = unit_form.reset_form
     reshape_form = unit_form.reshape_form
+    use_model = unit_form.use_model
     refresh_selection = unit_form.refresh_selection
     confirm_apply = unit_form.confirm_apply
     cancel_apply = unit_form.cancel_apply

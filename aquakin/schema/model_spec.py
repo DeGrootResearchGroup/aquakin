@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import warnings
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -55,6 +56,10 @@ class SpeciesSpec(BaseModel):
     # against the stoichiometry. Advisory metadata: declaring it lets a model
     # carry its own conservation table instead of one hand-maintained elsewhere.
     composition: dict[str, float] = Field(default_factory=dict)
+    # ``soluble``, ``particulate`` or ``gas`` (a gas-phase state the model
+    # carries, such as a digester headspace); see aquakin.core.phases. When
+    # omitted, a name starting with ``X`` is particulate and any other soluble.
+    phase: Literal["soluble", "particulate", "gas"] | None = None
 
     @model_validator(mode="after")
     def _composition_finite(self) -> SpeciesSpec:

@@ -385,6 +385,30 @@ For `feed="batch"`, write a fill-only influent as an expression of time (see
 cycle above `Q="5000*(1 - step(mod(t, 0.65) - 0.1))"`, or as a table whose flow
 steps at the phase boundaries.
 
+An SBR sets its sludge age by wasting. A phase with `waste=True` draws
+`waste_flow` m³/d out of a `waste` port, at the concentration of the bottom of
+the tank: the mixed liquor when the tank is mixed, the settled blanket after a
+settle. `InterfaceSettling` puts the solids the clarified zone does not hold
+into the blanket, thickened at most `max_thickening` times the mixed liquor
+(default 3); `LayeredSettling` wastes its bottom layer. Without a waste phase
+the solids the decant leaves behind build up cycle after cycle.
+
+```python
+wasting = [SBRPhase("fill", 0.1, feed=True), SBRPhase("react", 0.3, kla=240.0),
+           SBRPhase("settle", 0.1, settle=True), SBRPhase("decant", 0.09, decant=True),
+           SBRPhase("waste", 0.01, waste=True), SBRPhase("idle", 0.05)]
+waster = SBRUnit("sbr", model, wasting, full_volume=1000.0, feed_flow=5000.0,
+                 decant_flow=5000.0, waste_flow=5000.0,
+                 settling=InterfaceSettling(v_settle=400.0, area=200.0),
+                 particulate_species=["XI", "XS", "XB_H", "XB_A", "XP", "XND"],
+                 initial_fraction=0.5, conditions={"T": 293.15}, feed="batch")
+print(waster.output_ports)
+# ['effluent', 'waste']
+```
+
+% invisible-code-block: python
+%     assert waster.output_ports == ["effluent", "waste"], "the ports stated above changed"
+
 ### Disinfection
 
 `UVUnit` and `ChlorineContactUnit` pass the process stream through unchanged and

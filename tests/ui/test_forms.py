@@ -26,7 +26,7 @@ def test_rows_come_from_the_catalogue(bsm1_flowsheet):
     assert rows["id"]["widget"] == "readonly" and rows["id"]["value"] == "tank3"
     assert rows["label"]["value"] == "Aerobic zone 1"
     assert rows["model"]["widget"] == "select" and "asm1" in rows["model"]["items"]
-    assert rows["volume"]["value"] == "1333" and rows["volume"]["label"] == "volume *"
+    assert rows["volume"]["value"] == "1333" and rows["volume"]["label"] == "Volume *"
     assert rows["conditions.T"]["value"] == "293.15"
     assert rows["aeration.mode"]["value"] == "kla" and rows["aeration.value"]["value"] == "240"
     assert "Tank liquid volume" in rows["volume"]["hint"]
@@ -58,7 +58,7 @@ def test_a_value_of_the_wrong_type_is_refused(bsm1_flowsheet):
     for r in rows:
         if r["key"] == "volume":
             r["value"] = "large"
-    with pytest.raises(forms.FieldError, match="volume: 'large' is not a number"):
+    with pytest.raises(forms.FieldError, match="Volume: 'large' is not a number"):
         forms.read_rows(bsm1_flowsheet, "tank3", rows)
 
 
@@ -113,9 +113,9 @@ def test_conditions_are_kept_when_the_model_cannot_be_described(bsm1_flowsheet):
 
 def test_a_bad_value_is_named_by_its_field(bsm1_flowsheet):
     for key, text, message in (
-        ("volume", "0,5", "volume: '0,5' is not a number"),
-        ("conditions.T", "warm", "condition T: 'warm' is not a number"),
-        ("aeration.value", "lots", "kla: 'lots' is not a number"),
+        ("volume", "0,5", "Volume: '0,5' is not a number"),
+        ("conditions.T", "warm", "Condition T: 'warm' is not a number"),
+        ("aeration.value", "lots", "kLa: 'lots' is not a number"),
     ):
         rows = forms.rows_for(bsm1_flowsheet, "tank3", _info)
         next(r for r in rows if r["key"] == key)["value"] = text
@@ -123,7 +123,7 @@ def test_a_bad_value_is_named_by_its_field(bsm1_flowsheet):
             forms.read_rows(bsm1_flowsheet, "tank3", rows)
     rows = forms.rows_for(bsm1_flowsheet, "clarifier", _info)
     next(r for r in rows if r["key"] == "n_layers")["value"] = "2.5"
-    with pytest.raises(ValueError, match=r"n_layers: '2\.5' is not a whole number"):
+    with pytest.raises(ValueError, match=r"Number of layers: '2\.5' is not a whole number"):
         forms.read_rows(bsm1_flowsheet, "clarifier", rows)
     rows = forms.rows_for(bsm1_flowsheet, "tank5_split", _info)
     row = next(r for r in rows if r["widget"] == "text" and ":" in str(r["value"]))
@@ -170,9 +170,9 @@ def test_a_bad_value_names_its_row(bsm1_flowsheet):
 
 def test_a_bad_value_is_reported_under_its_label(bsm1_flowsheet):
     """The message names the field as the form shows it, without the required
-    mark ("volume *" is "volume"; aeration's value is "kla", not its row key),
+    mark ("Volume *" is "Volume"; aeration's value is "kLa", not its row key),
     then says what is wrong with the text."""
-    for key, label in [("volume", "volume"), ("aeration.value", "kla")]:
+    for key, label in [("volume", "Volume"), ("aeration.value", "kLa")]:
         rows = forms.rows_for(bsm1_flowsheet, "tank3", _info)
         next(r for r in rows if r["key"] == key)["value"] = "big"
         with pytest.raises(forms.FieldError, match="is not a number") as caught:
@@ -182,7 +182,11 @@ def test_a_bad_value_is_reported_under_its_label(bsm1_flowsheet):
 
 
 def test_settling_species_follow_the_units_model():
-    asm3 = ["SO2", "SS", "XI", "XS", "XH"]
+    """The suggestion is the model's particulates by the phase aquakin reports,
+    not by the name: a species named ``X...`` that is soluble does not settle."""
+    phases = {"SO2": "soluble", "SS": "soluble", "XI": "particulate", "XS": "particulate"}
+    phases |= {"XH": "particulate", "XSOL": "soluble"}
+    asm3 = [{"name": n, "phase": p} for n, p in phases.items()]
     settling = {"name": "particulate_species", "default": ["XS", "XB_H"]}
     assert forms.suggest_species(settling, None, asm3) == ["XI", "XS", "XH"]
     assert forms.suggest_species(settling, ["XS"], asm3) is None  # all in the model
@@ -486,7 +490,7 @@ def test_a_reagent_composed_in_the_form_builds_that_reagent(dosing):
 def test_an_unreadable_composition_entry_is_named(dosing, entries, message):
     dosing.apply("dose", {"flow": 2.0, "reagent": {"model": "asm1"}}, None)
     rows = _reagent_rows(dosing, "asm1", entries=entries)
-    with pytest.raises(forms.FieldError, match=f"^reagent composition: {re.escape(message)}$") as caught:
+    with pytest.raises(forms.FieldError, match=f"^Reagent composition: {re.escape(message)}$") as caught:
         forms.read_rows(dosing, "dose", rows)
     assert caught.value.key == "reagent.composition"
 
@@ -497,7 +501,7 @@ def test_an_unreadable_composition_entry_is_named(dosing, entries, message):
 def test_a_reagent_without_its_model_is_refused_at_the_model(dosing, label, entries):
     rows = _reagent_rows(dosing, label=label, entries=entries)
     with pytest.raises(
-        forms.FieldError, match=r"^reagent model: choose the model the reagent is written in$"
+        forms.FieldError, match=r"^Reagent model: choose the model the reagent is written in$"
     ) as caught:
         forms.read_rows(dosing, "dose", rows)
     assert caught.value.key == "reagent.model"
@@ -563,7 +567,7 @@ def test_the_phases_are_a_table_and_the_settling_model_its_kind_and_arguments(sb
     phases = rows["phases"]
     assert phases["widget"] == "records" and phases["item"] == "phase"
     assert [f["name"] for f in phases["fields"]] == [
-        "name", "duration", "feed", "decant", "kla", "settle", "mixed",
+        "name", "duration", "feed", "decant", "waste", "kla", "settle", "mixed",
     ]  # fmt: skip
     fields = {f["name"]: f for f in phases["fields"]}
     assert fields["duration"]["suffix"] == "d" and fields["kla"]["suffix"] == "1/d"
@@ -573,6 +577,7 @@ def test_the_phases_are_a_table_and_the_settling_model_its_kind_and_arguments(sb
         "duration": "0.3",
         "feed": False,
         "decant": False,
+        "waste": False,
         "kla": "240",
         "settle": False,
         "mixed": "",
@@ -583,13 +588,17 @@ def test_the_phases_are_a_table_and_the_settling_model_its_kind_and_arguments(sb
         "duration": "",
         "feed": False,
         "decant": False,
+        "waste": False,
         "kla": "",
         "settle": False,
         "mixed": "",
     }
     kind = rows["settling.kind"]
     assert (kind["widget"], kind["value"], kind["reshape"]) == ("select", "interface", True)
-    assert kind["items"] == ["interface", "layered"]
+    assert kind["items"] == [
+        {"title": "Interface", "value": "interface"},
+        {"title": "Layered", "value": "layered"},
+    ]
     assert rows["settling.v_settle"]["value"] == "400"
     assert rows["settling.v_settle"]["suffix"] == "m/d"
     assert rows["settling.remix_rate"]["placeholder"] == "1000 (default)"
@@ -608,6 +617,7 @@ def test_an_unedited_sbr_form_gives_back_the_same_settings_and_plant(sbr):
         "duration": 0.1,
         "feed": True,
         "decant": False,
+        "waste": False,
         "settle": False,
         "mixed": None,
     }
@@ -624,8 +634,12 @@ def test_the_feed_mode_is_a_choice_that_shows_only_its_own_settings(sbr):
     rows = _rows(sbr, "sbr")
     feed = rows["feed"]
     assert (feed["widget"], feed["value"], feed["reshape"]) == ("select", "batch", True)
-    assert feed["items"] == ["continuous", "storage", "batch"]
-    assert feed["label"] == "feed *" and feed["placeholder"] == "required"
+    assert feed["items"] == [
+        {"title": "Continuous", "value": "continuous"},
+        {"title": "Storage", "value": "storage"},
+        {"title": "Batch", "value": "batch"},
+    ]
+    assert feed["label"] == "Feed *" and feed["placeholder"] == "required"
     storage = {"storage_volume", "storage_initial_fraction", "overflow_port"}
     assert "feed_flow" in rows and not storage & set(rows)
     settings = sbr.units["sbr"].settings
@@ -687,10 +701,10 @@ def test_phases_edited_reordered_and_added_in_the_form_build_those_phases(sbr):
 @pytest.mark.parametrize(
     ("entry", "message"),
     [
-        ({"duration": "long"}, "phases: phase 2 (react): duration: 'long' is not a number"),
-        ({"duration": "nan"}, "phases: phase 2 (react): duration: 'nan' is not a finite number"),
-        ({"duration": ""}, "phases: phase 2 (react): give duration"),
-        ({"name": "", "duration": "0.2"}, "phases: phase 2: give name"),
+        ({"duration": "long"}, "Phases: phase 2 (react): duration: 'long' is not a number"),
+        ({"duration": "nan"}, "Phases: phase 2 (react): duration: 'nan' is not a finite number"),
+        ({"duration": ""}, "Phases: phase 2 (react): give duration"),
+        ({"name": "", "duration": "0.2"}, "Phases: phase 2: give name"),
     ],
 )
 def test_an_unreadable_phase_is_named_with_its_field(sbr, entry, message):
@@ -705,7 +719,7 @@ def test_an_unreadable_phase_is_named_with_its_field(sbr, entry, message):
 def test_a_settling_argument_that_cannot_be_read_names_its_field(sbr):
     rows = _edit(forms.rows_for(sbr, "sbr", _info), settling__area="wide")
     with pytest.raises(
-        forms.FieldError, match=r"^settling area: 'wide' is not a number$"
+        forms.FieldError, match=r"^Settling: Area: 'wide' is not a number$"
     ) as caught:
         forms.read_rows(sbr, "sbr", rows)
     assert caught.value.key == "settling.area"
@@ -716,7 +730,7 @@ def test_a_new_sbr_is_drawn_with_an_empty_table_and_no_settling_model(ui_catalog
         ui_catalog, {"format": 2, "name": "p", "units": {"s": {"kind": "sbr", "model": "asm1"}}}
     )
     rows = _rows(doc, "s")
-    assert rows["phases"]["value"] == [] and rows["phases"]["label"] == "phases *"
+    assert rows["phases"]["value"] == [] and rows["phases"]["label"] == "Phases *"
     assert rows["settling.kind"]["value"] == "" and rows["settling.kind"]["placeholder"] == "required"
     assert not any(k.startswith("settling.") and k != "settling.kind" for k in rows)
     _, settings = forms.read_rows(doc, "s", forms.rows_for(doc, "s", _info))
@@ -759,7 +773,7 @@ def test_a_law_is_a_text_field_and_its_constants_named_number_rows(controllers):
         {"name": "sp", "value": "1"},
         {"name": "offset", "value": "120"},
     ]
-    assert rows["signal_name"]["label"] == "signal_name *"
+    assert rows["signal_name"]["label"] == "Signal name *"
 
 
 def test_constants_edited_in_the_form_build_that_controller(controllers):
@@ -791,8 +805,8 @@ def test_constants_all_left_blank_read_back_unset(controllers):
 @pytest.mark.parametrize(
     ("entries", "message"),
     [
-        ([{"name": "", "value": "3"}], "constants: give the name of the value 3"),
-        ([{"name": "Kp", "value": ""}], "constants: give Kp a value"),
+        ([{"name": "", "value": "3"}], "Constants: give the name of the value 3"),
+        ([{"name": "Kp", "value": ""}], "Constants: give Kp a value"),
         ([{"name": "Kp", "value": "1"}, {"name": "Kp", "value": "2"}], "Kp is listed twice"),
         ([{"name": "Kp", "value": "big"}], "'big' is not a number"),
     ],
@@ -813,7 +827,7 @@ def test_the_measured_port_exists_only_with_a_model(ui_catalog, controllers):
 def test_an_aeration_read_from_a_signal_is_its_name(controllers):
     rows = _rows(controllers, "tank")
     assert rows["aeration.mode"]["value"] == "kla_signal"
-    assert "kla_signal" in rows["aeration.mode"]["items"]
+    assert {"title": "kLa signal", "value": "kla_signal"} in rows["aeration.mode"]["items"]
     assert rows["aeration.value"]["value"] == "kla" and rows["aeration.value"]["suffix"] == ""
     rows["aeration.value"]["value"] = "kla_tank3"
     _, settings = forms.read_rows(controllers, "tank", list(rows.values()))
@@ -835,3 +849,56 @@ def test_a_dose_read_from_a_signal_is_a_text_field(controllers):
     assert rows["flow_signal"]["widget"] == "text" and rows["flow_signal"]["value"] == "q"
     _, settings = forms.read_rows(controllers, "dose", list(rows.values()))
     assert settings["flow_signal"] == "q" and "flow" not in settings
+
+
+def test_settings_the_catalogue_calls_advanced_are_marked_for_the_more_settings_group(
+    bsm1_flowsheet,
+):
+    rows = _rows(bsm1_flowsheet, "tank3")
+    assert rows["output_port"]["advanced"] and rows["input_port_names"]["advanced"]
+    assert not rows["volume"]["advanced"] and not rows["model"]["advanced"]
+    assert not rows["aeration.mode"]["advanced"]
+
+
+def test_another_model_moves_a_units_settings_and_its_aerated_species():
+    """ASM3 names oxygen ``SO2``, so an aerated ASM1 tank (``SO``) moved to it
+    aerates ``SO2``; a species the new model has, or no aeration, stays."""
+    aerated = {"model": "asm1", "volume": 1.0, "aeration": {"kla": 240.0, "species": "SO"}}
+    moved = forms.with_model(aerated, "asm3", _info("asm3"))
+    assert moved == {"model": "asm3", "volume": 1.0, "aeration": {"kla": 240.0, "species": "SO2"}}
+    assert aerated["model"] == "asm1"  # a copy
+    assert forms.with_model(aerated, "asm1_ammonia_limitation", _info("asm1_ammonia_limitation")) == {
+        **aerated,
+        "model": "asm1_ammonia_limitation",
+    }
+    assert forms.with_model({"model": "asm1"}, "asm3", _info("asm3")) == {"model": "asm3"}
+    assert forms.with_model(aerated, "mine", None) == {**aerated, "model": "mine"}
+
+
+def test_the_other_models_are_counted_most_used_first(ui_catalog, bsm1_flowsheet):
+    doc = Flowsheet.from_spec(ui_catalog, bsm1_flowsheet.to_spec())
+    assert doc.other_models("tank1") == []
+    for uid in ("tank1", "tank2"):
+        doc.units[uid].settings["model"] = "asm3"
+    doc.units["tank3"].settings["model"] = "asm2d"
+    others = doc.other_models("tank1")
+    assert others[0]["model"] == "asm1" and others[0]["count"] == len(doc.units) - 3
+    assert others[1:] == [{"model": "asm2d", "count": 1}]
+    assert {o["model"] for o in doc.other_models("tank3")} == {"asm1", "asm3"}
+
+
+def test_units_across_a_translator_keep_their_own_model(ui_catalog):
+    """In BSM2 the digester runs ADM1 behind translators: the activated-sludge
+    tanks are offered no other model, and the digester's group is itself."""
+    path = PROJECTS / "bsm2" / "flowsheet.yaml"
+    doc = Flowsheet.from_spec(ui_catalog, yaml.safe_load(path.read_text()), base_dir=path.parent)
+    assert doc.other_models("tank5") == [] and doc.other_models("digester") == []
+    assert doc.wired_without_translator("digester") == {"digester"}
+    assert {"tank1", "tank5", "settler"} <= doc.wired_without_translator("tank5")
+    doc.units["tank1"].settings["model"] = "asm3"
+    on_asm1 = [
+        u for u in doc.wired_without_translator("tank1")
+        if doc.units[u].settings.get("model") == "asm1_bsm2"
+    ]
+    assert doc.other_models("tank1") == [{"model": "asm1_bsm2", "count": len(on_asm1)}]
+    assert len(on_asm1) > 10

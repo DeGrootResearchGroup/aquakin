@@ -13,8 +13,20 @@ import pytest
 
 import aquakin
 from aquakin.plant import CSTRUnit, IdealClarifier, InfluentSeries, Plant, RatioSplitter
+from aquakin.plant.aeration_system import AerationSystem, required_airflow
+from aquakin.plant.biogas import digester_gas
 from aquakin.plant.cost import CostFactors
-from aquakin.plant.performance import EvaluationSettings, Limit, evaluate_plant, plant_roles
+from aquakin.plant.digester import ADM1DigesterUnit
+from aquakin.plant.dosing import DosingUnit, Reagent
+from aquakin.plant.interfaces import ADM1toASM1, ASM1toADM1
+from aquakin.plant.metrics import derived_TSS
+from aquakin.plant.performance import (
+    EvaluationSettings,
+    Limit,
+    evaluate_plant,
+    missing_roles,
+    plant_roles,
+)
 from aquakin.plant.results import PlantSolution
 
 LIMITS = (
@@ -161,6 +173,29 @@ def test_a_plant_without_a_wastage_stream_reports_what_it_can(two_tanks):
     ]
 
 
+def test_plant_evaluate_is_evaluate_plant(two_tanks):
+    plant, sol = two_tanks
+    settings = EvaluationSettings(indices=True)
+    bound = plant.evaluate(sol, settings=settings)
+    free = evaluate_plant(plant, sol, settings=settings)
+    assert bound.as_dict() == free.as_dict()
+
+
+def test_the_roles_an_activated_sludge_plant_lacks_are_listed(held_bsm1, two_tanks, asm1):
+    """BSM1 names both; the two tanks name only their effluent; a plant
+    without an activated-sludge reactor needs neither, named or not."""
+    assert missing_roles(held_bsm1[0]) == []
+    assert missing_roles(two_tanks[0]) == ["wastage"]
+    unnamed = Plant("unnamed", time_unit="d")
+    unnamed.add_unit(two_tanks[0].units["first"])
+    unnamed.add_influent("feed", two_tanks[0].influents["feed"], to="first.in")
+    assert missing_roles(unnamed) == ["effluent", "wastage"]
+    separator = Plant("separator", time_unit="d")
+    separator.add_unit(IdealClarifier("clarifier", asm1, underflow_Q=100.0))
+    separator.add_influent("feed", InfluentSeries.constant(asm1, Q=2000.0), to="clarifier.inlet")
+    assert missing_roles(separator) == []
+
+
 def test_a_plant_that_declares_less_says_what_it_left_out(asm2d):
     """An hour clock (the energy formulas are per day), no wastage stream and a
     model without ASM1's states: each part left out is noted, nothing guessed."""
@@ -196,14 +231,17 @@ def test_a_plant_without_an_effluent_reports_none(two_tanks):
     assert ev.notes[-1] == "OCI: it needs the energy and the sludge production"
 
 
-def test_a_plant_without_a_reactor_has_no_energy_or_sludge(asm1):
+def test_a_plant_without_a_reactor_has_no_energy_or_sludge_age(asm1):
+    """The wasted sludge is still measured: the clarifier captures 99.8 % of
+    the 2000 m³/d × 100 g/m³ of XS, whose TSS is 0.75 g per g COD."""
     plant = Plant("separator", time_unit="d")
     plant.add_unit(IdealClarifier("clarifier", asm1, underflow_Q=100.0))
     plant.add_influent("feed", InfluentSeries.constant(asm1, Q=2000.0, XS=100.0), to="clarifier.inlet")
     plant.register_stream("effluent", "clarifier.overflow")
     plant.register_stream("wastage", "clarifier.underflow")
     ev = evaluate_plant(plant, _held(plant))
-    assert ev.energy == {} and ev.sludge == {}
+    assert ev.energy == {}
+    assert ev.sludge == {"production": pytest.approx(0.998 * 2000.0 * 100.0 * 0.75 * 1e-3, rel=1e-12)}
     assert ev.notes[1:] == [
         "energy: the plant has no activated-sludge reactor",
         "sludge: the plant has no activated-sludge reactor with a volume",
@@ -231,7 +269,7 @@ def test_the_sludge_figures_need_the_main_influent_named_feed(asm1):
     a tenth of the outflow at the tank's MLSS."""
     plant = _wasting_tank(asm1, "raw")
     ev = evaluate_plant(plant, _held(plant))
-    assert ev.sludge == {}
+    unnamed = ev.sludge  # the wasted sludge alone, which needs no main influent
     assert ev.notes[-1] == (
         "sludge: the plant has influents ['carbon', 'raw']; name the main one 'feed' "
         "to report the HRT and F:M against it"
@@ -242,6 +280,7 @@ def test_the_sludge_figures_need_the_main_influent_named_feed(asm1):
     assert sludge["SRT"] == pytest.approx(1000.0 / 2001.0, rel=1e-12)
     assert sludge["HRT"] == pytest.approx(0.5, rel=1e-12)
     assert sludge["production"] == pytest.approx(0.1 * 2001.0 * sludge["MLSS"] * 1e-3, rel=1e-12)
+    assert unnamed == {"production": pytest.approx(sludge["production"], rel=1e-12)}
 
 
 def test_bod_alone_is_measured_without_the_other_channels(held_evaluation):
@@ -249,3 +288,137 @@ def test_bod_alone_is_measured_without_the_other_channels(held_evaluation):
     ev = evaluate_plant(plant, sol, settings=EvaluationSettings(channels=("BOD",)))
     assert list(ev.effluent) == ["BOD"]
     assert ev.effluent["BOD"]["mean"] == pytest.approx(bsm.effluent["BOD"], rel=1e-12)
+
+
+def test_the_temperature_is_reported_in_celsius():
+    """The plant runs in kelvin; the evaluation labels T in °C, so its values
+    are in °C too."""
+    m = aquakin.load_model("asm1")
+    plant = Plant("warm", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", m, 1000.0, ["in"], conditions={"T": 293.15}))
+    plant.add_influent("feed", InfluentSeries.constant(m, Q=2000.0, T=288.15, SNH=30.0), to="tank.in")
+    plant.register_stream("effluent", "tank.out")
+    ev = evaluate_plant(plant, _held(plant), settings=EvaluationSettings(channels=("T",)))
+    assert ev.effluent["T"]["unit"] == "°C"
+    assert ev.effluent["T"]["mean"] == pytest.approx(15.0, rel=1e-9)
+
+
+@pytest.fixture(scope="module")
+def digesting(asm1, adm1):
+    """A tank dosed 2 m³/d of 400 kg COD/m³ carbon and fed 2000 m³/d at 15 °C,
+    wasting 5 % of its outflow to a 35 °C digester whose sludge a clarifier
+    dewaters (underflow 10 m³/d): the plant that names a disposal stream and
+    has a digester. Building its streams compiles the ADM1 translators once
+    (about 15 s), shared by this module's digester tests, the only fast-tier
+    cover of the digester and dosing figures."""
+    plant = Plant("digesting", time_unit="d")
+    plant.add_unit(DosingUnit("carbon", Reagent.from_species(asm1, SS=400000.0), flow=2.0))
+    plant.add_unit(CSTRUnit("tank", asm1, 1000.0, ["in"], conditions={"T": 293.15}))
+    plant.add_unit(RatioSplitter("split", asm1, {"eff": 0.95, "waste": 0.05}))
+    plant.add_unit(ADM1DigesterUnit(name="digester", model=adm1, volume=500.0, conditions={"T": 308.15}))
+    plant.add_unit(IdealClarifier("dewatering", asm1, underflow_Q=10.0))
+    feed = InfluentSeries.constant(asm1, Q=2000.0, T=288.15, XS=100.0, SS=50.0)
+    plant.add_influent("feed", feed, to="carbon.in")
+    plant.connect("carbon.out", "tank.in")
+    plant.connect("tank.out", "split.in")
+    plant.connect("split.waste", "digester", translator=ASM1toADM1(source_model=asm1, target_model=adm1))
+    plant.connect("digester", "dewatering", translator=ADM1toASM1(source_model=adm1, target_model=asm1))
+    plant.register_stream("effluent", "split.eff")
+    plant.register_stream("wastage", "split.waste")
+    plant.register_stream("disposal_sludge", "dewatering.underflow")
+    sol = _held(plant)
+    return plant, sol, evaluate_plant(plant, sol, settings=EvaluationSettings(indices=True, channels=()))
+
+
+def test_a_digester_adds_its_methane_heating_and_the_bsm2_cost_index(digesting):
+    """Heating ``HE = 24 h × (35 − 15) K × Q_w × ρ c_p / 86400 s`` for the
+    wasted 5 % of 2002 m³/d; the dose's COD is its flow times its SS; the
+    disposal sludge is pumped at 0.004 kWh/m³ beside the wastage's 0.05; and
+    the OCI is BSM2's, which counts all three."""
+    plant, sol, ev = digesting
+    q_waste = 0.05 * 2002.0
+    assert ev.digester["heating"] == pytest.approx(24.0 * 20.0 * q_waste * 1000.0 * 4.186 / 86400.0, rel=1e-12)
+    assert ev.digester["methane"] == pytest.approx(digester_gas(plant, sol).methane_production(), rel=1e-12)
+    assert ev.digester["methane"] > 0
+    assert ev.dosing == {"carbon": pytest.approx(2.0 * 400000.0 * 1e-3, rel=1e-12)}
+    assert ev.energy["pumping"] == pytest.approx(0.05 * q_waste + 0.004 * 10.0, rel=1e-12)
+    disposal = sol.stream("disposal_sludge")
+    production = float(np.asarray(derived_TSS(disposal.C, plant.units["tank"].model) * disposal.Q)[0]) * 1e-3
+    assert ev.sludge["production"] == pytest.approx(production, rel=1e-12)
+    e, he, ch4 = ev.energy, ev.digester["heating"], ev.digester["methane"]
+    oci = (
+        e["aeration"] + e["pumping"] + e["mixing"] + 3 * ev.sludge["production"]
+        + 3 * ev.dosing["carbon"] - 6 * ch4 + max(0.0, he - 7 * ch4)
+    )
+    assert ev.indices["OCI"] == pytest.approx(oci, rel=1e-12)
+
+
+def test_roles_given_replace_the_plants_and_are_checked(digesting):
+    """Without the disposal role the wasted sludge is the production, as on
+    BSM1, and nothing else is pumped; a role that is not one is refused."""
+    plant, sol, ev = digesting
+    roles = {"effluent": "split.eff", "wastage": "split.waste"}
+    other = evaluate_plant(plant, sol, settings=EvaluationSettings(channels=(), roles=roles))
+    assert other.roles == roles
+    wasted = sol.stream("wastage")
+    production = float(np.asarray(derived_TSS(wasted.C, plant.units["tank"].model) * wasted.Q)[0]) * 1e-3
+    assert other.sludge["production"] == pytest.approx(production, rel=1e-12)
+    assert other.energy["pumping"] == pytest.approx(0.05 * 0.05 * 2002.0, rel=1e-12)
+    disposal_only = {"disposal_sludge": "dewatering.underflow"}
+    ev = evaluate_plant(plant, sol, settings=EvaluationSettings(channels=(), roles=disposal_only))
+    assert list(ev.sludge) == ["production"]
+    assert "sludge: name the streams 'wastage' and 'effluent' to report its age" in ev.notes
+    with pytest.raises(ValueError, match=r"unknown evaluation roles \['sludge'\]"):
+        evaluate_plant(plant, sol, settings=EvaluationSettings(roles={"sludge": "split.waste"}))
+
+
+def test_without_a_digester_the_dose_is_reported_but_not_in_the_bsm1_index(asm1):
+    """A dosed tank without a digester: its OCI is BSM1's, so the note says the
+    dose is left out of it."""
+    plant = Plant("dosed", time_unit="d")
+    plant.add_unit(DosingUnit("carbon", Reagent.from_species(asm1, SS=400000.0), flow=2.0))
+    plant.add_unit(CSTRUnit("tank", asm1, 1000.0, ["in"], conditions={"T": 293.15}))
+    plant.add_unit(RatioSplitter("split", asm1, {"eff": 0.95, "waste": 0.05}))
+    plant.add_influent("feed", InfluentSeries.constant(asm1, Q=2000.0, SS=50.0), to="carbon.in")
+    plant.connect("carbon.out", "tank.in")
+    plant.connect("tank.out", "split.in")
+    plant.register_stream("effluent", "split.eff")
+    plant.register_stream("wastage", "split.waste")
+    ev = evaluate_plant(plant, _held(plant), settings=EvaluationSettings(indices=True, channels=()))
+    assert ev.digester == {} and ev.dosing == {"carbon": pytest.approx(800.0, rel=1e-12)}
+    e = ev.energy
+    oci = e["aeration"] + e["pumping"] + e["mixing"] + 5 * ev.sludge["production"]
+    assert ev.indices["OCI"] == pytest.approx(oci, rel=1e-12)
+    assert ev.notes[-1] == "OCI: without a digester it is BSM1's, which does not count dosing"
+
+
+def test_a_digester_fed_other_than_by_one_unit_is_refused(asm1, adm1):
+    plant = Plant("raw digester", time_unit="d")
+    plant.add_unit(ADM1DigesterUnit(name="digester", model=adm1, volume=500.0))
+    to_adm1 = ASM1toADM1(source_model=asm1, target_model=adm1)
+    plant.add_influent("sludge", InfluentSeries.constant(asm1, Q=100.0, XS=1000.0), to="digester", translator=to_adm1)
+    with pytest.raises(ValueError, match="must be fed by one unit's outlet to evaluate its heating"):
+        evaluate_plant(plant, _held(plant))
+
+
+def test_an_aeration_system_gives_the_blowers_air_flow(held_bsm1):
+    """BSM1's tanks 3 and 4 at kLa 240 /d and tank 5 at 84 /d, 1333 m³ each:
+    the air flow is the sum of each tank's ``SOTR / (SOTE · o₂ per air)``."""
+    plant, sol, _ = held_bsm1
+    system = AerationSystem(depth=4.0)
+    ev = evaluate_plant(plant, sol, settings=EvaluationSettings(channels=(), aeration_system=system))
+    expected = sum(float(required_airflow(kla, 1333.0, system)) for kla in (240.0, 240.0, 84.0))
+    assert ev.energy["air_flow"] == pytest.approx(expected, rel=1e-12)
+    assert "air_flow" not in evaluate_plant(plant, sol, settings=EvaluationSettings(channels=())).energy
+
+
+def test_a_dose_whose_model_has_no_cod_is_noted(simple_model):
+    """The decay model's species are in mol/L, so its dose has no COD to count."""
+    plant = Plant("dosed decay", time_unit="d")
+    plant.add_unit(DosingUnit("dose", Reagent.from_species(simple_model, A=1.0), flow=1.0))
+    plant.add_unit(CSTRUnit("tank", simple_model, 1.0, ["in"], conditions={"T": 293.15}))
+    plant.add_influent("feed", InfluentSeries.constant(simple_model, Q=10.0, A=1.0), to="dose.in")
+    plant.connect("dose.out", "tank.in")
+    ev = evaluate_plant(plant, _held(plant), settings=EvaluationSettings(channels=()))
+    assert ev.dosing == {}
+    assert "dosing: model 'simple_decay' has no species that carries COD." in ev.notes

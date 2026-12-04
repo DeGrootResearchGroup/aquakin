@@ -66,7 +66,8 @@ An SBR's ``phases`` are a list of mappings with :class:`~aquakin.plant.sbr.SBRPh
 and its ``settling`` a mapping naming a ``kind`` (``interface`` or ``layered``)
 with that model's arguments; a field left out takes its default, and every
 field is written. Its ``feed`` mode (``continuous``, ``storage`` or ``batch``)
-is required, and the holding volume's settings go with ``feed: storage``.
+is required, the holding volume's settings go with ``feed: storage``, and
+``waste_flow`` goes with a phase that has ``waste: true``.
 """
 
 from __future__ import annotations
@@ -86,6 +87,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from aquakin.core.time_expr import is_time_expression
 from aquakin.plant.errors import NAME_PATTERN, error_reply
+from aquakin.plant.performance import missing_roles
 
 if TYPE_CHECKING:
     from aquakin.core.model import CompiledModel
@@ -459,7 +461,7 @@ def _load_models(doc: _Document, base_dir: Path | None) -> tuple[dict, dict]:
         except SpecError:
             raise
         except Exception as exc:
-            raise SpecError(f"{where}: {type(exc).__name__}: {exc}") from None
+            raise SpecError(f"{where}: {error_reply(exc)['error']}") from None
         if ref.source != "shipped" and ref.copy_of is None and name in _shipped_names():
             raise SpecError(
                 f"{where}: '{name}' is the name of a shipped model; give the model in "
@@ -527,7 +529,7 @@ def _build_translator(spec: dict, src_model, dst_model, where: str):
     try:
         return cls(source_model=src_model, target_model=dst_model, **full)
     except Exception as exc:
-        raise SpecError(f"{where}: translator: {type(exc).__name__}: {exc}") from None
+        raise SpecError(f"{where}: translator: {error_reply(exc)['error']}") from None
 
 
 def _build_seed(seed: _Seed, model):
@@ -604,7 +606,7 @@ def plant_from_spec(cls, spec, *, base_dir=None):
                 clock=doc.options.time_unit,
             )
         except Exception as exc:
-            raise SpecError(f"{where}: {type(exc).__name__}: {exc}") from None
+            raise SpecError(f"{where}: {error_reply(exc)['error']}") from None
         if entry.kind == "influent":
             influents[uid] = built
         else:
@@ -642,7 +644,7 @@ def plant_from_spec(cls, spec, *, base_dir=None):
         except SpecError:
             raise
         except Exception as exc:
-            raise SpecError(f"{where} ({src} -> {dst}): {type(exc).__name__}: {exc}") from None
+            raise SpecError(f"{where} ({src} -> {dst}): {error_reply(exc)['error']}") from None
     for name, n in fed.items():
         if n != 1:
             raise SpecError(f"influent '{name}' must feed exactly one unit input; it feeds {n}")
@@ -651,7 +653,7 @@ def plant_from_spec(cls, spec, *, base_dir=None):
         try:
             plant.register_stream(name, endpoint)
         except Exception as exc:
-            raise SpecError(f"streams.{name}: {type(exc).__name__}: {exc}") from None
+            raise SpecError(f"streams.{name}: {error_reply(exc)['error']}") from None
     plant.influent_endpoint = doc.influent_endpoint
     plant.effluent_endpoint = doc.effluent_endpoint
     # Rebuilt plants of one spec compile the same programs, so they share them
@@ -1465,8 +1467,11 @@ def check_spec(spec, *, base_dir=None) -> dict:
     Returns
     -------
     dict
-        ``{"ok": True, "unfed": [...], "dangling": [...], "recycles": [...]}``
-        when the plant builds (``unfed`` input ports are the errors), or
+        ``{"ok": True, "unfed": [...], "dangling": [...], "recycles": [...],
+        "warnings": [...]}`` when the plant builds (``unfed`` input ports are
+        the errors; ``warnings`` name the evaluation roles, ``effluent`` and
+        ``wastage``, that a plant with an activated-sludge reactor does not
+        name in its ``streams:``), or
         ``{"ok": False, "error": message, "type": class name}`` when it does
         not (see :func:`~aquakin.plant.errors.error_reply`).
     """
@@ -1478,7 +1483,8 @@ def check_spec(spec, *, base_dir=None) -> dict:
             # unfed; a SpecWarning (a model or file changed since the spec was
             # written) is not part of it.
             warnings.simplefilter("ignore", SpecWarning)
-            result = Plant.from_spec(spec, base_dir=base_dir).check()
+            plant = Plant.from_spec(spec, base_dir=base_dir)
+            result = plant.check()
     except Exception as exc:
         return {"ok": False, **error_reply(exc)}
     return {
@@ -1486,4 +1492,16 @@ def check_spec(spec, *, base_dir=None) -> dict:
         "unfed": list(result.unfed_ports),
         "dangling": list(result.dangling_outputs),
         "recycles": list(result.recycles),
+        "warnings": [
+            f"no stream is named '{role}': name it under streams: for an evaluation "
+            f"to report the {_ROLE_FIGURES[role]}"
+            for role in missing_roles(plant)
+        ],
     }
+
+
+#: What an evaluation cannot report without each role ``check_spec`` warns about.
+_ROLE_FIGURES = {
+    "effluent": "effluent quality",
+    "wastage": "sludge production and age",
+}

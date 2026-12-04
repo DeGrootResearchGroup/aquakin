@@ -36,7 +36,7 @@ model:
     - "Strous, M., Kuenen, J.G. & Jetten, M.S.M. (1999). Key physiology of anaerobic ammonium oxidation. Appl. Environ. Microbiol. 65(7), 3248-3250."
 
 species:
-  - {name: XAMX, default_concentration: 10.0, units: "g_COD/m3", description: "Anaerobic ammonium-oxidising bacteria (anammox)"}
+  - {name: XAMX, default_concentration: 10.0, units: "g_COD/m3", description: "Anaerobic ammonium-oxidising bacteria (anammox)", phase: particulate}
 
 populations:
   - {name: AMX, biomass: XAMX, substrates: [SNH4, SNO2], may_produce: [SNO3], description: "Anammox bacteria"}

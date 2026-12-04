@@ -269,7 +269,18 @@ def test_serve_checks_a_whole_spec():
     out = io.StringIO()
     serve(io.StringIO(requests + "\n"), out)
     good, bad = (json.loads(line)["result"] for line in out.getvalue().splitlines())
-    assert good == {"ok": True, "unfed": [], "dangling": ["tank.out"], "recycles": []}
+    assert good == {
+        "ok": True,
+        "unfed": [],
+        "dangling": ["tank.out"],
+        "recycles": [],
+        "warnings": [
+            "no stream is named 'effluent': name it under streams: for an evaluation "
+            "to report the effluent quality",
+            "no stream is named 'wastage': name it under streams: for an evaluation "
+            "to report the sludge production and age",
+        ],
+    }
     assert not bad["ok"] and bad["error"].startswith("units.tank:")
     assert bad["type"] == "SpecError"
 
@@ -651,6 +662,20 @@ def test_a_storage_fed_sbrs_port_rules_give_the_built_units_ports():
     assert (built.storage_volume, built.storage_initial_fraction) == (50.0, 0.5)
 
 
+
+def test_a_wasting_sbrs_port_rules_give_the_built_units_waste_port():
+    """The waste port follows ``waste_flow``, which the unit requires exactly
+    when a phase wastes, so the rules and the built unit agree; a waste phase
+    without the flow is refused by the check."""
+    phases = [*BUILDABLE["sbr"]["phases"], {"name": "waste", "duration": 0.05, "waste": True}]
+    settings = {**BUILDABLE["sbr"], "phases": phases, "waste_flow": 2.0, "waste_port": "was"}
+    out = check_unit("sbr", "s", settings)
+    assert out["ok"], out
+    assert (out["inputs"], out["outputs"]) == (["feed"], ["effluent", "was"])
+    assert unit_kind("sbr").ports_for(settings) == (out["inputs"], out["outputs"])
+    refused = check_unit("sbr", "s", {**settings, "waste_flow": None})
+    assert not refused["ok"] and "waste_flow must be a positive number" in refused["error"]
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [
@@ -689,13 +714,13 @@ def test_an_sbrs_phases_and_settling_describe_their_fields():
         True,
     )
     fields = {f["name"]: f for f in phases.fields}
-    assert list(fields) == ["name", "duration", "feed", "decant", "kla", "settle", "mixed"]
+    assert list(fields) == ["name", "duration", "feed", "decant", "waste", "kla", "settle", "mixed"]
     assert fields["duration"]["type"] == "number" and fields["duration"]["required"]
     assert fields["mixed"]["type"] == "boolean" and fields["mixed"]["optional"]
     assert fields["kla"]["default"] == 0.0 and "(1/d)" in fields["kla"]["help"]
     kinds = {k: [f["name"] for f in v] for k, v in settling.fields.items()}
     assert kinds == {
-        "interface": ["v_settle", "area", "remix_rate"],
+        "interface": ["v_settle", "area", "remix_rate", "max_thickening"],
         "layered": ["n_layers", "v_settle", "area", "remix_rate"],
     }
     layers = settling.fields["layered"][0]
@@ -724,6 +749,7 @@ def test_an_sbr_built_from_plain_settings_has_those_phases_and_settling():
         "duration": 0.1,
         "feed": False,
         "decant": True,
+        "waste": False,
         "kla": 0.0,
         "settle": False,
         "mixed": None,
@@ -733,6 +759,7 @@ def test_an_sbr_built_from_plain_settings_has_those_phases_and_settling():
         "v_settle": 1.0,
         "area": 10.0,
         "remix_rate": 1000.0,
+        "max_thickening": 3.0,
     }
 
 
@@ -765,3 +792,105 @@ def test_a_phase_with_no_plain_form_cannot_be_written():
         ValueError, match=r"^unit 's': 'phases' entry 1 setting 'duration' has no plain form$"
     ):
         unit_settings(sbr)
+
+
+@pytest.mark.parametrize(
+    "name, label",
+    [
+        ("volume", "Volume"),
+        ("kla", "kLa"),
+        ("do_setpoint", "DO setpoint"),
+        ("kla_signal", "kLa signal"),
+        ("n_layers", "Number of layers"),
+        ("initial_tss", "Initial TSS"),
+        ("max_log", "Maximum log"),
+        ("Q", "Q"),
+        ("k_p", "k_p"),
+        ("f_X", "f_X"),
+        ("input_port_names", "Input port names"),
+    ],
+)
+def test_a_settings_label_is_its_name_in_words(name, label):
+    """Words of a name are spaced, abbreviations spelled as written in the field
+    (kLa, DO, TSS) and shorthand expanded; a symbol such as ``k_p`` stays."""
+    from aquakin.plant.catalog import label_of
+
+    assert label_of(name) == label
+
+
+def test_an_abbreviation_is_spelled_the_same_anywhere_in_a_label():
+    """``kLa`` keeps its lowercase ``k`` first and later in a label, because
+    capitalizing it would write a different quantity."""
+    from aquakin.plant.catalog import label_of
+
+    assert label_of("max_kla") == "Maximum kLa"
+    assert label_of("kla_theta") == "kLa theta"
+
+
+def test_settings_under_other_parameters_and_port_names_are_advanced():
+    """A setting is advanced when the docstring lists it under ``Other
+    Parameters`` (each of a grouped entry) or names a port; the rest are not."""
+    uv = {s.name: s.advanced for s in unit_kind("uv").settings}
+    assert uv == {
+        "model": False,
+        "volume": False,
+        "intensity": False,
+        "d10": False,
+        "uvt": False,
+        "uvt_ref": False,
+        "max_log": True,
+        "baffling_factor": True,
+        "inlet_density": True,
+        "input_port": True,
+        "output_port": True,
+        "size_parameters": True,
+    }
+    influent = {s.name for s in unit_kind("influent").settings if s.advanced}
+    assert influent == {"time_unit", "units"}
+
+
+def test_a_grouped_other_parameters_entry_marks_every_name():
+    from aquakin.plant.catalog import _docstring_sections
+
+    class Unit:
+        """A unit.
+
+        Parameters
+        ----------
+        volume : float
+            Volume (m³).
+
+        Other Parameters
+        ----------------
+        alpha, beta : float
+            Correction factors.
+        """
+
+    summary, params, other = _docstring_sections(Unit)
+    assert summary == "A unit."
+    assert params == {
+        "volume": "Volume (m³).",
+        "alpha": "Correction factors.",
+        "beta": "Correction factors.",
+    }
+    assert other == {"alpha", "beta"}
+
+
+def test_the_catalogue_sends_each_setting_its_label_and_choice_labels():
+    sent = {s["name"]: s for s in unit_kind("cstr").to_json()["settings"]}
+    assert sent["volume"]["label"] == "Volume" and sent["volume"]["choice_labels"] is None
+    assert sent["aeration"]["choice_labels"] == {
+        "none": "None",
+        "kla": "kLa",
+        "do_setpoint": "DO setpoint",
+        "kla_signal": "kLa signal",
+    }
+    assert sent["output_port"]["advanced"] and not sent["volume"]["advanced"]
+    sbr = {s["name"]: s for s in unit_kind("sbr").to_json()["settings"]}
+    assert sbr["settling"]["choice_labels"] == {"interface": "Interface", "layered": "Layered"}
+    feed = sbr["feed"]
+    assert feed["choice_labels"] == {
+        "continuous": "Continuous",
+        "storage": "Storage",
+        "batch": "Batch",
+    }

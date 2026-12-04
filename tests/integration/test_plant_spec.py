@@ -265,7 +265,7 @@ def _units(change):
         (lambda s: s | {"extra": 1}, "extra: Extra inputs are not permitted"),
         (lambda s: s | {"format": 1}, "spec format 1 is not supported"),
         (lambda s: s | {"options": {"tol": 1}}, "options.tol: Extra inputs"),
-        (_units(lambda u: u.update(tank1={"kind": "vat"})), "units.tank1: KeyError"),
+        (_units(lambda u: u.update(tank1={"kind": "vat"})), "units.tank1: unknown unit kind .vat.; known kinds"),
         (_units(lambda u: u.update(tank1={"kind": "cstr", "model": "asm1"})), "units.tank1: .*'volume' is required"),
         (_units(lambda u: u.update(tank1={**u["tank1"], "aeraton": {"kla": 240.0}})), "'aeraton' is not a setting of cstr. Did you mean: aeration"),
         (_units(lambda u: u.update(tank1={**u["tank1"], "volume": "1000"})), "'volume' must be a real number"),
@@ -545,6 +545,22 @@ def test_a_draft_with_a_required_setting_unset_can_be_saved(tmp_path):
     assert not check_spec(tmp_path / "draft.yaml")["ok"]
 
 
+def test_check_spec_warns_of_an_evaluation_role_left_unnamed():
+    """Naming the stream, as the warning says, clears it."""
+    from aquakin.plant.spec import check_spec
+
+    spec = _bsm1().to_spec()
+    assert check_spec(spec)["warnings"] == []
+    streams = {k: v for k, v in spec["streams"].items() if k != "wastage"}
+    reply = check_spec(dict(spec, streams=streams))
+    assert reply["ok"] and reply["warnings"] == [
+        "no stream is named 'wastage': name it under streams: for an evaluation "
+        "to report the sludge production and age"
+    ]
+    renamed = dict(spec, streams={**streams, "wastage": "underflow_split.waste"})
+    assert check_spec(renamed)["warnings"] == []
+
+
 def test_whole_and_decimal_numbers_are_one_plant():
     from aquakin.plant.spec import spec_fingerprint
 
@@ -717,7 +733,7 @@ def test_specs_that_name_things_wrongly_are_refused(tmp_path):
     with pytest.raises(SpecError, match=r"models\.mine: "):
         Plant.from_spec(spec)
     good = _bsm1().to_spec()
-    with pytest.raises(SpecError, match=r"streams\.bad name: WiringError"):
+    with pytest.raises(SpecError, match=r"streams\.bad name: stream name .bad name. must start"):
         Plant.from_spec(dict(good, streams={"bad name": "clarifier.overflow"}))
 
 
@@ -957,7 +973,7 @@ def test_translator_and_seed_helpers(monkeypatch):
             raise ValueError("these two models do not meet")
 
     monkeypatch.setattr(spec_module, "_translators", lambda: {"refusing": Refusing})
-    with pytest.raises(SpecError, match="x: translator: ValueError: these two models"):
+    with pytest.raises(SpecError, match="x: translator: these two models"):
         _build_translator({"kind": "refusing", "rate": 2}, aquakin.load_model("asm1"), aquakin.load_model("adm1"), "x")
     seed = _build_seed(_Seed(), aquakin.load_model("asm1"))
     np.testing.assert_array_equal(np.asarray(seed.C), np.asarray(aquakin.load_model("asm1").default_concentrations()))
@@ -1081,7 +1097,8 @@ def _settling_arguments(settling) -> dict:
             if hasattr(settling, f)}  # fmt: skip
 
 
-_INTERFACE = {"kind": "interface", "v_settle": 400.0, "area": 200.0, "remix_rate": 1000.0}
+_INTERFACE = {"kind": "interface", "v_settle": 400.0, "area": 200.0, "remix_rate": 1000.0,
+              "max_thickening": 3.0}
 _LAYERED = {"kind": "layered", "n_layers": 3, "v_settle": 50.0, "area": 20.0, "remix_rate": 1000.0}
 
 
@@ -1101,6 +1118,7 @@ def test_an_sbr_round_trips_through_a_spec_file(tmp_path, written):
         "duration": 0.1,
         "feed": True,
         "decant": False,
+        "waste": False,
         "kla": 0.0,
         "settle": False,
         "mixed": None,
@@ -1167,7 +1185,7 @@ def test_an_sbr_spec_without_a_feed_mode_is_refused_naming_the_modes(make_small_
     old = {**spec, "units": {**spec["units"], "sbr": unit}}
     with pytest.raises(
         SpecError,
-        match=r"^units\.sbr: ValueError: 'feed' is required: one of 'continuous', 'storage', "
+        match=r"^units\.sbr: 'feed' is required: one of 'continuous', 'storage', "
         r"'batch'",
     ):
         Plant.from_spec(old)
@@ -1183,7 +1201,7 @@ def test_an_sbr_spec_with_defaults_left_out_has_the_same_fingerprint():
 
     spec = _sbr_plant(InterfaceSettling(v_settle=400.0, area=200.0)).to_spec()
     unit = spec["units"]["sbr"]
-    defaults = {"feed": False, "decant": False, "kla": 0.0, "settle": False, "mixed": None}
+    defaults = {"feed": False, "decant": False, "waste": False, "kla": 0.0, "settle": False, "mixed": None}
     short = [
         {k: v for k, v in phase.items() if k not in defaults or v != defaults[k]}
         for phase in unit["phases"]
@@ -1229,7 +1247,7 @@ def test_an_sbr_spec_that_cannot_be_read_names_the_entry(phases, settling, messa
         unit["phases"] = phases
     if settling is not None:
         unit["settling"] = settling
-    with pytest.raises(SpecError, match=rf"^units\.sbr: ValueError: {message}"):
+    with pytest.raises(SpecError, match=rf"^units\.sbr: {message}"):
         Plant.from_spec({**spec, "units": {**spec["units"], "sbr": unit}})
 
 
