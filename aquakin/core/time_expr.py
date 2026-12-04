@@ -287,7 +287,7 @@ class _Parser(ClosureParser):
             if name not in self.reads:
                 self.reads.append(name)
             if name == "t":
-                return lambda x: jnp.asarray(x.t, dtype=float)
+                return lambda x: jnp.asarray(x.t)
             return lambda x, c=name: x.constants[c]
         known = ["t", *self.constants, *CONSTANTS, *FUNCTIONS]
         own = "".join(f"'{c}', " for c in self.constants)
