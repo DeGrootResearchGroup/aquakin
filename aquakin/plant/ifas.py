@@ -145,8 +145,8 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         reaches the biofilm by diffusion (so deep layers can be oxygen-limited --
         the reason for depth resolution). ``None`` (default) is unaerated.
     soluble_mask : jnp.ndarray, optional
-        Boolean ``(n_species,)``: which species diffuse. Defaults to the ``S``/
-        ``X`` name heuristic.
+        Boolean ``(n_species,)``: which species diffuse. Defaults to every
+        species whose ``phase`` is not particulate.
     biofilm_fixed_mask : jnp.ndarray, optional
         Boolean ``(n_species,)``: which species are held as a fixed mature-biofilm
         reservoir **in the layers** (their layer rate is zeroed). The bulk is

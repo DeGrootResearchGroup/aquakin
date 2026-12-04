@@ -21,6 +21,8 @@ from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
 
+from aquakin.core.phases import particulate_species
+
 if TYPE_CHECKING:
     from aquakin.core.model import CompiledModel
 
@@ -128,7 +130,7 @@ def lumped_tss_weights(model: CompiledModel, params=None) -> dict[str, float]:
             "give the settler's TSS factors explicitly."
         )
     tss_unit = model.species_units.get(tss, "")
-    parts = [s for s in model.species if s.startswith("X") and s != tss]
+    parts = [s for s in particulate_species(model) if s != tss]
     fixed = [s for s in parts if units_match(model.species_units.get(s, ""), tss_unit) is True]
     free = [s for s in parts if s not in fixed]
     S = np.asarray(model.compute_stoich(model.default_parameters() if params is None else params))
@@ -181,13 +183,12 @@ def with_lumped_tss(model: CompiledModel, composition: dict[str, float]) -> dict
 def solids_species(model: CompiledModel) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """The ``(settling_species, tss_species)`` of an activated-sludge model.
 
-    A model whose particulates (``X``-prefixed species) are exactly the ASM1
-    settling species gets the ASM1 sets unchanged (:data:`ASM1_SETTLING_SPECIES`,
-    :data:`ASM1_TSS_SPECIES`). Any other model (an ASM1 variant that splits the
-    autotrophs into AOB and NOB, or one that adds a particulate to ASM1) is read
-    by the ASM naming convention: every species whose name starts with ``X`` is
-    a particulate and settles, and the particulates carrying COD are the TSS
-    species. COD content comes from the model's composition table; without one,
+    A model whose particulates (each species' ``phase``, see
+    :mod:`aquakin.core.phases`) are exactly the ASM1 settling species gets the
+    ASM1 sets unchanged (:data:`ASM1_SETTLING_SPECIES`, :data:`ASM1_TSS_SPECIES`).
+    In any other model (an ASM1 variant that splits the autotrophs into AOB and
+    NOB, or one that adds a particulate to ASM1) every particulate settles, and
+    the particulates carrying COD are the TSS species. COD content comes from the model's composition table; without one,
     from the declared units: a particulate in a COD mass per volume counts as
     TSS, one in other units (moles, g P, g TSS) does not, and one whose unit
     cannot be read counts unless it is ``XND`` (nitrogen carried on ``XS``).
@@ -206,14 +207,14 @@ def solids_species(model: CompiledModel) -> tuple[tuple[str, ...], tuple[str, ..
     Raises
     ------
     ValueError
-        If the model has no species starting with ``X``.
+        If the model has no particulate species.
     """
-    settling = tuple(s for s in model.species if s.startswith("X"))
+    settling = particulate_species(model)
     if set(settling) == set(ASM1_SETTLING_SPECIES):
         return ASM1_SETTLING_SPECIES, ASM1_TSS_SPECIES
     if not settling:
         raise ValueError(
-            f"model '{model.name}' has no particulate (X-prefixed) species; pass the "
+            f"model '{model.name}' has no particulate species; pass the "
             "settling and TSS species explicitly."
         )
     # Declared species composition, else the shipped table, else {}.

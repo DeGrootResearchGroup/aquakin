@@ -29,6 +29,7 @@ from aquakin.core.nodes import (
     _BinaryNode,
 )
 from aquakin.core.parser import parse_rate_expression
+from aquakin.core.phases import phase_from_name
 from aquakin.core.populations import compile_populations
 from aquakin.core.stoich_resolve import resolve_auto_coefficients
 from aquakin.core.units import prettify_units
@@ -616,6 +617,7 @@ def _metadata_fields(spec) -> dict[str, Any]:
         # keeps the easy-to-type ASCII form.
         species_units={s.name: prettify_units(s.units) for s in spec.species},
         species_descriptions={s.name: s.description for s in spec.species},
+        species_phases={s.name: s.phase or phase_from_name(s.name) for s in spec.species},
         # The declared conditions; reactors validate runtime SpatialConditions
         # against this list.
         conditions_required=[c.name for c in spec.conditions],
