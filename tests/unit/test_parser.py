@@ -93,7 +93,7 @@ def test_condition_reference_simple():
 def test_condition_reference_in_expression():
     tree = parse_rate_expression("k * [O3] * 10 ** ({pH} - 14)")
     assert isinstance(tree, MultiplyNode)
-    # ** binds tighter than *, and the parenthesised exponent is one subtree.
+    # ** binds tighter than *, and the parenthesized exponent is one subtree.
     assert tree == MultiplyNode(
         MultiplyNode(ParamNode("k"), SpeciesNode("O3")),
         PowerNode(
