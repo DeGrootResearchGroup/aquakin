@@ -1,7 +1,24 @@
 # Performance indices and effluent compliance from a study (#1036)
 
-Status: **decided** (E1–E8 as recommended, owner's decision); not yet built. Follows the study results
-layout (#1035, `.claude/notes/results-files-design.md`).
+Status: **decided** (E1–E8 as recommended, owner's decision); steps 1–3 built
+(step 4, the docs page, remains). Follows the study results layout (#1035,
+`.claude/notes/results-files-design.md`).
+
+As built in step 3 (`aquakin/study/evaluation.py`), against the proposal below:
+
+- `report: [...]` became `indices: true`: the effluent, energy and sludge are
+  always reported when the plant can give them (with a note when it cannot), so
+  only the benchmark indices are a choice (E4); `channels:` picks the effluent
+  channels, as `EvaluationSettings.channels` does.
+- A `period` is a number in the simulation's time unit, as `Limit.period` is,
+  not text such as `30 d`.
+- A simulation that did not save every unit's state is refused, saying to run
+  it with `states: all`; the "compliance and effluent figures only" path for
+  such a simulation is not built.
+- The aeration-system design, `do_saturation` and the digester temperatures of
+  `EvaluationSettings` are not study settings yet.
+- E7: `statistics.yaml` never wrote the reserved sections, so dropping the
+  reservation changed no code.
 
 ## The questions it answers
 

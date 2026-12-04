@@ -19,7 +19,10 @@ The kinds of study: ``simulate`` (a steady state, or a dynamic run from a
 chosen initial state), ``fisher`` (the Fisher information of a sensor design),
 ``calibrate`` (a fit to observations in a data table), ``profile`` (the profile
 likelihood of one parameter) and ``rank`` (sensor sets ranked by the
-information they give).
+information they give). Two kinds read another study's results instead of
+building a plant of their own: ``posterior`` (samples a calibrate study's fit)
+and ``evaluate`` (judges a simulate study's plant: its effluent, energy, sludge
+and limits, :mod:`aquakin.study.evaluation`).
 
 A ``calibrate``, ``profile`` or ``fisher`` study can instead study a batch
 reactor, given by a ``reactor:`` block in place of the flowsheet
@@ -81,6 +84,7 @@ from aquakin.study.common import (
     RESULTS,
     RUN_FILE,
     RUNNING_FILE,
+    SIMULATION_SNAPSHOT,
     SNAPSHOT,
     SPEC_FILE,
     STREAMS_STEADY_FILE,
@@ -106,6 +110,7 @@ from aquakin.study.common import STATES_DIR as STATES_DIR
 from aquakin.study.common import STATISTICS_FILE as STATISTICS_FILE
 from aquakin.study.common import STREAMS_FILE as STREAMS_FILE
 from aquakin.study.common import STUDIES_DIR as STUDIES_DIR
+from aquakin.study.evaluation import _Costs, _Limit, limits_of, run_evaluation
 from aquakin.study.project import project_csv_style
 from aquakin.study.reactor import REQUIRED as REACTOR_REQUIRED
 from aquakin.study.reactor import (
@@ -337,6 +342,24 @@ class _Study(BaseModel):
     time_bounds: tuple[float, float] | None = None
     min_spacing: float = 0.0
     initial_bounds: dict[str, tuple[float, float]] = {}
+    # evaluate: the simulate study of the same project whose results are
+    # evaluated (by name), the part of them evaluated, the effluent channels
+    # averaged (the defaults when empty), the benchmark indices, the limits,
+    # and the prices and grid carbon intensity of the cost and the footprint.
+    simulation: str | None = None
+    window: tuple[float, float] | None = None
+    channels: list[str] = []
+    indices: bool = False
+    limits: list[_Limit] = []
+    costs: _Costs | None = None
+    grid_factor: float | None = None
+
+    _grid_factor = field_validator("grid_factor", mode="before")(_to_float)
+
+    @field_validator("window", mode="before")
+    @classmethod
+    def _int_window(cls, v):
+        return tuple(_to_float(x) for x in v) if isinstance(v, (list, tuple)) else v
 
     @field_validator("grid", mode="before")
     @classmethod
@@ -390,6 +413,7 @@ _REQUIRED = {
     "profile": ("free", "observables", "data", "profile", "grid"),
     "rank": ("free", "candidates", "t_obs"),
     "posterior": ("fit",),
+    "evaluate": ("simulation",),
     # A design optimizes a batch reactor's experiments: it has no flowsheet form.
     "design": ("reactor",),
 }
@@ -408,30 +432,56 @@ def _check_target(study: _Study, where: str) -> None:
         )
 
 
-def _check_posterior(study: _Study, where: str) -> None:
-    """A posterior study samples its calibrate study's fit, on that study's own
-    plant or reactor: it names no target of its own."""
-    if study.fit is None or study.fit == "":
-        raise StudyError(f"{where}: a posterior study needs fit")
+def _a(word: str) -> str:
+    """``word`` after its indefinite article (``"an evaluate"``, ``"a fisher"``)."""
+    return f"{'an' if word[0] in 'aeiou' else 'a'} {word}"
+
+
+def _check_source(study: _Study, where: str) -> None:
+    """A study that reads another study's results (:data:`_SOURCES`) does so on
+    that study's own plant or reactor: it names no target of its own."""
+    source = _SOURCES[study.kind]
+    name = getattr(study, source.field)
+    if name is None or name == "":
+        raise StudyError(f"{where}: {_a(study.kind)} study needs {source.field}")
     if study.reactor is not None or "flowsheet" in study.model_fields_set:
         raise StudyError(
-            f"{where}: a posterior study samples the fit of its calibrate study, on "
-            f"that study's plant or reactor; it takes no flowsheet or reactor of its own"
+            f"{where}: {_a(study.kind)} study {source.verb} {source.noun} of its {source.kind} "
+            f"study, on that study's {source.target}; it takes no flowsheet or reactor of "
+            f"its own"
         )
-    if "/" in study.fit or "\\" in study.fit or study.fit in (".", ".."):
+    if "/" in name or "\\" in name or name in (".", ".."):
         raise StudyError(
-            f"{where}: fit names a calibrate study of this project by its name "
-            f"(the folder under studies/), not {study.fit!r}"
+            f"{where}: {source.field} names a {source.kind} study of this project by its "
+            f"name (the folder under studies/), not {name!r}"
         )
+
+
+def _check_evaluate(study: _Study, where: str) -> None:
+    """An evaluate study's window and limits are refused when read, not only when run."""
+    if study.window is not None and not study.window[0] < study.window[1]:
+        raise StudyError(f"{where}: window must run from an earlier time to a later one")
     try:
-        _sampler(study)  # its settings are refused when read, not only when run
+        limits_of(study)
+    except ValueError as exc:
+        raise StudyError(f"{where}: limits: {exc}") from None
+
+
+def _check_posterior(study: _Study, where: str) -> None:
+    """A posterior study's sampler settings are refused when read, not only when run."""
+    try:
+        _sampler(study)
     except ValueError as exc:
         raise StudyError(f"{where}: {exc}") from None
 
 
 def _check_kind(study: _Study, where: str) -> None:
-    if study.kind == "posterior":
-        _check_posterior(study, where)
+    if study.kind in _SOURCES:
+        _check_source(study, where)
+        if study.kind == "posterior":
+            _check_posterior(study, where)
+        else:
+            _check_evaluate(study, where)
         return
     _check_target(study, where)
     if study.kind == "simulate":
@@ -560,8 +610,8 @@ def _inputs(folder: Path, study: _Study) -> tuple[dict[str, str], str]:
     flowsheet, each model and table), and one fingerprint of them all."""
     from aquakin.plant.spec import spec_fingerprint, spec_inputs
 
-    if study.kind == "posterior":
-        return _posterior_inputs(folder, study)
+    if study.kind in _SOURCES:
+        return _source_inputs(folder, study)
     if study.reactor is not None:
         return reactor_inputs(folder, study, frozen=(folder / FROZEN_FILE).is_file())
     spec = _flowsheet(folder, study)
@@ -623,10 +673,11 @@ def _changed_inputs(before: dict, now: dict) -> list[str]:
 
 
 def _describe(key: str) -> str:
-    if key.startswith(_FIT_KEY):
-        rest = key[len(_FIT_KEY) :]
-        what = {"results": "the fit", "settings": "the setup"}.get(rest) or _describe(rest)
-        return f"{what} of the calibrate study it samples"
+    for source in _SOURCES.values():
+        if key.startswith(source.key):
+            rest = key[len(source.key) :]
+            what = {"results": source.noun, "settings": "the setup"}.get(rest) or _describe(rest)
+            return f"{what} of the {source.kind} study it {source.verb}"
     if key == "flowsheet":
         return "the flowsheet"
     kind, _, name = key.partition(":")
@@ -694,8 +745,8 @@ def check_study(path) -> StudyStatus:
             status.reasons.append("the study was frozen on another plant than its results'")
     else:
         target = (
-            "calibrate study it samples"
-            if study.kind == "posterior"
+            f"{_SOURCES[study.kind].kind} study it {_SOURCES[study.kind].verb}"
+            if study.kind in _SOURCES
             else "flowsheet"
             if study.reactor is None
             else "reactor's model or data"
@@ -746,7 +797,7 @@ def _index_inputs(folder: Path, study: _Study) -> IndexInputs:
             return observed_data(folder, study)
 
         return IndexInputs(study.kind, names, None, study.time_unit, observed)
-    if study.kind == "posterior":  # its draws are named by parameter, not by stream
+    if study.kind in _SOURCES:  # its tables are named by parameter or limit, not by stream
         return IndexInputs(study.kind)
     flowsheet = _flowsheet(folder, study)
     if study.kind == "simulate":
@@ -1048,74 +1099,144 @@ def _on_plant(analysis):
 
 
 # ---------------------------------------------------------------------------
-# Posterior: sampling a calibrate study's fit
+# Studies that read another study's results
 # ---------------------------------------------------------------------------
 
-#: The prefix of a posterior study's inputs that are its fit's (``fit/model:x``).
-_FIT_KEY = "fit/"
+
+@dataclass(frozen=True)
+class _Source:
+    """How a kind of study reads another study's results, and how its messages
+    say so.
+
+    Attributes
+    ----------
+    field : str
+        The setting that names the other study (``fit``).
+    kind : str
+        The kind that study must be (``calibrate``).
+    key : str
+        The prefix of that study's inputs among this one's (``fit/model:x``).
+    snapshot : str
+        The folder of its frozen copy inside this study's snapshot.
+    verb, noun, target, gerund, imperative : str
+        The words of the messages: this study ``verb``s ``noun`` of its source,
+        on that study's ``target``; a source that is not fresh is run "before
+        ``gerund``", a running one "``imperative`` after".
+    """
+
+    field: str
+    kind: str
+    key: str
+    snapshot: str
+    verb: str
+    noun: str
+    target: str
+    gerund: str
+    imperative: str
 
 
-def _fit_of(folder: Path, study: _Study) -> tuple[Path, _Study]:
-    """A posterior study's calibrate study: its folder (the frozen copy in the
-    snapshot when the posterior study is frozen) and its settings.
+#: The kinds of study that read another study's results, and how.
+_SOURCES = {
+    "posterior": _Source(
+        "fit",
+        "calibrate",
+        "fit/",
+        FIT_SNAPSHOT,
+        "samples",
+        "the fit",
+        "plant or reactor",
+        "sampling its fit",
+        "sample it",
+    ),
+    "evaluate": _Source(
+        "simulation",
+        "simulate",
+        "simulation/",
+        SIMULATION_SNAPSHOT,
+        "evaluates",
+        "the run",
+        "plant",
+        "evaluating them",
+        "evaluate it",
+    ),
+}
+
+
+def _source_of(folder: Path, study: _Study) -> tuple[Path, _Study]:
+    """The study whose results ``study`` reads: its folder (the frozen copy in
+    the snapshot when ``study`` is frozen) and its settings.
 
     Raises
     ------
     StudyError
-        If there is no such study, or it is not a calibrate study.
+        If there is no such study, or it is not of the kind ``study`` reads.
     """
-    assert study.fit is not None, "_check_posterior requires fit"
+    source = _SOURCES[study.kind]
+    name = getattr(study, source.field)
+    assert name is not None, "_check_source requires it"
     if (folder / FROZEN_FILE).is_file():
-        fit_folder = folder / SNAPSHOT / FIT_SNAPSHOT
+        source_folder = folder / SNAPSHOT / source.snapshot
     else:
-        fit_folder = folder.parent / study.fit
-    if not (fit_folder / STUDY_FILE).is_file():
-        raise StudyError(f"fit: this project has no study {study.fit!r}")
-    fit_study = load_study(fit_folder)
-    if fit_study.kind != "calibrate":
+        source_folder = folder.parent / name
+    if not (source_folder / STUDY_FILE).is_file():
+        raise StudyError(f"{source.field}: this project has no study {name!r}")
+    source_study = load_study(source_folder)
+    if source_study.kind != source.kind:
         raise StudyError(
-            f"fit: {study.fit!r} is a {fit_study.kind} study; a posterior study samples "
-            f"the fit of a calibrate study"
+            f"{source.field}: {name!r} is {_a(source_study.kind)} study; {_a(study.kind)} study "
+            f"{source.verb} {source.noun} of a {source.kind} study"
         )
-    return fit_folder, fit_study
+    return source_folder, source_study
 
 
-def _posterior_inputs(
-    folder: Path, study: _Study, fit_folder: Path | None = None
+def _source_inputs(
+    folder: Path, study: _Study, source_folder: Path | None = None
 ) -> tuple[dict[str, str], str]:
-    """A posterior study's inputs: its calibrate study's own (its flowsheet or
-    reactor), its settings, and the results it sampled, each named ``fit/...``,
-    so redoing the fit, or changing what it fits, makes the samples stale.
-    ``fit_folder`` reads them from that copy of the fit (a snapshot being made)."""
-    if fit_folder is None:
-        fit_folder, fit_study = _fit_of(folder, study)
+    """The inputs of a study that reads another's results: that study's own
+    (its flowsheet or reactor), its settings, and the results read, each
+    prefixed with :attr:`_Source.key`, so rerunning that study, or changing
+    what it runs, makes this one stale. ``source_folder`` reads them from that
+    copy of it (a snapshot being made)."""
+    key = _SOURCES[study.kind].key
+    if source_folder is None:
+        source_folder, source_study = _source_of(folder, study)
     else:
-        fit_study = load_study(fit_folder)
-    fit_inputs, _ = _inputs(fit_folder, fit_study)
-    run = _read_yaml(fit_folder / RUN_FILE) or {}
+        source_study = load_study(source_folder)
+    source_inputs, _ = _inputs(source_folder, source_study)
+    run = _read_yaml(source_folder / RUN_FILE) or {}
     results = json.dumps(run.get("results") or {}, sort_keys=True)
-    inputs = {_FIT_KEY + key: value for key, value in fit_inputs.items()}
-    inputs[_FIT_KEY + "settings"] = _study_fingerprint(fit_folder, fit_study)
-    inputs[_FIT_KEY + "results"] = hashlib.sha256(results.encode()).hexdigest()
+    inputs = {key + name: value for name, value in source_inputs.items()}
+    inputs[key + "settings"] = _study_fingerprint(source_folder, source_study)
+    inputs[key + "results"] = hashlib.sha256(results.encode()).hexdigest()
     text = json.dumps(inputs, sort_keys=True, separators=(",", ":"))
     return inputs, hashlib.sha256(text.encode()).hexdigest()
 
 
-def _fresh_fit(folder: Path, study: _Study) -> tuple[Path, _Study]:
-    """The calibrate study to sample, refused unless its results are fresh and
-    no run of it is in progress (it would replace them while they are read)."""
-    fit_folder, fit_study = _fit_of(folder, study)
-    status = check_study(fit_folder)
+def _fresh_source(folder: Path, study: _Study) -> tuple[Path, _Study]:
+    """The study whose results ``study`` reads, refused unless they are fresh
+    and no run of it is in progress (it would replace them while they are read)."""
+    source = _SOURCES[study.kind]
+    name = getattr(study, source.field)
+    source_folder, source_study = _source_of(folder, study)
+    status = check_study(source_folder)
     if status.state != "fresh":
         why = "; ".join(status.reasons)
         raise StudyError(
-            f"fit: the calibrate study {study.fit!r} is {status.state}"
+            f"{source.field}: the {source.kind} study {name!r} is {status.state}"
             + (f" ({why})" if why else "")
-            + "; run it, so its results are fresh, before sampling its fit"
+            + f"; run it, so its results are fresh, before {source.gerund}"
         )
-    if run_state(fit_folder) is not None:
-        raise StudyError(f"fit: the calibrate study {study.fit!r} is running; sample it after")
-    return fit_folder, fit_study
+    if run_state(source_folder) is not None:
+        raise StudyError(
+            f"{source.field}: the {source.kind} study {name!r} is running; "
+            f"{source.imperative} after"
+        )
+    return source_folder, source_study
+
+
+# ---------------------------------------------------------------------------
+# Posterior: sampling a calibrate study's fit
+# ---------------------------------------------------------------------------
 
 
 def _run_posterior(folder: Path, study: _Study, out: Path, progress) -> list[Path]:
@@ -1125,7 +1246,7 @@ def _run_posterior(folder: Path, study: _Study, out: Path, progress) -> list[Pat
     from aquakin import load_calibration
     from aquakin.progress import report
 
-    fit_folder, fit_study = _fresh_fit(folder, study)
+    fit_folder, fit_study = _fresh_source(folder, study)
     if fit_study.reactor is not None:
         start = load_calibration(fit_folder / RESULTS).params
         result, samples = sample_reactor_fit(fit_folder, fit_study, start, study, progress)
@@ -1142,14 +1263,23 @@ def _run_posterior(folder: Path, study: _Study, out: Path, progress) -> list[Pat
     return _write_posterior_files(out, study, samples, result)
 
 
+def _run_evaluate(folder: Path, study: _Study, out: Path, progress) -> list[Path]:
+    """Evaluate a simulate study's results, on the plant it ran."""
+    sim_folder, sim_study = _fresh_source(folder, study)
+    flowsheet = _flowsheet(sim_folder, sim_study)
+    return run_evaluation(sim_folder, flowsheet, sim_study, study, out, progress)
+
+
 #: Each kind's run of a study that has no reactor, ``(folder, study, out,
 #: progress) -> files``: the flowsheet kinds on the study's plant, and the
-#: posterior on its calibrate study's plant or reactor. A reactor study of any
-#: kind runs through :func:`~aquakin.study.reactor.run_reactor_study`, the only
-#: run of a design (which always has one).
+#: posterior and the evaluation on the plant (or reactor) of the study they
+#: read. A reactor study of any kind runs through
+#: :func:`~aquakin.study.reactor.run_reactor_study`, the only run of a design
+#: (which always has one).
 _RUNNERS = {
     **{kind: _on_plant(analysis) for kind, analysis in _PLANT_RUNNERS.items()},
     "posterior": _run_posterior,
+    "evaluate": _run_evaluate,
     "design": run_reactor_study,
 }
 
@@ -1288,22 +1418,24 @@ def _freeze_plant(folder: Path, study: _Study, snapshot: Path) -> None:
     write_spec(dict(spec, models=models), snapshot / SPEC_FILE, base_dir=source.parent)
 
 
-def _freeze_posterior(folder: Path, study: _Study, snapshot: Path) -> None:
-    """Put a frozen copy of a posterior study's calibrate study, results included,
-    in its snapshot (``snapshot/fit/``), so the samples keep the fit, and what
-    it was fitted on, they were drawn from. The copy is frozen beside the
-    original first, where its relative paths still resolve."""
-    fit_folder, _ = _fit_of(folder, study)
-    beside = folder.parent / f".{folder.name}.{FIT_SNAPSHOT}"
+def _freeze_source(folder: Path, study: _Study, snapshot: Path) -> None:
+    """Put a frozen copy of the study whose results ``study`` reads, results
+    included, in its snapshot (``snapshot/fit/`` for a posterior study), so
+    ``study``'s results keep the ones they were computed from, and what those
+    were computed on. The copy is frozen beside the original first, where its
+    relative paths still resolve."""
+    name = _SOURCES[study.kind].snapshot
+    source_folder, _ = _source_of(folder, study)
+    beside = folder.parent / f".{folder.name}.{name}"
     shutil.rmtree(beside, ignore_errors=True)
     shutil.copytree(
-        fit_folder, beside, ignore=shutil.ignore_patterns(PARTIAL, RUNNING_FILE, CANCEL_FILE)
+        source_folder, beside, ignore=shutil.ignore_patterns(PARTIAL, RUNNING_FILE, CANCEL_FILE)
     )
     try:
         if not (beside / FROZEN_FILE).is_file():
             freeze_study(beside)
         snapshot.mkdir(parents=True)
-        shutil.move(beside, snapshot / FIT_SNAPSHOT)
+        shutil.move(beside, snapshot / name)
     finally:
         shutil.rmtree(beside, ignore_errors=True)
 
@@ -1345,10 +1477,11 @@ def freeze_study(path) -> dict:
     if snapshot.exists():
         shutil.rmtree(snapshot)
     try:
-        if study.kind == "posterior":
-            _freeze_posterior(folder, study, snapshot)
-            origin = study.fit
-            inputs, fingerprint = _posterior_inputs(folder, study, snapshot / FIT_SNAPSHOT)
+        if study.kind in _SOURCES:
+            source = _SOURCES[study.kind]
+            _freeze_source(folder, study, snapshot)
+            origin = getattr(study, source.field)
+            inputs, fingerprint = _source_inputs(folder, study, snapshot / source.snapshot)
         elif study.reactor is not None:
             freeze_reactor(folder, study, snapshot)
             origin = study.reactor.model

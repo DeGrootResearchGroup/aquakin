@@ -179,7 +179,8 @@ choice**, setting the field separator and the decimal mark together:
 
 ## Indices and compliance (separate design)
 
-`statistics.yaml` reserves `indices:` and `limits:` sections. Filling them needs
+`statistics.yaml` reserved `indices:` and `limits:` sections (dropped by #1036's
+E7: an `evaluate` study holds them). Filling them needed
 a plant to declare roles (effluent, influent, waste, aerated tanks): the BSM
 evaluators take those as ports with BSM defaults. That is its own design
 (a `limits:` setting on a stream; an `evaluation:` block naming the roles),
@@ -213,8 +214,8 @@ written next, and plugs into this layout without changing it.
    `flow_weighted` means and mean `load`s for a stream that carries `Q` (a
    concentration is a channel in `…/m³`). `read_results(stats=True)` reads it
    for a whole table and recomputes for a window; `study_results` does not
-   include it (a BSM2 run's states are ~1,500 numbers). `indices:` and
-   `limits:` are not written until #1036 fills them.
+   include it (a BSM2 run's states are ~1,500 numbers). It holds no `indices:`
+   or `limits:` (#1036 E7: an `evaluate` study writes them).
 5. **Done.** `PlantSolution.save` / `load_results` through the same writer and
    reader (`aquakin/plant/saved/`, moved there from `aquakin/study/` so the
    plant layer can write; a study's run in time saves byte for byte what
