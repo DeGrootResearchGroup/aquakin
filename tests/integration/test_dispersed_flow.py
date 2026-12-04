@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 
 import aquakin
-from aquakin import DispersedFlowReactor, SolverSettings, TanksInSeries
+from aquakin import AxialGeometry, DispersedFlowReactor, SolverSettings, TanksInSeries
 from aquakin.core.time_expr import TimeExpressionError
 from aquakin.utils.rtd import fit_dispersion, fit_tanks_in_series
 
@@ -39,7 +39,9 @@ def wehner_wilhelm(k_tau, d):
 
 
 def steady_outlet(model, d, n_cells=50):
-    reactor = DispersedFlowReactor(model, COND, LENGTH, VELOCITY, n_cells, dispersion_number=d)
+    reactor = DispersedFlowReactor(
+        model, COND, AxialGeometry(LENGTH, n_cells), VELOCITY, dispersion_number=d
+    )
     return float(reactor.steady_state(INLET).C_named("A")[0])
 
 
@@ -69,7 +71,8 @@ def test_tracer_pulse_matches_the_gaussian_and_converges_at_second_order(simple_
     errors = []
     for n_cells in (40, 80, 160):
         reactor = DispersedFlowReactor(
-            simple_model, COND, 1.0, 1.0, n_cells, dispersion=dispersion, settings=settings
+            simple_model, COND, AxialGeometry(1.0, n_cells), 1.0, dispersion=dispersion,
+            settings=settings,
         )
         x = np.asarray(reactor.grid.centres)
         C0 = np.zeros((n_cells, 2))
@@ -99,7 +102,9 @@ def test_implicit_solve_from_a_clean_basin_reaches_the_closed_form_steady_state(
     the same reactor to the solve's tolerance, and the closed form to the 6e-5
     discretization error of 50 cells.
     """
-    reactor = DispersedFlowReactor(simple_model, COND, LENGTH, VELOCITY, 50, dispersion_number=0.1)
+    reactor = DispersedFlowReactor(
+        simple_model, COND, AxialGeometry(LENGTH, 50), VELOCITY, dispersion_number=0.1
+    )
     end = reactor.solve(jnp.zeros(2), (0.0, 10.0 * TAU), inlet={"A": "step(t)"})
     outlet = float(end.C_named("A")[-1])
     steady = float(reactor.steady_state(INLET).C_named("A")[0])
@@ -127,7 +132,9 @@ def test_large_dispersion_reduces_to_a_stirred_tank(simple_model):
 
 def test_steady_state_conserves_the_mass_that_enters(simple_model):
     """A -> B converts one to one, so A + B leaves at the inlet's 1."""
-    reactor = DispersedFlowReactor(simple_model, COND, LENGTH, VELOCITY, 30, dispersion_number=0.2)
+    reactor = DispersedFlowReactor(
+        simple_model, COND, AxialGeometry(LENGTH, 30), VELOCITY, dispersion_number=0.2
+    )
     profile = reactor.steady_state(INLET).profile[0]
     np.testing.assert_allclose(profile.sum(axis=1), 1.0, rtol=1e-9)
 
@@ -218,7 +225,8 @@ def test_fit_dispersion_recovers_the_number_a_simulated_pulse_was_made_with(simp
         rtol=1e-8, atol=1e-12, integrator=aquakin.IntegratorConfig(solver=diffrax.Tsit5())
     )
     reactor = DispersedFlowReactor(
-        simple_model, COND, 1.0, 1.0, 200, dispersion_number=0.05, settings=settings
+        simple_model, COND, AxialGeometry(1.0, 200), 1.0, dispersion_number=0.05,
+        settings=settings,
     )
     t = jnp.linspace(0.0, 4.0, 2001)
     sol = reactor.solve(
@@ -243,9 +251,8 @@ def _outlet_after(model, k, d):
     reactor = DispersedFlowReactor(
         model,
         COND,
-        LENGTH,
+        AxialGeometry(LENGTH, 6),
         VELOCITY,
-        6,
         dispersion_number=d,
         settings=SolverSettings(rtol=1e-9, atol=1e-11),
     )
@@ -256,7 +263,9 @@ def _outlet_after(model, k, d):
 
 
 def _steady_outlet(model, k, d):
-    reactor = DispersedFlowReactor(model, COND, LENGTH, VELOCITY, 12, dispersion_number=d)
+    reactor = DispersedFlowReactor(
+        model, COND, AxialGeometry(LENGTH, 12), VELOCITY, dispersion_number=d
+    )
     return reactor.steady_state(INLET, params=jnp.array([k])).C[0, 0]
 
 
@@ -350,12 +359,17 @@ def test_per_cell_conditions_reach_their_own_cell(math_functions_model):
 def test_dispersed_flow_reactor_rejects_bad_construction(simple_model, kwargs, message):
     args = {"length": 1.0, "velocity": 1.0, "n_cells": 10, **kwargs}
     with pytest.raises(ValueError, match=re.escape(message)):
-        DispersedFlowReactor(simple_model, COND, **args)
+        geometry = AxialGeometry(args.pop("length"), args.pop("n_cells"))
+        DispersedFlowReactor(simple_model, COND, geometry, **args)
 
 
 def test_dispersion_and_its_number_are_interchangeable(simple_model):
-    by_number = DispersedFlowReactor(simple_model, COND, 2.0, 0.5, 10, dispersion_number=0.1)
-    by_coefficient = DispersedFlowReactor(simple_model, COND, 2.0, 0.5, 10, dispersion=0.1)
+    by_number = DispersedFlowReactor(
+        simple_model, COND, AxialGeometry(2.0, 10), 0.5, dispersion_number=0.1
+    )
+    by_coefficient = DispersedFlowReactor(
+        simple_model, COND, AxialGeometry(2.0, 10), 0.5, dispersion=0.1
+    )
     assert by_number.dispersion == pytest.approx(0.1, rel=1e-15)
     assert by_coefficient.dispersion_number == pytest.approx(0.1, rel=1e-15)
 
@@ -445,7 +459,9 @@ def test_time_unit_reads_the_span_the_samples_and_the_inlet_in_that_unit(
     if reactor_cls is TanksInSeries:
         reactor = TanksInSeries(simple_model, COND, 3, 60.0)
     else:
-        reactor = DispersedFlowReactor(simple_model, COND, 1.0, 1.0 / 60.0, 10, dispersion_number=0.1)
+        reactor = DispersedFlowReactor(
+            simple_model, COND, AxialGeometry(1.0, 10), 1.0 / 60.0, dispersion_number=0.1
+        )
     C0 = jnp.zeros(2)
     seconds = reactor.solve(
         C0, (0.0, 120.0), jnp.array([60.0, 90.0, 120.0]), inlet={"A": "step(t - 30)"}, params=TRACER

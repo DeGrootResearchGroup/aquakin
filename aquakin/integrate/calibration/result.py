@@ -11,6 +11,7 @@ import numpy as np
 
 from aquakin.integrate._transforms import from_unconstrained, to_unconstrained
 from aquakin.integrate.calibration.saved import read_calibration, save_calibration
+from aquakin.integrate.reactor_parameters import parameter_model
 
 if TYPE_CHECKING:
     from aquakin.integrate._common import Reactor
@@ -441,7 +442,7 @@ class CalibrationResult:
             raise ValueError(
                 "predictive_band requires a Laplace posterior; call calibrate(..., laplace=True)."
             )
-        model = reactor.model
+        model = parameter_model(reactor)
         if draws is None:
             draws = self.posterior_draws(model, n_draw, seed=seed)
         draws = np.atleast_2d(np.asarray(draws, dtype=float))

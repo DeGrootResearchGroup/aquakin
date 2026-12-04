@@ -97,10 +97,6 @@ class _ReactorForwardModel:
             self._esdirk = esdirk_adjoint_solve
             self._da_rhs = lambda t, y, p: model.dCdt(y, p, fields, 0)
 
-    @property
-    def model(self):
-        return self.reactor.model
-
     def solve_trajectory(self, p, C0_k, tspan, tobs):
         """Full ``(n_t, n_species)`` trajectory for one dataset."""
         if self.gradient == "stable_adjoint":

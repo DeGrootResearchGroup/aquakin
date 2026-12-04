@@ -35,6 +35,19 @@ means updating the seam and its plant caller in the same change. The
 sensitivity preamble (`prepare_sensitivity`, `resolve_sens_indices`) lives in
 `forward_sensitivity.py`.
 
+## A reactor's parameter names
+
+A tool that reads a reactor's parameters by name (`calibrate`, `fit`,
+`sensitivity`, `fisher_information`, `profile_likelihood`, the design and
+sampling checks) gets them from `parameter_model(reactor)`
+(`integrate/reactor_parameters.py`), never from `reactor.model`: a reactor with
+a parameter of its own (the `DispersedFlowReactor`'s `dispersion_number`)
+names a longer vector there, which its `solve` takes as `params=`. Such a
+reactor caches its `ReactorParameters` view at construction, because the
+sampling and discrimination checks compare it by identity with the fit's
+`problem.model`. A tool that drives a reactor through `solve(C0, params=...)`
+needs the reactor to carry its own inputs (the axial reactors' `inlet=`).
+
 ## ODE Integration Strategy
 
 ### Solver

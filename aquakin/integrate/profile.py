@@ -37,6 +37,7 @@ from aquakin.integrate.calibrate import (
     calibrate,
 )
 from aquakin.integrate.calibration.driver import _check_start_args
+from aquakin.integrate.reactor_parameters import parameter_model
 
 
 @dataclass
@@ -236,7 +237,7 @@ def profile_likelihood(
         )
     grid = _check_profile_args(grid, delta, optimizer, calibrate_kwargs)
 
-    model = reactor.model
+    model = parameter_model(reactor)
     C0 = jnp.asarray(C0)
     base_params = (
         jnp.asarray(initial_params) if initial_params is not None else model.default_parameters()

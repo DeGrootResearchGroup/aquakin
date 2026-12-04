@@ -114,6 +114,7 @@ from aquakin.integrate._common import (
 from aquakin.integrate._config import SolverSettings
 from aquakin.integrate.dispersed_flow import (
     AxialFlowSolution,
+    AxialGeometry,
     DispersedFlowReactor,
     TanksInSeries,
 )
@@ -262,6 +263,7 @@ __all__ = [
     "AerationSystem",
     "AlgebraicTemperature",
     "AxialFlowSolution",
+    "AxialGeometry",
     "BSM1Evaluation",
     "BSM2Evaluation",
     "BatchReactor",
