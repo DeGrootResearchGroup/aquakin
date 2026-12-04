@@ -91,7 +91,7 @@ ui = ["trame>=3.6", "trame-vuetify>=2.7", "trame-client>=3.6", "pywebview>=5.0"]
 # imports it. matplotlib draws the `chart` tool's pictures as PNG, which an
 # assistant can see (without it, the tool answers in SVG text).
 mcp = ["mcp>=2.3", "matplotlib>=3.5"]
-# `typecheck` pins pyright, which checks `aquakin_ui` (see [tool.pyright]); pinned
+# `typecheck` pins pyright, which checks `aquakin` and `aquakin_ui` (see [tool.pyright]); pinned
 # exactly, like ruff's cap, because a pyright release can add errors. It needs the
 # `ui` extra installed too, so trame's types resolve.
 typecheck = ["pyright==1.1.414"]
@@ -221,11 +221,11 @@ name = "Security"
 showcontent = true
 
 # ---------------------------------------------------------------------------
-# pyright -- type checker for the editor package. The CI `typecheck` job runs
-# `pyright` (basic mode) over `aquakin_ui/` only; `aquakin` itself is not
-# type-checked. `pythonVersion` is the oldest Python the package supports.
+# pyright -- type checker. The CI `typecheck` job runs `pyright` (basic mode)
+# over both packages, which must report no errors; the job is part of the
+# required `fast gate`. `pythonVersion` is the oldest Python the package supports.
 [tool.pyright]
-include = ["aquakin_ui"]
+include = ["aquakin", "aquakin_ui"]
 typeCheckingMode = "basic"
 pythonVersion = "3.11"
 
