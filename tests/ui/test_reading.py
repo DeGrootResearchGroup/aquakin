@@ -74,7 +74,7 @@ def test_a_reagent_is_shown_as_its_model_label_and_composition(bsm2):
     model = rows["reagent.model"]
     # The project's own ASM1 (at 15 °C), a model file, is offered beside the shipped ones.
     assert model["widget"] == "select" and model["value"] == "asm1_bsm2" and model["reshape"]
-    assert {"asm1_bsm2", "asm1"} <= set(model["items"]) and model["label"] == "reagent model *"
+    assert {"asm1_bsm2", "asm1"} <= set(model["items"]) and model["label"] == "Reagent model *"
     assert rows["reagent.label"]["value"] == "external carbon"
     composition = rows["reagent.composition"]
     assert composition["widget"] == "composition"

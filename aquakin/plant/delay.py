@@ -55,6 +55,11 @@ class HydraulicDelayUnit(FlowParameterized):
     tau : float
         Lag time constant (d). Smaller is faster (less delay). The plant
         parameter ``"<unit>.tau"``.
+    input_port, output_port : str, optional
+        Port names (default ``"in"`` / ``"out"``).
+
+    Other Parameters
+    ----------------
     initial_flow : float, optional
         Initial held flow ``Q`` (m³/d) seeding the state. Default 0. **Set this
         to the expected influent flow** for a steady start: the outlet flow IS
@@ -65,8 +70,6 @@ class HydraulicDelayUnit(FlowParameterized):
     initial_concentrations : jnp.ndarray, optional
         Initial held concentrations, shape ``(n_species,)``. Defaults to the
         model's default concentrations.
-    input_port, output_port : str, optional
-        Port names (default ``"in"`` / ``"out"``).
     """
 
     name: str

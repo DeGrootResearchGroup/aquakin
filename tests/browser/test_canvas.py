@@ -90,7 +90,7 @@ def test_pythons_updates_are_applied_as_a_diff(page):
     canvas updates its nodes in place rather than rebuilding them."""
     page.eval_on_selector_all(NODE, "els => els.forEach(e => e.dataset.kept = 'yes')")
     _unit(page, "tank1").click()
-    label = page.get_by_label("label", exact=True)
+    label = page.get_by_label("Label", exact=True)
     label.fill("First tank")
     page.get_by_role("button", name="Apply").click()
     expect(_unit(page, "tank1").locator(".ak-name")).to_have_text("First tank")
@@ -232,7 +232,7 @@ def test_an_unreadable_edit_keeps_its_unit_and_names_the_field(page, bad):
     _unit(page, "tank1").click()
     page.get_by_label("volume *").fill(bad)
     _unit(page, "tank2").click()
-    expect(page.get_by_text(re.compile(r"^tank1: volume: "))).to_be_visible()
+    expect(page.get_by_text(re.compile(r"^tank1: Volume: "))).to_be_visible()
     expect(page.get_by_label("identifier")).to_have_value("tank1")
     expect(page.get_by_label("volume *")).to_have_value(bad)
     expect(_unit(page, "tank1").locator(".ak-summary")).to_have_text("volume 1000")

@@ -140,8 +140,7 @@ that imports both. Keep it that way rather than copying knowledge across:
   form `inert`) until Python's rows, which replace any entry, arrive**: so
   `apply_form` / `reshape_form` send rows back on every path (`_resend_rows`).
   `fill` ignores `inert`: `tests/ui/test_browser_typing.py` refuses it while held.
-- **Removing a wired port asks first** (`Flowsheet.dropped_by`; nothing changes
-  until `confirm_apply`).
+- **Removing a wired port asks first** (`Flowsheet.dropped_by`, then `confirm_apply`).
 - **aquakin's checks run in the background** (`schedule_checks`, after
   `CHECK_DELAY` of quiet), each unit and the plant cached by its spec, so the
   canvas never waits; "None" is claimed only after a check finished. Read the
@@ -155,10 +154,9 @@ that imports both. Keep it that way rather than copying knowledge across:
   saved it, and any other existing file. A change on disk (`reload_if_changed`,
   polled by `watch_disk`) reloads unless unsaved; then it asks once, no "Save first".
 - **The flowsheet's file** (`_spec_file`) is the one last opened or saved here;
-  the toolbar path is only where Open reads and Save writes next. A new
-  flowsheet has none, and Save, Simulate and New study ask for one rather than
-  writing into the server's working folder. `_project` follows the file, never a
-  half-typed path.
+  the toolbar path is only where Open reads and Save writes next. A new one has
+  none: Save, Simulate and New study ask for one rather than writing into the
+  server's working folder. `_project` follows the file, never a half-typed path.
 - **Unsaved work is never dropped silently** (`_unsaved`, against the `_saved`
   snapshot; a move counts): Open asks (`_unless_unsaved`; "Save first" saves to
   the file, not the newly typed path); Run and Simulate save before a live study
@@ -202,15 +200,17 @@ that imports both. Keep it that way rather than copying knowledge across:
   background check or Save reports it. A mapping field is split into entries by
   `forms._entries` at commas outside brackets only (`clip(t, 0, 1)` is one value).
 - **NaN is never a value** (`forms._finite`); `inf` / `-inf` mean "no limit".
-- **A stored aeration species the model lacks** is replaced by the model's
-  oxygen (`forms._oxygen`), and `reshape_form` applies such suggestions at once.
+- **A stored aeration species the model lacks** becomes its oxygen (`forms._oxygen`),
+  in `reshape_form` and `use_model` (`Flowsheet.wired_without_translator` only).
+- **Labels and choice titles are the catalogue's** (`label`, `choice_labels`);
+  a non-required `advanced` setting goes under "More settings".
 - **The model panel's draft** (`model_draft`, `client_only`, pushed with a new
   `revision`) is sent whole when a field loses focus, checked in `_run_checks`
   (`run_model_checks`, cached) and answered in state of its own (`model_errors`
   ...), so a check never redraws typing. Apply checks the whole model, then
   `save_model_edits` writes it and the flowsheet; never write model YAML here,
   nor decide which units switch or what a rewrite loses (its dry run says).
-- Icons are sent once; the spec text only while the Spec tab is open.
+- Icons once; the spec text only while the Spec tab is open.
 
 ## The widget build
 

@@ -275,6 +275,35 @@ class Flowsheet:
             self.remove(edges=[edge_id(c) for c in dropped])
         return [f"{c[0]}.{c[1]} -> {c[2]}.{c[3]}" for c in dropped]
 
+    def wired_without_translator(self, uid: str) -> set[str]:
+        """Unit ``uid`` and every unit wired to it, directly or through others,
+        by connections that carry no translator: the units that must share its
+        model."""
+        group, todo = {uid}, [uid]
+        while todo:
+            at = todo.pop()
+            for c in self.connections:
+                if at in (c[0], c[2]) and "translator" not in self.extras.get(edge_id(c), {}):
+                    other = c[2] if at == c[0] else c[0]
+                    if other not in group:
+                        group.add(other)
+                        todo.append(other)
+        return group
+
+    def other_models(self, uid: str) -> list[dict]:
+        """The models other than unit ``uid``'s among the units it must share a
+        model with (:meth:`wired_without_translator`), each ``{model, count}``,
+        the most used first: a unit set to one model can bring them over in one
+        step."""
+        own = self.units[uid].settings.get("model")
+        used = [
+            m
+            for v in self.wired_without_translator(uid)
+            if (m := self.units[v].settings.get("model")) and m != own
+        ]
+        counts = {m: used.count(m) for m in used}
+        return [{"model": m, "count": n} for m, n in sorted(counts.items(), key=lambda x: -x[1])]
+
     def default_model(self) -> str:
         """The model a new unit starts with: the one most units already use."""
         used = [m for u in self.units.values() if (m := u.settings.get("model"))]

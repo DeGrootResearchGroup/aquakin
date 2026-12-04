@@ -77,6 +77,11 @@ class StorageTank(SizedUnit):
         release feeds back into the plant, and a signal-bus controller's output
         is only available *after* the flow solve -- so the controller lives in
         the tank).
+    input_port : str, optional
+        Inlet port name (default ``"in"``).
+
+    Other Parameters
+    ----------------
     level_gain : float, optional
         Proportional gain of the level controller (1/d: m³/d per m³). Only used
         when ``level_setpoint`` is set.
@@ -94,8 +99,6 @@ class StorageTank(SizedUnit):
     initial_concentrations : jnp.ndarray, optional
         Initial tank concentrations, shape ``(n_species,)``. Defaults to the
         model's default concentrations.
-    input_port : str, optional
-        Inlet port name (default ``"in"``).
     size_parameters : bool
         Make ``volume`` the plant parameter ``"<unit>.volume"``, for a design
         study that sizes the tank (default ``False``: a fixed size). It sets the

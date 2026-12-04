@@ -86,6 +86,18 @@ _UNIT = re.compile(
 _PER_DAY = {"d": "{}", "1/d": "1/{}", "m³/d": "m³/{}", "m/d": "m/{}"}
 
 
+def with_model(settings: dict, model: str, info: dict | None) -> dict:
+    """A unit's ``settings`` moved to ``model`` (described by ``info``, or
+    ``None``): an aerated species the model lacks becomes its oxygen, as the
+    form suggests for the unit on show."""
+    out = {**settings, "model": model}
+    aeration = out.get("aeration")
+    species = [sp["name"] for sp in info["species"]] if info else []
+    if aeration and species and aeration.get("species") not in species:
+        out["aeration"] = {**aeration, "species": _oxygen(species) or aeration.get("species")}
+    return out
+
+
 def unit_in(help_text: str, clock: str = "d") -> str:
     """The unit a setting's help names, ``(m³)``, ``(g/m³, i.e. mg/L)`` or
     ``, m³/d``, or ``""``. aquakin runs every flow and time on the plant's clock,
@@ -182,8 +194,8 @@ def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
     info = model_info(model) if model else None
     species = [s["name"] for s in info["species"]] if info else []
     rows = [
-        _row("id", "identifier", "readonly", uid, hint="The unit's stable name in aquakin."),
-        _row("label", "label", value=u.label or "", hint="Free display text.", placeholder=uid),
+        _row("id", "Identifier", "readonly", uid, hint="The unit's stable name in aquakin."),
+        _row("label", "Label", value=u.label or "", hint="Free display text.", placeholder=uid),
     ]
     current = doc.catalog.defaults(u.kind) | u.settings
     kind_settings = doc.catalog.settings(u.kind)
@@ -192,7 +204,8 @@ def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
         if not applies(s.get("when"), current):
             continue  # a setting of another mode (an SBR's holding volume)
         key, value, t = s["name"], u.settings.get(s["name"]), s["type"]
-        label = key + (" *" if s["required"] else "")
+        label = s["label"] + (" *" if s["required"] else "")
+        first = len(rows)
         common = {
             "hint": s["help"],
             "placeholder": _placeholder(s),
@@ -207,6 +220,7 @@ def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
                     value or "",
                     items=doc.model_names(),
                     reshape=True,
+                    others=doc.other_models(uid) if value else [],
                     **common,
                 )
             )
@@ -217,7 +231,7 @@ def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
                 rows.append(
                     _row(
                         f"conditions.{c['name']}",
-                        f"condition {c['name']}",
+                        f"Condition {c['name']}",
                         value=_text(v),
                         hint=s["help"],
                         # aquakin's temperatures are in kelvin
@@ -244,7 +258,7 @@ def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
             # A choice other settings depend on redraws the form when it changes.
             governs = any((o.get("when") or {}).get("setting") == key for o in kind_settings)
             rows.append(
-                _row(key, label, "select", value or "", items=list(s["choices"]), **common)
+                _row(key, label, "select", value or "", items=_titled(s), **common)
                 | ({"reshape": True} if governs else {})
             )
         elif t == "reagent":
@@ -271,7 +285,16 @@ def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
             )
         else:
             rows.append(_row(key, label, value=_text(value), **common))
+        # Kept out of sight until asked for, unless the unit cannot do without it.
+        for row in rows[first:]:
+            row["advanced"] = s["advanced"] and not s["required"]
     return rows
+
+
+def _titled(s: dict, values: list[str] | None = None) -> list[dict]:
+    """The items of a setting's select, its ``choices`` or the ``values``
+    given, each shown by its label from the catalogue."""
+    return [{"title": s["choice_labels"][c], "value": c} for c in values or s["choices"]]
 
 
 def _aeration_rows(s: dict, value, info, clock: str) -> list[dict]:
@@ -282,10 +305,10 @@ def _aeration_rows(s: dict, value, info, clock: str) -> list[dict]:
     rows = [
         _row(
             "aeration.mode",
-            "aeration",
+            s["label"],
             "select",
             mode,
-            items=list(AERATION_MODES),
+            items=[{"title": s["choice_labels"][m], "value": m} for m in AERATION_MODES],
             hint=s["help"],
             reshape=True,
         )
@@ -295,7 +318,13 @@ def _aeration_rows(s: dict, value, info, clock: str) -> list[dict]:
         units = {sp["name"]: sp.get("unit", "") for sp in info["species"]} if info else {}
         suffix = {"kla": f"1/{clock}", "kla_signal": ""}.get(mode, units.get(oxygen, ""))
         rows.append(
-            _row("aeration.value", mode, value=_text(value[mode]), hint=s["help"], suffix=suffix)
+            _row(
+                "aeration.value",
+                s["choice_labels"][mode],
+                value=_text(value[mode]),
+                hint=s["help"],
+                suffix=suffix,
+            )
         )
     if mode != "none" and species:
         aerated = (value or {}).get("species")
@@ -304,7 +333,7 @@ def _aeration_rows(s: dict, value, info, clock: str) -> list[dict]:
         rows.append(
             _row(
                 "aeration.species",
-                "aerated species",
+                "Aerated species",
                 "select",
                 aerated or "",
                 items=species,
@@ -360,7 +389,7 @@ def _reagent_rows(doc: Flowsheet, s: dict, value: dict, model_info) -> list[dict
     return [
         _row(
             f"{key}.model",
-            f"{key} model" + (" *" if s["required"] else ""),
+            f"{s['label']} model" + (" *" if s["required"] else ""),
             "select",
             model,
             items=doc.model_names(),
@@ -370,14 +399,14 @@ def _reagent_rows(doc: Flowsheet, s: dict, value: dict, model_info) -> list[dict
         ),
         _row(
             f"{key}.label",
-            f"{key} label",
+            f"{s['label']} label",
             value=value.get("label") or "",
             hint="A name for the reagent, used in messages.",
             placeholder="reagent (default)",
         ),
         _row(
             f"{key}.composition",
-            f"{key} composition",
+            f"{s['label']} composition",
             "composition",
             [{"species": k, "value": _text(v)} for k, v in composition.items()],
             items=[sp["name"] for sp in species],
@@ -418,14 +447,14 @@ def _records_row(s: dict, value: list, clock: str) -> dict:
         {
             **f,
             "suffix": unit_in(f["help"], clock),
-            "label": f["name"] + (" *" if f["required"] else ""),
+            "label": f["label"] + (" *" if f["required"] else ""),
             "placeholder": _placeholder(f),
         }
         for f in s["fields"]
     ]
     return _row(
         s["name"],
-        s["name"] + (" *" if s["required"] else ""),
+        s["label"] + (" *" if s["required"] else ""),
         "records",
         [{f["name"]: _shown(f, r.get(f["name"])) for f in fields} for r in value],
         hint=s["help"],
@@ -479,17 +508,17 @@ def _tagged_rows(s: dict, value: dict, clock: str) -> list[dict]:
     rows = [
         _row(
             f"{name}.kind",
-            name + (" *" if s["required"] else ""),
+            s["label"] + (" *" if s["required"] else ""),
             "select",
             kind,
-            items=list(s["fields"]),
+            items=_titled(s, list(s["fields"])),
             hint=s["help"],
             placeholder="required" if s["required"] else "not set",
             reshape=True,
         )
     ]
     for f in s["fields"].get(kind, []):
-        label = f"{name} {f['name']}" + (" *" if f["required"] else "")
+        label = f"{s['label']}: {f['label']}" + (" *" if f["required"] else "")
         rows.append(
             _row(
                 f"{name}.{f['name']}",

@@ -148,9 +148,6 @@ class DosingUnit(FlowParameterized):
         ``clip``.
     measured_species : str, optional
         Species the feedback controller senses (required for feedback).
-    sensor : str, optional
-        Name of the reactor whose state the controller senses (required for
-        feedback).
     controller : str, optional
         Shared-controller id: dosing units giving the same id share one PI
         controller (and the controller unit takes this name). ``None`` gives this
@@ -164,6 +161,14 @@ class DosingUnit(FlowParameterized):
         the measured species).
     Ti : float
         Integral time of the feedback PI controller (d).
+    input_port, output_port : str
+        Port names (defaults ``"in"`` / ``"out"``).
+
+    Other Parameters
+    ----------------
+    sensor : str, optional
+        Name of the reactor whose state the controller senses (required for
+        feedback).
     Tt : float
         Anti-windup tracking time of the feedback PI controller (d).
     flow_offset : float
@@ -172,8 +177,6 @@ class DosingUnit(FlowParameterized):
         Lowest dose flow (m³/d); 0 by default, as a dose cannot be negative.
     flow_max : float
         Highest dose flow (m³/d).
-    input_port, output_port : str
-        Port names (defaults ``"in"`` / ``"out"``).
     """
 
     name: str
