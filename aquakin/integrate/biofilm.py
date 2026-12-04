@@ -72,7 +72,11 @@ from aquakin.integrate._common import (
 )
 from aquakin.integrate._config import SolverSettings
 from aquakin.integrate._solver import check_solve_result, warn_if_dtmax_not_rescaled
-from aquakin.integrate.finite_volume import diffusive_flux, divergence
+from aquakin.integrate.finite_volume import (
+    diffusive_flux,
+    divergence,
+    robin_face_value,
+)
 from aquakin.integrate.steady import solve_steady_state
 
 
@@ -196,7 +200,18 @@ def _diffusion_transport(C, D, kL, dz, area_per_volume, n_species):
     # Internal interface fluxes between layer j and j+1 (positive toward the wall).
     f_internal = diffusive_flux(layers, D, dz)  # (n_layers-1, n_species)
     # Bulk <-> surface flux across the boundary layer (positive into the film).
-    f_bs = kL * (bulk - layers[0])  # (n_species,)
+    # The surface face sits half a cell outside layers[0], so the boundary
+    # layer and that half cell resist the transfer in series; the face value
+    # is where the two fluxes agree. Taking layers[0] as the face value drops
+    # the half cell and overstates the flux to first order in dz.
+    half_cell = D / (0.5 * dz)  # (n_species,) conductance of the half cell
+    c_face = robin_face_value(layers[0], bulk, kL, half_cell)
+    # Read the flux from the film side. It equals kL * (bulk - c_face) exactly,
+    # but that form cancels when the boundary layer is thin (kL >> half_cell):
+    # c_face sits almost on the bulk, and the small remainder is then multiplied
+    # by a large kL, so its rounding error reaches the layer rate magnified by
+    # kL / dz. From this side the difference is the well-scaled one.
+    f_bs = half_cell * (c_face - layers[0])  # (n_species,)
     zero = jnp.zeros((1, n_species))  # wall: no flux out
     faces = jnp.concatenate([f_bs[None, :], f_internal, zero], axis=0)
     d_layers = divergence(faces, dz)  # (n_layers, n_species)

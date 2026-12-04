@@ -59,6 +59,7 @@ from aquakin.integrate.finite_volume import (
     divergence,
     green_gauss_gradient,
     limited_upwind_flux,
+    robin_face_value,
     upwind_flux,
 )
 from aquakin.integrate.steady import solve_steady_state
@@ -520,7 +521,7 @@ def _dispersed_flow_fluxes(grid: Grid1D, velocity: float, epsilon) -> Callable:
         # Danckwerts: the total flux through the inlet face is u * C_in, so the
         # face value c_b satisfies u C_in = u c_b - D (C_0 - c_b) / half.
         conductance = dispersion / half
-        inlet_face = (velocity * inlet + conductance * cells[0]) / (velocity + conductance)
+        inlet_face = robin_face_value(cells[0], inlet, velocity, conductance)
         outlet_face = cells[-1]
         gradient = green_gauss_gradient(cells, grid, inlet_face, outlet_face)
         advective = limited_upwind_flux(
