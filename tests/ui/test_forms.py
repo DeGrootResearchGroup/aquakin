@@ -563,7 +563,7 @@ def test_the_phases_are_a_table_and_the_settling_model_its_kind_and_arguments(sb
     phases = rows["phases"]
     assert phases["widget"] == "records" and phases["item"] == "phase"
     assert [f["name"] for f in phases["fields"]] == [
-        "name", "duration", "feed", "decant", "kla", "settle", "mixed",
+        "name", "duration", "feed", "decant", "waste", "kla", "settle", "mixed",
     ]  # fmt: skip
     fields = {f["name"]: f for f in phases["fields"]}
     assert fields["duration"]["suffix"] == "d" and fields["kla"]["suffix"] == "1/d"
@@ -573,6 +573,7 @@ def test_the_phases_are_a_table_and_the_settling_model_its_kind_and_arguments(sb
         "duration": "0.3",
         "feed": False,
         "decant": False,
+        "waste": False,
         "kla": "240",
         "settle": False,
         "mixed": "",
@@ -583,6 +584,7 @@ def test_the_phases_are_a_table_and_the_settling_model_its_kind_and_arguments(sb
         "duration": "",
         "feed": False,
         "decant": False,
+        "waste": False,
         "kla": "",
         "settle": False,
         "mixed": "",
@@ -611,6 +613,7 @@ def test_an_unedited_sbr_form_gives_back_the_same_settings_and_plant(sbr):
         "duration": 0.1,
         "feed": True,
         "decant": False,
+        "waste": False,
         "settle": False,
         "mixed": None,
     }

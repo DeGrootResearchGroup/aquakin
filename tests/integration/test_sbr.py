@@ -776,3 +776,178 @@ def test_layered_settling_average_ratio_conserved(asm1):
                           jnp.asarray([0.2, 0.6, 1.0, 1.4, 1.8]),
                           jnp.asarray(0.0), jnp.asarray(0.0))
     assert float(jnp.max(jnp.abs(dr_hold))) == pytest.approx(0.0, abs=0)
+
+
+# --- sludge wasting ----------------------------------------------------------
+
+def _waste_phases():
+    """The small SBR's cycle with the last 0.5 s of the decant given to a waste
+    draw: 45 m3 decanted and 5 m3 wasted at 10 m3/s, so the tank still returns
+    to its 50 m3 heel each 27 s cycle."""
+    return [
+        SBRPhase("fill", 5.0, feed=True),
+        SBRPhase("react", 10.0, mixed=True),
+        SBRPhase("settle", 5.0, settle=True),
+        SBRPhase("decant", 4.5, decant=True),
+        SBRPhase("waste", 0.5, waste=True),
+        SBRPhase("idle", 2.0),
+    ]
+
+
+@pytest.fixture(scope="module")
+def waste_runs(make_small_sbr_plant):
+    """The small SBR over three cycles with and without the waste phase, on a
+    0.05 s grid: ``{"wasted" | "unwasted": (plant, solution)}``."""
+    t = jnp.linspace(0.0, 81.0, 1621)
+    unwasted = [SBRPhase(p.name, p.duration, feed=p.feed, decant=p.decant or p.waste,
+                         settle=p.settle, mixed=p.mixed) for p in _waste_phases()]
+    plants = {
+        "wasted": make_small_sbr_plant(phases=_waste_phases(), waste_flow=10.0),
+        "unwasted": make_small_sbr_plant(phases=unwasted),
+    }
+    return {k: (p, p.solve(t_span=(0.0, 81.0), t_eval=t, rtol=1e-8, atol=1e-10))
+            for k, p in plants.items()}
+
+
+def test_a_waste_phase_draws_thickened_sludge_through_its_port(sbr_model, waste_runs):
+    """The waste port carries ``waste_flow`` in the waste phase only, at the
+    blanket concentration: the particulate B at the capped-blanket ratio of the
+    clarity the settle left, the soluble A at the bulk. The tank returns to its
+    heel each cycle."""
+    p, sol = waste_runs["wasted"]
+    sbr = p.units["sbr"]
+    assert sbr.output_ports == ["effluent", "waste"]
+    n = sbr_model.n_species
+    a, b = sbr_model.species_index["A"], sbr_model.species_index["B"]
+    waste = p.stream(sol, "sbr.waste")
+    Q = np.asarray(waste.Q)
+    on = np.where(Q > 0.0)[0]
+    t = np.asarray(sol.t)
+    tau = np.mod(t[on], 27.0)
+    assert on.size >= 18 and np.all((tau >= 24.5 - 1e-9) & (tau <= 25.0 + 1e-9))
+    np.testing.assert_allclose(Q[on], 10.0, rtol=1e-12)
+    C = np.asarray(sol.state)
+    c = np.clip(C[on, n + 1], 0.0, 1.0)
+    ratio = np.minimum((1.0 - c + c**2) / (1.0 - c), 3.0)
+    assert np.all(ratio > 1.2)                       # the settle thickened the blanket
+    np.testing.assert_allclose(np.asarray(waste.C)[on, b], ratio * C[on, b], rtol=1e-12)
+    np.testing.assert_allclose(np.asarray(waste.C)[on, a], C[on, a], rtol=1e-12)
+    V = C[:, n]
+    for end in (27.0, 54.0, 81.0):
+        assert V[np.argmin(np.abs(t - end))] == pytest.approx(50.0, rel=1e-6)
+
+
+def test_a_waste_phase_conserves_mass_and_removes_solids(waste_runs):
+    """With the waste phase the COD balance closes (the waste port is a plant
+    outlet), and the tank ends each run holding less B than the same cycle
+    decanting that 5 m3 instead: the thickened waste takes out solids the
+    clarified decant would have left behind."""
+    held = {}
+    for key, (p, sol) in waste_runs.items():
+        mb = p.mass_balance(sol, components=("COD",))
+        assert mb["COD"].inflow == pytest.approx(150.0, rel=1e-9)
+        assert abs(mb["COD"].relative_imbalance) < 3e-3
+        b = p.units["sbr"].model.species_index["B"]
+        held[key] = float(sol.state[-1, b])
+    wasted = waste_runs["wasted"][0]
+    assert "sbr.waste" in wasted.mass_balance(waste_runs["wasted"][1]).effluent_ports
+    assert held["wasted"] < 0.9 * held["unwasted"]
+
+
+def test_grad_through_a_waste_draw_matches_finite_difference(sbr_model, make_small_sbr_plant):
+    """d(B held after the settle, decant and waste)/d(waste_flow) matches a
+    central finite difference: the waste flow is a plant parameter the solve
+    differentiates through."""
+    p = make_small_sbr_plant(phases=_waste_phases(), waste_flow=10.0)
+    base = p.default_parameters()
+    slot = p.parameter_index("sbr.waste_flow")
+    b = sbr_model.species_index["B"]
+    sbr = p.units["sbr"]
+    full = sbr.initial_state().at[sbr_model.n_species].set(sbr.full_volume)
+    y0 = p.initial_state(overrides={"sbr": full})
+
+    def held(q):
+        sol = p.solve(t_span=(15.0, 26.0), t_eval=jnp.array([26.0]),
+                      params=base.at[slot].set(q), y0=y0, rtol=1e-10, atol=1e-12)
+        V = sol.state[-1, sbr_model.n_species]
+        return V * sol.state[-1, b]
+
+    g = float(jax.grad(held)(10.0))
+    h = 1e-3
+    fd = (float(held(10.0 + h)) - float(held(10.0 - h))) / (2.0 * h)
+    assert g == pytest.approx(fd, rel=1e-5)
+    assert g < 0.0                                   # wasting faster holds less B
+
+
+def test_waste_flow_needs_a_waste_phase_and_a_waste_phase_needs_it(sbr_model, make_small_sbr_plant):
+    with pytest.raises(ValueError, match="no waste phase, so waste_flow does not apply"):
+        make_small_sbr_plant(waste_flow=10.0)
+    with pytest.raises(ValueError, match="waste_flow must be a positive number; got None"):
+        make_small_sbr_plant(phases=_waste_phases())
+    with pytest.raises(ValueError, match=r"waste_flow must be a positive number; got 0\.0"):
+        make_small_sbr_plant(phases=_waste_phases(), waste_flow=0.0)
+
+
+def test_an_sbr_without_a_waste_phase_has_no_waste_port_or_parameter(make_small_sbr_plant):
+    p = make_small_sbr_plant()
+    assert p.units["sbr"].output_ports == ["effluent"]
+    assert "sbr.waste_flow" not in p.parameter_names()
+    wasted = make_small_sbr_plant(phases=_waste_phases(), waste_flow=10.0)
+    assert "sbr.waste_flow" in wasted.parameter_names()
+
+
+def test_interface_settling_wastes_the_capped_blanket(asm1):
+    """The waste draw is the bulk when mixed, the blanket the clarified zone
+    leaves below it -- so a clarified-zone share c of the decant multiplier and
+    (1 - c) of the waste multiplier add back to the bulk -- and the cap once the
+    blanket would thicken past ``max_thickening``. Solubles stay at the bulk."""
+    m = InterfaceSettling(v_settle=400.0, area=200.0, max_thickening=2.0)
+    m.bind(asm1, _PARTS)
+    C = asm1.default_concentrations()
+    V = jnp.asarray(1000.0)
+    x, s = asm1.species_index["XB_H"], asm1.species_index["SS"]
+    for c in (0.0, 0.3, 0.5):
+        extra = jnp.asarray([c])
+        w = float(m.waste_multiplier(C, V, extra)[x])
+        d = float(m.decant_multiplier(C, V, extra)[x])
+        assert w == pytest.approx((1.0 - c + c**2) / (1.0 - c), rel=1e-12)
+        assert c * d + (1.0 - c) * w == pytest.approx(1.0, rel=1e-12)
+    assert float(m.waste_multiplier(C, V, jnp.asarray([0.0]))[x]) == 1.0
+    for c in (0.8, 1.0):                              # past the cap, fully clarified included
+        mult = m.waste_multiplier(C, V, jnp.asarray([c]))
+        assert float(mult[x]) == 2.0 and float(mult[s]) == 1.0
+    grad = jax.grad(lambda c: m.waste_multiplier(C, V, jnp.reshape(c, (1,)))[x])(1.0)
+    assert float(grad) == 0.0                         # the cap holds a finite gradient
+
+
+def test_interface_settling_refuses_a_thickening_below_one():
+    with pytest.raises(ValueError, match="max_thickening must be >= 1"):
+        InterfaceSettling(v_settle=1.0, area=1.0, max_thickening=0.5)
+
+
+def test_layered_settling_wastes_the_bottom_layer(asm1):
+    m = LayeredSettling(n_layers=3, v_settle=400.0, area=200.0)
+    m.bind(asm1, _PARTS)
+    C = asm1.default_concentrations()
+    mult = m.waste_multiplier(C, jnp.asarray(1000.0), jnp.asarray([0.2, 1.0, 1.8]))
+    assert float(mult[asm1.species_index["XB_H"]]) == pytest.approx(1.8, rel=1e-12)
+    assert float(mult[asm1.species_index["SS"]]) == 1.0
+
+
+def test_a_wasting_sbr_round_trips_through_its_spec(make_small_sbr_plant):
+    """The waste phase, ``waste_flow``, the waste port and ``max_thickening``
+    are written to the spec and read back to the same plant."""
+    from aquakin.plant.spec import spec_fingerprint
+
+    p = make_small_sbr_plant(phases=_waste_phases(), waste_flow=10.0, waste_port="was",
+                             settling=InterfaceSettling(v_settle=2.0, area=10.0,
+                                                        remix_rate=1.0, max_thickening=2.5))
+    spec = p.to_spec()
+    unit = spec["units"]["sbr"]
+    assert unit["waste_flow"] == 10.0 and unit["waste_port"] == "was"
+    assert [ph["waste"] for ph in unit["phases"]] == [False] * 4 + [True, False]
+    assert unit["settling"]["max_thickening"] == 2.5
+    back = Plant.from_spec(spec)
+    sbr = back.units["sbr"]
+    assert sbr.output_ports == ["effluent", "was"] and sbr.settling.max_thickening == 2.5
+    assert spec_fingerprint(back.to_spec()) == spec_fingerprint(spec)

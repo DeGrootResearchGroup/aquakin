@@ -7,12 +7,14 @@ reactor state stays the well-mixed average (the biology is well-mixed); a
 settling model adds only the optional internal state needed to describe how the
 clarity of the supernatant evolves while the tank settles, and reports a
 per-species multiplier the decant draw is scaled by (1 for solubles, < 1 for
-the particulates that have settled out of the top of the tank).
+the particulates that have settled out of the top of the tank), and a second
+multiplier for a sludge-waste draw from the bottom of the tank (1 when mixed,
+> 1 for the particulates thickened in the settled blanket).
 
 Mass is conserved by the consumer (:class:`~aquakin.plant.sbr.SBRUnit`): the
-decant removes ``Q_out * C_decant`` and the rest stays in the tank, so a model
-that clarifies the draw automatically concentrates the retained solids -- no
-matter which model is plugged in. Two models ship:
+decant removes ``Q_out * C_decant`` (and a waste draw ``Q_w * C_waste``) and the
+rest stays in the tank, so a model that clarifies the draw automatically
+concentrates the retained solids -- no matter which model is plugged in. Two models ship:
 
 * :class:`InterfaceSettling` -- a one-state interface/blanket model: a clarified
   fraction grows at a settling velocity while the tank settles and relaxes back
@@ -106,6 +108,13 @@ class SettlingModel(ABC):
         scaled by: ``C_decant = multiplier * C``. 1 for solubles; ``<= 1`` for
         particulates that have settled below the decant level."""
 
+    @abstractmethod
+    def waste_multiplier(self, C: jnp.ndarray, V: jnp.ndarray, extra: jnp.ndarray) -> jnp.ndarray:
+        """Per-species multiplier (shape ``(n_species,)``) a sludge-waste draw
+        from the bottom of the tank is scaled by: ``C_waste = multiplier * C``.
+        1 for solubles and in a fully mixed tank; ``>= 1`` for particulates
+        thickened in the settled blanket."""
+
 
 @dataclass
 class InterfaceSettling(SettlingModel):
@@ -119,6 +128,13 @@ class InterfaceSettling(SettlingModel):
     ``(1 - c)`` of the bulk -- a longer settle gives a cleaner effluent. Solubles
     are unaffected (they do not settle).
 
+    A waste draw takes the blanket below the clarified zone. Treating ``c`` as
+    the clarified zone's share of the depth, the particulates that zone holds at
+    ``(1 - c)`` of the bulk leave the rest in the blanket, at
+    ``(1 - c + c**2) / (1 - c)`` of the bulk; the draw is that ratio, capped at
+    ``max_thickening`` (a blanket thickens only so far), and the bulk when the
+    tank is mixed (``c = 0``).
+
     Parameters
     ----------
     v_settle : float
@@ -129,12 +145,23 @@ class InterfaceSettling(SettlingModel):
         First-order rate (1/d) at which clarity decays back to 0 while the
         tank is actively mixed. Large enough that the tank is well mixed within a
         fill/react phase; default 1e3 (effectively instant on a daily cycle).
+    max_thickening : float
+        The most the settled blanket concentrates the particulates, as a ratio
+        to the bulk (>= 1): the cap on a waste draw's concentration. Default 3.
     """
 
     v_settle: float
     area: float
     remix_rate: float = 1.0e3
+    max_thickening: float = 3.0
     _particulate_mask: jnp.ndarray | None = field(default=None, repr=False)
+
+    def __post_init__(self):
+        if not self.max_thickening >= 1.0:
+            raise ValueError(
+                f"InterfaceSettling max_thickening must be >= 1 (a ratio to the bulk), "
+                f"got {self.max_thickening}."
+            )
 
     def extra_state_size(self) -> int:
         return 1
@@ -162,6 +189,17 @@ class InterfaceSettling(SettlingModel):
         assert mask is not None, "the SBR binds its settling model at construction"
         return 1.0 - c * mask
 
+    def waste_multiplier(self, C, V, extra) -> jnp.ndarray:
+        c = jnp.clip(extra[0], 0.0, 1.0)
+        # What the clarified zone (share c of the depth, at (1-c) of the bulk) does
+        # not hold sits in the blanket below it; guard 1-c so a fully clarified
+        # tank reaches the cap rather than a division by zero.
+        blanket = (1.0 - c + c**2) / jnp.maximum(1.0 - c, 1e-12)
+        ratio = jnp.minimum(blanket, self.max_thickening)
+        mask = self._particulate_mask
+        assert mask is not None, "the SBR binds its settling model at construction"
+        return 1.0 + (ratio - 1.0) * mask
+
 
 @dataclass
 class LayeredSettling(SettlingModel):
@@ -175,7 +213,8 @@ class LayeredSettling(SettlingModel):
     proportional to the settling velocity, depleting the top layers and enriching
     the bottom; otherwise the profile relaxes back to uniform (re-mixing). The
     decant draws the **top layer**, so the supernatant clarity emerges from the
-    profile rather than a single number. Conserves the cross-layer average ratio
+    profile rather than a single number, and a waste draw takes the **bottom
+    layer**. Conserves the cross-layer average ratio
     (the bulk average, carried by the SBR's own state, is untouched by the
     redistribution).
 
@@ -240,3 +279,10 @@ class LayeredSettling(SettlingModel):
         mask = self._particulate_mask
         assert mask is not None, "the SBR binds its settling model at construction"
         return 1.0 - (1.0 - top) * mask
+
+    def waste_multiplier(self, C, V, extra) -> jnp.ndarray:
+        # Bottom layer's particulate ratio (clamped to >= 0) scales the waste draw.
+        bottom = jnp.clip(extra[-1], 0.0, None)
+        mask = self._particulate_mask
+        assert mask is not None, "the SBR binds its settling model at construction"
+        return 1.0 + (bottom - 1.0) * mask

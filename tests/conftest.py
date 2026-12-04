@@ -294,13 +294,14 @@ def make_small_sbr_plant(sbr_model):
     so the tank fills to 100 m3 and decants back to 50 m3. ``feed="continuous"``
     and ``feed="storage"`` (a 60 m3 holding volume, half full) feed the same
     50 m3 per cycle continuously. Keyword arguments replace the SBR's settings;
-    ``Q=`` replaces the influent's flow (a number or an expression of time).
+    ``Q=`` replaces the influent's flow (a number or an expression of time) and
+    ``phases=`` the cycle.
     """
     from aquakin.plant import InterfaceSettling, Plant, SBRPhase, SBRUnit
     from aquakin.plant.influent import InfluentExpression
 
-    def make(feed="batch", Q=None, **settings):
-        phases = [
+    def make(feed="batch", Q=None, phases=None, **settings):
+        phases = phases or [
             SBRPhase("fill", 5.0, feed=True),
             SBRPhase("react", 10.0, mixed=True),
             SBRPhase("settle", 5.0, settle=True),
