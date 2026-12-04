@@ -32,6 +32,16 @@ def test_a_steady_state_is_a_table_of_channels_by_stream():
     }
 
 
+
+def test_a_negligible_stream_value_reads_as_about_zero():
+    """A washed-out population's remainder (``7.149e-14``) is about zero, on
+    either side of it; a small value that can be measured (bromate at
+    0.42 mg/m³) keeps its digits, and an exact zero stays ``0``."""
+    values = {"effluent": {"NOx": 7.149e-14, "XBA": -3e-15, "BrO3": 4.2e-4, "SO": 0.0}}
+    rows = steady_table(values, {})["rows"]
+    assert [r["values"] for r in rows] == [["≈ 0"], ["≈ 0"], ["4.200e-04"], ["0"]]
+    assert fmt(7.149e-14) == "7.149e-14"  # a parameter or a statistic keeps its value
+
 #: A run in time's results index, as ``study_results`` gives it.
 INDEX = {
     "kind": "simulate",

@@ -42,6 +42,22 @@ def fmt(value) -> str:
     return f"{value:.{decimals}f}"
 
 
+#: Below this a stream's flow or concentration is shown as about zero: in any
+#: unit a stream carries (g/m³, m³/d, counts per volume) it is far below what
+#: can be measured, and a solver leaves such remainders of a washed-out
+#: population (``7.149e-14``) where a reader looks for a value.
+NEGLIGIBLE = 1e-9
+
+
+def amount(value) -> str:
+    """A stream's value as the tables show it: :func:`fmt`, except that a
+    non-zero value smaller than :data:`NEGLIGIBLE` either side of zero is
+    ``"≈ 0"`` (not ``"0"``, which would claim an exact zero)."""
+    if value is not None and 0 < abs(float(value)) < NEGLIGIBLE:
+        return "≈ 0"
+    return fmt(value)
+
+
 def _unit(units: dict, stream: str, channel: str) -> str:
     return (units.get(stream) or {}).get(channel, "")
 
@@ -66,7 +82,7 @@ def steady_table(values: dict, units: dict) -> dict:
             {
                 "channel": channel,
                 "unit": unit,
-                "values": [fmt(values[s].get(channel)) for s in streams],
+                "values": [amount(values[s].get(channel)) for s in streams],
             }
         )
     return {"columns": streams, "rows": rows}
