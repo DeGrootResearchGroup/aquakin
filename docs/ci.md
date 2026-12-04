@@ -68,7 +68,8 @@ nor concentrating it in a few files makes the whole suite fast.
   The same job also fails when a PR changes a recorded number: a value in a
   `tests/golden/*.json` record (the numbers each shipped model and BSM1, A2O
   and BSM2 give, which `tests/integration/test_golden_numbers.py` compares
-  against), a deleted record, or a setting in `tests/golden_numbers.py` that
+  against, and the example projects' flowsheet fingerprints in
+  `tests/golden/fingerprints/projects.json`), a deleted record, or a setting in `tests/golden_numbers.py` that
   decides what is recorded or how closely it must match. A new record passes.
   That group has its own label, **`numbers-changed-approved`**; neither label
   approves the other group's findings. The comparison tolerances were measured

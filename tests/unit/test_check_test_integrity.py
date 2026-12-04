@@ -256,3 +256,15 @@ def test_the_numbers_label_does_not_approve_a_weakened_test(weakened, cti, monke
 def test_records_and_settings_new_on_the_branch_are_not_changes(cti):
     new = {"tests/golden/m.json": '{"q": {"k": 1.0}}', "tests/golden_numbers.py": GOLDEN_SETTINGS}
     assert cti.number_findings(dict.fromkeys(new), new) == []
+
+
+def test_a_rewritten_flowsheet_fingerprint_needs_the_numbers_label(cti):
+    """The example projects' fingerprints sit under ``tests/golden/`` so that
+    rewriting one, which turns those plants' saved studies stale, waits for
+    the owner as a changed number does."""
+    path = "tests/golden/fingerprints/projects.json"
+    assert cti._is_numbers_file(path)
+    old = {path: json.dumps({"bsm1": "a5b2", "bsm2": "e06d"})}
+    new = {path: json.dumps({"bsm1": "3d58", "bsm2": "e06d"})}
+    (finding,) = cti.number_findings(old, new)
+    assert (finding.path, finding.message) == (path, "changes 1 recorded numbers: bsm1")
