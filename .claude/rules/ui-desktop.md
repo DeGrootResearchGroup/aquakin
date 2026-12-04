@@ -35,7 +35,9 @@ computer's applications.
 - **The page reaches the window only through `Dialogs`** (pywebview's
   `js_api`, `window.pywebview.api` in the page): the computer's file dialogs,
   their options built by `dialog_options`. Expose nothing else there: every
-  public attribute of that object is callable from the page.
+  public attribute of that object is callable from the page. **A Save path it
+  returns that exists was confirmed**: the editor replaces it without asking, so
+  where the platform's dialog does not ask (`ASKS_NOT_TO_REPLACE`), `Dialogs` asks.
 - **On macOS the window process renames the application** (`CFBundleName`)
   before pywebview starts it, or the menu bar and Dock say "Python".
 - `--browser` and `--no-browser` open no window. With no console

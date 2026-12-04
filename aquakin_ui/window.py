@@ -40,6 +40,11 @@ FILE_TYPES = ("Flowsheet (*.yaml;*.yml)", "All files (*.*)")
 #: The name the Save dialog suggests for a flowsheet with no file yet.
 NEW_NAME = "flowsheet.yaml"
 
+#: pywebview's renderers whose Save dialog returns an existing file without
+#: asking whether to replace it (GTK's); :class:`Dialogs` asks instead, so a
+#: path the Save dialog returns has always been confirmed.
+ASKS_NOT_TO_REPLACE = ("gtkwebkit2",)
+
 
 def open_window(url: str, on_closed: Callable[[], None], command: list[str] | None = None) -> Piped:
     """Show ``url`` in the application window, in a child process.
@@ -121,7 +126,9 @@ class Dialogs:
         Returns
         -------
         str or None
-            The chosen path, or ``None`` when the user cancelled.
+            The chosen path, or ``None`` when the user cancelled. A Save path
+            that exists is one the user agreed to replace: the computer's dialog
+            asked, or this does where it does not (:data:`ASKS_NOT_TO_REPLACE`).
         """
         import webview
 
@@ -131,7 +138,12 @@ class Dialogs:
             return None
         # an Open dialog returns a sequence of paths; a Save dialog a path, or
         # one in a sequence, depending on the platform's backend
-        return str(chosen) if isinstance(chosen, str) else str(chosen[0])
+        path = str(chosen) if isinstance(chosen, str) else str(chosen[0])
+        if purpose == "save" and webview.renderer in ASKS_NOT_TO_REPLACE and Path(path).exists():
+            question = f"{Path(path).name} already exists. Replace it?"
+            if not windows[0].create_confirmation_dialog(TITLE, question):
+                return None
+        return path
 
 
 def dialog_options(purpose: str, current: str = "") -> dict:

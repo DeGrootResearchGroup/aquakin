@@ -149,19 +149,19 @@ that imports both. Keep it that way rather than copying knowledge across:
   not call the synchronous `_check_unit` / `_check_plant`.
 - **Open and Save go through aquakin** (`read_spec` / `write_spec`, `_off_page`),
   never a file written here. A window's dialog (`window.pywebview.api`, `in_window`)
-  passes its path to the handler, never through `spec_path`; a browser tab types it.
+  passes its path to the handler, not `spec_path`; a browser tab types it.
 - **Save refuses to overwrite work** (`_save_refusal`): each window is its own
   document, so it refuses a file whose sha256 changed since this window opened or
-  saved it, and any other existing file. A change on disk (`reload_if_changed`,
+  saved it, and any other existing file, unless the user agreed to replace it in
+  the window's Save dialog (`replace`). A change on disk (`reload_if_changed`,
   polled by `watch_disk`) reloads unless unsaved; then it asks once, no "Save first".
 - **The flowsheet's file** (`_spec_file`) is the one last opened or saved here;
   the toolbar path is only where Open reads and Save writes next. A new one has
   none: Save, Simulate and New study ask for one rather than writing into the
   server's working folder. `_project` follows the file, never a half-typed path.
 - **Unsaved work is never dropped silently** (`_unsaved`, against the `_saved`
-  snapshot; a move counts): Open asks (`_unless_unsaved`; "Save first" saves to
-  the file, not the newly typed path); Run and Simulate save before a live study
-  runs the file.
+  snapshot; a move counts): Open asks (`_unless_unsaved`; "Save first" saves to the
+  file, not the newly typed path); Run and Simulate save before a live study runs it.
 - **Studies:** a run is a `StudyRun` process, never a worker request (the worker
   kills a request after `TIMEOUT`; a run must not hold up checks or Save). Apply
   its events on the page's loop (`call_soon_threadsafe`); one killed before a

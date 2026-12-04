@@ -60,6 +60,18 @@ def test_save_as_starts_from_the_flowsheets_file_and_saves_where_chosen(page, tm
     assert _asked(page) == [["save", str(spec)]]
 
 
+def test_save_as_replaces_a_file_the_dialog_confirmed(page, tmp_path):
+    """The computer's dialog asked whether to replace it, so it is replaced."""
+    taken = tmp_path / "bsm1" / "taken.yaml"
+    taken.write_text("# replaced\n")
+    _in_window(page, str(taken))
+    record_messages(page)
+    page.get_by_role("button", name="Save as").click()
+    page.wait_for_function("() => window.akMessages.length > 0")
+    assert messages(page) == [f"saved {taken}"]
+    assert "units:" in taken.read_text()
+
+
 def test_save_with_a_file_saves_without_a_dialog(page, tmp_path):
     spec = tmp_path / "bsm1" / "flowsheet.yaml"
     _in_window(page, None)

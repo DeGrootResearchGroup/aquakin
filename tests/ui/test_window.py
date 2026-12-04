@@ -175,11 +175,12 @@ class _Webview(types.ModuleType):
     class FileDialog:
         OPEN, SAVE = "open dialog", "save dialog"
 
-    def __init__(self, fail=None, windows=()):
+    def __init__(self, fail=None, windows=(), renderer="cocoa"):
         super().__init__("webview")
         self.calls = []
         self.fail = fail
         self.windows = list(windows)
+        self.renderer = renderer
 
     def create_window(self, *args, **kwargs):
         self.calls.append(("create_window", args, kwargs))
@@ -206,13 +207,19 @@ def test_the_window_shows_the_page_with_the_application_title_and_icon(monkeypat
 class _DialogWindow:
     """A stand-in window whose file dialog answers ``answer``."""
 
-    def __init__(self, answer):
+    def __init__(self, answer, replace=None):
         self.answer = answer
+        self.replace = replace
         self.asked = []
+        self.questions = []
 
     def create_file_dialog(self, **options):
         self.asked.append(options)
         return self.answer
+
+    def create_confirmation_dialog(self, title, message):
+        self.questions.append((title, message))
+        return self.replace
 
 
 def test_the_open_dialog_starts_in_the_flowsheets_folder(monkeypatch, tmp_path):
@@ -315,3 +322,34 @@ def test_run_as_a_module_the_window_shows_its_argument_and_exits_with_its_status
         runpy.run_module("aquakin_ui.window", run_name="__main__")
     assert info.value.code == window.NO_WINDOW
     assert webview.calls[0][1] == ("aquakin", URL)
+
+
+@pytest.mark.parametrize("replace", [True, False])
+def test_where_the_save_dialog_does_not_ask_to_replace_a_file_the_window_does(
+    monkeypatch, tmp_path, replace
+):
+    existing = tmp_path / "plant.yaml"
+    existing.write_text("units: {}\n")
+    shown = _DialogWindow((str(existing),), replace=replace)
+    monkeypatch.setitem(sys.modules, "webview", _Webview(renderer="gtkwebkit2"))
+    chosen = window.Dialogs([shown]).choose_file("save")
+    assert shown.questions == [("aquakin", "plant.yaml already exists. Replace it?")]
+    assert chosen == (str(existing) if replace else None)
+
+
+@pytest.mark.parametrize(
+    ("renderer", "purpose", "exists"),
+    [("cocoa", "save", True), ("gtkwebkit2", "save", False), ("gtkwebkit2", "open", True)],
+)
+def test_the_window_asks_to_replace_only_what_no_dialog_asked_about(
+    monkeypatch, tmp_path, renderer, purpose, exists
+):
+    """A dialog that asks for itself (macOS, Windows, Qt), a new file and an
+    Open dialog need no question."""
+    path = tmp_path / "plant.yaml"
+    if exists:
+        path.write_text("units: {}\n")
+    shown = _DialogWindow((str(path),))
+    monkeypatch.setitem(sys.modules, "webview", _Webview(renderer=renderer))
+    assert window.Dialogs([shown]).choose_file(purpose) == str(path)
+    assert shown.questions == []
