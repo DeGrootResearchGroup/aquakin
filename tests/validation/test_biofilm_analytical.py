@@ -41,6 +41,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from aquakin.plant import IFASUnit
 
 pytestmark = pytest.mark.validation
 
@@ -134,20 +135,29 @@ def test_layer_convergence_is_second_order(model):
 @pytest.mark.parametrize(
     ("penetration_ratio", "tolerance"),
     [
-        (0.5, 0.01),  # fully penetrated: flat profile, four layers resolve it
-        (1.0, 0.02),
-        (2.0, 0.08),  # partially penetrated: four layers are already poor
+        (0.5, 0.0002),  # fully penetrated: a nearly flat profile
+        (1.0, 0.0008),
+        (2.0, 0.003),
+        # Partially penetrated, the regime that needs the most layers. The band
+        # is wider than a closed-form comparison would usually get because the
+        # quantity is a discretization error, not a solver tolerance: it is the
+        # measured error with about two-fold headroom.
+        (4.0, 0.012),
     ],
 )
-def test_default_layer_count_accuracy_tracks_penetration(model, penetration_ratio, tolerance):
-    """Four layers -- the ``IFASUnit`` default -- are only accurate while the
-    biofilm is close to fully penetrated.
+def test_the_default_layer_count_resolves_the_flux_across_the_penetration_range(
+    model, penetration_ratio, tolerance
+):
+    """``IFASUnit``'s default layer count holds the substrate flux inside a per
+    cent, even where the biofilm is several penetration depths thick.
 
     The error at a fixed layer count is set by ``L_f/delta``, not by ``L_f``
-    alone. This pins the band so a change to the discretization that quietly
-    degrades a thick, partially penetrated biofilm fails here.
+    alone, so the band is pinned across the range. The count is read off the
+    class rather than written here, so lowering the default fails this test
+    instead of quietly costing accuracy, and raising it cannot leave the
+    assertion describing a count nobody gets.
     """
     thickness = penetration_ratio * DELTA
     reference = _flux(model, thickness, 512)
-    coarse = _flux(model, thickness, 4)
-    assert coarse == pytest.approx(reference, rel=tolerance)
+    default = _flux(model, thickness, IFASUnit.n_layers)
+    assert default == pytest.approx(reference, rel=tolerance)
