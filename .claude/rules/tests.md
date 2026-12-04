@@ -52,7 +52,11 @@ hides the gap from the coverage number.
   (`python scripts/update_golden.py <name>`) only for a change the owner agreed
   to, never to get green. A new shipped model gets a record in the same change
   (the test fails on a model without one). The `test integrity` job refuses a
-  changed record until the owner applies `numbers-changed-approved`.
+  changed record until the owner applies `numbers-changed-approved`. The
+  example projects' flowsheet fingerprints are recorded the same way
+  (`tests/golden/fingerprints/projects.json`, rewritten with
+  `update_golden.py --fingerprints`), since a moved one turns every saved
+  study of that plant stale.
 - **Physical invariants are property tests**: over every shipped model,
   conservation (`check_conservation`) and positivity
   (`test_positivity_properties.py`: no reaction drains a species at zero),
