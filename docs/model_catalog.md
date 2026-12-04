@@ -30,8 +30,10 @@ mineral-precipitation models in **days**. `model.time_unit` reports it, and `mod
 : Bromate (BrO₃⁻) formation during the ozonation of bromide-containing
   drinking water, with explicit hydroxyl-radical chemistry — the direct
   (molecular ozone) and indirect (·OH) oxidation pathways that together set the
-  bromate yield. *(6 species, 7 reactions.)* After Acero & von Gunten (2001)
-  and Pinkernell & von Gunten (2001).
+  bromate yield, including ozone's reduction of hypobromite back to bromide,
+  which consumes most of the ozone in a bromide-containing water. *(6 species,
+  8 reactions.)* After Haag & Hoigné (1983), von Gunten & Hoigné (1994), Acero
+  & von Gunten (2001) and Pinkernell & von Gunten (2001).
 
 `uv_h2o2`
 : UV/H₂O₂ advanced oxidation of a generic target micropollutant: hydrogen

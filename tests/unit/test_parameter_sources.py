@@ -38,7 +38,7 @@ RECORDED_UNSOURCED = {
     "aquakin/models/asm3_2step_comammox.yaml": 5,
     "aquakin/models/asm3_2step_n2o.yaml": 17,
     "aquakin/models/asm3_biop.yaml": 69,
-    "aquakin/models/ozone_bromate.yaml": 7,
+    "aquakin/models/ozone_bromate.yaml": 3,
     "aquakin/models/precipitation_metal_phosphate.yaml": 4,
     "aquakin/models/precipitation_metal_phosphate_bounded.yaml": 4,
     "aquakin/models/precipitation_metal_phosphate_equilibrium.yaml": 1,
