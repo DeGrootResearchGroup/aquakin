@@ -23,7 +23,9 @@ every session begins with a manual install and the committed pre-push hook
 * puts the interpreter's scripts directory first on ``PATH`` for the session's
   commands (through ``CLAUDE_ENV_FILE``), because the cloud image ships its own
   ``ruff`` and ``pyright`` ahead of it on ``PATH``, and a bare ``ruff`` would
-  otherwise not be the version CI pins.
+  otherwise not be the version CI pins; the same line turns on the test suite's
+  memory watchdog (``AQUAKIN_TEST_MEM_WATCHDOG=1``), so a run that nears the
+  session's memory limit fails a test saying so instead of losing a worker.
 
 It does nothing outside a cloud session (``CLAUDE_CODE_REMOTE`` is not
 ``true``): on a workstation the developer chose their own environment, and
@@ -88,6 +90,10 @@ INSTALL_TIMEOUT_S = 300.0
 #: variable rather than ``--no-cache-dir`` so pip's build-isolation subprocess
 #: (which installs setuptools for the editable build) obeys it too.
 INSTALL_ENV = {"PIP_NO_CACHE_DIR": "1"}
+#: Turns on the test suite's memory watchdog (``tests/mem_watchdog.py``): a
+#: session's shell has a memory limit, and a full fast tier under ``-n 4`` can
+#: reach it, which kills an xdist worker and fails its test with no reason given.
+WATCHDOG_VAR = "AQUAKIN_TEST_MEM_WATCHDOG"
 #: Lines of pip's output passed to Claude when the install fails.
 TAIL_LINES = 20
 
@@ -108,8 +114,8 @@ class Plan:
         ``.githooks``; it is left alone and reported.
     env_export : tuple of (str, str) or None
         ``(CLAUDE_ENV_FILE, line)``: the shell line to append so the session's
-        commands find the installed tools first, or None when Claude Code gave
-        no environment file.
+        commands find the installed tools first and run the tests with the
+        memory watchdog on, or None when Claude Code gave no environment file.
     """
 
     install: list[str] | None
@@ -205,7 +211,10 @@ def plan(
     elsewhere = hooks_path if hooks_path not in (None, HOOKS_PATH) else None
     env_export = None
     if env_file:
-        env_export = (env_file, f'export PATH={shlex.quote(scripts_dir)}:"$PATH"')
+        env_export = (
+            env_file,
+            f'export PATH={shlex.quote(scripts_dir)}:"$PATH" {WATCHDOG_VAR}=1',
+        )
     return Plan(
         install=install,
         set_hooks_path=set_hooks_path,
@@ -366,7 +375,8 @@ def execute(
         except OSError as exc:
             claude.append(
                 f"The SessionStart hook could not write {env_file} ({exc}), so a bare "
-                "`ruff` or `pyright` may be the image's copy rather than the pinned one; "
+                "`ruff` or `pyright` may be the image's copy rather than the pinned one, "
+                "and the tests run without the memory watchdog; "
                 f"prefix commands with `{line} &&`."
             )
 
