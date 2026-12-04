@@ -12,12 +12,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import numpy as np
-
-from aquakin.plant.saved.saving import state_positions
-from aquakin.study.common import PARAMETERS_FILE, RESULTS, STATES_DIR, StudyError
+from aquakin.study.common import RESULTS, StudyError
+from aquakin.study.restore import saved_solution
 from aquakin.study.study import _flowsheet, check_study
-from aquakin.utils.result_files import read_named_values, read_trajectory
 
 if TYPE_CHECKING:  # pragma: no cover
     import jax
@@ -82,11 +79,6 @@ def rebuild_run(folder: Path, study, what: str, purpose: str, again: str) -> Sav
         Unless the study is a simulation in time that saved every unit's state
         and is fresh (a frozen study runs its snapshot, so it stays fresh).
     """
-    import jax.numpy as jnp
-
-    from aquakin.plant import Plant
-    from aquakin.plant.results import PlantSolution
-
     if study.kind != "simulate" or study.time is None:
         raise StudyError(
             f"{what}: {purpose} from every unit's state over time, which only "
@@ -100,15 +92,8 @@ def rebuild_run(folder: Path, study, what: str, purpose: str, again: str) -> Sav
             f"longer the one that ran; run it again to {again}"
         )
     flowsheet = _flowsheet(folder, study)
-    plant = Plant.from_spec(flowsheet)
-    out = folder / RESULTS
-    params = plant.parameter_values(read_named_values(out / PARAMETERS_FILE))
-    times, states = _saved_states(plant, out, what, purpose)
-    solution = PlantSolution(
-        t=jnp.asarray(times),
-        state=jnp.asarray(states),
-        plant=plant,
-        _requested_time_unit=study.time.time_unit,
+    plant, solution, params = saved_solution(
+        flowsheet, folder / RESULTS, study.time.time_unit, what, purpose
     )
     return SavedRun(
         flowsheet=flowsheet,
@@ -117,29 +102,3 @@ def rebuild_run(folder: Path, study, what: str, purpose: str, again: str) -> Sav
         params=params,
         time_unit=study.time.time_unit or plant.time_unit,
     )
-
-
-def _saved_states(plant, out: Path, what: str, purpose: str) -> tuple[np.ndarray, np.ndarray]:
-    """The saved times and the plant's whole state at each, from
-    ``states/<unit>.csv`` (one file per unit with a state).
-
-    Raises
-    ------
-    StudyError
-        If a unit's state was not saved.
-    """
-    positions = state_positions(plant)
-    missing = [u for u in positions if not (out / STATES_DIR / f"{u}.csv").is_file()]
-    if missing:
-        raise StudyError(
-            f"{what}: {purpose} from every unit's state, and this run did not "
-            f"save {missing}'s; run it with states: all"
-        )
-    tables = {u: read_trajectory(out / STATES_DIR / f"{u}.csv") for u in positions}
-    times = next(iter(tables.values()))[0] if tables else np.zeros(0)
-    states = np.tile(np.asarray(plant.initial_state(), dtype=float), (times.size, 1))
-    for unit, entries in positions.items():
-        columns = tables[unit][1]
-        for name, i in entries.items():
-            states[:, i] = columns[f"{unit}.{name}"]
-    return times, states

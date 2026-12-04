@@ -215,3 +215,53 @@ def test_a_design_shows_its_criterion_experiments_and_standard_deviations():
     )
     assert scored["lines"][0].startswith("D criterion, scoring r.k: ")
     assert "did not converge" in scored["lines"][0]
+
+
+def test_an_evaluation_shows_its_limits_effluent_and_figures_with_their_units():
+    from aquakin_ui.results import analysis_view
+
+    evaluation = {
+        "window": [7.0, 14.0],
+        "time_unit": "d",
+        "effluent": {"TN": {"mean": 9.5, "unit": "g_N/m³", "load": 190.0, "load_unit": "kg_N/d"}},
+        "energy": {"aeration": 533.3, "total": 600.0, "aerated_tanks": ["tank"]},
+        "sludge": {},
+        "cost": {"currency": "CAD", "total_per_day": 60.0},
+        "units": {
+            "energy": {"aeration": "kWh/d", "total": "kWh/d"},
+            "cost": {"total_per_day": "CAD/d"},
+        },
+        "notes": ["effluent TP: the model 'asm1' does not give it"],
+        "compliant": False,
+    }
+    table = {
+        "stream": ["effluent", "effluent"],
+        "channel": ["TN", "SNH"],
+        "basis": ["mean", "time_above"],
+        "max": [10.0, 4.0],
+        "value": [9.5, 0.25],
+        "unit": ["g_N/m³", "fraction"],
+        "passed": ["true", "false"],
+        "margin": [0.5, -0.25],
+    }
+    view = analysis_view({"kind": "evaluate", "evaluation": evaluation, "table": table})
+    assert view["lines"] == [
+        "Evaluated from 7.000 to 14.00 d.",
+        "1 of 2 limits were not met.",
+        "Left out: effluent TP: the model 'asm1' does not give it",
+    ]
+    effluent, limits, energy, cost = view["tables"]
+    assert effluent["rows"] == [["TN", "9.500", "g_N/m³", "190.0", "kg_N/d"]]
+    assert limits["rows"][1] == [
+        "effluent", "SNH", "time_above", "4.000", "0.2500", "fraction", "false", "-0.2500"
+    ]
+    # Each figure with its unit; the tanks aerated are not a figure.
+    assert energy["rows"] == [["aeration", "533.3", "kWh/d"], ["total", "600.0", "kWh/d"]]
+    assert cost == {"title": "Operating cost", "columns": ["figure", "value", "unit"],
+                    "rows": [["total_per_day", "60.00", "CAD/d"]]}
+    met = analysis_view(
+        {"kind": "evaluate", "evaluation": {**evaluation, "notes": []}, "table": {**table, "passed": ["true", "true"]}}
+    )
+    assert met["lines"][1] == "Every limit was met."
+    bare = analysis_view({"kind": "evaluate", "evaluation": {"window": [0.0, 0.0]}})
+    assert bare == {"lines": ["Evaluated from 0 to 0."], "tables": [], "charts": []}

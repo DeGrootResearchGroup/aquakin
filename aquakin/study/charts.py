@@ -119,6 +119,7 @@ CHARTED = {
     "rank": _none,
     "posterior": _posterior,
     "design": _none,
+    "evaluate": _none,
 }
 
 

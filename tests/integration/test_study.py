@@ -33,6 +33,7 @@ from aquakin.study import (
     run_study,
     unfreeze_study,
 )
+from tests.helpers import write_study as _study
 
 FEED = dict(SI=30.0, SS=69.5, XI=51.2, XS=202.32, XB_H=28.17, SNH=31.56, SND=6.95, XND=10.59)
 
@@ -55,13 +56,6 @@ def _plant_project(folder):
 @pytest.fixture
 def project(tmp_path):
     return _plant_project(tmp_path / "project")
-
-
-def _study(project, name, study):
-    folder = project / "studies" / name
-    folder.mkdir(parents=True)
-    (folder / "study.yaml").write_text(yaml.safe_dump({"study": study}))
-    return folder
 
 
 DYNAMIC = {

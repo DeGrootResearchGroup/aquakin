@@ -70,10 +70,17 @@ POSTERIOR_FILE = "posterior.yaml"
 DESIGN_FILE = "design.yaml"
 #: Inside a frozen posterior study's ``snapshot/``: the frozen copy of its fit.
 FIT_SNAPSHOT = "fit"
+# evaluate: every figure with its unit, and one row per limit.
+EVALUATION_FILE = "evaluation.yaml"
+COMPLIANCE_FILE = "compliance.csv"
+#: Inside a frozen evaluate study's ``snapshot/``: the frozen copy of its simulation.
+SIMULATION_SNAPSHOT = "simulation"
 
 #: The kinds of study. Each has a runner (``_RUNNERS``), required fields
 #: (``_REQUIRED``), a form entry and a result reader (:mod:`aquakin.study.form`).
-Kind = Literal["simulate", "fisher", "calibrate", "profile", "rank", "posterior", "design"]
+Kind = Literal[
+    "simulate", "fisher", "calibrate", "profile", "rank", "posterior", "design", "evaluate"
+]
 KINDS: tuple[str, ...] = get_args(Kind)
 #: Every state :func:`check_study` can report (see :class:`StudyStatus`).
 STATES = ("not run", "fresh", "stale", "damaged", "failed", "cancelled")

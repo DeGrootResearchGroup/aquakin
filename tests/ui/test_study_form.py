@@ -66,6 +66,21 @@ STUDIES = [
         "t_obs": {"start": 0.1, "stop": 1.0, "num": 10},
         "criterion": "A",
     },
+    {
+        "kind": "evaluate",
+        "description": "Permit check",
+        "simulation": "two-weeks",
+        "window": [7.0, 14.0],
+        "channels": ["TN", "SNH", "BOD5 = 0.65*[SS] + 0.65*[XS]"],
+        "limits": [
+            {"stream": "effluent", "channel": "TN", "max": 10.0, "period": 7.0},
+            {"stream": "effluent", "channel": "TSS", "max": 25.0, "basis": "percentile", "q": 95.0},
+            {"stream": "effluent", "channel": "SNH", "max": 4.0, "basis": "time_above", "allowed": 0.05},
+        ],
+        "indices": True,
+        "costs": {"currency": "CAD", "energy_price": 0.1, "sludge_disposal_price": 80.0},
+        "grid_factor": 0.4,
+    },
 ]  # fmt: skip
 
 
@@ -236,3 +251,33 @@ def test_every_units_state_is_the_default_and_an_empty_choice_is_refused():
     chosen = {**draft, "states": {"mode": "chosen", "units": [" "]}}
     with pytest.raises(ValueError, match="Unit states saved: choose the units, or save all of them or none"):
         study_from(FORM, "simulate", chosen)
+
+
+def test_edited_limits_and_prices_read_back_and_an_incomplete_limit_is_named():
+    draft = draft_for(FORM, "evaluate", {"simulation": "run"})
+    blank = {"stream": "", "channel": "", "max": "", "basis": "mean", "period": "", "q": "", "allowed": ""}
+    draft["limits"] = [
+        {**blank, "stream": "effluent", "channel": "TN", "max": " 10 ", "period": "30"},
+        blank,  # an added row left empty is skipped
+    ]
+    draft["costs"] = [
+        {"name": "currency", "value": "EUR"},
+        {"name": "energy_price", "value": "0.2"},
+        {"name": "", "value": ""},
+    ]
+    assert study_from(FORM, "evaluate", draft) == {
+        "kind": "evaluate",
+        "simulation": "run",
+        "limits": [{"stream": "effluent", "channel": "TN", "max": 10.0, "period": 30.0}],
+        "costs": {"currency": "EUR", "energy_price": 0.2},
+    }
+    for limit, message in (
+        ({**blank, "stream": "effluent", "channel": "TN"}, "Limits: give each limit its stream"),
+        ({**blank, "channel": "TN", "max": "1"}, "Limits: give each limit its stream"),
+        (
+            {**blank, "stream": "effluent", "channel": "TN", "max": "1", "q": "high"},
+            "Limits effluent TN q: 'high' is not a number",
+        ),
+    ):
+        with pytest.raises(ValueError, match=message):
+            study_from(FORM, "evaluate", {**draft, "limits": [limit]})

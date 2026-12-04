@@ -36,7 +36,7 @@ def test_the_form_describes_every_setting_and_kind():
     json.dumps(form, allow_nan=False)
     kinds = {k["kind"]: k for k in form["kinds"]}
     assert set(kinds) == {
-        "simulate", "fisher", "calibrate", "profile", "rank", "posterior", "design"
+        "simulate", "fisher", "calibrate", "profile", "rank", "posterior", "design", "evaluate"
     }
     # Every setting of study.yaml (but where the flowsheet sits) is in the form,
     # and every field a kind shows is described.
@@ -57,7 +57,24 @@ def test_the_form_describes_every_setting_and_kind():
     # A posterior study samples its calibrate study's plant or reactor: no target of its own.
     assert kinds["posterior"]["reactor_fields"] == []
     assert not kinds["posterior"]["flowsheet"]
-    assert all(kinds[k]["flowsheet"] for k in kinds if k not in ("posterior", "design"))
+    assert all(
+        kinds[k]["flowsheet"] for k in kinds if k not in ("posterior", "evaluate", "design")
+    )
+    # An evaluation judges its simulation's plant: no target of its own either.
+    assert not kinds["evaluate"]["flowsheet"] and kinds["evaluate"]["reactor_fields"] == []
+    assert kinds["evaluate"]["required"] == ["simulation"]
+    assert form["fields"]["limits"]["choices"] == [
+        "mean", "max", "percentile", "time_above", "load"
+    ]
+    assert form["fields"]["costs"]["choices"] == [
+        "currency",
+        "energy_price",
+        "carbon_price",
+        "sludge_disposal_price",
+        "biogas_value",
+        "ghg_price",
+        "capex_annual",
+    ]
     # A design optimizes a batch reactor's experiments: it has only reactor fields.
     assert kinds["design"]["fields"] == [] and not kinds["design"]["flowsheet"]
     assert kinds["design"]["reactor_required"] == ["free", "experiments", "observed", "sigma"]

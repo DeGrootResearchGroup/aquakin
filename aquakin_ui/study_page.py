@@ -335,6 +335,8 @@ def _study_field() -> None:
     _unit_set_input()
     _parameter_values_input()
     _transforms_input()
+    _limits_input()
+    _prices_input()
     with html.Div(v_if="f.type === 'observables'"):
         _observables_editor(_DRAFT)
     _candidates_input()
@@ -368,6 +370,17 @@ def _plain_inputs() -> None:
         **_bound(_DRAFT),
         id=("'study-' + f.name",),
         items=("study_choices.parameters",),
+        **_COMMON,
+    )
+    # Channels of the effluent the plant offers, or a sum of the user's own.
+    v3.VCombobox(
+        v_if="f.type === 'channels'",
+        **_bound(_DRAFT),
+        id=("'study-' + f.name",),
+        items=("study_choices.channels.effluent || []",),
+        multiple=True,
+        chips=True,
+        closable_chips=True,
         **_COMMON,
     )
     v3.VCombobox(
@@ -492,6 +505,57 @@ def _parameter_values_input() -> None:
             )
             remove_button(_DRAFT, "ri", _STATE)
         add_button("Add a parameter", _DRAFT, "{name: '', value: ''}", _STATE)
+
+
+def _limits_input() -> None:
+    """Rows of a limit: its stream, channel, value, statistic and the statistic's
+    period, percentile and allowed fraction of time."""
+    with html.Div(v_if="f.type === 'limits'"):
+        with html.Div(v_for=f"(r, ri) in {_DRAFT}", key="ri", classes="d-flex ga-2 mb-1"):
+            v3.VCombobox(
+                **_bound("r.stream"),
+                items=("study_choices.streams",),
+                label="Stream",
+                style="max-width: 160px;",
+                **_COMMON,
+            )
+            v3.VCombobox(
+                **_bound("r.channel"),
+                items=("study_choices.channels[r.stream] || []",),
+                label="Channel",
+                style="max-width: 140px;",
+                **_COMMON,
+            )
+            v3.VTextField(**_bound("r.max"), label="Limit", **_COMMON)
+            v3.VSelect(**_bound("r.basis"), items=("f.choices",), label="Statistic", **_COMMON)
+            v3.VTextField(**_bound("r.period"), label="Period", **_COMMON)
+            v3.VTextField(
+                v_if="r.basis === 'percentile'", **_bound("r.q"), label="Percentile", **_COMMON
+            )
+            v3.VTextField(
+                v_if="r.basis === 'time_above'",
+                **_bound("r.allowed"),
+                label="Allowed fraction",
+                **_COMMON,
+            )
+            remove_button(_DRAFT, "ri", _STATE)
+        add_button(
+            "Add a limit",
+            _DRAFT,
+            "{stream: 'effluent', channel: '', max: '', basis: 'mean', period: '', q: '', "
+            "allowed: ''}",
+            _STATE,
+        )
+
+
+def _prices_input() -> None:
+    """Rows of a price (or the currency) and its value."""
+    with html.Div(v_if="f.type === 'prices'"):
+        with html.Div(v_for=f"(r, ri) in {_DRAFT}", key="ri", classes="d-flex ga-2 mb-1"):
+            v3.VSelect(**_bound("r.name"), items=("f.choices",), label="Price", **_COMMON)
+            v3.VTextField(**_bound("r.value"), label="Value", style="max-width: 160px;", **_COMMON)
+            remove_button(_DRAFT, "ri", _STATE)
+        add_button("Add a price", _DRAFT, "{name: '', value: ''}", _STATE)
 
 
 def _transforms_input() -> None:

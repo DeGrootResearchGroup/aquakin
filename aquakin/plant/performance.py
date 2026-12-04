@@ -91,6 +91,49 @@ _PUMPED = {
 #: The effluent channels reported by default, where the model has them.
 DEFAULT_CHANNELS = ("COD", "BOD", "TSS", "TKN", "NOx", "TN", "TP")
 
+#: The unit of each figure an evaluation reports beside the effluent's (whose
+#: channels carry their own), ``{section: {figure: unit}}``; ``{currency}``
+#: stands for the operating cost's currency.
+FIGURE_UNITS = {
+    "energy": {
+        "aeration": "kWh/d",
+        "pumping": "kWh/d",
+        "mixing": "kWh/d",
+        "total": "kWh/d",
+        "per_m3": "kWh/m³",
+        "air_flow": "m³/d",
+    },
+    "sludge": {"production": "kg_TSS/d", "SRT": "d", "HRT": "d", "FM_COD": "1/d", "MLSS": "g/m³"},
+    "digester": {"methane": "kg_CH4/d", "heating": "kWh/d"},
+    "dosing": {"carbon": "kg_COD/d"},
+    "indices": {"EQI": "kg/d", "OCI": ""},
+    "cost": {
+        "energy_cost": "{currency}/d",
+        "carbon_cost": "{currency}/d",
+        "sludge_cost": "{currency}/d",
+        "biogas_credit": "{currency}/d",
+        "ghg_cost": "{currency}/d",
+        "opex_per_day": "{currency}/d",
+        "capex_per_day": "{currency}/d",
+        "total_per_day": "{currency}/d",
+        "annual_total": "{currency}/yr",
+    },
+    "carbon": {
+        "direct_n2o": "kg_N2O/d",
+        "energy_kwh": "kWh/d",
+        "ch4_fugitive": "kg_CH4/d",
+        "biogas_recovered_kwh": "kWh/d",
+        "grid_factor": "kg_CO2e/kWh",
+        "gwp_n2o": "",
+        "gwp_ch4": "",
+        "direct_n2o_co2e": "kg_CO2e/d",
+        "energy_co2e": "kg_CO2e/d",
+        "ch4_fugitive_co2e": "kg_CO2e/d",
+        "biogas_credit_co2e": "kg_CO2e/d",
+        "total_co2e": "kg_CO2e/d",
+    },
+}
+
 #: The statistics a :class:`Limit` can state.
 BASES = ("mean", "max", "percentile", "time_above", "load")
 
@@ -317,10 +360,30 @@ class PlantEvaluation:
         return all(r.passed for r in self.compliance)
 
     def as_dict(self) -> dict:
-        """The evaluation as plain data (floats, strings, lists, dicts)."""
+        """The evaluation as plain data (floats, strings, lists, dicts), with
+        ``units``: the unit of each figure reported outside the effluent
+        (:data:`FIGURE_UNITS`), ``{section: {figure: unit}}``."""
         out = asdict(self)
         out["compliance"] = [_result_dict(r) for r in self.compliance]
         out["compliant"] = self.compliant
+        out["units"] = self.units()
+        return out
+
+    def units(self) -> dict:
+        """The unit of each figure reported outside the effluent, ``{section:
+        {figure: unit}}``, for the sections and figures it holds."""
+        currency = self.cost.currency if self.cost is not None else ""
+        out = {}
+        for section, units in FIGURE_UNITS.items():
+            value = getattr(self, section)
+            figures = (
+                asdict(value)
+                if isinstance(value, (OperatingCost, CarbonFootprint))
+                else value or {}
+            )
+            found = {k: units[k].replace("{currency}", currency) for k in figures if k in units}
+            if found:
+                out[section] = found
         return out
 
 

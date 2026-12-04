@@ -19,11 +19,14 @@ from pathlib import Path
 
 import yaml
 
+from aquakin.plant.performance import BASES
 from aquakin.plant.saved.index import finite, model_of, read_index, stream_units
 from aquakin.plant.saved.saving import plant_outlets, state_positions
 from aquakin.study.common import (
+    COMPLIANCE_FILE,
     DESIGN_FILE,
     DRAWS_FILE,
+    EVALUATION_FILE,
     FISHER_FILE,
     FISHER_SUMMARY_FILE,
     FIT_FILE,
@@ -38,6 +41,7 @@ from aquakin.study.common import (
     STUDY_FILE,
     StudyError,
 )
+from aquakin.study.evaluation import _Costs
 from aquakin.study.reactor import REQUIRED as REACTOR_REQUIRED
 from aquakin.study.running import refuse_while_running
 from aquakin.study.study import (
@@ -184,6 +188,21 @@ _KINDS = {
             "time_unit",
         ),
     ),
+    "evaluate": (
+        "Evaluation",
+        "Judge a simulation's plant: its effluent against limits, its energy, sludge, "
+        "cost and carbon.",
+        (
+            "description",
+            "simulation",
+            "window",
+            "channels",
+            "limits",
+            "indices",
+            "costs",
+            "grid_factor",
+        ),
+    ),
     # A batch reactor's experiments only: no fields of a flowsheet study.
     "design": (
         "Experiment design",
@@ -194,8 +213,9 @@ _KINDS = {
 }
 
 #: The kinds that run on no flowsheet: a posterior on its calibrate study's
-#: plant or reactor, a design on a batch reactor.
-_NO_FLOWSHEET = ("posterior", "design")
+#: plant or reactor, an evaluation on its simulation's plant, a design on a
+#: batch reactor.
+_NO_FLOWSHEET = ("posterior", "evaluate", "design")
 
 # (type, label, help, default). Types: text, number, integer, boolean, choice
 # (with choices), span (two numbers), times (an even grid or a list of times),
@@ -204,7 +224,9 @@ _NO_FLOWSHEET = ("posterior", "design")
 # (name -> number), transforms (name -> choice), streams, observables (list of
 # {stream, channels}), candidates / candidate (named sensor sets), file, initial_state,
 # reactor ({model, conditions, integrator}), experiments (list of {data, initial,
-# t_obs}), species (species names), bounds (species -> [low, high]).
+# t_obs}), species (species names), bounds (species -> [low, high]), channels
+# (channel names of the effluent), limits (list of {stream, channel, max, basis,
+# period, q, allowed}), prices (name -> value, the names the field's choices).
 _FIELDS = {
     "description": ("text", "Description", "What the study is for.", None),
     "reactor": (
@@ -406,6 +428,60 @@ _FIELDS = {
         "results must be fresh; the samples go stale when it is run again.",
         None,
     ),
+    "simulation": (
+        "text",
+        "Simulation",
+        "The simulate study whose results are evaluated, by its name in this project. "
+        "Its results must be fresh, and in time it must save every unit's state "
+        "(states: all); the evaluation goes stale when it is run again.",
+        None,
+    ),
+    "window": (
+        "span",
+        "Window",
+        "The part of the simulation evaluated, in its time unit, to leave out the "
+        "start-up (all of it when empty; a steady state takes none).",
+        None,
+    ),
+    "channels": (
+        "channels",
+        "Effluent channels",
+        "The effluent channels averaged: measurements (TN, TSS, ...), species, BOD or "
+        "sums of your own. Empty: COD, BOD, TSS, TKN, NOx, TN and TP, those the model "
+        "gives.",
+        [],
+    ),
+    "limits": (
+        "limits",
+        "Limits",
+        "Each limit on a stream's channel, with the statistic the permit states: mean "
+        "(flow-weighted, over each period), max (the largest period mean or value), "
+        "percentile (q), time_above (the fraction of time over the limit, at most "
+        "allowed) or load (kg per day, over each period). A period is in the "
+        "simulation's time unit, counted from the window's start.",
+        [],
+    ),
+    "indices": (
+        "boolean",
+        "Benchmark indices",
+        "Also report the benchmark EQI and OCI (updated BSM weights), which compare only "
+        "plants scored the same way.",
+        False,
+    ),
+    "costs": (
+        "prices",
+        "Prices",
+        "With them the operating cost is reported: energy (per kWh), carbon dose (per "
+        "kg COD), sludge disposal (per kg TSS), biogas (per kg CH4), the carbon charge "
+        "(per kg CO2e) and the annual capital cost, in the currency named.",
+        None,
+    ),
+    "grid_factor": (
+        "number",
+        "Grid carbon intensity",
+        "kg CO2e per kWh; with it the energy's carbon footprint is reported.",
+        None,
+    ),
     "n_chains": ("integer", "Chains", "Independent chains (at least 2, for R-hat).", 4),
     "n_draws": ("integer", "Draws", "Draws kept per chain, after the warm-up.", 1000),
     "n_warmup": (
@@ -466,6 +542,8 @@ _CHOICES = {
     "criterion": ["D", "A", "E", "modified_E"],
     "transforms": ["none", "positive_log", "logit"],
     "initial_state": ["default", "steady"],
+    "limits": list(BASES),
+    "costs": list(_Costs.model_fields),
 }
 
 
@@ -627,7 +705,8 @@ def list_studies(project) -> list[dict]:
         :data:`~aquakin.study.study.STATES`, or :data:`UNREADABLE` when the
         study cannot be read), ``"has_results"``, ``"frozen"``,
         ``"flowsheet"`` (the spec its plant is built from: the snapshot's for a
-        frozen study; ``None`` for a reactor or posterior study, or when unreadable),
+        frozen study; ``None`` for a reactor, posterior or evaluate study, or when
+        unreadable),
         ``"reactor"`` (a reactor study's model, else ``None``), ``"running"``
         (the run in progress, from whichever program, as
         :class:`~aquakin.study.StudyStatus` gives it, else ``None``),
@@ -650,7 +729,7 @@ def list_studies(project) -> list[dict]:
                 "has_results": status.has_results,
                 "frozen": status.frozen,
                 "flowsheet": None
-                if spec.reactor is not None or spec.kind == "posterior"
+                if spec.reactor is not None or spec.kind in _NO_FLOWSHEET
                 else str(_flowsheet(path.parent, spec)),
                 "reactor": None if spec.reactor is None else spec.reactor.model,
                 "running": status.running,
@@ -702,7 +781,9 @@ def study_results(path) -> dict:
         value}}``. Temperature is in °C (the files keep the plant's kelvin).
         Fisher, rank, calibrate and profile studies give their summaries,
         tables and matrices; a posterior its summary and a histogram of each
-        parameter's draws. A value that is not finite is ``None``.
+        parameter's draws; an evaluation its figures (``"evaluation"``) and its
+        compliance table (``"table"``, one row per limit). A value that is not
+        finite is ``None``.
 
     Raises
     ------
@@ -790,8 +871,6 @@ def _read_profile(folder: Path, study, out: Path) -> dict:
     return found
 
 
-#: Each kind's result reader, ``(folder, study, results folder) -> dict``; one per
-#: entry of :data:`~aquakin.study.study.KINDS`, like ``_RUNNERS``.
 #: Bins of each parameter's histogram of draws (:func:`_read_posterior`).
 HISTOGRAM_BINS = 30
 
@@ -822,6 +901,17 @@ def _read_design(folder: Path, study, out: Path) -> dict:
     return {"summary": _yaml_file(out / DESIGN_FILE)}
 
 
+def _read_evaluate(folder: Path, study, out: Path) -> dict:
+    """The evaluation (every figure with its unit, the notes, whether every
+    limit was met) and its compliance table, one row per limit."""
+    found: dict = {"evaluation": _yaml_file(out / EVALUATION_FILE)}
+    if (out / COMPLIANCE_FILE).is_file():
+        found["table"] = _finite_tree(read_table(out / COMPLIANCE_FILE))
+    return found
+
+
+#: Each kind's result reader, ``(folder, study, results folder) -> dict``; one per
+#: entry of :data:`~aquakin.study.study.KINDS`, like ``_RUNNERS``.
 _READERS = {
     "simulate": _read_simulate,
     "fisher": _read_fisher,
@@ -830,6 +920,7 @@ _READERS = {
     "rank": _read_rank,
     "posterior": _read_posterior,
     "design": _read_design,
+    "evaluate": _read_evaluate,
 }
 
 
