@@ -51,8 +51,9 @@ nor concentrating it in a few files makes the whole suite fast.
   does: what pyright can resolve changes what it reports, so CI and a local run
   must see the same packages. The `typecheck` extra pins pyright exactly, since
   a pyright release can add errors: bump it on purpose. Like the lint job it skips the bare
-  `labeled` event and the schedule / dispatch refresh. It is not a required
-  check until the owner adds it to branch protection.
+  `labeled` event and the schedule / dispatch refresh. It is required through
+  `fast gate`, which needs it; `RECORDED` has been empty since the package
+  reached zero errors, so any pyright error in `aquakin/` fails the gate.
 - The **`test-integrity`** job (job name **`test integrity`**, 3.12, pull
   requests only) runs `scripts/check_test_integrity.py` against the merge base
   with the PR's base branch: it fails on a removed test (a moved or renamed one
@@ -295,8 +296,8 @@ nor concentrating it in a few files makes the whole suite fast.
 
   The per-shard jobs are **not** the required check. The **`fast-gate`**
   aggregator (job name **`fast gate`**) is: it `needs:` the unit, integration
-  and ui matrices, `docs-examples`, `test-integrity`, `bug-fix-test` and
-  `mutation`, and is
+  and ui matrices, `docs-examples`, `typecheck`, `test-integrity`,
+  `bug-fix-test` and `mutation`, and is
   green iff every one of them succeeded (or was skipped, since a bare `labeled`
   event skips the test shards, which must not block, and a push skips the two
   pull-request-only checks). It is a *stable* required-check name

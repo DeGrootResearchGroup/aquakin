@@ -487,9 +487,9 @@ act on the following:
    ".[test,typecheck]"`) for a change under `aquakin_ui/`, and
    `python scripts/check_types.py` for a change under `aquakin/`. The CI
    `typecheck (pyright)` job runs both, in basic mode (`[tool.pyright]` in
-   `pyproject.toml`): `aquakin_ui` must report 0 errors, and no file of
-   `aquakin` may report more than its entry in the script's `RECORDED` table
-   (lower the entry when you fix some; never raise it). Fix a type error where the
+   `pyproject.toml`), and blocks a merge through `fast gate`: both packages
+   must report 0 errors (the script's `RECORDED` table is empty; never add an
+   entry). Fix a type error where the
    value comes from: narrow a value that can be `None` on that path, or correct
    a wrong annotation. A `# type: ignore` needs a reason on the line.
 
