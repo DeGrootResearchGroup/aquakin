@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, fields, replace
+from dataclasses import Field, dataclass, fields, replace
 from typing import Any, ClassVar
 
 import jax
@@ -78,6 +78,13 @@ class ASTNode(ABC):
     #: or the ``pH`` a pH switch reads. Drives both the required-field check and
     #: :meth:`condition_names`.
     EXTRA_CONDITIONS: ClassVar[tuple[str, ...]] = ()
+    #: Every concrete node is a frozen dataclass, so ``fields`` and ``replace``
+    #: apply to ``self``. Declared without a value: ``ASTNode`` itself is not a
+    #: dataclass (``is_dataclass`` stays false for an undecorated subclass,
+    #: which :func:`~aquakin.core.registry.register_rate_function` refuses), but
+    #: the type checker sees the dataclass shape every concrete node has.
+    __dataclass_fields__: ClassVar[dict[str, Field[Any]]]
+    __dataclass_params__: ClassVar[Any]
 
     @abstractmethod
     def compile(self, ctx: CompileContext) -> RateCallable:
@@ -307,6 +314,10 @@ class RateFunction(ASTNode):
     >>> aquakin.register_rate_function(HillNode)  # doctest: +SKIP
     """
 
+    #: How the function is spelled in a rate expression (declared, not set:
+    #: :func:`~aquakin.core.registry.register_rate_function` refuses a class
+    #: that leaves it out).
+    FUNCTION_NAME: ClassVar[str]
     #: ``op(operands: tuple) -> value``. Operand order is the node's AST-child
     #: fields followed by its ``EXTRA_CONDITIONS``.
     op: ClassVar[Callable[[tuple], Any]]

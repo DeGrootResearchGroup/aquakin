@@ -53,6 +53,7 @@ import warnings
 
 import jax.numpy as jnp
 
+from aquakin.core.model import CompiledModel
 from aquakin.plant._builder_support import (
     reactor_conditions,
     recycle_pump_flows,
@@ -69,6 +70,7 @@ from aquakin.plant.primary_clarifier import PrimaryClarifier
 from aquakin.plant.separators import IdealThickener
 from aquakin.plant.streams import Stream
 from aquakin.plant.takacs import TakacsClarifier
+from aquakin.plant.temperature import TemperatureModel
 
 # Reference BSM2 design values (Gernaey et al. 2014; asm1init/adm1init).
 BSM2_Q_REF = 20648.0  # m³/d, reference dry-weather average (sizes the pumps)
@@ -482,7 +484,9 @@ def _bsm2_features(Q_ref, carbon, reject, bypass, hydraulic_delay) -> _BSM2Featu
     )
 
 
-def _bsm2_models(asm1_model, adm1_model, conditions):
+def _bsm2_models(
+    asm1_model: CompiledModel | None, adm1_model: CompiledModel | None, conditions: dict | None
+) -> tuple[CompiledModel, CompiledModel, dict]:
     """The ASM1 and ADM1 models and the AS reactors' conditions.
 
     Returns
@@ -849,8 +853,8 @@ def _wire_bsm2(plant, asm1, adm1, f: _BSM2Features, seed):
 
 
 def build_bsm2(
-    asm1_model: object | None = None,
-    adm1_model: object | None = None,
+    asm1_model: CompiledModel | None = None,
+    adm1_model: CompiledModel | None = None,
     *,
     Q_ref: float = BSM2_Q_REF,
     conditions: dict | None = None,
@@ -861,7 +865,7 @@ def build_bsm2(
     hydraulic_delay: HydraulicDelay | None = None,
     wastage_schedule: object | None = None,
     do_temperature_correction: bool = False,
-    temperature_model: object | None = None,
+    temperature_model: TemperatureModel | None = None,
     settler_composition_mode: str = "lumped_tss",
     settler_soluble_holdup: bool = True,
     settler_interface_flux: str = "godunov",

@@ -7,7 +7,7 @@ Not part of the public API; ``aquakin.integrate._common`` re-exports every name.
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 import diffrax
@@ -299,8 +299,44 @@ def with_adjoint(reactor, adjoint):
     would otherwise share those dicts with the original, so a solve compiled
     with the old adjoint could be reused by the clone (and vice versa).
     """
+    return _clone_reactor(reactor, adjoint=adjoint)
+
+
+def with_dtmax(reactor, dtmax):
+    """Return a shallow copy of ``reactor`` whose integrator caps the step at ``dtmax``.
+
+    The copy keeps everything else the reactor was built with -- its geometry,
+    its tolerances and the adjoint it carries -- which rebuilding it from a
+    model, conditions and settings would not: a biofilm reactor's layers and
+    the forward-capable adjoint ``calibrate`` swaps in are not among those
+    arguments. Its compile caches start empty, as for :func:`with_adjoint`.
+
+    Parameters
+    ----------
+    reactor : Reactor
+        The reactor to copy.
+    dtmax : float or None
+        The step cap, in the model's native time unit; ``None`` removes it.
+
+    Returns
+    -------
+    Reactor
+        The copy.
+    """
+    return _clone_reactor(reactor, dtmax=dtmax, integrator=replace(reactor.integrator, dtmax=dtmax))
+
+
+def _clone_reactor(reactor, **attributes):
+    """A shallow copy of ``reactor`` with ``attributes`` set and empty compile caches.
+
+    Every ``*_cache`` dict attribute (``_jit_cache``, ``_sens_jit_cache``, ...)
+    is replaced by a fresh one: a shallow copy would otherwise share the dicts
+    with the original, so a solve compiled under the old settings could be
+    reused by the copy, and the other way round.
+    """
     clone = copy.copy(reactor)
-    clone.adjoint = adjoint
+    for name, value in attributes.items():
+        setattr(clone, name, value)
     for name, value in list(vars(clone).items()):
         if name.endswith("_cache") and isinstance(value, dict):
             setattr(clone, name, {})

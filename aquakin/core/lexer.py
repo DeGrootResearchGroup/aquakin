@@ -85,7 +85,9 @@ def located(error: type[Exception], message: str, position: int) -> Exception:
         The exception to raise.
     """
     exc = error(message)
-    exc.position = position
+    # ``error`` is any language's exception class, most of which declare no
+    # ``position``, so the attribute goes straight into the instance's dict.
+    vars(exc)["position"] = position
     return exc
 
 

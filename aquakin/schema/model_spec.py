@@ -702,7 +702,7 @@ def _synthesize_precipitation_reactions(
                 description=f"Auto-derived SI-driven precipitation / dissolution of {m.name}.",
                 rate=f"k * [{m.solid}] * {{R_{m.name}}}",
                 parameters={"k": m.rate_constant},
-                stoichiometry=stoich,
+                stoichiometry=dict(stoich),
             )
         )
     return out

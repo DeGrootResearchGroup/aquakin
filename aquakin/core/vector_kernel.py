@@ -42,6 +42,7 @@ from aquakin.core.nodes import (
     ConstantNode,
     ParamNode,
     PowerNode,
+    RateFunction,
     SpeciesNode,
 )
 
@@ -119,8 +120,9 @@ _EXTRA_KERNELS: dict[str, Callable] = {}
 
 
 def _collect_kernels() -> dict[str, Callable]:
-    """Map each operator node's ``KIND`` to its batched ``op`` by walking the AST
-    node hierarchy, so the kernel table can never drift from the node set.
+    """Map each operator node's ``KIND`` to its batched ``op`` by walking the
+    :class:`RateFunction` hierarchy (every operator node), so the kernel table
+    can never drift from the node set.
 
     Restricted to nodes defined in :mod:`aquakin.core.nodes`; a node registered
     from outside reaches the table through ``_EXTRA_KERNELS`` instead, so that
@@ -128,7 +130,7 @@ def _collect_kernels() -> dict[str, Callable]:
     expression evaluates.
     """
     kernels: dict[str, Callable] = {}
-    stack = list(ASTNode.__subclasses__())
+    stack = list(RateFunction.__subclasses__())
     while stack:
         cls = stack.pop()
         stack.extend(cls.__subclasses__())

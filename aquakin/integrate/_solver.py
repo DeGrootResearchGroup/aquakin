@@ -533,7 +533,9 @@ def build_implicit_solver(
     else:
         rf_kw = {} if linear_solver is None else {"linear_solver": linear_solver}
         rf = diffrax.VeryChord(
-            rtol=NEWTON_TOL_FACTOR * rtol, atol=NEWTON_TOL_FACTOR * jnp.asarray(atol), **rf_kw
+            rtol=NEWTON_TOL_FACTOR * rtol,
+            atol=NEWTON_TOL_FACTOR * jnp.asarray(atol),  # pyright: ignore[reportArgumentType] -- diffrax annotates atol as float, but a per-species array is what its tolerance check broadcasts against
+            **rf_kw,
         )
     if solver is None:
         if order not in _CANONICAL_SOLVERS:
@@ -672,14 +674,10 @@ def make_chemistry_rhs(
         for the steady-state PFR).
     """
     stoich = model.compute_stoich(params)
-    if rate_scale is None:
 
-        def rhs(t, C, args):
-            return model.dCdt(C, args, cond_fn(t), 0, stoich=stoich)
-    else:
-
-        def rhs(t, C, args):
-            return model.dCdt(C, args, cond_fn(t), 0, stoich=stoich) * rate_scale
+    def rhs(t, C, args):
+        dC = model.dCdt(C, args, cond_fn(t), 0, stoich=stoich)
+        return dC if rate_scale is None else dC * rate_scale
 
     return rhs
 

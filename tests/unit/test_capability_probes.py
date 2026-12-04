@@ -42,7 +42,6 @@ RECORDED = {
     "aquakin/integrate/experiment_design.py": 2,
     "aquakin/integrate/fisher.py": 2,
     "aquakin/integrate/identifiability.py": 1,
-    "aquakin/integrate/scenarios.py": 1,
     "aquakin/plant/_flow_split.py": 1,
     "aquakin/plant/balance.py": 3,
     "aquakin/plant/bsm/bsm2.py": 3,
@@ -66,7 +65,7 @@ RECORDED = {
     "aquakin/study/form.py": 0,
     "aquakin/utils/composition.py": 1,
     "aquakin/utils/latex.py": 1,
-    "aquakin/utils/units.py": 2,
+    "aquakin/utils/units.py": 1,
 }
 
 

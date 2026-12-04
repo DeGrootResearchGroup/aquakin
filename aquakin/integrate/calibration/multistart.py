@@ -234,7 +234,7 @@ def _lsq_from(cfg: _FitConfig, bundle: _ObjectiveBundle, ls_bounds, tick, x0):
     r = least_squares(
         _residual,
         np.asarray(x0),
-        jac=lambda x: np.asarray(jac_j(jnp.asarray(x)), dtype=float),
+        jac=lambda x: np.asarray(jac_j(jnp.asarray(x)), dtype=float),  # pyright: ignore[reportArgumentType] -- the stubs list only the string choices; least_squares documents a callable jac too
         method="trf",
         bounds=ls_bounds,
         max_nfev=cfg.max_iter,
