@@ -256,7 +256,7 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
             sig = None
         else:
             t_eval_arr = jnp.asarray(t_eval)
-            self._validate_t_eval(t_eval_arr, t0, t1)
+            validate_t_eval(t_eval_arr, t0, t1)
             sig = tuple(t_eval_arr.shape)
 
         # Shared across reactor instances: the same model + settings + call
@@ -309,7 +309,7 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
 
         t_eval_arr = None if t_eval is None else jnp.asarray(t_eval)
         if t_eval_arr is not None:
-            self._validate_t_eval(t_eval_arr, t0, t1)
+            validate_t_eval(t_eval_arr, t0, t1)
         has_t_eval = t_eval_arr is not None
         settings = reactor_settings_key(self)
         cache_key = (
@@ -428,8 +428,6 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
             make_f_flat, C0, params, active.fields, request, span=span, t_eval=t_eval
         )
         return BatchSolution(t=ts, C=y_traj, model=model), S_traj
-
-    _validate_t_eval = staticmethod(validate_t_eval)
 
     def _build_jitted_solve(self, has_t_eval: bool):
         """Build the jit-compiled solve, ``(C0, params, condition_arrays, t0, t1[,
