@@ -76,8 +76,7 @@ def solution_table(solution: PlantSolution, streams, channels, params=None) -> d
         else:
             _, values, known = channel_series(plant, solution, params, stream, list(channels))
         for channel, v in values.items():
-            v = np.asarray(v, dtype=float)
-            columns[f"{stream}.{channel}"] = v - _ZERO_CELSIUS if channel == "T" else v
+            columns[f"{stream}.{channel}"] = np.asarray(v, dtype=float)
             units[f"{stream}.{channel}"] = known.get(channel, "")
     return {
         "t": np.asarray(solution.t, dtype=float),
@@ -105,7 +104,9 @@ def _influent(plant, solution, name: str, channels) -> tuple[dict, dict]:
                 f"{name} has no channel {channel_name(channel)!r} (an influent gives "
                 "its flow Q, its temperature T and its species)"
             )
-        values[channel_name(channel)] = every[column]
+        # An influent's T is kept in kelvin; a stream's (channel_series) is in °C.
+        kelvin = channel_name(channel) == "T"
+        values[channel_name(channel)] = every[column] - _ZERO_CELSIUS if kelvin else every[column]
     return values, plant_units(plant, [name])[0].get(name, {})
 
 

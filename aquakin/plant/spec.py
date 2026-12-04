@@ -86,6 +86,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from aquakin.core.time_expr import is_time_expression
 from aquakin.plant.errors import NAME_PATTERN, error_reply
+from aquakin.plant.performance import missing_roles
 
 if TYPE_CHECKING:
     from aquakin.core.model import CompiledModel
@@ -1465,8 +1466,11 @@ def check_spec(spec, *, base_dir=None) -> dict:
     Returns
     -------
     dict
-        ``{"ok": True, "unfed": [...], "dangling": [...], "recycles": [...]}``
-        when the plant builds (``unfed`` input ports are the errors), or
+        ``{"ok": True, "unfed": [...], "dangling": [...], "recycles": [...],
+        "warnings": [...]}`` when the plant builds (``unfed`` input ports are
+        the errors; ``warnings`` name the evaluation roles, ``effluent`` and
+        ``wastage``, that a plant with an activated-sludge reactor does not
+        name in its ``streams:``), or
         ``{"ok": False, "error": message, "type": class name}`` when it does
         not (see :func:`~aquakin.plant.errors.error_reply`).
     """
@@ -1478,7 +1482,8 @@ def check_spec(spec, *, base_dir=None) -> dict:
             # unfed; a SpecWarning (a model or file changed since the spec was
             # written) is not part of it.
             warnings.simplefilter("ignore", SpecWarning)
-            result = Plant.from_spec(spec, base_dir=base_dir).check()
+            plant = Plant.from_spec(spec, base_dir=base_dir)
+            result = plant.check()
     except Exception as exc:
         return {"ok": False, **error_reply(exc)}
     return {
@@ -1486,4 +1491,16 @@ def check_spec(spec, *, base_dir=None) -> dict:
         "unfed": list(result.unfed_ports),
         "dangling": list(result.dangling_outputs),
         "recycles": list(result.recycles),
+        "warnings": [
+            f"no stream is named '{role}': name it under streams: for an evaluation "
+            f"to report the {_ROLE_FIGURES[role]}"
+            for role in missing_roles(plant)
+        ],
     }
+
+
+#: What an evaluation cannot report without each role ``check_spec`` warns about.
+_ROLE_FIGURES = {
+    "effluent": "effluent quality",
+    "wastage": "sludge production and age",
+}
