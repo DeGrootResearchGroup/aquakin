@@ -241,3 +241,12 @@ def load_model_file(path):
 #: tables: three electrons per N, 8 g COD per electron-mole, 14 g N per mole.
 #: A nitrogen species below it is more oxidized than N2.
 N2_COD_PER_N = -24.0 / 14.0
+
+
+def write_study(project: Path, name: str, study: dict) -> Path:
+    """Write ``studies/<name>/study.yaml`` of ``project`` holding ``study`` and
+    return the study folder."""
+    folder = project / "studies" / name
+    folder.mkdir(parents=True)
+    (folder / "study.yaml").write_text(yaml.safe_dump({"study": study}))
+    return folder

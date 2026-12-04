@@ -27,6 +27,7 @@ from aquakin.study import (
     study_charts,
     study_results,
 )
+from tests.helpers import write_study as _study
 
 KLA = 120.0  # 1/d
 VOLUME = 1000.0  # m³
@@ -47,13 +48,6 @@ LIMITS = [
     {"stream": "effluent", "channel": "SNH", "max": 20, "basis": "max"},
     {"stream": "effluent", "channel": "TN", "max": 25, "basis": "time_above"},
 ]
-
-
-def _study(project, name, study):
-    folder = project / "studies" / name
-    folder.mkdir(parents=True)
-    (folder / "study.yaml").write_text(yaml.safe_dump({"study": study}))
-    return folder
 
 
 @pytest.fixture(scope="module")
