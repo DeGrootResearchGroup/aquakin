@@ -10,6 +10,10 @@ Usage::
 
     python scripts/update_golden.py asm1 bsm1   # just these
     python scripts/update_golden.py --all       # every shipped model and plant
+    python scripts/update_golden.py --fingerprints  # the example projects' flowsheets
+
+A moved flowsheet fingerprint turns every saved study of that plant stale, so
+rewrite those only when the spec format is meant to change.
 """
 
 from __future__ import annotations
@@ -27,7 +31,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("names", nargs="*", help="shipped model or benchmark plant names")
     parser.add_argument("--all", action="store_true", help="every shipped model and plant")
+    parser.add_argument(
+        "--fingerprints", action="store_true", help="the example projects' flowsheet fingerprints"
+    )
     args = parser.parse_args(argv)
+    if args.fingerprints:
+        path = golden_numbers.write_fingerprints(golden_numbers.project_fingerprints())
+        print(f"wrote {path}")
+        if not (args.all or args.names):
+            return 0
     known = [*golden_numbers.shipped_model_names(), *golden_numbers.PLANTS]
     names = known if args.all else args.names
     unknown = sorted(set(names) - set(known))

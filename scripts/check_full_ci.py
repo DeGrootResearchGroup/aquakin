@@ -33,6 +33,12 @@ CONVERGENCE_SENSITIVE = (
     "aquakin/integrate/forward_solve.py",
     "aquakin/integrate/_simultaneous_corrector.py",
     "aquakin/integrate/colored_jacobian.py",
+    # The shared 1-D finite-volume core and the operators built on it: a change
+    # here moves a discretization's order of accuracy.
+    "aquakin/integrate/finite_volume.py",
+    "aquakin/integrate/biofilm.py",
+    "aquakin/integrate/biofilm_growth.py",
+    "aquakin/integrate/dispersed_flow.py",
     # The PTC steady-state solver and the continuation drivers.
     "aquakin/integrate/steady.py",
     "aquakin/plant/steady.py",

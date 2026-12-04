@@ -25,9 +25,9 @@ or `evaluate` study reads another study's results (`fit:` / `simulation:`, below
 `running.py` (the run in progress) <
 `project.py` (the project's `aquakin.yaml`) <
 `analysis.py` (what both targets share) < `reactor.py` (the reactor target) <
-`rebuild.py` (a simulation's plant from its saved states) < `evaluation.py`
-(the evaluate kind) < `study.py` (schema, run, check, freeze) < `form.py`, `query.py`
-(`read_results`), `size.py` (`estimate_results`) < `charts.py`
+`restore.py` (a saved plant) < `evaluation.py` (the evaluate kind) < `study.py` (schema,
+run, check, freeze) < `rebuild.py` (`rebuild_run`) < `form.py`, `query.py` (`read_results`),
+`balance.py` (`study_mass_balance`), `size.py` (`estimate_results`) < `charts.py`
 (`study_charts`). A lower module never imports a higher one; `study.py` re-exports what tests and the worker take. The results
 folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/`.
 
@@ -144,10 +144,10 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   decision): series, a fit's `fitted` and `data` (via `_index_inputs(...).observations`,
   a deleted experiment table left out) and posterior draws come from
   `read_results`, for every front end. `T` is shown in °C; files keep kelvin.
-- **A stream the run did not save (`read_results(path, "stream:<name>")`) and an
-  evaluation's plant are rebuilt** from `states/*.csv` and `parameters.yaml` by
-  `rebuild.py` (owner's decision D4): only a fresh simulation with every unit's
-  state saved; otherwise refused, saying to save `states: all`.
+- **An unsaved stream (`"stream:<name>"`), a run's mass balance and an evaluation's
+  plant are rebuilt by `restore.py`** from `states/*.csv` (owner's decision D4): a fresh
+  simulation that saved every unit's state, else refused, saying `states: all`. Above
+  `study.py` go through `rebuild_run`, which checks the study; the evaluation checks its source.
 - **A run writes CSV in its project's style** (`aquakin.yaml` `results.csv`,
   owner's decision) through `csv_style(...)` around the runner, never a style
   passed by a runner; **every reader detects a file's style** (`detect_csv_style`),

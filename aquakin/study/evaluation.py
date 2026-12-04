@@ -1,7 +1,7 @@
 """An ``evaluate`` study: a simulate study's results judged as a plant is.
 
 It reads the simulation's saved results, rebuilds its plant and solution
-(:mod:`aquakin.study.rebuild`), and evaluates them with
+(:mod:`aquakin.study.restore`), and evaluates them with
 :func:`~aquakin.plant.performance.evaluate_plant`: the effluent's averages and
 loads, the energy, the sludge, the benchmark indices when asked for, the cost
 and carbon with their factors, and each limit. Changing a limit or a price
@@ -27,7 +27,7 @@ from aquakin.study.common import (
     StudyError,
     _to_float,
 )
-from aquakin.study.rebuild import saved_solution, saved_steady_state
+from aquakin.study.restore import saved_solution, saved_steady_state
 from aquakin.utils.result_files import write_table, write_yaml
 
 #: The statistics a limit of a steady state can state: a steady state has one
@@ -163,7 +163,9 @@ def run_evaluation(simulation: Path, flowsheet: Path, sim_study, study, out: Pat
     else:
         what = f"simulation {study.simulation!r}"
         time_unit = sim_study.time.time_unit
-        plant, solution, params = saved_solution(flowsheet, simulation / RESULTS, time_unit, what)
+        plant, solution, params = saved_solution(
+            flowsheet, simulation / RESULTS, time_unit, what, "it is rebuilt"
+        )
     report(progress, "evaluate", 0, 1, "evaluating the plant")
     try:
         evaluation = evaluate_plant(plant, solution, params, settings)

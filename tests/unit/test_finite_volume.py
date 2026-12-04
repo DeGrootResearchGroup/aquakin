@@ -17,6 +17,7 @@ from aquakin.integrate.finite_volume import (
     divergence,
     green_gauss_gradient,
     limited_upwind_flux,
+    robin_face_value,
     upwind_flux,
     van_albada_slope,
 )
@@ -220,3 +221,82 @@ def test_limited_flux_matches_the_classical_muscl_face_value_on_uniform_cells():
         phi = (r * r + r) / (r * r + 1)
         expected = values[i - 1] + 0.5 * phi * downwind
         np.testing.assert_allclose(flux[i, 0], expected, rtol=1e-14)
+
+
+def test_robin_face_value_puts_the_two_resistances_in_series():
+    """The flux it implies is the exterior and half-cell resistances in series.
+
+    This is the property the face value exists for: taking the cell centre as
+    the face value instead would leave out ``1/g`` entirely.
+    """
+    interior = jnp.array([2.0, 5.0, 11.0])
+    exterior = jnp.array([20.0, 20.0, 20.0])
+    a = jnp.array([0.5, 2.0, 7.0])  # exterior coefficient
+    g = jnp.array([3.0, 0.25, 1.5])  # half-cell conductance
+
+    face = robin_face_value(interior, exterior, a, g)
+    flux = a * (exterior - face)
+
+    series = (exterior - interior) / (1.0 / a + 1.0 / g)
+    np.testing.assert_allclose(np.asarray(flux), np.asarray(series), rtol=1e-13)
+    # The same flux is what the half cell conducts onward, which is what makes
+    # the face value well defined.
+    np.testing.assert_allclose(np.asarray(flux), np.asarray(g * (face - interior)), rtol=1e-13)
+
+
+def test_robin_face_value_lies_between_the_two_sides():
+    """A face value outside the two concentrations would drive an uphill flux."""
+    interior = jnp.array([1.0, 40.0])
+    exterior = jnp.array([30.0, 2.0])
+    face = np.asarray(robin_face_value(interior, exterior, jnp.array([4.0, 0.1]), jnp.array([0.7, 9.0])))
+    low = np.minimum(np.asarray(interior), np.asarray(exterior))
+    high = np.maximum(np.asarray(interior), np.asarray(exterior))
+    assert np.all(face >= low) and np.all(face <= high)
+
+
+def test_robin_face_value_limits_to_each_side_as_its_resistance_vanishes():
+    """A perfectly conducting side puts the face at that side's concentration."""
+    interior = jnp.array([3.0])
+    exterior = jnp.array([17.0])
+    # Exterior conductance enormous: the face sits at the exterior value.
+    np.testing.assert_allclose(
+        np.asarray(robin_face_value(interior, exterior, jnp.array([1e12]), jnp.array([1.0]))),
+        np.asarray(exterior),
+        rtol=1e-11,
+    )
+    # Half cell enormous: the face sits at the cell centre.
+    np.testing.assert_allclose(
+        np.asarray(robin_face_value(interior, exterior, jnp.array([1.0]), jnp.array([1e12]))),
+        np.asarray(interior),
+        rtol=1e-11,
+    )
+
+
+def test_robin_face_value_carries_no_flux_where_neither_side_conducts():
+    """A species that neither crosses the boundary nor diffuses leaves 0/0.
+
+    It takes the interior value so its flux is exactly zero, and the gradient
+    stays finite: this face sits inside differentiated biofilm solves.
+    """
+    interior = jnp.array([1.0, 2.0, 3.0])
+    exterior = jnp.array([9.0, 9.0, 9.0])
+    zero = jnp.zeros(3)
+
+    face = robin_face_value(interior, exterior, zero, zero)
+    np.testing.assert_array_equal(np.asarray(face), np.asarray(interior))
+    np.testing.assert_array_equal(np.asarray(zero * (exterior - face)), np.zeros(3))
+
+    grads = jax.grad(lambda i, e, a, g: jnp.sum(robin_face_value(i, e, a, g)), argnums=(0, 1, 2, 3))(
+        interior, exterior, zero, zero
+    )
+    assert all(np.all(np.isfinite(np.asarray(g))) for g in grads)
+
+
+def test_robin_face_value_broadcasts_a_scalar_exterior_coefficient():
+    """The advective inlet passes a scalar velocity, not a per-species array."""
+    interior = jnp.array([2.0, 6.0])
+    exterior = jnp.array([10.0, 10.0])
+    g = jnp.array([1.0, 4.0])
+    scalar = robin_face_value(interior, exterior, 3.0, g)
+    per_species = robin_face_value(interior, exterior, jnp.array([3.0, 3.0]), g)
+    np.testing.assert_array_equal(np.asarray(scalar), np.asarray(per_species))

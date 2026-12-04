@@ -298,8 +298,11 @@ mbbr_plant.add_influent("feed", model.influent(
 mbbr_ss = mbbr_plant.run_to_steady_state(criterion="scaled_residual")
 worst = mbbr.layer_resolution(mbbr_plant.states_by_unit(mbbr_ss.state)["mbbr"])
 print(round(max(worst.values()), 3))
-# 0.058
+# 0.065
 ```
+
+% invisible-code-block: python
+%     assert round(max(worst.values()), 3) == 0.065
 
 `layer_resolution` reports, for each soluble species, the largest fractional
 drop in concentration across one layer. A few per cent is well resolved; a

@@ -290,12 +290,15 @@ aquakin/
 │       ├── analysis.py              # what both targets share: fit settings, data
 │       │                            #   reading, the Fisher and profile writers
 │       ├── project.py               # a project's aquakin.yaml: the CSV style of its results
-│       ├── query.py                 # read_results: a study's table (its data, a rebuilt
-│       │                            #   stream) through plant/saved/reader.py
-│       ├── rebuild.py               # a simulation's plant and solution rebuilt from
-│       │                            #   its saved unit states
+│       ├── restore.py               # a simulation's plant and solution from its saved
+│       │                            #   unit states (no check of the study)
 │       ├── evaluation.py            # the evaluate kind: a simulation's plant judged by
 │       │                            #   evaluate_plant (evaluation.yaml, compliance.csv)
+│       ├── rebuild.py               # rebuild_run: a fresh simulation's run, checked, then
+│       │                            #   restored (restore.py)
+│       ├── query.py                 # read_results: a study's table (its data, a rebuilt
+│       │                            #   stream) through plant/saved/reader.py
+│       ├── balance.py               # study_mass_balance: a run's mass balance, no solve
 │       ├── size.py                  # estimate_results: a run's rows, columns and bytes
 │       ├── charts.py                # study_charts: a study's charts as SVG, for the editor
 │       └── form.py                  # setting a study up and reading its results

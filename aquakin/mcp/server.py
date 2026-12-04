@@ -32,8 +32,8 @@ design. Every solve is differentiable (JAX).
 Before writing a model file, a flowsheet or Python that uses aquakin, read the
 relevant guide page (list_doc_pages, search_docs, read_doc_page) and look up
 the functions you use (list_api, describe_api) rather than guessing names or
-arguments. Check a flowsheet with check_flowsheet, and a single unit's
-settings with check_unit, before relying on it. Model and unit names come from
+arguments. Check a flowsheet with check_flowsheet (its wiring and units),
+and a single unit's settings with check_unit, before relying on it. Model and unit names come from
 list_models and list_unit_kinds.
 
 A project is a folder holding a flowsheet file and its studies (studies/<name>/).
@@ -49,7 +49,7 @@ study_results, which lists each results table in its index; read a series with
 query_results, asking for the columns, time window or statistics needed, and
 look at a run in time or an analysis with chart, which shows its charts as
 pictures with their numbers; compare puts one channel of several runs (scenarios)
-on one chart. A user
+on one chart; mass_balance checks that a run conserves COD, N and P. A user
 may have the project open in the aquakin editor, which shows each change as it
 is written. Never replace a file or results
 (replace=true, discard_results=true) unless the user asked for it.
@@ -246,7 +246,8 @@ def check_flowsheet(
     path: str | None = None, spec: dict | None = None, base_dir: str | None = None
 ) -> dict:
     """Build a plant from a flowsheet and report every problem found in it
-    (unwired ports, units that cannot be built, ...).
+    (unwired ports, units that cannot be built, declared units that disagree,
+    ...).
 
     Parameters
     ----------
@@ -261,7 +262,10 @@ def check_flowsheet(
     Returns
     -------
     dict
-        The plant's check report.
+        The plant's check report: ``ok``, and when the plant builds its
+        ``unfed`` ports (errors), ``dangling`` outputs, ``recycles``,
+        ``unit_issues`` (the unit audit, each ``{severity, where, detail}``)
+        and ``warnings``; otherwise ``error``.
     """
     from aquakin.plant.spec import check_spec
 
