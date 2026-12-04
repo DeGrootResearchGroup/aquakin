@@ -17,10 +17,9 @@ import numpy as np
 from aquakin.plant.saved.common import ResultsError
 from aquakin.plant.saved.index import DATA_TABLE, read_index, stream_units
 from aquakin.plant.saved.reader import find_table, load_file, read_slice
-from aquakin.plant.saved.saving import state_positions
-from aquakin.study.common import PARAMETERS_FILE, RESULTS, STATES_DIR, STREAM_PREFIX, StudyError
+from aquakin.study.common import RESULTS, STREAM_PREFIX, StudyError
+from aquakin.study.rebuild import saved_solution
 from aquakin.study.study import _flowsheet, _folder, _index_inputs, check_study, load_study
-from aquakin.utils.result_files import read_named_values, read_trajectory
 
 __all__ = ["STREAM_PREFIX", "read_results"]
 
@@ -133,11 +132,6 @@ def _rebuilt_stream(folder: Path, study, table: str):
         Unless the study is a simulation in time that saved every unit's state
         and is fresh (a frozen study runs its snapshot, so it stays fresh).
     """
-    import jax.numpy as jnp
-
-    from aquakin.plant import Plant
-    from aquakin.plant.results import PlantSolution
-
     stream = table[len(STREAM_PREFIX) :]
     if study.kind != "simulate" or study.time is None:
         raise StudyError(
@@ -152,15 +146,8 @@ def _rebuilt_stream(folder: Path, study, table: str):
             f"longer the one that ran; run it again to rebuild its streams"
         )
     flowsheet = _flowsheet(folder, study)
-    plant = Plant.from_spec(flowsheet)
-    out = folder / RESULTS
-    params = plant.parameter_values(read_named_values(out / PARAMETERS_FILE))
-    times, states = _saved_states(plant, out, table)
-    solution = PlantSolution(
-        t=jnp.asarray(times),
-        state=jnp.asarray(states),
-        plant=plant,
-        _requested_time_unit=study.time.time_unit,
+    plant, solution, params = saved_solution(
+        flowsheet, folder / RESULTS, study.time.time_unit, table
     )
     series = plant.stream(solution, stream, params)
     columns = {f"{stream}.Q": np.asarray(series.Q, dtype=float)}
@@ -177,33 +164,7 @@ def _rebuilt_stream(folder: Path, study, table: str):
         "groups": {stream: channels},
         "units": {stream: {c: units[c] for c in channels if c in units}},
     }
-    return table, entry, (np.asarray(times, dtype=float), columns)
-
-
-def _saved_states(plant, out: Path, table: str) -> tuple[np.ndarray, np.ndarray]:
-    """The saved times and the plant's whole state at each, from
-    ``states/<unit>.csv`` (one file per unit with a state).
-
-    Raises
-    ------
-    StudyError
-        If a unit's state was not saved.
-    """
-    positions = state_positions(plant)
-    missing = [u for u in positions if not (out / STATES_DIR / f"{u}.csv").is_file()]
-    if missing:
-        raise StudyError(
-            f"{table}: a stream is rebuilt from every unit's state, and this run did not "
-            f"save {missing}'s; run it with states: all"
-        )
-    tables = {u: read_trajectory(out / STATES_DIR / f"{u}.csv") for u in positions}
-    times = next(iter(tables.values()))[0] if tables else np.zeros(0)
-    states = np.tile(np.asarray(plant.initial_state(), dtype=float), (times.size, 1))
-    for unit, entries in positions.items():
-        columns = tables[unit][1]
-        for name, i in entries.items():
-            states[:, i] = columns[f"{unit}.{name}"]
-    return times, states
+    return table, entry, (np.asarray(solution.t, dtype=float), columns)
 
 
 def _load(folder: Path, study, name: str, entry: dict, names: list[str]):

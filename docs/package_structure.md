@@ -292,6 +292,8 @@ aquakin/
 │       ├── project.py               # a project's aquakin.yaml: the CSV style of its results
 │       ├── query.py                 # read_results: a study's table (its data, a rebuilt
 │       │                            #   stream) through plant/saved/reader.py
+│       ├── rebuild.py               # a simulation's plant and solution rebuilt from
+│       │                            #   its saved unit states
 │       ├── size.py                  # estimate_results: a run's rows, columns and bytes
 │       ├── charts.py                # study_charts: a study's charts as SVG, for the editor
 │       └── form.py                  # setting a study up and reading its results
