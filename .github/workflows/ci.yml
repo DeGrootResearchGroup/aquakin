@@ -800,7 +800,7 @@ jobs:
   # for branch protection.
   fast-gate:
     name: fast gate
-    needs: [unit, integration, ui, docs-examples, test-integrity, bug-fix-test, mutation]
+    needs: [unit, integration, ui, docs-examples, typecheck, test-integrity, bug-fix-test, mutation]
     if: >-
       always() && github.event_name != 'schedule'
       && github.event_name != 'workflow_dispatch'
@@ -816,6 +816,7 @@ jobs:
                       "integration=${{ needs.integration.result }}" \
                       "ui=${{ needs.ui.result }}" \
                       "docs-examples=${{ needs.docs-examples.result }}" \
+                      "typecheck=${{ needs.typecheck.result }}" \
                       "test-integrity=${{ needs.test-integrity.result }}" \
                       "bug-fix-test=${{ needs.bug-fix-test.result }}" \
                       "mutation=${{ needs.mutation.result }}"; do
