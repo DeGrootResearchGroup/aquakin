@@ -36,6 +36,11 @@ def _row(dialog, page, i):
     return rows.nth(i).locator("button.v-btn")
 
 
+def _select(dialog, label):
+    """A select's field, which takes the click its input would not (it covers it)."""
+    return dialog.locator(".v-field").filter(has=dialog.page.get_by_label(label, exact=True))
+
+
 def _options(page, field):
     """The options a select or combobox offers, as listed when it opens."""
     field.click()
@@ -109,3 +114,41 @@ def test_a_fields_help_is_shown_in_the_fixed_panel_and_apply_does_not_move(page)
         "volume 1250"
     )
     assert apply.bounding_box() == before
+
+
+def test_an_evaluations_limits_and_prices_are_edited_in_rows(page, tmp_path):
+    """A limit row offers the channels of its stream and shows the percentile
+    only for a percentile limit; a price row offers the prices aquakin names;
+    Create writes what the rows hold."""
+    project = tmp_path / "bsm1"
+    dialog = _new_study(page)
+    dialog.get_by_label("Name").fill("permit")
+    _choose(page, _select(dialog, "Kind"), "Evaluation")
+    dialog.locator("#study-simulation").fill("two-weeks")
+
+    dialog.get_by_role("button", name="Add a limit").click()
+    percentile = dialog.get_by_label("Percentile", exact=True)
+    expect(percentile).to_have_count(0)
+    _choose(page, dialog.get_by_label("Channel", exact=True), "TSS")
+    dialog.get_by_label("Limit", exact=True).fill("25")
+    _choose(page, _select(dialog, "Statistic"), "percentile")
+    expect(percentile).to_have_count(1)
+    percentile.fill("95")
+
+    dialog.get_by_role("button", name="Add a price").click()
+    price = _select(dialog, "Price")
+    assert _options(page, price)[:2] == ["currency", "energy_price"]
+    _choose(page, price, "energy_price")
+    dialog.get_by_label("Value", exact=True).fill("0.12")
+
+    dialog.get_by_role("button", name="Create").click()
+    expect(dialog).to_have_count(0)
+    written = yaml.safe_load((project / "studies" / "permit" / "study.yaml").read_text())
+    assert written["study"] == {
+        "kind": "evaluate",
+        "simulation": "two-weeks",
+        "limits": [
+            {"stream": "effluent", "channel": "TSS", "max": 25.0, "basis": "percentile", "q": 95.0}
+        ],
+        "costs": {"energy_price": 0.12},
+    }
