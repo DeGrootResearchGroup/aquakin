@@ -393,6 +393,7 @@ def tanks(simple_model):
         ({"inlet": {"AA": 1.0}}, ValueError, "unknown species 'AA'. Did you mean: A"),
         ({"inlet": {"A": "1 +"}}, TimeExpressionError, "the inlet of 'A'"),
         ({"params": jnp.zeros(2)}, ValueError, "params has shape (2,)"),
+        ({"time_unit": "fortnight"}, ValueError, "Unknown time_unit 'fortnight'"),
         (
             {"conditions": aquakin.SpatialConditions({"T": jnp.full(3, 293.15)})},
             ValueError,
@@ -429,3 +430,45 @@ def test_inlet_numbers_may_be_written_as_strings(tanks):
     """``"1.0"`` is a number, not an expression, so the steady state accepts it."""
     as_text = tanks.steady_state({"A": "1.0"}).C[0, 0]
     assert float(as_text) == pytest.approx(float(tanks.steady_state(INLET).C[0, 0]), rel=1e-14)
+
+
+# --- time_unit ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("reactor_cls", [TanksInSeries, DispersedFlowReactor])
+def test_time_unit_reads_the_span_the_samples_and_the_inlet_in_that_unit(
+    simple_model, reactor_cls
+):
+    """The model is in seconds and A a tracer. A solve in minutes, with the inlet stepping on at
+    ``t = 0.5`` min, is the same native problem as the solve in seconds stepping
+    on at 30 s: the same profiles at the same instants, reported in minutes."""
+    if reactor_cls is TanksInSeries:
+        reactor = TanksInSeries(simple_model, COND, 3, 60.0)
+    else:
+        reactor = DispersedFlowReactor(simple_model, COND, 1.0, 1.0 / 60.0, 10, dispersion_number=0.1)
+    C0 = jnp.zeros(2)
+    seconds = reactor.solve(
+        C0, (0.0, 120.0), jnp.array([60.0, 90.0, 120.0]), inlet={"A": "step(t - 30)"}, params=TRACER
+    )
+    minutes = reactor.solve(
+        C0, (0.0, 2.0), jnp.array([1.0, 1.5, 2.0]), inlet={"A": "step(t - 0.5)"},
+        params=TRACER,
+        time_unit="min",
+    )
+    np.testing.assert_allclose(np.asarray(minutes.t), [1.0, 1.5, 2.0], rtol=1e-14)
+    assert (minutes.time_unit, seconds.time_unit) == ("min", simple_model.time_unit)
+    # The outlet has risen well off zero, so the comparison is not of two zeros.
+    assert float(seconds.C_named("A")[-1]) > 0.1
+    np.testing.assert_allclose(np.asarray(minutes.profile), np.asarray(seconds.profile), rtol=1e-9)
+
+
+def test_time_unit_with_dtmax_warns_that_dtmax_stays_native(simple_model):
+    capped = TanksInSeries(
+        simple_model,
+        COND,
+        3,
+        60.0,
+        settings=SolverSettings(integrator=aquakin.IntegratorConfig(dtmax=10.0)),
+    )
+    with pytest.warns(UserWarning, match="dtmax=10.0 is in the native time unit"):
+        capped.solve(jnp.zeros(2), (0.0, 1.0), inlet=INLET, time_unit="min")
