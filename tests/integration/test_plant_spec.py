@@ -312,6 +312,14 @@ def test_unit_names_the_plant_cannot_address_are_refused():
             Plant("x").add_unit(unit)
     with pytest.raises(WiringError, match=r"influent name 'feed\.1' must start with a letter"):
         Plant("x").add_influent("feed.1", InfluentSeries.constant(aquakin.load_model("asm1"), Q=1.0))
+    # The same collision from the other side: the unit name came first, then a
+    # unit that uses the model of that name.
+    named_after_the_model = Plant("x")
+    named_after_the_model.add_unit(MixerUnit("asm1", ["a", "b"], aquakin.load_model("asm3")))
+    with pytest.raises(WiringError, match="uses model 'asm1', which is also a unit name in this plant"):
+        named_after_the_model.add_unit(
+            CSTRUnit("tank", aquakin.load_model("asm1"), 1.0, ["in"], conditions={"T": 293.15})
+        )
 
 
 def test_a_plant_built_before_the_model_cache_was_cleared_can_still_be_written():

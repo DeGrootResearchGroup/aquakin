@@ -361,6 +361,26 @@ def test_settings_that_are_not_well_formed_are_refused():
     validate_settings(store, {"output_flow_max": "inf", "initial_concentrations": None})
 
 
+def test_a_required_python_only_setting_is_refused_when_building_from_settings():
+    """No shipped kind has one yet, but a required argument the catalogue cannot
+    express must stop the build with its name and type, not reach the class
+    without it."""
+    from dataclasses import replace
+
+    from aquakin.plant.catalog import _arguments
+
+    store = unit_kind("storage")
+    settings = tuple(
+        replace(s, required=True) if s.name == "initial_concentrations" else s
+        for s in store.settings
+    )
+    kind = replace(store, settings=settings)
+    with pytest.raises(
+        ValueError, match=r"'initial_concentrations' \(jnp\.ndarray \| None\) can only be set from Python for now"
+    ):
+        _arguments(kind, {"model": "asm1", "volume": 100.0})
+
+
 def test_an_influent_series_is_read_relative_to_the_spec(tmp_path):
     from aquakin.plant import write_influent_table
     from aquakin.plant.bsm import load_bsm1_influent
