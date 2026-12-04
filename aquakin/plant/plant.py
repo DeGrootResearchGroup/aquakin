@@ -2058,8 +2058,9 @@ class Plant:
         wastage, ...) costs one reconstruction, not one per stream.
 
         Returns ``({(unit, port): (Q (n_t,), C (n_t, n_species))},
-        {(unit, port): T (n_t,)})``, the second holding only the streams that
-        carry a temperature. Under tracing
+        {(unit, port): T (n_t,)}, {(unit, port): org (n_t,)})``, the second
+        and third holding only the streams that carry a temperature or an
+        indicator-organism density. Under tracing
         (a differentiated/jitted solve) the parameter vector cannot be
         materialised into a cache key, so the pass runs uncached.
         """
@@ -2092,22 +2093,24 @@ class Plant:
         # program -- one vectorised sweep instead of a Python loop of per-step
         # sweeps (each a recycle-flow + concentration solve), which dominated
         # the cost of evaluating a long dynamic run.
+        def _scalar(stream, name):
+            value = stream.scalars.get(name)
+            return None if value is None else jnp.asarray(value)
+
         def _one(t_i, state_row):
             states = self._split_state(state_row)
             outs, _ = self._resolve_streams(
                 t_i, states, params_full, recycle_map=recycle_map, flow_map=flow_map
             )
-            return {
-                k: (s.Q, s.C, None if s.scalars.get("T") is None else jnp.asarray(s.scalars["T"]))
-                for k, s in outs.items()
-            }
+            return {k: (s.Q, s.C, _scalar(s, "T"), _scalar(s, "org")) for k, s in outs.items()}
 
         swept = jax.vmap(_one)(ts, states_flat)
-        result = {k: (Q, C) for k, (Q, C, _) in swept.items()}
-        temperatures = {k: T for k, (_, _, T) in swept.items() if T is not None}
+        result = {k: (Q, C) for k, (Q, C, _, _) in swept.items()}
+        temperatures = {k: T for k, (_, _, T, _) in swept.items() if T is not None}
+        organisms = {k: org for k, (_, _, _, org) in swept.items() if org is not None}
         if concrete:
-            cache[key] = (result, temperatures)
-        return result, temperatures
+            cache[key] = (result, temperatures, organisms)
+        return result, temperatures, organisms
 
     def _cached_streams(self, solution: PlantSolution, params_full):
         """Every output stream's ``(Q, C)`` trajectory (see :meth:`_stream_sweep`)."""
@@ -2166,32 +2169,11 @@ class Plant:
         endpoint = resolved if resolved is not None else endpoint
         unit, port = self._parse_endpoint(endpoint, role="source")
         params_full = self.default_parameters() if params is None else self._coerce_params(params)
-        streams, temperatures = self._stream_sweep(solution, params_full)
+        streams, temperatures, organisms = self._stream_sweep(solution, params_full)
         Q, C = streams[(unit, port)]
         T = temperatures.get((unit, port))
-        org = self._reconstruct_stream_org(solution, (unit, port), params_full)
+        org = organisms.get((unit, port))
         return StreamSeries(t=solution.t, Q=Q, C=C, model=self.units[unit].model, org=org, T=T)
-
-    def _reconstruct_stream_org(self, solution, key, params_full):
-        """Reconstruct an output stream's indicator-organism trajectory, or
-        ``None`` if the stream carries no indicator.
-
-        The reconstruction cache keeps only ``(Q, C)``; the indicator density
-        (carried like the temperature scalar) is surfaced here on demand for a
-        disinfection effluent. Whether the stream carries an indicator is a static
-        structural property, so it is decided once at the first saved state; an
-        indicator-agnostic stream (every BSM stream with no disinfection unit)
-        returns ``None`` and does no extra work."""
-        states0 = self._split_state(jnp.asarray(solution.state)[0])
-        probe, _ = self._resolve_streams(jnp.asarray(solution.t_native)[0], states0, params_full)
-        if probe[key].scalars.get("org") is None:
-            return None
-
-        def _org_one(t_i, state_row):
-            outs, _ = self._resolve_streams(t_i, self._split_state(state_row), params_full)
-            return outs[key].scalars["org"]
-
-        return jax.vmap(_org_one)(jnp.asarray(solution.t_native), jnp.asarray(solution.state))
 
     def register_stream(self, name: str, endpoint: str) -> Plant:
         """Register a **semantic name** for an output ``"unit.port"`` endpoint.
