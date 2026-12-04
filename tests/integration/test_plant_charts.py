@@ -234,3 +234,50 @@ def test_a_long_run_is_thinned_and_an_empty_one_says_so():
     assert "time (" not in svg  # no unit given, none shown
     empty = _chart({"t": [0.0], "columns": {"s.Q": [None]}}, "s", "Q")
     assert "no finite values" in empty and "<polyline" not in empty
+
+
+# -- comparison_chart: one channel across several runs -------------------------
+
+
+def test_a_comparison_is_a_series_per_run_named_after_it(solved, tmp_path):
+    """Each run's series is that run's own chart of the channel: a solution
+    and the same solution saved give the same values; a run solved with other
+    parameters is read with them."""
+    from aquakin.plant.charts import comparison_chart
+
+    plant, sol = solved
+    p = plant.parameter_values({"asm1.muH": 2.0})
+    slow = plant.solve(t_span=(0.0, 2.0), t_eval=jnp.linspace(0.0, 2.0, 5), params=p)
+    sol.save(tmp_path / "run", streams=["tank.out"])
+    with pytest.raises(KeyError, match=r"saved: tank\.out has no channel 'TN'"):  # not saved
+        comparison_chart({"base": sol, "saved": aquakin.load_results(tmp_path / "run")},
+                         "tank.out", "TN")
+    sol.save(tmp_path / "with TN", streams=["tank.out"],
+             observables=[PlantObservable("tank.out", ("TN",))])
+    saved = aquakin.load_results(tmp_path / "with TN")
+    spec = comparison_chart({"base": sol, "saved": saved, "slow growth": slow}, "tank.out", "TN",
+                            params={"slow growth": p})
+    assert [s.label for s in spec.series] == ["base", "saved", "slow growth"]
+    assert spec.series[0].y == stream_chart(sol, "tank.out", "TN").series[0].y
+    assert spec.series[1].y == spec.series[0].y
+    assert spec.series[2].y == stream_chart(slow, "tank.out", "TN", params=p).series[0].y
+    assert spec.series[2].y != spec.series[0].y  # the slower growth leaves more nitrogen
+    assert (spec.title, spec.y.label, spec.y.unit, spec.x.unit) == (
+        "TN (g_N/m³)", "TN", "g_N/m³", "d")
+    assert spec.description == "TN of tank.out: base, saved, slow growth"
+    window = comparison_chart({"base": sol}, "tank.out", "TN", t=(1.0, 2.0))
+    assert window.series[0].x == (1.0, 1.5, 2.0)
+
+
+def test_a_comparison_of_runs_in_different_units_or_clocks(solved):
+    from aquakin.plant.charts import comparison_chart
+
+    a = {"t": [0.0, 1.0], "columns": {"s.X": [1.0, 2.0]}, "units": {"s.X": "g/m³"}, "time_unit": "d"}
+    b = {**a, "units": {"s.X": "mol/L"}}
+    assert comparison_chart({"a": a, "b": b}, "s", "X").y.unit == ""  # no unit they share
+    with pytest.raises(ValueError, match=r"different units \(d, h\): compare runs on one clock"):
+        comparison_chart({"a": a, "b": {**a, "time_unit": "h"}}, "s", "X")
+    with pytest.raises(ValueError, match="needs at least one run"):
+        comparison_chart({}, "s", "X")
+    with pytest.raises(KeyError, match="b: s has no channel 'Y'"):
+        comparison_chart({"a": {**a, "columns": {"s.Y": [0.0, 0.0]}}, "b": a}, "s", "Y")

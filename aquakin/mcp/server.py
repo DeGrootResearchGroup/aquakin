@@ -18,7 +18,7 @@ import typing
 from importlib.resources import files
 
 from aquakin.mcp import api, docs, projects
-from aquakin.mcp.charts import Picture, chart
+from aquakin.mcp.charts import Picture, chart, compare
 from aquakin.mcp.scripts import run_python
 
 #: What the assistant is told about the server when it connects.
@@ -46,7 +46,8 @@ and returns at once: poll study_status until it is no longer running, then read
 study_results, which lists each results table in its index; read a series with
 query_results, asking for the columns, time window or statistics needed, and
 look at a run in time or an analysis with chart, which shows its charts as
-pictures with their numbers. A user
+pictures with their numbers; compare puts one channel of several runs (scenarios)
+on one chart. A user
 may have the project open in the aquakin editor, which shows each change as it
 is written. Never replace a file or results
 (replace=true, discard_results=true) unless the user asked for it.
@@ -370,6 +371,7 @@ TOOLS = (
     ),
     *projects.TOOLS,
     (chart, "read"),
+    (compare, "read"),
 )
 
 
