@@ -36,6 +36,7 @@ from aquakin.integrate._config import (
     check_finite_gradient,
     forward_adjoint,
     with_adjoint,
+    with_dtmax,
 )
 from aquakin.integrate._solution import (
     ExportableSolutionMixin,
@@ -110,4 +111,5 @@ __all__ = [
     "validate_C0_params",
     "validate_t_eval",
     "with_adjoint",
+    "with_dtmax",
 ]

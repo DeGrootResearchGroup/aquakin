@@ -36,7 +36,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import NamedTuple
+from typing import NamedTuple, Protocol, runtime_checkable
 
 from aquakin.core.context import resolve_param_key
 from aquakin.core.nodes import (
@@ -651,6 +651,14 @@ def _is_literal_half_saturation(node: DivideNode) -> bool:
     )
 
 
+@runtime_checkable
+class _DeclaresDimension(Protocol):
+    """A rate function declaring its result's dimension (the optional
+    ``DIMENSION`` staticmethod of :class:`~aquakin.core.nodes.RateFunction`)."""
+
+    def DIMENSION(self, arg_dims: tuple[Dimension | None, ...]) -> Dimension | None: ...
+
+
 def _infer(node: ASTNode, ctx: _Ctx) -> Dimension | None:
     """Infer the dimension of a rate sub-expression, accumulating warnings.
 
@@ -776,9 +784,8 @@ def _infer(node: ASTNode, ctx: _Ctx) -> Dimension | None:
     # be checked like a built-in. The hook takes the arguments' inferred
     # dimensions in field order (each ``Dimension`` or ``None`` where unknown)
     # and returns the result's, or ``None``.
-    rule = getattr(node, "DIMENSION", None)
-    if callable(rule):
-        return rule(tuple(_infer(c, ctx) for c in node.children()))
+    if isinstance(node, _DeclaresDimension):
+        return node.DIMENSION(tuple(_infer(c, ctx) for c in node.children()))
 
     # Anything else is an unknown dimension: the check is skipped for this
     # subexpression rather than guessed at. This is the safe default for a

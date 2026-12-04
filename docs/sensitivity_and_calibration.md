@@ -310,7 +310,10 @@ assert "tank.volume" in sized.parameter_names()
 ```
 
 A storage tank's initial level is a fraction of the volume it was built with.
-A setting written as an expression of time is not a parameter. The example
+A setting written as an expression of time is not a parameter, but the named
+constants it reads are
+([Pumps and splits that follow a schedule](influents.md#pumps-and-splits-that-follow-a-schedule)).
+The example
 uses the BSM1 plant of
 [Plant-wide simulation](plants.md#the-benchmark-plants), with its constant
 average-load influent:

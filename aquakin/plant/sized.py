@@ -26,7 +26,9 @@ class SizedUnit(FlowParameterized):
     """Mixin for a unit whose sizes can be plant parameters.
 
     A unit lists its sizes in :attr:`size_settings` and declares its own
-    ``size_parameters: bool = False`` constructor field. With it ``True`` each
+    ``size_parameters`` constructor field, default ``False`` and marked
+    ``metadata={"written_when_set": True}`` so a plant that leaves it off saves
+    and fingerprints as it did before the setting existed. With it ``True`` each
     size joins the unit's parameters; reads go
     through :meth:`_size`, which returns the built value when the unit does not
     size itself, so such a unit computes exactly what it did before.

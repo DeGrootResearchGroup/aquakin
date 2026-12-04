@@ -488,6 +488,27 @@ def test_predictive_band_rejects_draws_of_the_wrong_width(shared_decay_reactor, 
         )
 
 
+
+def test_predictive_band_refuses_when_every_draw_fails_and_keeps_the_cause(shared_decay_reactor, k_fit):
+    """A band with no curve in it is an error, not an empty band. When every
+    solve raised, the first solve error is chained as the cause; when every
+    solve finished but overflowed, the message says no exception was raised."""
+    model = shared_decay_reactor.model
+    C0 = model.default_concentrations()
+    draws = np.tile(np.asarray(model.default_parameters()), (3, 1))
+    starved = aquakin.BatchReactor(
+        model, shared_decay_reactor.conditions,
+        settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(max_steps=2)),
+    )
+    with pytest.raises(RuntimeError, match="All posterior draws failed to solve") as failed:
+        k_fit.predictive_band(starved, C0, T_SHORT, draws=draws)
+    assert isinstance(failed.value.__cause__, RuntimeError)
+    assert "max_steps=2" in str(failed.value.__cause__)
+
+    with pytest.raises(RuntimeError, match=r"non-finite trajectory \(no exception raised\)") as overflowed:
+        k_fit.predictive_band(shared_decay_reactor, jnp.full_like(C0, 1e308), T_SHORT, draws=draws)
+    assert overflowed.value.__cause__ is None
+
 # --- Errors -----------------------------------------------------------------------
 
 

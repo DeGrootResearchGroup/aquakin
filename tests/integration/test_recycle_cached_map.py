@@ -69,6 +69,52 @@ def _once_through_plant(asm1):
     return plant
 
 
+def test_cached_map_on_a_small_recycle_loop(simple_model):
+    """The fast tier's check of the cached recycle map (the ASM1 tests below are
+    slow): on the two-species decay model, a mixer and a 30 % splitter form a
+    loop with no state in it, so the cached map is ``M = 0.3`` per species rather
+    than zero (a loop through a tank has ``M = 0``: its recycle concentration is
+    the tank's state, so a wrong ``M`` would go unseen). The map is detected
+    constant, ``M`` is 0.3, and the cached and probed RHS agree to the bit and
+    with the hand-computed RHS.
+
+    The loop passes the feed through unchanged (``c = (10 [1, 0] + 0.3 Q c) / Q``
+    with ``Q = 10 / 0.7`` gives ``c = [1, 0]``), so the tank (V = 100, k = 0.1)
+    sees Q = 10 of ``[1, 0]``: at ``A = 0.4, B = 0.1``, ``dA/dt = 0.02`` and
+    ``dB/dt = 0.03``.
+    """
+    plant = Plant("small_recycle", time_unit="s")
+    plant.add_unit(MixerUnit("mix", ["fresh", "rec"], simple_model))
+    plant.add_unit(RatioSplitter("split", simple_model,
+                                 output_port_ratios={"out": 0.7, "rec": 0.3}))
+    plant.add_unit(CSTRUnit("tank", simple_model, volume=100.0, input_port_names=["inlet"],
+                            conditions={"T": 293.15}))
+    plant.add_influent("feed", InfluentSeries.constant(simple_model, A=1.0, Q=10.0),
+                       to="mix.fresh")
+    plant.connect("mix", "split")
+    plant.connect("split.rec", "mix.rec")
+    plant.connect("split.out", "tank.inlet")
+    plant.solve(t_span=(0.0, 1.0), t_eval=jnp.array([1.0]))   # runs the constancy check
+    assert plant._recycle._recycle_map_constant is True
+    assert plant._recycle._recycle_T_map_constant is True
+
+    pf = plant.default_parameters()
+    t = jnp.asarray(2.0)
+    y = jnp.asarray([0.4, 0.1])
+    states = plant._split_state(y)
+    sig = plant._compute_signals(t, states, pf)
+    flows = plant._recycle._resolve_flows(t, pf, states)
+    rmap = plant._recycle._compute_recycle_map(t, states, pf, flows, sig)
+    (M,) = rmap[0]
+    np.testing.assert_allclose(np.asarray(M).ravel(), [0.3, 0.3], rtol=1e-12, atol=0.0)
+    cached = np.asarray(plant._rhs(t, y, pf, recycle_map=rmap))
+    probe = np.asarray(plant._rhs(t, y, pf, recycle_map=None))
+    assert np.array_equal(cached, probe)
+    # The loop's fixed point is solved numerically (a division by 1 - 0.3),
+    # which leaves round-off of about 1e-12 relative.
+    np.testing.assert_allclose(cached, [0.02, 0.03], rtol=1e-10, atol=0.0)
+
+
 @pytest.fixture(scope="module")
 def primed(asm1):
     """The fixed-ratio recycle plant (no temperature carried), primed once and

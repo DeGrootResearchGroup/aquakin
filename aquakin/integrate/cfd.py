@@ -27,7 +27,7 @@ the right order. The reactor's own
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 import diffrax
 import jax
@@ -103,7 +103,7 @@ class CFDReactor(SolverAttributes):
         self.atol = resolve_state_atol(model, settings.atol)
         self.on_nan = on_nan
         # Cache jit-compiled vmapped step keyed on n_cells.
-        self._jit_cache: dict[int, callable] = {}
+        self._jit_cache: dict[int, Callable] = {}
 
     @property
     def species_field_order(self) -> list[str]:

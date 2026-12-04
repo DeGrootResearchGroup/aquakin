@@ -309,6 +309,25 @@ def test_solution_shapes_and_named_accessors(simple_model, uniform_conditions):
     assert np.allclose(np.asarray(sol.C), np.asarray(sol.profile[:, 0, :]))
 
 
+def test_reverse_mode_grad_through_a_small_layered_solve(simple_model, uniform_conditions):
+    """The fast tier's check of reverse-mode AD through the layered solve (the
+    six-layer test below is slow): ``jax.grad`` of the final bulk A in the decay
+    constant, on a three-layer film, matches a central finite difference
+    (relative step 1e-4). They agree to about 1e-7 at the default
+    ``rtol = 1e-6``."""
+    r = _reactor(simple_model, uniform_conditions, n_layers=3)
+    ki = simple_model.param_index["A_to_B.k"]
+    y0 = jnp.zeros((4, simple_model.n_species)).at[0, simple_model.species_index["A"]].set(1.0)
+
+    def final_bulk_A(k):
+        p = simple_model.default_parameters().at[ki].set(k)
+        return r.solve(y0, params=p, t_span=(0.0, 1.0)).C_named("A")[-1]
+
+    g = float(jax.grad(final_bulk_A)(0.1))
+    fd = central_fd(lambda k: final_bulk_A(k[0]), jnp.asarray([0.1]), 0)
+    assert g == pytest.approx(fd, rel=1e-5, abs=0.0)
+
+
 @pytest.mark.slow
 def test_grad_flows_through_layered_solve(simple_model, uniform_conditions):
     # jax.grad through the diffusion-reaction solve matches a central

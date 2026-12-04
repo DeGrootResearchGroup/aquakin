@@ -113,7 +113,7 @@ class MBRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
     input_port: str = "feed"
     permeate_port: str = "permeate"
     waste_port: str = "waste"
-    size_parameters: bool = False
+    size_parameters: bool = field(default=False, metadata={"written_when_set": True})
 
     parameter_settings = (
         "fouling_rate",

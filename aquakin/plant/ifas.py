@@ -248,7 +248,7 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
     detachment_law: str = "quadratic"
     matrix_diffusivity: float = 0.0
     output_port: str = "out"
-    size_parameters: bool = False
+    size_parameters: bool = field(default=False, metadata={"written_when_set": True})
 
     size_settings = ("volume", "fill_fraction", "specific_surface_area")
 
@@ -280,7 +280,7 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         nothing_fixed = jnp.zeros((n,), dtype=bool)
         self._biofilm = BiofilmReactor(
             self.model,
-            SpatialConditions.uniform(**{k: float(v) for k, v in self.conditions.items()}),
+            SpatialConditions.uniform(1, **{k: float(v) for k, v in self.conditions.items()}),
             n_layers=self.n_layers,
             thickness=self.biofilm_thickness,
             area_per_volume=area_per_volume,
@@ -545,7 +545,7 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         """
         super().set_temperature(temperature_K)
         self._biofilm.conditions = SpatialConditions.uniform(
-            **{k: float(v) for k, v in self.conditions.items()}
+            1, **{k: float(v) for k, v in self.conditions.items()}
         )
 
     def coupling_pattern(self):
