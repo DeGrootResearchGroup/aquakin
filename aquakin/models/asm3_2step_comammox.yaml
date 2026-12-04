@@ -38,7 +38,7 @@ model:
     - "Daims, H., Lebedeva, E.V., Pjevac, P., et al. (2015). Complete nitrification by Nitrospira bacteria. Nature 528(7583), 504-509."
 
 species:
-  - {name: XCMX, default_concentration: 10.0, units: "g_COD/m3", description: "Complete ammonia oxidisers (comammox Nitrospira)"}
+  - {name: XCMX, default_concentration: 10.0, units: "g_COD/m3", description: "Complete ammonia oxidisers (comammox Nitrospira)", phase: particulate}
 
 populations:
   - {name: CMX, biomass: XCMX, substrates: [SNH4], may_produce: [SNO2, SNO3], description: "Complete ammonia oxidizers (comammox)"}

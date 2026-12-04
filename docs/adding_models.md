@@ -191,6 +191,24 @@ decay then works on less chlorine for the rest of the day. The
 - **`log` of something that can reach zero.** Write `log(1 + [X]/K)`, or keep
   the argument positive some other way.
 
+## Declaring each species' phase
+
+Each species can say which phase it is in: `soluble`, `particulate`, or `gas`
+for a gas-phase state the model carries itself, such as a digester headspace.
+A clarifier settles the particulates, a biofilm holds them in place while the
+other species diffuse, and the editor suggests them as a clarifier's solids:
+
+```yaml
+species:
+  - {name: SS, phase: soluble, units: g_COD/m3}
+  - {name: XS, phase: particulate, units: g_COD/m3}
+```
+
+A species without `phase:` is particulate when its name starts with `X`, a gas
+when it starts with `S_gas_`, and soluble otherwise, the naming convention of
+the ASM and ADM families. Every shipped model declares the phase of every
+species.
+
 ## Declaring the microbial populations
 
 A model with biomass declares its populations: which species is each one's

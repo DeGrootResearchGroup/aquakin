@@ -36,9 +36,9 @@ remove:
   species: [XMeOH, XMeP]
 
 species:
-  - {name: S_Fe3, default_concentration: 0.0, units: "mol/m3", description: "Total ferric iron (Fe3+), dosed"}
-  - {name: X_FePO4, default_concentration: 1.0e-6, units: "mol/m3", description: "Strengite FePO4 solid; small seed enables nucleation"}
-  - {name: X_FeOH3, default_concentration: 1.0e-6, units: "mol/m3", description: "Ferrihydrite Fe(OH)3 solid; small seed enables nucleation"}
+  - {name: S_Fe3, default_concentration: 0.0, units: "mol/m3", description: "Total ferric iron (Fe3+), dosed", phase: soluble}
+  - {name: X_FePO4, default_concentration: 1.0e-6, units: "mol/m3", description: "Strengite FePO4 solid; small seed enables nucleation", phase: particulate}
+  - {name: X_FeOH3, default_concentration: 1.0e-6, units: "mol/m3", description: "Ferrihydrite Fe(OH)3 solid; small seed enables nucleation", phase: particulate}
 
 conditions:
   - {name: pH, default: 7.0, description: "Operating pH (fixed)."}

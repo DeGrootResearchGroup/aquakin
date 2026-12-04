@@ -1160,7 +1160,7 @@ def model_info(name: str, path=None) -> dict:
     Returns
     -------
     dict
-        ``species`` (name, description, unit per species), ``conditions``
+        ``species`` (name, description, unit and phase per species), ``conditions``
         (name, default, unit per condition) and the model's ``time_unit``.
     """
     from aquakin.schema.loader import load_model
@@ -1184,6 +1184,7 @@ def model_info(name: str, path=None) -> dict:
                 "name": s,
                 "description": m.species_descriptions.get(s, ""),
                 "unit": m.species_units.get(s, ""),
+                "phase": m.species_phases[s],
             }
             for s in m.species
         ],

@@ -28,18 +28,22 @@ model:
 
 species:
   - name: H2O2
+    phase: soluble
     description: "Hydrogen peroxide"
     units: mol/L
     default_concentration: 1.0e-4
   - name: OH
+    phase: soluble
     description: "Hydroxyl radical (transient, ~1e-12 M)"
     units: mol/L
     default_concentration: 0.0
   - name: target
+    phase: soluble
     description: "Generic refractory micropollutant"
     units: mol/L
     default_concentration: 1.0e-7
   - name: products
+    phase: soluble
     description: "Lumped OH-attack products / HO2 sink"
     units: mol/L
     default_concentration: 0.0
