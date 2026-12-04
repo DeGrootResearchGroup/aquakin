@@ -14,6 +14,7 @@ from aquakin.core.nodes import (
     MultiplyNode,
     NegateNode,
     ParamNode,
+    PowerNode,
     SpeciesNode,
     SubtractNode,
     pHSwitchNode,
@@ -54,23 +55,33 @@ def test_param_reference():
 def test_simple_product():
     tree = parse_rate_expression("k1 * [O3] * [Br-]")
     assert isinstance(tree, MultiplyNode)
+    # Left-associative: (k1 * [O3]) * [Br-].
+    assert tree == MultiplyNode(
+        MultiplyNode(ParamNode("k1"), SpeciesNode("O3")), SpeciesNode("Br-")
+    )
 
 
 def test_unary_minus():
     tree = parse_rate_expression("-k * [A]")
     assert isinstance(tree, MultiplyNode)
     assert isinstance(tree.left, NegateNode)
+    # Unary minus binds tighter than *: (-k) * [A].
+    assert tree == MultiplyNode(NegateNode(ParamNode("k")), SpeciesNode("A"))
 
 
 def test_parenthesised_expression():
     tree = parse_rate_expression("(1 + 2) * 3")
     assert isinstance(tree, MultiplyNode)
     assert isinstance(tree.left, AddNode)
+    assert tree == MultiplyNode(
+        AddNode(ConstantNode(1.0), ConstantNode(2.0)), ConstantNode(3.0)
+    )
 
 
 def test_subtract():
     tree = parse_rate_expression("k - 1")
     assert isinstance(tree, SubtractNode)
+    assert tree == SubtractNode(ParamNode("k"), ConstantNode(1.0))
 
 
 def test_condition_reference_simple():
@@ -82,6 +93,13 @@ def test_condition_reference_simple():
 def test_condition_reference_in_expression():
     tree = parse_rate_expression("k * [O3] * 10 ** ({pH} - 14)")
     assert isinstance(tree, MultiplyNode)
+    # ** binds tighter than *, and the parenthesised exponent is one subtree.
+    assert tree == MultiplyNode(
+        MultiplyNode(ParamNode("k"), SpeciesNode("O3")),
+        PowerNode(
+            ConstantNode(10.0), SubtractNode(ConditionNode("pH"), ConstantNode(14.0))
+        ),
+    )
 
 
 def test_condition_reference_underscore_name():
@@ -108,29 +126,35 @@ def test_valid_exponent_still_parses(expr):
 def test_arrhenius_function():
     tree = parse_rate_expression("arrhenius(A, Ea)")
     assert isinstance(tree, ArrheniusNode)
+    assert tree == ArrheniusNode(ParamNode("A"), ParamNode("Ea"))
 
 
 def test_pH_switch_function():
     tree = parse_rate_expression("pH_switch(pKa)")
     assert isinstance(tree, pHSwitchNode)
+    assert tree == pHSwitchNode(ParamNode("pKa"))
 
 
 def test_monod_function():
     from aquakin.core.nodes import MonodNode
     tree = parse_rate_expression("monod([SS], KS)")
     assert isinstance(tree, MonodNode)
+    assert tree == MonodNode(SpeciesNode("SS"), ParamNode("KS"))
 
 
 def test_monod_inh_function():
     from aquakin.core.nodes import MonodInhibitionNode
     tree = parse_rate_expression("monod_inh([SO], KOH)")
     assert isinstance(tree, MonodInhibitionNode)
+    assert tree == MonodInhibitionNode(SpeciesNode("SO"), ParamNode("KOH"))
 
 
 def test_monod_ratio_function():
     from aquakin.core.nodes import MonodRatioNode
     tree = parse_rate_expression("monod_ratio([XS], [XH], KX)")
     assert isinstance(tree, MonodRatioNode)
+    # Arguments in order: monod_ratio(A, B, K).
+    assert tree == MonodRatioNode(SpeciesNode("XS"), SpeciesNode("XH"), ParamNode("KX"))
 
 
 def test_safe_div_function():
@@ -295,6 +319,9 @@ def test_max_function_parses():
     from aquakin.core.nodes import MaxNode
     tree = parse_rate_expression("max(0, [A] - 3.0)")
     assert isinstance(tree, MaxNode)
+    assert tree == MaxNode(
+        ConstantNode(0.0), SubtractNode(SpeciesNode("A"), ConstantNode(3.0))
+    )
 
 
 def test_monod_inh_ratio_function_parses():
@@ -302,6 +329,9 @@ def test_monod_inh_ratio_function_parses():
     from aquakin.core.nodes import MonodInhibitionRatioNode
     tree = parse_rate_expression("monod_inh_ratio([XPHA], [XPAO], KPHA)")
     assert isinstance(tree, MonodInhibitionRatioNode)
+    assert tree == MonodInhibitionRatioNode(
+        SpeciesNode("XPHA"), SpeciesNode("XPAO"), ParamNode("KPHA")
+    )
 
 
 def test_full_expression_compiles_and_evaluates():
