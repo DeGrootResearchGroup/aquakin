@@ -160,6 +160,45 @@ def _row(key, label, widget="text", value: object = "", **extra) -> dict:
     } | extra
 
 
+def _condition_rows(setting: dict, value: dict | None, info: dict | None) -> list[dict]:
+    """One text row per condition of the unit's model.
+
+    Parameters
+    ----------
+    setting : dict
+        The catalogue's ``conditions`` setting.
+    value : dict or None
+        The unit's condition values by name.
+    info : dict or None
+        The worker's description of the model, or ``None`` when it cannot be
+        read (no rows).
+
+    Returns
+    -------
+    list of dict
+        A row keyed ``conditions.<name>`` for each condition, its placeholder
+        the model's default or ``required``.
+    """
+    rows = []
+    for c in info["conditions"] if info else []:
+        v = (value or {}).get(c["name"])
+        default = c["default"]
+        rows.append(
+            _row(
+                f"conditions.{c['name']}",
+                f"Condition {c['name']}",
+                value=_text(v),
+                hint=setting["help"],
+                # aquakin's temperatures are in kelvin
+                suffix=c.get("unit") or ("K" if c["name"] == "T" else ""),
+                placeholder=f"{_text(default)} (model default)"
+                if default is not None
+                else "required",
+            )
+        )
+    return rows
+
+
 def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
     """The form rows of one unit.
 
@@ -227,22 +266,7 @@ def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
                 )
             )
         elif t == "conditions":
-            for c in info["conditions"] if info else []:
-                v = (value or {}).get(c["name"])
-                default = c["default"]
-                rows.append(
-                    _row(
-                        f"conditions.{c['name']}",
-                        f"Condition {c['name']}",
-                        value=_text(v),
-                        hint=s["help"],
-                        # aquakin's temperatures are in kelvin
-                        suffix=c.get("unit") or ("K" if c["name"] == "T" else ""),
-                        placeholder=f"{_text(default)} (model default)"
-                        if default is not None
-                        else "required",
-                    )
-                )
+            rows += _condition_rows(s, value, info)
         elif t == "aeration":
             rows += _aeration_rows(s, value, info, clock)
         elif t == "species" and species:
