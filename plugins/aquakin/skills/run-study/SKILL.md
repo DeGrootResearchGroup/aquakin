@@ -34,6 +34,9 @@ results and run record. Use the aquakin MCP tools for every step.
    states. Report
    the numbers the user asked for, with their units, and any notes (stale
    inputs, a newer aquakin).
+   - To see a series rather than read it, or to show the user, call `chart`:
+     a run in time's streams and channels (with `t` and a `limit`), or an
+     analysis's own charts. Its text gives each series' range, so read it.
    - For a fit's full uncertainty, add a `posterior` study naming the
      calibrate study (`fit:`), once that study is fresh. Before reporting its
      intervals, check every parameter's R-hat is below about 1.01 and its
