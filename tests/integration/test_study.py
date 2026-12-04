@@ -2043,3 +2043,56 @@ def test_a_profiles_and_a_posteriors_charts(fitted_plant, tmp_path):
     # a profile whose table lost its parameter's column draws nothing
     (folder / "results" / "profile.csv").write_text("loss\n1.0\n")
     assert study_charts(folder) == []
+
+
+def test_a_runs_mass_balance_is_the_plants_on_the_saved_states(project):
+    """``study_mass_balance`` closes the run from its saved states with no
+    solve: its figures are those of ``Plant.mass_balance`` on a solve of the
+    same plant at the same times, and the COD balance closes."""
+    from aquakin.study import study_mass_balance
+
+    study = {**DYNAMIC, "time": {"t_span": [0, 0.5],
+                                 "t_eval": {"start": 0, "stop": 0.5, "num": 101}}}
+    folder = _study(project, "balance", study)
+    run_study(folder)
+    reply = study_mass_balance(folder, components=("COD", "N"))
+    plant = Plant.from_spec(project / "flowsheet.yaml")
+    sol = plant.solve(t_span=(0.0, 0.5), t_eval=np.linspace(0.0, 0.5, 101))
+    direct = plant.mass_balance(sol, components=("COD", "N"))
+    assert reply["window"] == [0.0, 0.5] and reply["time_unit"] == "d"
+    assert reply["influents"] == ["feed"] and reply["outlets"] == ["tank.out"]
+    assert reply["rtol"] == 1e-2 and list(reply["components"]) == ["COD", "N"]
+    for name, figures in reply["components"].items():
+        for term in ("inflow", "outflow", "gas", "accumulation"):
+            # the states round-trip through the CSV, so to its precision
+            assert figures[term] == pytest.approx(getattr(direct[name], term), rel=1e-6)
+        assert figures["closed"] == (abs(figures["relative_imbalance"]) <= 1e-2)
+    assert reply["components"]["COD"]["inflow"] == pytest.approx(
+        2000.0 * 0.5 * sum(FEED[s] for s in ("SI", "SS", "XI", "XS", "XB_H")), rel=1e-9)
+    # 4e-3 from the trapezoids over 101 saves of the start-up transient, equal
+    # to the direct solve's (above): within the rtol the reply judges by.
+    assert reply["components"]["COD"]["closed"]
+    assert reply["closed"] == all(c["closed"] for c in reply["components"].values())
+
+
+def test_a_mass_balance_needs_a_fresh_run_that_saved_every_state(project):
+    from aquakin.study import study_mass_balance
+
+    folder = _study(project, "unrun", DYNAMIC)
+    with pytest.raises(StudyError, match="study unrun has no results; run it first"):
+        study_mass_balance(folder)
+    none = _study(project, "no_states_balance", {**DYNAMIC, "states": "none"})
+    run_study(none)
+    with pytest.raises(StudyError, match=r"mass balance: it is computed from every unit's "
+                                         r"state, and this run did not save \['tank'\]'s"):
+        study_mass_balance(none)
+    steady = _study(project, "steady_balance", {"kind": "simulate"})
+    run_study(steady)
+    with pytest.raises(StudyError, match="which only a simulation in time saves"):
+        study_mass_balance(steady)
+    run_study(folder)
+    study = yaml.safe_load((folder / "study.yaml").read_text())
+    study["study"]["description"] = "edited after the run"
+    (folder / "study.yaml").write_text(yaml.safe_dump(study))
+    with pytest.raises(StudyError, match=r"is stale .*; run it again to balance it"):
+        study_mass_balance(folder)

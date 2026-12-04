@@ -274,6 +274,7 @@ def test_serve_checks_a_whole_spec():
         "unfed": [],
         "dangling": ["tank.out"],
         "recycles": [],
+        "unit_issues": [],
         "warnings": [
             "no stream is named 'effluent': name it under streams: for an evaluation "
             "to report the effluent quality",

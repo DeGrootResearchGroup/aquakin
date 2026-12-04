@@ -249,3 +249,18 @@ def test_estimate_results_answers_as_aquakin_study_does(project):
     estimate = value("estimate_results", path=str(path))
     assert estimate == st.estimate_results(path)
     assert estimate["rows"] == 3 and estimate["warning"] is None
+
+
+def test_mass_balance_answers_as_aquakin_study_does(project):
+    """The tool gives ``study_mass_balance``'s reply for a run (run in this
+    process: the tool reads only the saved results), the components asked
+    for, and aquakin's message for a study with none."""
+    path = project / "studies" / "short"
+    assert error("mass_balance", path=str(path)).endswith(
+        "StudyError: study short has no results; run it first"
+    )
+    st.run_study(path)
+    assert value("mass_balance", path=str(path)) == st.study_mass_balance(path)
+    only_n = value("mass_balance", path=str(path), components=["N"])
+    assert list(only_n["components"]) == ["N"]
+    assert only_n["components"]["N"] == st.study_mass_balance(path)["components"]["N"]

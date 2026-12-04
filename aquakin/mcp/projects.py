@@ -306,6 +306,36 @@ def study_results(path: str) -> dict:
     return results(path)
 
 
+def mass_balance(path: str, components: list[str] | None = None) -> dict:
+    """Check that a simulation study's run conserves mass: per component (COD,
+    N, P), what came in, went out, left as gas and accumulated, and the
+    imbalance, from the run's saved results with no new solve. The study must
+    be a fresh simulation in time that saved every unit's state.
+
+    Parameters
+    ----------
+    path : str
+        The study folder.
+    components : list of str, optional
+        The components to balance (default COD, N and P).
+
+    Returns
+    -------
+    dict
+        ``window``, ``time_unit``, ``rtol``, ``closed``, ``influents``,
+        ``outlets``, ``gas_detail`` and, per component, ``inflow``,
+        ``outflow``, ``gas``, ``accumulation``, ``imbalance``,
+        ``relative_imbalance``, ``closed`` and ``notes``. The flows are
+        integrated over the saved times, so a coarse save grid leaves an
+        imbalance of its own.
+    """
+    from aquakin.study import study_mass_balance
+
+    if components is None:
+        return study_mass_balance(path)
+    return study_mass_balance(path, components)
+
+
 #: The most values ``query_results`` returns unless asked for more: a long run
 #: read whole would fill the conversation.
 QUERY_LIMIT = 2000
@@ -495,6 +525,7 @@ TOOLS = (
     (cancel_study, "write"),
     (study_results, "read"),
     (query_results, "read"),
+    (mass_balance, "read"),
     (copy_study, "write"),
     (freeze_study, "write"),
     (unfreeze_study, "overwrite"),
