@@ -101,6 +101,19 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         ``A_V = specific_surface_area * fill_fraction`` (1/m).
     biofilm_thickness : float
         Total biofilm thickness ``L_f`` (m).
+    conditions : dict[str, float]
+        Spatially-uniform condition values (e.g. ``{"T": 293.15}``); one per
+        condition the model declares. Used in the bulk and every layer.
+    aeration : Aeration, optional
+        Bulk aeration (open- or closed-loop), exactly as for a
+        :class:`~aquakin.plant.cstr.CSTRUnit`. Oxygen enters the **bulk**; it
+        reaches the biofilm by diffusion (so deep layers can be oxygen-limited --
+        the reason for depth resolution). ``None`` (default) is unaerated.
+    output_port : str
+        Name of the single output port (default ``"out"``).
+
+    Other Parameters
+    ----------------
     n_layers : int
         Number of biofilm layers resolved between the bulk and the carrier wall
         (default 16).
@@ -136,14 +149,6 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
     boundary_diffusivity : float or jnp.ndarray, optional
         Diffusivity in the (liquid) external boundary layer; ``None`` reuses
         ``diffusivity`` (see :class:`~aquakin.integrate.biofilm.BiofilmReactor`).
-    conditions : dict[str, float]
-        Spatially-uniform condition values (e.g. ``{"T": 293.15}``); one per
-        condition the model declares. Used in the bulk and every layer.
-    aeration : Aeration, optional
-        Bulk aeration (open- or closed-loop), exactly as for a
-        :class:`~aquakin.plant.cstr.CSTRUnit`. Oxygen enters the **bulk**; it
-        reaches the biofilm by diffusion (so deep layers can be oxygen-limited --
-        the reason for depth resolution). ``None`` (default) is unaerated.
     soluble_mask : jnp.ndarray, optional
         Boolean ``(n_species,)``: which species diffuse. Defaults to every
         species whose ``phase`` is not particulate.
@@ -212,8 +217,6 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         composition without moving mass and the film stays at
         ``biofilm_density``. Requires ``dynamic_thickness=True``, the only mode
         whose attached biomass moves at all.
-    output_port : str
-        Name of the single output port (default ``"out"``).
     size_parameters : bool
         Make ``volume``, ``fill_fraction`` and ``specific_surface_area`` the
         plant parameters ``"<unit>.volume"``, ``"<unit>.fill_fraction"`` and

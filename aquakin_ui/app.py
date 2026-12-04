@@ -480,6 +480,7 @@ class Editor:
     draw_form = unit_form.draw_form
     reset_form = unit_form.reset_form
     reshape_form = unit_form.reshape_form
+    use_model = unit_form.use_model
     refresh_selection = unit_form.refresh_selection
     confirm_apply = unit_form.confirm_apply
     cancel_apply = unit_form.cancel_apply

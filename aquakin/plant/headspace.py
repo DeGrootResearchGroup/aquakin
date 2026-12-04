@@ -57,6 +57,16 @@ class HeadspaceDigesterUnit(KineticUnit, CouplingAware):
         Liquid volume ``V_liq`` (m³).
     gas_volume : float
         Headspace volume ``V_gas`` (m³). BSM2: 300.
+    input_port_names : list[str]
+        Incoming-stream ports; several inflows are mixed by flow.
+    conditions : dict[str, float]
+        Condition values for the model, the temperature (and, for a model whose
+        pH is a condition, the pH) among them.
+    output_port : str
+        Liquid effluent port.
+
+    Other Parameters
+    ----------------
     kla : float
         Gas-liquid transfer coefficient for every declared gas (1/d). BSM2: 200.
         The plant parameter ``"<unit>.kla"``.
@@ -65,13 +75,6 @@ class HeadspaceDigesterUnit(KineticUnit, CouplingAware):
         overpressure. BSM2: 5e4. The plant parameter ``"<unit>.k_p"``.
     p_atm : float
         Pressure the biogas vents to (bar). BSM2: 1.013.
-    input_port_names : list[str]
-        Incoming-stream ports; several inflows are mixed by flow.
-    conditions : dict[str, float]
-        Condition values for the model, the temperature (and, for a model whose
-        pH is a condition, the pH) among them.
-    output_port : str
-        Liquid effluent port.
     size_parameters : bool
         Make ``volume`` and ``gas_volume`` the plant parameters
         ``"<unit>.volume"`` and ``"<unit>.gas_volume"``, for a design study that
