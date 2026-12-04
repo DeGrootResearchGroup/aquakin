@@ -101,6 +101,19 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         ``A_V = specific_surface_area * fill_fraction`` (1/m).
     biofilm_thickness : float
         Total biofilm thickness ``L_f`` (m).
+    conditions : dict[str, float]
+        Spatially-uniform condition values (e.g. ``{"T": 293.15}``); one per
+        condition the model declares. Used in the bulk and every layer.
+    aeration : Aeration, optional
+        Bulk aeration (open- or closed-loop), exactly as for a
+        :class:`~aquakin.plant.cstr.CSTRUnit`. Oxygen enters the **bulk**; it
+        reaches the biofilm by diffusion (so deep layers can be oxygen-limited --
+        the reason for depth resolution). ``None`` (default) is unaerated.
+    output_port : str
+        Name of the single output port (default ``"out"``).
+
+    Other Parameters
+    ----------------
     n_layers : int
         Number of biofilm layers resolved between the bulk and the carrier wall
         (default 16).
@@ -136,14 +149,6 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
     boundary_diffusivity : float or jnp.ndarray, optional
         Diffusivity in the (liquid) external boundary layer; ``None`` reuses
         ``diffusivity`` (see :class:`~aquakin.integrate.biofilm.BiofilmReactor`).
-    conditions : dict[str, float]
-        Spatially-uniform condition values (e.g. ``{"T": 293.15}``); one per
-        condition the model declares. Used in the bulk and every layer.
-    aeration : Aeration, optional
-        Bulk aeration (open- or closed-loop), exactly as for a
-        :class:`~aquakin.plant.cstr.CSTRUnit`. Oxygen enters the **bulk**; it
-        reaches the biofilm by diffusion (so deep layers can be oxygen-limited --
-        the reason for depth resolution). ``None`` (default) is unaerated.
     soluble_mask : jnp.ndarray, optional
         Boolean ``(n_species,)``: which species diffuse. Defaults to the ``S``/
         ``X`` name heuristic.
@@ -212,8 +217,12 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         composition without moving mass and the film stays at
         ``biofilm_density``. Requires ``dynamic_thickness=True``, the only mode
         whose attached biomass moves at all.
-    output_port : str
-        Name of the single output port (default ``"out"``).
+    size_parameters : bool
+        Make ``volume``, ``fill_fraction`` and ``specific_surface_area`` the
+        plant parameters ``"<unit>.volume"``, ``"<unit>.fill_fraction"`` and
+        ``"<unit>.specific_surface_area"``, for a design study that sizes the
+        tank and its media (default ``False``: fixed sizes). The layer count
+        stays fixed.
     """
 
     name: str
@@ -239,6 +248,9 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
     detachment_law: str = "quadratic"
     matrix_diffusivity: float = 0.0
     output_port: str = "out"
+    size_parameters: bool = False
+
+    size_settings = ("volume", "fill_fraction", "specific_surface_area")
 
     def __post_init__(self) -> None:
         check_positive(self.name, "volume", self.volume)
@@ -496,7 +508,7 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         content : dict
             ``{component: (n_species,) array}`` of per-species content.
         params : jnp.ndarray
-            This unit's parameter slice (unused -- the geometry is fixed).
+            This unit's parameter slice (for the sizes when they are parameters).
 
         Returns
         -------
@@ -508,14 +520,22 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         bulk, layers = rows[0], rows[1:]
         # Biofilm volume per unit bulk volume: area ratio times thickness, split
         # evenly across the layers.
-        film_volume = self._area_per_volume * float(thickness) / self.n_layers
+        film_volume = float(self._area_per_volume_at(params)) * float(thickness) / self.n_layers
+        volume = float(self._size("volume", params))
         out: dict[str, float] = {}
         for component, vec in content.items():
             vec = np.asarray(vec)
-            out[component] = self.volume * (
+            out[component] = volume * (
                 float(np.dot(bulk, vec)) + film_volume * float(np.sum(layers @ vec))
             )
         return out
+
+    def _area_per_volume_at(self, params):
+        """The carrier area per bulk volume ``A_V`` (1/m) at the unit's
+        parameter vector ``params``: ``specific_surface_area * fill_fraction``."""
+        if not self.size_parameters:
+            return self._area_per_volume
+        return self._size("specific_surface_area", params) * self._size("fill_fraction", params)
 
     def set_temperature(self, temperature_K: float) -> None:
         """Set the static operating temperature (Kelvin) for the bulk + biofilm.
@@ -642,7 +662,10 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         # <->...<->wall plus reaction in every cell. Reused, not reimplemented.
         # The layer thickness is passed explicitly so a growing biofilm's
         # diffusion operator follows its moving boundary.
-        bio_rhs = self._biofilm._make_rhs(conditions, params, dz=dz)
+        area_per_volume = self._area_per_volume_at(params)
+        bio_rhs = self._biofilm._make_rhs(
+            conditions, params, dz=dz, area_per_volume=area_per_volume
+        )
         # Reaction and diffusion are both per the model's time unit.
         dydt = self._scale_rates(bio_rhs(t, y, params))  # (n_comp, n_species)
 
@@ -656,7 +679,7 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
         # Bulk convection (plant inflow) + bulk aeration, added to the bulk row.
         Q_total, C_in = mixed_feed(inputs, self.input_port_names)
         bulk = y[0]
-        convection = (Q_total / self.volume) * (C_in - bulk)
+        convection = (Q_total / self._size("volume", params)) * (C_in - bulk)
         aeration = self.aeration_term(bulk, inputs, params, signals)
         dydt = dydt.at[0].add(convection + aeration)
 
@@ -683,7 +706,7 @@ class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
             )
         dydt = dydt.at[1:].add(d_layers)
         # What detaches enters the bulk, over the bulk volume it is shed into.
-        dydt = dydt.at[0].add(surface_flux * self._area_per_volume)
+        dydt = dydt.at[0].add(surface_flux * area_per_volume)
         return jnp.concatenate([dydt.reshape(-1), jnp.reshape(dLdt, (1,))])
 
 

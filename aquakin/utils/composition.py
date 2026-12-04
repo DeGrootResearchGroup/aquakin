@@ -51,8 +51,10 @@ def _p(net: CompiledModel, name: str, default: float = 0.0, params=None) -> floa
 
 
 # --- per-family species roles (names differ across ASM1/2d/3) ----------------
-_BIOMASS = {"XB_H", "XB_A", "XH", "XPAO", "XAUT", "XA", "XAOB", "XNOB", "XAMX", "XCMX"}
-_STORAGE = {"SA", "XPHA", "XSTO", "XGLY"}  # COD = 1, no N / P
+# Biomass and internal stores are read from the model's ``populations:`` block
+# (``_population_roles``), not from names. Acetate is an organic substrate with
+# no N or P.
+_ACETATE = {"SA"}  # COD = 1, no N / P
 _NPOOL = {"SNH", "SNH4", "SND", "XND"}  # N = 1
 _PPOOL = {"SPO4", "SPO", "XPP"}  # P = 1
 _OXYGEN = {"SO", "SO2"}  # COD = -1 (electron acceptor)
@@ -63,6 +65,15 @@ _NITRATE = {"SNO", "SNO3", "SNOX"}  # COD = iCOD_NO3, N = 1
 # these sets fell through unrecognised -- see ``_warn_unmapped``.
 _ASM_NO_CONTENT = {"SALK", "XSS", "XTSS", "XMeOH", "SHCO"}
 _ADM1_NO_CONTENT = {"S_IC", "S_cat", "S_an", "S_gas_co2"}
+
+
+def _population_roles(net: CompiledModel) -> tuple[set[str], set[str]]:
+    """The biomass species and the COD-storing internal stores (PHA, glycogen,
+    ASM3's ``XSTO``) the model's ``populations:`` block declares. Polyphosphate
+    is a store too, but carries phosphorus, not COD, so it stays in the P pool."""
+    biomass = {pop.biomass for pop in net.populations}
+    stores = {s for pop in net.populations for s in pop.stores} - _PPOOL
+    return biomass, stores
 
 
 def _warn_unmapped(net: CompiledModel, unmapped: list[str]) -> None:
@@ -118,12 +129,13 @@ def _asm_composition(
     n2_cod = (icod_no3 + P("iNO3_N2", 40.0 / 14.0)) if electron_acceptor_cod else 0.0
     fMeP = P("fMeP_PO4_MW")
 
+    biomass, stores = _population_roles(net)
     comp: Composition = {}
     unmapped: list[str] = []
     for sp in net.species:
         c: dict[str, float] = {}
         recognized = True
-        if sp in _BIOMASS:
+        if sp in biomass:
             c = {"COD": 1.0, "N": iN_BM, "P": iP_BM}
         elif sp == "SF":
             c = {"COD": 1.0, "N": iN_SF, "P": iP_SF}
@@ -137,7 +149,7 @@ def _asm_composition(
             c = {"COD": 1.0, "N": iN_XS, "P": iP_XS}
         elif sp == "XP":
             c = {"COD": 1.0, "N": iXP}
-        elif sp in _STORAGE:
+        elif sp in stores or sp in _ACETATE:
             c = {"COD": 1.0}
         elif sp in _OXYGEN:
             c = {"COD": -1.0}
@@ -176,8 +188,9 @@ def _asm_composition(
 
 
 # --- ADM1 (BSM2 form) --------------------------------------------------------
-# COD carriers (all kg COD / m³): substrates, the four VFAs, H2, CH4, the soluble
-# inert, the composite/particulates, the biomass, and the H2/CH4 gas headspace.
+# COD carriers (all kg COD / m³) besides the biomass (read from the
+# ``populations:`` block): substrates, the four VFAs, H2, CH4, the soluble inert,
+# the composite/particulates, and the H2/CH4 gas headspace.
 _ADM1_COD = {
     "S_su",
     "S_aa",
@@ -193,18 +206,10 @@ _ADM1_COD = {
     "X_ch",
     "X_pr",
     "X_li",
-    "X_su",
-    "X_aa",
-    "X_fa",
-    "X_c4",
-    "X_pro",
-    "X_ac",
-    "X_h2",
     "X_I",
     "S_gas_h2",
     "S_gas_ch4",
 }
-_ADM1_BIOMASS = {"X_su", "X_aa", "X_fa", "X_c4", "X_pro", "X_ac", "X_h2"}
 
 
 def _adm1_composition(net: CompiledModel, params=None) -> Composition:
@@ -215,14 +220,15 @@ def _adm1_composition(net: CompiledModel, params=None) -> Composition:
     N_aa, N_bac = _p(net, "N_aa", params=params), _p(net, "N_bac", params=params)
     N_I, N_xc = _p(net, "N_I", params=params), _p(net, "N_xc", params=params)
 
+    biomass, _ = _population_roles(net)
     comp: Composition = {}
     unmapped: list[str] = []
     for sp in net.species:
         c: dict[str, float] = {}
-        recognized = sp in _ADM1_COD
-        if sp in _ADM1_COD:
+        recognized = sp in _ADM1_COD or sp in biomass
+        if recognized:
             c = {"COD": 1.0}
-        if sp in _ADM1_BIOMASS:
+        if sp in biomass:
             c["N"] = N_bac
             recognized = True
         elif sp in ("S_aa", "X_pr"):
@@ -358,11 +364,12 @@ def composition_base(model: CompiledModel) -> str | None:
         # may take a shipped name without being that model).
         same = list(load_model(model.name).species) == list(model.species)
         return model.name if same else None
-    source = tuple(getattr(model, "_aquakin_source", ()) or ())
+    # Any object with a name may be asked for its table; only a loaded model has a source.
+    source = getattr(model, "_aquakin_source", None)
+    path = Path(source.location) if source is not None and source.kind == "file" else None
     for _ in range(16):
-        if source[:1] != ("file",):
+        if path is None:
             return None
-        path = Path(source[1])
         try:
             data = yaml.safe_load(path.read_text())
         except OSError:
@@ -372,7 +379,7 @@ def composition_base(model: CompiledModel) -> str | None:
         if not isinstance(base, str):
             return _base_by_species(model)
         if "/" in base or base.endswith(".yaml"):
-            source = ("file", str((path.parent / base).resolve()))
+            path = (path.parent / base).resolve()
             continue
         if base in _BUILDERS and list(load_model(base).species) == list(model.species):
             return base

@@ -181,7 +181,12 @@ def test_a_run_can_be_cancelled(tmp_path):
 def test_simulate_saves_sets_up_runs_and_shows_the_plant(tmp_path, in_process_runs):
     project = _study_project(tmp_path)
     server = get_server(name="aquakin-ui-simulate-test", client_type="vue3")
-    ed = Editor(server, worker=InProcessWorker(), path=project / "flowsheet.yaml")
+    ed = Editor(
+        server,
+        worker=InProcessWorker(),
+        path=project / "flowsheet.yaml",
+        start_run=in_process_runs.start,
+    )
     try:
         # A moved unit is an unsaved change: Simulate saves it first.
         ed.on_move([{"id": "tank", "position": {"x": 300.0, "y": 40.0}}])
@@ -267,7 +272,11 @@ def test_simulate_results_and_the_dialog_say_what_went_wrong(tmp_path, in_proces
     worker = _Failing()
     server = get_server(name="aquakin-ui-failing-test", client_type="vue3")
     ed = Editor(
-        server, worker=worker, path=project / "plant.yaml", settings=Settings(blocked / "ui.json")
+        server,
+        worker=worker,
+        path=project / "plant.yaml",
+        settings=Settings(blocked / "ui.json"),
+        start_run=in_process_runs.start,
     )
     try:
         worker.fail = {"simulation_study"}
@@ -354,7 +363,12 @@ def test_studies_follow_the_spec_that_is_open(tmp_path, in_process_runs):
     project = _study_project(tmp_path)
     (project / "second.yaml").write_text((project / "flowsheet.yaml").read_text())
     server = get_server(name="aquakin-ui-follow-test", client_type="vue3")
-    ed = Editor(server, worker=InProcessWorker(), path=project / "flowsheet.yaml")
+    ed = Editor(
+        server,
+        worker=InProcessWorker(),
+        path=project / "flowsheet.yaml",
+        start_run=in_process_runs.start,
+    )
 
     def settings(name):
         return yaml.safe_load((project / "studies" / name / "study.yaml").read_text())["study"]
@@ -565,7 +579,7 @@ def test_edits_can_be_undone_and_unapplied_form_edits_are_not_lost(tmp_path):
         ed.on_select({"nodes": ["tank"], "edges": []})
         ed.on_select({"nodes": ["feed"], "edges": []}, _rows_with(ed, "volume", "big"))
         assert ed.state.selected == "tank"
-        assert ed.state.message == "tank: volume: 'big' is not a number"
+        assert ed.state.message == "tank: Volume: 'big' is not a number"
 
         # Cancel in the remove-connections question sends the unit's rows again.
         ed.state.flush()
@@ -590,7 +604,12 @@ def test_unsaved_edits_are_saved_or_kept_before_open_and_run(tmp_path, in_proces
     project = _study_project(tmp_path)
     (project / "other.yaml").write_text((project / "flowsheet.yaml").read_text())
     server = get_server(name="aquakin-ui-unsaved-test", client_type="vue3")
-    ed = Editor(server, worker=InProcessWorker(), path=project / "flowsheet.yaml")
+    ed = Editor(
+        server,
+        worker=InProcessWorker(),
+        path=project / "flowsheet.yaml",
+        start_run=in_process_runs.start,
+    )
     try:
         ed.state.spec_path = str(project / "other.yaml")
         ed.request_open()  # nothing unsaved: opens at once
@@ -626,9 +645,9 @@ def test_unsaved_edits_are_saved_or_kept_before_open_and_run(tmp_path, in_proces
         assert ed.state.results_note == ""
         working = ed.worker
         ed.worker = _Failing()  # the series cannot be read: said, not drawn
-        ed.worker.fail = {"read_results"}
+        ed.worker.fail = {"study_charts"}
         ed.show_charts(["SNH"])
-        assert "could not read the series of tank: read_results failed" in ed.state.message
+        assert "could not read the series of tank: study_charts failed" in ed.state.message
         ed.worker.stop()
         ed.worker = working
         ed.state.spec_path = "  "
@@ -675,13 +694,18 @@ def test_toolbar_actions_apply_the_forms_edits_and_aeration_suits_the_model(
 ):
     project = _study_project(tmp_path)
     server = get_server(name="aquakin-ui-pending-test", client_type="vue3")
-    ed = Editor(server, worker=InProcessWorker(), path=project / "flowsheet.yaml")
+    ed = Editor(
+        server,
+        worker=InProcessWorker(),
+        path=project / "flowsheet.yaml",
+        start_run=in_process_runs.start,
+    )
     try:
         ed.on_select({"nodes": ["tank"], "edges": []})
         ed.save_button(_rows_with(ed, "volume", "1300"))
         assert "volume: 1300.0" in (project / "flowsheet.yaml").read_text()
         ed.save_button(_rows_with(ed, "volume", "lots"))  # not applied, not saved
-        assert "volume: 'lots'" in ed.state.message
+        assert "Volume: 'lots'" in ed.state.message
         ed.request_open(_rows_with(ed, "volume", "lots"))
         assert not ed.state.unsaved_open
         ed.simulate(_rows_with(ed, "volume", "lots"))
@@ -978,7 +1002,12 @@ def test_a_run_that_will_write_a_lot_says_so_and_runs_all_the_same(tmp_path, in_
     monkeypatch.setattr(size, "WARN_BYTES", 0)  # every estimate is over
     server = get_server(name="aquakin-ui-size-test", client_type="vue3")
     worker = _Failing()
-    ed = Editor(server, worker=worker, path=project / "flowsheet.yaml")
+    ed = Editor(
+        server,
+        worker=worker,
+        path=project / "flowsheet.yaml",
+        start_run=in_process_runs.start,
+    )
     try:
         ed.refresh_studies()
         ed.run_study("short")
@@ -995,6 +1024,35 @@ def test_a_run_that_will_write_a_lot_says_so_and_runs_all_the_same(tmp_path, in_
         assert ed._runs["short"].wait(300)["event"] == "done"
     finally:
         ed.stop_runs()
+        ed.worker.stop()
+
+
+def test_one_click_moves_every_unit_on_another_model_to_the_forms(tmp_path):
+    """A tank switched to ASM3 offers to bring the influent still on ASM1 along;
+    the move is one edit Undo reverses, and it waits for the form's edits."""
+    project = _study_project(tmp_path)
+    server = get_server(name="aquakin-ui-use-model-test", client_type="vue3")
+    ed = Editor(server, worker=InProcessWorker(), path=project / "flowsheet.yaml")
+    try:
+        ed.on_select({"nodes": ["tank"], "edges": []})
+        assert next(r for r in ed.state.sel_rows if r["key"] == "model")["others"] == []
+        rows = ed.state.sel_rows
+        ed.reshape_form(rows, next(i for i, r in enumerate(rows) if r["key"] == "model"), "asm3")
+        model = next(r for r in ed.state.sel_rows if r["key"] == "model")
+        assert model["others"] == [{"model": "asm1", "count": 1}]
+
+        ed.use_model("asm1", "asm3", _rows_with(ed, "volume", "lots"))  # not applied
+        assert ed.doc.units["feed"].settings["model"] == "asm1"
+        ed.use_model("asm1", "asm3", _rows_with(ed, "volume", "1200"))
+        assert ed.doc.units["feed"].settings["model"] == "asm3"
+        assert ed.doc.units["tank"].settings["volume"] == 1200.0
+        assert ed.state.message == "1 unit moved from asm1 to asm3: Undo brings them back"
+        assert next(r for r in ed.state.sel_rows if r["key"] == "model")["others"] == []
+        ed.use_model("asm2d", "asm3")  # no unit on asm2d: no edit
+        ed.undo()
+        assert ed.doc.units["feed"].settings["model"] == "asm1"
+        assert ed.doc.units["tank"].settings["model"] == "asm3"
+    finally:
         ed.worker.stop()
 
 

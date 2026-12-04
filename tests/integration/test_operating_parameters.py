@@ -22,15 +22,18 @@ import numpy as np
 import pytest
 
 from aquakin.plant import (
+    ADM1DigesterUnit,
     Aeration,
     ChlorineContactUnit,
     CSTRUnit,
     DosingUnit,
     ExpressionController,
     HeadspaceDigesterUnit,
+    HeatBalanceTemperature,
     HydraulicDelayUnit,
     IdealClarifier,
     IdealThickener,
+    IFASUnit,
     InterfaceSettling,
     MBRUnit,
     PIController,
@@ -80,11 +83,11 @@ def _mbr(m, **s):
     unit = MBRUnit(
         name="mbr",
         model=m,
-        volume=100.0,
         conditions=T_REF,
         particulate_species=["B"],
         initial_fouling=0.3,
         **{
+            "volume": 100.0,
             "waste_flow": 2.0,
             "rejection": 0.999,
             "membrane_area": 5.0,
@@ -169,7 +172,7 @@ def _feedback_dose(m, setpoint=0.4):
 
 
 def _storage(m, **s):
-    return _plant(m, StorageTank("store", m, volume=50.0, **s), "store.in")
+    return _plant(m, StorageTank("store", m, **{"volume": 50.0, **s}), "store.in")
 
 
 def _fixed_release(m, output_flow=7.0):
@@ -223,10 +226,8 @@ def _digester(core, T=308.15, **s):
     unit = HeadspaceDigesterUnit(
         name="dig",
         model=core,
-        volume=2000.0,
-        gas_volume=200.0,
         conditions={"T": T, "pH": 7.1},
-        **{"kla": 200.0, "k_p": 5.0e4, **s},
+        **{"volume": 2000.0, "gas_volume": 200.0, "kla": 200.0, "k_p": 5.0e4, **s},
     )
     plant = Plant("p", time_unit="d")
     plant.add_unit(unit)
@@ -267,9 +268,8 @@ def _primary(m, **s):
     unit = PrimaryClarifier(
         name="primary",
         model=m,
-        volume=10.0 * 2 * 86400.0,
         settling_species=("B",),
-        **{"f_PS": 0.2, "f_corr": 0.65, "f_X": 0.85, **s},
+        **{"volume": 10.0 * 2 * 86400.0, "f_PS": 0.2, "f_corr": 0.65, "f_X": 0.85, **s},
     )
     return _plant(m, unit, "primary.inlet")
 
@@ -572,6 +572,203 @@ CASES = {
         inert=("tank.T",),
     ),
 }
+
+
+# A unit built with ``size_parameters=True`` makes its sizes parameters too.
+# Each plant below is one such unit fed as above.
+
+
+def _sized_tank(m, volume=100.0):
+    unit = CSTRUnit(
+        name="tank",
+        model=m,
+        volume=volume,
+        input_port_names=["inlet"],
+        conditions=T_REF,
+        size_parameters=True,
+    )
+    return _plant(m, unit, "tank.inlet")
+
+
+def _sized_ifas(asm1, **s):
+    """An aerated IFAS tank on the day clock with its carrier fill and surface
+    area as parameters, so the biofilm's exchange with the bulk moves with them."""
+    sizes = {"volume": 1000.0, "fill_fraction": 0.4, "specific_surface_area": 500.0, **s}
+    unit = IFASUnit(
+        name="ifas",
+        model=asm1,
+        input_port_names=["in"],
+        biofilm_thickness=5e-4,
+        n_layers=4,
+        aeration=Aeration(kla=240.0),
+        conditions={"T": 293.15},
+        size_parameters=True,
+        **sizes,
+    )
+    plant = Plant("p", time_unit="d")
+    plant.add_unit(unit)
+    feed = InfluentSeries.constant(asm1, SS=60.0, SNH=30.0, XB_H=500.0, Q=5000.0)
+    plant.add_influent("feed", feed, to="ifas.in")
+    return plant
+
+
+def _ifas_film_state(plant):
+    """The film at half the bulk concentrations, so the bulk and the film
+    exchange across the carrier surface (and so ``fill_fraction`` and
+    ``specific_surface_area`` act)."""
+    y = plant.initial_state()
+    n = plant.units["ifas"].model.n_species
+    return y.at[n:].multiply(0.5)
+
+
+def _sized_adm1(adm1, volume=3400.0):
+    """An ADM1 digester whose liquid volume sets the model's ``V_liq``."""
+    unit = ADM1DigesterUnit(
+        name="dig",
+        model=adm1,
+        volume=volume,
+        conditions={"T": 308.15},
+        input_port_names=["feed"],
+        size_parameters=True,
+    )
+    plant = Plant("p", time_unit="d")
+    plant.add_unit(unit)
+    feed = adm1.default_concentrations() * 1.5
+    plant.add_influent(
+        "feed",
+        InfluentSeries(
+            t=jnp.asarray([0.0, 10.0]), Q=jnp.asarray([170.0, 170.0]),
+            C=jnp.stack([feed, feed]), model=adm1,
+        ),
+        to="dig.feed",
+    )
+    return plant
+
+
+def _sized_takacs(asm1, area=1500.0, height=4.0):
+    from aquakin.plant.takacs import _BSM1_TAKACS_DEFAULTS
+
+    unit = TakacsClarifier(
+        name="settler",
+        model=asm1,
+        area=area,
+        height=height,
+        underflow_Q=18000.0,
+        settling_params=dict(_BSM1_TAKACS_DEFAULTS),
+        size_parameters=True,
+    )
+    plant = Plant("p", time_unit="d")
+    plant.add_unit(unit)
+    feed = InfluentSeries.constant(asm1, XS=200.0, XI=1000.0, XB_H=2000.0, Q=36000.0)
+    plant.add_influent("feed", feed, to="settler.inlet")
+    return plant
+
+
+def _heat_balanced_tank(asm1, volume=1000.0):
+    """A sized ASM1 tank whose temperature is a heat-balance state, fed at
+    283.15 K from a tank held at 293.15 K: its ``V dT/dt`` reads the volume."""
+    plant = Plant("p", time_unit="d").set_temperature_model(HeatBalanceTemperature())
+    plant.add_unit(
+        CSTRUnit(
+            name="tank",
+            model=asm1,
+            volume=volume,
+            input_port_names=["inlet"],
+            conditions={"T": 293.15},
+            size_parameters=True,
+        )
+    )
+    feed = InfluentSeries.constant(asm1, SS=60.0, SNH=30.0, XB_H=500.0, Q=5000.0, T=283.15)
+    plant.add_influent("feed", feed, to="tank.inlet")
+    return plant
+
+
+SIZE_CASES = {
+    "cstr_size": Case(_sized_tank, ["tank.volume", "tank.T"], {"tank.volume": ("volume", 80.0)},
+                      inert=("tank.T",)),
+    "mbr_size": Case(
+        lambda m, **s: _mbr(m, size_parameters=True, **s),
+        ["mbr.fouling_rate", "mbr.fouling_relax", "mbr.waste_flow", "mbr.rejection",
+         "mbr.membrane_area", "mbr.volume", "mbr.T"],
+        {"mbr.volume": ("volume", 80.0)},
+        state=_mbr_state,
+        inert=("mbr.T",),
+    ),
+    "primary_size": Case(
+        lambda m, **s: _primary(m, size_parameters=True, **s),
+        ["primary.f_PS", "primary.f_corr", "primary.f_X", "primary.volume"],
+        {"primary.volume": ("volume", 1.5e6)},
+        state=_mbr_state,
+    ),
+    # The volume only sets the full and empty levels, which gate the flows by a
+    # step: no derivative, but at 26 m3 the held 25 m3 is above the full level
+    # (0.9 of it) while the release, 7, is below the inflow, so the tank bypasses.
+    "storage_size": Case(
+        lambda m, **s: _storage(m, output_flow=7.0, size_parameters=True, **s),
+        ["store.output_flow", "store.volume"],
+        {"store.volume": ("volume", 26.0)},
+        inert=("store.volume",),
+    ),
+    "uv_size": Case(
+        lambda m, volume=1.0: _plant(
+            m,
+            UVUnit("uv", m, volume=volume, intensity=3.5, d10=6.0, inlet_density=1.0e6,
+                   size_parameters=True),
+            "uv.in",
+        ),
+        ["uv.intensity", "uv.volume"],
+        {"uv.volume": ("volume", 1.5)},
+    ),
+    "chlorine_size": Case(
+        lambda m, volume=10.0: _plant(
+            m,
+            ChlorineContactUnit("cl", m, volume=volume, dose=2.0, ct_per_log=1.0,
+                                decay_rate=0.01, initial_residual=0.5, size_parameters=True),
+            "cl.in",
+        ),
+        ["cl.dose", "cl.volume"],
+        {"cl.volume": ("volume", 15.0)},
+    ),
+    "headspace_size": Case(
+        lambda core, **s: _digester(core, size_parameters=True, **s),
+        ["dig.kla", "dig.k_p", "dig.volume", "dig.gas_volume", "dig.T"],
+        {"dig.volume": ("volume", 2500.0), "dig.gas_volume": ("gas_volume", 150.0)},
+        model="plantwide_core",
+        state=_digester_state,
+    ),
+    "adm1_size": Case(
+        _sized_adm1, ["dig.volume", "dig.T"], {"dig.volume": ("volume", 3000.0)}, model="adm1"
+    ),
+    "takacs_size": Case(
+        _sized_takacs,
+        ["settler.underflow_Q", "settler.v0", "settler.vmax", "settler.rh", "settler.rp",
+         "settler.fns", "settler.area", "settler.height"],
+        {"settler.area": ("area", 1200.0), "settler.height": ("height", 3.5)},
+        model="asm1",
+        state=_takacs_state,
+    ),
+    "ifas_size": Case(
+        _sized_ifas,
+        ["ifas.kla", "ifas.alpha", "ifas.beta", "ifas.do_sat", "ifas.volume",
+         "ifas.fill_fraction", "ifas.specific_surface_area", "ifas.T"],
+        {
+            "ifas.volume": ("volume", 1200.0),
+            "ifas.fill_fraction": ("fill_fraction", 0.3),
+            "ifas.specific_surface_area": ("specific_surface_area", 400.0),
+        },
+        model="asm1",
+        state=_ifas_film_state,
+    ),
+    "heat_balance_size": Case(
+        _heat_balanced_tank,
+        ["tank.volume", "tank.T", "feed.T_offset"],
+        {"tank.volume": ("volume", 800.0)},
+        model="asm1",
+        # The tank runs at its heat-balance temperature, not its static T.
+        inert=("tank.T",),
+    ),
+}
+CASES.update(SIZE_CASES)
 
 
 @pytest.fixture
@@ -957,3 +1154,136 @@ def test_an_influent_temperature_offset_acts_as_the_reactor_temperature_it_sets(
     np.testing.assert_allclose(
         by_offset, by_reactor, rtol=1e-8, atol=1e-12 * np.max(np.abs(by_reactor))
     )
+
+
+def _sized_activated_sludge(asm1, volume=1000.0, area=300.0):
+    """An aerated ASM1 tank into a Takács settler, both sized, the underflow
+    wasted: the reactor volume and the blanket both count in the SRT."""
+    from aquakin.plant.takacs import _BSM1_TAKACS_DEFAULTS
+
+    plant = Plant("p", time_unit="d")
+    plant.add_unit(
+        CSTRUnit(
+            name="tank",
+            model=asm1,
+            volume=volume,
+            input_port_names=["inlet"],
+            conditions={"T": 293.15},
+            aeration=Aeration(kla=240.0),
+            size_parameters=True,
+        )
+    )
+    plant.add_unit(
+        TakacsClarifier(
+            name="settler",
+            model=asm1,
+            area=area,
+            height=4.0,
+            underflow_Q=500.0,
+            settling_params=dict(_BSM1_TAKACS_DEFAULTS),
+            size_parameters=True,
+        )
+    )
+    plant.connect("tank.out", "settler.inlet")
+    feed = InfluentSeries.constant(asm1, SS=60.0, SNH=30.0, XS=200.0, XB_H=50.0, Q=5000.0)
+    plant.add_influent("feed", feed, to="tank.inlet")
+    return plant
+
+
+def _two_point_solution(plant):
+    """The tank at mixed-liquor solids with a thickening blanket at t = 0, and
+    the same state 20% higher at t = 1, so accumulation is not zero."""
+    from aquakin.plant.results import PlantSolution
+
+    m = plant.units["tank"].model
+    tank = m.concentrations({"SS": 5.0, "SNH": 3.0, "XS": 100.0, "XB_H": 2000.0, "SO": 2.0})
+    blanket = jnp.linspace(3000.0, 10.0, plant.units["settler"].state_size)
+    y0 = plant.initial_state(overrides={"tank": tank, "settler": blanket})
+    return PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, 1.2 * y0]), plant=plant)
+
+
+def test_the_mass_balance_and_the_sludge_age_read_sized_units_parameters(asm1):
+    """The mass balance (each unit's inventory, the reaction integral) and the
+    sludge age (the reactor volume, the settler blanket) of a plant whose tank
+    volume and settler area are parameters, read at other values, are those of
+    the plant rebuilt at those sizes over the same trajectory."""
+    from aquakin.plant.design import sludge_metrics
+    from aquakin.plant.sized import unit_volume
+
+    plant = _sized_activated_sludge(asm1)
+    rebuilt = _sized_activated_sludge(asm1, volume=800.0, area=250.0)
+    params = plant.parameter_values({"tank.volume": 800.0, "settler.area": 250.0})
+    sol, sol_rebuilt = _two_point_solution(plant), _two_point_solution(rebuilt)
+
+    assert float(unit_volume(plant, "tank", params)) == 800.0
+    assert float(unit_volume(plant, "settler", params)) == 250.0 * 4.0
+    assert float(unit_volume(plant, "settler")) == 300.0 * 4.0
+
+    got, want = plant.mass_balance(sol, params=params), rebuilt.mass_balance(sol_rebuilt)
+    default = plant.mass_balance(sol)
+    for q in ("COD", "N"):
+        assert got[q].accumulation == pytest.approx(want[q].accumulation, rel=1e-12, abs=0)
+        assert got[q].gas == pytest.approx(want[q].gas, rel=1e-12, abs=0)
+        assert got[q].accumulation != pytest.approx(default[q].accumulation, rel=1e-3)
+
+    ports = {
+        "reactor_units": ["tank"],
+        "effluent_port": "settler.overflow",
+        "waste_port": "settler.underflow",
+    }
+    got = sludge_metrics(plant, sol, params, **ports)
+    want = sludge_metrics(rebuilt, sol_rebuilt, **ports)
+    assert got.reactor_volume == want.reactor_volume == 800.0
+    assert got.solids_inventory == pytest.approx(want.solids_inventory, rel=1e-12, abs=0)
+    assert pytest.approx(want.SRT, rel=1e-12, abs=0) == got.SRT
+    assert pytest.approx(sludge_metrics(plant, sol, **ports).SRT, rel=1e-3) != got.SRT
+
+
+def test_unit_volume_refuses_a_unit_without_a_fixed_volume(simple_model):
+    from aquakin.plant.sized import unit_volume
+
+    plant = _ratio(simple_model)
+    with pytest.raises(TypeError, match="split"):
+        unit_volume(plant, "split")
+
+
+@pytest.mark.parametrize("case_id", [k for k, c in SIZE_CASES.items() if "volume" in str(c.changes)])
+def test_the_volume_readers_return_the_volume_parameter(case_id, build):
+    """``unit_volume`` (the plant-level reader) and, for a unit that declares
+    one, ``liquid_volume`` read the volume parameter, not the built volume."""
+    from aquakin.plant.sized import unit_volume
+    from aquakin.plant.units import LiquidVolumeUnit
+
+    case = CASES[case_id]
+    name, (_, value) = next((n, c) for n, c in case.changes.items() if n.endswith(".volume"))
+    unit_name = name.split(".")[0]
+    plant = build(case)
+    params = plant.parameter_values({name: value})
+    assert float(unit_volume(plant, unit_name, params)) == value
+    unit = plant.units[unit_name]
+    if isinstance(unit, LiquidVolumeUnit) and not isinstance(unit, StorageTank):
+        y = plant.states_by_unit(_state(case, plant))[unit_name]
+        assert float(unit.liquid_volume(y, plant._params_for_unit(unit_name, params))) == value
+
+
+def test_a_stateful_unit_without_a_volume_holds_nothing_in_the_balance(simple_model):
+    """A unit whose state is a concentration vector but which declares no
+    volume (no ``FixedVolumeUnit``) contributes no inventory, rather than one
+    at a volume it does not have; the tank beside it holds its volume times its
+    content."""
+    from aquakin.plant import MixerUnit
+    from aquakin.plant.balance import _unit_inventory
+
+    class HoldsConcentrations(MixerUnit):
+        @property
+        def state_size(self):
+            return self.model.n_species
+
+    held = HoldsConcentrations("held", input_port_names=["a"], model=simple_model)
+    plant = _plant(simple_model, _tank(simple_model), "tank.inlet", held)
+    params = plant._coerce_params(plant.default_parameters())
+    content = {simple_model.name: {"COD": np.ones(simple_model.n_species)}}
+    state = jnp.ones(simple_model.n_species)
+    assert _unit_inventory(plant, "held", state, content, params) == {}
+    tank = _unit_inventory(plant, "tank", state, content, params)
+    assert tank["COD"] == 100.0 * simple_model.n_species

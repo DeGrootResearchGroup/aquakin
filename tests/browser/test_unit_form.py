@@ -161,12 +161,12 @@ def test_phases_are_reordered_added_and_removed_in_the_table_and_reach_python_on
 def test_choosing_a_settling_kind_draws_its_arguments(page, tmp_path):
     _open_with_an_sbr(page, tmp_path)
     page.locator('.vue-flow__node[data-id="sbr"]').click()
-    expect(page.get_by_label("settling v_settle")).to_have_value("400")
-    _choose(page, page.get_by_label("settling *"), "layered")
+    expect(page.get_by_label("Settling: v_settle")).to_have_value("400")
+    _choose(page, page.get_by_label("settling *"), "Layered")
     # Python redraws the form with the layered model's arguments, keeping those
     # both kinds take.
-    expect(page.get_by_label("settling n_layers")).to_be_visible()
-    expect(page.get_by_label("settling v_settle")).to_have_value("400")
+    expect(page.get_by_label("Settling: Number of layers")).to_be_visible()
+    expect(page.get_by_label("Settling: v_settle")).to_have_value("400")
 
 
 def test_choosing_a_storage_feed_draws_the_holding_volume_and_its_overflow_port(
@@ -178,10 +178,10 @@ def test_choosing_a_storage_feed_draws_the_holding_volume_and_its_overflow_port(
     _open_with_an_sbr(page, tmp_path)
     node = page.locator('.vue-flow__node[data-id="sbr"]')
     node.click()
-    expect(page.get_by_label("feed_flow")).to_have_value("5000")
-    expect(page.get_by_label("storage_volume")).to_have_count(0)
-    _choose(page, page.get_by_label("feed *"), "storage")
-    volume = page.get_by_label("storage_volume")
+    expect(page.get_by_label("Feed flow")).to_have_value("5000")
+    expect(page.get_by_label("Storage volume")).to_have_count(0)
+    _choose(page, page.get_by_label("feed *"), "Storage")
+    volume = page.get_by_label("Storage volume")
     expect(volume).to_be_visible()
     volume.fill("800")
     page.get_by_role("button", name="Apply changes").click()
@@ -215,6 +215,17 @@ def test_nothing_entered_while_a_choice_redraws_the_form_is_lost(page, relay, tm
     expect(species).to_have_count(taken + 1)
 
 
+def test_port_names_wait_folded_under_more_settings(page):
+    """A tank's port names are advanced settings: hidden until "More settings"
+    is opened, while its volume shows at once."""
+    page.locator('.vue-flow__node[data-id="tank3"]').click()
+    expect(page.get_by_label("Volume *")).to_be_visible()
+    output = page.get_by_label("Output port", exact=True)
+    expect(output).to_be_hidden()
+    page.get_by_text("More settings", exact=True).click()
+    expect(output).to_have_value("out")
+
+
 def test_every_panel_tab_fits_the_panel(page):
     """The five tabs show at once, with nothing behind a scroll arrow."""
     tabs = page.get_by_role("tab")
@@ -227,7 +238,7 @@ def test_every_panel_tab_fits_the_panel(page):
 
 def test_a_stream_named_in_the_form_reaches_the_spec(page):
     page.locator('.vue-flow__node[data-id="clarifier"]').click()
-    underflow = page.get_by_role("combobox", name="underflow stream name")
+    underflow = page.get_by_role("combobox", name="Name of the underflow stream")
     expect(underflow).to_have_value("")
     underflow.fill("sludge")
     page.get_by_role("button", name="Apply changes").click()

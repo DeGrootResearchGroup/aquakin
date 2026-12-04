@@ -11,6 +11,7 @@ methanogenesis concentrated toward the wall with acetate drawn down with depth -
 the structure a lumped area-to-volume reactor cannot represent.
 """
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -18,6 +19,7 @@ import yaml
 
 import aquakin
 from tests.conftest import FIXTURES
+from tests.finite_difference import central_fd
 
 A_V_LUMPED = 56.7
 L_F = 8e-4   # biofilm thickness (m); A_V (areal->volumetric) per layer = 1/L_F
@@ -78,6 +80,62 @@ def test_split_reactions_sum_to_lumped(lumped, variant):
             + rv[variant.reaction_names.index(base + "_biofilm")]
         )
         assert split == pytest.approx(orig, rel=1e-6)
+
+
+def test_split_reactions_sum_to_lumped_in_every_parameter(lumped, variant):
+    """The split is consistent in its parameter sensitivities too: ``jacfwd`` of
+    the ``_bulk`` + ``_biofilm`` rates in every shared parameter equals the
+    lumped rate's, so a calibration sees the same gradient from either model.
+    Both are forward-mode derivatives of closed-form rates, equal to round-off."""
+    assert set(lumped.parameters) == set(variant.parameters)
+    names = list(lumped.parameters)
+    C0 = jnp.asarray(lumped.default_concentrations()).at[
+        lumped.species_index["S_NO"]
+    ].set(15.0)
+    cond = aquakin.SpatialConditions.uniform(1, A_V=A_V_LUMPED, X_BF=10.0, pH=7.5).fields
+
+    def rates_in(model):
+        idx = jnp.asarray([model.param_index[n] for n in names])
+        return lambda theta: model.rates(
+            C0, model.default_parameters().at[idx].set(theta), cond, 0
+        )
+
+    theta = lumped.default_parameters()[jnp.asarray([lumped.param_index[n] for n in names])]
+    J_lumped = np.asarray(jax.jacfwd(rates_in(lumped))(theta))
+    J_split = np.asarray(jax.jacfwd(rates_in(variant))(theta))
+    for base in ("fermentation", "hydrolysis_fast", "hydrolysis_slow"):
+        orig = J_lumped[lumped.reaction_names.index(base)]
+        split = (
+            J_split[variant.reaction_names.index(base + "_bulk")]
+            + J_split[variant.reaction_names.index(base + "_biofilm")]
+        )
+        assert np.count_nonzero(orig) >= 3  # the rate depends on its parameters
+        np.testing.assert_allclose(split, orig, rtol=1e-12, atol=0.0)
+
+
+@pytest.mark.slow  # heavy: about 40 s, the stiff biofilm solve and its adjoint
+def test_grad_through_layered_variant_matches_finite_difference(variant, biofilm_rxns):
+    """``jax.grad`` of the bulk acetate after one hour in the fermentation rate
+    ``q_ferm``, through the depth-resolved solve, matches a central finite
+    difference (relative step 1e-4). The solve runs at the default
+    ``rtol = 1e-6``; they agree to about 1e-5."""
+    C0 = jnp.asarray(variant.default_concentrations()).at[
+        variant.species_index["S_NO"]
+    ].set(15.0)
+    bio = aquakin.BiofilmReactor(
+        variant, aquakin.SpatialConditions.uniform(1, A_V=1.0 / L_F, X_BF=10.0, pH=7.5),
+        n_layers=3, thickness=L_F, area_per_volume=A_V_LUMPED,
+        diffusivity=1e-4, boundary_layer=1e-4, biofilm_reactions=biofilm_rxns,
+        fixed_mask=jnp.array([s.startswith("X") for s in variant.species]),
+    )
+
+    def bulk_vfa(p):
+        return bio.solve(C0, params=p, t_span=(0.0, 1.0 / 24.0)).C_named("S_VFA")[-1]
+
+    p0 = variant.default_parameters()
+    i = variant.param_index["q_ferm"]
+    g = float(jax.grad(bulk_vfa)(p0)[i])
+    assert g == pytest.approx(central_fd(bulk_vfa, p0, i), rel=1e-4, abs=0.0)
 
 
 @pytest.mark.slow  # heavy: stiff biofilm solve

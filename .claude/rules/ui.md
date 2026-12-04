@@ -39,7 +39,7 @@ tested, not asserted away.
 | `forms.py` | **pure**; lists no setting, type or choice: every row follows from the catalogue. **Numbers are shown exactly** (`_float_text`): Apply reads every field back, so a rounded display changes values nobody edited. The aeration value is read only in the mode the form was drawn with; a unit's conditions are kept when its model could not be described; read-only settings and unshown aeration fields survive read-back. An unreadable field raises `FieldError` with its row key. Each row's `suffix` is the unit its help names, flows and times on the plant's clock (an influent's own clock, `units.t` then `time_unit`, and a value with a `units` entry in that unit: the spec reads it there). A choice that redraws the form carries `reshape` (the page reads the flag, never a key). A `choice` setting is a select, with `reshape` when another setting's `when` names it; a setting whose `when` does not hold (an SBR's holding volume without a storage feed) is not drawn and reads back unset, so switching mode does not leave it behind. A reagent is three rows (`reagent.model`, `.label`, `.composition`, its species from the reagent's own model); all empty reads back as unset. A `records` setting (an SBR's phases) is one `records` row whose fields come from the catalogue's `fields` (a box for a true / false field, a default / true / false choice for an optional one); every box and choice is read back, an empty text field is left out, an entry left blank is skipped, and an error names the entry and field. A `tagged` setting (the settling model) is a `<name>.kind` choice that redraws the form and a row per argument of that kind; switching kind keeps the arguments both take. A `number_map` (constants, settling parameters) is one `named` row of `{name, value}` entries; a `kla_signal` aeration's value is a signal's name, required except just after switching to that mode. A `scheduled_species_values` setting (an influent's composition) is one `species_table` row with an entry for every species of the unit's model, in its order, plus any stored species the model lacks (kept, not dropped unseen); empty entries read back left out, each value through `_scheduled`; with no model description it is a text field of `name: value` entries. Each output port has a `stream.<port>` name row (a `combo` suggesting the catalogue's `stream_roles`, never a list of its own); `stream_names` refuses a name another stream has, since `streams:` maps one name to one endpoint, and `Flowsheet.name_streams` applies them |
 | `icons.py` | the only per-kind presentation table; an unlisted kind gets the tank icon |
 | `study_form.py` | **pure**; lists no setting of its own (all from the worker's `study_form`) |
-| `results.py` | **pure**; its drawing (`xy_chart`, `_ticks`) is copied in `aquakin/core/charts/svg.py` until the worker draws the editor's charts: change both or neither; one channel per chart, never two y-axes; colours are the dataviz palette (dark-mode blue set in `PAGE_CSS`); `analysis_view` raises on a kind `ANALYSIS_VIEWS` lacks |
+| `results.py` | **pure**; tables only: **the editor draws no chart**. Every chart is SVG the worker's `study_charts` drew (`aquakin/core/charts/`), shown as it is; a chart change goes there, never here. One channel per chart, never two y-axes; the SVG's classes are styled by `PAGE_CSS` (`SERIES_COLOURS`, the dataviz palette in both themes, and the hover); `analysis_view` raises on a kind `ANALYSIS_VIEWS` lacks |
 | `settings.py` | the user's preferences file (`AQUAKIN_UI_CONFIG` overrides); `tests/ui/conftest.py` points it at a temporary file, so a test never touches the user's |
 | `process.py`, `jobs.py` | starting / discarding child processes (below); `StudyRun`, one `aquakin study run --json` process per run |
 | `app.py` | `Editor`: state, drawing, undo, canvas events, the unit form, and the binding of every function below; do not grow it |
@@ -140,8 +140,7 @@ that imports both. Keep it that way rather than copying knowledge across:
   form `inert`) until Python's rows, which replace any entry, arrive**: so
   `apply_form` / `reshape_form` send rows back on every path (`_resend_rows`).
   `fill` ignores `inert`: `tests/ui/test_browser_typing.py` refuses it while held.
-- **Removing a wired port asks first** (`Flowsheet.dropped_by`; nothing changes
-  until `confirm_apply`).
+- **Removing a wired port asks first** (`Flowsheet.dropped_by`, then `confirm_apply`).
 - **aquakin's checks run in the background** (`schedule_checks`, after
   `CHECK_DELAY` of quiet), each unit and the plant cached by its spec, so the
   canvas never waits; "None" is claimed only after a check finished. Read the
@@ -155,10 +154,9 @@ that imports both. Keep it that way rather than copying knowledge across:
   saved it, and any other existing file. A change on disk (`reload_if_changed`,
   polled by `watch_disk`) reloads unless unsaved; then it asks once, no "Save first".
 - **The flowsheet's file** (`_spec_file`) is the one last opened or saved here;
-  the toolbar path is only where Open reads and Save writes next. A new
-  flowsheet has none, and Save, Simulate and New study ask for one rather than
-  writing into the server's working folder. `_project` follows the file, never a
-  half-typed path.
+  the toolbar path is only where Open reads and Save writes next. A new one has
+  none: Save, Simulate and New study ask for one rather than writing into the
+  server's working folder. `_project` follows the file, never a half-typed path.
 - **Unsaved work is never dropped silently** (`_unsaved`, against the `_saved`
   snapshot; a move counts): Open asks (`_unless_unsaved`; "Save first" saves to
   the file, not the newly typed path); Run and Simulate save before a live study
@@ -202,15 +200,17 @@ that imports both. Keep it that way rather than copying knowledge across:
   background check or Save reports it. A mapping field is split into entries by
   `forms._entries` at commas outside brackets only (`clip(t, 0, 1)` is one value).
 - **NaN is never a value** (`forms._finite`); `inf` / `-inf` mean "no limit".
-- **A stored aeration species the model lacks** is replaced by the model's
-  oxygen (`forms._oxygen`), and `reshape_form` applies such suggestions at once.
+- **A stored aeration species the model lacks** becomes its oxygen (`forms._oxygen`),
+  in `reshape_form` and `use_model` (`Flowsheet.wired_without_translator` only).
+- **Labels and choice titles are the catalogue's** (`label`, `choice_labels`);
+  a non-required `advanced` setting goes under "More settings".
 - **The model panel's draft** (`model_draft`, `client_only`, pushed with a new
   `revision`) is sent whole when a field loses focus, checked in `_run_checks`
   (`run_model_checks`, cached) and answered in state of its own (`model_errors`
   ...), so a check never redraws typing. Apply checks the whole model, then
   `save_model_edits` writes it and the flowsheet; never write model YAML here,
   nor decide which units switch or what a rewrite loses (its dry run says).
-- Icons are sent once; the spec text only while the Spec tab is open.
+- Icons once; the spec text only while the Spec tab is open.
 
 ## The widget build
 
@@ -226,9 +226,9 @@ editor needs at run time goes in its `REQUIRED`.
 ## Testing
 
 - An `Editor` test passes `worker=InProcessWorker()` (`tests/ui/inprocess.py`)
-  unless the subprocess is its subject (those share `real_worker`). A run whose
-  ending is not under test uses `in_process_runs` (`hold()` keeps it running);
-  keep one real run per ending end to end.
+  unless the subprocess is its subject (those share `real_worker`); a run whose
+  ending is not under test, `start_run=in_process_runs.start` (`hold()` keeps it
+  running), never a patched `StudyRun`. Keep one real run per ending end to end.
 - A test that needs the page's loop runs inside `asyncio.run`; a `state.change`
   handler fires only after `state.ready()`.
 - An `Editor` test cannot see what trame drops (the first sync rule): pin that

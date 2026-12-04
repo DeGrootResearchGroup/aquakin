@@ -43,7 +43,8 @@ from aquakin.plant._constants import (
     check_positive,
     species_mask,
 )
-from aquakin.plant.flow_setpoint import FRACTION_RANGE, FlowParameterized
+from aquakin.plant.flow_setpoint import FRACTION_RANGE
+from aquakin.plant.sized import SizedUnit
 from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars, total_flow
 from aquakin.utils.units import conversion_factor
 
@@ -52,7 +53,7 @@ if TYPE_CHECKING:  # pragma: no cover
 
 
 @dataclass
-class PrimaryClarifier(FlowParameterized):
+class PrimaryClarifier(SizedUnit):
     """Otterpohl–Freund dynamic primary clarifier.
 
     Parameters
@@ -64,6 +65,10 @@ class PrimaryClarifier(FlowParameterized):
     input_port_names : list[str]
         Incoming-stream ports; multiple inflows are Q-weighted-mixed (the raw
         influent plus any recycled reject water).
+    effluent_port, sludge_port : str
+
+    Other Parameters
+    ----------------
     f_corr : float
         Efficiency correction factor ``rho`` (BSM2: 0.65). The plant parameter
         ``"<unit>.f_corr"``.
@@ -85,7 +90,9 @@ class PrimaryClarifier(FlowParameterized):
         steady state.
     settling_species : tuple[str, ...]
         Particulates removed to the sludge. Defaults to the ASM1 settling set.
-    effluent_port, sludge_port : str
+    size_parameters : bool
+        Make ``volume`` the plant parameter ``"<unit>.volume"``, for a design
+        study that sizes the clarifier (default ``False``: a fixed size).
     """
 
     name: str
@@ -100,6 +107,7 @@ class PrimaryClarifier(FlowParameterized):
     settling_species: tuple[str, ...] = ASM1_SETTLING_SPECIES
     effluent_port: str = "effluent"
     sludge_port: str = "underflow"
+    size_parameters: bool = False
 
     parameter_settings = ("f_PS", "f_corr", "f_X")
     setting_ranges: ClassVar = {"f_PS": FRACTION_RANGE}
@@ -133,14 +141,14 @@ class PrimaryClarifier(FlowParameterized):
         (with a flow filter) the filtered inflow ``Q_filtered``."""
         return (*self.model.species, *(("Q_filtered",) if self._filtered else ()))
 
-    def liquid_volume(self, state: jnp.ndarray):
-        """The liquid volume held: the fixed tank volume.
+    def liquid_volume(self, state: jnp.ndarray, params=None):
+        """The liquid volume held: the tank volume (:meth:`volume_at`).
 
         Declares the concentration vector as the head of the state (the trailing
         filtered-flow entry, when present, is not a concentration), so the mass
         balance and the per-species readers index it as ``state[:n_species]``.
         """
-        return self.volume
+        return self.volume_at(params)
 
     @property
     def input_ports(self) -> list[str]:
@@ -178,7 +186,7 @@ class PrimaryClarifier(FlowParameterized):
         # but finite value as the feed vanishes (a zero-flow clarifier does not
         # retain forever), and 1e-6 min keeps the log argument in domain. Their
         # magnitudes are modelling choices, so they stay local.
-        hrt = self.volume / (Q + 1e-3)
+        hrt = self._size("volume", params) / (Q + 1e-3)
         hrt_min = hrt * getattr(self, "_minutes_per_time", MINUTES_PER_DAY)
         n_cod = f_corr * (2.88 * f_X - 0.118) * (1.45 + 6.15 * jnp.log(jnp.maximum(hrt_min, 1e-6)))
         n_x = jnp.clip(n_cod / f_X, 0.0, 100.0) / 100.0
@@ -245,7 +253,7 @@ class PrimaryClarifier(FlowParameterized):
         # Well-mixed holding tank: convection only (no reaction).
         n = self.model.n_species
         Q_total, C_in = mixed_feed(inputs, self.input_port_names)
-        dC = (Q_total / self.volume) * (C_in - state[:n])
+        dC = (Q_total / self._size("volume", params)) * (C_in - state[:n])
         if not self._filtered:
             return dC
         dQ_f = (Q_total - state[n]) / self.t_m

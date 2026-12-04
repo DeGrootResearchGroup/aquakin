@@ -30,14 +30,27 @@ def project(tmp_path):
 
 
 @pytest.fixture
-def editor(project):
-    server = get_server(name=f"aquakin-ui-runs-{next(_names)}", client_type="vue3")
-    worker = InProcessWorker()
-    ed = Editor(server, worker=worker, path=project / "flowsheet.yaml")
-    yield ed, worker
-    ed.stop_runs()
-    for run in list(ed._runs.values()):
-        run.wait(60)
+def make_editor(project):
+    """``make_editor(**options) -> (editor, worker)``: an editor on ``project``
+    with an in-process worker; its runs are stopped and waited for at the end."""
+    made = []
+
+    def make(**options):
+        server = get_server(name=f"aquakin-ui-runs-{next(_names)}", client_type="vue3")
+        worker = InProcessWorker()
+        made.append(Editor(server, worker=worker, path=project / "flowsheet.yaml", **options))
+        return made[-1], worker
+
+    yield make
+    for ed in made:
+        ed.stop_runs()
+        for run in list(ed._runs.values()):
+            run.wait(60)
+
+
+@pytest.fixture
+def editor(make_editor):
+    return make_editor()
 
 
 def test_actions_on_a_study_that_is_not_listed_send_nothing(editor):
@@ -131,8 +144,8 @@ def test_a_failed_run_is_reported_and_its_events_applied_on_the_pages_loop(edito
     assert "broken" not in ed.state.study_progress
 
 
-def test_closing_the_editor_cancels_every_run(editor, in_process_runs):
-    ed, _ = editor
+def test_closing_the_editor_cancels_every_run(make_editor, in_process_runs):
+    ed, _ = make_editor(start_run=in_process_runs.start)
     in_process_runs.hold()  # still running when the editor closes
     ed.run_study("short")
     run = ed._runs["short"]

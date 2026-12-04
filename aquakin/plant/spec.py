@@ -79,7 +79,7 @@ import re
 import tempfile
 import warnings
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -87,6 +87,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from aquakin.core.time_expr import is_time_expression
 from aquakin.plant.errors import NAME_PATTERN, error_reply
 from aquakin.utils.yaml_text import dump_yaml
+
+if TYPE_CHECKING:
+    from aquakin.core.model import CompiledModel
+    from aquakin.plant.influent import InfluentSeries
 
 __all__ = [
     "SPEC_FORMAT",
@@ -432,6 +436,13 @@ def _located(source: str, base_dir: Path | None, where: str) -> Path:
 # ---------------------------------------------------------------------------
 
 
+def _loaded_fingerprint(loaded: CompiledModel | InfluentSeries) -> str:
+    """The fingerprint the loader recorded on a model or influent table it read."""
+    source = loaded._aquakin_source
+    assert source is not None, "the spec reads every model and table through a loader"
+    return source.fingerprint
+
+
 def _load_models(doc: _Document, base_dir: Path | None) -> tuple[dict, dict]:
     """The spec's models by name, and the absolute path of each one read from a file."""
     from aquakin.schema.loader import load_model, load_model_from_file
@@ -449,7 +460,7 @@ def _load_models(doc: _Document, base_dir: Path | None) -> tuple[dict, dict]:
         except SpecError:
             raise
         except Exception as exc:
-            raise SpecError(f"{where}: {type(exc).__name__}: {exc}") from None
+            raise SpecError(f"{where}: {error_reply(exc)['error']}") from None
         if ref.source != "shipped" and ref.copy_of is None and name in _shipped_names():
             raise SpecError(
                 f"{where}: '{name}' is the name of a shipped model; give the model in "
@@ -459,7 +470,7 @@ def _load_models(doc: _Document, base_dir: Path | None) -> tuple[dict, dict]:
             raise SpecError(
                 f"{where}: the model in {ref.source!r} is named '{model.name}', not '{name}'"
             )
-        digest = model._aquakin_source[2]
+        digest = _loaded_fingerprint(model)
         if ref.sha256 is not None and ref.sha256 != digest:
             warnings.warn(
                 f"model '{name}' ({ref.source}) has changed since this spec was written "
@@ -517,7 +528,7 @@ def _build_translator(spec: dict, src_model, dst_model, where: str):
     try:
         return cls(source_model=src_model, target_model=dst_model, **full)
     except Exception as exc:
-        raise SpecError(f"{where}: translator: {type(exc).__name__}: {exc}") from None
+        raise SpecError(f"{where}: translator: {error_reply(exc)['error']}") from None
 
 
 def _build_seed(seed: _Seed, model):
@@ -594,7 +605,7 @@ def plant_from_spec(cls, spec, *, base_dir=None):
                 clock=doc.options.time_unit,
             )
         except Exception as exc:
-            raise SpecError(f"{where}: {type(exc).__name__}: {exc}") from None
+            raise SpecError(f"{where}: {error_reply(exc)['error']}") from None
         if entry.kind == "influent":
             influents[uid] = built
         else:
@@ -632,7 +643,7 @@ def plant_from_spec(cls, spec, *, base_dir=None):
         except SpecError:
             raise
         except Exception as exc:
-            raise SpecError(f"{where} ({src} -> {dst}): {type(exc).__name__}: {exc}") from None
+            raise SpecError(f"{where} ({src} -> {dst}): {error_reply(exc)['error']}") from None
     for name, n in fed.items():
         if n != 1:
             raise SpecError(f"influent '{name}' must feed exactly one unit input; it feeds {n}")
@@ -641,7 +652,7 @@ def plant_from_spec(cls, spec, *, base_dir=None):
         try:
             plant.register_stream(name, endpoint)
         except Exception as exc:
-            raise SpecError(f"streams.{name}: {type(exc).__name__}: {exc}") from None
+            raise SpecError(f"streams.{name}: {error_reply(exc)['error']}") from None
     plant.influent_endpoint = doc.influent_endpoint
     plant.effluent_endpoint = doc.effluent_endpoint
     # Rebuilt plants of one spec compile the same programs, so they share them
@@ -672,15 +683,16 @@ class _ModelRefs:
         name = model.name
         if name in self.used:
             return name
-        source = tuple(getattr(model, "_aquakin_source", ()) or ())
-        if source[:1] == ("file",) or name in self._files:
+        source = model._aquakin_source
+        from_file = source is not None and source.kind == "file"
+        if from_file or name in self._files:
             if name in _shipped_names():
                 raise SpecError(
                     f"model '{name}' is read from a file but has the name of a shipped model; "
                     f"give it a name of its own so a spec cannot mistake one for the other"
                 )
-            path = Path(source[1]) if source[:1] == ("file",) else self._files[name]
-            loaded = source[2] if source[:1] == ("file",) else None
+            path = Path(source.location) if source is not None and from_file else self._files[name]
+            loaded = source.fingerprint if source is not None and from_file else None
             current = _model_fingerprint(path)
             if loaded is not None and current != loaded:
                 raise SpecError(
@@ -688,8 +700,8 @@ class _ModelRefs:
                     f"load it again so the spec describes the plant in memory"
                 )
             self.used[name] = {"source": str(path), "sha256": current}
-        elif source[:2] == ("shipped", name):
-            self.used[name] = {"source": "shipped", "sha256": source[2]}
+        elif source is not None and source[:2] == ("shipped", name):
+            self.used[name] = {"source": "shipped", "sha256": source.fingerprint}
         else:
             raise SpecError(
                 f"model '{name}' is neither a shipped model as aquakin.load_model('{name}') "
@@ -752,14 +764,14 @@ def _influent_entry(name, added, clock, refs) -> tuple[dict, dict]:
             "time_unit": None,
             "units": None,
         }, {}
-    source = tuple(getattr(added, "_aquakin_source", ()) or ())
-    if source[:1] == ("file",):
-        path = Path(source[1])
-        if _file_digest(path) != source[2]:
+    source = added._aquakin_source
+    if source is not None and source.kind == "file":
+        path = Path(source.location)
+        if _file_digest(path) != source.fingerprint:
             raise SpecError(
                 f"influent table {path} has changed since influent '{name}' was read from it"
             )
-        files = {str(path): source[2]}
+        files = {str(path): source.fingerprint}
     else:
         files = {}  # written by write_spec from the series in memory
         out["_series_object"] = series
@@ -767,7 +779,7 @@ def _influent_entry(name, added, clock, refs) -> tuple[dict, dict]:
         "Q": None,
         "T": None,
         "composition": {},
-        "series": str(source[1]) if files else None,
+        "series": str(source.location) if source is not None and files else None,
         # The file as it stands is on its own clock; a series in memory is
         # written on the plant's.
         "time_unit": own_clock if files else None,
@@ -1400,8 +1412,8 @@ def _built_fingerprint(doc: _Document, models: dict, influents: dict) -> str:
     """
     inputs = _inputs_of(
         doc,
-        lambda name, ref: models[name]._aquakin_source[2],
-        lambda uid, source: influents[uid]._aquakin_source[2],
+        lambda name, ref: _loaded_fingerprint(models[name]),
+        lambda uid, source: _loaded_fingerprint(influents[uid]),
     )
     return _combined(inputs)
 

@@ -1,4 +1,5 @@
-"""The unit form's Apply button and choices that redraw it, and sending its rows again.
+"""The unit form: drawing it for the selected unit, its Apply button, the
+choices that redraw it, confirming or cancelling an Apply, and sending its rows again.
 
 Apply, and a choice that changes which rows the form has (an aeration mode, a
 model), are applied by Python, which sends the form's rows back. Until they
@@ -14,6 +15,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from aquakin_ui import forms
+from aquakin_ui.icons import SVG, icon_name
 
 if TYPE_CHECKING:
     from aquakin_ui.app import Editor
@@ -112,3 +114,59 @@ def mark_applied(self: Editor) -> None:
     with self.state:
         self.state.sel_dirty = True
     self.state.sel_dirty = False
+
+
+def use_model(self: Editor, old: str, new: str, pending: list[dict] | None = None) -> None:
+    """Move the units on model ``old`` that are wired to the selected unit
+    without a translator to ``new``, its model, as one edit (one Undo): those
+    units must share a model, and the form edits one unit at a time.
+
+    The form's unapplied edits (``pending``) are applied first; nothing changes
+    when they cannot be.
+    """
+    if not self._apply_pending(pending):
+        return
+    group = self.doc.wired_without_translator(self.state.selected)
+    moved = [
+        u for u, unit in self.doc.units.items() if u in group and unit.settings.get("model") == old
+    ]
+    if not moved:
+        return
+    self._remember()
+    info = self.model_info(new)
+    for uid in moved:
+        u = self.doc.units[uid]
+        self.doc.apply(uid, forms.with_model(u.settings, new, info), u.label)
+    self.publish()
+    count = f"{len(moved)} unit" + ("" if len(moved) == 1 else "s")
+    self.say(f"{count} moved from {old} to {new}: Undo brings them back", error=False)
+
+
+def refresh_selection(self: Editor) -> None:
+    uid = self.state.selected
+    if uid not in self.doc.units:
+        self.draw_form([])
+        return
+    u = self.doc.units[uid]
+    k = self.catalog.kind(u.kind)
+    self.state.sel_kind = k["label"]
+    self.state.sel_summary = k["summary"]
+    self.state.sel_icon = SVG[icon_name(u.kind, u.settings)]
+    self.state.sel_check, self.state.sel_error = self.unit_status(uid)
+    self.draw_form(forms.rows_for(self.doc, uid, self.model_info))
+    self.state.focus_help = ""
+
+
+def confirm_apply(self: Editor) -> None:
+    """Apply the form the user confirmed, removing the listed connections."""
+    rows, self._pending_rows = self._pending_rows, None
+    if rows is not None:
+        self.apply_properties(rows, confirmed=True)
+
+
+def cancel_apply(self: Editor) -> None:
+    """Keep the unit as it was; the form shows its settings again."""
+    self._pending_rows = None
+    self.state.confirm_open = False
+    self.refresh_selection()
+    self.reset_form()

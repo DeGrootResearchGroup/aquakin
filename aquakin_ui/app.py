@@ -34,7 +34,7 @@ from aquakin_ui import (
 from aquakin_ui.catalog import Catalog
 from aquakin_ui.document import Flowsheet, edge_id
 from aquakin_ui.icons import CATEGORY_LABELS, COLOURS, ICONS, SVG, icon_name
-from aquakin_ui.jobs import StudyRun
+from aquakin_ui.jobs import Run, RunStarter, StudyRun
 from aquakin_ui.settings import Settings
 from aquakin_ui.worker import AquakinWorker
 
@@ -52,13 +52,24 @@ class Editor:
         The line to aquakin (default: a new ``aquakin serve`` process).
     path : str or pathlib.Path, optional
         A spec file to open; the editor starts empty otherwise.
+    start_run : RunStarter, optional
+        Starts each study run (default :class:`~aquakin_ui.jobs.StudyRun`, a
+        process of its own per run).
     """
 
-    def __init__(self, server, worker: AquakinWorker | None = None, path=None, settings=None):
+    def __init__(
+        self,
+        server,
+        worker: AquakinWorker | None = None,
+        path=None,
+        settings=None,
+        start_run: RunStarter = StudyRun,
+    ):
         self.server = server
         self.settings = settings if settings is not None else Settings()
         self.state = server.state
         self.worker = worker or AquakinWorker()
+        self.start_run = start_run
         self.catalog = Catalog(self.worker.request("catalog"), self.worker.request("models"))
         self.doc = Flowsheet(self.catalog)
         self._model_info: dict = {}
@@ -67,7 +78,7 @@ class Editor:
         self._plant_check: tuple[str | None, dict | None] = (None, None)
         self._check_task: asyncio.Task | None = None
         self._pending_rows = None
-        self._runs: dict[str, StudyRun] = {}
+        self._runs: dict[str, Run] = {}
         self._listed: list[dict] = []  # the worker's list_studies, as last asked
         self._loop: asyncio.AbstractEventLoop | None = None
         # The file opened, and its sha256 (None when it had gone by the time it was read).
@@ -283,20 +294,6 @@ class Editor:
 
     # -- the unit form ------------------------------------------------------
 
-    def refresh_selection(self) -> None:
-        uid = self.state.selected
-        if uid not in self.doc.units:
-            self.draw_form([])
-            return
-        u = self.doc.units[uid]
-        k = self.catalog.kind(u.kind)
-        self.state.sel_kind = k["label"]
-        self.state.sel_summary = k["summary"]
-        self.state.sel_icon = SVG[icon_name(u.kind, u.settings)]
-        self.state.sel_check, self.state.sel_error = self.unit_status(uid)
-        self.draw_form(forms.rows_for(self.doc, uid, self.model_info))
-        self.state.focus_help = ""
-
     def apply_properties(self, rows: list[dict], confirmed: bool = False) -> bool:
         """Read the form (sent whole, so no keystroke waits on the server) into the unit.
 
@@ -335,19 +332,6 @@ class Editor:
             self.say("removed " + "; ".join(dropped), error=False)
         self.publish()
         return True
-
-    def confirm_apply(self) -> None:
-        """Apply the form the user confirmed, removing the listed connections."""
-        rows, self._pending_rows = self._pending_rows, None
-        if rows is not None:
-            self.apply_properties(rows, confirmed=True)
-
-    def cancel_apply(self) -> None:
-        """Keep the unit as it was; the form shows its settings again."""
-        self._pending_rows = None
-        self.state.confirm_open = False
-        self.refresh_selection()
-        self.reset_form()
 
     # -- work off the page's thread -----------------------------------------
 
@@ -499,6 +483,10 @@ class Editor:
     draw_form = unit_form.draw_form
     reset_form = unit_form.reset_form
     reshape_form = unit_form.reshape_form
+    use_model = unit_form.use_model
+    refresh_selection = unit_form.refresh_selection
+    confirm_apply = unit_form.confirm_apply
+    cancel_apply = unit_form.cancel_apply
     _resend_rows = unit_form.resend_rows
 
     # -- the Studies tab and dialogs (study_page.py) -----------------------

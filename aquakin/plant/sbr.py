@@ -161,12 +161,6 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         parameter ``"<unit>.decant_flow"``.
     settling : SettlingModel
         Pluggable settle/decant clarification strategy.
-    particulate_species : sequence of str
-        Species that settle (e.g. the ASM ``X*`` solids); the settling model
-        clarifies these in the decant draw.
-    initial_fraction : float
-        Starting fill level ``V0 / full_volume`` (the heel left after the
-        previous decant). Default 0.25.
     conditions : dict
         Per-model condition values (e.g. ``{"T": 293.15}``), as for a CSTR. The
         kinetics always run at this static ``T`` (change it with
@@ -174,15 +168,6 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         SBR does not follow its inlet temperature, since its feed may arrive
         during fill phases only, and a heat-balance temperature model does not
         track it, since its liquid volume varies over the cycle.
-    do_sat : float
-        Oxygen saturation (g/m³) in the aeration term ``kLa*(do_sat - C_O2)``. The
-        plant parameter ``"<unit>.do_sat"``.
-    oxygen_species : str
-        The aerated species (default ``"SO"``); ignored if absent from the model.
-    initial_concentrations : jnp.ndarray, optional
-        Initial bulk concentration vector (defaults to the model defaults).
-    cycle_origin : float
-        Time (d) at which phase 0 of a cycle begins (default 0).
     input_port : str
         Name of the feed port (default ``"feed"``).
     output_port : str
@@ -198,15 +183,33 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
     storage_volume : float, optional
         Capacity of the holding volume (m³). Required with ``feed="storage"``,
         unset otherwise.
+    overflow_port : str
+        Name of the port the holding volume overflows through (default
+        ``"overflow"``); the unit has it only with ``feed="storage"``.
+
+    Other Parameters
+    ----------------
+    particulate_species : sequence of str
+        Species that settle (e.g. the ASM ``X*`` solids); the settling model
+        clarifies these in the decant draw.
+    initial_fraction : float
+        Starting fill level ``V0 / full_volume`` (the heel left after the
+        previous decant). Default 0.25.
+    do_sat : float
+        Oxygen saturation (g/m³) in the aeration term ``kLa*(do_sat - C_O2)``. The
+        plant parameter ``"<unit>.do_sat"``.
+    oxygen_species : str
+        The aerated species (default ``"SO"``); ignored if absent from the model.
+    initial_concentrations : jnp.ndarray, optional
+        Initial bulk concentration vector (defaults to the model defaults).
+    cycle_origin : float
+        Time (d) at which phase 0 of a cycle begins (default 0).
     storage_initial_fraction : float
         Starting level of the holding volume, as a fraction of
         ``storage_volume`` (default 0.5). With ``feed="storage"`` only.
     storage_initial_concentrations : jnp.ndarray, optional
         Initial concentration vector of the holding volume (defaults to the
         model defaults). With ``feed="storage"`` only.
-    overflow_port : str
-        Name of the port the holding volume overflows through (default
-        ``"overflow"``); the unit has it only with ``feed="storage"``.
     """
 
     name: str
@@ -232,6 +235,8 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
     overflow_port: str = "overflow"
 
     parameter_settings = ("feed_flow", "decant_flow", "do_sat")
+    # The tank's volume is its state, so the SBR has no fixed size to make a parameter.
+    size_settings = ()
 
     def __post_init__(self) -> None:
         check_positive(self.name, "full_volume", self.full_volume)
@@ -385,9 +390,10 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         )
         return (*self.model.species, "V", *self.settling.extra_state_names(), *storage)
 
-    def liquid_volume(self, state: jnp.ndarray):
+    def liquid_volume(self, state: jnp.ndarray, params=None):
         """The tank's current liquid volume (the settling-state tail carries no
-        mass), whose concentrations head the state."""
+        mass), whose concentrations head the state. ``params`` is unused: the
+        volume is a state."""
         return self._split(state)[1]
 
     def component_inventory(self, state: jnp.ndarray, content: dict, params) -> dict:
@@ -766,7 +772,7 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         numpy.ndarray
             Shape ``(n_species,)`` (m³).
         """
-        return np.full(self.model.n_species, float(self.liquid_volume(state)))
+        return np.full(self.model.n_species, float(self.liquid_volume(state, params)))
 
     def rhs(
         self,

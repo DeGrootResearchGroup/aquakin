@@ -101,7 +101,7 @@ def test_a_fields_help_is_shown_in_the_fixed_panel_and_apply_does_not_move(page)
     volume = page.get_by_label("volume *")
     volume.click()
     panel = page.locator(".v-sheet.text-caption")
-    expect(panel).to_have_text(re.compile(r"^volume \*\s*Tank liquid volume \(m³\)\.$"))
+    expect(panel).to_have_text(re.compile(r"^Volume \*\s*Tank liquid volume \(m³\)\.$"))
     assert apply.bounding_box() == before
     volume.fill("1250")
     apply.click()
