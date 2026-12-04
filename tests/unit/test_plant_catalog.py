@@ -796,6 +796,7 @@ def test_settings_under_other_parameters_and_port_names_are_advanced():
         "inlet_density": True,
         "input_port": True,
         "output_port": True,
+        "size_parameters": True,
     }
     influent = {s.name for s in unit_kind("influent").settings if s.advanced}
     assert influent == {"time_unit", "units"}
