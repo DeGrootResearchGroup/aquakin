@@ -460,7 +460,7 @@ def _load_models(doc: _Document, base_dir: Path | None) -> tuple[dict, dict]:
         except SpecError:
             raise
         except Exception as exc:
-            raise SpecError(f"{where}: {type(exc).__name__}: {exc}") from None
+            raise SpecError(f"{where}: {error_reply(exc)['error']}") from None
         if ref.source != "shipped" and ref.copy_of is None and name in _shipped_names():
             raise SpecError(
                 f"{where}: '{name}' is the name of a shipped model; give the model in "
@@ -528,7 +528,7 @@ def _build_translator(spec: dict, src_model, dst_model, where: str):
     try:
         return cls(source_model=src_model, target_model=dst_model, **full)
     except Exception as exc:
-        raise SpecError(f"{where}: translator: {type(exc).__name__}: {exc}") from None
+        raise SpecError(f"{where}: translator: {error_reply(exc)['error']}") from None
 
 
 def _build_seed(seed: _Seed, model):
@@ -605,7 +605,7 @@ def plant_from_spec(cls, spec, *, base_dir=None):
                 clock=doc.options.time_unit,
             )
         except Exception as exc:
-            raise SpecError(f"{where}: {type(exc).__name__}: {exc}") from None
+            raise SpecError(f"{where}: {error_reply(exc)['error']}") from None
         if entry.kind == "influent":
             influents[uid] = built
         else:
@@ -643,7 +643,7 @@ def plant_from_spec(cls, spec, *, base_dir=None):
         except SpecError:
             raise
         except Exception as exc:
-            raise SpecError(f"{where} ({src} -> {dst}): {type(exc).__name__}: {exc}") from None
+            raise SpecError(f"{where} ({src} -> {dst}): {error_reply(exc)['error']}") from None
     for name, n in fed.items():
         if n != 1:
             raise SpecError(f"influent '{name}' must feed exactly one unit input; it feeds {n}")
@@ -652,7 +652,7 @@ def plant_from_spec(cls, spec, *, base_dir=None):
         try:
             plant.register_stream(name, endpoint)
         except Exception as exc:
-            raise SpecError(f"streams.{name}: {type(exc).__name__}: {exc}") from None
+            raise SpecError(f"streams.{name}: {error_reply(exc)['error']}") from None
     plant.influent_endpoint = doc.influent_endpoint
     plant.effluent_endpoint = doc.effluent_endpoint
     # Rebuilt plants of one spec compile the same programs, so they share them
