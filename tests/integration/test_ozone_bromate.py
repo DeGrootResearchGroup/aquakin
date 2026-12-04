@@ -26,11 +26,36 @@ def _run(model, *, OH_scavenging, t_end=600.0, n=61):
 
 
 def test_shape_matches_v2(ozone_bromate):
-    """Model shape after expansion."""
+    """Model shape after expansion: six species and eight reactions, the eighth
+    being the O3 + OBr- -> Br- reduction."""
     assert ozone_bromate.n_species == 6
-    assert ozone_bromate.n_reactions == 7
+    assert ozone_bromate.n_reactions == 8
     assert "OH" in ozone_bromate.species
     assert "OH_scavenging" in ozone_bromate.conditions_required
+
+
+def test_ozone_reduces_hypobromite_back_to_bromide(ozone_bromate):
+    """In a hypobromite solution with radicals scavenged, bromide forms at
+    ``k_red * a * [O3][HOBr]`` and bromite at ``k2 * a * [O3][HOBr]``, with
+    ``a = 1 / (1 + 10**(pKa - pH))`` the OBr- fraction, and ozone is consumed by
+    both: a closed form of the model's own constants."""
+    m = ozone_bromate
+    C = m.concentrations({"O3": 2.0e-5, "HOBr": 1.0e-4, "Br-": 0.0, "BrO2-": 0.0, "BrO3-": 0.0, "OH": 0.0})
+    params = m.default_parameters()
+    named = dict(zip(m.param_index, (float(params[i]) for i in m.param_index.values())))
+    pH = 8.05
+    cond = aquakin.SpatialConditions.uniform(1, pH=pH, OH_scavenging=1.0e7)
+    dCdt = m.dCdt(C, params, cond.fields, 0)
+    a = 1.0 / (1.0 + 10.0 ** (named["pKa_HOBr"] - pH))
+    reduction = named["O3_OBr_reduction.k_red"] * a * 2.0e-5 * 1.0e-4
+    to_bromite = named["O3_OBr_oxidation.k2"] * a * 2.0e-5 * 1.0e-4
+    i = {s: k for k, s in enumerate(m.species)}
+    assert float(dCdt[i["Br-"]]) == pytest.approx(reduction, rel=1e-12)
+    assert float(dCdt[i["BrO2-"]]) == pytest.approx(to_bromite, rel=1e-12)
+    assert float(dCdt[i["HOBr"]]) == pytest.approx(-(reduction + to_bromite), rel=1e-12)
+    # pH-driven ozone decay to OH also consumes ozone; it is the only other term.
+    o3_decay = named["O3_decay_OH.k_dec"] * 2.0e-5 * 10.0 ** (pH - 14)
+    assert float(dCdt[i["O3"]]) == pytest.approx(-(reduction + to_bromite + o3_decay), rel=1e-12)
 
 
 def test_increasing_scavenging_reduces_bromate(ozone_bromate):

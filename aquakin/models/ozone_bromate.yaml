@@ -1,15 +1,17 @@
 model:
   name: ozone_bromate
-  version: "2.0"
+  version: "2.1"
   description: >
     Bromate (BrO3-) formation during ozonation of bromide-containing waters.
-    Combines the direct molecular pathway (O3 oxidation of Br-/OBr-/BrO2-)
-    with the indirect OH-radical pathway. Hypobromous acid (HOBr) and
+    Combines the direct molecular pathway (O3 oxidation of Br-/OBr-/BrO2-,
+    and the O3 reduction of OBr- back to Br- that closes the catalytic
+    Br-/OBr- ozone-decomposition cycle) with the indirect OH-radical pathway. Hypobromous acid (HOBr) and
     hypobromite (OBr-) are treated as a single total pool; the OBr- fraction
     available for ozonation is computed via a pH switch around pKa(HOBr) =
     8.8. Background matrix OH-scavenging is lumped into a single
     pseudo-first-order condition field, OH_scavenging (s^-1).
   references:
+    - "Haag, W.R. & Hoigne, J. (1983). Environ. Sci. Technol. 17(5), 261-267."
     - "Acero, J.L. & von Gunten, U. (2001). J. AWWA 93(10), 90-100."
     - "von Gunten, U. & Hoigne, J. (1994). Environ. Sci. Technol. 28(7), 1234-1242."
     - "Staehelin, J. & Hoigne, J. (1985). Environ. Sci. Technol. 19(12), 1206-1213."
@@ -67,6 +69,15 @@ conditions:
 # non-negative.
 clip_negative_states: true
 
+parameters:
+  # The acidity constant of HOBr. Only the OBr- fraction reacts with ozone, so
+  # every OBr- reaction below shares this one value.
+  pKa_HOBr:
+    value: 8.8
+    units: "-"
+    bounds: [8.0, 9.5]
+    reference: "Haag & Hoigne (1983)"
+
 reactions:
   # ---------------- Direct (molecular) pathway ----------------
   - name: O3_Br_direct
@@ -78,6 +89,7 @@ reactions:
         value: 160.0
         units: "M-1 s-1"
         bounds: [10.0, 1000.0]
+        reference: "Haag & Hoigne (1983)"
     stoichiometry:
       O3: -1
       Br-: -1
@@ -88,20 +100,35 @@ reactions:
       Ozonation of hypobromite to bromite. Only the deprotonated OBr-
       fraction reacts appreciably; the HOBr/OBr- ratio is set by pH.
     reference: "von Gunten & Hoigne (1994)"
-    rate: "k2 * [O3] * [HOBr] * (1 - pH_switch(pKa))"
+    rate: "k2 * [O3] * [HOBr] * (1 - pH_switch(pKa_HOBr))"
     parameters:
       k2:
         value: 100.0
         units: "M-1 s-1"
         bounds: [10.0, 1000.0]
-      pKa:
-        value: 8.8
-        units: "-"
-        bounds: [8.0, 9.5]
+        reference: "Haag & Hoigne (1983)"
     stoichiometry:
       O3: -1
       HOBr: -1
       BrO2-: +1
+  - name: O3_OBr_reduction
+    description: >
+      Ozone reduces hypobromite back to bromide (O3 + OBr- -> Br- + 2 O2).
+      With O3_Br_direct it forms a cycle that destroys ozone without net
+      bromine conversion; at its rate about three quarters of the OBr- that
+      reacts with ozone returns to Br- rather than going on to bromite.
+    reference: "Haag & Hoigne (1983)"
+    rate: "k_red * [O3] * [HOBr] * (1 - pH_switch(pKa_HOBr))"
+    parameters:
+      k_red:
+        value: 330.0
+        units: "M-1 s-1"
+        bounds: [30.0, 3000.0]
+        reference: "Haag & Hoigne (1983)"
+    stoichiometry:
+      O3: -1
+      HOBr: -1
+      Br-: +1
 
   - name: O3_BrO2_oxidation
     description: "Fast ozonation of bromite to bromate."
@@ -112,6 +139,7 @@ reactions:
         value: 1.0e5
         units: "M-1 s-1"
         bounds: [1.0e4, 1.0e6]
+        reference: "von Gunten & Hoigne (1994)"
     stoichiometry:
       O3: -1
       BrO2-: -1
