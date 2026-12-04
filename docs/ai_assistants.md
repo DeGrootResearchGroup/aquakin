@@ -81,6 +81,7 @@ argument `mcp`, speaking over standard input and output.
 | `list_studies`, `study_settings`, `study_choices`, `read_study`, `create_study`, `update_study` | list a project's studies and where each stands; describe every kind of study and its settings; list the streams, parameters and channels a study may name; read, create and edit a study |
 | `estimate_results` | say how large a study's results will be before it runs, with a warning above 200 MB |
 | `run_study`, `study_status`, `cancel_study`, `study_results`, `query_results` | start a run in the background, follow its progress, stop it, and read the results: the summaries and an index of the tables, then the columns, time window or statistics of a series the answer needs |
+| `chart` | draw a study's results as pictures the assistant can see, with their numbers: channels of streams over a time window, with a permit limit drawn, or a calibration's fit, a profile and a posterior's histograms |
 | `copy_study`, `freeze_study`, `unfreeze_study` | copy a study with its results; freeze it on a snapshot of its plant, or make it follow the flowsheet again |
 | `project_settings`, `set_csv_style` | read a project's settings; set the CSV style its runs write tables in (commas and decimal points, or semicolons and decimal commas for a spreadsheet that expects them) |
 | `list_doc_pages`, `search_docs`, `read_doc_page` | list, search and read this user guide, for the version of aquakin you have installed |

@@ -118,8 +118,24 @@ def _table_of(index: dict, stream: str, channel: str) -> str:
     raise KeyError(f"{stream} has no channel {channel!r}")
 
 
+def _rows_in(entry: dict, t) -> float:
+    """About how many rows of a table in time lie in the window ``t``, from its
+    row count and time range (rows are taken as evenly spread)."""
+    rows = entry.get("rows") or 0
+    span = entry.get("t")
+    if t is None or not span or span[0] is None or span[1] is None or span[1] <= span[0]:
+        return rows
+    inside = min(t[1], span[1]) - max(t[0], span[0])
+    return rows * max(inside, 0.0) / (span[1] - span[0])
+
+
 def saved_table(
-    read: Callable[..., dict], index: dict, streams, channels, max_rows: int | None = None
+    read: Callable[..., dict],
+    index: dict,
+    streams,
+    channels,
+    max_rows: int | None = None,
+    t=None,
 ) -> dict:
     """Channels of saved streams over time, as one table.
 
@@ -129,7 +145,7 @@ def saved_table(
     Parameters
     ----------
     read : callable
-        ``read(table, columns=..., every=...)``, a reader of the results
+        ``read(table, columns=..., every=..., t=...)``, a reader of the results
         (:meth:`SavedResults.read <aquakin.plant.saved.folder.SavedResults.read>`,
         or :func:`~aquakin.study.read_results` bound to a study).
     index : dict
@@ -139,6 +155,9 @@ def saved_table(
     max_rows : int, optional
         Read only about this many rows, evenly thinned (a chart draws no more
         than it has pixels for). Default: every row.
+    t : (float, float), optional
+        Only the rows in this time window (ends included), in the index's
+        ``time_unit``. Default: every time.
 
     Returns
     -------
@@ -156,14 +175,26 @@ def saved_table(
             column = f"{stream}.{channel_name(channel)}"
             wanted.setdefault(_table_of(index, stream, channel_name(channel)), []).append(column)
     table: dict = {"t": [], "columns": {}, "units": {}, "time_unit": index.get("time_unit")}
+    window = None if t is None else (float(t[0]), float(t[1]))
     for name, columns in wanted.items():
-        rows = index["tables"][name].get("rows") or 0
+        rows = _rows_in(index["tables"][name], window)
         every = max(1, math.ceil(rows / max_rows)) if max_rows else None
-        reply = read(name, columns=columns, every=every)
+        reply = read(name, columns=columns, every=every, t=window)
         table["t"] = reply["t"]
         table["columns"].update(reply["columns"])
         table["units"].update(reply.get("units") or {})
     return table
+
+
+def _window(table: dict, t) -> dict:
+    """``table`` cut to the rows with a time in ``t`` (ends included), as a
+    read of saved results with ``t`` cuts it."""
+    if t is None:
+        return table
+    times = np.asarray(table["t"], dtype=float)
+    keep = (times >= float(t[0])) & (times <= float(t[1]))
+    columns = {name: np.asarray(v)[keep] for name, v in table["columns"].items()}
+    return {**table, "t": times[keep], "columns": columns}
 
 
 def _common(values: list[str]) -> str:
@@ -171,7 +202,7 @@ def _common(values: list[str]) -> str:
     return values[0] if values and all(v == values[0] for v in values) else ""
 
 
-def stream_chart(source, streams, channels, *, params=None, max_rows: int | None = None):
+def stream_chart(source, streams, channels, *, params=None, max_rows: int | None = None, t=None):
     """A chart of channels of one or more streams over time.
 
     One series per stream and channel, all on one y-axis: the chart is titled
@@ -192,6 +223,9 @@ def stream_chart(source, streams, channels, *, params=None, max_rows: int | None
         A solution's parameter vector (see :func:`solution_table`).
     max_rows : int, optional
         For saved results: read about this many rows (see :func:`saved_table`).
+    t : (float, float), optional
+        Only the times in this window (ends included), in the solution's or
+        the results' time unit. Default: every time.
 
     Returns
     -------
@@ -211,9 +245,9 @@ def stream_chart(source, streams, channels, *, params=None, max_rows: int | None
     streams = [streams] if isinstance(streams, str) else list(streams)
     channels = [channels] if isinstance(channels, str) else list(channels)
     if isinstance(source, PlantSolution):
-        table = solution_table(source, streams, channels, params)
+        table = _window(solution_table(source, streams, channels, params), t)
     elif isinstance(source, SavedResults):
-        table = saved_table(source.read, source.index, streams, channels, max_rows)
+        table = saved_table(source.read, source.index, streams, channels, max_rows, t)
     else:
         table = source
     names = [channel_name(c) for c in channels]

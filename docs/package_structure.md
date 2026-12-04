@@ -14,7 +14,8 @@ aquakin/
 │   │   ├── charts/                  # charts drawn for every front end:
 │   │   │   ├── spec.py              #   ChartSpec (series, axes, references, spans), plain data
 │   │   │   ├── svg.py               #   to_svg: SVG in pure Python (the editor, the docs)
-│   │   │   └── mpl.py               #   draw: on matplotlib axes (sol.plot; the plot extra)
+│   │   │   ├── mpl.py               #   draw: on matplotlib axes (sol.plot); to_png
+│   │   │   └── text.py              #   summarize: what a chart shows, in words
 │   │   ├── nodes.py                 # ASTNode base class + all node types
 │   │   ├── parser.py                # recursive descent parser -> AST
 │   │   ├── vector_kernel.py         # vectorized rate kernel: intern subexprs +
@@ -253,6 +254,8 @@ aquakin/
 │   ├── mcp/                         # `aquakin mcp`: tools for an AI assistant (`mcp` extra)
 │   │   ├── server.py                # the reading tools (thin wrappers) and the MCPServer serving all
 │   │   ├── projects.py              # tools that write a flowsheet and create / edit / run studies
+│   │   ├── charts.py                # the chart tool: a study's charts as PNG (SVG without
+│   │   │                            #   matplotlib) with their summary, as a Picture
 │   │   ├── runs.py                  # starts a study run as a detached `aquakin study run` process
 │   │   ├── docs.py                  # the published guide pages: list / read / search (stdlib only,
 │   │   │                            #   loaded by setup.py, which bundles them into guide/)

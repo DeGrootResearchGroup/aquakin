@@ -11,7 +11,7 @@ import numpy as np
 
 from aquakin.core.charts.spec import Axis, ChartSpec
 
-__all__ = ["axis_text", "draw", "require_matplotlib"]
+__all__ = ["axis_text", "draw", "require_matplotlib", "to_png"]
 
 
 def require_matplotlib():
@@ -113,3 +113,50 @@ def draw(spec: ChartSpec, ax=None, **kwargs):
     if len(spec.series) > 1:
         ax.legend()
     return ax
+
+
+def to_png(spec: ChartSpec, *, width: float = 7.0, height: float = 4.0, dpi: int = 100) -> bytes:
+    """Draw a chart as a PNG image.
+
+    It draws on a figure of its own, without pyplot, so it leaves no figure
+    open and needs no display (a server can call it from any thread).
+
+    Parameters
+    ----------
+    spec : ChartSpec
+        What to draw (as :func:`draw` draws it).
+    width, height : float, optional
+        The image's size in inches.
+    dpi : int, optional
+        Its resolution: the image is ``width * dpi`` pixels wide.
+
+    Returns
+    -------
+    bytes
+        The PNG file's content.
+
+    Raises
+    ------
+    ImportError
+        If matplotlib is not installed.
+
+    Examples
+    --------
+    >>> from aquakin.core.charts import ChartSpec, Series, to_png
+    >>> to_png(ChartSpec([Series("a", [0, 1], [1, 2])]))[:4]  # doctest: +SKIP
+    b'\\x89PNG'
+    """
+    from io import BytesIO
+
+    try:
+        from matplotlib.figure import Figure
+    except ImportError as e:  # pragma: no cover - exercised only without mpl
+        raise ImportError(
+            "to_png() requires matplotlib, an optional dependency. Install it with "
+            "`pip install matplotlib` or `pip install aquakin[plot]`."
+        ) from e
+    figure = Figure(figsize=(width, height), dpi=dpi, layout="constrained")
+    draw(spec, figure.subplots())
+    out = BytesIO()
+    figure.savefig(out, format="png")
+    return out.getvalue()

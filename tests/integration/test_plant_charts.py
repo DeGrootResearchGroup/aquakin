@@ -110,6 +110,21 @@ def test_saved_solution_gives_the_same_chart(solved, tmp_path):
         assert stream_chart(saved, streams, channels) == stream_chart(sol, streams, channels)
 
 
+def test_a_time_window_cuts_memory_and_saved_alike(solved, tmp_path):
+    """Only the times in the window, ends included, from a solution and from
+    the same solution saved; a saved read in a window is thinned to about
+    ``max_rows`` of the rows in it."""
+    _, sol = solved  # saved at 0, 0.5, 1, 1.5, 2
+    sol.save(tmp_path / "run", streams=["tank.out"])
+    saved = aquakin.load_results(tmp_path / "run")
+    memory = stream_chart(sol, "tank.out", "SNH", t=(0.5, 1.5))
+    assert memory.series[0].x == (0.5, 1.0, 1.5)
+    assert stream_chart(saved, "tank.out", "SNH", t=(0.5, 1.5)) == memory
+    # three of the five rows lie in the window: every second of them, from its first
+    assert stream_chart(saved, "tank.out", "SNH", t=(0.5, 1.5), max_rows=2).series[0].x == (
+        0.5, 1.5)
+
+
 def test_saved_table_thins_to_about_max_rows(solved, tmp_path):
     _, sol = solved
     sol.save(tmp_path / "run", streams=["tank.out"])
@@ -191,7 +206,7 @@ def test_a_chart_asks_for_its_columns_from_the_table_that_holds_them():
     each table asked once, thinned to about ``max_rows``."""
     asked = []
 
-    def read(table, columns, every):
+    def read(table, columns, every, t):
         asked.append({"table": table, "columns": columns, "every": every})
         return {"t": RUN["t"], "columns": {c: RUN["columns"][c] for c in columns},
                 "units": {c: RUN["units"][c] for c in columns if c in RUN["units"]}}
@@ -204,7 +219,7 @@ def test_a_chart_asks_for_its_columns_from_the_table_that_holds_them():
     assert table["columns"] == RUN["columns"] and table["time_unit"] == "d"
     long = {"tables": {"streams": {"rows": 2 * MAX_POINTS + 1, "groups": {"s": ["Q"]}}}}
     asked.clear()
-    saved_table(lambda t, columns, every: asked.append(every) or {"t": [], "columns": {}},
+    saved_table(lambda name, columns, every, t: asked.append(every) or {"t": [], "columns": {}},
                 long, ["s"], ["Q"], max_rows=MAX_POINTS)
     assert asked == [3]
     with pytest.raises(KeyError, match="waste has no channel 'TN'"):
