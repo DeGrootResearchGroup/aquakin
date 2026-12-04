@@ -21,7 +21,8 @@ from aquakin import (
     effluent_quality_index,
     evaluate_bsm1,
 )
-from aquakin.plant.bsm import build_bsm1, load_bsm1_influent
+from aquakin.plant import PlantSolution
+from aquakin.plant.bsm import bsm1_warm_start, build_bsm1, load_bsm1_influent
 from aquakin.plant.influent import InfluentSeries
 
 # Each test is marked slow on its own: most solve the full BSM1 plant (5
@@ -323,6 +324,34 @@ def test_evaluate_bsm1_indices(asm1, constant_influent):
         ev.aeration_energy + ev.pumping_energy + ev.mixing_energy
         + 5.0 * ev.sludge_production)
     # The three aerated tanks (tanks 3-5) are counted.
+    assert ev.aerated_tanks == ["tank3", "tank4", "tank5"]
+
+
+def test_evaluate_bsm1_energy_terms_match_the_benchmark_definition(asm1, constant_influent):
+    """The fast tier's check of ``evaluate_bsm1`` (the tests above solve for
+    weeks and are slow). Open-loop BSM1 runs at fixed flows and kLa, so its
+    energy terms do not depend on the state and have the published closed forms
+    (Alex et al. 2008), evaluated here on the warm-start state held for a day:
+
+    - aeration ``S_sat · V · sum(kLa) / 1800 = 8 · 1333 · (240 + 240 + 84) / 1800``;
+    - pumping ``0.004 Qa + 0.008 Qr + 0.05 Qw`` with ``Qa = 55338``,
+      ``Qr = 18446``, ``Qw = 385`` (m³/d);
+    - mixing ``0.005 kW/m³ · 24 h`` over the two unaerated 1000 m³ tanks.
+    """
+    plant = build_bsm1(model=asm1)
+    plant.add_influent("feed", constant_influent, to="inlet_mix.fresh")
+    y0 = bsm1_warm_start(plant)
+    sol = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y0]), plant=plant)
+    ev = evaluate_bsm1(plant, sol, params=plant.default_parameters())
+    assert ev.aeration_energy == pytest.approx(8.0 * 1333.0 * (240.0 + 240.0 + 84.0) / 1800.0,
+                                               rel=1e-12)
+    assert ev.pumping_energy == pytest.approx(0.004 * 55338.0 + 0.008 * 18446.0 + 0.05 * 385.0,
+                                              rel=1e-12)
+    assert ev.mixing_energy == pytest.approx(0.005 * 2000.0 * 24.0, rel=1e-12)
+    assert ev.oci == pytest.approx(
+        ev.aeration_energy + ev.pumping_energy + ev.mixing_energy + 5.0 * ev.sludge_production,
+        rel=1e-12,
+    )
     assert ev.aerated_tanks == ["tank3", "tank4", "tank5"]
 
 

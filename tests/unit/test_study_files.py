@@ -6,6 +6,7 @@ import pytest
 from aquakin.study import (
     read_matrix,
     read_named_values,
+    read_table,
     read_trajectory,
     write_matrix,
     write_named_values,
@@ -116,6 +117,11 @@ def test_files_that_are_not_results_are_refused(tmp_path):
     (tmp_path / "empty.csv").write_text("")
     with pytest.raises(ValueError, match="is empty"):
         read_trajectory(tmp_path / "empty.csv")
+    # The matrix and table readers share a reader of their own, with its own check.
+    with pytest.raises(ValueError, match=r"empty\.csv is empty"):
+        read_matrix(tmp_path / "empty.csv")
+    with pytest.raises(ValueError, match=r"empty\.csv is empty"):
+        read_table(tmp_path / "empty.csv")
     (tmp_path / "table.csv").write_text("x,y\n1,2\n")
     with pytest.raises(ValueError, match="not a trajectory table"):
         read_trajectory(tmp_path / "table.csv")
