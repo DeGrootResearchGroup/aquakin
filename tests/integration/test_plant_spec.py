@@ -553,6 +553,40 @@ def test_check_spec_warns_of_an_evaluation_role_left_unnamed():
     assert check_spec(renamed)["warnings"] == []
 
 
+def test_check_spec_reports_the_unit_audit(tmp_path):
+    """A model whose rate constants declare no units gets the unit audit's
+    warning in the reply, as plain data; the shipped BSM1 has no finding."""
+    from aquakin.plant import CSTRUnit, Plant
+    from aquakin.plant.spec import check_spec
+
+    assert check_spec(_bsm1().to_spec())["unit_issues"] == []
+    path = tmp_path / "no_units.yaml"
+    path.write_text(
+        """
+model:
+  name: no_units
+  description: "rate constants without units"
+species:
+  - {name: A, units: g_COD/m3, default_concentration: 1.0}
+conditions: []
+reactions:
+  - name: R
+    rate: "k * [A]"
+    parameters: {k: {value: 0.1}}
+    stoichiometry: {A: -1}
+"""
+    )
+    net = aquakin.load_model_from_file(str(path))
+    plant = Plant("bare", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", net, 10.0, ["in"]))
+    plant.add_influent("feed", net.influent(Q=1.0), to="tank.in")
+    plant.to_spec(tmp_path / "bare.yaml")
+    reply = check_spec(tmp_path / "bare.yaml")
+    assert reply["ok"]
+    (issue,) = reply["unit_issues"]
+    assert issue["severity"] == "warning" and issue["where"] == "model 'no_units'"
+    assert "its time unit cannot be inferred" in issue["detail"]
+
 def test_whole_and_decimal_numbers_are_one_plant():
     from aquakin.plant.spec import spec_fingerprint
 
