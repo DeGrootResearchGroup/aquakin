@@ -53,20 +53,21 @@ def needs_python(kind: dict) -> bool:
     return any(s["required"] and s["type"] == "unsupported" for s in kind["settings"])
 
 
-def suggest_species(setting: dict, value, species: list[str]) -> list[str] | None:
-    """The settling species to suggest for a unit on a model with ``species``, or
-    ``None`` to keep what it has.
+def suggest_species(setting: dict, value, species: list[dict]) -> list[str] | None:
+    """The settling species to suggest for a unit on a model with ``species``
+    (the model info's species records), or ``None`` to keep what it has.
 
     A setting naming what settles defaults to ASM1's particulates (or to none):
     on another model, or once the model changed, it gets the model's own
-    particulates, the X-named species (aquakin's own rule for solids).
+    particulates, the species whose ``phase`` aquakin reports as particulate.
     """
     if setting["name"] not in _SOLIDS_SETTINGS:
         return None
+    names = [sp["name"] for sp in species]
     current = list(value) if value is not None else list(setting.get("default") or [])
-    if current and all(c in species for c in current):
+    if current and all(c in names for c in current):
         return None
-    return [s for s in species if s.startswith("X")]
+    return [sp["name"] for sp in species if sp.get("phase") == "particulate"]
 
 
 def _oxygen(species: list[str]) -> str | None:
@@ -159,6 +160,45 @@ def _row(key, label, widget="text", value: object = "", **extra) -> dict:
     } | extra
 
 
+def _condition_rows(setting: dict, value: dict | None, info: dict | None) -> list[dict]:
+    """One text row per condition of the unit's model.
+
+    Parameters
+    ----------
+    setting : dict
+        The catalogue's ``conditions`` setting.
+    value : dict or None
+        The unit's condition values by name.
+    info : dict or None
+        The worker's description of the model, or ``None`` when it cannot be
+        read (no rows).
+
+    Returns
+    -------
+    list of dict
+        A row keyed ``conditions.<name>`` for each condition, its placeholder
+        the model's default or ``required``.
+    """
+    rows = []
+    for c in info["conditions"] if info else []:
+        v = (value or {}).get(c["name"])
+        default = c["default"]
+        rows.append(
+            _row(
+                f"conditions.{c['name']}",
+                f"Condition {c['name']}",
+                value=_text(v),
+                hint=setting["help"],
+                # aquakin's temperatures are in kelvin
+                suffix=c.get("unit") or ("K" if c["name"] == "T" else ""),
+                placeholder=f"{_text(default)} (model default)"
+                if default is not None
+                else "required",
+            )
+        )
+    return rows
+
+
 def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
     """The form rows of one unit.
 
@@ -192,7 +232,8 @@ def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
     u = doc.units[uid]
     model = u.settings.get("model")
     info = model_info(model) if model else None
-    species = [s["name"] for s in info["species"]] if info else []
+    records = info["species"] if info else []
+    species = [s["name"] for s in records]
     rows = [
         _row("id", "Identifier", "readonly", uid, hint="The unit's stable name in aquakin."),
         _row("label", "Label", value=u.label or "", hint="Free display text.", placeholder=uid),
@@ -225,29 +266,14 @@ def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
                 )
             )
         elif t == "conditions":
-            for c in info["conditions"] if info else []:
-                v = (value or {}).get(c["name"])
-                default = c["default"]
-                rows.append(
-                    _row(
-                        f"conditions.{c['name']}",
-                        f"Condition {c['name']}",
-                        value=_text(v),
-                        hint=s["help"],
-                        # aquakin's temperatures are in kelvin
-                        suffix=c.get("unit") or ("K" if c["name"] == "T" else ""),
-                        placeholder=f"{_text(default)} (model default)"
-                        if default is not None
-                        else "required",
-                    )
-                )
+            rows += _condition_rows(s, value, info)
         elif t == "aeration":
             rows += _aeration_rows(s, value, info, clock)
         elif t == "species" and species:
             rows.append(_row(key, label, "select", value or "", items=species, **common))
         elif t == "species_list" and species:
             chosen = list(value or [])
-            suggested = suggest_species(s, value, species)
+            suggested = suggest_species(s, value, records)
             if suggested is not None:
                 chosen = suggested
             rows.append(_row(key, label, "multi", chosen, items=species, **common))
@@ -288,7 +314,66 @@ def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
         # Kept out of sight until asked for, unless the unit cannot do without it.
         for row in rows[first:]:
             row["advanced"] = s["advanced"] and not s["required"]
-    return rows
+    return rows + _stream_rows(doc, uid)
+
+
+def _stream_rows(doc: Flowsheet, uid: str) -> list[dict]:
+    """A name field for each of the unit's output streams, suggesting the
+    names that give a stream its role in a plant's evaluation."""
+    names = doc.stream_names(uid)
+    return [
+        _row(
+            f"{STREAM}{port}",
+            _stream_label(port),
+            "combo",
+            names.get(port, ""),
+            items=list(doc.catalog.stream_roles),
+            hint=(
+                f"A name for what leaves {uid}.{port}: studies and their results "
+                "show it by this name. " + ", ".join(doc.catalog.stream_roles) + " give "
+                "the stream its role when the plant is evaluated."
+            ),
+            placeholder="no name",
+            advanced=False,  # what results are called is no detail to fold away
+        )
+        for port in doc.ports(uid)[1]
+    ]
+
+
+def _stream_label(port: str) -> str:
+    return f"Name of the {port} stream"
+
+
+#: The key prefix of a stream-name row (``stream.<port>``).
+STREAM = "stream."
+
+
+def stream_names(doc: Flowsheet, uid: str, rows: list[dict]) -> dict[str, str]:
+    """The names the edited ``rows`` give unit ``uid``'s output streams,
+    ``{port: name}`` (an empty field is no name).
+
+    Raises
+    ------
+    FieldError
+        If a name already names another stream of the flowsheet, or two of the
+        unit's own: a stream name means one stream.
+    """
+    names = {
+        r["key"].removeprefix(STREAM): str(r["value"] or "").strip()
+        for r in rows
+        if r["key"].startswith(STREAM)
+    }
+    taken = {n: e for n, e in doc.meta.get("streams", {}).items() if e.split(".", 1)[0] != uid}
+    seen: dict[str, str] = {}
+    for port, name in names.items():
+        label = _stream_label(port)
+        if name in taken:
+            raise FieldError(f"{STREAM}{port}", f"{label}: {name} already names {taken[name]}")
+        if name in seen:
+            raise FieldError(f"{STREAM}{port}", f"{label}: {name} already names {uid}.{seen[name]}")
+        if name:
+            seen[name] = port
+    return names
 
 
 def _titled(s: dict, values: list[str] | None = None) -> list[dict]:

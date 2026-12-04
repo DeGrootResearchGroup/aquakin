@@ -15,11 +15,10 @@ from aquakin.plant.bsm.bsm2 import (
     bsm2_parameters,
     bsm2_wastage_schedule,
 )
+from aquakin.plant.biogas import DigesterGas, digester_gas
 from aquakin.plant.bsm.evaluation import (
     BSM1Evaluation,
     BSM2Evaluation,
-    DigesterGas,
-    digester_gas,
     direct_n2o_emission,
     evaluate_bsm1,
     evaluate_bsm2,

@@ -25,7 +25,7 @@ from aquakin.plant.saved.folder import SavedResults
 from aquakin.plant.saved.index import plant_units
 from aquakin.plant.saved.saving import influent_columns
 
-__all__ = ["SERIES_TABLES", "saved_table", "solution_table", "stream_chart"]
+__all__ = ["SERIES_TABLES", "comparison_chart", "saved_table", "solution_table", "stream_chart"]
 
 #: The saved tables in time a stream's channels are read from, in the order a
 #: channel is looked for: its measured channels first, then its flow, species
@@ -76,8 +76,7 @@ def solution_table(solution: PlantSolution, streams, channels, params=None) -> d
         else:
             _, values, known = channel_series(plant, solution, params, stream, list(channels))
         for channel, v in values.items():
-            v = np.asarray(v, dtype=float)
-            columns[f"{stream}.{channel}"] = v - _ZERO_CELSIUS if channel == "T" else v
+            columns[f"{stream}.{channel}"] = np.asarray(v, dtype=float)
             units[f"{stream}.{channel}"] = known.get(channel, "")
     return {
         "t": np.asarray(solution.t, dtype=float),
@@ -105,7 +104,9 @@ def _influent(plant, solution, name: str, channels) -> tuple[dict, dict]:
                 f"{name} has no channel {channel_name(channel)!r} (an influent gives "
                 "its flow Q, its temperature T and its species)"
             )
-        values[channel_name(channel)] = every[column]
+        # An influent's T is kept in kelvin; a stream's (channel_series) is in °C.
+        kelvin = channel_name(channel) == "T"
+        values[channel_name(channel)] = every[column] - _ZERO_CELSIUS if kelvin else every[column]
     return values, plant_units(plant, [name])[0].get(name, {})
 
 
@@ -197,6 +198,16 @@ def _window(table: dict, t) -> dict:
     return {**table, "t": times[keep], "columns": columns}
 
 
+def _source_table(source, streams, channels, params, max_rows, t) -> dict:
+    """The table of a chart's source: a solution, saved results, or a table
+    either gave (taken as it is)."""
+    if isinstance(source, PlantSolution):
+        return _window(solution_table(source, streams, channels, params), t)
+    if isinstance(source, SavedResults):
+        return saved_table(source.read, source.index, streams, channels, max_rows, t)
+    return source
+
+
 def _common(values: list[str]) -> str:
     """The one value every entry shares, else ``""``."""
     return values[0] if values and all(v == values[0] for v in values) else ""
@@ -244,12 +255,7 @@ def stream_chart(source, streams, channels, *, params=None, max_rows: int | None
     """
     streams = [streams] if isinstance(streams, str) else list(streams)
     channels = [channels] if isinstance(channels, str) else list(channels)
-    if isinstance(source, PlantSolution):
-        table = _window(solution_table(source, streams, channels, params), t)
-    elif isinstance(source, SavedResults):
-        table = saved_table(source.read, source.index, streams, channels, max_rows, t)
-    else:
-        table = source
+    table = _source_table(source, streams, channels, params, max_rows, t)
     names = [channel_name(c) for c in channels]
     columns = table.get("columns") or {}
     series = []
@@ -274,4 +280,78 @@ def stream_chart(source, streams, channels, *, params=None, max_rows: int | None
         kind="time",
         title=quantity + (f" ({unit})" if unit else ""),
         description=f"{quantity} of {', '.join(streams)} over time",
+    )
+
+
+def comparison_chart(
+    sources, stream: str, channel, *, params=None, max_rows: int | None = None, t=None
+) -> ChartSpec:
+    """One channel of one stream across several runs: a series per run.
+
+    Parameters
+    ----------
+    sources : mapping of str to PlantSolution, SavedResults or dict
+        Each run by the name its series takes (a scenario's, a study's): a
+        solution in memory, saved results, or a table either gives, as
+        :func:`stream_chart` takes them.
+    stream : str
+        The stream, in every run.
+    channel : str
+        Its channel, as :func:`solution_table` takes it.
+    params : mapping of str to array-like, optional
+        A solution's parameter vector, by its run's name (default: the plant's
+        defaults for any run not named).
+    max_rows : int, optional
+        For saved results: read about this many rows (see :func:`saved_table`).
+    t : (float, float), optional
+        Only the times in this window (ends included).
+
+    Returns
+    -------
+    ChartSpec
+        Titled with the channel and, when every run gives the same one, its
+        unit.
+
+    Raises
+    ------
+    ValueError
+        If there is no run, or the runs' times are in different units.
+    KeyError
+        If a run's stream has no such channel.
+
+    Examples
+    --------
+    >>> spec = comparison_chart({"base": base, "more air": aerated},
+    ...                         "effluent", "SNH")  # doctest: +SKIP
+    """
+    if not sources:
+        raise ValueError("a comparison needs at least one run")
+    name = channel_name(channel)
+    params = params or {}
+    series, clocks = [], set()
+    for label, source in sources.items():
+        column = f"{stream}.{name}"
+        try:
+            table = _source_table(source, [stream], [channel], params.get(label), max_rows, t)
+            if column not in (table.get("columns") or {}):
+                raise KeyError(f"{stream} has no channel {name!r}")
+        except KeyError as exc:  # say which run lacks it
+            raise KeyError(f"{label}: {exc.args[0]}") from exc
+        unit = (table.get("units") or {}).get(column, "")
+        series.append(Series(label, table["t"], table["columns"][column], unit=unit))
+        clocks.add(table.get("time_unit") or "")
+    if len(clocks) > 1:
+        raise ValueError(
+            f"the runs' times are in different units ({', '.join(sorted(clocks))}): "
+            "compare runs on one clock"
+        )
+    unit = _common([s.unit for s in series])
+    clock = clocks.pop()
+    return ChartSpec(
+        series,
+        x=Axis("time" if clock else "", clock, "t"),
+        y=Axis(name, unit),
+        kind="time",
+        title=name + (f" ({unit})" if unit else ""),
+        description=f"{name} of {stream}: {', '.join(sources)}",
     )

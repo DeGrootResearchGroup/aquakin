@@ -300,12 +300,11 @@ def _outflow_terms(plant, solution, t, comps, effluent_ports, content_by_model, 
     """Component carried out by every terminal (boundary) material stream (g)."""
     outflow = dict.fromkeys(comps, 0.0)
     if effluent_ports:
-        from aquakin.plant.bsm.evaluation import _reconstruct
-
-        recon = _reconstruct(plant, solution, params, effluent_ports)
+        # The output sweep is rebuilt once and cached on the solution.
+        streams = plant._cached_streams(solution, params)
         for ep in effluent_ports:
-            Q, C = recon[ep]
-            unit = plant._parse_endpoint(ep, role="source")[0]
+            unit, port = plant._parse_endpoint(ep, role="source")
+            Q, C = streams[(unit, port)]
             cvec = content_by_model[plant.units[unit].model.name]
             for q in comps:
                 outflow[q] += float(np.trapezoid(_flux(np.asarray(Q), np.asarray(C), cvec[q]), t))
@@ -682,7 +681,7 @@ def _reaction_and_aeration_gas(plant, solution, params, content_by_model, comps)
 def _biogas_cod(plant, solution, params):
     """Digester biogas COD exported over the window (g COD), or ``None`` if the
     plant has no ADM1 digester. CH₄ at 4 g COD/g (H₂ is negligible)."""
-    from aquakin.plant.bsm.evaluation import digester_gas
+    from aquakin.plant.biogas import digester_gas
     from aquakin.plant.errors import NoDigesterError
 
     try:

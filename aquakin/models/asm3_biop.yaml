@@ -21,23 +21,23 @@ model:
 # substrate in the ordinary heterotrophs at the start). XTSS is the TSS of
 # those particulates through the iTSS_* factors below.
 species:
-  - {name: SO, default_concentration: 2.0, units: "g_O2/m3", description: "Dissolved oxygen (O2)"}
-  - {name: SS, default_concentration: 4.0, units: "g_COD/m3", description: "Soluble biodegradable organics"}
-  - {name: SNH4, default_concentration: 8.0, units: "g_N/m3", description: "Ammonia (NH4+ + NH3)"}
-  - {name: SNO, default_concentration: 2.0, units: "g_N/m3", description: "Nitrate and nitrite (NO3 + NO2)"}
-  - {name: SN2, default_concentration: 5.0, units: "g_N/m3", description: "Dissolved nitrogen (N2)"}
-  - {name: SPO4, default_concentration: 4.0, units: "g_P/m3", description: "Orthophosphate (PO4)"}
-  - {name: SHCO, default_concentration: 0.007, units: "kmol/m3", description: "Alkalinity (HCO3-)"}
-  - {name: SI, default_concentration: 30.0, units: "g_COD/m3", description: "Soluble undegradable organics"}
-  - {name: XI, default_concentration: 1500.0, units: "g_COD/m3", description: "Particulate unbiodegradable organics"}
-  - {name: XS, default_concentration: 80.0, units: "g_COD/m3", description: "Particulate biodegradable organics"}
-  - {name: XH, default_concentration: 1500.0, units: "g_COD/m3", description: "Ordinary heterotrophic organisms (OHO)"}
-  - {name: XSTO, default_concentration: 0.0, units: "g_COD/m3", description: "Storage compound in OHOs"}
-  - {name: XPAO, default_concentration: 900.0, units: "g_COD/m3", description: "Phosphorus accumulating organisms (PAO)"}
-  - {name: XPP, default_concentration: 250.0, units: "g_P/m3", description: "Stored polyphosphate (PP)"}
-  - {name: XPHA, default_concentration: 20.0, units: "g_COD/m3", description: "Stored polyhydroxyalkanoates (PHA)"}
-  - {name: XA, default_concentration: 150.0, units: "g_COD/m3", description: "Autotrophic nitrifying organisms (NH4+ to NO3-)"}
-  - {name: XTSS, default_concentration: 4299.5, units: "g_TSS/m3", description: "Total suspended solids (TSS)"}
+  - {name: SO, default_concentration: 2.0, units: "g_O2/m3", description: "Dissolved oxygen (O2)", phase: soluble}
+  - {name: SS, default_concentration: 4.0, units: "g_COD/m3", description: "Soluble biodegradable organics", phase: soluble}
+  - {name: SNH4, default_concentration: 8.0, units: "g_N/m3", description: "Ammonia (NH4+ + NH3)", phase: soluble}
+  - {name: SNO, default_concentration: 2.0, units: "g_N/m3", description: "Nitrate and nitrite (NO3 + NO2)", phase: soluble}
+  - {name: SN2, default_concentration: 5.0, units: "g_N/m3", description: "Dissolved nitrogen (N2)", phase: soluble}
+  - {name: SPO4, default_concentration: 4.0, units: "g_P/m3", description: "Orthophosphate (PO4)", phase: soluble}
+  - {name: SHCO, default_concentration: 0.007, units: "kmol/m3", description: "Alkalinity (HCO3-)", phase: soluble}
+  - {name: SI, default_concentration: 30.0, units: "g_COD/m3", description: "Soluble undegradable organics", phase: soluble}
+  - {name: XI, default_concentration: 1500.0, units: "g_COD/m3", description: "Particulate unbiodegradable organics", phase: particulate}
+  - {name: XS, default_concentration: 80.0, units: "g_COD/m3", description: "Particulate biodegradable organics", phase: particulate}
+  - {name: XH, default_concentration: 1500.0, units: "g_COD/m3", description: "Ordinary heterotrophic organisms (OHO)", phase: particulate}
+  - {name: XSTO, default_concentration: 0.0, units: "g_COD/m3", description: "Storage compound in OHOs", phase: particulate}
+  - {name: XPAO, default_concentration: 900.0, units: "g_COD/m3", description: "Phosphorus accumulating organisms (PAO)", phase: particulate}
+  - {name: XPP, default_concentration: 250.0, units: "g_P/m3", description: "Stored polyphosphate (PP)", phase: particulate}
+  - {name: XPHA, default_concentration: 20.0, units: "g_COD/m3", description: "Stored polyhydroxyalkanoates (PHA)", phase: particulate}
+  - {name: XA, default_concentration: 150.0, units: "g_COD/m3", description: "Autotrophic nitrifying organisms (NH4+ to NO3-)", phase: particulate}
+  - {name: XTSS, default_concentration: 4299.5, units: "g_TSS/m3", description: "Total suspended solids (TSS)", phase: particulate}
 
 # The microbial populations: each one's biomass, its internal stores, the
 # species it grows on, and the oxidized nitrogen it may produce. Metadata for

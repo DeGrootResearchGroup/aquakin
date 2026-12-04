@@ -51,6 +51,7 @@ from aquakin.plant.headspace import HeadspaceDigesterUnit
 from aquakin.plant.ifas import IFASUnit
 from aquakin.plant.mbr import MBRUnit
 from aquakin.plant.mixer import MixerUnit, RatioSplitter, SetpointSplitter, ThresholdSplitter
+from aquakin.plant.performance import ROLES
 from aquakin.plant.primary_clarifier import PrimaryClarifier
 from aquakin.plant.sbr import SBRPhase, SBRUnit
 from aquakin.plant.separators import IdealThickener
@@ -946,7 +947,8 @@ _SPLITTER_IN = (PortRule("input", "fixed", names=("in",)),)
 def _sbr_kind() -> UnitKind:
     """The SBR: its ``feed`` mode is required (the class refuses it unset, listing
     the modes), the fill pump's flow applies with a storage or batch feed, and
-    the holding volume's settings and overflow port with a storage feed."""
+    the holding volume's settings and overflow port with a storage feed, and the
+    waste port with a ``waste_flow``."""
     pumped = {"when": {"setting": "feed", "values": ["storage", "batch"]}}
     storage = {"when": {"setting": "feed", "values": ["storage"]}}
     return _kind(
@@ -962,6 +964,8 @@ def _sbr_kind() -> UnitKind:
             "storage_initial_fraction": storage,
             "storage_initial_concentrations": storage,
             "overflow_port": storage,
+            # The unit requires waste_flow exactly when a phase wastes.
+            "waste_port": {"when": {"setting": "waste_flow"}},
         },
     )
 
@@ -1157,7 +1161,7 @@ def model_info(name: str, path=None) -> dict:
     Returns
     -------
     dict
-        ``species`` (name, description, unit per species), ``conditions``
+        ``species`` (name, description, unit and phase per species), ``conditions``
         (name, default, unit per condition) and the model's ``time_unit``.
     """
     from aquakin.schema.loader import load_model
@@ -1181,6 +1185,7 @@ def model_info(name: str, path=None) -> dict:
                 "name": s,
                 "description": m.species_descriptions.get(s, ""),
                 "unit": m.species_units.get(s, ""),
+                "phase": m.species_phases[s],
             }
             for s in m.species
         ],
@@ -1724,11 +1729,14 @@ def catalog() -> dict:
     Returns
     -------
     dict
-        ``categories``, ``setting_types`` and ``kinds`` (one entry per
-        :class:`UnitKind`, in palette order).
+        ``categories``, ``setting_types``, ``kinds`` (one entry per
+        :class:`UnitKind`, in palette order) and ``stream_roles``, the stream
+        names that give a stream its role in a plant's evaluation (a front end
+        suggests them when a stream is named).
     """
     return {
         "categories": list(CATEGORIES),
         "setting_types": dict(SETTING_TYPES),
         "kinds": [k.to_json() for k in unit_kinds().values()],
+        "stream_roles": list(ROLES),
     }

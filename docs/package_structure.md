@@ -47,6 +47,8 @@ aquakin/
 │   │   ├── gases.py                 # gas library (Henry, diffusivity) + the
 │   │   │                            #   gases: block -> CompiledModel.gases, read by
 │   │   │                            #   the units that own a gas phase
+│   │   ├── phases.py                # each species' phase (declared, else the X / S_gas_
+│   │   │                            #   name rule) -> CompiledModel.species_phases
 │   │   ├── populations.py           # populations: block -> CompiledModel.populations
 │   │   │                            #   (biomass, stores, substrates; metadata only)
 │   │   ├── tracing.py               # is_traced: whether a value is a JAX tracer (the one
@@ -210,6 +212,9 @@ aquakin/
 │   │   ├── control_law.py           # control laws as expressions, compiled to JAX
 │   │   ├── signal_bus.py            # signal checks and the cascade order of producers
 │   │   ├── steady.py                # re-exports integrate/steady.py's PTC kernels
+│   │   ├── aeration_history.py      # each aerated tank's kLa over a solution, and the
+│   │   │                            #   aeration energy on it
+│   │   ├── biogas.py                # the digester's biogas from its headspace state
 │   │   ├── performance.py           # evaluate_plant: effluent, energy, sludge and limits
 │   │   │                            #   of any plant, from the streams it names (roles)
 │   │   └── saved/                   # folders of saved results (a study's results/,
@@ -270,8 +275,9 @@ aquakin/
 │   │   │                            #   core/units.py, which only formats units
 │   │   ├── rtd.py                   # RTD analysis (E-curve, Morrill index) and the
 │   │   │                            #   moment fits fit_dispersion / fit_tanks_in_series
-│   │   └── result_files.py          # result files keyed by name (YAML / CSV),
-│   │                                #   read back bit for bit (studies, saved fits)
+│   │   ├── result_files.py          # result files keyed by name (YAML / CSV),
+│   │   │                            #   read back bit for bit (studies, saved fits)
+│   │   └── yaml_text.py             # dump_yaml: the YAML of every file a person reads
 │   │
 │   └── study/                       # studies: analyses saved in a project
 │       ├── common.py                # file names, kinds, states, StudyError, time grids

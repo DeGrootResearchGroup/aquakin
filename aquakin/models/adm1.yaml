@@ -46,18 +46,18 @@ model:
 
 species:
   # --- soluble (kg COD/m3 unless noted) ---
-  - {name: S_su,  description: "Monosaccharides",            units: "kgCOD/m3", default_concentration: 0.0124}
-  - {name: S_aa,  description: "Amino acids",                units: "kgCOD/m3", default_concentration: 0.0055}
-  - {name: S_fa,  description: "Long-chain fatty acids",     units: "kgCOD/m3", default_concentration: 0.1074}
-  - {name: S_va,  description: "Total valerate",             units: "kgCOD/m3", default_concentration: 0.0123}
-  - {name: S_bu,  description: "Total butyrate",             units: "kgCOD/m3", default_concentration: 0.0140}
-  - {name: S_pro, description: "Total propionate",           units: "kgCOD/m3", default_concentration: 0.0176}
-  - {name: S_ac,  description: "Total acetate",              units: "kgCOD/m3", default_concentration: 0.0893}
-  - {name: S_h2,  description: "Hydrogen",                   units: "kgCOD/m3", default_concentration: 2.5e-7}
-  - {name: S_ch4, description: "Methane",                    units: "kgCOD/m3", default_concentration: 0.0555}
-  - {name: S_IC,  description: "Inorganic carbon",           units: "kmolC/m3", default_concentration: 0.0951}
-  - {name: S_IN,  description: "Inorganic nitrogen",         units: "kmolN/m3", default_concentration: 0.0945}
-  - {name: S_I,   description: "Soluble inerts",             units: "kgCOD/m3", default_concentration: 0.1309}
+  - {name: S_su,  description: "Monosaccharides",            units: "kgCOD/m3", default_concentration: 0.0124, phase: soluble}
+  - {name: S_aa,  description: "Amino acids",                units: "kgCOD/m3", default_concentration: 0.0055, phase: soluble}
+  - {name: S_fa,  description: "Long-chain fatty acids",     units: "kgCOD/m3", default_concentration: 0.1074, phase: soluble}
+  - {name: S_va,  description: "Total valerate",             units: "kgCOD/m3", default_concentration: 0.0123, phase: soluble}
+  - {name: S_bu,  description: "Total butyrate",             units: "kgCOD/m3", default_concentration: 0.0140, phase: soluble}
+  - {name: S_pro, description: "Total propionate",           units: "kgCOD/m3", default_concentration: 0.0176, phase: soluble}
+  - {name: S_ac,  description: "Total acetate",              units: "kgCOD/m3", default_concentration: 0.0893, phase: soluble}
+  - {name: S_h2,  description: "Hydrogen",                   units: "kgCOD/m3", default_concentration: 2.5e-7, phase: soluble}
+  - {name: S_ch4, description: "Methane",                    units: "kgCOD/m3", default_concentration: 0.0555, phase: soluble}
+  - {name: S_IC,  description: "Inorganic carbon",           units: "kmolC/m3", default_concentration: 0.0951, phase: soluble}
+  - {name: S_IN,  description: "Inorganic nitrogen",         units: "kmolN/m3", default_concentration: 0.0945, phase: soluble}
+  - {name: S_I,   description: "Soluble inerts",             units: "kgCOD/m3", default_concentration: 0.1309, phase: soluble}
   # --- strong ions (conservative; no reaction terms) ---
   # S_cat and S_an are the lumped strong cations / anions (Na+, K+, Cl-, ...)
   # that set the strong-ion difference in the charge balance. They carry no
@@ -66,25 +66,25 @@ species:
   # carries no strong cations and a small chloride anion (0.0052 kmol/m3); the
   # near-neutral pH (7.27) comes from the ammonium/bicarbonate buffer generated
   # by protein degradation, not from a strong-ion excess.
-  - {name: S_cat, description: "Strong cations",             units: "kmol/m3",  default_concentration: 0.0}
-  - {name: S_an,  description: "Strong anions",              units: "kmol/m3",  default_concentration: 0.0052}
+  - {name: S_cat, description: "Strong cations",             units: "kmol/m3",  default_concentration: 0.0, phase: soluble}
+  - {name: S_an,  description: "Strong anions",              units: "kmol/m3",  default_concentration: 0.0052, phase: soluble}
   # --- particulate ---
-  - {name: X_c,   description: "Composite particulates",     units: "kgCOD/m3", default_concentration: 0.1079}
-  - {name: X_ch,  description: "Carbohydrates",              units: "kgCOD/m3", default_concentration: 0.0205}
-  - {name: X_pr,  description: "Proteins",                   units: "kgCOD/m3", default_concentration: 0.0842}
-  - {name: X_li,  description: "Lipids",                     units: "kgCOD/m3", default_concentration: 0.0436}
-  - {name: X_su,  description: "Sugar degraders",            units: "kgCOD/m3", default_concentration: 0.3122}
-  - {name: X_aa,  description: "Amino-acid degraders",       units: "kgCOD/m3", default_concentration: 0.9317}
-  - {name: X_fa,  description: "LCFA degraders",             units: "kgCOD/m3", default_concentration: 0.3384}
-  - {name: X_c4,  description: "Valerate/butyrate degraders",units: "kgCOD/m3", default_concentration: 0.3258}
-  - {name: X_pro, description: "Propionate degraders",       units: "kgCOD/m3", default_concentration: 0.1011}
-  - {name: X_ac,  description: "Acetate degraders",          units: "kgCOD/m3", default_concentration: 0.6772}
-  - {name: X_h2,  description: "Hydrogen degraders",         units: "kgCOD/m3", default_concentration: 0.2848}
-  - {name: X_I,   description: "Particulate inerts",         units: "kgCOD/m3", default_concentration: 17.2162}
+  - {name: X_c,   description: "Composite particulates",     units: "kgCOD/m3", default_concentration: 0.1079, phase: particulate}
+  - {name: X_ch,  description: "Carbohydrates",              units: "kgCOD/m3", default_concentration: 0.0205, phase: particulate}
+  - {name: X_pr,  description: "Proteins",                   units: "kgCOD/m3", default_concentration: 0.0842, phase: particulate}
+  - {name: X_li,  description: "Lipids",                     units: "kgCOD/m3", default_concentration: 0.0436, phase: particulate}
+  - {name: X_su,  description: "Sugar degraders",            units: "kgCOD/m3", default_concentration: 0.3122, phase: particulate}
+  - {name: X_aa,  description: "Amino-acid degraders",       units: "kgCOD/m3", default_concentration: 0.9317, phase: particulate}
+  - {name: X_fa,  description: "LCFA degraders",             units: "kgCOD/m3", default_concentration: 0.3384, phase: particulate}
+  - {name: X_c4,  description: "Valerate/butyrate degraders",units: "kgCOD/m3", default_concentration: 0.3258, phase: particulate}
+  - {name: X_pro, description: "Propionate degraders",       units: "kgCOD/m3", default_concentration: 0.1011, phase: particulate}
+  - {name: X_ac,  description: "Acetate degraders",          units: "kgCOD/m3", default_concentration: 0.6772, phase: particulate}
+  - {name: X_h2,  description: "Hydrogen degraders",         units: "kgCOD/m3", default_concentration: 0.2848, phase: particulate}
+  - {name: X_I,   description: "Particulate inerts",         units: "kgCOD/m3", default_concentration: 17.2162, phase: particulate}
   # --- gas headspace ---
-  - {name: S_gas_h2,  description: "Hydrogen in headspace",  units: "kgCOD/m3", default_concentration: 1.1e-5}
-  - {name: S_gas_ch4, description: "Methane in headspace",   units: "kgCOD/m3", default_concentration: 1.6535}
-  - {name: S_gas_co2, description: "Carbon dioxide in headspace", units: "kmolC/m3", default_concentration: 0.0135}
+  - {name: S_gas_h2,  description: "Hydrogen in headspace",  units: "kgCOD/m3", default_concentration: 1.1e-5, phase: gas}
+  - {name: S_gas_ch4, description: "Methane in headspace",   units: "kgCOD/m3", default_concentration: 1.6535, phase: gas}
+  - {name: S_gas_co2, description: "Carbon dioxide in headspace", units: "kmolC/m3", default_concentration: 0.0135, phase: gas}
 
 # The microbial populations: each one's biomass, its internal stores, the
 # species it grows on, and the oxidized nitrogen it may produce. Metadata for

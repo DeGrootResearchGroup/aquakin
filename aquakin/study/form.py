@@ -51,6 +51,7 @@ from aquakin.study.study import (
     load_study,
 )
 from aquakin.utils.result_files import read_matrix, read_named_values, read_table
+from aquakin.utils.yaml_text import dump_yaml
 
 __all__ = [
     "UNREADABLE",
@@ -944,7 +945,7 @@ def _write(folder: Path, study: dict, project: Path) -> Path:
     _reactor_files(folder, study, project)
     _relative_flowsheet(folder, study)
     folder.mkdir(parents=True, exist_ok=True)
-    text = yaml.safe_dump({"study": study}, sort_keys=False, allow_unicode=True)
+    text = dump_yaml({"study": study})
     (folder / STUDY_FILE).write_text(text)
     return folder
 

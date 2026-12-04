@@ -537,6 +537,22 @@ def test_a_draft_with_a_required_setting_unset_can_be_saved(tmp_path):
     assert not check_spec(tmp_path / "draft.yaml")["ok"]
 
 
+def test_check_spec_warns_of_an_evaluation_role_left_unnamed():
+    """Naming the stream, as the warning says, clears it."""
+    from aquakin.plant.spec import check_spec
+
+    spec = _bsm1().to_spec()
+    assert check_spec(spec)["warnings"] == []
+    streams = {k: v for k, v in spec["streams"].items() if k != "wastage"}
+    reply = check_spec(dict(spec, streams=streams))
+    assert reply["ok"] and reply["warnings"] == [
+        "no stream is named 'wastage': name it under streams: for an evaluation "
+        "to report the sludge production and age"
+    ]
+    renamed = dict(spec, streams={**streams, "wastage": "underflow_split.waste"})
+    assert check_spec(renamed)["warnings"] == []
+
+
 def test_whole_and_decimal_numbers_are_one_plant():
     from aquakin.plant.spec import spec_fingerprint
 
@@ -1073,7 +1089,8 @@ def _settling_arguments(settling) -> dict:
             if hasattr(settling, f)}  # fmt: skip
 
 
-_INTERFACE = {"kind": "interface", "v_settle": 400.0, "area": 200.0, "remix_rate": 1000.0}
+_INTERFACE = {"kind": "interface", "v_settle": 400.0, "area": 200.0, "remix_rate": 1000.0,
+              "max_thickening": 3.0}
 _LAYERED = {"kind": "layered", "n_layers": 3, "v_settle": 50.0, "area": 20.0, "remix_rate": 1000.0}
 
 
@@ -1093,6 +1110,7 @@ def test_an_sbr_round_trips_through_a_spec_file(tmp_path, written):
         "duration": 0.1,
         "feed": True,
         "decant": False,
+        "waste": False,
         "kla": 0.0,
         "settle": False,
         "mixed": None,
@@ -1175,7 +1193,7 @@ def test_an_sbr_spec_with_defaults_left_out_has_the_same_fingerprint():
 
     spec = _sbr_plant(InterfaceSettling(v_settle=400.0, area=200.0)).to_spec()
     unit = spec["units"]["sbr"]
-    defaults = {"feed": False, "decant": False, "kla": 0.0, "settle": False, "mixed": None}
+    defaults = {"feed": False, "decant": False, "waste": False, "kla": 0.0, "settle": False, "mixed": None}
     short = [
         {k: v for k, v in phase.items() if k not in defaults or v != defaults[k]}
         for phase in unit["phases"]
@@ -1242,3 +1260,40 @@ def test_sized_units_round_trip_with_their_sizes_as_parameters():
         np.asarray(q.default_parameters()), np.asarray(p.default_parameters())
     )
     assert q.to_spec() == spec
+
+
+def test_a_written_spec_reads_as_written_by_hand(tmp_path):
+    """Two units holding the same list are each written in full (no ``&id001``
+    anchor and ``*id001`` alias), and an unset endpoint is left out rather than
+    written ``null``; the file reads back to the same plant."""
+    from aquakin.plant.spec import spec_fingerprint, write_spec
+
+    ports = ["in"]
+    spec = {
+        "name": "p",
+        "options": {"time_unit": "d"},
+        "models": {"asm1": {"source": "shipped"}},
+        "units": {
+            u: {"kind": "cstr", "model": "asm1", "volume": 1.0, "input_port_names": ports,
+                "conditions": {"T": 293.15}}
+            for u in ("a", "b")
+        },
+        "connections": ["a.out -> b.in"],
+    }
+    path = tmp_path / "f.yaml"
+    write_spec(spec, path)
+    text = path.read_text()
+    assert "&id" not in text and "*id" not in text
+    assert text.count("input_port_names:\n    - in\n") == 2
+    assert "endpoint" not in text
+    assert "aeration: null" in text  # a unit keeps every setting, unset ones too
+    back = load_spec_file(path)
+    plant = Plant.from_spec(back, base_dir=tmp_path)
+    assert plant.influent_endpoint is None and plant.effluent_endpoint is None
+    with_nulls = {**back, "influent_endpoint": None, "effluent_endpoint": None}
+    assert spec_fingerprint(back) == spec_fingerprint(with_nulls)
+
+    spec["effluent_endpoint"] = "b.out"
+    write_spec(spec, path)
+    assert "effluent_endpoint: b.out\n" in path.read_text()
+    assert Plant.from_spec(load_spec_file(path), base_dir=tmp_path).effluent_endpoint == "b.out"
