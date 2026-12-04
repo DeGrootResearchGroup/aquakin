@@ -537,6 +537,22 @@ def test_a_draft_with_a_required_setting_unset_can_be_saved(tmp_path):
     assert not check_spec(tmp_path / "draft.yaml")["ok"]
 
 
+def test_check_spec_warns_of_an_evaluation_role_left_unnamed():
+    """Naming the stream, as the warning says, clears it."""
+    from aquakin.plant.spec import check_spec
+
+    spec = _bsm1().to_spec()
+    assert check_spec(spec)["warnings"] == []
+    streams = {k: v for k, v in spec["streams"].items() if k != "wastage"}
+    reply = check_spec(dict(spec, streams=streams))
+    assert reply["ok"] and reply["warnings"] == [
+        "no stream is named 'wastage': name it under streams: for an evaluation "
+        "to report the sludge production and age"
+    ]
+    renamed = dict(spec, streams={**streams, "wastage": "underflow_split.waste"})
+    assert check_spec(renamed)["warnings"] == []
+
+
 def test_whole_and_decimal_numbers_are_one_plant():
     from aquakin.plant.spec import spec_fingerprint
 
