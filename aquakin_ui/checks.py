@@ -100,6 +100,22 @@ def unit_errors(self: Editor) -> dict[str, str]:
     return {uid: e for uid, (_, e) in self._unit_checks.items() if e and uid in self.doc.units}
 
 
+def plant_findings(self: Editor, plant: dict | None) -> tuple[list[str], list[str]]:
+    """``(errors, warnings)`` from the worker's check of the whole plant: the
+    reason it did not build, or the unit findings of the plant it built (two
+    declared units that disagree are an error, the rest warnings), then the
+    reply's own warnings. Nothing until a check of the plant has answered."""
+    if plant is None:
+        return [], []
+    if not plant.get("ok"):
+        return [f"plant: {plant['error']}"], []
+    errors, warnings = [], []
+    for issue in plant.get("unit_issues", []):
+        found = errors if issue["severity"] == "error" else warnings
+        found.append(f"{issue['where']}: {issue['detail']}")
+    return errors, warnings + list(plant.get("warnings", []))
+
+
 def unit_status(self: Editor, uid: str) -> tuple[str, str | None]:
     """aquakin's verdict on unit ``uid`` as the unit form shows it:
     ``("checking", None)`` until a check of its current settings has finished

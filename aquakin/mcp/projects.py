@@ -325,9 +325,10 @@ def mass_balance(path: str, components: list[str] | None = None) -> dict:
         ``window``, ``time_unit``, ``rtol``, ``closed``, ``influents``,
         ``outlets``, ``gas_detail`` and, per component, ``inflow``,
         ``outflow``, ``gas``, ``accumulation``, ``imbalance``,
-        ``relative_imbalance``, ``closed`` and ``notes``. The flows are
-        integrated over the saved times, so a coarse save grid leaves an
-        imbalance of its own.
+        ``relative_imbalance``, ``closed``, ``notes``, and the breakdowns
+        that locate an imbalance: ``inflow_by_source``, ``outflow_by_outlet``
+        and ``accumulation_by_unit``. The flows are integrated over the saved
+        times, so a coarse save grid leaves an imbalance of its own.
     """
     from aquakin.study import study_mass_balance
 

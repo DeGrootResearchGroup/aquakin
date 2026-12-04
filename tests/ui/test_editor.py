@@ -857,6 +857,42 @@ def test_a_channel_of_your_own_is_written_from_the_study_dialog(tmp_path):
         ed.worker.stop()
 
 
+def test_the_plants_findings_reach_the_checks_tab(tmp_path):
+    """The whole plant's check reaches the page split by severity: a unit
+    finding marked an error joins the errors, the other findings and the
+    reply's own warnings are the warnings; a plant that did not build gives its
+    reason alone. A plant with an activated-sludge tank and no named effluent
+    or wastage stream is warned about, from aquakin's own reply."""
+    project = _study_project(tmp_path)
+    server = get_server(name="aquakin-ui-findings-test", client_type="vue3")
+    ed = Editor(server, worker=InProcessWorker(), path=project / "flowsheet.yaml")
+    try:
+        assert ed._check_unit("tank") is None
+        assert ed._check_plant()["ok"]
+        ed.publish(checks=False)
+        assert ed.state.errors == []
+        assert [w.split(":")[0] for w in ed.state.check_warnings] == [
+            "no stream is named 'effluent'",
+            "no stream is named 'wastage'",
+        ]
+        reply = {
+            "ok": True,
+            "unit_issues": [
+                {"severity": "error", "where": "tank -> clarifier", "detail": "units disagree"},
+                {"severity": "warning", "where": "model 'm'", "detail": "no time unit"},
+            ],
+            "warnings": ["no stream is named 'effluent'"],
+        }
+        assert ed.plant_findings(reply) == (
+            ["tank -> clarifier: units disagree"],
+            ["model 'm': no time unit", "no stream is named 'effluent'"],
+        )
+        assert ed.plant_findings({"ok": False, "error": "no unit"}) == (["plant: no unit"], [])
+        assert ed.plant_findings(None) == ([], [])
+    finally:
+        ed.worker.stop()
+
+
 def test_errors_reach_the_page_without_class_names_and_simulate_reports_a_broken_study(
     tmp_path,
 ):

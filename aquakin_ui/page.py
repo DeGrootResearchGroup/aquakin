@@ -255,6 +255,17 @@ def _side_panel(self: Editor) -> None:
                         base_color="error",
                         lines="three",
                     )
+                with html.Div(v_if="check_warnings.length"):
+                    html.Div("Warnings", classes="text-overline mt-2")
+                    with v3.VList(density="compact"):
+                        v3.VListItem(
+                            v_for="w in check_warnings",
+                            key="w",
+                            subtitle=("w",),
+                            prepend_icon="mdi-alert-outline",
+                            base_color="warning",
+                            lines="three",
+                        )
                 html.Div("Product streams (unconnected outputs)", classes="text-overline mt-2")
                 with v3.VList(density="compact"):
                     v3.VListItem(

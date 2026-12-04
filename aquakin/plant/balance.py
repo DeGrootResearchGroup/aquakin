@@ -90,6 +90,15 @@ class ComponentBalance:
         per unit whose inventory of this component is an estimate (a
         ``lumped_tss`` Takács settler for N and P). Empty when every inventory
         is exact.
+    inflow_by_source : dict
+        ``inflow`` by where it entered: ``{influent or dosing unit: g}``.
+    outflow_by_outlet : dict
+        ``outflow`` by the terminal stream it left through: ``{"unit.port": g}``.
+    accumulation_by_unit : dict
+        ``accumulation`` by the unit that holds it: ``{unit: g}``, every unit
+        with a state.
+
+    Each of the three sums, in its order, to its total.
     """
 
     component: str
@@ -99,6 +108,9 @@ class ComponentBalance:
     accumulation: float
     imbalance: float
     notes: list[str] = field(default_factory=list)
+    inflow_by_source: dict[str, float] = field(default_factory=dict)
+    outflow_by_outlet: dict[str, float] = field(default_factory=dict)
+    accumulation_by_unit: dict[str, float] = field(default_factory=dict)
 
     @property
     def relative_imbalance(self) -> float:
@@ -262,17 +274,25 @@ def _content_by_model(plant, comps, params):
     return {name: {q: _content(net, q) for q in comps} for name, net in models.items()}
 
 
+def _total(by_name: dict, q: str) -> float:
+    """The sum of component ``q`` over ``{name: {component: g}}``, in its order."""
+    total = 0.0
+    for amounts in by_name.values():
+        total += amounts[q]
+    return total
+
+
 def _inflow_terms(plant, t, comps, in_names, content_by_model):
-    """Component carried in by every influent series over the window (g)."""
-    inflow = dict.fromkeys(comps, 0.0)
+    """Component carried in by each influent series over the window,
+    ``{influent: {component: g}}``."""
+    inflow = {}
     for name in in_names:
         series = plant.influents[name]
         net = series.model
         cvec = content_by_model[net.name]
         Q = np.asarray([float(series.at(tt).Q) for tt in t])
         C = np.asarray([np.asarray(series.at(tt).C) for tt in t])
-        for q in comps:
-            inflow[q] += float(np.trapezoid(_flux(Q, C, cvec[q]), t))
+        inflow[name] = {q: float(np.trapezoid(_flux(Q, C, cvec[q]), t)) for q in comps}
     return inflow
 
 
@@ -282,8 +302,9 @@ def _dosing_inflow(plant, solution, t, comps, content_by_model, params):
     A DosingUnit adds its reagent's mass to the through-stream from outside the
     plant boundary, so it is a component source -- counted as inflow (the
     through-stream's own mass already enters via its upstream influent).
+    ``{dosing unit: {component: g}}``.
     """
-    inflow = dict.fromkeys(comps, 0.0)
+    inflow = {}
     for uname, u in plant.units.items():
         if not isinstance(u, ReagentDosingUnit):
             continue
@@ -291,14 +312,14 @@ def _dosing_inflow(plant, solution, t, comps, content_by_model, params):
         comp_vec = np.asarray(u.reagent.composition)
         Q_dose = dose_flow_series(plant, uname, t, solution, params)
         C_dose = np.broadcast_to(comp_vec, (len(t), comp_vec.shape[0]))
-        for q in comps:
-            inflow[q] += float(np.trapezoid(_flux(Q_dose, C_dose, cvec[q]), t))
+        inflow[uname] = {q: float(np.trapezoid(_flux(Q_dose, C_dose, cvec[q]), t)) for q in comps}
     return inflow
 
 
 def _outflow_terms(plant, solution, t, comps, effluent_ports, content_by_model, params):
-    """Component carried out by every terminal (boundary) material stream (g)."""
-    outflow = dict.fromkeys(comps, 0.0)
+    """Component carried out by each terminal (boundary) material stream,
+    ``{"unit.port": {component: g}}``."""
+    outflow = {}
     if effluent_ports:
         # The output sweep is rebuilt once and cached on the solution.
         streams = plant._cached_streams(solution, params)
@@ -306,8 +327,10 @@ def _outflow_terms(plant, solution, t, comps, effluent_ports, content_by_model, 
             unit, port = plant._parse_endpoint(ep, role="source")
             Q, C = streams[(unit, port)]
             cvec = content_by_model[plant.units[unit].model.name]
-            for q in comps:
-                outflow[q] += float(np.trapezoid(_flux(np.asarray(Q), np.asarray(C), cvec[q]), t))
+            outflow[ep] = {
+                q: float(np.trapezoid(_flux(np.asarray(Q), np.asarray(C), cvec[q]), t))
+                for q in comps
+            }
     return outflow
 
 
@@ -332,18 +355,21 @@ def _gas_export_terms(plant, solution, comps, content_by_model, params):
 
 
 def _accumulation_terms(plant, solution, comps, content_by_model, params):
-    """Change in each component's plant inventory, ``inventory(t1) − inventory(t0)`` (g)."""
-    accumulation = dict.fromkeys(comps, 0.0)
+    """Change in each unit's component inventory, ``inventory(t1) − inventory(t0)``,
+    ``{unit: {component: g}}`` over the units with a state (a stateless unit
+    holds nothing)."""
+    accumulation = {}
     layout = plant._state_layout
     for unit_name, (start, size) in layout.items():
+        if size == 0:
+            continue
         inv0 = _unit_inventory(
             plant, unit_name, solution.state[0][start : start + size], content_by_model, params
         )
         inv1 = _unit_inventory(
             plant, unit_name, solution.state[-1][start : start + size], content_by_model, params
         )
-        for q in comps:
-            accumulation[q] += inv1.get(q, 0.0) - inv0.get(q, 0.0)
+        accumulation[unit_name] = {q: inv1.get(q, 0.0) - inv0.get(q, 0.0) for q in comps}
     return accumulation
 
 
@@ -421,12 +447,15 @@ def mass_balance(
         effluent_ports = list(plant.check().dangling_outputs)
     in_names = list(plant.influents) if influent_ports is None else list(influent_ports)
 
-    inflow = _inflow_terms(plant, t, comps, in_names, content_by_model)
+    influents = _inflow_terms(plant, t, comps, in_names, content_by_model)
     dosing = _dosing_inflow(plant, solution, t, comps, content_by_model, params)
-    for q in comps:
-        inflow[q] += dosing[q]
-    outflow = _outflow_terms(plant, solution, t, comps, effluent_ports, content_by_model, params)
-    accumulation = _accumulation_terms(plant, solution, comps, content_by_model, params)
+    outlets = _outflow_terms(plant, solution, t, comps, effluent_ports, content_by_model, params)
+    units = _accumulation_terms(plant, solution, comps, content_by_model, params)
+    # Each total is summed in its sources' order, the dosed reagent after the influents.
+    inflow = {q: _total(influents, q) + _total(dosing, q) for q in comps}
+    outflow = {q: _total(outlets, q) for q in comps}
+    accumulation = {q: _total(units, q) for q in comps}
+    sources = {**influents, **dosing}
     gas, gas_detail = _gas_terms(plant, solution, comps, content_by_model, params)
 
     notes = _inventory_notes(plant, comps)
@@ -441,6 +470,9 @@ def mass_balance(
             accumulation=accumulation[q],
             imbalance=imb,
             notes=notes[q],
+            inflow_by_source={name: g[q] for name, g in sources.items()},
+            outflow_by_outlet={name: g[q] for name, g in outlets.items()},
+            accumulation_by_unit={name: g[q] for name, g in units.items()},
         )
     return MassBalance(
         components=out,
