@@ -14,8 +14,9 @@ Two closely related tabulation workflows:
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Protocol, runtime_checkable
 
 import numpy as np
 
@@ -207,13 +208,20 @@ class KPIComparison:
         return self.table()
 
 
+@runtime_checkable
+class _KpiReport(Protocol):
+    """A report that lists its key performance indicators (the plant's cost,
+    carbon-footprint and benchmark evaluations)."""
+
+    def kpis(self) -> Mapping[str, float]: ...
+
+
 def _kpis_of(report) -> dict:
     """Extract a ``{kpi: value}`` mapping from a report object or plain dict."""
     if isinstance(report, dict):
         return dict(report)
-    kpis = getattr(report, "kpis", None)
-    if callable(kpis):
-        return dict(kpis())
+    if isinstance(report, _KpiReport):
+        return dict(report.kpis())
     raise TypeError(
         f"a KPI report must be a dict or expose a kpis() method; got {type(report).__name__}."
     )

@@ -31,6 +31,7 @@ import diffrax
 import jax
 import jax.numpy as jnp
 import numpy as np
+from jax.typing import ArrayLike
 
 from aquakin.core.conditions import SpatialConditions
 from aquakin.core.hints import did_you_mean
@@ -204,7 +205,7 @@ class _AxialFlowReactor(GradientCheckMixin):
 
     _kind: str
     _fluxes: Callable
-    _dispersion: object
+    _dispersion: ArrayLike
     _geometry_key: Callable[[], tuple]
 
     def _setup(self, model, conditions, grid: Grid1D, settings: SolverSettings) -> None:
@@ -615,6 +616,7 @@ class DispersedFlowReactor(_AxialFlowReactor):
             _require_nonnegative(dispersion_number, "dispersion_number")
             dispersion = dispersion_number * self.velocity * self.length
         else:
+            assert dispersion is not None, "exactly one of the two is given"
             _require_nonnegative(dispersion, "dispersion")
         self._dispersion = dispersion
         self._setup(model, conditions, grid, settings)

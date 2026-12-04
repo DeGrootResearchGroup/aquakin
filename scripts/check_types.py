@@ -46,24 +46,9 @@ PACKAGE = "aquakin"
 # Pre-existing debt: file -> pyright errors. Lower an entry when you fix some;
 # delete it at 0. Never raise one: fix the error instead.
 RECORDED: dict[str, int] = {
-    "aquakin/core/lexer.py": 1,
-    "aquakin/core/nodes.py": 3,
-    "aquakin/core/parser.py": 1,
-    "aquakin/core/registry.py": 2,
-    "aquakin/core/vector_kernel.py": 1,
-    "aquakin/integrate/_solver.py": 2,
-    "aquakin/integrate/calibration/multistart.py": 1,
-    "aquakin/integrate/calibration/problem.py": 1,
-    "aquakin/integrate/cfd.py": 1,
-    "aquakin/integrate/dispersed_flow.py": 1,
-    "aquakin/integrate/scenarios.py": 3,
-    "aquakin/plant/bsm/bsm2.py": 3,
     "aquakin/plant/catalog.py": 5,
     "aquakin/plant/ifas.py": 2,
-    "aquakin/plant/recycle.py": 1,
     "aquakin/plant/spec.py": 2,
-    "aquakin/schema/model_spec.py": 1,
-    "aquakin/utils/units.py": 1,
 }
 
 

@@ -55,6 +55,7 @@ EXPORTED = [
     "validate_C0_params",
     "validate_t_eval",
     "with_adjoint",
+    "with_dtmax",
 ]
 
 

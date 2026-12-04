@@ -537,6 +537,40 @@ def test_laplace_dtmax_reconstructs_tighter_reactor(simple_model):
     )
 
 
+def test_laplace_dtmax_keeps_a_biofilm_reactors_geometry(simple_model):
+    """A tighter Laplace ``dtmax`` caps a copy of the fit's reactor; it does not
+    rebuild one from (model, conditions, settings), which a biofilm reactor's
+    required geometry arguments made fail with a ``TypeError``."""
+    reactor = aquakin.BiofilmReactor(
+        simple_model,
+        aquakin.SpatialConditions.uniform(1, T=293.15),
+        n_layers=2,
+        thickness=1e-3,
+        area_per_volume=100.0,
+        diffusivity=1e-3,
+        boundary_layer=1e-4,
+    )
+    C0 = jnp.zeros((reactor.n_layers + 1, simple_model.n_species)).at[0, 0].set(1.0)
+    tp = simple_model.default_parameters().at[0].set(0.25)
+    t = jnp.linspace(0.5, 5.0, 6)
+    obs = reactor.solve(C0, params=tp, t_span=(0.0, 5.0), t_eval=t).C_named("B")
+    result = aquakin.calibrate(
+        reactor,
+        C0,
+        observations=obs,
+        t_obs=t,
+        free_params=["A_to_B.k"],
+        transforms={"A_to_B.k": "positive_log"},
+        observed_species=["B"],
+        loss="nll",
+        sigma=jnp.asarray(0.02),
+        laplace=LaplaceConfig(method="gauss_newton", dtmax=0.05),
+    )
+    assert result.params_named["A_to_B.k"] == pytest.approx(0.25, rel=1e-6)
+    std = result.params_named_std["A_to_B.k"]
+    assert np.isfinite(std) and 0.0 < std < 0.25
+
+
 def test_unknown_laplace_method_rejected(setup):
     reactor, C0, t_obs, obs_clean, _ = setup
     with pytest.raises(ValueError, match=r"laplace_method must be 'fd' or 'gauss_newton'"):
