@@ -30,6 +30,7 @@ from aquakin.study.form import (
     study_results,
     update_study,
 )
+from aquakin.study.balance import study_mass_balance
 from aquakin.study.charts import study_charts, study_comparison
 from aquakin.study.project import project_settings, set_csv_style
 from aquakin.study.query import read_results
@@ -72,6 +73,7 @@ __all__ = [
     "study_charts",
     "study_comparison",
     "study_form",
+    "study_mass_balance",
     "study_results",
     "unfreeze_study",
     "update_study",

@@ -24,8 +24,9 @@ study samples another study's fit (`fit:`, below). The design and the owner's de
 `running.py` (the run in progress) <
 `project.py` (the project's `aquakin.yaml`) <
 `analysis.py` (what both targets share) < `reactor.py` (the reactor target) <
-`study.py` (schema, run, check, freeze) < `form.py`, `query.py`
-(`read_results`), `size.py` (`estimate_results`) < `charts.py`
+`study.py` (schema, run, check, freeze) < `rebuild.py` (`rebuild_run`) <
+`form.py`, `query.py` (`read_results`), `balance.py` (`study_mass_balance`),
+`size.py` (`estimate_results`) < `charts.py`
 (`study_charts`). A lower module never imports a higher one; `study.py` re-exports what tests and the worker take. The results
 folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/`.
 
@@ -144,7 +145,8 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   `read_results`, for every front end. `T` is shown in °C; files keep kelvin.
 - **`read_results(path, "stream:<name>")` rebuilds a stream** from `states/*.csv`
   and `parameters.yaml` through `plant.stream` (owner's decision D4): only for a
-  fresh study with every unit's state saved.
+  fresh study with every unit's state saved. **Anything else computed from a saved
+  run goes through `rebuild_run`** (`study_mass_balance`), refusing the same studies.
 - **A run writes CSV in its project's style** (`aquakin.yaml` `results.csv`,
   owner's decision) through `csv_style(...)` around the runner, never a style
   passed by a runner; **every reader detects a file's style** (`detect_csv_style`),
