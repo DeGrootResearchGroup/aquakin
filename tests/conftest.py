@@ -47,7 +47,20 @@ TSS_FACTOR_PARAMS = {
 _watchdog_fired = False
 
 
+@pytest.hookimpl(wrapper=True)
 def pytest_runtest_teardown(item, nextitem):
+    """Run :func:`check_memory` once the item's own teardown has finished.
+
+    Failing before that would leave the item half torn down, and pytest would
+    then refuse the next test's setup ("previous item was not torn down
+    properly"), blaming a second, innocent test for the same warning.
+    """
+    result = yield
+    check_memory(item)
+    return result
+
+
+def check_memory(item):
     """Fail loudly when a shard's free memory hits the floor (see mem_watchdog).
 
     Runs after every test; a no-op unless ``AQUAKIN_TEST_MEM_WATCHDOG=1`` and
