@@ -114,7 +114,11 @@ paths:
   rather than editing the balance helper. Contract covered by
   `test_mass_balance_plant.py::test_stateful_units_own_their_component_inventory`.
   `imbalance = in − out − gas − accumulation` is the closure; `mb["N"]`,
-  `mb.closed(rtol)`, `mb.summary()`, `mb[q].relative_imbalance`. Everything is on
+  `mb.closed(rtol)`, `mb.summary()`, `mb[q].relative_imbalance`. The
+  per-name breakdowns (`inflow_by_source`, `outflow_by_outlet`,
+  `accumulation_by_unit`) are what the totals are summed from, in order, so the
+  totals stay bit-identical to summing the terms directly: compute a total from
+  its breakdown, never separately. Everything is on
   one canonical g basis (g COD / g N / g P), so the ASM water line (g/m³) and the
   ADM digester (kg/m³, kmol/m³) sum via `aquakin.composition_table` /
   `aquakin.canonical_content` (the shipped per-species COD/N/P content tables;

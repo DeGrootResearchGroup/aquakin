@@ -2060,6 +2060,11 @@ def test_a_runs_mass_balance_is_the_plants_on_the_saved_states(project):
         for term in ("inflow", "outflow", "gas", "accumulation"):
             # the states round-trip through the CSV, so to its precision
             assert figures[term] == pytest.approx(getattr(direct[name], term), rel=1e-6)
+        for part in ("inflow_by_source", "outflow_by_outlet", "accumulation_by_unit"):
+            assert figures[part] == pytest.approx(getattr(direct[name], part), rel=1e-6)
+        assert list(figures["inflow_by_source"]) == ["feed"]
+        assert figures["outflow_by_outlet"] == {"tank.out": figures["outflow"]}
+        assert figures["accumulation_by_unit"] == {"tank": figures["accumulation"]}
         assert figures["closed"] == (abs(figures["relative_imbalance"]) <= 1e-2)
     assert reply["components"]["COD"]["inflow"] == pytest.approx(
         2000.0 * 0.5 * sum(FEED[s] for s in ("SI", "SS", "XI", "XS", "XB_H")), rel=1e-9)

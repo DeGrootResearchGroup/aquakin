@@ -153,9 +153,8 @@ class Editor:
         ]
         errors = [f"{uid}: {e}" for uid, e in unit_errors.items()]
         errors += [f"{uid}.{p} is not fed" for uid, ps in unfed.items() for p in ps]
-        if plant and not plant.get("ok"):
-            errors.append(f"plant: {plant['error']}")
-        self.state.errors = errors
+        extra, self.state.check_warnings = self.plant_findings(plant)
+        self.state.errors = errors + extra
         self.state.products = [f"{uid}.{p}" for uid, ps in dangling.items() for p in ps]
         self.state.n_recycles = len(back)
         self.state.plant_name = self.doc.meta.get("name", "plant")
@@ -520,6 +519,7 @@ class Editor:
     _ask_plant = checks._ask_plant
     _check_plant = checks._check_plant
     unit_errors = checks.unit_errors
+    plant_findings = checks.plant_findings
     unit_status = checks.unit_status
     schedule_checks = checks.schedule_checks
     _run_checks = checks._run_checks

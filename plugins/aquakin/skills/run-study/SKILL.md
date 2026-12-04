@@ -35,7 +35,9 @@ results and run record. Use the aquakin MCP tools for every step.
    the numbers the user asked for, with their units, and any notes (stale
    inputs, a newer aquakin).
    - Before trusting a simulation's numbers, `mass_balance` says whether the
-     run conserves COD, N and P (it needs the run's unit states saved).
+     run conserves COD, N and P (it needs the run's unit states saved); when
+     one does not close, its `*_by_unit` / `*_by_source` / `*_by_outlet`
+     breakdowns say which unit or stream holds the difference.
    - To see a series rather than read it, or to show the user, call `chart`:
      a run in time's streams and channels (with `t` and a `limit`), or an
      analysis's own charts. To compare scenarios, run each as its own study and

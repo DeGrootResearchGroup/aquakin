@@ -46,8 +46,11 @@ def study_mass_balance(path, components=("COD", "N", "P")) -> dict:
         ``components``: per component, in canonical grams over the window,
         ``inflow``, ``outflow``, ``gas``, ``accumulation``, ``imbalance``
         (``inflow - outflow - gas - accumulation``), ``relative_imbalance``
-        (as a fraction of the largest flow), ``closed`` and ``notes`` (why
-        a unit's inventory is an estimate).
+        (as a fraction of the largest flow), ``closed``, ``notes`` (why
+        a unit's inventory is an estimate), and the three totals by where
+        they happen: ``inflow_by_source`` (``{influent or dosing unit: g}``),
+        ``outflow_by_outlet`` (``{"unit.port": g}``) and
+        ``accumulation_by_unit`` (``{unit: g}``), each summing to its total.
 
     Raises
     ------
@@ -73,7 +76,7 @@ def study_mass_balance(path, components=("COD", "N", "P")) -> dict:
         "closed": mb.closed(BALANCE_RTOL),
         "influents": list(mb.influent_ports),
         "outlets": list(mb.effluent_ports),
-        "gas_detail": {k: float(v) for k, v in mb.gas_detail.items()},
+        "gas_detail": _grams(mb.gas_detail),
         "components": {
             name: {
                 "inflow": c.inflow,
@@ -84,7 +87,15 @@ def study_mass_balance(path, components=("COD", "N", "P")) -> dict:
                 "relative_imbalance": c.relative_imbalance,
                 "closed": abs(c.relative_imbalance) <= BALANCE_RTOL,
                 "notes": list(c.notes),
+                "inflow_by_source": _grams(c.inflow_by_source),
+                "outflow_by_outlet": _grams(c.outflow_by_outlet),
+                "accumulation_by_unit": _grams(c.accumulation_by_unit),
             }
             for name, c in mb.components.items()
         },
     }
+
+
+def _grams(by_name: dict) -> dict[str, float]:
+    """``{name: g}`` with plain floats, for a JSON reply."""
+    return {name: float(g) for name, g in by_name.items()}
