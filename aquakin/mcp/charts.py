@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 
 from aquakin.core.charts import ChartSpec, Reference, summarize, to_svg
 
-__all__ = ["MAX_CHARTS", "Picture", "chart"]
+__all__ = ["MAX_CHARTS", "Picture", "chart", "compare"]
 
 #: The most charts one call draws: each picture costs the conversation about as
 #: much as a long answer.
@@ -50,6 +50,22 @@ def _drawn(specs: list[ChartSpec]) -> tuple[tuple, tuple]:
         return (), tuple(to_svg(s) for s in specs)
 
 
+def _with_limit(spec: ChartSpec, limit) -> ChartSpec:
+    """``spec`` with a permit limit drawn, when one is given."""
+    if limit is None:
+        return spec
+    return replace(spec, references=[Reference(float(limit), "limit")])
+
+
+def _picture(specs: list[ChartSpec], notes: list[str]) -> Picture:
+    """The charts drawn, with their summaries and ``notes`` as the text."""
+    png, svg = _drawn(specs)
+    summary = "\n\n".join([*(summarize(s) for s in specs), *notes])
+    if svg:
+        summary += "\n\n(matplotlib is not installed, so the charts are SVG text.)"
+    return Picture(summary, png, svg)
+
+
 def _specs(path, streams, channels, t, limit, which) -> tuple[list, list[str]]:
     """The charts asked for, and the notes on what was left out."""
     from aquakin.study.charts import chart_specs, series_chart
@@ -58,9 +74,7 @@ def _specs(path, streams, channels, t, limit, which) -> tuple[list, list[str]]:
         if not (streams and channels):
             raise ValueError("give streams and channels together (t and limit go with them)")
         spec = series_chart(path, streams, channels, None if t is None else tuple(t))
-        if limit is not None:
-            spec = replace(spec, references=[Reference(float(limit), "limit")])
-        return [spec], []
+        return [_with_limit(spec, limit)], []
     named = chart_specs(path)
     if which is not None:
         unknown = [w for w in which if w not in dict(named)]
@@ -124,8 +138,42 @@ def chart(
         return Picture(
             "This study's results are tables, with no charts: read them with study_results."
         )
-    png, svg = _drawn(specs)
-    summary = "\n\n".join([*(summarize(s) for s in specs), *notes])
-    if svg:
-        summary += "\n\n(matplotlib is not installed, so the charts are SVG text.)"
-    return Picture(summary, png, svg)
+    return _picture(specs, notes)
+
+
+def compare(
+    paths: list[str],
+    stream: str,
+    channel: str,
+    t: list[float] | None = None,
+    limit: float | None = None,
+) -> Picture:
+    """Compare one channel of one stream across several simulations in time
+    (scenarios of one plant, or of several projects): one chart, a line per
+    study, with each study's numbers in words.
+
+    Parameters
+    ----------
+    paths : list of str
+        The study folders, each a simulation run in time; each line is named
+        after its study.
+    stream : str
+        The stream (a name or ``"unit.port"``), in every study.
+    channel : str
+        Its channel: a species, ``Q``, ``T`` (°C) or a measurement (``TN``,
+        ``COD``, ...) every run saved.
+    t : list of float, optional
+        ``[start, end]``: only this time window, in the results' ``time_unit``.
+    limit : float, optional
+        A horizontal line at this value, in the channel's unit (a permit limit).
+
+    Returns
+    -------
+    Picture
+        The summary as text, then the chart as an image (as SVG text when
+        matplotlib is not installed).
+    """
+    from aquakin.study.charts import study_comparison
+
+    spec = study_comparison(paths, stream, channel, None if t is None else tuple(t))
+    return _picture([_with_limit(spec, limit)], [])

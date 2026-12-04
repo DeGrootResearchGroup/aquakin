@@ -331,6 +331,11 @@ svg = to_svg(spec)
 ax = draw(stream_chart(saved, "effluent", ["TN"]))
 ```
 
+`comparison_chart` puts one channel of one stream from several runs on one
+chart, a line per run named as you name it (`comparison_chart({"base": week,
+"saved": saved}, "effluent", "TN")`); for studies, `aquakin.study.study_comparison`
+takes their folders.
+
 ### A study of a batch reactor
 
 A `calibrate`, `profile` or `fisher` study can study a batch reactor instead of
