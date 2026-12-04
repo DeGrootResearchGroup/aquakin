@@ -6,23 +6,25 @@ calibration's fit against its data per channel, a profile, and a posterior's
 histogram per parameter. :func:`study_charts` draws them as SVG for the editor,
 which draws nothing itself; the assistant's ``chart`` tool draws them as PNG.
 :func:`series_chart` puts channels of several streams of a run in time on one
-chart, over a time window.
+chart, over a time window, and :func:`study_comparison` one channel of one
+stream across several studies.
 """
 
 from __future__ import annotations
 
 from functools import partial
+from pathlib import Path
 
 from aquakin.core.charts import ChartSpec, to_svg
 from aquakin.core.charts.svg import MAX_POINTS
 from aquakin.integrate.charts import fit_chart, histogram_chart, profile_chart
-from aquakin.plant.charts import SERIES_TABLES, saved_table, stream_chart
+from aquakin.plant.charts import SERIES_TABLES, comparison_chart, saved_table, stream_chart
 from aquakin.plant.saved.index import DATA_TABLE
 from aquakin.study.common import StudyError
 from aquakin.study.form import study_results
 from aquakin.study.query import read_results
 
-__all__ = ["CHARTED", "chart_specs", "series_chart", "study_charts"]
+__all__ = ["CHARTED", "chart_specs", "series_chart", "study_charts", "study_comparison"]
 
 #: A profile's threshold when its summary does not record one: the rise of the
 #: loss that bounds a 95 % interval of one parameter (half the chi-square 3.84).
@@ -180,6 +182,80 @@ def study_charts(path, stream: str | None = None, channels=None) -> list[dict]:
     return [{"channel": c, "svg": to_svg(spec)} for c, spec in chart_specs(path, stream, channels)]
 
 
+def _simulation_index(path) -> dict:
+    """A run in time's results index.
+
+    Raises
+    ------
+    StudyError
+        If the study has no results or is not a simulation.
+    """
+    index = read_results(path)
+    if index["kind"] != "simulate":
+        raise StudyError(
+            f"a {index['kind']} study has no streams in time; its own charts take no streams"
+        )
+    return index
+
+
+def _names(paths: list[Path]) -> list[str]:
+    """Each study's name in a comparison: its folder's, preceded by as many of
+    its project's folders as it takes to tell the studies apart (the
+    ``studies`` folder between them left out)."""
+    for depth in range(max(len(p.parts) for p in paths)):
+        names = [
+            "/".join([*p.parent.parent.parts[len(p.parent.parent.parts) - depth :], p.name])
+            for p in paths
+        ]
+        if len(set(names)) == len(names):
+            return names
+    return [str(p) for p in paths]
+
+
+def study_comparison(paths, stream: str, channel: str, t=None) -> ChartSpec:
+    """One channel of one stream across several runs in time: a series per study.
+
+    Parameters
+    ----------
+    paths : sequence of str or pathlib.Path
+        The folders of ``simulate`` studies run in time (of one project, or of
+        several), each series named after its study.
+    stream : str
+        The stream, in every study.
+    channel : str
+        Its channel (see :func:`~aquakin.plant.charts.stream_chart`).
+    t : (float, float), optional
+        Only the times in this window, in the results' ``time_unit``.
+
+    Returns
+    -------
+    ChartSpec
+
+    Raises
+    ------
+    StudyError
+        If a study has no results, or they hold no series in time.
+    ValueError
+        If there is no study, a study is named twice, or the studies' times
+        are in different units.
+    KeyError
+        If a study's stream has no such channel.
+
+    Examples
+    --------
+    >>> study_comparison(["project/studies/base", "project/studies/aerated"],
+    ...                  "effluent", "TN")  # doctest: +SKIP
+    """
+    folders = [Path(p).resolve() for p in paths]
+    if len(set(folders)) < len(folders):
+        raise ValueError("a study is named twice: compare each study once")
+    tables = {
+        name: _series_table(p, _simulation_index(p), [stream], [channel], t)
+        for name, p in zip(_names(folders), folders)
+    }
+    return comparison_chart(tables, stream, channel)
+
+
 def series_chart(path, streams, channels, t=None) -> ChartSpec:
     """One chart of channels of one or more streams of a run in time.
 
@@ -207,9 +283,5 @@ def series_chart(path, streams, channels, t=None) -> ChartSpec:
     """
     streams = [streams] if isinstance(streams, str) else list(streams)
     channels = [channels] if isinstance(channels, str) else list(channels)
-    index = read_results(path)
-    if index["kind"] != "simulate":
-        raise StudyError(
-            f"a {index['kind']} study has no streams in time; its own charts take no streams"
-        )
+    index = _simulation_index(path)
     return stream_chart(_series_table(path, index, streams, channels, t), streams, channels)

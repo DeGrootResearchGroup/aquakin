@@ -110,3 +110,61 @@ def test_a_steady_state_or_an_analysis_has_no_streams_in_time(run, monkeypatch):
     monkeypatch.setattr("aquakin.study.charts.read_results", lambda path: {"kind": "fisher"})
     with pytest.raises(st.StudyError, match="a fisher study has no streams in time"):
         series_chart(run, "tank", "SNH")
+
+
+def _scenario(project, name: str, snh) -> str:
+    """A second run of the tank's study in ``project``, its SNH ``snh``."""
+    import shutil
+
+    path = project / "studies" / name
+    shutil.copytree(project / "studies" / "short", path)
+    st.write_trajectory(path / "results" / "streams.csv", T, {"tank.SNH": snh, "tank.Q": 0 * T + 2000})
+    return str(path)
+
+
+def test_compare_draws_one_channel_of_several_studies(run):
+    """One chart, a line per study named after it, with the limit, through
+    the client; the image is the comparison drawn."""
+    from aquakin.study import study_comparison
+
+    other = _scenario(run.parent.parent, "aerated", 20 - 10 * T)
+    text, image = _content("compare", paths=[str(run), other], stream="tank", channel="SNH",
+                           limit=15)
+    spec = study_comparison([run, other], "tank", "SNH")
+    assert [s.label for s in spec.series] == ["short", "aerated"]
+    assert spec.series[1].y == tuple(20 - 10 * T)
+    expected = ChartSpec(spec.series, spec.x, spec.y, spec.kind, spec.title, spec.description,
+                         [Reference(15.0, "limit")])
+    assert text.text == summarize(expected)
+    # 30 - 10 t is above 15 before t = 1.5 (6 of the 9 times), 20 - 10 t before t = 0.5 (2)
+    assert "limit 15.00: short above it at 6 of 9 points; aerated above it at 2 of 9 points" in (
+        text.text)
+    assert base64.b64decode(image.data) == to_png(expected)
+    window = study_comparison([run, other], "tank", "SNH", t=(1.0, 2.0))
+    assert window.series[0].x == (1.0, 1.25, 1.5, 1.75, 2.0)
+
+
+def test_studies_of_two_projects_are_named_by_project(run, tmp_path):
+    """Two studies named alike take their project's name too; a study named
+    twice, or one without streams in time, is refused."""
+    from aquakin.study import study_comparison
+
+    elsewhere = study_project(tmp_path / "elsewhere")
+    st.write_trajectory(elsewhere / "studies" / "short" / "results" / "streams.csv", T,
+                        {"tank.SNH": 0 * T + 5})
+    spec = study_comparison([run, elsewhere / "studies" / "short"], "tank", "SNH")
+    # both projects are folders named "project": their parents tell them apart
+    first = run.parent.parent.parent.name
+    assert [s.label for s in spec.series] == [f"{first}/project/short", "elsewhere/project/short"]
+    assert spec.series[1].y == (5.0,) * len(T)
+    with pytest.raises(ValueError, match="a study is named twice"):
+        study_comparison([run, run], "tank", "SNH")
+    # folders that differ only between the project and the study: their paths
+    import shutil
+
+    beside = run.parent.parent / "archive" / "short"
+    shutil.copytree(run, beside)
+    spec = study_comparison([run, beside], "tank", "SNH")
+    assert [s.label for s in spec.series] == [str(run.resolve()), str(beside.resolve())]
+    assert "tank has no channel 'TN'" in error("compare", paths=[str(run)], stream="tank",
+                                                channel="TN")
