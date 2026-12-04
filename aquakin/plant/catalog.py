@@ -1464,7 +1464,8 @@ def _model_name(model) -> str:
     modified copy (``dataclasses.replace``) or a model from a file is refused
     rather than written under a shipped name it does not match.
     """
-    if tuple(getattr(model, "_aquakin_source", ()) or ())[:2] != ("shipped", model.name):
+    source = model._aquakin_source
+    if source is None or source[:2] != ("shipped", model.name):
         raise ValueError(
             f"model '{model.name}' is not a shipped model as aquakin.load_model('{model.name}') "
             f"returns it (a model from a file, or modified), so it cannot be named in a spec"
