@@ -18,17 +18,6 @@ def net():
     return aquakin.load_model("asm3_2step_anammox")
 
 
-def test_structure(net):
-    # asm3_2step (15 species, 19 reactions) + XAMX biomass and its 3 processes.
-    assert net.n_species == 16
-    assert net.n_reactions == 22
-    assert "XAMX" in net.species
-    assert "Anammox_growth" in net.reaction_names
-    # Inherited two-step nitrification survives.
-    assert "Aerobic_growth_of_XAOB_nitritation" in net.reaction_names
-    assert "Aerobic_growth_of_XNOB_nitratation" in net.reaction_names
-
-
 def test_strous_stoichiometry_ratios(net):
     # The anammox growth row must reproduce the canonical Strous (1998) ratios
     # NH4 : NO2 : NO3 ~ 1 : 1.32 : 0.26, with ~1.02 N2 produced per NH4.

@@ -28,13 +28,45 @@ def _batch(net, t_end, t_n=21, **C0):
     return t, sol
 
 
-def test_structure(net):
-    # 15 compounds: SNOX split into SNO2 + SNO3, XA split into XAOB + XNOB.
-    assert net.n_species == 15
-    assert net.n_reactions == 19          # Kaelin's 20 processes minus reactor aeration
-    for s in ("SNO2", "SNO3", "XAOB", "XNOB"):
-        assert s in net.species, s
-    assert "SNOX" not in net.species and "XA" not in net.species
+_NITRITATION = "Aerobic_growth_of_XAOB_nitritation"
+_NITRATATION = "Aerobic_growth_of_XNOB_nitratation"
+
+# The asm3_2step family: (model, n_species, n_reactions, species it must have,
+# reactions it must have, names it must not have, conditions it needs).
+_STRUCTURE = [
+    # 15 compounds: SNOX split into SNO2 + SNO3, XA split into XAOB + XNOB;
+    # Kaelin's 20 processes minus reactor aeration.
+    ("asm3_2step", 15, 19, ("SNO2", "SNO3", "XAOB", "XNOB"),
+     (_NITRITATION, _NITRATATION), ("SNOX", "XA"), ("T",)),
+    # + XAMX biomass and its 3 processes; two-step nitrification survives.
+    ("asm3_2step_anammox", 16, 22, ("XAMX",),
+     ("Anammox_growth", _NITRITATION, _NITRATATION), (), ("T",)),
+    # + XCMX and 3 comammox processes, competing with the AOB / NOB.
+    ("asm3_2step_comammox", 16, 22, ("XCMX",),
+     ("Complete_nitrification_by_XCMX", _NITRITATION, _NITRATATION), (), ("T",)),
+    # + 3 dissolved N-oxides; nitritation replaced by the 5-process AOB chain,
+    # which needs a pH condition.
+    ("asm3_2step_n2o", 18, 23, ("SNH2OH", "SNO", "SN2O"),
+     (_NITRATATION, "Hydrolysis"), (_NITRITATION,), ("T", "pH")),
+]
+
+
+@pytest.mark.parametrize(
+    ("name", "n_species", "n_reactions", "species", "reactions", "absent", "conditions"),
+    _STRUCTURE,
+    ids=[row[0] for row in _STRUCTURE],
+)
+def test_structure(name, n_species, n_reactions, species, reactions, absent, conditions):
+    """Each member of the family has its documented size, the states and
+    processes it adds or inherits, none it replaces, and the conditions it
+    reads."""
+    net = aquakin.load_model(name)
+    assert net.n_species == n_species
+    assert net.n_reactions == n_reactions
+    assert set(species) <= set(net.species)
+    assert set(reactions) <= set(net.reaction_names)
+    assert not set(absent) & (set(net.species) | set(net.reaction_names))
+    assert set(net.conditions_required) == set(conditions)
 
 
 def test_two_step_nitrification(net):

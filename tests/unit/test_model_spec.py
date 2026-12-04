@@ -329,3 +329,11 @@ def test_temperature_correction_non_positive_theta_raises():
     """A temperature correction theta must be strictly positive (line 141)."""
     with pytest.raises(ValueError, match="theta must be > 0"):
         TemperatureCorrectionSpec(theta=0.0, ref_T=293.15)
+
+
+def test_temperature_correction_blank_theta_name_raises():
+    """A theta given as a parameter name must name something: a blank string is
+    refused, while a real name is accepted and kept."""
+    with pytest.raises(ValueError, match="theta must be a number or a parameter name"):
+        TemperatureCorrectionSpec(theta="  ", ref_T=293.15)
+    assert TemperatureCorrectionSpec(theta="theta_mu", ref_T=293.15).theta == "theta_mu"

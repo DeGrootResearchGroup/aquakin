@@ -84,6 +84,9 @@ def test_solve_requires_t_span(simple_model):
     )
     with pytest.raises(TypeError, match="t_span"):
         reactor.solve(jnp.asarray([1.0, 0.0]))
+    # Passing None explicitly gets past the signature and is refused by name.
+    with pytest.raises(ValueError, match=r"t_span=\(t_start, t_end\) is required"):
+        reactor.solve(jnp.asarray([1.0, 0.0]), t_span=None)
 
 
 def test_solve_positional_tuple_is_t_span_not_params(simple_model):

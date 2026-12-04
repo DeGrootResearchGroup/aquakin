@@ -83,33 +83,53 @@ def test_particulates_concentrate_in_underflow(asm1):
     assert underflow_XBH > float(inf.C[XBH_idx]), "particulates should thicken"
 
 
-def test_overall_mass_balance(asm1):
-    """Mass in (Q_in × C_in) ≈ mass out (Q_over × C_over + Q_under × C_under)
-    at quasi-steady state for every particulate species."""
-    plant = _clarifier_plant(asm1)
+def _xbh_balance(asm1, plant, t_end):
+    """Solve to ``t_end`` and return the clarifier's XB_H mass flows there,
+    ``(mass_in, mass_out, accumulation)`` in g/d, the accumulation being the
+    layer volume times the summed layer derivatives of the unit's ``rhs``, and
+    the flows ``(Q_in, Q_over, Q_under)``."""
     sol = plant.solve(
-        t_span=(0.0, 5.0), t_eval=jnp.asarray([0.0, 5.0]),
+        t_span=(0.0, t_end), t_eval=jnp.asarray([0.0, t_end]),
         rtol=1e-4, atol=1e-3,
     )
     state = sol.state[-1]
     clar = plant.units["clar"]
-    inf = plant.influents["feed"].at(jnp.asarray(5.0))
-    streams = clar.compute_outputs(
-        jnp.asarray(5.0), state, {"inlet": inf}, plant.default_parameters()
+    params = plant.default_parameters()
+    t = jnp.asarray(t_end)
+    inf = plant.influents["feed"].at(t)
+    streams = clar.compute_outputs(t, state, {"inlet": inf}, params)
+    x = asm1.species_index["XB_H"]
+    mass_in = float(inf.Q * inf.C[x])
+    mass_out = sum(float(streams[s].Q * streams[s].C[x]) for s in ("overflow", "underflow"))
+    rows = [i for i, n in enumerate(clar.state_names()) if n.endswith(".XB_H")]
+    assert len(rows) == clar.n_layers
+    d_state = clar.rhs(t, state, {"inlet": inf}, params)
+    accumulation = clar.area * clar.height / clar.n_layers * float(jnp.sum(d_state[jnp.asarray(rows)]))
+    flows = (float(inf.Q), float(streams["overflow"].Q), float(streams["underflow"].Q))
+    return (mass_in, mass_out, accumulation), flows
+
+
+def test_overall_mass_balance(asm1):
+    """Flow splits exactly, and for a particulate species the settler conserves
+    mass: inflow - outflow = accumulation in the layers, to round-off. By day 5
+    the settler is at steady state, so in and out agree as well."""
+    (mass_in, mass_out, accumulation), (Q_in, Q_over, Q_under) = _xbh_balance(
+        asm1, _clarifier_plant(asm1), 5.0
     )
-    Q_in = float(inf.Q)
-    Q_over = float(streams["overflow"].Q)
-    Q_under = float(streams["underflow"].Q)
     assert Q_over + Q_under == pytest.approx(Q_in, rel=1e-6)
-    # Particulate mass balance (within solver tolerance).
-    XBH_idx = asm1.species_index["XB_H"]
-    mass_in = Q_in * float(inf.C[XBH_idx])
-    mass_out = (
-        Q_over * float(streams["overflow"].C[XBH_idx])
-        + Q_under * float(streams["underflow"].C[XBH_idx])
-    )
-    # Allow ~10% drift since we're not at exact steady state.
-    assert mass_out == pytest.approx(mass_in, rel=0.15)
+    assert mass_in - mass_out == pytest.approx(accumulation, abs=1e-10 * mass_in)
+    # What still accumulates at day 5 is about 2e-11 of the inflow.
+    assert mass_out == pytest.approx(mass_in, rel=1e-8)
+
+
+def test_mass_balance_closes_while_the_blanket_moves(asm1):
+    """With the feed ramping down over day 0-1 the settler is far from steady
+    at day 0.5 (in and out differ by about 0.6 %), and inflow - outflow still
+    equals the accumulation in the layers to round-off."""
+    plant = _clarifier_plant(asm1, Q_after=30000.0)
+    (mass_in, mass_out, accumulation), _ = _xbh_balance(asm1, plant, 0.5)
+    assert abs(mass_in - mass_out) > 1e-3 * mass_in  # the balance is not trivial
+    assert mass_in - mass_out == pytest.approx(accumulation, abs=1e-10 * mass_in)
 
 
 def test_takacs_blanket_profile_and_clarification(asm1):

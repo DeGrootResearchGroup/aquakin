@@ -25,20 +25,6 @@ def _final_n2o(net, DO, no2, pH=7.5, t_end=0.3):
     return np.asarray(sol.C_named("SN2O"))
 
 
-def test_structure(asm3_2step_n2o):
-    # asm3_2step (15 sp, 19 rx) + 3 dissolved N-oxides, nitritation replaced by
-    # the 5-process AOB chain: 18 species, 23 reactions; needs a pH condition.
-    assert asm3_2step_n2o.n_species == 18
-    assert asm3_2step_n2o.n_reactions == 23
-    for s in ("SNH2OH", "SNO", "SN2O"):
-        assert s in asm3_2step_n2o.species, s
-    assert "Aerobic_growth_of_XAOB_nitritation" not in asm3_2step_n2o.reaction_names
-    assert "pH" in asm3_2step_n2o.conditions_required
-    # Inherited NOB nitratation and heterotroph processes survive.
-    assert "Aerobic_growth_of_XNOB_nitratation" in asm3_2step_n2o.reaction_names
-    assert "Hydrolysis" in asm3_2step_n2o.reaction_names
-
-
 def test_n2o_is_produced_during_nitritation(asm3_2step_n2o):
     n2o = _final_n2o(asm3_2step_n2o, DO=200.0, no2=20.0)
     assert n2o[-1] > 0.0

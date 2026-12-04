@@ -25,16 +25,6 @@ def _rate(net, name, **C):
     return float(r[net.reaction_names.index(name)])
 
 
-def test_structure(net):
-    assert net.n_species == 16          # asm3_2step (15) + XCMX
-    assert net.n_reactions == 22        # asm3_2step (19) + 3 comammox processes
-    assert "XCMX" in net.species
-    assert "Complete_nitrification_by_XCMX" in net.reaction_names
-    # The inherited two-step AOB/NOB are still present (comammox competes with them).
-    assert "Aerobic_growth_of_XAOB_nitritation" in net.reaction_names
-    assert "Aerobic_growth_of_XNOB_nitratation" in net.reaction_names
-
-
 def test_complete_nitrification_nh4_to_no3(net):
     # Comammox alone (no AOB/NOB), aerobic: ammonium is taken straight to nitrate
     # with no nitrite accumulation (complete nitrification in one organism).
