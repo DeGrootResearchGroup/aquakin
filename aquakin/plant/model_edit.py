@@ -55,6 +55,7 @@ from aquakin.plant.spec import (
 from aquakin.schema.inheritance import pop_inheritance_keys
 from aquakin.schema.loader import load_model, parse_model_yaml, resolve_model_data
 from aquakin.schema.model_spec import ModelSpec
+from aquakin.utils.yaml_text import dump_yaml
 
 #: The fields of a parameter an edit may set.
 PARAMETER_FIELDS = ("value", "units", "description")
@@ -492,7 +493,7 @@ def _edited_text(model: str, path, edits: dict, name: str, errors: list) -> str:
     else:
         data = parse_model_yaml(Path(path).read_text(encoding="utf-8"))
     merged = _merge_edits(data, edits, errors)
-    return yaml.safe_dump(merged, sort_keys=False, allow_unicode=True)
+    return dump_yaml(merged)
 
 
 def _edit_errors(model: str, path, edits: dict, name: str, dest: Path) -> tuple[str, list]:

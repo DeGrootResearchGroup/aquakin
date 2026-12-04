@@ -23,6 +23,7 @@ from pathlib import Path
 import yaml
 
 from aquakin.study.common import CANCEL_FILE, RUNNING_FILE, StudyError, _now
+from aquakin.utils.yaml_text import dump_yaml
 
 #: Where the lock sits on Windows, whose locks bar other handles from reading
 #: the bytes they cover: one byte far past what the file holds, so readers can
@@ -195,7 +196,7 @@ class RunLock:
         # Rewritten in place: the lock is on this file, so it is never replaced.
         assert self._fd is not None  # only called while the lock is held
         record = {"started": self._started, "pid": os.getpid(), "progress": progress}
-        text = yaml.safe_dump(record, sort_keys=False)
+        text = dump_yaml(record)
         os.lseek(self._fd, 0, os.SEEK_SET)
         os.ftruncate(self._fd, 0)
         os.write(self._fd, text.encode())

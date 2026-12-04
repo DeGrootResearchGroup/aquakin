@@ -304,6 +304,24 @@ class Flowsheet:
         counts = {m: used.count(m) for m in used}
         return [{"model": m, "count": n} for m, n in sorted(counts.items(), key=lambda x: -x[1])]
 
+    def stream_names(self, uid: str) -> dict[str, str]:
+        """The names given to unit ``uid``'s output streams, ``{port: name}``."""
+        return {
+            e.split(".", 1)[1]: n
+            for n, e in self.meta.get("streams", {}).items()
+            if e.split(".", 1)[0] == uid
+        }
+
+    def name_streams(self, uid: str, names: dict[str, str]) -> None:
+        """Give unit ``uid``'s output streams the ``names`` (``{port: name}``),
+        replacing its earlier ones; a port left out, or one the unit no longer
+        has, keeps no name."""
+        outs = self.ports(uid)[1]
+        kept = {n: e for n, e in self.meta.get("streams", {}).items() if e.split(".", 1)[0] != uid}
+        self.meta["streams"] = kept | {
+            n: f"{uid}.{port}" for port, n in names.items() if n and port in outs
+        }
+
     def default_model(self) -> str:
         """The model a new unit starts with: the one most units already use."""
         used = [m for u in self.units.values() if (m := u.settings.get("model"))]

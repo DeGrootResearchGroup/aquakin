@@ -251,7 +251,8 @@ codebase something; the examples are real.
   `plant/_builder_support.py`, `plant/units.py` (the `Unit` contract and
   capability Protocols), `core/lexer.py` and `core/precedence.py` (the one
   tokenizer and precedence table for every expression language),
-  `core/kernels.py` (guarded numerics), `integrate/seam.py` (the private
+  `core/kernels.py` (guarded numerics), `utils/yaml_text.py` (the YAML writer),
+  `integrate/seam.py` (the private
   `integrate` internals the plant layer reuses), `plant/internals.py` (the
   private `Plant` members other modules may use) and `tests/conftest.py`.
 - **A second caller means a shared function, in the same change.** Do not copy

@@ -221,13 +221,14 @@ def _palette(self: Editor, layout) -> None:
 def _side_panel(self: Editor) -> None:
     with v3.VSheet(width=340, border="s", style="overflow: auto; flex: none;"):
         with v3.VTabs(v_model=("panel",), density="compact", grow=True):
-            v3.VTab("Unit", value="properties", classes="text-none", min_width=0)
-            v3.VTab(
-                "Checks ({{ errors.length }})", value="checks", classes="text-none", min_width=0
-            )
-            v3.VTab("Studies", value="studies", classes="text-none", min_width=0)
-            v3.VTab("Model", value="model", classes="text-none", min_width=0)
-            v3.VTab("Spec", value="spec", classes="text-none", min_width=0)
+            # Vuetify's 16 px padding and letter spacing overflow the panel's
+            # width with five tabs, hiding the last behind scroll arrows.
+            tab = dict(classes="text-none px-2", min_width=0, style="letter-spacing: normal")
+            v3.VTab("Unit", value="properties", **tab)
+            v3.VTab("Checks ({{ errors.length }})", value="checks", **tab)
+            v3.VTab("Studies", value="studies", **tab)
+            v3.VTab("Model", value="model", **tab)
+            v3.VTab("Spec", value="spec", **tab)
         with v3.VWindow(v_model=("panel",)):
             with v3.VWindowItem(value="studies", classes="pa-3"):
                 self._studies_panel()
@@ -400,6 +401,16 @@ def _form_rows(self: Editor, advanced: bool) -> None:
                 closable_chips=True,
                 v_model="row.value",
                 update_modelValue="sel_dirty = true",
+                **common,
+            )
+            # A name typed or picked from the suggestions (a stream's name).
+            v3.VCombobox(
+                v_else_if="row.widget === 'combo'",
+                items=("row.items",),
+                v_model="row.value",
+                update_modelValue="sel_dirty = true",
+                error_messages=("sel_errors[row.key] || []",),
+                clearable=True,
                 **common,
             )
             _mapping_inputs(common)

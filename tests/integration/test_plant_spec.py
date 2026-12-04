@@ -1260,3 +1260,40 @@ def test_sized_units_round_trip_with_their_sizes_as_parameters():
         np.asarray(q.default_parameters()), np.asarray(p.default_parameters())
     )
     assert q.to_spec() == spec
+
+
+def test_a_written_spec_reads_as_written_by_hand(tmp_path):
+    """Two units holding the same list are each written in full (no ``&id001``
+    anchor and ``*id001`` alias), and an unset endpoint is left out rather than
+    written ``null``; the file reads back to the same plant."""
+    from aquakin.plant.spec import spec_fingerprint, write_spec
+
+    ports = ["in"]
+    spec = {
+        "name": "p",
+        "options": {"time_unit": "d"},
+        "models": {"asm1": {"source": "shipped"}},
+        "units": {
+            u: {"kind": "cstr", "model": "asm1", "volume": 1.0, "input_port_names": ports,
+                "conditions": {"T": 293.15}}
+            for u in ("a", "b")
+        },
+        "connections": ["a.out -> b.in"],
+    }
+    path = tmp_path / "f.yaml"
+    write_spec(spec, path)
+    text = path.read_text()
+    assert "&id" not in text and "*id" not in text
+    assert text.count("input_port_names:\n    - in\n") == 2
+    assert "endpoint" not in text
+    assert "aeration: null" in text  # a unit keeps every setting, unset ones too
+    back = load_spec_file(path)
+    plant = Plant.from_spec(back, base_dir=tmp_path)
+    assert plant.influent_endpoint is None and plant.effluent_endpoint is None
+    with_nulls = {**back, "influent_endpoint": None, "effluent_endpoint": None}
+    assert spec_fingerprint(back) == spec_fingerprint(with_nulls)
+
+    spec["effluent_endpoint"] = "b.out"
+    write_spec(spec, path)
+    assert "effluent_endpoint: b.out\n" in path.read_text()
+    assert Plant.from_spec(load_spec_file(path), base_dir=tmp_path).effluent_endpoint == "b.out"

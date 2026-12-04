@@ -25,6 +25,7 @@ import yaml
 
 from aquakin.study.common import StudyError
 from aquakin.utils.result_files import CSV_STYLES
+from aquakin.utils.yaml_text import dump_yaml
 
 __all__ = ["PROJECT_FILE", "project_settings", "set_csv_style"]
 
@@ -123,5 +124,5 @@ def set_csv_style(project, style: str) -> dict:
     if not isinstance(results, dict):
         raise StudyError(f"{project / PROJECT_FILE}: results is not a mapping")
     data["results"] = {**results, "csv": style}
-    (project / PROJECT_FILE).write_text(yaml.safe_dump(data, sort_keys=False))
+    (project / PROJECT_FILE).write_text(dump_yaml(data))
     return project_settings(project)

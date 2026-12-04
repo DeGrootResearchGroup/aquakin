@@ -309,6 +309,7 @@ class Editor:
             return False
         try:
             label, settings = forms.read_rows(self.doc, uid, rows)
+            names = forms.stream_names(self.doc, uid, rows)
         except ValueError as exc:
             self.say(f"{uid}: {exc}")
             # Shown under the field too, where it stays until the form is applied.
@@ -325,6 +326,7 @@ class Editor:
         self.state.confirm_open = False
         self._remember()
         self.doc.apply(uid, settings, label)
+        self.doc.name_streams(uid, names)
         if dropped:
             self.say("removed " + "; ".join(dropped), error=False)
         self.publish()

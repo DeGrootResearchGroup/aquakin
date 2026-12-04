@@ -314,7 +314,66 @@ def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
         # Kept out of sight until asked for, unless the unit cannot do without it.
         for row in rows[first:]:
             row["advanced"] = s["advanced"] and not s["required"]
-    return rows
+    return rows + _stream_rows(doc, uid)
+
+
+def _stream_rows(doc: Flowsheet, uid: str) -> list[dict]:
+    """A name field for each of the unit's output streams, suggesting the
+    names that give a stream its role in a plant's evaluation."""
+    names = doc.stream_names(uid)
+    return [
+        _row(
+            f"{STREAM}{port}",
+            _stream_label(port),
+            "combo",
+            names.get(port, ""),
+            items=list(doc.catalog.stream_roles),
+            hint=(
+                f"A name for what leaves {uid}.{port}: studies and their results "
+                "show it by this name. " + ", ".join(doc.catalog.stream_roles) + " give "
+                "the stream its role when the plant is evaluated."
+            ),
+            placeholder="no name",
+            advanced=False,  # what results are called is no detail to fold away
+        )
+        for port in doc.ports(uid)[1]
+    ]
+
+
+def _stream_label(port: str) -> str:
+    return f"Name of the {port} stream"
+
+
+#: The key prefix of a stream-name row (``stream.<port>``).
+STREAM = "stream."
+
+
+def stream_names(doc: Flowsheet, uid: str, rows: list[dict]) -> dict[str, str]:
+    """The names the edited ``rows`` give unit ``uid``'s output streams,
+    ``{port: name}`` (an empty field is no name).
+
+    Raises
+    ------
+    FieldError
+        If a name already names another stream of the flowsheet, or two of the
+        unit's own: a stream name means one stream.
+    """
+    names = {
+        r["key"].removeprefix(STREAM): str(r["value"] or "").strip()
+        for r in rows
+        if r["key"].startswith(STREAM)
+    }
+    taken = {n: e for n, e in doc.meta.get("streams", {}).items() if e.split(".", 1)[0] != uid}
+    seen: dict[str, str] = {}
+    for port, name in names.items():
+        label = _stream_label(port)
+        if name in taken:
+            raise FieldError(f"{STREAM}{port}", f"{label}: {name} already names {taken[name]}")
+        if name in seen:
+            raise FieldError(f"{STREAM}{port}", f"{label}: {name} already names {uid}.{seen[name]}")
+        if name:
+            seen[name] = port
+    return names
 
 
 def _titled(s: dict, values: list[str] | None = None) -> list[dict]:
