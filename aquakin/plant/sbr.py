@@ -35,6 +35,12 @@ tank does not take would leave the plant unaccounted for:
 
 The effluent leaves at ``decant_flow`` during the decant phase, at the clarified
 concentration the settling model reports, and is zero in every other phase.
+
+Sludge is wasted in ``waste`` phases: the tank draws ``waste_flow`` out of its
+``waste`` port, at the concentration the settling model reports for the bottom
+of the tank -- the mixed liquor when the tank is mixed, the thickened blanket
+after a settle. Wasting is how an SBR sets its sludge age; without a waste phase
+the solids the decant retains build up cycle after cycle.
 """
 
 from __future__ import annotations
@@ -113,6 +119,9 @@ class SBRPhase:
         continuously fed tank takes its inflow in every phase.
     decant : bool
         Draw clarified effluent out at ``decant_flow`` during this phase (decant).
+    waste : bool
+        Draw sludge out of the ``waste`` port at ``waste_flow`` during this
+        phase, at the bottom-of-tank concentration the settling model reports.
     kla : float
         Oxygen mass-transfer coefficient (1/d) applied during this phase (aerobic
         react). 0 (default) = no aeration (anoxic / settle / fill). An aerated
@@ -133,6 +142,7 @@ class SBRPhase:
     duration: float
     feed: bool = False
     decant: bool = False
+    waste: bool = False
     kla: float = 0.0
     settle: bool = False
     mixed: bool | None = None
@@ -207,6 +217,12 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
     overflow_port : str
         Name of the port the holding volume overflows through (default
         ``"overflow"``); the unit has it only with ``feed="storage"``.
+    waste_flow : float, optional
+        Sludge flow (m³/d) drawn during ``waste`` phases. Required when a phase
+        wastes, unset otherwise. The plant parameter ``"<unit>.waste_flow"``.
+    waste_port : str
+        Name of the port the wasted sludge leaves through (default
+        ``"waste"``); the unit has it only when a phase wastes.
     """
 
     name: str
@@ -230,8 +246,10 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
     storage_initial_fraction: float = _DEFAULT_STORAGE_FRACTION
     storage_initial_concentrations: jnp.ndarray | None = None
     overflow_port: str = "overflow"
+    waste_flow: float | None = None
+    waste_port: str = "waste"
 
-    parameter_settings = ("feed_flow", "decant_flow", "do_sat")
+    parameter_settings = ("feed_flow", "decant_flow", "waste_flow", "do_sat")
     # The tank's volume is its state, so the SBR has no fixed size to make a parameter.
     size_settings = ()
 
@@ -240,6 +258,7 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         self._check_feed()
         if not self.phases:
             raise ValueError(f"SBRUnit '{self.name}' needs at least one phase.")
+        self._check_waste()
         if any(p.duration <= 0 for p in self.phases):
             raise ValueError(f"SBRUnit '{self.name}' phase durations must be > 0.")
         if not (0.0 < self.initial_fraction <= 1.0):
@@ -265,6 +284,7 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         # Per-phase flag/value arrays, indexed by phase index.
         self._feed = jnp.asarray([1.0 if p.feed else 0.0 for p in self.phases])
         self._decant = jnp.asarray([1.0 if p.decant else 0.0 for p in self.phases])
+        self._waste = jnp.asarray([1.0 if p.waste else 0.0 for p in self.phases])
         aerated = [p.name for p in self.phases if p.kla > 0]
         repeated = sorted({n for n in aerated if aerated.count(n) > 1})
         if repeated:
@@ -339,9 +359,24 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
                 f"{', '.join(given)} does not apply; leave it unset, or use feed='storage'."
             )
 
+    def _check_waste(self) -> None:
+        """Require a positive ``waste_flow`` when a phase wastes, and refuse one
+        when none does."""
+        if self._wastes:
+            check_positive(self.name, "waste_flow", self.waste_flow)
+        elif self.waste_flow is not None:
+            raise ValueError(
+                f"SBRUnit '{self.name}' has no waste phase, so waste_flow does not apply; "
+                "leave it unset, or mark the phase that wastes with waste=True."
+            )
+
     @property
     def _storage(self) -> bool:
         return self.feed == "storage"
+
+    @property
+    def _wastes(self) -> bool:
+        return any(p.waste for p in self.phases)
 
     def _setpoint_values(self) -> dict[str, float | str]:
         """``decant_flow``, ``feed_flow`` where it sets a flow (the draw from the
@@ -424,7 +459,12 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
 
     @property
     def output_ports(self) -> list[str]:
-        return [self.output_port, self.overflow_port] if self._storage else [self.output_port]
+        ports = [self.output_port]
+        if self._storage:
+            ports.append(self.overflow_port)
+        if self._wastes:
+            ports.append(self.waste_port)
+        return ports
 
     def _initial(self, given) -> jnp.ndarray:
         return self.model.default_concentrations() if given is None else jnp.asarray(given)
@@ -668,19 +708,32 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         q_out = self._decant[idx] * self._setting("decant_flow", params)
         c_decant = self.settling.decant_multiplier(C, V, extra) * C
         out = {self.output_port: Stream(Q=q_out, C=c_decant, model=self.model)}
+        if self._wastes:
+            q_w, c_waste = self._waste_draw(idx, C, V, extra, params)
+            out[self.waste_port] = Stream(Q=q_w, C=c_waste, model=self.model)
         if self._storage:
             overflow = self.storage_flows(t, state, inputs[self.input_port].Q, params)["overflow"]
             C_s = self._split_storage(state)[0]
             out[self.overflow_port] = Stream(Q=overflow, C=C_s, model=self.model)
         return out
 
+    def _waste_draw(self, idx, C, V, extra, params):
+        """``(flow, concentrations)`` of the waste draw in phase ``idx``: the
+        ``waste_flow`` in a waste phase (zero otherwise), at the bottom-of-tank
+        concentration the settling model reports."""
+        q_w = self._waste[idx] * self._setting("waste_flow", params)
+        return q_w, self.settling.waste_multiplier(C, V, extra) * C
+
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
-        """Effluent flow = ``decant_flow`` during a decant phase, else 0; with
-        ``feed="storage"`` the overflow too, from the holding volume's level.
-        Reads the time and the state from the flow context."""
+        """Effluent flow = ``decant_flow`` during a decant phase, else 0; the
+        waste flow likewise in a waste phase; with ``feed="storage"`` the
+        overflow too, from the holding volume's level. Reads the time and the
+        state from the flow context."""
         t = jnp.zeros(()) if (ctx is None or ctx.t is None) else ctx.t
         idx = self._phase_index(t)
         out = {self.output_port: self._decant[idx] * self._setting("decant_flow", params)}
+        if self._wastes:
+            out[self.waste_port] = self._waste[idx] * self._setting("waste_flow", params)
         if self._storage:
             flows = self.storage_flows(
                 t, context_state(ctx, self.name), input_flows[self.input_port], params
@@ -793,8 +846,13 @@ class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
         # Variable-volume mass balance: d(VC)/dt = Q_in C_in - Q_out C_decant + V r,
         # with dV/dt = Q_in - Q_out, gives the concentration form below. Drawing a
         # clarified (low-particulate) decant therefore concentrates the retained
-        # solids -- mass is conserved whatever the settling model reports.
+        # solids -- mass is conserved whatever the settling model reports. A waste
+        # draw enters the same way, at the bottom-of-tank concentration.
         convection = q_in / V_safe * (C_in - C) - q_out / V_safe * (c_decant - C)
+        if self._wastes:
+            q_w, c_waste = self._waste_draw(idx, C, V, extra, params)
+            convection = convection - q_w / V_safe * (c_waste - C)
+            q_out = q_out + q_w
 
         chemistry = self._reaction(C, params, self._reaction_conditions(inputs, signals, params))
 

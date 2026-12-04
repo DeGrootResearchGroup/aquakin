@@ -1073,7 +1073,8 @@ def _settling_arguments(settling) -> dict:
             if hasattr(settling, f)}  # fmt: skip
 
 
-_INTERFACE = {"kind": "interface", "v_settle": 400.0, "area": 200.0, "remix_rate": 1000.0}
+_INTERFACE = {"kind": "interface", "v_settle": 400.0, "area": 200.0, "remix_rate": 1000.0,
+              "max_thickening": 3.0}
 _LAYERED = {"kind": "layered", "n_layers": 3, "v_settle": 50.0, "area": 20.0, "remix_rate": 1000.0}
 
 
@@ -1093,6 +1094,7 @@ def test_an_sbr_round_trips_through_a_spec_file(tmp_path, written):
         "duration": 0.1,
         "feed": True,
         "decant": False,
+        "waste": False,
         "kla": 0.0,
         "settle": False,
         "mixed": None,
@@ -1175,7 +1177,7 @@ def test_an_sbr_spec_with_defaults_left_out_has_the_same_fingerprint():
 
     spec = _sbr_plant(InterfaceSettling(v_settle=400.0, area=200.0)).to_spec()
     unit = spec["units"]["sbr"]
-    defaults = {"feed": False, "decant": False, "kla": 0.0, "settle": False, "mixed": None}
+    defaults = {"feed": False, "decant": False, "waste": False, "kla": 0.0, "settle": False, "mixed": None}
     short = [
         {k: v for k, v in phase.items() if k not in defaults or v != defaults[k]}
         for phase in unit["phases"]
