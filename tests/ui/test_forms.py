@@ -904,7 +904,10 @@ def test_each_output_stream_has_a_name_field_suggesting_the_roles(bsm1_flowsheet
     rows = _rows(bsm1_flowsheet, "clarifier")
     overflow = rows["stream.overflow"]
     assert (overflow["widget"], overflow["value"]) == ("combo", "effluent")
-    assert overflow["items"] == ["effluent", "wastage", "ras", "internal_recycle"]
+    assert overflow["items"] == [
+        "effluent", "wastage", "ras", "internal_recycle",
+        "primary_sludge", "thickener_underflow", "disposal_sludge",
+    ]
     assert overflow["label"] == "Name of the overflow stream" and not overflow["advanced"]
     assert rows["stream.underflow"]["value"] == ""
     assert [k for k in rows if k.startswith("stream.")] == ["stream.overflow", "stream.underflow"]

@@ -863,4 +863,7 @@ def test_the_catalogue_sends_each_setting_its_label_and_choice_labels():
 def test_the_catalogue_offers_the_stream_names_an_evaluation_reads():
     from aquakin.plant.performance import ROLES
 
-    assert catalog()["stream_roles"] == list(ROLES) == ["effluent", "wastage", "ras", "internal_recycle"]
+    assert catalog()["stream_roles"] == list(ROLES) == [
+        "effluent", "wastage", "ras", "internal_recycle",
+        "primary_sludge", "thickener_underflow", "disposal_sludge",
+    ]
