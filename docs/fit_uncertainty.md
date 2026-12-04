@@ -173,7 +173,7 @@ profile rises by the likelihood-ratio threshold. It takes a single batch:
 ```python
 prof = aquakin.profile_likelihood(
     reactor, C0, observations, t_obs, free_params,
-    grid=jnp.linspace(80.0, 280.0, 9), profile_param="O3_Br_direct.k1",
+    grid=jnp.linspace(40.0, 280.0, 9), profile_param="O3_Br_direct.k1",
     observed_species=observed, loss="nll", sigma=sigma)
 prof.mle    # grid value at the profile minimum
 prof.ci     # (lo, hi): where the profile crosses the threshold
@@ -331,19 +331,19 @@ table = aquakin.compare_models({"k1 and k_dec": result, "k1 only": k1_only},
                                criterion="aicc")
 table.best       # 'k1 only'
 table.delta      # how far each is behind the best
-table.weights    # {'k1 only': 0.59, 'k1 and k_dec': 0.41} (to two decimals)
+table.weights    # {'k1 only': 0.60, 'k1 and k_dec': 0.40} (to two decimals)
 ```
 
 % invisible-code-block: python
 %     assert table.best == "k1 only"
-%     assert round(table.weights["k1 only"], 2) == 0.59
-%     assert round(table.weights["k1 and k_dec"], 2) == 0.41
+%     assert round(table.weights["k1 only"], 2) == 0.60
+%     assert round(table.weights["k1 and k_dec"], 2) == 0.40
 %     assert (result.n_estimated, k1_only.n_estimated, result.n_observations) == (2, 1, 24)
 
 Lower is better, and only differences between fits of the same observations
 mean anything, so `compare_models` refuses fits whose observations or
 observation times differ. Fitting `k_dec` as well raises the likelihood too
-little to pay for the extra parameter, though a weight of 0.41 says the data do
+little to pay for the extra parameter, though a weight of 0.40 says the data do
 not rule it out either. As a rule of thumb, a difference below 2 is weak
 evidence and one above 10 is decisive. AICc corrects AIC for small samples and
 is the safer default unless there are many more observations than estimated
