@@ -9,6 +9,8 @@ to the numbers a shipped model gives is the owner's decision, ``CLAUDE.md``).
 What is recorded and how closely it must match: ``tests/golden_numbers.py``.
 """
 
+import json
+
 import pytest
 
 from tests import golden_numbers as golden
@@ -54,6 +56,23 @@ def test_every_shipped_model_and_plant_has_a_record_and_nothing_else_does():
     assert recorded == expected, (
         f"missing: {sorted(expected - recorded)}; without a model: {sorted(recorded - expected)}. "
         "Write a new model's record with scripts/update_golden.py."
+    )
+
+
+def test_each_example_project_keeps_its_flowsheet_fingerprint():
+    """A saved study records its plant's fingerprint and goes stale when it
+    moves, so a change to how a spec is read or digested must leave an
+    unchanged flowsheet's fingerprint where it was."""
+    recorded = json.loads(golden.FINGERPRINTS.read_text())
+    computed = golden.project_fingerprints()
+    assert computed, "no example project found"
+    moved = sorted(k for k in recorded.keys() | computed.keys() if recorded.get(k) != computed.get(k))
+    assert not moved, (
+        f"the flowsheet fingerprint of {moved} moved, so every saved study of those plants "
+        "would turn stale on upgrade. Leave a new setting out of the written spec at its "
+        "default (`written_when_set`); if the format is meant to change, run "
+        "`python scripts/update_golden.py --fingerprints` and get the owner's "
+        "numbers-changed-approved label."
     )
 
 

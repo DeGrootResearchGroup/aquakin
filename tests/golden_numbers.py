@@ -14,7 +14,14 @@ What is recorded, keyed by name so a diff of the file says what moved:
   solve (``BATCH_T`` time units, solved at ``BATCH_RTOL`` so the integrator's
   own error stays far below the tolerance the comparison uses);
 - each benchmark plant (BSM1, A2O, BSM2 under their constant influents, from
-  their warm starts): its algebraic steady state, by unit and state name.
+  their warm starts): its algebraic steady state, by unit and state name;
+- each example project under ``examples/projects/``: the fingerprint of its
+  flowsheet (``spec_inputs(...)["flowsheet"]``), in
+  ``tests/golden/fingerprints/projects.json``. A study goes stale when that
+  fingerprint moves, so a change to how a spec is read, filled or digested
+  that moves it would turn every saved study stale on upgrade. The models'
+  own fingerprints are left out: a model file's edit is deliberate, and what
+  it does to the numbers is recorded above.
 
 How closely a recomputed number must match (``TOLERANCE``) was measured, not
 chosen: Python 3.11 with JAX 0.10 against Python 3.13 with JAX 0.12, the two
@@ -52,6 +59,10 @@ FLOOR = 1e-9
 
 #: The benchmark plants recorded alongside the models.
 PLANTS = ("bsm1", "a2o", "bsm2")
+
+#: The example projects whose flowsheet fingerprints are recorded, and where.
+PROJECTS = Path(__file__).parents[1] / "examples" / "projects"
+FINGERPRINTS = GOLDEN / "fingerprints" / "projects.json"
 
 
 def shipped_model_names() -> list[str]:
@@ -137,6 +148,23 @@ def plant_values(name: str) -> dict:
 def values(name: str) -> dict:
     """The recorded quantities of ``name``, a shipped model or a benchmark plant."""
     return plant_values(name) if name in PLANTS else model_values(name)
+
+
+def project_fingerprints() -> dict[str, str]:
+    """The flowsheet fingerprint of each example project, keyed by its folder name."""
+    from aquakin.plant.spec import spec_inputs
+
+    return {
+        path.parent.name: spec_inputs(path)["flowsheet"]
+        for path in sorted(PROJECTS.glob("*/flowsheet.yaml"))
+    }
+
+
+def write_fingerprints(data: dict[str, str]) -> Path:
+    """Write the example projects' flowsheet fingerprints, one per line."""
+    FINGERPRINTS.parent.mkdir(exist_ok=True)
+    FINGERPRINTS.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
+    return FINGERPRINTS
 
 
 def record_path(name: str) -> Path:
