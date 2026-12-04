@@ -160,7 +160,10 @@ def test_plan_puts_the_interpreters_commands_first_on_path(ss):
     environment file is new each session, and the image's own ruff would win."""
     todo = ss.plan("python3", "/opt/my env/bin", "abc", "abc", ".githooks", "/tmp/env.sh")
     assert todo.install is None and todo.set_hooks_path is None
-    assert todo.env_export == ("/tmp/env.sh", "export PATH='/opt/my env/bin':\"$PATH\"")
+    assert todo.env_export == (
+        "/tmp/env.sh",
+        "export PATH='/opt/my env/bin':\"$PATH\" AQUAKIN_TEST_MEM_WATCHDOG=1",
+    )
 
 
 # --- carrying it out ----------------------------------------------------------
@@ -202,13 +205,29 @@ def test_execute_writes_a_path_line_a_shell_resolves_first(ss, tmp_path):
     assert shell.stdout.strip() == "pinned"
 
 
+def test_execute_turns_the_memory_watchdog_on_for_the_sessions_commands(ss, tmp_path):
+    """A command run after sourcing the line sees the watchdog switched on, so a
+    test run near the session's memory limit fails a test that says so."""
+    env_file = tmp_path / "env.sh"
+    todo = ss.plan("python3", "/py/bin", "abc", "abc", ".githooks", str(env_file))
+    ss.execute(todo, "abc", tmp_path / "m", run=FakeRunner())
+    shell = subprocess.run(
+        ["bash", "-c", f'. "{env_file}" && printenv AQUAKIN_TEST_MEM_WATCHDOG'],
+        env={"PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert shell.stdout.strip() == "1"
+
+
 def test_execute_reports_an_unwritable_env_file(ss, tmp_path):
     env_file = tmp_path / "missing-dir" / "env.sh"
     todo = ss.plan("python3", "/py/bin", "abc", "abc", ".githooks", str(env_file))
     out = ss.execute(todo, "abc", tmp_path / "m", run=FakeRunner())
     context = out["hookSpecificOutput"]["additionalContext"]
     assert f"could not write {env_file}" in context
-    assert "export PATH=/py/bin:\"$PATH\" &&" in context
+    assert "export PATH=/py/bin:\"$PATH\" AQUAKIN_TEST_MEM_WATCHDOG=1 &&" in context
 
 
 def test_execute_nothing_to_do_is_silent_and_runs_nothing(ss, tmp_path):

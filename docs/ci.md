@@ -450,15 +450,17 @@ test** to point at (the class behind #337; it has bitten the fast gate — a new
 sets as they crossed the threshold). The watchdog
 ([`tests/mem_watchdog.py`](../tests/mem_watchdog.py) + the
 `pytest_runtest_teardown` hook in [`tests/conftest.py`](../tests/conftest.py))
-turns that into a **named failure**: after every test it reads the system-wide
-`MemAvailable` (Linux `/proc/meminfo`) and, the moment it falls to a floor
+turns that into a **named failure**: after every test it reads the available
+memory — the smaller of the system-wide `MemAvailable` (Linux `/proc/meminfo`)
+and the headroom under any memory limit on the process's cgroup or its
+ancestors — and, the moment it falls to a floor
 (`AQUAKIN_TEST_MEM_FLOOR_MB`, default 2048 MB), fails the finishing test loudly —
 naming the test, the xdist worker, and the process peak RSS — *before* the OS
 reclaim. It is enabled for **every** test job by the workflow-level
 `AQUAKIN_TEST_MEM_WATCHDOG: "1"` env (the `heavy`/`xheavy` jobs override
 `OMP_NUM_THREADS`/`XLA_FLAGS` but inherit this key), and fires **once per worker**
 so an over-limit shard reports a single clear crossing point, not a per-test
-flood. It reads the **system** `MemAvailable`, not per-process RSS, because the
+flood. It reads **shared** available memory, not per-process RSS, because the
 OOM condition is aggregate — under `-n auto` one worker can balloon while its
 siblings stay small and it is the *sum* that reclaims the runner — so the one
 signal catches every job (`-n auto` and `-n 1` alike) with no per-job cap tuning.
@@ -472,7 +474,12 @@ and whether a moved count boundary put two heavy modules together. Off by
 default locally (the env is unset), and inert on non-Linux (no
 `/proc/meminfo` → the reading is `None` → no-op), so a local run is never
 surprised; opt in with `AQUAKIN_TEST_MEM_WATCHDOG=1` to reproduce a CI
-memory failure.
+memory failure. A Claude Code cloud session turns it on
+(`scripts/session_start.py`): its shell is held to a cgroup memory limit below
+the machine's memory, so `MemAvailable` stays high while the kernel kills an
+xdist worker, and xdist reports the test that worker was running as a failure
+with no traceback ("1 failed" that passes alone). The cgroup reading is what
+makes the watchdog fire there first.
 
 **Branch protection:** the required status check must be the **`fast gate`**
 aggregator job — **not** the per-shard `unit tests (...)` / `integration tests (...)` jobs (their
