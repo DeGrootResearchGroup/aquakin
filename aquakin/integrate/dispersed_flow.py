@@ -18,7 +18,7 @@ term ``model.dCdt`` in every cell. They differ only in the face fluxes.
 
 The inlet concentration of each species is a number or an expression of time
 (the language of :func:`aquakin.core.time_expr.compile_time_expression`), read
-on the model's own clock.
+on the model's own clock, or on the clock of a solve's ``time_unit=``.
 """
 
 from __future__ import annotations
@@ -52,7 +52,11 @@ from aquakin.integrate._common import (
     validate_t_eval,
 )
 from aquakin.integrate._config import SolverSettings
-from aquakin.integrate._solver import check_solve_result
+from aquakin.integrate._solver import (
+    check_solve_result,
+    to_native_time,
+    warn_if_dtmax_not_rescaled,
+)
 from aquakin.integrate.finite_volume import (
     Grid1D,
     diffusive_flux,
@@ -73,7 +77,8 @@ class AxialFlowSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSolu
     ----------
     t : jnp.ndarray
         Times at which the solution was recorded, shape ``(n_t,)``, in the
-        model's time unit; ``[inf]`` for a steady state.
+        model's time unit, or in the ``time_unit`` the solve was given;
+        ``[inf]`` for a steady state.
     C : jnp.ndarray
         **Outlet** concentration, shape ``(n_t, n_species)``: the last cell
         (the last tank), which is what a tracer test measures.
@@ -170,10 +175,19 @@ def parse_inlet(model: CompiledModel, inlet) -> tuple[jnp.ndarray, tuple]:
     return constants, tuple(expressions)
 
 
-def _compile_inlet(model: CompiledModel, expressions) -> Callable:
-    """``inlet(t, constants)``: the constants with each expression evaluated at ``t``."""
+def _compile_inlet(model: CompiledModel, expressions, time_scale: float = 1.0) -> Callable:
+    """``inlet(t, constants)``: the constants with each expression evaluated at ``t``.
+
+    ``t`` is native time; an expression reads ``t * time_scale``, its clock in
+    the unit of the solve's ``time_unit``.
+    """
     compiled = tuple(
-        (index, compile_time_expression(text, what=f"the inlet of '{model.species[index]}'"))
+        (
+            index,
+            compile_time_expression(
+                text, time_scale=time_scale, what=f"the inlet of '{model.species[index]}'"
+            ),
+        )
         for index, text in expressions
     )
 
@@ -289,6 +303,7 @@ class _AxialFlowReactor(GradientCheckMixin):
         inlet,
         params: jnp.ndarray | None = None,
         conditions: SpatialConditions | None = None,
+        time_unit: str | None = None,
     ) -> AxialFlowSolution:
         """Integrate the reactor over a time span.
 
@@ -299,21 +314,29 @@ class _AxialFlowReactor(GradientCheckMixin):
             ``(n_species,)``, filling every cell, or a profile of shape
             ``(n_cells, n_species)``.
         t_span : tuple of float
-            ``(t_start, t_end)``, in the model's time unit.
+            ``(t_start, t_end)``, in the model's time unit unless ``time_unit``
+            is given.
         t_eval : jnp.ndarray, optional
             Times at which to record the solution; ``None`` records the end
             point only.
         inlet : array-like or mapping
             Inlet concentration: a ``(n_species,)`` vector, or ``{species:
             value}`` where each value is a number or an expression of time
-            ``t`` on the model's clock (``"step(t - 10)"``, ``"5*exp(-t/30)"``);
-            species not named enter at zero.
+            ``t`` (``"step(t - 10)"``, ``"5*exp(-t/30)"``), read in the unit
+            of ``t_span``; species not named enter at zero.
         params : jnp.ndarray, optional
             Rate constant vector, shape ``(n_params,)``. Defaults to
             ``model.default_parameters()``.
         conditions : SpatialConditions, optional
             Override the reactor's conditions for this call, with the same
             number of locations.
+        time_unit : str, optional
+            The unit ``t_span``, ``t_eval`` and the inlet expressions' ``t``
+            are in (``"s"``, ``"min"``, ``"h"``, ``"d"``), when it is not the
+            model's own (``model.time_unit``). The rate constants are
+            unchanged, and the returned ``t`` is in this unit. ``dtmax`` stays
+            in the model's unit, and a ``UserWarning`` says so when both are
+            set.
 
         Returns
         -------
@@ -323,14 +346,17 @@ class _AxialFlowReactor(GradientCheckMixin):
         ------
         ValueError
             On a wrongly shaped ``C0``, ``inlet`` or ``params``, an unknown
-            inlet species, or an invalid time span.
+            inlet species, an invalid time span, or a ``time_unit`` for a
+            model that declares none.
         aquakin.core.time_expr.TimeExpressionError
             If an inlet expression cannot be read.
         """
         y0 = self._initial_profile(C0)
         params, fields = self._inputs(params, conditions)
         constants, expressions = parse_inlet(self.model, inlet)
-        inlet_fn = _compile_inlet(self.model, expressions)
+        t_span, t_eval, factor = to_native_time(self.model.time_unit, time_unit, t_span, t_eval)
+        warn_if_dtmax_not_rescaled(self.dtmax, self.model.time_unit, time_unit, factor)
+        inlet_fn = _compile_inlet(self.model, expressions, time_scale=1.0 / factor)
         t0, t1 = require_increasing_t_span(t_span)
         t_eval_arr = None if t_eval is None else jnp.asarray(t_eval)
         if t_eval_arr is not None:
@@ -347,6 +373,7 @@ class _AxialFlowReactor(GradientCheckMixin):
                 self._geometry_key(),
                 self.conditions.n_locations,
                 expressions,
+                factor,
                 (t0, t1, None if t_eval_arr is None else t_eval_arr.shape),
             )
         )
@@ -360,9 +387,16 @@ class _AxialFlowReactor(GradientCheckMixin):
         with friendly_solve_errors(what=what):
             ts, ys, result = jitted(y0, params, self._dispersion, constants, fields, t_eval_arr)
             ts, ys = check_solve_result(result, (ts, ys), max_steps=self.max_steps, what=what)
-        return AxialFlowSolution(
-            t=ts, C=ys[:, -1, :], profile=ys, x=jnp.asarray(self.grid.centres), model=self.model
+        sol = AxialFlowSolution(
+            t=ts / factor,
+            C=ys[:, -1, :],
+            profile=ys,
+            x=jnp.asarray(self.grid.centres),
+            model=self.model,
         )
+        if time_unit is not None:
+            sol._requested_time_unit = time_unit
+        return sol
 
     def _build_jitted_solve(self, inlet_fn, t0, t1, has_t_eval):
         """Build the compiled solve; geometry, inlet expressions and span are baked in."""

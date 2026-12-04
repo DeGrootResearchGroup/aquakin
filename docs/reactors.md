@@ -220,6 +220,22 @@ dose.profile.shape             # (241, 40, 2): every cell at every time
 `sol.C` and the by-name readers give the **outlet**, which is what a tracer
 test measures; `sol.profile` holds every cell, and `sol.x` the cell centres.
 
+`solve` takes `time_unit=` as the batch reactor does: the span, the output
+times and the inlet's `t` are then in that unit, and so is the returned `t`.
+The contactor model is in minutes, so the same dose in hours is:
+
+```python
+in_hours = basin.solve(
+    jnp.zeros(2), (0.0, 4.0), t / 60.0,
+    inlet={"Tracer": "step(t) - step(t - 5/60)"}, time_unit="h",
+)
+in_hours.t[-1]                 # 4.0 hours
+```
+
+% invisible-code-block: python
+%     assert float(in_hours.t[-1]) == 4.0
+%     assert float(jnp.max(jnp.abs(in_hours.C - dose.C))) < 1e-6
+
 The scheme is cell-centred finite volume, second order in space: advection is
 upwinded from a limited reconstruction (van Albada), so a sharp front does not
 oscillate, and the dispersion is a central difference. The inlet is the
