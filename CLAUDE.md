@@ -169,6 +169,11 @@ pytest README.md docs -m "not slow" -n 2 --dist loadfile   # the README / user-g
 pytest docs -m slow -n 2 --dist loadfile  # the user-guide pages of whole-plant solves
 ```
 
+In a Claude Code cloud session run the full fast tier with `-n 2`, not more:
+under `-n 4` the session's memory limit kills an xdist worker, and its test is
+reported as a failure with no traceback (the memory watchdog, on in a cloud
+session, names the cause).
+
 **Mutation testing** checks that the tests of the expression languages can fail:
 `pip install -e ".[test,mutation]"`, then `mutmut run` and
 `python scripts/check_mutants.py` (the modules and their tests are in
