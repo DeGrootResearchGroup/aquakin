@@ -620,8 +620,9 @@ def test_a_scheduled_port_map_names_the_port_that_holds_a_bad_value():
     base = {"model": "asm1", "remainder_port": "rest"}
     with pytest.raises(ValueError, match=re.escape("'output_port_flows.ras'") + ".*wobble"):
         validate_settings(kind, {**base, "output_port_flows": {"ras": "wobble(t)"}})
+    # A valid port ahead of the bad one does not hide it.
     with pytest.raises(ValueError, match=re.escape("'output_port_flows.ras' must be")):
-        validate_settings(kind, {**base, "output_port_flows": {"ras": [1]}})
+        validate_settings(kind, {**base, "output_port_flows": {"was": 2.0, "ras": [1]}})
     with pytest.raises(ValueError, match="key 3 must be a string \\(a port name\\)"):
         validate_settings(kind, {**base, "output_port_flows": {3: 1.0}})
     assert check_unit(
