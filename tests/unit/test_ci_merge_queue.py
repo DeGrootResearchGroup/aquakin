@@ -76,12 +76,12 @@ def test_fast_gate_passes_the_checks_that_skip_in_the_queue():
     assert '[ "$result" != "skipped" ]' in script
 
 
-def test_fast_gate_requires_pyright_and_reports_every_job_it_needs():
-    """``fast gate`` is the one required check, so pyright blocks a merge only
-    through it; and a job in its ``needs`` that its script does not read would
-    run without being able to fail the gate."""
+def test_fast_gate_requires_ruff_and_pyright_and_reports_every_job_it_needs():
+    """``fast gate`` is the one required check, so ruff and pyright block a merge
+    only through it; and a job in its ``needs`` that its script does not read
+    would run without being able to fail the gate."""
     gate = _workflow()["jobs"]["fast-gate"]
-    assert "typecheck" in gate["needs"]
+    assert {"lint", "typecheck"} <= set(gate["needs"])
     script = gate["steps"][0]["run"]
     unread = [job for job in gate["needs"] if f'"{job}=${{{{ needs.{job}.result }}}}"' not in script]
     assert unread == []
