@@ -140,6 +140,28 @@ is nearly three times the limit: the evaluation says what to change, not only
 that something fails. [An activated-sludge line](custom_flowsheets.md#an-activated-sludge-line)
 builds a plant with an anoxic zone and a nitrate recycle.
 
+### Seeing a limit
+
+`compliance_chart` draws how the series met one limit: the series over the
+window, the limit as a line, the period means as steps and the worst period
+shaded, with the verdict in its description. It gives a `ChartSpec`, which
+`to_svg` draws as SVG and `draw` on matplotlib axes (the `plot` extra), as for
+[the other plant charts](plant_files.md#studies):
+
+```python
+from aquakin.core.charts import to_svg
+from aquakin.plant import compliance_chart
+
+spec = compliance_chart(plant, sol, limits[0], window=(7.0, 14.0))
+print(spec.description)
+svg = to_svg(spec)
+# 7 d mean: 41.64 g_N/m³ against 15, exceeded
+```
+
+% invisible-code-block: python
+%     assert spec.description == "7 d mean: 41.64 g_N/m³ against 15, exceeded"
+%     assert svg.startswith("<svg")
+
 ## Cost and carbon
 
 With prices, the evaluation also gives the operating cost; with the grid's
@@ -210,11 +232,15 @@ print(table["channel"], table["value"], table["passed"])
 % invisible-code-block: python
 %     assert table["channel"] == ["TN", "SNH"] and table["passed"] == ["false", "true"]
 %     assert [f"{v:.2f}" for v in table["value"]] == ["41.64", "0.53"]
+%     from aquakin.study import study_charts
+%     charts = [c["channel"] for c in study_charts("studies/permit")]
+%     assert charts == ["limit 1: effluent.TN", "limit 2: effluent.SNH"]
 
 The evaluation rebuilds the plant from the simulation's saved unit states and
 gives the same figures as `plant.evaluate` on the solution. It writes
 `results/evaluation.yaml` (every figure with its unit, and what was left out
-and why) and `results/compliance.csv` (one row per limit). The study's settings,
-its staleness and freezing are in
+and why) and `results/compliance.csv` (one row per limit). Its charts, one per
+limit as `compliance_chart` draws it, show in the editor and through an AI
+assistant's chart tool. The study's settings, its staleness and freezing are in
 [Flowsheet files, studies and the editor](plant_files.md#studies); the editor
 offers it as **Evaluation**, with a table for the limits and one for the prices.
