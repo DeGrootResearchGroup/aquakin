@@ -24,6 +24,8 @@ from __future__ import annotations
 import functools
 from dataclasses import dataclass
 
+import _checkout  # noqa: F401 -- puts this checkout first on sys.path
+
 import aquakin.integrate.forward_solve as forward_solve
 
 _STEP_CONTROL = forward_solve.StepControl

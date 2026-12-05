@@ -39,6 +39,7 @@ import argparse
 import time
 from pathlib import Path
 
+import _checkout  # noqa: F401 -- puts this checkout first on sys.path
 import diffrax
 import jax
 import jax.numpy as jnp

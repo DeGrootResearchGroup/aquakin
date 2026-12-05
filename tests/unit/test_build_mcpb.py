@@ -19,7 +19,10 @@ SCRIPT = ROOT / "scripts" / "build_mcpb.py"
 def build():
     spec = importlib.util.spec_from_file_location("build_mcpb", SCRIPT)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    with pytest.MonkeyPatch.context() as mp:
+        # Where ``python scripts/build_mcpb.py`` finds its sibling ``_checkout``.
+        mp.syspath_prepend(str(SCRIPT.parent))
+        spec.loader.exec_module(module)
     return module
 
 

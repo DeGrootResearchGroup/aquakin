@@ -44,6 +44,7 @@ import functools
 import time
 from pathlib import Path
 
+import _checkout  # noqa: F401 -- puts this checkout first on sys.path
 import jax
 import jax.numpy as jnp
 import numpy as np

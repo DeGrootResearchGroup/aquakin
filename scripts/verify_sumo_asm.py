@@ -32,6 +32,7 @@ from __future__ import annotations
 import re
 import sys
 
+import _checkout  # noqa: F401 -- puts this checkout first on sys.path
 import numpy as np
 
 import aquakin
