@@ -1,7 +1,7 @@
 # Performance indices and effluent compliance from a study (#1036)
 
-Status: **decided** (E1–E8 as recommended, owner's decision); steps 1–3 built
-(step 4, the docs page, remains). Follows the study results layout (#1035,
+Status: **decided** (E1–E8 as recommended, owner's decision); built (the docs
+page is `docs/plant_evaluation.md`). Follows the study results layout (#1035,
 `.claude/notes/results-files-design.md`).
 
 As built in step 3 (`aquakin/study/evaluation.py`), against the proposal below:

@@ -10,6 +10,7 @@ paths:
   - "docs/reference.md"
   - "docs/reactors.md"
   - "docs/plants.md"
+  - "docs/plant_evaluation.md"
   - "docs/custom_flowsheets.md"
   - "docs/influents.md"
   - "docs/plant_files.md"
@@ -96,9 +97,9 @@ CI instead of reaching a reader.
   a calibration needing data the page does not supply qualifies; "it failed"
   does not — fix the example or the code.
 - **A file the example loads is written by the page.** A `yaml` block whose
-  first line is `# <name>.yaml` is written to that file before the following
-  python blocks run; any other `yaml` block is only parsed. Pages run in a
-  temporary directory, so writing files is fine.
+  first line is `# <path>.yaml` is written to that file, its folders made,
+  before the following python blocks run; any other `yaml` block is only
+  parsed. Pages run in a temporary directory, so writing files is fine.
 - **Every published page is in `GUIDE_PAGES`** in the root `conftest.py` and in
   this file's `paths:` (the test checks both). A page whose examples take
   minutes is also in `SLOW_PAGES`; keep a page out of it when it runs in

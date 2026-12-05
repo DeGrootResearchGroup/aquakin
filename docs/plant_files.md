@@ -269,7 +269,8 @@ study:
 It writes every figure with its unit (`evaluation.yaml`, with what was left out
 and why) and one row per limit (`compliance.csv`: the value, whether it was met
 and by what margin). Like a posterior, it goes stale with its simulation, and
-freezing it keeps a frozen copy of the simulation.
+freezing it keeps a frozen copy of the simulation. [Judging a plant](plant_evaluation.md) walks
+through an evaluation from Python and as a study.
 
 A study follows the flowsheet: once a setting, a connection, a model or an
 influent table it was run on changes, `check` reports it **stale** and names

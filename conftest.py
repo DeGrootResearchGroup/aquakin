@@ -41,6 +41,7 @@ GUIDE_PAGES = [
     "docs/ai_assistants.md",
     "docs/reactors.md",
     "docs/plants.md",
+    "docs/plant_evaluation.md",
     "docs/custom_flowsheets.md",
     "docs/influents.md",
     "docs/plant_files.md",
@@ -68,15 +69,18 @@ SLOW_PAGES = {
     "experiment_design.md",
 }
 
-_NAMED_FILE = re.compile(r"\A#\s*(?P<name>[\w.-]+\.ya?ml)\s*\n")
+_NAMED_FILE = re.compile(r"\A#\s*(?P<name>[\w./-]+\.ya?ml)\s*\n")
 
 
 def _evaluate_yaml(example):
-    """Write a ``# <name>.yaml`` block to that file; otherwise check it parses."""
+    """Write a ``# <path>.yaml`` block to that file (a path relative to the
+    page's folder, its folders made as needed); otherwise check it parses."""
     source = str(example.parsed)
     named = _NAMED_FILE.match(source)
     if named:
-        Path(named["name"]).write_text(source[named.end() :])
+        path = Path(named["name"])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source[named.end() :])
     else:
         yaml.safe_load(source)
 
