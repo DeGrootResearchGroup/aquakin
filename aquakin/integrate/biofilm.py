@@ -46,7 +46,6 @@ from __future__ import annotations
 import warnings
 from dataclasses import dataclass
 
-import diffrax
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -71,7 +70,11 @@ from aquakin.integrate._common import (
     validate_t_eval,
 )
 from aquakin.integrate._config import SolverSettings
-from aquakin.integrate._solver import check_solve_result, warn_if_dtmax_not_rescaled
+from aquakin.integrate._solver import (
+    check_solve_result,
+    jitted_span_solve,
+    warn_if_dtmax_not_rescaled,
+)
 from aquakin.integrate.finite_volume import (
     diffusive_flux,
     divergence,
@@ -668,19 +671,16 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
         # bypasses the cache.
         settings = reactor_settings_key(self)
         if settings is None:
-            jitted = self._build_jitted_solve(t_eval_arr is not None)
+            jitted = self._build_jitted_solve()
         else:
             cache_key = (sig, settings)
             jitted = self._jit_cache.get(cache_key)
             if jitted is None:
-                jitted = self._build_jitted_solve(t_eval_arr is not None)
+                jitted = self._build_jitted_solve()
                 self._jit_cache[cache_key] = jitted
 
         with friendly_solve_errors(what="biofilm reactor solve"):
-            if t_eval_arr is None:
-                ts, ys, result = jitted(y0, params, condition_arrays, t0, t1)
-            else:
-                ts, ys, result = jitted(y0, params, condition_arrays, t0, t1, t_eval_arr)
+            ts, ys, result = jitted(y0, params, condition_arrays, t0, t1, t_eval_arr)
             ts, ys = check_solve_result(
                 result, (ts, ys), max_steps=self.max_steps, what="biofilm reactor solve"
             )
@@ -866,7 +866,7 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
 
         return rhs
 
-    def _build_jitted_solve(self, has_t_eval: bool):
+    def _build_jitted_solve(self):
         """Build the jit-compiled solve, ``(y0, params, condition_arrays, t0, t1[,
         t_eval])``: the time span is an argument, so one compile serves every span."""
         make_rhs = self._make_rhs
@@ -874,39 +874,14 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
         max_steps = self.max_steps
         order, factormax, solver = self.order, self.factormax, self.solver
 
-        if has_t_eval:
-
-            @jax.jit
-            def _solve(y0, params, condition_arrays, t0, t1, t_eval):
-                sol = _run_diffeqsolve(
-                    make_rhs(condition_arrays, params),
-                    t0=t0,
-                    t1=t1,
-                    y0=y0,
-                    args=params,
-                    saveat=diffrax.SaveAt(ts=t_eval),
-                    rtol=rtol,
-                    atol=atol,
-                    adjoint=adjoint,
-                    dtmax=dtmax,
-                    max_steps=max_steps,
-                    order=order,
-                    factormax=factormax,
-                    solver=solver,
-                )
-                return sol.ts, sol.ys, sol.result
-
-            return _solve
-
-        @jax.jit
-        def _solve(y0, params, condition_arrays, t0, t1):
-            sol = _run_diffeqsolve(
+        def run(y0, params, condition_arrays, t0, t1, saveat):
+            return _run_diffeqsolve(
                 make_rhs(condition_arrays, params),
                 t0=t0,
                 t1=t1,
                 y0=y0,
                 args=params,
-                saveat=diffrax.SaveAt(t1=True),
+                saveat=saveat,
                 rtol=rtol,
                 atol=atol,
                 adjoint=adjoint,
@@ -916,9 +891,8 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
                 factormax=factormax,
                 solver=solver,
             )
-            return sol.ts, sol.ys, sol.result
 
-        return _solve
+        return jitted_span_solve(run)
 
     def steady_state(
         self,
