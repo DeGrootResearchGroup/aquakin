@@ -104,11 +104,12 @@ def chart(
     For a simulation in time, give ``streams`` and ``channels``: one chart with
     a line for every channel of every stream (study_results' ``index`` lists
     them), optionally over a time window ``t`` and with a permit ``limit``
-    drawn. For a calibration, profile or posterior, give none of them: its own
-    charts are drawn (the fit against the data per channel, the profile, each
-    parameter's histogram), at most six; ``which`` picks them by name. A
-    steady state and the other kinds (an evaluation's figures and limits
-    among them) have tables, not charts (study_results).
+    drawn. For a calibration, profile, posterior or evaluation, give none of
+    them: its own charts are drawn (the fit against the data per channel, the
+    profile, each parameter's histogram, how the simulation met each limit with
+    its period means and worst period), at most six; ``which`` picks them by
+    name. A steady state and the other kinds have tables, not charts (an
+    evaluation's figures too: study_results).
 
     Parameters
     ----------

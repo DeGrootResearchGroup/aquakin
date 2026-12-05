@@ -1,8 +1,8 @@
 # Charts: one description in core, drawn for every front end
 
 Status: **decided** (C1–C5 as recommended, owner's decision); steps 1–3
-built (#1085, #1087, #1092) and step 4's `comparison_chart` (with the MCP
-`compare` tool); `compliance_chart` waits for the `evaluate` study kind (#1036).
+built (#1085, #1087, #1092, #1097) and `compliance_chart` (an evaluate study's
+charts, one per limit): the whole design.
 It answers the MCP usability gap "no charts" and covers most of "no scenario
 comparison".
 
