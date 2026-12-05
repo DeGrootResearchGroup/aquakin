@@ -28,7 +28,8 @@ import shutil
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from _checkout import ROOT
+
 TEMPLATE = ROOT / "packaging" / "claude-desktop"
 #: A release version as ``aquakin.__version__`` spells it.
 VERSION = re.compile(r"\d+(\.\d+)*([a-z]+\d+)?(\.(post|dev)\d+)?")

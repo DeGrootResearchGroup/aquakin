@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import time
 
+import _checkout  # noqa: F401 -- puts this checkout first on sys.path
 import jax
 import jax.numpy as jnp
 
@@ -54,12 +55,12 @@ def main() -> None:
     t_span = (0.0, 600.0)
 
     def un_jitted_call():
-        sol = reactor.solve(C0, params, t_span=t_span, t_eval=t_eval)
+        sol = reactor.solve(C0, t_span, t_eval, params=params)
         return sol.C
 
     @jax.jit
     def jitted_solve(C0_, params_):
-        sol = reactor.solve(C0_, params_, t_span=t_span, t_eval=t_eval)
+        sol = reactor.solve(C0_, t_span, t_eval, params=params_)
         return sol.C
 
     def jitted_call():
