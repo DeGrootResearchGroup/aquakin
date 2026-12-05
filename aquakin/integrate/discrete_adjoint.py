@@ -284,6 +284,31 @@ def _augment_atol(atol):
     return jnp.concatenate([a, a[-1:]])
 
 
+def _prepare_adjoint_problem(rhs, y0, t_span, atol, *, time_dependent, primal_rhs):
+    """Set up the fields, state and tolerance both discrete-adjoint solvers integrate.
+
+    With ``time_dependent`` the fields are autonomized (:func:`_autonomize`) and
+    ``atol`` gains the time component (:func:`_augment_atol`). ``primal`` drives
+    the forward solve and the ``df/dy`` stage work (it may cache a
+    state-invariant sub-computation); ``rhs`` always supplies the ``df/dtheta``
+    VJP, so ``primal`` is ``rhs`` when no ``primal_rhs`` is given.
+
+    Returns
+    -------
+    tuple
+        ``(rhs, primal, y0, atol)``, each augmented with time when
+        ``time_dependent``.
+    """
+    if time_dependent:
+        t0f = float(t_span[0])
+        if primal_rhs is not None:
+            primal_rhs = _autonomize(primal_rhs, y0, t0f)[0]
+        rhs, y0 = _autonomize(rhs, y0, t0f)
+        atol = _augment_atol(atol)
+    primal = primal_rhs if primal_rhs is not None else rhs
+    return rhs, primal, y0, atol
+
+
 def implicit_euler_adjoint_solve(
     rhs: Callable,
     y0: jnp.ndarray,
@@ -354,13 +379,9 @@ def implicit_euler_adjoint_solve(
         ``params``.
     """
     n0 = y0.shape[0]
-    if time_dependent:
-        t0f = float(t_span[0])
-        if primal_rhs is not None:
-            primal_rhs = _autonomize(primal_rhs, y0, t0f)[0]
-        rhs, y0 = _autonomize(rhs, y0, t0f)
-        atol = _augment_atol(atol)
-    primal = primal_rhs if primal_rhs is not None else rhs
+    rhs, primal, y0, atol = _prepare_adjoint_problem(
+        rhs, y0, t_span, atol, time_dependent=time_dependent, primal_rhs=primal_rhs
+    )
     n = y0.shape[0]
     # Decoupled-Newton root finder from the shared builder (force_root_finder so
     # the supplied ImplicitEuler gets explicit tolerances for the step-clipping
@@ -706,15 +727,9 @@ def esdirk_adjoint_solve(
         ``params``.
     """
     n0 = y0.shape[0]
-    if time_dependent:
-        t0f = float(t_span[0])
-        if primal_rhs is not None:
-            primal_rhs = _autonomize(primal_rhs, y0, t0f)[0]
-        rhs, y0 = _autonomize(rhs, y0, t0f)
-        atol = _augment_atol(atol)
-    # ``primal`` drives the forward solve + the df/dy stage work (it may cache a
-    # state-invariant sub-computation); ``rhs`` always supplies the df/dtheta vjp.
-    primal = primal_rhs if primal_rhs is not None else rhs
+    rhs, primal, y0, atol = _prepare_adjoint_problem(
+        rhs, y0, t_span, atol, time_dependent=time_dependent, primal_rhs=primal_rhs
+    )
     # Build the forward solver from the SHARED single-source-of-truth helper, so
     # it tracks the forward path's per-step configuration (decoupled Newton, a
     # colored root finder, the ESDIRK order) and the two paths cannot drift.

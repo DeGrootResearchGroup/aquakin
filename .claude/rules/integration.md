@@ -104,6 +104,16 @@ diffrax `result`, so every caller must pass it to `check_solve_result` in
 `integrate/_solver.py`: raising inside the program makes JAX log Equinox's
 banner first. Under a trace it restores the runtime check (gradients still fail).
 
+**Two solves call `diffrax.diffeqsolve` themselves, not `_run_diffeqsolve`:**
+the reactor forward sensitivity, whose controller bounds the augmented `[y; S]`
+on its own tolerances and whose solver takes the `SimultaneousCorrector` as its
+linear solver; and the discrete adjoint's forward pass, which needs a
+`ClipStepSizeController` landing on the observation times, `SaveAt(steps=True)`
+with the stages, and no diffrax adjoint (its backward is written by hand).
+Both still build their solver and controller with `build_implicit_solver` /
+`build_step_controller`; a new solve uses `_run_diffeqsolve` unless it needs
+something it does not take, and then builds from those two the same way.
+
 ### Operator Splitting
 
 Transport and reaction are decoupled at all scales:
@@ -169,7 +179,10 @@ recompile (timings: `docs/plant_performance.md`; the plant's caches:
   key**: the batch and biofilm `t0` / `t1`, the particle track's sample times
   and fields, a segment's bounds, `y0`, `args`. So a solve to a new end time (a
   Fisher information to a new last sample, a sweep over durations) or an
-  ensemble of same-shape tracks compiles once.
+  ensemble of same-shape tracks compiles once. The batch and biofilm reactors
+  jit their solve through `jitted_span_solve` (`_solver.py`), which takes the
+  span and an optional `t_eval` at call time; a reactor with the same shape of
+  solve uses it rather than writing one jitted body per `SaveAt`.
 - **Located-event segments share one compiled program per solve**
   (`events.build_segment_solver`), keyed by `SegmentSettings.cache_key()`,
   whether a grid is reported, and `events.segment_signature` (the state events'

@@ -14,6 +14,7 @@ from typing import TypeVar
 
 import diffrax
 import equinox as eqx
+import jax
 import jax.numpy as jnp
 import numpy as np
 
@@ -642,6 +643,38 @@ def _run_diffeqsolve(
         ),
         throw=False,
     )
+
+
+def jitted_span_solve(run: Callable) -> Callable:
+    """Jit a solve whose time span and optional report grid are runtime arguments.
+
+    The batch and biofilm reactors compile one solve per configuration and pass
+    the span and ``t_eval`` at call time, so a solve to a new end time or onto a
+    new grid of the same length reuses the compiled program. The two forms
+    differ only in what is saved, so they share one body.
+
+    Parameters
+    ----------
+    run : callable
+        ``run(y0, params, condition_arrays, t0, t1, saveat)`` returning a
+        ``diffrax.Solution``; it closes over the solver settings.
+
+    Returns
+    -------
+    callable
+        The jitted ``(y0, params, condition_arrays, t0, t1, t_eval=None)``,
+        returning ``(ts, ys, result)``. With ``t_eval=None`` only ``y(t1)`` is
+        saved, otherwise the states at ``t_eval``; ``jax.jit`` traces each form
+        once, since ``None`` and an array are different argument structures.
+    """
+
+    @jax.jit
+    def _solve(y0, params, condition_arrays, t0, t1, t_eval=None):
+        saveat = diffrax.SaveAt(t1=True) if t_eval is None else diffrax.SaveAt(ts=t_eval)
+        sol = run(y0, params, condition_arrays, t0, t1, saveat)
+        return sol.ts, sol.ys, sol.result
+
+    return _solve
 
 
 def make_chemistry_rhs(

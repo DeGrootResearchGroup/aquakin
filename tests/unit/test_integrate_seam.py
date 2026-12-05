@@ -24,17 +24,28 @@ def _bypasses_seam(module: str) -> bool:
     return module.startswith("aquakin.integrate") and module != SEAM
 
 
+def _absolute_module(rel: str, node: ast.ImportFrom) -> str | None:
+    """The absolute module an ``ImportFrom`` in package file ``rel`` names,
+    resolving a relative ``from ..integrate._x import`` against the file's package."""
+    if node.level == 0:
+        return node.module
+    package = ["aquakin", *rel.split("/")[:-1]]
+    base = package[: len(package) - (node.level - 1)]
+    return ".".join(base + ([node.module] if node.module else []))
+
+
 def _consumer_imports():
     """Yield ``(file, lineno, module, name)`` for every ``from aquakin.integrate...
-    import name`` in the consuming layers."""
+    import name`` in the consuming layers, relative imports included."""
     for layer in CONSUMERS:
         for path in sorted((PACKAGE / layer).rglob("*.py")):
             rel = path.relative_to(PACKAGE).as_posix()
             for node in ast.walk(ast.parse(path.read_text())):
-                if isinstance(node, ast.ImportFrom) and node.module:
-                    if node.module.startswith("aquakin.integrate"):
+                if isinstance(node, ast.ImportFrom):
+                    module = _absolute_module(rel, node)
+                    if module and module.startswith("aquakin.integrate"):
                         for alias in node.names:
-                            yield rel, node.lineno, node.module, alias.name
+                            yield rel, node.lineno, module, alias.name
 
 
 def test_private_integrate_names_come_only_from_the_seam():
@@ -63,6 +74,7 @@ def test_the_check_sees_a_bypassing_import(tmp_path, monkeypatch):
     plant.mkdir()
     (plant / "probe.py").write_text(
         "def f():\n    from aquakin.integrate.calibration.loss import _build_loss\n"
+        "    from ..integrate._qmc import _sobol_sample\n"
     )
     (tmp_path / "study").mkdir()
     monkeypatch.setitem(globals(), "PACKAGE", tmp_path)
@@ -71,4 +83,7 @@ def test_the_check_sees_a_bypassing_import(tmp_path, monkeypatch):
         for rel, _lineno, module, name in _consumer_imports()
         if name.startswith("_") and _bypasses_seam(module)
     ]
-    assert found == [("plant/probe.py", "aquakin.integrate.calibration.loss", "_build_loss")]
+    assert found == [
+        ("plant/probe.py", "aquakin.integrate.calibration.loss", "_build_loss"),
+        ("plant/probe.py", "aquakin.integrate._qmc", "_sobol_sample"),
+    ]
