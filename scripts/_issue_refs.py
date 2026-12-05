@@ -308,6 +308,10 @@ class GitHub:
         """Pull request ``number`` as the pulls endpoint gives it."""
         return self._call(f"repos/{self.repo}/pulls/{number}")
 
+    def commit_pulls(self, sha):
+        """The pull requests associated with commit ``sha``."""
+        return self._call(f"repos/{self.repo}/commits/{sha}/pulls")
+
     def pages(self, path, limit=None):
         """Every item of a listing ``path`` (with its query), 100 a page.
 

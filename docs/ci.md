@@ -508,12 +508,13 @@ order).
   sees the edit. On `merge_group` it passes without checking: the queue changes
   neither the description nor the issues, and a required check that skipped
   there would hold the queue forever.
-- **`issue progress`** (`pull_request_target`, `closed`, merged only) runs
-  `scripts/issue_progress.py`: it ticks the steps each `Part of` line names,
-  notes the PR on them, and comments what remains. When none remains it labels
-  the issue `ready-to-close`; closing is the owner's. It checks out the base
-  branch and reads the description only as data, so nothing from the PR's
-  branch runs with its write token. It has no concurrency group, since a group
+- **`issue progress`** (each push to `main`) runs `scripts/issue_progress.py`:
+  it finds the PR the pushed commit merged and ticks the steps each of its
+  `Part of` lines names, notes the PR on them, and comments what remains. When
+  none remains it labels the issue `ready-to-close`; closing is the owner's.
+  It runs on the push, not on the PR's `closed` event, because the only form of
+  that event with a write token, `pull_request_target`, is blocked on a public
+  repository unless an Actions policy allows it. It has no concurrency group, since a group
   cancels a pending run when a third arrives; two merges editing one issue in
   the same seconds can lose a tick, which the audit then lists.
 - **`issue audit`** (weekly, Monday 05:37 UTC, and on demand) runs
