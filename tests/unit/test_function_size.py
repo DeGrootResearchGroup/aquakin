@@ -46,7 +46,6 @@ RECORDED_LINES = {
     "aquakin/plant/interfaces.py::ASM1toADM1.translate": 127,
     "aquakin/plant/plant.py::Plant.__init__": 120,
     "aquakin/plant/sensitivity.py::solve_sensitivity": 104,
-    "aquakin/plant/sensitivity.py::steady_state_dgsm": 120,
     "aquakin/utils/units.py::_infer": 127,
 }
 RECORDED_PARAMS = {
@@ -108,7 +107,7 @@ RECORDED_PARAMS = {
     "aquakin/plant/identifiability.py::plant_rank_sensor_sets": 20,
     "aquakin/plant/sensitivity.py::_build_sensitivity_solve": 10,
     "aquakin/plant/sensitivity.py::_dynamic_value_jac": 11,
-    "aquakin/plant/sensitivity.py::dynamic_dgsm": 12,
+    "aquakin/plant/sensitivity.py::dynamic_dgsm": 14,
     "aquakin/plant/sensitivity.py::dynamic_sensitivity": 10,
     "aquakin/plant/sensitivity.py::solve_sensitivity": 16,
     "aquakin/plant/sensitivity.py::steady_state_dgsm": 14,

@@ -224,6 +224,105 @@ def _dtheta_dz(theta, kind):
     return dphysical_dunconstrained(theta, kind, xp=np)
 
 
+def _draw_screen_inputs(base, wrt_idx, ranges, *, input_dist, input_transforms, n_samples, seed):
+    """Draw a DGSM screen's input sample, shared by both plant screens.
+
+    Parameters
+    ----------
+    base : jnp.ndarray
+        The full nominal parameter vector.
+    wrt_idx : list of int
+        Flat indices of the ``k`` screened parameters.
+    ranges : jnp.ndarray
+        ``(k, 2)`` ``[a_j, b_j]`` ranges.
+    input_dist : {"uniform", "normal"}
+        ``"uniform"`` draws scrambled-Sobol points in the box. ``"normal"``
+        reads each range as the ``+/-2 sigma`` band of a Gaussian prior in the
+        parameter's calibration-transform space, centred on the transform of
+        the nominal value, and draws from that Gaussian.
+    input_transforms : sequence of str or None
+        Each screened parameter's calibration transform; required for
+        ``"normal"``.
+    n_samples, seed : int
+        Sobol size (rounded to a power of two) and scrambling seed.
+
+    Returns
+    -------
+    Z : np.ndarray
+        ``(n_drawn, k)`` physical parameter samples.
+    n_drawn : int
+        The number of points drawn.
+    poincare : np.ndarray or None
+        ``(k,)`` Gaussian Poincare constants ``sigma_z^2`` for ``"normal"``;
+        ``None`` for ``"uniform"``, whose bound uses the range widths.
+
+    Raises
+    ------
+    ValueError
+        If ``input_dist`` is neither name, or ``"normal"`` is given without
+        ``input_transforms`` aligned with the screened parameters.
+    """
+    import numpy as np
+
+    from ..integrate._qmc import _sobol_normal_sample, _sobol_sample
+
+    k = len(wrt_idx)
+    lo, hi = ranges[:, 0], ranges[:, 1]
+    if input_dist == "uniform":
+        Z, n_drawn = _sobol_sample(lo, hi, k, n_samples, seed)
+        return Z, n_drawn, None
+    if input_dist != "normal":
+        raise ValueError(f"input_dist must be 'uniform' or 'normal', got {input_dist!r}.")
+    if input_transforms is None or len(input_transforms) != k:
+        raise ValueError(
+            "input_dist='normal' requires input_transforms aligned with "
+            f"the {k} screened parameters (got "
+            f"{None if input_transforms is None else len(input_transforms)})."
+        )
+    nominal = np.asarray(base[jnp.asarray(wrt_idx)])
+    lo_np, hi_np = np.asarray(lo), np.asarray(hi)
+    # The +/-2 sigma band [lo, hi] is read in the calibration-transform
+    # space (where the prior is Gaussian): mean = transform(nominal), and
+    # the band spans +/-2 sigma there, so sigma_z = (t(hi) - t(lo)) / 4.
+    m_z = np.array([_to_z(nominal[j], input_transforms[j]) for j in range(k)])
+    s_z = np.array(
+        [
+            (_to_z(hi_np[j], input_transforms[j]) - _to_z(lo_np[j], input_transforms[j])) / 4.0
+            for j in range(k)
+        ]
+    )
+    Zz, n_drawn = _sobol_normal_sample(m_z, s_z, k, n_samples, seed)
+    Z = np.column_stack([_from_z(Zz[:, j], input_transforms[j]) for j in range(k)])
+    return Z, n_drawn, s_z**2
+
+
+def _in_transform_space(S, theta, input_transforms):
+    """A sample's sensitivity ``dg/dtheta`` chain-ruled to ``dg/dz``.
+
+    For a screen with Gaussian inputs the derivative must be taken in the
+    calibration-transform space where the input is Gaussian, so the DGSM and
+    its Poincare constant are consistent: ``dg/dz = (dg/dtheta)(dtheta/dz)``.
+
+    Parameters
+    ----------
+    S : np.ndarray
+        ``(m, k)`` physical sensitivity at the sample.
+    theta : np.ndarray
+        ``(k,)`` the sample's physical parameter values.
+    input_transforms : sequence of str
+        Each screened parameter's calibration transform.
+
+    Returns
+    -------
+    np.ndarray
+        ``(m, k)`` transform-space sensitivity.
+    """
+    import numpy as np
+
+    mult = np.array([_dtheta_dz(float(theta[j]), t) for j, t in enumerate(input_transforms)])
+    return np.asarray(S) * mult[None, :]
+
+
 @dataclass
 class SteadyStateDGSMResult:
     """Result of :meth:`Plant.steady_state_dgsm` -- a derivative-based global
@@ -479,6 +578,10 @@ class DynamicDGSMResult:
     grad_sq: jnp.ndarray
     outputs: jnp.ndarray
     n_valid: jnp.ndarray
+    # Per-parameter Poincare constant of a Gaussian-prior screen
+    # (``input_dist="normal"``), shape ``(k,)``; ``None`` for the uniform default,
+    # whose bound uses ``ranges``. ``convergence`` re-aggregates on it.
+    poincare: jnp.ndarray | None = None
 
     def ranked(self, output=0):
         """``[(input_name, bound)]`` for one output, sorted by decreasing bound."""
@@ -501,11 +604,12 @@ class DynamicDGSMResult:
             if not counts or counts[-1] != n:
                 counts.append(n)
         rng2 = np.asarray((self.ranges[:, 1] - self.ranges[:, 0]) ** 2)
+        pc = None if self.poincare is None else np.asarray(self.poincare)
         gs = np.asarray(self.grad_sq)
         ov = np.asarray(self.outputs)
         b_list, se_list = [], []
         for k in counts:
-            bound, se, *_ = _dynamic_dgsm_bounds(gs[:k], ov[:k], rng2)
+            bound, se, *_ = _dynamic_dgsm_bounds(gs[:k], ov[:k], rng2, poincare=pc)
             b_list.append(bound)
             se_list.append(se)
         return (jnp.asarray(counts), jnp.asarray(np.stack(b_list)), jnp.asarray(np.stack(se_list)))
@@ -844,10 +948,7 @@ def steady_state_dgsm(
     """
     import numpy as np
 
-    from ..integrate._qmc import _sobol_sample
-
     base, wrt_idx, ranges_arr, input_names = _resolve_screen(plant, wrt, ranges)
-    k = len(wrt_idx)
     lo, hi = ranges_arr[:, 0], ranges_arr[:, 1]
     wrt_j = jnp.asarray(wrt_idx)
 
@@ -873,50 +974,24 @@ def steady_state_dgsm(
         )  # (m, k), (n, n)
         return jnp.atleast_1d(output_fn(ss)), S, jnp.linalg.cond(J_y)
 
-    if input_dist == "normal":
-        from ..integrate._qmc import _sobol_normal_sample
-
-        if input_transforms is None or len(input_transforms) != k:
-            raise ValueError(
-                "input_dist='normal' requires input_transforms aligned with "
-                f"the {k} screened parameters (got "
-                f"{None if input_transforms is None else len(input_transforms)})."
-            )
-        nominal = np.asarray(base[wrt_j])
-        lo_np, hi_np = np.asarray(lo), np.asarray(hi)
-        # The +/-2 sigma band [lo, hi] is read in the calibration-transform
-        # space (where the prior is Gaussian): mean = transform(nominal), and
-        # the band spans +/-2 sigma there, so sigma_z = (t(hi) - t(lo)) / 4.
-        m_z = np.array([_to_z(nominal[j], input_transforms[j]) for j in range(k)])
-        s_z = np.array(
-            [
-                (_to_z(hi_np[j], input_transforms[j]) - _to_z(lo_np[j], input_transforms[j])) / 4.0
-                for j in range(k)
-            ]
-        )
-        Zz, n_drawn = _sobol_normal_sample(m_z, s_z, k, n_samples, seed)
-        Z = np.column_stack(
-            [_from_z(Zz[:, j], input_transforms[j]) for j in range(k)]
-        )  # physical samples
-        poincare_const = s_z**2  # Gaussian Poincare C_j
-    elif input_dist == "uniform":
-        Z, n_drawn = _sobol_sample(lo, hi, k, n_samples, seed)
-        poincare_const = None
-    else:
-        raise ValueError(f"input_dist must be 'uniform' or 'normal', got {input_dist!r}.")
+    Z, n_drawn, poincare_const = _draw_screen_inputs(
+        base,
+        wrt_idx,
+        ranges_arr,
+        input_dist=input_dist,
+        input_transforms=input_transforms,
+        n_samples=n_samples,
+        seed=seed,
+    )
     outs, grads, conds, resids, smethods, sconv, sexist = ([], [], [], [], [], [], [])
     for i in range(n_drawn):
         p = base.at[wrt_j].set(jnp.asarray(Z[i]))
         ssr = plant.steady_state(p, y0=y0, continuation_from=known, **steady_kwargs)
         o, S, c = _sens_at(p, ssr.state)
         S = np.asarray(S)
-        if input_dist == "normal":
-            # Chain rule dg/dz = (dg/dtheta) * (dtheta/dz): express the
-            # sensitivity in the transform space where the input is Gaussian,
-            # so the DGSM and its Poincare constant are consistent.
-            assert input_transforms is not None, "checked for input_dist='normal' above"
-            mult = np.array([_dtheta_dz(float(Z[i, j]), input_transforms[j]) for j in range(k)])
-            S = S * mult[None, :]
+        if poincare_const is not None:
+            assert input_transforms is not None, "checked by _draw_screen_inputs"
+            S = _in_transform_space(S, Z[i], input_transforms)
         outs.append(np.asarray(o))
         grads.append(S)
         conds.append(float(c))
@@ -1553,6 +1628,8 @@ def dynamic_dgsm(
     n_samples: int = 256,
     seed: int = 0,
     output_names: Sequence | None = None,
+    input_dist: str = "uniform",
+    input_transforms: Sequence[str] | None = None,
     progress: int | None = None,
     **solve_kwargs,
 ) -> DynamicDGSMResult:
@@ -1568,17 +1645,18 @@ def dynamic_dgsm(
     ``n_samples`` / parameter count.
 
     Parameters mirror :meth:`steady_state_dgsm` (``ranges`` aligned with
-    ``wrt``, ``output_fn`` mapping the :class:`PlantSolution` to ``m`` outputs)
-    plus ``t_span`` / ``t_eval`` for the window. Returns a
+    ``wrt``, ``output_fn`` mapping the :class:`PlantSolution` to ``m`` outputs,
+    ``input_dist`` / ``input_transforms`` choosing uniform or Gaussian-prior
+    inputs) plus ``t_span`` / ``t_eval`` for the window. With
+    ``input_dist="normal"`` each sample's sensitivity is read in the
+    calibration-transform space and the bound carries the Gaussian Poincare
+    constant, as for the steady-state screen. Returns a
     :class:`DynamicDGSMResult` (``sobol_total_bound`` / ``std_error`` shape
     ``(m, k)``, ``.ranked(output)``, ``.convergence()``).
     """
     import numpy as np
 
-    from ..integrate._qmc import _sobol_sample
-
     params, wrt_idx, ranges_arr, input_names = _resolve_screen(plant, wrt, ranges)
-    k = len(wrt_idx)
     lo, hi = ranges_arr[:, 0], ranges_arr[:, 1]
     chosen = "reverse" if mode == "auto" else mode
 
@@ -1601,10 +1679,21 @@ def dynamic_dgsm(
             solve_kwargs=solve_kwargs,
         )
 
-    Z, n_drawn = _sobol_sample(lo, hi, k, n_samples, seed)
+    Z, n_drawn, poincare_const = _draw_screen_inputs(
+        params,
+        wrt_idx,
+        ranges_arr,
+        input_dist=input_dist,
+        input_transforms=input_transforms,
+        n_samples=n_samples,
+        seed=seed,
+    )
     outs, grads = [], []
     for i in range(n_drawn):
         g, S = _per_sample(Z[i])
+        if poincare_const is not None:
+            assert input_transforms is not None, "checked by _draw_screen_inputs"
+            S = _in_transform_space(S, Z[i], input_transforms)
         outs.append(np.asarray(g))
         grads.append(np.asarray(S))
         _log_dgsm_progress("dynamic_dgsm", progress, i + 1, n_drawn)
@@ -1612,7 +1701,9 @@ def dynamic_dgsm(
     outputs = np.stack(outs)  # (N, m)
     grad_sq = np.stack(grads) ** 2  # (N, m, k)
     rng2 = np.asarray((hi - lo) ** 2)  # (k,)
-    bound, se, nu, var, n_valid = _dynamic_dgsm_bounds(grad_sq, outputs, rng2)
+    bound, se, nu, var, n_valid = _dynamic_dgsm_bounds(
+        grad_sq, outputs, rng2, poincare=poincare_const
+    )
 
     m = int(outputs.shape[1])
     if output_names is None:
@@ -1630,4 +1721,5 @@ def dynamic_dgsm(
         grad_sq=jnp.asarray(grad_sq),
         outputs=jnp.asarray(outputs),
         n_valid=jnp.asarray(n_valid),
+        poincare=(None if poincare_const is None else jnp.asarray(poincare_const)),
     )
