@@ -162,7 +162,10 @@ def test_safe_div_function():
 
     tree = parse_rate_expression("safe_div([S_va], [S_va] + [S_bu])")
     assert isinstance(tree, SafeDivideNode)
-    assert isinstance(tree.num, SpeciesNode) and tree.num.name == "S_va"
+    # Arguments in order: safe_div(num, denom), the denominator a whole sum.
+    assert tree == SafeDivideNode(
+        SpeciesNode("S_va"), AddNode(SpeciesNode("S_va"), SpeciesNode("S_bu"))
+    )
 
 
 def test_monod_wrong_arity():

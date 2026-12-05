@@ -17,13 +17,22 @@ controllable-``rho`` map (fast, no plant solve) to pin the generality guarantee
 and the gradient; the BSM2 tests pin it on a real two-model plant.
 """
 
+import math
+import warnings
+from dataclasses import dataclass
+
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
 import aquakin
+from aquakin.core.model import CompiledModel
+from aquakin.plant import CSTRUnit, MixerUnit, SetpointSplitter
+from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.plant import Plant
+from aquakin.plant.streams import Stream
+from aquakin.plant.units import StatelessUnit
 
 # ---------------------------------------------------------------------------
 # Fast (PR-gate) synthetic tests: drive _adaptive_recycle_refine directly with a
@@ -120,6 +129,86 @@ def test_recycle_tol_construction_validation():
         Plant("d", time_unit="d", recycle_tol=-1e-3)
     with pytest.raises(ValueError, match="recycle_max_passes must be >= 1"):
         Plant("e", time_unit="d", recycle_max_passes=0)
+
+
+# A loop with a nonlinear stateless unit in it: the affine seed is off the
+# fixed point, so the fixed-pass mop-up needs enough passes, and the one-time
+# convergence check must say so when it does not have them.
+
+
+@dataclass
+class _Saturate(StatelessUnit):
+    """Stateless ``C -> C/(1 + C)``: nonlinear in its inlet concentration."""
+
+    name: str
+    model: CompiledModel
+
+    @property
+    def input_ports(self):
+        return ["inlet"]
+
+    @property
+    def output_ports(self):
+        return ["out"]
+
+    def compute_outputs(self, t, state, inputs, params, signals=None):
+        s = inputs["inlet"]
+        return {"out": Stream(Q=s.Q, C=s.C / (1.0 + s.C), model=self.model)}
+
+    def flow_outputs(self, input_flows, params, ctx=None):
+        return {"out": input_flows["inlet"]}
+
+
+def _saturating_loop(simple_model, **recycle):
+    """Fresh (Q = 1, A = 1) -> mix -> saturate -> split: 9 back to the mix,
+    the rest to a tank. The mix outlet's A is the fixed point of
+    ``c = (1 + 9 c/(1 + c))/10``, which is ``c = sqrt(0.1)``."""
+    feed = InfluentSeries(
+        t=jnp.asarray([0.0, 1000.0]),
+        Q=jnp.asarray([1.0, 1.0]),
+        C=jnp.asarray([[1.0, 0.0], [1.0, 0.0]]),
+        model=simple_model,
+    )
+    p = Plant("loop", time_unit="s", **recycle)
+    p.add_unit(MixerUnit(name="mix", input_port_names=["fresh", "back"], model=simple_model))
+    p.add_unit(_Saturate("sat", simple_model))
+    p.add_unit(SetpointSplitter("split", simple_model, {"back": 9.0}, remainder_port="out"))
+    p.add_unit(CSTRUnit("tank", simple_model, 100.0, ["inlet"], conditions={"T": 293.15}))
+    p.add_influent("fresh", feed, to="mix.fresh")
+    p.connect("mix", "sat.inlet")
+    p.connect("sat", "split.in")
+    p.connect("split.back", "mix.back")
+    p.connect("split.out", "tank.inlet")
+    return p
+
+
+def _solve_recording(plant):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        sol = plant.solve(t_span=(0.0, 1.0), t_eval=jnp.asarray([0.0, 1.0]))
+    return sol, [str(w.message) for w in caught if "recycle concentration" in str(w.message)]
+
+
+def test_too_few_fixed_passes_warn_naming_the_stream(simple_model):
+    """Three passes leave the nonlinear loop short of its fixed point: the solve
+    warns once, naming the stream; enough passes clear it."""
+    _, short = _solve_recording(_saturating_loop(simple_model, recycle_passes=3, recycle_tol=None))
+    assert len(short) == 1
+    assert "may not have converged at recycle_passes=3: stream 'mix.out'" in short[0]
+    _, enough = _solve_recording(
+        _saturating_loop(simple_model, recycle_passes=30, recycle_tol=None)
+    )
+    assert enough == []
+
+
+def test_the_adaptive_solve_reaches_the_loops_fixed_point(simple_model):
+    """The default adaptive resolution lands on the closed-form fixed point
+    without a warning, where three fixed passes do not."""
+    plant = _saturating_loop(simple_model)
+    sol, caught = _solve_recording(plant)
+    assert caught == []
+    a = plant.stream(sol, "mix.out").C_named("A")
+    assert float(a[0]) == pytest.approx(math.sqrt(0.1), rel=1e-7)
 
 
 # ---------------------------------------------------------------------------
