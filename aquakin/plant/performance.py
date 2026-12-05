@@ -849,17 +849,97 @@ def _money_and_carbon(ev: PlantEvaluation, settings: EvaluationSettings) -> None
 
 def _check(run: _Run, limit: Limit) -> LimitResult:
     """One limit on the solution."""
-    Q, values, units = channel_series(
-        run.plant, run.solution, run.params, limit.stream, [limit.channel]
-    )
+    t, Q, values, unit, scale = limit_inputs(run.plant, run.solution, run.params, limit)
+    return check_limit(t, Q, values, limit, unit, load_scale=scale)
+
+
+def limit_inputs(plant, solution, params, limit: Limit, window=None) -> tuple:
+    """What :func:`check_limit` is given for a limit on a solved plant, as
+    :func:`evaluate_plant` gives it.
+
+    Parameters
+    ----------
+    plant : Plant
+    solution : PlantSolution
+    params : array-like
+        The full parameter vector.
+    limit : Limit
+    window : (float, float), optional
+        Only the times in this window (as :class:`EvaluationSettings`' ``window``).
+
+    Returns
+    -------
+    t, Q, values : numpy.ndarray
+        The times, the stream's flow and the channel, ``(n_t,)`` each.
+    unit : str
+        The channel's unit, or the load's for a load limit.
+    load_scale : float
+        For a load limit, the factor from ``Q·C`` to the load's unit; 1 otherwise.
+
+    Raises
+    ------
+    ValueError
+        If the window holds no saved time, or a load limit is on a channel
+        that is not a concentration.
+    KeyError
+        If the stream cannot give the channel.
+    """
+    solution = _windowed(solution, window)
+    Q, values, units = channel_series(plant, solution, params, limit.stream, [limit.channel])
     name = channel_name(limit.channel)
-    unit = units[name]
+    unit, scale = units[name], 1.0
     if limit.basis == "load":
-        scale, unit = _load_unit(unit, run.plant.time_unit)
+        scale, unit = _load_unit(unit, plant.time_unit)
         if not unit:
             raise ValueError(f"a load limit needs a concentration; {name} is in {units[name]!r}")
-        return check_limit(run.t, Q, values[name], limit, unit, load_scale=scale)
-    return check_limit(run.t, Q, values[name], limit, unit)
+    return np.asarray(solution.t, dtype=float), Q, values[name], unit, scale
+
+
+@dataclass(frozen=True)
+class LimitPeriods:
+    """The series a :class:`Limit` judges, cut into its periods.
+
+    Attributes
+    ----------
+    series : numpy.ndarray
+        The channel, or for a load limit the mass flow ``Q·C`` in the load's
+        unit, ``(n_t,)``.
+    windows : list of numpy.ndarray
+        The indices of each whole period from the first time (one window of
+        every time without a period, or when the times are shorter than one).
+    whole : bool
+        Whether the times were taken whole because they are shorter than one
+        period.
+    means : numpy.ndarray
+        Each window's mean: flow-weighted for a concentration, plain for a load.
+    """
+
+    series: np.ndarray
+    windows: list
+    whole: bool
+    means: np.ndarray
+
+
+def limit_periods(t, Q, values, limit: Limit, *, load_scale=1.0) -> LimitPeriods:
+    """The series a limit judges, its periods and each period's mean, as
+    :func:`check_limit` counts them.
+
+    Parameters
+    ----------
+    t, Q, values, limit, load_scale
+        As :func:`check_limit` takes them.
+
+    Returns
+    -------
+    LimitPeriods
+    """
+    t = np.asarray(t, dtype=float)
+    Q = np.asarray(Q, dtype=float)
+    series = np.asarray(values, dtype=float)
+    if limit.basis == "load":
+        series = Q * series * load_scale
+    windows, whole = _periods(t, limit.period)
+    return LimitPeriods(series, windows, whole, _window_means(t, Q, series, windows, limit))
 
 
 def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -> LimitResult:
@@ -884,24 +964,20 @@ def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -
     LimitResult
     """
     t = np.asarray(t, dtype=float)
-    Q = np.asarray(Q, dtype=float)
-    series = np.asarray(values, dtype=float)
-    if limit.basis == "load":
-        series = Q * series * load_scale
-    windows, whole = _periods(t, limit.period)
+    periods = limit_periods(t, Q, values, limit, load_scale=load_scale)
+    series, windows, whole = periods.series, periods.windows, periods.whole
     if limit.basis == "time_above":
         value, worst, unit = _fraction_over(t, series, limit.max), None, "fraction"
     elif limit.basis == "percentile":
-        sample = series if limit.period is None else _window_means(t, Q, series, windows, limit)
+        sample = series if limit.period is None else periods.means
         q = cast(float, limit.q)  # Limit refuses a percentile without q
         value, worst = float(np.percentile(sample, q)), None
     elif limit.basis == "max" and limit.period is None:
         i = int(np.argmax(series))
         value, worst = float(series[i]), float(t[i])
     else:
-        means = _window_means(t, Q, series, windows, limit)
-        i = int(np.argmax(means))
-        value, worst = float(means[i]), float(t[windows[i]][0])
+        i = int(np.argmax(periods.means))
+        value, worst = float(periods.means[i]), float(t[windows[i]][0])
     bound = limit.allowed if limit.basis == "time_above" else limit.max
     return LimitResult(
         limit=limit,

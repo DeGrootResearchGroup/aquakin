@@ -281,3 +281,111 @@ def test_a_comparison_of_runs_in_different_units_or_clocks(solved):
         comparison_chart({}, "s", "X")
     with pytest.raises(KeyError, match="b: s has no channel 'Y'"):
         comparison_chart({"a": {**a, "columns": {"s.Y": [0.0, 0.0]}}, "b": a}, "s", "Y")
+
+
+# -- compliance_chart: how a series met one limit ------------------------------
+
+
+@pytest.fixture(scope="module")
+def day(solved):
+    """The tank over one day, saved every hour (period means need whole periods)."""
+    plant, _ = solved
+    return plant, plant.solve(t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 25))
+
+
+def test_a_compliance_chart_draws_what_evaluate_plant_judged(day):
+    """The series, the six-hour flow-weighted means as steps (the largest is
+    the value ``check_limit`` reports), the limit and the worst period, and the
+    verdict in words."""
+    from aquakin.plant import Limit
+    from aquakin.plant.charts import compliance_chart
+    from aquakin.plant.performance import EvaluationSettings, evaluate_plant
+
+    plant, sol = day
+    limit = Limit("tank.out", "SNH", 5.0, period=0.25)
+    spec = compliance_chart(plant, sol, limit)
+    (result,) = evaluate_plant(plant, sol, settings=EvaluationSettings(limits=(limit,))).compliance
+    snh, steps = spec.series
+    s = plant.stream(sol, "tank.out")
+    np.testing.assert_array_equal(snh.y, np.asarray(s.C)[:, s.model.species_index["SNH"]])
+    assert steps.label == "period means" and len(steps.x) == 8  # four periods, two ends each
+    assert steps.x[:4] == (0.0, 0.25, 0.25, 0.5)
+    assert max(steps.y) == result.value  # the worst period's mean, as evaluated
+    # each step is its own period's mean: the flow is constant, so the
+    # flow-weighted mean is the trapezoidal time average over that period
+    t = np.asarray(sol.t)
+    for k in range(4):
+        inside = (t >= 0.25 * k - 1e-12) & (t <= 0.25 * (k + 1) + 1e-12)
+        mean = np.trapezoid(np.asarray(snh.y)[inside], t[inside]) / 0.25
+        assert steps.y[2 * k] == steps.y[2 * k + 1] == pytest.approx(mean, rel=1e-9)
+    (span,) = spec.spans
+    assert (span.start, span.end, span.label) == (result.worst_start, result.worst_start + 0.25,
+                                                   "worst period")
+    assert spec.references[0].value == 5.0 and spec.references[0].label == "limit"
+    verdict = "met" if result.passed else "exceeded"
+    assert spec.description == f"0.25 d mean: {result.value:.4g} g_N/m³ against 5, {verdict}"
+    assert (spec.title, spec.y.unit) == ("SNH of tank.out (g_N/m³)", "g_N/m³")
+
+
+def test_a_load_limit_is_drawn_as_the_mass_flow(day):
+    """``Q·C`` in kg per day, as the limit judges it."""
+    from aquakin.plant import Limit
+    from aquakin.plant.charts import compliance_chart
+
+    plant, sol = day
+    spec = compliance_chart(plant, sol, Limit("tank.out", "SNH", 50.0, basis="load"))
+    s = plant.stream(sol, "tank.out")
+    snh = np.asarray(s.C)[:, s.model.species_index["SNH"]]
+    np.testing.assert_allclose(spec.series[0].y, np.asarray(s.Q) * snh * 1e-3, rtol=1e-12)
+    assert (spec.series[0].label, spec.series[0].unit) == ("SNH load", "kg_N/d")
+    assert spec.description.startswith("mean load: ")
+
+
+@pytest.mark.parametrize(
+    ("limit", "said"),
+    [
+        (dict(basis="time_above", allowed=0.1), "fraction of the time above it: "),
+        (dict(basis="max"), "maximum: "),
+        (dict(basis="percentile", q=95), "95th percentile: "),
+        (dict(period=5.0), "5 d mean: "),  # longer than the day: taken whole
+    ],
+)
+def test_a_limit_without_whole_periods_has_no_steps(day, limit, said):
+    """No period, a fraction of time, or a period longer than the series: the
+    series and the limit alone, and the statistic named."""
+    from aquakin.plant import Limit
+    from aquakin.plant.charts import compliance_chart
+
+    plant, sol = day
+    spec = compliance_chart(plant, sol, Limit("tank.out", "SNH", 5.0, **limit))
+    assert [s.label for s in spec.series] == ["SNH"] and spec.spans == ()
+    assert spec.description.startswith(said)
+
+
+def test_a_compliance_chart_takes_the_evaluations_window(day):
+    from aquakin.plant import Limit
+    from aquakin.plant.charts import compliance_chart
+
+    plant, sol = day
+    spec = compliance_chart(plant, sol, Limit("tank.out", "SNH", 5.0), window=(0.5, 1.0))
+    assert spec.series[0].x[0] == 0.5 and len(spec.series[0].x) == 13
+    with pytest.raises(ValueError, match="holds none of the solution's times"):
+        compliance_chart(plant, sol, Limit("tank.out", "SNH", 5.0), window=(2.0, 3.0))
+
+
+def test_period_statistics_are_stepped_and_only_a_worst_period_is_shaded(day):
+    """With a period, a percentile of the period means and their largest are
+    drawn as steps; only the largest has a worst period (a percentile has
+    none, as ``check_limit`` reports)."""
+    from aquakin.plant import Limit
+    from aquakin.plant.charts import compliance_chart
+
+    plant, sol = day
+    largest = compliance_chart(plant, sol, Limit("tank.out", "SNH", 5.0, basis="max", period=0.25))
+    q90 = compliance_chart(plant, sol, Limit("tank.out", "SNH", 5.0, basis="percentile", q=90,
+                                             period=0.25))
+    assert [s.label for s in largest.series] == ["SNH", "period means"]
+    assert largest.series[1].y == q90.series[1].y  # the same period means
+    assert largest.description.startswith("0.25 d mean, the largest: ")
+    assert len(largest.spans) == 1 and q90.spans == ()
+    assert q90.description.startswith("90th percentile of the 0.25 d means: ")
