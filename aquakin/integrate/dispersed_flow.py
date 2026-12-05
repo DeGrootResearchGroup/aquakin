@@ -68,9 +68,9 @@ from aquakin.integrate.finite_volume import (
     upwind_flux,
 )
 from aquakin.integrate.forward_sensitivity import (
+    ForwardSensitivityMixin,
     SensitivityConfig,
-    resolve_sens_indices,
-    run_forward_sensitivity,
+    sensitivity_request,
 )
 from aquakin.integrate.reactor_parameters import (
     ReactorParameter,
@@ -221,7 +221,7 @@ def _require_nonnegative(value, what: str):
         raise ValueError(f"{what} must be finite and >= 0, got {number}.")
 
 
-class _AxialFlowReactor(GradientCheckMixin):
+class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
     """The method-of-lines solve both axial-flow reactors share.
 
     A subclass sets ``self._fluxes(cells, inlet, dispersion) -> face fluxes``
@@ -531,17 +531,18 @@ class _AxialFlowReactor(GradientCheckMixin):
         full = self._checked(params)
         if full.shape[0] < view.n_params:
             full = jnp.concatenate([full, view.default_parameters()[full.shape[0] :]])
-        free_idx = resolve_sens_indices(view, sens_params)
-        shared_factor = options.shared_factor
-        if shared_factor is None:
-            shared_factor = free_idx.shape[0] > 1
+        request = sensitivity_request(
+            view,
+            sens_params,
+            shared_factor=options.shared_factor,
+            sens_rtol=options.rtol,
+            sens_atol=options.atol,
+            param_scale=options.param_scale,
+        )
         y0 = self._initial_profile(C0)
         fields = self._fields(conditions)
         constants, expressions = self._inlet(inlet)
-        t0, t1 = require_increasing_t_span(t_span)
-        t_eval_arr = None if t_eval is None else jnp.asarray(t_eval)
-        if t_eval_arr is not None:
-            validate_t_eval(t_eval_arr, t0, t1)
+        span = require_increasing_t_span(t_span)
         shape = y0.shape
         inlet_fn = _compile_inlet(self.model, expressions)
         make_rhs, split = self._make_rhs, self._split_params
@@ -556,32 +557,15 @@ class _AxialFlowReactor(GradientCheckMixin):
 
             return f_flat
 
-        cache_key = (
-            (t0, t1, None if t_eval_arr is None else tuple(t_eval_arr.shape)),
-            tuple(int(i) for i in free_idx),
-            bool(shared_factor),
-            None if options.rtol is None else float(options.rtol),
-            expressions,
-        )
-        ts, ys, S = run_forward_sensitivity(
+        ts, ys, S = self._forward_sensitivity_solve(
             make_f_flat,
-            y0.reshape(-1),
+            y0,
             full,
-            free_idx,
             (fields, constants),
-            t0=t0,
-            t1=t1,
-            t_eval=t_eval_arr,
-            rtol=self.rtol,
-            atol_y=jnp.broadcast_to(jnp.asarray(self.atol, dtype=float), shape).reshape(-1),
-            sens_rtol=options.rtol,
-            sens_atol=options.atol,
-            param_scale=options.param_scale,
-            dtmax=self.dtmax,
-            max_steps=self.max_steps,
-            shared_factor=shared_factor,
-            cache=self._sens_jit_cache,
-            cache_key=cache_key,
+            request,
+            span=span,
+            t_eval=t_eval,
+            rhs_key=expressions,
         )
         profile = ys.reshape(ys.shape[0], *shape)
         return self._solution(ts, profile), self._read(S.reshape(*profile.shape, -1))

@@ -37,9 +37,11 @@ means updating the seam and its plant caller in the same change.
 span and solution wrapping.** The argument resolution (`sensitivity_request`),
 the error-control vector, the compile-cache key and the solve itself are
 `ForwardSensitivityMixin._forward_sensitivity_solve` in `forward_sensitivity.py`,
-which `BatchReactor`, `PlugFlowReactor` and `BiofilmReactor` inherit; a new
-reactor with a sensitivity solve inherits it too rather than building its own
-key, so the reactors cannot drift apart.
+which `BatchReactor`, `PlugFlowReactor`, `BiofilmReactor` and the axial-flow
+reactors inherit; a new reactor with a sensitivity solve inherits it too rather
+than building its own key, so the reactors cannot drift apart. What a reactor
+compiles into its right-hand side beyond the runtime `cond` (the axial
+reactors' inlet expressions) goes in as `rhs_key`, never left out of the key.
 
 ## A reactor's parameter names
 

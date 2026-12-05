@@ -54,7 +54,7 @@ References
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Hashable
 from dataclasses import dataclass
 from typing import Any
 
@@ -504,11 +504,12 @@ class ForwardSensitivityMixin(SolverAttributes):
         make_f_flat: Callable,
         y0: jnp.ndarray,
         params: jnp.ndarray,
-        cond: dict,
+        cond: Any,
         request: SensitivityRequest,
         *,
         span: tuple[float, float],
         t_eval: ArrayLike | None,
+        rhs_key: Hashable = (),
     ) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]:
         """Run a forward-sensitivity solve and return ``(ts, y_traj, S_traj)``.
 
@@ -519,8 +520,8 @@ class ForwardSensitivityMixin(SolverAttributes):
           the key -- and call :func:`augmented_forward_sensitivity` directly.
         - **The default path** is cached: a jitted solve from
           :func:`build_jitted_sensitivity_solve` is built once per key (the
-          span, the ``t_eval`` shape, the indices, ``shared_factor`` and
-          ``sens_rtol``) in ``self._sens_jit_cache`` and reused, called with
+          span, the ``t_eval`` shape, the indices, ``shared_factor``,
+          ``sens_rtol`` and ``rhs_key``) in ``self._sens_jit_cache`` and reused, called with
           the (runtime) conditions and ``t_eval``.
 
         Parameters
@@ -532,14 +533,19 @@ class ForwardSensitivityMixin(SolverAttributes):
             ``self.atol`` broadcast to it.
         params : jnp.ndarray
             Full parameter vector.
-        cond : dict
-            The condition-field arrays.
+        cond : pytree
+            What ``make_f_flat`` takes at run time: the condition-field arrays
+            (an axial reactor passes them with its inlet constants).
         request : SensitivityRequest
             The resolved sensitivity arguments.
         span : tuple of float
             ``(t0, t1)``, already checked increasing.
         t_eval : array-like or None
             Save times; ``None`` for the end point only.
+        rhs_key : hashable
+            What else ``make_f_flat`` compiles into the right-hand side that
+            ``cond`` does not carry at run time (the axial reactors' inlet
+            expressions), so a solve with another one compiles anew.
 
         Returns
         -------
@@ -589,6 +595,7 @@ class ForwardSensitivityMixin(SolverAttributes):
             tuple(int(i) for i in free_idx),
             bool(request.shared_factor),
             None if request.sens_rtol is None else float(request.sens_rtol),
+            rhs_key,
         )
         jitted = self._sens_jit_cache.get(cache_key)
         if jitted is None:
