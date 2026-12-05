@@ -292,7 +292,7 @@ nor concentrating it in a few files makes the whole suite fast.
 
   The per-shard jobs are **not** the required check. The **`fast-gate`**
   aggregator (job name **`fast gate`**) is: it `needs:` the unit, integration
-  and ui matrices, `docs-examples`, `typecheck`, `test-integrity`,
+  and ui matrices, `docs-examples`, `lint`, `typecheck`, `test-integrity`,
   `bug-fix-test` and `mutation`, and is
   green iff every one of them succeeded (or was skipped, since a bare `labeled`
   event skips the test shards, which must not block, and a push skips the two
@@ -487,8 +487,10 @@ names/count change when the shard count is tuned) and **not** `slow`/`validation
 the same gate with a stable name. (When the fast gate was sharded, the old
 required checks `fast tests (py3.11)` / `(py3.12)` ceased to exist; branch
 protection must be repointed to `fast gate` or merges block forever waiting on
-checks that never report.) The **`lint (ruff)`** job is also a required check,
-under that stable name.
+checks that never report.) The **`lint (ruff)`** and **`typecheck (pyright)`**
+jobs are required the same way: `fast gate` needs them, so a lint, format or type
+error fails it. Required directly in the ruleset, `lint (ruff)` would be one more
+check to keep in step with the workflow.
 
 **Merge queue.** The workflow also runs on `merge_group`, the event of GitHub's
 merge queue. Choosing "Merge when ready" on an approved PR adds it to the queue.
