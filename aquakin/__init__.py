@@ -120,6 +120,7 @@ from aquakin.integrate.dispersed_flow import (
 )
 from aquakin.integrate.forward_sensitivity import (
     ForwardSensitivityResult,
+    SensitivityConfig,
     forward_sensitivity,
 )
 from aquakin.integrate.pfr import PFRSolution, PlugFlowReactor
@@ -334,6 +335,7 @@ __all__ = [
     "SamplerConfig",
     "SavedResults",
     "ScenarioComparison",
+    "SensitivityConfig",
     "SensitivityResult",
     "SetpointSplitter",
     "SludgeMetrics",

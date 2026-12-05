@@ -42,3 +42,12 @@ dispersion, which is exactly `N` tanks in series: do not give it its own
 right-hand side. A change to the scheme keeps the second-order convergence
 test and the closed-form tests in `tests/integration/test_dispersed_flow.py`
 passing unchanged.
+
+## Probes and sensitivities read through one function
+
+`at(x)` / `at(tank)` return a shallow copy carrying probe weights, and every
+result an axial reactor returns (`solve`, `steady_state`, `solve_sensitivity`)
+is read from the cell profile by `_read`, outside the compiled solve. So a probe
+never recompiles, the outlet read stays bitwise `cells[:, -1]`, and `S` is
+always aligned with `C`. A new output of these reactors goes through
+`_read`; do not index the outlet cell directly.

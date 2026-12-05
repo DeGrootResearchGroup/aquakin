@@ -236,3 +236,150 @@ def test_the_stable_adjoint_is_refused_and_the_default_fits(dispersed, observati
             observed_species=["A"],
             diff=aquakin.DifferentiationConfig(method="stable"),
         )
+
+
+# --- reading inside the reactor (``at``) --------------------------------------
+
+
+def test_at_a_position_reads_the_profile_between_the_cell_centres(dispersed):
+    """``at(x)`` interpolates the profile linearly between the two cell centres
+    around ``x``, and at a centre or past the last one reads that cell."""
+    full = dispersed.solve(C0, (0.0, 30.0), T_OBS[:4])
+    profile = np.asarray(full.profile)
+    centres = np.asarray(dispersed.grid.centres)
+    between = 0.25 * centres[3] + 0.75 * centres[4]
+    np.testing.assert_allclose(
+        dispersed.at(between).solve(C0, (0.0, 30.0), T_OBS[:4]).C,
+        0.25 * profile[:, 3] + 0.75 * profile[:, 4],
+        rtol=1e-12,
+    )
+    on_centre = dispersed.at(float(centres[2])).solve(C0, (0.0, 30.0), T_OBS[:4]).C
+    np.testing.assert_allclose(on_centre, profile[:, 2], rtol=1e-12)
+    at_outlet = dispersed.at(LENGTH).solve(C0, (0.0, 30.0), T_OBS[:4]).C
+    np.testing.assert_array_equal(at_outlet, full.C)
+    steady = dispersed.at(between).steady_state({"A": 1.0}).C
+    steady_profile = np.asarray(dispersed.steady_state({"A": 1.0}).profile[0])
+    np.testing.assert_allclose(
+        steady[0], 0.25 * steady_profile[3] + 0.75 * steady_profile[4], rtol=1e-12
+    )
+
+
+@pytest.mark.parametrize("x, message", [(0.0, "first cell centre (0.05)"), (1.5, "length (1)")])
+def test_at_refuses_a_position_outside_the_cells(dispersed, x, message):
+    with pytest.raises(ValueError, match=re.escape(message)):
+        dispersed.at(x)
+
+
+def test_at_a_tank_reads_that_tanks_cascade_value(simple_model):
+    """At steady state tank ``i`` of ``N`` holds ``C_in / (1 + k tau / N)^i``."""
+    tanks = TanksInSeries(simple_model, COND, 3, 20.0, inlet={"A": 1.0})
+    for tank in (1, 2, 3):
+        value = float(tanks.at(tank).steady_state().C_named("A")[0])
+        assert value == pytest.approx((1 + K * 20.0 / 3) ** -tank, rel=1e-8)
+
+
+@pytest.mark.parametrize("tank", [0, 4, 1.5, True])
+def test_at_refuses_a_tank_outside_the_train(simple_model, tank):
+    tanks = TanksInSeries(simple_model, COND, 3, 20.0)
+    with pytest.raises(ValueError, match=re.escape("tank must be an integer from 1 to 3")):
+        tanks.at(tank)
+
+
+def test_calibrate_fits_the_dispersion_number_from_a_probe_inside_the_reactor(
+    simple_model, dispersed
+):
+    """Data from a probe at mid-length, fitted through ``at(0.5)`` from a
+    reactor built at ``d = 0.03``, give back the dispersion number they were
+    made with."""
+    probe = dispersed.at(0.5)
+    data = probe.solve(C0, (0.0, 60.0), T_OBS, params=jnp.array([K, D])).C[:, :1]
+    fit = aquakin.calibrate(
+        reactor(simple_model, 0.03).at(0.5),
+        C0,
+        data,
+        T_OBS,
+        ["dispersion_number"],
+        observed_species=["A"],
+        initial_params=jnp.array([K, 0.03]),
+    )
+    np.testing.assert_allclose(fit.params, [K, D], rtol=1e-4)
+
+
+# --- forward sensitivity --------------------------------------------------------
+
+
+@pytest.mark.parametrize("position", [None, 0.5])
+def test_solve_sensitivity_matches_a_central_difference(simple_model, position):
+    """``dC/dtheta`` for ``k`` and the dispersion number, at the outlet and at a
+    probe, against a central difference over reactors built with each value.
+    Both sides are solved at ``rtol=1e-10``: at the default ``rtol`` each carries
+    solver error near 1e-4 relative, which would hide a wrong derivative of that
+    size. With step 1e-5 the difference then agrees to about 1e-7."""
+    tight = aquakin.SolverSettings(rtol=1e-10, atol=1e-13)
+
+    def read(d=D):
+        built = reactor(simple_model, d, settings=tight)
+        return built if position is None else built.at(position)
+
+    def at_values(k, d):
+        sol = read(d).solve(C0, (0.0, 60.0), T_OBS, params=jnp.array([k]))
+        return np.asarray(sol.C[:, 0])
+
+    sol, S = read().solve_sensitivity(
+        C0, (0.0, 60.0), T_OBS, params=jnp.array([K]), sens_params=["A_to_B.k", "dispersion_number"]
+    )
+    assert S.shape == (len(T_OBS), 2, 2)
+    np.testing.assert_allclose(sol.C[:, 0], at_values(K, D), rtol=1e-8)
+    by_k = central_difference(lambda k: at_values(k, D), K, 1e-5)
+    by_d = central_difference(lambda d: at_values(K, d), D, 1e-5)
+    np.testing.assert_allclose(S[:, 0, 0], by_k, rtol=1e-5)
+    np.testing.assert_allclose(S[:, 0, 1], by_d, rtol=1e-5)
+
+
+def test_tanks_in_series_sensitivity_matches_the_cascade_closed_form(simple_model):
+    """Near steady state, ``d/dk`` of tank ``i``'s ``A`` is
+    ``-i (tau/N) (1 + k tau/N)^-(i+1)``, which the forward sensitivity reaches."""
+    tau, n = 20.0, 3
+    tanks = TanksInSeries(simple_model, COND, n, tau, inlet={"A": 1.0})
+    for tank in (1, 3):
+        _, S = tanks.at(tank).solve_sensitivity(
+            C0, (0.0, 400.0), params=jnp.array([K]), sens_params=["A_to_B.k"]
+        )
+        exact = -tank * (tau / n) * (1 + K * tau / n) ** -(tank + 1)
+        assert float(S[-1, 0, 0]) == pytest.approx(exact, rel=1e-5)
+
+
+def test_forward_sensitivity_names_the_dispersion_number(simple_model, dispersed):
+    """The public wrapper reads names from the reactor's ``parameter_model``, and
+    its accessors read the column the reactor's ``solve_sensitivity`` returns."""
+    options = aquakin.SensitivityConfig(shared_factor=False)
+    result = aquakin.forward_sensitivity(
+        dispersed,
+        C0,
+        params=jnp.array([K, D]),
+        sens_params=["dispersion_number"],
+        t_span=(0.0, 60.0),
+        t_eval=T_OBS,
+        options=options,
+    )
+    assert result.sens_params == ["dispersion_number"]
+    _, S = dispersed.solve_sensitivity(
+        C0, (0.0, 60.0), T_OBS, params=jnp.array([K, D]), sens_params=[1], options=options
+    )
+    np.testing.assert_array_equal(result.dC_dparam("A", "dispersion_number"), S[:, 0, 0])
+
+
+def test_solve_sensitivity_takes_tolerances_and_an_inlet_per_call(simple_model, dispersed):
+    """``options`` carries the sensitivity tolerances (an explicit ``atol`` takes
+    the uncached path), and a call's ``inlet`` replaces the reactor's: a zero
+    inlet into a clean reactor leaves every sensitivity zero."""
+    _, S = dispersed.solve_sensitivity(
+        C0,
+        (0.0, 60.0),
+        T_OBS,
+        params=jnp.array([K]),
+        sens_params=["A_to_B.k"],
+        inlet={"A": 0.0},
+        options=aquakin.SensitivityConfig(rtol=1e-7, atol=1e-10),
+    )
+    np.testing.assert_array_equal(S, np.zeros_like(S))

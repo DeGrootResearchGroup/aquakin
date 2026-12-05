@@ -42,6 +42,7 @@ from aquakin.integrate.events import Event, EventedResult, solve_with_events
 from aquakin.integrate.fit import FitResult, fit
 from aquakin.integrate.forward_sensitivity import (
     ForwardSensitivityResult,
+    SensitivityConfig,
     forward_sensitivity,
 )
 from aquakin.integrate.global_sensitivity import DGSMResult, dgsm
@@ -144,6 +145,7 @@ __all__ = [
     "ProfileResult",
     "SamplerConfig",
     "ScenarioComparison",
+    "SensitivityConfig",
     "SensitivityResult",
     "SobolResult",
     "SolverSettings",
