@@ -224,6 +224,33 @@ def test_solver_cache_bypassed_under_tracing(simple_model):
     assert float(g[0]) == pytest.approx(-1.0 * np.exp(-k * 1.0), rel=1e-7)
 
 
+def test_biofilm_solve_bypasses_its_cache_under_tracing(simple_model):
+    """A biofilm reactor built inside a jitted gradient has a traced ``atol``, so
+    its solve compiles outside the per-instance cache; the gradient it gives is
+    the one the same reactor gives built outside the trace, through the cache."""
+    cond = aquakin.SpatialConditions.uniform(T=293.15)
+    geometry = dict(n_layers=3, thickness=8e-4, area_per_volume=50.0,
+                    diffusivity=1e-4, boundary_layer=1e-4)
+    y0 = jnp.zeros((4, 2)).at[0, 0].set(1.0)
+    p = simple_model.default_parameters()
+
+    def final_bulk_A(params, atol):
+        reactor = aquakin.BiofilmReactor(
+            simple_model, cond, settings=aquakin.SolverSettings(atol=atol), **geometry
+        )
+        return reactor.solve(y0, (0.0, 1.0), params=params).C[-1, 0]
+
+    g_traced = jax.jit(jax.grad(final_bulk_A))(p, jnp.asarray(1e-8))
+    outside = aquakin.BiofilmReactor(
+        simple_model, cond, settings=aquakin.SolverSettings(atol=1e-8), **geometry
+    )
+    g_cached = jax.grad(lambda q: outside.solve(y0, (0.0, 1.0), params=q).C[-1, 0])(p)
+    assert len(outside._jit_cache) == 1
+    # The same solve and adjoint, compiled in two programs: equal to round-off.
+    np.testing.assert_allclose(np.asarray(g_traced), np.asarray(g_cached), rtol=1e-9, atol=0)
+    assert abs(float(g_cached[0])) > 1e-3
+
+
 # ----- Per-instance plant solve cache -------------------------------------
 
 def test_plant_reuses_compiled_solve(make_cstr_plant):

@@ -6,8 +6,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-import diffrax
-import jax
 import jax.numpy as jnp
 
 from aquakin.core.conditions import SpatialConditions
@@ -30,7 +28,11 @@ from aquakin.integrate._common import (
     validate_t_eval,
 )
 from aquakin.integrate._config import SolverSettings
-from aquakin.integrate._solver import check_solve_result, warn_if_dtmax_not_rescaled
+from aquakin.integrate._solver import (
+    check_solve_result,
+    jitted_span_solve,
+    warn_if_dtmax_not_rescaled,
+)
 from aquakin.integrate.events import (
     Event,
     SegmentSettings,
@@ -269,16 +271,13 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
         cache_key = None if settings is None else ("batch", id(self.model), sig, settings)
         jitted = cached_jitted_solver(
             cache_key,
-            lambda: self._build_jitted_solve(t_eval_arr is not None),
+            self._build_jitted_solve,
             self.model,
             self.adjoint,
         )
 
         with friendly_solve_errors(what="batch reactor solve"):
-            if t_eval_arr is None:
-                ts, ys, result = jitted(C0, params, condition_arrays, t0, t1)
-            else:
-                ts, ys, result = jitted(C0, params, condition_arrays, t0, t1, t_eval_arr)
+            ts, ys, result = jitted(C0, params, condition_arrays, t0, t1, t_eval_arr)
             ts, ys = check_solve_result(
                 result, (ts, ys), max_steps=self.max_steps, what="batch reactor solve"
             )
@@ -429,7 +428,7 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
         )
         return BatchSolution(t=ts, C=y_traj, model=model), S_traj
 
-    def _build_jitted_solve(self, has_t_eval: bool):
+    def _build_jitted_solve(self):
         """Build the jit-compiled solve, ``(C0, params, condition_arrays, t0, t1[,
         t_eval])``: the time span is an argument, so one compile serves every span."""
         model = self.model
@@ -444,36 +443,16 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
             solver=self.solver,
         )
 
-        if has_t_eval:
-
-            @jax.jit
-            def _solve(C0, params, condition_arrays, t0, t1, t_eval):
-                sol = solve_chemistry(
-                    model,
-                    C0,
-                    params,
-                    cond_fn=lambda t: condition_arrays,
-                    saveat=diffrax.SaveAt(ts=t_eval),
-                    t0=t0,
-                    t1=t1,
-                    **kw,
-                )
-                return sol.ts, sol.ys, sol.result
-
-            return _solve
-
-        @jax.jit
-        def _solve(C0, params, condition_arrays, t0, t1):
-            sol = solve_chemistry(
+        def run(C0, params, condition_arrays, t0, t1, saveat):
+            return solve_chemistry(
                 model,
                 C0,
                 params,
                 cond_fn=lambda t: condition_arrays,
-                saveat=diffrax.SaveAt(t1=True),
+                saveat=saveat,
                 t0=t0,
                 t1=t1,
                 **kw,
             )
-            return sol.ts, sol.ys, sol.result
 
-        return _solve
+        return jitted_span_solve(run)

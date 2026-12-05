@@ -47,7 +47,12 @@ from aquakin.integrate._transforms import (
 # ``sample_mask`` and, for Gaussian inputs, an explicit ``poincare`` constant.
 # Re-exported here so ``from aquakin.plant.sensitivity import _dgsm_aggregate``
 # keeps working.
-from aquakin.integrate.seam import _dgsm_aggregate, _validate_dgsm_ranges
+from aquakin.integrate.seam import (
+    _dgsm_aggregate,
+    _sobol_normal_sample,
+    _sobol_sample,
+    _validate_dgsm_ranges,
+)
 from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import PlantSolution
 
@@ -263,8 +268,6 @@ def _draw_screen_inputs(base, wrt_idx, ranges, *, input_dist, input_transforms, 
         ``input_transforms`` aligned with the screened parameters.
     """
     import numpy as np
-
-    from ..integrate._qmc import _sobol_normal_sample, _sobol_sample
 
     k = len(wrt_idx)
     lo, hi = ranges[:, 0], ranges[:, 1]
