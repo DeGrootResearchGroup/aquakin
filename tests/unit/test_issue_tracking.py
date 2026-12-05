@@ -1,0 +1,484 @@
+"""Issues kept in step with the pull requests that do their work.
+
+``scripts/_issue_refs.py`` (the reference lines and an issue's checklist),
+``check_issue_link.py`` (the ``issue link`` check), ``issue_progress.py``
+(ticking on merge) and ``audit_issues.py`` (the weekly report) are tested on
+descriptions and issues written here, against a fake GitHub that records what
+was written; :class:`GitHub` itself is tested against a stub ``gh``. The
+workflow's ``if:`` expressions are evaluated per event.
+"""
+
+import json
+import os
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+import yaml
+
+from tests.github_expressions import evaluate
+from tests.script_repo import load_script
+
+ROOT = Path(__file__).resolve().parents[2]
+refs = load_script("_issue_refs")
+link = load_script("check_issue_link")
+progress = load_script("issue_progress")
+audit = load_script("audit_issues")
+
+
+class FakeGitHub:
+    """Issues and pull requests held in dicts; every write recorded in ``log``."""
+
+    def __init__(self, issues=(), pulls=()):
+        self.issues = {i["number"]: dict(i) for i in issues}
+        self.pulls = {p["number"]: dict(p) for p in pulls}
+        self.log = []
+
+    def issue(self, number):
+        return self.issues.get(number)
+
+    def pull(self, number):
+        return self.pulls[number]
+
+    def pages(self, path, limit=None):
+        items = list(self.issues.values()) if path.startswith("issues") else list(self.pulls.values())
+        out = []
+        for item in items:
+            if limit is not None and limit(item):
+                break
+            out.append(item)
+        return out
+
+    def edit_issue(self, number, **fields):
+        self.issues[number].update(fields)
+        self.log.append(("edit", number, fields))
+
+    def comment(self, number, body):
+        self.log.append(("comment", number, body))
+
+    def add_label(self, number, label):
+        self.log.append(("label", number, label))
+
+    def create_issue(self, title, body, labels):
+        self.log.append(("create", title, body, labels))
+        return 99
+
+
+def issue(number, body="", state="open", **extra):
+    return {"number": number, "title": f"Issue {number}", "body": body, "state": state, **extra}
+
+
+STEPS = "## Steps\n\n- [x] 1. first (#3)\n- [ ] 2. second\n- [ ] 3. third\n"
+
+
+# --- the reference lines -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("Closes #12", refs.Reference("closes", 12)),
+        ("fixes #12.", refs.Reference("closes", 12)),
+        ("Resolves #7", refs.Reference("closes", 7)),
+        ("Part of #34: step 2", refs.Reference("part", 34, (2,))),
+        ("Part of #34: steps 3, 5-6 and 9", refs.Reference("part", 34, (3, 5, 6, 9))),
+        ("part of #34: Steps 4 (in part).", refs.Reference("part", 34, (4,), in_part=True)),
+        ("No issue: a CI configuration change", refs.Reference("none")),
+    ],
+)
+def test_each_form_of_reference_is_read(line, expected):
+    parsed = refs.parse_references(f"{line}\n\n## Summary\n\nText.")
+    assert parsed.errors == []
+    assert parsed.references == [expected]
+
+
+def test_the_references_stop_at_the_first_blank_line_or_heading():
+    body = "<!-- a hint\nover lines -->\n\nCloses #1\nPart of #2: step 1\n## Summary\nCloses #3"
+    assert [r.issue for r in refs.parse_references(body).references] == [1, 2]
+    assert [r.issue for r in refs.parse_references("Closes #1\n\nCloses #3").references] == [1]
+
+
+def test_the_pull_request_template_needs_its_placeholder_replaced():
+    """The template's first line is a placeholder: left as it is, the check refuses it."""
+    template = (ROOT / ".github" / "pull_request_template.md").read_text()
+    assert refs.reference_lines(template) == ["Closes #N"]
+    assert "'Closes #N' is not a reference" in refs.parse_references(template).errors[0]
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("", "names no issue"),
+        ("## Summary\n\nCloses #3", "names no issue"),
+        ("Closes #12, closes #13", "is not a reference"),
+        ("Closes #12\nThis fixes the thing.", "'This fixes the thing.' is not a reference"),
+        ("Part of #34", "names no steps"),
+        ("Part of #34: the parser", "after the colon"),
+        ("Part of #34: steps 5-3", "range runs upwards"),
+        ("Part of #34: step 0", "numbered from 1"),
+        ("No issue:", "gives no reason"),
+        ("Closes #3\nPart of #3: step 1", "#3 is named more than once"),
+        ("Closes #3\nNo issue: tidying", "cannot stand beside"),
+    ],
+)
+def test_a_malformed_reference_is_refused_with_its_reason(body, message):
+    errors = refs.parse_references(body).errors
+    assert len(errors) == 1
+    assert message in errors[0]
+
+
+# --- an issue's checklist --------------------------------------------------------
+
+
+def test_the_checklist_numbers_every_checkbox_outside_code_blocks():
+    body = (
+        "Intro\n- [ ] 1. top\n  - [X] nested\n```markdown\n- [ ] in a code block\n```\n"
+        "1. [ ] ordered\n* [x] starred\n- not a step [ ]\n"
+    )
+    steps = refs.checklist(body)
+    assert [(s.number, s.ticked, s.text) for s in steps] == [
+        (1, False, "1. top"),
+        (2, True, "nested"),
+        (3, False, "ordered"),
+        (4, True, "starred"),
+    ]
+    assert refs.remaining(steps) == "1, 3"
+    assert refs.remaining(steps[1:2]) == "none"
+    assert refs.checklist(None) == []
+
+
+def test_tick_marks_the_named_steps_and_notes_the_pull_request_once():
+    body = "Top\r\n- [ ] 1. a\r\n- [x] 2. b\r\n- [ ] 3. c (#40)  \r\n- [ ] 4. d\r\n"
+    ticked = refs.tick(body, [2, 3, 9], pr=40)
+    assert ticked == "Top\r\n- [ ] 1. a\r\n- [x] 2. b (#40)\r\n- [x] 3. c (#40)\r\n- [ ] 4. d\r\n"
+    assert refs.tick(ticked, [2, 3], pr=40) == ticked
+    assert refs.tick("- [ ] 1. a", [1], pr=4) == "- [x] 1. a (#4)"
+
+
+# --- the issue link check ------------------------------------------------------------
+
+
+def _problems(body, *issues):
+    return link.problems(body, FakeGitHub(issues))
+
+
+def test_a_reference_to_a_open_issue_or_to_no_issue_passes():
+    assert _problems("Closes #5", issue(5)) == []
+    assert _problems("Part of #5: step 2", issue(5, STEPS)) == []
+    assert _problems("Part of #5: steps 2-3 (in part)", issue(5, STEPS)) == []
+    assert _problems("No issue: CI only") == []
+
+
+@pytest.mark.parametrize(
+    ("body", "issue_", "message"),
+    [
+        ("Closes #5", None, "#5 does not exist"),
+        ("Closes #5", issue(5, pull_request={}), "#5 is a pull request"),
+        ("Closes #5", issue(5, state="closed"), "already closed"),
+        ("Part of #5: step 2", issue(5, state="closed"), "already closed"),
+        ("Part of #5: step 1", issue(5, "## Item 1\n## Item 2"), "#5 has no checklist"),
+        ("Part of #5: step 4", issue(5, STEPS), "#5 has no step 4: its steps are 1-3"),
+        ("Part of #5: step 1", issue(5, STEPS), "Step 1 of #5 is already ticked: 1. first (#3)"),
+        ("Part of #5: steps 2-3", issue(5, STEPS), "write `Closes #5` instead"),
+    ],
+)
+def test_a_reference_that_disagrees_with_the_issue_is_refused(body, issue_, message):
+    found = _problems(body, *([issue_] if issue_ else []))
+    assert len(found) == 1
+    assert message in found[0]
+
+
+def test_the_last_steps_worked_on_in_part_need_no_closes():
+    assert _problems("Part of #5: steps 2-3 (in part)", issue(5, STEPS)) == []
+
+
+def test_the_check_reads_the_pull_requests_description_and_says_what_it_will_do(capsys):
+    body = "Closes #5\nPart of #6: step 2\nPart of #7: step 3 (in part)\n\n## Summary"
+    github = FakeGitHub([issue(5), issue(6, STEPS), issue(7, STEPS)], [{"number": 9, "body": body}])
+    assert link.main(["--repo", "o/r", "--pr", "9"], github) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "Closes #5 when it merges.",
+        "Finishes step(s) 2 of #6 (unticked now: 2, 3).",
+        "Works on step(s) 3 of #7 (unticked now: 2, 3).",
+    ]
+
+
+def test_the_check_reads_a_description_file_and_lists_every_problem(tmp_path, capsys):
+    path = tmp_path / "description.md"
+    path.write_text("Closes #5\nPart of #6\n")
+    assert link.main(["--repo", "o/r", "--body-file", str(path)], FakeGitHub([issue(5, state="closed")])) == 1
+    out = capsys.readouterr().out
+    assert "- 'Part of #6' names no steps" in out
+    assert "- #5 is already closed" in out
+    assert "this check runs again on the edit" in out
+    path.write_text("No issue: a typo\n")
+    assert link.main(["--repo", "o/r", "--body-file", str(path)], FakeGitHub()) == 0
+    assert capsys.readouterr().out == "Tracked by no issue.\n"
+
+
+# --- ticking on merge ----------------------------------------------------------------
+
+
+def _merge(tmp_path, body, github, merged=True, number=40):
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"pull_request": {"number": number, "merged": merged, "body": body}}))
+    return progress.main(["--repo", "o/r", "--event", str(event)], github)
+
+
+def test_a_merge_ticks_its_steps_and_comments_what_remains(tmp_path, capsys):
+    github = FakeGitHub([issue(5, STEPS)])
+    assert _merge(tmp_path, "Part of #5: step 2\n\nText", github) == 0
+    assert github.issues[5]["body"] == STEPS.replace("- [ ] 2. second", "- [x] 2. second (#40)")
+    assert github.log[1:] == [("comment", 5, "#40 merged: step(s) 2 ticked. Remaining: 3.")]
+    assert "Remaining: 3." in capsys.readouterr().out
+
+
+def test_the_merge_that_leaves_nothing_unticked_labels_the_issue_ready_to_close(tmp_path):
+    body = STEPS.replace("- [ ] 3.", "- [x] 3.")
+    github = FakeGitHub([issue(5, body)])
+    _merge(tmp_path, "Part of #5: steps 2, 7", github)
+    assert github.log[1] == ("label", 5, "ready-to-close")
+    comment = github.log[2][2]
+    assert "The issue has no step 7" in comment
+    assert "Remaining: none. Every step is ticked" in comment
+
+
+def test_work_in_part_ticks_nothing(tmp_path):
+    github = FakeGitHub([issue(5, STEPS)])
+    _merge(tmp_path, "Part of #5: step 2 (in part)", github)
+    assert github.issues[5]["body"] == STEPS
+    assert github.log == [("comment", 5, "#40 merged: worked on step(s) 2, left unticked. Remaining: 2, 3.")]
+
+
+@pytest.mark.parametrize(
+    ("body", "merged", "issues", "message"),
+    [
+        ("Part of #5: step 2", False, [issue(5, STEPS)], "Closed without merging"),
+        ("Closes #5", True, [issue(5)], "No `Part of` reference"),
+        ("Part of #5: step 2", True, [issue(5, STEPS, state="closed")], "#5 is not an open issue"),
+        ("Part of #5: step 2", True, [], "#5 is not an open issue"),
+    ],
+)
+def test_a_merge_with_nothing_to_record_writes_nothing(tmp_path, capsys, body, merged, issues, message):
+    github = FakeGitHub(issues)
+    assert _merge(tmp_path, body, github, merged=merged) == 0
+    assert github.log == []
+    assert message in capsys.readouterr().out
+
+
+# --- the weekly audit ------------------------------------------------------------------
+
+NOW = datetime(2026, 12, 5, tzinfo=UTC)
+
+
+def _open(number, body="", updated="2026-12-01T00:00:00Z", labels=(), **extra):
+    return issue(
+        number,
+        body,
+        created_at="2026-11-01T00:00:00Z",
+        updated_at=updated,
+        labels=[{"name": n} for n in labels],
+        **extra,
+    )
+
+
+def _pull(number, body, merged=True, updated="2026-12-02T00:00:00Z"):
+    return {"number": number, "body": body, "merged_at": "x" if merged else None, "updated_at": updated}
+
+
+def test_the_audit_lists_each_kind_of_disagreement():
+    issues = [
+        _open(1, "- [x] a\n- [X] b"),
+        _open(2, "## Item 1"),
+        _open(3, STEPS),
+        _open(4, "", updated="2026-10-01T00:00:00Z"),
+        _open(5, "## Item"),
+    ]
+    pulls = [
+        _pull(10, "Summary first.\n\nThis is part of #2."),
+        _pull(11, "Part of #3: steps 1-2\n\nText"),
+        _pull(12, "Part of #3: step 3 (in part)"),
+        _pull(13, "Part of #5: step 1", merged=False),
+    ]
+    sections = audit.findings(issues, pulls, NOW, days=30)
+    assert sections == {
+        "Every step ticked": ["- #1 Issue 1: close it, or add the step that is left"],
+        "Merged work, no checklist": ["- #2 Issue 2: #10 merged as part of it; what is left?"],
+        "Finished but unticked": ["- #3 step 2: #11 said it finished it"],
+        "Quiet for 30 days or more": ["- #4 Issue 4 (65 days)"],
+    }
+    text = audit.report(sections, NOW)
+    assert text.startswith("Rewritten by the weekly issue audit (`scripts/audit_issues.py`) on 2026-12-05.")
+    assert "\n## Finished but unticked (1)\n\n- #3 step 2" in text
+    assert audit.report({"Quiet": []}, NOW).endswith("## Quiet (0)\n\nNone.\n")
+
+
+def test_the_audit_rewrites_the_hygiene_issue_and_reads_only_recent_pull_requests(capsys):
+    """A pull request last updated before the oldest open issue was opened is not
+    read: #11's claim on step 1 would otherwise be listed as unticked."""
+    github = FakeGitHub(
+        [
+            _open(1, "- [ ] a\n- [x] b"),
+            _open(2, "- [x] a"),
+            _open(8, "old report", labels=["issue-hygiene"]),
+            _open(9, pull_request={}),
+        ],
+        [
+            _pull(10, "Part of #1: step 1 (in part)"),
+            _pull(11, "Part of #1: step 1", updated="2026-10-30T00:00:00Z"),
+        ],
+    )
+    assert audit.main(["--repo", "o/r", "--write"], github, now=NOW) == 0
+    [(kind, number, fields)] = github.log
+    assert (kind, number) == ("edit", 8)
+    assert "## Every step ticked (1)\n\n- #2 Issue 2: close it" in fields["body"]
+    assert "## Finished but unticked (0)" in fields["body"]
+    assert "#8" not in fields["body"] and "#9" not in fields["body"]
+    assert capsys.readouterr().out == "Updated #8.\n"
+
+
+def test_the_audit_opens_the_hygiene_issue_once_or_only_prints(capsys):
+    github = FakeGitHub([_open(1)])
+    audit.main(["--repo", "o/r", "--write"], github, now=NOW)
+    [(kind, title, _body, labels)] = github.log
+    assert (kind, title, labels) == ("create", "Issue hygiene", ["issue-hygiene"])
+    assert capsys.readouterr().out == "Opened #99.\n"
+    github.log.clear()
+    audit.main(["--repo", "o/r"], github, now=NOW)
+    assert github.log == []
+    assert "## Every step ticked (0)" in capsys.readouterr().out
+
+
+# --- the gh api wrapper ------------------------------------------------------------------
+
+
+@pytest.fixture
+def gh(tmp_path, monkeypatch):
+    """A stub ``gh`` on ``PATH`` that logs its arguments and stdin and answers from ``answers``."""
+    answers = tmp_path / "answers"
+    answers.mkdir()
+    script = tmp_path / "bin" / "gh"
+    script.parent.mkdir()
+    script.write_text(
+        "#!/bin/sh\n"
+        f'echo "$@" >> {tmp_path}/calls\n'
+        f"cat >> {tmp_path}/stdin\n"
+        'for a in "$@"; do last="$a"; done\n'
+        'case "$last" in -) for a in "$@"; do case "$a" in repos/*) last="$a";; esac; done;; esac\n'
+        f'f="{answers}/$(echo "$last" | tr "/?&=" "____")"\n'
+        '[ -f "$f.404" ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }\n'
+        '[ -f "$f.fail" ] && { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }\n'
+        '[ -f "$f" ] && cat "$f"\n'
+        "exit 0\n"
+    )
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{script.parent}{os.pathsep}{os.environ['PATH']}")
+
+    def answer(path, text=None, suffix=""):
+        name = path.replace("/", "_").replace("?", "_").replace("&", "_").replace("=", "_")
+        (answers / f"{name}{suffix}").write_text(text or "")
+
+    def calls():
+        return (tmp_path / "calls").read_text().splitlines()
+
+    def stdin():
+        return (tmp_path / "stdin").read_text()
+
+    return answer, calls, stdin
+
+
+def test_github_reads_an_issue_and_a_missing_one_as_none(gh):
+    answer, calls, _ = gh
+    answer("repos/o/r/issues/5", '{"number": 5}')
+    answer("repos/o/r/issues/6", suffix=".404")
+    github = refs.GitHub("o/r")
+    assert github.issue(5) == {"number": 5}
+    assert github.issue(6) is None
+    assert calls()[0] == "api -X GET repos/o/r/issues/5"
+
+
+def test_github_raises_on_any_other_failure(gh):
+    answer, _, _ = gh
+    answer("repos/o/r/pulls/5", suffix=".fail")
+    with pytest.raises(RuntimeError, match="HTTP 500"):
+        refs.GitHub("o/r").pull(5)
+
+
+def test_github_pages_a_listing_until_a_short_page_or_the_limit(gh):
+    answer, calls, _ = gh
+    first = [{"n": i} for i in range(100)]
+    answer("repos/o/r/issues?state=open&per_page=100&page=1", json.dumps(first))
+    answer("repos/o/r/issues?state=open&per_page=100&page=2", json.dumps([{"n": 100}]))
+    github = refs.GitHub("o/r")
+    assert len(github.pages("issues?state=open")) == 101
+    answer("repos/o/r/pulls?per_page=100&page=1", json.dumps([{"n": 1}, {"n": 2}]))
+    assert github.pages("pulls", limit=lambda p: p["n"] == 2) == [{"n": 1}]
+    assert calls()[-1] == "api -X GET repos/o/r/pulls?per_page=100&page=1"
+
+
+def test_github_writes_send_their_payload_on_stdin(gh):
+    answer, calls, stdin = gh
+    answer("repos/o/r/issues", '{"number": 12}')
+    github = refs.GitHub("o/r")
+    github.edit_issue(5, body="new")
+    github.comment(5, "done")
+    github.add_label(5, "ready-to-close")
+    assert github.create_issue("T", "B", ["l"]) == 12
+    assert calls() == [
+        "api -X PATCH repos/o/r/issues/5 --input -",
+        "api -X POST repos/o/r/issues/5/comments --input -",
+        "api -X POST repos/o/r/issues/5/labels --input -",
+        "api -X POST repos/o/r/issues --input -",
+    ]
+    assert stdin() == (
+        '{"body": "new"}{"body": "done"}{"labels": ["ready-to-close"]}'
+        '{"title": "T", "body": "B", "labels": ["l"]}'
+    )
+
+
+# --- the workflow and the issue template ---------------------------------------------------
+
+WORKFLOW = yaml.safe_load((ROOT / ".github" / "workflows" / "issues.yml").read_text())
+
+
+def _runs(job, event, **context):
+    return bool(evaluate(WORKFLOW["jobs"][job]["if"], {"github.event_name": event, **context}))
+
+
+def test_the_check_runs_on_every_pull_request_change_and_reports_in_the_merge_queue():
+    """A required check that skips on ``merge_group`` reports nothing, and the
+    queue waits forever; ``edited`` re-runs it when the description is fixed."""
+    assert set(WORKFLOW[True]["pull_request"]["types"]) >= {"opened", "edited", "synchronize"}
+    assert WORKFLOW[True]["merge_group"] == {"types": ["checks_requested"]}
+    assert WORKFLOW["jobs"]["issue-link"]["name"] == "issue link"
+    assert _runs("issue-link", "pull_request")
+    assert _runs("issue-link", "merge_group")
+    assert not _runs("issue-link", "pull_request_target")
+    steps = WORKFLOW["jobs"]["issue-link"]["steps"]
+    queue = {"github.event_name": "merge_group"}
+    assert [s.get("name") for s in steps if evaluate(s.get("if", "true"), queue)] == [
+        "Nothing to check in the merge queue"
+    ]
+
+
+def test_progress_runs_only_on_a_merge_and_never_runs_the_pull_requests_code():
+    assert _runs("issue-progress", "pull_request_target", **{"github.event.pull_request.merged": True})
+    assert not _runs("issue-progress", "pull_request_target", **{"github.event.pull_request.merged": False})
+    assert not _runs("issue-progress", "pull_request")
+    checkout = WORKFLOW["jobs"]["issue-progress"]["steps"][0]
+    assert checkout["with"]["ref"] == "${{ github.event.pull_request.base.ref }}"
+    assert WORKFLOW["jobs"]["issue-progress"]["permissions"] == {"contents": "read", "issues": "write"}
+
+
+def test_the_audit_runs_weekly_and_on_demand_only():
+    assert _runs("issue-audit", "schedule")
+    assert _runs("issue-audit", "workflow_dispatch")
+    assert not _runs("issue-audit", "pull_request")
+    assert WORKFLOW["permissions"] == {}
+
+
+def test_the_tracking_issue_template_has_numbered_steps_and_no_other_checkboxes():
+    text = (ROOT / ".github" / "ISSUE_TEMPLATE" / "tracking.md").read_text()
+    steps = refs.checklist(text.split("---", 2)[2])
+    assert [s.number for s in steps] == [1, 2]
+    assert all(s.text.startswith(f"{s.number}.") and not s.ticked for s in steps)

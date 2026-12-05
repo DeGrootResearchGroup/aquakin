@@ -386,7 +386,8 @@ aquakin/
 │   └── project_reference.md         # reference moved out of CLAUDE.md (not built)
 │
 ├── .github/
-│   ├── workflows/                   # CI (docs/ci.md)
+│   ├── workflows/                   # CI and issue tracking (docs/ci.md)
+│   ├── ISSUE_TEMPLATE/tracking.md   # an issue that takes several PRs: numbered steps
 │   └── pull_request_template.md     # the PR description's sections
 │
 ├── conftest.py                      # runs the README / user-guide examples as tests (Sybil)

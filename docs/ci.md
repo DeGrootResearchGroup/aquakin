@@ -492,6 +492,41 @@ jobs are required the same way: `fast gate` needs them, so a lint, format or typ
 error fails it. Required directly in the ruleset, `lint (ruff)` would be one more
 check to keep in step with the workflow.
 
+**Issue tracking (`.github/workflows/issues.yml`).** A workflow of its own, so
+that editing a PR's description re-runs its check without re-running the tests:
+in `ci.yml` the `edited` event would start the test shards and, on a `full-ci`
+PR, the slow suites. Its three jobs share `scripts/_issue_refs.py`, which
+defines the reference lines and an issue's steps (its checkboxes, numbered in
+order).
+- **`issue link`** (required, set in the ruleset; pull requests, on
+  `opened` / `edited` / `reopened` / `synchronize`) runs
+  `scripts/check_issue_link.py`. The description's first lines must be
+  `Closes #N`, `Part of #N: step <k>` or `No issue: <reason>`; the issue must be
+  open; a `Part of` issue must have a checklist whose named steps exist and are
+  unticked; and a PR that finishes the last unticked steps must say `Closes`.
+  It reads the description through the API, so re-running it after an edit
+  sees the edit. On `merge_group` it passes without checking: the queue changes
+  neither the description nor the issues, and a required check that skipped
+  there would hold the queue forever.
+- **`issue progress`** (`pull_request_target`, `closed`, merged only) runs
+  `scripts/issue_progress.py`: it ticks the steps each `Part of` line names,
+  notes the PR on them, and comments what remains. When none remains it labels
+  the issue `ready-to-close`; closing is the owner's. It checks out the base
+  branch and reads the description only as data, so nothing from the PR's
+  branch runs with its write token. It has no concurrency group, since a group
+  cancels a pending run when a third arrives; two merges editing one issue in
+  the same seconds can lose a tick, which the audit then lists.
+- **`issue audit`** (weekly, Monday 05:37 UTC, and on demand) runs
+  `scripts/audit_issues.py --write`, which rewrites the description of the
+  open issue labelled `issue-hygiene` (opening one if there is none) with the
+  open issues whose steps are all ticked, those that merged PRs are part of
+  but that have no checklist, steps a merged PR said it finished that are
+  unticked, and issues quiet for 30 days. Run it without `--write` to print the
+  report.
+
+`issue link` is the one required check outside `fast gate`: `fast gate` runs
+only when code is pushed, and a description edit pushes nothing.
+
 **Merge queue.** The workflow also runs on `merge_group`, the event of GitHub's
 merge queue. Choosing "Merge when ready" on an approved PR adds it to the queue.
 GitHub then builds `main` plus the PRs ahead of it plus this PR on a temporary

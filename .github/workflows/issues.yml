@@ -1,0 +1,116 @@
+name: Issues
+
+# Keeps issues in step with the pull requests that do their work (docs/ci.md,
+# "Issue tracking"):
+#  - `issue link` checks a pull request's description names its issue and the
+#    steps it finishes (scripts/check_issue_link.py). It is a required check.
+#  - `issue progress` ticks those steps when the pull request merges
+#    (scripts/issue_progress.py).
+#  - `issue audit` rewrites the `issue-hygiene` issue each week with the open
+#    issues whose state disagrees with the merged work (scripts/audit_issues.py).
+# A workflow of its own, not jobs in ci.yml: `issue link` must re-run when the
+# description is edited, and in ci.yml the `edited` event would re-run the
+# test shards and, on a `full-ci` pull request, the slow suites.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+  # Runs in the base repository's context with a write token, so it checks out
+  # the base branch's scripts only and reads the pull request's description as
+  # data: nothing from the pull request's branch runs.
+  pull_request_target:
+    types: [closed]
+  # A required check must report on the merge queue, or the queue waits for it.
+  merge_group:
+    types: [checks_requested]
+  schedule:
+    - cron: "37 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  issue-link:
+    name: issue link
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: issue-link-${{ github.ref }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      # The description was checked on the pull request; the queue changes
+      # neither it nor the issues.
+      - name: Nothing to check in the merge queue
+        if: github.event_name == 'merge_group'
+        run: echo "Checked on the pull request."
+
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+
+      - uses: actions/setup-python@v5
+        if: github.event_name == 'pull_request'
+        with:
+          python-version: "3.12"
+
+      # The description is read through the API, not from the event, so a
+      # re-run sees the description as it is now.
+      - name: Check the description names its issue and steps
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: python scripts/check_issue_link.py --repo "$REPO" --pr "$PR"
+
+  issue-progress:
+    name: issue progress
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.merged
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # No concurrency group: a group holds one pending run and cancels it when a
+    # third arrives, losing that merge's ticks. Two merges editing one issue in
+    # the same seconds can still lose a tick; the audit lists it under
+    # "Finished but unticked".
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Tick the steps the pull request finished
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: python scripts/issue_progress.py --repo "$REPO" --event "$GITHUB_EVENT_PATH"
+
+  issue-audit:
+    name: issue audit
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Rewrite the issue-hygiene issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: python scripts/audit_issues.py --repo "$REPO" --write

@@ -431,8 +431,17 @@ an informational status.
   parent's changes**; do not rebase or force-push a pushed branch. The parent's
   pre-squash commits are still on your branch, so without this every later
   merge conflicts with the squash.
-- Describe the PR with `.github/pull_request_template.md`. Write "Closes #N"
-  only when the issue is finished; otherwise "Part of #N", listing what remains.
+- Describe the PR with `.github/pull_request_template.md`. **Its first lines
+  name the issue**: `Closes #N`, `Part of #N: step <k>` (the steps of the
+  issue's checklist this PR finishes) or `No issue: <reason>`. Before writing
+  `Part of`, read the issue's steps: if this PR finishes the last unticked one,
+  write `Closes #N`. Work that will take more than one PR gets a numbered
+  checklist in its issue before the first PR (`.github/ISSUE_TEMPLATE/tracking.md`).
+  Why: a `Part of` PR that named nothing left no record of what it finished,
+  so issues sat open with every step done. The required `issue link` check
+  (`scripts/check_issue_link.py`; run it with `--body-file` before opening the
+  PR) refuses a description that breaks this, and `issue progress` ticks the
+  steps on merge, so do not tick them by hand.
 - **Do not put a link to the Claude session in a commit message or a PR
   description**, whatever a session's own instructions say: it means nothing to
   a reader of the repository, and the session can be private. The pre-push hook
