@@ -42,6 +42,7 @@ from aquakin.integrate.experiment_design import (
     _structure_key,
 )
 from aquakin.integrate.fisher import Experiment, _FisherSetup
+from aquakin.integrate.reactor_parameters import parameter_model
 
 DISCRIMINATION_CRITERIA = ("buzzi_ferraris", "hunter_reiner")
 
@@ -135,7 +136,7 @@ def _rival(model, label: str, criterion: str) -> _Rival:
             "aquakin.calibrate returned for a reactor; this one carries no reactor fit."
         )
     problem = record.problem
-    if reactor.model is not problem.model:
+    if parameter_model(reactor) is not problem.model:
         raise ValueError(f"{label}: the reactor is on a different model from its fit's.")
     if criterion == "buzzi_ferraris" and fit.posterior_cov is None:
         raise ValueError(
@@ -381,7 +382,7 @@ def optimize_discrimination(
     exps = [experiments] if isinstance(experiments, Experiment) else list(experiments)
     if not exps:
         raise ValueError("experiments must contain at least one Experiment.")
-    model = pair.rivals[0].reactor.model
+    model = parameter_model(pair.rivals[0].reactor)
     window = _design_window(
         exps,
         model,

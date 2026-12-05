@@ -1,0 +1,238 @@
+"""Calibrating and differentiating the axial-flow reactors by parameter name.
+
+A :class:`~aquakin.DispersedFlowReactor` adds ``"dispersion_number"`` after its
+model's parameters (``reactor.parameter_model``), and both axial-flow reactors
+carry an inlet of their own, so the fitting tools (which call
+``reactor.solve(C0, params=...)``) work on them unchanged. Every value is
+checked against something independent of that route: a reactor built with the
+dispersion number in its constructor, a central finite difference over such
+reactors, or the parameters synthetic data were made with.
+"""
+
+import re
+
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+import aquakin
+from aquakin import AxialGeometry, DispersedFlowReactor, TanksInSeries
+from aquakin.integrate.reactor_parameters import ReactorParameter, ReactorParameters
+
+COND = aquakin.SpatialConditions.uniform(T=293.15)
+LENGTH, VELOCITY, N_CELLS = 1.0, 0.05, 10
+K, D = 0.1, 0.1
+STEP = {"A": "step(t)"}
+T_OBS = jnp.linspace(4.0, 60.0, 15)
+C0 = jnp.zeros(2)
+
+
+def reactor(model, d=D, **kwargs):
+    return DispersedFlowReactor(
+        model,
+        COND,
+        AxialGeometry(LENGTH, N_CELLS),
+        VELOCITY,
+        dispersion_number=d,
+        inlet=STEP,
+        **kwargs,
+    )
+
+
+def outlet(model, k, d):
+    """Outlet ``A`` at ``T_OBS`` from a reactor built with dispersion number ``d``."""
+    sol = reactor(model, d).solve(C0, (0.0, 60.0), T_OBS, params=jnp.array([k]))
+    return np.asarray(sol.C_named("A"))
+
+
+@pytest.fixture(scope="module")
+def dispersed(simple_model):
+    return reactor(simple_model)
+
+
+@pytest.fixture(scope="module")
+def observations(simple_model):
+    return outlet(simple_model, K, D)[:, None]
+
+
+# --- the parameter vector -----------------------------------------------------
+
+
+def test_parameter_model_names_the_dispersion_number_after_the_models_parameters(dispersed):
+    view = dispersed.parameter_model
+    assert view.parameters == ["A_to_B.k", "dispersion_number"]
+    assert view.param_index == {"A_to_B.k": 0, "dispersion_number": 1}
+    assert view.n_params == 2
+    np.testing.assert_allclose(view.default_parameters(), [K, D], rtol=1e-15)
+    assert view.parameter_transforms["dispersion_number"] == "positive_log"
+    assert view.parameter_bounds["dispersion_number"] == (0.0, float("inf"))
+    assert view.parameter_units["dispersion_number"] == ""
+    assert view.models == [dispersed.model]
+    assert view.species == dispersed.model.species  # handed through to the model
+
+
+def test_tanks_in_series_adds_no_parameters(simple_model):
+    tanks = TanksInSeries(simple_model, COND, 3, 1.0)
+    assert aquakin.integrate.reactor_parameters.parameter_model(tanks) is simple_model
+
+
+def test_a_dispersion_number_in_params_solves_as_one_given_to_the_constructor(
+    simple_model, dispersed
+):
+    """The longer ``params`` vector sets the dispersion number for the call alone."""
+    by_params = dispersed.solve(C0, (0.0, 60.0), T_OBS, params=jnp.array([K, 0.02]))
+    np.testing.assert_allclose(
+        by_params.C_named("A"), outlet(simple_model, K, 0.02), rtol=1e-12, atol=0
+    )
+    steady = dispersed.steady_state({"A": 1.0}, params=jnp.array([K, 0.02])).C[0, 0]
+    built = reactor(simple_model, 0.02).steady_state({"A": 1.0}).C[0, 0]
+    assert float(steady) == pytest.approx(float(built), rel=1e-12, abs=0)
+
+
+def test_params_of_neither_length_is_refused(dispersed):
+    with pytest.raises(ValueError, match=re.escape("expected (1,) or (2,)")):
+        dispersed.solve(C0, (0.0, 1.0), params=jnp.zeros(3))
+
+
+def test_a_reactor_parameter_may_not_take_a_models_parameter_name(simple_model):
+    with pytest.raises(ValueError, match=re.escape("already has a parameter named 'A_to_B.k'")):
+        ReactorParameters(simple_model, (ReactorParameter("A_to_B.k", 1.0),))
+
+
+# --- the reactor's own inlet --------------------------------------------------
+
+
+@pytest.mark.parametrize("kind", ["dispersed", "tanks"])
+def test_the_reactors_own_inlet_is_used_when_a_call_gives_none(simple_model, kind):
+    def build(inlet=None):
+        if kind == "tanks":
+            return TanksInSeries(simple_model, COND, 3, 20.0, inlet=inlet)
+        return DispersedFlowReactor(
+            simple_model,
+            COND,
+            AxialGeometry(LENGTH, N_CELLS),
+            VELOCITY,
+            dispersion_number=D,
+            inlet=inlet,
+        )
+
+    own, bare = build({"A": 1.0}), build()
+    given = bare.solve(C0, (0.0, 30.0), T_OBS[:5], inlet={"A": 1.0}).C
+    np.testing.assert_allclose(own.solve(C0, (0.0, 30.0), T_OBS[:5]).C, given, rtol=0, atol=0)
+    np.testing.assert_allclose(
+        own.steady_state().C, bare.steady_state({"A": 1.0}).C, rtol=0, atol=0
+    )
+    # A call's inlet still wins over the reactor's.
+    zero = own.solve(C0, (0.0, 30.0), T_OBS[:5], inlet={"A": 0.0}).C
+    np.testing.assert_array_equal(zero, np.zeros_like(zero))
+
+
+def test_a_reactor_without_an_inlet_needs_one_per_call(simple_model):
+    bare = TanksInSeries(simple_model, COND, 3, 1.0)
+    with pytest.raises(ValueError, match="has no inlet: give inlet= to this call"):
+        bare.solve(C0, (0.0, 1.0))
+    with pytest.raises(ValueError, match="has no inlet: give inlet= to this call"):
+        bare.steady_state()
+
+
+def test_the_reactors_inlet_is_checked_when_it_is_built(simple_model):
+    with pytest.raises(ValueError, match=re.escape("unknown species 'AA'")):
+        TanksInSeries(simple_model, COND, 3, 1.0, inlet={"AA": 1.0})
+
+
+# --- sensitivity, Fisher information, calibration -----------------------------
+
+
+def central_difference(fn, x, h):
+    return (fn(x + h) - fn(x - h)) / (2 * h)
+
+
+def test_sensitivity_to_the_dispersion_number_matches_a_central_difference(
+    simple_model, dispersed
+):
+    """``d outlet(t_end) / d theta`` for ``k`` and the dispersion number, against a
+    central difference over reactors built with each value (step 1e-4 relative:
+    the truncation error ~h² sits below the solve's ``rtol``)."""
+    result = aquakin.sensitivity(
+        dispersed, C0, output_fn=lambda sol: sol.C[-1, 0], t_span=(0.0, 60.0)
+    )
+    assert result.parameter_names == ["A_to_B.k", "dispersion_number"]
+    by_k = central_difference(lambda k: outlet(simple_model, k, D)[-1], K, 1e-5)
+    by_d = central_difference(lambda d: outlet(simple_model, K, d)[-1], D, 1e-5)
+    np.testing.assert_allclose(result.doutput_dparams, [by_k, by_d], rtol=1e-4)
+
+
+def test_fisher_information_in_the_dispersion_number_matches_finite_differences(
+    simple_model, dispersed
+):
+    """``F = J^T J / sigma^2`` with ``J`` the outlet's central difference in ``k``
+    and in ``log d`` (the dispersion number's ``positive_log`` coordinate)."""
+    sigma = 0.01
+    experiment = aquakin.Experiment(C0=C0, t_obs=T_OBS, sigma=sigma, observed_species=["A"])
+    fim = aquakin.fisher_information(dispersed, experiment, ["A_to_B.k", "dispersion_number"])
+    assert fim.names == ["A_to_B.k", "dispersion_number"]
+    assert fim.transforms == ["none", "positive_log"]
+    by_k = central_difference(lambda k: outlet(simple_model, k, D), K, 1e-5)
+    by_log_d = central_difference(lambda u: outlet(simple_model, K, np.exp(u)), np.log(D), 1e-4)
+    J = np.stack([by_k, by_log_d], axis=1)
+    np.testing.assert_allclose(fim.matrix, J.T @ J / sigma**2, rtol=1e-4)
+
+
+def test_calibrate_recovers_k_and_the_dispersion_number_from_outlet_data(
+    simple_model, observations
+):
+    """Noise-free outlet data made at ``k = 0.1``, ``d = 0.1`` are fitted from a
+    reactor built at ``d = 0.03``, starting at ``k = 0.05``.
+
+    About 20 s, nearly all of it compiling the reverse gradient through the 1-D
+    solve; it is the only fast-tier fit of a reactor's own parameter.
+    """
+    start = reactor(simple_model, 0.03)
+    fit = aquakin.calibrate(
+        start,
+        C0,
+        observations,
+        T_OBS,
+        ["A_to_B.k", "dispersion_number"],
+        observed_species=["A"],
+        initial_params=jnp.array([0.05, 0.03]),
+    )
+    np.testing.assert_allclose(fit.params, [K, D], rtol=1e-4)
+
+
+@pytest.mark.slow  # three inner fits, each compiling its own objective: ~30 s
+def test_profile_likelihood_of_the_dispersion_number_is_least_at_the_true_value(
+    simple_model, dispersed, observations
+):
+    """With ``k`` re-fitted at each point, the profile over the dispersion number is
+    smallest at the value the data were made with, and zero there."""
+    profile = aquakin.profile_likelihood(
+        dispersed,
+        C0,
+        observations,
+        T_OBS,
+        ["A_to_B.k"],
+        profile_param="dispersion_number",
+        grid=[0.05, D, 0.2],
+        observed_species=["A"],
+        loss="mse",
+        polish=False,
+    )
+    assert int(np.argmin(profile.loss)) == 1
+    assert profile.loss[1] == pytest.approx(0.0, abs=1e-12)
+    assert min(profile.loss[0], profile.loss[2]) > 1e-6
+
+
+def test_the_stable_adjoint_is_refused_and_the_default_fits(dispersed, observations):
+    """The stable adjoint integrates the reaction alone, so it would fit a batch
+    model; the refusal names the modes that do fit the reactor."""
+    with pytest.raises(ValueError, match="without the transport of a DispersedFlowReactor"):
+        aquakin.calibrate(
+            dispersed,
+            C0,
+            observations,
+            T_OBS,
+            ["A_to_B.k"],
+            observed_species=["A"],
+            diff=aquakin.DifferentiationConfig(method="stable"),
+        )
