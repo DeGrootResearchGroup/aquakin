@@ -545,6 +545,29 @@ def test_time_dependent_implicit_euler_gradient_matches_fd():
     assert g == pytest.approx(fd, rel=5e-3)
 
 
+@pytest.mark.parametrize("solve", [esdirk_adjoint_solve, implicit_euler_adjoint_solve])
+def test_time_dependent_primal_rhs_is_autonomized_too(solve):
+    """A ``primal_rhs`` is carried onto the time-augmented state like ``rhs``: the
+    same field passed as ``primal_rhs`` gives the states and gradient of the solve
+    without one. Left as a plain field, it would read time from the solver's
+    fixed ``t`` and the augmented state as ``y``."""
+    p0 = jnp.array([1.0, 0.5])
+    y0 = jnp.array([1.0])
+    teval = jnp.linspace(0.5, 4.0, 8)
+
+    def run(p, primal):
+        return solve(_forced_rhs, y0, p, (0.0, 4.0), teval, max_steps=20_000,
+                     time_dependent=True, primal_rhs=primal)
+
+    ys, ys_ref = run(p0, _forced_rhs), run(p0, None)
+    assert ys.shape == (8, 1)
+    assert jnp.allclose(ys, ys_ref, rtol=1e-12, atol=0.0)
+    g = jax.grad(lambda p: jnp.sum(run(p, _forced_rhs)[:, 0] ** 2))(p0)
+    g_ref = jax.grad(lambda p: jnp.sum(run(p, None)[:, 0] ** 2))(p0)
+    assert jnp.allclose(g, g_ref, rtol=1e-12, atol=0.0)
+    assert abs(float(g_ref[1])) > 1e-3   # the time-coupled parameter is not zeroed
+
+
 def test_autonomous_default_is_wrong_for_time_forced_parameter():
     """The default autonomous assumption evaluates the field at a fixed time, so
     the gradient of a purely time-coupled parameter is wrong -- it is zeroed here
