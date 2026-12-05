@@ -160,10 +160,10 @@ optional hooks); these are the invariants around it.
   option-dependent `effluent_endpoint`. A derived output that is not a material
   port (the digester biogas, `plant.digester_gas`) gets its own accessor rather
   than a fake port.
-- **Chart streams through `plant/charts.py`**: a solution (`solution_table`, via
-  `performance.channel_series`) and saved results (`saved_table`) become one table,
-  and `stream_chart` builds the `ChartSpec` from it, so both paths give one chart.
-  Do not read channels for a chart another way (`core.md`, Charts).
+- **Chart streams through `plant/charts.py`**: a solution (`solution_table`) and saved results
+  (`saved_table`) become one table for `stream_chart`; never read channels for a chart another way.
+  `compliance_chart` takes every number from `limit_inputs`, `limit_periods` and `check_limit`,
+  as `evaluate_plant` does: never recompute a period mean for a chart.
 
 ### Shipped units
 

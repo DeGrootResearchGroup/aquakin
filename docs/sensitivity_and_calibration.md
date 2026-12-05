@@ -357,7 +357,11 @@ S_dyn = plant.dynamic_sensitivity(
   `plant.dynamic_dgsm(ranges, output_fn=..., wrt=..., t_span=...)` are the
   plant versions of `dgsm`, with `ranges` of shape `(k, 2)` aligned with
   `wrt`. A dynamic screen costs one differentiated solve per sample, so keep
-  `n_samples` and the parameter count modest.
+  `n_samples` and the parameter count modest. Both sample the ranges uniformly
+  by default; with `input_dist="normal"` and `input_transforms=` (each
+  parameter's calibration transform, such as `"positive_log"` for a rate) they
+  read each range as the ±2σ band of a Gaussian prior in that transform's
+  space, sample the prior and bound the Sobol index with its variance.
 
 ## Uncertainty propagation and design
 

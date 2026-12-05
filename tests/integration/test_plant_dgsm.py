@@ -14,9 +14,11 @@ The tank is ``dA/dt = 0.1 (1 - A) - k A`` with ``A(0) = 1``, so
 - at time ``t``, ``A(t) = A* + (1 - A*) exp(-(0.1 + k) t)``.
 """
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from scipy.stats import norm, qmc
 
 import aquakin
 
@@ -36,6 +38,27 @@ def _A_at_end(x):
 
 def _reference(fn, n_samples):
     return aquakin.dgsm(fn, RANGES, input_names=[K], n_samples=n_samples, seed=0).ranked()[0][1]
+
+
+# A Gaussian-prior screen reads RANGES as the +/-2 sigma band of log k, centred
+# on the log of the nominal k = 0.1 (a positive rate's calibration transform).
+NOMINAL_K = 0.1
+SIGMA_LOG_K = float(np.log(RANGES[0, 1] / RANGES[0, 0]) / 4.0)
+
+
+def _normal_reference(fn, n_samples):
+    """The Gaussian-prior DGSM bound of ``fn``, written out from its definition:
+    ``E[(dg/dz)^2] sigma_z^2 / Var(g)`` with ``z = log k`` drawn from the same
+    scrambled-Sobol points, mapped through the normal quantile function."""
+    u = qmc.Sobol(d=1, scramble=True, rng=0).random_base2(int(np.log2(n_samples)))[:, 0]
+    z = np.log(NOMINAL_K) + SIGMA_LOG_K * norm.ppf(u)
+
+    def g_of_z(zz):
+        return fn(jnp.exp(jnp.atleast_1d(zz)))
+
+    g = np.array([float(g_of_z(zi)) for zi in z])
+    dg_dz = np.array([float(jax.grad(g_of_z)(zi)) for zi in z])
+    return float(np.mean(dg_dz**2) * SIGMA_LOG_K**2 / np.var(g))
 
 
 def test_steady_state_dgsm_matches_the_closed_form(make_cstr_plant):
@@ -84,3 +107,44 @@ def test_dynamic_dgsm_matches_the_closed_form(make_cstr_plant):
     counts, bound, _ = res.convergence(counts=[8, 16])
     for n, b in zip([8, 16], np.asarray(bound)[:, 0, 0], strict=True):
         assert b == pytest.approx(_reference(_A_at_end, n), rel=1e-5), n
+
+
+@pytest.mark.parametrize("screen", ["steady", "dynamic"])
+def test_gaussian_prior_screen_matches_the_closed_form(make_cstr_plant, screen):
+    """With ``input_dist="normal"`` both screens sample log k from its Gaussian
+    prior, read each sensitivity in log space and bound the Sobol index with
+    ``sigma^2``: the bound of the closed form computed by hand from those
+    definitions. The convergence study re-aggregates on the same constant, so
+    its full-sample prefix is the headline bound. Tolerances as in the uniform
+    tests above."""
+    plant = make_cstr_plant()
+    common = dict(
+        wrt=[K], n_samples=16, seed=0, input_dist="normal", input_transforms=["positive_log"]
+    )
+    if screen == "steady":
+        res = plant.steady_state_dgsm(
+            RANGES,
+            output_fn=lambda y: jnp.array([plant.states_by_unit(y)["tank"][0]]),
+            **common,
+        )
+        expected, rel = _normal_reference(_steady_A, 16), 1e-4
+    else:
+        res = plant.dynamic_dgsm(
+            RANGES,
+            output_fn=lambda sol: jnp.array([sol.C_named("tank", "A")[-1]]),
+            t_span=(0.0, T_END),
+            t_eval=jnp.linspace(0.0, T_END, 5),
+            mode="forward",
+            **common,
+        )
+        expected, rel = _normal_reference(_A_at_end, 16), 1e-5
+    assert np.asarray(res.poincare) == pytest.approx([SIGMA_LOG_K**2], rel=1e-12)
+    assert res.ranked(0)[0] == (K, pytest.approx(expected, rel=rel))
+    # The uniform screen of the same box gives a different number, so the
+    # comparison above can tell the two input distributions apart.
+    assert expected != pytest.approx(
+        _reference(_steady_A if screen == "steady" else _A_at_end, 16), rel=0.05
+    )
+
+    _, bound, _ = res.convergence(counts=[16])
+    assert float(np.asarray(bound)[0, 0, 0]) == pytest.approx(expected, rel=rel)
