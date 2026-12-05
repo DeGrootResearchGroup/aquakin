@@ -1,6 +1,7 @@
 """Record on each issue what a merged pull request finished.
 
-Run when a pull request merges. For each ``Part of #N: step k`` reference in
+Run on each push to ``main``. It finds the pull request the pushed commit
+merged (none for a direct push) and, for each ``Part of #N: step k`` reference in
 its description (``scripts/_issue_refs.py``) it ticks step k in issue N, notes
 the pull request on the step, and comments which steps it finished and which
 remain. A reference marked ``(in part)`` ticks nothing and says so. When no step
@@ -10,15 +11,18 @@ closing an issue is the owner's decision. ``Closes #N`` needs nothing here
 
 Usage::
 
-    python scripts/issue_progress.py --repo owner/name --event "$GITHUB_EVENT_PATH"
+    python scripts/issue_progress.py --repo owner/name --sha "$GITHUB_SHA"
+
+It runs on the push rather than on the pull request's ``closed`` event:
+``pull_request_target``, the only form of that event with a write token, is
+blocked on a public repository unless an Actions policy allows it, and a push
+to ``main`` happens only once the owner has merged.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import sys
-from pathlib import Path
 
 from _issue_refs import GitHub, checklist, parse_references, remaining, tick
 
@@ -69,17 +73,40 @@ def record(ref, pr, github):
     return message
 
 
+def merged_pull(sha, github):
+    """The pull request whose merge made commit ``sha``, or ``None``.
+
+    Parameters
+    ----------
+    sha : str
+        A commit on ``main``.
+    github : GitHub
+        Answers ``commit_pulls(sha)``.
+
+    Returns
+    -------
+    dict or None
+        The merged pull request whose merge commit is ``sha``. A commit is also
+        associated with the open pull requests that contain it, which are not
+        it; a direct push has none.
+    """
+    for pull in github.commit_pulls(sha):
+        if pull.get("merged_at") and pull.get("merge_commit_sha") == sha:
+            return pull
+    return None
+
+
 def main(argv=None, github=None):
     """Record a merged pull request's progress on its issues; always 0 unless the API fails."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--repo", required=True, help="owner/name")
-    parser.add_argument("--event", required=True, type=Path, help="the pull_request event JSON")
+    parser.add_argument("--sha", required=True, help="the commit pushed to main")
     args = parser.parse_args(argv)
-    pull = json.loads(args.event.read_text())["pull_request"]
-    if not pull.get("merged"):
-        print("Closed without merging: nothing to record.")
-        return 0
     github = github or GitHub(args.repo)
+    pull = merged_pull(args.sha, github)
+    if pull is None:
+        print(f"{args.sha} merged no pull request: nothing to record.")
+        return 0
     parts = [r for r in parse_references(pull.get("body")).references if r.kind == "part"]
     if not parts:
         print("No `Part of` reference: nothing to record.")

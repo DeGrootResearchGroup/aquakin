@@ -40,6 +40,9 @@ class FakeGitHub:
     def pull(self, number):
         return self.pulls[number]
 
+    def commit_pulls(self, sha):
+        return [p for p in self.pulls.values() if sha in (p.get("head_sha"), p.get("merge_commit_sha"))]
+
     def pages(self, path, limit=None):
         items = list(self.issues.values()) if path.startswith("issues") else list(self.pulls.values())
         out = []
@@ -219,33 +222,48 @@ def test_the_check_reads_a_description_file_and_lists_every_problem(tmp_path, ca
 # --- ticking on merge ----------------------------------------------------------------
 
 
-def _merge(tmp_path, body, github, merged=True, number=40):
-    event = tmp_path / "event.json"
-    event.write_text(json.dumps({"pull_request": {"number": number, "merged": merged, "body": body}}))
-    return progress.main(["--repo", "o/r", "--event", str(event)], github)
+def _merge(body, github, merged=True, number=40):
+    """Push commit ``c0``: the merge commit of pull request ``number`` (unless
+    ``merged`` is false). Listed before it are pull requests that only contain
+    ``c0``, one merged earlier (39) and one open (41): neither is the merge."""
+    for other, merged_at in ((39, "2026-12-04T00:00:00Z"), (41, None)):
+        github.pulls[other] = {
+            "number": other,
+            "merged_at": merged_at,
+            "merge_commit_sha": f"m{other}",
+            "head_sha": "c0",
+            "body": "Part of #5: step 3",
+        }
+    github.pulls[number] = {
+        "number": number,
+        "merged_at": "2026-12-05T00:00:00Z" if merged else None,
+        "merge_commit_sha": "c0",
+        "body": body,
+    }
+    return progress.main(["--repo", "o/r", "--sha", "c0"], github)
 
 
-def test_a_merge_ticks_its_steps_and_comments_what_remains(tmp_path, capsys):
+def test_a_merge_ticks_its_steps_and_comments_what_remains(capsys):
     github = FakeGitHub([issue(5, STEPS)])
-    assert _merge(tmp_path, "Part of #5: step 2\n\nText", github) == 0
+    assert _merge("Part of #5: step 2\n\nText", github) == 0
     assert github.issues[5]["body"] == STEPS.replace("- [ ] 2. second", "- [x] 2. second (#40)")
     assert github.log[1:] == [("comment", 5, "#40 merged: step(s) 2 ticked. Remaining: 3.")]
     assert "Remaining: 3." in capsys.readouterr().out
 
 
-def test_the_merge_that_leaves_nothing_unticked_labels_the_issue_ready_to_close(tmp_path):
+def test_the_merge_that_leaves_nothing_unticked_labels_the_issue_ready_to_close():
     body = STEPS.replace("- [ ] 3.", "- [x] 3.")
     github = FakeGitHub([issue(5, body)])
-    _merge(tmp_path, "Part of #5: steps 2, 7", github)
+    _merge("Part of #5: steps 2, 7", github)
     assert github.log[1] == ("label", 5, "ready-to-close")
     comment = github.log[2][2]
     assert "The issue has no step 7" in comment
     assert "Remaining: none. Every step is ticked" in comment
 
 
-def test_work_in_part_ticks_nothing(tmp_path):
+def test_work_in_part_ticks_nothing():
     github = FakeGitHub([issue(5, STEPS)])
-    _merge(tmp_path, "Part of #5: step 2 (in part)", github)
+    _merge("Part of #5: step 2 (in part)", github)
     assert github.issues[5]["body"] == STEPS
     assert github.log == [("comment", 5, "#40 merged: worked on step(s) 2, left unticked. Remaining: 2, 3.")]
 
@@ -253,15 +271,15 @@ def test_work_in_part_ticks_nothing(tmp_path):
 @pytest.mark.parametrize(
     ("body", "merged", "issues", "message"),
     [
-        ("Part of #5: step 2", False, [issue(5, STEPS)], "Closed without merging"),
+        ("Part of #5: step 2", False, [issue(5, STEPS)], "c0 merged no pull request"),
         ("Closes #5", True, [issue(5)], "No `Part of` reference"),
         ("Part of #5: step 2", True, [issue(5, STEPS, state="closed")], "#5 is not an open issue"),
         ("Part of #5: step 2", True, [], "#5 is not an open issue"),
     ],
 )
-def test_a_merge_with_nothing_to_record_writes_nothing(tmp_path, capsys, body, merged, issues, message):
+def test_a_merge_with_nothing_to_record_writes_nothing(capsys, body, merged, issues, message):
     github = FakeGitHub(issues)
-    assert _merge(tmp_path, body, github, merged=merged) == 0
+    assert _merge(body, github, merged=merged) == 0
     assert github.log == []
     assert message in capsys.readouterr().out
 
@@ -394,7 +412,10 @@ def test_github_reads_an_issue_and_a_missing_one_as_none(gh):
     github = refs.GitHub("o/r")
     assert github.issue(5) == {"number": 5}
     assert github.issue(6) is None
+    answer("repos/o/r/commits/c0/pulls", '[{"number": 40}]')
+    assert github.commit_pulls("c0") == [{"number": 40}]
     assert calls()[0] == "api -X GET repos/o/r/issues/5"
+    assert calls()[-1] == "api -X GET repos/o/r/commits/c0/pulls"
 
 
 def test_github_raises_on_any_other_failure(gh):
@@ -453,7 +474,7 @@ def test_the_check_runs_on_every_pull_request_change_and_reports_in_the_merge_qu
     assert WORKFLOW["jobs"]["issue-link"]["name"] == "issue link"
     assert _runs("issue-link", "pull_request")
     assert _runs("issue-link", "merge_group")
-    assert not _runs("issue-link", "pull_request_target")
+    assert not _runs("issue-link", "push")
     steps = WORKFLOW["jobs"]["issue-link"]["steps"]
     queue = {"github.event_name": "merge_group"}
     assert [s.get("name") for s in steps if evaluate(s.get("if", "true"), queue)] == [
@@ -462,18 +483,29 @@ def test_the_check_runs_on_every_pull_request_change_and_reports_in_the_merge_qu
 
 
 def test_progress_runs_only_on_a_merge_and_never_runs_the_pull_requests_code():
-    assert _runs("issue-progress", "pull_request_target", **{"github.event.pull_request.merged": True})
-    assert not _runs("issue-progress", "pull_request_target", **{"github.event.pull_request.merged": False})
+    """A merge is seen as its commit reaching ``main``, so the job runs on that
+    push and checks out the pushed commit: never a pull request's own code. Not
+    on ``pull_request_target``, which GitHub blocks on a public repository unless
+    an Actions policy allows it (the first merge's run never started)."""
+    assert WORKFLOW[True]["push"] == {"branches": ["main"]}
+    assert "pull_request_target" not in WORKFLOW[True]
+    assert _runs("issue-progress", "push")
     assert not _runs("issue-progress", "pull_request")
+    assert not _runs("issue-progress", "merge_group")
     checkout = WORKFLOW["jobs"]["issue-progress"]["steps"][0]
-    assert checkout["with"]["ref"] == "${{ github.event.pull_request.base.ref }}"
-    assert WORKFLOW["jobs"]["issue-progress"]["permissions"] == {"contents": "read", "issues": "write"}
+    assert checkout == {"uses": "actions/checkout@v4"}
+    assert WORKFLOW["jobs"]["issue-progress"]["permissions"] == {
+        "contents": "read",
+        "issues": "write",
+        "pull-requests": "read",
+    }
 
 
 def test_the_audit_runs_weekly_and_on_demand_only():
     assert _runs("issue-audit", "schedule")
     assert _runs("issue-audit", "workflow_dispatch")
     assert not _runs("issue-audit", "pull_request")
+    assert not _runs("issue-audit", "push")
     assert WORKFLOW["permissions"] == {}
 
 

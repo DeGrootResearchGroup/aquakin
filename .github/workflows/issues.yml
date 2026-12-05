@@ -4,8 +4,8 @@ name: Issues
 # "Issue tracking"):
 #  - `issue link` checks a pull request's description names its issue and the
 #    steps it finishes (scripts/check_issue_link.py). It is a required check.
-#  - `issue progress` ticks those steps when the pull request merges
-#    (scripts/issue_progress.py).
+#  - `issue progress` ticks those steps when the pull request merges, on the
+#    push to main (scripts/issue_progress.py).
 #  - `issue audit` rewrites the `issue-hygiene` issue each week with the open
 #    issues whose state disagrees with the merged work (scripts/audit_issues.py).
 # A workflow of its own, not jobs in ci.yml: `issue link` must re-run when the
@@ -14,11 +14,11 @@ name: Issues
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
-  # Runs in the base repository's context with a write token, so it checks out
-  # the base branch's scripts only and reads the pull request's description as
-  # data: nothing from the pull request's branch runs.
-  pull_request_target:
-    types: [closed]
+  # The merge, seen as its commit reaching main. Not `pull_request_target`
+  # (closed): GitHub blocks that event on a public repository unless an Actions
+  # policy allows it, and it would hand fork pull requests a write token.
+  push:
+    branches: [main]
   # A required check must report on the merge queue, or the queue waits for it.
   merge_group:
     types: [checks_requested]
@@ -68,7 +68,7 @@ jobs:
 
   issue-progress:
     name: issue progress
-    if: github.event_name == 'pull_request_target' && github.event.pull_request.merged
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # No concurrency group: a group holds one pending run and cancels it when a
@@ -78,10 +78,9 @@ jobs:
     permissions:
       contents: read
       issues: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.base.ref }}
 
       - uses: actions/setup-python@v5
         with:
@@ -91,7 +90,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-        run: python scripts/issue_progress.py --repo "$REPO" --event "$GITHUB_EVENT_PATH"
+          SHA: ${{ github.sha }}
+        run: python scripts/issue_progress.py --repo "$REPO" --sha "$SHA"
 
   issue-audit:
     name: issue audit
