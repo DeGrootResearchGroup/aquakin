@@ -16,7 +16,8 @@ As built in step 3 (`aquakin/study/evaluation.py`), against the proposal below:
   it with `states: all`; the "compliance and effluent figures only" path for
   such a simulation is not built.
 - The aeration-system design, `do_saturation` and the digester temperatures of
-  `EvaluationSettings` are not study settings yet.
+  `EvaluationSettings` are not study settings yet. This and the effluent-only
+  path above are #1133.
 - E7: `statistics.yaml` never wrote the reserved sections, so dropping the
   reservation changed no code.
 
