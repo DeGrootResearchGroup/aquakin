@@ -143,8 +143,7 @@ optional hooks); these are the invariants around it.
   (state size equal to the model's species count, or a `LiquidVolumeUnit`).
   Other units (stateless units, the layered Takács settler) are read as streams,
   with an error that says so, never an `IndexError`.
-- **`plant.activated_sludge_reactors()` is the one definition of "the AS reactors"** (warm
-  start, sizing, evaluation); do not write another.
+- **`plant.activated_sludge_reactors()` is the one definition of "the AS reactors"** (warm start, sizing, evaluation).
 - **Streams are recomputed from saved states, never stored in the solution.**
   `plant.stream`, `plant.outputs_at`, `plant.derivative` and the RHS all go
   through the one `_resolve_streams`. The sweep is vectorized over the saved
@@ -154,12 +153,11 @@ optional hooks); these are the invariants around it.
   `effluent_endpoint`), never a unit's name (owner's decision, #1036); digester and dosing by Protocol. It never
   guesses a port: what is undeclared is left out and noted; `check_spec` warns via `missing_roles`.
 - **`evaluate_bsm1` / `evaluate_bsm2` wrap `evaluate_plant`** (`Plant.evaluate`): a shared figure is computed
-  once, in `performance.py`; only the effluent averages and bypass BOD stay in `bsm/`.
-- **Builders register engineering names for their streams**
-  (`plant.register_stream`), and `effluent` must follow the builder's
-  option-dependent `effluent_endpoint`. A derived output that is not a material
-  port (the digester biogas, `plant.digester_gas`) gets its own accessor rather
-  than a fake port.
+  once, in `performance.py`; only the effluent averages and bypass BOD stay in `bsm/`. A stream is read through
+  `_Run.stream`, never `plant.stream`, so `evaluate_streams` (no states) shares it; one needing states takes a `_SolvedRun`.
+- **Builders register engineering names for their streams** (`plant.register_stream`), and `effluent` must
+  follow the builder's option-dependent `effluent_endpoint`. A derived output that is not a material port (the
+  digester biogas, `plant.digester_gas`) gets its own accessor rather than a fake port.
 - **Chart streams through `plant/charts.py`**: a solution (`solution_table`) and saved results
   (`saved_table`) become one table for `stream_chart`; never read channels for a chart another way.
   `compliance_chart` takes every number from `limit_inputs`, `limit_periods` and `check_limit`,

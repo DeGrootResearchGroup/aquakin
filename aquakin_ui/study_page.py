@@ -549,13 +549,20 @@ def _limits_input() -> None:
 
 
 def _prices_input() -> None:
-    """Rows of a price (or the currency) and its value."""
-    with html.Div(v_if="f.type === 'prices'"):
-        with html.Div(v_for=f"(r, ri) in {_DRAFT}", key="ri", classes="d-flex ga-2 mb-1"):
-            v3.VSelect(**_bound("r.name"), items=("f.choices",), label="Price", **_COMMON)
-            v3.VTextField(**_bound("r.value"), label="Value", style="max-width: 160px;", **_COMMON)
-            remove_button(_DRAFT, "ri", _STATE)
-        add_button("Add a price", _DRAFT, "{name: '', value: ''}", _STATE)
+    """Rows of a named setting and its value: a price (or the currency), or a
+    setting of a design (``named_values``), each name one of the field's choices."""
+    for kind, name, more in (
+        ("prices", "Price", "Add a price"),
+        ("named_values", "Setting", "Add a setting"),
+    ):
+        with html.Div(v_if=f"f.type === '{kind}'"):
+            with html.Div(v_for=f"(r, ri) in {_DRAFT}", key="ri", classes="d-flex ga-2 mb-1"):
+                v3.VSelect(**_bound("r.name"), items=("f.choices",), label=name, **_COMMON)
+                v3.VTextField(
+                    **_bound("r.value"), label="Value", style="max-width: 160px;", **_COMMON
+                )
+                remove_button(_DRAFT, "ri", _STATE)
+            add_button(more, _DRAFT, "{name: '', value: ''}", _STATE)
 
 
 def _transforms_input() -> None:

@@ -19,7 +19,7 @@ from pathlib import Path
 
 import yaml
 
-from aquakin.plant.performance import BASES
+from aquakin.plant.performance import BASES, EvaluationSettings
 from aquakin.plant.saved.index import finite, model_of, read_index, stream_units
 from aquakin.plant.saved.saving import plant_outlets, state_positions
 from aquakin.study.common import (
@@ -41,7 +41,7 @@ from aquakin.study.common import (
     STUDY_FILE,
     StudyError,
 )
-from aquakin.study.evaluation import _Costs
+from aquakin.study.evaluation import _AerationSystem, _Costs
 from aquakin.study.reactor import REQUIRED as REACTOR_REQUIRED
 from aquakin.study.running import refuse_while_running
 from aquakin.study.study import (
@@ -201,6 +201,10 @@ _KINDS = {
             "indices",
             "costs",
             "grid_factor",
+            "aeration_system",
+            "do_saturation",
+            "digester_feed_T_C",
+            "digester_T_C",
         ),
     ),
     # A batch reactor's experiments only: no fields of a flowsheet study.
@@ -227,6 +231,9 @@ _NO_FLOWSHEET = ("posterior", "evaluate", "design")
 # t_obs}), species (species names), bounds (species -> [low, high]), channels
 # (channel names of the effluent), limits (list of {stream, channel, max, basis,
 # period, q, allowed}), prices (name -> value, the names the field's choices).
+# The defaults an evaluate study's settings keep when left empty.
+_EVALUATION_DEFAULTS = EvaluationSettings()
+
 _FIELDS = {
     "description": ("text", "Description", "What the study is for.", None),
     "reactor": (
@@ -482,6 +489,38 @@ _FIELDS = {
         "kg CO2e per kWh; with it the energy's carbon footprint is reported.",
         None,
     ),
+    "aeration_system": (
+        "named_values",
+        "Aeration system",
+        "A diffuser and blower design; with it the aeration energy is the blowers' and "
+        "the air flow is reported. The diffuser depth (m) is required; the standard "
+        "transfer efficiency (sote, a fraction, or sote_per_meter), fouling_F, the "
+        "standard DO saturation (g O2/m3), o2_per_air (kg O2/m3 of air), the blower "
+        "efficiency, the head loss and atmospheric pressure (kPa) and gamma keep their "
+        "defaults when not given. Empty: the benchmark aeration energy.",
+        None,
+    ),
+    "do_saturation": (
+        "number",
+        "DO saturation",
+        "The dissolved-oxygen saturation of the benchmark aeration energy (g O2/m3). "
+        f"Empty: {_EVALUATION_DEFAULTS.do_saturation:g}.",
+        None,
+    ),
+    "digester_feed_T_C": (
+        "number",
+        "Digester feed temperature",
+        "The digester feed's temperature (°C) for its heating, used when the plant's "
+        f"streams carry none. Empty: {_EVALUATION_DEFAULTS.digester_feed_T_C:g}.",
+        None,
+    ),
+    "digester_T_C": (
+        "number",
+        "Digester temperature",
+        f"The temperature the digester is heated to (°C). Empty: "
+        f"{_EVALUATION_DEFAULTS.digester_T_C:g}.",
+        None,
+    ),
     "n_chains": ("integer", "Chains", "Independent chains (at least 2, for R-hat).", 4),
     "n_draws": ("integer", "Draws", "Draws kept per chain, after the warm-up.", 1000),
     "n_warmup": (
@@ -544,6 +583,7 @@ _CHOICES = {
     "initial_state": ["default", "steady"],
     "limits": list(BASES),
     "costs": list(_Costs.model_fields),
+    "aeration_system": list(_AerationSystem.model_fields),
 }
 
 

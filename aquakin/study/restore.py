@@ -18,18 +18,26 @@ from pathlib import Path
 
 import numpy as np
 
+from aquakin.plant.performance import source_unit
 from aquakin.plant.saved.saving import state_positions
-from aquakin.study.common import FINAL_STATE_FILE, PARAMETERS_FILE, STATES_DIR, StudyError
+from aquakin.plant.saved.writer import saved_streams
+from aquakin.study.common import (
+    FINAL_STATE_FILE,
+    PARAMETERS_FILE,
+    STATES_DIR,
+    STREAMS_FILE,
+    StudyError,
+)
 from aquakin.utils.result_files import read_named_values, read_trajectory
 
 
-def saved_solution(flowsheet: Path, out: Path, time_unit: str | None, what: str, purpose: str):
-    """The plant a simulation in time ran, its solution and its parameters.
+def saved_solution(plant, out: Path, time_unit: str | None, what: str, purpose: str):
+    """A simulation in time's solution and parameters.
 
     Parameters
     ----------
-    flowsheet : pathlib.Path
-        The spec the simulation built its plant from.
+    plant : Plant
+        The plant it ran, built from its flowsheet.
     out : pathlib.Path
         Its results folder.
     time_unit : str or None
@@ -42,7 +50,6 @@ def saved_solution(flowsheet: Path, out: Path, time_unit: str | None, what: str,
 
     Returns
     -------
-    plant : Plant
     solution : PlantSolution
     params : jax.Array
         The full parameter vector it ran with.
@@ -54,10 +61,8 @@ def saved_solution(flowsheet: Path, out: Path, time_unit: str | None, what: str,
     """
     import jax.numpy as jnp
 
-    from aquakin.plant import Plant
     from aquakin.plant.results import PlantSolution
 
-    plant = Plant.from_spec(flowsheet)
     params = plant.parameter_values(read_named_values(out / PARAMETERS_FILE))
     times, states = _saved_states(plant, out, what, purpose)
     solution = PlantSolution(
@@ -66,7 +71,60 @@ def saved_solution(flowsheet: Path, out: Path, time_unit: str | None, what: str,
         plant=plant,
         _requested_time_unit=time_unit,
     )
-    return plant, solution, params
+    return solution, params
+
+
+def saved_states_complete(plant, out: Path) -> bool:
+    """Whether a run in time saved the state of every unit that has one, as
+    :func:`saved_solution` needs."""
+    return all((out / STATES_DIR / f"{u}.csv").is_file() for u in state_positions(plant))
+
+
+def saved_stream_series(plant, out: Path, streams, boundaries: bool):
+    """A simulation in time's saved times, the streams it saved whole and its
+    parameters, from ``streams.csv``.
+
+    What a run that did not save every unit's state still gives: the streams
+    it named and, with ``boundaries``, the plant's outlets.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant it ran, built from its flowsheet.
+    out : pathlib.Path
+        Its results folder.
+    streams : sequence of str
+        The streams the simulation saved (its ``streams:``).
+    boundaries : bool
+        Whether it saved the plant's outlets too.
+
+    Returns
+    -------
+    t : numpy.ndarray
+    series : dict
+        ``{name: StreamSeries}`` of each stream saved.
+    params : jax.Array
+    """
+    import jax.numpy as jnp
+
+    from aquakin.plant.streams import StreamSeries
+
+    params = plant.parameter_values(read_named_values(out / PARAMETERS_FILE))
+    names = saved_streams(plant, streams, boundaries)
+    t, columns = read_trajectory(out / STREAMS_FILE) if names else (np.zeros(0), {})
+    series = {}
+    for name in names:
+        model = plant.units[source_unit(plant, name)].model
+        C = np.column_stack([columns[f"{name}.{sp}"] for sp in model.species])
+        T = columns.get(f"{name}.T")
+        series[name] = StreamSeries(
+            t=jnp.asarray(t),
+            Q=jnp.asarray(columns[f"{name}.Q"]),
+            C=jnp.asarray(C),
+            model=model,
+            T=None if T is None else jnp.asarray(T),
+        )
+    return t, series, params
 
 
 def _saved_states(plant, out: Path, what: str, purpose: str) -> tuple[np.ndarray, np.ndarray]:

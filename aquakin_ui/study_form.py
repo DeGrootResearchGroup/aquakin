@@ -125,7 +125,7 @@ def _draft_value(field: dict, value):
         return {"mode": "chosen", "units": list(value or [])}
     if t in ("streams", "parameters", "channels"):
         return list(value or [])
-    if t in ("parameter_values", "prices"):
+    if t in ("parameter_values", "prices", "named_values"):
         return [{"name": k, "value": _text(v)} for k, v in (value or {}).items()]
     if t == "limits":
         return [_limit(v) for v in value or []]
@@ -319,7 +319,7 @@ def _read(field: dict, value):
             if name and text:
                 out[name] = _price(text)
         return out or None
-    if t == "parameter_values":
+    if t in ("parameter_values", "named_values"):
         out = {}
         for row in value:
             name = (row.get("name") or "").strip()
