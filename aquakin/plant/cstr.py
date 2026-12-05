@@ -35,6 +35,7 @@ from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.streams import Stream, mixed_scalars
+from aquakin.plant.units import ControlLoop, PILoopSettings
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -718,6 +719,42 @@ class AerationUnit(FlowParameterized):
     # Every aerated unit is a KineticUnit, whose rate conditions at the
     # operating temperature the transfer terms read.
     _operating_conditions: Callable[..., tuple]
+
+    def control_loop(self) -> ControlLoop | None:
+        """The DO controller a closed-loop ``Aeration`` reads its kLa from
+        (:class:`~aquakin.plant.units.ControlLoopSource`), or ``None`` open loop.
+
+        Tanks group by ``controller`` (else each gets its own, named
+        ``<tank>_aeration``); the sensor defaults to the tank, and the controller
+        runs on the tank's model.
+        """
+        aer = self.aeration
+        if aer is None or not aer.is_closed_loop:
+            return None
+        assert aer.do_setpoint is not None, "a closed loop has a setpoint"
+        cid = aer.controller_id(self.name)
+        return ControlLoop(
+            kind="aeration",
+            controller_id=cid,
+            controller_name=aer.controller
+            if aer.controller is not None
+            else f"{self.name}_aeration",
+            requested_sensor=aer.sensor,
+            sensor=aer.sensor if aer.sensor is not None else self.name,
+            settings=PILoopSettings(
+                measured_species=aer.species,
+                setpoint=aer.do_setpoint,
+                Kp=aer.Kp,
+                Ti=aer.Ti,
+                Tt=aer.Tt,
+                offset=aer.kla_offset,
+                out_min=aer.kla_min,
+                out_max=aer.kla_max,
+            ),
+            signal_name=_aeration_signal_name(cid),
+            model=self.model,
+            tap_first_port=True,
+        )
 
     def _setup_aeration(self) -> None:
         """Build the per-species aeration vectors (fixed-kLa / saturation, the

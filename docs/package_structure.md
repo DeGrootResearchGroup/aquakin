@@ -215,6 +215,8 @@ aquakin/
 │   │   │                            #   unit_volume (the one reader outside a unit)
 │   │   ├── control.py               # PIController, ExpressionController (signal producers)
 │   │   ├── control_law.py           # control laws as expressions, compiled to JAX
+│   │   ├── control_loops.py         # auto-wires the PI controllers of units' feedback loops
+│   │   │                            #   (ControlLoopSource: closed-loop aeration, feedback dosing)
 │   │   ├── signal_bus.py            # signal checks and the cascade order of producers
 │   │   ├── steady.py                # re-exports integrate/steady.py's PTC kernels
 │   │   ├── aeration_history.py      # each aerated tank's kLa over a solution, and the

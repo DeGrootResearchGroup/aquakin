@@ -11,7 +11,7 @@ private members it reaches on a plant object, so the contract between
 attribute accesses scattered through it.
 
 The modules bound onto ``Plant`` as methods (``dynamic_solve``,
-``steady_solve``) are the class itself: their ``self.<name>`` uses are not
+``steady_solve``, ``control_loops``) are the class itself: their ``self.<name>`` uses are not
 listed. A bound module that takes the plant under another name (``plant``)
 is listed like any other module.
 
@@ -124,13 +124,11 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     # settles the structure (derived controllers, evaluation order) once.
     "plant/solve_cache.py": frozenset(
         {
-            "_aeration_materialized",
             "_colored",
-            "_dosing_materialized",
+            "_control_loops_materialized",
             "_finalize_topology",
             "_flow_affinity_checked",
-            "_materialize_aeration",
-            "_materialize_dosing",
+            "_materialize_control_loops",
             "_params_unit_cache",
             "_recycle",
             "_recycle_convergence_checked",
@@ -139,6 +137,9 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
         }
     ),
     # A plant built from a spec shares its compiled solves under its fingerprint.
+    # The control-loop auto-wiring (bound onto Plant) groups units in the order
+    # they were added, which fixes the derived controllers' parameter blocks.
+    "plant/control_loops.py": frozenset({"_insertion_order"}),
     "plant/spec.py": frozenset({"_influents_added", "_insertion_order", "_solve_cache"}),
     "plant/temperature.py": frozenset({"_temperature_units"}),
     "study/study.py": frozenset({"_parse_endpoint"}),

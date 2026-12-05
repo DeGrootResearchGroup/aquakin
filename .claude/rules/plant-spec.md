@@ -168,8 +168,8 @@ refused rather than written under the shipped name); this survives
 unit's settings strictly with `catalog.validate_settings` (unknown keys with a
 did-you-mean, exact types), and reads YAML with YAML 1.2 scalars
 (`_Yaml12Loader`). Controllers derived from a closed-loop `Aeration` / feedback
-`DosingUnit` are recorded in `plant._derived_units` by `_materialize_aeration` /
-`_materialize_dosing` and left out (with their measurement taps), since they are
+`DosingUnit` are recorded in `plant._derived_units` by `_materialize_control_loops`
+and left out (with their measurement taps), since they are
 derived again. Every refusal is a `SpecError` naming the unit / connection.
 `check_spec(spec, base_dir=)` builds the plant and returns `Plant.check` (the
 `aquakin serve` `check_spec` command). `Plant.add_unit` / `add_influent` refuse
