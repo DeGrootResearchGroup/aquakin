@@ -27,7 +27,11 @@ from aquakin.integrate._common import (
 )
 from aquakin.integrate._config import SolverSettings
 from aquakin.integrate._solver import check_solve_result
-from aquakin.integrate.forward_sensitivity import prepare_sensitivity, run_forward_sensitivity
+from aquakin.integrate.forward_sensitivity import (
+    ForwardSensitivityMixin,
+    prepare_sensitivity,
+    sensitivity_request,
+)
 
 
 @dataclass
@@ -63,7 +67,7 @@ class PFRSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSolutionMi
         return "xy", Axis("axial position", "m", "x")
 
 
-class PlugFlowReactor(GradientCheckMixin):
+class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
     """
     Steady-state plug-flow reactor.
 
@@ -235,8 +239,14 @@ class PlugFlowReactor(GradientCheckMixin):
             Sensitivity ``dC/dtheta`` at the axial output points, shape
             ``(n_points, n_species, n_sens_params)``.
         """
-        C0, params, free_idx, shared_factor = prepare_sensitivity(
-            self.model, C0, params, sens_params, shared_factor
+        C0, params = prepare_sensitivity(self.model, C0, params)
+        request = sensitivity_request(
+            self.model,
+            sens_params,
+            shared_factor=shared_factor,
+            sens_rtol=sens_rtol,
+            sens_atol=sens_atol,
+            param_scale=param_scale,
         )
         active = conditions if conditions is not None else self.conditions
         if active.n_locations != self.conditions.n_locations:
@@ -250,7 +260,6 @@ class PlugFlowReactor(GradientCheckMixin):
         x_grid = self._x_grid
         single_loc = self.conditions.n_locations <= 1
         x_eval = jnp.linspace(0.0, self.length, self.n_points)
-        atol_y = jnp.broadcast_to(jnp.asarray(self.atol, dtype=float), (model.n_species,))
 
         def make_f_flat(cond_arrays):
             def f_flat(x, C, p):
@@ -261,33 +270,11 @@ class PlugFlowReactor(GradientCheckMixin):
 
             return f_flat
 
-        cache_key = (
-            tuple(int(i) for i in free_idx),
-            bool(shared_factor),
-            None if sens_rtol is None else float(sens_rtol),
-        )
         # The augmented [y; S] solve resolves the sensitivity transient and is
         # step-hungrier than the primal; it honours the reactor's own max_steps
         # (the shared convention -- raise it on the reactor if the budget is hit).
-        xs, y_traj, S_traj = run_forward_sensitivity(
-            make_f_flat,
-            C0,
-            params,
-            free_idx,
-            fields,
-            t0=0.0,
-            t1=self.length,
-            t_eval=x_eval,
-            rtol=self.rtol,
-            atol_y=atol_y,
-            sens_rtol=sens_rtol,
-            sens_atol=sens_atol,
-            param_scale=param_scale,
-            dtmax=self.dtmax,
-            max_steps=self.max_steps,
-            shared_factor=shared_factor,
-            cache=self._sens_jit_cache,
-            cache_key=cache_key,
+        xs, y_traj, S_traj = self._forward_sensitivity_solve(
+            make_f_flat, C0, params, fields, request, span=(0.0, self.length), t_eval=x_eval
         )
         return PFRSolution(x=xs, C=y_traj, model=model), S_traj
 

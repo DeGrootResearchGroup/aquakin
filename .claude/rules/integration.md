@@ -31,9 +31,15 @@ pinned by `tests/unit/test_common_exports.py`; do not grow it, and put new
 shared code in the module for its concern). The private names the plant
 layer reuses are listed in `integrate/seam.py`, the only route `plant` and
 `study` may take to them (`tests/unit/test_integrate_seam.py`), so renaming one
-means updating the seam and its plant caller in the same change. The
-sensitivity preamble (`prepare_sensitivity`, `resolve_sens_indices`) lives in
-`forward_sensitivity.py`.
+means updating the seam and its plant caller in the same change.
+
+**A reactor's `solve_sensitivity` supplies only its flat right-hand side, state,
+span and solution wrapping.** The argument resolution (`sensitivity_request`),
+the error-control vector, the compile-cache key and the solve itself are
+`ForwardSensitivityMixin._forward_sensitivity_solve` in `forward_sensitivity.py`,
+which `BatchReactor`, `PlugFlowReactor` and `BiofilmReactor` inherit; a new
+reactor with a sensitivity solve inherits it too rather than building its own
+key, so the reactors cannot drift apart.
 
 ## A reactor's parameter names
 

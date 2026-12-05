@@ -77,6 +77,7 @@ from aquakin.integrate.finite_volume import (
     divergence,
     robin_face_value,
 )
+from aquakin.integrate.forward_sensitivity import ForwardSensitivityMixin, sensitivity_request
 from aquakin.integrate.steady import solve_steady_state
 
 
@@ -264,7 +265,7 @@ def _default_soluble_mask(model: CompiledModel) -> np.ndarray:
     return np.asarray([s not in particulate for s in model.species], dtype=bool)
 
 
-class BiofilmReactor(GradientCheckMixin):
+class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
     """Stateless 1-D layered biofilm reactor (diffusion--reaction over depth).
 
     Parameters
@@ -742,43 +743,20 @@ class BiofilmReactor(GradientCheckMixin):
             ``dC_bulk/dtheta``, shape ``(n_t, n_species, n_sens_params)`` --
             aligned with ``sol.C``.
         """
-        from aquakin.integrate.forward_sensitivity import (
-            resolve_sens_indices,
-            run_forward_sensitivity,
-        )
-
         params = self._check_params(params)
         y0 = self._coerce_y0(C0)
-        n = self.model.n_species
         n_comp = self.n_layers + 1
-        t0, t1 = require_increasing_t_span(t_span)
-
-        free_idx = resolve_sens_indices(self.model, sens_params)
-        if shared_factor is None:
-            shared_factor = free_idx.shape[0] > 1
+        span = require_increasing_t_span(t_span)
+        request = sensitivity_request(
+            self.model,
+            sens_params,
+            shared_factor=shared_factor,
+            sens_rtol=sens_rtol,
+            sens_atol=sens_atol,
+            param_scale=param_scale,
+        )
         active = conditions if conditions is not None else self.conditions
-        cond = active.fields
-        k = free_idx.shape[0]
-        # self.atol is the per-component floor over the 2-D (n_comp, n_species)
-        # state; the augmented sensitivity solve runs on the flat state.
-        atol_y = self.atol.reshape(-1)
-        y0_flat = y0.reshape(-1)
-        t_eval_arr = None if t_eval is None else jnp.asarray(t_eval)
-        if t_eval_arr is not None:
-            validate_t_eval(t_eval_arr, t0, t1)
-
-        def _finish(ts, y_traj, S_traj):
-            n_t = ts.shape[0]
-            profile = y_traj.reshape(n_t, n_comp, n)
-            S_full = S_traj.reshape(n_t, n_comp, n, k)
-            sol = BiofilmSolution(
-                t=ts,
-                C=profile[:, 0, :],
-                profile=profile,
-                depth=self._depth,
-                model=self.model,
-            )
-            return sol, S_full[:, 0, :, :]
+        n = self.model.n_species
 
         def make_f_flat(condition_arrays):
             def f_flat(t, y_flat, p):
@@ -788,36 +766,18 @@ class BiofilmReactor(GradientCheckMixin):
 
             return f_flat
 
-        cache_key = (
-            t0,
-            t1,
-            None if t_eval_arr is None else tuple(t_eval_arr.shape),
-            tuple(int(i) for i in free_idx),
-            bool(shared_factor),
-            None if sens_rtol is None else float(sens_rtol),
+        ts, y_traj, S_traj = self._forward_sensitivity_solve(
+            make_f_flat, y0, params, active.fields, request, span=span, t_eval=t_eval
         )
-        return _finish(
-            *run_forward_sensitivity(
-                make_f_flat,
-                y0_flat,
-                params,
-                free_idx,
-                cond,
-                t0=t0,
-                t1=t1,
-                t_eval=t_eval_arr,
-                rtol=self.rtol,
-                atol_y=atol_y,
-                sens_rtol=sens_rtol,
-                sens_atol=sens_atol,
-                param_scale=param_scale,
-                dtmax=self.dtmax,
-                max_steps=self.max_steps,
-                shared_factor=shared_factor,
-                cache=self._sens_jit_cache,
-                cache_key=cache_key,
-            )
+        # The state's layout is (n_comp, n_species) flattened; S keeps only the
+        # bulk (measurable) row, aligned with sol.C.
+        n_t = ts.shape[0]
+        k = request.free_idx.shape[0]
+        profile = y_traj.reshape(n_t, n_comp, n)
+        sol = BiofilmSolution(
+            t=ts, C=profile[:, 0, :], profile=profile, depth=self._depth, model=self.model
         )
+        return sol, S_traj.reshape(n_t, n_comp, n, k)[:, 0, :, :]
 
     def _make_rhs(self, condition_arrays, params, dz=None, area_per_volume=None):
         """Build the depth-resolved diffusion--reaction RHS ``f(t, y, args)``.
