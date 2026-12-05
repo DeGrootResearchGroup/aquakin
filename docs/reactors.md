@@ -314,6 +314,35 @@ fit.params                      # [0.02, 0.05]: k, then the dispersion number
 % invisible-code-block: python
 %     assert [round(float(v), 3) for v in fit.params] == [0.02, 0.05]
 
+### Readings inside the reactor and forward sensitivities
+
+`reactor.at(x)` is the same reactor, but its solutions' `C` holds the profile at
+distance `x` from the inlet instead of the outlet. The value is linear between
+the cell centres, so `x` runs from the first cell centre to the length.
+`TanksInSeries.at(tank)` reads tank `tank`, counted from 1 at the inlet. So a
+probe partway along fits like an outlet record: hand `calibrate`, `sensitivity`
+or `fisher_information` the view instead of the reactor. Each reactor's
+`solve_sensitivity` returns the solution and `dC/dθ` beside it, through one
+forward-sensitivity solve, read where `C` is read. It takes `params`, the
+`sens_params` names (the dispersion number included), an optional `inlet` and
+`conditions`, and its tolerances and scaling as a `SensitivityConfig`.
+`forward_sensitivity` wraps it and names the columns:
+
+```python
+probe = fed.at(15.0)                                     # half-way along
+sol, S = probe.solve_sensitivity(
+    jnp.zeros(2), (0.0, 180.0), t_obs,
+    params=jnp.array([0.02]), sens_params=["decay.k", "dispersion_number"],
+)
+S.shape                         # (18, 2, 2): time, species, parameter
+```
+
+% invisible-code-block: python
+%     assert S.shape == (18, 2, 2)
+%     mid = fed.at(15.0).solve(jnp.zeros(2), (0.0, 180.0), t_obs).C_named("HOCl")
+%     assert jnp.allclose(sol.C_named("HOCl"), mid, rtol=1e-5)   # two solves, rtol 1e-6 each
+%     assert float(S[-1, 0, 0]) < 0   # a faster decay leaves less chlorine
+
 ## Biofilm reactor (1-D over depth)
 
 The biofilm reactor resolves a biofilm into `n_layers` between a well-mixed bulk
