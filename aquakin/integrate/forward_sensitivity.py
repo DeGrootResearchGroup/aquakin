@@ -68,6 +68,7 @@ from aquakin.integrate._common import (
     validate_C0_params,
 )
 from aquakin.integrate._solver import check_solve_result, saved_steps
+from aquakin.integrate.reactor_parameters import parameter_model
 
 # The label a failed reactor sensitivity solve is reported under.
 _SENS_WHAT = "forward-sensitivity solve"
@@ -536,6 +537,36 @@ def run_forward_sensitivity(
     return check_solve_result(result, tuple(outputs), max_steps=max_steps, what=_SENS_WHAT)
 
 
+@dataclass(frozen=True)
+class SensitivityConfig:
+    """Error control of a forward-sensitivity solve.
+
+    Taken as ``options=`` by the axial-flow reactors' ``solve_sensitivity``;
+    the fields mean what the other reactors' ``sens_rtol``, ``sens_atol``,
+    ``param_scale`` and ``shared_factor`` mean.
+
+    Parameters
+    ----------
+    rtol : float, optional
+        Relative tolerance on the sensitivity. Defaults to the reactor's
+        ``rtol`` (the CVODES default).
+    atol : float or array, optional
+        Absolute tolerance on the sensitivity, one value or one per sensitivity
+        parameter. Defaults to the reactor's ``atol / |theta_k|``.
+    param_scale : float or array, optional
+        The scale ``|theta_k|`` of that default. Ignored when ``atol`` is given.
+    shared_factor : bool, optional
+        Factor the shared diagonal block once per step and substitute across
+        the sensitivity columns (the CVODES simultaneous corrector). ``None``
+        selects it for more than one sensitivity parameter.
+    """
+
+    rtol: float | None = None
+    atol: Any = None
+    param_scale: Any = None
+    shared_factor: bool | None = None
+
+
 @dataclass
 class ForwardSensitivityResult:
     """Result of :func:`forward_sensitivity`.
@@ -592,7 +623,7 @@ def forward_sensitivity(
 
     Parameters
     ----------
-    reactor : BatchReactor, PlugFlowReactor or BiofilmReactor
+    reactor : BatchReactor, PlugFlowReactor, BiofilmReactor, DispersedFlowReactor or TanksInSeries
         Any reactor with a ``solve_sensitivity`` method.
     C0 : jnp.ndarray
         Initial state.
@@ -603,13 +634,13 @@ def forward_sensitivity(
     **solve_kwargs
         Passed through to ``reactor.solve_sensitivity`` (e.g. ``t_span``,
         ``t_eval``, ``conditions``, ``sens_rtol``, ``sens_atol``,
-        ``param_scale``).
+        ``param_scale``; ``inlet`` and ``options`` for an axial-flow reactor).
 
     Returns
     -------
     ForwardSensitivityResult
     """
-    model = reactor.model
+    model = parameter_model(reactor)
     free_idx = resolve_sens_indices(model, sens_params)
     names = [model.parameters[int(i)] for i in free_idx]
     sol, S = reactor.solve_sensitivity(C0, params=params, sens_params=sens_params, **solve_kwargs)
