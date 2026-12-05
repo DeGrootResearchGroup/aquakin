@@ -96,6 +96,9 @@ aquakin/
 │   │   │                            #   the axial-flow reactors use it
 │   │   ├── dispersed_flow.py        # DispersedFlowReactor, TanksInSeries,
 │   │   │                            #   AxialFlowSolution (method of lines on the core)
+│   │   ├── reactor_parameters.py    # ReactorParameters: a model's parameter vector with a
+│   │   │                            #   reactor's own after it (the dispersion number);
+│   │   │                            #   parameter_model(reactor) is what the fitting tools read
 │   │   ├── steady.py                # pseudo-transient continuation steady solver +
 │   │   │                            #   continuation / arclength drivers, generic in the RHS
 │   │   │                            #   (Plant.steady_state, BiofilmReactor.steady_state;

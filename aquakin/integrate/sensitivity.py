@@ -26,6 +26,7 @@ from aquakin.integrate._common import (
     with_adjoint,
 )
 from aquakin.integrate._config import DTMAX_REACTOR_SETTINGS, FORWARD_DIFF
+from aquakin.integrate.reactor_parameters import parameter_model
 
 
 @dataclass
@@ -173,7 +174,7 @@ def sensitivity(
         reactor = with_adjoint(reactor, forward_adjoint())
     _diff = jax.jacfwd if diff.forms_jacfwd() else jax.grad
     if params is None:
-        params = reactor.model.default_parameters()
+        params = parameter_model(reactor).default_parameters()
     solve_kwargs = dict(solve_kwargs or {})
     if t_span is not None:
         solve_kwargs.setdefault("t_span", t_span)
@@ -215,6 +216,6 @@ def sensitivity(
         output=output_value,
         doutput_dparams=dout_dparams,
         doutput_dconditions=dout_dconditions,
-        parameter_names=list(reactor.model.parameters),
+        parameter_names=list(parameter_model(reactor).parameters),
         params=jnp.asarray(params),
     )

@@ -44,7 +44,7 @@ from aquakin.integrate._common import (
     forward_adjoint,
     with_adjoint,
 )
-from aquakin.integrate._config import STABLE_REVERSE_DIFF
+from aquakin.integrate._config import FORWARD_DIFF, STABLE_REVERSE_DIFF
 from aquakin.integrate.calibration.config import (
     _VALID_LOSSES,
     FreeICConfig,
@@ -66,6 +66,8 @@ from aquakin.integrate.calibration.loss import (
 from aquakin.integrate.calibration.objective import _FitConfig
 from aquakin.integrate.calibration.problem import _ReactorForwardModel, _resolve_problem
 from aquakin.integrate.calibration.result import CalibrationResult, PredictiveBand
+from aquakin.integrate.dispersed_flow import DispersedFlowReactor, TanksInSeries
+from aquakin.integrate.reactor_parameters import parameter_model
 
 # ``calibrate`` and the configs and results it takes and returns. Names defined
 # elsewhere are not re-exported: the public ones are imported from ``aquakin``,
@@ -316,6 +318,12 @@ def calibrate(
             "(those exposing a single-location `conditions`); got a reactor "
             f"without one ({type(reactor).__name__})."
         )
+    if gradient == "stable_adjoint" and isinstance(reactor, (DispersedFlowReactor, TanksInSeries)):
+        raise ValueError(
+            f"{STABLE_REVERSE_DIFF} integrates the reaction alone, without the "
+            f"transport of a {type(reactor).__name__}; use the default reverse mode "
+            f"or {FORWARD_DIFF}."
+        )
 
     # Unpack the config objects into the internal knobs.
     cfg = _FitConfig.from_configs(
@@ -345,7 +353,7 @@ def calibrate(
     # Resolve the arguments once into the static problem, then run the fit on the
     # reactor forward-model seam.
     problem = _resolve_problem(
-        reactor.model,
+        parameter_model(reactor),
         C0,
         observations,
         t_obs,

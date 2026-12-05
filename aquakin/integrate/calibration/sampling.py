@@ -54,6 +54,7 @@ from aquakin.integrate.calibration.multistart import _is_solve_failure, _optimiz
 from aquakin.integrate.calibration.objective import _objective_fn
 from aquakin.integrate.calibration.problem import _ReactorForwardModel
 from aquakin.integrate.calibration.result import PosteriorSamples, _FitRecord
+from aquakin.integrate.reactor_parameters import parameter_model
 from aquakin.progress import report
 
 if TYPE_CHECKING:
@@ -591,7 +592,7 @@ def sample_posterior(
         raise ValueError(
             "This result comes from Plant.calibrate; sample it with plant.sample_posterior(result)."
         )
-    if reactor.model is not problem.model:
+    if parameter_model(reactor) is not problem.model:
         raise ValueError(
             "reactor is on a different model from the one the result was calibrated on."
         )

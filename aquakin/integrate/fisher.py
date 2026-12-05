@@ -52,6 +52,7 @@ from aquakin.integrate.calibration.config import FreeICConfig
 from aquakin.integrate.calibration.coords import _ic_coordinate_names, _simplex_pools
 from aquakin.integrate.calibration.observation import observation_size, observe
 from aquakin.integrate.calibration.problem import _active_priors, _resolve_transforms
+from aquakin.integrate.reactor_parameters import parameter_model
 
 
 @dataclass(frozen=True)
@@ -552,7 +553,7 @@ class _FisherSetup:
         use_priors=False,
         t_end=None,
     ):
-        model = reactor.model
+        model = parameter_model(reactor)
         exps = [experiments] if isinstance(experiments, Experiment) else list(experiments)
         if not exps:
             raise ValueError("experiments must contain at least one Experiment.")
@@ -588,7 +589,7 @@ class _FisherSetup:
         self.tobs, self.C0, self.t_end = [], [], []
         for e, ex in enumerate(exps):
             rctr = ex.reactor if ex.reactor is not None else reactor
-            if list(rctr.model.parameters) != list(model.parameters):
+            if list(parameter_model(rctr).parameters) != list(model.parameters):
                 raise ValueError(f"experiment {e}: its reactor uses a different model.")
             C0 = jnp.asarray(ex.C0, dtype=float)
             if C0.shape != (model.n_species,):

@@ -132,7 +132,7 @@ _BUILDERS = {
     ParticleTrackReactor: lambda m, **kw: ParticleTrackReactor(m, _TRACK, **kw),
     CFDReactor: lambda m, **kw: CFDReactor(m, **kw),
     DispersedFlowReactor: lambda m, **kw: DispersedFlowReactor(
-        m, _COND, 1.0, 1.0, 5, dispersion=0.01, **kw,
+        m, _COND, aquakin.AxialGeometry(1.0, 5), 1.0, dispersion=0.01, **kw,
     ),
     TanksInSeries: lambda m, **kw: TanksInSeries(m, _COND, 5, 1.0, **kw),
 }
