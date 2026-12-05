@@ -84,6 +84,7 @@ aquakin/
 │   │   │                            #   place a diffrax solver is built), _run_diffeqsolve,
 │   │   │                            #   solve_chemistry (the one stoich-hoist + RHS + solve
 │   │   │                            #   factory the Batch/PFR/Particle/CFD reactors all call),
+│   │   │                            #   jitted_span_solve (the batch / biofilm jitted solve),
 │   │   │                            #   validate_t_eval, atol coercion / resolution,
 │   │   │                            #   init_solver_settings / validate_C0_params, time units,
 │   │   │                            #   friendly_solve_errors
