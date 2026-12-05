@@ -76,7 +76,7 @@ RECORDED_PARAMS = {
     "aquakin/integrate/fisher.py::_FisherSetup.__init__": 9,
     "aquakin/integrate/fit.py::fit": 9,
     "aquakin/integrate/forward_sensitivity.py::augmented_forward_sensitivity": 17,
-    "aquakin/integrate/forward_sensitivity.py::build_jitted_sensitivity_solve": 11,
+    "aquakin/integrate/forward_sensitivity.py::build_jitted_sensitivity_solve": 9,
     "aquakin/integrate/forward_solve.py::_staggered_attempt": 9,
     "aquakin/integrate/forward_solve.py::forward_solve": 10,
     "aquakin/integrate/forward_solve.py::staggered_sensitivity_solve": 15,
