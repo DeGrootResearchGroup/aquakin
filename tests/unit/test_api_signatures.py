@@ -43,7 +43,13 @@ _REACTORS = [
 ]
 # solve_sensitivity is implemented on the continuous reactors only (not the
 # Lagrangian particle-track reactor).
-_SENS_REACTORS = [BatchReactor, PlugFlowReactor, BiofilmReactor]
+_SENS_REACTORS = [
+    BatchReactor,
+    PlugFlowReactor,
+    BiofilmReactor,
+    DispersedFlowReactor,
+    TanksInSeries,
+]
 
 
 @pytest.mark.parametrize("cls", _REACTORS)

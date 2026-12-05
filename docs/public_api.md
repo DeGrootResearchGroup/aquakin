@@ -59,6 +59,7 @@ sub-expression (see
 | Integrate a well-mixed batch (0-D) | `BatchReactor` |
 | Integrate a plug-flow profile (1-D) | `PlugFlowReactor` |
 | Integrate a non-ideal flow reactor in time (1-D) | `DispersedFlowReactor` (with an `AxialGeometry`), `TanksInSeries` → `AxialFlowSolution` |
+| Read an axial reactor at a position or tank (a probe) | `DispersedFlowReactor.at`, `TanksInSeries.at` |
 | Fit a dispersion number or a number of tanks to a tracer test | `fit_dispersion`, `fit_tanks_in_series` |
 | Integrate along a Lagrangian particle track | `ParticleTrackReactor`, `Track` |
 | Resolve a biofilm over depth (1-D) | `BiofilmReactor` |
@@ -118,7 +119,7 @@ share by-name accessors: `C_named`, `C_named_many`, `final_named`, `final`,
 | To… | Use |
 |---|---|
 | Gradient of an output w.r.t. parameters/conditions | `sensitivity` → `SensitivityResult` |
-| Cap-free forward sensitivity through a stiff solve | `forward_sensitivity` → `ForwardSensitivityResult` |
+| Cap-free forward sensitivity through a stiff solve | `forward_sensitivity` → `ForwardSensitivityResult`; an axial reactor's `solve_sensitivity` takes a `SensitivityConfig` |
 | Global (Sobol-total-bound) sensitivity | `dgsm` → `DGSMResult` |
 | Variance-based (Sobol first-order and total) sensitivity | `sobol_indices` → `SobolResult`, `BootstrapConfig`, `sobol_indices_cost` |
 | Configure differentiation / integration | `DifferentiationConfig`, `IntegratorConfig`, `forward_adjoint` |

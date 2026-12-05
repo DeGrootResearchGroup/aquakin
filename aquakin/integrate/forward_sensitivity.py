@@ -54,7 +54,7 @@ References
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Hashable
 from dataclasses import dataclass
 from typing import Any
 
@@ -71,6 +71,7 @@ from aquakin.integrate._common import (
 )
 from aquakin.integrate._config import SolverAttributes
 from aquakin.integrate._solver import check_solve_result, saved_steps
+from aquakin.integrate.reactor_parameters import parameter_model
 
 # The label a failed reactor sensitivity solve is reported under.
 _SENS_WHAT = "forward-sensitivity solve"
@@ -502,11 +503,12 @@ class ForwardSensitivityMixin(SolverAttributes):
         make_f_flat: Callable,
         y0: jnp.ndarray,
         params: jnp.ndarray,
-        cond: dict,
+        cond: Any,
         request: SensitivityRequest,
         *,
         span: tuple[float, float],
         t_eval: ArrayLike | None,
+        rhs_key: Hashable = (),
     ) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]:
         """Run a forward-sensitivity solve and return ``(ts, y_traj, S_traj)``.
 
@@ -517,9 +519,9 @@ class ForwardSensitivityMixin(SolverAttributes):
           the key -- and call :func:`augmented_forward_sensitivity` directly.
         - **The default path** is cached: a jitted solve from
           :func:`build_jitted_sensitivity_solve` is built once per key (the
-          ``t_eval`` shape, the indices, ``shared_factor`` and ``sens_rtol``)
-          in ``self._sens_jit_cache`` and reused, called with the (runtime)
-          conditions, span and ``t_eval``.
+          ``t_eval`` shape, the indices, ``shared_factor``, ``sens_rtol`` and
+          ``rhs_key``) in ``self._sens_jit_cache`` and reused, called with the
+          (runtime) conditions, span and ``t_eval``.
 
         Parameters
         ----------
@@ -530,14 +532,19 @@ class ForwardSensitivityMixin(SolverAttributes):
             ``self.atol`` broadcast to it.
         params : jnp.ndarray
             Full parameter vector.
-        cond : dict
-            The condition-field arrays.
+        cond : pytree
+            What ``make_f_flat`` takes at run time: the condition-field arrays
+            (an axial reactor passes them with its inlet constants).
         request : SensitivityRequest
             The resolved sensitivity arguments.
         span : tuple of float
             ``(t0, t1)``, already checked increasing.
         t_eval : array-like or None
             Save times; ``None`` for the end point only.
+        rhs_key : hashable
+            What else ``make_f_flat`` compiles into the right-hand side that
+            ``cond`` does not carry at run time (the axial reactors' inlet
+            expressions), so a solve with another one compiles anew.
 
         Returns
         -------
@@ -585,6 +592,7 @@ class ForwardSensitivityMixin(SolverAttributes):
             tuple(int(i) for i in free_idx),
             bool(request.shared_factor),
             None if request.sens_rtol is None else float(request.sens_rtol),
+            rhs_key,
         )
         jitted = self._sens_jit_cache.get(cache_key)
         if jitted is None:
@@ -608,6 +616,36 @@ class ForwardSensitivityMixin(SolverAttributes):
         else:
             *outputs, result = jitted(y0_flat, params, cond, *span_args, t_eval_arr)
         return check_solve_result(result, tuple(outputs), max_steps=self.max_steps, what=_SENS_WHAT)
+
+
+@dataclass(frozen=True)
+class SensitivityConfig:
+    """Error control of a forward-sensitivity solve.
+
+    Taken as ``options=`` by the axial-flow reactors' ``solve_sensitivity``;
+    the fields mean what the other reactors' ``sens_rtol``, ``sens_atol``,
+    ``param_scale`` and ``shared_factor`` mean.
+
+    Parameters
+    ----------
+    rtol : float, optional
+        Relative tolerance on the sensitivity. Defaults to the reactor's
+        ``rtol`` (the CVODES default).
+    atol : float or array, optional
+        Absolute tolerance on the sensitivity, one value or one per sensitivity
+        parameter. Defaults to the reactor's ``atol / |theta_k|``.
+    param_scale : float or array, optional
+        The scale ``|theta_k|`` of that default. Ignored when ``atol`` is given.
+    shared_factor : bool, optional
+        Factor the shared diagonal block once per step and substitute across
+        the sensitivity columns (the CVODES simultaneous corrector). ``None``
+        selects it for more than one sensitivity parameter.
+    """
+
+    rtol: float | None = None
+    atol: Any = None
+    param_scale: Any = None
+    shared_factor: bool | None = None
 
 
 @dataclass
@@ -666,7 +704,7 @@ def forward_sensitivity(
 
     Parameters
     ----------
-    reactor : BatchReactor, PlugFlowReactor or BiofilmReactor
+    reactor : BatchReactor, PlugFlowReactor, BiofilmReactor, DispersedFlowReactor or TanksInSeries
         Any reactor with a ``solve_sensitivity`` method.
     C0 : jnp.ndarray
         Initial state.
@@ -677,13 +715,13 @@ def forward_sensitivity(
     **solve_kwargs
         Passed through to ``reactor.solve_sensitivity`` (e.g. ``t_span``,
         ``t_eval``, ``conditions``, ``sens_rtol``, ``sens_atol``,
-        ``param_scale``).
+        ``param_scale``; ``inlet`` and ``options`` for an axial-flow reactor).
 
     Returns
     -------
     ForwardSensitivityResult
     """
-    model = reactor.model
+    model = parameter_model(reactor)
     free_idx = resolve_sens_indices(model, sens_params)
     names = [model.parameters[int(i)] for i in free_idx]
     sol, S = reactor.solve_sensitivity(C0, params=params, sens_params=sens_params, **solve_kwargs)

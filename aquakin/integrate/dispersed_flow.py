@@ -23,6 +23,7 @@ on the model's own clock, or on the clock of a solve's ``time_unit=``.
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -66,6 +67,11 @@ from aquakin.integrate.finite_volume import (
     robin_face_value,
     upwind_flux,
 )
+from aquakin.integrate.forward_sensitivity import (
+    ForwardSensitivityMixin,
+    SensitivityConfig,
+    sensitivity_request,
+)
 from aquakin.integrate.reactor_parameters import (
     ReactorParameter,
     ReactorParameters,
@@ -86,7 +92,8 @@ class AxialFlowSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSolu
         ``[inf]`` for a steady state.
     C : jnp.ndarray
         **Outlet** concentration, shape ``(n_t, n_species)``: the last cell
-        (the last tank), which is what a tracer test measures.
+        (the last tank), which is what a tracer test measures; from a reactor
+        given by ``reactor.at(...)``, the concentration at that position.
         :meth:`C_named`, :meth:`to_dataframe` and :meth:`plot` read it. As for
         every reactor, this is the raw integrated state and may hold small
         transient negatives when the model clips negative states in its rates.
@@ -214,7 +221,7 @@ def _require_nonnegative(value, what: str):
         raise ValueError(f"{what} must be finite and >= 0, got {number}.")
 
 
-class _AxialFlowReactor(GradientCheckMixin):
+class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
     """The method-of-lines solve both axial-flow reactors share.
 
     A subclass sets ``self._fluxes(cells, inlet, dispersion) -> face fluxes``
@@ -227,6 +234,9 @@ class _AxialFlowReactor(GradientCheckMixin):
     """
 
     _kind: str
+    # Weights over the cells that give ``C`` (``reactor.at(...)``); ``None``
+    # reads the outlet, the last cell.
+    _probe: np.ndarray | None = None
     _fluxes: Callable
     _dispersion: ArrayLike
     _geometry_key: Callable[[], tuple]
@@ -244,6 +254,7 @@ class _AxialFlowReactor(GradientCheckMixin):
             )
         init_solver_settings(self, model, settings)
         self._default_inlet = None if inlet is None else parse_inlet(model, inlet)
+        self._sens_jit_cache: dict = {}
         self.conditions = conditions
         self.grid = grid
         self.atol = resolve_layered_atol(model, settings.atol, grid.n_cells)
@@ -257,6 +268,19 @@ class _AxialFlowReactor(GradientCheckMixin):
     def n_cells(self) -> int:
         """Number of cells (tanks)."""
         return self.grid.n_cells
+
+    def _read(self, cells: jnp.ndarray) -> jnp.ndarray:
+        """``C`` from values over the cells, axis 1 of ``cells``: the outlet, or
+        the position this reactor was given by ``at``."""
+        if self._probe is None:
+            return cells[:, -1]
+        return jnp.einsum("c,tc...->t...", jnp.asarray(self._probe), cells)
+
+    def _probed(self, weights: np.ndarray):
+        """A copy of this reactor that reads ``C`` with these cell weights."""
+        view = copy.copy(self)
+        view._probe = weights
+        return view
 
     def _initial_profile(self, C0) -> jnp.ndarray:
         C0 = jnp.asarray(C0, dtype=float)
@@ -276,28 +300,37 @@ class _AxialFlowReactor(GradientCheckMixin):
         :attr:`parameter_model` whose last entries are the reactor's own
         parameters; those replace the reactor's values for this call.
         """
-        model = self.model
-        n_model = model.n_params
-        n_full = parameter_model(self).n_params
-        dispersion = self._dispersion
-        if params is None:
-            params = model.default_parameters()
-        else:
-            params = jnp.asarray(params)
-            lengths = (n_model,) if n_full == n_model else (n_model, n_full)
-            if params.shape not in [(n,) for n in lengths]:
-                expected = " or ".join(f"({n},)" for n in lengths)
-                raise ValueError(f"params has shape {params.shape}, expected {expected}")
-            if params.shape[0] == n_full > n_model:
-                dispersion = self._dispersion_from(params[n_model:])
-                params = params[:n_model]
+        params = self.model.default_parameters() if params is None else self._checked(params)
+        params, dispersion = self._split_params(params)
+        return params, dispersion, self._fields(conditions)
+
+    def _checked(self, params) -> jnp.ndarray:
+        """``params`` as an array of the model's length or ``parameter_model``'s."""
+        params = jnp.asarray(params)
+        n_model, n_full = self.model.n_params, parameter_model(self).n_params
+        lengths = (n_model,) if n_full == n_model else (n_model, n_full)
+        if params.shape not in [(n,) for n in lengths]:
+            expected = " or ".join(f"({n},)" for n in lengths)
+            raise ValueError(f"params has shape {params.shape}, expected {expected}")
+        return params
+
+    def _split_params(self, params) -> tuple[jnp.ndarray, ArrayLike]:
+        """The model's parameters and the dispersion they set (the reactor's own
+        when ``params`` has only the model's entries)."""
+        n_model = self.model.n_params
+        if params.shape[0] > n_model:
+            return params[:n_model], self._dispersion_from(params[n_model:])
+        return params, self._dispersion
+
+    def _fields(self, conditions):
+        """The condition fields of a call: its override, or the reactor's own."""
         active = conditions if conditions is not None else self.conditions
         if active.n_locations != self.conditions.n_locations:
             raise ValueError(
                 f"conditions override must have n_locations={self.conditions.n_locations}, "
                 f"got {active.n_locations}."
             )
-        return params, dispersion, active.fields
+        return active.fields
 
     def _inlet(self, inlet):
         """The inlet of a call, or the reactor's own when the call gives none."""
@@ -431,16 +464,111 @@ class _AxialFlowReactor(GradientCheckMixin):
         with friendly_solve_errors(what=what):
             ts, ys, result = jitted(y0, params, dispersion, constants, fields, t_eval_arr)
             ts, ys = check_solve_result(result, (ts, ys), max_steps=self.max_steps, what=what)
-        sol = AxialFlowSolution(
-            t=ts / factor,
-            C=ys[:, -1, :],
-            profile=ys,
-            x=jnp.asarray(self.grid.centres),
-            model=self.model,
-        )
+        sol = self._solution(ts / factor, ys)
         if time_unit is not None:
             sol._requested_time_unit = time_unit
         return sol
+
+    def _solution(self, t, profile) -> AxialFlowSolution:
+        return AxialFlowSolution(
+            t=t,
+            C=self._read(profile),
+            profile=profile,
+            x=jnp.asarray(self.grid.centres),
+            model=self.model,
+        )
+
+    def solve_sensitivity(
+        self,
+        C0,
+        t_span: tuple[float, float],
+        t_eval: jnp.ndarray | None = None,
+        *,
+        params,
+        sens_params,
+        inlet=None,
+        conditions: SpatialConditions | None = None,
+        options: SensitivityConfig = SensitivityConfig(),
+    ) -> tuple[AxialFlowSolution, jnp.ndarray]:
+        """Solve and return the forward sensitivity ``dC/dtheta`` alongside ``C``.
+
+        Integrates the state and its sensitivity over every cell as one
+        augmented system with adaptive control over both, so the sensitivity
+        is exact and finite without the ``dtmax`` cap that ordinary AD through
+        a stiff solve needs (see :mod:`aquakin.integrate.forward_sensitivity`).
+
+        Parameters
+        ----------
+        C0, t_span, t_eval, inlet, conditions
+            As for :meth:`solve`.
+        params : jnp.ndarray
+            The model's parameter vector, or the longer vector
+            :attr:`parameter_model` names; the reactor's own parameters it
+            leaves out take their values as built.
+        sens_params : list of str or int
+            Names in :attr:`parameter_model` (``"dispersion_number"`` among
+            them for a :class:`DispersedFlowReactor`), or indices into its
+            vector, to differentiate with respect to.
+        options : SensitivityConfig, optional
+            The sensitivity's error control.
+
+        Returns
+        -------
+        sol : AxialFlowSolution
+            The state over every cell, as :meth:`solve` returns it.
+        S : jnp.ndarray
+            ``dC/dtheta`` of ``sol.C`` (the outlet, or the position given by
+            ``at``), shape ``(n_t, n_species, n_sens_params)``.
+
+        Raises
+        ------
+        ValueError
+            On the input errors of :meth:`solve`, or an empty ``sens_params``.
+        KeyError
+            If a name in ``sens_params`` is not a parameter.
+        """
+        view = parameter_model(self)
+        full = self._checked(params)
+        if full.shape[0] < view.n_params:
+            full = jnp.concatenate([full, view.default_parameters()[full.shape[0] :]])
+        request = sensitivity_request(
+            view,
+            sens_params,
+            shared_factor=options.shared_factor,
+            sens_rtol=options.rtol,
+            sens_atol=options.atol,
+            param_scale=options.param_scale,
+        )
+        y0 = self._initial_profile(C0)
+        fields = self._fields(conditions)
+        constants, expressions = self._inlet(inlet)
+        span = require_increasing_t_span(t_span)
+        shape = y0.shape
+        inlet_fn = _compile_inlet(self.model, expressions)
+        make_rhs, split = self._make_rhs, self._split_params
+
+        def make_f_flat(args):
+            rhs = make_rhs(args[0], inlet_fn)
+
+            def f_flat(t, y, p):
+                model_params, dispersion = split(p)
+                cells = rhs(t, y.reshape(shape), (model_params, dispersion, args[1]))
+                return cells.reshape(-1)
+
+            return f_flat
+
+        ts, ys, S = self._forward_sensitivity_solve(
+            make_f_flat,
+            y0,
+            full,
+            (fields, constants),
+            request,
+            span=span,
+            t_eval=t_eval,
+            rhs_key=expressions,
+        )
+        profile = ys.reshape(ys.shape[0], *shape)
+        return self._solution(ts, profile), self._read(S.reshape(*profile.shape, -1))
 
     def _build_jitted_solve(self, inlet_fn, t0, t1, has_t_eval):
         """Build the compiled solve; geometry, inlet expressions and span are baked in."""
@@ -554,14 +682,7 @@ class _AxialFlowReactor(GradientCheckMixin):
                 f"iterations (scaled residual {float(residual):.3g} > tol={tol}). "
                 "Raise max_iter, or start from a guess= nearer the steady profile."
             )
-        y = state.reshape(y0.shape)
-        return AxialFlowSolution(
-            t=jnp.asarray([jnp.inf]),
-            C=y[-1][None, :],
-            profile=y[None],
-            x=jnp.asarray(self.grid.centres),
-            model=self.model,
-        )
+        return self._solution(jnp.asarray([jnp.inf]), state.reshape(y0.shape)[None])
 
     def _build_steady_solve(self, tol, max_iter):
         """Build the compiled steady-state solve; the geometry is baked in."""
@@ -755,6 +876,42 @@ class DispersedFlowReactor(_AxialFlowReactor):
     def _dispersion_from(self, own) -> jnp.ndarray:
         return own[0] * self.velocity * self.length
 
+    def at(self, x: float) -> DispersedFlowReactor:
+        """The same reactor, read at position ``x`` instead of the outlet.
+
+        Its solutions' ``C`` is the concentration at ``x``, interpolated
+        linearly between the cell centres (and equal to the last cell from the
+        last centre to the outlet, which has zero gradient), so
+        :func:`aquakin.calibrate`, :func:`aquakin.fisher_information`,
+        :func:`aquakin.profile_likelihood` and :meth:`solve_sensitivity` read a
+        probe there. Everything else, its compiled solves included, is shared
+        with this reactor.
+
+        Parameters
+        ----------
+        x : float
+            Distance from the inlet, between the first cell centre and
+            ``length``.
+
+        Returns
+        -------
+        DispersedFlowReactor
+
+        Raises
+        ------
+        ValueError
+            If ``x`` is outside that range.
+        """
+        centres = np.asarray(self.grid.centres)
+        if not centres[0] <= x <= self.length:
+            raise ValueError(
+                f"x must lie between the first cell centre ({centres[0]:g}) and the "
+                f"length ({self.length:g}), got {x}; use more cells to read nearer "
+                "the inlet."
+            )
+        eye = np.eye(self.n_cells)
+        return self._probed(np.array([np.interp(x, centres, column) for column in eye]))
+
     @property
     def dispersion(self):
         """The axial dispersion coefficient ``D``."""
@@ -840,6 +997,33 @@ class TanksInSeries(_AxialFlowReactor):
     def n_tanks(self) -> int:
         """Number of tanks."""
         return self.n_cells
+
+    def at(self, tank: int) -> TanksInSeries:
+        """The same train, read at the outlet of tank ``tank`` instead of the last.
+
+        Its solutions' ``C`` is that tank's concentration, so
+        :func:`aquakin.calibrate`, :func:`aquakin.fisher_information`,
+        :func:`aquakin.profile_likelihood` and :meth:`solve_sensitivity` read a
+        sample taken there. Everything else, its compiled solves included, is
+        shared with this train.
+
+        Parameters
+        ----------
+        tank : int
+            The tank, from 1 (the first) to ``n_tanks`` (the outlet).
+
+        Returns
+        -------
+        TanksInSeries
+
+        Raises
+        ------
+        ValueError
+            If ``tank`` is not an integer from 1 to ``n_tanks``.
+        """
+        if isinstance(tank, bool) or int(tank) != tank or not 1 <= tank <= self.n_tanks:
+            raise ValueError(f"tank must be an integer from 1 to {self.n_tanks}, got {tank}.")
+        return self._probed(np.eye(self.n_tanks)[int(tank) - 1])
 
     def _geometry_key(self) -> tuple:
         return (self.residence_time, self.n_cells)
