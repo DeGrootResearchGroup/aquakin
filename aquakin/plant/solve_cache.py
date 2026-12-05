@@ -243,8 +243,7 @@ def structure_changed(plant) -> None:
     plant._params_unit_cache = None
     plant._flow_affinity_checked = False
     plant._recycle_convergence_checked = False
-    plant._aeration_materialized = False
-    plant._dosing_materialized = False
+    plant._control_loops_materialized = False
     plant._structure_settled = False
 
 
@@ -265,7 +264,6 @@ def settle_structure(plant) -> None:
     """
     if plant._structure_settled:
         return
-    plant._materialize_aeration()
-    plant._materialize_dosing()
+    plant._materialize_control_loops()
     plant._finalize_topology()
     plant._structure_settled = True

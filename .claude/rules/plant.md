@@ -182,10 +182,11 @@ them); the topic rules above cover IFAS / MBBR and the settlers. Deliberate:
 call `aquakin.core.lexer.tokenize`; do not write another tokenizer (`core.md`, not auto-loaded).
 A language that compiles to a callable subclasses `time_expr.ClosureParser` (the control law does).
 
-**The signal bus (`plant/signal_bus.py`).** Producers run in `order_signal_producers` order
-(after the producers they list in `required_signals`; a cycle is a build error). A unit that reads
-a user-named signal takes the name as a setting (`Aeration(kla_signal=)`) and lists it in
-`required_signals`; one whose reads must be checked implements `SignalCheckedUnit`.
+**The signal bus (`plant/signal_bus.py`).** Producers run in `order_signal_producers` order (after
+those they list in `required_signals`; a cycle is a build error). A unit reading a user-named signal
+takes the name as a setting (`Aeration(kla_signal=)`) and lists it in `required_signals`; one whose
+reads must be checked is a `SignalCheckedUnit`. **A unit whose PI loop the plant wires is a
+`ControlLoopSource`**: `materialize_control_loops` adds them all; do not write a second materializer.
 
 **Operating settings are plant parameters `"<unit>.<setting>"`** (`FlowParameterized.parameter_settings`,
 or extend `_setpoint_values`). Read one with `self._setting(name, params, t)` in every path and report
@@ -198,8 +199,7 @@ opt-in** (`plant/sized.py`: `SizedUnit`, its `size_settings`, a `size_parameters
 with `self._size(name, params)` (the built value when off, bit-identical) and outside the unit with
 `unit_volume(plant, name, params)`, never `unit.volume`, which ignores the parameter.
 
-**Units in the help.** A setting's numpydoc entry names its unit in parentheses, per day on the
-plant's clock (`Fixed dose flow (m³/d).`), shown in the editor; one entry per setting.
+**Units in the help.** Each setting has one numpydoc entry naming its unit, per day on the plant's clock (`(m³/d)`).
 
 **Kinetic units share one reaction term (`plant/kinetic.py`).**
 

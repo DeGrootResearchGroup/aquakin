@@ -52,7 +52,7 @@ RECORDED = {
     "aquakin/plant/disinfection.py": 1,
     "aquakin/plant/flow_setpoint.py": 1,
     "aquakin/plant/metrics.py": 4,
-    "aquakin/plant/plant.py": 31,
+    "aquakin/plant/plant.py": 29,
     "aquakin/plant/primary_clarifier.py": 1,
     "aquakin/plant/results.py": 1,
     "aquakin/plant/signal_bus.py": 5,

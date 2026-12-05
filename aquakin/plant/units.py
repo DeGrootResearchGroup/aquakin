@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, NamedTuple, Protocol, TypeVar, runtime_checkable
+from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, TypeVar, runtime_checkable
 
 import jax.numpy as jnp
 
@@ -206,6 +206,10 @@ class Unit(Protocol):
       settleable solids it holds, which the solids-retention time counts.
     - :class:`ReagentDosingUnit` (``reagent``) -- doses a reagent from outside
       the plant, which the mass balance and the BSM2 carbon cost count as input.
+    - :class:`ControlLoopSource` (``control_loop``) -- reads a control signal
+      from a feedback loop it does not supply (a DO setpoint, a feedback dose);
+      the plant adds the PI controller the returned :class:`ControlLoop`
+      describes.
     - :class:`PlantTimeUnitAware` (``set_time_unit``) -- told the plant's time
       unit before a solve, so it can convert rates or built-in constants that
       are in another time unit (a kinetic model's rates, a UV reactor's
@@ -619,6 +623,75 @@ class SettledSolidsUnit(Protocol):
     g, at the unit's parameter vector (its own sizes when ``None``)."""
 
     def solids_mass(self, state: jnp.ndarray, params=None) -> jnp.ndarray: ...
+
+
+@dataclass(frozen=True)
+class PILoopSettings:
+    """The settings units sharing one PI controller must agree on: everything
+    but each unit's own ``gain``. Mirrors
+    :class:`~aquakin.plant.control.PIController`'s arguments of the same names."""
+
+    measured_species: str
+    setpoint: float
+    Kp: float
+    Ti: float
+    Tt: float
+    offset: float
+    out_min: float
+    out_max: float
+
+
+@dataclass(frozen=True)
+class ControlLoop:
+    """The PI controller a :class:`ControlLoopSource` needs the plant to add.
+
+    Units returning loops with the same ``kind`` and ``controller_id`` share one
+    controller, so they must agree on ``requested_sensor`` and ``settings``.
+
+    Attributes
+    ----------
+    kind : {"aeration", "dosing"}
+        Which messages an error uses, and the
+        order controllers are added in (every aeration controller first), which
+        fixes their place in the plant's parameter vector.
+    controller_id : str
+        Groups units onto one controller.
+    controller_name : str
+        Name of the controller unit the plant adds.
+    requested_sensor : str or None
+        The sensor as the unit's spec gives it, compared between units sharing
+        the controller.
+    sensor : str
+        The unit the controller reads (``requested_sensor`` or its default).
+    settings : PILoopSettings
+        The controller's setpoint, measured species, tuning and output range.
+    signal_name : str
+        The signal the controller publishes and the units read.
+    model : CompiledModel or None
+        The controller's model; ``None`` takes the sensor's.
+    tap_first_port : bool
+        Connect the sensor's first output port explicitly (a bare endpoint is
+        ambiguous for a multi-output sensor) rather than the bare unit name.
+    """
+
+    kind: Literal["aeration", "dosing"]
+    controller_id: str
+    controller_name: str
+    requested_sensor: str | None
+    sensor: str
+    settings: PILoopSettings
+    signal_name: str
+    model: CompiledModel | None
+    tap_first_port: bool
+
+
+@runtime_checkable
+class ControlLoopSource(Protocol):
+    """A unit that reads a control signal from a feedback loop the plant wires
+    for it. ``control_loop()`` returns the :class:`ControlLoop` to add, or
+    ``None`` when the unit runs open loop."""
+
+    def control_loop(self) -> ControlLoop | None: ...
 
 
 @runtime_checkable
