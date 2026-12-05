@@ -67,12 +67,28 @@ def measured_columns(plant, sol, observables, params) -> dict:
     params : array-like
         The plant's parameter vector.
     """
+    return series_columns(plant, lambda name: plant.stream(sol, name, params), observables, params)
+
+
+def series_columns(plant, stream_of, observables, params) -> dict:
+    """``{"<stream>.<channel>": values}`` of measured channels over streams.
+
+    Parameters
+    ----------
+    plant : Plant
+    stream_of : callable
+        ``stream_of(name)``: the :class:`~aquakin.plant.streams.StreamSeries`
+        of a stream (a registered name or a ``"unit.port"``).
+    observables : list of PlantObservable
+    params : array-like
+        The plant's parameter vector.
+    """
     from aquakin.plant.calibrate import _resolve_observable_columns, measured
 
     columns = {}
     resolved = _resolve_observable_columns(plant, observables)[0]
     for observable, (_, m) in zip(observables, resolved):
-        s = plant.stream(sol, observable.stream, params)
+        s = stream_of(observable.stream)
         values = np.asarray(measured(s.C, s.Q, s.T, m, params))
         names = channel_names(observable) or list(s.model.species)
         for j, channel in enumerate(names):

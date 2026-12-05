@@ -91,10 +91,11 @@ def rebuild_run(folder: Path, study, what: str, purpose: str, again: str) -> Sav
             f"{what}: study {folder.name} is {status.state} ({why}), so its plant is no "
             f"longer the one that ran; run it again to {again}"
         )
+    from aquakin.plant import Plant
+
     flowsheet = _flowsheet(folder, study)
-    plant, solution, params = saved_solution(
-        flowsheet, folder / RESULTS, study.time.time_unit, what, purpose
-    )
+    plant = Plant.from_spec(flowsheet)
+    solution, params = saved_solution(plant, folder / RESULTS, study.time.time_unit, what, purpose)
     return SavedRun(
         flowsheet=flowsheet,
         plant=plant,

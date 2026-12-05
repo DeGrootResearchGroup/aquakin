@@ -23,6 +23,7 @@ series.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, cast
 
@@ -56,7 +57,7 @@ from aquakin.plant.metrics import (
 )
 from aquakin.plant.saved.index import plant_units
 from aquakin.plant.saved.statistics import in_celsius
-from aquakin.plant.saved.writer import measured_columns
+from aquakin.plant.saved.writer import series_columns
 from aquakin.plant.sized import unit_volume
 from aquakin.plant.units import ReagentDosingUnit
 
@@ -64,6 +65,7 @@ if TYPE_CHECKING:
     from aquakin.plant.aeration_system import AerationSystem
     from aquakin.plant.plant import Plant
     from aquakin.plant.results import PlantSolution
+    from aquakin.plant.streams import StreamSeries
 
 #: The stream names that give a plant's streams their role in an evaluation.
 ROLES = (
@@ -491,13 +493,11 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     params = plant._coerce_params(plant.default_parameters() if params is None else params)
     solution = _windowed(solution, settings.window)
     t = np.asarray(solution.t, dtype=float)
-    roles = plant_roles(plant, settings.roles)
-    ev = PlantEvaluation(roles, (float(t[0]), float(t[-1])), solution.time_unit)
-    run = _Run(plant, solution, params, ev)
-    if "effluent" in ev.roles:
-        ev.effluent = _effluent(run, settings.channels)
-    else:
-        ev.notes.append("no effluent: name a stream 'effluent' or set the effluent endpoint")
+    ev = PlantEvaluation(
+        plant_roles(plant, settings.roles), (float(t[0]), float(t[-1])), solution.time_unit
+    )
+    run = _SolvedRun(plant, params, ev, t, _solution_streams(plant, solution, params), solution)
+    _effluent_and_limits(run, settings)
     if plant.time_unit in (None, "d"):
         ev.energy = _energy(run, settings)
         ev.digester = _digester(run, settings)
@@ -506,40 +506,202 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
         # The digester and dosing figures are per day too, so they go with it.
         ev.notes.append(f"energy: the plant's clock is {plant.time_unit!r}; it needs days")
     ev.sludge = _sludge(run)
+    return _indices_and_money(run, settings)
+
+
+def evaluate_streams(
+    plant, t, streams: Mapping, params=None, settings=None, time_unit=None
+) -> PlantEvaluation:
+    """Evaluate a plant's effluent and limits from its streams alone.
+
+    The part of :func:`evaluate_plant` that needs only streams: the effluent,
+    the limits and the EQI, computed as it computes them. The energy, the sludge
+    and what depends on them (the OCI, the cost and carbon) need every unit's
+    state, so they are left out with a note. A run that saved its streams but
+    not its unit states (a study's ``states: none``) is evaluated this way.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant the streams came from.
+    t : array-like
+        The times of the streams, ``(n_t,)``.
+    streams : mapping
+        ``{name: StreamSeries}``, each keyed by its registered name or its
+        ``"unit.port"``: the streams the roles and limits read.
+    params : array-like, optional
+        The parameter vector of the run (the plant's defaults if omitted).
+    settings : EvaluationSettings, optional
+    time_unit : str, optional
+        The unit of ``t`` (the window's and a limit's period's). Default: the
+        plant's.
+
+    Returns
+    -------
+    PlantEvaluation
+
+    Raises
+    ------
+    KeyError
+        If a stream the effluent or a limit reads is not in ``streams``, or a
+        channel cannot be measured on it.
+    ValueError
+        As :func:`evaluate_plant` raises.
+    """
+    settings = EvaluationSettings() if settings is None else settings
+    params = plant._coerce_params(plant.default_parameters() if params is None else params)
+    time_unit = plant.time_unit if time_unit is None else time_unit
+    t, lookup = _windowed_streams(plant, t, streams, settings.window, time_unit)
+    ev = PlantEvaluation(plant_roles(plant, settings.roles), (float(t[0]), float(t[-1])), time_unit)
+    run = _Run(plant, params, ev, t, lookup)
+    _effluent_and_limits(run, settings)
+    ev.notes.append("energy and sludge: they need every unit's state, not only the streams")
+    return _indices_and_money(run, settings)
+
+
+def _effluent_and_limits(run: _Run, settings: EvaluationSettings) -> None:
+    """The effluent's figures and each limit, into ``run.ev``."""
+    if "effluent" in run.ev.roles:
+        run.ev.effluent = _effluent(run, settings.channels)
+    else:
+        run.ev.notes.append("no effluent: name a stream 'effluent' or set the effluent endpoint")
+    run.ev.compliance = [_check(run, limit) for limit in settings.limits]
+
+
+def _indices_and_money(run: _Run, settings: EvaluationSettings) -> PlantEvaluation:
+    """The indices, when asked for, and the cost and carbon; the evaluation."""
     if settings.indices:
-        ev.indices = _indices(run)
-    _money_and_carbon(ev, settings)
-    ev.compliance = [_check(run, limit) for limit in settings.limits]
-    return ev
+        run.ev.indices = _indices(run)
+    _money_and_carbon(run.ev, settings)
+    return run.ev
+
+
+def streams_limit_inputs(
+    plant, t, streams: Mapping, params, limit: Limit, window=None, time_unit=None
+):
+    """:func:`limit_inputs` from a plant's streams alone, as
+    :func:`evaluate_streams` checks a limit.
+
+    Parameters
+    ----------
+    plant : Plant
+    t : array-like
+        The times of the streams, ``(n_t,)``.
+    streams : mapping
+        ``{name: StreamSeries}``, as :func:`evaluate_streams` takes them.
+    params : array-like
+        The full parameter vector.
+    limit : Limit
+    window : (float, float), optional
+    time_unit : str, optional
+        The unit of ``t``.
+
+    Returns
+    -------
+    t, Q, values, unit, load_scale
+        As :func:`limit_inputs` returns them.
+
+    Raises
+    ------
+    ValueError, KeyError
+        As :func:`evaluate_streams` raises them.
+    """
+    t, lookup = _windowed_streams(plant, t, streams, window, time_unit)
+    return _limit_series(plant, lookup, t, plant._coerce_params(params), limit)
+
+
+def _windowed_streams(plant, t, streams: Mapping, window, time_unit) -> tuple:
+    """The times in ``window`` and a lookup of ``streams`` cut to them."""
+    t = np.asarray(t, dtype=float)
+    keep = _window_mask(t, window, time_unit)
+    return t[keep], stream_lookup(plant, {k: _cut(s, keep) for k, s in streams.items()})
+
+
+def stream_lookup(plant, streams: Mapping) -> Callable[[str], StreamSeries]:
+    """A lookup of ``streams`` by a registered name or a ``"unit.port"``,
+    either finding a stream kept under the other, as :func:`evaluate_streams`
+    reads them.
+
+    Parameters
+    ----------
+    plant : Plant
+    streams : mapping
+        ``{name: StreamSeries}``, each keyed by its registered name or its
+        ``"unit.port"``.
+
+    Returns
+    -------
+    callable
+        ``stream_of(name)``, which raises ``KeyError`` for a stream not in
+        ``streams``.
+    """
+
+    def endpoint(name: str):
+        return plant._parse_endpoint(plant.list_streams().get(name, name), role="source")
+
+    by_endpoint = {endpoint(name): s for name, s in streams.items()}
+
+    def stream_of(name: str):
+        found = by_endpoint.get(endpoint(name))
+        if found is None:
+            raise KeyError(f"the stream {name!r} is not among those given ({sorted(streams)})")
+        return found
+
+    return stream_of
+
+
+def _cut(series, keep):
+    """A :class:`~aquakin.plant.streams.StreamSeries` at the times ``keep`` selects."""
+    T = None if series.T is None else series.T[keep]
+    org = None if series.org is None else series.org[keep]
+    return replace(series, t=series.t[keep], Q=series.Q[keep], C=series.C[keep], T=T, org=org)
 
 
 @dataclass(frozen=True)
 class _Run:
-    """What every part of an evaluation reads: the plant, the windowed
-    solution, the full parameter vector and the evaluation being filled."""
+    """What every part of an evaluation reads: the plant, the full parameter
+    vector, the evaluation being filled, the (windowed) times and the stream
+    lookup."""
 
     plant: Plant
-    solution: PlantSolution
     params: jnp.ndarray
     ev: PlantEvaluation
+    t: np.ndarray
+    stream: Callable[[str], StreamSeries]
 
-    @property
-    def t(self):
-        return np.asarray(self.solution.t, dtype=float)
+
+@dataclass(frozen=True)
+class _SolvedRun(_Run):
+    """A :class:`_Run` of a solution, which the parts that read unit states need."""
+
+    solution: PlantSolution
 
 
 def _windowed(solution, window):
     """``solution`` cut to the times in ``window`` (whole without one)."""
     if window is None:
         return solution
-    t = np.asarray(solution.t, dtype=float)
+    keep = _window_mask(np.asarray(solution.t, dtype=float), window, solution.time_unit)
+    return replace(solution, t=solution.t[keep], state=solution.state[keep])
+
+
+def _window_mask(t: np.ndarray, window, time_unit) -> np.ndarray:
+    """Which of the times ``t`` are in ``window`` (all without one).
+
+    Raises
+    ------
+    ValueError
+        If the window holds none of them.
+    """
+    if window is None:
+        return np.ones(t.shape, dtype=bool)
     keep = (t >= float(window[0])) & (t <= float(window[1]))
     if not keep.any():
         raise ValueError(
             f"the window {tuple(window)} holds none of the solution's times "
-            f"({t[0]:g} to {t[-1]:g} {solution.time_unit or ''})".rstrip()
+            f"({t[0]:g} to {t[-1]:g} {time_unit or ''})".rstrip()
         )
-    return replace(solution, t=solution.t[keep], state=solution.state[keep])
+    return keep
 
 
 def channel_series(plant, solution, params, stream: str, channels) -> tuple:
@@ -572,22 +734,60 @@ def channel_series(plant, solution, params, stream: str, channels) -> tuple:
     ValueError
         If ``"BOD"`` is asked of a model whose BOD is not determined.
     """
-    s = plant.stream(solution, stream, params)
+    return stream_channels(
+        plant, _solution_streams(plant, solution, params), params, stream, channels
+    )
+
+
+def _solution_streams(plant, solution, params) -> Callable[[str], StreamSeries]:
+    """The stream lookup of a solution: ``plant.stream`` over it."""
+    return lambda name: plant.stream(solution, name, params)
+
+
+def stream_channels(plant, stream_of, params, stream: str, channels) -> tuple:
+    """A stream's flow and channels, with their units, from a stream lookup.
+
+    :func:`channel_series` over a solution; also over streams a run saved
+    (:func:`evaluate_streams`), so both give a channel the same way.
+
+    Parameters
+    ----------
+    plant : Plant
+    stream_of : callable
+        ``stream_of(name)``: the :class:`~aquakin.plant.streams.StreamSeries`
+        of a stream (a registered name or a ``"unit.port"``).
+    params : array-like
+        The full parameter vector.
+    stream : str
+    channels : sequence
+
+    Returns
+    -------
+    Q, values, units
+        As :func:`channel_series` returns them.
+
+    Raises
+    ------
+    KeyError
+        If a channel cannot be measured on the stream's model, or
+        ``stream_of`` has no such stream.
+    ValueError
+        If ``"BOD"`` is asked of a model whose BOD is not determined.
+    """
+    s = stream_of(stream)
     known, clock = plant_units(plant, [stream])
     known = known.get(stream, {})
     others = [c for c in channels if c != _BOD]
     values = {}
     if others:
-        columns = measured_columns(
-            plant, solution, [PlantObservable(stream, tuple(others))], params
-        )
+        columns = series_columns(plant, stream_of, [PlantObservable(stream, tuple(others))], params)
         names = [channel_name(c) for c in others]  # T in °C, as plant_units labels it
         columns = in_celsius("simulate", "measured", {"groups": {stream: names}}, columns)
         values = {
             channel_name(c): np.asarray(columns[f"{stream}.{channel_name(c)}"]) for c in others
         }
     if _BOD in channels:
-        unit_params = plant._params_for_unit(_source_unit(plant, stream), params)
+        unit_params = plant._params_for_unit(source_unit(plant, stream), params)
         values[_BOD] = np.asarray(derived_BOD(s.C, s.model, params=unit_params))
     values = {channel_name(c): values[channel_name(c)] for c in channels}  # as asked
     units = {c: known.get(c, "") for c in values}
@@ -596,8 +796,18 @@ def channel_series(plant, solution, params, stream: str, channels) -> tuple:
     return np.asarray(s.Q, dtype=float), values, units
 
 
-def _source_unit(plant, stream: str) -> str:
-    """The unit a stream (a registered name or a ``"unit.port"``) leaves."""
+def source_unit(plant, stream: str) -> str:
+    """The unit a stream (a registered name or a ``"unit.port"``) leaves.
+
+    Parameters
+    ----------
+    plant : Plant
+    stream : str
+
+    Returns
+    -------
+    str
+    """
     endpoint = plant.list_streams().get(stream, stream)
     return plant._parse_endpoint(endpoint, role="source")[0]
 
@@ -624,10 +834,10 @@ def _available(model, channels, notes) -> list:
 def _effluent(run: _Run, channels) -> dict:
     """The effluent's flow-weighted mean and mean load per channel."""
     stream = run.ev.roles["effluent"]
-    model = run.plant.stream(run.solution, stream, run.params).model
+    model = run.stream(stream).model
     if tuple(channels) == DEFAULT_CHANNELS:
         channels = _available(model, channels, run.ev.notes)
-    Q, values, units = channel_series(run.plant, run.solution, run.params, stream, channels)
+    Q, values, units = stream_channels(run.plant, run.stream, run.params, stream, channels)
     clock = run.plant.time_unit
     out = {}
     for name, v in values.items():
@@ -658,10 +868,10 @@ def _role_flow(run: _Run, role: str):
     """The flow of a role's stream over the solution, zero without one."""
     if role not in run.ev.roles:
         return jnp.zeros(run.t.shape)
-    return run.plant.stream(run.solution, run.ev.roles[role], run.params).Q
+    return run.stream(run.ev.roles[role]).Q
 
 
-def _energy(run: _Run, settings: EvaluationSettings) -> dict:
+def _energy(run: _SolvedRun, settings: EvaluationSettings) -> dict:
     """Aeration, pumping and mixing energy (kWh/d), and a digester's heating."""
     plant, notes = run.plant, run.ev.notes
     reactors = mixed_reactors(plant)
@@ -700,7 +910,7 @@ def _energy(run: _Run, settings: EvaluationSettings) -> dict:
     return out
 
 
-def _digester(run: _Run, settings: EvaluationSettings) -> dict:
+def _digester(run: _SolvedRun, settings: EvaluationSettings) -> dict:
     """The digester's methane production (kg CH₄/d) and the heat (kWh/d) that
     brings its feed to its temperature, when there is one."""
     feed = digester_feed(run.plant)
@@ -714,7 +924,7 @@ def _digester(run: _Run, settings: EvaluationSettings) -> dict:
     return {"methane": methane, "heating": heating}
 
 
-def _dosing(run: _Run) -> dict:
+def _dosing(run: _SolvedRun) -> dict:
     """The COD the dosing units add (kg COD/d), when the plant has any."""
     plant = run.plant
     if not any(isinstance(u, ReagentDosingUnit) for u in plant.units.values()):
@@ -735,7 +945,7 @@ def _digester_volume(plant, params) -> float:
         return 0.0
 
 
-def _influent_flow(run: _Run) -> float:
+def _influent_flow(run: _SolvedRun) -> float:
     """The plant's mean total influent flow."""
     t_native = np.asarray(run.solution.t_native)
     total = np.zeros(t_native.shape)
@@ -744,7 +954,7 @@ def _influent_flow(run: _Run) -> float:
     return float(time_average(total, run.t))
 
 
-def _sludge(run: _Run) -> dict:
+def _sludge(run: _SolvedRun) -> dict:
     """Sludge production, and the sludge age, hydraulic retention and F:M."""
     roles = run.ev.roles
     source = next((r for r in ("disposal_sludge", "wastage") if r in roles), None)
@@ -754,7 +964,7 @@ def _sludge(run: _Run) -> dict:
     return {"production": _solids_flow(run, source), **_sludge_age(run)}
 
 
-def _sludge_age(run: _Run) -> dict:
+def _sludge_age(run: _SolvedRun) -> dict:
     """The sludge age, hydraulic retention, F:M and MLSS, where the plant
     declares what they need."""
     plant, roles, notes = run.plant, run.ev.roles, run.ev.notes
@@ -785,8 +995,8 @@ def _sludge_age(run: _Run) -> dict:
 
 def _solids_flow(run: _Run, role: str) -> float:
     """The mean TSS mass flow (kg/d) in a role's stream."""
-    s = run.plant.stream(run.solution, run.ev.roles[role], run.params)
-    return float(time_average(tss_of(s.model)(s.C) * s.Q * 1e-3, run.solution.t))
+    s = run.stream(run.ev.roles[role])
+    return float(time_average(tss_of(s.model)(s.C) * s.Q * 1e-3, run.t))
 
 
 def _indices(run: _Run) -> dict:
@@ -794,9 +1004,9 @@ def _indices(run: _Run) -> dict:
     out = {}
     notes = run.ev.notes
     if "effluent" in run.ev.roles:
-        stream = run.plant.stream(run.solution, run.ev.roles["effluent"], run.params)
+        stream = run.stream(run.ev.roles["effluent"])
         if {"SNH", "SNO"} <= set(stream.model.species_index):
-            unit = _source_unit(run.plant, run.ev.roles["effluent"])
+            unit = source_unit(run.plant, run.ev.roles["effluent"])
             unit_params = run.plant._params_for_unit(unit, run.params)
             out["EQI"] = effluent_quality_index(stream, params=unit_params)
         else:
@@ -849,7 +1059,7 @@ def _money_and_carbon(ev: PlantEvaluation, settings: EvaluationSettings) -> None
 
 def _check(run: _Run, limit: Limit) -> LimitResult:
     """One limit on the solution."""
-    t, Q, values, unit, scale = limit_inputs(run.plant, run.solution, run.params, limit)
+    t, Q, values, unit, scale = _limit_series(run.plant, run.stream, run.t, run.params, limit)
     return check_limit(t, Q, values, limit, unit, load_scale=scale)
 
 
@@ -885,14 +1095,20 @@ def limit_inputs(plant, solution, params, limit: Limit, window=None) -> tuple:
         If the stream cannot give the channel.
     """
     solution = _windowed(solution, window)
-    Q, values, units = channel_series(plant, solution, params, limit.stream, [limit.channel])
+    t = np.asarray(solution.t, dtype=float)
+    return _limit_series(plant, _solution_streams(plant, solution, params), t, params, limit)
+
+
+def _limit_series(plant, stream_of, t, params, limit: Limit) -> tuple:
+    """:func:`limit_inputs` over a stream lookup at the times ``t``."""
+    Q, values, units = stream_channels(plant, stream_of, params, limit.stream, [limit.channel])
     name = channel_name(limit.channel)
     unit, scale = units[name], 1.0
     if limit.basis == "load":
         scale, unit = _load_unit(unit, plant.time_unit)
         if not unit:
             raise ValueError(f"a load limit needs a concentration; {name} is in {units[name]!r}")
-    return np.asarray(solution.t, dtype=float), Q, values[name], unit, scale
+    return t, Q, values[name], unit, scale
 
 
 @dataclass(frozen=True)

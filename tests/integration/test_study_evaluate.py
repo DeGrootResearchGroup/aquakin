@@ -229,16 +229,143 @@ def test_an_evaluation_of_a_simulation_that_is_not_fresh_is_refused(project):
 
 
 def test_an_evaluation_of_a_simulation_without_its_states_says_how_to_save_them(project):
-    """The plant is rebuilt from every unit's state; with ``states: all`` the
-    simulation saves them and the evaluation runs."""
-    folder = _study(project, "ev", {"kind": "evaluate", "simulation": "bare"})
-    with pytest.raises(StudyError, match=r"did not save \['tank'\]'s; run it with states: all"):
-        run_study(folder)
+    """Without every unit's state only the saved streams are evaluated: the
+    same effluent, limits and EQI as from the rebuilt plant, no energy or
+    sludge, and a note saying to run the simulation with ``states: all``, which
+    then gives the energy too."""
+    settings = {"limits": LIMITS, "indices": True}
+    whole = _study(project, "whole", {"kind": "evaluate", "simulation": "sim", **settings})
+    folder = _study(project, "ev", {"kind": "evaluate", "simulation": "bare", **settings})
+    run_study(whole)
+    assert run_study(folder).state == "fresh"
+    ev, reference = _evaluation(folder), _evaluation(whole)
+    for name, figures in reference["effluent"].items():
+        for key, value in figures.items():
+            expected = pytest.approx(value, rel=1e-12) if isinstance(value, float) else value
+            assert ev["effluent"][name][key] == expected
+    assert ev["indices"]["EQI"] == pytest.approx(reference["indices"]["EQI"], rel=1e-12)
+    rows = read_table(folder / "results" / "compliance.csv")
+    expected = read_table(whole / "results" / "compliance.csv")
+    assert rows["passed"] == expected["passed"] == ["true", "false"]
+    np.testing.assert_allclose(rows["value"], expected["value"], rtol=1e-12)
+    assert ev["energy"] == {} and ev["sludge"] == {} and ev["cost"] is None
+    assert ev["notes"][-1] == (
+        "the simulation 'bare' did not save every unit's state, so only its streams were "
+        "evaluated; run it with states: all for the energy and sludge"
+    )
     bare = project / "studies" / "bare"
     (bare / "study.yaml").write_text(yaml.safe_dump({"study": {**DYNAMIC, "states": "all"}}))
     run_study(bare, replace=True)
+    run_study(folder, replace=True)
+    assert _evaluation(folder)["energy"]["aeration"] == pytest.approx(
+        8.0 * VOLUME * KLA / 1800.0, rel=1e-12
+    )
+
+
+def test_a_limit_on_a_stream_the_simulation_did_not_save_says_how_to_save_it(project):
+    """Without the unit states a limit reads only a saved stream, found by its
+    name or its ``unit.port``; one not saved is refused, and saving it in the
+    simulation's ``streams`` lets the evaluation run."""
+    quiet = {**DYNAMIC, "states": "none", "streams": [], "boundaries": False}
+    sim = _study(project, "quiet", quiet)
+    run_study(sim)
+    limit = {"stream": "tank.out", "channel": "SNH", "max": 20, "basis": "max"}
+    folder = _study(project, "ev", {"kind": "evaluate", "simulation": "quiet", "limits": [limit]})
+    with pytest.raises(
+        StudyError,
+        match=r"limit on tank.out.SNH: the simulation 'quiet' did not save the stream "
+        r"'tank.out' or every unit's state; add tank.out to its streams, or run it with "
+        r"states: all",
+    ):
+        run_study(folder)
+    (sim / "study.yaml").write_text(yaml.safe_dump({"study": {**quiet, "streams": ["effluent"]}}))
+    run_study(sim, replace=True)
     assert run_study(folder).state == "fresh"
-    assert "TN" in _evaluation(folder)["effluent"]
+    t, measured = read_trajectory(sim / "results" / "measured.csv")
+    value = read_table(folder / "results" / "compliance.csv")["value"][0]
+    assert value == pytest.approx(measured["effluent.SNH"].max(), rel=1e-12)
+
+
+def test_the_charts_of_an_evaluation_without_the_states_are_of_its_saved_streams(project):
+    """A chart per limit from the streams saved, its series the saved channel
+    in the window and its verdict that of ``compliance.csv``."""
+    from aquakin.study.charts import chart_specs
+
+    limit = {"stream": "effluent", "channel": "TN", "max": 25, "period": 0.25}
+    folder = _study(
+        project,
+        "ev",
+        {"kind": "evaluate", "simulation": "bare", "limits": [limit], "window": [0.5, 1]},
+    )
+    run_study(folder)
+    ((name, spec),) = chart_specs(folder)
+    assert name == "limit 1: effluent.TN"
+    t, measured = read_trajectory(project / "studies" / "bare" / "results" / "measured.csv")
+    keep = t >= 0.5
+    np.testing.assert_allclose(spec.series[0].x, t[keep], rtol=1e-12)
+    np.testing.assert_allclose(spec.series[0].y, measured["effluent.TN"][keep], rtol=1e-10)
+    table = read_table(folder / "results" / "compliance.csv")
+    assert max(spec.series[1].y) == pytest.approx(float(table["value"][0]), rel=1e-12)
+    assert spec.description.endswith("exceeded") and table["passed"] == ["false"]
+
+
+def test_an_evaluations_aeration_settings_set_its_energy(project):
+    """``do_saturation`` scales the benchmark aeration energy
+    (``So_sat·V·kLa/1800``); an ``aeration_system`` replaces it with the
+    blowers' energy and reports their air flow, as ``blower_energy`` gives
+    them for the tank's constant kLa."""
+    from aquakin.plant.aeration_system import AerationSystem, blower_energy, required_airflow
+
+    saturated = _study(project, "sat", {"kind": "evaluate", "simulation": "sim", "do_saturation": 9.5})
+    run_study(saturated)
+    assert _evaluation(saturated)["energy"]["aeration"] == pytest.approx(
+        9.5 * VOLUME * KLA / 1800.0, rel=1e-12
+    )
+    design = {"depth": 4.5, "blower_efficiency": 0.7}
+    blowers = _study(project, "blow", {"kind": "evaluate", "simulation": "sim", "aeration_system": design})
+    run_study(blowers)
+    energy = _evaluation(blowers)["energy"]
+    system = AerationSystem(**design)
+    t = np.linspace(0.0, 1.0, 11)
+    kla = np.full((t.size, 1), KLA)
+    assert energy["aeration"] == pytest.approx(
+        blower_energy(t, kla, np.array([VOLUME]), system), rel=1e-12
+    )
+    airflow = float(required_airflow(KLA, VOLUME, system))
+    assert energy["air_flow"] == pytest.approx(airflow, rel=1e-12)
+
+
+def test_an_evaluate_studys_settings_reach_the_evaluation_and_unset_ones_keep_its_defaults():
+    """Each setting of ``study.yaml`` is the ``EvaluationSettings`` field of its
+    name; one left out keeps that field's default."""
+    from aquakin.plant.aeration_system import AerationSystem
+    from aquakin.plant.performance import EvaluationSettings
+    from aquakin.study.evaluation import evaluation_settings
+    from aquakin.study.study import _Study
+
+    given = {
+        "aeration_system": {"depth": 4, "sote": 0.3},  # a whole number, as YAML reads 4
+        "do_saturation": 9.0,
+        "digester_feed_T_C": 12,
+        "digester_T_C": 37.0,
+    }
+    study = _Study(kind="evaluate", simulation="sim", **given)
+    settings = evaluation_settings(study, steady=False)
+    assert settings.aeration_system == AerationSystem(depth=4.0, sote=0.3)
+    assert (settings.do_saturation, settings.digester_feed_T_C, settings.digester_T_C) == (
+        9.0,
+        12.0,
+        37.0,
+    )
+    assert isinstance(settings.digester_feed_T_C, float)
+    defaults = EvaluationSettings()
+    bare = evaluation_settings(_Study(kind="evaluate", simulation="sim"), steady=False)
+    assert bare.aeration_system is None
+    assert (bare.do_saturation, bare.digester_feed_T_C, bare.digester_T_C) == (
+        defaults.do_saturation,
+        defaults.digester_feed_T_C,
+        defaults.digester_T_C,
+    )
 
 
 def test_a_frozen_evaluation_keeps_the_simulation_it_read(project):
@@ -281,6 +408,14 @@ def test_a_frozen_evaluation_keeps_the_simulation_it_read(project):
                 "limits": [{"stream": "effluent", "channel": "TSS", "max": 25, "basis": "percentile"}],
             },
             r"limits: a percentile limit needs q in \(0, 100\]",
+        ),
+        (
+            {"kind": "evaluate", "simulation": "sim", "aeration_system": {"depth": -1}},
+            "aeration_system: AerationSystem depth must be > 0, got -1.0",
+        ),
+        (
+            {"kind": "evaluate", "simulation": "sim", "aeration_system": {"sote": 0.3}},
+            "aeration_system.depth",
         ),
     ],
 )

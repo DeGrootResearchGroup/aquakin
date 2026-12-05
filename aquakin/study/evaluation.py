@@ -7,6 +7,11 @@ loads, the energy, the sludge, the benchmark indices when asked for, the cost
 and carbon with their factors, and each limit. Changing a limit or a price
 reruns only the evaluation, never the simulation.
 
+A simulation that did not save every unit's state is evaluated from the
+streams it saved (:func:`~aquakin.plant.performance.evaluate_streams`): the
+effluent and the limits, with a note that the energy and sludge need the
+states.
+
 Results, in ``results/``: ``evaluation.yaml`` (every figure with its unit, what
 was left out and why, and whether every limit was met) and ``compliance.csv``
 (one row per limit).
@@ -14,6 +19,7 @@ was left out and why, and whether every limit was met) and ``compliance.csv``
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -27,8 +33,19 @@ from aquakin.study.common import (
     StudyError,
     _to_float,
 )
-from aquakin.study.restore import saved_solution, saved_steady_state
+from aquakin.study.restore import (
+    saved_solution,
+    saved_states_complete,
+    saved_steady_state,
+    saved_stream_series,
+)
 from aquakin.utils.result_files import write_table, write_yaml
+
+# The note of an evaluation from saved streams: what to rerun for the rest.
+_STREAMS_ONLY = (
+    "the simulation {name!r} did not save every unit's state, so only its streams "
+    "were evaluated; run it with states: all for the energy and sludge"
+)
 
 #: The statistics a limit of a steady state can state: a steady state has one
 #: value per channel, so a percentile or a fraction of time says nothing.
@@ -74,6 +91,38 @@ class _Costs(BaseModel):
     )(_to_float)
 
 
+class _AerationSystem(BaseModel):
+    """The diffuser and blower design of ``study.yaml``'s ``aeration_system:``:
+    an :class:`~aquakin.plant.aeration_system.AerationSystem`, each setting
+    but the depth defaulting to its."""
+
+    model_config = _STRICT
+    depth: float
+    sote: float | None = None
+    sote_per_meter: float | None = None
+    fouling_F: float | None = None
+    standard_do_sat: float | None = None
+    o2_per_air: float | None = None
+    blower_efficiency: float | None = None
+    headloss_kpa: float | None = None
+    p_atm_kpa: float | None = None
+    gamma: float | None = None
+
+    _floats = field_validator(
+        "depth",
+        "sote",
+        "sote_per_meter",
+        "fouling_F",
+        "standard_do_sat",
+        "o2_per_air",
+        "blower_efficiency",
+        "headloss_kpa",
+        "p_atm_kpa",
+        "gamma",
+        mode="before",
+    )(_to_float)
+
+
 def limits_of(study) -> tuple:
     """The study's limits as :class:`~aquakin.plant.performance.Limit` records.
 
@@ -87,6 +136,21 @@ def limits_of(study) -> tuple:
     return tuple(Limit(**limit.model_dump()) for limit in study.limits)
 
 
+def aeration_system_of(study):
+    """The study's :class:`~aquakin.plant.aeration_system.AerationSystem`, or
+    ``None`` without one.
+
+    Raises
+    ------
+    ValueError
+        If the design is not one ``AerationSystem`` takes.
+    """
+    from aquakin.plant.aeration_system import AerationSystem
+
+    system = study.aeration_system
+    return None if system is None else AerationSystem(**system.model_dump(exclude_none=True))
+
+
 def evaluation_settings(study, steady: bool):
     """The :class:`~aquakin.plant.performance.EvaluationSettings` of an
     evaluate study, for a simulation in time or at steady state.
@@ -95,6 +159,10 @@ def evaluation_settings(study, steady: bool):
     ------
     StudyError
         If a steady state is given a window, or a limit it cannot state.
+    ValueError
+        If the aeration system is not one
+        :class:`~aquakin.plant.aeration_system.AerationSystem` takes (a study
+        refuses it when read, :func:`aeration_system_of`).
     """
     from aquakin.plant.cost import CostFactors
     from aquakin.plant.performance import DEFAULT_CHANNELS, EvaluationSettings
@@ -113,6 +181,12 @@ def evaluation_settings(study, steady: bool):
                 f"not {refused}; simulate the plant in time for these"
             )
     costs = study.costs
+    # The settings left unset keep EvaluationSettings' defaults.
+    given = {
+        name: getattr(study, name)
+        for name in ("do_saturation", "digester_feed_T_C", "digester_T_C")
+        if getattr(study, name) is not None
+    }
     return EvaluationSettings(
         channels=tuple(study.channels) if study.channels else DEFAULT_CHANNELS,
         limits=limits_of(study),
@@ -120,6 +194,8 @@ def evaluation_settings(study, steady: bool):
         indices=study.indices,
         cost_factors=None if costs is None else CostFactors(**costs.model_dump(exclude_none=True)),
         grid_factor=study.grid_factor,
+        aeration_system=aeration_system_of(study),
+        **given,
     )
 
 
@@ -148,32 +224,129 @@ def run_evaluation(simulation: Path, flowsheet: Path, sim_study, study, out: Pat
     Raises
     ------
     StudyError
-        If the simulation did not save every unit's state, or the evaluation
-        is refused (a window with no saved time, a channel or limit its streams
-        cannot give, a limit on a stream the plant does not have).
+        If the evaluation is refused (a window with no saved time, a channel or
+        limit its streams cannot give, a limit on a stream the plant does not
+        have or, without every unit's state, one the simulation did not save).
     """
-    from aquakin.plant.performance import evaluate_plant
     from aquakin.progress import report
 
     steady = sim_study.time is None
     settings = evaluation_settings(study, steady)
     report(progress, "setup", 0, None, "rebuilding the simulation's plant")
-    if steady:
-        plant, solution, params = saved_steady_state(flowsheet, simulation / RESULTS)
-    else:
-        what = f"simulation {study.simulation!r}"
-        time_unit = sim_study.time.time_unit
-        plant, solution, params = saved_solution(
-            flowsheet, simulation / RESULTS, time_unit, what, "it is rebuilt"
-        )
-    report(progress, "evaluate", 0, 1, "evaluating the plant")
     try:
-        evaluation = evaluate_plant(plant, solution, params, settings)
+        evaluate = _evaluator(simulation / RESULTS, flowsheet, sim_study, study, settings)
+        report(progress, "evaluate", 0, 1, "evaluating the plant")
+        evaluation = evaluate()
     except (ValueError, KeyError) as exc:
         message = exc.args[0] if isinstance(exc, KeyError) and exc.args else exc
         raise StudyError(f"the evaluation of {study.simulation!r}: {message}") from exc
     report(progress, "evaluate", 1, 1, "writing the results")
     return write_evaluation(out, evaluation)
+
+
+def _evaluator(results: Path, flowsheet: Path, sim_study, study, settings):
+    """The evaluation of a simulation's results, ready to run."""
+    from aquakin.plant.performance import evaluate_plant
+
+    if sim_study.time is None:
+        plant, solution, params = saved_steady_state(flowsheet, results)
+        return lambda: evaluate_plant(plant, solution, params, settings)
+    saved = saved_simulation(flowsheet, results, sim_study, study.simulation, "it is rebuilt")
+    return lambda: saved.evaluate(settings)
+
+
+@dataclass(frozen=True)
+class SavedSimulation:
+    """A simulation in time's saved results, as an evaluation reads them.
+
+    With every unit's state, its plant and solution rebuilt (``solution``),
+    which :func:`~aquakin.plant.performance.evaluate_plant` reads; otherwise
+    the streams it saved (``t``, ``streams``), which
+    :func:`~aquakin.plant.performance.evaluate_streams` reads. The evaluation
+    and its charts both read it, so they read the same figures.
+    """
+
+    name: str | None
+    plant: Any
+    params: Any
+    time_unit: str | None
+    solution: Any = None
+    t: Any = None
+    streams: dict | None = None
+
+    def evaluate(self, settings):
+        """The evaluation, with a note when it had only the streams."""
+        from aquakin.plant.performance import evaluate_plant, evaluate_streams
+
+        if self.solution is not None:
+            return evaluate_plant(self.plant, self.solution, self.params, settings)
+        streams = self.streams or {}
+        self._refuse_unsaved(settings, streams)
+        ev = evaluate_streams(self.plant, self.t, streams, self.params, settings, self.time_unit)
+        ev.notes.append(_STREAMS_ONLY.format(name=self.name))
+        return ev
+
+    def _refuse_unsaved(self, settings, streams: dict) -> None:
+        """Refuse a limit on a stream the simulation did not save, saying how
+        to save it."""
+        from aquakin.plant.performance import stream_lookup
+
+        stream_of = stream_lookup(self.plant, streams)
+        for limit in settings.limits:
+            try:
+                stream_of(limit.stream)
+            except KeyError:
+                raise StudyError(
+                    f"limit on {limit.stream}.{limit.channel}: the simulation {self.name!r} "
+                    f"did not save the stream {limit.stream!r} or every unit's state; add "
+                    f"{limit.stream} to its streams, or run it with states: all"
+                ) from None
+
+    def limit_inputs(self, limit, window) -> tuple:
+        """What :func:`~aquakin.plant.performance.check_limit` is given for
+        ``limit``, as :meth:`evaluate` checks it."""
+        from aquakin.plant.performance import limit_inputs, streams_limit_inputs
+
+        if self.solution is not None:
+            return limit_inputs(self.plant, self.solution, self.params, limit, window)
+        streams = self.streams or {}
+        return streams_limit_inputs(
+            self.plant, self.t, streams, self.params, limit, window, self.time_unit
+        )
+
+
+def saved_simulation(flowsheet: Path, results: Path, sim_study, name: str | None, purpose: str):
+    """A simulate study's results in time, read as an evaluation reads them.
+
+    Parameters
+    ----------
+    flowsheet : pathlib.Path
+        The spec it built its plant from.
+    results : pathlib.Path
+        Its results folder.
+    sim_study
+        Its settings (``time``, ``streams``, ``boundaries``).
+    name : str or None
+        Its name, for the messages.
+    purpose : str
+        What it is read for, as a message says it.
+
+    Returns
+    -------
+    SavedSimulation
+    """
+    from aquakin.plant import Plant
+
+    plant = Plant.from_spec(flowsheet)
+    time_unit = sim_study.time.time_unit
+    if saved_states_complete(plant, results):
+        what = f"simulation {name!r}"
+        solution, params = saved_solution(plant, results, time_unit, what, purpose)
+        return SavedSimulation(name, plant, params, time_unit, solution=solution)
+    t, streams, params = saved_stream_series(
+        plant, results, sim_study.streams, sim_study.boundaries
+    )
+    return SavedSimulation(name, plant, params, time_unit, t=t, streams=streams)
 
 
 def write_evaluation(out: Path, evaluation) -> list[Path]:

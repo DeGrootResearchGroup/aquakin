@@ -24,8 +24,10 @@ from aquakin.plant.performance import (
     EvaluationSettings,
     Limit,
     evaluate_plant,
+    evaluate_streams,
     missing_roles,
     plant_roles,
+    streams_limit_inputs,
 )
 from aquakin.plant.results import PlantSolution
 
@@ -115,6 +117,51 @@ def test_limits_are_checked_on_the_effluent(held_evaluation):
     record = ev.as_dict()["compliance"][1]
     assert record["channel"] == "SNH" and record["basis"] == "max" and record["passed"] is False
     assert ev.as_dict()["compliant"] is False
+
+
+def test_streams_alone_give_the_effluent_limits_and_eqi_of_the_solution(held_evaluation):
+    """``evaluate_streams`` over the streams ``plant.stream`` gives (one kept
+    under its ``unit.port``) reports the effluent, the limits and the EQI as
+    ``evaluate_plant`` does, and leaves out, with a note, what needs the unit
+    states."""
+    plant, sol, _, whole = held_evaluation
+    streams = {"clarifier.overflow": sol.stream("effluent")}
+    settings = EvaluationSettings(indices=True, cost_factors=CostFactors(), limits=LIMITS)
+    ev = evaluate_streams(plant, sol.t, streams, settings=settings)
+    for channel, figures in whole.effluent.items():
+        assert ev.effluent[channel]["mean"] == pytest.approx(figures["mean"], rel=1e-12)
+        assert ev.effluent[channel]["load"] == pytest.approx(figures["load"], rel=1e-12)
+    assert [r.value for r in ev.compliance] == pytest.approx([r.value for r in whole.compliance], rel=1e-12)
+    assert [r.passed for r in ev.compliance] == [r.passed for r in whole.compliance]
+    assert ev.indices["EQI"] == pytest.approx(whole.indices["EQI"], rel=1e-12)
+    assert ev.energy == {} and ev.sludge == {} and ev.cost is None
+    assert (ev.window, ev.time_unit) == (whole.window, "d")
+    assert ev.notes == [
+        "effluent TP: the model 'asm1' does not give it",
+        "energy and sludge: they need every unit's state, not only the streams",
+        "OCI: it needs the energy and the sludge production",
+        "cost and carbon: they need the energy",
+    ]
+
+
+def test_streams_alone_are_windowed_and_a_stream_not_given_is_refused(held_bsm1):
+    """The window cuts every stream given, as ``limit_inputs`` cuts a
+    solution; a limit on a stream not given names the streams there are."""
+    from aquakin.plant.performance import limit_inputs
+
+    plant, sol, _ = held_bsm1
+    streams = {"effluent": sol.stream("effluent")}
+    window = (0.25, 0.75)
+    got = streams_limit_inputs(plant, sol.t, streams, plant.default_parameters(), LIMITS[1], window)
+    expected = limit_inputs(plant, sol, plant.default_parameters(), LIMITS[1], window)
+    for a, b in zip(got[:3], expected[:3]):
+        np.testing.assert_allclose(a, b, rtol=1e-12)
+    assert got[3:] == expected[3:]
+    ras = Limit("ras", "TSS", 5000.0)
+    with pytest.raises(KeyError, match=r"the stream 'ras' is not among those given \(\['effluent'\]\)"):
+        evaluate_streams(plant, sol.t, streams, settings=EvaluationSettings(limits=(ras,)))
+    with pytest.raises(ValueError, match=r"the window \(2\.0, 3\.0\) holds none of the solution's times"):
+        evaluate_streams(plant, sol.t, streams, settings=EvaluationSettings(window=(2.0, 3.0)))
 
 
 def test_a_window_evaluates_part_of_the_solution(held_bsm1):
@@ -351,6 +398,17 @@ def test_a_digester_adds_its_methane_heating_and_the_bsm2_cost_index(digesting):
         + 3 * ev.dosing["carbon"] - 6 * ch4 + max(0.0, he - 7 * ch4)
     )
     assert ev.indices["OCI"] == pytest.approx(oci, rel=1e-12)
+
+
+def test_the_digester_temperature_sets_its_heating_from_the_feeds_own(digesting):
+    """``HE = 24 h × (T_digester − T_feed) × Q_w × ρ c_p / 86400 s`` with the
+    digester at 37 °C in place of 35; this plant's feed carries its 15 °C, so
+    ``digester_feed_T_C`` (for a feed with none) changes nothing."""
+    plant, sol, _ = digesting
+    settings = EvaluationSettings(channels=(), digester_feed_T_C=10.0, digester_T_C=37.0)
+    ev = evaluate_plant(plant, sol, settings=settings)
+    q_waste = 0.05 * 2002.0
+    assert ev.digester["heating"] == pytest.approx(24.0 * 22.0 * q_waste * 1000.0 * 4.186 / 86400.0, rel=1e-12)
 
 
 def test_roles_given_replace_the_plants_and_are_checked(digesting):

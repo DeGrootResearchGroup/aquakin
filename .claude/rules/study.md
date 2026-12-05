@@ -21,10 +21,8 @@ or `evaluate` study reads another study's results (`fit:` / `simulation:`, below
 
 ## Modules
 
-`common.py` (file names, kinds, states, `StudyError`, time grids) <
-`running.py` (the run in progress) <
-`project.py` (the project's `aquakin.yaml`) <
-`analysis.py` (what both targets share) < `reactor.py` (the reactor target) <
+`common.py` (file names, kinds, states, `StudyError`, time grids) < `running.py` (the run in
+progress) < `project.py` (the project's `aquakin.yaml`) < `analysis.py` (what both targets share) < `reactor.py` (the reactor target) <
 `restore.py` (a saved plant) < `evaluation.py` (the evaluate kind) < `study.py` (schema,
 run, check, freeze) < `rebuild.py` (`rebuild_run`) < `form.py`, `query.py` (`read_results`),
 `balance.py` (`study_mass_balance`), `size.py` (`estimate_results`) < `charts.py`
@@ -81,12 +79,10 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   progress) -> files`; a flowsheet kind's is its `_PLANT_RUNNERS` analysis
   wrapped by `_on_plant`, which builds the plant), its required fields in `_REQUIRED`
   (`simulate`'s are `()`; `_check_kind` refuses one that saves nothing), its
-  form entry in `form._KINDS`, its result reader in
-  `form._READERS`, its charts in `charts.CHARTED` (drawn here, shown by the
-  editor as SVG; `_none` for a kind of tables), and its view in
-  `aquakin_ui/results.py` (`ANALYSIS_VIEWS`, or the editor's own for
-  `SIMULATE`). `tests/unit/test_study_kinds.py` and
-  `tests/ui/test_protocol.py` pin that each registry holds exactly `KINDS`. Never
+  form entry in `form._KINDS`, its result reader in `form._READERS`, its charts in
+  `charts.CHARTED` (drawn here, shown by the editor as SVG; `_none` for a kind of tables),
+  and its view in `aquakin_ui/results.py` (`ANALYSIS_VIEWS`, or the editor's own for
+  `SIMULATE`). `tests/unit/test_study_kinds.py` and `tests/ui/test_protocol.py` pin that each registry holds exactly `KINDS`. Never
   dispatch on a kind with an if / elif whose last branch assumes one: an unknown
   kind raises (`form._reader`, `results.analysis_view`).
 - **Result file names are the module constants** in `common.py` (re-exported by `study.py`)
@@ -117,8 +113,8 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   - `posterior`: `fit` (a calibrate study's name) and the sampler's settings;
     `draws.csv` (one column per fitted parameter, the chains stacked),
     `posterior.yaml` (per parameter optimum, mean, std, quantiles, R-hat, ESS).
-  - `evaluate`: `simulation` (a simulate study's name), `window`, `channels`,
-    `limits`, `indices`, `costs`, `grid_factor`; `evaluation.yaml`
+  - `evaluate`: `simulation` (a simulate study's name), `window`, `limits`, `costs`, and
+    the other `EvaluationSettings` fields by name (its default when unset); `evaluation.yaml`
     (`PlantEvaluation.as_dict` but its limits, with each figure's unit) and
     `compliance.csv` (one row per limit).
   - `design` (reactor only): `design.yaml`, the optimized experiments as an
@@ -147,7 +143,8 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
 - **An unsaved stream (`"stream:<name>"`), a run's mass balance and an evaluation's
   plant are rebuilt by `restore.py`** from `states/*.csv` (owner's decision D4): a fresh
   simulation that saved every unit's state, else refused, saying `states: all`. Above
-  `study.py` go through `rebuild_run`, which checks the study; the evaluation checks its source.
+  `study.py` go through `rebuild_run`, which checks the study; the evaluation checks its source,
+  and without every state reads the saved streams instead (`saved_stream_series`, #1133).
 - **A run writes CSV in its project's style** (`aquakin.yaml` `results.csv`,
   owner's decision) through `csv_style(...)` around the runner, never a style
   passed by a runner; **every reader detects a file's style** (`detect_csv_style`),
@@ -205,8 +202,10 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
 - **A posterior re-enters the fit at the saved optimum** (one start, Laplace on)
   through the calibrate study's own fit code (`_fit_plant`, `reactor._fit`):
   the sampler needs the fit record a saved calibration lacks. Never rebuild the
-  objective a second way. **An evaluation calls `evaluate_plant`** on the
-  rebuilt plant (above); never a second evaluation of a plant.
+  objective a second way. **An evaluation and its charts read the simulation through
+  `evaluation.saved_simulation`**, which decides once between the rebuilt plant
+  (`evaluate_plant`) and the saved streams (`evaluate_streams`); never a second
+  evaluation of a plant, nor a chart that decides for itself.
 
 ## Running
 
