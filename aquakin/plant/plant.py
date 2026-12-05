@@ -38,6 +38,7 @@ from aquakin.integrate._common import (
     default_atol,
 )
 from aquakin.plant import calibrate as _calibrate
+from aquakin.plant import control_loops as _control_loops
 from aquakin.plant import dynamic_solve as _dynamic
 from aquakin.plant import performance as _performance
 from aquakin.plant import posterior as _posterior
@@ -45,7 +46,7 @@ from aquakin.plant import sensitivity as _sensitivity
 from aquakin.plant import spec as _spec
 from aquakin.plant import steady_solve as _steady
 from aquakin.plant.colored import ColoredJacobianManager
-from aquakin.plant.cstr import Aeration, AerationUnit, _aeration_signal_name
+from aquakin.plant.cstr import AerationUnit
 from aquakin.plant.dynamic_solve import _auto_colored_backward, _concrete_teval_key
 from aquakin.plant.errors import (
     UnitsError,
@@ -136,35 +137,6 @@ class ParameterLayout:
     # name. Appended after the kinetic blocks, so kinetic indices are unchanged.
     unit_flow_blocks: dict[str, tuple[int, int]] = field(default_factory=dict)
     total_size: int = 0
-
-
-def _shared_controller_settings(aeration: Aeration) -> tuple:
-    """The settings tanks sharing one aeration controller must agree on: its
-    setpoint, sensor, measured species and PI tuning (only ``gain`` is per tank)."""
-    return (
-        aeration.do_setpoint,
-        aeration.sensor,
-        aeration.species,
-        aeration.Kp,
-        aeration.Ti,
-        aeration.Tt,
-        aeration.kla_offset,
-        aeration.kla_min,
-        aeration.kla_max,
-    )
-
-
-def _senses_concentration(unit) -> bool:
-    """Whether a control loop can read a measured species from ``unit``'s state.
-
-    The signal bus reconstructs the sensed value as ``state[sensor][meas_idx]``,
-    so the sensor's state must carry the species concentrations as its leading
-    entries -- true for a reactor (CSTR, MBR, SBR, digester, storage), false for a
-    stateless mixer/splitter/ideal-clarifier. A unit whose state has the
-    concentration vector as a prefix (``state_size >= n_species``) qualifies.
-    """
-    net = getattr(unit, "model", None)
-    return net is not None and getattr(unit, "state_size", 0) >= net.n_species
 
 
 def _same_species_other_units(source_model, target_model) -> bool:
@@ -354,11 +326,9 @@ class Plant:
         # steady builder caches and the structural coupling pattern (see
         # aquakin.plant.colored).
         self._colored = ColoredJacobianManager(self)
-        # Guards for materialising the PI controllers a CSTRUnit's closed-loop
-        # Aeration spec or a feedback DosingUnit requires (see
-        # _materialize_aeration / _materialize_dosing); reset by a structure change.
-        self._aeration_materialized: bool = False
-        self._dosing_materialized: bool = False
+        # Guard for materialising the PI controllers units' feedback loops need
+        # (see aquakin.plant.control_loops); reset by a structure change.
+        self._control_loops_materialized: bool = False
         self._structure_settled: bool = False  # see solve_cache.settle_structure
         # Units the plant derived itself (the PI controllers a closed-loop
         # Aeration or a feedback DosingUnit requires). They follow from other
@@ -970,188 +940,6 @@ class Plant:
 
     # ----- layout ----------------------------------------------------------
 
-    def _materialize_aeration(self) -> None:
-        """Auto-wire a PI controller for every closed-loop ``Aeration`` spec.
-
-        A ``CSTRUnit`` whose ``aeration`` carries a ``do_setpoint`` reads a kLa
-        control signal in its ``rhs`` but does not itself supply the controller.
-        This creates the missing controllers from the units' specs: tanks are
-        grouped by their aeration ``controller`` id (the shared-controller case)
-        or, when none is given, each gets its own (per-tank control). For each
-        group one :class:`~aquakin.plant.control.PIController` is added -- sensing
-        the group's ``sensor`` unit, publishing the signal the tanks consume --
-        and the sensor is connected to it. Runs at topology setup, before the
-        state layout is assigned, so the controllers get state slices and the
-        signal-bus validation sees them; once per structure, and a controller it
-        derived before a structure change is kept rather than added again.
-
-        Tanks sharing a controller must agree on its setpoint, sensor and tuning;
-        only the per-tank ``gain`` may differ.
-        """
-        if self._aeration_materialized:
-            return
-        self._aeration_materialized = True
-
-        from aquakin.plant.control import PIController
-
-        groups: dict[str, list[tuple[str, Unit, Aeration]]] = {}
-        for name in list(self._insertion_order):
-            unit = self.units[name]
-            aer = unit.aeration if isinstance(unit, AerationUnit) else None
-            if aer is None or not aer.is_closed_loop:
-                continue
-            groups.setdefault(aer.controller_id(name), []).append((name, self.units[name], aer))
-
-        for cid, members in groups.items():
-            first_name, first_unit, a0 = members[0]
-            key = _shared_controller_settings(a0)
-            for nm, _u, a in members[1:]:
-                if _shared_controller_settings(a) != key:
-                    raise ValueError(
-                        f"CSTRUnits sharing aeration controller '{cid}' "
-                        f"('{first_name}', '{nm}') must agree on its setpoint, "
-                        f"sensor, species and PI tuning; only gain may differ."
-                    )
-            sensor = a0.sensor if a0.sensor is not None else first_name
-            if sensor not in self.units:
-                raise ValueError(
-                    f"Aeration controller '{cid}' senses unit '{sensor}', which "
-                    f"is not in the plant."
-                )
-            if not _senses_concentration(self.units[sensor]):
-                raise ValueError(
-                    f"Aeration controller '{cid}' senses unit '{sensor}', whose "
-                    f"state is not a concentration vector. A DO sensor must read a "
-                    f"reactor that carries the species concentrations in its state "
-                    f"(e.g. a CSTRUnit), not a mixer/splitter/clarifier. Set "
-                    f"sensor= to such a reactor."
-                )
-            # The controller unit takes the shared id as its name (so it is
-            # referenceable); a per-tank controller gets a derived name that
-            # cannot collide with the tank it controls.
-            ctrl_name = a0.controller if a0.controller is not None else f"{first_name}_aeration"
-            if ctrl_name in self._derived_units:
-                continue
-            assert a0.do_setpoint is not None, "only closed-loop aeration is grouped"
-            self.add_unit(
-                PIController(
-                    name=ctrl_name,
-                    model=first_unit.model,
-                    measured_species=a0.species,
-                    setpoint=a0.do_setpoint,
-                    Kp=a0.Kp,
-                    Ti=a0.Ti,
-                    Tt=a0.Tt,
-                    offset=a0.kla_offset,
-                    out_min=a0.kla_min,
-                    out_max=a0.kla_max,
-                    signal_name=_aeration_signal_name(cid),
-                )
-            )
-            # Tap the sensor's first output port explicitly: the controller reads
-            # the sensed value from the sensor's state (a reactor concentration),
-            # so any output port carries it, but a bare endpoint is ambiguous for a
-            # multi-output sensor (e.g. an MBR's permeate/waste).
-            sensor_port = self.units[sensor].output_ports[0]
-            self.connect(f"{sensor}.{sensor_port}", f"{ctrl_name}.measured")
-            self._derived_units.add(ctrl_name)
-
-    def _materialize_dosing(self) -> None:
-        """Auto-wire a PI controller for every feedback :class:`DosingUnit`.
-
-        A ``DosingUnit`` with a ``setpoint`` reads a dose-flow control signal in
-        its ``compute_outputs`` but does not itself supply the controller. This
-        creates the missing controllers from the units' specs -- the dosing
-        analogue of :meth:`_materialize_aeration` -- grouping units by their
-        ``controller`` id (shared controller) or giving each its own. For each
-        group one :class:`~aquakin.plant.control.PIController` is added, sensing
-        the group's ``sensor`` reactor and publishing the dose-flow signal the
-        units consume, and the sensor is connected to it. Runs at topology setup
-        before the state layout is assigned, once per structure; a controller it
-        derived before a structure change is kept rather than added again.
-
-        Units sharing a controller must agree on its setpoint, sensor, measured
-        species and PI tuning; only the per-unit ``gain`` may differ.
-        """
-        if self._dosing_materialized:
-            return
-        self._dosing_materialized = True
-
-        from aquakin.plant.control import PIController
-        from aquakin.plant.dosing import DosingUnit, dose_signal_name
-
-        groups: dict[str, list[tuple[str, DosingUnit]]] = {}
-        for name in list(self._insertion_order):
-            unit = self.units[name]
-            if isinstance(unit, DosingUnit) and unit.is_closed_loop:
-                groups.setdefault(unit.controller_id(), []).append((name, unit))
-
-        for cid, members in groups.items():
-            first_name, d0 = members[0]
-            key = (
-                d0.setpoint,
-                d0.sensor,
-                d0.measured_species,
-                d0.Kp,
-                d0.Ti,
-                d0.Tt,
-                d0.flow_offset,
-                d0.flow_min,
-                d0.flow_max,
-            )
-            for nm, d in members[1:]:
-                if (
-                    d.setpoint,
-                    d.sensor,
-                    d.measured_species,
-                    d.Kp,
-                    d.Ti,
-                    d.Tt,
-                    d.flow_offset,
-                    d.flow_min,
-                    d.flow_max,
-                ) != key:
-                    raise ValueError(
-                        f"DosingUnits sharing controller '{cid}' ('{first_name}', "
-                        f"'{nm}') must agree on setpoint, sensor, measured species "
-                        f"and PI tuning; only gain may differ."
-                    )
-            if d0.sensor not in self.units:
-                raise ValueError(
-                    f"Dosing controller '{cid}' senses unit '{d0.sensor}', which "
-                    f"is not in the plant."
-                )
-            if not _senses_concentration(self.units[d0.sensor]):
-                raise ValueError(
-                    f"Dosing controller '{cid}' senses unit '{d0.sensor}', whose "
-                    f"state is not a concentration vector. A feedback dose must "
-                    f"measure a reactor that carries the species concentrations in "
-                    f"its state (e.g. a CSTRUnit), not a mixer/splitter/clarifier. "
-                    f"Set sensor= to such a reactor."
-                )
-            if cid in self._derived_units:
-                continue
-            assert d0.setpoint is not None and d0.measured_species is not None, (
-                "a closed-loop dose has both (DosingUnit.__post_init__)"
-            )
-            self.add_unit(
-                PIController(
-                    name=cid,
-                    model=self.units[d0.sensor].model,
-                    measured_species=d0.measured_species,
-                    setpoint=d0.setpoint,
-                    Kp=d0.Kp,
-                    Ti=d0.Ti,
-                    Tt=d0.Tt,
-                    offset=d0.flow_offset,
-                    out_min=d0.flow_min,
-                    out_max=d0.flow_max,
-                    signal_name=dose_signal_name(cid),
-                )
-            )
-            self.connect(d0.sensor, f"{cid}.measured")
-            self._derived_units.add(cid)
-
     def _build_state_layout(self) -> None:
         """Assign each unit a contiguous slice of the flat state vector.
 
@@ -1162,8 +950,7 @@ class Plant:
         topology-setup entry point that :meth:`solve` and every direct-RHS caller
         invoke first.
         """
-        self._materialize_aeration()
-        self._materialize_dosing()
+        self._materialize_control_loops()
         self._finalize_topology()
         self._resolve_time_unit()
         layout: dict[str, tuple[int, int]] = {}
@@ -2726,6 +2513,7 @@ class Plant:
     _solve_with_events = _dynamic._solve_with_events
     _event_segment_solver = _dynamic._event_segment_solver
     _build_jitted_solve = _dynamic._build_jitted_solve
+    _materialize_control_loops = _control_loops.materialize_control_loops
     _build_jitted_forward_fast = _dynamic._build_jitted_forward_fast
     _esdirk_stable_adjoint = _dynamic._esdirk_stable_adjoint
 

@@ -821,7 +821,7 @@ def _wire_bsm2(plant, asm1, adm1, f: _BSM2Features, seed):
     plant.connect("tank4", "tank5")
     plant.connect("tank5", "tank5_split")
     # The DO controller and its reactor-4 measurement tap are auto-wired from the
-    # reactors' closed-loop Aeration specs (Plant._materialize_aeration).
+    # reactors' closed-loop Aeration specs (Plant._materialize_control_loops).
     plant.connect("tank5_split.to_settler", "settler")
     plant.connect("settler.underflow", "underflow_split")
     # AS recycles (back-edges). Seeded with a temperature-carrying zero-flow

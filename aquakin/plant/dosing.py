@@ -25,7 +25,7 @@ from aquakin.plant._constants import EPS_Q
 from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.metrics import carbon_mass, derived_COD
 from aquakin.plant.streams import Stream
-from aquakin.plant.units import ReagentDosingUnit
+from aquakin.plant.units import ControlLoop, PILoopSettings, ReagentDosingUnit
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -256,6 +256,42 @@ class DosingUnit(FlowParameterized):
     def controller_id(self) -> str:
         """The id of the (shared or dedicated) controller for this dose."""
         return self.controller if self.controller is not None else f"{self.name}_dosing"
+
+    def control_loop(self) -> ControlLoop | None:
+        """The dose-flow controller a feedback dose reads
+        (:class:`~aquakin.plant.units.ControlLoopSource`), or ``None`` for a
+        fixed or signal-driven dose.
+
+        The controller is named by :meth:`controller_id` and runs on the
+        sensor's model.
+        """
+        if not self.is_closed_loop:
+            return None
+        assert self.setpoint is not None and self.measured_species is not None, (
+            "a closed-loop dose has both (DosingUnit.__post_init__)"
+        )
+        assert self.sensor is not None, "a closed-loop dose has a sensor"
+        cid = self.controller_id()
+        return ControlLoop(
+            kind="dosing",
+            controller_id=cid,
+            controller_name=cid,
+            requested_sensor=self.sensor,
+            sensor=self.sensor,
+            settings=PILoopSettings(
+                measured_species=self.measured_species,
+                setpoint=self.setpoint,
+                Kp=self.Kp,
+                Ti=self.Ti,
+                Tt=self.Tt,
+                offset=self.flow_offset,
+                out_min=self.flow_min,
+                out_max=self.flow_max,
+            ),
+            signal_name=dose_signal_name(cid),
+            model=None,
+            tap_first_port=False,
+        )
 
     @property
     def required_signals(self) -> tuple[str, ...]:
