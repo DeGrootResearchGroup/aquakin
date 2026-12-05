@@ -482,14 +482,18 @@ def test_the_check_runs_on_every_pull_request_change_and_reports_in_the_merge_qu
     ]
 
 
-def test_progress_runs_on_the_push_to_main_only():
-    """Not on ``pull_request_target``, which GitHub blocks on a public repository
-    unless an Actions policy allows it (the first merge's run never started)."""
+def test_progress_runs_only_on_a_merge_and_never_runs_the_pull_requests_code():
+    """A merge is seen as its commit reaching ``main``, so the job runs on that
+    push and checks out the pushed commit: never a pull request's own code. Not
+    on ``pull_request_target``, which GitHub blocks on a public repository unless
+    an Actions policy allows it (the first merge's run never started)."""
     assert WORKFLOW[True]["push"] == {"branches": ["main"]}
     assert "pull_request_target" not in WORKFLOW[True]
     assert _runs("issue-progress", "push")
     assert not _runs("issue-progress", "pull_request")
     assert not _runs("issue-progress", "merge_group")
+    checkout = WORKFLOW["jobs"]["issue-progress"]["steps"][0]
+    assert checkout == {"uses": "actions/checkout@v4"}
     assert WORKFLOW["jobs"]["issue-progress"]["permissions"] == {
         "contents": "read",
         "issues": "write",
