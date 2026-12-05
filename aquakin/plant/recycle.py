@@ -30,8 +30,10 @@ from typing import TYPE_CHECKING
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax.flatten_util import ravel_pytree
 
+from aquakin.plant.errors import WiringError
 from aquakin.plant.streams import Stream, make_scalars
 from aquakin.plant.units import FlowContext, ScheduledSetpointUnit
 
@@ -869,6 +871,40 @@ class RecycleResolver:
             for unit in self.plant.units.values()
         )
 
+    def _refuse_closed_loops(self, t, params_full, states) -> None:
+        """Refuse a recycle loop with no outlet, before anything solves its flows.
+
+        The recycle flows solve ``(I - A) x = b`` (:meth:`_resolve_flows`). A
+        loop whose every exit returns to it passes all of its inflow back, which
+        gives ``A`` an eigenvalue of 1: ``I - A`` is singular, the flow round the
+        loop has no steady value, and the solve would otherwise run out of
+        integrator steps with nothing pointing at the wiring. A recycle pumped at
+        a set flow does not depend on its inflow, so it adds no such eigenvalue
+        and is not refused. Concrete-only; each solve entry point calls it once.
+
+        Raises
+        ------
+        WiringError
+            If ``A`` has an eigenvalue of magnitude ``>= 1 - CLOSED_LOOP_TOL``,
+            naming the units of the loop.
+        """
+        if not self.plant._recycle_conns:
+            return
+        A = np.asarray(self._compute_flow_map(t, params_full, states))
+        eigvals, eigvecs = np.linalg.eig(A)
+        closed = np.abs(eigvals) >= 1.0 - CLOSED_LOOP_TOL
+        if not closed.any():
+            return
+        weight = np.abs(eigvecs[:, closed]).max(axis=1)
+        edges = [c for c, w in zip(self.plant._recycle_conns, weight) if w > CLOSED_LOOP_TOL]
+        units = _loop_units(self.plant.connections, edges)
+        ordered = [u for u in self.plant._unit_order if u in units]
+        raise WiringError(
+            f"the recycle loop through {', '.join(repr(u) for u in ordered)} has no outlet: "
+            "every stream leaving it returns to it, so the flow round it has no steady "
+            "value. Send part of the loop's flow out of it, e.g. through a splitter."
+        )
+
     def _check_flow_map_constant(self, t, y0, params_full, *, rtol: float = 1e-9):
         """Set ``_flow_map_constant`` -- is the recycle flow map ``A``
         state-fixed? ``A`` is fixed by the recycle flows + topology; for a
@@ -961,3 +997,37 @@ class RecycleResolver:
             # resolved flows are then inaccurate. Concrete-only (see solve()).
             self.plant._warn_if_flow_nonaffine(recycled_at_x, x)
         return flows
+
+
+#: How close to 1 an eigenvalue of the recycle flow map may come before the loop
+#: is refused as having no outlet. A real split passes on at most its inflow, so
+#: a valid plant's eigenvalues stay below 1 by the share of flow that leaves.
+CLOSED_LOOP_TOL = 1e-9
+
+
+def _loop_units(connections, edges) -> set[str]:
+    """The units on the loops closed by ``edges``.
+
+    A unit is on the loop of a back edge ``u -> v`` when it is reachable from
+    ``v`` and can reach ``u`` along the plant's connections.
+    """
+    succ: dict[str, set[str]] = {}
+    pred: dict[str, set[str]] = {}
+    for c in connections:
+        if c.from_unit is not None:
+            succ.setdefault(c.from_unit, set()).add(c.to_unit)
+            pred.setdefault(c.to_unit, set()).add(c.from_unit)
+
+    def reach(start: str, nxt: dict[str, set[str]]) -> set[str]:
+        seen, todo = {start}, [start]
+        while todo:
+            for v in nxt.get(todo.pop(), ()):
+                if v not in seen:
+                    seen.add(v)
+                    todo.append(v)
+        return seen
+
+    units: set[str] = set()
+    for c in edges:
+        units |= reach(c.to_unit, succ) & reach(c.from_unit, pred)
+    return units

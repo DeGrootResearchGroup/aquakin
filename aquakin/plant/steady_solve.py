@@ -1001,6 +1001,8 @@ def steady_state(
     params = self.default_parameters() if params is None else self._coerce_params(params)
     y0 = self.initial_state() if y0 is None else jnp.asarray(y0)
     t = jnp.asarray(float(influent_time))
+    if design is None and not any(is_traced(leaf) for leaf in (params, y0)):
+        self._recycle._refuse_closed_loops(t, params, self._split_state(y0))
 
     # Per-state pseudo-time / residual scaling (see ``_steady_scale_floor``).
     scale_floor = self._steady_scale_floor(y0, scale_floor)
