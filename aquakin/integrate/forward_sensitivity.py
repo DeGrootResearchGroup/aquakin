@@ -420,8 +420,6 @@ def build_jitted_sensitivity_solve(
     make_f_flat,
     free_idx: jnp.ndarray,
     *,
-    t0: float,
-    t1: float,
     has_t_eval: bool,
     rtol: float,
     atol_y: jnp.ndarray,
@@ -439,13 +437,14 @@ def build_jitted_sensitivity_solve(
 
     ``make_f_flat(condition_arrays) -> f_flat`` rebuilds the flat RHS from the
     (traced) condition arrays, so condition overrides do not stale the cache.
-    ``t_eval`` is passed as a runtime argument (not closed over), so different
-    sample times of the same shape reuse the same compiled function.
+    The span ``t0`` / ``t1`` and ``t_eval`` are runtime arguments (not closed
+    over), so a solve to a new end time, or at different sample times of the
+    same shape, reuses the same compiled function.
     """
     if has_t_eval:
 
         @jax.jit
-        def _solve(y0_flat, params, condition_arrays, t_eval):
+        def _solve(y0_flat, params, condition_arrays, t0, t1, t_eval):
             return augmented_forward_sensitivity(
                 make_f_flat(condition_arrays),
                 y0_flat,
@@ -465,7 +464,7 @@ def build_jitted_sensitivity_solve(
         return _solve
 
     @jax.jit
-    def _solve(y0_flat, params, condition_arrays):
+    def _solve(y0_flat, params, condition_arrays, t0, t1):
         return augmented_forward_sensitivity(
             make_f_flat(condition_arrays),
             y0_flat,
@@ -518,9 +517,9 @@ class ForwardSensitivityMixin(SolverAttributes):
           the key -- and call :func:`augmented_forward_sensitivity` directly.
         - **The default path** is cached: a jitted solve from
           :func:`build_jitted_sensitivity_solve` is built once per key (the
-          span, the ``t_eval`` shape, the indices, ``shared_factor`` and
-          ``sens_rtol``) in ``self._sens_jit_cache`` and reused, called with
-          the (runtime) conditions and ``t_eval``.
+          ``t_eval`` shape, the indices, ``shared_factor`` and ``sens_rtol``)
+          in ``self._sens_jit_cache`` and reused, called with the (runtime)
+          conditions, span and ``t_eval``.
 
         Parameters
         ----------
@@ -582,8 +581,6 @@ class ForwardSensitivityMixin(SolverAttributes):
                 result, (ts, y_traj, S_traj), max_steps=self.max_steps, what=_SENS_WHAT
             )
         cache_key = (
-            t0,
-            t1,
             None if t_eval_arr is None else tuple(t_eval_arr.shape),
             tuple(int(i) for i in free_idx),
             bool(request.shared_factor),
@@ -594,8 +591,6 @@ class ForwardSensitivityMixin(SolverAttributes):
             jitted = build_jitted_sensitivity_solve(
                 make_f_flat,
                 free_idx,
-                t0=t0,
-                t1=t1,
                 has_t_eval=t_eval_arr is not None,
                 rtol=self.rtol,
                 atol_y=atol_y,
@@ -605,10 +600,13 @@ class ForwardSensitivityMixin(SolverAttributes):
                 shared_factor=request.shared_factor,
             )
             self._sens_jit_cache[cache_key] = jitted
+        # The span goes in as float arrays, so an integer or a float end time
+        # traces the same program.
+        span_args = (jnp.asarray(t0, dtype=float), jnp.asarray(t1, dtype=float))
         if t_eval_arr is None:
-            *outputs, result = jitted(y0_flat, params, cond)
+            *outputs, result = jitted(y0_flat, params, cond, *span_args)
         else:
-            *outputs, result = jitted(y0_flat, params, cond, t_eval_arr)
+            *outputs, result = jitted(y0_flat, params, cond, *span_args, t_eval_arr)
         return check_solve_result(result, tuple(outputs), max_steps=self.max_steps, what=_SENS_WHAT)
 
 
