@@ -58,7 +58,7 @@ sub-expression (see
 |---|---|
 | Integrate a well-mixed batch (0-D) | `BatchReactor` |
 | Integrate a plug-flow profile (1-D) | `PlugFlowReactor` |
-| Integrate a non-ideal flow reactor in time (1-D) | `DispersedFlowReactor`, `TanksInSeries` → `AxialFlowSolution` |
+| Integrate a non-ideal flow reactor in time (1-D) | `DispersedFlowReactor` (with an `AxialGeometry`), `TanksInSeries` → `AxialFlowSolution` |
 | Fit a dispersion number or a number of tanks to a tracer test | `fit_dispersion`, `fit_tanks_in_series` |
 | Integrate along a Lagrangian particle track | `ParticleTrackReactor`, `Track` |
 | Resolve a biofilm over depth (1-D) | `BiofilmReactor` |

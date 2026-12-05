@@ -30,6 +30,7 @@ from aquakin.integrate.cfd import CFDReactor
 from aquakin.integrate.design import Constraint, OptimizeResult, optimize_design
 from aquakin.integrate.dispersed_flow import (
     AxialFlowSolution,
+    AxialGeometry,
     DispersedFlowReactor,
     TanksInSeries,
 )
@@ -103,6 +104,7 @@ from aquakin.integrate.variance_sensitivity import (
 
 __all__ = [
     "AxialFlowSolution",
+    "AxialGeometry",
     "BatchReactor",
     "BatchSolution",
     "BiofilmReactor",

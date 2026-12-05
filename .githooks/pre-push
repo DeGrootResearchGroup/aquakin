@@ -5,8 +5,7 @@
 # on the PR. Mirrors the CI `lint` job exactly:
 #     ruff check aquakin aquakin_ui tests scripts examples
 #     ruff format --check aquakin aquakin_ui
-# and, when pyright is installed, the CI `typecheck` job (`pyright` and
-# `scripts/check_types.py`). When the
+# and, when pyright is installed, the CI `typecheck` job (`pyright`). When the
 # commits being pushed change constraints.txt or pyproject.toml, it also checks
 # that the pins resolve on every supported Python (scripts/check_constraints.py).
 #
@@ -83,19 +82,13 @@ if ! ruff format --check aquakin aquakin_ui; then
   fail=1
 fi
 
-# The CI `typecheck` job: pyright over aquakin_ui ([tool.pyright] in pyproject.toml),
-# then each aquakin file's pyright errors held to its recorded count
-# (scripts/check_types.py). It needs the `typecheck` and `test` extras; without
-# pyright, say so and go on.
+# The CI `typecheck` job: pyright over aquakin and aquakin_ui ([tool.pyright] in
+# pyproject.toml). It needs the `typecheck` and `test` extras; without pyright,
+# say so and go on.
 if command -v pyright >/dev/null 2>&1; then
   echo "pre-push: pyright" >&2
   if ! pyright; then
-    echo "pre-push: pyright reported errors in aquakin_ui (see above)." >&2
-    fail=1
-  fi
-  echo "pre-push: python scripts/check_types.py" >&2
-  if ! python scripts/check_types.py; then
-    echo "pre-push: an aquakin file has more pyright errors than recorded (see above)." >&2
+    echo "pre-push: pyright reported errors (see above)." >&2
     fail=1
   fi
 else

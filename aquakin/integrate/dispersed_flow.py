@@ -18,7 +18,7 @@ term ``model.dCdt`` in every cell. They differ only in the face fluxes.
 
 The inlet concentration of each species is a number or an expression of time
 (the language of :func:`aquakin.core.time_expr.compile_time_expression`), read
-on the model's own clock.
+on the model's own clock, or on the clock of a solve's ``time_unit=``.
 """
 
 from __future__ import annotations
@@ -52,7 +52,11 @@ from aquakin.integrate._common import (
     validate_t_eval,
 )
 from aquakin.integrate._config import SolverSettings
-from aquakin.integrate._solver import check_solve_result
+from aquakin.integrate._solver import (
+    check_solve_result,
+    to_native_time,
+    warn_if_dtmax_not_rescaled,
+)
 from aquakin.integrate.finite_volume import (
     Grid1D,
     diffusive_flux,
@@ -61,6 +65,11 @@ from aquakin.integrate.finite_volume import (
     limited_upwind_flux,
     robin_face_value,
     upwind_flux,
+)
+from aquakin.integrate.reactor_parameters import (
+    ReactorParameter,
+    ReactorParameters,
+    parameter_model,
 )
 from aquakin.integrate.steady import solve_steady_state
 
@@ -73,7 +82,8 @@ class AxialFlowSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSolu
     ----------
     t : jnp.ndarray
         Times at which the solution was recorded, shape ``(n_t,)``, in the
-        model's time unit; ``[inf]`` for a steady state.
+        model's time unit, or in the ``time_unit`` the solve was given;
+        ``[inf]`` for a steady state.
     C : jnp.ndarray
         **Outlet** concentration, shape ``(n_t, n_species)``: the last cell
         (the last tank), which is what a tracer test measures.
@@ -170,10 +180,19 @@ def parse_inlet(model: CompiledModel, inlet) -> tuple[jnp.ndarray, tuple]:
     return constants, tuple(expressions)
 
 
-def _compile_inlet(model: CompiledModel, expressions) -> Callable:
-    """``inlet(t, constants)``: the constants with each expression evaluated at ``t``."""
+def _compile_inlet(model: CompiledModel, expressions, time_scale: float = 1.0) -> Callable:
+    """``inlet(t, constants)``: the constants with each expression evaluated at ``t``.
+
+    ``t`` is native time; an expression reads ``t * time_scale``, its clock in
+    the unit of the solve's ``time_unit``.
+    """
     compiled = tuple(
-        (index, compile_time_expression(text, what=f"the inlet of '{model.species[index]}'"))
+        (
+            index,
+            compile_time_expression(
+                text, time_scale=time_scale, what=f"the inlet of '{model.species[index]}'"
+            ),
+        )
         for index, text in expressions
     )
 
@@ -201,15 +220,21 @@ class _AxialFlowReactor(GradientCheckMixin):
     A subclass sets ``self._fluxes(cells, inlet, dispersion) -> face fluxes``
     (a function of the fixed geometry only, so a compiled solve keyed on
     :meth:`_geometry_key` can be shared across instances), ``self._dispersion``
-    and ``self._kind``, then calls :meth:`_setup`.
+    and ``self._kind``, then calls :meth:`_setup`. A subclass with a parameter
+    of its own to fit offers a ``parameter_model`` property
+    (:func:`~aquakin.integrate.reactor_parameters.parameter_model`) and
+    ``_dispersion_from``.
     """
 
     _kind: str
     _fluxes: Callable
     _dispersion: ArrayLike
     _geometry_key: Callable[[], tuple]
+    # The dispersion coefficient from the reactor's own parameter entries; only
+    # a reactor whose ``parameter_model`` adds entries defines it.
+    _dispersion_from: Callable[[jnp.ndarray], jnp.ndarray]
 
-    def _setup(self, model, conditions, grid: Grid1D, settings: SolverSettings) -> None:
+    def _setup(self, model, conditions, grid: Grid1D, settings: SolverSettings, inlet=None) -> None:
         conditions.validate_required(model.conditions_required)
         n_locations = max(conditions.n_locations, 1)
         if n_locations not in (1, grid.n_cells):
@@ -218,6 +243,7 @@ class _AxialFlowReactor(GradientCheckMixin):
                 f"got {n_locations}."
             )
         init_solver_settings(self, model, settings)
+        self._default_inlet = None if inlet is None else parse_inlet(model, inlet)
         self.conditions = conditions
         self.grid = grid
         self.atol = resolve_layered_atol(model, settings.atol, grid.n_cells)
@@ -244,17 +270,45 @@ class _AxialFlowReactor(GradientCheckMixin):
         )
 
     def _inputs(self, params, conditions):
+        """``(model params, dispersion, condition fields)`` for one call.
+
+        ``params`` is the model's vector, or the longer vector of
+        :attr:`parameter_model` whose last entries are the reactor's own
+        parameters; those replace the reactor's values for this call.
+        """
         model = self.model
-        params = model.default_parameters() if params is None else jnp.asarray(params)
-        if params.shape != (model.n_params,):
-            raise ValueError(f"params has shape {params.shape}, expected ({model.n_params},)")
+        n_model = model.n_params
+        n_full = parameter_model(self).n_params
+        dispersion = self._dispersion
+        if params is None:
+            params = model.default_parameters()
+        else:
+            params = jnp.asarray(params)
+            lengths = (n_model,) if n_full == n_model else (n_model, n_full)
+            if params.shape not in [(n,) for n in lengths]:
+                expected = " or ".join(f"({n},)" for n in lengths)
+                raise ValueError(f"params has shape {params.shape}, expected {expected}")
+            if params.shape[0] == n_full > n_model:
+                dispersion = self._dispersion_from(params[n_model:])
+                params = params[:n_model]
         active = conditions if conditions is not None else self.conditions
         if active.n_locations != self.conditions.n_locations:
             raise ValueError(
                 f"conditions override must have n_locations={self.conditions.n_locations}, "
                 f"got {active.n_locations}."
             )
-        return params, active.fields
+        return params, dispersion, active.fields
+
+    def _inlet(self, inlet):
+        """The inlet of a call, or the reactor's own when the call gives none."""
+        if inlet is not None:
+            return parse_inlet(self.model, inlet)
+        if self._default_inlet is None:
+            raise ValueError(
+                f"{type(self).__name__} has no inlet: give inlet= to this call, or to "
+                "the reactor when it is built."
+            )
+        return self._default_inlet
 
     def _make_rhs(self, fields, inlet: Callable, stoich=None) -> Callable:
         """``rhs(t, cells, (params, dispersion, inlet_constants))``: transport plus reaction.
@@ -286,9 +340,10 @@ class _AxialFlowReactor(GradientCheckMixin):
         t_span: tuple[float, float],
         t_eval: jnp.ndarray | None = None,
         *,
-        inlet,
+        inlet=None,
         params: jnp.ndarray | None = None,
         conditions: SpatialConditions | None = None,
+        time_unit: str | None = None,
     ) -> AxialFlowSolution:
         """Integrate the reactor over a time span.
 
@@ -299,21 +354,33 @@ class _AxialFlowReactor(GradientCheckMixin):
             ``(n_species,)``, filling every cell, or a profile of shape
             ``(n_cells, n_species)``.
         t_span : tuple of float
-            ``(t_start, t_end)``, in the model's time unit.
+            ``(t_start, t_end)``, in the model's time unit unless ``time_unit``
+            is given.
         t_eval : jnp.ndarray, optional
             Times at which to record the solution; ``None`` records the end
             point only.
-        inlet : array-like or mapping
+        inlet : array-like or mapping, optional
             Inlet concentration: a ``(n_species,)`` vector, or ``{species:
             value}`` where each value is a number or an expression of time
-            ``t`` on the model's clock (``"step(t - 10)"``, ``"5*exp(-t/30)"``);
-            species not named enter at zero.
+            ``t`` (``"step(t - 10)"``, ``"5*exp(-t/30)"``), read in the unit
+            of ``t_span``; species not named enter at zero. Defaults to the
+            reactor's own ``inlet``.
         params : jnp.ndarray, optional
-            Rate constant vector, shape ``(n_params,)``. Defaults to
+            Rate constant vector, shape ``(n_params,)``, or the longer vector
+            ``parameter_model`` names, whose last entries (the
+            ``dispersion_number`` of a :class:`DispersedFlowReactor`) replace
+            the reactor's for this call. Defaults to
             ``model.default_parameters()``.
         conditions : SpatialConditions, optional
             Override the reactor's conditions for this call, with the same
             number of locations.
+        time_unit : str, optional
+            The unit ``t_span``, ``t_eval`` and the inlet expressions' ``t``
+            are in (``"s"``, ``"min"``, ``"h"``, ``"d"``), when it is not the
+            model's own (``model.time_unit``). The rate constants are
+            unchanged, and the returned ``t`` is in this unit. ``dtmax`` stays
+            in the model's unit, and a ``UserWarning`` says so when both are
+            set.
 
         Returns
         -------
@@ -323,14 +390,17 @@ class _AxialFlowReactor(GradientCheckMixin):
         ------
         ValueError
             On a wrongly shaped ``C0``, ``inlet`` or ``params``, an unknown
-            inlet species, or an invalid time span.
+            inlet species, no inlet here or on the reactor, an invalid time
+            span, or a ``time_unit`` for a model that declares none.
         aquakin.core.time_expr.TimeExpressionError
             If an inlet expression cannot be read.
         """
         y0 = self._initial_profile(C0)
-        params, fields = self._inputs(params, conditions)
-        constants, expressions = parse_inlet(self.model, inlet)
-        inlet_fn = _compile_inlet(self.model, expressions)
+        params, dispersion, fields = self._inputs(params, conditions)
+        constants, expressions = self._inlet(inlet)
+        t_span, t_eval, factor = to_native_time(self.model.time_unit, time_unit, t_span, t_eval)
+        warn_if_dtmax_not_rescaled(self.dtmax, self.model.time_unit, time_unit, factor)
+        inlet_fn = _compile_inlet(self.model, expressions, time_scale=1.0 / factor)
         t0, t1 = require_increasing_t_span(t_span)
         t_eval_arr = None if t_eval is None else jnp.asarray(t_eval)
         if t_eval_arr is not None:
@@ -347,6 +417,7 @@ class _AxialFlowReactor(GradientCheckMixin):
                 self._geometry_key(),
                 self.conditions.n_locations,
                 expressions,
+                factor,
                 (t0, t1, None if t_eval_arr is None else t_eval_arr.shape),
             )
         )
@@ -358,11 +429,18 @@ class _AxialFlowReactor(GradientCheckMixin):
         )
         what = f"{type(self).__name__} solve"
         with friendly_solve_errors(what=what):
-            ts, ys, result = jitted(y0, params, self._dispersion, constants, fields, t_eval_arr)
+            ts, ys, result = jitted(y0, params, dispersion, constants, fields, t_eval_arr)
             ts, ys = check_solve_result(result, (ts, ys), max_steps=self.max_steps, what=what)
-        return AxialFlowSolution(
-            t=ts, C=ys[:, -1, :], profile=ys, x=jnp.asarray(self.grid.centres), model=self.model
+        sol = AxialFlowSolution(
+            t=ts / factor,
+            C=ys[:, -1, :],
+            profile=ys,
+            x=jnp.asarray(self.grid.centres),
+            model=self.model,
         )
+        if time_unit is not None:
+            sol._requested_time_unit = time_unit
+        return sol
 
     def _build_jitted_solve(self, inlet_fn, t0, t1, has_t_eval):
         """Build the compiled solve; geometry, inlet expressions and span are baked in."""
@@ -397,7 +475,7 @@ class _AxialFlowReactor(GradientCheckMixin):
 
     def steady_state(
         self,
-        inlet,
+        inlet=None,
         *,
         params: jnp.ndarray | None = None,
         conditions: SpatialConditions | None = None,
@@ -414,10 +492,12 @@ class _AxialFlowReactor(GradientCheckMixin):
 
         Parameters
         ----------
-        inlet : array-like or mapping
-            As for :meth:`solve`, but every value must be a constant.
+        inlet : array-like or mapping, optional
+            As for :meth:`solve`, but every value must be a constant. Defaults
+            to the reactor's own ``inlet``.
         params : jnp.ndarray, optional
-            Rate constant vector. Defaults to ``model.default_parameters()``.
+            Rate constant vector, or the longer vector of :meth:`solve`.
+            Defaults to ``model.default_parameters()``.
         conditions : SpatialConditions, optional
             Override the reactor's conditions for this call.
         guess : array-like, optional
@@ -442,8 +522,8 @@ class _AxialFlowReactor(GradientCheckMixin):
         RuntimeError
             If the iteration does not converge within ``max_iter``.
         """
-        params, fields = self._inputs(params, conditions)
-        constants, expressions = parse_inlet(self.model, inlet)
+        params, dispersion, fields = self._inputs(params, conditions)
+        constants, expressions = self._inlet(inlet)
         if expressions:
             names = [self.model.species[index] for index, _ in expressions]
             raise ValueError(
@@ -463,7 +543,7 @@ class _AxialFlowReactor(GradientCheckMixin):
         steady = cached_jitted_solver(
             cache_key, lambda: self._build_steady_solve(tol, max_iter), self.model
         )
-        state, residual, converged = steady(y0, params, self._dispersion, constants, fields)
+        state, residual, converged = steady(y0, params, dispersion, constants, fields)
         try:
             converged = bool(converged)
         except jax.errors.ConcretizationTypeError:
@@ -534,6 +614,35 @@ def _dispersed_flow_fluxes(grid: Grid1D, velocity: float, epsilon) -> Callable:
     return fluxes
 
 
+@dataclass(frozen=True)
+class AxialGeometry:
+    """The length of a :class:`DispersedFlowReactor` and its cells.
+
+    Parameters
+    ----------
+    length : float
+        Reactor length, positive.
+    n_cells : int, optional
+        Number of equal cells along it (default 50); use more to resolve
+        sharp fronts at a high Péclet number.
+
+    Raises
+    ------
+    ValueError
+        If ``length`` is not positive or ``n_cells`` is not a positive integer.
+    """
+
+    length: float
+    n_cells: int = 50
+
+    def __post_init__(self):
+        self.grid()  # checks both values
+
+    def grid(self) -> Grid1D:
+        """The ``n_cells`` equal cells over ``[0, length]``."""
+        return Grid1D.uniform(self.length, self.n_cells)
+
+
 class DispersedFlowReactor(_AxialFlowReactor):
     """One-dimensional advection--dispersion--reaction reactor.
 
@@ -564,19 +673,22 @@ class DispersedFlowReactor(_AxialFlowReactor):
         Compiled reaction model. Every species disperses with the same ``D``.
     conditions : SpatialConditions
         One location (uniform), or one per cell.
-    length : float
-        Reactor length.
+    geometry : AxialGeometry
+        The reactor's length and the number of equal cells it is divided into.
     velocity : float
         Mean (interstitial) velocity, in length per the model's time unit.
-    n_cells : int, optional
-        Number of cells (default 50).
     dispersion : float, optional
         Axial dispersion coefficient ``D``, in length² per the model's time
         unit.
     dispersion_number : float, optional
         ``D / (u L)``, the reciprocal of the Péclet number. Give exactly one of
         ``dispersion`` and ``dispersion_number``. Either may be a traced value,
-        so a gradient can be taken with respect to it.
+        so a gradient can be taken with respect to it. The dispersion number
+        is also the last entry of :attr:`parameter_model`, under the name
+        ``"dispersion_number"``, so :func:`aquakin.calibrate` can fit it.
+    inlet : array-like or mapping, optional
+        The inlet :meth:`solve` and :meth:`steady_state` use when a call gives
+        none, in the form :meth:`solve` takes.
     settings : SolverSettings, optional
         Tolerances and solver configuration.
 
@@ -584,8 +696,9 @@ class DispersedFlowReactor(_AxialFlowReactor):
     ------
     ValueError
         If both or neither of ``dispersion`` and ``dispersion_number`` are
-        given, either is negative, the geometry is not positive, or the
-        conditions have neither one location nor one per cell.
+        given, either is negative, the geometry is not positive, the
+        conditions have neither one location nor one per cell, or ``inlet``
+        names an unknown species.
     """
 
     _kind = "dispersed_flow"
@@ -594,12 +707,12 @@ class DispersedFlowReactor(_AxialFlowReactor):
         self,
         model: CompiledModel,
         conditions: SpatialConditions,
-        length: float,
+        geometry: AxialGeometry,
         velocity: float,
-        n_cells: int = 50,
         *,
         dispersion=None,
         dispersion_number=None,
+        inlet=None,
         settings: SolverSettings = SolverSettings(),
     ) -> None:
         if (dispersion is None) == (dispersion_number is None):
@@ -609,8 +722,9 @@ class DispersedFlowReactor(_AxialFlowReactor):
             )
         if not velocity > 0:
             raise ValueError(f"velocity must be positive, got {velocity}.")
-        grid = Grid1D.uniform(length, n_cells)
-        self.length = float(length)
+        grid = geometry.grid()
+        self.geometry = geometry
+        self.length = float(geometry.length)
         self.velocity = float(velocity)
         # Exactly one is given (checked above).
         if dispersion_number is not None:
@@ -620,9 +734,26 @@ class DispersedFlowReactor(_AxialFlowReactor):
             assert dispersion is not None, "exactly one of the two is given"
             _require_nonnegative(dispersion, "dispersion")
         self._dispersion = dispersion
-        self._setup(model, conditions, grid, settings)
+        self._setup(model, conditions, grid, settings, inlet)
         epsilon = jnp.asarray(self.atol) / grid.widths[:, None]
         self._fluxes = _dispersed_flow_fluxes(grid, self.velocity, epsilon)
+        own = ReactorParameter("dispersion_number", self.dispersion_number)
+        self._parameter_model = ReactorParameters(model, (own,))
+
+    @property
+    def parameter_model(self) -> ReactorParameters:
+        """The model's parameters, then ``"dispersion_number"``.
+
+        The vector it names is what :meth:`solve` and :meth:`steady_state`
+        take as ``params`` to set the dispersion number too, and what
+        :func:`aquakin.calibrate`, :func:`aquakin.sensitivity`,
+        :func:`aquakin.fisher_information` and
+        :func:`aquakin.profile_likelihood` read for this reactor.
+        """
+        return self._parameter_model
+
+    def _dispersion_from(self, own) -> jnp.ndarray:
+        return own[0] * self.velocity * self.length
 
     @property
     def dispersion(self):
@@ -669,14 +800,17 @@ class TanksInSeries(_AxialFlowReactor):
     residence_time : float
         Hydraulic residence time of the whole train, ``V / Q``, in the
         model's time unit.
+    inlet : array-like or mapping, optional
+        The inlet :meth:`solve` and :meth:`steady_state` use when a call gives
+        none, in the form :meth:`solve` takes.
     settings : SolverSettings, optional
         Tolerances and solver configuration.
 
     Raises
     ------
     ValueError
-        If ``n_tanks`` is not a positive integer or ``residence_time`` is not
-        positive.
+        If ``n_tanks`` is not a positive integer, ``residence_time`` is not
+        positive, or ``inlet`` names an unknown species.
     """
 
     _kind = "tanks_in_series"
@@ -689,6 +823,7 @@ class TanksInSeries(_AxialFlowReactor):
         n_tanks: int,
         residence_time: float,
         *,
+        inlet=None,
         settings: SolverSettings = SolverSettings(),
     ) -> None:
         if isinstance(n_tanks, bool) or int(n_tanks) != n_tanks or n_tanks < 1:
@@ -699,7 +834,7 @@ class TanksInSeries(_AxialFlowReactor):
         # Unit length, so a cell's width is its tank's share of the volume.
         grid = Grid1D.uniform(1.0, int(n_tanks))
         self._fluxes = _tanks_fluxes(grid.n_cells, 1.0 / self.residence_time)
-        self._setup(model, conditions, grid, settings)
+        self._setup(model, conditions, grid, settings, inlet)
 
     @property
     def n_tanks(self) -> int:

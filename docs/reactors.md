@@ -183,14 +183,16 @@ reactions:
       HOCl: -1
 ```
 
-A 30 m contactor with a mean velocity of 0.5 m/min holds the water for 60
-minutes. With a dispersion number of 0.05 its steady outlet chlorine is:
+An `AxialGeometry` gives the reactor's length and the number of equal cells
+along it. A 30 m contactor with a mean velocity of 0.5 m/min holds the water
+for 60 minutes. With a dispersion number of 0.05 its steady outlet chlorine is:
 
 ```python
 contactor = aquakin.load_model_from_file("contactor.yaml")
 basin = aquakin.DispersedFlowReactor(
     contactor, aquakin.SpatialConditions.uniform(),
-    length=30.0, velocity=0.5, n_cells=40, dispersion_number=0.05,
+    aquakin.AxialGeometry(length=30.0, n_cells=40), velocity=0.5,
+    dispersion_number=0.05,
 )
 steady = basin.steady_state({"HOCl": 2.0})
 steady.C_named("HOCl")[0]      # 0.64 mg/L at the outlet
@@ -220,11 +222,28 @@ dose.profile.shape             # (241, 40, 2): every cell at every time
 `sol.C` and the by-name readers give the **outlet**, which is what a tracer
 test measures; `sol.profile` holds every cell, and `sol.x` the cell centres.
 
+`solve` takes `time_unit=` as the batch reactor does: the span, the output
+times and the inlet's `t` are then in that unit, and so is the returned `t`.
+The contactor model is in minutes, so the same dose in hours is:
+
+```python
+in_hours = basin.solve(
+    jnp.zeros(2), (0.0, 4.0), t / 60.0,
+    inlet={"Tracer": "step(t) - step(t - 5/60)"}, time_unit="h",
+)
+in_hours.t[-1]                 # 4.0 hours
+```
+
+% invisible-code-block: python
+%     assert float(in_hours.t[-1]) == 4.0
+%     assert float(jnp.max(jnp.abs(in_hours.C - dose.C))) < 1e-6
+
 The scheme is cell-centred finite volume, second order in space: advection is
 upwinded from a limited reconstruction (van Albada), so a sharp front does not
 oscillate, and the dispersion is a central difference. The inlet is the
 Danckwerts condition and the outlet has zero gradient. Use more cells
-(`n_cells`, 50 by default) to resolve sharp fronts at a high Péclet number.
+(`AxialGeometry`'s `n_cells`, 50 by default) to resolve sharp fronts at a high
+Péclet number.
 
 `TanksInSeries` takes the number of tanks and the residence time of the train,
 and the same `solve` and `steady_state`:
@@ -263,6 +282,37 @@ aquakin.fit_tanks_in_series(t, pulse.C_named("Tracer"))  # 11
 % invisible-code-block: python
 %     assert round(aquakin.fit_dispersion(t, pulse.C_named("Tracer")), 2) == 0.05
 %     assert aquakin.fit_tanks_in_series(t, pulse.C_named("Tracer")) == 11
+
+### Fitting the dispersion number with the kinetics
+
+A `DispersedFlowReactor` adds `"dispersion_number"` to its model's parameters:
+`basin.parameter_model.parameters` lists the model's names and then that one,
+and `solve` and `steady_state` take that longer vector as `params=`. So
+[`calibrate`](calibration.md), `sensitivity`, `fisher_information` and
+`profile_likelihood` fit or differentiate it by name, alongside the rate
+constants, from the outlet record. They call `solve` without an inlet, so give
+the reactor its own `inlet=` when you build it (a call's `inlet=` still takes
+precedence). Here the decay constant and the dispersion number are fitted
+together from the chlorine leaving a basin fed at 2 mg/L:
+
+```python
+fed = aquakin.DispersedFlowReactor(
+    contactor, aquakin.SpatialConditions.uniform(),
+    aquakin.AxialGeometry(length=30.0, n_cells=20), velocity=0.5,
+    dispersion_number=0.05,
+    inlet={"HOCl": "2*step(t)"},
+)
+t_obs = jnp.linspace(10.0, 180.0, 18)
+record = fed.solve(jnp.zeros(2), (0.0, 180.0), t_obs).C_named("HOCl")
+fit = aquakin.calibrate(
+    fed, jnp.zeros(2), record[:, None], t_obs, ["decay.k", "dispersion_number"],
+    observed_species=["HOCl"], initial_params=jnp.array([0.01, 0.2]),
+)
+fit.params                      # [0.02, 0.05]: k, then the dispersion number
+```
+
+% invisible-code-block: python
+%     assert [round(float(v), 3) for v in fit.params] == [0.02, 0.05]
 
 ## Biofilm reactor (1-D over depth)
 

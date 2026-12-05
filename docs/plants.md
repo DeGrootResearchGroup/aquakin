@@ -586,7 +586,8 @@ print(mb.closed(rtol=1e-2), round(mb["N"].relative_imbalance, 4))
 %     assert mb.closed(rtol=1e-2) and round(mb["N"].relative_imbalance, 4) == 0.0007
 
 The gas terms are integrated over the saved points, so save them finely enough
-to resolve the dynamics (the 15-minute output above is ample).
+to resolve the dynamics (the 15-minute output above is ample). `accumulation_by_unit`,
+`inflow_by_source` and `outflow_by_outlet` locate an imbalance by unit and stream.
 
 One closure is approximate however finely you save: a `TakacsClarifier` with
 `composition_mode="lumped_tss"` (the default of both BSM plants) tracks only

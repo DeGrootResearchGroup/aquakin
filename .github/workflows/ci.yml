@@ -121,9 +121,8 @@ jobs:
         run: ruff format --check aquakin aquakin_ui
 
   # ---- Type gate: pyright on the editor and the package (fast, always-on) -----
-  # Basic-mode pyright over `aquakin_ui/` (configuration in `[tool.pyright]` in
-  # `pyproject.toml`), which must be clean, and over `aquakin/`, whose errors per
-  # file may only decrease (scripts/check_types.py). Installs the `test` extra
+  # Basic-mode pyright over `aquakin/` and `aquakin_ui/` (configuration in
+  # `[tool.pyright]` in `pyproject.toml`), which must be clean. Installs the `test` extra
   # (which includes `ui`), as a development checkout does, because what pyright
   # can resolve changes its count, and the `typecheck` extra for the pinned
   # pyright. Static: imports nothing at run time.
@@ -149,9 +148,6 @@ jobs:
 
       - name: Run pyright
         run: pyright
-
-      - name: Hold the package's pyright errors per file
-        run: python scripts/check_types.py
 
   # ---- Test integrity: a PR may not weaken a test (pull requests only) --------
   # Compares every test file the PR changed with the merge base and fails on a

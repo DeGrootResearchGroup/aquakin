@@ -35,6 +35,7 @@ from scipy.optimize import minimize
 from aquakin.integrate._common import Reactor, cached_jitted_solver, native_time_factor
 from aquakin.integrate._linalg import _NULL_RTOL
 from aquakin.integrate.fisher import Experiment, FisherInformation, _FisherSetup
+from aquakin.integrate.reactor_parameters import parameter_model
 
 CRITERIA = ("D", "A", "E", "modified_E")
 _LARGER_IS_BETTER = {"D": True, "A": False, "E": True, "modified_E": False}
@@ -787,7 +788,7 @@ def optimize_experiment(
     base = list(base or [])
     if not exps:
         raise ValueError("experiments must contain at least one Experiment.")
-    model = reactor.model
+    model = parameter_model(reactor)
     n_base, n_exp = len(base), len(exps)
     window = _design_window(exps, model, optimize_times, time_bounds, min_spacing, initial_bounds)
     setup = _FisherSetup(

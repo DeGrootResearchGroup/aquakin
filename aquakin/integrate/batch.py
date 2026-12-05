@@ -40,7 +40,11 @@ from aquakin.integrate.events import (
     run_segmented,
     segment_signature,
 )
-from aquakin.integrate.forward_sensitivity import prepare_sensitivity, run_forward_sensitivity
+from aquakin.integrate.forward_sensitivity import (
+    ForwardSensitivityMixin,
+    prepare_sensitivity,
+    sensitivity_request,
+)
 
 
 @dataclass
@@ -77,7 +81,7 @@ class BatchSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSolution
     events_log: list | None = None
 
 
-class BatchReactor(GradientCheckMixin):
+class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
     """
     Stateless 0-D (batch) reactor.
 
@@ -252,7 +256,7 @@ class BatchReactor(GradientCheckMixin):
             sig = None
         else:
             t_eval_arr = jnp.asarray(t_eval)
-            self._validate_t_eval(t_eval_arr, t0, t1)
+            validate_t_eval(t_eval_arr, t0, t1)
             sig = tuple(t_eval_arr.shape)
 
         # Shared across reactor instances: the same model + settings + call
@@ -305,7 +309,7 @@ class BatchReactor(GradientCheckMixin):
 
         t_eval_arr = None if t_eval is None else jnp.asarray(t_eval)
         if t_eval_arr is not None:
-            self._validate_t_eval(t_eval_arr, t0, t1)
+            validate_t_eval(t_eval_arr, t0, t1)
         has_t_eval = t_eval_arr is not None
         settings = reactor_settings_key(self)
         cache_key = (
@@ -404,52 +408,26 @@ class BatchReactor(GradientCheckMixin):
             Sensitivity ``dC/dtheta`` at the saved times, shape
             ``(n_t, n_species, n_sens_params)``.
         """
-        C0, params, free_idx, shared_factor = prepare_sensitivity(
-            self.model, C0, params, sens_params, shared_factor
+        C0, params = prepare_sensitivity(self.model, C0, params)
+        request = sensitivity_request(
+            self.model,
+            sens_params,
+            shared_factor=shared_factor,
+            sens_rtol=sens_rtol,
+            sens_atol=sens_atol,
+            param_scale=param_scale,
         )
-        t0, t1 = require_increasing_t_span(t_span)
+        span = require_increasing_t_span(t_span)
         active = conditions if conditions is not None else self.conditions
-        cond = active.fields
         model = self.model
-        atol_y = jnp.broadcast_to(jnp.asarray(self.atol, dtype=float), (model.n_species,))
-        t_eval_arr = None if t_eval is None else jnp.asarray(t_eval)
-        if t_eval_arr is not None:
-            self._validate_t_eval(t_eval_arr, t0, t1)
 
         def make_f_flat(condition_arrays):
             return lambda t, y, p: model.dCdt(y, p, condition_arrays, 0)
 
-        cache_key = (
-            t0,
-            t1,
-            None if t_eval_arr is None else tuple(t_eval_arr.shape),
-            tuple(int(i) for i in free_idx),
-            bool(shared_factor),
-            None if sens_rtol is None else float(sens_rtol),
-        )
-        ts, y_traj, S_traj = run_forward_sensitivity(
-            make_f_flat,
-            C0,
-            params,
-            free_idx,
-            cond,
-            t0=t0,
-            t1=t1,
-            t_eval=t_eval_arr,
-            rtol=self.rtol,
-            atol_y=atol_y,
-            sens_rtol=sens_rtol,
-            sens_atol=sens_atol,
-            param_scale=param_scale,
-            dtmax=self.dtmax,
-            max_steps=self.max_steps,
-            shared_factor=shared_factor,
-            cache=self._sens_jit_cache,
-            cache_key=cache_key,
+        ts, y_traj, S_traj = self._forward_sensitivity_solve(
+            make_f_flat, C0, params, active.fields, request, span=span, t_eval=t_eval
         )
         return BatchSolution(t=ts, C=y_traj, model=model), S_traj
-
-    _validate_t_eval = staticmethod(validate_t_eval)
 
     def _build_jitted_solve(self, has_t_eval: bool):
         """Build the jit-compiled solve, ``(C0, params, condition_arrays, t0, t1[,

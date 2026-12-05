@@ -83,6 +83,47 @@ def test_a_solve_over_a_new_time_span_compiles_nothing(simple_model, xla_compile
     assert xla_compiles == []
 
 
+def test_a_sensitivity_solve_over_a_new_time_span_compiles_nothing(simple_model, xla_compiles):
+    """The forward-sensitivity solve takes its span at run time too: once a
+    reactor has solved with and without a ``t_eval`` of a shape, sensitivities
+    over other spans compile nothing, and each is the closed form
+    ``dA/dk = -(t - t0) exp(-k (t - t0))``."""
+    reactor = aquakin.BatchReactor(
+        simple_model,
+        aquakin.SpatialConditions.uniform(1, T=293.15),
+        settings=aquakin.SolverSettings(rtol=1e-10, atol=1e-12),
+    )
+    C0, p = jnp.asarray([1.0, 0.0]), simple_model.default_parameters()
+    k = float(p[0])
+
+    def final_and_trajectory(t0, t1):
+        def sens(t_eval):
+            return reactor.solve_sensitivity(
+                C0, (t0, t1), t_eval, params=p, sens_params=["A_to_B.k"]
+            )[1]
+
+        end = sens(None)
+        mid = sens(jnp.asarray([0.5 * (t0 + t1), t1]))
+        return float(np.asarray(end)[-1, 0, 0]), np.asarray(mid)[:, 0, 0]
+
+    def closed_form(dt):
+        return -dt * np.exp(-k * dt)
+
+    final_and_trajectory(0.0, 1.0)
+    xla_compiles.clear()
+    for t0, t1 in ((0.0, 2.0), (0.5, 3.7)):
+        end, mid = final_and_trajectory(t0, t1)
+        # The step end points carry the solve's rtol = 1e-10 accuracy: two
+        # decades above it. A save time inside a step is read from the dense
+        # interpolant, which is less accurate (measured: 2.7e-8), so a decade
+        # above that.
+        assert end == pytest.approx(closed_form(t1 - t0), rel=1e-8)
+        np.testing.assert_allclose(
+            mid, closed_form(np.asarray([0.5, 1.0]) * (t1 - t0)), rtol=3e-7
+        )
+    assert xla_compiles == []
+
+
 def test_different_settings_do_not_collide(simple_model):
     """A different tolerance is a different compile (no false cache hit): the
     loose and tight solves differ, and the tight one has the tight solve's

@@ -20,6 +20,7 @@ from scipy.optimize import minimize
 from aquakin.integrate._common import Reactor, native_time_factor
 from aquakin.integrate.calibration.loss import _data_mean_square, _objective_scale
 from aquakin.integrate.calibration.problem import _check_dataset
+from aquakin.integrate.reactor_parameters import parameter_model
 
 
 @dataclass
@@ -141,7 +142,7 @@ def fit(
     if not free_params:
         raise ValueError("free_params must be non-empty.")
 
-    model = reactor.model
+    model = parameter_model(reactor)
     p0_full = (
         jnp.asarray(initial_params) if initial_params is not None else model.default_parameters()
     )
