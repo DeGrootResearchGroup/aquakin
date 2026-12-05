@@ -1222,6 +1222,7 @@ def solve_sensitivity(
     # the same one-time concrete check plant.solve does; the compiled solve then
     # builds the maps once per solve and reuses them per RHS, so the
     # sensitivity right-hand side does not re-resolve the recycle every call.
+    plant._recycle._refuse_closed_loops(t0a, params_full, plant._split_state(y0))
     if plant._recycle._recycle_map_constant is None:
         plant._recycle._check_recycle_map_constant(t0a, y0, params_full)
     if plant._recycle._flow_map_constant is None:

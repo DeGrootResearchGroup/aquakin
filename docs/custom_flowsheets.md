@@ -127,7 +127,9 @@ input port per inflow. Other units name their ports in their
 one port in that role, so `plant.connect("anoxic", "aerobic")` means
 `"anoxic.out"` to `"aerobic.in"`. An influent is not a unit: it is wired by
 `plant.add_influent(name, series, to="unit.port")`. Recycles need no marking
-and no initial guess; the plant finds them from the connections.
+and no initial guess; the plant finds them from the connections. A recycle loop
+must let some of its flow leave: one whose every exit returns to it is refused
+with a `WiringError` naming its units when the plant is solved.
 
 ### Flows
 

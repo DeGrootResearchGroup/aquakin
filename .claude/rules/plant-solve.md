@@ -142,6 +142,12 @@ docstrings of `aquakin/plant/colored.py`, `aquakin/plant/solve_cache.py` and
   silently wrong steady state (`.claude/notes/plant-solve-log.md`).
   `recycle_tol` is read inside `_resolve_recycle_concentrations`, so it reaches
   every solve path without threading.
+- **A recycle loop with no outlet is refused before any flow is solved**
+  (`_refuse_closed_loops`, a `WiringError` naming the loop's units): every exit
+  returning to the loop gives the flow map `A` an eigenvalue of 1, so
+  `(I − A)x = b` has no solution and the solve would only run out of steps. Each
+  solve entry point (dynamic, `steady_state`, forward sensitivity) calls it first
+  on concrete inputs; a new entry point must too.
 - **The one-time concrete guards run before the `events=` branch** of the
   dynamic solve (`_run_one_time_guards`): the flow-affinity check,
   `_check_recycle_convergence` (warns, never blocks; skipped under tracing and
