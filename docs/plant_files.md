@@ -251,9 +251,13 @@ An `evaluate` study judges a simulation's plant the way `Plant.evaluate` does:
 the effluent's flow-weighted averages and loads, the energy, the sludge, the
 benchmark indices when asked for, the operating cost and carbon footprint with
 their prices, and each limit, with the statistic a permit states. It names a
-`simulate` study of the same project, whose results must be fresh; a simulation
-in time must save every unit's state (`states: all`, the default), from which
-the plant is rebuilt. Changing a limit or a price reruns only the evaluation.
+`simulate` study of the same project, whose results must be fresh. From a
+simulation in time that saved every unit's state (`states: all`, the default)
+the plant is rebuilt and evaluated whole; from one that did not, only the
+streams it saved are: the effluent, the limits and the EQI, with a note that the
+energy, the sludge and the cost need the states. A limit is then on a stream the
+simulation saved (its outlets, or one in its `streams:`). Changing a limit or a
+price reruns only the evaluation.
 
 ```yaml
 study:
@@ -264,7 +268,12 @@ study:
     - {stream: effluent, channel: TN, max: 10, basis: mean, period: 7}
     - {stream: effluent, channel: SNH, max: 4, basis: time_above, allowed: 0.05}
   costs: {energy_price: 0.12, sludge_disposal_price: 0.35, currency: CAD}
+  aeration_system: {depth: 4.5}   # blowers' energy in place of the benchmark's
 ```
+
+Its other settings are those of `EvaluationSettings`: `channels`, `indices`,
+`grid_factor`, `do_saturation` and the digester's `digester_feed_T_C` and
+`digester_T_C`; the editor's form gives each its help.
 
 It writes every figure with its unit (`evaluation.yaml`, with what was left out
 and why) and one row per limit (`compliance.csv`: the value, whether it was met

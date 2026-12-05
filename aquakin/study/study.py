@@ -110,7 +110,14 @@ from aquakin.study.common import STATES_DIR as STATES_DIR
 from aquakin.study.common import STATISTICS_FILE as STATISTICS_FILE
 from aquakin.study.common import STREAMS_FILE as STREAMS_FILE
 from aquakin.study.common import STUDIES_DIR as STUDIES_DIR
-from aquakin.study.evaluation import _Costs, _Limit, limits_of, run_evaluation
+from aquakin.study.evaluation import (
+    _AerationSystem,
+    _Costs,
+    _Limit,
+    aeration_system_of,
+    limits_of,
+    run_evaluation,
+)
 from aquakin.study.project import project_csv_style
 from aquakin.study.reactor import REQUIRED as REACTOR_REQUIRED
 from aquakin.study.reactor import (
@@ -345,7 +352,9 @@ class _Study(BaseModel):
     # evaluate: the simulate study of the same project whose results are
     # evaluated (by name), the part of them evaluated, the effluent channels
     # averaged (the defaults when empty), the benchmark indices, the limits,
-    # and the prices and grid carbon intensity of the cost and the footprint.
+    # and the prices and grid carbon intensity of the cost and the footprint;
+    # the blowers' design, the oxygen saturation and the digester's
+    # temperatures (EvaluationSettings' defaults when unset).
     simulation: str | None = None
     window: tuple[float, float] | None = None
     channels: list[str] = []
@@ -353,8 +362,14 @@ class _Study(BaseModel):
     limits: list[_Limit] = []
     costs: _Costs | None = None
     grid_factor: float | None = None
+    aeration_system: _AerationSystem | None = None
+    do_saturation: float | None = None
+    digester_feed_T_C: float | None = None
+    digester_T_C: float | None = None
 
-    _grid_factor = field_validator("grid_factor", mode="before")(_to_float)
+    _evaluation_numbers = field_validator(
+        "grid_factor", "do_saturation", "digester_feed_T_C", "digester_T_C", mode="before"
+    )(_to_float)
 
     @field_validator("window", mode="before")
     @classmethod
@@ -458,13 +473,18 @@ def _check_source(study: _Study, where: str) -> None:
 
 
 def _check_evaluate(study: _Study, where: str) -> None:
-    """An evaluate study's window and limits are refused when read, not only when run."""
+    """An evaluate study's window, limits and aeration system are refused when
+    read, not only when run."""
     if study.window is not None and not study.window[0] < study.window[1]:
         raise StudyError(f"{where}: window must run from an earlier time to a later one")
     try:
         limits_of(study)
     except ValueError as exc:
         raise StudyError(f"{where}: limits: {exc}") from None
+    try:
+        aeration_system_of(study)
+    except ValueError as exc:
+        raise StudyError(f"{where}: aeration_system: {exc}") from None
 
 
 def _check_posterior(study: _Study, where: str) -> None:

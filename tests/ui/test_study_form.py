@@ -80,6 +80,10 @@ STUDIES = [
         "indices": True,
         "costs": {"currency": "CAD", "energy_price": 0.1, "sludge_disposal_price": 80.0},
         "grid_factor": 0.4,
+        "aeration_system": {"depth": 4.5, "blower_efficiency": 0.7},
+        "do_saturation": 9.0,
+        "digester_feed_T_C": 12.0,
+        "digester_T_C": 37.0,
     },
 ]  # fmt: skip
 
@@ -251,6 +255,21 @@ def test_every_units_state_is_the_default_and_an_empty_choice_is_refused():
     chosen = {**draft, "states": {"mode": "chosen", "units": [" "]}}
     with pytest.raises(ValueError, match="Unit states saved: choose the units, or save all of them or none"):
         study_from(FORM, "simulate", chosen)
+
+
+def test_an_edited_aeration_system_reads_back_as_numbers_and_a_word_is_refused():
+    """A design's rows read back as a mapping of numbers, an empty row skipped;
+    a value that is not a number is refused by its setting's name."""
+    draft = draft_for(FORM, "evaluate", {"simulation": "run"})
+    draft["aeration_system"] = [
+        {"name": "depth", "value": " 4 "},
+        {"name": "sote", "value": "0.3"},
+        {"name": "", "value": ""},
+    ]
+    assert study_from(FORM, "evaluate", draft)["aeration_system"] == {"depth": 4.0, "sote": 0.3}
+    draft["aeration_system"] = [{"name": "depth", "value": "deep"}]
+    with pytest.raises(ValueError, match="Aeration system depth: 'deep' is not a number"):
+        study_from(FORM, "evaluate", draft)
 
 
 def test_edited_limits_and_prices_read_back_and_an_incomplete_limit_is_named():

@@ -12,12 +12,12 @@ As built in step 3 (`aquakin/study/evaluation.py`), against the proposal below:
   channels, as `EvaluationSettings.channels` does.
 - A `period` is a number in the simulation's time unit, as `Limit.period` is,
   not text such as `30 d`.
-- A simulation that did not save every unit's state is refused, saying to run
-  it with `states: all`; the "compliance and effluent figures only" path for
-  such a simulation is not built.
-- The aeration-system design, `do_saturation` and the digester temperatures of
-  `EvaluationSettings` are not study settings yet. This and the effluent-only
-  path above are #1133.
+- A simulation that did not save every unit's state is evaluated from the
+  streams it saved (`evaluate_streams`): the effluent, the limits and the EQI,
+  with a note; a limit on a stream it did not save is refused, saying to save
+  it (#1133).
+- The aeration-system design, `do_saturation` and the digester temperatures are
+  study settings, each its `EvaluationSettings` field (#1133).
 - E7: `statistics.yaml` never wrote the reserved sections, so dropping the
   reservation changed no code.
 

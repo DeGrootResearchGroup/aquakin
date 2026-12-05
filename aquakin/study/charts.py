@@ -21,17 +21,16 @@ from aquakin.integrate.charts import fit_chart, histogram_chart, profile_chart
 from aquakin.plant.charts import (
     SERIES_TABLES,
     comparison_chart,
-    compliance_chart,
+    limit_chart,
     saved_table,
     stream_chart,
 )
 from aquakin.plant.measures import channel_name
 from aquakin.plant.saved.index import DATA_TABLE
 from aquakin.study.common import RESULTS, StudyError
-from aquakin.study.evaluation import limits_of
+from aquakin.study.evaluation import limits_of, saved_simulation
 from aquakin.study.form import study_results
 from aquakin.study.query import read_results
-from aquakin.study.restore import saved_solution
 from aquakin.study.study import _flowsheet, _folder, _fresh_source, load_study
 
 __all__ = ["CHARTED", "chart_specs", "series_chart", "study_charts", "study_comparison"]
@@ -126,18 +125,21 @@ def _evaluate(path, index: dict, stream, channels) -> list[tuple[str, ChartSpec]
         return []
     if sim_study.time is None or not study.limits:
         return []
-    plant, solution, params = saved_solution(
+    saved = saved_simulation(
         _flowsheet(sim_folder, sim_study),
         sim_folder / RESULTS,
-        sim_study.time.time_unit,
-        f"simulation {study.simulation!r}",
+        sim_study,
+        study.simulation,
         "its limits are charted",
     )
+    clock = saved.time_unit or saved.plant.time_unit or ""
+
+    def chart(limit):
+        t, Q, values, unit, scale = saved.limit_inputs(limit, study.window)
+        return limit_chart(t, Q, values, unit, scale, limit, clock=clock)
+
     return [
-        (
-            f"limit {i}: {limit.stream}.{channel_name(limit.channel)}",
-            compliance_chart(plant, solution, limit, params=params, window=study.window),
-        )
+        (f"limit {i}: {limit.stream}.{channel_name(limit.channel)}", chart(limit))
         for i, limit in enumerate(limits_of(study), 1)
     ]
 

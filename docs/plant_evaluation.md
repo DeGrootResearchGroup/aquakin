@@ -237,7 +237,11 @@ print(table["channel"], table["value"], table["passed"])
 %     assert charts == ["limit 1: effluent.TN", "limit 2: effluent.SNH"]
 
 The evaluation rebuilds the plant from the simulation's saved unit states and
-gives the same figures as `plant.evaluate` on the solution. It writes
+gives the same figures as `plant.evaluate` on the solution. A simulation run with
+`states: none` saves less; its evaluation is of the streams it saved: the
+effluent and the limits, with a note that the energy and sludge need the states.
+`aeration_system: {depth: 4.5}` puts the blowers' energy in place of the
+benchmark's, as `EvaluationSettings(aeration_system=...)` does. It writes
 `results/evaluation.yaml` (every figure with its unit, and what was left out
 and why) and `results/compliance.csv` (one row per limit). Its charts, one per
 limit as `compliance_chart` draws it, show in the editor and through an AI

@@ -426,6 +426,27 @@ def compliance_chart(plant, solution, limit: Limit, *, params=None, window=None)
     """
     params = plant.default_parameters() if params is None else params
     t, Q, values, unit, scale = limit_inputs(plant, solution, params, limit, window)
+    return limit_chart(t, Q, values, unit, scale, limit, clock=solution.time_unit or "")
+
+
+def limit_chart(t, Q, values, unit: str, load_scale: float, limit: Limit, clock: str = ""):
+    """:func:`compliance_chart` of the series a limit judges.
+
+    Parameters
+    ----------
+    t, Q, values, unit, load_scale
+        As :func:`~aquakin.plant.performance.limit_inputs` (or
+        :func:`~aquakin.plant.performance.streams_limit_inputs`) returns them.
+    limit : Limit
+    clock : str
+        The unit of ``t``.
+
+    Returns
+    -------
+    ChartSpec
+        As :func:`compliance_chart` returns it.
+    """
+    scale = load_scale
     result = check_limit(t, Q, values, limit, unit, load_scale=scale)
     periods = limit_periods(t, Q, values, limit, load_scale=scale)
     name = channel_name(limit.channel)
@@ -439,7 +460,6 @@ def compliance_chart(plant, solution, limit: Limit, *, params=None, window=None)
         series.append(Series("period means", xs, ys, unit=unit))
         if result.worst_start is not None:
             spans.append(Span(result.worst_start, result.worst_start + period, "worst period"))
-    clock = solution.time_unit or ""
     verdict = "met" if result.passed else "exceeded"
     value = f"{result.value:.4g} {result.unit}".rstrip()
     bound = limit.allowed if limit.basis == "time_above" else limit.max
