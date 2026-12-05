@@ -2,8 +2,8 @@
 
 :func:`chart_specs` builds what a study charts: a run in time's channels of one
 stream (:func:`~aquakin.plant.charts.stream_chart`, a chart per channel), a
-calibration's fit against its data per channel, a profile, and a posterior's
-histogram per parameter. :func:`study_charts` draws them as SVG for the editor,
+calibration's fit against its data per channel, a profile, a posterior's
+histogram per parameter, and how an evaluation's simulation met each limit. :func:`study_charts` draws them as SVG for the editor,
 which draws nothing itself; the assistant's ``chart`` tool draws them as PNG.
 :func:`series_chart` puts channels of several streams of a run in time on one
 chart, over a time window, and :func:`study_comparison` one channel of one
@@ -18,11 +18,21 @@ from pathlib import Path
 from aquakin.core.charts import ChartSpec, to_svg
 from aquakin.core.charts.svg import MAX_POINTS
 from aquakin.integrate.charts import fit_chart, histogram_chart, profile_chart
-from aquakin.plant.charts import SERIES_TABLES, comparison_chart, saved_table, stream_chart
+from aquakin.plant.charts import (
+    SERIES_TABLES,
+    comparison_chart,
+    compliance_chart,
+    saved_table,
+    stream_chart,
+)
+from aquakin.plant.measures import channel_name
 from aquakin.plant.saved.index import DATA_TABLE
-from aquakin.study.common import StudyError
+from aquakin.study.common import RESULTS, StudyError
+from aquakin.study.evaluation import limits_of
 from aquakin.study.form import study_results
 from aquakin.study.query import read_results
+from aquakin.study.restore import saved_solution
+from aquakin.study.study import _flowsheet, _folder, _fresh_source, load_study
 
 __all__ = ["CHARTED", "chart_specs", "series_chart", "study_charts", "study_comparison"]
 
@@ -104,6 +114,34 @@ def _posterior(path, index: dict, stream, channels) -> list[tuple[str, ChartSpec
     ]
 
 
+def _evaluate(path, index: dict, stream, channels) -> list[tuple[str, ChartSpec]]:
+    """A chart per limit of the evaluation, on its simulation rebuilt as the run
+    rebuilt it. None for a steady state (one time), or while the simulation is
+    not fresh or is running: its plant may no longer be the one evaluated."""
+    folder = _folder(path)
+    study = load_study(folder)
+    try:
+        sim_folder, sim_study = _fresh_source(folder, study)
+    except StudyError:
+        return []
+    if sim_study.time is None or not study.limits:
+        return []
+    plant, solution, params = saved_solution(
+        _flowsheet(sim_folder, sim_study),
+        sim_folder / RESULTS,
+        sim_study.time.time_unit,
+        f"simulation {study.simulation!r}",
+        "its limits are charted",
+    )
+    return [
+        (
+            f"limit {i}: {limit.stream}.{channel_name(limit.channel)}",
+            compliance_chart(plant, solution, limit, params=params, window=study.window),
+        )
+        for i, limit in enumerate(limits_of(study), 1)
+    ]
+
+
 def _none(path, index: dict, stream, channels) -> list[tuple[str, ChartSpec]]:
     """A kind whose results are tables only."""
     return []
@@ -119,7 +157,7 @@ CHARTED = {
     "rank": _none,
     "posterior": _posterior,
     "design": _none,
-    "evaluate": _none,
+    "evaluate": _evaluate,
 }
 
 

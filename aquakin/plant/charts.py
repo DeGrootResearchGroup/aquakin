@@ -17,15 +17,28 @@ from collections.abc import Callable
 
 import numpy as np
 
-from aquakin.core.charts import Axis, ChartSpec, Series
+from aquakin.core.charts import Axis, ChartSpec, Reference, Series, Span
 from aquakin.plant.measures import channel_name
-from aquakin.plant.performance import channel_series
+from aquakin.plant.performance import (
+    Limit,
+    channel_series,
+    check_limit,
+    limit_inputs,
+    limit_periods,
+)
 from aquakin.plant.results import PlantSolution
 from aquakin.plant.saved.folder import SavedResults
 from aquakin.plant.saved.index import plant_units
 from aquakin.plant.saved.saving import influent_columns
 
-__all__ = ["SERIES_TABLES", "comparison_chart", "saved_table", "solution_table", "stream_chart"]
+__all__ = [
+    "SERIES_TABLES",
+    "comparison_chart",
+    "compliance_chart",
+    "saved_table",
+    "solution_table",
+    "stream_chart",
+]
 
 #: The saved tables in time a stream's channels are read from, in the order a
 #: channel is looked for: its measured channels first, then its flow, species
@@ -354,4 +367,89 @@ def comparison_chart(
         kind="time",
         title=name + (f" ({unit})" if unit else ""),
         description=f"{name} of {stream}: {', '.join(sources)}",
+    )
+
+
+def _statistic(limit: Limit, clock: str) -> str:
+    """What a limit states, in words: ``7 d mean``, ``95th percentile``, ..."""
+    per = f"{limit.period:g} {clock}".rstrip() + " " if limit.period is not None else ""
+    if limit.basis == "percentile":
+        return f"{limit.q:g}th percentile" + (f" of the {per}means" if per else "")
+    if limit.basis == "max":
+        return f"{per}mean, the largest" if per else "maximum"
+    return {
+        "mean": f"{per}mean",
+        "time_above": "fraction of the time above it",
+        "load": f"{per}mean load",
+    }[limit.basis]
+
+
+def compliance_chart(plant, solution, limit: Limit, *, params=None, window=None) -> ChartSpec:
+    """How a series met one limit: the series, the limit, the period means as
+    steps and the worst period shaded.
+
+    Every number is the one :func:`~aquakin.plant.performance.evaluate_plant`
+    reports: the series and its unit from
+    :func:`~aquakin.plant.performance.limit_inputs`, the periods and their means
+    from :func:`~aquakin.plant.performance.limit_periods`, and the verdict
+    from :func:`~aquakin.plant.performance.check_limit`.
+
+    Parameters
+    ----------
+    plant : Plant
+    solution : PlantSolution
+    limit : Limit
+    params : array-like, optional
+        The parameter vector the solution was computed with (default: the
+        plant's defaults).
+    window : (float, float), optional
+        Only the times in this window, as the evaluation's ``window``.
+
+    Returns
+    -------
+    ChartSpec
+        The series (a load limit's as the mass flow), the period means (with a
+        period), the limit as a reference line and the worst period as a span;
+        its description states the statistic, its value, the limit and whether
+        it was met.
+
+    Raises
+    ------
+    ValueError, KeyError
+        As :func:`~aquakin.plant.performance.limit_inputs` raises them.
+
+    Examples
+    --------
+    >>> from aquakin.plant import Limit
+    >>> spec = compliance_chart(plant, solution,
+    ...                         Limit("effluent", "TN", 10.0, period=7.0))  # doctest: +SKIP
+    """
+    params = plant.default_parameters() if params is None else params
+    t, Q, values, unit, scale = limit_inputs(plant, solution, params, limit, window)
+    result = check_limit(t, Q, values, limit, unit, load_scale=scale)
+    periods = limit_periods(t, Q, values, limit, load_scale=scale)
+    name = channel_name(limit.channel)
+    label = f"{name} load" if limit.basis == "load" else name
+    series = [Series(label, t, periods.series, unit=unit)]
+    spans = []
+    period = limit.period
+    if period is not None and limit.basis != "time_above" and not periods.whole:
+        xs = [x for w in periods.windows for x in (t[w[0]], t[w[-1]])]
+        ys = [m for m in periods.means for _ in range(2)]
+        series.append(Series("period means", xs, ys, unit=unit))
+        if result.worst_start is not None:
+            spans.append(Span(result.worst_start, result.worst_start + period, "worst period"))
+    clock = solution.time_unit or ""
+    verdict = "met" if result.passed else "exceeded"
+    value = f"{result.value:.4g} {result.unit}".rstrip()
+    bound = limit.allowed if limit.basis == "time_above" else limit.max
+    return ChartSpec(
+        series,
+        x=Axis("time" if clock else "", clock, "t"),
+        y=Axis(label, unit),
+        kind="time",
+        title=f"{label} of {limit.stream}" + (f" ({unit})" if unit else ""),
+        description=f"{_statistic(limit, clock)}: {value} against {bound:g}, {verdict}",
+        references=[Reference(limit.max, "limit")],
+        spans=spans,
     )

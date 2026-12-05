@@ -315,7 +315,8 @@ def test_an_evaluation_of_what_it_cannot_evaluate_is_refused_when_run(
 
 def test_an_evaluations_results_read_back_with_every_figures_unit(project):
     """What a front end reads: the figures, each section's units (the cost's in
-    its currency), the compliance table, no charts, and no flowsheet of its own."""
+    its currency), the compliance table, a chart per limit, and no flowsheet of
+    its own."""
     folder = _study(
         project,
         "ev",
@@ -336,6 +337,49 @@ def test_an_evaluations_results_read_back_with_every_figures_unit(project):
     assert "sludge" not in units  # the plant names no wastage, so none is reported
     assert results["table"]["channel"] == ["SNH"] and results["table"]["passed"] == ["true"]
     assert results["index"]["tables"]["compliance"]["rows"] == 1
-    assert study_charts(folder) == []
+    assert [c["channel"] for c in study_charts(folder)] == ["limit 1: effluent.SNH"]
     listed = {s["name"]: s for s in list_studies(project)}
     assert listed["ev"]["flowsheet"] is None and listed["sim"]["flowsheet"] is not None
+
+
+def test_an_evaluations_charts_show_each_limit_as_it_was_checked(project):
+    """A chart per limit, on the simulation rebuilt as the run rebuilt it: a
+    period limit's largest step is the value ``compliance.csv`` holds, its worst
+    period starts where that table says, and the evaluation's window holds."""
+    from aquakin.core.charts import to_svg
+    from aquakin.study.charts import chart_specs
+
+    limits = [*LIMITS, {"stream": "effluent", "channel": "TN", "max": 25, "period": 0.25}]
+    folder = _study(project, "ev",
+                    {"kind": "evaluate", "simulation": "sim", "limits": limits, "window": [0, 1]})
+    run_study(folder)
+    named = chart_specs(folder)
+    assert [n for n, _ in named] == [
+        "limit 1: effluent.SNH", "limit 2: effluent.TN", "limit 3: effluent.TN"]
+    assert study_charts(folder) == [{"channel": n, "svg": to_svg(s)} for n, s in named]
+    table = read_table(folder / "results" / "compliance.csv")
+    monthly = named[2][1]
+    steps = monthly.series[1]
+    assert max(steps.y) == pytest.approx(float(table["value"][2]), rel=1e-12)
+    assert monthly.spans[0].start == pytest.approx(float(table["worst_start"][2]), rel=1e-12)
+    t, measured = read_trajectory(project / "studies" / "sim" / "results" / "measured.csv")
+    np.testing.assert_allclose(monthly.series[0].y, measured["effluent.TN"], rtol=1e-10)
+    assert [r.value for r in monthly.references] == [25.0]
+
+
+def test_an_evaluation_has_no_charts_of_a_steady_state_a_stale_simulation_or_no_limit(project):
+    """A steady state is one time; a simulation changed since may no longer be
+    the plant evaluated; an evaluation without limits has none to draw."""
+    steady = _study(project, "on_steady",
+                    {"kind": "evaluate", "simulation": "steady", "limits": LIMITS[:1]})
+    run_study(steady)
+    assert study_charts(steady) == []
+    plain = _study(project, "plain", {"kind": "evaluate", "simulation": "sim"})
+    run_study(plain)
+    assert study_charts(plain) == []
+    folder = _study(project, "ev", {"kind": "evaluate", "simulation": "sim", "limits": LIMITS})
+    run_study(folder)
+    assert len(study_charts(folder)) == 2
+    sim = project / "studies" / "sim"
+    (sim / "study.yaml").write_text((sim / "study.yaml").read_text().replace("num: 11", "num: 6"))
+    assert study_charts(folder) == []
