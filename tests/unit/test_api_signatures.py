@@ -99,6 +99,11 @@ def test_reactor_solve_sensitivity_contract(cls):
         f"{cls.__name__}.solve_sensitivity 'params' must stay KEYWORD_ONLY so it can "
         "never be filled by a stray positional argument (harmonized with solve)"
     )
+    # Every reactor takes its sensitivity tolerances one way: a SensitivityConfig.
+    assert params["options"].kind is inspect.Parameter.KEYWORD_ONLY
+    assert params["options"].default == aquakin.SensitivityConfig()
+    loose = {"sens_rtol", "sens_atol", "param_scale", "shared_factor"} & set(params)
+    assert not loose, f"{cls.__name__}.solve_sensitivity takes {sorted(loose)} loose"
 
 
 def test_plant_solve_contract():
