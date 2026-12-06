@@ -164,6 +164,39 @@ def test_a_name_shared_by_both_packages_resolves_under_its_own_source(pc, tmp_pa
     assert pc.line_states(report, tmp_path) == {"aquakin_ui/units.py": {1: "covered"}}
 
 
+def _main_report(filename, sources=("aquakin", "aquakin_ui")):
+    """A one-line report naming ``filename``, measured from ``sources``."""
+    listed = "".join(f"<source>{s}</source>" for s in sources)
+    return (
+        f"<coverage><sources>{listed}</sources>"
+        f'<packages><package><classes><class filename="{filename}"><lines>'
+        '<line number="1" hits="1"/></lines></class></classes></package></packages></coverage>'
+    )
+
+
+@pytest.fixture
+def two_mains(tmp_path):
+    """A stand-in repository with a ``__main__.py`` in each package."""
+    for package in ("aquakin", "aquakin_ui"):
+        (tmp_path / package).mkdir()
+        (tmp_path / package / "__main__.py").write_text("")
+    return tmp_path
+
+
+def test_a_name_that_is_a_file_in_both_packages_is_refused(pc, two_mains):
+    """``__main__.py`` under both sources could be either file, so the report
+    is refused rather than read as the first one found."""
+    with pytest.raises(ValueError, match=r"'__main__.py', which is aquakin/__main__.py and aquakin_ui/__main__.py"):
+        pc.line_states(_main_report("__main__.py"), two_mains)
+
+
+def test_a_report_named_by_repository_path_is_read_as_named(pc, two_mains):
+    """A bare ``--cov`` report has no source folders and names files from the
+    repository root, so the two ``__main__.py`` are kept apart."""
+    report = _main_report("aquakin_ui/__main__.py", sources=())
+    assert pc.line_states(report, two_mains) == {"aquakin_ui/__main__.py": {1: "covered"}}
+
+
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     """A one-commit git repository holding a tracked ``aquakin/a.py`` and an
@@ -212,3 +245,19 @@ def test_nothing_untracked_gives_no_warning(pc, repo, capsys):
     assert pc.untracked() == []
     assert pc.main(["--base", "HEAD"]) == 0
     assert "untracked" not in capsys.readouterr().out
+
+
+def test_an_ambiguous_report_stops_the_check_with_the_advice(pc, repo, capsys):
+    """The check exits 2 naming the file and the bare ``--cov`` to measure
+    with; following it (a report named by repository path) passes."""
+    for package in ("aquakin", "aquakin_ui"):
+        (repo / package).mkdir(exist_ok=True)
+        (repo / package / "__main__.py").write_text("")
+    (repo / "coverage.xml").write_text(_main_report("__main__.py"))
+    assert pc.main(["--base", "HEAD"]) == 2
+    out = capsys.readouterr().out
+    assert "coverage.xml: the report names '__main__.py'" in out
+    assert "measure with a bare `--cov`" in out
+    (repo / "coverage.xml").write_text(_main_report("aquakin/__main__.py", sources=()))
+    subprocess.run(["git", "add", "-N", "aquakin/__main__.py", "aquakin_ui/__main__.py"], cwd=repo, check=True)
+    assert pc.main(["--base", "HEAD"]) == 0

@@ -202,13 +202,15 @@ solve's adjoint.
   for the fast tier (advisory, `scripts/check_fast_tier_budget.py`).
 - New test file in `tests/integration` or `tests/unit`: the shard split reads
   `.test_durations`; CI refreshes it, so do not edit it by hand.
-- **Measure coverage with `--cov=aquakin`, never `--cov=<dotted.module.path>`.**
-  A dotted target makes coverage resolve it with `find_spec` from inside its own
-  trace callback, which imports JAX re-entrantly and aborts the interpreter --
-  SIGABRT, no traceback, and no output at all unless stdout is unredirected. To
-  scope a report, measure the package and read the rows you want
-  (`--cov=aquakin --cov-report=term-missing`). CI is unaffected: it takes
-  `source` from `pyproject.toml` rather than passing `--cov` targets.
+- **Measure coverage with a bare `--cov` (followed by another option, or it
+  takes the next path as its value), never `--cov=aquakin` or a dotted path.**
+  The packages are `source_pkgs` in `pyproject.toml`. A named package is a
+  `source` folder, cut from each name in `coverage.xml`, so both packages'
+  `__main__.py` become `__main__.py` and Codecov and `scripts/patch_coverage.py`
+  read one for the other (`tests/unit/test_coverage_paths.py`). A dotted target
+  makes coverage `find_spec` it inside its trace callback, importing JAX
+  re-entrantly: SIGABRT, no traceback. To scope a report, read the rows you
+  want (`--cov --cov-report=term-missing`).
 
 ## Coverage before the push
 
@@ -218,7 +220,7 @@ made only to add the test Codecov asked for is a wasted run.
 
 ```bash
 pytest <the tests that exercise the change> -m "not validation and not slow" \
-    --cov=aquakin --cov=aquakin_ui --cov-branch --cov-report=xml
+    --cov --cov-branch --cov-report=xml
 python scripts/patch_coverage.py
 ```
 
