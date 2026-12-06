@@ -1,0 +1,397 @@
+"""Scenario and sweep studies: one flowsheet run under several sets of
+parameter overrides, each run saved as a simulation's results.
+
+A one-tank aerated ASM1 plant keeps the runs fast; its open-loop ``tank.kla``
+is the parameter the scenarios change. Each scenario is checked against a
+simulate study given the same parameters, which is how a user would otherwise
+answer the question.
+"""
+
+import pytest
+import yaml
+
+import aquakin
+from aquakin.plant import CSTRUnit, InfluentSeries, Plant
+from aquakin.plant.cstr import Aeration
+from aquakin.study import (
+    StudyError,
+    check_study,
+    freeze_study,
+    read_named_values,
+    read_results,
+    run_study,
+    study_mass_balance,
+    study_results,
+)
+from aquakin.study.scenarios import scenario_overrides
+from aquakin.study.size import estimate_results
+from aquakin.study.study import load_study
+from tests.helpers import write_study as _study
+
+KLA = 120.0  # 1/d
+HIGH_KLA = 240.0  # 1/d
+
+SAVED = {
+    "streams": ["effluent"],
+    "observables": [{"stream": "effluent", "channels": ["TN", "SNH"]}],
+}
+TIME = {"t_span": [0, 0.5], "t_eval": {"start": 0, "stop": 0.5, "num": 6}}
+
+
+@pytest.fixture(scope="module")
+def project(tmp_path_factory):
+    """A project of one aerated ASM1 tank fed a constant influent."""
+    project = tmp_path_factory.mktemp("scenarios") / "project"
+    m = aquakin.load_model("asm1")
+    p = Plant("tank", time_unit="d")
+    p.add_unit(
+        CSTRUnit("tank", m, 1000.0, ["in"], conditions={"T": 293.15}, aeration=Aeration(kla=KLA))
+    )
+    feed = InfluentSeries.constant(m, Q=2000.0, SS=60.0, XS=100.0, SNH=30.0)
+    p.add_influent("feed", feed, to="tank.in")
+    p.register_stream("effluent", "tank.out")
+    p.to_spec(project / "flowsheet.yaml")
+    return project
+
+
+@pytest.fixture(scope="module")
+def steady(project):
+    """A steady scenarios study (a baseline and a higher kLa) and the simulate
+    study of each scenario's parameters, all run."""
+    folder = _study(
+        project,
+        "steady",
+        {"kind": "scenarios", "scenarios": {"base": {}, "aerated": {"tank.kla": HIGH_KLA}}, **SAVED},
+    )
+    run_study(folder)
+    base = _study(project, "steady-base", {"kind": "simulate", **SAVED})
+    aerated = _study(
+        project,
+        "steady-aerated",
+        {"kind": "simulate", "parameters": {"tank.kla": HIGH_KLA}, **SAVED},
+    )
+    run_study(base)
+    run_study(aerated)
+    return folder, {"base": base, "aerated": aerated}
+
+
+@pytest.fixture(scope="module")
+def swept(project):
+    """A sweep of ``tank.kla`` run in time, and the simulate study of one point."""
+    folder = _study(
+        project,
+        "swept",
+        {"kind": "scenarios", "sweep": {"tank.kla": [KLA, HIGH_KLA]}, "time": TIME, **SAVED},
+    )
+    run_study(folder)
+    single = _study(
+        project,
+        "swept-high",
+        {"kind": "simulate", "parameters": {"tank.kla": HIGH_KLA}, "time": TIME, **SAVED},
+    )
+    run_study(single)
+    return folder, single
+
+
+def test_each_steady_scenario_saves_what_a_simulation_of_its_parameters_saves(steady):
+    """Every file of a scenario's folder holds the same values as the simulate
+    study given its parameters, and the higher kLa gives more oxygen."""
+    folder, simulations = steady
+    assert check_study(folder).state == "fresh"
+    out = folder / "results"
+    for name, sim in simulations.items():
+        for file in ("streams.yaml", "measured.yaml", "final_state.yaml", "parameters.yaml"):
+            assert read_named_values(out / "scenarios" / name / file) == read_named_values(
+                sim / "results" / file
+            )
+    so = {
+        name: read_named_values(out / "scenarios" / name / "streams.yaml")["effluent"]["SO"]
+        for name in simulations
+    }
+    assert so["aerated"] > so["base"]
+
+
+def test_the_record_lists_each_scenario_its_overrides_and_outcome(steady):
+    folder, _ = steady
+    record = yaml.safe_load((folder / "results" / "scenarios.yaml").read_text())
+    assert record == {
+        "scenarios": {
+            "base": {"parameters": {}, "outcome": "finished"},
+            "aerated": {"parameters": {"tank.kla": HIGH_KLA}, "outcome": "finished"},
+        }
+    }
+
+
+def test_study_results_give_the_record_and_each_steady_run(steady):
+    """A steady scenarios study reads back each run as a steady simulation reads
+    (temperatures in °C)."""
+    folder, simulations = steady
+    results = study_results(folder)
+    assert results["kind"] == "scenarios" and results["steady"] is True
+    # In the study's order (the test helper writes study.yaml's keys sorted).
+    assert list(results["scenarios"]) == list(load_study(folder).scenarios) == ["aerated", "base"]
+    for name, sim in simulations.items():
+        expected = study_results(sim)
+        run = results["runs"][name]
+        assert run["streams"] == expected["streams"]
+        assert run["measured"] == expected["measured"]
+
+
+def test_the_study_index_leaves_each_scenarios_own_results_out(steady):
+    """Each scenario's folder carries its own index; the study's lists only
+    its own files."""
+    folder, _ = steady
+    out = folder / "results"
+    index = yaml.safe_load((out / "index.yaml").read_text())
+    assert index["kind"] == "scenarios"
+    assert index["files"] == ["scenarios.yaml"] and index["tables"] == {}
+    run_index = yaml.safe_load((out / "scenarios" / "base" / "index.yaml").read_text())
+    assert run_index["kind"] == "simulate"
+    run = yaml.safe_load((folder / "run.yaml").read_text())
+    assert "results/scenarios/base/streams.yaml" in run["results"]
+
+
+def test_a_sweep_in_time_reads_each_point_as_a_simulation(swept):
+    """A sweep point's tables read through read_results(scenario=) give what
+    the simulate study of its value gives."""
+    folder, single = swept
+    name = repr(HIGH_KLA)
+    index = read_results(folder, scenario=name)
+    assert index == read_results(single)
+    got = read_results(folder, "streams", scenario=name)
+    want = read_results(single, "streams")
+    assert got["t"] == want["t"] and got["columns"] == want["columns"]
+    stats = read_results(folder, "measured", scenario=name, stats=True)
+    assert stats["stats"] == read_results(single, "measured", stats=True)["stats"]
+
+
+def test_a_stream_of_a_scenario_is_rebuilt_from_its_states(swept):
+    """``stream:<name>`` rebuilds the scenario's own run (its own kLa), as the
+    simulate study of its parameters rebuilds it."""
+    folder, single = swept
+    got = read_results(folder, "stream:effluent", scenario=repr(HIGH_KLA), columns="effluent.SO")
+    want = read_results(single, "stream:effluent", columns="effluent.SO")
+    assert got["columns"] == want["columns"]
+    low = read_results(folder, "stream:effluent", scenario=repr(KLA), columns="effluent.SO")
+    assert low["columns"]["effluent.SO"][-1] < got["columns"]["effluent.SO"][-1]
+
+
+def test_a_scenarios_mass_balance_is_its_runs(swept):
+    folder, single = swept
+    got = study_mass_balance(folder, scenario=repr(HIGH_KLA))
+    assert got == study_mass_balance(single)
+    with pytest.raises(StudyError, match=r"name the scenario whose run is read \(scenario=\)"):
+        study_mass_balance(folder)
+
+
+def test_a_steady_scenario_has_no_states_to_rebuild(steady):
+    folder, _ = steady
+    with pytest.raises(StudyError, match="or a scenario of a scenarios study run in time"):
+        read_results(folder, "stream:effluent", scenario="base")
+
+
+def test_reading_a_scenario_is_refused_when_there_is_none(steady, swept):
+    steady_folder, simulations = steady
+    with pytest.raises(StudyError, match="a simulate study has no scenarios"):
+        read_results(simulations["base"], scenario="base")
+    with pytest.raises(StudyError, match="no scenario 'winter': the scenarios are aerated, base"):
+        read_results(steady_folder, scenario="winter")
+
+
+def test_a_failed_scenario_is_recorded_and_the_others_still_run(project, monkeypatch):
+    """A run that fails leaves no folder and is recorded with its error; the
+    study is fresh, and reading the failed run says why it has no results."""
+    import aquakin.study.scenarios as scenarios
+
+    run = scenarios._run_simulate
+
+    def failing(plant, folder, study, params, y0, out, progress):
+        if out.name == "broken":
+            raise StudyError("the steady state did not converge")
+        return run(plant, folder, study, params, y0, out, progress)
+
+    monkeypatch.setattr(scenarios, "_run_simulate", failing)
+    folder = _study(
+        project,
+        "partly",
+        {"kind": "scenarios", "scenarios": {"broken": {"tank.kla": 1.0}, "base": {}}, **SAVED},
+    )
+    status = run_study(folder)
+    assert status.state == "fresh"
+    record = study_results(folder)["scenarios"]
+    assert record["broken"] == {
+        "parameters": {"tank.kla": 1.0},
+        "outcome": "failed",
+        "error": "the steady state did not converge",
+    }
+    assert record["base"]["outcome"] == "finished"
+    assert not (folder / "results" / "scenarios" / "broken").exists()
+    with pytest.raises(StudyError, match="scenario 'broken' failed, so it has no results"):
+        read_results(folder, scenario="broken")
+
+
+def test_a_study_whose_every_scenario_fails_fails(project, monkeypatch):
+    import aquakin.study.scenarios as scenarios
+
+    def failing(*args):
+        raise RuntimeError("the solve stopped")
+
+    monkeypatch.setattr(scenarios, "_run_simulate", failing)
+    folder = _study(project, "none-ran", {"kind": "scenarios", "scenarios": {"a": {}}, **SAVED})
+    with pytest.raises(StudyError, match="no scenario ran: a: the solve stopped"):
+        run_study(folder)
+    assert check_study(folder).state == "failed"
+
+
+def test_an_override_of_no_parameter_is_refused_before_anything_runs(project):
+    folder = _study(
+        project,
+        "misspelt",
+        {"kind": "scenarios", "scenarios": {"a": {}, "b": {"tank.kal": 1.0}}, **SAVED},
+    )
+    with pytest.raises(StudyError, match=r"scenario 'b': .*tank\.kal.*tank\.kla"):
+        run_study(folder)
+    assert not (folder / "results").exists()
+
+
+def test_a_frozen_scenarios_study_runs_its_snapshot(project):
+    folder = _study(
+        project, "frozen", {"kind": "scenarios", "sweep": {"tank.kla": [KLA]}, **SAVED}
+    )
+    freeze_study(folder)
+    run_study(folder)
+    assert check_study(folder).state == "fresh"
+    assert (folder / "results" / "scenarios" / repr(KLA) / "streams.yaml").is_file()
+
+
+def test_the_size_of_scenarios_in_time_is_a_simulations_per_run(project):
+    sim = _study(project, "size-sim", {"kind": "simulate", "time": TIME, **SAVED})
+    runs = _study(
+        project,
+        "size-runs",
+        {"kind": "scenarios", "sweep": {"tank.kla": [1.0, 2.0, 3.0]}, "time": TIME, **SAVED},
+    )
+    one, three = estimate_results(sim), estimate_results(runs)
+    assert three["rows"] == one["rows"]
+    assert three["columns"] == 3 * one["columns"]
+    assert three["bytes"] == 3 * one["bytes"]
+
+
+def test_a_large_scenarios_run_says_to_run_fewer(project):
+    big = {"start": 0, "stop": 0.5, "num": 200_000}
+    runs = _study(
+        project,
+        "size-big",
+        {
+            "kind": "scenarios",
+            "sweep": {"tank.kla": [1.0, 2.0, 3.0]},
+            "time": {"t_span": [0, 0.5], "t_eval": big},
+            **SAVED,
+        },
+    )
+    assert "or run fewer scenarios" in estimate_results(runs)["warning"]
+
+
+def _overrides(settings, tmp_path):
+    folder = _study(tmp_path, "s", {"kind": "scenarios", **SAVED, **settings})
+    return scenario_overrides(load_study(folder))
+
+
+def test_a_two_parameter_sweep_runs_every_pair_named_by_their_values(tmp_path):
+    runs = _overrides(
+        {"sweep": {"tank.kla": [1, 2], "feed.T_offset": {"start": 0, "stop": 1, "num": 2}}},
+        tmp_path,
+    )
+    # The parameters in the study's order (the test helper sorts study.yaml's
+    # keys), the first varying slowest; each point named by its values.
+    assert list(runs) == ["0.0,1.0", "0.0,2.0", "1.0,1.0", "1.0,2.0"]
+    assert runs == {
+        "0.0,1.0": {"feed.T_offset": 0.0, "tank.kla": 1.0},
+        "0.0,2.0": {"feed.T_offset": 0.0, "tank.kla": 2.0},
+        "1.0,1.0": {"feed.T_offset": 1.0, "tank.kla": 1.0},
+        "1.0,2.0": {"feed.T_offset": 1.0, "tank.kla": 2.0},
+    }
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        ({}, "gives either scenarios .* or a sweep"),
+        (
+            {"scenarios": {"a": {}}, "sweep": {"tank.kla": [1.0]}},
+            "gives either scenarios .* and not both",
+        ),
+        ({"scenarios": {"a/b": {}}}, "'a/b' is not a scenario name"),
+        ({"scenarios": {"..": {}}}, r"'\.\.' is not a scenario name"),
+        ({"sweep": {"a": [1.0], "b": [1.0], "c": [1.0]}}, "a sweep varies at most 2 parameters"),
+        ({"sweep": {"tank.kla": []}}, "sweep: tank.kla has no values"),
+    ],
+)
+def test_badly_formed_scenarios_are_refused_when_read(tmp_path, settings, message):
+    folder = _study(tmp_path, "bad", {"kind": "scenarios", **SAVED, **settings})
+    with pytest.raises(StudyError, match=message):
+        load_study(folder)
+
+
+def test_scenarios_that_save_nothing_are_refused(tmp_path):
+    folder = _study(
+        tmp_path, "empty", {"kind": "scenarios", "scenarios": {"a": {}}, "boundaries": False}
+    )
+    with pytest.raises(StudyError, match="a scenarios study saves at least one stream"):
+        load_study(folder)
+
+
+def test_a_scenarios_study_has_no_charts_yet(steady):
+    from aquakin.study.charts import chart_specs
+
+    folder, _ = steady
+    assert chart_specs(folder) == []
+
+
+def test_scenario_values_written_as_integers_are_read_as_numbers(tmp_path):
+    runs = _overrides({"scenarios": {"a": {"tank.kla": 3}}}, tmp_path)
+    assert runs == {"a": {"tank.kla": 3.0}} and isinstance(runs["a"]["tank.kla"], float)
+
+
+
+def test_scenarios_in_time_read_back_their_record_and_no_steady_values(swept):
+    """A run in time's values are tables (read_results), so study_results
+    gives only the record."""
+    folder, _ = swept
+    results = study_results(folder)
+    assert results["steady"] is False and "runs" not in results
+    assert list(results["scenarios"]) == [repr(KLA), repr(HIGH_KLA)]
+    assert results["scenarios"][repr(KLA)] == {
+        "parameters": {"tank.kla": KLA},
+        "outcome": "finished",
+    }
+
+
+def test_results_whose_record_was_deleted_list_no_scenario(steady, tmp_path):
+    """Damaged results (the record removed) read as no scenarios, and asking
+    for one says there is none rather than failing to open the file."""
+    import shutil
+
+    folder, _ = steady
+    copy = tmp_path / "project" / "studies" / "copy"
+    shutil.copytree(folder, copy, ignore=shutil.ignore_patterns("run.yaml"))
+    shutil.copy(folder.parents[1] / "flowsheet.yaml", tmp_path / "project" / "flowsheet.yaml")
+    (copy / "results" / "scenarios.yaml").unlink()
+    from aquakin.study.scenarios import scenario_record, scenario_results
+
+    assert scenario_record(copy / "results") == {}
+    with pytest.raises(StudyError, match=r"no scenario 'base': the scenarios are $"):
+        scenario_results(copy / "results", "base")
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        ({"scenarios": ["base"]}, "scenarios"),
+        ({"sweep": 3}, "sweep"),
+    ],
+)
+def test_scenarios_or_a_sweep_that_are_not_a_mapping_are_refused(tmp_path, settings, message):
+    folder = _study(tmp_path, "bad", {"kind": "scenarios", **SAVED, **settings})
+    with pytest.raises(StudyError, match=rf"{message}: Input should be a valid dictionary"):
+        load_study(folder)

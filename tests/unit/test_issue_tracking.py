@@ -27,11 +27,12 @@ audit = load_script("audit_issues")
 
 
 class FakeGitHub:
-    """Issues and pull requests held in dicts; every write recorded in ``log``."""
+    """Issues, pull requests and labels held in dicts; every write recorded in ``log``."""
 
-    def __init__(self, issues=(), pulls=()):
+    def __init__(self, issues=(), pulls=(), labels=()):
         self.issues = {i["number"]: dict(i) for i in issues}
         self.pulls = {p["number"]: dict(p) for p in pulls}
+        self.labels = list(labels)
         self.log = []
 
     def issue(self, number):
@@ -44,6 +45,8 @@ class FakeGitHub:
         return [p for p in self.pulls.values() if sha in (p.get("head_sha"), p.get("merge_commit_sha"))]
 
     def pages(self, path, limit=None):
+        if path == "labels":
+            return list(self.labels)
         items = list(self.issues.values()) if path.startswith("issues") else list(self.pulls.values())
         out = []
         for item in items:
@@ -367,6 +370,28 @@ def test_the_audit_opens_the_hygiene_issue_once_or_only_prints(capsys):
     assert "## Every step ticked (0)" in capsys.readouterr().out
 
 
+def test_the_audit_lists_issues_without_one_type_label_and_labels_that_differ_from_the_file(capsys):
+    """Every label the file declares exists on GitHub except ``testing`` (to create);
+    ``june-review`` is a label GitHub has and the file does not (to delete)."""
+    declared = audit._labels.load()
+    existing = [{"name": lb.name, "color": lb.color, "description": lb.description} for lb in declared]
+    existing = [lb for lb in existing if lb["name"] != "testing"] + [{"name": "june-review", "color": "5319e7"}]
+    github = FakeGitHub(
+        [
+            _open(1, labels=["bug"]),
+            _open(2, labels=["june-review", "area:plant"]),
+            _open(3, labels=["bug", "enhancement"]),
+            _open(4, labels=["stale-scripts"]),
+        ],
+        labels=existing,
+    )
+    assert audit.main(["--repo", "o/r"], github, now=NOW) == 0
+    text = capsys.readouterr().out
+    assert "## Not exactly one type label (2)\n\n- #2 Issue 2: none\n- #3 Issue 3: `bug`, `enhancement`\n" in text
+    assert f"## {audit.LABELS_SECTION} (2)\n\n- create `testing`: colour `0e8a16`" in text
+    assert text.endswith("\n- delete `june-review`\n\n")
+
+
 # --- the gh api wrapper ------------------------------------------------------------------
 
 
@@ -455,6 +480,24 @@ def test_github_writes_send_their_payload_on_stdin(gh):
         '{"body": "new"}{"body": "done"}{"labels": ["ready-to-close"]}'
         '{"title": "T", "body": "B", "labels": ["l"]}'
     )
+
+
+def test_github_label_calls_quote_the_name_and_send_their_fields(gh):
+    answer, calls, stdin = gh
+    answer("repos/o/r/issues?state=all&labels=area%3Aui&per_page=100&page=1", '[{"number": 4}]')
+    github = refs.GitHub("o/r")
+    github.create_label("area:ui", color="c5def5", description="d")
+    github.edit_label("good first issue", color="7057ff")
+    github.delete_label("area:ui")
+    assert github.labelled("area:ui") == [{"number": 4}]
+    assert calls() == [
+        "api -X POST repos/o/r/labels --input -",
+        "api -X PATCH repos/o/r/labels/good%20first%20issue --input -",
+        "api -X DELETE repos/o/r/labels/area%3Aui",
+        "api -X GET repos/o/r/issues?state=all&labels=area%3Aui&per_page=100&page=1",
+    ]
+    sent = [{"name": "area:ui", "color": "c5def5", "description": "d"}, {"color": "7057ff"}]
+    assert stdin() == "".join(json.dumps(payload) for payload in sent)
 
 
 # --- the workflow and the issue template ---------------------------------------------------

@@ -160,6 +160,7 @@ CHARTED = {
     "posterior": _posterior,
     "design": _none,
     "evaluate": _evaluate,
+    "scenarios": _none,
 }
 
 

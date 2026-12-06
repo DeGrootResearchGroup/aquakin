@@ -127,6 +127,13 @@ def _draft_value(field: dict, value):
         return list(value or [])
     if t in ("parameter_values", "prices", "named_values"):
         return [{"name": k, "value": _text(v)} for k, v in (value or {}).items()]
+    if t == "scenarios":
+        return [
+            {"name": n, "values": [{"name": k, "value": _text(v)} for k, v in o.items()]}
+            for n, o in (value or {}).items()
+        ]
+    if t == "sweep":
+        return [{"name": k, **_times(v)} for k, v in (value or {}).items()]
     if t == "limits":
         return [_limit(v) for v in value or []]
     if t == "transforms":
@@ -210,6 +217,48 @@ def _read_observables(label: str, rows) -> list[dict]:
         measures = row.get("measures") or {}
         channels = [measures.get(c, c) for c in row.get("channels") or []]
         out.append({"stream": stream, **({"channels": channels} if channels else {})})
+    return out
+
+
+def _read_values(label: str, rows: list) -> dict[str, float]:
+    """Rows of a name and its number, a row without a name left out."""
+    out = {}
+    for row in rows:
+        name = (row.get("name") or "").strip()
+        if name:
+            out[name] = _number(f"{label} {name}", row.get("value", ""))
+    return out
+
+
+def _read_scenarios(label: str, rows: list) -> dict[str, dict[str, float]]:
+    """Scenarios, each a name and its parameters' values; a scenario with no
+    values is the study's own parameters, an empty row is left out."""
+    out = {}
+    for row in rows:
+        name = (row.get("name") or "").strip()
+        values = _read_values(f"{label} {name or '(unnamed)'}", row.get("values") or [])
+        if not name and not values:
+            continue
+        if not name:
+            raise ValueError(f"{label}: give each scenario a name")
+        out[name] = values
+    return out
+
+
+def _read_sweep(label: str, rows: list) -> dict:
+    """Swept parameters, each its values as a list or an even grid; an empty row
+    is left out."""
+    out = {}
+    for row in rows:
+        name = (row.get("name") or "").strip()
+        values = _read_times(f"{label} {name or '(unnamed)'}", row)
+        if not name and values is None:
+            continue
+        if not name:
+            raise ValueError(f"{label}: give each swept parameter's name")
+        if values is None:
+            raise ValueError(f"{label} {name}: give its values")
+        out[name] = values
     return out
 
 
@@ -320,12 +369,11 @@ def _read(field: dict, value):
                 out[name] = _price(text)
         return out or None
     if t in ("parameter_values", "named_values"):
-        out = {}
-        for row in value:
-            name = (row.get("name") or "").strip()
-            if name:
-                out[name] = _number(f"{label} {name}", row.get("value", ""))
-        return out or None
+        return _read_values(label, value) or None
+    if t == "scenarios":
+        return _read_scenarios(label, value) or None
+    if t == "sweep":
+        return _read_sweep(label, value) or None
     if t == "transforms":
         out = {r["name"].strip(): r["transform"] for r in value if (r.get("name") or "").strip()}
         return out or None
