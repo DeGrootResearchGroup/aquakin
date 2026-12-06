@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from aquakin.study.common import RESULTS, StudyError
 from aquakin.study.restore import saved_solution
+from aquakin.study.scenarios import scenario_results
 from aquakin.study.study import _flowsheet, check_study
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -50,7 +51,9 @@ class SavedRun:
     time_unit: str
 
 
-def rebuild_run(folder: Path, study, what: str, purpose: str, again: str) -> SavedRun:
+def rebuild_run(
+    folder: Path, study, what: str, purpose: str, again: str, scenario: str | None = None
+) -> SavedRun:
     """The run of the simulation study in ``folder``, rebuilt from the unit
     states it saved.
 
@@ -68,6 +71,8 @@ def rebuild_run(folder: Path, study, what: str, purpose: str, again: str) -> Sav
     again : str
         What running the study again gives, in the stale-study message
         (``"rebuild its streams"``).
+    scenario : str, optional
+        For a scenarios study, the scenario whose run is rebuilt.
 
     Returns
     -------
@@ -76,13 +81,18 @@ def rebuild_run(folder: Path, study, what: str, purpose: str, again: str) -> Sav
     Raises
     ------
     StudyError
-        Unless the study is a simulation in time that saved every unit's state
-        and is fresh (a frozen study runs its snapshot, so it stays fresh).
+        Unless the study is a simulation in time (or a scenario of scenarios run
+        in time) that saved every unit's state and is fresh (a frozen study runs
+        its snapshot, so it stays fresh).
     """
-    if study.kind != "simulate" or study.time is None:
+    if study.kind == "scenarios" and scenario is None:
+        raise StudyError(f"{what}: name the scenario whose run is read (scenario=)")
+    kind = "scenarios" if scenario is not None else "simulate"
+    if study.kind != kind or study.time is None:
         raise StudyError(
             f"{what}: {purpose} from every unit's state over time, which only "
             f"a simulation in time saves"
+            + ("" if scenario is None else ", or a scenario of a scenarios study run in time")
         )
     status = check_study(folder)
     if status.state != "fresh":
@@ -95,7 +105,8 @@ def rebuild_run(folder: Path, study, what: str, purpose: str, again: str) -> Sav
 
     flowsheet = _flowsheet(folder, study)
     plant = Plant.from_spec(flowsheet)
-    solution, params = saved_solution(plant, folder / RESULTS, study.time.time_unit, what, purpose)
+    out = folder / RESULTS if scenario is None else scenario_results(folder / RESULTS, scenario)
+    solution, params = saved_solution(plant, out, study.time.time_unit, what, purpose)
     return SavedRun(
         flowsheet=flowsheet,
         plant=plant,
