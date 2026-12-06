@@ -147,6 +147,36 @@ def prepare_sensitivity(model, C0, params) -> tuple[jnp.ndarray, jnp.ndarray]:
 
 
 @dataclass(frozen=True)
+class SensitivityConfig:
+    """Error control of a forward-sensitivity solve.
+
+    Taken as ``options=`` by every reactor's ``solve_sensitivity``. The
+    defaults follow CVODES: the sensitivity is held to the state's relative
+    tolerance and to ``atol / |theta_k|`` (see :func:`sensitivity_atol`).
+
+    Parameters
+    ----------
+    rtol : float, optional
+        Relative tolerance on the sensitivity. Defaults to the reactor's
+        ``rtol`` (the CVODES default).
+    atol : float or array, optional
+        Absolute tolerance on the sensitivity, one value or one per sensitivity
+        parameter. Defaults to the reactor's ``atol / |theta_k|``.
+    param_scale : float or array, optional
+        The scale ``|theta_k|`` of that default. Ignored when ``atol`` is given.
+    shared_factor : bool, optional
+        Factor the shared diagonal block once per step and substitute across
+        the sensitivity columns (the CVODES simultaneous corrector). ``None``
+        selects it for more than one sensitivity parameter.
+    """
+
+    rtol: float | None = None
+    atol: Any = None
+    param_scale: Any = None
+    shared_factor: bool | None = None
+
+
+@dataclass(frozen=True)
 class SensitivityRequest:
     """The sensitivity a reactor's ``solve_sensitivity`` call asks for, resolved.
 
@@ -173,9 +203,7 @@ class SensitivityRequest:
     param_scale: ArrayLike | None
 
 
-def sensitivity_request(
-    model, sens_params, *, shared_factor, sens_rtol, sens_atol, param_scale
-) -> SensitivityRequest:
+def sensitivity_request(model, sens_params, options: SensitivityConfig) -> SensitivityRequest:
     """Resolve a ``solve_sensitivity`` call's sensitivity arguments.
 
     ``sens_params`` names / indices become a flat index array, and a
@@ -184,14 +212,12 @@ def sensitivity_request(
 
     Parameters
     ----------
-    model : CompiledModel
-        The reactor's model, for the index resolution.
+    model : CompiledModel or ReactorParameters
+        What names the reactor's parameter vector, for the index resolution.
     sens_params : sequence of str or int
         Namespaced parameter names, or integer indices into ``params``.
-    shared_factor : bool or None
-        The caller's ``shared_factor``; ``None`` auto-selects.
-    sens_rtol, sens_atol, param_scale
-        The caller's sensitivity tolerances, kept as given.
+    options : SensitivityConfig
+        The call's tolerances and linear-solve choice.
 
     Returns
     -------
@@ -203,14 +229,15 @@ def sensitivity_request(
         From :func:`resolve_sens_indices`.
     """
     free_idx = resolve_sens_indices(model, sens_params)
+    shared_factor = options.shared_factor
     if shared_factor is None:
         shared_factor = free_idx.shape[0] > 1
     return SensitivityRequest(
         free_idx=free_idx,
         shared_factor=shared_factor,
-        sens_rtol=sens_rtol,
-        sens_atol=sens_atol,
-        param_scale=param_scale,
+        sens_rtol=options.rtol,
+        sens_atol=options.atol,
+        param_scale=options.param_scale,
     )
 
 
@@ -618,36 +645,6 @@ class ForwardSensitivityMixin(SolverAttributes):
         return check_solve_result(result, tuple(outputs), max_steps=self.max_steps, what=_SENS_WHAT)
 
 
-@dataclass(frozen=True)
-class SensitivityConfig:
-    """Error control of a forward-sensitivity solve.
-
-    Taken as ``options=`` by the axial-flow reactors' ``solve_sensitivity``;
-    the fields mean what the other reactors' ``sens_rtol``, ``sens_atol``,
-    ``param_scale`` and ``shared_factor`` mean.
-
-    Parameters
-    ----------
-    rtol : float, optional
-        Relative tolerance on the sensitivity. Defaults to the reactor's
-        ``rtol`` (the CVODES default).
-    atol : float or array, optional
-        Absolute tolerance on the sensitivity, one value or one per sensitivity
-        parameter. Defaults to the reactor's ``atol / |theta_k|``.
-    param_scale : float or array, optional
-        The scale ``|theta_k|`` of that default. Ignored when ``atol`` is given.
-    shared_factor : bool, optional
-        Factor the shared diagonal block once per step and substitute across
-        the sensitivity columns (the CVODES simultaneous corrector). ``None``
-        selects it for more than one sensitivity parameter.
-    """
-
-    rtol: float | None = None
-    atol: Any = None
-    param_scale: Any = None
-    shared_factor: bool | None = None
-
-
 @dataclass
 class ForwardSensitivityResult:
     """Result of :func:`forward_sensitivity`.
@@ -714,8 +711,8 @@ def forward_sensitivity(
         Sensitivity-parameter names or indices.
     **solve_kwargs
         Passed through to ``reactor.solve_sensitivity`` (e.g. ``t_span``,
-        ``t_eval``, ``conditions``, ``sens_rtol``, ``sens_atol``,
-        ``param_scale``; ``inlet`` and ``options`` for an axial-flow reactor).
+        ``t_eval``, ``conditions``, ``options`` (a :class:`SensitivityConfig`);
+        ``inlet`` for an axial-flow reactor).
 
     Returns
     -------

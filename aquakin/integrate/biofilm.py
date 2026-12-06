@@ -80,7 +80,11 @@ from aquakin.integrate.finite_volume import (
     divergence,
     robin_face_value,
 )
-from aquakin.integrate.forward_sensitivity import ForwardSensitivityMixin, sensitivity_request
+from aquakin.integrate.forward_sensitivity import (
+    ForwardSensitivityMixin,
+    SensitivityConfig,
+    sensitivity_request,
+)
 from aquakin.integrate.steady import solve_steady_state
 
 
@@ -701,10 +705,7 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
         params: jnp.ndarray,
         sens_params,
         conditions: SpatialConditions | None = None,
-        sens_rtol: float | None = None,
-        sens_atol=None,
-        param_scale=None,
-        shared_factor: bool | None = None,
+        options: SensitivityConfig = SensitivityConfig(),
     ) -> tuple[BiofilmSolution, jnp.ndarray]:
         """Solve and return the forward sensitivity of the **bulk** ``dC/dtheta``.
 
@@ -725,14 +726,11 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
             Full parameter vector; keyword-only, matching :meth:`solve`.
         sens_params : list of str or int
             Namespaced parameter names (or integer indices into ``params``).
-        sens_rtol, sens_atol, param_scale
-            Sensitivity error-control tolerances (CVODES defaults; see
-            :func:`~aquakin.integrate.forward_sensitivity.augmented_forward_sensitivity`).
-        shared_factor : bool, optional
-            CVODES simultaneous-corrector linear solve. ``None`` (default)
-            auto-selects ``True`` for more than one sensitivity parameter --
-            the regime where factorising the shared diagonal block once is
-            markedly cheaper than the dense augmented solve -- else ``False``.
+        options : SensitivityConfig, optional
+            Tolerances on ``S`` (CVODES defaults: the state's ``rtol`` and
+            ``atol / |theta_k|``) and the linear-solve choice: ``shared_factor``
+            ``None`` uses the simultaneous corrector for more than one
+            sensitivity parameter.
 
         Returns
         -------
@@ -747,14 +745,7 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
         y0 = self._coerce_y0(C0)
         n_comp = self.n_layers + 1
         span = require_increasing_t_span(t_span)
-        request = sensitivity_request(
-            self.model,
-            sens_params,
-            shared_factor=shared_factor,
-            sens_rtol=sens_rtol,
-            sens_atol=sens_atol,
-            param_scale=param_scale,
-        )
+        request = sensitivity_request(self.model, sens_params, options)
         active = conditions if conditions is not None else self.conditions
         n = self.model.n_species
 
