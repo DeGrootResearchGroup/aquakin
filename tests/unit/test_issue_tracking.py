@@ -24,6 +24,7 @@ refs = load_script("_issue_refs")
 link = load_script("check_issue_link")
 progress = load_script("issue_progress")
 audit = load_script("audit_issues")
+typer = load_script("label_issue_type")
 
 
 class FakeGitHub:
@@ -64,6 +65,9 @@ class FakeGitHub:
 
     def add_label(self, number, label):
         self.log.append(("label", number, label))
+
+    def remove_label(self, number, label):
+        self.log.append(("unlabel", number, label))
 
     def create_issue(self, title, body, labels):
         self.log.append(("create", title, body, labels))
@@ -392,6 +396,41 @@ def test_the_audit_lists_issues_without_one_type_label_and_labels_that_differ_fr
     assert text.endswith("\n- delete `june-review`\n\n")
 
 
+# --- the needs-type mark ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("labels", "write", "message"),
+    [
+        ([], ("label", 5, "needs-type"), "Added `needs-type` to #5."),
+        (["area:ui"], ("label", 5, "needs-type"), "Added `needs-type` to #5."),
+        (["bug", "refactor"], ("label", 5, "needs-type"), "Added `needs-type` to #5."),
+        (["bug", "needs-type"], ("unlabel", 5, "needs-type"), "Removed `needs-type` from #5."),
+        (["bug"], None, "#5 already needs no `needs-type`."),
+        (["needs-type"], None, "#5 already carries `needs-type`."),
+        (["stale-scripts"], None, "#5 already needs no `needs-type`."),
+    ],
+)
+def test_an_open_issue_is_marked_needs_type_until_it_has_exactly_one_type(capsys, labels, write, message):
+    github = FakeGitHub([_open(5, labels=labels)])
+    assert typer.main(["--repo", "o/r", "--issue", "5"], github) == 0
+    assert github.log == ([write] if write else [])
+    assert capsys.readouterr().out == message + "\n"
+
+
+@pytest.mark.parametrize("item", [_open(5, state="closed"), _open(5, pull_request={})])
+def test_a_closed_issue_or_a_pull_request_is_left_alone(capsys, item):
+    github = FakeGitHub([item])
+    assert typer.main(["--repo", "o/r", "--issue", "5"], github) == 0
+    assert github.log == []
+    assert capsys.readouterr().out == "#5 is not an open issue; nothing to do.\n"
+
+
+def test_the_needs_type_mark_is_a_declared_status_label():
+    groups = {label.name: label.group for label in audit._labels.load()}
+    assert groups[typer.LABEL] == "status"
+
+
 # --- the gh api wrapper ------------------------------------------------------------------
 
 
@@ -489,11 +528,13 @@ def test_github_label_calls_quote_the_name_and_send_their_fields(gh):
     github.create_label("area:ui", color="c5def5", description="d")
     github.edit_label("good first issue", color="7057ff")
     github.delete_label("area:ui")
+    github.remove_label(5, "needs-type")
     assert github.labelled("area:ui") == [{"number": 4}]
     assert calls() == [
         "api -X POST repos/o/r/labels --input -",
         "api -X PATCH repos/o/r/labels/good%20first%20issue --input -",
         "api -X DELETE repos/o/r/labels/area%3Aui",
+        "api -X DELETE repos/o/r/issues/5/labels/needs-type",
         "api -X GET repos/o/r/issues?state=all&labels=area%3Aui&per_page=100&page=1",
     ]
     sent = [{"name": "area:ui", "color": "c5def5", "description": "d"}, {"color": "7057ff"}]
@@ -550,6 +591,19 @@ def test_the_audit_runs_weekly_and_on_demand_only():
     assert not _runs("issue-audit", "pull_request")
     assert not _runs("issue-audit", "push")
     assert WORKFLOW["permissions"] == {}
+
+
+def test_the_type_mark_runs_on_each_label_change_of_an_issue_and_no_other_job_does():
+    assert set(WORKFLOW[True]["issues"]["types"]) == {"opened", "reopened", "labeled", "unlabeled"}
+    assert _runs("issue-type", "issues")
+    for event in ("pull_request", "push", "schedule", "workflow_dispatch", "merge_group"):
+        assert not _runs("issue-type", event), event
+    for job in ("issue-link", "issue-progress", "issue-audit"):
+        assert not _runs(job, "issues"), job
+    job = WORKFLOW["jobs"]["issue-type"]
+    assert job["permissions"] == {"contents": "read", "issues": "write"}
+    assert job["steps"][-1]["run"] == 'python scripts/label_issue_type.py --repo "$REPO" --issue "$ISSUE"'
+    assert job["steps"][-1]["env"]["ISSUE"] == "${{ github.event.issue.number }}"
 
 
 def test_the_tracking_issue_template_has_numbered_steps_and_no_other_checkboxes():

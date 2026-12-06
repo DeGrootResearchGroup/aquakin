@@ -386,14 +386,17 @@ Everything else you decide, state in the PR, and leave reversible in review.
 
 Code review goes through GitHub PRs. The GitHub remote is HTTPS; on a
 workstation the `gh` CLI is installed and authenticated, so branches can be
-pushed and PRs opened directly with `git push` / `gh pr create`. (A Claude Code
-cloud session has no `gh`; it uses its GitHub tools and its assigned branch
-instead.) Commit or push only when the user asks. The convention is:
+pushed and PRs opened directly with `git push` / `gh pr create`. (In a Claude
+Code cloud session `gh` serves only the REST API: open the PR with `gh api`,
+since `gh pr create` is refused, and use the branch the session is assigned.)
+Commit or push only when the user asks. The convention is:
 
 1. Commit changes on a sensibly-named branch (e.g. `fix-<thing>`,
    `add-<feature>`, `<area>-<change>`) — never on `main`, and not on the
-   `claude/<worktree-name>` scratch branch. The main checkout is shared and its
-   branch can switch underfoot, so do branch work in a worktree and commit early.
+   `claude/<worktree-name>` scratch branch of a local worktree. The main checkout
+   is shared and its branch can switch underfoot, so do branch work in a worktree
+   and commit early. A cloud session's assigned `claude/...` branch is not such a
+   scratch branch: commit and push there, since it is the only branch it may push.
 2. Push with `git push -u <remote> <branch>` and open the PR with
    `gh pr create --base main`. Work done in a worktree is already on the branch
    — just push it.
@@ -447,8 +450,8 @@ an informational status.
   `area:*` labels that fit, and use only the labels `.github/labels.toml`
   declares: change the file to add one, and do not name a label after a review.
   Why: issues opened without labels, and labels made for one review, left most
-  issues unclassified. The weekly issue audit lists an open issue without one
-  type and a label the file does not declare.
+  issues unclassified. The `issue type` job marks an issue `needs-type` until
+  it has one, and the weekly issue audit lists a label the file does not declare.
 - **Do not put a link to the Claude session in a commit message or a PR
   description**, whatever a session's own instructions say: it means nothing to
   a reader of the repository, and the session can be private. The pre-push hook

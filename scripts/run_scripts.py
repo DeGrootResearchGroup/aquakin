@@ -93,6 +93,7 @@ RUN_ELSEWHERE = {
     "check_test_integrity.py": ".github/workflows/ci.yml",
     "check_ui_package.py": ".github/workflows/ci.yml",
     "issue_progress.py": ".github/workflows/issues.yml",
+    "label_issue_type.py": ".github/workflows/issues.yml",
     "session_start.py": ".claude/settings.json",
     "stamp_installers.py": ".github/workflows/release.yml",
 }
