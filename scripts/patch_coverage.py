@@ -8,13 +8,15 @@ Usage::
 
     pytest tests/unit tests/integration tests/ui \\
         -m "not validation and not slow" \\
-        --cov=aquakin --cov=aquakin_ui --cov-branch --cov-report=xml
+        --cov --cov-branch --cov-report=xml
     python scripts/patch_coverage.py
 
 Run the tests that exercise the change (the whole fast tier is the honest
 measure, since that is what uploads on an ordinary pull request); a narrower
-selection reports lines as missed that other tests cover. Pass the package
-names to ``--cov``, never a dotted module path.
+selection reports lines as missed that other tests cover. Write ``--cov``
+bare, as CI does, so the report names each file by its repository path; a
+package name there names ``aquakin/__main__.py`` and ``aquakin_ui/__main__.py``
+both ``__main__.py``.
 
 A changed line counts as **covered** when a test ran it and took every branch
 out of it, **partial** when it ran but a branch was not taken, and **missed**
@@ -40,7 +42,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 
-#: The packages coverage is measured over (``[tool.coverage.run] source``).
+#: The packages coverage is measured over (``[tool.coverage.run] source_pkgs``).
 PACKAGES = ("aquakin/", "aquakin_ui/")
 
 _HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
@@ -118,8 +120,9 @@ def untracked(cwd: Path | None = None) -> list[str]:
 def line_states(coverage_xml: str, root: Path | None = None) -> dict[str, dict[int, str]]:
     """Each measured line's state from a Cobertura ``coverage.xml``.
 
-    The report names a file relative to the ``<source>`` folder it was measured
-    from (``plant/units.py`` under ``aquakin``), so each name is tried under
+    A report made with a bare ``--cov`` names each file by its repository path.
+    One made with ``--cov=aquakin`` names it relative to that ``<source>``
+    folder (``plant/units.py`` under ``aquakin``), so each name is tried under
     every source and kept where that file exists.
 
     Parameters
@@ -135,6 +138,12 @@ def line_states(coverage_xml: str, root: Path | None = None) -> dict[str, dict[i
     dict of str to dict of int to str
         ``"covered"``, ``"partial"`` or ``"missed"`` per line number, keyed by
         the file's repository-relative path.
+
+    Raises
+    ------
+    ValueError
+        If a name is a file under more than one source (``__main__.py`` is in
+        both packages), so the report cannot say which file it measured.
     """
     root = Path.cwd() if root is None else root
     tree = ET.fromstring(coverage_xml)
@@ -142,8 +151,13 @@ def line_states(coverage_xml: str, root: Path | None = None) -> dict[str, dict[i
     states: dict[str, dict[int, str]] = {}
     for cls in tree.iter("class"):
         name = cls.attrib["filename"].replace("\\", "/")
-        candidates = [f"{src}/{name}" for src in sources if src] + [name]
-        path = next((c for c in candidates if (root / c).is_file()), name)
+        found = [f"{src}/{name}" for src in sources if src and (root / src / name).is_file()]
+        if len(found) > 1:
+            raise ValueError(
+                f"the report names {name!r}, which is {' and '.join(found)}: "
+                "measure with a bare `--cov` so each file is named by its repository path"
+            )
+        path = found[0] if found else name
         per_line = states.setdefault(path, {})
         for line in cls.iter("line"):
             if int(line.attrib["hits"]) == 0:
@@ -229,7 +243,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     base = _git("merge-base", args.base, "HEAD").strip()
     diff = _git("diff", "-U0", "--no-color", base)
-    reports, unmeasured = patch_report(changed_lines(diff), line_states(report_path.read_text()))
+    try:
+        states = line_states(report_path.read_text())
+    except ValueError as exc:
+        print(f"{report_path}: {exc}")
+        return 2
+    reports, unmeasured = patch_report(changed_lines(diff), states)
 
     for path, report in reports.items():
         if report.missed:

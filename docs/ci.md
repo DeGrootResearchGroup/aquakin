@@ -148,11 +148,14 @@ nor concentrating it in a few files makes the whole suite fast.
     on two workers) and its solves run in the `python -m aquakin serve` worker
     processes it starts, not in the test process, so memory does not call for
     shards. It needs no recorded durations. It is the only job that measures
-    `aquakin_ui` coverage (`--cov=aquakin --cov=aquakin_ui`); the other jobs
-    measure `aquakin` only, since none of their tests imports the editor, and
-    listing it there would add an unexercised package to the slow, validation
-    and heavy flags. `[tool.coverage.run] source` names both packages, so a
-    local `pytest --cov` measures both.
+    `aquakin_ui` coverage. Every job runs with a bare `--cov`, so the packages
+    come from `[tool.coverage.run] source_pkgs` (both), and a package no test
+    of the job imports is left out of its report: the other jobs' tests never
+    import the editor, so the slow, validation and heavy flags hold `aquakin`
+    only. Naming a package (`--cov=aquakin`) would make it a `source` folder,
+    which coverage cuts from the front of each file name in `coverage.xml`, and
+    `aquakin/__main__.py` and `aquakin_ui/__main__.py` would both be written
+    `__main__.py`.
   - **`docs-examples`**: the code examples in `README.md` and the user guide,
     run by Sybil (the root `conftest.py`): each page's python blocks run in
     order in one namespace, so a page fails as a reader would find it broken.
@@ -245,7 +248,7 @@ nor concentrating it in a few files makes the whole suite fast.
 
   ```bash
   pytest tests/unit tests/integration tests/ui -m "not validation and not slow" \
-      --cov=aquakin --cov=aquakin_ui --cov-branch --cov-report=xml
+      --cov --cov-branch --cov-report=xml
   python scripts/patch_coverage.py          # --base origin/main --fail-under 100
   ```
 
@@ -254,8 +257,9 @@ nor concentrating it in a few files makes the whole suite fast.
   line that no test ran, or that ran with a branch not taken, exiting non-zero
   below the target. Running only the tests that exercise the change is quicker
   and usually enough; the whole fast tier is the exact equivalent of what
-  uploads on an ordinary PR. Pass the package names to `--cov`, never a dotted
-  module path.
+  uploads on an ordinary PR. Write `--cov` bare, as CI does: a package name
+  there turns the file names in `coverage.xml` into ones that clash (`__main__.py`
+  for both packages), and a dotted module path aborts the interpreter.
 
   Two consequences contributors will hit:
   - **The fast-tier-only upload matters.** On a normal PR only the fast tier

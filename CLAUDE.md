@@ -519,7 +519,7 @@ act on the following:
      report what ran and what did not.
    - **Measure patch coverage locally before you push**; do not find out from
      CI. Run the fast tier (or the tests that exercise the change) with
-     `--cov=aquakin --cov=aquakin_ui --cov-branch --cov-report=xml`, then
+     `--cov --cov-branch --cov-report=xml`, then
      `python scripts/patch_coverage.py`, which lists every changed line that is
      missed or only partly covered and exits non-zero below 100%. A push whose
      only purpose is to turn Codecov green costs a full CI run.

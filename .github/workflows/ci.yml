@@ -423,7 +423,7 @@ jobs:
         run: >-
           pytest tests/unit -m "$FAST_MARKERS" -q -rs -n 2
           --splits 2 --group ${{ matrix.group }}
-          --cov=aquakin --cov-report=xml
+          --cov --cov-report=xml
           --durations=15 --timeout=600 --timeout-method=thread
           --max-worker-restart=0
 
@@ -498,7 +498,7 @@ jobs:
           -o faulthandler_timeout=120
           --splits 6 --group ${{ matrix.group }}
           --durations-path "$RUNNER_TEMP/count-split-not-durations.json"
-          --cov=aquakin --cov-report=xml
+          --cov --cov-report=xml
           --durations=15 --timeout=600 --timeout-method=thread
           --max-worker-restart=0
 
@@ -557,7 +557,7 @@ jobs:
         # See the same flags in `unit`.
         run: >-
           pytest tests/ui -m "$FAST_MARKERS" -q -rs -n 2
-          --cov=aquakin --cov=aquakin_ui --cov-report=xml
+          --cov --cov-report=xml
           --durations=15 --timeout=600 --timeout-method=thread
           --max-worker-restart=0
 
@@ -932,7 +932,7 @@ jobs:
         run: >-
           pytest -m "slow and not validation and not heavy" -q -n 1
           --splits 8 --group ${{ matrix.group }}
-          --cov=aquakin --cov-report=xml
+          --cov --cov-report=xml
           --durations=15 --timeout=900 --timeout-method=thread
           --max-worker-restart=0
 
@@ -1133,7 +1133,7 @@ jobs:
         run: >-
           pytest -m "heavy and not xheavy" -q -n 1
           --splits 11 --group ${{ matrix.group }}
-          --cov=aquakin --cov-report=xml
+          --cov --cov-report=xml
           --durations=15 --timeout=1800 --timeout-method=thread
 
       - name: Upload coverage to Codecov
@@ -1191,7 +1191,7 @@ jobs:
         # The lone >16 GB test, alone in a fresh process.
         run: >-
           pytest -m xheavy -q -n 1
-          --cov=aquakin --cov-report=xml
+          --cov --cov-report=xml
           --durations=15 --timeout=1800 --timeout-method=thread
 
       - name: Upload coverage to Codecov
@@ -1272,7 +1272,7 @@ jobs:
         run: >-
           pytest -m "validation and not heavy" -q -n 1
           --splits 4 --group ${{ matrix.group }}
-          --cov=aquakin --cov-report=xml
+          --cov --cov-report=xml
           --durations=15 --timeout=900 --timeout-method=thread --max-worker-restart=0
 
       - name: Upload coverage to Codecov
