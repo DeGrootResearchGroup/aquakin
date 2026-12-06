@@ -226,6 +226,14 @@ def test_the_check_reads_a_description_file_and_lists_every_problem(tmp_path, ca
     assert capsys.readouterr().out == "Tracked by no issue.\n"
 
 
+def test_a_pull_request_dependabot_opens_needs_no_reference(capsys):
+    """Dependabot cannot write the references; a person still needs them."""
+    bot = {"number": 9, "body": "Bumps actions/checkout from 4 to 5.", "user": {"login": "dependabot[bot]"}}
+    person = {**bot, "number": 10, "user": {"login": "someone"}}
+    assert link.main(["--repo", "o/r", "--pr", "9"], FakeGitHub(pulls=[bot])) == 0
+    assert capsys.readouterr().out == "Opened by Dependabot, which writes no issue references.\n"
+    assert link.main(["--repo", "o/r", "--pr", "10"], FakeGitHub(pulls=[person])) == 1
+
 # --- ticking on merge ----------------------------------------------------------------
 
 
@@ -385,7 +393,7 @@ def test_the_audit_lists_issues_without_one_type_label_and_labels_that_differ_fr
             _open(1, labels=["bug"]),
             _open(2, labels=["june-review", "area:plant"]),
             _open(3, labels=["bug", "enhancement"]),
-            _open(4, labels=["stale-scripts"]),
+            _open(4, labels=["weekly-scripts"]),
         ],
         labels=existing,
     )
@@ -408,7 +416,7 @@ def test_the_audit_lists_issues_without_one_type_label_and_labels_that_differ_fr
         (["bug", "needs-type"], ("unlabel", 5, "needs-type"), "Removed `needs-type` from #5."),
         (["bug"], None, "#5 already needs no `needs-type`."),
         (["needs-type"], None, "#5 already carries `needs-type`."),
-        (["stale-scripts"], None, "#5 already needs no `needs-type`."),
+        (["weekly-scripts"], None, "#5 already needs no `needs-type`."),
     ],
 )
 def test_an_open_issue_is_marked_needs_type_until_it_has_exactly_one_type(capsys, labels, write, message):

@@ -509,7 +509,8 @@ order).
   open; a `Part of` issue must have a checklist whose named steps exist and are
   unticked; and a PR that finishes the last unticked steps must say `Closes`.
   It reads the description through the API, so re-running it after an edit
-  sees the edit. On `merge_group` it passes without checking: the queue changes
+  sees the edit. A PR opened by `dependabot[bot]` passes unchecked: no issue
+  tracks a version bump, and Dependabot cannot write the references. On `merge_group` it passes without checking: the queue changes
   neither the description nor the issues, and a required check that skipped
   there would hold the queue forever.
 - **`issue progress`** (each push to `main`) runs `scripts/issue_progress.py`:
@@ -543,7 +544,7 @@ only when code is pushed, and a description edit pushes nothing.
 group: one `type` on every issue (`bug`, `enhancement`, `refactor`,
 `documentation`, `testing`, `question`); optional `area:*` labels named after the
 packages; the `parity` theme; GitHub's triage labels; the labels the issue
-scripts apply (`issue-hygiene`, `stale-scripts`, `ready-to-close`,
+scripts apply (`issue-hygiene`, the `weekly-*` labels, `ready-to-close`,
 `needs-type`); and the
 `pull-request` labels `ci.yml` reads by name. A pull request carries only the
 last kind, since its issue carries the type. No label is named after the review
@@ -555,21 +556,46 @@ issue; the weekly audit lists what is left to apply.
 `tests/unit/test_labels.py` checks that every label `ci.yml` and the scripts
 read is declared in its group.
 
-**Weekly scripts run (`.github/workflows/scripts.yml`).** The probes,
-benchmarks and generators under `scripts/` are run by hand, so a change to the
-package can leave one broken for months. The `scripts still run` job (Monday
-08:47 UTC, and on demand) runs `scripts/run_scripts.py`, which makes one short
-real run of each, about twenty minutes in all, rather than a per-PR test that
-would cost minutes and could not catch every break anyway. A run passes when it
-exits 0. A generator (the BSM influent files) must also reproduce its committed
-output exactly. What the other runs rewrite (the golden numbers, the app icon)
-is put back. A failure opens the issue labelled `stale-scripts`, or comments on
-it, and the next clean run closes it. Every script is listed in the runner's
-`RUNS`, in `RUN_ELSEWHERE` (with the file that runs it) or in `SKIPPED` (with
-why), and `tests/unit/test_run_scripts.py` fails on a script in none of them.
-A new script therefore has to be placed when it is added. Run
-`python scripts/run_scripts.py [script ...]` locally on a clean working tree.
-The job is not a required check.
+**Dependabot (`.github/dependabot.yml`).** Each Monday Dependabot opens one
+pull request bumping every GitHub Action the workflows use that has a new
+release, so an action version GitHub retires does not fail the workflows on
+the day it goes. It adds no labels (its defaults are not declared in
+`.github/labels.toml`). The Python dependencies are left to `constraints.txt`,
+updated by hand, and to the weekly checks below.
+
+**Weekly checks (`.github/workflows/weekly.yml`).** Things that go stale
+without any pull request breaking them, checked Mondays at 08:47 UTC and on
+demand. None of the four jobs is a required check:
+- **`scripts still run`** runs `scripts/run_scripts.py`: one short real run of
+  each probe, benchmark and generator under `scripts/`, about twenty minutes in
+  all. A run passes when it exits 0; a generator (the BSM influent files) must
+  also reproduce its committed output. What the other runs rewrite (the golden
+  numbers, the app icon) is put back. Every script is listed in the runner's
+  `RUNS`, in `RUN_ELSEWHERE` (with the file that runs it) or in `SKIPPED` (with
+  why), and `tests/unit/test_run_scripts.py` fails on a script in none of them,
+  so a new script has to be placed when it is added.
+- **`examples still run`** runs `scripts/run_scripts.py --examples --jobs 4`:
+  every `examples/*.py`, found by name (a new one is run without being listed),
+  each in a scratch folder with the checkout first on `PYTHONPATH`. About an
+  hour of solves, four at a time. One that writes into the repository fails.
+- **`fast tiers at the newest dependency releases`** installs `.[test]` with no
+  `constraints.txt`, on the newest Python (3.14, which the classifiers do not
+  list yet), and runs the unit, integration and ui fast tiers. The requirements
+  have no upper bounds, so this is what a fresh install gets; the per-PR jobs
+  test only the pinned versions.
+- **`fast tiers at the oldest dependency releases allowed`** installs aquakin
+  with `uv pip install --resolution lowest-direct` on Python 3.11, then the test
+  tools held to those versions, and runs the unit and integration fast tiers. It
+  checks the floors in `pyproject.toml`. The `mcp` extra needs a newer pydantic
+  than aquakin's floor, so it is not installed and the `test_mcp_*` files are
+  left out.
+
+Each job reports to its own issue, labelled `weekly-<check>`
+(`scripts/weekly_issue.py`): a failure opens it, or comments on it when it is
+open, and the next clean run closes it. A test job's issue step runs whatever
+the earlier steps did, so a failed install is reported too, with the log's last
+lines. Run `python scripts/run_scripts.py [--examples] [name ...]` locally on a
+clean working tree.
 
 **Merge queue.** The workflow also runs on `merge_group`, the event of GitHub's
 merge queue. Choosing "Merge when ready" on an approved PR adds it to the queue.
@@ -597,7 +623,7 @@ group size 1. Each queued PR then reruns the fast gate on the combination, about
 30 minutes and the cost of one more fast-gate run per merge.
 
 A green fast gate is the merge gate. The package requires Python 3.11 or later
-(`requires-python >= 3.11`), because the dependency floors (jax/jaxlib 0.10,
+(`requires-python >= 3.11`), because the dependency floors (jax/jaxlib 0.10.2,
 diffrax 0.7.2, optimistix 0.1) require it; CI tests 3.11, 3.12 and 3.13. The
 `unit` and `ui` jobs run on 3.11 and 3.13 and guard both ends of the range;
 `integration`, `slow`, `validation` and the heavy tier run on 3.12 only, since

@@ -159,10 +159,29 @@ color = "bfdadc"
 description = "The weekly issue audit's report (scripts/audit_issues.py)"
 
 [[label]]
-name = "stale-scripts"
+name = "weekly-scripts"
 group = "report"
 color = "bfdadc"
-description = "A script under scripts/ no longer runs (scripts/run_scripts.py)"
+description = "A script under scripts/ no longer runs (.github/workflows/weekly.yml)"
+replaces = ["stale-scripts"]
+
+[[label]]
+name = "weekly-examples"
+group = "report"
+color = "bfdadc"
+description = "An example under examples/ no longer runs (.github/workflows/weekly.yml)"
+
+[[label]]
+name = "weekly-latest-deps"
+group = "report"
+color = "bfdadc"
+description = "The tests fail against the newest dependency releases (.github/workflows/weekly.yml)"
+
+[[label]]
+name = "weekly-lowest-deps"
+group = "report"
+color = "bfdadc"
+description = "The tests fail against the oldest dependency releases allowed (.github/workflows/weekly.yml)"
 
 # --- status ----------------------------------------------------------------
 

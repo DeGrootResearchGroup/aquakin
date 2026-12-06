@@ -118,9 +118,9 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   - `design` (reactor only): `design.yaml`, the optimized experiments as an `experiments:` list
     (owner's decision on #933: it pastes into a fisher or calibrate study), the criterion and
     each parameter's std at the start and at the optimum.
-  - `scenarios` (`.claude/notes/scenarios-design.md`): `scenarios` or a `sweep` and the simulate
-    settings; `scenarios.yaml` and `scenarios/<name>/`, written by `_run_simulate` with an index
-    of its own (`build_index` leaves such a folder out). Read one run by `scenario=`, never a path.
+  - `scenarios` (`.claude/notes/scenarios-design.md`): each `scenarios/<name>/` is written by
+    `_run_simulate` with its own index (`build_index` leaves it out); read one by `scenario=`, never
+    a path. `comparison.csv` takes every number from `evaluation_figures`: never a second way.
   Data and initial-state files are part of the study's fingerprint.
 
 ## Saved results: index, statistics, reading a slice (`plant/saved/`, `query.py`)
