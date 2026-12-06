@@ -85,7 +85,7 @@ def _batch_sensitivity_own_tolerance(simple_model, _make_plant):
         (0.0, 20.0),
         params=simple_model.default_parameters(),
         sens_params=["A_to_B.k"],
-        sens_atol=1e-8,
+        options=aquakin.SensitivityConfig(atol=1e-8),
     )
 
 

@@ -510,7 +510,10 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
             them for a :class:`DispersedFlowReactor`), or indices into its
             vector, to differentiate with respect to.
         options : SensitivityConfig, optional
-            The sensitivity's error control.
+            Tolerances on ``S`` (CVODES defaults: the state's ``rtol`` and
+            ``atol / |theta_k|``) and the linear-solve choice: ``shared_factor``
+            ``None`` uses the simultaneous corrector for more than one
+            sensitivity parameter.
 
         Returns
         -------
@@ -531,14 +534,7 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
         full = self._checked(params)
         if full.shape[0] < view.n_params:
             full = jnp.concatenate([full, view.default_parameters()[full.shape[0] :]])
-        request = sensitivity_request(
-            view,
-            sens_params,
-            shared_factor=options.shared_factor,
-            sens_rtol=options.rtol,
-            sens_atol=options.atol,
-            param_scale=options.param_scale,
-        )
+        request = sensitivity_request(view, sens_params, options)
         y0 = self._initial_profile(C0)
         fields = self._fields(conditions)
         constants, expressions = self._inlet(inlet)

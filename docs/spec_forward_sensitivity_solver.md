@@ -183,8 +183,9 @@ sol, S = reactor.solve_sensitivity(
     params,                 # full parameter vector; keyword-only, matching reactor.solve
     sens_params,            # list[str] | (k,) int indices of free params in `params`
     conditions=None,
-    sens_rtol=None, sens_atol=None,   # default to rtol/atol scaled by |param|
-    shared_factor=True,     # CVODES simultaneous corrector (Option A); False -> Option B
+    options=SensitivityConfig(),  # rtol / atol on S (default: rtol, atol scaled by
+                                  # |param|), param_scale, and shared_factor (CVODES
+                                  # simultaneous corrector, Option A; False -> Option B)
 )
 # sol : the usual Solution (trajectory of y at t_eval)
 # S   : ndarray, shape (n_t, n_obs_or_n_species, n_sens_params) -- dy/dparam

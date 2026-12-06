@@ -44,6 +44,7 @@ from aquakin.integrate.events import (
 )
 from aquakin.integrate.forward_sensitivity import (
     ForwardSensitivityMixin,
+    SensitivityConfig,
     prepare_sensitivity,
     sensitivity_request,
 )
@@ -367,10 +368,7 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
         params: jnp.ndarray,
         sens_params,
         conditions: SpatialConditions | None = None,
-        sens_rtol: float | None = None,
-        sens_atol=None,
-        param_scale=None,
-        shared_factor: bool | None = None,
+        options: SensitivityConfig = SensitivityConfig(),
     ) -> tuple[BatchSolution, jnp.ndarray]:
         """Solve and return the forward sensitivity ``dC/dtheta`` alongside ``C``.
 
@@ -388,16 +386,11 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
         sens_params : list of str or int
             Namespaced parameter names (or integer indices into ``params``) to
             differentiate with respect to.
-        sens_rtol, sens_atol, param_scale
-            Sensitivity error-control tolerances. Defaults follow CVODES:
-            ``rtol_S = rtol`` and ``atol_S = atol / |theta_k|``. See
-            :func:`~aquakin.integrate.forward_sensitivity.augmented_forward_sensitivity`.
-        shared_factor : bool, optional
-            Use the CVODES simultaneous-corrector linear solve (factorise the
-            shared diagonal block once, forward-substitute across the
-            sensitivity columns). ``None`` (default) auto-selects: ``True`` for
-            more than one sensitivity parameter (where it is markedly cheaper
-            than the dense augmented solve), ``False`` for a single parameter.
+        options : SensitivityConfig, optional
+            Tolerances on ``S`` (CVODES defaults: the state's ``rtol`` and
+            ``atol / |theta_k|``) and the linear-solve choice: ``shared_factor``
+            ``None`` uses the simultaneous corrector for more than one
+            sensitivity parameter.
 
         Returns
         -------
@@ -408,14 +401,7 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
             ``(n_t, n_species, n_sens_params)``.
         """
         C0, params = prepare_sensitivity(self.model, C0, params)
-        request = sensitivity_request(
-            self.model,
-            sens_params,
-            shared_factor=shared_factor,
-            sens_rtol=sens_rtol,
-            sens_atol=sens_atol,
-            param_scale=param_scale,
-        )
+        request = sensitivity_request(self.model, sens_params, options)
         span = require_increasing_t_span(t_span)
         active = conditions if conditions is not None else self.conditions
         model = self.model

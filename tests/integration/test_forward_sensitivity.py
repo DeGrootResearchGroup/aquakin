@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from aquakin.integrate.forward_sensitivity import sensitivity_request
 
 # This module mixes three tiers (see the per-test markers):
 #   * fast gate     -- cheap correctness/equivalence checks on the toy decay
@@ -207,6 +208,41 @@ def test_sensitivity_atol_defaults_and_overrides():
     )
 
 
+def test_sensitivity_request_carries_every_option(simple_model):
+    """Each ``SensitivityConfig`` field reaches the resolved request the solve
+    reads, and ``shared_factor=None`` is chosen from the parameter count."""
+    options = aquakin.SensitivityConfig(
+        rtol=1e-9, atol=1e-11, param_scale=3.0, shared_factor=False
+    )
+    request = sensitivity_request(simple_model, ["A_to_B.k"], options)
+    assert request.free_idx.tolist() == [0]
+    assert (request.sens_rtol, request.sens_atol, request.param_scale) == (1e-9, 1e-11, 3.0)
+    assert request.shared_factor is False
+    chosen = sensitivity_request(simple_model, ["A_to_B.k"], aquakin.SensitivityConfig())
+    assert chosen.shared_factor is False and chosen.sens_rtol is None
+
+
+def test_a_tighter_sensitivity_rtol_reaches_the_solve(simple_model):
+    """``options=SensitivityConfig(rtol=1e-10)`` brings the batch ``dA/dk`` to
+    the closed form ``-t exp(-k t)`` about a thousand times closer than the
+    default (measured: 2e-5 against 2e-8 relative), so the option is used."""
+    reactor = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(T=293.15))
+    p = simple_model.default_parameters()
+    t = jnp.linspace(1.0, 40.0, 8)
+    exact = -t * np.exp(-float(p[0]) * t)
+
+    def error(options):
+        _, S = reactor.solve_sensitivity(
+            jnp.asarray([1.0, 0.0]), (0.0, 40.0), t, params=p,
+            sens_params=["A_to_B.k"], options=options,
+        )
+        return float(np.max(np.abs(np.asarray(S[:, 0, 0]) - exact) / np.abs(exact)))
+
+    default, tight = error(aquakin.SensitivityConfig()), error(aquakin.SensitivityConfig(rtol=1e-10))
+    assert tight < 1e-6
+    assert tight < default / 100
+
+
 def test_shared_factor_matches_dense_single_param(simple_model):
     # The simultaneous corrector solves the same Newton system as the dense
     # path, so shared_factor=True must reproduce shared_factor=False exactly.
@@ -220,10 +256,12 @@ def test_shared_factor_matches_dense_single_param(simple_model):
     k = float(p[0])
     t_eval = jnp.linspace(0.0, 20.0, 11)
     _, S_dense = reactor.solve_sensitivity(
-        C0, (0.0, 20.0), t_eval, params=p, sens_params=["A_to_B.k"], shared_factor=False
+        C0, (0.0, 20.0), t_eval, params=p, sens_params=["A_to_B.k"],
+        options=aquakin.SensitivityConfig(shared_factor=False),
     )
     _, S_shared = reactor.solve_sensitivity(
-        C0, (0.0, 20.0), t_eval, params=p, sens_params=["A_to_B.k"], shared_factor=True
+        C0, (0.0, 20.0), t_eval, params=p, sens_params=["A_to_B.k"],
+        options=aquakin.SensitivityConfig(shared_factor=True),
     )
     assert float(jnp.max(jnp.abs(S_dense - S_shared))) < 1e-12
     # and still exact against the closed form
@@ -242,10 +280,12 @@ def test_shared_factor_matches_dense_multi_param():
     t_eval = jnp.linspace(0.0, 5.0, 6)
     r = aquakin.BatchReactor(net, cond)
     _, S_dense = r.solve_sensitivity(
-        C0, (0.0, 5.0), t_eval, params=p, sens_params=names, shared_factor=False
+        C0, (0.0, 5.0), t_eval, params=p, sens_params=names,
+        options=aquakin.SensitivityConfig(shared_factor=False),
     )
     _, S_shared = r.solve_sensitivity(
-        C0, (0.0, 5.0), t_eval, params=p, sens_params=names, shared_factor=True
+        C0, (0.0, 5.0), t_eval, params=p, sens_params=names,
+        options=aquakin.SensitivityConfig(shared_factor=True),
     )
     assert S_dense.shape == S_shared.shape == (6, net.n_species, len(names))
     assert float(jnp.max(jnp.abs(S_dense - S_shared))) < 1e-12
@@ -367,10 +407,12 @@ def test_shared_factor_biofilm_matches_dense(stiff_sewer_model):
     names = ["mu_h", "q_m", "k_h2"]
     t_eval = jnp.array([0.0, 0.05])
     _, S_dense = r.solve_sensitivity(
-        C0, (0.0, 0.05), t_eval, params=p, sens_params=names, shared_factor=False
+        C0, (0.0, 0.05), t_eval, params=p, sens_params=names,
+        options=aquakin.SensitivityConfig(shared_factor=False),
     )
     _, S_shared = r.solve_sensitivity(
-        C0, (0.0, 0.05), t_eval, params=p, sens_params=names, shared_factor=True
+        C0, (0.0, 0.05), t_eval, params=p, sens_params=names,
+        options=aquakin.SensitivityConfig(shared_factor=True),
     )
     assert bool(jnp.all(jnp.isfinite(S_shared)))
     assert S_shared.shape == (2, n, 3)

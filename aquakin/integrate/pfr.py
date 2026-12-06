@@ -29,6 +29,7 @@ from aquakin.integrate._config import SolverSettings
 from aquakin.integrate._solver import check_solve_result
 from aquakin.integrate.forward_sensitivity import (
     ForwardSensitivityMixin,
+    SensitivityConfig,
     prepare_sensitivity,
     sensitivity_request,
 )
@@ -204,10 +205,7 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
         params: jnp.ndarray,
         sens_params,
         conditions: SpatialConditions | None = None,
-        sens_rtol: float | None = None,
-        sens_atol=None,
-        param_scale=None,
-        shared_factor: bool | None = None,
+        options: SensitivityConfig = SensitivityConfig(),
     ) -> tuple[PFRSolution, jnp.ndarray]:
         """Solve and return the forward sensitivity ``dC/dtheta`` along the axis.
 
@@ -224,12 +222,11 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
             Full parameter vector; keyword-only, matching :meth:`solve`.
         sens_params : list of str or int
             Namespaced parameter names (or integer indices into ``params``).
-        sens_rtol, sens_atol, param_scale
-            Sensitivity error-control tolerances (CVODES defaults).
-        shared_factor : bool, optional
-            CVODES simultaneous-corrector linear solve. ``None`` (default)
-            auto-selects ``True`` for more than one sensitivity parameter, else
-            ``False``.
+        options : SensitivityConfig, optional
+            Tolerances on ``S`` (CVODES defaults: the state's ``rtol`` and
+            ``atol / |theta_k|``) and the linear-solve choice: ``shared_factor``
+            ``None`` uses the simultaneous corrector for more than one
+            sensitivity parameter.
 
         Returns
         -------
@@ -240,14 +237,7 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
             ``(n_points, n_species, n_sens_params)``.
         """
         C0, params = prepare_sensitivity(self.model, C0, params)
-        request = sensitivity_request(
-            self.model,
-            sens_params,
-            shared_factor=shared_factor,
-            sens_rtol=sens_rtol,
-            sens_atol=sens_atol,
-            param_scale=param_scale,
-        )
+        request = sensitivity_request(self.model, sens_params, options)
         active = conditions if conditions is not None else self.conditions
         if active.n_locations != self.conditions.n_locations:
             raise ValueError(
