@@ -124,9 +124,10 @@ class DosingUnit(FlowParameterized):
 
     The unit is stateless: a fixed dose needs no state, and a feedback dose's PI
     integral lives in the auto-wired controller. The controller senses the
-    sensor's reactor state (so the dose-flow signal is available during the stream
-    sweep, where this unit's output is computed); the sensor must therefore be a
-    reactor whose output concentration is its state (a :class:`CSTRUnit`).
+    sensor's outlet as its state sets it (so the dose-flow signal is available
+    during the stream sweep, where this unit's output is computed); the sensor
+    must therefore be a unit whose state determines the measured species there
+    (a reactor, :class:`~aquakin.plant.units.SensedUnit`).
 
     Parameters
     ----------

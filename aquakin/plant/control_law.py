@@ -29,7 +29,7 @@ stream sweep, from the sensed unit's state, so no flow exists yet.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -149,6 +149,29 @@ class ControlLaw:
     def reads_stream(self) -> bool:
         """Whether the law reads the sensed stream (a species or a channel)."""
         return bool(self.species or self.channels)
+
+    def species_read(self, species: Sequence[str]) -> frozenset[str]:
+        """The species of the sensed stream the law's value depends on: those it
+        names in brackets, and every species a channel it reads weights, at any
+        composition parameters.
+
+        Parameters
+        ----------
+        species : sequence of str
+            The sensed model's species, in order.
+
+        Returns
+        -------
+        frozenset of str
+        """
+        read = set(self.species)
+        if self._weights is not None:
+            W, _idx, _theta0, dW = self._weights
+            weighted = np.any(np.asarray(W) != 0, axis=1)
+            if np.asarray(dW).size:
+                weighted |= np.any(np.asarray(dW) != 0, axis=(0, 2))
+            read.update(sp for sp, w in zip(species, weighted, strict=True) if w)
+        return frozenset(read)
 
     def __call__(self, t, C, signals: Mapping, params, constants=None) -> jnp.ndarray:
         """The law's value.

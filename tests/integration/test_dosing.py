@@ -254,7 +254,7 @@ def test_feedback_dose_sensor_must_be_a_reactor(asm1):
     p.add_unit(DosingUnit("carbon", r, setpoint=1.0, measured_species="SNO",
                           sensor="mix", flow_max=10.0))
     p.add_unit(MixerUnit("mix", ["a"], asm1))            # stateless: no concentration state
-    with pytest.raises(ValueError, match="not a concentration vector"):
+    with pytest.raises(ValueError, match="concentrations from its own state: they follow its feed"):
         p._build_state_layout()
 
 

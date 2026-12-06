@@ -194,6 +194,11 @@ class StorageTank(SizedUnit):
         Q_in_stored = jnp.where(filling_full, 0.0, Q_in)
         return Q_out, Q_bypass, Q_in_stored
 
+    def sensed_species(self, port: str) -> frozenset[str]:
+        """Every species on the released ``out`` stream (the tank's contents);
+        none on ``bypass``, which carries the feed (:class:`SensedUnit`)."""
+        return frozenset(self.model.species) if port == "out" else frozenset()
+
     def compute_outputs(
         self,
         t: jnp.ndarray,

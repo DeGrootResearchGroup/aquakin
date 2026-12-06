@@ -35,7 +35,7 @@ from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.streams import Stream, mixed_scalars
-from aquakin.plant.units import ControlLoop, PILoopSettings
+from aquakin.plant.units import ControlLoop, PILoopSettings, StateOutletsUnit
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -1009,7 +1009,7 @@ class AerationUnit(FlowParameterized):
 
 
 @dataclass
-class CSTRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
+class CSTRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, CouplingAware):
     """A single continuous-flow stirred tank with kinetics + aeration.
 
     Parameters

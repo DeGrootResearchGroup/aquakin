@@ -116,7 +116,7 @@ def test_aeration_controller_senses_non_concentration_unit():
             aeration=Aeration(do_setpoint=2.0, sensor="mix"),
         )
     )
-    with pytest.raises(ValueError, match="state is not a concentration vector"):
+    with pytest.raises(ValueError, match="concentrations from its own state: they follow its feed"):
         plant._build_state_layout()  # runs _materialize_aeration
 
 

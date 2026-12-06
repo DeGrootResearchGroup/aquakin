@@ -10,7 +10,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from aquakin.plant.units import SignalCheckedUnit, SignalProducer
+from aquakin.plant.errors import WiringError
+from aquakin.plant.translators import IdentityTranslator, UnitScalingTranslator
+from aquakin.plant.units import SensedUnit, SignalCheckedUnit, SignalProducer, SpeciesReader
 
 
 def validate_control_signals(units: Mapping) -> None:
@@ -82,6 +84,82 @@ def validate_control_signals(units: Mapping) -> None:
                     f"(e.g. a PIController) that publishes '{sig}', or fix "
                     f"the signal name."
                 )
+
+
+def check_sensed_inputs(units: Mapping, inputs_by_unit: Mapping[str, Sequence]) -> None:
+    """Check that every signal producer reads only what its sensor can supply.
+
+    The bus is computed before the plant's stream sweep, so a producer's sensed
+    stream is the source unit's outlet evaluated from its state
+    (:func:`~aquakin.plant.units.sensed_concentration`). That is the outlet the
+    sweep gives only for the species the source declares
+    (:meth:`~aquakin.plant.units.SensedUnit.sensed_species`): any other read
+    would be a number that is not the concentration it names. Each producer's
+    reads (:class:`~aquakin.plant.units.SpeciesReader`, or every species when it
+    does not declare them) are checked against that declaration. Through a
+    translator that mixes species, every species of the source is read.
+
+    Parameters
+    ----------
+    units : mapping of str to Unit
+        The plant's units, by name.
+    inputs_by_unit : mapping of str to sequence of Connection
+        The connections into each unit.
+
+    Raises
+    ------
+    WiringError
+        If a producer reads a species its source unit cannot supply from its
+        state on the connected outlet.
+    """
+    for name, unit in units.items():
+        if not isinstance(unit, SignalProducer):
+            continue
+        for conn in inputs_by_unit.get(name, ()):
+            if conn.from_unit is None:
+                continue
+            source = units[conn.from_unit]
+            read = _species_read(unit, source, conn)
+            offered = (
+                source.sensed_species(conn.from_port)
+                if isinstance(source, SensedUnit)
+                else frozenset()
+            )
+            missing = read - offered
+            if missing:
+                raise WiringError(_unsensed_message(name, conn, source, missing, offered))
+
+
+def _species_read(unit, source, conn) -> frozenset[str]:
+    """The source species ``unit`` reads through connection ``conn``."""
+    every = frozenset(source.model.species)
+    if not isinstance(unit, SpeciesReader):
+        return every
+    read = unit.species_read(conn.to_port)
+    if read and not isinstance(conn.translator, (IdentityTranslator, UnitScalingTranslator)):
+        return every  # a translator that mixes species reads all of the source's
+    return read
+
+
+def _unsensed_message(name: str, conn, source, missing, offered) -> str:
+    """Why ``name`` cannot read ``missing`` from ``conn``'s source, and the fix."""
+    where = f"'{conn.from_unit}.{conn.from_port}'"
+    if not offered:
+        why = (
+            f"'{conn.from_unit}' ({type(source).__name__}) does not set that outlet's "
+            f"concentrations from its own state: they follow its feed"
+        )
+    else:
+        why = (
+            f"from its own state '{conn.from_unit}' sets only {sorted(offered)} there; "
+            f"the rest follow its feed"
+        )
+    return (
+        f"Unit '{name}' reads {sorted(missing)} from {where}, but {why}. Controllers are evaluated before the plant's streams, "
+        f"so they can only sense what a unit's state determines. Sense a reactor "
+        f"instead (e.g. a CSTRUnit): set sensor= on the loop, or connect the "
+        f"reactor's outlet to '{name}.{conn.to_port}'."
+    )
 
 
 def order_signal_producers(units: Mapping, unit_order: Sequence[str]) -> tuple[str, ...]:
