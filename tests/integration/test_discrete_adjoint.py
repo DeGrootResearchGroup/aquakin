@@ -15,6 +15,7 @@ import math
 import diffrax
 import jax
 import jax.numpy as jnp
+import numpy as np
 import optimistix
 import pytest
 
@@ -523,7 +524,7 @@ def test_time_dependent_esdirk_gradient_matches_fd():
     h = 1e-5
     fd = jnp.array([(loss(p0.at[i].add(h)) - loss(p0.at[i].add(-h))) / (2 * h)
                     for i in range(2)])
-    assert g == pytest.approx(fd, rel=1e-3)
+    assert np.asarray(g) == pytest.approx(np.asarray(fd), rel=1e-3)
 
 
 def test_time_dependent_implicit_euler_gradient_matches_fd():
@@ -542,7 +543,7 @@ def test_time_dependent_implicit_euler_gradient_matches_fd():
     h = 1e-5
     fd = jnp.array([(loss(p0.at[i].add(h)) - loss(p0.at[i].add(-h))) / (2 * h)
                     for i in range(2)])
-    assert g == pytest.approx(fd, rel=5e-3)
+    assert np.asarray(g) == pytest.approx(np.asarray(fd), rel=5e-3)
 
 
 @pytest.mark.parametrize("solve", [esdirk_adjoint_solve, implicit_euler_adjoint_solve])
