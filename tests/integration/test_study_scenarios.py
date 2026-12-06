@@ -528,3 +528,88 @@ def test_an_evaluation_refused_for_the_runs_fails_the_study(project):
     ):
         run_study(folder)
     assert check_study(folder).state == "failed"
+
+
+def test_a_channel_in_time_is_charted_across_the_scenarios(swept):
+    """A series per finished run, each the one a simulate study of its
+    parameters charts."""
+    from aquakin.study.charts import chart_specs, study_comparison
+
+    folder, single = swept
+    ((channel, spec),) = chart_specs(folder, "effluent", ["SNH"])
+    assert channel == "SNH"
+    assert [s.label for s in spec.series] == [repr(KLA), repr(HIGH_KLA)]
+    (want,) = study_comparison([single], "effluent", "SNH").series
+    assert spec.series[1].x == want.x and spec.series[1].y == want.y
+    assert spec.series[0].y != want.y
+
+
+def test_a_sweeps_figures_are_charted_against_the_swept_parameter(swept):
+    """Without a stream, a chart per effluent mean of the sweep, its points
+    those of the comparison and an evaluate study of one point."""
+    from aquakin.study.charts import chart_specs
+
+    folder, _ = swept
+    charts = dict(chart_specs(folder))
+    evaluation, _ = _evaluated(folder.parents[1], "swept-high-ev")
+    assert list(charts) == [f"effluent.{c}" for c in evaluation["effluent"]]
+    spec = charts["effluent.TN"]
+    assert spec.kind == "xy" and spec.x.label == "tank.kla"
+    ((label, series),) = [(s.label, s) for s in spec.series]
+    assert label == "effluent.TN" and series.x == (KLA, HIGH_KLA)
+    assert series.y[1] == pytest.approx(evaluation["effluent"]["TN"]["mean"], rel=1e-12)
+    assert spec.y.unit == evaluation["effluent"]["TN"]["unit"]
+
+
+def test_a_steady_sweep_charts_a_limit_with_its_value(project):
+    """A limit's figure is charted with the limit drawn, its points each
+    run's judged value."""
+    from aquakin.study.charts import chart_specs
+
+    folder = _study(
+        project,
+        "steady-sweep",
+        {"kind": "scenarios", "sweep": {"tank.kla": [HIGH_KLA, KLA]}, "limits": STEADY_LIMITS, **SAVED},
+    )
+    run_study(folder)
+    ((name, spec),) = chart_specs(folder, channels=["limit_1"])
+    assert name == "limit_1"
+    assert [(r.value, r.label) for r in spec.references] == [(7.3, "limit")]
+    table = read_table(folder / "results" / "comparison.csv")
+    by_kla = dict(zip(table["tank.kla"], table["limit_1"]))
+    # Drawn in order of the swept value, whatever order the sweep gave.
+    assert spec.series[0].x == (KLA, HIGH_KLA)
+    assert spec.series[0].y == (by_kla[KLA], by_kla[HIGH_KLA])
+    with pytest.raises(KeyError, match=r"the sweep has no figure 'effluent\.XX': its figures are"):
+        chart_specs(folder, channels=["effluent.XX"])
+
+
+def test_named_scenarios_chart_nothing_without_a_stream_and_refuse_half_a_request(steady, swept):
+    from aquakin.study.charts import chart_specs
+
+    steady_folder, _ = steady
+    with pytest.raises(StudyError, match="these results hold no series in time"):
+        chart_specs(steady_folder, "effluent", ["SNH"])
+    with pytest.raises(StudyError, match="a chart of a stream across the scenarios needs its channels"):
+        chart_specs(swept[0], "effluent")
+
+
+def test_a_two_parameter_sweep_draws_a_series_per_value_of_the_second():
+    """The points of each value of the second parameter, in order of the
+    first; a failed run's point is not drawn."""
+    from aquakin.study.charts import sweep_chart
+
+    rows = {
+        "2.0,0.0": {"a": 2.0, "b": 0.0, "f": 20.0},
+        "1.0,0.0": {"a": 1.0, "b": 0.0, "f": 10.0},
+        "1.0,5.0": {"a": 1.0, "b": 5.0, "f": None},
+        "2.0,5.0": {"a": 2.0, "b": 5.0, "f": 25.0},
+    }
+    spec = sweep_chart(rows, ["a", "b"], "f", "g/m³")
+    assert [(s.label, s.x, s.y, s.unit) for s in spec.series] == [
+        ("b = 0", (1.0, 2.0), (10.0, 20.0), "g/m³"),
+        ("b = 5", (1.0, 2.0), (None, 25.0), "g/m³"),
+    ]
+    assert spec.series[1].points == [(2.0, 25.0)]
+    assert spec.title == "f (g/m³)" and spec.description == "f against a, by b"
+    assert spec.references == ()

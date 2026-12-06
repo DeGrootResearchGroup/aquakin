@@ -3,7 +3,10 @@
 :func:`chart_specs` builds what a study charts: a run in time's channels of one
 stream (:func:`~aquakin.plant.charts.stream_chart`, a chart per channel), a
 calibration's fit against its data per channel, a profile, a posterior's
-histogram per parameter, and how an evaluation's simulation met each limit. :func:`study_charts` draws them as SVG for the editor,
+histogram per parameter, how an evaluation's simulation met each limit, and a
+scenarios study's channel of a stream across its runs in time or a sweep's
+figures against its swept parameter (:func:`sweep_chart`). :func:`study_charts`
+draws them as SVG for the editor,
 which draws nothing itself; the assistant's ``chart`` tool draws them as PNG.
 :func:`series_chart` puts channels of several streams of a run in time on one
 chart, over a time window, and :func:`study_comparison` one channel of one
@@ -15,7 +18,7 @@ from __future__ import annotations
 from functools import partial
 from pathlib import Path
 
-from aquakin.core.charts import ChartSpec, to_svg
+from aquakin.core.charts import Axis, ChartSpec, Reference, Series, to_svg
 from aquakin.core.charts.svg import MAX_POINTS
 from aquakin.integrate.charts import fit_chart, histogram_chart, profile_chart
 from aquakin.plant.charts import (
@@ -31,17 +34,26 @@ from aquakin.study.common import RESULTS, StudyError
 from aquakin.study.evaluation import limits_of, saved_simulation
 from aquakin.study.form import study_results
 from aquakin.study.query import read_results
+from aquakin.study.scenarios import scenario_comparison, scenario_record
 from aquakin.study.study import _flowsheet, _folder, _fresh_source, load_study
 
-__all__ = ["CHARTED", "chart_specs", "series_chart", "study_charts", "study_comparison"]
+__all__ = [
+    "CHARTED",
+    "chart_specs",
+    "series_chart",
+    "study_charts",
+    "study_comparison",
+    "sweep_chart",
+]
 
 #: A profile's threshold when its summary does not record one: the rise of the
 #: loss that bounds a 95 % interval of one parameter (half the chi-square 3.84).
 _PROFILE_THRESHOLD = 1.92
 
 
-def _series_table(path, index: dict, streams, channels, t=None) -> dict:
-    """The channels of ``streams`` over time, thinned to what a chart draws.
+def _series_table(path, index: dict, streams, channels, t=None, scenario=None) -> dict:
+    """The channels of ``streams`` over time, thinned to what a chart draws
+    (of the run ``scenario`` of a scenarios study, when given).
 
     Raises
     ------
@@ -54,7 +66,7 @@ def _series_table(path, index: dict, streams, channels, t=None) -> dict:
             "these results hold no series in time (a steady state): read its values "
             "with study_results"
         )
-    read = partial(read_results, path)
+    read = partial(read_results, path, scenario=scenario)
     return saved_table(read, index, streams, channels, max_rows=MAX_POINTS, t=t)
 
 
@@ -144,6 +156,103 @@ def _evaluate(path, index: dict, stream, channels) -> list[tuple[str, ChartSpec]
     ]
 
 
+def _scenarios(path, index: dict, stream, channels) -> list[tuple[str, ChartSpec]]:
+    """With a stream, a chart per channel of it across the runs in time; without
+    one, a sweep's figures against its swept parameter (a scenarios study with
+    named scenarios has none: its figures are a table)."""
+    study = load_study(path)
+    out = _folder(path) / RESULTS
+    if stream is not None:
+        if not channels:
+            raise StudyError("a chart of a stream across the scenarios needs its channels")
+        finished = [
+            n for n, run in scenario_record(out).items() if run.get("outcome") == "finished"
+        ]
+        tables = {
+            name: _series_table(
+                path, read_results(path, scenario=name), [stream], channels, None, name
+            )
+            for name in finished
+        }
+        return [(c, comparison_chart(tables, stream, c)) for c in channels]
+    if not study.sweep:
+        return []
+    rows, units = scenario_comparison(out)
+    swept = list(study.sweep)
+    figures = channels or _swept_figures(rows, swept)
+    limits = {f"limit_{i}": limit.max for i, limit in enumerate(limits_of(study), 1)}
+    return [(f, sweep_chart(rows, swept, f, units.get(f, ""), limits.get(f))) for f in figures]
+
+
+def _swept_figures(rows: dict, swept: list[str]) -> list[str]:
+    """A sweep's charted figures when none are named: each effluent mean and
+    each limit's value."""
+    columns = list(dict.fromkeys(c for row in rows.values() for c in row))
+    return [
+        c
+        for c in columns
+        if (c.startswith("effluent.") and not c.endswith(".load"))
+        or (c.startswith("limit_") and "." not in c)
+    ]
+
+
+def sweep_chart(rows: dict, swept: list[str], figure: str, unit: str = "", limit=None) -> ChartSpec:
+    """One figure of a sweep against its first swept parameter, a series per
+    value of the second when there is one.
+
+    Parameters
+    ----------
+    rows : dict of str to dict
+        Each run's comparison row (``{name: {column: value}}``, as
+        :func:`~aquakin.study.scenarios.scenario_comparison` reads them): the
+        swept parameters' values and the figures, ``None`` where a run has none
+        (a failed run, not drawn).
+    swept : list of str
+        The swept parameters, one or two.
+    figure : str
+        The figure charted, a column of the rows.
+    unit : str, optional
+        The figure's unit.
+    limit : float, optional
+        A limit's value, drawn as a line (for a ``limit_<i>`` figure).
+
+    Returns
+    -------
+    ChartSpec
+        An ``xy`` chart, each series' points in order of the swept value.
+
+    Raises
+    ------
+    KeyError
+        If no run has the figure, naming the figures there are.
+    """
+    columns = list(dict.fromkeys(c for row in rows.values() for c in row))
+    if figure not in columns:
+        figures = [c for c in columns if c not in swept]
+        raise KeyError(f"the sweep has no figure {figure!r}: its figures are {', '.join(figures)}")
+    x, by = swept[0], swept[1] if len(swept) > 1 else None
+    groups: dict = {}
+    for row in rows.values():
+        groups.setdefault(None if by is None else row[by], []).append((row[x], row.get(figure)))
+    series = [
+        Series(
+            figure if key is None else f"{by} = {key:g}",
+            *zip(*sorted(points, key=lambda p: p[0])),
+            unit=unit,
+        )
+        for key, points in groups.items()
+    ]
+    return ChartSpec(
+        series,
+        x=Axis(x),
+        y=Axis(figure, unit),
+        kind="xy",
+        title=figure + (f" ({unit})" if unit else ""),
+        description=f"{figure} against {x}" + (f", by {by}" if by else ""),
+        references=[] if limit is None else [Reference(limit, "limit")],
+    )
+
+
 def _none(path, index: dict, stream, channels) -> list[tuple[str, ChartSpec]]:
     """A kind whose results are tables only."""
     return []
@@ -160,7 +269,7 @@ CHARTED = {
     "posterior": _posterior,
     "design": _none,
     "evaluate": _evaluate,
-    "scenarios": _none,
+    "scenarios": _scenarios,
 }
 
 
@@ -172,25 +281,30 @@ def chart_specs(path, stream: str | None = None, channels=None) -> list[tuple[st
     path : str or pathlib.Path
         The study folder.
     stream : str, optional
-        A run in time's stream (required for a ``simulate`` study, ignored by
-        the others).
+        A run in time's stream (required for a ``simulate`` study; for a
+        ``scenarios`` study run in time, its channels across the runs; ignored
+        by the others).
     channels : sequence of str, optional
-        Its channels, a chart each (required for a ``simulate`` study).
+        Its channels, a chart each (required with a stream). For a sweep given
+        no stream, the figures of its comparison charted against the swept
+        parameter (default: each effluent mean and each limit's value).
 
     Returns
     -------
     list of (str, ChartSpec)
-        What each chart shows (a channel, a ``<group>.<channel>`` column or a
-        parameter) and the chart. A kind whose results are tables gives none.
+        What each chart shows (a channel, a ``<group>.<channel>`` column, a
+        parameter or a sweep's figure) and the chart. A kind whose results are
+        tables, and a scenarios study of named scenarios given no stream, give
+        none.
 
     Raises
     ------
     StudyError
         If the study has no results, has a kind with no charts registered, or
-        is a simulation that is a steady state or is asked for no stream or
-        channels.
+        is a simulation (or scenarios) that is a steady state or is asked for
+        no stream or channels.
     KeyError
-        If the stream has no such channel.
+        If the stream has no such channel, or a sweep no such figure.
     """
     index = read_results(path)
     try:

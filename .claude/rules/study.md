@@ -120,7 +120,8 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
     each parameter's std at the start and at the optimum.
   - `scenarios` (`.claude/notes/scenarios-design.md`): each `scenarios/<name>/` is written by
     `_run_simulate` with its own index (`build_index` leaves it out); read one by `scenario=`, never
-    a path. `comparison.csv` takes every number from `evaluation_figures`: never a second way.
+    a path. `comparison.csv` takes every number from `evaluation_figures`, and a sweep's charts
+    (`sweep_chart`) take theirs from `comparison.csv`: never a second way.
   Data and initial-state files are part of the study's fingerprint.
 
 ## Saved results: index, statistics, reading a slice (`plant/saved/`, `query.py`)
