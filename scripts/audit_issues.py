@@ -10,7 +10,12 @@ oldest of them was opened, and lists:
 - **finished but unticked**: a step a merged pull request said it finished
   that is not ticked (a tick lost when two merges edited the issue at once, or
   one undone by hand);
-- **quiet**: an issue with no activity for ``--days`` days.
+- **quiet**: an issue with no activity for ``--days`` days;
+- **type label**: an issue without exactly one ``type`` label of
+  ``.github/labels.toml``;
+- **labels**: what ``sync_labels.py --apply`` would change on GitHub to match
+  ``.github/labels.toml`` (a label created by hand, or a file change not yet
+  applied).
 
 With ``--write`` the report becomes the description of the open issue labelled
 ``issue-hygiene`` (opened if there is none), rewritten each run; without it the
@@ -28,10 +33,14 @@ import sys
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 
+import _labels
 from _issue_refs import LEGACY_PART, GitHub, checklist, parse_references
 
 LABEL = "issue-hygiene"
 TITLE = "Issue hygiene"
+LABELS_SECTION = (
+    "Labels that differ from .github/labels.toml: declare them, or run `scripts/sync_labels.py --apply`"
+)
 
 
 def _when(stamp):
@@ -122,6 +131,29 @@ def findings(issues, pulls, now, days):
     return sections
 
 
+def label_findings(issues, declared, existing):
+    """The report's label sections.
+
+    Parameters
+    ----------
+    issues : list of dict
+        The open issues (pull requests and the hygiene issue left out).
+    declared : list of _labels.Label
+        The labels ``.github/labels.toml`` declares.
+    existing : list of dict
+        GitHub's labels.
+
+    Returns
+    -------
+    dict
+        Section title -> list of Markdown list lines, in report order.
+    """
+    return {
+        "Not exactly one type label": _labels.type_problems(issues, declared),
+        LABELS_SECTION: [change.describe() for change in _labels.plan(declared, existing)],
+    }
+
+
 def report(sections, now):
     """The Markdown report of ``sections``."""
     out = [
@@ -151,7 +183,9 @@ def main(argv=None, github=None, now=None):
         "pulls?state=closed&sort=updated&direction=desc",
         limit=lambda p: _when(p["updated_at"]) < oldest,
     )
-    text = report(findings(issues, pulls, now, args.days), now)
+    sections = findings(issues, pulls, now, args.days)
+    sections |= label_findings(issues, _labels.load(), github.pages("labels"))
+    text = report(sections, now)
     if not args.write:
         print(text)
     elif hygiene:

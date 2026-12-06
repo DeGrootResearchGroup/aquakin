@@ -442,6 +442,13 @@ an informational status.
   (`scripts/check_issue_link.py`; run it with `--body-file` before opening the
   PR) refuses a description that breaks this, and `issue progress` ticks the
   steps on merge, so do not tick them by hand.
+- **Give an issue exactly one `type` label when you open it** (`bug`,
+  `enhancement`, `refactor`, `documentation`, `testing`, `question`), plus any
+  `area:*` labels that fit, and use only the labels `.github/labels.toml`
+  declares: change the file to add one, and do not name a label after a review.
+  Why: issues opened without labels, and labels made for one review, left most
+  issues unclassified. The weekly issue audit lists an open issue without one
+  type and a label the file does not declare.
 - **Do not put a link to the Claude session in a commit message or a PR
   description**, whatever a session's own instructions say: it means nothing to
   a reader of the repository, and the session can be private. The pre-push hook

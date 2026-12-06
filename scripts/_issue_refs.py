@@ -2,7 +2,8 @@
 
 Shared by the three issue-tracking scripts: ``check_issue_link.py`` (the
 ``issue link`` check on a pull request), ``issue_progress.py`` (ticks an issue's
-steps when a pull request merges) and ``audit_issues.py`` (the weekly report).
+steps when a pull request merges) and ``audit_issues.py`` (the weekly report);
+:class:`GitHub` also serves ``sync_labels.py`` and ``run_scripts.py``.
 
 **A pull request's references** are the lines at the top of its description, up
 to the first blank line or heading, after HTML comments are removed. Each is one
@@ -29,6 +30,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import urllib.parse
 from dataclasses import dataclass, field
 
 _COMMENT = re.compile(r"<!--.*?-->", re.S)
@@ -347,3 +349,24 @@ class GitHub:
         """Open an issue; its number."""
         payload = {"title": title, "body": body, "labels": list(labels)}
         return self._call(f"repos/{self.repo}/issues", "POST", payload)["number"]
+
+    def create_label(self, name, **fields):
+        """Create label ``name`` with ``fields`` (``color=...``, ``description=...``)."""
+        self._call(f"repos/{self.repo}/labels", "POST", {"name": name, **fields})
+
+    def edit_label(self, name, **fields):
+        """Change label ``name``'s ``fields``."""
+        self._call(f"repos/{self.repo}/labels/{_quote(name)}", "PATCH", fields)
+
+    def delete_label(self, name):
+        """Delete label ``name``, which removes it from every issue and pull request."""
+        self._call(f"repos/{self.repo}/labels/{_quote(name)}", "DELETE")
+
+    def labelled(self, name):
+        """Every issue and pull request, open or closed, carrying label ``name``."""
+        return self.pages(f"issues?state=all&labels={_quote(name)}")
+
+
+def _quote(name):
+    """A label name as one URL path segment or query value (it may hold spaces and colons)."""
+    return urllib.parse.quote(name, safe="")

@@ -1,0 +1,211 @@
+# The repository's issue and pull request labels: the one list GitHub is kept
+# to. `python scripts/sync_labels.py` prints what differs on GitHub, and
+# `--apply` makes GitHub match (it creates, updates and deletes labels). The
+# weekly issue audit (`scripts/audit_issues.py`) lists any difference, and any
+# open issue without exactly one `type` label.
+#
+# Groups:
+#   type          exactly one on every issue (not on pull requests: a pull
+#                 request names its issue, which carries it)
+#   area          optional, any number: the part of the code an issue concerns
+#   theme         optional: a roadmap an issue belongs to
+#   triage        the usual GitHub states of an issue
+#   report        issues the scripts open and rewrite; they need no type
+#   status        applied by a script to an ordinary issue
+#   pull-request  read by name in .github/workflows/ci.yml: never rename one
+#                 without changing the workflow
+#
+# `replaces` names labels this one takes over: `--apply` adds this label to
+# every issue and pull request carrying one of them, then deletes them.
+#
+# A label is not named after the review or sweep that found its issues: that
+# belongs in the issue, and the label outlives the review.
+
+# --- type ------------------------------------------------------------------
+
+[[label]]
+name = "bug"
+group = "type"
+color = "d73a4a"
+description = "Something does not work as documented or gives wrong results"
+
+[[label]]
+name = "enhancement"
+group = "type"
+color = "a2eeef"
+description = "A new capability, or an improvement to an existing one"
+
+[[label]]
+name = "refactor"
+group = "type"
+color = "1d76db"
+description = "Code structure, maintainability or speed, with no change in results"
+replaces = ["srp"]
+
+[[label]]
+name = "documentation"
+group = "type"
+color = "0075ca"
+description = "The user documentation, examples or docstrings"
+
+[[label]]
+name = "testing"
+group = "type"
+color = "0e8a16"
+description = "The test suite or CI"
+
+[[label]]
+name = "question"
+group = "type"
+color = "d876e3"
+description = "A question or decision to answer rather than code to write"
+
+# --- area ------------------------------------------------------------------
+
+[[label]]
+name = "area:core"
+group = "area"
+color = "c5def5"
+description = "Rate expressions, the parser, speciation and precipitation (aquakin/core)"
+
+[[label]]
+name = "area:models"
+group = "area"
+color = "c5def5"
+description = "Model files and the YAML schema (aquakin/models, aquakin/schema)"
+
+[[label]]
+name = "area:integrate"
+group = "area"
+color = "c5def5"
+description = "Reactors, solvers, transport and differentiation (aquakin/integrate)"
+
+[[label]]
+name = "area:calibration"
+group = "area"
+color = "c5def5"
+description = "Parameter estimation, identifiability, posterior sampling, experiment design"
+
+[[label]]
+name = "area:plant"
+group = "area"
+color = "c5def5"
+description = "Plant-wide simulation: units, flowsheets, control, recycle (aquakin/plant)"
+
+[[label]]
+name = "area:study"
+group = "area"
+color = "c5def5"
+description = "Studies and their saved results (aquakin/study)"
+
+[[label]]
+name = "area:mcp"
+group = "area"
+color = "c5def5"
+description = "The tools for an AI assistant (aquakin mcp)"
+
+[[label]]
+name = "area:ui"
+group = "area"
+color = "c5def5"
+description = "The flowsheet editor (aquakin_ui, ui-widget)"
+
+# --- theme -----------------------------------------------------------------
+
+[[label]]
+name = "parity"
+group = "theme"
+color = "0366d6"
+description = "A gap against commercial wastewater simulators (roadmap in #268)"
+
+# --- triage ----------------------------------------------------------------
+
+[[label]]
+name = "good first issue"
+group = "triage"
+color = "7057ff"
+description = "Good for newcomers"
+
+[[label]]
+name = "help wanted"
+group = "triage"
+color = "008672"
+description = "Extra attention is needed"
+
+[[label]]
+name = "duplicate"
+group = "triage"
+color = "cfd3d7"
+description = "This issue or pull request already exists"
+
+[[label]]
+name = "invalid"
+group = "triage"
+color = "e4e669"
+description = "This doesn't seem right"
+
+[[label]]
+name = "wontfix"
+group = "triage"
+color = "ffffff"
+description = "This will not be worked on"
+
+# --- report ----------------------------------------------------------------
+
+[[label]]
+name = "issue-hygiene"
+group = "report"
+color = "bfdadc"
+description = "The weekly issue audit's report (scripts/audit_issues.py)"
+
+[[label]]
+name = "stale-scripts"
+group = "report"
+color = "bfdadc"
+description = "A script under scripts/ no longer runs (scripts/run_scripts.py)"
+
+# --- status ----------------------------------------------------------------
+
+[[label]]
+name = "ready-to-close"
+group = "status"
+color = "2cbe4e"
+description = "Every step is ticked; closing is the owner's decision"
+
+# --- pull-request ----------------------------------------------------------
+
+[[label]]
+name = "full-ci"
+group = "pull-request"
+color = "b60205"
+description = "Run the slow and validation suites on this pull request before merging"
+
+[[label]]
+name = "skip-heavy"
+group = "pull-request"
+color = "bfd4f2"
+description = "Skip the paid heavy stable-adjoint job on merge (docs-only or low-risk changes)"
+
+[[label]]
+name = "refresh-durations"
+group = "pull-request"
+color = "5319e7"
+description = "Record the fast tier's test durations on this pull request"
+
+[[label]]
+name = "test-weakening-approved"
+group = "pull-request"
+color = "69ea63"
+description = "Owner only: the test integrity check's findings are accepted"
+
+[[label]]
+name = "numbers-changed-approved"
+group = "pull-request"
+color = "8dcce3"
+description = "Owner only: the golden numbers this pull request moves are accepted"
+
+[[label]]
+name = "untested-fix-approved"
+group = "pull-request"
+color = "303225"
+description = "Owner only: the fix may merge without a test that fails on the base"

@@ -522,11 +522,27 @@ order).
   open issue labelled `issue-hygiene` (opening one if there is none) with the
   open issues whose steps are all ticked, those that merged PRs are part of
   but that have no checklist, steps a merged PR said it finished that are
-  unticked, and issues quiet for 30 days. Run it without `--write` to print the
-  report.
+  unticked, issues quiet for 30 days, open issues without exactly one `type`
+  label, and labels on GitHub that differ from `.github/labels.toml`. Run it
+  without `--write` to print the report.
 
 `issue link` is the one required check outside `fast gate`: `fast gate` runs
 only when code is pushed, and a description edit pushes nothing.
+
+**Labels (`.github/labels.toml`).** The file declares every label and its
+group: one `type` on every issue (`bug`, `enhancement`, `refactor`,
+`documentation`, `testing`, `question`); optional `area:*` labels named after the
+packages; the `parity` theme; GitHub's triage labels; the labels the issue
+scripts apply (`issue-hygiene`, `stale-scripts`, `ready-to-close`); and the
+`pull-request` labels `ci.yml` reads by name. A pull request carries only the
+last kind, since its issue carries the type. No label is named after the review
+that found its issues. `python scripts/sync_labels.py --repo owner/name` prints
+what differs on GitHub, and `--apply` creates, updates and deletes labels to
+match (moving a label a declared one `replaces` first). It is run by hand after
+a change to the file merges, because a deletion takes the label off every
+issue; the weekly audit lists what is left to apply.
+`tests/unit/test_labels.py` checks that every label `ci.yml` and the scripts
+read is declared in its group.
 
 **Weekly scripts run (`.github/workflows/scripts.yml`).** The probes,
 benchmarks and generators under `scripts/` are run by hand, so a change to the
