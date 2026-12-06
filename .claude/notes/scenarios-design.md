@@ -1,0 +1,107 @@
+# Scenario and sweep studies (#1102)
+
+Status: **decided** (owner's decisions of 2026-12-06, as recommended): one
+study with many runs; one kind for steady and dynamic runs; a failed scenario
+is recorded and the others still run. Follows the study results layout (#1035,
+`.claude/notes/results-files-design.md`) and the evaluation (#1036,
+`.claude/notes/indices-compliance-design.md`).
+
+## The question
+
+"What if the DO setpoint were 1.5 instead of 2?", "what about a winter
+temperature?", "how does the effluent TN move with the SRT?". Today a
+practitioner copies the flowsheet, edits each copy and runs a simulate study
+per copy, then compares them with `study_comparison`, which draws runs that
+exist but cannot create them. In Python the same is a loop over
+`plant.parameter_values(...)`, as `examples/plant_parameter_override.py` does.
+
+## Decisions
+
+- **S1. One study with many runs** (owner's decision). A `scenarios` study runs
+  one flowsheet under several sets of parameter overrides and keeps every run
+  in its own `results/`. Staleness, `run.yaml`, `results.partial/`, the run
+  lock, freezing, copying and `replace` are the per-study machinery as it is;
+  the comparison table and the runs it describes are written by one run, so
+  they cannot disagree. The cost: an `evaluate` study cannot read one scenario
+  (the scenarios study evaluates its scenarios itself, through the same
+  `saved_simulation`), and the results are N simulations' worth of disk.
+- **S2. One kind for steady and dynamic runs** (owner's decision): `time`
+  decides, exactly as in `simulate`. The writer and the evaluation already
+  branch on it.
+- **S3. A failed scenario is recorded, the rest still run** (owner's
+  decision): a sweep is often run to find where the plant stops converging. The
+  run succeeds when at least one scenario succeeds; when none does it fails,
+  as any study run does. A cancel stops the whole run (no results are kept,
+  as for any cancelled run).
+- **S4. Overrides are plant parameters only**: `"<unit>.<setting>"`,
+  `"<model>.<param>"`, `"<influent>.T_offset"`, sizes of units built with
+  `size_parameters: true` (#1083). A structural change (a second anoxic tank,
+  another recycle) is out of scope: it is two flowsheets, each with a simulate
+  study, compared with `study_comparison`. The docs page says so.
+- **S5. Every scenario starts from the study's `initial_state`**, worked out
+  with that scenario's parameters (`steady` is the steady state at them), so
+  scenarios are independent of their order. Warm-starting a steady sweep from
+  its neighbour is left out of the first version.
+- **S6. The plant is built once per run**: parameters are runtime arguments of
+  the compiled solve, so N scenarios compile once.
+
+## The study file
+
+```yaml
+study:
+  kind: scenarios
+  parameters: {...}            # changes made for every scenario, as in any study
+  scenarios:                   # named sets of overrides, on top of `parameters`
+    baseline: {}
+    low_DO: {"ASU3.DO_setpoint": 1.5}
+    winter: {"influent.T_offset": -8}
+  # or, in place of scenarios, one or two parameters over values (two: their grid)
+  sweep:
+    ASU3.DO_setpoint: [1.0, 1.5, 2.0]
+    ASU5.V: {start: 1000, stop: 2000, num: 5}
+  time: ...                    # as in simulate: none means the steady state
+  streams / states / boundaries / observables     # as in simulate
+  limits / costs / window / indices / ...         # the evaluation's settings (step 2)
+```
+
+- Exactly one of `scenarios` and `sweep`. A scenario's name is a folder name
+  (letters, digits, `_`, `-`, `.`). A sweep point's name is its values joined
+  by `,` (`1.5` or `1.5,1250.0`), written with `repr`.
+- Every override is checked against the plant before anything runs, through
+  `plant.parameter_values`, so a misspelt parameter fails the run at once with
+  the plant's "did you mean" message.
+
+## Results
+
+```
+results/
+  index.yaml
+  scenarios.yaml               # per scenario: its overrides, outcome, error
+  comparison.csv               # one row per scenario (step 2: its figures)
+  scenarios/<name>/            # a simulate study's results folder, as written by it
+```
+
+- Each `scenarios/<name>/` is written by the simulate runner, so it holds
+  exactly what a simulate study with those settings would (`parameters.yaml`,
+  `final_state.yaml`, the streams, the states, its own `index.yaml` and
+  `statistics.yaml`), and reads back through the one reader.
+- `scenarios.yaml` is the record a front end lists: the scenario names in the
+  study's order, each with its overrides (sweep values included), `outcome`
+  (`finished` / `failed`) and `error`.
+- `comparison.csv` (step 2) holds one row per scenario: its swept values and
+  the evaluation's figures and compliance; a failed scenario's row is empty.
+  Figures come from the evaluation of each scenario's folder
+  (`saved_simulation`), never a second computation of a mean or an index.
+
+## Steps
+
+1. The kind: schema, runner (the simulate writer per scenario), `scenarios.yaml`,
+   staleness and freezing, the registries, the form, reading the results
+   (`study_results`, `read_results(..., scenario=)`), the editor's results view.
+2. The evaluation's figures and compliance per scenario, as `comparison.csv`.
+3. Charts: a run in time's stream channel across scenarios (`comparison_chart`)
+   and, for a sweep, a figure against the swept parameter.
+4. The editor: the scenario and sweep rows in the form, the table and charts in
+   the results view.
+5. The assistant: the MCP tools and guide.
+6. The docs page, with the structural-change route.
