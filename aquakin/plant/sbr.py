@@ -642,8 +642,7 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, CouplingAware):
         inlet feeds the holding volume (``[C_s, V_s]`` at the tail) instead and
         the tank draws from it: the tank's species couple to the holding
         volume's species and level, as do the tank volume and the holding
-        volume's own rows; the outlets read the tank (effluent) and the holding
-        volume (overflow).
+        volume's own rows.
         """
         import jax
         import numpy as np
@@ -688,14 +687,7 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, CouplingAware):
         self_pat[s0 : s0 + n, s0 : s0 + n] |= eye
         self_pat[: n + 1, m - 1] = True  # the draw (tank species, V) follows the level
         self_pat[s0:, m - 1] = True
-        out_pat = np.zeros((n, m), dtype=bool)
-        out_pat[:, :n] = eye
-        out_pat[:, n:s0] = True  # V and the settling state (the clarified decant)
-        out_pat[:, s0 : s0 + n] = eye  # the overflow
-        out_pat[:, m - 1] = True
-        return CouplingPattern(
-            self_pattern=self_pat, inlet_pattern=inlet_pat, output_pattern=out_pat
-        )
+        return CouplingPattern(self_pattern=self_pat, inlet_pattern=inlet_pat)
 
     # ----- protocol: behaviour -------------------------------------------
     def compute_outputs(

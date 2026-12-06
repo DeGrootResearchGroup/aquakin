@@ -51,6 +51,9 @@ aquakin/
 │   │   │                            #   name rule) -> CompiledModel.species_phases
 │   │   ├── populations.py           # populations: block -> CompiledModel.populations
 │   │   │                            #   (biomass, stores, substrates; metadata only)
+│   │   ├── jacobian_pattern.py      # jacobian_pattern: a function's structural Jacobian
+│   │   │                            #   sparsity read from its jaxpr (after asdex, MIT;
+│   │   │                            #   LICENSES/asdex.txt); the coloured outlet pattern
 │   │   ├── tracing.py               # is_traced: whether a value is a JAX tracer (the one
 │   │   │                            #   check code that may run under jit / grad uses)
 │   │   ├── provenance.py            # Source: where a loaded model or influent table came
@@ -401,7 +404,8 @@ aquakin/
 ├── pyproject.toml
 ├── README.md
 ├── CLAUDE.md                        # this file
-└── LICENSE
+├── LICENSE
+└── LICENSES/                        # licences of code adapted from other projects (asdex.txt)
 ```
 
 **Key structural rules:**
