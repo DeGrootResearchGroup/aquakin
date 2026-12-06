@@ -229,7 +229,7 @@ def test_solve_chemistry_helper_matches_analytical_and_scales(simple_model):
 
     sol = solve_chemistry(net, C0, p, saveat=diffrax.SaveAt(ts=jnp.asarray([T])),
                           t0=0.0, t1=T, **kw)
-    assert float(sol.ys[-1, 0]) == pytest.approx(jnp.exp(-k * T), rel=1e-5)
+    assert float(sol.ys[-1, 0]) == pytest.approx(float(jnp.exp(-k * T)), rel=1e-5)
 
     # rate_scale=0.5 over 2T reaches the same state as scale=1 over T.
     sol_scaled = solve_chemistry(net, C0, p, rate_scale=0.5,
