@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, NamedTuple
 
 from aquakin.plant.control import PIController
-from aquakin.plant.units import ControlLoop, ControlLoopSource, Unit
+from aquakin.plant.units import ControlLoop, ControlLoopSource, Unit, unit_model
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Plant
@@ -67,11 +67,10 @@ def _senses_concentration(unit: Unit) -> bool:
     so the sensor's state must carry the species concentrations as its leading
     entries -- true for a reactor (CSTR, MBR, SBR, digester, storage), false for a
     stateless mixer/splitter/ideal-clarifier. A unit whose state has the
-    concentration vector as a prefix (``state_size >= n_species``) qualifies.
-    Every unit carries ``model`` (``None`` for one that handles no stream) and
-    ``state_size`` (:class:`~aquakin.plant.units.Unit`).
+    concentration vector as a prefix (``state_size >= n_species``) qualifies; a
+    unit with no model (:func:`~aquakin.plant.units.unit_model`) does not.
     """
-    net = unit.model
+    net = unit_model(unit)
     return net is not None and unit.state_size >= net.n_species
 
 

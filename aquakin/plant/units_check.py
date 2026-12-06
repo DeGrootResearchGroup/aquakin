@@ -34,7 +34,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from aquakin.plant.units import AssumedUnits
+from aquakin.plant.units import AssumedUnits, unit_model
 from aquakin.utils.units import units_match
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -151,7 +151,7 @@ def _unit_species_issues(plant: Plant) -> list:
     issues = []
     for name in plant._insertion_order:
         unit = plant.units[name]
-        model = getattr(unit, "model", None)
+        model = unit_model(unit)
         if not isinstance(unit, AssumedUnits) or model is None:
             continue
         for species, assumed in unit.assumed_units().items():

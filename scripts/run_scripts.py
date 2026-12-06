@@ -102,6 +102,7 @@ SKIPPED = {
     "patch_coverage.py": "reads a coverage report of the branch's own test run",
     "verify_sumo_asm.py": "reads the SUMO spreadsheets, which are not redistributable",
     "run_scripts.py": "this script",
+    "sync_labels.py": "writes the repository's labels; the issue audit prints its plan each week",
 }
 
 

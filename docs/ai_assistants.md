@@ -75,7 +75,7 @@ argument `mcp`, speaking over standard input and output.
 
 | Tool | What it does |
 |---|---|
-| `list_models`, `describe_model`, `read_model_file` | list the shipped kinetic models; show a model's species, reactions, stoichiometry and parameters; read a model's YAML source, the shipped ones or your own |
+| `list_models`, `describe_model`, `read_model_file`, `check_model` | list the shipped kinetic models; show a model's species, reactions, stoichiometry and parameters; read a model's YAML source, the shipped ones or your own; check a model: whether it loads (each problem by field), whether its rates are dimensionally consistent, and whether each reaction conserves COD, N, P and what else its composition declares |
 | `list_unit_kinds`, `describe_unit_kind`, `check_unit` | list the units a flowsheet can contain; show every setting of one kind; build one unit from settings and report its ports or why it cannot be built |
 | `read_flowsheet`, `check_flowsheet`, `write_flowsheet` | read a flowsheet file; build the plant and report every problem in it, as the editor does, with the units its models and units declare checked against each other; write a flowsheet file, as the editor's Save does |
 | `list_studies`, `study_settings`, `study_choices`, `read_study`, `create_study`, `update_study` | list a project's studies and where each stands; describe every kind of study and its settings; list the streams, parameters and channels a study may name; read, create and edit a study |
