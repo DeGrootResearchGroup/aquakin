@@ -66,27 +66,42 @@ def _picture(specs: list[ChartSpec], notes: list[str]) -> Picture:
     return Picture(summary, png, svg)
 
 
+def _at_most(named: list, how: str = "with which") -> tuple[list, list[str]]:
+    """The first :data:`MAX_CHARTS` charts, and a note naming the rest and
+    ``how`` to ask for them."""
+    if len(named) <= MAX_CHARTS:
+        return [s for _, s in named], []
+    left = [n for n, _ in named[MAX_CHARTS:]]
+    note = f"Not drawn (ask for them {how}): {', '.join(left)}."
+    return [s for _, s in named[:MAX_CHARTS]], [note]
+
+
 def _specs(path, streams, channels, t, limit, which) -> tuple[list, list[str]]:
     """The charts asked for, and the notes on what was left out."""
-    from aquakin.study.charts import chart_specs, series_chart
+    from aquakin.study import load_study
+    from aquakin.study.charts import chart_specs, scenarios_charts, series_chart
 
+    scenarios = load_study(path).kind == "scenarios"
     if streams or channels or t is not None or limit is not None:
         if not (streams and channels):
             raise ValueError("give streams and channels together (t and limit go with them)")
-        spec = series_chart(path, streams, channels, None if t is None else tuple(t))
-        return [_with_limit(spec, limit)], []
+        window = None if t is None else tuple(t)
+        if not scenarios:
+            return [_with_limit(series_chart(path, streams, channels, window), limit)], []
+        if len(streams) != 1:
+            raise ValueError("a scenarios study charts one stream across its runs: give one")
+        named = scenarios_charts(path, streams[0], channels, window)
+        specs, notes = _at_most(named, "in another call")
+        return [_with_limit(s, limit) for s in specs], notes
+    if scenarios:
+        return _at_most(chart_specs(path, None, which))
     named = chart_specs(path)
     if which is not None:
         unknown = [w for w in which if w not in dict(named)]
         if unknown:
             raise ValueError(f"no chart {unknown}: this study charts {[n for n, _ in named]}")
         named = [(n, s) for n, s in named if n in which]
-    notes = []
-    if len(named) > MAX_CHARTS:
-        left = [n for n, _ in named[MAX_CHARTS:]]
-        notes.append(f"Not drawn (ask for them with which): {', '.join(left)}.")
-        named = named[:MAX_CHARTS]
-    return [s for _, s in named], notes
+    return _at_most(named)
 
 
 def chart(
@@ -104,19 +119,25 @@ def chart(
     For a simulation in time, give ``streams`` and ``channels``: one chart with
     a line for every channel of every stream (study_results' ``index`` lists
     them), optionally over a time window ``t`` and with a permit ``limit``
-    drawn. For a calibration, profile, posterior or evaluation, give none of
-    them: its own charts are drawn (the fit against the data per channel, the
-    profile, each parameter's histogram, how the simulation met each limit with
-    its period means and worst period), at most six; ``which`` picks them by
-    name. A steady state and the other kinds have tables, not charts (an
-    evaluation's figures too: study_results).
+    drawn. For a scenarios study run in time, give one stream and its
+    ``channels``: a chart per channel, a line per run (study_results'
+    ``run_index`` lists a run's streams). For a calibration, profile, posterior
+    or evaluation, give none of them: its own charts are drawn (the fit against
+    the data per channel, the profile, each parameter's histogram, how the
+    simulation met each limit with its period means and worst period); for a
+    sweep, its figures against the swept parameter (each effluent mean and
+    limit by default; ``which`` names others of its ``comparison``). At most
+    six are drawn; ``which`` picks them by name. A steady state and the other
+    kinds have tables, not charts (an evaluation's figures and named
+    scenarios' comparison too: study_results).
 
     Parameters
     ----------
     path : str
         The study folder.
     streams : list of str, optional
-        A simulation's streams (names or ``"unit.port"``), on one chart.
+        A simulation's streams (names or ``"unit.port"``), on one chart; for a
+        scenarios study, one stream.
     channels : list of str, optional
         Their channels: species, ``Q``, ``T`` (°C), the measurements (``TN``,
         ``COD``, ``TSS``, ...) the run saved. Channels in different units share
@@ -127,7 +148,8 @@ def chart(
         A horizontal line at this value, in the channels' unit (a permit limit).
     which : list of str, optional
         For an analysis study: the charts to draw, by the names its charts are
-        listed under (a ``"<stream>.<channel>"`` column, or a parameter).
+        listed under (a ``"<stream>.<channel>"`` column, or a parameter); for a
+        sweep, the figures of its comparison to chart.
 
     Returns
     -------
@@ -150,9 +172,10 @@ def compare(
     t: list[float] | None = None,
     limit: float | None = None,
 ) -> Picture:
-    """Compare one channel of one stream across several simulations in time
-    (scenarios of one plant, or of several projects): one chart, a line per
-    study, with each study's numbers in words.
+    """Compare one channel of one stream across several simulation studies in
+    time (of one plant, or of several projects): one chart, a line per study,
+    with each study's numbers in words. The runs of one scenarios study are
+    charted by chart instead.
 
     Parameters
     ----------
