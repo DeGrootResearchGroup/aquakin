@@ -706,6 +706,7 @@ jobs:
               - 'ui-widget/**'
               - 'tests/browser/**'
               - 'aquakin/__main__.py'
+              - 'aquakin/study/form.py'
               - 'aquakin/plant/catalog.py'
               - 'aquakin/plant/spec.py'
               - 'examples/projects/bsm1/**'
