@@ -152,3 +152,53 @@ def test_an_evaluations_limits_and_prices_are_edited_in_rows(page, tmp_path):
         ],
         "costs": {"energy_price": 0.12},
     }
+
+
+def test_scenarios_and_a_sweep_are_edited_in_rows(page, tmp_path):
+    """A scenario row takes a name and rows of a parameter's value, offering the
+    plant's parameters; a sweep row a parameter and a grid or a list; Create
+    writes what the rows hold."""
+    project = tmp_path / "bsm1"
+    dialog = _new_study(page)
+    dialog.get_by_label("Name").fill("options")
+    _choose(page, _select(dialog, "Kind"), "Scenarios")
+
+    dialog.get_by_role("button", name="Add a scenario").click()
+    dialog.get_by_label("Scenario", exact=True).fill("aerated")
+    dialog.get_by_role("button", name="Add a value").click()
+    parameter = dialog.get_by_label("Parameter", exact=True)
+    offered = _options(page, parameter)
+    kla = next(p for p in offered if p.endswith(".kla"))
+    _choose(page, parameter, kla)
+    dialog.get_by_label("Value", exact=True).fill("240")
+
+    dialog.get_by_role("button", name="Create").click()
+    expect(dialog).to_have_count(0)
+    written = yaml.safe_load((project / "studies" / "options" / "study.yaml").read_text())
+    assert written["study"] == {"kind": "scenarios", "scenarios": {"aerated": {kla: 240.0}}}
+
+
+def test_a_sweep_row_switches_between_a_grid_and_a_list(page, tmp_path):
+    project = tmp_path / "bsm1"
+    dialog = _new_study(page)
+    dialog.get_by_label("Name").fill("sweep")
+    _choose(page, _select(dialog, "Kind"), "Scenarios")
+
+    dialog.get_by_role("button", name="Add a swept parameter").click()
+    parameter = dialog.get_by_label("Parameter", exact=True)
+    kla = next(p for p in _options(page, parameter) if p.endswith(".kla"))
+    _choose(page, parameter, kla)
+    dialog.get_by_label("Values, separated by commas", exact=True).fill("60, 120")
+    dialog.get_by_role("button", name="Evenly spaced").click()
+    expect(dialog.get_by_label("Values, separated by commas", exact=True)).to_have_count(0)
+    dialog.get_by_label("From", exact=True).fill("60")
+    dialog.get_by_label("To", exact=True).fill("240")
+    dialog.get_by_label("How many", exact=True).fill("4")
+
+    dialog.get_by_role("button", name="Create").click()
+    expect(dialog).to_have_count(0)
+    written = yaml.safe_load((project / "studies" / "sweep" / "study.yaml").read_text())
+    assert written["study"] == {
+        "kind": "scenarios",
+        "sweep": {kla: {"start": 60.0, "stop": 240.0, "num": 4}},
+    }

@@ -265,3 +265,32 @@ def test_an_evaluation_shows_its_limits_effluent_and_figures_with_their_units():
     assert met["lines"][1] == "Every limit was met."
     bare = analysis_view({"kind": "evaluate", "evaluation": {"window": [0.0, 0.0]}})
     assert bare == {"lines": ["Evaluated from 0 to 0."], "tables": [], "charts": []}
+
+
+def test_scenarios_show_each_runs_parameters_and_whether_it_ran():
+    from aquakin_ui.results import analysis_view
+
+    record = {
+        "base": {"parameters": {}, "outcome": "finished"},
+        "aerated": {"parameters": {"tank.kla": 240.0}, "outcome": "finished"},
+        "starved": {
+            "parameters": {"tank.kla": 1.0, "tank.V": 500.0},
+            "outcome": "failed",
+            "error": "the steady state did not converge",
+        },
+    }
+    view = analysis_view({"kind": "scenarios", "steady": True, "scenarios": record})
+    assert view["lines"] == ["2 of 3 scenarios ran, each the steady state."]
+    (table,) = view["tables"]
+    assert table["columns"] == ["scenario", "parameters", "outcome"]
+    assert table["rows"] == [
+        ["base", "the study's own", "ran"],
+        ["aerated", "tank.kla = 240.0", "ran"],
+        [
+            "starved",
+            "tank.kla = 1.000, tank.V = 500.0",
+            "failed: the steady state did not converge",
+        ],
+    ]
+    in_time = analysis_view({"kind": "scenarios", "steady": False, "scenarios": {}})
+    assert in_time["lines"] == ["0 of 0 scenarios ran, each a run in time."]

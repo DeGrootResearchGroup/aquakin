@@ -36,7 +36,15 @@ def test_the_form_describes_every_setting_and_kind():
     json.dumps(form, allow_nan=False)
     kinds = {k["kind"]: k for k in form["kinds"]}
     assert set(kinds) == {
-        "simulate", "fisher", "calibrate", "profile", "rank", "posterior", "design", "evaluate"
+        "simulate",
+        "fisher",
+        "calibrate",
+        "profile",
+        "rank",
+        "posterior",
+        "design",
+        "evaluate",
+        "scenarios",
     }
     # Every setting of study.yaml (but where the flowsheet sits) is in the form,
     # and every field a kind shows is described.

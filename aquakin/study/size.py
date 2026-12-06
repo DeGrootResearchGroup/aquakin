@@ -14,6 +14,7 @@ from aquakin.plant.saved.index import model_of
 from aquakin.plant.saved.saving import influent_columns, state_positions
 from aquakin.plant.saved.writer import channel_names, saved_streams
 from aquakin.study.common import _Grid
+from aquakin.study.scenarios import scenario_overrides
 from aquakin.study.study import (
     _channels,
     _flowsheet,
@@ -36,8 +37,9 @@ WARN_BYTES = 200e6
 def estimate_results(path) -> dict:
     """How many rows, columns and bytes a study's run will write.
 
-    Only a simulation in time writes tables whose size depends on its settings;
-    every other study gives ``bytes`` of ``None`` (its results are small).
+    Only a simulation in time (or scenarios run in time) writes tables whose
+    size depends on its settings; every other study gives ``bytes`` of ``None``
+    (its results are small).
 
     Parameters
     ----------
@@ -48,21 +50,25 @@ def estimate_results(path) -> dict:
     -------
     dict
         ``rows`` (the saved times; ``None`` when the solver chooses them),
-        ``columns`` (values per saved time, every table together), ``bytes``
+        ``columns`` (values per saved time, every table together, of every
+        run of a scenarios study), ``bytes``
         (``None`` when the rows are not known) and ``warning`` (text, or
         ``None``).
 
     Raises
     ------
     StudyError
-        If the study names a unit that has no state.
+        If the study names a unit that has no state, or its scenarios are not
+        well formed.
     """
     from aquakin.plant import Plant
 
     folder = _folder(path)
     study = load_study(folder)
-    if study.kind != "simulate" or study.time is None:
+    if study.kind not in ("simulate", "scenarios") or study.time is None:
         return {"rows": None, "columns": None, "bytes": None, "warning": None}
+    # A scenarios study writes a simulation's tables once per run.
+    runs = len(scenario_overrides(study)) if study.kind == "scenarios" else 1
     plant = Plant.from_spec(_flowsheet(folder, study))
     positions = state_positions(plant)
     columns = sum(len(positions[u]) for u in _saved_units(plant, study.states))
@@ -77,6 +83,7 @@ def estimate_results(path) -> dict:
     for observable in study.observables:
         names = channel_names(_channels(observable))
         columns += len(names) or len(model_of(plant, observable.stream).species)
+    columns *= runs
     grid = study.time.t_eval
     if grid is None:
         return {
@@ -92,6 +99,8 @@ def estimate_results(path) -> dict:
     if size > WARN_BYTES:
         warning = (
             f"this run will write about {size / 1e6:,.0f} MB of results; save fewer times "
-            f"(time.t_eval), fewer units' states (states) or fewer streams to make them smaller"
+            f"(time.t_eval), fewer units' states (states) or fewer streams"
+            + (" or run fewer scenarios" if runs > 1 else "")
+            + " to make them smaller"
         )
     return {"rows": rows, "columns": columns, "bytes": size, "warning": warning}

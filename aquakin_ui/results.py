@@ -401,6 +401,30 @@ def _evaluate_view(results: dict, summary: dict, lines: list, tables: list) -> N
     lines.extend(f"Left out: {note}" for note in ev.get("notes") or [])
 
 
+def _scenarios_view(results: dict, summary: dict, lines: list, tables: list) -> None:
+    """Scenarios: each run's parameter values and whether it ran, with the
+    error of one that did not."""
+    record = results.get("scenarios") or {}
+    ran = sum(1 for r in record.values() if r.get("outcome") == "finished")
+    what = "the steady state" if results.get("steady") else "a run in time"
+    lines.append(f"{ran} of {len(record)} scenarios ran, each {what}.")
+    tables.append(
+        _table(
+            "Scenarios",
+            ["scenario", "parameters", "outcome"],
+            [
+                [
+                    name,
+                    ", ".join(f"{k} = {fmt(v)}" for k, v in (r.get("parameters") or {}).items())
+                    or "the study's own",
+                    "ran" if r.get("outcome") == "finished" else f"failed: {r.get('error')}",
+                ]
+                for name, r in record.items()
+            ],
+        )
+    )
+
+
 #: Each other kind's view; ``tests/ui/test_protocol.py`` pins that these and
 #: :data:`SIMULATE` are exactly aquakin's study kinds.
 ANALYSIS_VIEWS = {
@@ -411,6 +435,7 @@ ANALYSIS_VIEWS = {
     "posterior": _posterior_view,
     "design": _design_view,
     "evaluate": _evaluate_view,
+    "scenarios": _scenarios_view,
 }
 
 

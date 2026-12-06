@@ -75,11 +75,23 @@ EVALUATION_FILE = "evaluation.yaml"
 COMPLIANCE_FILE = "compliance.csv"
 #: Inside a frozen evaluate study's ``snapshot/``: the frozen copy of its simulation.
 SIMULATION_SNAPSHOT = "simulation"
+# scenarios: each run's overrides, outcome and error; each run's results under
+# SCENARIOS_DIR/<name>/, as a simulate study writes them.
+SCENARIOS_FILE = "scenarios.yaml"
+SCENARIOS_DIR = "scenarios"
 
 #: The kinds of study. Each has a runner (``_RUNNERS``), required fields
 #: (``_REQUIRED``), a form entry and a result reader (:mod:`aquakin.study.form`).
 Kind = Literal[
-    "simulate", "fisher", "calibrate", "profile", "rank", "posterior", "design", "evaluate"
+    "simulate",
+    "fisher",
+    "calibrate",
+    "profile",
+    "rank",
+    "posterior",
+    "design",
+    "evaluate",
+    "scenarios",
 ]
 KINDS: tuple[str, ...] = get_args(Kind)
 #: Every state :func:`check_study` can report (see :class:`StudyStatus`).

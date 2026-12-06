@@ -67,6 +67,20 @@ STUDIES = [
         "criterion": "A",
     },
     {
+        "kind": "scenarios",
+        "description": "Aeration options",
+        "parameters": {"asm1.muH": 5.0},
+        "scenarios": {"base": {}, "low_DO": {"tank3.kla": 120.0, "tank4.kla": 120.0}},
+        "streams": ["effluent"],
+    },
+    {
+        "kind": "scenarios",
+        "sweep": {"tank3.kla": [60.0, 120.0], "tank4.V": {"start": 1000.0, "stop": 2000.0, "num": 3}},
+        "time": {"t_span": [0.0, 7.0]},
+        "states": "none",
+        "observables": [{"stream": "effluent", "channels": ["TN"]}],
+    },
+    {
         "kind": "evaluate",
         "description": "Permit check",
         "simulation": "two-weeks",
@@ -300,3 +314,41 @@ def test_edited_limits_and_prices_read_back_and_an_incomplete_limit_is_named():
     ):
         with pytest.raises(ValueError, match=message):
             study_from(FORM, "evaluate", {**draft, "limits": [limit]})
+
+
+def test_edited_scenarios_and_sweeps_read_back_and_an_unnamed_one_is_refused():
+    draft = draft_for(FORM, "scenarios", {"streams": ["effluent"]})
+    draft["scenarios"] = [
+        {"name": " base ", "values": []},  # no values: the study's own parameters
+        {"name": "aerated", "values": [{"name": "tank3.kla", "value": " 240 "}, {"name": "", "value": ""}]},
+        {"name": "", "values": []},  # an added scenario left empty is skipped
+    ]
+    assert study_from(FORM, "scenarios", draft) == {
+        "kind": "scenarios",
+        "streams": ["effluent"],
+        "scenarios": {"base": {}, "aerated": {"tank3.kla": 240.0}},
+    }
+    empty = {"mode": "list", "start": "", "stop": "", "num": "", "list": ""}
+    swept = {
+        **draft,
+        "scenarios": [],
+        "sweep": [
+            {**empty, "name": "tank3.kla", "list": "60, 120"},
+            {**empty, "name": "tank4.V", "mode": "grid", "start": "1000", "stop": "2000", "num": "3"},
+            {**empty, "name": ""},
+        ],
+    }
+    assert study_from(FORM, "scenarios", swept)["sweep"] == {
+        "tank3.kla": [60.0, 120.0],
+        "tank4.V": {"start": 1000.0, "stop": 2000.0, "num": 3},
+    }
+    for field, rows, message in (
+        ("scenarios", [{"name": "", "values": [{"name": "tank3.kla", "value": "1"}]}],
+         "Scenarios: give each scenario a name"),
+        ("scenarios", [{"name": "a", "values": [{"name": "tank3.kla", "value": "high"}]}],
+         "Scenarios a tank3.kla: 'high' is not a number"),
+        ("sweep", [{**empty, "list": "1, 2"}], "Sweep: give each swept parameter's name"),
+        ("sweep", [{**empty, "name": "tank3.kla"}], "Sweep tank3.kla: give its values"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            study_from(FORM, "scenarios", {**draft, field: rows})

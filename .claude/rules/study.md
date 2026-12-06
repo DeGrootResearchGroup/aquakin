@@ -23,7 +23,8 @@ or `evaluate` study reads another study's results (`fit:` / `simulation:`, below
 
 `common.py` (file names, kinds, states, `StudyError`, time grids) < `running.py` (the run in
 progress) < `project.py` (the project's `aquakin.yaml`) < `analysis.py` (what both targets share) < `reactor.py` (the reactor target) <
-`restore.py` (a saved plant) < `evaluation.py` (the evaluate kind) < `study.py` (schema,
+`restore.py` (a saved plant) < `evaluation.py` (the evaluate kind) < `simulate.py` (a flowsheet
+study's plant, a simulation's run) < `study.py` (schema,
 run, check, freeze) < `rebuild.py` (`rebuild_run`) < `form.py`, `query.py` (`read_results`),
 `balance.py` (`study_mass_balance`), `size.py` (`estimate_results`) < `charts.py`
 (`study_charts`). A lower module never imports a higher one; `study.py` re-exports what tests and the worker take. The results
@@ -99,17 +100,14 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
     the influents to the streams; always `final_state.yaml` and `parameters.yaml`.
   - `fisher`: `fisher.csv`, `summary.yaml` (values, transforms, std or null
     when singular, the four design criteria), `parameters.yaml`.
-  - `calibrate`: observations from `data:` (a `write_trajectory` table, one
-    `<stream>.<channel>` column per channel, so channels must be named);
-    `fit.yaml`, `parameters.yaml` (the fitted vector) and, with `laplace`,
-    `covariance.csv`, all written by `write_fit_files` (the files of
-    `CalibrationResult.save`, so one implementation; the study's `fit.yaml` is
-    `fit_summary` alone), and `fitted.csv` (the fitted plant's channels at the
-    data times). Priors are on by default (`use_priors`), as in `Plant.calibrate`.
+  - `calibrate`: observations from `data:` (a `write_trajectory` table, a `<stream>.<channel>`
+    column per channel, so channels must be named); `fit.yaml` (`fit_summary`), `parameters.yaml`
+    and, with `laplace`, `covariance.csv`, all by `write_fit_files` (`CalibrationResult.save`'s
+    files, one implementation), and `fitted.csv` (the fitted channels at the data times).
+    Priors are on by default (`use_priors`), as in `Plant.calibrate`.
   - `profile`: the calibrate fields plus `profile` and `grid`; `profile.csv`
     (`write_table`) and `profile.yaml` (MLE, interval).
-  - `rank`: `candidates` (named sensor sets) and optional `base`;
-    `ranking.csv`.
+  - `rank`: `candidates` (named sensor sets) and optional `base`; `ranking.csv`.
   - `posterior`: `fit` (a calibrate study's name) and the sampler's settings;
     `draws.csv` (one column per fitted parameter, the chains stacked),
     `posterior.yaml` (per parameter optimum, mean, std, quantiles, R-hat, ESS).
@@ -117,10 +115,12 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
     the other `EvaluationSettings` fields by name (its default when unset); `evaluation.yaml`
     (`PlantEvaluation.as_dict` but its limits, with each figure's unit) and
     `compliance.csv` (one row per limit).
-  - `design` (reactor only): `design.yaml`, the optimized experiments as an
-    `experiments:` list (the stored layout of `study.yaml`, owner's decision on
-    #933, so it pastes into a fisher or calibrate study), the criterion at the
-    start and at the optimum, and each parameter's std at both.
+  - `design` (reactor only): `design.yaml`, the optimized experiments as an `experiments:` list
+    (owner's decision on #933: it pastes into a fisher or calibrate study), the criterion and
+    each parameter's std at the start and at the optimum.
+  - `scenarios` (`.claude/notes/scenarios-design.md`): `scenarios` or a `sweep` and the simulate
+    settings; `scenarios.yaml` and `scenarios/<name>/`, written by `_run_simulate` with an index
+    of its own (`build_index` leaves such a folder out). Read one run by `scenario=`, never a path.
   Data and initial-state files are part of the study's fingerprint.
 
 ## Saved results: index, statistics, reading a slice (`plant/saved/`, `query.py`)

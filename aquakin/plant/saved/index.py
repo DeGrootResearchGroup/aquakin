@@ -76,6 +76,9 @@ class IndexInputs:
 def build_index(out: Path, inputs: IndexInputs) -> dict:
     """Describe the result files in ``out``.
 
+    A folder inside ``out`` that holds an index of its own (a scenario's run)
+    is results of its own, so its files are left out.
+
     Parameters
     ----------
     out : pathlib.Path
@@ -91,10 +94,11 @@ def build_index(out: Path, inputs: IndexInputs) -> dict:
         there are none, or they differ).
     """
     tables: dict = {}
+    nested = {p.parent for p in out.rglob(INDEX_FILE) if p.parent != out}
     files = sorted(
         p.relative_to(out).as_posix()
         for p in out.rglob("*")
-        if p.is_file() and p.name != INDEX_FILE
+        if p.is_file() and p.name != INDEX_FILE and nested.isdisjoint(p.parents)
     )
     for name in files:
         if name.endswith(".csv"):

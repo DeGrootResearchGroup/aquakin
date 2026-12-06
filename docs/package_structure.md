@@ -299,6 +299,8 @@ aquakin/
 │       ├── project.py               # a project's aquakin.yaml: the CSV style of its results
 │       ├── restore.py               # a simulation's plant and solution from its saved
 │       │                            #   unit states (no check of the study)
+│       ├── simulate.py              # a flowsheet study's plant and a simulation's run
+│       │                            #   into a results folder (simulate, scenarios)
 │       ├── evaluation.py            # the evaluate kind: a simulation's plant judged by
 │       │                            #   evaluate_plant (evaluation.yaml, compliance.csv)
 │       ├── rebuild.py               # rebuild_run: a fresh simulation's run, checked, then

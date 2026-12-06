@@ -19,7 +19,7 @@ __all__ = ["BALANCE_RTOL", "study_mass_balance"]
 BALANCE_RTOL = 1.0e-2
 
 
-def study_mass_balance(path, components=("COD", "N", "P")) -> dict:
+def study_mass_balance(path, components=("COD", "N", "P"), *, scenario: str | None = None) -> dict:
     """The closure of each conserved component over a simulation study's run.
 
     The run is rebuilt from the unit states it saved, so no solve runs. The
@@ -35,6 +35,8 @@ def study_mass_balance(path, components=("COD", "N", "P")) -> dict:
     components : sequence of str, optional
         The components to balance (default ``("COD", "N", "P")``); a model that
         does not carry one contributes nothing to it.
+    scenario : str, optional
+        For a scenarios study, the scenario whose run is balanced.
 
     Returns
     -------
@@ -67,7 +69,7 @@ def study_mass_balance(path, components=("COD", "N", "P")) -> dict:
     study = load_study(folder)
     if not (folder / RESULTS).is_dir():
         raise StudyError(f"study {folder.name} has no results; run it first")
-    run = rebuild_run(folder, study, "mass balance", "it is computed", "balance it")
+    run = rebuild_run(folder, study, "mass balance", "it is computed", "balance it", scenario)
     mb = run.plant.mass_balance(run.solution, components=tuple(components), params=run.params)
     return {
         "window": list(mb.window),

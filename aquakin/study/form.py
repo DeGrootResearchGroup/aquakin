@@ -36,6 +36,7 @@ from aquakin.study.common import (
     PROFILE_SUMMARY_FILE,
     RANKING_FILE,
     RESULTS,
+    SCENARIOS_DIR,
     STREAMS_STEADY_FILE,
     STUDIES_DIR,
     STUDY_FILE,
@@ -44,6 +45,7 @@ from aquakin.study.common import (
 from aquakin.study.evaluation import _AerationSystem, _Costs
 from aquakin.study.reactor import REQUIRED as REACTOR_REQUIRED
 from aquakin.study.running import refuse_while_running
+from aquakin.study.scenarios import scenario_record
 from aquakin.study.study import (
     _REQUIRED,
     _check_kind,
@@ -207,6 +209,21 @@ _KINDS = {
             "digester_T_C",
         ),
     ),
+    "scenarios": (
+        "Scenarios",
+        "Run the flowsheet under several named sets of parameter values, or over a "
+        "sweep of one or two parameters, each run saved like a simulation's.",
+        (
+            *_COMMON,
+            "scenarios",
+            "sweep",
+            "time",
+            "streams",
+            "states",
+            "boundaries",
+            "observables",
+        ),
+    ),
     # A batch reactor's experiments only: no fields of a flowsheet study.
     "design": (
         "Experiment design",
@@ -230,7 +247,8 @@ _NO_FLOWSHEET = ("posterior", "evaluate", "design")
 # reactor ({model, conditions, integrator}), experiments (list of {data, initial,
 # t_obs}), species (species names), bounds (species -> [low, high]), channels
 # (channel names of the effluent), limits (list of {stream, channel, max, basis,
-# period, q, allowed}), prices (name -> value, the names the field's choices).
+# period, q, allowed}), prices (name -> value, the names the field's choices),
+# scenarios (name -> {parameter: value}), sweep (parameter -> values or a grid).
 # The defaults an evaluate study's settings keep when left empty.
 _EVALUATION_DEFAULTS = EvaluationSettings()
 
@@ -280,6 +298,20 @@ _FIELDS = {
         "Where the run starts: each unit's own default state, the steady state at the "
         "parameters, or a state saved in a file (a final_state.yaml of another study).",
         "default",
+    ),
+    "scenarios": (
+        "scenarios",
+        "Scenarios",
+        "Named runs, each a set of plant parameters and their values for that run, on "
+        "top of the study's parameters.",
+        {},
+    ),
+    "sweep": (
+        "sweep",
+        "Sweep",
+        "In place of scenarios: one or two plant parameters, each over a list of values "
+        "or an even grid; with two, every pair of their values is run.",
+        {},
     ),
     "time": (
         "run_time",
@@ -950,6 +982,21 @@ def _read_evaluate(folder: Path, study, out: Path) -> dict:
     return found
 
 
+def _read_scenarios(folder: Path, study, out: Path) -> dict:
+    """Each run's overrides, outcome and error (``"scenarios"``, in the study's
+    order) and, for a steady state, each finished run's streams and measured
+    channels as a simulation's are read (``"runs"``)."""
+    record = scenario_record(out)
+    found: dict = {"steady": study.time is None, "scenarios": record}
+    if study.time is None:
+        found["runs"] = {
+            name: _read_simulate(folder, study, out / SCENARIOS_DIR / name)
+            for name, run in record.items()
+            if run.get("outcome") == "finished"
+        }
+    return found
+
+
 #: Each kind's result reader, ``(folder, study, results folder) -> dict``; one per
 #: entry of :data:`~aquakin.study.study.KINDS`, like ``_RUNNERS``.
 _READERS = {
@@ -961,6 +1008,7 @@ _READERS = {
     "posterior": _read_posterior,
     "design": _read_design,
     "evaluate": _read_evaluate,
+    "scenarios": _read_scenarios,
 }
 
 
