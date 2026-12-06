@@ -113,11 +113,13 @@ def test_a_generator_must_reproduce_what_is_committed(repo, tmp_path, written, e
     assert (repo.root / "data.csv").read_text() == "1,2\n"
 
 
-def test_the_runner_refuses_a_working_tree_with_changes(repo, monkeypatch):
+def test_the_runner_refuses_a_working_tree_with_changes(repo, monkeypatch, capsys):
     (repo.root / "data.csv").write_text("edited\n")
     monkeypatch.setattr(runner, "RUNS", (runner.Run("never.py"),))
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit) as info:
         runner.main([], root=repo.root)
+    assert info.value.code == 2
+    assert "the working tree has changes" in capsys.readouterr().err
     assert (repo.root / "data.csv").read_text() == "edited\n"
 
 
@@ -125,8 +127,9 @@ def test_a_partial_run_cannot_write_the_issue(repo, monkeypatch, capsys):
     """It would close the issue while a script it did not run still fails."""
     _script(repo, "ok.py", "")
     monkeypatch.setattr(runner, "RUNS", (runner.Run("ok.py"),))
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit) as info:
         runner.main(["ok.py", "--repo", "o/r"], github=FakeGitHub(), root=repo.root)
+    assert info.value.code == 2
     assert "name no scripts with it" in capsys.readouterr().err
 
 
