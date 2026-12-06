@@ -19,7 +19,9 @@ from aquakin.plant.saved.index import DATA_TABLE, read_index, stream_units
 from aquakin.plant.saved.reader import find_table, load_file, read_slice
 from aquakin.study.common import RESULTS, STREAM_PREFIX, StudyError
 from aquakin.study.rebuild import rebuild_run
-from aquakin.study.study import _folder, _index_inputs, load_study
+from aquakin.study.scenarios import scenario_results
+from aquakin.study.simulate import _flowsheet, simulate_index_inputs
+from aquakin.study.study import _a, _folder, _index_inputs, load_study
 
 __all__ = ["STREAM_PREFIX", "read_results"]
 
@@ -33,6 +35,7 @@ def read_results(
     every: int | None = None,
     stats: bool = False,
     max_values: int | None = None,
+    scenario: str | None = None,
 ) -> dict:
     """Read a study's results index, or a slice of one of its tables.
 
@@ -65,6 +68,9 @@ def read_results(
     max_values : int, optional
         Refuse a reply of more values than this (times included), saying how
         to narrow the request. Statistics are never refused.
+    scenario : str, optional
+        For a scenarios study, the scenario whose results are read: its index,
+        or a table of it, as a simulation's are read.
 
     Returns
     -------
@@ -84,7 +90,8 @@ def read_results(
         If the study has no results, the table is not in its index or is a
         matrix, a stream cannot be rebuilt (see ``table``), a column matches
         nothing, ``t`` is given for a table without times, ``every`` is below 1,
-        or the reply would exceed ``max_values``.
+        the reply would exceed ``max_values``, or ``scenario`` names no
+        scenario that ran (or the study is not a scenarios study).
 
     Examples
     --------
@@ -96,18 +103,17 @@ def read_results(
     study = load_study(folder)
     if not (folder / RESULTS).is_dir():
         raise StudyError(f"study {folder.name} has no results; run it first")
-    index = read_index(folder / RESULTS, lambda: _index_inputs(folder, study))
+    out, index = _results_of(folder, study, scenario)
     if table is None:
         return index
     query = {"columns": columns, "t": t, "every": every, "stats": stats, "max_values": max_values}
-    out = folder / RESULTS
     try:
         if table.startswith(STREAM_PREFIX):
-            name, entry, (times, rebuilt) = _rebuilt_stream(folder, study, table)
+            name, entry, (times, rebuilt) = _rebuilt_stream(folder, study, table, scenario)
             load = partial(_columns_of, times, rebuilt)
         else:
             name, entry = find_table(index, table)
-            load = partial(_load, folder, study, name, entry)
+            load = partial(_load, folder, study, out, name, entry)
         return read_slice(
             out, index, name, entry, load, query=query, matrix="study_results gives it whole"
         )
@@ -115,12 +121,24 @@ def read_results(
         raise StudyError(str(exc)) from exc
 
 
+def _results_of(folder: Path, study, scenario: str | None) -> tuple[Path, dict]:
+    """The results folder read, the study's or one scenario's, and its index."""
+    out = folder / RESULTS
+    if scenario is None:
+        return out, read_index(out, lambda: _index_inputs(folder, study))
+    if study.kind != "scenarios":
+        raise StudyError(f"{_a(study.kind)} study has no scenarios; read it without scenario=")
+    out = scenario_results(out, scenario)
+    inputs = simulate_index_inputs(_flowsheet(folder, study), study)
+    return out, read_index(out, lambda: inputs)
+
+
 def _columns_of(times, columns: dict, names: list[str]):
     """``(times, {name: values})`` of the columns ``names`` of a table in memory."""
     return times, {n: columns[n] for n in names}
 
 
-def _rebuilt_stream(folder: Path, study, table: str):
+def _rebuilt_stream(folder: Path, study, table: str, scenario: str | None):
     """``(name, entry, (times, columns))`` of a stream a run did not save,
     rebuilt from the states it did (owner's decision): the plant the study ran,
     its parameters, each unit's state at every saved time, and the plant's own
@@ -132,7 +150,7 @@ def _rebuilt_stream(folder: Path, study, table: str):
         Unless the run can be rebuilt (:func:`~aquakin.study.rebuild.rebuild_run`).
     """
     stream = table[len(STREAM_PREFIX) :]
-    run = rebuild_run(folder, study, table, "a stream is rebuilt", "rebuild its streams")
+    run = rebuild_run(folder, study, table, "a stream is rebuilt", "rebuild its streams", scenario)
     series = run.plant.stream(run.solution, stream, run.params)
     columns = {f"{stream}.Q": np.asarray(series.Q, dtype=float)}
     if series.T is not None:
@@ -151,7 +169,7 @@ def _rebuilt_stream(folder: Path, study, table: str):
     return table, entry, (np.asarray(run.solution.t, dtype=float), columns)
 
 
-def _load(folder: Path, study, name: str, entry: dict, names: list[str]):
+def _load(folder: Path, study, out: Path, name: str, entry: dict, names: list[str]):
     """``(times or None, {column: values})`` of the chosen columns."""
     if name == DATA_TABLE and "file" not in entry:
         observed = _index_inputs(folder, study).observations
@@ -163,4 +181,4 @@ def _load(folder: Path, study, name: str, entry: dict, names: list[str]):
         # the data that is left still shows beside the fit.
         kept = {n: np.asarray(columns[n]) for n in names if n in columns}
         return np.asarray(times, dtype=float), kept
-    return load_file(folder / RESULTS, entry, names)
+    return load_file(out, entry, names)

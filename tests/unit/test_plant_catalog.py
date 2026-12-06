@@ -29,6 +29,7 @@ from aquakin.plant.catalog import (
     unit_kinds,
     unit_settings,
 )
+from aquakin.plant.model_check import check_model
 from tests.catalog_cases import BUILDABLE, MODEL_FILES, T
 
 # Port settings changed from their defaults, to check the rules follow them.
@@ -236,14 +237,16 @@ def test_serve_answers_requests_and_survives_bad_ones():
                 }
             ),
             json.dumps({"id": 5, "command": "model", "name": "no_such_model"}),
+            json.dumps({"id": 6, "command": "check_model", "name": "ozone_bromate"}),
         ]
     )
     out = io.StringIO()
     serve(io.StringIO(requests + "\n"), out)
     replies = [json.loads(line) for line in out.getvalue().splitlines()]
-    assert [r["id"] for r in replies] == [1, None, 3, 4, 5]
-    assert [r["ok"] for r in replies] == [True, False, False, True, False]
+    assert [r["id"] for r in replies] == [1, None, 3, 4, 5, 6]
+    assert [r["ok"] for r in replies] == [True, False, False, True, False, True]
     assert replies[3]["result"] == {"ok": True, "inputs": ["in"], "outputs": ["out1", "out2"]}
+    assert replies[5]["result"] == json.loads(json.dumps(check_model("ozone_bromate")))
 
 
 def test_serve_checks_a_whole_spec():

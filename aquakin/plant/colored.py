@@ -49,6 +49,7 @@ import numpy as np
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import default_atol
 from aquakin.plant.coupling import CouplingAware
+from aquakin.plant.units import unit_model
 
 if TYPE_CHECKING:
     from aquakin.plant.plant import Plant
@@ -68,7 +69,7 @@ def _output_state_pattern(plant, unit, cp) -> np.ndarray:
     """
     n = unit.model.n_species
     m = int(unit.state_size)
-    out = getattr(cp, "output_pattern", None) if cp is not None else None
+    out = cp.output_pattern if cp is not None else None
     if out is not None:
         return np.asarray(out, dtype=bool)
     if m == n:
@@ -189,7 +190,7 @@ class ColoredJacobianManager:
             if key not in tcache:
                 tcache[key] = None
                 for conn in plant.connections:
-                    T = getattr(conn, "translator", None)
+                    T = conn.translator
                     if T is not None and T.source_model is src_net and T.target_model is tgt_net:
                         tcache[key] = np.asarray(translator_coupling_pattern(T), dtype=bool)
                         break
@@ -198,9 +199,7 @@ class ColoredJacobianManager:
         sources = {
             nm: (u, _output_state_pattern(plant, u, cps.get(nm, (None, None))[1]))
             for nm, u in plant.units.items()
-            if getattr(u, "model", None) is not None
-            and getattr(u, "state_size", 0) > 0
-            and list(getattr(u, "output_ports", []))
+            if unit_model(u) is not None and u.state_size > 0 and list(u.output_ports)
         }
         for aname, (aunit, cp) in cps.items():
             if cp.inlet_pattern is None:
@@ -208,7 +207,7 @@ class ColoredJacobianManager:
             ip = np.asarray(cp.inlet_pattern, dtype=bool)  # (a_rows, a_nsp)
             a_off, _ = plant._state_layout[aname]
             a_rows = ip.shape[0]
-            a_net = getattr(aunit, "model", None)
+            a_net = unit_model(aunit)
             for bname, (bunit, out_pat) in sources.items():
                 if bname == aname:
                     continue
