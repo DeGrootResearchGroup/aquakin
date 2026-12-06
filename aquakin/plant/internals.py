@@ -142,5 +142,5 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     "plant/control_loops.py": frozenset({"_insertion_order"}),
     "plant/spec.py": frozenset({"_influents_added", "_insertion_order", "_solve_cache"}),
     "plant/temperature.py": frozenset({"_temperature_units"}),
-    "study/study.py": frozenset({"_parse_endpoint"}),
+    "study/simulate.py": frozenset({"_parse_endpoint"}),
 }
