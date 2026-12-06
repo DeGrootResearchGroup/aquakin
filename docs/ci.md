@@ -499,7 +499,7 @@ check to keep in step with the workflow.
 **Issue tracking (`.github/workflows/issues.yml`).** A workflow of its own, so
 that editing a PR's description re-runs its check without re-running the tests:
 in `ci.yml` the `edited` event would start the test shards and, on a `full-ci`
-PR, the slow suites. Its three jobs share `scripts/_issue_refs.py`, which
+PR, the slow suites. Its four jobs share `scripts/_issue_refs.py`, which
 defines the reference lines and an issue's steps (its checkboxes, numbered in
 order).
 - **`issue link`** (required, set in the ruleset; pull requests, on
@@ -531,6 +531,12 @@ order).
   label, and labels on GitHub that differ from `.github/labels.toml`. Run it
   without `--write` to print the report.
 
+- **`issue type`** (an issue opened, reopened, labelled or unlabelled) runs
+  `scripts/label_issue_type.py`, which adds `needs-type` to an open issue
+  without exactly one `type` label and removes it once there is one, by the
+  audit's rule. It runs from the default branch, so never a pull request's code,
+  and the label it writes starts no run of its own.
+
 `issue link` is the one required check outside `fast gate`: `fast gate` runs
 only when code is pushed, and a description edit pushes nothing.
 
@@ -538,7 +544,8 @@ only when code is pushed, and a description edit pushes nothing.
 group: one `type` on every issue (`bug`, `enhancement`, `refactor`,
 `documentation`, `testing`, `question`); optional `area:*` labels named after the
 packages; the `parity` theme; GitHub's triage labels; the labels the issue
-scripts apply (`issue-hygiene`, the `weekly-*` labels, `ready-to-close`); and the
+scripts apply (`issue-hygiene`, the `weekly-*` labels, `ready-to-close`,
+`needs-type`); and the
 `pull-request` labels `ci.yml` reads by name. A pull request carries only the
 last kind, since its issue carries the type. No label is named after the review
 that found its issues. `python scripts/sync_labels.py --repo owner/name` prints

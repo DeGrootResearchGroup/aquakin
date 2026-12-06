@@ -8,6 +8,8 @@ name: Issues
 #    push to main (scripts/issue_progress.py).
 #  - `issue audit` rewrites the `issue-hygiene` issue each week with the open
 #    issues whose state disagrees with the merged work (scripts/audit_issues.py).
+#  - `issue type` marks an issue `needs-type` while it lacks exactly one type
+#    label of .github/labels.toml (scripts/label_issue_type.py).
 # A workflow of its own, not jobs in ci.yml: `issue link` must re-run when the
 # description is edited, and in ci.yml the `edited` event would re-run the
 # test shards and, on a `full-ci` pull request, the slow suites.
@@ -22,6 +24,10 @@ on:
   # A required check must report on the merge queue, or the queue waits for it.
   merge_group:
     types: [checks_requested]
+  # An issue's labels as they change. Runs from the default branch, so it never
+  # runs a pull request's code.
+  issues:
+    types: [opened, reopened, labeled, unlabeled]
   schedule:
     - cron: "37 5 * * 1"
   workflow_dispatch:
@@ -114,3 +120,32 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: python scripts/audit_issues.py --repo "$REPO" --write
+
+  issue-type:
+    name: issue type
+    if: github.event_name == 'issues'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # One run per issue at a time, the latest winning: a run reads the issue's
+    # labels when it starts, so an older run has nothing to add. The label this
+    # job writes starts no new run (GitHub does not trigger workflows on the
+    # job token's own events).
+    concurrency:
+      group: issue-type-${{ github.event.issue.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Mark the issue needs-type, or clear the mark
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: python scripts/label_issue_type.py --repo "$REPO" --issue "$ISSUE"

@@ -11,7 +11,7 @@
 #   theme         optional: a roadmap an issue belongs to
 #   triage        the usual GitHub states of an issue
 #   report        issues the scripts open and rewrite; they need no type
-#   status        applied by a script to an ordinary issue
+#   status        applied and removed by a script on an ordinary issue
 #   pull-request  read by name in .github/workflows/ci.yml: never rename one
 #                 without changing the workflow
 #
@@ -190,6 +190,12 @@ name = "ready-to-close"
 group = "status"
 color = "2cbe4e"
 description = "Every step is ticked; closing is the owner's decision"
+
+[[label]]
+name = "needs-type"
+group = "status"
+color = "fbca04"
+description = "No type label, or more than one: add exactly one (scripts/label_issue_type.py)"
 
 # --- pull-request ----------------------------------------------------------
 
