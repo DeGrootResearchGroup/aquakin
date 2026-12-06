@@ -1,6 +1,6 @@
 """The CI `heavy` job must give every heavy test its own shard.
 
-The job runs ``pytest -m "heavy and not xheavy" --splits N --group g`` over a
+The job runs ``pytest -m heavy --splits N --group g`` over a
 matrix of N groups, one test per fresh process. The heavy tests have no recorded
 durations, so when they outnumber the shards pytest-split's duration-based
 chunking pairs them and leaves the trailing shards empty -- and an empty shard
@@ -23,8 +23,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 
-#: Any spelling of the heavy / xheavy mark, decorator or not.
-_MARK_TEXT = re.compile(r"""mark\s*\.\s*x?heavy\b|["']x?heavy["']""")
+#: Any spelling of the heavy mark, decorator or not.
+_MARK_TEXT = re.compile(r"""mark\s*\.\s*heavy\b|["']heavy["']""")
 
 
 def _heavy_job():
@@ -45,7 +45,7 @@ def _mark_name(decorator):
 
 
 def _heavy_test_count():
-    """Count the ``heavy and not xheavy`` tests the suite would collect.
+    """Count the ``heavy`` tests the suite would collect.
 
     Raises
     ------
@@ -64,7 +64,7 @@ def _heavy_test_count():
             if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
                 continue
             marks = [_mark_name(d) for d in node.decorator_list]
-            heavy_marks = [m for m in marks if m in ("heavy", "xheavy")]
+            heavy_marks = [m for m in marks if m == "heavy"]
             if not heavy_marks:
                 continue
             understood += len(heavy_marks)
@@ -72,8 +72,7 @@ def _heavy_test_count():
                 f"{path.relative_to(ROOT)}::{node.name} carries the heavy mark in a "
                 "form the static count cannot size; extend _heavy_test_count"
             )
-            if "heavy" in marks and "xheavy" not in marks:
-                count += 1
+            count += 1
         assert understood == mentions, (
             f"{path.relative_to(ROOT)} applies the heavy mark other than as a "
             "decorator on a test function; extend _heavy_test_count"

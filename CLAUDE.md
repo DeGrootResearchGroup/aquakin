@@ -156,7 +156,7 @@ tests from elsewhere).
 
 ### Running
 
-The markers are `validation`, `slow`, `heavy` and `xheavy` (definitions in
+The markers are `validation`, `slow` and `heavy` (definitions in
 `pyproject.toml`; the CI jobs that run each are in `docs/ci.md`).
 
 ```bash

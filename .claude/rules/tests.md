@@ -181,7 +181,7 @@ solve's adjoint.
 | slow | `@pytest.mark.slow`, or use of a fixture listed in `_SLOW_PLANT_FIXTURES` (`conftest.py`, keyed by its defining file, so a same-named fixture elsewhere stays fast) | merge to `main`, and `full-ci` PRs |
 | validation | `@pytest.mark.validation` | merge to `main`, and `full-ci` PRs |
 | docs examples | the python blocks of `README.md` and the user guide (root `conftest.py`); the pages in its `SLOW_PAGES` are `slow` | every PR (`docs-examples`); the slow pages as `docs-examples-slow`. See `.claude/rules/docs.md` |
-| heavy / xheavy | `@pytest.mark.heavy` (`xheavy` too for the one test over 16 GB) | path-filtered, one test per process |
+| heavy | `@pytest.mark.heavy` | path-filtered, one test per process |
 
 - **A test in `tests/validation/` without `@pytest.mark.validation` runs in no CI
   job**: the fast gate does not look in that directory and the validation job
