@@ -20,6 +20,8 @@ Checked here:
   law on a mixer.
 """
 
+import re
+
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -238,4 +240,90 @@ def test_an_expression_law_on_a_mixer_is_refused_by_name(asm1):
     plant.connect("mix.out", "c.measured")
     with pytest.raises(WiringError, match=r"reads \['SNH'\] from 'mix.out', but 'mix' "
                                           r"\(MixerUnit\) does not set"):
+        plant.initial_state()
+
+
+# ----- what is read, and from where ---------------------------------------------------
+
+
+class _Reader:
+    """A signal producer of the user's own that does not say which species it
+    reads, so the plant takes it to read every species of its sensed stream."""
+
+    def __init__(self, model):
+        self.name, self.model = "reader", model
+        self.input_ports, self.output_ports = ["measured"], []
+        self.signal_names = ("r",)
+
+    state_size = 0
+
+    def initial_state(self):
+        return jnp.zeros(0)
+
+    def state_names(self):
+        return ()
+
+    def compute_outputs(self, t, state, inputs, params, signals=None):
+        return {}
+
+    def flow_outputs(self, input_flows, params, ctx=None):
+        return {}
+
+    def rhs(self, t, state, inputs, params, signals=None):
+        return jnp.zeros(0)
+
+    def signal_outputs(self, t, state, inputs, params, signals=None):
+        return {"r": inputs["measured"].C[0]}
+
+
+def test_a_producer_that_does_not_declare_its_reads_reads_every_species(asm1):
+    """Sensing a primary clarifier's effluent (which supplies its solubles
+    only), a producer that is not a SpeciesReader is refused naming every
+    particulate the clarifier settles."""
+    plant = Plant("undeclared", time_unit="d")
+    plant.add_unit(PrimaryClarifier(name="primary", model=asm1, volume=900.0))
+    plant.add_unit(_Reader(asm1))
+    plant.add_influent("feed", _feed(asm1), to="primary")
+    plant.connect("primary.effluent", "reader.measured")
+    parts = sorted(PrimaryClarifier.settling_species)
+    with pytest.raises(WiringError, match=re.escape(f"reads {parts} from 'primary.effluent'")):
+        plant.initial_state()
+
+
+class _Swap:
+    """A translator onto the same two-species model that swaps A and B."""
+
+    def __init__(self, model):
+        self.source_model = self.target_model = model
+
+    def translate(self, C_source, digester_pH=None):
+        return C_source[::-1]
+
+
+@pytest.mark.parametrize(("translator", "missing"), [(None, "['A']"), ("swap", "['A', 'B']")])
+def test_through_a_translator_that_mixes_species_every_source_species_is_read(
+    simple_model, translator, missing
+):
+    """A law reading ``[A]`` from a mixer reads A alone through the identity,
+    and both of the source's species through a translator that mixes them
+    (the plant cannot tell which source species reach A)."""
+    plant = Plant("translated", time_unit="s")
+    plant.add_unit(MixerUnit("mix", ["a"], simple_model))
+    plant.add_unit(ExpressionController("c", model=simple_model, signal_name="u", law="[A]"))
+    plant.add_influent("feed", InfluentSeries.constant(simple_model, Q=1.0, A=1.0), to="mix.a")
+    plant.connect("mix.out", "c.measured",
+                  translator=None if translator is None else _Swap(simple_model))
+    with pytest.raises(WiringError, match=re.escape(f"reads {missing} from 'mix.out'")):
+        plant.initial_state()
+
+
+def test_a_controller_sensing_an_influent_directly_is_refused(asm1):
+    """An influent is not a unit state, so the bus has no value for it: a
+    clear error naming the influent, not a KeyError from inside the solve."""
+    plant = Plant("feed_forward", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", asm1, 1000.0, ["in"], conditions={"T": 293.15}))
+    plant.add_unit(ExpressionController("c", model=asm1, signal_name="u", law="[SNH]"))
+    plant.add_influent("feed", _feed(asm1), to="tank.in")
+    plant.add_influent("probe", _feed(asm1), to="c.measured")
+    with pytest.raises(WiringError, match="senses influent 'probe' directly"):
         plant.initial_state()

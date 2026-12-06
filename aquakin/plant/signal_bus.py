@@ -110,14 +110,18 @@ def check_sensed_inputs(units: Mapping, inputs_by_unit: Mapping[str, Sequence]) 
     ------
     WiringError
         If a producer reads a species its source unit cannot supply from its
-        state on the connected outlet.
+        state on the connected outlet, or senses an influent directly.
     """
     for name, unit in units.items():
         if not isinstance(unit, SignalProducer):
             continue
         for conn in inputs_by_unit.get(name, ()):
             if conn.from_unit is None:
-                continue
+                raise WiringError(
+                    f"Unit '{name}' senses influent '{conn.from_port}' directly, which is "
+                    f"not supported: controllers are evaluated from the units' states, "
+                    f"before the plant's streams. Sense the reactor it feeds instead."
+                )
             source = units[conn.from_unit]
             read = _species_read(unit, source, conn)
             offered = (

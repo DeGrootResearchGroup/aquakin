@@ -467,3 +467,27 @@ def test_the_law_reads_the_constants_it_is_given_and_otherwise_its_own():
     assert float(law(0.0, None, signals, None)) == pytest.approx(2.0, rel=1e-14)
     live = {"Kp": 4.0, "sp": 1.5, "c0": -0.5}
     assert float(law(0.0, None, signals, None, live)) == pytest.approx(4.5, rel=1e-14)
+
+
+# --- the species a law reads ------------------------------------------------
+
+
+def test_a_law_reads_its_bracketed_species_and_every_species_its_channels_weigh(asm1):
+    """``[SO] + TSS`` reads SO and the particulates TSS counts. ``TKN`` reads
+    the reduced nitrogen: SNH, SND and XND directly, and the biomass and inert
+    particulates through their nitrogen fractions (i_XB, i_XP), which are
+    composition parameters, so the species they weigh are read whatever their
+    values. Expected sets written from the ASM1 definitions of TSS and TKN."""
+    tss = compile_law("[SO] + TSS", {}, asm1, what="x")
+    assert tss.species_read(asm1.species) == {"SO", "XI", "XS", "XB_H", "XB_A", "XP"}
+    tkn = compile_law("TKN", {}, asm1, what="x")
+    assert tkn.species_read(asm1.species) == {"SNH", "SND", "XND", "XB_H", "XB_A", "XI", "XP"}
+
+
+def test_a_controller_declares_what_it_reads(asm1):
+    """A PI controller reads its measured species; an expression controller
+    what its law reads; one sensing nothing reads nothing."""
+    pi = PIController("pi", asm1, "SNH", 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 10.0, "u")
+    assert pi.species_read("measured") == {"SNH"}
+    assert _ctrl("[SNO] * 2", asm1).species_read("measured") == {"SNO"}
+    assert _ctrl("3.0").species_read("measured") == frozenset()
