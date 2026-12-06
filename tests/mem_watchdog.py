@@ -1,7 +1,7 @@
 """Memory watchdog: turn a silent OOM runner-reclaim into a named test failure.
 
 Every sharded CI job (the fast gate's ``-n auto`` workers, and the ``-n 1``
-slow / validation / heavy / xheavy / smoke / refresh shards) accumulates XLA
+slow / validation / heavy / smoke / refresh shards) accumulates XLA
 compilation cache + live JAX buffers as it runs. When a shard's footprint grows
 past the hosted runner's RAM -- which happens *silently* as new heavy tests are
 added and a shard tips over -- the runner is OOM-reclaimed mid-suite: no test

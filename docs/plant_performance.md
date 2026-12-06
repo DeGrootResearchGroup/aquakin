@@ -348,7 +348,7 @@ step-path drift; gradient finite and matching the dense path to ~1e-8). It
   the forced path; `test_stable_adjoint_colored_jacobian_auto_decision_is_consistent`,
   which asserts the auto decision's self-consistency and gradient correctness —
   machine-independent invariants — not the wall-clock outcome). These BSM1 colored
-  tests are `@slow` (free runner, not the paid `heavy` larger runner): they are
+  tests are `@slow` (not `heavy`, which runs one test per process): they are
   small-plant correctness checks, not the OOM-prone whole-plant BSM2 solves the
   `heavy` marker is for.
 

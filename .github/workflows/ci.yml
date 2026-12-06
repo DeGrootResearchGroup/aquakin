@@ -65,7 +65,7 @@ env:
   # Memory watchdog (tests/mem_watchdog.py): every sharded test job inherits this,
   # so when a shard's footprint grows past the runner's RAM the run fails LOUDLY --
   # naming the test that tipped it over -- instead of a silent OOM runner reclaim
-  # (a generic cancellation with no failing test). The heavy/xheavy jobs override
+  # (a generic cancellation with no failing test). The heavy job overrides
   # OMP_NUM_THREADS/XLA_FLAGS but inherit this key. See docs/ci.md.
   AQUAKIN_TEST_MEM_WATCHDOG: "1"
   # The fast tier's selection, shared by the jobs that run it and the job that
@@ -983,25 +983,16 @@ jobs:
   # The `heavy` set is the 12 whole-plant checks (6 BSM2 + 6 BSM1): the
   # plant-gradient checks, each of which compiles a multi-GB whole-plant adjoint
   # program, and the plant forward-sensitivity checks. They are excluded
-  # from the slow / validation / smoke jobs (`... and not heavy`) and run in two
-  # dedicated jobs, both ONE PER FRESH PROCESS (`-n 1`):
-  #   * `heavy` (below) -- the 11 that fit a stock 16 GB `ubuntu-latest` runner when
-  #     isolated, sharded one-test-per-process across the FREE runner. A single test
-  #     fits 16 GB, but a shard's worth accumulates (freed XLA caches are not
-  #     returned to the OS) and exhausts it, so the per-process isolation is what
-  #     keeps it both free and within memory. The `heavy` marker means "needs an
-  #     isolated fresh process" -- a BSM1 plant-gradient test earns it as much as a
-  #     BSM2 one (a demoted BSM1 dynamic-DGSM test OOM-crashed a shared `slow`
-  #     shard), independent of which is bigger.
-  #   * `xheavy` (below `heavy`) -- the ONE test (`test_dynamic_dgsm_matches_dgsm`)
-  #     that exceeds 16 GB EVEN isolated (it holds two BSM1 `stable_adjoint` adjoint
-  #     programs live at once), so the free runner cannot hold it and more sharding
-  #     cannot shrink a single test's peak. It runs alone on a small larger runner
-  #     (`aquakin-heavy`, 8-core/32 GB). 11 free + 1 tiny paid is the cost-minimal
-  #     split (the paid job runs only on adjoint/plant merges, ~one 20-min test).
-  # Both jobs are gated identically by `heavy-gate` (path filter + `full-ci`).
-  # Public-repo standard-runner minutes are free, so only the one oversized test
-  # bills.
+  # from the slow / validation / smoke jobs (`... and not heavy`) and run in the
+  # dedicated `heavy` job (below), ONE PER FRESH PROCESS (`-n 1`), sharded across
+  # the FREE 16 GB `ubuntu-latest` runner. A single test fits 16 GB, but a shard's
+  # worth accumulates (freed XLA caches are not returned to the OS) and exhausts
+  # it, so the per-process isolation is what keeps it both free and within memory.
+  # The `heavy` marker means "needs an isolated fresh process" -- a BSM1
+  # plant-gradient test earns it as much as a BSM2 one (a demoted BSM1 dynamic-DGSM
+  # test OOM-crashed a shared `slow` shard), independent of which is bigger.
+  # The job is gated by `heavy-gate` (path filter + `full-ci`). Public-repo
+  # standard-runner minutes are free, so the tier costs nothing.
   #
   # WHEN IT RUNS (cost control), two triggers:
   #   * push to main -- but ONLY when adjoint/plant-relevant files changed (the
@@ -1078,7 +1069,7 @@ jobs:
           fi
 
   heavy:
-    name: heavy stable-adjoint tests (shard ${{ matrix.group }}/11)
+    name: heavy stable-adjoint tests (shard ${{ matrix.group }}/12)
     needs: heavy-gate
     if: >-
       needs.heavy-gate.outputs.run == 'true'
@@ -1087,15 +1078,16 @@ jobs:
               && contains(github.event.pull_request.labels.*.name, 'full-ci')))
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    # ONE `heavy and not xheavy` test per fresh process (`--splits 11`, `-n 1`) --
-    # the 11 whole-plant checks that fit a stock 16 GB `ubuntu-latest` runner
+    # ONE `heavy` test per fresh process (`--splits 12`, `-n 1`) -- the 12
+    # whole-plant checks, each of which fits a stock 16 GB `ubuntu-latest` runner
     # alone. Each compiles a multi-GB plant-adjoint program that fits 16 GB ALONE
     # but accumulates across a process (freed XLA caches are not returned to the OS,
-    # so RSS climbs test-by-test); eleven fresh shards keep each process to ~one
+    # so RSS climbs test-by-test); twelve fresh shards keep each process to ~one
     # test, so the free runner suffices (public-repo Actions minutes are free). The
-    # 12th test (`xheavy`) exceeds 16 GB even isolated and runs in the `xheavy` job.
+    # one running two DGSM engines in a process, `test_dynamic_dgsm_matches_dgsm`,
+    # measured a 4.4 GB peak alone.
     # The heavy tests are not in `.test_durations`, so pytest-split partitions them
-    # evenly by count (~1/shard). Keep `--splits` >= the (heavy and not xheavy)
+    # evenly by count (~1/shard). Keep `--splits` >= the heavy
     # count so it stays one-per-shard: with fewer shards than tests, pytest-split's
     # duration-based chunking pairs tests and leaves trailing shards EMPTY, and an
     # empty shard exits 5 ("no tests ran") and fails the run. A heavy test added
@@ -1104,7 +1096,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        group: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     # Override the top-level single-thread pin: with `-n 1` there is no xdist
     # oversubscription, so let JAX / BLAS use the runner's cores.
     env:
@@ -1131,8 +1123,8 @@ jobs:
         # dense-vs-coloured stable adjoint) takes 640-1140 s depending on the
         # runner, so 1800 s leaves headroom (#892) and fits the 45 min job.
         run: >-
-          pytest -m "heavy and not xheavy" -q -n 1
-          --splits 11 --group ${{ matrix.group }}
+          pytest -m heavy -q -n 1
+          --splits 12 --group ${{ matrix.group }}
           --cov --cov-report=xml
           --durations=15 --timeout=1800 --timeout-method=thread
 
@@ -1148,62 +1140,6 @@ jobs:
           files: ./coverage.xml
           flags: heavy
           name: heavy-g${{ matrix.group }}
-          fail_ci_if_error: false
-
-  # The single oversized test that exceeds 16 GB even isolated -- runs alone on a
-  # small larger runner (`aquakin-heavy`, 8-core/32 GB). Same gating as `heavy`.
-  # `runs-on: aquakin-heavy` is the larger-runner label; provision it as an
-  # 8-core/32 GB GitHub-hosted larger runner. (This test is known to fit the old
-  # 16-core/64 GB tier; 32 GB is the expected fit for its two-engine peak -- if it
-  # OOMs there, bump the runner to the next memory tier. Until the runner exists
-  # the job stays queued and blocks nothing.)
-  xheavy:
-    name: heavy stable-adjoint tests (oversized, >16 GB larger runner)
-    needs: heavy-gate
-    if: >-
-      needs.heavy-gate.outputs.run == 'true'
-      && (github.event_name == 'push'
-          || (github.event_name == 'pull_request'
-              && contains(github.event.pull_request.labels.*.name, 'full-ci')))
-    runs-on: aquakin-heavy
-    timeout-minutes: 45
-    # Override the top-level single-thread pin (with `-n 1` there is no xdist
-    # oversubscription, so let JAX / BLAS use the runner's cores).
-    env:
-      OMP_NUM_THREADS: "8"
-      XLA_FLAGS: ""
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: pyproject.toml
-
-      - name: Install package and test dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[test]" -c constraints.txt
-
-      - name: Run the oversized heavy test
-        # The lone >16 GB test, alone in a fresh process.
-        run: >-
-          pytest -m xheavy -q -n 1
-          --cov --cov-report=xml
-          --durations=15 --timeout=1800 --timeout-method=thread
-
-      - name: Upload coverage to Codecov
-        # Same `heavy` flag as the sharded heavy job -- xheavy IS-A heavy, so
-        # Codecov merges them under one flag.
-        if: ${{ !cancelled() }}
-        uses: codecov/codecov-action@v5
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: ./coverage.xml
-          flags: heavy
-          name: xheavy
           fail_ci_if_error: false
 
   # ---- Validation suite (against published data): merge-to-main + opt-in -------

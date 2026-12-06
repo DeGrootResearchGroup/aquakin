@@ -85,12 +85,20 @@ def test_steady_state_dgsm_matches_the_closed_form(make_cstr_plant):
     assert np.all(np.asarray(std_error) > 0)
 
 
-@pytest.mark.parametrize("mode", ["forward", "reverse"])
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "forward",
+        # About 60 s: reverse mode compiles the stable adjoint again for every
+        # sample (3.6 s each here), so 16 samples do not fit the fast tier.
+        pytest.param("reverse", marks=pytest.mark.slow),
+    ],
+)
 def test_dynamic_dgsm_matches_the_closed_form(make_cstr_plant, mode):
     """The transient screen gives the bound of the closed-form ``A(t_end)``, and
     its convergence study does the same for each prefix, in both AD directions:
     forward (the augmented variational solve) and reverse (the stable discrete
-    adjoint, the route the BSM1 ``xheavy`` test checks at full scale). The
+    adjoint, the route the BSM1 ``heavy`` test checks at full scale). The
     tolerance is a decade above the solve's ``rtol = 1e-6`` (measured: 2e-7)."""
     plant = make_cstr_plant()
     res = plant.dynamic_dgsm(
