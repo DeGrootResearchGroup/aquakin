@@ -261,6 +261,41 @@ def test_check_nitrogen_asm1_default_has_no_false_violations():
     assert aquakin.load_model("asm1").check_nitrogen() == []
 
 
+@pytest.mark.parametrize(
+    "name", ["asm2d", "asm2d_tud", "asm3", "asm3_2step", "asm3_2step_n2o", "asm3_biop"]
+)
+def test_check_nitrogen_does_not_credit_a_tracked_dinitrogen_twice(name):
+    """A model that tracks N2 as a state already balances the nitrate it
+    reduces with the N2 it produces, so ``check_nitrogen`` gives no gas credit
+    on top: it finds what the plain N balance finds (nothing, on these models),
+    where crediting the nitrate a second time flagged every anoxic reaction."""
+    from aquakin.utils.balance import nitrogen_residuals, tracked_dinitrogen
+
+    net = aquakin.load_model(name)
+    assert tracked_dinitrogen(net) == "SN2"
+    assert net.check_conservation(quantities=["N"]) == []
+    assert net.check_nitrogen() == []
+    _, residual = nitrogen_residuals(net, net.composition())
+    from aquakin.utils.balance import conservation_residuals
+
+    _, _, plain = conservation_residuals(net, net.composition())
+    n = sorted({q for c in net.composition().values() for q in c}).index("N")
+    np.testing.assert_allclose(residual, plain[:, n], rtol=0, atol=1e-12)
+
+
+def test_check_nitrogen_credits_the_nitrate_when_dinitrogen_is_not_a_state():
+    """Without an N2 state (ASM1) the nitrate reduced leaves as untracked gas,
+    so the plain N balance flags anoxic growth and ``check_nitrogen`` credits it."""
+    from aquakin.utils.balance import tracked_dinitrogen
+
+    net = aquakin.load_model("asm1")
+    assert tracked_dinitrogen(net) is None
+    assert [r for r, q, _ in net.check_conservation() if q == "N"] == [
+        "anoxic_growth_heterotrophs"
+    ]
+    assert net.check_nitrogen() == []
+
+
 def test_check_nitrogen_unknown_nitrate_species_raises():
     net = aquakin.load_model("asm1")
     with pytest.raises(ValueError, match="not a species"):
