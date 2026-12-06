@@ -41,7 +41,10 @@ dependencies = [
     # committed `constraints.txt` lock instead (see the CI install step).
     "jax>=0.10",
     "jaxlib>=0.10",
-    "diffrax>=0.7",
+    # 0.7.2 fixed VeryChord, the Newton iteration of the implicit solvers: 0.7.0 and
+    # 0.7.1 can call an iteration diverged after its first step, so stiff steps
+    # are rejected until a solve runs out of steps.
+    "diffrax>=0.7.2",
     "optimistix>=0.1",
     "pydantic>=2.0",
     "pyyaml>=6.0",
