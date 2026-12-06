@@ -1,0 +1,48 @@
+name: Scripts
+
+# The probes, benchmarks and generators under scripts/ are run by hand, months
+# apart, so a change to the package can break one unnoticed. This runs a short
+# real run of each, weekly and on demand, rather than on every pull request:
+# minutes of runner time for a check no per-PR test could make complete.
+# scripts/run_scripts.py lists the runs; a failure opens (or comments on) the
+# issue labelled `stale-scripts`, and the next clean run closes it.
+on:
+  schedule:
+    # Mondays 08:47 UTC, after CI's 07:23 test-durations refresh.
+    - cron: "47 8 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The same single-threaded XLA / BLAS settings the CI test jobs use.
+env:
+  OMP_NUM_THREADS: "1"
+  XLA_FLAGS: "--xla_cpu_multi_thread_eigen=false"
+
+jobs:
+  scripts:
+    name: scripts still run
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install aquakin with the test extra (Pillow, the golden-number helpers)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[test]" -c constraints.txt
+
+      - name: Run the scripts and write the stale-scripts issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python scripts/run_scripts.py --repo "$REPO" --run-url "$RUN_URL"
