@@ -334,6 +334,8 @@ def _study_field() -> None:
     _initial_state_input()
     _unit_set_input()
     _parameter_values_input()
+    _scenarios_input()
+    _sweep_input()
     _transforms_input()
     _limits_input()
     _prices_input()
@@ -505,6 +507,62 @@ def _parameter_values_input() -> None:
             )
             remove_button(_DRAFT, "ri", _STATE)
         add_button("Add a parameter", _DRAFT, "{name: '', value: ''}", _STATE)
+
+
+def _scenarios_input() -> None:
+    """Scenarios, each a name and rows of a parameter and its value."""
+    with html.Div(v_if="f.type === 'scenarios'"):
+        with v3.VSheet(
+            v_for=f"(c, ci) in {_DRAFT}", key="ci", border=True, rounded=True, classes="pa-2 mb-2"
+        ):
+            with html.Div(classes="d-flex ga-2 mb-1"):
+                v3.VTextField(**_bound("c.name"), label="Scenario", **_COMMON)
+                remove_button(_DRAFT, "ci", _STATE)
+            with html.Div(v_for="(r, ri) in c.values", key="ri", classes="d-flex ga-2 mb-1"):
+                v3.VCombobox(
+                    **_bound("r.name"),
+                    items=("study_choices.parameters",),
+                    label="Parameter",
+                    **_COMMON,
+                )
+                v3.VTextField(
+                    **_bound("r.value"), label="Value", style="max-width: 160px;", **_COMMON
+                )
+                remove_button("c.values", "ri", _STATE)
+            add_button("Add a value", "c.values", "{name: '', value: ''}", _STATE)
+        add_button("Add a scenario", _DRAFT, "{name: '', values: []}", _STATE)
+
+
+def _sweep_input() -> None:
+    """Swept parameters, each over an even grid (from, to, how many) or a list."""
+    with html.Div(v_if="f.type === 'sweep'"):
+        with v3.VSheet(
+            v_for=f"(r, ri) in {_DRAFT}", key="ri", border=True, rounded=True, classes="pa-2 mb-2"
+        ):
+            with html.Div(classes="d-flex ga-2 mb-1"):
+                v3.VCombobox(
+                    **_bound("r.name"),
+                    items=("study_choices.parameters",),
+                    label="Parameter",
+                    **_COMMON,
+                )
+                with v3.VBtnToggle(**_bound("r.mode"), density="compact", mandatory=True):
+                    v3.VBtn("Evenly spaced", value="grid", classes="text-none")
+                    v3.VBtn("A list", value="list", classes="text-none")
+                remove_button(_DRAFT, "ri", _STATE)
+            with html.Div(v_if="r.mode === 'grid'", classes="d-flex ga-2"):
+                v3.VTextField(**_bound("r.start"), label="From", **_COMMON)
+                v3.VTextField(**_bound("r.stop"), label="To", **_COMMON)
+                v3.VTextField(**_bound("r.num"), label="How many", **_COMMON)
+            v3.VTextField(
+                v_else=True, **_bound("r.list"), label="Values, separated by commas", **_COMMON
+            )
+        add_button(
+            "Add a swept parameter",
+            _DRAFT,
+            "{name: '', mode: 'list', start: '', stop: '', num: '', list: ''}",
+            _STATE,
+        )
 
 
 def _limits_input() -> None:

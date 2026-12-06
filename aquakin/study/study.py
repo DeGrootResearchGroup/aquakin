@@ -124,7 +124,14 @@ from aquakin.study.reactor import (
     sample_reactor_fit,
 )
 from aquakin.study.running import RunLock, refuse_while_running, run_state
-from aquakin.study.simulate import _channels, _flowsheet, _plant_set_up, _run_simulate
+from aquakin.study.scenarios import run_scenarios, scenario_overrides
+from aquakin.study.simulate import (
+    _channels,
+    _flowsheet,
+    _plant_set_up,
+    _run_simulate,
+    simulate_index_inputs,
+)
 
 # Re-exported: size.py takes them from here.
 from aquakin.study.simulate import _saved_units as _saved_units
@@ -291,8 +298,13 @@ class _Study(BaseModel):
     # "default" (each unit's own), "steady" (the steady state at the
     # parameters), or a named-state file relative to the study folder.
     initial_state: str = "default"
-    # simulate: a dynamic run when given, otherwise the steady state.
+    # simulate, scenarios: a dynamic run when given, otherwise the steady state.
     time: _Time | None = None
+    # scenarios: named sets of overrides of plant parameters, on top of
+    # ``parameters``; or, in their place, one or two parameters swept over
+    # values (a list or an even grid; two run every pair).
+    scenarios: dict[str, dict[str, float]] = {}
+    sweep: dict[str, _Grid | list[float]] = {}
     # simulate: streams saved whole (flow, temperature, every species).
     streams: list[str] = []
     # simulate in time: the units whose state is saved over time ("all",
@@ -403,6 +415,23 @@ class _Study(BaseModel):
     def _int_parameters(cls, v):
         return {k: _to_float(x) for k, x in v.items()} if isinstance(v, dict) else v
 
+    @field_validator("scenarios", mode="before")
+    @classmethod
+    def _int_scenarios(cls, v):
+        if not isinstance(v, dict):
+            return v
+        return {
+            name: {k: _to_float(x) for k, x in o.items()} if isinstance(o, dict) else o
+            for name, o in v.items()
+        }
+
+    @field_validator("sweep", mode="before")
+    @classmethod
+    def _int_sweep(cls, v):
+        if not isinstance(v, dict):
+            return v
+        return {k: [_to_float(x) for x in o] if isinstance(o, list) else o for k, o in v.items()}
+
     @field_validator("t_obs", mode="before")
     @classmethod
     def _int_times(cls, v):
@@ -428,6 +457,8 @@ _REQUIRED = {
     "rank": ("free", "candidates", "t_obs"),
     "posterior": ("fit",),
     "evaluate": ("simulation",),
+    # Scenarios or a sweep, either one, and what a simulation saves (_check_kind).
+    "scenarios": (),
     # A design optimizes a batch reactor's experiments: it has no flowsheet form.
     "design": ("reactor",),
 }
@@ -503,13 +534,18 @@ def _check_kind(study: _Study, where: str) -> None:
             _check_evaluate(study, where)
         return
     _check_target(study, where)
-    if study.kind == "simulate":
+    if study.kind in ("simulate", "scenarios"):
         saves_states = study.time is not None and study.states != "none"
         if not (study.streams or study.observables or study.boundaries or saves_states):
             raise StudyError(
-                f"{where}: a simulate study saves at least one stream, observable, the "
-                f"plant's boundaries or, in time, a unit's state"
+                f"{where}: {_a(study.kind)} study saves at least one stream, observable, "
+                f"the plant's boundaries or, in time, a unit's state"
             )
+        if study.kind == "scenarios":
+            try:
+                scenario_overrides(study)
+            except StudyError as exc:
+                raise StudyError(f"{where}: {exc}") from None
         return
     required = _REQUIRED[study.kind] if study.reactor is None else REACTOR_REQUIRED[study.kind]
     missing = [
@@ -797,9 +833,9 @@ def _index_inputs(folder: Path, study: _Study) -> IndexInputs:
         return IndexInputs(study.kind)
     flowsheet = _flowsheet(folder, study)
     if study.kind == "simulate":
-        groups = [*study.streams, *(o.stream for o in study.observables)]
-        time_unit = study.time.time_unit if study.time is not None else None
-        return IndexInputs(study.kind, list(dict.fromkeys(groups)), flowsheet, time_unit)
+        return simulate_index_inputs(flowsheet, study)
+    if study.kind == "scenarios":  # each run's tables are indexed in its own folder
+        return IndexInputs(study.kind, [], flowsheet)
     groups = list(dict.fromkeys(o.stream for o in study.observables))
     if study.kind != "calibrate":
         return IndexInputs(study.kind, groups, flowsheet, study.time_unit)
@@ -1179,6 +1215,7 @@ _RUNNERS = {
     "posterior": _run_posterior,
     "evaluate": _run_evaluate,
     "design": run_reactor_study,
+    "scenarios": run_scenarios,
 }
 
 

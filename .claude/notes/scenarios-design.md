@@ -96,12 +96,12 @@ results/
 ## Steps
 
 1. The kind: schema, runner (the simulate writer per scenario), `scenarios.yaml`,
-   staleness and freezing, the registries, the form, reading the results
-   (`study_results`, `read_results(..., scenario=)`), the editor's results view.
+   staleness and freezing, the registries, the form and the editor dialog's rows,
+   reading the results (`study_results`, `read_results(..., scenario=)`), the
+   editor's results view.
 2. The evaluation's figures and compliance per scenario, as `comparison.csv`.
 3. Charts: a run in time's stream channel across scenarios (`comparison_chart`)
    and, for a sweep, a figure against the swept parameter.
-4. The editor: the scenario and sweep rows in the form, the table and charts in
-   the results view.
+4. The editor: the comparison table and charts in the results view.
 5. The assistant: the MCP tools and guide.
 6. The docs page, with the structural-change route.

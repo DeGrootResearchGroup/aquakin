@@ -12,6 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from aquakin.plant.saved.common import ResultsError
+from aquakin.plant.saved.index import IndexInputs
 from aquakin.plant.saved.saving import saved_units
 from aquakin.plant.saved.writer import (
     channel_names,
@@ -38,6 +39,15 @@ def _flowsheet(folder: Path, study) -> Path:
     if (folder / FROZEN_FILE).is_file():
         return folder / SNAPSHOT / SPEC_FILE
     return (folder / study.flowsheet).resolve()
+
+
+def simulate_index_inputs(flowsheet: Path, study) -> IndexInputs:
+    """What a simulation's results index needs beyond its files: the streams
+    its series are named after, the flowsheet their units come from and the
+    unit of their times (:mod:`aquakin.plant.saved.index`)."""
+    groups = [*study.streams, *(o.stream for o in study.observables)]
+    time_unit = study.time.time_unit if study.time is not None else None
+    return IndexInputs("simulate", list(dict.fromkeys(groups)), flowsheet, time_unit)
 
 
 def _channels(observable):
