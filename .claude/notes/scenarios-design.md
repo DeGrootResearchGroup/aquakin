@@ -104,6 +104,20 @@ results/
   figures are empty. The units of the figures are in `scenarios.yaml`
   (`units`), so the table stays plain.
 
+## Charts
+
+- `chart_specs(study, stream, channels)` on a scenarios study run in time gives
+  a chart per channel with a series per finished run (`comparison_chart`, the
+  chart `study_comparison` draws across simulate studies), so a stream is
+  charted across the scenarios as across separate studies.
+- Without a stream, a sweep charts figures of `comparison.csv` against its
+  first swept parameter (`sweep_chart`, an `xy` chart), a series per value of
+  the second when there are two, points in order of the swept value and a
+  failed run's point left out; a limit's figure carries the limit as a line.
+  `channels` names the figures (default: each effluent mean and each limit's
+  value), so the editor's no-argument request gets these. Named scenarios
+  given no stream chart nothing: their figures are a table.
+
 ## Steps
 
 1. The kind: schema, runner (the simulate writer per scenario), `scenarios.yaml`,
