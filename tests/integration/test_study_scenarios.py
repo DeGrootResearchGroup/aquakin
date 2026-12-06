@@ -395,6 +395,23 @@ def test_scenarios_in_time_read_back_their_record_and_no_steady_values(swept):
     }
 
 
+def test_scenarios_in_time_give_a_runs_index_for_a_front_end_to_chart(swept, tmp_path):
+    """study_results carries the index of the first finished run (every run
+    saves the same tables); results whose record was deleted carry none."""
+    import shutil
+
+    folder, _ = swept
+    results = study_results(folder)
+    assert results["run_index"] == read_results(folder, scenario=repr(KLA))
+    assert "effluent" in results["run_index"]["tables"]["streams"]["groups"]
+    copy = tmp_path / "project" / "studies" / "copy"
+    shutil.copytree(folder, copy, ignore=shutil.ignore_patterns("run.yaml"))
+    shutil.copy(folder.parents[1] / "flowsheet.yaml", tmp_path / "project" / "flowsheet.yaml")
+    (copy / "results" / "scenarios.yaml").unlink()
+    damaged = study_results(copy)
+    assert damaged["scenarios"] == {} and "run_index" not in damaged
+
+
 def test_results_whose_record_was_deleted_list_no_scenario(steady, tmp_path):
     """Damaged results (the record removed) read as no scenarios, and asking
     for one says there is none rather than failing to open the file."""

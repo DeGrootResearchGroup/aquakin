@@ -217,7 +217,8 @@ def _run_simulation(self: Editor, spec: Path) -> None:
 def show_results(self: Editor, name: str) -> None:
     """Open a study's results: a simulation at steady state as tables, a run
     in time as a chart per channel, any other kind as its own view
-    (``results.ANALYSIS_VIEWS``). Where the study stands comes with the
+    (``results.ANALYSIS_VIEWS``) with its charts, and a scenarios study run in
+    time also a chart per channel of a stream across its runs. Where the study stands comes with the
     results, so a run that just finished is shown as it ended."""
     study = self._study(name)
     if study is None:
@@ -252,7 +253,13 @@ def show_results(self: Editor, name: str) -> None:
             view = analysis_view(results)
             s.results_lines = view["lines"]
             s.results_tables = view["tables"]
-            s.results_charts = view["charts"]
+            s.results_view_charts = view["charts"]
+            # Scenarios run in time also chart a stream across their runs.
+            streams = series_streams(results["run_index"]) if "run_index" in results else []
+            s.results_stream_choices = streams
+            s.results_charts = []
+            if streams:
+                self.choose_results_stream(streams[0])
         elif results["steady"]:
             s.results_mode = "steady"
             s.results_measured = steady_table(results.get("measured") or {}, units)
@@ -268,9 +275,11 @@ def show_results(self: Editor, name: str) -> None:
 
 
 def choose_results_stream(self: Editor, stream: str) -> None:
-    """Show ``stream``'s charts: its measurements, or its flow and first species."""
+    """Show ``stream``'s charts: its measurements, or its flow and first species
+    (across the runs, for a scenarios study run in time)."""
     self.state.results_stream = stream
-    index = self._results["index"]
+    # A scenarios study's own index has no series: one run's says what each holds.
+    index = self._results.get("run_index") or self._results["index"]
     channels = channels_of(index, stream) if stream else []
     self.state.results_channel_choices = channels
     measured = channels_of(index, stream, ("measured",))
