@@ -118,6 +118,15 @@ results/
   value), so the editor's no-argument request gets these. Named scenarios
   given no stream chart nothing: their figures are a table.
 
+## The editor
+
+- The results view shows the record, then the comparison turned on its side
+  (a row per parameter and figure with its unit, a column per run), the
+  sweep's charts as the worker drew them, and for runs in time the stream and
+  channels picker a simulation has, charting across the runs.
+  `study_results` gives `run_index` (the first finished run's index) for the
+  picker, since the study's own index has no series.
+
 ## Steps
 
 1. The kind: schema, runner (the simulate writer per scenario), `scenarios.yaml`,

@@ -46,6 +46,7 @@ from aquakin.study.evaluation import _AerationSystem, _Costs
 from aquakin.study.reactor import REQUIRED as REACTOR_REQUIRED
 from aquakin.study.running import refuse_while_running
 from aquakin.study.scenarios import scenario_comparison, scenario_record
+from aquakin.study.simulate import simulate_index_inputs
 from aquakin.study.study import (
     _REQUIRED,
     _check_kind,
@@ -987,9 +988,11 @@ def _read_evaluate(folder: Path, study, out: Path) -> dict:
 
 def _read_scenarios(folder: Path, study, out: Path) -> dict:
     """Each run's overrides, outcome and error (``"scenarios"``, in the study's
-    order), the comparison table by scenario (``"comparison"``) and its figures'
-    units (``"units"``) and, for a steady state, each finished run's streams and measured
-    channels as a simulation's are read (``"runs"``)."""
+    order), the comparison table by scenario (``"comparison"``) and its
+    figures' units (``"units"``); then, for a steady state, each finished run's
+    streams and measured channels as a simulation's are read (``"runs"``), and
+    for a run in time the index of a finished run (``"run_index"``: the tables
+    every run saved)."""
     record = scenario_record(out)
     comparison, units = scenario_comparison(out)
     found: dict = {
@@ -998,12 +1001,18 @@ def _read_scenarios(folder: Path, study, out: Path) -> dict:
         "comparison": _finite_tree(comparison),
         "units": units,
     }
+    finished = [name for name, run in record.items() if run.get("outcome") == "finished"]
     if study.time is None:
         found["runs"] = {
-            name: _read_simulate(folder, study, out / SCENARIOS_DIR / name)
-            for name, run in record.items()
-            if run.get("outcome") == "finished"
+            name: _read_simulate(folder, study, out / SCENARIOS_DIR / name) for name in finished
         }
+    elif finished:
+        # Every run saves the same tables, so one run's index says what a
+        # front end can chart across them all.
+        found["run_index"] = read_index(
+            out / SCENARIOS_DIR / finished[0],
+            lambda: simulate_index_inputs(_flowsheet(folder, study), study),
+        )
     return found
 
 

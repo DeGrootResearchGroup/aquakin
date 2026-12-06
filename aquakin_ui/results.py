@@ -403,11 +403,16 @@ def _evaluate_view(results: dict, summary: dict, lines: list, tables: list) -> N
 
 def _scenarios_view(results: dict, summary: dict, lines: list, tables: list) -> None:
     """Scenarios: each run's parameter values and whether it ran, with the
-    error of one that did not."""
+    error of one that did not; then the comparison, a row per figure and a
+    column per scenario."""
     record = results.get("scenarios") or {}
     ran = sum(1 for r in record.values() if r.get("outcome") == "finished")
     what = "the steady state" if results.get("steady") else "a run in time"
     lines.append(f"{ran} of {len(record)} scenarios ran, each {what}.")
+    comparison = results.get("comparison") or {}
+    verdicts = [row.get("compliant") for row in comparison.values()]
+    if any(v is not None for v in verdicts):
+        lines.append(f"{verdicts.count('true')} of {ran} met every limit.")
     tables.append(
         _table(
             "Scenarios",
@@ -422,6 +427,25 @@ def _scenarios_view(results: dict, summary: dict, lines: list, tables: list) -> 
                 for name, r in record.items()
             ],
         )
+    )
+    if comparison:
+        tables.append(_comparison_table(comparison, results.get("units") or {}))
+
+
+def _comparison_table(comparison: dict, units: dict) -> dict:
+    """``{scenario: {column: value}}`` turned on its side: a row per parameter
+    and figure, with its unit, and a column per scenario (a run that did not
+    finish has no figures)."""
+    names = list(comparison)
+    columns = list(dict.fromkeys(c for row in comparison.values() for c in row))
+
+    def cell(value):
+        return value if isinstance(value, str) else fmt(value)
+
+    return _table(
+        "Comparison",
+        ["figure", "unit", *names],
+        [[c, units.get(c, ""), *(cell(comparison[n].get(c)) for n in names)] for c in columns],
     )
 
 

@@ -736,6 +736,36 @@ def _table(table: str) -> None:
                 html.Td("{{ v }}", v_for="(v, vi) in r.values", key="vi", classes="ak-num")
 
 
+def _series_charts(self: Editor) -> None:
+    """The stream and channels chosen, and a chart per channel: a run in time's,
+    or a scenarios study's across its runs."""
+    with html.Div(classes="d-flex ga-2 mb-3"):
+        v3.VSelect(
+            label="Stream",
+            model_value=("results_stream",),
+            items=("results_stream_choices",),
+            update_modelValue=(self.choose_results_stream, "[$event]"),
+            density="compact",
+            variant="outlined",
+            hide_details=True,
+            style="max-width: 240px;",
+        )
+        v3.VSelect(
+            label="Channels",
+            model_value=("results_channels",),
+            items=("results_channel_choices",),
+            update_modelValue=(self.show_charts, "[$event]"),
+            multiple=True,
+            chips=True,
+            closable_chips=True,
+            density="compact",
+            variant="outlined",
+            hide_details=True,
+        )
+    with html.Div(classes="ak-charts"):
+        html.Div(v_for="c in results_charts", key="c.channel", v_html="c.svg")
+
+
 def _results_dialog(self: Editor) -> None:
     with v3.VDialog(v_model=("results_open",), max_width=980, scrollable=True):
         with v3.VCard():
@@ -761,31 +791,7 @@ def _results_dialog(self: Editor) -> None:
                         html.Div("Flow and species", classes="text-subtitle-2")
                         _table("results_streams")
                 with html.Div(v_if="results_mode === 'time'"):
-                    with html.Div(classes="d-flex ga-2 mb-3"):
-                        v3.VSelect(
-                            label="Stream",
-                            model_value=("results_stream",),
-                            items=("results_stream_choices",),
-                            update_modelValue=(self.choose_results_stream, "[$event]"),
-                            density="compact",
-                            variant="outlined",
-                            hide_details=True,
-                            style="max-width: 240px;",
-                        )
-                        v3.VSelect(
-                            label="Channels",
-                            model_value=("results_channels",),
-                            items=("results_channel_choices",),
-                            update_modelValue=(self.show_charts, "[$event]"),
-                            multiple=True,
-                            chips=True,
-                            closable_chips=True,
-                            density="compact",
-                            variant="outlined",
-                            hide_details=True,
-                        )
-                    with html.Div(classes="ak-charts"):
-                        html.Div(v_for="c in results_charts", key="c.channel", v_html="c.svg")
+                    _series_charts(self)
                 with html.Div(v_if="results_mode === 'analysis'"):
                     html.P(
                         "{{ line }}",
@@ -813,7 +819,10 @@ def _results_dialog(self: Editor) -> None:
                                         classes=("ci ? 'ak-num' : 'font-weight-medium'",),
                                     )
                     with html.Div(classes="ak-charts"):
-                        html.Div(v_for="c in results_charts", key="c.channel", v_html="c.svg")
+                        html.Div(v_for="c in results_view_charts", key="c.channel", v_html="c.svg")
+                    with html.Div(v_if="results_stream_choices.length", classes="mt-3"):
+                        html.Div("Across the runs", classes="text-subtitle-2 mb-2")
+                        _series_charts(self)
                     html.Div(
                         "Files: {{ results_files.join(', ') }}",
                         classes="text-caption text-medium-emphasis mt-2",

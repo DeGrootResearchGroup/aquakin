@@ -414,6 +414,7 @@ class Editor:
         s.results_channel_choices = []
         s.results_channels = []
         s.results_charts = []
+        s.results_view_charts = []
         s.results_lines = []
         s.results_tables = []
         s.panel = "properties"

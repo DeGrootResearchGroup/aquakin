@@ -14,6 +14,7 @@ from trame.app import get_server
 
 from aquakin_ui.app import Editor
 from aquakin_ui.document import edge_id
+from aquakin_ui.results import fmt
 from aquakin_ui.settings import Settings
 from aquakin_ui.worker import WorkerError
 from tests.conftest import study_project as _study_project
@@ -677,6 +678,62 @@ def test_unsaved_edits_are_saved_or_kept_before_open_and_run(tmp_path, in_proces
         ed.state.spec_path = "  "
         ed.request_open()
         assert ed.state.message == "type the path of a flowsheet file to open"
+    finally:
+        ed.stop_runs()
+        ed.worker.stop()
+
+
+def test_a_sweep_in_time_shows_its_comparison_its_figures_and_a_stream_across_its_runs(
+    tmp_path, in_process_runs
+):
+    """A scenarios study's view: the comparison turned on its side (a column
+    per run), the sweep's figure charts as the worker drew them, and a stream's
+    channels charted with a line per run, chosen as a simulation's are."""
+    project = _study_project(tmp_path)
+    spec = yaml.safe_load((project / "flowsheet.yaml").read_text())
+    spec["streams"] = {"effluent": "tank.out"}
+    (project / "flowsheet.yaml").write_text(yaml.safe_dump(spec))
+    folder = project / "studies" / "sweep"
+    folder.mkdir()
+    (folder / "study.yaml").write_text(
+        "study:\n  kind: scenarios\n  sweep: {asm1.muH: [4.0, 6.0]}\n"
+        "  time: {t_span: [0, 0.5], t_eval: {start: 0, stop: 0.5, num: 3}}\n"
+        "  streams: [effluent]\n"
+    )
+    server = get_server(name="aquakin-ui-scenarios-test", client_type="vue3")
+    ed = Editor(
+        server,
+        worker=InProcessWorker(),
+        path=project / "flowsheet.yaml",
+        start_run=in_process_runs.start,
+    )
+    try:
+        ed.refresh_studies()
+        ed.run_study("sweep")
+        assert ed._runs["sweep"].wait(300)["event"] == "done"
+        ed.show_results("sweep")
+        s = ed.state
+        assert s.results_mode == "analysis"
+        results = ed.worker.request("study_results", path=str(folder))
+        comparison = results["comparison"]
+        table = next(t for t in s.results_tables if t["title"] == "Comparison")
+        assert table["columns"] == ["figure", "unit", "4.0", "6.0"]
+        rows = {row[0]: row[1:] for row in table["rows"]}
+        assert rows["asm1.muH"] == ["", "4.000", "6.000"]
+        tn = rows["effluent.TN"]
+        assert tn[0] == results["units"]["effluent.TN"]
+        assert tn[1:] == [fmt(comparison[n]["effluent.TN"]) for n in ("4.0", "6.0")]
+        # The figures charted against muH are the effluent means, drawn by the worker.
+        charted = [c["channel"] for c in s.results_view_charts]
+        assert charted == [c for c in rows if c.startswith("effluent.") and ".load" not in c]
+        assert all("<svg" in c["svg"] for c in s.results_view_charts)
+        # Across the runs: the stream saved, its channels, a line per run.
+        # The influent is saved too (boundaries, on by default).
+        assert s.results_stream_choices == ["effluent", "feed"] and s.results_stream == "effluent"
+        assert s.results_channels and s.results_channels == s.results_channel_choices[:4]
+        ed.show_charts(["SNH"])
+        ((chart,),) = [s.results_charts]
+        assert chart["channel"] == "SNH" and chart["svg"].count("<polyline") == 2
     finally:
         ed.stop_runs()
         ed.worker.stop()
