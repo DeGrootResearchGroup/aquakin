@@ -87,6 +87,7 @@ from aquakin.plant.units import (
     TemperatureSettable,
     Unit,
     unit_as,
+    unit_model,
 )
 from aquakin.plant.units_check import (
     PlantUnitsReport,
@@ -391,7 +392,7 @@ class Plant:
         check_name("unit", unit.name)
         for port in [*unit.input_ports, *unit.output_ports]:
             check_name(f"port of unit '{unit.name}': port", port)
-        model = getattr(unit, "model", None)
+        model = unit_model(unit)
         if model is not None:
             check_name("model", model.name)
         if unit.name in self.influents:
@@ -399,16 +400,13 @@ class Plant:
         if unit.name in self.named_streams:
             raise WiringError(f"unit name '{unit.name}' is already the name of a stream")
         models = {
-            u.model.name
-            for u in [*self.units.values(), unit]
-            if getattr(u, "model", None) is not None
+            net.name for u in [*self.units.values(), unit] if (net := unit_model(u)) is not None
         }
         if unit.name in models:
             raise WiringError(
                 f"unit name '{unit.name}' is the name of a model in this plant; parameter "
                 f"names '<model>.<param>' and '<unit>.<setpoint>' would collide. Rename the unit."
             )
-        model = getattr(unit, "model", None)
         if model is not None and model.name in self.units:
             raise WiringError(
                 f"unit '{unit.name}' uses model '{model.name}', which is also a unit name in this "
@@ -789,7 +787,7 @@ class Plant:
             self._check_translator_endpoints(
                 translator,
                 source_model,
-                getattr(self.units[dest_unit], "model", None),
+                unit_model(self.units[dest_unit]),
                 src_label,
                 dst_label,
             )
@@ -1072,7 +1070,7 @@ class Plant:
         """
         seen: list[CompiledModel] = []
         for name in self._insertion_order:
-            net = getattr(self.units[name], "model", None)
+            net = unit_model(self.units[name])
             if net is None:
                 continue
             if any(s is net for s in seen):
@@ -1379,11 +1377,12 @@ class Plant:
         storage tank, an MBR, an SBR). False for a stateless
         mixer/splitter/ideal-clarifier and for the layered Takacs settler.
         """
-        if not hasattr(unit, "model"):
+        net = unit_model(unit)
+        if net is None:
             return False
         if isinstance(unit, LiquidVolumeUnit):
             return True
-        return getattr(unit, "state_size", 0) == unit.model.n_species
+        return unit.state_size == net.n_species
 
     def list_species(self, unit: str) -> list[str]:
         """The species names of a concentration-vector unit's model.
@@ -1453,7 +1452,7 @@ class Plant:
         """Compute one unit's parameter slice (uncached; see
         :meth:`_params_for_unit`)."""
         unit = self.units[unit_name]
-        net = getattr(unit, "model", None)
+        net = unit_model(unit)
         if net is None:
             kinetic = jnp.zeros((0,))
         else:
