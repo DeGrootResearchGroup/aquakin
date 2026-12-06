@@ -85,15 +85,7 @@ def test_steady_state_dgsm_matches_the_closed_form(make_cstr_plant):
     assert np.all(np.asarray(std_error) > 0)
 
 
-@pytest.mark.parametrize(
-    "mode",
-    [
-        "forward",
-        # About 60 s: reverse mode compiles the stable adjoint again for every
-        # sample (3.6 s each here), so 16 samples do not fit the fast tier.
-        pytest.param("reverse", marks=pytest.mark.slow),
-    ],
-)
+@pytest.mark.parametrize("mode", ["forward", "reverse"])
 def test_dynamic_dgsm_matches_the_closed_form(make_cstr_plant, mode):
     """The transient screen gives the bound of the closed-form ``A(t_end)``, and
     its convergence study does the same for each prefix, in both AD directions:
@@ -117,6 +109,39 @@ def test_dynamic_dgsm_matches_the_closed_form(make_cstr_plant, mode):
     counts, bound, _ = res.convergence(counts=[8, 16])
     for n, b in zip([8, 16], np.asarray(bound)[:, 0, 0], strict=True):
         assert b == pytest.approx(_reference(_A_at_end, n), rel=1e-5), n
+
+
+def test_reverse_dynamic_dgsm_traces_the_solve_once_for_every_sample(make_cstr_plant):
+    """A reverse-mode screen traces its differentiated solve once and reuses the
+    compiled program at every sample: ``output_fn``, which runs each time the
+    solve is traced, runs as often in a screen of eight samples as in one of two.
+    Differentiating each sample separately traced the whole solve and its
+    adjoint again per sample (about 3.6 s each here), so the count grew with the
+    samples."""
+    plant = make_cstr_plant()
+    traces = []
+
+    def output_fn(sol):
+        traces.append(1)
+        return jnp.array([sol.C_named("tank", "A")[-1]])
+
+    def screen(n):
+        before = len(traces)
+        plant.dynamic_dgsm(
+            RANGES,
+            output_fn=output_fn,
+            t_span=(0.0, T_END),
+            t_eval=jnp.linspace(0.0, T_END, 5),
+            wrt=[K],
+            n_samples=n,
+            seed=0,
+            mode="reverse",
+        )
+        return len(traces) - before
+
+    two = screen(2)
+    assert two > 0
+    assert screen(8) == two
 
 
 @pytest.mark.parametrize("screen", ["steady", "dynamic"])

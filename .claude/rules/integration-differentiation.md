@@ -243,7 +243,8 @@ ever formed.
   `dtmax=` themselves first, with advice in their own arguments
   (`mode="forward"`). A `jax.jit`-wrapped forward solve looks traced and so takes the
   discrete adjoint (correct but uncached); pass `method="through_solve"` for the
-  cached path.
+  cached path. **Differentiating at many points, jit the derivative once** (as
+  `_reverse_value_jac`): a bare `jax.vjp` per point re-traces the uncached solve.
 - **The plant's cached recycle map is used only on the primal right-hand side and
   must be `stop_gradient`'d**; the map-recomputing `rhs` drives the `∂f/∂θ` VJP, so
   a flow-setpoint gradient keeps `∂M/∂θ` exact.

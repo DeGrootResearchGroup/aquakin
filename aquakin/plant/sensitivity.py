@@ -1412,6 +1412,51 @@ def _dynamic_adjoint_kwargs(mode):
     raise ValueError(f"mode must be 'reverse', 'forward', or 'auto'; got {mode!r}.")
 
 
+def _reverse_value_jac(plant, params, wrt_idx, *, output_fn, t_span, t_eval, y0, solve_kwargs):
+    """A jitted ``theta -> (value, (m, k) Jacobian)`` of ``output_fn(solve(theta))``
+    through the cap-free stable discrete adjoint: build it once and call it at
+    every evaluation point.
+
+    Under reverse-mode AD the parameters reaching :meth:`Plant.solve` are traced,
+    which routes the solve to the discrete adjoint; that path has no compiled-solve
+    cache, so a bare ``jax.vjp`` per point traces and compiles the adjoint again
+    for each one. One ``jax.jit`` around the value and Jacobian compiles it once,
+    and every later call with a same-shaped ``theta`` reuses the program.
+
+    Raises
+    ------
+    ValueError
+        If ``solve_kwargs`` carries ``dtmax`` (the stable adjoint takes no cap).
+    """
+    wrt_j = jnp.asarray(wrt_idx)
+    solve_adj = _dynamic_adjoint_kwargs("reverse")
+    # The stable adjoint controls its own steps and takes no cap (Plant.solve
+    # refuses dtmax with it), so say what to do here, in this function's own
+    # arguments, before any solve runs.
+    if solve_kwargs.get("dtmax") is not None:
+        raise ValueError(
+            "dtmax= caps the step of the forward-mode sensitivity solve; reverse "
+            "mode differentiates through the stable discrete adjoint, which is "
+            "finite at any step and takes no cap. Drop dtmax=, or pass "
+            "mode='forward' to keep it."
+        )
+    # solve_kwargs may carry the legacy integrator primitives (max_steps /
+    # factormax); fold them into an IntegratorConfig for Plant.solve,
+    # leaving the plain solve tolerances (rtol/atol) and any other kwargs.
+    sk = dict(solve_kwargs)
+    sk.pop("dtmax", None)
+    int_kw = {k: sk.pop(k) for k in ("max_steps", "factormax") if k in sk}
+    if int_kw:
+        solve_adj = {**solve_adj, "integrator": IntegratorConfig(**int_kw)}
+
+    def f(th):
+        p = params.at[wrt_j].set(th)
+        sol = plant.solve(t_span, t_eval=t_eval, params=p, y0=y0, **solve_adj, **sk)
+        return jnp.atleast_1d(output_fn(sol))
+
+    return jax.jit(lambda th: _dynamic_value_and_jacobian(f, th, "reverse"))
+
+
 def _dynamic_value_jac(
     plant,
     params,
@@ -1478,36 +1523,16 @@ def _dynamic_value_jac(
         S = jax.vmap(jvp_g, in_axes=2, out_axes=1)(S_state)
         return g, S
     if mode == "reverse":
-        # Differentiate the solve directly through the cap-free stable adjoint,
-        # without an enclosing jit (the primal runs with concrete parameters,
-        # which some plant setup needs); the solve's compiled-solve cache reuses
-        # the integrator compile across calls.
-        solve_adj = _dynamic_adjoint_kwargs("reverse")
-        # The stable adjoint controls its own steps and takes no cap (Plant.solve
-        # refuses dtmax with it), so say what to do here, in this function's own
-        # arguments, before any solve runs.
-        if solve_kwargs.get("dtmax") is not None:
-            raise ValueError(
-                "dtmax= caps the step of the forward-mode sensitivity solve; reverse "
-                "mode differentiates through the stable discrete adjoint, which is "
-                "finite at any step and takes no cap. Drop dtmax=, or pass "
-                "mode='forward' to keep it."
-            )
-        # solve_kwargs may carry the legacy integrator primitives (max_steps /
-        # factormax); fold them into an IntegratorConfig for Plant.solve,
-        # leaving the plain solve tolerances (rtol/atol) and any other kwargs.
-        sk = dict(solve_kwargs)
-        sk.pop("dtmax", None)
-        int_kw = {k: sk.pop(k) for k in ("max_steps", "factormax") if k in sk}
-        if int_kw:
-            solve_adj = {**solve_adj, "integrator": IntegratorConfig(**int_kw)}
-
-        def f(th):
-            p = params.at[wrt_j].set(th)
-            sol = plant.solve(t_span, t_eval=t_eval, params=p, y0=y0, **solve_adj, **sk)
-            return jnp.atleast_1d(output_fn(sol))
-
-        return _dynamic_value_and_jacobian(f, theta, "reverse")
+        return _reverse_value_jac(
+            plant,
+            params,
+            wrt_idx,
+            output_fn=output_fn,
+            t_span=t_span,
+            t_eval=t_eval,
+            y0=y0,
+            solve_kwargs=solve_kwargs,
+        )(theta)
     raise ValueError(f"mode must be 'reverse', 'forward', or 'auto'; got {mode!r}.")
 
 
@@ -1542,10 +1567,10 @@ def dynamic_sensitivity(
     through ``output_fn``. Forward is also the **memory-light** direction over a
     long horizon: ``solve_sensitivity`` carries the parameter tangents in
     lockstep with the state, so its memory is independent of the integration
-    length, whereas reverse mode stores the trajectory to replay it. Neither is
-    wrapped in an enclosing jit, so the primal runs with concrete parameters
-    (which some plant setup requires); the solve's compiled-solve cache reuses
-    the integrator compile across calls.
+    length, whereas reverse mode stores the trajectory to replay it. Forward
+    mode runs the solve with concrete parameters and its compiled-solve cache
+    reuses the integrator compile across calls; reverse mode compiles the
+    adjoint's value and Jacobian once per call.
 
     Parameters
     ----------
@@ -1643,8 +1668,9 @@ def dynamic_dgsm(
     over the screened parameters, each sample's sensitivity from
     :meth:`dynamic_sensitivity` (differentiated through the dynamic solve, with
     the adjoint selected by ``mode``), aggregated to the Sobol total-index upper
-    bound. The solve's compiled-solve cache amortizes the integrator compile
-    across samples, but each sample is a full differentiated solve, so a dynamic
+    bound. The differentiated solve is compiled once and reused for every sample
+    (reverse: one jitted adjoint per call; forward: the sensitivity solve's
+    compiled-solve cache), but each sample is a full differentiated solve, so a dynamic
     screen is far heavier per sample than the steady-state one; use a modest
     ``n_samples`` / parameter count.
 
@@ -1664,24 +1690,16 @@ def dynamic_dgsm(
     lo, hi = ranges_arr[:, 0], ranges_arr[:, 1]
     chosen = "reverse" if mode == "auto" else mode
 
-    def _per_sample(z):
-        # The stable value+Jacobian at the Sobol sample z (reverse: stable
-        # adjoint; forward: the augmented [y; S] variational solve). Bare (no
-        # enclosing jit): the primal runs with concrete parameters, so plant
-        # setup that needs a concrete value does not see a tracer; the solve's
-        # compiled-solve cache amortizes the integrator compile across samples.
-        return _dynamic_value_jac(
-            plant,
-            params,
-            wrt_idx,
-            z,
-            output_fn=output_fn,
-            t_span=t_span,
-            t_eval=t_eval,
-            y0=y0,
-            mode=chosen,
-            solve_kwargs=solve_kwargs,
-        )
+    kw = dict(output_fn=output_fn, t_span=t_span, t_eval=t_eval, y0=y0, solve_kwargs=solve_kwargs)
+    if chosen == "reverse":
+        # One jitted stable-adjoint value+Jacobian, compiled once for every sample.
+        _per_sample = _reverse_value_jac(plant, params, wrt_idx, **kw)
+    else:
+
+        def _per_sample(z):
+            # The augmented [y; S] variational solve at the Sobol sample z, with
+            # concrete parameters; its compiled-solve cache serves every sample.
+            return _dynamic_value_jac(plant, params, wrt_idx, z, mode=chosen, **kw)
 
     Z, n_drawn, poincare_const = _draw_screen_inputs(
         params,

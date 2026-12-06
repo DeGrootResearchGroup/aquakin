@@ -628,15 +628,18 @@ is what production simulators use to snap to steady state on any topology.
   bounded), then chains the full-state sensitivity through `output_fn` with one
   `jax.linearize` of the output map over the saved trajectory (no extra solve).
   `output_fn` maps the `PlantSolution` to a length-`m` output vector. The reverse
-  solve is differentiated directly (no enclosing jit — the primal must run with
-  concrete params, since some plant setup, e.g. a unit `initial_state`,
-  concretizes; an outer jit makes the BSM2 dynamic plant fail with a
-  `ConcretizationTypeError`); the solve's own compiled-solve cache still reuses the
-  integrator compile. **Forward is the memory-light direction over a long horizon**
+  value-and-Jacobian is built once per call as one `jax.jit` (`_reverse_value_jac`)
+  and evaluated at every point: the discrete adjoint it routes to is uncached, so a
+  bare `jax.vjp` per point re-traced the whole solve each time (about 3.6 s per
+  DGSM sample on the test CSTR, 16 samples 58 s → 3.8 s with the jit; the BSM1
+  `dynamic_dgsm` heavy test 4 m 36 s → 1 m 51 s). The BSM2 dynamic plant traces
+  under it from a warm and a cold start (`y0=None`), peak 5.3 GB over 0.05 d.
+  **Forward is the memory-light direction over a long horizon**
   — `solve_sensitivity` carries the parameter tangents in lockstep with the state,
   so memory is independent of the integration length, whereas reverse stores the
   whole trajectory to replay it (prohibitive over a 609-day horizon). Both
-  directions go through the shared `Plant._dynamic_value_jac` helper, so
+  directions go through the shared helpers in `plant/sensitivity.py`
+  (`_dynamic_value_jac`, and `_reverse_value_jac` for reverse), so
   `dynamic_dgsm`'s per-sample screen inherits the same stable forward/reverse.
   `dynamic_dgsm` reuses the per-sample sensitivity into a Sobol total-index screen
   returning a `DynamicDGSMResult`
