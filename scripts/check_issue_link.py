@@ -12,6 +12,8 @@ against the issue as it is now:
   the pull request finishes the issue and must say ``Closes #N`` instead.
 - ``No issue: <reason>``: nothing to look up.
 
+A pull request Dependabot opened passes unchecked.
+
 Exits 1, printing each problem, when one is found.
 
 Usage::
@@ -29,6 +31,10 @@ import sys
 from pathlib import Path
 
 from _issue_refs import GitHub, checklist, parse_references, remaining
+
+#: Accounts whose pull requests need no references: Dependabot's version bumps
+#: (``.github/dependabot.yml``), which no issue tracks and which it cannot write.
+BOTS = frozenset({"dependabot[bot]"})
 
 
 def _closes_problems(ref, issue):
@@ -126,7 +132,11 @@ def main(argv=None, github=None):
     source.add_argument("--body-file", type=Path, help="a description not yet on a pull request")
     args = parser.parse_args(argv)
     github = github or GitHub(args.repo)
-    body = args.body_file.read_text() if args.body_file else github.pull(args.pr)["body"]
+    pull = None if args.body_file else github.pull(args.pr)
+    if pull is not None and pull.get("user", {}).get("login") in BOTS:
+        print("Opened by Dependabot, which writes no issue references.")
+        return 0
+    body = args.body_file.read_text() if pull is None else pull["body"]
     found = problems(body, github)
     if found:
         print("The description's issue references need fixing:\n")

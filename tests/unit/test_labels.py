@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 
 import pytest
+import yaml
 
 from tests.script_repo import load_script
 
@@ -48,9 +49,17 @@ def test_every_label_the_workflows_read_is_a_declared_pull_request_label():
 def test_the_labels_the_issue_scripts_apply_are_declared_in_their_group():
     groups = _groups()
     assert groups[load_script("audit_issues").LABEL] == "report"
-    assert groups[load_script("run_scripts").LABEL] == "report"
+    weekly = load_script("weekly_issue")
+    assert {groups.get(weekly.label(c)) for c in weekly.CHECKS} == {"report"}
     assert groups[load_script("issue_progress").READY_LABEL] == "status"
 
+
+def test_dependabot_applies_no_undeclared_label():
+    """Left to its defaults it creates ``dependencies`` and one per ecosystem."""
+    config = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text())
+    declared = set(_groups())
+    for update in config["updates"]:
+        assert "labels" in update and set(update["labels"]) <= declared, update
 
 def test_the_type_labels_are_the_agreed_six_and_nothing_is_named_after_a_review():
     declared = labels.load()

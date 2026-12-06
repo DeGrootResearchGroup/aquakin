@@ -1,4 +1,4 @@
-"""``scripts/run_scripts.py``: the weekly run of the scripts nothing else runs."""
+"""``scripts/run_scripts.py``: the weekly run of the scripts nothing else runs, and the examples."""
 
 import subprocess
 import sys
@@ -39,10 +39,10 @@ def test_a_script_run_elsewhere_is_named_in_the_file_said_to_run_it():
 
 
 def test_the_workflow_runs_every_entry_weekly_and_reports_to_the_issue():
-    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "scripts.yml").read_text())
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "weekly.yml").read_text())
     # PyYAML reads the bare key ``on`` as True.
     assert set(workflow[True]) == {"schedule", "workflow_dispatch"}
-    (job,) = workflow["jobs"].values()
+    job = workflow["jobs"]["scripts"]
     assert job["permissions"]["issues"] == "write"
     commands = [s.get("run", "") for s in job["steps"]]
     assert any(
@@ -128,7 +128,7 @@ def test_a_partial_run_cannot_write_the_issue(repo, monkeypatch, capsys):
     _script(repo, "ok.py", "")
     monkeypatch.setattr(runner, "RUNS", (runner.Run("ok.py"),))
     with pytest.raises(SystemExit) as info:
-        runner.main(["ok.py", "--repo", "o/r"], github=FakeGitHub(), root=repo.root)
+        runner.main(["ok.py", "--repo", "o/r"], github=object(), root=repo.root)
     assert info.value.code == 2
     assert "name no scripts with it" in capsys.readouterr().err
 
@@ -155,18 +155,16 @@ def test_the_script_runs_from_the_command_line():
     assert "stale" in proc.stdout
 
 
-# ---- The issue ---------------------------------------------------------------
-
-
 class FakeGitHub:
-    """Open issues in a dict; every write recorded in ``log``."""
+    """Open issues of one check; every write recorded in ``log``."""
 
-    def __init__(self, *numbers):
-        self.issues = {n: {"number": n, "labels": [{"name": runner.LABEL}]} for n in numbers}
+    def __init__(self, *numbers, check="scripts"):
+        self.issues = {n: {"number": n} for n in numbers}
+        self.check = check
         self.log = []
 
     def pages(self, path):
-        assert path == f"issues?state=open&labels={runner.LABEL}"
+        assert path == f"issues?state=open&labels=weekly-{self.check}"
         return list(self.issues.values())
 
     def comment(self, number, body):
@@ -182,27 +180,107 @@ class FakeGitHub:
 
 def test_a_failure_opens_the_issue_with_the_report_and_the_run():
     github = FakeGitHub()
-    said = runner.write_issue(github, "REPORT", failed=True, run_url="https://run")
-    assert github.log == [("create", runner.TITLE, "REPORT\n\nRun: https://run", [runner.LABEL])]
+    said = runner.write_issue(github, "scripts", "REPORT", failed=True, run_url="https://run")
+    assert github.log == [
+        ("create", "Weekly check failed: scripts", "REPORT\n\nRun: https://run", ["weekly-scripts"])
+    ]
     assert said == "Opened #7."
 
 
 def test_a_failure_while_the_issue_is_open_comments_on_it():
     github = FakeGitHub(5)
-    runner.write_issue(github, "REPORT", failed=True, run_url=None)
+    runner.write_issue(github, "scripts", "REPORT", failed=True, run_url=None)
     assert github.log == [("comment", 5, "REPORT")]
 
 
 def test_a_clean_run_closes_the_open_issue():
     github = FakeGitHub(5)
-    assert runner.write_issue(github, "REPORT", failed=False, run_url=None) == "Closed #5."
+    said = runner.write_issue(github, "scripts", "REPORT", failed=False, run_url=None)
+    assert said == "Closed #5."
     assert github.log == [
-        ("comment", 5, "Every script runs again.\n\nREPORT"),
+        ("comment", 5, "The check passes again.\n\nREPORT"),
         ("edit", 5, {"state": "closed"}),
     ]
 
 
 def test_a_clean_run_with_no_open_issue_writes_nothing():
     github = FakeGitHub()
-    runner.write_issue(github, "REPORT", failed=False, run_url=None)
+    runner.write_issue(github, "scripts", "REPORT", failed=False, run_url=None)
     assert github.log == []
+
+
+def test_main_reports_a_failure_to_its_checks_issue(repo, monkeypatch, capsys):
+    _script(repo, "bad.py", "raise SystemExit(1)\n")
+    monkeypatch.setattr(runner, "RUNS", (runner.Run("bad.py"),))
+    github = FakeGitHub()
+    assert runner.main(["--repo", "o/r"], github=github, root=repo.root) == 1
+    assert [entry[:2] for entry in github.log] == [("create", "Weekly check failed: scripts")]
+    assert "Opened #7." in capsys.readouterr().out
+
+
+# ---- The examples -------------------------------------------------------------
+
+
+def _example(repo, name, code):
+    repo.commit({f"examples/{name}": code})
+
+
+def test_every_example_is_run_with_no_arguments(repo):
+    _example(repo, "b.py", "")
+    _example(repo, "a.py", "")
+    _example(repo, "data.yaml", "")
+    assert runner.examples(repo.root) == [
+        runner.Run("a.py", folder="examples"),
+        runner.Run("b.py", folder="examples"),
+    ]
+
+
+def test_an_example_runs_in_its_own_folder_with_the_checkout_importable(repo, tmp_path):
+    """It writes its figures where it is run, and imports the checkout's package
+    (here a stand-in ``aquakin`` at the repository root)."""
+    repo.commit({"aquakin/__init__.py": "WHERE = 'checkout'\n"})
+    _example(
+        repo,
+        "fig.py",
+        "import os, pathlib, aquakin\n"
+        "pathlib.Path('figure.png').write_text(aquakin.WHERE + os.environ['MPLBACKEND'])\n",
+    )
+    out = tmp_path / "scratch"
+    out.mkdir()
+    result = runner.run_one(runner.Run("fig.py", folder="examples"), out, repo.root)
+    assert result.error is None
+    assert (out / "fig" / "figure.png").read_text() == "checkoutAgg"
+    assert runner.changed_files(repo.root) == []
+
+
+def test_examples_run_side_by_side_and_one_writing_into_the_repository_fails(repo, tmp_path):
+    _example(repo, "ok.py", "print('fine')\n")
+    _example(repo, "bad.py", "raise SystemExit(4)\n")
+    _example(
+        repo,
+        "writes.py",
+        "import pathlib\n(pathlib.Path(__file__).parents[1] / 'data.csv').write_text('9')\n",
+    )
+    results = runner.run_side_by_side(runner.examples(repo.root), tmp_path, repo.root, jobs=3)
+    errors = {r.run.script: r.error for r in results}
+    assert errors["ok.py"] is None and errors["writes.py"] is None
+    assert errors["bad.py"] == "exit status 4"
+    assert errors["(an example)"] == "wrote into the repository: data.csv"
+    assert (repo.root / "data.csv").read_text() == "1,2\n"
+
+
+def test_main_runs_the_examples_and_reports_them_as_their_own_check(repo, capsys):
+    _example(repo, "bad.py", "raise SystemExit(1)\n")
+    github = FakeGitHub(check="examples")
+    assert runner.main(["--examples", "--repo", "o/r"], github=github, root=repo.root) == 1
+    ((_, title, _, labels),) = github.log
+    assert (title, labels) == ("Weekly check failed: examples", ["weekly-examples"])
+    assert "| `bad.py` | failed |" in capsys.readouterr().out
+
+
+def test_only_examples_run_side_by_side(repo, capsys):
+    """A script rewrites files in the repository, which is put back after each."""
+    with pytest.raises(SystemExit) as info:
+        runner.main(["--jobs", "2"], root=repo.root)
+    assert info.value.code == 2
+    assert "the scripts run one at a time" in capsys.readouterr().err

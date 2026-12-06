@@ -1,0 +1,166 @@
+name: Weekly
+
+# Checks that can go stale without any pull request breaking them, run weekly
+# and on demand instead of on every pull request:
+#  - scripts: the probes, benchmarks and generators under scripts/ still run;
+#  - examples: every examples/*.py still runs;
+#  - latest-deps: the fast tiers pass against the newest releases of every
+#    dependency (which a fresh `pip install aquakin` gets: the requirements have
+#    no upper bounds, and CI tests the pinned constraints.txt), on the newest
+#    Python;
+#  - lowest-deps: the fast tiers pass against the oldest releases the
+#    requirements allow, on the oldest supported Python.
+# Each job reports to its own issue, labelled weekly-<check>
+# (scripts/weekly_issue.py): a failure opens it or comments on it, and the next
+# clean run closes it. None of these is a required check.
+on:
+  schedule:
+    # Mondays 08:47 UTC, after CI's 07:23 test-durations refresh.
+    - cron: "47 8 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The same single-threaded XLA / BLAS settings the CI test jobs use.
+env:
+  OMP_NUM_THREADS: "1"
+  XLA_FLAGS: "--xla_cpu_multi_thread_eigen=false"
+  REPO: ${{ github.repository }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  # The fast tiers, as the CI merge gate selects them.
+  FAST_MARKERS: "not validation and not slow"
+
+jobs:
+  scripts:
+    name: scripts still run
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install aquakin with the test extra (Pillow, the golden-number helpers)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[test]" -c constraints.txt
+
+      - name: Run the scripts and write the weekly-scripts issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/run_scripts.py --repo "$REPO" --run-url "$RUN_URL"
+
+  examples:
+    name: examples still run
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install aquakin with the test extra (pandas and matplotlib for the examples)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[test]" -c constraints.txt
+
+      # About an hour of solves one at a time; the runner has four cores.
+      - name: Run the examples and write the weekly-examples issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/run_scripts.py --examples --jobs 4 --repo "$REPO" --run-url "$RUN_URL"
+
+  latest-deps:
+    name: fast tiers at the newest dependency releases
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      # No constraints.txt: what a fresh install resolves to today.
+      - name: Install aquakin and the test extra at their newest releases
+        run: |
+          set -o pipefail
+          {
+            python -m pip install --upgrade pip
+            pip install -e ".[test]"
+            pip freeze
+          } 2>&1 | tee check.log
+
+      - name: Run the fast tiers
+        run: |
+          set -o pipefail
+          python -m pytest tests/unit tests/integration tests/ui -m "$FAST_MARKERS" \
+            -n 4 -p no:cacheprovider --tb=short -rfE 2>&1 | tee -a check.log
+
+      - name: Write the weekly-latest-deps issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python scripts/weekly_issue.py --repo "$REPO" --check latest-deps
+          --outcome "${{ job.status }}" --log check.log --run-url "$RUN_URL"
+
+  lowest-deps:
+    name: fast tiers at the oldest dependency releases allowed
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # `--resolution lowest-direct` takes each requirement of pyproject.toml at
+      # its floor. The test tools come after, at their newest releases but held
+      # to those versions. The mcp extra needs a newer pydantic than aquakin's
+      # floor, so it is not installed and its tests are left out; the ui
+      # package never imports aquakin, so its tests have nothing to learn here.
+      - name: Install aquakin at the oldest releases its requirements allow
+        run: |
+          set -o pipefail
+          {
+            python -m pip install uv -c constraints.txt
+            uv pip install --system --resolution lowest-direct -e .
+            uv pip freeze --system | grep -v '^-e ' > lowest.txt
+            uv pip install --system -c lowest.txt -e ".[dataframe,plot]" \
+              pytest pytest-xdist pytest-timeout sybil hypothesis
+            cat lowest.txt
+          } 2>&1 | tee check.log
+
+      - name: Run the fast tiers
+        run: |
+          set -o pipefail
+          python -m pytest tests/unit tests/integration -m "$FAST_MARKERS" \
+            --ignore-glob="*test_mcp_*" -n 4 -p no:cacheprovider --tb=short -rfE \
+            2>&1 | tee -a check.log
+
+      - name: Write the weekly-lowest-deps issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python scripts/weekly_issue.py --repo "$REPO" --check lowest-deps
+          --outcome "${{ job.status }}" --log check.log --run-url "$RUN_URL"

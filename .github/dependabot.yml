@@ -1,0 +1,19 @@
+# Keeps the actions the workflows use up to date: a deprecated action version
+# fails a workflow on the day GitHub retires it, with no pull request to blame.
+# The Python dependencies are not here: constraints.txt pins them for CI and is
+# updated by hand, and the weekly workflow tests the newest and oldest releases
+# the requirements allow (docs/ci.md, "Weekly checks").
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    # One pull request for every action bumped that week.
+    groups:
+      actions:
+        patterns: ["*"]
+    # No labels: its defaults (`dependencies`, `github_actions`) are not in
+    # .github/labels.toml, and a pull request needs none.
+    labels: []
