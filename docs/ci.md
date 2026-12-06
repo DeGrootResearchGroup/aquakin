@@ -528,6 +528,22 @@ order).
 `issue link` is the one required check outside `fast gate`: `fast gate` runs
 only when code is pushed, and a description edit pushes nothing.
 
+**Weekly scripts run (`.github/workflows/scripts.yml`).** The probes,
+benchmarks and generators under `scripts/` are run by hand, so a change to the
+package can leave one broken for months. The `scripts still run` job (Monday
+08:47 UTC, and on demand) runs `scripts/run_scripts.py`, which makes one short
+real run of each, about twenty minutes in all, rather than a per-PR test that
+would cost minutes and could not catch every break anyway. A run passes when it
+exits 0. A generator (the BSM influent files) must also reproduce its committed
+output exactly. What the other runs rewrite (the golden numbers, the app icon)
+is put back. A failure opens the issue labelled `stale-scripts`, or comments on
+it, and the next clean run closes it. Every script is listed in the runner's
+`RUNS`, in `RUN_ELSEWHERE` (with the file that runs it) or in `SKIPPED` (with
+why), and `tests/unit/test_run_scripts.py` fails on a script in none of them.
+A new script therefore has to be placed when it is added. Run
+`python scripts/run_scripts.py [script ...]` locally on a clean working tree.
+The job is not a required check.
+
 **Merge queue.** The workflow also runs on `merge_group`, the event of GitHub's
 merge queue. Choosing "Merge when ready" on an approved PR adds it to the queue.
 GitHub then builds `main` plus the PRs ahead of it plus this PR on a temporary

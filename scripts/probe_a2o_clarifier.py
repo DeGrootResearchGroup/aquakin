@@ -42,10 +42,9 @@ def state_point(clar: TakacsClarifier, X_f: float, q_over: float, u: float) -> d
     hindered branch; none when ``u`` is so large the total flux has no minimum)
     and the concentration it sits at.
     """
-    X_min = clar._fns * X_f
+    coef = clar._settling()
     X = np.linspace(X_f, 40_000.0, 400_001)
-    excess = X - X_min
-    v = np.clip(clar._v0 * (np.exp(-clar._rh * excess) - np.exp(-clar._rp * excess)), 0, clar._vmax)
+    v = np.asarray(clar._settling_velocity(jnp.asarray(X), coef.fns * X_f, coef))
     G_total = v * X + u * X
     interior = (G_total[1:-1] < G_total[:-2]) & (G_total[1:-1] <= G_total[2:])
     idx = np.flatnonzero(interior)
