@@ -167,9 +167,9 @@ class ControlLaw:
         read = set(self.species)
         if self._weights is not None:
             W, _idx, _theta0, dW = self._weights
-            weighted = np.any(np.asarray(W) != 0, axis=1)
-            if np.asarray(dW).size:
-                weighted |= np.any(np.asarray(dW) != 0, axis=(0, 2))
+            # dW is (n_composition, n_species, n_channels), empty when no
+            # composition parameter moves a weight: its any() is then all False.
+            weighted = np.any(np.asarray(W) != 0, axis=1) | np.any(np.asarray(dW) != 0, axis=(0, 2))
             read.update(sp for sp, w in zip(species, weighted, strict=True) if w)
         return frozenset(read)
 

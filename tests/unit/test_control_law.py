@@ -484,6 +484,14 @@ def test_a_law_reads_its_bracketed_species_and_every_species_its_channels_weigh(
     assert tkn.species_read(asm1.species) == {"SNH", "SND", "XND", "XB_H", "XB_A", "XI", "XP"}
 
 
+def test_species_read_refuses_species_of_another_length(asm1):
+    """The species name the weights' rows; a list of another length (another
+    model's) is refused rather than paired with the wrong rows."""
+    tss = compile_law("TSS", {}, asm1, what="x")
+    with pytest.raises(ValueError, match="zip"):
+        tss.species_read(asm1.species[:-1])
+
+
 def test_a_controller_declares_what_it_reads(asm1):
     """A PI controller reads its measured species; an expression controller
     what its law reads; one sensing nothing reads nothing."""
