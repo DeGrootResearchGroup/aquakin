@@ -480,8 +480,9 @@ def _load_errors(text: str, source: str, base_dir) -> list[dict]:
         ]
     try:
         compile_model(spec)
-    except ValueError as exc:  # what the model says about itself, not about a field
-        return [_error("model", str(exc))]
+    except (ValueError, KeyError) as exc:  # what the model says about itself, not a field
+        # A KeyError (a name the model does not define) quotes its message.
+        return [_error("model", str(exc.args[0]) if exc.args else str(exc))]
     return []
 
 
