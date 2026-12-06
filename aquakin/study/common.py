@@ -75,10 +75,13 @@ EVALUATION_FILE = "evaluation.yaml"
 COMPLIANCE_FILE = "compliance.csv"
 #: Inside a frozen evaluate study's ``snapshot/``: the frozen copy of its simulation.
 SIMULATION_SNAPSHOT = "simulation"
-# scenarios: each run's overrides, outcome and error; each run's results under
-# SCENARIOS_DIR/<name>/, as a simulate study writes them.
+# scenarios: each run's overrides, outcome and error, and the figures' units;
+# each run's results under SCENARIOS_DIR/<name>/, as a simulate study writes
+# them, with its evaluation (EVALUATION_FILE, COMPLIANCE_FILE).
 SCENARIOS_FILE = "scenarios.yaml"
 SCENARIOS_DIR = "scenarios"
+# scenarios: one row per run, its parameters and its evaluation's figures.
+COMPARISON_FILE = "comparison.csv"
 
 #: The kinds of study. Each has a runner (``_RUNNERS``), required fields
 #: (``_REQUIRED``), a form entry and a result reader (:mod:`aquakin.study.form`).

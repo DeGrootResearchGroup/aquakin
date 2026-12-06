@@ -109,6 +109,7 @@ from aquakin.study.evaluation import (
     _Costs,
     _Limit,
     aeration_system_of,
+    evaluation_settings,
     limits_of,
     run_evaluation,
 )
@@ -503,8 +504,8 @@ def _check_source(study: _Study, where: str) -> None:
 
 
 def _check_evaluate(study: _Study, where: str) -> None:
-    """An evaluate study's window, limits and aeration system are refused when
-    read, not only when run."""
+    """An evaluate (or scenarios) study's window, limits and aeration system
+    are refused when read, not only when run."""
     if study.window is not None and not study.window[0] < study.window[1]:
         raise StudyError(f"{where}: window must run from an earlier time to a later one")
     try:
@@ -542,8 +543,10 @@ def _check_kind(study: _Study, where: str) -> None:
                 f"the plant's boundaries or, in time, a unit's state"
             )
         if study.kind == "scenarios":
+            _check_evaluate(study, where)
             try:
                 scenario_overrides(study)
+                evaluation_settings(study, study.time is None, "each scenario is")
             except StudyError as exc:
                 raise StudyError(f"{where}: {exc}") from None
         return

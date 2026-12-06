@@ -151,9 +151,14 @@ def aeration_system_of(study):
     return None if system is None else AerationSystem(**system.model_dump(exclude_none=True))
 
 
-def evaluation_settings(study, steady: bool):
+def evaluation_settings(study, steady: bool, subject: str | None = None):
     """The :class:`~aquakin.plant.performance.EvaluationSettings` of an
-    evaluate study, for a simulation in time or at steady state.
+    evaluate study (or a scenarios study), for a simulation in time or at
+    steady state.
+
+    ``subject`` names what is evaluated, with its verb, in the messages
+    (default: ``"the simulation '<name>' is"``, the one the evaluate study
+    names).
 
     Raises
     ------
@@ -167,18 +172,19 @@ def evaluation_settings(study, steady: bool):
     from aquakin.plant.cost import CostFactors
     from aquakin.plant.performance import DEFAULT_CHANNELS, EvaluationSettings
 
+    subject = subject or f"the simulation {study.simulation!r} is"
     if steady:
         if study.window is not None:
             raise StudyError(
-                f"window: the simulation {study.simulation!r} is a steady state, one time "
-                f"with no start-up to leave out; remove the window"
+                f"window: {subject} a steady state, one time with no start-up to leave "
+                f"out; remove the window"
             )
         refused = [f"{x.channel} ({x.basis})" for x in study.limits if x.basis not in STEADY_BASES]
         if refused:
             raise StudyError(
-                f"limits: the simulation {study.simulation!r} is a steady state, with one "
-                f"value per channel, so a limit states its {' or '.join(STEADY_BASES)}, "
-                f"not {refused}; simulate the plant in time for these"
+                f"limits: {subject} a steady state, with one value per channel, so a "
+                f"limit states its {' or '.join(STEADY_BASES)}, not {refused}; simulate "
+                f"the plant in time for these"
             )
     costs = study.costs
     # The settings left unset keep EvaluationSettings' defaults.
@@ -234,7 +240,7 @@ def run_evaluation(simulation: Path, flowsheet: Path, sim_study, study, out: Pat
     settings = evaluation_settings(study, steady)
     report(progress, "setup", 0, None, "rebuilding the simulation's plant")
     try:
-        evaluate = _evaluator(simulation / RESULTS, flowsheet, sim_study, study, settings)
+        evaluate = evaluator(simulation / RESULTS, flowsheet, sim_study, study.simulation, settings)
         report(progress, "evaluate", 0, 1, "evaluating the plant")
         evaluation = evaluate()
     except (ValueError, KeyError) as exc:
@@ -244,14 +250,33 @@ def run_evaluation(simulation: Path, flowsheet: Path, sim_study, study, out: Pat
     return write_evaluation(out, evaluation)
 
 
-def _evaluator(results: Path, flowsheet: Path, sim_study, study, settings):
-    """The evaluation of a simulation's results, ready to run."""
+def evaluator(results: Path, flowsheet: Path, sim_study, name: str | None, settings):
+    """The evaluation of a simulation's results, ready to run.
+
+    Parameters
+    ----------
+    results : pathlib.Path
+        The simulation's results folder (a simulate study's, or one run of a
+        scenarios study).
+    flowsheet : pathlib.Path
+        The spec it built its plant from.
+    sim_study
+        Its settings (``time``, ``streams``, ``boundaries``).
+    name : str or None
+        Its name, for the messages.
+    settings : EvaluationSettings
+
+    Returns
+    -------
+    callable
+        ``() -> PlantEvaluation``.
+    """
     from aquakin.plant.performance import evaluate_plant
 
     if sim_study.time is None:
         plant, solution, params = saved_steady_state(flowsheet, results)
         return lambda: evaluate_plant(plant, solution, params, settings)
-    saved = saved_simulation(flowsheet, results, sim_study, study.simulation, "it is rebuilt")
+    saved = saved_simulation(flowsheet, results, sim_study, name, "it is rebuilt")
     return lambda: saved.evaluate(settings)
 
 
@@ -369,6 +394,52 @@ def write_evaluation(out: Path, evaluation) -> list[Path]:
         columns = {name: [_cell(row[name]) for row in rows] for name in rows[0]}
         written.append(write_table(out / COMPLIANCE_FILE, columns))
     return written
+
+
+def evaluation_figures(evaluation) -> tuple[dict, dict]:
+    """An evaluation's figures as one flat record, and each figure's unit.
+
+    Parameters
+    ----------
+    evaluation : PlantEvaluation
+
+    Returns
+    -------
+    values : dict of str to float or str
+        ``effluent.<channel>`` (the flow-weighted mean) and
+        ``effluent.<channel>.load``; ``<section>.<figure>`` for every number
+        of the energy, sludge, digester, dosing, indices, cost and carbon;
+        ``limit_<i>`` (the value a limit judged, numbered as in
+        ``compliance.csv``) with ``limit_<i>.passed``, and ``compliant``, both
+        ``"true"`` / ``"false"`` as ``compliance.csv`` writes a pass.
+    units : dict of str to str
+        The unit of each figure that has one.
+    """
+    data = _plain(evaluation.as_dict())
+    values: dict = {}
+    units: dict = {}
+    for channel, entry in (data.get("effluent") or {}).items():
+        values[f"effluent.{channel}"] = entry.get("mean")
+        units[f"effluent.{channel}"] = entry.get("unit")
+        values[f"effluent.{channel}.load"] = entry.get("load")
+        units[f"effluent.{channel}.load"] = entry.get("load_unit")
+    for section in _FIGURE_SECTIONS:
+        known = data["units"].get(section) or {}
+        for key, value in (data.get(section) or {}).items():
+            if isinstance(value, float):
+                values[f"{section}.{key}"] = value
+                units[f"{section}.{key}"] = known.get(key)
+    for i, row in enumerate(data["compliance"], 1):
+        values[f"limit_{i}"] = row["value"]
+        units[f"limit_{i}"] = row["unit"]
+        values[f"limit_{i}.passed"] = _cell(row["passed"])
+    if data["compliance"]:
+        values["compliant"] = _cell(data["compliant"])
+    return values, {k: u for k, u in units.items() if u}
+
+
+#: The sections of an evaluation whose numbers :func:`evaluation_figures` lists.
+_FIGURE_SECTIONS = ("energy", "sludge", "digester", "dosing", "indices", "cost", "carbon")
 
 
 def _plain(value: Any) -> Any:

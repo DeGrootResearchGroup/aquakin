@@ -45,7 +45,7 @@ from aquakin.study.common import (
 from aquakin.study.evaluation import _AerationSystem, _Costs
 from aquakin.study.reactor import REQUIRED as REACTOR_REQUIRED
 from aquakin.study.running import refuse_while_running
-from aquakin.study.scenarios import scenario_record
+from aquakin.study.scenarios import scenario_comparison, scenario_record
 from aquakin.study.study import (
     _REQUIRED,
     _check_kind,
@@ -74,6 +74,20 @@ __all__ = [
 _COMMON = ("description", "parameters", "initial_state")
 _FIT = ("free", "observables", "data", "t_span", "sigma", "estimate_sigma")
 _FIT_OPTIONS = ("transforms", "use_priors", "n_starts", "max_iter", "time_unit")
+#: An evaluation's settings: an evaluate study's, and a scenarios study's for
+#: the evaluation of each run.
+_EVALUATION = (
+    "window",
+    "channels",
+    "limits",
+    "indices",
+    "costs",
+    "grid_factor",
+    "aeration_system",
+    "do_saturation",
+    "digester_feed_T_C",
+    "digester_T_C",
+)
 
 #: The fields a kind shows when it studies a batch reactor (``reactor:``) in place
 #: of the flowsheet; a kind not listed takes no reactor.
@@ -194,25 +208,13 @@ _KINDS = {
         "Evaluation",
         "Judge a simulation's plant: its effluent against limits, its energy, sludge, "
         "cost and carbon.",
-        (
-            "description",
-            "simulation",
-            "window",
-            "channels",
-            "limits",
-            "indices",
-            "costs",
-            "grid_factor",
-            "aeration_system",
-            "do_saturation",
-            "digester_feed_T_C",
-            "digester_T_C",
-        ),
+        ("description", "simulation", *_EVALUATION),
     ),
     "scenarios": (
         "Scenarios",
         "Run the flowsheet under several named sets of parameter values, or over a "
-        "sweep of one or two parameters, each run saved like a simulation's.",
+        "sweep of one or two parameters, each run saved and evaluated like a "
+        "simulation, and compare them in one table.",
         (
             *_COMMON,
             "scenarios",
@@ -222,6 +224,7 @@ _KINDS = {
             "states",
             "boundaries",
             "observables",
+            *_EVALUATION,
         ),
     ),
     # A batch reactor's experiments only: no fields of a flowsheet study.
@@ -984,10 +987,17 @@ def _read_evaluate(folder: Path, study, out: Path) -> dict:
 
 def _read_scenarios(folder: Path, study, out: Path) -> dict:
     """Each run's overrides, outcome and error (``"scenarios"``, in the study's
-    order) and, for a steady state, each finished run's streams and measured
+    order), the comparison table by scenario (``"comparison"``) and its figures'
+    units (``"units"``) and, for a steady state, each finished run's streams and measured
     channels as a simulation's are read (``"runs"``)."""
     record = scenario_record(out)
-    found: dict = {"steady": study.time is None, "scenarios": record}
+    comparison, units = scenario_comparison(out)
+    found: dict = {
+        "steady": study.time is None,
+        "scenarios": record,
+        "comparison": _finite_tree(comparison),
+        "units": units,
+    }
     if study.time is None:
         found["runs"] = {
             name: _read_simulate(folder, study, out / SCENARIOS_DIR / name)

@@ -19,6 +19,7 @@ from aquakin.study import (
     freeze_study,
     read_named_values,
     read_results,
+    read_table,
     run_study,
     study_mass_balance,
     study_results,
@@ -36,6 +37,9 @@ SAVED = {
     "observables": [{"stream": "effluent", "channels": ["TN", "SNH"]}],
 }
 TIME = {"t_span": [0, 0.5], "t_eval": {"start": 0, "stop": 0.5, "num": 6}}
+# The baseline's effluent oxygen (about 7.1 g/m³) is below the limit and the
+# aerated run's (about 7.6 g/m³) above it, so one run passes and one fails.
+STEADY_LIMITS = [{"stream": "effluent", "channel": "SO", "max": 7.3, "basis": "mean"}]
 
 
 @pytest.fixture(scope="module")
@@ -61,7 +65,12 @@ def steady(project):
     folder = _study(
         project,
         "steady",
-        {"kind": "scenarios", "scenarios": {"base": {}, "aerated": {"tank.kla": HIGH_KLA}}, **SAVED},
+        {
+            "kind": "scenarios",
+            "scenarios": {"base": {}, "aerated": {"tank.kla": HIGH_KLA}},
+            "limits": STEADY_LIMITS,
+            **SAVED,
+        },
     )
     run_study(folder)
     base = _study(project, "steady-base", {"kind": "simulate", **SAVED})
@@ -72,6 +81,9 @@ def steady(project):
     )
     run_study(base)
     run_study(aerated)
+    for sim in ("steady-base", "steady-aerated"):
+        evaluate = {"kind": "evaluate", "simulation": sim, "limits": STEADY_LIMITS}
+        run_study(_study(project, f"{sim}-ev", evaluate))
     return folder, {"base": base, "aerated": aerated}
 
 
@@ -90,6 +102,7 @@ def swept(project):
         {"kind": "simulate", "parameters": {"tank.kla": HIGH_KLA}, "time": TIME, **SAVED},
     )
     run_study(single)
+    run_study(_study(project, "swept-high-ev", {"kind": "evaluate", "simulation": "swept-high"}))
     return folder, single
 
 
@@ -114,11 +127,10 @@ def test_each_steady_scenario_saves_what_a_simulation_of_its_parameters_saves(st
 def test_the_record_lists_each_scenario_its_overrides_and_outcome(steady):
     folder, _ = steady
     record = yaml.safe_load((folder / "results" / "scenarios.yaml").read_text())
-    assert record == {
-        "scenarios": {
-            "base": {"parameters": {}, "outcome": "finished"},
-            "aerated": {"parameters": {"tank.kla": HIGH_KLA}, "outcome": "finished"},
-        }
+    assert set(record) == {"scenarios", "units"}
+    assert record["scenarios"] == {
+        "base": {"parameters": {}, "outcome": "finished"},
+        "aerated": {"parameters": {"tank.kla": HIGH_KLA}, "outcome": "finished"},
     }
 
 
@@ -144,7 +156,15 @@ def test_the_study_index_leaves_each_scenarios_own_results_out(steady):
     out = folder / "results"
     index = yaml.safe_load((out / "index.yaml").read_text())
     assert index["kind"] == "scenarios"
-    assert index["files"] == ["scenarios.yaml"] and index["tables"] == {}
+    assert index["files"] == ["comparison.csv", "scenarios.yaml"]
+    assert index["tables"] == {
+        "comparison": {
+            "file": "comparison.csv",
+            "layout": "table",
+            "columns": list(read_table(out / "comparison.csv")),
+            "rows": 2,
+        }
+    }
     run_index = yaml.safe_load((out / "scenarios" / "base" / "index.yaml").read_text())
     assert run_index["kind"] == "simulate"
     run = yaml.safe_load((folder / "run.yaml").read_text())
@@ -157,7 +177,10 @@ def test_a_sweep_in_time_reads_each_point_as_a_simulation(swept):
     folder, single = swept
     name = repr(HIGH_KLA)
     index = read_results(folder, scenario=name)
-    assert index == read_results(single)
+    want_index = read_results(single)
+    # The run's folder also holds its evaluation (a YAML file, not a table).
+    assert index["tables"] == want_index["tables"]
+    assert index["files"] == sorted([*want_index["files"], "evaluation.yaml"])
     got = read_results(folder, "streams", scenario=name)
     want = read_results(single, "streams")
     assert got["t"] == want["t"] and got["columns"] == want["columns"]
@@ -226,6 +249,11 @@ def test_a_failed_scenario_is_recorded_and_the_others_still_run(project, monkeyp
     }
     assert record["base"]["outcome"] == "finished"
     assert not (folder / "results" / "scenarios" / "broken").exists()
+    comparison = study_results(folder)["comparison"]
+    assert comparison["broken"]["tank.kla"] == 1.0
+    assert comparison["broken"]["effluent.TN"] is None
+    assert comparison["base"]["tank.kla"] == KLA
+    assert comparison["base"]["effluent.TN"] > 0
     with pytest.raises(StudyError, match="scenario 'broken' failed, so it has no results"):
         read_results(folder, scenario="broken")
 
@@ -377,9 +405,11 @@ def test_results_whose_record_was_deleted_list_no_scenario(steady, tmp_path):
     shutil.copytree(folder, copy, ignore=shutil.ignore_patterns("run.yaml"))
     shutil.copy(folder.parents[1] / "flowsheet.yaml", tmp_path / "project" / "flowsheet.yaml")
     (copy / "results" / "scenarios.yaml").unlink()
-    from aquakin.study.scenarios import scenario_record, scenario_results
+    from aquakin.study.scenarios import scenario_comparison, scenario_record, scenario_results
 
     assert scenario_record(copy / "results") == {}
+    (copy / "results" / "comparison.csv").unlink()
+    assert scenario_comparison(copy / "results") == ({}, {})
     with pytest.raises(StudyError, match=r"no scenario 'base': the scenarios are $"):
         scenario_results(copy / "results", "base")
 
@@ -395,3 +425,106 @@ def test_scenarios_or_a_sweep_that_are_not_a_mapping_are_refused(tmp_path, setti
     folder = _study(tmp_path, "bad", {"kind": "scenarios", **SAVED, **settings})
     with pytest.raises(StudyError, match=rf"{message}: Input should be a valid dictionary"):
         load_study(folder)
+
+
+def _evaluated(project, name):
+    """An evaluate study's results: its evaluation and its compliance table."""
+    out = project / "studies" / name / "results"
+    evaluation = yaml.safe_load((out / "evaluation.yaml").read_text())
+    compliance = out / "compliance.csv"
+    return evaluation, read_table(compliance) if compliance.is_file() else None
+
+
+def test_each_steady_scenario_is_evaluated_as_an_evaluate_study_evaluates_it(steady):
+    """A scenario's own evaluation files are those of an evaluate study of the
+    simulate study of its parameters."""
+    folder, _ = steady
+    project = folder.parents[1]
+    for name in ("base", "aerated"):
+        run = folder / "results" / "scenarios" / name
+        want, compliance = _evaluated(project, f"steady-{name}-ev")
+        assert yaml.safe_load((run / "evaluation.yaml").read_text()) == want
+        assert read_table(run / "compliance.csv") == compliance
+
+
+def test_the_comparison_gives_each_scenarios_figures_and_compliance(steady):
+    """Each row holds the overridden value, the evaluation's effluent means and
+    loads, the limit's value and verdict; the figures' units are recorded."""
+    folder, _ = steady
+    project = folder.parents[1]
+    results = study_results(folder)
+    comparison, units = results["comparison"], results["units"]
+    assert list(comparison) == ["aerated", "base"]
+    assert comparison["aerated"]["tank.kla"] == HIGH_KLA
+    assert comparison["base"]["tank.kla"] == KLA
+    verdicts = {}
+    for name, row in comparison.items():
+        evaluation, compliance = _evaluated(project, f"steady-{name}-ev")
+        for channel, entry in evaluation["effluent"].items():
+            assert row[f"effluent.{channel}"] == pytest.approx(entry["mean"], rel=1e-12)
+            assert row[f"effluent.{channel}.load"] == pytest.approx(entry["load"], rel=1e-12)
+            assert units[f"effluent.{channel}"] == entry["unit"]
+        assert row["limit_1"] == pytest.approx(compliance["value"][0], rel=1e-12)
+        assert row["limit_1.passed"] == compliance["passed"][0] == row["compliant"]
+        verdicts[name] = row["limit_1.passed"]
+    assert verdicts == {"base": "true", "aerated": "false"}
+    assert units["limit_1"] == "g_O2/m³"
+    table = read_table(folder / "results" / "comparison.csv")
+    assert table["scenario"] == ["aerated", "base"]
+    assert table["outcome"] == ["finished", "finished"]
+
+
+def test_the_comparison_of_a_sweep_in_time_is_of_each_runs_evaluation(swept):
+    """A point's row in time holds the flow-weighted means an evaluate study
+    of the simulate study of its value gives."""
+    folder, _ = swept
+    comparison = study_results(folder)["comparison"]
+    assert list(comparison) == [repr(KLA), repr(HIGH_KLA)]
+    row = comparison[repr(HIGH_KLA)]
+    evaluation, _ = _evaluated(folder.parents[1], "swept-high-ev")
+    for channel, entry in evaluation["effluent"].items():
+        assert row[f"effluent.{channel}"] == pytest.approx(entry["mean"], rel=1e-12)
+    assert "limit_1" not in row and "compliant" not in row
+    low = comparison[repr(KLA)]
+    assert low["energy.aeration"] == pytest.approx(row["energy.aeration"] / 2, rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        ({"window": [0, 1]}, "window: each scenario is a steady state"),
+        (
+            {"limits": [{"stream": "effluent", "channel": "TN", "max": 10, "basis": "time_above"}]},
+            "limits: each scenario is a steady state",
+        ),
+    ],
+)
+def test_steady_scenarios_refuse_an_evaluation_in_time_when_read(tmp_path, settings, message):
+    folder = _study(tmp_path, "s", {"kind": "scenarios", "scenarios": {"a": {}}, **SAVED, **settings})
+    with pytest.raises(StudyError, match=message):
+        load_study(folder)
+
+
+def test_an_evaluation_refused_for_the_runs_fails_the_study(project):
+    """A limit on a stream the runs did not save fails the study, naming the
+    scenario: the same settings would refuse every run."""
+    limit = {"stream": "tank.out", "channel": "SNH", "max": 20, "basis": "max"}
+    folder = _study(
+        project,
+        "unsaved",
+        {
+            "kind": "scenarios",
+            "scenarios": {"a": {}},
+            "time": TIME,
+            "states": "none",
+            "limits": [limit],
+            **SAVED,
+            "streams": [],
+            "boundaries": False,
+        },
+    )
+    with pytest.raises(
+        StudyError, match=r"the evaluation of scenario 'a': limit on tank.out.SNH: .*'scenario a'"
+    ):
+        run_study(folder)
+    assert check_study(folder).state == "failed"

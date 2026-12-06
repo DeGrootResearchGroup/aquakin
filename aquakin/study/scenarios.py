@@ -23,18 +23,32 @@ import shutil
 from pathlib import Path
 
 from aquakin.plant.saved.statistics import write_summaries
-from aquakin.study.common import SCENARIOS_DIR, SCENARIOS_FILE, StudyError, _times
+from aquakin.plant.saved.writer import named_parameters
+from aquakin.study.common import (
+    COMPARISON_FILE,
+    SCENARIOS_DIR,
+    SCENARIOS_FILE,
+    StudyError,
+    _times,
+)
+from aquakin.study.evaluation import (
+    evaluation_figures,
+    evaluation_settings,
+    evaluator,
+    write_evaluation,
+)
 from aquakin.study.simulate import (
     _flowsheet,
     _initial_state,
     _run_simulate,
     simulate_index_inputs,
 )
-from aquakin.utils.result_files import write_yaml
+from aquakin.utils.result_files import read_table, write_table, write_yaml
 
 __all__ = [
     "MAX_SWEPT",
     "run_scenarios",
+    "scenario_comparison",
     "scenario_overrides",
     "scenario_record",
     "scenario_results",
@@ -115,7 +129,8 @@ def _check_overrides(plant, study, runs: dict) -> None:
 
 
 def run_scenarios(folder: Path, study, out: Path, progress) -> list[Path]:
-    """Run every scenario of a scenarios study into ``out``.
+    """Run every scenario of a scenarios study into ``out``, evaluate each run
+    and tabulate them.
 
     Parameters
     ----------
@@ -136,7 +151,9 @@ def run_scenarios(folder: Path, study, out: Path, progress) -> list[Path]:
     Raises
     ------
     StudyError
-        If an override names no parameter of the plant, or no scenario ran.
+        If an override names no parameter of the plant, the evaluation
+        settings do not suit the runs (a window on a steady state), a run's
+        evaluation is refused, or no scenario ran.
     """
     from aquakin.plant import Plant
     from aquakin.progress import report
@@ -146,12 +163,20 @@ def run_scenarios(folder: Path, study, out: Path, progress) -> list[Path]:
     plant = Plant.from_spec(flowsheet)
     runs = scenario_overrides(study)
     _check_overrides(plant, study, runs)
+    settings = evaluation_settings(study, study.time is None, "each scenario is")
     index_inputs = simulate_index_inputs(flowsheet, study)
+    # Every row gives each parameter any scenario overrides (a baseline's own
+    # value included), so the table compares like with like.
+    varied = list(dict.fromkeys(p for overrides in runs.values() for p in overrides))
     record: dict[str, dict] = {}
+    rows: dict[str, dict] = {}
+    units: dict[str, str] = {}
     written: list[Path] = []
     for i, (name, overrides) in enumerate(runs.items()):
         report(progress, "scenarios", i, len(runs), f"scenario {name}")
         params = plant.parameter_values({**study.parameters, **overrides})
+        named = named_parameters(plant, params)
+        rows[name] = {p: named[p] for p in varied}
         sub = out / SCENARIOS_DIR / name
         sub.mkdir(parents=True)
         try:
@@ -163,14 +188,50 @@ def run_scenarios(folder: Path, study, out: Path, progress) -> list[Path]:
             shutil.rmtree(sub)
             record[name] = {"parameters": overrides, "outcome": "failed", "error": str(exc)}
             continue
+        evaluation = _evaluate(sub, flowsheet, study, name, settings)
+        figures, figure_units = evaluation_figures(evaluation)
+        rows[name] |= figures
+        units |= figure_units
+        files += write_evaluation(sub, evaluation)
         written += [*files, *write_summaries(sub, index_inputs)]
         record[name] = {"parameters": overrides, "outcome": "finished"}
     report(progress, "scenarios", len(runs), len(runs), "done")
     if not any(r["outcome"] == "finished" for r in record.values()):
         errors = "; ".join(f"{n}: {r['error']}" for n, r in record.items())
         raise StudyError(f"no scenario ran: {errors}")
-    written.append(write_yaml(out / SCENARIOS_FILE, {"scenarios": record}))
+    written.append(write_yaml(out / SCENARIOS_FILE, {"scenarios": record, "units": units}))
+    written.append(write_table(out / COMPARISON_FILE, _comparison(record, rows)))
     return written
+
+
+def _evaluate(results: Path, flowsheet: Path, study, name: str, settings):
+    """One run's evaluation, as an evaluate study evaluates a simulation.
+
+    Raises
+    ------
+    StudyError
+        If it is refused (a window with no saved time, a channel or limit its
+        streams cannot give): the same settings would refuse every run.
+    """
+    try:
+        return evaluator(results, flowsheet, study, f"scenario {name}", settings)()
+    except (ValueError, KeyError) as exc:
+        message = exc.args[0] if isinstance(exc, KeyError) and exc.args else exc
+        raise StudyError(f"the evaluation of scenario {name!r}: {message}") from exc
+
+
+def _comparison(record: dict, rows: dict) -> dict[str, list]:
+    """The comparison table's columns: each scenario's name, outcome, the
+    values of the parameters any scenario overrides, then every figure in the
+    order first given; a cell a scenario has no value for is empty."""
+    columns = list(dict.fromkeys(c for row in rows.values() for c in row))
+    table: dict[str, list] = {
+        "scenario": list(record),
+        "outcome": [r["outcome"] for r in record.values()],
+    }
+    for column in columns:
+        table[column] = [rows[name].get(column) for name in record]
+    return table
 
 
 def scenario_record(out: Path) -> dict[str, dict]:
@@ -187,14 +248,49 @@ def scenario_record(out: Path) -> dict[str, dict]:
         ``{name: {"parameters", "outcome", "error"}}`` in the study's order
         (``error`` for a run that failed); empty when there is no record.
     """
+    record = _scenarios_file(out).get("scenarios")
+    return record if isinstance(record, dict) else {}
+
+
+def _scenarios_file(out: Path) -> dict:
+    """``scenarios.yaml`` as written, empty when there is none."""
     import yaml
 
     path = out / SCENARIOS_FILE
     if not path.is_file():
         return {}
     data = yaml.safe_load(path.read_text())
-    record = data.get("scenarios") if isinstance(data, dict) else None
-    return record if isinstance(record, dict) else {}
+    return data if isinstance(data, dict) else {}
+
+
+def scenario_comparison(out: Path) -> tuple[dict[str, dict], dict[str, str]]:
+    """A scenarios study's comparison table, by scenario, and its figures' units.
+
+    Parameters
+    ----------
+    out : pathlib.Path
+        The study's results folder.
+
+    Returns
+    -------
+    rows : dict of str to dict
+        ``{name: {column: value}}`` in the study's order: each overridden
+        parameter's value and each figure of the run's evaluation (``None``
+        where the run has none, as a failed run's figures).
+    units : dict of str to str
+        Each figure's unit, where it has one.
+    """
+    path = out / COMPARISON_FILE
+    if not path.is_file():
+        return {}, {}
+    table = read_table(path)
+    # The names are taken from the record, in the order the table was written:
+    # the table reader would read a sweep point's name ("1.5") as a number.
+    names = list(scenario_record(out))
+    columns = [c for c in table if c not in ("scenario", "outcome")]
+    rows = {name: {c: table[c][i] for c in columns} for i, name in enumerate(names)}
+    units = _scenarios_file(out).get("units")
+    return rows, units if isinstance(units, dict) else {}
 
 
 def scenario_results(out: Path, name: str) -> Path:
