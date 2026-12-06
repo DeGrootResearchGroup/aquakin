@@ -26,6 +26,7 @@ from aquakin.plant import (
     Plant,
     RatioSplitter,
     Reagent,
+    TakacsClarifier,
 )
 from aquakin.plant.bsm import bsm2_constant_influent, build_bsm1, build_bsm2, load_bsm1_influent
 from aquakin.plant.bsm.bsm2 import BSM2_ASM1_PARAMETERS, BSM2_CONSTANT_INFLUENT_T, bsm2_asm1_model
@@ -196,6 +197,24 @@ def test_derived_controllers_are_not_written():
     q = Plant.from_spec(spec)
     np.testing.assert_array_equal(np.asarray(q.derivative(y)), np.asarray(p.derivative(y)))
     assert q._derived_units == {"tank_aeration"}
+
+
+def test_a_sensor_at_an_outlet_round_trips():
+    """``sensor="settler.overflow"`` is written as given, and the plant read back
+    wires its controller to that outlet again: the same derivative."""
+    asm1 = aquakin.load_model("asm1")
+    p = Plant("sensed-overflow", time_unit="d")
+    aeration = Aeration(do_setpoint=2.0, sensor="settler.overflow")
+    p.add_unit(CSTRUnit("tank", asm1, 1333.0, ["in"], conditions={"T": 293.15}, aeration=aeration))
+    p.add_unit(TakacsClarifier(name="settler", model=asm1, area=1500.0, height=4.0,
+                               underflow_Q=1.8e4, soluble_holdup=True))
+    p.add_influent("feed", InfluentSeries.constant(asm1, Q=18446.0, **FEED), to="tank.in")
+    p.connect("tank.out", "settler")
+    y = p.initial_state()
+    spec = p.to_spec()
+    assert spec["units"]["tank"]["aeration"]["sensor"] == "settler.overflow"
+    q = Plant.from_spec(spec)
+    np.testing.assert_array_equal(np.asarray(q.derivative(y)), np.asarray(p.derivative(y)))
 
 
 def test_editor_layout_is_accepted_and_ignored():

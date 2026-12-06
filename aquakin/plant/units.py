@@ -774,7 +774,8 @@ class ControlLoop:
         The sensor as the unit's spec gives it, compared between units sharing
         the controller.
     sensor : str
-        The unit the controller reads (``requested_sensor`` or its default).
+        Where the controller reads (``requested_sensor`` or its default): a unit,
+        or one of its outlets as ``"unit.port"``.
     settings : PILoopSettings
         The controller's setpoint, measured species, tuning and output range.
     signal_name : str
@@ -782,8 +783,9 @@ class ControlLoop:
     model : CompiledModel or None
         The controller's model; ``None`` takes the sensor's.
     tap_first_port : bool
-        Connect the sensor's first output port explicitly (a bare endpoint is
-        ambiguous for a multi-output sensor) rather than the bare unit name.
+        Read a bare sensor at its first output port, rather than connecting the
+        bare unit name (which a sensor with several outlets refuses as
+        ambiguous). A sensor naming a port is read there either way.
     """
 
     kind: Literal["aeration", "dosing"]
