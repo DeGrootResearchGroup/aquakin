@@ -590,7 +590,7 @@ group size 1. Each queued PR then reruns the fast gate on the combination, about
 30 minutes and the cost of one more fast-gate run per merge.
 
 A green fast gate is the merge gate. The package requires Python 3.11 or later
-(`requires-python >= 3.11`), because the dependency floors (jax/jaxlib 0.10,
+(`requires-python >= 3.11`), because the dependency floors (jax/jaxlib 0.10.2,
 diffrax 0.7.2, optimistix 0.1) require it; CI tests 3.11, 3.12 and 3.13. The
 `unit` and `ui` jobs run on 3.11 and 3.13 and guard both ends of the range;
 `integration`, `slow`, `validation` and the heavy tier run on 3.12 only, since
