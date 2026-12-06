@@ -207,6 +207,8 @@ aquakin/
 │   │   ├── spec.py                  # Plant.from_spec / to_spec: the flowsheet spec
 │   │   ├── model_edit.py            # a model's reactions / parameters edited from the
 │   │   │                            #   editor: read, check, save (with the flowsheet)
+│   │   ├── model_check.py           # check_model: a model's load errors, unit and
+│   │   │                            #   conservation audits (the worker and the MCP)
 │   │   ├── recycle.py               # RecycleResolver: recycle flows / concentrations
 │   │   ├── colored.py               # ColoredJacobianManager: sparse plant Jacobians
 │   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches

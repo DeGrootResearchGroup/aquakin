@@ -32,8 +32,9 @@ design. Every solve is differentiable (JAX).
 Before writing a model file, a flowsheet or Python that uses aquakin, read the
 relevant guide page (list_doc_pages, search_docs, read_doc_page) and look up
 the functions you use (list_api, describe_api) rather than guessing names or
-arguments. Check a flowsheet with check_flowsheet (its wiring and units),
-and a single unit's settings with check_unit, before relying on it. Model and unit names come from
+arguments. Check a model file with check_model after writing or editing it, a flowsheet
+with check_flowsheet (its wiring and units), and a single unit's settings with
+check_unit, before relying on it. Model and unit names come from
 list_models and list_unit_kinds.
 
 A project is a folder holding a flowsheet file and its studies (studies/<name>/).
@@ -144,6 +145,39 @@ def read_model_file(name: str | None = None, path: str | None = None) -> str:
     if not resource.is_file():
         raise KeyError(f"no shipped model {name!r}; list_models lists them")
     return resource.read_text(encoding="utf-8")
+
+
+def check_model(name: str | None = None, path: str | None = None) -> dict:
+    """Check a kinetic model: whether it loads, whether its rates are
+    dimensionally consistent, and whether each reaction conserves COD, N, P and
+    the other quantities its composition declares. Check a model file after
+    writing or editing it.
+
+    Parameters
+    ----------
+    name : str, optional
+        A shipped model's name (see ``list_models``).
+    path : str, optional
+        The path of a model YAML file instead (a project's own model).
+
+    Returns
+    -------
+    dict
+        ``ok`` (nothing found) and ``errors``, the load and compile problems,
+        each ``{field, error, position}`` with ``field`` a dotted path such as
+        ``reactions.<name>.rate``; a model with errors is not audited further.
+        Otherwise also ``units``, the unit audit's findings (``{reaction,
+        location, detail, message}``), ``units_acknowledged`` (reactions whose
+        ``units_acknowledged:`` reason holds their findings back) and
+        ``conservation``: ``checked``, and either ``reason`` (no composition, so
+        not checked: not a pass) or the ``quantities`` balanced and the
+        ``findings``, each ``{reaction, quantity, imbalance, message}``, the
+        imbalance per unit of the reaction's rate. Nitrogen leaving as N2 gas
+        a model does not track is accounted for.
+    """
+    from aquakin.plant.model_check import check_model as check
+
+    return check(name, path)
 
 
 def list_unit_kinds() -> dict:
@@ -363,6 +397,7 @@ TOOLS = (
             list_models,
             describe_model,
             read_model_file,
+            check_model,
             list_unit_kinds,
             describe_unit_kind,
             check_unit,

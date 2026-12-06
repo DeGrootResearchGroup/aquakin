@@ -84,6 +84,29 @@ def conservation_residuals(
 NITRATE_SPECIES_NAMES = ("S_NO", "SNO", "S_NO3", "SNO3", "S_NOX", "SNOX")
 
 
+# Dinitrogen species names used by the shipped models: a model that declares one
+# tracks the N2 its denitrification produces.
+DINITROGEN_SPECIES_NAMES = ("S_N2", "SN2", "N2")
+
+
+def tracked_dinitrogen(model: CompiledModel) -> str | None:
+    """The species a model tracks dinitrogen (N2) gas as, or None.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The model whose species are searched for one of
+        :data:`DINITROGEN_SPECIES_NAMES`.
+
+    Returns
+    -------
+    str or None
+        The first of those names the model declares, or None when the N2 its
+        denitrification produces leaves untracked.
+    """
+    return next((name for name in DINITROGEN_SPECIES_NAMES if name in model.species_index), None)
+
+
 def resolve_nitrate_species(model: CompiledModel, nitrate: str | None) -> str | None:
     """Return the nitrate species name to credit as denitrified N2 gas.
 
@@ -131,12 +154,17 @@ def nitrogen_residuals(
     """Per-reaction nitrogen residual, accounting for denitrification N2 gas.
 
     Nitrogen oxidation/reduction is outside the COD continuity, so it needs its
-    own balance. In WATS/ASM models nitrate is purely an electron acceptor that
-    is reduced to N2 -- an untracked gas product -- so the nitrogen that leaves
-    as N2 equals the nitrate consumed. A reaction therefore conserves nitrogen
-    when its tracked-species N residual plus that gassed-off nitrate is zero::
+    own balance. In models that do not track N2 (ASM1, WATS) nitrate is purely
+    an electron acceptor that is reduced to N2 -- an untracked gas product -- so
+    the nitrogen that leaves as N2 equals the nitrate consumed. A reaction
+    therefore conserves nitrogen when its tracked-species N residual plus that
+    gassed-off nitrate is zero::
 
         residual = (stoich . N_content)  +  max(0, -stoich[nitrate])
+
+    A model that tracks N2 as a state (:func:`tracked_dinitrogen`; ASM2d,
+    ASM3) already balances the nitrate reduced with the N2 produced, so it gets
+    no credit: its residual is the plain stoichiometric N balance.
 
     This is exact for both nitrification (no nitrate consumed -> the tracked
     residual must itself be zero, verifying NH3 -> NO3) and denitrification (the
@@ -158,7 +186,7 @@ def nitrogen_residuals(
             n_content[sidx[sp]] = content.get(n_key, 0.0)
     residual = stoich @ n_content
     nitrate = resolve_nitrate_species(model, nitrate)
-    if nitrate is not None:
+    if nitrate is not None and tracked_dinitrogen(model) is None:
         residual = residual + np.maximum(0.0, -stoich[:, sidx[nitrate]])
     return list(model.reaction_names), residual
 

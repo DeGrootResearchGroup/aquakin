@@ -15,6 +15,8 @@ and parameters as text, for editing), ``check_expression`` (``expression``,
 ``model``, optional ``path``, ``kind`` ``rate`` or ``stoichiometry``,
 ``reaction``, ``parameters`` the edit adds: ``ok``, ``error`` and its
 ``position``, the names it ``references`` and the ``unknown`` ones),
+``check_model`` (``name`` or ``path`` of a model file: its load errors, unit
+audit and conservation audit, see :func:`~aquakin.plant.model_check.check_model`),
 ``check_model_edits`` (``model``, optional ``path``, ``edits``: ``ok`` and the
 ``errors`` by field), ``save_model_edits`` (``spec``, ``path`` of the
 flowsheet, ``model``, ``edits``, optional ``name`` for a model made from a
@@ -93,6 +95,12 @@ def _model_edit():
     return model_edit
 
 
+def _model_check(name, path):
+    from aquakin.plant.model_check import check_model
+
+    return check_model(name, path)
+
+
 def _handlers():
     from aquakin import __version__
     from aquakin.plant import catalog as cat
@@ -112,6 +120,7 @@ def _handlers():
             reaction=req.get("reaction"),
             parameters=req.get("parameters", ()),
         ),
+        "check_model": lambda req: _model_check(req.get("name"), req.get("path")),
         "check_model_edits": lambda req: _model_edit().check_model_edits(
             req["model"], req.get("path"), req["edits"]
         ),
