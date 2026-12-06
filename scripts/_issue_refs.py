@@ -3,7 +3,8 @@
 Shared by the three issue-tracking scripts: ``check_issue_link.py`` (the
 ``issue link`` check on a pull request), ``issue_progress.py`` (ticks an issue's
 steps when a pull request merges) and ``audit_issues.py`` (the weekly report);
-:class:`GitHub` also serves ``sync_labels.py`` and ``run_scripts.py``.
+:class:`GitHub` also serves ``sync_labels.py``, ``label_issue_type.py`` and
+``run_scripts.py``.
 
 **A pull request's references** are the lines at the top of its description, up
 to the first blank line or heading, after HTML comments are removed. Each is one
@@ -349,6 +350,10 @@ class GitHub:
         """Open an issue; its number."""
         payload = {"title": title, "body": body, "labels": list(labels)}
         return self._call(f"repos/{self.repo}/issues", "POST", payload)["number"]
+
+    def remove_label(self, number, label):
+        """Take ``label`` off issue ``number``."""
+        self._call(f"repos/{self.repo}/issues/{number}/labels/{_quote(label)}", "DELETE")
 
     def create_label(self, name, **fields):
         """Create label ``name`` with ``fields`` (``color=...``, ``description=...``)."""
