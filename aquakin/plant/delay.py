@@ -36,14 +36,14 @@ import jax.numpy as jnp
 from aquakin.plant._constants import EPS_Q
 from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.streams import Stream
-from aquakin.plant.units import context_state
+from aquakin.plant.units import StateOutletsUnit, context_state
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
 
 
 @dataclass
-class HydraulicDelayUnit(FlowParameterized):
+class HydraulicDelayUnit(StateOutletsUnit, FlowParameterized):
     """A first-order hydraulic lag on a stream's flow and load.
 
     Parameters

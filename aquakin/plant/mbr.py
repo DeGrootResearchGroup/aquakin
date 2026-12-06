@@ -35,13 +35,14 @@ from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.cstr import Aeration, AerationUnit
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.streams import Stream, mixed_scalars
+from aquakin.plant.units import StateOutletsUnit
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
 
 
 @dataclass
-class MBRUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
+class MBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, CouplingAware):
     """A membrane bioreactor: high-MLSS aerated reactor with membrane separation.
 
     Parameters

@@ -177,6 +177,10 @@ class PIController(FlowParameterized):
     def input_ports(self) -> list[str]:
         return [self.input_port]
 
+    def species_read(self, port: str) -> frozenset[str]:
+        """The measured species (:class:`~aquakin.plant.units.SpeciesReader`)."""
+        return frozenset({self.measured_species})
+
     @property
     def output_ports(self) -> list[str]:
         return []  # produces a signal, not a material stream
@@ -317,6 +321,11 @@ class ExpressionController(StatelessUnit, FlowParameterized):
     @property
     def input_ports(self) -> list[str]:
         return ["measured"] if self.model is not None else []
+
+    def species_read(self, port: str) -> frozenset[str]:
+        """The species the law reads from its measured stream, directly or
+        through a channel (:class:`~aquakin.plant.units.SpeciesReader`)."""
+        return frozenset() if self.model is None else self._law.species_read(self.model.species)
 
     @property
     def output_ports(self) -> list[str]:
