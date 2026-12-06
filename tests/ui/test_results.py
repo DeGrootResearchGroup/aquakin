@@ -294,3 +294,45 @@ def test_scenarios_show_each_runs_parameters_and_whether_it_ran():
     ]
     in_time = analysis_view({"kind": "scenarios", "steady": False, "scenarios": {}})
     assert in_time["lines"] == ["0 of 0 scenarios ran, each a run in time."]
+
+
+def test_the_scenarios_comparison_is_a_row_per_figure_and_counts_the_compliant_runs():
+    """A column per scenario; a failed run's figures show as no value, a
+    verdict as its text; the line counts the runs that met every limit."""
+    from aquakin_ui.results import analysis_view
+
+    record = {
+        "base": {"parameters": {}, "outcome": "finished"},
+        "aerated": {"parameters": {"tank.kla": 240.0}, "outcome": "finished"},
+        "starved": {"parameters": {"tank.kla": 1.0}, "outcome": "failed", "error": "stopped"},
+    }
+    comparison = {
+        "base": {"tank.kla": 120.0, "effluent.TN": 12.5, "limit_1.passed": "true", "compliant": "true"},
+        "aerated": {"tank.kla": 240.0, "effluent.TN": 11.25, "limit_1.passed": "false", "compliant": "false"},
+        "starved": {"tank.kla": 1.0, "effluent.TN": None, "limit_1.passed": None, "compliant": None},
+    }
+    view = analysis_view(
+        {
+            "kind": "scenarios",
+            "steady": True,
+            "scenarios": record,
+            "comparison": comparison,
+            "units": {"effluent.TN": "g_N/m³"},
+        }
+    )
+    assert view["lines"] == ["2 of 3 scenarios ran, each the steady state.", "1 of 2 met every limit."]
+    _, table = view["tables"]
+    assert table["title"] == "Comparison"
+    assert table["columns"] == ["figure", "unit", "base", "aerated", "starved"]
+    assert table["rows"] == [
+        ["tank.kla", "", "120.0", "240.0", "1.000"],
+        ["effluent.TN", "g_N/m³", "12.50", "11.25", NO_VALUE],
+        ["limit_1.passed", "", "true", "false", NO_VALUE],
+        ["compliant", "", "true", "false", NO_VALUE],
+    ]
+    # Without limits there is no verdict to count.
+    plain = {n: {"tank.kla": row["tank.kla"]} for n, row in comparison.items()}
+    view = analysis_view(
+        {"kind": "scenarios", "steady": True, "scenarios": record, "comparison": plain}
+    )
+    assert view["lines"] == ["2 of 3 scenarios ran, each the steady state."]
