@@ -191,9 +191,11 @@ def test_a_sweep_row_switches_between_a_grid_and_a_list(page, tmp_path):
     dialog.get_by_label("Values, separated by commas", exact=True).fill("60, 120")
     dialog.get_by_role("button", name="Evenly spaced").click()
     expect(dialog.get_by_label("Values, separated by commas", exact=True)).to_have_count(0)
-    dialog.get_by_label("From", exact=True).fill("60")
-    dialog.get_by_label("To", exact=True).fill("240")
-    dialog.get_by_label("How many", exact=True).fill("4")
+    # The swept parameter's own row: the evaluation window has a From / To too.
+    row = dialog.locator(".v-sheet").filter(has=page.get_by_label("Parameter", exact=True))
+    row.get_by_label("From", exact=True).fill("60")
+    row.get_by_label("To", exact=True).fill("240")
+    row.get_by_label("How many", exact=True).fill("4")
 
     dialog.get_by_role("button", name="Create").click()
     expect(dialog).to_have_count(0)
