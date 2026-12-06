@@ -61,7 +61,7 @@ study:
     ASU5.V: {start: 1000, stop: 2000, num: 5}
   time: ...                    # as in simulate: none means the steady state
   streams / states / boundaries / observables     # as in simulate
-  limits / costs / window / indices / ...         # the evaluation's settings (step 2)
+  limits / costs / window / indices / ...         # the evaluation's settings, for every run
 ```
 
 - Exactly one of `scenarios` and `sweep`. A scenario's name is a folder name
@@ -76,8 +76,8 @@ study:
 ```
 results/
   index.yaml
-  scenarios.yaml               # per scenario: its overrides, outcome, error
-  comparison.csv               # one row per scenario (step 2: its figures)
+  scenarios.yaml               # per scenario: its overrides, outcome, error; the figures' units
+  comparison.csv               # one row per scenario: its parameters and figures
   scenarios/<name>/            # a simulate study's results folder, as written by it
 ```
 
@@ -88,10 +88,21 @@ results/
 - `scenarios.yaml` is the record a front end lists: the scenario names in the
   study's order, each with its overrides (sweep values included), `outcome`
   (`finished` / `failed`) and `error`.
-- `comparison.csv` (step 2) holds one row per scenario: its swept values and
-  the evaluation's figures and compliance; a failed scenario's row is empty.
-  Figures come from the evaluation of each scenario's folder
-  (`saved_simulation`), never a second computation of a mean or an index.
+- Each run is evaluated with the study's evaluation settings, as an evaluate
+  study evaluates a simulation (`evaluator`), and its `evaluation.yaml` and
+  `compliance.csv` are written in its folder. A window or a time-based limit on
+  steady runs is refused when the study is read; an evaluation refused for a
+  run (a limit on a stream the runs do not save) fails the study, since the
+  same settings would refuse every run.
+- `comparison.csv` holds one row per scenario: `scenario`, `outcome`, the
+  value of every parameter any scenario overrides (a baseline's own value
+  included), then every figure of the evaluation (`evaluation_figures`: the
+  effluent means and loads, each number of the energy, sludge, digester,
+  dosing, indices, cost and carbon sections, `limit_<i>` with
+  `limit_<i>.passed`, and `compliant`). There is no setting to choose the
+  figures: all are written, and a reader picks columns. A failed scenario's
+  figures are empty. The units of the figures are in `scenarios.yaml`
+  (`units`), so the table stays plain.
 
 ## Steps
 
