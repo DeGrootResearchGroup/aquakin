@@ -117,6 +117,26 @@ def test_the_plant_round_trips_through_its_spec(controlled, tmp_path):
     )
 
 
+def test_a_controller_sensing_nothing_is_not_a_concentration_unit(controlled):
+    """``follow`` senses nothing (its ``model`` is ``None``): asking for its
+    species is the plant's "not a concentration vector" error naming the tank
+    as the one concentration unit, and the error for ``lead`` (stateless, with a
+    model) lists the same, rather than failing on ``follow``'s missing model."""
+    for name in ("follow", "lead"):
+        with pytest.raises(KeyError, match=r"not a concentration vector.*\['tank'\]"):
+            controlled.list_species(name)
+
+
+def test_a_controller_sensing_nothing_tabulates_without_species(controlled):
+    """The solution of a plant holding ``follow``: its table has no species
+    columns (it has no state), and indexing it by species is the plant's
+    "not a concentration vector" error."""
+    sol = controlled.solve((0.0, 1.0))
+    assert list(sol.to_dataframe("follow").columns) == []
+    with pytest.raises(KeyError, match=r"'follow' state is not a concentration vector"):
+        sol.C_named("follow", "A")
+
+
 def test_a_dose_flow_read_from_a_signal(simple_model):
     """``flow_signal``: the dose is the signal times ``gain``, mixed into the
     through-stream: Q_out = Q + q, C_out = (Q C + q C_reagent) / Q_out."""

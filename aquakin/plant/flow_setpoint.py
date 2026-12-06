@@ -50,6 +50,7 @@ from aquakin.core.time_expr import (
     time_expression_reads,
 )
 from aquakin.plant.streams import Stream, make_scalars
+from aquakin.plant.units import unit_model
 
 #: The range a flow setpoint is clipped into when it is an expression.
 FLOW_RANGE = (0.0, math.inf)
@@ -386,7 +387,7 @@ class FlowParameterized:
         """
         if params_unit is None:
             return jnp.zeros((0,))
-        net = getattr(self, "model", None)
+        net = unit_model(self)
         n_kinetic = net.n_params if net is not None else 0
         return params_unit[n_kinetic:]
 

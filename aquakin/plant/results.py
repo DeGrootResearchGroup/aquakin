@@ -32,6 +32,7 @@ from aquakin.integrate._solution import (
 )
 from aquakin.plant.errors import UnknownUnitError
 from aquakin.plant.saved.folder import save_solution
+from aquakin.plant.units import unit_model
 
 if TYPE_CHECKING:
     from aquakin.plant.plant import Plant
@@ -351,8 +352,9 @@ class PlantSolution:
             raise UnknownUnitError(f"Unknown unit '{unit}'. Available: {list(self.plant.units)}")
         sub = self.unit_state(unit)  # (n_t, unit.state_size)
         unit_obj = self.plant.units[unit]
-        if hasattr(unit_obj, "model"):
-            columns, units = species_columns(unit_obj.model, sub, units)
+        net = unit_model(unit_obj)
+        if net is not None:
+            columns, units = species_columns(net, sub, units)
         else:
             if units is not None:
                 raise ValueError(

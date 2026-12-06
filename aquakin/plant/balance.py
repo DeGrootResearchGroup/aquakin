@@ -57,6 +57,7 @@ from aquakin.plant.units import (
     GasExportUnit,
     LiquidVolumeUnit,
     ReagentDosingUnit,
+    unit_model,
 )
 from aquakin.utils.composition import canonical_content
 
@@ -190,7 +191,7 @@ def _unit_inventory(plant, unit_name, state_vec, content_by_model, params):
     ``component_inventory`` contract, not by editing this helper.
     """
     unit = plant.units[unit_name]
-    net = getattr(unit, "model", None)
+    net = unit_model(unit)
     if net is None or state_vec.size == 0:
         return {}
     content = content_by_model[net.name]  # {component: (n_species,) array}
@@ -246,14 +247,14 @@ def _content_by_model(plant, comps, params):
     """
     models = {}  # name -> CompiledModel
     for u in plant.units.values():
-        net = getattr(u, "model", None)
+        net = unit_model(u)
         if net is not None:
             models[net.name] = net
     for s in plant.influents.values():
         models[s.model.name] = s.model
     net_params = {}
     for uname, u in plant.units.items():
-        net = getattr(u, "model", None)
+        net = unit_model(u)
         if net is not None and net.name not in net_params:
             net_params[net.name] = plant._params_for_unit(uname, params)
 

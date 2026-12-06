@@ -72,6 +72,26 @@ def context_state(ctx: FlowContext | None, unit: str) -> jnp.ndarray:
 _Kind = TypeVar("_Kind")
 
 
+def unit_model(unit: object) -> CompiledModel | None:
+    """The model of the streams ``unit`` handles, or ``None`` if it handles none.
+
+    A unit that handles no stream (a controller sensing nothing, a clock) holds
+    ``model = None`` or no ``model`` at all; reading it here makes the two mean
+    the same everywhere the plant asks whether a unit carries a model.
+
+    Parameters
+    ----------
+    unit : object
+        A plant unit.
+
+    Returns
+    -------
+    CompiledModel or None
+        The unit's model, ``None`` when it has none.
+    """
+    return getattr(unit, "model", None)
+
+
 def unit_as(units: Mapping[str, object], name: str, kind: type[_Kind]) -> _Kind:
     """The unit ``name``, checked to provide the capability ``kind``.
 
@@ -122,9 +142,11 @@ class Unit(Protocol):
       stateless ones, derived from the unit's config on stateful ones.
     - ``input_ports`` / ``output_ports``: named stream ports.
     - ``model``: the :class:`~aquakin.core.model.CompiledModel` of the streams
-      the unit handles. The plant reads it from every unit (to seed a recycle
-      stream, to resolve a calibration target, to index a unit's state by
-      species), so every unit carries one, a mixer or splitter included.
+      the unit handles, a mixer or splitter included (the plant reads it to seed
+      a recycle stream, to resolve a calibration target, to index a unit's state
+      by species). A unit that handles no stream (a controller sensing nothing)
+      sets it to ``None`` or leaves it out; read it with :func:`unit_model`,
+      which treats the two alike.
 
     And implement:
 
@@ -759,12 +781,12 @@ class ModelTimeScaling:
         return term * self._rate_factor
 
 
-def model_rate_factor(model, time_unit: str | None) -> float:
+def model_rate_factor(model: CompiledModel, time_unit: str | None) -> float:
     """Factor turning ``model``'s rates (per its time unit) into rates per
     ``time_unit``; ``1.0`` when either is unknown or they agree."""
     from aquakin.utils.units import conversion_factor
 
-    native = getattr(model, "time_unit", None)
+    native = model.time_unit
     if native is None or time_unit is None or native == time_unit:
         return 1.0
     factor = conversion_factor(f"1/{native}", f"1/{time_unit}")
