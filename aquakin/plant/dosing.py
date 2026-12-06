@@ -169,8 +169,9 @@ class DosingUnit(FlowParameterized):
     Other Parameters
     ----------------
     sensor : str, optional
-        Name of the reactor whose state the controller senses (required for
-        feedback).
+        Where the controller measures ``measured_species`` (required for
+        feedback): a unit with one outlet, or an outlet as ``"unit.port"``
+        (``"mbr.permeate"``).
     Tt : float
         Anti-windup tracking time of the feedback PI controller (d).
     flow_offset : float

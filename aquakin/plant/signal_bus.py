@@ -161,8 +161,8 @@ def _unsensed_message(name: str, conn, source, missing, offered) -> str:
     return (
         f"Unit '{name}' reads {sorted(missing)} from {where}, but {why}. Controllers are evaluated before the plant's streams, "
         f"so they can only sense what a unit's state determines. Sense a reactor "
-        f"instead (e.g. a CSTRUnit): set sensor= on the loop, or connect the "
-        f"reactor's outlet to '{name}.{conn.to_port}'."
+        f"instead (e.g. a CSTRUnit): set sensor= on the loop (a unit, or an outlet "
+        f"as 'unit.port'), or connect the reactor's outlet to '{name}.{conn.to_port}'."
     )
 
 

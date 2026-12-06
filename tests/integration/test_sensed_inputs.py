@@ -29,16 +29,18 @@ import pytest
 from aquakin.plant import (
     Aeration,
     CSTRUnit,
+    DosingUnit,
     ExpressionController,
     HydraulicDelayUnit,
     MBRUnit,
     MixerUnit,
     Plant,
     PrimaryClarifier,
+    Reagent,
     StorageTank,
     TakacsClarifier,
 )
-from aquakin.plant.errors import WiringError
+from aquakin.plant.errors import UnknownPortError, WiringError
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.units import SensedUnit, sensed_concentration
 
@@ -327,3 +329,66 @@ def test_a_controller_sensing_an_influent_directly_is_refused(asm1):
     plant.add_influent("probe", _feed(asm1), to="c.measured")
     with pytest.raises(WiringError, match="senses influent 'probe' directly"):
         plant.initial_state()
+
+
+# ----- a sensor at an outlet: sensor="unit.port" ----------------------------------------
+
+
+def _dosed_mbr(net, sensor):
+    """A feedback dose ahead of an MBR, measuring the heterotrophs at ``sensor``:
+    the membrane holds them back, so the permeate carries almost none and the
+    waste carries the bulk's."""
+    plant = Plant("dosed membrane", time_unit="d")
+    plant.add_unit(DosingUnit("carbon", Reagent.from_species(net, SS=4e5), setpoint=1.0,
+                              measured_species="XB_H", sensor=sensor, flow_max=10.0))
+    plant.add_unit(MBRUnit("mbr", net, volume=1000.0, aeration=Aeration(kla=240.0),
+                           waste_flow=20.0, particulate_species=_PARTS,
+                           conditions={"T": 293.15}))
+    plant.add_influent("feed", _feed(net), to="carbon.in")
+    plant.connect("carbon.out", "mbr.feed")
+    return plant
+
+
+@pytest.mark.parametrize("port", ["permeate", "waste"])
+def test_a_sensor_naming_an_outlet_reads_that_outlet(asm1, port):
+    """``sensor="mbr.<port>"`` wires the controller to that outlet and the bus
+    reads exactly its swept concentration; before, the dotted name was looked up
+    as a unit and refused as not in the plant."""
+    plant = _dosed_mbr(asm1, f"mbr.{port}")
+    cid = plant.units["carbon"].controller_id()
+    bus, law = _bus_and_swept_law(plant, cid, "mbr", port)
+    assert bus == law
+    other = {"permeate": "waste", "waste": "permeate"}[port]
+    _, other_law = _bus_and_swept_law(plant, cid, "mbr", other)
+    assert law != other_law  # the two outlets differ in XB_H, so the port is the one read
+
+
+def test_a_bare_sensor_with_several_outlets_must_name_one(asm1):
+    """A bare ``sensor="mbr"`` on a dose is ambiguous between the permeate and
+    the waste: refused, naming the outlets to choose from."""
+    with pytest.raises(WiringError, match=r"'mbr' has 2 source ports \['permeate', 'waste'\]"):
+        _dosed_mbr(asm1, "mbr").initial_state()
+
+
+def test_a_sensor_naming_a_missing_outlet_or_unit_is_refused(asm1):
+    """An outlet the sensor does not have, or a unit not in the plant, is refused
+    by name."""
+    with pytest.raises(UnknownPortError, match=r"no source port 'effluent'.*'permeate', 'waste'"):
+        _dosed_mbr(asm1, "mbr.effluent").initial_state()
+    with pytest.raises(ValueError, match=r"senses unit 'tank', which is not in the plant"):
+        _dosed_mbr(asm1, "tank.out").initial_state()
+
+
+def test_an_aeration_loop_on_another_unit_s_outlet_reads_it(asm1):
+    """A DO loop on a tank, sensing the settler downstream at its overflow,
+    reads that outlet's swept DO, as the bare ``sensor="settler"`` does."""
+    plant = Plant("settled", time_unit="d")
+    plant.add_unit(_aerated_tank(asm1, "settler.overflow"))
+    plant.add_unit(TakacsClarifier(name="settler", model=asm1, area=1500.0, height=4.0,
+                                   underflow_Q=1.8e4, soluble_holdup=True))
+    plant.add_influent("feed", _feed(asm1), to="tank.in")
+    plant.connect("tank.out", "settler")
+    bus, law = _bus_and_swept_law(plant, "tank_aeration", "settler", "overflow")
+    assert bus == law
+    assert (bus, law) == _bus_and_swept_law(_settler_plant(asm1, True), "tank_aeration",
+                                            "settler", "overflow")
