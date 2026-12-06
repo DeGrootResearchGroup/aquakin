@@ -160,6 +160,28 @@ def test_a_flowsheet_is_read_and_checked_as_the_editor_does():
     assert _value("check_flowsheet", spec=spec, base_dir=str(BSM1.parent)) == expected
 
 
+def test_a_model_is_checked_as_the_editors_worker_checks_it(tmp_path):
+    """The tool answers what the worker's ``check_model`` answers, for a
+    shipped model and a model file, and refuses a request naming neither."""
+    from aquakin.plant.model_check import check_model
+
+    assert _value("check_model", name="asm1") == check_model("asm1")
+    broken = tmp_path / "broken.yaml"
+    broken.write_text(
+        "model: {name: broken, extends: asm1}\n"
+        "reactions:\n"
+        "  - name: aerobic_growth_autotrophs\n"
+        '    stoichiometry: {SNH: "-(i_XB + 2 / Y_A)"}\n'
+    )
+    reply = _value("check_model", path=str(broken))
+    assert reply == check_model(path=broken)
+    assert "aerobic_growth_autotrophs: N not conserved (imbalance -4.17 per unit rate)" in [
+        f["message"] for f in reply["conservation"]["findings"]
+    ]
+    is_error, text = _call("check_model")
+    assert is_error and text.endswith("give either the name of a shipped model or the path of a model file")
+
+
 @pytest.mark.parametrize("arguments", [{}, {"path": "a.yaml", "spec": {}}])
 def test_a_flowsheet_is_a_path_or_a_spec_not_both(arguments):
     is_error, text = _call("check_flowsheet", **arguments)
