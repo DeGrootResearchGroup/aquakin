@@ -505,7 +505,8 @@ order).
   open; a `Part of` issue must have a checklist whose named steps exist and are
   unticked; and a PR that finishes the last unticked steps must say `Closes`.
   It reads the description through the API, so re-running it after an edit
-  sees the edit. On `merge_group` it passes without checking: the queue changes
+  sees the edit. A PR opened by `dependabot[bot]` passes unchecked: no issue
+  tracks a version bump, and Dependabot cannot write the references. On `merge_group` it passes without checking: the queue changes
   neither the description nor the issues, and a required check that skipped
   there would hold the queue forever.
 - **`issue progress`** (each push to `main`) runs `scripts/issue_progress.py`:
@@ -543,6 +544,13 @@ a change to the file merges, because a deletion takes the label off every
 issue; the weekly audit lists what is left to apply.
 `tests/unit/test_labels.py` checks that every label `ci.yml` and the scripts
 read is declared in its group.
+
+**Dependabot (`.github/dependabot.yml`).** Each Monday Dependabot opens one
+pull request bumping every GitHub Action the workflows use that has a new
+release, so an action version GitHub retires does not fail the workflows on
+the day it goes. It adds no labels (its defaults are not declared in
+`.github/labels.toml`). The Python dependencies are left to `constraints.txt`,
+updated by hand, and to the weekly checks below.
 
 **Weekly checks (`.github/workflows/weekly.yml`).** Things that go stale
 without any pull request breaking them, checked Mondays at 08:47 UTC and on

@@ -222,6 +222,14 @@ def test_the_check_reads_a_description_file_and_lists_every_problem(tmp_path, ca
     assert capsys.readouterr().out == "Tracked by no issue.\n"
 
 
+def test_a_pull_request_dependabot_opens_needs_no_reference(capsys):
+    """Dependabot cannot write the references; a person still needs them."""
+    bot = {"number": 9, "body": "Bumps actions/checkout from 4 to 5.", "user": {"login": "dependabot[bot]"}}
+    person = {**bot, "number": 10, "user": {"login": "someone"}}
+    assert link.main(["--repo", "o/r", "--pr", "9"], FakeGitHub(pulls=[bot])) == 0
+    assert capsys.readouterr().out == "Opened by Dependabot, which writes no issue references.\n"
+    assert link.main(["--repo", "o/r", "--pr", "10"], FakeGitHub(pulls=[person])) == 1
+
 # --- ticking on merge ----------------------------------------------------------------
 
 
