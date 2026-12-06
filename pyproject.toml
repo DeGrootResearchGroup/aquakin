@@ -170,10 +170,18 @@ testpaths = ["tests"]
 # validation), each sharded across parallel jobs; `relative_files` makes the
 # per-shard reports use repo-relative paths so Codecov merges them correctly
 # across the different job checkouts. `branch = true` adds branch coverage.
+# The packages are `source_pkgs`, not `source`, and pytest is run with a bare
+# `--cov` (never `--cov=aquakin`): a `source` folder is cut from the front of
+# each file name in `coverage.xml`, so `aquakin/__main__.py` and
+# `aquakin_ui/__main__.py` would both be written `__main__.py` and Codecov
+# would mix them up. A package no test imports is left out of the report.
 [tool.coverage.run]
-source = ["aquakin", "aquakin_ui"]
+source_pkgs = ["aquakin", "aquakin_ui"]
 branch = true
 relative_files = true
+# Only the `ui` job's tests import the editor, so every other run would warn
+# that `aquakin_ui` was never imported; leaving it out of their reports is the intent.
+disable_warnings = ["module-not-imported"]
 
 [tool.coverage.report]
 show_missing = false
