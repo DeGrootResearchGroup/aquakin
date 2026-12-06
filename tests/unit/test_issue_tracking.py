@@ -543,8 +543,10 @@ def test_progress_runs_only_on_a_merge_and_never_runs_the_pull_requests_code():
     assert _runs("issue-progress", "push")
     assert not _runs("issue-progress", "pull_request")
     assert not _runs("issue-progress", "merge_group")
+    # The checkout takes no ``with:``, so no ``ref`` points it at other code; its
+    # version is Dependabot's to bump (.github/dependabot.yml).
     checkout = WORKFLOW["jobs"]["issue-progress"]["steps"][0]
-    assert checkout == {"uses": "actions/checkout@v4"}
+    assert set(checkout) == {"uses"} and checkout["uses"].startswith("actions/checkout@")
     assert WORKFLOW["jobs"]["issue-progress"]["permissions"] == {
         "contents": "read",
         "issues": "write",
