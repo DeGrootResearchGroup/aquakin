@@ -43,18 +43,12 @@ import yaml
 from pydantic import BaseModel, ValidationError, field_validator
 
 from aquakin.integrate.calibration.saved import fit_summary, write_fit_files
-from aquakin.plant.saved.common import ResultsError
 from aquakin.plant.saved.index import IndexInputs, plant_observations
-from aquakin.plant.saved.saving import (
-    saved_units,
-)
 from aquakin.plant.saved.statistics import write_summaries
 from aquakin.plant.saved.writer import (
     channel_names,
     measured_columns,
     named_parameters,
-    saved_streams,
-    write_solution,
 )
 from aquakin.study.analysis import (
     _fit_options,
@@ -72,11 +66,9 @@ from aquakin.study.common import (
     _STRICT,
     ATTEMPT_FILE,
     CANCEL_FILE,
-    FINAL_STATE_FILE,
     FIT_SNAPSHOT,
     FITTED_FILE,
     FROZEN_FILE,
-    MEASURED_STEADY_FILE,
     PARAMETERS_FILE,
     PARTIAL,
     RANKING_FILE,
@@ -87,7 +79,6 @@ from aquakin.study.common import (
     SIMULATION_SNAPSHOT,
     SNAPSHOT,
     SPEC_FILE,
-    STREAMS_STEADY_FILE,
     STUDY_FILE,
     Kind,
     StudyError,
@@ -97,18 +88,21 @@ from aquakin.study.common import (
     _to_float,
 )
 from aquakin.study.common import COVARIANCE_FILE as COVARIANCE_FILE
+from aquakin.study.common import FINAL_STATE_FILE as FINAL_STATE_FILE
 from aquakin.study.common import FISHER_FILE as FISHER_FILE
 from aquakin.study.common import FISHER_SUMMARY_FILE as FISHER_SUMMARY_FILE
 from aquakin.study.common import FIT_FILE as FIT_FILE
 from aquakin.study.common import INDEX_FILE as INDEX_FILE
 from aquakin.study.common import KINDS as KINDS
 from aquakin.study.common import MEASURED_FILE as MEASURED_FILE
+from aquakin.study.common import MEASURED_STEADY_FILE as MEASURED_STEADY_FILE
 from aquakin.study.common import PROFILE_FILE as PROFILE_FILE
 from aquakin.study.common import PROFILE_SUMMARY_FILE as PROFILE_SUMMARY_FILE
 from aquakin.study.common import STATES as STATES
 from aquakin.study.common import STATES_DIR as STATES_DIR
 from aquakin.study.common import STATISTICS_FILE as STATISTICS_FILE
 from aquakin.study.common import STREAMS_FILE as STREAMS_FILE
+from aquakin.study.common import STREAMS_STEADY_FILE as STREAMS_STEADY_FILE
 from aquakin.study.common import STUDIES_DIR as STUDIES_DIR
 from aquakin.study.evaluation import (
     _AerationSystem,
@@ -130,6 +124,11 @@ from aquakin.study.reactor import (
     sample_reactor_fit,
 )
 from aquakin.study.running import RunLock, refuse_while_running, run_state
+from aquakin.study.simulate import _channels, _flowsheet, _plant_set_up, _run_simulate
+
+# Re-exported: size.py takes them from here.
+from aquakin.study.simulate import _saved_units as _saved_units
+from aquakin.study.simulate import _stream_of as _stream_of
 from aquakin.utils.result_files import (
     csv_style,
     read_named_values,
@@ -618,13 +617,6 @@ def _read_yaml(path: Path) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-def _flowsheet(folder: Path, study: _Study) -> Path:
-    """The spec the study builds its plant from: the snapshot when frozen."""
-    if (folder / FROZEN_FILE).is_file():
-        return folder / SNAPSHOT / SPEC_FILE
-    return (folder / study.flowsheet).resolve()
-
-
 def _inputs(folder: Path, study: _Study) -> tuple[dict[str, str], str]:
     """What the study's target simulates: its inputs' fingerprints by name (the
     flowsheet, each model and table), and one fingerprint of them all."""
@@ -788,22 +780,6 @@ def check_study(path) -> StudyStatus:
 # ---------------------------------------------------------------------------
 
 
-def _channels(observable: _Observable):
-    from aquakin.plant import Measure, PlantObservable
-
-    channels = None
-    if observable.channels is not None:
-        channels = tuple(
-            c
-            if isinstance(c, str)
-            else Measure(
-                c.measure, c.weights, keywords=c.keywords, flow=c.flow, temperature=c.temperature
-            )
-            for c in observable.channels
-        )
-    return PlantObservable(observable.stream, channels)
-
-
 def _index_inputs(folder: Path, study: _Study) -> IndexInputs:
     """What a study's results index needs beyond its files (:mod:`aquakin.plant.saved.index`):
     the streams (or experiments) its series are named after, the flowsheet
@@ -834,92 +810,6 @@ def _index_inputs(folder: Path, study: _Study) -> IndexInputs:
         return plant_observations(data, names)
 
     return IndexInputs(study.kind, groups, flowsheet, study.time_unit, observations)
-
-
-def _initial_state(plant, folder: Path, study: _Study, params):
-    if study.initial_state == "default":
-        return plant.initial_state()
-    if study.initial_state == "steady":
-        result = plant.steady_state(params)
-        if not bool(result.converged):
-            raise StudyError("the steady state used as the initial state did not converge")
-        return result.state
-    path = folder / study.initial_state
-    if not path.is_file():
-        raise StudyError(f"initial_state: {path} does not exist")
-    return plant.state_from_named(read_named_values(path))
-
-
-def _run_simulate(
-    plant, folder: Path, study: _Study, params, y0, out: Path, progress
-) -> list[Path]:
-    import numpy as np
-
-    from aquakin.plant.calibrate import _resolve_observable_columns, measured
-    from aquakin.progress import report
-
-    observables = [_channels(o) for o in study.observables]
-    if study.time is None:
-        written = [write_named_values(out / PARAMETERS_FILE, named_parameters(plant, params))]
-        resolved = _resolve_observable_columns(plant, observables)[0] if observables else ()
-        saved = saved_streams(plant, study.streams, study.boundaries)
-        report(progress, "simulate", 0, 1, "finding the steady state")
-        result = plant.steady_state(params, y0=y0)
-        if not bool(result.converged):
-            raise StudyError("the steady state did not converge")
-        state = result.state
-        outputs = plant.outputs_at(0.0, state, params)
-        streams = {}
-        for name in saved:
-            s = _stream_of(plant, outputs, name)
-            values = {"Q": s.Q, **{sp: s.C[i] for i, sp in enumerate(s.model.species)}}
-            if s.scalars.get("T") is not None:
-                values["T"] = s.scalars["T"]
-            streams[name] = values
-        if streams:
-            written.append(write_named_values(out / STREAMS_STEADY_FILE, streams))
-        if resolved:
-            channels = {}
-            for observable, (endpoint, m) in zip(observables, resolved):
-                s = outputs[plant._parse_endpoint(endpoint, role="source")]
-                values = np.asarray(measured(s.C, s.Q, s.scalars.get("T"), m, params))
-                names = channel_names(observable) or list(s.model.species)
-                channels[observable.stream] = dict(zip(names, values))
-            written.append(write_named_values(out / MEASURED_STEADY_FILE, channels))
-        written.append(write_named_values(out / FINAL_STATE_FILE, plant.named_state(state)))
-        return written
-
-    units = _saved_units(plant, study.states)
-    t_eval = None if study.time.t_eval is None else np.asarray(_times(study.time.t_eval))
-    report(progress, "simulate", 0, 1, "solving")
-    sol = plant.solve(
-        study.time.t_span, t_eval=t_eval, params=params, y0=y0, time_unit=study.time.time_unit
-    )
-    report(progress, "simulate", 1, 1, "writing the results")
-    return write_solution(
-        out,
-        sol,
-        params,
-        streams=study.streams,
-        observables=observables,
-        states=units,
-        boundaries=study.boundaries,
-    )
-
-
-def _saved_units(plant, states) -> list[str]:
-    """The units whose state a run saves (:func:`~aquakin.plant.saved.saving.saved_units`),
-    a unit that is not in the plant refused as a study's error."""
-    try:
-        return saved_units(plant, states)
-    except ResultsError as exc:
-        raise StudyError(str(exc)) from exc
-
-
-def _stream_of(plant, outputs: dict, name: str):
-    """The stream ``name`` (a stream's name, a ``unit.port``, or a unit with one
-    output) in an output sweep (:meth:`~aquakin.plant.Plant.outputs_at`)."""
-    return outputs[plant._parse_endpoint(plant.named_streams.get(name, name), role="source")]
 
 
 def _run_fisher(plant, folder: Path, study: _Study, params, y0, out: Path, progress) -> list[Path]:
@@ -1090,18 +980,6 @@ _PLANT_RUNNERS = {
     "profile": _run_profile,
     "rank": _run_rank,
 }
-
-
-def _plant_set_up(folder: Path, study: _Study):
-    """A flowsheet study's plant, parameters and initial state."""
-    import numpy as np
-
-    from aquakin.plant import Plant
-
-    plant = Plant.from_spec(_flowsheet(folder, study))
-    params = plant.parameter_values(study.parameters) if study.parameters else None
-    params = plant.default_parameters() if params is None else params
-    return plant, params, np.asarray(_initial_state(plant, folder, study, params))
 
 
 def _on_plant(analysis):

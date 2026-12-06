@@ -23,7 +23,8 @@ or `evaluate` study reads another study's results (`fit:` / `simulation:`, below
 
 `common.py` (file names, kinds, states, `StudyError`, time grids) < `running.py` (the run in
 progress) < `project.py` (the project's `aquakin.yaml`) < `analysis.py` (what both targets share) < `reactor.py` (the reactor target) <
-`restore.py` (a saved plant) < `evaluation.py` (the evaluate kind) < `study.py` (schema,
+`restore.py` (a saved plant) < `evaluation.py` (the evaluate kind) < `simulate.py` (a flowsheet
+study's plant, a simulation's run) < `study.py` (schema,
 run, check, freeze) < `rebuild.py` (`rebuild_run`) < `form.py`, `query.py` (`read_results`),
 `balance.py` (`study_mass_balance`), `size.py` (`estimate_results`) < `charts.py`
 (`study_charts`). A lower module never imports a higher one; `study.py` re-exports what tests and the worker take. The results
