@@ -54,6 +54,7 @@ from aquakin.plant.cstr import (
 )
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars, total_flow
+from aquakin.plant.units import StateOutletsUnit
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -79,7 +80,7 @@ def _default_biofilm_fixed_mask(model, soluble_mask) -> jnp.ndarray:
 
 
 @dataclass
-class IFASUnit(AdjustableTemperatureUnit, AerationUnit, CouplingAware):
+class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, CouplingAware):
     """An IFAS / MBBR tank: a CSTR bulk coupled to a depth-resolved biofilm.
 
     Parameters

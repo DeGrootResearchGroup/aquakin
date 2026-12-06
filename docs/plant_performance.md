@@ -1408,11 +1408,12 @@ inside the one monolithic Diffrax solve and `jax.grad` still flows end to end):
   reads no signals simply ignores it). Producing signals is the one optional,
   class-level/duck-typed hook (`hasattr(unit, "signal_outputs")`), so the branch
   is static and jit/AD-safe. **The bus is computed from the reactor states
-  *before* the stream sweep** (`_compute_signals`): a controller senses a
-  reactor's concentration, which *is* that unit's state, so the sensed value is
-  read directly from `states` (the controller's sensed `inputs` stream is
-  reconstructed as `C = states[sensor]`, so the sensor must be a reactor whose
-  output concentration is its state, i.e. a `CSTRUnit`). Computing signals first
+  *before* the stream sweep** (`_compute_signals`): a controller's sensed
+  `inputs` stream is the sensor's outlet evaluated from its state
+  (`sensed_concentration`), which is the swept outlet for the species the sensor
+  declares as `SensedUnit.sensed_species` (every species of a reactor; a
+  controller reading another is refused at layout by `check_sensed_inputs`).
+  Computing signals first
   is what lets a unit whose *output stream* depends on a signal — a
   feedback-`DosingUnit` — read it in `compute_outputs` (the sweep), which runs
   before any post-sweep quantity. For a DO controller sensing a CSTR the value is
@@ -1589,8 +1590,8 @@ couples to the aeration/blower accounting (the membrane needs continuous coarse-
 bubble aeration); for now the biological aeration is the modelled term. The
 `_materialize_aeration` sensor tap now names the sensor's first output port
 explicitly (a bare endpoint is ambiguous for a multi-output unit like the MBR);
-the controller reads the sensed value from the sensor's *state*, so any output
-port carries it (unchanged for single-output CSTRs). Modelling choices for the
+the controller reads that port's outlet as the sensor's state sets it (the
+permeate's particulates are the rejected fraction of the bulk's). Modelling choices for the
 MVP — fixed volume with the permeate following the feed (vs a flux-controlled
 variable-volume membrane) and reversible-fouling TMP (vs explicit backwash/cleaning
 events) — are the natural simple forms; both are extension points. Like the CSTR,

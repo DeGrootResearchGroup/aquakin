@@ -62,7 +62,7 @@ from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.settling import SettlingModel
 from aquakin.plant.streams import Stream
-from aquakin.plant.units import context_state
+from aquakin.plant.units import StateOutletsUnit, context_state
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -149,7 +149,7 @@ class SBRPhase:
 
 
 @dataclass
-class SBRUnit(AdjustableTemperatureUnit, CouplingAware):
+class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, CouplingAware):
     """A sequencing batch reactor: variable-volume, time-phased single tank.
 
     Parameters

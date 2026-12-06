@@ -9,11 +9,11 @@ from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, TypeVar, runtim
 import jax.numpy as jnp
 
 from aquakin.plant.coupling import CouplingAware
+from aquakin.plant.streams import Stream
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
     from aquakin.plant.dosing import Reagent
-    from aquakin.plant.streams import Stream
 
 
 @dataclass(frozen=True)
@@ -330,6 +330,96 @@ class SignalProducer(Protocol):
         params: jnp.ndarray,
         signals: dict | None = None,
     ) -> dict[str, jnp.ndarray]: ...
+
+
+@runtime_checkable
+class SensedUnit(Protocol):
+    """A unit a control signal can be computed from: some of its outlet
+    concentrations are fixed by its state and parameters alone.
+
+    The plant computes the signal bus *before* its stream sweep (a dosing unit
+    reads its dose signal while its outlet is computed), so a controller's
+    measured stream cannot be a swept stream. It is the unit's own outlet,
+    evaluated from its state by :func:`sensed_concentration`. That is only
+    right for a species the unit's feed does not reach directly, so the unit
+    declares those per outlet port: a reactor all of its species, a primary
+    clarifier its solubles, a Takács settler the species its layers hold. A
+    controller reading any other species (or any unit that is not a
+    ``SensedUnit``) is refused when the plant is built
+    (:func:`aquakin.plant.signal_bus.check_sensed_inputs`).
+    """
+
+    def sensed_species(self, port: str) -> frozenset[str]:
+        """The species whose concentration on outlet ``port`` the unit's state
+        and parameters determine without its feed; empty for a port that only
+        passes its feed through."""
+        ...
+
+
+@runtime_checkable
+class SpeciesReader(Protocol):
+    """A signal producer that declares which species it reads from a sensed
+    stream (a PI controller its measured species, an expression law the species
+    and channels it names), so the plant checks only those against the sensor's
+    :class:`SensedUnit` declaration. A producer that is not one is taken to
+    read every species of the stream."""
+
+    def species_read(self, port: str) -> frozenset[str]:
+        """The species read from the stream on input ``port``."""
+        ...
+
+
+class StateOutletsUnit:
+    """Mixin for a :class:`SensedUnit` whose state sets every species on every
+    outlet: a well-mixed reactor (its outlet is its contents, or a fixed multiple
+    of them, such as an MBR permeate), or a unit holding its own outflow (a
+    hydraulic delay)."""
+
+    #: The unit's model, set by the consuming unit (declared here, not stored).
+    model: CompiledModel
+
+    def sensed_species(self, port: str) -> frozenset[str]:
+        """Every species of the model, on any outlet."""
+        return frozenset(self.model.species)
+
+
+def sensed_concentration(
+    unit: Unit, port: str, t, state: jnp.ndarray, params, signals: dict
+) -> jnp.ndarray:
+    """The concentrations on ``unit``'s outlet ``port`` computed from its state alone.
+
+    Evaluates the unit's own :meth:`Unit.compute_outputs` with every inlet
+    carrying unit flow and zero concentrations, so the result is the outlet
+    the plant's sweep would give for every species the unit lists in
+    :meth:`SensedUnit.sensed_species` (those do not depend on the feed); the
+    other entries are meaningless and are never read
+    (:func:`aquakin.plant.signal_bus.check_sensed_inputs` refuses a reader of
+    one).
+
+    Parameters
+    ----------
+    unit : Unit
+        The sensed unit (a :class:`SensedUnit`).
+    port : str
+        Its outlet port.
+    t : scalar
+        The plant clock.
+    state : jnp.ndarray
+        The unit's state, ``(state_size,)``.
+    params : jnp.ndarray
+        The unit's parameter vector.
+    signals : dict
+        The signal bus computed so far.
+
+    Returns
+    -------
+    jnp.ndarray
+        ``(n_species,)``.
+    """
+    model = unit.model
+    feed = Stream(Q=jnp.ones(()), C=jnp.zeros((model.n_species,)), model=model)
+    inputs = dict.fromkeys(unit.input_ports, feed)
+    return unit.compute_outputs(t, state, inputs, params, signals)[port].C
 
 
 @runtime_checkable

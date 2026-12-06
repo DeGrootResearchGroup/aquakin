@@ -196,6 +196,12 @@ class PrimaryClarifier(SizedUnit, NamedConstantsUnit):
         n_x = jnp.clip(n_cod / f_X, 0.0, 100.0) / 100.0
         return n_x
 
+    def sensed_species(self, port: str) -> frozenset[str]:
+        """The solubles, on either outlet: they leave at the tank's
+        concentration. A particulate's removal follows the inflow, so its outlet
+        concentration is not set by the state alone (:class:`SensedUnit`)."""
+        return frozenset(sp for sp in self.model.species if sp not in self.settling_species)
+
     def compute_outputs(
         self,
         t: jnp.ndarray,

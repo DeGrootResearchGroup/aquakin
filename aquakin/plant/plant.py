@@ -65,7 +65,11 @@ from aquakin.plant.results import (
 
 # Re-exported, as ``aquakin.plant.plant.<name>`` is an import path for them.
 from aquakin.plant.results import SteadyStateResult as SteadyStateResult
-from aquakin.plant.signal_bus import order_signal_producers, validate_control_signals
+from aquakin.plant.signal_bus import (
+    check_sensed_inputs,
+    order_signal_producers,
+    validate_control_signals,
+)
 from aquakin.plant.solve_cache import SolveCache, settle_structure, structure_changed
 from aquakin.plant.steady_solve import NORM_RESIDUAL_WARN_FACTOR as NORM_RESIDUAL_WARN_FACTOR
 from aquakin.plant.streams import Stream, StreamSeries
@@ -86,6 +90,7 @@ from aquakin.plant.units import (
     SignalProducer,
     TemperatureSettable,
     Unit,
+    sensed_concentration,
     unit_as,
     unit_model,
 )
@@ -972,6 +977,7 @@ class Plant:
         self._total_state_size = cursor
         self._build_connection_index()
         validate_control_signals(self.units)
+        check_sensed_inputs(self.units, self._inputs_by_unit)
         self._signal_order = order_signal_producers(self.units, self._unit_order)
 
     def _resolve_time_unit(self) -> None:
@@ -2268,31 +2274,37 @@ class Plant:
         Units exposing ``signal_outputs`` (e.g. PI controllers) read a sensed
         reactor variable and their own state and write named scalar signals into
         a shared dict; that dict is threaded into every unit's ``compute_outputs``
-        and ``rhs`` as ``signals``. A controller senses a reactor's
-        concentration, which IS that unit's state, so the sensed value is taken
-        directly from ``states`` and the bus is computed *before* the sweep. That
-        ordering is what lets a feedback-dosing unit read its dose-flow signal in
+        and ``rhs`` as ``signals``. The bus is computed *before* the sweep, which
+        is what lets a feedback-dosing unit read its dose-flow signal in
         ``compute_outputs`` -- a dose changes the output stream, computed in the
-        sweep, so the signal must already exist. Each controller's sensed
-        ``inputs`` stream is reconstructed from the sensor unit's state
-        (``C = state``); the sensor must therefore be a reactor whose output
-        concentration is its state (a :class:`CSTRUnit`). Producers run in
-        ``_signal_order`` (each after those it reads) and each is given the bus
-        built so far.
+        sweep, so the signal must already exist. So each controller's sensed
+        ``inputs`` stream is the sensor's outlet evaluated from its state
+        (:func:`~aquakin.plant.units.sensed_concentration`), right for the
+        species the sensor declares (:class:`~aquakin.plant.units.SensedUnit`,
+        checked by :func:`~aquakin.plant.signal_bus.check_sensed_inputs`).
+        Producers run in ``_signal_order`` (each after those it reads) and each
+        is given the bus built so far.
         """
         signals: dict = {}
         for name in self._signal_order:
             unit = unit_as(self.units, name, SignalProducer)
-            # Reconstruct each sensed source's stream from its state (a reactor's
-            # output concentration is its state), so no swept stream is needed.
+            # Each sensed source's outlet from its state alone, so no swept
+            # stream is needed.
             sensed_outputs: dict[tuple[str, str], Stream] = {}
             for conn in self._inputs_by_unit.get(name, ()):
                 if conn.from_unit is None:
                     continue
+                src = self.units[conn.from_unit]
+                C = sensed_concentration(
+                    src,
+                    conn.from_port,
+                    t,
+                    states[conn.from_unit],
+                    self._params_for_unit(conn.from_unit, params_full),
+                    signals,
+                )
                 sensed_outputs[(conn.from_unit, conn.from_port)] = Stream(
-                    Q=jnp.zeros(()),
-                    C=states[conn.from_unit],
-                    model=self.units[conn.from_unit].model,
+                    Q=jnp.zeros(()), C=C, model=src.model
                 )
             inputs = self._collect_inputs(name, sensed_outputs, {})
             params = self._params_for_unit(name, params_full)

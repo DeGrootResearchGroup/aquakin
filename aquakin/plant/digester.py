@@ -25,6 +25,7 @@ from aquakin.plant._constants import check_positive
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.kinetic import KineticUnit
 from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars, total_flow
+from aquakin.plant.units import StateOutletsUnit
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -35,7 +36,7 @@ ADM1_GAS_SPECIES: tuple[str, ...] = ("S_gas_h2", "S_gas_ch4", "S_gas_co2")
 
 
 @dataclass
-class ADM1DigesterUnit(KineticUnit, CouplingAware):
+class ADM1DigesterUnit(StateOutletsUnit, KineticUnit, CouplingAware):
     """Continuously-fed ADM1 digester (BSM2 mesophilic, 35 °C).
 
     Parameters

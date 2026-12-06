@@ -922,6 +922,20 @@ class TakacsClarifier(SizedUnit, NamedConstantsUnit, CouplingAware):
             clamp,
         )
 
+    def sensed_species(self, port: str) -> frozenset[str]:
+        """The species the layers hold, on either outlet (:class:`SensedUnit`):
+        the particulates in ``"per_species"`` mode (the boundary layer's
+        composition), and the solubles with ``soluble_holdup`` (the boundary
+        layer's held liquid). In ``"lumped_tss"`` mode the particulates follow
+        the feed's composition, and without the holdup the solubles pass through,
+        so those depend on the feed."""
+        held = set()
+        if self.composition_mode == "per_species":
+            held.update(self.particulate_species)
+        if self.soluble_holdup:
+            held.update(self.model.species[i] for i in self._soluble_indices)
+        return frozenset(held)
+
     def compute_outputs(
         self,
         t: jnp.ndarray,

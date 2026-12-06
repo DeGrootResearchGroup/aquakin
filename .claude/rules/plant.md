@@ -183,11 +183,13 @@ them); the topic rules above cover IFAS / MBBR and the settlers. Deliberate:
 call `aquakin.core.lexer.tokenize`; do not write another tokenizer (`core.md`, not auto-loaded).
 A language that compiles to a callable subclasses `time_expr.ClosureParser` (the control law does).
 
-**The signal bus (`plant/signal_bus.py`).** Producers run in `order_signal_producers` order (after
-those they list in `required_signals`; a cycle is a build error). A unit reading a user-named signal
-takes the name as a setting (`Aeration(kla_signal=)`) and lists it in `required_signals`; one whose
-reads must be checked is a `SignalCheckedUnit`. **A unit whose PI loop the plant wires is a
-`ControlLoopSource`**: `materialize_control_loops` adds them all; do not write a second materializer.
+**The signal bus (`plant/signal_bus.py`).** Producers run in `order_signal_producers` order (after those
+they list in `required_signals`; a cycle is a build error). A unit reading a user-named signal takes the
+name as a setting (`Aeration(kla_signal=)`) and lists it in `required_signals`; one whose reads must be
+checked is a `SignalCheckedUnit`. **A unit whose PI loop the plant wires is a `ControlLoopSource`**:
+`materialize_control_loops` adds them all; do not write a second materializer. **Read a sensed stream
+only through `units.sensed_concentration`**, never `states[sensor]`: it is right only for the species a
+`SensedUnit` declares, which `tests/integration/test_sensed_inputs.py` holds to the swept outlet.
 
 **Operating settings are plant parameters `"<unit>.<setting>"`** (`FlowParameterized.parameter_settings`,
 or extend `_setpoint_values`). Read one with `self._setting(name, params, t)` in every path and report
@@ -222,9 +224,9 @@ with `self._size(name, params)` (the built value when off, bit-identical) and ou
 **Sizes are checked at construction**: `_constants.check_positive` first in `__post_init__`
 (a zero, negative or infinite volume makes a steady state never end).
 
-**Co-stripped gases (`Aeration(stripped=...)`).** `build_aeration_vectors` folds
-a gas into oxygen's per-species vectors (kLa or gain times ratio); `C_s(T)` corrects
-oxygen only; `required_signals` must de-duplicate. **`rhs` and `mass_balance` both call `aeration_term`**.
+**Co-stripped gases (`Aeration(stripped=...)`).** `build_aeration_vectors` folds a gas into oxygen's
+per-species vectors (kLa or gain times ratio); `C_s(T)` corrects oxygen only; `required_signals` must
+de-duplicate. **`rhs` and `mass_balance` both call `aeration_term`**.
 
 - **Read a tank's aeration through the `AerationUnit` readers** (`oxygen_kla`, `kla_vector`,
   `saturation_vector`, `stripped_gases`), never by a species name (`SO` vs `SO2`).
@@ -237,10 +239,9 @@ oxygen only; `required_signals` must de-duplicate. **`rhs` and `mass_balance` bo
   consumes `tank.out`: pass it to `plant.mass_balance` as `effluent_ports`.
 
 **Builders on other models.** `build_bsm1` and `build_a2o` take clarifier solids from
-`_constants.solids_species` (never a fixed list; it reads each species' `phase`, never its
-name), which must return the ASM1 constants unchanged for ASM1's particulates, so ASM1 stays
-bit-identical. The BSM1 metrics
-(`derived_TSS`, `evaluate_bsm1`'s EQI) use the ASM1 species only.
+`_constants.solids_species` (never a fixed list; it reads each species' `phase`, never its name), which
+must return the ASM1 constants unchanged for ASM1's particulates, so ASM1 stays bit-identical. The BSM1
+metrics (`derived_TSS`, `evaluate_bsm1`'s EQI) use the ASM1 species only.
 
 **Shared numeric constants (`plant/_constants.py`).** Use `EPS_Q` for every weighted
 division guard and `SECONDS_PER_DAY` / `HOURS_PER_DAY` / `MINUTES_PER_DAY` for time

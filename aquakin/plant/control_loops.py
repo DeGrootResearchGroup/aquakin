@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, NamedTuple
 
 from aquakin.plant.control import PIController
-from aquakin.plant.units import ControlLoop, ControlLoopSource, Unit, unit_model
+from aquakin.plant.units import ControlLoop, ControlLoopSource
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Plant
@@ -25,7 +25,6 @@ class _LoopText(NamedTuple):
 
     label: str  # "<label> controller '<id>' senses unit ..."
     disagreement: str  # format string with cid, first, other
-    sensor_advice: str  # why the sensor must hold concentrations, and the fix
 
 
 # Keyed by ControlLoop.kind, in the order the controllers are added: every
@@ -38,11 +37,6 @@ _LOOP_TEXT = {
             "must agree on its setpoint, sensor, species and PI tuning; only gain "
             "may differ."
         ),
-        sensor_advice=(
-            "A DO sensor must read a reactor that carries the species "
-            "concentrations in its state (e.g. a CSTRUnit), not a "
-            "mixer/splitter/clarifier. Set sensor= to such a reactor."
-        ),
     ),
     "dosing": _LoopText(
         label="Dosing",
@@ -51,27 +45,8 @@ _LOOP_TEXT = {
             "agree on setpoint, sensor, measured species and PI tuning; only gain "
             "may differ."
         ),
-        sensor_advice=(
-            "A feedback dose must measure a reactor that carries the species "
-            "concentrations in its state (e.g. a CSTRUnit), not a "
-            "mixer/splitter/clarifier. Set sensor= to such a reactor."
-        ),
     ),
 }
-
-
-def _senses_concentration(unit: Unit) -> bool:
-    """Whether a control loop can read a measured species from ``unit``'s state.
-
-    The signal bus reconstructs the sensed value as ``state[sensor][meas_idx]``,
-    so the sensor's state must carry the species concentrations as its leading
-    entries -- true for a reactor (CSTR, MBR, SBR, digester, storage), false for a
-    stateless mixer/splitter/ideal-clarifier. A unit whose state has the
-    concentration vector as a prefix (``state_size >= n_species``) qualifies; a
-    unit with no model (:func:`~aquakin.plant.units.unit_model`) does not.
-    """
-    net = unit_model(unit)
-    return net is not None and unit.state_size >= net.n_species
 
 
 def _loop_groups(plant: Plant) -> list[list[tuple[str, ControlLoop]]]:
@@ -93,7 +68,8 @@ def _loop_groups(plant: Plant) -> list[list[tuple[str, ControlLoop]]]:
 
 def _check_group(plant: Plant, members: list[tuple[str, ControlLoop]]) -> None:
     """Refuse a group whose units disagree on the shared controller, or whose
-    sensor is missing or holds no concentration vector."""
+    sensor is not in the plant. What the sensor can supply is checked with every
+    other sensed input (:func:`~aquakin.plant.signal_bus.check_sensed_inputs`)."""
     first_name, loop = members[0]
     text = _LOOP_TEXT[loop.kind]
     cid = loop.controller_id
@@ -104,11 +80,6 @@ def _check_group(plant: Plant, members: list[tuple[str, ControlLoop]]) -> None:
         raise ValueError(
             f"{text.label} controller '{cid}' senses unit '{loop.sensor}', which "
             f"is not in the plant."
-        )
-    if not _senses_concentration(plant.units[loop.sensor]):
-        raise ValueError(
-            f"{text.label} controller '{cid}' senses unit '{loop.sensor}', whose "
-            f"state is not a concentration vector. {text.sensor_advice}"
         )
 
 
@@ -130,7 +101,7 @@ def materialize_control_loops(self: Plant) -> None:
     ------
     ValueError
         If units sharing a controller disagree on its settings, or its sensor is
-        not in the plant or does not carry a concentration vector in its state.
+        not in the plant.
     """
     if self._control_loops_materialized:
         return
