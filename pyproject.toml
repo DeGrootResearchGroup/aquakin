@@ -12,7 +12,7 @@ name = "aquakin"
 dynamic = ["version"]
 description = "Reactive scalar transport kinetics for aqueous environmental systems"
 readme = "README.md"
-# jax/jaxlib 0.10 and diffrax 0.7 (the dependency floors below) require 3.11.
+# jax/jaxlib 0.10.2 and diffrax 0.7.2 (the dependency floors below) require 3.11.
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -39,8 +39,10 @@ dependencies = [
     # caps: upper-bounding a library's deps propagates to consumers and causes
     # resolver conflicts. Exact, reproducible versions for CI live in the
     # committed `constraints.txt` lock instead (see the CI install step).
-    "jax>=0.10",
-    "jaxlib>=0.10",
+    # Second derivatives through a steady-state solve (its implicit-function
+    # rule) raise a TypeError inside a JAX transform under 0.10.0 and 0.10.1.
+    "jax>=0.10.2",
+    "jaxlib>=0.10.2",
     # 0.7.2 fixed VeryChord, the Newton iteration of the implicit solvers: 0.7.0 and
     # 0.7.1 can call an iteration diverged after its first step, so stiff steps
     # are rejected until a solve runs out of steps.
