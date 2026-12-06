@@ -176,8 +176,10 @@ class Aeration:
         PI controller (and the controller unit takes this name). ``None`` (the
         default) gives this tank its own dedicated controller.
     sensor : str, optional
-        Closed-loop only. Name of the unit whose oxygen the controller measures.
-        Defaults to the controlled tank itself (per-tank control).
+        Closed-loop only. Where the controller measures the oxygen: a unit, read
+        at its first outlet (a tank's contents), or one of its outlets as
+        ``"unit.port"`` (``"settler.overflow"``). Defaults to the controlled
+        tank itself (per-tank control).
     gain : float
         Closed loop or ``kla_signal``. This tank's share of the controller's kLa
         output (default 1.0), so one shared controller can drive tanks at

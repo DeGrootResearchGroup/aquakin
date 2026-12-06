@@ -493,9 +493,13 @@ name is a signal another unit publishes, so one law can build on another:
 `ExpressionController("tank4_follow", signal_name="kla_tank4",
 law="0.5*kla_aerobic")` senses nothing and follows the loop above. The plant
 computes each controller after the ones it reads, and refuses a cycle. The
-sensed stream's flow is not available to a law, since the signals are computed
-from the units' states before the streams are. The constants are fixed numbers,
-not plant parameters, so they are not calibrated.
+signals are computed from the units' states before the streams are, so a law
+cannot read the sensed stream's flow, and a controller senses only what a
+unit's state sets: a reactor's outlets, or a Takács settler's effluent solubles
+with `soluble_holdup=True` (one wired to a mixer is refused). The DO loop of
+`Aeration(do_setpoint=...)` senses its tank unless `sensor=` names another unit
+or an outlet, `"settler.overflow"`, as a feedback `DosingUnit`'s `sensor=` does.
+The constants are fixed numbers, not plant parameters, so they are not calibrated.
 
 A controller's output is the clean-water kLa, the quantity the blowers deliver,
 as a fixed `kla` is. The tank's `Aeration(alpha=...)` and, with

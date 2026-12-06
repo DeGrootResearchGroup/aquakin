@@ -76,11 +76,19 @@ def _check_group(plant: Plant, members: list[tuple[str, ControlLoop]]) -> None:
     for other_name, other in members[1:]:
         if (other.requested_sensor, other.settings) != (loop.requested_sensor, loop.settings):
             raise ValueError(text.disagreement.format(cid=cid, first=first_name, other=other_name))
-    if loop.sensor not in plant.units:
+    unit, _ = _sensor_location(loop)
+    if unit not in plant.units:
         raise ValueError(
-            f"{text.label} controller '{cid}' senses unit '{loop.sensor}', which "
-            f"is not in the plant."
+            f"{text.label} controller '{cid}' senses unit '{unit}', which is not in the plant."
         )
+
+
+def _sensor_location(loop: ControlLoop) -> tuple[str, str]:
+    """``(unit, port)`` of a loop's sensor: ``"unit.port"`` names an outlet,
+    a bare ``"unit"`` leaves the port empty (as :meth:`Plant.connect` reads an
+    endpoint)."""
+    unit, _, port = loop.sensor.partition(".")
+    return unit, port
 
 
 def materialize_control_loops(self: Plant) -> None:
@@ -113,10 +121,11 @@ def materialize_control_loops(self: Plant) -> None:
         if loop.controller_name in self._derived_units:
             continue
         s = loop.settings
+        sensor_unit, port = _sensor_location(loop)
         self.add_unit(
             PIController(
                 name=loop.controller_name,
-                model=loop.model if loop.model is not None else self.units[loop.sensor].model,
+                model=loop.model if loop.model is not None else self.units[sensor_unit].model,
                 measured_species=s.measured_species,
                 setpoint=s.setpoint,
                 Kp=s.Kp,
@@ -128,12 +137,11 @@ def materialize_control_loops(self: Plant) -> None:
                 signal_name=loop.signal_name,
             )
         )
-        # The controller reads the sensed value from the sensor's state, so any
-        # output port carries it; tapping the first explicitly avoids the
-        # ambiguity of a bare endpoint on a multi-output sensor (an MBR's
-        # permeate / waste).
+        # A sensor naming a port is read at that outlet. A bare one is read at
+        # the unit's first outlet when the loop taps it (a tank's DO probe sits
+        # in the tank, which its first outlet carries), else it must have one.
         source = loop.sensor
-        if loop.tap_first_port:
-            source = f"{loop.sensor}.{self.units[loop.sensor].output_ports[0]}"
+        if not port and loop.tap_first_port:
+            source = f"{sensor_unit}.{self.units[sensor_unit].output_ports[0]}"
         self.connect(source, f"{loop.controller_name}.measured")
         self._derived_units.add(loop.controller_name)
