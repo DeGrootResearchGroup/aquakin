@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 import aquakin
-from aquakin import Experiment, FreeICConfig, LaplaceConfig, OptimizerConfig
+from aquakin import Experiment, FreeICConfig, LaplaceConfig
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 T_OBS = jnp.linspace(0.5, 12.0, 25)
@@ -109,29 +109,8 @@ def test_eig_keep_controls_flagging(decay_fim):
     assert np.all(np.isfinite(list(flagged.std.values())))  # flagged, not singular
 
 
-def test_from_calibration_result(simple_model):
-    reactor = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(1, T=293.15))
-    params = simple_model.default_parameters().at[0].set(0.25)
-    obs = reactor.solve(
-        jnp.asarray([1.5, 0.0]), params=params, t_span=(0.0, 12.0), t_eval=T_OBS
-    ).C_named("A")
-    common = dict(
-        transforms=LOG,
-        observed_species=["A"],
-        loss="nll",
-        sigma=jnp.asarray(0.01),
-        free_ic=FreeICConfig(["A"], bounds=(0.1, 10.0)),
-        optimizer=OptimizerConfig(method="gauss_newton"),
-    )
-    joint = aquakin.calibrate(
-        reactor,
-        jnp.asarray([1.0, 0.0]),
-        obs,
-        T_OBS,
-        ["A_to_B.k"],
-        laplace=LaplaceConfig(method="gauss_newton", include_ic=True),
-        **common,
-    )
+def test_from_calibration_result(decay_fit):
+    joint, _ = decay_fit(LaplaceConfig(method="gauss_newton", include_ic=True, ridge=1e-12))
     rep = aquakin.identifiability(joint)
     assert rep.names == joint.joint_names
     np.testing.assert_allclose(rep.matrix, np.asarray(joint.joint_hessian))

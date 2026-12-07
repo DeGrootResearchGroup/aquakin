@@ -3,7 +3,8 @@
 Runs ``build_bsm2`` with the published BSM2 constant influent and the BSM2
 (15 °C) ASM1 parameter set, and checks the activated-sludge reactor states and
 the digester against the reference open-loop steady state (``asm1init_bsm2.m``
-``XINIT`` and ``adm1init_bsm2.m`` ``DIGESTERINIT``). The whole multi-model
+``XINIT``, and the published digester steady state in
+``bsm2_digester_reference``). The whole multi-model
 plant -- primary clarifier, 5 AS reactors, Takács secondary clarifier, thickener,
 ADM1 digester with the ASM1<->ADM1 interfaces, dewatering, and the reject-water
 recycle -- matches every key activated-sludge state to round-off (<1%) when run
@@ -29,6 +30,7 @@ from aquakin.plant.bsm.bsm2 import (
     bsm2_parameters,
     build_bsm2,
 )
+from tests.validation.bsm2_digester_reference import REFERENCE_SS
 
 # Published BSM2 open-loop reactor steady states (asm1init_bsm2 XINIT1 / XINIT5).
 REF = {
@@ -37,8 +39,8 @@ REF = {
     "tank5": {"XB_H": 2242.1, "XB_A": 167.8482, "XP": 970.3678, "XI": 1532.3,
               "SNH": 0.1585, "SNO": 9.1948, "SS": 0.6734},
 }
-# Published digester steady state (adm1init_bsm2 DIGESTERINIT).
-REF_DIG = {"S_gas_ch4": 1.6535, "S_ac": 0.0893, "X_ac": 0.677, "S_IN": 0.0945}
+# Published digester steady state, at the report's full precision.
+REF_DIG = {sp: REFERENCE_SS[sp] for sp in ("S_gas_ch4", "S_ac", "X_ac", "S_IN")}
 
 
 @pytest.fixture(scope="module")
@@ -86,7 +88,7 @@ def test_bsm2_digester_matches_reference(solved):
     # Within 2%, the bound the standalone digester validation uses: the
     # digester's stoichiometry and constants are the reference's, and the ~1%
     # residual is this model's charge-balance pH against the reference DAE
-    # (measured here: S_ac 0.82%, S_gas_ch4 0.62%, X_ac and S_IN < 0.04%).
+    # (measured here: S_ac 0.80%, S_gas_ch4 0.62%, X_ac and S_IN < 0.01%).
     for sp, rv in REF_DIG.items():
         mv = float(d[adm1.species_index[sp]])
         assert mv == pytest.approx(rv, rel=0.02), f"digester {sp}: {mv} vs {rv}"

@@ -10,6 +10,7 @@ import asyncio
 import itertools
 import json
 import threading
+import time
 
 import pytest
 import yaml
@@ -47,24 +48,37 @@ def make_editor():
 def test_checks_wait_for_quiet_then_run_once_off_the_loop(make_editor):
     """Two edits in quick succession give one round of checks, after
     ``CHECK_DELAY``; ``checking`` shows meanwhile and ``checked`` (the page's
-    licence to say "None") is set only when the round finished."""
+    licence to say "None") is set only when the round finished.
+
+    The quiet spell is checked from when each unit check was asked, not by
+    sleeping part of it and seeing nothing yet, which a slow runner could fail.
+    """
     ed, worker = make_editor(BSM1)
     n_units = len(ed.doc.units)
-    threads = []
+    threads, asked_at = [], []
     ask = ed._ask_unit
-    ed._ask_unit = lambda *a: (threads.append(threading.current_thread()), ask(*a))[1]
+
+    def recording_ask(*a):
+        threads.append(threading.current_thread())
+        asked_at.append(time.monotonic())
+        return ask(*a)
+
+    ed._ask_unit = recording_ask
 
     async def go():
         assert not ed.state.checked and not ed.state.checking
         ed.schedule_checks()
         ed.schedule_checks()  # a second edit within the quiet spell
+        last_edit = time.monotonic()
         assert ed.state.checking and not ed.state.checked
-        await asyncio.sleep(CHECK_DELAY / 2)
-        assert worker.count("check_unit") == 0  # still quiet
         await until(lambda: not ed.state.checking)
+        return last_edit
 
-    asyncio.run(go())
+    last_edit = asyncio.run(go())
     assert ed.state.checked
+    # asyncio may wake a timer up to the clock's resolution early.
+    resolution = time.get_clock_info("monotonic").resolution
+    assert min(asked_at) >= last_edit + CHECK_DELAY - resolution
     assert worker.count("check_unit") == n_units and worker.count("check_spec") == 1
     assert threading.main_thread() not in threads and len(threads) == n_units
     assert ed.state.errors == [] and ed.state.n_recycles == 2
