@@ -150,6 +150,13 @@ nor concentrating it in a few files makes the whole suite fast.
     exist, so the count split holds whatever `.test_durations` records. A
     worker's memory follows the number of solves it compiles, not their wall
     time, and a duration split could pile many quick solves into one shard.
+    The workers take tests one at a time (xdist's default `--dist load`).
+    `--dist loadscope`, which keeps a module on one worker so its module
+    fixtures are built once, was measured and not adopted: on Python 3.14
+    with coverage and a warm cache, two shards took 1 % and 4 % less time
+    with it (215 against 219 s, 194 against 202 s, two runs each), about the
+    spread between two runs of the same shard, and it would let one large
+    module hold a worker while the other waits.
   - **`ui`**: `tests/ui` (the `aquakin-ui` editor, including the independence
     test that it imports neither `aquakin` nor `jax`), one job per Python
     version, not sharded. The set is small (about 90 tests, a minute and a half
