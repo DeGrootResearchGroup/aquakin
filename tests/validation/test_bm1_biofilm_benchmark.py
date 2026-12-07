@@ -86,7 +86,7 @@ A_V = A_F / V_R
 #: zero, which carries no significant figures to compare against.
 PUBLISHED = {
     "standard": dict(
-        case=dict(),
+        case={},
         cs_bulk=4.4,
         cs_base=0.008,
         co2_base=9.4,

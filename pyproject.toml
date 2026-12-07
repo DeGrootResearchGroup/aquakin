@@ -313,10 +313,21 @@ target-version = "py311"
 # NPY/PIE/ICN/FA were added while the package had ZERO violations of each, so
 # they add no code churn -- they exist to prevent regressions (NPY in particular
 # catches deprecated / NumPy-2.0 numpy API).
-# C420 and SIM300 are enabled as individual rules -- the only cleanly
-# safe-fixable, uncontroversial members of the C4 / SIM families. The rest of
-# those families, plus TC/RET/PERF/PTH/TID/FURB, are evaluated in issue #532
-# (each its own PR). `UP` (pyupgrade) modernizes the typing surface (Optional ->
+#   C4   comprehensions  SIM  simplify           PERF perflint
+#   TID252 no relative import from a parent package
+#   FURB171 no membership test against a one-item tuple
+# Families evaluated in #532 and deliberately NOT selected (do not re-try them):
+#   TC   moving type-only imports under `if TYPE_CHECKING:` buys no runtime
+#        (every module already has `from __future__ import annotations`), and
+#        hides names that pydantic and Sphinx's `autodoc_typehints` resolve.
+#   PTH  `os.path` -> `pathlib`: the builtin `open()` and `os.replace` are
+#        idiomatic, so this is churn with no bug class behind it.
+#   RET504 (assign before return) and SIM108 (if/else -> ternary): the named
+#        intermediate and the explicit branch often read better in numeric code.
+#   ANN, N, D, EM, TRY, PL, ARG, SLF: they fire on the domain (single-letter
+#        scientific names, the `rates(C, params, ...)` contract, collaborator
+#        back-references), not on bugs.
+# `UP` (pyupgrade) modernizes the typing surface (Optional ->
 # X | None, dropping quoted annotations now that every module has `from __future__
 # import annotations`); its large one-time auto-fix landed as its own PR (#467).
 # FIX (no TODO / FIXME / XXX / HACK markers), PGH004 (no blanket `# noqa`) and
@@ -325,7 +336,8 @@ target-version = "py311"
 # reason itself. TID251 refuses the names in `banned-api` below, each of which has
 # one shared replacement (CLAUDE.md's "Search before you write").
 select = [
-    "E", "F", "W", "I", "B", "RUF", "NPY", "PIE", "ICN", "FA", "UP", "C420", "SIM300",
+    "E", "F", "W", "I", "B", "RUF", "NPY", "PIE", "ICN", "FA", "UP", "C4", "SIM", "PERF",
+    "TID252", "FURB171",
     "FIX", "PGH004", "RUF100", "TID251",
 ]
 ignore = [
@@ -336,6 +348,13 @@ ignore = [
     # Intentional scientific Unicode in docstrings/comments (µ, α, β, ×, ⁻, °).
     "RUF002",
     "RUF003",
+    # Members of the families selected above that are readability calls here.
+    "SIM102", # collapsible nested `if`: the nesting often mirrors the logic
+    "SIM108", # if/else -> ternary
+    "SIM117", # nested `with`: in aquakin_ui the nesting is the page's layout tree
+    "SIM905", # `"a b c".split()` is the compact way to write a long name list
+    "PERF401", # loop -> comprehension / `extend`: none of these loops is hot (JAX
+    "PERF403", #   traces a Python loop once), and the explicit loop often reads better
     # --- deferred to dedicated audit issues (remove the ignore in that PR) ---
     "E741",   # ambiguous names (l/r lambdas)                          -> #470 / #474
     "E731",   # lambda assigned to a name                              -> #474
@@ -360,6 +379,10 @@ ignore = [
 "aquakin/schema/model_spec.py" = ["E402"]
 # The one place that asks whether a value is traced; every other caller uses it.
 "aquakin/core/tracing.py" = ["TID251"]
+
+[tool.ruff.lint.flake8-comprehensions]
+# `dict(key=value, ...)` reads like the keyword arguments it often becomes.
+allow-dict-calls-with-keyword-arguments = true
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "jax.core.Tracer".msg = "use aquakin.core.tracing.is_traced"

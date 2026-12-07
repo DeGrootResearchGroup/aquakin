@@ -890,7 +890,7 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, CouplingAware):
             if base > t1:
                 break
             k += 1
-        times = sorted(set(round(t, 12) for t in times))
+        times = sorted({round(t, 12) for t in times})
         if not times:
             return []
         return [Event(at_times=times, name=f"{self.name}_phase")]
