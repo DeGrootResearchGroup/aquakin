@@ -61,6 +61,7 @@ from typing import Any
 import diffrax
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax.typing import ArrayLike
 
 from aquakin.integrate._common import (
@@ -70,6 +71,7 @@ from aquakin.integrate._common import (
     validate_t_eval,
 )
 from aquakin.integrate._config import SolverAttributes
+from aquakin.integrate._simultaneous_corrector import SimultaneousCorrector
 from aquakin.integrate._solver import check_solve_result, saved_steps
 from aquakin.integrate.reactor_parameters import parameter_model
 
@@ -194,6 +196,13 @@ class SensitivityRequest:
     sens_atol, param_scale : array-like or None
         Absolute tolerance on ``S`` and the per-parameter scale; see
         :func:`sensitivity_atol`.
+    pattern : callable or None
+        Returns the structural ``(n, n)`` pattern of ``df/dy`` when the step
+        is coloured: the corrector then forms its blocks from the pattern's
+        colours and factorizes ``D`` with the solver the pattern calls for
+        (:meth:`~aquakin.integrate._simultaneous_corrector.SimultaneousCorrector.colored`).
+        A callable, so the trace runs only when a solve is compiled. A reactor
+        sets it only where ``shared_factor`` is true.
     """
 
     free_idx: jnp.ndarray
@@ -201,6 +210,14 @@ class SensitivityRequest:
     sens_rtol: float | None
     sens_atol: ArrayLike | None
     param_scale: ArrayLike | None
+    pattern: Callable[[], np.ndarray] | None = None
+
+    def corrector(self, ndof: int) -> bool | SimultaneousCorrector:
+        """The ``shared_factor`` argument of :func:`augmented_forward_sensitivity`:
+        the coloured corrector when a pattern is set, else the plain flag."""
+        if self.pattern is not None:
+            return SimultaneousCorrector.colored(self.pattern(), int(self.free_idx.shape[0]))
+        return self.shared_factor
 
 
 def sensitivity_request(model, sens_params, options: SensitivityConfig) -> SensitivityRequest:
@@ -299,7 +316,7 @@ def augmented_forward_sensitivity(
     param_scale=None,
     dtmax: float | None = None,
     max_steps: int = 1_000_000,
-    shared_factor: bool = False,
+    shared_factor: bool | SimultaneousCorrector = False,
     order: int = 5,
     factormax: float | None = None,
 ):
@@ -348,7 +365,7 @@ def augmented_forward_sensitivity(
         Maximum integrator step. ``None`` (default) -- the cap is not needed.
     max_steps : int, optional
         Maximum solver steps.
-    shared_factor : bool, optional
+    shared_factor : bool or SimultaneousCorrector, optional
         If ``True``, solve each stiff Newton step with the CVODES
         simultaneous-corrector
         (:class:`~aquakin.integrate._simultaneous_corrector.SimultaneousCorrector`):
@@ -357,6 +374,9 @@ def augmented_forward_sensitivity(
         full ``n(1+k)`` augmented system. Exact (the Newton step is identical to
         the dense solve) and markedly cheaper for several parameters; for one or
         two parameters the dense ``False`` path is usually as fast or faster.
+        A corrector given here is used as it is (the coloured one of
+        :meth:`SimultaneousCorrector.colored`, for ``ndof`` and ``k`` of this
+        solve).
 
     Returns
     -------
@@ -408,9 +428,9 @@ def augmented_forward_sensitivity(
     )
 
     sc = None
-    if shared_factor:
-        from aquakin.integrate._simultaneous_corrector import SimultaneousCorrector
-
+    if isinstance(shared_factor, SimultaneousCorrector):
+        sc = shared_factor
+    elif shared_factor:
         sc = SimultaneousCorrector(ndof=ndof, n_sens=k)
 
     # Build the augmented-system solver + controller through the single-source-of-
@@ -454,7 +474,7 @@ def build_jitted_sensitivity_solve(
     sens_rtol,
     dtmax,
     max_steps: int,
-    shared_factor: bool,
+    shared_factor: bool | SimultaneousCorrector,
 ):
     """Build a ``jax.jit``-compiled forward-sensitivity solve for reuse.
 
@@ -609,7 +629,7 @@ class ForwardSensitivityMixin(SolverAttributes):
                 param_scale=request.param_scale,
                 dtmax=self.dtmax,
                 max_steps=self.max_steps,
-                shared_factor=request.shared_factor,
+                shared_factor=request.corrector(y0_flat.shape[0]),
             )
             return check_solve_result(
                 result, (ts, y_traj, S_traj), max_steps=self.max_steps, what=_SENS_WHAT
@@ -618,6 +638,7 @@ class ForwardSensitivityMixin(SolverAttributes):
             None if t_eval_arr is None else tuple(t_eval_arr.shape),
             tuple(int(i) for i in free_idx),
             bool(request.shared_factor),
+            request.pattern is not None,
             None if request.sens_rtol is None else float(request.sens_rtol),
             rhs_key,
         )
@@ -632,7 +653,7 @@ class ForwardSensitivityMixin(SolverAttributes):
                 sens_rtol=request.sens_rtol,
                 dtmax=self.dtmax,
                 max_steps=self.max_steps,
-                shared_factor=request.shared_factor,
+                shared_factor=request.corrector(y0_flat.shape[0]),
             )
             self._sens_jit_cache[cache_key] = jitted
         # The span goes in as float arrays, so an integer or a float end time
