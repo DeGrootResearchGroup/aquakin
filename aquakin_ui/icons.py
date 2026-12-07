@@ -11,6 +11,9 @@ from pathlib import Path
 
 _DIR = Path(__file__).with_name("icons")
 
+#: The application icons, drawn by ``scripts/make_app_icon.py``.
+APP_ICONS = _DIR / "app"
+
 #: The icon file (without ``.svg``) for each unit kind.
 ICONS = {
     "influent": "influent",
@@ -46,6 +49,9 @@ COLOURS = {
     "control": "#bf3989",
 }
 
+#: The accent colour of a category the table above lacks.
+OTHER_COLOUR = "#57606a"
+
 #: The palette heading for each catalogue category.
 CATEGORY_LABELS = {
     "boundary": "Boundaries",
@@ -64,3 +70,8 @@ def icon_name(kind: str, settings: dict) -> str:
     if kind == "cstr" and settings.get("aeration"):
         return "cstr-aerated"
     return ICONS.get(kind, "cstr")
+
+
+def category_colour(category: str) -> str:
+    """The accent colour of a catalogue category (grey for one without its own)."""
+    return COLOURS.get(category, OTHER_COLOUR)

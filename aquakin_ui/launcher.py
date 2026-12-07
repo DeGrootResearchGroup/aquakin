@@ -30,12 +30,13 @@ import subprocess
 import sys
 from pathlib import Path, PureWindowsPath
 
+from aquakin_ui.icons import APP_ICONS
 from aquakin_ui.window import TITLE
 
 __all__ = ["install_launcher"]
 
 #: The application icons, beside the window's PNG.
-ICONS = Path(__file__).parent / "icons" / "app"
+ICONS = APP_ICONS
 
 #: The macOS application's bundle identifier.
 BUNDLE_ID = "io.github.degrootresearchgroup.aquakin"

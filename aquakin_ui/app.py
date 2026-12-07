@@ -34,7 +34,7 @@ from aquakin_ui import (
 )
 from aquakin_ui.catalog import Catalog
 from aquakin_ui.document import Flowsheet, edge_id
-from aquakin_ui.icons import CATEGORY_LABELS, COLOURS, ICONS, SVG, icon_name
+from aquakin_ui.icons import CATEGORY_LABELS, ICONS, SVG, category_colour, icon_name
 from aquakin_ui.jobs import Run, RunStarter, StudyRun
 from aquakin_ui.settings import Settings
 from aquakin_ui.worker import AquakinWorker
@@ -129,7 +129,7 @@ class Editor:
                     "data": {
                         "label": u.label or uid,
                         "kindLabel": k["label"] if not u.label else f"{uid} · {k['label']}",
-                        "colour": COLOURS.get(k["category"], "#57606a"),
+                        "colour": category_colour(k["category"]),
                         "icon": icon_name(u.kind, u.settings),
                         "inputs": ins,
                         "outputs": outs,
@@ -420,6 +420,8 @@ class Editor:
         s.results_tables = []
         s.panel = "properties"
         s.dark = False
+        s.sel_colour = ""  # the selected unit's category colour, for its header
+        s.pal_q = ""  # the palette's search text (page only)
         s.focus_help = ""
         s.focus_label = ""
         s.spec_path = str(path) if path else ""
@@ -457,7 +459,7 @@ class Editor:
                         ),
                         "python": forms.needs_python(k),
                         "icon": SVG[ICONS.get(k["kind"], "cstr")],
-                        "colour": COLOURS.get(cat, "#57606a"),
+                        "colour": category_colour(cat),
                     }
                     for k in self.catalog.kinds.values()
                     if k["category"] == cat

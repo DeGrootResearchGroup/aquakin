@@ -223,6 +223,11 @@ run build` (reproducible from `package-lock.json`). `scripts/check_ui_package.py
 fails unless the wheel carries the bundle and every `icons/*.svg`; a new file the
 editor needs at run time goes in its `REQUIRED`.
 
+**Never load anything from the network** (the editor runs offline): the typefaces
+are inlined in the widget's stylesheet (`ui-widget/src/fonts.css`), which with
+`ui-widget/src/page.css` styles the whole page. Its colours are `page.VUETIFY_CONFIG`'s, repeated
+per theme as the `--ak-*` colours of `ui-widget/src/flowsheet.css`: change both.
+
 ## Testing
 
 - An `Editor` test passes `worker=InProcessWorker()` (`tests/ui/inprocess.py`)
@@ -243,8 +248,3 @@ editor needs at run time goes in its `REQUIRED`.
   Checks tab), never with a longer timeout; read Python's document from the
   header chip and messages through a recorder (the snackbar closes after four
   seconds); never a negative check with no sync point after it.
-
-## The window, the launchers and the installers
-
-`window.py`, `launcher.py`, `installers/` and the application icon have their
-own rule, `.claude/rules/ui-desktop.md` (it loads for those files).

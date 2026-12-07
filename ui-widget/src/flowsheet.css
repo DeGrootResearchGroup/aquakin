@@ -1,36 +1,42 @@
 .ak-canvas { width: 100%; height: 100%; position: relative;
-  --ak-surface: #ffffff; --ak-text: #1f2328; --ak-muted: #656d76; --ak-border: #d0d7de;
-  --ak-grid: #d8dde3; --ak-open: #d1242f; --ak-bg: #f6f8fa; background: var(--ak-bg); }
-.v-theme--dark .ak-canvas, .ak-canvas.ak-dark { --ak-surface: #1c2128; --ak-text: #e6edf3; --ak-muted: #9198a1;
-  --ak-border: #3d444d; --ak-grid: #2d333b; --ak-open: #ff7b72; --ak-bg: #0d1117; }
+  --ak-surface: #ffffff; --ak-text: #12232e; --ak-muted: #5a6b77; --ak-border: #cfdbe2;
+  --ak-grid: #ebf2f5; --ak-open: #d1242f; --ak-bg: #fbfdfe; --ak-edge: #7b93a1; --ak-recycle: #d08700;
+  --ak-sel: #0b7f7c; --ak-shadow: rgba(14, 59, 82, .10); --ak-sel-shadow: rgba(14, 59, 82, .18);
+  background: var(--ak-bg); }
+.v-theme--dark .ak-canvas, .ak-canvas.ak-dark { --ak-surface: #0e2532; --ak-text: #e3eef3; --ak-muted: #8fa7b4;
+  --ak-border: #1f4152; --ak-grid: #0f2632; --ak-open: #ff7b72; --ak-bg: #081620; --ak-edge: #5e7d8d;
+  --ak-recycle: #e0a030; --ak-sel: #2cc2be; --ak-shadow: rgba(0, 0, 0, .5); --ak-sel-shadow: rgba(0, 0, 0, .5); }
 .ak-unit { min-width: 180px; background: var(--ak-surface); color: var(--ak-text); border: 1px solid var(--ak-border);
-  border-top: 4px solid var(--ak-accent); border-radius: 8px; font: 12px/1.3 system-ui, sans-serif;
-  box-shadow: 0 1px 3px rgba(0,0,0,.12); }
-.ak-unit.ak-selected { box-shadow: 0 0 0 2px var(--ak-accent), 0 4px 12px rgba(0,0,0,.2); }
-.ak-head { display: flex; gap: 8px; align-items: center; padding: 7px 10px 3px; }
-.ak-icon { width: 24px; height: 24px; flex: none; color: var(--ak-accent); display: inline-flex; }
-.ak-icon svg { width: 24px; height: 24px; }
+  border-radius: 8px; font: 12px/1.3 var(--ak-font); box-shadow: 0 1px 3px var(--ak-shadow); }
+.ak-unit.ak-selected { box-shadow: 0 0 0 2px var(--ak-sel), 0 6px 18px var(--ak-sel-shadow); }
+.ak-head { display: flex; gap: 8px; align-items: center; padding: 7px 10px; border-radius: 7px 7px 0 0;
+  background: color-mix(in srgb, var(--ak-accent) 10%, var(--ak-surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--ak-accent) 25%, var(--ak-surface)); }
+.ak-icon { width: 22px; height: 22px; flex: none; color: var(--ak-accent); display: inline-flex; }
+.ak-icon svg { width: 22px; height: 22px; }
 .ak-titles { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .ak-error { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--ak-open); color: #fff;
-  font: 700 12px/18px system-ui, sans-serif; text-align: center; cursor: help; }
+  font: 700 12px/18px var(--ak-font); text-align: center; cursor: help; }
 .ak-unit.ak-has-error { border-color: var(--ak-open); }
 .ak-name { font-weight: 600; font-size: 13px; }
 .ak-kind { color: var(--ak-muted); font-size: 10.5px; }
-.ak-summary { color: var(--ak-muted); padding: 0 10px 4px; font-size: 11px; }
-.ak-ports { padding: 2px 0 6px; border-top: 1px solid var(--ak-border); }
+.ak-summary { color: var(--ak-muted); padding: 6px 10px 2px; font: 11px/1.35 var(--ak-mono); }
+.ak-ports { padding: 3px 0 6px; }
 .ak-port { position: relative; padding: 3px 12px; font-size: 11px; color: var(--ak-muted); }
 .ak-out { text-align: right; }
 .ak-open { color: var(--ak-open); }
-.ak-handle { width: 10px !important; height: 10px !important; background: var(--ak-accent) !important;
-  border: 2px solid var(--ak-surface) !important; }
+.ak-handle { width: 10px !important; height: 10px !important; border-radius: 2px !important;
+  background: var(--ak-accent) !important; border: 2px solid var(--ak-surface) !important; }
 .ak-dangling .ak-handle { background: var(--ak-surface) !important; border: 2px solid var(--ak-muted) !important; }
 .ak-open .ak-handle { background: var(--ak-surface) !important; border: 2px solid var(--ak-open) !important; }
 .vue-flow__handle.vue-flow__handle-connecting { background: var(--ak-open) !important; }
 .vue-flow__handle.vue-flow__handle-valid { background: #1a7f37 !important; }
-.vue-flow__edge-path { stroke: var(--ak-muted); stroke-width: 1.6; }
-.ak-recycle .vue-flow__edge-path { stroke: #bf8700; stroke-dasharray: 6 4; }
-.vue-flow__edge.selected .vue-flow__edge-path { stroke: #0969da; stroke-width: 2.4; }
-.vue-flow__edge-textbg { fill: var(--ak-surface); stroke: #8250df; }
-.vue-flow__edge-text { fill: var(--ak-text); font: 11px system-ui, sans-serif; }
-.vue-flow__minimap { background: var(--ak-surface); }
+.vue-flow__edge-path { stroke: var(--ak-edge); stroke-width: 1.7; }
+.ak-recycle .vue-flow__edge-path { stroke: var(--ak-recycle); stroke-dasharray: 6 4; }
+.vue-flow__edge.selected .vue-flow__edge-path { stroke: var(--ak-sel); stroke-width: 2.4; }
+.vue-flow__edge-textbg { fill: var(--ak-surface); stroke: var(--ak-border); }
+.vue-flow__edge-text { fill: var(--ak-text); font: 11px var(--ak-font); }
+.vue-flow__minimap { background: var(--ak-surface); border: 1px solid var(--ak-border); border-radius: 6px; }
+.vue-flow__controls { border: 1px solid var(--ak-border); border-radius: 6px; overflow: hidden;
+  box-shadow: 0 1px 3px var(--ak-shadow); }
 .vue-flow__controls-button { background: var(--ak-surface); color: var(--ak-text); border-color: var(--ak-border); fill: var(--ak-text); }
