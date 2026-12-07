@@ -35,7 +35,9 @@ from aquakin.integrate.dispersed_flow import (
     TanksInSeries,
 )
 from aquakin.integrate.discrete_adjoint import (
+    AdjointTrajectory,
     esdirk_adjoint_solve,
+    esdirk_adjoint_trajectory,
     implicit_euler_adjoint_solve,
 )
 from aquakin.integrate.events import Event, EventedResult, solve_with_events
@@ -104,6 +106,7 @@ from aquakin.integrate.variance_sensitivity import (
 )
 
 __all__ = [
+    "AdjointTrajectory",
     "AxialFlowSolution",
     "AxialGeometry",
     "BatchReactor",
@@ -163,6 +166,7 @@ __all__ = [
     "design_from_candidates",
     "dgsm",
     "esdirk_adjoint_solve",
+    "esdirk_adjoint_trajectory",
     "fisher_information",
     "fisher_information_from_fn",
     "fit",
