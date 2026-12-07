@@ -116,6 +116,9 @@ docstrings of `aquakin/plant/colored.py`, `aquakin/plant/solve_cache.py` and
   never at the bare `y_star`**, which carries no tangent: otherwise a derivative
   of the derivative drops how the root moves with `params`, and second
   derivatives through a steady state come out wrong with no error.
+- **The IFT uses `jac_fn` only when it is a `StructuredJacobian`** (a traced,
+  structural pattern). A plant's probed builder is guarded at the warm start
+  only, so the gradient keeps the dense `jacfwd` and solve.
 
 ## Recycle resolution
 

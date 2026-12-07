@@ -57,6 +57,8 @@ from aquakin.integrate.banded import linear_solver_for
 __all__ = [
     "COLORED_JACOBIAN_GUARD_RTOL",
     "ColoredVeryChord",
+    "ColumnColouring",
+    "StructuredJacobian",
     "build_colored_root_finder",
     "colored_implicit_solver",
     "colored_jacobian_guard",
@@ -173,7 +175,9 @@ def greedy_color(pattern: np.ndarray) -> np.ndarray:
     np.ndarray
         Integer ``(n,)`` array of colors in ``0 .. C-1``.
     """
-    P = np.asarray(pattern).astype(np.int32)
+    # Float, not integer: NumPy multiplies integer matrices without BLAS, which
+    # took tens of seconds at a few thousand columns. The counts are exact.
+    P = np.asarray(pattern).astype(np.float64)
     n = P.shape[1]
     # columns j, k conflict iff they share a nonzero row: (P^T P)[j, k] > 0.
     conflict = (P.T @ P) > 0
@@ -187,6 +191,107 @@ def greedy_color(pattern: np.ndarray) -> np.ndarray:
             c += 1
         color[j] = c
     return color
+
+
+class ColumnColouring(eqx.Module):
+    """The colours of a sparsity pattern: one forward product per colour.
+
+    Duck-types the ``seed_matrix`` / ``color_of`` / ``pattern`` fields
+    :func:`materialize_colored_jacobian` reads.
+
+    Fields
+    ------
+    seed_matrix : jax.Array
+        ``(n, C)`` seeds, ``seed_matrix[j, color_of[j]] = 1``.
+    color_of : jax.Array
+        ``(n,)`` column-to-colour map.
+    pattern : jax.Array
+        ``(n, n)`` 0/1 pattern, diagonal included, that splits each colour's
+        product back into its columns.
+    """
+
+    seed_matrix: jax.Array
+    color_of: jax.Array
+    pattern: jax.Array
+
+    @classmethod
+    def of(cls, pattern: np.ndarray) -> "ColumnColouring":
+        """Colour ``pattern`` with its diagonal added, by :func:`greedy_color`.
+
+        Parameters
+        ----------
+        pattern : np.ndarray
+            Boolean ``(n, n)`` sparsity pattern.
+
+        Returns
+        -------
+        ColumnColouring
+        """
+        full = np.asarray(pattern, dtype=bool) | np.eye(np.shape(pattern)[0], dtype=bool)
+        color = greedy_color(full)
+        seeds = np.zeros((full.shape[0], int(color.max()) + 1))
+        seeds[np.arange(full.shape[0]), color] = 1.0
+        return cls(
+            seed_matrix=jnp.asarray(seeds),
+            color_of=jnp.asarray(color),
+            pattern=jnp.asarray(full, dtype=float),
+        )
+
+    def linear_solver(self) -> lx.AbstractLinearSolver:
+        """The solver :func:`~aquakin.integrate.banded.linear_solver_for` picks
+        for a matrix with this pattern (diagonal included)."""
+        return linear_solver_for(np.asarray(self.pattern) > 0)
+
+
+class StructuredJacobian(eqx.Module):
+    """A Jacobian built from the colours of a *structural* pattern, and its solve.
+
+    The pattern is the traced one
+    (:func:`aquakin.core.jacobian_pattern.jacobian_pattern`), which bounds the
+    Jacobian at every state and parameter value, so the product equals
+    ``jax.jacfwd`` everywhere and needs no guard. A steady-state solve
+    (:func:`aquakin.integrate.steady.ptc_forward`) takes one as its ``jac_fn``:
+    it then forms each iteration's Jacobian from the colours, solves with
+    :attr:`linear_solver`, and does the same in the implicit-function-theorem
+    gradient. A probed pattern (the plant's) is not structural and is passed as
+    a plain callable instead.
+
+    Fields
+    ------
+    colouring : ColumnColouring
+        The colours of the pattern.
+    linear_solver : lineax.AbstractLinearSolver
+        The solver :func:`~aquakin.integrate.banded.linear_solver_for` picks for
+        the pattern: the block-tridiagonal LU when it is banded.
+    """
+
+    colouring: ColumnColouring
+    linear_solver: lx.AbstractLinearSolver
+
+    @classmethod
+    def from_pattern(cls, pattern: np.ndarray) -> "StructuredJacobian":
+        """The structured Jacobian of a boolean ``(n, n)`` structural pattern.
+
+        Parameters
+        ----------
+        pattern : np.ndarray
+            Boolean ``(n, n)`` structural pattern of ``df/dy``.
+
+        Returns
+        -------
+        StructuredJacobian
+        """
+        colouring = ColumnColouring.of(pattern)
+        return cls(colouring=colouring, linear_solver=colouring.linear_solver())
+
+    def __call__(self, f: Callable, y: jax.Array) -> jax.Array:
+        """``df/dy`` at ``y``, from one product per colour."""
+        return materialize_colored_jacobian(self.colouring, f, y)
+
+    def solve(self, A: jax.Array, b: jax.Array) -> jax.Array:
+        """Solve ``A x = b`` for an ``A`` with the pattern's sparsity (and its diagonal)."""
+        operator = lx.MatrixLinearOperator(A)
+        return lx.linear_solve(operator, b, self.linear_solver, throw=False).value
 
 
 def jacobian_sparsity_pattern(
