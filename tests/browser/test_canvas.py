@@ -309,3 +309,17 @@ def test_framing_a_few_units_does_not_enlarge_them(page):
     _counts(page, 1, 0)
     page.locator(".vue-flow__controls-fitview").click()
     assert _zoom(page) <= 1
+
+
+def test_the_palette_search_shows_only_the_units_it_matches(page):
+    """Typing in the palette's search hides every unit whose name lacks the
+    text, and the headings of groups left empty; clearing it shows them all."""
+    items = page.locator(".ak-pal-item")
+    total = items.count()
+    search = page.get_by_placeholder("Find a unit")
+    search.fill("clarifier")
+    expect(items.filter(visible=True)).to_have_count(3)
+    expect(page.locator(".ak-pal-head", has_text="Separators")).to_be_visible()
+    expect(page.locator(".ak-pal-head", has_text="Reactors")).to_be_hidden()
+    search.fill("")
+    expect(items.filter(visible=True)).to_have_count(total)

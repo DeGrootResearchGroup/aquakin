@@ -17,6 +17,7 @@ import webbrowser
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from aquakin_ui.icons import APP_ICONS
 from aquakin_ui.process import Piped, start_piped
 
 __all__ = ["ICON", "NO_WINDOW", "TITLE", "Dialogs", "main", "open_window"]
@@ -25,7 +26,7 @@ __all__ = ["ICON", "NO_WINDOW", "TITLE", "Dialogs", "main", "open_window"]
 TITLE = "aquakin"
 
 #: The application icon (the Dock, the taskbar and the launchers).
-ICON = Path(__file__).parent / "icons" / "app" / "aquakin.png"
+ICON = APP_ICONS / "aquakin.png"
 
 #: The exit status of a window process that could not open a window.
 NO_WINDOW = 3

@@ -1,0 +1,18 @@
+/* The page's own look around the canvas, carried by the widget's stylesheet with
+ * the typefaces (fonts.css). Its colours are the Vuetify theme's (page.py's
+ * VUETIFY_CONFIG), read through Vuetify's --v-theme-* properties. */
+:root { --ak-font: "IBM Plex Sans", Roboto, system-ui, sans-serif;
+  --ak-mono: "IBM Plex Mono", ui-monospace, monospace; }
+.v-application, .v-application [class*="text-"] { font-family: var(--ak-font) !important; }
+.ak-appbar { border-bottom: 1px solid rgba(0, 0, 0, .25); }
+.ak-brand { display: flex; align-items: center; gap: 8px; font-size: 18px; }
+.ak-brand img { width: 30px; height: 30px; }
+.ak-brand .ak-sep { opacity: .5; }
+.ak-brand .ak-plant { font-weight: 600; }
+.ak-pal-head { margin: 12px 0 4px 12px; padding-left: 9px; font-size: 11px; font-weight: 600;
+  letter-spacing: .08em; text-transform: uppercase; line-height: 1.4;
+  color: rgb(var(--v-theme-secondary)); border-left: 3px solid rgb(var(--v-theme-secondary)); }
+.ak-sel-head { margin: -12px -12px 12px; padding: 12px;
+  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  background: color-mix(in srgb, var(--ak-accent) 9%, rgb(var(--v-theme-surface))); }
+.ak-sel-head .ak-sel-icon { color: var(--ak-accent); }
