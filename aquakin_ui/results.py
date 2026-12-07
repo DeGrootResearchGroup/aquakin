@@ -225,21 +225,17 @@ def _profile_view(results: dict, summary: dict, lines: list, tables: list) -> No
         f"{bounds[0]} to {bounds[1]} (where the curve stays under the threshold)."
     )
     if isinstance(parameter, str) and parameter in table:
-        tables.append(
-            _table(
-                "Profile",
-                [parameter, "loss", "rise from the best"],
-                [
-                    [fmt(x), fmt(v), fmt(d)]
-                    for x, v, d in zip(
-                        table[parameter],
-                        table.get("loss") or [],
-                        table.get("delta_loss") or [],
-                        strict=True,
-                    )
-                ],
-            )
+        loss, delta = table.get("loss"), table.get("delta_loss")
+        # A table without its loss columns gives an empty table, not an error.
+        rows = (
+            [
+                [fmt(x), fmt(v), fmt(d)]
+                for x, v, d in zip(table[parameter], loss, delta, strict=True)
+            ]
+            if loss and delta
+            else []
         )
+        tables.append(_table("Profile", [parameter, "loss", "rise from the best"], rows))
 
 
 #: The diagnostics a posterior's draws should meet before they are used: R-hat
