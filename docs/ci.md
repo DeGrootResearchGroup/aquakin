@@ -126,10 +126,10 @@ nor concentrating it in a few files makes the whole suite fast.
   `aquakin.__all__` at build time. It skips the bare `labeled` event and the
   schedule / dispatch refresh, like the lint gate.
 - The fast tier (`$FAST_MARKERS` = `not validation and not slow`; `unit` and
-  `ui` on Python 3.12/3.13, `integration` on 3.12 only) runs on **every PR and
+  `ui` on Python 3.12/3.14, `integration` on 3.12 only) runs on **every PR and
   every push** and is the merge gate. Integration is the expensive fast job, so
-  it runs on one interpreter; the ends of the supported range (3.12 to 3.13)
-  are guarded by the 3.12 and 3.13 `unit` and `ui` jobs, so every supported
+  it runs on one interpreter; the ends of the supported range (3.12 to 3.14)
+  are guarded by the 3.12 and 3.14 `unit` and `ui` jobs, so every supported
   version runs on every PR. It is
   two `pytest-split`-sharded jobs, each shard a fresh process pool of **two**
   xdist workers (`-n 2`), **sharded for memory, not speed**, plus the unsharded
@@ -572,7 +572,7 @@ demand. None of the four jobs is a required check:
   each in a scratch folder with the checkout first on `PYTHONPATH`. About an
   hour of solves, four at a time. One that writes into the repository fails.
 - **`fast tiers at the newest dependency releases`** installs `.[test]` with no
-  `constraints.txt`, on the newest Python (3.14, which the classifiers do not
+  `constraints.txt`, on the newest Python (3.15, which the classifiers do not
   list yet), and runs the unit, integration and ui fast tiers. The requirements
   have no upper bounds, so this is what a fresh install gets; the per-PR jobs
   test only the pinned versions.
@@ -617,9 +617,9 @@ group size 1. Each queued PR then reruns the fast gate on the combination, about
 
 A green fast gate is the merge gate. The package requires Python 3.12 or later
 (`requires-python >= 3.12`), because the jax/jaxlib floor (0.12.1, the one JAX
-the suite runs on) requires it; CI tests 3.12 and 3.13. The `unit` and `ui`
-jobs run on both and guard the ends of the range; `integration`, `slow`,
-`validation` and the heavy tier run on 3.12 only, since they are the expensive
+the suite runs on) requires it; CI tests 3.12 and 3.14, the ends of the
+supported range (3.13, between them, is not run). The `unit` and `ui` jobs run
+on both; `integration`, `slow`, `validation` and the heavy tier run on 3.12 only, since they are the expensive
 jobs. (Python 3.10 was dropped when the JAX stack stopped installing on it,
 and 3.11 when the JAX floor was raised to 0.12.1: until then 3.11 ran a
 different, older JAX than the other versions, which only the weekly
