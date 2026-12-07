@@ -132,6 +132,7 @@ from aquakin.study.simulate import (
     _plant_set_up,
     _run_simulate,
     simulate_index_inputs,
+    study_plant,
 )
 
 # Re-exported: size.py takes them from here.
@@ -296,6 +297,9 @@ class _Study(BaseModel):
     observed: list[str] = []
     # Plant parameters changed from the flowsheet's, "<model>.<param>": value.
     parameters: dict[str, float] = {}
+    # Influent units fed from a table of the study's in place of the flowsheet's
+    # feed, "<influent unit>": table relative to the study folder.
+    influents: dict[str, str] = {}
     # "default" (each unit's own), "steady" (the steady state at the
     # parameters), or a named-state file relative to the study folder.
     initial_state: str = "default"
@@ -496,6 +500,11 @@ def _check_source(study: _Study, where: str) -> None:
             f"study, on that study's {source.target}; it takes no flowsheet or reactor of "
             f"its own"
         )
+    if study.influents:
+        raise StudyError(
+            f"{where}: {_a(study.kind)} study {source.verb} {source.noun} of its {source.kind} "
+            f"study, fed as that study feeds it; it takes no influents of its own"
+        )
     if "/" in name or "\\" in name or name in (".", ".."):
         raise StudyError(
             f"{where}: {source.field} names a {source.kind} study of this project by its "
@@ -642,6 +651,7 @@ def _study_fingerprint(folder: Path, study: _Study) -> str:
     files = {"data": study.data}
     if study.initial_state not in ("default", "steady"):
         files["initial_state"] = study.initial_state
+    files |= {f"influents.{name}": table for name, table in study.influents.items()}
     for key, rel in files.items():
         if rel is not None and (folder / rel).is_file():
             inputs[key] = hashlib.sha256((folder / rel).read_bytes()).hexdigest()
@@ -1203,8 +1213,9 @@ def _run_posterior(folder: Path, study: _Study, out: Path, progress) -> list[Pat
 def _run_evaluate(folder: Path, study: _Study, out: Path, progress) -> list[Path]:
     """Evaluate a simulate study's results, on the plant it ran."""
     sim_folder, sim_study = _fresh_source(folder, study)
-    flowsheet = _flowsheet(sim_folder, sim_study)
-    return run_evaluation(sim_folder, flowsheet, sim_study, study, out, progress)
+    return run_evaluation(
+        sim_folder, study_plant(sim_folder, sim_study), sim_study, study, out, progress
+    )
 
 
 #: Each kind's run of a study that has no reactor, ``(folder, study, out,

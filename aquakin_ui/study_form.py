@@ -138,6 +138,8 @@ def _draft_value(field: dict, value):
         return [_limit(v) for v in value or []]
     if t == "transforms":
         return [{"name": k, "transform": v} for k, v in (value or {}).items()]
+    if t == "influents":
+        return [{"name": k, "file": v} for k, v in (value or {}).items()]
     if t == "observables":
         return _observables(value)
     if t == "candidates":
@@ -307,6 +309,23 @@ def _price(text: str):
         return text
 
 
+def _read_influents(label: str, rows: list) -> dict:
+    """Each influent's table, from rows of ``{name, file}``; a blank row is left out."""
+    out = {}
+    for row in rows:
+        name, path = (str(row.get(k) or "").strip() for k in ("name", "file"))
+        if not name and not path:
+            continue
+        if not name:
+            raise ValueError(f"{label}: choose the influent that {path} feeds")
+        if not path:
+            raise ValueError(f"{label}: give the table that feeds {name}")
+        if name in out:
+            raise ValueError(f"{label}: {name} is given two tables")
+        out[name] = path
+    return out
+
+
 def _read(field: dict, value):
     """A field's settings value from its draft, or ``None`` when left empty."""
     t, label = field["type"], field["label"]
@@ -377,6 +396,8 @@ def _read(field: dict, value):
     if t == "transforms":
         out = {r["name"].strip(): r["transform"] for r in value if (r.get("name") or "").strip()}
         return out or None
+    if t == "influents":
+        return _read_influents(label, value) or None
     if t == "observables":
         return _read_observables(label, value) or None
     if t == "candidates":

@@ -27,8 +27,8 @@ species:
   - {name: XD, phase: soluble, composition: {COD: 1.0}}
   - {name: P_floc, phase: particulate, composition: {COD: 1.0}}
   - {name: XB, composition: {COD: 1.0}}
-  - {name: H_space, phase: gas}
-  - {name: S_gas_x}
+  - {name: H_space, phase: gas, composition: {}}
+  - {name: S_gas_x, composition: {}}
 reactions:
   - {name: growth, rate: "[S] * [XB]", stoichiometry: {S: -1, XB: 1}}
 """

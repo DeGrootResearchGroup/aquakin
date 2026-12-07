@@ -1,0 +1,120 @@
+"""A model's declared per-species composition, compiled once and evaluated at a parameter vector.
+
+A species' ``composition:`` gives its content of each conserved quantity
+(``COD``, ``N``, ``P``, ...) per unit of its own measure. A content is a number
+or an expression of parameters and numbers (``i_XB``, ``"1 / fMeP_PO4_MW"``),
+so a calibrated fraction moves the table. :class:`DeclaredComposition` holds
+the table as written and evaluates it; every consumer (the conservation check,
+measured channels, the mass balance) reads it through
+:meth:`CompiledModel.composition <aquakin.core.model.CompiledModel.composition>`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+import jax.numpy as jnp
+import numpy as np
+
+from aquakin.core.param_expressions import compile_param_expression
+
+
+@dataclass(frozen=True)
+class DeclaredComposition:
+    """The ``composition:`` a model's species declare.
+
+    Attributes
+    ----------
+    table : dict[str, dict[str, float or str]]
+        ``{species: {quantity: content}}`` as written: a number, or the text of
+        an expression of parameters and numbers.
+    excluded_from_lab_cod : frozenset[str]
+        The species whose COD the lab-COD convention leaves out.
+    """
+
+    table: dict[str, dict[str, float | str]]
+    excluded_from_lab_cod: frozenset[str] = frozenset()
+    # The expression entries, in order, and one function giving all their
+    # values from a parameter vector (``None`` when every entry is a number).
+    _keys: tuple[tuple[str, str], ...] = field(default=(), repr=False)
+    _values: Callable | None = field(default=None, repr=False, compare=False)
+
+    def evaluate(
+        self, params, *, electron_acceptor_cod: bool = True
+    ) -> dict[str, dict[str, float]]:
+        """The table at a parameter vector, in a COD convention.
+
+        Parameters
+        ----------
+        params : array-like
+            The model's parameter vector.
+        electron_acceptor_cod : bool, optional
+            ``True`` (default) keeps every declared COD; ``False`` (the lab-COD
+            convention) leaves out the COD of the species flagged
+            ``excluded_from_lab_cod``.
+
+        Returns
+        -------
+        dict
+            ``{species: {quantity: content}}`` with every content a float.
+        """
+        values = (
+            {} if self._values is None else dict(zip(self._keys, np.asarray(self._values(params))))
+        )
+        out: dict[str, dict[str, float]] = {}
+        for sp, contents in self.table.items():
+            out[sp] = {
+                q: float(values[(sp, q)] if isinstance(v, str) else v)
+                for q, v in contents.items()
+                if electron_acceptor_cod or q != "COD" or sp not in self.excluded_from_lab_cod
+            }
+        return out
+
+
+def compile_declared_composition(
+    species, param_index: dict[str, int]
+) -> DeclaredComposition | None:
+    """Compile the species' declared ``composition:``, or ``None`` when none declares one.
+
+    Parameters
+    ----------
+    species : list of SpeciesSpec
+        The validated species (each with ``name``, ``composition`` and
+        ``excluded_from_lab_cod``).
+    param_index : dict[str, int]
+        The model's parameter index, which an expression's names resolve
+        against as model-level parameters.
+
+    Returns
+    -------
+    DeclaredComposition or None
+
+    Raises
+    ------
+    ValueError
+        If an expression cannot be parsed or reads anything but numbers and
+        parameters.
+    KeyError
+        If an expression names something that is not a model-level parameter.
+    """
+    declared = [s for s in species if s.composition is not None]
+    if not declared:
+        return None
+    table = {s.name: dict(s.composition) for s in declared}
+    keys = tuple((sp, q) for sp, c in table.items() for q, v in c.items() if isinstance(v, str))
+    fns = [
+        compile_param_expression(table[sp][q], f"composition of '{sp}' [{q!r}]", param_index)
+        for sp, q in keys
+    ]
+
+    def values(params):
+        p = jnp.asarray(params)
+        return jnp.stack([jnp.asarray(f(p), dtype=p.dtype) for f in fns])
+
+    return DeclaredComposition(
+        table=table,
+        excluded_from_lab_cod=frozenset(s.name for s in declared if s.excluded_from_lab_cod),
+        _keys=keys,
+        _values=values if fns else None,
+    )

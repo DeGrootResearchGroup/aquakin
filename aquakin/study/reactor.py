@@ -86,6 +86,7 @@ _PLANNED = ("fisher", "design")
 
 #: The settings of a flowsheet study that a reactor study has no use for.
 _FLOWSHEET_ONLY = (
+    "influents",
     "initial_state",
     "time",
     "streams",

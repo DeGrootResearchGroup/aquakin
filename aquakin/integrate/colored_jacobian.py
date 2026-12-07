@@ -614,6 +614,11 @@ def colored_jacobian_guard(
 # implicit step: below it the dense Jacobian and LU are as cheap.
 REACTOR_COLORED_MIN_STATES = 50
 
+# The same for a reactor's forward-sensitivity solve, whose steps spend more of
+# their time outside the corrector's linear algebra: below it the coloured
+# corrector is no faster than probing every state.
+REACTOR_COLORED_SENSITIVITY_MIN_STATES = 120
+
 
 def wants_colored_jacobian(setting, n_states: int, min_states: int) -> bool:
     """Whether ``IntegratorConfig.colored_jacobian`` colours a solve of ``n_states``.

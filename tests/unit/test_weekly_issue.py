@@ -1,4 +1,4 @@
-"""``scripts/weekly_issue.py`` and the weekly workflow whose checks it reports."""
+"""``scripts/weekly_issue.py`` and the scheduled workflows whose checks it reports."""
 
 from pathlib import Path
 
@@ -86,6 +86,19 @@ def test_a_passing_test_job_closes_the_issue():
     assert github.log[-1] == ("edit", 3, {"state": "closed"})
 
 
+def test_a_sharded_check_quotes_every_failed_shard(tmp_path):
+    """The nightly check reports one log per failed shard, so a failure in the
+    second shard is not hidden behind the first's."""
+    (tmp_path / "a.log").write_text(LOG)
+    (tmp_path / "b.log").write_text(LOG.replace("test_x", "test_z"))
+    github = FakeGitHub()
+    argv = ["--repo", "o/r", "--check", "oldest-python", "--outcome", "failure", "--log"]
+    weekly.main([*argv, str(tmp_path / "a.log"), str(tmp_path / "b.log")], github=github)
+    ((_, title, body, labels),) = github.log
+    assert (title, labels) == ("Nightly check failed: oldest-python", ["nightly-oldest-python"])
+    assert "test_a.py::test_x" in body and "test_a.py::test_z" in body
+
+
 @pytest.mark.parametrize("outcome", ["cancelled", "skipped"])
 def test_a_job_that_did_not_finish_leaves_the_issue_alone(outcome, capsys):
     github = FakeGitHub(n3="weekly-lowest-deps")
@@ -98,8 +111,8 @@ def test_a_job_that_did_not_finish_leaves_the_issue_alone(outcome, capsys):
 # ---- The workflow --------------------------------------------------------------
 
 
-def _workflow():
-    return yaml.safe_load((ROOT / ".github" / "workflows" / "weekly.yml").read_text())
+def _workflow(name="weekly.yml"):
+    return yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text())
 
 
 def _commands(job):
@@ -113,13 +126,15 @@ def test_the_workflow_runs_weekly_and_on_demand_only():
 
 def test_every_check_has_a_job_that_reports_to_its_issue():
     reported = {}
-    for name, job in _workflow()["jobs"].items():
-        assert job["permissions"]["issues"] == "write", name
-        for command in _commands(job):
-            if command.startswith("python scripts/run_scripts.py") and "--repo" in command:
-                reported[name] = "examples" if "--examples" in command else "scripts"
-            if command.startswith("python scripts/weekly_issue.py"):
-                reported[name] = command.split("--check ")[1].split()[0]
+    for workflow in ("weekly.yml", "nightly.yml", "ci.yml"):
+        for name, job in _workflow(workflow)["jobs"].items():
+            for command in _commands(job):
+                if command.startswith("python scripts/run_scripts.py") and "--repo" in command:
+                    reported[name] = "examples" if "--examples" in command else "scripts"
+                if command.startswith("python scripts/weekly_issue.py"):
+                    reported[name] = command.split("--check ")[1].split()[0]
+            if name in reported:
+                assert job["permissions"]["issues"] == "write", name
     assert sorted(reported.values()) == sorted(weekly.CHECKS)
 
 
