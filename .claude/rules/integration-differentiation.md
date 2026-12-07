@@ -90,12 +90,12 @@ whose controller bounds `S`, with the primal uncapped.
   linear-algebra cost (factor `D = I − γ·dt·J` once per step, forward-substitute
   across the `S` columns). `shared_factor=None` (default) selects it for more than
   one parameter and the dense solve for one, where it has no advantage.
-- **Known cost, not a bug:** as a custom *solver* it sees only the augmented
-  operator, so it materializes `D` and the coupling blocks by `n` probes of the
-  augmented `M.mv`, each a second-order JVP of `f`. The plant avoids it with the
-  staggered corrector; moving the reactors off it needs a lean Kvaerno5 loop, not a
-  change to the solver. Whether it beats a capped `jacfwd` depends on the span
-  (the differentiation note).
+- **Known cost, not a bug:** it sees only the augmented operator, so it forms `D`
+  and the `L_j` by `n` probes of `M.mv` (second-order JVPs of `f`), or one per
+  colour via `SimultaneousCorrector.colored` (`integration-transport.md`). The
+  plant avoids it with the staggered corrector; moving the reactors off it needs a
+  lean Kvaerno5 loop. Whether it beats a capped `jacfwd` depends on the span (the
+  differentiation note).
 
 ### Forward sensitivity of the plant (`Plant.solve_sensitivity`)
 
