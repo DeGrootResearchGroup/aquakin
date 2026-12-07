@@ -44,7 +44,7 @@ Claude-facing files** at the end.
 | `.claude/rules/integration-calibrate.md` | `calibrate.py`, the `integrate/calibration/` subpackage, `integrate/seam.py`, the Fisher / profile / experiment-design modules, `plant/calibrate.py`, `plant/identifiability.py` | `calibrate()`'s internal structure and the helpers `Plant.calibrate` shares |
 | `.claude/rules/integration-sampling.md` | `integrate/calibration/sampling.py`, `plant/posterior.py` | `sample_posterior` / `Plant.sample_posterior`: the sampled density is the fit's objective plus the transform Jacobian, the fit record it reads, the diagnostics |
 | `.claude/rules/integration-differentiation.md` | `integrate/_common.py` / `_config.py` / `_solver.py`, the adjoint / forward-sensitivity modules, `plant/sensitivity.py`, `plant/dynamic_solve.py`, `plant/colored.py` | differentiating stiff models (`dtmax`, adjoints, discrete adjoint, forward sensitivities) |
-| `.claude/rules/integration-transport.md` | `integrate/finite_volume.py`, `integrate/dispersed_flow.py` | the one 1-D finite-volume core, the axial-flow reactors' reaction term, the advection scheme and its limiter |
+| `.claude/rules/integration-transport.md` | `integrate/finite_volume.py`, `integrate/dispersed_flow.py`, `integrate/banded.py` | the one 1-D finite-volume core, the axial-flow reactors' reaction term, the advection scheme and its limiter, the coloured banded implicit step |
 | `.claude/rules/schema.md` | `aquakin/schema/**`, model `*.yaml` (shipped, fixtures, examples) | YAML model format + Pydantic schema rules (stoichiometry expressions, `extends:`, `auto`, `composition:`, `speciation:`, `precipitation:`) |
 | `.claude/rules/plant.md` | `aquakin/plant/**` | plant-wide simulation: the `Unit` contract, wiring, the plant clock, introspection, shipped units, shared helpers and constants |
 | `.claude/rules/plant-solve.md` | `plant/plant.py`, `dynamic_solve.py`, `steady_solve.py`, `recycle.py`, `colored.py`, `solve_cache.py`, `steady.py`, `integrate/steady.py` | coloured Jacobian, solve caches, recycle resolution and the cached recycle / flow maps |
@@ -84,6 +84,7 @@ task needs the detail):**
 | `.claude/notes/plant-log.md` | plant measurements moved out of `plant.md`: the vectorized stream reconstruction and the primary-clarifier inflow filter against the BSM2 benchmark |
 | `.claude/notes/differentiation-log.md` | the reverse-mode overflow investigation, per-model `dtmax` thresholds, the reactor forward-sensitivity and `shared_factor` measurements, the discrete-adjoint accuracy figures |
 | `.claude/notes/plant-sensitivity-log.md` | `Plant.solve_sensitivity` corrector measurements (#654), the lean loop's stage-Newton drift diagnostic and its Anderson acceleration |
+| `.claude/notes/axial-colored-jacobian-log.md` | the axial-flow reactors' coloured, banded implicit step: dense vs coloured timings at 10–400 cells, the per-operation costs behind the block-tridiagonal solve and the `"auto"` gate |
 
 **Published documentation site** (Sphinx/MyST → Read the Docs; built from
 `docs/conf.py`, gated `-W` in CI). These are **user-facing** — keep dev-internal

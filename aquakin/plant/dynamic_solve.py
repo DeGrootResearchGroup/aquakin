@@ -39,6 +39,7 @@ from aquakin.integrate._config import (
     STABLE_REVERSE_DIFF,
 )
 from aquakin.integrate._solver import check_solve_result, warn_if_dtmax_not_rescaled
+from aquakin.integrate.colored_jacobian import wants_colored_jacobian
 from aquakin.integrate.discrete_adjoint import esdirk_adjoint_solve
 from aquakin.integrate.events import (
     Event,
@@ -117,7 +118,7 @@ def _auto_colored_backward(n_states, min_states):
     str
         ``"colored"`` when ``n_states >= min_states``, else ``"dense"``.
     """
-    return "colored" if n_states >= min_states else "dense"
+    return "colored" if wants_colored_jacobian("auto", n_states, min_states) else "dense"
 
 
 def _solve_initial_state(self, y0):
@@ -666,12 +667,11 @@ def _solve_stable_adjoint(
     # concrete probe solve is needed: the builder is derived from the plant's
     # default operating point and so builds even here under the gradient's
     # own trace. ``True`` forces it on (any size), ``"auto"`` enables it past
-    # the size gate (_auto_colored_backward, the same gate
-    # colored_jacobian_decision reports), ``False`` never colors.
+    # the size gate (wants_colored_jacobian, the gate the axial reactors share;
+    # colored_jacobian_decision reports it through _auto_colored_backward), ``False`` never colors.
     n_states = int(y0.shape[0])
-    want_colored = colored_jacobian is True or (
-        colored_jacobian == "auto"
-        and _auto_colored_backward(n_states, self._COLORED_BACKWARD_MIN_STATES) == "colored"
+    want_colored = wants_colored_jacobian(
+        colored_jacobian, n_states, self._COLORED_BACKWARD_MIN_STATES
     )
     if want_colored and self._colored._adjoint_builder is None:
         self._colored.adjoint_jacobian_builder(t0, rtol, atol, y0=y0)
