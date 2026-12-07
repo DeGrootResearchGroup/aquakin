@@ -231,7 +231,7 @@ function onDrop(evt) {
       @nodes-change="onNodesChange"
       @edges-change="onEdgesChange"
     >
-      <Background :gap="20" pattern-color="var(--ak-grid)" />
+      <Background variant="lines" :gap="24" pattern-color="var(--ak-grid)" />
       <Controls position="bottom-left" :fit-view-params="FIT" @zoom-in="stopAutoFit" @zoom-out="stopAutoFit" @fit-view="startAutoFit" />
       <MiniMap position="bottom-right" :width="160" :height="100" mask-color="rgba(127, 127, 127, 0.18)" pannable zoomable :node-color="(n) => (n.data && n.data.colour) || '#888'" />
     </VueFlow>

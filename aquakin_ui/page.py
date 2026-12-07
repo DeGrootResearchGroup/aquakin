@@ -14,6 +14,7 @@ from trame.ui.vuetify3 import SinglePageWithDrawerLayout
 from trame.widgets import client, html
 from trame.widgets import vuetify3 as v3
 
+from aquakin_ui.icons import APP_ICONS
 from aquakin_ui.repeated import add_button, bound, move_button, remove_button
 from aquakin_ui.widget import Flowsheet as FlowsheetCanvas
 
@@ -23,8 +24,41 @@ if TYPE_CHECKING:
 
 DRAG_TYPE = "application/x-aquakin-unit"
 
+#: Where the page loads the application icon from (served from ``APP_ICONS``).
+APP_ICON_URL = "__aquakin_app/aquakin.png"
+
+#: The page's colours in each theme: deep water blue for the bar, teal for the
+#: actions (``primary``), on surfaces with a faint blue cast. Vuetify works out
+#: each ``on-`` colour (the text on it) for contrast.
+VUETIFY_CONFIG = {
+    "theme": {
+        "themes": {
+            "light": {
+                "dark": False,
+                "colors": {
+                    "primary": "#0b7f7c",
+                    "secondary": "#0e3b52",
+                    "appbar": "#0e3b52",
+                    "background": "#fbfdfe",
+                    "surface": "#ffffff",
+                },
+            },
+            "dark": {
+                "dark": True,
+                "colors": {
+                    "primary": "#2cc2be",
+                    "secondary": "#5fd3cf",
+                    "appbar": "#071f2c",
+                    "background": "#081620",
+                    "surface": "#0b1e29",
+                },
+            },
+        }
+    }
+}
+
 PAGE_CSS = """
-.ak-chart { display: block; font: 11px Roboto, sans-serif; }
+.ak-chart { display: block; font: 11px var(--ak-font); }
 .ak-chart-title { font-size: 13px; font-weight: 500; fill: rgba(var(--v-theme-on-surface), .87); }
 .ak-chart-axis { fill: rgba(var(--v-theme-on-surface), .62); }
 .ak-chart-grid { stroke: rgba(var(--v-theme-on-surface), .12); stroke-width: 1; }
@@ -48,7 +82,7 @@ PAGE_CSS = """
 .ak-pal-icon { width: 20px; height: 20px; flex: none; display: inline-flex; }
 .ak-pal-icon svg { width: 20px; height: 20px; }
 .ak-sel-icon svg { width: 28px; height: 28px; }
-.ak-pointer { font-family: monospace; white-space: pre; overflow-x: auto; margin: 0; }
+.ak-pointer { font-family: var(--ak-mono); white-space: pre; overflow-x: auto; margin: 0; }
 .ak-unit-status { height: 2.6em; line-height: 1.3em; overflow: hidden; display: -webkit-box;
   -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .ak-chart-span { fill: rgba(var(--v-theme-on-surface), .06); }
@@ -93,8 +127,18 @@ def _build(self: Editor) -> None:
     # unchanged background redraw still leaves the typing alone.
     self.state.client_only("sel_rows")
     self.state.client_only("model_draft")  # the same, for the model panel's draft
-    with SinglePageWithDrawerLayout(self.server, theme=("dark ? 'dark' : 'light'",)) as layout:
-        layout.title.set_text("aquakin · {{ plant_name }}")
+    self.state.client_only("pal_q")  # the palette's search filters in the page alone
+    self.server.enable_module({"serve": {"__aquakin_app": str(APP_ICONS)}})
+    with SinglePageWithDrawerLayout(
+        self.server, theme=("dark ? 'dark' : 'light'",), vuetify_config=VUETIFY_CONFIG
+    ) as layout:
+        layout.title.set_text("")
+        with layout.title:
+            with html.Div(classes="ak-brand"):
+                html.Img(src=APP_ICON_URL, alt="")
+                html.Span("aquakin")
+                html.Span("/", classes="ak-sep")
+                html.Span("{{ plant_name }}", classes="ak-plant")
         layout.footer.hide()
         self._toolbar(layout)
         self._palette(layout)
@@ -153,6 +197,9 @@ def _through_dialog(self: Editor, purpose: str, handler, when: str) -> str:
 
 
 def _toolbar(self: Editor, layout) -> None:
+    layout.toolbar.color = "appbar"
+    layout.toolbar.flat = True
+    layout.toolbar.classes = "ak-appbar"
     with layout.toolbar:
         v3.VSpacer()
         v3.VTextField(
@@ -230,6 +277,10 @@ def _toolbar(self: Editor, layout) -> None:
         v3.VBtn(icon="mdi-theme-light-dark", click="dark = !dark", variant="text")
 
 
+#: Whether palette entry ``k`` matches the search text (all of them when empty).
+_PAL_MATCH = "!pal_q || k.label.toLowerCase().includes(pal_q.toLowerCase())"
+
+
 def _palette(self: Editor, layout) -> None:
     with layout.drawer as drawer:
         drawer.width = 250
@@ -238,13 +289,27 @@ def _palette(self: Editor, layout) -> None:
             "Drag a unit onto the canvas",
             classes="text-caption text-medium-emphasis px-4 pt-3 pb-1",
         )
-        with html.Div(v_for="group in palette", key="group.category", classes="pb-1"):
-            html.Div(
-                "{{ group.category }}", classes="text-overline px-4", style="line-height: 2rem;"
-            )
+        v3.VTextField(
+            v_model=("pal_q",),
+            placeholder="Find a unit",
+            prepend_inner_icon="mdi-magnify",
+            density="compact",
+            variant="outlined",
+            hide_details=True,
+            clearable=True,
+            classes="mx-3 mt-1 mb-1",
+        )
+        with html.Div(
+            v_for="group in palette",
+            key="group.category",
+            v_show=f"group.kinds.some(k => {_PAL_MATCH})",
+            classes="pb-1",
+        ):
+            html.Div("{{ group.category }}", classes="ak-pal-head")
             with html.Div(
                 v_for="k in group.kinds",
                 key="k.kind",
+                v_show=_PAL_MATCH,
                 classes="ak-pal-item",
                 draggable="true",
                 title=("k.summary",),
@@ -264,7 +329,7 @@ def _palette(self: Editor, layout) -> None:
 
 def _side_panel(self: Editor) -> None:
     with v3.VSheet(width=340, border="s", style="overflow: auto; flex: none;"):
-        with v3.VTabs(v_model=("panel",), density="compact", grow=True):
+        with v3.VTabs(v_model=("panel",), density="compact", grow=True, color="primary"):
             # Vuetify's 16 px padding and letter spacing overflow the panel's
             # width with five tabs, hiding the last behind scroll arrows.
             tab = dict(classes="text-none px-2", min_width=0, style="letter-spacing: normal")
@@ -575,10 +640,11 @@ def _unit_form(self: Editor) -> None:
         classes="text-body-2 text-medium-emphasis",
     )
     with html.Div(v_else=True):
-        with html.Div(classes="d-flex align-center ga-2 mb-1"):
-            html.Span(v_html="sel_icon", classes="ak-sel-icon d-inline-flex")
-            html.Div("{{ sel_kind }}", classes="text-subtitle-1 font-weight-medium")
-        html.Div("{{ sel_summary }}", classes="text-caption text-medium-emphasis mb-3")
+        with html.Div(classes="ak-sel-head", style=("{ '--ak-accent': sel_colour }",)):
+            with html.Div(classes="d-flex align-center ga-2 mb-1"):
+                html.Span(v_html="sel_icon", classes="ak-sel-icon d-inline-flex")
+                html.Div("{{ sel_kind }}", classes="text-subtitle-1 font-weight-medium")
+            html.Div("{{ sel_summary }}", classes="text-caption text-medium-emphasis")
         # Apply, and a choice that redraws the form, mark a row "waiting" until
         # Python's rows replace them: anything entered meanwhile would be
         # overwritten, so the form takes no input until then.

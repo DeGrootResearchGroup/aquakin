@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from aquakin_ui import forms
-from aquakin_ui.icons import SVG, icon_name
+from aquakin_ui.icons import SVG, category_colour, icon_name
 
 if TYPE_CHECKING:
     from aquakin_ui.app import Editor
@@ -152,6 +152,7 @@ def refresh_selection(self: Editor) -> None:
     self.state.sel_kind = k["label"]
     self.state.sel_summary = k["summary"]
     self.state.sel_icon = SVG[icon_name(u.kind, u.settings)]
+    self.state.sel_colour = category_colour(k["category"])
     self.state.sel_check, self.state.sel_error = self.unit_status(uid)
     self.draw_form(forms.rows_for(self.doc, uid, self.model_info))
     self.state.focus_help = ""
