@@ -968,6 +968,8 @@ def plant_profile_likelihood(
     -------
     ProfileResult
         ``fits`` holds each grid point's :class:`~aquakin.CalibrationResult`.
+        A grid point whose inner fit failed to solve is a gap (``nan`` loss,
+        ``None`` fit) with a ``UserWarning``; any other error propagates.
 
     Raises
     ------

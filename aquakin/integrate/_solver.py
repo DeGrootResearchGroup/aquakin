@@ -130,6 +130,16 @@ def is_forward_mode_ad_error(exc: BaseException) -> bool:
     return "forward-mode autodiff" in msg and "custom_vjp" in msg
 
 
+class StepBudgetError(RuntimeError):
+    """A solve ran out of integrator steps (its ``max_steps``) before the end
+    of its span, found on the host by :func:`check_solve_result`.
+
+    A ``RuntimeError``, so a caller catching that is unaffected; its own type
+    lets a caller that skips failed solves (a posterior-predictive draw, a
+    multistart start) tell it from a programming error.
+    """
+
+
 def step_budget_message(max_steps, what: str) -> str:
     """The error raised when a solve runs out of integrator steps, naming the
     remedies (raised by :func:`check_solve_result`)."""
@@ -152,7 +162,7 @@ def check_solve_result(result, outputs: _T, *, max_steps, what: str) -> _T:
     callback's traceback, with Equinox's banner, before the error reaches
     Python. So a compiled solve runs with ``throw=False``, returns its
     ``result`` beside its outputs, and its caller checks it here, on the host.
-    A concrete result that is not okay raises: a ``RuntimeError`` with the
+    A concrete result that is not okay raises: a :class:`StepBudgetError` with the
     step-budget message (:func:`step_budget_message`) when the budget ran out,
     else an ``equinox.EquinoxRuntimeError`` (the type ``throw=True`` raised)
     with Diffrax's reason. A traced result (the solve under an outer ``jax.jit`` / ``jax.grad``
@@ -179,8 +189,9 @@ def check_solve_result(result, outputs: _T, *, max_steps, what: str) -> _T:
     Raises
     ------
     RuntimeError
-        If a concrete ``result`` reports a failed solve
-        (``equinox.EquinoxRuntimeError``, a subclass, unless the budget ran out).
+        If a concrete ``result`` reports a failed solve: a
+        :class:`StepBudgetError` when the budget ran out, else an
+        ``equinox.EquinoxRuntimeError`` (both subclasses).
     """
     failed = jnp.invert(diffrax.is_okay(result))
     if is_traced(failed):
@@ -193,7 +204,7 @@ def check_solve_result(result, outputs: _T, *, max_steps, what: str) -> _T:
     if not failed.any():
         return outputs
     if np.asarray(result == diffrax.RESULTS.max_steps_reached).any():
-        raise RuntimeError(step_budget_message(max_steps, what))
+        raise StepBudgetError(step_budget_message(max_steps, what))
     reason = diffrax.RESULTS[result] if failed.ndim == 0 else "an element of the batch failed"
     # Equinox's error type, as ``throw=True`` raised: callers that recognize a
     # failed solve by it (the calibration multistart) keep doing so.

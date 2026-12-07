@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import warnings
 from dataclasses import dataclass
 
 _VALID_LOSSES = ("mse", "wmse", "nll")
@@ -118,14 +117,6 @@ class LaplaceConfig:
         the residual Jacobian by AD (PSD by construction, Fisher for ``nll``).
     ridge : float
         Ridge added to the Hessian before inversion.
-    eig_keep : float, optional
-        Deprecated and ignored. The covariance is now the full inverse of the
-        Hessian, so a weakly identified direction keeps its (large) variance
-        instead of being dropped with zero variance, which understated
-        ``params_named_std``. A parameter that the data do not identify at all
-        (an exactly null Hessian direction) gets an infinite std and a
-        ``RuntimeWarning``. Use :func:`aquakin.identifiability` to flag weakly
-        identified directions. Passing a value emits a ``DeprecationWarning``.
     fd_step : float
         Relative step for the finite-difference Hessian (``method="fd"``).
     dtmax : float, optional
@@ -144,21 +135,9 @@ class LaplaceConfig:
 
     method: str = "fd"
     ridge: float = 1e-6
-    eig_keep: float | None = None
     fd_step: float = 1e-3
     dtmax: float | None = None
     include_ic: bool = False
-
-    def __post_init__(self):
-        if self.eig_keep is not None:
-            warnings.warn(
-                "LaplaceConfig(eig_keep=...) is deprecated and ignored; the Laplace "
-                "covariance is the full inverse of the Hessian, with an infinite "
-                "std for a parameter on an exactly null direction. Use "
-                "aquakin.identifiability(..., eig_keep=...) to flag weak directions.",
-                DeprecationWarning,
-                stacklevel=3,
-            )
 
 
 @dataclass(frozen=True)

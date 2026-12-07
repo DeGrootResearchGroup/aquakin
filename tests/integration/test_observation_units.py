@@ -149,9 +149,9 @@ def test_profile_likelihood_forwards_the_units(decay, monkeypatch):
 
     reactor, C0, t_obs, obs = decay
     monkeypatch.setattr(profile_mod, "calibrate", _stub)
-    # Each inner fit fails at the stub and is recorded as a gap; only the
-    # arguments it received matter here.
-    with pytest.warns(UserWarning, match="inner fit failed"):
+    # The first inner fit stops at the stub (not a solve failure, so it
+    # propagates); only the arguments it received matter here.
+    with pytest.raises(_Stop):
         aquakin.profile_likelihood(
             reactor,
             C0,

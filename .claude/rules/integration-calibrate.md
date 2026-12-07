@@ -170,7 +170,7 @@ import from `integrate/_linalg.py`): an exactly null direction is left out of
 `RuntimeWarning`. `FisherInformation.covariance` (behind `std()`) uses the
 same `_NULL_RTOL` to raise `LinAlgError` on a singular matrix; do not rely on
 `np.linalg.inv` raising, which it does only on an exactly zero LU pivot and not
-on every LAPACK build. `LaplaceConfig.eig_keep` is deprecated and ignored. A quantity counts as
+on every LAPACK build. A quantity counts as
 "involved" in an exactly-null direction (rel. eigenvalue ≤ 1e-10) only if its
 loading there exceeds `null_loading_tol` (default 1e-2): a null eigenvector is
 only accurate to the sensitivities' round-off, and a 1e-6 cut marked
