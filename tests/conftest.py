@@ -10,6 +10,8 @@ from hypothesis import settings
 import aquakin
 
 from . import jit_maps, mem_watchdog
+from .decay_fits import A0 as DECAY_A0
+from .decay_fits import SIGMA as DECAY_SIGMA
 from .decay_fits import K as DECAY_K
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -236,6 +238,68 @@ def decay_reactor(simple_model):
 def decay_params(simple_model):
     """The A -> B model's parameters at the decay fits' true rate constant."""
     return simple_model.default_parameters().at[0].set(DECAY_K)
+
+
+@pytest.fixture(scope="session")
+def decay_fit(simple_model):
+    """Fit k and A0 of A -> B to noise-free observations of A alone.
+
+    Returns ``fit(laplace, *, free_ic=True, n_datasets=1, ic_prior_log_std=None,
+    priors=None, a0_start=1.0) -> (result, t_obs)``, memoized on its arguments
+    so tests asking for the same fit share one ``calibrate`` call, in any test
+    file (the session scope). The tests only read the result
+    (``dataclasses.replace`` makes a copy), so sharing it cannot leak a change
+    from one test into another. The fits also share one ``_compiled_cache``,
+    so fits that differ only in their Laplace settings, which are not part of
+    the compiled objective's key, compile the objective once."""
+    import jax.numpy as jnp
+
+    reactor = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(1, T=293.15))
+    true_params = simple_model.default_parameters().at[0].set(DECAY_K)
+    t_obs = jnp.linspace(0.5, 12.0, 25)
+    sol = reactor.solve(
+        jnp.asarray([DECAY_A0, 0.0]), params=true_params, t_span=(0.0, 12.0), t_eval=t_obs
+    )
+    obs = sol.C_named("A")
+    fits = {}
+    compiled = {}
+
+    def fit(
+        laplace, *, free_ic=True, n_datasets=1, ic_prior_log_std=None, priors=None, a0_start=1.0
+    ):
+        key = (
+            laplace,
+            free_ic,
+            n_datasets,
+            ic_prior_log_std,
+            None if priors is None else tuple(sorted(priors.items())),
+            a0_start,
+        )
+        if key not in fits:
+            C0 = jnp.asarray([a0_start, 0.0])
+            fits[key] = aquakin.calibrate(
+                reactor,
+                [C0] * n_datasets if n_datasets > 1 else C0,
+                observations=[obs] * n_datasets if n_datasets > 1 else obs,
+                t_obs=[t_obs] * n_datasets if n_datasets > 1 else t_obs,
+                free_params=["A_to_B.k"],
+                transforms={"A_to_B.k": "positive_log"},
+                observed_species=["A"],
+                loss="nll",
+                sigma=jnp.asarray(DECAY_SIGMA),
+                priors=priors,
+                laplace=laplace,
+                free_ic=(
+                    aquakin.FreeICConfig(["A"], bounds=(0.1, 10.0), prior_log_std=ic_prior_log_std)
+                    if free_ic
+                    else None
+                ),
+                optimizer=aquakin.OptimizerConfig(method="gauss_newton"),
+                _compiled_cache=compiled,
+            )
+        return fits[key], t_obs
+
+    return fit
 
 
 @pytest.fixture

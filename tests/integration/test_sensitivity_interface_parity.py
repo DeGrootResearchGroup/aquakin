@@ -24,7 +24,6 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import aquakin
 from aquakin.plant.plant import Plant
 
 # Steady <-> dynamic twin method pairs (output sensitivity, and global screen).
@@ -67,15 +66,12 @@ def test_operating_is_a_unified_capability():
     assert "operating" in _params("solve_sensitivity")
 
 
-def test_operating_specs_parse_identically():
+def test_operating_specs_parse_identically(cstr_plant):
     """The same operating spec is accepted (and rejected) identically by the shared
     parser every entry point uses, so the stacks cannot drift in what they take."""
-    from aquakin.plant.bsm import build_bsm1
-    asm1 = aquakin.load_model("asm1")
-    p = build_bsm1()
-    p.add_influent("feed", asm1.influent({"SNH": 25.0}, Q=18446.0))
+    p = cstr_plant
     ok = [{"kind": "influent_flow", "port": "feed"},
-          {"kind": "influent_concentration", "port": "feed", "species": "SNH"}]
+          {"kind": "influent_concentration", "port": "feed", "species": "A"}]
     assert len(p._parse_operating(ok)) == 2
     with pytest.raises(KeyError, match="influent port 'nope' is not an influent"):
         p._parse_operating([{"kind": "influent_flow", "port": "nope"}])
@@ -83,21 +79,17 @@ def test_operating_specs_parse_identically():
         p._parse_operating([{"kind": "bogus", "port": "feed"}])
 
 
-def test_dynamic_operating_is_forward_only():
+def test_dynamic_operating_is_forward_only(cstr_plant):
     """Operating sensitivity rides the augmented variational solve, so reverse mode
     rejects it with a clear message (cheap -- raises before any solve)."""
-    from aquakin.plant.bsm import bsm1_warm_start, build_bsm1
-    asm1 = aquakin.load_model("asm1")
-    p = build_bsm1()
-    p.add_influent("feed", asm1.influent({"SNH": 25.0, "SS": 60.0}, Q=18446.0))
-    y0 = bsm1_warm_start(p)
-    op = [{"kind": "influent_concentration", "port": "feed", "species": "SNH"}]
-    with pytest.raises(ValueError, match="forward"):
+    p = cstr_plant
+    op = [{"kind": "influent_concentration", "port": "feed", "species": "A"}]
+    with pytest.raises(ValueError, match="available only in forward mode"):
         p.dynamic_sensitivity(
             p.default_parameters(),
-            output_fn=lambda sol: sol.C_named("tank5", "SNH")[-1:],
-            t_span=(0.0, 1.0), t_eval=jnp.array([1.0]), wrt=["asm1.muA"],
-            operating=op, mode="reverse", y0=y0)
+            output_fn=lambda sol: sol.C_named("tank", "A")[-1:],
+            t_span=(0.0, 1.0), t_eval=jnp.array([1.0]),
+            wrt=["simple_decay.A_to_B.k"], operating=op, mode="reverse")
 
 
 def test_steady_and_dynamic_operating_sensitivity_agree(cstr_plant):
