@@ -78,7 +78,7 @@ def check_memory(item):
 
 
 @pytest.fixture(scope="module", autouse=True)
-def _release_compiled_programs():
+def _release_compiled_programs_after_each_module():
     """After each test module, drop JAX's compiled programs (see
     ``tests/jit_maps.py``).
 
