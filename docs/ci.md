@@ -131,9 +131,9 @@ nor concentrating it in a few files makes the whole suite fast.
   it runs on one interpreter; the ends of the supported range (3.11 to 3.13)
   are guarded by the 3.11 and 3.13 `unit` and `ui` jobs, so every supported
   version runs on every PR. It is
-  two `pytest-split`-sharded jobs, each shard a fresh process pool of **two**
-  xdist workers (`-n 2`), **sharded for memory, not speed**, plus the unsharded
-  `ui` job:
+  two `pytest-split`-sharded jobs, each shard a fresh process pool of xdist
+  workers (two for `unit`, four for `integration`), **sharded for memory, not
+  speed**, plus the unsharded `ui` job:
   - **`unit`**: `tests/unit`, `--splits 2`, balanced by the unit durations
     recorded in `.test_durations` (a test added since the last refresh gets
     their average). Unit tests compile little, so wall time is what to balance.
@@ -180,10 +180,18 @@ nor concentrating it in a few files makes the whole suite fast.
     full shard and trip the memory watchdog (below) with no assertion failing.
     This happened on several PRs in a row.
 
-  With two workers each integration worker runs ~1/12 of the set (was ~1/8),
-  and a shard holds two workers (was four), so a shard peaks near half its old
-  footprint. The same layout and its measurements come from the group's
-  aquaflux repository, which hit the same failure first. Each shard also logs
+  The integration set is now its own 6 shards, and **every worker drops its
+  compiled programs after each test module** (`tests/jit_maps.py`, the
+  module-scoped autouse fixture in `tests/conftest.py`), so a worker peaks at
+  its largest module, not at everything it has run. That holds four workers
+  per shard (one per core): measured on all six shards (December 2026, 4-core /
+  16 GB, one run each), the worst shard peaks at 6.0 GB with the release and
+  8.7 GB without it, and a shard takes about 4.5 min against 6.5 min at two
+  workers; the release costs about 45 % more compiles and no measurable wall
+  time (`.claude/notes/test-memory-log.md`). Clearing after every *test* is a
+  different thing and was rejected (below). The same layout and the per-module
+  release come from the group's aquaflux repository, which hit the same
+  failure first. Each shard also logs
   the runner's free memory and swap every 30 s (`vmstat`) and prints it at the
   end, so a slow, swapping or killed shard can be told apart.
 
@@ -206,16 +214,12 @@ nor concentrating it in a few files makes the whole suite fast.
   `vm.max_map_count` (65530 by default), so a long enough process fails every
   later compile with `JaxRuntimeError: INTERNAL: Failed to materialize symbols:
   { (<xla_jit_dylib_N>, ...) }`, or aborts with `LLVM ERROR: Unable to allocate
-  section memory!`. A serial run of `tests/integration` holds about 50000 a
+  section memory!`. A serial run of `tests/integration` held about 50000 a
   sixth of the way in; jax 0.10.2 and 0.12.1 behave the same, and neither a
   persistent compilation cache nor the CPU `XLA_FLAGS` changes the count per
-  solve. A CI worker runs about 1/12 of the integration set and stays
-  below it. To keep a serial run, `--dist loadfile` or a fewer-shard layout
-  from reaching it, a module-scoped autouse fixture in `tests/conftest.py`
-  calls `jax.clear_caches()` after a module once the process holds more than
-  half of `vm.max_map_count` (`tests/jit_maps.py`); clearing unmaps the pages.
-  Below that it only reads `/proc/self/maps` (a few milliseconds), so the
-  compiled solves stay shared.
+  solve. The per-module release (above) unmaps the pages too, so a process
+  holds at most its largest module's mappings (about 6000 for the largest
+  measured), however long it runs.
 
   Coverage goes to Codecov **once per run**: each fast shard keeps its
   `coverage.xml` as an artifact, and the **`fast-coverage`** job (after the
@@ -279,7 +283,8 @@ nor concentrating it in a few files makes the whole suite fast.
   The fast-tier durations are recorded by **`refresh-fast-durations`**, which
   runs with the weekly slow/validation refresh (`refresh-durations`, Mondays,
   or a manual `workflow_dispatch`). It uses the same
-  selection and `-n 2` as the fast jobs, and its results are merged into the
+  selection as the fast jobs (at `-n 2`: the integration shards split by count,
+  so their recorded times do not set the split), and its results are merged into the
   same `.test_durations` by `commit-durations`. That job then runs
   `scripts/check_fast_tier_budget.py` on the fresh times: it fails (after the
   refresh PR is opened, so the refresh is never held up) on a fast-tier test
