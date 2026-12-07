@@ -382,12 +382,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The supported range is 3.12 to 3.14 (requires-python >= 3.12: the
+        # The supported range is 3.12 to 3.15 (requires-python >= 3.12: the
         # jax/jaxlib 0.12.1 floor requires it). `unit` and `ui` run on the oldest
-        # and the newest supported version, 3.12 and 3.14, and are what guards
+        # and the newest supported version, 3.12 and 3.15, and are what guards
         # both ends of the range; the expensive `integration` and `slow` jobs run
         # on 3.12.
-        python-version: ["3.12", "3.14"]
+        python-version: ["3.12", "3.15"]
         group: [1, 2]
     steps:
       - uses: actions/checkout@v7
@@ -458,7 +458,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 3.12 only: integration is the expensive fast job; 3.14 is guarded by
+        # 3.12 only: integration is the expensive fast job; 3.15 is guarded by
         # the `unit` and `ui` jobs (see `unit`).
         python-version: ["3.12"]
         group: [1, 2, 3, 4, 5, 6]
@@ -538,7 +538,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.12", "3.14"]
+        python-version: ["3.12", "3.15"]
     steps:
       - uses: actions/checkout@v7
 
@@ -892,7 +892,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 3.12 only, like `integration`: the slow suite is expensive, and 3.14
+        # 3.12 only, like `integration`: the slow suite is expensive, and 3.15
         # is guarded by the `unit` and `ui` jobs.
         python-version: ["3.12"]
         group: [1, 2, 3, 4, 5, 6, 7, 8]
@@ -1181,8 +1181,8 @@ jobs:
         with:
           # 3.12 only: the validation suite is the heaviest in the repo, so it is
           # run on a single interpreter as a deliberate cost-saving, like
-          # `integration` and `slow`. The `unit` and `ui` jobs exercise 3.14,
-          # so a 3.14-specific *validation* (not unit-path) regression is the
+          # `integration` and `slow`. The `unit` and `ui` jobs exercise 3.15,
+          # so a 3.15-specific *validation* (not unit-path) regression is the
           # accepted, narrow blind spot; widen the matrix here if that ever
           # proves to bite.
           python-version: "3.12"
