@@ -416,12 +416,9 @@ def _while(walk: _Walk, eqn, ins: list[_Value]) -> list[_Value]:
 
 
 def _scan_counts(params) -> tuple[int, int]:
-    """The number of constant and carry operands of a ``scan``. JAX before
-    0.12 records them as ``num_consts`` / ``num_carry``; from 0.12 they are the
-    leaf counts of the first two parts of the ``ft_in`` tree (constants,
-    carry, scanned inputs)."""
-    if "num_consts" in params:
-        return params["num_consts"], params["num_carry"]
+    """The number of constant and carry operands of a ``scan``: the leaf counts
+    of the first two parts of its ``ft_in`` tree (constants, carry, scanned
+    inputs)."""
     consts, carry, _ = params["ft_in"].unpack()
     return len(list(consts.vals)), len(list(carry.vals))
 

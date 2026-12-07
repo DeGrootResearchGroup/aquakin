@@ -12,8 +12,8 @@ name = "aquakin"
 dynamic = ["version"]
 description = "Reactive scalar transport kinetics for aqueous environmental systems"
 readme = "README.md"
-# jax/jaxlib 0.10.2 and diffrax 0.7.2 (the dependency floors below) require 3.11.
-requires-python = ">=3.11"
+# 3.12 is the oldest Python the jax/jaxlib floor below (0.12.1) supports.
+requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE", "LICENSES/*"]
 authors = [{ name = "Christopher DeGroot", email = "christopher.degroot@uwo.ca" }]
@@ -26,9 +26,10 @@ classifiers = [
     "Intended Audience :: Science/Research",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Scientific/Engineering :: Chemistry",
 ]
 dependencies = [
@@ -39,10 +40,11 @@ dependencies = [
     # caps: upper-bounding a library's deps propagates to consumers and causes
     # resolver conflicts. Exact, reproducible versions for CI live in the
     # committed `constraints.txt` lock instead (see the CI install step).
-    # Second derivatives through a steady-state solve (its implicit-function
-    # rule) raise a TypeError inside a JAX transform under 0.10.0 and 0.10.1.
-    "jax>=0.10.2",
-    "jaxlib>=0.10.2",
+    # 0.12.1 is the one JAX the suite runs on; an older JAX is untested
+    # (second derivatives through a steady-state solve, for one, raise a
+    # TypeError inside a JAX transform under 0.10.0 and 0.10.1).
+    "jax>=0.12.1",
+    "jaxlib>=0.12.1",
     # 0.7.2 fixed VeryChord, the Newton iteration of the implicit solvers: 0.7.0 and
     # 0.7.1 can call an iteration diverged after its first step, so stiff steps
     # are rejected until a solve runs out of steps.
@@ -239,7 +241,7 @@ showcontent = true
 [tool.pyright]
 include = ["aquakin", "aquakin_ui"]
 typeCheckingMode = "basic"
-pythonVersion = "3.11"
+pythonVersion = "3.12"
 
 # ---------------------------------------------------------------------------
 # mutmut -- mutation testing (the `mutation` extra and CI job). It mutates the

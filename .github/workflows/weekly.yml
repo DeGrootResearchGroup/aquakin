@@ -93,7 +93,7 @@ jobs:
 
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.14"
+          python-version: "3.15"
 
       # No constraints.txt: what a fresh install resolves to today.
       - name: Install aquakin and the test extra at their newest releases
@@ -131,7 +131,7 @@ jobs:
 
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
       # `--resolution lowest-direct` takes each requirement of pyproject.toml at
       # its floor. The test tools come after, at their newest releases but held

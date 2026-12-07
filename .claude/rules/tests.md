@@ -110,10 +110,11 @@ Compiling a solve costs far more than running it, so tests share compiled progra
   `simple_model` or `load_model(...)` (cached), and put reactors, plants and
   solves several tests read in module or session fixtures. A test that mutates
   a shared object (sets an attribute, counts or clears a cache) builds its own.
-- **A compiled program is not guaranteed to outlive its module.** A process
-  past half its memory-map budget drops every compiled program between modules
-  (`tests/jit_maps.py`, so XLA's JIT never hits `vm.max_map_count`). A test
-  that asserts nothing recompiles (`xla_compiles`) warms the solve up itself.
+- **A compiled program does not outlive its module.** Every worker drops its
+  compiled programs after each test module (`tests/jit_maps.py`), so a worker's
+  memory is bounded by its largest module; share a compiled solve through a
+  module fixture, not a session one. A test that asserts nothing recompiles
+  (`xla_compiles`) warms the solve up itself.
 - **Use the single-CSTR plant** (`make_cstr_plant`) for any property that does
   not depend on plant size; build BSM1 / BSM2 only to test what needs them.
 - **A test reactor differentiated in forward mode through its solve caps

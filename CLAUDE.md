@@ -84,6 +84,7 @@ task needs the detail):**
 | `.claude/notes/plant-log.md` | plant measurements moved out of `plant.md`: the vectorized stream reconstruction and the primary-clarifier inflow filter against the BSM2 benchmark |
 | `.claude/notes/differentiation-log.md` | the reverse-mode overflow investigation, per-model `dtmax` thresholds, the reactor forward-sensitivity and `shared_factor` measurements, the discrete-adjoint accuracy figures |
 | `.claude/notes/plant-sensitivity-log.md` | `Plant.solve_sensitivity` corrector measurements (#654), the lean loop's stage-Newton drift diagnostic and its Anderson acceleration |
+| `.claude/notes/test-memory-log.md` | the per-module release of compiled programs in the tests and the integration job's `-n 4`: memory and wall time per shard, with and without it |
 | `.claude/notes/axial-colored-jacobian-log.md` | the axial-flow reactors' coloured, banded implicit step: dense vs coloured timings at 10–400 cells, the per-operation costs behind the block-tridiagonal solve and the `"auto"` gate |
 
 **Published documentation site** (Sphinx/MyST → Read the Docs; built from
@@ -170,10 +171,15 @@ pytest README.md docs -m "not slow" -n 2 --dist loadfile   # the README / user-g
 pytest docs -m slow -n 2 --dist loadfile  # the user-guide pages of whole-plant solves
 ```
 
-In a Claude Code cloud session run the full fast tier with `-n 2`, not more:
-under `-n 4` the session's memory limit kills an xdist worker, and its test is
-reported as a failure with no traceback (the memory watchdog, on in a cloud
-session, names the cause).
+The full fast tier runs at `-n 4` on a 4-core, 16 GB machine (a Claude Code
+cloud session included; about 29 min, peaking near 9 GB), because each worker
+drops its compiled programs after every test module (`tests/jit_maps.py`). If a
+worker is killed with no traceback, the machine ran out of memory: the memory
+watchdog, on in a cloud session, names the cause; use fewer workers.
+To reuse compiled programs between local runs, as CI does, point
+`JAX_COMPILATION_CACHE_DIR` at a directory of your own and set
+`JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS=0`; it grows without bound, so delete
+it now and then.
 
 **Mutation testing** checks that the tests of the expression languages can fail:
 `pip install -e ".[test,mutation]"`, then `mutmut run` and

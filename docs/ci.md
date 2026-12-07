@@ -126,14 +126,14 @@ nor concentrating it in a few files makes the whole suite fast.
   `aquakin.__all__` at build time. It skips the bare `labeled` event and the
   schedule / dispatch refresh, like the lint gate.
 - The fast tier (`$FAST_MARKERS` = `not validation and not slow`; `unit` and
-  `ui` on Python 3.11/3.13, `integration` on 3.12 only) runs on **every PR and
+  `ui` on Python 3.12/3.15, `integration` on 3.12 only) runs on **every PR and
   every push** and is the merge gate. Integration is the expensive fast job, so
-  it runs on one interpreter; the ends of the supported range (3.11 to 3.13)
-  are guarded by the 3.11 and 3.13 `unit` and `ui` jobs, so every supported
+  it runs on one interpreter; the ends of the supported range (3.12 to 3.15)
+  are guarded by the 3.12 and 3.15 `unit` and `ui` jobs, so every supported
   version runs on every PR. It is
-  two `pytest-split`-sharded jobs, each shard a fresh process pool of **two**
-  xdist workers (`-n 2`), **sharded for memory, not speed**, plus the unsharded
-  `ui` job:
+  two `pytest-split`-sharded jobs, each shard a fresh process pool of xdist
+  workers (`-n 2`), **sharded for memory, not speed**, plus the unsharded `ui`
+  job:
   - **`unit`**: `tests/unit`, `--splits 2`, balanced by the unit durations
     recorded in `.test_durations` (a test added since the last refresh gets
     their average). Unit tests compile little, so wall time is what to balance.
@@ -180,10 +180,34 @@ nor concentrating it in a few files makes the whole suite fast.
     full shard and trip the memory watchdog (below) with no assertion failing.
     This happened on several PRs in a row.
 
-  With two workers each integration worker runs ~1/12 of the set (was ~1/8),
-  and a shard holds two workers (was four), so a shard peaks near half its old
-  footprint. The same layout and its measurements come from the group's
-  aquaflux repository, which hit the same failure first. Each shard also logs
+  The integration set is now its own 6 shards, and **every worker drops its
+  compiled programs after each test module** (`tests/jit_maps.py`, the
+  module-scoped autouse fixture in `tests/conftest.py`), so a worker peaks at
+  its largest module, not at everything it has run: in a 4-core / 16 GB
+  container the worst shard peaks at 6.0 GB with four workers and the release,
+  8.7 GB without it (`.claude/notes/test-memory-log.md`). Clearing after every
+  *test* is a different thing and was rejected (below). **The shards still run
+  two workers, because the hosted runner is CPU-bound, not memory-bound**:
+  under `--cov` four workers kept it 93–95 % busy and made the slowest shard
+  40 % slower (550 → 772 s), the release's extra compiles paid in full. More
+  workers pay only once compiling is cheap.
+
+  **The fast jobs keep JAX's persistent compilation cache between runs**
+  (`unit`, `integration`, `ui`, `docs-examples`): the test step sets
+  `JAX_COMPILATION_CACHE_DIR` under `$RUNNER_TEMP` with no minimum compile
+  time, so every program is admitted, the ~1000 small eager ones a plant's
+  set-up compiles included. `actions/cache` restores the newest entry `main`
+  saved for the job, shard and `constraints.txt` (which pins jax) and saves a
+  new one only on a push to `main`, so a PR run reads but never writes it. A
+  hit loads the same compiled program, so no result can change. Measured on
+  the slowest integration shard under `--cov` at two workers: 521 s without
+  the cache, 483 s cold (the workers share it, and it absorbs the recompiles
+  after each release) and 310 s warm, every compile a hit; the shard's cache
+  is 47 MB. The cache is unbounded within a run: JAX rescans a size-bounded
+  directory on every write, and the runner's copy is discarded. A cache is
+  stale only for programs the change compiles anew, which simply miss. The
+  per-module release and the layout come from the group's aquaflux
+  repository, which hit the same failure first. Each shard also logs
   the runner's free memory and swap every 30 s (`vmstat`) and prints it at the
   end, so a slow, swapping or killed shard can be told apart.
 
@@ -206,16 +230,12 @@ nor concentrating it in a few files makes the whole suite fast.
   `vm.max_map_count` (65530 by default), so a long enough process fails every
   later compile with `JaxRuntimeError: INTERNAL: Failed to materialize symbols:
   { (<xla_jit_dylib_N>, ...) }`, or aborts with `LLVM ERROR: Unable to allocate
-  section memory!`. A serial run of `tests/integration` holds about 50000 a
+  section memory!`. A serial run of `tests/integration` held about 50000 a
   sixth of the way in; jax 0.10.2 and 0.12.1 behave the same, and neither a
   persistent compilation cache nor the CPU `XLA_FLAGS` changes the count per
-  solve. A CI worker runs about 1/12 of the integration set and stays
-  below it. To keep a serial run, `--dist loadfile` or a fewer-shard layout
-  from reaching it, a module-scoped autouse fixture in `tests/conftest.py`
-  calls `jax.clear_caches()` after a module once the process holds more than
-  half of `vm.max_map_count` (`tests/jit_maps.py`); clearing unmaps the pages.
-  Below that it only reads `/proc/self/maps` (a few milliseconds), so the
-  compiled solves stay shared.
+  solve. The per-module release (above) unmaps the pages too, so a process
+  holds at most its largest module's mappings (about 6000 for the largest
+  measured), however long it runs.
 
   Coverage goes to Codecov **once per run**: each fast shard keeps its
   `coverage.xml` as an artifact, and the **`fast-coverage`** job (after the
@@ -279,7 +299,8 @@ nor concentrating it in a few files makes the whole suite fast.
   The fast-tier durations are recorded by **`refresh-fast-durations`**, which
   runs with the weekly slow/validation refresh (`refresh-durations`, Mondays,
   or a manual `workflow_dispatch`). It uses the same
-  selection and `-n 2` as the fast jobs, and its results are merged into the
+  selection as the fast jobs (at `-n 2`: the integration shards split by count,
+  so their recorded times do not set the split), and its results are merged into the
   same `.test_durations` by `commit-durations`. That job then runs
   `scripts/check_fast_tier_budget.py` on the fresh times: it fails (after the
   refresh PR is opened, so the refresh is never held up) on a fast-tier test
@@ -572,12 +593,12 @@ demand. None of the four jobs is a required check:
   each in a scratch folder with the checkout first on `PYTHONPATH`. About an
   hour of solves, four at a time. One that writes into the repository fails.
 - **`fast tiers at the newest dependency releases`** installs `.[test]` with no
-  `constraints.txt`, on the newest Python (3.14, which the classifiers do not
-  list yet), and runs the unit, integration and ui fast tiers. The requirements
+  `constraints.txt`, on the newest Python release (3.15; move it to the next one once
+  that is out, before the classifiers list it), and runs the unit, integration and ui fast tiers. The requirements
   have no upper bounds, so this is what a fresh install gets; the per-PR jobs
   test only the pinned versions.
 - **`fast tiers at the oldest dependency releases allowed`** installs aquakin
-  with `uv pip install --resolution lowest-direct` on Python 3.11, then the test
+  with `uv pip install --resolution lowest-direct` on Python 3.12, then the test
   tools held to those versions, and runs the unit and integration fast tiers. It
   checks the floors in `pyproject.toml`. The `mcp` extra needs a newer pydantic
   than aquakin's floor, so it is not installed and the `test_mcp_*` files are
@@ -615,14 +636,15 @@ for `main` (or a ruleset), enable **Require merge queue** with merge method
 group size 1. Each queued PR then reruns the fast gate on the combination, about
 30 minutes and the cost of one more fast-gate run per merge.
 
-A green fast gate is the merge gate. The package requires Python 3.11 or later
-(`requires-python >= 3.11`), because the dependency floors (jax/jaxlib 0.10.2,
-diffrax 0.7.2, optimistix 0.1) require it; CI tests 3.11, 3.12 and 3.13. The
-`unit` and `ui` jobs run on 3.11 and 3.13 and guard both ends of the range;
-`integration`, `slow`, `validation` and the heavy tier run on 3.12 only, since
-they are the expensive jobs. (Python 3.10
-was dropped: it had been install-only and untested, and the current JAX stack
-no longer installs on it.) When adding a runtime
+A green fast gate is the merge gate. The package requires Python 3.12 or later
+(`requires-python >= 3.12`), because the jax/jaxlib floor (0.12.1, the one JAX
+the suite runs on) requires it; CI tests 3.12 and 3.15, the ends of the
+supported range (3.13 and 3.14, between them, are not run). The `unit` and `ui` jobs run
+on both; `integration`, `slow`, `validation` and the heavy tier run on 3.12 only, since they are the expensive
+jobs. (Python 3.10 was dropped when the JAX stack stopped installing on it,
+and 3.11 when the JAX floor was raised to 0.12.1: until then 3.11 ran a
+different, older JAX than the other versions, which only the weekly
+oldest-releases job tested.) When adding a runtime
 dependency, add it to `pyproject.toml` `dependencies` so the CI install
 (`pip install -e ".[test]" -c constraints.txt`) picks it up — the `_make_*`
 model generators' `ruamel` need is intentionally *not* a runtime dep (they are
