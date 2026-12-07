@@ -11,6 +11,7 @@ paths:
   - "docs/reactors.md"
   - "docs/plants.md"
   - "docs/plant_evaluation.md"
+  - "docs/scenario_studies.md"
   - "docs/custom_flowsheets.md"
   - "docs/influents.md"
   - "docs/plant_files.md"
