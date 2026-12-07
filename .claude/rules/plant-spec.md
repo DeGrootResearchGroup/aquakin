@@ -180,5 +180,5 @@ a flow setpoint), and `_plant_param_index` raises on any duplicate key. Pinned b
 `tests/integration/test_plant_spec.py`: BSM1 (ideal and Takács) and a two-model
 plant (translators, temperature seed, reagent, influent T) rebuild with an
 identical spec, initial state and bit-identical RHS, and the
-`examples/projects/bsm2` project (its 15 °C ASM1 a model file extending `asm1`)
+`aquakin/projects/bsm2` project (its 15 °C ASM1 a model file extending `asm1`)
 rebuilds `build_bsm2`'s plant run with the BSM2 parameters bit-identically.

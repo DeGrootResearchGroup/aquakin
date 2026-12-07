@@ -96,6 +96,20 @@ def test_a_known_zero_factor_drops_the_other_factor():
     _expect(lambda x: x * mask + x[0] * mask, X4, [[0], [], [2, 0], []])
 
 
+def test_an_operand_with_a_size_one_dimension_reaches_its_whole_row():
+    """``(3, 2) * (3, 1)``: each entry of the column factor feeds both entries
+    of its row, and its known zero drops that row's other factor."""
+    col = jnp.array([[2.0], [0.0], [3.0]])
+
+    def f(x):
+        m = jnp.stack([x[:3], x[3:]], axis=1)  # (3, 2): m[i] = [x_i, x_(i+3)]
+        return (m * col + m[:, :1] * x[2]).reshape(-1)
+
+    x6 = jnp.arange(1.0, 7.0)
+    # row i of m*col reads x_i and x_(i+3) unless col[i] == 0; m[:, :1] * x2 adds x_i and x_2
+    _expect(f, x6, [[0, 2], [3, 0, 2], [1, 2], [1, 2], [2], [5, 2]])
+
+
 def test_a_known_zero_numerator_drops_the_denominator():
     num = jnp.array([1.0, 0.0])
     _expect(lambda x: num / x[:2] + x[2:], X4, [[0, 2], [3]])

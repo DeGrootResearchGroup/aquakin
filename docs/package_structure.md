@@ -135,10 +135,16 @@ aquakin/
 │   │   ├── discrete_adjoint.py      # implicit_euler_adjoint_solve /
 │   │   │                            #   esdirk_adjoint_solve (Kvaerno3/5): cap-free
 │   │   │                            #   REVERSE-mode gradient via a hand-written
-│   │   │                            #   discrete adjoint (no autodiff through the solve)
+│   │   │                            #   discrete adjoint (no autodiff through the solve);
+│   │   │                            #   esdirk_adjoint_trajectory: the adjoint lam(t)
+│   │   │                            #   recorded at save times by the same sweep
 │   │   ├── colored_jacobian.py      # ColoredVeryChord: sparse (column-compressed
 │   │   │                            #   colored-AD) per-step Jacobian for the implicit
-│   │   │                            #   stage solve; Plant.solve(colored_jacobian=True)
+│   │   │                            #   stage solve; Plant.solve(colored_jacobian=True);
+│   │   │                            #   colored_implicit_solver from a traced pattern
+│   │   │                            #   (the axial-flow reactors)
+│   │   ├── banded.py                # BlockTridiagonalLU: lineax block-tridiagonal LU of a
+│   │   │                            #   banded step matrix; linear_solver_for(pattern)
 │   │   ├── forward_solve.py         # forward_solve: lean non-AD adaptive ESDIRK
 │   │   │                            #   (lax.while_loop, no diffrax adjoint/optimistix/
 │   │   │                            #   lineax); Plant.solve(forward_fast=True) -- ~3x
@@ -203,6 +209,8 @@ aquakin/
 │   │   ├── steady_solve.py          # Plant.steady_state (PTC + fallback ladder),
 │   │   │                            #   Plant.run_to_steady_state
 │   │   ├── sensitivity.py           # Plant steady / dynamic sensitivity + DGSM
+│   │   ├── adjoint_trajectory.py    # Plant.adjoint_trajectory: lam(t) of an output,
+│   │   │                            #   split by unit (PlantAdjointTrajectory)
 │   │   ├── calibrate.py             # Plant.calibrate
 │   │   ├── charts.py                # stream_chart: a solution's or saved streams as one
 │   │   │                            #   table (solution_table / saved_table), then a ChartSpec
@@ -245,6 +253,9 @@ aquakin/
 │   │   └── openfoam/
 │   │       ├── bridge.py            # SpatialConditions <-> OpenFOAM interface
 │   │       └── README.md            # coupling contract documentation
+│   │
+│   ├── projects/                    # project templates (new_project): bsm1/, bsm2/ (with its
+│   │                                #   15 °C ASM1 model file), each with a steady simulate study
 │   │
 │   ├── models/
 │   │   ├── ozone_bromate.yaml       # with explicit OH radical chemistry
@@ -302,6 +313,8 @@ aquakin/
 │       ├── analysis.py              # what both targets share: fit settings, data
 │       │                            #   reading, the Fisher and profile writers
 │       ├── project.py               # a project's aquakin.yaml: the CSV style of its results
+│       ├── templates.py             # new_project / project_templates: start a project from
+│       │                            #   a template folder of aquakin/projects
 │       ├── restore.py               # a simulation's plant and solution from its saved
 │       │                            #   unit states (no check of the study)
 │       ├── simulate.py              # a flowsheet study's plant and a simulation's run
@@ -369,7 +382,6 @@ aquakin/
 │       └── catalysed_decay.yaml   # A -> B on a constant catalyst: only k*[X]0 identifiable
 │
 ├── examples/
-│   ├── projects/                    # flowsheet projects: bsm1/, bsm2/ (with its 15 °C ASM1 model file)
 │   ├── batch_bromate.py
 │   ├── lagrangian_demo.py
 │   ├── sensitivity_demo.py

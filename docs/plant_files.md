@@ -134,6 +134,12 @@ my_project/
 outside the folder into `models/` and `data/`, so the folder can be moved or
 shared whole.
 
+A project can start from a template, a benchmark plant that runs at once:
+`aquakin.study.new_project("my_project", "bsm1")` copies BSM1's flowsheet and a
+steady-state study into the folder (`"bsm2"`: BSM2, with its sludge line and
+its 15 °C model file), and `project_templates()` lists the templates. It never
+writes over a file that is already there.
+
 ## Studies
 
 A *study* is one analysis of a flowsheet saved in the project with its results.
@@ -280,6 +286,11 @@ and why) and one row per limit (`compliance.csv`: the value, whether it was met
 and by what margin). Like a posterior, it goes stale with its simulation, and
 freezing it keeps a frozen copy of the simulation. [Judging a plant](plant_evaluation.md) walks
 through an evaluation from Python and as a study.
+
+A `scenarios` study runs the flowsheet under several named sets of parameter
+values, or over a sweep of one or two parameters, evaluates each run as an
+`evaluate` study would and sets them side by side in `comparison.csv`;
+[Comparing scenarios](scenario_studies.md) walks through one.
 
 A study follows the flowsheet: once a setting, a connection, a model or an
 influent table it was run on changes, `check` reports it **stale** and names

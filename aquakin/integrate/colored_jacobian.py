@@ -47,18 +47,25 @@ import lineax.internal as lxi
 import numpy as np
 import optimistix as optx
 from diffrax._root_finder._verychord import VeryChord, _NoAux, _VeryChordState
+from jax.typing import ArrayLike
 from lineax.internal import complex_to_real_dtype
+
+from aquakin.core.jacobian_pattern import jacobian_pattern
+from aquakin.integrate._solver import NEWTON_TOL_FACTOR, build_implicit_solver
+from aquakin.integrate.banded import linear_solver_for
 
 __all__ = [
     "COLORED_JACOBIAN_GUARD_RTOL",
     "ColoredVeryChord",
     "build_colored_root_finder",
+    "colored_implicit_solver",
     "colored_jacobian_guard",
     "colored_jacobian_max_error",
     "greedy_color",
     "jacobian_sparsity_pattern",
     "materialize_colored_jacobian",
     "structural_sparsity_pattern",
+    "wants_colored_jacobian",
 ]
 
 
@@ -444,7 +451,7 @@ def build_colored_root_finder(
     y0: jnp.ndarray,
     *,
     rtol: float,
-    atol: float,
+    atol: ArrayLike,
     n_probe: int = 24,
     seed: int = 0,
     extra_pattern: "np.ndarray | None" = None,
@@ -480,7 +487,7 @@ def build_colored_root_finder(
     S[np.arange(n), color] = 1.0
     rf = ColoredVeryChord(
         rtol=rtol,
-        atol=atol,
+        atol=atol,  # pyright: ignore[reportArgumentType] -- diffrax says float; a per-state array broadcasts against y
         seed_matrix=jnp.asarray(S),
         color_of=jnp.asarray(color),
         pattern=jnp.asarray(P, dtype=jnp.result_type(float)),
@@ -601,3 +608,70 @@ def colored_jacobian_guard(
             stacklevel=stacklevel,
         )
     return ok
+
+
+# The fewest states at which ``colored_jacobian="auto"`` colours a reactor's
+# implicit step: below it the dense Jacobian and LU are as cheap.
+REACTOR_COLORED_MIN_STATES = 50
+
+
+def wants_colored_jacobian(setting, n_states: int, min_states: int) -> bool:
+    """Whether ``IntegratorConfig.colored_jacobian`` colours a solve of ``n_states``.
+
+    ``True`` always colours, ``False`` never does, and ``"auto"`` colours when
+    ``n_states >= min_states``.
+
+    Raises
+    ------
+    ValueError
+        If ``setting`` is not ``True``, ``False`` or ``"auto"``.
+    """
+    if setting is True or setting is False:
+        return setting
+    if setting != "auto":
+        raise ValueError(f"colored_jacobian must be True, False or 'auto'; got {setting!r}.")
+    return n_states >= min_states
+
+
+def colored_implicit_solver(rhs: Callable, args, *, rtol: float, atol, order: int, solver=None):
+    """The implicit solver whose step Jacobian is coloured from ``rhs``'s traced pattern.
+
+    The pattern of ``d rhs / dy`` is the structural one
+    (:func:`aquakin.core.jacobian_pattern.jacobian_pattern`), which holds for
+    every state and every value of ``args``, so it needs only their shapes and
+    no guard against the dense Jacobian. The matrix ``I - gamma.dt.J`` is
+    factorized by the solver :func:`aquakin.integrate.banded.linear_solver_for`
+    picks for that pattern: the block-tridiagonal LU when it is banded.
+
+    Parameters
+    ----------
+    rhs : Callable
+        ``rhs(t, y, *args)`` of a flat ``(n,)`` state.
+    args : tuple
+        Example ``(t, y, *args)``: arrays or ``jax.ShapeDtypeStruct`` of the
+        right shapes and dtypes; their values are not read.
+    rtol, atol : float or array
+        The step tolerances; the chord-Newton ones are
+        :data:`~aquakin.integrate._solver.NEWTON_TOL_FACTOR` times them, as for
+        the default solver.
+    order : int
+        ESDIRK order, as :func:`~aquakin.integrate._solver.build_implicit_solver`.
+    solver : diffrax.AbstractSolver, optional
+        A user solver to give the coloured root finder to.
+
+    Returns
+    -------
+    diffrax.AbstractSolver
+    """
+    pattern = jacobian_pattern(rhs, *args, wrt=1).pattern
+    root_finder, _ = build_colored_root_finder(
+        rhs,
+        jnp.zeros(pattern.shape[1]),
+        rtol=NEWTON_TOL_FACTOR * rtol,
+        atol=NEWTON_TOL_FACTOR * jnp.asarray(atol),
+        probe_pattern=pattern,
+    )
+    root_finder = eqx.tree_at(lambda r: r.linear_solver, root_finder, linear_solver_for(pattern))
+    return build_implicit_solver(
+        rtol, atol, order=order, solver=solver, colored_root_finder=root_finder
+    )

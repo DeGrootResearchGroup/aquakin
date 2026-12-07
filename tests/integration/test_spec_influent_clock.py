@@ -16,7 +16,7 @@ from aquakin.plant.influent import InfluentSeries, read_influent_table, write_in
 from aquakin.plant.spec import SpecError
 
 TIMES_H = (0.0, 6.0, 12.0, 30.0)
-PROJECTS = Path(__file__).resolve().parents[2] / "examples" / "projects"
+PROJECTS = Path(__file__).resolve().parents[2] / "aquakin" / "projects"
 
 
 def _hourly(model, feed):

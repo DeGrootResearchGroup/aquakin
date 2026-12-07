@@ -86,7 +86,7 @@ share by-name accessors: `C_named`, `C_named_many`, `final_named`, `final`,
 | Read a plant result | `PlantSolution`, `PlantCheck` |
 | Save a run to a folder and read it back a slice at a time | `PlantSolution.save`; `load_results` → `SavedResults`; `ResultsError` |
 | Chart a plant's streams, from a solution or saved results | `aquakin.plant.stream_chart` → `aquakin.core.charts.ChartSpec`, drawn by `aquakin.core.charts.to_svg` (SVG) or `aquakin.core.charts.draw` (matplotlib) |
-| Compare one channel across several runs | `aquakin.plant.comparison_chart` (solutions or saved results); `aquakin.study.study_comparison` (study folders) |
+| Compare one channel across several runs | `aquakin.plant.comparison_chart` (solutions or saved results); `aquakin.study.study_comparison` (study folders); `aquakin.study.study_charts` given a stream (a scenarios study's runs) |
 | Chart how a series met a permit limit | `aquakin.plant.compliance_chart` (the series, the period means, the limit and the worst period, as `evaluate_plant` judged them) |
 | Check a plant's units before solving | `Plant.check_units` → `PlantUnitsReport` (`PlantUnitIssue`); `UnitsError` |
 | Select a temperature model | `AlgebraicTemperature`, `HeatBalanceTemperature` (both `TemperatureModel`s) |
@@ -126,6 +126,7 @@ share by-name accessors: `C_named`, `C_named_many`, `final_named`, `final`,
 | Guard against silent non-finite gradients | `check_finite_gradient` |
 | Sensitivities of a plant solve | `Plant.solve_sensitivity`, `Plant.dynamic_sensitivity`, `Plant.steady_state_sensitivity`, `Plant.dynamic_dgsm`, `Plant.steady_state_dgsm` |
 | Gradients through a stiff solve by a chosen adjoint | `esdirk_adjoint_solve`, `implicit_euler_adjoint_solve` |
+| How the state at each earlier time influences an output (the adjoint trajectory) | `esdirk_adjoint_trajectory` → `AdjointTrajectory`; `Plant.adjoint_trajectory` → `PlantAdjointTrajectory` |
 
 ## Uncertainty propagation and process design
 
@@ -179,6 +180,7 @@ results have gone stale.
 
 | To… | Use |
 |---|---|
+| Start a project from a template (BSM1, BSM2) | `aquakin.study.new_project`, `aquakin.study.project_templates` |
 | Create, read and change a study | `aquakin.study.create_study`, `aquakin.study.load_study`, `aquakin.study.read_study`, `aquakin.study.update_study`, `aquakin.study.copy_study` |
 | Run it and read its results | `aquakin.study.run_study`, `aquakin.study.study_results`, `aquakin.study.read_results` |
 | Draw its charts as SVG (what the flowsheet editor shows) | `aquakin.study.study_charts` |

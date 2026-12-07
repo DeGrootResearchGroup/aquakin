@@ -16,6 +16,9 @@ from aquakin.integrate._transforms import (
     to_unconstrained,
 )
 from aquakin.schema.model_spec import PriorSpec
+from tests.decay_fits import A0 as DECAY_A0
+from tests.decay_fits import SIGMA as DECAY_SIGMA
+from tests.decay_fits import K as DECAY_K
 from tests.helpers import FORWARD_MODE_MAX_STEPS
 
 # ---------- transform roundtrips ----------
@@ -1976,71 +1979,13 @@ def test_free_ic_per_dataset_in_multibatch(simple_model):
 
 # ---------- joint rate + initial-pool Laplace posterior ----------
 
-_DECAY_K, _DECAY_A0, _DECAY_SIGMA = 0.25, 1.5, 0.01
-
-
-@pytest.fixture(scope="module")
-def decay_fit(simple_model):
-    """Fit k and A0 of A -> B to noise-free observations of A alone.
-
-    Returns ``fit(laplace, *, free_ic=True, n_datasets=1, ic_prior_log_std=None,
-    priors=None, a0_start=1.0) -> (result, t_obs)``, memoized on its arguments
-    so tests asking for the same fit share one ``calibrate`` call. The tests
-    only read the result (``dataclasses.replace`` makes a copy), so sharing it
-    cannot leak a change from one test into another."""
-    reactor = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(1, T=293.15))
-    true_params = simple_model.default_parameters().at[0].set(_DECAY_K)
-    t_obs = jnp.linspace(0.5, 12.0, 25)
-    sol = reactor.solve(
-        jnp.asarray([_DECAY_A0, 0.0]), params=true_params, t_span=(0.0, 12.0), t_eval=t_obs
-    )
-    obs = sol.C_named("A")
-    fits = {}
-
-    def fit(
-        laplace, *, free_ic=True, n_datasets=1, ic_prior_log_std=None, priors=None, a0_start=1.0
-    ):
-        key = (
-            laplace,
-            free_ic,
-            n_datasets,
-            ic_prior_log_std,
-            None if priors is None else tuple(sorted(priors.items())),
-            a0_start,
-        )
-        if key not in fits:
-            C0 = jnp.asarray([a0_start, 0.0])
-            fits[key] = aquakin.calibrate(
-                reactor,
-                [C0] * n_datasets if n_datasets > 1 else C0,
-                observations=[obs] * n_datasets if n_datasets > 1 else obs,
-                t_obs=[t_obs] * n_datasets if n_datasets > 1 else t_obs,
-                free_params=["A_to_B.k"],
-                transforms={"A_to_B.k": "positive_log"},
-                observed_species=["A"],
-                loss="nll",
-                sigma=jnp.asarray(_DECAY_SIGMA),
-                priors=priors,
-                laplace=laplace,
-                free_ic=(
-                    FreeICConfig(["A"], bounds=(0.1, 10.0), prior_log_std=ic_prior_log_std)
-                    if free_ic
-                    else None
-                ),
-                optimizer=OptimizerConfig(method="gauss_newton"),
-            )
-        return fits[key], t_obs
-
-    return fit
-
-
 def _decay_fisher(t_obs):
     """Closed-form Fisher information of A(t) = A0 exp(-k t) in (log k, log A0):
     dA/dlog k = -k t A and dA/dlog A0 = A."""
     t = np.asarray(t_obs)
-    a = _DECAY_A0 * np.exp(-_DECAY_K * t)
-    S = np.stack([-_DECAY_K * t * a, a], axis=1)
-    return S.T @ S / _DECAY_SIGMA**2
+    a = DECAY_A0 * np.exp(-DECAY_K * t)
+    S = np.stack([-DECAY_K * t * a, a], axis=1)
+    return S.T @ S / DECAY_SIGMA**2
 
 
 _EXACT_LAPLACE = dict(ridge=1e-12)
@@ -2078,9 +2023,9 @@ def test_joint_ic_rate_std_is_marginal_over_pools(decay_fit):
     )
     # Pool std in physical units: A0 * std(log A0).
     assert joint.ic_named_std[0]["A"] == pytest.approx(
-        _DECAY_A0 * np.sqrt(np.linalg.inv(F)[1, 1]), rel=1e-3
+        DECAY_A0 * np.sqrt(np.linalg.inv(F)[1, 1]), rel=1e-3
     )
-    assert joint.params_named_std["A_to_B.k"] == pytest.approx(_DECAY_K * std_joint, rel=1e-3)
+    assert joint.params_named_std["A_to_B.k"] == pytest.approx(DECAY_K * std_joint, rel=1e-3)
 
 
 def test_joint_ic_fd_hessian_matches_gauss_newton(decay_fit):
@@ -2097,11 +2042,11 @@ def test_joint_ic_fd_hessian_includes_rate_and_ic_priors(decay_fit):
     fd, t_obs = decay_fit(
         LaplaceConfig(method="fd", include_ic=True),
         ic_prior_log_std=s_ic,
-        priors={"A_to_B.k": (_DECAY_K, s_k)},
-        a0_start=_DECAY_A0,
+        priors={"A_to_B.k": (DECAY_K, s_k)},
+        a0_start=DECAY_A0,
     )
     # The rate prior is Gaussian in physical k, so in log k it adds (k / s_k)^2.
-    expected = _decay_fisher(t_obs) + np.diag([(_DECAY_K / s_k) ** 2, 1.0 / s_ic**2])
+    expected = _decay_fisher(t_obs) + np.diag([(DECAY_K / s_k) ** 2, 1.0 / s_ic**2])
     np.testing.assert_allclose(np.asarray(fd.joint_hessian), expected, rtol=1e-3)
 
 

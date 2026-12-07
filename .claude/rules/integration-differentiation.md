@@ -10,6 +10,7 @@ paths:
   - "aquakin/integrate/sensitivity.py"
   - "aquakin/integrate/colored_jacobian.py"
   - "aquakin/plant/sensitivity.py"
+  - "aquakin/plant/adjoint_trajectory.py"
   - "aquakin/plant/dynamic_solve.py"
   - "aquakin/plant/colored.py"
 ---
@@ -188,15 +189,15 @@ solve; the backward is the discrete adjoint written by hand, one transposed solv
 through `I − γ·dt·J` per stage (Sandu's construction), so no large cotangent is
 ever formed.
 
-- **Do not differentiate through the solve inside these functions.** The overflow
-  lives in AD of the stage arithmetic; the hand-written transposed solve is what
-  keeps the gradient finite.
-- **The result must stay the exact gradient of the discrete solve:** any change is
-  checked against closed-form gradients and against the capped through-solve
-  gradient of the same method.
-- **One driver:** both solvers go through `_discrete_adjoint_solve`; the only
-  per-method piece is the single-step `step_adjoint`. Add a method there, not as a
-  copy of the driver.
+- **Do not differentiate through the solve inside these functions:** the overflow
+  lives in AD of the stage arithmetic, which the hand-written transposed solve avoids.
+- **The result stays the exact gradient of the discrete solve,** checked against
+  closed forms and against the capped through-solve gradient of the same method.
+- **One driver:** both solvers run `_discrete_adjoint_solve` (a `_ForwardSolve`
+  plus the one backward recurrence, `_adjoint_sweep`); only `step_adjoint` is
+  per-method. `esdirk_adjoint_trajectory` (under `Plant.adjoint_trajectory`) is that
+  sweep with `record=`, set up by `_esdirk_problem` like `esdirk_adjoint_solve`. Add
+  a method or an output there, never a second backward loop or ESDIRK setup.
 - **Observation times are step boundaries.** With `t_eval` the forward is forced
   to land on every observation (`diffrax.ClipStepSizeController(step_ts=t_eval)`), so
   each cotangent is injected at a step without differentiating through dense
@@ -219,9 +220,8 @@ ever formed.
   parameter. `plant.solve` passes `time_dependent=True`; any new caller whose field
   depends on `t` must too.
 - **The buffer (and forward budget) is `stable_adjoint_step_budget(max_steps, adjoint_max_steps)`**
-  at every caller, so `max_steps` holds there too; it must exceed the step count. The backward loop runs over the accepted
-  steps only, but the buffer (×`n_stages` with saved stages) is allocated in full,
-  so keep it a tight bound.
+  at every caller, so `max_steps` holds there too; it must exceed the step count. It is allocated in full (×`n_stages` with
+  saved stages) though the backward walks only the accepted steps: keep it tight.
 
 #### Where the discrete adjoint is wired
 
