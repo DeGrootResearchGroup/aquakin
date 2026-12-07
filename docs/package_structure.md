@@ -140,7 +140,11 @@ aquakin/
 │   │   │                            #   recorded at save times by the same sweep
 │   │   ├── colored_jacobian.py      # ColoredVeryChord: sparse (column-compressed
 │   │   │                            #   colored-AD) per-step Jacobian for the implicit
-│   │   │                            #   stage solve; Plant.solve(colored_jacobian=True)
+│   │   │                            #   stage solve; Plant.solve(colored_jacobian=True);
+│   │   │                            #   colored_implicit_solver from a traced pattern
+│   │   │                            #   (the axial-flow reactors)
+│   │   ├── banded.py                # BlockTridiagonalLU: lineax block-tridiagonal LU of a
+│   │   │                            #   banded step matrix; linear_solver_for(pattern)
 │   │   ├── forward_solve.py         # forward_solve: lean non-AD adaptive ESDIRK
 │   │   │                            #   (lax.while_loop, no diffrax adjoint/optimistix/
 │   │   │                            #   lineax); Plant.solve(forward_fast=True) -- ~3x

@@ -196,10 +196,9 @@ class _Walk:
 
 def _elementwise(walk: _Walk, eqn, ins: list[_Value]) -> list[_Value]:
     (out,) = eqn.outvars
-    n = _size(out.aval)
-    deps = np.zeros((n, walk.n_in), dtype=bool)
-    for v in ins:
-        deps |= _broadcast_rows(v.deps, n)
+    deps = np.zeros((_size(out.aval), walk.n_in), dtype=bool)
+    for var, v in zip(eqn.invars, ins, strict=True):
+        deps |= v.deps[_broadcast(var.aval, out.aval)]
     return [_Value(deps)]
 
 
@@ -211,13 +210,13 @@ def _mul(walk: _Walk, eqn, ins: list[_Value]) -> list[_Value]:
     """A known zero factor makes the product's derivative zero there, whatever
     the other factor is."""
     (out,) = eqn.outvars
-    n = _size(out.aval)
     a, b = ins
-    da, db = _broadcast_rows(a.deps, n), _broadcast_rows(b.deps, n)
+    ia, ib = (_broadcast(var.aval, out.aval) for var in eqn.invars)
+    da, db = a.deps[ia], b.deps[ib]
     if a.known is not None:
-        db = db & _nonzero_rows(a.known, n)
+        db = db & _nonzero(a.known, ia)
     if b.known is not None:
-        da = da & _nonzero_rows(b.known, n)
+        da = da & _nonzero(b.known, ib)
     return [_Value(da | db)]
 
 
@@ -225,11 +224,11 @@ def _div(walk: _Walk, eqn, ins: list[_Value]) -> list[_Value]:
     """``x / y``: a known zero numerator makes the derivative with respect to
     ``y`` (``-x / y**2``) zero there."""
     (out,) = eqn.outvars
-    n = _size(out.aval)
     x, y = ins
-    dx, dy = _broadcast_rows(x.deps, n), _broadcast_rows(y.deps, n)
+    ix, iy = (_broadcast(var.aval, out.aval) for var in eqn.invars)
+    dx, dy = x.deps[ix], y.deps[iy]
     if x.known is not None:
-        dy = dy & _nonzero_rows(x.known, n)
+        dy = dy & _nonzero(x.known, ix)
     return [_Value(dx | dy)]
 
 
@@ -245,13 +244,15 @@ def _select_n(walk: _Walk, eqn, ins: list[_Value]) -> list[_Value]:
     (out,) = eqn.outvars
     n = _size(out.aval)
     which, cases = ins[0], ins[1:]
-    rows = [_broadcast_rows(c.deps, n) for c in cases]
+    rows = [
+        c.deps[_broadcast(var.aval, out.aval)] for var, c in zip(eqn.invars[1:], cases, strict=True)
+    ]
     if which.known is None:
         deps = np.zeros((n, walk.n_in), dtype=bool)
         for r in rows:
             deps |= r
         return [_Value(deps)]
-    pick = np.broadcast_to(np.asarray(which.known).astype(int).reshape(-1), (n,))
+    pick = np.asarray(which.known).astype(int).reshape(-1)[_broadcast(eqn.invars[0].aval, out.aval)]
     return [_Value(np.stack([rows[int(k)][i] for i, k in enumerate(pick)]))]
 
 
@@ -486,16 +487,21 @@ def _differentiable(aval) -> bool:
     return jnp.issubdtype(aval.dtype, jnp.inexact)
 
 
-def _broadcast_rows(deps: np.ndarray, n: int) -> np.ndarray:
-    """An operand's rows for an ``n``-entry element-wise output: a one-entry
-    operand (a scalar) reaches every entry."""
-    return deps if deps.shape[0] == n else np.broadcast_to(deps.any(axis=0), (n, deps.shape[1]))
+def _broadcast(aval, out_aval) -> np.ndarray:
+    """For each entry of an element-wise output, the operand entry it reads.
+
+    Element-wise primitives broadcast like NumPy: a scalar reaches every entry,
+    and (from JAX 0.12) a dimension of size one is repeated along the output's,
+    so a ``(3, 1)`` operand of a ``(3, 2)`` product feeds both entries of its
+    row."""
+    positions = np.arange(_size(aval)).reshape(aval.shape)
+    return np.broadcast_to(positions, out_aval.shape).reshape(-1)
 
 
-def _nonzero_rows(known: np.ndarray, n: int) -> np.ndarray:
-    """``(n, 1)`` mask of a known operand's nonzero entries, broadcast to ``n``."""
-    flat = np.broadcast_to(np.asarray(known).reshape(-1), (n,)) if np.size(known) == 1 else known
-    return (np.asarray(flat).reshape(-1) != 0)[:, None]
+def _nonzero(known: np.ndarray, entries: np.ndarray) -> np.ndarray:
+    """``(n, 1)`` mask: whether the known operand entry each output entry reads
+    is nonzero."""
+    return (np.asarray(known).reshape(-1)[entries] != 0)[:, None]
 
 
 def _evaluate(eqn, values: list) -> list | None:

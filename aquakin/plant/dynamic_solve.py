@@ -39,6 +39,7 @@ from aquakin.integrate._config import (
     STABLE_REVERSE_DIFF,
 )
 from aquakin.integrate._solver import check_solve_result, warn_if_dtmax_not_rescaled
+from aquakin.integrate.colored_jacobian import wants_colored_jacobian
 from aquakin.integrate.discrete_adjoint import esdirk_adjoint_solve, esdirk_adjoint_trajectory
 from aquakin.integrate.events import (
     Event,
@@ -117,7 +118,7 @@ def _auto_colored_backward(n_states, min_states):
     str
         ``"colored"`` when ``n_states >= min_states``, else ``"dense"``.
     """
-    return "colored" if n_states >= min_states else "dense"
+    return "colored" if wants_colored_jacobian("auto", n_states, min_states) else "dense"
 
 
 def _solve_initial_state(self, y0):
@@ -730,9 +731,8 @@ def _stable_jacobian_builder(self, y0, t0, rtol, atol, colored_jacobian):
     shift the forward trajectory at the Newton-tolerance level and break the
     bit-identical ``colored_jacobian=True`` == dense invariant.
     """
-    want_colored = colored_jacobian is True or (
-        colored_jacobian == "auto"
-        and _auto_colored_backward(int(y0.shape[0]), self._COLORED_BACKWARD_MIN_STATES) == "colored"
+    want_colored = wants_colored_jacobian(
+        colored_jacobian, int(y0.shape[0]), self._COLORED_BACKWARD_MIN_STATES
     )
     if want_colored and self._colored._adjoint_builder is None:
         self._colored.adjoint_jacobian_builder(t0, rtol, atol, y0=y0)

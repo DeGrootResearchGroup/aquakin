@@ -26,7 +26,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import diffrax
 import jax
@@ -57,6 +57,11 @@ from aquakin.integrate._solver import (
     check_solve_result,
     to_native_time,
     warn_if_dtmax_not_rescaled,
+)
+from aquakin.integrate.colored_jacobian import (
+    REACTOR_COLORED_MIN_STATES,
+    colored_implicit_solver,
+    wants_colored_jacobian,
 )
 from aquakin.integrate.finite_volume import (
     Grid1D,
@@ -439,6 +444,11 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
         if t_eval_arr is not None:
             validate_t_eval(t_eval_arr, t0, t1)
 
+        # An explicit solver has no Newton matrix to colour.
+        implicit = self.solver is None or isinstance(self.solver, diffrax.AbstractImplicitSolver)
+        colored = implicit and wants_colored_jacobian(
+            self.integrator.colored_jacobian, y0.size, REACTOR_COLORED_MIN_STATES
+        )
         settings = reactor_settings_key(self)
         cache_key = (
             None
@@ -452,11 +462,13 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
                 expressions,
                 factor,
                 (t0, t1, None if t_eval_arr is None else t_eval_arr.shape),
+                colored,
             )
         )
+        example = (params, dispersion, constants, fields) if colored else None
         jitted = cached_jitted_solver(
             cache_key,
-            lambda: self._build_jitted_solve(inlet_fn, t0, t1, t_eval_arr is not None),
+            lambda: self._build_jitted_solve(inlet_fn, t0, t1, t_eval_arr is not None, example),
             self.model,
             self.adjoint,
         )
@@ -566,34 +578,57 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
         profile = ys.reshape(ys.shape[0], *shape)
         return self._solution(ts, profile), self._read(S.reshape(*profile.shape, -1))
 
-    def _build_jitted_solve(self, inlet_fn, t0, t1, has_t_eval):
-        """Build the compiled solve; geometry, inlet expressions and span are baked in."""
+    def _build_jitted_solve(self, inlet_fn, t0, t1, has_t_eval, example=None):
+        """Build the compiled solve; geometry, inlet expressions and span are baked in.
+
+        The solve runs on the flattened ``(n_cells * n_species,)`` state.
+        ``example`` is ``(params, dispersion, constants, fields)`` of a call
+        (only their shapes are read) to colour the implicit step's Jacobian from
+        the traced pattern of the right-hand side; ``None`` keeps it dense.
+        """
         make_rhs = self._make_rhs
         model = self.model
+        shape = (self.n_cells, model.n_species)
+        atol = jnp.broadcast_to(jnp.asarray(self.atol), shape).reshape(-1)
+
+        def flat_rhs(t, y, params, dispersion, constants, fields):
+            rhs = make_rhs(fields, inlet_fn, stoich=model.compute_stoich(params))
+            return rhs(t, y.reshape(shape), (params, dispersion, constants)).reshape(-1)
+
+        solver = self.solver
+        if example is not None:
+            solver = colored_implicit_solver(
+                flat_rhs,
+                _shapes((t0, atol, *example)),
+                rtol=self.rtol,
+                atol=atol,
+                order=self.order,
+                solver=self.solver,
+            )
         kw: dict[str, Any] = dict(
             t0=t0,
             t1=t1,
             rtol=self.rtol,
-            atol=self.atol,
+            atol=atol,
             adjoint=self.adjoint,
             dtmax=self.dtmax,
             max_steps=self.max_steps,
             order=self.order,
             factormax=self.factormax,
-            solver=self.solver,
+            solver=solver,
         )
 
         @jax.jit
         def _solve(y0, params, dispersion, constants, fields, t_eval):
             saveat = diffrax.SaveAt(ts=t_eval) if has_t_eval else diffrax.SaveAt(t1=True)
             sol = _run_diffeqsolve(
-                make_rhs(fields, inlet_fn, stoich=model.compute_stoich(params)),
-                y0=y0,
-                args=(params, dispersion, constants),
+                lambda t, y, args: flat_rhs(t, y, *args),
+                y0=y0.reshape(-1),
+                args=(params, dispersion, constants, fields),
                 saveat=saveat,
                 **kw,
             )
-            return sol.ts, sol.ys, sol.result
+            return sol.ts, cast(jnp.ndarray, sol.ys).reshape(-1, *shape), sol.result
 
         return _solve
 
@@ -703,6 +738,11 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
             return result.state, result.residual, result.converged
 
         return _steady
+
+
+def _shapes(tree):
+    """``tree`` with every array replaced by its ``jax.ShapeDtypeStruct``."""
+    return jax.tree.map(lambda a: jax.ShapeDtypeStruct(jnp.shape(a), jnp.result_type(a)), tree)
 
 
 def _dispersed_flow_fluxes(grid: Grid1D, velocity: float, epsilon) -> Callable:

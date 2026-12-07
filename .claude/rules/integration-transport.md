@@ -2,6 +2,7 @@
 paths:
   - "aquakin/integrate/finite_volume.py"
   - "aquakin/integrate/dispersed_flow.py"
+  - "aquakin/integrate/banded.py"
 ---
 
 # Rules — 1-D transport on the finite-volume core
@@ -51,3 +52,17 @@ is read from the cell profile by `_read`, outside the compiled solve. So a probe
 never recompiles, the outlet read stays bitwise `cells[:, -1]`, and `S` is
 always aligned with `C`. A new output of these reactors goes through
 `_read`; do not index the outlet cell directly.
+
+## The coloured, banded implicit step
+
+An axial reactor's `solve` runs on the flat `(n_cells * n_species,)` state, and
+with `colored_jacobian` on (`"auto"`: at least `REACTOR_COLORED_MIN_STATES`) it
+takes `colored_jacobian.colored_implicit_solver`. The pattern comes from
+`jacobian_pattern` of the right-hand side, traced on argument shapes. It is
+structural, so it holds for every state and parameter value, and it needs no
+dense guard and no concrete inputs (it builds under an outer `jit` / `grad`).
+The step matrix is factorized by `banded.linear_solver_for(pattern)`. Do not
+hand-write a stencil pattern or a bandwidth: a new flux or limiter changes
+both, and the trace follows it. A change that must keep results equal to the
+dense solve's to round-off is checked by
+`tests/integration/test_dispersed_flow.py::test_a_colored_solve_gives_the_dense_solves_profiles`.

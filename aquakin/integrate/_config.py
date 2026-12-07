@@ -50,8 +50,11 @@ class IntegratorConfig:
         stiff forced system. ``None`` keeps the diffrax default.
     colored_jacobian : {"auto", True, False}
         Sparse (colored-AD) materialisation of the per-step implicit Jacobian.
-        See ``Plant.solve`` for the full semantics. Plant-only -- reactors ignore
-        it.
+        See ``Plant.solve`` for the full semantics. A
+        :class:`~aquakin.DispersedFlowReactor` or :class:`~aquakin.TanksInSeries`
+        honours it in ``solve``: ``"auto"`` colours one of at least 50 states and
+        factorizes the step's banded matrix block by block; the results are the
+        dense solve's to round-off. Other reactors ignore it.
     dtmax : float, optional
         Maximum integrator step size (``None`` = uncapped). Set it for a
         reverse-mode gradient *through* a stiff solve (the ``through_solve``
