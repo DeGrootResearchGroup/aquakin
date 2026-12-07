@@ -1,7 +1,12 @@
 # Composition declared in the model file (#727 step 9) — design
 
-**Status: the format (pull request 1 below) built; the ASM migration (pull
-request 2) not started (2026-12-07).** The owner chose option A on #727:
+**Status: built (2026-12-07): the format (pull request 1 below) and the ASM
+migration (pull request 2).** The ASM tables are pinned to the numbers the code
+tables gave by `tests/fixtures/asm_composition_tables.json`. `asm2d_chemp`'s
+iron species were given a composition in the migration (it had none, so its
+table was empty). `utils/balance.py`'s `NITRATE_SPECIES_NAMES` was kept: it
+drives `check_nitrogen`'s auto-detection, and deriving it from the flags would
+change which species that picks. The owner chose option A on #727:
 a species' `composition:` values may be expressions of parameters and numbers,
 with a per-species flag that leaves its COD out of the lab-COD convention, so
 the ASM family's COD / N / P content moves from `utils/composition.py` into the

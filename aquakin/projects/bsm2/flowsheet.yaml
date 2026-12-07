@@ -9,7 +9,7 @@ options:
 models:
   asm1_bsm2:
     source: models/asm1_bsm2.yaml
-    sha256: a20bb4396972c9bd98eda21ae68f6f0a088f0e14548d6d71d83bf48c1f9c9c6e
+    sha256: 42b50fbb9e91596089984918bf58c1eece25fc44b48b91c1bd93a805ec10f5ec
   adm1:
     source: shipped
     sha256: 1026aa31e66ddc261bef413c4e6481fb3be27095d72ef764b40d5e10f5266a6d
