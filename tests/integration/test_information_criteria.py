@@ -179,7 +179,7 @@ def test_free_initial_pools_are_counted_per_dataset(shared_decay_reactor):
     k_hat = fit.params_named[K]
     parts = [
         _gauss_loglik(o, _decay(k_hat, T_OBS, pools["A"]), SIGMA)
-        for o, pools in zip(obs, fit.ic_named)
+        for o, pools in zip(obs, fit.ic_named, strict=True)
     ]
     expected, tol = sum(p[0] for p in parts), sum(p[1] for p in parts)
     assert fit.log_likelihood == pytest.approx(expected, abs=tol)

@@ -18,7 +18,7 @@ from aquakin.utils.composition import composition_table
 def _species(model, channel):
     """The species a channel weighs, as a set."""
     W = measure_map(model, (channel,)).W[:, 0]
-    return {s for s, w in zip(model.species, W) if w}
+    return {s for s, w in zip(model.species, W, strict=True) if w}
 
 
 # Per family: the species of some channels. A channel listed as None is one the

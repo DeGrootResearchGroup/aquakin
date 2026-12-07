@@ -160,7 +160,7 @@ def test_takacs_per_species_flux_conserves_total_solids():
         if fk > 0:
             state[:, k] = frac[k] * tss_bot2top / fk
     C_in = np.zeros(net.n_species)
-    for sp, fr in zip(clar.particulate_species, frac):
+    for sp, fr in zip(clar.particulate_species, frac, strict=True):
         fk = clar.tss_factors.get(sp, 0.0)
         if fk > 0:
             C_in[si[sp]] = fr * 3000.0 / fk

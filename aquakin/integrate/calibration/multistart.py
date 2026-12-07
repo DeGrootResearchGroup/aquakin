@@ -93,7 +93,7 @@ def _optimizer_bounds(problem: _CalibrationProblem, rate_theta0):
     if has_bounds:
         bounds = [
             (None if not np.isfinite(lo) else float(lo), None if not np.isfinite(hi) else float(hi))
-            for lo, hi in zip(lb, ub)
+            for lo, hi in zip(lb, ub, strict=True)
         ]
     else:
         bounds = None
@@ -176,7 +176,7 @@ def _resolve_starts(problem: _CalibrationProblem, starts) -> list:
                     f"be a full parameter vector of shape ({n_params},), or pass a "
                     "{name: value} dict."
                 )
-        for name, t in zip(problem.free_params, problem.transforms):
+        for name, t in zip(problem.free_params, problem.transforms, strict=True):
             v = float(p[model.param_index[name]])
             if (t == "positive_log" and v <= 0.0) or (t == "logit" and not 0.0 < v < 1.0):
                 raise ValueError(
@@ -187,7 +187,7 @@ def _resolve_starts(problem: _CalibrationProblem, starts) -> list:
             jnp.stack(
                 [
                     to_unconstrained(p[model.param_index[name]], t)
-                    for name, t in zip(problem.free_params, problem.transforms)
+                    for name, t in zip(problem.free_params, problem.transforms, strict=True)
                 ]
             )
         )

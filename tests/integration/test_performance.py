@@ -154,7 +154,7 @@ def test_streams_alone_are_windowed_and_a_stream_not_given_is_refused(held_bsm1)
     window = (0.25, 0.75)
     got = streams_limit_inputs(plant, sol.t, streams, plant.default_parameters(), LIMITS[1], window)
     expected = limit_inputs(plant, sol, plant.default_parameters(), LIMITS[1], window)
-    for a, b in zip(got[:3], expected[:3]):
+    for a, b in zip(got[:3], expected[:3], strict=True):
         np.testing.assert_allclose(a, b, rtol=1e-12)
     assert got[3:] == expected[3:]
     ras = Limit("ras", "TSS", 5000.0)

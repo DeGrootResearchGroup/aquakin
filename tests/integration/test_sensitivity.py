@@ -361,7 +361,7 @@ def ozone_fit_problem():
     )
     y = jnp.stack([obs["O3"], obs["BrO3-"]], axis=1)
     idx = [model.param_index[n] for n in _OZONE_FREE]
-    truth = {n: float(p[i]) for n, i in zip(_OZONE_FREE, idx)}
+    truth = {n: float(p[i]) for n, i in zip(_OZONE_FREE, idx, strict=True)}
     start = p.at[idx[0]].set(0.5 * p[idx[0]]).at[idx[1]].set(2.0 * p[idx[1]])
     return reactor, C0, y, t_obs, truth, start
 
@@ -822,7 +822,7 @@ def test_dgsm_batched_matches_unbatched_vector():
     kw = dict(n_samples=16, seed=2, output_names=["o0", "o1"])
     a = aquakin.dgsm(fn, rng, batched=True, **kw)
     b = aquakin.dgsm(fn, rng, batched=False, **kw)
-    for ra, rb in zip(a, b):
+    for ra, rb in zip(a, b, strict=True):
         np.testing.assert_array_equal(
             np.asarray(ra.sobol_total_bound), np.asarray(rb.sobol_total_bound)
         )

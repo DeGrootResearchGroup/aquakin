@@ -45,7 +45,7 @@ def draw(size: int = SIZE) -> Image.Image:
     gradient = Image.new("RGBA", (1, s))
     for y in range(s):
         f = y / (s - 1)
-        gradient.putpixel((0, y), tuple(round(a + (b - a) * f) for a, b in zip(TOP, BOTTOM)) + (255,))
+        gradient.putpixel((0, y), tuple(round(a + (b - a) * f) for a, b in zip(TOP, BOTTOM, strict=True)) + (255,))
     gradient = gradient.resize((s, s))
     mask = Image.new("L", (s, s), 0)
     ImageDraw.Draw(mask).rounded_rectangle(

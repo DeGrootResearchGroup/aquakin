@@ -137,7 +137,7 @@ def _observed_channels(plant: Plant, resolved_observables, ts_native, states, p)
         return jnp.concatenate(
             [
                 measured(outputs[key].C, outputs[key].Q, outputs[key].scalars.get("T"), m, p)
-                for key, (_, m) in zip(keys, resolved_observables)
+                for key, (_, m) in zip(keys, resolved_observables, strict=True)
             ]
         )
 
@@ -494,7 +494,7 @@ class _PlantDesign:
         """``d physical / d unconstrained`` per free parameter at ``p``, after
         checking each value lies in its transform's domain."""
         values = np.asarray(p)[np.asarray(self.free_idx)]
-        for name, tr, value in zip(self.free_params, self.rate_transforms, values):
+        for name, tr, value in zip(self.free_params, self.rate_transforms, values, strict=True):
             if tr == "positive_log" and value <= 0.0:
                 raise ValueError(
                     f"Parameter '{name}' has transform 'positive_log' but value {value}."
@@ -504,13 +504,15 @@ class _PlantDesign:
         return np.asarray(
             [
                 float(dphysical_dunconstrained(float(v), tr, xp=np))
-                for v, tr in zip(values, self.rate_transforms)
+                for v, tr in zip(values, self.rate_transforms, strict=True)
             ]
         )
 
     def values(self, p) -> dict[str, float]:
         """The free parameters' physical values at ``p``, by name."""
-        return {n: float(p[i]) for n, i in zip(self.free_params, np.asarray(self.free_idx))}
+        return {
+            n: float(p[i]) for n, i in zip(self.free_params, np.asarray(self.free_idx), strict=True)
+        }
 
     def sensitivity(self, r: int, resolved_observables, p):
         """Run ``r``'s observed channels and their sensitivity to the physical
@@ -850,7 +852,7 @@ def plant_rank_sensor_sets(
             )
             union, maps = unions[r]
             y_all, dy_all = design.sensitivity(r, union, p)
-            for i, (ss, set_map) in enumerate(zip(sets, maps)):
+            for i, (ss, set_map) in enumerate(zip(sets, maps, strict=True)):
                 y_set, dy_set = _set_channels(y_all, dy_all, set_map, p, design.free_idx)
                 J = _scaled_rows(
                     y_set,

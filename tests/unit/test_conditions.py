@@ -176,10 +176,10 @@ def test_condition_builders_are_ad_safe():
         "operating": lambda v: OperatingConditions(pH=v, T=293.15),
     }
     for name, build in builders.items():
-        g = jax.grad(lambda v: field0(v, build))(jnp.asarray(7.5))
+        g = jax.grad(lambda v, build=build: field0(v, build))(jnp.asarray(7.5))
         assert np.isfinite(float(g)) and float(g) == pytest.approx(1.0), name
         # also composes under jit
-        assert np.isfinite(float(jax.jit(jax.grad(lambda v: field0(v, build)))(
+        assert np.isfinite(float(jax.jit(jax.grad(lambda v, build=build: field0(v, build)))(
             jnp.asarray(7.5))))
         # value is unchanged for a concrete input
         assert float(build(8.0).fields["pH"][0]) == pytest.approx(8.0), name
