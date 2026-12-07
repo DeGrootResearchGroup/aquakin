@@ -432,7 +432,9 @@ class SteadyStateDGSMResult:
         ``output`` is an output name or row index.
         """
         i = self.output_names.index(output) if isinstance(output, str) else int(output)
-        pairs = [(n, float(b)) for n, b in zip(self.input_names, self.sobol_total_bound[i])]
+        pairs = [
+            (n, float(b)) for n, b in zip(self.input_names, self.sobol_total_bound[i], strict=True)
+        ]
         return sorted(pairs, key=lambda t: t[1], reverse=True)
 
     def convergence(self, counts=None):
@@ -589,7 +591,9 @@ class DynamicDGSMResult:
     def ranked(self, output=0):
         """``[(input_name, bound)]`` for one output, sorted by decreasing bound."""
         i = self.output_names.index(output) if isinstance(output, str) else int(output)
-        pairs = [(n, float(b)) for n, b in zip(self.input_names, self.sobol_total_bound[i])]
+        pairs = [
+            (n, float(b)) for n, b in zip(self.input_names, self.sobol_total_bound[i], strict=True)
+        ]
         return sorted(pairs, key=lambda t: t[1], reverse=True)
 
     def convergence(self, counts=None):
@@ -1440,9 +1444,10 @@ def _reverse_value_jac(plant, params, wrt_idx, *, output_fn, t_span, t_eval, y0,
             "finite at any step and takes no cap. Drop dtmax=, or pass "
             "mode='forward' to keep it."
         )
-    # solve_kwargs may carry the legacy integrator primitives (max_steps /
-    # factormax); fold them into an IntegratorConfig for Plant.solve,
-    # leaving the plain solve tolerances (rtol/atol) and any other kwargs.
+    # max_steps / factormax are taken as plain keywords in both modes, since
+    # forward mode passes them to solve_sensitivity as such; here they become
+    # the IntegratorConfig Plant.solve takes, so one call works in either mode.
+    # The tolerances (rtol/atol) and any other keyword pass through as given.
     sk = dict(solve_kwargs)
     sk.pop("dtmax", None)
     int_kw = {k: sk.pop(k) for k in ("max_steps", "factormax") if k in sk}
@@ -1601,8 +1606,11 @@ def dynamic_sensitivity(
     elasticity : bool
         If ``True`` return the dimensionless ``(dg/dtheta)(theta/g)``.
     **solve_kwargs
-        Forwarded to :meth:`solve` (e.g. ``max_steps``). ``dtmax`` is
-        forward-only: the reverse mode's stable adjoint takes no step cap.
+        Forwarded to :meth:`solve` in reverse mode. ``max_steps`` and
+        ``factormax`` are taken as plain keywords in both modes (reverse mode
+        passes them to :meth:`solve` as its ``integrator=``), so one call works
+        whichever ``mode`` is chosen. ``dtmax`` is forward-only: the reverse
+        mode's stable adjoint takes no step cap.
 
     Raises
     ------

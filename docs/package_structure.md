@@ -33,6 +33,12 @@ aquakin/
 │   │   │                            #   conservation-determined coefficient from the
 │   │   │                            #   composition table + conserved_for (numeric, or
 │   │   │                            #   a derived param-expression for yield-dependent)
+│   │   ├── param_expressions.py     # expressions of parameters and numbers (a
+│   │   │                            #   stoichiometric coefficient, a composition
+│   │   │                            #   content): validate + compile to f(params)
+│   │   ├── declared_composition.py  # a model's declared species composition,
+│   │   │                            #   compiled once, evaluated at a parameter vector
+│   │   │                            #   and a COD convention
 │   │   ├── conditions.py            # SpatialConditions dataclass
 │   │   ├── context.py               # CompileContext dataclass
 │   │   ├── ph_solver.py             # differentiable charge-balance pH solver
@@ -267,6 +273,7 @@ aquakin/
 │   │   ├── asm3.yaml                # ASM3 (storage products replace hydrolysis)  [SUMO-derived]
 │   │   ├── asm3_2step.yaml          # ASM3 + two-step nitrification/denitrification (explicit NO2; Kaelin 2009)
 │   │   ├── asm3_2step_n2o.yaml      # asm3_2step + two-pathway AOB N2O (NH2OH/NO/N2O; Pocquet 2016); extends: asm3_2step
+│   │   ├── asmn_n2o.yaml            # ASMN (Hiatt & Grady 2008; 4-step denitrification) + two-pathway AOB N2O (Pocquet 2016); ASM1 base
 │   │   ├── asm3_2step_anammox.yaml  # asm3_2step + anammox (NH4+NO2->N2; Strous 1998/1999); extends: asm3_2step
 │   │   ├── asm3_2step_comammox.yaml # asm3_2step + comammox complete nitrifier (Kits 2017); extends: asm3_2step
 │   │   ├── asm3_biop.yaml           # ASM3 + bio-P extension           [SUMO-derived]
@@ -304,6 +311,8 @@ aquakin/
 │   │
 │   └── study/                       # studies: analyses saved in a project
 │       ├── common.py                # file names, kinds, states, StudyError, time grids
+│       ├── influents.py             # StudyPlant: a flowsheet study's plant, with the
+│       │                            #   influents it feeds from its own tables
 │       ├── study.py                 # study.yaml schema, run / check / freeze /
 │       │                            #   unfreeze / copy (`aquakin study ...`)
 │       ├── running.py               # the run in progress: running.yaml under an OS lock,

@@ -71,6 +71,9 @@ RECORDED_POPULATION_EXCEPTIONS = {
     # the reversed anoxic storage row turns N2 back into nitrate
     # (test_electron_acceptor_signs.py records the same reversal).
     "aquakin/models/asm2d.yaml/PAO/" + OXIDIZES_N,
+    # asm2d_chemp extends asm2d and keeps its PAO processes, so it has the same
+    # reversal (seen since it declares a composition, which finds its nitrate).
+    "aquakin/models/asm2d_chemp.yaml/PAO/" + OXIDIZES_N,
     "aquakin/models/asm3_biop.yaml/PAO/" + OXIDIZES_N,
     # Glycogen formation from PAO biomass returns electron acceptor whether or
     # not PHA is being consumed; with no glycogen and PHA stored, the anoxic
@@ -82,6 +85,9 @@ RECORDED_POPULATION_EXCEPTIONS = {
 #: The same anoxic corners as test_electron_acceptor_signs.py's witnesses.
 WITNESS_STATES = {
     "aquakin/models/asm2d.yaml/PAO/" + OXIDIZES_N: dict(
+        SNO3=5.0, SN2=10.0, SPO4=1.0, SALK=5.0, XPAO=1000.0, XPP=350.0, XPHA=50.0
+    ),
+    "aquakin/models/asm2d_chemp.yaml/PAO/" + OXIDIZES_N: dict(
         SNO3=5.0, SN2=10.0, SPO4=1.0, SALK=5.0, XPAO=1000.0, XPP=350.0, XPHA=50.0
     ),
     "aquakin/models/asm3_biop.yaml/PAO/" + OXIDIZES_N: dict(

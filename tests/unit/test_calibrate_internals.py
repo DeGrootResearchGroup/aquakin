@@ -20,6 +20,7 @@ import pytest
 
 import aquakin
 from aquakin.integrate._common import DifferentiationConfig
+from aquakin.integrate._solver import StepBudgetError
 from aquakin.integrate.calibrate import CalibrationResult, calibrate
 from aquakin.integrate.calibration.config import _resolve_laplace
 from aquakin.integrate.calibration.coords import (
@@ -48,6 +49,7 @@ from aquakin.integrate.calibration.loss import (
     _objective_scale,
 )
 from aquakin.integrate.calibration.multistart import (
+    _caused_by_solve_failure,
     _is_solve_failure,
     _optimizer_bounds,
     _run_multistart,
@@ -877,10 +879,39 @@ _CALLBACK_MSG = "INTERNAL: CpuCallback error calling callback: non-finite output
         (ValueError("bad shape"), False),
         (RuntimeError("something else"), False),
         (TypeError(_CALLBACK_MSG), False),
+        (StepBudgetError("hit its integrator step budget"), True),
     ],
 )
 def test_is_solve_failure(exc, expected):
     assert _is_solve_failure(exc) is expected
+
+
+def _raised_from(exc, cause):
+    """``exc`` as ``raise exc from cause`` leaves it."""
+    exc.__cause__ = cause
+    return exc
+
+
+@pytest.mark.parametrize(
+    "exc,expected",
+    [
+        (StepBudgetError("out of steps"), True),
+        # A fit whose every start failed is a RuntimeError chained to the solve failure.
+        (_raised_from(RuntimeError("all starts failed"), EquinoxRuntimeError("nan")), True),
+        (_raised_from(RuntimeError("outer"), _raised_from(RuntimeError("mid"), StepBudgetError("x"))), True),
+        (_raised_from(RuntimeError("all starts failed"), TypeError("bug")), False),
+        (TypeError("unsupported operand"), False),
+        (RuntimeError("no cause"), False),
+    ],
+)
+def test_caused_by_solve_failure_follows_the_cause_chain(exc, expected):
+    assert _caused_by_solve_failure(exc) is expected
+
+
+def test_caused_by_solve_failure_stops_on_a_cause_cycle():
+    a, b = RuntimeError("a"), RuntimeError("b")
+    a.__cause__, b.__cause__ = b, a
+    assert _caused_by_solve_failure(a) is False
 
 
 def _quadratic_bundle(fails):

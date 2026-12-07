@@ -19,7 +19,7 @@ from trame.app import get_server
 from aquakin_ui import forms
 from aquakin_ui.app import Editor
 from aquakin_ui.checks import CHECK_DELAY
-from aquakin_ui.icons import SVG
+from aquakin_ui.icons import COLOURS, OTHER_COLOUR, SVG, category_colour
 
 from .conftest import PROJECTS
 from .inprocess import InProcessWorker
@@ -350,6 +350,20 @@ def test_selecting_one_unit_opens_its_form_and_several_select_none(make_editor):
     assert ed.state.selected == "tank1" and ed.state.panel == "properties"
     assert ed.state.sel_kind == "CSTR"
     assert _with(ed.state.sel_rows, "volume", None) is not None
+
+
+def test_the_selected_units_header_takes_its_categorys_colour(make_editor):
+    """The form's header is tinted like the unit's card: its category's colour."""
+    ed, _ = make_editor(BSM1)
+    ed.on_select({"nodes": ["tank1"], "edges": []})
+    assert ed.state.sel_colour == COLOURS["reactor"]
+    ed.on_select({"nodes": ["clarifier"], "edges": []})
+    assert ed.state.sel_colour == COLOURS["separator"]
+
+
+def test_a_category_without_a_colour_of_its_own_is_grey():
+    assert category_colour("no-such-category") == OTHER_COLOUR
+    assert OTHER_COLOUR not in COLOURS.values()
 
 
 def test_a_refused_selection_is_sent_back_to_the_canvas(make_editor):

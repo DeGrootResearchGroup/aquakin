@@ -26,9 +26,8 @@ nor concentrating it in a few files makes the whole suite fast.
   also runs), so the rule holds even where the local hook is not enabled. The rule set and the per-file ignores live in `[tool.ruff]` in
   `pyproject.toml`: the selected families, and the ones measured and deliberately
   not selected, are listed with their reasons in the comment above `select`; the
-  line length is 100 (the width the package is written to), with
-  several rules `ignore`d against dedicated audit issues so each can be tackled — and
-  its ignore removed — in its own PR. **`ruff format` owns line width**, so `E501`
+  line length is 100 (the width the package is written to), and each `ignore`d
+  rule gives its reason on its line. **`ruff format` owns line width**, so `E501`
   is ignored (the formatter reflows all code to the line length and leaves only
   un-splittable lines — long string literals, refs in comments — over it, where
   E501 would be noise). `**/__init__.py` is exempt from import-sorting (`I001`)
@@ -127,11 +126,16 @@ nor concentrating it in a few files makes the whole suite fast.
   `aquakin.__all__` at build time. It skips the bare `labeled` event and the
   schedule / dispatch refresh, like the lint gate.
 - The fast tier (`$FAST_MARKERS` = `not validation and not slow`; `unit` and
-  `ui` on Python 3.12/3.15, `integration` on 3.12 only) runs on **every PR and
+  `ui` on Python 3.12/3.15, `integration` on 3.14 only) runs on **every PR and
   every push** and is the merge gate. Integration is the expensive fast job, so
-  it runs on one interpreter; the ends of the supported range (3.12 to 3.15)
-  are guarded by the 3.12 and 3.15 `unit` and `ui` jobs, so every supported
-  version runs on every PR. It is
+  it runs on one interpreter: 3.14, where coverage.py measures through
+  `sys.monitoring` and costs a shard almost nothing. On 3.12 its tracer, the
+  only one that can measure branches there, made a warm-cache integration
+  shard take about 450 s instead of 295 s; on 3.14 the same shard took about
+  235 s with coverage or without. The ends of the supported range (3.12 to
+  3.15) are guarded by the 3.12 and 3.15 `unit` and `ui` jobs on every PR,
+  and the integration and slow tiers run on 3.12 every night (**Nightly
+  checks**, below). It is
   two `pytest-split`-sharded jobs, each shard a fresh process pool of xdist
   workers (`-n 2`), **sharded for memory, not speed**, plus the unsharded `ui`
   job:
@@ -316,6 +320,12 @@ nor concentrating it in a few files makes the whole suite fast.
   artifacts with `gh run download` and commit the merged file to the PR by
   hand.
 
+  The budget check reports to the issue labelled `weekly-fast-tier-budget`
+  (`scripts/weekly_issue.py`, as the weekly checks below do): a failure opens
+  it, or comments on it while it is open, and the next clean refresh closes
+  it. It prints its advisory first and its verdict last, because the issue
+  quotes the end of its output.
+
   The per-shard jobs are **not** the required check. The **`fast-gate`**
   aggregator (job name **`fast gate`**) is: it `needs:` the unit, integration
   and ui matrices, `docs-examples`, `lint`, `typecheck`, `test-integrity`,
@@ -350,7 +360,7 @@ nor concentrating it in a few files makes the whole suite fast.
   check: a browser download and a served page are more moving parts than the
   merge gate should depend on.
 - The **`slow`** job (`pytest -m "slow and not validation and not heavy"`,
-  3.12) and **`validation`** job (`pytest -m "validation and not heavy"`,
+  3.14, for the same coverage cost as `integration`) and **`validation`** job (`pytest -m "validation and not heavy"`,
   3.12) run **only on push to `main`** (`if: github.event_name == 'push'`). They carry the multi-minute
   stiff/plant solves (the `slow` marker on `test_bsm2_dynamic`, `test_bsm1`,
   `test_biofilm`, `test_forward_sensitivity`)
@@ -365,7 +375,7 @@ nor concentrating it in a few files makes the whole suite fast.
   OOM-reclaimed mid-suite (~62 min in, SIGTERM / exit 143, before the timeout) —
   first the validation set, then the slow set once enough whole-plant tests
   landed. Sharding across N fresh processes bounds each process's footprint to
-  ~1/N (slow: 8 shards, 3.12; validation: 4 shards, 3.12). The
+  ~1/N (slow: 8 shards, 3.14; validation: 4 shards, 3.12). The
   partition is complete and disjoint, so coverage is unchanged. (pytest-split
   balances by `.test_durations` where recorded — now including the heaviest slow
   tests — else evenly by count; duration-balancing evens the wall time.) **But
@@ -612,6 +622,15 @@ the earlier steps did, so a failed install is reported too, with the log's last
 lines. Run `python scripts/run_scripts.py [--examples] [name ...]` locally on a
 clean working tree.
 
+**Nightly checks (`.github/workflows/nightly.yml`).** The integration and slow
+tiers on the oldest supported Python, 3.12, every night at 05:13 UTC and on
+demand; CI runs them on 3.14. The shards are CI's (the same selection, split,
+workers and timeouts) without coverage, which CI measures on 3.14. A failed
+shard keeps its log, and a final job reports them all to the issue labelled
+`nightly-oldest-python`, which the next clean night closes. Nightly rather than
+weekly because many PRs merge a day, so a failure then points at one day's
+merges. Not a required check.
+
 **Merge queue.** The workflow also runs on `merge_group`, the event of GitHub's
 merge queue. Choosing "Merge when ready" on an approved PR adds it to the queue.
 GitHub then builds `main` plus the PRs ahead of it plus this PR on a temporary
@@ -639,10 +658,11 @@ group size 1. Each queued PR then reruns the fast gate on the combination, about
 
 A green fast gate is the merge gate. The package requires Python 3.12 or later
 (`requires-python >= 3.12`), because the jax/jaxlib floor (0.12.1, the one JAX
-the suite runs on) requires it; CI tests 3.12 and 3.15, the ends of the
-supported range (3.13 and 3.14, between them, are not run). The `unit` and `ui` jobs run
-on both; `integration`, `slow`, `validation` and the heavy tier run on 3.12 only, since they are the expensive
-jobs. (Python 3.10 was dropped when the JAX stack stopped installing on it,
+the suite runs on) requires it. The `unit` and `ui` jobs run on 3.12 and 3.15,
+the ends of the supported range, on every PR; `integration` and `slow` run on
+3.14, where coverage costs almost nothing, and on 3.12 every night; `validation`
+and the heavy tier run on 3.12 only, since they are the expensive jobs. 3.13 is
+not run. (Python 3.10 was dropped when the JAX stack stopped installing on it,
 and 3.11 when the JAX floor was raised to 0.12.1: until then 3.11 ran a
 different, older JAX than the other versions, which only the weekly
 oldest-releases job tested.) When adding a runtime

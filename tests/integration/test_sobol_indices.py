@@ -186,7 +186,7 @@ def test_vector_output_gives_one_result_per_output():
     one_by_one = aquakin.sobol_indices(
         fn, rng, output_names=["p", "q"], n_samples=256, batched=False
     )
-    for a, b in zip(res, one_by_one):
+    for a, b in zip(res, one_by_one, strict=True):
         np.testing.assert_allclose(a.first_order, b.first_order, rtol=1e-12)
         np.testing.assert_allclose(a.total_order_ci, b.total_order_ci, rtol=1e-12)
 

@@ -229,7 +229,7 @@ def _setups(pair: _Pair, exps, t_end) -> tuple:
             exps,
             r.fit.parameter_names,
             params=r.fit.params,
-            transforms=dict(zip(r.fit.parameter_names, r.fit.transforms)),
+            transforms=dict(zip(r.fit.parameter_names, r.fit.transforms, strict=True)),
             t_end=t_end,
         )
         for r in pair.rivals
@@ -263,7 +263,7 @@ def _discrimination_value(setups, fitted, tobs, C0s, criterion):
         d = setups[0].outputs(ps[0], tobs, C0s) - setups[1].outputs(ps[1], tobs, C0s)
         return 0.5 * jnp.dot(d, d)
     ys, prediction_cov = [], 0.0
-    for setup, p, cov in zip(setups, ps, covs):
+    for setup, p, cov in zip(setups, ps, covs, strict=True):
         y, J = setup.outputs_and_jacobian(p, tobs, C0s)
         ys.append(y)
         prediction_cov = prediction_cov + J @ cov @ J.T

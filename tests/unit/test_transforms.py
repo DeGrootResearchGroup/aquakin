@@ -74,7 +74,7 @@ def test_calibration_values_unchanged():
         assert float(to_unconstrained(phys, kind)) == pytest.approx(0.3, rel=1e-9)
         # delta-method Jacobian dp/dtheta == d/dtheta from_unconstrained
         jac = float(dphysical_dunconstrained(from_unconstrained(theta, kind), kind))
-        ad = float(jax.grad(lambda z: from_unconstrained(z, kind))(theta))
+        ad = float(jax.grad(lambda z, kind=kind: from_unconstrained(z, kind))(theta))
         assert jac == pytest.approx(ad, rel=1e-9, abs=1e-12)
 
 

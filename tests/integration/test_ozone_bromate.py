@@ -42,7 +42,7 @@ def test_ozone_reduces_hypobromite_back_to_bromide(ozone_bromate):
     m = ozone_bromate
     C = m.concentrations({"O3": 2.0e-5, "HOBr": 1.0e-4, "Br-": 0.0, "BrO2-": 0.0, "BrO3-": 0.0, "OH": 0.0})
     params = m.default_parameters()
-    named = dict(zip(m.param_index, (float(params[i]) for i in m.param_index.values())))
+    named = dict(zip(m.param_index, (float(params[i]) for i in m.param_index.values()), strict=True))
     pH = 8.05
     cond = aquakin.SpatialConditions.uniform(1, pH=pH, OH_scavenging=1.0e7)
     dCdt = m.dCdt(C, params, cond.fields, 0)

@@ -192,6 +192,12 @@ def asm3_2step_n2o():
 
 
 @pytest.fixture(scope="session")
+def asmn_n2o():
+    """The shipped ASMN with the two-pathway AOB N2O model."""
+    return aquakin.load_model("asmn_n2o")
+
+
+@pytest.fixture(scope="session")
 def ozone_bromate():
     """The shipped ozone / bromate model."""
     return aquakin.load_model("ozone_bromate")

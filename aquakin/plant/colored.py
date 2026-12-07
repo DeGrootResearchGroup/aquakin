@@ -196,7 +196,7 @@ class ColoredJacobianManager:
                 cps[name] = (unit, unit.coupling_pattern())
 
         # Diagonal: each unit's self_pattern, placed on its own state block.
-        for name, (unit, cp) in cps.items():
+        for name, (_, cp) in cps.items():
             sp = np.asarray(cp.self_pattern, dtype=bool)
             if sp.size == 0:
                 continue

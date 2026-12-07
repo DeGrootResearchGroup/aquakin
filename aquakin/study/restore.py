@@ -28,6 +28,7 @@ from aquakin.study.common import (
     STREAMS_FILE,
     StudyError,
 )
+from aquakin.study.influents import StudyPlant
 from aquakin.utils.result_files import read_named_values, read_trajectory
 
 
@@ -153,14 +154,14 @@ def _saved_states(plant, out: Path, what: str, purpose: str) -> tuple[np.ndarray
     return times, states
 
 
-def saved_steady_state(flowsheet: Path, out: Path):
+def saved_steady_state(target: StudyPlant, out: Path):
     """The plant a steady-state simulation ran, its state as a solution of one
     time (``t = 0``) and its parameters, from ``final_state.yaml``.
 
     Parameters
     ----------
-    flowsheet : pathlib.Path
-        The spec the simulation built its plant from.
+    target : StudyPlant
+        The plant it ran: its flowsheet and any influent tables.
     out : pathlib.Path
         Its results folder.
 
@@ -172,10 +173,9 @@ def saved_steady_state(flowsheet: Path, out: Path):
     """
     import jax.numpy as jnp
 
-    from aquakin.plant import Plant
     from aquakin.plant.results import PlantSolution
 
-    plant = Plant.from_spec(flowsheet)
+    plant = target.build()
     params = plant.parameter_values(read_named_values(out / PARAMETERS_FILE))
     saved = read_named_values(out / FINAL_STATE_FILE)
     state = np.array(plant.initial_state(), dtype=float)

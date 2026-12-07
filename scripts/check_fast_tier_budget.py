@@ -171,19 +171,22 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     durations = json.loads(args.durations.read_text())
     problems = budget_problems(durations, fast_tier_ids(), RECORDED)
-    for line in problems:
-        print(line)
-    if not problems:
-        print(f"Every fast-tier test is within the {BUDGET:.0f} s budget or its recorded ceiling.")
+    # The advisory comes first and the verdict last: the failure's issue quotes
+    # the end of this output (scripts/weekly_issue.py).
     cheap = cheap_slow_tests(durations, slow_tier_ids())
     if cheap:
         print(
-            f"\nAdvisory: {len(cheap)} slow tests are recorded under {CHEAP:.0f} s. Consider "
+            f"Advisory: {len(cheap)} slow tests are recorded under {CHEAP:.0f} s. Consider "
             "moving each into the fast tier (unmark it, or give it a cheaper fixture); one "
             "that reads a module fixture may only look cheap because another test paid for it."
         )
         for line in cheap:
             print(line)
+        print()
+    for line in problems:
+        print(line)
+    if not problems:
+        print(f"Every fast-tier test is within the {BUDGET:.0f} s budget or its recorded ceiling.")
     return 1 if problems else 0
 
 

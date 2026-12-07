@@ -9,6 +9,7 @@ import pytest
 
 import aquakin
 from aquakin import LaplaceConfig, OptimizerConfig
+from aquakin.integrate._solver import StepBudgetError
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
@@ -302,16 +303,16 @@ def test_profile_all_failed_returns_unidentified(simple_model, monkeypatch):
     """If every inner fit fails, the profile is all-NaN: return a clean
     'unidentified' result (mle=nan, open CI) rather than raising on nanmin/
     nanargmin of an all-NaN array. Each failure must also surface as a warning
-    carrying the exception type (so a config bug is not silently swallowed)."""
+    carrying the exception type."""
     from aquakin.integrate import profile as profile_mod
 
     def _always_fail(*args, **kwargs):
-        raise RuntimeError("inner fit blew up")
+        raise StepBudgetError("inner fit blew up")
 
     monkeypatch.setattr(profile_mod, "calibrate", _always_fail)
     reactor = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(1, T=293.15))
     grid = np.linspace(0.1, 0.4, 5)
-    with pytest.warns(UserWarning, match="inner fit failed.*RuntimeError"):
+    with pytest.warns(UserWarning, match="inner fit failed.*StepBudgetError"):
         pr = aquakin.profile_likelihood(
             reactor,
             jnp.asarray([1.0, 0.0]),
@@ -557,7 +558,7 @@ def test_profile_forwards_the_calibrate_options(simple_model, monkeypatch):
 
     def _stub(*args, **kw):
         seen.append(kw)
-        raise RuntimeError("stub")
+        raise StepBudgetError("stub")  # a failed solve: every grid point is fitted
 
     monkeypatch.setattr(profile_mod, "calibrate", _stub)
     reactor = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(1, T=293.15))

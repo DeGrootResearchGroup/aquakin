@@ -54,5 +54,5 @@ def test_competition_matches_the_source(case):
     outcome, reference = CASES[case]
     shares = aquakin_grid.run(T, pH, f_hac)
     assert classify(shares) == outcome
-    for pop, ref in zip(("PAO", "CMP", "ALP"), reference):
+    for pop, ref in zip(("PAO", "CMP", "ALP"), reference, strict=True):
         assert shares[pop] == pytest.approx(ref, abs=0.03), pop

@@ -31,6 +31,7 @@ both :meth:`BatchReactor.solve` and :meth:`Plant.solve` expose it via an
 from __future__ import annotations
 
 import dataclasses
+import itertools
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
@@ -110,7 +111,7 @@ class Event:
             raise ValueError("direction must be -1, 0 or +1.")
         if self.at_times is not None:
             ts = [float(t) for t in self.at_times]
-            if any(b <= a for a, b in zip(ts, ts[1:])):
+            if any(b <= a for a, b in itertools.pairwise(ts)):
                 raise ValueError("at_times must be strictly increasing.")
             self.at_times = ts
 

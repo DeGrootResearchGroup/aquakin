@@ -21,7 +21,7 @@ or `evaluate` study reads another study's results (`fit:` / `simulation:`, below
 
 ## Modules
 
-`common.py` (file names, kinds, states, `StudyError`, time grids) < `templates.py` (`new_project`) < `running.py` (the run in
+`common.py` (file names, kinds, states, `StudyError`, time grids) < `influents.py` (`StudyPlant`) < `templates.py` (`new_project`) < `running.py` (the run in
 progress) < `project.py` (the project's `aquakin.yaml`) < `analysis.py` (what both targets share) < `reactor.py` (the reactor target) <
 `restore.py` (a saved plant) < `evaluation.py` (the evaluate kind) < `simulate.py` (a flowsheet
 study's plant, a simulation's run) < `study.py` (schema,
@@ -72,9 +72,9 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   **unfreezing deletes them and needs `discard_results=True`** (owner's decision:
   they do not describe the live plant). The editor asks first and offers a copy.
 - A flattened model has no `extends`, so `composition_base` finds its shipped
-  base by an unambiguous species match (`_base_by_species`); keep that working
-  when changing `aquakin/utils/composition.py`, or measured channels (TN, COD)
-  break in frozen studies.
+  base by an unambiguous species match (`_base_by_species`) and borrows its table
+  (an older copy declares none); keep that working when changing
+  `aquakin/utils/composition.py`, or measured channels break in frozen studies.
 - **A kind is one entry in each registry**, all keyed by `KINDS` (which
   `_Study.kind` accepts): its runner in `_RUNNERS` (`(folder, study, out,
   progress) -> files`; a flowsheet kind's is its `_PLANT_RUNNERS` analysis
@@ -210,11 +210,11 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
 
 ## Running
 
-- **A run builds its plant with `Plant.from_spec`** and never keeps a `Plant`
-  between runs: rebuilt plants of one spec share their compiled solves
-  (`.claude/rules/plant-solve.md`), so a repeat run compiles nothing, while a
-  kept plant would carry one run's changes into the next. A runner that
-  changes the plant (a temperature, a unit) gets its own compile, by design.
+- **A flowsheet study's plant is built only by `StudyPlant.build`** (`simulate.study_plant`,
+  the `influents:` tables put in a copy of the spec), so a run, a rebuilt run and an evaluation
+  see one plant. Never keep a `Plant` between runs: rebuilt plants of one spec share compiled solves
+  (`plant-solve.md`), while a kept plant carries one run's changes into the next; a runner
+  that changes the plant (a temperature, a unit) gets its own compile, by design.
 - **Progress and cancel** (`aquakin/progress.py`): `run_study(progress=)` passes
   the callable to the analysis; `Cancelled` (a `BaseException`) stops it and
   the run is recorded with outcome `cancelled` (state `"cancelled"`).

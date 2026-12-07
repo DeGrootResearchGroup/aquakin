@@ -10,6 +10,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.integrate._transforms import from_unconstrained, to_unconstrained
+from aquakin.integrate.calibration.multistart import _is_solve_failure
 from aquakin.integrate.calibration.saved import read_calibration, save_calibration
 from aquakin.integrate.reactor_parameters import parameter_model
 
@@ -351,7 +352,7 @@ class CalibrationResult:
         theta_map = np.array(
             [
                 float(to_unconstrained(jnp.asarray(self.params_named[n]), t))
-                for n, t in zip(names, self.transforms)
+                for n, t in zip(names, self.transforms, strict=True)
             ]
         )
 
@@ -437,6 +438,9 @@ class CalibrationResult:
         ValueError
             If ``draws`` is not given and there is no Laplace posterior, or
             ``draws`` does not have one column per model parameter.
+        RuntimeError
+            If no draw gives a finite trajectory. A draw whose solve fails is
+            left out of the band; any other error from a solve propagates.
         """
         if draws is None and self.posterior_cov is None:
             raise ValueError(
@@ -464,6 +468,8 @@ class CalibrationResult:
                     reactor.solve(C0_j, params=p, t_span=(0.0, t_end), t_eval=t_eval_j).C
                 )
             except Exception as exc:
+                if not _is_solve_failure(exc):
+                    raise
                 if first_error is None:
                     first_error = exc  # keep the first cause, to report if all fail
                 continue

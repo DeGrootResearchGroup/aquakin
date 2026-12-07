@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import jax.numpy as jnp
 
+from aquakin.core.declared_composition import DeclaredComposition
 from aquakin.core.gases import ModelGases
 from aquakin.core.hints import did_you_mean
 from aquakin.core.nodes import ASTNode, RateCallable
@@ -91,12 +92,11 @@ class CompiledModel:
     species_descriptions: dict[str, str] = field(default_factory=dict)
     # Each species' phase (aquakin.core.phases), declared or by the X-name rule.
     species_phases: dict[str, str] = field(default_factory=dict)
-    # Optional per-species content of conserved quantities (COD / N / P / S / Fe /
-    # charge / ...), in the species' own measure, declared in the YAML
-    # ``species[].composition`` block. Empty unless declared. Consumed by
-    # :meth:`composition` / :meth:`check_conservation`, so a model can carry its
-    # own conservation table instead of one hand-maintained elsewhere.
-    species_composition: dict[str, dict[str, float]] = field(default_factory=dict)
+    # The YAML ``species[].composition`` as written (a number or an expression
+    # per content; empty unless declared), and its compiled form, which
+    # :meth:`composition` evaluates at a parameter vector.
+    species_composition: dict[str, dict[str, float | str]] = field(default_factory=dict)
+    declared_composition: DeclaredComposition | None = None
     # Declared units for the rate-constant parameters (keyed by namespaced name,
     # e.g. ``"O3_Br_direct.k1"``) and the condition fields (keyed by field name).
     # Advisory metadata carried verbatim from the YAML; consumed only by the
@@ -887,30 +887,21 @@ class CompiledModel:
         """The per-species conserved-quantity content table for this model.
 
         Returns ``{species: {quantity: content}}`` -- the content of each
-        conserved quantity (``COD`` / ``N`` / ``P`` / ``S`` / ``Fe`` / ...) per
-        unit of the species' own measure. This is the table a conservation check
-        dots against the stoichiometry (:meth:`check_conservation`) and that a
-        results-level balance dots against concentrations.
-
-        Resolution order:
-
-        1. the model's own declared ``species[].composition`` metadata, if any;
-        2. otherwise the shipped role-based table
-           (:func:`aquakin.composition_table`) for the ASM / ADM families, which
-           reads the model's composition *parameters* (so a calibrated N / P
-           fraction flows through);
-        3. otherwise an empty table (no metadata available).
+        conserved quantity (``COD`` / ``N`` / ``P`` / ``S`` / ...) per unit of
+        the species' own measure, which :meth:`check_conservation`, measured
+        channels and :meth:`Plant.mass_balance <aquakin.plant.Plant.mass_balance>`
+        all read. It is the model's declared ``species[].composition``; for a
+        model that declares none, ADM1's table or that of the shipped model it
+        has the species of (:func:`aquakin.composition_table`); else empty.
 
         Parameters
         ----------
         params : array-like, optional
-            Parameter vector passed to the shipped role-based fallback so the
-            table tracks a calibrated / run composition. Ignored when the model
-            declares its own (literal) ``composition:`` metadata.
+            Parameter vector at which contents written as expressions of
+            parameters (``i_XB``) are evaluated; the defaults if omitted.
         electron_acceptor_cod : bool, default True
-            Passed to the shipped role-based fallback (``False`` selects the
-            lab-COD convention; see :func:`aquakin.composition_table`). Ignored
-            for declared metadata.
+            ``False`` selects the lab-COD convention: a declared species flagged
+            ``excluded_from_lab_cod`` carries no COD.
         """
         from aquakin.core import introspect
 

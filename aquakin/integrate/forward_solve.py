@@ -310,8 +310,8 @@ def _wrms_max_row(v, scale):
 
 
 def _weighted(weights, ks):
-    """``sum_j weights[j] * ks[j]`` over the leading stages."""
-    return sum(w * k for w, k in zip(weights, ks))
+    """``sum_j weights[j] * ks[j]`` over the leading ``len(weights)`` stages."""
+    return sum(w * k for w, k in zip(weights, ks[: len(weights)], strict=True))
 
 
 def _anderson_correction(f, dF, dX, valid, weight):

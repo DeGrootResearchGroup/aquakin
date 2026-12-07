@@ -47,9 +47,31 @@ _AUTO_TOKENS = frozenset({"auto", "?"})
 _RESID_TOL = 1.0e-9
 
 
+def _coeff_str(coef: Any) -> str:
+    """Write a known coefficient into an emitted stoichiometry expression.
+
+    A number is written with ``repr``, not ``str``: the expression is parsed again
+    downstream, so it needs the round-trippable full-precision literal (the
+    weights it is multiplied by are formatted with ``!r`` for the same reason).
+    """
+    return repr(float(coef)) if isinstance(coef, (int, float)) else str(coef)
+
+
 def is_auto(coef: Any) -> bool:
     """True if a stoichiometric coefficient is the ``auto`` / ``?`` sentinel."""
     return isinstance(coef, str) and coef.strip() in _AUTO_TOKENS
+
+
+def _numeric_content(species_composition: dict, sp: str, q: str, rxn_name: str) -> float:
+    """Species ``sp``'s declared content of ``q`` (0 when absent), refusing an expression."""
+    value = species_composition.get(sp, {}).get(q, 0.0)
+    if isinstance(value, str):
+        raise ValueError(
+            f"reaction '{rxn_name}': its 'auto' coefficient is balanced on the "
+            f"composition of '{sp}', whose {q} content is an expression ({value!r}); "
+            f"'auto' needs numeric contents, so write the coefficient instead of 'auto'."
+        )
+    return float(value)
 
 
 def resolve_auto_coefficients(reactions, species_composition: dict, model_conserved_for) -> None:
@@ -63,7 +85,8 @@ def resolve_auto_coefficients(reactions, species_composition: dict, model_conser
         an optional per-reaction ``conserved_for``). Mutated in place.
     species_composition : dict
         ``{species: {quantity: content}}`` -- the per-species conserved-quantity
-        content (the declared ``composition:`` metadata).
+        content (the declared ``composition:`` metadata, as written: a content
+        that is an expression cannot be balanced on and is refused).
     model_conserved_for : list[str] or None
         The model-level default list of conserved quantities, used for any
         reaction that does not declare its own ``conserved_for``.
@@ -74,7 +97,7 @@ def resolve_auto_coefficients(reactions, species_composition: dict, model_conser
         If an ``auto`` reaction declares nothing to conserve it from, or the
         resulting system is under-determined, or (numeric case) the declared
         balances cannot all be satisfied at once, or (symbolic case) the system is
-        not square.
+        not square, or a content the balance reads is an expression.
     """
     for rxn in reactions:
         stoich = rxn.stoichiometry
@@ -96,8 +119,8 @@ def resolve_auto_coefficients(reactions, species_composition: dict, model_conser
         # (the symbolic path); all-numeric neighbours fold to a constant.
         symbolic = any(not isinstance(stoich[sp], (int, float)) for sp in known)
 
-        def content(sp: str, q: str) -> float:
-            return float(species_composition.get(sp, {}).get(q, 0.0))
+        def content(sp: str, q: str, rxn=rxn) -> float:
+            return _numeric_content(species_composition, sp, q, rxn.name)
 
         n_eq, n_unknown = len(conserved), len(auto_species)
         # M[q, a] is auto-species a's content of quantity q.
@@ -155,19 +178,10 @@ def resolve_auto_coefficients(reactions, species_composition: dict, model_conser
                 f"a `conserved_for` quantity, or make the coefficients numeric."
             )
         Minv = np.linalg.inv(M)
-
-        def coeff_str(sp: str) -> str:
-            c = stoich[sp]
-            # repr (not str) for the numeric case: the emitted expression string is
-            # re-parsed downstream, so use the round-trippable full-precision float
-            # literal rather than a possibly-truncated str. (Same reason the ``w``
-            # weights below are formatted with ``!r``.)
-            return repr(float(c)) if isinstance(c, (int, float)) else str(c)
-
         for a, sp in enumerate(auto_species):
             terms = []
             for ksp in known:
                 w = -float(sum(Minv[a, q] * content(ksp, qn) for q, qn in enumerate(conserved)))
                 if abs(w) > _RESID_TOL:  # drop structural-zero weights
-                    terms.append(f"({w!r}) * ({coeff_str(ksp)})")
+                    terms.append(f"({w!r}) * ({_coeff_str(stoich[ksp])})")
             stoich[sp] = " + ".join(terms) if terms else "0.0"

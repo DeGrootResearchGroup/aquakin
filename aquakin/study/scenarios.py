@@ -37,11 +37,12 @@ from aquakin.study.evaluation import (
     evaluator,
     write_evaluation,
 )
+from aquakin.study.influents import StudyPlant
 from aquakin.study.simulate import (
-    _flowsheet,
     _initial_state,
     _run_simulate,
     simulate_index_inputs,
+    study_plant,
 )
 from aquakin.utils.result_files import read_table, write_table, write_yaml
 
@@ -107,10 +108,13 @@ def scenario_overrides(study) -> dict[str, dict[str, float]]:
         )
     names = list(study.sweep)
     values = [_times(study.sweep[n]) for n in names]
-    for name, vals in zip(names, values):
+    for name, vals in zip(names, values, strict=True):
         if not vals:
             raise StudyError(f"sweep: {name} has no values")
-    return {_sweep_name(point): dict(zip(names, point)) for point in itertools.product(*values)}
+    return {
+        _sweep_name(point): dict(zip(names, point, strict=True))
+        for point in itertools.product(*values)
+    }
 
 
 def _check_overrides(plant, study, runs: dict) -> None:
@@ -155,16 +159,15 @@ def run_scenarios(folder: Path, study, out: Path, progress) -> list[Path]:
         settings do not suit the runs (a window on a steady state), a run's
         evaluation is refused, or no scenario ran.
     """
-    from aquakin.plant import Plant
     from aquakin.progress import report
 
     report(progress, "setup", 0, None, "building the plant")
-    flowsheet = _flowsheet(folder, study)
-    plant = Plant.from_spec(flowsheet)
+    target = study_plant(folder, study)
+    plant = target.build()
     runs = scenario_overrides(study)
     _check_overrides(plant, study, runs)
     settings = evaluation_settings(study, study.time is None, "each scenario is")
-    index_inputs = simulate_index_inputs(flowsheet, study)
+    index_inputs = simulate_index_inputs(target.flowsheet, study)
     # Every row gives each parameter any scenario overrides (a baseline's own
     # value included), so the table compares like with like.
     varied = list(dict.fromkeys(p for overrides in runs.values() for p in overrides))
@@ -188,7 +191,7 @@ def run_scenarios(folder: Path, study, out: Path, progress) -> list[Path]:
             shutil.rmtree(sub)
             record[name] = {"parameters": overrides, "outcome": "failed", "error": str(exc)}
             continue
-        evaluation = _evaluate(sub, flowsheet, study, name, settings)
+        evaluation = _evaluate(sub, target, study, name, settings)
         figures, figure_units = evaluation_figures(evaluation)
         rows[name] |= figures
         units |= figure_units
@@ -204,7 +207,7 @@ def run_scenarios(folder: Path, study, out: Path, progress) -> list[Path]:
     return written
 
 
-def _evaluate(results: Path, flowsheet: Path, study, name: str, settings):
+def _evaluate(results: Path, target: StudyPlant, study, name: str, settings):
     """One run's evaluation, as an evaluate study evaluates a simulation.
 
     Raises
@@ -214,7 +217,7 @@ def _evaluate(results: Path, flowsheet: Path, study, name: str, settings):
         streams cannot give): the same settings would refuse every run.
     """
     try:
-        return evaluator(results, flowsheet, study, f"scenario {name}", settings)()
+        return evaluator(results, target, study, f"scenario {name}", settings)()
     except (ValueError, KeyError) as exc:
         message = exc.args[0] if isinstance(exc, KeyError) and exc.args else exc
         raise StudyError(f"the evaluation of scenario {name!r}: {message}") from exc

@@ -249,7 +249,7 @@ def test_a_plant_fit_saves_its_state_and_models_by_name(cstr_plant, tmp_path):
     assert list(read_named_values(folder / saved.PARAMETERS_FILE)) == cstr_plant.parameter_names()
     c0, _, columns = read_matrix(folder / saved.INITIAL_STATES_FILE)
     named = cstr_plant.named_state(fit.C0_fitted[0])
-    assert dict(zip(columns, c0[0])) == {
+    assert dict(zip(columns, c0[0], strict=True)) == {
         f"{u}.{n}": v for u, values in named.items() for n, v in values.items()
     }
     loaded = aquakin.load_calibration(folder)

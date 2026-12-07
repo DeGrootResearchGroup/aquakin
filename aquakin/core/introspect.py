@@ -133,11 +133,8 @@ def model_composition(
 ) -> dict[str, dict[str, float]]:
     """Per-species conserved-quantity content table (body of ``composition``).
 
-    Declared ``species[].composition`` metadata first, else the shipped
-    role-based table, else empty.
+    :func:`aquakin.composition_table`, or empty for a model without one.
     """
-    if model.species_composition:
-        return {sp: dict(c) for sp, c in model.species_composition.items()}
     from aquakin.utils.composition import composition_table
 
     try:

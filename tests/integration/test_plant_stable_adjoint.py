@@ -415,6 +415,29 @@ def test_stable_adjoint_initial_state_gradient_matches_jax_adjoint(make_cstr_pla
     assert np.allclose(g_stable, g_jax, rtol=1e-3, atol=1e-9)
 
 
+def test_colored_jacobian_decision_is_none_only_for_a_layout_error(make_cstr_plant, monkeypatch):
+    """While the state layout cannot be built (a wiring or units error, which
+    the plant raises as ``ValueError`` / ``KeyError``) the decision is ``None``;
+    any other error, such as a bug in a unit, propagates instead of being
+    reported as "no layout yet"."""
+    from aquakin.plant.errors import WiringError
+
+    plant = make_cstr_plant()
+
+    def unwired():
+        raise WiringError("tank.inlet is not fed")
+
+    monkeypatch.setattr(plant, "initial_state", unwired)
+    assert plant.colored_jacobian_decision() is None
+
+    def broken():
+        raise AttributeError("'CSTRUnit' object has no attribute 'volum'")
+
+    monkeypatch.setattr(plant, "initial_state", broken)
+    with pytest.raises(AttributeError, match="volum"):
+        plant.colored_jacobian_decision()
+
+
 def test_auto_colored_backward_is_size_gated(make_cstr_plant):
     """``colored_jacobian="auto"`` (the default) colors the stable-adjoint
     backward only on a plant of at least ``_COLORED_BACKWARD_MIN_STATES``

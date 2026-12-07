@@ -236,7 +236,7 @@ def fit(
     final_full = p0_full.at[free_indices_arr].set(jnp.asarray(result.x))
     return FitResult(
         params=final_full,
-        params_named={name: float(v) for name, v in zip(free_params, result.x)},
+        params_named={name: float(v) for name, v in zip(free_params, result.x, strict=True)},
         loss=float(result.fun) * loss_scale,
         converged=bool(result.success),
         message=str(result.message),

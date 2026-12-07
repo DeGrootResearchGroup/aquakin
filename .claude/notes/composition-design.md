@@ -1,6 +1,12 @@
 # Composition declared in the model file (#727 step 9) — design
 
-**Status: decided, not built (2026-12-07).** The owner chose option A on #727:
+**Status: built (2026-12-07): the format (pull request 1 below) and the ASM
+migration (pull request 2).** The ASM tables are pinned to the numbers the code
+tables gave by `tests/fixtures/asm_composition_tables.json`. `asm2d_chemp`'s
+iron species were given a composition in the migration (it had none, so its
+table was empty). `utils/balance.py`'s `NITRATE_SPECIES_NAMES` was kept: it
+drives `check_nitrogen`'s auto-detection, and deriving it from the flags would
+change which species that picks. The owner chose option A on #727:
 a species' `composition:` values may be expressions of parameters and numbers,
 with a per-species flag that leaves its COD out of the lab-COD convention, so
 the ASM family's COD / N / P content moves from `utils/composition.py` into the
@@ -114,6 +120,14 @@ it.)
 - `full-ci`.
 
 ## Pull requests
+
+As built in the first: `core/param_expressions.py` compiles a content (and a
+stoichiometric coefficient) to `f(params)`; `core/declared_composition.py`
+holds the table as written (`CompiledModel.species_composition`) and its
+compiled form (`declared_composition`), evaluated by `model.composition`;
+`canonical_content` reads that, so the mass balance's own fallback to the
+declared table went. `wats_sewer` and its three test fixtures gained
+`S_CO2: composition: {}`, which changes their fingerprints but no number.
 
 1. The format: expression values, the marker, the one evaluation, the `auto`
    refusal, `docs/model_format.md`, the schema rule rewritten. No shipped model

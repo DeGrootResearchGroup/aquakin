@@ -33,6 +33,7 @@ Saez, P.B. & Rittmann, B.E. (1992). Accurate pseudoanalytical solution for
 steady-state biofilms. Biotechnology and Bioengineering 39(7), 790-793.
 """
 
+import itertools
 import math
 import os
 
@@ -128,7 +129,7 @@ def test_layer_convergence_is_second_order(model):
     thickness = 20.0 * DELTA
     exact = _exact_flux()
     errors = [abs(_flux(model, thickness, n) / exact - 1.0) for n in (16, 32, 64, 128)]
-    ratios = [b / a for a, b in zip(errors, errors[1:])]
+    ratios = [b / a for a, b in itertools.pairwise(errors)]
     assert all(0.2 < r < 0.3 for r in ratios), f"not second order: {errors} -> {ratios}"
 
 

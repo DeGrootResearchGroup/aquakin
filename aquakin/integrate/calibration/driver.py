@@ -207,7 +207,7 @@ def _fit_result(problem: _CalibrationProblem, fm, cfg: _FitConfig, bundle, resul
         for k, (C0_i, *_rest) in enumerate(problem.datasets):
             vals = np.asarray(problem.ic_pools(ic_opt[k * mt : (k + 1) * mt], C0_i))
             C0_fitted.append(C0_i.at[problem.ic_species_idx].set(jnp.asarray(vals)))
-            ic_named.append({s: float(v) for s, v in zip(problem.free_ic, vals)})
+            ic_named.append({s: float(v) for s, v in zip(problem.free_ic, vals, strict=True)})
         if problem.ic_fixed_total:
             ic_fractions = [
                 {s: v / sum(pools.values()) for s, v in pools.items()} for pools in ic_named

@@ -14,6 +14,7 @@ import pytest
 
 import aquakin
 from aquakin import FreeICConfig, OptimizerConfig
+from aquakin.integrate._solver import StepBudgetError
 from aquakin.plant import CSTRUnit, Plant
 from aquakin.plant.influent import InfluentSeries
 from tests.conftest import FIXTURES
@@ -1236,7 +1237,7 @@ def test_plant_gauss_newton_through_solve_residual_repeats(simple_model, mode, m
         plant.calibrate(obs_B, t_obs, [PARAM], params=base, **fit)
     ks = (0.05, 0.06, 0.07)
     residuals = [np.asarray(seen["bundle"].res_j(jnp.asarray([np.log(k)]))) for k in ks]
-    for k, residual in zip(ks, residuals):
+    for k, residual in zip(ks, residuals, strict=True):
         p = base.at[gidx].set(k)
         sol = plant.solve(t_span=(1.0, 20.0), t_eval=t_obs, params=p)
         B = np.asarray(plant.stream(sol, "tank", p).C_named("B"))
@@ -1338,7 +1339,7 @@ def test_plant_identifiability_pads_a_kinetic_only_vector(setpoint_plant, monkey
 
     def _stub(plant, observations, t_obs, free, *, params, **kw):
         pinned.append(float(params[plant.parameter_index(SETPOINT)]))
-        raise RuntimeError("stub")
+        raise StepBudgetError("stub")  # a failed solve: every grid point is fitted
 
     monkeypatch.setattr(ident, "calibrate_plant", _stub)
     with pytest.warns(UserWarning, match="inner fit failed"):

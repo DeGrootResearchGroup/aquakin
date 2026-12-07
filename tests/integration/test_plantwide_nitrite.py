@@ -73,9 +73,9 @@ def test_without_nitrite_every_process_runs_as_in_the_bio_p_level(nitrite, bio_p
         XGAOA=200.0, XGLY_GAOA=50.0, XPHA_GAOA_AC=10.0, XPHA_GAOA_PR=15.0,
     )  # fmt: skip
     r_n = dict(zip(nitrite.reaction_names, np.asarray(
-        nitrite.rates(_vector(nitrite, state), nitrite.default_parameters(), _conditions(), 0))))
+        nitrite.rates(_vector(nitrite, state), nitrite.default_parameters(), _conditions(), 0)), strict=True))
     r_b = dict(zip(bio_p.reaction_names, np.asarray(
-        bio_p.rates(_vector(bio_p, state), bio_p.default_parameters(), _conditions(), 0))))  # fmt: skip
+        bio_p.rates(_vector(bio_p, state), bio_p.default_parameters(), _conditions(), 0)), strict=True))  # fmt: skip
     split = [name for name in r_b if f"{name}_NO3_NO2" in r_n]
     assert len(split) == 11  # 3 heterotroph and 8 PAO anoxic processes (GAOs have none)
     for name, rate in r_b.items():
@@ -104,7 +104,7 @@ def test_anammox_stoichiometry_is_strous(nitrite):
 def _rates_at(model, state, T, pH):
     conditions = {"T": jnp.asarray([T]), "pH": jnp.asarray([pH])}
     rates = model.rates(_vector(model, state), model.default_parameters(), conditions, 0)
-    return dict(zip(model.reaction_names, np.asarray(rates)))
+    return dict(zip(model.reaction_names, np.asarray(rates), strict=True))
 
 
 @pytest.mark.parametrize(("T", "pH"), [(293.15, 7.0), (288.15, 7.8)])
@@ -196,7 +196,7 @@ def _net_max_growth(nitrite, T):
     big = 1e9
     state = dict(SO2=big, SNH4=big, SNO2=big, SPO4=big, XAOB=1.0, XNOB=1.0)
     conditions = {"T": jnp.asarray([T]), "pH": jnp.asarray([7.0])}
-    r = dict(zip(nitrite.reaction_names, np.asarray(nitrite.rates(_vector(nitrite, state), p, conditions, 0))))
+    r = dict(zip(nitrite.reaction_names, np.asarray(nitrite.rates(_vector(nitrite, state), p, conditions, 0)), strict=True))
     return r["growth_of_AOB"] - r["decay_of_XAOB"], r["growth_of_NOB"] - r["decay_of_XNOB"]
 
 

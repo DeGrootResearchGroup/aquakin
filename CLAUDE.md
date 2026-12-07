@@ -16,8 +16,8 @@ relevant rather than every session:
 
 When you change a subsystem, the matching rule below is the authoritative
 guidance for it — keep it updated as part of the change (this file's Post-Change
-Checklist still governs). How to keep these files useful is in **Maintaining the
-Claude-facing files** at the end.
+Checklist still governs). How to keep these files useful is in
+`.claude/rules/claude-files.md`, which loads when you edit them.
 
 > **A path-scoped rule only loads for its own paths.** Writing
 > `aquakin/plant/measures.py` loads `plant.md` and *not* `core.md`, so guidance
@@ -34,6 +34,7 @@ Claude-facing files** at the end.
 
 | Rule | Loads for | Covers |
 |---|---|---|
+| `.claude/rules/claude-files.md` | `CLAUDE.md`, `.claude/**` | how to write and place a rule, a note or a line of `CLAUDE.md`: invariants with reasons, scoped to the files they govern, the 250-line budget, and what a rule proposal gives |
 | `.claude/rules/docs.md` | `README.md`, the published docs pages, `docs/conf.py`, the root `conftest.py` | the user documentation: the five sections and their landing pages, one topic in one place, the page-length budget and how to split a page, and the code examples as tests (Sybil) |
 | `.claude/rules/tests.md` | `tests/**` | what makes a test able to fail, gradient tests, shared fixtures, the tiers and what CI actually runs |
 | `.claude/rules/core.md` | `aquakin/core/**`, `aquakin/utils/**` | AST rate evaluation, parser, **the one expression tokenizer (`core/lexer.py`) every expression language shares**, `SpatialConditions`, parameter namespacing |
@@ -68,36 +69,13 @@ Claude-facing files** at the end.
 | `docs/ci.md` | the CI architecture (sharding, gates, heavy runner, labels, the OOM memory watchdog) |
 | `docs/project_reference.md` | reference moved out of this file: the data flow and rate signature, x64 details, the technology stack, the testing layers, the docstring example, the OpenFOAM coupling plan, key literature |
 
-**Claude-facing notes (`.claude/notes/`, never auto-load — dated investigation logs, read when a
-task needs the detail):**
+**Claude-facing notes** (`.claude/notes/`, never auto-load): dated
+investigation logs and design records, listed in `.claude/notes/README.md`;
+read the one a task needs.
 
-| Note | Contents |
-|---|---|
-| `.claude/notes/studies-design.md` | the studies design and the owner's decisions (live / frozen, replace with a warning, version notes, unfreezing discards results) |
-| `.claude/notes/results-files-design.md` | decided and implemented (steps 1–5): study results as files (an index, summaries, unit states per unit, one `read_results` for every front end), with the format size measurements |
-| `.claude/notes/charts-design.md` | decided and built: charts as one `ChartSpec` in core, drawn as SVG (editor, docs) and by matplotlib (notebooks, the MCP's PNG) |
-| `.claude/notes/composition-design.md` | decided, not built (#727 step 9): composition declared in the model file as parameter expressions, a flag that leaves a species' COD out of lab COD, one evaluation for every consumer, the ASM tables' migration and its verification |
-| `.claude/notes/indices-compliance-design.md` | decided and built (#1036): performance indices and effluent compliance from a study (roles, limits, an `evaluate` kind, its streams-only evaluation and settings, #1133) |
-| `.claude/notes/plantwide-model-design.md` | draft proposal for a unified plant-wide model built from the literature: the `extends:` chain, state set, sources per level, validation plan, open decisions |
-| `.claude/notes/rate-kernel-log.md` | the vectorized rate kernel's compile measurements (jaxpr share, reduction, end-to-end speedup per model) |
-| `.claude/notes/plant-solve-log.md` | accuracy and validation measurements behind the recycle-resolution rules (affine residuals, `rho`, fixed-pass errors, IFT gradient checks) |
-| `.claude/notes/schema-log.md` | the shipped models' temperature-correction and prior-width figures, and the `extends:` size saving, behind the schema rules |
-| `.claude/notes/plant-log.md` | plant measurements moved out of `plant.md`: the vectorized stream reconstruction and the primary-clarifier inflow filter against the BSM2 benchmark |
-| `.claude/notes/differentiation-log.md` | the reverse-mode overflow investigation, per-model `dtmax` thresholds, the reactor forward-sensitivity and `shared_factor` measurements, the discrete-adjoint accuracy figures |
-| `.claude/notes/plant-sensitivity-log.md` | `Plant.solve_sensitivity` corrector measurements (#654), the lean loop's stage-Newton drift diagnostic and its Anderson acceleration |
-| `.claude/notes/test-memory-log.md` | the per-module release of compiled programs in the tests and the integration job's `-n 4`: memory and wall time per shard, with and without it |
-| `.claude/notes/axial-colored-jacobian-log.md` | the axial-flow reactors' coloured, banded implicit step: dense vs coloured timings at 10–400 cells, the per-operation costs behind the block-tridiagonal solve and the `"auto"` gate |
-
-**Published documentation site** (Sphinx/MyST → Read the Docs; built from
-`docs/conf.py`, gated `-W` in CI). These are **user-facing** — keep dev-internal
-detail (bug history, issue numbers, SUMO spreadsheets, test/script paths) out of
-them:
-
-| Page | Contents |
-|---|---|
-| `docs/index.md` | landing page + the hidden root toctree; its five entries are the site's top navigation bar |
-| `docs/models.md`, `docs/simulation.md`, `docs/analysis.md`, `docs/reference.md` | section landing pages: a "which page do I need" table and the section's toctree (a new page goes in one of them, not in `index.md`) |
-| the pages in each landing page's toctree | the guide (by task) and the reference (`model_format.md`, `public_api.md`, the generated `api.md`); how they stay organized is in `.claude/rules/docs.md` |
+**Published documentation site** (Sphinx/MyST → Read the Docs, built from
+`docs/conf.py`, gated `-W` in CI): user-facing pages; their sections, landing
+pages and rules are in `.claude/rules/docs.md`, which loads for them.
 
 ---
 
@@ -217,7 +195,10 @@ anyone but the original authors and rot immediately. Explain the code on its
 own terms (what the math/logic is and why), not by pointing at something the
 reader cannot see. Genuine scientific provenance belongs in a model YAML's
 `references:` block as a proper literature citation, not scattered through code
-comments.
+comments. One exception: the published names of a benchmark's reference
+implementation (the IWA BSM settlers `settler1dv4` / `settler1dv5_bsm2`,
+`MODELTYPE`, `asm1init`) may be named to say exactly which benchmark behaviour
+an option reproduces, since they are public and identify it precisely.
 
 
 ## Spelling Convention
@@ -596,58 +577,15 @@ same task before marking it complete.
 
 ## Maintaining the Claude-facing files
 
-Every line of a rule is read on every edit of the files it matches, so a rule
-earns its place only if it changes what gets written.
-
-- **A rule states an invariant and its reason**: what must stay true, what must
-  be reused, what must not be done, and the one-sentence why. Write it as
-  "do / do not / must", under a heading someone can find.
-- **Not in a rule** (they go where they are read only when needed):
-  measurements, timings and A/B results → `.claude/notes/` or
-  `docs/plant_performance.md`; the history of a bug and issue numbers → the
-  commit and the changelog; a description of what a function does → its
-  docstring; an inventory of which tests cover a feature → nowhere (the tests
-  are greppable, and the list rots).
-- **Scope a rule to the files it governs.** A topic that concerns a few modules
-  gets its own file with those paths (the `plant-*.md`, `core-*.md` and
-  `integration-*.md` files), so editing one unit does not load the recycle
-  solver's rules. Keep a rule file under about 250 lines; past that, split it
-  or move narrative out. `tests/unit/test_size_limits.py` checks this budget (and
-  each rule's `paths:` and Index row), recording the files already over it.
-- **Change a rule in the same commit as the code it describes**, and delete the
-  rule text for anything removed. A rule that names a function that no longer
-  exists is worse than no rule. `tests/unit/test_rule_references.py` checks that
-  the repository paths, pytest node ids and private or repo-qualified
-  Python names in backticks in this file and the rules still exist; bare public
-  names are not checked, so look for those yourself after a rename.
-- **A new rule file gets a row in the Index above.**
+How to write and place a rule, a note or a line of this file, and what a rule
+proposal gives, is `.claude/rules/claude-files.md`; it loads when you edit this
+file or anything under `.claude/`.
 
 ### Proposing a rule
 
 When a task turns up a mistake that a rule or a check would have prevented
 (yours, an earlier agent's, or one a reviewer caught), **propose** it under
 "Rule proposals" in the PR description, and in the hand-off when there is no
-PR. Do not stop the task to ask, and do not add the rule in the same PR unless
-the owner says so: a new rule is a convention, so it is the owner's decision.
-Each proposal gives:
-
-- **What went wrong**, concretely: the file, commit, review comment or failed run.
-- **Whether a check could replace prose.** Prefer, in order: a test or lint
-  check (as `test_size_limits.py` and `test_rule_references.py` do), a hook, a
-  path-scoped rule, this file. A check cannot go unread and costs no context.
-- **The rule text** in the "do / do not / must + one-sentence why" form above.
-- **Where it goes**, and why that file's `paths:` would have loaded it at the
-  moment the mistake was made. A rule that exists but sat in a file that was not
-  loaded needs moving, not a duplicate.
-- **What it replaces or makes redundant**, so the rules do not only grow.
-
-The bar is "would this rule have changed what got written?" If an existing rule
-was loaded and ignored anyway, propose rewording or relocating it rather than
-adding another. Leave the section empty when there is nothing to propose; a
-proposal written to fill it is noise.
-
-The topic files were split out of `plant.md`, `integration.md` and `core.md`
-verbatim, so most of their text still predates these guidelines: it is accurate
-but reads as a narrative log. Condense a section to its invariants when you next
-change the code it covers, moving any measurement worth keeping to
-`.claude/notes/`.
+PR, in the form `.claude/rules/claude-files.md` gives. Do not stop the task to
+ask, and do not add the rule in the same PR unless the owner says so: a new rule
+is a convention, so it is the owner's decision.
