@@ -19,6 +19,14 @@ import pytest
 import aquakin
 from aquakin import AxialGeometry, DispersedFlowReactor, SolverSettings, TanksInSeries
 from aquakin.core.time_expr import TimeExpressionError
+from aquakin.integrate import dispersed_flow
+from aquakin.integrate.banded import BlockTridiagonalLU
+from aquakin.integrate.colored_jacobian import (
+    REACTOR_COLORED_MIN_STATES,
+    colored_implicit_solver,
+    materialize_colored_jacobian,
+)
+from aquakin.integrate.dispersed_flow import _compile_inlet
 from aquakin.utils.rtd import fit_dispersion, fit_tanks_in_series
 
 COND = aquakin.SpatialConditions.uniform(T=293.15)
@@ -291,6 +299,99 @@ def test_gradient_in_k_and_the_dispersion_number_matches_a_central_difference(si
     fd_d = (loss(K, 0.1 + h) - loss(K, 0.1 - h)) / (2 * h)
     np.testing.assert_allclose([float(g) for g in grad], [fd_k, fd_d], rtol=1e-6)
     assert float(grad[1]) > 0  # more dispersion, more bypass, more A at the outlet
+
+
+# --- the coloured, banded implicit step -----------------------------------------------
+
+
+def _reactor(model, n_cells, colored, rtol=1e-8):
+    integrator = aquakin.IntegratorConfig(colored_jacobian=colored)
+    return DispersedFlowReactor(
+        model,
+        COND,
+        AxialGeometry(LENGTH, n_cells),
+        VELOCITY,
+        dispersion_number=0.01,
+        settings=SolverSettings(rtol, integrator=integrator),
+        inlet={"A": "step(t)"},
+    )
+
+
+def test_the_colored_jacobian_is_the_dense_one_and_its_solve_is_banded(simple_model):
+    """On 12 cells the step Jacobian formed from the traced pattern equals
+    ``jax.jacfwd`` of the right-hand side at a random state, in 6 colours
+    rather than 24 Jacobian-vector products, and ``I - gamma.dt.J`` takes the block solve."""
+    reactor = _reactor(simple_model, 12, True)
+    params, dispersion, fields = reactor._inputs(None, None)
+    constants, expressions = reactor._inlet(None)
+    rhs = reactor._make_rhs(fields, _compile_inlet(simple_model, expressions))
+    shape = (12, 2)
+
+    def flat(t, y, p, d, c):
+        return rhs(t, y.reshape(shape), (p, d, c)).reshape(-1)
+
+    y = jnp.asarray(np.random.default_rng(0).uniform(0.0, 1.0, 24))
+    args = (jnp.asarray(3.0), y, params, dispersion, constants)
+    solver = colored_implicit_solver(flat, args, rtol=1e-8, atol=1e-10, order=3)
+    root_finder = solver.root_finder
+    assert isinstance(root_finder.linear_solver, BlockTridiagonalLU)
+    assert root_finder.seed_matrix.shape == (24, 6)
+    J = jax.jacfwd(lambda z: flat(3.0, z, *args[2:]))(y)
+    Jc = materialize_colored_jacobian(root_finder, lambda z: flat(3.0, z, *args[2:]), y)
+    np.testing.assert_allclose(np.asarray(Jc), np.asarray(J), rtol=0, atol=1e-14)
+
+
+@pytest.mark.parametrize("kind", ["dispersed", "tanks"])
+def test_a_colored_solve_gives_the_dense_solves_profiles(simple_model, kind):
+    """Colouring changes how the step's Newton matrix is formed and factorized, not
+    the matrix: the profiles agree with the dense solve's to round-off."""
+    t = jnp.linspace(0.0, 2.0 * TAU, 9)
+    profiles = []
+    for colored in (False, True):
+        if kind == "dispersed":
+            reactor = _reactor(simple_model, 30, colored)
+        else:
+            integrator = aquakin.IntegratorConfig(colored_jacobian=colored)
+            settings = SolverSettings(1e-8, integrator=integrator)
+            reactor = TanksInSeries(simple_model, COND, 30, TAU, settings=settings)
+        sol = reactor.solve(jnp.zeros(2), (0.0, t[-1]), t, inlet={"A": "step(t)"})
+        profiles.append(np.asarray(sol.profile))
+    np.testing.assert_allclose(profiles[1], profiles[0], rtol=0, atol=1e-12)
+
+
+def test_auto_colors_from_fifty_states(simple_model, monkeypatch):
+    """``"auto"`` colours a reactor of at least ``REACTOR_COLORED_MIN_STATES``
+    states (25 cells of 2 species) and not one of fewer."""
+    built = []
+    original = dispersed_flow.colored_implicit_solver
+
+    def spy(*args, **kwargs):
+        built.append(args[1][1].shape)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(dispersed_flow, "colored_implicit_solver", spy)
+    for n_cells in (24, 25):
+        _reactor(simple_model, n_cells, "auto").solve(jnp.zeros(2), (0.0, 1.0))
+    assert REACTOR_COLORED_MIN_STATES == 50
+    assert built == [(50,)]
+
+
+def test_an_unknown_colored_jacobian_setting_is_refused(simple_model):
+    with pytest.raises(ValueError, match="colored_jacobian must be True, False or 'auto'"):
+        _reactor(simple_model, 4, "always").solve(jnp.zeros(2), (0.0, 1.0))
+
+
+def test_gradient_through_a_colored_solve_matches_a_central_difference(simple_model):
+    """``jax.grad`` through a solve whose step is coloured and banded (30 cells)
+    equals a central difference in ``k`` to 1e-6, as the dense solve's does."""
+
+    def loss(k):
+        reactor = _reactor(simple_model, 30, True, rtol=1e-9)
+        return reactor.solve(jnp.zeros(2), (0.0, 10.0), params=jnp.array([k])).C[-1, 0]
+
+    h = 1e-5
+    fd = (loss(K + h) - loss(K - h)) / (2 * h)
+    assert float(jax.grad(loss)(K)) == pytest.approx(float(fd), rel=1e-6)
 
 
 # --- the solution object and per-cell conditions -------------------------------------
