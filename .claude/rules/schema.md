@@ -112,13 +112,22 @@ shipped model is: `docs/model_catalog.md`.
   only numbers, parameters and arithmetic (no species, conditions, named
   expressions or functions), because it is evaluated once per `solve()`, not
   per RHS call.
-- **`composition:` values are literal floats.** A yield-dependent derived
-  coefficient belongs in the stoichiometry, not in `composition:`.
+- **A `composition:` content is a number or an expression of parameters and
+  numbers**, compiled by `core/param_expressions.py` (the function
+  stoichiometry uses, so the two languages cannot drift) and evaluated only
+  through `CompiledModel.composition(params=, electron_acceptor_cod=)`. Every
+  consumer (conservation, measured channels, the mass balance) reads that one
+  evaluation; do not read `species_composition` (the table as written) for
+  numbers. A model declares `composition:` on every species or on none, and
+  `excluded_from_lab_cod` marks a species whose COD the lab-COD convention
+  leaves out. A yield-dependent derived coefficient still belongs in the
+  stoichiometry.
 - **The conservation checks are advisory**: `check_conservation()` /
   `check_nitrogen()` never run at load and return the violations rather than
   raising. A model with no `composition:` falls back to the role-based
   `aquakin.composition_table` (the ASM / ADM families) so the API is uniform;
-  `auto` does **not** use that fallback and requires declared `composition:`.
+  `auto` does **not** use that fallback, requires declared `composition:`, and
+  refuses a content written as an expression.
 - **`auto` is resolved before the stoichiometry is read**
   (`core/stoich_resolve.py`). With all-numeric neighbours it is a numeric
   least-squares solve (an over-determined but consistent system is accepted);

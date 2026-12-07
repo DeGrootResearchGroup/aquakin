@@ -49,27 +49,40 @@ class SpeciesSpec(BaseModel):
     default_concentration: float = Field(default=0.0, ge=0.0)
     # Optional per-species content of conserved quantities, in the species' own
     # measure -- e.g. ``{COD: 1.0}`` for an organic (1 g COD per g COD),
-    # ``{COD: -1.0}`` for dissolved oxygen (an electron acceptor), ``{COD: -2.86,
-    # N: 1.0}`` for nitrate-N, ``{COD: 2.0, S: 1.0}`` for sulfide. Quantity names
-    # are free-form (``COD`` / ``N`` / ``P`` / ``S`` / ``Fe`` / ``charge`` ...);
-    # the conservation check (:meth:`CompiledModel.check_conservation`) dots them
-    # against the stoichiometry. Advisory metadata: declaring it lets a model
-    # carry its own conservation table instead of one hand-maintained elsewhere.
-    composition: dict[str, float] = Field(default_factory=dict)
+    # ``{COD: -1.0}`` for dissolved oxygen, ``{COD: 1.0, N: i_XB}`` for biomass
+    # whose N content is a parameter. Quantity names are free-form (``COD`` /
+    # ``N`` / ``P`` / ``S`` / ``Fe`` / ``charge`` ...). A value is a number or an
+    # expression of parameters and numbers (the stoichiometry coefficient
+    # language). ``None`` means not declared; ``{}`` declares a species that
+    # carries none. A model declares it on every species or on none.
+    composition: dict[str, float | str] | None = None
+    # Leave this species' COD out of the lab-COD convention (what a COD test
+    # measures): oxidized nitrogen, whose COD only closes the electron balance.
+    excluded_from_lab_cod: bool = False
     # ``soluble``, ``particulate`` or ``gas`` (a gas-phase state the model
     # carries, such as a digester headspace); see aquakin.core.phases. When
     # omitted, a name starting with ``X`` is particulate and any other soluble.
     phase: Literal["soluble", "particulate", "gas"] | None = None
 
     @model_validator(mode="after")
-    def _composition_finite(self) -> SpeciesSpec:
-        for q, v in self.composition.items():
+    def _composition_entries(self) -> SpeciesSpec:
+        for q, v in (self.composition or {}).items():
             if not q:
                 raise ValueError(f"species '{self.name}' has an empty composition quantity name")
-            if not math.isfinite(v):
+            if isinstance(v, str):
+                if not v.strip():
+                    raise ValueError(
+                        f"species '{self.name}' composition[{q!r}] is an empty expression"
+                    )
+            elif not math.isfinite(v):
                 raise ValueError(
                     f"species '{self.name}' composition[{q!r}] must be finite; got {v}"
                 )
+        if self.excluded_from_lab_cod and "COD" not in (self.composition or {}):
+            raise ValueError(
+                f"species '{self.name}' sets excluded_from_lab_cod but its composition "
+                f"declares no COD to leave out; give it a `composition:` with a COD entry"
+            )
         return self
 
 
@@ -805,6 +818,22 @@ def _audit_speciation_molar_mass(
     return messages
 
 
+def _check_composition_declared(species: list[SpeciesSpec]) -> None:
+    """A model declares ``composition:`` on every species or on none.
+
+    A species left out of a declared table would otherwise count as carrying
+    nothing, and a conservation check or a mass balance would treat it as
+    inert without saying so.
+    """
+    missing = [s.name for s in species if s.composition is None]
+    if missing and len(missing) < len(species):
+        raise ValueError(
+            f"species {missing} declare no `composition:` while the other species do; "
+            f"a model declares it on every species or on none (write `composition: {{}}` "
+            f"for a species that carries no conserved quantity)"
+        )
+
+
 class ModelSpec(BaseModel):
     """Top-level YAML model file schema."""
 
@@ -882,6 +911,7 @@ class ModelSpec(BaseModel):
                     )
         _check_limiter_species(self.positivity_limiter, species_set)
         _check_populations(self.populations, species_set)
+        _check_composition_declared(self.species)
 
         # Bare-identifier namespace collisions. Within a rate expression the
         # parser sees `name` as a parameter or expression reference; species

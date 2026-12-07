@@ -128,7 +128,7 @@ species and parameter one.
 If your species carry conserved quantities, such as COD, nitrogen or
 phosphorus, declare them with `composition:` and
 `model.check_conservation()` will report any reaction that does not balance
-(see [Conservation](model_format.md#conservation-composition-and-auto-coefficients)).
+(see [Declaring each species' composition](#declaring-each-species-composition)).
 
 ## 4. Solve it
 
@@ -208,6 +208,74 @@ A species without `phase:` is particulate when its name starts with `X`, a gas
 when it starts with `S_gas_`, and soluble otherwise, the naming convention of
 the ASM and ADM families. Every shipped model declares the phase of every
 species.
+
+## Declaring each species' composition
+
+A species can declare its content of conserved quantities, in its own measure,
+with `composition:`. The quantity names are yours to choose (`COD`, `N`, `P`,
+`S`, `charge`, ...): `{COD: 1.0}` for an organic measured as COD, `{COD: -1.0}`
+for dissolved oxygen (an electron acceptor), `{COD: -2.86, N: 1.0}` for
+nitrate-N. `model.check_conservation()` then multiplies each reaction's
+stoichiometry by these contents and reports every reaction that does not
+balance; it is a check you run, and loading never fails because of it. The same
+table gives the COD, TN and TP of a measured channel and the contents a plant's
+mass balance adds up.
+
+A content may also be an expression of parameters and numbers, in the language
+of a stoichiometric coefficient, so a calibrated fraction moves the table with
+it:
+
+```yaml
+parameters:
+  i_XB: {value: 0.086, units: g_N/g_COD}
+  iCOD_NO3: {value: -4.571, units: g_COD/g_N}
+
+species:
+  - {name: XB_H, units: g_COD/m3, composition: {COD: 1.0, N: i_XB}}
+  - {name: SNH,  units: g_N/m3,   composition: {N: 1.0}}
+  - {name: SNO,  units: g_N/m3,   composition: {COD: iCOD_NO3, N: 1.0}, excluded_from_lab_cod: true}
+  - {name: SALK, units: mol/m3,   composition: {}}
+```
+
+`excluded_from_lab_cod: true` leaves a species' COD out of the lab-COD
+convention, the COD a COD test measures, which a measured `COD` channel and a
+plant's mass balance report. It marks oxidized nitrogen (nitrate, nitrite, N₂O,
+N₂), whose COD only closes the electron balance of the stoichiometry: a COD test
+does not oxidize it. The conservation check keeps it. A model declares
+`composition:` on every species or on none; `{}` declares a species that carries
+none of the quantities, so a species left out by mistake is refused at load
+rather than counted as inert.
+
+With the contents declared, a coefficient that a balance determines need not be
+worked out by hand. Write it as `auto` (or `?`), and name the quantities to
+balance in `conserved_for:`, on the reaction or once for the whole model:
+
+```yaml
+conserved_for: [COD]
+
+species:
+  - {name: SS,   units: g_COD/m3, composition: {COD: 1.0}}
+  - {name: XB_H, units: g_COD/m3, composition: {COD: 1.0}}
+  - {name: SO,   units: g_O2/m3,  composition: {COD: -1.0}}
+
+parameters:
+  Y_H: {value: 0.67, units: g_COD/g_COD, transform: logit}
+  muH: {value: 6.0, units: 1/d, transform: positive_log}
+
+reactions:
+  - name: aerobic_growth
+    rate: "muH * [XB_H]"
+    stoichiometry: {SS: "-1 / Y_H", XB_H: 1, SO: auto}
+```
+
+aquakin solves the oxygen coefficient from the COD balance when the model is
+compiled, here `-(1 - Y_H) / Y_H`. Because it follows `Y_H`, the reaction stays
+balanced for every value calibration tries. There must be one conserved
+quantity per `auto` coefficient when any other coefficient is an expression,
+and every species in the reaction needs the relevant `composition:` entries,
+written as numbers: a content written as an expression cannot be balanced on,
+so write that reaction's coefficient instead of `auto`. The shipped WATS sewer
+model declares `composition:` on every species.
 
 ## Declaring the microbial populations
 

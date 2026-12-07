@@ -34,9 +34,10 @@ from pathlib import Path
 import yaml
 from pydantic import ValidationError
 
-from aquakin.core.compiler import compile_model, validate_stoich_ast
+from aquakin.core.compiler import compile_model
 from aquakin.core.hints import did_you_mean
 from aquakin.core.lexer import tokenize
+from aquakin.core.param_expressions import validate_param_expression
 from aquakin.core.parser import ParseError, parse_rate_expression
 from aquakin.core.stoich_resolve import is_auto
 from aquakin.plant.catalog import load_model_file
@@ -303,7 +304,7 @@ def check_expression(
                 unknown[what].append(name)
     if kind == "stoichiometry":
         try:
-            validate_stoich_ast(ast, reaction or "?", "?")
+            validate_param_expression(ast, "a stoichiometric coefficient")
         except ValueError as exc:
             return result(str(exc))
         if references["expressions"]:

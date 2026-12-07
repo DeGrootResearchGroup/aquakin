@@ -120,8 +120,9 @@ paths:
   totals stay bit-identical to summing the terms directly: compute a total from
   its breakdown, never separately. Everything is on
   one canonical g basis (g COD / g N / g P), so the ASM water line (g/m³) and the
-  ADM digester (kg/m³, kmol/m³) sum via `aquakin.composition_table` /
-  `aquakin.canonical_content` (the shipped per-species COD/N/P content tables;
+  ADM digester (kg/m³, kmol/m³) sum via `aquakin.canonical_content`, which
+  reads `model.composition` (a declared `composition:` at the run's
+  parameters, else `aquakin.composition_table`, the shipped per-species COD/N/P content tables;
   `composition_table(net, electron_acceptor_cod=False)` = lab COD, the default
   `True` = the electron-equivalent convention `check_conservation` wants;
   `params=` reads a calibrated/BSM-specific composition such as `i_XB`). Closes

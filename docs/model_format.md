@@ -65,7 +65,8 @@ species:                  # list of species
     description: <str>
     units: <str>                  # default "mol/L"
     default_concentration: <float>  # default 0.0
-    composition: {<quantity>: <float>, ...}  # e.g. {COD: 1.0, N: 0.086}
+    composition: {<quantity>: <float or expression>, ...}  # e.g. {COD: 1.0, N: i_XB}
+    excluded_from_lab_cod: <bool>  # default false: its COD counts in lab COD
     phase: <str>                  # soluble | particulate | gas (see "Your first model")
 
 conditions:               # list of condition fields (pH, T, light, ...)
@@ -346,42 +347,26 @@ heterotrophic growth in one step.
 
 ## Conservation: composition and `auto` coefficients
 
-A species can declare its content of conserved quantities, in its own measure,
-with `composition:`. The quantity names are yours to choose (`COD`, `N`, `P`,
-`S`, `charge`, ...): `{COD: 1.0}` for an organic measured as COD, `{COD: -1.0}`
-for dissolved oxygen (an electron acceptor), `{COD: -2.86, N: 1.0}` for
-nitrate-N. `model.check_conservation()` then multiplies each reaction's
-stoichiometry by these contents and reports every reaction that does not
-balance; it is a check you run, and loading never fails because of it.
+How to declare a composition, and when to use `auto`, is in
+[Declaring each species' composition](adding_models.md#declaring-each-species-composition).
+The keys:
 
-With the contents declared, a coefficient that a balance determines need not be
-worked out by hand. Write it as `auto` (or `?`), and name the quantities to
-balance in `conserved_for:`, on the reaction or once for the whole model:
+- `species[].composition`: `{<quantity>: <content>}`, each species' content of
+  a conserved quantity per unit of its own measure (quantity names are yours:
+  `COD`, `N`, `P`, `S`, ...). A content is a number or an expression of
+  parameters and numbers, as a stoichiometric coefficient is. `{}` declares a
+  species that carries none. A model declares it on every species or on none.
+- `species[].excluded_from_lab_cod` (default `false`): leave the species' COD
+  out of the lab-COD convention (a measured `COD` channel, a plant's mass
+  balance); the conservation check keeps it. It needs a `COD` content.
+- `auto` (or `?`) as a stoichiometric coefficient: solved from the balances
+  named by `conserved_for:` (on the reaction, or model-level), when the model
+  is compiled. Every species in the reaction needs numeric contents for those
+  quantities, and with an expression among the other coefficients there must
+  be one conserved quantity per `auto`.
 
-```yaml
-conserved_for: [COD]
-
-species:
-  - {name: SS,   units: g_COD/m3, composition: {COD: 1.0}}
-  - {name: XB_H, units: g_COD/m3, composition: {COD: 1.0}}
-  - {name: SO,   units: g_O2/m3,  composition: {COD: -1.0}}
-
-parameters:
-  Y_H: {value: 0.67, units: g_COD/g_COD, transform: logit}
-  muH: {value: 6.0, units: 1/d, transform: positive_log}
-
-reactions:
-  - name: aerobic_growth
-    rate: "muH * [XB_H]"
-    stoichiometry: {SS: "-1 / Y_H", XB_H: 1, SO: auto}
-```
-
-aquakin solves the oxygen coefficient from the COD balance when the model is
-compiled, here `-(1 - Y_H) / Y_H`. Because it follows `Y_H`, the reaction stays
-balanced for every value calibration tries. There must be one conserved
-quantity per `auto` coefficient when any other coefficient is an expression,
-and every species in the reaction needs the relevant `composition:` entries.
-The shipped WATS sewer model declares `composition:` on every species.
+`model.composition(params=...)` gives the table at a parameter vector, and
+`model.check_conservation()` the reactions that do not balance.
 
 ## Built-in functions
 

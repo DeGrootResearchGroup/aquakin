@@ -317,14 +317,19 @@ def composition_table(
     base = composition_base(model)
     builder = _BUILDERS.get(base) if base is not None else None
     if builder is None:
-        suffix = did_you_mean(model.name, list(_BUILDERS))
-        raise KeyError(
-            f"No shipped composition table for model '{model.name}'. "
-            f"Tables: {sorted(_BUILDERS)}.{suffix}"
-        )
+        raise _no_table(model)
     if builder is _asm_composition:
         return _asm_composition(model, electron_acceptor_cod, params)
     return builder(model, params)
+
+
+def _no_table(model, why: str = "") -> KeyError:
+    """The error for a model with no shipped composition table; ``why`` adds a clause."""
+    suffix = did_you_mean(model.name, list(_BUILDERS))
+    return KeyError(
+        f"No shipped composition table for model '{model.name}'{why}. "
+        f"Tables: {sorted(_BUILDERS)}.{suffix}"
+    )
 
 
 def composition_base(model: CompiledModel) -> str | None:
@@ -404,17 +409,28 @@ def canonical_content(
     component : str
         ``"COD"``, ``"N"`` or ``"P"``.
     composition : dict, optional
-        Override the shipped :func:`composition_table` (e.g. a hand-authored
-        table for an unshipped model).
+        A table to use instead of the model's own (:meth:`CompiledModel.composition
+        <aquakin.core.model.CompiledModel.composition>`: its declared
+        ``composition:``, else the shipped :func:`composition_table`).
     electron_acceptor_cod : bool, optional
-        Passed to :func:`composition_table` when ``composition`` is not given
-        (``False`` selects the lab-COD convention; see there).
+        The COD convention of the model's own table (``False`` selects lab COD;
+        see :func:`composition_table`).
+    params : array-like, optional
+        The parameter vector the model's own table is evaluated at; the
+        defaults if omitted.
+
+    Raises
+    ------
+    KeyError
+        If ``composition`` is not given and the model has no table: it declares
+        no ``composition:`` and has no shipped table.
     """
-    comp = (
-        composition_table(model, electron_acceptor_cod=electron_acceptor_cod, params=params)
-        if composition is None
-        else composition
-    )
+    if composition is None:
+        comp = model.composition(params=params, electron_acceptor_cod=electron_acceptor_cod)
+        if not comp:
+            raise _no_table(model, ", and it declares no `composition:` on its species")
+    else:
+        comp = composition
     factor = _CONTENT_FACTOR.get(composition_base(model) or model.name, _ASM_CONTENT_FACTOR).get(
         component, 1.0
     )

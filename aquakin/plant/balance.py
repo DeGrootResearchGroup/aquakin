@@ -258,21 +258,15 @@ def _content_by_model(plant, comps, params):
         if net is not None and net.name not in net_params:
             net_params[net.name] = plant._params_for_unit(uname, params)
 
-    def _content(net, q):
-        try:
-            return canonical_content(
+    return {
+        name: {
+            q: canonical_content(
                 net, q, electron_acceptor_cod=False, params=net_params.get(net.name)
             )
-        except KeyError:
-            # No shipped table: use the model's own declared species
-            # composition (a balance closes under any linear content table, as
-            # long as inventory, flows, reactions and gas share it).
-            declared = net.composition()
-            if not declared:
-                raise
-            return canonical_content(net, q, composition=declared)
-
-    return {name: {q: _content(net, q) for q in comps} for name, net in models.items()}
+            for q in comps
+        }
+        for name, net in models.items()
+    }
 
 
 def _total(by_name: dict, q: str) -> float:
