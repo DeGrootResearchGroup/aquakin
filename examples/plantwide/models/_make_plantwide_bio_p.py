@@ -11,7 +11,9 @@ The stoichiometric coefficients are computed here from the source's metabolic
 yields (its Appendices 2-4, corrected) and converted from C-mmol to the
 model's g COD, g N, g P and g C, so they are numbers in the YAML; the
 closures (N, P, C, and O2 for COD) are left to ``auto``. Run from this
-directory: ``python _make_plantwide_bio_p.py``.
+directory: ``python _make_plantwide_bio_p.py``. The YAML is never edited by
+hand: change this script and run it (``--check`` compares instead of writing,
+as the tests do).
 
 Form (decision 10): each population stores PHA in two pools by origin, made
 from acetate (``..._AC``) and from propionate (``..._PR``), each with its
@@ -28,6 +30,7 @@ import sys
 from pathlib import Path
 
 import yaml
+from _generated import write_or_check
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "lopez_vazquez_2009"))
@@ -52,9 +55,12 @@ DELTA_ANOXIC = 0.928
 REFERENCE_POP = dict(PAO="PAO", GAOC="CMP", GAOA="ALP")
 
 POPS = dict(
-    PAO=dict(X="XPAO", GLY="XGLY_PAO", AC="XPHA_PAO_AC", PR="XPHA_PAO_PR", label="PAOs (Accumulibacter)"),
-    GAOC=dict(X="XGAOC", GLY="XGLY_GAOC", AC="XPHA_GAOC_AC", PR="XPHA_GAOC_PR", label="Competibacter GAOs"),
-    GAOA=dict(X="XGAOA", GLY="XGLY_GAOA", AC="XPHA_GAOA_AC", PR="XPHA_GAOA_PR", label="Alphaproteobacteria-GAOs"),
+    PAO=dict(X="XPAO", GLY="XGLY_PAO", AC="XPHA_PAO_AC", PR="XPHA_PAO_PR", label="PAOs (Accumulibacter)",
+             population="Phosphorus-accumulating organisms"),
+    GAOC=dict(X="XGAOC", GLY="XGLY_GAOC", AC="XPHA_GAOC_AC", PR="XPHA_GAOC_PR", label="Competibacter GAOs",
+              population="Glycogen-accumulating organisms (Competibacter)"),
+    GAOA=dict(X="XGAOA", GLY="XGLY_GAOA", AC="XPHA_GAOA_AC", PR="XPHA_GAOA_PR", label="Alphaproteobacteria-GAOs",
+              population="Glycogen-accumulating organisms (Alphaproteobacteria)"),
 )
 
 
@@ -193,27 +199,48 @@ def species() -> list[dict]:
         only their added phosphorus content).
     """
     out = [
-        dict(name="SPO4", units="g_P/m3", default_concentration=5.0,
+        dict(name="SPO4", phase="soluble", units="g_P/m3", default_concentration=5.0,
              description="Ortho-phosphate", composition=dict(P=1.0)),
         # Phosphorus contents of the core's organics and biomass (ASM2d).
-        *(dict(name=n, composition=dict(P=p)) for n, p in (
-            ("SF", 0.01), ("SI", 0.0), ("XI", 0.01), ("XS", 0.01), ("XH", 0.02), ("XAUT", 0.02),
-            ("XPRO", 0.02), ("XAC", 0.02), ("XH2M", 0.02))),
-        dict(name="XPP", units="g_P/m3", default_concentration=10.0,
+        *(dict(name=n, phase=phase, composition=dict(P=p)) for n, phase, p in (
+            ("SF", "soluble", 0.01), ("SI", "soluble", 0.0), ("XI", "particulate", 0.01),
+            ("XS", "particulate", 0.01), ("XH", "particulate", 0.02), ("XAUT", "particulate", 0.02),
+            ("XPRO", "particulate", 0.02), ("XAC", "particulate", 0.02), ("XH2M", "particulate", 0.02))),
+        dict(name="XPP", phase="particulate", units="g_P/m3", default_concentration=10.0,
              description="Polyphosphate stored by the PAOs", composition=dict(P=1.0)),
     ]
     for pop, s in POPS.items():
-        out.append(dict(name=s["X"], units="g_COD/m3", default_concentration=1.0,
+        out.append(dict(name=s["X"], phase="particulate", units="g_COD/m3", default_concentration=1.0,
                         description=s["label"] + "; storage polymers excluded",
                         composition=biomass_composition()))
-        out.append(dict(name=s["GLY"], units="g_COD/m3", default_concentration=0.1,
+        out.append(dict(name=s["GLY"], phase="particulate", units="g_COD/m3", default_concentration=0.1,
                         description=f"Glycogen stored by the {s['label']}",
                         composition=dict(COD=1.0, C=num(C_G / COD["GLY"]))))
         for origin, what in (("AC", "acetate"), ("PR", "propionate")):
             c = pool_cod(pool_composition(pop, origin))
-            out.append(dict(name=s[origin], units="g_COD/m3", default_concentration=0.0,
+            out.append(dict(name=s[origin], phase="particulate", units="g_COD/m3", default_concentration=0.0,
                             description=f"PHA made from {what} by the {s['label']} (fixed composition at pH 7)",
                             composition=dict(COD=1.0, C=num(C_G / c))))
+    return out
+
+
+def populations() -> list[dict]:
+    """The bio-P level's populations: the PAOs and the two GAO groups.
+
+    Each stores glycogen and two PHA pools, and grows anaerobically on acetate
+    and propionate and aerobically or anoxically on its stored PHA; the PAOs
+    also store polyphosphate.
+
+    Returns
+    -------
+    list of dict
+        The ``populations:`` entries.
+    """
+    out = []
+    for pop, s in POPS.items():
+        stores = [s["GLY"], s["AC"], s["PR"]] + (["XPP"] if pop == "PAO" else [])
+        out.append(dict(name=pop, biomass=s["X"], stores=stores,
+                        substrates=["SA", "SPRO", s["AC"], s["PR"]], description=s["population"]))
     return out
 
 
@@ -690,7 +717,7 @@ def build() -> dict:
     -------
     dict
         The YAML data: model metadata, conserved quantities, species,
-        parameters, expressions and reactions.
+        populations, parameters, expressions and reactions.
     """
     reactions, expr = core_overrides(), expressions()
     for pop in POPS:
@@ -723,6 +750,7 @@ def build() -> dict:
         ),
         conserved_for=["COD", "N", "C", "P"],
         species=species(),
+        populations=populations(),
         parameters=parameters(),
         expressions=expr,
         reactions=reactions,
@@ -730,10 +758,8 @@ def build() -> dict:
 
 
 def main() -> None:
-    """Write ``plantwide_bio_p.yaml`` from ``build`` with its generated-file header."""
-    header = "# Auto-generated by _make_plantwide_bio_p.py -- do not edit by hand.\n"
-    OUT.write_text(header + yaml.safe_dump(build(), sort_keys=False, width=100, allow_unicode=True))
-    print(f"wrote {OUT.name}")
+    """Write ``plantwide_bio_p.yaml`` from ``build``, or check it with ``--check``."""
+    sys.exit(write_or_check(build(), OUT, Path(__file__).name))
 
 
 if __name__ == "__main__":

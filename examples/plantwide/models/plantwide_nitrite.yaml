@@ -89,12 +89,29 @@ species:
     N: 0.07
     C: 0.36
     P: 0.02
-
 populations:
-  - {name: AOB, biomass: XAOB, substrates: [SNH4], may_produce: [SNO2], description: "Ammonia-oxidizing bacteria"}
-  - {name: NOB, biomass: XNOB, substrates: [SNO2], may_produce: [SNO3], description: "Nitrite-oxidizing bacteria"}
-  - {name: AMX, biomass: XAMX, substrates: [SNH4, SNO2], may_produce: [SNO3], description: "Anammox bacteria"}
-
+- name: AOB
+  biomass: XAOB
+  substrates:
+  - SNH4
+  may_produce:
+  - SNO2
+  description: Ammonia-oxidizing bacteria
+- name: NOB
+  biomass: XNOB
+  substrates:
+  - SNO2
+  may_produce:
+  - SNO3
+  description: Nitrite-oxidizing bacteria
+- name: AMX
+  biomass: XAMX
+  substrates:
+  - SNH4
+  - SNO2
+  may_produce:
+  - SNO3
+  description: Anammox bacteria
 parameters:
   f_NO3_NO2:
     value: 0.35

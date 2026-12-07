@@ -183,12 +183,44 @@ species:
   composition:
     COD: 1.0
     C: 0.3067902918
-
 populations:
-  - {name: PAO, biomass: XPAO, stores: [XGLY_PAO, XPHA_PAO_AC, XPHA_PAO_PR, XPP], substrates: [SA, SPRO, XPHA_PAO_AC, XPHA_PAO_PR], description: "Phosphorus-accumulating organisms"}
-  - {name: GAOC, biomass: XGAOC, stores: [XGLY_GAOC, XPHA_GAOC_AC, XPHA_GAOC_PR], substrates: [SA, SPRO, XPHA_GAOC_AC, XPHA_GAOC_PR], description: "Glycogen-accumulating organisms (Competibacter)"}
-  - {name: GAOA, biomass: XGAOA, stores: [XGLY_GAOA, XPHA_GAOA_AC, XPHA_GAOA_PR], substrates: [SA, SPRO, XPHA_GAOA_AC, XPHA_GAOA_PR], description: "Glycogen-accumulating organisms (Alphaproteobacteria)"}
-
+- name: PAO
+  biomass: XPAO
+  stores:
+  - XGLY_PAO
+  - XPHA_PAO_AC
+  - XPHA_PAO_PR
+  - XPP
+  substrates:
+  - SA
+  - SPRO
+  - XPHA_PAO_AC
+  - XPHA_PAO_PR
+  description: Phosphorus-accumulating organisms
+- name: GAOC
+  biomass: XGAOC
+  stores:
+  - XGLY_GAOC
+  - XPHA_GAOC_AC
+  - XPHA_GAOC_PR
+  substrates:
+  - SA
+  - SPRO
+  - XPHA_GAOC_AC
+  - XPHA_GAOC_PR
+  description: Glycogen-accumulating organisms (Competibacter)
+- name: GAOA
+  biomass: XGAOA
+  stores:
+  - XGLY_GAOA
+  - XPHA_GAOA_AC
+  - XPHA_GAOA_PR
+  substrates:
+  - SA
+  - SPRO
+  - XPHA_GAOA_AC
+  - XPHA_GAOA_PR
+  description: Glycogen-accumulating organisms (Alphaproteobacteria)
 parameters:
   q_PAO_HAc:
     value: 4.418872267
