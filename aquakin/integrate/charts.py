@@ -8,6 +8,8 @@ Each builder takes plain values (as a saved study gives them) and returns a
 
 from __future__ import annotations
 
+import itertools
+
 from aquakin.core.charts import Axis, ChartSpec, Reference, Series
 
 __all__ = ["fit_chart", "histogram_chart", "profile_chart"]
@@ -97,7 +99,7 @@ def histogram_chart(parameter: str, edges, counts) -> ChartSpec:
     ChartSpec
     """
     edges = list(edges)
-    centres = [(a + b) / 2 for a, b in zip(edges[:-1], edges[1:])]
+    centres = [(a + b) / 2 for a, b in itertools.pairwise(edges)]
     return ChartSpec(
         [Series("draws", centres, counts)],
         x=Axis(parameter),

@@ -68,7 +68,7 @@ def _generate_dry(n_days: int = 14, dt_min: int = 15) -> np.ndarray:
     rng = np.random.default_rng(0)
     noise = 1.0 + 0.05 * rng.standard_normal(n_t)
     rows = []
-    for ti, p, n in zip(t, pattern, noise):
+    for ti, p, n in zip(t, pattern, noise, strict=True):
         row = [ti]
         for sp in _COLUMN_ORDER[1:-1]:
             mean = _BSM1_DRY_AVG[sp]

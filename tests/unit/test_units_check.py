@@ -330,7 +330,7 @@ def test_asm2d_tud_storage_constants_carry_specific_units():
         {k: parse_units(v) for k, v in getattr(net, attr).items()}
         for attr in ("species_units", "parameter_units", "condition_units")
     ]
-    for name, ast in zip(net.reaction_names, net.rate_asts):
+    for name, ast in zip(net.reaction_names, net.rate_asts, strict=True):
         if "storage_of_XPP" in name:
             assert _infer(ast, _Ctx(name, *dims, [])) == parse_units("g_P/m3/d")
     assert parse_units(net.parameter_units["iCharge_SNHx"]) == parse_units("kmol/g_N")

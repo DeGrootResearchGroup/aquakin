@@ -26,9 +26,8 @@ nor concentrating it in a few files makes the whole suite fast.
   also runs), so the rule holds even where the local hook is not enabled. The rule set and the per-file ignores live in `[tool.ruff]` in
   `pyproject.toml`: the selected families, and the ones measured and deliberately
   not selected, are listed with their reasons in the comment above `select`; the
-  line length is 100 (the width the package is written to), with
-  several rules `ignore`d against dedicated audit issues so each can be tackled — and
-  its ignore removed — in its own PR. **`ruff format` owns line width**, so `E501`
+  line length is 100 (the width the package is written to), and each `ignore`d
+  rule gives its reason on its line. **`ruff format` owns line width**, so `E501`
   is ignored (the formatter reflows all code to the line length and leaves only
   un-splittable lines — long string literals, refs in comments — over it, where
   E501 would be noise). `**/__init__.py` is exempt from import-sorting (`I001`)

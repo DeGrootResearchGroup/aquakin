@@ -82,7 +82,7 @@ def test_default_fixed_mask_freezes_biomass_not_substrate(asm1):
     from aquakin.integrate.biofilm import _default_soluble_mask
 
     mask = _default_biofilm_fixed_mask(asm1, _default_soluble_mask(asm1))
-    frozen = {s for s, f in zip(asm1.species, list(map(bool, mask))) if f}
+    frozen = {s for s, f in zip(asm1.species, list(map(bool, mask)), strict=True) if f}
     assert frozen == {"XI", "XB_H", "XB_A", "XP"}
     assert "XS" not in frozen and "XND" not in frozen
 

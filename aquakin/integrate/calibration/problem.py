@@ -252,7 +252,7 @@ class _CalibrationProblem:
         return jnp.stack(
             [
                 to_unconstrained(self.p0_full[self.model.param_index[name]], t)
-                for name, t in zip(self.free_params, self.transforms)
+                for name, t in zip(self.free_params, self.transforms, strict=True)
             ]
         )
 
@@ -345,7 +345,7 @@ def _predict(problem: _CalibrationProblem, fm: _ReactorForwardModel, p, ic_theta
     program)."""
     preds = []
     for k, ((tobs_i, tspan_i, _loss_i, _resid_i), C0_i) in enumerate(
-        zip(problem.dataset_static, C0s)
+        zip(problem.dataset_static, C0s, strict=True)
     ):
         C0_k = C0_i
         if problem.m_ic:
@@ -362,7 +362,7 @@ def _predict(problem: _CalibrationProblem, fm: _ReactorForwardModel, p, ic_theta
 def _check_start_in_domain(free_params, transforms, p0_full, param_index) -> None:
     """Refuse a starting value outside its transform's domain (``<= 0`` for
     ``positive_log``, outside ``(0, 1)`` for ``logit``)."""
-    for name, t in zip(free_params, transforms):
+    for name, t in zip(free_params, transforms, strict=True):
         v = float(p0_full[param_index[name]])
         if t == "positive_log" and v <= 0.0:
             raise ValueError(
@@ -545,7 +545,7 @@ def _resolve_datasets(
     obs_seen = []
     n_seen_per_output = np.zeros(n_observed, dtype=int)  # observed (non-NaN) entries
     for ds, (C0_i, obs_i, tobs_i, sig_i) in enumerate(
-        zip(C0_list, obs_list, tobs_list, sigma_list)
+        zip(C0_list, obs_list, tobs_list, sigma_list, strict=True)
     ):
         C0_i = jnp.asarray(C0_i)
         tobs_i, obs_i = _check_dataset(
@@ -775,7 +775,7 @@ def _resolve_rate_bounds(model, free_params, transforms, bounds, use_model_bound
             raise KeyError(f"Unknown parameter '{name}' in bounds. Available: {model.parameters}")
     declared = getattr(model, "parameter_bounds", {}) if use_model_bounds else {}
     lb, ub = [], []
-    for name, t in zip(free_params, transforms):
+    for name, t in zip(free_params, transforms, strict=True):
         b = explicit.get(name, declared.get(name))
         if b is None:
             lb.append(-np.inf)

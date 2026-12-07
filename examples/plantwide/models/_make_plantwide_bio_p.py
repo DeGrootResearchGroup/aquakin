@@ -117,7 +117,7 @@ def pool_cod(comp) -> float:
     float
         The pool's COD, g COD per C-mol.
     """
-    return sum(f * COD[k] for f, k in zip(comp, ("PHB", "PHV", "PH2MV")))
+    return sum(f * COD[k] for f, k in zip(comp, ("PHB", "PHV", "PH2MV"), strict=True))
 
 
 def pool_yields(pop: str, origin: str, delta: float) -> dict:
@@ -626,7 +626,7 @@ def oxidative_reactions(pop: str) -> tuple[list[dict], dict]:
             cap = f"store_cap_{pop}_{zone}"
             cod = {pool: 1.0, X: 1.0, GLY: 1.0}
 
-            def acceptor(known):
+            def acceptor(known, zone=zone, cod=cod):
                 """Return the zone's electron-acceptor coefficients for the ``known`` terms."""
                 if zone == "aerobic":
                     return {"SO2": "auto"}

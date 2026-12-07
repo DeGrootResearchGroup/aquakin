@@ -50,7 +50,7 @@ def test_transform_jacobian_matches_jax_grad():
         v = jnp.asarray(val)
         theta = to_unconstrained(v, transform)
         analytical = float(dphysical_dunconstrained(from_unconstrained(theta, transform), transform))
-        auto = float(jax.grad(lambda t: from_unconstrained(t, transform))(theta))
+        auto = float(jax.grad(lambda t, transform=transform: from_unconstrained(t, transform))(theta))
         assert analytical == pytest.approx(auto, rel=1e-6)
 
 

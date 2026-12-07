@@ -12,6 +12,7 @@ script.
 
 from __future__ import annotations
 
+import itertools
 import math
 from html import escape
 
@@ -240,10 +241,10 @@ def _hover(spec: ChartSpec, f: _Frame) -> list[str]:
     rows = rows[:: max(1, math.ceil(len(rows) / MAX_HOVER))]
     unit_x = f" {spec.x.unit}" if spec.x.unit else ""
     at = f"{spec.x.name} = " if spec.x.name else ""
-    edges = [LEFT] + [(f.sx(a[0]) + f.sx(b[0])) / 2 for a, b in zip(rows, rows[1:])]
+    edges = [LEFT] + [(f.sx(a[0]) + f.sx(b[0])) / 2 for a, b in itertools.pairwise(rows)]
     edges.append(LEFT + f.plot_w)
     parts = []
-    for (x, values), x_from, x_to in zip(rows, edges, edges[1:]):
+    for (x, values), (x_from, x_to) in zip(rows, itertools.pairwise(edges), strict=True):
         if len(values) == 1:
             said = f"{fmt(values[0][2])} {values[0][1].unit}".rstrip()
         else:

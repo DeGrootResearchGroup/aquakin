@@ -885,7 +885,9 @@ def _unit_stoichiometry_species(model) -> dict:
 
     stoich = np.asarray(model.stoich_matrix)
     out: dict = {}
-    for i, j in zip(*np.nonzero(np.isclose(np.abs(stoich), 1.0, rtol=0.0, atol=1e-12))):
+    for i, j in zip(
+        *np.nonzero(np.isclose(np.abs(stoich), 1.0, rtol=0.0, atol=1e-12)), strict=True
+    ):
         out.setdefault(int(i), []).append(model.species[int(j)])
     return out
 
@@ -956,7 +958,7 @@ def check_model_units(
     warnings: list = []
     inv_time: dict = {}
     unit_species = _unit_stoichiometry_species(model) if check_stoichiometry else {}
-    for i, (name, ast) in enumerate(zip(model.reaction_names, model.rate_asts)):
+    for i, (name, ast) in enumerate(zip(model.reaction_names, model.rate_asts, strict=True)):
         warnings.extend(
             check_rate_units(
                 ast,

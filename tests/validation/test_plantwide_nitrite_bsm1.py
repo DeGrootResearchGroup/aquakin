@@ -84,7 +84,7 @@ def test_level_nitrifies_through_nitrite_on_bsm1(nitrite_bsm1):
     assert at("SNH4") < 0.1 * influent_nh4
     assert at("SNO2") < 0.5
     assert at("SNO3") > 10.0 * at("SNO2")
-    p = dict(zip(model.parameters, np.asarray(model.default_parameters())))
+    p = dict(zip(model.parameters, np.asarray(model.default_parameters()), strict=True))
     least = p["YAOB"] / p["YNOB"] * p["bNOB"] / p["bAOB"]
     assert at("XAOB") / at("XNOB") > least
     assert at("XNOB") > 1.0

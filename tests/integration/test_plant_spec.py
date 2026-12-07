@@ -958,7 +958,7 @@ def test_model_files_that_cannot_be_found_or_read(tmp_path):
 
 
 def test_two_bases_with_one_file_name_are_both_copied(tmp_path):
-    for folder, base in (("a", "../b/base.yaml"), ("b", "../c/base.yaml"), ("c", "asm1")):
+    for folder, _base in (("a", "../b/base.yaml"), ("b", "../c/base.yaml"), ("c", "asm1")):
         (tmp_path / folder).mkdir()
     (tmp_path / "a" / "top.yaml").write_text("model:\n  name: top\n  extends: ../b/base.yaml\n")
     (tmp_path / "b" / "base.yaml").write_text(

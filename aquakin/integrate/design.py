@@ -83,7 +83,7 @@ class OptimizeResult:
     @property
     def x_named(self) -> dict:
         """The optimal design as a ``name -> value`` dict."""
-        return {n: float(v) for n, v in zip(self.input_names, self.x)}
+        return {n: float(v) for n, v in zip(self.input_names, self.x, strict=True)}
 
     def report(self) -> str:
         lines = [

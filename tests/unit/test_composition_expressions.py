@@ -82,7 +82,7 @@ def test_lab_cod_leaves_out_only_the_flagged_species(model):
 def test_measured_nitrogen_follows_the_expression(model):
     m = measure_map(model, ("TN",))
     expected = {"S": 0.03, "X": 0.08, "NH": 1.0, "NO3": 1.0}
-    assert dict(zip(model.species, m.W[:, 0])) == pytest.approx(
+    assert dict(zip(model.species, m.W[:, 0], strict=True)) == pytest.approx(
         {s: expected.get(s, 0.0) for s in model.species}, rel=1e-15, abs=0
     )
     # TN moves with i_N through the biomass's content only, one for one.

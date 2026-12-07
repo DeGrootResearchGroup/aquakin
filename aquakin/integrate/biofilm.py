@@ -472,7 +472,7 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
                 reactive = np.any(np.asarray(stoich) != 0.0, axis=0)  # (n_species,)
                 # The default mask is ``~soluble_mask``, rebuilt from the input.
                 frozen_reactive = reactive & ~np.asarray(soluble_mask, dtype=bool)
-            offenders = [s for s, f in zip(model.species, frozen_reactive) if f]
+            offenders = [s for s, f in zip(model.species, frozen_reactive, strict=True) if f]
             if offenders:
                 warnings.warn(
                     "BiofilmReactor is holding reactive particulate(s) "

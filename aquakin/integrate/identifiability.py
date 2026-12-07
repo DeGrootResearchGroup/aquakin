@@ -360,11 +360,14 @@ def identifiability(
             var = (V[:, ~null] ** 2) @ (1.0 / w[~null])
             sd = np.where(involved, np.inf, np.sqrt(var))
         dphys = np.asarray(
-            [float(dphysical_dunconstrained(vals[n], t, xp=np)) for n, t in zip(nm, tr)]
+            [
+                float(dphysical_dunconstrained(vals[n], t, xp=np))
+                for n, t in zip(nm, tr, strict=True)
+            ]
         )
         sd_phys = sd * np.abs(dphys)
-        std = {n: float(s) for n, s in zip(nm, sd_phys)}
-        relative_std = {n: float(s / abs(vals[n])) for n, s in zip(nm, sd_phys)}
+        std = {n: float(s) for n, s in zip(nm, sd_phys, strict=True)}
+        relative_std = {n: float(s / abs(vals[n])) for n, s in zip(nm, sd_phys, strict=True)}
 
     return IdentifiabilityResult(
         names=nm,

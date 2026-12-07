@@ -176,7 +176,9 @@ class _Walk:
         ):
             known = _evaluate(eqn, [v.known for v in ins])
             if known is not None:
-                return [_Value(self.empty(o.aval), k) for o, k in zip(eqn.outvars, known)]
+                return [
+                    _Value(self.empty(o.aval), k) for o, k in zip(eqn.outvars, known, strict=True)
+                ]
         name = eqn.primitive.name
         if all(not _differentiable(o.aval) for o in eqn.outvars):
             return [_Value(self.empty(o.aval)) for o in eqn.outvars]
@@ -387,7 +389,11 @@ def _cond(walk: _Walk, eqn, ins: list[_Value]) -> list[_Value]:
     outs: list[_Value] | None = None
     for branch in eqn.params["branches"]:
         got = _closed(walk, branch, operands)
-        outs = got if outs is None else [_Value(x.deps | y.deps) for x, y in zip(outs, got)]
+        outs = (
+            got
+            if outs is None
+            else [_Value(x.deps | y.deps) for x, y in zip(outs, got, strict=True)]
+        )
     assert outs is not None, "a cond has at least one branch"
     return [_Value(v.deps) for v in outs]
 

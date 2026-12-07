@@ -8,6 +8,7 @@ error naming the unit rather than a ``KeyError`` from inside a jitted solve.
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Mapping, Sequence
 
 from aquakin.plant.errors import WiringError
@@ -226,7 +227,9 @@ def _cycle_message(pending: list[str], reads: dict[str, dict[str, str]]) -> str:
             cycle = path[path.index(dep) :] + [dep]
             break
         path.append(dep)
-    steps = ", ".join(f"'{a}' reads '{reads[a][b]}' from '{b}'" for a, b in zip(cycle, cycle[1:]))
+    steps = ", ".join(
+        f"'{a}' reads '{reads[a][b]}' from '{b}'" for a, b in itertools.pairwise(cycle)
+    )
     return (
         f"Signal producers read each other in a cycle: {' -> '.join(cycle)} ({steps}). "
         f"Each producer is computed from the signals published before it, so a cycle "

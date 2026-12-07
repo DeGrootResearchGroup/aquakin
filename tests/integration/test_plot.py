@@ -136,7 +136,7 @@ def test_plot_draws_each_species_trajectory_and_nothing_else(batch_solution):
     names and the styling passed; no title and no extra artists. (``plot`` is
     drawn through a ``ChartSpec``; this pins the figure it always drew.)"""
     ax = batch_solution.plot(["SNH", "SO"], lw=3, ls="--")
-    for line, sp in zip(ax.lines, ["SNH", "SO"]):
+    for line, sp in zip(ax.lines, ["SNH", "SO"], strict=True):
         assert line.get_label() == sp
         assert (line.get_linewidth(), line.get_linestyle()) == (3, "--")
         assert line.get_marker() == "None"

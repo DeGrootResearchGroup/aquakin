@@ -662,7 +662,7 @@ def test_rank_forward_and_reverse_agree(plant):
     fwd = plant_rank_sensor_sets(plant, cands, T_OBS, [K1, K2], mode="forward", **kw)
     rev = plant_rank_sensor_sets(plant, cands, T_OBS, [K1, K2], mode="reverse", **kw)
     assert [c.index for c in fwd] == [c.index for c in rev]
-    for f, r in zip(fwd, rev):
+    for f, r in zip(fwd, rev, strict=True):
         assert f.value == pytest.approx(r.value, rel=1e-3)
 
 
@@ -697,11 +697,11 @@ def test_rank_maps_each_set_to_its_own_stream(net):
     ]
     free = [K1, K2]
     sigmas = [[0.01, 0.02], [0.01, 0.02], [0.01, 0.02, 0.03]]
-    cands = [SensorSet(o, sigma=sig) for o, sig in zip(obs_sets, sigmas)]
+    cands = [SensorSet(o, sigma=sig) for o, sig in zip(obs_sets, sigmas, strict=True)]
     kw = dict(t_span=(0.0, 20.0))
     ranked = plant_rank_sensor_sets(chain, cands, T_OBS, free, **kw)
     by_index = {c.index: c.value for c in ranked}
-    for i, (o, c) in enumerate(zip(obs_sets, cands)):
+    for i, (o, c) in enumerate(zip(obs_sets, cands, strict=True)):
         fim = plant_fisher_information(chain, o, T_OBS, free, sigma=c.sigma, **kw)
         assert np.isfinite(by_index[i])
         assert by_index[i] == pytest.approx(aquakin.design_criterion(fim, "D"), rel=1e-9)

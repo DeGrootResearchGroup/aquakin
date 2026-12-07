@@ -1011,7 +1011,7 @@ def _plan_model(name: str, src: Path, folder: Path, writes: list) -> str:
             candidate, i = f"{p.stem}_{i}.yaml", i + 1
         used.add(candidate)
         dests.append(folder / "models" / candidate)
-    for i, (p, dest) in enumerate(zip(chain, dests)):
+    for i, (p, dest) in enumerate(zip(chain, dests, strict=True)):
         text = p.read_text()
         if i + 1 < len(chain):
             text = _rewrite_extends(text, dests[i + 1].name, str(p))

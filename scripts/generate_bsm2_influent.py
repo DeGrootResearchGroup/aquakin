@@ -70,7 +70,7 @@ def _generate_dry(n_days: int = 14, dt_min: int = 15) -> np.ndarray:
     rng = np.random.default_rng(2)
     noise = 1.0 + 0.05 * rng.standard_normal(n_t)
     rows = []
-    for ti, p, n, T in zip(t, pattern, noise, temps):
+    for ti, p, n, T in zip(t, pattern, noise, temps, strict=True):
         row = [ti]
         for sp in _BSM2_AVG:  # the 13 species, in column order
             mean = _BSM2_AVG[sp]

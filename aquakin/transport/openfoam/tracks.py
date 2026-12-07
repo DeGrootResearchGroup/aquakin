@@ -22,6 +22,7 @@ The CSV schema is the user-facing contract for offline OpenFOAM coupling:
 from __future__ import annotations
 
 import csv
+import itertools
 import math
 from collections.abc import Mapping
 from pathlib import Path
@@ -108,7 +109,7 @@ def read_tracks_csv(path: PathLike) -> dict[int, Track]:
         # Validate strict ascent on the plain Python floats (a load-time check,
         # not a hot path) before building the JAX arrays.
         t_list = [s[0] for s in samples]
-        for prev, cur in zip(t_list, t_list[1:]):
+        for prev, cur in itertools.pairwise(t_list):
             if cur == prev:
                 raise ValueError(f"Track file {p}: particle_id {pid} has duplicate t values.")
             if cur < prev:

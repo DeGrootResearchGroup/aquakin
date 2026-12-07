@@ -179,7 +179,9 @@ class _BatchDensity:
 
     def __call__(self, thetas: np.ndarray) -> np.ndarray:
         inside = np.all((thetas >= self.lb) & (thetas <= self.ub), axis=1)
-        values = np.array([self._point(th) if ok else -np.inf for th, ok in zip(thetas, inside)])
+        values = np.array(
+            [self._point(th) if ok else -np.inf for th, ok in zip(thetas, inside, strict=True)]
+        )
         return np.where(np.isfinite(values), values, -np.inf)
 
     def _point(self, theta: np.ndarray) -> float:

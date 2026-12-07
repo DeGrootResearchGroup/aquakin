@@ -166,7 +166,7 @@ def _at_bound_sides(theta_opt, opt_bounds, transforms=None) -> np.ndarray:
 def _at_bound_named(problem: _CalibrationProblem, sides) -> dict[str, str]:
     """``{name: side}`` for the coordinates on a bound, named as
     :func:`_joint_names` names them."""
-    return {n: str(sd) for n, sd in zip(_joint_names(problem), sides) if sd}
+    return {n: str(sd) for n, sd in zip(_joint_names(problem), sides, strict=True) if sd}
 
 
 def _objective_gradient(problem: _CalibrationProblem, fm, fm_lap, bundle):
@@ -200,6 +200,46 @@ def _objective_gradient(problem: _CalibrationProblem, fm, fm_lap, bundle):
         return lambda theta: program(theta, *data)[1]
     program = jax.jit(jax.grad(_objective_fn(problem, fm_lap)))
     return lambda theta: program(theta, *data)
+
+
+def _ic_posterior_std(problem: _CalibrationProblem, ic_opt, cov, std_unconstrained):
+    """Posterior standard deviations of the fitted initial conditions.
+
+    Returns ``(ic_named_std, ic_fractions_std)``: per dataset, ``{species: std}``
+    of the fitted pools, and of the fractions when the pools share a fixed total
+    (``None`` otherwise). The initial-condition coordinates follow the ``d`` rate
+    coordinates in ``cov`` and ``std_unconstrained``.
+    """
+    d = problem.n_rate
+    m = problem.m_ic
+    ic_fractions_std = None
+    if problem.ic_fixed_total:
+        # Delta method from the log-ratio block of each dataset to the fractions
+        # (and pools = total * fractions).
+        mt = problem.m_ic_theta
+        cov_np_full = np.asarray(cov)
+        ic_named_std, ic_fractions_std = [], []
+        for k in range(problem.n_datasets):
+            sl = slice(d + k * mt, d + (k + 1) * mt)
+            z_k = np.asarray(ic_opt)[k * mt : (k + 1) * mt]
+            sd_f = np.sqrt(np.diag(_simplex_fraction_cov(z_k, cov_np_full[sl, sl])))
+            total = float(
+                np.sum(np.asarray(problem.C0_base[k])[np.asarray(problem.ic_species_idx)])
+            )
+            ic_fractions_std.append(
+                {s: float(v) for s, v in zip(problem.free_ic, sd_f, strict=True)}
+            )
+            ic_named_std.append(
+                {s: float(total * v) for s, v in zip(problem.free_ic, sd_f, strict=True)}
+            )
+    else:
+        # Pools are fitted as log(value), so d(value)/d(theta) = value.
+        ic_std = np.exp(np.asarray(ic_opt)) * np.asarray(std_unconstrained[d:])
+        ic_named_std = [
+            {s: float(v) for s, v in zip(problem.free_ic, ic_std[k * m : (k + 1) * m], strict=True)}
+            for k in range(problem.n_datasets)
+        ]
+    return ic_named_std, ic_fractions_std
 
 
 def _laplace_posterior(
@@ -305,7 +345,9 @@ def _laplace_posterior(
         cov_np[np.ix_(keep, keep)] = cov_k
         std_np[keep] = std_k
     names = _joint_names(problem) if joint else list(problem.free_params)
-    unidentified = [n for n, sd, fx in zip(names, std_np, fixed) if not fx and not np.isfinite(sd)]
+    unidentified = [
+        n for n, sd, fx in zip(names, std_np, fixed, strict=True) if not fx and not np.isfinite(sd)
+    ]
     if unidentified:
         warnings.warn(
             "The Laplace Hessian has an exactly null direction, so the data do "
@@ -333,30 +375,7 @@ def _laplace_posterior(
             cov, std_unconstrained, params_named_std, H, None, None, None, None, None
         )
 
-    m = problem.m_ic
-    ic_fractions_std = None
-    if problem.ic_fixed_total:
-        # Delta method from the log-ratio block of each dataset to the fractions
-        # (and pools = total * fractions).
-        mt = problem.m_ic_theta
-        cov_np_full = np.asarray(cov)
-        ic_named_std, ic_fractions_std = [], []
-        for k in range(problem.n_datasets):
-            sl = slice(d + k * mt, d + (k + 1) * mt)
-            z_k = np.asarray(ic_opt)[k * mt : (k + 1) * mt]
-            sd_f = np.sqrt(np.diag(_simplex_fraction_cov(z_k, cov_np_full[sl, sl])))
-            total = float(
-                np.sum(np.asarray(problem.C0_base[k])[np.asarray(problem.ic_species_idx)])
-            )
-            ic_fractions_std.append({s: float(v) for s, v in zip(problem.free_ic, sd_f)})
-            ic_named_std.append({s: float(total * v) for s, v in zip(problem.free_ic, sd_f)})
-    else:
-        # Pools are fitted as log(value), so d(value)/d(theta) = value.
-        ic_std = np.exp(np.asarray(ic_opt)) * np.asarray(std_unconstrained[d:])
-        ic_named_std = [
-            {s: float(v) for s, v in zip(problem.free_ic, ic_std[k * m : (k + 1) * m])}
-            for k in range(problem.n_datasets)
-        ]
+    ic_named_std, ic_fractions_std = _ic_posterior_std(problem, ic_opt, cov, std_unconstrained)
     return _LaplaceOut(
         posterior_cov=cov[:d, :d],
         posterior_std_unconstrained=std_unconstrained[:d],

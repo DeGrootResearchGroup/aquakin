@@ -76,7 +76,9 @@ class DGSMResult:
 
     def ranked(self) -> list[tuple[str, float]]:
         """Return ``(name, sobol_total_bound)`` pairs sorted by decreasing bound."""
-        pairs = [(n, float(b)) for n, b in zip(self.input_names, self.sobol_total_bound)]
+        pairs = [
+            (n, float(b)) for n, b in zip(self.input_names, self.sobol_total_bound, strict=True)
+        ]
         return sorted(pairs, key=lambda kv: kv[1], reverse=True)
 
 

@@ -562,7 +562,7 @@ def _plant_ic_coords(plant: Plant, ic_labels, ic_flat_idx, ic_bounds, ic_fixed_t
         ic_bounds = {
             f"{unit}.{species}": pair
             for (unit, species), pair in zip(
-                _normalize_free_ic(list(ic_bounds)), ic_bounds.values()
+                _normalize_free_ic(list(ic_bounds)), ic_bounds.values(), strict=True
             )
         }
     # ``C0_base`` carries a real assembled ``y0`` when the fit needs a per-dataset

@@ -611,7 +611,7 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, CouplingAware):
         k = int(np.floor((t0 - self.cycle_origin) / self._period))
         while self.cycle_origin + k * self._period < t1:
             base = self.cycle_origin + k * self._period
-            for phase, start in zip(self.phases, self._phase_starts):
+            for phase, start in zip(self.phases, self._phase_starts, strict=True):
                 a = max(base + start, t0)
                 b = min(base + start + float(phase.duration), t1)
                 if b <= a:

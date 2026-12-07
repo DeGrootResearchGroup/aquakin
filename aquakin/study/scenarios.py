@@ -108,10 +108,13 @@ def scenario_overrides(study) -> dict[str, dict[str, float]]:
         )
     names = list(study.sweep)
     values = [_times(study.sweep[n]) for n in names]
-    for name, vals in zip(names, values):
+    for name, vals in zip(names, values, strict=True):
         if not vals:
             raise StudyError(f"sweep: {name} has no values")
-    return {_sweep_name(point): dict(zip(names, point)) for point in itertools.product(*values)}
+    return {
+        _sweep_name(point): dict(zip(names, point, strict=True))
+        for point in itertools.product(*values)
+    }
 
 
 def _check_overrides(plant, study, runs: dict) -> None:

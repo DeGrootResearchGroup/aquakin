@@ -149,7 +149,7 @@ def _residual_parts(
     p = p0_full_arg.at[problem.free_indices].set(physical)
     parts = []
     for (_t, _ts, _loss_i, resid_fn_i), pred in zip(
-        problem.dataset_static, _predict(problem, fm, p, ic_thetas, C0s)
+        problem.dataset_static, _predict(problem, fm, p, ic_thetas, C0s), strict=True
     ):
         r = resid_fn_i(pred)
         if problem.sigma_estimate:

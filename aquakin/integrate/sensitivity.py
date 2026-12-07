@@ -110,7 +110,7 @@ class SensitivityResult:
             If ``elasticity=True`` and the output is zero.
         """
         values = self.elasticities() if elasticity else self.doutput_dparams
-        mags = [(n, float(jnp.abs(v))) for n, v in zip(self.parameter_names, values)]
+        mags = [(n, float(jnp.abs(v))) for n, v in zip(self.parameter_names, values, strict=True)]
         return sorted(mags, key=lambda kv: kv[1], reverse=True)
 
 

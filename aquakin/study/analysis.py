@@ -150,7 +150,7 @@ def _write_fisher_files(out: Path, fim, parameters: dict) -> list[Path]:
             criteria[c] = None
     summary = {
         "values": dict(fim.values),
-        "transforms": dict(zip(fim.names, fim.transforms)),
+        "transforms": dict(zip(fim.names, fim.transforms, strict=True)),
         "std": _std(fim),
         "criteria": criteria,
     }

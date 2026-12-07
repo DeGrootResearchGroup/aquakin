@@ -432,7 +432,9 @@ class SteadyStateDGSMResult:
         ``output`` is an output name or row index.
         """
         i = self.output_names.index(output) if isinstance(output, str) else int(output)
-        pairs = [(n, float(b)) for n, b in zip(self.input_names, self.sobol_total_bound[i])]
+        pairs = [
+            (n, float(b)) for n, b in zip(self.input_names, self.sobol_total_bound[i], strict=True)
+        ]
         return sorted(pairs, key=lambda t: t[1], reverse=True)
 
     def convergence(self, counts=None):
@@ -589,7 +591,9 @@ class DynamicDGSMResult:
     def ranked(self, output=0):
         """``[(input_name, bound)]`` for one output, sorted by decreasing bound."""
         i = self.output_names.index(output) if isinstance(output, str) else int(output)
-        pairs = [(n, float(b)) for n, b in zip(self.input_names, self.sobol_total_bound[i])]
+        pairs = [
+            (n, float(b)) for n, b in zip(self.input_names, self.sobol_total_bound[i], strict=True)
+        ]
         return sorted(pairs, key=lambda t: t[1], reverse=True)
 
     def convergence(self, counts=None):

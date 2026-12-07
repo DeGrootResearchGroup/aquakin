@@ -44,7 +44,7 @@ def _per_species_ic_bounds(species, bounds) -> tuple[np.ndarray, np.ndarray]:
     else:
         pairs = [bounds] * len(species)
     lo, hi = [], []
-    for s, pair in zip(species, pairs):
+    for s, pair in zip(species, pairs, strict=True):
         if np.ndim(pair) != 1 or len(pair) != 2:
             raise ValueError(f"ic_bounds must be a (lo, hi) pair; got {pair!r} for '{s}'.")
         if not (0.0 < float(pair[0]) < float(pair[1])):

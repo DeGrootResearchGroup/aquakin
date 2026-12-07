@@ -216,7 +216,7 @@ def _make_si_fn(mineral_ions, log_ksp_ref, dH_sp):
 
     def si(u, h, K, gamma, vant_hoff):
         out = []
-        for ions, lk_ref, dH in zip(mineral_ions, log_ksp_ref, dH_sp):
+        for ions, lk_ref, dH in zip(mineral_ions, log_ksp_ref, dH_sp, strict=True):
             log_iap = 0.0
             for kind, count, z2, frac, mm, pos in ions:
                 if kind == "proton":

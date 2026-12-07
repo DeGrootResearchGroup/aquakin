@@ -143,7 +143,7 @@ class FisherInformation:
         return np.asarray(
             [
                 float(dphysical_dunconstrained(self.values[n], t, xp=np))
-                for n, t in zip(self.names, self.transforms)
+                for n, t in zip(self.names, self.transforms, strict=True)
             ]
         )
 
@@ -190,7 +190,7 @@ class FisherInformation:
         by name: the diagonal of :meth:`covariance` mapped through the delta
         method."""
         sd = np.sqrt(np.diag(self.covariance())) * np.abs(self._dphys())
-        return {n: float(v) for n, v in zip(self.names, sd)}
+        return {n: float(v) for n, v in zip(self.names, sd, strict=True)}
 
     def relative_std(self) -> dict[str, float]:
         """:meth:`std` divided by each quantity's magnitude."""
@@ -503,7 +503,7 @@ def fisher_information_from_fn(
         what="observation-function Jacobian",
         remedy="check that fn is finite and differentiable at theta",
     )
-    values = {n: float(v) for n, v in zip(names, np.asarray(theta))}
+    values = {n: float(v) for n, v in zip(names, np.asarray(theta), strict=True)}
 
     def info(rows):
         F = rows.T @ rows
@@ -681,7 +681,7 @@ class _FisherSetup:
             outside any trace, as :func:`aquakin.optimize_experiment` is.
         """
         per_experiment = []
-        for e, (src, rctr) in enumerate(zip(self.sources, self.reactors)):
+        for e, (src, rctr) in enumerate(zip(self.sources, self.reactors, strict=True)):
             conditions = (
                 tuple(sorted((n, atol_cache_key(v)) for n, v in rctr.conditions.fields.items()))
                 if isinstance(rctr, ConditionedReactor)
@@ -731,7 +731,7 @@ class _FisherSetup:
             pools = [float(C0[i] / C0[idx[0]]) for C0 in C0s for i in idx[1:]]
         else:
             pools = [float(C0[i]) for C0 in C0s for i in idx]
-        return dict(zip(self.names, rate + pools))
+        return dict(zip(self.names, rate + pools, strict=True))
 
     def _pool_theta(self, C0):
         """One experiment's pool coordinates at its ``C0``."""
@@ -746,7 +746,7 @@ class _FisherSetup:
         experiment's pool coordinates."""
         rate_theta = [
             jnp.atleast_1d(to_unconstrained(p[i], t))
-            for i, t in zip(self.free_idx, self.rate_transforms)
+            for i, t in zip(self.free_idx, self.rate_transforms, strict=True)
         ]
         pool_theta = [self._pool_theta(C0) for C0 in C0_list] if self.m_theta else []
         return jnp.concatenate(rate_theta + pool_theta)
@@ -764,7 +764,7 @@ class _FisherSetup:
         )
         pp = p.at[self.free_idx].set(physical)
         parts = []
-        for e, (rctr, C0, tobs) in enumerate(zip(self.reactors, C0_list, tobs_list)):
+        for e, (rctr, C0, tobs) in enumerate(zip(self.reactors, C0_list, tobs_list, strict=True)):
             if self.ic_species:
                 th_e = theta[d + e * m : d + (e + 1) * m]
                 if self.ic_fixed_total:

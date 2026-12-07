@@ -171,7 +171,7 @@ class SobolResult:
 
     def ranked(self) -> list[tuple[str, float]]:
         """Return ``(name, total_order)`` pairs sorted by decreasing total index."""
-        pairs = [(n, float(s)) for n, s in zip(self.input_names, self.total_order)]
+        pairs = [(n, float(s)) for n, s in zip(self.input_names, self.total_order, strict=True)]
         return sorted(pairs, key=lambda kv: kv[1], reverse=True)
 
 
