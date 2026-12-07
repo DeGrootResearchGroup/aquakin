@@ -40,9 +40,13 @@ results and run record. Use the aquakin MCP tools for every step.
      breakdowns say which unit or stream holds the difference.
    - To see a series rather than read it, or to show the user, call `chart`:
      a run in time's streams and channels (with `t` and a `limit`), or an
-     analysis's own charts. To compare scenarios, run each as its own study and
-     call `compare` with their paths. The text gives each series' range, so
-     read it.
+     analysis's own charts. To compare scenarios of one plant, make one
+     `scenarios` study (named sets of parameter values, or a `sweep`): its
+     `comparison` in `study_results` sets each run's figures and limit
+     verdicts side by side, `chart` draws a stream across its runs or a
+     sweep's figures, and `query_results` / `mass_balance` take `scenario` for
+     one run. A change to the flowsheet itself is a study per flowsheet,
+     compared with `compare`. The text gives each series' range, so read it.
    - For a fit's full uncertainty, add a `posterior` study naming the
      calibrate study (`fit:`), once that study is fresh. Before reporting its
      intervals, check every parameter's R-hat is below about 1.01 and its

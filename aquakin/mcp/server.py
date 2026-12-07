@@ -39,8 +39,11 @@ list_models and list_unit_kinds.
 
 A project is a folder holding a flowsheet file and its studies (studies/<name>/).
 write_flowsheet writes a flowsheet; a study is one analysis of it (simulate,
-fisher, calibrate, profile, rank, posterior, design, evaluate: study_settings
-lists each kind's settings, study_choices what a study may name). A posterior
+fisher, calibrate, profile, rank, posterior, design, evaluate, scenarios:
+study_settings lists each kind's settings, study_choices what a study may
+name). A scenarios study runs the plant under named sets of parameter values,
+or a sweep of one or two parameters, evaluates each run and compares them in
+study_results' comparison; read or balance one run with scenario=. A posterior
 study samples a calibrate study's fit, named by fit:; an evaluate study judges a
 simulate study's plant, named by simulation: (its effluent against limits, its
 energy, sludge, cost and carbon, in study_results whole); a design study
@@ -49,8 +52,9 @@ and returns at once: poll study_status until it is no longer running, then read
 study_results, which lists each results table in its index; read a series with
 query_results, asking for the columns, time window or statistics needed, and
 look at a run in time or an analysis with chart, which shows its charts as
-pictures with their numbers; compare puts one channel of several runs (scenarios)
-on one chart; mass_balance checks that a run conserves COD, N and P. A user
+pictures with their numbers (a scenarios study's stream across its runs, a
+sweep's figures against its parameter); compare puts one channel of several
+simulate studies on one chart; mass_balance checks that a run conserves COD, N and P. A user
 may have the project open in the aquakin editor, which shows each change as it
 is written. Never replace a file or results
 (replace=true, discard_results=true) unless the user asked for it.

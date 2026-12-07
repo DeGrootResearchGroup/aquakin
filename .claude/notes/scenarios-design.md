@@ -127,6 +127,15 @@ results/
   `study_results` gives `run_index` (the first finished run's index) for the
   picker, since the study's own index has no series.
 
+## The assistant
+
+- The `chart` tool sends a scenarios study's one stream and channels to
+  `scenarios_charts` (with its time window, and the limit drawn on each), and
+  its `which` to `chart_specs` as the sweep's figures; `compare` stays for
+  simulate studies (a structural change is a study per flowsheet).
+- `query_results` and `mass_balance` pass `scenario` through to
+  `read_results` and `study_mass_balance`.
+
 ## Steps
 
 1. The kind: schema, runner (the simulate writer per scenario), `scenarios.yaml`,
