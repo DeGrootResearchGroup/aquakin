@@ -249,7 +249,9 @@ def decay_fit(simple_model):
     so tests asking for the same fit share one ``calibrate`` call, in any test
     file (the session scope). The tests only read the result
     (``dataclasses.replace`` makes a copy), so sharing it cannot leak a change
-    from one test into another."""
+    from one test into another. The fits also share one ``_compiled_cache``,
+    so fits that differ only in their Laplace settings, which are not part of
+    the compiled objective's key, compile the objective once."""
     import jax.numpy as jnp
 
     reactor = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(1, T=293.15))
@@ -260,6 +262,7 @@ def decay_fit(simple_model):
     )
     obs = sol.C_named("A")
     fits = {}
+    compiled = {}
 
     def fit(
         laplace, *, free_ic=True, n_datasets=1, ic_prior_log_std=None, priors=None, a0_start=1.0
@@ -292,6 +295,7 @@ def decay_fit(simple_model):
                     else None
                 ),
                 optimizer=aquakin.OptimizerConfig(method="gauss_newton"),
+                _compiled_cache=compiled,
             )
         return fits[key], t_obs
 
