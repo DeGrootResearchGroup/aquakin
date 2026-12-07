@@ -30,20 +30,26 @@ model:
     - "Henze, M., Grady, C.P.L., Gujer, W., Marais, G.v.R. & Matsuo, T. (1987). Activated Sludge Model No. 1. IAWPRC Sci. Tech. Rep. No. 1."
     - "Henze, M. et al. (2000). Activated Sludge Models ASM1, ASM2, ASM2d and ASM3. IWA Sci. Tech. Rep. No. 9."
 
+# composition: each species' COD, N and P per unit of its own measure,
+# written as expressions of the model's nutrient fractions so a calibrated
+# fraction moves the table. Oxidized nitrogen and N2 carry their
+# NH4-referenced electron-equivalent COD (nitrate -32/7 g per g N), the
+# convention under which the stoichiometry conserves COD; they are flagged
+# excluded_from_lab_cod, so a lab-COD balance counts no COD for them.
 species:
-  - {name: SI,    description: "Soluble inert organic matter",                 units: "g_COD/m3", default_concentration: 30.0, phase: soluble}
-  - {name: SS,    description: "Readily biodegradable soluble substrate",      units: "g_COD/m3", default_concentration: 60.0, phase: soluble}
-  - {name: XI,    description: "Particulate inert organic matter",             units: "g_COD/m3", default_concentration: 25.0, phase: particulate}
-  - {name: XS,    description: "Slowly biodegradable particulate substrate",   units: "g_COD/m3", default_concentration: 200.0, phase: particulate}
-  - {name: XB_H,  description: "Heterotrophic biomass",                        units: "g_COD/m3", default_concentration: 500.0, phase: particulate}
-  - {name: XB_A,  description: "Autotrophic (nitrifying) biomass",             units: "g_COD/m3", default_concentration: 100.0, phase: particulate}
-  - {name: XP,    description: "Particulate products from biomass decay",      units: "g_COD/m3", default_concentration: 50.0, phase: particulate}
-  - {name: SO,    description: "Dissolved oxygen",                             units: "g_O2/m3",  default_concentration: 2.0, phase: soluble}
-  - {name: SNO,   description: "Nitrate + nitrite nitrogen",                   units: "g_N/m3",   default_concentration: 5.0, phase: soluble}
-  - {name: SNH,   description: "Ammonia + ammonium nitrogen",                  units: "g_N/m3",   default_concentration: 10.0, phase: soluble}
-  - {name: SND,   description: "Soluble biodegradable organic nitrogen",       units: "g_N/m3",   default_concentration: 1.0, phase: soluble}
-  - {name: XND,   description: "Particulate biodegradable organic nitrogen",   units: "g_N/m3",   default_concentration: 5.0, phase: particulate}
-  - {name: SALK,  description: "Alkalinity (carbonate-equivalent charge)",     units: "mol/m3",   default_concentration: 4.0, phase: soluble}
+  - {name: SI,    description: "Soluble inert organic matter",                 units: "g_COD/m3", default_concentration: 30.0, phase: soluble, composition: {COD: 1.0}}
+  - {name: SS,    description: "Readily biodegradable soluble substrate",      units: "g_COD/m3", default_concentration: 60.0, phase: soluble, composition: {COD: 1.0}}
+  - {name: XI,    description: "Particulate inert organic matter",             units: "g_COD/m3", default_concentration: 25.0, phase: particulate, composition: {COD: 1.0, N: i_XP}}
+  - {name: XS,    description: "Slowly biodegradable particulate substrate",   units: "g_COD/m3", default_concentration: 200.0, phase: particulate, composition: {COD: 1.0}}
+  - {name: XB_H,  description: "Heterotrophic biomass",                        units: "g_COD/m3", default_concentration: 500.0, phase: particulate, composition: {COD: 1.0, N: i_XB}}
+  - {name: XB_A,  description: "Autotrophic (nitrifying) biomass",             units: "g_COD/m3", default_concentration: 100.0, phase: particulate, composition: {COD: 1.0, N: i_XB}}
+  - {name: XP,    description: "Particulate products from biomass decay",      units: "g_COD/m3", default_concentration: 50.0, phase: particulate, composition: {COD: 1.0, N: i_XP}}
+  - {name: SO,    description: "Dissolved oxygen",                             units: "g_O2/m3",  default_concentration: 2.0, phase: soluble, composition: {COD: -1.0}}
+  - {name: SNO,   description: "Nitrate + nitrite nitrogen",                   units: "g_N/m3",   default_concentration: 5.0, phase: soluble, composition: {COD: "-32/7", N: 1.0}, excluded_from_lab_cod: true}
+  - {name: SNH,   description: "Ammonia + ammonium nitrogen",                  units: "g_N/m3",   default_concentration: 10.0, phase: soluble, composition: {N: 1.0}}
+  - {name: SND,   description: "Soluble biodegradable organic nitrogen",       units: "g_N/m3",   default_concentration: 1.0, phase: soluble, composition: {N: 1.0}}
+  - {name: XND,   description: "Particulate biodegradable organic nitrogen",   units: "g_N/m3",   default_concentration: 5.0, phase: particulate, composition: {N: 1.0}}
+  - {name: SALK,  description: "Alkalinity (carbonate-equivalent charge)",     units: "mol/m3",   default_concentration: 4.0, phase: soluble, composition: {}}
 
 # The microbial populations: each one's biomass, its internal stores, the
 # species it grows on, and the oxidized nitrogen it may produce. Metadata for
