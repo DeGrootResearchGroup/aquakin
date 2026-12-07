@@ -6,7 +6,7 @@ composition, the four-step heterotrophic denitrification (N2O produced and then
 consumed to N2), and the published forms of the AOB kinetics: ammonia oxidation
 on free ammonia, and the ND-pathway oxygen term peaking at exactly 1 at
 SO = sqrt(K_O2_AOB_ND * KI_O2_AOB). Ends with the AD check that ``jax.grad``
-flows through a solve without NaNs.
+through a solve matches a central finite difference.
 """
 
 import jax
@@ -15,55 +15,52 @@ import numpy as np
 import pytest
 
 import aquakin
+from tests.finite_difference import central_fd
 
 _ZERO_IC = dict(SI=0.0, SS=0.0, XI=0.0, XS=0.0, XB_H=0.0, XB_AOB=0.0, XB_NOB=0.0,
                 XP=0.0, SO=0.0, SNO3=0.0, SNO2=0.0, SNO=0.0, SN2O=0.0, SN2=0.0,
                 SNH=0.0, SNH2OH=0.0, SND=0.0, XND=0.0, SALK=5.0)
 
 
-@pytest.fixture(scope="module")
-def net():
-    return aquakin.load_model("asmn_n2o")
+def _C(asmn_n2o, **overrides):
+    return asmn_n2o.concentrations({**_ZERO_IC, **overrides})
 
 
-def _C(net, **overrides):
-    return net.concentrations({**_ZERO_IC, **overrides})
-
-
-def _rate(net, name, C, pH=7.5, T=293.15, params=None):
-    p = net.default_parameters() if params is None else params
+def _rate(asmn_n2o, name, C, pH=7.5, T=293.15, params=None):
+    p = asmn_n2o.default_parameters() if params is None else params
     cond = {"T": jnp.array([T]), "pH": jnp.array([pH])}
-    return float(net.rates(C, p, cond, 0)[net.reaction_names.index(name)])
+    return float(asmn_n2o.rates(C, p, cond, 0)[asmn_n2o.reaction_names.index(name)])
 
 
-def _batch(net, ic, t_end, pH=7.5, n=7):
-    r = aquakin.BatchReactor(net, aquakin.SpatialConditions.uniform(T=293.15, pH=pH))
-    return r.solve(_C(net, **ic), params=net.default_parameters(),
+def _batch(asmn_n2o, ic, t_end, pH=7.5, n=7):
+    r = aquakin.BatchReactor(asmn_n2o, aquakin.SpatialConditions.uniform(T=293.15, pH=pH))
+    return r.solve(_C(asmn_n2o, **ic), params=asmn_n2o.default_parameters(),
                    t_span=(0.0, t_end), t_eval=jnp.linspace(0.0, t_end, n))
 
 
-def test_structure(net):
+def test_structure(asmn_n2o):
     # ASMN R1-R16 minus R9 (replaced by Pocquet's five AOB processes): 15 + 5.
-    assert net.n_species == 19
-    assert net.n_reactions == 20
+    assert asmn_n2o.n_species == 19
+    assert asmn_n2o.n_reactions == 20
     for s in ("SNO3", "SNO2", "SNO", "SN2O", "SN2", "SNH2OH", "XB_AOB", "XB_NOB"):
-        assert s in net.species, s
-    assert set(net.conditions_required) == {"T", "pH"}
+        assert s in asmn_n2o.species, s
+    assert set(asmn_n2o.conditions_required) == {"T", "pH"}
 
 
-def test_conserves_cod_nitrogen_and_charge(net):
-    assert net.check_conservation(tol=1e-9) == []
+def test_conserves_cod_nitrogen_and_charge(asmn_n2o):
+    assert asmn_n2o.check_conservation(tol=1e-9) == []
 
 
-def test_conservation_holds_under_yield_calibration(net):
-    p = net.default_parameters()
+def test_conservation_holds_under_yield_calibration(asmn_n2o):
+    p = asmn_n2o.default_parameters()
     for name, value in (("Y_H", 0.5), ("eta_Y", 0.7), ("Y_AOB", 0.25), ("Y_NOB", 0.1)):
-        p = p.at[net.param_index[name]].set(value)
-    assert net.check_conservation(tol=1e-9, params=p) == []
+        p = p.at[asmn_n2o.param_index[name]].set(value)
+    assert asmn_n2o.check_conservation(tol=1e-9, params=p) == []
 
 
-def test_denitrification_passes_through_n2o_to_n2(net):
-    sol = _batch(net, dict(SS=200.0, SNO3=20.0, XB_H=1000.0), t_end=0.3)
+def test_denitrification_passes_through_n2o_to_n2(asmn_n2o):
+    sol = _batch(asmn_n2o, dict(SS=200.0, SNO3=20.0, SNH=5.0, XB_H=1000.0),
+                 t_end=0.3)
     n2o = np.asarray(sol.C_named("SN2O"))
     no = np.asarray(sol.C_named("SNO"))
     n2 = np.asarray(sol.C_named("SN2"))
@@ -74,22 +71,22 @@ def test_denitrification_passes_through_n2o_to_n2(net):
     assert n2[-1] > 15.0
 
 
-def test_anoxic_n2o_reduction_inhibited_by_no(net):
+def test_anoxic_n2o_reduction_inhibited_by_no(asmn_n2o):
     # ASMN R5: NO inhibits N2O reduction noncompetitively (KI5NO = 0.075).
-    C_clean = _C(net, SS=100.0, XB_H=1000.0, SN2O=5.0, SNH=5.0)
-    C_no = _C(net, SS=100.0, XB_H=1000.0, SN2O=5.0, SNH=5.0, SNO=0.075)
-    r_clean = _rate(net, "R5_anoxic_growth_heterotrophs_N2O_to_N2", C_clean)
-    r_no = _rate(net, "R5_anoxic_growth_heterotrophs_N2O_to_N2", C_no)
+    C_clean = _C(asmn_n2o, SS=100.0, XB_H=1000.0, SN2O=5.0, SNH=5.0)
+    C_no = _C(asmn_n2o, SS=100.0, XB_H=1000.0, SN2O=5.0, SNH=5.0, SNO=0.075)
+    r_clean = _rate(asmn_n2o, "R5_anoxic_growth_heterotrophs_N2O_to_N2", C_clean)
+    r_no = _rate(asmn_n2o, "R5_anoxic_growth_heterotrophs_N2O_to_N2", C_no)
     assert r_no == pytest.approx(0.5 * r_clean, rel=1e-9)
 
 
-def test_ammonia_oxidation_is_on_free_ammonia(net):
+def test_ammonia_oxidation_is_on_free_ammonia(asmn_n2o):
     # Pocquet process 1 is Monod in free NH3 (K_NH3_AOB = 0.2 g N/m3). At pH 7
     # and 20 degC only ~0.4% of total ammonia is NH3, so 2 g N/m3 total is far
     # from saturating and the rate rises steeply with pH.
-    C = _C(net, SNH=2.0, SO=8.0, XB_AOB=100.0)
+    C = _C(asmn_n2o, SNH=2.0, SO=8.0, XB_AOB=100.0)
     name = "AOB_1_NH3_oxidation_to_NH2OH"
-    r7, r8 = _rate(net, name, C, pH=7.0), _rate(net, name, C, pH=8.0)
+    r7, r8 = _rate(asmn_n2o, name, C, pH=7.0), _rate(asmn_n2o, name, C, pH=8.0)
     assert r8 > 5.0 * r7
     # Closed form at pH 7: free fraction 1 / (1 + 10^(pKa - pH)), pKa = 6344/(T ln 10).
     pka = 6344.0 / (293.15 * np.log(10.0))
@@ -98,14 +95,14 @@ def test_ammonia_oxidation_is_on_free_ammonia(net):
     assert r7 == pytest.approx(expected, rel=1e-6)
 
 
-def test_nd_pathway_oxygen_term_peaks_at_one(net):
+def test_nd_pathway_oxygen_term_peaks_at_one(asmn_n2o):
     # Pocquet Table 3: f(SO2) = SO2 / (K + (1 - 2 sqrt(K/KI)) SO2 + SO2^2/KI)
     # has its maximum of exactly 1 at SO2 = sqrt(K * KI).
     name = "AOB_5_N2O_production_ND_pathway"
     so_peak = np.sqrt(0.5 * 0.8)
 
     def nd(so):
-        return _rate(net, name, _C(net, SNH2OH=1e6, SNO2=1e6, SO=so, XB_AOB=1.0))
+        return _rate(asmn_n2o, name, _C(asmn_n2o, SNH2OH=1e6, SNO2=1e6, SO=so, XB_AOB=1.0))
 
     peak = nd(so_peak)
     # The rate is q_HAO * eta_ND * (NH2OH and FNA saturations) * f(SO2), f = 1 here.
@@ -115,15 +112,38 @@ def test_nd_pathway_oxygen_term_peaks_at_one(net):
     assert nd(0.3) < peak and nd(2.0) < peak and nd(0.05) < nd(0.3)
 
 
-def test_nd_pathway_rises_with_nitrite(net):
+def test_nd_pathway_rises_with_nitrite(asmn_n2o):
     name = "AOB_5_N2O_production_ND_pathway"
-    rates = [_rate(net, name, _C(net, SNH2OH=1.0, SNO2=no2, SO=0.6, XB_AOB=100.0))
+    rates = [_rate(asmn_n2o, name, _C(asmn_n2o, SNH2OH=1.0, SNO2=no2, SO=0.6, XB_AOB=100.0))
              for no2 in (5.0, 20.0, 80.0)]
     assert rates[0] < rates[1] < rates[2]
 
 
-def test_nitrification_produces_n2o(net):
-    sol = _batch(net, dict(SNH=20.0, SNO2=10.0, SO=8.0, XB_AOB=200.0, XB_NOB=50.0),
+_GROWTH = ["R1_aerobic_growth_heterotrophs", "R2_anoxic_growth_heterotrophs_NO3_to_NO2",
+           "R3_anoxic_growth_heterotrophs_NO2_to_NO", "R4_anoxic_growth_heterotrophs_NO_to_N2O",
+           "R5_anoxic_growth_heterotrophs_N2O_to_N2", "AOB_2_NH2OH_oxidation_to_NO_growth",
+           "R10_growth_NOB", "R11_mixotrophic_growth_NOB"]
+
+
+def test_anra_supplies_the_nitrogen_growth_takes_up(asmn_n2o):
+    """ANRA (R6) runs at f_ANRA times the nitrogen demand in g N/(m3 d): i_XB times
+    the growth rates (g COD/(m3 d)) less ammonification (already g N/(m3 d))."""
+    C = _C(asmn_n2o, SS=50.0, SO=2.0, SNO3=5.0, SNO2=0.5, SNH=0.05, SNH2OH=0.5,
+           SND=0.05, XB_H=1000.0, XB_AOB=100.0, XB_NOB=50.0)
+    p0 = asmn_n2o.default_parameters()
+    pv = {n: float(p0[i]) for n, i in asmn_n2o.param_index.items()}
+    growth = sum(_rate(asmn_n2o, n, C) for n in _GROWTH)
+    r14 = _rate(asmn_n2o, "R14_ammonification", C)
+    demand = pv["i_XB"] * growth - r14
+    assert demand > 0.0  # the state is chosen so ANRA runs
+    s3, s2, snh = 5.0, 0.5, 0.05
+    expected = (pv["f_ANRA"] * s3 / (pv["K6NO3"] + s3) * pv["KI6NH"] / (pv["KI6NH"] + snh)
+                * pv["KI6NO2"] / (pv["KI6NO2"] + s2) * demand)
+    assert _rate(asmn_n2o, "R6_ANRA_NO3_to_NO2", C) == pytest.approx(expected, rel=1e-9)
+
+
+def test_nitrification_produces_n2o(asmn_n2o):
+    sol = _batch(asmn_n2o, dict(SNH=20.0, SNO2=10.0, SO=8.0, XB_AOB=200.0, XB_NOB=50.0),
                  t_end=0.02, pH=7.5)
     n2o = np.asarray(sol.C_named("SN2O"))
     assert np.all(np.isfinite(n2o))
@@ -131,16 +151,23 @@ def test_nitrification_produces_n2o(net):
     assert np.asarray(sol.C_named("SNH"))[-1] < 20.0
 
 
-def test_grad_through_solve_is_finite(net):
-    r = aquakin.BatchReactor(net, aquakin.SpatialConditions.uniform(T=293.15, pH=7.5))
-    C0 = _C(net, SNH=20.0, SNO2=10.0, SO=2.0, XB_AOB=200.0, XB_NOB=50.0,
+def test_grad_through_solve_matches_finite_difference(asmn_n2o):
+    """d(final N2O)/d(eta_ND) by reverse mode through the solve equals a central
+    finite difference of the same solve, and is positive (more ND-pathway N2O)."""
+    r = aquakin.BatchReactor(
+        asmn_n2o, aquakin.SpatialConditions.uniform(T=293.15, pH=7.5),
+        settings=aquakin.SolverSettings(rtol=1e-10, atol=1e-12))
+    C0 = _C(asmn_n2o, SNH=20.0, SNO2=10.0, SO=2.0, XB_AOB=200.0, XB_NOB=50.0,
             SS=50.0, XB_H=500.0)
-    i_nd = net.param_index["eta_ND"]
+    i_nd = asmn_n2o.param_index["eta_ND"]
 
     def final_n2o(p):
         sol = r.solve(C0, params=p, t_span=(0.0, 0.02), t_eval=jnp.array([0.02]))
         return sol.C_named("SN2O")[-1]
 
-    g = jax.grad(final_n2o)(net.default_parameters())
-    assert np.all(np.isfinite(np.asarray(g)))
+    p0 = asmn_n2o.default_parameters()
+    g = jax.grad(final_n2o)(p0)
+    fd = central_fd(final_n2o, p0, i_nd, rel_step=1e-3)
     assert float(g[i_nd]) > 0.0
+    # The solve's rtol 1e-10 over a 1e-3 step leaves the difference good to ~1e-6.
+    assert float(g[i_nd]) == pytest.approx(fd, rel=1e-5)

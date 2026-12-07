@@ -151,7 +151,9 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   follow ASM1 where the meaning is the same, but nitrate is `SNO3` and `SNO`
   is nitric oxide. Rate constants are the published 20 °C values. Only the AOB
   growth rate carries a temperature correction. The salt, inhibitor, and
-  priority-pollutant extensions of ASMN are not included.
+  priority-pollutant extensions of ASMN are not included. The nitrogen demand
+  that drives assimilative nitrate reduction is written in g N, correcting the
+  mixed units of the published equations.
   *(19 species, 20 reactions.)*
 
 `asm3_2step_anammox`

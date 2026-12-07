@@ -87,6 +87,13 @@ RECORDED_DRAINS = {
     "asm3_2step_anammox/SNH4",
     "asm3_2step_comammox/SNH4",
     "asm3_2step_n2o/SNH4",
+    # ASMN as published: NOB growth (autotrophic and mixotrophic) takes ammonium
+    # for its biomass N with no ammonium switch, nothing has an alkalinity
+    # switch, and assimilative nitrate/nitrite reduction (ANRA) oxidizes SS
+    # with no SS term in its rate.
+    "asmn_n2o/SNH",
+    "asmn_n2o/SALK",
+    "asmn_n2o/SS",
     # A metal moves from one equilibrium solid to the other through solution:
     # the phosphate relaxing down releases it as the hydroxide relaxing up takes
     # it, so the hydroxide's reaction alone consumes a metal at zero while the
