@@ -692,3 +692,80 @@ def test_a_calibrated_exponent_over_a_zero_base_is_finite():
     # exactly 0 (unguarded, ``0 ** p * log(0)`` makes it NaN), by either mode.
     assert float(dp) == 0.0
     assert float(jax.jvp(f, (0.0, 0.5), (0.0, 1.0))[1]) == 0.0
+
+
+# --- every built-in node is handled by the hand-written AST walkers ----------
+#
+# ``to_latex`` and the dimensional audit (``utils/units.py``'s ``_infer``) each
+# dispatch on the node type. Both have a fallback for a user-registered rate
+# function (a plain call rendering; ``None``, "unknown, skip the check"), so a
+# built-in node missing from either would degrade silently rather than fail.
+
+_LEAF_EXAMPLES = {
+    "SpeciesNode": lambda N: N.SpeciesNode("A"),
+    "ParamNode": lambda N: N.ParamNode("k"),
+    "ConditionNode": lambda N: N.ConditionNode("T"),
+    "ConstantNode": lambda N: N.ConstantNode(2.0),
+}
+# Bases no expression produces on its own.
+_NODE_BASES = {"RateFunction", "_BinaryNode"}
+
+
+def _builtin_node_examples():
+    """One instance of every node class defined in ``core/nodes.py``: a leaf
+    from ``_LEAF_EXAMPLES``, any other node with a constant in every child."""
+    import dataclasses
+
+    from aquakin.core import nodes as N
+
+    classes, stack = set(), list(N.ASTNode.__subclasses__())
+    while stack:
+        cls = stack.pop()
+        stack.extend(cls.__subclasses__())
+        if cls.__module__ == N.__name__ and cls.__name__ not in _NODE_BASES:
+            classes.add(cls)
+    examples = []
+    for cls in sorted(classes, key=lambda c: c.__name__):
+        if cls.__name__ in _LEAF_EXAMPLES:
+            examples.append(_LEAF_EXAMPLES[cls.__name__](N))
+        else:
+            n_children = len(dataclasses.fields(cls))
+            examples.append(cls(*[N.ConstantNode(2.0)] * n_children))
+    return examples
+
+
+_BUILTIN_NODES = _builtin_node_examples()
+
+
+def test_every_builtin_node_class_has_an_example():
+    names = {type(node).__name__ for node in _BUILTIN_NODES}
+    assert set(_LEAF_EXAMPLES) <= names
+    assert {"AddNode", "MonodNode", "ArrheniusNode", "pHSwitchNode"} <= names
+
+
+@pytest.mark.parametrize("node", _BUILTIN_NODES, ids=lambda n: type(n).__name__)
+def test_every_builtin_node_has_its_own_latex(node):
+    """A built-in node renders through its own branch of ``to_latex``, not the
+    plain-call fallback meant for user-registered rate functions."""
+    from aquakin.utils.latex import to_latex
+
+    text = to_latex(node)
+    name = getattr(node, "FUNCTION_NAME", None)
+    if name is not None:
+        assert not text.startswith(rf"\mathrm{{{name}}}\!\left("), text
+
+
+@pytest.mark.parametrize("node", _BUILTIN_NODES, ids=lambda n: type(n).__name__)
+def test_every_builtin_node_has_a_dimension_rule(node):
+    """The dimensional audit infers a dimension for every built-in node whose
+    children's dimensions are known, rather than skipping it as unknown."""
+    from aquakin.utils.units import _Ctx, _infer, parse_units
+
+    ctx = _Ctx(
+        reaction="r",
+        species_dim={"A": parse_units("g/m3")},
+        param_dim={"k": parse_units("1/d")},
+        condition_dim={"T": parse_units("K")},
+        warnings=[],
+    )
+    assert _infer(node, ctx) is not None

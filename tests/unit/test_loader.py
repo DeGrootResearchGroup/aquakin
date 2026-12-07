@@ -542,6 +542,7 @@ def test_a_model_is_parsed_once_and_fingerprinted_from_that_parse(tmp_path, monk
         "file",
         str(child.resolve()),
         loader.model_fingerprint(text, str(child), tmp_path),
+        (("file", str((tmp_path / "base.yaml").resolve())),),
     )
 
     # A shipped model the same way (an empty cache for this test only).
@@ -550,4 +551,4 @@ def test_a_model_is_parsed_once_and_fingerprinted_from_that_parse(tmp_path, monk
     asm1 = aquakin.load_model("asm1")
     assert len(calls) == 1
     shipped = (Path(loader.__file__).parents[1] / "models" / "asm1.yaml").read_text()
-    assert asm1._aquakin_source == ("shipped", "asm1", loader.model_fingerprint(shipped, "asm1"))
+    assert asm1._aquakin_source == ("shipped", "asm1", loader.model_fingerprint(shipped, "asm1"), ())

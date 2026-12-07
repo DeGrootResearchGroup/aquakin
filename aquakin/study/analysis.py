@@ -45,7 +45,7 @@ def _flattened(ref, name: str, base_dir: Path) -> str:
     """A model's YAML with its whole ``extends`` chain merged in."""
     from importlib.resources import files
 
-    from aquakin.schema.loader import _resolve_inheritance, parse_model_yaml
+    from aquakin.schema.loader import parse_model_yaml, resolve_extends
 
     if ref["source"] == "shipped":
         text = (files("aquakin.models") / f"{name}.yaml").read_text()
@@ -54,7 +54,7 @@ def _flattened(ref, name: str, base_dir: Path) -> str:
         path = Path(ref["source"])
         path = path if path.is_absolute() else base_dir / path
         text, base = path.read_text(), path.parent
-    data = _resolve_inheritance(parse_model_yaml(text), name, base, seen=())
+    data = resolve_extends(parse_model_yaml(text), name, base)
     return dump_yaml(data)
 
 

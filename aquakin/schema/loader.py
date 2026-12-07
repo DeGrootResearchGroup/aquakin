@@ -76,7 +76,8 @@ def _read_base(extends: str, base_dir, source: str):
     ``extends`` is a shipped model *name* (resolved via the package
     resources), unless it contains a path separator or ends in ``.yaml``, in
     which case it is a path relative to the extending file's directory.
-    Returns ``(text, base_dir_for_that_file)``.
+    Returns ``(text, base_dir_for_that_file, base)``, ``base`` naming the base
+    as :attr:`Source.bases <aquakin.core.provenance.Source.bases>` does.
     """
     if "/" in extends or "\\" in extends or extends.endswith(".yaml"):
         p = Path(extends)
@@ -84,7 +85,7 @@ def _read_base(extends: str, base_dir, source: str):
             p = Path(base_dir) / p
         if not p.is_file():
             raise FileNotFoundError(f"{source}: extends: base file not found: {p}")
-        return p.read_text(encoding="utf-8"), p.parent
+        return p.read_text(encoding="utf-8"), p.parent, ("file", str(p.resolve()))
     resource = files("aquakin.models") / f"{extends}.yaml"
     if not resource.is_file():
         available = sorted(
@@ -95,13 +96,15 @@ def _read_base(extends: str, base_dir, source: str):
         raise FileNotFoundError(
             f"{source}: extends: base model '{extends}' not found. Available: {available}"
         )
-    return resource.read_text(encoding="utf-8"), None
+    return resource.read_text(encoding="utf-8"), None, ("shipped", extends)
 
 
-def _resolve_inheritance(data: dict, source: str, base_dir, seen: tuple) -> dict:
+def _resolve_inheritance(data: dict, source: str, base_dir, seen: tuple) -> tuple[dict, tuple]:
     """Resolve ``model.extends`` by merging onto the (recursively resolved)
     base mapping; apply ``remove:``. Returns a plain model mapping ready for
-    schema validation. A no-``extends`` mapping is returned unchanged."""
+    schema validation, and the chain of bases it read, nearest first (see
+    :attr:`Source.bases <aquakin.core.provenance.Source.bases>`). A
+    no-``extends`` mapping is returned unchanged, with an empty chain."""
     extends, remove = pop_inheritance_keys(data, source)
     if extends is None:
         if remove is not None:
@@ -109,23 +112,55 @@ def _resolve_inheritance(data: dict, source: str, base_dir, seen: tuple) -> dict
                 f"{source}: 'remove:' has no effect without 'extends:' "
                 f"(there is no base model to remove pieces from)."
             )
-        return data
+        return data, ()
     if extends in seen:
         raise ValueError(f"{source}: cyclic 'extends' chain: {' -> '.join(seen + (extends,))}.")
-    base_text, base_base_dir = _read_base(extends, base_dir, source)
+    base_text, base_base_dir, base = _read_base(extends, base_dir, source)
     try:
         base_data = parse_model_yaml(base_text)
     except yaml.YAMLError as exc:
         raise ValueError(f"{source}: failed to parse base '{extends}': {exc}") from exc
     if not isinstance(base_data, dict):
         raise ValueError(f"{source}: base model '{extends}' top-level YAML must be a mapping.")
-    base_data = _resolve_inheritance(
+    base_data, further = _resolve_inheritance(
         base_data, f"base model '{extends}'", base_base_dir, seen + (extends,)
     )
     merged = merge_spec(base_data, data, source=source)
     if remove is not None:
         merged = apply_remove(merged, remove, source)
-    return merged
+    return merged, (base, *further)
+
+
+def resolve_extends(data: dict, source: str, base_dir=None) -> dict:
+    """A parsed model mapping with its ``extends`` chain merged in, not yet validated.
+
+    The one resolution of ``extends:`` (a shipped model's name, or a path
+    relative to ``base_dir``) and ``remove:``, which every loader goes through.
+
+    Parameters
+    ----------
+    data : dict
+        The model YAML as :func:`parse_model_yaml` returns it. Its ``extends``
+        and ``remove`` keys are taken out of it.
+    source : str
+        A name for messages.
+    base_dir : str or Path, optional
+        The directory a relative ``extends:`` path is read from.
+
+    Returns
+    -------
+    dict
+        The whole model as one mapping; ``data`` itself when it extends nothing.
+
+    Raises
+    ------
+    FileNotFoundError
+        If a base cannot be found.
+    ValueError
+        If the chain is cyclic, a base is not a YAML mapping, or ``remove:`` is
+        given without ``extends:``.
+    """
+    return _resolve_inheritance(data, source, base_dir, seen=())[0]
 
 
 def resolve_model_data(text: str, source: str, base_dir=None) -> dict:
@@ -151,6 +186,11 @@ def resolve_model_data(text: str, source: str, base_dir=None) -> dict:
         If the text is not a YAML mapping, or its ``extends`` chain cannot be
         resolved.
     """
+    return _resolve_text(text, source, base_dir)[0]
+
+
+def _resolve_text(text: str, source: str, base_dir) -> tuple[dict, tuple]:
+    """:func:`resolve_model_data`'s mapping and the ``extends`` chain it read."""
     try:
         data = parse_model_yaml(text)
     except yaml.YAMLError as exc:
@@ -181,9 +221,7 @@ def model_fingerprint(text: str, source: str, base_dir=None) -> str:
     str
         A 64-character hex digest.
     """
-    return _data_fingerprint(
-        _resolve_inheritance(parse_model_yaml(text), source, base_dir, seen=())
-    )
+    return _data_fingerprint(resolve_extends(parse_model_yaml(text), source, base_dir))
 
 
 def _data_fingerprint(data: dict) -> str:
@@ -200,13 +238,14 @@ def _yaml_to_spec(text: str, source: str, *, base_dir=None) -> ModelSpec:
     return _validated(resolve_model_data(text, source, base_dir), source)
 
 
-def _resolved_spec(text: str, source: str, *, base_dir=None) -> tuple[ModelSpec, str]:
-    """The validated model and its :func:`model_fingerprint`, from one parse."""
-    data = resolve_model_data(text, source, base_dir)
+def _resolved_spec(text: str, source: str, *, base_dir=None) -> tuple[ModelSpec, str, tuple]:
+    """The validated model, its :func:`model_fingerprint` and its ``extends``
+    chain, from one parse."""
+    data, bases = _resolve_text(text, source, base_dir)
     # Hashed before validation, so the fingerprint is of the content as written
     # whatever validation does with the mapping.
     fingerprint = _data_fingerprint(data)
-    return _validated(data, source), fingerprint
+    return _validated(data, source), fingerprint, bases
 
 
 def _validated(data: dict, source: str) -> ModelSpec:
@@ -301,7 +340,7 @@ def load_model(name: str, *, activity_model: str | None = None) -> CompiledModel
         )
         raise FileNotFoundError(f"Built-in model '{name}' not found. Available: {available}")
     text = resource.read_text(encoding="utf-8")
-    spec, fingerprint = _resolved_spec(text, f"built-in model '{name}'")
+    spec, fingerprint, bases = _resolved_spec(text, f"built-in model '{name}'")
     if activity_model is not None:
         spec = _apply_activity_override(spec, activity_model)
         return compile_model(spec)
@@ -309,7 +348,7 @@ def load_model(name: str, *, activity_model: str | None = None) -> CompiledModel
     # Where the model came from, for writing it into a flowsheet spec. Set after
     # construction, so a modified copy (dataclasses.replace) does not carry it
     # and is not mistaken for the shipped model.
-    net._aquakin_source = Source("shipped", name, fingerprint)
+    net._aquakin_source = Source("shipped", name, fingerprint, bases)
     _MODEL_CACHE[name] = net
     return net
 
@@ -333,11 +372,11 @@ def load_model_from_file(path: str | Path, *, activity_model: str | None = None)
     if not p.is_file():
         raise FileNotFoundError(f"Model file not found: {p}")
     text = p.read_text(encoding="utf-8")
-    spec, fingerprint = _resolved_spec(text, str(p), base_dir=p.parent)
+    spec, fingerprint, bases = _resolved_spec(text, str(p), base_dir=p.parent)
     if activity_model is not None:
         spec = _apply_activity_override(spec, activity_model)
         return compile_model(spec)
     net = compile_model(spec)
     # See load_model; the fingerprint is the content this model was built from.
-    net._aquakin_source = Source("file", str(p.resolve()), fingerprint)
+    net._aquakin_source = Source("file", str(p.resolve()), fingerprint, bases)
     return net
