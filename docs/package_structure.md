@@ -33,6 +33,12 @@ aquakin/
 │   │   │                            #   conservation-determined coefficient from the
 │   │   │                            #   composition table + conserved_for (numeric, or
 │   │   │                            #   a derived param-expression for yield-dependent)
+│   │   ├── param_expressions.py     # expressions of parameters and numbers (a
+│   │   │                            #   stoichiometric coefficient, a composition
+│   │   │                            #   content): validate + compile to f(params)
+│   │   ├── declared_composition.py  # a model's declared species composition,
+│   │   │                            #   compiled once, evaluated at a parameter vector
+│   │   │                            #   and a COD convention
 │   │   ├── conditions.py            # SpatialConditions dataclass
 │   │   ├── context.py               # CompileContext dataclass
 │   │   ├── ph_solver.py             # differentiable charge-balance pH solver
