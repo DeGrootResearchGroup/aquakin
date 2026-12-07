@@ -29,8 +29,8 @@ def test_default_tss_matches_the_default_particulates(name):
     through the model's own COD- and P-to-TSS factors."""
     model = aquakin.load_model(name)
     tss, factors = TSS_FACTOR_PARAMS[name]
-    c = dict(zip(model.species, map(float, model.default_concentrations())))
-    p = dict(zip(model.parameters, map(float, model.default_parameters())))
+    c = dict(zip(model.species, map(float, model.default_concentrations()), strict=True))
+    p = dict(zip(model.parameters, map(float, model.default_parameters()), strict=True))
     expected = sum(c[s] * p[f] for s, f in factors.items())
     assert c[tss] == pytest.approx(expected, abs=0.05)
     assert c[tss] > 500.0  # an activated-sludge mixed liquor, not a trace

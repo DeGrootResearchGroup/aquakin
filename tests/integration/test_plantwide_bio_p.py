@@ -55,7 +55,7 @@ def test_every_reaction_conserves_cod_n_c_and_p_and_units_are_clean(biop):
 
 def test_pao_yields_equal_the_tu_delft_model(biop):
     tud = aquakin.load_model("asm2d_tud")
-    p = dict(zip(tud.parameters, np.asarray(tud.default_parameters())))
+    p = dict(zip(tud.parameters, np.asarray(tud.default_parameters()), strict=True))
     ana = _row(biop, "PAO_uptake_of_acetate")
     # asm2d_tud's glycogen coefficient is 1 - YSA_AN (COD balance: acetate plus
     # glycogen make the PHA).

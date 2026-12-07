@@ -351,7 +351,7 @@ class CalibrationResult:
         theta_map = np.array(
             [
                 float(to_unconstrained(jnp.asarray(self.params_named[n]), t))
-                for n, t in zip(names, self.transforms)
+                for n, t in zip(names, self.transforms, strict=True)
             ]
         )
 

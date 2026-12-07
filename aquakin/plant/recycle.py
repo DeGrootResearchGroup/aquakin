@@ -156,7 +156,7 @@ class RecycleResolver:
         # Solve (I - M) c = d per group, with d fresh and M fresh-or-cached.
         solved_C: dict = {}
         solved_T: dict = {}
-        for gkeys, M, MT in zip(group_lists, M_groups, MT_groups):
+        for gkeys, M, MT in zip(group_lists, M_groups, MT_groups, strict=True):
             m = len(gkeys)
             eye = jnp.eye(m)
             d = jnp.stack([dC[gkeys[j]] for j in range(m)], axis=1)  # (nsp, m_j)
@@ -280,7 +280,9 @@ class RecycleResolver:
             # Per-leaf relative step (each channel -- a Q ~ 1e3, a C ~ 1e0 -- has
             # its own scale), then the worst across leaves.
             rel = jnp.array(0.0)
-            for a, b in zip(jax.tree_util.tree_leaves(x), jax.tree_util.tree_leaves(xn)):
+            for a, b in zip(
+                jax.tree_util.tree_leaves(x), jax.tree_util.tree_leaves(xn), strict=True
+            ):
                 step = jnp.max(jnp.abs(b - a))
                 scale = jnp.max(jnp.abs(a)) + 1e-9
                 rel = jnp.maximum(rel, step / scale)
@@ -656,7 +658,7 @@ class RecycleResolver:
                 (
                     float(jnp.max(jnp.abs(a - b)))
                     for other in probes[1:]
-                    for a, b in zip(base, other[idx])
+                    for a, b in zip(base, other[idx], strict=True)
                 ),
                 default=0.0,
             )
@@ -691,7 +693,7 @@ class RecycleResolver:
 
         def one_pass(recycle_Qs):
             flows = dict(base)
-            for k, q in zip(recycle_keys, recycle_Qs):
+            for k, q in zip(recycle_keys, recycle_Qs, strict=True):
                 flows[k] = q
             for name in self.plant._unit_order:
                 in_flows: dict[str, jnp.ndarray] = {}
@@ -896,7 +898,9 @@ class RecycleResolver:
         if not closed.any():
             return
         weight = np.abs(eigvecs[:, closed]).max(axis=1)
-        edges = [c for c, w in zip(self.plant._recycle_conns, weight) if w > CLOSED_LOOP_TOL]
+        edges = [
+            c for c, w in zip(self.plant._recycle_conns, weight, strict=True) if w > CLOSED_LOOP_TOL
+        ]
         units = _loop_units(self.plant.connections, edges)
         ordered = [u for u in self.plant._unit_order if u in units]
         raise WiringError(

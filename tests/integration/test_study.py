@@ -1276,7 +1276,7 @@ def test_a_reactor_calibration_study_recovers_its_parameters(fitted_reactor):
     assert loaded.params_named == fit["fitted"] and loaded.params_named_std == fit["std"]
     params = read_named_values(folder / "results" / "parameters.yaml")
     assert params == fit["fitted"]
-    assert dict(zip(["A_to_B.k", "B_to_C.k2"], map(float, loaded.params))) == params
+    assert dict(zip(["A_to_B.k", "B_to_C.k2"], map(float, loaded.params), strict=True)) == params
     covariance, rows, _ = read_matrix(folder / "results" / "covariance.csv")
     assert rows == ["A_to_B.k", "B_to_C.k2"]
     np.testing.assert_allclose(np.sqrt(np.diag(covariance)), list(fit["std"].values()), rtol=1e-12)

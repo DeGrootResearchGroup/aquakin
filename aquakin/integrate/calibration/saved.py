@@ -115,7 +115,7 @@ def fit_summary(result: CalibrationResult, outputs: Sequence[str]) -> dict:
             raise ValueError(
                 f"sigma_estimate has {len(values)} entries for {len(outputs)} output names"
             )
-        sigma = dict(zip(outputs, values))
+        sigma = dict(zip(outputs, values, strict=True))
     return {
         "fitted": _floats(result.params_named),
         "std": _floats(result.params_named_std),
@@ -273,11 +273,15 @@ def save_calibration(result: CalibrationResult, folder, model=None) -> Path:
         "format": FORMAT,
         "aquakin": __version__,
         **fit_summary(result, outputs),
-        "transforms": dict(zip(result.parameter_names, result.transforms)),
+        "transforms": dict(zip(result.parameter_names, result.transforms, strict=True)),
         "std_unconstrained": None
         if result.posterior_std_unconstrained is None
         else dict(
-            zip(result.parameter_names, map(float, np.ravel(result.posterior_std_unconstrained)))
+            zip(
+                result.parameter_names,
+                map(float, np.ravel(result.posterior_std_unconstrained)),
+                strict=True,
+            )
         ),
         "priors": {n: [float(m), float(s)] for n, (m, s) in result.priors_applied.items()},
         "log_likelihood": _float_or_none(result.log_likelihood),
@@ -291,7 +295,7 @@ def save_calibration(result: CalibrationResult, folder, model=None) -> Path:
         "files": [m[0] for m in matrices]
         + ([INITIAL_STATES_FILE] if result.C0_fitted is not None else []),
     }
-    parameters = dict(zip(record["parameters"], map(float, params)))
+    parameters = dict(zip(record["parameters"], map(float, params), strict=True))
     write_fit_files(folder, result, summary, parameters)  # covariance.csv among them
     for file, attr, names in matrices:
         if file != COVARIANCE_FILE:

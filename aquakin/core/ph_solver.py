@@ -517,7 +517,7 @@ def _adaptive_root_log_h(eval_fn, h_init, out_shape, max_iter, *, utol=1e-11):
         # progress test refuses, and the bisection would move it off the root.
         new = (lo_n, hi_n, u_next, du_last, du)
         old = (u_lo, u_hi, u, du_prev, du_last)
-        kept = tuple(jnp.where(done, o, n) for o, n in zip(old, new))
+        kept = tuple(jnp.where(done, o, n) for o, n in zip(old, new, strict=True))
         return (*kept, it + 1, done | converged)
 
     # The first two steps are measured against the full bracket width, so only

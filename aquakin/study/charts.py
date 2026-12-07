@@ -228,7 +228,7 @@ def sweep_chart(rows: dict, swept: list[str], figure: str, unit: str = "", limit
     series = [
         Series(
             figure if key is None else f"{by} = {key:g}",
-            *zip(*sorted(points, key=lambda p: p[0])),
+            *zip(*sorted(points, key=lambda p: p[0]), strict=True),
             unit=unit,
         )
         for key, points in groups.items()
@@ -440,7 +440,7 @@ def study_comparison(paths, stream: str, channel: str, t=None) -> ChartSpec:
         raise ValueError("a study is named twice: compare each study once")
     tables = {
         name: _series_table(p, _simulation_index(p), [stream], [channel], t)
-        for name, p in zip(_names(folders), folders)
+        for name, p in zip(_names(folders), folders, strict=True)
     }
     return comparison_chart(tables, stream, channel)
 

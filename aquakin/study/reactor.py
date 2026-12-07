@@ -404,7 +404,7 @@ def observed_data(folder: Path, study: _Study) -> tuple[np.ndarray, dict] | None
 
     frozen = (folder / FROZEN_FILE).is_file()
     series = []
-    for name, e in zip(experiment_names(study), study.experiments):
+    for name, e in zip(experiment_names(study), study.experiments, strict=True):
         path = None if e.data is None else _data_file(folder, e.data, frozen)
         if path is not None and path.is_file():
             t, columns = read_trajectory(path)
@@ -445,13 +445,13 @@ def _run_calibrate(batch: _Batch, folder, study, out: Path, frozen: bool, progre
     # The fitted reactor's observed species at each experiment's data times.
     series = []
     columns = [batch.model.species_index[s] for s in study.observed]
-    for name, c0, (t, _) in zip(batch.names, batch.initial, data):
+    for name, c0, (t, _) in zip(batch.names, batch.initial, data, strict=True):
         t_model = t * batch.to_model_time
         sol = batch.reactor.solve(
             c0, (0.0, float(t_model[-1])), t_eval=t_model, params=result.params
         )
         values = np.asarray(sol.C)[:, columns]
-        series.append((name, t, dict(zip(study.observed, values.T))))
+        series.append((name, t, dict(zip(study.observed, values.T, strict=True))))
     written.append(write_trajectory(out / FITTED_FILE, *_on_one_grid(series)))
     return written
 
@@ -496,7 +496,7 @@ def _planned(study: _Study, entries, initial) -> list:
             observed_species=list(study.observed),
             time_unit=study.time_unit,
         )
-        for e, c0 in zip(entries, initial)
+        for e, c0 in zip(entries, initial, strict=True)
     ]
 
 
@@ -555,7 +555,7 @@ def _write_design(out: Path, study: _Study, model, result, std_start, std_optimu
     information is singular)."""
     species = [s for s in model.species if s in study.initial_bounds]
     experiments = []
-    for entry, designed in zip(study.experiments, result.experiments):
+    for entry, designed in zip(study.experiments, result.experiments, strict=True):
         named = list(entry.initial) + [s for s in species if s not in entry.initial]
         c0 = np.asarray(designed.C0, dtype=float)
         experiments.append(

@@ -88,17 +88,17 @@ def raw_fits(reactors):
 
 @pytest.fixture(scope="module")
 def fits(raw_fits):
-    return tuple(replace(f, posterior_cov=jnp.asarray([[c]])) for f, c in zip(raw_fits, COV))
+    return tuple(replace(f, posterior_cov=jnp.asarray([[c]])) for f, c in zip(raw_fits, COV, strict=True))
 
 
 @pytest.fixture(scope="module")
 def models(reactors, fits):
-    return tuple(zip(reactors, fits))
+    return tuple(zip(reactors, fits, strict=True))
 
 
 @pytest.fixture(scope="module")
 def tight_models(tight, fits):
-    return tuple(zip(tight, fits))
+    return tuple(zip(tight, fits, strict=True))
 
 
 @pytest.fixture(scope="module")
@@ -161,7 +161,7 @@ def test_buzzi_ferraris_matches_the_closed_form(tight, fits, variant):
             sigma_estimate=np.array([2 * SIGMA]),
         )
         noise = np.sqrt(0.5 * (SIGMA**2 + (2 * SIGMA) ** 2))
-    value = _ranked_value(tuple(zip(tight, (f1, f2))), TIMES)
+    value = _ranked_value(tuple(zip(tight, (f1, f2), strict=True)), TIMES)
     assert value == pytest.approx(_closed_form(f1, f2, TIMES, noise), rel=1e-7)
 
 
@@ -170,7 +170,7 @@ def test_hunter_reiner_is_buzzi_ferraris_without_covariance(tight, fits, tight_m
     posterior covariances, and the closed form without V."""
     zero = tuple(replace(f, posterior_cov=jnp.zeros((1, 1))) for f in fits)
     hr = _ranked_value(tight_models, TIMES, criterion="hunter_reiner")
-    bf0 = _ranked_value(tuple(zip(tight, zero)), TIMES)
+    bf0 = _ranked_value(tuple(zip(tight, zero, strict=True)), TIMES)
     assert hr == pytest.approx(bf0, rel=1e-12)
     assert hr == pytest.approx(_closed_form(*fits, TIMES, SIGMA, "hunter_reiner"), rel=1e-7)
     # The covariances matter: with them the criterion is smaller.

@@ -178,7 +178,7 @@ def test_profile_likelihood_on_concentrated_objective(noisy):
     n = T_OBS.shape[0]
     i_min = int(np.nanargmin(prof.loss))
     sse_min = n * float(prof.fits[i_min].sigma_estimate[0]) ** 2
-    for f, dl in zip(prof.fits, prof.delta_loss):
+    for f, dl in zip(prof.fits, prof.delta_loss, strict=True):
         sse = n * float(f.sigma_estimate[0]) ** 2
         assert dl == pytest.approx(0.5 * n * np.log(sse / sse_min), abs=1e-6)
     lo, hi = prof.ci
@@ -262,7 +262,7 @@ def test_profile_likelihood_with_masked_observations_uses_observed_counts(noisy)
     n = np.sum(~np.isnan(np.asarray(obs)), axis=0)
     i_min = int(np.nanargmin(prof.loss))
     sse_min = n * np.asarray(prof.fits[i_min].sigma_estimate) ** 2
-    for f, dl in zip(prof.fits, prof.delta_loss):
+    for f, dl in zip(prof.fits, prof.delta_loss, strict=True):
         sse = n * np.asarray(f.sigma_estimate) ** 2
         assert dl == pytest.approx(float(np.sum(0.5 * n * np.log(sse / sse_min))), abs=1e-6)
     assert prof.delta == pytest.approx(1.92)

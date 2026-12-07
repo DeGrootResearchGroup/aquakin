@@ -593,7 +593,7 @@ def test_a_steady_sweep_charts_a_limit_with_its_value(project):
     assert name == "limit_1"
     assert [(r.value, r.label) for r in spec.references] == [(7.3, "limit")]
     table = read_table(folder / "results" / "comparison.csv")
-    by_kla = dict(zip(table["tank.kla"], table["limit_1"]))
+    by_kla = dict(zip(table["tank.kla"], table["limit_1"], strict=True))
     # Drawn in order of the swept value, whatever order the sweep gave.
     assert spec.series[0].x == (KLA, HIGH_KLA)
     assert spec.series[0].y == (by_kla[KLA], by_kla[HIGH_KLA])

@@ -1236,7 +1236,7 @@ def test_plant_gauss_newton_through_solve_residual_repeats(simple_model, mode, m
         plant.calibrate(obs_B, t_obs, [PARAM], params=base, **fit)
     ks = (0.05, 0.06, 0.07)
     residuals = [np.asarray(seen["bundle"].res_j(jnp.asarray([np.log(k)]))) for k in ks]
-    for k, residual in zip(ks, residuals):
+    for k, residual in zip(ks, residuals, strict=True):
         p = base.at[gidx].set(k)
         sol = plant.solve(t_span=(1.0, 20.0), t_eval=t_obs, params=p)
         B = np.asarray(plant.stream(sol, "tank", p).C_named("B"))

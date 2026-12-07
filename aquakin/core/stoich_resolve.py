@@ -47,6 +47,16 @@ _AUTO_TOKENS = frozenset({"auto", "?"})
 _RESID_TOL = 1.0e-9
 
 
+def _coeff_str(coef: Any) -> str:
+    """Write a known coefficient into an emitted stoichiometry expression.
+
+    A number is written with ``repr``, not ``str``: the expression is parsed again
+    downstream, so it needs the round-trippable full-precision literal (the
+    weights it is multiplied by are formatted with ``!r`` for the same reason).
+    """
+    return repr(float(coef)) if isinstance(coef, (int, float)) else str(coef)
+
+
 def is_auto(coef: Any) -> bool:
     """True if a stoichiometric coefficient is the ``auto`` / ``?`` sentinel."""
     return isinstance(coef, str) and coef.strip() in _AUTO_TOKENS
@@ -155,19 +165,10 @@ def resolve_auto_coefficients(reactions, species_composition: dict, model_conser
                 f"a `conserved_for` quantity, or make the coefficients numeric."
             )
         Minv = np.linalg.inv(M)
-
-        def coeff_str(sp: str) -> str:
-            c = stoich[sp]
-            # repr (not str) for the numeric case: the emitted expression string is
-            # re-parsed downstream, so use the round-trippable full-precision float
-            # literal rather than a possibly-truncated str. (Same reason the ``w``
-            # weights below are formatted with ``!r``.)
-            return repr(float(c)) if isinstance(c, (int, float)) else str(c)
-
         for a, sp in enumerate(auto_species):
             terms = []
             for ksp in known:
                 w = -float(sum(Minv[a, q] * content(ksp, qn) for q, qn in enumerate(conserved)))
                 if abs(w) > _RESID_TOL:  # drop structural-zero weights
-                    terms.append(f"({w!r}) * ({coeff_str(ksp)})")
+                    terms.append(f"({w!r}) * ({_coeff_str(stoich[ksp])})")
             stoich[sp] = " + ".join(terms) if terms else "0.0"

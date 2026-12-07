@@ -874,7 +874,7 @@ def _evaluate(plant, y, params, t):
     """The plant's RHS and every stream (flow, concentrations, scalars) at
     ``(t, y)``, as one vector."""
     parts = [plant.derivative(y, params, t=t)]
-    for key, s in sorted(plant.outputs_at(jnp.asarray(t), y, params).items()):
+    for _key, s in sorted(plant.outputs_at(jnp.asarray(t), y, params).items()):
         parts += [jnp.atleast_1d(s.Q), jnp.atleast_1d(s.C)]
         parts += [jnp.atleast_1d(v) for _, v in sorted(s.scalars.items())]
     return jnp.concatenate([jnp.ravel(p) for p in parts])

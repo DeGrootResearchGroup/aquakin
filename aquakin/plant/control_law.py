@@ -99,7 +99,8 @@ class _LawParser(ClosureParser):
         if name in CHANNELS:
             if name not in self.channels:
                 self.channels.append(name)
-            return lambda x, j=self.channels.index(name): x.channels[j]
+            j = self.channels.index(name)
+            return lambda x, j=j: x.channels[j]
         if name not in self.signals:
             self.signals.append(name)
         return lambda x, s=name: x.signals[s]

@@ -103,7 +103,9 @@ class Series:
     @property
     def points(self) -> list[tuple[float, float]]:
         """The ``(x, y)`` pairs that are drawn (both values finite)."""
-        return [(a, b) for a, b in zip(self.x, self.y) if a is not None and b is not None]
+        return [
+            (a, b) for a, b in zip(self.x, self.y, strict=True) if a is not None and b is not None
+        ]
 
 
 @dataclass(frozen=True)

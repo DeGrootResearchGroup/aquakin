@@ -150,7 +150,10 @@ def _fisher_view(results: dict, summary: dict, lines: list, tables: list) -> Non
             _table(
                 "Information matrix (log-parameters where transformed)",
                 ["", *matrix["names"]],
-                [[n, *(fmt(v) for v in row)] for n, row in zip(matrix["names"], matrix["rows"])],
+                [
+                    [n, *(fmt(v) for v in row)]
+                    for n, row in zip(matrix["names"], matrix["rows"], strict=True)
+                ],
             )
         )
 
@@ -229,7 +232,10 @@ def _profile_view(results: dict, summary: dict, lines: list, tables: list) -> No
                 [
                     [fmt(x), fmt(v), fmt(d)]
                     for x, v, d in zip(
-                        table[parameter], table.get("loss") or [], table.get("delta_loss") or []
+                        table[parameter],
+                        table.get("loss") or [],
+                        table.get("delta_loss") or [],
+                        strict=True,
                     )
                 ],
             )

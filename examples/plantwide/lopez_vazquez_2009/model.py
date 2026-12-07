@@ -261,7 +261,7 @@ def rhs(t, y, aerobic, T, pH, f_hac):
         f_pha, f_gly = pha / X, g["GLY"] / X
         # PHA degradation (growth), shared by the three PHA types in proportion.
         r4 = k_pha * f_pha ** (2 / 3) * X * mono(f_pha, K["fPHA"]) * mono(PO4, K["PO4"])
-        for comp, f in zip(("PHB", "PHV", "PH2MV"), fr):
+        for comp, f in zip(("PHB", "PHV", "PH2MV"), fr, strict=True):
             dy[IX[f"{pop}_{comp}"]] -= f * r4
         dy[IX[f"{pop}_X"]] += yl["Y_SX"] * r4
         dy[IX["PO4"]] -= iP * yl["Y_SX"] * r4

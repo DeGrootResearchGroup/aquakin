@@ -87,7 +87,7 @@ def series_columns(plant, stream_of, observables, params) -> dict:
 
     columns = {}
     resolved = _resolve_observable_columns(plant, observables)[0]
-    for observable, (_, m) in zip(observables, resolved):
+    for observable, (_, m) in zip(observables, resolved, strict=True):
         s = stream_of(observable.stream)
         values = np.asarray(measured(s.C, s.Q, s.T, m, params))
         names = channel_names(observable) or list(s.model.species)

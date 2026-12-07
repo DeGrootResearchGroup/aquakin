@@ -294,8 +294,8 @@ def test_godunov_flux_equals_the_takacs_minimum_unless_the_upper_layer_is_denser
         (2500.0, 1000.0),  # upper denser, straddling the peak
         (6000.0, 3000.0),  # upper denser, falling branch
     ]
-    t = _interface_fluxes(takacs, *zip(*pairs))
-    g = _interface_fluxes(godunov, *zip(*pairs))
+    t = _interface_fluxes(takacs, *zip(*pairs, strict=True))
+    g = _interface_fluxes(godunov, *zip(*pairs, strict=True))
     F = {x: _F(godunov, x) for pair in pairs for x in pair}
     assert t[0] == pytest.approx(F[430.0]) and g[0] == pytest.approx(F[430.0])
     assert t[1] == pytest.approx(F[430.0])

@@ -619,7 +619,7 @@ class _EsdirkStages:
             Ybar_i = jnp.linalg.solve(M, Ji.T @ rhs_i)
             Ybar[i] = Ybar_i
             kappa = rhs_i + dt * diag[i] * Ybar_i
-            _, vjp = jax.vjp(lambda q: self.rhs(0.0, Ys[i], q), params_)
+            _, vjp = jax.vjp(lambda q, y=Ys[i]: self.rhs(0.0, y, q), params_)
             pbar = pbar + vjp(kappa)[0]
         lam_n = lam + sum(Ybar)
         return lam_n, pbar

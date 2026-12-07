@@ -470,7 +470,7 @@ def _data_term(problem, preds):
     """
     if not problem.sigma_estimate:
         total = 0.0
-        for (_t, _ts, loss_fn_i, _r), pred in zip(problem.dataset_static, preds):
+        for (_t, _ts, loss_fn_i, _r), pred in zip(problem.dataset_static, preds, strict=True):
             total = total + loss_fn_i(pred)
         return total
     sse = _pooled_sse(problem, preds)
@@ -481,6 +481,6 @@ def _data_term(problem, preds):
 def _pooled_sse(problem, preds):
     """Per-output sum of squared residuals over all datasets (floored)."""
     sse = 0.0
-    for (_t, _ts, sse_fn_i, _r), pred in zip(problem.dataset_static, preds):
+    for (_t, _ts, sse_fn_i, _r), pred in zip(problem.dataset_static, preds, strict=True):
         sse = sse + sse_fn_i(pred)
     return jnp.maximum(sse, _SSE_FLOOR)
