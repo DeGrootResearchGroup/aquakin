@@ -10,37 +10,24 @@ the in-solve stripping flux, that the N balance closes with the stripped gas
 counted, and that ``jax.grad`` flows through the solve.
 """
 
-from importlib.resources import files
-
 import jax
 import jax.numpy as jnp
 import pytest
 
-import aquakin
 from aquakin.plant import Aeration
 from aquakin.plant.bsm import build_bsm1, direct_n2o_emission
 from aquakin.plant.bsm.bsm1 import BSM1_Q_AVG
 from aquakin.plant.influent import InfluentSeries
 
-pytestmark = pytest.mark.skipif(
-    not (files("aquakin.models") / "asmn_n2o.yaml").is_file(),
-    reason="the asmn_n2o model is not shipped in this checkout",
-)
-
 GASES = {"SN2O": 1.0, "SNO": 1.0}
 T_END = 3.0  # days
 
 
-@pytest.fixture(scope="module")
-def net():
-    return aquakin.load_model("asmn_n2o")
-
-
-def _plant(net):
+def _plant(asmn_n2o):
     aeration = {f"tank{i}": Aeration(do_setpoint=2.0, stripped=GASES) for i in (3, 4, 5)}
-    plant = build_bsm1(model=net, aeration=aeration)
+    plant = build_bsm1(model=asmn_n2o, aeration=aeration)
     # BSM1 average dry-weather influent (Copp 2002), by ASM1 species name.
-    C_in = net.concentrations(
+    C_in = asmn_n2o.concentrations(
         {
             "SI": 30.0,
             "SS": 69.5,
@@ -65,15 +52,15 @@ def _plant(net):
         t=jnp.asarray([0.0, 100.0]),
         Q=jnp.full((2,), BSM1_Q_AVG),
         C=jnp.tile(C_in, (2, 1)),
-        model=net,
+        model=asmn_n2o,
     )
     plant.add_influent("feed", influent, to=plant.influent_endpoint)
     return plant
 
 
-def _y0(plant, net):
+def _y0(plant, asmn_n2o):
     # A nitrifying activated-sludge seed in every tank.
-    warm = net.concentrations(
+    warm = asmn_n2o.concentrations(
         {
             "SI": 30.0,
             "SS": 2.0,
@@ -106,20 +93,20 @@ def _solve(plant, y0, params=None, n=13):
     )
 
 
-def test_build_bsm1_derives_clarifier_solids(net):
-    plant = build_bsm1(model=net)
+def test_build_bsm1_derives_clarifier_solids(asmn_n2o):
+    plant = build_bsm1(model=asmn_n2o)
     clarifier = plant.units["clarifier"]
     assert "XB_A" not in clarifier.particulate_species
     assert {"XB_AOB", "XB_NOB", "XND"} <= set(clarifier.particulate_species)
-    takacs = build_bsm1(model=net, use_takacs=True).units["clarifier"]
+    takacs = build_bsm1(model=asmn_n2o, use_takacs=True).units["clarifier"]
     assert takacs.tss_factors["XB_AOB"] == pytest.approx(0.75)
     assert takacs.tss_factors["XND"] == 0.0
 
 
 @pytest.mark.slow
-def test_bsm1_asmn_n2o_solves_and_emits_n2o(net):
-    plant = _plant(net)
-    sol = _solve(plant, _y0(plant, net), n=61)
+def test_bsm1_asmn_n2o_solves_and_emits_n2o(asmn_n2o):
+    plant = _plant(asmn_n2o)
+    sol = _solve(plant, _y0(plant, asmn_n2o), n=61)
 
     s_n2o = jnp.stack([sol.C_named(f"tank{i}", "SN2O") for i in range(1, 6)])
     assert bool(jnp.all(jnp.isfinite(s_n2o)))
@@ -141,9 +128,9 @@ def test_bsm1_asmn_n2o_solves_and_emits_n2o(net):
 
 
 @pytest.mark.slow
-def test_gradient_through_bsm1_asmn_n2o_solve_is_finite(net):
-    plant = _plant(net)
-    y0 = _y0(plant, net)
+def test_gradient_through_bsm1_asmn_n2o_solve_is_finite(asmn_n2o):
+    plant = _plant(asmn_n2o)
+    y0 = _y0(plant, asmn_n2o)
     p0 = plant.default_parameters()
 
     def effluent_n2o(p):
