@@ -145,13 +145,13 @@ def test_profile_likelihood_forwards_the_units(decay, monkeypatch):
 
     def _stub(*args, **kw):
         seen.update(kw)
-        raise _Stop
+        raise _Stop("inner fit stubbed")
 
     reactor, C0, t_obs, obs = decay
     monkeypatch.setattr(profile_mod, "calibrate", _stub)
     # The first inner fit stops at the stub (not a solve failure, so it
     # propagates); only the arguments it received matter here.
-    with pytest.raises(_Stop):
+    with pytest.raises(_Stop, match="inner fit stubbed"):
         aquakin.profile_likelihood(
             reactor,
             C0,
