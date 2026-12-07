@@ -135,7 +135,8 @@ jobs:
 
       # `--resolution lowest-direct` takes each requirement of pyproject.toml at
       # its floor. The test tools come after, at their newest releases but held
-      # to those versions. The mcp extra needs a newer pydantic than aquakin's
+      # to those versions (`coverage` because a unit test reads its path
+      # handling). The mcp extra needs a newer pydantic than aquakin's
       # floor, so it is not installed and its tests are left out; the ui
       # package never imports aquakin, so its tests have nothing to learn here.
       - name: Install aquakin at the oldest releases its requirements allow
@@ -146,7 +147,7 @@ jobs:
             uv pip install --system --resolution lowest-direct -e .
             uv pip freeze --system | grep -v '^-e ' > lowest.txt
             uv pip install --system -c lowest.txt -e ".[dataframe,plot]" \
-              pytest pytest-xdist pytest-timeout sybil hypothesis
+              pytest pytest-xdist pytest-timeout sybil hypothesis coverage
             cat lowest.txt
           } 2>&1 | tee check.log
 
