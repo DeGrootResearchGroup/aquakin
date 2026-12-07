@@ -517,7 +517,14 @@ def test_growing_biofilm_declares_the_thickness_coupling(bm1_model):
     m, n = unit.state_size, model.n_species
     assert pattern.self_pattern.shape == (m, m)
     assert pattern.inlet_pattern.shape == (m, n)
-    assert pattern.output_pattern.shape == (n, m)
+    # The effluent is the bulk: the traced outlet reads neither the film nor
+    # its thickness, so no downstream unit couples to them.
+    from aquakin.plant.colored import _output_state_pattern
+
+    feed = {"in": Stream(Q=jnp.asarray(1.0), C=jnp.ones(n), model=model)}
+    out = _output_state_pattern(unit, unit.initial_state(), feed, None, {}, jnp.asarray(0.0))
+    np.testing.assert_array_equal(out[:, :n], np.eye(n, dtype=bool))
+    assert not out[:, n:].any()
     # The thickness is the final state entry: its row and column are dense.
     assert pattern.self_pattern[-1, :].all()
     assert pattern.self_pattern[:, -1].all()

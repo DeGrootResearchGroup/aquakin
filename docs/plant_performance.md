@@ -285,8 +285,9 @@ step-path drift; gradient finite and matching the dense path to ~1e-8). It
   backward gave BSM2 cross-domain gradients (`asm1.muA → digester.S_gas_ch4`) up to
   2.3× wrong while the start-state guard, scaled to the whole matrix, passed. The
   fixes: the per-row probe threshold; source blocks from every stateful unit via
-  each unit's `output_pattern` (the settler's outlet layers by AD, the IFAS bulk
-  row, a tank's head plus trailing scalars, else every state entry); and a
+  the state entries each unit's outlets read (then declared per unit or inferred
+  from the state layout; since #1147 traced from each unit's `compute_outputs`);
+  and a
   **fail-closed** coverage check (`pattern_coverage_misses`, per row) at the
   default state, three perturbed copies of it and the solve's own concrete start
   state, which falls back to the dense backward on any miss. On the #647 BSM2

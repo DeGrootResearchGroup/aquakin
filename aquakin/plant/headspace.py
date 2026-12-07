@@ -297,6 +297,4 @@ class HeadspaceDigesterUnit(StateOutletsUnit, KineticUnit, CouplingAware):
         pattern[gas_rows, :] = True
         inlet = np.zeros((size, n), dtype=bool)
         inlet[np.arange(n), np.arange(n)] = True
-        output = np.zeros((n, size), dtype=bool)
-        output[np.arange(n), np.arange(n)] = True
-        return CouplingPattern(self_pattern=pattern, inlet_pattern=inlet, output_pattern=output)
+        return CouplingPattern(self_pattern=pattern, inlet_pattern=inlet)

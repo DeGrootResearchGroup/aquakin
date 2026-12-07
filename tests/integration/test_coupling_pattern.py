@@ -115,21 +115,22 @@ def test_settler_inlet_pattern_covers_the_feed_coupling_of_every_layer(mode):
 
 
 def test_settler_output_pattern_covers_outlets_and_skips_interior_layers():
-    """The settler declares which layer states its outlets read: a superset of
-    d(outlet C)/d(state) at diverse profiles, yet not the whole state -- the
-    interior layers feed neither outlet, so a downstream unit's coupling to the
-    settler stays a few columns wide instead of all of them."""
+    """The settler's traced outlet pattern -- which layer states its outlets
+    read -- is a superset of d(outlet C)/d(state) at diverse profiles, yet not
+    the whole state: the interior layers feed neither outlet, so a downstream
+    unit's coupling to the settler stays a few columns wide instead of all of
+    them."""
+    from aquakin.plant.colored import _output_state_pattern
     from aquakin.plant.streams import Stream
     from aquakin.plant.takacs import TakacsClarifier
 
     net = aquakin.load_model("asm1")
     s = TakacsClarifier(name="s", model=net, area=1500.0, height=4.0,
                         underflow_Q=1.8e4, soluble_holdup=True)
-    out = s.coupling_pattern().output_pattern
-    assert out.shape == (net.n_species, s.state_size)
-
     base_C = np.maximum(np.abs(np.asarray(net.default_concentrations())), 1e-3)
     inlet = {s.input_port: Stream(Q=jnp.asarray(2.0e4), C=jnp.asarray(base_C), model=net)}
+    out = _output_state_pattern(s, s.initial_state(), inlet, None, {}, jnp.asarray(0.0))
+    assert out.shape == (net.n_species, s.state_size)
 
     def outlets(z):
         o = s.compute_outputs(jnp.asarray(0.0), z, inlet, None)
@@ -243,6 +244,7 @@ def test_storage_sbr_coupling_pattern_feeds_the_holding_volume(asm1):
     (the tail block), the pattern covers the RHS Jacobian at diverse states in
     every phase (the draw and overflow ramps included: the level is scaled over
     four decades), and the overflow reads the holding volume."""
+    from aquakin.plant.colored import _output_state_pattern
     from aquakin.plant.sbr import SBRPhase, SBRUnit
     from aquakin.plant.settling import InterfaceSettling
     from aquakin.plant.streams import Stream
@@ -261,8 +263,10 @@ def test_storage_sbr_coupling_pattern_feeds_the_holding_volume(asm1):
     expected_inlet = np.zeros((m, n), dtype=bool)
     expected_inlet[n + 2: 2 * n + 2] = np.eye(n, dtype=bool)
     assert np.array_equal(cp.inlet_pattern, expected_inlet)
-    assert np.array_equal(cp.output_pattern[:, n + 2: 2 * n + 2], np.eye(n, dtype=bool))
     base_C = jnp.asarray(np.maximum(np.abs(np.asarray(net.default_concentrations())), 1e-3))
+    feed = {"feed": Stream(Q=jnp.asarray(300.0), C=base_C, model=net)}
+    out = _output_state_pattern(unit, unit.initial_state(), feed, None, {}, jnp.asarray(0.0))
+    assert np.array_equal(out[:, n + 2: 2 * n + 2], np.eye(n, dtype=bool))
     times = [s + 0.5 * float(phases[p].duration) for p, s in enumerate(unit._phase_starts)]
     _superset_holds(unit, lambda: {
         "feed": Stream(Q=jnp.asarray(300.0), C=base_C, model=net)}, times=times, n=6)
@@ -271,6 +275,7 @@ def test_storage_sbr_coupling_pattern_feeds_the_holding_volume(asm1):
 def test_ifas_coupling_pattern(asm1):
     from aquakin.integrate.colored_jacobian import structural_sparsity_pattern
     from aquakin.plant import Aeration, IFASUnit
+    from aquakin.plant.colored import _output_state_pattern
     from aquakin.plant.streams import Stream
 
     net = asm1
@@ -285,13 +290,15 @@ def test_ifas_coupling_pattern(asm1):
     kin = structural_sparsity_pattern(net)
     assert (cp.self_pattern[:n, :n] & kin == kin).all()       # bulk: full kinetics
     _inlet_is_species_dilution(cp, n)
-    # The effluent is the bulk row: the biofilm layers feed no outlet.
-    expected_out = np.zeros((n, m), dtype=bool)
-    expected_out[:, :n] = np.eye(n, dtype=bool)
-    assert np.array_equal(cp.output_pattern, expected_out)
-
     base_C = jnp.asarray(np.maximum(np.abs(np.asarray(
         net.default_concentrations())), 1e-3))
+    # The effluent is the bulk row: the biofilm layers feed no outlet.
+    feed = {"in": Stream(Q=jnp.asarray(500.0), C=base_C, model=net)}
+    out = _output_state_pattern(unit, unit.initial_state(), feed, None, {}, jnp.asarray(0.0))
+    expected_out = np.zeros((n, m), dtype=bool)
+    expected_out[:, :n] = np.eye(n, dtype=bool)
+    assert np.array_equal(out, expected_out)
+
     _superset_holds(unit, lambda: {
         "in": Stream(Q=jnp.asarray(500.0), C=base_C, model=net)})
 
@@ -412,18 +419,29 @@ def test_plant_structural_pattern_places_settler_columns():
     structural block on the settler's outlet-layer columns -- not left to the
     probe -- and none on the interior layers no outlet reads."""
     from aquakin.plant.bsm import build_bsm1
+    from aquakin.plant.bsm.bsm2 import bsm2_constant_influent
+    from aquakin.plant.colored import _output_state_pattern
+    from aquakin.plant.streams import Stream
 
     asm1 = aquakin.load_model("asm1")
     p = build_bsm1(model=asm1, use_takacs=True)
+    # The assembler traces each unit's outlets with the inputs the plant hands
+    # it, so the plant needs its feed.
+    p.add_influent("feed", bsm2_constant_influent(asm1), to=p.influent_endpoint)
     p._build_state_layout()
+    p._build_parameter_layout()
     settler = next(nm for nm, u in p.units.items() if type(u).__name__ == "TakacsClarifier")
     P = p._colored._structural_plant_pattern(coupling_mask=None)
     s_off, s_size = p._state_layout[settler]
     t_off, t_size = p._state_layout["tank1"]
     block = P[t_off:t_off + t_size, s_off:s_off + s_size]
-    out = p.units[settler].coupling_pattern().output_pattern
+    s = p.units[settler]
+    feed = {s.input_port: Stream(Q=jnp.asarray(2.0e4), C=asm1.default_concentrations(),
+                                 model=asm1)}
+    out = _output_state_pattern(s, s.initial_state(), feed, None, {}, jnp.asarray(0.0))
     assert block.any()                                     # settler columns placed
     assert not block[:, ~out.any(axis=0)].any()            # only the outlet layers
+    assert not out.any(axis=0).all()                       # interior layers exist
 
 
 def _build_single_unit_plant(kind):
@@ -616,3 +634,76 @@ def test_every_ad_union_unit_is_checked_jointly():
     }
     covered = {"takacs", "sbr", "ifas"}
     assert users == covered, f"ad_union users without a joint-sample case: {users - covered}"
+
+
+def _catalogue_sources():
+    """Every catalogue unit kind the coloured pattern reads outlets from: a
+    unit with a model, a state and an outlet."""
+    from aquakin.plant.catalog import build_unit, load_model_file
+    from aquakin.plant.units import Unit, unit_model
+    from tests.catalog_cases import BUILDABLE, MODEL_FILES
+
+    models = {k: load_model_file(v) for k, v in MODEL_FILES.items()}
+    built = {kind: build_unit(kind, "u", s, models=models) for kind, s in BUILDABLE.items()}
+    return {
+        kind: u
+        for kind, u in sorted(built.items())
+        if isinstance(u, Unit)
+        and unit_model(u) is not None
+        and u.state_size > 0
+        and list(u.output_ports)
+    }
+
+
+_SOURCES = _catalogue_sources()
+
+
+def test_the_catalogue_has_the_expected_outlet_sources():
+    """The parametrized check below covers the kinds it should: a unit kind
+    that gains or loses a stateful outlet changes this list on purpose."""
+    assert set(_SOURCES) == {
+        "chlorine_contact", "clarifier", "cstr", "delay", "digester",
+        "headspace_digester", "ifas", "mbr", "primary_clarifier", "sbr", "storage",
+    }
+
+
+@pytest.mark.parametrize("kind", sorted(_SOURCES))
+def test_every_catalogue_unit_outlet_trace_covers_ad(kind):
+    """Each source unit's traced outlet pattern contains every entry forward AD
+    finds at random states, feeds (flow, concentrations, temperature) and
+    times, and the trace needs no conservative fallback."""
+    from aquakin.core.jacobian_pattern import jacobian_pattern
+    from aquakin.plant.colored import _outlet_arguments, _outlet_concentrations
+    from aquakin.plant.plant import Plant
+    from aquakin.plant.streams import Stream
+
+    unit = _SOURCES[kind]
+    p = Plant("p", time_unit="d")
+    p.add_unit(unit)
+    p._build_state_layout()
+    p._build_parameter_layout()
+    params = p._params_for_unit("u", p.default_parameters())
+    m = unit.model
+    base_C = np.maximum(np.abs(np.asarray(m.default_concentrations())), 1e-3)
+    inputs = {k: Stream(Q=jnp.asarray(500.0), C=jnp.asarray(base_C), model=m,
+                        scalars={"T": jnp.asarray(293.15)})
+              for k in unit.input_ports}
+    fn = _outlet_concentrations(unit, inputs)
+    s0, flows, concs, scalars, _, _, _ = _outlet_arguments(
+        unit.initial_state(), inputs, params, {}, jnp.asarray(0.0))
+    res = jacobian_pattern(fn, s0, flows, concs, scalars, params, {}, jnp.asarray(0.0))
+    assert res.fallbacks == frozenset()
+    traced = res.pattern
+
+    jac = jax.jit(jax.jacfwd(fn))
+    rng = np.random.default_rng(0)
+    base_s = np.maximum(np.abs(np.asarray(s0)), 1e-3)
+    for _ in range(6):
+        s = jnp.asarray(base_s * 10.0 ** rng.uniform(-1, 1, base_s.shape))
+        fl = {k: jnp.asarray(rng.uniform(10.0, 5e4)) for k in flows}
+        cc = {k: jnp.asarray(base_C * 10.0 ** rng.uniform(-1, 1, base_C.shape)) for k in concs}
+        sc = {k: {"T": jnp.asarray(rng.uniform(283.0, 308.0))} for k in scalars}
+        t = jnp.asarray(rng.uniform(0.0, 5.0))
+        J = np.asarray(jac(s, fl, cc, sc, params, {}, t)).reshape(traced.shape)
+        missed = (J != 0) & ~traced
+        assert not missed.any(), f"{kind}: the trace misses {np.argwhere(missed).tolist()}"

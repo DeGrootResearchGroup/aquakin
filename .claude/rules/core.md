@@ -151,6 +151,21 @@ dependency, built on the precedence above. Species are written in square
 brackets (`[O3]`), condition fields in braces, and a bare identifier is a rate
 constant.
 
+## Structural Jacobian patterns (`core/jacobian_pattern.py`)
+
+- **The tracer must never miss a nonzero.** A primitive without a precise rule
+  takes the conservative fallback (every output on every input) and records its
+  name in `fallbacks`; a precise rule is added only with a test in
+  `tests/unit/test_jacobian_pattern.py` that compares it with `jax.jacfwd`.
+- **Only trace-time constants are known values.** A rule may drop a dependency
+  for a known zero factor or resolve a known index; anything passed as an
+  argument is unknown, whatever its value.
+- **It follows the primal, not a `custom_jvp` rule**, so a custom derivative
+  that is nonzero where its function is structurally constant would be missed.
+- **It runs on both pinned JAX versions** (0.10 on Python 3.11, 0.12 on later
+  versions): read a primitive's parameters through a helper that accepts each
+  version's names, as `_scan_counts` does.
+
 ## Parameter Namespacing
 
 A rate constant is written by its local name (`k1`) and stored under

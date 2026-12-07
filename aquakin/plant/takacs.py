@@ -523,8 +523,7 @@ class TakacsClarifier(SizedUnit, NamedConstantsUnit, CouplingAware):
         such states (:func:`aquakin.plant.coupling.ad_union`) gives a structural
         superset. ``params=None`` resolves the default flow setpoints, so this is
         a standalone derivation. ``self`` = d(rhs)/d(layer state); ``inlet`` =
-        d(rhs)/d(feed concentration); ``output`` = d(outlet concentrations)/d(layer
-        state), on both ports.
+        d(rhs)/d(feed concentration).
         """
         import jax
         import jax.numpy as jnp
@@ -553,16 +552,7 @@ class TakacsClarifier(SizedUnit, NamedConstantsUnit, CouplingAware):
         joint_pat = ad_union(joint_jac, np.concatenate([state0, base_C]))
         self_pat, inlet_pat = joint_pat[:, :m], joint_pat[:, m:]
 
-        inlet0 = make_inputs(jnp.asarray(np.maximum(np.abs(base_C), 1e-3)))
-
-        def outlet_C(x):
-            out = self.compute_outputs(t0, x, inlet0, None)
-            return out[self.overflow_port].C + out[self.underflow_port].C
-
-        output_pat = ad_union(lambda s: jax.jacfwd(outlet_C)(s), state0)
-        return CouplingPattern(
-            self_pattern=self_pat, inlet_pattern=inlet_pat, output_pattern=output_pat
-        )
+        return CouplingPattern(self_pattern=self_pat, inlet_pattern=inlet_pat)
 
     def initial_state(self) -> jnp.ndarray:
         part_state = self._particulate_initial_state()

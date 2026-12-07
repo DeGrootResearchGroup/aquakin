@@ -584,35 +584,39 @@ def test_colored_ptc_matches_dense_bsm2():
     assert np.max(np.abs(a - b) / (np.abs(a) + 1e-9)) < 1e-5
 
 
-def test_output_state_pattern_defaults_by_state_layout():
-    """With no declared output pattern, a unit's outlet is taken to read: its
-    whole state when that is the concentration vector (the identity); the head
-    identity plus every trailing scalar when the state leads with the
-    concentrations; and every entry for any other layout. A declared pattern wins."""
+def test_output_state_pattern_is_traced_from_the_outlets():
+    """A unit's outlet pattern is read from its own ``compute_outputs``: the
+    union over its ports of the state entries each outlet concentration can
+    depend on. Entries no outlet reads (an interior state) are left out, and a
+    feed whose value is zero at the evaluation the plant hands over still keeps
+    the entries it multiplies -- the inputs reach the trace as unknowns, not as
+    constants."""
     from types import SimpleNamespace
 
     from aquakin.plant.colored import _output_state_pattern
-    from aquakin.plant.coupling import CouplingPattern
-    from aquakin.plant.plant import Plant
+    from aquakin.plant.streams import Stream
 
     model = SimpleNamespace(n_species=3)
 
-    class Tank(SimpleNamespace):
-        def liquid_volume(self, state):
-            return 1.0
+    class TwoOutlets:
+        output_ports = ("top", "bottom")
+        model = SimpleNamespace(n_species=3)
 
+        def compute_outputs(self, t, state, inputs, params, signals=None):
+            feed = inputs["in"]
+            top = state[:3]
+            bottom = state[4:7] * feed.Q + feed.C          # state[3] feeds neither
+            return {
+                "top": Stream(Q=feed.Q, C=top, model=model),
+                "bottom": Stream(Q=feed.Q, C=bottom, model=model),
+            }
+
+    unit = TwoOutlets()
+    no_flow = {"in": Stream(Q=jnp.asarray(0.0), C=jnp.zeros(3), model=model)}
+    pattern = _output_state_pattern(unit, jnp.ones(7), no_flow, None, {}, jnp.asarray(0.0))
     eye = np.eye(3, dtype=bool)
-    reactor = SimpleNamespace(model=model, state_size=3)
-    assert np.array_equal(_output_state_pattern(Plant, reactor, None), eye)
-    tank = Tank(model=model, state_size=5)
-    expect = np.concatenate([eye, np.ones((3, 2), dtype=bool)], axis=1)
-    assert np.array_equal(_output_state_pattern(Plant, tank, None), expect)
-    layered = SimpleNamespace(model=model, state_size=7)
-    assert _output_state_pattern(Plant, layered, None).all()
-    declared = np.zeros((3, 7), dtype=bool)
-    declared[:, -3:] = eye
-    cp = CouplingPattern(self_pattern=np.eye(7, dtype=bool), output_pattern=declared)
-    assert np.array_equal(_output_state_pattern(Plant, layered, cp), declared)
+    expected = np.concatenate([eye, np.zeros((3, 1), dtype=bool), eye], axis=1)
+    np.testing.assert_array_equal(pattern, expected)
 
 
 def test_adjoint_pattern_check_fails_closed():

@@ -194,7 +194,7 @@ RECORDED = {
     "aquakin/plant/characterize.py": 1,
     "aquakin/plant/colored.py": 50,
     "aquakin/plant/cost.py": 6,
-    "aquakin/plant/coupling.py": 3,
+    "aquakin/plant/coupling.py": 2,
     "aquakin/plant/cstr.py": 1,
     "aquakin/plant/design.py": 3,
     "aquakin/plant/dynamic_solve.py": 29,
