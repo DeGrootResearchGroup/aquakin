@@ -7,7 +7,7 @@ the page can be run top to bottom as one script.
 
 ## Installation
 
-`aquakin` requires Python 3.11 or later.
+`aquakin` requires Python 3.12 or later.
 
 ```bash
 pip install aquakin

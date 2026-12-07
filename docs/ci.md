@@ -126,10 +126,10 @@ nor concentrating it in a few files makes the whole suite fast.
   `aquakin.__all__` at build time. It skips the bare `labeled` event and the
   schedule / dispatch refresh, like the lint gate.
 - The fast tier (`$FAST_MARKERS` = `not validation and not slow`; `unit` and
-  `ui` on Python 3.11/3.13, `integration` on 3.12 only) runs on **every PR and
+  `ui` on Python 3.12/3.14, `integration` on 3.12 only) runs on **every PR and
   every push** and is the merge gate. Integration is the expensive fast job, so
-  it runs on one interpreter; the ends of the supported range (3.11 to 3.13)
-  are guarded by the 3.11 and 3.13 `unit` and `ui` jobs, so every supported
+  it runs on one interpreter; the ends of the supported range (3.12 to 3.14)
+  are guarded by the 3.12 and 3.14 `unit` and `ui` jobs, so every supported
   version runs on every PR. It is
   two `pytest-split`-sharded jobs, each shard a fresh process pool of xdist
   workers (two for `unit`, four for `integration`), **sharded for memory, not
@@ -577,12 +577,12 @@ demand. None of the four jobs is a required check:
   each in a scratch folder with the checkout first on `PYTHONPATH`. About an
   hour of solves, four at a time. One that writes into the repository fails.
 - **`fast tiers at the newest dependency releases`** installs `.[test]` with no
-  `constraints.txt`, on the newest Python (3.14, which the classifiers do not
+  `constraints.txt`, on the newest Python (3.15, which the classifiers do not
   list yet), and runs the unit, integration and ui fast tiers. The requirements
   have no upper bounds, so this is what a fresh install gets; the per-PR jobs
   test only the pinned versions.
 - **`fast tiers at the oldest dependency releases allowed`** installs aquakin
-  with `uv pip install --resolution lowest-direct` on Python 3.11, then the test
+  with `uv pip install --resolution lowest-direct` on Python 3.12, then the test
   tools held to those versions, and runs the unit and integration fast tiers. It
   checks the floors in `pyproject.toml`. The `mcp` extra needs a newer pydantic
   than aquakin's floor, so it is not installed and the `test_mcp_*` files are
@@ -620,14 +620,15 @@ for `main` (or a ruleset), enable **Require merge queue** with merge method
 group size 1. Each queued PR then reruns the fast gate on the combination, about
 30 minutes and the cost of one more fast-gate run per merge.
 
-A green fast gate is the merge gate. The package requires Python 3.11 or later
-(`requires-python >= 3.11`), because the dependency floors (jax/jaxlib 0.10.2,
-diffrax 0.7.2, optimistix 0.1) require it; CI tests 3.11, 3.12 and 3.13. The
-`unit` and `ui` jobs run on 3.11 and 3.13 and guard both ends of the range;
-`integration`, `slow`, `validation` and the heavy tier run on 3.12 only, since
-they are the expensive jobs. (Python 3.10
-was dropped: it had been install-only and untested, and the current JAX stack
-no longer installs on it.) When adding a runtime
+A green fast gate is the merge gate. The package requires Python 3.12 or later
+(`requires-python >= 3.12`), because the jax/jaxlib floor (0.12.1, the one JAX
+the suite runs on) requires it; CI tests 3.12 and 3.14, the ends of the
+supported range (3.13, between them, is not run). The `unit` and `ui` jobs run
+on both; `integration`, `slow`, `validation` and the heavy tier run on 3.12 only, since they are the expensive
+jobs. (Python 3.10 was dropped when the JAX stack stopped installing on it,
+and 3.11 when the JAX floor was raised to 0.12.1: until then 3.11 ran a
+different, older JAX than the other versions, which only the weekly
+oldest-releases job tested.) When adding a runtime
 dependency, add it to `pyproject.toml` `dependencies` so the CI install
 (`pip install -e ".[test]" -c constraints.txt`) picks it up — the `_make_*`
 model generators' `ruamel` need is intentionally *not* a runtime dep (they are
