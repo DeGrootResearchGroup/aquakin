@@ -413,6 +413,24 @@ jobs:
           swapon --show || true
           nohup vmstat -t -S M 30 > "$RUNNER_TEMP/vmstat.log" 2>&1 &
 
+      - name: Restore the JAX compilation cache
+        # JAX's persistent compilation cache, kept between runs: a test process
+        # compiles ~1000 small programs (eager set-up) and a few large ones per
+        # plant, and a cached one loads in milliseconds instead of compiling. With
+        # every program admitted (no minimum compile time below) a warm cache made
+        # an integration shard 40% faster, and even a cold one pays back the
+        # recompiles after tests/conftest.py's per-module release, since the
+        # workers share it (.claude/notes/test-memory-log.md). A hit loads the
+        # same compiled program, so no result can change. Restored on every run
+        # from the newest entry `main` saved for this job and the pinned
+        # dependencies (constraints.txt pins jax); saved only on a push to main
+        # (the last step), so PR runs neither churn nor fill the 10 GB allowance.
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/jax-cache
+          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
+          restore-keys: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-
+
       - name: Run unit tests shard
         # --timeout fires inside a worker if a single test deadlocks, naming the
         # offending test instead of hanging silently. --max-worker-restart=0 makes
@@ -420,12 +438,26 @@ jobs:
         # reason. pytest-split balances the shards by the unit durations in
         # `.test_durations`; a test added since the last refresh gets the average
         # of the recorded unit durations.
+        env:
+          # The cache (see "Restore the JAX compilation cache"), every program admitted.
+          JAX_COMPILATION_CACHE_DIR: ${{ runner.temp }}/jax-cache
+          JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS: "0"
+          JAX_PERSISTENT_CACHE_MIN_ENTRY_SIZE_BYTES: "-1"
         run: >-
           pytest tests/unit -m "$FAST_MARKERS" -q -rs -n 2
           --splits 2 --group ${{ matrix.group }}
           --cov --cov-report=xml
           --durations=15 --timeout=600 --timeout-method=thread
           --max-worker-restart=0
+
+      - name: Save the JAX compilation cache
+        # See the restore step. Unbounded inside a run: JAX rescans a size-bounded
+        # cache directory on every write, and a runner's directory is discarded.
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/jax-cache
+          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
 
       - name: Show the runner's memory during the tests
         if: always()
@@ -484,6 +516,14 @@ jobs:
           swapon --show || true
           nohup vmstat -t -S M 30 > "$RUNNER_TEMP/vmstat.log" 2>&1 &
 
+      - name: Restore the JAX compilation cache
+        # See the same step in `unit`.
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/jax-cache
+          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
+          restore-keys: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-
+
       - name: Run integration tests shard
         # `--durations-path` names a file that does not exist, so the split stays
         # even by count whatever `.test_durations` records (see the job header).
@@ -492,18 +532,32 @@ jobs:
         # (with `-q` a line appears only per 72 results). `faulthandler_timeout`
         # dumps every thread's stack, naming the test, when one test runs past
         # 120 s (over 3x the slowest recorded fast test); it does not fail the
-        # test, and `--timeout` still does at 600 s. Four workers, one per core:
-        # tests/conftest.py releases each worker's compiled programs after every
-        # module, so a shard of four peaks near 6 GB of the runner's 16 (see
-        # docs/ci.md).
+        # test, and `--timeout` still does at 600 s. Two workers, not four: memory
+        # would allow four (tests/conftest.py releases each worker's compiled
+        # programs after every module), but the runner is CPU-bound under coverage,
+        # and four workers made the slowest shard 40% slower (docs/ci.md).
+        env:
+          # The cache (see "Restore the JAX compilation cache"), every program admitted.
+          JAX_COMPILATION_CACHE_DIR: ${{ runner.temp }}/jax-cache
+          JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS: "0"
+          JAX_PERSISTENT_CACHE_MIN_ENTRY_SIZE_BYTES: "-1"
         run: >-
-          pytest tests/integration -m "$FAST_MARKERS" -v -rs -n 4
+          pytest tests/integration -m "$FAST_MARKERS" -v -rs -n 2
           -o faulthandler_timeout=120
           --splits 6 --group ${{ matrix.group }}
           --durations-path "$RUNNER_TEMP/count-split-not-durations.json"
           --cov --cov-report=xml
           --durations=15 --timeout=600 --timeout-method=thread
           --max-worker-restart=0
+
+      - name: Save the JAX compilation cache
+        # See the restore step. Unbounded inside a run: JAX rescans a size-bounded
+        # cache directory on every write, and a runner's directory is discarded.
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/jax-cache
+          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
 
       - name: Show the runner's memory during the tests
         if: always()
@@ -556,13 +610,35 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[test]" -c constraints.txt
 
+      - name: Restore the JAX compilation cache
+        # See the same step in `unit`.
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/jax-cache
+          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
+          restore-keys: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-
+
       - name: Run ui tests
         # See the same flags in `unit`.
+        env:
+          # The cache (see "Restore the JAX compilation cache"), every program admitted.
+          JAX_COMPILATION_CACHE_DIR: ${{ runner.temp }}/jax-cache
+          JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS: "0"
+          JAX_PERSISTENT_CACHE_MIN_ENTRY_SIZE_BYTES: "-1"
         run: >-
           pytest tests/ui -m "$FAST_MARKERS" -q -rs -n 2
           --cov --cov-report=xml
           --durations=15 --timeout=600 --timeout-method=thread
           --max-worker-restart=0
+
+      - name: Save the JAX compilation cache
+        # See the restore step. Unbounded inside a run: JAX rescans a size-bounded
+        # cache directory on every write, and a runner's directory is discarded.
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/jax-cache
+          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
 
       - name: Keep the coverage for the fast-coverage upload
         # See the same step in `unit`.
@@ -604,10 +680,32 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[test]" -c constraints.txt
 
+      - name: Restore the JAX compilation cache
+        # See the same step in `unit`.
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/jax-cache
+          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
+          restore-keys: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-
+
       - name: Run the README and user-guide examples
+        env:
+          # The cache (see "Restore the JAX compilation cache"), every program admitted.
+          JAX_COMPILATION_CACHE_DIR: ${{ runner.temp }}/jax-cache
+          JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS: "0"
+          JAX_PERSISTENT_CACHE_MIN_ENTRY_SIZE_BYTES: "-1"
         run: >-
           pytest README.md docs -m "$FAST_MARKERS" -q -rs -n 2 --dist loadfile
           --durations=10 --timeout=600 --timeout-method=thread
+
+      - name: Save the JAX compilation cache
+        # See the restore step. Unbounded inside a run: JAX rescans a size-bounded
+        # cache directory on every write, and a runner's directory is discarded.
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/jax-cache
+          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
 
   # ---- The editor's widget: committed bundle == a fresh build, and packaged ----
   # `aquakin_ui/widget/serve/` is built from `ui-widget/src` and committed (so

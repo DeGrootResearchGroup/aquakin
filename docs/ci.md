@@ -132,8 +132,8 @@ nor concentrating it in a few files makes the whole suite fast.
   are guarded by the 3.11 and 3.13 `unit` and `ui` jobs, so every supported
   version runs on every PR. It is
   two `pytest-split`-sharded jobs, each shard a fresh process pool of xdist
-  workers (two for `unit`, four for `integration`), **sharded for memory, not
-  speed**, plus the unsharded `ui` job:
+  workers (`-n 2`), **sharded for memory, not speed**, plus the unsharded `ui`
+  job:
   - **`unit`**: `tests/unit`, `--splits 2`, balanced by the unit durations
     recorded in `.test_durations` (a test added since the last refresh gets
     their average). Unit tests compile little, so wall time is what to balance.
@@ -183,15 +183,31 @@ nor concentrating it in a few files makes the whole suite fast.
   The integration set is now its own 6 shards, and **every worker drops its
   compiled programs after each test module** (`tests/jit_maps.py`, the
   module-scoped autouse fixture in `tests/conftest.py`), so a worker peaks at
-  its largest module, not at everything it has run. That holds four workers
-  per shard (one per core): measured on all six shards (December 2026, 4-core /
-  16 GB, one run each), the worst shard peaks at 6.0 GB with the release and
-  8.7 GB without it, and a shard takes about 4.5 min against 6.5 min at two
-  workers; the release costs about 45 % more compiles and no measurable wall
-  time (`.claude/notes/test-memory-log.md`). Clearing after every *test* is a
-  different thing and was rejected (below). The same layout and the per-module
-  release come from the group's aquaflux repository, which hit the same
-  failure first. Each shard also logs
+  its largest module, not at everything it has run: in a 4-core / 16 GB
+  container the worst shard peaks at 6.0 GB with four workers and the release,
+  8.7 GB without it (`.claude/notes/test-memory-log.md`). Clearing after every
+  *test* is a different thing and was rejected (below). **The shards still run
+  two workers, because the hosted runner is CPU-bound, not memory-bound**:
+  under `--cov` four workers kept it 93–95 % busy and made the slowest shard
+  40 % slower (550 → 772 s), the release's extra compiles paid in full. More
+  workers pay only once compiling is cheap.
+
+  **The fast jobs keep JAX's persistent compilation cache between runs**
+  (`unit`, `integration`, `ui`, `docs-examples`): the test step sets
+  `JAX_COMPILATION_CACHE_DIR` under `$RUNNER_TEMP` with no minimum compile
+  time, so every program is admitted, the ~1000 small eager ones a plant's
+  set-up compiles included. `actions/cache` restores the newest entry `main`
+  saved for the job, shard and `constraints.txt` (which pins jax) and saves a
+  new one only on a push to `main`, so a PR run reads but never writes it. A
+  hit loads the same compiled program, so no result can change. Measured on
+  the slowest integration shard under `--cov` at two workers: 521 s without
+  the cache, 483 s cold (the workers share it, and it absorbs the recompiles
+  after each release) and 310 s warm, every compile a hit; the shard's cache
+  is 47 MB. The cache is unbounded within a run: JAX rescans a size-bounded
+  directory on every write, and the runner's copy is discarded. A cache is
+  stale only for programs the change compiles anew, which simply miss. The
+  per-module release and the layout come from the group's aquaflux
+  repository, which hit the same failure first. Each shard also logs
   the runner's free memory and swap every 30 s (`vmstat`) and prints it at the
   end, so a slow, swapping or killed shard can be told apart.
 

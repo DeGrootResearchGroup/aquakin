@@ -54,3 +54,39 @@ recycle refinement (`_adaptive_recycle_refine`, ~100), the coloured-Jacobian
 guard (`materialize_colored_jacobian`, ~180 on BSM1), the rate kernel and
 stoichiometry (~150). They are cheap to recompile, which is why the release
 costs little time.
+
+## On GitHub's runner: four workers were slower (2026-12-07)
+
+PR #1174's run (`-n 4` with the release) against PR #1169's (`-n 2`, no
+release), pytest's own time per integration shard:
+
+| shard | `-n 2` | `-n 4` + release |
+|---|---|---|
+| 1 | 469 s | 564 s |
+| 2 | 540 s | 635 s |
+| 3 | 402 s | 388 s |
+| 4 | 550 s | 427 s |
+| 5 | 519 s | 772 s |
+| 6 | 511 s | 478 s |
+
+Shard 5's `vmstat` never fell below 8 GB free, but user CPU was 93-95 % with
+4-10 runnable threads on 4 cores. CI runs under `--cov`, whose per-line
+tracing the container runs above did not include; on a saturated runner the
+release's extra compiles cost their full CPU. So CI went back to `-n 2`.
+
+## The persistent compilation cache
+
+JAX's persistent cache with `JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS=0`
+(every program admitted) and an unbounded directory, jax as pinned at
+12b6463.
+
+- **One test, two processes** (`test_steady_state_sensitivity_helper`): cold
+  75 s wall, 1,059 compiles, 132 already hits (identical programs from
+  different jitted functions), 45.9 s compiling; warm 31 s, **all 1,059
+  hits**, 4.0 s of reads. 927 entries, 7.8 MB. The large solve programs hit
+  as well as the small ones.
+- **Integration shard 5, as CI runs it** (`-n 2`, `--cov`, the release): no
+  cache 521 s; cold cache shared by the two workers 483 s (60 % of compiles
+  were hits: the other worker's programs and the recompiles after a
+  release); warm cache 310 s, every compile a hit, ~20 s of reads per worker
+  against ~180 s compiling. 47 MB.
