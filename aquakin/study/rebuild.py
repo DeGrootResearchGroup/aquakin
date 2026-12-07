@@ -15,7 +15,8 @@ from typing import TYPE_CHECKING
 from aquakin.study.common import RESULTS, StudyError
 from aquakin.study.restore import saved_solution
 from aquakin.study.scenarios import scenario_results
-from aquakin.study.study import _flowsheet, check_study
+from aquakin.study.simulate import study_plant
+from aquakin.study.study import check_study
 
 if TYPE_CHECKING:  # pragma: no cover
     import jax
@@ -101,14 +102,12 @@ def rebuild_run(
             f"{what}: study {folder.name} is {status.state} ({why}), so its plant is no "
             f"longer the one that ran; run it again to {again}"
         )
-    from aquakin.plant import Plant
-
-    flowsheet = _flowsheet(folder, study)
-    plant = Plant.from_spec(flowsheet)
+    target = study_plant(folder, study)
+    plant = target.build()
     out = folder / RESULTS if scenario is None else scenario_results(folder / RESULTS, scenario)
     solution, params = saved_solution(plant, out, study.time.time_unit, what, purpose)
     return SavedRun(
-        flowsheet=flowsheet,
+        flowsheet=target.flowsheet,
         plant=plant,
         solution=solution,
         params=params,
