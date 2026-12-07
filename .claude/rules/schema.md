@@ -124,8 +124,9 @@ shipped model is: `docs/model_catalog.md`.
   stoichiometry.
 - **The conservation checks are advisory**: `check_conservation()` /
   `check_nitrogen()` never run at load and return the violations rather than
-  raising. A model with no `composition:` falls back to the role-based
-  `aquakin.composition_table` (the ASM / ADM families) so the API is uniform;
+  raising. A model with no `composition:` falls back to
+  `aquakin.composition_table` (ADM1's table built from its parameters, or the
+  table of the shipped model it has the species of) so the API is uniform;
   `auto` does **not** use that fallback, requires declared `composition:`, and
   refuses a content written as an expression.
 - **`auto` is resolved before the stoichiometry is read**
@@ -137,8 +138,13 @@ shipped model is: `docs/model_catalog.md`.
   once a yield is calibrated.
 - **Shipped models keep their published rounded literals**; `auto` is opt-in.
   Do not convert a shipped model to `auto` (its numbers would change).
-- The WATS sewer model (`wats_sewer`) declares `composition:` on every
-  species, and the conservation suite checks it against its own table. A new
+- **The shipped ASM models and `wats_sewer` declare `composition:` on every
+  species**, contents as expressions of the model's own nutrient fractions;
+  only ADM1's table is built in code. A shipped model that `extends:` one and
+  adds species declares theirs (every species or none).
+  `tests/integration/test_declared_asm_composition.py` pins the ASM tables to
+  the numbers the code tables gave; change that record only for a change to a
+  model's composition the owner agreed to. A new
   sewer model must declare it too (`tests/integration/test_mass_balance.py`
   fails on a shipped `wats_sewer*` model it does not check).
 
@@ -167,9 +173,9 @@ shipped model is: `docs/model_catalog.md`.
 - `may_produce` lists only the oxidized nitrogen a nitrifier makes; a
   heterotroph or a PAO lists none, so the test fails if it oxidizes nitrogen.
 - **Read biomass and stores from `model.populations`, never from a list of
-  species names**: the shipped composition table (`utils/composition.py`)
-  takes its biomass and COD stores from the block, so a variant that adds or
-  removes a population gets the right content without a code change.
+  species names**: ADM1's composition table (`utils/composition.py`)
+  takes its biomass from the block, so a variant that adds or removes a
+  population gets the right content without a code change.
 
 ## `phase:`
 

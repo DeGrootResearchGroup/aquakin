@@ -217,7 +217,7 @@ def solids_species(model: CompiledModel) -> tuple[tuple[str, ...], tuple[str, ..
             f"model '{model.name}' has no particulate species; pass the "
             "settling and TSS species explicitly."
         )
-    # Declared species composition, else the shipped table, else {}.
+    # The model's composition table (declared, or a shipped base's), else {}.
     comp = model.composition()
     if comp:
         tss = tuple(s for s in settling if comp.get(s, {}).get("COD", 0.0) > 0.0)
@@ -265,7 +265,7 @@ def cod_content(model: CompiledModel, params=None) -> dict[str, float]:
     """COD per unit of each COD-bearing species of a model (lab COD).
 
     Read from the model's composition (its declared ``composition:`` block,
-    else the shipped table of its family), on the lab-COD convention: only the
+    else ADM1's or a shipped base's table), on the lab-COD convention: only the
     species an analyst's COD test oxidizes carry COD, so oxygen, nitrate and
     N₂ do not. A model with no composition is read from its declared units
     (see the COD-unit rule of :func:`solids_species`).
@@ -275,7 +275,7 @@ def cod_content(model: CompiledModel, params=None) -> dict[str, float]:
     model : CompiledModel
         The model.
     params : jnp.ndarray, optional
-        Parameter vector the shipped composition table reads; the model
+        Parameter vector the composition is evaluated at; the model
         defaults if omitted.
 
     Returns

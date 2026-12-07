@@ -68,7 +68,7 @@ model:
   references: []
   extends: asm1
 species:
-  - {name: XEXTRA, units: "g_COD/m3", default_concentration: 0.0}
+  - {name: XEXTRA, units: "g_COD/m3", default_concentration: 0.0, composition: {}}
 """
 
 

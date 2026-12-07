@@ -302,6 +302,36 @@ def clear_model_cache() -> None:
     _MODEL_CACHE.clear()
 
 
+def shipped_model_names() -> list[str]:
+    """The names of the models aquakin ships, sorted.
+
+    Returns
+    -------
+    list of str
+    """
+    return sorted(
+        p.name.removesuffix(".yaml")
+        for p in files("aquakin.models").iterdir()
+        if p.name.endswith(".yaml")
+    )
+
+
+def shipped_model_data(name: str) -> dict:
+    """A shipped model's file as a mapping, its ``extends`` chain merged in, without compiling it.
+
+    Parameters
+    ----------
+    name : str
+        A name from :func:`shipped_model_names`.
+
+    Returns
+    -------
+    dict
+    """
+    text = (files("aquakin.models") / f"{name}.yaml").read_text(encoding="utf-8")
+    return resolve_model_data(text, f"built-in model '{name}'")
+
+
 def load_model(name: str, *, activity_model: str | None = None) -> CompiledModel:
     """
     Load a built-in model shipped with ``aquakin``.
@@ -333,11 +363,7 @@ def load_model(name: str, *, activity_model: str | None = None) -> CompiledModel
             return cached
     resource = files("aquakin.models") / f"{name}.yaml"
     if not resource.is_file():
-        available = sorted(
-            p.name.removesuffix(".yaml")
-            for p in files("aquakin.models").iterdir()
-            if p.name.endswith(".yaml")
-        )
+        available = shipped_model_names()
         raise FileNotFoundError(f"Built-in model '{name}' not found. Available: {available}")
     text = resource.read_text(encoding="utf-8")
     spec, fingerprint, bases = _resolved_spec(text, f"built-in model '{name}'")

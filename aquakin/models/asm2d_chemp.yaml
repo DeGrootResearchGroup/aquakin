@@ -35,10 +35,12 @@ remove:
   expressions: [Monod_SALK_PRE]
   species: [XMeOH, XMeP]
 
+# Iron carries no COD, N or P; strengite holds P_MW grams of phosphorus per
+# mole, the factor its precipitation reaction converts SPO4 by.
 species:
-  - {name: S_Fe3, default_concentration: 0.0, units: "mol/m3", description: "Total ferric iron (Fe3+), dosed", phase: soluble}
-  - {name: X_FePO4, default_concentration: 1.0e-6, units: "mol/m3", description: "Strengite FePO4 solid; small seed enables nucleation", phase: particulate}
-  - {name: X_FeOH3, default_concentration: 1.0e-6, units: "mol/m3", description: "Ferrihydrite Fe(OH)3 solid; small seed enables nucleation", phase: particulate}
+  - {name: S_Fe3, default_concentration: 0.0, units: "mol/m3", description: "Total ferric iron (Fe3+), dosed", phase: soluble, composition: {}}
+  - {name: X_FePO4, default_concentration: 1.0e-6, units: "mol/m3", description: "Strengite FePO4 solid; small seed enables nucleation", phase: particulate, composition: {P: P_MW}}
+  - {name: X_FeOH3, default_concentration: 1.0e-6, units: "mol/m3", description: "Ferrihydrite Fe(OH)3 solid; small seed enables nucleation", phase: particulate, composition: {}}
 
 conditions:
   - {name: pH, default: 7.0, description: "Operating pH (fixed)."}

@@ -9,7 +9,7 @@ options:
 models:
   asm1:
     source: shipped
-    sha256: 74738127170d4e40f306dfba9215085954b6c22cba09938e9ff64a6f9adbd3b1
+    sha256: 7e6c821830e5c3891d173726709b1cff5255486264fcfe9cd78898afd884a47d
 files: {}
 units:
   influent:

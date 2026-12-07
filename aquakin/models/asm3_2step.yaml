@@ -43,22 +43,28 @@ model:
     - "Kaelin, D., Manser, R., Rieger, L., Eugster, J., Rottermann, K. & Siegrist, H. (2009). Extension of ASM3 for two-step nitrification and denitrification and its calibration and validation with batch tests and pilot scale data. Water Research 43(6), 1680-1692."
     - "Gujer, W., Henze, M., Mino, T. & van Loosdrecht, M. (1999). Activated Sludge Model No. 3. Water Sci. Technol. 39(1), 183-193."
 
+# composition: each species' COD, N and P per unit of its own measure,
+# written as expressions of the model's nutrient fractions so a calibrated
+# fraction moves the table. Oxidized nitrogen and N2 carry their
+# NH4-referenced electron-equivalent COD (nitrate -32/7 g per g N), the
+# convention under which the stoichiometry conserves COD; they are flagged
+# excluded_from_lab_cod, so a lab-COD balance counts no COD for them.
 species:
-  - {name: SO2,  default_concentration: 2.0,  units: "g_O2/m3",  description: "Dissolved oxygen (O2)", phase: soluble}
-  - {name: SS,   default_concentration: 20.0, units: "g_COD/m3", description: "Soluble biodegradable organics", phase: soluble}
-  - {name: SNH4, default_concentration: 5.0,  units: "g_N/m3",   description: "Ammonia (NH4+ + NH3)", phase: soluble}
-  - {name: SNO2, default_concentration: 0.1,  units: "g_N/m3",   description: "Nitrite nitrogen (NO2-N)", phase: soluble}
-  - {name: SNO3, default_concentration: 5.0,  units: "g_N/m3",   description: "Nitrate nitrogen (NO3-N)", phase: soluble}
-  - {name: SN2,  default_concentration: 0.0,  units: "g_N/m3",   description: "Dissolved nitrogen (N2)", phase: soluble}
-  - {name: SALK, default_concentration: 0.005, units: "kmol/m3", description: "Alkalinity (HCO3-)", phase: soluble}
-  - {name: SI,   default_concentration: 30.0, units: "g_COD/m3", description: "Soluble undegradable organics", phase: soluble}
-  - {name: XI,   default_concentration: 25.0, units: "g_COD/m3", description: "Particulate unbiodegradable organics", phase: particulate}
-  - {name: XS,   default_concentration: 100.0, units: "g_COD/m3", description: "Particulate biodegradable organics", phase: particulate}
-  - {name: XH,   default_concentration: 1000.0, units: "g_COD/m3", description: "Ordinary heterotrophic organisms (OHO)", phase: particulate}
-  - {name: XSTO, default_concentration: 10.0, units: "g_COD/m3", description: "Storage compound in OHOs", phase: particulate}
-  - {name: XAOB, default_concentration: 50.0, units: "g_COD/m3", description: "Ammonia-oxidising bacteria (NH4 -> NO2)", phase: particulate}
-  - {name: XNOB, default_concentration: 50.0, units: "g_COD/m3", description: "Nitrite-oxidising bacteria (NO2 -> NO3)", phase: particulate}
-  - {name: XSS,  default_concentration: 1000.0, units: "g_TSS/m3", description: "Total suspended solids (TSS)", phase: particulate}
+  - {name: SO2,  default_concentration: 2.0,  units: "g_O2/m3",  description: "Dissolved oxygen (O2)", phase: soluble, composition: {COD: -1.0}}
+  - {name: SS,   default_concentration: 20.0, units: "g_COD/m3", description: "Soluble biodegradable organics", phase: soluble, composition: {COD: 1.0, N: iN_SS}}
+  - {name: SNH4, default_concentration: 5.0,  units: "g_N/m3",   description: "Ammonia (NH4+ + NH3)", phase: soluble, composition: {N: 1.0}}
+  - {name: SNO2, default_concentration: 0.1,  units: "g_N/m3",   description: "Nitrite nitrogen (NO2-N)", phase: soluble, composition: {COD: "-32/7 + 8/7", N: 1.0}, excluded_from_lab_cod: true}
+  - {name: SNO3, default_concentration: 5.0,  units: "g_N/m3",   description: "Nitrate nitrogen (NO3-N)", phase: soluble, composition: {COD: "-32/7", N: 1.0}, excluded_from_lab_cod: true}
+  - {name: SN2,  default_concentration: 0.0,  units: "g_N/m3",   description: "Dissolved nitrogen (N2)", phase: soluble, composition: {COD: "-32/7 + 40/14", N: 1.0}, excluded_from_lab_cod: true}
+  - {name: SALK, default_concentration: 0.005, units: "kmol/m3", description: "Alkalinity (HCO3-)", phase: soluble, composition: {}}
+  - {name: SI,   default_concentration: 30.0, units: "g_COD/m3", description: "Soluble undegradable organics", phase: soluble, composition: {COD: 1.0, N: iN_SI}}
+  - {name: XI,   default_concentration: 25.0, units: "g_COD/m3", description: "Particulate unbiodegradable organics", phase: particulate, composition: {COD: 1.0, N: iN_XI}}
+  - {name: XS,   default_concentration: 100.0, units: "g_COD/m3", description: "Particulate biodegradable organics", phase: particulate, composition: {COD: 1.0, N: iN_XS}}
+  - {name: XH,   default_concentration: 1000.0, units: "g_COD/m3", description: "Ordinary heterotrophic organisms (OHO)", phase: particulate, composition: {COD: 1.0, N: iN_BM}}
+  - {name: XSTO, default_concentration: 10.0, units: "g_COD/m3", description: "Storage compound in OHOs", phase: particulate, composition: {COD: 1.0}}
+  - {name: XAOB, default_concentration: 50.0, units: "g_COD/m3", description: "Ammonia-oxidising bacteria (NH4 -> NO2)", phase: particulate, composition: {COD: 1.0, N: iN_BM}}
+  - {name: XNOB, default_concentration: 50.0, units: "g_COD/m3", description: "Nitrite-oxidising bacteria (NO2 -> NO3)", phase: particulate, composition: {COD: 1.0, N: iN_BM}}
+  - {name: XSS,  default_concentration: 1000.0, units: "g_TSS/m3", description: "Total suspended solids (TSS)", phase: particulate, composition: {}}
 
 # The microbial populations: each one's biomass, its internal stores, the
 # species it grows on, and the oxidized nitrogen it may produce. Metadata for

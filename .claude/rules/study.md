@@ -72,9 +72,9 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   **unfreezing deletes them and needs `discard_results=True`** (owner's decision:
   they do not describe the live plant). The editor asks first and offers a copy.
 - A flattened model has no `extends`, so `composition_base` finds its shipped
-  base by an unambiguous species match (`_base_by_species`); keep that working
-  when changing `aquakin/utils/composition.py`, or measured channels (TN, COD)
-  break in frozen studies.
+  base by an unambiguous species match (`_base_by_species`) and borrows its table
+  (an older copy declares none); keep that working when changing
+  `aquakin/utils/composition.py`, or measured channels break in frozen studies.
 - **A kind is one entry in each registry**, all keyed by `KINDS` (which
   `_Study.kind` accepts): its runner in `_RUNNERS` (`(folder, study, out,
   progress) -> files`; a flowsheet kind's is its `_PLANT_RUNNERS` analysis

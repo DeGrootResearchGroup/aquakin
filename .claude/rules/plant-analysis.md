@@ -102,10 +102,11 @@ COD clips negative (electron acceptor) entries and drops `S_h2`/`S_ch4`;
 `SN2`, `SN2O` and `SNO` when `SNO3` exists (nitric oxide) are in no nitrogen
 channel; `S_gas_*` is in nothing. TSS is a model's `XTSS`/`XSS` species or
 the ASM1 `0.75 × ASM1_TSS_SPECIES`; a model with neither raises. A species
-named like a keyword raises (use a `Measure`). `composition_table` follows a
-file model's `extends:` chain (`composition_base`, via `_aquakin_source`) to a
-shipped table when the species match, including its unit factors (ADM1's
-kg-based contents). Unknown-channel errors keep the historic "Unknown observed
+named like a keyword raises (use a `Measure`). `composition_table` is the
+model's declared table; for one that declares none it finds a shipped base
+(`composition_base`: the `extends:` chain via `_aquakin_source`, else an
+unambiguous species match) and evaluates that base's table at the model's own
+parameters. The base also gives the unit factors (ADM1's kg-based contents). Unknown-channel errors keep the historic "Unknown observed
 channel" wording. The Fisher
 forward mode takes `S` from `Plant.solve_sensitivity` and maps it through the
 stream reconstruction (`outputs_at`, vmapped) with one `jax.linearize`, so it

@@ -890,9 +890,9 @@ class CompiledModel:
         conserved quantity (``COD`` / ``N`` / ``P`` / ``S`` / ...) per unit of
         the species' own measure, which :meth:`check_conservation`, measured
         channels and :meth:`Plant.mass_balance <aquakin.plant.Plant.mass_balance>`
-        all read. It is the model's declared ``species[].composition``, else
-        the shipped table (:func:`aquakin.composition_table`) for the ASM / ADM
-        families, else empty.
+        all read. It is the model's declared ``species[].composition``; for a
+        model that declares none, ADM1's table or that of the shipped model it
+        has the species of (:func:`aquakin.composition_table`); else empty.
 
         Parameters
         ----------
@@ -901,8 +901,7 @@ class CompiledModel:
             parameters (``i_XB``) are evaluated; the defaults if omitted.
         electron_acceptor_cod : bool, default True
             ``False`` selects the lab-COD convention: a declared species flagged
-            ``excluded_from_lab_cod`` (and the shipped tables' oxidized
-            nitrogen) carries no COD.
+            ``excluded_from_lab_cod`` carries no COD.
         """
         from aquakin.core import introspect
 

@@ -10,8 +10,9 @@ through :meth:`composition`, and dots it against the stoichiometry in
 - the compiled model carries it and ``composition()`` returns it verbatim;
 - ``check_conservation`` flags a deliberately broken coefficient and passes a
   balanced one, and raises a clear error when no composition is available;
-- a model that declares no composition falls back to the shipped role-based
-  table (the ASM/ADM families), so the API is uniform;
+- the shipped ASM models declare theirs; ADM1's is built from its parameters;
+  a flattened copy of a shipped model that declares none borrows that model's
+  table, evaluated at its own parameters;
 - ``extends:`` inherits a base species' composition.
 """
 
@@ -77,17 +78,36 @@ def test_check_conservation_without_metadata_raises(tmp_path):
         net.check_conservation()
 
 
-def test_composition_falls_back_to_shipped_table_for_asm():
-    """A model with no YAML composition delegates to the shipped role-based
-    table, so check_conservation works uniformly across families."""
+def test_a_flattened_copy_without_composition_borrows_the_shipped_table(tmp_path):
+    """A model file with a shipped model's species that declares no composition
+    and extends nothing (a frozen study's flattened copy, written before the
+    ASM files declared theirs) borrows that model's table, evaluated at its own
+    parameters, in both COD conventions."""
+    import yaml
+
+    from aquakin.schema.loader import shipped_model_data
+    from aquakin.utils.composition import composition_base
+
+    data = shipped_model_data("asm1")
+    data["model"] = {**data["model"], "name": "asm1_snapshot"}
+    data["species"] = [
+        {k: v for k, v in sp.items() if k not in ("composition", "excluded_from_lab_cod")}
+        for sp in data["species"]
+    ]
+    copy = aquakin.load_model_from_file(_write(tmp_path, yaml.safe_dump(data)))
     asm1 = aquakin.load_model("asm1")
-    assert asm1.species_composition == {}  # none declared in YAML
-    comp = asm1.composition()
-    assert comp, "expected the shipped ASM1 role-based composition table"
-    # ASM1 conserves COD through the Gujer matrix (except the single
-    # denitrification reaction, which the electron convention handles -- here we
-    # just assert the fallback produces a usable table).
-    assert comp["SO"] == {"COD": -1.0}
+    assert copy.species_composition == {}  # none declared in the copy
+    assert composition_base(copy) == "asm1"
+    p = np.asarray(copy.default_parameters(), dtype=float).copy()
+    p[copy.param_index["i_XB"]] = 0.1
+    q = np.asarray(asm1.default_parameters(), dtype=float).copy()
+    q[asm1.param_index["i_XB"]] = 0.1
+    for eac in (True, False):
+        assert copy.composition(params=p, electron_acceptor_cod=eac) == asm1.composition(
+            params=q, electron_acceptor_cod=eac
+        )
+    assert copy.composition(params=p)["XB_H"] == {"COD": 1.0, "N": 0.1}
+    assert copy.check_conservation() == asm1.check_conservation()
 
 
 def test_shipped_table_follows_the_phosphorus_content_of_ss():
@@ -142,25 +162,6 @@ class _StubModel:
         return np.zeros(0)
 
 
-def test_unmapped_species_warns_instead_of_silent_empty_content():
-    """A species the role sets do not recognise must warn (and be listed), not
-    silently get zero COD/N/P -- which would make a conservation check validate
-    against wrong reference data. Recognised no-content species (SALK) stay
-    silent."""
-    from aquakin.core.populations import Population
-    from aquakin.utils.composition import _asm_composition
-
-    heterotrophs = (Population("H", "XB_H", substrates=("SS",)),)
-    model = _StubModel("asm1_variant", ["XB_H", "SNH", "SALK", "XWEIRD", "SNEW_N"], heterotrophs)
-    with pytest.warns(UserWarning, match="not recognised"):
-        comp = _asm_composition(model)
-    # The recognised species keep their content; the unknowns get empty content
-    # (the pre-existing behaviour) -- but now loudly, not silently.
-    assert comp["XWEIRD"] == {} and comp["SNEW_N"] == {}
-    assert comp["SALK"] == {}  # a known-inert carrier -- did not trigger the warning
-    assert comp["SNH"] == {"N": 1.0}
-
-
 _ASM1_WITHOUT_NITRIFIERS = """
 model: {name: asm1_without_nitrifiers, extends: asm1}
 remove:
@@ -168,21 +169,20 @@ remove:
 """
 
 
-def test_a_species_no_population_claims_is_not_biomass(tmp_path):
-    """The shipped table reads biomass from the ``populations:`` block, not the
-    names: with the nitrifier population removed, ``XB_A`` gets no content and
-    is reported, while ``XB_H`` keeps the biomass content."""
+def test_the_declared_composition_does_not_follow_the_populations(tmp_path):
+    """The table is declared per species, not read from the ``populations:``
+    block: with the nitrifier population removed, ``XB_A`` keeps the biomass
+    content it declares, and nothing warns."""
     net = aquakin.load_model_from_file(_write(tmp_path, _ASM1_WITHOUT_NITRIFIERS))
     i_xb = float(net.default_parameters()[net.param_index["i_XB"]])
-    with pytest.warns(UserWarning, match=r"species \['XB_A'\] are not"):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
         comp = net.composition()
-    assert comp["XB_A"] == {}
+    assert comp["XB_A"] == {"COD": 1.0, "N": i_xb}
     assert comp["XB_H"] == {"COD": 1.0, "N": i_xb}
 
 
-@pytest.mark.parametrize(
-    ("builder", "substrate"), [("_asm_composition", "SS"), ("_adm1_composition", "S_su")]
-)
+@pytest.mark.parametrize(("builder", "substrate"), [("_adm1_composition", "S_su")])
 def test_a_declared_biomass_of_any_name_gets_the_biomass_content(builder, substrate):
     """A population's biomass is biomass whatever it is called (with no
     parameters, every N / P fraction is 0, so the content is COD 1)."""
