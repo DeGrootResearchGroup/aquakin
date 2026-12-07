@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from aquakin.integrate._solver import StepBudgetError
 
 
 @pytest.fixture(scope="module")
@@ -129,8 +130,8 @@ def test_step_raises_on_pathological_inputs(reactor, fresh_reactor, simple_state
     """A solver failure raises the one documented error, cold or warm.
 
     NaN parameters stall Diffrax's adaptive controller until it exhausts
-    ``max_steps``. ``step`` re-raises that as the ``RuntimeError`` naming the
-    step budget both on a cold reactor (the failing call compiles the step) and
+    ``max_steps``. ``step`` re-raises that as the ``StepBudgetError`` (a
+    ``RuntimeError``) naming the step budget both on a cold reactor (the failing call compiles the step) and
     on a warm one (the step was compiled by an earlier successful call). The two
     once surfaced as different types: ``JaxRuntimeError`` cold, ``ValueError``
     warm.
@@ -142,7 +143,7 @@ def test_step_raises_on_pathological_inputs(reactor, fresh_reactor, simple_state
     for r in (fresh_reactor, reactor):
         with pytest.raises(RuntimeError, match=msg) as info:
             r.step(C, conds, dt=1.0, params=bad)
-        assert type(info.value) is RuntimeError
+        assert type(info.value) is StepBudgetError
 
 
 def test_invalid_on_nan_rejected(simple_model):
