@@ -25,7 +25,7 @@ from aquakin.study import (
 )
 from aquakin.study.study import _Study
 
-BSM1 = Path(__file__).parents[2] / "examples" / "projects" / "bsm1"
+BSM1 = Path(__file__).parents[2] / "aquakin" / "projects" / "bsm1"
 #: Where a study with a results folder but no finished run stands, as
 #: ``study_results`` reports it beside what it read.
 NOT_RUN = {"state": "not run", "has_results": False, "reasons": [], "notes": []}

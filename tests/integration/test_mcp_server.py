@@ -24,7 +24,7 @@ from tests.integration.mcp_client import call as _call
 from tests.integration.mcp_client import session as _session
 from tests.integration.mcp_client import value as _value
 
-BSM1 = EXAMPLES / "projects" / "bsm1" / "flowsheet.yaml"
+BSM1 = EXAMPLES.parent / "aquakin" / "projects" / "bsm1" / "flowsheet.yaml"
 
 
 #: What each effect tells the user's app: (read only, may destroy, idempotent).

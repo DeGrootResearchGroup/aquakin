@@ -259,7 +259,7 @@ source_paths = [
     "aquakin/plant/measures.py",
     "aquakin/plant/control_law.py",
 ]
-also_copy = ["aquakin", "conftest.py", "examples/projects"]
+also_copy = ["aquakin", "conftest.py"]
 # JAX must start after the fork, never before: a process forked from one that
 # has started JAX's backend inherits none of its compiler threads, and its
 # first new compilation waits on them forever (and the default "fork" mode

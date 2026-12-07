@@ -97,7 +97,7 @@ def test_a_model_file_extending_a_shipped_model_has_its_composition():
     """The BSM2 project's 15 degC ASM1 extends the shipped ASM1 with its own
     composition parameters, which its TN follows."""
     path = (
-        Path(__file__).parents[2] / "examples" / "projects" / "bsm2" / "models" / "asm1_bsm2.yaml"
+        Path(__file__).parents[2] / "aquakin" / "projects" / "bsm2" / "models" / "asm1_bsm2.yaml"
     )
     m = aquakin.load_model_from_file(path)
     assert composition_table(m)["XB_H"]["N"] == pytest.approx(0.08)

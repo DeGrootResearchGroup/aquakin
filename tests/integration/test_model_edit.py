@@ -29,7 +29,7 @@ from aquakin.plant.model_edit import (
 from aquakin.plant.spec import SpecError, load_spec_file, write_spec
 from tests.helpers import serve_lines
 
-BSM1 = Path(__file__).parents[2] / "examples" / "projects" / "bsm1" / "flowsheet.yaml"
+BSM1 = Path(__file__).parents[2] / "aquakin" / "projects" / "bsm1" / "flowsheet.yaml"
 
 
 @pytest.fixture
@@ -209,7 +209,7 @@ def test_a_project_model_is_described_with_its_file_and_base(bsm1_project, decay
     assert doc["parameters"] == [
         {"name": "k", "reaction": "A_to_B", "value": "0.1", "units": "s-1", "description": ""}
     ]
-    bsm2 = Path(__file__).parents[2] / "examples" / "projects" / "bsm2" / "models"
+    bsm2 = Path(__file__).parents[2] / "aquakin" / "projects" / "bsm2" / "models"
     derived = model_document("asm1_bsm2", bsm2 / "asm1_bsm2.yaml")
     assert derived["extends"] == "asm1"
     assert len(derived["reactions"]) == 8  # the base's, merged in
