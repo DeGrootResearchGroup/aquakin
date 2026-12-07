@@ -630,3 +630,76 @@ def test_a_two_parameter_sweep_draws_a_series_per_value_of_the_second():
     assert spec.series[1].points == [(2.0, 25.0)]
     assert spec.title == "f (g/m³)" and spec.description == "f against a, by b"
     assert spec.references == ()
+
+
+def test_a_window_of_a_channel_is_charted_across_the_scenarios(swept):
+    """Each run's series over the window is the one a simulate study of its
+    parameters charts over it; a study that is not a scenarios study, or no
+    channel, is refused."""
+    from aquakin.study.charts import scenarios_charts, study_comparison
+
+    folder, single = swept
+    ((channel, spec),) = scenarios_charts(folder, "effluent", ["SNH"], (0.1, 0.4))
+    (want,) = study_comparison([single], "effluent", "SNH", (0.1, 0.4)).series
+    assert channel == "SNH"
+    assert spec.series[1].x == want.x and spec.series[1].y == want.y
+    assert min(want.x) >= 0.1 and max(want.x) <= 0.4 and len(want.x) < 6
+    with pytest.raises(StudyError, match="only a scenarios study has runs to chart across"):
+        scenarios_charts(single, "effluent", ["SNH"])
+    with pytest.raises(StudyError, match="a chart of a stream across the scenarios needs"):
+        scenarios_charts(folder, "effluent", [])
+
+
+def test_the_assistants_chart_draws_a_stream_across_the_runs_with_a_limit(swept):
+    """The ``chart`` tool gives a chart per channel across the runs, each with
+    the limit drawn and its numbers in words, at most six of them."""
+    from dataclasses import replace
+
+    from aquakin.core.charts import Reference, summarize
+    from aquakin.mcp.charts import chart
+    from aquakin.study.charts import scenarios_charts
+
+    folder, _ = swept
+    picture = chart(str(folder), ["effluent"], ["SNH", "TN"], t=[0.1, 0.4], limit=20.0)
+    assert len(picture.png or picture.svg) == 2
+    specs = scenarios_charts(folder, "effluent", ["SNH", "TN"], (0.1, 0.4))
+    for _, spec in specs:
+        drawn = replace(spec, references=[Reference(20.0, "limit")])
+        assert summarize(drawn) != summarize(spec)
+        assert summarize(drawn) in picture.summary
+    seven = ["SS", "XS", "SNH", "SO", "SNO", "SALK", "XB_H"]
+    many = chart(str(folder), ["effluent"], seven)
+    assert len(many.png or many.svg) == 6
+    assert many.summary.endswith("Not drawn (ask for them in another call): XB_H.")
+    with pytest.raises(ValueError, match="a scenarios study charts one stream across its runs"):
+        chart(str(folder), ["effluent", "feed"], ["SNH"])
+
+
+def test_the_assistants_chart_draws_the_sweep_figures_it_names(swept, steady):
+    """Without streams, a sweep's figures named by ``which`` (any of its
+    comparison's), and named scenarios have only tables."""
+    from aquakin.core.charts import summarize
+    from aquakin.mcp.charts import chart
+    from aquakin.study.charts import chart_specs
+
+    folder, _ = swept
+    picture = chart(str(folder), which=["effluent.TN.load"])
+    ((_, spec),) = chart_specs(folder, channels=["effluent.TN.load"])
+    assert len(picture.png or picture.svg) == 1 and summarize(spec) in picture.summary
+    with pytest.raises(KeyError, match=r"the sweep has no figure 'effluent\.XX'"):
+        chart(str(folder), which=["effluent.XX"])
+    named = chart(str(steady[0]))
+    assert named.summary.startswith("This study's results are tables") and not named.png
+
+
+def test_the_assistant_reads_and_balances_one_scenarios_run(swept):
+    """``query_results`` and ``mass_balance`` given a scenario read its run, as
+    the study functions do."""
+    from aquakin.mcp.projects import mass_balance, query_results
+
+    folder, single = swept
+    name = repr(HIGH_KLA)
+    got = query_results(str(folder), "streams", columns=["effluent.SNH"], scenario=name)
+    assert got["columns"] == read_results(single, "streams", columns=["effluent.SNH"])["columns"]
+    assert mass_balance(str(folder), scenario=name) == study_mass_balance(single)
+    assert mass_balance(str(folder), ["N"], scenario=name) == study_mass_balance(single, ["N"])

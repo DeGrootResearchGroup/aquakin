@@ -306,11 +306,14 @@ def study_results(path: str) -> dict:
     return results(path)
 
 
-def mass_balance(path: str, components: list[str] | None = None) -> dict:
+def mass_balance(
+    path: str, components: list[str] | None = None, scenario: str | None = None
+) -> dict:
     """Check that a simulation study's run conserves mass: per component (COD,
     N, P), what came in, went out, left as gas and accumulated, and the
     imbalance, from the run's saved results with no new solve. The study must
-    be a fresh simulation in time that saved every unit's state.
+    be a fresh simulation (or scenarios study) in time that saved every unit's
+    state.
 
     Parameters
     ----------
@@ -318,6 +321,9 @@ def mass_balance(path: str, components: list[str] | None = None) -> dict:
         The study folder.
     components : list of str, optional
         The components to balance (default COD, N and P).
+    scenario : str, optional
+        For a scenarios study, the run balanced, by its name in
+        study_results' ``scenarios``.
 
     Returns
     -------
@@ -333,8 +339,8 @@ def mass_balance(path: str, components: list[str] | None = None) -> dict:
     from aquakin.study import study_mass_balance
 
     if components is None:
-        return study_mass_balance(path)
-    return study_mass_balance(path, components)
+        return study_mass_balance(path, scenario=scenario)
+    return study_mass_balance(path, components, scenario=scenario)
 
 
 #: The most values ``query_results`` returns unless asked for more: a long run
@@ -350,6 +356,7 @@ def query_results(
     every: int | None = None,
     stats: bool = False,
     max_values: int = QUERY_LIMIT,
+    scenario: str | None = None,
 ) -> dict:
     """Read part of one results table of a study (a simulation's ``streams`` or
     ``measured`` series, a calibration's ``fitted`` and ``data``, a posterior's
@@ -380,6 +387,11 @@ def query_results(
         flow-weighted concentrations and mean loads (never refused).
     max_values : int, optional
         The most values to return (default 2000).
+    scenario : str, optional
+        For a scenarios study, the run read, by its name in study_results'
+        ``scenarios``: a run in time's tables are those of ``run_index``, not
+        of the study's own ``index`` (steady runs' values are in
+        study_results' ``runs``).
 
     Returns
     -------
@@ -399,6 +411,7 @@ def query_results(
         every=every,
         stats=stats,
         max_values=max_values,
+        scenario=scenario,
     )
 
 
