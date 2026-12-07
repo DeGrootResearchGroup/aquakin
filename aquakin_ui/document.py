@@ -180,7 +180,7 @@ class Flowsheet:
 
     def model_names(self) -> list[str]:
         """Every model a unit may choose: the project's own, then the shipped ones."""
-        own = [n for n in self.model_files()]
+        own = list(self.model_files())
         return own + [n for n in self.catalog.shipped_models if n not in own]
 
     # -- structure ----------------------------------------------------------

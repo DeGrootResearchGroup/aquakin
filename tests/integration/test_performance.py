@@ -268,7 +268,7 @@ def test_a_plant_that_declares_less_says_what_it_left_out(asm2d):
 def test_a_plant_without_an_effluent_reports_none(two_tanks):
     plant, sol = two_tanks
     unnamed = Plant("unnamed", time_unit="d")
-    for name, unit in plant.units.items():
+    for unit in plant.units.values():
         unnamed.add_unit(unit)
     unnamed.add_influent("feed", plant.influents["feed"], to="first.in")
     unnamed.connect("first.out", "second.in")

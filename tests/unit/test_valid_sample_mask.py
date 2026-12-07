@@ -71,7 +71,7 @@ def test_prefix_call_matches_old_convergence_construction():
     # (correctly) recomputed on each prefix's own median.
     rng = np.random.default_rng(1)
     cond = rng.uniform(1.0, 20.0, size=32)
-    oe = [False if i % 4 == 0 else True for i in range(32)]
+    oe = [i % 4 != 0 for i in range(32)]
     op_full = np.array([e is not False for e in oe], dtype=bool)  # the old precompute
     for k in (4, 8, 16, 32):
         old = _cond_mask(cond[:k], 2.0) & op_full[:k]
