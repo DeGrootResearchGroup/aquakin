@@ -13,6 +13,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.integrate._common import native_time_factor, with_dtmax
+from aquakin.integrate._config import stable_adjoint_step_budget
 from aquakin.integrate._transforms import from_unconstrained, to_unconstrained
 from aquakin.integrate.calibration.coords import (
     _resolve_ic_coords,
@@ -112,7 +113,9 @@ class _ReactorForwardModel:
                 factormax=self.reactor.factormax,
                 rtol=self.reactor.rtol,
                 atol=self.reactor.atol,
-                max_steps=self.stable_adjoint_max_steps,
+                max_steps=stable_adjoint_step_budget(
+                    self.reactor.max_steps, self.stable_adjoint_max_steps
+                ),
                 low_memory=self.stable_adjoint_low_memory,
             )
         return self.reactor.solve(C0_k, params=p, t_span=tspan, t_eval=tobs).C

@@ -111,6 +111,26 @@ def test_dynamic_dgsm_matches_the_closed_form(make_cstr_plant, mode):
         assert b == pytest.approx(_reference(_A_at_end, n), rel=1e-5), n
 
 
+@pytest.mark.parametrize("mode", ["forward", "reverse"])
+def test_dynamic_dgsm_stops_at_max_steps(make_cstr_plant, mode):
+    """``max_steps`` bounds the screen's solves in both AD directions: a budget
+    far too small for the run stops it with the step-budget error rather than
+    completing every sample."""
+    plant = make_cstr_plant()
+    with pytest.raises(RuntimeError, match=r"step budget \(max_steps=2\)"):
+        plant.dynamic_dgsm(
+            RANGES,
+            output_fn=lambda sol: jnp.array([sol.C_named("tank", "A")[-1]]),
+            t_span=(0.0, T_END),
+            t_eval=jnp.linspace(0.0, T_END, 5),
+            wrt=[K],
+            n_samples=2,
+            seed=0,
+            mode=mode,
+            max_steps=2,
+        )
+
+
 def test_reverse_dynamic_dgsm_traces_the_solve_once_for_every_sample(make_cstr_plant):
     """A reverse-mode screen traces its differentiated solve once and reuses the
     compiled program at every sample: ``output_fn``, which runs each time the
