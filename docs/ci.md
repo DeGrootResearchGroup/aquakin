@@ -686,6 +686,9 @@ install applies via `-c constraints.txt`. A dependency upgrade is then a
 deliberate edit: bump the pin(s) in `constraints.txt` (and the matching floor in
 `pyproject.toml` if the new minimum rises), run the suite, commit. The `lint` job
 does **not** use the lock (it installs only the version-pinned `ruff`).
+Every `setup-python` pip cache is keyed on both `pyproject.toml` and
+`constraints.txt`, so a changed pin starts a fresh cache instead of restoring
+wheels of the old version.
 
 ---
 
