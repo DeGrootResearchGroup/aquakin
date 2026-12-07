@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 
@@ -101,20 +102,59 @@ def compile_declared_composition(
     declared = [s for s in species if s.composition is not None]
     if not declared:
         return None
-    table = {s.name: dict(s.composition) for s in declared}
+    return compile_composition_table(
+        {s.name: dict(s.composition) for s in declared},
+        frozenset(s.name for s in declared if s.excluded_from_lab_cod),
+        param_index,
+    )
+
+
+def compile_composition_table(
+    table: dict[str, dict[str, float | str]],
+    excluded_from_lab_cod: frozenset[str],
+    param_index: dict[str, int],
+) -> DeclaredComposition:
+    """Compile a composition table as written against a parameter index.
+
+    Parameters
+    ----------
+    table : dict[str, dict[str, float or str]]
+        ``{species: {quantity: content}}``, each content a number or the text
+        of an expression of parameters and numbers.
+    excluded_from_lab_cod : frozenset[str]
+        The species whose COD the lab-COD convention leaves out.
+    param_index : dict[str, int]
+        The parameter index the expressions' names resolve against, as
+        model-level parameters.
+
+    Returns
+    -------
+    DeclaredComposition
+
+    Raises
+    ------
+    ValueError
+        If an expression cannot be parsed or reads anything but numbers and
+        parameters.
+    KeyError
+        If an expression names something that is not in ``param_index``.
+    """
     keys = tuple((sp, q) for sp, c in table.items() for q, v in c.items() if isinstance(v, str))
     fns = [
-        compile_param_expression(table[sp][q], f"composition of '{sp}' [{q!r}]", param_index)
+        compile_param_expression(str(table[sp][q]), f"composition of '{sp}' [{q!r}]", param_index)
         for sp, q in keys
     ]
 
+    # One compiled program gives every expression's value, so evaluating the
+    # table (once per parameter probed by a measured channel's slope) is one call.
+    @jax.jit
     def values(params):
         p = jnp.asarray(params)
         return jnp.stack([jnp.asarray(f(p), dtype=p.dtype) for f in fns])
 
     return DeclaredComposition(
         table=table,
-        excluded_from_lab_cod=frozenset(s.name for s in declared if s.excluded_from_lab_cod),
+        excluded_from_lab_cod=excluded_from_lab_cod,
         _keys=keys,
         _values=values if fns else None,
     )

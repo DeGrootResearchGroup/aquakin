@@ -133,12 +133,8 @@ def model_composition(
 ) -> dict[str, dict[str, float]]:
     """Per-species conserved-quantity content table (body of ``composition``).
 
-    The declared ``species[].composition`` evaluated at ``params`` first, else
-    the shipped role-based table, else empty.
+    :func:`aquakin.composition_table`, or empty for a model without one.
     """
-    if model.declared_composition is not None:
-        p = model.default_parameters() if params is None else params
-        return model.declared_composition.evaluate(p, electron_acceptor_cod=electron_acceptor_cod)
     from aquakin.utils.composition import composition_table
 
     try:

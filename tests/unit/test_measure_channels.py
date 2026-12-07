@@ -118,8 +118,8 @@ def test_a_file_model_named_like_a_shipped_one_borrows_no_table(tmp_path):
 
 
 def test_channels_a_model_cannot_give_or_name_twice(tmp_path):
-    with pytest.raises(KeyError, match="no COD for model 'asm2d_chemp'"):
-        measure_map(aquakin.load_model("asm2d_chemp"), ("COD",))
+    with pytest.raises(KeyError, match="no COD for model 'ozone_bromate'"):
+        measure_map(aquakin.load_model("ozone_bromate"), ("COD",))
     text = (Path(__file__).parents[1] / "fixtures" / "simple_model.yaml").read_text()
     path = tmp_path / "tn.yaml"
     path.write_text(
@@ -141,7 +141,7 @@ def test_the_composition_base_of_file_chains(tmp_path):
     # A base with other species gives no base.
     (tmp_path / "more.yaml").write_text(
         "model:\n  name: more\n  extends: asm1\n"
-        "species:\n  - {name: XEXTRA, units: g/m3, default_concentration: 0.0}\n"
+        "species:\n  - {name: XEXTRA, units: g/m3, default_concentration: 0.0, composition: {}}\n"
     )
     assert composition_base(aquakin.load_model_from_file(tmp_path / "more.yaml")) is None
     # The base is the chain the model was built from, recorded when it was
