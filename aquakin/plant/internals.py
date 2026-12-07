@@ -72,14 +72,17 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     "plant/dosing.py": frozenset({"_coerce_params", "_params_for_unit"}),
     # Identifiability pads a kinetic-only parameter vector as the solves do.
     "plant/identifiability.py": frozenset({"_coerce_params", "_parse_endpoint"}),
-    # The coloured Jacobian maps the sparsity pattern onto the state layout.
+    # The coloured Jacobian maps the sparsity pattern onto the state layout, and
+    # traces each unit's outlets with the inputs and signals the plant hands it.
     "plant/colored.py": frozenset(
         {
-            "_is_concentration_unit",
+            "_coerce_params",
+            "_params_for_unit",
             "_recycle",
             "_split_state",
             "_state_layout",
             "_total_state_size",
+            "_unit_inputs_and_signals",
         }
     ),
     # The recycle resolver evaluates the plant's RHS pieces to resolve tears.

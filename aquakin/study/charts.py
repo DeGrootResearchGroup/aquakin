@@ -9,8 +9,9 @@ figures against its swept parameter (:func:`sweep_chart`). :func:`study_charts`
 draws them as SVG for the editor,
 which draws nothing itself; the assistant's ``chart`` tool draws them as PNG.
 :func:`series_chart` puts channels of several streams of a run in time on one
-chart, over a time window, and :func:`study_comparison` one channel of one
-stream across several studies.
+chart, over a time window, :func:`scenarios_charts` a stream's channels
+across a scenarios study's runs over one, and :func:`study_comparison` one
+channel of one stream across several studies.
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ from aquakin.study.study import _flowsheet, _folder, _fresh_source, load_study
 __all__ = [
     "CHARTED",
     "chart_specs",
+    "scenarios_charts",
     "series_chart",
     "study_charts",
     "study_comparison",
@@ -163,18 +165,7 @@ def _scenarios(path, index: dict, stream, channels) -> list[tuple[str, ChartSpec
     study = load_study(path)
     out = _folder(path) / RESULTS
     if stream is not None:
-        if not channels:
-            raise StudyError("a chart of a stream across the scenarios needs its channels")
-        finished = [
-            n for n, run in scenario_record(out).items() if run.get("outcome") == "finished"
-        ]
-        tables = {
-            name: _series_table(
-                path, read_results(path, scenario=name), [stream], channels, None, name
-            )
-            for name in finished
-        }
-        return [(c, comparison_chart(tables, stream, c)) for c in channels]
+        return scenarios_charts(path, stream, channels)
     if not study.sweep:
         return []
     rows, units = scenario_comparison(out)
@@ -271,6 +262,48 @@ CHARTED = {
     "evaluate": _evaluate,
     "scenarios": _scenarios,
 }
+
+
+def scenarios_charts(path, stream: str, channels, t=None) -> list[tuple[str, ChartSpec]]:
+    """A chart per channel of one stream across a scenarios study's runs in
+    time, a line per run that finished.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        The folder of a ``scenarios`` study run in time.
+    stream : str
+        The stream (a name or ``"unit.port"``), read from every run.
+    channels : sequence of str
+        Its channels, a chart each.
+    t : (float, float), optional
+        Only the times in this window, in the results' ``time_unit``.
+
+    Returns
+    -------
+    list of (str, ChartSpec)
+        Each channel and its chart.
+
+    Raises
+    ------
+    StudyError
+        If no channel is given, the study is not a scenarios study or has no
+        results, or its runs are steady states.
+    KeyError
+        If the stream has no such channel.
+    """
+    channels = list(channels or [])
+    if not channels:
+        raise StudyError("a chart of a stream across the scenarios needs its channels")
+    if read_results(path)["kind"] != "scenarios":
+        raise StudyError("only a scenarios study has runs to chart across")
+    out = _folder(path) / RESULTS
+    finished = [n for n, run in scenario_record(out).items() if run.get("outcome") == "finished"]
+    tables = {
+        name: _series_table(path, read_results(path, scenario=name), [stream], channels, t, name)
+        for name in finished
+    }
+    return [(c, comparison_chart(tables, stream, c)) for c in channels]
 
 
 def chart_specs(path, stream: str | None = None, channels=None) -> list[tuple[str, ChartSpec]]:

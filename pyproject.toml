@@ -15,7 +15,7 @@ readme = "README.md"
 # jax/jaxlib 0.10.2 and diffrax 0.7.2 (the dependency floors below) require 3.11.
 requires-python = ">=3.11"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "LICENSES/*"]
 authors = [{ name = "Christopher DeGroot", email = "christopher.degroot@uwo.ca" }]
 keywords = ["chemistry", "kinetics", "ozone", "bromate", "jax", "diffrax"]
 # No `License :: OSI Approved` classifier: with a PEP 639 SPDX `license`
