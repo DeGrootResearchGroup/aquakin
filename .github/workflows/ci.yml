@@ -492,9 +492,12 @@ jobs:
         # (with `-q` a line appears only per 72 results). `faulthandler_timeout`
         # dumps every thread's stack, naming the test, when one test runs past
         # 120 s (over 3x the slowest recorded fast test); it does not fail the
-        # test, and `--timeout` still does at 600 s.
+        # test, and `--timeout` still does at 600 s. Four workers, one per core:
+        # tests/conftest.py releases each worker's compiled programs after every
+        # module, so a shard of four peaks near 6 GB of the runner's 16 (see
+        # docs/ci.md).
         run: >-
-          pytest tests/integration -m "$FAST_MARKERS" -v -rs -n 2
+          pytest tests/integration -m "$FAST_MARKERS" -v -rs -n 4
           -o faulthandler_timeout=120
           --splits 6 --group ${{ matrix.group }}
           --durations-path "$RUNNER_TEMP/count-split-not-durations.json"

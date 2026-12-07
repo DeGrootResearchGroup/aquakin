@@ -91,8 +91,8 @@ INSTALL_TIMEOUT_S = 300.0
 #: (which installs setuptools for the editable build) obeys it too.
 INSTALL_ENV = {"PIP_NO_CACHE_DIR": "1"}
 #: Turns on the test suite's memory watchdog (``tests/mem_watchdog.py``): a
-#: session's shell has a memory limit, and a full fast tier under ``-n 4`` can
-#: reach it, which kills an xdist worker and fails its test with no reason given.
+#: session's shell has a memory limit, and a test run that reaches it kills an
+#: xdist worker and fails its test with no reason given.
 WATCHDOG_VAR = "AQUAKIN_TEST_MEM_WATCHDOG"
 #: Lines of pip's output passed to Claude when the install fails.
 TAIL_LINES = 20
