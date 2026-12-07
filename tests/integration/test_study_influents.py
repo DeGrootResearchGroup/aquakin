@@ -1,0 +1,189 @@
+"""A study that feeds an influent of its flowsheet from a table of its own
+(``influents:``).
+
+A one-tank ASM1 plant is fed a constant influent of 2000 m³/d with ``SS = 60``;
+the study's table gives 2500 m³/d with ``SS = 120``. Each check compares the
+study against the same study of a second flowsheet whose influent is the table's,
+which is how a user would otherwise answer the question: the two must give the
+same numbers, and differ from the flowsheet's own feed.
+"""
+
+import shutil
+
+import numpy as np
+import pytest
+import yaml
+
+import aquakin
+from aquakin.plant import CSTRUnit, InfluentSeries, Plant
+from aquakin.plant.cstr import Aeration
+from aquakin.study import (
+    StudyError,
+    check_study,
+    create_study,
+    plant_choices,
+    read_results,
+    run_study,
+    study_mass_balance,
+    study_results,
+)
+from aquakin.study.influents import StudyPlant
+from tests.helpers import write_study as _study
+
+FEED = {"XS": 100.0, "SNH": 30.0}  # g/m³
+# (Q m³/d, SS g/m³): the flowsheet's feed, and the study's table. The flows
+# differ so that an evaluation's energy per m³ tells which feed it rebuilt.
+FLOWSHEET, TABLED = (2000.0, 60.0), (2500.0, 120.0)
+TABLE = "t,Q,SS,XS,SNH\n0,2500,120,100,30\n1,2500,120,100,30\n"
+SAVED = {"streams": ["effluent"], "observables": [{"stream": "effluent", "channels": ["SS"]}]}
+TIME = {"t_span": [0, 0.5], "t_eval": {"start": 0, "stop": 0.5, "num": 6}}
+
+
+def _project(root, feed):
+    """A project of one aerated tank fed a constant influent ``(Q, SS)``."""
+    q, ss = feed
+    m = aquakin.load_model("asm1")
+    p = Plant("tank", time_unit="d")
+    p.add_unit(
+        CSTRUnit("tank", m, 1000.0, ["in"], conditions={"T": 293.15}, aeration=Aeration(kla=120.0))
+    )
+    p.add_influent("feed", InfluentSeries.constant(m, Q=q, SS=ss, **FEED), to="tank.in")
+    p.register_stream("effluent", "tank.out")
+    p.to_spec(root / "flowsheet.yaml")
+    return root
+
+
+@pytest.fixture(scope="module")
+def projects(tmp_path_factory):
+    """The project whose study reads the table, and the one whose flowsheet
+    feeds what the table gives, each with a steady and a dynamic simulation,
+    all run."""
+    root = tmp_path_factory.mktemp("influents")
+    table, reference = _project(root / "table", FLOWSHEET), _project(root / "reference", TABLED)
+    (table / "feed.csv").write_text(TABLE)
+    for name, extra in (("steady", {}), ("dynamic", {"time": TIME})):
+        create_study(table, name, {"kind": "simulate", "influents": {"feed": "feed.csv"}, **SAVED, **extra})
+        create_study(reference, name, {"kind": "simulate", **SAVED, **extra})
+        _study(table, f"{name}-plain", {"kind": "simulate", **SAVED, **extra})
+    for project in (table, reference):
+        for folder in sorted((project / "studies").iterdir()):
+            run_study(folder)
+    return table, reference
+
+
+def _effluent_ss(folder):
+    return read_results(folder, "measured", columns=["effluent.SS"])["columns"]["effluent.SS"]
+
+
+def test_create_copies_the_table_into_the_study(projects):
+    table, _ = projects
+    folder = table / "studies" / "steady"
+    assert (folder / "feed.csv").read_text() == TABLE
+    saved = yaml.safe_load((folder / "study.yaml").read_text())["study"]
+    assert saved["influents"] == {"feed": "feed.csv"}
+
+
+def test_a_steady_state_is_fed_from_the_table(projects):
+    table, reference = projects
+    got = study_results(table / "studies" / "steady")["measured"]["effluent"]["SS"]
+    want = study_results(reference / "studies" / "steady")["measured"]["effluent"]["SS"]
+    plain = study_results(table / "studies" / "steady-plain")["measured"]["effluent"]["SS"]
+    # One steady solve of the same plant either way: equal to the solver's tolerance.
+    assert got == pytest.approx(want, rel=1e-8)
+    assert got != pytest.approx(plain, rel=1e-3)
+
+
+def test_a_run_in_time_is_fed_from_the_table(projects):
+    table, reference = projects
+    got = np.asarray(_effluent_ss(table / "studies" / "dynamic"))
+    want = np.asarray(_effluent_ss(reference / "studies" / "dynamic"))
+    plain = np.asarray(_effluent_ss(table / "studies" / "dynamic-plain"))
+    # A constant table interpolates to the constant feed, so the right-hand
+    # sides are equal and the two adaptive solves agree far inside their rtol.
+    np.testing.assert_allclose(got, want, rtol=1e-8)
+    assert abs(got[-1] - plain[-1]) > 1.0
+
+
+def test_the_rebuilt_run_is_fed_from_the_table(projects):
+    """The mass balance reads the influent of the rebuilt plant: with the
+    flowsheet's feed it would differ from the reference's."""
+    table, reference = projects
+    got = study_mass_balance(table / "studies" / "dynamic")
+    assert got == study_mass_balance(reference / "studies" / "dynamic")
+    assert got != study_mass_balance(table / "studies" / "dynamic-plain")
+
+
+@pytest.mark.parametrize("name", ["steady", "dynamic"])
+def test_an_evaluation_rebuilds_the_plant_the_simulation_ran(projects, name):
+    table, reference = projects
+    evaluations = []
+    for project in (table, reference):
+        folder = _study(project, f"judge-{name}", {"kind": "evaluate", "simulation": name})
+        run_study(folder)
+        evaluations.append(yaml.safe_load((folder / "results" / "evaluation.yaml").read_text()))
+    assert evaluations[0] == evaluations[1]
+
+
+def test_a_changed_table_makes_the_study_stale(projects, tmp_path):
+    table, _ = projects
+    copy = tmp_path / "project"
+    shutil.copytree(table, copy)
+    folder = copy / "studies" / "steady"
+    assert check_study(folder).state == "fresh"
+    (folder / "feed.csv").write_text(TABLE.replace("120", "90"))
+    status = check_study(folder)
+    assert status.state == "stale"
+    # The table is in the study's fingerprint, as a data table is.
+    assert status.reasons == ["the study's settings have changed"]
+
+
+def test_plant_choices_lists_the_influents(projects):
+    table, _ = projects
+    assert plant_choices(table / "flowsheet.yaml")["influents"] == ["feed"]
+
+
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [
+        ("tank", "influents: 'tank' is not an influent; the flowsheet's influents are feed"),
+        ("inflow", "influents: 'inflow' is not a unit of it; the flowsheet's influents are feed"),
+    ],
+)
+def test_a_unit_that_is_not_an_influent_is_refused(projects, name, message):
+    table, _ = projects
+    target = StudyPlant(table / "flowsheet.yaml", {name: table / "feed.csv"})
+    with pytest.raises(StudyError, match=message):
+        target.build()
+
+
+def test_a_run_naming_no_influent_records_the_refusal(projects):
+    table, _ = projects
+    folder = _study(table, "wrong", {"kind": "simulate", "influents": {"tank": "feed.csv"}, **SAVED})
+    shutil.copyfile(table / "feed.csv", folder / "feed.csv")
+    with pytest.raises(StudyError, match="'tank' is not an influent"):
+        run_study(folder)
+
+
+def test_a_study_of_another_study_takes_no_influents(projects):
+    table, _ = projects
+    with pytest.raises(StudyError, match="it takes no influents of its own"):
+        create_study(
+            table,
+            "judge-fed",
+            {"kind": "evaluate", "simulation": "steady", "influents": {"feed": "feed.csv"}},
+        )
+
+
+def test_a_reactor_study_takes_no_influents(projects):
+    table, _ = projects
+    study = {
+        "kind": "calibrate",
+        "reactor": {"model": "asm1"},
+        "experiments": [{"data": "x.csv"}],
+        "free": ["asm1.mu_H"],
+        "observed": ["SS"],
+        "sigma": [1.0],
+        "influents": {"feed": "feed.csv"},
+    }
+    with pytest.raises(StudyError, match="influents"):
+        create_study(table, "reactor-fed", study)

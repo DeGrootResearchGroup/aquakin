@@ -14,6 +14,7 @@ STUDIES = [
         "kind": "simulate",
         "description": "Two weeks",
         "parameters": {"asm1.muH": 5.0},
+        "influents": {"feed": "dry.csv"},
         "initial_state": "steady",
         "time": {"t_span": [0.0, 14.0], "t_eval": {"start": 0.0, "stop": 14.0, "num": 57}},
         "streams": ["effluent"],
@@ -352,3 +353,23 @@ def test_edited_scenarios_and_sweeps_read_back_and_an_unnamed_one_is_refused():
     ):
         with pytest.raises(ValueError, match=message):
             study_from(FORM, "scenarios", {**draft, field: rows})
+
+
+def test_edited_influent_tables_read_back_and_an_incomplete_row_is_named():
+    draft = draft_for(FORM, "simulate")
+    assert draft["influents"] == []
+    draft["influents"] = [
+        {"name": "feed", "file": " dry.csv "},
+        {"name": "", "file": ""},
+        {"name": "septage", "file": "trucks.csv"},
+    ]
+    study = study_from(FORM, "simulate", draft)
+    assert study == {"kind": "simulate", "influents": {"feed": "dry.csv", "septage": "trucks.csv"}}
+    for row, message in [
+        ({"name": "", "file": "wet.csv"}, "Influent tables: choose the influent that wet.csv feeds"),
+        ({"name": "feed", "file": ""}, "Influent tables: give the table that feeds feed"),
+        ({"name": "feed", "file": "wet.csv"}, "Influent tables: feed is given two tables"),
+    ]:
+        draft["influents"] = [{"name": "feed", "file": "dry.csv"}, row]
+        with pytest.raises(ValueError, match=message):
+            study_from(FORM, "simulate", draft)

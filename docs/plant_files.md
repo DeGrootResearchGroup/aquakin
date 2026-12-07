@@ -150,6 +150,7 @@ Each study is a folder under `studies/` with a `study.yaml` saying what to run:
 study:
   kind: simulate
   parameters: {asm1.muH: 5.0}          # changed from the flowsheet's
+  influents: {feed: dry_weather.csv}   # fed from the study's table, not the flowsheet's feed
   initial_state: steady                # or default, or a named-state file
   time: {t_span: [0, 14], t_eval: {start: 0, stop: 14, num: 337}}
   streams: [effluent]                  # saved whole: flow, temperature, species
@@ -184,6 +185,13 @@ megabytes, so `aquakin.study.estimate_results(path)` says how many rows,
 columns and bytes a study will write before it runs, and warns above 200 MB with
 what to save less of; the editor shows that warning when a run starts. The run
 itself goes ahead whatever its size.
+
+A study can feed an influent from a table of its own, leaving the flowsheet as
+it is: `influents:` maps an influent unit of the flowsheet to a CSV table with a
+`t` and a `Q` column, optionally `T`, and any of the model's species (as an
+influent's `series` table reads). Studies of one flowsheet can then run it in dry
+weather, in a storm, or on a year of measured flows. The table is copied into the
+study when the study is created, and a changed table makes the study stale.
 
 The tables are CSV files. By default they use commas between fields and a
 decimal point. A spreadsheet set up for a language whose decimal mark is a comma

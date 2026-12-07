@@ -122,7 +122,8 @@ def new_project(folder: str, template: str) -> dict:
 def study_choices(flowsheet: str) -> dict:
     """List what a study of a flowsheet may name: its streams, its parameters
     (as ``"<model>.<parameter>"``), each stream's measured channels, and the
-    units with a state (those a simulation's ``states`` may name).
+    units with a state (those a simulation's ``states`` may name), and the
+    influents (those a study's ``influents`` may feed from a table).
 
     Parameters
     ----------
@@ -133,7 +134,7 @@ def study_choices(flowsheet: str) -> dict:
     -------
     dict
         ``{"streams": [...], "parameters": [...], "channels": {stream: [...]},
-        "units": [...]}``.
+        "units": [...], "influents": [...]}``.
     """
     from aquakin.study import plant_choices
 

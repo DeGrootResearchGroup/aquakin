@@ -33,6 +33,7 @@ from aquakin.study.common import (
     StudyError,
     _to_float,
 )
+from aquakin.study.influents import StudyPlant
 from aquakin.study.restore import (
     saved_solution,
     saved_states_complete,
@@ -205,7 +206,7 @@ def evaluation_settings(study, steady: bool, subject: str | None = None):
     )
 
 
-def run_evaluation(simulation: Path, flowsheet: Path, sim_study, study, out: Path, progress):
+def run_evaluation(simulation: Path, target: StudyPlant, sim_study, study, out: Path, progress):
     """Evaluate a simulate study's results and write the evaluation's files.
 
     Parameters
@@ -213,8 +214,8 @@ def run_evaluation(simulation: Path, flowsheet: Path, sim_study, study, out: Pat
     simulation : pathlib.Path
         The simulate study's folder (its frozen copy when the evaluation is
         frozen), whose results are fresh.
-    flowsheet : pathlib.Path
-        The spec it built its plant from.
+    target : StudyPlant
+        The plant it ran: its flowsheet and any influent tables.
     sim_study, study
         The simulate study's settings and the evaluate study's.
     out : pathlib.Path
@@ -240,7 +241,7 @@ def run_evaluation(simulation: Path, flowsheet: Path, sim_study, study, out: Pat
     settings = evaluation_settings(study, steady)
     report(progress, "setup", 0, None, "rebuilding the simulation's plant")
     try:
-        evaluate = evaluator(simulation / RESULTS, flowsheet, sim_study, study.simulation, settings)
+        evaluate = evaluator(simulation / RESULTS, target, sim_study, study.simulation, settings)
         report(progress, "evaluate", 0, 1, "evaluating the plant")
         evaluation = evaluate()
     except (ValueError, KeyError) as exc:
@@ -250,7 +251,7 @@ def run_evaluation(simulation: Path, flowsheet: Path, sim_study, study, out: Pat
     return write_evaluation(out, evaluation)
 
 
-def evaluator(results: Path, flowsheet: Path, sim_study, name: str | None, settings):
+def evaluator(results: Path, target: StudyPlant, sim_study, name: str | None, settings):
     """The evaluation of a simulation's results, ready to run.
 
     Parameters
@@ -258,8 +259,8 @@ def evaluator(results: Path, flowsheet: Path, sim_study, name: str | None, setti
     results : pathlib.Path
         The simulation's results folder (a simulate study's, or one run of a
         scenarios study).
-    flowsheet : pathlib.Path
-        The spec it built its plant from.
+    target : StudyPlant
+        The plant it ran: its flowsheet and any influent tables.
     sim_study
         Its settings (``time``, ``streams``, ``boundaries``).
     name : str or None
@@ -274,9 +275,9 @@ def evaluator(results: Path, flowsheet: Path, sim_study, name: str | None, setti
     from aquakin.plant.performance import evaluate_plant
 
     if sim_study.time is None:
-        plant, solution, params = saved_steady_state(flowsheet, results)
+        plant, solution, params = saved_steady_state(target, results)
         return lambda: evaluate_plant(plant, solution, params, settings)
-    saved = saved_simulation(flowsheet, results, sim_study, name, "it is rebuilt")
+    saved = saved_simulation(target, results, sim_study, name, "it is rebuilt")
     return lambda: saved.evaluate(settings)
 
 
@@ -340,13 +341,13 @@ class SavedSimulation:
         )
 
 
-def saved_simulation(flowsheet: Path, results: Path, sim_study, name: str | None, purpose: str):
+def saved_simulation(target: StudyPlant, results: Path, sim_study, name: str | None, purpose: str):
     """A simulate study's results in time, read as an evaluation reads them.
 
     Parameters
     ----------
-    flowsheet : pathlib.Path
-        The spec it built its plant from.
+    target : StudyPlant
+        The plant it ran: its flowsheet and any influent tables.
     results : pathlib.Path
         Its results folder.
     sim_study
@@ -360,9 +361,7 @@ def saved_simulation(flowsheet: Path, results: Path, sim_study, name: str | None
     -------
     SavedSimulation
     """
-    from aquakin.plant import Plant
-
-    plant = Plant.from_spec(flowsheet)
+    plant = target.build()
     time_unit = sim_study.time.time_unit
     if saved_states_complete(plant, results):
         what = f"simulation {name!r}"

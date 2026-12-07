@@ -36,7 +36,8 @@ from aquakin.study.evaluation import limits_of, saved_simulation
 from aquakin.study.form import study_results
 from aquakin.study.query import read_results
 from aquakin.study.scenarios import scenario_comparison, scenario_record
-from aquakin.study.study import _flowsheet, _folder, _fresh_source, load_study
+from aquakin.study.simulate import study_plant
+from aquakin.study.study import _folder, _fresh_source, load_study
 
 __all__ = [
     "CHARTED",
@@ -140,7 +141,7 @@ def _evaluate(path, index: dict, stream, channels) -> list[tuple[str, ChartSpec]
     if sim_study.time is None or not study.limits:
         return []
     saved = saved_simulation(
-        _flowsheet(sim_folder, sim_study),
+        study_plant(sim_folder, sim_study),
         sim_folder / RESULTS,
         sim_study,
         study.simulation,

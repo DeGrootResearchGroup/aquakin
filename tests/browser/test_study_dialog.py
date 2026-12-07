@@ -204,3 +204,28 @@ def test_a_sweep_row_switches_between_a_grid_and_a_list(page, tmp_path):
         "kind": "scenarios",
         "sweep": {kla: {"start": 60.0, "stop": 240.0, "num": 4}},
     }
+
+
+def test_an_influent_table_is_chosen_in_a_row_and_copied_in(page, tmp_path):
+    """An influent row offers the flowsheet's influents; Create writes the
+    influent and its table, copied into the study."""
+    project = tmp_path / "bsm1"
+    table = tmp_path / "dry.csv"
+    table.write_text("t,Q\n0,18446\n1,18446\n")
+    dialog = _new_study(page)
+    dialog.get_by_label("Name").fill("dry")
+
+    dialog.get_by_role("button", name="Add an influent table").click()
+    influent = _select(dialog, "Influent")
+    spec = yaml.safe_load((project / "flowsheet.yaml").read_text())
+    offered = plant_choices(spec, base_dir=project)["influents"]
+    assert _options(page, influent) == offered
+    _choose(page, influent, offered[0])
+    dialog.get_by_label("Table (CSV)", exact=True).fill(str(table))
+
+    dialog.get_by_role("button", name="Create").click()
+    expect(dialog).to_have_count(0)
+    folder = project / "studies" / "dry"
+    written = yaml.safe_load((folder / "study.yaml").read_text())
+    assert written["study"]["influents"] == {offered[0]: "dry.csv"}
+    assert (folder / "dry.csv").read_text() == table.read_text()
