@@ -28,7 +28,7 @@ from aquakin.core.nodes import (
     SpeciesNode,
 )
 from aquakin.core.param_expressions import _unresolved_params, compile_param_expression
-from aquakin.core.parser import parse_rate_expression
+from aquakin.core.parser import ParseError, parse_rate_expression
 from aquakin.core.phases import phase_from_name
 from aquakin.core.populations import compile_populations
 from aquakin.core.stoich_resolve import resolve_auto_coefficients
@@ -363,7 +363,7 @@ def _resolve_expressions(spec) -> dict[str, ASTNode]:
     for name, formula in raw_expressions.items():
         try:
             expression_asts_raw[name] = parse_rate_expression(formula)
-        except Exception as exc:
+        except ParseError as exc:
             raise ValueError(f"Failed to parse named expression '{name}': {exc}") from exc
 
     # (An expression name colliding with a parameter name is already rejected by
@@ -610,10 +610,12 @@ def compile_model(spec: Any) -> CompiledModel:
     # Stage 3b: per-species conserved-quantity content (declared `composition:`),
     # then resolve any `auto`/`?` stoichiometric coefficients from the declared
     # conservation laws (issue #291), so the stoichiometry read in Stage 4 is fully
-    # numeric. Mutates spec.reactions in place; a no-op when no reaction uses `auto`.
+    # numeric. The caller's spec is left as written (`auto` stays `auto`): the
+    # resolved reactions go on a shallow copy.
     declared_composition = compile_declared_composition(spec.species, param_index)
     species_composition = {} if declared_composition is None else declared_composition.table
-    resolve_auto_coefficients(spec.reactions, species_composition, spec.conserved_for)
+    resolved = resolve_auto_coefficients(spec.reactions, species_composition, spec.conserved_for)
+    spec = spec.model_copy(update={"reactions": resolved})
 
     # Stage 4: compile each reaction's stoichiometry + rate.
     reactions = _reaction_fields(

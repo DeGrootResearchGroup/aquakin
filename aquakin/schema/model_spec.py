@@ -302,6 +302,7 @@ class StrongIonSpec(BaseModel):
 # import it here so the schema validator and the runtime builder can never
 # disagree on the valid acid/base total keys.
 from aquakin.core.hints import did_you_mean
+from aquakin.core.ph_solver import check_activity_model
 from aquakin.core.speciation import VALID_TOTAL_KEYS as _VALID_TOTAL_KEYS
 
 
@@ -335,13 +336,7 @@ class SpeciationSpec(BaseModel):
             raise ValueError(
                 f"temperature_units must be 'celsius' or 'kelvin', got {self.temperature_units!r}"
             )
-        from aquakin.core.ph_solver import _ACTIVITY_MODELS
-
-        if self.activity_model not in _ACTIVITY_MODELS:
-            raise ValueError(
-                f"speciation.activity_model must be one of {_ACTIVITY_MODELS}; "
-                f"got {self.activity_model!r}"
-            )
+        check_activity_model(self.activity_model, "speciation.activity_model")
         unknown = set(self.totals) - set(_VALID_TOTAL_KEYS)
         if unknown:
             raise ValueError(
@@ -504,7 +499,7 @@ class PositivityLimiterSpec(BaseModel):
 
 # Single source of truth lives in core/precipitation.py (the runtime consumer).
 from aquakin.core.precipitation import (
-    _PH_SPECIALS as _PRECIP_PH_SPECIALS,
+    PH_SPECIALS as _PRECIP_PH_SPECIALS,
 )
 from aquakin.core.precipitation import (
     VALID_PRECIP_FRACTIONS as _VALID_PRECIP_FRACTIONS,
@@ -646,13 +641,7 @@ class PrecipitationSpec(BaseModel):
             raise ValueError(
                 f"temperature_units must be 'celsius' or 'kelvin', got {self.temperature_units!r}"
             )
-        from aquakin.core.ph_solver import _ACTIVITY_MODELS
-
-        if self.activity_model not in _ACTIVITY_MODELS:
-            raise ValueError(
-                f"precipitation.activity_model must be one of {_ACTIVITY_MODELS}; "
-                f"got {self.activity_model!r}"
-            )
+        check_activity_model(self.activity_model, "precipitation.activity_model")
         names = [m.name for m in self.minerals]
         if len(set(names)) != len(names):
             raise ValueError(f"duplicate mineral names: {names}")

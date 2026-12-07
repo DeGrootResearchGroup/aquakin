@@ -284,3 +284,35 @@ def test_symbolic_auto_requires_square_system(tmp_path):
                 parameters: {mu: {value: 1.0}}
                 stoichiometry: {SS: "0.0 - 1.0 / Y", X: 1.0, SO: auto}
             """)
+
+
+def test_compiling_leaves_the_spec_as_written():
+    """compile_model resolves `auto` for the model it builds, not in the spec it
+    is given: the spec still says `auto`, so compiling it again (or writing it
+    back) gives the same model."""
+    from aquakin.core.compiler import compile_model
+    from aquakin.schema.model_spec import ModelSpec
+
+    spec = ModelSpec.model_validate(
+        {
+            "model": {"name": "auto_spec"},
+            "conserved_for": ["COD"],
+            "species": [
+                {"name": "S", "units": "g/m3", "composition": {"COD": 1.0}},
+                {"name": "O", "units": "g/m3", "composition": {"COD": -1.0}},
+            ],
+            "reactions": [
+                {
+                    "name": "r",
+                    "rate": "k * [S]",
+                    "parameters": {"k": {"value": 1.0}},
+                    "stoichiometry": {"S": -1, "O": "auto"},
+                }
+            ],
+        }
+    )
+    first = compile_model(spec)
+    assert spec.reactions[0].stoichiometry == {"S": -1.0, "O": "auto"}
+    again = compile_model(spec)
+    j = first.species_index["O"]
+    assert float(first.stoich_matrix[0, j]) == float(again.stoich_matrix[0, j]) == -1.0
