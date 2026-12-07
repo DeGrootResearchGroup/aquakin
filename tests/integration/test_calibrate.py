@@ -1673,8 +1673,9 @@ def test_laplace_covariance_relative_to_largest_for_small_scale_hessian():
     assert np.all(np.isfinite(std))
 
 
-def test_laplace_config_eig_keep_is_deprecated():
-    with pytest.warns(DeprecationWarning, match="eig_keep"):
+def test_laplace_config_no_longer_takes_eig_keep():
+    """The deprecated, ignored ``eig_keep`` was removed: passing it is refused."""
+    with pytest.raises(TypeError, match="eig_keep"):
         LaplaceConfig(eig_keep=1e-2)
 
 

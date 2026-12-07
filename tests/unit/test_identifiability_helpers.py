@@ -8,6 +8,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from aquakin.integrate._solver import StepBudgetError
 from aquakin.integrate.fisher import _observation_noise
 from aquakin.integrate.profile import _guarded, _profile_sweep
 
@@ -75,12 +76,35 @@ def test_polish_refits_a_point_its_neighbour_beats():
     assert polish_calls == [(1.0, 0.0), (1.0, 2.0), (1.0, 0.0), (1.0, 2.0)]
 
 
-def test_guarded_turns_an_exception_into_a_warned_gap():
+def test_guarded_turns_a_solve_failure_into_a_warned_gap():
     def boom(value, warm):
-        raise RuntimeError("solver blew up")
+        raise StepBudgetError("solver blew up")
 
-    with pytest.warns(UserWarning, match=r"k=0.5 \(RuntimeError: solver blew up\)"):
+    with pytest.warns(UserWarning, match=r"k=0.5 \(StepBudgetError: solver blew up\)"):
         assert _guarded(boom, "k")(0.5, None) is None
+
+
+def test_guarded_turns_a_fit_failed_by_its_solves_into_a_gap():
+    """A fit whose every start failed raises a RuntimeError chained to the
+    solve failure: that is a gap too."""
+
+    def all_starts_failed(value, warm):
+        raise RuntimeError("all 3 starts failed") from StepBudgetError("out of steps")
+
+    with pytest.warns(UserWarning, match=r"all 3 starts failed"):
+        assert _guarded(all_starts_failed, "k")(0.5, None) is None
+
+
+def test_guarded_lets_any_other_error_propagate():
+    """A bug in the inner fit is not a gap: it propagates, without a warning."""
+
+    def bug(value, warm):
+        raise TypeError("unsupported operand type(s)")
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # a gap's warning would fail the test
+        with pytest.raises(TypeError, match="unsupported operand"):
+            _guarded(bug, "k")(0.5, None)
 
 
 def test_observation_noise_shapes_mask_and_errors():

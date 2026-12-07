@@ -37,6 +37,7 @@ from aquakin.integrate.calibrate import (
     calibrate,
 )
 from aquakin.integrate.calibration.driver import _check_start_args
+from aquakin.integrate.calibration.multistart import _caused_by_solve_failure
 from aquakin.integrate.reactor_parameters import parameter_model
 
 
@@ -228,6 +229,9 @@ def profile_likelihood(
     Returns
     -------
     ProfileResult
+        A grid point whose inner fit failed to solve is a gap (``nan`` loss,
+        ``None`` fit) with a ``UserWarning``; any other error in an inner fit
+        propagates.
     """
     if (profile_param is None) == (profile_ic is None):
         raise ValueError("Pass exactly one of profile_param or profile_ic.")
@@ -386,22 +390,24 @@ def _point_optimizer(optimizer: OptimizerConfig, warm, cold_starts) -> Optimizer
 
 
 def _guarded(fit_point, profiled: str):
-    """Wrap ``fit_point(value, warm)`` so a failed inner fit is a gap (``None``).
+    """Wrap ``fit_point(value, warm)`` so an inner fit whose solve failed is a
+    gap (``None``).
 
-    The failure is surfaced as a warning: a real bug (bad parameter or species
-    name, shape mismatch) fails identically at every grid point and would
-    otherwise masquerade as a string of legitimate solver failures. The
-    exception type makes that visible."""
+    Only a solve failure, or a fit error raised from one
+    (:func:`~aquakin.integrate.calibration.multistart._caused_by_solve_failure`),
+    is a gap, surfaced as a warning; any other exception (a bad parameter or
+    species name, a shape mismatch, a bug) propagates, since it would fail
+    identically at every grid point."""
 
     def _fit(value, warm):
         try:
             return fit_point(value, warm)
         except Exception as exc:
+            if not _caused_by_solve_failure(exc):
+                raise
             warnings.warn(
                 f"profile inner fit failed at {profiled}={float(value):g} "
-                f"({type(exc).__name__}: {exc}); recorded as a gap. A failure "
-                f"at every grid point usually indicates a configuration error, "
-                f"not a numerical limit.",
+                f"({type(exc).__name__}: {exc}); recorded as a gap.",
                 stacklevel=3,
             )
             return None

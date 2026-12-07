@@ -10,6 +10,7 @@ import jax.numpy as jnp
 import numpy as np
 from scipy.optimize import least_squares, minimize
 
+from aquakin.integrate._solver import StepBudgetError
 from aquakin.integrate._transforms import to_unconstrained
 from aquakin.integrate.calibration.loss import _objective_scale
 
@@ -138,10 +139,29 @@ def _is_solve_failure(exc: BaseException) -> bool:
     from a host callback. It reaches Python either as equinox's own runtime
     error or, under a plain ``jax.jit``, wrapped in a JAX runtime error (or a
     ``ValueError`` on older JAX) whose message carries the callback failure.
+    A solve checked on the host that ran out of steps raises
+    :class:`~aquakin.integrate._solver.StepBudgetError`.
     """
+    if isinstance(exc, StepBudgetError):
+        return True
     if type(exc).__name__ in ("EquinoxRuntimeError", "_EquinoxRuntimeError"):
         return True
     return isinstance(exc, (RuntimeError, ValueError)) and "Callback error" in str(exc)
+
+
+def _caused_by_solve_failure(exc: BaseException) -> bool:
+    """Whether ``exc`` is a solve failure (:func:`_is_solve_failure`) or was
+    raised from one: a fit whose every start failed, or whose starting guess
+    did not solve, raises a ``RuntimeError`` with remedies, chained to the
+    solve failure behind it."""
+    seen = set()
+    link: BaseException | None = exc
+    while link is not None and id(link) not in seen:
+        if _is_solve_failure(link):
+            return True
+        seen.add(id(link))
+        link = link.__cause__
+    return False
 
 
 def _resolve_starts(problem: _CalibrationProblem, starts) -> list:

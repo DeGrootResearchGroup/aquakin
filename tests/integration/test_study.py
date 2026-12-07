@@ -818,6 +818,25 @@ def test_staleness_names_each_kind_of_change(project):
     assert "the flowsheet cannot be read" in check_study(folder).reasons[-1]
 
 
+def test_staleness_lets_a_bug_reading_the_inputs_propagate(project, monkeypatch):
+    """An input that cannot be read (a missing file, a bad spec) is a stale
+    reason; any other error reading the inputs is a bug and propagates rather
+    than being reported as an unreadable flowsheet."""
+    import aquakin.study.study as study_mod
+
+    folder = _study(project, "stale_bug", DYNAMIC)
+    run_study(folder)
+    (project / "flowsheet.yaml").unlink()
+    assert "the flowsheet cannot be read" in check_study(folder).reasons[-1]
+
+    def bug(folder, study):
+        raise TypeError("unsupported operand type(s)")
+
+    monkeypatch.setattr(study_mod, "_inputs", bug)
+    with pytest.raises(TypeError, match="unsupported operand"):
+        check_study(folder)
+
+
 def test_missing_files_and_misuse_of_freeze_unfreeze_and_copy(project):
     folder = _study(project, "misuse", {**DYNAMIC, "initial_state": "nowhere.yaml"})
     with pytest.raises(StudyError, match=r"initial_state: .*nowhere\.yaml does not exist"):

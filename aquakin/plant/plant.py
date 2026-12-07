@@ -2358,8 +2358,9 @@ class Plant:
 
     def colored_jacobian_decision(self):
         """Report the auto colored-backward-Jacobian decision:
-        ``("colored" | "dense", n_states)``, or ``None`` before the state layout
-        can be built.
+        ``("colored" | "dense", n_states)``, or ``None`` while the state layout
+        cannot be built (a wiring, name or units error, each a ``ValueError``
+        or ``KeyError``; any other error propagates).
 
         Deterministic from the plant size (:attr:`_COLORED_BACKWARD_MIN_STATES`):
         the colored backward is auto-enabled iff the plant has at least that many
@@ -2368,7 +2369,7 @@ class Plant:
         """
         try:
             n = int(self.initial_state().shape[0])
-        except Exception:
+        except (ValueError, KeyError):
             return None
         return (_auto_colored_backward(n, self._COLORED_BACKWARD_MIN_STATES), n)
 

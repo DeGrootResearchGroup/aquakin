@@ -489,6 +489,41 @@ def test_predictive_band_rejects_draws_of_the_wrong_width(shared_decay_reactor, 
 
 
 
+def test_predictive_band_skips_a_failed_solve_but_not_a_bug(shared_decay_reactor, k_fit, monkeypatch):
+    """A draw whose solve fails is left out of the band, which the other draws
+    still make; any other error from a solve propagates rather than thinning
+    the band silently."""
+    from aquakin.integrate._solver import StepBudgetError
+
+    model = shared_decay_reactor.model
+    C0 = model.default_concentrations()
+    i = model.param_index[K]
+    draws = np.tile(np.asarray(model.default_parameters()), (3, 1))
+    draws[:, i] = [0.5, 1.0, 2.0]
+    real_solve = shared_decay_reactor.solve
+
+    def failing_at(k_bad, error):
+        def solve(C0, *, params, **kw):
+            if float(params[i]) == k_bad:
+                raise error
+            return real_solve(C0, params=params, **kw)
+
+        return solve
+
+    monkeypatch.setattr(shared_decay_reactor, "solve", failing_at(2.0, StepBudgetError("out of steps")))
+    band = k_fit.predictive_band(shared_decay_reactor, C0, T_SHORT, draws=draws, observed_species=["A"])
+    # Only k = 0.5 and 1.0 are left: the band is that of their closed forms
+    # A(t) = A0 exp(-k t), to the solver's tolerance.
+    curves = float(C0[0]) * np.exp(-np.outer([0.5, 1.0], np.asarray(T_SHORT)))
+    assert band.n_valid == 2
+    np.testing.assert_allclose(band.lo[:, 0], np.percentile(curves, 2.5, axis=0), rtol=1e-4)
+    np.testing.assert_allclose(band.hi[:, 0], np.percentile(curves, 97.5, axis=0), rtol=1e-4)
+
+    monkeypatch.setattr(shared_decay_reactor, "solve", failing_at(2.0, TypeError("bad operand")))
+    with pytest.raises(TypeError, match="bad operand"):
+        k_fit.predictive_band(shared_decay_reactor, C0, T_SHORT, draws=draws)
+
+
 def test_predictive_band_refuses_when_every_draw_fails_and_keeps_the_cause(shared_decay_reactor, k_fit):
     """A band with no curve in it is an error, not an empty band. When every
     solve raised, the first solve error is chained as the cause; when every
