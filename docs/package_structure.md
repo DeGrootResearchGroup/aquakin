@@ -135,7 +135,9 @@ aquakin/
 │   │   ├── discrete_adjoint.py      # implicit_euler_adjoint_solve /
 │   │   │                            #   esdirk_adjoint_solve (Kvaerno3/5): cap-free
 │   │   │                            #   REVERSE-mode gradient via a hand-written
-│   │   │                            #   discrete adjoint (no autodiff through the solve)
+│   │   │                            #   discrete adjoint (no autodiff through the solve);
+│   │   │                            #   esdirk_adjoint_trajectory: the adjoint lam(t)
+│   │   │                            #   recorded at save times by the same sweep
 │   │   ├── colored_jacobian.py      # ColoredVeryChord: sparse (column-compressed
 │   │   │                            #   colored-AD) per-step Jacobian for the implicit
 │   │   │                            #   stage solve; Plant.solve(colored_jacobian=True)
@@ -203,6 +205,8 @@ aquakin/
 │   │   ├── steady_solve.py          # Plant.steady_state (PTC + fallback ladder),
 │   │   │                            #   Plant.run_to_steady_state
 │   │   ├── sensitivity.py           # Plant steady / dynamic sensitivity + DGSM
+│   │   ├── adjoint_trajectory.py    # Plant.adjoint_trajectory: lam(t) of an output,
+│   │   │                            #   split by unit (PlantAdjointTrajectory)
 │   │   ├── calibrate.py             # Plant.calibrate
 │   │   ├── charts.py                # stream_chart: a solution's or saved streams as one
 │   │   │                            #   table (solution_table / saved_table), then a ChartSpec

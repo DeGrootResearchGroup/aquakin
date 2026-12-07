@@ -39,7 +39,7 @@ from aquakin.integrate._config import (
     STABLE_REVERSE_DIFF,
 )
 from aquakin.integrate._solver import check_solve_result, warn_if_dtmax_not_rescaled
-from aquakin.integrate.discrete_adjoint import esdirk_adjoint_solve
+from aquakin.integrate.discrete_adjoint import esdirk_adjoint_solve, esdirk_adjoint_trajectory
 from aquakin.integrate.events import (
     Event,
     SegmentSettings,
@@ -131,6 +131,28 @@ def _solve_initial_state(self, y0):
     if y0.shape != (self._total_state_size,):
         raise ValueError(f"y0 has shape {y0.shape}, expected ({self._total_state_size},)")
     return y0
+
+
+def _solve_start(self, params, y0, atol):
+    """The parameters, initial state and absolute tolerance a solve starts from.
+
+    Builds the layouts, pads ``params`` (default :meth:`default_parameters`),
+    checks ``y0`` (default the per-unit initial states) and resolves ``atol``:
+    ``None`` is a per-component noise floor scaled off the operating magnitudes
+    (the warm start and the per-unit defaults), so a g/m³ plant solves without
+    a fixed tiny floor forcing the step ceiling.
+
+    Returns
+    -------
+    params, y0, atol : jnp.ndarray
+    """
+    self._build_state_layout()
+    self._build_parameter_layout()
+    params = self.default_parameters() if params is None else self._coerce_params(params)
+    y0 = _solve_initial_state(self, y0)
+    if atol is None:
+        return params, y0, self._default_atol(y0)
+    return params, y0, _coerce_atol(atol, self._total_state_size)
 
 
 def _native_window(self, t_span: tuple[float, float], t_eval, time_unit, dtmax):
@@ -310,20 +332,7 @@ def solve(
     # DifferentiationConfig -> the internal gradient / adjoint routing, a pure
     # decode of (mode, method); the combination checks are _validate_solve_args.
     gradient, adjoint, adjoint_max_steps, adjoint_low_memory = self._resolve_diff_config(diff)
-    self._build_state_layout()
-    self._build_parameter_layout()
-    if params is None:
-        params = self.default_parameters()
-    else:
-        params = self._coerce_params(params)
-    y0 = _solve_initial_state(self, y0)
-    # Default atol is a per-component noise floor scaled off the operating
-    # magnitudes (the warm start y0 and the per-unit defaults), so a g/m³
-    # plant solves without the old fixed 1e-9 forcing the step ceiling.
-    if atol is None:
-        atol_eff = self._default_atol(y0)
-    else:
-        atol_eff = _coerce_atol(atol, self._total_state_size)
+    params, y0, atol_eff = _solve_start(self, params, y0, atol)
     t0, t1, t_eval, _time_factor = _native_window(self, t_span, t_eval, time_unit, dtmax)
     events = _window_events(self, events, t0, t1, _time_factor)
     # Reject incompatible argument combinations BEFORE any concrete solve work
@@ -659,38 +668,6 @@ def _solve_stable_adjoint(
     # forward path. A non-ESDIRK solver raises a clear error from the
     # tableau extraction. ``solver=None`` builds the canonical solver of
     # the integrator's ``order``.
-    # colored_jacobian colors the per-step df/dy Jacobian build in the
-    # BACKWARD pass (its dominant cost), exact (machine-precision) vs dense.
-    # It is enabled deterministically by plant SIZE (the reliable signal --
-    # see _COLORED_BACKWARD_MIN_STATES), not a build-time benchmark, so no
-    # concrete probe solve is needed: the builder is derived from the plant's
-    # default operating point and so builds even here under the gradient's
-    # own trace. ``True`` forces it on (any size), ``"auto"`` enables it past
-    # the size gate (_auto_colored_backward, the same gate
-    # colored_jacobian_decision reports), ``False`` never colors.
-    n_states = int(y0.shape[0])
-    want_colored = colored_jacobian is True or (
-        colored_jacobian == "auto"
-        and _auto_colored_backward(n_states, self._COLORED_BACKWARD_MIN_STATES) == "colored"
-    )
-    if want_colored and self._colored._adjoint_builder is None:
-        self._colored.adjoint_jacobian_builder(t0, rtol, atol, y0=y0)
-    cab = self._colored._adjoint_builder
-    use_colored = bool(want_colored and cab is not None and cab[2])  # built + guard ok
-    jac_builder = cab[0] if use_colored and cab is not None else None
-    # The infrastructure to also color the *forward* solve's per-step
-    # implicit Jacobian is in place (``cab[4]`` is the ColoredVeryChord for
-    # the autonomized forward RHS, and ``esdirk_adjoint_solve`` accepts it
-    # as ``forward_root_finder``), but it is NOT auto-enabled: unlike the
-    # colored *backward* (which feeds J directly into the transposed solve,
-    # exact on a superset pattern), the colored forward feeds J into an
-    # iterative chord whose decoupled-Newton convergence point depends on
-    # the J approximation, so a colored-vs-dense difference shifts the
-    # forward trajectory at the ~Newton-tolerance level (~1e-4) -- it would
-    # break the bit-identical ``colored_jacobian=True`` == dense invariant.
-    # Enabling it as a default needs the structural pattern reconciled so
-    # the colored and dense forward chords converge identically.
-    fwd_root_finder = None
     # Cap-free reverse-mode gradient through the stiff plant solve: the
     # forward is a robust adaptive ESDIRK solve and the reverse is the
     # per-step transposed-solve discrete adjoint over the saved trajectory,
@@ -705,7 +682,7 @@ def _solve_stable_adjoint(
     # adjoint_max_steps (DifferentiationConfig.adjoint_max_steps); the
     # forward solve must also fit in that buffer, so this single budget serves
     # both roles here.
-    adj_steps = adjoint_max_steps
+    jac_builder = _stable_jacobian_builder(self, y0, t0, rtol, atol, colored_jacobian)
     with friendly_solve_errors(what="plant solve"):
         ys = self._esdirk_stable_adjoint(
             y0,
@@ -715,9 +692,8 @@ def _solve_stable_adjoint(
             t_eval,
             rtol=rtol,
             atol=atol,
-            max_steps=adj_steps,
+            max_steps=adjoint_max_steps,
             jacobian_builder=jac_builder,
-            forward_root_finder=fwd_root_finder,
             solver=solver,
             factormax=factormax,
             order=order,
@@ -729,6 +705,41 @@ def _solve_stable_adjoint(
     else:
         ts = jnp.asarray(t_eval)
     return self._finalize_solution(ts, ys, time_factor=time_factor, time_unit=time_unit)
+
+
+def _stable_jacobian_builder(self, y0, t0, rtol, atol, colored_jacobian):
+    """The backward ``df/dy`` builder of the discrete adjoint: colored, or ``None`` (dense).
+
+    ``colored_jacobian`` colors the per-step ``df/dy`` Jacobian build in the
+    BACKWARD pass (its dominant cost), exact (machine precision) against dense.
+    It is enabled deterministically by plant SIZE (the reliable signal -- see
+    ``_COLORED_BACKWARD_MIN_STATES``), not a build-time benchmark, so no
+    concrete probe solve is needed: the builder is derived from the plant's
+    default operating point and so builds even under the gradient's own trace.
+    ``True`` forces it on (any size), ``"auto"`` enables it past the size gate
+    (:func:`_auto_colored_backward`, the same gate
+    :meth:`colored_jacobian_decision` reports), ``False`` never colors. A
+    builder whose guard failed is not used.
+
+    The *forward* solve's per-step implicit Jacobian is not colored here,
+    although ``esdirk_adjoint_solve`` accepts a ``forward_root_finder`` (the
+    manager's ColoredVeryChord for the autonomized RHS): unlike the colored
+    backward, which feeds ``J`` directly into the transposed solve (exact on a
+    superset pattern), a colored forward feeds ``J`` into an iterative chord
+    whose convergence point depends on the ``J`` approximation, so it would
+    shift the forward trajectory at the Newton-tolerance level and break the
+    bit-identical ``colored_jacobian=True`` == dense invariant.
+    """
+    want_colored = colored_jacobian is True or (
+        colored_jacobian == "auto"
+        and _auto_colored_backward(int(y0.shape[0]), self._COLORED_BACKWARD_MIN_STATES) == "colored"
+    )
+    if want_colored and self._colored._adjoint_builder is None:
+        self._colored.adjoint_jacobian_builder(t0, rtol, atol, y0=y0)
+    cab = self._colored._adjoint_builder
+    if want_colored and cab is not None and cab[2]:  # built + guard ok
+        return cab[0]
+    return None
 
 
 def _solve_forward_fast(
@@ -1149,26 +1160,15 @@ def _build_jitted_forward_fast(self, root_finder, t0, t1, *, rtol, atol, max_ste
     return _solve
 
 
-def _esdirk_stable_adjoint(
-    self,
-    y0,
-    params,
-    t0,
-    t1,
-    t_eval,
-    *,
-    rtol,
-    atol,
-    max_steps,
-    jacobian_builder=None,
-    forward_root_finder=None,
-    solver=None,
-    factormax=None,
-    order=5,
-    low_memory=False,
-):
+def _esdirk_stable_adjoint(self, y0, params, t0, t1, t_eval, *, cotangent=None, **options):
     """Cap-free reverse-mode plant solve with the cached recycle map hoisted
     out of the backward pass.
+
+    Returns :func:`~aquakin.esdirk_adjoint_solve`'s states, or, given
+    ``cotangent``, :func:`~aquakin.esdirk_adjoint_trajectory`'s adjoint
+    trajectory of that output; ``options`` are their keyword options (the
+    tolerances, the solver and step budget, the backward Jacobian builder).
+    Both get the time-dependent plant field and the cached-map primal.
 
     Caches the state-invariant recycle map once per solve and reuses it on the
     *primal* RHS (the forward solve + every backward stage / df/dy Jacobian),
@@ -1202,21 +1202,7 @@ def _esdirk_stable_adjoint(
     if rmap is None:
         primal_rhs = None
 
-    return esdirk_adjoint_solve(
-        rhs,
-        y0,
-        params,
-        (t0, t1),
-        t_eval,
-        solver=solver,
-        order=order,
-        factormax=factormax,
-        rtol=rtol,
-        atol=atol,
-        max_steps=max_steps,
-        time_dependent=True,
-        primal_rhs=primal_rhs,
-        jacobian_builder=jacobian_builder,
-        forward_root_finder=forward_root_finder,
-        low_memory=low_memory,
-    )
+    fields: dict[str, Any] = dict(time_dependent=True, primal_rhs=primal_rhs, **options)
+    if cotangent is None:
+        return esdirk_adjoint_solve(rhs, y0, params, (t0, t1), t_eval, **fields)
+    return esdirk_adjoint_trajectory(rhs, y0, params, (t0, t1), t_eval, cotangent, **fields)

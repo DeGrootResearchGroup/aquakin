@@ -62,7 +62,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
 import diffrax
 import jax
@@ -90,165 +90,233 @@ _DEFAULT_NEWTON_ITERS = 12  # per-stage Newton iters when low_memory recomputes 
 # per-step configuration cannot silently drift.
 
 
-def _discrete_adjoint_solve(
-    rhs,
-    y0,
-    params,
-    t_span,
-    t_eval,
-    *,
-    solver,
-    step_adjoint,
-    rtol,
-    atol,
-    dt0,
-    max_steps,
-    save_stages=False,
-    factormax=None,
-):
-    """Shared forward + discrete-adjoint backward harness for both solvers.
+class _SavedTrajectory(NamedTuple):
+    """The forward solve as the backward sweep reads it (a pytree, so it can be
+    the residual of the custom VJP).
 
-    The forward pass is a robust adaptive diffrax solve with ``solver``, forced
-    to land steps exactly on the observation times (so each is a step boundary
-    and the adjoint needs no interpolation). The custom VJP is the exact
-    discrete adjoint, evaluated by a backward recurrence of bounded transposed
-    solves -- finite for stiff models at any step size, with no ``dtmax`` cap.
-
-    Everything here is method-independent; the only per-method piece is
-    ``step_adjoint(...) -> (lam_n, dpar)``, the single-step transposed-solve body
-    (implicit Euler inlines one solve on the post-step state ``y_k``; ESDIRK
-    reconstructs its stages from the pre-step state and the saved stage
-    derivatives). With ``save_stages=True`` the forward stores each step's
-    dense-output stage derivatives ``k`` and the driver passes them as a trailing
-    argument to ``step_adjoint`` (so the ESDIRK body needs no Newton recompute).
-    The backward runs as a :func:`jax.lax.fori_loop` bounded by the actual
-    accepted-step count (``sum(isfinite(ts))``), not the allocated ``max_steps``
-    buffer -- diffrax saves the accepted steps contiguously from index 0, so the
-    padded tail is never traversed and the backward cost tracks the real step
-    count even when ``max_steps`` is a loose upper bound. A :func:`jax.lax.cond`
-    still gates each visited step so a zero-width step (e.g. a save time landing
-    on a boundary) skips the transposed solve while still carrying its cotangent.
+    ``ts`` / ``ys`` are diffrax's saved step times and post-step states, padded
+    with ``inf`` past the last accepted step; ``idx`` places each save time in
+    the combined trajectory ``[y0, ys]`` (``0`` is ``y0``, ``m >= 1`` the state
+    after step ``m - 1``); ``ks`` holds each step's dense-output stage
+    increments, or ``None`` when the stages are not saved.
     """
-    t0, t1 = float(t_span[0]), float(t_span[1])
-    n = y0.shape[0]
-    final_only = t_eval is None
-    if not final_only:
-        # Out-of-span / non-ascending save times otherwise silently return inf /
-        # wrong values (the backward scan injects cotangents only at landed
-        # steps), poisoning any downstream loss. Validate as the reactors do.
-        validate_t_eval(jnp.asarray(t_eval), t0, t1)
-    teval = jnp.asarray([t1] if final_only else t_eval, dtype=jnp.result_type(float))
 
-    term = diffrax.ODETerm(lambda t, y, a: rhs(t, y, a))
-    # The PID controller core comes from the shared builder (so factormax / the
-    # tolerances track the forward path), wrapped in a ClipStepSizeController that
-    # forces steps to land on the observation times -- so each is a step boundary
-    # and the discrete adjoint needs no interpolation.
-    controller = diffrax.ClipStepSizeController(
-        build_step_controller(rtol, atol, factormax=factormax), step_ts=teval
-    )
+    ts: jnp.ndarray
+    ys: jnp.ndarray
+    y0: jnp.ndarray
+    params: jnp.ndarray
+    idx: jnp.ndarray
+    ks: jnp.ndarray | None
 
-    # ``dense=save_stages`` makes diffrax also store each step's dense-output
-    # info, which for a Runge-Kutta solver carries the stage derivatives ``k`` --
-    # so an ESDIRK backward can reconstruct its stage values exactly instead of
-    # re-solving them by Newton (the dominant backward cost).
-    saveat = diffrax.SaveAt(steps=True, dense=save_stages)
+    def observed(self):
+        """The states at the save times, shape ``(n_obs, n)``."""
+        y_all = jnp.concatenate([self.y0[None, :], self.ys], axis=0)
+        return y_all[self.idx]
 
-    def _forward(y0_, params_):
-        return diffrax.diffeqsolve(
-            term,
-            solver,
-            t0,
-            t1,
-            dt0,
-            y0_,
-            args=params_,
-            stepsize_controller=controller,
-            saveat=saveat,
-            max_steps=max_steps,
+    def n_steps(self):
+        """The accepted-step count: diffrax saves the accepted steps
+        contiguously from index 0 and pads the tail with ``inf``."""
+        return jnp.sum(jnp.isfinite(self.ts)).astype(jnp.int32)
+
+
+@dataclass(frozen=True, eq=False)
+class _ForwardSolve:
+    """The adaptive forward solve both discrete adjoints walk back over.
+
+    A robust adaptive diffrax solve of ``rhs`` with ``solver``, forced to land
+    steps exactly on the save times (so each is a step boundary and the adjoint
+    needs no interpolation). The PID controller core comes from the shared
+    builder (so ``factormax`` and the tolerances track the forward path),
+    wrapped in a ``ClipStepSizeController`` on the save times. With
+    ``save_stages`` diffrax also stores each step's dense-output information,
+    which for a Runge-Kutta solver carries the stage derivatives ``k``, so an
+    ESDIRK backward rebuilds its stage values exactly instead of re-solving
+    them by Newton (the dominant backward cost).
+    """
+
+    rhs: Callable
+    solver: Any
+    t_span: tuple[float, float]
+    rtol: float
+    atol: Any
+    dt0: float
+    max_steps: int
+    save_stages: bool = False
+    factormax: float | None = None
+
+    @property
+    def t0(self) -> float:
+        """The start of the solve."""
+        return float(self.t_span[0])
+
+    def save_times(self, t_eval):
+        """The save times: ``t_eval`` once checked, or the end time alone.
+
+        Out-of-span or non-ascending save times would otherwise silently give
+        ``inf`` or wrong values (the backward injects cotangents only at landed
+        steps), so they are checked as the reactors check them.
+        """
+        t1 = float(self.t_span[1])
+        if t_eval is not None:
+            validate_t_eval(jnp.asarray(t_eval), self.t0, t1)
+        return jnp.asarray([t1] if t_eval is None else t_eval, dtype=jnp.result_type(float))
+
+    def run(self, y0, params, teval) -> _SavedTrajectory:
+        """Solve from ``y0`` and keep what the backward sweep reads."""
+        controller = diffrax.ClipStepSizeController(
+            build_step_controller(self.rtol, self.atol, factormax=self.factormax), step_ts=teval
         )
-
-    def _extract(sol, y0_):
-        # Combined trajectory [y0, step states] at times [t0, step times]; each
-        # t_eval lands exactly on a boundary, so searchsorted gives the index.
-        t_all = jnp.concatenate([jnp.array([t0], dtype=sol.ts.dtype), sol.ts])
-        y_all = jnp.concatenate([y0_[None, :], sol.ys], axis=0)
-        idx = jnp.searchsorted(t_all, teval, side="left")
-        return y_all[idx], idx
-
-    @jax.custom_vjp
-    def solve(y0_, params_):
-        return _extract(_forward(y0_, params_), y0_)[0]
-
-    def solve_fwd(y0_, params_):
-        sol = _forward(y0_, params_)
-        ys_eval, idx = _extract(sol, y0_)
-        if save_stages:
+        sol = diffrax.diffeqsolve(
+            diffrax.ODETerm(lambda t, y, a: self.rhs(t, y, a)),
+            self.solver,
+            self.t0,
+            float(self.t_span[1]),
+            self.dt0,
+            y0,
+            args=params,
+            stepsize_controller=controller,
+            saveat=diffrax.SaveAt(steps=True, dense=self.save_stages),
+            max_steps=self.max_steps,
+        )
+        assert sol.ts is not None and sol.ys is not None, "SaveAt(steps=True) saves the steps"
+        ks = None
+        if self.save_stages:
             # Per-step stage derivatives k_j = f(Y_j), shape (max_steps, s, n).
             assert sol.interpolation is not None, "a stage-saving solve keeps its dense output"
             ks = sol.interpolation.infos["k"]
-            return ys_eval, (sol.ts, sol.ys, y0_, params_, idx, ks)
-        return ys_eval, (sol.ts, sol.ys, y0_, params_, idx)
+        # Each save time lands exactly on a boundary, so searchsorted gives its
+        # index in the combined trajectory [y0, step states].
+        t_all = jnp.concatenate([jnp.array([self.t0], dtype=sol.ts.dtype), sol.ts])
+        idx = jnp.searchsorted(t_all, teval, side="left")
+        return _SavedTrajectory(sol.ts, sol.ys, y0, params, idx, ks)
 
-    def solve_bwd(res, ybar):
-        if save_stages:
-            ts, ys, y0_, params_, idx, ks = res  # ybar: (n_obs, n)
-        else:
-            ts, ys, y0_, params_, idx = res
-        K = ts.shape[0]
-        valid = jnp.isfinite(ts)
-        t_prev = jnp.concatenate([jnp.array([t0], dtype=ts.dtype), ts[:-1]])
-        dts = ts - t_prev
-        y_prev = jnp.concatenate([y0_[None, :], ys[:-1]], axis=0)
 
+def _adjoint_sweep(traj, step_adjoint, t0, lam_end, *, injected=None, record=None):
+    """The discrete-adjoint backward recurrence over a saved forward solve.
+
+    Walks the accepted steps from the last back to the first, carrying the
+    state cotangent ``lam`` (started at ``lam_end``, the cotangent of the final
+    state) and accumulating the parameter cotangent. Each step adds its
+    ``injected`` observation cotangent, if any, then applies the method's
+    ``step_adjoint`` (one bounded transposed solve per stage). With ``ks``
+    saved, the step's stage increments are passed to ``step_adjoint`` as a
+    trailing argument.
+
+    The loop is a :func:`jax.lax.fori_loop` bounded by the accepted-step count,
+    not the allocated ``max_steps`` buffer, so the padded tail is never
+    traversed and the cost tracks the real step count even when ``max_steps``
+    is a loose upper bound. (A data-dependent loop bound is not itself
+    reverse-differentiable, so the backward is not double-reverse-
+    differentiable; second-order AD through the stiff solve is avoided
+    elsewhere regardless.) A :func:`jax.lax.cond` gates each visited step, so a
+    zero-width step (a save time landing on a boundary) skips the transposed
+    solve while still carrying its cotangent.
+
+    Parameters
+    ----------
+    traj : _SavedTrajectory
+        The forward solve.
+    step_adjoint : callable
+        ``(y_prev, y_k, params, dt, lam[, ks_k]) -> (lam_prev, dparams)``.
+    t0 : float
+        The start of the solve.
+    lam_end : jnp.ndarray
+        Cotangent of the final state, shape ``(n,)``.
+    injected : jnp.ndarray, optional
+        Per-step observation cotangents, shape ``(max_steps, n)``: entry ``k``
+        is added to the cotangent of the state after step ``k``.
+    record : jnp.ndarray, optional
+        One step index per save time (its ``idx - 1``; ``-1`` for a save time
+        at ``t0``): the cotangent of the state at each is recorded.
+
+    Returns
+    -------
+    lam0 : jnp.ndarray
+        Cotangent of the initial state, shape ``(n,)``.
+    pbar : jnp.ndarray
+        Cotangent of the parameters.
+    lams : jnp.ndarray or None
+        With ``record``, the cotangent of the state at each save time, shape
+        ``(len(record), n)``; otherwise ``None``.
+    """
+    ts, ys, ks = traj.ts, traj.ys, traj.ks
+    valid = jnp.isfinite(ts)
+    dts = ts - jnp.concatenate([jnp.array([t0], dtype=ts.dtype), ts[:-1]])
+    y_prev = jnp.concatenate([traj.y0[None, :], ys[:-1]], axis=0)
+
+    def back_step(carry, k):
+        lam, pbar, lams = carry
+        ok = valid[k] & (dts[k] > 0)
+        lam_k = lam if injected is None else lam + injected[k]
+        if record is not None:
+            lams = jnp.where((record == k)[:, None], lam_k[None, :], lams)
+
+        def do(_):
+            stage_args = () if ks is None else (ks[k],)
+            lam_n, dpar = step_adjoint(y_prev[k], ys[k], traj.params, dts[k], lam_k, *stage_args)
+            return lam_n, pbar + dpar
+
+        lam, pbar = jax.lax.cond(ok, do, lambda _: (lam_k, pbar), None)
+        return lam, pbar, lams
+
+    n_steps = traj.n_steps()
+    lams0 = None if record is None else jnp.zeros((record.shape[0], ys.shape[1]), ys.dtype)
+    lam0, pbar, lams = jax.lax.fori_loop(
+        0,
+        n_steps,
+        lambda i, carry: back_step(carry, n_steps - 1 - i),
+        (lam_end, jnp.zeros_like(traj.params), lams0),
+    )
+    if record is not None:
+        lams = jnp.where((record == -1)[:, None], lam0[None, :], lams)
+    return lam0, pbar, lams
+
+
+def _discrete_adjoint_solve(forward, step_adjoint, y0, params, t_eval):
+    """The states at ``t_eval`` with the exact discrete adjoint as their VJP.
+
+    Shared by both solvers. The forward pass is ``forward`` (a
+    :class:`_ForwardSolve`); the custom VJP is the exact discrete adjoint,
+    evaluated by :func:`_adjoint_sweep` -- finite for stiff models at any step
+    size, with no ``dtmax`` cap. The only per-method piece is
+    ``step_adjoint(...) -> (lam_n, dpar)``, the single-step transposed-solve
+    body (implicit Euler inlines one solve on the post-step state ``y_k``;
+    ESDIRK rebuilds its stages from the pre-step state and the saved stage
+    derivatives).
+
+    Returns
+    -------
+    jnp.ndarray
+        The final state ``(n,)`` when ``t_eval`` is ``None``, else the states
+        at ``t_eval``, ``(len(t_eval), n)``.
+    """
+    teval = forward.save_times(t_eval)
+
+    @jax.custom_vjp
+    def solve(y0_, params_):
+        return forward.run(y0_, params_, teval).observed()
+
+    def solve_fwd(y0_, params_):
+        traj = forward.run(y0_, params_, teval)
+        return traj.observed(), traj
+
+    def solve_bwd(traj, ybar):  # ybar: (n_obs, n)
+        ys, idx = traj.ys, traj.idx
         # Distribute observation cotangents: idx==0 -> y0 directly; idx==m>=1 ->
         # the state produced by step m-1.
-        injected = jnp.zeros((K, n), dtype=ys.dtype)
-        ybar0_obs = jnp.zeros((n,), dtype=ys.dtype)
+        injected = jnp.zeros(ys.shape, dtype=ys.dtype)
+        ybar0_obs = jnp.zeros((ys.shape[1],), dtype=ys.dtype)
         for i in range(teval.shape[0]):
             step_idx = jnp.maximum(idx[i] - 1, 0)
             injected = injected.at[step_idx].add(jnp.where(idx[i] >= 1, ybar[i], 0.0))
             ybar0_obs = ybar0_obs + jnp.where(idx[i] == 0, ybar[i], 0.0)
-
-        def back_step(carry, k):
-            lam, pbar = carry
-            ok = valid[k] & (dts[k] > 0)
-            lam_k = lam + injected[k]  # add this step's observation cotangent
-
-            def do(_):
-                if save_stages:
-                    lam_n, dpar = step_adjoint(y_prev[k], ys[k], params_, dts[k], lam_k, ks[k])
-                else:
-                    lam_n, dpar = step_adjoint(y_prev[k], ys[k], params_, dts[k], lam_k)
-                return lam_n, pbar + dpar
-
-            return jax.lax.cond(ok, do, lambda _: (lam_k, pbar), None)
-
-        # diffrax saves accepted steps contiguously from index 0 and pads the tail
-        # with inf, so the real steps are exactly indices 0..n_steps-1. The backward
-        # recurrence is serial, so a ``fori_loop`` bounded by the actual step count
-        # (a traced bound, lowered to a ``while_loop``) walks ONLY the real steps,
-        # descending k = n_steps-1..0 -- the same order, on the same steps, as a
-        # static scan over the whole buffer visited its non-padded slots. The padded
-        # slots are exact no-ops (their injected cotangent is zero and the step
-        # adjoint is gated off), so dropping them is bit-identical: it only removes
-        # the ``max_steps - n_steps`` trivial iterations, which dominate the walk
-        # when ``max_steps`` is sized as a loose upper bound on the step count. (A
-        # data-dependent loop bound is not itself reverse-differentiable, so the
-        # backward is no longer double-reverse-differentiable; second-order AD
-        # through the stiff solve is avoided elsewhere regardless.)
-        n_steps = jnp.sum(valid).astype(jnp.int32)
-        lam0, pbar = jax.lax.fori_loop(
-            0,
-            n_steps,
-            lambda i, carry: back_step(carry, n_steps - 1 - i),
-            (jnp.zeros((n,), dtype=ys.dtype), jnp.zeros_like(params_)),
-        )
+        lam_end = jnp.zeros((ys.shape[1],), dtype=ys.dtype)
+        lam0, pbar, _ = _adjoint_sweep(traj, step_adjoint, forward.t0, lam_end, injected=injected)
         return lam0 + ybar0_obs, pbar
 
     solve.defvjp(solve_fwd, solve_bwd)
     out = solve(y0, params)
-    return out[0] if final_only else out
+    return out[0] if t_eval is None else out
 
 
 def _autonomize(rhs: Callable, y0: jnp.ndarray, t0: float):
@@ -402,19 +470,8 @@ def implicit_euler_adjoint_solve(
         dpar = dt * vjp(mu)[0]
         return mu, dpar
 
-    out = _discrete_adjoint_solve(
-        primal,
-        y0,
-        params,
-        t_span,
-        t_eval,
-        solver=solver,
-        step_adjoint=step_adjoint,
-        rtol=rtol,
-        atol=atol,
-        dt0=dt0,
-        max_steps=max_steps,
-    )
+    forward = _ForwardSolve(primal, solver, t_span, rtol, atol, dt0, max_steps)
+    out = _discrete_adjoint_solve(forward, step_adjoint, y0, params, t_eval)
     return out[..., :n0] if time_dependent else out
 
 
@@ -490,7 +547,7 @@ def _use_low_memory(low_memory, diag_np):
             "first stage, constant implicit gamma); this solver is not one, so "
             "the saved-stage path is used instead.",
             RuntimeWarning,
-            stacklevel=3,
+            stacklevel=4,
         )
     return use_low_memory
 
@@ -600,6 +657,99 @@ class _EsdirkStages:
         post-step state y_k is unused."""
         Ys = y_prev_k[None, :] + (self.A @ ks)  # (s, n)
         return self.sweep(Ys, params_, dt, lam)
+
+
+@dataclass(frozen=True)
+class _EsdirkOptions:
+    """The keyword options of :func:`esdirk_adjoint_solve`, with its defaults.
+
+    One record of them, so :func:`esdirk_adjoint_solve` and
+    :func:`esdirk_adjoint_trajectory` set up the same problem from the same
+    options (the latter takes them as keywords and refuses an unknown one).
+    """
+
+    solver: diffrax.AbstractSolver | None = None
+    order: int = 5
+    rtol: float = _DEFAULT_RTOL
+    atol: float | jnp.ndarray = _DEFAULT_ATOL
+    dt0: float = _DEFAULT_DT0
+    max_steps: int = _DEFAULT_MAX_STEPS
+    time_dependent: bool = False
+    primal_rhs: Callable | None = None
+    jacobian_builder: Callable | None = None
+    forward_root_finder: object | None = None
+    factormax: float | None = None
+    low_memory: bool = False
+    newton_iters: int = _DEFAULT_NEWTON_ITERS
+
+
+def _esdirk_problem(rhs, y0, t_span, options: _EsdirkOptions):
+    """The forward solve and the per-step adjoint of an ESDIRK discrete adjoint.
+
+    Returns
+    -------
+    forward : _ForwardSolve
+        The adaptive forward solve.
+    step_adjoint : callable
+        The single-step transposed-stage recurrence (saved stages, or the
+        low-memory stage recompute).
+    y0 : jnp.ndarray
+        The initial state the forward integrates: ``y0`` with the time
+        component appended when ``options.time_dependent``.
+    """
+    rhs, primal, y0, atol = _prepare_adjoint_problem(
+        rhs,
+        y0,
+        t_span,
+        options.atol,
+        time_dependent=options.time_dependent,
+        primal_rhs=options.primal_rhs,
+    )
+    # Build the forward solver from the SHARED single-source-of-truth helper, so
+    # it tracks the forward path's per-step configuration (decoupled Newton, a
+    # colored root finder, the ESDIRK order) and the two paths cannot drift.
+    # ``force_root_finder`` injects explicit root-finder tolerances even into a
+    # supplied solver (e.g. the cheaper Kvaerno3), which the step-clipping
+    # controller requires. A ``forward_root_finder`` is the colored
+    # ``ColoredVeryChord`` for the *autonomized* forward RHS (the solve here
+    # integrates ``[y; tau]`` when ``time_dependent``); its superset pattern is
+    # exact and a missed coupling only costs steps (the forward chord
+    # self-corrects), so it never affects the result.
+    solver = build_implicit_solver(
+        options.rtol,
+        atol,
+        order=options.order,
+        solver=options.solver,
+        colored_root_finder=options.forward_root_finder,
+        force_root_finder=True,
+    )
+    A, b, diag_np, s = _esdirk_tableau(solver)
+    stages = _EsdirkStages(
+        rhs,
+        primal,
+        A,
+        b,
+        diag_np,
+        jnp.asarray(diag_np),
+        y0.shape[0],
+        s,
+        options.jacobian_builder,
+        options.newton_iters,
+    )
+    use_low_memory = _use_low_memory(options.low_memory, diag_np)
+    forward = _ForwardSolve(
+        primal,
+        solver,
+        t_span,
+        options.rtol,
+        atol,
+        options.dt0,
+        options.max_steps,
+        save_stages=not use_low_memory,
+        factormax=options.factormax,
+    )
+    step_adjoint = stages.recomputed_step if use_low_memory else stages.saved_step
+    return forward, step_adjoint, y0
 
 
 def esdirk_adjoint_solve(
@@ -726,49 +876,180 @@ def esdirk_adjoint_solve(
         ``(len(t_eval), n)``; carries the discrete-adjoint VJP w.r.t. ``y0`` and
         ``params``.
     """
-    n0 = y0.shape[0]
-    rhs, primal, y0, atol = _prepare_adjoint_problem(
-        rhs, y0, t_span, atol, time_dependent=time_dependent, primal_rhs=primal_rhs
-    )
-    # Build the forward solver from the SHARED single-source-of-truth helper, so
-    # it tracks the forward path's per-step configuration (decoupled Newton, a
-    # colored root finder, the ESDIRK order) and the two paths cannot drift.
-    # ``force_root_finder`` injects explicit root-finder tolerances even into a
-    # supplied solver (e.g. the cheaper Kvaerno3), which the step-clipping
-    # controller below requires. A ``forward_root_finder`` is the colored
-    # ``ColoredVeryChord`` for the *autonomized* forward RHS (the solve here
-    # integrates ``[y; tau]`` when ``time_dependent``); its superset pattern is
-    # exact and a missed coupling only costs steps (the forward chord
-    # self-corrects), so it never affects the result.
-    solver = build_implicit_solver(
-        rtol,
-        atol,
+    options = _EsdirkOptions(
+        solver=solver,
         order=order,
-        solver=solver,
-        colored_root_finder=forward_root_finder,
-        force_root_finder=True,
-    )
-    A, b, diag_np, s = _esdirk_tableau(solver)
-    diag = jnp.asarray(diag_np)
-    stages = _EsdirkStages(
-        rhs, primal, A, b, diag_np, diag, y0.shape[0], s, jacobian_builder, newton_iters
-    )
-    use_low_memory = _use_low_memory(low_memory, diag_np)
-    step_adjoint = stages.recomputed_step if use_low_memory else stages.saved_step
-
-    out = _discrete_adjoint_solve(
-        primal,
-        y0,
-        params,
-        t_span,
-        t_eval,
-        solver=solver,
-        step_adjoint=step_adjoint,
         rtol=rtol,
         atol=atol,
         dt0=dt0,
         max_steps=max_steps,
-        save_stages=not use_low_memory,
+        time_dependent=time_dependent,
+        primal_rhs=primal_rhs,
+        jacobian_builder=jacobian_builder,
+        forward_root_finder=forward_root_finder,
         factormax=factormax,
+        low_memory=low_memory,
+        newton_iters=newton_iters,
     )
-    return out[..., :n0] if time_dependent else out
+    forward, step_adjoint, y0_solved = _esdirk_problem(rhs, y0, t_span, options)
+    out = _discrete_adjoint_solve(forward, step_adjoint, y0_solved, params, t_eval)
+    return out[..., : y0.shape[0]] if time_dependent else out
+
+
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True)
+class AdjointTrajectory:
+    """The adjoint (costate) trajectory of an output, from :func:`esdirk_adjoint_trajectory`.
+
+    ``lam[i]`` is the derivative of the output with respect to the state at
+    ``t[i]``: how much a change in the state at that time moves the output at
+    the end of the solve. It is the exact derivative of the discrete solve.
+
+    Attributes
+    ----------
+    t : jnp.ndarray
+        The save times, shape ``(n_obs,)``.
+    states : jnp.ndarray
+        The forward solution at ``t``, shape ``(n_obs, n)``.
+    lam : jnp.ndarray
+        The adjoint at ``t``: shape ``(n_obs, n)`` for one output, or
+        ``(m, n_obs, n)`` for ``m`` outputs. At the end time it is the output's
+        cotangent; at the start time it equals ``y0_grad``.
+    y0_grad : jnp.ndarray
+        The derivative of the output with respect to the initial state: shape
+        ``(n,)``, or ``(m, n)``.
+    params_grad : jnp.ndarray
+        The derivative of the output with respect to the parameters: shape
+        ``(n_params,)``, or ``(m, n_params)``.
+    """
+
+    t: jnp.ndarray
+    states: jnp.ndarray
+    lam: jnp.ndarray
+    y0_grad: jnp.ndarray
+    params_grad: jnp.ndarray
+
+
+def _final_cotangent(cotangent, y_end):
+    """The cotangent of the final state: ``cotangent`` itself, or the gradient
+    (Jacobian, for a vector output) of a callable output at ``y_end``.
+
+    Raises
+    ------
+    ValueError
+        If it is not of shape ``(n,)`` or ``(m, n)``.
+    """
+    n = y_end.shape[0]
+    if callable(cotangent):
+        c = jax.jacrev(cotangent)(y_end)
+    else:
+        c = jnp.asarray(cotangent, dtype=y_end.dtype)
+    if c.ndim not in (1, 2) or c.shape[-1] != n:
+        raise ValueError(
+            f"the output's cotangent must have shape ({n},) or (m, {n}) for a "
+            f"{n}-state system; got {tuple(c.shape)}."
+        )
+    return c
+
+
+def esdirk_adjoint_trajectory(
+    rhs: Callable,
+    y0: jax.typing.ArrayLike,
+    params: jax.typing.ArrayLike,
+    t_span: tuple[float, float],
+    t_eval: jax.typing.ArrayLike,
+    cotangent: jax.typing.ArrayLike | Callable,
+    **options,
+) -> AdjointTrajectory:
+    """The adjoint trajectory ``lam(t) = dg/dy(t)`` of an output at the end of a solve.
+
+    For an output ``g`` of the final state ``y(t1)``, ``lam(t)`` is the
+    derivative of ``g`` with respect to the state at an earlier time ``t``: how
+    strongly, and after what delay, each state influences the output. This
+    runs the forward solve and the backward sweep of
+    :func:`esdirk_adjoint_solve` once and records the state cotangent the sweep
+    already carries as it crosses each of ``t_eval``, so it is the exact
+    derivative of the discrete solve, finite for a stiff system with no
+    ``dtmax`` cap. The parameter and initial-state gradients come with it.
+
+    Several outputs share one forward solve: give their cotangents as the rows
+    of an ``(m, n)`` array (or a callable returning an ``(m,)`` vector) and the
+    backward sweep runs once per row.
+
+    Parameters
+    ----------
+    rhs : callable
+        Vector field ``rhs(t, y, params) -> dy``, as for
+        :func:`esdirk_adjoint_solve`.
+    y0 : jax.typing.ArrayLike
+        Initial state, shape ``(n,)``.
+    params : jax.typing.ArrayLike
+        Parameter vector, shape ``(n_params,)``.
+    t_span : tuple of float
+        ``(t0, t1)``; the output is read at ``t1``.
+    t_eval : jax.typing.ArrayLike
+        The times at which to record ``lam``: strictly ascending, in
+        ``[t0, t1]``. The forward lands a step on each.
+    cotangent : jax.typing.ArrayLike or callable
+        The output: the cotangent ``dg/dy(t1)``, shape ``(n,)`` (or ``(m, n)``
+        for ``m`` outputs), or a callable ``g(y_t1)`` returning a scalar (or an
+        ``(m,)`` vector) whose gradient at the solved final state is used.
+    **options
+        The keyword options of :func:`esdirk_adjoint_solve` (``solver``,
+        ``order``, ``rtol``, ``atol``, ``dt0``, ``max_steps``,
+        ``time_dependent``, ``primal_rhs``, ``jacobian_builder``,
+        ``forward_root_finder``, ``factormax``, ``low_memory``,
+        ``newton_iters``), with the same defaults.
+
+    Returns
+    -------
+    AdjointTrajectory
+        The save times, the states there, ``lam`` and the initial-state and
+        parameter gradients.
+
+    Raises
+    ------
+    TypeError
+        If an option is not one of :func:`esdirk_adjoint_solve`'s.
+    ValueError
+        If ``t_eval`` is out of ``t_span`` or not ascending, or the cotangent
+        has the wrong shape.
+
+    Examples
+    --------
+    >>> import jax.numpy as jnp
+    >>> from aquakin import esdirk_adjoint_trajectory
+    >>> rhs = lambda t, y, p: -p[0] * y
+    >>> out = esdirk_adjoint_trajectory(
+    ...     rhs, jnp.array([1.0]), jnp.array([0.5]), (0.0, 2.0),
+    ...     jnp.array([0.0, 1.0, 2.0]), jnp.array([1.0]), rtol=1e-10, atol=1e-12,
+    ... )
+    >>> [round(float(v), 6) for v in out.lam[:, 0]]  # exp(-0.5 (2 - t))
+    [0.367879, 0.606531, 1.0]
+    """
+    settings = _EsdirkOptions(**options)
+    y0 = jnp.asarray(y0)
+    params = jnp.asarray(params)
+    n0 = y0.shape[0]
+    forward, step_adjoint, y0_solved = _esdirk_problem(rhs, y0, t_span, settings)
+    teval = forward.save_times(jnp.asarray(t_eval))
+    traj = forward.run(y0_solved, params, teval)
+    c = _final_cotangent(cotangent, traj.ys[traj.n_steps() - 1][:n0])
+    # The time component carried by an autonomized solve is not an output.
+    extra = y0_solved.shape[0] - n0
+    lam_end = jnp.pad(c, [(0, 0)] * (c.ndim - 1) + [(0, extra)]).astype(traj.ys.dtype)
+    record = traj.idx - 1
+
+    def sweep(lam_end_):
+        lam0, pbar, lams = _adjoint_sweep(traj, step_adjoint, forward.t0, lam_end_, record=record)
+        assert lams is not None, "a recording sweep returns the recorded cotangents"
+        return lams[:, :n0], lam0[:n0], pbar
+
+    lam, y0_grad, params_grad = sweep(lam_end) if c.ndim == 1 else jax.vmap(sweep)(lam_end)
+    return AdjointTrajectory(
+        t=teval,
+        states=traj.observed()[:, :n0],
+        lam=lam,
+        y0_grad=y0_grad,
+        params_grad=params_grad,
+    )
