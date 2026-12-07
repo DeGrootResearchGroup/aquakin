@@ -161,7 +161,7 @@ RECORDED = {
     "aquakin/integrate/__init__.py": 1,
     "aquakin/integrate/_cache.py": 5,
     "aquakin/integrate/_config.py": 3,
-    "aquakin/integrate/_simultaneous_corrector.py": 3,
+    "aquakin/integrate/_simultaneous_corrector.py": 2,
     "aquakin/integrate/_solver.py": 5,
     "aquakin/integrate/_transforms.py": 1,
     "aquakin/integrate/biofilm.py": 1,

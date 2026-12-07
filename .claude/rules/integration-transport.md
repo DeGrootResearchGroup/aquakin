@@ -66,3 +66,12 @@ hand-write a stencil pattern or a bandwidth: a new flux or limiter changes
 both, and the trace follows it. A change that must keep results equal to the
 dense solve's to round-off is checked by
 `tests/integration/test_dispersed_flow.py::test_a_colored_solve_gives_the_dense_solves_profiles`.
+
+`solve_sensitivity` traces the same pattern and hands it to the simultaneous
+corrector (`SensitivityRequest.pattern`), gated separately by
+`REACTOR_COLORED_SENSITIVITY_MIN_STATES`: its steps spend more outside the linear
+algebra, so colouring pays only on a longer line. It then uses the corrector for
+one parameter too. Pass the pattern through `SensitivityRequest.pattern` (lazy,
+traced only when a solve compiles), not a new argument. The colouring is exact
+only because every coupling block `L_j` lies inside `J`'s pattern.
+`shared_factor=False` keeps the dense augmented solve.

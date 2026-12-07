@@ -23,6 +23,7 @@ from aquakin.integrate import dispersed_flow
 from aquakin.integrate.banded import BlockTridiagonalLU
 from aquakin.integrate.colored_jacobian import (
     REACTOR_COLORED_MIN_STATES,
+    REACTOR_COLORED_SENSITIVITY_MIN_STATES,
     colored_implicit_solver,
     materialize_colored_jacobian,
 )
@@ -392,6 +393,68 @@ def test_gradient_through_a_colored_solve_matches_a_central_difference(simple_mo
     h = 1e-5
     fd = (loss(K + h) - loss(K - h)) / (2 * h)
     assert float(jax.grad(loss)(K)) == pytest.approx(float(fd), rel=1e-6)
+
+
+@pytest.mark.parametrize("kind", ["dispersed", "tanks"])
+def test_a_colored_sensitivity_gives_the_dense_ones(simple_model, kind):
+    """``solve_sensitivity`` on 30 cells with the coloured corrector (blocks probed
+    by colour, ``D`` factorized by the block solve) gives the dense corrector's
+    ``dC/dtheta``. The blocks are the same; only the factorization's round-off
+    differs, and it moves the chord-Newton iterates and the step sizes. At
+    ``rtol=1e-8`` each solve's ``S`` is about 4e-7 from an ``rtol=1e-11`` one, and
+    the two agree to 1e-7, inside that error."""
+    t = jnp.linspace(0.0, 2.0 * TAU, 9)
+    names = ["A_to_B.k", "dispersion_number"] if kind == "dispersed" else ["A_to_B.k"]
+    options = aquakin.SensitivityConfig(shared_factor=True)
+    results = []
+    for colored in (False, True):
+        if kind == "dispersed":
+            reactor = _reactor(simple_model, 30, colored)
+        else:
+            integrator = aquakin.IntegratorConfig(colored_jacobian=colored)
+            settings = SolverSettings(1e-8, integrator=integrator)
+            reactor = TanksInSeries(
+                simple_model, COND, 30, TAU, settings=settings, inlet={"A": "step(t)"}
+            )
+        sol, S = reactor.solve_sensitivity(
+            jnp.zeros(2), (0.0, t[-1]), t, params=jnp.array([K]), sens_params=names, options=options
+        )
+        results.append((np.asarray(sol.profile), np.asarray(S)))
+    (profile_dense, S_dense), (profile_colored, S_colored) = results
+    assert S_dense.shape == (9, 2, len(names))
+    assert np.abs(S_dense).max() > 0.1
+    np.testing.assert_allclose(profile_colored, profile_dense, rtol=0, atol=1e-8)
+    np.testing.assert_allclose(S_colored, S_dense, rtol=0, atol=1e-7)
+
+
+def test_auto_colors_the_sensitivity_from_120_states_unless_told_not_to(
+    simple_model, monkeypatch
+):
+    """Under ``"auto"`` a sensitivity solve of at least 120 states builds the
+    coloured corrector on the step's pattern, one of fewer does not, and
+    ``shared_factor=False`` (no corrector) keeps the dense augmented solve."""
+    from aquakin.integrate._simultaneous_corrector import SimultaneousCorrector
+
+    built = []
+    original = SimultaneousCorrector.colored
+
+    def spy(pattern, n_sens):
+        built.append((pattern.shape, n_sens))
+        return original(pattern, n_sens)
+
+    monkeypatch.setattr(SimultaneousCorrector, "colored", staticmethod(spy))
+    names = ["A_to_B.k"]
+    for n_cells in (59, 60):
+        _reactor(simple_model, n_cells, "auto").solve_sensitivity(
+            jnp.zeros(2), (0.0, 1.0), params=jnp.array([K]), sens_params=names
+        )
+    no_corrector = aquakin.SensitivityConfig(shared_factor=False)
+    _, S = _reactor(simple_model, 60, "auto").solve_sensitivity(
+        jnp.zeros(2), (0.0, 1.0), params=jnp.array([K]), sens_params=names, options=no_corrector
+    )
+    assert REACTOR_COLORED_SENSITIVITY_MIN_STATES == 120
+    assert built == [((120, 120), 1)]
+    assert np.isfinite(np.asarray(S)).all()
 
 
 # --- the solution object and per-cell conditions -------------------------------------

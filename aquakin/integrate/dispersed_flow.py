@@ -24,6 +24,7 @@ on the model's own clock, or on the clock of a solve's ``time_unit=``.
 from __future__ import annotations
 
 import copy
+import dataclasses
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, cast
@@ -36,6 +37,7 @@ from jax.typing import ArrayLike
 
 from aquakin.core.conditions import SpatialConditions
 from aquakin.core.hints import did_you_mean
+from aquakin.core.jacobian_pattern import jacobian_pattern
 from aquakin.core.model import CompiledModel
 from aquakin.core.time_expr import compile_time_expression, is_time_expression
 from aquakin.integrate._common import (
@@ -60,6 +62,7 @@ from aquakin.integrate._solver import (
 )
 from aquakin.integrate.colored_jacobian import (
     REACTOR_COLORED_MIN_STATES,
+    REACTOR_COLORED_SENSITIVITY_MIN_STATES,
     colored_implicit_solver,
     wants_colored_jacobian,
 )
@@ -565,6 +568,18 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
 
             return f_flat
 
+        if options.shared_factor is not False and wants_colored_jacobian(
+            self.integrator.colored_jacobian, y0.size, REACTOR_COLORED_SENSITIVITY_MIN_STATES
+        ):
+            example = _shapes((span[0], y0.reshape(-1), full, (fields, constants)))
+
+            def pattern():
+                def flat(t, y, p, args):
+                    return make_f_flat(args)(t, y, p)
+
+                return jacobian_pattern(flat, *example, wrt=1).pattern
+
+            request = dataclasses.replace(request, shared_factor=True, pattern=pattern)
         ts, ys, S = self._forward_sensitivity_solve(
             make_f_flat,
             y0,

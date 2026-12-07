@@ -328,6 +328,52 @@ def test_simultaneous_corrector_solver_matches_dense_lu():
     assert float(jnp.max(jnp.abs(xT - xT_ref))) < 1e-9
 
 
+def test_a_colored_corrector_forms_the_dense_blocks_and_solves_like_dense_lu():
+    """On a block-tridiagonal ``J`` (10 cells of 2 states) whose ``L_j`` sit inside
+    its pattern, the coloured corrector probes ``M`` in 6 products rather than 20,
+    forms the same ``D`` and ``L_j`` as probing every state tangent, factorizes
+    ``D`` with the block solve, and solves ``M x = b`` and ``M^T x = b`` like a
+    dense solve of ``M``."""
+    import lineax as lx
+
+    from aquakin.integrate._simultaneous_corrector import SimultaneousCorrector
+    from aquakin.integrate.banded import BlockTridiagonalLU
+
+    cells, species, k = 10, 2, 2
+    n = cells * species
+    cell = np.arange(n) // species
+    pattern = np.abs(cell[:, None] - cell[None, :]) <= 1
+    rng = np.random.default_rng(0)
+    J = rng.normal(size=(n, n)) * pattern
+    Ls = [0.1 * rng.normal(size=(n, n)) * pattern for _ in range(k)]
+    N = n * (1 + k)
+    M = np.zeros((N, N))
+    for b in range(1 + k):
+        M[b * n : (b + 1) * n, b * n : (b + 1) * n] = np.eye(n) - 0.05 * J
+    for j in range(k):
+        M[(j + 1) * n : (j + 2) * n, :n] = Ls[j]
+    operator = lx.MatrixLinearOperator(jnp.asarray(M))
+
+    dense = SimultaneousCorrector(ndof=n, n_sens=k)
+    colored = SimultaneousCorrector.colored(pattern, k)
+    assert colored.colouring is not None
+    assert colored.colouring.seed_matrix.shape == (n, 6)
+    assert isinstance(colored.linear_solver, BlockTridiagonalLU)
+    np.testing.assert_array_equal(
+        np.asarray(colored._columns(operator, N, float)), M[:, :n]
+    )
+    np.testing.assert_array_equal(
+        np.asarray(dense._columns(operator, N, float)), M[:, :n]
+    )
+
+    b = rng.normal(size=N)
+    x = lx.linear_solve(operator, jnp.asarray(b), colored).value
+    np.testing.assert_allclose(np.asarray(x), np.linalg.solve(M, b), rtol=0, atol=1e-12)
+    state_T, _ = colored.transpose(colored.init(operator, {}), {})
+    xT, _, _ = colored.compute(state_T, jnp.asarray(b), {})
+    np.testing.assert_allclose(np.asarray(xT), np.linalg.solve(M.T, b), rtol=0, atol=1e-12)
+
+
 def test_bad_sens_params_raise(simple_model):
     cond = aquakin.SpatialConditions.uniform(T=293.15)
     reactor = aquakin.BatchReactor(simple_model, cond)
