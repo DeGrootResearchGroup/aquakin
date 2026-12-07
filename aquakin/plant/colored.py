@@ -40,12 +40,14 @@ this manager only builds the machinery when asked.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.jacobian_pattern import jacobian_pattern
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import default_atol
 from aquakin.plant.coupling import CouplingAware
@@ -55,28 +57,60 @@ if TYPE_CHECKING:
     from aquakin.plant.plant import Plant
 
 
-def _output_state_pattern(plant, unit, cp) -> np.ndarray:
+def _outlet_concentrations(unit, inputs):
+    """``unit``'s outlet concentrations, its ports stacked, as a function of
+    everything they can depend on: ``(state, flows, concentrations, scalars,
+    params, signals, t)``, the three per-inlet arguments dicts keyed by port.
+
+    ``inputs`` (``{port: Stream}``) fixes only the structure -- the ports and
+    each stream's model; the values come in as arguments (see
+    :func:`_outlet_arguments`).
+    """
+    ports = list(inputs)
+
+    def outlet_concentrations(s, flows, concs, scalars, p, sig, tt):
+        streams = {k: replace(inputs[k], Q=flows[k], C=concs[k], scalars=scalars[k]) for k in ports}
+        out = unit.compute_outputs(tt, s, streams, p, sig)
+        return jnp.stack([out[pt].C for pt in unit.output_ports])
+
+    return outlet_concentrations
+
+
+def _outlet_arguments(state, inputs, params_unit, signals, t) -> tuple:
+    """The arguments of :func:`_outlet_concentrations` for one evaluation."""
+    return (
+        jnp.asarray(state),
+        {k: s.Q for k, s in inputs.items()},
+        {k: s.C for k, s in inputs.items()},
+        {k: dict(s.scalars) for k, s in inputs.items()},
+        params_unit,
+        signals,
+        t,
+    )
+
+
+def _output_state_pattern(unit, state, inputs, params_unit, signals, t) -> np.ndarray:
     """Which of ``unit``'s state entries its outlet concentrations read.
 
     A boolean ``(n_species, state_size)`` block: entry ``(i, j)`` is true when the
     outlet concentration of species ``i`` (on any port) can depend on state entry
-    ``j``. Taken from the unit's :class:`~aquakin.plant.coupling.CouplingPattern`
-    ``output_pattern`` when it declares one. Otherwise: the identity for a unit
-    whose state is its concentration vector; the identity on the concentration
-    head plus every trailing scalar (a volume, a filtered flow) for a unit whose
-    state leads with its concentrations; and every state entry for any other
-    layout -- a dense block is a safe superset.
+    ``j``. Traced from the unit's own ``compute_outputs`` by
+    :func:`~aquakin.core.jacobian_pattern.jacobian_pattern`, so it is a superset
+    of the derivative's support at every state, feed and time, and no unit has to
+    declare it.
+
+    ``inputs``, ``params_unit``, ``signals`` and ``t`` are one concrete evaluation
+    of what the plant hands the unit; only their structure is used (which ports,
+    which side-channel scalars each stream carries). Their values are passed to
+    the trace as unknown arguments, never as constants: a feed that happens to be
+    zero at the start state must not drop the entries it multiplies.
     """
-    n = unit.model.n_species
-    m = int(unit.state_size)
-    out = cp.output_pattern if cp is not None else None
-    if out is not None:
-        return np.asarray(out, dtype=bool)
-    if m == n:
-        return np.eye(n, dtype=bool)
-    if plant._is_concentration_unit(unit):
-        return np.concatenate([np.eye(n, dtype=bool), np.ones((n, m - n), dtype=bool)], axis=1)
-    return np.ones((n, m), dtype=bool)
+    traced = jacobian_pattern(
+        _outlet_concentrations(unit, inputs),
+        *_outlet_arguments(state, inputs, params_unit, signals, t),
+    ).pattern
+    n_ports = len(list(unit.output_ports))
+    return np.asarray(traced.reshape(n_ports, -1, traced.shape[1]).any(axis=0), dtype=bool)
 
 
 class ColoredJacobianManager:
@@ -196,11 +230,7 @@ class ColoredJacobianManager:
                         break
             return tcache[key]
 
-        sources = {
-            nm: (u, _output_state_pattern(plant, u, cps.get(nm, (None, None))[1]))
-            for nm, u in plant.units.items()
-            if unit_model(u) is not None and u.state_size > 0 and list(u.output_ports)
-        }
+        sources = self._outlet_sources()
         for aname, (aunit, cp) in cps.items():
             if cp.inlet_pattern is None:
                 continue
@@ -228,6 +258,38 @@ class ColoredJacobianManager:
                 block = (species_block.astype(np.int8) @ out_pat.astype(np.int8)) > 0
                 P[a_off : a_off + a_rows, b_off : b_off + b_cols] |= block
         return P
+
+    def _outlet_sources(self) -> dict:
+        """``{name: (unit, outlet pattern)}`` for every unit a downstream inlet
+        can couple to: a unit with a model, a state and an outlet. Each outlet
+        pattern is traced (:func:`_output_state_pattern`) with the input streams,
+        parameters and signals of one concrete evaluation of the plant at its
+        initial state, which fix their structure (ports, carried scalars); their
+        values do not reach the pattern."""
+        plant = self.plant
+        names = [
+            nm
+            for nm, u in plant.units.items()
+            if unit_model(u) is not None and u.state_size > 0 and list(u.output_ports)
+        ]
+        t = jnp.asarray(0.0)
+        params = plant._coerce_params(plant.default_parameters())  # builds the layout
+        states = plant._split_state(plant.initial_state())
+        inputs_by_unit, signals_by_unit, _ = plant._unit_inputs_and_signals(t, states, params)
+        return {
+            nm: (
+                plant.units[nm],
+                _output_state_pattern(
+                    plant.units[nm],
+                    states[nm],
+                    inputs_by_unit[nm],
+                    plant._params_for_unit(nm, params),
+                    signals_by_unit[nm],
+                    t,
+                ),
+            )
+            for nm in names
+        }
 
     # --- shared build scaffold ----------------------------------------------
 

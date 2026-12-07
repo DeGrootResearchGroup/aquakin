@@ -37,11 +37,14 @@ docstrings of `aquakin/plant/colored.py`, `aquakin/plant/solve_cache.py` and
   block appended changes the state length), because the builders cache patterns
   keyed to the layout.
 - **The structural pattern covers unit-state couplings only.** It places a
-  source block for every stateful unit that emits a stream, composed with that
-  unit's `CouplingPattern.output_pattern` (which state entries its outlets
-  read); a unit without one gets the `_output_state_pattern` default (identity,
-  head + trailing scalars, or dense by layout). A unit whose outlets read its
-  state differently must declare `output_pattern`. Flow-path couplings
+  source block for every stateful unit that emits a stream, composed with the
+  state entries that unit's outlets read, which `_output_state_pattern` traces
+  from its `compute_outputs` (`core/jacobian_pattern.py`). Do not declare an
+  outlet pattern by hand: a declaration goes stale when `compute_outputs`
+  changes, and a stale one corrupts `stable_adjoint` gradients. The trace's
+  inputs, parameters, signals and time must reach it as arguments, not closed
+  over: a closed-over value is a trace-time constant, and a zero start flow
+  would then drop the entries it multiplies. Flow-path couplings
   (TSS-dependent thickener / dewatering flows, the interface pH feedback) are
   **not** modelled structurally; they come only from the numerical probe, whose
   threshold is per row.
