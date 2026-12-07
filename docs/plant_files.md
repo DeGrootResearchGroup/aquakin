@@ -489,6 +489,11 @@ you edit and lists any errors.
   `extends:`) or influent table from outside the project folder into it. Save
   refuses to overwrite a flowsheet that changed on disk since the window opened
   it, so two windows cannot silently undo each other's work.
+- **New project** starts a project from a template (above): choose BSM1 or
+  BSM2 and a folder (in the window, **Choose…** opens the computer's folder
+  dialog). The template is copied there and its flowsheet opens, with its
+  steady-state study ready to run in the Studies tab. A folder that already
+  holds one of the template's files is refused, and nothing is written.
 - The editor follows the project folder as other programs change it (an
   [AI assistant](ai_assistants.md), a text editor, another window). When the
   open flowsheet's file changes, the editor shows the new version, keeping your
