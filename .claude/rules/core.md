@@ -31,10 +31,21 @@ public `CompiledModel` method needs the layer above:
 - `CompiledModel.influent` imports `plant.influent`, because `net.influent(...)`
   is how plants build their feed.
 - `utils/composition.py` imports `schema.loader.load_model`, because
-  `CompiledModel.composition()` falls back to a shipped model's table, and the
-  `extends:` chain that picks it is read at call time.
+  `CompiledModel.composition()` falls back to a shipped model's table, picked
+  from the `extends:` chain the loader recorded (`Source.bases`), and only the
+  loader gives that base's species list to compare against.
 
 Add no third: move the shared piece down instead.
+
+## A model's `extends:` chain
+
+- **Resolve `extends:` only through the loader** (`resolve_extends` in
+  `schema/loader.py`), and read a loaded model's chain from `Source.bases`
+  (`core/provenance.py`), which the loader fills from the resolution it
+  validated. Do not re-read a model's files to find its base: a second copy of
+  the name-versus-path rule drifts from the loader's (one took a backslash path
+  for a shipped model's name), and the files may have changed since the model
+  was built.
 
 ## Charts (`core/charts/`)
 

@@ -63,7 +63,9 @@ class IntegratorConfig:
         reverse-mode gradient *through* a stiff solve (the ``through_solve``
         differentiation method); the cap-free ``stable`` method does not need it.
     max_steps : int
-        Maximum number of internal solver steps.
+        Maximum number of internal solver steps. A reverse-mode ``stable``
+        discrete adjoint is bounded by the smaller of this and
+        :attr:`DifferentiationConfig.adjoint_max_steps`.
     solver : diffrax.AbstractSolver, optional
         An explicit solver object that overrides ``order`` and is honoured
         verbatim (the one escape hatch). ``None`` builds the canonical solver of
@@ -123,7 +125,9 @@ class DifferentiationConfig:
     adjoint_max_steps : int
         Buffer length for the discrete-adjoint backward scan (the old
         ``stable_adjoint_max_steps``); set it to a tight upper bound on the
-        forward step count.
+        forward step count. The forward solve must fit in the buffer, so its
+        step budget, and the buffer, are the smaller of this and the
+        integrator's ``max_steps``.
     adjoint_low_memory : bool
         Low-memory mode for the ``method="stable"`` discrete adjoint. ``False``
         (default) saves each forward step's dense-output stage increments, so the
@@ -232,6 +236,31 @@ DTMAX_REACTOR_SETTINGS = (
 )
 #: How to cap ``Plant.solve``'s step (the plant takes its integrator directly).
 DTMAX_PLANT_INTEGRATOR = "integrator=aquakin.IntegratorConfig(dtmax=...)"
+
+
+def stable_adjoint_step_budget(max_steps: int, adjoint_max_steps: int) -> int:
+    """The step budget of a ``stable`` discrete-adjoint solve.
+
+    The discrete adjoint's forward pass saves every step into a buffer that its
+    backward scan walks, so the forward budget and the buffer length are one
+    number. It honours both limits a caller can set: the integrator's
+    ``max_steps`` (the budget of every other solve) and
+    ``DifferentiationConfig.adjoint_max_steps`` (the buffer).
+
+    Parameters
+    ----------
+    max_steps : int
+        The integrator's step budget (:attr:`IntegratorConfig.max_steps`).
+    adjoint_max_steps : int
+        The discrete adjoint's buffer length
+        (:attr:`DifferentiationConfig.adjoint_max_steps`).
+
+    Returns
+    -------
+    int
+        ``min(max_steps, adjoint_max_steps)``.
+    """
+    return min(int(max_steps), int(adjoint_max_steps))
 
 
 @dataclass(frozen=True)

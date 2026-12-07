@@ -20,14 +20,11 @@ g/m³, the ADM digester in kg/m³ and kmol/m³) on one canonical g basis.
 from __future__ import annotations
 
 import warnings
-from typing import TYPE_CHECKING
 
 import numpy as np
 
 from aquakin.core.hints import did_you_mean
-
-if TYPE_CHECKING:  # pragma: no cover
-    from aquakin.core.model import CompiledModel
+from aquakin.core.model import CompiledModel
 
 # species name -> {component -> content per unit of the species' own measure}
 Composition = dict[str, dict[str, float]]
@@ -339,7 +336,9 @@ def composition_base(model: CompiledModel) -> str | None:
     species list -- a parameter variant such as a 15 degC ASM1 -- has that
     model as its base: it uses the base's composition table (evaluated with its
     own parameters) and the base's content units (ADM1 states kg COD and kmol
-    N). ``load_model_from_file`` records the file on the model. A model file
+    N). The chain is the one the loader resolved and recorded on the model
+    (:attr:`Source.bases <aquakin.core.provenance.Source.bases>`), so a file
+    changed since the model was loaded does not change its base. A model file
     that extends nothing (a flattened copy) has as its base a shipped model with
     the same species list, when all such models share one table.
 
@@ -351,10 +350,6 @@ def composition_base(model: CompiledModel) -> str | None:
     -------
     str or None
     """
-    from pathlib import Path
-
-    import yaml
-
     # One of the two sanctioned upward imports (see the layering test): only the
     # loader can give a shipped model's species list to compare against.
     from aquakin.schema.loader import load_model
@@ -365,26 +360,14 @@ def composition_base(model: CompiledModel) -> str | None:
         same = list(load_model(model.name).species) == list(model.species)
         return model.name if same else None
     # Any object with a name may be asked for its table; only a loaded model has a source.
-    source = getattr(model, "_aquakin_source", None)
-    path = Path(source.location) if source is not None and source.kind == "file" else None
-    for _ in range(16):
-        if path is None:
-            return None
-        try:
-            data = yaml.safe_load(path.read_text())
-        except OSError:
-            return None
-        meta = data.get("model", {}) if isinstance(data, dict) else {}
-        base = meta.get("extends", data.get("extends") if isinstance(data, dict) else None)
-        if not isinstance(base, str):
-            return _base_by_species(model)
-        if "/" in base or base.endswith(".yaml"):
-            path = (path.parent / base).resolve()
-            continue
-        if base in _BUILDERS and list(load_model(base).species) == list(model.species):
-            return base
+    source = model._aquakin_source if isinstance(model, CompiledModel) else None
+    if source is None or source.kind != "file":
         return None
-    return None
+    for kind, base in source.bases:
+        if kind == "shipped":
+            same = base in _BUILDERS and list(load_model(base).species) == list(model.species)
+            return base if same else None
+    return _base_by_species(model)
 
 
 def _base_by_species(model: CompiledModel) -> str | None:

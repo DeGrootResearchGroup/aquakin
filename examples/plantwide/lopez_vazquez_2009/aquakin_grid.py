@@ -158,7 +158,7 @@ def run(T, pH, f_hac, days=50.0, x0=30.0, srt_d=8.0, exchange=0.5,
 
 
 if __name__ == "__main__":
-    rows = json.load(open(HERE / "grid.json"))
+    rows = json.loads((HERE / "grid.json").read_text())
     worst, agree_ref, agree_paper = 0.0, 0, 0
     for r in rows:
         fr = run(r["T"], r["pH"], r["f_hac"])

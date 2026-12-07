@@ -283,7 +283,7 @@ def _texts(svg, cls="ak-chart-axis"):
 
 
 def _points(svg):
-    (line,) = [p for p in svg.iter("polyline")]
+    (line,) = list(svg.iter("polyline"))
     return [tuple(map(float, p.split(","))) for p in line.get("points").split()]
 
 

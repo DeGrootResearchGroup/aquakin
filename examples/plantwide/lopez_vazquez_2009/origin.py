@@ -207,7 +207,8 @@ if __name__ == "__main__":
 
     from grid import classify
 
-    rows = json.load(open("grid.json"))
+    with open("grid.json") as f:
+        rows = json.load(f)
     worst, agree_ref, agree_paper = 0.0, 0, 0
     for r in rows:
         fr, _ = run_sbr(r["T"], r["pH"], r["f_hac"])
