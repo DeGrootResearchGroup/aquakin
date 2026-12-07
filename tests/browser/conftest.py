@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-PROJECTS = Path(__file__).parents[2] / "examples" / "projects"
+PROJECTS = Path(__file__).parents[2] / "aquakin" / "projects"
 
 
 def checks_finished(page):

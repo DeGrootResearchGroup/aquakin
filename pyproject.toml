@@ -158,6 +158,7 @@ include = ["aquakin*"]
 [tool.setuptools.package-data]
 "aquakin.models" = ["*.yaml"]
 "aquakin.plant.bsm.data" = ["*.csv"]
+"aquakin.projects" = ["**/*.yaml"]
 "aquakin_ui" = ["icons/*.svg", "icons/app/*"]
 "aquakin_ui.widget" = ["serve/*"]
 
@@ -260,7 +261,7 @@ source_paths = [
     "aquakin/plant/measures.py",
     "aquakin/plant/control_law.py",
 ]
-also_copy = ["aquakin", "conftest.py", "examples/projects"]
+also_copy = ["aquakin", "conftest.py"]
 # JAX must start after the fork, never before: a process forked from one that
 # has started JAX's backend inherits none of its compiler threads, and its
 # first new compilation waits on them forever (and the default "fork" mode

@@ -254,6 +254,9 @@ aquakin/
 │   │       ├── bridge.py            # SpatialConditions <-> OpenFOAM interface
 │   │       └── README.md            # coupling contract documentation
 │   │
+│   ├── projects/                    # project templates (new_project): bsm1/, bsm2/ (with its
+│   │                                #   15 °C ASM1 model file), each with a steady simulate study
+│   │
 │   ├── models/
 │   │   ├── ozone_bromate.yaml       # with explicit OH radical chemistry
 │   │   ├── uv_h2o2.yaml             # UV/H2O2 AOP
@@ -310,6 +313,8 @@ aquakin/
 │       ├── analysis.py              # what both targets share: fit settings, data
 │       │                            #   reading, the Fisher and profile writers
 │       ├── project.py               # a project's aquakin.yaml: the CSV style of its results
+│       ├── templates.py             # new_project / project_templates: start a project from
+│       │                            #   a template folder of aquakin/projects
 │       ├── restore.py               # a simulation's plant and solution from its saved
 │       │                            #   unit states (no check of the study)
 │       ├── simulate.py              # a flowsheet study's plant and a simulation's run
@@ -377,7 +382,6 @@ aquakin/
 │       └── catalysed_decay.yaml   # A -> B on a constant catalyst: only k*[X]0 identifiable
 │
 ├── examples/
-│   ├── projects/                    # flowsheet projects: bsm1/, bsm2/ (with its 15 °C ASM1 model file)
 │   ├── batch_bromate.py
 │   ├── lagrangian_demo.py
 │   ├── sensitivity_demo.py

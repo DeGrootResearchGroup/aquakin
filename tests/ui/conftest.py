@@ -13,7 +13,7 @@ from aquakin_ui.worker import AquakinWorker
 
 from .inprocess import InProcessRun
 
-PROJECTS = Path(__file__).parents[2] / "examples" / "projects"
+PROJECTS = Path(__file__).parents[2] / "aquakin" / "projects"
 
 
 @pytest.fixture(scope="session")
