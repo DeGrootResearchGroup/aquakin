@@ -179,6 +179,7 @@ results have gone stale.
 
 | To… | Use |
 |---|---|
+| Start a project from a template (BSM1, BSM2) | `aquakin.study.new_project`, `aquakin.study.project_templates` |
 | Create, read and change a study | `aquakin.study.create_study`, `aquakin.study.load_study`, `aquakin.study.read_study`, `aquakin.study.update_study`, `aquakin.study.copy_study` |
 | Run it and read its results | `aquakin.study.run_study`, `aquakin.study.study_results`, `aquakin.study.read_results` |
 | Draw its charts as SVG (what the flowsheet editor shows) | `aquakin.study.study_charts` |

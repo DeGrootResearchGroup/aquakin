@@ -157,6 +157,7 @@ include = ["aquakin*"]
 [tool.setuptools.package-data]
 "aquakin.models" = ["*.yaml"]
 "aquakin.plant.bsm.data" = ["*.csv"]
+"aquakin.projects" = ["**/*.yaml"]
 "aquakin_ui" = ["icons/*.svg", "icons/app/*"]
 "aquakin_ui.widget" = ["serve/*"]
 
