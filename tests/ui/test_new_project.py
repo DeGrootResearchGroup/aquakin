@@ -34,8 +34,8 @@ def editor(tmp_path):
 def test_a_template_is_listed_by_its_plant_units_models_and_studies():
     listed = [template_item(t) for t in project_templates()]
     assert listed == [
-        {"name": "bsm1", "title": "BSM1", "subtitle": "10 units · asm1 · 1 study: steady"},
-        {"name": "bsm2", "title": "BSM2", "subtitle": "18 units · asm1_bsm2, adm1 · 1 study: steady"},
+        {"name": "bsm1", "title": "BSM1", "subtitle": "10 units · asm1 · 2 studies: dry_weather, steady"},
+        {"name": "bsm2", "title": "BSM2", "subtitle": "18 units · asm1_bsm2, adm1 · 2 studies: dry_weather, steady"},
     ]
     many = {"name": "x", "plant": "X", "units": 1, "models": ["m"], "studies": []}
     assert template_item(many)["subtitle"] == "1 units · m · 0 studies"
@@ -67,8 +67,8 @@ def test_create_copies_the_template_and_opens_it_with_its_studies(editor, tmp_pa
     assert s.spec_path == str(folder / "flowsheet.yaml")
     assert s.message == f"opened {folder / 'flowsheet.yaml'}"
     assert len(editor.doc.units) == 10 and "clarifier" in editor.doc.units
-    assert [st["name"] for st in s.studies] == ["steady"]
-    assert s.studies[0]["state"] == "not run"
+    assert [st["name"] for st in s.studies] == ["dry_weather", "steady"]
+    assert [st["state"] for st in s.studies] == ["not run", "not run"]
     for path in ("flowsheet.yaml", "studies/steady/study.yaml"):
         assert (folder / path).read_bytes() == (PROJECTS / "bsm1" / path).read_bytes()
     sent = [fields for command, fields in editor.worker.sent if command == "new_project"]
