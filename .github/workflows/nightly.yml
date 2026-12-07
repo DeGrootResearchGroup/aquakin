@@ -1,0 +1,127 @@
+name: Nightly
+
+# The integration and slow tiers on the oldest supported Python, Python 3.12.
+# CI runs them on 3.14, where coverage.py measures through sys.monitoring and
+# costs a shard almost nothing (on 3.12 its tracer added about 55 % to an
+# integration shard). 3.12 still runs `unit` and `ui` on every pull request and
+# `validation`, `heavy` and the docs examples on every merge, so what this adds
+# is the integration and slow tests there. It runs every night, not weekly, so a
+# failure points at one day's merges.
+#
+# No coverage: CI measures it on 3.14. The shards are CI's (same selection,
+# workers, timeouts and memory settings), so a test that fails here and passes
+# there fails because of the Python version. A failure opens the issue labelled
+# nightly-oldest-python, or comments on it while it is open, and the next clean
+# run closes it (scripts/weekly_issue.py). Not a required check.
+on:
+  schedule:
+    # Every night at 05:13 UTC, after the day's merges in North America.
+    - cron: "13 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The same single-threaded XLA / BLAS settings and memory watchdog as CI.
+env:
+  OMP_NUM_THREADS: "1"
+  XLA_FLAGS: "--xla_cpu_multi_thread_eigen=false"
+  AQUAKIN_TEST_MEM_WATCHDOG: "1"
+
+jobs:
+  tests:
+    name: ${{ matrix.tier }} on Python 3.12 (shard ${{ matrix.group }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # CI's integration shards (split even by count, two workers) and slow
+        # shards (balanced by .test_durations, one worker); see ci.yml.
+        include:
+          - {tier: integration, group: 1}
+          - {tier: integration, group: 2}
+          - {tier: integration, group: 3}
+          - {tier: integration, group: 4}
+          - {tier: integration, group: 5}
+          - {tier: integration, group: 6}
+          - {tier: slow, group: 1}
+          - {tier: slow, group: 2}
+          - {tier: slow, group: 3}
+          - {tier: slow, group: 4}
+          - {tier: slow, group: 5}
+          - {tier: slow, group: 6}
+          - {tier: slow, group: 7}
+          - {tier: slow, group: 8}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install package and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[test]" -c constraints.txt
+
+      - name: Run the integration shard
+        if: matrix.tier == 'integration'
+        run: |
+          set -o pipefail
+          pytest tests/integration -m "not validation and not slow" -q -rfE -n 2 \
+            --splits 6 --group ${{ matrix.group }} \
+            --durations-path "$RUNNER_TEMP/count-split-not-durations.json" \
+            --timeout=600 --timeout-method=thread --max-worker-restart=0 \
+            2>&1 | tee pytest.log
+
+      - name: Run the slow shard
+        if: matrix.tier == 'slow'
+        run: |
+          set -o pipefail
+          pytest -m "slow and not validation and not heavy" -q -rfE -n 1 \
+            --splits 8 --group ${{ matrix.group }} \
+            --timeout=900 --timeout-method=thread --max-worker-restart=0 \
+            2>&1 | tee pytest.log
+
+      - name: Keep the log of a failed shard for the report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-log-${{ matrix.tier }}-${{ matrix.group }}
+          path: pytest.log
+          if-no-files-found: ignore
+
+  report:
+    name: report to the nightly-oldest-python issue
+    needs: tests
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Download the failed shards' logs
+        # On a clean night there are none to download.
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: nightly-log-*
+          path: logs
+
+      - name: Write the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python scripts/weekly_issue.py --repo "${{ github.repository }}"
+          --check oldest-python --outcome "${{ needs.tests.result }}"
+          --log $(find logs -name pytest.log 2>/dev/null | sort)
+          --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
