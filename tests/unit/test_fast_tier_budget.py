@@ -113,3 +113,11 @@ def test_main_reports_and_exits_nonzero(budget, tmp_path, monkeypatch, capsys):
     assert "within the 30 s budget" in out
     assert "Advisory: 1 slow tests are recorded under 5 s" in out
     assert f"{slow} is marked slow but recorded at 0.5 s" in out
+
+    # With both, the problems come last: the failure's issue quotes the end of
+    # the output.
+    path.write_text(json.dumps({node: budget.BUDGET + 5, slow: 0.5}))
+    assert budget.main(["--durations", str(path)]) == 1
+    out = capsys.readouterr().out
+    assert "Advisory" in out
+    assert "over the 30 s budget" in out.rstrip().splitlines()[-1]

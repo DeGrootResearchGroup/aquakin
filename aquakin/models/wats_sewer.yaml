@@ -18,7 +18,7 @@ model:
 # nitrate-N carries the electron COD -2.86 gCOD/gN reduced to N2; sulfide 2 and
 # sulfate 0 gCOD/gS. Biomass/substrate micro-contents (i_s_*, i_n_xb, i_n_bio,
 # i_p_bio) close the heterotrophic balances. S_CO2 (inorganic carbon) carries no
-# COD/N/P/S, so it has no composition entry.
+# COD/N/P/S, so its composition is empty.
 species:
 - {name: S_B, description: "Readily biodegradable substrate (non-VFA)", units: gCOD/m3, default_concentration: 40.0, composition: {COD: 1.0, S: 0.0015}, phase: soluble}
 - {name: S_VFA, description: "Volatile fatty acids (as acetate)", units: gCOD/m3, default_concentration: 40.0, composition: {COD: 1.0}, phase: soluble}
@@ -32,7 +32,7 @@ species:
 - {name: S_SO4, description: "Sulfate (as S)", units: gS/m3, default_concentration: 16.0, composition: {S: 1.0}, phase: soluble}
 - {name: S_PO4, description: "Total phosphate (as P)", units: gP/m3, default_concentration: 10.0, composition: {P: 1.0}, phase: soluble}
 - {name: S_H2, description: "Dissolved hydrogen", units: gCOD/m3, default_concentration: 0.0, composition: {COD: 1.0}, phase: soluble}
-- {name: S_CO2, description: "Dissolved inorganic carbon (as C)", units: gC/m3, default_concentration: 20.0, phase: soluble}
+- {name: S_CO2, description: "Dissolved inorganic carbon (as C)", units: gC/m3, default_concentration: 20.0, composition: {}, phase: soluble}
 - {name: S_I, description: "Inert soluble COD (non-reactive)", units: gCOD/m3, default_concentration: 20.0, composition: {COD: 1.0}, phase: soluble}
 - {name: X_I, description: "Inert particulate COD (non-reactive)", units: gCOD/m3, default_concentration: 20.0, composition: {COD: 1.0}, phase: particulate}
 

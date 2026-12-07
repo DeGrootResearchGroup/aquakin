@@ -183,6 +183,18 @@ group = "report"
 color = "bfdadc"
 description = "The tests fail against the oldest dependency releases allowed (.github/workflows/weekly.yml)"
 
+[[label]]
+name = "weekly-fast-tier-budget"
+group = "report"
+color = "bfdadc"
+description = "A fast-tier test is recorded over its time budget (scripts/check_fast_tier_budget.py)"
+
+[[label]]
+name = "nightly-oldest-python"
+group = "report"
+color = "bfdadc"
+description = "The integration or slow tests fail on the oldest supported Python (.github/workflows/nightly.yml)"
+
 # --- status ----------------------------------------------------------------
 
 [[label]]

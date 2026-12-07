@@ -129,6 +129,7 @@ species:
   description: Dissolved inorganic carbon (as C)
   units: gC/m3
   default_concentration: 20.0
+  composition: {}
 - name: S_I
   description: Inert soluble COD (non-reactive)
   units: gCOD/m3

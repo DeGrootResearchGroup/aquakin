@@ -15,6 +15,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.context import CompileContext, resolve_param_key
+from aquakin.core.declared_composition import compile_declared_composition
 from aquakin.core.gases import compile_gases
 from aquakin.core.hints import did_you_mean
 from aquakin.core.model import CompiledModel, _merge_derived
@@ -22,12 +23,11 @@ from aquakin.core.nodes import (
     ASTNode,
     ConditionNode,
     ConstantNode,
-    NegateNode,
     ParamNode,
     RateCallable,
     SpeciesNode,
-    _BinaryNode,
 )
+from aquakin.core.param_expressions import _unresolved_params, compile_param_expression
 from aquakin.core.parser import parse_rate_expression
 from aquakin.core.phases import phase_from_name
 from aquakin.core.populations import compile_populations
@@ -36,32 +36,6 @@ from aquakin.core.units import prettify_units
 
 # Used to detect references-to-other-expressions during AST inspection.
 _LEAF_TYPES = (ConstantNode, SpeciesNode, ConditionNode, ParamNode)
-
-
-# Stoichiometry-coefficient expressions may reference only constants,
-# parameters, and arithmetic / negation. Species, conditions, named
-# expressions, and domain functions are forbidden — stoichiometry must be
-# state-independent so we can evaluate it once per ``solve`` call.
-_ALLOWED_STOICH_NODES = (ConstantNode, ParamNode, NegateNode, _BinaryNode)
-
-
-def validate_stoich_ast(ast: ASTNode, rxn_name: str, species: str) -> None:
-    """Reject stoich ASTs that reference state, conditions, or functions.
-
-    Generic over the AST via ``children()``: an allowed node's children are
-    validated recursively, so a new node type cannot slip through unchecked.
-    """
-    if not isinstance(ast, _ALLOWED_STOICH_NODES):
-        kind = type(ast).__name__
-        raise ValueError(
-            f"Stoichiometric coefficient for '{rxn_name}' / '{species}' uses an "
-            f"unsupported expression element ({kind}). Stoich expressions may only "
-            f"reference parameters, numeric constants, and arithmetic / negation; "
-            f"species, conditions, named expressions, and domain functions "
-            f"(arrhenius, pH_switch, monod, ...) are not allowed."
-        )
-    for child in ast.children():
-        validate_stoich_ast(child, rxn_name, species)
 
 
 def _collect_param_refs(node: ASTNode) -> set[str]:
@@ -155,31 +129,6 @@ def _compile_speciation(spec, species_index, declared_conditions):
     derived_fields = list(produced_fields)
     condition_fields = declared_conditions | set(produced_fields)
     return derived_condition_fn, derived_fields, condition_fields
-
-
-# Shared empty state / condition placeholders for a dynamic stoichiometric
-# coefficient's ``(params,)``-only callable: the coefficient reads only ``params``
-# (no species, conditions or location), so it is evaluated with these dummies.
-# Module-level constants rather than rebuilt each loop iteration.
-_EMPTY_C = jnp.zeros(0)
-_EMPTY_COND: dict[str, jnp.ndarray] = {}
-
-
-def _params_only_callable(inner):
-    """Adapt a full rate callable to a ``(params,)``-only callable.
-
-    A dynamic stoichiometric coefficient is compiled as an ordinary rate AST but
-    reads only ``params``; this wraps it to be called with just the parameter
-    vector, supplying the shared empty state/conditions. A module-level factory
-    (rather than a closure defined in the compile loop) so the captured ``inner``
-    binds per call — no late-binding-over-loop-variable trap and no default-arg
-    trick to work around one.
-    """
-
-    def _params_only(p):
-        return inner(_EMPTY_C, p, _EMPTY_COND, 0)
-
-    return _params_only
 
 
 def _compose_derived(first, second):
@@ -476,16 +425,6 @@ def _validate_expression_refs(expression_asts, species_index, condition_fields):
                 )
 
 
-def _unresolved_params(ast: ASTNode, rxn_name: str, param_index: dict) -> list[str]:
-    """ParamNode names in ``ast`` resolving to neither a reaction-local
-    (``<rxn>.<name>``) nor a model-level parameter."""
-    return [
-        p
-        for p in ast.param_names()
-        if f"{rxn_name}.{p}" not in param_index and p not in param_index
-    ]
-
-
 def _compile_reaction(rxn, species_index, param_index, condition_fields, expression_asts):
     """Compile one reaction.
 
@@ -506,30 +445,8 @@ def _compile_reaction(rxn, species_index, param_index, condition_fields, express
         if isinstance(coef, (int, float)):
             static_coeffs.append((j, float(coef)))
             continue
-        # Coefficient is a parameter expression: parse, validate, resolve, compile.
-        try:
-            raw_stoich_ast = parse_rate_expression(coef)
-        except Exception as exc:
-            raise ValueError(
-                f"Failed to parse stoichiometric coefficient '{rxn.name}'/{sp_name!r}: {exc}"
-            ) from exc
-        validate_stoich_ast(raw_stoich_ast, rxn.name, sp_name)
-        bad = _unresolved_params(raw_stoich_ast, rxn.name, param_index)
-        if bad:
-            raise KeyError(
-                f"Stoichiometric coefficient '{rxn.name}'/{sp_name!r} "
-                f"references identifier '{bad[0]}' which is not a "
-                f"reaction-local nor model-level parameter."
-                f"{did_you_mean(bad[0], param_index)}"
-            )
-        stoich_ctx = CompileContext(
-            species_index={},  # species not allowed
-            param_index=param_index,
-            condition_fields=frozenset(),  # conditions not allowed
-            reaction_name=rxn.name,
-        )
-        inner = raw_stoich_ast.compile(stoich_ctx)
-        dynamic_entries.append((j, _params_only_callable(inner)))
+        what = f"stoichiometric coefficient '{rxn.name}'/{sp_name!r}"
+        dynamic_entries.append((j, compile_param_expression(coef, what, param_index, rxn.name)))
 
     # Rate expression: inline named-expression references, then validate refs.
     ast = _substitute(parse_rate_expression(rxn.rate), expression_asts)
@@ -694,11 +611,8 @@ def compile_model(spec: Any) -> CompiledModel:
     # then resolve any `auto`/`?` stoichiometric coefficients from the declared
     # conservation laws (issue #291), so the stoichiometry read in Stage 4 is fully
     # numeric. Mutates spec.reactions in place; a no-op when no reaction uses `auto`.
-    species_composition = {
-        s.name: {q: float(v) for q, v in s.composition.items()}
-        for s in spec.species
-        if s.composition
-    }
+    declared_composition = compile_declared_composition(spec.species, param_index)
+    species_composition = {} if declared_composition is None else declared_composition.table
     resolve_auto_coefficients(spec.reactions, species_composition, spec.conserved_for)
 
     # Stage 4: compile each reaction's stoichiometry + rate.
@@ -722,6 +636,7 @@ def compile_model(spec: Any) -> CompiledModel:
         _default_concentrations=default_concentrations,
         _default_parameters=default_parameters,
         species_composition=species_composition,
+        declared_composition=declared_composition,
         parameter_units=parameter_units,
         parameter_bounds=parameter_bounds,
         parameter_transforms=parameter_transforms,
