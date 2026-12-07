@@ -74,6 +74,7 @@ from aquakin.integrate._common import (
     build_step_controller,
     validate_t_eval,
 )
+from aquakin.integrate._solver import check_solve_result
 
 # Shared forward-solve defaults for both discrete-adjoint solvers.
 _DEFAULT_RTOL = 1e-6  # PID controller relative tolerance
@@ -81,6 +82,13 @@ _DEFAULT_ATOL = 1e-9  # PID controller absolute tolerance
 _DEFAULT_DT0 = 1e-6  # initial step (the adaptive controller grows it)
 _DEFAULT_MAX_STEPS = 200_000  # saved-trajectory buffer the backward scan walks
 _DEFAULT_NEWTON_ITERS = 12  # per-stage Newton iters when low_memory recomputes stages
+# The solve the step-budget error names. Its budget is the smaller of the
+# integrator's max_steps and DifferentiationConfig.adjoint_max_steps
+# (stable_adjoint_step_budget), so the label says so.
+_WHAT = (
+    "stable discrete-adjoint solve (its budget is the smaller of "
+    "IntegratorConfig.max_steps and DifferentiationConfig.adjoint_max_steps)"
+)
 
 
 # The decoupled-Newton root finder, the colored-Jacobian root finder, and the PID
@@ -177,7 +185,11 @@ class _ForwardSolve:
             stepsize_controller=controller,
             saveat=diffrax.SaveAt(steps=True, dense=self.save_stages),
             max_steps=self.max_steps,
+            throw=False,
         )
+        # A budget that runs out raises the step-budget message the other
+        # solves raise, rather than Diffrax's generic one.
+        sol = check_solve_result(sol.result, sol, max_steps=self.max_steps, what=_WHAT)
         assert sol.ts is not None and sol.ys is not None, "SaveAt(steps=True) saves the steps"
         ks = None
         if self.save_stages:

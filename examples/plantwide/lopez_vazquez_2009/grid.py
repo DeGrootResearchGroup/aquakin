@@ -68,4 +68,5 @@ if __name__ == "__main__":
                                  ALP=round(fr["ALP"], 2), got=got, paper=want, ok=ok))
                 print(f"HAc {f:4.2f} {T:2d}C pH{pH}: PAO {fr['PAO']:.2f} CMP {fr['CMP']:.2f} ALP {fr['ALP']:.2f}  -> {got:12s} paper {want:12s} {'ok' if ok else 'DIFF'}", flush=True)
     print(f"agree {agree}/36")
-    json.dump(rows, open("grid.json", "w"), indent=1)
+    with open("grid.json", "w") as f:
+        json.dump(rows, f, indent=1)

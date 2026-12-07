@@ -157,8 +157,8 @@ def check_solve_result(result, outputs: _T, *, max_steps, what: str) -> _T:
     else an ``equinox.EquinoxRuntimeError`` (the type ``throw=True`` raised)
     with Diffrax's reason. A traced result (the solve under an outer ``jax.jit`` / ``jax.grad``
     / ``jax.vmap``) cannot be read on the host, so the check is put back into
-    the trace exactly as ``throw=True`` would have put it, and the outputs carry
-    it.
+    the trace as ``throw=True`` would have put it, with the step-budget message
+    for a budget that ran out, and the outputs carry it.
 
     Parameters
     ----------
@@ -184,6 +184,10 @@ def check_solve_result(result, outputs: _T, *, max_steps, what: str) -> _T:
     """
     failed = jnp.invert(diffrax.is_okay(result))
     if is_traced(failed):
+        # The budget gets the same message as on the host; any other failure
+        # keeps Diffrax's own reason.
+        out_of_steps = result == diffrax.RESULTS.max_steps_reached
+        outputs = eqx.error_if(outputs, out_of_steps, step_budget_message(max_steps, what))
         return result.error_if(outputs, failed)
     failed = np.asarray(failed)
     if not failed.any():

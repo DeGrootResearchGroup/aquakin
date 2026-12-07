@@ -60,9 +60,7 @@ def _official_dtss(x, feed_tss):
     ])
     Js = np.zeros(_NL + 1)
     for i in range(_NL - 1):
-        if (i < (_FEEDLAYER - 1 - eps)) and (x[i + 1] <= _XT):
-            Js[i + 1] = Js_temp[i]
-        elif Js_temp[i] < Js_temp[i + 1]:
+        if ((i < (_FEEDLAYER - 1 - eps)) and (x[i + 1] <= _XT)) or Js_temp[i] < Js_temp[i + 1]:
             Js[i + 1] = Js_temp[i]
         else:
             Js[i + 1] = Js_temp[i + 1]

@@ -144,6 +144,8 @@ def _handlers():
         "copy_study": lambda req: str(_study_call("copy_study", req, name=req["name"])),
         "cancel_study": lambda req: _study_call("cancel_study", req),
         "study_form": lambda req: _study_module().study_form(),
+        "project_templates": lambda req: _study_module().project_templates(),
+        "new_project": lambda req: _study_module().new_project(req["folder"], req["template"]),
         "plant_choices": lambda req: _study_module().plant_choices(
             req["spec"], base_dir=req.get("base_dir")
         ),

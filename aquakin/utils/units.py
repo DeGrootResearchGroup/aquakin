@@ -223,7 +223,7 @@ def _read_exponent(word: str, pos: int):
             return None
         return Fraction(m.group(1)), pos + m.end()
     m = re.match(r"[+-]?\d+", word[pos:])
-    if m and m.group(0) not in ("",):
+    if m:
         return Fraction(m.group(0)), pos + m.end()
     return Fraction(1), pos
 
