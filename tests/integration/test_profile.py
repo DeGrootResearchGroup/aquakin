@@ -570,3 +570,11 @@ def test_profile_forwards_the_calibrate_options(simple_model, monkeypatch):
     assert all(c["time_unit"] == "h" and c["diff"] is diff for c in seen)
     with pytest.raises(TypeError, match="laplace=False"):
         aquakin.profile_likelihood(reactor, *args, laplace=True, **kw)
+    # A keyword no inner fit takes is refused before any fit runs, naming it
+    # with the closest real keyword, rather than failing every grid point.
+    seen.clear()
+    with pytest.raises(TypeError, match=r"'time_units'.*Did you mean: time_unit\?"):
+        aquakin.profile_likelihood(reactor, *args, time_units="h", **kw)
+    with pytest.raises(TypeError, match=r"'_compiled_cache'"):
+        aquakin.profile_likelihood(reactor, *args, _compiled_cache={}, **kw)
+    assert seen == []

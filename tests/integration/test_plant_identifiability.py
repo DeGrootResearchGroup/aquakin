@@ -472,6 +472,16 @@ def test_profile_input_validation(plant):
         plant_profile_likelihood(
             plant, data, T_OBS, [K1, K2], grid=[0.1], profile_param=K1, laplace=True, **kw
         )
+    # A keyword Plant.calibrate does not take is refused up front, not turned
+    # into a NaN profile by every inner fit failing (profile_ic is reactor-only).
+    with pytest.raises(TypeError, match=r"unexpected keyword argument\(s\) 'profile_ic'"):
+        plant_profile_likelihood(
+            plant, data, T_OBS, [K1, K2], grid=[0.1], profile_param=K1, profile_ic="tank.A", **kw
+        )
+    with pytest.raises(TypeError, match=r"'observed_channel'.*Did you mean: observed_channels\?"):
+        plant_profile_likelihood(
+            plant, data, T_OBS, [K1, K2], grid=[0.1], profile_param=K1, observed_channel=["A"], **kw
+        )
     with pytest.raises(ValueError, match=r"n_starts must be >= 1; got 0"):
         plant_profile_likelihood(
             plant,
