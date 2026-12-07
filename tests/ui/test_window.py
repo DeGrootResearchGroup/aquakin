@@ -173,7 +173,7 @@ class _Webview(types.ModuleType):
         pass
 
     class FileDialog:
-        OPEN, SAVE = "open dialog", "save dialog"
+        OPEN, SAVE, FOLDER = "open dialog", "save dialog", "folder dialog"
 
     def __init__(self, fail=None, windows=(), renderer="cocoa"):
         super().__init__("webview")
@@ -247,10 +247,37 @@ def test_the_save_dialog_suggests_the_flowsheets_name_or_a_new_one(monkeypatch, 
     assert (gone["directory"], gone["save_filename"]) == ("", "plant.yaml")
 
 
-def test_a_dialog_is_open_or_save(monkeypatch):
+def test_the_folder_dialog_starts_in_the_folder_or_the_parent_it_would_be_made_in(
+    monkeypatch, tmp_path
+):
+    """A folder dialog lists no file types and suggests no name; it starts in
+    the typed folder, in its parent when the folder is not made yet, and where
+    the computer's dialog starts by itself when neither exists."""
     monkeypatch.setitem(sys.modules, "webview", _Webview())
-    with pytest.raises(ValueError, match="no 'folder' dialog"):
-        window.dialog_options("folder")
+    (tmp_path / "plant").mkdir()
+    assert window.dialog_options("folder", f" {tmp_path / 'plant'} ") == {
+        "dialog_type": "folder dialog",
+        "directory": str(tmp_path / "plant"),
+    }
+    assert window.dialog_options("folder", str(tmp_path / "new"))["directory"] == str(tmp_path)
+    assert window.dialog_options("folder", str(tmp_path / "no" / "new"))["directory"] == ""
+    assert window.dialog_options("folder")["directory"] == ""
+
+
+def test_a_dialog_is_open_save_or_folder(monkeypatch):
+    monkeypatch.setitem(sys.modules, "webview", _Webview())
+    with pytest.raises(ValueError, match="no 'print' dialog: it is 'open', 'save' or 'folder'"):
+        window.dialog_options("print")
+
+
+def test_a_chosen_folder_that_exists_is_returned_without_a_question(monkeypatch, tmp_path):
+    """Only a Save path is confirmed: a folder that exists is where a project
+    may start, and aquakin refuses to write over its files itself."""
+    monkeypatch.setitem(sys.modules, "webview", _Webview(renderer="gtkwebkit2"))
+    shown = _DialogWindow((str(tmp_path),))
+    assert window.Dialogs([shown]).choose_file("folder", "") == str(tmp_path)
+    assert shown.asked == [{"dialog_type": "folder dialog", "directory": ""}]
+    assert shown.questions == []
 
 
 @pytest.mark.parametrize(
