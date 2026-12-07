@@ -111,7 +111,9 @@ def test_the_plant_offers_its_streams_parameters_and_channels():
 def project(tmp_path):
     import shutil
 
-    shutil.copytree(BSM1, tmp_path / "bsm1")
+    # The plant alone: these tests create their own studies, so the
+    # template's own are left out.
+    shutil.copytree(BSM1, tmp_path / "bsm1", ignore=shutil.ignore_patterns("studies"))
     return tmp_path / "bsm1"
 
 
