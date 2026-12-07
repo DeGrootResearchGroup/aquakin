@@ -175,6 +175,10 @@ cloud session included; about 29 min, peaking near 9 GB), because each worker
 drops its compiled programs after every test module (`tests/jit_maps.py`). If a
 worker is killed with no traceback, the machine ran out of memory: the memory
 watchdog, on in a cloud session, names the cause; use fewer workers.
+To reuse compiled programs between local runs, as CI does, point
+`JAX_COMPILATION_CACHE_DIR` at a directory of your own and set
+`JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS=0`; it grows without bound, so delete
+it now and then.
 
 **Mutation testing** checks that the tests of the expression languages can fail:
 `pip install -e ".[test,mutation]"`, then `mutmut run` and

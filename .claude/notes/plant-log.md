@@ -23,13 +23,15 @@ implementation; with the filter the gap was 0.1% (#646).
 
 ## JAX's persistent compilation cache and Diffrax solves
 
-Moved from `.claude/rules/integration.md` on 2026-12-02. JAX's persistent
-(cross-process) compilation cache was tried on an ASM1 reactor solve and on the
-BSM2 plant solve: neither reused anything across processes. The cache stores
-only the XLA compile step, not tracing and lowering, and the Diffrax programs
-missed it between processes. The in-process caches (`integrate/_cache.py`,
-the plant's `SolveCache`) are therefore what removes repeat compiles; a cold
-test suite still compiles each distinct configuration once.
+Moved from `.claude/rules/integration.md` on 2026-12-02: an earlier trial
+found that neither an ASM1 reactor solve nor the BSM2 plant solve reused
+anything across processes. **Re-measured on 2026-12-07 and no longer true**:
+with every program admitted (`jax_persistent_cache_min_compile_time_secs` 0),
+a second process running a plant test hit the cache for all 1,059 of its
+compiles, the large solve programs included (`.claude/notes/test-memory-log.md`).
+CI keeps the cache between runs for the fast jobs (`docs/ci.md`). Within one
+process the in-process caches (`integrate/_cache.py`, the plant's
+`SolveCache`) still avoid even the read.
 
 ## Per-process positivity limiter (2026-12-02)
 
