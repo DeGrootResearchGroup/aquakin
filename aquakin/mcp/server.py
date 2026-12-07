@@ -37,7 +37,9 @@ with check_flowsheet (its wiring and units), and a single unit's settings with
 check_unit, before relying on it. Model and unit names come from
 list_models and list_unit_kinds.
 
-A project is a folder holding a flowsheet file and its studies (studies/<name>/).
+A project is a folder holding a flowsheet file and its studies (studies/<name>/);
+new_project starts one from a template, a benchmark plant that runs at once
+(study_settings lists them), for a user who has no flowsheet yet.
 write_flowsheet writes a flowsheet; a study is one analysis of it (simulate,
 fisher, calibrate, profile, rank, posterior, design, evaluate, scenarios:
 study_settings lists each kind's settings, study_choices what a study may

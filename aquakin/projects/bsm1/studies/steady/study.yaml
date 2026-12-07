@@ -1,0 +1,9 @@
+study:
+  kind: simulate
+  description: >-
+    The plant's steady state under its constant average influent: each named
+    stream's flow, temperature and species, and the effluent's measurements.
+  streams: [effluent, wastage, ras, internal_recycle]
+  observables:
+    - stream: effluent
+      channels: [COD, TSS, TKN, NOx, TN]

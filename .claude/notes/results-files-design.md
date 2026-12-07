@@ -27,8 +27,8 @@ study, and a study saves less than it computed:
 
 ## Measurements behind the format choice
 
-Plant sizes from `Plant.from_spec(...).named_state`: BSM1 (`examples/projects/bsm1`)
-**145 states** (5 tanks × 13, clarifier 80); BSM2 (`examples/projects/bsm2`)
+Plant sizes from `Plant.from_spec(...).named_state`: BSM1 (`aquakin/projects/bsm1`)
+**145 states** (5 tanks × 13, clarifier 80); BSM2 (`aquakin/projects/bsm2`)
 **188** (primary 14, 5 tanks × 13, settler 80, digester 29).
 
 Synthetic benchmark, 58,465 rows (609 d at 15 min) × 480 float64 columns, values

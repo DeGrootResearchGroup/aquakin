@@ -134,6 +134,12 @@ my_project/
 outside the folder into `models/` and `data/`, so the folder can be moved or
 shared whole.
 
+A project can start from a template, a benchmark plant that runs at once:
+`aquakin.study.new_project("my_project", "bsm1")` copies BSM1's flowsheet and a
+steady-state study into the folder (`"bsm2"`: BSM2, with its sludge line and
+its 15 °C model file), and `project_templates()` lists the templates. It never
+writes over a file that is already there.
+
 ## Studies
 
 A *study* is one analysis of a flowsheet saved in the project with its results.

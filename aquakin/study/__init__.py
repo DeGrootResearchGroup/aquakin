@@ -36,6 +36,7 @@ from aquakin.study.project import project_settings, set_csv_style
 from aquakin.study.query import read_results
 from aquakin.study.running import cancel_study
 from aquakin.study.size import estimate_results
+from aquakin.study.templates import new_project, project_templates
 from aquakin.study.study import (
     StudyError,
     StudyStatus,
@@ -59,8 +60,10 @@ __all__ = [
     "freeze_study",
     "list_studies",
     "load_study",
+    "new_project",
     "plant_choices",
     "project_settings",
+    "project_templates",
     "read_matrix",
     "read_named_values",
     "read_results",

@@ -219,9 +219,13 @@ def random_states(model, n_per_species, zero_share, seed=0):
 
 def model_files():
     """The shipped and example model files, repository-relative: every YAML
-    document under ``aquakin/models`` and ``examples`` with a ``model:`` block
-    (a flowsheet or study file has none)."""
-    paths = sorted(ROOT.glob("aquakin/models/*.yaml")) + sorted(ROOT.glob("examples/**/*.yaml"))
+    document under ``aquakin/models``, the project templates (``aquakin/projects``)
+    and ``examples`` with a ``model:`` block (a flowsheet or study file has none)."""
+    paths = (
+        sorted(ROOT.glob("aquakin/models/*.yaml"))
+        + sorted(ROOT.glob("aquakin/projects/**/*.yaml"))
+        + sorted(ROOT.glob("examples/**/*.yaml"))
+    )
     return [
         p.relative_to(ROOT).as_posix()
         for p in paths

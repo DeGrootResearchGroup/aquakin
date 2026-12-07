@@ -25,7 +25,7 @@ from aquakin.study import (
 )
 from aquakin.study.study import _Study
 
-BSM1 = Path(__file__).parents[2] / "examples" / "projects" / "bsm1"
+BSM1 = Path(__file__).parents[2] / "aquakin" / "projects" / "bsm1"
 #: Where a study with a results folder but no finished run stands, as
 #: ``study_results`` reports it beside what it read.
 NOT_RUN = {"state": "not run", "has_results": False, "reasons": [], "notes": []}
@@ -111,7 +111,9 @@ def test_the_plant_offers_its_streams_parameters_and_channels():
 def project(tmp_path):
     import shutil
 
-    shutil.copytree(BSM1, tmp_path / "bsm1")
+    # The plant alone: these tests create their own studies, so the
+    # template's own are left out.
+    shutil.copytree(BSM1, tmp_path / "bsm1", ignore=shutil.ignore_patterns("studies"))
     return tmp_path / "bsm1"
 
 

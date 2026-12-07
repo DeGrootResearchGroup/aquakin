@@ -15,7 +15,7 @@ What is recorded, keyed by name so a diff of the file says what moved:
   own error stays far below the tolerance the comparison uses);
 - each benchmark plant (BSM1, A2O, BSM2 under their constant influents, from
   their warm starts): its algebraic steady state, by unit and state name;
-- each example project under ``examples/projects/``: the fingerprint of its
+- each example project under ``aquakin/projects/``: the fingerprint of its
   flowsheet (``spec_inputs(...)["flowsheet"]``), in
   ``tests/golden/fingerprints/projects.json``. A study goes stale when that
   fingerprint moves, so a change to how a spec is read, filled or digested
@@ -61,7 +61,7 @@ FLOOR = 1e-9
 PLANTS = ("bsm1", "a2o", "bsm2")
 
 #: The example projects whose flowsheet fingerprints are recorded, and where.
-PROJECTS = Path(__file__).parents[1] / "examples" / "projects"
+PROJECTS = Path(__file__).parents[1] / "aquakin" / "projects"
 FINGERPRINTS = GOLDEN / "fingerprints" / "projects.json"
 
 

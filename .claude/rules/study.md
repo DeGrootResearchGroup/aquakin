@@ -21,7 +21,7 @@ or `evaluate` study reads another study's results (`fit:` / `simulation:`, below
 
 ## Modules
 
-`common.py` (file names, kinds, states, `StudyError`, time grids) < `running.py` (the run in
+`common.py` (file names, kinds, states, `StudyError`, time grids) < `templates.py` (`new_project`) < `running.py` (the run in
 progress) < `project.py` (the project's `aquakin.yaml`) < `analysis.py` (what both targets share) < `reactor.py` (the reactor target) <
 `restore.py` (a saved plant) < `evaluation.py` (the evaluate kind) < `simulate.py` (a flowsheet
 study's plant, a simulation's run) < `study.py` (schema,

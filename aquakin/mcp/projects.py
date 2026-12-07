@@ -76,19 +76,47 @@ def list_studies(project: str) -> list[dict]:
 
 def study_settings() -> dict:
     """Describe every kind of study (simulate, fisher, calibrate, profile, rank,
-    posterior, design, evaluate) and every setting a study can have: its type, default,
-    help, which kinds use it and which are required (``reactor_fields`` for a
-    study of a batch reactor, the only kind of design study).
+    posterior, design, evaluate, scenarios) and every setting a study can have:
+    its type, default, help, which kinds use it and which are required
+    (``reactor_fields`` for a study of a batch reactor, the only kind of design
+    study); and the templates a new project can start from (``new_project``).
 
     Returns
     -------
     dict
         ``{"kinds": [{"kind", "label", "summary", "fields", "required"}],
-        "fields": [{"name", "type", "label", "help", "default", ...}]}``.
+        "fields": [{"name", "type", "label", "help", "default", ...}],
+        "templates": [{"name", "plant", "models", "units", "studies",
+        "files"}]}``.
     """
-    from aquakin.study import study_form
+    from aquakin.study import project_templates, study_form
 
-    return study_form()
+    return {**study_form(), "templates": project_templates()}
+
+
+def new_project(folder: str, template: str) -> dict:
+    """Start a project from a template, a worked plant that runs at once: its
+    flowsheet, the model files it reads and its studies, none run. Change it
+    into the user's own plant from there. study_settings lists the templates
+    (the benchmark plants). Nothing is written over: a folder already holding
+    one of the template's files or studies is refused, and nothing is copied.
+
+    Parameters
+    ----------
+    folder : str
+        The project folder, made if it does not exist.
+    template : str
+        The template's name, as study_settings' ``templates`` list it.
+
+    Returns
+    -------
+    dict
+        ``project``, ``flowsheet`` (its file), ``files`` (each written, as a
+        path in the project) and ``studies`` (their folders, for run_study).
+    """
+    from aquakin.study import new_project as start
+
+    return start(folder, template)
 
 
 def study_choices(flowsheet: str) -> dict:
@@ -526,6 +554,7 @@ def set_csv_style(project: str, style: str) -> dict:
 #: only, ``"write"`` adds files or records, ``"overwrite"`` may replace or
 #: delete what is there (given its ``replace`` / ``discard_results``).
 TOOLS = (
+    (new_project, "write"),
     (write_flowsheet, "overwrite"),
     (list_studies, "read"),
     (study_settings, "read"),

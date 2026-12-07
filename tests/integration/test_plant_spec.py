@@ -35,7 +35,7 @@ from aquakin.plant.spec import SpecError, SpecWarning, load_spec_file
 from aquakin.plant.streams import Stream
 from tests.catalog_cases import BUILDABLE
 
-BSM2_PROJECT = Path(__file__).parents[2] / "examples" / "projects" / "bsm2"
+BSM2_PROJECT = Path(__file__).parents[2] / "aquakin" / "projects" / "bsm2"
 FEED = dict(
     SI=30.0, SS=69.5, XI=51.2, XS=202.32, XB_H=28.17, SNH=31.56, SND=6.95, XND=10.59, SALK=7.0
 )  # fmt: skip

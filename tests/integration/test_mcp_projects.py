@@ -62,11 +62,26 @@ def test_a_flowsheet_that_does_not_check_out_writes_nothing(project):
 
 def test_reading_tools_answer_as_aquakin_study_does(project):
     assert value("list_studies", project=str(project)) == st.list_studies(project)
-    assert value("study_settings") == st.study_form()
+    assert value("study_settings") == {**st.study_form(), "templates": st.project_templates()}
     flowsheet = project / "flowsheet.yaml"
     assert value("study_choices", flowsheet=str(flowsheet)) == st.plant_choices(flowsheet)
     short = project / "studies" / "short"
     assert value("read_study", path=str(short)) == st.read_study(short)
+
+
+def test_new_project_copies_a_template_and_refuses_to_write_over_it(tmp_path):
+    made = value("new_project", folder=str(tmp_path / "plant"), template="bsm1")
+    assert made == st.new_project(tmp_path / "twin", "bsm1") | {
+        "project": str(tmp_path / "plant"),
+        "flowsheet": str(tmp_path / "plant" / "flowsheet.yaml"),
+        "studies": [str(tmp_path / "plant" / "studies" / "steady")],
+    }
+    assert value("list_studies", project=made["project"])[0]["name"] == "steady"
+    message = error("new_project", folder=made["project"], template="bsm1")
+    assert message.endswith(
+        f"StudyError: {made['project']} already holds studies/steady, flowsheet.yaml: start "
+        "the bsm1 project in an empty folder, or one without these"
+    )
 
 
 def test_a_study_is_created_updated_run_and_read(project):

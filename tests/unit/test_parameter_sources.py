@@ -49,7 +49,7 @@ RECORDED_UNSOURCED = {
     "examples/plantwide/models/plantwide_bio_p.yaml": 55,
     "examples/plantwide/models/plantwide_core.yaml": 54,
     "examples/plantwide/models/plantwide_nitrite.yaml": 25,
-    "examples/projects/bsm2/models/asm1_bsm2.yaml": 19,
+    "aquakin/projects/bsm2/models/asm1_bsm2.yaml": 19,
 }
 
 
@@ -101,7 +101,7 @@ def test_the_shipped_and_example_models_are_found():
     files = model_files()
     assert "aquakin/models/asm1.yaml" in files
     assert "examples/plantwide/models/plantwide_core.yaml" in files
-    assert "examples/projects/bsm2/flowsheet.yaml" not in files
+    assert "aquakin/projects/bsm2/flowsheet.yaml" not in files
 
 
 _MODEL = """
