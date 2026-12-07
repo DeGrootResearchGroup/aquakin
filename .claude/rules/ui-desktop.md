@@ -33,8 +33,8 @@ computer's applications.
   `server.stop()` on the server's loop, unless `__main__` is already stopping
   (it closes the window itself as it stops, and must not stop twice).
 - **The page reaches the window only through `Dialogs`** (pywebview's
-  `js_api`, `window.pywebview.api` in the page): the computer's file dialogs,
-  their options built by `dialog_options`. Expose nothing else there: every
+  `js_api`, `window.pywebview.api` in the page): the computer's file and
+  folder dialogs, their options built by `dialog_options`. Expose nothing else there: every
   public attribute of that object is callable from the page. **A Save path it
   returns that exists was confirmed**: the editor replaces it without asking, so
   where the platform's dialog does not ask (`ASKS_NOT_TO_REPLACE`), `Dialogs` asks.

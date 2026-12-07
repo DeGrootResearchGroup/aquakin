@@ -27,6 +27,7 @@ from aquakin_ui import (
     model_page,
     model_panel,
     page,
+    projects,
     studies,
     study_page,
     unit_form,
@@ -429,6 +430,11 @@ class Editor:
         s.unsaved_open = False
         s.unsaved_text = ""
         s.unsaved_can_save = False
+        s.project_open = False  # the New project dialog
+        s.project_templates = []  # the worker's templates, as the dialog lists them
+        s.project_template = None
+        s.project_folder = ""
+        s.project_error = ""
         s.fit_key = 0
         s.spec_text = ""
         s.checking = False
@@ -474,6 +480,7 @@ class Editor:
     _palette = page._palette
     _side_panel = page._side_panel
     _unsaved_dialog = page._unsaved_dialog
+    _project_dialog = page._project_dialog
     _confirm_dialog = page._confirm_dialog
     _unit_form = page._unit_form
 
@@ -539,6 +546,9 @@ class Editor:
     save = files.save
     _save_refusal = files._save_refusal
     reload_if_changed = files.reload_if_changed
+    new_project_dialog = projects.new_project_dialog
+    create_project = projects.create_project
+    _start_project = projects._start_project
 
     # -- other programs' changes to the project (disk.py) -------------------
 

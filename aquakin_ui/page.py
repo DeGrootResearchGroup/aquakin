@@ -119,6 +119,7 @@ def _build(self: Editor) -> None:
             self._study_dialog()
             self._study_settings_dialog()
             self._results_dialog()
+            self._project_dialog()
             self._unsaved_dialog()
             self._model_dialog()
             v3.VSnackbar(
@@ -176,6 +177,15 @@ def _toolbar(self: Editor, layout) -> None:
         # In the application window, Open and Save ask the computer's own file
         # dialogs (window.Dialogs) for the path; in a browser tab it is typed.
         client.ClientTriggers(mounted=WATCH_WINDOW)
+        v3.VBtn(
+            "New project",
+            prepend_icon="mdi-folder-plus-outline",
+            click=(self.new_project_dialog, "[sel_dirty ? sel_rows : null]"),
+            disabled=("busy",),
+            variant="text",
+            classes="mr-1 text-none",
+            title="Start a project from a benchmark plant that runs at once",
+        )
         v3.VBtn(
             "Open",
             click=_through_dialog(self, "open", self.request_open, "in_window"),
@@ -339,6 +349,70 @@ def _unsaved_dialog(self: Editor) -> None:
                     "Save first",
                     v_if="unsaved_can_save",
                     click=(self.answer_unsaved, "['save']"),
+                    color="primary",
+                    variant="flat",
+                    classes="text-none",
+                )
+
+
+#: The New project dialog's Choose button: the window's folder dialog, starting
+#: from the folder typed so far, fills the field (nothing when cancelled).
+CHOOSE_FOLDER = (
+    "window.pywebview.api.choose_file('folder', project_folder || '')"
+    ".then((path) => { if (path) project_folder = path; })"
+)
+
+
+def _project_dialog(self: Editor) -> None:
+    """New project: a template and the folder to copy it into. The worker's
+    refusal (a folder holding the template's files) shows above the buttons."""
+    with v3.VDialog(v_model=("project_open",), max_width=560):
+        with v3.VCard(title="New project"):
+            with v3.VCardText():
+                html.Div(
+                    "Start from a benchmark plant: its flowsheet, the model files it "
+                    "reads and its studies are copied into the folder, ready to run "
+                    "and to change into your own plant.",
+                    classes="text-body-2 mb-3",
+                )
+                with v3.VRadioGroup(
+                    v_model=("project_template",), hide_details=True, classes="mb-3"
+                ):
+                    v3.VRadio(
+                        v_for="t in project_templates",
+                        key="t.name",
+                        value=("t.name",),
+                        label=("t.title + ' — ' + t.subtitle",),
+                    )
+                with html.Div(classes="d-flex ga-2"):
+                    v3.VTextField(
+                        v_model=("project_folder",),
+                        label="Project folder",
+                        placeholder="path/to/my-plant",
+                        density="compact",
+                        variant="outlined",
+                        hide_details=True,
+                        prepend_inner_icon="mdi-folder-outline",
+                    )
+                    v3.VBtn(
+                        "Choose…",
+                        v_if="in_window",
+                        click=CHOOSE_FOLDER,
+                        variant="tonal",
+                        classes="text-none",
+                    )
+                html.Div(
+                    "{{ project_error }}",
+                    v_if="project_error",
+                    classes="text-error text-body-2 mt-3",
+                )
+            with v3.VCardActions():
+                v3.VSpacer()
+                v3.VBtn("Cancel", click="project_open = false", variant="text", classes="text-none")
+                v3.VBtn(
+                    "Create",
+                    click=(self.create_project, "[project_template, project_folder]"),
+                    disabled=("busy",),
                     color="primary",
                     variant="flat",
                     classes="text-none",

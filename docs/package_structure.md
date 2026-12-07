@@ -337,6 +337,7 @@ aquakin/
 │   ├── repeated.py                     # lists of records edited on the page (study dialog, unit form)
 │   ├── checks.py                       # aquakin's background checks of units and plant
 │   ├── files.py                        # open / save the spec, unsaved-edit questions
+│   ├── projects.py                     # New project: a template copied into a folder, then opened
 │   ├── disk.py                         # follows the project folder: reload a changed spec, relist studies
 │   ├── unit_form.py                    # unit-form choices that redraw it; resending its rows
 │   ├── model_panel.py / model_page.py  # the Model tab: edits checked and saved; its page

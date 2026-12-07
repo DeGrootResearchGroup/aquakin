@@ -38,7 +38,8 @@ Spotlight find it too. On Linux, **aquakin** is in your applications menu.
 
 Open **aquakin**. The editor opens in a window of its own; the first start can
 take a minute. Close the window when you are done to stop aquakin. The editor
-starts in your Documents folder.
+starts in your Documents folder. To begin from a plant that runs at once, use
+**New project** and choose one of the benchmark plants.
 
 On Linux the window needs the GTK or Qt bindings for Python, which the
 installer does not fetch. Without them the editor opens in your web browser

@@ -97,8 +97,9 @@ class Dialogs:
     """What the page may ask of the window: the computer's own file dialogs.
 
     pywebview hands this object to the page as ``window.pywebview.api``, so the
-    page's Open and Save buttons can ask where a flowsheet is, rather than have
-    it typed. A page in a browser tab has no such object and keeps the typed path.
+    page's Open and Save buttons can ask where a flowsheet is, and the New
+    project dialog which folder to start a project in, rather than have it
+    typed. A page in a browser tab has no such object and keeps the typed path.
 
     Parameters
     ----------
@@ -112,16 +113,19 @@ class Dialogs:
         self._windows = windows
 
     def choose_file(self, purpose: str, current: str = "") -> str | None:
-        """Ask the user for a flowsheet file to open, or where to save one.
+        """Ask the user for a flowsheet file to open, where to save one, or a
+        folder.
 
         Parameters
         ----------
-        purpose : {"open", "save"}
+        purpose : {"open", "save", "folder"}
             Which dialog to show.
         current : str, optional
-            The flowsheet's path as the page has it: the dialog starts in its
-            folder and the Save dialog suggests its name. Empty starts where
-            the computer's dialog starts by itself and suggests :data:`NEW_NAME`.
+            The path as the page has it: for a flowsheet, the dialog starts in
+            its folder and the Save dialog suggests its name (empty starts where
+            the computer's dialog starts by itself and suggests
+            :data:`NEW_NAME`); for a folder, the dialog starts in it, or in its
+            parent when it does not exist yet.
 
         Returns
         -------
@@ -151,28 +155,40 @@ def dialog_options(purpose: str, current: str = "") -> dict:
 
     Parameters
     ----------
-    purpose : {"open", "save"}
+    purpose : {"open", "save", "folder"}
         Which dialog.
     current : str, optional
-        The flowsheet's path as the page has it, perhaps empty.
+        The path as the page has it, perhaps empty: a flowsheet's for Open and
+        Save, a folder's for a folder.
 
     Returns
     -------
     dict
-        ``dialog_type``, ``directory``, ``file_types`` and, for Save,
-        ``save_filename``.
+        ``dialog_type``, ``directory`` and, for a flowsheet, ``file_types``;
+        for Save, also ``save_filename``.
 
     Raises
     ------
     ValueError
-        For a ``purpose`` that is neither.
+        For a ``purpose`` that is none of these.
     """
     import webview
 
-    kinds = {"open": webview.FileDialog.OPEN, "save": webview.FileDialog.SAVE}
+    kinds = {
+        "open": webview.FileDialog.OPEN,
+        "save": webview.FileDialog.SAVE,
+        "folder": webview.FileDialog.FOLDER,
+    }
     if purpose not in kinds:
-        raise ValueError(f"no {purpose!r} dialog: it is 'open' or 'save'")
+        raise ValueError(f"no {purpose!r} dialog: it is 'open', 'save' or 'folder'")
     path = Path(current.strip()).expanduser() if current.strip() else None
+    if purpose == "folder":
+        # a folder not made yet starts the dialog in its parent
+        start = path if path is not None and path.is_dir() else path.parent if path else None
+        return {
+            "dialog_type": kinds[purpose],
+            "directory": str(start) if start is not None and start.is_dir() else "",
+        }
     folder = path.parent if path is not None else None
     options = {
         "dialog_type": kinds[purpose],
