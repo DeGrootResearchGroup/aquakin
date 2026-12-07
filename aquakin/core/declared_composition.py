@@ -60,7 +60,9 @@ class DeclaredComposition:
             ``{species: {quantity: content}}`` with every content a float.
         """
         values = (
-            {} if self._values is None else dict(zip(self._keys, np.asarray(self._values(params))))
+            {}
+            if self._values is None
+            else dict(zip(self._keys, np.asarray(self._values(params)), strict=True))
         )
         out: dict[str, dict[str, float]] = {}
         for sp, contents in self.table.items():
