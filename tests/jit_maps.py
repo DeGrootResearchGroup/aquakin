@@ -1,32 +1,24 @@
-"""Keep a long test process under the kernel's memory-map limit.
+"""Release the compiled programs a test module leaves behind.
 
-XLA's CPU backend links each compiled kernel into its own small pages: a code
-page, a read-only data page and a writable data page, each a separate entry in
+JAX keeps every compiled program until the process exits, with its buffers
+and, on XLA's CPU backend, its pages: each compiled kernel is linked into its
+own code, read-only data and writable data pages, each a separate entry in
 ``/proc/self/maps``. One distinct batch-reactor solve adds about 180 entries; a
-plant solve adds thousands. JAX keeps every compiled program in its caches for
-the life of the process, so the count only grows. Linux refuses ``mmap`` once a
-process holds ``vm.max_map_count`` entries (65530 by default), and the next XLA
-compile then fails with ``JaxRuntimeError: INTERNAL: Failed to materialize
-symbols: { (<xla_jit_dylib_N>, ...) }``, or aborts the interpreter with
-``LLVM ERROR: Unable to allocate section memory!``. A serial run of
-``tests/integration`` holds about 50000 entries a sixth of the way in.
+plant solve adds thousands. So a test process only grows, in memory and in
+mappings, until it reaches the runner's memory or the kernel's
+``vm.max_map_count`` (65530 by default; past it the next compile fails with
+``JaxRuntimeError: INTERNAL: Failed to materialize symbols``).
 
-``jax.clear_caches()`` drops the compiled programs and their pages are unmapped.
-It also discards every compiled program the rest of the session could have
-reused, so the suite calls it only when a process has used half its map budget
-(:func:`should_release`), at a module boundary. A CI worker, which runs about a
-twelfth of the integration set, stays near or below that; a long local run pays
-one round of recompiles each time it passes it.
+The suite therefore calls :func:`release_compiled_programs` after every test
+module (the module-scoped autouse fixture in ``tests/conftest.py``), which
+bounds a worker by its largest module rather than by everything it has run.
+On a fast-tier integration shard this halves a worker's peak memory for
+about 45 % more compiles and no measurable change in wall time
+(``.claude/notes/test-memory-log.md``). Tests within one module still share
+their compiled solves.
 
-Linux only in effect: elsewhere :func:`map_count` reads ``None`` and nothing is
-released.
+The mapping counts below are Linux only; elsewhere they read ``None``.
 """
-
-#: The fraction of ``vm.max_map_count`` past which the compiled programs are
-#: dropped. The largest single test module measured adds about 6000 entries,
-#: so half the default limit leaves room for any module to finish.
-RELEASE_FRACTION = 0.5
-
 
 def map_count():
     """The number of memory mappings this process holds, or ``None``.
@@ -73,54 +65,12 @@ def _anonymous_executable(fields):
     return len(fields) == 5 and fields[1][2:3] == b"x"
 
 
-def map_limit():
-    """The kernel's per-process mapping limit ``vm.max_map_count``, or ``None``.
+def release_compiled_programs():
+    """Drop every compiled program JAX holds, returning their memory and pages.
 
-    Returns
-    -------
-    int or None
-        The value of ``/proc/sys/vm/max_map_count``; ``None`` where it cannot
-        be read (not Linux).
+    Called between test modules. A module's later tests recompile what they
+    need, so a test that asserts nothing recompiles warms its solve up itself.
     """
-    try:
-        with open("/proc/sys/vm/max_map_count") as fh:
-            return int(fh.read())
-    except OSError:
-        return None
-
-
-def should_release(count, limit, fraction=RELEASE_FRACTION):
-    """Whether a process holding ``count`` of ``limit`` mappings should release.
-
-    Parameters
-    ----------
-    count : int or None
-        Mappings held (:func:`map_count`).
-    limit : int or None
-        The per-process limit (:func:`map_limit`).
-    fraction : float
-        The share of ``limit`` past which to release.
-
-    Returns
-    -------
-    bool
-        True when both readings exist and ``count`` exceeds
-        ``fraction * limit``. A missing reading never releases.
-    """
-    return count is not None and limit is not None and count > fraction * limit
-
-
-def release_if_near_limit():
-    """Drop JAX's compiled programs when this process is past its map budget.
-
-    Returns
-    -------
-    bool
-        True when the caches were cleared.
-    """
-    if not should_release(map_count(), map_limit()):
-        return False
     import jax
 
     jax.clear_caches()
-    return True

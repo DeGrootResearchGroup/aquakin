@@ -78,17 +78,16 @@ def check_memory(item):
 
 
 @pytest.fixture(scope="module", autouse=True)
-def _release_compiled_programs_near_map_limit():
-    """After each test module, drop JAX's compiled programs if this process has
-    used half its memory-map budget (see ``tests/jit_maps.py``).
+def _release_compiled_programs():
+    """After each test module, drop JAX's compiled programs (see
+    ``tests/jit_maps.py``).
 
-    A long single process (a serial run, or ``--dist loadfile``) otherwise
-    reaches ``vm.max_map_count`` and every later compile fails with "Failed to
-    materialize symbols". Below the threshold this only reads
-    ``/proc/self/maps``, so the session's shared compiled solves are kept.
+    A worker otherwise keeps every program it has compiled, so its memory
+    follows everything it has run and a shard of four workers outgrows a
+    runner; released per module, a worker is bounded by its largest module.
     """
     yield
-    jit_maps.release_if_near_limit()
+    jit_maps.release_compiled_programs()
 
 
 # The duration event JAX records for every XLA compilation.

@@ -1,10 +1,11 @@
-"""Unit tests for the memory-map guard (``tests/jit_maps.py`` and the
-module-scoped fixture in ``tests/conftest.py`` that calls it).
+"""Unit tests for the release of compiled programs between test modules
+(``tests/jit_maps.py`` and the module-scoped fixture in ``tests/conftest.py``
+that calls it).
 
-A long test process that keeps every compiled XLA program reaches the kernel's
-``vm.max_map_count`` and then fails every compile with "Failed to materialize
-symbols". These pin the release decision, the readings it is made from, and
-that releasing really unmaps the compiled code.
+A test process that keeps every compiled XLA program grows in memory and in
+memory mappings until it outgrows its runner or the kernel's
+``vm.max_map_count``. These pin that a release drops the programs and really
+unmaps their code, and the mapping counts that show it.
 """
 
 import mmap
@@ -22,17 +23,6 @@ linux_only = pytest.mark.skipif(
 )
 
 
-def test_should_release_only_past_the_fraction_of_the_limit():
-    assert jit_maps.should_release(501, 1000, fraction=0.5) is True
-    assert jit_maps.should_release(500, 1000, fraction=0.5) is False
-    assert jit_maps.should_release(10, 1000, fraction=0.5) is False
-
-
-def test_should_release_never_without_a_reading():
-    assert jit_maps.should_release(None, 1000) is False
-    assert jit_maps.should_release(10**9, None) is False
-
-
 @linux_only
 def test_map_count_counts_a_new_mapping(tmp_path):
     """A file-backed mapping is its own entry (it cannot merge with an anonymous
@@ -47,33 +37,19 @@ def test_map_count_counts_a_new_mapping(tmp_path):
     assert jit_maps.map_count() == before
 
 
-@linux_only
-def test_map_limit_reads_the_kernel_setting():
-    with open("/proc/sys/vm/max_map_count") as fh:
-        assert jit_maps.map_limit() == int(fh.read())
-
-
-def test_release_if_near_limit_clears_the_compiled_programs_only_past_the_budget(
-    monkeypatch,
-):
+def test_release_compiled_programs_drops_a_jitted_functions_program():
     f = jax.jit(lambda x: x * 3.0)
     f(1.0)
     assert f._cache_size() == 1
-    monkeypatch.setattr(jit_maps, "map_limit", lambda: 1000)
-
-    monkeypatch.setattr(jit_maps, "map_count", lambda: 500)
-    assert jit_maps.release_if_near_limit() is False
-    assert f._cache_size() == 1
-
-    monkeypatch.setattr(jit_maps, "map_count", lambda: 501)
-    assert jit_maps.release_if_near_limit() is True
+    jit_maps.release_compiled_programs()
     assert f._cache_size() == 0
+    assert float(f(2.0)) == 6.0
 
 
 @linux_only
 def test_clearing_the_caches_unmaps_a_solves_compiled_code(simple_model):
-    """The guard relies on ``jax.clear_caches()`` returning the JIT's pages to
-    the kernel. A solve compiles dozens of kernels, each with its own
+    """The release relies on ``jax.clear_caches()`` returning the JIT's pages
+    to the kernel. A solve compiles dozens of kernels, each with its own
     executable code mapping, and clearing unmaps every one of them, so
     compiling and clearing does not accumulate code.
 
@@ -89,15 +65,15 @@ def test_clearing_the_caches_unmaps_a_solves_compiled_code(simple_model):
         reactor.solve(C0, params=params, t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 3))
 
     compile_and_solve()
-    jax.clear_caches()
+    jit_maps.release_compiled_programs()
     before = jit_maps.jit_code_count()
     compile_and_solve()
     # This solve compiles about 70 kernels, one code mapping each.
     assert jit_maps.jit_code_count() - before > 50
     total_with_code = jit_maps.map_count()
-    jax.clear_caches()
+    jit_maps.release_compiled_programs()
     assert jit_maps.jit_code_count() == before
-    # The guard reads the whole map, so the clear must lower that count too.
+    # The whole map must drop too, not only the JIT's code count.
     assert jit_maps.map_count() < total_with_code - 50
 
 
