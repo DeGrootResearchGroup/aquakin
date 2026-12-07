@@ -138,6 +138,24 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   Reproduces the observed rise of N₂O with nitrite and its peak at intermediate
   dissolved oxygen. *(18 species, 23 reactions.)*
 
+`asmn_n2o`
+: The Activated Sludge Model for Nitrogen (ASMN) of Hiatt & Grady (2008), an
+  ASM1-based model, with its ammonia oxidation replaced by the two-pathway AOB
+  model of Pocquet et al. (2016). Both microbial groups make N₂O.
+  Heterotrophs denitrify in four steps (NO₃ → NO₂ → NO → N₂O → N₂), each with
+  its own anoxic growth factor and nitric oxide inhibition, so anoxic zones can
+  both produce and consume N₂O. AOB produce N₂O by the NN and ND pathways. NOB
+  grow on free nitrous acid and can grow mixotrophically, and assimilative
+  nitrate reduction supplies growth nitrogen when ammonia runs out. Free
+  ammonia and free nitrous acid follow the `pH` and `T` conditions. State names
+  follow ASM1 where the meaning is the same, but nitrate is `SNO3` and `SNO`
+  is nitric oxide. Rate constants are the published 20 °C values. Only the AOB
+  growth rate carries a temperature correction. The salt, inhibitor, and
+  priority-pollutant extensions of ASMN are not included. The nitrogen demand
+  that drives assimilative nitrate reduction is written in g N, correcting the
+  mixed units of the published equations.
+  *(19 species, 20 reactions.)*
+
 `asm3_2step_anammox`
 : `asm3_2step` extended with **anammox** (anaerobic ammonium-oxidizing)
   bacteria (Strous et al. 1998, 1999), which oxidize ammonium with nitrite
