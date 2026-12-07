@@ -429,7 +429,9 @@ solve. Its fields are:
 - `adjoint_max_steps` (default 100 000) and `adjoint_low_memory` (default
   `False`): the step buffer of the stable reverse adjoint, and whether it
   recomputes each step in the backward pass instead of storing it, trading
-  compute for memory on a long, large plant solve.
+  compute for memory on a long, large plant solve. The stable adjoint's
+  forward solve stops at the smaller of `adjoint_max_steps` and the
+  integrator's `max_steps`, and its buffer is that long.
 
 What each entry point does with it:
 

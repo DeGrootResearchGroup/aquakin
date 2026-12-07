@@ -218,8 +218,8 @@ ever formed.
   enter) and silently gives a wrong, possibly zero, gradient for a time-coupled
   parameter. `plant.solve` passes `time_dependent=True`; any new caller whose field
   depends on `t` must too.
-- **The saved-trajectory buffer is `DifferentiationConfig.adjoint_max_steps`**; it
-  must exceed the forward step count. The backward loop runs over the accepted
+- **The buffer (and forward budget) is `stable_adjoint_step_budget(max_steps, adjoint_max_steps)`**
+  at every caller, so `max_steps` holds there too; it must exceed the step count. The backward loop runs over the accepted
   steps only, but the buffer (×`n_stages` with saved stages) is allocated in full,
   so keep it a tight bound.
 

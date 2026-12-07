@@ -299,6 +299,30 @@ def test_non_finite_gradient_error_names_the_real_api(setup, optimizer):
     assert "ad_mode" not in msg and "gradient=" not in msg
 
 
+def test_stable_calibration_stops_at_the_reactors_max_steps(simple_model, setup):
+    """A fit through the stable discrete adjoint honours the reactor's
+    ``max_steps``, as the reactor's own solve does: a budget far too small for
+    the run stops the fit instead of being replaced by ``adjoint_max_steps``."""
+    _, C0, t_obs, obs_clean, _ = setup
+    reactor = aquakin.BatchReactor(
+        simple_model,
+        aquakin.SpatialConditions.uniform(1, T=293.15),
+        settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(max_steps=2)),
+    )
+    with pytest.raises(RuntimeError, match="failed at the starting guess") as exc:
+        aquakin.calibrate(
+            reactor,
+            C0,
+            observations=obs_clean[:, None],
+            t_obs=t_obs,
+            free_params=["A_to_B.k"],
+            observed_species=["B"],
+            laplace=False,
+            diff=aquakin.DifferentiationConfig(method="stable"),
+        )
+    assert "step budget (max_steps=2)" in str(exc.value.__cause__)
+
+
 def test_non_finite_gradient_forward_remedy_fits(setup):
     """Following the forward-mode remedy the non-finite-gradient error names
     (Gauss-Newton with ``mode="forward", method="through_solve"``) fits the true

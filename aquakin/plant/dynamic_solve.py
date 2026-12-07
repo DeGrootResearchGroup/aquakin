@@ -37,6 +37,7 @@ from aquakin.integrate._config import (
     FORWARD_STABLE_DIFF,
     FORWARD_THROUGH_SOLVE_DIFF,
     STABLE_REVERSE_DIFF,
+    stable_adjoint_step_budget,
 )
 from aquakin.integrate._solver import check_solve_result, warn_if_dtmax_not_rescaled
 from aquakin.integrate.discrete_adjoint import esdirk_adjoint_solve
@@ -373,7 +374,7 @@ def solve(
             adjoint=adjoint,
             dtmax=dtmax,
             event=event,
-            adjoint_max_steps=adjoint_max_steps,
+            adjoint_max_steps=stable_adjoint_step_budget(max_steps, adjoint_max_steps),
             adjoint_low_memory=adjoint_low_memory,
             **common,
         )
@@ -702,9 +703,10 @@ def _solve_stable_adjoint(
     # The recycle probe is still hoisted via the cached-map primal RHS, and
     # the colored backward Jacobian builder is used when requested. The
     # discrete-adjoint backward scan walks a saved trajectory whose length is
-    # adjoint_max_steps (DifferentiationConfig.adjoint_max_steps); the
-    # forward solve must also fit in that buffer, so this single budget serves
-    # both roles here.
+    # adjoint_max_steps; the forward solve must also fit in that buffer, so
+    # this single budget serves both roles here. ``solve`` passes the smaller
+    # of the integrator's max_steps and DifferentiationConfig.adjoint_max_steps
+    # (stable_adjoint_step_budget), so both limits hold.
     adj_steps = adjoint_max_steps
     with friendly_solve_errors(what="plant solve"):
         ys = self._esdirk_stable_adjoint(
