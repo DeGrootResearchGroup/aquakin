@@ -493,7 +493,7 @@ def _setting_type(name: str, annotation: str) -> tuple[str, bool]:
         return "conditions", optional
     if base == "Aeration":
         return "aeration", True
-    if name in ("input_port_names",):
+    if name == "input_port_names":
         return "port_names", optional
     if name.endswith("_port") and base == "str":
         return "port_name", optional
@@ -794,7 +794,7 @@ def _port_rules(settings: tuple[Setting, ...], fixed: tuple[PortRule, ...]) -> t
     inputs and every other ``*_port`` (and the port-keyed mappings) names an
     output; the constructor order of those settings is the port order.
     """
-    rules = list(r for r in fixed if r.side == "input")
+    rules = [r for r in fixed if r.side == "input"]
     for s in settings:
         if s.type == "port_names":
             rules.append(PortRule("input", "names", s.name, when=s.when))
@@ -1262,7 +1262,7 @@ def validate_settings(kind: UnitKind, settings: dict) -> None:
                 raise ValueError(_required(s))
             continue
         t = s.type
-        if t in ("number",):
+        if t == "number":
             ok = _is_number(value)
         elif t == "scheduled_number":
             ok = _is_scheduled(name, value, names)

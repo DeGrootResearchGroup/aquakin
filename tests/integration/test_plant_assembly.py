@@ -988,7 +988,7 @@ def test_plant_parameter_values_sets_only_named_entries():
     assert float(v[i_mu]) == 6.0
     assert float(v[i_km]) == 9.0
     # Every other entry is unchanged.
-    changed = set(int(i) for i in jnp.where(v != base)[0])
+    changed = {int(i) for i in jnp.where(v != base)[0]}
     assert changed <= {i_mu, i_km}
     # None / empty returns the defaults unchanged.
     assert bool(jnp.array_equal(plant.parameter_values(), base))

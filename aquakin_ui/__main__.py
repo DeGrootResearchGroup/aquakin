@@ -75,7 +75,7 @@ def _log_without_console() -> None:
     if sys.stdout is None or sys.stderr is None:
         fd, name = tempfile.mkstemp(prefix="aquakin-ui-", suffix=".log")
         os.close(fd)
-        log = open(name, "w", buffering=1, encoding="utf-8")
+        log = open(name, "w", buffering=1, encoding="utf-8")  # noqa: SIM115 -- held for the process's life
         sys.stdout = sys.stdout or log
         sys.stderr = sys.stderr or log
 

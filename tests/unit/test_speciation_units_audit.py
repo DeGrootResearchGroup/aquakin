@@ -133,7 +133,8 @@ def _shipped_speciation_models():
     root = os.path.dirname(aquakin.__file__)
     out = []
     for path in sorted(glob.glob(os.path.join(root, "models", "*.yaml"))):
-        text = open(path).read()
+        with open(path) as f:
+            text = f.read()
         if "speciation:" in text or "precipitation:" in text:
             out.append(path)
     return out
