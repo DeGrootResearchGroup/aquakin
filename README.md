@@ -44,7 +44,7 @@ screened for sensitivity, and used to design the next experiment.
 
 ## Installation
 
-Requires Python 3.11 or later.
+Requires Python 3.12 or later.
 
 ```bash
 pip install aquakin

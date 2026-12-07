@@ -4,5 +4,5 @@
 name = "aquakin-claude-desktop"
 version = "0.0.0"
 description = "aquakin's MCP server for Claude Desktop"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = ["aquakin[mcp]"]

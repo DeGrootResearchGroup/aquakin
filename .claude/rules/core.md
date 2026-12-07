@@ -162,9 +162,6 @@ constant.
   argument is unknown, whatever its value.
 - **It follows the primal, not a `custom_jvp` rule**, so a custom derivative
   that is nonzero where its function is structurally constant would be missed.
-- **It runs on both pinned JAX versions** (0.10 on Python 3.11, 0.12 on later
-  versions): read a primitive's parameters through a helper that accepts each
-  version's names, as `_scan_counts` does.
 
 ## Parameter Namespacing
 

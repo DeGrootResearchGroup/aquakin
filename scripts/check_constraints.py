@@ -71,7 +71,7 @@ def resolve(uv: str, version: str) -> subprocess.CompletedProcess:
     uv : str
         Path to the ``uv`` executable.
     version : str
-        The Python version to resolve for, such as ``"3.11"``.
+        The Python version to resolve for, such as ``"3.12"``.
 
     Returns
     -------

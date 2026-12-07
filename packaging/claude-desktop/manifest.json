@@ -32,6 +32,6 @@
   "tools_generated": true,
   "compatibility": {
     "platforms": ["darwin", "linux", "win32"],
-    "runtimes": { "python": ">=3.11" }
+    "runtimes": { "python": ">=3.12" }
   }
 }

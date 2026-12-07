@@ -382,12 +382,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The supported range is 3.11 to 3.13 (requires-python >= 3.11: the pinned
-        # jax/jaxlib 0.10 and diffrax 0.7 stack requires it). `unit` and `ui` run
-        # on the oldest and the newest supported version, 3.11 and 3.13, and are
-        # what guards both ends of the range; the expensive `integration` and
-        # `slow` jobs run on 3.12, so every supported version runs on every PR.
-        python-version: ["3.11", "3.13"]
+        # The supported range is 3.12 to 3.14 (requires-python >= 3.12: the
+        # jax/jaxlib 0.12.1 floor requires it). `unit` and `ui` run on the oldest
+        # and the newest supported version, 3.12 and 3.14, and are what guards
+        # both ends of the range; the expensive `integration` and `slow` jobs run
+        # on 3.12.
+        python-version: ["3.12", "3.14"]
         group: [1, 2]
     steps:
       - uses: actions/checkout@v7
@@ -458,9 +458,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 3.12 only: integration is the expensive fast job; the ends of the
-        # supported range are guarded by the 3.11 / 3.13 `unit` and `ui` jobs
-        # (see `unit`).
+        # 3.12 only: integration is the expensive fast job; 3.14 is guarded by
+        # the `unit` and `ui` jobs (see `unit`).
         python-version: ["3.12"]
         group: [1, 2, 3, 4, 5, 6]
     steps:
@@ -539,7 +538,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.13"]
+        python-version: ["3.12", "3.14"]
     steps:
       - uses: actions/checkout@v7
 
@@ -893,9 +892,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 3.12 only, like `integration`: the slow suite is expensive, and the
-        # ends of the supported range are guarded by the 3.11 / 3.13 `unit` and
-        # `ui` jobs.
+        # 3.12 only, like `integration`: the slow suite is expensive, and 3.14
+        # is guarded by the `unit` and `ui` jobs.
         python-version: ["3.12"]
         group: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
@@ -1183,9 +1181,9 @@ jobs:
         with:
           # 3.12 only: the validation suite is the heaviest in the repo, so it is
           # run on a single interpreter as a deliberate cost-saving, like
-          # `integration` and `slow`. The `unit` and `ui` jobs exercise 3.11 +
-          # 3.13, so a 3.11- or 3.13-specific *validation* (not unit-path) regression is
-          # the accepted, narrow blind spot; widen the matrix here if that ever
+          # `integration` and `slow`. The `unit` and `ui` jobs exercise 3.14,
+          # so a 3.14-specific *validation* (not unit-path) regression is the
+          # accepted, narrow blind spot; widen the matrix here if that ever
           # proves to bite.
           python-version: "3.12"
           cache: pip
