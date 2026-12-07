@@ -267,6 +267,7 @@ aquakin/
 │   │   ├── asm3.yaml                # ASM3 (storage products replace hydrolysis)  [SUMO-derived]
 │   │   ├── asm3_2step.yaml          # ASM3 + two-step nitrification/denitrification (explicit NO2; Kaelin 2009)
 │   │   ├── asm3_2step_n2o.yaml      # asm3_2step + two-pathway AOB N2O (NH2OH/NO/N2O; Pocquet 2016); extends: asm3_2step
+│   │   ├── asmn_n2o.yaml            # ASMN (Hiatt & Grady 2008; 4-step denitrification) + two-pathway AOB N2O (Pocquet 2016); ASM1 base
 │   │   ├── asm3_2step_anammox.yaml  # asm3_2step + anammox (NH4+NO2->N2; Strous 1998/1999); extends: asm3_2step
 │   │   ├── asm3_2step_comammox.yaml # asm3_2step + comammox complete nitrifier (Kits 2017); extends: asm3_2step
 │   │   ├── asm3_biop.yaml           # ASM3 + bio-P extension           [SUMO-derived]

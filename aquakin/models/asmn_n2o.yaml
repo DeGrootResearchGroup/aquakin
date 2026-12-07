@@ -1,0 +1,422 @@
+model:
+  name: asmn_n2o
+  version: "1.0"
+  description: >
+    Activated Sludge Model for Nitrogen (ASMN) of Hiatt & Grady (2008) with its
+    single-step ammonia oxidation replaced by the two-pathway ammonia-oxidizing
+    bacteria (AOB) model of Pocquet et al. (2016). Nitrous oxide (N2O) is
+    produced and consumed by both microbial groups.
+
+    Heterotrophs denitrify in four steps (NO3 -> NO2 -> NO -> N2O -> N2), each
+    with its own anoxic growth factor, half-saturation constant, and nitric
+    oxide (NO) inhibition (ASMN processes R2 to R5). Nitrite-oxidizing bacteria
+    (NOB) grow on free nitrous acid (FNA) with substrate inhibition and free
+    ammonia (FA) inhibition, and can grow mixotrophically on readily
+    biodegradable substrate. Assimilative nitrate reduction to ammonia (ANRA)
+    supplies growth nitrogen when ammonia runs out.
+
+    AOB oxidize free ammonia to hydroxylamine (NH2OH), then to NO and nitrite.
+    N2O comes from two AOB pathways: NO reduction coupled to NH2OH oxidation
+    (the NN pathway) and FNA reduction coupled to NH2OH oxidation (the ND
+    pathway). The ND pathway rises as dissolved oxygen falls, to a maximum,
+    then falls toward zero oxygen. NO is one dissolved pool shared by AOB and
+    heterotrophs.
+
+    State names follow ASM1 wherever the meaning is the same (SS, XB_H, SO,
+    SNH, SND, XND, SALK, ...), so ASM1-style influent files map by name. XP is
+    the ASMN biomass debris (X_D). SNO is nitric oxide, not nitrate; nitrate is
+    SNO3.
+
+    Free ammonia and free nitrous acid are computed from total ammonia and
+    total nitrite at the pH and temperature conditions (Anthonisen
+    equilibria). pH is a fixed condition here, not a computed state.
+
+    Scope. The ASMN salt, nitrification-inhibitor, and priority-pollutant
+    components (S_Z, S_J, S_W) and their processes (R17, R18) are not
+    included. ASMN describes the temperature dependence of growth with a
+    Ratkowsky function whose coefficients are not published in the paper, so
+    the heterotroph and NOB constants are the 20 degC defaults with no
+    temperature correction. The AOB growth rate carries the Arrhenius
+    correction of Pocquet et al. (2016). Gas stripping of NO and N2O is a
+    reactor concern and is not modelled here, so the dissolved states close
+    the nitrogen balance.
+  references:
+    - "Hiatt, W.C. & Grady, C.P.L. Jr. (2008). An updated process model for carbon oxidation, nitrification, and denitrification. Water Environment Research 80(11), 2145-2156."
+    - "Pocquet, M., Wu, Z., Queinnec, I. & Sperandio, M. (2016). A two pathway model for N2O emissions by ammonium oxidizing bacteria supported by the NO/N2O variation. Water Research 88, 948-959."
+
+# Conservation metadata, per species, in its own measure. COD of the reduced
+# nitrogen species is the electron COD referenced to ammonia (8 g O2 per mol
+# e-): NH2OH 2 e-, N2 3 e-, N2O 4 e-, NO 5 e-, NO2 6 e-, NO3 8 e- per N.
+# Charge is in mol per unit: NH4+ +1/14, NO2- and NO3- -1/14 per g N; SALK is
+# the alkalinity in mol/m3 (one mol of negative charge per mol).
+species:
+  - {name: SI,     default_concentration: 30.0,  units: "g_COD/m3", description: "Soluble inert organic matter",                      composition: {COD: 1.0}}
+  - {name: SS,     default_concentration: 60.0,  units: "g_COD/m3", description: "Readily biodegradable substrate",                   composition: {COD: 1.0}}
+  - {name: XI,     default_concentration: 25.0,  units: "g_COD/m3", description: "Particulate inert organic matter",                  composition: {COD: 1.0}}
+  - {name: XS,     default_concentration: 200.0, units: "g_COD/m3", description: "Slowly biodegradable substrate",                    composition: {COD: 1.0}}
+  - {name: XB_H,   default_concentration: 500.0, units: "g_COD/m3", description: "Active heterotrophic biomass",                      composition: {COD: 1.0, N: 0.086}}
+  - {name: XB_AOB, default_concentration: 50.0,  units: "g_COD/m3", description: "Active ammonia-oxidizing biomass (AOB)",            composition: {COD: 1.0, N: 0.086}}
+  - {name: XB_NOB, default_concentration: 25.0,  units: "g_COD/m3", description: "Active nitrite-oxidizing biomass (NOB)",            composition: {COD: 1.0, N: 0.086}}
+  - {name: XP,     default_concentration: 50.0,  units: "g_COD/m3", description: "Debris from biomass death and lysis (ASMN X_D)",    composition: {COD: 1.0, N: 0.06}}
+  - {name: SO,     default_concentration: 2.0,   units: "g_O2/m3",  description: "Dissolved oxygen",                                  composition: {COD: -1.0}}
+  - {name: SNO3,   default_concentration: 5.0,   units: "g_N/m3",   description: "Nitrate nitrogen",                                  composition: {COD: -4.571428571428571, N: 1.0, charge: -0.07142857142857142}}
+  - {name: SNO2,   default_concentration: 0.5,   units: "g_N/m3",   description: "Nitrite nitrogen (total, NO2- + HNO2)",             composition: {COD: -3.4285714285714284, N: 1.0, charge: -0.07142857142857142}}
+  - {name: SNO,    default_concentration: 0.0,   units: "g_N/m3",   description: "Nitric oxide nitrogen (dissolved)",                 composition: {COD: -2.857142857142857, N: 1.0}}
+  - {name: SN2O,   default_concentration: 0.0,   units: "g_N/m3",   description: "Nitrous oxide nitrogen (dissolved)",                composition: {COD: -2.2857142857142856, N: 1.0}}
+  - {name: SN2,    default_concentration: 0.0,   units: "g_N/m3",   description: "Dinitrogen gas nitrogen (dissolved)",               composition: {COD: -1.7142857142857142, N: 1.0}}
+  - {name: SNH,    default_concentration: 10.0,  units: "g_N/m3",   description: "Ammonia nitrogen (total, NH4+ + NH3)",              composition: {N: 1.0, charge: 0.07142857142857142}}
+  - {name: SNH2OH, default_concentration: 0.0,   units: "g_N/m3",   description: "Hydroxylamine nitrogen, AOB intermediate",          composition: {COD: -1.1428571428571428, N: 1.0}}
+  - {name: SND,    default_concentration: 1.0,   units: "g_N/m3",   description: "Soluble biodegradable organic nitrogen",            composition: {N: 1.0}}
+  - {name: XND,    default_concentration: 5.0,   units: "g_N/m3",   description: "Particulate biodegradable organic nitrogen",        composition: {N: 1.0}}
+  - {name: SALK,   default_concentration: 5.0,   units: "mol/m3",   description: "Alkalinity",                                        composition: {charge: -1.0}}
+
+conditions:
+  - name: T
+    description: "Temperature (K). Sets the free ammonia and free nitrous acid equilibria and the AOB growth-rate correction."
+    default: 293.15
+  - name: pH
+    description: "Operating pH (fixed). Sets the free ammonia and free nitrous acid fractions."
+    default: 7.0
+
+# Clamp concentrations to >= 0 when evaluating the rates, as in asm1. The raw
+# state still drives transport, so this is the identity at feasible states.
+clip_negative_states: true
+
+parameters:
+  # --- Heterotrophs (Hiatt & Grady 2008, Table 2; 20 degC) ---
+  muH:     {value: 6.25,  units: "1/d",          bounds: [1.0, 15.0],    transform: positive_log}
+  bH:      {value: 0.408, units: "1/d",          bounds: [0.05, 2.0],    transform: positive_log}
+  Y_H:     {value: 0.6,   units: "g_COD/g_COD",  bounds: [0.3, 0.85],    transform: logit}
+  eta_Y:   {value: 0.9,   units: "-",            bounds: [0.5, 1.0],     transform: logit}
+  eta_g2:  {value: 0.28,  units: "-",            bounds: [0.01, 1.0],    transform: logit}
+  eta_g3:  {value: 0.16,  units: "-",            bounds: [0.01, 1.0],    transform: logit}
+  eta_g4:  {value: 0.35,  units: "-",            bounds: [0.01, 1.0],    transform: logit}
+  eta_g5:  {value: 0.35,  units: "-",            bounds: [0.01, 1.0],    transform: logit}
+  KS1:     {value: 20.0,  units: "g_COD/m3",     bounds: [1.0, 200.0],   transform: positive_log}
+  KS2:     {value: 20.0,  units: "g_COD/m3",     bounds: [1.0, 200.0],   transform: positive_log}
+  KS3:     {value: 20.0,  units: "g_COD/m3",     bounds: [1.0, 200.0],   transform: positive_log}
+  KS4:     {value: 20.0,  units: "g_COD/m3",     bounds: [1.0, 200.0],   transform: positive_log}
+  KS5:     {value: 40.0,  units: "g_COD/m3",     bounds: [1.0, 200.0],   transform: positive_log}
+  KOH1:    {value: 0.1,   units: "g_O2/m3",      bounds: [0.01, 2.0],    transform: positive_log}
+  KOH2:    {value: 0.1,   units: "g_O2/m3",      bounds: [0.01, 2.0],    transform: positive_log}
+  KOH3:    {value: 0.1,   units: "g_O2/m3",      bounds: [0.01, 2.0],    transform: positive_log}
+  KOH4:    {value: 0.1,   units: "g_O2/m3",      bounds: [0.01, 2.0],    transform: positive_log}
+  KOH5:    {value: 0.1,   units: "g_O2/m3",      bounds: [0.01, 2.0],    transform: positive_log}
+  KNO3:    {value: 0.2,   units: "g_N/m3",       bounds: [0.01, 5.0],    transform: positive_log}
+  KNO2:    {value: 0.2,   units: "g_N/m3",       bounds: [0.01, 5.0],    transform: positive_log}
+  KNO_H:   {value: 0.05,  units: "g_N/m3",       bounds: [0.001, 1.0],   transform: positive_log}
+  KN2O:    {value: 0.05,  units: "g_N/m3",       bounds: [0.001, 1.0],   transform: positive_log}
+  KI3NO:   {value: 0.5,   units: "g_N/m3",       bounds: [0.01, 5.0],    transform: positive_log}
+  KI4NO:   {value: 0.3,   units: "g_N/m3",       bounds: [0.01, 5.0],    transform: positive_log}
+  KI5NO:   {value: 0.075, units: "g_N/m3",       bounds: [0.001, 1.0],   transform: positive_log}
+  # Ammonia limitation of heterotrophic growth (ASMN eq 19).
+  KN1:     {value: 0.1,   units: "g_N/m3",       bounds: [0.001, 1.0],   transform: positive_log}
+  # --- ANRA (R6, R7) ---
+  K6NO3:   {value: 0.1,   units: "g_N/m3",       bounds: [0.001, 1.0],   transform: positive_log}
+  KI6NO2:  {value: 0.05,  units: "g_N/m3",       bounds: [0.001, 1.0],   transform: positive_log}
+  KI6NH:   {value: 0.05,  units: "g_N/m3",       bounds: [0.001, 1.0],   transform: positive_log}
+  K7NO2:   {value: 0.1,   units: "g_N/m3",       bounds: [0.001, 1.0],   transform: positive_log}
+  KI7NH:   {value: 0.05,  units: "g_N/m3",       bounds: [0.001, 1.0],   transform: positive_log}
+  # ANRA runs 20% above the nitrogen demand of growth (the 1.2 of ASMN eqs 12, 13).
+  f_ANRA:  {value: 1.2,   units: "-",            bounds: [1.0, 2.0],     transform: positive_log}
+  # --- NOB (Hiatt & Grady 2008, Table 2; 20 degC) ---
+  muNOB:   {value: 0.78,  units: "1/d",          bounds: [0.1, 3.0],     transform: positive_log}
+  bNOB:    {value: 0.096, units: "1/d",          bounds: [0.01, 0.5],    transform: positive_log}
+  Y_NOB:   {value: 0.06,  units: "g_COD/g_N",    bounds: [0.01, 0.3],    transform: logit}
+  beta_g:  {value: 6.0,   units: "-",            bounds: [0.0, 20.0],    transform: none}
+  KS11:    {value: 20.0,  units: "g_COD/m3",     bounds: [1.0, 200.0],   transform: positive_log}
+  KOA2:    {value: 1.2,   units: "g_O2/m3",      bounds: [0.05, 5.0],    transform: positive_log}
+  K_FNA:   {value: 1.0e-4, units: "g_N/m3",      bounds: [1.0e-6, 1.0e-2], transform: positive_log}
+  KI10FNA: {value: 0.04,  units: "g_N/m3",       bounds: [1.0e-3, 1.0],  transform: positive_log}
+  KI10FA:  {value: 0.2,   units: "g_N/m3",       bounds: [1.0e-3, 5.0],  transform: positive_log}
+  # --- AOB decay (Hiatt & Grady 2008; AOB growth itself is Pocquet's, below) ---
+  bAOB:    {value: 0.096, units: "1/d",          bounds: [0.01, 0.5],    transform: positive_log}
+  # --- Decay, hydrolysis, ammonification (Hiatt & Grady 2008, Table 2) ---
+  f_D:     {value: 0.08,  units: "-",            bounds: [0.02, 0.2],    transform: logit}
+  i_XB:    {value: 0.086, units: "g_N/g_COD",    bounds: [0.04, 0.15],   transform: logit}
+  i_XD:    {value: 0.06,  units: "g_N/g_COD",    bounds: [0.02, 0.1],    transform: logit}
+  eta_h:   {value: 0.4,   units: "-",            bounds: [0.05, 1.0],    transform: logit}
+  kh:      {value: 2.208, units: "1/d",          bounds: [0.1, 10.0],    transform: positive_log}
+  KX:      {value: 0.15,  units: "-",            bounds: [0.01, 1.0],    transform: positive_log}
+  # Table 2 prints the ammonification unit as L/(mg biomass COD h). The value
+  # 0.1608 is taken per day, consistent with the ASM1 default the paper adopts
+  # and with the per-day hydrolysis coefficient beside it.
+  ka:      {value: 0.1608, units: "m3/(g_COD*d)", bounds: [0.005, 2.0],  transform: positive_log}
+
+  # --- AOB two-pathway model (Pocquet et al. 2016, Table 5; 20 degC) ---
+  # Growth rate 0.0325 1/h = 0.78 1/d, Arrhenius theta = exp(0.094).
+  muAOB:        {value: 0.78,   units: "1/d",       bounds: [0.1, 3.0],       transform: positive_log, temperature: {theta: 1.098560, ref_T: 293.15}}
+  Y_AOB:        {value: 0.15,   units: "g_COD/g_N", bounds: [0.05, 0.4],      transform: logit}
+  eta_ND:       {value: 0.25,   units: "-",         bounds: [0.01, 1.0],      transform: logit}
+  eta_NN:       {value: 0.0015, units: "-",         bounds: [1.0e-5, 0.1],    transform: logit}
+  K_NH3_AOB:    {value: 0.20,   units: "g_N/m3",    bounds: [0.01, 2.0],      transform: positive_log}
+  K_NH2OH_AOB:  {value: 0.90,   units: "g_N/m3",    bounds: [0.05, 10.0],     transform: positive_log}
+  K_HNO2_AOB:   {value: 0.004,  units: "g_N/m3",    bounds: [1.0e-4, 0.1],    transform: positive_log}
+  K_NO_AOB_HAO: {value: 3.0e-4, units: "g_N/m3",    bounds: [1.0e-5, 0.01],   transform: positive_log}
+  K_NO_AOB_NN:  {value: 0.008,  units: "g_N/m3",    bounds: [1.0e-4, 0.5],    transform: positive_log}
+  KI_O2_AOB:    {value: 0.8,    units: "g_O2/m3",   bounds: [0.05, 10.0],     transform: positive_log}
+  K_O2_AOB_ND:  {value: 0.5,    units: "g_O2/m3",   bounds: [0.05, 10.0],     transform: positive_log}
+  K_O2_AOB_1:   {value: 1.0,    units: "g_O2/m3",   bounds: [0.05, 10.0],     transform: positive_log}
+  K_O2_AOB_2:   {value: 0.6,    units: "g_O2/m3",   bounds: [0.05, 10.0],     transform: positive_log}
+  # Near-step ammonium switch on AOB growth: growth stops only when SNH = 0.
+  K_NH_limit:   {value: 1.0e-12, units: "g_N/m3",   bounds: [1.0e-14, 1.0e-6], transform: positive_log}
+
+expressions:
+  # --- Equilibria (Anthonisen et al. form, as used in ASMN eqs 2-5) ---
+  # NH4+ <-> NH3: K_B/K_W = exp(6344 / T). HNO2 <-> NO2-: K_A = exp(-2300 / T).
+  # pH_switch(pKa) = 1 / (1 + 10^(pH - pKa)) is the acid fraction.
+  pKa_NH4: "6344.0 / ({T} * 2.302585092994046)"
+  pKa_HNO2: "2300.0 / ({T} * 2.302585092994046)"
+  S_FA: "[SNH] * (1 - pH_switch(pKa_NH4))"
+  S_FNA: "[SNO2] * pH_switch(pKa_HNO2)"
+
+  # --- Heterotroph growth (ASMN R1-R5). muH includes the ammonia switch of eq 19. ---
+  f_NH_H: "[SNH] / (KN1 + [SNH])"
+  R1: "muH * f_NH_H * [XB_H] * [SS] / (KS1 + [SS]) * [SO] / (KOH1 + [SO])"
+  R2: "muH * f_NH_H * eta_g2 * [XB_H] * [SS] / (KS2 + [SS]) * [SNO3] / (KNO3 + [SNO3]) * KOH2 / (KOH2 + [SO])"
+  R3: "muH * f_NH_H * eta_g3 * [XB_H] * [SS] / (KS3 + [SS]) * [SNO2] / (KNO2 + [SNO2]) * KOH3 / (KOH3 + [SO]) * KI3NO / (KI3NO + [SNO])"
+  R4: "muH * f_NH_H * eta_g4 * [XB_H] * [SS] / (KS4 + [SS]) * [SNO] / (KNO_H + [SNO] + [SNO] * [SNO] / KI4NO) * KOH4 / (KOH4 + [SO])"
+  R5: "muH * f_NH_H * eta_g5 * [XB_H] * [SS] / (KS5 + [SS]) * [SN2O] / (KN2O + [SN2O]) * KOH5 / (KOH5 + [SO]) * KI5NO / (KI5NO + [SNO])"
+
+  # --- AOB (Pocquet 2016, Table 3). Maximum rates derive from the growth rate:
+  # q_AMO = q_HAO = muAOB / Y_AOB; the N2O rates scale q_HAO by eta_NN, eta_ND. ---
+  q_AOB_HAO: "muAOB / Y_AOB"
+  f_O2_ND: "[SO] / (K_O2_AOB_ND + (1 - 2 * (K_O2_AOB_ND / KI_O2_AOB) ** 0.5) * [SO] + [SO] * [SO] / KI_O2_AOB)"
+  R_AMO: "q_AOB_HAO * [SO] / ([SO] + K_O2_AOB_1) * S_FA / (S_FA + K_NH3_AOB) * [XB_AOB]"
+  R_HAO_growth: "muAOB * [SO] / ([SO] + K_O2_AOB_2) * [SNH2OH] / ([SNH2OH] + K_NH2OH_AOB) * [SNH] / ([SNH] + K_NH_limit) * [XB_AOB]"
+  R_HAO_NO: "q_AOB_HAO * [SO] / ([SO] + K_O2_AOB_2) * [SNO] / ([SNO] + K_NO_AOB_HAO) * [XB_AOB]"
+  R_NN: "q_AOB_HAO * eta_NN * [SNH2OH] / ([SNH2OH] + K_NH2OH_AOB) * [SNO] / ([SNO] + K_NO_AOB_NN) * [XB_AOB]"
+  R_ND: "q_AOB_HAO * eta_ND * [SNH2OH] / ([SNH2OH] + K_NH2OH_AOB) * S_FNA / (S_FNA + K_HNO2_AOB) * f_O2_ND * [XB_AOB]"
+
+  # --- NOB (ASMN R10, R11) ---
+  R10: "muNOB * [XB_NOB] * S_FNA / (K_FNA + S_FNA + S_FNA * S_FNA / KI10FNA) * [SO] / (KOA2 + [SO]) * KI10FA / (KI10FA + S_FA)"
+  R11: "beta_g * [SS] / (KS11 + [SS]) * R10"
+
+  # --- Ammonification and hydrolysis (ASMN R14-R16) ---
+  R14: "ka * [SND] * [XB_H]"
+  S_NOX_sum: "[SNO3] + [SNO2] + [SNO] + [SN2O]"
+  f_hyd: "[SO] / (KOH1 + [SO]) + eta_h * KOH1 / (KOH1 + [SO]) * S_NOX_sum / (KNO3 + S_NOX_sum)"
+  R15: "safe_div(kh * [XS] * [XB_H], KX * [XB_H] + [XS]) * f_hyd"
+  R16: "safe_div(kh * [XND] * [XB_H], KX * [XB_H] + [XS]) * f_hyd"
+
+  # --- ANRA (ASMN R6, R7): nitrogen demand of growth less ammonification. AOB
+  # growth (R9 in ASMN) is the Pocquet growth process here. The demand is floored
+  # at zero so ANRA never runs in reverse. ---
+  N_demand: "max(R1 + R2 + R3 + R4 + R5 + R_HAO_growth + R10 + R11 - R14, 0.0)"
+  R6: "f_ANRA * i_XB * [SNO3] / (K6NO3 + [SNO3]) * KI6NH / (KI6NH + [SNH]) * KI6NO2 / (KI6NO2 + [SNO2]) * N_demand"
+  R7: "f_ANRA * i_XB * [SNO2] / (K7NO2 + [SNO2]) * KI7NH / (KI7NH + [SNH]) * N_demand"
+
+# Stoichiometry follows ASMN Table 4 and Pocquet Table 2, with oxygen written in
+# the ASM1 sign convention (consumption negative). The rounded electron factors
+# of the published tables (1.14, 1.143, 0.571, 3.43, 4.57) are written as the
+# exact ratios they stand for (16/14, 8/14, 48/14, 64/14), so COD, N, and
+# charge close to machine precision.
+reactions:
+  - name: R1_aerobic_growth_heterotrophs
+    description: "Aerobic heterotrophic growth on SS."
+    reference: "Hiatt & Grady (2008)"
+    rate: "R1"
+    stoichiometry:
+      SS:   "-1 / Y_H"
+      XB_H: 1.0
+      SO:   "-(1 - Y_H) / Y_H"
+      SNH:  "-i_XB"
+      SALK: "-i_XB / 14"
+
+  - name: R2_anoxic_growth_heterotrophs_NO3_to_NO2
+    description: "Anoxic heterotrophic growth, nitrate reduced to nitrite."
+    reference: "Hiatt & Grady (2008)"
+    rate: "R2"
+    stoichiometry:
+      SS:   "-1 / (Y_H * eta_Y)"
+      XB_H: 1.0
+      SNO3: "-(1 - Y_H * eta_Y) / ((16 / 14) * Y_H * eta_Y)"
+      SNO2: "(1 - Y_H * eta_Y) / ((16 / 14) * Y_H * eta_Y)"
+      SNH:  "-i_XB"
+      SALK: "-i_XB / 14"
+
+  - name: R3_anoxic_growth_heterotrophs_NO2_to_NO
+    description: "Anoxic heterotrophic growth, nitrite reduced to nitric oxide."
+    reference: "Hiatt & Grady (2008)"
+    rate: "R3"
+    stoichiometry:
+      SS:   "-1 / (Y_H * eta_Y)"
+      XB_H: 1.0
+      SNO2: "-(1 - Y_H * eta_Y) / ((8 / 14) * Y_H * eta_Y)"
+      SNO:  "(1 - Y_H * eta_Y) / ((8 / 14) * Y_H * eta_Y)"
+      SNH:  "-i_XB"
+      SALK: "-i_XB / 14 + (1 - Y_H * eta_Y) / (14 * (8 / 14) * Y_H * eta_Y)"
+
+  - name: R4_anoxic_growth_heterotrophs_NO_to_N2O
+    description: "Anoxic heterotrophic growth, nitric oxide reduced to nitrous oxide."
+    reference: "Hiatt & Grady (2008)"
+    rate: "R4"
+    stoichiometry:
+      SS:   "-1 / (Y_H * eta_Y)"
+      XB_H: 1.0
+      SNO:  "-(1 - Y_H * eta_Y) / ((8 / 14) * Y_H * eta_Y)"
+      SN2O: "(1 - Y_H * eta_Y) / ((8 / 14) * Y_H * eta_Y)"
+      SNH:  "-i_XB"
+      SALK: "-i_XB / 14"
+
+  - name: R5_anoxic_growth_heterotrophs_N2O_to_N2
+    description: "Anoxic heterotrophic growth, nitrous oxide reduced to dinitrogen."
+    reference: "Hiatt & Grady (2008)"
+    rate: "R5"
+    stoichiometry:
+      SS:   "-1 / (Y_H * eta_Y)"
+      XB_H: 1.0
+      SN2O: "-(1 - Y_H * eta_Y) / ((8 / 14) * Y_H * eta_Y)"
+      SN2:  "(1 - Y_H * eta_Y) / ((8 / 14) * Y_H * eta_Y)"
+      SNH:  "-i_XB"
+      SALK: "-i_XB / 14"
+
+  - name: R6_ANRA_NO3_to_NO2
+    description: "Assimilative nitrate reduction to nitrite, SS as electron donor."
+    reference: "Hiatt & Grady (2008)"
+    rate: "R6"
+    stoichiometry:
+      SS:   -1.1428571428571428   # 16/14
+      SNO3: -1.0
+      SNO2: 1.0
+
+  - name: R7_ANRA_NO2_to_NH
+    description: "Assimilative nitrite reduction to ammonia, SS as electron donor."
+    reference: "Hiatt & Grady (2008)"
+    rate: "R7"
+    stoichiometry:
+      SS:   -3.4285714285714284   # 48/14
+      SNO2: -1.0
+      SNH:  1.0
+      SALK: 0.14285714285714285   # 1/7
+
+  - name: R8_decay_heterotrophs
+    description: "Death and lysis of heterotrophs."
+    reference: "Hiatt & Grady (2008)"
+    rate: "bH * [XB_H]"
+    stoichiometry:
+      XB_H: -1.0
+      XS:   "1 - f_D"
+      XP:   "f_D"
+      XND:  "i_XB - f_D * i_XD"
+
+  - name: AOB_1_NH3_oxidation_to_NH2OH
+    description: "AMO: free ammonia oxidized to hydroxylamine, oxygen consumed."
+    reference: "Pocquet et al. (2016)"
+    rate: "R_AMO"
+    stoichiometry:
+      SNH:    -1.0
+      SNH2OH: 1.0
+      SO:     -1.1428571428571428   # 8/7
+      SALK:   -0.07142857142857142  # 1/14
+
+  - name: AOB_2_NH2OH_oxidation_to_NO_growth
+    description: "HAO: hydroxylamine oxidized to nitric oxide, AOB growth."
+    reference: "Pocquet et al. (2016)"
+    rate: "R_HAO_growth"
+    stoichiometry:
+      SNH:    "-i_XB"
+      SNH2OH: "-1 / Y_AOB"
+      SNO:    "1 / Y_AOB"
+      SO:     "-(12 / 7 - Y_AOB) / Y_AOB"
+      XB_AOB: 1.0
+      SALK:   "-i_XB / 14"
+
+  - name: AOB_3_NO_oxidation_to_NO2
+    description: "HAO: nitric oxide oxidized to nitrite, oxygen consumed."
+    reference: "Pocquet et al. (2016)"
+    rate: "R_HAO_NO"
+    stoichiometry:
+      SNO:  -1.0
+      SNO2: 1.0
+      SO:   -0.5714285714285714    # 4/7
+      SALK: -0.07142857142857142   # 1/14
+
+  - name: AOB_4_N2O_production_NN_pathway
+    description: "NN pathway: NO reduced to N2O, coupled to hydroxylamine oxidation to nitrite."
+    reference: "Pocquet et al. (2016)"
+    rate: "R_NN"
+    stoichiometry:
+      SNH2OH: -1.0
+      SNO:    -4.0
+      SNO2:   1.0
+      SN2O:   4.0
+      SALK:   -0.07142857142857142  # 1/14
+
+  - name: AOB_5_N2O_production_ND_pathway
+    description: "ND pathway: free nitrous acid reduced to N2O, coupled to hydroxylamine oxidation."
+    reference: "Pocquet et al. (2016)"
+    rate: "R_ND"
+    stoichiometry:
+      SNH2OH: -1.0
+      SNO2:   -1.0
+      SN2O:   2.0
+      SALK:   0.07142857142857142   # 1/14
+
+  - name: R10_growth_NOB
+    description: "Autotrophic NOB growth on free nitrous acid."
+    reference: "Hiatt & Grady (2008)"
+    rate: "R10"
+    stoichiometry:
+      XB_NOB: 1.0
+      SO:     "-(16 / 14 - Y_NOB) / Y_NOB"
+      SNO3:   "1 / Y_NOB"
+      SNO2:   "-1 / Y_NOB"
+      SNH:    "-i_XB"
+      SALK:   "-i_XB / 14"
+
+  - name: R11_mixotrophic_growth_NOB
+    description: "Mixotrophic NOB growth on SS with oxygen."
+    reference: "Hiatt & Grady (2008)"
+    rate: "R11"
+    stoichiometry:
+      XB_NOB: 1.0
+      SS:     "-1 / Y_H"
+      SO:     "-(1 - Y_H) / Y_H"
+      SNH:    "-i_XB"
+      SALK:   "-i_XB / 14"
+
+  - name: R12_decay_AOB
+    description: "Death and lysis of AOB."
+    reference: "Hiatt & Grady (2008)"
+    rate: "bAOB * [XB_AOB]"
+    stoichiometry:
+      XB_AOB: -1.0
+      XS:     "1 - f_D"
+      XP:     "f_D"
+      XND:    "i_XB - f_D * i_XD"
+
+  - name: R13_decay_NOB
+    description: "Death and lysis of NOB."
+    reference: "Hiatt & Grady (2008)"
+    rate: "bNOB * [XB_NOB]"
+    stoichiometry:
+      XB_NOB: -1.0
+      XS:     "1 - f_D"
+      XP:     "f_D"
+      XND:    "i_XB - f_D * i_XD"
+
+  - name: R14_ammonification
+    description: "Ammonification of soluble organic nitrogen."
+    reference: "Hiatt & Grady (2008)"
+    rate: "R14"
+    stoichiometry:
+      SND:  -1.0
+      SNH:  1.0
+      SALK: 0.07142857142857142   # 1/14
+
+  - name: R15_hydrolysis_organics
+    description: "Hydrolysis of slowly biodegradable substrate, aerobic and anoxic."
+    reference: "Hiatt & Grady (2008)"
+    rate: "R15"
+    stoichiometry:
+      XS: -1.0
+      SS: 1.0
+
+  - name: R16_hydrolysis_organic_n
+    description: "Hydrolysis of particulate organic nitrogen, in proportion to XS hydrolysis."
+    reference: "Hiatt & Grady (2008)"
+    rate: "R16"
+    stoichiometry:
+      XND: -1.0
+      SND: 1.0
