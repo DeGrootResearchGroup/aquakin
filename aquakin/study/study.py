@@ -814,7 +814,7 @@ def check_study(path) -> StudyStatus:
         )
         try:
             now = _inputs(folder, study)[0]
-        except Exception as exc:
+        except (OSError, ValueError, yaml.YAMLError) as exc:
             now = None
             status.reasons.append(f"the {target} cannot be read: {exc}")
         if now is not None:

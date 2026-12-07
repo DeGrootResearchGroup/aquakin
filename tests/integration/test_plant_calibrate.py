@@ -14,6 +14,7 @@ import pytest
 
 import aquakin
 from aquakin import FreeICConfig, OptimizerConfig
+from aquakin.integrate._solver import StepBudgetError
 from aquakin.plant import CSTRUnit, Plant
 from aquakin.plant.influent import InfluentSeries
 from tests.conftest import FIXTURES
@@ -1338,7 +1339,7 @@ def test_plant_identifiability_pads_a_kinetic_only_vector(setpoint_plant, monkey
 
     def _stub(plant, observations, t_obs, free, *, params, **kw):
         pinned.append(float(params[plant.parameter_index(SETPOINT)]))
-        raise RuntimeError("stub")
+        raise StepBudgetError("stub")  # a failed solve: every grid point is fitted
 
     monkeypatch.setattr(ident, "calibrate_plant", _stub)
     with pytest.warns(UserWarning, match="inner fit failed"):

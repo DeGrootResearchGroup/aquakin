@@ -217,7 +217,10 @@ anyone but the original authors and rot immediately. Explain the code on its
 own terms (what the math/logic is and why), not by pointing at something the
 reader cannot see. Genuine scientific provenance belongs in a model YAML's
 `references:` block as a proper literature citation, not scattered through code
-comments.
+comments. One exception: the published names of a benchmark's reference
+implementation (the IWA BSM settlers `settler1dv4` / `settler1dv5_bsm2`,
+`MODELTYPE`, `asm1init`) may be named to say exactly which benchmark behaviour
+an option reproduces, since they are public and identify it precisely.
 
 
 ## Spelling Convention
