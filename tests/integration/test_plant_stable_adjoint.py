@@ -246,6 +246,35 @@ def test_stable_adjoint_endpoint_gradient_matches_closed_form(make_cstr_plant):
     assert float(jax.grad(final_a)(params)[0]) == pytest.approx(expected, rel=1e-7)
 
 
+def test_stable_adjoint_honours_both_step_budgets(make_cstr_plant):
+    """A differentiated solve stops at the integrator's ``max_steps`` as a
+    concrete solve does, and at ``DifferentiationConfig.adjoint_max_steps``: the
+    discrete adjoint's forward budget is the smaller of the two. A budget the
+    run fits in gives the same gradient as the defaults."""
+    plant = make_cstr_plant()
+    params = plant.default_parameters()
+
+    def final_a(p, **kw):
+        return plant.solve(t_span=(0.0, 20.0), params=p, **kw).state[-1, 0]
+
+    small = aquakin.IntegratorConfig(max_steps=2)
+    with pytest.raises(RuntimeError, match=r"step budget \(max_steps=2\)"):
+        final_a(params, integrator=small)
+    # The same message, naming the solve and the two limits its budget comes from.
+    budget = r"stable discrete-adjoint solve \(its budget is the smaller of .*step budget \(max_steps=2\)"
+    with pytest.raises(RuntimeError, match=budget):
+        jax.grad(lambda p: final_a(p, integrator=small))(params)
+    tight_buffer = aquakin.DifferentiationConfig(adjoint_max_steps=2)
+    with pytest.raises(RuntimeError, match=budget):
+        jax.grad(lambda p: final_a(p, diff=tight_buffer))(params)
+
+    enough = aquakin.IntegratorConfig(max_steps=500)
+    g_default = jax.grad(final_a)(params)
+    g_enough = jax.grad(lambda p: final_a(p, integrator=enough))(params)
+    assert float(g_default[0]) != 0.0
+    np.testing.assert_array_equal(np.asarray(g_enough), np.asarray(g_default))
+
+
 def test_stable_adjoint_colored_checks_the_solve_start_state(make_cstr_plant, monkeypatch):
     """The colored backward's coverage check runs at the solve's own concrete
     start state, which the plant hands to the builder, as well as at the

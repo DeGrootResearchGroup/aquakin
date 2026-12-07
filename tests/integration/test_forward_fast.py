@@ -132,6 +132,11 @@ def test_step_budget_exhaustion_raises():
     assert np.isnan(np.asarray(ys[-1])).all()
     with pytest.raises(RuntimeError, match=r"step budget \(max_steps=3\)"):
         check_solve_result(result, ys, max_steps=3, what="test solve")
+    # Under jax.jit the result is traced: the check goes into the program and
+    # raises the same message when it runs, not Diffrax's generic one.
+    traced = jax.jit(lambda r, y: check_solve_result(r, y, max_steps=3, what="test solve"))
+    with pytest.raises(RuntimeError, match=r"test solve hit its integrator step budget \(max_steps=3\)"):
+        jax.block_until_ready(traced(result, ys))
 
 
 def test_stalled_solve_raises():

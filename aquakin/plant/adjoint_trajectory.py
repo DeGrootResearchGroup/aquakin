@@ -27,7 +27,7 @@ from aquakin.integrate._common import (
     IntegratorConfig,
     friendly_solve_errors,
 )
-from aquakin.integrate._config import STABLE_REVERSE_DIFF
+from aquakin.integrate._config import STABLE_REVERSE_DIFF, stable_adjoint_step_budget
 from aquakin.plant.dynamic_solve import (
     _native_window,
     _solve_start,
@@ -195,9 +195,10 @@ def adjoint_trajectory(
     **solve_options
         ``rtol``, ``atol``, ``integrator``, ``diff`` and ``time_unit``, as for
         :meth:`solve`. ``diff`` must be the reverse stable adjoint (its
-        default); its ``adjoint_max_steps`` bounds the forward step count and
-        ``adjoint_low_memory`` recomputes the backward stages instead of saving
-        them.
+        default). The forward step count is bounded by the smaller of the
+        integrator's ``max_steps`` and the ``diff``'s ``adjoint_max_steps``,
+        and ``adjoint_low_memory`` recomputes the backward stages instead of
+        saving them.
 
     Returns
     -------
@@ -240,7 +241,9 @@ def adjoint_trajectory(
             cotangent=cotangent,
             rtol=rtol,
             atol=atol,
-            max_steps=int(opts["diff"].adjoint_max_steps),
+            max_steps=stable_adjoint_step_budget(
+                integrator.max_steps, opts["diff"].adjoint_max_steps
+            ),
             jacobian_builder=jac_builder,
             solver=integrator.solver,
             factormax=integrator.factormax,

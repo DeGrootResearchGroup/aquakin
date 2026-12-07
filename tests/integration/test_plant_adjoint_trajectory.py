@@ -60,6 +60,24 @@ def test_several_outputs_a_callable_and_a_time_unit(cstr_plant):
     np.testing.assert_allclose(in_min.lam, both.lam[0], rtol=1e-10, atol=0)
 
 
+def test_stops_at_the_integrators_max_steps(cstr_plant):
+    """The forward solve honours the integrator's ``max_steps`` as well as
+    ``adjoint_max_steps``: either one far too small for the run stops it with
+    the step-budget error."""
+    budget = r"step budget \(max_steps=2\)"
+    with pytest.raises(RuntimeError, match=budget):
+        cstr_plant.adjoint_trajectory(
+            ("tank", "A"), (0.0, _T), _TEVAL, integrator=aquakin.IntegratorConfig(max_steps=2)
+        )
+    with pytest.raises(RuntimeError, match=budget):
+        cstr_plant.adjoint_trajectory(
+            ("tank", "A"),
+            (0.0, _T),
+            _TEVAL,
+            diff=aquakin.DifferentiationConfig(adjoint_max_steps=2),
+        )
+
+
 def test_refuses_what_it_cannot_serve(cstr_plant, make_small_sbr_plant):
     span = (0.0, _T)
     with pytest.raises(TypeError, match=r"unexpected options \['dtmax'\]"):
