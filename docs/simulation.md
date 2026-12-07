@@ -8,6 +8,7 @@ in a whole **plant** (a flowsheet of units joined by streams and recycles).
 | simulate a batch test, a plug-flow reactor, a biofilm or a particle track; dose or switch during a run; set the integrator, or get a failing solve through | [Reactors](reactors.md) |
 | run the BSM1, BSM2 and A²O plants: steady state, initial states, dynamic runs, reading a plant solution, performance indices, cost and greenhouse gases; check a plant's units and mass balance | [Plant-wide simulation](plants.md) |
 | judge a plant of your own: its effluent against permit limits (means, maxima, percentiles, time over a value, loads), its energy, sludge, cost and carbon, from Python or as an `evaluate` study | [Judging a plant: effluent, energy and permit limits](plant_evaluation.md) |
+| compare what-if runs of one plant: named scenarios or a sweep of one or two settings, each run evaluated and set side by side, and a change to the flowsheet itself compared as a second flowsheet | [Comparing scenarios: what-if studies](scenario_studies.md) |
 | build a treatment plant of your own from the unit operations: ports and recycles, an activated-sludge line, units of different models, tanks, biofilm carriers, SBRs, clarifiers, disinfection, temperature | [Building a flowsheet](custom_flowsheets.md) |
 | drive a plant with a measured record, a feed that follows a pattern, a pump schedule, or laboratory and SCADA records | [Influents](influents.md) |
 | save a plant as a file, lay out a project folder, run reproducible studies from Python or the command line, or draw and edit it in the browser | [Flowsheet files, studies and the editor](plant_files.md) |
@@ -20,6 +21,7 @@ in a whole **plant** (a flowsheet of units joined by streams and recycles).
 reactors
 plants
 plant_evaluation
+scenario_studies
 custom_flowsheets
 influents
 plant_files

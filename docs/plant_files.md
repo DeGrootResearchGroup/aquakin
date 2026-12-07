@@ -281,6 +281,11 @@ and by what margin). Like a posterior, it goes stale with its simulation, and
 freezing it keeps a frozen copy of the simulation. [Judging a plant](plant_evaluation.md) walks
 through an evaluation from Python and as a study.
 
+A `scenarios` study runs the flowsheet under several named sets of parameter
+values, or over a sweep of one or two parameters, evaluates each run as an
+`evaluate` study would and sets them side by side in `comparison.csv`;
+[Comparing scenarios](scenario_studies.md) walks through one.
+
 A study follows the flowsheet: once a setting, a connection, a model or an
 influent table it was run on changes, `check` reports it **stale** and names
 what changed. A newer aquakin is noted but does not make a result stale; read

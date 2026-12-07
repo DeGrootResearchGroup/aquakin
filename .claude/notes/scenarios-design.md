@@ -136,6 +136,13 @@ results/
 - `query_results` and `mass_balance` pass `scenario` through to
   `read_results` and `study_mass_balance`.
 
+## The docs page
+
+- `docs/scenario_studies.md` (the Simulation section): named scenarios, a
+  sweep, runs in time, and the structural-change route: a second flowsheet
+  file named by a simulate study's `flowsheet:`, compared with
+  `study_comparison`. Its numbers are checked by the page's hidden blocks.
+
 ## Steps
 
 1. The kind: schema, runner (the simulate writer per scenario), `scenarios.yaml`,
