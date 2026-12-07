@@ -21,8 +21,13 @@ class Source(NamedTuple):
         The shipped model's name, or the file's resolved path.
     fingerprint : str
         The sha256 of the content it was built from.
+    bases : tuple of (kind, location)
+        A model's ``extends:`` chain as the loader resolved it, nearest base
+        first, each named as ``kind`` and ``location`` are above; empty for a
+        model that extends nothing and for an influent table.
     """
 
     kind: Literal["shipped", "file"]
     location: str
     fingerprint: str
+    bases: tuple[tuple[Literal["shipped", "file"], str], ...] = ()

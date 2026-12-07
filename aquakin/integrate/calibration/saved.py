@@ -191,8 +191,9 @@ def _model_record(model, problem=None) -> dict:
     compiled = [model] if isinstance(model, CompiledModel) else list(model.models)
     fingerprints = {}
     for m in compiled:
-        source = tuple(getattr(m, "_aquakin_source", ()) or ())
-        fingerprints[m.name] = source[2] if len(source) == 3 else None
+        # A result built by hand may name a stand-in; only a loaded model has a source.
+        source = m._aquakin_source if isinstance(m, CompiledModel) else None
+        fingerprints[m.name] = source.fingerprint if source is not None else None
     outputs = None
     if problem is not None:
         n_out = int(problem.n_observed)

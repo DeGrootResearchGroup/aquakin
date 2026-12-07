@@ -3,6 +3,7 @@ shipped model family, following the run's composition parameters, and the unit
 it measures in. These read the model only; the plant-wide tests are in
 ``tests/integration/test_plant_measures.py``."""
 
+import os
 from pathlib import Path
 
 import numpy as np
@@ -137,17 +138,21 @@ def test_the_composition_base_of_file_chains(tmp_path):
     (tmp_path / "top.yaml").write_text("model:\n  name: top1\n  extends: base.yaml\n")
     top = aquakin.load_model_from_file(tmp_path / "top.yaml")
     assert composition_base(top) == "asm1"
-    # A base with other species, and a file that has gone, give no base.
+    # A base with other species gives no base.
     (tmp_path / "more.yaml").write_text(
         "model:\n  name: more\n  extends: asm1\n"
         "species:\n  - {name: XEXTRA, units: g/m3, default_concentration: 0.0}\n"
     )
     assert composition_base(aquakin.load_model_from_file(tmp_path / "more.yaml")) is None
-    (tmp_path / "top.yaml").unlink()
-    assert composition_base(top) is None
+    # The base is the chain the model was built from, recorded when it was
+    # loaded: a file of the chain removed since does not change it.
+    (tmp_path / "base.yaml").unlink()
+    assert composition_base(top) == "asm1"
 
 
-def test_a_file_chain_edited_into_a_loop_after_loading_has_no_base(tmp_path):
+def test_a_file_chain_edited_after_loading_keeps_the_base_it_was_built_from(tmp_path):
+    """Editing a base into a loop after loading leaves the loaded model's base
+    as it was built; only a reload reads the edit (and refuses the loop)."""
     from aquakin.utils.composition import composition_base
 
     (tmp_path / "a.yaml").write_text("model:\n  name: a1\n  extends: b.yaml\n")
@@ -155,7 +160,25 @@ def test_a_file_chain_edited_into_a_loop_after_loading_has_no_base(tmp_path):
     model = aquakin.load_model_from_file(tmp_path / "a.yaml")
     assert composition_base(model) == "asm1"
     (tmp_path / "b.yaml").write_text("model:\n  name: b1\n  extends: a.yaml\n")
-    assert composition_base(model) is None
+    assert composition_base(model) == "asm1"
+    with pytest.raises(ValueError, match="cyclic 'extends' chain"):
+        aquakin.load_model_from_file(tmp_path / "a.yaml")
+
+
+def test_a_base_named_with_a_windows_separator_is_a_file(tmp_path):
+    """A backslash makes an ``extends:`` a path, for the loader and so for the
+    composition base, which reads the chain the loader recorded."""
+    from aquakin.utils.composition import composition_base
+
+    # The base ``sub\inner`` (no ``.yaml``): a file in a folder where a backslash
+    # separates paths, a file with a backslash in its name where it does not.
+    inner = tmp_path / "sub" / "inner" if os.sep == "\\" else tmp_path / "sub\\inner"
+    inner.parent.mkdir(exist_ok=True)
+    inner.write_text("model:\n  name: inner\n  extends: asm1\n")
+    (tmp_path / "top.yaml").write_text("model:\n  name: outer\n  extends: 'sub\\inner'\n")
+    model = aquakin.load_model_from_file(tmp_path / "top.yaml")
+    assert [kind for kind, _ in model._aquakin_source.bases] == ["file", "shipped"]
+    assert composition_base(model) == "asm1"
 
 
 def test_a_keyword_in_a_custom_channel_follows_the_composition_parameters():
