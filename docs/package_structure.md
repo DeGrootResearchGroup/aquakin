@@ -310,6 +310,8 @@ aquakin/
 │   │
 │   └── study/                       # studies: analyses saved in a project
 │       ├── common.py                # file names, kinds, states, StudyError, time grids
+│       ├── influents.py             # StudyPlant: a flowsheet study's plant, with the
+│       │                            #   influents it feeds from its own tables
 │       ├── study.py                 # study.yaml schema, run / check / freeze /
 │       │                            #   unfreeze / copy (`aquakin study ...`)
 │       ├── running.py               # the run in progress: running.yaml under an OS lock,
