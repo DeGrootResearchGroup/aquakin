@@ -1,15 +1,19 @@
-"""Report a weekly check's result in the issue that tracks it.
+"""Report a scheduled check's result in the issue that tracks it.
 
-``.github/workflows/weekly.yml`` runs checks that no pull request waits on: the
-scripts and the examples still run, and the tests pass against the newest and
-the oldest dependency releases aquakin allows. A scheduled run's failure is
+The scheduled workflows run checks that no pull request waits on.
+``.github/workflows/weekly.yml`` checks that the scripts and the examples still
+run and that the tests pass against the newest and the oldest dependency
+releases aquakin allows; ``ci.yml``'s weekly durations refresh checks the
+fast-tier time budget; ``.github/workflows/nightly.yml`` runs the integration
+and slow tiers on the oldest supported Python. A scheduled run's failure is
 otherwise seen only by whoever opens the Actions tab, so each check reports
-here. A failure opens the issue labelled ``weekly-<check>`` (or comments on it
-when it is open), and the next clean run closes it. Each check has its own
+here. A failure opens the issue labelled ``<cadence>-<check>`` (or comments on
+it when it is open), and the next clean run closes it. Each check has its own
 issue, so one check's clean run never closes another's.
 
 ``scripts/run_scripts.py`` calls :func:`write_issue` itself; a test job calls
-this script after pytest, with the job's outcome and pytest's output.
+this script after pytest, with the job's outcome and pytest's output (one log
+per shard for a sharded check).
 
 Usage::
 
@@ -25,20 +29,28 @@ from pathlib import Path
 
 from _issue_refs import GitHub
 
-#: The checks the weekly workflow runs, each with the issue that tracks it.
-CHECKS = ("scripts", "examples", "latest-deps", "lowest-deps")
+#: The scheduled checks, each with how often it runs, which names its issue.
+CADENCE = {
+    "scripts": "weekly",
+    "examples": "weekly",
+    "latest-deps": "weekly",
+    "lowest-deps": "weekly",
+    "fast-tier-budget": "weekly",
+    "oldest-python": "nightly",
+}
+CHECKS = tuple(CADENCE)
 #: Lines of a pytest log quoted when it has no short summary.
 TAIL = 40
 
 
 def label(check: str) -> str:
     """The label of the issue tracking ``check``."""
-    return f"weekly-{check}"
+    return f"{CADENCE[check]}-{check}"
 
 
 def title(check: str) -> str:
     """The title of the issue opened when ``check`` fails."""
-    return f"Weekly check failed: {check}"
+    return f"{CADENCE[check].capitalize()} check failed: {check}"
 
 
 def write_issue(github, check: str, text: str, failed: bool, run_url: str | None) -> str:
@@ -77,7 +89,9 @@ def main(argv: list[str] | None = None, github=None) -> int:
     parser.add_argument(
         "--outcome", required=True, choices=("success", "failure", "cancelled", "skipped")
     )
-    parser.add_argument("--log", type=Path, help="pytest's output")
+    parser.add_argument(
+        "--log", type=Path, nargs="*", default=[], help="pytest's output, one file per shard"
+    )
     parser.add_argument("--run-url", help="the CI run, linked from the issue")
     args = parser.parse_args(argv)
     if args.outcome in ("cancelled", "skipped"):
@@ -85,8 +99,8 @@ def main(argv: list[str] | None = None, github=None) -> int:
         print(f"The tests were {args.outcome}; the issue is left as it is.")
         return 0
     failed = args.outcome == "failure"
-    log = args.log.read_text() if args.log and args.log.exists() else ""
-    text = pytest_report(log) if failed else "Every test passed."
+    logs = [path.read_text() for path in args.log if path.exists()] or [""]
+    text = "\n\n".join(map(pytest_report, logs)) if failed else "Every test passed."
     print(write_issue(github or GitHub(args.repo), args.check, text, failed, args.run_url))
     return 0
 
