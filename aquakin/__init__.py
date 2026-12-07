@@ -102,7 +102,9 @@ from aquakin.integrate.particle import (
     integrate_ensemble,
 )
 from aquakin.integrate.discrete_adjoint import (
+    AdjointTrajectory,
     esdirk_adjoint_solve,
+    esdirk_adjoint_trajectory,
     implicit_euler_adjoint_solve,
 )
 from aquakin.integrate._common import (
@@ -175,6 +177,7 @@ from aquakin.plant import (
     read_influent_csv,
     MixerUnit,
     Plant,
+    PlantAdjointTrajectory,
     PlantCheck,
     PlantSolution,
     ResultsError,
@@ -259,6 +262,7 @@ from aquakin.utils import (
 __all__ = [
     "ASTNode",
     "ActivatedSludgeSizing",
+    "AdjointTrajectory",
     "Aeration",
     "AerationDesignPoint",
     "AerationSystem",
@@ -319,6 +323,7 @@ __all__ = [
     "PFRSolution",
     "ParticleTrackReactor",
     "Plant",
+    "PlantAdjointTrajectory",
     "PlantCheck",
     "PlantEvaluation",
     "PlantSolution",
@@ -395,6 +400,7 @@ __all__ = [
     "effluent_averages",
     "effluent_quality_index",
     "esdirk_adjoint_solve",
+    "esdirk_adjoint_trajectory",
     "evaluate_bsm1",
     "evaluate_bsm2",
     "evaluate_plant",

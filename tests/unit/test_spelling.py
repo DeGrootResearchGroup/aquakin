@@ -197,7 +197,7 @@ RECORDED = {
     "aquakin/plant/coupling.py": 2,
     "aquakin/plant/cstr.py": 1,
     "aquakin/plant/design.py": 3,
-    "aquakin/plant/dynamic_solve.py": 29,
+    "aquakin/plant/dynamic_solve.py": 28,
     "aquakin/plant/ghg.py": 1,
     "aquakin/plant/identifiability.py": 1,
     "aquakin/plant/ifas.py": 1,

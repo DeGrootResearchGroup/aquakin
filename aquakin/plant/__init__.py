@@ -96,6 +96,7 @@ from aquakin.plant.mixer import (
     SetpointSplitter,
     ThresholdSplitter,
 )
+from aquakin.plant.adjoint_trajectory import PlantAdjointTrajectory
 from aquakin.plant.plant import (
     Connection,
     ParameterLayout,
@@ -241,6 +242,7 @@ __all__ = [
     "ParameterLayout",
     "PiecewiseConstantSchedule",
     "Plant",
+    "PlantAdjointTrajectory",
     "PlantCheck",
     "PlantEvaluation",
     "PlantObservable",

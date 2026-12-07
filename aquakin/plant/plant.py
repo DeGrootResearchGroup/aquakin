@@ -37,6 +37,7 @@ from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import (
     default_atol,
 )
+from aquakin.plant import adjoint_trajectory as _adjoint_trajectory
 from aquakin.plant import calibrate as _calibrate
 from aquakin.plant import control_loops as _control_loops
 from aquakin.plant import dynamic_solve as _dynamic
@@ -2625,6 +2626,7 @@ class Plant:
     solve_sensitivity = _sensitivity.solve_sensitivity
     dynamic_sensitivity = _sensitivity.dynamic_sensitivity
     dynamic_dgsm = _sensitivity.dynamic_dgsm
+    adjoint_trajectory = _adjoint_trajectory.adjoint_trajectory
 
     # Plant calibration (:mod:`aquakin.plant.calibrate`) and posterior sampling
     # (:mod:`aquakin.plant.posterior`), reusing the reactor machinery through the seam.

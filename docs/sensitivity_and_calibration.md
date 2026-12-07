@@ -20,6 +20,7 @@ are explained in [Key ideas](analysis_concepts.md). The plant-only functions
 | Question | Reactor | Plant | Page |
 |---|---|---|---|
 | How does an output change with each parameter, here? | `aquakin.sensitivity`, `reactor.solve_sensitivity` | `plant.steady_state_sensitivity`, `plant.dynamic_sensitivity`, `plant.solve_sensitivity` | [Local sensitivity](#local-sensitivity) |
+| How strongly, and after what delay, does each state reach an output at the end of a run? | `aquakin.esdirk_adjoint_trajectory` | `plant.adjoint_trajectory` | [Influence over time](#influence-over-time-adjoint-trajectory) |
 | Which inputs matter over a whole range? | `aquakin.dgsm`; `aquakin.sobol_indices` for first-order and interaction shares | `plant.steady_state_dgsm`, `plant.dynamic_dgsm` | [Global sensitivity](#global-sensitivity-dgsm) |
 | How uncertain is a prediction? Which process design (a dose, a size) is best under constraints? | `aquakin.monte_carlo`, `compare_scenarios`, `optimize_design` | the same | [Uncertainty propagation](#uncertainty-propagation-and-design) |
 | Which parameter values fit my data? | `aquakin.calibrate` (`aquakin.fit` for a point estimate only) | `plant.calibrate` | [Calibration](calibration.md), [Calibrating a plant](plant_calibration.md) |
@@ -362,6 +363,37 @@ S_dyn = plant.dynamic_sensitivity(
   parameter's calibration transform, such as `"positive_log"` for a rate) they
   read each range as the ±2σ band of a Gaussian prior in that transform's
   space, sample the prior and bound the Sobol index with its variance.
+
+### Influence over time (adjoint trajectory)
+
+`plant.adjoint_trajectory` answers a different question: if the state of a
+unit changed at an earlier time `t`, how much would an output at the end of
+the run move? It returns the adjoint `lam(t) = dg/dy(t)` of the output `g`,
+the derivative with respect to the whole plant state at each time in `t_eval`.
+Split by unit, it shows how strongly, and after what delay, each unit reaches
+the output, for example a change in the digester reaching the effluent ammonia
+through the reject water. One forward solve and one backward sweep of the
+plant's cap-free adjoint give the whole trajectory, with the gradients with
+respect to the parameters (`params_grad`) and the initial state (`y0_grad`).
+
+```python
+traj = plant.adjoint_trajectory(("tank5", "SNH"), (0.0, 1.0),
+                                jnp.linspace(0.0, 1.0, 5), y0=y_ss)
+lam = traj.by_unit()              # {unit: (5 times, unit states)}
+snh_tank1 = lam["tank1"][:, si["SNH"]]   # effect of tank-1 ammonia at each time
+```
+
+% invisible-code-block: python
+%     assert float(lam["tank5"][-1, si["SNH"]]) == 1.0
+%     assert snh_tank1.shape == (5,)
+
+The output is a `(unit, state name)` pair, a list of pairs (one row per output,
+sharing the forward solve), or a function of the flat final state. The
+tolerances, `integrator`, `diff` and `time_unit` are as for `plant.solve`;
+`diff` must be the default stable reverse adjoint. The adjoint is exact for the
+steps the solve took: on a very fast mode, which a large step jumps over, it
+approaches the continuous value as `rtol` is tightened. For a reactor or any
+right-hand side of your own, `aquakin.esdirk_adjoint_trajectory` does the same.
 
 ## Uncertainty propagation and design
 
