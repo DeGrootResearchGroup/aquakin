@@ -337,6 +337,7 @@ def _study_field() -> None:
     _scenarios_input()
     _sweep_input()
     _transforms_input()
+    _influents_input()
     _limits_input()
     _prices_input()
     with html.Div(v_if="f.type === 'observables'"):
@@ -641,6 +642,22 @@ def _transforms_input() -> None:
             )
             remove_button(_DRAFT, "ri", _STATE)
         add_button("Add a transform", _DRAFT, "{name: '', transform: 'positive_log'}", _STATE)
+
+
+def _influents_input() -> None:
+    """Rows of an influent unit and the table that feeds it."""
+    with html.Div(v_if="f.type === 'influents'"):
+        with html.Div(v_for=f"(r, ri) in {_DRAFT}", key="ri", classes="d-flex ga-2 mb-1"):
+            v3.VSelect(
+                **_bound("r.name"),
+                items=("study_choices.influents || []",),
+                label="Influent",
+                style="max-width: 200px;",
+                **_COMMON,
+            )
+            v3.VTextField(**_bound("r.file"), label="Table (CSV)", **_COMMON)
+            remove_button(_DRAFT, "ri", _STATE)
+        add_button("Add an influent table", _DRAFT, "{name: '', file: ''}", _STATE)
 
 
 def _candidates_input() -> None:

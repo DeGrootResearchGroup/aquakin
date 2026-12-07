@@ -72,7 +72,7 @@ __all__ = [
     "update_study",
 ]
 
-_COMMON = ("description", "parameters", "initial_state")
+_COMMON = ("description", "parameters", "initial_state", "influents")
 _FIT = ("free", "observables", "data", "t_span", "sigma", "estimate_sigma")
 _FIT_OPTIONS = ("transforms", "use_priors", "n_starts", "max_iter", "time_unit")
 #: An evaluation's settings: an evaluate study's, and a scenarios study's for
@@ -252,7 +252,8 @@ _NO_FLOWSHEET = ("posterior", "evaluate", "design")
 # t_obs}), species (species names), bounds (species -> [low, high]), channels
 # (channel names of the effluent), limits (list of {stream, channel, max, basis,
 # period, q, allowed}), prices (name -> value, the names the field's choices),
-# scenarios (name -> {parameter: value}), sweep (parameter -> values or a grid).
+# scenarios (name -> {parameter: value}), sweep (parameter -> values or a grid),
+# influents (influent unit -> a table file).
 # The defaults an evaluate study's settings keep when left empty.
 _EVALUATION_DEFAULTS = EvaluationSettings()
 
@@ -294,6 +295,14 @@ _FIELDS = {
         "Parameters",
         "Plant parameters set to other values than the flowsheet's for this study (for "
         "a fit, its starting point).",
+        {},
+    ),
+    "influents": (
+        "influents",
+        "Influent tables",
+        "Feed an influent of the flowsheet from a table of the study's own in place of "
+        "the feed the flowsheet gives it: a CSV table with t and Q columns, optionally "
+        "T, and the model's species. It is copied into the study.",
         {},
     ),
     "initial_state": (
@@ -681,10 +690,11 @@ def plant_choices(spec, *, base_dir=None) -> dict:
     -------
     dict
         ``{"streams": [...], "parameters": [...], "channels": {stream: [...]},
-        "units": [...]}``: the named streams then every ``unit.port`` output, the
-        plant's parameter names, per stream the measurements its model gives then
-        its species (temperature only when an influent carries one), and the
-        units with a state (those a simulation may save over time).
+        "units": [...], "influents": [...]}``: the named streams then every
+        ``unit.port`` output, the plant's parameter names, per stream the
+        measurements its model gives then its species (temperature only when an
+        influent carries one), the units with a state (those a simulation may
+        save over time), and the influents (those a study may feed from a table).
     """
     from aquakin.plant import Plant
 
@@ -696,6 +706,7 @@ def plant_choices(spec, *, base_dir=None) -> dict:
         "parameters": plant.parameter_names(),
         "channels": channels,
         "units": list(state_positions(plant)),
+        "influents": list(plant.influents),
     }
 
 
@@ -1140,6 +1151,11 @@ def _write(folder: Path, study: dict, project: Path) -> Path:
     _check_kind(checked, "the study")
     for key in ("data", "initial_state"):
         _bring_in(folder, study, key, project)
+    if study.get("influents"):
+        study["influents"] = {
+            name: _bring_in_file(folder, table, f"influents.{name}", project)
+            for name, table in study["influents"].items()
+        }
     _reactor_files(folder, study, project)
     _relative_flowsheet(folder, study)
     folder.mkdir(parents=True, exist_ok=True)
@@ -1152,8 +1168,8 @@ def create_study(project, name: str, study: dict) -> Path:
     """Write a new study ``project/studies/<name>/`` from plain settings.
 
     The settings are checked exactly as :func:`~aquakin.study.run_study` reads
-    them; a ``data`` table or an ``initial_state`` file outside the study folder
-    is copied into it, so the study holds its own inputs.
+    them; a ``data`` table, an ``initial_state`` file or an ``influents`` table
+    outside the study folder is copied into it, so the study holds its own inputs.
 
     Parameters
     ----------

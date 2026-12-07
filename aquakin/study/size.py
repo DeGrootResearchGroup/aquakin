@@ -15,9 +15,9 @@ from aquakin.plant.saved.saving import influent_columns, state_positions
 from aquakin.plant.saved.writer import channel_names, saved_streams
 from aquakin.study.common import _Grid
 from aquakin.study.scenarios import scenario_overrides
+from aquakin.study.simulate import study_plant
 from aquakin.study.study import (
     _channels,
-    _flowsheet,
     _folder,
     _saved_units,
     _stream_of,
@@ -61,15 +61,13 @@ def estimate_results(path) -> dict:
         If the study names a unit that has no state, or its scenarios are not
         well formed.
     """
-    from aquakin.plant import Plant
-
     folder = _folder(path)
     study = load_study(folder)
     if study.kind not in ("simulate", "scenarios") or study.time is None:
         return {"rows": None, "columns": None, "bytes": None, "warning": None}
     # A scenarios study writes a simulation's tables once per run.
     runs = len(scenario_overrides(study)) if study.kind == "scenarios" else 1
-    plant = Plant.from_spec(_flowsheet(folder, study))
+    plant = study_plant(folder, study).build()
     positions = state_positions(plant)
     columns = sum(len(positions[u]) for u in _saved_units(plant, study.states))
     # A stream's columns are its flow, its species and its temperature when it

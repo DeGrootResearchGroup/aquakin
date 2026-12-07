@@ -1,7 +1,8 @@
 """A simulate study's plant and its run: the steady state, or a run in time.
 
 The pieces of a flowsheet study that build its plant (:func:`_plant_set_up`,
-from the flowsheet :func:`_flowsheet` gives) and run a simulation into a results
+from the flowsheet :func:`_flowsheet` gives and the influents the study feeds
+itself, :func:`study_plant`) and run a simulation into a results
 folder (:func:`_run_simulate`), shared by the ``simulate`` kind and the other
 kinds that simulate the plant. ``study`` arguments are a study's settings
 (:class:`aquakin.study.study._Study`).
@@ -31,6 +32,7 @@ from aquakin.study.common import (
     StudyError,
     _times,
 )
+from aquakin.study.influents import StudyPlant
 from aquakin.utils.result_files import read_named_values, write_named_values
 
 
@@ -39,6 +41,13 @@ def _flowsheet(folder: Path, study) -> Path:
     if (folder / FROZEN_FILE).is_file():
         return folder / SNAPSHOT / SPEC_FILE
     return (folder / study.flowsheet).resolve()
+
+
+def study_plant(folder: Path, study) -> StudyPlant:
+    """The plant a flowsheet study runs: its flowsheet (:func:`_flowsheet`),
+    with each influent the study names fed from its table in the study folder."""
+    tables = {name: (folder / table).resolve() for name, table in study.influents.items()}
+    return StudyPlant(_flowsheet(folder, study), tables)
 
 
 def simulate_index_inputs(flowsheet: Path, study) -> IndexInputs:
@@ -154,9 +163,7 @@ def _plant_set_up(folder: Path, study):
     """A flowsheet study's plant, parameters and initial state."""
     import numpy as np
 
-    from aquakin.plant import Plant
-
-    plant = Plant.from_spec(_flowsheet(folder, study))
+    plant = study_plant(folder, study).build()
     params = plant.parameter_values(study.parameters) if study.parameters else None
     params = plant.default_parameters() if params is None else params
     return plant, params, np.asarray(_initial_state(plant, folder, study, params))
