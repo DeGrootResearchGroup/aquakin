@@ -154,3 +154,10 @@ def test_a_model_with_no_composition_has_no_content():
     net = aquakin.load_model("ozone_bromate")
     with pytest.raises(KeyError, match="'ozone_bromate', and it declares no `composition:` on its species"):
         canonical_content(net, "COD")
+
+
+def test_a_table_passed_in_is_used_instead_of_the_models_own(model):
+    vec = canonical_content(model, "N", composition={"X": {"N": 0.5}, "NO3": {"COD": 2.0}})
+    expected = np.zeros(model.n_species)
+    expected[model.species_index["X"]] = 0.5
+    np.testing.assert_array_equal(vec, expected)
