@@ -196,7 +196,7 @@ recompile (timings: `docs/plant_performance.md`; the plant's caches:
   into the outer reverse pass, which an inner `jax.jit` does not compose with,
   and no public call reaches it with concrete inputs. `run_to_steady_state` is
   run-once and uncached.
-- **These caches remove duplicate compiles within a process only.** JAX's
-  persistent compilation cache does not help a Diffrax solve across processes
-  (`.claude/notes/plant-log.md`), so a cold test suite pays each distinct
-  configuration's compile once.
+- **These caches remove duplicate compiles within a process only.** Across
+  processes, JAX's persistent compilation cache serves Diffrax solves too once
+  every program is admitted (minimum compile time 0), which the fast CI jobs
+  use (`docs/ci.md`); aquakin does not turn it on for users.
