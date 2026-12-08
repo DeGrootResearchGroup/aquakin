@@ -657,6 +657,18 @@ class _ModelRefs:
 
 
 def _influent_entry(name, added, clock, refs) -> tuple[dict, dict]:
+    """An influent's unit entry (:func:`_feed_entry`); one characterized from
+    laboratory measurements is written as them (``lab``, ``fractions``), which
+    ``catalog._influent`` characterizes again, rather than as its states."""
+    entry, files = _feed_entry(name, added, clock, refs)
+    record = added._aquakin_lab
+    if record is None:
+        return entry, files
+    lab = {"lab": dict(record.lab), "composition": {}}
+    return entry | lab | ({"fractions": dict(record.fractions)} if record.fractions else {}), files
+
+
+def _feed_entry(name, added, clock, refs) -> tuple[dict, dict]:
     """An influent's unit entry, and ``{absolute table path: sha256}`` for a series.
 
     ``added`` is the influent as it was added to the plant and ``clock`` the

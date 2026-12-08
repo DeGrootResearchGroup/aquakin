@@ -853,6 +853,42 @@ def _kind(
     )
 
 
+def _lab_settings() -> tuple[Setting, Setting]:
+    """An influent's laboratory measurements and the fractions that split them
+    (``catalog._influent``, :mod:`aquakin.plant.characterize`)."""
+    return (
+        Setting(
+            "lab",
+            "number_map",
+            False,
+            None,
+            optional=True,
+            written_when_set=True,
+            help=(
+                "The feed's laboratory measurements, characterized into the model's "
+                "states when the plant is built (ASM1 models): total_cod and tkn "
+                "(g/m³), and any of ammonia and nox (g N/m³), alkalinity (mg CaCO3/L), "
+                "filtered_cod, flocculated_filtered_cod and soluble_inert_cod (g "
+                "COD/m³). Given instead of composition and series."
+            ),
+        ),
+        Setting(
+            "fractions",
+            "number_map",
+            False,
+            None,
+            optional=True,
+            advanced=True,
+            written_when_set=True,
+            help=(
+                "The characterization's fractions that differ from the municipal "
+                "defaults, by name (InfluentFractions): {f_xu: 0.13, f_snh: 0.75}. "
+                "Only with lab."
+            ),
+        ),
+    )
+
+
 def _influent_kind() -> UnitKind:
     """The influent: a constant feed, or a time series read from a table file."""
     return UnitKind(
@@ -904,6 +940,7 @@ def _influent_kind() -> UnitKind:
                     "expression of time, so part of a feed can follow a pattern."
                 ),
             ),
+            *_lab_settings(),
             Setting(
                 "series",
                 "string",
@@ -1524,6 +1561,35 @@ def build_unit(
 
 
 def _influent(args: dict, base_dir, clock: str | None):
+    """An influent from its settings; one given as ``lab`` measurements is
+    characterized into its composition first, and records them, so the spec
+    writer writes them back rather than the states."""
+    lab, fractions = args.get("lab"), args.get("fractions")
+    if not lab:
+        if fractions:
+            raise ValueError("an influent's fractions apply to its lab measurements; set lab")
+        return _influent_feed(args, base_dir, clock)
+    from aquakin.plant.characterize import LabRecord, characterize_lab
+
+    if args.get("series") is not None or args.get("composition"):
+        raise ValueError(
+            "an influent's lab measurements give its composition; set neither "
+            "composition nor series with lab"
+        )
+    named = sorted(set(args.get("units") or {}) - {"t", "Q", "T"})
+    if named:
+        raise ValueError(
+            f"lab measurements are in fixed units, so units may name only t, Q and T, "
+            f"not {', '.join(named)}"
+        )
+    record = LabRecord(lab=dict(lab), fractions=dict(fractions or {}))
+    composition = characterize_lab(args["model"], record.lab, record.fractions)
+    feed = _influent_feed({**args, "composition": composition}, base_dir, clock)
+    feed._aquakin_lab = record
+    return feed
+
+
+def _influent_feed(args: dict, base_dir, clock: str | None):
     """An influent from its settings, its ``t`` and ``Q`` read on its own
     ``time_unit``, else on ``clock`` (the plant's): the one reading the spec
     writer (``spec._influent_entry``) writes for."""

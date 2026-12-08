@@ -39,10 +39,14 @@ aggregate-measurement CSV (a COD / TKN time series) to ASM1 states on load.
 
 from __future__ import annotations
 
+import dataclasses
 import warnings
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 import numpy as np
+
+from aquakin.core.hints import did_you_mean
 
 # The ASM1 state names this module produces (the 13 ASM1 species).
 ASM1_STATES = (
@@ -60,6 +64,23 @@ ASM1_STATES = (
     "XND",
     "SALK",
 )
+
+
+#: The measurements a laboratory reports, as an influent's ``lab:`` names them
+#: (each a keyword of :func:`fractionate`), with the unit each is given in.
+LAB_MEASUREMENTS = {
+    "total_cod": "g COD/m3",
+    "tkn": "g N/m3",
+    "ammonia": "g N/m3",
+    "nox": "g N/m3",
+    "alkalinity": "mg CaCO3/L",
+    "filtered_cod": "g COD/m3",
+    "flocculated_filtered_cod": "g COD/m3",
+    "soluble_inert_cod": "g COD/m3",
+}
+
+#: The measurements a characterization cannot do without.
+REQUIRED_LAB = ("total_cod", "tkn")
 
 
 @dataclass(frozen=True)
@@ -285,26 +306,189 @@ def characterize_influent(
     >>> inf = characterize_influent(net, flow=24000.0, total_cod=420.0,
     ...                             tkn=34.4, ammonia=24.0, alkalinity=330.0)
     """
-    _require_asm1_states(model)
-    states = fractionate(
-        total_cod=total_cod,
-        tkn=tkn,
-        ammonia=ammonia,
-        nox=nox,
-        alkalinity=alkalinity,
-        filtered_cod=filtered_cod,
-        flocculated_filtered_cod=flocculated_filtered_cod,
-        soluble_inert_cod=soluble_inert_cod,
-        fractions=fractions,
+    given = {
+        "total_cod": total_cod,
+        "tkn": tkn,
+        "ammonia": ammonia,
+        "nox": None if nox == 0.0 else nox,  # 0 is fractionate's own default
+        "alkalinity": alkalinity,
+        "filtered_cod": filtered_cod,
+        "flocculated_filtered_cod": flocculated_filtered_cod,
+        "soluble_inert_cod": soluble_inert_cod,
+    }
+    record = LabRecord(
+        lab={k: float(v) for k, v in given.items() if v is not None},
+        fractions=fraction_overrides(fractions),
     )
-    return model.influent({k: float(v) for k, v in states.items()}, Q=float(flow), T=T, base="zero")
+    feed = model.influent(
+        characterize_lab(model, record.lab, record.fractions), Q=float(flow), T=T, base="zero"
+    )
+    feed._aquakin_lab = record
+    return feed
+
+
+@dataclass(frozen=True)
+class LabRecord:
+    """What an influent was characterized from, recorded on it so a flowsheet
+    spec stores the measurements rather than the states derived from them.
+
+    Attributes
+    ----------
+    lab : dict
+        The measurements by :data:`LAB_MEASUREMENTS` name.
+    fractions : dict
+        The :class:`InfluentFractions` values that differ from the defaults.
+    """
+
+    lab: dict
+    fractions: dict
+
+
+def fraction_overrides(fractions: InfluentFractions) -> dict:
+    """The fields of ``fractions`` that differ from :class:`InfluentFractions`' defaults.
+
+    Parameters
+    ----------
+    fractions : InfluentFractions
+        The fractions a characterization used.
+
+    Returns
+    -------
+    dict
+        Each changed field and its value.
+    """
+    default = InfluentFractions()
+    return {
+        f.name: float(getattr(fractions, f.name))
+        for f in dataclasses.fields(InfluentFractions)
+        if getattr(fractions, f.name) != getattr(default, f.name)
+    }
+
+
+def lab_fractions(overrides: Mapping[str, float] | None = None) -> InfluentFractions:
+    """:class:`InfluentFractions` with some of its defaults replaced.
+
+    Parameters
+    ----------
+    overrides : mapping, optional
+        Field name -> value; the fields not named keep their defaults.
+
+    Returns
+    -------
+    InfluentFractions
+
+    Raises
+    ------
+    ValueError
+        If a name is not a field of :class:`InfluentFractions`.
+    """
+    names = [f.name for f in dataclasses.fields(InfluentFractions)]
+    for name in overrides or {}:
+        if name not in names:
+            raise ValueError(
+                f"fractions: {name!r} is not a fraction.{did_you_mean(name, names)} "
+                f"The fractions are {', '.join(names)}"
+            )
+    return dataclasses.replace(
+        InfluentFractions(), **{k: float(v) for k, v in (overrides or {}).items()}
+    )
+
+
+def characterize_lab(
+    model, lab: Mapping[str, float], fractions: Mapping[str, float] | None = None
+) -> dict[str, float]:
+    """The ASM1 states of an influent from its laboratory measurements.
+
+    The one reading of a flowsheet influent's ``lab:`` and ``fractions:``, which
+    :func:`characterize_influent` and the AI assistant's preview share.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        A model with the ASM1 state variables.
+    lab : mapping
+        Measurements by :data:`LAB_MEASUREMENTS` name, in the units it gives;
+        ``total_cod`` and ``tkn`` are required.
+    fractions : mapping, optional
+        :class:`InfluentFractions` values that replace the defaults.
+
+    Returns
+    -------
+    dict
+        ASM1 state name -> concentration in the model's units.
+
+    Raises
+    ------
+    ValueError
+        If the model lacks an ASM1 state, a measurement or a fraction is not
+        known, a required measurement is missing, or the measurements disagree
+        (see :func:`fractionate`).
+    """
+    _require_asm1_states(model)
+    for name in lab:
+        if name not in LAB_MEASUREMENTS:
+            raise ValueError(
+                f"lab: {name!r} is not a measurement.{did_you_mean(name, LAB_MEASUREMENTS)} "
+                f"The measurements are {', '.join(LAB_MEASUREMENTS)}"
+            )
+    missing = [name for name in REQUIRED_LAB if name not in lab]
+    if missing:
+        raise ValueError(
+            f"lab: needs {' and '.join(REQUIRED_LAB)}; {', '.join(missing)} is missing"
+        )
+    states = fractionate(
+        **{k: float(v) for k, v in lab.items()}, fractions=lab_fractions(fractions)
+    )
+    return {name: float(value) for name, value in states.items()}
+
+
+def characterization_preview(
+    model, lab: Mapping[str, float], fractions: Mapping[str, float] | None = None
+) -> dict:
+    """What :func:`characterize_lab` makes of some measurements, as plain data.
+
+    What a flowsheet influent's ``lab:`` gives the plant, for a person to check
+    before the flowsheet is written: each state with its unit, the fractions
+    used and any warning the split raised.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        A model with the ASM1 state variables.
+    lab, fractions : mapping
+        As :func:`characterize_lab` takes them.
+
+    Returns
+    -------
+    dict
+        ``{"model", "measured", "states", "fractions", "warnings"}``: the
+        measurements and the states as ``{name: {"value", "unit"}}``, every
+        fraction's value (defaults included), and the warnings' messages.
+
+    Raises
+    ------
+    ValueError
+        As :func:`characterize_lab` raises.
+    """
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")  # recorded and returned, not shown
+        states = characterize_lab(model, lab, fractions)
+    return {
+        "model": model.name,
+        "measured": {k: {"value": float(v), "unit": LAB_MEASUREMENTS[k]} for k, v in lab.items()},
+        "states": {
+            k: {"value": v, "unit": model.species_units.get(k, "")} for k, v in states.items()
+        },
+        "fractions": dataclasses.asdict(lab_fractions(fractions)),
+        "warnings": [str(w.message) for w in caught],
+    }
 
 
 def _require_asm1_states(model) -> None:
     missing = [s for s in ASM1_STATES if s not in model.species_index]
     if missing:
         raise ValueError(
-            f"characterize_influent needs the ASM1 state variables; model "
+            f"characterizing an influent needs the ASM1 state variables; model "
             f"'{model.name}' is missing {missing}. The fractionation targets "
             f"the ASM1 13-state vector."
         )
