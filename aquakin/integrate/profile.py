@@ -23,6 +23,7 @@ re-fits any point a better-fitting neighbour can improve.
 
 from __future__ import annotations
 
+import inspect
 import warnings
 from dataclasses import dataclass, replace
 from typing import Any
@@ -30,6 +31,7 @@ from typing import Any
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.hints import did_you_mean
 from aquakin.integrate._common import ConditionedReactor
 from aquakin.integrate.calibrate import (
     FreeICConfig,
@@ -232,6 +234,12 @@ def profile_likelihood(
         A grid point whose inner fit failed to solve is a gap (``nan`` loss,
         ``None`` fit) with a ``UserWarning``; any other error in an inner fit
         propagates.
+
+    Raises
+    ------
+    TypeError
+        If ``calibrate_kwargs`` holds a keyword :func:`aquakin.calibrate` does
+        not take, or ``laplace``; checked before any fit runs.
     """
     if (profile_param is None) == (profile_ic is None):
         raise ValueError("Pass exactly one of profile_param or profile_ic.")
@@ -239,7 +247,7 @@ def profile_likelihood(
         raise NotImplementedError(
             "profile_likelihood supports a single batch; C0 must be one vector."
         )
-    grid = _check_profile_args(grid, delta, optimizer, calibrate_kwargs)
+    grid = _check_profile_args(grid, delta, optimizer, calibrate_kwargs, _REACTOR_FORWARDABLE)
 
     model = parameter_model(reactor)
     C0 = jnp.asarray(C0)
@@ -348,15 +356,17 @@ def profile_likelihood(
 # --- The sweep shared by the reactor and plant profiles -----------------
 
 
-def _check_profile_args(grid, delta, optimizer, calibrate_kwargs) -> np.ndarray:
+def _check_profile_args(grid, delta, optimizer, calibrate_kwargs, forwardable) -> np.ndarray:
     """Validate the arguments every profile shares; return ``grid`` as a 1-D
     float array.
 
     The multistart settings are checked by the inner fits' own
     ``_check_start_args`` here, not left to the inner fits, where an invalid one
-    would fail every grid point and come back as a profile of gaps. The inner
-    fits run without a Laplace posterior, so ``laplace`` among the forwarded
-    ``calibrate_kwargs`` is refused."""
+    would fail every grid point and come back as a profile of gaps. For the same
+    reason a forwarded keyword that is not in ``forwardable`` (a
+    :class:`_Forwardable`) is refused here with a ``TypeError``. The inner fits
+    run without a Laplace posterior, so ``laplace`` among the forwarded
+    ``calibrate_kwargs`` is refused too."""
     grid = np.asarray(grid, dtype=float)
     if grid.ndim != 1 or grid.size == 0:
         raise ValueError("grid must be a non-empty 1-D array.")
@@ -365,7 +375,62 @@ def _check_profile_args(grid, delta, optimizer, calibrate_kwargs) -> np.ndarray:
     _check_start_args(optimizer)
     if "laplace" in calibrate_kwargs:
         raise TypeError("A profile likelihood runs its inner fits with laplace=False.")
+    forwardable.check(calibrate_kwargs)
     return grid
+
+
+@dataclass(frozen=True)
+class _Forwardable:
+    """The keywords a profile function forwards to its inner fit: the inner
+    fit's public keywords that the profile does not declare itself, less
+    ``laplace``. Built once at import by :meth:`of`, from the real functions,
+    so a test that stubs the inner fit still sees its keywords."""
+
+    profile: str
+    inner: str
+    names: tuple[str, ...]
+
+    @classmethod
+    def of(cls, profile, inner, inner_name: str | None = None) -> _Forwardable:
+        """The keywords ``profile`` forwards to ``inner``.
+
+        Parameters
+        ----------
+        profile, inner : callable
+            The profile function and the fit it runs at each grid point.
+        inner_name : str, optional
+            The inner fit's name in messages, where users know it by another
+            (``"Plant.calibrate"``); default ``inner.__name__``.
+
+        Returns
+        -------
+        _Forwardable
+        """
+        own = set(inspect.signature(profile).parameters)
+        names = tuple(
+            sorted(
+                name
+                for name in inspect.signature(inner).parameters
+                if not name.startswith("_") and name not in own and name != "laplace"
+            )
+        )
+        return cls(profile.__name__, inner_name or inner.__name__, names)
+
+    def check(self, calibrate_kwargs) -> None:
+        """Raise ``TypeError`` naming each keyword in ``calibrate_kwargs`` the
+        profile cannot forward."""
+        unknown = [name for name in calibrate_kwargs if name not in self.names]
+        if not unknown:
+            return
+        hints = "".join(did_you_mean(name, self.names) for name in unknown)
+        raise TypeError(
+            f"{self.profile}() got unexpected keyword argument(s) "
+            f"{', '.join(repr(n) for n in unknown)}.{hints} The keywords it forwards "
+            f"to each inner {self.inner}() fit are: {', '.join(self.names)}."
+        )
+
+
+_REACTOR_FORWARDABLE = _Forwardable.of(profile_likelihood, calibrate)
 
 
 def _cold_starts(optimizer: OptimizerConfig, profile_param: str | None):

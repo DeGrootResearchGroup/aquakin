@@ -188,6 +188,10 @@ channel's `sigma` or `estimate_sigma: true`. See
 the ideas behind them are in [Key ideas](analysis_concepts.md). They name the measured channels
 the way `plant.calibrate` does, and work in its coordinates, so their results
 feed `aquakin.identifiability` and `aquakin.design_criterion` directly.
+Unlike the reactor versions, they take the plant's initial state as known:
+`plant_fisher_information` has no `free_ic`, and `plant_profile_likelihood`
+profiles a parameter only (no `profile_ic`), though it can fit initial
+conditions at every grid point with `free_ic`.
 
 % skip: next "a BSM2 plant calibration that needs measured data; its API is checked by the plant calibration tests"
 

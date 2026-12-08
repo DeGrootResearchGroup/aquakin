@@ -64,6 +64,7 @@ from aquakin.integrate.global_sensitivity import _dgsm_aggregate, _validate_dgsm
 from aquakin.integrate.profile import (
     _check_profile_args,
     _cold_starts,
+    _Forwardable,
     _guarded,
     _point_optimizer,
     _profile_result,
@@ -74,6 +75,7 @@ __all__ = [
     "_LARGER_IS_BETTER",
     "_CalibrationProblem",
     "_FitConfig",
+    "_Forwardable",
     "_HasNamedSpecies",
     "_array_digest",
     "_autonomize",

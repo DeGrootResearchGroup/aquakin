@@ -67,6 +67,7 @@ from aquakin.integrate.seam import (
     _check_profile_args,
     _cold_starts,
     _criterion,
+    _Forwardable,
     _guarded,
     _information_priors,
     _observation_noise,
@@ -233,7 +234,9 @@ def plant_fisher_information(
         time unit (or ``time_unit``). A list of arrays describes a multi-run
         design (one entry per run); the runs' information adds.
     free_params : list of str
-        Plant parameters to estimate (``"<model>.<param>"``).
+        Plant parameters to estimate (``"<model>.<param>"``). The initial state
+        is taken as known: unlike :func:`aquakin.fisher_information`, the
+        matrix cannot include initial conditions (there is no ``free_ic``).
     sigma : float, array-like, or list
         Measurement standard deviation: a scalar, one value per observed
         channel ``(n_observed,)``, or one per observation ``(n_t, n_observed)``.
@@ -932,7 +935,10 @@ def plant_profile_likelihood(
     grid : array-like
         Values at which to fix the profiled parameter.
     profile_param : str
-        The plant parameter to profile (``"<model>.<param>"``).
+        The plant parameter to profile (``"<model>.<param>"``). An initial
+        condition cannot be profiled (there is no ``profile_ic``, unlike
+        :func:`aquakin.profile_likelihood`); ``free_ic`` fits initial
+        conditions at every grid point instead.
     delta : float, optional
         Likelihood-ratio threshold. Default ``1.92`` = ``0.5 * chi2_{1, 0.95}``;
         meaningful with ``loss="nll"`` and a calibrated ``sigma``, or with
@@ -956,8 +962,8 @@ def plant_profile_likelihood(
         one start, as for :meth:`Plant.calibrate`.
     **calibrate_kwargs
         Forwarded to every :meth:`Plant.calibrate` call: ``target``,
-        ``observed_channels``, ``observables``, ``t_span``, ``y0``,
-        ``transforms``, ``time_unit``, ``priors``, ``use_priors``,
+        ``observed_channels``, ``observables``, ``observation_units``,
+        ``t_span``, ``y0``, ``transforms``, ``time_unit``, ``priors``, ``use_priors``,
         ``check_finite``, ``integrator``, ``diff``. The inner fits force
         ``laplace=False``.
     progress : callable, optional
@@ -980,8 +986,11 @@ def plant_profile_likelihood(
     ValueError
         If no free parameter remains, or ``grid`` / ``delta`` / ``optimizer``
         is invalid.
+    TypeError
+        If ``calibrate_kwargs`` holds a keyword :meth:`Plant.calibrate` does
+        not take, or ``laplace``; checked before any fit runs.
     """
-    grid = _check_profile_args(grid, delta, optimizer, calibrate_kwargs)
+    grid = _check_profile_args(grid, delta, optimizer, calibrate_kwargs, _PLANT_FORWARDABLE)
     ns = _PlantParamNamespace(plant)
     if profile_param not in ns.param_index:
         suffix = did_you_mean(profile_param, list(ns.param_index))
@@ -1046,6 +1055,9 @@ def plant_profile_likelihood(
         polish_tol=polish_tol,
     )
     return _profile_result(profile_param, grid, fits, delta)
+
+
+_PLANT_FORWARDABLE = _Forwardable.of(plant_profile_likelihood, calibrate_plant, "Plant.calibrate")
 
 
 __all__ = [
