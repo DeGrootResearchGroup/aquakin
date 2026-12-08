@@ -48,9 +48,11 @@ def test_the_templates_are_the_package_folders_holding_a_flowsheet():
     bsm2 = listed[1]
     assert bsm2["models"] == ["asm1_bsm2", "adm1"] and "models/asm1_bsm2.yaml" in bsm2["files"]
     for template in listed:
-        (study,) = template["studies"]
-        assert study["name"] == "steady" and study["kind"] == "simulate"
-        assert study["description"].startswith("The plant's steady state")
+        dry, steady = template["studies"]
+        assert steady["name"] == "steady" and steady["kind"] == "simulate"
+        assert steady["description"].startswith("The plant's steady state")
+        assert dry["name"] == "dry_weather" and dry["kind"] == "simulate"
+        assert dry["description"].startswith("Two weeks of dry weather")
 
 
 @pytest.mark.parametrize("template", ["bsm1", "bsm2"])
@@ -64,12 +66,13 @@ def test_a_new_project_is_the_template_copied_and_its_studies_check_clean(templa
         "project": str(folder),
         "flowsheet": str(folder / "flowsheet.yaml"),
         "files": _files_on_disk(template),
-        "studies": [str(folder / "studies" / "steady")],
+        "studies": [str(folder / "studies" / s) for s in ("dry_weather", "steady")],
     }
     for path in made["files"]:
         assert (folder / path).read_bytes() == (TEMPLATES / template / path).read_bytes()
-    status = check_study(folder / "studies" / "steady")
-    assert status.state == "not run" and status.reasons == []
+    for study in made["studies"]:
+        status = check_study(study)
+        assert status.state == "not run" and status.reasons == []
 
 
 def test_a_new_project_goes_into_a_folder_with_other_files(tmp_path):
@@ -157,3 +160,67 @@ def test_a_template_lists_and_copies_only_its_flowsheet_models_and_studies(tmp_p
     (root / "bare" / "studies" / "notes").rmdir()
     (root / "bare" / "studies").rmdir()
     assert project_templates()[0]["studies"] == []
+
+
+@pytest.mark.parametrize("template", ["bsm1", "bsm2"])
+def test_the_dry_weather_table_is_the_benchmarks_dry_influent(template):
+    """The table the dry-weather study feeds is the shipped BSM dry-weather
+    influent, number for number (BSM2's temperature in kelvin, as an influent
+    table holds it, where the package file holds °C)."""
+    import aquakin
+    from aquakin.plant.bsm import bsm2_asm1_model
+    from aquakin.plant.influent import load_bsm1_influent, load_bsm2_influent, read_influent_table
+
+    if template == "bsm1":
+        want = load_bsm1_influent("dry", aquakin.load_model("asm1"))
+    else:
+        want = load_bsm2_influent("dry", bsm2_asm1_model())
+    got = read_influent_table(TEMPLATES / template / "studies" / "dry_weather" / "dry_weather.csv", want.model)
+    for field in ("t", "Q", "C"):
+        np.testing.assert_array_equal(getattr(got, field), getattr(want, field))
+    if template == "bsm1":
+        assert got.T is None
+    else:
+        np.testing.assert_array_equal(got.T, want.T)
+        assert float(np.min(got.T)) > 284.0 and float(np.max(got.T)) < 292.0
+
+
+@pytest.mark.parametrize("template", ["bsm1", "bsm2"])
+def test_the_dry_weather_study_starts_from_the_recorded_steady_state(template):
+    """Its initial state is the benchmark's steady state under the constant
+    average influent, as recorded from the builders (``tests/golden``), which
+    the steady study reaches; two steady solves from different starts agree to
+    the solver's convergence, not bit for bit."""
+    start = read_named_values(TEMPLATES / template / "studies" / "dry_weather" / "steady_state.yaml")
+    recorded = json.loads((GOLDEN / f"{template}.json").read_text())["steady"]
+    assert set(start) == set(recorded)
+    for unit, states in recorded.items():
+        names = list(states)
+        np.testing.assert_allclose(
+            [start[unit][n] for n in names], [states[n] for n in names], rtol=1e-6, atol=1e-9
+        )
+
+
+@pytest.mark.slow
+def test_the_bsm1_templates_dry_weather_study_runs_on_its_table(tmp_path):
+    """The copied study runs at once: it starts from its steady state, and the
+    influent it saved is the table's at every saved time."""
+    import aquakin
+    from aquakin.plant.influent import read_influent_table
+    from aquakin.study import read_results
+
+    new_project(tmp_path, "bsm1")
+    folder = tmp_path / "studies" / "dry_weather"
+    run_study(folder)
+    assert check_study(folder).state == "fresh"
+    table = read_influent_table(folder / "dry_weather.csv", aquakin.load_model("asm1"))
+    saved = read_results(folder, "streams", columns=["influent.Q", "influent.SNH"])
+    t = np.asarray(saved["t"])
+    assert t[0] == 0.0 and t[-1] == 14.0 and len(t) == 1345
+    # The saved times fall on the table's (every 15 minutes), so no interpolation.
+    np.testing.assert_allclose(saved["columns"]["influent.Q"], np.interp(t, table.t, table.Q), rtol=1e-12)
+    snh = table.C[:, table.model.species_index["SNH"]]
+    np.testing.assert_allclose(saved["columns"]["influent.SNH"], np.interp(t, table.t, snh), rtol=1e-12)
+    start = read_named_values(folder / "steady_state.yaml")
+    states = read_results(folder, "states/tank5", columns=["tank5.SNH"])
+    assert states["columns"]["tank5.SNH"][0] == start["tank5"]["SNH"]
