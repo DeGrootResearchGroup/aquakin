@@ -10,7 +10,7 @@ import pytest
 
 from aquakin.integrate._solver import StepBudgetError
 from aquakin.integrate.fisher import _observation_noise
-from aquakin.integrate.profile import _guarded, _profile_sweep
+from aquakin.integrate.profile import SweepConfig, _guarded, _profile_sweep
 
 GRID = np.arange(5.0)
 
@@ -34,7 +34,9 @@ def test_sweep_continues_from_the_anchor_and_bridges_a_gap():
     skipped over, not used as a start."""
     fit, calls = _recording_fit(lambda v, w: None if v == 3.0 else (v - 2.0) ** 2)
     fits = _profile_sweep(
-        GRID, fit, warm_start=True, anchor=2.0, polish=False, polish_passes=0, polish_tol=0.0
+        GRID,
+        fit,
+        SweepConfig(warm_start=True, anchor=2.0, polish=False, polish_passes=0, polish_tol=0.0),
     )
     assert calls == [(2.0, None), (3.0, 2.0), (4.0, 2.0), (1.0, 2.0), (0.0, 1.0)]
     assert fits[3] is None and [f.value for f in fits if f] == [0.0, 1.0, 2.0, 4.0]
@@ -43,7 +45,9 @@ def test_sweep_continues_from_the_anchor_and_bridges_a_gap():
 def test_sweep_without_warm_start_fits_every_point_cold():
     fit, calls = _recording_fit(lambda v, w: v)
     _profile_sweep(
-        GRID, fit, warm_start=False, anchor=None, polish=False, polish_passes=0, polish_tol=0.0
+        GRID,
+        fit,
+        SweepConfig(warm_start=False, anchor=None, polish=False, polish_passes=0, polish_tol=0.0),
     )
     assert calls == [(v, None) for v in GRID]
 
@@ -62,11 +66,7 @@ def test_polish_refits_a_point_its_neighbour_beats():
     fits = _profile_sweep(
         GRID[:3],
         fit,
-        warm_start=False,
-        anchor=None,
-        polish=True,
-        polish_passes=2,
-        polish_tol=0.05,
+        SweepConfig(warm_start=False, anchor=None, polish=True, polish_passes=2, polish_tol=0.05),
     )
     assert fits[1].loss == 0.5
     # Pass 1: x=1 is re-fitted from x=0 (accepted, 10 -> 0.5), then, still

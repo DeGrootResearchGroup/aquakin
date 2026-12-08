@@ -59,7 +59,7 @@ from aquakin.integrate.calibrate import (
     PredictiveBand,
     calibrate,
 )
-from aquakin.integrate.profile import ProfileResult, profile_likelihood
+from aquakin.integrate.profile import ProfileResult, SweepConfig, profile_likelihood
 from aquakin.integrate.calibration.config import SamplerConfig
 from aquakin.integrate.calibration.result import PosteriorSamples, load_calibration
 from aquakin.integrate.calibration.sampling import sample_posterior
@@ -350,6 +350,7 @@ __all__ = [
     "SpeciationUnitsWarning",
     "StateTranslator",
     "Stream",
+    "SweepConfig",
     "TanksInSeries",
     "TemperatureModel",
     "ThresholdSplitter",

@@ -8,6 +8,7 @@ import pytest
 from hypothesis import settings
 
 import aquakin
+from aquakin.integrate.calibration.config import _SweepPoint
 
 from . import jit_maps, mem_watchdog
 from .decay_fits import A0 as DECAY_A0
@@ -255,7 +256,7 @@ def decay_fit(simple_model):
     so tests asking for the same fit share one ``calibrate`` call, in any test
     file (the session scope). The tests only read the result
     (``dataclasses.replace`` makes a copy), so sharing it cannot leak a change
-    from one test into another. The fits also share one ``_compiled_cache``,
+    from one test into another. The fits also share one ``_SweepPoint.compiled_cache``,
     so fits that differ only in their Laplace settings, which are not part of
     the compiled objective's key, compile the objective once."""
     import jax.numpy as jnp
@@ -301,7 +302,7 @@ def decay_fit(simple_model):
                     else None
                 ),
                 optimizer=aquakin.OptimizerConfig(method="gauss_newton"),
-                _compiled_cache=compiled,
+                _sweep_point=_SweepPoint(compiled),
             )
         return fits[key], t_obs
 

@@ -60,7 +60,7 @@ from aquakin.integrate._transforms import dphysical_dunconstrained
 from aquakin.integrate.calibrate import FreeICConfig, OptimizerConfig
 from aquakin.integrate.experiment_design import CandidateScore
 from aquakin.integrate.fisher import FisherInformation
-from aquakin.integrate.profile import ProfileResult
+from aquakin.integrate.profile import ProfileResult, SweepConfig
 from aquakin.integrate.seam import (
     _LARGER_IS_BETTER,
     _check_criterion,
@@ -77,6 +77,7 @@ from aquakin.integrate.seam import (
     _resolve_transforms,
     _sigma_per_dataset,
     _subset_indices,
+    _SweepPoint,
 )
 from aquakin.plant.calibrate import (
     _check_free_params,
@@ -904,11 +905,7 @@ def plant_profile_likelihood(
     grid,
     profile_param: str,
     delta: float = 1.92,
-    warm_start: bool = True,
-    polish: bool = True,
-    polish_passes: int = 2,
-    polish_tol: float = 0.05,
-    anchor: float | None = None,
+    sweep: SweepConfig = SweepConfig(),
     params: jnp.ndarray | None = None,
     loss: str = "nll",
     sigma=None,
@@ -943,8 +940,8 @@ def plant_profile_likelihood(
         Likelihood-ratio threshold. Default ``1.92`` = ``0.5 * chi2_{1, 0.95}``;
         meaningful with ``loss="nll"`` and a calibrated ``sigma``, or with
         ``sigma="estimate"`` (the concentrated likelihood).
-    warm_start, polish, polish_passes, polish_tol, anchor
-        As for :func:`aquakin.profile_likelihood`.
+    sweep : SweepConfig, optional
+        How the grid is swept, as for :func:`aquakin.profile_likelihood`.
     params : jnp.ndarray, optional
         Starting parameter vector of the cold fit (the profiled entry is
         overwritten at each grid point). Defaults to
@@ -1040,20 +1037,11 @@ def plant_profile_likelihood(
             optimizer=_point_optimizer(optimizer, warm, cold_starts),
             laplace=False,
             progress=inner,
-            _compiled_cache=cache,
-            _ic_start=ic_start,
+            _sweep_point=_SweepPoint(cache, ic_start),
             **calibrate_kwargs,
         )
 
-    fits = _profile_sweep(
-        grid,
-        _guarded(_fit_point, profile_param),
-        warm_start=warm_start,
-        anchor=anchor,
-        polish=polish,
-        polish_passes=polish_passes,
-        polish_tol=polish_tol,
-    )
+    fits = _profile_sweep(grid, _guarded(_fit_point, profile_param), sweep)
     return _profile_result(profile_param, grid, fits, delta)
 
 

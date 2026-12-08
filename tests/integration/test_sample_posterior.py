@@ -787,7 +787,7 @@ def test_ozone_demand_intervals_against_the_profile_and_the_marginal(ozone_deman
             rates,
             grid=estimate * np.exp(offsets * sd[j]),
             profile_param=name,
-            anchor=estimate,
+            sweep=aquakin.SweepConfig(anchor=estimate),
             initial_params=result.params,
             optimizer=aquakin.OptimizerConfig(n_starts=1),
             **common,

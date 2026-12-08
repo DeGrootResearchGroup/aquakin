@@ -216,7 +216,7 @@ def test_profile_likelihood_of_the_dispersion_number_is_least_at_the_true_value(
         grid=[0.05, D, 0.2],
         observed_species=["A"],
         loss="mse",
-        polish=False,
+        sweep=aquakin.SweepConfig(polish=False),
     )
     assert int(np.argmin(profile.loss)) == 1
     assert profile.loss[1] == pytest.approx(0.0, abs=1e-12)

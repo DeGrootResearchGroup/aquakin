@@ -15,6 +15,7 @@ import pytest
 import aquakin
 from aquakin import FreeICConfig, OptimizerConfig
 from aquakin.integrate._solver import StepBudgetError
+from aquakin.integrate.calibration.config import _SweepPoint
 from aquakin.plant import CSTRUnit, Plant
 from aquakin.plant.influent import InfluentSeries
 from tests.conftest import FIXTURES
@@ -1082,7 +1083,7 @@ def test_plant_calibrate_free_ic_fixed_total_recovers_split(decay_plant):
 
 
 def test_plant_calibrate_ic_start_seeds_the_pool_coordinates(decay_plant, monkeypatch):
-    """``_ic_start`` (a profile sweep's warm start) moves the free pools'
+    """``_SweepPoint.ic_start`` (a profile sweep's warm start) moves the free pools'
     starting coordinates to the given state, leaving their prior centre at
     ``y0``; without it they start at ``y0``."""
     net, plant = decay_plant
@@ -1090,7 +1091,7 @@ def test_plant_calibrate_ic_start_seeds_the_pool_coordinates(decay_plant, monkey
     warm = y0.at[0].set(0.25)
     kw = dict(free_ic=FreeICConfig(["tank.A"], bounds=(1e-3, 10.0)), y0=y0)
     cold = _capture_start(monkeypatch, **_fit_args(plant, **kw))
-    seeded = _capture_start(monkeypatch, **_fit_args(plant, _ic_start=[warm], **kw))
+    seeded = _capture_start(monkeypatch, **_fit_args(plant, _sweep_point=_SweepPoint(ic_start=[warm]), **kw))
     assert cold["theta0"][-1] == pytest.approx(np.log(1.0), rel=1e-6, abs=0)
     assert seeded["theta0"][-1] == pytest.approx(np.log(0.25))
     assert seeded["theta0"][0] == pytest.approx(cold["theta0"][0])
@@ -1353,6 +1354,6 @@ def test_plant_identifiability_pads_a_kinetic_only_vector(setpoint_plant, monkey
             params=net.default_parameters(),
             target="split.waste",
             observed_channels=["Q"],
-            polish=False,
+            sweep=aquakin.SweepConfig(polish=False),
         )
     assert sorted(pinned) == [2.0, 5.0]

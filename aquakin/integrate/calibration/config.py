@@ -227,6 +227,20 @@ class SamplerConfig:
             raise ValueError(f"SamplerConfig.n_warmup must be >= 0; got {self.n_warmup}.")
 
 
+@dataclass(frozen=True)
+class _SweepPoint:
+    """One grid point of a profile sweep, as its inner fit sees it.
+
+    ``compiled_cache`` holds the compiled objectives every point of the sweep
+    shares (``None``: the fit builds its own), and ``ic_start`` the free pools
+    warm-started from a neighbouring fit, one array per dataset (``None``: the
+    prior centre). Passed as ``_sweep_point=`` to :func:`aquakin.calibrate` and
+    :meth:`Plant.calibrate` by the profile likelihoods only."""
+
+    compiled_cache: dict | None = None
+    ic_start: list | None = None
+
+
 def _resolve_laplace(laplace) -> tuple[bool, LaplaceConfig]:
     """Normalise the ``laplace=`` argument to ``(enabled, LaplaceConfig)``.
 

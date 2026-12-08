@@ -81,6 +81,7 @@ from aquakin.integrate.seam import (
     _run_fit,
     _run_multistart,
     _sigma_per_dataset,
+    _SweepPoint,
 )
 from aquakin.plant.measures import _channel_unit, channel_name, measure_map, weights_at
 
@@ -758,7 +759,7 @@ def _resolve_plant_problem(
         sigma_estimate=sigma_estimate,
         n_obs_per_output=n_obs_per_output,
         ic_fixed_total=ic_fixed_total,
-        # A ``_compiled_cache`` shared across fits (a profile sweep) must not
+        # A compiled-objective cache shared across fits (a profile sweep) must not
         # reuse an objective built for other data.
         data_key=(loss, sigma_estimate, _array_digest(*digest_parts)),
         rate_bounds=_resolve_rate_bounds(
@@ -799,8 +800,7 @@ def calibrate_plant(
     integrator=None,
     diff: DifferentiationConfig = DifferentiationConfig(),
     progress=None,
-    _compiled_cache: dict | None = None,
-    _ic_start: list | None = None,
+    _sweep_point: _SweepPoint | None = None,
 ) -> CalibrationResult:
     """MAP-calibrate a plant's parameters against an output stream.
 
@@ -943,13 +943,14 @@ def calibrate_plant(
     # plant forward model hands ``diff`` to ``plant.solve``, which manages the
     # adjoint itself, so the reactor stable-adjoint fields stay unset. Either
     # ``check_finite=False`` or ``diff.check_finite=False`` turns the check off.
+    point = _SweepPoint() if _sweep_point is None else _sweep_point
     cfg = _FitConfig.from_configs(
         optimizer,
         laplace,
         gradient=gradient,
         ad_mode=ad_mode,
         check_finite=check_finite and diff.check_finite,
-        compiled_cache=_compiled_cache,
+        compiled_cache=point.compiled_cache,
     )
     ic_species, ic_bounds, ic_prior_log_std = _free_ic_fields(free_ic)
 
@@ -1015,7 +1016,7 @@ def calibrate_plant(
         fm,
         cfg,
         optimizer,
-        _ic_start,
+        point.ic_start,
         progress,
         build_objective=_build_objective,
         run_multistart=_run_multistart,

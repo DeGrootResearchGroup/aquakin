@@ -50,6 +50,7 @@ from aquakin.integrate.calibration.config import (
     FreeICConfig,
     LaplaceConfig,
     OptimizerConfig,
+    _SweepPoint,
 )
 from aquakin.integrate.calibration.coords import _free_ic_fields
 from aquakin.integrate.calibration.driver import (
@@ -108,8 +109,7 @@ def calibrate(
     optimizer: OptimizerConfig = OptimizerConfig(),
     laplace: bool | LaplaceConfig = True,
     free_ic: FreeICConfig | None = None,
-    _compiled_cache: dict | None = None,
-    _ic_start: list | None = None,
+    _sweep_point: _SweepPoint | None = None,
 ) -> CalibrationResult:
     """MAP fit with optional Laplace posterior approximation.
 
@@ -326,13 +326,14 @@ def calibrate(
         )
 
     # Unpack the config objects into the internal knobs.
+    point = _SweepPoint() if _sweep_point is None else _sweep_point
     cfg = _FitConfig.from_configs(
         optimizer,
         laplace,
         gradient=gradient,
         ad_mode=ad_mode,
         check_finite=diff.check_finite,
-        compiled_cache=_compiled_cache,
+        compiled_cache=point.compiled_cache,
         stable_adjoint_max_steps=diff.adjoint_max_steps,
         stable_adjoint_low_memory=diff.adjoint_low_memory,
     )
@@ -378,4 +379,4 @@ def calibrate(
     fm = _ReactorForwardModel(
         reactor, gradient, cfg.stable_adjoint_max_steps, cfg.stable_adjoint_low_memory
     )
-    return _run_fit(problem, fm, cfg, optimizer, _ic_start)
+    return _run_fit(problem, fm, cfg, optimizer, point.ic_start)
