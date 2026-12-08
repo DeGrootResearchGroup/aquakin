@@ -73,7 +73,9 @@ nor concentrating it in a few files makes the whole suite fast.
   between the two JAX versions CI runs (the module docstring has the figures).
 - The **`bug-fix-test`** job (job name **`bug fix test`**, 3.12, pull requests
   only) checks a bug fix's regression test. A PR that adds a
-  `changelog.d/*.fixed.md` fragment is a bug fix; for one, the job installs the
+  `changelog.d/*.fixed.md` fragment, or a numbered `*.fixed.<n>.md` one, is a
+  bug fix (the script's `--detect` decides, in the job's first step); for one,
+  the job installs the
   `test` extra and runs `scripts/check_fix_fails_on_base.py`, which runs the
   PR's new and changed tests in a separate git worktree whose `aquakin/` and
   `aquakin_ui/` are put back to the merge base, and passes only when one fails

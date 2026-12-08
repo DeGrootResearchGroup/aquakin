@@ -2,8 +2,8 @@
 
 ``CLAUDE.md`` asks of every bug fix a "regression test, **seen to fail on the
 unfixed code**". That used to be the author's word. This script checks it: on a
-branch that adds a ``changelog.d/*.fixed.md`` fragment (the mark of a bug fix),
-it
+branch that adds a ``changelog.d/*.fixed.md`` fragment, or a numbered
+``*.fixed.<n>.md`` one (the mark of a bug fix), it
 
 1. lists the tests the branch adds or changes (test functions under ``tests/``
    that are new, or whose source differs from the merge base);
@@ -14,7 +14,9 @@ it
 
 A test that fails to import on the old code (it uses a name the fix adds) counts
 as failing: it cannot pass without the fix. The branch's own checkout is never
-touched. A branch with no ``.fixed.md`` fragment is not checked.
+touched. A branch with no such fragment is not checked. ``--detect`` only prints
+``is_fix=true`` or ``is_fix=false``: the CI job's first step uses it to decide
+whether to install and run anything.
 
 The CI job ``bug fix test`` runs it on every pull request. A fix that cannot
 have a failing test (a fix to an error message, to the docs, to a race no test
@@ -31,6 +33,7 @@ from __future__ import annotations
 import argparse
 import ast
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -46,11 +49,15 @@ SOURCE = ("aquakin/", "aquakin_ui/")
 FAILED, COLLECTION_ERROR, NO_TESTS = 1, 2, 5
 
 
+#: A bug fix's changelog fragment: ``<issue or +slug>.fixed.md``, or numbered
+#: ``.fixed.<n>.md`` for a further fix under the same issue (changelog.d/README.md).
+FIX_FRAGMENT = re.compile(r"changelog\.d/[^/]+\.fixed(\.\d+)?\.md")
+
+
 def is_bug_fix(changed: dict[str, str]) -> bool:
-    """Whether the branch adds a ``changelog.d/*.fixed.md`` fragment."""
+    """Whether the branch adds a ``changelog.d/*.fixed.md`` (or ``*.fixed.<n>.md``) fragment."""
     return any(
-        path.startswith("changelog.d/") and path.endswith(".fixed.md") and status == "A"
-        for path, status in changed.items()
+        FIX_FRAGMENT.fullmatch(path) and status == "A" for path, status in changed.items()
     )
 
 
@@ -164,9 +171,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--report-only", action="store_true", help="report but exit 0 (owner approved)"
     )
+    parser.add_argument(
+        "--detect",
+        action="store_true",
+        help="only print is_fix=true or is_fix=false (a GitHub step output) and exit 0",
+    )
     args = parser.parse_args(argv)
     base_sha = merge_base(args.base)
     changed = changed_files(base_sha)
+    if args.detect:
+        print(f"is_fix={str(is_bug_fix(changed)).lower()}")
+        return 0
     if not is_bug_fix(changed):
         print("No changelog.d/*.fixed.md fragment: not a bug fix, nothing to check.")
         return 0
