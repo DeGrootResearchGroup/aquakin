@@ -230,7 +230,8 @@ A fit reads its observations from a CSV table in the study folder, a `t` column
 and one `<stream>.<channel>` column per measured channel. Because it fits the
 likelihood of the data, it needs each channel's measurement error: `sigma`, one
 value for all channels or one per channel, or `estimate_sigma: true` to
-estimate it from the fit:
+estimate it from the fit. The values are read in the model's and plant's units,
+unconverted (a study has no `observation_units=`, which a fit in Python takes):
 
 ```yaml
 study:
@@ -417,15 +418,15 @@ study:
 ```
 
 A model file's path is read from the study folder, like `flowsheet:`;
-`create_study` also takes one from the project folder (`models/ozone_demand.yaml`)
-and stores it that way. Each experiment starts from its `initial`
-concentrations (the model's defaults for the species it does not name). Its
-data table holds a `t` column and one column per observed species; the
-experiments are fitted together, sharing the parameters, and are named by their
-tables (`run1`, `run2`). The integrator settings are `rtol`, `atol`, `order`,
-`dtmax` and `max_steps` (see
-[Choosing the integrator](reactors.md#choosing-the-integrator)), and
-`time_unit` gives the unit of the data's times when it is not the model's.
+`create_study` also takes one from the project folder
+(`models/ozone_demand.yaml`) and stores it that way. Each experiment starts from
+its `initial` concentrations (the model's defaults for the species it does not
+name). Its data table holds a `t` column and one column per observed species, in
+the model's units as for a flowsheet study; the experiments are fitted together,
+sharing the parameters, and are named by their tables (`run1`, `run2`). The
+integrator settings are `rtol`, `atol`, `order`, `dtmax` and `max_steps` (see
+[Choosing the integrator](reactors.md#choosing-the-integrator)), and `time_unit`
+gives the unit of the data's times when it is not the model's.
 
 The results are those of a flowsheet study: the fit is saved as
 [`CalibrationResult.save`](fit_uncertainty.md#saving-a-fit) saves one, so
