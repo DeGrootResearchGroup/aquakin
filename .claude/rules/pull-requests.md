@@ -55,3 +55,9 @@ a changelog fragment, or change a dependency.
   resolves it per version with uv (the `lint` extra installs it; pip alone
   checks only the Python it runs under), and the pre-push hook runs it when the
   push changes `constraints.txt` or `pyproject.toml`.
+- **A floor in `pyproject.toml` must install from a wheel on the oldest
+  supported Python**, because the weekly `lowest-deps` job installs it there
+  and an old release often no longer builds from source. The same script
+  refuses a floor that only a source build reaches and names the first release
+  with a wheel; check that release works with the job's install and tests before
+  making it the floor.
