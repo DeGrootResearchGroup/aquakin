@@ -169,7 +169,7 @@ _MICRO_SPELLINGS = str.maketrans({"\u00b5": "u", "\u03bc": "u"})
 # Unit symbols that may carry an exponent (a trailing signed integer, e.g. ``m3``
 # = m^3, ``s-1`` = s^-1, or a caret exponent ``^0.5``). Longest first so the
 # scan prefers ``mol`` over ``m``, ``min`` over ``m``, ``mg`` over ``m`` and
-# ``dm`` (decimetre) over ``d`` (day). ``M`` is molarity and is normalised to
+# ``dm`` (decimetre) over ``d`` (day). ``M`` is molarity and is normalized to
 # ``mol/L`` after parsing.
 _UNIT_SYMBOLS = sorted(
     [*_PREFIXED_SYMBOLS, *_PREFIXED_BASES, "min", "bar", "Pa", "dm", "m", "L"]
