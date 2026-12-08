@@ -266,6 +266,42 @@ def check_unit(
     return check(kind, name, settings, model_files, base_dir)
 
 
+def characterize_influent(
+    lab: dict,
+    fractions: dict | None = None,
+    name: str | None = None,
+    path: str | None = None,
+) -> dict:
+    """Preview an influent characterized from laboratory measurements: the model
+    states a flowsheet influent's ``lab:`` (and ``fractions:``) gives the plant.
+    Show the user the states before writing the flowsheet. ASM1 models only.
+
+    Parameters
+    ----------
+    lab : dict
+        The measurements: ``total_cod`` and ``tkn`` (g/m³), and any of
+        ``ammonia`` and ``nox`` (g N/m³), ``alkalinity`` (mg CaCO3/L),
+        ``filtered_cod``, ``flocculated_filtered_cod`` and ``soluble_inert_cod``
+        (g COD/m³). A COD fraction measured replaces its default fraction.
+    fractions : dict, optional
+        Fractions that differ from the municipal defaults, by name (``f_xu``,
+        ``f_snh``, ...; the answer lists them all).
+    name : str, optional
+        A shipped model's name, such as ``asm1``.
+    path : str, optional
+        The path of a model YAML file instead.
+
+    Returns
+    -------
+    dict
+        ``measured`` and ``states`` (each ``{name: {value, unit}}``), every
+        fraction used (``fractions``), and ``warnings`` (a COD split that does not close).
+    """
+    from aquakin.plant.characterize import characterization_preview
+
+    return characterization_preview(_model(name, path), lab, fractions)
+
+
 def read_flowsheet(path: str) -> dict:
     """Read a plant flowsheet file (YAML or JSON) as data.
 
@@ -409,6 +445,7 @@ TOOLS = (
             list_unit_kinds,
             describe_unit_kind,
             check_unit,
+            characterize_influent,
             read_flowsheet,
             check_flowsheet,
             list_doc_pages,

@@ -67,6 +67,14 @@ as-added feed (`plant._influents_added`, which keeps a table's file) for that
 reading, with `time_unit` / `units` whenever the feed was written on another clock,
 since the editor labels `Q` per the plant's clock and both must agree.
 
+**An influent given as laboratory measurements (`lab:`, `fractions:`, owner's
+decision on #1104)** is characterized by `characterize.characterize_lab`, the one
+reading `characterize_influent` and the assistant's preview share, into the
+`composition` the usual path builds; the feed carries a `LabRecord`
+(`_aquakin_lab`, an `init=False` field like `_aquakin_source`), and
+`spec._influent_entry` writes the measurements back from it, never the derived
+states. Both settings are `written_when_set`, so a plain feed fingerprints as before.
+
 **Flow setpoints may be expressions too.** A setpoint annotated `float | str`
 is the catalogue's `scheduled_number`, and `SetpointSplitter.output_port_flows`
 is `scheduled_port_map` (a `port_map` whose values may be expressions; its keys
