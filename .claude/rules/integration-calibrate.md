@@ -212,7 +212,7 @@ factors)` (multi-batch lists, a 1-D single column, and every `sigma` form; a
 scalar `sigma` becomes per-column when the factors differ; `"estimate"` /
 `None` pass through). Everything downstream, including `sigma_estimate` and the
 posterior, is therefore in model units; it is refused with `observation_fn`.
-The plant takes each column's unit from `measures._channel_unit`.
+The plant takes each column's unit from `measures.channel_unit`.
 `observation_fn` (calibrate / profile / `Experiment`) goes through the shared
 `observe(ys, p, species_idx, fn, t=)` helper in `calibration/observation.py`, used by both
 `_predict` and `_FisherSetup.jacobian`; a three-argument `fn(t, C, p)`

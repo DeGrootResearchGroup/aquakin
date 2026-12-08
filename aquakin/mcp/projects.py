@@ -240,6 +240,37 @@ def run_study(path: str, replace: bool = False) -> dict:
     return study_status(path)
 
 
+def preview_table(path: str, flowsheet: str | None = None) -> dict:
+    """Preview a CSV table before a study reads it: its CSV style, rows, time
+    range and step, each column's range and missing values, and its first rows.
+    Given the flowsheet, it also says what each column matches: a ``data:``
+    table's ``<stream>.<channel>`` columns and the unit a study reads each in,
+    and, for each influent, whether the file can feed it from ``influents:``
+    and the unit of each column. A column the plant cannot read carries the
+    error a study would give. Use it on a user's file before ``create_study``,
+    and to explain what to change. Tables declare no units: each column is read
+    in the unit given here.
+
+    Parameters
+    ----------
+    path : str
+        The CSV file.
+    flowsheet : str, optional
+        The flowsheet file whose streams and influents the columns are matched to.
+
+    Returns
+    -------
+    dict
+        ``file``, ``style``, ``table`` (``rows``, ``time``, ``columns``,
+        ``head``, or ``error``) and, with a flowsheet, ``clock``, ``data``
+        (per column ``stream``, ``channel``, ``unit`` or ``error``) and
+        ``influents`` (per influent ``columns`` or ``error``).
+    """
+    from aquakin.study import preview_table as preview
+
+    return preview(path, flowsheet)
+
+
 def estimate_results(path: str) -> dict:
     """Say how large a study's results will be before running it: a simulation
     in time writes a value per saved time for every state and channel it
@@ -560,6 +591,7 @@ TOOLS = (
     (list_studies, "read"),
     (study_settings, "read"),
     (study_choices, "read"),
+    (preview_table, "read"),
     (read_study, "read"),
     (create_study, "write"),
     (update_study, "overwrite"),
