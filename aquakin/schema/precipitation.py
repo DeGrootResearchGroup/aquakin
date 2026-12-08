@@ -12,6 +12,7 @@ import math
 from typing import TYPE_CHECKING
 
 from aquakin.core.hints import did_you_mean
+from aquakin.utils.unit_parse import parse_units, unit_base
 
 if TYPE_CHECKING:
     from aquakin.schema.model_spec import PrecipitationSpec, SpeciationSpec, SpeciesSpec
@@ -75,8 +76,6 @@ def _units_measure(units: str) -> str | None:
     """
     if not units:
         return None
-    from aquakin.utils.units import parse_units, unit_base
-
     dim = parse_units(units)
     if dim is None:
         return None

@@ -13,6 +13,16 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+# The valid keys, specials and fractions below are defined once, in core, by the
+# runtime that consumes them, so the schema validators and the runtime builders
+# can never disagree.
+from aquakin.core.gases import GAS_LIBRARY as _GAS_LIBRARY
+from aquakin.core.gases import VALID_VOLATILE_FRACTIONS as _VALID_VOLATILE_FRACTIONS
+from aquakin.core.hints import did_you_mean
+from aquakin.core.ph_solver import check_activity_model
+from aquakin.core.precipitation import PH_SPECIALS as _PRECIP_PH_SPECIALS
+from aquakin.core.precipitation import VALID_PRECIP_FRACTIONS as _VALID_PRECIP_FRACTIONS
+from aquakin.core.speciation import VALID_TOTAL_KEYS as _VALID_TOTAL_KEYS
 from aquakin.schema.precipitation import (
     _audit_speciation_molar_mass,
     _synthesize_precipitation_reactions,
@@ -307,14 +317,6 @@ class StrongIonSpec(BaseModel):
     charge: float = Field(gt=0.0)
 
 
-# Single source of truth lives in core/speciation.py (the runtime consumer);
-# import it here so the schema validator and the runtime builder can never
-# disagree on the valid acid/base total keys.
-from aquakin.core.hints import did_you_mean
-from aquakin.core.ph_solver import check_activity_model
-from aquakin.core.speciation import VALID_TOTAL_KEYS as _VALID_TOTAL_KEYS
-
-
 class SpeciationSpec(BaseModel):
     """Optional ``speciation:`` block declaring a state-derived pH field.
 
@@ -355,10 +357,6 @@ class SpeciationSpec(BaseModel):
         if isinstance(self.z_cation_eq, dict) and set(self.z_cation_eq) != {"condition"}:
             raise ValueError("speciation.z_cation_eq mapping must have exactly the key 'condition'")
         return self
-
-
-from aquakin.core.gases import GAS_LIBRARY as _GAS_LIBRARY
-from aquakin.core.gases import VALID_VOLATILE_FRACTIONS as _VALID_VOLATILE_FRACTIONS
 
 
 class GasEntrySpec(BaseModel):
@@ -504,15 +502,6 @@ class PositivityLimiterSpec(BaseModel):
 
     threshold: float = Field(default=1.0e-3, gt=0.0)
     exclude: list[str] = Field(default_factory=list)
-
-
-# Single source of truth lives in core/precipitation.py (the runtime consumer).
-from aquakin.core.precipitation import (
-    PH_SPECIALS as _PRECIP_PH_SPECIALS,
-)
-from aquakin.core.precipitation import (
-    VALID_PRECIP_FRACTIONS as _VALID_PRECIP_FRACTIONS,
-)
 
 
 class MineralIonSpec(BaseModel):
