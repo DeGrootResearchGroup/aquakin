@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import jax.numpy as jnp
+import numpy as np
 
 from aquakin.core.context import CompileContext
 from aquakin.core.hints import did_you_mean
@@ -24,8 +25,9 @@ from aquakin.core.parser import ParseError, parse_rate_expression
 _ALLOWED_NODES = (ConstantNode, ParamNode, NegateNode, _BinaryNode)
 
 # Empty state and conditions for evaluating an expression that reads only
-# ``params``; built once rather than per call.
-_EMPTY_C = jnp.zeros(0)
+# ``params``; built once rather than per call, in numpy so that importing the
+# module starts no JAX backend.
+_EMPTY_C = np.zeros(0)
 _EMPTY_COND: dict[str, jnp.ndarray] = {}
 
 
