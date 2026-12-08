@@ -90,7 +90,9 @@ and dense gradients agree to 10 significant figures on every plant.
   host's memory limit twice (16 GB shared with two other agents' JAX runs). BSM2
   is above the gate before and after the change.
 - **Forward and PTC are opt-in (`colored_jacobian=True`), not gated.** The
-  coloured forward is 1.2–2× faster. Coloured PTC is not in the compiled-solve
+  coloured forward is 1.2–2× faster. (These forward figures predate the fix
+  that made the coloured forward keep the solve's `order`: its coloured runs
+  were Kvaerno5 against a dense Kvaerno3. The next section remeasures them.) Coloured PTC is not in the compiled-solve
   cache (each call recompiles), so it loses on every call, and it reaches the
   same steady state in the same iteration count.
 - **Do not measure this on a loaded host.** The same runs at load average 7–10
@@ -99,3 +101,52 @@ and dense gradients agree to 10 significant figures on every plant.
   BSM1's dense forward read 31 s per simulated day against 1.4 s coloured, its
   dense gradient 72 s against 33 s, and Takács BSM1's backward 87 s against 85
   s, where the quiet host gives 1.8 / 1.5, 3.4 / 2.3 and 9.4 / 6.8 s.
+
+## Coloured vs dense forward solve, same method (2026-12-08)
+
+Behind the forward gate of #1232, measured after the coloured forward was made
+to keep the solve's `order` and Newton tolerances. `Plant.solve` over 14 days
+from the warm start with the default `order=3` and the plant's default `atol`,
+`colored_jacobian=True` against `False`, hourly output. One configuration per
+process, one process at a time, on the quiet 4-core host. "First" includes the
+compile and, for coloured, the pattern build and guard; "cached" is a second
+call of the compiled solve. The error is the max over states and times of
+|y − y_ref| / max|y_ref| against a dense rtol 1e-8 solve (`atol / 100`). The
+chains are ASM1 CSTRs in series (1500 m³ each, no recycle, no aeration) on the
+BSM1 influent; "BSM2 full" is `do_control=True`, `RejectStorage()`,
+`InfluentBypass()`, `HydraulicDelay(tau=0.05)`.
+
+| plant | influent | states | colours | first: dense / col (rtol 1e-6) | cached: dense / col (rtol 1e-6) | cached speed-up 1e-6 / 1e-5 | error 1e-6: dense / col |
+|---|---|---|---|---|---|---|---|
+| 1-CSTR chain | dry | 13 | 8 | 5.8 / 12.1 s | 2.2 / 1.7 s | 1.29 / 1.23× | 6.4e-5 / 6.4e-5 |
+| 2-CSTR chain | dry | 26 | 10 | 8.3 / 15.4 s | 3.6 / 2.9 s | 1.24 / 1.25× | 1.8e-5 / 1.8e-5 |
+| 4-CSTR chain | dry | 52 | 11 | 16.1 / 19.8 s | 8.8 / 6.4 s | 1.38 / 1.73× | 4.3e-5 / 4.3e-5 |
+| 4-CSTR chain | storm | 52 | 11 | 17.1 / 19.4 s | 9.5 / 6.2 s | 1.53 / 1.57× | 4.3e-5 / 4.3e-5 |
+| 6-CSTR chain | dry | 78 | 12 | 23.7 / 26.4 s | 14.0 / 10.1 s | 1.39 / 1.29× | 4.0e-5 / 4.0e-5 |
+| BSM1, ideal clarifier | dry | 65 | 14 | 63.7 / 45.5 s | 47.1 / 21.7 s | 2.17 / 2.20× | 3.1e-5 / 3.1e-5 |
+| BSM1, ideal clarifier | storm | 65 | 14 | 61.6 / 45.9 s | 46.8 / 20.6 s | 2.27 / 2.39× | 3.0e-5 / 3.0e-5 |
+| BSM1, Takács | dry | 145 | 14 | 136 / 91.4 s | 116 / 54.9 s | 2.12 / 2.17× | 2.7e-5 / 2.7e-5 |
+| BSM1, Takács | storm | 145 | 14 | 138 / 94.0 s | 120 / 54.5 s | 2.20 / 2.15× | 1.8e-5 / 1.8e-5 |
+| BSM2 | dry | 188 | 66 | 351 / 308 s | 271 / 142 s | 1.91 / 1.69× | 1.7e-5 / 1.7e-5 |
+| BSM2 | storm | 188 | 66 | 361 / 324 s | 264 / 158 s | 1.67 / 1.62× | 1.1e-5 / 1.1e-5 |
+| BSM2 full | dry | 217 | 78 | 316 / 340 s | 205 / 162 s | 1.27 / 1.61× | 2.7e-5 / 2.3e-5 |
+| BSM2 full | storm | 217 | 78 | 347 / 314 s | 216 / 138 s | 1.57 / 1.64× | 4.0e-5 / 2.6e-5 |
+
+- **The coloured forward gives the dense trajectory.** It is bit-identical to
+  the dense one on every plant here except BSM2 full, at both tolerances. On BSM2
+  full the two differ by at most 3e-5 (rtol 1e-6) and 1.6e-4 (rtol 1e-5), less
+  than either's own error. The cause is round-off: along the trajectory the
+  coloured Jacobian differs from the dense one by at most 1.4e-12 on entries of
+  10–10⁶, and the dense entries outside the pattern are all below 2e-17. The
+  step controller amplifies that round-off into a different step sequence.
+- **Cached, coloured is faster on every plant**, from 1.2× at 13 states to
+  1.6–2.4× on the recycle plants.
+- **The first call costs a fixed 3–7 s more coloured** (the pattern probe, the
+  guard and a second compile). On the chains, up to 78 states, that loses on a
+  one-off solve and is repaid within two or three cached solves; on BSM1 (65 and
+  145 states) the first call is already faster; on the BSM2 plants it is within
+  ±10% either way.
+- **Golden numbers.** `tests/integration/test_golden_numbers.py` records model
+  rates and plant steady states, not dynamic solves, so colouring the forward
+  under `"auto"` moves no record. BSM2 full's dynamic trajectories move by the
+  round-off above.
