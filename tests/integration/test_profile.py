@@ -615,3 +615,41 @@ def test_profile_sweep_settings_moved_into_sweep_config(simple_model, monkeypatc
         reactor, *args, sweep=aquakin.SweepConfig(warm_start=False, polish=False), **kw
     )
     assert [c["_sweep_point"].ic_start for c in seen] == [None, None, None]
+
+
+def test_profile_progress_counts_points_and_a_cancel_is_not_a_gap(simple_model, monkeypatch):
+    """The reactor profile reports each grid point and forwards each inner fit's
+    reports under its label; a Cancelled raised at a point ends the sweep instead
+    of becoming a gap."""
+    from types import SimpleNamespace
+
+    import aquakin.integrate.profile as profile_mod
+
+    def _stub(*args, **kw):
+        kw["progress"](aquakin.Progress("fit", 1, None, "start 1 of 1, evaluation 1"))
+        return SimpleNamespace(loss=0.0, params=kw["initial_params"], C0_fitted=None)
+
+    monkeypatch.setattr(profile_mod, "calibrate", _stub)
+    reactor = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(1, T=293.15))
+    args = (jnp.array([1.0, 0.0]), jnp.array([0.0, 0.5]), jnp.array([0.0, 1.0]), ["A_to_B.k"])
+    kw = dict(
+        grid=[0.1, 0.2, 0.3],
+        profile_ic="A",
+        observed_species=["B"],
+        sweep=aquakin.SweepConfig(polish=False),
+    )
+    seen = []
+    aquakin.profile_likelihood(reactor, *args, progress=seen.append, **kw)
+    assert [(p.stage, p.done, p.total) for p in seen] == [
+        ("profile", i, 3) for i in (0, 0, 1, 1, 2, 2)
+    ]
+    # The sweep starts at the anchor (the middle point) and walks outward.
+    assert [p.message for p in seen[::2]] == [f"A = {v:g}" for v in (0.2, 0.3, 0.1)]
+    assert seen[1].message == "A = 0.2: start 1 of 1, evaluation 1"
+
+    def cancel_second(p):
+        if p.done == 1:
+            raise aquakin.Cancelled()
+
+    with pytest.raises(aquakin.Cancelled, match=r"^$"):  # Cancelled carries no message
+        aquakin.profile_likelihood(reactor, *args, progress=cancel_second, **kw)

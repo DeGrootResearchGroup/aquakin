@@ -1285,7 +1285,9 @@ def test_a_reactor_calibration_study_recovers_its_parameters(fitted_reactor):
 
     project, stages = fitted_reactor
     folder = project / "studies" / "fit"
-    assert stages == ["setup", "fit", "fit"]
+    # The fit reports each objective evaluation between "fitting" and the write.
+    assert stages[:2] == ["setup", "fit"] and set(stages[1:]) == {"fit"}
+    assert len(stages) > 3
     assert check_study(folder).state == "fresh"
     fit = yaml.safe_load((folder / "results" / "fit.yaml").read_text())
     for name, value in TRUE.items():
@@ -1431,7 +1433,13 @@ def test_a_reactor_profile_study_is_the_profile_likelihood(tmp_path):
     folder = _reactor_study(project, "profile", study)
     seen = []
     run_study(folder, progress=seen.append)
-    assert [p.stage for p in seen] == ["setup", "profile"]
+    stages = [p.stage for p in seen]
+    assert stages[:2] == ["setup", "profile"] and set(stages[1:]) == {"profile"}
+    # Every grid point is reported (a polish pass may refit some), then its
+    # inner fit's evaluations under its label.
+    labels = [f"A_to_B.k = {v:g}" for v in grid]
+    assert {p.message for p in seen if p.message in labels} == set(labels)
+    assert any(p.message.startswith(f"{labels[0]}: start 1") for p in seen)
 
     model = aquakin.load_model_from_file(project / "models" / "chain.yaml")
     _, data = read_trajectory(folder / "run2.csv")
@@ -1776,7 +1784,10 @@ def test_a_posterior_study_samples_its_calibration(sampled_reactor):
     project, status, seen = sampled_reactor
     assert status.state == "fresh" and status.running is None
     stages = [p.stage for p in seen]
-    assert stages[:2] == ["setup", "fit"] and set(stages[2:]) == {"sample"}
+    # The re-entered fit reports its evaluations before the sampler takes over.
+    n_fit = stages.count("fit")
+    assert stages == ["setup"] + ["fit"] * n_fit + ["sample"] * (len(stages) - 1 - n_fit)
+    assert n_fit > 1
     assert seen[-1].done == seen[-1].total == 600  # warm-up and draws
     fit = yaml.safe_load((project / "studies" / "fit" / "results" / "fit.yaml").read_text())
     summary = yaml.safe_load((project / "studies" / "post" / "results" / "posterior.yaml").read_text())

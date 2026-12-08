@@ -109,6 +109,7 @@ def calibrate(
     optimizer: OptimizerConfig = OptimizerConfig(),
     laplace: bool | LaplaceConfig = True,
     free_ic: FreeICConfig | None = None,
+    progress=None,
     _sweep_point: _SweepPoint | None = None,
 ) -> CalibrationResult:
     """MAP fit with optional Laplace posterior approximation.
@@ -262,6 +263,10 @@ def calibrate(
         fitted pools are returned on ``CalibrationResult.C0_fitted`` /
         ``ic_named``; the Laplace posterior is taken over the rate parameters
         with the pools held at their optimum. Default ``None`` (no free ICs).
+    progress : callable, optional
+        Called with a :class:`aquakin.Progress` at every objective evaluation;
+        raise :class:`aquakin.Cancelled` from it to stop the fit (see
+        :mod:`aquakin.progress`).
     diff : DifferentiationConfig, optional
         How the data-term gradient / residual Jacobian is formed.
         ``mode`` ({"reverse", "forward"}) is the autodiff direction;
@@ -375,4 +380,4 @@ def calibrate(
     fm = _ReactorForwardModel(
         reactor, gradient, cfg.stable_adjoint_max_steps, cfg.stable_adjoint_low_memory
     )
-    return _run_fit(problem, fm, cfg, optimizer, point.ic_start)
+    return _run_fit(problem, fm, cfg, optimizer, point.ic_start, progress)

@@ -413,11 +413,12 @@ def observed_data(folder: Path, study: _Study) -> tuple[np.ndarray, dict] | None
     return _on_one_grid(series) if series else None
 
 
-def _fit(batch: _Batch, folder, study, frozen: bool, start=None):
+def _fit(batch: _Batch, folder, study, frozen: bool, progress, start=None):
     """A calibrate study's fit of its reactor: ``(result, data)``, ``data`` each
     experiment's ``(t, observations)``. With ``start`` (the saved optimum), it
     re-enters the fit there, with a Laplace posterior whatever the study asks,
-    for a posterior study to sample."""
+    for a posterior study to sample. ``progress`` is passed to the fit, so a
+    cancel stops it between objective evaluations."""
     from aquakin import calibrate
 
     data = _observations(folder, study, frozen)
@@ -430,6 +431,7 @@ def _fit(batch: _Batch, folder, study, frozen: bool, start=None):
         initial_params=batch.params,
         observed_species=list(study.observed),
         laplace=study.laplace or start is not None,
+        progress=progress,
         **_fit_options(study, start),
     )
     return result, data
@@ -439,7 +441,7 @@ def _run_calibrate(batch: _Batch, folder, study, out: Path, frozen: bool, progre
     from aquakin.progress import report
 
     report(progress, "fit", 0, 1, "fitting")
-    result, data = _fit(batch, folder, study, frozen)
+    result, data = _fit(batch, folder, study, frozen, progress)
     report(progress, "fit", 1, 1, "writing the results")
     result.save(out)
     written = sorted(out.iterdir())
@@ -474,6 +476,7 @@ def _run_profile(batch: _Batch, folder, study, out: Path, frozen: bool, progress
         delta=study.delta,
         initial_params=batch.params,
         observed_species=list(study.observed),
+        progress=progress,
         **_fit_options(study),
     )
     return _write_profile_files(out, study, prof)
@@ -659,7 +662,7 @@ def sample_reactor_fit(fit_folder: Path, fit_study: _Study, start, posterior: _S
     frozen = (fit_folder / FROZEN_FILE).is_file()
     batch = _set_up(fit_folder, fit_study, frozen)
     report(progress, "fit", 0, 1, "re-entering the fit at its optimum")
-    result, _ = _fit(batch, fit_folder, fit_study, frozen, start)
+    result, _ = _fit(batch, fit_folder, fit_study, frozen, progress, start)
     samples = sample_posterior(
         result,
         batch.reactor,

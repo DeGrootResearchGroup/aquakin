@@ -120,6 +120,33 @@ def test_recovers_known_parameter_mse(setup):
     assert result.posterior_cov is None
 
 
+def test_progress_reports_each_evaluation_and_cancel_stops_the_fit(setup):
+    """A reactor fit reports every objective evaluation, numbered from one, and a
+    Cancelled raised from the progress callable ends it (it is not mistaken for
+    a failed start)."""
+    reactor, C0, t_obs, obs_clean, _ = setup
+    kw = dict(
+        observations=obs_clean,
+        t_obs=t_obs,
+        free_params=["A_to_B.k"],
+        transforms={"A_to_B.k": "positive_log"},
+        observed_species=["B"],
+        optimizer=OptimizerConfig(n_starts=2, max_iter=40),
+    )
+    seen = []
+    aquakin.calibrate(reactor, C0, progress=seen.append, **kw)
+    assert [p.done for p in seen] == list(range(1, len(seen) + 1))
+    assert {p.stage for p in seen} == {"fit"} and seen[0].total is None
+    assert seen[0].message.startswith("start 1 of 2") and seen[-1].message.startswith("start 2")
+
+    def stop_at_third(p):
+        if p.done == 3:
+            raise aquakin.Cancelled()
+
+    with pytest.raises(aquakin.Cancelled, match=r"^$"):  # Cancelled carries no message
+        aquakin.calibrate(reactor, C0, progress=stop_at_third, **kw)
+
+
 @pytest.fixture(scope="module")
 def ozone_mol_per_litre():
     """Noise-free ozone and bromate observations in mol/L (values of 1e-8 to

@@ -183,7 +183,7 @@ priors (`_information_priors`) and `_resolve_transforms` are free helpers that
 `plant/identifiability.py`'s `plant_fisher_information` shares, so the reactor
 and plant matrices cannot drift. Likewise `profile.py`'s sweep is factored into
 `_check_profile_args` / `_cold_starts` / `_point_optimizer` / `_guarded` /
-`_profile_sweep` / `_profile_result`, which `plant_profile_likelihood` reuses
+`_profile_sweep` / `_profile_result` / `_PointProgress`, which `plant_profile_likelihood` reuses
 with `Plant.calibrate` as the inner fit; change them, not a copy. `optimize_experiment`
 fixes `t_end` per optimized experiment so sampling times can be traced, and runs
 SLSQP on `(value, jacfwd)` of the criterion over a [0, 1]-scaled design vector
