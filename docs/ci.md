@@ -706,6 +706,11 @@ does **not** use the lock (it installs only the version-pinned `ruff`).
 Every `setup-python` pip cache is keyed on both `pyproject.toml` and
 `constraints.txt`, so a changed pin starts a fresh cache instead of restoring
 wheels of the old version.
+`tests/unit/test_constraints_lock.py` reads the extras each workflow installs
+with the lock and fails on a direct requirement of them that `constraints.txt`
+does not pin with `==` (or `pyproject.toml` itself), so a new requirement
+cannot float to its newest release unnoticed. Transitive dependencies are left
+to whoever refreshes the lock.
 
 ---
 

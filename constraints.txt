@@ -46,6 +46,15 @@ hypothesis==6.170.24
 # --- lint tooling (the `lint` extra): uv resolves this file per Python version
 uv==0.13.7
 
+# --- documentation (the `docs` extra; the docs job installs it with this lock) -
+# 9.1.1, the newest release for Python 3.12, where the docs job builds; 9.2
+# needs 3.13.
+sphinx==9.1.1
+myst-parser==5.2.0
+linkify-it-py==2.2.0
+pydata-sphinx-theme==0.24.0
+sphinx-copybutton==0.5.2
+
 # --- optional postprocessing extras (installed in the test env) ---------------
 pandas==3.0.6
 matplotlib==3.11.2
