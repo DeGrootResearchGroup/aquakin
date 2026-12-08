@@ -50,7 +50,7 @@ dependencies = [
     # are rejected until a solve runs out of steps.
     "diffrax>=0.7.2",
     "optimistix>=0.1",
-    "pydantic>=2.0",
+    "pydantic>=2.0.2",  # 2.0 and 2.0.1 need a pydantic-core with no Python 3.12 wheel
     "pyyaml>=6.0.1",  # 6.0 has no Python 3.12 wheel and no longer builds from source
     "numpy>=1.24",
     "scipy>=1.15",  # rng= in scipy.stats.qmc (_qmc.py), which 1.15 introduced
@@ -71,8 +71,8 @@ Changelog = "https://github.com/DeGrootResearchGroup/aquakin/blob/main/CHANGELOG
 # pandas powers the optional ``to_dataframe()`` / ``to_csv()`` result exporters;
 # matplotlib the optional ``sol.plot(...)`` helper. Neither is needed for
 # solving, only for postprocessing.
-dataframe = ["pandas>=2.0"]
-plot = ["matplotlib>=3.5"]
+dataframe = ["pandas>=2.2.2"]
+plot = ["matplotlib>=3.8.4"]
 # `lint` pins the linter so a new ruff release cannot introduce rules that turn
 # the gate red without a deliberate bump. Capped to the 0.15 series for the same
 # reason; raise the cap intentionally. uv runs scripts/check_constraints.py,
@@ -97,7 +97,7 @@ ui = ["trame>=3.6", "trame-vuetify>=2.7", "trame-client>=3.6", "pywebview>=6.0"]
 # client) running under the user's own account. Only `aquakin.mcp.server`
 # imports it. matplotlib draws the `chart` tool's pictures as PNG, which an
 # assistant can see (without it, the tool answers in SVG text).
-mcp = ["mcp>=2.3", "matplotlib>=3.5"]
+mcp = ["mcp>=2.3", "matplotlib>=3.8.4"]
 # `typecheck` pins pyright, which checks `aquakin` and `aquakin_ui` (see [tool.pyright]); pinned
 # exactly, like ruff's cap, because a pyright release can add errors. It needs the
 # `ui` extra installed too, so trame's types resolve.
