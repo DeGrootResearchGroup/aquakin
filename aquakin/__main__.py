@@ -32,7 +32,10 @@ file read as YAML 1.2, see :func:`~aquakin.plant.spec.load_spec_file`) and
 :func:`~aquakin.plant.spec.write_spec`, returning what was written),
 ``list_studies`` (``project``: every study of a project folder with its
 status), ``freeze_study`` / ``unfreeze_study`` (``path``, ``discard_results``)
-``copy_study`` (``path``, ``name``), ``cancel_study`` (``path``: stop its run at
+``copy_study`` (``path``, ``name``), ``delete_study`` (``path``,
+``discard_results``: move it to the project's ``trash/``), ``rename_study``
+(``path``, ``name``), each of these three answering the study's new folder,
+``cancel_study`` (``path``: stop its run at
 the next checkpoint, whichever program started it), ``study_form`` (every study setting, for a
 form), ``plant_choices`` (``spec``, ``base_dir``: the streams, parameters and
 channels a study of it may name), ``read_study`` (``path``), ``create_study``
@@ -143,6 +146,10 @@ def _handlers():
             "unfreeze_study", req, discard_results=bool(req.get("discard_results"))
         ),
         "copy_study": lambda req: str(_study_call("copy_study", req, name=req["name"])),
+        "delete_study": lambda req: str(
+            _study_call("delete_study", req, discard_results=bool(req.get("discard_results")))
+        ),
+        "rename_study": lambda req: str(_study_call("rename_study", req, name=req["name"])),
         "cancel_study": lambda req: _study_call("cancel_study", req),
         "study_form": lambda req: _study_module().study_form(),
         "project_templates": lambda req: _study_module().project_templates(),
@@ -357,6 +364,12 @@ def _study_command(args) -> int:
         elif args.action == "copy":
             print(st.copy_study(args.path, args.name))
             return 0
+        elif args.action == "rename":
+            print(st.rename_study(args.path, args.name))
+            return 0
+        elif args.action == "delete":
+            print(st.delete_study(args.path, discard_results=args.discard_results))
+            return 0
         elif args.action == "cancel":
             st.cancel_study(args.path)
             print("asked to stop at its next checkpoint")
@@ -394,7 +407,9 @@ def main(argv=None) -> int:
         help="also let the assistant run Python scripts it writes (each run is approved "
         "in the assistant's app)",
     )
-    study = sub.add_parser("study", help="run, check, freeze, unfreeze or copy a study")
+    study = sub.add_parser(
+        "study", help="run, check, freeze, unfreeze, copy, rename or delete a study"
+    )
     action = study.add_subparsers(dest="action", required=True)
     run = action.add_parser("run", help="run a study and write its results")
     run.add_argument("path", help="the study folder")
@@ -423,6 +438,17 @@ def main(argv=None) -> int:
     copy = action.add_parser("copy", help="copy a study, results included")
     copy.add_argument("path", help="the study folder")
     copy.add_argument("name", help="the copy's name")
+    rename = action.add_parser("rename", help="rename a study, results included")
+    rename.add_argument("path", help="the study folder")
+    rename.add_argument("name", help="its new name")
+    delete = action.add_parser(
+        "delete",
+        help="move a study to its project's trash/ folder, from which it can be moved back",
+    )
+    delete.add_argument("path", help="the study folder")
+    delete.add_argument(
+        "--discard-results", action="store_true", help="agree to delete a study that has results"
+    )
     args = parser.parse_args(argv)
     if args.command == "serve":
         serve()

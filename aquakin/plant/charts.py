@@ -18,6 +18,7 @@ from collections.abc import Callable
 import numpy as np
 
 from aquakin.core.charts import Axis, ChartSpec, Reference, Series, Span
+from aquakin.core.temperature import ZERO_CELSIUS
 from aquakin.plant.measures import channel_name
 from aquakin.plant.performance import (
     Limit,
@@ -44,8 +45,6 @@ __all__ = [
 #: channel is looked for: its measured channels first, then its flow, species
 #: and temperature.
 SERIES_TABLES = ("measured", "streams")
-#: Kelvin at 0 °C: a table shows temperatures in °C, as saved results are read.
-_ZERO_CELSIUS = 273.15
 
 
 def solution_table(solution: PlantSolution, streams, channels, params=None) -> dict:
@@ -119,7 +118,7 @@ def _influent(plant, solution, name: str, channels) -> tuple[dict, dict]:
             )
         # An influent's T is kept in kelvin; a stream's (channel_series) is in °C.
         kelvin = channel_name(channel) == "T"
-        values[channel_name(channel)] = every[column] - _ZERO_CELSIUS if kelvin else every[column]
+        values[channel_name(channel)] = every[column] - ZERO_CELSIUS if kelvin else every[column]
     return values, plant_units(plant, [name])[0].get(name, {})
 
 

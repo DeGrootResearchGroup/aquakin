@@ -60,6 +60,8 @@ def test_actions_on_a_study_that_is_not_listed_send_nothing(editor):
     ed.freeze_study("nope")
     ed.unfreeze_study("nope")
     ed.copy_study("nope")
+    ed.rename_study("nope")
+    ed.delete_study("nope")
     ed.cancel_run("nope")
     assert worker.sent[sent:] == [] and ed._runs == {}
     assert not ed.state.study_confirm_open
@@ -154,3 +156,48 @@ def test_closing_the_editor_cancels_every_run(make_editor, in_process_runs):
     in_process_runs.release()
     assert run.wait(300)["event"] == "cancelled"
     assert ed.state.message == "short: cancelled"
+
+
+def test_a_study_is_renamed_with_the_name_typed_in_the_question(editor, project):
+    ed, worker = editor
+    ed.rename_study("short")
+    assert ed.state.study_confirm_open and ed.state.study_confirm_kind == "rename"
+    assert ed.state.study_rename_to == "short" and not ed.state.study_confirm_copy
+    ed.state.study_rename_to = "base "  # what is typed, trailing space and all
+    ed.answer_study("go")
+    assert [st["name"] for st in ed.state.studies] == ["base", "broken"]
+    assert (project / "studies" / "base" / "study.yaml").is_file()
+
+    # aquakin's refusal is shown as it stands, and nothing moves.
+    ed.rename_study("base")
+    ed.state.study_rename_to = "broken"
+    ed.answer_study("go")
+    assert ed.state.message == f"rename study failed: {project / 'studies' / 'broken'} already exists"
+    ed.rename_study("base")
+    ed.answer_study("cancel")
+    assert [st["name"] for st in ed.state.studies] == ["base", "broken"]
+    assert worker.count("rename_study") == 2
+
+
+def test_deleting_asks_first_and_moves_the_study_to_the_trash(make_editor, project, in_process_runs):
+    """A study without results is asked about without "Copy first"; one with
+    results offers it, and the copy keeps them in the project."""
+    ed, worker = make_editor(start_run=in_process_runs.start)
+    ed.delete_study("broken")
+    assert ed.state.study_confirm_kind == "delete" and not ed.state.study_confirm_copy
+    assert "Its results" not in ed.state.study_confirm_text
+    ed.answer_study("cancel")
+    assert worker.count("delete_study") == 0
+    ed.delete_study("broken")
+    ed.answer_study("go")
+    assert [st["name"] for st in ed.state.studies] == ["short"]
+    [trashed] = (project / "trash").iterdir()
+    assert trashed.name.startswith("broken-") and (trashed / "study.yaml").is_file()
+
+    ed.run_study("short")
+    assert ed._runs["short"].wait(300)["event"] == "done"
+    ed.delete_study("short")
+    assert ed.state.study_confirm_copy and "Its results go with it" in ed.state.study_confirm_text
+    ed.answer_study("copy")
+    assert [(st["name"], st["has_results"]) for st in ed.state.studies] == [("short_copy", True)]
+    assert len(list((project / "trash").iterdir())) == 2

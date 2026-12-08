@@ -11,6 +11,9 @@ results and run record. Use the aquakin MCP tools for every step.
 1. **See what exists.** `list_studies` on the project: each study's kind,
    state (fresh, stale and why, not run, failed) and whether it is running.
    Reuse or copy (`copy_study`) a study rather than making a near duplicate.
+   `rename_study` renames one; `delete_study` moves one to the project's
+   `trash/`, and only when the user asked (one with results needs
+   `discard_results=true`).
 2. **Know the settings.** `study_settings` lists every kind and its fields,
    with which are required; `study_choices` lists the streams, parameters
    (`"<model>.<parameter>"`) and measured channels a study of the flowsheet

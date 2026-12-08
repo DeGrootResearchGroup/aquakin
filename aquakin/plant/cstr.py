@@ -29,7 +29,7 @@ from aquakin.core.gases import (
     temperature_and_pH,
     volatile_concentration,
 )
-from aquakin.core.temperature import T_REF_20C
+from aquakin.core.temperature import T_REF_20C, arrhenius_factor
 from aquakin.plant._constants import check_positive
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.flow_setpoint import FlowParameterized
@@ -692,7 +692,7 @@ def delivered_kla(av: AerationVectors, T_eff, signals, model, kla=None):
     """
     kla_vec = clean_water_kla(av, signals, model, kla) * av.alpha
     if av.temp_correct and T_eff is not None:
-        kla_vec = kla_vec * av.kla_theta ** (T_eff - av.ref_T)
+        kla_vec = kla_vec * arrhenius_factor(T_eff, av.ref_T, jnp.log(av.kla_theta))
     return kla_vec
 
 

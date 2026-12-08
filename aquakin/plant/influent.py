@@ -30,6 +30,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.provenance import Source
+from aquakin.core.temperature import ZERO_CELSIUS
 from aquakin.core.time_expr import compile_time_expression
 from aquakin.core.tracing import is_traced
 from aquakin.plant.streams import Stream, make_scalars
@@ -43,6 +44,7 @@ from aquakin.utils.units import (
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
+    from aquakin.plant.characterize import LabRecord
 
 
 class InfluentRangeWarning(UserWarning):
@@ -221,7 +223,7 @@ class InfluentSeries:
         species name, e.g. ``{"t": "h", "Q": "m3/h", "T": "degC", "SNH":
         "mg/L"}``. The data are converted on construction to the units the plant
         works in: ``t`` to the model's time unit, ``Q`` to m3 per that unit,
-        ``T`` to Kelvin (``degC`` is offset by 273.15), and each species to the
+        ``T`` to Kelvin (``degC`` is offset by ``ZERO_CELSIUS``), and each species to the
         model's declared unit. Only the scale changes; a unit measuring another
         quantity (moles where the model has grams, or another chemical currency)
         raises. Afterwards ``units`` holds the converted units (an entry whose
@@ -239,6 +241,9 @@ class InfluentSeries:
     units: dict[str, str] | None = None
     # The table file it was read from, set by read_influent_table (see Source).
     _aquakin_source: Source | None = field(default=None, init=False, repr=False, compare=False)
+    # The measurements it was characterized from (characterize.LabRecord), so a
+    # spec stores them rather than the states derived from them.
+    _aquakin_lab: LabRecord | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.t.ndim != 1:
@@ -283,7 +288,7 @@ class InfluentSeries:
         if "T" in units:
             if units["T"].strip().lower() in CELSIUS_SPELLINGS:
                 if self.T is not None:
-                    self.T = self.T + 273.15
+                    self.T = self.T + ZERO_CELSIUS
                 units["T"] = "K"
             else:
                 # Kelvin is the only other temperature unit that parses, so this
@@ -877,7 +882,7 @@ def load_bsm2_influent(profile: str, model: CompiledModel) -> InfluentSeries:
     # The file stores temperature in degC; reactors expect Kelvin.
     assert series.T is not None, "the BSM2 influent files carry a temperature column"
     return dataclasses.replace(
-        series, T=series.T + 273.15, units=_declared_for(model, _BSM2_INFLUENT_UNITS)
+        series, T=series.T + ZERO_CELSIUS, units=_declared_for(model, _BSM2_INFLUENT_UNITS)
     )
 
 
@@ -945,6 +950,8 @@ class InfluentExpression:
     #: The clock ``at()`` is called on; set by :meth:`in_time_unit`, else the
     #: expressions' own, so a standalone influent needs no plant to be read.
     clock: str | None = None
+    # As on InfluentSeries: the measurements its composition was characterized from.
+    _aquakin_lab: LabRecord | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.composition = dict(self.composition or {})
@@ -1016,7 +1023,7 @@ class InfluentExpression:
         if self.T is not None:
             celsius = (self.units or {}).get("T", "").strip().lower() in CELSIUS_SPELLINGS
             t_scale = 1.0 if celsius else self._scale("T", "K")
-            self._T_fn = read(self.T, "the temperature", t_scale, 273.15 if celsius else 0.0)
+            self._T_fn = read(self.T, "the temperature", t_scale, ZERO_CELSIUS if celsius else 0.0)
 
         self._C_fns = []
         assert self.composition is not None, "__post_init__ makes it a dict"

@@ -306,6 +306,9 @@ def calibrate(
 
     if not free_params:
         raise ValueError("free_params must be non-empty.")
+    # Plant.calibrate has no check of its own here: _build_loss in
+    # calibration/loss.py refuses an unknown loss for it, also before any
+    # solve. The two messages differ in wording and both list the valid losses.
     if loss not in _VALID_LOSSES:
         raise ValueError(f"loss must be one of {_VALID_LOSSES}; got {loss!r}.")
     _check_sigma_arg(sigma, loss)

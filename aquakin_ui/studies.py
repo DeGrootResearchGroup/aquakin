@@ -140,6 +140,37 @@ def copy_study(self: Editor, name: str, then=None) -> None:
     self._worker_study("copy_study", study, then=then, name=new)
 
 
+def delete_study(self: Editor, name: str) -> None:
+    """Delete a study, which moves it to the project's ``trash/`` folder; ask
+    first, and offer a copy when it has results."""
+    study = self._study(name)
+    if study is None:
+        return
+    text = (
+        "Its folder is moved to the project's trash/ folder, from which moving it back "
+        "under studies/ restores it."
+    )
+    if study["has_results"]:
+        text += " Its results go with it; copy the study first to keep them here."
+    self._ask("delete", name, f"Delete {name}?", text, "Delete", copy=bool(study["has_results"]))
+
+
+def rename_study(self: Editor, name: str) -> None:
+    """Ask for a study's new name (its results keep their place in it)."""
+    if self._study(name) is None:
+        return
+    self.state.study_rename_to = name
+    self._ask(
+        "rename",
+        name,
+        f"Rename {name}",
+        "Its results go with it. A study another study names (a posterior's fit, an "
+        "evaluation's simulation) is renamed only once that study names another.",
+        "Rename",
+        copy=False,
+    )
+
+
 def simulate(self: Editor, pending: list[dict] | None = None) -> None:
     """Run the plant: save the flowsheet if it changed, set up the project's
     ``simulation`` study the first time (the plant at steady state, saving the
@@ -471,8 +502,12 @@ def _write_study(self: Editor, form: dict, name: str, kind: str, draft: dict) ->
     self._off_page(work, done)
 
 
-def _ask(self: Editor, action: str, name: str, title: str, text: str, confirm: str) -> None:
+def _ask(
+    self: Editor, action: str, name: str, title: str, text: str, confirm: str, copy: bool = True
+) -> None:
+    """Ask a question about a study; ``copy`` offers to copy it first."""
     self._study_action = (action, name)
+    self.state.study_confirm_copy = copy
     self.state.study_confirm_kind = action
     self.state.study_confirm_dont_ask = False
     self.state.study_confirm_title = title
@@ -527,14 +562,20 @@ def answer_study(self: Editor, choice: str) -> None:
     if kind == "run" and self.state.study_confirm_dont_ask:
         self.set_ask_replace(False)
 
+    actions = {  # each question's own action: an unknown kind raises
+        "run": lambda study: self._start_run(study, replace=True),
+        "unfreeze": lambda study: self._worker_study("unfreeze_study", study, discard_results=True),
+        "delete": lambda study: self._worker_study("delete_study", study, discard_results=True),
+        "rename": lambda study: self._worker_study(
+            "rename_study", study, name=self.state.study_rename_to.strip()
+        ),
+    }
+    act = actions[kind]
+
     def go():
         study = self._study(name)
-        if study is None:
-            return
-        if kind == "run":
-            self._start_run(study, replace=True)
-        else:
-            self._worker_study("unfreeze_study", study, discard_results=True)
+        if study is not None:
+            act(study)
 
     if choice == "copy":  # keep a copy of the study and its results, then go ahead
         self.copy_study(name, then=go)

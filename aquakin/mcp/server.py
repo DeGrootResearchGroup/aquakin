@@ -60,8 +60,8 @@ pictures with their numbers (a scenarios study's stream across its runs, a
 sweep's figures against its parameter); compare puts one channel of several
 simulate studies on one chart; mass_balance checks that a run conserves COD, N and P. A user
 may have the project open in the aquakin editor, which shows each change as it
-is written. Never replace a file or results
-(replace=true, discard_results=true) unless the user asked for it.
+is written. Never replace a file or results, or delete a study
+(replace=true, discard_results=true, delete_study) unless the user asked for it.
 """
 
 
@@ -171,17 +171,11 @@ def check_model(name: str | None = None, path: str | None = None) -> dict:
     Returns
     -------
     dict
-        ``ok`` (nothing found) and ``errors``, the load and compile problems,
-        each ``{field, error, position}`` with ``field`` a dotted path such as
-        ``reactions.<name>.rate``; a model with errors is not audited further.
-        Otherwise also ``units``, the unit audit's findings (``{reaction,
-        location, detail, message}``), ``units_acknowledged`` (reactions whose
-        ``units_acknowledged:`` reason holds their findings back) and
-        ``conservation``: ``checked``, and either ``reason`` (no composition, so
-        not checked: not a pass) or the ``quantities`` balanced and the
-        ``findings``, each ``{reaction, quantity, imbalance, message}``, the
-        imbalance per unit of the reaction's rate. Nitrogen leaving as N2 gas
-        a model does not track is accounted for.
+        ``ok`` (nothing found) and ``errors``, the load and compile problems
+        by field (a model with errors is audited no further); otherwise also
+        the ``units`` and ``conservation`` audits' findings, each with a
+        message. A conservation audit with a ``reason`` did not run: it is
+        not a pass.
     """
     from aquakin.plant.model_check import check_model as check
 
@@ -266,6 +260,42 @@ def check_unit(
     return check(kind, name, settings, model_files, base_dir)
 
 
+def characterize_influent(
+    lab: dict,
+    fractions: dict | None = None,
+    name: str | None = None,
+    path: str | None = None,
+) -> dict:
+    """Preview an influent characterized from laboratory measurements: the model
+    states a flowsheet influent's ``lab:`` (and ``fractions:``) gives the plant.
+    Show the user the states before writing the flowsheet. ASM1 models only.
+
+    Parameters
+    ----------
+    lab : dict
+        The measurements: ``total_cod`` and ``tkn`` (g/m³), and any of
+        ``ammonia`` and ``nox`` (g N/m³), ``alkalinity`` (mg CaCO3/L),
+        ``filtered_cod``, ``flocculated_filtered_cod`` and ``soluble_inert_cod``
+        (g COD/m³). A COD fraction measured replaces its default fraction.
+    fractions : dict, optional
+        Fractions that differ from the municipal defaults, by name (``f_xu``,
+        ``f_snh``, ...; the answer lists them all).
+    name : str, optional
+        A shipped model's name, such as ``asm1``.
+    path : str, optional
+        The path of a model YAML file instead.
+
+    Returns
+    -------
+    dict
+        The measurements and states with their units, every fraction used,
+        and ``warnings`` (a COD split that does not close).
+    """
+    from aquakin.plant.characterize import characterization_preview
+
+    return characterization_preview(_model(name, path), lab, fractions)
+
+
 def read_flowsheet(path: str) -> dict:
     """Read a plant flowsheet file (YAML or JSON) as data.
 
@@ -304,10 +334,9 @@ def check_flowsheet(
     Returns
     -------
     dict
-        The plant's check report: ``ok``, and when the plant builds its
-        ``unfed`` ports (errors), ``dangling`` outputs, ``recycles``,
-        ``unit_issues`` (the unit audit, each ``{severity, where, detail}``)
-        and ``warnings``; otherwise ``error``.
+        ``ok``, and when the plant builds its ``unfed`` ports (errors),
+        ``dangling`` outputs, ``recycles``, ``unit_issues`` and ``warnings``;
+        otherwise ``error``.
     """
     from aquakin.plant.spec import check_spec
 
@@ -409,6 +438,7 @@ TOOLS = (
             list_unit_kinds,
             describe_unit_kind,
             check_unit,
+            characterize_influent,
             read_flowsheet,
             check_flowsheet,
             list_doc_pages,
@@ -469,6 +499,57 @@ def _reported(fn, tool_error, image=None):
     return tool
 
 
+def _description(fn) -> str:
+    """The description a tool is listed with: its whole docstring, without
+    the dashed lines under the NumPy section headings.
+
+    Every description is sent to the assistant in every conversation, so the
+    underlines would cost its context window and tell it nothing; the
+    Parameters section itself is how it learns what each argument means.
+
+    Parameters
+    ----------
+    fn : callable
+        The tool.
+
+    Returns
+    -------
+    str
+    """
+    return re.sub(r"\n-{3,}(?=\n)", "", inspect.getdoc(fn) or "")
+
+
+def _untitled(schema: typing.Any) -> typing.Any:
+    """A tool's argument schema without the ``title`` the SDK gives the
+    arguments and the schema itself (``"Max Values"`` for ``max_values``).
+
+    The titles repeat the names, and the schema is sent to the assistant in
+    every conversation. An argument named ``title`` is kept: it is a key of
+    ``properties``, not a keyword.
+
+    Parameters
+    ----------
+    schema : dict or list
+        A JSON schema, or part of one.
+
+    Returns
+    -------
+    dict or list
+        A copy, every ``title`` keyword removed.
+    """
+    if isinstance(schema, list):
+        return [_untitled(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    return {
+        key: {name: _untitled(sub) for name, sub in value.items()}
+        if key in ("properties", "$defs")
+        else _untitled(value)
+        for key, value in schema.items()
+        if key != "title"
+    }
+
+
 def build_server(*, allow_python: bool = False):
     """The MCP server with every tool of :data:`TOOLS` registered.
 
@@ -492,26 +573,27 @@ def build_server(*, allow_python: bool = False):
         from mcp.server import MCPServer
         from mcp.server.mcpserver import Image
         from mcp.server.mcpserver.exceptions import ToolError
+        from mcp.server.mcpserver.tools import Tool
         from mcp_types import ToolAnnotations
     except ImportError as exc:
         raise ImportError('aquakin mcp needs the "mcp" extra: pip install "aquakin[mcp]"') from exc
     from aquakin import __version__
 
     instructions = INSTRUCTIONS + (PYTHON_INSTRUCTIONS if allow_python else "")
-    server = MCPServer(name="aquakin", version=__version__, instructions=instructions)
-    tools = (*TOOLS, (run_python, "overwrite")) if allow_python else TOOLS
-    for fn, effect in tools:
-        # The whole docstring: its Parameters section is how the assistant
-        # learns what each argument means.
+    listed = (*TOOLS, (run_python, "overwrite")) if allow_python else TOOLS
+    tools = []
+    for fn, effect in listed:
         # A picture is content (text and images), not data the SDK would
         # describe with a schema.
-        server.add_tool(
+        tool = Tool.from_function(
             _reported(fn, ToolError, Image),
-            description=inspect.getdoc(fn),
+            description=_description(fn),
             annotations=ToolAnnotations(open_world_hint=False, **_annotations(effect)),
             structured_output=False if _returns_picture(fn) else None,
         )
-    return server
+        tool.parameters = _untitled(tool.parameters)
+        tools.append(tool)
+    return MCPServer(name="aquakin", version=__version__, instructions=instructions, tools=tools)
 
 
 def main(*, allow_python: bool = False) -> None:

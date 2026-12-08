@@ -18,9 +18,11 @@ from mcp import Client, StdioServerParameters
 import aquakin
 from aquakin.mcp import server as mcp_server
 from aquakin.plant.catalog import catalog, shipped_models
+from aquakin.plant.characterize import characterization_preview
 from aquakin.plant.spec import check_spec, load_spec_file
 from tests.conftest import EXAMPLES, FIXTURES
 from tests.integration.mcp_client import call as _call
+from tests.integration.mcp_client import error as _error
 from tests.integration.mcp_client import session as _session
 from tests.integration.mcp_client import value as _value
 
@@ -35,17 +37,83 @@ _HINTS = {
 }
 
 
-def test_every_tool_is_listed_with_its_whole_docstring_and_its_effect():
+def _listed_tools():
     async def calls(client):
         return (await client.list_tools()).tools
 
-    tools = _session(calls)
+    return _session(calls)
+
+
+def test_every_tool_is_listed_with_its_whole_docstring_and_its_effect():
+    """The description is the docstring, every line of it but the dashed
+    underlines of the NumPy headings."""
+    tools = _listed_tools()
     assert [t.name for t in tools] == [fn.__name__ for fn, _ in mcp_server.TOOLS]
     for tool, (fn, effect) in zip(tools, mcp_server.TOOLS, strict=True):
-        assert tool.description == mcp_server.inspect.getdoc(fn)
+        lines = mcp_server.inspect.getdoc(fn).splitlines()
+        assert tool.description.splitlines() == [
+            line for line in lines if not (line and set(line) == {"-"})
+        ]
+        assert "Parameters\n" in tool.description or not fn.__code__.co_argcount
         a = tool.annotations
         assert (a.read_only_hint, a.destructive_hint, a.idempotent_hint) == _HINTS[effect]
         assert a.open_world_hint is False
+
+
+#: The most characters the tool list (names, descriptions and argument
+#: schemas) may cost the assistant's context, in every conversation, used or
+#: not. A new tool or a longer description that goes over it raises it in the
+#: same change, saying why in the PR, after the descriptions are as short as
+#: they can be: detail belongs in the guide, which the assistant reads on
+#: request (read_doc_page).
+TOOL_LIST_BUDGET = 27_000
+
+#: The longest one description may be.
+DESCRIPTION_BUDGET = 1_500
+
+
+def test_the_tool_list_stays_within_its_budget_of_the_assistants_context():
+    tools = _listed_tools()
+    sizes = {
+        t.name: len(t.name) + len(t.description) + len(json.dumps(t.input_schema)) for t in tools
+    }
+    assert sum(sizes.values()) <= TOOL_LIST_BUDGET, sorted(sizes.items(), key=lambda i: -i[1])
+    long = {t.name: len(t.description) for t in tools if len(t.description) > DESCRIPTION_BUDGET}
+    assert not long, f"descriptions over {DESCRIPTION_BUDGET} characters: {long}"
+
+
+def test_argument_schemas_carry_no_titles_but_keep_an_argument_named_title():
+    for tool in _listed_tools():
+        assert "title" not in tool.input_schema
+        assert all("title" not in arg for arg in tool.input_schema["properties"].values())
+    schema = {
+        "title": "fArguments",
+        "type": "object",
+        "properties": {
+            "title": {"title": "Title", "type": "string"},
+            "n": {"anyOf": [{"type": "integer", "title": "N"}, {"type": "null"}]},
+        },
+        "$defs": {"title": {"title": "T", "type": "string"}},
+    }
+    assert mcp_server._untitled(schema) == {
+        "type": "object",
+        "properties": {
+            "title": {"type": "string"},
+            "n": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+        },
+        "$defs": {"title": {"type": "string"}},
+    }
+
+
+def test_the_guide_section_the_chart_tool_points_to_says_what_each_kind_draws():
+    from aquakin.mcp import docs
+
+    description = mcp_server._description(mcp_server.chart)
+    assert 'The guide page ai_assistants, "Charts"' in " ".join(description.split())
+    section = docs.read_page("ai_assistants", "Charts")
+    for kind in ("simulation in time", "scenarios", "calibration", "profile", "posterior",
+                 "evaluation", "sweep", "steady"):
+        assert kind in section
 
 
 def test_tools_that_can_replace_or_delete_are_marked_destructive():
@@ -55,9 +123,11 @@ def test_tools_that_can_replace_or_delete_are_marked_destructive():
         "update_study",
         "run_study",
         "unfreeze_study",
+        "delete_study",  # moves a study, results too, to the trash
         "set_csv_style",  # replaces the project's style
     }
     assert effects["check_flowsheet"] == "read" and effects["create_study"] == "write"
+    assert effects["rename_study"] == "write"
 
 
 def test_the_server_names_itself_and_says_how_to_use_its_tools():
@@ -150,6 +220,16 @@ def test_check_unit_reports_ports_or_the_constructors_reason():
         "error": "'model' is required",
         "type": "ValueError",
     }
+
+
+def test_an_influent_is_characterized_as_a_flowsheet_lab_feed_is(asm1):
+    lab = {"total_cod": 420.0, "tkn": 40.0, "ammonia": 28.0}
+    got = _value("characterize_influent", lab=lab, fractions={"f_xu": 0.13}, name="asm1")
+    assert got == characterization_preview(asm1, lab, {"f_xu": 0.13})
+    assert got["states"]["SNH"]["value"] == 28.0
+    assert "lab: needs total_cod and tkn; tkn is missing" in _error(
+        "characterize_influent", lab={"total_cod": 420.0}, name="asm1"
+    )
 
 
 def test_a_flowsheet_is_read_and_checked_as_the_editor_does():

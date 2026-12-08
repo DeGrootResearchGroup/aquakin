@@ -225,12 +225,17 @@ Besides `simulate`, a study can be a `fisher` information of a sensor design, a
 `calibrate` fit to observations, a `profile` likelihood of one parameter, a
 `rank` of candidate sensor sets (the methods are described in
 [Designing experiments](experiment_design.md)), or a `posterior` sample of a
-calibration's uncertainty (below).
+calibration's uncertainty (below). A `calibrate`, `profile`, `fisher` or `design`
+study can run a batch reactor instead of the flowsheet
+([Studies of a batch reactor](reactor_studies.md)).
 A fit reads its observations from a CSV table in the study folder, a `t` column
 and one `<stream>.<channel>` column per measured channel. Because it fits the
 likelihood of the data, it needs each channel's measurement error: `sigma`, one
 value for all channels or one per channel, or `estimate_sigma: true` to
-estimate it from the fit:
+estimate it from the fit. The values must be in the units the model and plant
+work in (a species' concentration unit, the plant's flow unit for `Q`): a study
+does not convert them as `observation_units=` does for a fit run from Python, so
+convert a table measured in other units before the study reads it:
 
 ```yaml
 study:
@@ -317,8 +322,8 @@ A study runs once at a time. While it runs, its folder holds `running.yaml`
 with when the run started and how far it has got, so every program sees it:
 `check` and the editor show the run's progress, a second run of the study
 (from the editor, the command line, an AI assistant or a script) is refused,
-and so are freezing, unfreezing and editing it. `aquakin study cancel` stops
-the run at its next checkpoint, whatever started it. A run that crashes or is
+and so are freezing, unfreezing, editing, renaming and deleting it. `aquakin
+study cancel` stops the run at its next checkpoint, whatever started it. A run that crashes or is
 killed leaves no lock behind; the next run starts as usual.
 
 `aquakin study freeze` instead pins a study to a snapshot of its plant, taken
@@ -326,7 +331,11 @@ inside the study folder with every model flattened (shipped models too) and
 every influent table copied, so neither an edit to the project nor an aquakin
 upgrade can change what it runs. `aquakin study unfreeze --discard-results`
 makes it follow the flowsheet again and deletes its results, which were
-computed on the snapshot.
+computed on the snapshot. A delete never removes files: `aquakin study delete`
+moves the study to the project's `trash/` folder, from which moving it back
+under `studies/` restores it. A study that another names as its source (a
+posterior's `fit:`, an evaluation's `simulation:`) is neither deleted nor
+renamed until that study is changed.
 
 From Python, `aquakin.study.create_study(project, name, settings)` and
 `update_study(path, settings)` write a `study.yaml`, checking the settings as a
@@ -392,92 +401,6 @@ ax = draw(stream_chart(saved, "effluent", ["TN"]))
 chart, a line per run named as you name it (`comparison_chart({"base": week,
 "saved": saved}, "effluent", "TN")`); for studies, `aquakin.study.study_comparison`
 takes their folders.
-
-### A study of a batch reactor
-
-A `calibrate`, `profile` or `fisher` study can study a batch reactor instead of
-the flowsheet: a `reactor:` block gives its model and conditions, and
-`experiments` the batches it is run on. The other settings are those of a
-flowsheet study of the same kind:
-
-```yaml
-# studies/ozone_fit/study.yaml
-study:
-  kind: calibrate
-  reactor:
-    model: ../../models/ozone_demand.yaml   # a model file, or a shipped model's name
-    conditions: {T: 293.15, pH: 7.5}
-    integrator: {rtol: 1.0e-6}              # optional
-  experiments:
-    - {data: run1.csv, initial: {O3: 1.0, D: 12.0, M: 800.0}}
-    - {data: run2.csv, initial: {O3: 2.0, D: 12.0, M: 800.0}}
-  observed: [O3]
-  free: [fast.k1, slow.k2]
-  estimate_sigma: true
-```
-
-A model file's path is read from the study folder, like `flowsheet:`;
-`create_study` also takes one from the project folder (`models/ozone_demand.yaml`)
-and stores it that way. Each experiment starts from its `initial`
-concentrations (the model's defaults for the species it does not name). Its
-data table holds a `t` column and one column per observed species; the
-experiments are fitted together, sharing the parameters, and are named by their
-tables (`run1`, `run2`). The integrator settings are `rtol`, `atol`, `order`,
-`dtmax` and `max_steps` (see
-[Choosing the integrator](reactors.md#choosing-the-integrator)), and
-`time_unit` gives the unit of the data's times when it is not the model's.
-
-The results are those of a flowsheet study: the fit is saved as
-[`CalibrationResult.save`](fit_uncertainty.md#saving-a-fit) saves one, so
-`aquakin.load_calibration("studies/ozone_fit/results")` reads it back, and
-`fitted.csv` holds the fitted reactor's observed species at the data's times,
-in columns such as `run1.O3`. A `profile` study takes one experiment. A
-`fisher` study's experiments give only their initial concentrations and, when
-they differ from the study's `t_obs`, their own sampling times (`t_obs`);
-`sigma` is the measurement error.
-
-The study is stale once the model (with any model it `extends`), a data table
-or its settings change, and `check` names which. Freezing copies the model,
-flattened, and the data tables into the study's snapshot. A shipped model is
-copied too.
-
-### Designing a batch experiment
-
-A `design` study optimizes a batch reactor's experiments for the information
-they give about the `free` parameters
-([Designing experiments](experiment_design.md)): it moves their sampling times
-within `time_bounds`, at least `min_spacing` apart, and, for each species in
-`initial_bounds`, their initial concentrations within its range. Experiments
-already run go in `base_experiments`: they count, but do not move.
-
-```yaml
-# studies/next_run/study.yaml
-study:
-  kind: design
-  reactor: {model: ../../models/ozone_demand.yaml, conditions: {T: 293.15, pH: 7.5}}
-  base_experiments:
-    - {initial: {O3: 1.0, D: 12.0, M: 800.0}, t_obs: [5, 10, 20, 40]}
-  experiments:
-    - {initial: {O3: 2.0, D: 12.0, M: 800.0}, t_obs: [5, 10, 20, 40]}
-  observed: [O3]
-  free: [fast.k1, slow.k2]
-  sigma: 0.02
-  time_unit: min
-  criterion: D               # or A, E, modified_E; subset: [...] scores only some
-  time_bounds: [1, 60]
-  min_spacing: 2
-  initial_bounds: {O3: [0.5, 3.0]}
-```
-
-The experiments start the search and keep their number of samples. The study
-writes `design.yaml`: the optimized experiments as an `experiments:` list, in
-the study's time unit, ready to paste into a `fisher` or `calibrate` study (add
-each run's `data:` once it is made); the criterion at the start and at the
-optimum; and each parameter's standard deviation at both.
-
-The `simulate` and `rank` kinds do not take a reactor yet. The editor lists a
-reactor study and runs it, but its dialog edits only flowsheet studies; change a
-reactor study in its `study.yaml`.
 
 ## The flowsheet editor
 
@@ -557,13 +480,13 @@ runs in time shows a chart per channel of the stream you pick. From Python,
 
 The **Studies** tab lists the project's studies and their status (fresh, stale
 and why, not run, failed, cancelled). From it you can run a study and watch its
-progress or cancel it, including a run another program started; freeze, unfreeze or copy it; and open **Results**: a
+progress or cancel it, including a run another program started; freeze, unfreeze, copy, rename or delete it; and open **Results**: a
 simulation's streams, a Fisher study's standard deviations, design criteria and
 information matrix, a ranking of sensor sets, a calibration's fitted parameters
 with the data against the fit, or a profile's curve and interval. Running a
 study first saves the flowsheet's unsaved edits, so it runs what you see (a
-frozen study runs its snapshot). Replacing results or unfreezing asks first and
-offers to keep a copy. Tick **Don't ask again** to replace results without the
+frozen study runs its snapshot). Replacing results, unfreezing, or deleting a
+study with results asks first and offers to keep a copy. Tick **Don't ask again** to replace results without the
 question from then on; the **Ask before replacing results** switch at the top of
 the tab brings it back (the choice is kept in `aquakin/ui.json` in your
 configuration folder). Unfreezing always asks. **Results tables** chooses the
@@ -590,6 +513,8 @@ Installing aquakin installs two commands:
 | `aquakin study freeze <study>` | pins the study to a snapshot of its plant |
 | `aquakin study unfreeze <study> --discard-results` | makes it follow the flowsheet again and deletes its results |
 | `aquakin study copy <study> <name>` | copies the study, results included, beside it under `<name>`, and prints the new folder |
+| `aquakin study rename <study> <name>` | renames the study, results included, and prints its new folder |
+| `aquakin study delete <study> [--discard-results]` | moves the study to the project's `trash/` folder and prints where; a study that has results needs `--discard-results` |
 | `aquakin catalog` | prints every unit kind a flowsheet file may use, with its settings and ports, as JSON |
 | `aquakin mcp [--allow-python]` | serves aquakin's tools to an AI assistant; `--allow-python` also lets it run Python scripts it writes (see [Using aquakin from an AI assistant](ai_assistants.md)) |
 | `aquakin-ui [<flowsheet>] [--port <n>] [--browser \| --no-browser]` | opens the editor in a window of its own (in the browser where no window can be drawn); `--port` serves it on a fixed port (by default a free one), `--browser` opens it in the browser instead, and `--no-browser` only prints its address |

@@ -25,7 +25,7 @@ or `evaluate` study reads another study's results (`fit:` / `simulation:`, below
 progress) < `project.py` (the project's `aquakin.yaml`) < `analysis.py` (what both targets share) < `reactor.py` (the reactor target) <
 `restore.py` (a saved plant) < `evaluation.py` (the evaluate kind) < `simulate.py` (a flowsheet
 study's plant, a simulation's run) < `study.py` (schema,
-run, check, freeze) < `rebuild.py` (`rebuild_run`) < `form.py`, `query.py` (`read_results`), `preview.py`,
+run, check, freeze) < `rebuild.py` (`rebuild_run`), `manage.py` (delete, rename) < `form.py`, `query.py` (`read_results`), `preview.py`,
 `balance.py` (`study_mass_balance`), `size.py` (`estimate_results`) < `charts.py`
 (`study_charts`). A lower module never imports a higher one; `study.py` re-exports what tests and the worker take. The results
 folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/`.
@@ -69,8 +69,11 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   (`_fit_sigma` passes an array, broadcast over the times; a list would mean one
   per dataset).
 - **Replacing results needs `replace=True`** (the message points at `copy_study`);
-  **unfreezing deletes them and needs `discard_results=True`** (owner's decision:
-  they do not describe the live plant). The editor asks first and offers a copy.
+  **unfreezing deletes them and needs `discard_results=True`** (they do not describe
+  the live plant), and so does **deleting one with results**; a delete only moves the
+  folder to the project's `trash/` (owner's decisions). The editor asks first and offers
+  a copy. Delete and rename refuse a study another names in its `_SOURCES` field,
+  read as raw YAML so an invalid study counts: nothing may name a missing study.
 - A flattened model has no `extends`, so `composition_base` finds its shipped
   base by an unambiguous species match (`_base_by_species`) and borrows its table
   (an older copy declares none); keep that working when changing
@@ -86,13 +89,11 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   `SIMULATE`). `tests/unit/test_study_kinds.py` and `tests/ui/test_protocol.py` pin that each registry holds exactly `KINDS`. Never
   dispatch on a kind with an if / elif whose last branch assumes one: an unknown
   kind raises (`form._reader`, `results.analysis_view`).
-- **Result file names are the module constants** in `common.py` (re-exported by `study.py`)
-  (`PARAMETERS_FILE`, `FISHER_FILE`, `FIT_FILE`, ...; `STUDIES_DIR`,
-  `STUDY_FILE`, `SPEC_FILE`), used by both the runner that writes a file and the
-  reader that reads it; never a bare literal. `PARAMETERS_FILE`, `FIT_FILE` and
-  `COVARIANCE_FILE` are a saved fit's, defined in
-  `aquakin/integrate/calibration/saved.py` and re-exported by `common.py`. The names on disk are the stored
-  format and do not change (a test pins their spelling). Kinds and their files:
+- **Result file names are the module constants** in `common.py` (`FISHER_FILE`, ...;
+  `STUDIES_DIR`, `STUDY_FILE`, `SPEC_FILE`; a saved fit's `PARAMETERS_FILE`, `FIT_FILE`,
+  `COVARIANCE_FILE` from `aquakin/integrate/calibration/saved.py`), used by the writer and
+  the reader alike, never a bare literal. They are the stored format and do not change
+  (a test pins their spelling). Kinds and their files:
   - `simulate`: no `time` → steady state (`streams.yaml`, `measured.yaml`);
     with `time` → `streams.csv` / `measured.csv` and `states/<unit>.csv` (owner's
     decision: every unit's state by default, `states`); `boundaries` (default on)
@@ -215,16 +216,15 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   see one plant. Never keep a `Plant` between runs: rebuilt plants of one spec share compiled solves
   (`plant-solve.md`), while a kept plant carries one run's changes into the next; a runner
   that changes the plant (a temperature, a unit) gets its own compile, by design.
-- **Progress and cancel** (`aquakin/progress.py`): `run_study(progress=)` passes
-  the callable to the analysis; `Cancelled` (a `BaseException`) stops it and
-  the run is recorded with outcome `cancelled` (state `"cancelled"`).
+- **Progress and cancel** (`aquakin/progress.py`): `run_study(progress=)` passes the callable
+  to the analysis; `Cancelled` (a `BaseException`) stops it, recorded as state `"cancelled"`.
 - **One run of a study at a time, from any program** (`running.py`):
   `run_study` takes `RunLock` before anything else it writes, and every
   report goes through `RunLock.report` (records progress, raises `Cancelled`
   when `cancel` exists) before the caller's callback. A run in progress is a
   **field** (`StudyStatus.running`, `list_studies`' `running`), not a state:
   `state` stays that of the results it had. Anything that changes what a run
-  reads (`freeze_study`, `unfreeze_study`, `update_study`) calls
+  reads or where it writes (freeze, unfreeze, update, delete, rename) calls
   `refuse_while_running`; `copy_study` leaves both files out. Never decide
   "running" from a process handle or a pid alone: `run_state` asks the lock.
   Rewrite `running.yaml` in place (the lock is on that file; replacing it

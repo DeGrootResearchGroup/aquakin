@@ -879,7 +879,7 @@ def test_settings_under_other_parameters_and_port_names_are_advanced():
         "size_parameters": True,
     }
     influent = {s.name for s in unit_kind("influent").settings if s.advanced}
-    assert influent == {"time_unit", "units"}
+    assert influent == {"time_unit", "units", "fractions"}  # lab's fractions: tuning
 
 
 def test_a_grouped_other_parameters_entry_marks_every_name():

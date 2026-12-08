@@ -15,7 +15,7 @@ import pytest
 import yaml
 
 from tests.github_expressions import WORKFLOW, evaluate, run_step, workflow_step
-from tests.script_repo import load_script
+from tests.script_repo import Repo, load_script
 
 ROOT = Path(__file__).resolve().parents[2]
 check = load_script("check_full_ci")
@@ -163,3 +163,58 @@ def test_the_check_runs_only_on_a_pull_request(event):
     for s in guarded:
         assert evaluate(s["if"], {"github.event_name": event}) is False
         assert evaluate(s["if"], {"github.event_name": "pull_request"}) is True
+
+
+@pytest.mark.parametrize("stdin", ["", "\n  \n"])
+def test_no_changed_path_is_an_error_not_a_pass(stdin, capsys):
+    """An empty listing is one that failed or was never piped in; read as "no
+    sensitive path" it would wrongly report full-ci as not required."""
+    assert check.main([], stdin=io.StringIO(stdin)) == 2
+    assert "--base origin/main" in capsys.readouterr().out
+
+
+class _Terminal(io.StringIO):
+    def isatty(self):
+        return True
+
+    def __iter__(self):
+        raise AssertionError("read from the terminal")
+
+
+def test_a_terminal_is_not_waited_on(capsys):
+    """Run by hand with nothing piped in, the check says how to give it the
+    paths rather than waiting for input."""
+    assert check.main([], stdin=_Terminal()) == 2
+    assert "Read no changed path" in capsys.readouterr().out
+
+
+def test_base_reads_the_branch_changes_from_git(tmp_path, monkeypatch, capsys):
+    """``--base`` lists what the branch changed since it left the base: its
+    commits, its uncommitted edits and its untracked files, and not what the
+    base gained since."""
+    repo = Repo(tmp_path)
+    repo.commit({"aquakin/plant/plant.py": "a\n", "aquakin/core/speciation.py": "a\n", "README.md": "a\n"})
+    repo.git("branch", "base")
+    repo.git("checkout", "-q", "-b", "work")
+    repo.commit({"docs/ci.md": "b\n"})
+    repo.git("checkout", "-q", "base")
+    repo.commit({"aquakin/models/asm1.yaml": "base moved\n"})
+    repo.git("checkout", "-q", "work")
+    (tmp_path / "aquakin/plant/plant.py").write_text("uncommitted\n")
+    (tmp_path / "aquakin/core/precipitation_plan.py").write_text("untracked\n")
+    monkeypatch.chdir(tmp_path)
+
+    assert check.main(["--base", "base"], stdin=_Terminal()) == 1
+    out = capsys.readouterr().out
+    assert "  aquakin/core/precipitation_plan.py\n  aquakin/plant/plant.py\n" in out
+    assert "asm1.yaml" not in out and "speciation.py" not in out
+    assert check.main(["--base", "base", "--labelled"], stdin=_Terminal()) == 0
+
+
+def test_base_with_only_unrelated_changes_passes(tmp_path, monkeypatch):
+    repo = Repo(tmp_path)
+    repo.commit({"aquakin/plant/plant.py": "a\n"})
+    repo.git("branch", "base")
+    repo.commit({"docs/ci.md": "b\n"})
+    monkeypatch.chdir(tmp_path)
+    assert check.main(["--base", "base"], stdin=_Terminal()) == 0

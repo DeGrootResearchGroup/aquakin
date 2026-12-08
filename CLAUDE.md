@@ -439,7 +439,8 @@ an informational status.
 > code (integrators/adjoints, the PTC steady solver, plant assembly/recycle, the
 > calibration objective, model stoichiometry, the pH/precipitation solvers, the
 > metric/mass-balance kernels) needs the **`full-ci`** label: `fast gate` fails
-> without it (`scripts/check_full_ci.py` holds the path list).
+> without it (`scripts/check_full_ci.py` holds the path list; run it with
+> `--base origin/main` to see whether a branch needs the label).
 
 ---
 

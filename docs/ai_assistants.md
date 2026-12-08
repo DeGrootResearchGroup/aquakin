@@ -80,20 +80,21 @@ argument `mcp`, speaking over standard input and output.
 | `read_flowsheet`, `check_flowsheet`, `write_flowsheet` | read a flowsheet file; build the plant and report every problem in it, as the editor does, with the units its models and units declare checked against each other; write a flowsheet file, as the editor's Save does |
 | `new_project` | start a project from a template, a benchmark plant (BSM1, or BSM2 with its sludge line) with a steady-state and a dry-weather study, copied into a folder without writing over anything there |
 | `list_studies`, `study_settings`, `study_choices`, `read_study`, `create_study`, `update_study` | list a project's studies and where each stands; describe every kind of study and its settings, and the templates; list the streams, parameters and channels a study may name; read, create and edit a study |
+| `characterize_influent` | turn laboratory measurements (total COD, TKN, ammonia, alkalinity, filtered COD, ...) into a model's influent states, with the fractions used, before a flowsheet influent's `lab:` is written (ASM1 models) |
 | `preview_table` | preview a CSV table before a study reads it: its rows, time range and step, each column's range and missing values, and, given the flowsheet, what each column matches (a data table's `<stream>.<channel>`, or an influent's flow, temperature and species) and the unit it is read in |
 | `estimate_results` | say how large a study's results will be before it runs, with a warning above 200 MB |
 | `run_study`, `study_status`, `cancel_study`, `study_results`, `query_results` | start a run in the background, follow its progress, stop it, and read the results: the summaries and an index of the tables, then the columns, time window or statistics of a series the answer needs |
 | `mass_balance` | check that a simulation conserves COD, N and P: what came in, went out, left as gas and accumulated, from its saved results |
 | `chart`, `compare` | draw a study's results as pictures the assistant can see, with their numbers: channels of streams over a time window, with a permit limit drawn, or a calibration's fit, a profile, a posterior's histograms and how an evaluation's simulation met each permit limit, a stream across a scenarios study's runs or a sweep's figures against its parameter; compare one channel across several simulate studies on one chart |
-| `copy_study`, `freeze_study`, `unfreeze_study` | copy a study with its results; freeze it on a snapshot of its plant, or make it follow the flowsheet again |
+| `copy_study`, `rename_study`, `delete_study`, `freeze_study`, `unfreeze_study` | copy or rename a study with its results, or delete it by moving it to the project's `trash/` folder; freeze it on a snapshot of its plant, or make it follow the flowsheet again |
 | `project_settings`, `set_csv_style` | read a project's settings; set the CSV style its runs write tables in (commas and decimal points, or semicolons and decimal commas for a spreadsheet that expects them) |
 | `list_doc_pages`, `search_docs`, `read_doc_page` | list, search and read this user guide, for the version of aquakin you have installed |
 | `list_api`, `describe_api` | list the public functions and classes; give one's signature and full docstring |
 
 The tools write the same files the editor and `aquakin study` write, and they
 keep the same safeguards. A flowsheet file is not written over, a study's
-results are not replaced, and a frozen study with results is not unfrozen,
-unless the assistant passes `replace` or `discard_results`. It is told to do
+results are not replaced, and a study with results is neither unfrozen nor
+deleted, unless the assistant passes `replace` or `discard_results`. It is told to do
 that only when you ask. Your assistant's app also shows which tools change
 files, and may ask you before each such call.
 
@@ -107,6 +108,28 @@ once at a time, whichever program started it (see
 In Claude Code, the assistant can also run Python itself, so it can use the
 whole [public API](public_api.md) directly, including analyses no study kind
 covers.
+
+## Charts
+
+The `chart` tool draws what a study's kind has to show, at most six charts at
+once, with each chart's numbers in words so the assistant can read them:
+
+- **a simulation in time**: the channels the assistant names of the streams it
+  names, on one chart, over a time window if given, with a permit limit drawn;
+- **a scenarios study run in time**: one stream, a chart per channel and a
+  line per run (a run's streams are in the results' `run_index`);
+- **a calibration**: the fit against the data, a chart per channel;
+- **a profile**: the profile of each parameter;
+- **a posterior**: each parameter's histogram;
+- **an evaluation**: how the simulation met each limit, with its period means
+  and worst period;
+- **a sweep**: its figures against the swept parameter, each effluent mean and
+  its limit unless the assistant names others of its comparison.
+
+For the analysis kinds, the assistant picks charts by name (`which`). A steady
+state, an evaluation's figures and a scenarios study's comparison are tables,
+which it reads with `study_results`. `compare` draws one channel of one stream
+from several simulation studies on one chart.
 
 ## Letting the assistant run Python
 
