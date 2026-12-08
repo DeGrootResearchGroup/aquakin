@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from aquakin.core.compiler import compile_model
 from aquakin.core.model import CompiledModel
+from aquakin.core.ph_solver import check_activity_model
 from aquakin.core.provenance import Source
 from aquakin.schema.inheritance import (
     apply_remove,
@@ -266,17 +267,12 @@ def _apply_activity_override(spec: ModelSpec, activity_model: str) -> ModelSpec:
     editing the YAML. Raises if the model has no ``speciation:`` block (there
     is no pH solver to correct) or the value is invalid.
     """
-    from aquakin.core.ph_solver import _ACTIVITY_MODELS
-
     # Validate the value here rather than relying on the speciation schema:
     # ``model_copy(update=...)`` below does NOT re-run Pydantic field validators
     # (Pydantic v2 assigns the updated fields directly), so an invalid
     # activity_model would otherwise slip through silently. This check is load-
     # bearing -- do not remove it as "already validated by the schema".
-    if activity_model not in _ACTIVITY_MODELS:
-        raise ValueError(
-            f"activity_model must be one of {_ACTIVITY_MODELS}; got {activity_model!r}"
-        )
+    check_activity_model(activity_model)
     if spec.speciation is None:
         raise ValueError(
             "activity_model override requires the model to declare a "

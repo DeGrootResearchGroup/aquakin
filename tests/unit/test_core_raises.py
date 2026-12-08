@@ -390,6 +390,34 @@ reactions:
         )
 
 
+_DEEP = "(" * 3000 + "1" + ")" * 3000
+
+
+@pytest.mark.parametrize(
+    ("expressions", "coefficient"),
+    [(f'expressions:\n  deep: "{_DEEP}"\n', "-1"), ("", f'"-{_DEEP}"')],
+    ids=["named expression", "stoichiometric coefficient"],
+)
+def test_a_failure_that_is_not_a_parse_error_is_not_relabelled_as_one(expressions, coefficient):
+    # Only the parser's own error means "this expression cannot be read": a
+    # nesting deeper than Python's recursion limit propagates as itself, as it
+    # does from a reaction's rate, rather than as "Failed to parse".
+    body = (
+        "model: {name: b, description: d}\n"
+        + _SPECIES_A
+        + "conditions: []\n"
+        + expressions
+        + f"""reactions:
+  - name: R
+    rate: "k * [A]"
+    parameters: {{k: {{value: 0.1}}}}
+    stoichiometry: {{A: {coefficient}}}
+"""
+    )
+    with pytest.raises(RecursionError, match="maximum recursion depth"):
+        _load_yaml(body)
+
+
 def test_unparseable_stoichiometry_expression_raises():
     # A malformed stoichiometric-coefficient expression (as opposed to an
     # unresolved parameter) is reported at compile with the reaction/species.

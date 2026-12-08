@@ -149,7 +149,27 @@ def equilibrium_constants(T_kelvin):
     return out
 
 
-_ACTIVITY_MODELS = ("none", "davies", "debye_huckel")
+#: The ionic-strength activity models the pH and precipitation solvers accept.
+ACTIVITY_MODELS = ("none", "davies", "debye_huckel")
+
+
+def check_activity_model(activity_model: str, what: str = "activity_model") -> None:
+    """Refuse an activity model the solvers do not have.
+
+    Parameters
+    ----------
+    activity_model : str
+        The value to check.
+    what : str, optional
+        How the message names the setting (``"speciation.activity_model"``).
+
+    Raises
+    ------
+    ValueError
+        If ``activity_model`` is not one of :data:`ACTIVITY_MODELS`.
+    """
+    if activity_model not in ACTIVITY_MODELS:
+        raise ValueError(f"{what} must be one of {ACTIVITY_MODELS}; got {activity_model!r}")
 
 
 def water_dielectric(T_kelvin):
@@ -880,10 +900,7 @@ def solve_ph(
     >>> float(solve_ph(tot_carbonate=1e-3, z_cation_eq=1e-3))  # doctest: +SKIP
     8.3
     """
-    if activity_model not in _ACTIVITY_MODELS:
-        raise ValueError(
-            f"activity_model must be one of {_ACTIVITY_MODELS}; got {activity_model!r}"
-        )
+    check_activity_model(activity_model)
     K = equilibrium_constants(jnp.asarray(T_kelvin, dtype=float))
 
     totals = dict(

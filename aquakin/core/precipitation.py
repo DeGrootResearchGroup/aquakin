@@ -75,14 +75,14 @@ _FRACTIONS = {
 # H+ activity (10^-pH) and "hydroxide" the OH- activity (Kw / [H+]). Used by
 # minerals that incorporate a proton (DCPD, OCP) or a hydroxyl (the metal
 # hydroxides Fe(OH)3 / Al(OH)3, hydroxylapatite).
-_PH_SPECIALS = ("proton", "hydroxide")
+PH_SPECIALS = ("proton", "hydroxide")
 
 # An ion's ``fraction`` selects how its free activity is obtained: an acid/base
 # system key (the species total times its de/protonated fraction at pH), a
 # pH/water special ("proton" or "hydroxide"), or omitted -- a fully-free cation
 # (the species total taken as the free ion). Single source of truth shared with
 # the Pydantic schema.
-VALID_PRECIP_FRACTIONS = tuple(_FRACTIONS) + _PH_SPECIALS
+VALID_PRECIP_FRACTIONS = tuple(_FRACTIONS) + PH_SPECIALS
 
 
 def ionic_strength_ions(minerals_cfg, species_index: dict[str, int]) -> list[tuple]:
@@ -114,7 +114,7 @@ def ionic_strength_ions(minerals_cfg, species_index: dict[str, int]) -> list[tup
         for ion in m["ions"]:
             frac = ion.get("fraction")
             sp = ion.get("species")
-            if frac in _PH_SPECIALS or sp is None or sp not in species_index:
+            if frac in PH_SPECIALS or sp is None or sp not in species_index:
                 continue
             idx = species_index[sp]
             key = (idx, frac)
@@ -228,11 +228,11 @@ def build_precipitation_derived_fn(
                     f"{VALID_PRECIP_FRACTIONS} (or omit for a free cation)."
                 )
             sp = ion.get("species")
-            if frac not in _PH_SPECIALS:
+            if frac not in PH_SPECIALS:
                 if sp is None:
                     raise ValueError(
                         f"mineral {name!r} ion needs a 'species' (only the "
-                        f"{_PH_SPECIALS} fractions may omit it)."
+                        f"{PH_SPECIALS} fractions may omit it)."
                     )
                 if sp not in species_index:
                     raise KeyError(
