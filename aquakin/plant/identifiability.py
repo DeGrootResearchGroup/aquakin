@@ -73,6 +73,7 @@ from aquakin.integrate.seam import (
     _information_priors,
     _observation_noise,
     _point_optimizer,
+    _PointProgress,
     _profile_result,
     _profile_sweep,
     _resolve_transforms,
@@ -1000,23 +1001,10 @@ def plant_profile_likelihood(
     # pinned value and the start, which reach it as runtime arguments.
     cache: dict = {}
 
-    fitted = [0]
+    points = _PointProgress(progress, profile_param, len(grid))
 
     def _fit_point(value, warm):
-        from aquakin.progress import Progress, report
-
-        label = f"{profile_param} = {float(value):g}"
-        report(progress, "profile", fitted[0], len(grid), label)
-        inner = None
-        if progress is not None:
-            done, outer = fitted[0], progress
-
-            def report_inner(p):
-                outer(Progress("profile", done, len(grid), f"{label}: {p.message}"))
-
-            inner = report_inner
-
-        fitted[0] += 1
+        inner = points.start(value)
         init_p = base_params if warm is None else warm.params
         ic_start = None if warm is None or not free_ic else warm.C0_fitted
         return calibrate_plant(

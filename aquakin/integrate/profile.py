@@ -198,6 +198,7 @@ def profile_likelihood(
     priors: PriorConfig | None = PriorConfig(),
     free_ic: FreeICConfig | None = None,
     optimizer: OptimizerConfig = OptimizerConfig(n_starts=8),
+    progress=None,
     **calibrate_kwargs,
 ) -> ProfileResult:
     """Profile-likelihood analysis of one parameter or initial condition.
@@ -246,6 +247,11 @@ def profile_likelihood(
         start. The inner
         fits force ``laplace=False`` (the profile, not the Laplace posterior, is
         the identifiability estimate here).
+    progress : callable, optional
+        Called with a :class:`aquakin.Progress` (stage ``"profile"``, the
+        points fitted so far of the grid) before each grid-point fit and at
+        every objective evaluation within it; raise :class:`aquakin.Cancelled`
+        from it to stop the sweep.
     **calibrate_kwargs
         Forwarded to every inner :func:`aquakin.calibrate` call: ``time_unit``
         and ``diff`` (whose ``check_finite`` is the start-gradient check), as
@@ -341,8 +347,10 @@ def profile_likelihood(
     )
 
     cold_starts = _cold_starts(optimizer, profile_param)
+    points = _PointProgress(progress, profiled, len(grid))
 
     def _fit_point(value, warm):
+        inner = points.start(value)
         # A warm start moves only the optimiser's starting point: every inner
         # fit keeps the measured ``C0``, which centres the free-pool prior and
         # fixes any non-fitted pool.
@@ -361,6 +369,7 @@ def profile_likelihood(
             inner_free,
             initial_params=init_p,
             optimizer=_point_optimizer(optimizer, warm, cold_starts),
+            progress=inner,
             _sweep_point=_SweepPoint(cache, ic_start),
             **inner_kw,
         )
@@ -502,6 +511,41 @@ def _guarded(fit_point, profiled: str):
             return None
 
     return _fit
+
+
+class _PointProgress:
+    """A profile sweep's progress, told to ``progress`` (see
+    :mod:`aquakin.progress`; ``None`` reports nothing).
+
+    :meth:`start` reports, before each grid-point fit, stage ``"profile"`` with
+    the points fitted so far of the grid and the point's label, and returns the
+    callable the inner fit reports to: every objective evaluation of the fit is
+    passed on under the same count with the point's label in front. Raising
+    :class:`aquakin.Cancelled` from ``progress`` stops the sweep."""
+
+    def __init__(self, progress, profiled: str, n_points: int):
+        self.progress = progress
+        self.profiled = profiled
+        self.n_points = n_points
+        self.fitted = 0
+
+    def start(self, value):
+        """Report the fit at grid value ``value``; return the inner fit's
+        ``progress`` (``None`` when nothing is reported)."""
+        from aquakin.progress import Progress, report
+
+        label = f"{self.profiled} = {float(value):g}"
+        done = self.fitted
+        report(self.progress, "profile", done, self.n_points, label)
+        self.fitted += 1
+        if self.progress is None:
+            return None
+        outer = self.progress
+
+        def inner(p):
+            outer(Progress("profile", done, self.n_points, f"{label}: {p.message}"))
+
+        return inner
 
 
 def _profile_sweep(grid, fit_point, sweep: SweepConfig):
