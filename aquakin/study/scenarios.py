@@ -47,6 +47,7 @@ from aquakin.study.simulate import (
     study_plant,
 )
 from aquakin.utils.result_files import read_table, write_table, write_yaml
+from aquakin.utils.yaml_text import load_yaml
 
 __all__ = [
     "MAX_SWEPT",
@@ -329,12 +330,11 @@ def scenario_record(out: Path) -> dict[str, dict]:
 
 def _scenarios_file(out: Path) -> dict:
     """``scenarios.yaml`` as written, empty when there is none."""
-    import yaml
 
     path = out / SCENARIOS_FILE
     if not path.is_file():
         return {}
-    data = yaml.safe_load(path.read_text())
+    data = load_yaml(path.read_text())
     return data if isinstance(data, dict) else {}
 
 

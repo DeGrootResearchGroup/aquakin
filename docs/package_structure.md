@@ -307,7 +307,8 @@ aquakin/
 │   │   │                            #   moment fits fit_dispersion / fit_tanks_in_series
 │   │   ├── result_files.py          # result files keyed by name (YAML / CSV),
 │   │   │                            #   read back bit for bit (studies, saved fits)
-│   │   └── yaml_text.py             # dump_yaml: the YAML of every file a person reads
+│   │   └── yaml_text.py             # load_yaml / dump_yaml: every YAML file aquakin
+│   │                                #   reads or writes, with YAML 1.2 scalars
 │   │
 │   └── study/                       # studies: analyses saved in a project
 │       ├── common.py                # file names, kinds, states, StudyError, time grids

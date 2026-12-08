@@ -88,7 +88,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from aquakin.core.time_expr import is_time_expression
 from aquakin.plant.errors import NAME_PATTERN, error_reply
 from aquakin.plant.performance import missing_roles
-from aquakin.utils.yaml_text import dump_yaml
+from aquakin.utils.yaml_text import dump_yaml, load_yaml
 
 if TYPE_CHECKING:
     from aquakin.core.model import CompiledModel
@@ -169,65 +169,6 @@ def aquakin_version() -> str:
     return f"{__version__}+g{commit}" + (".dirty" if dirty else "")
 
 
-# ---------------------------------------------------------------------------
-# YAML with YAML 1.2 scalars
-# ---------------------------------------------------------------------------
-
-
-class _Yaml12Loader(yaml.SafeLoader):
-    """PyYAML's safe loader with YAML 1.2 core-schema scalars.
-
-    PyYAML follows YAML 1.1, where ``yes``/``no``/``on``/``off`` are booleans,
-    ``1e-5`` (no dot) is a string, ``010`` is octal and ``2026-01-01`` a date; in
-    a spec those would silently turn a port named ``on`` into ``True`` or a
-    concentration into text. Here booleans are ``true``/``false`` only, integers
-    are decimal (or ``0o``/``0x``), floats include ``1e-5``, and dates stay text.
-    """
-
-
-_SCALAR_TAGS = (
-    "tag:yaml.org,2002:bool",
-    "tag:yaml.org,2002:int",
-    "tag:yaml.org,2002:float",
-    "tag:yaml.org,2002:timestamp",
-)
-_Yaml12Loader.yaml_implicit_resolvers = {
-    first: [(tag, regexp) for tag, regexp in resolvers if tag not in _SCALAR_TAGS]
-    for first, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
-}
-_Yaml12Loader.add_implicit_resolver(
-    "tag:yaml.org,2002:bool", re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"), list("tTfF")
-)
-_Yaml12Loader.add_implicit_resolver(
-    "tag:yaml.org,2002:int",
-    re.compile(r"^(?:[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+)$"),
-    list("-+0123456789"),
-)
-_Yaml12Loader.add_implicit_resolver(
-    "tag:yaml.org,2002:float",
-    re.compile(
-        r"^(?:[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?"
-        r"|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$"
-    ),
-    list("-+0123456789."),
-)
-
-
-def _yaml12_bool(loader: yaml.SafeLoader, node: yaml.ScalarNode) -> bool:
-    return loader.construct_scalar(node).lower() == "true"
-
-
-def _yaml12_int(loader: yaml.SafeLoader, node: yaml.ScalarNode) -> int:
-    text = loader.construct_scalar(node)
-    if text.startswith(("0o", "0x")):
-        return int(text, 0)
-    return int(text, 10)  # a leading zero is still decimal, as in YAML 1.2
-
-
-_Yaml12Loader.add_constructor("tag:yaml.org,2002:bool", _yaml12_bool)
-_Yaml12Loader.add_constructor("tag:yaml.org,2002:int", _yaml12_int)
-
-
 def load_spec_file(path) -> dict:
     """Read a spec file as plain data: ``.json`` as JSON, anything else as YAML 1.2.
 
@@ -249,7 +190,7 @@ def load_spec_file(path) -> dict:
     try:
         if Path(path).suffix == ".json":
             return json.loads(text)
-        return yaml.load(text, Loader=_Yaml12Loader)  # a SafeLoader subclass
+        return load_yaml(text)
     except (yaml.YAMLError, json.JSONDecodeError) as exc:
         raise SpecError(f"{path} is not a readable spec file: {exc}") from None
 
@@ -940,7 +881,7 @@ def _within(path: Path, folder: Path) -> Path | None:
 def _extends_of(text: str, where: str):
     """The ``extends:`` value of a model file's text (``None`` without one)."""
     try:
-        data = yaml.safe_load(text) or {}
+        data = load_yaml(text) or {}
     except yaml.YAMLError as exc:
         raise SpecError(f"{where} is not valid YAML: {exc}") from None
     if not isinstance(data, dict):

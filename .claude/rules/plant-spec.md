@@ -168,7 +168,7 @@ refused rather than written under the shipped name); this survives
 `clear_model_cache`. Reading validates the document with Pydantic and each
 unit's settings strictly with `catalog.validate_settings` (unknown keys with a
 did-you-mean, exact types), and reads YAML with YAML 1.2 scalars
-(`_Yaml12Loader`). Controllers derived from a closed-loop `Aeration` / feedback
+(`load_yaml`, `utils/yaml_text.py`). Controllers derived from a closed-loop `Aeration` / feedback
 `DosingUnit` are recorded in `plant._derived_units` by `_materialize_control_loops`
 and left out (with their measurement taps), since they are
 derived again. Every refusal is a `SpecError` naming the unit / connection.

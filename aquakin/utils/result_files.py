@@ -28,9 +28,8 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 
 import numpy as np
-import yaml
 
-from aquakin.utils.yaml_text import dump_yaml
+from aquakin.utils.yaml_text import dump_yaml, load_yaml
 
 __all__ = [
     "CSV_STYLES",
@@ -217,7 +216,7 @@ def read_named_values(path) -> dict:
     dict
         The same (nested) mapping of names to floats.
     """
-    data = yaml.safe_load(Path(path).read_text())
+    data = load_yaml(Path(path).read_text())
     if not isinstance(data, dict):
         raise ValueError(f"{path} holds no named values")
     return data

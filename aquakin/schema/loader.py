@@ -19,10 +19,11 @@ from aquakin.schema.inheritance import (
     pop_inheritance_keys,
 )
 from aquakin.schema.model_spec import ModelSpec
+from aquakin.utils.yaml_text import Yaml12Loader
 
 
-class _UniqueKeyLoader(yaml.SafeLoader):
-    """PyYAML's safe loader, refusing a mapping that repeats a key.
+class _UniqueKeyLoader(Yaml12Loader):
+    """The YAML 1.2 safe loader, refusing a mapping that repeats a key.
 
     The safe loader keeps the last of two equal keys without a word, so a
     stoichiometry that names a species twice, or a reaction block pasted twice,
@@ -51,6 +52,10 @@ class _UniqueKeyLoader(yaml.SafeLoader):
 
 def parse_model_yaml(text: str):
     """Parse a model YAML document with the safe loader, refusing duplicate keys.
+
+    Scalars follow YAML 1.2 (:class:`aquakin.utils.yaml_text.Yaml12Loader`), so
+    a species or parameter named ``NO``, ``ON``, ``Y`` or ``N`` is a name, not a
+    boolean, and needs no quotes.
 
     Parameters
     ----------

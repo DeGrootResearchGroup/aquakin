@@ -40,6 +40,7 @@ from aquakin.utils.result_files import (
     write_named_values,
     write_yaml,
 )
+from aquakin.utils.yaml_text import load_yaml
 
 if TYPE_CHECKING:
     from aquakin.integrate.calibration.result import CalibrationResult
@@ -332,7 +333,7 @@ def _read_summary(folder: Path) -> dict:
             f"{folder} holds no {FIT_FILE}, so it is not a fit saved by CalibrationResult.save"
         )
     try:
-        summary = yaml.safe_load(path.read_text())
+        summary = load_yaml(path.read_text())
     except yaml.YAMLError as exc:
         raise _Damaged(f"{path} is damaged: {exc}") from None
     if not isinstance(summary, dict):

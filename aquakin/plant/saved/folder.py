@@ -13,8 +13,6 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
-import yaml
-
 from aquakin.plant.saved.common import (
     FINAL_STATE_FILE,
     INDEX_FILE,
@@ -26,6 +24,7 @@ from aquakin.plant.saved.reader import find_table, load_file, read_slice
 from aquakin.plant.saved.statistics import write_summaries
 from aquakin.plant.saved.writer import write_solution
 from aquakin.utils.result_files import read_named_values
+from aquakin.utils.yaml_text import load_yaml
 
 
 def save_solution(
@@ -174,4 +173,4 @@ def load_results(folder) -> SavedResults:
             f"{folder} holds no saved results (no {INDEX_FILE}); save a solution there with "
             f"PlantSolution.save, or give a study's results folder"
         )
-    return SavedResults(folder, yaml.safe_load(file.read_text()))
+    return SavedResults(folder, load_yaml(file.read_text()))
