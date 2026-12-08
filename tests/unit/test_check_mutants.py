@@ -242,11 +242,14 @@ def test_workers_start_jax_after_the_fork(cm):
         "assert pytest.main(['--collect-only', '-qqq', '-p', 'no:cacheprovider', *sys.argv[1:]]) == 0\n"
     )
     selection = config["pytest_add_cli_args_test_selection"] + config["pytest_add_cli_args"]
+    imported = "print('aquakin' in sys.modules)\n"
     run = subprocess.run(
-        [sys.executable, "-c", collect + started, *selection],
+        [sys.executable, "-c", collect + imported + started, *selection],
         capture_output=True, text=True, check=True, cwd=cm.ROOT,
     )
-    assert run.stdout.strip().splitlines()[-1] == "False"
+    aquakin_imported, backend_started = run.stdout.strip().splitlines()[-2:]
+    assert aquakin_imported == "True"  # the probe covers aquakin's own import
+    assert backend_started == "False"
     # The probe can tell: computing one array starts the backend.
     run = subprocess.run(
         [sys.executable, "-c", "import jax.numpy as jnp\njnp.zeros(0)\n" + started],
