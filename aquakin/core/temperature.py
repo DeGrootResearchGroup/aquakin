@@ -38,8 +38,14 @@ T_REF_THERMO = 298.15
 # is data, not importable Python; ``build_bsm2`` reads it back from the model.)
 T_REF_20C = 293.15
 
-# Natural log of 10 (pK <-> ln K conversions).
-LN10 = jnp.log(10.0)
+# Natural log of 10 (pK <-> ln K conversions), as XLA's ``log`` returns it: one
+# ulp below the correctly rounded ``math.log(10.0)``, which every existing result
+# was computed with. A literal, because evaluating ``jnp.log`` while the module
+# is imported starts JAX's backend, and a process forked after that hangs on its
+# first compilation (the mutation run forks its workers from one that has
+# imported aquakin). ``tests/unit/test_core_helpers.py`` checks it equals
+# ``jnp.log(10.0)``.
+LN10 = float.fromhex("0x1.26bb1bbb55515p+1")
 
 # 0 degC in kelvin.
 ZERO_CELSIUS = 273.15

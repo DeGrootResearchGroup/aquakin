@@ -13,14 +13,13 @@ import jax.numpy as jnp
 from aquakin.core.context import CompileContext, resolve_param_key
 from aquakin.core.hints import did_you_mean
 from aquakin.core.kernels import safe_log, safe_pow, safe_sqrt
+from aquakin.core.temperature import LN10
 
 RateCallable = Callable[
     [jnp.ndarray, jnp.ndarray, Mapping[str, jnp.ndarray], int | jnp.ndarray], jnp.ndarray
 ]
 
 GAS_CONSTANT = 8.314462618  # J / (mol K)
-
-_LN10 = float(jnp.log(10.0))
 
 # ADM1 lower-pH Hill inhibition: the Hill exponent is n = _PH_INHIBIT_HILL_SLOPE
 # / (pH_UL - pH_LL), so the inhibition spans ~the [pH_LL, pH_UL] window
@@ -672,7 +671,7 @@ class pHSwitchNode(RateFunction):
     @staticmethod
     def op(o):
         pKa, pH = o
-        return jax.nn.sigmoid(-_LN10 * (pH - pKa))
+        return jax.nn.sigmoid(-LN10 * (pH - pKa))
 
 
 @dataclass(frozen=True)
@@ -705,4 +704,4 @@ class pHInhibitNode(RateFunction):
         # of a division by zero (NaN); identity for any real window.
         width = jnp.maximum(ul - ll, _PH_INHIBIT_MIN_WIDTH)
         n = _PH_INHIBIT_HILL_SLOPE / width
-        return jax.nn.sigmoid(_LN10 * n * (pH - 0.5 * (ul + ll)))
+        return jax.nn.sigmoid(LN10 * n * (pH - 0.5 * (ul + ll)))

@@ -73,6 +73,7 @@ from typing import TYPE_CHECKING
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from aquakin.core.ph_solver import (
     _log10_gamma,
@@ -84,12 +85,10 @@ from aquakin.core.precipitation import (
     PH_SPECIALS,
     mineral_ionic_strength,
 )
-from aquakin.core.temperature import to_kelvin, van_t_hoff_factor
+from aquakin.core.temperature import LN10, to_kelvin, van_t_hoff_factor
 
 if TYPE_CHECKING:
     from aquakin.core.precipitation_plan import PrecipitationPlan
-
-_LN10 = jnp.log(10.0)
 
 # Interior-point controls: _IP_STEPS primal-dual Newton steps, each aiming the
 # barrier weight (relative to each mineral's capacity) at _SIGMA of its current
@@ -109,7 +108,7 @@ _GAMMA_PASSES = 3
 # _ACTIVE_NEWTON Newton steps on each.
 _ACTIVE_ROUNDS = 5
 _ACTIVE_NEWTON = 8
-_LINE_SEARCH = 0.5 ** jnp.arange(40.0)  # step lengths tried, longest first
+_LINE_SEARCH = 0.5 ** np.arange(40.0)  # step lengths tried, longest first (exact in numpy)
 _FLOOR = 1.0e-16  # a component's total is floored at this times the largest
 # The answer is accepted when, at activity coefficients consistent with it, the
 # mass balance closes to _MASS_TOL of each total, no mineral is supersaturated by
@@ -196,7 +195,7 @@ def _build_equilibrium_system(plan: PrecipitationPlan) -> EquilibriumSystem | No
         # The schema requires an equilibrium mineral's solid.
         assert m.solid is not None, "an equilibrium mineral has a solid"
         solid_idx.append(m.solid)
-        log_ksp_ref.append(-m.pKsp * float(_LN10))
+        log_ksp_ref.append(-m.pKsp * LN10)
         dH_sp.append(m.dH_sp)
         ions = []
         for ion in m.ions:
@@ -248,7 +247,7 @@ def _make_si_fn(mineral_ions, log_ksp_ref, dH_sp):
                     fr = _FRACTIONS[frac](h, K) if kind in _FRACTIONS else 1.0
                     a = gamma(z2) * tot * fr
                 log_iap = log_iap + count * jnp.log(jnp.maximum(a, 1e-300))
-            out.append((log_iap - (lk_ref + dH * vant_hoff)) / _LN10)
+            out.append((log_iap - (lk_ref + dH * vant_hoff)) / LN10)
         return jnp.stack(out)
 
     return si
@@ -426,8 +425,8 @@ def solve_equilibrium_amounts(
 
     def one_pass(lam, X, slack):
         """An interior-point solve at the activity coefficients of ``lam``."""
-        gamma = gamma_at(lam / _LN10)
-        d = si_fn(jnp.zeros(N), h, K, gamma, vant_hoff) * _LN10  # SI*ln10 at lam = 0
+        gamma = gamma_at(lam / LN10)
+        d = si_fn(jnp.zeros(N), h, K, gamma, vant_hoff) * LN10  # SI*ln10 at lam = 0
 
         def slack_of(lam_):
             return -(Cmat @ lam_ + d) + jnp.where(excluded, _EXCLUDED_SLACK, 0.0)
@@ -440,7 +439,7 @@ def solve_equilibrium_amounts(
         lam, X, slack, active = one_pass(lam, None, None)
         for _ in range(_GAMMA_PASSES - 1):
             lam, X, slack, active = one_pass(lam, X, slack)
-        return jnp.concatenate([lam / _LN10, X]), active
+        return jnp.concatenate([lam / LN10, X]), active
 
     w_star, active = forward(jnp.log(floored))
     w_star, active = _finish_on_active_set(w_star, active, excluded, residual, si_at)
