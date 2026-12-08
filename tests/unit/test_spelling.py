@@ -252,7 +252,7 @@ RECORDED = {
     "tests/integration/test_bsm2_evaluation.py": 1,
     "tests/integration/test_calibrate.py": 16,
     "tests/integration/test_calibration_save.py": 1,
-    "tests/integration/test_colored_jacobian.py": 49,
+    "tests/integration/test_colored_jacobian.py": 48,
     "tests/integration/test_coupling_pattern.py": 1,
     "tests/integration/test_discrete_adjoint.py": 1,
     "tests/integration/test_discrimination.py": 1,

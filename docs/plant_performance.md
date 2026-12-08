@@ -341,9 +341,9 @@ step-path drift; gradient finite and matching the dense path to ~1e-8). It
   and `plant.colored_jacobian_decision()` returns
   `("colored"|"dense", n_states)`. **`"auto"` governs only the
   `stable_adjoint` backward** — it leaves the **forward** `jax_adjoint` solve dense
-  (forward coloring swaps the implicit linear solver and so is not guaranteed
-  bit-identical; making it the all-solves default is a separate, full-suite-
-  validated change). `colored_jacobian=True` forces coloring on **both** paths
+  (the forward chord's convergence point depends on the Jacobian it is given,
+  so forward coloring can move a trajectory by up to the Newton tolerance;
+  making it the all-solves default is a separate, full-suite-validated change). `colored_jacobian=True` forces coloring on **both** paths
   (skipping the measurement); `False` disables it. Covered by
   `test_plant_stable_adjoint.py` (`test_stable_adjoint_colored_jacobian_matches_dense`,
   the forced path; `test_stable_adjoint_colored_jacobian_auto_decision_is_consistent`,

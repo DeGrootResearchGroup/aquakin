@@ -315,12 +315,10 @@ def test_plant_colored_matches_dense_jacobian(bsm1):
 
 @pytest.mark.slow
 def test_plant_colored_solve_matches_default(bsm1):
-    # On the ideal clarifier: on the Takács plant the coloured and dense solves
-    # differ by ~2 solver tolerances on the settler states, as each does from a
-    # tight reference, while a coloured solve with a full pattern is
-    # bit-identical to one with the derived pattern -- linear-algebra-path drift
-    # the 1e-3 bound (set on this plant) does not allow for, not a pattern miss.
-    plant, y0 = bsm1(use_takacs=False)
+    # Colouring changes only how the step Jacobian is formed (the same order,
+    # the same Newton tolerances), so on the Takács plant the coloured and dense
+    # solves agree far inside the bound.
+    plant, y0 = bsm1()
     params = plant.default_parameters()
     te = jnp.linspace(0.0, 8.0, 41)
     kw = dict(t_span=(0.0, 8.0), t_eval=te, params=params, y0=y0,
@@ -334,14 +332,12 @@ def test_plant_colored_solve_matches_default(bsm1):
     a, b = np.asarray(s_def.state), np.asarray(s_col.state)
     assert np.all(np.isfinite(b))
     rel = np.max(np.abs(a - b) / (np.abs(a) + 1e-6))
-    assert rel < 1e-3            # within-tolerance drift (exact J, slightly diff LU path)
+    assert rel < 1e-3
 
 
 @pytest.mark.slow
 def test_plant_colored_gradient_matches_default(bsm1):
-    # On the ideal clarifier, for the reason in the test above: the forward
-    # coloured chord's drift on the Takács plant moves this gradient by ~2e-4.
-    plant, y0 = bsm1(use_takacs=False)
+    plant, y0 = bsm1()
     base = plant.default_parameters()
     # build the colored RF concretely first (the pattern needs concrete arrays)
     plant.solve(t_span=(0.0, 0.1), t_eval=jnp.array([0.1]), params=base, y0=y0,
@@ -362,11 +358,9 @@ def test_plant_colored_gradient_matches_default(bsm1):
     g_def = jax.grad(lambda s: loss(s, False))(1.0)
     g_col = jax.grad(lambda s: loss(s, True))(1.0)
     assert np.isfinite(g_def) and np.isfinite(g_col)
-    # This is the FORWARD colored solve: it feeds the colored J into the implicit
-    # chord, whose decoupled-Newton convergence point depends on the J
-    # approximation, so colored vs dense differ at the ~Newton-tolerance level
-    # (~1e-4), amplified by the K3 default's larger step count. (The colored
-    # BACKWARD adjoint, by contrast, is exact == dense.)
+    # This is the FORWARD colored solve: the chord's convergence point depends
+    # on the Jacobian it is given, so colored and dense may differ by up to the
+    # Newton tolerance; the colored J equals the dense one to round-off.
     assert abs(g_col - g_def) / (abs(g_def) + 1e-12) < 1e-4
 
 
@@ -422,6 +416,42 @@ def test_colored_solve_keeps_the_dense_solver_on_a_rejected_pattern(cstr_plant, 
             integrator=aquakin.IntegratorConfig(colored_jacobian=True))
     dense = cstr_plant.solve(**_TANK_SOLVE, params=params)
     np.testing.assert_array_equal(np.asarray(colored.state), np.asarray(dense.state))
+
+
+@pytest.mark.parametrize("order", [3, 5])
+def test_a_colored_solve_integrates_with_the_requested_order(cstr_plant, order):
+    """Colouring changes only how the step Jacobian is formed, not the ESDIRK
+    method: on the tank (linear, two states, so the coloured Jacobian is the
+    dense one and the chord converges in one iteration) the coloured and dense
+    solves of the same order agree to round-off. A different method at the same
+    tolerance differs by far more."""
+    params = cstr_plant.default_parameters()
+
+    def solve(colored):
+        return np.asarray(cstr_plant.solve(
+            **_TANK_SOLVE, params=params,
+            integrator=aquakin.IntegratorConfig(order=order, colored_jacobian=colored)).state)
+
+    colored = solve(True)
+    assert cstr_plant._colored._root_finder[2] is True
+    np.testing.assert_allclose(colored, solve(False), rtol=0.0, atol=1e-13)
+
+
+def test_a_colored_solver_takes_each_solves_newton_tolerances(cstr_plant):
+    """The coloured root finder is built once per plant, at the first solve's
+    tolerances; each later solve's chord Newton still stops at that solve's own
+    ``NEWTON_TOL_FACTOR`` times ``rtol`` / ``atol``, as the dense one does."""
+    from aquakin.integrate._solver import NEWTON_TOL_FACTOR
+
+    params = cstr_plant.default_parameters()
+    cstr_plant.solve(**_TANK_SOLVE, params=params,
+                     integrator=aquakin.IntegratorConfig(colored_jacobian=True))
+    y0 = _TANK_SOLVE["y0"]
+    atol = jnp.full(y0.shape, 1e-6)
+    solver = cstr_plant._colored.jacobian_solver(None, 0.0, y0, params, 1e-4, atol, order=3)
+    assert isinstance(solver.root_finder, cj.ColoredVeryChord)
+    assert solver.root_finder.rtol == pytest.approx(NEWTON_TOL_FACTOR * 1e-4)
+    np.testing.assert_allclose(solver.root_finder.atol, NEWTON_TOL_FACTOR * atol)
 
 
 def test_staggered_sensitivity_uses_the_dense_jacobian_on_a_rejected_pattern(

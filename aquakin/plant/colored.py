@@ -49,7 +49,7 @@ import numpy as np
 
 from aquakin.core.jacobian_pattern import jacobian_pattern
 from aquakin.core.tracing import is_traced
-from aquakin.integrate._common import default_atol
+from aquakin.integrate._common import NEWTON_TOL_FACTOR, build_implicit_solver, default_atol
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.units import unit_model
 
@@ -350,7 +350,8 @@ class ColoredJacobianManager:
         Built **once per plant** (concretely): derive the plant Jacobian sparsity
         pattern, color it, pack a :class:`ColoredVeryChord`, and **guard** it by
         comparing the colored and dense Jacobians at the start state -- returning
-        ``None`` (with a warning) if they disagree. Reused on later solves.
+        ``None`` (with a warning) if they disagree. Reused on later solves,
+        which give it their own Newton tolerances (:meth:`jacobian_solver`).
         Skipped under tracing if not yet built (the probe/guard need concrete
         arrays), so a first traced solve gets ``None``. The colored matrix equals
         the dense one when the pattern is a superset; a pattern miss only costs
@@ -377,27 +378,37 @@ class ColoredJacobianManager:
             self._root_finder = self._colored_from_probe(
                 rhs_y,
                 y0,
-                rtol=10.0 * rtol,
-                atol=10.0 * atol_arr,
+                rtol=NEWTON_TOL_FACTOR * rtol,
+                atol=NEWTON_TOL_FACTOR * atol_arr,
                 context="colored_jacobian=True",
             )
 
         rf, n_colors, ok = self._root_finder
         return rf if ok else None
 
-    def jacobian_solver(self, solver, t0, y0, params, rtol, atol):
+    def jacobian_solver(self, solver, t0, y0, params, rtol, atol, *, order):
         """Return ``solver`` reconfigured to use the colored-AD Jacobian root
         finder of :meth:`forward_root_finder`, or ``solver`` unchanged when the
-        colored path is unavailable (the dense path)."""
+        colored path is unavailable (the dense path).
+
+        Colouring changes only how the per-step Jacobian is formed: the solve
+        keeps its ESDIRK ``order`` (or its user-supplied ``solver``), and the
+        root finder, built once at the first solve's tolerances, stops its chord
+        iteration at this solve's own ``NEWTON_TOL_FACTOR`` times ``rtol`` /
+        ``atol``, as the dense solve's does.
+        """
         rf = self.forward_root_finder(t0, y0, params, rtol, atol)
         if rf is None:
             return solver
+        rf = replace(
+            rf,
+            rtol=NEWTON_TOL_FACTOR * rtol,
+            atol=NEWTON_TOL_FACTOR * jnp.asarray(atol),
+        )
         # Build through the single-source-of-truth helper: it injects the colored
-        # root finder into the user-supplied solver, or into the canonical Kvaerno5
-        # when none is given -- so the colored path constructs no solver of its own.
-        from aquakin.integrate._common import build_implicit_solver
-
-        return build_implicit_solver(rtol, atol, solver=solver, colored_root_finder=rf)
+        # root finder into the user-supplied solver, or into the canonical solver
+        # of ``order`` -- so the colored path constructs no solver of its own.
+        return build_implicit_solver(rtol, atol, order=order, solver=solver, colored_root_finder=rf)
 
     # --- stable_adjoint backward pass ---------------------------------------
 

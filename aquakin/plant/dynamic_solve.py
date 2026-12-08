@@ -847,12 +847,13 @@ def _solve_jax_adjoint(
     # superset, so it composes with solver=/factormax= and the cached map.
     # Forward coloring is enabled by an explicit ``colored_jacobian=True``.
     # The default ``"auto"`` governs only the (exact) stable_adjoint BACKWARD
-    # decision; it leaves the forward solve dense, because forward coloring
-    # swaps the implicit linear solver and so is not guaranteed bit-identical
-    # -- making it the all-solves default needs its own full-suite validation
-    # (a deliberate follow-up). ``True`` opts into both.
+    # decision; it leaves the forward solve dense, because the forward chord's
+    # convergence point depends on the Jacobian it is given, so coloring can move
+    # a trajectory by up to the Newton tolerance -- making it the all-solves
+    # default needs its own full-suite validation. ``True`` opts into both, with
+    # the solve's own ``order`` and Newton tolerances.
     if colored_jacobian is True:
-        solver = self._colored.jacobian_solver(solver, t0, y0, params, rtol, atol)
+        solver = self._colored.jacobian_solver(solver, t0, y0, params, rtol, atol, order=order)
     colored_active = (
         colored_jacobian is True
         and self._colored.forward_root_finder(t0, y0, params, rtol, atol) is not None
