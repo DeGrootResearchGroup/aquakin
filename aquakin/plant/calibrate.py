@@ -82,7 +82,7 @@ from aquakin.integrate.seam import (
     _run_multistart,
     _sigma_per_dataset,
 )
-from aquakin.plant.measures import _channel_unit, channel_name, measure_map, weights_at
+from aquakin.plant.measures import channel_name, channel_unit, measure_map, weights_at
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Plant
@@ -964,7 +964,7 @@ def calibrate_plant(
             columns += [
                 (
                     channel_name(c),
-                    _channel_unit(stream_model, c, plant.time_unit)
+                    channel_unit(stream_model, c, plant.time_unit)
                     if channel_name(c) in observation_units
                     else "",
                 )
