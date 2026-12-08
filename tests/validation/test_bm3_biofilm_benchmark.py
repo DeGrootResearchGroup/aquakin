@@ -7,9 +7,10 @@ total density. The point of the benchmark is not the fluxes but the
 **distribution**: how a model places the three types through the depth is what
 distinguishes it, and nine one-dimensional solutions were published side by side.
 
-The published models fall into three families. ``W`` and ``M1`` let the
-distribution develop from the relative growth rates, so the slow-growing
-nitrifiers accumulate away from the outer surface; ``M2``, ``E``, ``PV1`` and
+The published models fall into three families. ``W`` and ``M1`` (``N1`` and
+``N1a`` in Wanner et al. 2006, both AQUASIM) let the distribution develop from
+the relative growth rates, so the slow-growing nitrifiers accumulate away from
+the outer surface; ``M2``, ``E``, ``PV1`` and
 ``RS3`` impose an even distribution; ``RS1`` makes the types independent and
 ``RS2`` imposes a layering a priori. ``PV2`` used zero-order kinetics and the
 benchmark excludes it from its own means, as this module does.
@@ -26,19 +27,21 @@ which is the biofilm's only if nothing reacts in the bulk. An IFAS tank's bulk
 does react, and detached biomass goes on degrading substrate there, so every
 reaction is passed in ``biofilm_reactions`` to run them in the layers alone.
 
-**The one open gap.** Nitrifier coverage comes out above every published model
-in the standard and low-N cases (and at the top of the range in the high-N one),
-with the inert coverage correspondingly low; the total is exact, so it is the
-split that differs. The benchmark's own classification is reproduced -- this is
-the direction ``W``, ``M1`` and ``RS2`` already differ from the rest in -- but
-the magnitude is not. It is pinned below rather than tolerated silently, so a
-change to the film's transport has to confront it. Ruled out as causes: the
-layer count (the figures below are grid-converged), the matrix-mixing
-coefficient and the reading of ``q_max,N`` (both move coverage and flux the same
-way, while the published pair needs them moved oppositely), the seed composition
-and the growth history (the steady state is reached from a heterotroph-only and
-a nitrifier-only seed alike, and from a thin film grown out under a rate-driven
-detachment law).
+**The two AQUASIM solutions are the reference.** They solve the same
+Wanner--Gujer equations as this film -- a rigid matrix, surface detachment at
+one velocity for every species -- and differ from each other only in porosity.
+AQUASIM diffuses solutes in the pore water alone, through the fraction
+``eps_l = 0.8`` of the area; ``M1`` divided the diffusivities by ``eps_l`` to
+compensate and ``W`` did not. This film has no pore water, so it reproduces
+``M1`` as specified and ``W`` with every diffusivity scaled by 0.8, and both
+are checked output by output.
+
+**Two inputs differ from the benchmark's tables as printed.** The nitrifier
+kinetics are the task group's multi-species set (Table 3.2 of Wanner et al.
+2006), because the benchmark's own nitrifier table cannot sustain nitrifiers
+(the fixture gives the arithmetic). The low N:COD case feeds 1.2 gN/m3, as the
+case table states; every published model's ``J_N = Q*(C_in - C)/A_f`` closes on
+it, and the models without nitrifiers report a bulk of exactly 1.2.
 
 References
 ----------
@@ -48,6 +51,11 @@ Problem (BM3) using one-dimensional models. Water Science and Technology
 49(11-12), 163-168.
 Wanner, O. & Gujer, W. (1986). A multispecies biofilm model. Biotechnology and
 Bioengineering 28(3), 314-328.
+Wanner, O. & Morgenroth, E. (2004). Water Science and Technology 49(11-12),
+137-144: the AQUASIM setup behind ``W``.
+Wanner, O. et al. (2006). IWA Scientific and Technical Report No. 18: the full
+benchmark definition, the nitrifier parameters and the ``W`` / ``M1``
+difference. Full citations are in the fixture's ``references:``.
 """
 
 import jax.numpy as jnp
@@ -69,11 +77,9 @@ CO2_BULK = 10.0  # gO2/m3
 L_L = 1.0e-8  # m, the boundary layer: effectively none
 DIFFUSIVITY = jnp.array([1.0e-4, 1.7e-4, 2.0e-4, 0.0, 0.0, 0.0])  # SS SN SO2 XH XN XI
 
-# The nitrifier's maximum specific utilization rate, qmax,N = mu_max,N/Y_N, is
-# the benchmark's Table 4 entry; the fixture carries Y_N onto the nitrogen basis
-# its own oxygen coefficient is written against, and mu_max,N follows.
-Q_MAX_N = 2.2
-Y_N = 0.063 * 4.57
+#: AQUASIM's biofilm liquid-phase volume fraction. ``W`` diffused solutes
+#: through this fraction of the area; ``M1`` compensated for it.
+EPS_L = 0.8
 
 #: Published Table 5 / 6 / 7, one row per model, excluding PV2 as the benchmark
 #: does: (C_S, C_N, J_S, J_N, heterotrophs, nitrifiers, inerts).
@@ -98,7 +104,7 @@ PUBLISHED = {
         "RS2": (4.47, 19.77, 5.11, 2.05, 1.82, 1.74, 1.44),
         "RS3": (5.21, 18.41, 4.96, 2.32, 3.51, 0.87, 0.62),
     },
-    1.5: {  # Table 7, a low influent N:COD ratio
+    1.2: {  # Table 7, a low influent N:COD ratio
         "W": (5.19, 0.48, 4.96, 0.14, 2.00, 0.21, 2.80),
         "M1": (4.66, 0.45, 5.07, 0.15, 2.14, 0.21, 2.65),
         "M2": (4.81, 1.17, 5.04, 0.01, 4.12, 0.01, 0.87),
@@ -111,7 +117,7 @@ PUBLISHED = {
 }
 
 OUTPUTS = ("C_S", "C_N", "J_S", "J_N", "heterotrophs", "nitrifiers", "inerts")
-CASES = {6.0: "standard", 30.0: "high N:COD", 1.5: "low N:COD"}
+CASES = {6.0: "standard", 30.0: "high N:COD", 1.2: "low N:COD"}
 
 
 def published_range(cn_in, output):
@@ -126,11 +132,9 @@ def published_mean(cn_in, output):
     return sum(column) / len(column)
 
 
-def _solve(model, cn_in, n_layers=96, t_end=1500.0):
+def _solve(model, cn_in, n_layers=96, t_end=1500.0, diffusivity=DIFFUSIVITY):
     """The benchmark case, run out to a steady biofilm; returns its seven outputs."""
-    params = model.parameter_values(
-        {"autotroph_metabolism.mu_max_N": Q_MAX_N * Y_N, "Y_N": Y_N}
-    )
+    params = model.default_parameters()
     feed = {"SS": CS_IN, "SN": cn_in, "SO2": CO2_BULK}
     unit = IFASUnit(
         name="film",
@@ -141,7 +145,7 @@ def _solve(model, cn_in, n_layers=96, t_end=1500.0):
         fill_fraction=1.0,
         biofilm_thickness=L_F,
         n_layers=n_layers,
-        diffusivity=DIFFUSIVITY,
+        diffusivity=diffusivity,
         boundary_layer=L_L,
         boundary_diffusivity=DIFFUSIVITY,
         conditions={"T": 293.15},

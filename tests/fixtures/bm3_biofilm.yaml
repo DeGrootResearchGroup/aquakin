@@ -25,6 +25,8 @@ model:
   references:
     - "Rittmann, B.E., Schwarz, A.O., Eberl, H.J., Morgenroth, E., Perez, J., van Loosdrecht, M. & Wanner, O. (2004). Results from the multi-species Benchmark Problem (BM3) using one-dimensional models. Water Science and Technology 49(11-12), 163-168."
     - "Noguera, D.R. & Morgenroth, E. (2004). Introduction to the IWA Task Group on Biofilm Modeling. Water Science and Technology 49(11-12), 131-136."
+    - "Wanner, O. & Morgenroth, E. (2004). Biofilm modeling with AQUASIM. Water Science and Technology 49(11-12), 137-144."
+    - "Wanner, O., Eberl, H.J., Morgenroth, E., Noguera, D.R., Picioreanu, C., Rittmann, B.E. & van Loosdrecht, M.C.M. (2006). Mathematical Modeling of Biofilms. IWA Scientific and Technical Report No. 18. IWA Publishing, London."
 
 species:
   - name: SS
@@ -60,21 +62,22 @@ conditions:
 
 parameters:
   # True yields. The heterotroph's maximum specific utilization rate is
-  # q_max = mu_max/Y_H = 9.52 g_CODS/(g_CODX d), and the nitrifier's
-  # q_max = mu_max/Y_N = 2.2 g_N/(g_CODX d).
+  # q_max = mu_max/Y_H = 9.52 g_CODS/(g_CODX d).
   Y_H: {value: 0.63,  units: "g_CODX/g_CODS", bounds: [0.3, 0.9]}
-  # The benchmark lists Y_N as 0.063 g_CODX/g_CODN -- per gram of the COD
-  # equivalent of the nitrogen. The stoichiometry is written against C_N, which
-  # is a nitrogen concentration (the influent and half-saturation are both given
-  # in g_N/m3), so the yield has to be carried onto that basis before it is
-  # used: 1 g N is 4.57 g COD_N, giving 0.063 * 4.57 = 0.28791 g_CODX/g_N.
+  # The nitrifier's parameters (Y_N here, mu_max_N and K_N in its growth
+  # reaction) are the task group's multi-species set, Table 3.2 of Wanner et
+  # al. (2006). The yield is per gram of nitrogen, the basis the stoichiometry
+  # is written on: -(4.57 - Y_N)/Y_N is the oxygen for oxidizing 1/Y_N g N
+  # less the oxygen equivalent kept as biomass COD.
   #
-  # The benchmark's own oxygen coefficient is the check. On this basis
-  # -(4.57 - Y_N)/Y_N = -14.87, which is what oxidising the 1/Y_N = 3.47 g N
-  # takes (3.47 * 4.57 = 15.87 g O2) less the 1 g O2-equivalent retained as
-  # biomass COD. Left at 0.063 the same expression gives -71.54, which
-  # corresponds to no amount of nitrogen the reaction actually consumes.
-  Y_N: {value: 0.28791, units: "g_CODX/g_N", bounds: [0.05, 0.6]}
+  # The nitrifier table of the benchmark itself (Table 4.17 there) cannot be
+  # used as printed. It gives q_max,N = mu_max,N/Y_N = 2.2 g_COD-N/(g_CODX d)
+  # with Y_N = 0.063 g_CODX/g_COD-N, so mu_max,N = 0.139 /d on any consistent
+  # basis -- below the 0.15 /d of inactivation and respiration together, and
+  # the nitrifiers would wash out. The published one-dimensional solutions
+  # carry nitrifiers in every case, and with this set the film reproduces the
+  # AQUASIM solutions N1 and N1a in all three cases.
+  Y_N: {value: 0.24, units: "g_CODX/g_N", bounds: [0.05, 0.6]}
   # Oxygen half-saturations are shared by each organism's growth and
   # respiration, so they sit at the model level rather than in one reaction.
   K_O2H: {value: 0.2, units: "g_O2/m3", bounds: [0.01, 5.0]}
@@ -117,8 +120,8 @@ reactions:
       nitrogen fixed into biomass.
     rate: "mu_max_N * ([SN] / (K_N + [SN])) * ([SO2] / (K_O2N + [SO2])) * [XN]"
     parameters:
-      mu_max_N: {value: 0.1386, units: "1/d",     bounds: [0.001, 2.0]}
-      K_N:      {value: 1.5,    units: "g_N/m3",  bounds: [0.05, 50.0]}
+      mu_max_N: {value: 1.0, units: "1/d",     bounds: [0.001, 2.0]}
+      K_N:      {value: 1.0, units: "g_N/m3",  bounds: [0.05, 50.0]}
     stoichiometry:
       XN:  1
       SN:  "-1 / Y_N"
