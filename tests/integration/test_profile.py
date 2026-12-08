@@ -651,5 +651,5 @@ def test_profile_progress_counts_points_and_a_cancel_is_not_a_gap(simple_model, 
         if p.done == 1:
             raise aquakin.Cancelled()
 
-    with pytest.raises(aquakin.Cancelled):
+    with pytest.raises(aquakin.Cancelled, match=r"^$"):  # Cancelled carries no message
         aquakin.profile_likelihood(reactor, *args, progress=cancel_second, **kw)

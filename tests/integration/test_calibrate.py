@@ -143,7 +143,7 @@ def test_progress_reports_each_evaluation_and_cancel_stops_the_fit(setup):
         if p.done == 3:
             raise aquakin.Cancelled()
 
-    with pytest.raises(aquakin.Cancelled):
+    with pytest.raises(aquakin.Cancelled, match=r"^$"):  # Cancelled carries no message
         aquakin.calibrate(reactor, C0, progress=stop_at_third, **kw)
 
 
