@@ -33,7 +33,8 @@ A model file's path is read from the study folder, like `flowsheet:`;
 `create_study` also takes one from the project folder (`models/ozone_demand.yaml`)
 and stores it that way. Each experiment starts from its `initial`
 concentrations (the model's defaults for the species it does not name). Its
-data table holds a `t` column and one column per observed species; the
+data table holds a `t` column and one column per observed species, in the
+model's units as for a flowsheet study (a study does not convert them); the
 experiments are fitted together, sharing the parameters, and are named by their
 tables (`run1`, `run2`). The integrator settings are `rtol`, `atol`, `order`,
 `dtmax` and `max_steps` (see

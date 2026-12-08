@@ -280,6 +280,11 @@ def plant_fisher_information(
         number of observations. ``"reverse"`` differentiates ``plant.solve``
         with ``diff`` (the stable discrete adjoint by default), one pullback per
         observation; it is the solve :meth:`Plant.calibrate` differentiates.
+        It is a separate choice from ``diff``, which only shapes the reverse
+        path: the plant sensitivity functions take ``mode=`` where the reactor
+        ones (:func:`aquakin.sensitivity`, :func:`aquakin.dgsm`) take
+        ``diff=DifferentiationConfig(mode=...)``. The two are kept as they are
+        until the sensitivity interfaces are revised together.
     time_unit : str, optional
         Unit of ``t_obs`` and ``t_span``.
     integrator : IntegratorConfig, optional
@@ -951,7 +956,12 @@ def plant_profile_likelihood(
         For the cold anchor fit (and every fit with ``warm_start=False``); a
         warm-continued point runs one start from its neighbour. An explicit
         ``starts`` list drops the profiled parameter from dict starts. Default
-        one start, as for :meth:`Plant.calibrate`.
+        one start, as for :meth:`Plant.calibrate`, where
+        :func:`aquakin.profile_likelihood` defaults to eight: each start of a
+        plant profile is a whole plant fit, so the default keeps the anchor fit's
+        cost that of one :meth:`Plant.calibrate`. Pass
+        ``OptimizerConfig(n_starts=...)`` for a multistart anchor where the
+        objective has more than one minimum.
     **calibrate_kwargs
         Forwarded to every :meth:`Plant.calibrate` call: ``target``,
         ``observed_channels``, ``observables``, ``observation_units``,

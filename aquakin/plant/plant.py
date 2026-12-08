@@ -728,6 +728,12 @@ class Plant:
         ----------
         include_models : bool, default True
             Also report each model's rate-expression findings as warnings.
+            Each model gets the full check, at the defaults of
+            :meth:`CompiledModel.check_units` (root and stoichiometry checks
+            on, acknowledged findings left out): a plant audit runs every
+            check, and a model's ``units_acknowledged:`` entries are how to
+            silence a finding. For its other options, call
+            ``model.check_units(...)`` on the model itself.
 
         Returns
         -------
