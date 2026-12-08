@@ -50,7 +50,9 @@ a changelog fragment, or change a dependency.
 
 - **A dependency added to `pyproject.toml` (any extra) is pinned in
   `constraints.txt` in the same change**, since CI and other sessions install
-  with it. A pin must install on every Python version the classifiers list, the
+  with it. `tests/unit/test_constraints_lock.py` refuses a direct requirement
+  of an extra a workflow installs with `-c constraints.txt` that has no `==`
+  pin there or in `pyproject.toml`. A pin must install on every Python version the classifiers list, the
   oldest included, because CI tests each one: `python scripts/check_constraints.py`
   resolves it per version with uv (the `lint` extra installs it; pip alone
   checks only the Python it runs under), and the pre-push hook runs it when the
