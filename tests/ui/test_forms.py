@@ -945,3 +945,29 @@ def test_stream_names_are_read_and_applied_and_a_name_means_one_stream(bsm1_flow
     # A port the unit no longer has keeps no name.
     doc.name_streams("clarifier", {"gone": "lost", "underflow": "sludge"})
     assert doc.stream_names("clarifier") == {"underflow": "sludge"}
+
+
+def test_an_influents_lab_measurements_are_named_numbers_that_build_it(ui_catalog):
+    """``lab`` is a named-number row (its fractions under More settings), and
+    what is typed there builds the influent aquakin characterizes."""
+    from aquakin.plant.catalog import build_unit
+    from aquakin.plant.characterize import characterize_lab
+
+    doc, feed = _feed(ui_catalog, {}, lab={"total_cod": 420.0, "tkn": 40.0})
+    rows = forms.rows_for(doc, feed, _info)
+    by_key = {r["key"]: r for r in rows}
+    assert by_key["lab"]["widget"] == "named" and by_key["fractions"]["widget"] == "named"
+    assert by_key["lab"]["value"] == [
+        {"name": "total_cod", "value": "420"},
+        {"name": "tkn", "value": "40"},
+    ]
+    assert by_key["fractions"]["advanced"] and not by_key["lab"]["advanced"]
+    by_key["lab"]["value"].append({"name": "ammonia", "value": "28"})
+    by_key["fractions"]["value"] = [{"name": "f_xu", "value": "0.13"}]
+    _, settings = forms.read_rows(doc, feed, rows)
+    assert settings["lab"] == {"total_cod": 420.0, "tkn": 40.0, "ammonia": 28.0}
+    assert settings["fractions"] == {"f_xu": 0.13}
+    built = build_unit("influent", feed, settings)
+    states = characterize_lab(built.model, settings["lab"], settings["fractions"])
+    C = built.at(0.0).C
+    assert {sp: float(C[i]) for sp, i in built.model.species_index.items() if sp in states} == states

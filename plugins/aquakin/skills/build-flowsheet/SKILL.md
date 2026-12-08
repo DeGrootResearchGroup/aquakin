@@ -21,6 +21,9 @@ Use the aquakin MCP tools; never write the flowsheet YAML by hand, because
    `describe_model`. Do not guess setting names.
 3. **Check each new unit** with `check_unit` (kind and settings): it reports
    the unit's real ports, or why it cannot be built.
+   When the user has laboratory results for the feed (total COD, TKN,
+   ammonia, ...), give the influent `lab:` rather than model states, and show
+   them the states `characterize_influent` gives first.
 4. **Wire it.** Connections are `"<unit>.<port> -> <unit>.<port>"`; every
    input must be fed. For the conventions (recycles, clarifiers, splitters,
    influents) read the guide: `read_doc_page` on `custom_flowsheets`, and

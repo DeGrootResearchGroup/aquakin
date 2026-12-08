@@ -18,9 +18,11 @@ from mcp import Client, StdioServerParameters
 import aquakin
 from aquakin.mcp import server as mcp_server
 from aquakin.plant.catalog import catalog, shipped_models
+from aquakin.plant.characterize import characterization_preview
 from aquakin.plant.spec import check_spec, load_spec_file
 from tests.conftest import EXAMPLES, FIXTURES
 from tests.integration.mcp_client import call as _call
+from tests.integration.mcp_client import error as _error
 from tests.integration.mcp_client import session as _session
 from tests.integration.mcp_client import value as _value
 
@@ -152,6 +154,16 @@ def test_check_unit_reports_ports_or_the_constructors_reason():
         "error": "'model' is required",
         "type": "ValueError",
     }
+
+
+def test_an_influent_is_characterized_as_a_flowsheet_lab_feed_is(asm1):
+    lab = {"total_cod": 420.0, "tkn": 40.0, "ammonia": 28.0}
+    got = _value("characterize_influent", lab=lab, fractions={"f_xu": 0.13}, name="asm1")
+    assert got == characterization_preview(asm1, lab, {"f_xu": 0.13})
+    assert got["states"]["SNH"]["value"] == 28.0
+    assert "lab: needs total_cod and tkn; tkn is missing" in _error(
+        "characterize_influent", lab={"total_cod": 420.0}, name="asm1"
+    )
 
 
 def test_a_flowsheet_is_read_and_checked_as_the_editor_does():

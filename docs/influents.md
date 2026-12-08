@@ -216,7 +216,7 @@ from pathlib import Path
 from aquakin.plant import characterize_influent, read_influent_csv
 
 lab_feed = characterize_influent(model, flow=18446.0, total_cod=420.0, tkn=40.0,
-                                 ammonia=28.0, alkalinity=7.0, T=288.15)
+                                 ammonia=28.0, alkalinity=330.0, T=288.15)
 
 Path("scada.csv").write_text(
     "hours,flow_m3h,COD_mgL,TKN_mgL,NH4_mgL,temp_C\n"
@@ -245,6 +245,36 @@ tank.add_influent("feed", scada_feed, to="tank.in")
 
 % invisible-code-block: python
 %     assert lab_plant.check().ok and tank.check().ok
+
+In a flowsheet file, an influent can hold the measurements themselves, and the
+plant characterizes them when it is built:
+
+```yaml
+units:
+  feed:
+    kind: influent
+    model: asm1
+    Q: 18446.0
+    T: 288.15
+    lab: {total_cod: 420.0, tkn: 40.0, ammonia: 28.0, alkalinity: 330.0}
+    fractions: {f_xu: 0.13}   # optional: only the fractions that differ from the defaults
+```
+
+`lab:` takes the measurements `characterize_influent` takes, by the same names:
+`total_cod` and `tkn` (g/m³) are required, and `ammonia`, `nox`, `alkalinity`
+(mg CaCO3/L), `filtered_cod`, `flocculated_filtered_cod` and `soluble_inert_cod`
+are optional. It is given instead of `composition` and `series`, and only for a
+model with the ASM1 states. The file keeps what was measured, so a corrected
+measurement is a one-line edit, and a plant whose influent was built with
+`characterize_influent` is saved this way. In the flowsheet editor they are the
+influent's **Lab** field and, under **More settings**, **Fractions**; an AI
+assistant shows the states they give with its `characterize_influent` tool
+before it writes the file.
+
+% invisible-code-block: python
+%     saved = lab_plant.to_spec()["units"]["feed"]
+%     assert saved["lab"] == {"total_cod": 420.0, "tkn": 40.0, "ammonia": 28.0, "alkalinity": 330.0}
+%     assert saved["composition"] == {}
 
 ## Influent units
 

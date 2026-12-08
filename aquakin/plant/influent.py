@@ -43,6 +43,7 @@ from aquakin.utils.units import (
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
+    from aquakin.plant.characterize import LabRecord
 
 
 class InfluentRangeWarning(UserWarning):
@@ -239,6 +240,9 @@ class InfluentSeries:
     units: dict[str, str] | None = None
     # The table file it was read from, set by read_influent_table (see Source).
     _aquakin_source: Source | None = field(default=None, init=False, repr=False, compare=False)
+    # The measurements it was characterized from (characterize.LabRecord), so a
+    # spec stores them rather than the states derived from them.
+    _aquakin_lab: LabRecord | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.t.ndim != 1:
@@ -945,6 +949,8 @@ class InfluentExpression:
     #: The clock ``at()`` is called on; set by :meth:`in_time_unit`, else the
     #: expressions' own, so a standalone influent needs no plant to be read.
     clock: str | None = None
+    # As on InfluentSeries: the measurements its composition was characterized from.
+    _aquakin_lab: LabRecord | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.composition = dict(self.composition or {})
