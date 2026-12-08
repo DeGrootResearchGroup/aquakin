@@ -3,6 +3,7 @@
 import pytest
 
 from aquakin.core.units import prettify_units
+from aquakin.utils.unit_parse import UNIT_SYMBOLS, parse_units
 
 
 @pytest.mark.parametrize(
@@ -45,3 +46,14 @@ def test_chemical_subscripts_are_not_exponents():
 def test_idempotent():
     once = prettify_units("g_O2/m3")
     assert prettify_units(once) == once
+
+
+@pytest.mark.parametrize("symbol", UNIT_SYMBOLS)
+def test_every_symbol_the_parser_reads_carries_its_exponent(symbol):
+    """The prettifier and the parser read one symbol list, so a unit the parser
+    knows (``K``, ``bar``, ``kmol``, ``mg``) is prettified whole, and the pretty
+    form still parses to the same dimension."""
+    plain = f"{symbol}-1/m3"
+    pretty = prettify_units(plain)
+    assert pretty == f"{symbol}⁻¹/m³"
+    assert parse_units(pretty) == parse_units(plain) is not None

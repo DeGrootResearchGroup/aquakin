@@ -214,7 +214,7 @@ RECORDED = {
     "aquakin/utils/composition.py": 2,
     "aquakin/utils/latex.py": 1,
     "aquakin/utils/rtd.py": 4,
-    "aquakin/utils/units.py": 2,
+    "aquakin/utils/units.py": 1,
     "aquakin_ui/document.py": 2,
     "aquakin_ui/page.py": 4,
     "aquakin_ui/study_page.py": 2,
