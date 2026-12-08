@@ -7,14 +7,19 @@ wrong are ``slow``, ``validation`` and ``heavy`` tests, and on a pull request
 they run only under the ``full-ci`` label. Without it, such a change is first
 tested on ``main``, after it has merged.
 
-Reads the pull request's changed paths, one per line, on standard input. Exits
-1, naming the paths, when one matches :data:`CONVERGENCE_SENSITIVE` and
-``--labelled`` (the pull request carries ``full-ci``) is not given.
+Reads the pull request's changed paths, one per line, on standard input, or,
+with ``--base``, the paths the branch changed since it left that ref (its
+uncommitted and untracked files included). Exits 1, naming the paths, when one
+matches :data:`CONVERGENCE_SENSITIVE` and ``--labelled`` (the pull request
+carries ``full-ci``) is not given. Exits 2 when it reads no path: a change
+always has one, so an empty list is a listing that failed or was never piped
+in, and it must not read as "full-ci not required".
 
 Usage::
 
     gh api repos/{owner}/{repo}/pulls/{n}/files --paginate --jq '.[].filename' \\
         | python scripts/check_full_ci.py [--labelled]
+    python scripts/check_full_ci.py --base origin/main    # a local branch
 """
 
 from __future__ import annotations
@@ -22,6 +27,8 @@ from __future__ import annotations
 import argparse
 import sys
 from fnmatch import fnmatchcase
+
+from _test_changes import git, merge_base
 
 #: The code whose regressions only the full CI catches. ``*`` matches across
 #: ``/``, so ``aquakin/models/*`` covers the whole directory.
@@ -81,14 +88,39 @@ def sensitive(paths):
     return sorted({p for p in paths if any(fnmatchcase(p, g) for g in CONVERGENCE_SENSITIVE)})
 
 
+def _changed_paths(base, stdin):
+    """The changed paths: with ``base``, the branch's since it left ``base``,
+    its uncommitted and untracked files included (a local check runs before the
+    commit); otherwise those on ``stdin``, and none from a terminal, which would
+    wait for input."""
+    if base is not None:
+        diff = git("diff", "--name-only", merge_base(base))
+        untracked = git("ls-files", "--others", "--exclude-standard")
+        return sorted({p for p in (diff + untracked).splitlines() if p})
+    if stdin.isatty():
+        return []
+    return [line.strip() for line in stdin if line.strip()]
+
+
 def main(argv=None, stdin=None):
     """Run the check; return the exit status."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument(
         "--labelled", action="store_true", help="the pull request carries the full-ci label"
     )
+    parser.add_argument(
+        "--base",
+        help="read the paths the branch changed since it left BASE (e.g. origin/main), "
+        "uncommitted and untracked files included, instead of standard input",
+    )
     args = parser.parse_args(argv)
-    paths = [line.strip() for line in (stdin or sys.stdin) if line.strip()]
+    paths = _changed_paths(args.base, stdin or sys.stdin)
+    if not paths:
+        print(
+            "Read no changed path: pipe the pull request's files in, or pass "
+            "--base origin/main to read the branch's changes from git."
+        )
+        return 2
     hits = sensitive(paths)
     if not hits:
         print("No convergence-sensitive path changed; full-ci is not required.")

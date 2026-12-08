@@ -486,7 +486,10 @@ nor concentrating it in a few files makes the whole suite fast.
     the event: it is the last job, so a label applied while the shards ran is
     seen, and applying the label re-runs `fast gate` (the `labeled` event),
     which then passes. It skips on the merge queue and on `main`. A change
-    elsewhere (docs, an isolated unit, a test) needs no label.
+    elsewhere (docs, an isolated unit, a test) needs no label. Before opening
+    the PR, `python scripts/check_full_ci.py --base origin/main` gives the same
+    answer for the branch, uncommitted and untracked files included; with no
+    path to read it exits 2 rather than reporting the label unneeded.
 
 **Memory watchdog (all sharded jobs).** Sharding bounds each process to ~1/N but
 does **not prevent** the OOM it mitigates — as heavy whole-plant / adjoint tests
