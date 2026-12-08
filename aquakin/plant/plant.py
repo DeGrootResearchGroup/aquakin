@@ -33,6 +33,7 @@ import numpy as np
 
 from aquakin.core.hints import did_you_mean
 from aquakin.core.model import CompiledModel
+from aquakin.core.temperature import ZERO_CELSIUS
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import (
     default_atol,
@@ -533,7 +534,7 @@ class Plant:
         WiringError
             If a named unit does not support a temperature (e.g. a separator).
         """
-        kelvin = float(celsius) + 273.15
+        kelvin = float(celsius) + ZERO_CELSIUS
         targets: list[TemperatureSettable] = []
         if units is None:
             targets = [

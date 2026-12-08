@@ -17,6 +17,7 @@ import os
 import shutil
 from pathlib import Path
 
+from aquakin.core.temperature import ZERO_CELSIUS
 from aquakin.plant.performance import BASES, EvaluationSettings
 from aquakin.plant.saved.index import finite, model_of, read_index, stream_units
 from aquakin.plant.saved.saving import plant_outlets, state_positions
@@ -1055,7 +1056,7 @@ def _finite_tree(value):
 def _celsius(kelvin):
     if isinstance(kelvin, list):
         return [_celsius(v) for v in kelvin]
-    return None if kelvin is None else kelvin - 273.15
+    return None if kelvin is None else kelvin - ZERO_CELSIUS
 
 
 def _bring_in(folder: Path, study: dict, key: str, project: Path) -> None:
