@@ -566,6 +566,8 @@ class Editor:
     unfreeze_study = studies.unfreeze_study
     freeze_study = studies.freeze_study
     copy_study = studies.copy_study
+    rename_study = studies.rename_study
+    delete_study = studies.delete_study
     simulate = studies.simulate
     _simulation = studies._simulation
     _run_simulation = studies._run_simulation
