@@ -71,6 +71,12 @@ class Experiment:
     sigma : float or array-like
         Measurement standard deviation: a scalar, one value per observed
         species ``(n_observed,)``, or one per observation ``(n_t, n_observed)``.
+        It is absolute: the relative noise model of the plant design functions
+        (``relative_sigma`` / ``sigma_floor`` on
+        :func:`aquakin.plant.plant_fisher_information` and
+        :class:`aquakin.plant.SensorSet`) is not offered here. For noise
+        proportional to the signal, pass the per-observation array
+        ``max(r * |y|, floor)`` computed from the expected trajectory ``y``.
     observed_species : list of str, optional
         Species that are measured. ``None`` (default) measures every species.
     observation_fn : callable, optional
