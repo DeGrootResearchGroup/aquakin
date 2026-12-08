@@ -7,8 +7,8 @@ shard, and several did enough to trip the memory watchdog (``docs/ci.md``).
 10 s; this script turns the clear cases into a ratchet, as
 ``tests/unit/test_size_limits.py`` does for rule files:
 
-- a fast-tier test recorded over ``BUDGET`` seconds fails, unless it is listed
-  in ``RECORDED``;
+- a fast-tier test recorded over ``BUDGET`` seconds in this refresh and in the
+  previous one (``--previous``) fails, unless it is listed in ``RECORDED``;
 - a listed test may not grow past ``GROWTH`` times its recorded time;
 - a listed test that has dropped under ``RELEASE`` seconds, or that is no
   longer a recorded fast-tier test, must be removed from the list.
@@ -28,6 +28,15 @@ and on the same commit they measured, not in the fast gate. The margins (listing
 tests from 25 s, releasing them only under 20 s, allowing 1.5x growth) keep
 week-to-week runner noise from flipping the result.
 
+**A new overrun must show in two refreshes running.** One refresh is not enough
+to judge a test by: two refreshes of the same commit, hours apart, recorded a
+module 40 % apart (the hosted runners' speed varies), and a module fixture's
+set-up is recorded against whichever of its tests a worker runs first, so the
+test that carries it changes from run to run. A test over the budget in this
+refresh only is listed, without failing, and fails if the next refresh records
+it over again. CI passes the durations the refresh replaces as ``--previous``;
+without it the one file is judged alone.
+
 The fast tier is what pytest collects from ``tests/unit`` and
 ``tests/integration`` under the merge gate's marker expression, so a test
 marked ``slow`` (directly, by module, or through a slow plant fixture in
@@ -37,6 +46,7 @@ job and is not recorded in ``.test_durations``.
 Usage::
 
     python scripts/check_fast_tier_budget.py [--durations .test_durations]
+        [--previous OLD_DURATIONS]
 
 Exits 1 and prints one line per problem when the budget is broken.
 """
@@ -64,7 +74,6 @@ CHEAP = 5.0
 # without saying why in the PR.
 RECORDED = {
     "tests/integration/test_a2o.py::test_asm2d_grad_flows": 29.0,
-    "tests/integration/test_bsm2_evaluation.py::test_time_unit_override_leaves_bsm2_metrics_unchanged": 25.8,
     "tests/integration/test_calibrate.py::test_compiled_cache_rebuilds_on_every_baked_in_change": 25.8,
 }
 
@@ -117,8 +126,57 @@ def cheap_slow_tests(durations: dict[str, float], slow_ids: set[str]) -> list[st
     return [f"{node} is marked slow but recorded at {seconds:.1f} s" for seconds, node in cheap]
 
 
-def budget_problems(
+def _over_budget(
     durations: dict[str, float], fast_ids: set[str], recorded: dict[str, float]
+) -> dict[str, float]:
+    """The unlisted fast-tier tests recorded over ``BUDGET``, with their seconds."""
+    return {
+        k: v for k, v in durations.items() if k in fast_ids and k not in recorded and v > BUDGET
+    }
+
+
+def single_refresh_overruns(
+    durations: dict[str, float],
+    fast_ids: set[str],
+    recorded: dict[str, float],
+    previous: dict[str, float],
+) -> list[str]:
+    """
+    Lines naming the tests over the budget in this refresh but not the previous one.
+
+    Parameters
+    ----------
+    durations : dict of str to float
+        This refresh's seconds per node id.
+    fast_ids : set of str
+        The node ids in the fast tier.
+    recorded : dict of str to float
+        The listed tests and their recorded seconds.
+    previous : dict of str to float
+        The seconds per node id of the refresh this one replaces.
+
+    Returns
+    -------
+    list of str
+    """
+    return [
+        f"{node} is recorded at {seconds:.1f} s, over the {BUDGET:.0f} s budget for the "
+        f"first time (previously {_previously(previous, node)}); it fails if the next "
+        "refresh records it over again"
+        for node, seconds in sorted(_over_budget(durations, fast_ids, recorded).items())
+        if previous.get(node, 0.0) <= BUDGET
+    ]
+
+
+def _previously(previous: dict[str, float], node: str) -> str:
+    return f"{previous[node]:.1f} s" if node in previous else "not recorded"
+
+
+def budget_problems(
+    durations: dict[str, float],
+    fast_ids: set[str],
+    recorded: dict[str, float],
+    previous: dict[str, float] | None = None,
 ) -> list[str]:
     """
     Messages for the fast-tier tests outside the budget, and stale entries.
@@ -131,11 +189,17 @@ def budget_problems(
         The node ids in the fast tier.
     recorded : dict of str to float
         The listed tests and their recorded seconds.
+    previous : dict of str to float, optional
+        The seconds per node id of the refresh ``durations`` replaces. An
+        unlisted test fails only when it is over ``BUDGET`` in both. Omitted,
+        ``durations`` is judged alone.
 
     Returns
     -------
     list of str
     """
+    if previous is None:
+        previous = durations
     fast = {k: v for k, v in durations.items() if k in fast_ids}
     problems = []
     for node, seconds in sorted(fast.items()):
@@ -151,10 +215,11 @@ def budget_problems(
                     f"{node} is now recorded at {seconds:.1f} s, under {RELEASE:.0f} s: "
                     "delete its RECORDED entry in scripts/check_fast_tier_budget.py."
                 )
-        elif seconds > BUDGET:
+        elif seconds > BUDGET and previous.get(node, 0.0) > BUDGET:
             problems.append(
                 f"{node} is a fast-tier test recorded at {seconds:.1f} s, over the "
-                f"{BUDGET:.0f} s budget. {ADVICE}"
+                f"{BUDGET:.0f} s budget (and at {previous[node]:.1f} s by the refresh "
+                f"before). {ADVICE}"
             )
     problems += [
         f"{node} is listed in RECORDED but is not a recorded fast-tier test: "
@@ -168,11 +233,24 @@ def main(argv: list[str] | None = None) -> int:
     """Check ``.test_durations`` against the budget; return the exit status."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--durations", type=Path, default=ROOT / ".test_durations")
+    parser.add_argument(
+        "--previous",
+        type=Path,
+        help="the durations this refresh replaces; a new overrun fails only if it is in both",
+    )
     args = parser.parse_args(argv)
     durations = json.loads(args.durations.read_text())
-    problems = budget_problems(durations, fast_tier_ids(), RECORDED)
-    # The advisory comes first and the verdict last: the failure's issue quotes
+    previous = json.loads(args.previous.read_text()) if args.previous else None
+    fast_ids = fast_tier_ids()
+    problems = budget_problems(durations, fast_ids, RECORDED, previous)
+    # The advisories come first and the verdict last: the failure's issue quotes
     # the end of this output (scripts/weekly_issue.py).
+    first = single_refresh_overruns(durations, fast_ids, RECORDED, previous or durations)
+    if first:
+        print(f"Advisory: {len(first)} fast-tier tests are over the budget in this refresh only.")
+        for line in first:
+            print(line)
+        print()
     cheap = cheap_slow_tests(durations, slow_tier_ids())
     if cheap:
         print(

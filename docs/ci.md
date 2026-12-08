@@ -319,9 +319,14 @@ nor concentrating it in a few files makes the whole suite fast.
   same `.test_durations` by `commit-durations`. That job then runs
   `scripts/check_fast_tier_budget.py` on the fresh times: it fails (after the
   refresh PR is opened, so the refresh is never held up) on a fast-tier test
-  recorded over 30 s that is not in the script's `RECORDED` list, and lists,
-  without failing, the `slow` tests recorded under 5 s as candidates to move
-  into the fast tier. It runs there, not in the fast gate, because a recorded time belongs to the code that
+  recorded over 30 s in this refresh and in the one it replaces (the
+  checked-out `.test_durations`) that is not in the script's `RECORDED` list.
+  It lists, without failing, a test over 30 s in this refresh only, and the
+  `slow` tests recorded under 5 s as candidates to move into the fast tier. One
+  refresh is not enough to judge a test by: two refreshes of the same commit,
+  hours apart, recorded the same modules up to 40 % apart, and a module
+  fixture's set-up is recorded against whichever of its tests a worker runs
+  first, so the test that carries it changes from run to run. It runs there, not in the fast gate, because a recorded time belongs to the code that
   produced it: a test moved from `slow` keeps its slow time until the next
   refresh. A PR labelled
   **`refresh-durations`** also runs it, on the `labeled` action only. That is
