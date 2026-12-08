@@ -300,9 +300,13 @@ aquakin/
 │   │   ├── latex.py                 # AST -> LaTeX rate expressions
 │   │   ├── balance.py               # mass / electron (COD) conservation checks
 │   │   ├── units.py                 # currency-aware dimensional check of rate
-│   │   │                            #   expressions (model.check_units) and the
-│   │   │                            #   scale-aware units_match; distinct from
+│   │   │                            #   expressions (model.check_units); re-exports
+│   │   │                            #   unit_parse and unit_convert. Distinct from
 │   │   │                            #   core/units.py, which only formats units
+│   │   ├── unit_parse.py            # Dimension (currency-token algebra) and the
+│   │   │                            #   tolerant unit-string parser parse_units
+│   │   ├── unit_convert.py          # scale-aware units_match, conversion_factor,
+│   │   │                            #   to_base_units, check_time_unit
 │   │   ├── rtd.py                   # RTD analysis (E-curve, Morrill index) and the
 │   │   │                            #   moment fits fit_dispersion / fit_tanks_in_series
 │   │   ├── result_files.py          # result files keyed by name (YAML / CSV),
