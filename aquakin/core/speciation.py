@@ -27,6 +27,7 @@ from jax.typing import ArrayLike
 
 from aquakin.core.hints import did_you_mean
 from aquakin.core.ph_solver import solve_ph
+from aquakin.core.temperature import to_kelvin
 
 # Total acid/base systems understood by the pH solver, in solver-argument terms.
 # Single source of truth: the Pydantic schema (schema/model_spec.py) imports
@@ -171,7 +172,7 @@ def build_ph_derived_fn(
 
     def derived(C, params, condition_arrays, loc_idx) -> dict:
         T = condition_arrays[temp_field][loc_idx]
-        T_kelvin = T + 273.15 if temp_units == "celsius" else T
+        T_kelvin = to_kelvin(T, temp_units)
 
         kwargs: dict[str, ArrayLike] = dict.fromkeys(
             (f"tot_{key}" for key in VALID_TOTAL_KEYS), 0.0

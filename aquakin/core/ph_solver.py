@@ -78,6 +78,7 @@ from aquakin.core.temperature import (
 )
 from aquakin.core.temperature import (
     T_REF_20C,
+    ZERO_CELSIUS,
     van_t_hoff_factor,
 )
 
@@ -178,7 +179,7 @@ def water_dielectric(T_kelvin):
     ``eps_r(t) = 87.74 - 0.4008 t + 9.398e-4 t^2 - 1.410e-6 t^3`` with ``t`` in
     degrees Celsius; ~78.4 at 25 degC. Used only by :func:`debye_huckel_A`.
     """
-    t = jnp.asarray(T_kelvin, dtype=float) - 273.15
+    t = jnp.asarray(T_kelvin, dtype=float) - ZERO_CELSIUS
     return 87.74 - 0.4008 * t + 9.398e-4 * t * t - 1.410e-6 * t * t * t
 
 

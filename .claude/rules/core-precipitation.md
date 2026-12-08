@@ -2,6 +2,7 @@
 paths:
   - "aquakin/core/precipitation.py"
   - "aquakin/core/precipitation_equilibrium.py"
+  - "aquakin/core/precipitation_plan.py"
 ---
 
 # Rules — mineral precipitation
@@ -76,19 +77,20 @@ precipitation:
         - {species: S_IC, molar_mass: 1000, count: 1, charge: 2, fraction: carbonate}
 ```
 
-`build_precipitation_derived_fn` (in `core/precipitation.py`, no Pydantic) turns
-the validated declaration plus `species_index` into a derived-condition callable
-that produces `SI_<name>` and `R_<name>` per mineral.
+**One plan, both engines.** `compile_model` reads the block once:
+`plan_precipitation` (`core/precipitation_plan.py`) resolves the schema-validated
+`model_dump()` to a frozen `PrecipitationPlan` (state indices, the distinct ions
+of the ionic strength), and both builders (`SI_`/`R_`, `Xeq_`) take that plan.
+Never re-read a key with a default in an engine, nor repeat a check the schema
+makes; the plan checks only that each named species is declared.
 
 **Auto-derived reactions.** A mineral declaring `solid` (the precipitate
 species) + `rate_constant` **auto-derives its precipitation reaction**: the
 schema's `_synthesize_precipitation_reactions` (`schema/precipitation.py`) emits `<name>_precipitation` with
 rate `k * [solid] * {R_<name>}` and stoichiometry that consumes each ion's
 `species` at `-count` and produces `solid` at `+1` (species-less `proton`/
-`hydroxide` ions carry no mass term). This removes the old duplication of
-re-writing the stoichiometry in a separate `reactions:` block (and the risk of it
-drifting from the ion counts — vivianite Fe₃(PO₄)₂ correctly gets `-3`/`-2`). The
-rate constant is namespaced `<name>_precipitation.k`. A model whose only
+`hydroxide` ions carry no mass term), so it cannot drift from the ion counts
+(vivianite Fe₃(PO₄)₂ gets `-3`/`-2`). The rate constant is namespaced `<name>_precipitation.k`. A model whose only
 processes are precipitation may omit `reactions:` entirely; omitting `solid`/
 `rate_constant` falls back to a hand-written reaction referencing `{R_<name>}`.
 
@@ -107,7 +109,7 @@ the saturation indices use the **same** ionic strength. Without it, precipitatio
 falls back to `ionic_strength_offset` + its own mineral ions (which misses the
 bulk electrolyte), the right choice for a standalone fixed-pH model. The mineral
 ions are de-duplicated on `(species, fraction)` across every mineral of the
-block (`ionic_strength_ions`), so an ion shared by several minerals counts once.
+block (`PrecipitationPlan.ionic_strength_ions`), so an ion shared by several minerals counts once.
 Both modes build `I` the same way: kinetic minerals from the current state
 (`mineral_ionic_strength`), equilibrium minerals from the *equilibrium*
 dissolved ions inside the Newton residual (self-consistent; a pre-precipitation

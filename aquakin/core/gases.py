@@ -38,6 +38,7 @@ from dataclasses import dataclass
 import jax.numpy as jnp
 
 from aquakin.core.ph_solver import equilibrium_constants
+from aquakin.core.temperature import to_kelvin
 
 # Reference temperature of the library values (K).
 T_REF = 298.15
@@ -170,7 +171,7 @@ class ModelGases:
 
     def kelvin(self, T):
         """The temperature condition value in kelvin."""
-        return T + 273.15 if self.temperature_units == "celsius" else T
+        return to_kelvin(T, self.temperature_units)
 
 
 def kL_ratio(gas: str) -> float:

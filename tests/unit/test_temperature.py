@@ -141,3 +141,28 @@ def test_python_defaults_reference_the_shared_constant():
     net = aquakin.load_model("asm2d")
     series = aquakin.plant.a2o_influent(net)
     assert float(series.T[0]) == pytest.approx(T_REF_20C)
+
+
+# --- the one Celsius -> kelvin conversion -------------------------------------
+
+
+@pytest.mark.parametrize(
+    "T, units, expected",
+    [(20.0, "celsius", 293.15), (0.0, "celsius", 273.15), (293.15, "kelvin", 293.15)],
+)
+def test_to_kelvin(T, units, expected):
+    from aquakin.core.temperature import to_kelvin
+
+    assert to_kelvin(T, units) == expected
+    assert jnp.array_equal(to_kelvin(jnp.asarray([T, T]), units), jnp.asarray([expected] * 2))
+
+
+def test_core_converts_celsius_in_one_place():
+    """The speciation, precipitation and gas blocks each declare
+    ``temperature_units``; they convert through ``to_kelvin`` rather than each
+    writing the offset, so no other core module spells 273.15."""
+    from pathlib import Path
+
+    core = Path(aquakin.__file__).parent / "core"
+    spelled = [p.name for p in sorted(core.rglob("*.py")) if "273.15" in p.read_text()]
+    assert spelled == ["temperature.py"]

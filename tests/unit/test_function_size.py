@@ -33,7 +33,6 @@ LINE_ALLOWANCE = 5
 # the function is within the limit. Never raise one: split the function, or
 # group its parameters into a config dataclass.
 RECORDED_LINES = {
-    "aquakin/core/precipitation.py::build_precipitation_derived_fn": 124,
     "aquakin/core/speciation.py::build_ph_derived_fn": 129,
     "aquakin/integrate/biofilm.py::BiofilmReactor.__init__": 173,
     "aquakin/integrate/calibration/laplace.py::_laplace_posterior": 109,
