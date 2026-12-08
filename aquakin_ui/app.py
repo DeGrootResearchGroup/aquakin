@@ -16,7 +16,6 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-import yaml
 from trame.app import asynchronous
 
 from aquakin_ui import (
@@ -28,6 +27,7 @@ from aquakin_ui import (
     model_panel,
     page,
     projects,
+    spec_view,
     studies,
     study_page,
     unit_form,
@@ -78,6 +78,7 @@ class Editor:
         self._unit_checks: dict[str, tuple[str, str | None]] = {}
         self._plant_check: tuple[str | None, dict | None] = (None, None)
         self._check_task: asyncio.Task | None = None
+        self._spec_task: asyncio.Task | None = None  # the Spec tab's text, being asked for
         self._pending_rows = None
         self._runs: dict[str, Run] = {}
         self._listed: list[dict] = []  # the worker's list_studies, as last asked
@@ -160,15 +161,10 @@ class Editor:
         self.state.n_recycles = len(back)
         self.state.plant_name = self.doc.meta.get("name", "plant")
         self.refresh_model_choices()
-        self._publish_spec()
+        self.publish_spec()
         self.refresh_selection()
         if checks:
             self.schedule_checks()
-
-    def _publish_spec(self) -> None:
-        if self.state.panel == "spec":
-            spec = self.doc.to_spec()
-            self.state.spec_text = yaml.safe_dump(spec, sort_keys=False, allow_unicode=True)
 
     def _summary(self, uid: str) -> str:
         """A one-line reminder of a unit's main settings."""
@@ -468,7 +464,7 @@ class Editor:
             for cat in self.catalog.categories
         ]
         model_panel.init_model_state(self)
-        s.change("panel")(lambda **_: self._publish_spec())
+        s.change("panel")(lambda **_: self.publish_spec())
 
         @s.change("panel")
         def _studies_tab(panel, **_):
@@ -533,6 +529,11 @@ class Editor:
     unit_status = checks.unit_status
     schedule_checks = checks.schedule_checks
     _run_checks = checks._run_checks
+
+    # -- the Spec tab (spec_view.py) ------------------------------------------
+
+    publish_spec = spec_view.publish_spec
+    _spec_text = spec_view._spec_text
 
     # -- the flowsheet's file (files.py) -----------------------------------
 

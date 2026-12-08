@@ -105,6 +105,7 @@ def _handlers():
     from aquakin import __version__
     from aquakin.plant import catalog as cat
     from aquakin.plant.spec import check_spec, load_spec_file, spec_fingerprint, write_spec
+    from aquakin.utils.yaml_text import dump_yaml
 
     return {
         "ping": lambda req: {"version": __version__},
@@ -177,6 +178,7 @@ def _handlers():
             req["spec"], req["path"], base_dir=req.get("base_dir")
         ),
         "fingerprint": lambda req: spec_fingerprint(req["spec"], base_dir=req.get("base_dir")),
+        "spec_text": lambda req: dump_yaml(req["spec"]),
         "check_unit": lambda req: cat.check_unit(
             req["kind"],
             req.get("name", "unit"),
