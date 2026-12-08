@@ -193,14 +193,13 @@ def solved(bm3_biofilm_model):
 
 
 @pytest.mark.parametrize("cn_in", sorted(PUBLISHED))
-@pytest.mark.parametrize("output", ("C_S", "C_N", "J_S", "J_N", "heterotrophs", "inerts"))
+@pytest.mark.parametrize("output", OUTPUTS)
 def test_outputs_fall_inside_the_published_envelope(solved, cn_in, output):
     """Each output lands between the smallest and largest published value.
 
     The benchmark's own measure of agreement: eight one-dimensional models with
     different distribution assumptions bracket each quantity, and a model that
-    belongs among them reports inside that bracket. Nitrifier coverage is the
-    one output that does not and is checked separately.
+    belongs among them reports inside that bracket.
     """
     low, high = published_range(cn_in, output)
     value = solved[cn_in][output]
@@ -261,18 +260,64 @@ def test_the_film_holds_its_specified_thickness_and_density(solved, cn_in):
     assert total == pytest.approx(RHO * L_F, rel=1e-6)
 
 
-@pytest.mark.parametrize(
-    ("cn_in", "expected"), [(6.0, 1.14), (30.0, 1.74), (1.5, 0.26)]
-)
-def test_nitrifier_coverage_is_recorded_above_the_published_envelope(solved, cn_in, expected):
-    """The open gap, pinned so it cannot drift unnoticed.
+#: How closely an output must reproduce a published AQUASIM value: half a unit
+#: in the last of the two decimals the benchmark prints, or 0.5% of the value
+#: where that is larger -- the published solutions carry their own
+#: discretization and convergence error, which the benchmark does not state.
+PUBLISHED_ROUNDING = 0.005
+PUBLISHED_REL = 0.005
 
-    Nitrifier coverage runs above every published model in the standard and
-    low-N cases and at the top of the range in the high-N one. The direction is
-    the benchmark's own -- the natural-distribution models already report the
-    most nitrifiers -- but the magnitude is not reproduced, and the inert
-    coverage is low by the same amount. The module docstring lists what has been
-    ruled out. These are the current grid-converged values; a transport change
-    that moves them must say which way and why.
+
+def _assert_reproduces(got, model_name, cn_in, outputs=OUTPUTS):
+    expected = PUBLISHED[cn_in][model_name]
+    for output in outputs:
+        assert got[output] == pytest.approx(
+            expected[OUTPUTS.index(output)], rel=PUBLISHED_REL, abs=PUBLISHED_ROUNDING
+        ), (
+            f"{CASES[cn_in]} case: {output} = {got[output]:.4f}, "
+            f"{model_name} published {expected[OUTPUTS.index(output)]}"
+        )
+
+
+@pytest.mark.parametrize("cn_in", [6.0, 1.2])
+def test_the_film_reproduces_m1(solved, cn_in):
+    """Every output of the standard and low N:COD cases equals ``M1``'s.
+
+    ``M1`` is the AQUASIM solution of the same Wanner--Gujer equations with the
+    diffusivities compensated for porosity, so it is the same model as this
+    film: bulk concentrations, fluxes and all three coverages must agree to the
+    digits the benchmark prints. The high N:COD case is checked below.
     """
-    assert solved[cn_in]["nitrifiers"] == pytest.approx(expected, rel=0.02)
+    _assert_reproduces(solved[cn_in], "M1", cn_in)
+
+
+def test_the_high_case_reproduces_m1s_concentrations_and_fluxes(solved):
+    """At a high N:COD, the bulk and the fluxes agree with ``M1`` to within 2%.
+
+    The coverages of this case are the one place the film and ``M1`` part:
+    grid-converged, the film carries 1.62 g/m2 of heterotrophs to ``M1``'s
+    1.83. The concentrations and fluxes the benchmark is built to compare still
+    agree; the 3% tolerance is the largest measured gap (``J_N``, 2.0% at 96
+    layers and 2.2% converged) with the published value's rounding on top.
+    """
+    got, expected = solved[30.0], PUBLISHED[30.0]["M1"]
+    for output in ("C_S", "C_N", "J_S", "J_N"):
+        assert got[output] == pytest.approx(expected[OUTPUTS.index(output)], rel=0.03)
+
+
+@pytest.fixture(scope="module")
+def solved_through_pores(bm3_biofilm_model):
+    """The standard case with every solute diffusing through ``EPS_L`` of the area."""
+    return _solve(bm3_biofilm_model, 6.0, diffusivity=DIFFUSIVITY * EPS_L)
+
+
+def test_the_film_reproduces_w_through_its_porosity(solved_through_pores):
+    """Scaling the diffusivities by AQUASIM's porosity turns ``M1`` into ``W``.
+
+    ``W`` and ``M1`` differ only in that ``W`` diffused solutes through the
+    liquid fraction ``EPS_L`` of the film's area; with the same scaling this film
+    reproduces every published output of ``W``'s standard case. It is what
+    makes the lower COD flux of ``W`` a porosity effect rather than a
+    difference in the biology.
+    """
+    _assert_reproduces(solved_through_pores, "W", 6.0)
