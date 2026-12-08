@@ -664,7 +664,7 @@ class PrecipitationSpec(BaseModel):
 
 def _synthesize_precipitation_reactions(
     precipitation: PrecipitationSpec, species_set: set
-) -> list[ReactionSpec]:
+) -> list[dict]:
     """Build the precipitation reactions implied by the mineral definitions.
 
     For each mineral declaring a ``solid`` + ``rate_constant`` (see
@@ -675,8 +675,11 @@ def _synthesize_precipitation_reactions(
     Minerals without a ``solid`` are skipped (their reaction is hand-written), as
     are ``mode: equilibrium`` minerals (whose ``solid`` is for the equilibrium
     engine and whose reaction is the hand-written relaxation toward ``Xeq_<name>``).
+
+    Each reaction is returned as the fields of a :class:`ReactionSpec`, which
+    :class:`ModelSpec` validates.
     """
-    out: list[ReactionSpec] = []
+    out: list[dict] = []
     for m in precipitation.minerals:
         if m.solid is None or m.mode == "equilibrium":
             continue
@@ -699,13 +702,13 @@ def _synthesize_precipitation_reactions(
         # A solid comes with its rate constant (the mineral's validator).
         assert m.rate_constant is not None, "a kinetic mineral with a solid has a rate"
         out.append(
-            ReactionSpec(
-                name=f"{m.name}_precipitation",
-                description=f"Auto-derived SI-driven precipitation / dissolution of {m.name}.",
-                rate=f"k * [{m.solid}] * {{R_{m.name}}}",
-                parameters={"k": m.rate_constant},
-                stoichiometry=dict(stoich),
-            )
+            {
+                "name": f"{m.name}_precipitation",
+                "description": f"Auto-derived SI-driven precipitation / dissolution of {m.name}.",
+                "rate": f"k * [{m.solid}] * {{R_{m.name}}}",
+                "parameters": {"k": m.rate_constant},
+                "stoichiometry": dict(stoich),
+            }
         )
     return out
 
@@ -873,9 +876,9 @@ class ModelSpec(BaseModel):
             # present, so the synthesized reactions are not double-appended.
             existing = {r.name for r in self.reactions}
             self.reactions = self.reactions + [
-                r
+                ReactionSpec(**r)
                 for r in _synthesize_precipitation_reactions(self.precipitation, set(species_names))
-                if r.name not in existing
+                if r["name"] not in existing
             ]
         if not self.reactions:
             raise ValueError(
