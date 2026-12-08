@@ -14,6 +14,7 @@ import pytest
 
 import aquakin
 from aquakin import Experiment, FreeICConfig, LaplaceConfig, OptimizerConfig
+from aquakin.integrate.calibration.config import _SweepPoint
 from aquakin.integrate.calibration.coords import _free_ic_fields
 
 _TWO_POOL_YAML = """
@@ -148,7 +149,7 @@ def test_fixed_total_reproduces_constrained_optimum(two_pool):
             jnp.asarray([f, 1.0 - f, 0.0]),
             obs,
             laplace=False,
-            _compiled_cache=cache,
+            _sweep_point=_SweepPoint(cache),
             **_COMMON,
         )
         losses.append(fit.loss)
@@ -465,11 +466,14 @@ def test_profile_param_warm_start_with_fixed_total_split(two_pool):
         sigma=SIGMA,
         free_ic=FreeICConfig(["S", "X"], fixed_total=True),
         optimizer=OptimizerConfig(method="gauss_newton", n_starts=1),
-        polish=False,
     )
     args = (reactor, jnp.asarray([0.5, 0.5, 0.0]), obs, T_OBS, ["fast.kS", "slow.kX"])
-    warm = aquakin.profile_likelihood(*args, warm_start=True, anchor=1.0, **kw)
-    cold = aquakin.profile_likelihood(*args, warm_start=False, **kw)
+    warm = aquakin.profile_likelihood(
+        *args, sweep=aquakin.SweepConfig(warm_start=True, anchor=1.0, polish=False), **kw
+    )
+    cold = aquakin.profile_likelihood(
+        *args, sweep=aquakin.SweepConfig(warm_start=False, polish=False), **kw
+    )
     np.testing.assert_allclose(warm.loss, cold.loss, rtol=1e-6)
     assert int(np.argmin(warm.loss)) == 1
     for fit in warm.fits:

@@ -10,6 +10,7 @@ import pytest
 import aquakin
 from aquakin import LaplaceConfig, OptimizerConfig
 from aquakin.integrate._solver import StepBudgetError
+from aquakin.integrate.calibration.config import _SweepPoint
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
@@ -127,10 +128,10 @@ def test_profile_warmstart_matches_independent(growth_setup):
         optimizer=OptimizerConfig(n_starts=4),
     )
     warm = aquakin.profile_likelihood(
-        reactor, C0, obs, t, ["mu", "Y"], grid=grid, warm_start=True, **common
+        reactor, C0, obs, t, ["mu", "Y"], grid=grid, sweep=aquakin.SweepConfig(warm_start=True), **common
     )
     indep = aquakin.profile_likelihood(
-        reactor, C0, obs, t, ["mu", "Y"], grid=grid, warm_start=False, **common
+        reactor, C0, obs, t, ["mu", "Y"], grid=grid, sweep=aquakin.SweepConfig(warm_start=False), **common
     )
     assert warm.mle == pytest.approx(indep.mle, rel=2e-2)
     assert np.allclose(warm.delta_loss, indep.delta_loss, atol=0.05, equal_nan=True)
@@ -349,7 +350,7 @@ def test_profile_multibatch_rejected(simple_model):
 
 def test_profile_compiled_cache_matches_uncached(growth_setup):
     """The grid sweep shares one compiled objective across points (calibrate's
-    ``_compiled_cache``, with the pinned value / warm start threaded as runtime
+    ``_SweepPoint.compiled_cache``, with the pinned value / warm start threaded as runtime
     arguments). The cached sweep must give bit-identical losses to calling
     ``calibrate`` per point with no shared cache, and the shared cache must be
     *reused* -- a second structurally identical fit adds no new compiled entry.
@@ -368,8 +369,7 @@ def test_profile_compiled_cache_matches_uncached(growth_setup):
         ["mu", "Y"],
         grid=grid,
         profile_param="Y",
-        warm_start=False,
-        polish=False,
+        sweep=aquakin.SweepConfig(warm_start=False, polish=False),
         **common,
     )
 
@@ -404,7 +404,7 @@ def test_profile_compiled_cache_matches_uncached(growth_setup):
         ["mu"],
         initial_params=p0,
         laplace=False,
-        _compiled_cache=shared,
+        _sweep_point=_SweepPoint(shared),
         **common,
     )
     n_after_first = len(shared)
@@ -416,7 +416,7 @@ def test_profile_compiled_cache_matches_uncached(growth_setup):
         ["mu"],
         initial_params=p1,
         laplace=False,
-        _compiled_cache=shared,
+        _sweep_point=_SweepPoint(shared),
         **common,
     )
     assert n_after_first > 0
@@ -476,7 +476,7 @@ def test_profile_vector_start_list_is_reproducible(growth_setup):
                 loss="nll",
                 sigma=jnp.asarray(sig),
                 optimizer=OptimizerConfig(method="gauss_newton", starts=starts),
-                polish=False,
+                sweep=aquakin.SweepConfig(polish=False),
             )
 
     a, b, d = run(vec), run(vec), run(dicts)
@@ -502,11 +502,14 @@ def test_profile_warm_start_keeps_free_ic_prior_centre(simple_model):
         # A tight prior on A0, centred on the measured (wrong) value 1.0.
         free_ic=aquakin.FreeICConfig(["A"], prior_log_std=0.05),
         optimizer=OptimizerConfig(n_starts=1),
-        polish=False,
     )
     args = (reactor, jnp.asarray([1.0, 0.0]), obs.C_named("B"), t, ["A_to_B.k"])
-    warm = aquakin.profile_likelihood(*args, warm_start=True, anchor=0.004, **kw)
-    cold = aquakin.profile_likelihood(*args, warm_start=False, **kw)
+    warm = aquakin.profile_likelihood(
+        *args, sweep=aquakin.SweepConfig(warm_start=True, anchor=0.004, polish=False), **kw
+    )
+    cold = aquakin.profile_likelihood(
+        *args, sweep=aquakin.SweepConfig(warm_start=False, polish=False), **kw
+    )
     np.testing.assert_allclose(warm.loss, cold.loss, rtol=1e-6)
 
 
@@ -538,7 +541,7 @@ def test_profile_ic_with_and_without_start_list(simple_model, with_starts):
             loss="nll",
             sigma=0.01,
             optimizer=opt,
-            polish=False,
+            sweep=aquakin.SweepConfig(polish=False),
         )
     assert all(f is not None for f in pr.fits)
     assert np.all(np.isfinite(pr.loss))
@@ -576,6 +579,39 @@ def test_profile_forwards_the_calibrate_options(simple_model, monkeypatch):
     seen.clear()
     with pytest.raises(TypeError, match=r"'time_units'.*Did you mean: time_unit\?"):
         aquakin.profile_likelihood(reactor, *args, time_units="h", **kw)
-    with pytest.raises(TypeError, match=r"'_compiled_cache'"):
-        aquakin.profile_likelihood(reactor, *args, _compiled_cache={}, **kw)
+    with pytest.raises(TypeError, match=r"'_sweep_point'"):
+        aquakin.profile_likelihood(reactor, *args, _sweep_point=_SweepPoint({}), **kw)
     assert seen == []
+
+
+def test_profile_sweep_settings_moved_into_sweep_config(simple_model, monkeypatch):
+    """A sweep setting passed as a keyword is refused up front, pointing at
+    ``sweep=SweepConfig(...)``; following that advice runs the sweep it names.
+    The default sweep warm-starts every point but the anchor from a
+    neighbour's fit; ``SweepConfig(warm_start=False)`` fits every point cold."""
+    from types import SimpleNamespace
+
+    import aquakin.integrate.profile as profile_mod
+
+    seen = []
+
+    def _stub(*args, **kw):
+        seen.append(kw)
+        # A fit whose pools, when it warm-starts a neighbour, mark that start.
+        return SimpleNamespace(loss=0.0, params=kw["initial_params"], C0_fitted=["neighbour"])
+
+    monkeypatch.setattr(profile_mod, "calibrate", _stub)
+    reactor = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(1, T=293.15))
+    args = (jnp.array([1.0, 0.0]), jnp.array([0.0, 0.5]), jnp.array([0.0, 1.0]), ["A_to_B.k"])
+    kw = dict(grid=[0.1, 0.2, 0.3], profile_ic="A", observed_species=["B"])
+    with pytest.raises(TypeError, match=r"sweep=aquakin\.SweepConfig\(warm_start=\.\.\., polish"):
+        aquakin.profile_likelihood(reactor, *args, warm_start=False, polish=False, **kw)
+    assert seen == []
+
+    aquakin.profile_likelihood(reactor, *args, **kw)
+    assert [c["_sweep_point"].ic_start for c in seen] == [None, ["neighbour"], ["neighbour"]]
+    seen.clear()
+    aquakin.profile_likelihood(
+        reactor, *args, sweep=aquakin.SweepConfig(warm_start=False, polish=False), **kw
+    )
+    assert [c["_sweep_point"].ic_start for c in seen] == [None, None, None]

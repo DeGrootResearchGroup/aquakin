@@ -15,6 +15,7 @@ from aquakin.integrate._transforms import (
     from_unconstrained,
     to_unconstrained,
 )
+from aquakin.integrate.calibration.config import _SweepPoint
 from aquakin.schema.model_spec import PriorSpec
 from tests.decay_fits import A0 as DECAY_A0
 from tests.decay_fits import SIGMA as DECAY_SIGMA
@@ -832,7 +833,7 @@ def test_start_list_matches_best_of_separate_calls(setup, method):
             reactor,
             C0,
             initial_params=p0.at[0].set(k),
-            _compiled_cache=cache,
+            _sweep_point=_SweepPoint(cache),
             **_decay_kw(obs_clean, t_obs, optimizer=OptimizerConfig(method=method)),
         )
         for k in ks
@@ -842,7 +843,7 @@ def test_start_list_matches_best_of_separate_calls(setup, method):
     listed = aquakin.calibrate(
         reactor,
         C0,
-        _compiled_cache=cache,
+        _sweep_point=_SweepPoint(cache),
         **_decay_kw(obs_clean, t_obs, optimizer=OptimizerConfig(method=method, starts=starts)),
     )
     assert listed.loss == pytest.approx(best.loss, rel=1e-6, abs=1e-14)
@@ -881,7 +882,7 @@ def test_start_list_compiles_once(setup):
 
 
 def test_compiled_cache_shared_across_datasets_does_not_mis_hit(setup):
-    """A _compiled_cache shared by fits on different data rebuilds the
+    """A compiled cache shared by fits on different data rebuilds the
     objective instead of reusing the one compiled for the first data (which
     used to return the first data's optimum). Fits that differ only in the
     starting parameters still share the compiled program."""
@@ -896,14 +897,14 @@ def test_compiled_cache_shared_across_datasets_does_not_mis_hit(setup):
 
     cache = {}
     kw = dict(t_obs=t_obs, free_params=["A_to_B.k"], observed_species=["B"], laplace=False)
-    a = aquakin.calibrate(reactor, C0, data(0.25), _compiled_cache=cache, **kw)
+    a = aquakin.calibrate(reactor, C0, data(0.25), _sweep_point=_SweepPoint(cache), **kw)
     n_programs = len(cache)
-    b = aquakin.calibrate(reactor, C0, data(0.5), _compiled_cache=cache, **kw)
+    b = aquakin.calibrate(reactor, C0, data(0.5), _sweep_point=_SweepPoint(cache), **kw)
     assert a.params_named["A_to_B.k"] == pytest.approx(0.25, rel=1e-3)
     assert b.params_named["A_to_B.k"] == pytest.approx(0.5, rel=1e-3)
     assert len(cache) == 2 * n_programs
     # Different loss / sigma on the same data is a different program too.
-    aquakin.calibrate(reactor, C0, data(0.5), loss="nll", sigma=0.01, _compiled_cache=cache, **kw)
+    aquakin.calibrate(reactor, C0, data(0.5), loss="nll", sigma=0.01, _sweep_point=_SweepPoint(cache), **kw)
     assert len(cache) == 3 * n_programs
     # Same data, new start: a cache hit.
     aquakin.calibrate(
@@ -911,7 +912,7 @@ def test_compiled_cache_shared_across_datasets_does_not_mis_hit(setup):
         C0,
         data(0.5),
         initial_params=model.default_parameters().at[0].set(0.3),
-        _compiled_cache=cache,
+        _sweep_point=_SweepPoint(cache),
         **kw,
     )
     assert len(cache) == 3 * n_programs
@@ -968,13 +969,13 @@ def test_single_start_list_matches_initial_params(setup):
     p = reactor.model.default_parameters().at[0].set(0.8)
     cache = {}  # the fits differ only in how the start is given: one program
     ref = aquakin.calibrate(
-        reactor, C0, initial_params=p, _compiled_cache=cache, **_decay_kw(obs_clean, t_obs)
+        reactor, C0, initial_params=p, _sweep_point=_SweepPoint(cache), **_decay_kw(obs_clean, t_obs)
     )
     for starts in ([{"A_to_B.k": 0.8}], (p,), np.asarray(p)[None, :]):
         r = aquakin.calibrate(
             reactor,
             C0,
-            _compiled_cache=cache,
+            _sweep_point=_SweepPoint(cache),
             **_decay_kw(obs_clean, t_obs, optimizer=OptimizerConfig(starts=starts)),
         )
         assert r.loss == pytest.approx(ref.loss, rel=1e-12, abs=1e-18)
@@ -995,7 +996,7 @@ def test_start_list_reproducible_order_and_duplicates(setup):
         return aquakin.calibrate(
             reactor,
             C0,
-            _compiled_cache=compiled_cache,
+            _sweep_point=_SweepPoint(compiled_cache),
             **_decay_kw(obs_clean, t_obs, optimizer=OptimizerConfig(starts=s)),
         )
 
@@ -1093,12 +1094,12 @@ def test_compiled_cache_rebuilds_on_every_baked_in_change(setup):
         laplace=False,
     )
     cache = {}
-    aquakin.calibrate(reactor, C0, _compiled_cache=cache, **base)
+    aquakin.calibrate(reactor, C0, _sweep_point=_SweepPoint(cache), **base)
     n_programs = len(cache)
     assert n_programs > 0
 
     repeat = {**base, "observations": jnp.array(np.asarray(obs_clean)), "t_obs": np.array(t_obs)}
-    aquakin.calibrate(reactor, C0, _compiled_cache=cache, **repeat)
+    aquakin.calibrate(reactor, C0, _sweep_point=_SweepPoint(cache), **repeat)
     assert len(cache) == n_programs
 
     variants = [
@@ -1109,7 +1110,7 @@ def test_compiled_cache_rebuilds_on_every_baked_in_change(setup):
     ]
     for i, change in enumerate(variants, start=2):
         kw = {**base, **change}
-        shared = aquakin.calibrate(reactor, C0, _compiled_cache=cache, **kw)
+        shared = aquakin.calibrate(reactor, C0, _sweep_point=_SweepPoint(cache), **kw)
         assert len(cache) == i * n_programs, change
         own = aquakin.calibrate(reactor, C0, **kw)
         assert shared.loss == pytest.approx(own.loss, rel=1e-10), change
@@ -1186,7 +1187,7 @@ def test_declared_bound_stops_the_fit(bounded_setup, method):
         reactor,
         C0,
         optimizer=OptimizerConfig(method=method, n_starts=5, jitter=1.0, seed=0),
-        _compiled_cache=cache,
+        _sweep_point=_SweepPoint(cache),
         **common,
     )
     assert multi.params_named["A_to_B.k"] == pytest.approx(0.2, rel=1e-6)
@@ -1196,7 +1197,7 @@ def test_declared_bound_stops_the_fit(bounded_setup, method):
             C0,
             initial_params=model.default_parameters().at[0].set(k_start),
             optimizer=OptimizerConfig(method=method),
-            _compiled_cache=cache,
+            _sweep_point=_SweepPoint(cache),
             **common,
         )
         assert r.params_named["A_to_B.k"] == pytest.approx(0.2, rel=1e-6)

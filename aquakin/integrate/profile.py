@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import inspect
 import warnings
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from typing import Any
 
 import jax.numpy as jnp
@@ -38,9 +38,46 @@ from aquakin.integrate.calibrate import (
     OptimizerConfig,
     calibrate,
 )
+from aquakin.integrate.calibration.config import _SweepPoint
 from aquakin.integrate.calibration.driver import _check_start_args
 from aquakin.integrate.calibration.multistart import _caused_by_solve_failure
 from aquakin.integrate.reactor_parameters import parameter_model
+
+
+@dataclass(frozen=True)
+class SweepConfig:
+    """How a profile likelihood sweeps its grid.
+
+    Shared by :func:`aquakin.profile_likelihood` and
+    :func:`aquakin.plant.plant_profile_likelihood` (their ``sweep=``).
+
+    Parameters
+    ----------
+    warm_start : bool, optional
+        If ``True`` (default), run a cold multistart only at the ``anchor`` grid
+        point and warm-start each subsequent point from its neighbour's fit, so
+        consecutive points stay in one local minimum (a continuation sweep). If
+        ``False``, run an independent multistart at every grid point.
+    polish : bool, optional
+        If ``True`` (default), after the sweep re-fit any grid point whose loss
+        exceeds a neighbour's (by more than ``polish_tol``), warm-started from
+        that neighbour, for up to ``polish_passes`` passes. Removes points
+        stranded in a worse local minimum than the continuation found nearby.
+    polish_passes : int, optional
+        Most polish passes. Default 2.
+    polish_tol : float, optional
+        How much lower a neighbour's loss must be for a point to be re-fitted.
+        Default 0.05.
+    anchor : float, optional
+        Grid value to start the continuation sweep from. Defaults to the grid
+        midpoint. Ignored when ``warm_start=False``.
+    """
+
+    warm_start: bool = True
+    polish: bool = True
+    polish_passes: int = 2
+    polish_tol: float = 0.05
+    anchor: float | None = None
 
 
 @dataclass
@@ -150,11 +187,7 @@ def profile_likelihood(
     profile_param: str | None = None,
     profile_ic: str | None = None,
     delta: float = 1.92,
-    warm_start: bool = True,
-    polish: bool = True,
-    polish_passes: int = 2,
-    polish_tol: float = 0.05,
-    anchor: float | None = None,
+    sweep: SweepConfig = SweepConfig(),
     transforms: dict[str, str] | None = None,
     initial_params: jnp.ndarray | None = None,
     observed_species: list[str] | None = None,
@@ -198,19 +231,10 @@ def profile_likelihood(
         an unknown noise level pass ``sigma="estimate"`` (the concentrated
         likelihood, see :func:`aquakin.calibrate`): the same threshold applies,
         and with one output the profile rise is ``(N / 2) log(SSE / SSE_min)``.
-    warm_start : bool, optional
-        If ``True`` (default), run a cold multistart only at the ``anchor`` grid
-        point and warm-start each subsequent point from its neighbour's fit, so
-        consecutive points stay in one local minimum (a continuation sweep). If
-        ``False``, run an independent multistart at every grid point.
-    polish : bool, optional
-        If ``True`` (default), after the sweep re-fit any grid point whose loss
-        exceeds a neighbour's (by more than ``polish_tol``), warm-started from
-        that neighbour, for up to ``polish_passes`` passes. Removes points
-        stranded in a worse local minimum than the continuation found nearby.
-    anchor : float, optional
-        Grid value to start the continuation sweep from. Defaults to the grid
-        midpoint. Ignored when ``warm_start=False``.
+    sweep : SweepConfig, optional
+        How the grid is swept: by default a cold fit at the grid midpoint, a
+        warm-started continuation outward from it, and up to two polish passes
+        (see :class:`aquakin.SweepConfig`).
     initial_params, transforms, observed_species, observation_fn, observation_units, loss, sigma, priors, use_priors, free_ic, optimizer
         Forwarded to each inner :func:`aquakin.calibrate` call (``free_ic`` is a
         :class:`~aquakin.FreeICConfig`, ``optimizer`` an
@@ -292,6 +316,8 @@ def profile_likelihood(
     # transforms, loss) and differ only in the pinned value / warm start, which
     # calibrate threads as runtime arguments -- so they reuse one compiled
     # program instead of recompiling the stiff objective + Jacobian per point.
+    cache: dict = {}
+
     # Rebuild the free-IC config for the inner fits with the profiled species (if
     # any) removed; carry the caller's bounds / prior across.
     # A per-species bounds dict drops the profiled species with it.
@@ -312,7 +338,6 @@ def profile_likelihood(
         use_priors=use_priors,
         free_ic=inner_free_ic_cfg,
         laplace=False,
-        _compiled_cache={},
         **calibrate_kwargs,
     )
 
@@ -337,19 +362,11 @@ def profile_likelihood(
             inner_free,
             initial_params=init_p,
             optimizer=_point_optimizer(optimizer, warm, cold_starts),
-            _ic_start=ic_start,
+            _sweep_point=_SweepPoint(cache, ic_start),
             **inner_kw,
         )
 
-    fits = _profile_sweep(
-        grid,
-        _guarded(_fit_point, profiled),
-        warm_start=warm_start,
-        anchor=anchor,
-        polish=polish,
-        polish_passes=polish_passes,
-        polish_tol=polish_tol,
-    )
+    fits = _profile_sweep(grid, _guarded(_fit_point, profiled), sweep)
     return _profile_result(profiled, grid, fits, delta)
 
 
@@ -422,6 +439,13 @@ class _Forwardable:
         unknown = [name for name in calibrate_kwargs if name not in self.names]
         if not unknown:
             return
+        moved = [name for name in unknown if name in _SWEEP_FIELDS]
+        if moved:
+            settings = ", ".join(f"{name}=..." for name in moved)
+            raise TypeError(
+                f"{self.profile}() takes {', '.join(moved)} in sweep=SweepConfig(...): "
+                f"pass sweep=aquakin.SweepConfig({settings})."
+            )
         hints = "".join(did_you_mean(name, self.names) for name in unknown)
         raise TypeError(
             f"{self.profile}() got unexpected keyword argument(s) "
@@ -430,6 +454,7 @@ class _Forwardable:
         )
 
 
+_SWEEP_FIELDS = frozenset(f.name for f in fields(SweepConfig))
 _REACTOR_FORWARDABLE = _Forwardable.of(profile_likelihood, calibrate)
 
 
@@ -480,16 +505,18 @@ def _guarded(fit_point, profiled: str):
     return _fit
 
 
-def _profile_sweep(grid, fit_point, *, warm_start, anchor, polish, polish_passes, polish_tol):
+def _profile_sweep(grid, fit_point, sweep: SweepConfig):
     """Fit every grid point; return the fits (``None`` for a gap).
 
     ``fit_point(value, warm)`` fits one point, warm-started from the fit
     ``warm`` (``None`` for a cold fit) and returns an object with ``.loss``, or
-    ``None`` on failure. With ``warm_start`` a cold fit runs only at the anchor
-    and each further point continues from its neighbour (up, then down);
-    otherwise every point is fitted cold. ``polish`` then re-fits, for up to
-    ``polish_passes`` passes, any point a neighbour beats by more than
-    ``polish_tol``, warm-started from that neighbour."""
+    ``None`` on failure. With ``sweep.warm_start`` a cold fit runs only at the
+    anchor and each further point continues from its neighbour (up, then down);
+    otherwise every point is fitted cold. ``sweep.polish`` then re-fits, for up
+    to ``sweep.polish_passes`` passes, any point a neighbour beats by more than
+    ``sweep.polish_tol``, warm-started from that neighbour."""
+    warm_start, anchor, polish = sweep.warm_start, sweep.anchor, sweep.polish
+    polish_passes, polish_tol = sweep.polish_passes, sweep.polish_tol
     n = len(grid)
     fits: list = [None] * n
 

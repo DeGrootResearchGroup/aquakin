@@ -173,7 +173,7 @@ def test_profile_likelihood_on_concentrated_objective(noisy):
         loss="nll",
         sigma="estimate",
         optimizer=OptimizerConfig(n_starts=1),
-        polish=False,
+        sweep=aquakin.SweepConfig(polish=False),
     )
     n = T_OBS.shape[0]
     i_min = int(np.nanargmin(prof.loss))
@@ -257,7 +257,7 @@ def test_profile_likelihood_with_masked_observations_uses_observed_counts(noisy)
         loss="nll",
         sigma="estimate",
         optimizer=OptimizerConfig(n_starts=1),
-        polish=False,
+        sweep=aquakin.SweepConfig(polish=False),
     )
     n = np.sum(~np.isnan(np.asarray(obs)), axis=0)
     i_min = int(np.nanargmin(prof.loss))

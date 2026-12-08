@@ -391,6 +391,7 @@ extend-immutable-calls = [
     "aquakin.integrate.discrimination.DesignConfig",
     "aquakin.integrate.forward_sensitivity.SensitivityConfig",
     "aquakin.integrate.forward_solve.StepControl",
+    "aquakin.integrate.profile.SweepConfig",
     "aquakin.integrate.variance_sensitivity.BootstrapConfig",
     "aquakin.plant.characterize.InfluentFractions",
 ]

@@ -116,8 +116,8 @@ differentiates, which is why it equals the Gauss-Newton Laplace Hessian at a
 `loss="nll"` fit (pinned to 1e-8). Multi-run designs follow the calibrate
 multi-batch convention (list-valued `t_obs` selects it); `plant` may also be a
 list, one per run, for runs at different influents. The profile wraps
-`calibrate_plant` per grid point through the private `_compiled_cache` /
-`_ic_start` hooks (now on `calibrate_plant` as on `calibrate`); for that the
+`calibrate_plant` per grid point through the private `_sweep_point=_SweepPoint(...)`
+hook (the shared compiled cache and the warm-started pools, as on `calibrate`); for that the
 plant problem's `data_key` fingerprints the loss, sigma, observations and
 times. `plant_rank_sensor_sets` (with `SensorSet`) is the plant
 `rank_experiments`: `_union_columns` resolves every candidate's streams to one

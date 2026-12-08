@@ -145,7 +145,7 @@ share by-name accessors: `C_named`, `C_named_many`, `final_named`, `final`,
 | MAP fit + Laplace posterior | `calibrate` → `CalibrationResult` (→ `predictive_band` → `PredictiveBand`; `posterior_draws` for parameter samples) |
 | Configure the fit | `LaplaceConfig`, `OptimizerConfig`, `FreeICConfig` |
 | Sample the posterior of a fit (MCMC) | `sample_posterior` → `PosteriorSamples` (`draws` for `predictive_band(draws=)` and `param_draws`), configured by `SamplerConfig` |
-| Profile-likelihood interval of one parameter or pool | `profile_likelihood` → `ProfileResult` |
+| Profile-likelihood interval of one parameter or pool | `profile_likelihood` → `ProfileResult`; how it sweeps the grid is a `SweepConfig` |
 | Identifiability report from a fit or a Fisher matrix | `identifiability` → `IdentifiabilityResult` (`EigenDirection`) |
 | Compare model structures fitted to the same data (AIC, AICc, BIC, Akaike weights) | `aic`, `aicc`, `bic` of a `CalibrationResult`; `compare_models` → `ModelComparison` |
 | Save a fit to a folder and read it back | `CalibrationResult.save`; `load_calibration` |

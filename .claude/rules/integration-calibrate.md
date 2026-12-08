@@ -138,7 +138,7 @@ handling is resolved **once** into a `_CalibrationProblem` dataclass (datasets,
 `_is_multi_dataset`, `_resolve_priors`, `_resolve_transforms` and `_check_dataset` (also `fit()`'s) with it rather than copying them; the fit run is then three free functions taking that
 `problem`: `_build_objective` (the jit-cached objective / residual / Jacobian,
 data threaded as *arguments* so a `profile_likelihood` sweep reuses one compiled
-program via the shared `_compiled_cache`; everything the closures bake in -- the
+program via the shared `_SweepPoint.compiled_cache`; everything the closures bake in -- the
 loss, observations, `sigma`, observation times (fingerprinted into
 `_CalibrationProblem.data_key`), the free set, transforms and priors -- is in
 `struct_key`, so a cache shared across different data rebuilds instead of

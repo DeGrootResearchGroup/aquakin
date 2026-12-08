@@ -277,6 +277,6 @@ def test_profile_short_params_pins_the_setpoint(plant, vectors, monkeypatch):
         params=short,
         observables=[("tank2", ["A"])],
         optimizer=aquakin.OptimizerConfig(n_starts=1),
-        polish=False,
+        sweep=aquakin.SweepConfig(polish=False),
     )
     assert sorted(pinned) == [(4, 4.0), (4, 5.0), (4, 6.0)]
