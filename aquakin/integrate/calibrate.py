@@ -50,6 +50,7 @@ from aquakin.integrate.calibration.config import (
     FreeICConfig,
     LaplaceConfig,
     OptimizerConfig,
+    PriorConfig,
     _SweepPoint,
 )
 from aquakin.integrate.calibration.coords import _free_ic_fields
@@ -103,8 +104,7 @@ def calibrate(
     time_unit: str | None = None,
     loss: str = "mse",
     sigma: SigmaArg = None,
-    priors: dict[str, tuple[float, float]] | None = None,
-    use_priors: bool = True,
+    priors: PriorConfig | None = PriorConfig(),
     diff: DifferentiationConfig = DifferentiationConfig(method="through_solve"),
     optimizer: OptimizerConfig = OptimizerConfig(),
     laplace: bool | LaplaceConfig = True,
@@ -209,16 +209,13 @@ def calibrate(
         ``(N / 2) log(SSE / SSE_min)``. With ``optimizer="gauss_newton"`` the
         fit alternates least-squares solves at a fixed noise level with
         re-estimating it, to a stationary point of the concentrated objective.
-    priors : dict[str, tuple[float, float]], optional
-        Gaussian priors as ``name -> (mean, std)`` in physical space, added to
-        the objective as ``0.5 * sum(((p - mean) / std) ** 2)``. Overrides any
-        prior declared on the model for the same parameter. Only entries whose
-        name is in ``free_params`` are used.
-    use_priors : bool, optional
-        If ``True`` (default), parameters whose model declaration carries a
-        ``prior:`` block contribute their Gaussian prior to the objective (for
-        the free parameters), in addition to any passed via ``priors``. Set
-        ``False`` to ignore the model-declared priors. Priors regularise
+    priors : PriorConfig or None, optional
+        The Gaussian priors on the free parameters, added to the objective (see
+        :class:`PriorConfig`). The default ``PriorConfig()`` applies every
+        ``prior:`` block the model declares for a free parameter;
+        ``PriorConfig(extra={name: (mean, std)})`` adds priors or replaces
+        declared ones, ``PriorConfig(use_model=False)`` ignores the declared
+        ones, and ``None`` applies no rate prior. Priors regularize
         otherwise non-identifiable parameter combinations toward literature
         values; for a proper Bayesian MAP / posterior, combine them with
         ``loss="nll"`` and a measurement ``sigma`` so the data term is a true
@@ -366,7 +363,6 @@ def calibrate(
         loss=loss,
         sigma=sigma,
         priors=priors,
-        use_priors=use_priors,
         free_ic=ic_species,
         ic_bounds=ic_bounds,
         ic_prior_log_std=ic_prior_log_std,

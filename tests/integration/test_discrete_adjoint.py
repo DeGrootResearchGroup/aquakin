@@ -388,7 +388,7 @@ def test_calibrate_stable_adjoint_runs_the_reactor_solver(
 
     res = aquakin.calibrate(
         reactor, C0, obs, t_obs, ["A_to_B.k"], observed_species=["A", "B"],
-        loss="mse", laplace=False, use_priors=False,
+        loss="mse", laplace=False, priors=None,
         optimizer=OptimizerConfig(max_iter=200, tol=1e-12),
         diff=aquakin.DifferentiationConfig(method="stable"),
     )

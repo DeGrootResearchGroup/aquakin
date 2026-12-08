@@ -51,6 +51,7 @@ from aquakin.integrate.calibrate import (
     LaplaceConfig,
     OptimizerConfig,
 )
+from aquakin.integrate.calibration.config import PriorConfig
 from aquakin.integrate.calibration.loss import SigmaArg
 from aquakin.integrate.seam import (
     _array_digest,
@@ -656,7 +657,6 @@ def _resolve_plant_problem(
     t_span,
     params,
     transforms,
-    use_priors,
     priors,
     loss,
     sigma,
@@ -722,9 +722,8 @@ def _resolve_plant_problem(
     # state (multi-batch or free-IC); otherwise it uses its fixed ``y0``.
     use_c0_as_y0 = multi or bool(m_ic)
 
-    # Priors: model-declared (use_priors) then explicit overrides.
     active_priors, prior_mean, prior_std, prior_mask = _resolve_priors(
-        ns.parameter_priors, free_params, priors, use_priors
+        ns.parameter_priors, free_params, priors
     )
 
     sigma_estimate = _is_sigma_estimate(sigma)
@@ -792,8 +791,7 @@ def calibrate_plant(
     time_unit: str | None = None,
     loss: str = "mse",
     sigma: SigmaArg = None,
-    priors: dict | None = None,
-    use_priors: bool = True,
+    priors: PriorConfig | None = PriorConfig(),
     optimizer: OptimizerConfig = OptimizerConfig(),
     laplace: bool | LaplaceConfig = False,
     check_finite: bool = True,
@@ -886,9 +884,10 @@ def calibrate_plant(
         Default ``None`` (no free ICs).
     time_unit : str, optional
         Unit ``t_obs`` / ``t_span`` are expressed in; passed to ``plant.solve``.
-    loss, sigma, priors, use_priors, optimizer, laplace, check_finite :
+    loss, sigma, priors, optimizer, laplace, check_finite :
         As in :func:`aquakin.calibrate` (the shared machinery): ``optimizer`` is an
-        :class:`~aquakin.OptimizerConfig` and ``laplace`` a ``bool`` or
+        :class:`~aquakin.OptimizerConfig`, ``priors`` a
+        :class:`~aquakin.PriorConfig` (or ``None``) and ``laplace`` a ``bool`` or
         :class:`~aquakin.LaplaceConfig`. ``laplace`` defaults to ``False`` here (a
         plant Hessian is expensive). ``OptimizerConfig.starts`` runs an explicit
         list of starts through the one compiled objective, as for a reactor; a
@@ -983,7 +982,6 @@ def calibrate_plant(
         t_span=t_span,
         params=params,
         transforms=transforms,
-        use_priors=use_priors,
         priors=priors,
         loss=loss,
         sigma=sigma,

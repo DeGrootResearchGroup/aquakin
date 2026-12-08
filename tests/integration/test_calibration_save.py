@@ -43,6 +43,7 @@ def _noisy(seed, **kw):
 
 def _fit(reactor, obs, C0=None, t_obs=None, **kw):
     kw.setdefault("sigma", jnp.asarray(SIGMA))
+    kw.setdefault("priors", None)
     return aquakin.calibrate(
         reactor,
         reactor.model.default_concentrations() if C0 is None else C0,
@@ -52,7 +53,6 @@ def _fit(reactor, obs, C0=None, t_obs=None, **kw):
         observed_species=["A", "B"],
         transforms={K: "positive_log"},
         loss="nll",
-        use_priors=False,
         **kw,
     )
 
@@ -74,7 +74,12 @@ def fits(shared_decay_reactor):
             laplace=LaplaceConfig(include_ic=True),
         ),
         "estimate": _fit(shared_decay_reactor, _noisy(1), sigma="estimate", laplace=True),
-        "prior": _fit(shared_decay_reactor, _noisy(1), priors={K: (0.12, 0.01)}, laplace=True),
+        "prior": _fit(
+            shared_decay_reactor,
+            _noisy(1),
+            priors=aquakin.PriorConfig(extra={K: (0.12, 0.01)}, use_model=False),
+            laplace=True,
+        ),
         "bound": _bound_fit(shared_decay_reactor),
     }
 

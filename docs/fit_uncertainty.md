@@ -130,7 +130,7 @@ combined with, set by `prior_space`:
   scale by about the variance of `log k`. Use it when a uniform prior on `k`
   is what you mean; it is what aquakin 0.3.0 sampled.
 
-A prior you give with `priors=` is a Gaussian on the physical value in both
+A prior you give with `priors=aquakin.PriorConfig(extra=...)` is a Gaussian on the physical value in both
 modes, and multiplies the flat one. Rates without a transform and fitted
 initial pools are sampled the same way in both. It needs `loss="nll"` (the other
 losses are not likelihoods) and a Laplace posterior, which supplies the
@@ -355,9 +355,9 @@ Some fits cannot be compared this way:
 - `"mse"` and `"wmse"` are not likelihoods, so the criteria refuse them. Refit
   with `loss="nll"` and `sigma="estimate"`, which is the least-squares form of
   the criteria with one noise level estimated per output.
-- A prior (a model-declared one with `use_priors=True`, an explicit `priors=`,
+- A prior (a model-declared one, applied by default, an explicit `PriorConfig(extra=)`,
   or `FreeICConfig(prior_log_std=)`) moves the fit off the maximum-likelihood
-  point, so the criteria warn. Refit with `use_priors=False` and no priors to
+  point, so the criteria warn. Refit with `priors=None` to
   compare structures.
 - `aicc` needs more observations than estimated quantities plus one.
 

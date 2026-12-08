@@ -80,7 +80,6 @@ def _resolve(model, C0, obs, t_obs, free, **overrides):
         loss="mse",
         sigma=None,
         priors=None,
-        use_priors=False,
         free_ic=None,
         ic_bounds=(1e-3, 1e4),
         ic_prior_log_std=None,
@@ -138,7 +137,7 @@ def test_resolve_problem_multi_dataset(base):
 
 def test_resolve_problem_priors_align_to_free_params(base):
     m, C0, obs, t_obs, free = base
-    prob = _resolve(m, C0, obs, t_obs, free, priors={free[0]: (2.0, 0.5)})
+    prob = _resolve(m, C0, obs, t_obs, free, priors=aquakin.PriorConfig(extra={free[0]: (2.0, 0.5)}, use_model=False))
     assert prob.has_priors
     assert prob.active_priors[free[0]] == (2.0, 0.5)
     assert float(prob.prior_mean[0]) == 2.0
@@ -261,7 +260,7 @@ def _key_variants(m, C0, obs, t_obs, free):
             t_obs,
             free,
             observed_species=sp,
-            priors={name: (0.1, 0.05)},
+            priors=aquakin.PriorConfig(extra={name: (0.1, 0.05)}, use_model=False),
         ),
         "prior std": _resolve(
             m,
@@ -270,7 +269,7 @@ def _key_variants(m, C0, obs, t_obs, free):
             t_obs,
             free,
             observed_species=sp,
-            priors={name: (0.1, 0.06)},
+            priors=aquakin.PriorConfig(extra={name: (0.1, 0.06)}, use_model=False),
         ),
         "free initial pool": _resolve(
             m, C0, obs1, t_obs, free, observed_species=sp, free_ic=[m.species[0]]
@@ -1672,26 +1671,31 @@ def test_transforms_resolve_alike_for_calibrate_and_fisher():
 
 
 def test_priors_resolve_alike_for_calibrate_and_fisher():
-    """The model's priors of the free parameters, overridden by explicit ones:
-    ``calibrate`` applies explicit priors even with ``use_priors=False`` (which
-    drops only the declared ones), while the Fisher information's ``use_priors``
-    switches every prior."""
+    """The model's priors of the free parameters, overridden by explicit ones,
+    resolve from one ``PriorConfig`` for ``calibrate`` and the Fisher
+    information: ``use_model=False`` drops only the declared ones, ``None``
+    every one, and anything else passed as ``priors=`` is refused."""
     from aquakin.integrate.calibration.problem import _resolve_priors
     from aquakin.integrate.fisher import _FisherSetup
 
     model = aquakin.load_model("asm1")
     free = ["muH", "KS"]
     explicit = {"KS": (10.0, 1.0), "bH": (0.6, 0.1)}
-    active, mean, std, mask = _resolve_priors(model.parameter_priors, free, explicit, True)
+    given = aquakin.PriorConfig(extra=explicit)
+    active, mean, std, mask = _resolve_priors(model.parameter_priors, free, given)
     assert active == {"muH": model.parameter_priors["muH"], "KS": (10.0, 1.0)}
     np.testing.assert_array_equal(mask, [1.0, 1.0])
-    assert _resolve_priors(model.parameter_priors, free, explicit, False)[0] == {"KS": (10.0, 1.0)}
+    explicit_only = aquakin.PriorConfig(extra=explicit, use_model=False)
+    assert _resolve_priors(model.parameter_priors, free, explicit_only)[0] == {"KS": (10.0, 1.0)}
+    assert _resolve_priors(model.parameter_priors, free, None)[0] == {}
+    with pytest.raises(TypeError, match=r"priors= takes an aquakin\.PriorConfig or None, not dict"):
+        _resolve_priors(model.parameter_priors, free, explicit)
     reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(1, T=293.15))
     experiment = aquakin.Experiment(
         C0=model.default_concentrations(), t_obs=jnp.array([1.0]), observed_species=["SS"], sigma=1.0
     )
     p0 = model.default_parameters()
-    on = _FisherSetup(reactor, [experiment], free, params=p0, priors=explicit, use_priors=True)
-    off = _FisherSetup(reactor, [experiment], free, params=p0, priors=explicit)
+    on = _FisherSetup(reactor, [experiment], free, params=p0, priors=given)
+    off = _FisherSetup(reactor, [experiment], free, params=p0)
     np.testing.assert_array_equal(on.prior_std, [model.parameter_priors["muH"][1], 1.0])
     np.testing.assert_array_equal(off.prior_mask, [0.0, 0.0])

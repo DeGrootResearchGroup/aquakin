@@ -121,8 +121,7 @@ def test_priors_add_precision(decay_reactor, decay_params):
         params=decay_params,
         transforms={"A_to_B.k": "positive_log"},
         free_ic=FreeICConfig(["A"], prior_log_std=0.5),
-        priors={"A_to_B.k": (0.3, 0.1)},
-        use_priors=True,
+        priors=aquakin.PriorConfig(extra={"A_to_B.k": (0.3, 0.1)}),
     )
     # The rate prior is Gaussian in physical k, so in log k it adds (k/0.1)^2.
     added = np.diag([(K / 0.1) ** 2, 1.0 / 0.5**2])
@@ -182,8 +181,7 @@ def test_priors_on_fixed_parameters_are_ignored(decay_reactor, decay_params):
         decay_reactor,
         _design(),
         ["A_to_B.k"],
-        priors={"not_free.k": (1.0, 0.1)},
-        use_priors=True,
+        priors=aquakin.PriorConfig(extra={"not_free.k": (1.0, 0.1)}),
         **kw,
     )
     np.testing.assert_allclose(with_prior.matrix, data.matrix, rtol=1e-12)

@@ -177,7 +177,7 @@ def gauss_newton_through_solve_fit(simple_model, mode, param):
         target="tank",
         observed_channels=["B"],
         transforms={param: "positive_log"},
-        use_priors=False,
+        priors=None,
         optimizer=aquakin.OptimizerConfig(method="gauss_newton"),
         diff=aquakin.DifferentiationConfig(mode=mode, method="through_solve"),
     )

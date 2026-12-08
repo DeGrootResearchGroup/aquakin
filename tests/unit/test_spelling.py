@@ -165,7 +165,7 @@ RECORDED = {
     "aquakin/integrate/_solver.py": 5,
     "aquakin/integrate/_transforms.py": 1,
     "aquakin/integrate/biofilm.py": 1,
-    "aquakin/integrate/calibrate.py": 7,
+    "aquakin/integrate/calibrate.py": 6,
     "aquakin/integrate/calibration/config.py": 10,
     "aquakin/integrate/calibration/driver.py": 6,
     "aquakin/integrate/calibration/laplace.py": 4,

@@ -185,6 +185,33 @@ class FreeICConfig:
 
 
 @dataclass(frozen=True)
+class PriorConfig:
+    """The Gaussian priors on the free rate parameters.
+
+    Passed as ``priors=`` to the fits (:func:`aquakin.calibrate`,
+    :func:`aquakin.profile_likelihood`, ``Plant.calibrate``), where the default
+    ``PriorConfig()`` applies the model's declared priors, and to the Fisher
+    information and design functions, where the default ``None`` leaves every
+    prior out. ``priors=None`` means no rate priors in both.
+
+    Parameters
+    ----------
+    extra : dict, optional
+        Gaussian priors ``{name: (mean, std)}`` in physical space, added to the
+        objective as ``0.5 * ((p - mean) / std) ** 2``. An entry replaces the
+        model's declared prior for that parameter. Only entries whose name is a
+        free parameter are used. Default ``None`` (none).
+    use_model : bool
+        If ``True`` (default), every free parameter whose model declaration
+        carries a ``prior:`` block contributes that prior too; ``False`` keeps
+        only the ``extra`` ones.
+    """
+
+    extra: dict | None = None
+    use_model: bool = True
+
+
+@dataclass(frozen=True)
 class SamplerConfig:
     """Settings of the posterior sampler, :func:`aquakin.sample_posterior`.
 
