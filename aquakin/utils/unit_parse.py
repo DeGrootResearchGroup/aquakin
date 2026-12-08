@@ -131,7 +131,7 @@ _MICRO_SPELLINGS = str.maketrans({"\u00b5": "u", "\u03bc": "u"})
 # scan prefers ``mol`` over ``m``, ``min`` over ``m``, ``mg`` over ``m`` and
 # ``dm`` (decimetre) over ``d`` (day). ``M`` is molarity and is normalized to
 # ``mol/L`` after parsing.
-_UNIT_SYMBOLS = sorted(
+UNIT_SYMBOLS = sorted(
     [*_PREFIXED_SYMBOLS, *_PREFIXED_BASES, "min", "bar", "Pa", "dm", "m", "L"]
     + ["d", "s", "h", "M", "K"],
     key=len,
@@ -206,7 +206,7 @@ def _tokenize_word(word: str) -> Dimension | None:
         if word[pos] == "_":
             pos += 1
             continue
-        sym = _match_longest(word, pos, _UNIT_SYMBOLS)
+        sym = _match_longest(word, pos, UNIT_SYMBOLS)
         if sym is not None:
             pos += len(sym)
             exp = _read_exponent(word, pos)

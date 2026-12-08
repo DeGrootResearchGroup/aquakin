@@ -6,7 +6,8 @@ The module was split by concern: ``Dimension`` and the unit-string parser are in
 in ``utils/units.py``, which re-exports what moved: the package, the plant
 layer and the tests import from it, some of them private names (``_lex``,
 ``_ProductParser``). The list below is every name defined in the module before
-the split.
+the split, with the parser's symbol list made public as ``UNIT_SYMBOLS``
+(``core/units.py`` reads it).
 """
 
 import importlib
@@ -33,7 +34,7 @@ EXPORTED = [
     "_ProductParser",
     "_SUPERSCRIPT_TO_ASCII",
     "_TO_BASE",
-    "_UNIT_SYMBOLS",
+    "UNIT_SYMBOLS",
     "_VOLUME_LITRE",
     "_WORD_RE",
     "_additive_terms",
