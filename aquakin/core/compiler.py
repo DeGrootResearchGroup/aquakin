@@ -181,8 +181,11 @@ def _compile_precipitation(spec, species_index, condition_fields, derived_fields
     from aquakin.core.precipitation_equilibrium import (
         build_precipitation_equilibrium_derived_fn,
     )
+    from aquakin.core.precipitation_plan import plan_precipitation
 
-    cfg = precip_cfg if isinstance(precip_cfg, dict) else precip_cfg.model_dump()
+    # The block is read once, from the schema-validated spec, and both engines
+    # build from the one plan.
+    plan = plan_precipitation(precip_cfg.model_dump(), species_index)
 
     fn = speciation_fn
     new_fields = list(derived_fields)
@@ -209,13 +212,13 @@ def _compile_precipitation(spec, species_index, condition_fields, derived_fields
         cond = cond | set(produced)
 
     # Kinetic minerals -> SI_/R_ (skips equilibrium-mode minerals).
-    kin_fn, kin_produced, kin_required = build_precipitation_derived_fn(cfg, species_index)
+    kin_fn, kin_produced, kin_required = build_precipitation_derived_fn(plan)
     if kin_produced:
         _add(kin_fn, kin_produced, kin_required, "kinetic")
 
     # Equilibrium-mode minerals -> Xeq_ (the algebraic equilibrium amount), plus
     # a projection fn that snaps a composition onto the precipitation equilibrium.
-    eq = build_precipitation_equilibrium_derived_fn(cfg, species_index)
+    eq = build_precipitation_equilibrium_derived_fn(plan)
     if eq is not None:
         eq_fn, eq_produced, eq_required, equilibrium_project = eq
         _add(eq_fn, eq_produced, eq_required, "equilibrium")

@@ -14,12 +14,10 @@ import pytest
 
 import aquakin
 from aquakin.core.parser import parse_rate_expression
-from aquakin.core.precipitation import build_precipitation_derived_fn
-from aquakin.core.precipitation_equilibrium import (
-    build_precipitation_equilibrium_derived_fn,
-)
+from aquakin.core.precipitation_plan import plan_precipitation
 from aquakin.core.speciation import build_ph_derived_fn
 from aquakin.core.vector_kernel import build_vectorized_rates
+from aquakin.schema.model_spec import MineralIonSpec, MineralSpec, PrecipitationSpec
 
 
 def _load_yaml(text: str):
@@ -278,94 +276,40 @@ def test_speciation_undeclared_species_raises():
         )
 
 
-# --- kinetic precipitation builder validation (core/precipitation.py) --------
+# --- precipitation plan validation (core/precipitation_plan.py) --------------
+# The schema checks each ion's fraction, that an ion has a species unless it is
+# a pH special, and that an equilibrium mineral has a solid (test_model_spec.py,
+# test_precipitation_equilibrium.py). The plan checks what only the compiled
+# state knows: that each species named is declared.
 
 
-def test_precipitation_unknown_fraction_raises():
-    with pytest.raises(ValueError, match="unknown fraction 'bogus'"):
-        build_precipitation_derived_fn(
-            {
-                "minerals": [
-                    {
-                        "name": "m",
-                        "pKsp": 1.0,
-                        "order": 1,
-                        "ions": [
-                            {
-                                "species": "A",
-                                "molar_mass": 1.0,
-                                "count": 1,
-                                "charge": 1,
-                                "fraction": "bogus",
-                            }
-                        ],
-                    }
-                ]
-            },
-            {"A": 0},
-        )
-
-
-def test_precipitation_ion_missing_species_raises():
-    with pytest.raises(ValueError, match="needs a 'species'"):
-        build_precipitation_derived_fn(
-            {
-                "minerals": [
-                    {
-                        "name": "m",
-                        "pKsp": 1.0,
-                        "order": 1,
-                        "ions": [
-                            {
-                                "molar_mass": 1.0,
-                                "count": 1,
-                                "charge": 1,
-                                "fraction": "carbonate",
-                            }
-                        ],
-                    }
-                ]
-            },
-            {"A": 0},
-        )
-
-
-# --- equilibrium precipitation builder validation ---------------------------
-
-
-def test_precipitation_equilibrium_missing_solid_raises():
-    with pytest.raises(ValueError, match="needs a 'solid:' species"):
-        build_precipitation_equilibrium_derived_fn(
-            {
-                "minerals": [
-                    {
-                        "name": "m",
-                        "mode": "equilibrium",
-                        "pKsp": 1.0,
-                        "ions": [{"species": "A", "molar_mass": 1.0, "count": 1, "charge": 1}],
-                    }
-                ]
-            },
-            {"A": 0},
-        )
+def _validated_block(**mineral):
+    return PrecipitationSpec(minerals=[MineralSpec(**mineral)]).model_dump()
 
 
 def test_precipitation_equilibrium_undeclared_solid_raises():
+    block = _validated_block(
+        name="m",
+        mode="equilibrium",
+        solid="Zzz",
+        pKsp=1.0,
+        ions=[MineralIonSpec(species="A", molar_mass=1.0, count=1, charge=1)],
+    )
     with pytest.raises(KeyError, match="solid 'Zzz' is not a declared"):
-        build_precipitation_equilibrium_derived_fn(
-            {
-                "minerals": [
-                    {
-                        "name": "m",
-                        "mode": "equilibrium",
-                        "solid": "Zzz",
-                        "pKsp": 1.0,
-                        "ions": [{"species": "A", "molar_mass": 1.0, "count": 1, "charge": 1}],
-                    }
-                ]
-            },
-            {"A": 0},
-        )
+        plan_precipitation(block, {"A": 0})
+
+
+@pytest.mark.parametrize("mode, solid", [("kinetic", None), ("equilibrium", "A")])
+def test_precipitation_undeclared_ion_species_raises(mode, solid):
+    block = _validated_block(
+        name="m",
+        mode=mode,
+        solid=solid,
+        pKsp=1.0,
+        ions=[MineralIonSpec(species="Zzz", molar_mass=1.0, count=1, charge=1)],
+    )
+    with pytest.raises(KeyError, match="undeclared species 'Zzz'"):
+        plan_precipitation(block, {"A": 0})
 
 
 # --- more compile-time reference validation (core/model.py) ------------------

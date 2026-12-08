@@ -17,7 +17,7 @@ schema in `schema/model_spec.py`, touches the topic):
 | Rule | Loads for | Covers |
 |---|---|---|
 | `core-speciation.md` | `core/ph_solver.py`, `core/speciation.py` | the charge-balance pH solver, derived conditions, the `speciation:` block |
-| `core-precipitation.md` | `core/precipitation.py`, `core/precipitation_equilibrium.py` | the precipitation rate law, the `precipitation:` block, the algebraic equilibrium mode |
+| `core-precipitation.md` | `core/precipitation.py`, `core/precipitation_equilibrium.py`, `core/precipitation_plan.py` | the precipitation rate law, the `precipitation:` block, the algebraic equilibrium mode |
 | `core-rate-functions.md` | `core/nodes.py`, `core/registry.py`, `core/parser.py`, `core/vector_kernel.py` | registering a rate function, authoring a node (one `op`, everything derived), the vectorized rate kernel |
 
 ## Layering

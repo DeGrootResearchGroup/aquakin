@@ -69,6 +69,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import jax
 import jax.numpy as jnp
@@ -80,10 +81,13 @@ from aquakin.core.ph_solver import (
 )
 from aquakin.core.precipitation import (
     _FRACTIONS,
-    ionic_strength_ions,
+    PH_SPECIALS,
     mineral_ionic_strength,
 )
 from aquakin.core.temperature import to_kelvin, van_t_hoff_factor
+
+if TYPE_CHECKING:
+    from aquakin.core.precipitation_plan import PrecipitationPlan
 
 _LN10 = jnp.log(10.0)
 
@@ -158,12 +162,12 @@ class EquilibriumSystem:
     dH_sp: jnp.ndarray
 
 
-def _build_equilibrium_system(minerals_cfg, species_index) -> EquilibriumSystem | None:
+def _build_equilibrium_system(plan: PrecipitationPlan) -> EquilibriumSystem | None:
     """Resolve the equilibrium-mode minerals to an :class:`EquilibriumSystem`:
     the conserved-ion mass-balance system and the per-mineral ion-activity
     products. ``None`` when there are no equilibrium-mode minerals.
     """
-    eq_minerals = [m for m in minerals_cfg if m.get("mode") == "equilibrium"]
+    eq_minerals = plan.of_mode("equilibrium")
     if not eq_minerals:
         return None
 
@@ -173,15 +177,12 @@ def _build_equilibrium_system(minerals_cfg, species_index) -> EquilibriumSystem 
     ion_pos: dict[int, int] = {}
     ion_states: list[int] = []
     for m in eq_minerals:
-        for ion in m["ions"]:
-            frac = ion.get("fraction")
-            if frac in ("proton", "hydroxide"):
+        for ion in m.ions:
+            if ion.fraction in PH_SPECIALS:
                 continue
-            sp = ion["species"]
-            idx = species_index[sp]
-            if idx not in ion_pos:
-                ion_pos[idx] = len(ion_states)
-                ion_states.append(idx)
+            if ion.index not in ion_pos:
+                ion_pos[ion.index] = len(ion_states)
+                ion_states.append(ion.index)
 
     M = len(eq_minerals)
     N = len(ion_states)
@@ -192,34 +193,23 @@ def _build_equilibrium_system(minerals_cfg, species_index) -> EquilibriumSystem 
     mineral_ions: list[list[tuple]] = []  # (kind, count, z2, frac, mm, ion_pos)
     produced: list[str] = []
     for mi, m in enumerate(eq_minerals):
-        if m.get("solid") is None:
-            raise ValueError(
-                f"equilibrium-mode mineral {m['name']!r} needs a 'solid:' species "
-                f"(the precipitated phase the equilibrium amount is reported for)."
-            )
-        if m["solid"] not in species_index:
-            raise KeyError(
-                f"mineral {m['name']!r} solid {m['solid']!r} is not a declared "
-                f"species; declared: {sorted(species_index)}"
-            )
-        solid_idx.append(species_index[m["solid"]])
-        log_ksp_ref.append(-float(m["pKsp"]) * float(_LN10))
-        dH_sp.append(float(m.get("dH_sp", 0.0)))
+        # The schema requires an equilibrium mineral's solid.
+        assert m.solid is not None, "an equilibrium mineral has a solid"
+        solid_idx.append(m.solid)
+        log_ksp_ref.append(-m.pKsp * float(_LN10))
+        dH_sp.append(m.dH_sp)
         ions = []
-        for ion in m["ions"]:
-            frac = ion.get("fraction")
-            count = int(ion["count"])
-            z2 = float(ion["charge"]) ** 2
-            mm = float(ion.get("molar_mass", 1.0))
-            if frac in ("proton", "hydroxide"):
+        for ion in m.ions:
+            frac, count, z2, mm = ion.fraction, ion.count, ion.z2, ion.molar_mass
+            if frac in PH_SPECIALS:
                 ions.append((frac, count, z2, frac, mm, -1))
             else:
-                pos = ion_pos[species_index[ion["species"]]]
+                pos = ion_pos[ion.index]
                 Cmat[mi][pos] += count
                 kind = frac if frac in _FRACTIONS else "free"
                 ions.append((kind, count, z2, frac, mm, pos))
         mineral_ions.append(ions)
-        produced.append(f"Xeq_{m['name']}")
+        produced.append(f"Xeq_{m.name}")
 
     return EquilibriumSystem(
         produced=produced,
@@ -545,20 +535,17 @@ def _accepted(w, totals, Cmat, si_at, excluded):
 
 
 def build_precipitation_equilibrium_derived_fn(
-    config: dict,
-    species_index: dict[str, int],
+    plan: PrecipitationPlan,
 ) -> tuple[Callable, list[str], set[str], Callable] | None:
     """Compile the equilibrium-mode minerals of a ``precipitation:`` block.
 
     Parameters
     ----------
-    config : dict
-        The validated ``precipitation:`` declaration. Minerals with
-        ``mode: equilibrium`` are solved algebraically here; ``mode: kinetic``
-        minerals (the default) are handled by
+    plan : PrecipitationPlan
+        The block resolved by :func:`~aquakin.core.precipitation_plan.plan_precipitation`.
+        Minerals with ``mode: equilibrium`` are solved algebraically here;
+        ``mode: kinetic`` minerals are handled by
         :func:`aquakin.core.precipitation.build_precipitation_derived_fn`.
-    species_index : dict[str, int]
-        Map from species name to state-vector index.
 
     Returns
     -------
@@ -573,17 +560,15 @@ def build_precipitation_equilibrium_derived_fn(
         (each equilibrium solid set to its equilibrium amount, dissolved ions
         rebalanced, mass-conserving).
     """
-    system = _build_equilibrium_system(config["minerals"], species_index)
+    system = _build_equilibrium_system(plan)
     if system is None:
         return None
     produced, solid_idx, Cmat = system.produced, system.solid_idx, system.Cmat
     ion_states, ion_states_arr = system.ion_states, system.ion_states_arr
 
-    pH_field = config.get("pH_field", "pH")
-    temp_field = config.get("temperature_field", "T")
-    temp_units = config.get("temperature_units", "celsius")
-    model = config.get("activity_model", "none")
-    I_offset = float(config.get("ionic_strength_offset", 0.0))
+    temp_field, temp_units = plan.temperature_field, plan.temperature_units
+    pH_field, model = plan.pH_field, plan.activity_model
+    I_offset = plan.ionic_strength_offset
     # Ionic strength for the activity coefficients, built as the kinetic path
     # does: read from ``ionic_strength_field`` when one is set (e.g. the ionic
     # strength a speciation block solved the pH at), otherwise the background
@@ -591,10 +576,10 @@ def build_precipitation_equilibrium_derived_fn(
     # The conserved ions of the equilibrium solve contribute at the equilibrium
     # composition (``ic_solved``); any other mineral ion (one only a kinetic
     # mineral uses) contributes at the current state (``ic_state``).
-    ic_field = config.get("ionic_strength_field")
+    ic_field = plan.ionic_strength_field
     ic_solved: list[tuple] = []
     ic_state: list[tuple] = []
-    for idx, mm, z2, frac in ionic_strength_ions(config["minerals"], species_index):
+    for idx, mm, z2, frac in plan.ionic_strength_ions:
         if idx in ion_states:
             ic_solved.append((ion_states.index(idx), mm, z2, frac))
         else:
@@ -647,7 +632,4 @@ def build_precipitation_equilibrium_derived_fn(
         out = out.at[solid_idx].set(Xeq)
         return out
 
-    required = {pH_field, temp_field}
-    if ic_field is not None and model != "none":
-        required.add(ic_field)
-    return derived, produced, required, project
+    return derived, produced, plan.required_fields(), project
