@@ -135,18 +135,28 @@ nor concentrating it in a few files makes the whole suite fast.
   235 s with coverage or without. The ends of the supported range (3.12 to
   3.15) are guarded by the 3.12 and 3.15 `unit` and `ui` jobs on every PR,
   and the integration and slow tiers run on 3.12 every night (**Nightly
-  checks**, below). It is
-  two `pytest-split`-sharded jobs, each shard a fresh process pool of xdist
-  workers (`-n 2`), **sharded for memory, not speed**, plus the unsharded `ui`
-  job:
-  - **`unit`**: `tests/unit`, `--splits 2`, balanced by the unit durations
-    recorded in `.test_durations` (a test added since the last refresh gets
-    their average). Unit tests compile little, so wall time is what to balance.
-  - **`integration`**: `tests/integration`, `--splits 6`, **even by count on
+  checks**, below). It is three jobs, each a fresh process pool of xdist
+  workers:
+  - **`unit`**: `tests/unit`, one job per Python version at `-n 4`, not
+    sharded. Unit tests compile little, so a worker stays small (the whole
+    tier used about 4 GB on four workers), and the two shards of two workers
+    it used to run in left half of each runner's cores idle. In a 4-core
+    container one job took 252 s against 214 s for the slower of the two
+    shards, so it finishes a little later but takes 40 % less runner time and
+    one install fewer, and it stays well inside the integration shards' time.
+  - **`integration`**: `tests/integration`, `--splits 6` at `-n 2`, **sharded
+    for memory, not speed**, and **even by count on
     purpose**. The run step points `--durations-path` at a file that does not
     exist, so the count split holds whatever `.test_durations` records. A
     worker's memory follows the number of solves it compiles, not their wall
     time, and a duration split could pile many quick solves into one shard.
+    The workers take tests one at a time (xdist's default `--dist load`).
+    `--dist loadscope`, which keeps a module on one worker so its module
+    fixtures are built once, was measured and not adopted: on Python 3.14
+    with coverage and a warm cache, two shards took 1 % and 4 % less time
+    with it (215 against 219 s, 194 against 202 s, two runs each), about the
+    spread between two runs of the same shard, and it would let one large
+    module hold a worker while the other waits.
   - **`ui`**: `tests/ui` (the `aquakin-ui` editor, including the independence
     test that it imports neither `aquakin` nor `jax`), one job per Python
     version, not sharded. The set is small (about 90 tests, a minute and a half
@@ -304,8 +314,8 @@ nor concentrating it in a few files makes the whole suite fast.
   The fast-tier durations are recorded by **`refresh-fast-durations`**, which
   runs with the weekly slow/validation refresh (`refresh-durations`, Mondays,
   or a manual `workflow_dispatch`). It uses the same
-  selection as the fast jobs (at `-n 2`: the integration shards split by count,
-  so their recorded times do not set the split), and its results are merged into the
+  selection and workers as the fast jobs (nothing splits by them: `unit` is
+  one job and the integration shards split by count), and its results are merged into the
   same `.test_durations` by `commit-durations`. That job then runs
   `scripts/check_fast_tier_budget.py` on the fresh times: it fails (after the
   refresh PR is opened, so the refresh is never held up) on a fast-tier test
@@ -686,6 +696,9 @@ install applies via `-c constraints.txt`. A dependency upgrade is then a
 deliberate edit: bump the pin(s) in `constraints.txt` (and the matching floor in
 `pyproject.toml` if the new minimum rises), run the suite, commit. The `lint` job
 does **not** use the lock (it installs only the version-pinned `ruff`).
+Every `setup-python` pip cache is keyed on both `pyproject.toml` and
+`constraints.txt`, so a changed pin starts a fresh cache instead of restoring
+wheels of the old version.
 
 ---
 
