@@ -296,6 +296,20 @@ def test_scenarios_show_each_runs_parameters_and_whether_it_ran():
     assert in_time["lines"] == ["0 of 0 scenarios ran, each a run in time."]
 
 
+def test_a_scenarios_own_influent_tables_are_shown_beside_its_parameters():
+    from aquakin_ui.results import analysis_view
+
+    record = {
+        "storm": {"parameters": {"tank.kla": 240.0}, "influents": {"feed": "storm.csv"}, "outcome": "finished"},
+        "wet": {"parameters": {}, "influents": {"feed": "wet.csv"}, "outcome": "finished"},
+    }
+    (table,) = analysis_view({"kind": "scenarios", "steady": True, "scenarios": record})["tables"]
+    assert table["rows"] == [
+        ["storm", "tank.kla = 240.0, feed from storm.csv", "ran"],
+        ["wet", "feed from wet.csv", "ran"],
+    ]
+
+
 def test_the_scenarios_comparison_is_a_row_per_figure_and_counts_the_compliant_runs():
     """A column per scenario; a failed run's figures show as no value, a
     verdict as its text; the line counts the runs that met every limit."""

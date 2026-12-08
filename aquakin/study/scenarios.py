@@ -2,17 +2,18 @@
 
 A ``scenarios`` study names its runs one of two ways: ``scenarios`` (named sets
 of overrides of plant parameters, ``"<unit>.<setting>"`` or
-``"<model>.<param>"``) or ``sweep`` (one or two parameters over a list of
-values or an even grid; two give every pair). Each override applies on top of
-the study's own ``parameters``. Every run is a simulation with the study's
+``"<model>.<param>"``, and optionally ``influents``, the scenario's own
+influent tables) or ``sweep`` (one or two parameters over a list of values or an
+even grid; two give every pair). Each override applies on top of the study's own
+``parameters``, and a scenario's tables on top of the study's ``influents``. Every run is a simulation with the study's
 simulate settings (``time``, ``streams``, ``states``, ``boundaries``,
 ``observables``), written by the simulate runner into
 ``results/scenarios/<name>/``, which then reads like a simulate study's results.
 
 A run that fails (a steady state that does not converge, a solve that stops) is
 recorded with its error in ``scenarios.yaml`` and the others still run; the
-study fails only when every one does. The plant is built once, so the runs
-share its compiled solve.
+study fails only when every one does. The plant is built once per set of
+influent tables, so the runs that share their tables share its compiled solve.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ import re
 import shutil
 from pathlib import Path
 
+from aquakin.plant import Plant
 from aquakin.plant.saved.statistics import write_summaries
 from aquakin.plant.saved.writer import named_parameters
 from aquakin.study.common import (
@@ -50,13 +52,19 @@ __all__ = [
     "MAX_SWEPT",
     "run_scenarios",
     "scenario_comparison",
+    "scenario_influents",
     "scenario_overrides",
+    "scenario_plant",
     "scenario_record",
     "scenario_results",
 ]
 
 #: The most parameters a sweep varies together (their every combination is run).
 MAX_SWEPT = 2
+
+#: The key of a scenario that names its own influent tables, beside its parameter
+#: values (a parameter's name always holds a dot, so none can take it).
+INFLUENTS = "influents"
 
 #: A scenario's name: a folder name on every system.
 _NAME = re.compile(r"[A-Za-z0-9_.-]+")
@@ -100,7 +108,10 @@ def scenario_overrides(study) -> dict[str, dict[str, float]]:
                     f"scenarios: {name!r} is not a scenario name: use letters, digits, "
                     f"'_', '-' and '.' (it names the scenario's results folder)"
                 )
-        return {name: dict(overrides) for name, overrides in study.scenarios.items()}
+        return {
+            name: {k: v for k, v in scenario.items() if k != INFLUENTS}
+            for name, scenario in study.scenarios.items()
+        }
     if len(study.sweep) > MAX_SWEPT:
         raise StudyError(
             f"sweep: a sweep varies at most {MAX_SWEPT} parameters (it runs every "
@@ -117,19 +128,76 @@ def scenario_overrides(study) -> dict[str, dict[str, float]]:
     }
 
 
-def _check_overrides(plant, study, runs: dict) -> None:
-    """Every override names a parameter of the plant, checked before any run.
+def scenario_influents(study) -> dict[str, dict[str, str]]:
+    """Each named scenario's own influent tables.
+
+    Parameters
+    ----------
+    study
+        The study's settings.
+
+    Returns
+    -------
+    dict of str to dict of str to str
+        ``{name: {influent unit: table}}``, the tables relative to the study
+        folder, for each scenario that names any; a sweep's points name none.
+    """
+    return {
+        name: dict(scenario[INFLUENTS])
+        for name, scenario in study.scenarios.items()
+        if scenario.get(INFLUENTS)
+    }
+
+
+def scenario_plant(folder: Path, study, name: str) -> StudyPlant:
+    """The plant the run ``name`` of a scenarios study runs: the study's, with
+    the scenario's own influent tables in place of the study's for the
+    influents it names.
+
+    Parameters
+    ----------
+    folder : pathlib.Path
+        The study folder.
+    study
+        Its settings.
+    name : str
+        The scenario (or sweep point).
+
+    Returns
+    -------
+    StudyPlant
+    """
+    base = study_plant(folder, study)
+    own = scenario_influents(study).get(name, {})
+    tables = {unit: (folder / table).resolve() for unit, table in own.items()}
+    return StudyPlant(base.flowsheet, {**base.influents, **tables})
+
+
+def _plants(folder: Path, study, runs: dict) -> dict:
+    """Each run's target and plant, a plant built once per set of tables and
+    checked before any run: every override names a parameter of it.
 
     Raises
     ------
     StudyError
-        Naming the scenario and the plant's "did you mean" message.
+        Naming the scenario: an influent that is not one of the flowsheet,
+        or the plant's "did you mean" message for an override.
     """
+    built: dict[tuple, Plant] = {}
+    plants = {}
     for name, overrides in runs.items():
+        target = scenario_plant(folder, study, name)
+        key = tuple(sorted(target.influents.items()))
         try:
-            plant.parameter_values({**study.parameters, **overrides})
+            if key not in built:
+                built[key] = target.build()
+            built[key].parameter_values({**study.parameters, **overrides})
+        except StudyError as exc:
+            raise StudyError(f"scenario {name!r}: {exc}") from None
         except KeyError as exc:
             raise StudyError(f"scenario {name!r}: {exc.args[0]}") from None
+        plants[name] = (target, built[key])
+    return plants
 
 
 def run_scenarios(folder: Path, study, out: Path, progress) -> list[Path]:
@@ -162,12 +230,11 @@ def run_scenarios(folder: Path, study, out: Path, progress) -> list[Path]:
     from aquakin.progress import report
 
     report(progress, "setup", 0, None, "building the plant")
-    target = study_plant(folder, study)
-    plant = target.build()
     runs = scenario_overrides(study)
-    _check_overrides(plant, study, runs)
+    plants = _plants(folder, study, runs)
+    own_tables = scenario_influents(study)
     settings = evaluation_settings(study, study.time is None, "each scenario is")
-    index_inputs = simulate_index_inputs(target.flowsheet, study)
+    index_inputs = simulate_index_inputs(study_plant(folder, study).flowsheet, study)
     # Every row gives each parameter any scenario overrides (a baseline's own
     # value included), so the table compares like with like.
     varied = list(dict.fromkeys(p for overrides in runs.values() for p in overrides))
@@ -177,6 +244,10 @@ def run_scenarios(folder: Path, study, out: Path, progress) -> list[Path]:
     written: list[Path] = []
     for i, (name, overrides) in enumerate(runs.items()):
         report(progress, "scenarios", i, len(runs), f"scenario {name}")
+        target, plant = plants[name]
+        given: dict[str, dict] = {"parameters": overrides}
+        if name in own_tables:
+            given["influents"] = own_tables[name]
         params = plant.parameter_values({**study.parameters, **overrides})
         named = named_parameters(plant, params)
         rows[name] = {p: named[p] for p in varied}
@@ -189,7 +260,7 @@ def run_scenarios(folder: Path, study, out: Path, progress) -> list[Path]:
             # A steady state that does not converge, or a solve that stops:
             # this scenario's results are dropped and the others still run.
             shutil.rmtree(sub)
-            record[name] = {"parameters": overrides, "outcome": "failed", "error": str(exc)}
+            record[name] = {**given, "outcome": "failed", "error": str(exc)}
             continue
         evaluation = _evaluate(sub, target, study, name, settings)
         figures, figure_units = evaluation_figures(evaluation)
@@ -197,7 +268,7 @@ def run_scenarios(folder: Path, study, out: Path, progress) -> list[Path]:
         units |= figure_units
         files += write_evaluation(sub, evaluation)
         written += [*files, *write_summaries(sub, index_inputs)]
-        record[name] = {"parameters": overrides, "outcome": "finished"}
+        record[name] = {**given, "outcome": "finished"}
     report(progress, "scenarios", len(runs), len(runs), "done")
     if not any(r["outcome"] == "finished" for r in record.values()):
         errors = "; ".join(f"{n}: {r['error']}" for n, r in record.items())
@@ -248,8 +319,9 @@ def scenario_record(out: Path) -> dict[str, dict]:
     Returns
     -------
     dict of str to dict
-        ``{name: {"parameters", "outcome", "error"}}`` in the study's order
-        (``error`` for a run that failed); empty when there is no record.
+        ``{name: {"parameters", "influents", "outcome", "error"}}`` in the
+        study's order (``influents`` for a scenario with tables of its own,
+        ``error`` for a run that failed); empty when there is no record.
     """
     record = _scenarios_file(out).get("scenarios")
     return record if isinstance(record, dict) else {}
