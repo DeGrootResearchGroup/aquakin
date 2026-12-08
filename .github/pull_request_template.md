@@ -1,6 +1,6 @@
 Closes #N
 <!-- The first lines, up to a blank line, name the issue, one per line; the
-required `issue link` check reads them (CLAUDE.md, "Pushing and merging"):
+required `issue link` check reads them (.claude/rules/pull-requests.md):
   Closes #N                    this PR finishes issue N
   Part of #N: step 2           the steps of N's checklist this PR finishes,
                                ticked when it merges; add "(in part)" to leave

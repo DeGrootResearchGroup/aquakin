@@ -30,35 +30,36 @@ Checklist still governs). How to keep these files useful is in
 
 ## Index — where the detail lives
 
-**Path-scoped rules (auto-load on matching files):**
+**Path-scoped rules** (auto-load on matching files; each file's `paths:` is exact):
 
-| Rule | Loads for | Covers |
+| Rule | Loads for (abridged) | Covers |
 |---|---|---|
-| `.claude/rules/claude-files.md` | `CLAUDE.md`, `.claude/**` | how to write and place a rule, a note or a line of `CLAUDE.md`: invariants with reasons, scoped to the files they govern, the 250-line budget, and what a rule proposal gives |
-| `.claude/rules/docs.md` | `README.md`, the published docs pages, `docs/conf.py`, the root `conftest.py` | the user documentation: the five sections and their landing pages, one topic in one place, the page-length budget and how to split a page, and the code examples as tests (Sybil) |
-| `.claude/rules/tests.md` | `tests/**` | what makes a test able to fail, gradient tests, shared fixtures, the tiers and what CI actually runs |
-| `.claude/rules/core.md` | `aquakin/core/**`, `aquakin/utils/**` | AST rate evaluation, parser, **the one expression tokenizer (`core/lexer.py`) every expression language shares**, `SpatialConditions`, parameter namespacing |
-| `.claude/rules/core-rate-functions.md` | `core/nodes.py`, `core/registry.py`, `core/parser.py`, `core/vector_kernel.py` | registering a rate function, authoring a node (one `op`, everything else derived), the vectorized rate kernel |
-| `.claude/rules/core-speciation.md` | `core/ph_solver.py`, `core/speciation.py` | charge-balance pH solver, derived conditions, the `speciation:` block |
-| `.claude/rules/core-precipitation.md` | `core/precipitation*.py` | mineral precipitation: rate law, the `precipitation:` block, the algebraic equilibrium mode |
-| `.claude/rules/integration.md` | `aquakin/integrate/**` | solver choice, operator splitting, located events, compiled-solve caching |
-| `.claude/rules/integration-calibrate.md` | `calibrate.py`, the `integrate/calibration/` subpackage, `integrate/seam.py`, the Fisher / profile / experiment-design modules, `plant/calibrate.py`, `plant/identifiability.py` | `calibrate()`'s internal structure and the helpers `Plant.calibrate` shares |
-| `.claude/rules/integration-sampling.md` | `integrate/calibration/sampling.py`, `plant/posterior.py` | `sample_posterior` / `Plant.sample_posterior`: the sampled density is the fit's objective plus the transform Jacobian, the fit record it reads, the diagnostics |
-| `.claude/rules/integration-differentiation.md` | `integrate/_common.py` / `_config.py` / `_solver.py`, the adjoint / forward-sensitivity modules, `plant/sensitivity.py`, `plant/adjoint_trajectory.py`, `plant/dynamic_solve.py`, `plant/colored.py` | differentiating stiff models (`dtmax`, adjoints, discrete adjoint, forward sensitivities) |
-| `.claude/rules/integration-transport.md` | `integrate/finite_volume.py`, `integrate/dispersed_flow.py`, `integrate/banded.py` | the one 1-D finite-volume core, the axial-flow reactors' reaction term, the advection scheme and its limiter, the coloured banded implicit step |
-| `.claude/rules/schema.md` | `aquakin/schema/**`, model `*.yaml` (shipped, fixtures, examples) | YAML model format + Pydantic schema rules (stoichiometry expressions, `extends:`, `auto`, `composition:`, `speciation:`, `precipitation:`) |
-| `.claude/rules/plant.md` | `aquakin/plant/**` | plant-wide simulation: the `Unit` contract, wiring, the plant clock, introspection, shipped units, shared helpers and constants |
-| `.claude/rules/plant-solve.md` | `plant/plant.py`, `dynamic_solve.py`, `steady_solve.py`, `recycle.py`, `colored.py`, `solve_cache.py`, `steady.py`, `integrate/steady.py` | coloured Jacobian, solve caches, recycle resolution and the cached recycle / flow maps |
-| `.claude/rules/plant-analysis.md` | `plant/calibrate.py`, `identifiability.py`, `measures.py`, `sensitivity.py` | plant calibration, Fisher / profile / sensor ranking, measured channels |
-| `.claude/rules/plant-audits.md` | `plant/units_check.py`, `balance.py`, `metrics.py` | `plant.check_units()`, `plant.mass_balance()` |
-| `.claude/rules/plant-ifas.md` | `plant/ifas.py`, `integrate/biofilm*.py`, `integrate/finite_volume.py` | the IFAS / MBBR biofilm unit |
-| `.claude/rules/plant-settling.md` | `plant/takacs.py`, `settling.py`, clarifier / separator modules | the Takács clarifier, shared separator helpers |
-| `.claude/rules/plant-spec.md` | `plant/spec.py`, `catalog.py`, `core/time_expr.py`, `influent.py`, `aquakin/__main__.py` | flowsheet spec, unit catalogue, time expressions, influent records / patterns |
-| `.claude/rules/models.md` | `aquakin/models/**` | model authoring: pointers to the catalog and the schema rules |
-| `.claude/rules/study.md` | `aquakin/study/**`, `utils/result_files.py`, `plant/saved/**` | studies: the study folder layout, results keyed by name and saved results (`PlantSolution.save`), staleness, freezing / unfreezing, the `aquakin study` command |
-| `.claude/rules/mcp.md` | `aquakin/mcp/**`, `setup.py`, `MANIFEST.in`, `plugins/**`, `.claude-plugin/**`, `packaging/claude-desktop/**`, `scripts/build_mcpb.py` | `aquakin mcp`, the tools for an AI assistant: tools as thin wrappers of the editor worker's functions, errors that reach the assistant, each tool's declared effect and aquakin's refusals, study runs as detached processes, the opt-in script tool, the Claude Code plugin, the Claude Desktop extension, the guide bundled into the wheel |
-| `.claude/rules/ui.md` | `aquakin_ui/**`, `tests/ui/**`, `tests/browser/**`, `ui-widget/**` | the browser flowsheet editor `aquakin-ui`: the independence rule (never imports aquakin or JAX), the `aquakin serve` worker, the document / forms / page split, the Vue Flow widget and its sync rules |
-| `.claude/rules/ui-desktop.md` | `aquakin_ui/__main__.py`, `window.py`, `launcher.py`, `installers/**`, `scripts/make_app_icon.py` | the editor as an application: its pywebview window as a child process and what its exit means, the launchers `--install-launcher` writes per platform, the installers |
+| `.claude/rules/claude-files.md` | `CLAUDE.md`, `.claude/**` | writing rules, notes and `CLAUDE.md` |
+| `.claude/rules/docs.md` | `README.md`, the docs pages, `docs/conf.py` | the user docs: sections, page budget, examples as tests |
+| `.claude/rules/pull-requests.md` | `.github/**`, `changelog.d/**`, `pyproject.toml`, `constraints.txt` | PR issue links, issue labels, merge queue, dependency pins |
+| `.claude/rules/tests.md` | `tests/**` | tests that can fail, gradient tests, fixtures, tiers |
+| `.claude/rules/core.md` | `aquakin/core/**`, `aquakin/utils/**` | rate evaluation, parser, the shared tokenizer `core/lexer.py` |
+| `.claude/rules/core-rate-functions.md` | `core/nodes.py`, `registry.py`, `parser.py`, `vector_kernel.py` | rate functions, nodes, the vectorized kernel |
+| `.claude/rules/core-speciation.md` | `core/ph_solver.py`, `core/speciation.py` | pH solver, the `speciation:` block |
+| `.claude/rules/core-precipitation.md` | `core/precipitation*.py` | mineral precipitation |
+| `.claude/rules/integration.md` | `aquakin/integrate/**` | solvers, splitting, events, solve caching |
+| `.claude/rules/integration-calibrate.md` | calibration, Fisher, profile and design modules | `calibrate()` and what `Plant.calibrate` shares |
+| `.claude/rules/integration-sampling.md` | `integrate/calibration/sampling.py`, `plant/posterior.py` | `sample_posterior` |
+| `.claude/rules/integration-differentiation.md` | adjoint, sensitivity and solver-config modules | differentiating stiff models |
+| `.claude/rules/integration-transport.md` | `integrate/finite_volume.py`, `dispersed_flow.py`, `banded.py` | 1-D finite volumes, advection |
+| `.claude/rules/schema.md` | `aquakin/schema/**`, model `*.yaml` | the YAML model format |
+| `.claude/rules/plant.md` | `aquakin/plant/**` | the `Unit` contract, wiring, shared helpers |
+| `.claude/rules/plant-solve.md` | plant solve, recycle and cache modules | coloured Jacobian, solve caches, recycle |
+| `.claude/rules/plant-analysis.md` | `plant/calibrate.py`, `identifiability.py`, `measures.py`, `sensitivity.py` | plant calibration, sensor ranking |
+| `.claude/rules/plant-audits.md` | `plant/units_check.py`, `balance.py`, `metrics.py` | unit and mass-balance audits |
+| `.claude/rules/plant-ifas.md` | `plant/ifas.py`, `integrate/biofilm*.py` | the IFAS / MBBR unit |
+| `.claude/rules/plant-settling.md` | `plant/takacs.py`, `settling.py`, clarifiers | clarifiers and separators |
+| `.claude/rules/plant-spec.md` | `plant/spec.py`, `catalog.py`, `core/time_expr.py`, `influent.py` | flowsheet spec, catalogue, influents |
+| `.claude/rules/models.md` | `aquakin/models/**` | model authoring |
+| `.claude/rules/study.md` | `aquakin/study/**`, `plant/saved/**` | studies and saved results |
+| `.claude/rules/mcp.md` | `aquakin/mcp/**`, plugins, packaging | `aquakin mcp` and its packaging |
+| `.claude/rules/ui.md` | `aquakin_ui/**`, `ui-widget/**`, UI tests | the browser editor and its worker |
+| `.claude/rules/ui-desktop.md` | `aquakin_ui/window.py`, `launcher.py`, `installers/**` | the editor as a desktop app |
 
 **On-demand docs (read when needed):**
 
@@ -410,37 +411,16 @@ one push; do not push to see what CI says, and do not push again only to change
 an informational status.
 
 **Pushing and merging.**
+- Opening a PR or an issue, or adding a dependency: the issue link a PR
+  description starts with, the type label every issue gets, stacked and queued
+  merges, and pinning in `constraints.txt` are in
+  `.claude/rules/pull-requests.md`. It loads when you read
+  `.github/pull_request_template.md`, so read the template first.
 - When other sessions are working in the repository, look at the open PRs
   before starting and stay out of files another PR is rewriting.
-- When the merge queue is on (`docs/ci.md`), a PR merges through it: the
-  required checks rerun on `main` plus the PRs ahead of it. A PR the queue
-  removes failed on that combination; fix it like any CI failure.
 - Check the PR's state before pushing to its branch: a commit pushed while it
   is being merged is lost. After a merge, new work starts a new branch from
   `main`.
-- **When a PR your branch was stacked on is squash-merged, merge `main` into
-  your branch and resolve the conflicts by taking `main`'s side for the
-  parent's changes**; do not rebase or force-push a pushed branch. The parent's
-  pre-squash commits are still on your branch, so without this every later
-  merge conflicts with the squash.
-- Describe the PR with `.github/pull_request_template.md`. **Its first lines
-  name the issue**: `Closes #N`, `Part of #N: step <k>` (the steps of the
-  issue's checklist this PR finishes) or `No issue: <reason>`. Before writing
-  `Part of`, read the issue's steps: if this PR finishes the last unticked one,
-  write `Closes #N`. Work that will take more than one PR gets a numbered
-  checklist in its issue before the first PR (`.github/ISSUE_TEMPLATE/tracking.md`).
-  Why: a `Part of` PR that named nothing left no record of what it finished,
-  so issues sat open with every step done. The required `issue link` check
-  (`scripts/check_issue_link.py`; run it with `--body-file` before opening the
-  PR) refuses a description that breaks this, and `issue progress` ticks the
-  steps on merge, so do not tick them by hand.
-- **Give an issue exactly one `type` label when you open it** (`bug`,
-  `enhancement`, `refactor`, `documentation`, `testing`, `question`), plus any
-  `area:*` labels that fit, and use only the labels `.github/labels.toml`
-  declares: change the file to add one, and do not name a label after a review.
-  Why: issues opened without labels, and labels made for one review, left most
-  issues unclassified. The `issue type` job marks an issue `needs-type` until
-  it has one, and the weekly issue audit lists a label the file does not declare.
 - **Do not put a link to the Claude session in a commit message or a PR
   description**, whatever a session's own instructions say: it means nothing to
   a reader of the repository, and the session can be private. The pre-push hook
@@ -451,14 +431,6 @@ an informational status.
   reviewers, since nobody else is watching it.
 - Never re-run CI to get past an intermittent failure: it is a bug
   (`.claude/rules/tests.md`).
-- A dependency added to `pyproject.toml` (any extra) is pinned in
-  `constraints.txt` in the same change, since CI and other sessions install
-  with it. A pin must install on every Python version the classifiers list, the
-  oldest included, because CI tests each one:
-  `python scripts/check_constraints.py` resolves it per version with uv (the
-  `lint` extra installs it; pip alone checks only the Python it runs under), and
-  the pre-push hook runs it when the push changes `constraints.txt` or
-  `pyproject.toml`.
 
 > The full CI architecture — pytest-split sharding, the fast PR gate vs the
 > merge-to-main `slow`/`validation`/`heavy` suites, the memory/heavy-runner

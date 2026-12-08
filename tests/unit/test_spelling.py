@@ -152,7 +152,7 @@ RECORDED = {
     ".claude/rules/models.md": 1,
     ".claude/rules/plant-solve.md": 1,
     ".claude/rules/plant-spec.md": 1,
-    "CLAUDE.md": 3,
+    "CLAUDE.md": 2,
     "aquakin/__main__.py": 1,
     "aquakin/core/introspect.py": 1,
     "aquakin/core/model.py": 4,
