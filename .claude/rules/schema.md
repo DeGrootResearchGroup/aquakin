@@ -59,7 +59,7 @@ shipped model is: `docs/model_catalog.md`.
   species. **When you change a species' `units`, update every `molar_mass`
   that refers to it**; otherwise pH and saturation indices shift silently.
 - The load-time audit (`_audit_speciation_molar_mass` in
-  `schema/model_spec.py`) only warns (`SpeciationUnitsWarning`), skips blank,
+  `schema/precipitation.py`) only warns (`SpeciationUnitsWarning`), skips blank,
   unparseable and non-mass / non-molar units, and must keep **zero false
   positives on every shipped model**
   (`test_speciation_units_audit.py::test_shipped_models_do_not_warn`). Do not

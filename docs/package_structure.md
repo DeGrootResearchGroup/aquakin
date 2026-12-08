@@ -71,6 +71,8 @@ aquakin/
 │   │
 │   ├── schema/
 │   │   ├── model_spec.py          # Pydantic models
+│   │   ├── precipitation.py         # the reactions a precipitation: block implies, and the
+│   │   │                            #   molar-mass audit of speciation: / precipitation:
 │   │   ├── inheritance.py           # model.extends: merge a base + add/modify/remove
 │   │   └── loader.py                # YAML -> (resolve extends) -> Pydantic -> CompiledModel
 │   │
