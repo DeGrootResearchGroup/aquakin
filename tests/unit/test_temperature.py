@@ -166,3 +166,18 @@ def test_core_converts_celsius_in_one_place():
     core = Path(aquakin.__file__).parent / "core"
     spelled = [p.name for p in sorted(core.rglob("*.py")) if "273.15" in p.read_text()]
     assert spelled == ["temperature.py"]
+
+
+def test_layers_above_core_take_the_offset_from_core():
+    """The plant and study layers convert between their kelvin state and the
+    °C they show through ``ZERO_CELSIUS`` too, so no module outside
+    ``aquakin/core`` spells 273.15."""
+    from pathlib import Path
+
+    package = Path(aquakin.__file__).parent
+    spelled = [
+        str(p.relative_to(package))
+        for p in sorted(package.rglob("*.py"))
+        if p.relative_to(package).parts[0] != "core" and "273.15" in p.read_text()
+    ]
+    assert spelled == []

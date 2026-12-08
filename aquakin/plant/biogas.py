@@ -14,6 +14,7 @@ import jax
 import jax.numpy as jnp
 
 from aquakin.core.gases import R_GAS
+from aquakin.core.temperature import ZERO_CELSIUS
 from aquakin.integrate._common import native_time_factor
 from aquakin.plant._constants import CH4_G_PER_MOL, PA_PER_BAR
 from aquakin.plant.errors import NoDigesterError
@@ -226,4 +227,4 @@ def digester_feed_temperature(plant, solution, params, default_C: float):
         ``(n_t,)``, or ``default_C`` when the streams carry no temperature.
     """
     feed = plant.stream(solution, digester_feed(plant), params)
-    return default_C if feed.T is None else jnp.asarray(feed.T) - 273.15  # K -> °C
+    return default_C if feed.T is None else jnp.asarray(feed.T) - ZERO_CELSIUS  # K -> °C
