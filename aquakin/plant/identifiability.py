@@ -58,6 +58,7 @@ from aquakin.integrate._common import (
 )
 from aquakin.integrate._transforms import dphysical_dunconstrained
 from aquakin.integrate.calibrate import FreeICConfig, OptimizerConfig
+from aquakin.integrate.calibration.config import PriorConfig
 from aquakin.integrate.experiment_design import CandidateScore
 from aquakin.integrate.fisher import FisherInformation
 from aquakin.integrate.profile import ProfileResult, SweepConfig
@@ -206,8 +207,7 @@ def plant_fisher_information(
     y0=None,
     params: jnp.ndarray | None = None,
     transforms: dict[str, str] | None = None,
-    priors: dict[str, tuple[float, float]] | None = None,
-    use_priors: bool = False,
+    priors: PriorConfig | None = None,
     mode: str = "forward",
     time_unit: str | None = None,
     integrator=None,
@@ -268,12 +268,10 @@ def plant_fisher_information(
     transforms : dict, optional
         Per-parameter transform override (``"positive_log"``, ``"logit"``,
         ``"none"``); otherwise each parameter's model-declared transform.
-    priors : dict, optional
-        Gaussian priors ``{name: (mean, std)}`` in physical space, added with
-        ``use_priors``.
-    use_priors : bool, optional
-        Add the prior precision (model-declared priors overridden by
-        ``priors``) to ``F``. Default ``False``: the information from the data
+    priors : PriorConfig, optional
+        Add the prior precision of the rate priors ``priors`` selects to ``F``
+        (see :class:`aquakin.PriorConfig`; ``PriorConfig()`` takes the
+        model-declared ones). Default ``None``: the information from the data
         alone.
     mode : {"forward", "reverse"}, optional
         ``"forward"`` (default) takes the sensitivity from
@@ -336,7 +334,6 @@ def plant_fisher_information(
         params=params,
         transforms=transforms,
         priors=priors,
-        use_priors=use_priors,
         mode=mode,
         time_unit=time_unit,
         integrator=integrator,
@@ -427,7 +424,6 @@ class _PlantDesign:
         params,
         transforms,
         priors,
-        use_priors,
         mode,
         time_unit,
         integrator,
@@ -473,7 +469,7 @@ class _PlantDesign:
         plant0 = self.plants[0]
         self.p0 = plant0.default_parameters() if params is None else plant0._coerce_params(params)
         self.n_given = int(self.p0.shape[0] if params is None else jnp.shape(params)[0])
-        self.active_priors = _information_priors(self.ns, free_params, priors, use_priors)
+        self.active_priors = _information_priors(self.ns, free_params, priors)
 
         self.runs = []
         for r in range(self.n_runs):
@@ -730,8 +726,7 @@ def plant_rank_sensor_sets(
     t_span=None,
     y0=None,
     transforms: dict[str, str] | None = None,
-    priors: dict[str, tuple[float, float]] | None = None,
-    use_priors: bool = False,
+    priors: PriorConfig | None = None,
     mode: str = "forward",
     time_unit: str | None = None,
     integrator=None,
@@ -745,7 +740,7 @@ def plant_rank_sensor_sets(
     measure. Each candidate is scored as ``criterion(F)``, with ``F`` the
     Fisher information of the base set plus the candidate (their noise is
     independent, so the information adds), plus the prior with
-    ``use_priors``. The sensitivity is solved **once** per parameter vector:
+    ``priors``. The sensitivity is solved **once** per parameter vector:
     every stream any candidate reads is observed whole, and each candidate then
     costs only a column selection and a small matrix product.
 
@@ -774,7 +769,7 @@ def plant_rank_sensor_sets(
         ``(n_draw, n_params)`` parameter vectors, e.g. from a prior or a
         calibration posterior. The criterion is averaged over them (robust
         design), one sensitivity solve per draw; ``params`` is then ignored.
-    t_span, y0, transforms, priors, use_priors, mode, time_unit, integrator, diff, sensitivity_options
+    t_span, y0, transforms, priors, mode, time_unit, integrator, diff, sensitivity_options
         As for :func:`plant_fisher_information`.
     progress : callable, optional
         Called with a :class:`aquakin.Progress` (stage ``"design"``) before each
@@ -816,7 +811,6 @@ def plant_rank_sensor_sets(
         params=params,
         transforms=transforms,
         priors=priors,
-        use_priors=use_priors,
         mode=mode,
         time_unit=time_unit,
         integrator=integrator,
@@ -960,7 +954,7 @@ def plant_profile_likelihood(
     **calibrate_kwargs
         Forwarded to every :meth:`Plant.calibrate` call: ``target``,
         ``observed_channels``, ``observables``, ``observation_units``,
-        ``t_span``, ``y0``, ``transforms``, ``time_unit``, ``priors``, ``use_priors``,
+        ``t_span``, ``y0``, ``transforms``, ``time_unit``, ``priors``,
         ``check_finite``, ``integrator``, ``diff``. The inner fits force
         ``laplace=False``.
     progress : callable, optional

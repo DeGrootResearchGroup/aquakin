@@ -56,6 +56,7 @@ from aquakin.integrate.particle import (
     integrate_ensemble,
 )
 from aquakin.integrate.pfr import PFRSolution, PlugFlowReactor
+from aquakin.integrate.calibration.config import PriorConfig
 from aquakin.integrate.profile import ProfileResult, SweepConfig, profile_likelihood
 from aquakin.integrate.calibration.config import SamplerConfig
 from aquakin.integrate.calibration.result import PosteriorSamples, load_calibration
@@ -145,6 +146,7 @@ __all__ = [
     "PlugFlowReactor",
     "PosteriorSamples",
     "PredictiveBand",
+    "PriorConfig",
     "ProfileResult",
     "SamplerConfig",
     "ScenarioComparison",

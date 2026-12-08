@@ -166,12 +166,13 @@ array; an empty cell is again `NaN`.
 
 A prior is a Gaussian belief about a parameter, `(mean, std)` in physical
 units, added to the objective as `0.5 * ((p - mean) / std) ** 2`. Pass priors
-by name with `priors=`; only free parameters use them:
+by name with `priors=aquakin.PriorConfig(extra=...)`; only free parameters use
+them:
 
 ```python
 result_prior = aquakin.calibrate(reactor, C0, observations, t_obs, free_params,
                                  observed_species=observed, loss="nll", sigma=sigma,
-                                 priors={"O3_Br_direct.k1": (160.0, 40.0)})
+                                 priors=aquakin.PriorConfig(extra={"O3_Br_direct.k1": (160.0, 40.0)}))
 result_prior.priors_applied     # {'O3_Br_direct.k1': (160.0, 40.0)}
 ```
 
@@ -181,10 +182,11 @@ result_prior.priors_applied     # {'O3_Br_direct.k1': (160.0, 40.0)}
 A model can also declare priors on its parameters with a `prior:` block
 ([Model file format](model_format.md#bounds-transforms-and-priors)); the
 shipped `asm1`, `adm1` and `wats_*` models do. **These are applied by
-default** (`use_priors=True`) to every free parameter that declares one, so a
-fit of those models is pulled toward the literature values unless you say
-otherwise. An entry in `priors=` replaces the declared prior of that
-parameter, and `use_priors=False` ignores the declared ones. Check
+default** (the default `priors=aquakin.PriorConfig()`) to every free parameter
+that declares one, so a fit of those models is pulled toward the literature
+values unless you say otherwise. An `extra` entry replaces the declared prior
+of that parameter, `PriorConfig(use_model=False)` ignores the declared ones,
+and `priors=None` applies no rate prior at all. Check
 `result.priors_applied` to see which priors a fit used. A fitted initial pool
 takes a prior in log space with `FreeICConfig(prior_log_std=)`.
 

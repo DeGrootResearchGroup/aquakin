@@ -294,7 +294,7 @@ def decay_fit(simple_model):
                 observed_species=["A"],
                 loss="nll",
                 sigma=jnp.asarray(DECAY_SIGMA),
-                priors=priors,
+                priors=aquakin.PriorConfig(extra=priors),
                 laplace=laplace,
                 free_ic=(
                     aquakin.FreeICConfig(["A"], bounds=(0.1, 10.0), prior_log_std=ic_prior_log_std)

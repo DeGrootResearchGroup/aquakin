@@ -64,7 +64,7 @@ def _fit_options(study: _Study, start=None) -> dict:
     optimizer. With ``start`` (a full parameter vector), the optimizer starts
     there alone, in place of the study's starts: how a posterior study re-enters
     a saved fit at its optimum without changing what is fitted."""
-    from aquakin import OptimizerConfig
+    from aquakin import OptimizerConfig, PriorConfig
 
     if start is None:
         optimizer = OptimizerConfig(n_starts=study.n_starts, max_iter=study.max_iter)
@@ -74,7 +74,7 @@ def _fit_options(study: _Study, start=None) -> dict:
         transforms=dict(study.transforms) or None,
         loss="nll",
         sigma=_fit_sigma(study),
-        use_priors=study.use_priors,
+        priors=PriorConfig(use_model=study.use_priors),
         optimizer=optimizer,
     )
 

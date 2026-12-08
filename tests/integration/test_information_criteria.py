@@ -71,7 +71,7 @@ def data():
 def _fit(reactor, obs, **kw):
     kw.setdefault("loss", "nll")
     kw.setdefault("laplace", False)
-    kw.setdefault("use_priors", False)
+    kw.setdefault("priors", None)
     C0 = kw.pop("C0", reactor.model.default_concentrations())
     t_obs = kw.pop("t_obs", jnp.asarray(T_OBS))
     return aquakin.calibrate(
@@ -145,7 +145,7 @@ def test_prior_is_excluded_from_the_log_likelihood(shared_decay_reactor, data, k
     top, and the criteria warn. Refitting as the warning advises gives the
     prior-free fit, whose likelihood is higher and which does not warn."""
     prior = (0.2, 0.003)  # the data alone determine k to about 1e-3
-    fit = _fit(shared_decay_reactor, jnp.asarray(data), sigma=jnp.asarray(SIGMA), priors={K: prior})
+    fit = _fit(shared_decay_reactor, jnp.asarray(data), sigma=jnp.asarray(SIGMA), priors=aquakin.PriorConfig(extra={K: prior}, use_model=False))
     k_map = fit.params_named[K]
     assert k_map > 1.1 * known_fit.params_named[K]  # pulled towards the prior
     expected, tol = _gauss_loglik(data, _decay(k_map, T_OBS), SIGMA)
