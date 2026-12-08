@@ -199,11 +199,14 @@ def test_outputs_fall_inside_the_published_envelope(solved, cn_in, output):
 
     The benchmark's own measure of agreement: eight one-dimensional models with
     different distribution assumptions bracket each quantity, and a model that
-    belongs among them reports inside that bracket.
+    belongs among them reports inside that bracket. The bounds are printed to
+    two decimals, so the film's value is compared at that precision too: a
+    film that reproduces the model at an edge must not fall outside it by the
+    rounding of the edge.
     """
     low, high = published_range(cn_in, output)
     value = solved[cn_in][output]
-    assert low <= value <= high, (
+    assert low <= round(value, 2) <= high, (
         f"{CASES[cn_in]} case: {output} = {value:.3f}, published range {low}-{high}"
     )
 
