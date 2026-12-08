@@ -44,6 +44,8 @@ aquakin/
 │   │   ├── ph_solver.py             # differentiable charge-balance pH solver
 │   │   │                            #   (safeguarded Newton-bisection: globally convergent, no NaN)
 │   │   ├── speciation.py            # speciation block -> derived pH condition fn
+│   │   ├── precipitation_plan.py    # the validated precipitation block resolved once (species
+│   │   │                            #   indices, distinct ionic-strength ions) for both engines
 │   │   ├── precipitation.py         # precipitation block -> derived SI_/R_ condition fn
 │   │   │                            #   (Kazadi Mbamba 2015; kinetic power-law OR bounded driver;
 │   │   │                            #   reuses ph_solver constants/activities)

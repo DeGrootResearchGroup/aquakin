@@ -24,18 +24,25 @@ import aquakin
 from aquakin.core.ph_solver import solve_ph
 from aquakin.core.precipitation import (
     build_precipitation_derived_fn,
-    ionic_strength_ions,
     mineral_ionic_strength,
 )
 from aquakin.core.precipitation_equilibrium import (
     build_precipitation_equilibrium_derived_fn,
 )
+from aquakin.core.precipitation_plan import plan_precipitation
 from aquakin.core.speciation import build_ph_derived_fn
+from aquakin.schema.model_spec import PrecipitationSpec
 
 
 def _precip_block(name):
     text = (files("aquakin.models") / f"{name}.yaml").read_text()
     return yaml.safe_load(text)["precipitation"]
+
+
+def _plan(block, species_index):
+    """The engines' plan of a ``precipitation:`` block, validated as a model
+    file's would be."""
+    return plan_precipitation(PrecipitationSpec.model_validate(block).model_dump(), species_index)
 
 
 # --- kinetic path: each ion counted once --------------------------------------
@@ -48,9 +55,9 @@ def test_shared_ions_counted_once_in_kinetic_ionic_strength():
     C = net.default_concentrations()
     cf = net.default_conditions().fields
     pc = _precip_block("precipitation_metal_phosphate")
-    full, _, _ = build_precipitation_derived_fn(pc, net.species_index)
+    full, _, _ = build_precipitation_derived_fn(_plan(pc, net.species_index))
     alone, _, _ = build_precipitation_derived_fn(
-        {**pc, "minerals": [pc["minerals"][0]]}, net.species_index
+        _plan({**pc, "minerals": [pc["minerals"][0]]}, net.species_index)
     )
     si_full = float(full(C, None, cf, 0)["SI_FePO4"])
     si_alone = float(alone(C, None, cf, 0)["SI_FePO4"])
@@ -76,7 +83,7 @@ def test_mineral_ionic_strength_by_hand():
 def test_ionic_strength_ions_are_unique():
     net = aquakin.load_model("precipitation_metal_phosphate")
     pc = _precip_block("precipitation_metal_phosphate")
-    ions = ionic_strength_ions(pc["minerals"], net.species_index)
+    ions = _plan(pc, net.species_index).ionic_strength_ions
     keys = [(idx, frac) for idx, _mm, _z2, frac in ions]
     assert len(keys) == len(set(keys))
     # Every state-backed ion of the block is represented.
@@ -103,7 +110,7 @@ def _eq_conditions(pH=6.0, **extra):
 def test_equilibrium_reads_ionic_strength_field():
     net = aquakin.load_model(_EQ)
     pc = {**_precip_block(_EQ), "ionic_strength_field": "I_aq"}
-    fn, _, required, _ = build_precipitation_equilibrium_derived_fn(pc, net.species_index)
+    fn, _, required, _ = build_precipitation_equilibrium_derived_fn(_plan(pc, net.species_index))
     assert "I_aq" in required
     C = net.default_concentrations()
     low = float(fn(C, None, _eq_conditions(I_aq=0.001), 0)["Xeq_FePO4"])
@@ -115,7 +122,7 @@ def test_equilibrium_reads_ionic_strength_field():
 def test_equilibrium_ionic_strength_field_not_required_without_activity():
     net = aquakin.load_model(_EQ)
     pc = {**_precip_block(_EQ), "ionic_strength_field": "I_aq", "activity_model": "none"}
-    _, _, required, _ = build_precipitation_equilibrium_derived_fn(pc, net.species_index)
+    _, _, required, _ = build_precipitation_equilibrium_derived_fn(_plan(pc, net.species_index))
     assert "I_aq" not in required
 
 
@@ -127,9 +134,9 @@ def test_equilibrium_adds_mineral_ions_to_background():
     net = aquakin.load_model(_EQ)
     si = net.species_index
     pc = _precip_block(_EQ)
-    own, _, _, _ = build_precipitation_equilibrium_derived_fn(pc, si)
+    own, _, _, _ = build_precipitation_equilibrium_derived_fn(_plan(pc, si))
     offset_only, _, _, _ = build_precipitation_equilibrium_derived_fn(
-        {**pc, "ionic_strength_field": "I_aq"}, si
+        _plan({**pc, "ionic_strength_field": "I_aq"}, si)
     )
     C = net.default_concentrations().at[si["S_Fe3"]].set(5.0).at[si["S_PO4"]].set(0.0)
     I0 = pc["ionic_strength_offset"]
@@ -147,12 +154,14 @@ def test_equilibrium_counts_kinetic_only_ions_at_the_current_state():
     net = aquakin.load_model(_EQ)
     si = net.species_index
     pc = _precip_block(_EQ)
+    # A kinetic mineral declares a solid only with a rate constant (the schema),
+    # and the kinetic engine does not read it, so the solid is dropped.
     minerals = [
-        {**m, "mode": "kinetic"} if m["name"] == "AlPO4" else m
+        {**m, "mode": "kinetic", "solid": None} if m["name"] == "AlPO4" else m
         for m in pc["minerals"]
         if m["name"] != "AlOH3"
     ]
-    fn, _, _, _ = build_precipitation_equilibrium_derived_fn({**pc, "minerals": minerals}, si)
+    fn, _, _, _ = build_precipitation_equilibrium_derived_fn(_plan({**pc, "minerals": minerals}, si))
     C = net.default_concentrations()
     no_al = float(fn(C.at[si["S_Al"]].set(0.0), None, _eq_conditions(), 0)["Xeq_FePO4"])
     al = float(fn(C.at[si["S_Al"]].set(20.0), None, _eq_conditions(), 0)["Xeq_FePO4"])
