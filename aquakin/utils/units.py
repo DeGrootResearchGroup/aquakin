@@ -441,7 +441,7 @@ _TO_BASE = {
 }
 
 
-def _to_base_units(dim: Dimension) -> tuple[Dimension, float]:
+def to_base_units(dim: Dimension) -> tuple[Dimension, float]:
     """Express ``dim`` in base symbols, returning ``(base_dimension, factor)``.
 
     One unit of ``dim`` equals ``factor`` units of ``base_dimension``: for
@@ -478,7 +478,7 @@ def _comparable(a: str, b: str):
         return None
     if not (_has_currency(da) and _has_currency(db)):
         da, db = _drop_currency(da), _drop_currency(db)
-    return _to_base_units(da), _to_base_units(db)
+    return to_base_units(da), to_base_units(db)
 
 
 def conversion_factor(from_unit: str, to_unit: str) -> float | None:
@@ -869,7 +869,7 @@ def _same_quantity(a: Dimension, b: Dimension) -> bool:
     chemical currencies only when both state one (as :func:`units_match`)."""
     if not (_has_currency(a) and _has_currency(b)):
         a, b = _drop_currency(a), _drop_currency(b)
-    (base_a, fa), (base_b, fb) = _to_base_units(a), _to_base_units(b)
+    (base_a, fa), (base_b, fb) = to_base_units(a), to_base_units(b)
     return base_a == base_b and abs(fa - fb) <= 1e-9 * max(abs(fa), abs(fb))
 
 

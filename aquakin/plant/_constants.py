@@ -248,17 +248,17 @@ def _unit_cod(units: str | None) -> float | None:
     stored polyphosphate, g N, g TSS of a lumped solids state -- carries none.
     ``None`` when the unit cannot be read, so the caller decides.
     """
-    from aquakin.utils.units import _to_base_units, parse_units
+    from aquakin.utils.units import parse_units, to_base_units
 
     dim = parse_units(units or "")
     if dim is None:
         return None
     if dim.as_dict().get("COD") != 1:
         return 0.0
-    base, _ = _to_base_units(dim)
+    base, _ = to_base_units(dim)
     reference = parse_units("g_COD/m3")
     assert reference is not None, "g_COD/m3 is a unit parse_units reads"
-    return 1.0 if base == _to_base_units(reference)[0] else 0.0
+    return 1.0 if base == to_base_units(reference)[0] else 0.0
 
 
 def cod_content(model: CompiledModel, params=None) -> dict[str, float]:

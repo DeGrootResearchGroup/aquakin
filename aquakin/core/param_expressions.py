@@ -16,7 +16,7 @@ import jax.numpy as jnp
 from aquakin.core.context import CompileContext
 from aquakin.core.hints import did_you_mean
 from aquakin.core.nodes import ASTNode, ConstantNode, NegateNode, ParamNode, _BinaryNode
-from aquakin.core.parser import parse_rate_expression
+from aquakin.core.parser import ParseError, parse_rate_expression
 
 # The nodes such an expression may contain. Species, conditions, named
 # expressions and functions are refused, so the value depends on the parameters
@@ -124,7 +124,7 @@ def compile_param_expression(
     """
     try:
         ast = parse_rate_expression(text)
-    except Exception as exc:
+    except ParseError as exc:
         raise ValueError(f"Failed to parse {what}: {exc}") from exc
     validate_param_expression(ast, what)
     bad = _unresolved_params(ast, reaction_name, param_index)

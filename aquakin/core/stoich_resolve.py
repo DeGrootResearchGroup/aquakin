@@ -74,15 +74,15 @@ def _numeric_content(species_composition: dict, sp: str, q: str, rxn_name: str) 
     return float(value)
 
 
-def resolve_auto_coefficients(reactions, species_composition: dict, model_conserved_for) -> None:
-    """Replace every ``auto`` / ``?`` coefficient with its conservation-derived
-    numeric value, **in place** on each reaction's ``stoichiometry``.
+def resolve_auto_coefficients(reactions, species_composition: dict, model_conserved_for) -> list:
+    """The reactions with every ``auto`` / ``?`` coefficient replaced by its
+    conservation-derived value; the reactions passed in are left unchanged.
 
     Parameters
     ----------
     reactions : list
         The validated reaction specs (each with ``name``, ``stoichiometry`` and
-        an optional per-reaction ``conserved_for``). Mutated in place.
+        an optional per-reaction ``conserved_for``).
     species_composition : dict
         ``{species: {quantity: content}}`` -- the per-species conserved-quantity
         content (the declared ``composition:`` metadata, as written: a content
@@ -90,6 +90,13 @@ def resolve_auto_coefficients(reactions, species_composition: dict, model_conser
     model_conserved_for : list[str] or None
         The model-level default list of conserved quantities, used for any
         reaction that does not declare its own ``conserved_for``.
+
+    Returns
+    -------
+    list
+        One reaction per reaction passed in: the same object where it has no
+        ``auto`` coefficient, else a copy whose ``stoichiometry`` holds the
+        resolved values (a number, or an expression of parameters).
 
     Raises
     ------
@@ -99,89 +106,93 @@ def resolve_auto_coefficients(reactions, species_composition: dict, model_conser
         balances cannot all be satisfied at once, or (symbolic case) the system is
         not square, or a content the balance reads is an expression.
     """
-    for rxn in reactions:
-        stoich = rxn.stoichiometry
-        auto_species = [sp for sp, c in stoich.items() if is_auto(c)]
-        if not auto_species:
-            continue
+    return [_resolved(rxn, species_composition, model_conserved_for) for rxn in reactions]
 
-        conserved = list(getattr(rxn, "conserved_for", None) or model_conserved_for or [])
-        if not conserved:
+
+def _resolved(rxn, species_composition: dict, model_conserved_for):
+    """``rxn``, or a copy of it with its ``auto`` coefficients resolved."""
+    auto_species = [sp for sp, c in rxn.stoichiometry.items() if is_auto(c)]
+    if not auto_species:
+        return rxn
+    stoich = dict(rxn.stoichiometry)
+    conserved = list(getattr(rxn, "conserved_for", None) or model_conserved_for or [])
+    if not conserved:
+        raise ValueError(
+            f"reaction '{rxn.name}' has an 'auto' stoichiometric coefficient "
+            f"({auto_species}) but declares no quantities to conserve it from: "
+            f"add a per-reaction `conserved_for: [COD, ...]` or a model-level "
+            f"`conserved_for:`."
+        )
+
+    known = [sp for sp in stoich if sp not in auto_species]
+    # A parameter-expression neighbour makes the auto value parameter-dependent
+    # (the symbolic path); all-numeric neighbours fold to a constant.
+    symbolic = any(not isinstance(stoich[sp], (int, float)) for sp in known)
+
+    def content(sp: str, q: str, rxn=rxn) -> float:
+        return _numeric_content(species_composition, sp, q, rxn.name)
+
+    n_eq, n_unknown = len(conserved), len(auto_species)
+    # M[q, a] is auto-species a's content of quantity q.
+    M = np.array([[content(a, q) for a in auto_species] for q in conserved], dtype=float)
+    rank = int(np.linalg.matrix_rank(M)) if M.size else 0
+    if rank < n_unknown:
+        raise ValueError(
+            f"reaction '{rxn.name}': cannot solve {n_unknown} 'auto' "
+            f"coefficient(s) {auto_species} from the conserved quantity/"
+            f"quantities {conserved} -- the system is under-determined "
+            f"(rank {rank} < {n_unknown} unknowns). Each auto species must "
+            f"carry content in enough conserved quantities; declare more "
+            f"`conserved_for` quantities, or give the species a `composition:`."
+        )
+
+    if not symbolic:
+        # Numeric: M x = b with b[q] = -(known content). lstsq tolerates an
+        # over-determined-but-consistent system; the residual check rejects an
+        # inconsistent one. The resolved values are constants.
+        b = np.array(
+            [-sum(float(stoich[sp]) * content(sp, q) for sp in known) for q in conserved],
+            dtype=float,
+        )
+        x, *_ = np.linalg.lstsq(M, b, rcond=None)
+        resid = float(np.max(np.abs(M @ x - b))) if b.size else 0.0
+        scale = 1.0 + (float(np.max(np.abs(b))) if b.size else 0.0)
+        if resid > _RESID_TOL * scale:
             raise ValueError(
-                f"reaction '{rxn.name}' has an 'auto' stoichiometric coefficient "
-                f"({auto_species}) but declares no quantities to conserve it from: "
-                f"add a per-reaction `conserved_for: [COD, ...]` or a model-level "
-                f"`conserved_for:`."
+                f"reaction '{rxn.name}': the 'auto' coefficient(s) "
+                f"{auto_species} cannot conserve all of {conserved} "
+                f"simultaneously -- the declared balances are inconsistent "
+                f"(residual {resid:.3g}). Drop a conserved quantity, or fix the "
+                f"known coefficients / composition."
             )
-
-        known = [sp for sp in stoich if sp not in auto_species]
-        # A parameter-expression neighbour makes the auto value parameter-dependent
-        # (the symbolic path); all-numeric neighbours fold to a constant.
-        symbolic = any(not isinstance(stoich[sp], (int, float)) for sp in known)
-
-        def content(sp: str, q: str, rxn=rxn) -> float:
-            return _numeric_content(species_composition, sp, q, rxn.name)
-
-        n_eq, n_unknown = len(conserved), len(auto_species)
-        # M[q, a] is auto-species a's content of quantity q.
-        M = np.array([[content(a, q) for a in auto_species] for q in conserved], dtype=float)
-        rank = int(np.linalg.matrix_rank(M)) if M.size else 0
-        if rank < n_unknown:
-            raise ValueError(
-                f"reaction '{rxn.name}': cannot solve {n_unknown} 'auto' "
-                f"coefficient(s) {auto_species} from the conserved quantity/"
-                f"quantities {conserved} -- the system is under-determined "
-                f"(rank {rank} < {n_unknown} unknowns). Each auto species must "
-                f"carry content in enough conserved quantities; declare more "
-                f"`conserved_for` quantities, or give the species a `composition:`."
-            )
-
-        if not symbolic:
-            # Numeric: M x = b with b[q] = -(known content). lstsq tolerates an
-            # over-determined-but-consistent system; the residual check rejects an
-            # inconsistent one. The resolved values are constants.
-            b = np.array(
-                [-sum(float(stoich[sp]) * content(sp, q) for sp in known) for q in conserved],
-                dtype=float,
-            )
-            x, *_ = np.linalg.lstsq(M, b, rcond=None)
-            resid = float(np.max(np.abs(M @ x - b))) if b.size else 0.0
-            scale = 1.0 + (float(np.max(np.abs(b))) if b.size else 0.0)
-            if resid > _RESID_TOL * scale:
-                raise ValueError(
-                    f"reaction '{rxn.name}': the 'auto' coefficient(s) "
-                    f"{auto_species} cannot conserve all of {conserved} "
-                    f"simultaneously -- the declared balances are inconsistent "
-                    f"(residual {resid:.3g}). Drop a conserved quantity, or fix the "
-                    f"known coefficients / composition."
-                )
-            for a, sp in enumerate(auto_species):
-                stoich[sp] = float(x[a])
-            continue
-
-        # Symbolic: a known coefficient is a parameter expression, so the auto
-        # value is parameter-dependent. Conservation is linear in the coefficients:
-        #     x = M^-1 b,   b[q] = -sum_known coeff[sp] * content(sp, q),
-        # so each auto coefficient is a numeric-weighted linear combination of the
-        # known coefficient expressions, x[a] = sum_known w[a, sp] * coeff[sp] with
-        # w[a, sp] = -sum_q Minv[a, q] * content(sp, q). We emit that as a derived
-        # expression string for the normal stoich-expression (stoich_dynamic) path.
-        # This needs a unique inverse, i.e. a square full-rank system (an
-        # over-determined symbolic system's consistency would be parameter-
-        # dependent and cannot be guaranteed at compile time).
-        if n_eq != n_unknown:
-            raise ValueError(
-                f"reaction '{rxn.name}': resolving 'auto' coefficient(s) "
-                f"{auto_species} alongside a parameter-expression coefficient needs "
-                f"a square system (#auto == #conserved_for); got {n_unknown} auto "
-                f"vs {n_eq} conserved quantity/quantities {conserved}. Add or remove "
-                f"a `conserved_for` quantity, or make the coefficients numeric."
-            )
-        Minv = np.linalg.inv(M)
         for a, sp in enumerate(auto_species):
-            terms = []
-            for ksp in known:
-                w = -float(sum(Minv[a, q] * content(ksp, qn) for q, qn in enumerate(conserved)))
-                if abs(w) > _RESID_TOL:  # drop structural-zero weights
-                    terms.append(f"({w!r}) * ({_coeff_str(stoich[ksp])})")
-            stoich[sp] = " + ".join(terms) if terms else "0.0"
+            stoich[sp] = float(x[a])
+        return rxn.model_copy(update={"stoichiometry": stoich})
+
+    # Symbolic: a known coefficient is a parameter expression, so the auto
+    # value is parameter-dependent. Conservation is linear in the coefficients:
+    #     x = M^-1 b,   b[q] = -sum_known coeff[sp] * content(sp, q),
+    # so each auto coefficient is a numeric-weighted linear combination of the
+    # known coefficient expressions, x[a] = sum_known w[a, sp] * coeff[sp] with
+    # w[a, sp] = -sum_q Minv[a, q] * content(sp, q). We emit that as a derived
+    # expression string for the normal stoich-expression (stoich_dynamic) path.
+    # This needs a unique inverse, i.e. a square full-rank system (an
+    # over-determined symbolic system's consistency would be parameter-
+    # dependent and cannot be guaranteed at compile time).
+    if n_eq != n_unknown:
+        raise ValueError(
+            f"reaction '{rxn.name}': resolving 'auto' coefficient(s) "
+            f"{auto_species} alongside a parameter-expression coefficient needs "
+            f"a square system (#auto == #conserved_for); got {n_unknown} auto "
+            f"vs {n_eq} conserved quantity/quantities {conserved}. Add or remove "
+            f"a `conserved_for` quantity, or make the coefficients numeric."
+        )
+    Minv = np.linalg.inv(M)
+    for a, sp in enumerate(auto_species):
+        terms = []
+        for ksp in known:
+            w = -float(sum(Minv[a, q] * content(ksp, qn) for q, qn in enumerate(conserved)))
+            if abs(w) > _RESID_TOL:  # drop structural-zero weights
+                terms.append(f"({w!r}) * ({_coeff_str(stoich[ksp])})")
+        stoich[sp] = " + ".join(terms) if terms else "0.0"
+    return rxn.model_copy(update={"stoichiometry": stoich})
