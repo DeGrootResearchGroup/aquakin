@@ -109,6 +109,28 @@ In Claude Code, the assistant can also run Python itself, so it can use the
 whole [public API](public_api.md) directly, including analyses no study kind
 covers.
 
+## Charts
+
+The `chart` tool draws what a study's kind has to show, at most six charts at
+once, with each chart's numbers in words so the assistant can read them:
+
+- **a simulation in time**: the channels the assistant names of the streams it
+  names, on one chart, over a time window if given, with a permit limit drawn;
+- **a scenarios study run in time**: one stream, a chart per channel and a
+  line per run (a run's streams are in the results' `run_index`);
+- **a calibration**: the fit against the data, a chart per channel;
+- **a profile**: the profile of each parameter;
+- **a posterior**: each parameter's histogram;
+- **an evaluation**: how the simulation met each limit, with its period means
+  and worst period;
+- **a sweep**: its figures against the swept parameter, each effluent mean and
+  its limit unless the assistant names others of its comparison.
+
+For the analysis kinds, the assistant picks charts by name (`which`). A steady
+state, an evaluation's figures and a scenarios study's comparison are tables,
+which it reads with `study_results`. `compare` draws one channel of one stream
+from several simulation studies on one chart.
+
 ## Letting the assistant run Python
 
 Other apps, Claude Desktop among them, cannot run code themselves. Start the

@@ -23,9 +23,17 @@ following the project folder (`aquakin_ui/disk.py`, `.claude/rules/ui.md`).
   flowsheet. If a tool needs behaviour the worker lacks, add it to the shared
   function, not to `server.py`.
 - **A tool is a plain function listed in `server.py`'s `TOOLS`** (defined
-  there, in `projects.py` or in `charts.py`), with a NumPy docstring: the whole
-  docstring is the description the assistant reads, so its Parameters section
-  is how the model learns each argument.
+  there, in `projects.py` or in `charts.py`), with a NumPy docstring: the
+  docstring is the description the assistant reads (`_description` drops only
+  the heading underlines, `_untitled` the schema's titles), so its Parameters
+  section is how the model learns each argument.
+- **Keep descriptions short: every one is sent in every conversation.** Say
+  what the tool does, when to call it and what each argument means; leave out
+  what the answer's own keys show, and put per-kind detail in the guide, named
+  from the description (`chart` points at `ai_assistants`, "Charts"). The
+  tool list has a budget (`TOOL_LIST_BUDGET` in
+  `tests/integration/test_mcp_server.py`); raise it only for a new tool,
+  saying why in the PR.
 - **Every tool is registered through `_reported`**. The SDK replaces any
   exception other than its `ToolError` with a bare "Error executing tool", so
   without it the assistant never sees aquakin's message.
