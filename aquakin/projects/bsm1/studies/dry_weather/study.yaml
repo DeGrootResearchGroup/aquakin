@@ -1,0 +1,15 @@
+study:
+  kind: simulate
+  description: >-
+    Two weeks of dry weather, from the steady state under the constant average
+    influent (steady_state.yaml, the steady study's result). The influent is
+    fed from dry_weather.csv, a synthesized table that follows the benchmark's
+    dry-weather profile, not the IWA file. The benchmark evaluates the second
+    week.
+  influents: {influent: dry_weather.csv}
+  initial_state: steady_state.yaml
+  time: {t_span: [0, 14], t_eval: {start: 0, stop: 14, num: 1345}}
+  streams: [effluent, wastage]
+  observables:
+    - stream: effluent
+      channels: [COD, TSS, TKN, NOx, TN]

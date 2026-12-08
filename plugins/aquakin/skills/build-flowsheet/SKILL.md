@@ -9,7 +9,7 @@ Use the aquakin MCP tools; never write the flowsheet YAML by hand, because
 `write_flowsheet` checks every unit and fills in the catalogue defaults.
 
 0. **Starting from nothing?** `new_project` copies a template (a benchmark
-   plant with a steady-state study, listed by `study_settings`) into the
+   plant with a steady-state and a dry-weather study, listed by `study_settings`) into the
    user's folder; it runs at once, and changing it is usually quicker than
    building a plant unit by unit.
 1. **Read before you write.** If the project has a flowsheet, `read_flowsheet`

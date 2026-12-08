@@ -135,10 +135,14 @@ outside the folder into `models/` and `data/`, so the folder can be moved or
 shared whole.
 
 A project can start from a template, a benchmark plant that runs at once:
-`aquakin.study.new_project("my_project", "bsm1")` copies BSM1's flowsheet and a
-steady-state study into the folder (`"bsm2"`: BSM2, with its sludge line and
-its 15 °C model file), and `project_templates()` lists the templates. It never
-writes over a file that is already there.
+`aquakin.study.new_project("my_project", "bsm1")` copies BSM1's flowsheet and two
+studies into the folder (`"bsm2"`: BSM2, with its sludge line and its 15 °C model
+file): `steady`, the plant under its constant average influent, and
+`dry_weather`, two weeks of the benchmark's dry-weather influent from that steady
+state, fed from the study's own table (`influents:`, below). The table is
+synthesized to follow the benchmark's dry-weather profile; for figures to compare
+with published ones, replace it with the IWA file. `project_templates()` lists
+the templates. `new_project` never writes over a file that is already there.
 
 ## Studies
 
@@ -500,7 +504,7 @@ you edit and lists any errors.
 - **New project** starts a project from a template (above): choose BSM1 or
   BSM2 and a folder (in the window, **Choose…** opens the computer's folder
   dialog). The template is copied there and its flowsheet opens, with its
-  steady-state study ready to run in the Studies tab. A folder that already
+  studies ready to run in the Studies tab. A folder that already
   holds one of the template's files is refused, and nothing is written.
 - The editor follows the project folder as other programs change it (an
   [AI assistant](ai_assistants.md), a text editor, another window). When the

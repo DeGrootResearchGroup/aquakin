@@ -74,12 +74,16 @@ def test_new_project_copies_a_template_and_refuses_to_write_over_it(tmp_path):
     assert made == st.new_project(tmp_path / "twin", "bsm1") | {
         "project": str(tmp_path / "plant"),
         "flowsheet": str(tmp_path / "plant" / "flowsheet.yaml"),
-        "studies": [str(tmp_path / "plant" / "studies" / "steady")],
+        "studies": [str(tmp_path / "plant" / "studies" / s) for s in ("dry_weather", "steady")],
     }
-    assert value("list_studies", project=made["project"])[0]["name"] == "steady"
+    assert [s["name"] for s in value("list_studies", project=made["project"])] == [
+        "dry_weather",
+        "steady",
+    ]
     message = error("new_project", folder=made["project"], template="bsm1")
     assert message.endswith(
-        f"StudyError: {made['project']} already holds studies/steady, flowsheet.yaml: start "
+        f"StudyError: {made['project']} already holds studies/dry_weather, studies/steady, "
+        "flowsheet.yaml: start "
         "the bsm1 project in an empty folder, or one without these"
     )
 

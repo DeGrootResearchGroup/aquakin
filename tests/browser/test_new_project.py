@@ -19,8 +19,8 @@ def _dialog(page):
 def test_a_chosen_template_is_started_in_the_typed_folder_and_shown(page, tmp_path):
     folder = tmp_path / "plant two"
     dialog = _dialog(page)
-    expect(dialog.get_by_label("BSM1 — 10 units · asm1 · 1 study: steady")).to_be_checked()
-    dialog.get_by_label("BSM2 — 18 units · asm1_bsm2, adm1 · 1 study: steady").check()
+    expect(dialog.get_by_label("BSM1 — 10 units · asm1 · 2 studies: dry_weather, steady")).to_be_checked()
+    dialog.get_by_label("BSM2 — 18 units · asm1_bsm2, adm1 · 2 studies: dry_weather, steady").check()
     dialog.get_by_label("Project folder").fill(str(folder))
     dialog.get_by_role("button", name="Create").click()
     expect(page.locator(".vue-flow__node")).to_have_count(18)
@@ -39,7 +39,9 @@ def test_a_refusal_shows_in_the_dialog_with_the_folder_kept(page, tmp_path):
     dialog = _dialog(page)
     dialog.get_by_label("Project folder").fill(str(taken))
     dialog.get_by_role("button", name="Create").click()
-    expect(dialog.get_by_text("already holds studies/steady, flowsheet.yaml")).to_be_visible()
+    expect(
+        dialog.get_by_text("already holds studies/dry_weather, studies/steady, flowsheet.yaml")
+    ).to_be_visible()
     expect(dialog.get_by_label("Project folder")).to_have_value(str(taken))
     expect(page.locator(".vue-flow__node")).to_have_count(10)
 
