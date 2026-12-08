@@ -49,7 +49,7 @@ from aquakin.core.ph_solver import (
     debye_huckel_A,
     equilibrium_constants,
 )
-from aquakin.core.temperature import van_t_hoff_factor
+from aquakin.core.temperature import to_kelvin, van_t_hoff_factor
 
 # Free-ion fraction of a total acid/base system as a function of h = [H+].
 # Each returns the fraction present as the fully de/protonated ion the minerals
@@ -256,7 +256,7 @@ def build_precipitation_derived_fn(
 
     def derived(C, params, condition_arrays, loc_idx) -> dict:
         T = condition_arrays[temp_field][loc_idx]
-        T_kelvin = T + 273.15 if temp_units == "celsius" else T
+        T_kelvin = to_kelvin(T, temp_units)
         pH = condition_arrays[pH_field][loc_idx]
         h = jnp.power(10.0, -pH)  # H+ activity (measurable-pH basis)
         K = equilibrium_constants(T_kelvin)

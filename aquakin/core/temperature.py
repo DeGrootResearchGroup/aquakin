@@ -41,6 +41,36 @@ T_REF_20C = 293.15
 # Natural log of 10 (pK <-> ln K conversions).
 LN10 = jnp.log(10.0)
 
+# 0 degC in kelvin.
+ZERO_CELSIUS = 273.15
+
+
+def to_kelvin(T, units: str):
+    """A temperature condition value in kelvin.
+
+    Parameters
+    ----------
+    T : scalar or array
+        The temperature as the model's conditions carry it.
+    units : str
+        ``"celsius"`` or ``"kelvin"``, as a ``speciation:``, ``precipitation:``
+        or ``gases:`` block declares its ``temperature_units`` (the schema
+        refuses any other value).
+
+    Returns
+    -------
+    scalar or array
+        ``T + 273.15`` for ``"celsius"``, otherwise ``T`` unchanged.
+
+    Examples
+    --------
+    >>> to_kelvin(20.0, "celsius")
+    293.15
+    >>> to_kelvin(293.15, "kelvin")
+    293.15
+    """
+    return T + ZERO_CELSIUS if units == "celsius" else T
+
 
 def van_t_hoff_factor(T_kelvin, T_ref=T_REF_THERMO):
     """The van't Hoff exponent factor ``(1/T_ref - 1/T) / R``.

@@ -82,7 +82,7 @@ from aquakin.core.precipitation import (
     ionic_strength_ions,
     mineral_ionic_strength,
 )
-from aquakin.core.temperature import van_t_hoff_factor
+from aquakin.core.temperature import to_kelvin, van_t_hoff_factor
 
 _LN10 = jnp.log(10.0)
 
@@ -584,7 +584,7 @@ def build_precipitation_equilibrium_derived_fn(
         """Shared core: total inventory -> equilibrium phase amounts ``Xeq`` (M,)
         and the conserved-ion totals (N,)."""
         T = condition_arrays[temp_field][loc_idx]
-        T_kelvin = T + 273.15 if temp_units == "celsius" else T
+        T_kelvin = to_kelvin(T, temp_units)
         pH = condition_arrays[pH_field][loc_idx]
         h = jnp.power(10.0, -pH)
         # Total conserved-ion inventory = dissolved + that bound in the
