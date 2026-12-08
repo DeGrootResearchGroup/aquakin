@@ -37,6 +37,14 @@ public `CompiledModel` method needs the layer above:
 
 Add no third: move the shared piece down instead.
 
+**Compute no JAX array when a module is imported**: a module-level constant is
+a Python float or a numpy array, never a `jnp` call (`LN10` in
+`core/temperature.py` is a literal for this reason). Evaluating `jnp` at import
+starts JAX's backend, and a process forked after that hangs on its first
+compilation; the mutation run forks its workers from a process that has
+imported aquakin. `test_workers_start_jax_after_the_fork` in
+`tests/unit/test_check_mutants.py` fails on one.
+
 ## A model's `extends:` chain
 
 - **Resolve `extends:` only through the loader** (`resolve_extends` in
