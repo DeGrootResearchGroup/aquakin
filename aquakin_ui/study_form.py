@@ -129,7 +129,15 @@ def _draft_value(field: dict, value):
         return [{"name": k, "value": _text(v)} for k, v in (value or {}).items()]
     if t == "scenarios":
         return [
-            {"name": n, "values": [{"name": k, "value": _text(v)} for k, v in o.items()]}
+            {
+                "name": n,
+                "values": [
+                    {"name": k, "value": _text(v)} for k, v in o.items() if k != "influents"
+                ],
+                "influents": [
+                    {"name": k, "file": v} for k, v in (o.get("influents") or {}).items()
+                ],
+            }
             for n, o in (value or {}).items()
         ]
     if t == "sweep":
@@ -232,18 +240,20 @@ def _read_values(label: str, rows: list) -> dict[str, float]:
     return out
 
 
-def _read_scenarios(label: str, rows: list) -> dict[str, dict[str, float]]:
-    """Scenarios, each a name and its parameters' values; a scenario with no
-    values is the study's own parameters, an empty row is left out."""
+def _read_scenarios(label: str, rows: list) -> dict[str, dict]:
+    """Scenarios, each a name, its parameters' values and its own influent
+    tables; a scenario with neither is the study's own, an empty row is left out."""
     out = {}
     for row in rows:
         name = (row.get("name") or "").strip()
-        values = _read_values(f"{label} {name or '(unnamed)'}", row.get("values") or [])
-        if not name and not values:
+        own = f"{label} {name or '(unnamed)'}"
+        values: dict = _read_values(own, row.get("values") or [])
+        tables = _read_influents(f"{own} influents", row.get("influents") or [])
+        if not name and not values and not tables:
             continue
         if not name:
             raise ValueError(f"{label}: give each scenario a name")
-        out[name] = values
+        out[name] = {**values, **({"influents": tables} if tables else {})}
     return out
 
 

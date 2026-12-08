@@ -41,7 +41,8 @@ results and run record. Use the aquakin MCP tools for every step.
    - To see a series rather than read it, or to show the user, call `chart`:
      a run in time's streams and channels (with `t` and a `limit`), or an
      analysis's own charts. To compare scenarios of one plant, make one
-     `scenarios` study (named sets of parameter values, or a `sweep`): its
+     `scenarios` study (named sets of parameter values, each optionally with
+     its own influent tables, or a `sweep`): its
      `comparison` in `study_results` sets each run's figures and limit
      verdicts side by side, `chart` draws a stream across its runs or a
      sweep's figures, and `query_results` / `mass_balance` take `scenario` for
