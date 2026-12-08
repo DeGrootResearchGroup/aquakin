@@ -97,7 +97,7 @@ nor concentrating it in a few files makes the whole suite fast.
   --select`) picks the modules whose source, or a package module they import,
   the PR changed, or all of them when the PR changes the shared test setup
   (`conftest.py`, `tests/conftest.py`, `tests/helpers.py`,
-  `tests/mutation_gc.py`), a shipped model, a
+  `tests/mutation_gc.py`, `tests/mutation_order.py`), a shipped model, a
   test the configuration runs, the configuration or the script; any other PR
   installs nothing. A push to `main` mutates every module (`--list`), so drift a
   selection missed shows on `main`, not on a later, unrelated PR. It then
@@ -108,8 +108,13 @@ nor concentrating it in a few files makes the whole suite fast.
   run loads `tests/mutation_gc.py`, which collects garbage before each test, so
   a verdict cannot depend on when Python's cyclic collector last ran (a mutant
   killed only while an earlier test's classes were still uncollected flipped
-  between runs). A whole run
-  is about 15 minutes on 4 cores. It is required through `fast gate`, which
+  between runs), and `tests/mutation_order.py`, which runs each mutant's tests
+  fastest first, so the `-x` run stops at a failure sooner and in the same
+  order every run. Workers fork from a server that has already collected the
+  tests (`forkserver_warmup = "collect"`), so no worker imports aquakin
+  itself; this needs every aquakin module to compute no JAX array when it is
+  imported (`tests/unit/test_check_mutants.py` checks it). A whole run
+  is about 7 minutes on 4 cores. It is required through `fast gate`, which
   needs it; a PR that touches none of those files spends seconds on it.
 - The **`docs`** job (job name **`docs (sphinx)`**, 3.12) runs on **every PR and
   every push**: it installs the `docs` and `test` extras (autodoc imports the

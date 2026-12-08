@@ -226,35 +226,33 @@ def test_workers_start_jax_after_the_fork(cm):
     threads and hangs on its first new compilation; the default isolation forks
     from mutmut's main process, which has run the whole selection, and limits
     workers by CPU time only, so a hung one is never stopped. So workers fork
-    from a server that has imported only the preload list, and importing all of
-    it, in a fresh process, must leave the backend unstarted."""
+    from a server that has only collected the configured tests (importing
+    aquakin and the test modules), and collecting them, in a fresh process,
+    must leave the backend unstarted: a module that computes a JAX array when
+    it is imported breaks this."""
     import subprocess
     import sys
 
     config = cm.configuration()
     assert config["process_isolation"] == "forkserver"
-    assert config["forkserver_warmup"] == "import"
-    preload = cm.ROOT / config["preload_modules_file"]
-    modules = [
-        line.strip() for line in preload.read_text().splitlines()
-        if line.strip() and not line.startswith("#")
-    ]
-    assert "jax" in modules and "aquakin" not in modules
-    probe = (
-        "import importlib, sys\n"
-        "for m in sys.argv[1:]: importlib.import_module(m)\n"
-        "from jax._src import xla_bridge\n"
-        "print(bool(xla_bridge._backends))\n"
+    assert config["forkserver_warmup"] == "collect"
+    started = "from jax._src import xla_bridge\nprint(bool(xla_bridge._backends))\n"
+    collect = (
+        "import sys, pytest\n"
+        "assert pytest.main(['--collect-only', '-qqq', '-p', 'no:cacheprovider', *sys.argv[1:]]) == 0\n"
     )
+    selection = config["pytest_add_cli_args_test_selection"] + config["pytest_add_cli_args"]
     run = subprocess.run(
-        [sys.executable, "-c", probe, *modules], capture_output=True, text=True, check=True
+        [sys.executable, "-c", collect + started, *selection],
+        capture_output=True, text=True, check=True, cwd=cm.ROOT,
     )
-    assert run.stdout.strip() == "False"
-    # The probe can tell: importing aquakin does start the backend.
-    started = subprocess.run(
-        [sys.executable, "-c", probe, "aquakin"], capture_output=True, text=True, check=True
+    assert run.stdout.strip().splitlines()[-1] == "False"
+    # The probe can tell: computing one array starts the backend.
+    run = subprocess.run(
+        [sys.executable, "-c", "import jax.numpy as jnp\njnp.zeros(0)\n" + started],
+        capture_output=True, text=True, check=True,
     )
-    assert started.stdout.strip() == "True"
+    assert run.stdout.strip() == "True"
 
 
 _DROPPED_CYCLE = '''
@@ -290,7 +288,7 @@ def test_the_mutation_run_collects_what_an_earlier_test_dropped(cm, tmp_path, pl
     import subprocess
     import sys
 
-    assert cm.configuration()["pytest_add_cli_args"] == ["-p", "tests.mutation_gc"]
+    assert cm.configuration()["pytest_add_cli_args"][:2] == ["-p", "tests.mutation_gc"]
     (tmp_path / "test_cycle.py").write_text(_DROPPED_CYCLE)
     args = ["-p", "tests.mutation_gc"] if plugin else []
     run = subprocess.run(
@@ -300,3 +298,70 @@ def test_the_mutation_run_collects_what_an_earlier_test_dropped(cm, tmp_path, pl
     )
     assert (run.returncode == 0) is collected, run.stdout
     assert ("2 passed" if collected else "1 failed, 1 passed") in run.stdout
+
+
+_ORDERED = """
+ORDER = []
+
+
+def test_c():
+    ORDER.append("c")
+
+
+def test_a():
+    ORDER.append("a")
+
+
+def test_b():
+    ORDER.append("b")
+
+
+def test_last():
+    print("ORDER", ",".join(ORDER))
+"""
+
+
+@pytest.mark.parametrize(
+    "plugin, order", [(True, "b,c,a"), (False, "c,a,b")], ids=["with plugin", "without"]
+)
+def test_a_mutants_tests_run_fastest_first(cm, tmp_path, plugin, order):
+    """mutmut passes a mutant's tests in set order, which changes from run to
+    run; the plugin the configuration loads runs them by the duration mutmut's
+    stats run measured, ties by node id, and a test it has no time for first.
+    mutmut runs the tests from the directory holding its stats file."""
+    import json
+    import os
+    import subprocess
+    import sys
+
+    assert cm.configuration()["pytest_add_cli_args"][2:] == ["-p", "tests.mutation_order"]
+    (tmp_path / "test_ordered.py").write_text(_ORDERED)
+    durations = {"test_ordered.py::test_c": 0.1, "test_ordered.py::test_a": 0.3,
+                 "test_ordered.py::test_b": 0.1, "test_ordered.py::test_last": 9.0}
+    (tmp_path / "mutmut-stats.json").write_text(json.dumps({"duration_by_test": durations}))
+    args = ["-p", "tests.mutation_order"] if plugin else []
+    run = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-s", "-p", "no:cacheprovider", *args,
+         "test_ordered.py"],
+        cwd=tmp_path, capture_output=True, text=True,
+        env={**os.environ, "PYTHONPATH": str(cm.ROOT)},
+    )
+    assert run.returncode == 0, run.stdout
+    assert f"ORDER {order}" in run.stdout
+
+
+def test_without_measurements_the_tests_run_as_collected(cm, tmp_path):
+    """mutmut's stats run, which writes the measurements, finds none to sort by."""
+    import os
+    import subprocess
+    import sys
+
+    (tmp_path / "test_ordered.py").write_text(_ORDERED)
+    run = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-s", "-p", "no:cacheprovider",
+         "-p", "tests.mutation_order", "test_ordered.py"],
+        cwd=tmp_path, capture_output=True, text=True,
+        env={**os.environ, "PYTHONPATH": str(cm.ROOT)},
+    )
+    assert run.returncode == 0, run.stdout
+    assert "ORDER c,a,b" in run.stdout
