@@ -68,6 +68,7 @@ activity coefficients -- is shared with the kinetic engine and the pH solver
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import jax
 import jax.numpy as jnp
@@ -121,14 +122,46 @@ _LM_FLOOR = 1.0e-8
 _EXCLUDED_SLACK = 1.0e4
 
 
-def _build_equilibrium_system(minerals_cfg, species_index):
-    """Resolve the equilibrium-mode minerals to plain numbers / indices.
+@dataclass(frozen=True)
+class EquilibriumSystem:
+    """The equilibrium-mode minerals resolved to plain numbers / indices.
 
-    Returns ``(produced, solid_idx, Cmat, ion_states, ion_mm, ion_states_list,
-    mineral_ions, log_ksp_ref, dH_sp)`` describing the conserved-ion mass-balance
-    system and the per-mineral ion-activity products (``log_ksp_ref`` the reference
-    ``ln Ksp``, ``dH_sp`` its enthalpy of dissolution for the van't Hoff
-    correction). ``None`` when there are no equilibrium-mode minerals.
+    Attributes
+    ----------
+    produced : list of str
+        The derived field ``Xeq_<name>`` of each mineral, in declaration order.
+    solid_idx : jnp.ndarray, shape (M,)
+        Each mineral's solid species index.
+    Cmat : jnp.ndarray, shape (M, N)
+        Conserved-ion count of each mineral.
+    ion_states : list of int
+        The state index of each conserved dissolved ion, in order of first
+        appearance (``ion_states_arr`` as an array).
+    ion_states_arr : jnp.ndarray, shape (N,)
+    mineral_ions : list of list of tuple
+        Per mineral, its ions ``(kind, count, z2, fraction, molar_mass, pos)``,
+        ``pos`` the ion's position among the conserved ions (``-1`` for a pH
+        special).
+    log_ksp_ref : jnp.ndarray, shape (M,)
+        ``ln Ksp`` at the reference temperature.
+    dH_sp : jnp.ndarray, shape (M,)
+        The enthalpy of dissolution (J/mol) of the van't Hoff correction.
+    """
+
+    produced: list[str]
+    solid_idx: jnp.ndarray
+    Cmat: jnp.ndarray
+    ion_states: list[int]
+    ion_states_arr: jnp.ndarray
+    mineral_ions: list[list[tuple]]
+    log_ksp_ref: jnp.ndarray
+    dH_sp: jnp.ndarray
+
+
+def _build_equilibrium_system(minerals_cfg, species_index) -> EquilibriumSystem | None:
+    """Resolve the equilibrium-mode minerals to an :class:`EquilibriumSystem`:
+    the conserved-ion mass-balance system and the per-mineral ion-activity
+    products. ``None`` when there are no equilibrium-mode minerals.
     """
     eq_minerals = [m for m in minerals_cfg if m.get("mode") == "equilibrium"]
     if not eq_minerals:
@@ -138,7 +171,6 @@ def _build_equilibrium_system(minerals_cfg, species_index):
     # across the equilibrium minerals. pH specials (proton / hydroxide) are set
     # by pH / water, not conserved here.
     ion_pos: dict[int, int] = {}
-    ion_mm: list[float] = []
     ion_states: list[int] = []
     for m in eq_minerals:
         for ion in m["ions"]:
@@ -150,7 +182,6 @@ def _build_equilibrium_system(minerals_cfg, species_index):
             if idx not in ion_pos:
                 ion_pos[idx] = len(ion_states)
                 ion_states.append(idx)
-                ion_mm.append(float(ion.get("molar_mass", 1.0)))
 
     M = len(eq_minerals)
     N = len(ion_states)
@@ -190,16 +221,15 @@ def _build_equilibrium_system(minerals_cfg, species_index):
         mineral_ions.append(ions)
         produced.append(f"Xeq_{m['name']}")
 
-    return (
-        produced,
-        jnp.asarray(solid_idx),
-        jnp.asarray(Cmat),
-        jnp.asarray(ion_states),
-        jnp.asarray(ion_mm),
-        ion_states,
-        mineral_ions,
-        jnp.asarray(log_ksp_ref),
-        jnp.asarray(dH_sp),
+    return EquilibriumSystem(
+        produced=produced,
+        solid_idx=jnp.asarray(solid_idx),
+        Cmat=jnp.asarray(Cmat),
+        ion_states=ion_states,
+        ion_states_arr=jnp.asarray(ion_states),
+        mineral_ions=mineral_ions,
+        log_ksp_ref=jnp.asarray(log_ksp_ref),
+        dH_sp=jnp.asarray(dH_sp),
     )
 
 
@@ -543,20 +573,11 @@ def build_precipitation_equilibrium_derived_fn(
         (each equilibrium solid set to its equilibrium amount, dissolved ions
         rebalanced, mass-conserving).
     """
-    built = _build_equilibrium_system(config["minerals"], species_index)
-    if built is None:
+    system = _build_equilibrium_system(config["minerals"], species_index)
+    if system is None:
         return None
-    (
-        produced,
-        solid_idx,
-        Cmat,
-        ion_states_arr,
-        _ion_mm,
-        ion_states,
-        mineral_ions,
-        log_ksp_ref,
-        dH_sp,
-    ) = built
+    produced, solid_idx, Cmat = system.produced, system.solid_idx, system.Cmat
+    ion_states, ion_states_arr = system.ion_states, system.ion_states_arr
 
     pH_field = config.get("pH_field", "pH")
     temp_field = config.get("temperature_field", "T")
@@ -578,7 +599,7 @@ def build_precipitation_equilibrium_derived_fn(
             ic_solved.append((ion_states.index(idx), mm, z2, frac))
         else:
             ic_state.append((idx, mm, z2, frac))
-    si_fn = _make_si_fn(mineral_ions, log_ksp_ref, dH_sp)
+    si_fn = _make_si_fn(system.mineral_ions, system.log_ksp_ref, system.dH_sp)
 
     def _solve(C, condition_arrays, loc_idx):
         """Shared core: total inventory -> equilibrium phase amounts ``Xeq`` (M,)

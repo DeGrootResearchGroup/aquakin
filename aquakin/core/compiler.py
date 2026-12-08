@@ -9,6 +9,7 @@ AST checks they share.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from typing import Any
 
 import jax.numpy as jnp
@@ -224,16 +225,45 @@ def _compile_precipitation(spec, species_index, condition_fields, derived_fields
     return fn, new_fields, cond, equilibrium_project
 
 
-def _build_param_index(spec):
+@dataclass(frozen=True)
+class ParameterIndex:
+    """The flat parameter index of a model and what it records per parameter.
+
+    Attributes
+    ----------
+    parameters : list of str
+        The parameter keys in index order (``<reaction>.<name>`` for a
+        reaction-local parameter).
+    param_index : dict[str, int]
+        Key -> index.
+    defaults : list of float
+        Each parameter's default value.
+    bounds, transforms, priors, units : dict
+        Per key: the ``(low, high)`` bounds where declared, the transform, the
+        resolved prior where declared, and the units.
+    temperature_corrections : list of tuple
+        ``(index, ln_theta, ref_T, condition)`` per temperature-corrected rate
+        constant.
+    temperature_theta_params : dict[int, int]
+        The index of each rate constant whose ``theta`` names a model parameter
+        -> that parameter's index (see :func:`_resolve_theta_params`).
+    """
+
+    parameters: list[str]
+    param_index: dict[str, int]
+    defaults: list[float]
+    bounds: dict[str, tuple[float, float]]
+    transforms: dict[str, str]
+    priors: dict[str, tuple[float, float]]
+    units: dict[str, str]
+    temperature_corrections: list
+    temperature_theta_params: dict[int, int]
+
+
+def _build_param_index(spec) -> ParameterIndex:
     """Build the flat parameter index by walking model-level then
     reaction-local parameters in declaration order (so ordering is
-    deterministic).
-
-    Returns ``(parameters, param_index, defaults, bounds, transforms, priors,
-    units, temperature_corrections, temperature_theta_params)``. The last maps
-    the index of each rate constant whose ``theta`` names a model parameter to
-    that parameter's index (see :func:`_resolve_theta_params`).
-    """
+    deterministic)."""
     parameters: list[str] = []
     param_index: dict[str, int] = {}
     defaults: list[float] = []
@@ -276,16 +306,16 @@ def _build_param_index(spec):
     theta_params = _resolve_theta_params(
         theta_refs, temperature, param_index, defaults, bounds, units
     )
-    return (
-        parameters,
-        param_index,
-        defaults,
-        bounds,
-        transforms,
-        priors,
-        units,
-        temperature,
-        theta_params,
+    return ParameterIndex(
+        parameters=parameters,
+        param_index=param_index,
+        defaults=defaults,
+        bounds=bounds,
+        transforms=transforms,
+        priors=priors,
+        units=units,
+        temperature_corrections=temperature,
+        temperature_theta_params=theta_params,
     )
 
 
@@ -590,17 +620,8 @@ def compile_model(spec: Any) -> CompiledModel:
     )
 
     # Stage 2: the flat parameter index (model-level then reaction-local).
-    (
-        parameters,
-        param_index,
-        parameter_defaults,
-        parameter_bounds,
-        parameter_transforms,
-        parameter_priors,
-        parameter_units,
-        temperature_corrections,
-        temperature_theta_params,
-    ) = _build_param_index(spec)
+    index = _build_param_index(spec)
+    param_index = index.param_index
 
     # Stage 3: parse + topo-sort + inline the named expressions, and validate the
     # species/condition references of every one (even those no reaction consumes).
@@ -623,7 +644,7 @@ def compile_model(spec: Any) -> CompiledModel:
     )
 
     default_concentrations = jnp.asarray([float(s.default_concentration) for s in spec.species])
-    default_parameters = jnp.asarray(parameter_defaults)
+    default_parameters = jnp.asarray(index.defaults)
 
     metadata = _metadata_fields(spec)
     gases = compile_gases(spec, species_index, condition_fields)
@@ -632,17 +653,17 @@ def compile_model(spec: Any) -> CompiledModel:
         **metadata,
         **reactions,
         species=species_names,
-        parameters=parameters,
+        parameters=index.parameters,
         param_index=param_index,
         species_index=species_index,
         _default_concentrations=default_concentrations,
         _default_parameters=default_parameters,
         species_composition=species_composition,
         declared_composition=declared_composition,
-        parameter_units=parameter_units,
-        parameter_bounds=parameter_bounds,
-        parameter_transforms=parameter_transforms,
-        parameter_priors=parameter_priors,
+        parameter_units=index.units,
+        parameter_bounds=index.bounds,
+        parameter_transforms=index.transforms,
+        parameter_priors=index.priors,
         derived_condition_fn=derived_condition_fn,
         derived_fields=derived_fields,
         precipitation_equilibrium_fn=precipitation_equilibrium_fn,
@@ -650,6 +671,6 @@ def compile_model(spec: Any) -> CompiledModel:
         populations=compile_populations(spec),
         **_positivity_limiter(spec, species_index),
         clip_negative_states=bool(spec.clip_negative_states),
-        temperature_corrections=temperature_corrections,
-        temperature_theta_params=temperature_theta_params,
+        temperature_corrections=index.temperature_corrections,
+        temperature_theta_params=index.temperature_theta_params,
     )
