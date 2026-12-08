@@ -263,6 +263,19 @@ def test_a_projects_csv_style_is_read_and_set_as_aquakin_study_does(project):
     )
 
 
+def test_preview_table_answers_as_aquakin_study_does(project):
+    table = project / "storm.csv"
+    table.write_text("t,Q,SNH,tank.out.TN\n0,2000,20,1\n1,4000,30,2\n")
+    flowsheet = project / "flowsheet.yaml"
+    got = value("preview_table", path=str(table), flowsheet=str(flowsheet))
+    assert got == st.preview_table(table, flowsheet)
+    assert got["table"]["rows"] == 2
+    assert value("preview_table", path=str(table)) == st.preview_table(table)
+    assert error("preview_table", path=str(project / "nope.csv")).endswith(
+        f"StudyError: {project / 'nope.csv'} does not exist"
+    )
+
+
 def test_estimate_results_answers_as_aquakin_study_does(project):
     path = project / "studies" / "short"
     estimate = value("estimate_results", path=str(path))

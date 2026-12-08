@@ -516,6 +516,27 @@ def write_influent_table(series: InfluentSeries, path: str | Path) -> Path:
     return p
 
 
+def influent_table_header(path: str | Path) -> list[str]:
+    """The column names of an influent table, as :func:`read_influent_table` reads them.
+
+    Parameters
+    ----------
+    path : str | Path
+        The table.
+
+    Returns
+    -------
+    list of str
+
+    Raises
+    ------
+    ValueError
+        If the file is no table of named columns.
+    """
+    header, _ = _parse_named_table(Path(path).read_text(encoding="utf-8"), None)
+    return header
+
+
 def read_influent_table(path: str | Path, model: CompiledModel) -> InfluentSeries:
     """Read an influent table written by :func:`write_influent_table` (or by hand).
 
