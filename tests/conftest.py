@@ -522,6 +522,12 @@ def study_project(tmp_path):
     return project
 
 
+@pytest.fixture
+def short_study(tmp_path):
+    """The one-tank project's (:func:`study_project`) ``short`` study folder."""
+    return study_project(tmp_path) / "studies" / "short"
+
+
 #: A second program that holds a study's run lock until its input closes,
 #: reporting progress at each line it reads ("cancelled" once it is stopped).
 _HOLD = """

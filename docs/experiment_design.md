@@ -186,7 +186,7 @@ next_run.experiments[0].t_obs        # the new run's samples only
 
 To keep a design with the project, and rerun it when the model changes, make it
 a `design` study of the reactor
-([Designing a batch experiment](plant_files.md#designing-a-batch-experiment)).
+([Designing a batch experiment](reactor_studies.md#designing-a-batch-experiment)).
 
 The optimal design depends on the parameter values you assume, which are
 uncertain before the experiment. To make it a

@@ -85,15 +85,15 @@ argument `mcp`, speaking over standard input and output.
 | `run_study`, `study_status`, `cancel_study`, `study_results`, `query_results` | start a run in the background, follow its progress, stop it, and read the results: the summaries and an index of the tables, then the columns, time window or statistics of a series the answer needs |
 | `mass_balance` | check that a simulation conserves COD, N and P: what came in, went out, left as gas and accumulated, from its saved results |
 | `chart`, `compare` | draw a study's results as pictures the assistant can see, with their numbers: channels of streams over a time window, with a permit limit drawn, or a calibration's fit, a profile, a posterior's histograms and how an evaluation's simulation met each permit limit, a stream across a scenarios study's runs or a sweep's figures against its parameter; compare one channel across several simulate studies on one chart |
-| `copy_study`, `freeze_study`, `unfreeze_study` | copy a study with its results; freeze it on a snapshot of its plant, or make it follow the flowsheet again |
+| `copy_study`, `rename_study`, `delete_study`, `freeze_study`, `unfreeze_study` | copy or rename a study with its results, or delete it by moving it to the project's `trash/` folder; freeze it on a snapshot of its plant, or make it follow the flowsheet again |
 | `project_settings`, `set_csv_style` | read a project's settings; set the CSV style its runs write tables in (commas and decimal points, or semicolons and decimal commas for a spreadsheet that expects them) |
 | `list_doc_pages`, `search_docs`, `read_doc_page` | list, search and read this user guide, for the version of aquakin you have installed |
 | `list_api`, `describe_api` | list the public functions and classes; give one's signature and full docstring |
 
 The tools write the same files the editor and `aquakin study` write, and they
 keep the same safeguards. A flowsheet file is not written over, a study's
-results are not replaced, and a frozen study with results is not unfrozen,
-unless the assistant passes `replace` or `discard_results`. It is told to do
+results are not replaced, and a study with results is neither unfrozen nor
+deleted, unless the assistant passes `replace` or `discard_results`. It is told to do
 that only when you ask. Your assistant's app also shows which tools change
 files, and may ask you before each such call.
 
