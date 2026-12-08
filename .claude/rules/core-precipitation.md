@@ -82,7 +82,7 @@ that produces `SI_<name>` and `R_<name>` per mineral.
 
 **Auto-derived reactions.** A mineral declaring `solid` (the precipitate
 species) + `rate_constant` **auto-derives its precipitation reaction**: the
-schema's `_synthesize_precipitation_reactions` emits `<name>_precipitation` with
+schema's `_synthesize_precipitation_reactions` (`schema/precipitation.py`) emits `<name>_precipitation` with
 rate `k * [solid] * {R_<name>}` and stoichiometry that consumes each ion's
 `species` at `-count` and produces `solid` at `+1` (species-less `proton`/
 `hydroxide` ions carry no mass term). This removes the old duplication of
