@@ -84,10 +84,8 @@ def study_settings() -> dict:
     Returns
     -------
     dict
-        ``{"kinds": [{"kind", "label", "summary", "fields", "required"}],
-        "fields": [{"name", "type", "label", "help", "default", ...}],
-        "templates": [{"name", "plant", "models", "units", "studies",
-        "files"}]}``.
+        ``kinds`` (each with its ``fields`` and ``required``), ``fields``
+        (each setting) and ``templates``.
     """
     from aquakin.study import project_templates, study_form
 
@@ -111,8 +109,8 @@ def new_project(folder: str, template: str) -> dict:
     Returns
     -------
     dict
-        ``project``, ``flowsheet`` (its file), ``files`` (each written, as a
-        path in the project) and ``studies`` (their folders, for run_study).
+        The project, its flowsheet file, the files written and the studies'
+        folders (for run_study).
     """
     from aquakin.study import new_project as start
 
@@ -241,15 +239,12 @@ def run_study(path: str, replace: bool = False) -> dict:
 
 
 def preview_table(path: str, flowsheet: str | None = None) -> dict:
-    """Preview a CSV table before a study reads it: its CSV style, rows, time
-    range and step, each column's range and missing values, and its first rows.
-    Given the flowsheet, it also says what each column matches: a ``data:``
-    table's ``<stream>.<channel>`` columns and the unit a study reads each in,
-    and, for each influent, whether the file can feed it from ``influents:``
-    and the unit of each column. A column the plant cannot read carries the
-    error a study would give. Use it on a user's file before ``create_study``,
-    and to explain what to change. Tables declare no units: each column is read
-    in the unit given here.
+    """Preview a CSV table before a study reads it: its style, rows, time
+    range and step, each column's range and missing values, and its first
+    rows. Given the flowsheet, it also says what each column matches (a
+    ``data:`` column's stream and channel, an influent's columns) and the unit
+    it is read in, or the error a study would give. Use it on a user's file
+    before ``create_study``.
 
     Parameters
     ----------
@@ -261,10 +256,7 @@ def preview_table(path: str, flowsheet: str | None = None) -> dict:
     Returns
     -------
     dict
-        ``file``, ``style``, ``table`` (``rows``, ``time``, ``columns``,
-        ``head``, or ``error``) and, with a flowsheet, ``clock``, ``data``
-        (per column ``stream``, ``channel``, ``unit`` or ``error``) and
-        ``influents`` (per influent ``columns`` or ``error``).
+        The table's summary and, with a flowsheet, its matches.
     """
     from aquakin.study import preview_table as preview
 
@@ -285,8 +277,8 @@ def estimate_results(path: str) -> dict:
     Returns
     -------
     dict
-        ``rows``, ``columns``, ``bytes`` (``None`` when the solver chooses the
-        times, or for a study whose results are small) and ``warning``.
+        ``rows``, ``columns``, ``bytes`` (``None`` when the solver chooses
+        the times, or the results are small) and ``warning``.
     """
     from aquakin.study import estimate_results as estimate
 
@@ -305,11 +297,9 @@ def study_status(path: str) -> dict:
     Returns
     -------
     dict
-        ``state``, ``has_results``, ``reasons`` and ``notes`` (as
-        ``list_studies`` gives them; ``state`` is that of the results the
-        study had before a run in progress), and ``running``: ``None``, or when
-        the run started and its latest ``progress`` (``stage``, ``done``,
-        ``total``, ``fraction``, ``message``).
+        As ``list_studies`` gives a study (``state`` is that of the results
+        it had before a run in progress), and ``running``: ``None``, or the
+        run's start and latest ``progress``.
     """
     from aquakin.study import check_study
 
@@ -371,9 +361,8 @@ def mass_balance(
 ) -> dict:
     """Check that a simulation study's run conserves mass: per component (COD,
     N, P), what came in, went out, left as gas and accumulated, and the
-    imbalance, from the run's saved results with no new solve. The study must
-    be a fresh simulation (or scenarios study) in time that saved every unit's
-    state.
+    imbalance, from the run's saved results with no new solve. The run must
+    be in time and have saved every unit's state.
 
     Parameters
     ----------
@@ -388,13 +377,10 @@ def mass_balance(
     Returns
     -------
     dict
-        ``window``, ``time_unit``, ``rtol``, ``closed``, ``influents``,
-        ``outlets``, ``gas_detail`` and, per component, ``inflow``,
-        ``outflow``, ``gas``, ``accumulation``, ``imbalance``,
-        ``relative_imbalance``, ``closed``, ``notes``, and the breakdowns
-        that locate an imbalance: ``inflow_by_source``, ``outflow_by_outlet``
-        and ``accumulation_by_unit``. The flows are integrated over the saved
-        times, so a coarse save grid leaves an imbalance of its own.
+        Per component the terms, the imbalance and whether it closes, broken
+        down by source, outlet and unit to locate an imbalance. The flows are
+        integrated over the saved times, so a coarse save grid leaves an
+        imbalance of its own.
     """
     from aquakin.study import study_mass_balance
 
@@ -418,11 +404,10 @@ def query_results(
     max_values: int = QUERY_LIMIT,
     scenario: str | None = None,
 ) -> dict:
-    """Read part of one results table of a study (a simulation's ``streams`` or
-    ``measured`` series, a calibration's ``fitted`` and ``data``, a posterior's
-    ``draws``, ...), as ``study_results``' ``index`` lists them. Ask for the
-    columns and time window needed, or for statistics, rather than the whole
-    table: a reply over ``max_values`` values is refused with how to narrow it.
+    """Read part of one results table of a study, as ``study_results``'
+    ``index`` lists them. Ask for the columns and time window needed, or for
+    statistics, rather than the whole table: a reply over ``max_values``
+    values is refused with how to narrow it.
 
     Parameters
     ----------
@@ -430,9 +415,7 @@ def query_results(
         The study folder.
     table : str
         A table of the index, or ``"stream:<name>"`` for a stream the run did
-        not save (by its name or ``"unit.port"``), rebuilt from the unit states
-        it did (a simulation in time that saved every unit's state, while the
-        study is fresh).
+        not save, rebuilt from the unit states it saved.
     columns : list of str, optional
         Column names or patterns, ``"<stream>.<channel>"`` (``"effluent.*"``,
         ``"*.SNH"``). Default: every column.
@@ -442,23 +425,20 @@ def query_results(
     every : int, optional
         Only every ``every``-th row.
     stats : bool, optional
-        Each column's min, max, mean, time-weighted mean, 5th / 50th / 95th
-        percentiles and final value instead of its values, and each stream's
-        flow-weighted concentrations and mean loads (never refused).
+        Each column's statistics (range, means, percentiles, final value)
+        and each stream's flow-weighted means and loads instead of the
+        values (never refused).
     max_values : int, optional
         The most values to return (default 2000).
     scenario : str, optional
-        For a scenarios study, the run read, by its name in study_results'
-        ``scenarios``: a run in time's tables are those of ``run_index``, not
-        of the study's own ``index`` (steady runs' values are in
-        study_results' ``runs``).
+        For a scenarios study run in time, the run read (its tables are those
+        of study_results' ``run_index``).
 
     Returns
     -------
     dict
-        ``table``, ``rows``, ``time_unit``, ``units`` by column, and ``t`` and
-        ``columns`` (values by column, ``None`` where not finite) or ``stats``
-        (and ``streams``, the flow-weighted means and loads).
+        The values by column (``None`` where not finite), or the statistics,
+        with their units.
     """
     from aquakin.study import read_results
 
