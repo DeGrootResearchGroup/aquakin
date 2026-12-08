@@ -17,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
+from aquakin.core.temperature import ZERO_CELSIUS
 from aquakin.plant.saved.common import INDEX_FILE, STATES_DIR, STATISTICS_FILE, STREAM_PREFIX
 from aquakin.plant.saved.index import IndexInputs, build_index, by_group, finite
 from aquakin.utils.result_files import read_trajectory, write_yaml
@@ -40,7 +41,7 @@ def in_celsius(kind: str, name: str, entry: dict, values: dict) -> dict:
         return values
     groups = entry.get("groups") or {}
     kelvin = {f"{g}.T" for g, channels in groups.items() if "T" in channels}
-    return {n: v - 273.15 if n in kelvin else v for n, v in values.items()}
+    return {n: v - ZERO_CELSIUS if n in kelvin else v for n, v in values.items()}
 
 
 def table_statistics(times, values: dict, entry: dict, names: list[str]) -> dict:

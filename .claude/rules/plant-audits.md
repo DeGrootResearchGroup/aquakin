@@ -65,8 +65,8 @@ paths:
   pattern rather than hard-code a model's scale. **Influents convert too:**
   `InfluentSeries.__post_init__` (`_convert_to_model_units`) converts declared
   `units` to the model's — `t` to `model.time_unit`, `Q` to `m3/<time>`, `T`
-  to K (a `utils.units.CELSIUS_SPELLINGS` spelling is offset by 273.15), each
-  species to `model.species_units` — via `conversion_factor`, multiplying only
+  to K (a `utils.units.CELSIUS_SPELLINGS` spelling is offset by
+  `core.temperature.ZERO_CELSIUS`), each species to `model.species_units` — via `conversion_factor`, multiplying only
   when a factor differs from 1 (so the BSM loaders, already in ASM1 units, stay
   bit-identical). A different quantity or an unreadable unit raises; a target
   the model leaves unknown (blank/unreadable species unit, no inferable time
