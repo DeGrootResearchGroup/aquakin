@@ -340,6 +340,7 @@ aquakin/
 │       │                            #   stream) through plant/saved/reader.py
 │       ├── balance.py               # study_mass_balance: a run's mass balance, no solve
 │       ├── size.py                  # estimate_results: a run's rows, columns and bytes
+│       ├── preview.py               # preview_table: a CSV table as a study would read it
 │       ├── charts.py                # study_charts: a study's charts as SVG, for the editor
 │       └── form.py                  # setting a study up and reading its results
 │

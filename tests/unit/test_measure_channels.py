@@ -199,7 +199,7 @@ def test_a_keyword_in_a_custom_channel_follows_the_composition_parameters():
 def test_the_unit_of_each_kind_of_channel():
     """A species is in its declared unit, the keywords in theirs, and a measure
     in the unit its terms share; terms in different units have none."""
-    from aquakin.plant.measures import _channel_unit
+    from aquakin.plant.measures import channel_unit
 
     asm1 = aquakin.load_model("asm1")
     asm2d = aquakin.load_model("asm2d")
@@ -216,16 +216,16 @@ def test_the_unit_of_each_kind_of_channel():
         Measure("nothing"): "",
     }
     for channel, unit in expected.items():
-        assert _channel_unit(asm1, channel, "h") == unit, channel
-    assert _channel_unit(asm1, "Q", None) == ""
-    assert _channel_unit(asm2d, "TP", "d") == "g_P/m3"
+        assert channel_unit(asm1, channel, "h") == unit, channel
+    assert channel_unit(asm1, "Q", None) == ""
+    assert channel_unit(asm2d, "TP", "d") == "g_P/m3"
     # A model with a lumped TSS state measures TSS in that state's unit.
-    assert _channel_unit(asm2d, "TSS", "d") == asm2d.species_units["XTSS"]
+    assert channel_unit(asm2d, "TSS", "d") == asm2d.species_units["XTSS"]
     for mixed in ("Mix = [SNH] + [SS]", Measure("m", {"SS": 1.0}, flow=1.0)):
         with pytest.raises(ValueError, match="has no single unit"):
-            _channel_unit(asm1, mixed, "d")
+            channel_unit(asm1, mixed, "d")
     with pytest.raises(KeyError, match="Unknown observed channel 'nope'"):
-        _channel_unit(asm1, "nope", "d")
+        channel_unit(asm1, "nope", "d")
 
 
 def test_no_channels_measures_every_species():
@@ -247,16 +247,16 @@ def test_no_channels_measures_every_species():
 def test_the_unit_of_a_measure_s_keyword_and_flow_terms():
     """A measure's keyword and flow terms are in the units the bare keywords are:
     the flow per the plant's clock, TSS in the model's lumped species' unit."""
-    from aquakin.plant.measures import _channel_unit
+    from aquakin.plant.measures import channel_unit
 
     asm1, asm2d = aquakin.load_model("asm1"), aquakin.load_model("asm2d")
-    assert _channel_unit(asm1, Measure("q", keywords={"Q": 1.0}), "h") == "m3/h"
-    assert _channel_unit(asm1, Measure("f", flow=2.0), "h") == "m3/h"
-    assert _channel_unit(asm1, Measure("f", flow=2.0), None) == ""
+    assert channel_unit(asm1, Measure("q", keywords={"Q": 1.0}), "h") == "m3/h"
+    assert channel_unit(asm1, Measure("f", flow=2.0), "h") == "m3/h"
+    assert channel_unit(asm1, Measure("f", flow=2.0), None) == ""
     tss = Measure("tss", keywords={"TSS": 1.0})
-    assert _channel_unit(asm2d, tss, "d") == asm2d.species_units["XTSS"]
+    assert channel_unit(asm2d, tss, "d") == asm2d.species_units["XTSS"]
     with pytest.raises(ValueError, match=r"it adds terms in 'g_N/m³', 'g_COD/m³', so its"):
-        _channel_unit(asm1, "Mix = [SNH] + [SS]", "d")
+        channel_unit(asm1, "Mix = [SNH] + [SS]", "d")
 
 
 

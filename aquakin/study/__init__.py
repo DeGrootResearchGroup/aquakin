@@ -32,6 +32,7 @@ from aquakin.study.form import (
 )
 from aquakin.study.balance import study_mass_balance
 from aquakin.study.charts import study_charts, study_comparison
+from aquakin.study.preview import preview_table
 from aquakin.study.project import project_settings, set_csv_style
 from aquakin.study.query import read_results
 from aquakin.study.running import cancel_study
@@ -62,6 +63,7 @@ __all__ = [
     "load_study",
     "new_project",
     "plant_choices",
+    "preview_table",
     "project_settings",
     "project_templates",
     "read_matrix",

@@ -58,6 +58,7 @@ __all__ = [
     "MeasureMap",
     "MeasureSyntaxError",
     "channel_name",
+    "channel_unit",
     "measure_map",
     "parse_measure",
     "weights_at",
@@ -580,7 +581,7 @@ def _channel(model, channel, params) -> tuple[np.ndarray, float, float]:
 
 
 #: The unit each keyword measurement is in (``Q`` and ``TSS`` depend on the
-#: plant and the model; see :func:`_channel_unit`).
+#: plant and the model; see :func:`channel_unit`).
 _KEYWORD_UNITS = {
     "T": "K",
     "COD": "g_COD/m3",
@@ -604,7 +605,7 @@ def _keyword_unit(model, keyword: str, time_unit: str | None) -> str:
     return _KEYWORD_UNITS[keyword]
 
 
-def _channel_unit(model, channel, time_unit: str | None) -> str:
+def channel_unit(model, channel, time_unit: str | None) -> str:
     """The unit a channel measures in, on a stream of ``model``.
 
     A species is in its declared unit; a flow in m³ per the plant's

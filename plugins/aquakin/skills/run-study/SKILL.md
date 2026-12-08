@@ -18,7 +18,9 @@ results and run record. Use the aquakin MCP tools for every step.
    `plant_files` (studies), `calibration`, `plant_calibration`,
    `experiment_design` or `analysis_concepts`.
 3. **Create or edit** with `create_study` / `update_study`. They validate the
-   settings exactly as a run reads them, so fix what they report.
+   settings exactly as a run reads them, so fix what they report. Before a
+   study reads a user's CSV (`data:`, `influents:`), call `preview_table` with
+   the flowsheet: it says what each column matches, in which unit, or why not.
 4. **Run** with `run_study`; for a simulation in time, call `estimate_results`
    first and tell the user when it warns (it says what to save less of). It
    returns once the run has started; it goes on in its own process. Poll `study_status` (its `running.progress`) until

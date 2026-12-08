@@ -43,7 +43,8 @@ new_project starts one from a template, a benchmark plant that runs at once
 write_flowsheet writes a flowsheet; a study is one analysis of it (simulate,
 fisher, calibrate, profile, rank, posterior, design, evaluate, scenarios:
 study_settings lists each kind's settings, study_choices what a study may
-name). A scenarios study runs the plant under named sets of parameter values
+name; preview_table checks a user's CSV against the flowsheet before a study
+reads it). A scenarios study runs the plant under named sets of parameter values
 (each may feed an influent from its own table: influents: in the scenario),
 or a sweep of one or two parameters, evaluates each run and compares them in
 study_results' comparison; read or balance one run with scenario=. A posterior
