@@ -23,6 +23,7 @@ from aquakin.integrate._qmc import _sobol_normal_sample, _sobol_sample
 from aquakin.integrate._solution import _HasNamedSpecies
 from aquakin.integrate._solver import _coerce_atol, _run_diffeqsolve
 from aquakin.integrate.biofilm import _default_soluble_mask
+from aquakin.integrate.calibration.config import _SweepPoint
 from aquakin.integrate.calibration.coords import _free_ic_fields, _resolve_ic_coords
 from aquakin.integrate.calibration.driver import _check_start_args, _fit_ad_selectors, _run_fit
 from aquakin.integrate.calibration.loss import (
@@ -77,6 +78,7 @@ __all__ = [
     "_FitConfig",
     "_Forwardable",
     "_HasNamedSpecies",
+    "_SweepPoint",
     "_array_digest",
     "_autonomize",
     "_build_loss",
