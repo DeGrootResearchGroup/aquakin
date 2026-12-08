@@ -121,3 +121,54 @@ def test_main_reports_and_exits_nonzero(budget, tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "Advisory" in out
     assert "over the 30 s budget" in out.rstrip().splitlines()[-1]
+
+
+def test_a_new_overrun_fails_only_when_the_previous_refresh_had_it_too(budget):
+    over, under = budget.BUDGET + 4, budget.BUDGET - 4
+    durations = {"a::twice": over, "a::once": over, "a::new": over, "a::recovered": under}
+    previous = {"a::twice": over + 2, "a::once": under, "a::recovered": over}
+    fast_ids = set(durations)
+    problems = budget.budget_problems(durations, fast_ids, {}, previous)
+    assert len(problems) == 1
+    assert problems[0].startswith("a::twice is a fast-tier test recorded at 34.0 s")
+    assert "(and at 36.0 s by the refresh before)" in problems[0]
+    assert budget.single_refresh_overruns(durations, fast_ids, {}, previous) == [
+        "a::new is recorded at 34.0 s, over the 30 s budget for the first time "
+        "(previously not recorded); it fails if the next refresh records it over again",
+        "a::once is recorded at 34.0 s, over the 30 s budget for the first time "
+        "(previously 26.0 s); it fails if the next refresh records it over again",
+    ]
+
+
+def test_a_listed_test_is_judged_by_its_ceiling_whatever_the_previous_refresh(budget):
+    durations = {"a::listed": 61.0}
+    previous = {"a::listed": 20.0}
+    recorded = {"a::listed": 40.0}
+    problems = budget.budget_problems(durations, set(durations), recorded, previous)
+    assert len(problems) == 1
+    assert "past its ceiling of 60.0 s" in problems[0]
+    assert budget.single_refresh_overruns(durations, set(durations), recorded, previous) == []
+
+
+def test_main_reads_the_previous_refresh(budget, tmp_path, monkeypatch, capsys):
+    node = "tests/x.py::test_y"
+    monkeypatch.setattr(budget, "fast_tier_ids", lambda: {node})
+    monkeypatch.setattr(budget, "slow_tier_ids", lambda: set())
+    monkeypatch.setattr(budget, "RECORDED", {})
+    path, old = tmp_path / "durations.json", tmp_path / "previous.json"
+    path.write_text(json.dumps({node: budget.BUDGET + 5}))
+
+    # Over in this refresh only: listed, and the check passes.
+    old.write_text(json.dumps({node: budget.BUDGET - 5}))
+    assert budget.main(["--durations", str(path), "--previous", str(old)]) == 0
+    out = capsys.readouterr().out
+    assert "Advisory: 1 fast-tier tests are over the budget in this refresh only." in out
+    assert "for the first time (previously 25.0 s)" in out
+    assert "within the 30 s budget" in out.rstrip().splitlines()[-1]
+
+    # Over in both: it fails, and the verdict is still the last line.
+    old.write_text(json.dumps({node: budget.BUDGET + 1}))
+    assert budget.main(["--durations", str(path), "--previous", str(old)]) == 1
+    out = capsys.readouterr().out
+    assert "in this refresh only" not in out
+    assert "over the 30 s budget (and at 31.0 s" in out.rstrip().splitlines()[-1]

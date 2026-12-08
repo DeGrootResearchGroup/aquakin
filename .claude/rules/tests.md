@@ -122,8 +122,8 @@ Compiling a solve costs far more than running it, so tests share compiled progra
   test is about the step limit: the forward-capable adjoint's compile grows
   with `max_steps`, and the library default (100 000) is sized for real models.
 - **A fast-tier test over about 10 s needs a reason**; otherwise shrink it or mark
-  it `slow`. `scripts/check_fast_tier_budget.py` flags one recorded over 30 s,
-  in the weekly `commit-durations` job (not the fast gate: a recorded time is
+  it `slow`. `scripts/check_fast_tier_budget.py` flags one recorded over 30 s
+  in two refreshes running, in the weekly `commit-durations` job (not the fast gate: a recorded time is
   stale until the next refresh): fix the test, do not add it to the script's
   `RECORDED` list to get green.
 
