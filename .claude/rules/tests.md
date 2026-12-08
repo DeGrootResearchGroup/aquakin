@@ -237,7 +237,7 @@ with `# pragma: no cover` or a test that only executes the line.
 
 | Change | Test |
 |---|---|
-| bug fix | a regression test that fails on the old code (the `bug fix test` CI job runs it on the old code when the PR adds a `.fixed.md` fragment) |
+| bug fix | a regression test that fails on the old code (the `bug fix test` CI job runs it on the old code when the PR adds a `.fixed.md` or `.fixed.<n>.md` fragment) |
 | new public function or option | a value test of the behaviour, each error branch by message, an AD test if it is differentiated |
 | new AST node / rate function | `tests/unit/test_nodes.py` (value, gradient at the edge of the domain), parser round trip, kernel-vs-scalar equality in `test_vector_kernel.py` |
 | new plant unit | mass balance across the unit, steady state against a hand calculation, spec round trip, catalogue entry |
