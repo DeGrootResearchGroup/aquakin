@@ -125,7 +125,7 @@ activity `Kw/[H+]`, both with `species` omitted), or omitted for a fully-free
 cation (the species total taken as the free ion). The `hydroxide` fraction is
 what lets metal hydroxides (Fe(OH)₃, Al(OH)₃) and hydroxide-bearing minerals
 (hydroxylapatite) be declared. `VALID_PRECIP_FRACTIONS` in
-`core/precipitation.py` is the single source of truth (with `_PH_SPECIALS` the
+`core/precipitation.py` is the single source of truth (with `PH_SPECIALS` the
 `species`-optional subset), imported by the Pydantic schema so an unknown
 `fraction` (or an undeclared `species`) is a load-time error.
 
