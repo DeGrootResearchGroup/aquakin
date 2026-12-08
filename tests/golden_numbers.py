@@ -72,25 +72,28 @@ def shipped_model_names() -> list[str]:
     return [m["name"] for m in shipped_models()]
 
 
-def model_values(name: str) -> dict:
-    """The recorded quantities of the shipped model ``name``."""
+def model_values(name: str, *, batch: bool = True) -> dict:
+    """The recorded quantities of the shipped model ``name``; without
+    ``batch``, its rates and ``dCdt`` only, leaving out the batch solve."""
     model = aquakin.load_model(name)
     C = model.default_concentrations()
     params = model.default_parameters()
     conditions = model.default_conditions()
     rates = np.asarray(model.rates(C, params, conditions.fields, 0))
     dCdt = np.asarray(model.dCdt(C, params, conditions.fields, 0))
+    species = list(model.species)
+    at_start = {
+        "rates": dict(zip(model.reaction_names, rates.tolist(), strict=True)),
+        "dCdt": dict(zip(species, dCdt.tolist(), strict=True)),
+    }
+    if not batch:
+        return at_start
     reactor = aquakin.BatchReactor(
         model, conditions, settings=aquakin.SolverSettings(rtol=BATCH_RTOL, atol=BATCH_ATOL)
     )
     sol = reactor.solve(C, params=params, t_span=(0.0, BATCH_T), t_eval=jnp.asarray([BATCH_T]))
     end = np.asarray(sol.C)[-1]
-    species = list(model.species)
-    return {
-        "rates": dict(zip(model.reaction_names, rates.tolist(), strict=True)),
-        "dCdt": dict(zip(species, dCdt.tolist(), strict=True)),
-        "batch_end": dict(zip(species, end.tolist(), strict=True)),
-    }
+    return {**at_start, "batch_end": dict(zip(species, end.tolist(), strict=True))}
 
 
 def _bsm1():

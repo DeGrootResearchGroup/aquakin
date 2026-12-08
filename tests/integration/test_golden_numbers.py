@@ -15,9 +15,22 @@ import pytest
 
 from tests import golden_numbers as golden
 
+#: Shipped models whose batch solve is too slow for the fast tier, and why. Each
+#: is checked in full under ``slow`` and by its rates and ``dCdt`` in the fast
+#: tier, which run the same rate expressions and inner solves.
+SLOW_BATCH = {
+    # About 40 s: its relaxation rates re-solve the coupled precipitation
+    # equilibrium on every right-hand side, and the batch tolerances
+    # (golden_numbers.BATCH_RTOL) take thousands of them. Its rates and dCdt
+    # run that equilibrium solve once, in a few seconds.
+    "precipitation_metal_phosphate_equilibrium",
+}
 
-def _check(name):
-    problems = golden.differences(golden.read(name), golden.values(name))
+
+def _check(name, recorded=None, computed=None):
+    recorded = golden.read(name) if recorded is None else recorded
+    computed = golden.values(name) if computed is None else computed
+    problems = golden.differences(recorded, computed)
     assert not problems, (
         f"{name} no longer gives its recorded numbers:\n  "
         + "\n  ".join(problems[:20])
@@ -27,9 +40,23 @@ def _check(name):
     )
 
 
-@pytest.mark.parametrize("name", golden.shipped_model_names())
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param(name, marks=pytest.mark.slow) if name in SLOW_BATCH else name
+        for name in golden.shipped_model_names()
+    ],
+)
 def test_a_shipped_model_gives_its_recorded_numbers(name):
     _check(name)
+
+
+@pytest.mark.parametrize("name", sorted(SLOW_BATCH))
+def test_a_slow_batch_model_gives_its_recorded_rates(name):
+    """The fast-tier check of a ``SLOW_BATCH`` model: its rates and ``dCdt`` at
+    the default state, against the same record."""
+    recorded = {k: v for k, v in golden.read(name).items() if k != "batch_end"}
+    _check(name, recorded, golden.model_values(name, batch=False))
 
 
 def test_bsm1_gives_its_recorded_steady_state():

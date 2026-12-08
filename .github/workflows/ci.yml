@@ -1677,11 +1677,17 @@ jobs:
         # fails afterwards with the offenders listed. It runs here because these
         # durations were just measured on this commit; on an ordinary PR a
         # recorded time can be stale (a test moved from `slow` keeps its slow
-        # time until the next refresh). See scripts/check_fast_tier_budget.py.
+        # time until the next refresh). A new overrun fails only if the refresh
+        # this one replaces (the checked-out commit's `.test_durations`, before
+        # the merge above overwrote it) recorded it too: one refresh's times
+        # move with the runner's speed and with which test a worker runs first.
+        # See scripts/check_fast_tier_budget.py.
         id: budget
         run: |
           set -o pipefail
-          python scripts/check_fast_tier_budget.py 2>&1 | tee budget.log
+          git show HEAD:.test_durations > "$RUNNER_TEMP/previous_durations.json"
+          python scripts/check_fast_tier_budget.py \
+            --previous "$RUNNER_TEMP/previous_durations.json" 2>&1 | tee budget.log
 
       - name: Report the budget check in its issue
         # A scheduled run's failure is otherwise seen only in the Actions tab:
