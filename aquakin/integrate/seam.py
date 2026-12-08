@@ -68,6 +68,7 @@ from aquakin.integrate.profile import (
     _Forwardable,
     _guarded,
     _point_optimizer,
+    _PointProgress,
     _profile_result,
     _profile_sweep,
 )
@@ -78,6 +79,7 @@ __all__ = [
     "_FitConfig",
     "_Forwardable",
     "_HasNamedSpecies",
+    "_PointProgress",
     "_SweepPoint",
     "_array_digest",
     "_autonomize",
