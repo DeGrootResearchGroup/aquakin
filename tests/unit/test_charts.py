@@ -258,9 +258,12 @@ def test_draw_puts_every_part_of_the_spec_on_the_axes(plt):
     assert [t.get_text() for t in ax.get_legend().get_texts()] == ["model", "data"]
     # the unlabelled reference and span get no text
     assert sorted(t.get_text() for t in ax.texts) == ["limit", "worst day"]
-    band, first = ax.patches
-    assert band.get_x() == 1.0 and band.get_width() == 1.0
-    assert first.get_x() == 0.0 and first.get_width() == 0.5
+    # each span's x range in data coordinates, read from its outline: axvspan
+    # returns a Polygon before matplotlib 3.9 and a Rectangle from 3.9 on
+    band, first = ([float(x) for x in (xs.min(), xs.max())] for xs in (
+        p.get_patch_transform().transform(p.get_path().vertices)[:, 0] for p in ax.patches))
+    assert band == [1.0, 2.0]
+    assert first == [0.0, 0.5]
 
 
 def test_draw_one_series_has_no_legend_and_a_unit_only_axis(plt):
