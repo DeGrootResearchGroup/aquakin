@@ -189,7 +189,8 @@ jobs:
           python scripts/check_test_integrity.py "${args[@]}"
 
   # ---- Bug fix test: a fix's test fails without the fix (pull requests only) --
-  # A PR that adds a changelog.d/*.fixed.md fragment is a bug fix; its new and
+  # A PR that adds a changelog.d/*.fixed.md (or numbered *.fixed.<n>.md)
+  # fragment is a bug fix; its new and
   # changed tests must fail when the package source is put back to the merge
   # base (scripts/check_fix_fails_on_base.py, run in a separate worktree). Any
   # other PR is detected in the first step and installs nothing. A fix that
@@ -205,16 +206,16 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The script decides, so the step and the check read one definition of a
+      # fix's fragment; it needs only the standard library, so the runner's
+      # own Python runs it before setup-python.
       - name: Is this pull request a bug fix?
         id: fix
         run: |
-          base=$(git merge-base "origin/${{ github.base_ref }}" HEAD)
-          if git diff --name-status --no-renames "$base" HEAD \
-              | grep -qE '^A[[:space:]]+changelog\.d/.*\.fixed\.md$'; then
-            echo "is_fix=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No changelog.d/*.fixed.md fragment: not a bug fix, nothing to check."
-          fi
+          # No pipe: a failure must stop the step (bash -e), not be read as no fix.
+          out=$(python3 scripts/check_fix_fails_on_base.py \
+            --base "origin/${{ github.base_ref }}" --detect)
+          echo "$out" | tee -a "$GITHUB_OUTPUT"
 
       - name: Set up Python
         if: steps.fix.outputs.is_fix == 'true'

@@ -136,16 +136,37 @@ def test_a_fix_whose_only_tests_are_skipped_here_is_refused(repo, cff, capsys):
     assert "could not run the tests (exit code 5)" in out
 
 
-def test_a_fix_with_no_test_is_refused(repo, cff, capsys):
-    repo.commit({"aquakin/calc.py": FIXED, "changelog.d/+double.fixed.md": "Fixed double.\n"})
+@pytest.mark.parametrize(
+    "fragment", ["+double.fixed.md", "727.fixed.md", "727.fixed.1.md", "+double.fixed.12.md"]
+)
+def test_a_fix_with_no_test_is_refused(repo, cff, capsys, fragment):
+    # A second fix under one issue is numbered (changelog.d/README.md), and is
+    # as much a bug fix as the first.
+    repo.commit({"aquakin/calc.py": FIXED, f"changelog.d/{fragment}": "Fixed double.\n"})
     assert cff.main(["--base", "main"]) == 1
     assert "adds or changes no test" in capsys.readouterr().out
+    assert cff.main(["--base", "main", "--detect"]) == 0
+    assert capsys.readouterr().out == "is_fix=true\n"
 
 
-def test_a_branch_that_is_not_a_fix_is_not_checked(repo, cff, capsys):
-    repo.commit({"aquakin/calc.py": FIXED, "changelog.d/+double.added.md": "Added.\n"})
+@pytest.mark.parametrize("fragment", ["+double.added.md", "727.added.1.md", "+fixed.added.md"])
+def test_a_branch_that_is_not_a_fix_is_not_checked(repo, cff, capsys, fragment):
+    repo.commit({"aquakin/calc.py": FIXED, f"changelog.d/{fragment}": "Added.\n"})
     assert cff.main(["--base", "main"]) == 0
     assert "not a bug fix" in capsys.readouterr().out
+    assert cff.main(["--base", "main", "--detect"]) == 0
+    assert capsys.readouterr().out == "is_fix=false\n"
+
+
+def test_a_fix_fragment_changed_rather_than_added_is_not_a_new_fix(repo, cff, capsys):
+    # Editing a fragment already on the base is not this branch's fix.
+    repo.git("checkout", "-q", "main")
+    repo.commit({"changelog.d/727.fixed.1.md": "Fixed.\n"})
+    repo.git("checkout", "-q", "branch")
+    repo.git("merge", "-q", "main")
+    repo.commit({"aquakin/calc.py": FIXED, "changelog.d/727.fixed.1.md": "Fixed, reworded.\n"})
+    assert cff.main(["--base", "main", "--detect"]) == 0
+    assert capsys.readouterr().out == "is_fix=false\n"
 
 
 def test_verdict_of_an_unusable_run(cff):
