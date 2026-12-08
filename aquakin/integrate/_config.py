@@ -56,8 +56,9 @@ class IntegratorConfig:
         factorizes the step's banded matrix block by block; the results are the
         dense solve's to round-off. Their ``solve_sensitivity`` colours the
         simultaneous corrector's blocks the same way from 120 states, unless
-        ``SensitivityConfig(shared_factor=False)`` turns the corrector off.
-        Other reactors ignore it.
+        ``SensitivityConfig(shared_factor=False)`` turns the corrector off, and
+        their ``steady_state`` colours its iterations and its gradient from 50
+        states. Other reactors ignore it.
     dtmax : float, optional
         Maximum integrator step size (``None`` = uncapped). Set it for a
         reverse-mode gradient *through* a stiff solve (the ``through_solve``

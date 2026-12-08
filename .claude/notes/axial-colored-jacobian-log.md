@@ -70,3 +70,40 @@ round-off moving the chord-Newton iterates and the step sizes. On the test's
 span (0–40, 30 cells, `rtol=1e-8`) the dispersion-number sensitivity moved by
 3.6e-8, while each solve was 3.5–3.8e-7 from an `rtol=1e-11` reference (dense
 LU on the full augmented system, the dense corrector and the coloured one alike).
+
+## Steady state (#1188 step 2)
+
+`steady_state` with a `StructuredJacobian`: each PTC iteration's Jacobian by
+colour, the step `(V/dt - J) dy = F` and the IFT gradient solved block by block.
+Constant inlet, run = a cached call, first = a new reactor in a warm process.
+
+The decay fixture (2 species):
+
+| cells | states | dense first / run | coloured first / run | gradient run, dense / coloured |
+|---|---|---|---|---|
+| 50 | 100 | 0.91 s / 0.004 s | 1.90 s / 0.003 s | 0.005 s / 0.003 s |
+| 160 | 320 | 1.05 s / 0.049 s | 2.25 s / 0.012 s | 0.043 s / 0.012 s |
+| 400 | 800 | 1.25 s / 0.272 s | 3.11 s / 0.110 s | 0.295 s / 0.040 s |
+
+Profiles agree to 1e-16 and the outlet gradient in `k` to 1e-14.
+
+ASM1 (13 species), `tol=1e-6`, the inlet of a typical influent:
+
+| cells | states | dense first / run | coloured first / run |
+|---|---|---|---|
+| 4 | 52 | 1.97 s / 0.010 s | 5.08 s / 0.008 s |
+| 20 | 260 | 1.99 s / 0.122 s | 5.11 s / 0.025 s |
+| 50 | 650 | 2.69 s / 0.827 s | 5.19 s / 0.070 s |
+| 160 | 2080 | 10.8 s / 8.70 s | 6.81 s / 0.459 s |
+| 400 | 5200 | 60.6 s / 60.4 s | 15.2 s / 2.10 s |
+
+ASM1 takes 30–41 colours whatever the number of cells. A cached call wins from
+the smallest size; the first call pays about 3 s more. Nearly all of that is the
+pattern tracer, which evaluates trace-time constants one JAX primitive at a time:
+each compiles for its shapes (about 100 small compiles), so it recurs for every
+new reactor size. Warm, the trace itself takes 0.14 s. The `solve` path pays the
+same.
+
+`greedy_color` formed its column-conflict product `P.T @ P` in int32, which NumPy
+multiplies without BLAS: 29 s at 2080 columns. In float64 (exact counts) it is
+0.08 s.
