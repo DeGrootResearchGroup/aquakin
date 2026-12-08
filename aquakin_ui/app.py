@@ -529,10 +529,7 @@ class Editor:
     unit_status = checks.unit_status
     schedule_checks = checks.schedule_checks
     _run_checks = checks._run_checks
-
-    # -- the Spec tab (spec_view.py) ------------------------------------------
-
-    publish_spec = spec_view.publish_spec
+    publish_spec = spec_view.publish_spec  # the Spec tab
     _spec_text = spec_view._spec_text
 
     # -- the flowsheet's file (files.py) -----------------------------------
