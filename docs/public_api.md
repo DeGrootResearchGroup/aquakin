@@ -124,7 +124,7 @@ share by-name accessors: `C_named`, `C_named_many`, `final_named`, `final`,
 | Variance-based (Sobol first-order and total) sensitivity | `sobol_indices` → `SobolResult`, `BootstrapConfig`, `sobol_indices_cost` |
 | Configure differentiation / integration | `DifferentiationConfig`, `IntegratorConfig`, `forward_adjoint` |
 | Guard against silent non-finite gradients | `check_finite_gradient` |
-| Sensitivities of a plant solve | `Plant.solve_sensitivity`, `Plant.dynamic_sensitivity`, `Plant.steady_state_sensitivity`, `Plant.dynamic_dgsm`, `Plant.steady_state_dgsm` |
+| Sensitivities of a plant solve | `Plant.solve_sensitivity` (its settings a `PlantSensitivitySettings`), `Plant.dynamic_sensitivity`, `Plant.steady_state_sensitivity`, `Plant.dynamic_dgsm`, `Plant.steady_state_dgsm` |
 | Gradients through a stiff solve by a chosen adjoint | `esdirk_adjoint_solve`, `implicit_euler_adjoint_solve` |
 | How the state at each earlier time influences an output (the adjoint trajectory) | `esdirk_adjoint_trajectory` → `AdjointTrajectory`; `Plant.adjoint_trajectory` → `PlantAdjointTrajectory` |
 

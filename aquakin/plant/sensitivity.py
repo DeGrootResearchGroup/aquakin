@@ -53,8 +53,10 @@ from aquakin.integrate.seam import (
     _sobol_sample,
     _validate_dgsm_ranges,
 )
+from aquakin.plant.dynamic_solve import _native_window
 from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import PlantSolution
+from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
 
 logger = logging.getLogger(__name__)
 
@@ -1047,11 +1049,6 @@ def steady_state_dgsm(
     )
 
 
-# The two per-stage implicit solves of the augmented ``[y; S]`` system (see
-# :func:`solve_sensitivity`).
-_CORRECTORS = ("staggered", "simultaneous")
-
-
 def solve_sensitivity(
     plant,
     params,
@@ -1061,14 +1058,8 @@ def solve_sensitivity(
     t_span,
     t_eval=None,
     y0=None,
-    rtol: float = 1e-6,
-    atol=None,
-    sens_rtol=None,
-    sens_error_control: bool = True,
-    factormax=None,
-    dtmax=None,
-    max_steps: int = 1_000_000,
-    corrector: str = "staggered",
+    settings: PlantSensitivitySettings = PlantSensitivitySettings(),
+    time_unit: str | None = None,
     return_stats: bool = False,
 ):
     """Stable forward (variational) sensitivity ``dy/dtheta`` of the plant.
@@ -1110,8 +1101,8 @@ def solve_sensitivity(
 
     The compiled solve is cached on the plant, keyed by the static structure
     (the correctors, the ``wrt`` indices, the ``operating`` specs, the
-    ``t_eval`` shape, ``factormax``, ``dtmax``, ``max_steps``,
-    ``sens_error_control``); the parameter
+    ``t_eval`` shape, and the ``factormax``, ``dtmax``, ``max_steps`` and
+    ``sens_error_control`` of ``settings``); the parameter
     values, ``y0``, the ``t_span`` endpoints, the ``t_eval`` values and the
     tolerances are runtime arguments, so repeated calls compile once.
 
@@ -1140,37 +1131,27 @@ def solve_sensitivity(
         variational solve -- the cached recycle/flow maps are
         influent-independent, so no term is dropped (unlike a flow setpoint).
     t_span : tuple of float
-        ``(t0, t1)`` integration interval (plant time units).
+        ``(t0, t1)`` integration interval, in the plant's time unit unless
+        ``time_unit`` is given.
     t_eval : jnp.ndarray, optional
-        Times to record. ``None`` records the endpoint only.
+        Times to record, in the same unit as ``t_span``. ``None`` records the
+        endpoint only.
     y0 : jnp.ndarray, optional
         Initial state (defaults to :meth:`initial_state`); warm-start a stiff
         plant.
-    rtol, atol : float or array, optional
-        State step tolerances (``atol`` defaults to the per-component plant
-        floor).
-    sens_rtol : float, optional
-        Relative tolerance on ``S`` (defaults to ``rtol``).
-    sens_error_control : bool
-        Whether the error of ``S`` enters the step controller's error test
-        (default). ``False`` chooses the steps on the state's error alone (the
-        CVODES ``errconS = false`` option; staggered corrector only): ``S`` is
-        still converged in every implicit stage, to ``sens_rtol``, but its
-        truncation error is no longer bounded. When the sensitivity forces
-        smaller steps than the state -- as on a dynamic BSM2 with many
-        parameters -- this takes about the state solve's steps, with the error
-        of ``S`` uncontrolled: suited to a screening run or an otherwise very
-        long one.
-    factormax : float, optional
-        Largest per-step growth factor of the step size. ``None`` keeps each
-        corrector's own default (2 for the staggered controller, 10 for the
-        ``diffrax`` controller).
-    dtmax : float, optional
-        Maximum step size.
-    max_steps : int
-        Step budget (accepted plus rejected steps).
-    corrector : {"staggered", "simultaneous"}
-        The per-stage implicit solve, see above.
+    settings : PlantSensitivitySettings, optional
+        The tolerances (``rtol``, ``atol``, ``sens_rtol``), the step settings
+        (``sens_error_control``, ``factormax``, ``dtmax``, ``max_steps``) and
+        the per-stage implicit solve (``corrector``, see above); see
+        :class:`~aquakin.plant.PlantSensitivitySettings`.
+    time_unit : str, optional
+        The unit ``t_span`` / ``t_eval`` are in (``"s"``/``"min"``/``"h"``/
+        ``"d"``), as for :meth:`solve`. Default ``None`` uses the plant's time
+        unit. When given, the times are converted to the plant's unit for the
+        solve and the returned ``ts`` are reported back in ``time_unit``;
+        ``settings.dtmax`` stays in the plant's unit, and a ``UserWarning``
+        says so when both are set. ``S`` is a derivative of the state, so the
+        unit changes neither ``ys`` nor ``S``.
     return_stats : bool
         If ``True``, also return the step counts: a
         :class:`~aquakin.integrate.forward_solve.SolveStats` (attempted /
@@ -1180,7 +1161,7 @@ def solve_sensitivity(
     Returns
     -------
     ts : jnp.ndarray
-        Save times, shape ``(n_t,)``.
+        Save times, shape ``(n_t,)``, in ``time_unit`` when one is given.
     ys : jnp.ndarray
         State trajectory, shape ``(n_t, ndof)`` (split with
         :meth:`states_by_unit`).
@@ -1199,13 +1180,7 @@ def solve_sensitivity(
     """
     from aquakin.integrate._common import friendly_solve_errors
 
-    if corrector not in _CORRECTORS:
-        raise ValueError(f"corrector must be one of {_CORRECTORS}; got {corrector!r}.")
-    if not sens_error_control and corrector != "staggered":
-        raise ValueError(
-            "sens_error_control=False is supported by corrector='staggered' only; "
-            "the simultaneous corrector's error norm always includes S."
-        )
+    corrector = settings.corrector
     plant._build_state_layout()
     plant._build_parameter_layout()
     params_full, free_list = _params_and_wrt(plant, params, wrt)
@@ -1214,11 +1189,11 @@ def solve_sensitivity(
         raise TypeError(
             "solve_sensitivity(corrector='staggered') needs concrete params / y0: "
             "it is a forward-only integrator and cannot be traced or "
-            "differentiated. Use corrector='simultaneous' for a differentiable "
-            "sensitivity."
+            "differentiated. Pass settings=aquakin.plant.PlantSensitivitySettings("
+            "corrector='simultaneous') for a differentiable sensitivity."
         )
     free_idx = tuple(free_list)
-    t0, t1 = float(t_span[0]), float(t_span[1])
+    t0, t1, t_eval, time_factor = _native_window(plant, t_span, t_eval, time_unit, settings.dtmax)
     warn_if_outside_records(plant.influents, t0, t1, plant.time_unit)
     t0a = jnp.asarray(t0)
 
@@ -1247,6 +1222,8 @@ def solve_sensitivity(
     theta_aug = jnp.concatenate([params_full, jnp.ones(n_op)]) if n_op else params_full
     free_aug = free_idx + tuple(n_params + i for i in range(n_op))
 
+    rtol = settings.rtol
+    atol = settings.atol
     atol_arr = plant._default_atol(y0) if atol is None else jnp.asarray(atol, dtype=float)
     atol_arr = jnp.broadcast_to(atol_arr, y0.shape)
     te = jnp.asarray([t1]) if t_eval is None else jnp.asarray(t_eval)
@@ -1267,10 +1244,10 @@ def solve_sensitivity(
         root_finder is not None,
         plant._recycle._recycle_map_constant,
         plant._recycle._flow_map_constant,
-        factormax,
-        dtmax,
-        max_steps,
-        sens_error_control,
+        settings.factormax,
+        settings.dtmax,
+        settings.max_steps,
+        settings.sens_error_control,
     )
     jitted = plant._solve_cache.get("jit", key)
     if jitted is None:
@@ -1281,10 +1258,10 @@ def solve_sensitivity(
             op_meta,
             n_params,
             root_finder,
-            factormax=factormax,
-            dtmax=dtmax,
-            max_steps=max_steps,
-            sens_error_control=sens_error_control,
+            factormax=settings.factormax,
+            dtmax=settings.dtmax,
+            max_steps=settings.max_steps,
+            sens_error_control=settings.sens_error_control,
         )
         plant._solve_cache.put("jit", key, jitted)
     with friendly_solve_errors(what="plant sensitivity solve"):
@@ -1296,14 +1273,15 @@ def solve_sensitivity(
             te,
             jnp.asarray(rtol, dtype=float),
             atol_arr,
-            jnp.asarray(rtol if sens_rtol is None else sens_rtol, dtype=float),
+            jnp.asarray(rtol if settings.sens_rtol is None else settings.sens_rtol, dtype=float),
         )
         ys, S, stats = check_solve_result(
-            result, (ys, S, stats), max_steps=max_steps, what="plant sensitivity solve"
+            result, (ys, S, stats), max_steps=settings.max_steps, what="plant sensitivity solve"
         )
+    ts = te if time_factor == 1.0 else te / time_factor
     if return_stats:
-        return te, ys, S, stats
-    return te, ys, S
+        return ts, ys, S, stats
+    return ts, ys, S
 
 
 def _build_sensitivity_solve(
@@ -1491,23 +1469,9 @@ def _dynamic_value_jac(
     """
     wrt_j = jnp.asarray(wrt_idx)
     if mode == "forward":
-        extra = set(solve_kwargs) - {
-            "max_steps",
-            "dtmax",
-            "factormax",
-            "rtol",
-            "atol",
-            "sens_rtol",
-            "sens_error_control",
-            "corrector",
-        }
-        if extra:
-            raise TypeError(
-                f"forward-mode dynamic sensitivity runs the solve through "
-                f"solve_sensitivity, which does not accept {sorted(extra)}; "
-                f"it accepts max_steps / dtmax / factormax / rtol / atol / "
-                f"sens_rtol / sens_error_control / corrector."
-            )
+        settings = PlantSensitivitySettings.from_keywords(
+            solve_kwargs, what="forward-mode dynamic sensitivity"
+        )
         full = params.at[wrt_j].set(theta)
         ts, ys, S_state = plant.solve_sensitivity(
             full,
@@ -1516,7 +1480,7 @@ def _dynamic_value_jac(
             t_eval=t_eval,
             y0=y0,
             operating=operating,
-            **solve_kwargs,
+            settings=settings,
         )
 
         def g_of_ys(ys_traj):

@@ -219,6 +219,8 @@ aquakin/
 │   │   ├── steady_solve.py          # Plant.steady_state (PTC + fallback ladder),
 │   │   │                            #   Plant.run_to_steady_state
 │   │   ├── sensitivity.py           # Plant steady / dynamic sensitivity + DGSM
+│   │   ├── sensitivity_settings.py  # PlantSensitivitySettings: solve_sensitivity's
+│   │   │                            #   tolerances, step settings and corrector
 │   │   ├── adjoint_trajectory.py    # Plant.adjoint_trajectory: lam(t) of an output,
 │   │   │                            #   split by unit (PlantAdjointTrajectory)
 │   │   ├── calibrate.py             # Plant.calibrate

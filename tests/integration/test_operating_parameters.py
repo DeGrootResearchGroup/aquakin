@@ -38,6 +38,7 @@ from aquakin.plant import (
     MBRUnit,
     PIController,
     Plant,
+    PlantSensitivitySettings,
     PrimaryClarifier,
     Reagent,
     SBRPhase,
@@ -1171,7 +1172,12 @@ def test_dynamic_sensitivity_to_a_fraction_in_a_recycle_loop_matches_a_finite_di
 
     fd = (a2(p0.at[i].add(h)) - a2(p0.at[i].add(-h))) / (2 * h)
     _, _, S = plant.solve_sensitivity(
-        p0, wrt=["primary.f_PS"], t_span=(0.0, 20.0), t_eval=t_eval, y0=y0, rtol=1e-10
+        p0,
+        wrt=["primary.f_PS"],
+        t_span=(0.0, 20.0),
+        t_eval=t_eval,
+        y0=y0,
+        settings=PlantSensitivitySettings(rtol=1e-10),
     )[:3]
     got = np.asarray(S[:, plant.states_by_unit(jnp.arange(y0.shape[0]))["tank2"][0], 0])
     assert np.max(np.abs(fd)) > 0.05

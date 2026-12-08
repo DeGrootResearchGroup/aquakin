@@ -102,7 +102,7 @@ RECORDED_PARAMS = {
     "aquakin/plant/sensitivity.py::_dynamic_value_jac": 11,
     "aquakin/plant/sensitivity.py::dynamic_dgsm": 14,
     "aquakin/plant/sensitivity.py::dynamic_sensitivity": 10,
-    "aquakin/plant/sensitivity.py::solve_sensitivity": 16,
+    "aquakin/plant/sensitivity.py::solve_sensitivity": 10,
     "aquakin/plant/sensitivity.py::steady_state_dgsm": 14,
     "aquakin/plant/sensitivity.py::steady_state_sensitivity": 10,
     "aquakin/plant/steady_solve.py::_steady_continuation_fallback": 13,
