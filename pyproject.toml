@@ -266,18 +266,21 @@ also_copy = ["aquakin", "conftest.py"]
 # has started JAX's backend inherits none of its compiler threads, and its
 # first new compilation waits on them forever (and the default "fork" mode
 # limits a worker by CPU time only, so it is never stopped). So workers fork
-# from a server that has imported only the libraries in preload_modules_file,
-# none of which starts the backend, and each imports aquakin itself. The server
-# also stops a worker after a wall-clock limit, timeout_multiplier times its
-# tests' measured time.
+# from a server that has only collected the tests ("collect": it imports
+# aquakin and the test modules once, rather than every worker importing them),
+# which must leave the backend unstarted: no aquakin module computes a JAX
+# array when it is imported (tests/unit/test_check_mutants.py checks this).
+# The server also stops a worker after a wall-clock limit, timeout_multiplier
+# times its tests' measured time.
 process_isolation = "forkserver"
-forkserver_warmup = "import"
-preload_modules_file = "scripts/mutmut_preload.txt"
+forkserver_warmup = "collect"
 timeout_multiplier = 5.0
 # Collect garbage before each test (tests/mutation_gc.py), so a mutant is
 # never killed only by objects an earlier test left for the collector: when the
-# collector runs varies, and so would the verdict.
-pytest_add_cli_args = ["-p", "tests.mutation_gc"]
+# collector runs varies, and so would the verdict. Run each mutant's tests
+# fastest first (tests/mutation_order.py), so its run (with -x) stops at a
+# failure sooner, and in the same order on every run.
+pytest_add_cli_args = ["-p", "tests.mutation_gc", "-p", "tests.mutation_order"]
 pytest_add_cli_args_test_selection = [
     "tests/unit/test_lexer.py",
     "tests/unit/test_precedence.py",

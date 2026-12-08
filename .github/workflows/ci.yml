@@ -243,7 +243,7 @@ jobs:
   # ---- Mutation testing of the expression languages (pull requests only) ------
   # mutmut mutates the modules in [tool.mutmut] (pyproject.toml) and runs their
   # tests against each mutant; scripts/check_mutants.py fails when a module has
-  # more surviving mutants than it records. A whole run is about 15 minutes on
+  # more surviving mutants than it records. A whole run is about 7 minutes on
   # 4 cores, so on a pull request the first step picks the modules the PR can
   # have changed (their source or a package module they import, or all of them
   # when it changes the shared test setup, the shipped models, a test the
@@ -290,8 +290,9 @@ jobs:
 
       - name: Mutate them and run their tests
         if: steps.select.outputs.modules != ''
-        # A whole run is about 15 minutes locally and 26 on the hosted runner; a
-        # hung one fails here, with its log, rather than at the job's limit.
+        # A whole run is about 7 minutes on a 4-core machine and longer on the
+        # hosted runner; a hung one fails here, with its log, rather than at the
+        # job's limit.
         timeout-minutes: 40
         run: |
           globs=()
