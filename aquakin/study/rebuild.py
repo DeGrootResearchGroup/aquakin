@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from aquakin.study.common import RESULTS, StudyError
 from aquakin.study.restore import saved_solution
-from aquakin.study.scenarios import scenario_results
+from aquakin.study.scenarios import scenario_plant, scenario_results
 from aquakin.study.simulate import study_plant
 from aquakin.study.study import check_study
 
@@ -102,7 +102,9 @@ def rebuild_run(
             f"{what}: study {folder.name} is {status.state} ({why}), so its plant is no "
             f"longer the one that ran; run it again to {again}"
         )
-    target = study_plant(folder, study)
+    target = (
+        study_plant(folder, study) if scenario is None else scenario_plant(folder, study, scenario)
+    )
     plant = target.build()
     out = folder / RESULTS if scenario is None else scenario_results(folder / RESULTS, scenario)
     solution, params = saved_solution(plant, out, study.time.time_unit, what, purpose)

@@ -125,7 +125,12 @@ from aquakin.study.reactor import (
     sample_reactor_fit,
 )
 from aquakin.study.running import RunLock, refuse_while_running, run_state
-from aquakin.study.scenarios import run_scenarios, scenario_overrides
+from aquakin.study.scenarios import (
+    INFLUENTS,
+    run_scenarios,
+    scenario_influents,
+    scenario_overrides,
+)
 from aquakin.study.simulate import (
     _channels,
     _flowsheet,
@@ -306,9 +311,11 @@ class _Study(BaseModel):
     # simulate, scenarios: a dynamic run when given, otherwise the steady state.
     time: _Time | None = None
     # scenarios: named sets of overrides of plant parameters, on top of
-    # ``parameters``; or, in their place, one or two parameters swept over
-    # values (a list or an even grid; two run every pair).
-    scenarios: dict[str, dict[str, float]] = {}
+    # ``parameters``, each with optionally its own influent tables
+    # ("influents": {unit: table}, on top of ``influents``); or, in their place,
+    # one or two parameters swept over values (a list or an even grid; two run
+    # every pair).
+    scenarios: dict[str, dict[str, float | dict[str, str]]] = {}
     sweep: dict[str, _Grid | list[float]] = {}
     # simulate: streams saved whole (flow, temperature, every species).
     streams: list[str] = []
@@ -425,8 +432,20 @@ class _Study(BaseModel):
     def _int_scenarios(cls, v):
         if not isinstance(v, dict):
             return v
+        for name, o in v.items():
+            # Checked before the type is, whose message names neither the
+            # scenario nor what the key takes.
+            for key, x in o.items() if isinstance(o, dict) else ():
+                if key == INFLUENTS and not isinstance(x, dict):
+                    raise ValueError(
+                        f"scenario {name!r}: influents maps an influent unit to its table"
+                    )
+                if key != INFLUENTS and isinstance(x, dict):
+                    raise ValueError(f"scenario {name!r}: {key} takes a number")
         return {
-            name: {k: _to_float(x) for k, x in o.items()} if isinstance(o, dict) else o
+            name: {k: x if k == INFLUENTS else _to_float(x) for k, x in o.items()}
+            if isinstance(o, dict)
+            else o
             for name, o in v.items()
         }
 
@@ -652,6 +671,11 @@ def _study_fingerprint(folder: Path, study: _Study) -> str:
     if study.initial_state not in ("default", "steady"):
         files["initial_state"] = study.initial_state
     files |= {f"influents.{name}": table for name, table in study.influents.items()}
+    files |= {
+        f"scenarios.{name}.influents.{unit}": table
+        for name, tables in scenario_influents(study).items()
+        for unit, table in tables.items()
+    }
     for key, rel in files.items():
         if rel is not None and (folder / rel).is_file():
             inputs[key] = hashlib.sha256((folder / rel).read_bytes()).hexdigest()

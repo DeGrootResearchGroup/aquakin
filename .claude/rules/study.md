@@ -122,7 +122,7 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
     `_run_simulate` with its own index (`build_index` leaves it out); read one by `scenario=`, never
     a path. `comparison.csv` takes every number from `evaluation_figures`, and a sweep's charts
     (`sweep_chart`) take theirs from `comparison.csv`: never a second way.
-  Data and initial-state files are part of the study's fingerprint.
+  Data, initial-state and influent files (a scenario's included) are part of the study's fingerprint.
 
 ## Saved results: index, statistics, reading a slice (`plant/saved/`, `query.py`)
 
@@ -210,8 +210,8 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
 
 ## Running
 
-- **A flowsheet study's plant is built only by `StudyPlant.build`** (`simulate.study_plant`,
-  the `influents:` tables put in a copy of the spec), so a run, a rebuilt run and an evaluation
+- **A flowsheet study's plant is built only by `StudyPlant.build`** (`simulate.study_plant`, or
+  `scenario_plant` with a scenario's own `influents:` over the study's), so a run, a rebuilt run and an evaluation
   see one plant. Never keep a `Plant` between runs: rebuilt plants of one spec share compiled solves
   (`plant-solve.md`), while a kept plant carries one run's changes into the next; a runner
   that changes the plant (a temperature, a unit) gets its own compile, by design.

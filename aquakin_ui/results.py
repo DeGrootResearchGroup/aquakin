@@ -422,7 +422,10 @@ def _scenarios_view(results: dict, summary: dict, lines: list, tables: list) -> 
             [
                 [
                     name,
-                    ", ".join(f"{k} = {fmt(v)}" for k, v in (r.get("parameters") or {}).items())
+                    ", ".join(
+                        [f"{k} = {fmt(v)}" for k, v in (r.get("parameters") or {}).items()]
+                        + [f"{k} from {v}" for k, v in (r.get("influents") or {}).items()]
+                    )
                     or "the study's own",
                     "ran" if r.get("outcome") == "finished" else f"failed: {r.get('error')}",
                 ]

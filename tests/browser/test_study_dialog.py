@@ -229,3 +229,35 @@ def test_an_influent_table_is_chosen_in_a_row_and_copied_in(page, tmp_path):
     written = yaml.safe_load((folder / "study.yaml").read_text())
     assert written["study"]["influents"] == {offered[0]: "dry.csv"}
     assert (folder / "dry.csv").read_text() == table.read_text()
+
+
+def test_a_scenarios_own_influent_table_is_chosen_in_its_card_and_copied_in(page, tmp_path):
+    """A scenario's card has influent rows of its own, offering the flowsheet's
+    influents; Create writes the table under that scenario, copied into the study."""
+    project = tmp_path / "bsm1"
+    table = tmp_path / "storm.csv"
+    table.write_text("t,Q\n0,40000\n1,40000\n")
+    dialog = _new_study(page)
+    dialog.get_by_label("Name").fill("storm")
+    _choose(page, _select(dialog, "Kind"), "Scenarios")
+
+    dialog.get_by_role("button", name="Add a scenario").click()
+    dialog.get_by_label("Scenario", exact=True).fill("storm")
+    card = dialog.locator(".v-sheet", has=page.get_by_label("Scenario", exact=True))
+    card.get_by_role("button", name="Add an influent table").click()
+    influent = _select(card, "Influent")
+    spec = yaml.safe_load((project / "flowsheet.yaml").read_text())
+    offered = plant_choices(spec, base_dir=project)["influents"]
+    assert _options(page, influent) == offered
+    _choose(page, influent, offered[0])
+    card.get_by_label("Table (CSV)", exact=True).fill(str(table))
+
+    dialog.get_by_role("button", name="Create").click()
+    expect(dialog).to_have_count(0)
+    folder = project / "studies" / "storm"
+    written = yaml.safe_load((folder / "study.yaml").read_text())
+    assert written["study"] == {
+        "kind": "scenarios",
+        "scenarios": {"storm": {"influents": {offered[0]: "storm.csv"}}},
+    }
+    assert (folder / "storm.csv").read_text() == table.read_text()

@@ -373,3 +373,26 @@ def test_edited_influent_tables_read_back_and_an_incomplete_row_is_named():
         draft["influents"] = [{"name": "feed", "file": "dry.csv"}, row]
         with pytest.raises(ValueError, match=message):
             study_from(FORM, "simulate", draft)
+
+
+def test_a_scenarios_own_influent_tables_round_trip_and_an_incomplete_row_is_named():
+    """A scenario's tables are rows of their own in its card, read back beside
+    its parameter values; a scenario with only a table is kept."""
+    study = {
+        "kind": "scenarios",
+        "influents": {"feed": "dry.csv"},
+        "scenarios": {"base": {}, "storm": {"tank3.kla": 240.0, "influents": {"feed": "storm.csv"}}},
+        "streams": ["effluent"],
+    }
+    draft = draft_for(FORM, "scenarios", study)
+    assert draft["scenarios"][1] == {
+        "name": "storm",
+        "values": [{"name": "tank3.kla", "value": "240.0"}],
+        "influents": [{"name": "feed", "file": "storm.csv"}],
+    }
+    assert study_from(FORM, "scenarios", draft) == study
+    draft["scenarios"] = [{"name": "wet", "values": [], "influents": [{"name": "feed", "file": " wet.csv "}]}]
+    assert study_from(FORM, "scenarios", draft)["scenarios"] == {"wet": {"influents": {"feed": "wet.csv"}}}
+    draft["scenarios"] = [{"name": "wet", "values": [], "influents": [{"name": "feed", "file": ""}]}]
+    with pytest.raises(ValueError, match="Scenarios wet influents: give the table that feeds feed"):
+        study_from(FORM, "scenarios", draft)

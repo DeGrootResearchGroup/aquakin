@@ -45,7 +45,7 @@ from aquakin.study.common import (
 from aquakin.study.evaluation import _AerationSystem, _Costs
 from aquakin.study.reactor import REQUIRED as REACTOR_REQUIRED
 from aquakin.study.running import refuse_while_running
-from aquakin.study.scenarios import scenario_comparison, scenario_record
+from aquakin.study.scenarios import INFLUENTS, scenario_comparison, scenario_record
 from aquakin.study.simulate import simulate_index_inputs
 from aquakin.study.study import (
     _REQUIRED,
@@ -316,7 +316,8 @@ _FIELDS = {
         "scenarios",
         "Scenarios",
         "Named runs, each a set of plant parameters and their values for that run, on "
-        "top of the study's parameters.",
+        "top of the study's parameters, and optionally its own influent tables "
+        "(influents), which replace the study's for the units they name.",
         {},
     ),
     "sweep": (
@@ -1136,6 +1137,28 @@ def _relative_flowsheet(folder: Path, study: dict) -> None:
         study["flowsheet"] = relative
 
 
+def _scenario_tables(folder: Path, study: dict, project: Path) -> None:
+    """Copy each scenario's own influent tables into the study folder."""
+    scenarios = study.get("scenarios")
+    if not scenarios:
+        return
+    copied = {}
+    for name, scenario in scenarios.items():
+        tables = scenario.get(INFLUENTS)
+        if tables:
+            scenario = {
+                **scenario,
+                INFLUENTS: {
+                    unit: _bring_in_file(
+                        folder, table, f"scenarios.{name}.{INFLUENTS}.{unit}", project
+                    )
+                    for unit, table in tables.items()
+                },
+            }
+        copied[name] = scenario
+    study["scenarios"] = copied
+
+
 def _write(folder: Path, study: dict, project: Path) -> Path:
     from pydantic import ValidationError
 
@@ -1156,6 +1179,7 @@ def _write(folder: Path, study: dict, project: Path) -> Path:
             name: _bring_in_file(folder, table, f"influents.{name}", project)
             for name, table in study["influents"].items()
         }
+    _scenario_tables(folder, study, project)
     _reactor_files(folder, study, project)
     _relative_flowsheet(folder, study)
     folder.mkdir(parents=True, exist_ok=True)

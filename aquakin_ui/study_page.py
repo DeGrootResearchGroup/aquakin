@@ -531,7 +531,12 @@ def _scenarios_input() -> None:
                 )
                 remove_button("c.values", "ri", _STATE)
             add_button("Add a value", "c.values", "{name: '', value: ''}", _STATE)
-        add_button("Add a scenario", _DRAFT, "{name: '', values: []}", _STATE)
+            # The scenario's own tables, in place of the study's for these influents.
+            with html.Div(v_for="(r, ri) in c.influents", key="ri", classes="d-flex ga-2 mb-1"):
+                _influent_row()
+                remove_button("c.influents", "ri", _STATE)
+            add_button("Add an influent table", "c.influents", "{name: '', file: ''}", _STATE)
+        add_button("Add a scenario", _DRAFT, "{name: '', values: [], influents: []}", _STATE)
 
 
 def _sweep_input() -> None:
@@ -648,16 +653,21 @@ def _influents_input() -> None:
     """Rows of an influent unit and the table that feeds it."""
     with html.Div(v_if="f.type === 'influents'"):
         with html.Div(v_for=f"(r, ri) in {_DRAFT}", key="ri", classes="d-flex ga-2 mb-1"):
-            v3.VSelect(
-                **_bound("r.name"),
-                items=("study_choices.influents || []",),
-                label="Influent",
-                style="max-width: 200px;",
-                **_COMMON,
-            )
-            v3.VTextField(**_bound("r.file"), label="Table (CSV)", **_COMMON)
+            _influent_row()
             remove_button(_DRAFT, "ri", _STATE)
         add_button("Add an influent table", _DRAFT, "{name: '', file: ''}", _STATE)
+
+
+def _influent_row() -> None:
+    """An influent unit and the table that feeds it, bound to the row ``r``."""
+    v3.VSelect(
+        **_bound("r.name"),
+        items=("study_choices.influents || []",),
+        label="Influent",
+        style="max-width: 200px;",
+        **_COMMON,
+    )
+    v3.VTextField(**_bound("r.file"), label="Table (CSV)", **_COMMON)
 
 
 def _candidates_input() -> None:

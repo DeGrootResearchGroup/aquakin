@@ -248,6 +248,36 @@ read or balance one run, as they would a simulate study's. The evaluation of
 runs in time may judge a `window` of the run and limits over periods, as an
 `evaluate` study's may; a steady run refuses both.
 
+## A scenario's own influent
+
+A scenario can feed an influent from a table of its own: `influents:` inside the
+scenario maps an influent unit to its table, beside the parameter values. It
+takes the place of the study's [`influents:` table](plant_files.md#studies) for
+that unit, and of the flowsheet's feed when the study has none; units the
+scenario does not name keep the study's. Here the design is run in dry weather
+and in a storm, the storm also with more air:
+
+```yaml
+study:
+  kind: scenarios
+  influents: {feed: dry_weather.csv}
+  scenarios:
+    dry: {}
+    storm:
+      influents: {feed: storm.csv}
+    storm-aerated:
+      aeration.kla: 200
+      influents: {feed: storm.csv}
+  time:
+    t_span: [0, 14]
+  streams: [effluent]
+```
+
+The tables are copied into the study when it is created, and a changed table
+makes the study stale. `results/scenarios.yaml` records each scenario's tables
+with its parameter values; `comparison.csv` lists only the parameters. A sweep
+takes no tables: give the study's `influents:` instead.
+
 ## A change to the flowsheet itself
 
 A scenario cannot add a tank, move a recycle or change a unit's kind: those

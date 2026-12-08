@@ -1,5 +1,5 @@
 """A study that feeds an influent of its flowsheet from a table of its own
-(``influents:``).
+(``influents:``), and a scenario that feeds one from a table of its own.
 
 A one-tank ASM1 plant is fed a constant influent of 2000 m³/d with ``SS = 60``;
 the study's table gives 2500 m³/d with ``SS = 120``. Each check compares the
@@ -35,6 +35,9 @@ FEED = {"XS": 100.0, "SNH": 30.0}  # g/m³
 # differ so that an evaluation's energy per m³ tells which feed it rebuilt.
 FLOWSHEET, TABLED = (2000.0, 60.0), (2500.0, 120.0)
 TABLE = "t,Q,SS,XS,SNH\n0,2500,120,100,30\n1,2500,120,100,30\n"
+# The flowsheet's own feed as a table: a scenario that takes it undoes the
+# study's table, so its run is the flowsheet's.
+OWN = "t,Q,SS,XS,SNH\n0,2000,60,100,30\n1,2000,60,100,30\n"
 SAVED = {"streams": ["effluent"], "observables": [{"stream": "effluent", "channels": ["SS"]}]}
 TIME = {"t_span": [0, 0.5], "t_eval": {"start": 0, "stop": 0.5, "num": 6}}
 
@@ -61,10 +64,18 @@ def projects(tmp_path_factory):
     root = tmp_path_factory.mktemp("influents")
     table, reference = _project(root / "table", FLOWSHEET), _project(root / "reference", TABLED)
     (table / "feed.csv").write_text(TABLE)
+    (table / "own.csv").write_text(OWN)
     for name, extra in (("steady", {}), ("dynamic", {"time": TIME})):
         create_study(table, name, {"kind": "simulate", "influents": {"feed": "feed.csv"}, **SAVED, **extra})
         create_study(reference, name, {"kind": "simulate", **SAVED, **extra})
         _study(table, f"{name}-plain", {"kind": "simulate", **SAVED, **extra})
+    # Each scenario keeps the study's table or replaces it with its own.
+    scenarios = {"wide": {}, "own": {"influents": {"feed": "own.csv"}}}
+    create_study(
+        table,
+        "scenarios",
+        {"kind": "scenarios", "influents": {"feed": "feed.csv"}, "scenarios": scenarios, "time": TIME, **SAVED},
+    )
     for project in (table, reference):
         for folder in sorted((project / "studies").iterdir()):
             run_study(folder)
@@ -187,3 +198,85 @@ def test_a_reactor_study_takes_no_influents(projects):
     }
     with pytest.raises(StudyError, match="influents"):
         create_study(table, "reactor-fed", study)
+
+
+def _scenario_ss(folder, name):
+    got = read_results(folder, "measured", scenario=name, columns=["effluent.SS"])
+    return np.asarray(got["columns"]["effluent.SS"])
+
+
+def test_each_scenario_is_fed_from_its_own_table_or_the_studys(projects):
+    """The scenario that names no table runs as the study fed the study's table;
+    the one with its own table runs as the flowsheet's own feed, which is what
+    that table gives."""
+    table, _ = projects
+    folder = table / "studies" / "scenarios"
+    fed = np.asarray(_effluent_ss(table / "studies" / "dynamic"))
+    plain = np.asarray(_effluent_ss(table / "studies" / "dynamic-plain"))
+    # The same right-hand sides either way: the solves agree far inside their rtol.
+    np.testing.assert_allclose(_scenario_ss(folder, "wide"), fed, rtol=1e-8)
+    np.testing.assert_allclose(_scenario_ss(folder, "own"), plain, rtol=1e-8)
+
+
+def test_a_scenarios_rebuilt_run_is_fed_from_its_own_table(projects):
+    table, _ = projects
+    folder = table / "studies" / "scenarios"
+    got = study_mass_balance(folder, scenario="own")
+    assert got == study_mass_balance(table / "studies" / "dynamic-plain")
+    assert study_mass_balance(folder, scenario="wide") == study_mass_balance(
+        table / "studies" / "dynamic"
+    )
+
+
+def test_the_record_and_the_study_hold_a_scenarios_own_table(projects):
+    table, _ = projects
+    folder = table / "studies" / "scenarios"
+    assert (folder / "own.csv").read_text() == OWN
+    record = yaml.safe_load((folder / "results" / "scenarios.yaml").read_text())["scenarios"]
+    assert record == {
+        "wide": {"parameters": {}, "outcome": "finished"},
+        "own": {"parameters": {}, "influents": {"feed": "own.csv"}, "outcome": "finished"},
+    }
+
+
+def test_a_changed_scenario_table_makes_the_study_stale(projects, tmp_path):
+    table, _ = projects
+    copy = tmp_path / "project"
+    shutil.copytree(table, copy)
+    folder = copy / "studies" / "scenarios"
+    assert check_study(folder).state == "fresh"
+    (folder / "own.csv").write_text(OWN.replace("60", "50"))
+    status = check_study(folder)
+    assert status.state == "stale"
+    assert status.reasons == ["the study's settings have changed"]
+
+
+def test_a_scenario_naming_no_influent_is_refused_before_anything_runs(projects):
+    table, _ = projects
+    scenarios = {"ok": {}, "wrong": {"influents": {"tank": "own.csv"}}}
+    folder = _study(table, "wrong-scenario", {"kind": "scenarios", "scenarios": scenarios, **SAVED})
+    shutil.copyfile(table / "own.csv", folder / "own.csv")
+    with pytest.raises(StudyError, match="scenario 'wrong': influents: 'tank' is not an influent"):
+        run_study(folder)
+    assert not (folder / "results").exists()
+
+
+def test_a_scenario_table_that_does_not_exist_is_refused_when_created(projects):
+    table, _ = projects
+    study = {"kind": "scenarios", "scenarios": {"a": {"influents": {"feed": "nope.csv"}}}, **SAVED}
+    with pytest.raises(StudyError, match=r"scenarios\.a\.influents\.feed: nope\.csv does not exist"):
+        create_study(table, "missing", study)
+
+
+@pytest.mark.parametrize(
+    ("scenario", "message"),
+    [
+        ({"influents": "own.csv"}, "scenario 'a': influents maps an influent unit to its table"),
+        ({"tank.kla": {"x": 1}}, "scenario 'a': tank.kla takes a number"),
+    ],
+)
+def test_a_badly_formed_scenario_table_is_refused(projects, scenario, message):
+    table, _ = projects
+    study = {"kind": "scenarios", "scenarios": {"a": scenario}, **SAVED}
+    with pytest.raises(StudyError, match=message):
+        create_study(table, "bad", study)
