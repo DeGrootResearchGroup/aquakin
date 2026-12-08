@@ -219,6 +219,20 @@ def _study_card_actions(self: Editor) -> None:
             click=(self.edit_study, "[st.name]"),
         )
         v3.VBtn("Copy", size="small", click=(self.copy_study, "[st.name]"))
+        v3.VBtn(
+            "Rename",
+            size="small",
+            disabled=("st.running",),
+            click=(self.rename_study, "[st.name]"),
+        )
+        v3.VBtn(
+            "Delete",
+            size="small",
+            color="error",
+            variant="text",
+            disabled=("st.running",),
+            click=(self.delete_study, "[st.name]"),
+        )
 
 
 def _observables_editor(rows: str) -> None:
@@ -864,10 +878,23 @@ def _results_dialog(self: Editor) -> None:
 
 
 def _study_dialog(self: Editor) -> None:
+    # Set by each question (``studies._ask``, ``studies.rename_study``).
+    self.state.setdefault("study_confirm_copy", True)
+    self.state.setdefault("study_rename_to", "")
     with v3.VDialog(v_model=("study_confirm_open",), max_width=560, persistent=True):
         with v3.VCard(title=("study_confirm_title",)):
             with v3.VCardText():
                 html.Div("{{ study_confirm_text }}")
+                v3.VTextField(
+                    v_if="study_confirm_kind === 'rename'",
+                    v_model=("study_rename_to",),
+                    label="New name",
+                    hint="Letters, digits, _ and -, starting with a letter or _.",
+                    persistent_hint=True,
+                    density="compact",
+                    autofocus=True,
+                    classes="mt-3",
+                )
                 v3.VCheckbox(
                     v_if="study_confirm_kind === 'run'",
                     v_model=("study_confirm_dont_ask",),
@@ -887,6 +914,7 @@ def _study_dialog(self: Editor) -> None:
                 )
                 v3.VBtn(
                     "Copy first",
+                    v_if="study_confirm_copy",
                     click=(self.answer_study, "['copy']"),
                     variant="tonal",
                     classes="text-none",

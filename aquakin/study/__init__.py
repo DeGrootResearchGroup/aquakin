@@ -32,6 +32,7 @@ from aquakin.study.form import (
 )
 from aquakin.study.balance import study_mass_balance
 from aquakin.study.charts import study_charts, study_comparison
+from aquakin.study.manage import TRASH_DIR, delete_study, rename_study
 from aquakin.study.preview import preview_table
 from aquakin.study.project import project_settings, set_csv_style
 from aquakin.study.query import read_results
@@ -50,6 +51,7 @@ from aquakin.study.study import (
 )
 
 __all__ = [
+    "TRASH_DIR",
     "UNREADABLE",
     "StudyError",
     "StudyStatus",
@@ -57,6 +59,7 @@ __all__ = [
     "check_study",
     "copy_study",
     "create_study",
+    "delete_study",
     "estimate_results",
     "freeze_study",
     "list_studies",
@@ -72,6 +75,7 @@ __all__ = [
     "read_study",
     "read_table",
     "read_trajectory",
+    "rename_study",
     "run_study",
     "set_csv_style",
     "simulation_study",

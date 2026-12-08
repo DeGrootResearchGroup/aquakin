@@ -46,6 +46,7 @@ GUIDE_PAGES = [
     "docs/custom_flowsheets.md",
     "docs/influents.md",
     "docs/plant_files.md",
+    "docs/reactor_studies.md",
     "docs/analysis_concepts.md",
     "docs/sensitivity_and_calibration.md",
     "docs/calibration.md",

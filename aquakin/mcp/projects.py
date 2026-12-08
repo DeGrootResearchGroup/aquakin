@@ -495,6 +495,52 @@ def copy_study(path: str, name: str) -> str:
     return str(copy(path, name))
 
 
+def rename_study(path: str, name: str) -> str:
+    """Rename a study, results included. Refused while it runs, when a study of
+    that name exists, or when another study names it as its source (a
+    posterior's ``fit``, an evaluation's ``simulation``): change that study
+    first.
+
+    Parameters
+    ----------
+    path : str
+        The study folder.
+    name : str
+        Its new name; must be new.
+
+    Returns
+    -------
+    str
+        The renamed study's folder.
+    """
+    from aquakin.study import rename_study as rename
+
+    return str(rename(path, name))
+
+
+def delete_study(path: str, discard_results: bool = False) -> str:
+    """Delete a study by moving its folder to the project's ``trash/`` folder,
+    from which it can be moved back. Refused while it runs, or when another
+    study names it as its source (change that study first).
+
+    Parameters
+    ----------
+    path : str
+        The study folder.
+    discard_results : bool, optional
+        Agree to delete a study that has results (a frozen one included);
+        without it such a study is refused. Ask the user first.
+
+    Returns
+    -------
+    str
+        Where the study now is, under ``trash/``.
+    """
+    from aquakin.study import delete_study as delete
+
+    return str(delete(path, discard_results=discard_results))
+
+
 def freeze_study(path: str) -> dict:
     """Freeze a study on a snapshot of its plant (flowsheet, models, data), so
     later edits of the flowsheet do not make it stale.
@@ -603,6 +649,8 @@ TOOLS = (
     (query_results, "read"),
     (mass_balance, "read"),
     (copy_study, "write"),
+    (rename_study, "write"),
+    (delete_study, "overwrite"),
     (freeze_study, "write"),
     (unfreeze_study, "overwrite"),
     (project_settings, "read"),

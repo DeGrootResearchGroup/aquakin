@@ -14,7 +14,6 @@ from aquakin.__main__ import main
 from aquakin.progress import Cancelled
 from aquakin.study import running
 from aquakin.study.common import CANCEL_FILE, RUNNING_FILE
-from tests.conftest import study_project
 
 DYNAMIC = {
     "kind": "simulate",
@@ -24,9 +23,8 @@ DYNAMIC = {
 
 
 @pytest.fixture
-def study(tmp_path):
-    """The one-tank project's ``short`` study folder."""
-    return study_project(tmp_path) / "studies" / "short"
+def study(short_study):
+    return short_study
 
 
 @pytest.fixture

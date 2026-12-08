@@ -261,3 +261,32 @@ def test_a_scenarios_own_influent_table_is_chosen_in_its_card_and_copied_in(page
         "scenarios": {"storm": {"influents": {offered[0]: "storm.csv"}}},
     }
     assert (folder / "storm.csv").read_text() == table.read_text()
+
+
+def _study_card(page, name):
+    """A study's card on the Studies tab, found by its name."""
+    return page.locator(".v-card").filter(has=page.get_by_text(name, exact=True)).filter(
+        has=page.get_by_role("button", name="Rename")
+    )
+
+
+def test_a_study_is_renamed_as_typed_and_deleted_to_the_trash(page, tmp_path):
+    """The name typed in Rename's question reaches aquakin (it is page state the
+    question sets), and Delete moves the study to the project's trash."""
+    project = tmp_path / "bsm1"
+    page.get_by_role("tab", name="Studies").click()
+    _study_card(page, "dry_weather").get_by_role("button", name="Rename").click()
+    dialog = page.locator(".v-dialog")
+    name = dialog.get_by_label("New name")
+    expect(name).to_have_value("dry_weather")
+    expect(dialog.get_by_role("button", name="Copy first")).to_have_count(0)
+    name.fill("dry")
+    dialog.get_by_role("button", name="Rename").click()
+    expect(_study_card(page, "dry")).to_have_count(1)
+    assert (project / "studies" / "dry" / "study.yaml").is_file()
+
+    _study_card(page, "dry").get_by_role("button", name="Delete").click()
+    expect(dialog.get_by_text("Delete dry?")).to_be_visible()
+    dialog.get_by_role("button", name="Delete").click()
+    expect(_study_card(page, "dry")).to_have_count(0)
+    assert [p.name.split("-")[0] for p in (project / "trash").iterdir()] == ["dry"]

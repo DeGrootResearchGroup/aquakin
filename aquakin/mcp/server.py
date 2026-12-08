@@ -60,8 +60,8 @@ pictures with their numbers (a scenarios study's stream across its runs, a
 sweep's figures against its parameter); compare puts one channel of several
 simulate studies on one chart; mass_balance checks that a run conserves COD, N and P. A user
 may have the project open in the aquakin editor, which shows each change as it
-is written. Never replace a file or results
-(replace=true, discard_results=true) unless the user asked for it.
+is written. Never replace a file or results, or delete a study
+(replace=true, discard_results=true, delete_study) unless the user asked for it.
 """
 
 
