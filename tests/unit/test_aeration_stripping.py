@@ -17,9 +17,10 @@ import numpy as np
 import pytest
 
 import aquakin
+from aquakin.core.temperature import arrhenius_factor
 from aquakin.plant import Aeration
 from aquakin.plant.bsm import direct_n2o_emission
-from aquakin.plant.cstr import CSTRUnit, aeration_transfer
+from aquakin.plant.cstr import CSTRUnit, aeration_transfer, delivered_kla
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.plant import Plant
 
@@ -154,6 +155,21 @@ def test_temperature_correction_scales_gas_kla_not_gas_saturation(toy):
     assert float(transfer[i_g]) == pytest.approx(KLA * RATIO * theta * 0.3)
     # Oxygen: still gets the C_s(T) saturation correction (lower when warm).
     assert float(transfer[i_o]) < KLA * theta * 8.0
+
+
+def test_kla_temperature_factor_is_the_rate_constants_arrhenius_factor(toy):
+    """The kLa correction is the one ``arrhenius_factor`` the rate constants use,
+    bit for bit: at 278.17 K ``theta**dT`` and ``exp(ln(theta)*dT)`` differ in
+    the last place, so an inline power would give a different kLa."""
+    aer = Aeration(kla=KLA, alpha=0.6, temperature_correction=True)
+    tank = _tank(toy, aer)
+    T = jnp.asarray(278.17)
+    i_o = toy.species_index["SO"]
+    got = float(delivered_kla(tank._av, T, None, toy, KLA)[i_o])
+    factor = arrhenius_factor(T, aer.ref_T, jnp.log(aer.kla_theta))
+    assert got == float(jnp.asarray(KLA * 0.6) * factor)
+    # The two spellings do differ here, so the equality above can fail.
+    assert float(aer.kla_theta ** (T - aer.ref_T)) != float(factor)
 
 
 # --- one-tank plant ------------------------------------------------------------
