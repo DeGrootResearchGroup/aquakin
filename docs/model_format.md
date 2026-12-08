@@ -619,8 +619,10 @@ reason:
 
 ## Notes
 
-- Species names that YAML might otherwise interpret as non-strings (e.g.
-  `NO`, `ON`) must be quoted in YAML.
+- aquakin reads YAML 1.2, where only `true` and `false` are booleans: a
+  species or parameter named `NO`, `ON`, `Y` or `N` needs no quotes, and
+  `1e-5` is a number. (Older YAML 1.1 tools read `NO` as `false`; quoting it,
+  `"NO"`, still works and keeps the file readable by them.)
 - A mapping may not repeat a key: a species listed twice in one
   stoichiometry, or a key given twice in any other block, is an error that
   names the key and both lines, rather than the last value silently winning.

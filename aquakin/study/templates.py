@@ -14,9 +14,8 @@ from importlib.resources import files
 from importlib.resources.abc import Traversable
 from pathlib import Path
 
-import yaml
-
 from aquakin.study.common import SPEC_FILE, STUDIES_DIR, STUDY_FILE, StudyError
+from aquakin.utils.yaml_text import load_yaml
 
 __all__ = ["new_project", "project_templates"]
 
@@ -63,7 +62,7 @@ def _studies(folder: Traversable) -> list[dict]:
     found = []
     for entry in sorted(studies.iterdir(), key=lambda e: e.name):
         if (entry / STUDY_FILE).is_file():
-            study = yaml.safe_load((entry / STUDY_FILE).read_text())["study"]
+            study = load_yaml((entry / STUDY_FILE).read_text())["study"]
             found.append(
                 {
                     "name": entry.name,
@@ -94,7 +93,7 @@ def project_templates() -> list[dict]:
     """
     listed = []
     for name, folder in _templates().items():
-        spec = yaml.safe_load((folder / SPEC_FILE).read_text())
+        spec = load_yaml((folder / SPEC_FILE).read_text())
         listed.append(
             {
                 "name": name,

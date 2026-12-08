@@ -36,8 +36,6 @@ from dataclasses import dataclass
 from importlib.resources import files
 from typing import Any
 
-import yaml
-
 from aquakin.core.time_expr import TimeExpressionError, is_time_expression, time_expression_reads
 from aquakin.plant.clarifier import IdealClarifier
 from aquakin.plant.control import ExpressionController, PIController
@@ -59,6 +57,7 @@ from aquakin.plant.settling import InterfaceSettling, LayeredSettling
 from aquakin.plant.storage import StorageTank
 from aquakin.plant.takacs import TakacsClarifier
 from aquakin.plant.units import Unit
+from aquakin.utils.yaml_text import load_yaml
 
 __all__ = [
     "CATEGORIES",
@@ -1119,7 +1118,7 @@ def shipped_models() -> list[dict]:
     for res in sorted(files("aquakin.models").iterdir(), key=lambda r: r.name):
         if not res.name.endswith(".yaml"):
             continue
-        doc = yaml.safe_load(res.read_text()) or {}
+        doc = load_yaml(res.read_text()) or {}
         meta = doc.get("model", {}) if isinstance(doc, dict) else {}
         out.append(
             {

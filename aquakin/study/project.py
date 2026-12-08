@@ -21,11 +21,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import yaml
-
 from aquakin.study.common import StudyError
 from aquakin.utils.result_files import CSV_STYLES
-from aquakin.utils.yaml_text import dump_yaml
+from aquakin.utils.yaml_text import dump_yaml, load_yaml
 
 __all__ = ["PROJECT_FILE", "project_settings", "set_csv_style"]
 
@@ -40,7 +38,7 @@ def _read(project: Path) -> dict:
     file = project / PROJECT_FILE
     if not file.is_file():
         return {}
-    data = yaml.safe_load(file.read_text())
+    data = load_yaml(file.read_text())
     if data is None:
         return {}
     if not isinstance(data, dict):
