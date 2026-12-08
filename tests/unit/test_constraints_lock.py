@@ -64,6 +64,11 @@ def unpinned(project: dict, constraints: str, extras: set[str]) -> list[str]:
     -------
     list of str
         The requirements, as written in ``pyproject.toml``, sorted.
+
+    Raises
+    ------
+    ValueError
+        If an extra is not one ``project`` declares.
     """
     own = canonicalize_name(project["name"])
     optional = project.get("optional-dependencies", {})
@@ -72,6 +77,8 @@ def unpinned(project: dict, constraints: str, extras: set[str]) -> list[str]:
     requirements = list(project.get("dependencies", []))
     while todo:
         extra = todo.pop()
+        if extra not in optional:
+            raise ValueError(f"a workflow installs the extra {extra!r}, which pyproject.toml lacks")
         if extra not in seen:
             seen.add(extra)
             requirements += optional[extra]
@@ -130,7 +137,7 @@ def test_a_pin_in_pyproject_or_the_lock_counts_and_names_are_canonical():
 
 def test_an_extra_no_install_locks_is_not_checked():
     assert unpinned(PROJECT, "numpy==2.5.2\n", set()) == []
-    with pytest.raises(KeyError):
+    with pytest.raises(ValueError, match="installs the extra 'no-such-extra', which pyproject"):
         unpinned(PROJECT, "", {"no-such-extra"})
 
 
