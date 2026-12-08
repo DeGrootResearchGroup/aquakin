@@ -11,12 +11,12 @@ the loss is `"mse"` and `laplace=False`, so pass `loss="nll"`, `sigma=` and
 
 ```{warning}
 The shipped `asm1` and `adm1` models declare priors on their calibration
-parameters, and `plant.calibrate` applies them by default (`use_priors=True`).
+parameters, and `plant.calibrate` applies them by default (`priors=aquakin.PriorConfig()`).
 With the default `loss="mse"` the prior is added to a mean squared error in the
 square of the data's units, so how strongly it pulls the fit depends on the
 units the data happen to be in. Fit with `loss="nll"` and each channel's
 `sigma` (or `sigma="estimate"`) so the prior is weighed against a likelihood,
-or pass `use_priors=False`.
+or pass `priors=None`.
 ```
 
 ## The data of a plant fit

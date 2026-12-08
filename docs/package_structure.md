@@ -164,7 +164,7 @@ aquakin/
 │   │   │                            #   helpers are imported from calibration/ directly
 │   │   ├── calibration/             # calibrate()'s implementation, one concern each:
 │   │   │   ├── config.py            #   OptimizerConfig / LaplaceConfig / FreeICConfig /
-│   │   │   │                        #   SamplerConfig
+│   │   │   │                        #   PriorConfig / SamplerConfig
 │   │   │   ├── observation.py       #   observe(), observation_fn handling (+ fisher.py)
 │   │   │   ├── loss.py              #   loss / residual builders, NaN masking, sigma,
 │   │   │   │                        #   observation-unit conversion

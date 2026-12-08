@@ -104,7 +104,7 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
     column per channel, so channels must be named); `fit.yaml` (`fit_summary`), `parameters.yaml`
     and, with `laplace`, `covariance.csv`, all by `write_fit_files` (`CalibrationResult.save`'s
     files, one implementation), and `fitted.csv` (the fitted channels at the data times).
-    Priors are on by default (`use_priors`), as in `Plant.calibrate`.
+    Priors are on by default (`use_priors`, passed to the fit as `PriorConfig(use_model=...)`), as in `Plant.calibrate`.
   - `profile`: the calibrate fields plus `profile` and `grid`; `profile.csv`
     (`write_table`) and `profile.yaml` (MLE, interval).
   - `rank`: `candidates` (named sensor sets) and optional `base`; `ranking.csv`.

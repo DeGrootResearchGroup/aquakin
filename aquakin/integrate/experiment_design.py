@@ -34,6 +34,7 @@ from scipy.optimize import minimize
 
 from aquakin.integrate._common import Reactor, cached_jitted_solver, native_time_factor
 from aquakin.integrate._linalg import _NULL_RTOL
+from aquakin.integrate.calibration.config import PriorConfig
 from aquakin.integrate.fisher import Experiment, FisherInformation, _FisherSetup
 from aquakin.integrate.reactor_parameters import parameter_model
 
@@ -204,8 +205,7 @@ def rank_experiments(
     param_draws: jnp.ndarray | None = None,
     transforms: dict[str, str] | None = None,
     free_ic=None,
-    priors: dict[str, tuple[float, float]] | None = None,
-    use_priors: bool = False,
+    priors: PriorConfig | None = None,
 ) -> list[CandidateScore]:
     """Rank candidate experiments by the information they add to a base design.
 
@@ -233,7 +233,7 @@ def rank_experiments(
         ``(n_draw, n_params)`` parameter vectors, e.g. from a prior or a
         calibration posterior. The criterion is averaged over them (robust
         design); ``params`` is then ignored.
-    transforms, free_ic, priors, use_priors
+    transforms, free_ic, priors
         As for :func:`aquakin.fisher_information`.
 
     Returns
@@ -246,7 +246,7 @@ def rank_experiments(
     if not candidates:
         raise ValueError("candidates must contain at least one Experiment.")
     common: dict[str, Any] = dict(
-        params=params, transforms=transforms, free_ic=free_ic, priors=priors, use_priors=use_priors
+        params=params, transforms=transforms, free_ic=free_ic, priors=priors
     )
 
     def _score(exps):
@@ -715,8 +715,7 @@ def optimize_experiment(
     param_draws: jnp.ndarray | None = None,
     transforms: dict[str, str] | None = None,
     free_ic=None,
-    priors: dict[str, tuple[float, float]] | None = None,
-    use_priors: bool = False,
+    priors: PriorConfig | None = None,
     max_iter: int = 100,
     tol: float = 1e-9,
 ) -> ExperimentDesignResult:
@@ -757,7 +756,7 @@ def optimize_experiment(
     params, param_draws
         Parameter vector, or ``(n_draw, n_params)`` draws to average the
         criterion over (robust design), as for :func:`rank_experiments`.
-    transforms, free_ic, priors, use_priors
+    transforms, free_ic, priors
         As for :func:`aquakin.fisher_information`.
     max_iter : int
         SLSQP iteration limit.
@@ -799,7 +798,6 @@ def optimize_experiment(
         transforms=transforms,
         free_ic=free_ic,
         priors=priors,
-        use_priors=use_priors,
         t_end=[None] * n_base + [window.t_end] * n_exp,
     )
     sub, nui = _subset_indices(setup.names, subset)

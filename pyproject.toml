@@ -387,6 +387,7 @@ extend-immutable-calls = [
     "aquakin.integrate._config.SolverSettings",
     "aquakin.integrate.calibrate.OptimizerConfig",
     "aquakin.integrate.calibration.config.OptimizerConfig",
+    "aquakin.integrate.calibration.config.PriorConfig",
     "aquakin.integrate.calibration.config.SamplerConfig",
     "aquakin.integrate.discrimination.DesignConfig",
     "aquakin.integrate.forward_sensitivity.SensitivityConfig",

@@ -38,7 +38,7 @@ from aquakin.integrate.calibrate import (
     OptimizerConfig,
     calibrate,
 )
-from aquakin.integrate.calibration.config import _SweepPoint
+from aquakin.integrate.calibration.config import PriorConfig, _SweepPoint
 from aquakin.integrate.calibration.driver import _check_start_args
 from aquakin.integrate.calibration.multistart import _caused_by_solve_failure
 from aquakin.integrate.reactor_parameters import parameter_model
@@ -195,8 +195,7 @@ def profile_likelihood(
     observation_units: dict[str, str] | None = None,
     loss: str = "nll",
     sigma=None,
-    priors: dict[str, tuple[float, float]] | None = None,
-    use_priors: bool = True,
+    priors: PriorConfig | None = PriorConfig(),
     free_ic: FreeICConfig | None = None,
     optimizer: OptimizerConfig = OptimizerConfig(n_starts=8),
     **calibrate_kwargs,
@@ -235,9 +234,10 @@ def profile_likelihood(
         How the grid is swept: by default a cold fit at the grid midpoint, a
         warm-started continuation outward from it, and up to two polish passes
         (see :class:`aquakin.SweepConfig`).
-    initial_params, transforms, observed_species, observation_fn, observation_units, loss, sigma, priors, use_priors, free_ic, optimizer
+    initial_params, transforms, observed_species, observation_fn, observation_units, loss, sigma, priors, free_ic, optimizer
         Forwarded to each inner :func:`aquakin.calibrate` call (``free_ic`` is a
-        :class:`~aquakin.FreeICConfig`, ``optimizer`` an
+        :class:`~aquakin.FreeICConfig`, ``priors`` a
+        :class:`~aquakin.PriorConfig`, ``optimizer`` an
         :class:`~aquakin.OptimizerConfig`; the profiled parameter/species is
         removed from ``free_ic`` for the inner fits). ``optimizer.n_starts``
         (or an explicit ``optimizer.starts`` list, with the profiled parameter
@@ -335,7 +335,6 @@ def profile_likelihood(
         loss=loss,
         sigma=sigma,
         priors=priors,
-        use_priors=use_priors,
         free_ic=inner_free_ic_cfg,
         laplace=False,
         **calibrate_kwargs,

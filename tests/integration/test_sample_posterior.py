@@ -104,7 +104,13 @@ def test_linear_gaussian_with_prior_matches_the_conjugate_posterior(shared_decay
     vectors, and the chains have converged."""
     y = np.array([1.12, 0.94, 1.05, 1.21, 0.88])
     sigma, m0, s0 = 0.3, 0.8, 0.2
-    result = _fit_k(shared_decay_reactor, y, sigma, transforms={K: "none"}, priors={K: (m0, s0)})
+    result = _fit_k(
+        shared_decay_reactor,
+        y,
+        sigma,
+        transforms={K: "none"},
+        priors=aquakin.PriorConfig(extra={K: (m0, s0)}),
+    )
     samples = aquakin.sample_posterior(result, shared_decay_reactor, config=CONFIG)
 
     tau = (1.0 / s0**2 + len(y) / sigma**2) ** -0.5
@@ -392,7 +398,7 @@ def test_banana_posterior_departs_from_laplace_as_the_quadrature_does(two_rate_m
         observation_fn=lambda C, p: p[ia] + p[ib] ** 2,
         loss="nll",
         sigma=sigma,
-        priors={names[0]: (0.0, 2.0), names[1]: (0.0, sd_b)},
+        priors=aquakin.PriorConfig(extra={names[0]: (0.0, 2.0), names[1]: (0.0, sd_b)}),
         optimizer=aquakin.OptimizerConfig(starts=[{names[0]: 0.9, names[1]: 0.1}]),
     )
     config = aquakin.SamplerConfig(n_chains=4, n_draws=5000, n_warmup=500, seed=0)

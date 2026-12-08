@@ -189,7 +189,7 @@ def test_equals_gauss_newton_laplace_hessian(plant):
         params=start,
         loss="nll",
         sigma=sigma,
-        use_priors=False,
+        priors=None,
         optimizer=OptimizerConfig(max_iter=3),
         laplace=LaplaceConfig(method="gauss_newton"),
     )
@@ -237,12 +237,12 @@ def test_runs_add_and_relative_sigma(net, plant):
 
 
 def test_priors_add_precision(plant):
-    """use_priors adds (d physical / d theta / std)^2 on the diagonal."""
+    """priors=PriorConfig(...) adds (d physical / d theta / std)^2 on the diagonal."""
     kw = dict(sigma=SIGMA, t_span=(0.0, 20.0))
     obs = [("tank", ["A"])]
     bare = plant_fisher_information(plant, obs, T_OBS, [K1, K3], **kw)
     with_prior = plant_fisher_information(
-        plant, obs, T_OBS, [K1, K3], priors={K3: (0.5, 0.1)}, use_priors=True, **kw
+        plant, obs, T_OBS, [K1, K3], priors=aquakin.PriorConfig(extra={K3: (0.5, 0.1)}), **kw
     )
     added = with_prior.matrix - bare.matrix
     np.testing.assert_allclose(added, [[0.0, 0.0], [0.0, (0.5 / 0.1) ** 2]], atol=1e-9)
@@ -340,7 +340,7 @@ def test_profile_of_identified_parameter_matches_laplace(plant):
     truth = plant.default_parameters()
     data = _observations(plant, truth, obs)
     sigma = jnp.asarray([0.01, 0.01])
-    kw = dict(observables=obs, t_span=(0.0, 20.0), loss="nll", sigma=sigma, use_priors=False)
+    kw = dict(observables=obs, t_span=(0.0, 20.0), loss="nll", sigma=sigma, priors=None)
     fim = plant_fisher_information(plant, obs, T_OBS, [K1, K2], sigma=sigma, t_span=(0.0, 20.0))
     sd_log = float(np.sqrt(fim.covariance()[0, 0]))  # marginal std of log k1
     grid = 0.2 * np.exp(np.linspace(-3.0, 3.0, 9) * sd_log)
@@ -371,7 +371,7 @@ def test_profile_of_unobserved_parameter_is_flat(plant):
         observables=obs,
         t_span=(0.0, 20.0),
         sigma=jnp.asarray([SIGMA]),
-        use_priors=False,
+        priors=None,
     )
     assert prof.ci == (None, None)
     assert np.nanmax(prof.delta_loss) < 1e-6

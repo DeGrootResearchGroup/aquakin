@@ -229,7 +229,7 @@ def test_plant_calibrate_bsm1_gradient_matches_fd(monkeypatch):
     captured from the multistart runner (the fit itself is not run: the
     single-CSTR fits above check the optimizer end) and evaluated at 0.7 muH.
 
-    asm1's declared prior on muH is switched off (``use_priors=False``): at
+    asm1's declared prior on muH is switched off (``priors=None``): at
     0.7 muH its gradient is about 1000 times the data term's, so with it on the
     comparison would check the prior's closed form, not the adjoint. The step
     is 1e-4 in log muH; steps of 1e-2, 1e-3 and 1e-4 agree with the gradient to
@@ -281,7 +281,7 @@ def test_plant_calibrate_bsm1_gradient_matches_fd(monkeypatch):
             params=base.at[gidx].set(true_muH * 0.7),
             y0=y0,
             transforms={"asm1.muH": "positive_log"},
-            use_priors=False,
+            priors=None,
         )
     value_and_grad = seen["bundle"].value_and_grad
     x = jnp.asarray([np.log(0.7 * true_muH)])
@@ -358,8 +358,7 @@ def test_each_dataset_hands_the_forward_model_its_c0(decay_plant):
         t_span=None,
         params=None,
         transforms=None,
-        use_priors=True,
-        priors=None,
+        priors=aquakin.PriorConfig(),
         loss="nll",
         sigma=0.1,
         ic_bounds=(1e-3, 1e4),
@@ -1201,7 +1200,7 @@ def test_plant_calibrate_forward_mode_jacobian_matches_fd(decay_plant, monkeypat
             t_span=(0.0, 20.0),
             params=base.at[gidx].set(k0),
             transforms={PARAM: "positive_log"},
-            use_priors=False,
+            priors=None,
             optimizer=OptimizerConfig(method="gauss_newton"),
             diff=aquakin.DifferentiationConfig(mode="forward", method="through_solve"),
         )
@@ -1306,7 +1305,7 @@ def test_plant_calibrate_moves_a_setpoint_from_a_kinetic_only_vector(setpoint_pl
     the setpoint, so L-BFGS-B reaches it to its tolerance."""
     net, plant = setpoint_plant
     t_obs = jnp.array([1.0, 3.0, 5.0])
-    kw = dict(target="split.waste", observed_channels=["Q"], use_priors=False)
+    kw = dict(target="split.waste", observed_channels=["Q"], priors=None)
     short = plant.calibrate(jnp.full(3, 4.0), t_obs, [SETPOINT], params=net.default_parameters(), **kw)
     full = plant.calibrate(
         jnp.full(3, 4.0), t_obs, [SETPOINT], params=plant.default_parameters(), **kw

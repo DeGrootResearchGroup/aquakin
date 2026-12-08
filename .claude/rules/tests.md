@@ -146,7 +146,7 @@ test that differentiates for another purpose goes in its `EXEMPT` list with
 the reason.
 
 A gradient test through a `calibrate` / `Plant.calibrate` objective must pass
-`use_priors=False` (or subtract the prior's gradient) unless the prior is under
+`priors=None` (or subtract the prior's gradient) unless the prior is under
 test: shipped models declare priors, and a prior's closed-form gradient can
 dominate the objective, so a finite-difference match then says nothing about the
 solve's adjoint.

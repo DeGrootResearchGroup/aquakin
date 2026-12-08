@@ -15,6 +15,7 @@ import numpy as np
 from aquakin.integrate._common import native_time_factor, with_dtmax
 from aquakin.integrate._config import stable_adjoint_step_budget
 from aquakin.integrate._transforms import from_unconstrained, to_unconstrained
+from aquakin.integrate.calibration.config import PriorConfig
 from aquakin.integrate.calibration.coords import (
     _resolve_ic_coords,
     _simplex_pools,
@@ -583,24 +584,32 @@ def _resolve_datasets(
     )
 
 
-def _active_priors(declared_priors, free_params, priors, use_declared) -> dict:
-    """The Gaussian priors ``{name: (mean, std)}`` of the free parameters: the
-    declared ones when ``use_declared``, each overridden by an explicit
-    ``priors`` entry. Shared by the fits and both Fisher informations."""
+def _active_priors(declared_priors, free_params, priors: PriorConfig | None) -> dict:
+    """The Gaussian priors ``{name: (mean, std)}`` of the free parameters under
+    ``priors``: none for ``None``, else the declared ones when
+    ``priors.use_model``, each replaced by an ``extra`` entry. Shared by the
+    fits and both Fisher informations, so it is where a ``priors=`` that is not
+    a :class:`PriorConfig` is refused."""
+    if priors is None:
+        return {}
+    if not isinstance(priors, PriorConfig):
+        raise TypeError(
+            f"priors= takes an aquakin.PriorConfig or None, not {type(priors).__name__}: "
+            "pass priors=aquakin.PriorConfig(extra={name: (mean, std)})."
+        )
     active: dict[str, tuple[float, float]] = {}
-    if use_declared:
+    if priors.use_model:
         active = {n: declared_priors[n] for n in free_params if n in declared_priors}
-    for name, ms in (priors or {}).items():
+    for name, ms in (priors.extra or {}).items():
         if name in free_params:
             active[name] = (float(ms[0]), float(ms[1]))
     return active
 
 
-def _resolve_priors(declared_priors, free_params, priors, use_priors):
+def _resolve_priors(declared_priors, free_params, priors: PriorConfig | None):
     """``(active_priors, prior_mean, prior_std, prior_mask)`` over the free
-    parameters: :func:`_active_priors`, with the explicit ``priors`` applied
-    whatever ``use_priors`` (which governs the declared ones)."""
-    active_priors = _active_priors(declared_priors, free_params, priors, use_priors)
+    parameters, the priors being :func:`_active_priors`."""
+    active_priors = _active_priors(declared_priors, free_params, priors)
     prior_mean = jnp.asarray([active_priors.get(n, (0.0, 1.0))[0] for n in free_params])
     prior_std = jnp.asarray([active_priors.get(n, (0.0, 1.0))[1] for n in free_params])
     prior_mask = jnp.asarray([1.0 if n in active_priors else 0.0 for n in free_params])
@@ -640,7 +649,6 @@ def _resolve_problem(
     loss,
     sigma,
     priors,
-    use_priors,
     free_ic,
     ic_bounds,
     ic_prior_log_std,
@@ -670,7 +678,7 @@ def _resolve_problem(
     )
     datasets = data.datasets
     active_priors, prior_mean, prior_std, prior_mask = _resolve_priors(
-        getattr(model, "parameter_priors", {}), free_params, priors, use_priors
+        getattr(model, "parameter_priors", {}), free_params, priors
     )
     C0_base = tuple(C0_i for (C0_i, *_rest) in datasets)
     free_ic_list, ic_species_idx, ic_bounds, ic_center_full, ic_fixed_total = _resolve_free_ic(

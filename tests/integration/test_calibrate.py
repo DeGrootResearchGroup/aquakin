@@ -657,7 +657,8 @@ def test_priorspec_rejects_both_and_neither():
 
 
 def test_prior_pulls_estimate_toward_prior_mean(setup):
-    """A Gaussian prior centred above the data optimum pulls the MAP up."""
+    """A Gaussian prior centred above the data optimum pulls the MAP up; a
+    ``priors=`` dict is refused with the ``PriorConfig`` that replaces it."""
     reactor, C0, t_obs, obs_clean, true_k = setup
     common = dict(
         observations=obs_clean,
@@ -670,12 +671,18 @@ def test_prior_pulls_estimate_toward_prior_mean(setup):
     )
     no_prior = aquakin.calibrate(reactor, C0, **common)
     # Prior mean well above the data-optimal true_k (~0.25), moderately tight.
-    with_prior = aquakin.calibrate(reactor, C0, priors={"A_to_B.k": (2.0, 0.05)}, **common)
+    with_prior = aquakin.calibrate(
+        reactor, C0, priors=aquakin.PriorConfig(extra={"A_to_B.k": (2.0, 0.05)}), **common
+    )
     k_no = no_prior.params_named["A_to_B.k"]
     k_pr = with_prior.params_named["A_to_B.k"]
     assert k_no == pytest.approx(true_k, rel=1e-2)
     assert k_pr > k_no  # prior drags the estimate upward
     assert with_prior.priors_applied == {"A_to_B.k": (2.0, 0.05)}
+    # A dict, the spelling before PriorConfig, is refused naming the PriorConfig
+    # to write instead, which is the call above.
+    with pytest.raises(TypeError, match=r"pass priors=aquakin\.PriorConfig\(extra="):
+        aquakin.calibrate(reactor, C0, priors={"A_to_B.k": (2.0, 0.05)}, **common)
 
 
 def test_priors_ignored_when_not_free(setup):
@@ -691,7 +698,7 @@ def test_priors_ignored_when_not_free(setup):
         observed_species=["B"],
         loss="mse",
         laplace=False,
-        priors={"some_other_param": (1.0, 0.1)},
+        priors=aquakin.PriorConfig(extra={"some_other_param": (1.0, 0.1)}),
     )
     assert result.priors_applied == {}
     assert result.params_named["A_to_B.k"] == pytest.approx(true_k, rel=1e-2)

@@ -88,7 +88,7 @@ def _counts(result: CalibrationResult, *, warn_prior: bool = True) -> tuple[floa
             "This fit's objective included a prior, so its parameters are the MAP "
             "estimate, not the maximum-likelihood one, and the log-likelihood there "
             "is below its maximum. For an information criterion, refit with "
-            "use_priors=False (and no FreeICConfig prior_log_std).",
+            "priors=None (and no FreeICConfig prior_log_std).",
             UserWarning,
             stacklevel=3,
         )

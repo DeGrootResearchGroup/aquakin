@@ -48,7 +48,7 @@ from aquakin.integrate._transforms import (
     from_unconstrained,
     to_unconstrained,
 )
-from aquakin.integrate.calibration.config import FreeICConfig
+from aquakin.integrate.calibration.config import FreeICConfig, PriorConfig
 from aquakin.integrate.calibration.coords import _ic_coordinate_names, _simplex_pools
 from aquakin.integrate.calibration.observation import observation_size, observe
 from aquakin.integrate.calibration.problem import _active_priors, _resolve_transforms
@@ -259,13 +259,11 @@ def _observation_noise(label, sigma, mask, n_t: int, n_out: int):
     return jnp.where(keep, sig, jnp.inf), keep, jnp.where(keep, sig, 1.0)
 
 
-def _information_priors(model, free_params, priors, use_priors) -> dict:
+def _information_priors(model, free_params, priors: PriorConfig | None) -> dict:
     """The Gaussian priors ``{name: (mean, std)}`` that enter the information:
-    none without ``use_priors``, else :func:`_active_priors` (the model's
-    priors of the free parameters overridden by the explicit ``priors``)."""
-    if not use_priors:
-        return {}
-    return _active_priors(getattr(model, "parameter_priors", {}), free_params, priors, True)
+    :func:`_active_priors` of ``priors`` over the model's declared priors (none
+    for ``None``)."""
+    return _active_priors(getattr(model, "parameter_priors", {}), free_params, priors)
 
 
 def fisher_information(
@@ -276,8 +274,7 @@ def fisher_information(
     params: jnp.ndarray | None = None,
     transforms: dict[str, str] | None = None,
     free_ic: FreeICConfig | None = None,
-    priors: dict[str, tuple[float, float]] | None = None,
-    use_priors: bool = False,
+    priors: PriorConfig | None = None,
 ) -> FisherInformation:
     """Fisher information of a design at assumed parameter values.
 
@@ -301,18 +298,16 @@ def fisher_information(
     free_ic : FreeICConfig, optional
         Initial pools to estimate alongside the rates, one set per experiment,
         evaluated at the values in each experiment's ``C0``. ``free_ic.species``,
-        ``fixed_total`` and (with ``use_priors``) ``prior_log_std`` are used;
+        ``fixed_total`` and (with ``priors``) ``prior_log_std`` are used;
         ``bounds`` play no part in the information. With ``fixed_total=True``
         the pools' sum is held at its value in ``C0`` and the information is for
         the ``m - 1`` log-ratio coordinates of their split, as
         :func:`aquakin.calibrate` fits it.
-    priors : dict, optional
-        Gaussian priors ``{name: (mean, std)}`` on rate parameters, in physical
-        space. Used only with ``use_priors=True``.
-    use_priors : bool
-        Add the prior precision (model-declared priors, ``priors``, and the
-        ``free_ic`` log-space prior) to ``F``. Default ``False``: the information
-        from the data alone.
+    priors : PriorConfig, optional
+        Add the prior precision to ``F``: the rate priors ``priors`` selects
+        (see :class:`aquakin.PriorConfig`; ``PriorConfig()`` takes the model's
+        declared ones) and the ``free_ic`` log-space prior. Default ``None``:
+        the information from the data alone.
 
     Returns
     -------
@@ -343,7 +338,6 @@ def fisher_information(
         transforms=transforms,
         free_ic=free_ic,
         priors=priors,
-        use_priors=use_priors,
     )
     J = setup.jacobian(setup.p0, setup.tobs, setup.C0)
     check_finite_gradient(
@@ -550,7 +544,6 @@ class _FisherSetup:
         transforms=None,
         free_ic=None,
         priors=None,
-        use_priors=False,
         t_end=None,
     ):
         model = parameter_model(reactor)
@@ -644,13 +637,13 @@ class _FisherSetup:
             self.t_end.append(float(tobs[-1] * factor) if end is None else float(end))
 
         # Prior rows (only their Jacobian matters, so the means drop out).
-        active = _information_priors(model, free_params, priors, use_priors)
+        active = _information_priors(model, free_params, priors)
         self.has_rate_prior = bool(active)
         self.prior_mask = jnp.asarray([1.0 if n in active else 0.0 for n in free_params])
         self.prior_std = jnp.asarray([active.get(n, (0.0, 1.0))[1] for n in free_params])
         m = len(self.ic_species)
         self.ic_prior = (
-            free_ic.prior_log_std if (use_priors and free_ic is not None and m) else None
+            free_ic.prior_log_std if (priors is not None and free_ic is not None and m) else None
         )
 
         ic_names = _ic_coordinate_names(self.ic_species, len(exps), self.ic_fixed_total)
