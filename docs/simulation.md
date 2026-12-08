@@ -12,6 +12,7 @@ in a whole **plant** (a flowsheet of units joined by streams and recycles).
 | build a treatment plant of your own from the unit operations: ports and recycles, an activated-sludge line, units of different models, tanks, biofilm carriers, SBRs, clarifiers, disinfection, temperature | [Building a flowsheet](custom_flowsheets.md) |
 | drive a plant with a measured record, a feed that follows a pattern, a pump schedule, or laboratory and SCADA records | [Influents](influents.md) |
 | save a plant as a file, lay out a project folder, run reproducible studies from Python or the command line, or draw and edit it in the browser | [Flowsheet files, studies and the editor](plant_files.md) |
+| calibrate a model on batch tests, compute their information, or design the next batch experiment, as a study of a batch reactor saved in a project | [Studies of a batch reactor](reactor_studies.md) |
 | install the flowsheet editor on a computer without Python | [Installing the editor without Python](installing_the_editor.md) |
 | ask an AI assistant (Claude or another MCP app) about models, flowsheets and the guide, under your own account | [Using aquakin from an AI assistant](ai_assistants.md) |
 
@@ -25,6 +26,7 @@ scenario_studies
 custom_flowsheets
 influents
 plant_files
+reactor_studies
 installing_the_editor
 ai_assistants
 ```

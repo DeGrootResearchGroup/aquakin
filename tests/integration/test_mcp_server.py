@@ -55,9 +55,11 @@ def test_tools_that_can_replace_or_delete_are_marked_destructive():
         "update_study",
         "run_study",
         "unfreeze_study",
+        "delete_study",  # moves a study, results too, to the trash
         "set_csv_style",  # replaces the project's style
     }
     assert effects["check_flowsheet"] == "read" and effects["create_study"] == "write"
+    assert effects["rename_study"] == "write"
 
 
 def test_the_server_names_itself_and_says_how_to_use_its_tools():

@@ -212,6 +212,20 @@ def test_unfreezing_a_study_with_results_needs_discard_results(project):
     assert not status["has_results"] and not st.check_study(short).frozen
 
 
+def test_rename_and_delete_a_study_as_the_editor_does(project):
+    """The tools answer the folders ``rename_study`` / ``delete_study`` give, and
+    keep their refusal of a study with results."""
+    short = project / "studies" / "short"
+    renamed = value("rename_study", path=str(short), name="base")
+    assert renamed == str(project / "studies" / "base") and not short.exists()
+    st.run_study(renamed)
+    assert "discard_results=True" in error("delete_study", path=renamed)
+    trashed = value("delete_study", path=renamed, discard_results=True)
+    assert trashed.startswith(str(project / "trash" / "base-"))
+    assert st.check_study(trashed).has_results  # the results moved with it
+    assert value("list_studies", project=str(project)) == []
+
+
 def test_two_studies_run_at_once_and_each_finishes(project):
     """A run is a study's own: another study runs beside it, and ending runs
     are forgotten (their logs removed) only once they have ended."""

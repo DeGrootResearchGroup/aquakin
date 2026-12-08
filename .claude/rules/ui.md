@@ -167,10 +167,10 @@ that imports both. Keep it that way rather than copying knowledge across:
   its events on the page's loop (`call_soon_threadsafe`); one killed before a
   checkpoint is reported cancelled. Another program's run shows from
   `list_studies`' `running` (`_list`); cancel it with the worker's `cancel_study`.
-  **Replacing results and unfreezing ask first** (`_ask` / `answer_study`), only
-  for a study with results, and offer "Copy first" (owner's decision). Unfreezing
-  always asks; replacing may be turned off ("Don't ask again", the Studies tab's
-  switch), and both go through `Editor.set_ask_replace`: nothing watches the
+  **Replacing results and unfreezing ask first when there are results, deleting always**
+  (`_ask`; `answer_study` takes each kind's action from a table), "Copy first" offered only
+  with results (owner's decisions); Rename asks for the name in that dialog. Only replacing
+  may be turned off ("Don't ask again", the Studies tab's switch), and both go through `Editor.set_ask_replace`: nothing watches the
   state, so code calls the method, never sets the state. The **CSV style** is the
   project's (`set_csv_style`, written by the worker into `aquakin.yaml`); the
   preference only seeds a project whose first study the editor creates.

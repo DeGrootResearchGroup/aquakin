@@ -15,6 +15,7 @@ paths:
   - "docs/custom_flowsheets.md"
   - "docs/influents.md"
   - "docs/plant_files.md"
+  - "docs/reactor_studies.md"
   - "docs/installing_the_editor.md"
   - "docs/ai_assistants.md"
   - "docs/analysis_concepts.md"
