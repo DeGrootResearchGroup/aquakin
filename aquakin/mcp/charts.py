@@ -116,20 +116,12 @@ def chart(
     words (each series' smallest, largest and last value, and how often it
     exceeds a limit).
 
-    For a simulation in time, give ``streams`` and ``channels``: one chart with
-    a line for every channel of every stream (study_results' ``index`` lists
-    them), optionally over a time window ``t`` and with a permit ``limit``
-    drawn. For a scenarios study run in time, give one stream and its
-    ``channels``: a chart per channel, a line per run (study_results'
-    ``run_index`` lists a run's streams). For a calibration, profile, posterior
-    or evaluation, give none of them: its own charts are drawn (the fit against
-    the data per channel, the profile, each parameter's histogram, how the
-    simulation met each limit with its period means and worst period); for a
-    sweep, its figures against the swept parameter (each effluent mean and
-    limit by default; ``which`` names others of its ``comparison``). At most
-    six are drawn; ``which`` picks them by name. A steady state and the other
-    kinds have tables, not charts (an evaluation's figures and named
-    scenarios' comparison too: study_results).
+    A simulation in time takes ``streams`` and ``channels``; a scenarios study
+    run in time, one stream and its channels (a line per run). An analysis
+    study (calibration, profile, posterior, evaluation, sweep) takes none: its
+    own charts are drawn, at most six, picked by ``which``. A steady state has
+    tables, not charts. The guide page ai_assistants, "Charts", says what each
+    kind draws.
 
     Parameters
     ----------
@@ -147,15 +139,13 @@ def chart(
     limit : float, optional
         A horizontal line at this value, in the channels' unit (a permit limit).
     which : list of str, optional
-        For an analysis study: the charts to draw, by the names its charts are
-        listed under (a ``"<stream>.<channel>"`` column, or a parameter); for a
-        sweep, the figures of its comparison to chart.
+        For an analysis study, the charts to draw by name (a
+        ``"<stream>.<channel>"`` column, a parameter, or a sweep's figure).
 
     Returns
     -------
     Picture
-        The summary as text, then each chart as an image (as SVG text when
-        matplotlib is not installed).
+        The summary as text, then each chart as an image.
     """
     specs, notes = _specs(path, streams, channels, t, limit, which)
     if not specs:
@@ -195,8 +185,7 @@ def compare(
     Returns
     -------
     Picture
-        The summary as text, then the chart as an image (as SVG text when
-        matplotlib is not installed).
+        The summary as text, then the chart as an image.
     """
     from aquakin.study.charts import study_comparison
 
