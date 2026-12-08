@@ -23,7 +23,7 @@ from pathlib import Path
 import yaml
 
 from aquakin.study.common import CANCEL_FILE, RUNNING_FILE, StudyError, _now
-from aquakin.utils.yaml_text import dump_yaml
+from aquakin.utils.yaml_text import dump_yaml, load_yaml
 
 #: Where the lock sits on Windows, whose locks bar other handles from reading
 #: the bytes they cover: one byte far past what the file holds, so readers can
@@ -69,7 +69,7 @@ def _unlock(fd: int) -> None:
 def _read(path: Path) -> dict:
     """What a running study's file says (``{}`` while it is being rewritten)."""
     try:
-        data = yaml.safe_load(path.read_text())
+        data = load_yaml(path.read_text())
     except (OSError, yaml.YAMLError):
         return {}
     return data if isinstance(data, dict) else {}

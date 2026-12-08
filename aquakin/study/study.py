@@ -150,6 +150,7 @@ from aquakin.utils.result_files import (
     write_trajectory,
     write_yaml,
 )
+from aquakin.utils.yaml_text import load_yaml
 
 __all__ = [
     "StudyError",
@@ -640,7 +641,7 @@ def load_study(path) -> _Study:
     folder = _folder(path)
     where = str(folder / STUDY_FILE)
     try:
-        data = yaml.safe_load((folder / STUDY_FILE).read_text())
+        data = load_yaml((folder / STUDY_FILE).read_text())
     except FileNotFoundError:
         raise StudyError(f"{where} does not exist") from None
     except yaml.YAMLError as exc:
@@ -686,7 +687,7 @@ def _study_fingerprint(folder: Path, study: _Study) -> str:
 def _read_yaml(path: Path) -> dict | None:
     if not path.is_file():
         return None
-    data = yaml.safe_load(path.read_text())
+    data = load_yaml(path.read_text())
     return data if isinstance(data, dict) else None
 
 

@@ -16,11 +16,11 @@ import math
 from pathlib import Path
 
 import numpy as np
-import yaml
 
 from aquakin.plant.saved.common import INDEX_FILE, STATES_DIR, STATISTICS_FILE, STREAM_PREFIX
 from aquakin.plant.saved.index import IndexInputs, build_index, by_group, finite
 from aquakin.utils.result_files import read_trajectory, write_yaml
+from aquakin.utils.yaml_text import load_yaml
 
 #: The tables of a simulation whose temperature columns are shown in °C, with
 #: each unit's states (``states/<unit>``) and a rebuilt stream; the files keep
@@ -208,7 +208,7 @@ def saved_statistics(out: Path, name: str) -> dict | None:
     file = out / STATISTICS_FILE
     if not file.is_file():
         return None
-    return (yaml.safe_load(file.read_text()).get("tables") or {}).get(name)
+    return (load_yaml(file.read_text()).get("tables") or {}).get(name)
 
 
 def select_statistics(saved: dict, names: list[str]) -> dict:

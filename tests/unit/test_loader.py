@@ -447,6 +447,40 @@ def test_model_yaml_parser_keeps_safe_loader_semantics():
         parse_model_yaml("a: !!map scalar\n")
 
 
+def test_model_names_that_yaml_1_1_reads_as_booleans_need_no_quotes(tmp_path):
+    """``NO``, ``ON``, ``N`` and ``Y`` are YAML 1.1 booleans; a model reads them
+    as names (YAML 1.2), unquoted, as species, stoichiometry keys and parameters,
+    while ``true`` is still a boolean and ``1e-3`` (no dot) still a number."""
+    path = tmp_path / "nox.yaml"
+    path.write_text(
+        "model: {name: nox, version: '1.0'}\n"
+        "species:\n"
+        "  - {name: NO, units: mol/L, default_concentration: 1.0}\n"
+        "  - {name: ON, units: mol/L, default_concentration: 0.0}\n"
+        "  - {name: N, units: mol/L, default_concentration: 0.0}\n"
+        "reactions:\n"
+        "  - name: r\n"
+        "    rate: 'Y * [NO]'\n"
+        "    parameters: {Y: {value: 1e-3, bounds: [1e-6, 1.0]}}\n"
+        "    stoichiometry: {NO: -1, ON: 1, N: 0}\n"
+    )
+    model = aquakin.load_model_from_file(path)
+    assert model.species == ["NO", "ON", "N"]
+    assert model.parameters == ["r.Y"]
+    assert float(model.parameter_values()[0]) == 1e-3
+    assert model.parameter_bounds["r.Y"] == (1e-6, 1.0)
+    assert model.stoich_matrix.tolist() == [[-1.0, 1.0, 0.0]]
+
+    from aquakin.schema.loader import parse_model_yaml
+
+    assert parse_model_yaml("{a: true, b: no, c: off, d: 010}") == {
+        "a": True,
+        "b": "no",
+        "c": "off",
+        "d": 10,
+    }
+
+
 _REPO = Path(__file__).resolve().parents[2]
 _ALL_YAML = sorted(
     p.relative_to(_REPO).as_posix()

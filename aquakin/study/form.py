@@ -17,8 +17,6 @@ import os
 import shutil
 from pathlib import Path
 
-import yaml
-
 from aquakin.plant.performance import BASES, EvaluationSettings
 from aquakin.plant.saved.index import finite, model_of, read_index, stream_units
 from aquakin.plant.saved.saving import plant_outlets, state_positions
@@ -58,7 +56,7 @@ from aquakin.study.study import (
     load_study,
 )
 from aquakin.utils.result_files import read_matrix, read_named_values, read_table
-from aquakin.utils.yaml_text import dump_yaml
+from aquakin.utils.yaml_text import dump_yaml, load_yaml
 
 __all__ = [
     "UNREADABLE",
@@ -906,7 +904,7 @@ def _reader(kind: str):
 
 
 def _yaml_file(path: Path):
-    return _finite_tree(yaml.safe_load(path.read_text())) if path.is_file() else None
+    return _finite_tree(load_yaml(path.read_text())) if path.is_file() else None
 
 
 def _read_simulate(folder: Path, study, out: Path) -> dict:

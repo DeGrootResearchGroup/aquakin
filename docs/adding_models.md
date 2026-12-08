@@ -184,8 +184,6 @@ decay then works on less chlorine for the rest of the day. The
   time unit undetermined and the rates wrong by a factor of 24. `check_units`
   reports it.
 - **`^` for a power.** Write `[X] ** 2`; `^` is refused.
-- **Unquoted species names YAML misreads.** A species named `NO` or `ON` must be
-  quoted (`"NO"`), or YAML reads it as `false`.
 - **The same parameter name at both levels.** A name declared in the top-level
   `parameters:` cannot also be declared in a reaction's own `parameters:`.
 - **`log` of something that can reach zero.** Write `log(1 + [X]/K)`, or keep

@@ -34,6 +34,7 @@ from aquakin.utils.result_files import (
     read_trajectory,
     trajectory_header,
 )
+from aquakin.utils.yaml_text import load_yaml
 
 #: The table of a calibration's observations (not a result file: read from the
 #: study's data table).
@@ -143,7 +144,7 @@ def read_index(out: Path, inputs: Callable[[], IndexInputs]) -> dict:
     """
     file = out / INDEX_FILE
     if file.is_file():
-        return yaml.safe_load(file.read_text())
+        return load_yaml(file.read_text())
     return build_index(out, inputs())
 
 
