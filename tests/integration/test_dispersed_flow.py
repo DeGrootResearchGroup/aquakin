@@ -457,6 +457,57 @@ def test_auto_colors_the_sensitivity_from_120_states_unless_told_not_to(
     assert np.isfinite(np.asarray(S)).all()
 
 
+@pytest.mark.parametrize("kind", ["dispersed", "tanks"])
+def test_a_colored_steady_state_and_its_gradient_are_the_dense_ones(simple_model, kind):
+    """``steady_state`` on 30 cells with its Jacobian coloured and its steps solved
+    block by block reaches the dense solve's profile, and the implicit-function-
+    theorem gradient of the outlet (in ``k``, and the dispersion number) is the
+    dense one, in reverse and forward mode, to round-off."""
+
+    def build(colored):
+        integrator = aquakin.IntegratorConfig(colored_jacobian=colored)
+        settings = SolverSettings(1e-8, integrator=integrator)
+        if kind == "dispersed":
+            return DispersedFlowReactor(
+                simple_model, COND, AxialGeometry(LENGTH, 30), VELOCITY,
+                dispersion_number=0.01, settings=settings, inlet=INLET,
+            )
+        return TanksInSeries(simple_model, COND, 30, TAU, settings=settings, inlet=INLET)
+
+    theta = jnp.array([K, 0.01]) if kind == "dispersed" else jnp.array([K])
+    dense, colored = build(False), build(True)
+
+    def outlet(reactor):
+        return lambda p: reactor.steady_state(params=p).C[0]
+
+    np.testing.assert_allclose(
+        colored.steady_state().profile, dense.steady_state().profile, rtol=0, atol=1e-12
+    )
+    for derivative in (jax.jacrev, jax.jacfwd):
+        by_dense = derivative(outlet(dense))(theta)
+        by_colour = derivative(outlet(colored))(theta)
+        assert np.abs(by_dense).max() > 0.1
+        np.testing.assert_allclose(by_colour, by_dense, rtol=0, atol=1e-12)
+
+
+def test_auto_colors_the_steady_state_from_fifty_states(simple_model, monkeypatch):
+    """Under ``"auto"`` the steady solve of at least 50 states is coloured from the
+    traced pattern, and one of fewer is not."""
+    from aquakin.integrate.colored_jacobian import StructuredJacobian
+
+    built = []
+    original = StructuredJacobian.from_pattern
+
+    def spy(pattern):
+        built.append(pattern.shape)
+        return original(pattern)
+
+    monkeypatch.setattr(StructuredJacobian, "from_pattern", staticmethod(spy))
+    for n_cells in (24, 25):
+        _reactor(simple_model, n_cells, "auto").steady_state(INLET)
+    assert built == [(50, 50)]
+
+
 # --- the solution object and per-cell conditions -------------------------------------
 
 

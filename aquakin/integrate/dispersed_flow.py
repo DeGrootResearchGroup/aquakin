@@ -63,6 +63,7 @@ from aquakin.integrate._solver import (
 from aquakin.integrate.colored_jacobian import (
     REACTOR_COLORED_MIN_STATES,
     REACTOR_COLORED_SENSITIVITY_MIN_STATES,
+    StructuredJacobian,
     colored_implicit_solver,
     wants_colored_jacobian,
 )
@@ -704,6 +705,9 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
                 f"steady_state needs a constant inlet; {names} are given as expressions of time."
             )
         y0 = self._initial_profile(constants if guess is None else guess)
+        colored = wants_colored_jacobian(
+            self.integrator.colored_jacobian, y0.size, REACTOR_COLORED_MIN_STATES
+        )
         # The atol in the settings key sets the limiter's scale, baked into the fluxes.
         cache_key = (
             f"{self._kind}_steady",
@@ -713,9 +717,11 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
             self.conditions.n_locations,
             float(tol),
             int(max_iter),
+            colored,
         )
+        example = (y0, (params, dispersion, constants), fields) if colored else None
         steady = cached_jitted_solver(
-            cache_key, lambda: self._build_steady_solve(tol, max_iter), self.model
+            cache_key, lambda: self._build_steady_solve(tol, max_iter, example), self.model
         )
         state, residual, converged = steady(y0, params, dispersion, constants, fields)
         try:
@@ -730,21 +736,38 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
             )
         return self._solution(jnp.asarray([jnp.inf]), state.reshape(y0.shape)[None])
 
-    def _build_steady_solve(self, tol, max_iter):
-        """Build the compiled steady-state solve; the geometry is baked in."""
+    def _build_steady_solve(self, tol, max_iter, example=None):
+        """Build the compiled steady-state solve; the geometry is baked in.
+
+        ``example`` is ``(y0, (params, dispersion, constants), fields)`` of a
+        call (only their shapes are read) to colour the solve: each iteration's
+        Jacobian is then formed from the colours of the right-hand side's traced
+        pattern and the step solved block by block (a
+        :class:`~aquakin.integrate.colored_jacobian.StructuredJacobian`), and so
+        is the implicit-function-theorem gradient. ``None`` keeps them dense.
+        """
         make_rhs = self._make_rhs
+        shape = (self.n_cells, self.model.n_species)
+
+        def flat(y, args, fields):
+            return make_rhs(fields, lambda t, c: c)(0.0, y.reshape(shape), args).reshape(-1)
+
+        jac_fn = None
+        if example is not None:
+            y0, args, fields = example
+            pattern = jacobian_pattern(flat, *_shapes((y0.reshape(-1), args, fields)), wrt=0)
+            jac_fn = StructuredJacobian.from_pattern(pattern.pattern)
 
         @jax.jit
         def _steady(y0, params, dispersion, constants, fields):
-            rhs = make_rhs(fields, lambda t, c: c)
-
             def rhs_flat(y, args):
-                return rhs(0.0, y.reshape(y0.shape), args).reshape(-1)
+                return flat(y, args, fields)
 
             result = solve_steady_state(
                 rhs_flat,
                 (params, dispersion, constants),
                 jax.lax.stop_gradient(y0).reshape(-1),
+                jac_fn=jac_fn,
                 tol=tol,
                 max_iter=max_iter,
                 scale_floor=1.0,

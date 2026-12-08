@@ -520,6 +520,67 @@ def test_colored_bsm2_soluble_holdup_no_fallback():
 # --------------------------------------------------------------------------
 
 @pytest.mark.slow
+def _chain_rhs(y, theta):
+    """A line of 10 cells of 2 species, each fed by the cell before: a banded,
+    nonlinear right-hand side with a positive steady state."""
+    c = y.reshape(10, 2)
+    upstream = jnp.concatenate([jnp.array([[1.0, 0.0]]), c[:-1]])
+    rate = theta[0] * c[:, 0] ** 2 / (1.0 + c[:, 0])
+    reaction = jnp.stack([-rate, rate - theta[1] * c[:, 1]], axis=1)
+    return (upstream - c + reaction).reshape(-1)
+
+
+def test_a_structured_jacobian_is_the_dense_one_in_the_steady_solve():
+    """On a banded right-hand side, ``StructuredJacobian`` forms ``jax.jacfwd``
+    from 4 colours rather than 20 columns, takes the block solve, solves like a
+    dense solve, and given as ``jac_fn`` leaves the PTC root and its
+    implicit-function-theorem gradient (reverse and forward mode) at the dense
+    ones, to round-off."""
+    from aquakin.core.jacobian_pattern import jacobian_pattern
+    from aquakin.integrate.banded import BlockTridiagonalLU
+    from aquakin.integrate.steady import solve_steady_state
+
+    theta = jnp.array([0.7, 0.3])
+    y = jnp.asarray(np.random.default_rng(0).uniform(0.1, 1.0, 20))
+    pattern = jacobian_pattern(_chain_rhs, y, theta, wrt=0).pattern
+    structured = cj.StructuredJacobian.from_pattern(pattern)
+    assert structured.colouring.seed_matrix.shape == (20, 4)
+    assert isinstance(structured.linear_solver, BlockTridiagonalLU)
+    J = jax.jacfwd(lambda z: _chain_rhs(z, theta))(y)
+    np.testing.assert_allclose(structured(lambda z: _chain_rhs(z, theta), y), J, atol=1e-14)
+    A = 3.0 * jnp.eye(20) - J
+    b = jnp.arange(20.0)
+    np.testing.assert_allclose(structured.solve(A, b), np.linalg.solve(A, b), atol=1e-12)
+
+    def root(th, jac_fn):
+        return solve_steady_state(_chain_rhs, th, jnp.ones(20), jac_fn=jac_fn, tol=1e-12).state
+
+    dense, colored = root(theta, None), root(theta, structured)
+    assert float(jnp.max(jnp.abs(_chain_rhs(dense, theta)))) < 1e-10
+    np.testing.assert_allclose(colored, dense, rtol=0, atol=1e-13)
+    for derivative in (jax.jacrev, jax.jacfwd):
+        by_dense = derivative(lambda th: root(th, None))(theta)
+        by_colour = derivative(lambda th: root(th, structured))(theta)
+        np.testing.assert_allclose(by_colour, by_dense, rtol=0, atol=1e-12)
+    h = 1e-6
+    fd = (root(theta.at[0].add(h), None) - root(theta.at[0].add(-h), None)) / (2 * h)
+    np.testing.assert_allclose(jax.jacrev(lambda th: root(th, structured))(theta)[:, 0], fd, atol=1e-8)
+
+
+def test_greedy_color_of_a_large_pattern_is_quick():
+    """The column-conflict product runs in BLAS: 3000 columns colour in well
+    under a second (an integer product took tens of seconds)."""
+    import time
+
+    n = 3000
+    band = np.abs(np.arange(n)[:, None] - np.arange(n)[None, :]) <= 3
+    start = time.perf_counter()
+    color = greedy_color(band)
+    assert time.perf_counter() - start < 5.0
+    for c in range(color.max() + 1):
+        assert band[:, color == c].sum(axis=1).max() == 1  # no row meets a colour twice
+
+
 def test_colored_ptc_matches_dense_bsm1(bsm1):
     """Colored PTC reaches the same BSM1 steady state as dense PTC, the guard
     passes (colored J == dense J at the warm start), and the IFT gradient still

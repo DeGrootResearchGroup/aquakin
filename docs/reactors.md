@@ -486,7 +486,9 @@ aquakin.IntegratorConfig(order=3, factormax=3.0, colored_jacobian="auto",
     times at 160 cells) with the same results to round-off. From 120 states
     (60 cells) `solve_sensitivity` does the same in its simultaneous corrector,
     about three times faster at 160 cells, with sensitivities that agree with
-    the dense ones well inside the solver's tolerance;
+    the dense ones well inside the solver's tolerance. `steady_state` colours
+    its iterations from 50 states and gives the dense result and gradient to
+    round-off; a 13-species model on 160 cells solves about twenty times faster;
   - other reactors: it does nothing.
 - `max_steps`: the step budget; `solver` overrides `order` with an explicit
   Diffrax solver.

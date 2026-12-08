@@ -63,6 +63,8 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 
+from aquakin.integrate.colored_jacobian import StructuredJacobian
+
 
 @dataclass
 class PTCResult:
@@ -129,10 +131,12 @@ _PTC_STALL_SHRINK = 0.1  # dt multiplier on a stall restart (item 3)
 @dataclass(frozen=True)
 class _PTCSettings:
     """What one :func:`_ptc_step` reads: the residual ``F(y)``, its Jacobian, the
-    identity, the SER residual norm and :func:`ptc_forward`'s step options."""
+    solve of the step matrix, the identity, the SER residual norm and
+    :func:`ptc_forward`'s step options."""
 
     F: Callable
     jac: Callable
+    solve: Callable
     ser_resnorm: Callable
     eye: jnp.ndarray
     scale_floor: float | jnp.ndarray
@@ -199,7 +203,7 @@ def _ptc_step(carry, cfg: _PTCSettings):
     s = jnp.maximum(jnp.abs(y), cfg.scale_floor)
     # (V/dt - J) dy = F, with V = diag(s): backward-Euler pseudo-time step.
     A = cfg.eye * (s / dt)[:, None] - J
-    dy = jnp.linalg.solve(A, Fy)
+    dy = cfg.solve(A, Fy)
 
     # (1) Per-state positivity limit: a currently-positive state may fall by at
     # most ``_PTC_FTB_TAU`` of its value; other components keep their full update.
@@ -378,7 +382,11 @@ def ptc_forward(
         ``jac_fn`` returns the true Jacobian (e.g. a column-compressed colored-AD
         materializer, which equals the dense Jacobian on its sparsity-pattern
         support but forms it in far fewer Jacobian-vector products). ``None``
-        (default) uses dense ``jax.jacfwd``.
+        (default) uses dense ``jax.jacfwd``. A
+        :class:`~aquakin.integrate.colored_jacobian.StructuredJacobian` also
+        solves the step with the linear solver its pattern calls for (the
+        block-tridiagonal LU for a banded one) instead of a dense
+        ``jnp.linalg.solve``.
 
     Returns
     -------
@@ -392,6 +400,7 @@ def ptc_forward(
         return rhs(y, params)
 
     jac = jax.jacfwd(F) if jac_fn is None else (lambda y: jac_fn(F, y))
+    solve = jac_fn.solve if isinstance(jac_fn, StructuredJacobian) else jnp.linalg.solve
 
     if ser_norm not in ("mean", "max"):
         raise ValueError(f"ser_norm must be 'mean' or 'max'; got {ser_norm!r}.")
@@ -404,6 +413,7 @@ def ptc_forward(
     cfg = _PTCSettings(
         F=F,
         jac=jac,
+        solve=solve,
         ser_resnorm=_ser_resnorm,
         eye=eye,
         scale_floor=scale_floor,
@@ -475,9 +485,11 @@ def solve_steady_state(
     jac_fn : callable, optional
         Custom Jacobian materializer ``(F, y) -> dF/dy`` for the PTC iteration
         (e.g. a colored-AD column-compression builder); see :func:`ptc_forward`.
-        It accelerates only the iteration Jacobian; the one-shot
+        A plain callable accelerates only the iteration Jacobian; the one-shot
         implicit-function-theorem gradient Jacobian below stays dense (a single
-        evaluation, negligible against the ~tens of iteration Jacobians).
+        evaluation, negligible against the ~tens of iteration Jacobians). A
+        :class:`~aquakin.integrate.colored_jacobian.StructuredJacobian`, exact
+        at every state, is used for that gradient too.
     primal_rhs : callable, optional
         Alternate ``rhs(y, params)`` for the **forward iteration only** -- e.g.
         one closing over a precomputed (cached) recycle map, which is identical to
@@ -501,7 +513,7 @@ def solve_steady_state(
     # attempt to differentiate through it and re-inject the exact parameter
     # gradient via the implicit function theorem below.
     y_star = jax.lax.stop_gradient(y_star)
-    state = _ift_state(rhs, y_star, params)
+    state = _ift_state(rhs, jac_fn, y_star, params)
     return PTCResult(state=state, residual=residual, iterations=iterations, converged=converged)
 
 
@@ -646,7 +658,7 @@ def continuation_solve(
                 break
     converged = bool(s >= 1.0 - 1.0e-9)
     y_star = jax.lax.stop_gradient(y)
-    state = _ift_state(rhs, y_star, params_target)
+    state = _ift_state(rhs, jac_fn, y_star, params_target)
     return ContinuationResult(
         state=state,
         residual=residual,
@@ -889,7 +901,7 @@ def arclength_continuation_solve(
     def _result(state, res, status, smax, step):
         y_star = jax.lax.stop_gradient(state)
         return ArclengthResult(
-            _ift_state(rhs, y_star, params_target),
+            _ift_state(rhs, None, y_star, params_target),
             res,
             status,
             float(smax),
@@ -944,8 +956,8 @@ def arclength_continuation_solve(
     return _result(scale * z, last_rF, st, sm, max_steps)
 
 
-@functools.partial(jax.custom_jvp, nondiff_argnums=(0,))
-def _ift_state(rhs, y_star, params):
+@functools.partial(jax.custom_jvp, nondiff_argnums=(0, 1))
+def _ift_state(rhs, jac_fn, y_star, params):
     """Identity in ``y_star``; defines the parameter sensitivity by the IFT.
 
     Returns the converged ``y_star`` unchanged, but attaches the parameter
@@ -967,12 +979,18 @@ def _ift_state(rhs, y_star, params):
     would be undefined, and a sensitivity that moves only such a dormant species is
     not reliable. (A min-norm ``lstsq`` would substitute a different arbitrary
     choice there while risking the full-rank sensitivities, so it is not used.)
+
+    ``jac_fn`` is the steady solve's: a
+    :class:`~aquakin.integrate.colored_jacobian.StructuredJacobian` forms ``J``
+    from its colours and solves with its linear solver, which are exact; any
+    other value (a plant's probed materializer, or ``None``) leaves the dense
+    ``jacfwd`` and solve, since a probed pattern is guarded only at the warm start.
     """
     return y_star
 
 
 @_ift_state.defjvp
-def _ift_state_jvp(rhs, primals, tangents):
+def _ift_state_jvp(rhs, jac_fn, primals, tangents):
     y_star, params = primals
     _, dparams = tangents
     # At the steady state F(y*, params) = 0, so J dy + (dF/dparams) dparams = 0
@@ -984,8 +1002,11 @@ def _ift_state_jvp(rhs, primals, tangents):
     # differentiating dy again then includes how the root moves with ``params``,
     # so second and higher derivatives are right. At first order it is the same
     # value, ``y`` being ``y_star``.
-    y = _ift_state(rhs, y_star, params)
+    y = _ift_state(rhs, jac_fn, y_star, params)
     _, dF = jax.jvp(lambda p: rhs(y, p), (params,), (dparams,))
+    if isinstance(jac_fn, StructuredJacobian):
+        J = jac_fn(lambda yy: rhs(yy, params), y)
+        return y, -jac_fn.solve(J, dF)
     J = jax.jacfwd(lambda yy: rhs(yy, params))(y)
     dy = -jnp.linalg.solve(J, dF)
     return y, dy

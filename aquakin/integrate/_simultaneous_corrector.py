@@ -66,27 +66,7 @@ import lineax as lx
 import numpy as np
 from lineax import RESULTS
 
-from aquakin.integrate.banded import linear_solver_for
-from aquakin.integrate.colored_jacobian import greedy_color
-
-
-class ColumnColouring(eqx.Module):
-    """The colours a :class:`SimultaneousCorrector` probes ``M`` with.
-
-    Fields
-    ------
-    seed_matrix : jax.Array
-        ``(n, C)`` seeds, ``seed_matrix[j, color_of[j]] = 1``.
-    color_of : jax.Array
-        ``(n,)`` column-to-colour map.
-    pattern : jax.Array
-        ``(n, n)`` 0/1 pattern, diagonal included, that splits each colour's
-        product back into its columns.
-    """
-
-    seed_matrix: jax.Array
-    color_of: jax.Array
-    pattern: jax.Array
+from aquakin.integrate.colored_jacobian import ColumnColouring
 
 
 class SimultaneousCorrector(lx.AbstractLinearSolver):
@@ -136,20 +116,12 @@ class SimultaneousCorrector(lx.AbstractLinearSolver):
         -------
         SimultaneousCorrector
         """
-        full = np.asarray(pattern, dtype=bool) | np.eye(np.shape(pattern)[0], dtype=bool)
-        color = greedy_color(full)
-        n = full.shape[0]
-        seeds = np.zeros((n, int(color.max()) + 1))
-        seeds[np.arange(n), color] = 1.0
+        colouring = ColumnColouring.of(pattern)
         return cls(
-            ndof=n,
+            ndof=colouring.pattern.shape[0],
             n_sens=n_sens,
-            colouring=ColumnColouring(
-                seed_matrix=jnp.asarray(seeds),
-                color_of=jnp.asarray(color),
-                pattern=jnp.asarray(full, dtype=float),
-            ),
-            linear_solver=linear_solver_for(full),
+            colouring=colouring,
+            linear_solver=colouring.linear_solver(),
         )
 
     def _columns(self, operator: lx.AbstractLinearOperator, N: int, dtype):
