@@ -43,14 +43,23 @@ kinetics are the task group's multi-species set (Table 3.2 of Wanner et al.
 case table states; every published model's ``J_N = Q*(C_in - C)/A_f`` closes on
 it, and the models without nitrifiers report a bulk of exactly 1.2.
 
-**The one open gap is the high N:COD coverages** (#963). There the bulk and the
-fluxes still agree with ``M1``, but the grid-converged film carries 1.62 g/m2
-of heterotrophs to ``M1``'s 1.83, below every published model, with the
-nitrifiers and inerts correspondingly high. The published numbers resemble
-this film on a coarse grid, yet the standard and low cases agree with the
-converged film to every printed digit, so no single explanation fits. The
-heterotroph checks below leave out that case, and its coverages are pinned so
-that a change which moves them has to say so.
+**The high N:COD coverages hang on a trace of biomass mixing** (#963). There
+oxygen runs out about 300 um into the film, and the zone below is almost
+stagnant: biomass is displaced outward at under 1 um/d and every species' net
+growth there is within a few thousandths of a day of zero. With advection alone
+the heterotrophs die back out of that zone, and the grid-converged film carries
+1.62 g/m2 of them to ``M1``'s 1.83 -- below every published model -- with the
+bulk and the fluxes still on ``M1``. Any mixing that carries heterotrophs back
+across the oxygen front keeps them alive there: a ``matrix_diffusivity`` of
+``MIXING`` = 5e-11 m2/d, two-millionths of the solute diffusivities, moves the
+high case onto ``M1`` and, through the porosity, onto ``W``, while the standard
+and low cases, which stay oxic throughout, move by under 2%. The published
+solutions behave as if they carry about that much mixing; AQUASIM's biofilm
+compartment discretizes with a first-order scheme, whose numerical diffusion is
+the likely source, but the benchmark does not state its grid. Both films are
+checked: the one with advection alone, whose high case leaves the heterotroph
+checks and has its coverages pinned, and the one with ``MIXING``, which
+reproduces both published models in every case.
 
 References
 ----------
@@ -85,6 +94,10 @@ CS_IN = 30.0  # gCOD/m3
 CO2_BULK = 10.0  # gO2/m3
 L_L = 1.0e-8  # m, the boundary layer: effectively none
 DIFFUSIVITY = jnp.array([1.0e-4, 1.7e-4, 2.0e-4, 0.0, 0.0, 0.0])  # SS SN SO2 XH XN XI
+
+#: The trace of particulate mixing (m2/d) with which the film reproduces ``W``
+#: and ``M1`` in the high N:COD case too; see the module docstring.
+MIXING = 5.0e-11
 
 #: AQUASIM's biofilm liquid-phase volume fraction. ``W`` diffused solutes
 #: through this fraction of the area; ``M1`` compensated for it.
@@ -141,7 +154,9 @@ def published_mean(cn_in, output):
     return sum(column) / len(column)
 
 
-def _solve(model, cn_in, n_layers=96, t_end=1500.0, diffusivity=DIFFUSIVITY):
+def _solve(
+    model, cn_in, n_layers=96, t_end=1500.0, diffusivity=DIFFUSIVITY, matrix_diffusivity=0.0
+):
     """The benchmark case, run out to a steady biofilm; returns its seven outputs."""
     params = model.default_parameters()
     feed = {"SS": CS_IN, "SN": cn_in, "SO2": CO2_BULK}
@@ -167,6 +182,7 @@ def _solve(model, cn_in, n_layers=96, t_end=1500.0, diffusivity=DIFFUSIVITY):
         biofilm_density=RHO,
         detachment_law="balance",  # the thickness is specified, not predicted
         detachment_rate=0.0,
+        matrix_diffusivity=matrix_diffusivity,
         biofilm_initial=model.concentrations(
             {"XH": 5000.0, "XN": 2500.0, "XI": 2500.0, **feed}
         ),
@@ -201,16 +217,36 @@ def solved(bm3_biofilm_model):
     return {cn_in: _solve(bm3_biofilm_model, cn_in) for cn_in in sorted(PUBLISHED)}
 
 
-#: The case and output that fall outside the published envelope: the open gap,
-#: pinned by ``test_the_high_case_coverages_are_recorded``.
-OPEN_GAP = (30.0, "heterotrophs")
+@pytest.fixture(scope="module")
+def solved_mixed(bm3_biofilm_model):
+    return {
+        cn_in: _solve(bm3_biofilm_model, cn_in, matrix_diffusivity=MIXING)
+        for cn_in in sorted(PUBLISHED)
+    }
+
+
+#: Both films, by the fixture that solves them: advection alone, and with the
+#: trace of mixing ``MIXING``.
+FILMS = ("solved", "solved_mixed")
+
+
+#: The case and output in which the film with advection alone falls outside the
+#: published envelope, for want of the mixing the module docstring describes.
+#: Its coverages are pinned by ``test_the_high_case_coverages_are_recorded``.
+UNMIXED_GAP = ("solved", 30.0, "heterotrophs")
 
 
 @pytest.mark.parametrize(
-    ("cn_in", "output"),
-    [(c, o) for c in sorted(PUBLISHED) for o in OUTPUTS if (c, o) != OPEN_GAP],
+    ("film", "cn_in", "output"),
+    [
+        (f, c, o)
+        for f in FILMS
+        for c in sorted(PUBLISHED)
+        for o in OUTPUTS
+        if (f, c, o) != UNMIXED_GAP
+    ],
 )
-def test_outputs_fall_inside_the_published_envelope(solved, cn_in, output):
+def test_outputs_fall_inside_the_published_envelope(request, film, cn_in, output):
     """Each output lands between the smallest and largest published value.
 
     The benchmark's own measure of agreement: eight one-dimensional models with
@@ -221,14 +257,17 @@ def test_outputs_fall_inside_the_published_envelope(solved, cn_in, output):
     rounding of the edge.
     """
     low, high = published_range(cn_in, output)
-    value = solved[cn_in][output]
+    value = request.getfixturevalue(film)[cn_in][output]
     assert low <= round(value, 2) <= high, (
         f"{CASES[cn_in]} case: {output} = {value:.3f}, published range {low}-{high}"
     )
 
 
-@pytest.mark.parametrize("cn_in", [c for c in sorted(PUBLISHED) if c != OPEN_GAP[0]])
-def test_the_film_matches_the_models_that_let_the_distribution_develop(solved, cn_in):
+@pytest.mark.parametrize(
+    ("film", "cn_in"),
+    [(f, c) for f in FILMS for c in sorted(PUBLISHED) if (f, c) != UNMIXED_GAP[:2]],
+)
+def test_the_film_matches_the_models_that_let_the_distribution_develop(request, film, cn_in):
     """Heterotroph coverage and COD removal agree with ``W`` and ``M1``.
 
     Those two are the published models that, like this one, impose no
@@ -238,7 +277,7 @@ def test_the_film_matches_the_models_that_let_the_distribution_develop(solved, c
     benchmark's spread on these quantities comes almost entirely from how much
     the other types dilute the heterotrophs near the surface.
     """
-    got = solved[cn_in]
+    got = request.getfixturevalue(film)[cn_in]
     for output, tol in (("heterotrophs", 0.05), ("J_S", 0.02), ("C_S", 0.05)):
         natural = [PUBLISHED[cn_in][m][OUTPUTS.index(output)] for m in ("W", "M1")]
         closest = min(abs(got[output] - v) / v for v in natural)
@@ -328,14 +367,14 @@ def test_the_high_case_reproduces_m1s_concentrations_and_fluxes(solved):
     ("output", "expected"), [("heterotrophs", 1.62), ("nitrifiers", 1.33), ("inerts", 2.05)]
 )
 def test_the_high_case_coverages_are_recorded(solved, output, expected):
-    """The open gap: the high N:COD coverages, pinned so they cannot drift unnoticed.
+    """The high N:COD coverages of the film with advection alone, pinned.
 
     Grid-converged values (96 and 192 layers agree to 0.5%), recorded rather
-    than asserted against ``M1`` (1.83 / 1.24 / 1.93), which the film does not
-    reproduce in this case alone; the module docstring says what is known. A
-    change that moves them must say which way and why. The 1% tolerance is the
-    two-decimal rounding of the recorded values with the solve's own error on
-    top.
+    than asserted against ``M1`` (1.83 / 1.24 / 1.93): without the trace of
+    mixing the published solutions carry, this case alone leaves them, as the
+    module docstring explains. A change that moves them must say which way and
+    why. The 1% tolerance is the two-decimal rounding of the recorded values
+    with the solve's own error on top.
     """
     assert solved[30.0][output] == pytest.approx(expected, rel=0.01)
 
@@ -356,3 +395,48 @@ def test_the_film_reproduces_w_through_its_porosity(solved_through_pores):
     difference in the biology.
     """
     _assert_reproduces(solved_through_pores, "W", 6.0)
+
+
+@pytest.fixture(scope="module")
+def solved_mixed_through_pores(bm3_biofilm_model):
+    """The high N:COD case as ``W`` posed it, with the trace of mixing."""
+    return _solve(
+        bm3_biofilm_model, 30.0, diffusivity=DIFFUSIVITY * EPS_L, matrix_diffusivity=MIXING
+    )
+
+
+#: How closely the film with ``MIXING`` reproduces a published AQUASIM output.
+#: The mixing is an estimate, not a value the benchmark states, so the bar is
+#: the largest measured gap (1.9%, ``M1``'s high-case inerts) with the
+#: published rounding on top; without the mixing the high-case heterotrophs
+#: miss ``M1`` by 11% and ``W`` by 6%.
+MIXED_REL = 0.03
+
+
+@pytest.mark.parametrize("cn_in", sorted(PUBLISHED))
+def test_with_a_trace_of_mixing_the_film_reproduces_m1(solved_mixed, cn_in):
+    """With ``MIXING``, every output of every case is within 3% of ``M1``.
+
+    One mixing for all three cases: it lifts the high N:COD heterotrophs onto
+    ``M1`` while the standard and low cases, which the film without it
+    reproduces to the printed digits, stay there.
+    """
+    got, expected = solved_mixed[cn_in], PUBLISHED[cn_in]["M1"]
+    for output in OUTPUTS:
+        assert got[output] == pytest.approx(
+            expected[OUTPUTS.index(output)], rel=MIXED_REL
+        ), f"{CASES[cn_in]} case: {output} = {got[output]:.4f}, M1 published {expected}"
+
+
+def test_with_a_trace_of_mixing_the_film_reproduces_ws_high_case(solved_mixed_through_pores):
+    """The same mixing, through ``W``'s porosity, gives ``W``'s high N:COD case.
+
+    ``W`` reports fewer heterotrophs than ``M1`` here (1.73 to 1.83), which the
+    porosity alone accounts for once both films carry the same mixing: the
+    explanation fits both AQUASIM solutions, not one.
+    """
+    got, expected = solved_mixed_through_pores, PUBLISHED[30.0]["W"]
+    for output in OUTPUTS:
+        assert got[output] == pytest.approx(
+            expected[OUTPUTS.index(output)], rel=MIXED_REL
+        ), f"high N:COD case: {output} = {got[output]:.4f}, W published {expected}"
