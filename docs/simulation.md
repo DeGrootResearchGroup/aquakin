@@ -14,7 +14,7 @@ in a whole **plant** (a flowsheet of units joined by streams and recycles).
 | save a plant as a file, lay out a project folder, run reproducible studies from Python or the command line, or draw and edit it in the browser | [Flowsheet files, studies and the editor](plant_files.md) |
 | calibrate a model on batch tests, compute their information, or design the next batch experiment, as a study of a batch reactor saved in a project | [Studies of a batch reactor](reactor_studies.md) |
 | install the flowsheet editor on a computer without Python | [Installing the editor without Python](installing_the_editor.md) |
-| ask an AI assistant (Claude or another MCP app) about models, flowsheets and the guide, under your own account | [Using aquakin from an AI assistant](ai_assistants.md) |
+| work with an AI assistant (Claude or another MCP app) on models, flowsheets and studies, under your own account | [Using aquakin from an AI assistant](ai_assistants.md) |
 
 ```{toctree}
 :maxdepth: 2

@@ -19,7 +19,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from aquakin.study.common import StudyError
+from aquakin.study.common import ATTEMPT_FILE, RUN_FILE, StudyError
 
 #: Seconds a run may take to start (it imports aquakin and JAX) before
 #: ``start_run`` returns without having seen it hold its study.
@@ -40,6 +40,18 @@ def _reap() -> None:
             _STARTED.remove(entry)
             with contextlib.suppress(OSError):
                 log.unlink()
+
+
+def _records(folder: Path) -> tuple[int | None, ...]:
+    """When the study's run record and last-attempt record were last written
+    (``None`` for one that is not there): a run that began writes one."""
+    out = []
+    for name in (RUN_FILE, ATTEMPT_FILE):
+        try:
+            out.append((folder / name).stat().st_mtime_ns)
+        except FileNotFoundError:
+            out.append(None)
+    return tuple(out)
 
 
 def _detached() -> dict:
@@ -71,12 +83,13 @@ def start_run(folder: Path, *, replace: bool = False) -> subprocess.Popen:
     Raises
     ------
     StudyError
-        If the run was refused before it began (it exits with 2, and its error
-        output says why).
+        If the run was refused before it began (it exits with 2 having
+        recorded nothing, and its error output says why).
     """
     from aquakin.study.running import run_state
 
     _reap()
+    before = _records(folder)
     fd, log_name = tempfile.mkstemp(prefix="aquakin-run-", suffix=".log")
     log = Path(log_name)
     command = [sys.executable, "-m", "aquakin", "study", "run"]
@@ -98,7 +111,14 @@ def start_run(folder: Path, *, replace: bool = False) -> subprocess.Popen:
         and time.monotonic() < end
     ):
         time.sleep(_POLL)
-    if proc.poll() == 2:  # refused before the run began: nothing was recorded
+    # Exit 2 is a StudyError: a refusal before the run began, or a failure of
+    # a run that did begin, which then wrote its record.
+    if proc.poll() == 2 and _records(folder) == before:
         reason = log.read_text().strip().splitlines()[-1:] or ["no reason given"]
         raise StudyError(f"the run of study {folder.name} did not start: {reason[0]}")
+    # The log only holds a refusal's reason (a run records its own outcome):
+    # remove it now, while the run may still write to it where the system
+    # allows that, or once the run has ended (_reap).
+    with contextlib.suppress(OSError):
+        log.unlink()
     return proc

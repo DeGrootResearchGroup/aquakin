@@ -245,6 +245,25 @@ def test_a_run_in_time_saves_each_units_state_and_the_plants_boundaries(project)
     assert snh["columns"]["tank.SNH"] == [final["SNH"]]
 
 
+def test_an_outlet_named_after_a_saved_unit_is_its_own_stream_in_the_index(short_study):
+    """A study that saves the unit ``tank`` also saves the plant's outlet
+    ``tank.out``: the index groups its columns under ``tank.out`` (not as
+    channels ``out.*`` of ``tank``), with their units and its own flow-weighted
+    means and loads. A CSTR's outlet is its contents, so both match."""
+    from aquakin.study import read_results
+
+    run_study(short_study)
+    streams = read_results(short_study)["tables"]["streams"]
+    assert set(streams["groups"]) == {"tank", "tank.out", "feed"}
+    assert streams["groups"]["tank.out"] == streams["groups"]["tank"]
+    assert streams["units"]["tank.out"] == streams["units"]["tank"]
+    values = read_results(short_study, "streams", columns=["tank.*"])["columns"]
+    for channel in streams["groups"]["tank"]:
+        assert values[f"tank.out.{channel}"] == values[f"tank.{channel}"]
+    means = read_results(short_study, "streams", stats=True)["streams"]
+    assert means["tank.out"] == means["tank"]
+
+
 def test_a_simulation_saves_the_states_and_boundaries_asked_for(project):
     named = _study(project, "named", {**DYNAMIC, "states": ["tank"], "boundaries": False})
     run_study(named)
