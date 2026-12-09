@@ -170,7 +170,7 @@ def _series(t, columns: list[str], groups: list[str]) -> dict:
     """A trajectory's columns, rows and time range, its columns grouped by the
     stream (or experiment, or unit) each is named after."""
     t = np.asarray(t, dtype=float)
-    grouped = by_group(dict.fromkeys(columns), groups)
+    grouped = by_group(dict.fromkeys(columns), [*groups, *_written_streams(columns)])
     entry: dict = {
         "columns": columns,
         "rows": int(t.size),
@@ -178,6 +178,26 @@ def _series(t, columns: list[str], groups: list[str]) -> dict:
         "groups": {g: list(channels) for g, channels in grouped.items()},
     }
     return entry
+
+
+def _written_streams(columns: list[str]) -> list[str]:
+    """The streams a table holds whole: each writes its flow, ``<stream>.Q``.
+
+    A simulation saves the plant's outlets and influents beside the streams a
+    study names, so a table's own columns name them: an outlet ``tank.out``
+    beside a saved unit ``tank`` is then its own group, not channels ``out.*``
+    of ``tank``.
+
+    Parameters
+    ----------
+    columns : list of str
+        The table's ``<group>.<channel>`` columns.
+
+    Returns
+    -------
+    list of str
+    """
+    return [c.removesuffix(".Q") for c in columns if c.endswith(".Q")]
 
 
 def _attach_units(entry: dict, units: dict) -> None:

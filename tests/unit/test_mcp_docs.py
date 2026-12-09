@@ -135,3 +135,37 @@ def test_a_search_needs_words_and_a_positive_limit(guide):
         docs.search(" ?! ", pages=guide)
     with pytest.raises(ValueError, match="limit must be at least 1, not 0"):
         docs.search("fisher", limit=0, pages=guide)
+
+
+def test_a_longer_fence_holds_a_shorter_one_and_its_comments(tmp_path):
+    # A ```` block may show how a ``` block opens: that fence does not close
+    # it, so the "#" comment after it is still code, not a heading.
+    (tmp_path / "gamma.md").write_text(
+        "# Gamma\n\n## Example\n\n````markdown\n```python\n# not a heading\n````\n\n"
+        "## After\n\nText.\n",
+        encoding="utf-8",
+    )
+    pages = {"gamma": tmp_path / "gamma.md"}
+    text = docs.read_page("gamma", section="Example", pages=pages)
+    assert "# not a heading\n````" in text
+    assert "## After" not in text
+    with pytest.raises(KeyError, match=r"its headings are \['Gamma', 'Example', 'After'\]"):
+        docs.read_page("gamma", section="not a heading", pages=pages)
+
+
+def test_a_repeated_heading_is_named_under_its_parent(tmp_path):
+    (tmp_path / "api.md").write_text(
+        "# API\n\n## first\n\n### Functions\n\nfirst_fn\n\n"
+        "## second\n\n### Functions\n\nsecond_fn\n",
+        encoding="utf-8",
+    )
+    pages = {"api": tmp_path / "api.md"}
+    assert docs.read_page("api", section="second > functions", pages=pages) == (
+        "### Functions\n\nsecond_fn\n"
+    )
+    assert [h["section"] for h in docs.search("second_fn", pages=pages)] == ["second > Functions"]
+    with pytest.raises(
+        KeyError, match=r"\['API', 'first', 'first > Functions', 'second', 'second > Functions'\]"
+    ):
+        docs.read_page("api", section="Functions", pages=pages)
+

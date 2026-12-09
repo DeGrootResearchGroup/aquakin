@@ -437,6 +437,8 @@ def study_comparison(paths, stream: str, channel: str, t=None) -> ChartSpec:
     ...                  "effluent", "TN")  # doctest: +SKIP
     """
     folders = [Path(p).resolve() for p in paths]
+    if not folders:
+        raise ValueError("no study to compare: give one or more study folders")
     if len(set(folders)) < len(folders):
         raise ValueError("a study is named twice: compare each study once")
     tables = {

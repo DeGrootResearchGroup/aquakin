@@ -167,6 +167,25 @@ def test_a_run_refused_as_it_starts_says_why(project, hold_run, monkeypatch):
     )
 
 
+def test_a_run_that_fails_after_it_began_is_not_reported_as_refused(project, monkeypatch):
+    """A run that held its study and then failed with a StudyError also exits
+    with 2; seen only after it ended, it is the recorded failure, not a refusal.
+    Its error log, which only a refusal needs, is gone once the call returns."""
+    import aquakin.study.running as running
+    from aquakin.mcp import runs
+
+    path = project / "studies" / "short"
+    (path / "study.yaml").write_text(
+        "study:\n  kind: simulate\n  streams: [tank]\n  initial_state: missing.yaml\n"
+    )
+    monkeypatch.setattr(running, "run_state", lambda folder: None)  # never seen holding it
+    proc = runs.start_run(path)
+    assert proc.returncode == 2
+    status = st.check_study(path)
+    assert status.state == "failed" and "missing.yaml" in status.reasons[0]
+    assert not runs._STARTED[-1][1].exists()
+
+
 def test_a_run_goes_on_after_the_server_exits(project):
     """The assistant's app closes the ``aquakin mcp`` process; the run it
     started finishes and records its results."""

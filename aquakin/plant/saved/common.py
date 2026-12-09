@@ -30,3 +30,28 @@ STREAM_PREFIX = "stream:"
 class ResultsError(ValueError):
     """Results that cannot be saved or read as asked (a study reports it as its
     :class:`~aquakin.study.StudyError`)."""
+
+
+def time_window(t) -> tuple[float, float] | None:
+    """A time window asked for, as ``(start, end)``: two times, in order.
+
+    Parameters
+    ----------
+    t : sequence of float or None
+        ``[start, end]``, ends included; ``None`` for every time.
+
+    Returns
+    -------
+    (float, float) or None
+
+    Raises
+    ------
+    ResultsError
+        If ``t`` is not two times with ``start <= end``.
+    """
+    if t is None:
+        return None
+    window = tuple(float(v) for v in t)
+    if len(window) != 2 or window[0] > window[1]:
+        raise ResultsError(f"t must be a window [start, end] with start <= end, not {list(t)}")
+    return window

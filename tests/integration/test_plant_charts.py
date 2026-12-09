@@ -226,6 +226,21 @@ def test_a_chart_asks_for_its_columns_from_the_table_that_holds_them():
         saved_table(read, INDEX, ["waste"], ["TN"])
 
 
+def test_a_stream_indexed_under_the_unit_it_leaves_is_found_by_its_column():
+    """Results indexed with an outlet's columns grouped under its unit
+    (``tank`` holding ``out.SNH``) still chart the outlet ``tank.out``."""
+    index = {"tables": {"streams": {
+        "rows": 2, "columns": ["tank.SNH", "tank.out.SNH"],
+        "groups": {"tank": ["SNH", "out.SNH"]},
+    }}}
+
+    def read(table, columns, every, t):
+        return {"t": [0.0, 1.0], "columns": {c: [1.0, 2.0] for c in columns}}
+
+    table = saved_table(read, index, ["tank.out"], ["SNH"])
+    assert table["columns"] == {"tank.out.SNH": [1.0, 2.0]}
+
+
 def test_a_long_run_is_thinned_and_an_empty_one_says_so():
     n = 5000
     run = {"t": [i / 100 for i in range(n)], "columns": {"s.Q": [float(i) for i in range(n)]}}

@@ -364,7 +364,8 @@ def read_doc_page(page: str, section: str | None = None) -> str:
     page : str
         A page name from ``list_doc_pages`` or ``search_docs``.
     section : str, optional
-        One heading of the page; only that section is returned.
+        One heading of the page; only that section is returned. A repeated
+        heading is named ``parent > heading``, as ``search_docs`` gives it.
 
     Returns
     -------

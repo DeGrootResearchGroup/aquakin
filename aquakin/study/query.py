@@ -89,8 +89,9 @@ def read_results(
     StudyError
         If the study has no results, the table is not in its index or is a
         matrix, a stream cannot be rebuilt (see ``table``), a column matches
-        nothing, ``t`` is given for a table without times, ``every`` is below 1,
-        the reply would exceed ``max_values``, or ``scenario`` names no
+        nothing, ``t`` is not a window ``[start, end]`` or is given for a table
+        without times, ``every`` or ``max_values`` is below 1, the reply would
+        exceed ``max_values``, or ``scenario`` names no
         scenario that ran (or the study is not a scenarios study).
 
     Examples

@@ -192,7 +192,8 @@ install it with one download (Windows) or one pasted line (macOS, Linux): see
 
 `aquakin mcp` gives an AI assistant (Claude Desktop, Claude Code, or any app
 that speaks the Model Context Protocol) tools to look up the shipped models and
-unit kinds, check flowsheets, and read the user guide and API reference. It
+unit kinds, write and check flowsheets, create, run and read studies with
+their charts, and read the user guide and API reference. It
 runs on your computer under the assistant's own account; aquakin needs no key.
 
 ```bash
@@ -217,7 +218,7 @@ The full documentation is at **[aquakin.readthedocs.io](https://aquakin.readthed
 | [Building a flowsheet](https://aquakin.readthedocs.io/en/latest/custom_flowsheets.html) | a plant of your own and every unit operation |
 | [Influents](https://aquakin.readthedocs.io/en/latest/influents.html) | patterned feeds, pump schedules, laboratory and SCADA records |
 | [Flowsheet files, studies and the editor](https://aquakin.readthedocs.io/en/latest/plant_files.html) | saving a plant, reproducible studies, the browser editor |
-| [Using aquakin from an AI assistant](https://aquakin.readthedocs.io/en/latest/ai_assistants.html) | `aquakin mcp`: models, flowsheet checks and the guide as tools for Claude or another MCP app |
+| [Using aquakin from an AI assistant](https://aquakin.readthedocs.io/en/latest/ai_assistants.html) | `aquakin mcp`: models, flowsheets, studies and the guide as tools for Claude or another MCP app |
 | [Sensitivity analysis](https://aquakin.readthedocs.io/en/latest/sensitivity_and_calibration.html) | which tool answers which question, gradients, local and global sensitivity, uncertainty propagation |
 | [Calibration](https://aquakin.readthedocs.io/en/latest/calibration.html) | fitting parameters to data, posteriors, profile likelihood, identifiability, model comparison |
 | [Experiment design](https://aquakin.readthedocs.io/en/latest/experiment_design.html) | Fisher information, scoring and optimizing a design, choosing measurements |

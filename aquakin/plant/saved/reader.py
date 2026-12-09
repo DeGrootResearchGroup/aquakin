@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from aquakin.plant.saved.common import ResultsError
+from aquakin.plant.saved.common import ResultsError, time_window
 from aquakin.plant.saved.index import by_group, finite
 from aquakin.plant.saved.statistics import (
     flow_columns,
@@ -92,8 +92,9 @@ def read_slice(
     Raises
     ------
     ResultsError
-        If the table is a matrix, a column matches nothing, ``t`` is given for
-        a table without times, ``every`` is below 1, or the reply would exceed
+        If the table is a matrix, a column matches nothing, ``t`` is not a
+        window ``[start, end]`` or is given for a table without times,
+        ``every`` or ``max_values`` is below 1, or the reply would exceed
         ``max_values``.
     """
     t, every, stats = query.get("t"), query.get("every"), query.get("stats", False)
@@ -101,6 +102,9 @@ def read_slice(
         raise ResultsError(f"{name} is a matrix; {matrix}")
     if every is not None and every < 1:
         raise ResultsError(f"every must be 1 or more, not {every}")
+    t = time_window(t)
+    if query.get("max_values") is not None and query["max_values"] < 1:
+        raise ResultsError(f"max_values must be 1 or more, not {query['max_values']}")
     names = _select(name, entry, query.get("columns"))
     reply = {
         "table": name,
@@ -122,7 +126,7 @@ def read_slice(
     if t is not None:
         if times is None:
             raise ResultsError(f"{name} has no time axis to select a window of")
-        keep = (times >= float(t[0])) & (times <= float(t[1]))
+        keep = (times >= t[0]) & (times <= t[1])
         times, values = times[keep], {n: v[keep] for n, v in values.items()}
     if every is not None:
         times = None if times is None else times[::every]

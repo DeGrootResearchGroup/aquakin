@@ -721,6 +721,23 @@ def test_read_results_refuses_what_it_cannot_read(run_in_time, project):
         read_results(fresh)
 
 
+@pytest.mark.parametrize(
+    ("query", "message"),
+    [
+        ({"t": (5.0,)}, r"t must be a window \[start, end\] with start <= end, not \[5\.0\]"),
+        ({"t": (0.0, 0.1, 2.0)}, r"t must be a window .*not \[0\.0, 0\.1, 2\.0\]"),
+        ({"t": (1.0, 0.0)}, r"t must be a window .*with start <= end, not \[1\.0, 0\.0\]"),
+        ({"max_values": 0}, "max_values must be 1 or more, not 0"),
+    ],
+)
+def test_read_results_refuses_a_window_or_limit_it_cannot_honour(run_in_time, query, message):
+    """A window is two times in order, and a limit of no values is not a limit:
+    each is refused by name rather than read as something else."""
+    with pytest.raises(StudyError, match=message):
+        read_results(run_in_time, "streams", **query)
+    assert read_results(run_in_time, "streams", t=(0.0, 0.0), max_values=100)["rows"] == 1
+
+
 def test_a_projects_csv_style_is_set_kept_beside_other_settings_and_checked(tmp_path):
     from aquakin.study import project_settings, set_csv_style
 

@@ -28,6 +28,7 @@ from aquakin.plant.performance import (
     limit_periods,
 )
 from aquakin.plant.results import PlantSolution
+from aquakin.plant.saved.common import time_window
 from aquakin.plant.saved.folder import SavedResults
 from aquakin.plant.saved.index import plant_units
 from aquakin.plant.saved.saving import influent_columns
@@ -123,11 +124,22 @@ def _influent(plant, solution, name: str, channels) -> tuple[dict, dict]:
 
 
 def _table_of(index: dict, stream: str, channel: str) -> str:
-    """The first of :data:`SERIES_TABLES` holding ``stream``'s ``channel``."""
+    """The first of :data:`SERIES_TABLES` holding ``stream``'s ``channel``, in
+    its groups or by its column (results indexed before a stream named after a
+    unit, such as an outlet ``tank.out``, was grouped apart from it list its
+    columns under the unit). A stream the results do not hold at all is
+    named as such, with the streams they hold."""
+    saved: set[str] = set()
     for table in SERIES_TABLES:
-        groups = (index.get("tables", {}).get(table) or {}).get("groups") or {}
-        if channel in groups.get(stream, []):
+        entry = index.get("tables", {}).get(table) or {}
+        groups = entry.get("groups") or {}
+        saved.update(groups)
+        if channel in groups.get(stream, []) or f"{stream}.{channel}" in (
+            entry.get("columns") or []
+        ):
             return table
+    if stream not in saved:
+        raise KeyError(f"no stream {stream!r} in these results; they hold {sorted(saved)}")
     raise KeyError(f"{stream} has no channel {channel!r}")
 
 
@@ -181,6 +193,8 @@ def saved_table(
     ------
     KeyError
         If no table holds one of the channels.
+    ValueError
+        If ``t`` is not a window ``(start, end)`` with ``start <= end``.
     """
     wanted: dict[str, list[str]] = {}
     for stream in streams:
@@ -188,7 +202,7 @@ def saved_table(
             column = f"{stream}.{channel_name(channel)}"
             wanted.setdefault(_table_of(index, stream, channel_name(channel)), []).append(column)
     table: dict = {"t": [], "columns": {}, "units": {}, "time_unit": index.get("time_unit")}
-    window = None if t is None else (float(t[0]), float(t[1]))
+    window = time_window(t)
     for name, columns in wanted.items():
         rows = _rows_in(index["tables"][name], window)
         every = max(1, math.ceil(rows / max_rows)) if max_rows else None
@@ -205,7 +219,7 @@ def _window(table: dict, t) -> dict:
     if t is None:
         return table
     times = np.asarray(table["t"], dtype=float)
-    keep = (times >= float(t[0])) & (times <= float(t[1]))
+    keep = (times >= t[0]) & (times <= t[1])
     columns = {name: np.asarray(v)[keep] for name, v in table["columns"].items()}
     return {**table, "t": times[keep], "columns": columns}
 
@@ -214,7 +228,7 @@ def _source_table(source, streams, channels, params, max_rows, t) -> dict:
     """The table of a chart's source: a solution, saved results, or a table
     either gave (taken as it is)."""
     if isinstance(source, PlantSolution):
-        return _window(solution_table(source, streams, channels, params), t)
+        return _window(solution_table(source, streams, channels, params), time_window(t))
     if isinstance(source, SavedResults):
         return saved_table(source.read, source.index, streams, channels, max_rows, t)
     return source
@@ -258,6 +272,8 @@ def stream_chart(source, streams, channels, *, params=None, max_rows: int | None
     ------
     KeyError
         If a stream has no such channel.
+    ValueError
+        If ``t`` is not a window ``(start, end)`` with ``start <= end``.
 
     Examples
     --------
@@ -327,7 +343,8 @@ def comparison_chart(
     Raises
     ------
     ValueError
-        If there is no run, or the runs' times are in different units.
+        If there is no run, the runs' times are in different units, or ``t``
+        is not a window ``(start, end)``.
     KeyError
         If a run's stream has no such channel.
 

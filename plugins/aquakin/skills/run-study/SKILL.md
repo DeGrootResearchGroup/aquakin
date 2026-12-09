@@ -1,6 +1,6 @@
 ---
 name: run-study
-description: Set up, run and read an aquakin study (a saved simulation, Fisher information, calibration, profile likelihood, sensor ranking, posterior sample or experiment design of a flowsheet or a batch reactor). Use when the user asks to simulate a plant, fit parameters, check identifiability, quantify a fit's uncertainty, rank sensors, plan a batch experiment, or rerun or compare existing studies.
+description: Set up, run and read an aquakin study (a saved simulation, Fisher information, calibration, profile likelihood, sensor ranking, posterior sample, evaluation against limits, set of scenarios or sweep, or experiment design of a flowsheet or a batch reactor). Use when the user asks to simulate a plant, fit parameters, check identifiability, quantify a fit's uncertainty, rank sensors, judge a plant against permit limits, compare scenarios or sweep a parameter, plan a batch experiment, or rerun or compare existing studies.
 ---
 
 # Running an aquakin study
@@ -19,7 +19,8 @@ results and run record. Use the aquakin MCP tools for every step.
    (`"<model>.<parameter>"`) and measured channels a study of the flowsheet
    may name. For what the analyses mean, read the guide: `read_doc_page` on
    `plant_files` (studies), `calibration`, `plant_calibration`,
-   `experiment_design` or `analysis_concepts`.
+   `plant_evaluation`, `scenario_studies`, `experiment_design` or
+   `analysis_concepts`.
 3. **Create or edit** with `create_study` / `update_study`. They validate the
    settings exactly as a run reads them, so fix what they report. Before a
    study reads a user's CSV (`data:`, `influents:`), call `preview_table` with
@@ -57,6 +58,11 @@ results and run record. Use the aquakin MCP tools for every step.
      calibrate study (`fit:`), once that study is fresh. Before reporting its
      intervals, check every parameter's R-hat is below about 1.01 and its
      effective sample size is large enough; if not, run it with more draws.
+   - To judge a plant against permit limits, add an `evaluate` study naming a
+     simulate study (`simulation:`) run in time, once that study is fresh: its
+     results give each limit's verdict, period means and worst period, and the
+     energy, sludge, cost and carbon figures (`read_doc_page` on
+     `plant_evaluation`).
    - A `design` study (a batch reactor only) writes its optimized experiments
      as an `experiments:` list; report them with the standard deviations at
      the start and at the optimum, and paste them into a `fisher` study to

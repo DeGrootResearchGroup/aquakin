@@ -140,7 +140,8 @@ def chart(
         A horizontal line at this value, in the channels' unit (a permit limit).
     which : list of str, optional
         For an analysis study, the charts to draw by name (a
-        ``"<stream>.<channel>"`` column, a parameter, or a sweep's figure).
+        ``"<stream>.<channel>"`` column, a parameter, an evaluation's limit,
+        or a sweep's figure).
 
     Returns
     -------

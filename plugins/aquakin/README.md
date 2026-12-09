@@ -14,10 +14,14 @@ design). This plugin lets Claude work with it.
 - look up the shipped kinetic models and the unit operations a flowsheet can
   contain, and read model files;
 - read, check and write plant flowsheets, as the aquakin flowsheet editor does;
+- start a project from a benchmark plant (BSM1 or BSM2) that runs at once;
 - create, edit, run and read studies (simulations, calibrations, Fisher
   information, profile likelihoods, sensor rankings, posterior sampling of a
-  calibration, optimized batch experiments), saved in your project
-  folder with their results; a run goes on in the background;
+  calibration, evaluations against permit limits, scenarios and sweeps,
+  optimized batch experiments), saved in your project folder with their
+  results; a run goes on in the background;
+- draw a study's results as charts with their numbers, and check that a run
+  conserves COD, N and P;
 - search and read the aquakin user guide and API reference of the installed
   version.
 
@@ -46,8 +50,9 @@ aquakin and its dependencies from PyPI (a few hundred MB), once.
 ## Your files and data
 
 Everything runs on your computer, in the folders you point Claude at. The
-tools refuse to write over a flowsheet file or a study's results unless Claude
-asks for that explicitly, and Claude Code asks for your approval before tools
+tools refuse to write over a flowsheet file or a study's results, and to
+delete or unfreeze a study with results, unless Claude asks for that
+explicitly, and Claude Code asks for your approval before tools
 that change files. What a tool returns, such as a model's parameters or your flowsheet,
 becomes part of your conversation with Claude, like anything else you share
 with it. The plugin itself sends nothing anywhere else.

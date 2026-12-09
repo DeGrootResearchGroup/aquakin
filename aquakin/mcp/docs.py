@@ -21,7 +21,7 @@ from pathlib import Path
 BUNDLE = "guide"
 
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
-_FENCE = re.compile(r"^\s*(```|~~~)")
+_FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 
 
 def published_pages(docs_dir) -> list[Path]:
@@ -104,14 +104,42 @@ def _sections(text: str) -> list[tuple[int, str, list[str]]]:
     fence = None
     for line in text.splitlines():
         m = _FENCE.match(line)
-        if m:
-            fence = None if fence == m.group(1) else (fence or m.group(1))
+        if m and fence is None:
+            fence = m.group(1)
+        elif m and _closes(fence, m):
+            fence = None
         h = _HEADING.match(line) if fence is None else None
         if h:
             out.append((len(h.group(1)), h.group(2), [line]))
         else:
             out[-1][2].append(line)
     return out
+
+
+def _closes(fence: str | None, m: re.Match) -> bool:
+    """Whether a fence line ends the open block: the same character, at least as
+    many of it, and nothing after it (CommonMark), so a ```` block can show ```."""
+    run = m.group(1)
+    return bool(fence) and run[0] == fence[0] and len(run) >= len(fence) and not m.group(2).strip()
+
+
+def _names(parts: list[tuple[int, str, list[str]]]) -> list[str]:
+    """The name :func:`read_page` takes for each section: its heading, or, for a
+    heading the page repeats (case ignored), ``"<parent heading> > <heading>"``."""
+    seen: dict[str, int] = {}
+    for level, heading, _ in parts:
+        if level:
+            seen[heading.lower()] = seen.get(heading.lower(), 0) + 1
+    names, stack = [], []
+    for level, heading, _ in parts:
+        stack = [(lv, h) for lv, h in stack if lv < level]
+        if level and seen[heading.lower()] > 1 and stack:
+            names.append(f"{stack[-1][1]} > {heading}")
+        else:
+            names.append(heading)
+        if level:
+            stack.append((level, heading))
+    return names
 
 
 def list_pages(pages: dict[str, Path] | None = None) -> list[dict]:
@@ -146,7 +174,8 @@ def read_page(page: str, section: str | None = None, pages: dict[str, Path] | No
     section : str, optional
         A heading of the page (case ignored). Only that section is returned,
         with its subsections, up to the next heading of the same or a higher
-        level.
+        level. A heading the page repeats is named under its parent,
+        ``"aquakin.plant > Functions"``, as :func:`search` gives it.
     pages : dict, optional
         ``{page name: file}`` to read (default: :func:`guide_pages`).
 
@@ -168,15 +197,16 @@ def read_page(page: str, section: str | None = None, pages: dict[str, Path] | No
     if section is None:
         return text
     parts = _sections(text)
-    for i, (level, heading, lines) in enumerate(parts):
-        if level and heading.lower() == section.strip().lower():
+    wanted = " > ".join(w.strip() for w in section.lower().split(">"))
+    for i, ((level, _, lines), title) in enumerate(zip(parts, _names(parts), strict=True)):
+        if level and title.lower() == wanted:
             body = list(lines)
             for deeper, _, more in parts[i + 1 :]:
                 if deeper <= level:
                     break
                 body += more
             return "\n".join(body).strip() + "\n"
-    headings = [h for level, h, _ in parts if level]
+    headings = [t for (level, _, _), t in zip(parts, _names(parts), strict=True) if level]
     raise KeyError(f"no section {section!r} on page {name!r}; its headings are {headings}")
 
 
@@ -215,7 +245,8 @@ def search(query: str, limit: int = 10, pages: dict[str, Path] | None = None) ->
         raise ValueError(f"limit must be at least 1, not {limit}")
     hits = []
     for name, path in (guide_pages() if pages is None else pages).items():
-        for _, heading, lines in _sections(path.read_text(encoding="utf-8")):
+        parts = _sections(path.read_text(encoding="utf-8"))
+        for (_, _, lines), heading in zip(parts, _names(parts), strict=True):
             text = "\n".join(lines)
             low = text.lower()
             counts = [low.count(w) for w in words]

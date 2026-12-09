@@ -96,9 +96,28 @@ def test_what_cannot_be_charted_says_why(run, monkeypatch):
         "StudyError: a simulation's charts need a stream and its channels")
     assert "tank has no channel 'TN'" in error(
         "chart", path=str(run), streams=["tank"], channels=["TN"])
+    assert error("chart", path=str(run), streams=["tnak"], channels=["Q"]).endswith(
+        "KeyError: no stream 'tnak' in these results; they hold ['feed', 'tank']")
     monkeypatch.setattr("aquakin.study.charts.chart_specs", lambda path: [])
     assert mcp_charts.chart(str(run)).summary == (
         "This study's results are tables, with no charts: read them with study_results.")
+
+
+@pytest.mark.parametrize("t", [[0.5], [0.5, 1.0, 1.5], [1.5, 0.5]])
+def test_a_chart_window_must_be_two_times_in_order(run, t):
+    """A window that is not ``[start, end]`` is refused by name, in ``chart``
+    and in ``compare``, rather than failing on an index or drawing nothing."""
+    message = f"ResultsError: t must be a window [start, end] with start <= end, not {t}"
+    for tool, arguments in (
+        ("chart", {"path": str(run), "streams": ["tank"], "channels": ["SNH"]}),
+        ("compare", {"paths": [str(run)], "stream": "tank", "channel": "SNH"}),
+    ):
+        assert error(tool, **arguments, t=t).endswith(message)
+
+
+def test_compare_without_a_study_says_so(run):
+    assert error("compare", paths=[], stream="tank", channel="SNH").endswith(
+        "ValueError: no study to compare: give one or more study folders")
 
 
 def test_a_steady_state_or_an_analysis_has_no_streams_in_time(run, monkeypatch):
