@@ -44,6 +44,7 @@ GUIDE_PAGES = [
     "docs/plant_evaluation.md",
     "docs/scenario_studies.md",
     "docs/custom_flowsheets.md",
+    "docs/zoned_tanks.md",
     "docs/influents.md",
     "docs/plant_files.md",
     "docs/reactor_studies.md",
@@ -65,6 +66,7 @@ GUIDE_PAGES = [
 SLOW_PAGES = {
     "plants.md",
     "custom_flowsheets.md",
+    "zoned_tanks.md",
     "sensitivity_and_calibration.md",
     "calibration.md",
     "fit_uncertainty.md",

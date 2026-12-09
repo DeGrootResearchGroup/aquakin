@@ -242,6 +242,10 @@ aquakin/
 │   │   ├── internals.py             # the private Plant members other modules may use
 │   │   ├── sized.py                 # SizedUnit: unit sizes as opt-in plant parameters,
 │   │   │                            #   unit_volume (the one reader outside a unit)
+│   │   ├── unit_group.py            # UnitGroup on a plant: adds its members, resolves its
+│   │   │                            #   endpoints, writes it back as one spec unit
+│   │   ├── activated_sludge.py      # ActivatedSludgeTank / TankZone: a zoned basin built
+│   │   │                            #   as CSTRs in series plus an internal-recycle pump
 │   │   ├── control.py               # PIController, ExpressionController (signal producers)
 │   │   ├── control_law.py           # control laws as expressions, compiled to JAX
 │   │   ├── control_loops.py         # auto-wires the PI controllers of units' feedback loops

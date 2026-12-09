@@ -47,6 +47,7 @@ from aquakin.plant import posterior as _posterior
 from aquakin.plant import sensitivity as _sensitivity
 from aquakin.plant import spec as _spec
 from aquakin.plant import steady_solve as _steady
+from aquakin.plant import unit_group as _unit_group
 from aquakin.plant.colored import ColoredJacobianManager
 from aquakin.plant.cstr import AerationUnit
 from aquakin.plant.dynamic_solve import _auto_colored, _concrete_teval_key
@@ -92,6 +93,7 @@ from aquakin.plant.units import (
     SignalProducer,
     TemperatureSettable,
     Unit,
+    UnitGroup,
     sensed_concentration,
     unit_as,
     unit_model,
@@ -247,16 +249,13 @@ class Plant:
         # back-edge concentrations are iterated to this relative tolerance (an
         # adaptive ``lax.while_loop`` warm-started from the exact affine seed,
         # wrapped in ``jax.lax.custom_root`` for the IFT gradient); ``None`` falls
-        # back to the fixed ``recycle_passes`` Gauss-Seidel mop-up. The fixed
-        # count is calibrated to the BSM reject-loop gain (it converges in ~2-3
-        # passes), but the passes-to-tolerance is ``log(tol)/log(rho)`` where
-        # ``rho`` is the nonlinear flow<->concentration coupling's spectral
-        # radius -- topology-dependent and not bounded below 1 for an arbitrary
-        # recycle-heavy plant, where the fixed count would silently under-
-        # converge. The adaptive solve iterates until the *actual* residual
-        # clears, so it is correct for any ``rho < 1`` and the gradient (via the
-        # IFT tangent) is O(1) in the pass count. On by default (``1e-8``); the
-        # fixed-pass path (``None``) is the bit-identical historic behaviour.
+        # back to the fixed ``recycle_passes`` Gauss-Seidel mop-up, calibrated to the
+        # BSM reject-loop gain (~2-3 passes). Passes-to-tolerance is
+        # ``log(tol)/log(rho)``, ``rho`` the flow<->concentration coupling's spectral
+        # radius, which is not bounded below 1 for an arbitrary recycle-heavy plant,
+        # so a fixed count can silently under-converge; the adaptive solve iterates
+        # until the residual clears (any ``rho < 1``, an O(1) IFT gradient). On by
+        # default (``1e-8``); ``None`` is the bit-identical historic behaviour.
         if recycle_tol is not None and recycle_tol <= 0:
             raise ValueError(f"recycle_tol must be > 0 or None; got {recycle_tol}")
         self.recycle_tol = recycle_tol
@@ -342,6 +341,7 @@ class Plant:
         # Aeration or a feedback DosingUnit requires). They follow from other
         # units' settings, so a flowsheet spec leaves them out.
         self._derived_units: set[str] = set()
+        self._unit_groups: dict[str, _unit_group.PlacedGroup] = {}  # unit_group.py
         # Compiled-solve / kernel memoization -- the jitted forward solves, the
         # PTC steady solves, and the continuation / arclength kernels -- owning
         # one invalidate() so a condition/topology mutator cannot clear one cache
@@ -363,7 +363,7 @@ class Plant:
 
     # ----- assembly --------------------------------------------------------
 
-    def add_unit(self, unit: Unit) -> None:
+    def add_unit(self, unit: Unit | UnitGroup) -> None:
         """Register a unit.
 
         Units may be added in any order: the plant computes the RHS evaluation
@@ -371,8 +371,11 @@ class Plant:
         (recycles are the graph back-edges, detected automatically -- you do not
         have to add a downstream unit before its upstream consumer). The add
         order is used only as a deterministic tie-break for the sort and to order
-        the per-model parameter blocks.
+        the per-model parameter blocks. A :class:`~aquakin.plant.units.UnitGroup`
+        (an activated-sludge tank) adds its member units and their wiring.
         """
+        if isinstance(unit, UnitGroup):
+            return _unit_group.add_unit_group(self, unit)
         if unit.name in self.units:
             raise ValueError(f"Unit '{unit.name}' already added")
         self._check_unit_name(unit)
@@ -402,8 +405,10 @@ class Plant:
         model = unit_model(unit)
         if model is not None:
             check_name("model", model.name)
-        if unit.name in self.influents:
-            raise WiringError(f"unit name '{unit.name}' is already the name of an influent")
+        if unit.name in self.influents or unit.name in self._unit_groups:
+            raise WiringError(
+                f"unit name '{unit.name}' is already the name of an influent or a tank"
+            )
         if unit.name in self.named_streams:
             raise WiringError(f"unit name '{unit.name}' is already the name of a stream")
         models = {
@@ -758,7 +763,7 @@ class Plant:
         that role; an unknown unit, an unknown port, or an ambiguous bare unit
         (more than one port for the role) raises a clear error.
         """
-        unit_name, _, port = spec.partition(".")
+        unit_name, _, port = _unit_group.member_endpoint(self, spec, role).partition(".")
         if unit_name not in self.units:
             if unit_name in self.influents:
                 raise WiringError(
