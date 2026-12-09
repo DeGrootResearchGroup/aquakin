@@ -58,8 +58,8 @@ following the project folder (`aquakin_ui/disk.py`, `.claude/rules/ui.md`).
   default call cannot.
 - **Keep aquakin's refusals.** Writing goes through the functions the editor
   uses (`write_spec`, `aquakin.study`) and never past their guards: results are
-  replaced only with `replace`, a frozen study with results unfrozen only with
-  `discard_results`, and an existing flowsheet file written over only with
+  replaced only with `replace`, a study with results deleted, or a frozen one
+  unfrozen, only with `discard_results`, and an existing flowsheet file written over only with
   `replace` (the editor's Save refuses it outright).
 - **A study run is a detached `aquakin study run` process** (`runs.py`,
   `start_run`), never a thread of the server: it must outlive the assistant's
@@ -74,10 +74,13 @@ following the project folder (`aquakin_ui/disk.py`, `.claude/rules/ui.md`).
 - **`run_python` is offered only with `aquakin mcp --allow-python`**
   (`build_server(allow_python=True)`), and is `"overwrite"`: it runs any code.
   Never add it to `TOOLS`, and never let another tool run code on its behalf.
-- Run a script in a subprocess with `sys.executable` (so `aquakin` imports),
-  in the project folder, with a timeout and `MPLBACKEND=Agg`; return its output
-  bounded (`OUTPUT_LIMIT`) and the files it wrote. Never write over a file to
-  keep the script (`save_as`), and never outside the project.
+- Run a script in a subprocess with `sys.executable -P` (so `aquakin` imports,
+  and the project folder, first on `PYTHONPATH`, shadows nothing of it), in the
+  project folder, with a timeout and `MPLBACKEND=Agg`, in its own process group
+  so a timeout stops what it started. Send its output to files and read back
+  only the tail (`OUTPUT_LIMIT`), never through a pipe into memory; list at most
+  `FILES_LIMIT` files it wrote. Never write over a file to keep the script
+  (`save_as`), and never outside the project once the path is resolved.
 
 ## The Claude Code plugin (`plugins/aquakin/`, `.claude-plugin/marketplace.json`)
 

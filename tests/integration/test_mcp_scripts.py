@@ -4,6 +4,10 @@ a script sees, what comes back, and the server offering it only when asked."""
 from __future__ import annotations
 
 import asyncio
+import os
+import sys
+import time
+from pathlib import Path
 
 import pytest
 
@@ -69,6 +73,81 @@ def test_a_kept_script_is_saved_in_the_project_and_never_written_over(tmp_path):
     with pytest.raises(ValueError, match=r"save_as must be a path inside the project, not '\.\./x\.py'"):
         run_python(str(tmp_path), "print(3)\n", save_as="../x.py")
     assert not (tmp_path.parent / "x.py").exists()
+
+
+def test_output_that_is_not_utf8_comes_back_with_its_bytes_replaced(tmp_path):
+    code = "import sys\nsys.stdout.buffer.write(b'ok \\xff\\xfe end\\n')\nprint('é')\n"
+    result = run_python(str(tmp_path), code)
+    assert result["exit_code"] == 0
+    assert result["stdout"] == "ok \ufffd\ufffd end\né\n"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="reads a process's state through os.kill")
+def test_a_timeout_also_stops_the_processes_the_script_started(tmp_path):
+    """The script's child outlives nothing: at the timeout its whole process
+    group is stopped, not only the script."""
+    code = (
+        "import subprocess, sys, time\n"
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+        "open('child.pid', 'w').write(str(child.pid))\n"
+        "time.sleep(120)\n"
+    )
+    result = run_python(str(tmp_path), code, timeout=3)
+    assert result["timed_out"]
+    pid = int((tmp_path / "child.pid").read_text())
+    deadline = time.monotonic() + 10
+    while _alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.05)  # polling the condition, under a deadline
+    assert not _alive(pid)
+
+
+def _alive(pid: int) -> bool:
+    """Whether ``pid`` is a running process (not gone, nor a zombie)."""
+    status = Path(f"/proc/{pid}/status")
+    if status.exists():
+        return "\nState:\tZ" not in status.read_text()
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def test_the_project_is_importable_wherever_the_script_is_kept(tmp_path):
+    """The project's own modules import with the script kept or not, and a kept
+    script named like a library does not hide it."""
+    (tmp_path / "helper.py").write_text("VALUE = 42\n")
+    code = "import helper, aquakin\nprint(helper.VALUE, aquakin.__version__)\n"
+    expected = f"42 {aquakin.__version__}\n"
+    assert run_python(str(tmp_path), code)["stdout"] == expected
+    assert run_python(str(tmp_path), code, save_as="scripts/aquakin.py")["stdout"] == expected
+
+
+def test_a_kept_script_is_found_through_a_link_or_an_absolute_path(tmp_path):
+    real = tmp_path / "real"
+    real.mkdir()
+    (tmp_path / "link").symlink_to(real, target_is_directory=True)
+    result = run_python(str(tmp_path / "link"), "print(1)\n", save_as=str(real / "a.py"))
+    assert result["saved_as"] == "a.py" and result["stdout"] == "1\n"
+    result = run_python(str(real), "print(2)\n", save_as="b/../c.py")
+    assert result["saved_as"] == "c.py" and (real / "c.py").is_file()
+    assert not (real / "b").exists()
+
+
+def test_files_written_are_listed_up_to_a_limit_copies_included(tmp_path):
+    (tmp_path / "source.txt").write_text("x")
+    code = (
+        "import shutil\n"
+        "shutil.copy2('source.txt', 'copy.txt')\n"
+        f"for i in range({scripts.FILES_LIMIT + 4}):\n"
+        "    open(f'out/{i:04d}.txt', 'w').write('x')\n"
+    )
+    (tmp_path / "out").mkdir()
+    result = run_python(str(tmp_path), code)
+    assert result["exit_code"] == 0, result["stderr"]
+    assert "copy.txt" in result["files"]
+    assert len(result["files"]) == scripts.FILES_LIMIT
+    assert result["files_written"] == scripts.FILES_LIMIT + 5  # 204 outputs and the copy
 
 
 @pytest.mark.parametrize("timeout", [0, -1, scripts.MAX_TIMEOUT + 1])
