@@ -824,7 +824,7 @@ def test_takacs_solve_is_jittable_and_differentiable(asm1):
     from aquakin.integrate._common import default_atol
 
     plant = _clarifier_plant(asm1, composition_mode="lumped_tss", soluble_holdup=True)
-    plant._COLORED_BACKWARD_MIN_STATES = 2                   # this instance only
+    plant._COLORED_MIN_STATES = 2                   # this instance only
     plant._build_state_layout()
     y0 = plant.initial_state()
     p0 = plant.parameter_values({})

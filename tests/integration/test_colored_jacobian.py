@@ -454,6 +454,25 @@ def test_a_colored_solver_takes_each_solves_newton_tolerances(cstr_plant):
     np.testing.assert_allclose(solver.root_finder.atol, NEWTON_TOL_FACTOR * atol)
 
 
+def test_auto_colors_the_forward_solve_from_the_size_gate(make_cstr_plant):
+    """Under the default ``colored_jacobian="auto"`` a plant below
+    ``_COLORED_MIN_STATES`` solves with the dense Jacobian (no coloured root
+    finder is built), and one at the gate solves with the coloured one, to the
+    same trajectory. The two-state tank is gated on its instance only."""
+    small = make_cstr_plant()
+    params = small.default_parameters()
+    dense = np.asarray(small.solve(**_TANK_SOLVE, params=params).state)
+    assert small.colored_jacobian_decision() == ("dense", 2)
+    assert small._colored._root_finder is None
+
+    gated = make_cstr_plant()
+    gated._COLORED_MIN_STATES = 2                          # this instance only
+    colored = np.asarray(gated.solve(**_TANK_SOLVE, params=params).state)
+    assert gated.colored_jacobian_decision() == ("colored", 2)
+    assert gated._colored._root_finder[2] is True
+    np.testing.assert_allclose(colored, dense, rtol=0.0, atol=1e-13)
+
+
 def test_staggered_sensitivity_uses_the_dense_jacobian_on_a_rejected_pattern(
     make_cstr_plant, monkeypatch
 ):
