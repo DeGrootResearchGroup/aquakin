@@ -4,7 +4,7 @@
   "display_name": "aquakin",
   "version": "0.0.0",
   "description": "Reactive transport and wastewater treatment modelling: models, flowsheets, studies and aquakin's user guide as tools for Claude.",
-  "long_description": "Look up aquakin's kinetic models and unit operations, build and check plant flowsheets, set up and run studies (simulations, calibrations, Fisher information, profile likelihoods, sensor rankings) and read the user guide and API reference, in the project folders on your computer. Everything runs locally. The first start installs aquakin and its dependencies (a few hundred MB), once.",
+  "long_description": "Look up aquakin's kinetic models and unit operations, build and check plant flowsheets, start a project from a benchmark plant, set up and run studies (simulations, calibrations, Fisher information, profile likelihoods, sensor rankings, posterior samples, evaluations against permit limits, scenarios and sweeps, batch experiment designs), chart their results and read the user guide and API reference, in the project folders on your computer. Everything runs locally. The first start installs aquakin and its dependencies (a few hundred MB), once.",
   "author": { "name": "DeGroot Research Group" },
   "repository": { "type": "git", "url": "https://github.com/DeGrootResearchGroup/aquakin" },
   "homepage": "https://github.com/DeGrootResearchGroup/aquakin",

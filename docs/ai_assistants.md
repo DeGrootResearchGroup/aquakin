@@ -126,8 +126,10 @@ once, with each chart's numbers in words so the assistant can read them:
 - **a sweep**: its figures against the swept parameter, each effluent mean and
   its limit unless the assistant names others of its comparison.
 
-For the analysis kinds, the assistant picks charts by name (`which`). A steady
-state, an evaluation's figures and a scenarios study's comparison are tables,
+An evaluation's charts are drawn only while its simulation is fresh and was
+run in time. For the analysis kinds, the assistant picks charts by name
+(`which`). A steady state, Fisher information, a sensor ranking, an experiment
+design, an evaluation's figures and a scenarios study's comparison are tables,
 which it reads with `study_results`. `compare` draws one channel of one stream
 from several simulation studies on one chart.
 
@@ -166,3 +168,5 @@ assistant writes, and the studies it creates and runs, within a second or two.
 - "Write a model file for ozone decay with a fast and a slow phase, and check
   it against the model format."
 - "How do I find which parameters my batch data can identify?"
+- "Start a project from BSM1, run its dry-weather study and chart effluent
+  ammonia against a limit of 4 g N/m³."

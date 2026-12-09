@@ -269,7 +269,8 @@ aquakin/
 │   │       └── README.md            # coupling contract documentation
 │   │
 │   ├── projects/                    # project templates (new_project): bsm1/, bsm2/ (with its
-│   │                                #   15 °C ASM1 model file), each with a steady simulate study
+│   │                                #   15 °C ASM1 model file), each with a steady and a
+│   │                                #   dry-weather simulate study
 │   │
 │   ├── models/
 │   │   ├── ozone_bromate.yaml       # with explicit OH radical chemistry
@@ -300,6 +301,8 @@ aquakin/
 │   │   ├── charts.py                # the chart tool: a study's charts as PNG (SVG without
 │   │   │                            #   matplotlib) with their summary, as a Picture
 │   │   ├── runs.py                  # starts a study run as a detached `aquakin study run` process
+│   │   ├── scripts.py               # run_python (only with --allow-python): a script run in the
+│   │   │                            #   project folder, its output bounded
 │   │   ├── docs.py                  # the published guide pages: list / read / search (stdlib only,
 │   │   │                            #   loaded by setup.py, which bundles them into guide/)
 │   │   └── api.py                   # the public API's names, signatures and docstrings
@@ -341,6 +344,8 @@ aquakin/
 │       │                            #   unit states (no check of the study)
 │       ├── simulate.py              # a flowsheet study's plant and a simulation's run
 │       │                            #   into a results folder (simulate, scenarios)
+│       ├── scenarios.py             # the scenarios kind: named runs or a sweep, each run's
+│       │                            #   results in scenarios/<name>/, comparison.csv
 │       ├── evaluation.py            # the evaluate kind: a simulation's plant judged by
 │       │                            #   evaluate_plant (evaluation.yaml, compliance.csv)
 │       ├── rebuild.py               # rebuild_run: a fresh simulation's run, checked, then
@@ -438,10 +443,13 @@ aquakin/
 │   └── pull_request_template.md     # the PR description's sections
 │
 ├── conftest.py                      # runs the README / user-guide examples as tests (Sybil)
+├── plugins/aquakin/                 # the Claude Code plugin: starts `aquakin mcp`, with skills
+├── .claude-plugin/marketplace.json  # the marketplace that lists the plugin
+├── packaging/claude-desktop/        # the Claude Desktop extension's template (scripts/build_mcpb.py)
 ├── changelog.d/                     # one changelog fragment per change; towncrier builds CHANGELOG.md at release
 ├── pyproject.toml
 ├── README.md
-├── CLAUDE.md                        # this file
+├── CLAUDE.md                        # the briefing for Claude Code sessions
 ├── LICENSE
 └── LICENSES/                        # licences of code adapted from other projects (asdex.txt)
 ```
