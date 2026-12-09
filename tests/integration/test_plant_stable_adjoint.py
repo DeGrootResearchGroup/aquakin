@@ -438,9 +438,9 @@ def test_colored_jacobian_decision_is_none_only_for_a_layout_error(make_cstr_pla
         plant.colored_jacobian_decision()
 
 
-def test_auto_colored_backward_is_size_gated(make_cstr_plant):
+def test_auto_colored_is_size_gated(make_cstr_plant):
     """``colored_jacobian="auto"`` (the default) colors the stable-adjoint
-    backward only on a plant of at least ``_COLORED_BACKWARD_MIN_STATES``
+    backward only on a plant of at least ``_COLORED_MIN_STATES``
     states, the size ``colored_jacobian_decision()`` reports. The two-state
     tank is below the gate, so "auto" leaves the colored builder unbuilt; with
     the gate lowered to two states the same gradient builds and uses it. The
@@ -462,7 +462,7 @@ def test_auto_colored_backward_is_size_gated(make_cstr_plant):
     assert small._colored._adjoint_builder is None          # dense backward
 
     gated = make_cstr_plant()
-    gated._COLORED_BACKWARD_MIN_STATES = 2                  # this instance only
+    gated._COLORED_MIN_STATES = 2                  # this instance only
     assert gated.colored_jacobian_decision() == ("colored", 2)
     g_colored = grad(gated)
     builder, _n_colors, ok, _n, _rf = gated._colored._adjoint_builder
@@ -743,24 +743,24 @@ def test_stable_adjoint_colored_jacobian_matches_dense(bsm1_colored_backward):
 
 def test_stable_adjoint_colored_jacobian_auto_decision_size_gated():
     """``colored_jacobian="auto"`` (the default) decides by plant SIZE: the colored
-    backward is enabled iff ``n_states >= _COLORED_BACKWARD_MIN_STATES``. BSM1 is
+    backward is enabled iff ``n_states >= _COLORED_MIN_STATES``. BSM1 is
     above the threshold with either clarifier (65 states with the ideal one, where
     the colored backward measured ~1.5x faster than dense), so "auto"
     deterministically chooses colored for both. The decision is a
     pure structural property -- no wall-clock measurement and no concrete probe solve
     -- so it is available immediately, before any solve. (That the colored gradient
     equals the dense one is test_stable_adjoint_colored_jacobian_matches_dense; that
-    the solve follows the gate is test_auto_colored_backward_is_size_gated.)"""
+    the solve follows the gate is test_auto_colored_is_size_gated.)"""
     asm1 = aquakin.load_model("asm1")
     plant = build_bsm1(asm1, use_takacs=False)
     plant.add_influent("influent", load_bsm1_influent("dry", asm1))
     choice, n = plant.colored_jacobian_decision()
-    assert n == 65 and n >= plant._COLORED_BACKWARD_MIN_STATES   # ideal clarifier
+    assert n == 65 and n >= plant._COLORED_MIN_STATES   # ideal clarifier
     assert choice == "colored"
     default = build_bsm1(asm1)
     default.add_influent("influent", load_bsm1_influent("dry", asm1))
     choice, n = default.colored_jacobian_decision()
-    assert n >= default._COLORED_BACKWARD_MIN_STATES     # Takács BSM1: above the gate
+    assert n >= default._COLORED_MIN_STATES     # Takács BSM1: above the gate
     assert choice == "colored"
 
 
