@@ -523,8 +523,10 @@ def test_forward_matches_jacobian_built_from_a_downstream_unit(net):
         y0=y0, sensitivity_options=options,
     )
     params = plant.default_parameters()
-    _, _, S = plant.solve_sensitivity(params, wrt, t_span=(0.0, 10.0), t_eval=t_obs, y0=y0,
-                                      **options)
+    _, _, S = plant.solve_sensitivity(
+        params, wrt, t_span=(0.0, 10.0), t_eval=t_obs, y0=y0,
+        settings=aquakin.plant.PlantSensitivitySettings(**options),
+    )
     start = plant._state_layout["tank2"][0]
     assert start == net.n_species
     rows = [start + net.species_index[s] for s in ("A", "B")]

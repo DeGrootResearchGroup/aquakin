@@ -27,19 +27,21 @@ are bound onto :class:`Plant` as methods (see ``plant.py``), so the public
 from __future__ import annotations
 
 import logging
+import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import DifferentiationConfig, IntegratorConfig
 from aquakin.integrate._solver import check_solve_result
-from aquakin.integrate._transforms import (
-    dphysical_dunconstrained,
-    from_unconstrained,
-    to_unconstrained,
+from aquakin.integrate.screen_inputs import (
+    InputDistribution,
+    draw_screen_inputs,
+    transform_space_factors,
 )
 
 # The Sobol total-index aggregation kernel is shared with the reactor DGSM
@@ -49,12 +51,12 @@ from aquakin.integrate._transforms import (
 # keeps working.
 from aquakin.integrate.seam import (
     _dgsm_aggregate,
-    _sobol_normal_sample,
-    _sobol_sample,
     _validate_dgsm_ranges,
 )
+from aquakin.plant.dynamic_solve import _native_window
 from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import PlantSolution
+from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
 
 logger = logging.getLogger(__name__)
 
@@ -202,128 +204,48 @@ def _valid_sample_mask(cond, cond_factor, operating_point_exists):
     return _cond_mask(cond, cond_factor) & operating_mask
 
 
-def _to_z(theta, kind):
-    """Physical parameter -> calibration-transform space (where a prior is normal).
-
-    ``positive_log`` -> natural log, ``logit`` -> log-odds, ``none`` -> identity.
-    Host-side (NumPy) view of :func:`aquakin.integrate._transforms.to_unconstrained`.
-    """
-    import numpy as np
-
-    return to_unconstrained(theta, kind, xp=np)
-
-
-def _from_z(z, kind):
-    """Inverse of :func:`_to_z`: transform-space variable -> physical parameter."""
-    import numpy as np
-
-    return from_unconstrained(z, kind, xp=np)
-
-
-def _dtheta_dz(theta, kind):
-    """``d(physical)/d(transform)`` at ``theta`` -- the DGSM chain-rule factor that
-    converts a physical sensitivity ``dg/dtheta`` to the transform-space
-    ``dg/dz`` in which the input is Gaussian."""
-    import numpy as np
-
-    return dphysical_dunconstrained(theta, kind, xp=np)
-
-
-def _draw_screen_inputs(base, wrt_idx, ranges, *, input_dist, input_transforms, n_samples, seed):
-    """Draw a DGSM screen's input sample, shared by both plant screens.
-
-    Parameters
-    ----------
-    base : jnp.ndarray
-        The full nominal parameter vector.
-    wrt_idx : list of int
-        Flat indices of the ``k`` screened parameters.
-    ranges : jnp.ndarray
-        ``(k, 2)`` ``[a_j, b_j]`` ranges.
-    input_dist : {"uniform", "normal"}
-        ``"uniform"`` draws scrambled-Sobol points in the box. ``"normal"``
-        reads each range as the ``+/-2 sigma`` band of a Gaussian prior in the
-        parameter's calibration-transform space, centred on the transform of
-        the nominal value, and draws from that Gaussian.
-    input_transforms : sequence of str or None
-        Each screened parameter's calibration transform; required for
-        ``"normal"``.
-    n_samples, seed : int
-        Sobol size (rounded to a power of two) and scrambling seed.
-
-    Returns
-    -------
-    Z : np.ndarray
-        ``(n_drawn, k)`` physical parameter samples.
-    n_drawn : int
-        The number of points drawn.
-    poincare : np.ndarray or None
-        ``(k,)`` Gaussian Poincare constants ``sigma_z^2`` for ``"normal"``;
-        ``None`` for ``"uniform"``, whose bound uses the range widths.
+def _screen_inputs(inputs, kwargs, what):
+    """The screen's :class:`~aquakin.InputDistribution`, taking the deprecated
+    ``input_dist=`` / ``input_transforms=`` keywords out of ``kwargs``.
 
     Raises
     ------
-    ValueError
-        If ``input_dist`` is neither name, or ``"normal"`` is given without
-        ``input_transforms`` aligned with the screened parameters.
+    TypeError
+        If the deprecated keywords are given together with ``inputs=``.
     """
-    import numpy as np
-
-    k = len(wrt_idx)
-    lo, hi = ranges[:, 0], ranges[:, 1]
-    if input_dist == "uniform":
-        Z, n_drawn = _sobol_sample(lo, hi, k, n_samples, seed)
-        return Z, n_drawn, None
-    if input_dist != "normal":
-        raise ValueError(f"input_dist must be 'uniform' or 'normal', got {input_dist!r}.")
-    if input_transforms is None or len(input_transforms) != k:
-        raise ValueError(
-            "input_dist='normal' requires input_transforms aligned with "
-            f"the {k} screened parameters (got "
-            f"{None if input_transforms is None else len(input_transforms)})."
+    legacy = {k: kwargs.pop(k) for k in ("input_dist", "input_transforms") if k in kwargs}
+    if not legacy:
+        return inputs
+    if inputs != InputDistribution():
+        raise TypeError(
+            f"{what} takes inputs= or the deprecated input_dist= / input_transforms=, not both."
         )
-    nominal = np.asarray(base[jnp.asarray(wrt_idx)])
-    lo_np, hi_np = np.asarray(lo), np.asarray(hi)
-    # The +/-2 sigma band [lo, hi] is read in the calibration-transform
-    # space (where the prior is Gaussian): mean = transform(nominal), and
-    # the band spans +/-2 sigma there, so sigma_z = (t(hi) - t(lo)) / 4.
-    m_z = np.array([_to_z(nominal[j], input_transforms[j]) for j in range(k)])
-    s_z = np.array(
-        [
-            (_to_z(hi_np[j], input_transforms[j]) - _to_z(lo_np[j], input_transforms[j])) / 4.0
-            for j in range(k)
-        ]
+    kind = legacy.get("input_dist", "uniform")
+    transforms = legacy.get("input_transforms")
+    inputs = InputDistribution(kind, transforms=transforms if kind == "normal" else None)
+    warnings.warn(
+        f"{what}: input_dist= and input_transforms= are deprecated; pass "
+        f"inputs=aquakin.InputDistribution({kind!r}, transforms={transforms!r}).",
+        FutureWarning,
+        stacklevel=3,
     )
-    Zz, n_drawn = _sobol_normal_sample(m_z, s_z, k, n_samples, seed)
-    Z = np.column_stack([_from_z(Zz[:, j], input_transforms[j]) for j in range(k)])
-    return Z, n_drawn, s_z**2
+    return inputs
 
 
-def _in_transform_space(S, theta, input_transforms):
-    """A sample's sensitivity ``dg/dtheta`` chain-ruled to ``dg/dz``.
+def _draw_plant_screen(base, wrt_idx, ranges, inputs, n_samples, seed):
+    """Draw a plant screen's sample, the Gaussian centred on the nominal values.
 
-    For a screen with Gaussian inputs the derivative must be taken in the
-    calibration-transform space where the input is Gaussian, so the DGSM and
-    its Poincare constant are consistent: ``dg/dz = (dg/dtheta)(dtheta/dz)``.
-
-    Parameters
-    ----------
-    S : np.ndarray
-        ``(m, k)`` physical sensitivity at the sample.
-    theta : np.ndarray
-        ``(k,)`` the sample's physical parameter values.
-    input_transforms : sequence of str
-        Each screened parameter's calibration transform.
-
-    Returns
-    -------
-    np.ndarray
-        ``(m, k)`` transform-space sensitivity.
+    Returns ``(Z, n_drawn, poincare)`` as
+    :func:`~aquakin.integrate.screen_inputs.draw_screen_inputs`.
     """
-    import numpy as np
+    nominal = None if inputs.kind == "uniform" else np.asarray(base[jnp.asarray(wrt_idx)])
+    return draw_screen_inputs(inputs, ranges[:, 0], ranges[:, 1], n_samples, seed, nominal=nominal)
 
-    mult = np.array([_dtheta_dz(float(theta[j]), t) for j, t in enumerate(input_transforms)])
-    return np.asarray(S) * mult[None, :]
+
+def _in_transform_space(S, theta, inputs):
+    """A sample's ``(m, k)`` sensitivity ``dg/dtheta`` chain-ruled to the
+    transform-space ``dg/dz`` in which a Gaussian input is drawn."""
+    return np.asarray(S) * transform_space_factors(theta, inputs.transforms)[None, :]
 
 
 @dataclass
@@ -419,7 +341,7 @@ class SteadyStateDGSMResult:
     # this was recorded.
     operating_point_exists: list | None = None
     # Per-parameter Poincare constant of the input measure, shape ``(k,)``. When
-    # set (Gaussian/prior input sampling, ``input_dist="normal"``) the bound is
+    # set (Gaussian/prior input sampling, ``InputDistribution("normal")``) the bound is
     # ``nu_ij * poincare_j / Var(g_i)`` with ``poincare_j = sigma_zj^2`` the
     # transform-space prior variance; ``None`` is the uniform default, where the
     # bound uses ``(b_j-a_j)^2/pi^2`` from ``ranges``. Consumed by ``convergence``
@@ -584,7 +506,7 @@ class DynamicDGSMResult:
     outputs: jnp.ndarray
     n_valid: jnp.ndarray
     # Per-parameter Poincare constant of a Gaussian-prior screen
-    # (``input_dist="normal"``), shape ``(k,)``; ``None`` for the uniform default,
+    # (``InputDistribution("normal")``), shape ``(k,)``; ``None`` for the uniform default,
     # whose bound uses ``ranges``. ``convergence`` re-aggregates on it.
     poincare: jnp.ndarray | None = None
 
@@ -867,8 +789,7 @@ def steady_state_dgsm(
     seed: int = 0,
     mode: str = "auto",
     cond_factor: float | None = None,
-    input_dist: str = "uniform",
-    input_transforms: Sequence[str] | None = None,
+    inputs: InputDistribution = InputDistribution(),
     continuation: bool = True,
     progress: int | None = None,
     **steady_kwargs,
@@ -890,8 +811,8 @@ def steady_state_dgsm(
     ----------
     ranges : array-like, shape ``(k, 2)``
         ``[a_j, b_j]`` sampling range for each screened parameter, aligned with
-        ``wrt``. For ``input_dist="uniform"`` (default) inputs are sampled
-        uniformly within. For ``input_dist="normal"`` the range is read as the
+        ``wrt``. For uniform ``inputs`` (default) the parameters are sampled
+        uniformly within. For ``InputDistribution("normal")`` the range is read as the
         ``+/-2 sigma`` band of the input's prior *in its calibration-transform
         space*, i.e. ``[a_j, b_j] = [t^{-1}(m_j - 2 sigma_j), t^{-1}(m_j +
         2 sigma_j)]``, so ``m_j = t(nominal_j)`` and ``sigma_j = (t(b_j) -
@@ -922,23 +843,14 @@ def steady_state_dgsm(
         (default) keeps every sample (then the bounds match :func:`~aquakin.dgsm`
         exactly). A value around ``1e2`` removes the marginal-stability outliers
         of a stiff plant; the dropped count is reported in ``n_valid``.
-    input_dist : {"uniform", "normal"}, optional
-        Input sampling distribution. ``"uniform"`` (default) draws uniformly
-        over ``ranges`` and bounds the Sobol total index with the uniform
-        Poincare constant ``(b_j-a_j)^2/pi^2``. ``"normal"`` draws each input
-        from its Gaussian prior in the calibration-transform space (a
-        log-normal for a positive rate, logit-normal for a fraction), reads the
-        sensitivity in that space (chain-ruling ``dg/dz = (dg/dtheta)
-        (dtheta/dz)``), and uses the Gaussian Poincare constant ``sigma_j^2`` --
-        the established generalization of the DGSM bound to non-uniform inputs
-        (Sobol & Kucherenko 2010, Sec. 8; Lamboni et al. 2013, Thm 3.1). It
-        samples the prior we believe rather than a box, so an improbable
-        corner is weighted by its prior density. Requires ``input_transforms``.
-    input_transforms : sequence of str, optional
-        Required for ``input_dist="normal"``: the calibration transform of each
-        screened parameter (``"positive_log"`` / ``"logit"`` / ``"none"``),
-        aligned with ``wrt`` -- the space in which its prior is Gaussian.
-        Ignored for ``"uniform"``.
+    inputs : InputDistribution, optional
+        How the parameters are drawn (see :class:`~aquakin.InputDistribution`):
+        uniform over ``ranges`` (default), or from each parameter's Gaussian
+        prior in its calibration-transform space, centred on the transform of
+        its nominal value in the parameter vector, with the sensitivity read in
+        that space and the bound carrying the Gaussian Poincare constant. Its
+        ``transforms`` are aligned with ``wrt``. The ``input_dist=`` and
+        ``input_transforms=`` keywords are deprecated spellings of it.
     progress : int, optional
         If set, emit a ``logging.INFO`` progress record every ``progress``
         samples (on the ``aquakin.plant.sensitivity`` logger). It is silent
@@ -953,8 +865,7 @@ def steady_state_dgsm(
         The ``(m, k)`` Sobol total-index bounds, standard errors, and the
         retained per-sample data.
     """
-    import numpy as np
-
+    inputs = _screen_inputs(inputs, steady_kwargs, "steady_state_dgsm")
     base, wrt_idx, ranges_arr, input_names = _resolve_screen(plant, wrt, ranges)
     lo, hi = ranges_arr[:, 0], ranges_arr[:, 1]
     wrt_j = jnp.asarray(wrt_idx)
@@ -981,14 +892,8 @@ def steady_state_dgsm(
         )  # (m, k), (n, n)
         return jnp.atleast_1d(output_fn(ss)), S, jnp.linalg.cond(J_y)
 
-    Z, n_drawn, poincare_const = _draw_screen_inputs(
-        base,
-        wrt_idx,
-        ranges_arr,
-        input_dist=input_dist,
-        input_transforms=input_transforms,
-        n_samples=n_samples,
-        seed=seed,
+    Z, n_drawn, poincare_const = _draw_plant_screen(
+        base, wrt_idx, ranges_arr, inputs, n_samples, seed
     )
     outs, grads, conds, resids, smethods, sconv, sexist = ([], [], [], [], [], [], [])
     for i in range(n_drawn):
@@ -997,8 +902,7 @@ def steady_state_dgsm(
         o, S, c = _sens_at(p, ssr.state)
         S = np.asarray(S)
         if poincare_const is not None:
-            assert input_transforms is not None, "checked by _draw_screen_inputs"
-            S = _in_transform_space(S, Z[i], input_transforms)
+            S = _in_transform_space(S, Z[i], inputs)
         outs.append(np.asarray(o))
         grads.append(S)
         conds.append(float(c))
@@ -1047,11 +951,6 @@ def steady_state_dgsm(
     )
 
 
-# The two per-stage implicit solves of the augmented ``[y; S]`` system (see
-# :func:`solve_sensitivity`).
-_CORRECTORS = ("staggered", "simultaneous")
-
-
 def solve_sensitivity(
     plant,
     params,
@@ -1061,14 +960,8 @@ def solve_sensitivity(
     t_span,
     t_eval=None,
     y0=None,
-    rtol: float = 1e-6,
-    atol=None,
-    sens_rtol=None,
-    sens_error_control: bool = True,
-    factormax=None,
-    dtmax=None,
-    max_steps: int = 1_000_000,
-    corrector: str = "staggered",
+    settings: PlantSensitivitySettings = PlantSensitivitySettings(),
+    time_unit: str | None = None,
     return_stats: bool = False,
 ):
     """Stable forward (variational) sensitivity ``dy/dtheta`` of the plant.
@@ -1110,8 +1003,8 @@ def solve_sensitivity(
 
     The compiled solve is cached on the plant, keyed by the static structure
     (the correctors, the ``wrt`` indices, the ``operating`` specs, the
-    ``t_eval`` shape, ``factormax``, ``dtmax``, ``max_steps``,
-    ``sens_error_control``); the parameter
+    ``t_eval`` shape, and the ``factormax``, ``dtmax``, ``max_steps`` and
+    ``sens_error_control`` of ``settings``); the parameter
     values, ``y0``, the ``t_span`` endpoints, the ``t_eval`` values and the
     tolerances are runtime arguments, so repeated calls compile once.
 
@@ -1140,37 +1033,27 @@ def solve_sensitivity(
         variational solve -- the cached recycle/flow maps are
         influent-independent, so no term is dropped (unlike a flow setpoint).
     t_span : tuple of float
-        ``(t0, t1)`` integration interval (plant time units).
+        ``(t0, t1)`` integration interval, in the plant's time unit unless
+        ``time_unit`` is given.
     t_eval : jnp.ndarray, optional
-        Times to record. ``None`` records the endpoint only.
+        Times to record, in the same unit as ``t_span``. ``None`` records the
+        endpoint only.
     y0 : jnp.ndarray, optional
         Initial state (defaults to :meth:`initial_state`); warm-start a stiff
         plant.
-    rtol, atol : float or array, optional
-        State step tolerances (``atol`` defaults to the per-component plant
-        floor).
-    sens_rtol : float, optional
-        Relative tolerance on ``S`` (defaults to ``rtol``).
-    sens_error_control : bool
-        Whether the error of ``S`` enters the step controller's error test
-        (default). ``False`` chooses the steps on the state's error alone (the
-        CVODES ``errconS = false`` option; staggered corrector only): ``S`` is
-        still converged in every implicit stage, to ``sens_rtol``, but its
-        truncation error is no longer bounded. When the sensitivity forces
-        smaller steps than the state -- as on a dynamic BSM2 with many
-        parameters -- this takes about the state solve's steps, with the error
-        of ``S`` uncontrolled: suited to a screening run or an otherwise very
-        long one.
-    factormax : float, optional
-        Largest per-step growth factor of the step size. ``None`` keeps each
-        corrector's own default (2 for the staggered controller, 10 for the
-        ``diffrax`` controller).
-    dtmax : float, optional
-        Maximum step size.
-    max_steps : int
-        Step budget (accepted plus rejected steps).
-    corrector : {"staggered", "simultaneous"}
-        The per-stage implicit solve, see above.
+    settings : PlantSensitivitySettings, optional
+        The tolerances (``rtol``, ``atol``, ``sens_rtol``), the step settings
+        (``sens_error_control``, ``factormax``, ``dtmax``, ``max_steps``) and
+        the per-stage implicit solve (``corrector``, see above); see
+        :class:`~aquakin.plant.PlantSensitivitySettings`.
+    time_unit : str, optional
+        The unit ``t_span`` / ``t_eval`` are in (``"s"``/``"min"``/``"h"``/
+        ``"d"``), as for :meth:`solve`. Default ``None`` uses the plant's time
+        unit. When given, the times are converted to the plant's unit for the
+        solve and the returned ``ts`` are reported back in ``time_unit``;
+        ``settings.dtmax`` stays in the plant's unit, and a ``UserWarning``
+        says so when both are set. ``S`` is a derivative of the state, so the
+        unit changes neither ``ys`` nor ``S``.
     return_stats : bool
         If ``True``, also return the step counts: a
         :class:`~aquakin.integrate.forward_solve.SolveStats` (attempted /
@@ -1180,7 +1063,7 @@ def solve_sensitivity(
     Returns
     -------
     ts : jnp.ndarray
-        Save times, shape ``(n_t,)``.
+        Save times, shape ``(n_t,)``, in ``time_unit`` when one is given.
     ys : jnp.ndarray
         State trajectory, shape ``(n_t, ndof)`` (split with
         :meth:`states_by_unit`).
@@ -1199,13 +1082,7 @@ def solve_sensitivity(
     """
     from aquakin.integrate._common import friendly_solve_errors
 
-    if corrector not in _CORRECTORS:
-        raise ValueError(f"corrector must be one of {_CORRECTORS}; got {corrector!r}.")
-    if not sens_error_control and corrector != "staggered":
-        raise ValueError(
-            "sens_error_control=False is supported by corrector='staggered' only; "
-            "the simultaneous corrector's error norm always includes S."
-        )
+    corrector = settings.corrector
     plant._build_state_layout()
     plant._build_parameter_layout()
     params_full, free_list = _params_and_wrt(plant, params, wrt)
@@ -1214,11 +1091,11 @@ def solve_sensitivity(
         raise TypeError(
             "solve_sensitivity(corrector='staggered') needs concrete params / y0: "
             "it is a forward-only integrator and cannot be traced or "
-            "differentiated. Use corrector='simultaneous' for a differentiable "
-            "sensitivity."
+            "differentiated. Pass settings=aquakin.plant.PlantSensitivitySettings("
+            "corrector='simultaneous') for a differentiable sensitivity."
         )
     free_idx = tuple(free_list)
-    t0, t1 = float(t_span[0]), float(t_span[1])
+    t0, t1, t_eval, time_factor = _native_window(plant, t_span, t_eval, time_unit, settings.dtmax)
     warn_if_outside_records(plant.influents, t0, t1, plant.time_unit)
     t0a = jnp.asarray(t0)
 
@@ -1247,6 +1124,8 @@ def solve_sensitivity(
     theta_aug = jnp.concatenate([params_full, jnp.ones(n_op)]) if n_op else params_full
     free_aug = free_idx + tuple(n_params + i for i in range(n_op))
 
+    rtol = settings.rtol
+    atol = settings.atol
     atol_arr = plant._default_atol(y0) if atol is None else jnp.asarray(atol, dtype=float)
     atol_arr = jnp.broadcast_to(atol_arr, y0.shape)
     te = jnp.asarray([t1]) if t_eval is None else jnp.asarray(t_eval)
@@ -1267,10 +1146,10 @@ def solve_sensitivity(
         root_finder is not None,
         plant._recycle._recycle_map_constant,
         plant._recycle._flow_map_constant,
-        factormax,
-        dtmax,
-        max_steps,
-        sens_error_control,
+        settings.factormax,
+        settings.dtmax,
+        settings.max_steps,
+        settings.sens_error_control,
     )
     jitted = plant._solve_cache.get("jit", key)
     if jitted is None:
@@ -1281,10 +1160,10 @@ def solve_sensitivity(
             op_meta,
             n_params,
             root_finder,
-            factormax=factormax,
-            dtmax=dtmax,
-            max_steps=max_steps,
-            sens_error_control=sens_error_control,
+            factormax=settings.factormax,
+            dtmax=settings.dtmax,
+            max_steps=settings.max_steps,
+            sens_error_control=settings.sens_error_control,
         )
         plant._solve_cache.put("jit", key, jitted)
     with friendly_solve_errors(what="plant sensitivity solve"):
@@ -1296,14 +1175,15 @@ def solve_sensitivity(
             te,
             jnp.asarray(rtol, dtype=float),
             atol_arr,
-            jnp.asarray(rtol if sens_rtol is None else sens_rtol, dtype=float),
+            jnp.asarray(rtol if settings.sens_rtol is None else settings.sens_rtol, dtype=float),
         )
         ys, S, stats = check_solve_result(
-            result, (ys, S, stats), max_steps=max_steps, what="plant sensitivity solve"
+            result, (ys, S, stats), max_steps=settings.max_steps, what="plant sensitivity solve"
         )
+    ts = te if time_factor == 1.0 else te / time_factor
     if return_stats:
-        return te, ys, S, stats
-    return te, ys, S
+        return ts, ys, S, stats
+    return ts, ys, S
 
 
 def _build_sensitivity_solve(
@@ -1491,23 +1371,9 @@ def _dynamic_value_jac(
     """
     wrt_j = jnp.asarray(wrt_idx)
     if mode == "forward":
-        extra = set(solve_kwargs) - {
-            "max_steps",
-            "dtmax",
-            "factormax",
-            "rtol",
-            "atol",
-            "sens_rtol",
-            "sens_error_control",
-            "corrector",
-        }
-        if extra:
-            raise TypeError(
-                f"forward-mode dynamic sensitivity runs the solve through "
-                f"solve_sensitivity, which does not accept {sorted(extra)}; "
-                f"it accepts max_steps / dtmax / factormax / rtol / atol / "
-                f"sens_rtol / sens_error_control / corrector."
-            )
+        settings = PlantSensitivitySettings.from_keywords(
+            solve_kwargs, what="forward-mode dynamic sensitivity"
+        )
         full = params.at[wrt_j].set(theta)
         ts, ys, S_state = plant.solve_sensitivity(
             full,
@@ -1516,7 +1382,7 @@ def _dynamic_value_jac(
             t_eval=t_eval,
             y0=y0,
             operating=operating,
-            **solve_kwargs,
+            settings=settings,
         )
 
         def g_of_ys(ys_traj):
@@ -1665,8 +1531,7 @@ def dynamic_dgsm(
     n_samples: int = 256,
     seed: int = 0,
     output_names: Sequence | None = None,
-    input_dist: str = "uniform",
-    input_transforms: Sequence[str] | None = None,
+    inputs: InputDistribution = InputDistribution(),
     progress: int | None = None,
     **solve_kwargs,
 ) -> DynamicDGSMResult:
@@ -1684,16 +1549,16 @@ def dynamic_dgsm(
 
     Parameters mirror :meth:`steady_state_dgsm` (``ranges`` aligned with
     ``wrt``, ``output_fn`` mapping the :class:`PlantSolution` to ``m`` outputs,
-    ``input_dist`` / ``input_transforms`` choosing uniform or Gaussian-prior
-    inputs) plus ``t_span`` / ``t_eval`` for the window. With
-    ``input_dist="normal"`` each sample's sensitivity is read in the
+    ``inputs=``:class:`~aquakin.InputDistribution` choosing uniform or
+    Gaussian-prior inputs, with ``input_dist=`` / ``input_transforms=`` its
+    deprecated spellings) plus ``t_span`` / ``t_eval`` for the window. With
+    ``InputDistribution("normal")`` each sample's sensitivity is read in the
     calibration-transform space and the bound carries the Gaussian Poincare
     constant, as for the steady-state screen. Returns a
     :class:`DynamicDGSMResult` (``sobol_total_bound`` / ``std_error`` shape
     ``(m, k)``, ``.ranked(output)``, ``.convergence()``).
     """
-    import numpy as np
-
+    inputs = _screen_inputs(inputs, solve_kwargs, "dynamic_dgsm")
     params, wrt_idx, ranges_arr, input_names = _resolve_screen(plant, wrt, ranges)
     lo, hi = ranges_arr[:, 0], ranges_arr[:, 1]
     chosen = "reverse" if mode == "auto" else mode
@@ -1709,21 +1574,14 @@ def dynamic_dgsm(
             # concrete parameters; its compiled-solve cache serves every sample.
             return _dynamic_value_jac(plant, params, wrt_idx, z, mode=chosen, **kw)
 
-    Z, n_drawn, poincare_const = _draw_screen_inputs(
-        params,
-        wrt_idx,
-        ranges_arr,
-        input_dist=input_dist,
-        input_transforms=input_transforms,
-        n_samples=n_samples,
-        seed=seed,
+    Z, n_drawn, poincare_const = _draw_plant_screen(
+        params, wrt_idx, ranges_arr, inputs, n_samples, seed
     )
     outs, grads = [], []
     for i in range(n_drawn):
         g, S = _per_sample(Z[i])
         if poincare_const is not None:
-            assert input_transforms is not None, "checked by _draw_screen_inputs"
-            S = _in_transform_space(S, Z[i], input_transforms)
+            S = _in_transform_space(S, Z[i], inputs)
         outs.append(np.asarray(g))
         grads.append(np.asarray(S))
         _log_dgsm_progress("dynamic_dgsm", progress, i + 1, n_drawn)
