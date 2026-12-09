@@ -5,8 +5,9 @@ by tested Python rather than by each installer's own script. It starts the
 editor with the Python it was installed with (``sys.executable -m
 aquakin_ui``), in the user's Documents folder, with no terminal window:
 
-- macOS: ``~/Applications/aquakin.app``, found by Spotlight, Launchpad and
-  the Finder like any other application;
+- macOS: ``/Applications/aquakin.app`` when the user may write there (an
+  administrator), otherwise ``~/Applications/aquakin.app``; Spotlight,
+  Launchpad and the Finder find it like any other application;
 - Windows: a shortcut on the Desktop and in the Start menu, through
   ``pythonw.exe``, which opens no console;
 - Linux: an ``aquakin.desktop`` entry in the applications menu. pywebview
@@ -43,6 +44,10 @@ BUNDLE_ID = "io.github.degrootresearchgroup.aquakin"
 
 #: The Python modules through which pywebview reaches GTK (``gi``) or Qt on Linux.
 LINUX_TOOLKITS = ("gi", "qtpy", "PyQt6", "PyQt5", "PySide6", "PySide2")
+
+#: The Applications folder every account of a Mac shares. An administrator may
+#: write to it; another account gets the app in its own ``~/Applications``.
+SYSTEM_APPLICATIONS = Path("/Applications")
 
 #: The first line after the shebang of the Desktop script earlier installers
 #: wrote on macOS; a file that starts so is that script, replaced by the app.
@@ -93,9 +98,21 @@ def install_launcher(
 
 
 def _mac_app(home: Path, python: str) -> Path:
-    """Write ``~/Applications/aquakin.app``: a bundle whose program is a
-    script that starts the editor, so it opens with no Terminal window."""
-    app = home / "Applications" / f"{TITLE}.app"
+    """Write ``aquakin.app`` in :data:`SYSTEM_APPLICATIONS` when this user may,
+    otherwise in ``~/Applications``, and remove the one an earlier install
+    wrote in ``~/Applications`` once the app is in the shared folder."""
+    own = home / "Applications" / f"{TITLE}.app"
+    if not os.access(SYSTEM_APPLICATIONS, os.W_OK):
+        return _mac_bundle(own, home, python)
+    app = _mac_bundle(SYSTEM_APPLICATIONS / f"{TITLE}.app", home, python)
+    if own.exists():
+        shutil.rmtree(own)
+    return app
+
+
+def _mac_bundle(app: Path, home: Path, python: str) -> Path:
+    """Write the bundle ``app``, whose program is a script that starts the
+    editor, so it opens with no Terminal window."""
     contents = app / "Contents"
     if app.exists():
         shutil.rmtree(app)  # the one an earlier install wrote

@@ -16,6 +16,15 @@ from aquakin_ui import launcher
 PYTHON = "/tools/aquakin/bin/python"
 
 
+@pytest.fixture(autouse=True)
+def no_system_applications(tmp_path, monkeypatch):
+    """Keep every test out of this computer's ``/Applications``: by default
+    the shared folder does not exist, so the app goes in the home folder's."""
+    system = tmp_path / "system" / "Applications"
+    monkeypatch.setattr(launcher, "SYSTEM_APPLICATIONS", system)
+    return system
+
+
 def test_the_application_icons_are_shipped_at_their_sizes():
     from PIL import Image
 
@@ -46,6 +55,42 @@ def test_on_macos_aquakin_is_an_application_that_runs_the_editor_without_a_termi
         'cd "$HOME/Documents" 2>/dev/null || cd "$HOME"\n'
         "exec /tools/aquakin/bin/python -m aquakin_ui\n"
     )
+
+
+def test_on_macos_the_app_goes_in_the_shared_applications_folder_when_it_can(
+    tmp_path, no_system_applications
+):
+    """An administrator can write to ``/Applications``: the app goes there,
+    and the one an earlier install put in ``~/Applications`` is removed, but
+    nothing else there."""
+    home = tmp_path / "home"
+    earlier = home / "Applications" / "aquakin.app"
+    launcher.install_launcher("darwin", home, PYTHON)  # no shared folder yet
+    assert (earlier / "Contents" / "Info.plist").is_file()
+    yours = home / "Applications" / "Yours.app"
+    yours.mkdir()
+    no_system_applications.mkdir(parents=True)
+    message = launcher.install_launcher("darwin", home, PYTHON)
+    app = no_system_applications / "aquakin.app"
+    assert message == f'Open "aquakin" from Applications, Launchpad or Spotlight ({app}).'
+    assert (app / "Contents" / "Info.plist").is_file()
+    assert not earlier.exists() and yours.is_dir()
+    assert launcher.install_launcher("darwin", home, PYTHON) == message  # and again
+    assert not earlier.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a read-only folder is a POSIX permission")
+def test_on_macos_the_app_goes_in_the_home_folder_when_the_shared_one_is_read_only(
+    tmp_path, no_system_applications
+):
+    no_system_applications.mkdir(parents=True)
+    no_system_applications.chmod(0o555)
+    try:
+        launcher.install_launcher("darwin", tmp_path, PYTHON)
+    finally:
+        no_system_applications.chmod(0o755)
+    assert (tmp_path / "Applications" / "aquakin.app" / "Contents" / "Info.plist").is_file()
+    assert list(no_system_applications.iterdir()) == []
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="runs the launcher's POSIX shell script")
