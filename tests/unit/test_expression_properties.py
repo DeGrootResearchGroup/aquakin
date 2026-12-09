@@ -324,8 +324,9 @@ def test_kernel_matches_scalar_on_generated_models(rates, state):
 #: "model/reaction/quantity" triples a shipped model does not conserve at its
 #: default parameters. Each is left out of the check below (the rest of that
 #: model is still checked across its bounds), and each must still be flagged
-#: there, so the list cannot outlive what it records. Whether each one is a
-#: modelling convention or an error is tracked in #1000. Do not add a triple to
+#: there, so the list cannot outlive what it records. Each entry sits under a
+#: comment naming the convention that explains it; an imbalance nobody can
+#: explain is a stoichiometry error to fix, not an entry. Do not add a triple to
 #: make the test pass: ``scripts/check_test_integrity.py`` reads this table, so
 #: a new entry waits for the owner's ``test-weakening-approved``.
 RECORDED_UNCONSERVED = {
@@ -345,30 +346,17 @@ RECORDED_UNCONSERVED = {
     "adm1/transfer_ch4/COD",
     "adm1/gas_outflow_h2/COD",
     "adm1/gas_outflow_ch4/COD",
-    # Not yet reviewed (#1000): anoxic growth and maintenance lose nitrogen
-    # (N2 is not a state), maintenance on biomass loses its N, P and S content,
-    # and the sulfur rows are off by a few thousandths.
+    # N2 is not a state (as in ASM1): the nitrogen of the nitrate that anoxic
+    # growth and anoxic maintenance reduce leaves the balance. check_nitrogen,
+    # which credits that N2, finds every WATS row conserved.
     "wats_sewer/anox_growth_SB_bulk/N",
     "wats_sewer/anox_growth_VFA_bulk/N",
     "wats_sewer/anox_growth_SB_biofilm/N",
     "wats_sewer/anox_growth_VFA_biofilm/N",
-    "wats_sewer/maint_aer_SB_substrate/S",
-    "wats_sewer/maint_aer_SB_biomass/N",
-    "wats_sewer/maint_aer_SB_biomass/P",
-    "wats_sewer/maint_aer_SB_biomass/S",
-    "wats_sewer/maint_aer_VFA_biomass/N",
-    "wats_sewer/maint_aer_VFA_biomass/P",
-    "wats_sewer/maint_aer_VFA_biomass/S",
     "wats_sewer/maint_anox_SB_substrate/N",
-    "wats_sewer/maint_anox_SB_substrate/S",
     "wats_sewer/maint_anox_SB_biomass/N",
-    "wats_sewer/maint_anox_SB_biomass/P",
-    "wats_sewer/maint_anox_SB_biomass/S",
     "wats_sewer/maint_anox_VFA_substrate/N",
     "wats_sewer/maint_anox_VFA_biomass/N",
-    "wats_sewer/maint_anox_VFA_biomass/P",
-    "wats_sewer/maint_anox_VFA_biomass/S",
-    "wats_sewer/sulfate_reduction_biofilm/S",
 }
 
 
