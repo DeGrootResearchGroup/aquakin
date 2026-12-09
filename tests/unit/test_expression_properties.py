@@ -345,30 +345,17 @@ RECORDED_UNCONSERVED = {
     "adm1/transfer_ch4/COD",
     "adm1/gas_outflow_h2/COD",
     "adm1/gas_outflow_ch4/COD",
-    # Not yet reviewed (#1000): anoxic growth and maintenance lose nitrogen
-    # (N2 is not a state), maintenance on biomass loses its N, P and S content,
-    # and the sulfur rows are off by a few thousandths.
+    # N2 is not a state (as in ASM1): the nitrogen of the nitrate that anoxic
+    # growth and anoxic maintenance reduce leaves the balance. check_nitrogen,
+    # which credits that N2, finds every WATS row conserved.
     "wats_sewer/anox_growth_SB_bulk/N",
     "wats_sewer/anox_growth_VFA_bulk/N",
     "wats_sewer/anox_growth_SB_biofilm/N",
     "wats_sewer/anox_growth_VFA_biofilm/N",
-    "wats_sewer/maint_aer_SB_substrate/S",
-    "wats_sewer/maint_aer_SB_biomass/N",
-    "wats_sewer/maint_aer_SB_biomass/P",
-    "wats_sewer/maint_aer_SB_biomass/S",
-    "wats_sewer/maint_aer_VFA_biomass/N",
-    "wats_sewer/maint_aer_VFA_biomass/P",
-    "wats_sewer/maint_aer_VFA_biomass/S",
     "wats_sewer/maint_anox_SB_substrate/N",
-    "wats_sewer/maint_anox_SB_substrate/S",
     "wats_sewer/maint_anox_SB_biomass/N",
-    "wats_sewer/maint_anox_SB_biomass/P",
-    "wats_sewer/maint_anox_SB_biomass/S",
     "wats_sewer/maint_anox_VFA_substrate/N",
     "wats_sewer/maint_anox_VFA_biomass/N",
-    "wats_sewer/maint_anox_VFA_biomass/P",
-    "wats_sewer/maint_anox_VFA_biomass/S",
-    "wats_sewer/sulfate_reduction_biofilm/S",
 }
 
 

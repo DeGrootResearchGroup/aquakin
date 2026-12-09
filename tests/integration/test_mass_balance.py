@@ -49,10 +49,12 @@ def test_every_wats_model_is_checked():
 # are excluded from the COD check only.
 _COD_EXCLUDED = {"nitrification", "nitrifier_decay"}
 
-# Generous absolute tolerance: published coefficients are rounded to 2-3 decimals
-# (e.g. nitrate demand 0.175 vs the exact 0.1748), so true imbalances (order
-# 0.1-1) are flagged while rounding (order 1e-3) is not.
-_TOL = 1.0e-2
+# The WATS stoichiometry is written as exact expressions of its yields and
+# nutrient fractions (no rounded literals), so every balance closes to
+# floating-point rounding (~1e-16). The tolerance sits far below the smallest
+# real imbalance it must catch: the organic sulfur of consumed substrate,
+# i_s_sb = 0.0015 g S/g COD, which a coarser tolerance of 1e-2 let through.
+_TOL = 1.0e-9
 
 
 def _net(name):
@@ -82,4 +84,23 @@ def test_iron_balance(model):
     net = _net(model)
     viol = net.check_conservation(tol=_TOL, quantities=["Fe"])
     assert not viol, f"{model} iron imbalance: " + "; ".join(
+        f"{r} {v:+.3f}" for r, _, v in viol)
+
+
+@pytest.mark.parametrize("model", _MODELS)
+def test_nitrogen_balance(model):
+    """Every reaction conserves nitrogen, counting the nitrate a denitrifying
+    reaction reduces as the N2 gas that leaves (WATS does not track N2): the
+    ammonia growth takes up is the ammonia maintenance and hydrolysis return."""
+    net = _net(model)
+    viol = net.check_nitrogen(tol=_TOL)
+    assert not viol, f"{model} nitrogen imbalance: " + "; ".join(
+        f"{r} {v:+.3f}" for r, v in viol)
+
+
+@pytest.mark.parametrize("model", _MODELS)
+def test_phosphorus_balance(model):
+    net = _net(model)
+    viol = net.check_conservation(tol=_TOL, quantities=["P"])
+    assert not viol, f"{model} phosphorus imbalance: " + "; ".join(
         f"{r} {v:+.3f}" for r, _, v in viol)
