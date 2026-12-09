@@ -78,13 +78,14 @@ def test_calibration_values_unchanged():
         assert jac == pytest.approx(ad, rel=1e-9, abs=1e-12)
 
 
-def test_plant_wrappers_delegate_unchanged():
-    from aquakin.plant.sensitivity import _dtheta_dz, _from_z, _to_z
+def test_host_side_transforms_and_screen_factors():
+    from aquakin.integrate.screen_inputs import transform_space_factors
 
     for kind in VALID_TRANSFORMS:
         phys = 0.3
-        z = _to_z(phys, kind)
-        np.testing.assert_allclose(_from_z(z, kind), phys, rtol=1e-9)
+        z = to_unconstrained(phys, kind, xp=np)
+        np.testing.assert_allclose(from_unconstrained(z, kind, xp=np), phys, rtol=1e-9)
         # chain-rule factor is expressed via the physical value
         expected = {"none": 1.0, "positive_log": phys, "logit": phys * (1.0 - phys)}[kind]
-        np.testing.assert_allclose(float(_dtheta_dz(phys, kind)), expected, rtol=1e-12)
+        factor = transform_space_factors(np.array([phys]), [kind])[0]
+        np.testing.assert_allclose(float(factor), expected, rtol=1e-12)

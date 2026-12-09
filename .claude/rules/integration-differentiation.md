@@ -117,7 +117,7 @@ whose controller bounds `S`, with the primal uncapped.
   steady-state IFT uses: do not add a second one. A unit's operating settings
   (a kLa, a pump flow, a dose, a setpoint) are plant parameters
   (`FlowParameterized`, `plant.md`) and reach the sensitivity through `wrt`.
-- **Two correctors, one builder:** `_CORRECTORS` in `plant/sensitivity.py`, both
+- **Two correctors, one builder:** `CORRECTORS` in `plant/sensitivity_settings.py`, both
   built by `_build_sensitivity_solve`. `"staggered"` (default) is forward-only and
   needs concrete `params` / `y0` (a tracer raises `TypeError` naming
   `corrector="simultaneous"`). Keep `"simultaneous"` (the diffrax augmented solve,
