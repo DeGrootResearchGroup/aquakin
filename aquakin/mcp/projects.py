@@ -67,7 +67,8 @@ def list_studies(project: str) -> list[dict]:
     list of dict
         Per study: ``name``, ``path`` (its folder, what the other study tools
         take), ``kind``, ``description``, ``state``, ``has_results``,
-        ``frozen``, ``flowsheet``, ``reasons`` and ``notes``.
+        ``frozen``, ``flowsheet``, ``reactor``, ``running`` (the run in
+        progress, or ``None``), ``reasons`` and ``notes``.
     """
     from aquakin.study import list_studies as listed
 
@@ -297,9 +298,9 @@ def study_status(path: str) -> dict:
     Returns
     -------
     dict
-        As ``list_studies`` gives a study (``state`` is that of the results
-        it had before a run in progress), and ``running``: ``None``, or the
-        run's start and latest ``progress``.
+        ``state`` (that of the results it had before a run in progress),
+        ``has_results``, ``reasons``, ``notes`` and ``running``: ``None``, or
+        the run's start and latest ``progress``.
     """
     from aquakin.study import check_study
 
@@ -442,7 +443,7 @@ def query_results(
     """
     from aquakin.study import read_results
 
-    window = None if t is None else (t[0], t[1])
+    window = None if t is None else tuple(t)
     return read_results(
         path,
         table,
