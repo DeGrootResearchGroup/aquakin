@@ -125,7 +125,7 @@ def test_solve_sensitivity_matches_jacfwd():
 def _assert_correctors_agree(plant, params, wrt, *, rtol_S, rtol_y=1e-4, **kw):
     """The staggered and simultaneous correctors give the same trajectory and
     sensitivity, each sensitivity column compared relative to its largest entry."""
-    fields = {k: kw.pop(k) for k in ("rtol", "max_steps") if k in kw}
+    fields = {k: kw.pop(k) for k in ("rtol", "atol", "max_steps") if k in kw}
     staggered = aquakin.plant.PlantSensitivitySettings(**fields)
     simultaneous = aquakin.plant.PlantSensitivitySettings(corrector="simultaneous", **fields)
     _, ys_st, S_st = plant.solve_sensitivity(params, wrt, settings=staggered, **kw)
