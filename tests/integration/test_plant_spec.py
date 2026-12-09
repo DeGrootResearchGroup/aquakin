@@ -110,10 +110,9 @@ def test_bsm1_round_trips_exactly(use_takacs):
 
 
 def test_an_ifas_plant_round_trips(tmp_path):
-    """An IFAS unit's biofilm diffusivity can only be given from Python, and its
-    constructor default is a number: reading the spec back, and saving it to a
-    file, must leave it unset (built with that default) rather than refuse it
-    as a value a spec cannot hold."""
+    """An IFAS unit's biofilm diffusivity at its default is left out of the spec
+    (written only when set): reading the spec back, and saving it to a file,
+    must build it with that default rather than refuse it."""
     p = Plant("ifas")
     p.add_unit(build_unit("ifas", "u", BUILDABLE["ifas"]))
     spec = p.to_spec()
@@ -124,6 +123,48 @@ def test_an_ifas_plant_round_trips(tmp_path):
     np.testing.assert_array_equal(np.asarray(q.initial_state()), np.asarray(p.initial_state()))
     p.to_spec(tmp_path / "ifas.yaml")
     assert Plant.from_spec(tmp_path / "ifas.yaml").to_spec() == spec
+
+
+def test_an_ifas_diffusivity_and_detachment_law_are_spec_settings(tmp_path):
+    """A scalar diffusivity, a boundary diffusivity and a detachment law are
+    written, read back into the unit, and change the fingerprint."""
+    from aquakin.plant import spec_fingerprint
+
+    base = Plant("ifas", time_unit="d")
+    base.add_unit(build_unit("ifas", "u", BUILDABLE["ifas"]))
+    p = Plant("ifas", time_unit="d")
+    settings = {"diffusivity": 2e-4, "boundary_diffusivity": 1e-3, "detachment_law": "linear"}
+    p.add_unit(build_unit("ifas", "u", {**BUILDABLE["ifas"], **settings}))
+    spec = p.to_spec()
+    assert {k: spec["units"]["u"][k] for k in settings} == settings
+    p.to_spec(tmp_path / "ifas.yaml")
+    q = Plant.from_spec(tmp_path / "ifas.yaml")
+    u = q.units["u"]
+    assert (u.diffusivity, u.boundary_diffusivity, u.detachment_law) == (2e-4, 1e-3, "linear")
+    assert q.to_spec() == spec
+    assert spec_fingerprint(spec) != spec_fingerprint(base.to_spec())
+
+
+def test_an_ifas_per_species_diffusivity_cannot_be_saved():
+    """A per-species diffusivity is given from Python only: saving it is refused
+    with the reason, never written as a list a spec cannot read back."""
+    p = Plant("ifas", time_unit="d")
+    unit = build_unit("ifas", "u", BUILDABLE["ifas"])
+    unit.diffusivity = np.full(unit.model.n_species, 2e-4)
+    p.add_unit(unit)
+    with pytest.raises(
+        SpecError, match=r"'diffusivity' .* a spec holds one number here; an array can only"
+    ):
+        p.to_spec()
+
+
+def test_a_misspelled_detachment_law_is_refused_in_a_spec():
+    spec = Plant("ifas", time_unit="d")
+    spec.add_unit(build_unit("ifas", "u", BUILDABLE["ifas"]))
+    doc = spec.to_spec()
+    doc["units"]["u"]["detachment_law"] = "quadratik"
+    with pytest.raises(SpecError, match=r"'detachment_law' must be one of .*'balance', got 'quadratik'"):
+        Plant.from_spec(doc)
 
 
 def test_every_setting_is_written_with_the_aquakin_version():

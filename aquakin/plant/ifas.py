@@ -28,10 +28,11 @@ from __future__ import annotations
 
 import warnings
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import jax.numpy as jnp
 import numpy as np
+from jax.typing import ArrayLike
 
 from aquakin.core.conditions import SpatialConditions
 from aquakin.integrate.biofilm import BiofilmReactor
@@ -143,13 +144,16 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         off a solved state.
     diffusivity : float or jnp.ndarray
         Effective soluble diffusivity inside the biofilm ``D_eff`` (m^2/day).
-        Scalar or per-species; particulates never diffuse.
+        Scalar or per-species ``(n_species,)``; particulates never diffuse. A
+        flowsheet spec holds a number: a per-species array is given from Python
+        and cannot be saved.
     boundary_layer : float
         External boundary-layer thickness ``L_bl`` (m); the bulk<->surface
         mass-transfer coefficient is ``D_bl / L_bl``.
     boundary_diffusivity : float or jnp.ndarray, optional
         Diffusivity in the (liquid) external boundary layer; ``None`` reuses
         ``diffusivity`` (see :class:`~aquakin.integrate.biofilm.BiofilmReactor`).
+        Like ``diffusivity``, a spec holds a number only.
     soluble_mask : jnp.ndarray, optional
         Boolean ``(n_species,)``: which species diffuse. Defaults to every
         species whose ``phase`` is not particulate.
@@ -234,9 +238,11 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
     fill_fraction: float
     biofilm_thickness: float
     n_layers: int = 8
-    diffusivity: object = 1e-4
+    diffusivity: ArrayLike = field(default=1e-4, metadata={"written_when_set": True})
     boundary_layer: float = 1e-4
-    boundary_diffusivity: object = None
+    boundary_diffusivity: ArrayLike | None = field(
+        default=None, metadata={"written_when_set": True}
+    )
     conditions: dict = field(default_factory=dict)
     aeration: Aeration | None = None
     soluble_mask: jnp.ndarray | None = None
@@ -246,7 +252,7 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
     dynamic_thickness: bool = False
     biofilm_density: float | None = None
     detachment_rate: float = 0.0
-    detachment_law: str = "quadratic"
+    detachment_law: Literal["quadratic", "linear", "constant", "balance"] = "quadratic"
     matrix_diffusivity: float = 0.0
     output_port: str = "out"
     size_parameters: bool = field(default=False, metadata={"written_when_set": True})
