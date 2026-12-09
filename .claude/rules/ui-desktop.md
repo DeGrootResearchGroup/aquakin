@@ -49,7 +49,9 @@ computer's applications.
   Python, not shell and batch. Each starts `sys.executable -m aquakin_ui` in the
   user's Documents folder with no terminal, and replaces the one an earlier
   install wrote.
-- **macOS:** `~/Applications/aquakin.app`, its program a shell script, with
+- **macOS:** `/Applications/aquakin.app` when the user may write there
+  (`SYSTEM_APPLICATIONS`; it then removes the `~/Applications` one an earlier
+  install wrote), otherwise `~/Applications/aquakin.app`; its program a shell script, with
   `LSUIElement` so only the window process has a Dock icon. The Desktop script
   earlier installers wrote is removed only when it starts with their text
   (`OLD_MAC_SCRIPT`); a user's own file of that name is left alone.
