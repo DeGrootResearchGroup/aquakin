@@ -478,8 +478,9 @@ aquakin.IntegratorConfig(order=3, factormax=3.0, colored_jacobian="auto",
 - `colored_jacobian`: builds the Jacobian of each implicit step sparsely, by
   graph colouring, which pays on systems with many states. `True` forces it on,
   `False` off. What the default `"auto"` does depends on the solve:
-  - a plant: it uses colouring for the reverse-mode gradient of a large plant (BSM1 and BSM2,
-    but not BSM1 with `use_takacs=False`) and leaves the forward solve dense;
+  - a plant of at least 50 states (BSM1 and BSM2, not a plant of a few tanks):
+    it uses colouring in the solve, which gives the dense trajectory to
+    round-off about twice as fast, and in the reverse-mode gradient;
   - a `DispersedFlowReactor` or `TanksInSeries` of at least 50 states (25 cells
     of a two-species model): it uses colouring in `solve` and factorizes the step's banded matrix block by
     block, so a long line of cells solves several times faster (about four

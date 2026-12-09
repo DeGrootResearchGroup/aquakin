@@ -49,7 +49,7 @@ from aquakin.plant import spec as _spec
 from aquakin.plant import steady_solve as _steady
 from aquakin.plant.colored import ColoredJacobianManager
 from aquakin.plant.cstr import AerationUnit
-from aquakin.plant.dynamic_solve import _auto_colored_backward, _concrete_teval_key
+from aquakin.plant.dynamic_solve import _auto_colored, _concrete_teval_key
 from aquakin.plant.errors import (
     UnitsError,
     UnknownPortError,
@@ -2354,31 +2354,32 @@ class Plant:
         # states), so no stream sweep is needed to reconstruct it.
         return self._compute_signals(jnp.asarray(t), states, params_full)
 
-    # Backward colored Jacobian is auto-enabled when the plant has at least this
-    # many states. Per gradient the colored backward is never slower than dense
-    # and gains from ~50 states (BSM1 with its ideal clarifier, 65 states, ~1.5x);
-    # below that the gain is small and the one-time pattern build, guard and
-    # larger compile dominate. The colored backward is exact (== dense), so a
-    # mis-set gate only costs speed, never correctness. Measurements:
+    # ``colored_jacobian="auto"`` colours the forward solve and the stable-adjoint
+    # backward of a plant of at least this many states. Both are never slower
+    # than dense per solve or gradient, and the recycle plants gain from ~50
+    # states (BSM1 with its ideal clarifier, 65 states: forward ~2.2x, backward
+    # ~1.5x); below that the gain is small and the one-time pattern build, guard
+    # and larger compile dominate. Both give the dense result (the forward to
+    # round-off), so a mis-set gate only costs speed. Measurements:
     # .claude/notes/plant-solve-log.md.
-    _COLORED_BACKWARD_MIN_STATES = 50
+    _COLORED_MIN_STATES = 50
 
     def colored_jacobian_decision(self):
-        """Report the auto colored-backward-Jacobian decision:
+        """Report the auto coloured-Jacobian decision (the forward solve and the
+        stable-adjoint backward):
         ``("colored" | "dense", n_states)``, or ``None`` while the state layout
         cannot be built (a wiring, name or units error, each a ``ValueError``
         or ``KeyError``; any other error propagates).
 
-        Deterministic from the plant size (:attr:`_COLORED_BACKWARD_MIN_STATES`):
-        the colored backward is auto-enabled iff the plant has at least that many
-        states. (With ``colored_jacobian=True``/``False`` the choice is forced and
+        Deterministic from the plant size (:attr:`_COLORED_MIN_STATES`):
+        both are auto-enabled iff the plant has at least that many states. (With ``colored_jacobian=True``/``False`` the choice is forced and
         this size gate does not apply.)
         """
         try:
             n = int(self.initial_state().shape[0])
         except (ValueError, KeyError):
             return None
-        return (_auto_colored_backward(n, self._COLORED_BACKWARD_MIN_STATES), n)
+        return (_auto_colored(n, self._COLORED_MIN_STATES), n)
 
     def _sweep_outputs(
         self,

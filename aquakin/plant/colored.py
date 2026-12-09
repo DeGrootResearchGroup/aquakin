@@ -33,8 +33,8 @@ The manager holds a back-reference to its :class:`Plant` for the state layout,
 unit topology, translator couplings, RHS and recycle maps. It is a behaviour
 collaborator, not a value object: a ``Plant`` creates exactly one
 (``plant._colored``) and drives it from its solve / adjoint / steady paths. The
-size-based *decision* of whether to use the colored backward
-(:attr:`Plant._COLORED_BACKWARD_MIN_STATES`) stays on the plant's solve routing;
+size-based *decision* of whether to color the forward and the backward
+(:attr:`Plant._COLORED_MIN_STATES`) stays on the plant's solve routing;
 this manager only builds the machinery when asked.
 """
 
@@ -436,7 +436,7 @@ class ColoredJacobianManager:
         first use even under a gradient trace, because it touches only concrete
         plant defaults (wrapped in ``ensure_compile_time_eval`` so the probe is not
         staged into the gradient). Whether to *use* the result is a separate,
-        size-based decision (:attr:`Plant._COLORED_BACKWARD_MIN_STATES`), so no
+        size-based decision (:attr:`Plant._COLORED_MIN_STATES`), so no
         build-time benchmark is needed -- which is what removes the old dependency
         on a concrete ``stable_adjoint`` solve to trigger and time the build.
 

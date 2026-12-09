@@ -100,18 +100,19 @@ def _concrete_teval_key(t_eval):
         return None, False
 
 
-def _auto_colored_backward(n_states, min_states):
-    """The ``colored_jacobian="auto"`` choice for the stable-adjoint backward.
+def _auto_colored(n_states, min_states):
+    """The ``colored_jacobian="auto"`` choice for a plant solve.
 
-    The one size gate behind both :meth:`Plant.colored_jacobian_decision` and the
-    stable-adjoint solve, so the reported choice is the one the solve makes.
+    The one size gate behind :meth:`Plant.colored_jacobian_decision`, the forward
+    solve and the stable-adjoint backward, so the reported choice is the one the
+    solves make.
 
     Parameters
     ----------
     n_states : int
         The plant's flat state length.
     min_states : int
-        The gate, :attr:`Plant._COLORED_BACKWARD_MIN_STATES` (read off the
+        The gate, :attr:`Plant._COLORED_MIN_STATES` (read off the
         instance, so a per-plant override applies).
 
     Returns
@@ -263,12 +264,12 @@ def solve(
         the solve, ``diff.method='through_solve'``); ``max_steps`` is the step
         budget; ``solver`` is an explicit override (honoured verbatim);
         ``colored_jacobian`` ({"auto", True, False}) selects sparse colored-AD
-        materialisation of the per-step Jacobian. ``"auto"`` (default) governs
-        the ``mode='reverse', method='stable'`` backward decision -- it enables
-        the colored ``df/dy`` build by plant size (BSM1 and BSM2 yes, a plant
-        of a few tanks no), and leaves the forward solve dense; ``True`` forces
-        coloring on both paths; ``False`` disables it. Reported by
-        :meth:`colored_jacobian_decision`.
+        materialization of the per-step Jacobian. ``"auto"`` (default) colours
+        a plant of at least 50 states (BSM1 and BSM2 yes, a plant of a few
+        tanks no): its forward solve, which gives the dense trajectory to
+        round-off, and the ``mode='reverse', method='stable'`` backward's
+        ``df/dy`` build; ``True`` forces colouring on both paths; ``False``
+        disables it. Reported by :meth:`colored_jacobian_decision`.
     diff : DifferentiationConfig, optional
         How a gradient / sensitivity flows through the solve.
         ``mode='reverse', method='stable'`` (the default) routes a plain
@@ -716,25 +717,24 @@ def _stable_jacobian_builder(self, y0, t0, rtol, atol, colored_jacobian):
     ``colored_jacobian`` colors the per-step ``df/dy`` Jacobian build in the
     BACKWARD pass (its dominant cost), exact (machine precision) against dense.
     It is enabled deterministically by plant SIZE (the reliable signal -- see
-    ``_COLORED_BACKWARD_MIN_STATES``), not a build-time benchmark, so no
+    ``_COLORED_MIN_STATES``), not a build-time benchmark, so no
     concrete probe solve is needed: the builder is derived from the plant's
     default operating point and so builds even under the gradient's own trace.
     ``True`` forces it on (any size), ``"auto"`` enables it past the size gate
-    (:func:`_auto_colored_backward`, the same gate
+    (:func:`_auto_colored`, the same gate
     :meth:`colored_jacobian_decision` reports), ``False`` never colors. A
     builder whose guard failed is not used.
 
-    The *forward* solve's per-step implicit Jacobian is not colored here,
-    although ``esdirk_adjoint_solve`` accepts a ``forward_root_finder`` (the
-    manager's ColoredVeryChord for the autonomized RHS): unlike the colored
-    backward, which feeds ``J`` directly into the transposed solve (exact on a
-    superset pattern), a colored forward feeds ``J`` into an iterative chord
-    whose convergence point depends on the ``J`` approximation, so it would
-    shift the forward trajectory at the Newton-tolerance level and break the
-    bit-identical ``colored_jacobian=True`` == dense invariant.
+    The discrete adjoint's own *forward* pass is not coloured here, although
+    ``esdirk_adjoint_solve`` accepts a ``forward_root_finder`` (the manager's
+    ColoredVeryChord for the autonomized RHS): unlike the coloured backward,
+    which feeds ``J`` directly into the transposed solve (exact on a superset
+    pattern), a coloured forward feeds ``J`` into an iterative chord whose
+    convergence point can move with round-off in ``J``, so the gradient's
+    forward pass stays the dense one.
     """
     want_colored = wants_colored_jacobian(
-        colored_jacobian, int(y0.shape[0]), self._COLORED_BACKWARD_MIN_STATES
+        colored_jacobian, int(y0.shape[0]), self._COLORED_MIN_STATES
     )
     if want_colored and self._colored._adjoint_builder is None:
         self._colored.adjoint_jacobian_builder(t0, rtol, atol, y0=y0)
@@ -845,17 +845,20 @@ def _solve_jax_adjoint(
     # the dense solver if the start-state guard fails or it can't be built
     # (a first traced solve). Numerically identical when the pattern is a
     # superset, so it composes with solver=/factormax= and the cached map.
-    # Forward coloring is enabled by an explicit ``colored_jacobian=True``.
-    # The default ``"auto"`` governs only the (exact) stable_adjoint BACKWARD
-    # decision; it leaves the forward solve dense, because the forward chord's
-    # convergence point depends on the Jacobian it is given, so coloring can move
-    # a trajectory by up to the Newton tolerance -- making it the all-solves
-    # default needs its own full-suite validation. ``True`` opts into both, with
-    # the solve's own ``order`` and Newton tolerances.
-    if colored_jacobian is True:
+    # ``"auto"`` colours the forward of a plant of at least
+    # ``_COLORED_MIN_STATES`` states, the backward's gate: the coloured
+    # forward gives the dense trajectory (bit for bit on BSM1 and BSM2, to
+    # round-off where the step controller amplifies it) and repays its one-time
+    # build within the first solve on the recycle plants. ``True`` forces it,
+    # ``False`` never colours; either way the solve keeps its own ``order`` and
+    # Newton tolerances.
+    colored_forward = wants_colored_jacobian(
+        colored_jacobian, int(y0.shape[0]), self._COLORED_MIN_STATES
+    )
+    if colored_forward:
         solver = self._colored.jacobian_solver(solver, t0, y0, params, rtol, atol, order=order)
     colored_active = (
-        colored_jacobian is True
+        colored_forward
         and self._colored.forward_root_finder(t0, y0, params, rtol, atol) is not None
     )
 

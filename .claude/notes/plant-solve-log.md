@@ -49,7 +49,7 @@ speedups went to `docs/plant_performance.md`.
 
 ## Coloured vs dense Jacobian, remeasured (2026-11-26)
 
-Behind `Plant._COLORED_BACKWARD_MIN_STATES` (100 → 50). One plant per process,
+Behind `Plant._COLORED_MIN_STATES` (100 → 50). One plant per process,
 one process at a time, on a 4-core host at load average 1–2. "Repeat" is the
 faster of two repeat calls of the compiled program; "first" includes the
 compile and, for coloured, the pattern build and guard. Spans from the warm
@@ -150,3 +150,26 @@ BSM1 influent; "BSM2 full" is `do_control=True`, `RejectStorage()`,
   rates and plant steady states, not dynamic solves, so colouring the forward
   under `"auto"` moves no record. BSM2 full's dynamic trajectories move by the
   round-off above.
+
+### The forward gate (2026-12-08)
+
+More ASM1 chains, dry influent, rtol 1e-6, to find where the coloured forward
+stops losing its first call (same setup as the table above):
+
+| tanks | states | colours | first: dense / col | cached: dense / col | cached speed-up |
+|---|---|---|---|---|---|
+| 3 | 39 | 10 | 20.7 / 24.7 s | 9.2 / 7.6 s | 1.21× |
+| 5 | 65 | 12 | 29.1 / 33.9 s | 16.4 / 12.0 s | 1.37× |
+| 8 | 104 | 13 | 58.0 / 53.1 s | 42.5 / 25.8 s | 1.65× |
+| 10 | 130 | 13 | 82.1 / 59.4 s | 57.0 / 30.1 s | 1.89× |
+| 12 | 156 | 13 | 102 / 77.5 s | 79.6 / 45.2 s | 1.76× |
+| 16 | 208 | 13 | 247 / 152 s | 187 / 96.9 s | 1.93× |
+
+- On chains the first call crosses over between 78 and 104 states; on a
+  recycle plant it has crossed by 65 (BSM1), because the solve takes more
+  steps. The state count stands in for the step count, which is not known
+  before the solve.
+- **The forward takes the backward's gate of 50.** A gate of ~100 would leave
+  BSM1 with its ideal clarifier dense: 18 s more on its first call and 2.2×
+  slower on every solve. A gate of 50 costs the slow-repaying 50–80-state
+  chains 3–5 s once.
