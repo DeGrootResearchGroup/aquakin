@@ -21,6 +21,901 @@ Granular per-change logging (Changed / Fixed / Deprecated / Removed, relative to
 
 <!-- towncrier release notes start -->
 
+## [0.5.0] - 2026-12-09
+
+This release makes a plant's settings, from aeration and controller tuning
+to tank sizes and temperature, parameters that sensitivities, calibration and
+design can reach, and adds a plant evaluation (effluent quality, energy, sludge,
+cost and permit compliance) for any flowsheet, with `evaluate` and `scenarios`
+studies built on it. Studies save every unit's state and can be read a slice at
+a time, charts are drawn the same way in a notebook, the editor and the AI
+assistant, and a new project can start from a BSM1 or BSM2 template. The
+flowsheet editor opens in a window of its own. Large axial reactors and plants
+solve several times faster through coloured Jacobians.
+
+Some changes need attention when upgrading: a plant parameter vector saved from
+0.4.0 has the wrong length (index parameters by name), reactors take their
+solver settings as `settings=SolverSettings(...)`, priors are given as
+`PriorConfig`, and Python 3.12 and JAX 0.12.1 are now the oldest supported.
+Corrections to the positivity limiter, `ozone_bromate`, `wats_sewer`,
+`asm2d_chemp`, the precipitation equilibrium and the biofilm boundary condition
+change those models' results, as described below.
+
+### Added
+
+- `SBRUnit` can waste sludge: an `SBRPhase` with `waste=True` draws the new
+  `waste_flow` setting (a plant parameter) out of a `waste` port, at the
+  bottom-of-tank concentration the settling model reports. Mixed, that is the
+  mixed liquor; after a settle, `InterfaceSettling` gives the thickened blanket,
+  capped by its new `max_thickening` (default 3), and `LayeredSettling` its bottom
+  layer. Wasting is how an SBR sets its sludge age; the setting reaches flowsheet
+  files and the editor's form. ([#334](https://github.com/DeGrootResearchGroup/aquakin/issues/334))
+- `Plant.adjoint_trajectory` returns the adjoint (costate) trajectory λ(t) of an
+  output at the end of a run: how strongly, and after what delay, each unit's
+  state at an earlier time moves it. It comes from one forward solve and one
+  backward sweep of the plant's cap-free discrete adjoint, along with the
+  parameter and initial-state gradients, and can serve several outputs from one
+  forward solve. `aquakin.esdirk_adjoint_trajectory` does the same for any right-
+  hand side. ([#649](https://github.com/DeGrootResearchGroup/aquakin/issues/649))
+- A species' `composition:` content may be an expression of parameters and numbers
+  (`{COD: 1.0, N: i_XB}`), so a calibrated fraction moves the conservation check,
+  measured channels and the plant mass balance with it, and a species may be
+  flagged `excluded_from_lab_cod: true` to leave its COD out of lab COD (oxidized
+  nitrogen). A model that declares its composition, such as `wats_sewer`, now has
+  `COD`, `TN` and `TP` measured channels, and its mass balance reads the
+  composition at the run's parameters and on the lab-COD convention. ([#727](https://github.com/DeGrootResearchGroup/aquakin/issues/727))
+- Many more of a plant's settings are plant parameters, named
+  `"<unit>.<setting>"`, so steady-state and dynamic sensitivities,
+  identifiability checks, calibration and experiment design can include them
+  alongside the kinetic parameters and pump flows. Each starts at the value the
+  unit was built with, and a plant gives the same results as before. They are:
+  - an open-loop tank's aeration `kla` (`"tank3.kla"` in BSM1 and BSM2), which
+    the aeration energy reads;
+  - a PI controller's `setpoint`, gain `Kp`, integral time `Ti`, output `offset`
+    and, with anti-windup, tracking time `Tt` (`"tank5_aeration.Kp"` for BSM1's
+    DO loop), the DO setpoint of `Aeration(do_setpoint=...)` and a feedback
+    `DosingUnit`'s setpoint among them, and every named constant of an
+    `ExpressionController` (`"ctrl.Kp"` for `constants={"Kp": 40}`), so a
+    control loop can be tuned alongside the plant;
+  - operating settings: an MBR's wasting flow (its SRT), membrane rejection,
+    membrane area and fouling rates; a fixed dose flow; the headspace digester's
+    `kla` and `k_p`; a storage tank's release flow or level-controller settings;
+    an SBR's decant flow, and its fill flow from a holding volume; UV intensity
+    and chlorine dose; the thickener's target and capture; the ideal clarifier's
+    capture efficiency; and a hydraulic delay's time constant;
+  - unit settings: the Takács settler's `v0`, `vmax`, `rh`, `rp` and `fns`; an
+    aerated tank's `alpha`, `beta` and `do_sat`, under DO control too; an SBR's
+    `do_sat` and each aerated phase's kLa (`"<sbr>.<phase>.kla"`, so aerated
+    phases must have distinct names); the primary clarifier's `f_corr` and
+    `f_X`; and each port's fraction of a `RatioSplitter` but the last, which
+    takes what the others leave so the fractions keep their sum;
+  - temperature: a reactor's or digester's static temperature `"<unit>.T"` (K),
+    which sets its kinetics where neither the inflow nor a heat balance carries
+    one (a heated digester or an SBR always runs at it), and an influent's
+    `"<influent>.T_offset"` (K, default 0), added to the temperature it carries,
+    so a plant whose temperature arrives with its feed, such as BSM2, can be
+    differentiated and calibrated with respect to it.
+
+  **Breaking:** a plant's parameter vector grows by these entries, so a
+  full-length vector saved from an earlier version raises a `ValueError` naming
+  the expected length; a kinetic-only vector, such as `bsm2_parameters()`
+  returns, still works. Index plant parameters by name with
+  `plant.parameter_index`, not by position. ([#897](https://github.com/DeGrootResearchGroup/aquakin/issues/897))
+- `DispersedFlowReactor.at(x)` and `TanksInSeries.at(tank)` read an axial
+  reactor partway along, at a distance from the inlet or at one tank, so a probe
+  inside the reactor can be fitted and differentiated like an outlet record. Both
+  reactors have a `solve_sensitivity` that returns the forward sensitivities,
+  dispersion number included, read where the solution is read, and
+  `forward_sensitivity` accepts them. Its tolerances and parameter scaling are
+  given as the new `SensitivityConfig`. ([#947](https://github.com/DeGrootResearchGroup/aquakin/issues/947))
+- `calibrate`, `sensitivity`, `fisher_information` and `profile_likelihood` fit
+  and differentiate a `DispersedFlowReactor`'s dispersion number by name,
+  `"dispersion_number"`, alongside the rate constants: the reactor's
+  `parameter_model` lists it after the model's parameters, and `solve` and
+  `steady_state` take that longer vector as `params=`. `DispersedFlowReactor`
+  and `TanksInSeries` take an `inlet=` of their own, which `solve` and
+  `steady_state` use when a call gives none, so the fitting tools can solve
+  them. A fit of either reactor refuses the stable adjoint, which integrates the
+  reaction without the transport.
+  Both reactors' `solve` also takes `time_unit=`, as `BatchReactor.solve` does:
+  the time span, the output times and the inlet expressions' `t` are read in
+  that unit, and the solution's times are reported in it. ([#947](https://github.com/DeGrootResearchGroup/aquakin/issues/947))
+- `calibrate` and `profile_likelihood` take `progress=`, as `Plant.calibrate` and
+  `plant_profile_likelihood` already did: a callable given an `aquakin.Progress`
+  at every objective evaluation (and, for a profile, before each grid point),
+  which can raise `aquakin.Cancelled` to stop the fit. A reactor calibrate or
+  profile study now reports each evaluation and can be cancelled mid-fit, not
+  only between stages. ([#968](https://github.com/DeGrootResearchGroup/aquakin/issues/968))
+- `Plant.solve_sensitivity` takes `time_unit=`, as `Plant.solve` does: `t_span`
+  and `t_eval` are read in that unit, and the returned times are reported in it. ([#968](https://github.com/DeGrootResearchGroup/aquakin/issues/968))
+- `positivity_limiter:` takes an `exclude:` list of species the limiter leaves
+  alone, for a species whose normal range lies below the threshold in its own
+  units, such as a dissolved metal near its solubility. ([#977](https://github.com/DeGrootResearchGroup/aquakin/issues/977))
+- The assistant can check a kinetic model it writes or edits. The new
+  `check_model` tool (and the editor worker's `check_model` command) reports
+  whether the model loads, with each problem by field, the unit audit's findings,
+  with the reactions whose `units_acknowledged:` holds them back listed apart, and
+  every reaction that does not conserve COD, N, P or another quantity its
+  composition declares, with the imbalance per unit of rate. A model without a
+  composition is reported as not checked for conservation rather than as passing. ([#999](https://github.com/DeGrootResearchGroup/aquakin/issues/999))
+- `aquakin.evaluate_plant(plant, sol, settings=...)`, also `plant.evaluate(sol, ...)`,
+  evaluates any solved plant, not only a benchmark one: the effluent's flow-weighted concentrations
+  and loads (COD, BOD, TSS, TKN, NOx, TN, TP and any channel you name), the
+  aeration, pumping and mixing energy (kWh/d and kWh/m³), the sludge production,
+  SRT, HRT and MLSS, and, on request, the benchmark EQI and OCI, the operating
+  cost and the carbon footprint. A plant with an anaerobic digester also gets
+  its methane production and the heat its feed needs, the COD its dosing units
+  add, and the BSM2 cost index. It finds the effluent, wastage, RAS,
+  internal-recycle, primary-sludge, thickener-underflow and disposal-sludge
+  streams by the names the plant gives them (or the ones you pass in
+  `EvaluationSettings.roles`), and says in its `notes` what it left out because
+  the plant does not declare it. Effluent
+  limits (`aquakin.Limit`) are checked the way permits state them: a flow-weighted
+  mean over each period (monthly, say), a period's maximum, a percentile, a
+  fraction of time over a value, or a load. Checking a flowsheet (`check_spec`,
+  the editor's worker and the AI assistant's `check_flowsheet`) now warns when
+  a plant with an activated-sludge tank names no `effluent` or `wastage` stream,
+  which an evaluation needs. ([#1036](https://github.com/DeGrootResearchGroup/aquakin/issues/1036))
+- An `evaluate` study judges a simulate study's plant: the effluent's
+  flow-weighted averages and loads, the energy, the sludge, the benchmark
+  indices when asked for, the operating cost and carbon footprint with their
+  prices, and each permit limit (mean, maximum, percentile, time above or load,
+  over periods). It names the simulation with `simulation:`, rebuilds its plant
+  from the saved unit states, and writes `evaluation.yaml` (every figure with its
+  unit) and `compliance.csv` (one row per limit), so changing a limit or a price
+  reruns only the evaluation. The editor's study dialog, its results view and the
+  AI-assistant tools offer it. `PlantEvaluation.as_dict()` now also gives each
+  figure's unit (`units`).
+  An `evaluate` study of a simulation run with `states: none` (or a list of
+  units) now evaluates the streams the simulation saved: the effluent, the limits
+  and the EQI, with a note that the energy and sludge need every unit's state. A
+  limit on a stream the simulation did not save is refused, saying to save it.
+  The study also takes `aeration_system` (a diffuser and blower design, for the
+  blowers' energy and air flow), `do_saturation`, `digester_feed_T_C` and
+  `digester_T_C`, which the editor's Evaluation form offers too. ([#1036](https://github.com/DeGrootResearchGroup/aquakin/issues/1036), [#1133](https://github.com/DeGrootResearchGroup/aquakin/issues/1133))
+- A unit built with `size_parameters=True` makes its sizes plant parameters
+  (`"tank.volume"`, `"settler.area"`, `"ifas.fill_fraction"`, ...), so a design
+  study can take gradients of effluent quality or cost with respect to a tank
+  volume, a settler's area and height, an IFAS tank's carrier fill or a digester's
+  volumes. The unit's dynamics, the heat and mass balances, and the energy,
+  sludge-age and N₂O figures all read the parameter's value. Sizes stay fixed
+  numbers by default, so existing plants keep their parameters. A custom
+  `TemperatureModel` must now accept the plant parameters as a fourth argument to
+  `state_rhs(plant, temp_state, inlet_by_unit, params=None)`; a unit's
+  `liquid_volume` and `solids_mass` take them too. ([#1044](https://github.com/DeGrootResearchGroup/aquakin/issues/1044))
+- A setpoint written as an expression of time can name its numbers:
+  `underflow_Q="Q0 + A*sin(2*pi*t)"` with `constants={"Q0": 385.0, "A": 75.0}`
+  makes `"<unit>.Q0"` and `"<unit>.A"` plant parameters, so a sensitivity or a
+  calibration reaches the numbers of a schedule. The ideal and Takács clarifiers,
+  the primary clarifier and the setpoint and threshold splitters take `constants`,
+  in Python and in a flowsheet file. An expression that reads only constants, not
+  `t`, no longer slows the solve by re-working the recycle streams at every step. ([#1073](https://github.com/DeGrootResearchGroup/aquakin/issues/1073))
+- A `scenarios` study runs one flowsheet under several named sets of parameter values, or over a sweep of one or two parameters, and saves each run as a simulate study saves its results. A run that fails is recorded with its error while the others still run. Each run is evaluated as an `evaluate` study evaluates a simulation (the same `limits`, `costs`, `window` and other settings), and `comparison.csv` sets the runs side by side: one row per run with the parameters it changes, its effluent means and loads, energy, sludge and cost figures, and each limit's value and verdict. The editor's New study dialog sets one up, and its results show whether each run succeeded, the comparison with a column per run, a sweep's charts and, for runs in time, a stream's channels with a line per run; `read_results` and `study_mass_balance` read one run with `scenario=`. A scenarios study run in time charts a stream's channel across its runs, and a sweep charts its figures (effluent means, limits) against the swept parameter, one line per value of a second swept parameter. The assistant's `chart` tool draws a stream across a scenarios study's runs, over a time window and with a limit, or a sweep's figures, and its `query_results` and `mass_balance` tools read one run with `scenario`. ([#1102](https://github.com/DeGrootResearchGroup/aquakin/issues/1102))
+- A new project can start from a template, a benchmark plant that runs at once: `aquakin.study.new_project(folder, "bsm1")` (or `"bsm2"`) copies the plant's flowsheet, any model file it reads and two simulate studies into a folder (the steady state under the constant average influent, and two weeks of dry weather from it, fed from the study's own table of the benchmark's dry-weather influent), without writing over anything already there, and `project_templates()` lists the templates. An AI assistant starts one with the `new_project` tool; `study_settings` lists the templates. In the flowsheet editor, **New project** does the same: choose a template and a folder, and the new flowsheet opens with its studies ready to run. ([#1103](https://github.com/DeGrootResearchGroup/aquakin/issues/1103))
+- A flowsheet influent can be given as laboratory measurements: a `lab:` block (total COD and TKN, and optionally ammonia, nitrate, alkalinity and filtered, flocculated and soluble inert COD) with an optional `fractions:` block of the characterization fractions that differ from the defaults. The plant characterizes them into the model's states when it is built (ASM1 models), and the file keeps what was measured; a plant whose influent was built with `characterize_influent` is now saved this way. The editor shows them as the influent's **Lab** and **Fractions** fields, and the AI assistant's new `characterize_influent` tool previews the states before it writes a flowsheet. ([#1104](https://github.com/DeGrootResearchGroup/aquakin/issues/1104))
+- A CSV table can be previewed before a study reads it: `aquakin.study.preview_table(path, flowsheet)`, and the AI assistant's `preview_table` tool, give its CSV style, rows, time range and step, each column's range and missing values, and its first rows. Given the flowsheet, they also say what each column matches and the unit a study reads it in: a data table's `<stream>.<channel>` columns, and for each influent, whether the file can feed it from `influents:`. A column the plant cannot read carries the error the study would give, so a user's file can be checked and fixed before the study is created. ([#1105](https://github.com/DeGrootResearchGroup/aquakin/issues/1105))
+- Plant checks without Python. `check_spec`, and with it the assistant's
+  `check_flowsheet` tool, now also reports the unit audit of `Plant.check_units()`
+  (`unit_issues`: declared units that disagree, and models whose time unit cannot
+  be inferred), and the editor's Checks tab shows these findings: a disagreement
+  among the errors, the rest under a new Warnings list with the streams an
+  evaluation needs named. The new `aquakin.study.study_mass_balance` closes the
+  COD, N and P balance of a simulation study's run from its saved results,
+  without solving again, and the assistant's new `mass_balance` tool calls it.
+  `Plant.mass_balance` now says where each component went: every
+  `ComponentBalance` breaks its inflow down by influent and dosing unit, its
+  outflow by outlet stream and its accumulation by unit, so an imbalance can be
+  traced to the part of the plant that holds it. ([#1106](https://github.com/DeGrootResearchGroup/aquakin/issues/1106))
+- A study can be renamed or deleted: `aquakin.study.rename_study(path, name)` and `delete_study(path)`, `aquakin study rename` and `aquakin study delete`, the AI assistant's `rename_study` and `delete_study` tools, and the editor's **Rename** and **Delete** buttons on the Studies tab. A delete never removes files: it moves the study to the project's `trash/` folder, from which moving it back under `studies/` restores it. A study with results, frozen or not, is deleted only with `discard_results=True` (`--discard-results`; the editor asks first and offers to keep a copy). A running study is neither renamed nor deleted, nor is a study that a posterior or evaluate study names as its source: the message names those studies, to change first. ([#1107](https://github.com/DeGrootResearchGroup/aquakin/issues/1107))
+- The `sensor=` of a closed-loop `Aeration` or a feedback `DosingUnit` can name an
+  outlet as `"unit.port"` (`sensor="mbr.permeate"`, `sensor="settler.overflow"`),
+  in Python and in a flowsheet file. A bare unit name is read as before: a tank's
+  DO loop at the tank, and a dose's sensor at its only outlet. ([#1147](https://github.com/DeGrootResearchGroup/aquakin/issues/1147))
+- A study can feed an influent of its flowsheet from a table of its own, leaving the flowsheet unchanged:
+  `influents: {feed: dry_weather.csv}` in `study.yaml` names an influent unit and a CSV table (`t`, `Q`, optionally
+  `T`, and the model's species). Studies of one flowsheet can then run it in dry weather, in a storm or on measured
+  flows. The table is copied into the study when it is created, a changed table makes the study stale, and a rebuilt
+  run or an evaluation of the study uses the same feed. The editor's study dialog has an **Influent tables** field,
+  and `study_choices` (and `plant_choices`) list the flowsheet's influents.
+  A scenario of a scenarios study can feed an influent from a table of its own: `influents:` inside the scenario, beside its parameter values, maps an influent unit to its table and takes the place of the study's `influents:` table for that unit. One study can then compare dry weather with a storm, or a storm with and without more air. The tables are copied into the study when it is created, a changed one makes the study stale, `results/scenarios.yaml` records each scenario's tables, and the flowsheet editor's scenario cards take influent rows. ([#1183](https://github.com/DeGrootResearchGroup/aquakin/issues/1183), [#1193](https://github.com/DeGrootResearchGroup/aquakin/issues/1193))
+- A model file can declare its microbial populations in a `populations:` block:
+  each population's biomass, internal stores, the species it grows on and the
+  oxidized nitrogen it may produce. The compiled model lists them as
+  `model.populations`, and every shipped model with biomass declares the block.
+  The block is descriptive only and changes no simulated numbers.
+- A model file can name the literature source of each parameter value: a
+  `reference:` on the parameter, or a top-level `parameters_reference:` that
+  covers every parameter in the file without one of its own. Both are for the
+  reader and change no result; see "Where a value comes from" in the model-file
+  format reference.
+- A plant's solution from a script can be saved as a study saves its results:
+  `sol.save(folder, streams=..., observables=...)` writes every unit's state
+  over time, the plant's inlets and outlets, the streams and measured channels
+  named, the final state, the parameters, and the index and statistics, the same
+  files, byte for byte, as a `simulate` study's run. `aquakin.load_results(folder)`
+  reads them back a slice at a time (`.read(table, columns=, t=, every=,
+  stats=)`), with the reader `aquakin.study.read_results` uses, and opens a
+  study's `results/` folder too.
+- A project can write its study results for a spreadsheet whose decimal mark is a
+  comma: set `results: {csv: excel-comma-decimal}` in an `aquakin.yaml` beside the
+  flowsheet (or call `aquakin.study.set_csv_style`, or use **Results tables** in
+  the editor's Studies tab), and each run writes its CSV tables with semicolons
+  between fields and decimal commas. The editor gives the style chosen last to the
+  next project you set up a study in. aquakin reads tables in either style,
+  including calibration data and influent tables saved from such a spreadsheet,
+  and the `aquakin mcp` server gains `project_settings` and `set_csv_style`.
+- A stream a simulation in time did not save, such as the return sludge or the
+  flow between two tanks, can be read afterwards: `read_results(path,
+  "stream:<name>")` rebuilds its flow, temperature and species from the unit
+  states the run saved, exactly as the run would have written them. It needs
+  every unit's state saved and the study fresh (or frozen), and says why when
+  either is missing. The `aquakin mcp` `query_results` tool takes the same table
+  name.
+- Charts of a plant's results. Each is a `ChartSpec` (`aquakin.core.charts`),
+  a plain description of the chart that goes to JSON: `to_svg` draws it as SVG
+  without any extra dependency, `to_png` as a PNG, `draw` on matplotlib axes
+  (the `plot` extra), and `summarize` describes it in words.
+  - `aquakin.plant.stream_chart` charts channels of one or more streams
+    (species, flow, temperature in °C, measurements such as TN, TSS and BOD, or
+    a measure expression) over time, from a solution in memory or from saved
+    results alike, with each channel's unit. `sol.plot(...)` is now drawn the
+    same way and gives the same figure as before.
+  - `aquakin.plant.comparison_chart` draws one channel of one stream across
+    several runs, a line per run named as you name it, and
+    `aquakin.study.study_comparison` does the same for study folders.
+  - `aquakin.plant.compliance_chart` shows how a plant met a permit limit: the
+    limited series (a load limit's as the mass flow), the limit, the period
+    means as steps and the worst period shaded, with the statistic, its value
+    and the verdict in words, all as `evaluate_plant` judged them.
+  - `aquakin.study.study_charts` draws a study's charts: a run in time's
+    channels of a stream, a calibration's fit against its data, a profile's rise
+    against its threshold, a posterior's histogram per parameter, and an
+    `evaluate` study's chart per limit (of a simulation in time, while it is
+    fresh). The flowsheet editor's Results view now shows these charts, so they
+    match the charts drawn in a notebook.
+- Each species in a model file can declare its `phase:` (`soluble`,
+  `particulate` or `gas`), and the compiled model lists them as
+  `model.species_phases`. The clarifiers' settling species, a biofilm's
+  diffusing species, the digester gas states a measure leaves out, and the
+  editor's suggested solids now follow the declared phase instead of the species
+  name, so a particulate need not be named `X...`. A species without `phase:` is
+  classed by its name as before, and every shipped model declares the phase of
+  every species, so no shipped result changes.
+- Each study run writes `results/index.yaml`, listing every result table with
+  its columns (grouped by stream), rows, time range and units, and a run in time
+  also writes `results/statistics.yaml`: for every series it saved (streams,
+  measured channels, unit states, fitted curves), the minimum, maximum, mean,
+  time-weighted mean, 5th / 50th / 95th percentiles and final value, and for
+  each stream that carries its flow, each concentration's flow-weighted mean and
+  mean load (in mass per time, such as `g_N/d`); temperatures are in °C. The
+  new `aquakin.study.read_results(path, table, columns=, t=, every=, stats=)`
+  reads just the columns, time window and rows you ask for, or their statistics
+  (from that file for a whole table, computed afresh for a time window or a
+  stride), so a long run is not loaded whole. The `aquakin mcp` server gains
+  `query_results`, which an AI assistant uses the same way.
+- New shipped model `asmn_n2o`: the Activated Sludge Model for Nitrogen of
+  Hiatt & Grady (2008), with four-step heterotrophic denitrification through NO
+  and N2O, combined with the two-pathway ammonia-oxidizer N2O model of Pocquet et
+  al. (2016). It keeps the ASM1 state names, so it runs in `build_bsm1` with N2O
+  and NO stripped by `Aeration(stripped=...)`. The nitrogen demand that drives
+  assimilative nitrate reduction is written in consistent units (g N), which the
+  published equations are not.
+- Python 3.14 and 3.15 are now supported and tested.
+- `IFASUnit` / `MBBRUnit` take a `matrix_diffusivity`: how far a growing biofilm
+  mixes its attached species into one another. Advection alone stratifies a
+  multispecies film as sharply as the species' growth rates differ; this is the
+  one-dimensional stand-in for the spreading a two-dimensional model resolves, and
+  raising it walks the film from that stratification toward an even distribution.
+  One value serves every attached species, so the mixing moves composition without
+  moving mass and the film stays at its `biofilm_density`. Needs
+  `dynamic_thickness=True`.
+- `aquakin mcp` has `chart` and `compare` tools: an AI assistant can now see a
+  study's results as pictures, with their numbers in words. `chart` draws
+  channels of streams of a run in time on one chart, over a time window and with
+  a permit limit, or the charts the editor shows for a calibration, a profile, a
+  posterior and an evaluation; `compare` draws a channel across several runs, so
+  scenarios can be shown side by side. The `mcp` extra now brings matplotlib,
+  which draws them as PNG; without matplotlib, the tools answer in SVG text.
+- `aquakin.dgsm` and `Plant.dynamic_dgsm` can draw their inputs from Gaussian
+  priors, as `Plant.steady_state_dgsm` does: pass
+  `inputs=aquakin.InputDistribution("normal", transforms=[...])`. Each range is
+  read as the ±2σ band of a Gaussian prior in the parameter's
+  calibration-transform space (log-normal for a rate), the screen samples that
+  prior, and the Sobol bound uses the prior variance in place of the uniform
+  range width. The result records the constant in `poincare`, and
+  `convergence()` uses it.
+- `aquakin.study.estimate_results(path)` says how many rows, columns and bytes a
+  study's run will write before it runs, and warns above 200 MB with what to save
+  less of. The editor shows the warning when a run starts (the run goes ahead),
+  and `aquakin mcp` gains an `estimate_results` tool.
+
+### Changed
+
+- The ASM models (`asm1`, `asm2d`, `asm2d_tud`, `asm3`, `asm3_biop` and the
+  `asm3_2step` family) now declare each species' COD, N and P content in their
+  model files, as expressions of their nutrient fractions, in place of a table
+  built in code from species names; the numbers are unchanged. `asm2d_chemp`'s
+  iron species now declare theirs, so that model has a composition table,
+  conservation checks and `COD` / `TN` / `TP` measured channels. A model file
+  that `extends:` a shipped ASM model and adds species must declare
+  `composition:` on the species it adds (`composition: {}` for one that carries
+  none). A model file with a shipped model's species that declares no
+  composition, as in a study frozen before this change, still reads that
+  model's table.
+  Because those model files changed, a live study of a plant on one of them
+  reads as stale until it is run again (its results are the same); a frozen
+  study is unaffected.
+  A model that declares `composition:` must declare it on every species: one left
+  out is refused at load, rather than silently counted as carrying nothing. Write
+  `composition: {}` for a species that carries none of the quantities (as
+  `wats_sewer` now does for `S_CO2`). An `auto` stoichiometric coefficient is
+  refused when its balance would read a content written as an expression. ([#727](https://github.com/DeGrootResearchGroup/aquakin/issues/727))
+- `CalibrationResult.predictive_band`, `profile_likelihood` and
+  `plant_profile_likelihood` now skip only a draw or grid point whose solve
+  failed (it ran out of steps or went non-finite). Any other error, such as a
+  wrong name or a bug in an `observation_fn`, now propagates instead of
+  silently thinning the band or turning every grid point into a gap. ([#729](https://github.com/DeGrootResearchGroup/aquakin/issues/729))
+- `DispersedFlowReactor` and `TanksInSeries` with a long line of cells solve
+  several times faster. Under the default `IntegratorConfig(colored_jacobian="auto")`
+  they form their Jacobians by graph colouring and factorize the banded matrix
+  block by block instead of as a dense matrix: `solve` from 50 states (about four
+  times faster at 160 cells), `solve_sensitivity`'s simultaneous corrector from
+  120 states (about three times faster), and `steady_state`'s iterations and
+  implicit-function-theorem gradient from 50 states (a 13-species model on 160
+  cells reaches its steady state about twenty times faster). The results are the
+  dense solve's to round-off, and the sensitivities agree with it well inside
+  the solver's tolerance. `colored_jacobian=False`, or
+  `SensitivityConfig(shared_factor=False)` for the sensitivities, keeps the dense
+  solve. Colouring a large Jacobian (a few thousand states) also no longer spends
+  tens of seconds before the first solve. ([#946](https://github.com/DeGrootResearchGroup/aquakin/issues/946), [#1188](https://github.com/DeGrootResearchGroup/aquakin/issues/1188))
+- `DispersedFlowReactor` takes its length and number of cells as one
+  `AxialGeometry(length, n_cells=50)`, in place of the `length` and `n_cells`
+  arguments: write `DispersedFlowReactor(model, conditions,
+  AxialGeometry(30.0, n_cells=40), velocity=0.5, dispersion_number=0.05)`. ([#947](https://github.com/DeGrootResearchGroup/aquakin/issues/947))
+- An IFAS unit's `diffusivity` and `boundary_diffusivity` can now be set in a
+  flowsheet spec and in the editor, as a number; a per-species array is still
+  given from Python, and saving one is refused with that reason. Its
+  `detachment_law` is a choice among `"quadratic"`, `"linear"`, `"constant"` and
+  `"balance"`, so the editor offers a list and a misspelled law is refused with
+  the four it may be. ([#968](https://github.com/DeGrootResearchGroup/aquakin/issues/968))
+- `profile_likelihood` and `aquakin.plant.plant_profile_likelihood` now check the
+  extra keywords they pass to their inner fit (`calibrate` or `Plant.calibrate`)
+  before any fit runs. An unknown one raises a `TypeError` that names the profile
+  function, suggests the closest valid keyword and lists those it forwards,
+  rather than the inner fit's bare "unexpected keyword argument" from the first
+  grid point. `plant_profile_likelihood` profiles parameters only: `profile_ic=`
+  is refused this way. ([#968](https://github.com/DeGrootResearchGroup/aquakin/issues/968))
+- The priors of a fit or a Fisher information are now one argument,
+  `priors=aquakin.PriorConfig(extra={name: (mean, std)}, use_model=True)`, in
+  place of the `priors=` dict and `use_priors=` flag, in `calibrate`,
+  `profile_likelihood`, `Plant.calibrate`, `fisher_information`,
+  `rank_experiments`, `optimize_experiment`, `plant_fisher_information` and
+  `plant_rank_sensor_sets`. `priors=None` applies no rate prior. Each function
+  keeps what it did by default: the fits apply the model's declared priors
+  (`PriorConfig()`), and the Fisher and design functions apply none (`None`).
+  To update a call, write `priors={...}` as `priors=aquakin.PriorConfig(extra={...})`,
+  `use_priors=False` on a fit as `priors=aquakin.PriorConfig(extra=..., use_model=False)`
+  (or `priors=None` when it gave no priors), and `use_priors=True` on a Fisher or
+  design function as `priors=aquakin.PriorConfig(extra=...)`. A `priors=` dict is
+  refused with a `TypeError` that says this. Explicit priors given to a Fisher or
+  design function now always apply; before, they were silently ignored unless
+  `use_priors=True`. ([#968](https://github.com/DeGrootResearchGroup/aquakin/issues/968))
+- `Plant.steady_state` and `Plant.run_to_steady_state` scale a state that starts
+  near zero by a millionth of the largest warm-start value in its own unit,
+  instead of a fixed 1e-6 in whatever units the state is in. A population that
+  starts empty no longer throws the solver off course (on an A2O with
+  phosphorus- and glycogen-accumulating organisms it converged in 37 iterations
+  where it took 150 or failed), and a unit in kg/m3 beside one in g/m3 is scaled
+  in its own units. Steady states are unchanged within the solver's tolerance;
+  an explicit `scale_floor` is used as before. ([#974](https://github.com/DeGrootResearchGroup/aquakin/issues/974))
+- `aquakin mcp` lists its tools in about a fifth less of the assistant's context
+  window: the argument schemas no longer repeat each argument's name as a title,
+  and the longest tool descriptions are shorter, with what each kind of study
+  charts moved to the "Charts" section of the AI-assistant guide page. ([#1108](https://github.com/DeGrootResearchGroup/aquakin/issues/1108))
+- The coloured Jacobian that speeds up plant solves and `stable_adjoint` gradients
+  now reads which of a unit's state entries its outlets use from the unit's own
+  `compute_outputs`, rather than guessing from the state layout. A custom unit
+  needs no declaration for it, and plants with a hydraulic delay or a storage tank
+  get a tighter pattern (fewer Jacobian evaluations per step). ([#1147](https://github.com/DeGrootResearchGroup/aquakin/issues/1147))
+- aquakin now requires PyYAML 6.0.1, pydantic 2.0.2 and diffrax 0.7.2 or later,
+  and its optional extras pandas 2.2.2 and matplotlib 3.8.4 or later. Older
+  releases of PyYAML and pydantic (6.0; 2.0 and 2.0.1 through their
+  pydantic-core) have no package for Python 3.12 and no longer build from
+  source, older pandas and matplotlib were built against numpy 1 and fail to
+  import alongside the numpy 2 that JAX needs, and under diffrax 0.7.0 and 0.7.1
+  stiff reactor and plant solves could stop with "hit its integrator step
+  budget", because their Newton iteration could call a step diverged after its
+  first iteration. Upgrading aquakin brings these packages up to working
+  versions. SciPy 1.15 is required too (below). ([#1186](https://github.com/DeGrootResearchGroup/aquakin/issues/1186), [#1208](https://github.com/DeGrootResearchGroup/aquakin/issues/1208))
+- `Plant.solve` now uses the coloured (sparse) Jacobian for the dynamic solve of a plant of at least 50 states under the default `IntegratorConfig(colored_jacobian="auto")`, as the reverse-mode gradient already did. That covers BSM1 and BSM2, but not a plant of a few tanks. The trajectory is the dense solve's: bit for bit on BSM1 and BSM2, and within round-off on BSM2 with its controllers, reject storage and bypass. Repeated solves are 1.3–2.4 times faster, and a plant's first solve costs about 3–7 s more on the smallest plants past the gate. `colored_jacobian=False` keeps the dense solve.
+  The first coloured solve of a reactor or plant of a new size starts faster: the
+  structural Jacobian pattern is now traced in a fraction of a second rather than
+  two to three seconds, since the tracer no longer compiles each small operation
+  it evaluates. ([#1232](https://github.com/DeGrootResearchGroup/aquakin/issues/1232), [#1254](https://github.com/DeGrootResearchGroup/aquakin/issues/1254))
+- **Breaking:** every reactor (`BatchReactor`, `PlugFlowReactor`,
+  `BiofilmReactor`, `ParticleTrackReactor`, `CFDReactor`) now takes its solver
+  configuration as one keyword, `settings=aquakin.SolverSettings(...)`, as
+  `DispersedFlowReactor` and `TanksInSeries` do, and so does
+  `integrate_ensemble`. The loose `rtol=`, `atol=`,
+  `integrator=` and `diff=` keywords are removed, and passing one raises a
+  `TypeError`. Move them into `SolverSettings`, which has the same fields and
+  the same defaults, so results do not change: write
+  `aquakin.BatchReactor(model, conditions, settings=aquakin.SolverSettings(rtol=1e-8, atol=atol, integrator=aquakin.IntegratorConfig(dtmax=0.01)))`
+  where you wrote
+  `aquakin.BatchReactor(model, conditions, rtol=1e-8, atol=atol, integrator=aquakin.IntegratorConfig(dtmax=0.01))`.
+  `Plant.solve` keeps its `rtol=`, `atol=`,
+  `integrator=` and `diff=` keywords, and `calibrate` and `sensitivity` their
+  `diff=`.
+- A `BatchReactor` or `BiofilmReactor` compiles its solve once for all time
+  spans, and a reactor's `solve_sensitivity` (batch, plug-flow and biofilm) once
+  per `t_eval` shape: a solve to a new end time (or from a new start time)
+  reuses the compiled program instead of compiling another, which took about a
+  second for a small model. Repeated `fisher_information` calls, design studies
+  whose designs end at different times, and sweeps over the solve duration no
+  longer pay a compile per end time. The results are unchanged.
+- A custom plant unit gets plant parameters for its operating settings only by
+  inheriting `FlowParameterized`; a unit that defines `flow_param_defaults`
+  without it no longer gets a parameter block.
+- A rate expression that cannot be read now names what was expected and what was
+  found in words, as the time-expression and measure languages already do:
+  `Expected ']' at position 6, got the end of the expression` instead of
+  `Expected ('RBRACK',) at position 6, got EOF ('')`. The position and the error
+  type (`ParseError`) are unchanged.
+- A simulation in time now saves every unit's state over time, one table per unit
+  (`results/states/<unit>.csv`), and the plant's boundaries (the influents that
+  enter it and the streams that leave it) beside the streams it names, so nothing
+  the solve computed is lost. Set `states: none` (or a list of units) and
+  `boundaries: false` in the study to save less. A simulate study that names no
+  stream or observable is now accepted, since it saves these.
+- In the flowsheet editor, an influent's composition is a field per species of
+  its model, each labelled with its unit and description, instead of one text box
+  of `name: value` entries. Leave a species empty to leave it out of the feed;
+  each value may still be a number or an expression of time.
+- Reading a stream from a solution (`plant.stream`) no longer resolves the whole
+  plant again on each call to find out whether the stream carries an
+  indicator-organism density: that density now comes from the one cached
+  reconstruction of every stream. Evaluating a BSM2 plant, which reads seventeen
+  streams and solves the digester's pH in each resolve, takes about 23 s instead
+  of 150 s on held states.
+- The HOBr acidity constant of the `ozone_bromate` model is now one model-level
+  parameter, `pKa_HOBr`, shared by both hypobromite reactions; it was
+  `O3_OBr_oxidation.pKa`. Its value is unchanged (8.8). Code or saved calibrations
+  that address the old name must use `pKa_HOBr`, and the model's parameter vector
+  now starts with it, so a parameter looked up by position has moved by one.
+- The `asm3_2step` models (and the anammox, comammox and N₂O variants) no longer
+  declare the electron-equivalent factors `iCOD_NO3NO2`, `iCOD_NO2N2`, `iNO3_N2`,
+  `iO2_AOB` and `iO2_NOB` as parameters. Electron counts fix them (8/7, 12/7,
+  40/14, 48/14 and 16/14 g per g N), and calibrating any one of them broke the
+  model's COD balance. They are now written into the stoichiometry as those
+  fractions. Simulation results are unchanged; a calibration that named one of
+  them must drop it, and these models' parameter vectors are five entries shorter.
+- The flowsheet editor has a new look: a deep water-blue top bar with the
+  application icon, teal action buttons, IBM Plex type (shipped with the editor,
+  so it still works offline), a drafting-grid canvas, and unit cards with a header
+  tinted by their category and their key values in a monospace face. The palette
+  has a search box, and the selected unit's form opens under a header in its
+  category's colour. Light and dark themes both follow the new colours.
+- The flowsheet editor opens in a window of its own instead of a browser tab, and
+  closing the window stops it. The installers now add aquakin to the computer's
+  applications without a terminal window: an app in Applications on macOS
+  (replacing the Desktop launcher earlier installers wrote), Start menu and
+  Desktop shortcuts on Windows, and an applications-menu entry on Linux.
+  `aquakin-ui --browser` keeps the browser tab, and `aquakin-ui
+  --install-launcher` adds the launcher to an existing installation. On Linux the
+  window needs Python's GTK or Qt bindings; without them the editor opens in the
+  browser as before.
+  In the editor's own window, **Open** and **Save** use the computer's file
+  dialogs: Open asks which flowsheet to open, Save asks where to keep a flowsheet
+  that has no file yet, and a new **Save as** button saves a copy elsewhere. A
+  file you agree to replace in the Save dialog is replaced. In a browser tab the
+  path is still typed in the toolbar.
+  The `ui` extra now depends on pywebview 6.0 or later.
+- The flowsheet editor's steady-state results show a stream value too small to
+  measure (below 1e-9, such as what a solver leaves of a washed-out population) as
+  "≈ 0" instead of a number like `7.149e-14`. Parameters and statistics keep
+  their exact values.
+- The flowsheet editor's unit form has a name field for each output stream,
+  suggesting the names a plant evaluation reads (effluent, wastage, ras,
+  internal_recycle); studies and their results then show the stream by that name.
+  All five tabs of the editor's side panel now fit without scrolling. Spec files,
+  studies and results summaries no longer contain YAML anchors (`&id001`) where two
+  entries hold the same value, and a spec leaves out unset influent and effluent
+  endpoints instead of writing them as `null`.
+- The flowsheet editor's unit form names settings in words ("DO setpoint",
+  "Number of layers", "kLa signal") instead of their Python names, and its choices
+  read the same way. Settings most plants leave at their defaults, such as port
+  names and correction factors, are folded into a "More settings" group. When a
+  unit is switched to another model, the form offers to move the units wired to it
+  without a translator to that model in one step, which Undo reverses. A spec
+  error no longer starts with a Python exception's class name.
+- The positivity limiter now slows each process as a whole, by the depletion of
+  its most-depleted reactant, instead of trimming each species' net consumption
+  on its own. Every reaction stays balanced, so a limited model conserves COD,
+  nitrogen, phosphorus and every other quantity its stoichiometry balances: the
+  old limiter lost about 1e-3 of the flux on `asm2d` wherever a species was
+  below the threshold. Results of `asm2d`, `asm2d_chemp`, `wats_sewer` and the
+  plants built on them change wherever a species falls below the threshold; on
+  the A2O plant the steady state moves by at most 0.4 % in the reactors and
+  2.8 % in a clarifier layer, and is closer to the unlimited solution than
+  before.
+- The quasi-random designs behind `dgsm`, `sobol_indices` and the other sampling
+  screens now seed SciPy's Sobol and Latin-hypercube samplers through `rng=`,
+  the keyword SciPy is moving to, instead of the legacy `seed=`. The same `seed`
+  draws different points than in earlier releases, so screening results for a
+  given seed change, by the sampling error of the design and not systematically.
+  aquakin now requires SciPy 1.15 or later, where `rng=` was introduced.
+- The shipped composition table for the ASM and ADM1 families now takes each
+  model's biomass and storage species from its `populations:` block rather than
+  from a fixed list of species names. Every shipped model gives the same table as
+  before; a model that extends one and changes its populations now gets
+  composition content that matches.
+- `BiofilmReactor.steady_state` now warns (`RuntimeWarning`) when its iteration
+  stops without reaching `rtol`, giving the iteration count and residual. Such a
+  result is the last iterate, not a steady profile; raise `newton_steps`, give a
+  closer `C0`, or integrate forward first with `warmup=`. The result's
+  `converged` flag still says the same thing, and under an outer `jit` / `grad`
+  trace, where no warning can be raised, it is the only signal.
+- `IFASUnit` (and `MBBRUnit`) now resolve the biofilm into **8 layers by
+  default**, down from 16. The surface boundary condition is applied at the film's
+  outer face, which makes the depth discretization second order, so 8 layers are
+  roughly ten times more accurate than the 16 they replace while halving the
+  biofilm state. Raise `n_layers` where the bulk concentration itself must be
+  tight; a model that passed `n_layers` explicitly is unaffected.
+- `aquakin.study.study_results` no longer returns time series: a simulation's
+  values in time, a calibration's `fitted` and `data` channels and a posterior's
+  draws are read with `aquakin.study.read_results`. Its reply now carries the
+  results `index` instead. Scripts that read `results["streams"]`,
+  `results["measured"]`, `results["t"]`, `results["fitted"]` or `results["data"]`
+  from a run in time should call `read_results(path, "streams")` (or
+  `"measured"`, `"fitted"`, `"data"`) instead. Steady-state values, summaries
+  and tables are returned as before.
+- `evaluate_bsm1` and `evaluate_bsm2` now compute their figures through
+  `evaluate_plant`, and give the same numbers. The BSM2 carbon dose counts every
+  dosing unit's COD rather than only a unit named `external_carbon`, and
+  `build_bsm2` registers the stream `thickener_underflow`.
+
+### Deprecated
+
+- The `input_dist=` and `input_transforms=` keywords of
+  `Plant.steady_state_dgsm` and `Plant.dynamic_dgsm` are deprecated, with a
+  `FutureWarning`: pass `inputs=aquakin.InputDistribution("normal",
+  transforms=[...])`, the setting `aquakin.dgsm` takes too. ([#968](https://github.com/DeGrootResearchGroup/aquakin/issues/968))
+
+### Removed
+
+- `LaplaceConfig(eig_keep=...)`, deprecated and ignored since the Laplace
+  covariance became the full inverse of the Hessian, is removed: passing it now
+  raises `TypeError`. Use `aquakin.identifiability(..., eig_keep=...)` to flag
+  weakly identified directions. `LaplaceConfig`'s later fields (`fd_step`,
+  `dtmax`, `include_ic`) each move up one place if you passed them by position. ([#729](https://github.com/DeGrootResearchGroup/aquakin/issues/729))
+- `profile_likelihood` and `aquakin.plant.plant_profile_likelihood` no longer
+  take `warm_start`, `polish`, `polish_passes`, `polish_tol` or `anchor`. They
+  take them as `sweep=aquakin.SweepConfig(warm_start=..., polish=...,
+  polish_passes=..., polish_tol=..., anchor=...)`, one setting shared by the two
+  profiles. A call that still passes one of the old keywords raises a
+  `TypeError` naming the `SweepConfig` to pass instead. The defaults are
+  unchanged. ([#968](https://github.com/DeGrootResearchGroup/aquakin/issues/968))
+- `Plant.solve_sensitivity` no longer takes `rtol`, `atol`, `sens_rtol`,
+  `sens_error_control`, `factormax`, `dtmax`, `max_steps` or `corrector`. It
+  takes them as `settings=aquakin.plant.PlantSensitivitySettings(rtol=...,
+  corrector=...)`, one value that can be built once and reused. The defaults are
+  unchanged. `Plant.dynamic_sensitivity`, `Plant.dynamic_dgsm` and the
+  `sensitivity_options=` of `aquakin.plant.plant_fisher_information` still take
+  these settings as plain keywords, and now name any keyword they do not know. ([#968](https://github.com/DeGrootResearchGroup/aquakin/issues/968))
+- `BatchReactor`, `PlugFlowReactor` and `BiofilmReactor`'s `solve_sensitivity`
+  no longer take `sens_rtol`, `sens_atol`, `param_scale` or `shared_factor`.
+  They take them as `options=aquakin.SensitivityConfig(rtol=..., atol=...,
+  param_scale=..., shared_factor=...)`, as `DispersedFlowReactor` and
+  `TanksInSeries` do, so every reactor's sensitivity solve is configured the same
+  way. A call that still passes one of the old keywords raises a `TypeError`:
+  move it into a `SensitivityConfig` (`sens_rtol` becomes `rtol`, `sens_atol`
+  becomes `atol`). `forward_sensitivity` passes `options=` through. The defaults
+  are unchanged.
+- aquakin now requires Python 3.12 or later, and jax and jaxlib 0.12.1 or later.
+  Python 3.11 is no longer supported: JAX stopped releasing for it at 0.10, so it
+  ran an older JAX than every other Python, which the test suite did not cover.
+  The higher JAX floor also rules out 0.10.0 and 0.10.1, under which a second
+  derivative through a steady-state solve (a Hessian with respect to a parameter
+  of a plant or reactor steady state) failed with a `TypeError` raised inside JAX.
+
+### Fixed
+
+- `compile_model` no longer changes the spec it is given: an `auto`
+  stoichiometric coefficient used to be replaced by its resolved value in the
+  caller's `ModelSpec`, so the spec no longer said `auto` once compiled. A
+  failure while reading a named expression, a stoichiometric coefficient or a
+  composition content that is not a parse error (such as a nesting deeper than
+  Python's recursion limit) now propagates as itself, as it does from a rate
+  expression, rather than being reported as an expression that could not be
+  parsed. ([#727](https://github.com/DeGrootResearchGroup/aquakin/issues/727))
+- A unit shown on a compiled model (`model.species_units`) now writes its
+  exponents as superscripts for every unit symbol the unit checks read. `K-1`,
+  `bar-1`, `kmol-1` and `mg2` used to keep their plain digits, because the display
+  formatter kept its own, shorter list of symbols. ([#727](https://github.com/DeGrootResearchGroup/aquakin/issues/727))
+- A model file whose `extends:` names its base with a Windows path separator
+  (`sub\asm1_variant`) now takes its shipped base's composition table, so its
+  COD, TN and TP channels and mass balance work as they do for a `/` path. A
+  loaded model's composition base is now the `extends:` chain it was built from,
+  recorded when it was loaded: editing or removing one of those files afterwards
+  no longer changes it. ([#727](https://github.com/DeGrootResearchGroup/aquakin/issues/727))
+- An influent given a clock that is not a unit of time, such as
+  `InfluentExpression(model, Q=..., time_unit="hours")` or
+  `series.in_time_unit("hours")`, now raises a `ValueError` saying so. It used to
+  be read as no conversion at all, so the feed ran on the wrong clock. In the
+  flowsheet editor, an influent's `Q` is labelled in the unit its `units:` declares,
+  or per the clock its `units: {t: ...}` sets, which is how the flowsheet reads it. ([#832](https://github.com/DeGrootResearchGroup/aquakin/issues/832))
+- When `Plant.steady_state` falls back to integrating forward
+  (`method="ptc->forward"`), the forward run now holds the influent at its value
+  at `influent_time`, as the pseudo-transient solve does. With a time-varying
+  influent it used to follow the recorded influent from t = 0. It could then
+  settle under a later feed and report that state as converged. The fallback
+  with `design=` overrides now runs the same integrator as the one without them,
+  so on BSM1 its steady state moves by up to about 1e-5 relative, within the
+  default `tol`. A `"ptc->forward"` result no longer carries a `solution`. ([#832](https://github.com/DeGrootResearchGroup/aquakin/issues/832))
+- Saving and reopening a flowsheet whose plant clock is not its model's (an
+  hourly `Plant(time_unit="h")` running ASM1, whose rates are per day) no longer
+  changes its influents. A flowsheet file's influent `Q`, and the `t` of its
+  expressions and tables, are now read on the plant's clock, as the editor labels
+  them: `Q: 100` on an hourly plant is 100 m³/h, where it used to be read as
+  100 m³/d. An influent written on another clock says so with its own
+  `time_unit:`, and one in other units lists them under `units:`; `to_spec` writes
+  both when they are needed, keeps pointing at the influent table a feed was read
+  from, and no longer drops a pattern's `units` and `time_unit`. Flowsheets on a
+  clock of days, as every BSM flowsheet is, read exactly as before, but the
+  fingerprint of any flowsheet with an influent changes once, so its studies
+  report themselves stale after the upgrade. ([#832](https://github.com/DeGrootResearchGroup/aquakin/issues/832))
+- A plant holding a unit with no model (an `ExpressionController` that senses
+  nothing) no longer breaks species look-ups on the plant. `plant.list_species`,
+  `PlantSolution.C_named` and `PlantSolution.to_dataframe` used to fail with
+  `AttributeError: 'NoneType' object has no attribute ...`, on that unit and, for
+  `list_species`, on any other unit that is not a concentration unit. Now they give
+  the usual "not a concentration vector" error, and the unit's table has no species
+  columns. ([#838](https://github.com/DeGrootResearchGroup/aquakin/issues/838))
+- Plant sensitivities given a parameter vector shorter than
+  `plant.parameter_names()`, such as the kinetic-only vector the BSM2 examples
+  pass, now read the flow setpoints at their defaults, as the solves already do.
+  Before, `plant.steady_state_sensitivity` and `plant.dynamic_sensitivity` asked
+  for a setpoint past the end of the short vector (`wrt=["underflow_split.ras"]`)
+  silently returned the sensitivity to the last kinetic parameter, or zero, under
+  the setpoint's name; `plant_fisher_information` and `plant_rank_sensor_sets`
+  failed with an `IndexError`, and `plant_profile_likelihood` of a setpoint never
+  moved it off its default. With `wrt` omitted, the columns are still the entries
+  of the vector you passed.
+
+  `plant.solve_sensitivity` without `atol=` now uses the same per-component
+  tolerance floor as `plant.solve`, from both the initial state and the units'
+  default states, as its documentation said. From an initial state with zeros in
+  it the old floor was far tighter (down to about 1e-12), so results computed with
+  the default tolerance can change slightly and such solves may run faster.
+
+  `plant.dynamic_sensitivity` and `plant.dynamic_dgsm` in reverse mode now refuse
+  `dtmax=` up front with advice you can follow (drop it, or use `mode="forward"`),
+  instead of an error that pointed at a setting these functions do not take. The
+  plant DGSM screens now reject a range whose upper bound does not exceed its
+  lower bound, as `aquakin.dgsm` does. ([#918](https://github.com/DeGrootResearchGroup/aquakin/issues/918))
+- A plant Gauss-Newton fit with
+  `diff=DifferentiationConfig(method="through_solve")` runs to completion in
+  both forward and reverse mode. Before, when the plant had already been solved,
+  every residual evaluation after the first failed with an XLA "argument count"
+  error, so the remedy the plant's gradient errors suggest did not work. ([#955](https://github.com/DeGrootResearchGroup/aquakin/issues/955))
+- `asm2d_chemp` conserves iron and phosphorus, and its solves no longer stall
+  when dissolved iron or phosphate runs out. The positivity limiter it inherits
+  from ASM2d slowed the loss of iron and phosphate on one side of each
+  precipitation reaction but not the other, so it created iron (about a
+  thousand-fold from the default seed solids) and stalled a batch near
+  depletion. The limiter now leaves the iron species and phosphate alone. Its
+  results change wherever these species were below 1e-3 in their own units. ([#977](https://github.com/DeGrootResearchGroup/aquakin/issues/977))
+- The `mode: equilibrium` precipitation solve (used by
+  `precipitation_metal_phosphate_equilibrium` and
+  `model.precipitation_equilibrium()`) now always reaches the equilibrium: every
+  total conserved, no mineral supersaturated, every mineral present on its
+  solubility. The previous solver could stop short and return amounts that put
+  more of an ion in the solids than the state held, most often at low totals,
+  which drained dissolved phosphate, iron and aluminium below zero; it also gave a
+  wrong equilibrium at the model's default state, so that model's results change.
+  A solve that does not meet the equilibrium conditions now returns NaN instead of
+  a plausible but wrong amount. ([#1014](https://github.com/DeGrootResearchGroup/aquakin/issues/1014))
+- The flowsheet editor no longer loses an edit typed into a unit's form just
+  after pressing Apply. The form now takes no input until the editor has applied
+  the changes (usually a fraction of a second), and an edit left unapplied is no
+  longer reset when the editor redraws the flowsheet after its checks or a move. ([#1060](https://github.com/DeGrootResearchGroup/aquakin/issues/1060))
+- The flowsheet editor's Apply button no longer keeps saying "Apply changes"
+  after a successful Apply when Apply was pressed right after typing, and a newly
+  selected unit's form no longer opens marked as holding unapplied changes. ([#1067](https://github.com/DeGrootResearchGroup/aquakin/issues/1067))
+- A plant with a recycle loop that nothing leaves (every exit returns to the
+  loop) is now refused with a `WiringError` naming the loop's units when it is
+  solved, run to steady state or differentiated, instead of running out of
+  integrator steps with a message about stiff transients. ([#1130](https://github.com/DeGrootResearchGroup/aquakin/issues/1130))
+- A control loop now reads the concentration it names. Controllers are evaluated
+  before the plant's streams, and they used to read the sensor unit's internal state
+  by position, so a loop sensing a unit whose state is not its outlet concentration
+  got a wrong value without any error. Examples: a DO loop on a Takács settler read
+  a layer's solids as oxygen, a loop on a `HydraulicDelayUnit` read flow times
+  concentration, and a law on an MBR permeate read the bulk liquor. Each unit now
+  declares which species its state fixes on each outlet, and the loop reads that
+  outlet. A closed-loop `Aeration`, a feedback `DosingUnit` or an
+  `ExpressionController` that reads a species its sensor cannot supply (an effluent
+  that follows its feed, such as a settler without `soluble_holdup` or a mixer) is
+  refused when the plant is built, with an error naming the unit, the outlet and the
+  species. A controller wired straight to an influent, which used to fail with a
+  `KeyError` inside the solve, is refused the same way. Plants that sense a reactor, which includes every shipped plant, give the
+  same numbers as before. ([#1147](https://github.com/DeGrootResearchGroup/aquakin/issues/1147))
+- `Plant.dynamic_dgsm` with `mode="reverse"` compiles its derivative once per
+  call instead of retracing the whole plant solve at every sample, so a reverse
+  screen runs many times faster (16 samples on a small CSTR plant: 58 s to 4 s). ([#1164](https://github.com/DeGrootResearchGroup/aquakin/issues/1164))
+- A reverse-mode gradient through the stable discrete adjoint now honours the
+  integrator's `max_steps`. `plant.solve` under `jax.grad`,
+  `Plant.dynamic_sensitivity` and `Plant.dynamic_dgsm` with `mode="reverse"`,
+  `Plant.adjoint_trajectory`, and `calibrate` with
+  `DifferentiationConfig(method="stable")` stop at the smaller of `max_steps` and
+  `DifferentiationConfig.adjoint_max_steps` instead of ignoring `max_steps`. The
+  adjoint's saved-trajectory buffer is that long, so a tighter `max_steps` also
+  lowers its memory. With the defaults (both 100 000) nothing changes. Running
+  out of steps there, or in any solve under `jax.jit`, `jax.grad` or `jax.vmap`,
+  now raises the same step-budget error, with its remedies, as a plain solve,
+  instead of Diffrax's generic "maximum number of solver steps" message. ([#1168](https://github.com/DeGrootResearchGroup/aquakin/issues/1168))
+- `Plant.solve(integrator=IntegratorConfig(colored_jacobian=True))` now integrates with the requested `order` and each solve's own Newton tolerances. It used to switch to Kvaerno5 whatever `order` said, and to keep the Newton tolerances of the plant's first coloured solve. So its trajectories differed from the dense solve's by up to about 40 times the dense solve's own error. A coloured forward solve now gives the dense solve's trajectory, about 1.8 times faster on the full BSM2 plant. ([#1231](https://github.com/DeGrootResearchGroup/aquakin/issues/1231))
+- A `HydraulicDelayUnit` whose `flow_outputs` is called without its state raises a
+  `ValueError` naming the unit, as a storage tank and a storage-fed SBR already
+  do, and `ad_union` given `n_states=0` raises a `ValueError` instead of
+  returning `None` for its pattern.
+- A plant solve wrapped in `jax.jit` without explicit parameters ran on the
+  differentiation path whenever the plant had an operating parameter (an
+  open-loop kLa, a pump flow), which is slower and gave results that differed
+  from the same solve run directly by up to about 1e-9. The default parameters
+  are now a constant inside the trace, so such a solve runs the forward solve
+  and gives the same result.
+- A plant whose units were added out of their flow order numbered its pump-flow
+  and kLa parameters differently before its first solve than after it, so a
+  parameter vector built by position before solving set the wrong values. The
+  order read before a solve is now the solve's, and a DO or dosing controller a
+  unit implies is part of it from the start.
+- A plant with an IFAS / MBBR unit can now be read back from its spec. Writing it
+  worked, but `Plant.from_spec` (and saving the spec to a file) refused it, saying
+  the unit's biofilm `diffusivity` could only be set from Python, although the
+  spec never set it.
+- An `InfluentExpression` that declares a flow unit (`units={"Q": ...}`) on a
+  model whose rate constants fix no time unit, and is given no clock of its own,
+  now raises `ValueError`. The unit used to be silently ignored, so the feed's
+  flow was read unconverted. Give the expression its clock with `time_unit=` (or
+  `units["t"]`). `InfluentSeries` is unchanged: it keeps such units and converts
+  from them when it is put on a clock.
+- Calibration checks now agree between the reactor and plant entry points.
+  `plant.calibrate(observation_units=...)` accepts measured channels: `Q` is in
+  m³ per the plant's time unit, `T` in K, `COD`, `TKN`, `NOx`, `TN` and `TP` in
+  g/m³, and a measure expression in the unit its terms share (it used to refuse
+  them as having no unit). `plant.calibrate` honours `diff.mode` and
+  `diff.check_finite` as `aquakin.calibrate` does, and refuses
+  `mode="forward", method="stable"` with advice for a fit. A plant fit refuses
+  negative observation times, as a reactor fit does. `profile_likelihood` and
+  `plant_profile_likelihood` refuse `OptimizerConfig(n_starts=0)` up front instead
+  of returning a profile of NaN, and `profile_likelihood` now takes `time_unit=`
+  and `diff=` for its inner fits. `fit()` refuses a NaN observation with a message
+  naming it, instead of failing in the linear solver; use `calibrate`, which masks
+  missing data. `calibrate` accepts an empty transform as "use the model's", as
+  the plant fit and the Fisher information already did.
+  `plant.calibrate`, `plant_fisher_information` and `plant_profile_likelihood`
+  given a kinetic-only `params` (shorter than `plant.parameter_names()`) now pad
+  it with the flow setpoints' defaults, so a free or profiled setpoint is fitted;
+  it used to stay at its start, or read the last kinetic parameter, silently.
+- Expressions of time and control laws now always do their arithmetic in JAX. A
+  division by zero gives `inf`, as it does inside a solve, instead of raising
+  `ZeroDivisionError` when the expression is evaluated at a plain Python number
+  (`compile_time_expression("1/t")(0.0)`) or divides by a zero constant
+  (`"Kp / Ti"` with `Ti = 0`).
+- In the flowsheet editor, the canvas's zoom buttons now keep their zoom (the next
+  unit dropped no longer frames the flowsheet again), and framing a few units no
+  longer enlarges them past full size. The unit form no longer moves its fields
+  while you type or after Apply: its hint always shows, and the line with
+  aquakin's verdict on the unit keeps one height and says "Checking" until the
+  applied settings have been checked, rather than showing the earlier error.
+- Model files, studies, scenarios and saved results are now read as YAML 1.2,
+  as flowsheet specs already were. A species or parameter named `NO`, `ON`, `Y`
+  or `N` no longer needs quotes (YAML 1.1 read it as a boolean and the model
+  failed to load); only `true` and `false` are booleans, and a number written
+  `1e-5` is read as a number. Files aquakin writes quote any name an older YAML
+  1.1 reader would misread, so they stay readable by other tools.
+  Ten shipped models (`adm1`, `asm2d`, `asm2d_chemp`, `asm2d_tud`, `asm3`,
+  `asm3_biop`, `ozone_bromate`, `uv_h2o2`, `precipitation_metal_phosphate_bounded`
+  and `precipitation_metal_phosphate_equilibrium`) write some numbers that way, so
+  their content hash changes although their values do not: a saved flowsheet or
+  study that uses one reports the model as changed, or its results as stale, once;
+  run it again to clear it.
+- Second derivatives taken through a steady state (`Plant.steady_state` or
+  `aquakin.plant.steady.solve_steady_state`, for example with `jax.hessian` or a
+  `jax.grad` of a `jax.grad`) are now correct. They used to leave out how the
+  steady state itself moves with the parameters, so they came out wrong without
+  any error (half the true value on a one-tank example). First derivatives and
+  `steady_state_sensitivity` are unchanged.
+- The `aquakin` command line starts under `python -OO`. Before, it failed with
+  `AttributeError` while building its argument parser, because `-OO` strips the
+  docstring the parser took its description from.
+- The biofilm surface boundary condition is now applied at the film's outer
+  **face** rather than at the first layer's centre. Applying it half a cell inside
+  the film overstated the bulk-to-surface flux to first order in the layer
+  thickness, which held the depth discretization to first order; it is now second
+  order, so halving the layer thickness quarters the error. At
+  `n_layers=16` the substrate flux of a thick, partially penetrated film
+  (`L_f/delta = 4`) moves from about 6% high to 0.16%, and results at every layer
+  count change accordingly for both `BiofilmReactor` and the `IFASUnit`.
+- The flowsheet editor's Spec tab now shows exactly the YAML that Save writes. It
+  used its own YAML 1.1 writer, so a name such as `1e5` appeared unquoted there,
+  although aquakin reads it back as a number under YAML 1.2.
+- The shipped `ozone_bromate` model now includes ozone's reduction of hypobromite
+  back to bromide (O3 + OBr- -> Br- + 2 O2, 330 M-1 s-1), which it was missing.
+  Without it the model consumed ozone about five times too slowly in a
+  bromide-containing water. Ozone residuals, ozone exposures and the bromate
+  formed in a given time therefore change; bromate formed per unit ozone exposure
+  barely moves. The model is now checked against the measured ozone decay rates
+  of Haag & Hoigné (1983) and the bromate formation of von Gunten & Hoigné (1994).
+- The shipped composition table now gives the readily biodegradable substrate
+  `SS` the phosphorus content `iP_SS`, as it already did for `SF`, `SI` and `XS`.
+  `asm3_biop`'s `check_conservation()` and mass balances no longer report a
+  phosphorus imbalance in hydrolysis and storage when `iP_SS` is moved off its
+  default of zero.
+- Three results that could be silently wrong now say so.
+  `register_rate_function` refuses a second function whose `KIND` another
+  registered function already uses; before, the two shared one batched kernel, so
+  a model could get the other function's rates from `rates()` and the solves.
+  `BiofilmReactor.steady_state` reports `converged`, `iterations` and `residual`
+  on its result, as `Plant.steady_state` does, so a run that stopped at
+  `newton_steps` is no longer mistaken for a steady profile. `Plant.solve` and
+  `BiofilmReactor.solve` now warn, as `BatchReactor.solve` already did, when a
+  `dtmax` cap is combined with `time_unit=`: `dtmax` stays in the native time
+  unit.
+- `TakacsClarifier` refuses an `area` or `height` that is not a positive finite
+  number, as every other unit does for its sizes. `PlantSolution.plot` given an
+  unknown unit raises the hinted `UnknownUnitError` instead of a bare `KeyError`,
+  and neither `plot` leaves an empty figure behind when a name is unknown.
+  Switching a solved plant's temperature model with `set_temperature_model` now
+  gives the same results as a plant built with that model: a plant solved under
+  `HeatBalanceTemperature` and then switched to `AlgebraicTemperature` used to
+  keep a recycle temperature map frozen at its initial state.
+  `plant.activated_sludge_reactors()` counts only aerated reactor units (CSTR,
+  MBR, IFAS), not any unit that happens to have an `aeration` attribute.
+- `aic`, `aicc`, `bic` and `compare_models` given a `CalibrationResult` that
+  carries a log-likelihood but not how many quantities it estimated from how many
+  observations raise a `ValueError` saying so, instead of a `TypeError` from
+  inside the arithmetic. A result returned by `calibrate` or `Plant.calibrate`
+  records both, as before.
+- `aquakin mcp`'s `run_python` stops everything a script started when it times
+  out, reads output that is not UTF-8 instead of failing, keeps only the end of a
+  long output in memory, lets a script import the project's own modules, and
+  refuses a `save_as` path that leaves the project through a link or `..`.
+  `run_study` no longer reports a run that began and then failed as one that
+  never started.
+- `calibrate(reactor, ..., laplace=LaplaceConfig(dtmax=...))` works for a
+  `BiofilmReactor`. The tighter-capped reactor for the Laplace Hessian is now a
+  copy of the fitted one, so it keeps the biofilm's layers and geometry; it used
+  to be rebuilt from the model, conditions and settings alone, which failed with a
+  `TypeError`.
+- `check_nitrogen()` no longer flags the anoxic reactions of a model that tracks
+  N2 as a state (ASM2d, ASM2d-TUD, ASM3, the ASM3 two-step models and ASM3-bioP).
+  It credited the nitrate those reactions reduce as N2 gas leaving the model,
+  although the model's own N2 state already balanced it, so it reported
+  imbalances of 0.07 to 0.21 g N per unit rate on balanced reactions. The credit
+  now applies only to a model without an N2 state, such as ASM1, whose results
+  are unchanged.
+- `derived_TSS`, `derived_COD`, `derived_BOD` and `derived_TKN` given a
+  concentration array without `model=` raise a `TypeError` asking for the model,
+  instead of an `AttributeError` about `None`. A storage-fed `SBRUnit` or a
+  `StorageTank` whose `flow_outputs` is called without its state raises a
+  `ValueError` naming the unit.
+- `effluent_averages` and `effluent_quality_index` given a time vector without
+  `Q_traj` or `model` raise a `TypeError` naming the missing arguments, instead of
+  Python's `'NoneType' object is not subscriptable` from inside the integral.
+- `sludge_metrics` given a `reactor_units` entry with no fixed volume (a
+  splitter, say), and a custom temperature model whose `tracked_units` lists
+  such a unit, raise a `TypeError` naming the unit instead of an
+  `AttributeError` about `volume`.
+- `wats_sewer` now conserves nitrogen, phosphorus and sulfur. Endogenous
+  maintenance on heterotrophic biomass destroyed the biomass's nitrogen,
+  phosphorus and sulfur instead of returning them as ammonia, phosphate and
+  sulfate, and maintenance and sulfate reduction on readily biodegradable
+  substrate lost its organic sulfur. Aerobic or anoxic runs now give more
+  ammonia, phosphate and sulfate than before; anaerobic runs change only
+  through the sulfur that sulfate reduction returns.
+
 ## [0.4.0] - 2026-11-27
 
 This release lets an AI assistant work with aquakin, through `aquakin mcp`, a
@@ -1550,6 +2445,7 @@ functions integrated with [Diffrax](https://github.com/patrick-kidger/diffrax).
   sensitivity & calibration), the YAML model-authoring reference, a catalog of
   every shipped model, and an API reference generated from the public surface.
 
+[0.5.0]: https://github.com/DeGrootResearchGroup/aquakin/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/DeGrootResearchGroup/aquakin/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/DeGrootResearchGroup/aquakin/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/DeGrootResearchGroup/aquakin/compare/v0.1.0...v0.2.0
