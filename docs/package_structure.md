@@ -356,6 +356,7 @@ aquakin/
 │   ├── page.py / study_page.py         # the trame / Vuetify page; the Studies tab + dialogs
 │   ├── repeated.py                     # lists of records edited on the page (study dialog, unit form)
 │   ├── checks.py                       # aquakin's background checks of units and plant
+│   ├── spec_view.py                    # the Spec tab: the worker's text of the spec
 │   ├── files.py                        # open / save the spec, unsaved-edit questions
 │   ├── projects.py                     # New project: a template copied into a folder, then opened
 │   ├── disk.py                         # follows the project folder: reload a changed spec, relist studies

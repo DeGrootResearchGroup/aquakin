@@ -276,6 +276,67 @@ def test_the_spec_text_is_sent_only_while_the_spec_tab_is_open(make_editor):
     assert yaml.safe_load(ed.state.spec_text)["layout"]["tank1"] == [8.0, 9.0]
 
 
+
+def test_the_spec_text_is_what_save_writes_in_yaml_1_2(make_editor):
+    """The Spec tab shows aquakin's own writing of the spec: a name YAML 1.2
+    would read as a number (``1e5``) quoted, one only YAML 1.1 misread
+    (``NO``) bare-safe, and both read back as the text they are."""
+    from aquakin.utils.yaml_text import dump_yaml, load_yaml
+
+    ed, worker = make_editor(BSM1)
+    ed.state.ready()
+    ed.doc.meta["name"] = "1e5"
+    ed.doc.meta["streams"] = {**ed.doc.meta.get("streams", {}), "NO": "tank1.out"}
+    ed.state.panel = "spec"
+    ed.state.flush()
+    text = ed.state.spec_text
+    assert text == dump_yaml(ed.doc.to_spec())
+    assert "name: '1e5'" in text
+    shown = load_yaml(text)
+    assert shown["name"] == "1e5" and shown["streams"]["NO"] == "tank1.out"
+    assert yaml.safe_load(text)["streams"]["NO"] == "tank1.out"
+    assert worker.count("spec_text") == 1
+
+
+def test_the_spec_text_is_asked_off_the_loop_and_the_latest_edit_wins(make_editor):
+    """With a page served, the worker is asked from the executor; a second edit
+    before the first answer cancels it, so the tab ends on the second."""
+    ed, worker = make_editor(BSM1)
+    ed.state.ready()
+    threads = []
+    ask = ed._spec_text
+
+    def recording_ask(spec):
+        threads.append(threading.current_thread())
+        return ask(spec)
+
+    ed._spec_text = recording_ask
+
+    ed.state.panel = "spec"
+    ed.state.flush()  # no page served yet: asked here and now
+    opened = ed.state.spec_text
+    assert worker.count("spec_text") == 1 and threads == [threading.main_thread()]
+
+    async def go():
+        ed.on_move([{"id": "tank1", "position": {"x": 3.0, "y": 4.0}}])
+        ed.on_move([{"id": "tank1", "position": {"x": 8.0, "y": 9.0}}])
+        assert ed.state.spec_text == opened  # not asked on the page's thread
+        await until(lambda: ed.state.spec_text != opened)
+
+    asyncio.run(go())
+    assert yaml.safe_load(ed.state.spec_text)["layout"]["tank1"] == [8.0, 9.0]
+    assert worker.count("spec_text") == 2  # the first move's request was cancelled
+    assert threading.main_thread() not in threads[1:]
+
+
+def test_a_spec_the_worker_cannot_write_says_so_in_the_tab(make_editor):
+    ed, worker = make_editor(BSM1)
+    ed.state.ready()
+    worker.refuse["spec_text"] = "no spec today"
+    ed.state.panel = "spec"
+    ed.state.flush()
+    assert ed.state.spec_text == "# The spec could not be written: no spec today"
+
 def test_opening_the_studies_tab_lists_the_studies(make_editor):
     ed, worker = make_editor(BSM1)
     ed.state.ready()

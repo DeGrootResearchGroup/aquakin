@@ -43,7 +43,7 @@ tested, not asserted away.
 | `settings.py` | the user's preferences file (`AQUAKIN_UI_CONFIG` overrides); `tests/ui/conftest.py` points it at a temporary file, so a test never touches the user's |
 | `process.py`, `jobs.py` | starting / discarding child processes (below); `StudyRun`, one `aquakin study run --json` process per run |
 | `app.py` | `Editor`: state, drawing, undo, canvas events, the unit form, and the binding of every function below; do not grow it |
-| `checks.py`, `files.py`, `projects.py`, `studies.py`, `disk.py`, `page.py`, `study_page.py`, `unit_form.py`, `model_panel.py`, `model_page.py` | bound `Editor` concerns: checks; Open / Save; New project; studies; following the project folder as other programs change it; the page; the Studies tab; the unit form's redrawing choices and resending its rows; the Model tab and its page |
+| `checks.py`, `spec_view.py`, `files.py`, `projects.py`, `studies.py`, `disk.py`, `page.py`, `study_page.py`, `unit_form.py`, `model_panel.py`, `model_page.py` | bound `Editor` concerns: checks; the Spec tab; Open / Save; New project; studies; following the project folder as other programs change it; the page; the Studies tab; the unit form's redrawing choices and resending its rows; the Model tab and its page |
 | `model_form.py` | **pure**; the model panel's draft and the edit set it makes (only what changed, every value as typed: nothing here reads an expression or a number) |
 | `repeated.py` | the one implementation of lists of records edited on the page (`bound`, `redraw`, `add_button`, `move_button`, `remove_button`), shared by the study dialog and the unit form (composition, named numbers, phase table) |
 | `window.py`, `launcher.py` | the application window and the launchers: `.claude/rules/ui-desktop.md` |
@@ -140,7 +140,7 @@ that imports both. Keep it that way rather than copying knowledge across:
   `apply_form` / `reshape_form` send rows back on every path (`_resend_rows`).
   `fill` ignores `inert`: `tests/ui/test_browser_typing.py` refuses it while held.
 - **Removing a wired port asks first** (`Flowsheet.dropped_by`, then `confirm_apply`).
-  Icons are sent once; the spec text only while the Spec tab is open.
+  Icons are sent once; the Spec tab's text, the worker's `spec_text` (Save's writer: the page writes no YAML), only while it is open.
 - **aquakin's checks run in the background** (`schedule_checks`, after
   `CHECK_DELAY` of quiet), each unit and the plant cached by its spec, so the
   canvas never waits; "None" is claimed only after a check finished. Read the
