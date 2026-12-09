@@ -181,6 +181,12 @@ constant.
   argument is unknown, whatever its value.
 - **It follows the primal, not a `custom_jvp` rule**, so a custom derivative
   that is nonzero where its function is structurally constant would be missed.
+- **The walk evaluates primitives with NumPy, not by binding them.** Binding a
+  primitive eagerly compiles it for each new shape, which made a new reactor
+  size cost seconds. A NumPy rule in `core/jaxpr_numpy.py` is added only for a
+  result NumPy reproduces exactly (no transcendentals, powers or integer
+  division), with a case in `tests/unit/test_jaxpr_numpy.py` comparing it with
+  `primitive.bind`; anything else returns `None` and is bound.
 
 ## Parameter Namespacing
 

@@ -27,10 +27,11 @@ licence; its notice is in ``LICENSES/asdex.txt``):
   and ``scan`` iterate their carries to a fixed point.
 
 Data movement (reshape, broadcast, slice, concatenate, gather with known
-indices, ...) is handled by applying the primitive itself to arrays of element
-positions, so its index arithmetic is JAX's own; linear combinations (sums,
-cumulative sums, scatter-adds, ``dot_general``) by applying the primitive to 0/1
-indicator arrays, one per input entry.
+indices, ...) is handled by applying the primitive to arrays of element
+positions; a scatter by gathering operand positions, its transpose; sums and
+``dot_general`` by reducing or contracting the dependency rows. The common
+primitives are applied with NumPy (:mod:`aquakin.core.jaxpr_numpy`), since
+binding one compiles it for every new shape; the rest are bound.
 """
 
 from __future__ import annotations
@@ -43,6 +44,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from jax.extend import core as jex_core
+
+from aquakin.core.jaxpr_numpy import numpy_bind, scatter_targets
 
 __all__ = ["JacobianPattern", "jacobian_pattern"]
 
@@ -269,70 +272,62 @@ def _movement(walk: _Walk, eqn, ins: list[_Value]) -> list[_Value]:
     position_args, sources = [], [np.zeros((1, walk.n_in), dtype=bool)]
     for i, (var, val) in enumerate(zip(eqn.invars, ins, strict=True)):
         if i in index_ops:
-            position_args.append(jnp.asarray(val.known))
+            position_args.append(np.asarray(val.known))
             continue
         size = _size(var.aval)
-        position_args.append(
-            jnp.asarray((np.arange(size) + offset).reshape(var.aval.shape), dtype=jnp.int64)
-        )
+        position_args.append((np.arange(size, dtype=np.int64) + offset).reshape(var.aval.shape))
         sources.append(val.deps)
         offset += size
     params = dict(eqn.params)
     if name == "gather":
         params["fill_value"] = 0
-    try:
-        out = eqn.primitive.bind(*position_args, **params)
-    except (TypeError, ValueError) as exc:  # a primitive that will not take integer positions
-        return walk.dense(eqn.outvars, ins, f"{name} ({type(exc).__name__})")
+    outs = numpy_bind(name, position_args, params)
+    if outs is None:
+        try:
+            out = eqn.primitive.bind(*map(jnp.asarray, position_args), **params)
+        except (TypeError, ValueError) as exc:  # a primitive that will not take integer positions
+            return walk.dense(eqn.outvars, ins, f"{name} ({type(exc).__name__})")
+        outs = out if eqn.primitive.multiple_results else [out]
     table = np.concatenate(sources, axis=0)
-    outs = out if eqn.primitive.multiple_results else [out]
     return [_Value(table[np.asarray(o).reshape(-1)]) for o in outs]
 
 
-def _indicator_columns(walk: _Walk, ins: list[_Value], avals, data_ops) -> list:
-    """Per data operand, its dependency rows as a float array ``(*shape, n_in)``."""
-    return [
-        jnp.asarray(ins[i].deps.reshape(*avals[i].shape, walk.n_in), dtype=jnp.float64)
-        for i in data_ops
-    ]
-
-
-def _linear(walk: _Walk, eqn, ins: list[_Value], fn: Callable, data_ops, fixed_ops=()) -> list:
-    """Apply ``fn`` (a sum-like stand-in for the primitive) to 0/1 indicator
-    arrays, one input entry at a time: an output entry depends on the input
-    entries whose indicator reaches it."""
-    if any(ins[i].known is None for i in fixed_ops):
-        return walk.dense(eqn.outvars, ins, f"{eqn.primitive.name} (unknown indices)")
-    avals = [v.aval for v in eqn.invars]
-    cols = _indicator_columns(walk, ins, avals, data_ops)
-    fixed = [jnp.asarray(ins[i].known) for i in fixed_ops]
-    out = jax.vmap(lambda *c: fn(*c, *fixed), in_axes=-1, out_axes=-1)(*cols)
-    (o,) = eqn.outvars
-    return [_Value(np.asarray(out).reshape(_size(o.aval), walk.n_in) > 0)]
-
-
 def _reduce(walk: _Walk, eqn, ins: list[_Value]) -> list[_Value]:
-    axes = tuple(eqn.params["axes"])
-    return _linear(walk, eqn, ins, lambda x: jnp.sum(x, axis=axes), data_ops=[0])
+    """An output entry depends on every operand entry reduced into it."""
+    (var,), (val,) = eqn.invars, ins
+    deps = val.deps.reshape(*var.aval.shape, walk.n_in).any(axis=tuple(eqn.params["axes"]))
+    return [_Value(deps.reshape(-1, walk.n_in))]
 
 
 def _cumulative(walk: _Walk, eqn, ins: list[_Value]) -> list[_Value]:
+    """An output entry depends on the operand entries up to it along the axis."""
+    (var,), (val,) = eqn.invars, ins
     axis, reverse = eqn.params["axis"], eqn.params["reverse"]
-    return _linear(walk, eqn, ins, lambda x: jax.lax.cumsum(x, axis, reverse), data_ops=[0])
+    deps = val.deps.reshape(*var.aval.shape, walk.n_in)
+    if reverse:
+        deps = np.flip(deps, axis)
+    deps = np.logical_or.accumulate(deps, axis=axis)
+    if reverse:
+        deps = np.flip(deps, axis)
+    return [_Value(deps.reshape(-1, walk.n_in))]
 
 
 def _scatter(walk: _Walk, eqn, ins: list[_Value]) -> list[_Value]:
     """Every scatter, as a scatter-add: an entry depends on the operand entry and
     every update sent to it (an overwritten operand entry is kept, which is safe)."""
-    p = eqn.params
-
-    def add(operand, updates, indices):
-        return jax.lax.scatter_add(
-            operand, indices, updates, p["dimension_numbers"],
-            indices_are_sorted=p["indices_are_sorted"], unique_indices=False, mode=p["mode"],
-        )  # fmt: skip
-
-    return _linear(walk, eqn, ins, add, data_ops=[0, 2], fixed_ops=[1])
+    operand, indices, updates = ins
+    name = eqn.primitive.name
+    if indices.known is None:
+        return walk.dense(eqn.outvars, ins, f"{name} (unknown indices)")
+    targets = scatter_targets(
+        eqn.invars[0].aval.shape, indices.known, eqn.invars[2].aval.shape, eqn.params
+    )
+    if targets is None:
+        return walk.dense(eqn.outvars, ins, f"{name} ({eqn.params['mode']})")
+    deps = operand.deps.copy()
+    kept = targets >= 0
+    np.logical_or.at(deps, targets[kept], updates.deps[kept])
+    return [_Value(deps)]
 
 
 def _dot_general(walk: _Walk, eqn, ins: list[_Value]) -> list[_Value]:
@@ -340,21 +335,40 @@ def _dot_general(walk: _Walk, eqn, ins: list[_Value]) -> list[_Value]:
     a possibly nonzero ``b`` entry, and the other way round."""
     a, b = ins
     av, bv = (v.aval for v in eqn.invars)
-    p = eqn.params
+    sub_a, sub_b, sub_out = _dot_subscripts(av.ndim, bv.ndim, eqn.params["dimension_numbers"])
 
-    def dot(x, y):
-        return jax.lax.dot_general(x, y, p["dimension_numbers"], preferred_element_type=jnp.float64)
-
-    def support(val: _Value, aval):
+    def support(val: _Value, aval) -> np.ndarray:
         if val.known is None:
-            return jnp.ones(aval.shape, jnp.float64)
-        return jnp.asarray(np.asarray(val.known) != 0, jnp.float64)
+            return np.ones(aval.shape)
+        return (np.asarray(val.known) != 0).astype(float)
 
-    da, db = _indicator_columns(walk, ins, [av, bv], [0, 1])
-    sa, sb = support(a, av), support(b, bv)
-    out = jax.vmap(lambda x, y: dot(x, sb) + dot(sa, y), in_axes=-1, out_axes=-1)(da, db)
+    def columns(val: _Value, aval) -> np.ndarray:
+        return val.deps.reshape(*aval.shape, walk.n_in).astype(float)
+
+    # "z" indexes the traced input entries; the operand letters stop before it.
+    out = np.einsum(f"{sub_a}z,{sub_b}->{sub_out}z", columns(a, av), support(b, bv))
+    out += np.einsum(f"{sub_a},{sub_b}z->{sub_out}z", support(a, av), columns(b, bv))
     (o,) = eqn.outvars
-    return [_Value(np.asarray(out).reshape(_size(o.aval), walk.n_in) > 0)]
+    return [_Value(out.reshape(_size(o.aval), walk.n_in) > 0)]
+
+
+def _dot_subscripts(a_ndim: int, b_ndim: int, dimension_numbers) -> tuple[str, str, str]:
+    """``einsum`` subscripts of a ``dot_general``: a contracted or batch pair
+    shares a letter, and the output is the batch, then ``a``'s free, then
+    ``b``'s free dimensions."""
+    (a_contract, b_contract), (a_batch, b_batch) = dimension_numbers
+    letters = iter("abcdefghijklmnopqrstuvwxy")
+    sub_a = [next(letters) for _ in range(a_ndim)]
+    sub_b = [next(letters) for _ in range(b_ndim)]
+    for i, j in zip(
+        list(a_contract) + list(a_batch), list(b_contract) + list(b_batch), strict=True
+    ):
+        sub_b[j] = sub_a[i]
+    shared = set(a_contract) | set(a_batch)
+    free_a = [sub_a[i] for i in range(a_ndim) if i not in shared]
+    free_b = [sub_b[j] for j in range(b_ndim) if j not in set(b_contract) | set(b_batch)]
+    out = [sub_a[i] for i in a_batch] + free_a + free_b
+    return "".join(sub_a), "".join(sub_b), "".join(out)
 
 
 def _call(walk: _Walk, eqn, ins: list[_Value]) -> list[_Value]:
@@ -512,7 +526,15 @@ def _nonzero(known: np.ndarray, entries: np.ndarray) -> np.ndarray:
 
 def _evaluate(eqn, values: list) -> list | None:
     """The outputs of an equation whose operands are all trace-time constants,
-    or ``None`` if the primitive cannot be evaluated on them here."""
+    or ``None`` if the primitive cannot be evaluated on them here. NumPy
+    evaluates the common primitives (binding one compiles it for each new shape);
+    the rest are bound."""
+    outs = numpy_bind(eqn.primitive.name, values, eqn.params)
+    if outs is not None:
+        return [
+            np.asarray(o, dtype=var.aval.dtype).reshape(var.aval.shape)
+            for o, var in zip(outs, eqn.outvars, strict=True)
+        ]
     try:
         out = eqn.primitive.bind(*[jnp.asarray(v) for v in values], **eqn.params)
     except (TypeError, ValueError, NotImplementedError):
