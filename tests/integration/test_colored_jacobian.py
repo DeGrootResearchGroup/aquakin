@@ -482,9 +482,11 @@ def test_staggered_sensitivity_uses_the_dense_jacobian_on_a_rejected_pattern(
     rejected (diagonal) Jacobian would move them by ~1e-10."""
 
     def sensitivity(plant):
+        settings = aquakin.plant.PlantSensitivitySettings(
+            rtol=_TANK_SOLVE["rtol"], atol=_TANK_SOLVE["atol"], corrector="staggered")
+        window = {k: _TANK_SOLVE[k] for k in ("t_span", "t_eval", "y0")}
         _, _, S = plant.solve_sensitivity(
-            plant.default_parameters(), ["simple_decay.A_to_B.k"],
-            corrector="staggered", **_TANK_SOLVE)
+            plant.default_parameters(), ["simple_decay.A_to_B.k"], settings=settings, **window)
         return np.asarray(S)
 
     accepted = make_cstr_plant()

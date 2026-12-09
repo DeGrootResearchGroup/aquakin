@@ -23,6 +23,7 @@ from aquakin.integrate.forward_solve import (
     forward_solve,
     staggered_sensitivity_solve,
 )
+from aquakin.plant import PlantSensitivitySettings
 
 
 def _dense_jac(rhs):
@@ -511,9 +512,7 @@ def test_plant_sensitivity_matches_closed_form(cstr_plant, corrector):
         t_span=(0.0, 10.0),
         t_eval=t_eval,
         y0=_Y0,
-        rtol=1e-8,
-        atol=1e-10,
-        corrector=corrector,
+        settings=PlantSensitivitySettings(rtol=1e-8, atol=1e-10, corrector=corrector),
     )
     ref = jax.jacfwd(_cstr_A)(jnp.array([0.1, 1.0, 1.0]), t_eval)  # (n_t, 3)
     assert S.shape == (6, 2, 3)
@@ -545,8 +544,7 @@ def test_plant_sensitivity_compiles_once(cstr_plant):
             t_span=(0.0, t1),
             t_eval=jnp.linspace(0.0, t1, 4),
             y0=y0,
-            rtol=rtol,
-            atol=1e-9,
+            settings=PlantSensitivitySettings(rtol=rtol, atol=1e-9),
         )
         return np.asarray(out[2])
 
@@ -558,6 +556,43 @@ def test_plant_sensitivity_compiles_once(cstr_plant):
     assert not np.allclose(first, second)  # the new inputs did reach the solve
     solve(base, _Y0, 5.0, 1e-6, wrt=[])
     assert len(traces) > 0
+
+
+def test_plant_sensitivity_time_unit_converts_the_window(cstr_plant):
+    """``time_unit=`` reads ``t_span`` / ``t_eval`` in that unit, as
+    ``Plant.solve`` does: half a minute on this plant's clock of seconds gives
+    the sensitivity of the 30-second solve, and ``ts`` comes back in minutes."""
+    base = cstr_plant.default_parameters()
+    wrt = ["simple_decay.A_to_B.k"]
+    t_min = jnp.linspace(0.0, 0.5, 6)
+    ts, ys, S = cstr_plant.solve_sensitivity(
+        base, wrt, t_span=(0.0, 0.5), t_eval=t_min, y0=_Y0, time_unit="min"
+    )
+    _, ys_s, S_s = cstr_plant.solve_sensitivity(
+        base, wrt, t_span=(0.0, 30.0), t_eval=t_min * 60.0, y0=_Y0
+    )
+    np.testing.assert_allclose(np.asarray(ts), np.asarray(t_min), rtol=1e-14, atol=0)
+    np.testing.assert_allclose(np.asarray(ys), np.asarray(ys_s), rtol=1e-10, atol=0)
+    np.testing.assert_allclose(np.asarray(S), np.asarray(S_s), rtol=1e-10, atol=0)
+    assert abs(float(S[-1, 0, 0])) > 1e-3  # the 30-second window, not 0.5 s
+
+
+def test_forward_dynamic_sensitivity_refuses_an_unknown_solve_keyword(cstr_plant):
+    """Forward mode runs ``solve_sensitivity``: a keyword that is not a field of
+    ``PlantSensitivitySettings`` is refused by name, and the advice (pass one of
+    the fields) works."""
+    kw = dict(
+        output_fn=lambda sol: sol.state[-1, :1],
+        t_span=(0.0, 1.0),
+        wrt=["simple_decay.A_to_B.k"],
+        mode="forward",
+        y0=_Y0,
+    )
+    with pytest.raises(TypeError, match=r"does not accept \['rtl'\]; it accepts rtol / "):
+        cstr_plant.dynamic_sensitivity(rtl=1e-8, **kw)
+    S = cstr_plant.dynamic_sensitivity(rtol=1e-8, **kw)
+    ref = jax.jacfwd(_cstr_A)(jnp.array([0.1, 1.0, 1.0]), jnp.array([1.0]))[0, 0]
+    np.testing.assert_allclose(float(jnp.ravel(S)[0]), float(ref), rtol=1e-5)
 
 
 def test_plant_staggered_sensitivity_rejects_tracing(cstr_plant):
@@ -574,15 +609,9 @@ def test_plant_staggered_sensitivity_rejects_tracing(cstr_plant):
         jax.grad(loss)(1.0)
 
 
-def test_plant_sensitivity_rejects_unknown_corrector(cstr_plant):
+def test_plant_sensitivity_rejects_unknown_corrector():
     with pytest.raises(ValueError, match="corrector must be one of"):
-        cstr_plant.solve_sensitivity(
-            cstr_plant.default_parameters(),
-            ["simple_decay.A_to_B.k"],
-            t_span=(0.0, 1.0),
-            y0=_Y0,
-            corrector="dense",
-        )
+        PlantSensitivitySettings(corrector="dense")
 
 
 def test_plant_sensitivity_error_control_option(cstr_plant):
@@ -592,11 +621,12 @@ def test_plant_sensitivity_error_control_option(cstr_plant):
     ignored the option would hand back its program) takes more. The simultaneous
     corrector refuses it."""
     base = cstr_plant.default_parameters()
-    kw = dict(t_span=(0.0, 5.0), y0=_Y0, rtol=1e-4, atol=1e-6, return_stats=True)
+    kw = dict(t_span=(0.0, 5.0), y0=_Y0, return_stats=True)
     wrt = ["simple_decay.A_to_B.k"]
 
     def steps(wrt, **extra):
-        *_, stats = cstr_plant.solve_sensitivity(base, wrt, sens_rtol=1e-10, **kw, **extra)
+        settings = PlantSensitivitySettings(rtol=1e-4, atol=1e-6, sens_rtol=1e-10, **extra)
+        *_, stats = cstr_plant.solve_sensitivity(base, wrt, settings=settings, **kw)
         return [int(v) for v in stats]
 
     controlled = steps(wrt)
@@ -604,14 +634,7 @@ def test_plant_sensitivity_error_control_option(cstr_plant):
     assert uncontrolled == steps([])
     assert controlled[1] > uncontrolled[1]
     with pytest.raises(ValueError, match="sens_error_control=False is supported"):
-        cstr_plant.solve_sensitivity(
-            base,
-            wrt,
-            t_span=(0.0, 1.0),
-            y0=_Y0,
-            corrector="simultaneous",
-            sens_error_control=False,
-        )
+        PlantSensitivitySettings(corrector="simultaneous", sens_error_control=False)
 
 
 def test_plant_sensitivity_returns_step_counts(cstr_plant):
@@ -624,7 +647,10 @@ def test_plant_sensitivity_returns_step_counts(cstr_plant):
     assert int(stats.accepted) > 0
     _assert_stats_consistent(stats)
     *_, none = cstr_plant.solve_sensitivity(
-        base, ["simple_decay.A_to_B.k"], corrector="simultaneous", **kw
+        base,
+        ["simple_decay.A_to_B.k"],
+        settings=PlantSensitivitySettings(corrector="simultaneous"),
+        **kw,
     )
     assert none is None
 

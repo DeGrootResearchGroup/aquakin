@@ -24,7 +24,11 @@ import numpy as np
 
 from aquakin.integrate._common import DifferentiationConfig, is_forward_mode_ad_error
 from aquakin.integrate._config import FORWARD_DIFF, FORWARD_REACTOR_REMEDY
-from aquakin.integrate._qmc import _sobol_sample
+from aquakin.integrate.screen_inputs import (
+    InputDistribution,
+    draw_screen_inputs,
+    transform_space_factors,
+)
 
 
 @dataclass
@@ -41,7 +45,8 @@ class DGSMResult:
     sobol_total_bound : jnp.ndarray
         Upper bound on the Sobol total-order index of each input,
         ``S_j^tot <= nu_j (b_j - a_j)^2 / (pi^2 Var(f))`` for ``z_j`` uniform on
-        ``[a_j, b_j]`` (Lamboni, Sobol & Kucherenko 2013). Dimensionless and
+        ``[a_j, b_j]``, or ``nu_j sigma_j^2 / Var(f)`` for a Gaussian input
+        (``poincare``) (Lamboni, Sobol & Kucherenko 2013). Dimensionless and
         directly comparable across inputs -- the AD-accelerated replacement for
         a variance-based Sobol total index.
     std_error : jnp.ndarray
@@ -61,6 +66,11 @@ class DGSMResult:
         bit-for-bit reproducible.
     ranges : jnp.ndarray
         The ``(d, 2)`` input ranges used.
+    poincare : jnp.ndarray or None
+        ``(d,)`` Poincare constants ``sigma_j^2`` of a Gaussian screen
+        (``InputDistribution("normal")``), in each input's transform space,
+        where ``dgsm`` is then read; ``None`` for the uniform default, whose
+        bound uses ``ranges``.
     """
 
     input_names: list[str]
@@ -73,6 +83,7 @@ class DGSMResult:
     seed: int
     ranges: jnp.ndarray
     output_name: str | None = None
+    poincare: jnp.ndarray | None = None
 
     def ranked(self) -> list[tuple[str, float]]:
         """Return ``(name, sobol_total_bound)`` pairs sorted by decreasing bound."""
@@ -239,6 +250,7 @@ def dgsm(
     seed: int = 0,
     diff: DifferentiationConfig = DifferentiationConfig(),
     batched: bool = True,
+    inputs: InputDistribution = InputDistribution(),
 ) -> Any:
     """Derivative-based global sensitivity measure via autodiff + Sobol QMC.
 
@@ -293,7 +305,9 @@ def dgsm(
         ``fn`` must be in the model's **native** time unit, or ``fn`` must pass
         ``time_unit=`` to its own ``reactor.solve`` call.
     ranges : array-like, shape (d, 2)
-        ``[lower, upper]`` bound for each input; sampling is uniform within.
+        ``[lower, upper]`` bound for each input: sampled uniformly within by
+        default, or read as the ``+/-2 sigma`` band of a Gaussian prior with
+        ``inputs=InputDistribution("normal", ...)``.
     input_names : list[str], optional
         Names for reporting; defaults to ``["z0", "z1", ...]``.
     output_names : list[str], optional
@@ -316,6 +330,12 @@ def dgsm(
         ``False`` to evaluate point-by-point (lower peak memory for a large
         screen). Both give identical results, and both run ``fn`` under
         :func:`jax.jit`, so it must be traceable.
+    inputs : InputDistribution, optional
+        How the inputs are drawn (see :class:`~aquakin.InputDistribution`):
+        uniform over ``ranges`` (default), or Gaussian in each input's
+        calibration-transform space, centred on the transform-space midpoint
+        of its range, with ``dgsm`` read in that space and the bound carrying
+        the Gaussian Poincare constant.
 
     Returns
     -------
@@ -341,9 +361,14 @@ def dgsm(
     mode = diff.mode
 
     ranges_np, lo, hi, d, input_names = _validate_dgsm_ranges(ranges, input_names)
-    Z, n_drawn = _sobol_sample(lo, hi, d, n_samples, seed)
+    Z, n_drawn, poincare = draw_screen_inputs(inputs, lo, hi, n_samples, seed)
     value_and_jac, vector, m_out = _make_dgsm_value_and_jac(fn, Z[0], mode)
     vals, jacs = _evaluate_dgsm_samples(value_and_jac, Z, mode, batched)
+    if poincare is not None:
+        # Gaussian inputs: read each sample's sensitivity in the transform space
+        # where the input is Gaussian, consistent with the Poincare constant.
+        factors = transform_space_factors(Z, inputs.transforms)  # (N, d)
+        jacs = jacs * (factors[:, None, :] if vector else factors)
 
     # Reshape to the (N, m, d) / (N, m) layout the shared aggregator expects, and
     # resolve the output names.
@@ -363,11 +388,12 @@ def dgsm(
         out_col = vals[:, None]  # (N, 1)
 
     # Sobol total-index bound per output via the shared aggregator. Uniform inputs
-    # (poincare=None -> (b-a)^2/pi^2); finiteness is filtered PER OUTPUT inside it,
+    # (poincare=None -> (b-a)^2/pi^2), Gaussian ones the transform-space sigma^2;
+    # finiteness is filtered PER OUTPUT inside it,
     # so a sample non-finite in one output is dropped only for that one and each
     # output's nu_j / n_valid stay unbiased by the others' failures.
     rng2 = (hi - lo) ** 2
-    bound, bound_se, nu, var, n_valid = _dgsm_aggregate(grad_sq, out_col, rng2)
+    bound, bound_se, nu, var, n_valid = _dgsm_aggregate(grad_sq, out_col, rng2, poincare=poincare)
 
     results = []
     for i, name in enumerate(names):
@@ -410,6 +436,7 @@ def dgsm(
                 seed=seed,
                 ranges=jnp.asarray(ranges_np),
                 output_name=name,
+                poincare=None if poincare is None else jnp.asarray(poincare),
             )
         )
     return results if vector else results[0]

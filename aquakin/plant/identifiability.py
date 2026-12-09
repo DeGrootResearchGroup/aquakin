@@ -91,6 +91,7 @@ from aquakin.plant.calibrate import (
     calibrate_plant,
     measured,
 )
+from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
 from aquakin.progress import report
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -156,8 +157,9 @@ def _forward_sensitivity(plant, run, resolved_observables, p, free_idx, wrt, opt
     times; the channels' sensitivity is ``dg/dy . S + dg/dtheta`` for the
     reconstruction ``g``, one Jacobian-vector product per parameter."""
     span, t_eval, _ = to_native_time(plant.time_unit, run["time_unit"], run["t_span"], run["t_obs"])
+    settings = PlantSensitivitySettings.from_keywords(options, what="sensitivity_options")
     ts, ys, S = plant.solve_sensitivity(
-        p, wrt, t_span=span, t_eval=jnp.asarray(t_eval), y0=run["y0"], **options
+        p, wrt, t_span=span, t_eval=jnp.asarray(t_eval), y0=run["y0"], settings=settings
     )
 
     def g(states, free_values):
@@ -292,9 +294,9 @@ def plant_fisher_information(
     diff : DifferentiationConfig, optional
         How the gradient flows through ``plant.solve`` in ``mode="reverse"``.
     sensitivity_options : dict, optional
-        Keyword arguments for :meth:`Plant.solve_sensitivity` in
-        ``mode="forward"`` (``rtol``, ``atol``, ``sens_rtol``, ``factormax``,
-        ``dtmax``, ``max_steps``).
+        The fields of :class:`~aquakin.plant.PlantSensitivitySettings` for
+        :meth:`Plant.solve_sensitivity` in ``mode="forward"`` (``rtol``,
+        ``atol``, ``sens_rtol``, ``factormax``, ``dtmax``, ``max_steps``, ...).
     progress : callable, optional
         Called with a :class:`aquakin.Progress` (stage ``"design"``) before each
         run's sensitivity solve; raise :class:`aquakin.Cancelled` from it to stop.

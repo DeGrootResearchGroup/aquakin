@@ -124,6 +124,8 @@ aquakin/
 │   │   ├── fit.py                    # fit(), FitResult: L-BFGS-B point fitter
 │   │   ├── global_sensitivity.py    # dgsm(), DGSMResult: derivative-based
 │   │   │                            #   global (Sobol total-index) screen
+│   │   ├── screen_inputs.py         # InputDistribution: a DGSM screen's uniform or
+│   │   │                            #   Gaussian input draw, shared with the plant
 │   │   ├── _qmc.py                   # shared Sobol samplers + unit sampler +
 │   │   │                            #   fn(x)->output eval helpers (dgsm, Sobol, DoE)
 │   │   ├── monte_carlo.py           # monte_carlo(): uncertainty propagation
@@ -219,6 +221,8 @@ aquakin/
 │   │   ├── steady_solve.py          # Plant.steady_state (PTC + fallback ladder),
 │   │   │                            #   Plant.run_to_steady_state
 │   │   ├── sensitivity.py           # Plant steady / dynamic sensitivity + DGSM
+│   │   ├── sensitivity_settings.py  # PlantSensitivitySettings: solve_sensitivity's
+│   │   │                            #   tolerances, step settings and corrector
 │   │   ├── adjoint_trajectory.py    # Plant.adjoint_trajectory: lam(t) of an output,
 │   │   │                            #   split by unit (PlantAdjointTrajectory)
 │   │   ├── calibrate.py             # Plant.calibrate

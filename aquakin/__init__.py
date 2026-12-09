@@ -61,6 +61,7 @@ from aquakin.integrate.calibrate import (
 )
 from aquakin.integrate.calibration.config import PriorConfig
 from aquakin.integrate.profile import ProfileResult, SweepConfig, profile_likelihood
+from aquakin.integrate.screen_inputs import InputDistribution
 from aquakin.integrate.calibration.config import SamplerConfig
 from aquakin.integrate.calibration.result import PosteriorSamples, load_calibration
 from aquakin.integrate.calibration.sampling import sample_posterior
@@ -308,6 +309,7 @@ __all__ = [
     "IdentityTranslator",
     "InfluentFractions",
     "InfluentSeries",
+    "InputDistribution",
     "IntegratorConfig",
     "KPIComparison",
     "LaplaceConfig",

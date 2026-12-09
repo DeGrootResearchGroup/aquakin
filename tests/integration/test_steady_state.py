@@ -1289,7 +1289,7 @@ def test_steady_state_dgsm_matches_dgsm(bsm1):
 
 
 def test_steady_state_dgsm_normal_input(bsm1):
-    """The Gaussian-prior input path (``input_dist="normal"``) samples each
+    """The Gaussian-prior input path (``InputDistribution("normal")``) samples each
     parameter in its calibration-transform space (log-normal for a rate) and
     bounds the Sobol index with the sigma^2 Poincare constant in place of the
     uniform (b-a)^2/pi^2. It runs end-to-end, records the per-parameter Poincare
@@ -1310,7 +1310,7 @@ def test_steady_state_dgsm_normal_input(bsm1):
     res = plant.steady_state_dgsm(
         ranges, output_fn=out_fn, output_names=["SNO"], wrt=screen,
         n_samples=16, seed=0, y0=y0,
-        input_dist="normal", input_transforms=transforms)
+        inputs=aquakin.InputDistribution("normal", transforms=transforms))
     assert res.poincare is not None and res.poincare.shape == (3,)
     # the band [lo,hi] is +-2sigma in transform space => sigma_z = (t(hi)-t(lo))/4,
     # so for a positive_log rate the Poincare constant is (log(1.4/0.7)/4)^2.
@@ -1324,10 +1324,11 @@ def test_steady_state_dgsm_normal_input(bsm1):
     assert np.allclose(np.asarray(bound[-1]),
                        np.asarray(res.sobol_total_bound), rtol=1e-6, equal_nan=True)
 
-    # input_dist="normal" requires transforms aligned with the screened parameters
-    with pytest.raises(ValueError, match="input_dist='normal' requires input_transforms"):
-        plant.steady_state_dgsm(ranges, output_fn=out_fn, wrt=screen,
-                                n_samples=8, seed=0, y0=y0, input_dist="normal")
+    # A Gaussian screen needs one transform per screened parameter
+    with pytest.raises(ValueError, match="has 2 transforms for 3 screened inputs"):
+        plant.steady_state_dgsm(
+            ranges, output_fn=out_fn, wrt=screen, n_samples=8, seed=0, y0=y0,
+            inputs=aquakin.InputDistribution("normal", transforms=transforms[:2]))
 
 
 def test_dgsm_cond_filter_and_with_cond_factor():

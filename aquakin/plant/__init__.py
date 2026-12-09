@@ -21,6 +21,7 @@ from aquakin.plant.aeration_system import (
 )
 from aquakin.plant.balance import ComponentBalance, MassBalance, mass_balance
 from aquakin.plant.calibrate import PlantObservable, calibrate_plant
+from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
 from aquakin.plant.measures import (
     Measure,
     MeasureSyntaxError,
@@ -246,6 +247,7 @@ __all__ = [
     "PlantCheck",
     "PlantEvaluation",
     "PlantObservable",
+    "PlantSensitivitySettings",
     "PlantSolution",
     "PlantUnitIssue",
     "PlantUnitsReport",

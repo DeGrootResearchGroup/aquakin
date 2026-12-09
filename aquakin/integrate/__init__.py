@@ -58,6 +58,7 @@ from aquakin.integrate.particle import (
 from aquakin.integrate.pfr import PFRSolution, PlugFlowReactor
 from aquakin.integrate.calibration.config import PriorConfig
 from aquakin.integrate.profile import ProfileResult, SweepConfig, profile_likelihood
+from aquakin.integrate.screen_inputs import InputDistribution
 from aquakin.integrate.calibration.config import SamplerConfig
 from aquakin.integrate.calibration.result import PosteriorSamples, load_calibration
 from aquakin.integrate.calibration.sampling import sample_posterior
@@ -134,6 +135,7 @@ __all__ = [
     "ForwardSensitivityResult",
     "FreeICConfig",
     "IdentifiabilityResult",
+    "InputDistribution",
     "IntegratorConfig",
     "KPIComparison",
     "LaplaceConfig",

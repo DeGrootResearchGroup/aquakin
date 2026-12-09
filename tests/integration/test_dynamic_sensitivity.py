@@ -29,6 +29,7 @@ import aquakin
 # so the cap below has a wide margin across the perturbed dgsm samples while keeping
 # the per-solve saved-trajectory buffer small for fast local runs.
 _MAX_STEPS = 8_000
+_SETTINGS = aquakin.plant.PlantSensitivitySettings(max_steps=_MAX_STEPS)
 
 
 def _bsm1():
@@ -101,7 +102,7 @@ def test_solve_sensitivity_matches_jacfwd():
     snh = s0 + asm1.species_index["SNH"]
 
     ts, ys, S = p.solve_sensitivity(base, wrt, t_span=(0.0, T), t_eval=te, y0=y0,
-                                    max_steps=_MAX_STEPS)
+                                    settings=_SETTINGS)
     S = np.asarray(S)
     assert np.all(np.isfinite(S))
     assert ts.shape[0] == 5 and ys.shape == (5, y0.shape[0]) and S.shape[2] == 2
@@ -124,8 +125,11 @@ def test_solve_sensitivity_matches_jacfwd():
 def _assert_correctors_agree(plant, params, wrt, *, rtol_S, rtol_y=1e-4, **kw):
     """The staggered and simultaneous correctors give the same trajectory and
     sensitivity, each sensitivity column compared relative to its largest entry."""
-    _, ys_st, S_st = plant.solve_sensitivity(params, wrt, **kw)
-    _, ys_si, S_si = plant.solve_sensitivity(params, wrt, corrector="simultaneous", **kw)
+    fields = {k: kw.pop(k) for k in ("rtol", "max_steps") if k in kw}
+    staggered = aquakin.plant.PlantSensitivitySettings(**fields)
+    simultaneous = aquakin.plant.PlantSensitivitySettings(corrector="simultaneous", **fields)
+    _, ys_st, S_st = plant.solve_sensitivity(params, wrt, settings=staggered, **kw)
+    _, ys_si, S_si = plant.solve_sensitivity(params, wrt, settings=simultaneous, **kw)
     S_st, S_si = np.asarray(S_st), np.asarray(S_si)
     assert np.all(np.isfinite(S_st)) and np.all(np.isfinite(S_si))
     scale = np.abs(S_si).max(axis=(0, 1), keepdims=True)
@@ -206,7 +210,7 @@ def test_solve_sensitivity_operating_influent_matches_fd():
     op = [{"kind": "influent_concentration", "port": "feed", "species": "SNH"},
           {"kind": "influent_flow", "port": "feed"}]
     ts, ys, S = p.solve_sensitivity(base, [], operating=op, t_span=(0.0, T),
-                                    t_eval=te, y0=y0, max_steps=_MAX_STEPS)
+                                    t_eval=te, y0=y0, settings=_SETTINGS)
     S = np.asarray(S)
     assert S.shape == (1, y0.shape[0], 2) and np.all(np.isfinite(S))
     p._build_state_layout()

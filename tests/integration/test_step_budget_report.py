@@ -103,8 +103,7 @@ def _plant_sensitivity(corrector):
             plant.default_parameters(),
             ["simple_decay.A_to_B.k"],
             t_span=(0.0, 1000.0),
-            max_steps=2,
-            corrector=corrector,
+            settings=aquakin.plant.PlantSensitivitySettings(max_steps=2, corrector=corrector),
         )
 
     run.__name__ = f"_plant_sensitivity_{corrector}"
@@ -162,8 +161,8 @@ def test_sensitivity_step_budget_under_a_gradient_still_fails(make_cstr_plant):
 
     def final_s(params):
         _t, _ys, S = plant.solve_sensitivity(
-            params, ["simple_decay.A_to_B.k"], t_span=(0.0, 1000.0), max_steps=2,
-            corrector="simultaneous",
+            params, ["simple_decay.A_to_B.k"], t_span=(0.0, 1000.0),
+            settings=aquakin.plant.PlantSensitivitySettings(max_steps=2, corrector="simultaneous"),
         )
         return S[-1].sum()
 

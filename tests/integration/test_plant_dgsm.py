@@ -46,6 +46,9 @@ NOMINAL_K = 0.1
 SIGMA_LOG_K = float(np.log(RANGES[0, 1] / RANGES[0, 0]) / 4.0)
 
 
+LOG_NORMAL_K = aquakin.InputDistribution("normal", transforms=["positive_log"])
+
+
 def _normal_reference(fn, n_samples):
     """The Gaussian-prior DGSM bound of ``fn``, written out from its definition:
     ``E[(dg/dz)^2] sigma_z^2 / Var(g)`` with ``z = log k`` drawn from the same
@@ -166,7 +169,7 @@ def test_reverse_dynamic_dgsm_traces_the_solve_once_for_every_sample(make_cstr_p
 
 @pytest.mark.parametrize("screen", ["steady", "dynamic"])
 def test_gaussian_prior_screen_matches_the_closed_form(make_cstr_plant, screen):
-    """With ``input_dist="normal"`` both screens sample log k from its Gaussian
+    """With ``InputDistribution("normal")`` both screens sample log k from its Gaussian
     prior, read each sensitivity in log space and bound the Sobol index with
     ``sigma^2``: the bound of the closed form computed by hand from those
     definitions. The convergence study re-aggregates on the same constant, so
@@ -174,7 +177,7 @@ def test_gaussian_prior_screen_matches_the_closed_form(make_cstr_plant, screen):
     tests above."""
     plant = make_cstr_plant()
     common = dict(
-        wrt=[K], n_samples=16, seed=0, input_dist="normal", input_transforms=["positive_log"]
+        wrt=[K], n_samples=16, seed=0, inputs=LOG_NORMAL_K
     )
     if screen == "steady":
         res = plant.steady_state_dgsm(
@@ -203,3 +206,51 @@ def test_gaussian_prior_screen_matches_the_closed_form(make_cstr_plant, screen):
 
     _, bound, _ = res.convergence(counts=[16])
     assert float(np.asarray(bound)[0, 0, 0]) == pytest.approx(expected, rel=rel)
+
+
+def test_reactor_dgsm_gaussian_inputs_match_the_plant_screens_reference():
+    """``aquakin.dgsm`` with ``InputDistribution("normal")`` gives the bound the
+    plant screens are held to above: the same reference, written out from the
+    definition. The range has no nominal value here, so the prior is centred on
+    the transform-space midpoint, which for ``RANGES`` is ``log 0.1``, the
+    plant's nominal. A vector-valued ``fn`` gives each output its own bound."""
+    res = aquakin.dgsm(
+        _A_at_end, RANGES, input_names=[K], n_samples=16, seed=0, inputs=LOG_NORMAL_K
+    )
+    expected = _normal_reference(_A_at_end, 16)
+    assert res.ranked()[0] == (K, pytest.approx(expected, rel=1e-10))
+    assert np.asarray(res.poincare) == pytest.approx([SIGMA_LOG_K**2], rel=1e-12)
+
+    both = aquakin.dgsm(
+        lambda x: jnp.stack([_A_at_end(x), _steady_A(x)]),
+        RANGES,
+        input_names=[K],
+        n_samples=16,
+        seed=0,
+        inputs=LOG_NORMAL_K,
+    )
+    assert both[0].ranked()[0][1] == pytest.approx(expected, rel=1e-10)
+    assert both[1].ranked()[0][1] == pytest.approx(_normal_reference(_steady_A, 16), rel=1e-10)
+
+
+def test_plant_screen_deprecated_input_keywords(make_cstr_plant):
+    """``input_dist=`` / ``input_transforms=`` still work with a
+    ``FutureWarning`` whose advice, followed, gives the same screen; given
+    together with ``inputs=`` they are refused."""
+    plant = make_cstr_plant()
+    kw = dict(
+        output_fn=lambda y: jnp.array([plant.states_by_unit(y)["tank"][0]]),
+        wrt=[K],
+        n_samples=8,
+        seed=0,
+    )
+    with pytest.warns(FutureWarning, match=r"pass inputs=aquakin.InputDistribution\('normal'"):
+        old = plant.steady_state_dgsm(
+            RANGES, input_dist="normal", input_transforms=["positive_log"], **kw
+        )
+    new = plant.steady_state_dgsm(RANGES, inputs=LOG_NORMAL_K, **kw)
+    np.testing.assert_array_equal(
+        np.asarray(old.sobol_total_bound), np.asarray(new.sobol_total_bound)
+    )
+    with pytest.raises(TypeError, match="takes inputs= or the deprecated input_dist="):
+        plant.steady_state_dgsm(RANGES, inputs=LOG_NORMAL_K, input_dist="normal", **kw)

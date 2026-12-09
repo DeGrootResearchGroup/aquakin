@@ -371,7 +371,8 @@ def test_steady_state_dgsm_ranges_wrong_shape(decay_plant):
 
 
 def test_steady_state_dgsm_bad_input_dist(decay_plant):
-    with pytest.raises(ValueError, match="input_dist must be 'uniform' or 'normal'"):
+    # The deprecated spelling is read into an InputDistribution, which refuses it.
+    with pytest.raises(ValueError, match="InputDistribution kind must be 'uniform' or 'normal'"):
         decay_plant.steady_state_dgsm(
             ranges=[[0.05, 0.2]],
             output_fn=_out_A,
@@ -384,7 +385,7 @@ def test_steady_state_dgsm_bad_input_dist(decay_plant):
 def test_steady_state_dgsm_normal_requires_transforms(decay_plant):
     # continuation=False skips the nominal steady-state solve; the normal-input
     # transform check fires first.
-    with pytest.raises(ValueError, match="input_dist='normal' requires input_transforms"):
+    with pytest.raises(ValueError, match=r"InputDistribution\(kind='normal'\) requires transforms"):
         decay_plant.steady_state_dgsm(
             ranges=[[0.05, 0.2]],
             output_fn=_out_A,
@@ -471,7 +472,7 @@ def test_dgsm_range_upper_must_exceed_lower(decay_plant, screen, bad):
 
 def test_dynamic_dgsm_normal_requires_transforms(decay_plant):
     # The transform check runs before any sample is solved.
-    with pytest.raises(ValueError, match="input_dist='normal' requires input_transforms"):
+    with pytest.raises(ValueError, match=r"InputDistribution\(kind='normal'\) requires transforms"):
         decay_plant.dynamic_dgsm(
             ranges=[[0.05, 0.2]],
             output_fn=lambda sol: jnp.zeros((1,)),
@@ -482,7 +483,7 @@ def test_dynamic_dgsm_normal_requires_transforms(decay_plant):
 
 
 def test_dynamic_dgsm_bad_input_dist(decay_plant):
-    with pytest.raises(ValueError, match="input_dist must be 'uniform' or 'normal'"):
+    with pytest.raises(ValueError, match="InputDistribution kind must be 'uniform' or 'normal'"):
         decay_plant.dynamic_dgsm(
             ranges=[[0.05, 0.2]],
             output_fn=lambda sol: jnp.zeros((1,)),
