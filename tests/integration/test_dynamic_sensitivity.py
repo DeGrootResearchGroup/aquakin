@@ -7,6 +7,8 @@ pick the adjoint that matches the AD direction (reverse -> the cap-free stable
 adjoint; forward -> a forward-capable adjoint), which is the easy thing to get
 wrong by hand. The solves are stiff plant integrations, so these are slow.
 """
+import dataclasses
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -125,7 +127,8 @@ def test_solve_sensitivity_matches_jacfwd():
 def _assert_correctors_agree(plant, params, wrt, *, rtol_S, rtol_y=1e-4, **kw):
     """The staggered and simultaneous correctors give the same trajectory and
     sensitivity, each sensitivity column compared relative to its largest entry."""
-    fields = {k: kw.pop(k) for k in ("rtol", "max_steps") if k in kw}
+    names = {f.name for f in dataclasses.fields(aquakin.plant.PlantSensitivitySettings)}
+    fields = {k: kw.pop(k) for k in names & kw.keys()}
     staggered = aquakin.plant.PlantSensitivitySettings(**fields)
     simultaneous = aquakin.plant.PlantSensitivitySettings(corrector="simultaneous", **fields)
     _, ys_st, S_st = plant.solve_sensitivity(params, wrt, settings=staggered, **kw)
