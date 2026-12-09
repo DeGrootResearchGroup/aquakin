@@ -62,6 +62,8 @@ aquakin/
 │   │   ├── jacobian_pattern.py      # jacobian_pattern: a function's structural Jacobian
 │   │   │                            #   sparsity read from its jaxpr (after asdex, MIT;
 │   │   │                            #   LICENSES/asdex.txt); the coloured outlet pattern
+│   │   ├── jaxpr_numpy.py           # numpy_bind: common lax primitives evaluated in NumPy
+│   │   │                            #   (the tracer's walk; binding them compiles each)
 │   │   ├── tracing.py               # is_traced: whether a value is a JAX tracer (the one
 │   │   │                            #   check code that may run under jit / grad uses)
 │   │   ├── provenance.py            # Source: where a loaded model or influent table came

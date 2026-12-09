@@ -128,6 +128,22 @@ def test_sums_and_cumulative_sums_join_what_they_combine():
     _expect(f, X4, [[0, 2], [1, 3], [0, 1], [2, 3], [0], [0, 1]])
 
 
+def test_a_reverse_cumulative_sum_joins_the_entries_after_it():
+    _expect(lambda x: jax.lax.cumsum(x, reverse=True), X4, [[0, 1, 2, 3], [1, 2, 3], [2, 3], [3]])
+
+
+def test_a_batched_product_puts_the_batch_dimensions_first():
+    """``out[b, f] = a[f, b] * w[b]``: the output is ordered batch, then free,
+    whichever operand dimension the batch is; ``w[1] = 0`` drops batch 1."""
+    w = jnp.array([1.0, 0.0])
+
+    def f(x):
+        return jax.lax.dot_general(x.reshape(2, 2), w, (((), ()), ((1,), (0,))))
+
+    # a = [[x0, x1], [x2, x3]] (f, b): out[0, :] = [x0, x2] * w0, out[1, :] = 0
+    _expect(f, X4, [[0], [2], [], []])
+
+
 def test_a_matrix_product_skips_known_zero_entries():
     """``A @ x`` with a constant ``A``: an output depends on the entries its row
     of ``A`` does not zero."""
@@ -176,6 +192,22 @@ def test_a_scatter_with_unknown_indices_reaches_every_target_and_says_so():
     assert res.pattern[:, 3].all()
     assert res.fallbacks, "an unresolved scatter is reported"
     _covers_ad(f, X4)
+
+
+def test_a_one_hot_scatter_reaches_every_entry_and_says_so():
+    """No rule resolves a ``ONE_HOT`` scatter's targets: it gets the
+    conservative pattern, reported as a fallback."""
+    dn = jax.lax.ScatterDimensionNumbers(
+        update_window_dims=(), inserted_window_dims=(0,), scatter_dims_to_operand_dims=(0,)
+    )
+    mode = jax.lax.GatherScatterMode.ONE_HOT
+
+    def f(x):
+        return jax.lax.scatter_add(jnp.zeros(3), jnp.array([[2], [0]]), x[:2], dn, mode=mode)
+
+    res = jacobian_pattern(f, X4)
+    np.testing.assert_array_equal(res.pattern, np.tile([True, True, False, False], (3, 1)))
+    assert res.fallbacks == {"scatter-add (GatherScatterMode.ONE_HOT)"}
 
 
 def test_a_scan_joins_what_every_step_emits():
