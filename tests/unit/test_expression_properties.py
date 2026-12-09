@@ -324,8 +324,9 @@ def test_kernel_matches_scalar_on_generated_models(rates, state):
 #: "model/reaction/quantity" triples a shipped model does not conserve at its
 #: default parameters. Each is left out of the check below (the rest of that
 #: model is still checked across its bounds), and each must still be flagged
-#: there, so the list cannot outlive what it records. Whether each one is a
-#: modelling convention or an error is tracked in #1000. Do not add a triple to
+#: there, so the list cannot outlive what it records. Each entry sits under a
+#: comment naming the convention that explains it; an imbalance nobody can
+#: explain is a stoichiometry error to fix, not an entry. Do not add a triple to
 #: make the test pass: ``scripts/check_test_integrity.py`` reads this table, so
 #: a new entry waits for the owner's ``test-weakening-approved``.
 RECORDED_UNCONSERVED = {
