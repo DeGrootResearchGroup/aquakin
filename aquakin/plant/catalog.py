@@ -36,6 +36,8 @@ from dataclasses import dataclass
 from importlib.resources import files
 from typing import Any
 
+import numpy as np
+
 from aquakin.core.time_expr import TimeExpressionError, is_time_expression, time_expression_reads
 from aquakin.plant.clarifier import IdealClarifier
 from aquakin.plant.control import ExpressionController, PIController
@@ -510,6 +512,9 @@ def _setting_type(name: str, annotation: str) -> tuple[str, bool]:
         return "species_list", optional
     simple = {
         "float": "number",
+        # A number in a spec; an array (a per-species value) only from Python,
+        # refused when written (_setting_value).
+        "ArrayLike": "number",
         "float | str": "scheduled_number",
         "int": "integer",
         "bool": "boolean",
@@ -1705,6 +1710,10 @@ def _setting_value(s: Setting, value, *, model_ref=None, full=False):
             "composition": _species_values(value.model, value.composition),
         }
     plain = _plain(value)
+    if s.type == "number" and not _is_number(plain):
+        array = np.ndim(value) > 0
+        hint = ": a spec holds one number here; an array can only be given from Python"
+        raise ValueError(f"'{s.name}' ({s.python_type}) has no plain form{hint if array else ''}")
     if plain is None:
         raise ValueError(f"'{s.name}' ({s.python_type}) has no plain form")
     return plain

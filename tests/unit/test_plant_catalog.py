@@ -936,3 +936,23 @@ def test_the_catalogue_offers_the_stream_names_an_evaluation_reads():
         "effluent", "wastage", "ras", "internal_recycle",
         "primary_sludge", "thickener_underflow", "disposal_sludge",
     ]
+
+
+def test_the_ifas_detachment_law_is_a_choice_of_every_law():
+    """The catalogue's choices are the laws the biofilm accepts, so a law added
+    to one is offered (and accepted) by the other."""
+    from aquakin.integrate.biofilm_growth import DETACHMENT_LAWS
+
+    law = next(s for s in unit_kind("ifas").settings if s.name == "detachment_law")
+    assert (law.type, law.default) == ("choice", "quadratic")
+    assert sorted(law.choices) == sorted(DETACHMENT_LAWS)
+
+
+def test_the_ifas_diffusivities_are_numbers_written_when_set():
+    ifas = {s.name: s for s in unit_kind("ifas").settings}
+    for name, default in (("diffusivity", 1e-4), ("boundary_diffusivity", None)):
+        assert (ifas[name].type, ifas[name].default, ifas[name].written_when_set) == (
+            "number",
+            default,
+            True,
+        )
