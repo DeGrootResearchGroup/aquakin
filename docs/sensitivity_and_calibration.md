@@ -205,6 +205,21 @@ derivatives in forward mode. The result is the same; forward mode is faster
 when there are many outputs, or when the reverse pass through a stiff solve is
 expensive.
 
+The inputs are sampled uniformly over their ranges by default.
+`inputs=aquakin.InputDistribution("normal", transforms=[...])` (one
+calibration transform per input, such as `"positive_log"` for a rate) reads
+each range as the ±2σ band of a Gaussian prior in that transform's space,
+centred on the middle of the band there, samples the prior, and bounds the
+Sobol index with its variance (`res.poincare`):
+
+```python
+prior = aquakin.InputDistribution("normal", transforms=["positive_log", "positive_log"])
+res_prior = aquakin.dgsm(bromate_umol, [(80.0, 320.0), (35.0, 140.0)],
+                         input_names=["k1", "k_dec"], n_samples=32, seed=0,
+                         inputs=prior)
+res_prior.ranked()
+```
+
 ### Variance-based global sensitivity (Sobol indices)
 
 DGSM gives an upper bound on each input's total effect. It does not say what
@@ -362,10 +377,9 @@ S_dyn = plant.dynamic_sensitivity(
   plant versions of `dgsm`, with `ranges` of shape `(k, 2)` aligned with
   `wrt`. A dynamic screen costs one differentiated solve per sample, so keep
   `n_samples` and the parameter count modest. Both sample the ranges uniformly
-  by default; with `input_dist="normal"` and `input_transforms=` (each
-  parameter's calibration transform, such as `"positive_log"` for a rate) they
-  read each range as the ±2σ band of a Gaussian prior in that transform's
-  space, sample the prior and bound the Sobol index with its variance.
+  by default; with `inputs=aquakin.InputDistribution("normal", transforms=...)`
+  they draw from a Gaussian prior as `dgsm` does, centred on each parameter's
+  value in the parameter vector.
 
 ### Influence over time (adjoint trajectory)
 

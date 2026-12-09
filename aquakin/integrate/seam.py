@@ -19,7 +19,6 @@ checks that, and that every name listed here has a caller. Renaming or changing
 one of these is a change to the plant layer too.
 """
 
-from aquakin.integrate._qmc import _sobol_normal_sample, _sobol_sample
 from aquakin.integrate._solution import _HasNamedSpecies
 from aquakin.integrate._solver import _coerce_atol, _run_diffeqsolve
 from aquakin.integrate.biofilm import _default_soluble_mask
@@ -124,8 +123,6 @@ __all__ = [
     "_run_multistart",
     "_run_sampler",
     "_sigma_per_dataset",
-    "_sobol_normal_sample",
-    "_sobol_sample",
     "_subset_indices",
     "_validate_dgsm_ranges",
 ]

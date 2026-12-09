@@ -124,6 +124,8 @@ aquakin/
 │   │   ├── fit.py                    # fit(), FitResult: L-BFGS-B point fitter
 │   │   ├── global_sensitivity.py    # dgsm(), DGSMResult: derivative-based
 │   │   │                            #   global (Sobol total-index) screen
+│   │   ├── screen_inputs.py         # InputDistribution: a DGSM screen's uniform or
+│   │   │                            #   Gaussian input draw, shared with the plant
 │   │   ├── _qmc.py                   # shared Sobol samplers + unit sampler +
 │   │   │                            #   fn(x)->output eval helpers (dgsm, Sobol, DoE)
 │   │   ├── monte_carlo.py           # monte_carlo(): uncertainty propagation
