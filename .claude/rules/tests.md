@@ -65,9 +65,9 @@ hides the gap from the coverage number.
   oxygen or consumes N2, which a reaction can do while it balances) and the
   declared populations' roles (`test_population_invariants.py`); over
   randomly generated small plants (`test_random_plant_properties.py`), the mass
-  balance's closure and the steady state against a long dynamic solve. Recorded
-  exceptions say why; a new shipped model is checked automatically and must pass
-  or be listed with a reason.
+  balance's closure and the steady state against a long dynamic solve. **An
+  exception names the convention that explains it** (untracked N2, a rounded
+  published coefficient); one nobody can explain is a model error to fix.
 - **A surviving mutant is a missing assertion.** For the modules in
   `[tool.mutmut]` (`pyproject.toml`), the `mutation` CI job fails when a module
   has more mutants no test kills than `scripts/check_mutants.py` records. Kill
