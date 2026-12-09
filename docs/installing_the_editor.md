@@ -31,8 +31,9 @@ An **aquakin** shortcut is now on your Desktop and in the Start menu.
 
 3. Wait for it to say "aquakin is installed", then close Terminal.
 
-On a Mac, **aquakin** is now in your Applications folder, so Launchpad and
-Spotlight find it too. On Linux, **aquakin** is in your applications menu.
+On a Mac, **aquakin** is now in the Applications folder, so Launchpad and
+Spotlight find it too. If your account is not an administrator's, it is in the
+Applications folder inside your home folder instead. On Linux, **aquakin** is in your applications menu.
 
 ## Using the editor
 
@@ -55,7 +56,7 @@ To update, download and run the installer again, the same way as the first
 time. It replaces the installed version with the newest release.
 
 To remove aquakin, delete the **aquakin** shortcuts (Windows), the **aquakin**
-app in Applications (macOS) or `~/.local/share/applications/aquakin.desktop`
+app in Applications or in the Applications folder of your home folder (macOS) or `~/.local/share/applications/aquakin.desktop`
 (Linux), and run this in a terminal (Command Prompt on Windows):
 
 ```bash
