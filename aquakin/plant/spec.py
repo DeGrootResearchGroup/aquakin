@@ -5,7 +5,8 @@ A *spec* is a JSON/YAML document that rebuilds a plant::
     format: 2
     aquakin: 0.3.0
     name: BSM1
-    options: {recycle_passes: 3, recycle_tol: 1.0e-08, recycle_max_passes: 100}
+    options: {recycle_passes: 3, recycle_tol: 1.0e-08, recycle_max_passes: 100,
+              temperature_model: algebraic}
     models:
       asm1: {source: shipped, sha256: 3f9c...}
       asm1_bsm2: {source: models/asm1_bsm2.yaml, sha256: 8a01...}
@@ -59,8 +60,13 @@ connection becomes :meth:`Plant.add_influent`. Units the plant derives itself
 :class:`DosingUnit` requires) are not written; they are derived again. What a
 spec cannot express yet is refused by :meth:`Plant.to_spec` with a
 :class:`SpecError` naming it rather than dropped: a model that is neither
-shipped nor read from a file, a heat-balance temperature model, and settings
-only Python can give (arrays of initial concentrations).
+shipped nor read from a file, a temperature model other than the two a spec
+names, and settings only Python can give (arrays of initial concentrations).
+
+The plant's temperature model is ``options: temperature_model``:
+``algebraic`` (the default; each outlet is the flow-weighted mix of its
+inlets) or ``heat_balance`` (:class:`~aquakin.plant.temperature.HeatBalanceTemperature`:
+each finite-volume unit carries its temperature as a state).
 
 An SBR's ``phases`` are a list of mappings with :class:`~aquakin.plant.sbr.SBRPhase`'s field names
 and its ``settling`` a mapping naming a ``kind`` (``interface`` or ``layered``)
@@ -97,6 +103,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "SPEC_FORMAT",
+    "TEMPERATURE_MODELS",
     "TRANSLATORS",
     "SpecError",
     "SpecWarning",
@@ -118,6 +125,13 @@ SPEC_FORMAT = 2
 TRANSLATORS = ("asm1_to_adm1", "adm1_to_asm1")
 
 _OPTION_KEYS = ("time_unit", "recycle_passes", "recycle_tol", "recycle_max_passes")
+
+#: Temperature models a spec can name (``options: temperature_model:``), by the
+#: name of the :mod:`aquakin.plant.temperature` class each one builds.
+TEMPERATURE_MODELS = {
+    "algebraic": "AlgebraicTemperature",
+    "heat_balance": "HeatBalanceTemperature",
+}
 
 
 class SpecError(ValueError):
@@ -216,8 +230,41 @@ class _Options(BaseModel):
     recycle_passes: int = 3
     recycle_tol: float | None = 1e-8
     recycle_max_passes: int = 100
+    # How reactor temperature is handled: "algebraic" (instantaneous
+    # flow-weighted mixing) or "heat_balance" (a dynamic temperature state in
+    # every finite-volume unit). The default is left out of the fingerprint, so
+    # a spec written before plants could name one keeps its fingerprint.
+    temperature_model: Literal["algebraic", "heat_balance"] = "algebraic"
 
     _floats = field_validator("recycle_tol", mode="before")(_int_to_float)
+
+
+def _fingerprinted_options(options: dict) -> dict:
+    """The options as fingerprinted: the default temperature model left out."""
+    out = dict(options)
+    if out.get("temperature_model", "algebraic") == "algebraic":
+        out.pop("temperature_model", None)
+    return out
+
+
+def _temperature_model(name: str):
+    """A new instance of the temperature model a spec names."""
+    from aquakin.plant import temperature
+
+    return getattr(temperature, TEMPERATURE_MODELS[name])()
+
+
+def _temperature_model_name(model) -> str:
+    """The spec name of a plant's temperature model; refused if a spec has none."""
+    from aquakin.plant import temperature
+
+    for name, cls_name in TEMPERATURE_MODELS.items():
+        if type(model) is getattr(temperature, cls_name):
+            return name
+    raise SpecError(
+        f"temperature model {type(model).__name__} cannot be written in a spec; "
+        f"a spec names one of {sorted(TEMPERATURE_MODELS)}"
+    )
 
 
 class _ModelRef(BaseModel):
@@ -534,7 +581,9 @@ def plant_from_spec(cls, spec, *, base_dir=None):
     models, model_files = _load_models(doc, base_dir)
     _check_files(doc, base_dir)
 
-    plant = cls(doc.name, **doc.options.model_dump())
+    options = doc.options.model_dump()
+    temperature_model = options.pop("temperature_model")
+    plant = cls(doc.name, **options)
     plant._spec_model_files = model_files
     influents = {}
     for uid, entry in doc.units.items():
@@ -601,6 +650,8 @@ def plant_from_spec(cls, spec, *, base_dir=None):
             raise SpecError(f"streams.{name}: {error_reply(exc)['error']}") from None
     plant.influent_endpoint = doc.influent_endpoint
     plant.effluent_endpoint = doc.effluent_endpoint
+    if temperature_model != "algebraic":
+        plant.set_temperature_model(_temperature_model(temperature_model))
     # Rebuilt plants of one spec compile the same programs, so they share them
     # (a study run, the editor's worker); a change to this plant ends that.
     plant._solve_cache.share_as((cls, _built_fingerprint(doc, models, influents)))
@@ -817,14 +868,9 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
         names it), or a model or table file changed since it was read.
     """
     from aquakin.plant.catalog import unit_settings
-    from aquakin.plant.temperature import AlgebraicTemperature
     from aquakin.plant.translators import IdentityTranslator
 
-    if type(plant.temperature_model) is not AlgebraicTemperature:
-        raise SpecError(
-            f"temperature model {type(plant.temperature_model).__name__} cannot be written "
-            f"in a spec yet"
-        )
+    temperature_model = _temperature_model_name(plant.temperature_model)
     refs = _ModelRefs(models)
     derived = getattr(plant, "_derived_units", set())
     files: dict[str, str] = {}
@@ -878,7 +924,10 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
         "format": SPEC_FORMAT,
         "aquakin": aquakin_version(),
         "name": plant.name,
-        "options": {key: getattr(plant, key) for key in _OPTION_KEYS},
+        "options": {
+            **{key: getattr(plant, key) for key in _OPTION_KEYS},
+            "temperature_model": temperature_model,
+        },
         "models": dict(refs.used),
         "files": files,
         "units": units,
@@ -1326,7 +1375,7 @@ def _inputs_of(doc: _Document, model_digest, table_digest) -> dict[str, str]:
         )
     flowsheet = {
         "format": SPEC_FORMAT,
-        "options": doc.options.model_dump(),
+        "options": _fingerprinted_options(doc.options.model_dump()),
         "units": units,
         "connections": connections,
         "streams": doc.streams,

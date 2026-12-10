@@ -203,3 +203,12 @@ plant (translators, temperature seed, reagent, influent T) rebuild with an
 identical spec, initial state and bit-identical RHS, and the
 `aquakin/projects/bsm2` project (its 15 °C ASM1 a model file extending `asm1`)
 rebuilds `build_bsm2`'s plant run with the BSM2 parameters bit-identically.
+
+**The temperature model is `options: temperature_model`** (`spec.TEMPERATURE_MODELS`:
+`algebraic` | `heat_balance`, the classes of `plant/temperature.py` by exact type; a
+subclass is refused by `to_spec`). `plant_from_spec` sets it after the units and wiring and
+before `share_as`. `to_spec` / `write_spec` always write it (every setting written), but
+`_fingerprinted_options` drops the default `algebraic` from `spec_inputs`, so a spec written
+before the option existed keeps its fingerprint (and its studies stay fresh). A new option
+with a default must do the same.
+

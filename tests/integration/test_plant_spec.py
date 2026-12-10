@@ -179,6 +179,7 @@ def test_every_setting_is_written_with_the_aquakin_version():
         "recycle_passes": 3,
         "recycle_tol": 1e-8,
         "recycle_max_passes": 100,
+        "temperature_model": "algebraic",
     }
     assert (
         spec["models"]["asm1"]["source"] == "shipped"
@@ -1025,9 +1026,16 @@ def test_two_bases_with_one_file_name_are_both_copied(tmp_path):
 def test_what_to_spec_cannot_write_is_refused(tmp_path):
     from aquakin.plant import HeatBalanceTemperature
 
+    class MyTemperature(HeatBalanceTemperature):
+        pass
+
     p = _bsm1()
-    p.set_temperature_model(HeatBalanceTemperature())
-    with pytest.raises(SpecError, match="temperature model HeatBalanceTemperature cannot"):
+    p.set_temperature_model(MyTemperature())
+    with pytest.raises(
+        SpecError,
+        match=r"temperature model MyTemperature cannot be written in a spec; "
+        r"a spec names one of \['algebraic', 'heat_balance'\]",
+    ):
         p.to_spec()
 
     class MyTranslator(ASM1toADM1):
@@ -1399,3 +1407,74 @@ def test_a_written_spec_reads_as_written_by_hand(tmp_path):
     write_spec(spec, path)
     assert "effluent_endpoint: b.out\n" in path.read_text()
     assert Plant.from_spec(load_spec_file(path), base_dir=tmp_path).effluent_endpoint == "b.out"
+
+
+def _bsm2_heat_balance(model):
+    """BSM2 with a first-order heat balance in every finite-volume tank."""
+    from aquakin.plant import HeatBalanceTemperature
+
+    plant = build_bsm2(asm1_model=model, temperature_model=HeatBalanceTemperature())
+    plant.add_influent(
+        "influent",
+        bsm2_constant_influent(model, T=BSM2_CONSTANT_INFLUENT_T),
+        to=plant.influent_endpoint,
+    )
+    return plant
+
+
+def test_a_heat_balance_temperature_model_round_trips(tmp_path, bsm2_project_asm1):
+    from aquakin.plant import HeatBalanceTemperature
+
+    p = _bsm2_heat_balance(bsm2_project_asm1)
+    spec = p.to_spec()
+    assert spec["options"]["temperature_model"] == "heat_balance"
+    q = Plant.from_spec(spec)
+    assert type(q.temperature_model) is HeatBalanceTemperature
+    # The temperature block is part of the state, so equal states and
+    # derivatives mean the same heat balance.
+    _assert_same_plant(p, q)
+    p.to_spec(tmp_path / "flowsheet.yaml")
+    text = (tmp_path / "flowsheet.yaml").read_text()
+    assert "temperature_model: heat_balance" in text
+    # Read from the file, the model is the copy beside it, so compare the plants.
+    r = Plant.from_spec(tmp_path / "flowsheet.yaml")
+    assert type(r.temperature_model) is HeatBalanceTemperature
+    y = p.initial_state()
+    np.testing.assert_array_equal(np.asarray(r.initial_state()), np.asarray(y))
+    np.testing.assert_array_equal(np.asarray(r.derivative(y)), np.asarray(p.derivative(y)))
+
+
+def test_the_temperature_model_is_in_the_fingerprint_but_its_default_is_not():
+    """A flowsheet written before plants could name a temperature model keeps its
+    fingerprint; choosing the heat balance changes it."""
+    from aquakin.plant import spec_fingerprint
+
+    spec = _bsm1().to_spec()
+    before = {**spec, "options": {k: v for k, v in spec["options"].items() if k != "temperature_model"}}
+    heat = {**spec, "options": {**spec["options"], "temperature_model": "heat_balance"}}
+    assert spec_fingerprint(before) == spec_fingerprint(spec)
+    assert spec_fingerprint(heat) != spec_fingerprint(spec)
+    assert type(Plant.from_spec(before).temperature_model).__name__ == "AlgebraicTemperature"
+
+
+def test_an_unknown_temperature_model_is_refused():
+    spec = _bsm1().to_spec()
+    spec["options"]["temperature_model"] = "isothermal"
+    with pytest.raises(SpecError, match=r"options\.temperature_model"):
+        Plant.from_spec(spec)
+
+
+@pytest.mark.slow
+def test_a_heat_balance_bsm2_from_its_spec_runs_as_built(bsm2_project_asm1):
+    """The rebuilt plant reaches the same steady state and follows the same
+    short dynamic run from it."""
+    import jax.numpy as jnp
+
+    p = _bsm2_heat_balance(bsm2_project_asm1)
+    q = Plant.from_spec(p.to_spec())
+    ss_p, ss_q = p.steady_state(), q.steady_state()
+    np.testing.assert_allclose(np.asarray(ss_q.state), np.asarray(ss_p.state), rtol=1e-10, atol=1e-10)
+    t_eval = jnp.linspace(0.0, 0.25, 6)
+    sol_p = p.solve(t_span=(0.0, 0.25), t_eval=t_eval, y0=ss_p.state)
+    sol_q = q.solve(t_span=(0.0, 0.25), t_eval=t_eval, y0=ss_q.state)
+    np.testing.assert_allclose(np.asarray(sol_q.state), np.asarray(sol_p.state), rtol=1e-10, atol=1e-10)
