@@ -27,6 +27,12 @@ model:
     the ASMN biomass debris (X_D). SNO is nitric oxide, not nitrate; nitrate is
     SNO3.
 
+    Nitrogen contents. Biomass carries i_XB and debris (XP) i_XD, the only
+    nitrogen contents in the ASMN parameter set. The inert particulates XI
+    carry no nitrogen: ASMN gives them no nitrogen content and no process
+    releases or takes up nitrogen with them, so TKN and TN here count no inert
+    organic nitrogen (ASM1 conventionally gives XI the debris content i_XP).
+
     Free ammonia and free nitrous acid are computed from total ammonia and
     total nitrite at the pH and temperature conditions (Anthonisen
     equilibria). pH is a fixed condition here, not a computed state.
@@ -60,10 +66,10 @@ species:
   - {name: SS,     default_concentration: 60.0,  units: "g_COD/m3", description: "Readily biodegradable substrate", phase: soluble,                   composition: {COD: 1.0}}
   - {name: XI,     default_concentration: 25.0,  units: "g_COD/m3", description: "Particulate inert organic matter", phase: particulate,                  composition: {COD: 1.0}}
   - {name: XS,     default_concentration: 200.0, units: "g_COD/m3", description: "Slowly biodegradable substrate", phase: particulate,                    composition: {COD: 1.0}}
-  - {name: XB_H,   default_concentration: 500.0, units: "g_COD/m3", description: "Active heterotrophic biomass", phase: particulate,                      composition: {COD: 1.0, N: 0.086}}
-  - {name: XB_AOB, default_concentration: 50.0,  units: "g_COD/m3", description: "Active ammonia-oxidizing biomass (AOB)", phase: particulate,            composition: {COD: 1.0, N: 0.086}}
-  - {name: XB_NOB, default_concentration: 25.0,  units: "g_COD/m3", description: "Active nitrite-oxidizing biomass (NOB)", phase: particulate,            composition: {COD: 1.0, N: 0.086}}
-  - {name: XP,     default_concentration: 50.0,  units: "g_COD/m3", description: "Debris from biomass death and lysis (ASMN X_D)", phase: particulate,    composition: {COD: 1.0, N: 0.06}}
+  - {name: XB_H,   default_concentration: 500.0, units: "g_COD/m3", description: "Active heterotrophic biomass", phase: particulate,                      composition: {COD: 1.0, N: i_XB}}
+  - {name: XB_AOB, default_concentration: 50.0,  units: "g_COD/m3", description: "Active ammonia-oxidizing biomass (AOB)", phase: particulate,            composition: {COD: 1.0, N: i_XB}}
+  - {name: XB_NOB, default_concentration: 25.0,  units: "g_COD/m3", description: "Active nitrite-oxidizing biomass (NOB)", phase: particulate,            composition: {COD: 1.0, N: i_XB}}
+  - {name: XP,     default_concentration: 50.0,  units: "g_COD/m3", description: "Debris from biomass death and lysis (ASMN X_D)", phase: particulate,    composition: {COD: 1.0, N: i_XD}}
   - {name: SO,     default_concentration: 2.0,   units: "g_O2/m3",  description: "Dissolved oxygen", phase: soluble,                                  composition: {COD: -1.0}}
   - {name: SNO3,   default_concentration: 5.0,   units: "g_N/m3",   description: "Nitrate nitrogen", phase: soluble,                                  composition: {COD: -4.571428571428571, N: 1.0, charge: -0.07142857142857142}}
   - {name: SNO2,   default_concentration: 0.5,   units: "g_N/m3",   description: "Nitrite nitrogen (total, NO2- + HNO2)", phase: soluble,             composition: {COD: -3.4285714285714284, N: 1.0, charge: -0.07142857142857142}}
@@ -146,8 +152,8 @@ parameters:
   bAOB:    {value: 0.096, units: "1/d",          bounds: [0.01, 0.5],    transform: positive_log}
   # --- Decay, hydrolysis, ammonification (Hiatt & Grady 2008, Table 2) ---
   f_D:     {value: 0.08,  units: "-",            bounds: [0.02, 0.2],    transform: logit}
-  # The nitrogen contents of biomass and debris are fixed, not calibrated: they
-  # must equal the N in the XB_* and XP composition below for the balance to close.
+  # Nitrogen contents of biomass and debris. The XB_* and XP compositions above
+  # name these parameters, so the balance and the TKN / TN measures follow them.
   i_XB:    {value: 0.086, units: "g_N/g_COD"}
   i_XD:    {value: 0.06,  units: "g_N/g_COD"}
   eta_h:   {value: 0.4,   units: "-",            bounds: [0.05, 1.0],    transform: logit}
