@@ -109,6 +109,15 @@ watch(() => props.edges, (v) => syncEdges(v || []), { immediate: true, deep: tru
 // otherwise zoom far in, and every unit dropped next would land on them.
 const FIT = { padding: 0.06, maxZoom: 1 };
 const container = ref(null);
+// Delete removes the selected units and wires wherever the page has focus
+// (outside a text field). Backspace, the delete key of a Mac keyboard, removes
+// only when pressed on the canvas: Vue Flow listens on the whole document, so
+// a Backspace pressed in a dialog would otherwise remove what is selected
+// behind it.
+function isDeleteKey(e) {
+  if (e.key === "Delete") return true;
+  return e.key === "Backspace" && !!container.value && container.value.contains(e.target);
+}
 let autoFit = true;
 let measured = false;
 const refit = () => autoFit && measured && fitView(FIT);
@@ -216,7 +225,7 @@ function onDrop(evt) {
       :id="flowId"
       :node-types="nodeTypes"
       :edge-types="edgeTypes"
-      :delete-key-code="'Delete'"
+      :delete-key-code="isDeleteKey"
       :snap-to-grid="true"
       :snap-grid="[10, 10]"
       :min-zoom="0.2"

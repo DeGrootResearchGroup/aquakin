@@ -119,8 +119,8 @@ that imports both. Keep it that way rather than copying knowledge across:
   Python's update are not reported back. When Python keeps a selection the canvas
   did not make (unreadable form edits), `_show_kept_selection` sends it back.
 - **A deleted unit and its wires are one removal** (one `remove`, one Undo),
-  though Vue Flow reports two changes. Delete removes; Backspace is not a delete
-  key (it reached the canvas behind a dialog).
+  though Vue Flow reports two changes. Backspace removes only inside the canvas
+  (`isDeleteKey`): Vue Flow listens on the document, so a dialog's reached it.
 - **The form is edited in the browser and sent whole** on Apply (or when the
   aeration mode / model changes the rows); never a per-keystroke round trip (it
   lost clicks and overwrote text). Nothing above the fields changes height (a moved
