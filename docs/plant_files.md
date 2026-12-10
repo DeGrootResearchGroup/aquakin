@@ -96,10 +96,24 @@ naming the three modes), the holding volume's settings go with
     decant_flow: 5000.0
 ```
 
+How the plant handles temperature is `options: temperature_model`. The default,
+`algebraic`, takes each unit's outlet temperature as the flow-weighted mix of its
+inlets, with no thermal storage. `heat_balance` gives every finite-volume unit
+(other than a temperature-fixed digester) a first-order heat balance,
+`V dT/dt = Q_in (T_in - T)`, so a tank's temperature lags and damps the
+influent's, as the BSM2 protocol models it. It is the file's form of
+`plant.set_temperature_model(HeatBalanceTemperature())`, and of
+`build_bsm2(temperature_model=HeatBalanceTemperature())`:
+
+```yaml
+options: {time_unit: d, recycle_passes: 3, recycle_tol: 1.0e-08,
+          recycle_max_passes: 100, temperature_model: heat_balance}
+```
+
 Reading a file checks it strictly: a misspelled setting (a phase's too, named by
 its entry), a value of the wrong type or a model that is not listed is an error
 that names where it is. Anything a file cannot express yet (array-valued
-settings such as initial concentrations, a heat-balance temperature model)
+settings such as initial concentrations, a temperature model of your own)
 raises a `SpecError` that names it rather than being left out.
 
 `aquakin.plant.spec_fingerprint(spec)` gives a fingerprint of the plant a file
@@ -308,6 +322,33 @@ A `scenarios` study runs the flowsheet under several named sets of parameter
 values, or over a sweep of one or two parameters, evaluates each run as an
 `evaluate` study would and sets them side by side in `comparison.csv`;
 [Comparing scenarios](scenario_studies.md) walks through one.
+
+A study's time integration takes the plant's default tolerances and step
+settings unless its `integrator:` block gives others. A `simulate` or
+`scenarios` study in time, and a `fisher`, `calibrate`, `profile` or `rank`
+study, may give any of `order` (3 or 5), `factormax`, `dtmax`, `max_steps` (the
+step budget) and `colored_jacobian` (`auto`, `true` or `false`), the settings
+of `IntegratorConfig`, and all but a `calibrate` or `profile` study (whose fit
+solves to the default tolerances) `rtol` and `atol`. A study that
+differentiates the solve (`calibrate`, `profile`, or a `fisher` or `rank` with
+`sensitivity: reverse`) also takes `adjoint_max_steps`, the step buffer of its
+gradient's discrete adjoint.
+A long run needs a larger step budget than the default 100 000:
+
+```yaml
+study:
+  kind: simulate
+  time: {t_span: [0, 609], t_eval: {start: 0, stop: 609, num: 58465}}
+  streams: [effluent]
+  integrator: {max_steps: 100000000}
+```
+
+A `fisher` or `rank` study with `sensitivity: forward` (the default) solves the
+sensitivity with `Plant.solve_sensitivity`, which takes `rtol`, `atol`,
+`factormax`, `dtmax` and `max_steps`. A steady state takes no integrator
+settings, and a `posterior` or `evaluate` study runs with those of the study it
+reads. A study of a batch reactor gives its own in its `reactor:` block.
+Changing them makes a study's results stale.
 
 A study follows the flowsheet: once a setting, a connection, a model or an
 influent table it was run on changes, `check` reports it **stale** and names

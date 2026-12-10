@@ -33,6 +33,7 @@ STUDIES = [
         "relative_sigma": True,
         "sigma_floor": 0.01,
         "sensitivity": "reverse",
+        "integrator": {"rtol": 1e-8, "max_steps": 100000000, "order": 5, "colored_jacobian": False},
     },
     {
         "kind": "calibrate",

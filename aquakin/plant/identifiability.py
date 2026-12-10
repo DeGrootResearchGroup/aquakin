@@ -173,10 +173,12 @@ def _forward_sensitivity(plant, run, resolved_observables, p, free_idx, wrt, opt
     return y_obs, dy
 
 
-def _reverse_sensitivity(plant, run, resolved_observables, p, free_idx, integrator, diff):
+def _reverse_sensitivity(plant, run, resolved_observables, p, free_idx, integrator, diff, options):
     """``(y_obs, dy_obs/dphysical)`` of one run from reverse-mode AD through
     ``plant.solve`` -- the forward model :meth:`Plant.calibrate` uses, so the
-    two differentiate the same discrete solve."""
+    two differentiate the same discrete solve. The solve's tolerances are the
+    ``rtol`` / ``atol`` of ``options`` (the sensitivity options) when given, so
+    both modes solve the plant to the same tolerance."""
     fm = _PlantForwardModel(
         plant=plant,
         observables=resolved_observables,
@@ -184,6 +186,8 @@ def _reverse_sensitivity(plant, run, resolved_observables, p, free_idx, integrat
         integrator=integrator,
         diff=diff,
         time_unit=run["time_unit"],
+        rtol=options.get("rtol", 1e-6),
+        atol=options.get("atol"),
     )
     span = (float(run["t_span"][0]), float(run["t_span"][1]))
     t_obs = jnp.asarray(run["t_obs"])
@@ -297,6 +301,8 @@ def plant_fisher_information(
         The fields of :class:`~aquakin.plant.PlantSensitivitySettings` for
         :meth:`Plant.solve_sensitivity` in ``mode="forward"`` (``rtol``,
         ``atol``, ``sens_rtol``, ``factormax``, ``dtmax``, ``max_steps``, ...).
+        In ``mode="reverse"`` its ``rtol`` and ``atol`` are the tolerances of
+        ``plant.solve`` (the step settings are then ``integrator``'s).
     progress : callable, optional
         Called with a :class:`aquakin.Progress` (stage ``"design"``) before each
         run's sensitivity solve; raise :class:`aquakin.Cancelled` from it to stop.
@@ -544,6 +550,7 @@ class _PlantDesign:
             self.free_idx,
             self.integrator,
             self.diff,
+            self.options,
         )
 
     def prior_rows(self, dphys):

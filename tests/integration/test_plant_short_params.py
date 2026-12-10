@@ -196,7 +196,7 @@ def test_fisher_information_short_params_reads_the_padded_vector(plant, vectors,
 
     short, _ = vectors
 
-    def fake_sensitivity(plant_, run, resolved, p, free_idx, integrator, diff):
+    def fake_sensitivity(plant_, run, resolved, p, free_idx, integrator, diff, options):
         n_t = run["t_obs"].shape[0]
         return jnp.ones((n_t, 1)), jnp.broadcast_to(p[free_idx], (n_t, 1, free_idx.shape[0]))
 

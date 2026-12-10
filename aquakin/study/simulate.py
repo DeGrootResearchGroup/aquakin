@@ -33,6 +33,7 @@ from aquakin.study.common import (
     _times,
 )
 from aquakin.study.influents import StudyPlant
+from aquakin.study.integrator import solve_arguments
 from aquakin.utils.result_files import read_named_values, write_named_values
 
 
@@ -130,7 +131,12 @@ def _run_simulate(plant, folder: Path, study, params, y0, out: Path, progress) -
     t_eval = None if study.time.t_eval is None else np.asarray(_times(study.time.t_eval))
     report(progress, "simulate", 0, 1, "solving")
     sol = plant.solve(
-        study.time.t_span, t_eval=t_eval, params=params, y0=y0, time_unit=study.time.time_unit
+        study.time.t_span,
+        t_eval=t_eval,
+        params=params,
+        y0=y0,
+        time_unit=study.time.time_unit,
+        **solve_arguments(study),
     )
     report(progress, "simulate", 1, 1, "writing the results")
     return write_solution(

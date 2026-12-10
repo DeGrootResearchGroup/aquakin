@@ -42,6 +42,7 @@ from aquakin.study.common import (
     StudyError,
 )
 from aquakin.study.evaluation import _AerationSystem, _Costs
+from aquakin.study.integrator import PlantIntegrator
 from aquakin.study.reactor import REQUIRED as REACTOR_REQUIRED
 from aquakin.study.running import refuse_while_running
 from aquakin.study.scenarios import INFLUENTS, scenario_comparison, scenario_record
@@ -155,7 +156,7 @@ _KINDS = {
     "simulate": (
         "Simulation",
         "A steady state, or a dynamic run, with chosen streams and measured channels saved.",
-        (*_COMMON, "time", "streams", "states", "boundaries", "observables"),
+        (*_COMMON, "time", "streams", "states", "boundaries", "observables", "integrator"),
     ),
     "fisher": (
         "Fisher information",
@@ -171,17 +172,18 @@ _KINDS = {
             "sigma_floor",
             "sensitivity",
             "time_unit",
+            "integrator",
         ),
     ),
     "calibrate": (
         "Calibration",
         "Fit chosen parameters to observations in a data table.",
-        (*_COMMON, *_FIT, *_FIT_OPTIONS, "laplace"),
+        (*_COMMON, *_FIT, *_FIT_OPTIONS, "laplace", "integrator"),
     ),
     "profile": (
         "Profile likelihood",
         "Fit the other parameters at each value of one, to see how well the data fix it.",
-        (*_COMMON, *_FIT, "profile", "grid", "delta", *_FIT_OPTIONS),
+        (*_COMMON, *_FIT, "profile", "grid", "delta", *_FIT_OPTIONS, "integrator"),
     ),
     "posterior": (
         "Posterior sampling",
@@ -202,6 +204,7 @@ _KINDS = {
             "criterion",
             "sensitivity",
             "time_unit",
+            "integrator",
         ),
     ),
     "evaluate": (
@@ -224,6 +227,7 @@ _KINDS = {
             "states",
             "boundaries",
             "observables",
+            "integrator",
             *_EVALUATION,
         ),
     ),
@@ -331,6 +335,19 @@ _FIELDS = {
         "Run",
         "Leave empty for the steady state; give a time span for a dynamic run, with the "
         "times to save.",
+        None,
+    ),
+    "integrator": (
+        "named_values",
+        "Integrator",
+        "The tolerances and step settings of the study's time integration; each left "
+        "out keeps the default. rtol and atol are the tolerances (not for a fit, which "
+        "keeps the default), order the integrator's "
+        "(3 or 5), factormax the largest step growth, dtmax the largest step, max_steps "
+        "the step budget (raise it for a long run) and adjoint_max_steps the step "
+        "buffer of a fit's gradient. A forward sensitivity takes rtol, atol, factormax, "
+        "dtmax and max_steps. colored_jacobian (auto, true or false) is set in the study "
+        "file. Not for a steady state.",
         None,
     ),
     "streams": (
@@ -629,6 +646,8 @@ _CHOICES = {
     "limits": list(BASES),
     "costs": list(_Costs.model_fields),
     "aeration_system": list(_AerationSystem.model_fields),
+    # colored_jacobian takes auto, true or false, not a number: it is set in the file.
+    "integrator": [n for n in PlantIntegrator.model_fields if n != "colored_jacobian"],
 }
 
 
