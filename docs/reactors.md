@@ -96,7 +96,9 @@ Every reactor takes its solver configuration as one keyword-only value,
 `settings=aquakin.SolverSettings(...)`, with four fields:
 
 - `rtol`, `atol` — solver tolerances (defaults `1e-6` and a per-species floor
-  scaled to the model's concentrations). `atol` may be a per-species array (use
+  of `rtol` times the model's concentrations, so `rtol` alone sets the
+  accuracy: tighten it, not `atol`, for a more accurate solve or gradient).
+  `atol` may be a per-species array (use
   `model.atol({...})` to build one) when trace intermediates sit orders of
   magnitude below the bulk species.
 - `integrator=IntegratorConfig(...)` — the ESDIRK order, step caps, and Jacobian
@@ -507,8 +509,8 @@ than a bug. Try, in order:
 1. **Start closer to where the system operates.** For a plant, pass `y0` from a
    steady state or an earlier run
    ([Initial states and warm starts](plants.md#initial-states-and-warm-starts)).
-2. **Loosen `rtol`** (default `1e-6`). The default `atol` scales itself to the
-   magnitude of each state; pass a per-species `atol` (`model.atol({...})`) when
+2. **Loosen `rtol`** (default `1e-6`). The default `atol` is `rtol` times the
+   magnitude of each state, so it loosens with it; pass a per-species `atol` (`model.atol({...})`) when
    a trace species needs a finer one.
 3. **Use the fifth-order method**, `IntegratorConfig(order=5)`.
 4. **Raise the budget**, `IntegratorConfig(max_steps=...)` (default 100 000).
