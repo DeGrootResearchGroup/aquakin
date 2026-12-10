@@ -8,6 +8,7 @@ import io
 import json
 import subprocess
 import textwrap
+from fractions import Fraction
 from pathlib import Path
 
 import jax.numpy as jnp
@@ -15,6 +16,8 @@ import numpy as np
 import yaml
 
 import aquakin
+from aquakin.core.rational import RationalSystem
+from aquakin.core.rational_expr import ONE, Const, Symbol, add, divide, mul, neg
 from aquakin.plant import CSTRUnit, Plant
 from aquakin.plant._constants import LUMPED_TSS_SPECIES, lumped_tss_weights
 from aquakin.plant.influent import InfluentSeries
@@ -254,3 +257,54 @@ def write_study(project: Path, name: str, study: dict) -> Path:
     folder.mkdir(parents=True)
     (folder / "study.yaml").write_text(yaml.safe_dump({"study": study}))
     return folder
+
+
+# --- hand-built exact rational systems (core/rational.py) -------------------
+
+
+def exact_state(name):
+    """The state symbol ``name`` of a rational expression."""
+    return Symbol("state", name)
+
+
+def exact_param(name):
+    """The parameter symbol ``name`` of a rational expression."""
+    return Symbol("parameter", name)
+
+
+def hand_system(name, states, parameters, rhs, *, rates=None, stoichiometry=None):
+    """A RationalSystem built by hand.
+
+    By default one pseudo-reaction per state carries that state's right-hand
+    side; give ``rates`` and ``stoichiometry`` (shape ``(n_reactions,
+    n_species)``) to build the system from reactions instead, with ``rhs``
+    their product.
+    """
+    if rates is None:
+        rates = rhs
+        stoichiometry = tuple(
+            tuple(ONE if i == j else Const(Fraction(0)) for j in range(len(states)))
+            for i in range(len(states))
+        )
+    return RationalSystem(
+        model_name=name,
+        states=tuple(states),
+        parameters=tuple(parameters),
+        reaction_names=tuple(f"r{i}" for i in range(len(rates))),
+        rates=tuple(rates),
+        stoichiometry=tuple(tuple(row) for row in stoichiometry),
+        rhs=tuple(rhs),
+        conditions={},
+        known_parameters={},
+        substitutions={},
+    )
+
+
+def monod_system():
+    """Batch Monod growth, ``S' = -g / Y``, ``X' = g``, ``g = mu S X / (K + S)``,
+    written as one pseudo-reaction per state."""
+    S, X = exact_state("S"), exact_state("X")
+    mu, K, Y = exact_param("mu"), exact_param("K"), exact_param("Y")
+    growth = divide(mul(mu, S, X), add(K, S))
+    return hand_system("monod", ["S", "X"], ["mu", "K", "Y"], [neg(divide(growth, Y)), growth])
+
