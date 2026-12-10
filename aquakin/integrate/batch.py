@@ -160,7 +160,7 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
         conditions.validate_required(model.conditions_required)
         init_solver_settings(self, model, settings)
         self.conditions = conditions
-        self.atol = resolve_state_atol(model, settings.atol)
+        self.atol = resolve_state_atol(model, settings.atol, rtol=settings.rtol)
         # The forward-sensitivity solves' compile cache (the plain solve uses the
         # shared cache, :func:`cached_jitted_solver`).
         self._sens_jit_cache: dict = {}

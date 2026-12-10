@@ -219,7 +219,7 @@ def adjoint_trajectory(
     opts = _check_options(solve_options)
     integrator = opts["integrator"]
     rtol, atol = integrator.tolerances(opts["rtol"], opts["atol"])
-    params, y0, atol = _solve_start(self, params, y0, atol)
+    params, y0, atol = _solve_start(self, params, y0, atol, rtol)
     t0, t1, t_eval_native, time_factor = _native_window(
         self, t_span, t_eval, opts["time_unit"], None
     )

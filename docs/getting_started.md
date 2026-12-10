@@ -231,9 +231,11 @@ stoichiometric coefficient is +1 or −1 (turn that part off with
 
 `check_conservation()` needs a per-species `composition:` table and raises
 `ValueError` for a model without one (`ozone_bromate` has none). A finding is
-not always a mistake: for ASM1 it reports a COD and a nitrogen residual on
-anoxic heterotroph growth, because the N₂ gas that denitrification produces is
-not one of the model's species.
+not always a mistake: for ADM1 it reports COD on the gas-transfer and
+gas-outflow reactions, because the headspace concentrations are per gas volume
+and the biogas leaves the model. In a model that does not track N₂ gas, such as
+ASM1, the N₂ that denitrification produces is counted as a product, with its
+nitrogen and its COD.
 
 ## Where to go next
 

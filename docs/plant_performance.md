@@ -914,7 +914,8 @@ is what production simulators use to snap to steady state on any topology.
 shared `integrate/_common.resolve_state_atol`) and `Plant.solve` build a
 per-species noise floor
 `atol_i = atol_factor·max(|operating_i|, |reference_i|, floor_frac·char)`
-(`atol_factor=floor_frac=1e-6`) via `integrate/_common.default_atol` — the
+(`floor_frac=1e-6`, and `atol_factor` the solve's `rtol`, so the floor tightens
+with it; it was a fixed 1e-6 until the default followed `rtol`) via `integrate/_common.default_atol` — the
 SUNDIALS "vector atol" / Hairer "atol ∝ typical value" rule. The reactors scale
 off the model's `default_concentrations` (at construction); the plant scales
 off `y0` (at solve time). **`default_atol` `stop_gradient`s its result** — the

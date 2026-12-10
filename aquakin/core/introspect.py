@@ -151,6 +151,7 @@ def check_conservation(
     quantities=None,
     composition=None,
     electron_acceptor_cod: bool = True,
+    nitrate: str | None = None,
 ) -> list:
     """Conservation violations above ``tol`` (body of ``check_conservation``)."""
     comp = (
@@ -166,7 +167,7 @@ def check_conservation(
         )
     from aquakin.utils.balance import check_conservation as _check
 
-    return _check(model, comp, tol=tol, params=params, quantities=quantities)
+    return _check(model, comp, tol=tol, params=params, quantities=quantities, nitrate=nitrate)
 
 
 def check_nitrogen(
