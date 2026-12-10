@@ -808,6 +808,50 @@ class ControlLoopSource(Protocol):
     def control_loop(self) -> ControlLoop | None: ...
 
 
+@dataclass(frozen=True)
+class GroupLayout:
+    """What a :class:`UnitGroup` adds to a plant.
+
+    Attributes
+    ----------
+    units : tuple
+        The member units, added in this order.
+    connections : tuple of (str, str)
+        The internal wiring, ``(source, destination)`` endpoints between members.
+    inputs : Mapping[str, str]
+        Each input port of the group to the member endpoint ``"unit.port"`` it feeds.
+    outputs : Mapping[str, str]
+        Each output port of the group to the member endpoint ``"unit.port"`` it is.
+    """
+
+    units: tuple
+    connections: tuple[tuple[str, str], ...]
+    inputs: Mapping[str, str]
+    outputs: Mapping[str, str]
+
+
+@runtime_checkable
+class UnitGroup(Protocol):
+    """Several units added to a plant as one, with ports of its own.
+
+    :meth:`Plant.add_unit` adds the :meth:`layout`'s units and wiring; the
+    group's own endpoints (``"<group>.<port>"``) then stand for the member
+    endpoints its layout names, and a flowsheet spec writes the group as one
+    unit (an :class:`~aquakin.plant.activated_sludge.ActivatedSludgeTank`'s
+    zones). Results, parameters and sensors address the member units by name.
+    """
+
+    name: str
+
+    @property
+    def input_ports(self) -> list[str]: ...
+
+    @property
+    def output_ports(self) -> list[str]: ...
+
+    def layout(self) -> GroupLayout: ...
+
+
 @runtime_checkable
 class ReagentDosingUnit(Protocol):
     """A unit that doses a reagent into its through-stream from outside the

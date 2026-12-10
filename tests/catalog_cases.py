@@ -17,6 +17,15 @@ MODEL_FILES = {
 # Settings that build each kind from the front end (required values filled in).
 BUILDABLE = {
     "cstr": {"model": "asm1", "volume": 1000.0, "conditions": T},
+    "activated_sludge_tank": {
+        "model": "asm1",
+        "conditions": T,
+        "zones": [
+            {"name": "anox", "volume": 1000.0},
+            {"name": "aer", "volume": 2000.0, "aerated": True, "kla": 240.0},
+        ],
+        "internal_recycle": 3000.0,
+    },
     "mbr": {"model": "asm1", "volume": 1000.0, "conditions": T},
     "ifas": {
         "model": "asm1",

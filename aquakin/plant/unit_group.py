@@ -1,0 +1,145 @@
+"""Unit groups on a plant: adding one, reading its endpoints, writing it back.
+
+A :class:`~aquakin.plant.units.UnitGroup` (an activated-sludge tank of zones)
+is several ordinary units the plant adds and wires as one. The plant keeps each
+group with the layout it added (``plant._unit_groups``), so the group's own
+endpoints resolve to its members' (:func:`member_endpoint`, called by
+``Plant._parse_endpoint``) and a flowsheet spec writes the group back as one
+unit (:func:`spec_endpoint`, :func:`is_internal`).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from aquakin.plant.errors import UnknownPortError, WiringError, check_name
+from aquakin.plant.units import GroupLayout, UnitGroup
+
+if TYPE_CHECKING:  # pragma: no cover
+    from aquakin.plant.plant import Connection, Plant
+
+
+@dataclass(frozen=True)
+class PlacedGroup:
+    """A group added to a plant, with the layout it added."""
+
+    group: UnitGroup
+    layout: GroupLayout
+
+    @property
+    def members(self) -> tuple[str, ...]:
+        """The names of the member units."""
+        return tuple(u.name for u in self.layout.units)
+
+
+def add_unit_group(plant: Plant, group: UnitGroup) -> None:
+    """Add a group's member units and internal wiring to ``plant``.
+
+    Every name is checked before anything is added, so a refused group leaves
+    the plant as it was.
+
+    Raises
+    ------
+    ValueError
+        If the group's name, or a member's, is already in the plant.
+    WiringError
+        If a name cannot be an endpoint (see :func:`~aquakin.plant.errors.check_name`).
+    """
+    check_name("unit", group.name)
+    for port in [*group.input_ports, *group.output_ports]:
+        check_name(f"port of unit '{group.name}': port", port)
+    if group.name in plant.units or group.name in plant._unit_groups:
+        raise ValueError(f"Unit '{group.name}' already added")
+    if group.name in plant.influents or group.name in plant.named_streams:
+        raise WiringError(f"unit name '{group.name}' is already the name of an influent or stream")
+    layout = group.layout()
+    for unit in layout.units:
+        if unit.name in plant.units or unit.name in plant._unit_groups:
+            raise ValueError(
+                f"unit '{group.name}' adds the unit '{unit.name}', a name already in the plant"
+            )
+        plant._check_unit_name(unit)
+    for unit in layout.units:
+        plant.add_unit(unit)
+    for source, dest in layout.connections:
+        plant.connect(source, dest)
+    plant._unit_groups[group.name] = PlacedGroup(group, layout)
+
+
+def member_endpoint(plant: Plant, endpoint: str, role: str) -> str:
+    """The member endpoint a group's endpoint stands for; any other endpoint unchanged.
+
+    Parameters
+    ----------
+    plant : Plant
+    endpoint : str
+        ``"unit.port"`` or a bare ``"unit"``.
+    role : str
+        ``"source"`` (the group's output ports) or ``"destination"`` (its inputs).
+
+    Raises
+    ------
+    UnknownPortError
+        If the group has no such port.
+    WiringError
+        If the port is left out and the group has more than one for the role.
+    """
+    name, _, port = endpoint.partition(".")
+    placed = plant._unit_groups.get(name)
+    if placed is None:
+        return endpoint
+    ports = placed.layout.outputs if role == "source" else placed.layout.inputs
+    if not port:
+        if len(ports) != 1:
+            raise WiringError(
+                f"Endpoint '{endpoint}' omits the port, but unit '{name}' has {len(ports)} "
+                f"{role} ports {list(ports)}; name one explicitly as '{name}.<port>'."
+            )
+        port = next(iter(ports))
+    if port not in ports:
+        raise UnknownPortError(
+            f"Unit '{name}' has no {role} port '{port}'; available: {list(ports)}."
+        )
+    return ports[port]
+
+
+def group_of(plant: Plant) -> dict[str, str]:
+    """Each member unit's name to the name of its group."""
+    return {m: name for name, placed in plant._unit_groups.items() for m in placed.members}
+
+
+def is_internal(plant: Plant, connection: Connection) -> bool:
+    """Whether ``connection`` is part of a group's own wiring."""
+    group = group_of(plant).get(connection.from_unit or "")
+    if group is None:
+        return False
+    pair = (
+        f"{connection.from_unit}.{connection.from_port}",
+        f"{connection.to_unit}.{connection.to_port}",
+    )
+    return pair in plant._unit_groups[group].layout.connections
+
+
+def spec_endpoint(plant: Plant, unit: str, port: str, role: str) -> str:
+    """The endpoint a spec writes for ``unit.port``: the group port it is, if any.
+
+    Raises
+    ------
+    WiringError
+        If ``unit`` is a group member and ``port`` is not one of the group's
+        ports: a spec wires a group only through its own ports.
+    """
+    endpoint = f"{unit}.{port}"
+    group = group_of(plant).get(unit)
+    if group is None:
+        return endpoint
+    layout = plant._unit_groups[group].layout
+    ports = layout.outputs if role == "source" else layout.inputs
+    for outer, inner in ports.items():
+        if inner == endpoint:
+            return f"{group}.{outer}"
+    raise WiringError(
+        f"'{endpoint}' is inside unit '{group}' and none of its {role} ports; a spec can "
+        f"only wire '{group}' through its ports {list(ports)}"
+    )
