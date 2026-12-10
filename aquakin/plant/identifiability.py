@@ -70,20 +70,25 @@ from aquakin.integrate.seam import (
     _criterion,
     _Forwardable,
     _guarded,
+    _ic_coordinate_names,
     _information_priors,
     _observation_noise,
     _point_optimizer,
     _PointProgress,
     _profile_result,
     _profile_sweep,
+    _resolve_ic_coords,
     _resolve_transforms,
     _sigma_per_dataset,
+    _simplex_pools,
     _subset_indices,
     _SweepPoint,
 )
 from aquakin.plant.calibrate import (
     _check_free_params,
+    _free_ic_slots,
     _Measurement,
+    _normalize_free_ic,
     _normalize_observables,
     _PlantForwardModel,
     _PlantParamNamespace,
@@ -149,17 +154,26 @@ def _observed_channels(plant: Plant, resolved_observables, ts_native, states, p)
     return jax.vmap(_at)(ts_native, states)
 
 
-def _forward_sensitivity(plant, run, resolved_observables, p, free_idx, wrt, options):
+def _forward_sensitivity(plant, run, resolved_observables, p, free_idx, wrt, wrt_initial, options):
     """``(y_obs, dy_obs/dphysical)`` of one run from the variational solve,
-    shapes ``(n_t, n_obs)`` and ``(n_t, n_obs, k)``.
+    shapes ``(n_t, n_obs)`` and ``(n_t, n_obs, k + m)``: the ``k`` parameters,
+    then the ``m`` initial pools ``wrt_initial``.
 
-    :meth:`Plant.solve_sensitivity` gives ``S = dy/dtheta`` at the sampling
-    times; the channels' sensitivity is ``dg/dy . S + dg/dtheta`` for the
-    reconstruction ``g``, one Jacobian-vector product per parameter."""
+    :meth:`Plant.solve_sensitivity` gives ``S = dy/dtheta`` (and ``dy/dy0``
+    for the pools) at the sampling times; the channels' sensitivity is
+    ``dg/dy . S + dg/dtheta`` for the reconstruction ``g``, one
+    Jacobian-vector product per column. A pool enters only through the
+    state, so its column has no ``dg/dtheta`` term."""
     span, t_eval, _ = to_native_time(plant.time_unit, run["time_unit"], run["t_span"], run["t_obs"])
     settings = PlantSensitivitySettings.from_keywords(options, what="sensitivity_options")
     ts, ys, S = plant.solve_sensitivity(
-        p, wrt, t_span=span, t_eval=jnp.asarray(t_eval), y0=run["y0"], settings=settings
+        p,
+        wrt,
+        wrt_initial=wrt_initial,
+        t_span=span,
+        t_eval=jnp.asarray(t_eval),
+        y0=run["y0"],
+        settings=settings,
     )
 
     def g(states, free_values):
@@ -168,15 +182,18 @@ def _forward_sensitivity(plant, run, resolved_observables, p, free_idx, wrt, opt
         )
 
     y_obs, jvp = jax.linearize(g, ys, p[free_idx])
-    eye = jnp.eye(free_idx.shape[0])
-    dy = jax.vmap(jvp, in_axes=(2, 0), out_axes=2)(S, eye)
+    k = int(free_idx.shape[0])
+    tangents = jnp.zeros((S.shape[2], k)).at[jnp.arange(k), jnp.arange(k)].set(1.0)
+    dy = jax.vmap(jvp, in_axes=(2, 0), out_axes=2)(S, tangents)
     return y_obs, dy
 
 
 def _reverse_sensitivity(plant, run, resolved_observables, p, free_idx, integrator, diff):
     """``(y_obs, dy_obs/dphysical)`` of one run from reverse-mode AD through
     ``plant.solve`` -- the forward model :meth:`Plant.calibrate` uses, so the
-    two differentiate the same discrete solve."""
+    two differentiate the same discrete solve. The columns are the parameters,
+    then the initial pools at the run's flat state slots ``run["ic_idx"]``."""
+    ic_idx = run["ic_idx"]
     fm = _PlantForwardModel(
         plant=plant,
         observables=resolved_observables,
@@ -184,16 +201,23 @@ def _reverse_sensitivity(plant, run, resolved_observables, p, free_idx, integrat
         integrator=integrator,
         diff=diff,
         time_unit=run["time_unit"],
+        use_c0_as_y0=bool(ic_idx.size),
     )
     span = (float(run["t_span"][0]), float(run["t_span"][1]))
     t_obs = jnp.asarray(run["t_obs"])
+    y0 = run["y0"]
 
-    def h(free_values):
-        return fm.solve_trajectory(p.at[free_idx].set(free_values), None, span, t_obs)
+    def h(free_values, pools):
+        # With free pools ``C0`` is the run's state with its pools set, as a
+        # free-IC fit passes it; otherwise a placeholder the model does not read.
+        C0 = y0.at[ic_idx].set(pools) if ic_idx.size else None
+        return fm.solve_trajectory(p.at[free_idx].set(free_values), C0, span, t_obs)
 
-    y_obs = h(p[free_idx])
-    dy = jax.jacrev(h)(p[free_idx])  # one pullback per observation entry
-    return y_obs, dy
+    pools = y0[ic_idx] if ic_idx.size else jnp.zeros(0)
+    y_obs = h(p[free_idx], pools)
+    # One pullback per observation entry.
+    d_rates, d_pools = jax.jacrev(h, argnums=(0, 1))(p[free_idx], pools)
+    return y_obs, jnp.concatenate([d_rates, d_pools], axis=-1)
 
 
 def plant_fisher_information(
@@ -211,6 +235,7 @@ def plant_fisher_information(
     params: jnp.ndarray | None = None,
     transforms: dict[str, str] | None = None,
     priors: PriorConfig | None = None,
+    free_ic: FreeICConfig | None = None,
     mode: str = "forward",
     time_unit: str | None = None,
     integrator=None,
@@ -239,8 +264,7 @@ def plant_fisher_information(
         design (one entry per run); the runs' information adds.
     free_params : list of str
         Plant parameters to estimate (``"<model>.<param>"``). The initial state
-        is taken as known: unlike :func:`aquakin.fisher_information`, the
-        matrix cannot include initial conditions (there is no ``free_ic``).
+        is taken as known, except the pools ``free_ic`` names.
     sigma : float, array-like, or list
         Measurement standard deviation: a scalar, one value per observed
         channel ``(n_observed,)``, or one per observation ``(n_t, n_observed)``.
@@ -275,7 +299,19 @@ def plant_fisher_information(
         Add the prior precision of the rate priors ``priors`` selects to ``F``
         (see :class:`aquakin.PriorConfig`; ``PriorConfig()`` takes the
         model-declared ones). Default ``None``: the information from the data
-        alone.
+        alone. With ``free_ic.prior_log_std`` it also adds that prior's
+        precision on the pool coordinates, as :func:`aquakin.fisher_information`
+        does.
+    free_ic : FreeICConfig, optional
+        Initial pools to estimate alongside ``free_params``, as
+        ``"unit.species"`` slots of concentration units (the slots
+        :meth:`Plant.calibrate` fits): a tank's starting biomass, say, which a
+        campaign on a running plant does not know. Each run gets its own
+        pools, in log space and named ``"ic[r].<unit>.<species>"``, evaluated
+        at the run's ``y0``, where they must be positive; with
+        ``fixed_total=True`` a run's coordinates are the log-ratios
+        ``"ic[r].<pool_j>:<pool_0>"`` of a split whose total is known.
+        ``bounds`` is not used. Default ``None``: the initial state is known.
     mode : {"forward", "reverse"}, optional
         ``"forward"`` (default) takes the sensitivity from
         :meth:`Plant.solve_sensitivity`, whose memory does not grow with the
@@ -304,7 +340,8 @@ def plant_fisher_information(
     Returns
     -------
     FisherInformation
-        The matrix over ``free_params`` in unconstrained coordinates, with the
+        The matrix over ``free_params`` and then the ``free_ic`` pool
+        coordinates (run by run), in unconstrained coordinates, with the
         physical-space matrix and the Cramer-Rao standard deviations as methods.
         ``jacobian`` stacks the noise-scaled sensitivity rows run by run, each
         ``(n_t, n_observed)`` block flattened time-major.
@@ -312,10 +349,10 @@ def plant_fisher_information(
     Raises
     ------
     KeyError
-        If a parameter, stream or channel name is unknown.
+        If a parameter, stream, channel or ``free_ic`` slot is unknown.
     ValueError
-        If ``mode`` is unknown, the runs are inconsistent, or a noise level is
-        not positive.
+        If ``mode`` is unknown, the runs are inconsistent, a noise level is not
+        positive, or a ``free_ic`` pool is not positive in its run's ``y0``.
 
     Notes
     -----
@@ -342,11 +379,9 @@ def plant_fisher_information(
         params=params,
         transforms=transforms,
         priors=priors,
-        mode=mode,
+        free_ic=free_ic,
         time_unit=time_unit,
-        integrator=integrator,
-        diff=diff,
-        sensitivity_options=sensitivity_options,
+        route=_SensitivityRoute(mode, integrator, diff, sensitivity_options),
     )
     _check_sigma_floor(relative_sigma, sigma_floor)
     n_runs = design.n_runs
@@ -364,8 +399,7 @@ def plant_fisher_information(
         blocks.append(
             _scaled_rows(
                 y_obs,
-                dy,
-                dphys,
+                design.coordinates(r, dy, dphys),
                 sigma_list[r],
                 mask_list[r],
                 relative_sigma,
@@ -383,8 +417,8 @@ def plant_fisher_information(
     F = J.T @ J
     return FisherInformation(
         matrix=0.5 * (F + F.T),
-        names=list(free_params),
-        transforms=design.rate_transforms,
+        names=list(design.names),
+        transforms=design.transforms,
         values=design.values(p),
         jacobian=J,
     )
@@ -409,15 +443,28 @@ def _check_finite_sensitivity(J) -> None:
     )
 
 
+@dataclass(frozen=True)
+class _SensitivityRoute:
+    """How a design's sensitivities are computed: the public functions'
+    ``mode``, ``integrator``, ``diff`` and ``sensitivity_options``, as given."""
+
+    mode: str
+    integrator: IntegratorConfig | None
+    diff: DifferentiationConfig
+    sensitivity_options: dict | None
+
+
 class _PlantDesign:
     """The resolved runs and parameter setup of a plant design.
 
     Validates the runs (plants, sampling times, windows, initial states), the
-    free parameters and their transforms once, and exposes what every
-    information evaluation needs: :meth:`sensitivity` (one run's observed
-    channels and their sensitivity to the physical free parameters, from the
-    forward or reverse solve), :meth:`dphysical` (the chain to the
-    unconstrained coordinates at a parameter vector) and :meth:`prior_rows`.
+    free parameters, the free initial pools and their transforms once, and
+    exposes what every information evaluation needs: :meth:`sensitivity` (one
+    run's observed channels and their sensitivity to the physical free
+    parameters and pools, from the forward or reverse solve),
+    :meth:`dphysical` (the parameters' chain to the unconstrained coordinates
+    at a parameter vector), :meth:`coordinates` (a run's sensitivity in the
+    estimated coordinates) and :meth:`prior_rows`.
     Shared by :func:`plant_fisher_information` and
     :func:`plant_rank_sensor_sets`, so the two build the same matrix."""
 
@@ -432,22 +479,18 @@ class _PlantDesign:
         params,
         transforms,
         priors,
-        mode,
+        free_ic,
         time_unit,
-        integrator,
-        diff,
-        sensitivity_options,
+        route,
     ):
-        if mode not in _MODES:
-            raise ValueError(f"mode must be one of {_MODES}; got {mode!r}.")
+        if route.mode not in _MODES:
+            raise ValueError(f"mode must be one of {_MODES}; got {route.mode!r}.")
         if not free_params:
             raise ValueError("free_params must be non-empty.")
-        if integrator is None:
-            integrator = IntegratorConfig()
-        self.mode = mode
-        self.integrator = integrator
-        self.diff = diff
-        self.options = dict(sensitivity_options or {})
+        self.mode = route.mode
+        self.integrator = IntegratorConfig() if route.integrator is None else route.integrator
+        self.diff = route.diff
+        self.options = dict(route.sensitivity_options or {})
 
         self.multi = _is_run_list(t_obs)
         tobs_list = list(t_obs) if self.multi else [t_obs]
@@ -497,6 +540,44 @@ class _PlantDesign:
                     "time_unit": time_unit,
                 }
             )
+        self._resolve_free_ic(free_ic, priors)
+
+    def _resolve_free_ic(self, free_ic, priors):
+        """The free pools: their slots, coordinates, names and prior.
+
+        Each run's pools are read from its ``y0`` (the plant's initial state
+        when none is given), so that state is filled in here."""
+        specs = _normalize_free_ic(free_ic.species if free_ic is not None else None)
+        labels = _free_ic_slots(self.plants[0], specs)[0]
+        self.ic_labels = labels
+        m = len(labels)
+        for run, pl in zip(self.runs, self.plants, strict=True):
+            # Each run's slots in its own plant's state.
+            run["ic_idx"] = np.asarray(_free_ic_slots(pl, specs)[1], dtype=int)
+            if m and run["y0"] is None:
+                run["y0"] = pl.initial_state()
+        pools = (
+            [np.asarray(run["y0"], dtype=float)[run["ic_idx"]] for run in self.runs] if m else []
+        )
+        _, _, self.ic_fixed_total = _resolve_ic_coords(
+            labels,
+            free_ic.bounds if free_ic is not None else (),
+            bool(free_ic is not None and free_ic.fixed_total),
+            pools,
+        )
+        for r, run_pools in enumerate(pools):
+            if np.any(run_pools <= 0.0):
+                raise ValueError(
+                    f"run {r}: the free_ic pools {labels} must be positive in y0 "
+                    f"(they are estimated in log space); got {run_pools.tolist()}."
+                )
+        self.m_theta = m - 1 if self.ic_fixed_total else m
+        self.ic_prior = (
+            free_ic.prior_log_std if (priors is not None and free_ic is not None and m) else None
+        )
+        ic_names = _ic_coordinate_names(labels, self.n_runs, self.ic_fixed_total) if m else []
+        self.names = self.free_params + ic_names
+        self.transforms = self.rate_transforms + ["positive_log"] * len(ic_names)
 
     def dphysical(self, p) -> np.ndarray:
         """``d physical / d unconstrained`` per free parameter at ``p``, after
@@ -517,15 +598,46 @@ class _PlantDesign:
         )
 
     def values(self, p) -> dict[str, float]:
-        """The free parameters' physical values at ``p``, by name."""
-        return {
-            n: float(p[i]) for n, i in zip(self.free_params, np.asarray(self.free_idx), strict=True)
-        }
+        """The estimated quantities' physical values at ``p``, by name: the
+        parameters, then each run's pools (pool ratios ``c_j / c_0`` for a
+        fixed-total split)."""
+        rate = [float(p[i]) for i in np.asarray(self.free_idx)]
+        pools = []
+        for run in self.runs if self.ic_labels else []:
+            c = np.asarray(run["y0"], dtype=float)[run["ic_idx"]]
+            pools += list(c[1:] / c[0]) if self.ic_fixed_total else list(c)
+        return dict(zip(self.names, [*rate, *(float(v) for v in pools)], strict=True))
+
+    def _pool_chain(self, r: int) -> jnp.ndarray:
+        """``d pools / d coordinates`` of run ``r``, shape ``(m, m_theta)``:
+        ``diag(pools)`` for log pools, the softmax Jacobian for a split."""
+        c = jnp.asarray(self.runs[r]["y0"])[self.runs[r]["ic_idx"]]
+        if not self.ic_fixed_total:
+            return jnp.diag(c)
+        z = jnp.log(c[1:]) - jnp.log(c[0])
+        return jax.jacfwd(_simplex_pools)(z, jnp.sum(c))
+
+    def coordinates(self, r: int, dy, dphys):
+        """Run ``r``'s sensitivity in the estimated coordinates.
+
+        ``dy`` (``(n_t, n_obs, k + m)``, per physical parameter and pool, from
+        :meth:`sensitivity`) is chained to the unconstrained coordinates: the
+        parameters by ``dphys``, the pools to their own run's block of
+        coordinates, which the other runs' rows leave at zero. Returns
+        ``(n_t, n_obs, len(names))``."""
+        k = len(self.free_params)
+        rate = dy[..., :k] * dphys
+        if not self.ic_labels:
+            return rate
+        pools = jnp.einsum("tom,mc->toc", dy[..., k:], self._pool_chain(r))
+        zeros = jnp.zeros(dy.shape[:2] + (self.m_theta,), dy.dtype)
+        blocks = [pools if q == r else zeros for q in range(self.n_runs)]
+        return jnp.concatenate([rate, *blocks], axis=-1)
 
     def sensitivity(self, r: int, resolved_observables, p):
         """Run ``r``'s observed channels and their sensitivity to the physical
-        free parameters at ``p``, shapes ``(n_t, n_obs)`` and
-        ``(n_t, n_obs, k)``."""
+        free parameters and then the free pools at ``p``, shapes
+        ``(n_t, n_obs)`` and ``(n_t, n_obs, k + m)``."""
         if self.mode == "forward":
             return _forward_sensitivity(
                 self.plants[r],
@@ -534,6 +646,7 @@ class _PlantDesign:
                 p,
                 self.free_idx,
                 self.free_params,
+                self.ic_labels,
                 self.options,
             )
         return _reverse_sensitivity(
@@ -547,20 +660,27 @@ class _PlantDesign:
         )
 
     def prior_rows(self, dphys):
-        """The prior's rows of the scaled Jacobian, ``diag(dphys / std)`` on the
-        parameters with a prior, or ``None`` without priors."""
-        if not self.active_priors:
-            return None
-        std = np.asarray([self.active_priors.get(n, (0.0, 1.0))[1] for n in self.free_params])
-        on = np.asarray([n in self.active_priors for n in self.free_params], dtype=float)
-        return jnp.asarray(np.diag(on * dphys / std))
+        """The prior's rows of the scaled Jacobian, or ``None`` without priors:
+        ``diag(dphys / std)`` on the parameters with a prior, and
+        ``1 / free_ic.prior_log_std`` on every pool coordinate when that prior
+        is active."""
+        n = len(self.names)
+        k = len(self.free_params)
+        rows = []
+        if self.active_priors:
+            std = np.asarray([self.active_priors.get(n, (0.0, 1.0))[1] for n in self.free_params])
+            on = np.asarray([n in self.active_priors for n in self.free_params], dtype=float)
+            rows.append(np.eye(k, n) * (on * dphys / std)[:, None])
+        if self.ic_prior:
+            rows.append(np.eye(n - k, n, k) / self.ic_prior)
+        return jnp.asarray(np.concatenate(rows)) if rows else None
 
 
-def _scaled_rows(y_obs, dy, dphys, sigma, mask, relative_sigma, sigma_floor, *, label):
+def _scaled_rows(y_obs, dy, sigma, mask, relative_sigma, sigma_floor, *, label):
     """Noise-scaled Jacobian rows of one run, ``(n_t * n_obs, k)``, time-major.
 
-    ``dy`` (``(n_t, n_obs, k)``, per physical parameter) is chained to the
-    unconstrained coordinates by ``dphys`` and divided by the noise. A relative
+    ``dy`` (``(n_t, n_obs, k)``, in the estimated coordinates, from
+    :meth:`_PlantDesign.coordinates`) is divided by the noise. A relative
     ``sigma`` is ``max(sigma * |y_obs|, sigma_floor)``, evaluated at the
     assumed parameters; an unmeasured (masked) entry gives an exactly zero
     row."""
@@ -571,7 +691,7 @@ def _scaled_rows(y_obs, dy, dphys, sigma, mask, relative_sigma, sigma_floor, *, 
             sigma_floor,
         )
     _, keep, sigma_div = _observation_noise(label, sigma, mask, n_t, n_obs)
-    scaled = dy * dphys / sigma_div[..., None]
+    scaled = dy / sigma_div[..., None]
     if keep is not None:
         scaled = jnp.where(keep[..., None], scaled, 0.0)
     return scaled.reshape(-1, dy.shape[-1])
@@ -735,6 +855,7 @@ def plant_rank_sensor_sets(
     y0=None,
     transforms: dict[str, str] | None = None,
     priors: PriorConfig | None = None,
+    free_ic: FreeICConfig | None = None,
     mode: str = "forward",
     time_unit: str | None = None,
     integrator=None,
@@ -769,15 +890,17 @@ def plant_rank_sensor_sets(
     criterion : {"D", "A", "E", "modified_E"}
         See :func:`aquakin.design_criterion`.
     subset : list of str, optional
-        Parameters to score, treating the others as nuisance, as for
-        :func:`aquakin.design_criterion`.
+        Quantities to score (parameters, or ``free_ic`` pool coordinates by
+        their ``"ic[r]...."`` names), treating the others as nuisance, as for
+        :func:`aquakin.design_criterion`. With ``free_ic`` and no ``subset``,
+        every parameter and pool is scored.
     params : jnp.ndarray, optional
         Parameter vector to evaluate at (default: the plant defaults).
     param_draws : jnp.ndarray, optional
         ``(n_draw, n_params)`` parameter vectors, e.g. from a prior or a
         calibration posterior. The criterion is averaged over them (robust
         design), one sensitivity solve per draw; ``params`` is then ignored.
-    t_span, y0, transforms, priors, mode, time_unit, integrator, diff, sensitivity_options
+    t_span, y0, transforms, priors, free_ic, mode, time_unit, integrator, diff, sensitivity_options
         As for :func:`plant_fisher_information`.
     progress : callable, optional
         Called with a :class:`aquakin.Progress` (stage ``"design"``) before each
@@ -819,16 +942,14 @@ def plant_rank_sensor_sets(
         params=params,
         transforms=transforms,
         priors=priors,
-        mode=mode,
+        free_ic=free_ic,
         time_unit=time_unit,
-        integrator=integrator,
-        diff=diff,
-        sensitivity_options=sensitivity_options,
+        route=_SensitivityRoute(mode, integrator, diff, sensitivity_options),
     )
     sets = candidates + ([base] if base is not None else [])
     for ss in sets:
         _check_sigma_floor(ss.relative_sigma, ss.sigma_floor)
-    sub, nui = _subset_indices(design.free_params, subset)
+    sub, nui = _subset_indices(design.names, subset)
     if param_draws is None:
         draws = design.p0[None, :]
     else:
@@ -841,7 +962,7 @@ def plant_rank_sensor_sets(
         draws = jax.vmap(design.plants[0]._coerce_params)(draws)
     unions = [_union_columns(pl, sets) for pl in design.plants]
 
-    k = len(design.free_params)
+    k = len(design.names)
     values = np.zeros((len(draws), len(candidates)))
     base_values = np.zeros(len(draws))
     for d, p in enumerate(draws):
@@ -862,8 +983,7 @@ def plant_rank_sensor_sets(
                 y_set, dy_set = _set_channels(y_all, dy_all, set_map, p, design.free_idx)
                 J = _scaled_rows(
                     y_set,
-                    dy_set,
-                    dphys,
+                    design.coordinates(r, dy_set, dphys),
                     ss.sigma,
                     ss.mask,
                     ss.relative_sigma,

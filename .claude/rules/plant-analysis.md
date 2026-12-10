@@ -113,7 +113,18 @@ stream reconstruction (`outputs_at`, vmapped) with one `jax.linearize`, so it
 includes the reconstruction's direct `dg/dθ`; the reverse mode is `jacrev` of
 `_PlantForwardModel.solve_trajectory` — the solve `Plant.calibrate`
 differentiates, which is why it equals the Gauss-Newton Laplace Hessian at a
-`loss="nll"` fit (pinned to 1e-8). Multi-run designs follow the calibrate
+`loss="nll"` fit (pinned to 1e-8). **Free initial pools** (`free_ic=`, Fisher and ranking) are resolved per run
+by `_PlantDesign._resolve_free_ic` through calibrate's `_free_ic_slots` and the
+shared `_resolve_ic_coords`, named by `_ic_coordinate_names`
+(`ic[r].<unit>.<species>`): `sensitivity` returns physical columns (rates,
+then pools; forward from `solve_sensitivity(wrt_initial=)`, reverse by
+`jacrev` through the forward model with `use_c0_as_y0`) and
+`_PlantDesign.coordinates` is the one place they are chained to the estimated
+coordinates (rate transforms, `diag(pools)` or the `_simplex_pools` Jacobian,
+each run's pools in its own block) before `_scaled_rows`. **`solve_sensitivity(wrt_initial=)` takes an
+initial state as a shift variable, not a seeded `S(0)`**: `_SensitivityColumns`
+adds `q_i - 1` (nominal 1) to the slot in the right-hand side, so the integrate
+solvers are unchanged and `S + e_i` is `dy/dy0_i`; keep the layout in that class. Multi-run designs follow the calibrate
 multi-batch convention (list-valued `t_obs` selects it); `plant` may also be a
 list, one per run, for runs at different influents. The profile wraps
 `calibrate_plant` per grid point through the private `_sweep_point=_SweepPoint(...)`

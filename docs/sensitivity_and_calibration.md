@@ -162,7 +162,9 @@ res.dC_dparam("target", "H2O2_photolysis.k_photo").shape   # (6,)
 `BiofilmReactor`. The plant version is
 `plant.solve_sensitivity(params, wrt, t_span=..., t_eval=..., y0=...)`, which
 returns `(ts, ys, S)` with `S` of shape `(n_t, n_states, k)` for the `k`
-parameters named in `wrt`. Repeated calls reuse one compiled solve.
+parameters named in `wrt`. `wrt_initial=["tank3.XBA", ...]` adds a column
+`dy/dy0` for each initial state named, after the parameters'. Repeated calls
+reuse one compiled solve.
 `time_unit=` gives `t_span` / `t_eval` in another unit, as for `plant.solve`.
 Its tolerances and step settings are one
 `settings=aquakin.plant.PlantSensitivitySettings(...)`, which also holds:
