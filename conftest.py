@@ -66,7 +66,6 @@ GUIDE_PAGES = [
 SLOW_PAGES = {
     "plants.md",
     "custom_flowsheets.md",
-    "zoned_tanks.md",
     "sensitivity_and_calibration.md",
     "calibration.md",
     "fit_uncertainty.md",
