@@ -197,6 +197,9 @@ constant.
   bounds the generic rank from below, the symmetries from above.
 - **Modular arithmetic lives in `core/modular.py`**; do not write another
   Gaussian elimination mod a prime.
+- **Derive the insufficient sensor sets from the minimal sufficient ones**
+  (`SensorLattice.insufficient`), never from the screen: only then do the two
+  proved families classify every subset.
 
 ## Structural Jacobian patterns (`core/jacobian_pattern.py`)
 

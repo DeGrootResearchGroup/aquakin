@@ -152,11 +152,7 @@ def local_identifiability(
     outputs = tuple(outputs)
     known = tuple(known_initial)
     _check_names(system, outputs, known, prime)
-    unknown = [s for s in system.states if s not in known]
-    columns = tuple(f"x0[{s}]" for s in unknown) + system.parameters
-    rng = np.random.default_rng(seed)
-    point = {f"x0[{s}]": int(rng.integers(1, prime)) for s in system.states}
-    point.update({p: int(rng.integers(1, prime)) for p in system.parameters})
+    columns, point = _columns_and_point(system, known, seed, prime)
     jets = _Jets(system, columns, point, prime)
     rows = jets.output_rows(
         outputs,
@@ -174,6 +170,109 @@ def local_identifiability(
         certified=full == len(columns),
         order=rows.order,
         outputs=outputs,
+        known_initial=known,
+        prime=prime,
+        point=point,
+    )
+
+
+@dataclass(frozen=True)
+class ObservabilityRows:
+    """The outcome of :func:`observability_rows`.
+
+    Attributes
+    ----------
+    columns : tuple[str, ...]
+        The tested columns, as in :class:`LocalIdentifiability`.
+    rows : dict[str, np.ndarray]
+        For each candidate species, the gradient rows of its Taylor
+        coefficients of orders ``0..order``, shape ``(order + 1, len(columns))``.
+        Stacking the rows of a set of species gives the Jacobian
+        :func:`local_identifiability` would build for that set as outputs.
+    order : int
+        The highest order computed.
+    known_initial : tuple[str, ...]
+        The species whose initial value is known.
+    prime : int
+        The prime the arithmetic was done modulo.
+    point : dict[str, int]
+        The point, as in :class:`LocalIdentifiability`; the same ``seed`` and
+        ``prime`` give the same point there.
+    """
+
+    columns: tuple[str, ...]
+    rows: dict[str, np.ndarray] = field(repr=False)
+    order: int
+    known_initial: tuple[str, ...]
+    prime: int
+    point: dict[str, int] = field(repr=False)
+
+
+def observability_rows(
+    system: RationalSystem,
+    candidates: Iterable[str],
+    *,
+    known_initial: Iterable[str] = (),
+    seed: int = 0,
+    prime: int = DEFAULT_PRIME,
+) -> ObservabilityRows:
+    """The rank test's rows for every candidate output, computed once for all subsets.
+
+    Every state's Taylor series is computed whatever is measured, so the rows of
+    any set of outputs are its members' rows stacked. They are taken to the
+    order at which each candidate's own rank has stopped growing; the
+    observability chain of any union of candidates has then stopped too, since
+    it is the sum of its members' chains. With a known initial state they are
+    taken to order ``n + p`` (see :func:`local_identifiability`).
+
+    Parameters
+    ----------
+    system : RationalSystem
+        The exported reaction term.
+    candidates : Iterable[str]
+        The species that might be measured.
+    known_initial : Iterable[str], optional
+        The species whose initial concentration is known.
+    seed : int, default 0
+        Seeds the random point.
+    prime : int, optional
+        The prime modulus, at most :data:`DEFAULT_PRIME`.
+
+    Returns
+    -------
+    ObservabilityRows
+        Each candidate's rows at a common point.
+
+    Raises
+    ------
+    KeyError
+        If a candidate or a known initial state is not a species of the system.
+    ValueError
+        As :func:`local_identifiability`.
+    UnluckyPointError
+        If a denominator vanishes modulo the prime at the point.
+    """
+    candidates = tuple(candidates)
+    known = tuple(known_initial)
+    _check_names(system, candidates, known, prime)
+    columns, point = _columns_and_point(system, known, seed, prime)
+    jets = _Jets(system, columns, point, prime)
+    max_order = len(system.states) + len(system.parameters)
+    ranks = {c: rank(jets.state_rows(c, 0), prime) for c in candidates}
+    growing = {c for c in candidates if ranks[c] < len(columns)}
+    order = 0
+    while growing and order < max_order:
+        jets.advance(order)
+        order += 1
+        for c in sorted(growing):
+            new = rank(jets.state_rows(c, order), prime)
+            if new == len(columns) or (new == ranks[c] and not known):
+                growing.discard(c)
+            ranks[c] = new
+    return ObservabilityRows(
+        columns=columns,
+        rows={c: jets.state_rows(c, order) for c in candidates},
+        order=order,
         known_initial=known,
         prime=prime,
         point=point,
@@ -209,9 +308,21 @@ def rhs_gradient(system: RationalSystem, point: Mapping[str, int], prime: int) -
     return np.array([jets.coefficient(f, 0) for f in system.rhs])
 
 
+def _columns_and_point(
+    system: RationalSystem, known: tuple[str, ...], seed: int, prime: int
+) -> tuple[tuple[str, ...], dict[str, int]]:
+    """The tested columns, and the random point every coordinate is evaluated at."""
+    unknown = [s for s in system.states if s not in known]
+    columns = tuple(f"x0[{s}]" for s in unknown) + system.parameters
+    rng = np.random.default_rng(seed)
+    point = {f"x0[{s}]": int(rng.integers(1, prime)) for s in system.states}
+    point.update({p: int(rng.integers(1, prime)) for p in system.parameters})
+    return columns, point
+
+
 def _check_names(system: RationalSystem, outputs, known, prime: int) -> None:
     if not outputs:
-        raise ValueError("local_identifiability needs at least one measured species.")
+        raise ValueError("The rank test needs at least one measured species.")
     for kind, names in (("Output", outputs), ("Known initial state", known)):
         for name in names:
             if name not in system.states:
@@ -276,15 +387,11 @@ class _Jets:
         sound when every coordinate (all initial states and parameters) is a
         column, so the rows span the full observability chain.
         """
-        states = [Symbol("state", s) for s in self.system.states]
         rows = [self.leaf[Symbol("state", o)][0, 1:] for o in outputs]
         current = rank(np.array(rows), self.q)
         order = 0
         while current < self.m and order < max_order:
-            inverse = pow(order + 1, -1, self.q)
-            new = [self.coefficient(f, order) for f in self.system.rhs]
-            for state, f_k in zip(states, new, strict=True):
-                self.leaf[state][order + 1] = f_k * inverse % self.q
+            self.advance(order)
             order += 1
             rows += [self.leaf[Symbol("state", o)][order, 1:] for o in outputs]
             new_rank = rank(np.array(rows), self.q)
@@ -292,6 +399,17 @@ class _Jets:
                 break
             current = new_rank
         return _Rows(np.array(rows), order)
+
+    def advance(self, order: int) -> None:
+        """Fill every state's ``t**(order + 1)`` coefficient, from ``x_{k+1} = f_k / (k + 1)``."""
+        inverse = pow(order + 1, -1, self.q)
+        new = [self.coefficient(f, order) for f in self.system.rhs]
+        for s, f_k in zip(self.system.states, new, strict=True):
+            self.leaf[Symbol("state", s)][order + 1] = f_k * inverse % self.q
+
+    def state_rows(self, species: str, order: int) -> np.ndarray:
+        """The gradient rows of a state's Taylor coefficients ``0..order``."""
+        return self.leaf[Symbol("state", species)][: order + 1, 1:].copy()
 
     def coefficient(self, expr: Expr, k: int) -> np.ndarray:
         """Row ``k`` of ``expr``'s series, computing what it needs first."""

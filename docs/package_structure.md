@@ -53,6 +53,10 @@ aquakin/
 │   │   │                            #   find_symmetries() (mod-p search, lifted),
 │   │   │                            #   verify_symmetry() (exact proof), certify()
 │   │   │                            #   (with the rank test: every verdict proved)
+│   │   ├── sensor_sets.py           # minimal sensor sets: sensor_lattice() screens
+│   │   │                            #   every subset of candidates, certify_sensor_sets()
+│   │   │                            #   proves the minimal sufficient and maximal
+│   │   │                            #   insufficient sets (so every subset)
 │   │   ├── modular.py               # linear algebra mod a prime (row echelon, rank,
 │   │   │                            #   null space), CRT and rational reconstruction
 │   │   ├── polynomial.py            # exact multivariate polynomials and rational
