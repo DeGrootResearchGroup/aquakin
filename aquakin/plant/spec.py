@@ -834,7 +834,8 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
         units[name], f = _influent_entry(name, series, plant.time_unit, refs)
         files.update(f)
     groups = group_of(plant)
-    for member in plant._insertion_order:
+    order: list[str] = plant._insertion_order
+    for member in order:
         if member in derived:
             continue
         # A group's members are written as the group, where its first one was added.

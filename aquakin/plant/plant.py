@@ -406,9 +406,7 @@ class Plant:
         if model is not None:
             check_name("model", model.name)
         if unit.name in self.influents or unit.name in self._unit_groups:
-            raise WiringError(
-                f"unit name '{unit.name}' is already the name of an influent or a tank"
-            )
+            raise WiringError(f"unit name '{unit.name}' is the name of an influent or a tank")
         if unit.name in self.named_streams:
             raise WiringError(f"unit name '{unit.name}' is already the name of a stream")
         models = {

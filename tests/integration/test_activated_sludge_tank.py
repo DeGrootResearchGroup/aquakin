@@ -13,7 +13,6 @@ import numpy as np
 import pytest
 import yaml
 
-import aquakin
 from aquakin.plant import (
     ActivatedSludgeTank,
     Aeration,
@@ -38,11 +37,6 @@ ZONES = (
     TankZone("aer3", 4000.0, aerated=True, kla=60.0),
 )
 RECYCLE = 3000.0
-
-
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
 
 
 def _feed(m):
@@ -305,7 +299,7 @@ def test_names_that_clash_are_refused_and_leave_the_plant_unchanged(asm1):
     p.add_unit(ActivatedSludgeTank("other", asm1, ZONES[:2], conditions=T))
     with pytest.raises(ValueError, match="already added"):
         p.add_unit(ActivatedSludgeTank("other", asm1, ZONES[:1], conditions=T))
-    with pytest.raises(WiringError, match="name of an influent or a tank"):
+    with pytest.raises(WiringError, match="is the name of an influent or a tank"):
         p.add_unit(CSTRUnit("other", asm1, 1.0, ["in"], conditions=T))
     with pytest.raises(WiringError, match="must start with a letter"):
         p.add_unit(ActivatedSludgeTank("a.b", asm1, ZONES[:1], conditions=T))
@@ -334,3 +328,26 @@ def test_a_spec_cannot_wire_a_zone_from_outside_the_tank(asm1):
     p.connect("basin_anox1", "side")
     with pytest.raises(SpecError, match=r"'basin_anox1\.out' is inside unit 'basin'"):
         p.to_spec()
+
+
+def test_following_the_zone_messages_advice_builds_the_tank(asm1):
+    """An aerated zone with no aeration is told to give a kla or the tank an
+    aeration; a kla on an unaerated zone, to set aerated. Doing so builds it."""
+    with pytest.raises(ValueError, match="give the tank an aeration"):
+        ActivatedSludgeTank("b", asm1, [TankZone("aer", 1.0, aerated=True)], conditions=T)
+    tank = ActivatedSludgeTank(
+        "b", asm1, [TankZone("aer", 1.0, aerated=True)], conditions=T, aeration=Aeration(kla=50.0)
+    )
+    assert tank.layout().units[0].aeration == Aeration(kla=50.0)
+    with pytest.raises(ValueError, match="set aerated to aerate it"):
+        TankZone("z", 1.0, kla=30.0)
+    assert ActivatedSludgeTank("b", asm1, [TankZone("z", 1.0, aerated=True, kla=30.0)], conditions=T).layout().units[
+        0
+    ].aeration == Aeration(kla=30.0)
+
+
+def test_a_tank_port_the_plant_cannot_address_is_refused(asm1):
+    p = Plant("p", time_unit="d")
+    with pytest.raises(WiringError, match=r"port of unit 'b': port name 'o\.x'"):
+        p.add_unit(ActivatedSludgeTank("b", asm1, ZONES[:1], conditions=T, output_port="o.x"))
+    assert p.list_units() == []
