@@ -427,7 +427,9 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
         # diffrax's error test wants, so the multi-compartment state is no
         # obstacle -- a single scalar floor was ~9 orders too tight for g/m3
         # ASM/ADM states.
-        self.atol = resolve_layered_atol(model, settings.atol, self.n_layers + 1)
+        self.atol = resolve_layered_atol(
+            model, settings.atol, self.n_layers + 1, rtol=settings.rtol
+        )
 
         n = model.n_species
         if soluble_mask is None:

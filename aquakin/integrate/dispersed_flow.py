@@ -266,7 +266,7 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
         self._sens_jit_cache: dict = {}
         self.conditions = conditions
         self.grid = grid
-        self.atol = resolve_layered_atol(model, settings.atol, grid.n_cells)
+        self.atol = resolve_layered_atol(model, settings.atol, grid.n_cells, rtol=settings.rtol)
         if not np.all(np.asarray(self.atol) > 0):
             raise ValueError(
                 "atol must be positive: it sets the solver's noise floor and the "

@@ -344,3 +344,20 @@ def test_dtmax_no_warning_without_time_unit_or_dtmax(simple_model, recwarn):
     plain = aquakin.BatchReactor(simple_model, conditions)
     plain.solve(C0, t_span=(0.0, 10.0), time_unit="min")
     assert not [w for w in recwarn.list if "dtmax" in str(w.message)]
+
+
+def test_tightening_rtol_tightens_the_default_atol(simple_model):
+    """With ``atol`` left to its default, ``rtol=1e-10`` holds a decay that
+    starts four decades below the model's reference concentration to about
+    that accuracy: the default absolute floor follows ``rtol`` rather than
+    staying at 1e-6 of the reference, which would bind here."""
+    conditions = aquakin.SpatialConditions.uniform(1, T=293.15)
+    reactor = aquakin.BatchReactor(
+        simple_model, conditions, settings=aquakin.SolverSettings(rtol=1e-10)
+    )
+    params = simple_model.default_parameters()
+    k = float(params[0])
+    t_eval = jnp.linspace(0.0, 20.0, 21)
+    sol = reactor.solve(jnp.asarray([1e-4, 0.0]), params=params, t_span=(0.0, 20.0), t_eval=t_eval)
+    # Measured 1.5e-10 with the floor following rtol, 2.1e-8 with it fixed.
+    np.testing.assert_allclose(sol.C_named("A"), 1e-4 * jnp.exp(-k * t_eval), rtol=1e-9, atol=0)

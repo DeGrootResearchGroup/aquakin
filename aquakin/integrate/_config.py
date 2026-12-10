@@ -282,7 +282,8 @@ class SolverSettings:
     atol : float or array-like, optional
         Absolute tolerance: a scalar, a ``(n_species,)`` array applied in every
         cell, or one value per state. ``None`` (default) uses the per-species
-        noise floor scaled off the model's reference concentrations.
+        noise floor ``rtol`` times the model's reference concentrations, so
+        ``rtol`` alone sets the solve's accuracy.
     integrator : IntegratorConfig
         Integrator / step-size configuration.
     diff : DifferentiationConfig
