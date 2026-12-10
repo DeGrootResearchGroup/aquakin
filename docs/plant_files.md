@@ -439,7 +439,8 @@ you edit and lists any errors.
 - Opening another file while the flowsheet has unsaved edits asks first (save
   them, or discard them). **Undo** takes back the last edits: a removed unit or
   wire, a move, a new unit or wire, or an applied form. Delete removes the
-  selected units and wires (Backspace does not).
+  selected units and wires, and so does Backspace (the delete key of a Mac
+  keyboard) while the canvas has the focus.
 - Edits typed into a unit's form are applied when you select another unit, and
   a value that cannot be read is named under its field.
 - An influent's composition lists every species of its model, each with its
