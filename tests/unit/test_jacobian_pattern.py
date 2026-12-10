@@ -51,7 +51,6 @@ def test_a_scalar_operand_reaches_every_entry():
 
 def test_data_movement_follows_the_entry_it_copies():
     """Reverse, slice, concatenate, pad and a reshape round trip."""
-
     def f(x):
         y = jnp.concatenate([x[::-1][:2], jnp.pad(x[2:3], (1, 0))])
         return y.reshape(2, 2).T.reshape(-1)
@@ -68,7 +67,6 @@ def test_a_gather_with_known_indices_reads_only_those_entries():
 def test_a_gather_with_unknown_indices_reads_every_entry_and_says_so():
     """An index computed from the input itself can be any entry: the
     conservative pattern, recorded."""
-
     def f(x):
         return x[jnp.argmax(x)] * jnp.ones(2)
 
@@ -81,15 +79,12 @@ def test_a_gather_with_unknown_indices_reads_every_entry_and_says_so():
 def test_comparisons_and_selectors_carry_no_derivative():
     """``where`` joins its two values but not its condition; ``floor`` and an
     integer index have zero derivative."""
-
     def f(x):
-        return jnp.stack(
-            [
-                jnp.where(x[0] > x[1], x[2], x[3]),
-                jnp.floor(x[0]) + x[1],
-                jnp.searchsorted(jnp.array([0.0, 1.0, 2.0]), x[2]).astype(x.dtype),
-            ]
-        )
+        return jnp.stack([
+            jnp.where(x[0] > x[1], x[2], x[3]),
+            jnp.floor(x[0]) + x[1],
+            jnp.searchsorted(jnp.array([0.0, 1.0, 2.0]), x[2]).astype(x.dtype),
+        ])
 
     _expect(f, X4, [[2, 3], [1], []])
 
@@ -175,7 +170,6 @@ def test_a_cond_joins_its_branches():
 def test_a_loop_reaches_what_its_carry_reaches():
     """Each pass shifts the carry by one, so after enough passes the last entry
     has gathered every input; a ``fori_loop`` (a ``while``) and a ``scan`` agree."""
-
     def body(_, c):
         return c + jnp.roll(c, 1)
 
@@ -219,7 +213,6 @@ def test_a_one_hot_scatter_reaches_every_entry_and_says_so():
 def test_a_scan_joins_what_every_step_emits():
     """Each step's emitted value is the carry before the step; the trace gives
     every emitted slice the union over the steps, which covers AD."""
-
     def f(x):
         def step(c, _):
             return c + jnp.roll(c, 1), c
@@ -287,7 +280,6 @@ def test_a_primitive_without_a_rule_gets_every_input_and_is_reported():
 def test_the_pattern_is_taken_with_respect_to_the_chosen_argument():
     """Other arguments are unknown inputs: they join no pattern but keep any
     entry they multiply possibly nonzero."""
-
     def f(x, w):
         return x * w[0] + w[1:3].sum()
 

@@ -283,7 +283,9 @@ def test_an_override_of_no_parameter_is_refused_before_anything_runs(project):
 
 
 def test_a_frozen_scenarios_study_runs_its_snapshot(project):
-    folder = _study(project, "frozen", {"kind": "scenarios", "sweep": {"tank.kla": [KLA]}, **SAVED})
+    folder = _study(
+        project, "frozen", {"kind": "scenarios", "sweep": {"tank.kla": [KLA]}, **SAVED}
+    )
     freeze_study(folder)
     run_study(folder)
     assert check_study(folder).state == "fresh"
@@ -377,6 +379,7 @@ def test_a_scenarios_study_has_no_charts_yet(steady):
 def test_scenario_values_written_as_integers_are_read_as_numbers(tmp_path):
     runs = _overrides({"scenarios": {"a": {"tank.kla": 3}}}, tmp_path)
     assert runs == {"a": {"tank.kla": 3.0}} and isinstance(runs["a"]["tank.kla"], float)
+
 
 
 def test_scenarios_in_time_read_back_their_record_and_no_steady_values(swept):
@@ -514,9 +517,7 @@ def test_the_comparison_of_a_sweep_in_time_is_of_each_runs_evaluation(swept):
     ],
 )
 def test_steady_scenarios_refuse_an_evaluation_in_time_when_read(tmp_path, settings, message):
-    folder = _study(
-        tmp_path, "s", {"kind": "scenarios", "scenarios": {"a": {}}, **SAVED, **settings}
-    )
+    folder = _study(tmp_path, "s", {"kind": "scenarios", "scenarios": {"a": {}}, **SAVED, **settings})
     with pytest.raises(StudyError, match=message):
         load_study(folder)
 
@@ -585,12 +586,7 @@ def test_a_steady_sweep_charts_a_limit_with_its_value(project):
     folder = _study(
         project,
         "steady-sweep",
-        {
-            "kind": "scenarios",
-            "sweep": {"tank.kla": [HIGH_KLA, KLA]},
-            "limits": STEADY_LIMITS,
-            **SAVED,
-        },
+        {"kind": "scenarios", "sweep": {"tank.kla": [HIGH_KLA, KLA]}, "limits": STEADY_LIMITS, **SAVED},
     )
     run_study(folder)
     ((name, spec),) = chart_specs(folder, channels=["limit_1"])
@@ -611,9 +607,7 @@ def test_named_scenarios_chart_nothing_without_a_stream_and_refuse_half_a_reques
     steady_folder, _ = steady
     with pytest.raises(StudyError, match="these results hold no series in time"):
         chart_specs(steady_folder, "effluent", ["SNH"])
-    with pytest.raises(
-        StudyError, match="a chart of a stream across the scenarios needs its channels"
-    ):
+    with pytest.raises(StudyError, match="a chart of a stream across the scenarios needs its channels"):
         chart_specs(swept[0], "effluent")
 
 

@@ -60,12 +60,9 @@ def _run_dynamic(profile, t_end=14.0):
     plant = _build(asm1, adm1, load_bsm2_influent(profile, asm1))
     n_save = int(t_end) + 1
     sol = plant.solve(
-        t_span=(0.0, t_end),
-        t_eval=jnp.linspace(0.0, t_end, n_save),
-        params=bsm2_parameters(asm1, adm1),
-        y0=y_ss,
-        rtol=1e-4,
-        atol=1e-3,
+        t_span=(0.0, t_end), t_eval=jnp.linspace(0.0, t_end, n_save),
+        params=bsm2_parameters(asm1, adm1), y0=y_ss,
+        rtol=1e-4, atol=1e-3,
         integrator=aquakin.IntegratorConfig(max_steps=200_000),
     )
     return plant, sol

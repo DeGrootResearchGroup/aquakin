@@ -488,16 +488,7 @@ CASES = {
     ),
     "pi_without_antiwindup": Case(
         _pi_loop,
-        [
-            "tank.alpha",
-            "tank.beta",
-            "tank.do_sat",
-            "tank.T",
-            "pi.setpoint",
-            "pi.Kp",
-            "pi.Ti",
-            "pi.offset",
-        ],
+        ["tank.alpha", "tank.beta", "tank.do_sat", "tank.T", "pi.setpoint", "pi.Kp", "pi.Ti", "pi.offset"],
         {
             "pi.Kp": ("Kp", 30.0),
             "pi.Ti": ("Ti", 0.004),
@@ -648,10 +639,8 @@ def _sized_adm1(adm1, volume=3400.0):
     plant.add_influent(
         "feed",
         InfluentSeries(
-            t=jnp.asarray([0.0, 10.0]),
-            Q=jnp.asarray([170.0, 170.0]),
-            C=jnp.stack([feed, feed]),
-            model=adm1,
+            t=jnp.asarray([0.0, 10.0]), Q=jnp.asarray([170.0, 170.0]),
+            C=jnp.stack([feed, feed]), model=adm1,
         ),
         to="dig.feed",
     )
@@ -697,20 +686,12 @@ def _heat_balanced_tank(asm1, volume=1000.0):
 
 
 SIZE_CASES = {
-    "cstr_size": Case(
-        _sized_tank, ["tank.volume", "tank.T"], {"tank.volume": ("volume", 80.0)}, inert=("tank.T",)
-    ),
+    "cstr_size": Case(_sized_tank, ["tank.volume", "tank.T"], {"tank.volume": ("volume", 80.0)},
+                      inert=("tank.T",)),
     "mbr_size": Case(
         lambda m, **s: _mbr(m, size_parameters=True, **s),
-        [
-            "mbr.fouling_rate",
-            "mbr.fouling_relax",
-            "mbr.waste_flow",
-            "mbr.rejection",
-            "mbr.membrane_area",
-            "mbr.volume",
-            "mbr.T",
-        ],
+        ["mbr.fouling_rate", "mbr.fouling_relax", "mbr.waste_flow", "mbr.rejection",
+         "mbr.membrane_area", "mbr.volume", "mbr.T"],
         {"mbr.volume": ("volume", 80.0)},
         state=_mbr_state,
         inert=("mbr.T",),
@@ -733,15 +714,8 @@ SIZE_CASES = {
     "uv_size": Case(
         lambda m, volume=1.0: _plant(
             m,
-            UVUnit(
-                "uv",
-                m,
-                volume=volume,
-                intensity=3.5,
-                d10=6.0,
-                inlet_density=1.0e6,
-                size_parameters=True,
-            ),
+            UVUnit("uv", m, volume=volume, intensity=3.5, d10=6.0, inlet_density=1.0e6,
+                   size_parameters=True),
             "uv.in",
         ),
         ["uv.intensity", "uv.volume"],
@@ -750,16 +724,8 @@ SIZE_CASES = {
     "chlorine_size": Case(
         lambda m, volume=10.0: _plant(
             m,
-            ChlorineContactUnit(
-                "cl",
-                m,
-                volume=volume,
-                dose=2.0,
-                ct_per_log=1.0,
-                decay_rate=0.01,
-                initial_residual=0.5,
-                size_parameters=True,
-            ),
+            ChlorineContactUnit("cl", m, volume=volume, dose=2.0, ct_per_log=1.0,
+                                decay_rate=0.01, initial_residual=0.5, size_parameters=True),
             "cl.in",
         ),
         ["cl.dose", "cl.volume"],
@@ -777,32 +743,16 @@ SIZE_CASES = {
     ),
     "takacs_size": Case(
         _sized_takacs,
-        [
-            "settler.underflow_Q",
-            "settler.v0",
-            "settler.vmax",
-            "settler.rh",
-            "settler.rp",
-            "settler.fns",
-            "settler.area",
-            "settler.height",
-        ],
+        ["settler.underflow_Q", "settler.v0", "settler.vmax", "settler.rh", "settler.rp",
+         "settler.fns", "settler.area", "settler.height"],
         {"settler.area": ("area", 1200.0), "settler.height": ("height", 3.5)},
         model="asm1",
         state=_takacs_state,
     ),
     "ifas_size": Case(
         _sized_ifas,
-        [
-            "ifas.kla",
-            "ifas.alpha",
-            "ifas.beta",
-            "ifas.do_sat",
-            "ifas.volume",
-            "ifas.fill_fraction",
-            "ifas.specific_surface_area",
-            "ifas.T",
-        ],
+        ["ifas.kla", "ifas.alpha", "ifas.beta", "ifas.do_sat", "ifas.volume",
+         "ifas.fill_fraction", "ifas.specific_surface_area", "ifas.T"],
         {
             "ifas.volume": ("volume", 1200.0),
             "ifas.fill_fraction": ("fill_fraction", 0.3),
@@ -898,15 +848,8 @@ CONSTANT_CASES = {
         lambda asm1, Q0=18000.0, A=1800.0: _takacs(
             asm1, underflow_Q=SCHEDULE, constants={"Q0": Q0, "A": A}
         ),
-        [
-            "settler.v0",
-            "settler.vmax",
-            "settler.rh",
-            "settler.rp",
-            "settler.fns",
-            "settler.Q0",
-            "settler.A",
-        ],
+        ["settler.v0", "settler.vmax", "settler.rh", "settler.rp", "settler.fns", "settler.Q0",
+         "settler.A"],
         {"settler.Q0": ("Q0", 16000.0), "settler.A": ("A", 2500.0)},
         model="asm1",
         times=(0.0, 0.2),
@@ -1397,9 +1340,7 @@ def test_unit_volume_refuses_a_unit_without_a_fixed_volume(simple_model):
         unit_volume(plant, "split")
 
 
-@pytest.mark.parametrize(
-    "case_id", [k for k, c in SIZE_CASES.items() if "volume" in str(c.changes)]
-)
+@pytest.mark.parametrize("case_id", [k for k, c in SIZE_CASES.items() if "volume" in str(c.changes)])
 def test_the_volume_readers_return_the_volume_parameter(case_id, build):
     """``unit_volume`` (the plant-level reader) and, for a unit that declares
     one, ``liquid_volume`` read the volume parameter, not the built volume."""

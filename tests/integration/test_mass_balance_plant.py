@@ -13,20 +13,15 @@ from aquakin.utils.composition import canonical_content, composition_table
 
 # --- shipped composition tables ---------------------------------------------
 
-
 def test_composition_table_reproduces_asm_cod_continuity():
     """The shipped table closes the Gujer COD balance on every ASM model
     (excluding ASM1 denitrification, whose electrons leave as untracked N2)."""
     for model in ("asm1", "asm2d", "asm2d_tud", "asm3", "asm3_biop"):
         net = aquakin.load_model(model)
         excl = {"anoxic_growth_heterotrophs"} if model == "asm1" else set()
-        viol = [
-            r
-            for r, _, _ in check_conservation(
-                net, composition_table(net), tol=1e-2, quantities=["COD"]
-            )
-            if r not in excl
-        ]
+        viol = [r for r, _, _ in check_conservation(
+            net, composition_table(net), tol=1e-2, quantities=["COD"])
+            if r not in excl]
         assert not viol, f"{model} COD: {viol}"
 
 
@@ -37,11 +32,8 @@ def test_adm1_composition_conserves_cod_and_nitrogen():
     adm1 = aquakin.load_model("adm1")
     comp = composition_table(adm1)
     gas = {"transfer_h2", "transfer_ch4", "gas_outflow_h2", "gas_outflow_ch4"}
-    cod = [
-        r
-        for r, _, _ in check_conservation(adm1, comp, tol=1e-3, quantities=["COD"])
-        if r not in gas
-    ]
+    cod = [r for r, _, _ in check_conservation(adm1, comp, tol=1e-3,
+                                               quantities=["COD"]) if r not in gas]
     assert not cod, f"ADM1 COD imbalance: {cod}"
     # Nitrogen closes on EVERY reaction (no untracked N gas in ADM1).
     n = check_conservation(adm1, comp, tol=1e-4, quantities=["N"])
@@ -54,7 +46,7 @@ def test_canonical_content_unit_factors():
     asm1 = aquakin.load_model("asm1")
     cod = canonical_content(asm1, "COD")
     assert cod[asm1.species_index["SS"]] == pytest.approx(1.0)
-    assert cod[asm1.species_index["SO"]] == pytest.approx(-1.0)  # acceptor
+    assert cod[asm1.species_index["SO"]] == pytest.approx(-1.0)   # acceptor
     adm1 = aquakin.load_model("adm1")
     assert canonical_content(adm1, "COD")[adm1.species_index["S_su"]] == pytest.approx(1000.0)
     assert canonical_content(adm1, "N")[adm1.species_index["S_IN"]] == pytest.approx(14000.0)
@@ -70,33 +62,25 @@ def test_lab_vs_electron_cod_convention():
 
 
 def test_composition_table_unknown_model_hints():
-    class _Shim:  # a model with no shipped table
+    class _Shim:               # a model with no shipped table
         name = "asmX"
-
     with pytest.raises(KeyError, match="No shipped composition table"):
         composition_table(_Shim())
 
 
 # --- results-level balance ---------------------------------------------------
 
-
 def _aerated_cstr_plant(net, *, Q=5000.0, T=293.15, aeration=None):
     """A single aerated ASM1 CSTR fed a constant influent (a minimal plant that
     exercises the inflow / outflow / aeration-O2 / inventory terms)."""
     plant = Plant("one", time_unit="d")
-    plant.add_unit(
-        CSTRUnit(
-            name="tank",
-            model=net,
-            volume=2000.0,
-            input_port_names=["inlet"],
-            conditions={"T": T},
-            aeration=aeration or Aeration(kla=240.0, do_sat=8.0),
-        )
-    )
+    plant.add_unit(CSTRUnit(name="tank", model=net, volume=2000.0,
+                            input_port_names=["inlet"], conditions={"T": T},
+                            aeration=aeration or Aeration(kla=240.0, do_sat=8.0)))
     plant.influent_endpoint = "tank.inlet"
     plant.effluent_endpoint = "tank.out"
-    feed = net.influent({"SS": 200.0, "XS": 150.0, "SNH": 30.0, "SO": 0.0, "SALK": 7.0}, Q=Q)
+    feed = net.influent({"SS": 200.0, "XS": 150.0, "SNH": 30.0, "SO": 0.0,
+                         "SALK": 7.0}, Q=Q)
     plant.add_influent("feed", feed, to="tank.inlet")
     return plant
 
@@ -145,9 +129,8 @@ def test_mass_balance_closes_with_time_unit_override():
     # Perturb the start so the accumulation term is non-trivial.
     y0 = ss.state * 1.2
     sol_d = plant.solve(t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 25), y0=y0)
-    sol_h = plant.solve(
-        t_span=(0.0, 24.0), t_eval=jnp.linspace(0.0, 24.0, 25), y0=y0, time_unit="h"
-    )
+    sol_h = plant.solve(t_span=(0.0, 24.0), t_eval=jnp.linspace(0.0, 24.0, 25), y0=y0,
+                        time_unit="h")
     mb_d = plant.mass_balance(sol_d, components=("COD", "N"))
     mb_h = plant.mass_balance(sol_h, components=("COD", "N"))
     assert mb_h.window == pytest.approx((0.0, 24.0), rel=1e-6, abs=0)
@@ -206,13 +189,8 @@ def test_stateful_units_own_their_component_inventory():
 def _digester(adm1):
     from aquakin.plant.digester import ADM1DigesterUnit
 
-    return ADM1DigesterUnit(
-        name="digester",
-        model=adm1,
-        volume=3400.0,
-        conditions={"T": 308.15},
-        input_port_names=["feed"],
-    )
+    return ADM1DigesterUnit(name="digester", model=adm1, volume=3400.0,
+                            conditions={"T": 308.15}, input_port_names=["feed"])
 
 
 def test_digester_reacts_for_the_balance_with_cod_gas_only():
@@ -249,7 +227,9 @@ def test_digester_exports_biogas_cod_and_no_nitrogen_gas():
     assert mb["N"].gas == 0.0
     assert mb.gas_detail["aeration_O2"] == 0.0
     # Two routes to the same export: they differ only by the trapezoid sampling.
-    assert mb.gas_detail["reaction_COD"] == pytest.approx(mb.gas_detail["biogas_COD"], rel=1e-4)
+    assert mb.gas_detail["reaction_COD"] == pytest.approx(
+        mb.gas_detail["biogas_COD"], rel=1e-4
+    )
 
 
 def test_unit_capabilities_for_the_gas_term():
@@ -265,28 +245,12 @@ def test_unit_capabilities_for_the_gas_term():
     units = [
         CSTRUnit("c", asm1, volume=100.0, input_port_names=["in"], conditions=T),
         MBRUnit("m", asm1, volume=100.0, conditions=T),
-        IFASUnit(
-            name="i",
-            model=asm1,
-            volume=100.0,
-            input_port_names=["in"],
-            specific_surface_area=500.0,
-            fill_fraction=0.4,
-            biofilm_thickness=5e-4,
-            n_layers=2,
-            conditions=T,
-        ),
-        SBRUnit(
-            "s",
-            asm1,
-            [SBRPhase("react", 1.0, kla=10.0)],
-            full_volume=100.0,
-            feed_flow=None,
-            decant_flow=0.0,
-            feed="continuous",
-            settling=InterfaceSettling(v_settle=1.0, area=1.0),
-            conditions=T,
-        ),
+        IFASUnit(name="i", model=asm1, volume=100.0, input_port_names=["in"],
+                 specific_surface_area=500.0, fill_fraction=0.4,
+                 biofilm_thickness=5e-4, n_layers=2, conditions=T),
+        SBRUnit("s", asm1, [SBRPhase("react", 1.0, kla=10.0)], full_volume=100.0,
+                feed_flow=None, decant_flow=0.0, feed="continuous",
+                settling=InterfaceSettling(v_settle=1.0, area=1.0), conditions=T),
     ]
     for u in units:
         assert isinstance(u, ReactionBalanceUnit), u.name
@@ -303,7 +267,8 @@ def test_mass_balance_default_ports_are_influents_and_dangling_outputs():
     sol = plant.solve(t_span=(0.0, 1.0), t_eval=jnp.array([0.0, 1.0]))
     mb = plant.mass_balance(sol, components=("COD",))
     assert mb.influent_ports == ["feed"]
-    assert mb.effluent_ports == plant.check().dangling_outputs  # ["tank.out"]
+    assert mb.effluent_ports == plant.check().dangling_outputs   # ["tank.out"]
+
 
 
 def _anoxic_cstr_plant(T_feed, temperature_model=None):
@@ -315,19 +280,11 @@ def _anoxic_cstr_plant(T_feed, temperature_model=None):
 
     net = bsm2_asm1_model()
     plant = Plant("anoxic", time_unit="d")
-    plant.add_unit(
-        CSTRUnit(
-            name="tank",
-            model=net,
-            volume=1000.0,
-            input_port_names=["inlet"],
-            conditions={"T": 293.15},
-            aeration=Aeration(kla=0.0),
-        )
-    )
-    feed = InfluentSeries.constant(
-        net, SS=200.0, XS=100.0, XB_H=1500.0, SNO=20.0, SNH=25.0, SALK=7.0, Q=1000.0, T=T_feed
-    )
+    plant.add_unit(CSTRUnit(name="tank", model=net, volume=1000.0,
+                            input_port_names=["inlet"], conditions={"T": 293.15},
+                            aeration=Aeration(kla=0.0)))
+    feed = InfluentSeries.constant(net, SS=200.0, XS=100.0, XB_H=1500.0, SNO=20.0,
+                                   SNH=25.0, SALK=7.0, Q=1000.0, T=T_feed)
     plant.add_influent("feed", feed, to="tank.inlet")
     if temperature_model is not None:
         plant.set_temperature_model(temperature_model)
@@ -399,26 +356,12 @@ def test_mass_balance_closes_on_bsm1_from_warm_start():
     # nitrogen at the default solids composition, so it closes N to 1e-4 only
     # at steady state (the next test).
     plant = build_bsm1(model=net, use_takacs=False)
-    feed = net.influent(
-        {
-            "SS": 69.5,
-            "XS": 202.32,
-            "XB_H": 28.17,
-            "SNH": 31.56,
-            "SND": 6.95,
-            "XND": 10.59,
-            "SI": 30.0,
-            "XI": 51.2,
-            "SALK": 7.0,
-        },
-        Q=18446.0,
-    )
+    feed = net.influent({"SS": 69.5, "XS": 202.32, "XB_H": 28.17, "SNH": 31.56,
+                         "SND": 6.95, "XND": 10.59, "SI": 30.0, "XI": 51.2,
+                         "SALK": 7.0}, Q=18446.0)
     plant.add_influent("feed", feed, to="inlet_mix.fresh")
-    sol = plant.solve(
-        t_span=(0.0, _BSM_WINDOW[1]),
-        t_eval=jnp.linspace(*_BSM_WINDOW, 33),
-        y0=jnp.asarray(bsm1_warm_start(plant)),
-    )
+    sol = plant.solve(t_span=(0.0, _BSM_WINDOW[1]), t_eval=jnp.linspace(*_BSM_WINDOW, 33),
+                      y0=jnp.asarray(bsm1_warm_start(plant)))
     mb = plant.mass_balance(sol, components=("COD", "N"))
     assert abs(mb["COD"].relative_imbalance) < 1e-4
     assert abs(mb["N"].relative_imbalance) < 1e-4
@@ -441,23 +384,14 @@ def test_mass_balance_closes_on_bsm1_takacs_lumped_settler():
     plant = build_bsm1(model=net, use_takacs=True)
     cl = plant.units["clarifier"]
     assert cl.composition_mode == "lumped_tss" and cl.soluble_holdup is True
-    feed = net.influent(
-        {
-            "SS": 69.5,
-            "XS": 202.32,
-            "XB_H": 28.17,
-            "SNH": 31.56,
-            "SND": 6.95,
-            "XND": 10.59,
-            "SI": 30.0,
-            "XI": 51.2,
-            "SALK": 7.0,
-        },
-        Q=18446.0,
-    )
+    feed = net.influent({"SS": 69.5, "XS": 202.32, "XB_H": 28.17, "SNH": 31.56,
+                         "SND": 6.95, "XND": 10.59, "SI": 30.0, "XI": 51.2,
+                         "SALK": 7.0}, Q=18446.0)
     plant.add_influent("feed", feed, to="inlet_mix.fresh")
-    ss = plant.run_to_steady_state(y0=jnp.asarray(bsm1_warm_start(plant)), max_time=200.0)
-    sol = plant.solve(t_span=(0.0, 2.0), t_eval=jnp.linspace(0.0, 2.0, 9), y0=ss.state)
+    ss = plant.run_to_steady_state(y0=jnp.asarray(bsm1_warm_start(plant)),
+                                   max_time=200.0)
+    sol = plant.solve(t_span=(0.0, 2.0), t_eval=jnp.linspace(0.0, 2.0, 9),
+                      y0=ss.state)
     mb = plant.mass_balance(sol, components=("COD", "N"))
     assert abs(mb["COD"].relative_imbalance) < 1e-4
     assert abs(mb["N"].relative_imbalance) < 1e-4
@@ -481,12 +415,8 @@ def test_mass_balance_closes_on_bsm2_from_warm_start():
     plant = build_bsm2(asm1_model=asm1, adm1_model=adm1)
     plant.add_influent("feed", bsm2_constant_influent(asm1))
     params = bsm2_parameters(asm1, adm1)
-    sol = plant.solve(
-        t_span=(0.0, _BSM_WINDOW[1]),
-        t_eval=jnp.linspace(*_BSM_WINDOW, 9),
-        params=params,
-        y0=jnp.asarray(bsm2_warm_start(plant)),
-    )
+    sol = plant.solve(t_span=(0.0, _BSM_WINDOW[1]), t_eval=jnp.linspace(*_BSM_WINDOW, 9),
+                      params=params, y0=jnp.asarray(bsm2_warm_start(plant)))
     mb = plant.mass_balance(sol, components=("COD", "N"), params=params)
     assert abs(mb["COD"].relative_imbalance) < 5e-3
     assert abs(mb["N"].relative_imbalance) < 5e-3
@@ -505,25 +435,15 @@ def test_mass_balance_breaks_each_total_down_by_where_it_happens():
     plant = Plant("two", time_unit="d")
     plant.add_unit(DosingUnit("carbon", Reagent.from_species(net, SS=4e5), flow=2.0))
     for name, ports in (("first", ["in"]), ("second", ["in", "side"])):
-        plant.add_unit(
-            CSTRUnit(
-                name=name,
-                model=net,
-                volume=1000.0,
-                input_port_names=ports,
-                conditions={"T": 293.15},
-                aeration=Aeration(kla=240.0, do_sat=8.0),
-            )
-        )
-    plant.add_unit(
-        RatioSplitter(name="split", model=net, output_port_ratios={"waste": 0.25, "effluent": 0.75})
-    )
-    plant.add_influent(
-        "feed", InfluentSeries.constant(net, SS=60.0, SNH=20.0, Q=1000.0), to="carbon.in"
-    )
-    plant.add_influent(
-        "side", InfluentSeries.constant(net, XS=100.0, SNH=10.0, Q=500.0), to="second.side"
-    )
+        plant.add_unit(CSTRUnit(name=name, model=net, volume=1000.0, input_port_names=ports,
+                                conditions={"T": 293.15},
+                                aeration=Aeration(kla=240.0, do_sat=8.0)))
+    plant.add_unit(RatioSplitter(name="split", model=net,
+                                 output_port_ratios={"waste": 0.25, "effluent": 0.75}))
+    plant.add_influent("feed", InfluentSeries.constant(net, SS=60.0, SNH=20.0, Q=1000.0),
+                       to="carbon.in")
+    plant.add_influent("side", InfluentSeries.constant(net, XS=100.0, SNH=10.0, Q=500.0),
+                       to="second.side")
     plant.connect("carbon", "first")
     plant.connect("first", "second.in")
     plant.connect("second", "split")
@@ -540,8 +460,7 @@ def test_mass_balance_breaks_each_total_down_by_where_it_happens():
         assert c.outflow == sum(c.outflow_by_outlet.values())
         assert c.accumulation == sum(c.accumulation_by_unit.values())
         assert c.outflow_by_outlet["split.waste"] == pytest.approx(
-            c.outflow_by_outlet["split.effluent"] / 3.0, rel=1e-9
-        )
+            c.outflow_by_outlet["split.effluent"] / 3.0, rel=1e-9)
     cod = mb["COD"]
     assert cod.inflow_by_source["carbon"] == pytest.approx(2.0 * 4e5 * 0.5, rel=1e-9)
     assert cod.inflow_by_source["feed"] == pytest.approx(1000.0 * 60.0 * 0.5, rel=1e-9)

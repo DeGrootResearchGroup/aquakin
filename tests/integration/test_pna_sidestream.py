@@ -7,7 +7,6 @@ organic carbon. This is a long (slow-anammox) plant solve, so it runs in the
 merge-only slow suite; the gradient through the same plant is checked over a
 short window in the fast tier.
 """
-
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -33,14 +32,13 @@ def pna_effluent():
     """
     t_save = (400.0, 800.0)
     plant, y0 = _pna_plant()
-    sol = plant.solve(
-        t_span=(0.0, t_save[-1]),
-        t_eval=jnp.asarray(t_save),
-        y0=y0,
-        integrator=aquakin.IntegratorConfig(max_steps=400_000),
-    )
+    sol = plant.solve(t_span=(0.0, t_save[-1]),
+                      t_eval=jnp.asarray(t_save),
+                      y0=y0,
+                      integrator=aquakin.IntegratorConfig(max_steps=400_000))
     eff = plant.stream(sol, "reactor.out")
-    return {t: {s: float(eff.C_named(s)[i]) for s in _SPECIES} for i, t in enumerate(t_save)}
+    return {t: {s: float(eff.C_named(s)[i]) for s in _SPECIES}
+            for i, t in enumerate(t_save)}
 
 
 def _pna_plant():
@@ -48,21 +46,18 @@ def _pna_plant():
     and anammox; returns the plant and its seeded initial state."""
     net = aquakin.load_model("asm3_2step_anammox")
     tank = CSTRUnit(
-        name="reactor",
-        model=net,
-        volume=3000.0,
-        input_port_names=["in"],
+        name="reactor", model=net, volume=3000.0, input_port_names=["in"],
         conditions={"T": 303.15},
-        aeration=Aeration(kla=4.0, species="SO2"),
-        output_port="out",
+        aeration=Aeration(kla=4.0, species="SO2"), output_port="out",
     )
     plant = Plant("pna", time_unit="d")
     plant.add_unit(tank)
-    feed = InfluentSeries.constant(net, {"SNH4": 500.0, "SALK": 0.065}, Q=100.0, base="zero")
+    feed = InfluentSeries.constant(net, {"SNH4": 500.0, "SALK": 0.065}, Q=100.0,
+                                   base="zero")
     plant.add_influent("feed", feed, to="reactor.in")
     seed = net.concentrations(
-        {"XAOB": 100.0, "XNOB": 10.0, "XAMX": 300.0, "SO2": 0.3, "SALK": 0.065}, base="zero"
-    )
+        {"XAOB": 100.0, "XNOB": 10.0, "XAMX": 300.0, "SO2": 0.3, "SALK": 0.065},
+        base="zero")
     return plant, plant.initial_state(overrides={"reactor": seed})
 
 
@@ -73,7 +68,7 @@ def test_pna_autotrophic_nitrogen_removal(pna_effluent):
     NH4_in = 500.0
     tin_eff = e["SNH4"] + e["SNO2"] + e["SNO3"]
     removal = (NH4_in - tin_eff) / NH4_in
-    assert removal > 0.7  # autotrophic N removal
+    assert removal > 0.7                              # autotrophic N removal
     # Anammox retained; NOB out-competed and washed out (PN/A signature).
     assert e["XAMX"] > 5.0
     assert e["XNOB"] < 1.0

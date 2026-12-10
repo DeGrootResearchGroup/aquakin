@@ -24,7 +24,8 @@ from tests.helpers import inlet_stream
 
 
 def _tank(asm1, output_flow=0.0, volume=160.0):
-    return StorageTank(name="store", model=asm1, volume=volume, output_flow=output_flow)
+    return StorageTank(name="store", model=asm1, volume=volume,
+                       output_flow=output_flow)
 
 
 def _state(tank, asm1, V):
@@ -33,7 +34,6 @@ def _state(tank, asm1, V):
 
 
 # ----- StorageTank regimes (no plant solve) -------------------------------
-
 
 def test_state_size_and_initial_volume(bsm2_asm1):
     tank = _tank(bsm2_asm1, volume=160.0)
@@ -45,7 +45,7 @@ def test_state_size_and_initial_volume(bsm2_asm1):
 def test_normal_regime_releases_requested_flow(bsm2_asm1):
     """Mid-level: release the requested flow, no bypass, tank accumulates."""
     tank = _tank(bsm2_asm1, output_flow=200.0)
-    state = _state(tank, bsm2_asm1, V=80.0)  # mid (0.1*160 < 80 < 0.9*160)
+    state = _state(tank, bsm2_asm1, V=80.0)        # mid (0.1*160 < 80 < 0.9*160)
     outs = tank.compute_outputs(0.0, state, inlet_stream(bsm2_asm1, 500.0), None)
     assert float(outs["out"].Q) == pytest.approx(200.0)
     assert float(outs["bypass"].Q) == pytest.approx(0.0, abs=0)
@@ -86,10 +86,9 @@ def test_empty_regime_stops_releasing(bsm2_asm1):
     assert float(tank.rhs(0.0, state, s, None)[-1]) == pytest.approx(400.0)  # fills
 
 
-@pytest.mark.parametrize(
-    "V,Qreq,Qin",
-    [(80.0, 200.0, 500.0), (144.0, 0.0, 438.0), (144.0, 600.0, 400.0), (16.0, 600.0, 400.0)],
-)
+@pytest.mark.parametrize("V,Qreq,Qin", [
+    (80.0, 200.0, 500.0), (144.0, 0.0, 438.0), (144.0, 600.0, 400.0),
+    (16.0, 600.0, 400.0)])
 def test_flow_volume_conservation(bsm2_asm1, V, Qreq, Qin):
     """out + bypass + dV/dt == Q_in in every regime (nothing created/lost)."""
     tank = _tank(bsm2_asm1, output_flow=Qreq)
@@ -129,15 +128,10 @@ def storage_run(bsm2_asm1, adm1):
     plant.add_influent("feed", bsm2_constant_influent(bsm2_asm1))
     params = bsm2_parameters(bsm2_asm1, adm1)
     y0 = bsm2_warm_start(plant)
-    sol = plant.solve(
-        (0.0, 80.0),
-        t_eval=jnp.array([0.0, 80.0]),
-        params=params,
-        y0=jnp.asarray(y0),
-        rtol=1e-5,
-        atol=1e-3,
-        integrator=aquakin.IntegratorConfig(max_steps=500_000),
-    )
+    sol = plant.solve((0.0, 80.0), t_eval=jnp.array([0.0, 80.0]),
+                      params=params, y0=jnp.asarray(y0),
+                      rtol=1e-5, atol=1e-3,
+                      integrator=aquakin.IntegratorConfig(max_steps=500_000))
     return plant, sol, params
 
 
@@ -172,9 +166,9 @@ def test_grad_through_storage_plant_matches_finite_difference(bsm2_asm1):
     import jax
 
     from aquakin.plant import Plant
-
     plant = Plant("t", time_unit="d")
-    plant.add_unit(StorageTank(name="store", model=bsm2_asm1, volume=160.0, output_flow=50.0))
+    plant.add_unit(StorageTank(name="store", model=bsm2_asm1, volume=160.0,
+                               output_flow=50.0))
     plant.add_influent("feed", bsm2_asm1.influent({"SS": 60.0}, Q=100.0), to="store.in")
     y0 = plant.initial_state()
 
@@ -182,12 +176,9 @@ def test_grad_through_storage_plant_matches_finite_difference(bsm2_asm1):
         # jax_adjoint (reverse-mode through the solve) is the right backend for a
         # small non-stiff storage plant and exercises the 1/V reverse division.
         # (stable_adjoint w.r.t. y0 currently leaks a tracer -- issue #420.)
-        sol = plant.solve(
-            (0.0, 1.0),
-            t_eval=jnp.array([1.0]),
-            y0=y0_,
-            diff=aquakin.DifferentiationConfig(mode="reverse", method="through_solve"),
-        )
+        sol = plant.solve((0.0, 1.0), t_eval=jnp.array([1.0]), y0=y0_,
+                          diff=aquakin.DifferentiationConfig(
+                              mode="reverse", method="through_solve"))
         return jnp.sum(sol.state)
 
     g = jax.grad(loss)(y0)

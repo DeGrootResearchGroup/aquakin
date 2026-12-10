@@ -56,9 +56,7 @@ def test_species_lookup():
 
 
 def test_species_unknown_raises():
-    with pytest.raises(
-        KeyError, match="Species 'X' is referenced in a rate expression but not declared"
-    ):
+    with pytest.raises(KeyError, match="Species 'X' is referenced in a rate expression but not declared"):
         SpeciesNode("X").compile(_ctx())
 
 
@@ -67,9 +65,7 @@ def test_param_lookup_namespaces():
 
 
 def test_param_unknown_raises():
-    with pytest.raises(
-        KeyError, match="Parameter 'missing' is referenced in a rate expression but not declared"
-    ):
+    with pytest.raises(KeyError, match="Parameter 'missing' is referenced in a rate expression but not declared"):
         ParamNode("missing").compile(_ctx())
 
 
@@ -79,10 +75,7 @@ def test_condition_lookup():
 
 
 def test_condition_unknown_raises():
-    with pytest.raises(
-        KeyError,
-        match="Condition field 'salinity' is referenced in a rate expression but not declared",
-    ):
+    with pytest.raises(KeyError, match="Condition field 'salinity' is referenced in a rate expression but not declared"):
         ConditionNode("salinity").compile(_ctx())
 
 
@@ -222,7 +215,9 @@ def test_monod_nodes_unchanged_for_nonzero_denominator():
 
     # A=1, K=1 -> 0.5 either way (regression: guard must not perturb the value).
     assert _eval(MonodNode(SpeciesNode("A"), ConstantNode(1.0))) == pytest.approx(0.5)
-    assert _eval(MonodInhibitionNode(SpeciesNode("A"), ConstantNode(1.0))) == pytest.approx(0.5)
+    assert _eval(
+        MonodInhibitionNode(SpeciesNode("A"), ConstantNode(1.0))
+    ) == pytest.approx(0.5)
 
 
 def test_safe_divide_evaluates_and_is_safe_at_zero():
@@ -246,12 +241,8 @@ def test_safe_divide_gradient_finite_at_zero():
     fn = node.compile(_ctx())
 
     def f(C):
-        return fn(
-            C,
-            jnp.asarray([0.5, 1.0, 5000.0, 8.8]),
-            {"pH": jnp.asarray([7.5]), "T": jnp.asarray([293.15])},
-            0,
-        )
+        return fn(C, jnp.asarray([0.5, 1.0, 5000.0, 8.8]),
+                  {"pH": jnp.asarray([7.5]), "T": jnp.asarray([293.15])}, 0)
 
     val, g = jax.value_and_grad(f)(jnp.asarray([0.0, 0.0]))
     assert float(val) == pytest.approx(0.0, abs=0)
@@ -378,7 +369,8 @@ def test_ph_inhibit_normal_window_unchanged_by_floor():
 
 
 def test_children_leaf_nodes_have_none():
-    for leaf in (ConstantNode(1.0), SpeciesNode("A"), ParamNode("k"), ConditionNode("pH")):
+    for leaf in (ConstantNode(1.0), SpeciesNode("A"), ParamNode("k"),
+                 ConditionNode("pH")):
         assert leaf.children() == ()
 
 
@@ -387,7 +379,6 @@ def test_children_returns_subnodes_in_field_order():
     assert MultiplyNode(a, b).children() == (a, b)
     assert NegateNode(a).children() == (a,)
     from aquakin.core.nodes import MonodRatioNode
-
     x, y, kk = SpeciesNode("X"), SpeciesNode("Y"), ParamNode("K")
     assert MonodRatioNode(x, y, kk).children() == (x, y, kk)
 
@@ -419,16 +410,10 @@ def test_children_covers_every_node_type():
 
     leaf = ConstantNode(1.0)
     samples = [
-        AddNode(leaf, leaf),
-        MultiplyNode(leaf, leaf),
-        DivideNode(leaf, leaf),
-        SubtractNode(leaf, leaf),
-        PowerNode(leaf, leaf),
-        NegateNode(leaf),
-        ArrheniusNode(leaf, leaf),
-        pHSwitchNode(leaf),
-        _nodes.pHInhibitNode(leaf, leaf),
-        _nodes.MonodNode(leaf, leaf),
+        AddNode(leaf, leaf), MultiplyNode(leaf, leaf), DivideNode(leaf, leaf),
+        SubtractNode(leaf, leaf), PowerNode(leaf, leaf), NegateNode(leaf),
+        ArrheniusNode(leaf, leaf), pHSwitchNode(leaf),
+        _nodes.pHInhibitNode(leaf, leaf), _nodes.MonodNode(leaf, leaf),
         _nodes.MonodInhibitionNode(leaf, leaf),
         _nodes.MonodRatioNode(leaf, leaf, leaf),
         _nodes.MonodInhibitionRatioNode(leaf, leaf, leaf),
@@ -436,8 +421,7 @@ def test_children_covers_every_node_type():
     ]
     for node in samples:
         expected = tuple(
-            getattr(node, f.name)
-            for f in dataclasses.fields(node)
+            getattr(node, f.name) for f in dataclasses.fields(node)
             if hasattr(getattr(node, f.name), "compile")  # is an ASTNode
         )
         assert node.children() == expected
@@ -450,7 +434,8 @@ def test_accessors_union_over_children():
     from aquakin.core.parser import parse_rate_expression
 
     ast = parse_rate_expression(
-        "-arrhenius(k1, Ea) * monod_ratio([XS], [XB_H], K_X) * pH_switch(pKa) + monod([SO], KO)"
+        "-arrhenius(k1, Ea) * monod_ratio([XS], [XB_H], K_X) "
+        "* pH_switch(pKa) + monod([SO], KO)"
     )
     assert ast.species() == {"XS", "XB_H", "SO"}
     assert ast.param_names() == {"k1", "Ea", "K_X", "pKa", "KO"}
@@ -475,33 +460,26 @@ def test_max_node_evaluates_and_clips():
     assert _eval(m, C=(5.0, 2.0)) == 5.0
 
     clip = parse_rate_expression("max(0, [A] - 3.0)")
-    assert _eval(clip, C=(1.0, 0.0)) == 0.0  # max(0, -2) -> 0
-    assert _eval(clip, C=(5.0, 0.0)) == 2.0  # max(0,  2) -> 2
+    assert _eval(clip, C=(1.0, 0.0)) == 0.0       # max(0, -2) -> 0
+    assert _eval(clip, C=(5.0, 0.0)) == 2.0       # max(0,  2) -> 2
 
 
 def test_max_node_gradient_is_subgradient():
     """jax.grad flows through max (the active-branch subgradient)."""
     from aquakin.core.parser import parse_rate_expression
-
     clip = parse_rate_expression("max(0, [A] - 3.0)")
     fn = clip.compile(_ctx())
 
     def g(a):
-        return fn(
-            jnp.array([a, 0.0]),
-            jnp.zeros(4),
-            {"pH": jnp.asarray([7.0]), "T": jnp.asarray([293.0])},
-            0,
-        )
-
-    assert float(jax.grad(g)(5.0)) == 1.0  # above the kink -> d/da (a-3) = 1
-    assert float(jax.grad(g)(1.0)) == 0.0  # below the kink -> clipped, grad 0
+        return fn(jnp.array([a, 0.0]), jnp.zeros(4),
+                  {"pH": jnp.asarray([7.0]), "T": jnp.asarray([293.0])}, 0)
+    assert float(jax.grad(g)(5.0)) == 1.0   # above the kink -> d/da (a-3) = 1
+    assert float(jax.grad(g)(1.0)) == 0.0   # below the kink -> clipped, grad 0
 
 
 def test_max_node_latex():
     from aquakin.core.parser import parse_rate_expression
     from aquakin.utils.latex import to_latex
-
     assert "max" in to_latex(parse_rate_expression("max(0, [A])"))
 
 
@@ -546,14 +524,10 @@ def test_log_node_gradient_finite_at_and_below_zero():
     fn = parse_rate_expression("log([A])").compile(_ctx())
 
     def g(a):
-        return fn(
-            jnp.array([a, 0.0]),
-            jnp.zeros(4),
-            {"pH": jnp.asarray([7.0]), "T": jnp.asarray([293.0])},
-            0,
-        )
+        return fn(jnp.array([a, 0.0]), jnp.zeros(4),
+                  {"pH": jnp.asarray([7.0]), "T": jnp.asarray([293.0])}, 0)
 
-    assert float(jax.grad(g)(2.0)) == pytest.approx(0.5)  # exact on the domain
+    assert float(jax.grad(g)(2.0)) == pytest.approx(0.5)   # exact on the domain
     assert jnp.isfinite(jax.grad(g)(0.0))
     assert float(jax.grad(g)(0.0)) == 0.0
     assert jnp.isfinite(jax.grad(g)(-1.0))
@@ -577,12 +551,8 @@ def test_sqrt_node_gradient_finite_at_zero():
     fn = parse_rate_expression("sqrt([A])").compile(_ctx())
 
     def g(a):
-        return fn(
-            jnp.array([a, 0.0]),
-            jnp.zeros(4),
-            {"pH": jnp.asarray([7.0]), "T": jnp.asarray([293.0])},
-            0,
-        )
+        return fn(jnp.array([a, 0.0]), jnp.zeros(4),
+                  {"pH": jnp.asarray([7.0]), "T": jnp.asarray([293.0])}, 0)
 
     assert float(jax.grad(g)(4.0)) == pytest.approx(0.25)  # 1/(2*sqrt(4))
     assert jnp.isfinite(jax.grad(g)(0.0))
@@ -609,8 +579,8 @@ def test_min_node_evaluates_and_clips():
     assert _eval(m, C=(5.0, 2.0)) == 2.0
 
     clip = parse_rate_expression("min(3.0, [A])")
-    assert _eval(clip, C=(1.0, 0.0)) == 1.0  # below the ceiling -> passes through
-    assert _eval(clip, C=(5.0, 0.0)) == 3.0  # above -> clipped
+    assert _eval(clip, C=(1.0, 0.0)) == 1.0   # below the ceiling -> passes through
+    assert _eval(clip, C=(5.0, 0.0)) == 3.0   # above -> clipped
 
 
 def test_min_node_gradient_is_subgradient():
@@ -620,15 +590,11 @@ def test_min_node_gradient_is_subgradient():
     fn = parse_rate_expression("min(3.0, [A])").compile(_ctx())
 
     def g(a):
-        return fn(
-            jnp.array([a, 0.0]),
-            jnp.zeros(4),
-            {"pH": jnp.asarray([7.0]), "T": jnp.asarray([293.0])},
-            0,
-        )
+        return fn(jnp.array([a, 0.0]), jnp.zeros(4),
+                  {"pH": jnp.asarray([7.0]), "T": jnp.asarray([293.0])}, 0)
 
-    assert float(jax.grad(g)(1.0)) == 1.0  # below the ceiling -> d/da a = 1
-    assert float(jax.grad(g)(5.0)) == 0.0  # above -> clipped, grad 0
+    assert float(jax.grad(g)(1.0)) == 1.0   # below the ceiling -> d/da a = 1
+    assert float(jax.grad(g)(5.0)) == 0.0   # above -> clipped, grad 0
 
 
 def test_math_function_latex():

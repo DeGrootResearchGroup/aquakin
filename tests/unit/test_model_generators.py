@@ -26,10 +26,7 @@ def _helper():
 
 
 def test_the_generators_are_found():
-    assert {p.name for p in GENERATORS} >= {
-        "_make_plantwide_bio_p.py",
-        "_make_plantwide_nitrite.py",
-    }
+    assert {p.name for p in GENERATORS} >= {"_make_plantwide_bio_p.py", "_make_plantwide_nitrite.py"}
 
 
 @pytest.mark.parametrize("script", GENERATORS, ids=lambda p: p.stem)

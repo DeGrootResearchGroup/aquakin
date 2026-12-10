@@ -30,10 +30,10 @@ def test_argument_order_is_values_then_times():
     # different results, so a future re-flip fails here loudly.
     t = jnp.array([0.0, 1.0, 3.0])
     v = jnp.array([0.0, 10.0, 10.0])
-    correct = float(time_average(v, t))  # values first
-    swapped = float(time_average(t, v))  # the inverted call
+    correct = float(time_average(v, t))               # values first
+    swapped = float(time_average(t, v))               # the inverted call
     assert correct == pytest.approx(25.0 / 3.0, rel=1e-12)  # analytic average
-    assert not np.isclose(correct, swapped)  # the orders are distinguishable
+    assert not np.isclose(correct, swapped)           # the orders are distinguishable
 
 
 def test_single_point_returns_the_sample():
@@ -46,7 +46,7 @@ def test_single_point_returns_the_sample():
 def test_axis_reduces_the_time_axis_only():
     # A (n_t, n_channel) trajectory reduces along axis=0 to a per-channel average.
     t = jnp.array([0.0, 2.0])
-    v = jnp.array([[1.0, 10.0], [3.0, 30.0]])  # (2 times, 2 channels)
+    v = jnp.array([[1.0, 10.0], [3.0, 30.0]])          # (2 times, 2 channels)
     out = time_average(v, t, axis=0)
     assert out.shape == (2,)
     np.testing.assert_allclose(np.asarray(out), [2.0, 20.0], rtol=1e-12)

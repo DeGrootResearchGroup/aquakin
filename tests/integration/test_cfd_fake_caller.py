@@ -150,13 +150,9 @@ def test_matches_per_cell_BatchReactor(cfd_setup):
         # Same per-species atol as the CFD reactor.
         atol = np.full(model.n_species, 1e-12)
         atol[model.species_index["OH"]] = 1e-20
-        br = aquakin.BatchReactor(
-            model,
-            sc,
-            settings=aquakin.SolverSettings(
-                atol=jnp.asarray(atol),
-            ),
-        )
+        br = aquakin.BatchReactor(model, sc, settings=aquakin.SolverSettings(
+            atol=jnp.asarray(atol),
+        ))
         sol = br.solve(
             jnp.asarray(C0[i]),
             t_span=(0.0, dt),

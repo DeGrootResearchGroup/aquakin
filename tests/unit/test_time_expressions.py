@@ -248,9 +248,7 @@ def test_an_unknown_name_lists_what_can_be_read():
         compile_time_expression("tt + 1")
     with pytest.raises(
         TimeExpressionError,
-        match=re.escape(
-            f"value: 'foo' at position 0 is not a function an expression of time can call. Built-ins are: {builtins}."
-        ),
+        match=re.escape(f"value: 'foo' at position 0 is not a function an expression of time can call. Built-ins are: {builtins}."),
     ):
         compile_time_expression("foo(t)")
 
@@ -292,9 +290,7 @@ def test_a_constant_cannot_take_a_name_the_expression_reads(name):
 
 
 def test_an_unknown_name_lists_the_constants():
-    with pytest.raises(
-        TimeExpressionError, match=r"'Q1' at position 0 .* Use 't', 'Q0', 'A', e, pi"
-    ):
+    with pytest.raises(TimeExpressionError, match=r"'Q1' at position 0 .* Use 't', 'Q0', 'A', e, pi"):
         compile_time_expression("Q1 + t", constants={"Q0": 1.0, "A": 2.0})
 
 

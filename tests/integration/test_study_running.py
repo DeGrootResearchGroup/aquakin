@@ -46,9 +46,7 @@ def test_a_run_elsewhere_is_seen_and_refuses_a_second_run(study, held):
     assert state.running["pid"] == held.pid
     started = state.running["started"]
     assert st.list_studies(study.parents[1])[0]["running"] == state.running
-    with pytest.raises(
-        st.StudyError, match=re.escape(f"study short is already running (since {started})")
-    ):
+    with pytest.raises(st.StudyError, match=re.escape(f"study short is already running (since {started})")):
         st.run_study(study)
     for action, call in [
         ("freeze", lambda: st.freeze_study(study)),

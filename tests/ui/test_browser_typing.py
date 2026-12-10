@@ -63,7 +63,7 @@ def test_no_browser_test_fills_a_field_while_an_answer_is_held():
 
 
 def test_the_check_finds_a_fill_while_held_and_only_then():
-    source = """
+    source = '''
 def test_held(page, relay):
     page.get_by_label("a").fill("1")
     relay.hold()
@@ -80,5 +80,5 @@ def test_never_released(page, relay):
 
 def test_not_held(page):
     page.get_by_label("a").fill("5")
-"""
+'''
     assert fills_while_held(source) == [("test_held", 6), ("test_never_released", 13)]

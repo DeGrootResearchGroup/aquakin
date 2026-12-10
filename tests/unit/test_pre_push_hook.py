@@ -143,9 +143,8 @@ def _commit_file(repo, name, text, message):
 def test_a_pin_change_that_does_not_resolve_blocks_the_push(repo, stub_path):
     _commit_file(repo, "pyproject.toml", PYPROJECT, "Add pyproject")
     sha = _commit_file(repo, "constraints.txt", "jax==0.12.1\n", "Bump jax")
-    result = _run_hook(
-        repo, f"refs/heads/b {sha} refs/heads/b {ZERO}\n", path=stub_path, fail_on="3.11"
-    )
+    result = _run_hook(repo, f"refs/heads/b {sha} refs/heads/b {ZERO}\n",
+                       path=stub_path, fail_on="3.11")
     assert result.returncode == 1
     assert "Python 3.11: does not resolve" in result.stderr
     assert "does not resolve on every supported Python" in result.stderr
@@ -164,9 +163,8 @@ def test_a_push_without_pin_changes_skips_the_resolve(repo, stub_path):
     git(repo, "push", "-q", "--no-verify", "origin", "HEAD:refs/heads/b")
     sha = _commit_file(repo, "README.md", "text\n", "Docs only")
     # The stub would fail, so a run of the check would block the push.
-    result = _run_hook(
-        repo, f"refs/heads/b {sha} refs/heads/b {base}\n", path=stub_path, fail_on="3.11"
-    )
+    result = _run_hook(repo, f"refs/heads/b {sha} refs/heads/b {base}\n",
+                       path=stub_path, fail_on="3.11")
     assert result.returncode == 0, result.stderr
     assert "resolves on every supported Python" not in result.stderr
 
@@ -184,8 +182,7 @@ def test_a_pin_change_among_many_changed_files_is_still_noticed(repo, stub_path)
     git(repo, "add", "many")
     git_commit(repo, "Many files")
     sha = _commit_file(repo, "constraints.txt", "jax==0.12.1\n", "Bump jax")
-    result = _run_hook(
-        repo, f"refs/heads/b {sha} refs/heads/b {ZERO}\n", path=stub_path, fail_on="3.11"
-    )
+    result = _run_hook(repo, f"refs/heads/b {sha} refs/heads/b {ZERO}\n",
+                       path=stub_path, fail_on="3.11")
     assert result.returncode == 1, result.stderr
     assert "Python 3.11: does not resolve" in result.stderr

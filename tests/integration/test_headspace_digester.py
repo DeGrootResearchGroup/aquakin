@@ -81,7 +81,6 @@ def test_gas_transfer_and_outflow_equal_adm1s_bsm2_headspace(adm1_without_headsp
     1e-3 of the terms, kLa * C, not of the difference.
     """
     from aquakin.core.gases import volatile_concentration
-
     adm1 = aquakin.load_model("adm1")
     unit = HeadspaceDigesterUnit(
         name="d", model=adm1_without_headspace, volume=3400.0, conditions={"T": 308.15}
@@ -190,9 +189,7 @@ def test_steady_biogas_is_methane_and_carbon_dioxide(plantwide_core, steady_dige
     ch4 = plantwide_core.gases.by_gas("CH4")
     assert state[ch4.index] > float(saturation(ch4, T, p["CH4"]))
     C, G = jnp.asarray(state[:n]), jnp.asarray(state[n:])
-    transferred = (
-        np.asarray(unit._transfer(C, G, plantwide_core.default_parameters())) * unit.volume
-    )
+    transferred = np.asarray(unit._transfer(C, G, plantwide_core.default_parameters())) * unit.volume
     vented = float(unit.gas_flow(jnp.asarray(state))) * np.asarray(G)
     np.testing.assert_allclose(transferred[2:], vented[2:], rtol=1e-4)  # CH4, H2, CO2
 
@@ -245,11 +242,7 @@ def test_coupling_pattern_covers_the_dense_jacobian(plantwide_core):
     cp = unit.coupling_pattern()
     size = unit.state_size
     assert cp.self_pattern.shape == (size, size)
-    inlet = {
-        "inlet": Stream(
-            Q=jnp.asarray(100.0), C=state_vector(plantwide_core, FEED), model=plantwide_core
-        )
-    }
+    inlet = {"inlet": Stream(Q=jnp.asarray(100.0), C=state_vector(plantwide_core, FEED), model=plantwide_core)}
     params = plantwide_core.default_parameters()
     jac = jax.jit(jax.jacfwd(lambda y: unit.rhs(jnp.asarray(0.0), y, inlet, params)))
     rng = np.random.default_rng(3)
@@ -287,9 +280,7 @@ def test_a_gas_without_a_ph_dependence_transfers_against_its_henry_saturation(tm
 
 
 def test_layout_and_construction_errors(plantwide_core):
-    unit = HeadspaceDigesterUnit(
-        name="d", model=plantwide_core, volume=10.0, conditions={"T": 308.15}
-    )
+    unit = HeadspaceDigesterUnit(name="d", model=plantwide_core, volume=10.0, conditions={"T": 308.15})
     assert unit.state_names()[-1] == "gas.SIC"
     assert unit.state_size == plantwide_core.n_species + 5
     assert float(jnp.sum(unit.initial_state()[plantwide_core.n_species :])) == 0.0

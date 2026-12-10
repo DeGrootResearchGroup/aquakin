@@ -25,15 +25,9 @@ from tests.helpers import inlet_stream
 
 
 def _controlled_tank(asm1, setpoint=80.0, gain=30.0, bias=0.0, qmax=1500.0):
-    return StorageTank(
-        name="store",
-        model=asm1,
-        volume=160.0,
-        level_setpoint=setpoint,
-        level_gain=gain,
-        output_flow_bias=bias,
-        output_flow_max=qmax,
-    )
+    return StorageTank(name="store", model=asm1, volume=160.0,
+                       level_setpoint=setpoint, level_gain=gain,
+                       output_flow_bias=bias, output_flow_max=qmax)
 
 
 def _state(asm1, V):
@@ -41,7 +35,6 @@ def _state(asm1, V):
 
 
 # ----- Level-control release law (no plant solve) -------------------------
-
 
 def test_release_proportional_to_level(bsm2_asm1):
     """Above the setpoint the release rises with the level (P control)."""
@@ -62,7 +55,7 @@ def test_controlled_release_appears_at_outlet(bsm2_asm1):
     """Mid-level, inflow below the release: the outlet carries the level-law
     release (the tank drains), no bypass."""
     tank = _controlled_tank(bsm2_asm1, setpoint=80.0, gain=30.0)
-    state = _state(bsm2_asm1, V=100.0)  # release request = 600
+    state = _state(bsm2_asm1, V=100.0)            # release request = 600
     outs = tank.compute_outputs(0.0, state, inlet_stream(bsm2_asm1, 438.0), None)
     assert float(outs["out"].Q) == pytest.approx(600.0)
     assert float(outs["bypass"].Q) == pytest.approx(0.0, abs=0)
@@ -97,15 +90,10 @@ def control_run(bsm2_asm1, adm1):
     plant.add_influent("feed", bsm2_constant_influent(bsm2_asm1))
     params = bsm2_parameters(bsm2_asm1, adm1)
     y0 = bsm2_warm_start(plant)
-    sol = plant.solve(
-        (0.0, 80.0),
-        t_eval=jnp.array([0.0, 80.0]),
-        params=params,
-        y0=jnp.asarray(y0),
-        rtol=1e-5,
-        atol=1e-3,
-        integrator=aquakin.IntegratorConfig(max_steps=600_000),
-    )
+    sol = plant.solve((0.0, 80.0), t_eval=jnp.array([0.0, 80.0]),
+                      params=params, y0=jnp.asarray(y0),
+                      rtol=1e-5, atol=1e-3,
+                      integrator=aquakin.IntegratorConfig(max_steps=600_000))
     return plant, sol, params
 
 

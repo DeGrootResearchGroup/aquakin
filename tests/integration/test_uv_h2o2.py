@@ -18,13 +18,9 @@ def _solve(model, *, fluence_rate, t_end=600.0, n=61):
     conditions = aquakin.SpatialConditions.uniform(
         1, fluence_rate=fluence_rate, OH_scavenging=5.0e4
     )
-    reactor = aquakin.BatchReactor(
-        model,
-        conditions,
-        settings=aquakin.SolverSettings(
-            atol=oh_radical_atol(model),
-        ),
-    )
+    reactor = aquakin.BatchReactor(model, conditions, settings=aquakin.SolverSettings(
+        atol=oh_radical_atol(model),
+    ))
     return reactor.solve(
         model.default_concentrations(),
         params=model.default_parameters(),
@@ -53,7 +49,9 @@ def test_uv_on_decays_H2O2_and_target(model):
 def test_uv_off_holds_steady(model):
     sol = _solve(model, fluence_rate=0.0)
     # Without photolysis there is no OH source, so H2O2 and target are conserved.
-    assert float(sol.C_named("H2O2")[-1]) == pytest.approx(float(sol.C_named("H2O2")[0]), rel=1e-8)
+    assert float(sol.C_named("H2O2")[-1]) == pytest.approx(
+        float(sol.C_named("H2O2")[0]), rel=1e-8
+    )
     assert float(sol.C_named("target")[-1]) == pytest.approx(
         float(sol.C_named("target")[0]), rel=1e-8
     )

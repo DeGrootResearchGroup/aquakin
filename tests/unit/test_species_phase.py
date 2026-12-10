@@ -54,8 +54,7 @@ def test_a_declared_phase_wins_and_an_undeclared_one_follows_the_name(declared):
 
 
 @pytest.mark.parametrize(
-    ("name", "phase"),
-    [("XS", "particulate"), ("S_gas_ch4", "gas"), ("SO", "soluble"), ("O3", "soluble")],
+    ("name", "phase"), [("XS", "particulate"), ("S_gas_ch4", "gas"), ("SO", "soluble"), ("O3", "soluble")]
 )
 def test_the_name_rule(name, phase):
     assert phase_from_name(name) == phase
@@ -63,9 +62,7 @@ def test_the_name_rule(name, phase):
 
 def test_an_unknown_phase_is_refused(tmp_path):
     text = _MODEL.replace("{name: S, phase: soluble", "{name: S, phase: liquid")
-    with pytest.raises(
-        ValueError, match="phase\n  Input should be 'soluble', 'particulate' or 'gas'"
-    ):
+    with pytest.raises(ValueError, match="phase\n  Input should be 'soluble', 'particulate' or 'gas'"):
         aquakin.load_model_from_file(write_yaml(tmp_path, text))
 
 

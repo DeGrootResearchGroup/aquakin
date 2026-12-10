@@ -388,13 +388,8 @@ def _ramp_plant(simple_model, t_end=100.0, t_start=0.0):
 
     plant = Plant("ramp", time_unit="s")
     plant.add_unit(
-        CSTRUnit(
-            name="tank",
-            model=simple_model,
-            volume=100.0,
-            input_port_names=["inlet"],
-            conditions={"T": 293.15},
-        )
+        CSTRUnit(name="tank", model=simple_model, volume=100.0, input_port_names=["inlet"],
+                 conditions={"T": 293.15})
     )
     record = InfluentSeries(
         t=jnp.asarray([t_start, t_end]),
@@ -458,23 +453,12 @@ def test_solve_within_the_record_does_not_warn(simple_model):
 
     plant = _ramp_plant(simple_model)
     flat = Plant("flat", time_unit="s")
-    flat.add_unit(
-        CSTRUnit(
-            name="tank",
-            model=simple_model,
-            volume=100.0,
-            input_port_names=["inlet"],
-            conditions={"T": 293.15},
-        )
-    )
+    flat.add_unit(CSTRUnit(name="tank", model=simple_model, volume=100.0,
+                           input_port_names=["inlet"], conditions={"T": 293.15}))
     flat.add_influent(
         "flat_feed",
-        InfluentSeries(
-            t=jnp.asarray([0.0, 10.0]),
-            Q=jnp.asarray([10.0, 10.0]),
-            C=jnp.asarray([[1.0, 0.0], [1.0, 0.0]]),
-            model=simple_model,
-        ),
+        InfluentSeries(t=jnp.asarray([0.0, 10.0]), Q=jnp.asarray([10.0, 10.0]),
+                       C=jnp.asarray([[1.0, 0.0], [1.0, 0.0]]), model=simple_model),
         to="tank.inlet",
     )
     with warnings.catch_warnings():

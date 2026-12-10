@@ -61,7 +61,6 @@ def test_dependabot_applies_no_undeclared_label():
     for update in config["updates"]:
         assert "labels" in update and set(update["labels"]) <= declared, update
 
-
 def test_the_type_labels_are_the_agreed_six_and_nothing_is_named_after_a_review():
     declared = labels.load()
     assert [lb.name for lb in declared if lb.group == "type"] == [
@@ -93,11 +92,7 @@ GOOD = _entry(name="bug", group="type", color="d73a4a", description="Broken")
 
 
 def test_load_reads_each_label_in_file_order(tmp_path):
-    path = _write(
-        tmp_path,
-        GOOD,
-        _entry(name="x", group="area", color="c5def5", description="X", replaces=["y"]),
-    )
+    path = _write(tmp_path, GOOD, _entry(name="x", group="area", color="c5def5", description="X", replaces=["y"]))
     assert labels.load(path) == [
         labels.Label("bug", "type", "d73a4a", "Broken"),
         labels.Label("x", "area", "c5def5", "X", ("y",)),
@@ -111,10 +106,7 @@ def test_load_reads_each_label_in_file_order(tmp_path):
         ((GOOD.replace('"type"', '"kind"'),), "`bug`: unknown group `kind`"),
         ((GOOD.replace("d73a4a", "D73A4A"),), "colour `D73A4A` is not six lowercase hex digits"),
         ((GOOD.replace('"Broken"', '""'),), "the description must have 1 to 100 characters"),
-        (
-            (GOOD.replace('"Broken"', '"' + "x" * 101 + '"'),),
-            "the description must have 1 to 100 characters",
-        ),
+        ((GOOD.replace('"Broken"', '"' + "x" * 101 + '"'),), "the description must have 1 to 100 characters"),
         ((GOOD + 'replaces = ["bug"]\n',), "`bug` replaces `bug`, which is declared"),
     ],
 )
@@ -146,17 +138,12 @@ def test_the_plan_writes_then_moves_then_deletes_and_ignores_colour_case():
         labels.Change("delete", "srp"),
         labels.Change("delete", "usability"),
     ]
-    matching = [
-        {"name": lb.name, "color": lb.color, "description": lb.description} for lb in DECLARED
-    ]
+    matching = [{"name": lb.name, "color": lb.color, "description": lb.description} for lb in DECLARED]
     assert labels.plan(DECLARED, matching) == []
 
 
 def test_each_change_describes_itself_as_a_list_line():
-    assert (
-        labels.Change("create", "a", (("color", "fff000"),)).describe()
-        == "- create `a`: colour `fff000`"
-    )
+    assert labels.Change("create", "a", (("color", "fff000"),)).describe() == "- create `a`: colour `fff000`"
     assert labels.Change("delete", "a").describe() == "- delete `a`"
     assert labels.Change("move", "a", target="b").describe() == (
         "- move `a` to `b` on every issue and pull request carrying it"
@@ -235,17 +222,11 @@ def test_the_sync_prints_its_plan_and_writes_nothing_without_apply(label_file, c
     assert sync.main(["--repo", "o/r", "--file", str(label_file)], github) == 0
     assert github.log == []
     out = capsys.readouterr().out
-    assert out.startswith(
-        "- update `bug`: description `Broken`\n- create `refactor`: colour `1d76db`"
-    )
-    assert out.endswith(
-        "- delete `usability`\n\nNothing written; run again with --apply to make these changes.\n"
-    )
+    assert out.startswith("- update `bug`: description `Broken`\n- create `refactor`: colour `1d76db`")
+    assert out.endswith("- delete `usability`\n\nNothing written; run again with --apply to make these changes.\n")
 
 
-def test_the_sync_applies_its_plan_in_order_moving_a_replaced_label_before_deleting_it(
-    label_file, capsys
-):
+def test_the_sync_applies_its_plan_in_order_moving_a_replaced_label_before_deleting_it(label_file, capsys):
     github = FakeGitHub(EXISTING, carrying={"srp": [7, 9]})
     assert sync.main(["--repo", "o/r", "--file", str(label_file), "--apply"], github) == 0
     assert github.log == [

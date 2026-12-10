@@ -23,15 +23,10 @@ from aquakin.plant.streams import Stream
 
 # ----- ThresholdSplitter (no plant solve) ---------------------------------
 
-
 def _threshold_splitter(asm1, limit=60000.0):
     return ThresholdSplitter(
-        name="bypass",
-        model=asm1,
-        threshold=limit,
-        threshold_port="bypass",
-        remainder_port="to_plant",
-    )
+        name="bypass", model=asm1, threshold=limit,
+        threshold_port="bypass", remainder_port="to_plant")
 
 
 def test_threshold_split_above_limit(bsm2_asm1):
@@ -68,26 +63,21 @@ def test_splitter_validation(bsm2_asm1):
     # one" guard, and a mode can no longer be mixed (the wrong kwarg would be an
     # unexpected argument).
     with pytest.raises(TypeError, match="missing 1 required positional argument: 'remainder_port'"):
-        ThresholdSplitter(
-            name="b", model=bsm2_asm1, threshold=1.0, threshold_port="x"
-        )  # no remainder
+        ThresholdSplitter(name="b", model=bsm2_asm1, threshold=1.0, threshold_port="x")  # no remainder
     # threshold_port and remainder_port must differ
     with pytest.raises(ValueError, match="must differ"):
-        ThresholdSplitter(
-            name="b", model=bsm2_asm1, threshold=1.0, threshold_port="x", remainder_port="x"
-        )
+        ThresholdSplitter(name="b", model=bsm2_asm1, threshold=1.0,
+                          threshold_port="x", remainder_port="x")
     # ratio fractions must sum to 1
     with pytest.raises(ValueError, match="must sum to 1"):
         RatioSplitter(name="r", model=bsm2_asm1, output_port_ratios={"a": 0.5, "b": 0.4})
     # a setpoint splitter's remainder must not also be a setpoint port
     with pytest.raises(ValueError, match="must not also be a setpoint port"):
-        SetpointSplitter(
-            name="s", model=bsm2_asm1, output_port_flows={"a": 1.0}, remainder_port="a"
-        )
+        SetpointSplitter(name="s", model=bsm2_asm1,
+                         output_port_flows={"a": 1.0}, remainder_port="a")
 
 
 # ----- Wired BSM2 plant with bypass ---------------------------------------
-
 
 @pytest.fixture(scope="module")
 def bypass_run(bsm2_asm1, adm1):
@@ -95,19 +85,13 @@ def bypass_run(bsm2_asm1, adm1):
     params = bsm2_parameters(bsm2_asm1, adm1)
     C = bsm2_constant_influent(bsm2_asm1).C[0]
     Q_in = 1.5 * BSM2_BYPASS_Q  # 90000: half again the bypass limit
-    influent = InfluentSeries(
-        t=jnp.array([0.0, 1e4]), Q=jnp.full((2,), Q_in), C=jnp.tile(C, (2, 1)), model=bsm2_asm1
-    )
+    influent = InfluentSeries(t=jnp.array([0.0, 1e4]), Q=jnp.full((2,), Q_in),
+                              C=jnp.tile(C, (2, 1)), model=bsm2_asm1)
     plant = build_bsm2(bsm2_asm1, adm1, bypass=InfluentBypass())
     plant.add_influent("feed", influent)
-    sol = plant.solve(
-        (0.0, 10.0),
-        t_eval=jnp.linspace(0.0, 10.0, 11),
-        params=params,
-        rtol=1e-4,
-        atol=1e-3,
-        integrator=aquakin.IntegratorConfig(max_steps=400_000),
-    )
+    sol = plant.solve((0.0, 10.0), t_eval=jnp.linspace(0.0, 10.0, 11),
+                      params=params, rtol=1e-4, atol=1e-3,
+                      integrator=aquakin.IntegratorConfig(max_steps=400_000))
     return plant, sol, params, Q_in
 
 
@@ -127,14 +111,14 @@ def test_effluent_is_treated_plus_bypass(bypass_run):
     eff = plant.stream(sol, plant.effluent_endpoint, params)
     treated = plant.stream(sol, "settler.overflow", params)
     bp = plant.stream(sol, "bypass_split.bypass", params)
-    assert float(eff.Q[-1]) == pytest.approx(float(treated.Q[-1] + bp.Q[-1]), rel=1e-6)
+    assert float(eff.Q[-1]) == pytest.approx(
+        float(treated.Q[-1] + bp.Q[-1]), rel=1e-6)
 
 
 def test_bypass_degrades_effluent(bypass_run):
     """Routing raw influent around treatment raises the effluent pollutant load
     above the clarified stream's."""
     from aquakin.plant.metrics import derived_COD
-
     plant, sol, params, _ = bypass_run
     eff = plant.stream(sol, plant.effluent_endpoint, params)
     treated = plant.stream(sol, "settler.overflow", params)
@@ -150,7 +134,6 @@ def test_evaluate_autodetects_bypass_effluent(bypass_run):
     ev = evaluate_bsm2(plant, sol, params)
     eff = plant.stream(sol, plant.effluent_endpoint, params)
     from aquakin.plant.metrics import effluent_averages
-
     expected = effluent_averages(eff.t, eff.C, eff.Q, plant.units["tank1"].model)
     assert ev.effluent["COD"] == pytest.approx(expected["COD"], rel=1e-6)
     assert jnp.isfinite(ev.eqi)

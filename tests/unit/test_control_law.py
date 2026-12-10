@@ -93,12 +93,8 @@ def test_tn_follows_the_composition_parameter_of_the_run(asm1):
     def hand(params):
         ixb, ixp = params[asm1.param_index[i_xb]], params[asm1.param_index[i_xp]]
         return (
-            conc["SNH"]
-            + conc["SNO"]
-            + conc["SND"]
-            + conc["XND"]
-            + ixb * (conc["XB_H"] + conc["XB_A"])
-            + ixp * (conc["XP"] + conc["XI"])
+            conc["SNH"] + conc["SNO"] + conc["SND"] + conc["XND"]
+            + ixb * (conc["XB_H"] + conc["XB_A"]) + ixp * (conc["XP"] + conc["XI"])
         )
 
     default = np.asarray(asm1.default_parameters(), float)
@@ -248,12 +244,7 @@ def test_a_sensed_stream_in_another_species_order_is_refused(asm1):
 @pytest.mark.parametrize(
     ("law", "constants", "published", "match"),
     [
-        (
-            "Kpp*2",
-            {"Kp": 1.0},
-            {},
-            "reads 'Kpp', which is not one of its constants.*Did you mean: Kp",
-        ),
+        ("Kpp*2", {"Kp": 1.0}, {}, "reads 'Kpp', which is not one of its constants.*Did you mean: Kp"),
         ("kla_tank*2", {}, {"kla_tank3": "a"}, "Did you mean: kla_tank3"),
         ("TSS", {}, {"TSS": "pi"}, "'TSS' is both a measurement channel of its law and a signal"),
         ("Kp", {"Kp": 1.0}, {"Kp": "pi"}, "'Kp' is both a constant of its law and a signal 'pi'"),
@@ -457,11 +448,7 @@ def test_a_law_s_value_is_a_float_and_it_keeps_its_text():
     ("text", "model", "message"),
     [
         ("COD + TN", None, "tank4: the law reads COD, TN, but the controller senses no stream."),
-        (
-            "[SNH] + COD",
-            None,
-            "tank4: the law reads [SNH], COD, but the controller senses no stream.",
-        ),
+        ("[SNH] + COD", None, "tank4: the law reads [SNH], COD, but the controller senses no stream."),
         ("TSS", "adm1", "tank4: model 'adm1' has no TSS species (XTSS, XSS)"),
     ],
 )

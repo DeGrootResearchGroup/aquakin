@@ -80,11 +80,7 @@ def test_tracer_pulse_matches_the_gaussian_and_converges_at_second_order(simple_
     errors = []
     for n_cells in (40, 80, 160):
         reactor = DispersedFlowReactor(
-            simple_model,
-            COND,
-            AxialGeometry(1.0, n_cells),
-            1.0,
-            dispersion=dispersion,
+            simple_model, COND, AxialGeometry(1.0, n_cells), 1.0, dispersion=dispersion,
             settings=settings,
         )
         x = np.asarray(reactor.grid.centres)
@@ -128,17 +124,10 @@ def test_implicit_solve_from_a_clean_basin_reaches_the_closed_form_steady_state(
 def test_vanishing_dispersion_reduces_to_the_plug_flow_reactor(simple_model):
     """At ``d = 1e-6`` the outlet equals the PlugFlowReactor's, within the 3e-5 spatial
     error of 200 cells (the PFR integrates the axis adaptively to 1e-8)."""
-    pfr = aquakin.PlugFlowReactor(
-        simple_model,
-        COND,
-        2,
-        LENGTH,
-        VELOCITY,
-        settings=aquakin.SolverSettings(
-            rtol=1e-10,
-            atol=1e-12,
-        ),
-    )
+    pfr = aquakin.PlugFlowReactor(simple_model, COND, 2, LENGTH, VELOCITY, settings=aquakin.SolverSettings(
+        rtol=1e-10,
+        atol=1e-12,
+    ))
     plug = float(pfr.solve(jnp.array([1.0, 0.0])).C_named("A")[-1])
     assert plug == pytest.approx(math.exp(-K * TAU), rel=1e-8)
     assert steady_outlet(simple_model, 1e-6, n_cells=200) == pytest.approx(plug, rel=1e-4)
@@ -245,11 +234,7 @@ def test_fit_dispersion_recovers_the_number_a_simulated_pulse_was_made_with(simp
         rtol=1e-8, atol=1e-12, integrator=aquakin.IntegratorConfig(solver=diffrax.Tsit5())
     )
     reactor = DispersedFlowReactor(
-        simple_model,
-        COND,
-        AxialGeometry(1.0, 200),
-        1.0,
-        dispersion_number=0.05,
+        simple_model, COND, AxialGeometry(1.0, 200), 1.0, dispersion_number=0.05,
         settings=settings,
     )
     t = jnp.linspace(0.0, 4.0, 2001)
@@ -442,7 +427,9 @@ def test_a_colored_sensitivity_gives_the_dense_ones(simple_model, kind):
     np.testing.assert_allclose(S_colored, S_dense, rtol=0, atol=1e-7)
 
 
-def test_auto_colors_the_sensitivity_from_120_states_unless_told_not_to(simple_model, monkeypatch):
+def test_auto_colors_the_sensitivity_from_120_states_unless_told_not_to(
+    simple_model, monkeypatch
+):
     """Under ``"auto"`` a sensitivity solve of at least 120 states builds the
     coloured corrector on the step's pattern, one of fewer does not, and
     ``shared_factor=False`` (no corrector) keeps the dense augmented solve."""
@@ -482,13 +469,8 @@ def test_a_colored_steady_state_and_its_gradient_are_the_dense_ones(simple_model
         settings = SolverSettings(1e-8, integrator=integrator)
         if kind == "dispersed":
             return DispersedFlowReactor(
-                simple_model,
-                COND,
-                AxialGeometry(LENGTH, 30),
-                VELOCITY,
-                dispersion_number=0.01,
-                settings=settings,
-                inlet=INLET,
+                simple_model, COND, AxialGeometry(LENGTH, 30), VELOCITY,
+                dispersion_number=0.01, settings=settings, inlet=INLET,
             )
         return TanksInSeries(simple_model, COND, 30, TAU, settings=settings, inlet=INLET)
 
@@ -683,7 +665,9 @@ def test_inlet_numbers_may_be_written_as_strings(tanks):
 
 
 @pytest.mark.parametrize("reactor_cls", [TanksInSeries, DispersedFlowReactor])
-def test_time_unit_reads_the_span_the_samples_and_the_inlet_in_that_unit(simple_model, reactor_cls):
+def test_time_unit_reads_the_span_the_samples_and_the_inlet_in_that_unit(
+    simple_model, reactor_cls
+):
     """The model is in seconds and A a tracer. A solve in minutes, with the inlet stepping on at
     ``t = 0.5`` min, is the same native problem as the solve in seconds stepping
     on at 30 s: the same profiles at the same instants, reported in minutes."""
@@ -698,10 +682,7 @@ def test_time_unit_reads_the_span_the_samples_and_the_inlet_in_that_unit(simple_
         C0, (0.0, 120.0), jnp.array([60.0, 90.0, 120.0]), inlet={"A": "step(t - 30)"}, params=TRACER
     )
     minutes = reactor.solve(
-        C0,
-        (0.0, 2.0),
-        jnp.array([1.0, 1.5, 2.0]),
-        inlet={"A": "step(t - 0.5)"},
+        C0, (0.0, 2.0), jnp.array([1.0, 1.5, 2.0]), inlet={"A": "step(t - 0.5)"},
         params=TRACER,
         time_unit="min",
     )

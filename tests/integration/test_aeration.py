@@ -6,7 +6,6 @@ a dissolved-oxygen setpoint (closed loop), the latter auto-wiring a PI controlle
 on the plant. Covers the spec validation, the open-loop translation, and the
 closed-loop auto-wiring (per-tank and shared-controller).
 """
-
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -20,38 +19,30 @@ from tests.finite_difference import central_fd
 
 
 def _tank(asm1, name, aeration, **kw):
-    return CSTRUnit(
-        name=name,
-        model=asm1,
-        volume=1000.0,
-        input_port_names=["in"],
-        conditions={"T": 293.15},
-        aeration=aeration,
-        **kw,
-    )
+    return CSTRUnit(name=name, model=asm1, volume=1000.0,
+                    input_port_names=["in"], conditions={"T": 293.15},
+                    aeration=aeration, **kw)
 
 
 # --- spec validation --------------------------------------------------------
 
-
 def test_requires_exactly_one_mode():
     with pytest.raises(ValueError, match="exactly one"):
-        Aeration()  # neither
+        Aeration()                                   # neither
     with pytest.raises(ValueError, match="exactly one"):
-        Aeration(kla=120.0, do_setpoint=2.0)  # both
+        Aeration(kla=120.0, do_setpoint=2.0)         # both
     with pytest.raises(ValueError, match="kla must be"):
         Aeration(kla=-1.0)
 
 
 # --- open loop --------------------------------------------------------------
 
-
 def test_open_loop_sets_kla_and_saturation(asm1):
     tank = _tank(asm1, "t", Aeration(kla=240.0, do_sat=8.0))
     so = asm1.species_index["SO"]
     assert float(tank.kla_vector()[so]) == 240.0
     assert float(tank.saturation_vector[so]) == 8.0
-    assert tank.required_signals == ()  # no control signal
+    assert tank.required_signals == ()                # no control signal
 
 
 def test_do_sat_defaults_to_eight(asm1):
@@ -70,11 +61,10 @@ def test_anoxic_tank_has_no_aeration(asm1):
 
 # --- closed loop: per-tank auto-wiring --------------------------------------
 
-
 def test_per_tank_do_setpoint_auto_wires_its_own_controller(asm1):
     p = Plant(name="pertank", time_unit="d")
     p.add_unit(_tank(asm1, "reactor", Aeration(do_setpoint=2.0)))
-    p._build_state_layout()  # materialises + validates
+    p._build_state_layout()                           # materialises + validates
     # a dedicated controller, named off the tank, sensing the tank itself
     assert "reactor_aeration" in p.units
     ctrl = p.units["reactor_aeration"]
@@ -82,16 +72,17 @@ def test_per_tank_do_setpoint_auto_wires_its_own_controller(asm1):
     assert ctrl.signal_names == ("_aer_reactor_kla",)
     assert p.units["reactor"].required_signals == ("_aer_reactor_kla",)
     # the sensor tap was wired: reactor -> controller.measured
-    assert any(c.from_unit == "reactor" and c.to_unit == "reactor_aeration" for c in p.connections)
+    assert any(c.from_unit == "reactor" and c.to_unit == "reactor_aeration"
+               for c in p.connections)
 
 
 def test_materialisation_is_idempotent(asm1):
     p = Plant(name="idem", time_unit="d")
     p.add_unit(_tank(asm1, "reactor", Aeration(do_setpoint=2.0)))
     p._build_state_layout()
-    p._build_state_layout()  # second solve setup
+    p._build_state_layout()                           # second solve setup
     n_ctrl = sum(1 for u in p.units.values() if hasattr(u, "setpoint"))
-    assert n_ctrl == 1  # not added twice
+    assert n_ctrl == 1                                # not added twice
 
 
 def test_controlled_rhs_without_signal_bus_raises(asm1):
@@ -101,9 +92,9 @@ def test_controlled_rhs_without_signal_bus_raises(asm1):
     kLa to fall back on, so a silent fallback would quietly leave it anoxic."""
     p = Plant(name="noBus", time_unit="d")
     p.add_unit(_tank(asm1, "reactor", Aeration(do_setpoint=2.0)))
-    p._build_state_layout()  # materialises the controlled aeration
+    p._build_state_layout()                # materialises the controlled aeration
     tank = p.units["reactor"]
-    assert tank.required_signals  # sanity: it really is controlled
+    assert tank.required_signals           # sanity: it really is controlled
     C0 = asm1.default_concentrations()
     inp = {"in": Stream(Q=jnp.asarray(1000.0), C=C0, model=asm1)}
     with pytest.raises(ValueError, match="control-signal bus"):
@@ -113,15 +104,12 @@ def test_controlled_rhs_without_signal_bus_raises(asm1):
 
 # --- closed loop: shared controller -----------------------------------------
 
-
 def test_shared_controller_drives_several_tanks(asm1):
     p = Plant(name="shared", time_unit="d")
-    p.add_unit(
-        _tank(asm1, "tankA", Aeration(do_setpoint=2.0, controller="do", sensor="tankA", gain=1.0))
-    )
-    p.add_unit(
-        _tank(asm1, "tankB", Aeration(do_setpoint=2.0, controller="do", sensor="tankA", gain=0.5))
-    )
+    p.add_unit(_tank(asm1, "tankA",
+               Aeration(do_setpoint=2.0, controller="do", sensor="tankA", gain=1.0)))
+    p.add_unit(_tank(asm1, "tankB",
+               Aeration(do_setpoint=2.0, controller="do", sensor="tankA", gain=0.5)))
     p._build_state_layout()
     # exactly one controller, named after the shared id, sensing tankA
     ctrls = [n for n, u in p.units.items() if hasattr(u, "setpoint")]
@@ -136,23 +124,23 @@ def test_shared_controller_drives_several_tanks(asm1):
 
 def test_shared_controller_disagreement_raises(asm1):
     p = Plant(name="bad", time_unit="d")
-    p.add_unit(_tank(asm1, "tankA", Aeration(do_setpoint=2.0, controller="do", sensor="tankA")))
-    p.add_unit(
-        _tank(asm1, "tankB", Aeration(do_setpoint=1.5, controller="do", sensor="tankA"))
-    )  # differs
+    p.add_unit(_tank(asm1, "tankA",
+               Aeration(do_setpoint=2.0, controller="do", sensor="tankA")))
+    p.add_unit(_tank(asm1, "tankB",
+               Aeration(do_setpoint=1.5, controller="do", sensor="tankA")))  # differs
     with pytest.raises(ValueError, match="must agree"):
         p._build_state_layout()
 
 
 def test_sensor_must_exist(asm1):
     p = Plant(name="nosensor", time_unit="d")
-    p.add_unit(_tank(asm1, "tankA", Aeration(do_setpoint=2.0, controller="do", sensor="ghost")))
+    p.add_unit(_tank(asm1, "tankA",
+               Aeration(do_setpoint=2.0, controller="do", sensor="ghost")))
     with pytest.raises(ValueError, match="senses unit 'ghost'"):
         p._build_state_layout()
 
 
 # --- oxygen-transfer corrections (issue #206) -------------------------------
-
 
 def _aeration_term(asm1, aeration, T_in, signals=None):
     """The aeration contribution to the SO rhs, isolated by subtracting an
@@ -182,28 +170,21 @@ def test_oxygen_saturation_bsm2_normalised_to_eight_at_15C():
     """The IWA benchmark saturation is normalised to 8.0 mg/L at 15 degC and
     decreases with temperature (~9.0 at 9.5 degC, ~7.2 at 20.5 degC)."""
     from aquakin.plant.cstr import oxygen_saturation_bsm2
-
     assert float(oxygen_saturation_bsm2(288.15)) == pytest.approx(8.0, abs=1e-4)
     assert float(oxygen_saturation_bsm2(282.65)) == pytest.approx(9.0, abs=0.05)
     assert float(oxygen_saturation_bsm2(293.65)) == pytest.approx(7.19, abs=0.05)
-    assert float(oxygen_saturation_bsm2(282.65)) > float(oxygen_saturation_bsm2(293.65))
+    assert (float(oxygen_saturation_bsm2(282.65))
+            > float(oxygen_saturation_bsm2(293.65)))
 
 
 def test_saturation_model_selects_correction_curve(asm1):
     """``saturation_model='bsm2'`` uses the benchmark curve for the correction
     ratio; an unknown model is rejected at construction."""
     from aquakin.plant.cstr import aeration_transfer, build_aeration_vectors, oxygen_saturation_bsm2
-
     with pytest.raises(ValueError, match="Unknown saturation_model 'nope'"):
         Aeration(kla=120.0, saturation_model="nope")
-    aer = Aeration(
-        kla=120.0,
-        do_sat=8.0,
-        temperature_correction=True,
-        ref_T=288.15,
-        kla_theta=1.024,
-        saturation_model="bsm2",
-    )
+    aer = Aeration(kla=120.0, do_sat=8.0, temperature_correction=True,
+                   ref_T=288.15, kla_theta=1.024, saturation_model="bsm2")
     av = build_aeration_vectors(aer, asm1, "t")
     so = asm1.species_index["SO"]
     C = jnp.zeros(asm1.n_species)
@@ -255,7 +236,8 @@ def test_temperature_correction_identity_at_ref_T(asm1):
 def test_temperature_correction_warm_lowers_saturation_raises_kla(asm1):
     """At 30 degC the saturation falls by C_s(T)/C_s(ref) and the open-loop kLa
     rises by theta**(T-ref) -- both applied to the aeration term."""
-    on = Aeration(kla=240.0, do_sat=8.0, temperature_correction=True, ref_T=293.15, kla_theta=1.024)
+    on = Aeration(kla=240.0, do_sat=8.0, temperature_correction=True,
+                  ref_T=293.15, kla_theta=1.024)
     term, so_val = _aeration_term(asm1, on, 303.15)
     ratio = float(oxygen_saturation(303.15) / oxygen_saturation(293.15))
     kla_eff = 240.0 * 1.024 ** (303.15 - 293.15)
@@ -270,26 +252,14 @@ def test_temperature_correction_falls_back_to_static_T(asm1):
     C = asm1.default_concentrations()
     s = Stream(Q=jnp.asarray(100.0), C=C, model=asm1)  # no inlet T
     p = asm1.default_parameters()
-    tank = CSTRUnit(
-        name="t",
-        model=asm1,
-        volume=1000.0,
-        input_port_names=["in"],
-        conditions={"T": 303.15},
-        aeration=Aeration(kla=240.0, do_sat=8.0, temperature_correction=True, ref_T=293.15),
-    )
-    bare = CSTRUnit(
-        name="t0",
-        model=asm1,
-        volume=1000.0,
-        input_port_names=["in"],
-        conditions={"T": 303.15},
-        aeration=None,
-    )
-    term = float(
-        tank.rhs(jnp.asarray(0.0), C, {"in": s}, p)[so]
-        - bare.rhs(jnp.asarray(0.0), C, {"in": s}, p)[so]
-    )
+    tank = CSTRUnit(name="t", model=asm1, volume=1000.0, input_port_names=["in"],
+                    conditions={"T": 303.15},
+                    aeration=Aeration(kla=240.0, do_sat=8.0,
+                                      temperature_correction=True, ref_T=293.15))
+    bare = CSTRUnit(name="t0", model=asm1, volume=1000.0, input_port_names=["in"],
+                    conditions={"T": 303.15}, aeration=None)
+    term = float(tank.rhs(jnp.asarray(0.0), C, {"in": s}, p)[so]
+                 - bare.rhs(jnp.asarray(0.0), C, {"in": s}, p)[so])
     ratio = float(oxygen_saturation(303.15) / oxygen_saturation(293.15))
     kla_eff = 240.0 * 1.024 ** (303.15 - 293.15)
     assert term == pytest.approx(kla_eff * (8.0 * ratio - float(C[so])), rel=1e-6)
@@ -303,12 +273,11 @@ def test_signal_driven_kla_is_corrected_like_a_fixed_kla(asm1, mode, signal):
     """A controller's output is the clean-water kLa: alpha and, with the
     temperature correction on, ``kla_theta**(T - ref_T)`` scale it as they scale
     a fixed ``kla``, and the saturation gets the C_s(T) correction."""
-    aer = Aeration(
-        **mode, gain=0.8, alpha=0.6, temperature_correction=True, ref_T=293.15, kla_theta=1.024
-    )
+    aer = Aeration(**mode, gain=0.8, alpha=0.6, temperature_correction=True,
+                   ref_T=293.15, kla_theta=1.024)
     term, so_val = _aeration_term(asm1, aer, 303.15, signals={signal: 100.0})
     ratio = float(oxygen_saturation(303.15) / oxygen_saturation(293.15))
-    kla = 100.0 * 0.8 * 0.6 * 1.024**10.0
+    kla = 100.0 * 0.8 * 0.6 * 1.024 ** 10.0
     assert term == pytest.approx(kla * (8.0 * ratio - so_val), rel=1e-12)
     fixed = Aeration(kla=80.0, alpha=0.6, temperature_correction=True, ref_T=293.15)
     assert term == pytest.approx(_aeration_term(asm1, fixed, 303.15)[0], rel=1e-12)
@@ -351,7 +320,8 @@ def test_temperature_corrected_aeration_is_ad_clean(asm1):
     so = asm1.species_index["SO"]
     C = asm1.default_concentrations()
     p = asm1.default_parameters()
-    tank = _tank(asm1, "t", Aeration(kla=240.0, do_sat=8.0, temperature_correction=True))
+    tank = _tank(asm1, "t", Aeration(kla=240.0, do_sat=8.0,
+                                     temperature_correction=True))
 
     def so_rhs(T):
         s = Stream(Q=jnp.asarray(100.0), C=C, model=asm1, scalars={"T": T})

@@ -65,16 +65,14 @@ def test_the_form_describes_every_setting_and_kind():
     # A posterior study samples its calibrate study's plant or reactor: no target of its own.
     assert kinds["posterior"]["reactor_fields"] == []
     assert not kinds["posterior"]["flowsheet"]
-    assert all(kinds[k]["flowsheet"] for k in kinds if k not in ("posterior", "evaluate", "design"))
+    assert all(
+        kinds[k]["flowsheet"] for k in kinds if k not in ("posterior", "evaluate", "design")
+    )
     # An evaluation judges its simulation's plant: no target of its own either.
     assert not kinds["evaluate"]["flowsheet"] and kinds["evaluate"]["reactor_fields"] == []
     assert kinds["evaluate"]["required"] == ["simulation"]
     assert form["fields"]["limits"]["choices"] == [
-        "mean",
-        "max",
-        "percentile",
-        "time_above",
-        "load",
+        "mean", "max", "percentile", "time_above", "load"
     ]
     assert form["fields"]["costs"]["choices"] == [
         "currency",
@@ -422,12 +420,7 @@ def test_the_results_of_each_analysis_read_as_plain_data(project):
 
     fisher = create_study(project, "f", {"kind": "fisher", **common, "t_obs": [1.0], "sigma": 0.1})
     (fisher / "results").mkdir()
-    assert _no_index(study_results(fisher)) == {
-        "kind": "fisher",
-        "files": [],
-        "summary": None,
-        **NOT_RUN,
-    }
+    assert _no_index(study_results(fisher)) == {"kind": "fisher", "files": [], "summary": None, **NOT_RUN}
     write_matrix(fisher / "results" / "fisher.csv", np.array([[4.0]]), ["asm1.muH"])
     (fisher / "results" / "summary.yaml").write_text("values: {asm1.muH: 6.0}\nstd: null\n")
     found = study_results(fisher)
@@ -474,12 +467,7 @@ def test_the_results_of_each_analysis_read_as_plain_data(project):
          "grid": [5.0, 6.0]},
     )  # fmt: skip
     (prof / "results").mkdir()
-    assert _no_index(study_results(prof)) == {
-        "kind": "profile",
-        "files": [],
-        "summary": None,
-        **NOT_RUN,
-    }
+    assert _no_index(study_results(prof)) == {"kind": "profile", "files": [], "summary": None, **NOT_RUN}
     write_table(
         prof / "results" / "profile.csv", {"asm1.muH": [5.0, 6.0], "delta_loss": [2.0, 0.0]}
     )
@@ -494,12 +482,7 @@ def test_the_results_of_each_analysis_read_as_plain_data(project):
          "candidates": [{"name": "a", "observables": common["observables"], "sigma": 0.1}]},
     )  # fmt: skip
     (rank / "results").mkdir()
-    assert _no_index(study_results(rank)) == {
-        "kind": "rank",
-        "files": [],
-        "criterion": "A",
-        **NOT_RUN,
-    }
+    assert _no_index(study_results(rank)) == {"kind": "rank", "files": [], "criterion": "A", **NOT_RUN}
     write_table(
         rank / "results" / "ranking.csv",
         {"rank": [1, 2], "candidate": ["a", "b"], "A": [0.5, None]},
@@ -660,9 +643,7 @@ def test_read_results_gives_a_streams_flow_weighted_means_and_loads(project):
     means and mean loads, in the load's units; a channel that is not a
     concentration (flow, temperature) has none."""
     folder = create_study(
-        project,
-        "loads",
-        {"kind": "simulate", "time": {"t_span": [0.0, 10.0]}, "streams": ["effluent"]},
+        project, "loads", {"kind": "simulate", "time": {"t_span": [0.0, 10.0]}, "streams": ["effluent"]}
     )
     write_trajectory(
         folder / "results" / "streams.csv",
@@ -691,9 +672,7 @@ def test_read_results_gives_a_streams_flow_weighted_means_and_loads(project):
 
 
 def test_read_results_refuses_a_reply_too_large_and_says_how_to_narrow_it(run_in_time):
-    with pytest.raises(
-        StudyError, match=r"11 rows of 2 columns is 33 values, more than 10.*every=4"
-    ):
+    with pytest.raises(StudyError, match=r"11 rows of 2 columns is 33 values, more than 10.*every=4"):
         read_results(run_in_time, "streams", columns="effluent.[SQ]*", max_values=10)
     narrowed = read_results(
         run_in_time, "streams", columns="effluent.[SQ]*", every=4, max_values=10
@@ -709,12 +688,7 @@ def test_read_results_reads_a_table_without_times(run_in_time):
 
     write_table(
         run_in_time / "results" / "draws.csv",
-        {
-            "chain": [0, 0, 1],
-            "draw": [0, 1, 0],
-            "asm1.muH": [6.0, 6.2, 5.8],
-            "asm1.KS": [9, 10, 11],
-        },
+        {"chain": [0, 0, 1], "draw": [0, 1, 0], "asm1.muH": [6.0, 6.2, 5.8], "asm1.KS": [9, 10, 11]},
     )
     entry = read_results(run_in_time)["tables"]["draws"]
     assert entry["layout"] == "table" and entry["axis"] == "draw" and entry["rows"] == 3

@@ -39,19 +39,15 @@ def test_max_steps_is_exposed_and_enforced(simple_model):
     t_eval = jnp.linspace(0.0, 20.0, 21)
 
     r_tight = aquakin.BatchReactor(
-        simple_model,
-        conditions,
-        settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(max_steps=2)),
-    )
+        simple_model, conditions,
+        settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(max_steps=2)))
     assert r_tight.max_steps == 2
     with pytest.raises(RuntimeError, match=r"step budget \(max_steps=2\)"):
         r_tight.solve(C0, params=params, t_span=(0.0, 20.0), t_eval=t_eval)
 
     r_ok = aquakin.BatchReactor(
-        simple_model,
-        conditions,
-        settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(max_steps=100_000)),
-    )
+        simple_model, conditions,
+        settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(max_steps=100_000)))
     sol = r_ok.solve(C0, params=params, t_span=(0.0, 20.0), t_eval=t_eval)
     assert jnp.all(jnp.isfinite(sol.C))
 
@@ -83,7 +79,9 @@ def test_solve_defaults_params_to_model_defaults(simple_model):
 def test_solve_requires_t_span(simple_model):
     """Omitting t_span is a clear error, not a silent misbinding. It is a
     required positional argument, so Python itself raises TypeError naming it."""
-    reactor = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(T=293.15))
+    reactor = aquakin.BatchReactor(
+        simple_model, aquakin.SpatialConditions.uniform(T=293.15)
+    )
     with pytest.raises(TypeError, match="t_span"):
         reactor.solve(jnp.asarray([1.0, 0.0]))
     # Passing None explicitly gets past the signature and is refused by name.
@@ -95,22 +93,22 @@ def test_solve_positional_tuple_is_t_span_not_params(simple_model):
     """The former footgun: ``solve(C0, (0, 20))`` now binds the tuple to t_span
     (its 2nd positional argument), so the common call just works. params is
     keyword-only, so a t_span tuple can no longer land in it."""
-    reactor = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(T=293.15))
+    reactor = aquakin.BatchReactor(
+        simple_model, aquakin.SpatialConditions.uniform(T=293.15)
+    )
     # The positional tuple is t_span -> the solve runs (no shape error).
     sol = reactor.solve(jnp.asarray([1.0, 0.0]), (0.0, 20.0))
     assert float(sol.t[-1]) == 20.0
     # t_eval is the 3rd positional; params is keyword-only, so it lives past it.
-    sol = reactor.solve(jnp.asarray([1.0, 0.0]), (0.0, 20.0), jnp.linspace(0.0, 20.0, 5))
+    sol = reactor.solve(jnp.asarray([1.0, 0.0]), (0.0, 20.0),
+                        jnp.linspace(0.0, 20.0, 5))
     assert sol.t.shape == (5,)
     # A 4th positional argument (where params used to sit) is now a TypeError --
     # params can only arrive by keyword, so it can never swallow a t_span tuple.
     with pytest.raises(TypeError, match="takes from 3 to 4 positional arguments"):
-        reactor.solve(
-            jnp.asarray([1.0, 0.0]),
-            (0.0, 20.0),
-            jnp.linspace(0.0, 20.0, 5),
-            simple_model.default_parameters(),
-        )
+        reactor.solve(jnp.asarray([1.0, 0.0]), (0.0, 20.0),
+                      jnp.linspace(0.0, 20.0, 5),
+                      simple_model.default_parameters())
 
 
 def test_grad_through_solve_matches_closed_form(simple_model):
@@ -157,20 +155,18 @@ def test_t_span_must_be_ascending(simple_model):
 def test_t_eval_out_of_span_rejected(simple_model):
     reactor = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(1, T=293.15))
     C0, p = jnp.asarray([1.0, 0.0]), simple_model.default_parameters()
-    with pytest.raises(ValueError, match="t_eval must lie within t_span"):  # below t0
+    with pytest.raises(ValueError, match="t_eval must lie within t_span"):   # below t0
         reactor.solve(C0, (0.0, 10.0), params=p, t_eval=jnp.asarray([-1.0, 5.0]))
-    with pytest.raises(ValueError, match="t_eval must lie within t_span"):  # above t1
+    with pytest.raises(ValueError, match="t_eval must lie within t_span"):   # above t1
         reactor.solve(C0, (0.0, 10.0), params=p, t_eval=jnp.asarray([5.0, 11.0]))
 
 
 def test_t_eval_must_be_ascending(simple_model):
     reactor = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(1, T=293.15))
     C0, p = jnp.asarray([1.0, 0.0]), simple_model.default_parameters()
-    with pytest.raises(ValueError, match="t_eval must be strictly ascending"):  # not ascending
+    with pytest.raises(ValueError, match="t_eval must be strictly ascending"):   # not ascending
         reactor.solve(C0, (0.0, 10.0), params=p, t_eval=jnp.asarray([5.0, 2.0, 8.0]))
-    with pytest.raises(
-        ValueError, match="t_eval must be strictly ascending"
-    ):  # repeated (not strictly ascending)
+    with pytest.raises(ValueError, match="t_eval must be strictly ascending"):   # repeated (not strictly ascending)
         reactor.solve(C0, (0.0, 10.0), params=p, t_eval=jnp.asarray([2.0, 2.0]))
 
 
@@ -194,7 +190,9 @@ def test_missing_required_condition_rejected(simple_model):
 
 def test_ozone_bromate_runs():
     model = aquakin.load_model("ozone_bromate")
-    conditions = aquakin.SpatialConditions.uniform(1, pH=7.5, T=293.15, OH_scavenging=5.0e4)
+    conditions = aquakin.SpatialConditions.uniform(
+        1, pH=7.5, T=293.15, OH_scavenging=5.0e4
+    )
     atol = model.atol({"OH": 1e-20}, default=1e-12)
     reactor = aquakin.BatchReactor(model, conditions, settings=aquakin.SolverSettings(atol=atol))
     C0 = model.concentrations({"Br-": 1e-5, "O3": 1e-4})
@@ -229,22 +227,14 @@ def test_solve_chemistry_helper_matches_analytical_and_scales(simple_model):
     T = 8.0
     kw = dict(cond_fn=lambda t: cond, rtol=1e-8, atol=1e-10)
 
-    sol = solve_chemistry(
-        net, C0, p, saveat=diffrax.SaveAt(ts=jnp.asarray([T])), t0=0.0, t1=T, **kw
-    )
+    sol = solve_chemistry(net, C0, p, saveat=diffrax.SaveAt(ts=jnp.asarray([T])),
+                          t0=0.0, t1=T, **kw)
     assert float(sol.ys[-1, 0]) == pytest.approx(float(jnp.exp(-k * T)), rel=1e-5)
 
     # rate_scale=0.5 over 2T reaches the same state as scale=1 over T.
-    sol_scaled = solve_chemistry(
-        net,
-        C0,
-        p,
-        rate_scale=0.5,
-        saveat=diffrax.SaveAt(ts=jnp.asarray([2 * T])),
-        t0=0.0,
-        t1=2 * T,
-        **kw,
-    )
+    sol_scaled = solve_chemistry(net, C0, p, rate_scale=0.5,
+                                 saveat=diffrax.SaveAt(ts=jnp.asarray([2 * T])),
+                                 t0=0.0, t1=2 * T, **kw)
     assert float(sol_scaled.ys[-1, 0]) == pytest.approx(float(sol.ys[-1, 0]), rel=1e-5)
 
 
@@ -255,16 +245,12 @@ def test_batch_step_ceiling_gives_friendly_error(simple_model):
     net = simple_model
     cond = aquakin.SpatialConditions.uniform(T=293.15)
     reactor = aquakin.BatchReactor(
-        net,
-        cond,
-        settings=aquakin.SolverSettings(
+        net, cond, settings=aquakin.SolverSettings(
             integrator=aquakin.IntegratorConfig(max_steps=1),
-        ),
-    )
+        ))
     with pytest.raises(RuntimeError, match="step budget"):
-        reactor.solve(
-            net.concentrations(A=1.0), t_span=(0.0, 1000.0), t_eval=jnp.linspace(0.0, 1000.0, 50)
-        )
+        reactor.solve(net.concentrations(A=1.0), t_span=(0.0, 1000.0),
+                      t_eval=jnp.linspace(0.0, 1000.0, 50))
 
 
 def test_forward_mode_through_default_adjoint_gives_friendly_error(simple_model):
@@ -304,12 +290,10 @@ def test_forward_adjoint_enables_forward_mode_through_batch(simple_model):
     p = simple_model.default_parameters()
 
     fwd = aquakin.BatchReactor(
-        simple_model,
-        conditions,
+        simple_model, conditions,
         settings=aquakin.SolverSettings(
             diff=aquakin.DifferentiationConfig(mode="forward", method="through_solve"),
-        ),
-    )
+        ))
 
     def out(z):
         return fwd.solve(C0, params=p.at[0].set(z[0]), t_span=(0.0, 10.0)).C[-1, 1]
@@ -322,9 +306,8 @@ def test_forward_adjoint_enables_forward_mode_through_batch(simple_model):
 
     # Reverse mode through a fresh default reactor still works.
     rev = aquakin.BatchReactor(simple_model, conditions)
-    g = jax.grad(lambda z: rev.solve(C0, params=p.at[0].set(z[0]), t_span=(0.0, 10.0)).C[-1, 1])(
-        jnp.asarray([0.3])
-    )
+    g = jax.grad(lambda z: rev.solve(
+        C0, params=p.at[0].set(z[0]), t_span=(0.0, 10.0)).C[-1, 1])(jnp.asarray([0.3]))
     assert float(g[0]) == pytest.approx(expected, rel=1e-3)
     # The two AD routes through the same solve agree.
     np.testing.assert_allclose(np.asarray(J), np.asarray(g), rtol=1e-8)
@@ -336,11 +319,9 @@ def test_dtmax_native_time_unit_warns_when_time_unit_rescales(simple_model):
     conditions = aquakin.SpatialConditions.uniform(1, T=293.15)
     C0 = jnp.asarray([1.0, 0.0])
     reactor = aquakin.BatchReactor(
-        simple_model,
-        conditions,
-        settings=aquakin.SolverSettings(
+        simple_model, conditions, settings=aquakin.SolverSettings(
             integrator=aquakin.IntegratorConfig(dtmax=0.1),
-        ),
+        )
     )
     # simple_model is in seconds; requesting minutes rescales the times.
     with pytest.warns(UserWarning, match="dtmax.*native time unit"):
@@ -354,11 +335,9 @@ def test_dtmax_no_warning_without_time_unit_or_dtmax(simple_model, recwarn):
 
     # dtmax set, but native units (no time_unit): no coupling, no warning.
     capped = aquakin.BatchReactor(
-        simple_model,
-        conditions,
-        settings=aquakin.SolverSettings(
+        simple_model, conditions, settings=aquakin.SolverSettings(
             integrator=aquakin.IntegratorConfig(dtmax=0.1),
-        ),
+        )
     )
     capped.solve(C0, t_span=(0.0, 10.0))
     # non-native time_unit, but no dtmax: nothing to be off, no warning.

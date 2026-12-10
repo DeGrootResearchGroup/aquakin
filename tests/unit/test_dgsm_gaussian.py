@@ -8,7 +8,6 @@ normal one (Sobol & Kucherenko 2010, Sec. 8; Lamboni et al. 2013, Thm 3.1). For 
 positive (rate) or bounded (fraction) parameter the "normal input" lives in the
 calibration-transform space, so sampling and the chain rule are taken there.
 """
-
 import numpy as np
 import pytest
 
@@ -34,7 +33,8 @@ def test_sobol_normal_sample_recovers_mean_std():
     assert np.allclose(Z.std(axis=0), s, rtol=3e-3, atol=0.0)
 
 
-@pytest.mark.parametrize("kind,theta", [("positive_log", 1.7), ("logit", 0.3), ("none", 2.0)])
+@pytest.mark.parametrize("kind,theta",
+                         [("positive_log", 1.7), ("logit", 0.3), ("none", 2.0)])
 def test_transform_roundtrip(kind, theta):
     z = to_unconstrained(theta, kind, xp=np)
     assert from_unconstrained(z, kind, xp=np) == pytest.approx(theta, abs=1e-12)
@@ -49,7 +49,7 @@ def test_poincare_reproduces_uniform_when_constant_is_uniform():
     outputs = rng.random((N, m))
     rng2 = np.array([1.0, 4.0, 0.25])
     b_unif, *_ = _dgsm_aggregate(grad_sq, outputs, rng2)
-    b_poin, *_ = _dgsm_aggregate(grad_sq, outputs, rng2, poincare=rng2 / np.pi**2)
+    b_poin, *_ = _dgsm_aggregate(grad_sq, outputs, rng2, poincare=rng2 / np.pi ** 2)
     assert np.allclose(b_unif, b_poin, equal_nan=True)
 
 
@@ -63,14 +63,15 @@ def test_gaussian_dgsm_single_lognormal_input_bound_near_one():
     c = 2.0
     g = c * theta
     dg_dz = np.full(n, c) * transform_space_factors(theta[:, None], ["positive_log"])[:, 0]
-    grad_sq = (dg_dz**2).reshape(n, 1, 1)
-    bound, *_ = _dgsm_aggregate(grad_sq, g.reshape(n, 1), rng2=None, poincare=np.array([s**2]))
-    analytic = np.exp(s**2) * s**2 / (np.exp(s**2) - 1.0)
+    grad_sq = (dg_dz ** 2).reshape(n, 1, 1)
+    bound, *_ = _dgsm_aggregate(grad_sq, g.reshape(n, 1), rng2=None,
+                                poincare=np.array([s ** 2]))
+    analytic = np.exp(s ** 2) * s ** 2 / (np.exp(s ** 2) - 1.0)
     # The bound is a ratio of two QMC estimates (mean squared gradient over the
     # output variance) from n = 8192 points; over seeds 0-3 it is within 3.6e-3
     # of the closed form (measured, the largest at seed 0), hence 1e-2.
     assert float(bound[0, 0]) == pytest.approx(analytic, rel=1e-2)
-    assert float(bound[0, 0]) >= 1.0  # a valid Sobol total-index upper bound
+    assert float(bound[0, 0]) >= 1.0           # a valid Sobol total-index upper bound
 
 
 @pytest.mark.parametrize(

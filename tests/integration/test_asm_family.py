@@ -35,7 +35,8 @@ _EXPECTED_SHAPES = {
 }
 
 
-@pytest.mark.parametrize("name,n_sp,n_rx,n_p", [(n, *s) for n, s in _EXPECTED_SHAPES.items()])
+@pytest.mark.parametrize("name,n_sp,n_rx,n_p",
+                         [(n, *s) for n, s in _EXPECTED_SHAPES.items()])
 def test_loads_with_expected_shape(name, n_sp, n_rx, n_p):
     net = aquakin.load_model(name)
     assert net.n_species == n_sp
@@ -125,43 +126,24 @@ def test_asm3_short_integration_and_ad_grad_finite():
 # in the fast gate; the rest share its code path and run in the merge suite.
 _TWO_STEP_GRAD_CASES = [
     pytest.param(
-        "asm3_2step",
-        {"T": 293.15},
+        "asm3_2step", {"T": 293.15},
         {"SO2": 0.0, "SNO3": 12.0, "SS": 200.0, "XH": 500.0, "XSTO": 20.0},
-        0.05,
-        "SNO2",
-        "etaH_NO3",
-        id="asm3_2step",
+        0.05, "SNO2", "etaH_NO3", id="asm3_2step",
     ),
     pytest.param(
-        "asm3_2step_anammox",
-        {"T": 303.15},
+        "asm3_2step_anammox", {"T": 303.15},
         {"SO2": 0.0, "SNH4": 30.0, "SNO2": 30.0, "XAMX": 200.0},
-        0.5,
-        "SN2",
-        "mu_AMX",
-        id="anammox",
-        marks=pytest.mark.slow,
+        0.5, "SN2", "mu_AMX", id="anammox", marks=pytest.mark.slow,
     ),
     pytest.param(
-        "asm3_2step_comammox",
-        {"T": 303.15},
+        "asm3_2step_comammox", {"T": 303.15},
         {"SO2": 300.0, "SNH4": 30.0, "XCMX": 100.0},
-        0.5,
-        "SNO3",
-        "mu_CMX",
-        id="comammox",
-        marks=pytest.mark.slow,
+        0.5, "SNO3", "mu_CMX", id="comammox", marks=pytest.mark.slow,
     ),
     pytest.param(
-        "asm3_2step_n2o",
-        {"T": 293.15, "pH": 7.5},
+        "asm3_2step_n2o", {"T": 293.15, "pH": 7.5},
         {"SO2": 100.0, "SNH4": 30.0, "SNO2": 20.0, "XAOB": 100.0},
-        0.1,
-        "SN2O",
-        "q_AOB_N2O_ND",
-        id="n2o",
-        marks=pytest.mark.slow,
+        0.1, "SN2O", "q_AOB_N2O_ND", id="n2o", marks=pytest.mark.slow,
     ),
 ]
 
@@ -258,18 +240,14 @@ def test_adm1_ph_operating_point_is_differentiable():
 
     def make_loss(mode):
         reactor = aquakin.BatchReactor(
-            net,
-            net.default_conditions(),
+            net, net.default_conditions(),
             settings=aquakin.SolverSettings(
                 integrator=aquakin.IntegratorConfig(dtmax=1e-2),
-                diff=aquakin.DifferentiationConfig(mode=mode, method="through_solve"),
-            ),
-        )
+                diff=aquakin.DifferentiationConfig(mode=mode, method="through_solve")))
 
         def loss(scat0):
             sol = reactor.solve(C0.at[si["S_cat"]].set(scat0), (0.0, 0.5), t_eval, params=p)
             return jnp.sum(sol.C_named("S_ch4"))
-
         return loss
 
     loss = make_loss("reverse")
@@ -291,7 +269,9 @@ def test_adm1_ph_operating_point_is_differentiable():
 
 def test_asm3_uses_monod_helpers():
     """ASM3's auxiliaries should be rendered using the monod helpers."""
-    yaml_text = __import__("pathlib").Path("aquakin/models/asm3.yaml").read_text()
+    yaml_text = (
+        __import__("pathlib").Path("aquakin/models/asm3.yaml").read_text()
+    )
     assert "monod(" in yaml_text
     # Hydrolysis uses the surface-ratio form
     assert "monod_ratio(" in yaml_text
@@ -302,7 +282,9 @@ def test_asm3_biop_polyp_storage_uses_max_ratio_inhibition():
     (the SUMO/Henze ``(Kmax - XPP/XPAO)/(KiPP + Kmax - XPP/XPAO)`` form), not the
     plain ``monod_inh_ratio`` the import had produced -- which capped stored
     poly-P far below its physical maximum."""
-    yaml_text = __import__("pathlib").Path("aquakin/models/asm3_biop.yaml").read_text()
+    yaml_text = (
+        __import__("pathlib").Path("aquakin/models/asm3_biop.yaml").read_text()
+    )
     assert "Kmax_PAO" in yaml_text
     assert "Monod_inh_XPP_max" in yaml_text
     # The buggy plain inhibition-ratio form is gone.
@@ -324,19 +306,17 @@ def test_adm1_c4_competition_uses_safe_div():
     net = aquakin.load_model("adm1")
     iva, ibu = net.species_index["S_va"], net.species_index["S_bu"]
     C0 = net.default_concentrations().at[iva].set(0.0).at[ibu].set(0.0)
-    dC = net.dCdt(C0, net.default_parameters(), net.default_conditions().fields, 0)
+    dC = net.dCdt(C0, net.default_parameters(),
+                  net.default_conditions().fields, 0)
     assert jnp.all(jnp.isfinite(dC))
 
 
 @pytest.mark.slow  # jax.grad through a stiff solve to fit a yield, per model
-@pytest.mark.parametrize(
-    "name,yield_param",
-    [
-        ("asm2d", "YH"),
-        ("asm3", "YH_O2"),
-        ("asm3_biop", "YH_O2"),
-    ],
-)
+@pytest.mark.parametrize("name,yield_param", [
+    ("asm2d", "YH"),
+    ("asm3", "YH_O2"),
+    ("asm3_biop", "YH_O2"),
+])
 def test_yield_is_calibratable_in_sumo_models(name, yield_param):
     """Symbolic stoich: gradient w.r.t. a yield must be non-zero, proving
     the parameter actually flows through the stoichiometry matrix into
@@ -372,16 +352,14 @@ def test_yield_is_calibratable_in_sumo_models(name, yield_param):
 # dropped the maximum-poly-P-ratio term from the poly-P storage inhibition. These
 # pin the corrected constants per model (the SUMO ASM2D/ASM2D_TUD/ASM3_BioP and
 # Henze STR No. 9 values), so a regeneration that reintroduces the bug fails here.
-@pytest.mark.parametrize(
-    "model, nh4_aut_param, nh4_aut_value, max_ratio_param",
-    [
-        ("asm2d", "KNH4_AUT", 1.0, "KMAX"),
-        ("asm3", "KA_NH4", 1.0, None),  # plain ASM3 nitrification (no bio-P)
-        ("asm3_biop", "KNH_A", 1.0, "Kmax_PAO"),
-        ("asm2d_tud", "KNH_A", 1.0, "fPP_max"),
-    ],
-)
-def test_biop_autotroph_and_polyp_constants(model, nh4_aut_param, nh4_aut_value, max_ratio_param):
+@pytest.mark.parametrize("model, nh4_aut_param, nh4_aut_value, max_ratio_param", [
+    ("asm2d", "KNH4_AUT", 1.0, "KMAX"),
+    ("asm3", "KA_NH4", 1.0, None),               # plain ASM3 nitrification (no bio-P)
+    ("asm3_biop", "KNH_A", 1.0, "Kmax_PAO"),
+    ("asm2d_tud", "KNH_A", 1.0, "fPP_max"),
+])
+def test_biop_autotroph_and_polyp_constants(model, nh4_aut_param, nh4_aut_value,
+                                            max_ratio_param):
     net = aquakin.load_model(model)
     pv = net.parameter_values({})
     # Autotroph ammonia half-saturation is the nitrifier-specific value, NOT the

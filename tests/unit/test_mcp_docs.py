@@ -168,3 +168,4 @@ def test_a_repeated_heading_is_named_under_its_parent(tmp_path):
         KeyError, match=r"\['API', 'first', 'first > Functions', 'second', 'second > Functions'\]"
     ):
         docs.read_page("api", section="Functions", pages=pages)
+

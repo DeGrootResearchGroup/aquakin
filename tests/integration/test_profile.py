@@ -128,24 +128,10 @@ def test_profile_warmstart_matches_independent(growth_setup):
         optimizer=OptimizerConfig(n_starts=4),
     )
     warm = aquakin.profile_likelihood(
-        reactor,
-        C0,
-        obs,
-        t,
-        ["mu", "Y"],
-        grid=grid,
-        sweep=aquakin.SweepConfig(warm_start=True),
-        **common,
+        reactor, C0, obs, t, ["mu", "Y"], grid=grid, sweep=aquakin.SweepConfig(warm_start=True), **common
     )
     indep = aquakin.profile_likelihood(
-        reactor,
-        C0,
-        obs,
-        t,
-        ["mu", "Y"],
-        grid=grid,
-        sweep=aquakin.SweepConfig(warm_start=False),
-        **common,
+        reactor, C0, obs, t, ["mu", "Y"], grid=grid, sweep=aquakin.SweepConfig(warm_start=False), **common
     )
     assert warm.mle == pytest.approx(indep.mle, rel=2e-2)
     assert np.allclose(warm.delta_loss, indep.delta_loss, atol=0.05, equal_nan=True)

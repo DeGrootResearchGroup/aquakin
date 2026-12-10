@@ -107,9 +107,7 @@ def test_a_model_with_a_declared_composition_has_measured_channels():
 
 
 def test_every_species_declares_a_composition_or_none(tmp_path):
-    partial = _MODEL.replace(
-        "  - {name: C, units: gC/m3, composition: {}}", "  - {name: C, units: gC/m3}"
-    )
+    partial = _MODEL.replace("  - {name: C, units: gC/m3, composition: {}}", "  - {name: C, units: gC/m3}")
     with pytest.raises(ValueError, match=r"species \['C'\] declare no `composition:`"):
         aquakin.load_model_from_file(write_yaml(tmp_path, partial))
     # The message's advice, `composition: {}`, is the fixture's own C species.
@@ -117,13 +115,9 @@ def test_every_species_declares_a_composition_or_none(tmp_path):
 
 
 def test_the_flag_needs_a_cod_to_leave_out(tmp_path):
-    body = _MODEL.replace(
-        "{name: C, units: gC/m3, composition: {}}",
-        "{name: C, units: gC/m3, composition: {}, excluded_from_lab_cod: true}",
-    )
-    with pytest.raises(
-        ValueError, match="sets excluded_from_lab_cod but its composition declares no COD"
-    ):
+    body = _MODEL.replace("{name: C, units: gC/m3, composition: {}}",
+                          "{name: C, units: gC/m3, composition: {}, excluded_from_lab_cod: true}")
+    with pytest.raises(ValueError, match="sets excluded_from_lab_cod but its composition declares no COD"):
         aquakin.load_model_from_file(write_yaml(tmp_path, body))
 
 
@@ -131,24 +125,14 @@ def test_the_flag_needs_a_cod_to_leave_out(tmp_path):
     ("content", "error", "match"),
     [
         ('""', ValueError, r"composition\['N'\] is an empty expression"),
-        (
-            "i_Q",
-            KeyError,
-            r"Composition of 'X' \['N'\] references identifier 'i_Q' which is not a model-level",
-        ),
-        (
-            '"[S] * i_N"',
-            ValueError,
-            r"Composition of 'X' \['N'\] uses an unsupported expression element \(SpeciesNode\)",
-        ),
+        ("i_Q", KeyError, r"Composition of 'X' \['N'\] references identifier 'i_Q' which is not a model-level"),
+        ('"[S] * i_N"', ValueError, r"Composition of 'X' \['N'\] uses an unsupported expression element \(SpeciesNode\)"),
         ('"i_N *"', ValueError, r"Failed to parse composition of 'X' \['N'\]"),
         (".inf", ValueError, r"composition\['N'\] must be finite"),
     ],
 )
 def test_a_bad_content_is_refused_at_load(tmp_path, content, error, match):
-    body = _MODEL.replace(
-        "composition: {COD: 1.0, N: i_N}", f"composition: {{COD: 1.0, N: {content}}}"
-    )
+    body = _MODEL.replace("composition: {COD: 1.0, N: i_N}", f"composition: {{COD: 1.0, N: {content}}}")
     with pytest.raises(error, match=match):
         aquakin.load_model_from_file(write_yaml(tmp_path, body))
 
@@ -157,9 +141,7 @@ def test_auto_refuses_to_balance_on_an_expression_content(tmp_path):
     body = _MODEL.replace('NH: "0.03/Y - i_N"', "NH: auto").replace(
         "model: {name: n_toy}", "model: {name: n_toy}\nconserved_for: [N]"
     )
-    with pytest.raises(
-        ValueError, match=r"composition of 'X', whose N content is an expression \('i_N'\)"
-    ):
+    with pytest.raises(ValueError, match=r"composition of 'X', whose N content is an expression \('i_N'\)"):
         aquakin.load_model_from_file(write_yaml(tmp_path, body))
     # As the message says, the coefficient written out loads and balances.
     body = _MODEL.replace("model: {name: n_toy}", "model: {name: n_toy}\nconserved_for: [N]")
@@ -170,9 +152,7 @@ def test_auto_refuses_to_balance_on_an_expression_content(tmp_path):
 def test_a_model_with_no_composition_has_no_content():
     # ozone_bromate declares no composition and has no shipped table.
     net = aquakin.load_model("ozone_bromate")
-    with pytest.raises(
-        KeyError, match="'ozone_bromate', and it declares no `composition:` on its species"
-    ):
+    with pytest.raises(KeyError, match="'ozone_bromate', and it declares no `composition:` on its species"):
         canonical_content(net, "COD")
 
 

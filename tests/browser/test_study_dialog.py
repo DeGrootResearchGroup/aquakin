@@ -265,10 +265,8 @@ def test_a_scenarios_own_influent_table_is_chosen_in_its_card_and_copied_in(page
 
 def _study_card(page, name):
     """A study's card on the Studies tab, found by its name."""
-    return (
-        page.locator(".v-card")
-        .filter(has=page.get_by_text(name, exact=True))
-        .filter(has=page.get_by_role("button", name="Rename"))
+    return page.locator(".v-card").filter(has=page.get_by_text(name, exact=True)).filter(
+        has=page.get_by_role("button", name="Rename")
     )
 
 

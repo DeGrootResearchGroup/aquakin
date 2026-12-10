@@ -6,7 +6,6 @@ dissolution when undersaturated, pH dependence, gradients) and the
 speciation->precipitation composition (a state-derived pH feeding the saturation
 index), plus the schema validation.
 """
-
 import os
 import tempfile
 import textwrap
@@ -30,16 +29,16 @@ def _solve(net, t_end=1.0, n=11, T=308.15, pH=7.8, **C0):
     cond = aquakin.SpatialConditions.uniform(T=T, pH=pH)
     r = aquakin.BatchReactor(net, cond)
     C = net.concentrations(C0) if C0 else net.default_concentrations()
-    sol = r.solve(
-        C, params=net.default_parameters(), t_span=(0.0, t_end), t_eval=jnp.linspace(0.0, t_end, n)
-    )
+    sol = r.solve(C, params=net.default_parameters(), t_span=(0.0, t_end),
+                  t_eval=jnp.linspace(0.0, t_end, n))
     return sol
 
 
 def test_structure(net):
     assert net.n_species == 7 and net.n_reactions == 2
     # The precipitation block exposes SI_/R_ fields per mineral as conditions.
-    assert set(net.derived_fields) == {"SI_struvite", "R_struvite", "SI_calcite", "R_calcite"}
+    assert set(net.derived_fields) == {"SI_struvite", "R_struvite",
+                                       "SI_calcite", "R_calcite"}
     assert "X_struvite" in net.species and "X_calcite" in net.species
 
 
@@ -51,42 +50,36 @@ def test_precipitation_and_exact_mass_balance(net):
     assert s("X_struvite")[-1] > 1.0 and s("X_calcite")[-1] > 1.0
     # Each element is conserved between the aqueous total and the solid (one mole
     # of mineral carries one mole of each constituent).
-    for el, sol_sp, solid in [
-        ("P", "S_PO4", "X_struvite"),
-        ("Mg", "S_Mg", "X_struvite"),
-        ("N", "S_NH", "X_struvite"),
-        ("Ca", "S_Ca", "X_calcite"),
-        ("IC", "S_IC", "X_calcite"),
-    ]:
-        tot = s(sol_sp) + s(solid)
-        assert np.allclose(tot, tot[0], rtol=1e-5), f"{el} not conserved"
+    for el, sol_sp, solid in [("P", "S_PO4", "X_struvite"),
+                              ("Mg", "S_Mg", "X_struvite"),
+                              ("N", "S_NH", "X_struvite"),
+                              ("Ca", "S_Ca", "X_calcite"),
+                              ("IC", "S_IC", "X_calcite")]:
+            tot = s(sol_sp) + s(solid)
+            assert np.allclose(tot, tot[0], rtol=1e-5), f"{el} not conserved"
 
 
 def test_relaxes_to_saturation(net):
     # As ions deplete the supersaturation falls toward the saturation index 0.
     sol = _solve(net)
     p = net.default_parameters()
-
     def SI(C, name):
-        d = net.derived_condition_fn(
-            jnp.asarray(C), p, {"T": jnp.array([308.15]), "pH": jnp.array([7.8])}, 0
-        )
+        d = net.derived_condition_fn(jnp.asarray(C), p,
+                                     {"T": jnp.array([308.15]), "pH": jnp.array([7.8])}, 0)
         return float(d[name])
-
-    assert SI(sol.C[0], "SI_struvite") > 0.5  # starts supersaturated
-    assert 0.0 <= SI(sol.C[-1], "SI_struvite") < 0.2  # ends near saturation
+    assert SI(sol.C[0], "SI_struvite") > 0.5          # starts supersaturated
+    assert 0.0 <= SI(sol.C[-1], "SI_struvite") < 0.2   # ends near saturation
     assert 0.0 <= SI(sol.C[-1], "SI_calcite") < 0.2
 
 
 def test_undersaturated_solid_dissolves(net):
     # Solid present but the solution dilute (undersaturated): the sign-preserving
     # rate runs in reverse -- the solid dissolves and ions return to solution.
-    sol = _solve(
-        net, S_Mg=0.2, S_PO4=0.1, S_NH=5.0, S_Ca=0.1, S_IC=2.0, X_struvite=2.0, X_calcite=2.0
-    )
+    sol = _solve(net, S_Mg=0.2, S_PO4=0.1, S_NH=5.0, S_Ca=0.1, S_IC=2.0,
+                 X_struvite=2.0, X_calcite=2.0)
     s = lambda n: np.asarray(sol.C_named(n))
-    assert s("X_struvite")[-1] < s("X_struvite")[0]  # dissolves
-    assert s("S_PO4")[-1] > s("S_PO4")[0]  # ions return
+    assert s("X_struvite")[-1] < s("X_struvite")[0]    # dissolves
+    assert s("S_PO4")[-1] > s("S_PO4")[0]              # ions return
 
 
 def test_struvite_favoured_at_higher_pH(net):
@@ -103,7 +96,8 @@ def test_grad_through_solve_matches_fd(net):
     C0 = net.default_concentrations()
 
     def loss(p):
-        sol = r.solve(C0, params=p, t_span=(0.0, 0.2), t_eval=jnp.linspace(0.0, 0.2, 4))
+        sol = r.solve(C0, params=p, t_span=(0.0, 0.2),
+                      t_eval=jnp.linspace(0.0, 0.2, 4))
         return jnp.sum(sol.C_named("X_struvite"))
 
     p = net.default_parameters()
@@ -159,25 +153,18 @@ def test_speciation_pH_feeds_precipitation():
         path = f.name
     try:
         net = aquakin.load_model_from_file(path)
-        assert "pH" not in net.conditions_required  # pH is derived, not supplied
+        assert "pH" not in net.conditions_required          # pH is derived, not supplied
         assert "SI_calcite" in net.derived_fields and "pH" in net.derived_fields
         # The composed derived fn produces both pH and the saturation index.
-        d = net.derived_condition_fn(
-            jnp.asarray(net.default_concentrations()),
-            net.default_parameters(),
-            {"T": jnp.array([298.15])},
-            0,
-        )
+        d = net.derived_condition_fn(jnp.asarray(net.default_concentrations()),
+                                     net.default_parameters(),
+                                     {"T": jnp.array([298.15])}, 0)
         assert np.isfinite(float(d["pH"])) and 5.0 < float(d["pH"]) < 11.0
         assert np.isfinite(float(d["SI_calcite"]))
         # Run it: calcite precipitates (supersaturated at the solved pH).
         r = aquakin.BatchReactor(net, aquakin.SpatialConditions.uniform(T=298.15))
-        sol = r.solve(
-            net.default_concentrations(),
-            params=net.default_parameters(),
-            t_span=(0.0, 1.0),
-            t_eval=jnp.linspace(0.0, 1.0, 6),
-        )
+        sol = r.solve(net.default_concentrations(), params=net.default_parameters(),
+                      t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 6))
         assert float(sol.C_named("X_calcite")[-1]) > 1.0
         assert np.all(np.isfinite(sol.C))
     finally:
@@ -185,7 +172,6 @@ def test_speciation_pH_feeds_precipitation():
 
 
 # --- schema validation -------------------------------------------------------
-
 
 def _load_block(block):
     """Load a minimal one-species model with ``block`` spliced in."""
@@ -244,7 +230,6 @@ def test_schema_rejects_undeclared_species():
 # hydroxide ion fraction itself is AD-clean at moderate supersaturation, which
 # the toy below verifies (this is what the new engine code path needs to prove).
 
-
 @pytest.fixture
 def metal():
     return aquakin.load_model("precipitation_metal_phosphate")
@@ -254,26 +239,15 @@ def _solve_metal(metal, t_end=3.0, n=7, T=293.15, pH=7.0, **C0):
     cond = aquakin.SpatialConditions.uniform(T=T, pH=pH)
     r = aquakin.BatchReactor(metal, cond)
     C = metal.concentrations(C0) if C0 else metal.default_concentrations()
-    return r.solve(
-        C,
-        params=metal.default_parameters(),
-        t_span=(0.0, t_end),
-        t_eval=jnp.linspace(0.0, t_end, n),
-    )
+    return r.solve(C, params=metal.default_parameters(),
+                   t_span=(0.0, t_end), t_eval=jnp.linspace(0.0, t_end, n))
 
 
 def test_metal_phosphate_structure(metal):
     assert metal.n_species == 7 and metal.n_reactions == 4
     assert set(metal.derived_fields) == {
-        "SI_FePO4",
-        "R_FePO4",
-        "SI_AlPO4",
-        "R_AlPO4",
-        "SI_FeOH3",
-        "R_FeOH3",
-        "SI_AlOH3",
-        "R_AlOH3",
-    }
+        "SI_FePO4", "R_FePO4", "SI_AlPO4", "R_AlPO4",
+        "SI_FeOH3", "R_FeOH3", "SI_AlOH3", "R_AlOH3"}
     # Aluminium is off by default; ferric is the dosed metal.
     assert float(metal.concentrations({})[metal.species_index["S_Al"]]) == 0.0
 
@@ -283,9 +257,9 @@ def test_ferric_removes_phosphate_with_hydroxide_competition(metal):
     # going to Fe(OH)3; iron and phosphorus are conserved exactly.
     sol = _solve_metal(metal, pH=7.0)
     s = lambda n: np.asarray(sol.C_named(n))
-    assert s("S_PO4")[-1] < s("S_PO4")[0]  # phosphate removed
-    assert s("X_FePO4")[-1] > 0.1  # iron phosphate is a real sink
-    assert s("X_FeOH3")[-1] > 0.1  # excess ferric -> hydroxide
+    assert s("S_PO4")[-1] < s("S_PO4")[0]          # phosphate removed
+    assert s("X_FePO4")[-1] > 0.1                  # iron phosphate is a real sink
+    assert s("X_FeOH3")[-1] > 0.1                  # excess ferric -> hydroxide
     fe = s("S_Fe3") + s("X_FePO4") + s("X_FeOH3")
     p = s("S_PO4") + s("X_FePO4") + s("X_AlPO4")
     assert np.allclose(fe, fe[0], rtol=1e-5), "Fe not conserved"
@@ -295,7 +269,8 @@ def test_ferric_removes_phosphate_with_hydroxide_competition(metal):
 def test_chemical_p_removal_worsens_at_higher_pH(metal):
     # The metal hydroxide buffers the free metal, setting a pH-dependent floor on
     # the achievable phosphate: more OH- at higher pH -> less P removal.
-    res = [float(_solve_metal(metal, pH=pH).C_named("S_PO4")[-1]) for pH in (6.5, 7.0, 7.5)]
+    res = [float(_solve_metal(metal, pH=pH).C_named("S_PO4")[-1])
+           for pH in (6.5, 7.0, 7.5)]
     assert res[0] < res[1] < res[2], f"residual P should rise with pH: {res}"
 
 
@@ -304,7 +279,7 @@ def test_aluminium_dosing_removes_phosphate(metal):
     # conserved (exercises the AlPO4 / Al(OH)3 minerals).
     sol = _solve_metal(metal, pH=6.5, S_Fe3=0.0, S_Al=2.0, S_PO4=2.0)
     s = lambda n: np.asarray(sol.C_named(n))
-    assert s("S_PO4")[-1] < 0.5 * s("S_PO4")[0]  # phosphate removed
+    assert s("S_PO4")[-1] < 0.5 * s("S_PO4")[0]    # phosphate removed
     assert s("X_AlPO4")[-1] > 0.1
     al = s("S_Al") + s("X_AlPO4") + s("X_AlOH3")
     assert np.allclose(al, al[0], rtol=1e-5), "Al not conserved"
@@ -360,11 +335,10 @@ def test_hydroxide_fraction_omits_species_and_precipitates():
     assert "SI_MOH2" in net.derived_fields
     r = aquakin.BatchReactor(net, aquakin.SpatialConditions.uniform(T=298.15, pH=9.0))
     C0 = net.default_concentrations()
-    sol = r.solve(
-        C0, params=net.default_parameters(), t_span=(0.0, 3.0), t_eval=jnp.linspace(0.0, 3.0, 5)
-    )
+    sol = r.solve(C0, params=net.default_parameters(),
+                  t_span=(0.0, 3.0), t_eval=jnp.linspace(0.0, 3.0, 5))
     s = lambda n: np.asarray(sol.C_named(n))
-    assert s("S_M")[-1] < 0.1 * s("S_M")[0]  # metal precipitated out
+    assert s("S_M")[-1] < 0.1 * s("S_M")[0]        # metal precipitated out
     tot = s("S_M") + s("X_MOH2")
     assert np.allclose(tot, tot[0], rtol=1e-5)
 
@@ -374,18 +348,11 @@ def test_hydroxide_precipitation_increases_with_pH():
     # index and removes more metal.
     net = _load_toy()
     C0 = net.default_concentrations()
-
     def residual(pH):
         r = aquakin.BatchReactor(net, aquakin.SpatialConditions.uniform(T=298.15, pH=pH))
-        return float(
-            r.solve(
-                C0,
-                params=net.default_parameters(),
-                t_span=(0.0, 3.0),
-                t_eval=jnp.linspace(0.0, 3.0, 3),
-            ).C_named("S_M")[-1]
-        )
-
+        return float(r.solve(C0, params=net.default_parameters(),
+                             t_span=(0.0, 3.0), t_eval=jnp.linspace(0.0, 3.0, 3)
+                             ).C_named("S_M")[-1])
     assert residual(8.0) > residual(9.0) > residual(10.0)
 
 
@@ -399,7 +366,8 @@ def test_hydroxide_fraction_grad_matches_fd():
     C0 = net.default_concentrations()
 
     def loss(p):
-        sol = r.solve(C0, params=p, t_span=(0.0, 0.3), t_eval=jnp.linspace(0.0, 0.3, 5))
+        sol = r.solve(C0, params=p, t_span=(0.0, 0.3),
+                      t_eval=jnp.linspace(0.0, 0.3, 5))
         return jnp.sum(sol.C_named("X_MOH2"))
 
     p = net.default_parameters()
@@ -438,7 +406,6 @@ def test_schema_hydroxide_ion_may_omit_species():
 # reaction (stoichiometry from the ion counts), so the reaction is not written a
 # second time in `reactions:`. The shipped models above all use this form;
 # these tests pin the derivation itself.
-
 
 def test_autoderived_reaction_names_and_params():
     # The shipped struvite/calcite model declares no `reactions:` -- both come
@@ -487,18 +454,14 @@ def test_autoderived_stoichiometry_follows_ion_counts():
             - {species: S_PO4, molar_mass: 1000, count: 2, charge: 3, fraction: phosphate}
     """)
     i = net.species_index
-    rxn = net.stoich_matrix[0]  # the single auto-derived reaction
+    rxn = net.stoich_matrix[0]          # the single auto-derived reaction
     assert float(rxn[i["S_Fe2"]]) == -3.0
     assert float(rxn[i["S_PO4"]]) == -2.0
     assert float(rxn[i["X_viv"]]) == 1.0
     # And it conserves Fe and P (aqueous + solid) when run.
     r = aquakin.BatchReactor(net, aquakin.SpatialConditions.uniform(T=298.15, pH=7.5))
-    sol = r.solve(
-        net.default_concentrations(),
-        params=net.default_parameters(),
-        t_span=(0.0, 2.0),
-        t_eval=jnp.linspace(0.0, 2.0, 5),
-    )
+    sol = r.solve(net.default_concentrations(), params=net.default_parameters(),
+                  t_span=(0.0, 2.0), t_eval=jnp.linspace(0.0, 2.0, 5))
     s = lambda n: np.asarray(sol.C_named(n))
     fe = s("S_Fe2") + 3.0 * s("X_viv")
     p = s("S_PO4") + 2.0 * s("X_viv")
@@ -507,27 +470,23 @@ def test_autoderived_stoichiometry_follows_ion_counts():
 
 def test_schema_solid_requires_rate_constant():
     with pytest.raises(ValueError, match="'solid' and 'rate_constant' must be set together"):
-        _load_block(
-            textwrap.dedent("""
+        _load_block(textwrap.dedent("""
         precipitation:
           minerals:
             - {name: m, pKsp: 8.0, order: 1, solid: X_m, ions: [
                 {species: S_Ca, molar_mass: 1000, count: 1, charge: 2}]}
-        """)
-        )
+        """))
 
 
 def test_schema_autoderived_solid_must_be_declared():
     with pytest.raises(ValueError, match="solid 'X_ghost' is not a declared species"):
-        _load_block(
-            textwrap.dedent("""
+        _load_block(textwrap.dedent("""
         precipitation:
           minerals:
             - {name: m, pKsp: 8.0, order: 1, solid: X_ghost,
                rate_constant: {value: 1.0}, ions: [
                 {species: S_Ca, molar_mass: 1000, count: 1, charge: 2}]}
-        """)
-        )
+        """))
 
 
 def test_ksp_temperature_correction():
@@ -557,12 +516,10 @@ def test_ksp_temperature_correction():
     """)
     p = net.default_parameters()
     C0 = net.default_concentrations()
-
     def SI(T):
         d = net.derived_condition_fn(C0, p, {"T": jnp.array([T]), "pH": jnp.array([7.0])}, 0)
         return float(d["SI_MX"])
-
-    assert SI(283.15) > SI(298.15) > SI(313.15)  # cooler -> less soluble -> higher SI
+    assert SI(283.15) > SI(298.15) > SI(313.15)      # cooler -> less soluble -> higher SI
 
 
 def test_ksp_temperature_correction_off_by_default():
@@ -571,7 +528,8 @@ def test_ksp_temperature_correction_off_by_default():
     net = aquakin.load_model("precipitation_struvite_calcite")
     p = net.default_parameters()
     C0 = net.default_concentrations()
-    d = net.derived_condition_fn(C0, p, {"T": jnp.array([308.15]), "pH": jnp.array([7.8])}, 0)
+    d = net.derived_condition_fn(C0, p, {"T": jnp.array([308.15]),
+                                         "pH": jnp.array([7.8])}, 0)
     assert abs(float(d["SI_struvite"]) - 1.0455) < 1e-3
 
 
@@ -620,9 +578,9 @@ def test_speciation_exports_shared_ionic_strength():
     # Speciation produces both pH and the ionic strength; precipitation produces
     # the saturation index reading that ionic strength.
     assert set(net.derived_fields) == {"pH", "I_aq", "SI_calcite", "R_calcite"}
-    d = net.derived_condition_fn(
-        net.default_concentrations(), net.default_parameters(), {"T": jnp.array([298.15])}, 0
-    )
+    d = net.derived_condition_fn(net.default_concentrations(),
+                                 net.default_parameters(),
+                                 {"T": jnp.array([298.15])}, 0)
     # The shared ionic strength is dominated by the 80 mM strong cation -- a
     # mineral-ion-only estimate (the old precipitation default) would be ~1000x
     # smaller and miss the bulk electrolyte entirely.
@@ -634,26 +592,18 @@ def test_shared_ionic_strength_solves_and_differentiates():
     net = _load_yaml(_SHARED_I_YAML)
     r = aquakin.BatchReactor(net, aquakin.SpatialConditions.uniform(T=298.15))
     C0 = net.default_concentrations()
-    sol = r.solve(
-        C0, params=net.default_parameters(), t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 5)
-    )
+    sol = r.solve(C0, params=net.default_parameters(),
+                  t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 5))
     assert float(sol.C_named("X_calcite")[-1]) > 1.0
     assert np.all(np.isfinite(sol.C))
-
     # Differentiate w.r.t. the strong cation, which reaches the calcite only
     # through the shared ionic strength (activity). The solid is near
     # equilibrium by t = 1, so the rate constant barely moves it; the initial
     # state does. The forward solve above is already compiled, so the central
     # difference (step 1e-4 relative) is cheap.
     def loss(c):
-        return jnp.sum(
-            r.solve(
-                c,
-                params=net.default_parameters(),
-                t_span=(0.0, 1.0),
-                t_eval=jnp.linspace(0.0, 1.0, 5),
-            ).C_named("X_calcite")
-        )
+        return jnp.sum(r.solve(c, params=net.default_parameters(), t_span=(0.0, 1.0),
+                               t_eval=jnp.linspace(0.0, 1.0, 5)).C_named("X_calcite"))
 
     g = jax.grad(loss)(C0)
     i = net.species_index["S_cat"]
@@ -665,15 +615,13 @@ def test_power_order_below_one_rejected_at_load():
     # The power driver's gradient is infinite at SI=0 for order<1, so it is
     # rejected at validation; the bounded form has no such restriction.
     from aquakin.schema.model_spec import MineralIonSpec, MineralSpec
-
     ion = MineralIonSpec(species="S_Ca", molar_mass=1000, count=1, charge=2)
-    kw = dict(name="x", pKsp=8.0, ions=[ion], solid="X", rate_constant={"value": 1.0})
-    with pytest.raises(
-        pydantic.ValidationError, match=r"order=0\.5 < 1 with the 'power' supersaturation form"
-    ):
-        MineralSpec(order=0.5, **kw)  # power form (default)
+    kw = dict(name="x", pKsp=8.0, ions=[ion], solid="X",
+              rate_constant={"value": 1.0})
+    with pytest.raises(pydantic.ValidationError, match=r"order=0\.5 < 1 with the 'power' supersaturation form"):
+        MineralSpec(order=0.5, **kw)                       # power form (default)
     MineralSpec(order=0.5, supersaturation_form="bounded", **kw)  # OK
-    MineralSpec(order=1.0, **kw)  # OK
+    MineralSpec(order=1.0, **kw)                                  # OK
 
 
 def test_precipitation_reaction_synthesis_is_idempotent():
@@ -683,12 +631,8 @@ def test_precipitation_reaction_synthesis_is_idempotent():
 
     from aquakin.schema.loader import _yaml_to_spec
     from aquakin.schema.model_spec import ModelSpec
-
-    txt = (
-        importlib.resources.files("aquakin.models")
-        .joinpath("precipitation_struvite_calcite.yaml")
-        .read_text()
-    )
+    txt = (importlib.resources.files("aquakin.models")
+           .joinpath("precipitation_struvite_calcite.yaml").read_text())
     spec = _yaml_to_spec(txt, "test")
     n = len(spec.reactions)
     spec2 = ModelSpec.model_validate(spec.model_dump())

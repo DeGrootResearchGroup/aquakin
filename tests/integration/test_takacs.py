@@ -11,9 +11,8 @@ from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.takacs import TakacsClarifier
 
 
-def _clarifier_plant(
-    asm1, *, Q_inlet=56000.0, overflow_Q=18446.0, C_inlet=None, Q_after=None, **clarifier_kw
-):
+def _clarifier_plant(asm1, *, Q_inlet=56000.0, overflow_Q=18446.0, C_inlet=None,
+                     Q_after=None, **clarifier_kw):
     """A lone Takács settler fed at ``Q_inlet``; with ``Q_after`` the feed
     ramps linearly to it over day 0-1 and holds, so the blanket is transient."""
     plant = Plant("clarifier", time_unit="d")
@@ -47,10 +46,8 @@ def test_solubles_pass_through(asm1):
     C_inlet = asm1.concentrations(SS=50.0)
     plant = _clarifier_plant(asm1, C_inlet=C_inlet)
     sol = plant.solve(
-        t_span=(0.0, 2.0),
-        t_eval=jnp.asarray([0.0, 2.0]),
-        rtol=1e-4,
-        atol=1e-3,
+        t_span=(0.0, 2.0), t_eval=jnp.asarray([0.0, 2.0]),
+        rtol=1e-4, atol=1e-3,
     )
     # Reconstruct streams at t_end to inspect overflow / underflow.
     clar = plant.units["clar"]
@@ -70,10 +67,8 @@ def test_particulates_concentrate_in_underflow(asm1):
     must be much lower."""
     plant = _clarifier_plant(asm1)
     sol = plant.solve(
-        t_span=(0.0, 2.0),
-        t_eval=jnp.asarray([0.0, 2.0]),
-        rtol=1e-4,
-        atol=1e-3,
+        t_span=(0.0, 2.0), t_eval=jnp.asarray([0.0, 2.0]),
+        rtol=1e-4, atol=1e-3,
     )
     state = sol.state[-1]
     clar = plant.units["clar"]
@@ -94,10 +89,8 @@ def _xbh_balance(asm1, plant, t_end):
     layer volume times the summed layer derivatives of the unit's ``rhs``, and
     the flows ``(Q_in, Q_over, Q_under)``."""
     sol = plant.solve(
-        t_span=(0.0, t_end),
-        t_eval=jnp.asarray([0.0, t_end]),
-        rtol=1e-4,
-        atol=1e-3,
+        t_span=(0.0, t_end), t_eval=jnp.asarray([0.0, t_end]),
+        rtol=1e-4, atol=1e-3,
     )
     state = sol.state[-1]
     clar = plant.units["clar"]
@@ -111,9 +104,7 @@ def _xbh_balance(asm1, plant, t_end):
     rows = [i for i, n in enumerate(clar.state_names()) if n.endswith(".XB_H")]
     assert len(rows) == clar.n_layers
     d_state = clar.rhs(t, state, {"inlet": inf}, params)
-    accumulation = (
-        clar.area * clar.height / clar.n_layers * float(jnp.sum(d_state[jnp.asarray(rows)]))
-    )
+    accumulation = clar.area * clar.height / clar.n_layers * float(jnp.sum(d_state[jnp.asarray(rows)]))
     flows = (float(inf.Q), float(streams["overflow"].Q), float(streams["underflow"].Q))
     return (mass_in, mass_out, accumulation), flows
 
@@ -152,48 +143,38 @@ def test_takacs_blanket_profile_and_clarification(asm1):
     from aquakin.plant.metrics import derived_TSS
     from aquakin.plant.streams import Stream
 
-    C = asm1.concentrations(
-        {"XB_H": 2200.0, "XB_A": 120.0, "XS": 80.0, "XI": 1100.0, "XP": 600.0, "XND": 5.0}
-    )
-    Q_in, overflow = 36892.0, 18061.0  # ~BSM1 clarifier loading
+    C = asm1.concentrations({"XB_H": 2200.0, "XB_A": 120.0, "XS": 80.0,
+                             "XI": 1100.0, "XP": 600.0, "XND": 5.0})
+    Q_in, overflow = 36892.0, 18061.0   # ~BSM1 clarifier loading
 
     plant = Plant("clar_load", time_unit="d")
-    clar = TakacsClarifier(name="clar", model=asm1, area=1500.0, height=4.0, overflow_Q=overflow)
+    clar = TakacsClarifier(name="clar", model=asm1, area=1500.0,
+                           height=4.0, overflow_Q=overflow)
     plant.add_unit(clar)
-    plant.add_influent(
-        "feed",
-        InfluentSeries(
-            t=jnp.asarray([0.0, 50.0]), Q=jnp.full((2,), Q_in), C=jnp.stack([C, C]), model=asm1
-        ),
-        to="clar.inlet",
-    )
-    sol = plant.solve(
-        t_span=(0.0, 5.0),
-        t_eval=jnp.asarray([0.0, 5.0]),
-        rtol=1e-5,
-        atol=1e-3,
-        integrator=aquakin.IntegratorConfig(max_steps=200_000),
-    )
+    plant.add_influent("feed", InfluentSeries(
+        t=jnp.asarray([0.0, 50.0]), Q=jnp.full((2,), Q_in),
+        C=jnp.stack([C, C]), model=asm1), to="clar.inlet")
+    sol = plant.solve(t_span=(0.0, 5.0), t_eval=jnp.asarray([0.0, 5.0]),
+                      rtol=1e-5, atol=1e-3,
+                      integrator=aquakin.IntegratorConfig(max_steps=200_000))
     assert jnp.all(jnp.isfinite(sol.state))
 
     st0, sz = plant._state_layout["clar"]
-    lay = sol.state[-1, st0 : st0 + sz].reshape((clar.n_layers, clar._n_part))
+    lay = sol.state[-1, st0:st0 + sz].reshape((clar.n_layers, clar._n_part))
     tss = jnp.sum(lay * jnp.asarray(clar._part_tss_factors), axis=1)  # bottom->top
     # A settled blanket: bottom much denser than top, monotone non-increasing up.
     assert float(tss[0]) > 10.0 * float(tss[-1])
     assert bool(jnp.all(jnp.diff(tss) <= 1e-6))
 
     out = clar.compute_outputs(
-        jnp.asarray(5.0),
-        sol.state[-1, st0 : st0 + sz],
+        jnp.asarray(5.0), sol.state[-1, st0:st0 + sz],
         {"inlet": Stream(Q=jnp.asarray(Q_in), C=C, model=asm1)},
-        plant.default_parameters(),
-    )
+        plant.default_parameters())
     feed_tss = float(derived_TSS(C, asm1))
     eff_tss = float(derived_TSS(out["overflow"].C, asm1))
     und_tss = float(derived_TSS(out["underflow"].C, asm1))
-    assert eff_tss < 0.05 * feed_tss  # strongly clarified effluent
-    assert und_tss > 1.5 * feed_tss  # thickened underflow
+    assert eff_tss < 0.05 * feed_tss       # strongly clarified effluent
+    assert und_tss > 1.5 * feed_tss        # thickened underflow
     # Tight solids mass balance (corrected apportioning conserves TSS).
     mass_in = Q_in * feed_tss
     mass_out = overflow * eff_tss + (Q_in - overflow) * und_tss
@@ -207,30 +188,23 @@ def test_no_inflow_no_dynamics(asm1):
     plant = Plant("quiescent_clar", time_unit="d")
     plant.add_unit(
         TakacsClarifier(
-            name="clar",
-            model=asm1,
-            area=1500.0,
-            height=4.0,
+            name="clar", model=asm1, area=1500.0, height=4.0,
             overflow_Q=0.0,
         )
     )
     inf = InfluentSeries(
         t=jnp.asarray([0.0, 10.0]),
         Q=jnp.asarray([0.0, 0.0]),
-        C=jnp.stack(
-            [
-                asm1.default_concentrations(),
-                asm1.default_concentrations(),
-            ]
-        ),
+        C=jnp.stack([
+            asm1.default_concentrations(),
+            asm1.default_concentrations(),
+        ]),
         model=asm1,
     )
     plant.add_influent("feed", inf, to="clar.inlet")
     sol = plant.solve(
-        t_span=(0.0, 0.5),
-        t_eval=jnp.asarray([0.0, 0.5]),
-        rtol=1e-4,
-        atol=1e-3,
+        t_span=(0.0, 0.5), t_eval=jnp.asarray([0.0, 0.5]),
+        rtol=1e-4, atol=1e-3,
     )
     # All particulate state must remain finite.
     assert jnp.all(jnp.isfinite(sol.state))
@@ -249,14 +223,13 @@ def test_shared_asm1_constants_are_single_source(asm1):
     from aquakin.plant.clarifier import IdealClarifier
 
     ideal = IdealClarifier(name="c", model=asm1, overflow_Q=1.0)
-    tak = TakacsClarifier(name="t", model=asm1, area=1.0, height=4.0, overflow_Q=1.0)
+    tak = TakacsClarifier(name="t", model=asm1, area=1.0, height=4.0,
+                          overflow_Q=1.0)
     assert tuple(ideal.particulate_species) == ASM1_SETTLING_SPECIES
     assert tuple(tak.particulate_species) == ASM1_SETTLING_SPECIES
     # Takács TSS factors: the TSS species at the shared factor, XND at zero.
     assert {
-        **dict.fromkeys(ASM1_TSS_SPECIES, ASM1_TSS_FACTOR),
-        "XND": 0.0,
-    } == takacs_mod._DEFAULT_TSS_FACTORS
+        **dict.fromkeys(ASM1_TSS_SPECIES, ASM1_TSS_FACTOR), "XND": 0.0} == takacs_mod._DEFAULT_TSS_FACTORS
     # Metrics reuses the same TSS set / factor object.
     assert metrics._TSS_SPECIES is ASM1_TSS_SPECIES
     assert metrics._TSS_FACTOR == ASM1_TSS_FACTOR
@@ -270,15 +243,9 @@ _X_MIN = 8.42  # a BSM2 non-settleable floor (g/m³)
 
 
 def _lumped(asm1, interface_flux):
-    return TakacsClarifier(
-        name="c",
-        model=asm1,
-        area=1500.0,
-        height=4.0,
-        overflow_Q=18061.0,
-        composition_mode="lumped_tss",
-        interface_flux=interface_flux,
-    )
+    return TakacsClarifier(name="c", model=asm1, area=1500.0, height=4.0,
+                           overflow_Q=18061.0, composition_mode="lumped_tss",
+                           interface_flux=interface_flux)
 
 
 def _interface_fluxes(clar, above, below):
@@ -322,8 +289,8 @@ def test_godunov_flux_equals_the_takacs_minimum_unless_the_upper_layer_is_denser
     takacs, godunov = _lumped(asm1, "takacs"), _lumped(asm1, "godunov")
     _, f_peak = godunov._flux_peak(jnp.asarray(_X_MIN))
     pairs = [  # (upper, lower)
-        (430.0, 475.0),  # upper dilute, rising branch
-        (475.0, 430.0),  # upper denser, rising branch
+        (430.0, 475.0),    # upper dilute, rising branch
+        (475.0, 430.0),    # upper denser, rising branch
         (2500.0, 1000.0),  # upper denser, straddling the peak
         (6000.0, 3000.0),  # upper denser, falling branch
     ]
@@ -346,7 +313,8 @@ def test_godunov_settling_conserves_solids(asm1):
     arbitrary, partly inverted profile."""
     clar = _lumped(asm1, "godunov")
     tss = jnp.asarray([6800.0, 2200.0, 430.0, 450.0, 433.0, 475.0, 90.0, 35.0, 21.0, 14.0])
-    div = clar._settling_divergence(tss[:, None], jnp.asarray(_X_MIN), 0.4, factors=jnp.ones((1,)))
+    div = clar._settling_divergence(tss[:, None], jnp.asarray(_X_MIN), 0.4,
+                                    factors=jnp.ones((1,)))
     assert float(jnp.sum(div)) == pytest.approx(0.0, abs=1e-9 * float(jnp.max(jnp.abs(div))))
     assert float(jnp.max(jnp.abs(div))) > 0.0
 
@@ -354,34 +322,27 @@ def test_godunov_settling_conserves_solids(asm1):
 def test_interface_flux_validation(asm1):
     """An unrecognised interface_flux is rejected at construction."""
     with pytest.raises(ValueError, match="interface_flux"):
-        TakacsClarifier(
-            name="c", model=asm1, area=1.0, height=4.0, overflow_Q=1.0, interface_flux="bogus"
-        )
+        TakacsClarifier(name="c", model=asm1, area=1.0, height=4.0,
+                        overflow_Q=1.0, interface_flux="bogus")
 
 
 def test_composition_mode_validation(asm1):
     """An unrecognised composition_mode is rejected at construction."""
     with pytest.raises(ValueError, match="composition_mode"):
-        TakacsClarifier(
-            name="c", model=asm1, area=1.0, height=4.0, overflow_Q=1.0, composition_mode="bogus"
-        )
+        TakacsClarifier(name="c", model=asm1, area=1.0, height=4.0,
+                        overflow_Q=1.0, composition_mode="bogus")
 
 
 def test_lumped_tss_state_size_and_initial_state(asm1):
     """lumped_tss carries one TSS value per layer; the uniform seed is the
     default composition summed to TSS, identical in every layer."""
-    lm = TakacsClarifier(
-        name="lm",
-        model=asm1,
-        area=1500.0,
-        height=4.0,
-        overflow_Q=18446.0,
-        composition_mode="lumped_tss",
-    )
+    lm = TakacsClarifier(name="lm", model=asm1, area=1500.0, height=4.0,
+                         overflow_Q=18446.0, composition_mode="lumped_tss")
     assert lm.state_size == lm.n_layers
     init = lm.initial_state()
     assert init.shape == (lm.n_layers,)
-    part_def = jnp.asarray([float(asm1.default_concentrations()[i]) for i in lm._part_indices])
+    part_def = jnp.asarray([float(asm1.default_concentrations()[i])
+                            for i in lm._part_indices])
     expected = float(jnp.sum(part_def * jnp.asarray(lm._part_tss_factors)))
     assert bool(jnp.allclose(init, expected))
 
@@ -389,14 +350,13 @@ def test_lumped_tss_state_size_and_initial_state(asm1):
 def test_lumped_tss_blanket_seed_matches_per_species(asm1):
     """With init_underflow_Q the settled-blanket TSS profile is shared: the
     lumped seed equals the per-species seed summed to TSS layer by layer."""
-    kw = dict(model=asm1, area=1500.0, height=4.0, underflow_Q=18446.0, init_underflow_Q=18446.0)
+    kw = dict(model=asm1, area=1500.0, height=4.0, underflow_Q=18446.0,
+              init_underflow_Q=18446.0)
     ps = TakacsClarifier(name="ps", composition_mode="per_species", **kw)
     lm = TakacsClarifier(name="lm", composition_mode="lumped_tss", **kw)
     ps_tss = jnp.sum(
         ps.initial_state().reshape((ps.n_layers, ps._n_part))
-        * jnp.asarray(ps._part_tss_factors)[None, :],
-        axis=1,
-    )
+        * jnp.asarray(ps._part_tss_factors)[None, :], axis=1)
     assert bool(jnp.allclose(lm.initial_state(), ps_tss))
 
 
@@ -406,9 +366,8 @@ def test_lumped_tss_rhs_matches_per_species_aggregated(asm1):
     identical Takács flux/convection math to the total solids."""
     from aquakin.plant.streams import Stream
 
-    C = asm1.concentrations(
-        {"XB_H": 2200.0, "XB_A": 120.0, "XS": 80.0, "XI": 1100.0, "XP": 600.0, "XND": 5.0}
-    )
+    C = asm1.concentrations({"XB_H": 2200.0, "XB_A": 120.0, "XS": 80.0,
+                             "XI": 1100.0, "XP": 600.0, "XND": 5.0})
     Q_in, overflow = 36892.0, 18061.0
     kw = dict(model=asm1, area=1500.0, height=4.0, overflow_Q=overflow)
     ps = TakacsClarifier(name="ps", composition_mode="per_species", **kw)
@@ -426,8 +385,8 @@ def test_lumped_tss_rhs_matches_per_species_aggregated(asm1):
     d_lm = lm.rhs(jnp.asarray(0.0), lm_state, {"inlet": inlet}, params)
     d_ps = ps.rhs(jnp.asarray(0.0), ps_state, {"inlet": inlet}, params)
     d_ps_tss = jnp.sum(
-        d_ps.reshape((ps.n_layers, ps._n_part)) * jnp.asarray(ps._part_tss_factors)[None, :], axis=1
-    )
+        d_ps.reshape((ps.n_layers, ps._n_part))
+        * jnp.asarray(ps._part_tss_factors)[None, :], axis=1)
     assert d_lm.shape == (lm.n_layers,)
     assert bool(jnp.all(jnp.isfinite(d_lm)))
     # Equal up to the per-species apportioning's 1e-12 denominator guard,
@@ -442,41 +401,23 @@ def test_lumped_tss_outputs_clarify_thicken_passthrough(asm1):
     from aquakin.plant.metrics import derived_TSS
     from aquakin.plant.streams import Stream
 
-    lm = TakacsClarifier(
-        name="lm",
-        model=asm1,
-        area=1500.0,
-        height=4.0,
-        overflow_Q=18061.0,
-        composition_mode="lumped_tss",
-    )
-    C = asm1.concentrations(
-        {
-            "XB_H": 2200.0,
-            "XB_A": 120.0,
-            "XS": 80.0,
-            "XI": 1100.0,
-            "XP": 600.0,
-            "XND": 5.0,
-            "SS": 42.0,
-            "SNH": 17.0,
-        }
-    )
+    lm = TakacsClarifier(name="lm", model=asm1, area=1500.0, height=4.0,
+                         overflow_Q=18061.0, composition_mode="lumped_tss")
+    C = asm1.concentrations({"XB_H": 2200.0, "XB_A": 120.0, "XS": 80.0,
+                             "XI": 1100.0, "XP": 600.0, "XND": 5.0,
+                             "SS": 42.0, "SNH": 17.0})
     feed_tss = float(derived_TSS(C, asm1))
     # Bottom (index 0) thickened, top (index n-1) clarified.
     lm_state = jnp.asarray([3.0, 1.5, 1.2, 1.0, 1.0, 1.0, 0.4, 0.2, 0.05, 0.02]) * feed_tss
 
     params = asm1.default_parameters()
     out = lm.compute_outputs(
-        jnp.asarray(0.0),
-        lm_state,
-        {"inlet": Stream(Q=jnp.asarray(36892.0), C=C, model=asm1)},
-        params,
-    )
+        jnp.asarray(0.0), lm_state,
+        {"inlet": Stream(Q=jnp.asarray(36892.0), C=C, model=asm1)}, params)
     eff_tss = float(derived_TSS(out["overflow"].C, asm1))
     und_tss = float(derived_TSS(out["underflow"].C, asm1))
-    assert eff_tss < feed_tss  # clarified
-    assert und_tss > feed_tss  # thickened
+    assert eff_tss < feed_tss          # clarified
+    assert und_tss > feed_tss          # thickened
     # Particulate scaling is the boundary-layer / feed TSS ratio.
     assert eff_tss == pytest.approx(0.02 * feed_tss, rel=1e-6)
     assert und_tss == pytest.approx(3.0 * feed_tss, rel=1e-6)
@@ -488,11 +429,9 @@ def test_lumped_tss_outputs_clarify_thicken_passthrough(asm1):
 
     # Zero-feed guard: no NaN/Inf, particulates fall back to feed passthrough.
     out0 = lm.compute_outputs(
-        jnp.asarray(0.0),
-        lm_state,
-        {"inlet": Stream(Q=jnp.asarray(0.0), C=jnp.zeros((asm1.n_species,)), model=asm1)},
-        params,
-    )
+        jnp.asarray(0.0), lm_state,
+        {"inlet": Stream(Q=jnp.asarray(0.0), C=jnp.zeros((asm1.n_species,)),
+                         model=asm1)}, params)
     assert bool(jnp.all(jnp.isfinite(out0["overflow"].C)))
     assert bool(jnp.all(jnp.isfinite(out0["underflow"].C)))
 
@@ -503,18 +442,17 @@ def test_lumped_tss_solids_mass(asm1):
     kw = dict(model=asm1, area=1500.0, height=4.0, overflow_Q=18061.0)
     ps = TakacsClarifier(name="ps", composition_mode="per_species", **kw)
     lm = TakacsClarifier(name="lm", composition_mode="lumped_tss", **kw)
-    part_def = jnp.asarray([float(asm1.default_concentrations()[i]) for i in ps._part_indices])
+    part_def = jnp.asarray([float(asm1.default_concentrations()[i])
+                            for i in ps._part_indices])
     feed_tss = float(jnp.sum(part_def * jnp.asarray(ps._part_tss_factors)))
     scales = jnp.asarray([3.0, 1.5, 1.2, 1.0, 1.0, 1.0, 0.4, 0.2, 0.05, 0.02])
     lm_state = scales * feed_tss
     ps_state = (scales[:, None] * part_def[None, :]).reshape(-1)
     layer_volume = lm.area * lm.height / lm.n_layers
     assert float(lm.solids_mass(lm_state)) == pytest.approx(
-        float(jnp.sum(lm_state)) * layer_volume, rel=1e-12
-    )
+        float(jnp.sum(lm_state)) * layer_volume, rel=1e-12)
     assert float(lm.solids_mass(lm_state)) == pytest.approx(
-        float(ps.solids_mass(ps_state)), rel=1e-9
-    )
+        float(ps.solids_mass(ps_state)), rel=1e-9)
 
 
 def _check_rhs_gradient_against_fd(clar, asm1):
@@ -540,7 +478,7 @@ def _check_rhs_gradient_against_fd(clar, asm1):
 
     def loss(y, q):
         d = clar.rhs(jnp.asarray(0.0), y, {"inlet": Stream(Q=q, C=C, model=asm1)}, params)
-        return jnp.sum(d**2)
+        return jnp.sum(d ** 2)
 
     g_y, g_q = jax.grad(loss, argnums=(0, 1))(state, jnp.asarray(q0))
     direction = jnp.asarray(rng.uniform(0.5, 1.5, clar.state_size)) * state
@@ -555,14 +493,8 @@ def _check_rhs_gradient_against_fd(clar, asm1):
 def test_lumped_tss_grad_through_rhs(asm1):
     """The lumped-mode rhs gradient w.r.t. its state and inlet flow matches a
     central finite difference."""
-    lm = TakacsClarifier(
-        name="lm",
-        model=asm1,
-        area=1500.0,
-        height=4.0,
-        overflow_Q=18061.0,
-        composition_mode="lumped_tss",
-    )
+    lm = TakacsClarifier(name="lm", model=asm1, area=1500.0, height=4.0,
+                         overflow_Q=18061.0, composition_mode="lumped_tss")
     _check_rhs_gradient_against_fd(lm, asm1)
 
 
@@ -574,10 +506,10 @@ def transient_balances(asm1):
     C = asm1.concentrations(XND=20.0, XI=200.0)
     out = {}
     for mode in ("lumped_tss", "per_species"):
-        plant = _clarifier_plant(asm1, C_inlet=C, Q_after=30000.0, composition_mode=mode)
-        sol = plant.solve(
-            t_span=(0.0, 2.0), t_eval=jnp.linspace(0.5, 2.0, 33), rtol=1e-6, atol=1e-6
-        )
+        plant = _clarifier_plant(asm1, C_inlet=C, Q_after=30000.0,
+                                 composition_mode=mode)
+        sol = plant.solve(t_span=(0.0, 2.0), t_eval=jnp.linspace(0.5, 2.0, 33),
+                          rtol=1e-6, atol=1e-6)
         out[mode] = plant.mass_balance(sol, components=("COD", "N"))
     return out
 
@@ -626,49 +558,32 @@ def test_lumped_tss_plant_solve(asm1, interface_flux):
     from aquakin.plant.metrics import derived_TSS
     from aquakin.plant.streams import Stream
 
-    C = asm1.concentrations(
-        {"XB_H": 2200.0, "XB_A": 120.0, "XS": 80.0, "XI": 1100.0, "XP": 600.0, "XND": 5.0}
-    )
+    C = asm1.concentrations({"XB_H": 2200.0, "XB_A": 120.0, "XS": 80.0,
+                             "XI": 1100.0, "XP": 600.0, "XND": 5.0})
     Q_in, overflow = 36892.0, 18061.0
     plant = Plant("clar_lumped", time_unit="d")
-    clar = TakacsClarifier(
-        name="clar",
-        model=asm1,
-        area=1500.0,
-        height=4.0,
-        overflow_Q=overflow,
-        composition_mode="lumped_tss",
-        interface_flux=interface_flux,
-    )
+    clar = TakacsClarifier(name="clar", model=asm1, area=1500.0, height=4.0,
+                           overflow_Q=overflow, composition_mode="lumped_tss",
+                           interface_flux=interface_flux)
     plant.add_unit(clar)
-    plant.add_influent(
-        "feed",
-        InfluentSeries(
-            t=jnp.asarray([0.0, 50.0]), Q=jnp.full((2,), Q_in), C=jnp.stack([C, C]), model=asm1
-        ),
-        to="clar.inlet",
-    )
-    sol = plant.solve(
-        t_span=(0.0, 5.0),
-        t_eval=jnp.asarray([0.0, 5.0]),
-        rtol=1e-5,
-        atol=1e-3,
-        integrator=aquakin.IntegratorConfig(max_steps=200_000),
-    )
+    plant.add_influent("feed", InfluentSeries(
+        t=jnp.asarray([0.0, 50.0]), Q=jnp.full((2,), Q_in),
+        C=jnp.stack([C, C]), model=asm1), to="clar.inlet")
+    sol = plant.solve(t_span=(0.0, 5.0), t_eval=jnp.asarray([0.0, 5.0]),
+                      rtol=1e-5, atol=1e-3,
+                      integrator=aquakin.IntegratorConfig(max_steps=200_000))
     assert jnp.all(jnp.isfinite(sol.state))
 
     st0, sz = plant._state_layout["clar"]
     assert sz == clar.n_layers
-    tss = sol.state[-1, st0 : st0 + sz]  # bottom -> top
-    assert float(tss[0]) > 10.0 * float(tss[-1])  # dense bottom, clear top
-    assert bool(jnp.all(jnp.diff(tss) <= 1e-6))  # monotone non-increasing up
+    tss = sol.state[-1, st0:st0 + sz]                 # bottom -> top
+    assert float(tss[0]) > 10.0 * float(tss[-1])      # dense bottom, clear top
+    assert bool(jnp.all(jnp.diff(tss) <= 1e-6))       # monotone non-increasing up
 
     out = clar.compute_outputs(
-        jnp.asarray(5.0),
-        tss,
+        jnp.asarray(5.0), tss,
         {"inlet": Stream(Q=jnp.asarray(Q_in), C=C, model=asm1)},
-        plant.default_parameters(),
-    )
+        plant.default_parameters())
     feed_tss = float(derived_TSS(C, asm1))
     assert float(derived_TSS(out["overflow"].C, asm1)) < 0.05 * feed_tss
     assert float(derived_TSS(out["underflow"].C, asm1)) > 1.5 * feed_tss
@@ -693,9 +608,8 @@ def test_soluble_holdup_steady_state_invariance(asm1):
     leaves every steady state unchanged."""
     from aquakin.plant.streams import Stream
 
-    held = TakacsClarifier(
-        name="h", model=asm1, area=1500.0, height=4.0, underflow_Q=18446.0, soluble_holdup=True
-    )
+    held = TakacsClarifier(name="h", model=asm1, area=1500.0, height=4.0,
+                           underflow_Q=18446.0, soluble_holdup=True)
     C = asm1.concentrations({"SS": 50.0, "SNH": 25.0})
     inlet = Stream(Q=jnp.asarray(20000.0), C=C, model=asm1)
     params = asm1.default_parameters()
@@ -705,7 +619,7 @@ def test_soluble_holdup_steady_state_invariance(asm1):
     sol_feed = jnp.tile(C[sol_idx], held.n_layers)
     y = jnp.concatenate([part0, sol_feed])
     _, sol_d = held._unpack(held.rhs(jnp.asarray(0.0), y, {"inlet": inlet}, params))
-    assert float(jnp.max(jnp.abs(sol_d))) < 1e-9  # soluble block is at rest
+    assert float(jnp.max(jnp.abs(sol_d))) < 1e-9      # soluble block is at rest
     outs = held.compute_outputs(jnp.asarray(0.0), y, {"inlet": inlet}, params)
     assert bool(jnp.allclose(outs["overflow"].C[sol_idx], C[sol_idx]))
     assert bool(jnp.allclose(outs["underflow"].C[sol_idx], C[sol_idx]))
@@ -718,24 +632,21 @@ def test_soluble_holdup_damps_vs_passthrough(asm1):
     clarifier passes through instantly."""
     from aquakin.plant.streams import Stream
 
-    held = TakacsClarifier(
-        name="h", model=asm1, area=1500.0, height=4.0, underflow_Q=18446.0, soluble_holdup=True
-    )
+    held = TakacsClarifier(name="h", model=asm1, area=1500.0, height=4.0,
+                           underflow_Q=18446.0, soluble_holdup=True)
     C = asm1.concentrations({"SS": 50.0})
     inlet = Stream(Q=jnp.asarray(20000.0), C=C, model=asm1)
     params = asm1.default_parameters()
     sol_idx = held._sol_idx_arr
     part0 = held._particulate_initial_state()
     y = jnp.concatenate([part0, jnp.tile(C[sol_idx], held.n_layers)])
-    base_over = held.compute_outputs(jnp.asarray(0.0), y, {"inlet": inlet}, params)["overflow"].C[
-        sol_idx
-    ]
+    base_over = held.compute_outputs(jnp.asarray(0.0), y, {"inlet": inlet}, params)[
+        "overflow"].C[sol_idx]
     # Bump the first soluble in the TOP layer (overflow boundary) by +5.
     top0 = held._part_block_size + (held.n_layers - 1) * held._n_sol
     y_pert = y.at[top0].add(5.0)
     pert_over = held.compute_outputs(jnp.asarray(0.0), y_pert, {"inlet": inlet}, params)[
-        "overflow"
-    ].C[sol_idx]
+        "overflow"].C[sol_idx]
     assert float(pert_over[0] - base_over[0]) == pytest.approx(5.0, rel=1e-9)
 
     # Plant solve: step the influent SS up; the held overflow must lag the feed
@@ -744,35 +655,21 @@ def test_soluble_holdup_damps_vs_passthrough(asm1):
     C_lo = asm1.concentrations({"XB_H": 2200.0, "XI": 1100.0, "SS": 10.0})
     C_hi = asm1.concentrations({"XB_H": 2200.0, "XI": 1100.0, "SS": 200.0})
     plant = Plant("clar_hold", time_unit="d")
-    clar = TakacsClarifier(
-        name="clar", model=asm1, area=1500.0, height=4.0, underflow_Q=overflow, soluble_holdup=True
-    )
+    clar = TakacsClarifier(name="clar", model=asm1, area=1500.0, height=4.0,
+                           underflow_Q=overflow, soluble_holdup=True)
     plant.add_unit(clar)
-    plant.add_influent(
-        "feed",
-        InfluentSeries(
-            t=jnp.asarray([0.0, 0.0, 50.0]),
-            Q=jnp.full((3,), Q_in),
-            C=jnp.stack([C_lo, C_hi, C_hi]),
-            model=asm1,
-        ),
-        to="clar.inlet",
-    )
-    sol = plant.solve(
-        t_span=(0.0, 0.05),
-        t_eval=jnp.asarray([0.0, 0.05]),
-        rtol=1e-5,
-        atol=1e-4,
-        integrator=aquakin.IntegratorConfig(max_steps=200_000),
-    )
+    plant.add_influent("feed", InfluentSeries(
+        t=jnp.asarray([0.0, 0.0, 50.0]), Q=jnp.full((3,), Q_in),
+        C=jnp.stack([C_lo, C_hi, C_hi]), model=asm1), to="clar.inlet")
+    sol = plant.solve(t_span=(0.0, 0.05), t_eval=jnp.asarray([0.0, 0.05]),
+                      rtol=1e-5, atol=1e-4,
+                      integrator=aquakin.IntegratorConfig(max_steps=200_000))
     assert jnp.all(jnp.isfinite(sol.state))
     SS_idx = asm1.species_index["SS"]
     out = clar.compute_outputs(
-        jnp.asarray(0.05),
-        sol.state[-1],
+        jnp.asarray(0.05), sol.state[-1],
         {"inlet": Stream(Q=jnp.asarray(Q_in), C=C_hi, model=asm1)},
-        plant.default_parameters(),
-    )
+        plant.default_parameters())
     # Overflow SS still well below the 200 feed shortly after the step: holdup.
     assert float(out["overflow"].C[SS_idx]) < 150.0
 
@@ -780,9 +677,8 @@ def test_soluble_holdup_damps_vs_passthrough(asm1):
 def test_soluble_holdup_grad_through_rhs(asm1):
     """The soluble-holdup rhs gradient w.r.t. its state (particulate and held
     soluble layers) and inlet flow matches a central finite difference."""
-    held = TakacsClarifier(
-        name="h", model=asm1, area=1500.0, height=4.0, overflow_Q=18061.0, soluble_holdup=True
-    )
+    held = TakacsClarifier(name="h", model=asm1, area=1500.0, height=4.0,
+                           overflow_Q=18061.0, soluble_holdup=True)
     _check_rhs_gradient_against_fd(held, asm1)
 
 
@@ -836,12 +732,9 @@ def test_build_bsm1_takacs_defaults_to_reference_settler(asm1):
     assert takacs.units["clarifier"].interface_flux == "takacs"
 
     # The settings remain overridable for the BSM2-style settler.
-    cl2 = build_bsm1(
-        model=asm1,
-        use_takacs=True,
-        settler_composition_mode="per_species",
-        settler_soluble_holdup=False,
-    ).units["clarifier"]
+    cl2 = build_bsm1(model=asm1, use_takacs=True,
+                     settler_composition_mode="per_species",
+                     settler_soluble_holdup=False).units["clarifier"]
     assert cl2.composition_mode == "per_species"
     assert cl2.soluble_holdup is False
 
@@ -860,9 +753,8 @@ def test_build_bsm2_defaults_to_reference_settler(asm1):
     assert cl.interface_flux == "godunov"  # the deliberate departure from settler1dv5_bsm2
     assert build_bsm2(settler_interface_flux="takacs").units["settler"].interface_flux == "takacs"
 
-    cl2 = build_bsm2(settler_composition_mode="per_species", settler_soluble_holdup=False).units[
-        "settler"
-    ]
+    cl2 = build_bsm2(settler_composition_mode="per_species",
+                     settler_soluble_holdup=False).units["settler"]
     assert cl2.composition_mode == "per_species"
     assert cl2.soluble_holdup is False
 
@@ -878,16 +770,10 @@ def test_initial_state_is_concrete_under_tracing(
     raises a ConcretizationTypeError nor changes the seed (issue #594)."""
     import jax
 
-    clar = TakacsClarifier(
-        name="c",
-        model=asm1,
-        area=1500.0,
-        height=4.0,
-        underflow_Q=18446.0,
-        init_underflow_Q=init_underflow_Q,
-        composition_mode=composition_mode,
-        soluble_holdup=soluble_holdup,
-    )
+    clar = TakacsClarifier(name="c", model=asm1, area=1500.0, height=4.0,
+                           underflow_Q=18446.0, init_underflow_Q=init_underflow_Q,
+                           composition_mode=composition_mode,
+                           soluble_holdup=soluble_holdup)
     eager = clar.initial_state()
     traced = jax.jit(lambda: clar.initial_state())()
     assert traced.shape == (clar.state_size,)
@@ -938,7 +824,7 @@ def test_takacs_solve_is_jittable_and_differentiable(asm1):
     from aquakin.integrate._common import default_atol
 
     plant = _clarifier_plant(asm1, composition_mode="lumped_tss", soluble_holdup=True)
-    plant._COLORED_MIN_STATES = 2  # this instance only
+    plant._COLORED_MIN_STATES = 2                   # this instance only
     plant._build_state_layout()
     y0 = plant.initial_state()
     p0 = plant.parameter_values({})
@@ -947,7 +833,7 @@ def test_takacs_solve_is_jittable_and_differentiable(asm1):
 
     def loss(p, atol=None, y=y0):
         s = plant.solve((0.0, T), t_eval=jnp.asarray([T]), params=p, y0=y, atol=atol)
-        return jnp.sum(s.final_state**2)
+        return jnp.sum(s.final_state ** 2)
 
     assert plant._colored._adjoint_builder is None
     g_y0 = jax.jit(jax.grad(lambda y: loss(p0, y=y)))(y0)

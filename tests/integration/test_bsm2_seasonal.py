@@ -30,13 +30,9 @@ def _tank5_snh_at(asm1, adm1, params, T_kelvin):
     C = asm1.default_concentrations() * 0.0
     for sp, v in BSM2_CONSTANT_INFLUENT.items():
         C = C.at[asm1.species_index[sp]].set(v)
-    infl = InfluentSeries(
-        t=jnp.array([0.0, 1e4]),
-        Q=jnp.full((2,), BSM2_Q_REF),
-        C=jnp.tile(C, (2, 1)),
-        model=asm1,
-        T=jnp.full((2,), float(T_kelvin)),
-    )
+    infl = InfluentSeries(t=jnp.array([0.0, 1e4]), Q=jnp.full((2,), BSM2_Q_REF),
+                          C=jnp.tile(C, (2, 1)), model=asm1,
+                          T=jnp.full((2,), float(T_kelvin)))
     plant = build_bsm2(asm1_model=asm1, adm1_model=adm1)
     plant.add_influent("feed", infl)
     # The algebraic steady state (pseudo-transient continuation from the warm
@@ -52,11 +48,11 @@ def _tank5_snh_at(asm1, adm1, params, T_kelvin):
 
 @pytest.mark.slow
 def test_bsm2_cold_influent_slows_nitrification():
-    asm1 = bsm2_asm1_model()  # temperature corrections referenced to 15 °C
+    asm1 = bsm2_asm1_model()           # temperature corrections referenced to 15 °C
     adm1 = aquakin.load_model("adm1")
     params = bsm2_parameters(asm1, adm1)
-    snh_cold = _tank5_snh_at(asm1, adm1, params, 283.15)  # 10 °C
-    snh_warm = _tank5_snh_at(asm1, adm1, params, 293.15)  # 20 °C
+    snh_cold = _tank5_snh_at(asm1, adm1, params, 283.15)   # 10 °C
+    snh_warm = _tank5_snh_at(asm1, adm1, params, 293.15)   # 20 °C
     # Colder water nitrifies more slowly, so more ammonia escapes.
     assert snh_cold > snh_warm
     # Both stay in the well-nitrified regime (this loading is over-designed).
@@ -76,17 +72,13 @@ def test_temperature_influent_rhs_finite_and_active():
         C = C.at[asm1.species_index[sp]].set(v)
 
     def rhs_dsnh(T_kelvin):
-        infl = InfluentSeries(
-            t=jnp.array([0.0, 1e4]),
-            Q=jnp.full((2,), BSM2_Q_REF),
-            C=jnp.tile(C, (2, 1)),
-            model=asm1,
-            T=jnp.full((2,), float(T_kelvin)),
-        )
+        infl = InfluentSeries(t=jnp.array([0.0, 1e4]), Q=jnp.full((2,), BSM2_Q_REF),
+                              C=jnp.tile(C, (2, 1)), model=asm1,
+                              T=jnp.full((2,), float(T_kelvin)))
         plant = build_bsm2(asm1_model=asm1, adm1_model=adm1)
         plant.add_influent("feed", infl)
         y0 = bsm2_warm_start(plant)
-        d = plant.derivative(y0, params)  # dstate/dt, no full solve
+        d = plant.derivative(y0, params)          # dstate/dt, no full solve
         assert jnp.all(jnp.isfinite(d))
         tank5_rate = plant.states_by_unit(d)["tank5"]
         return float(tank5_rate[asm1.species_index["SNH"]])

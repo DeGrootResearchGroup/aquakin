@@ -39,16 +39,8 @@ def test_one_channel_is_drawn_as_the_editor_drew_it(name):
 def solved():
     net = aquakin.load_model("asm1")
     plant = Plant("one", time_unit="d")
-    plant.add_unit(
-        CSTRUnit(
-            name="tank",
-            model=net,
-            volume=2000.0,
-            input_port_names=["inlet"],
-            conditions={"T": 293.15},
-            aeration=Aeration(kla=120.0, do_sat=8.0),
-        )
-    )
+    plant.add_unit(CSTRUnit(name="tank", model=net, volume=2000.0, input_port_names=["inlet"],
+                            conditions={"T": 293.15}, aeration=Aeration(kla=120.0, do_sat=8.0)))
     feed = net.influent({"SS": 200.0, "XS": 150.0, "SNH": 30.0, "SALK": 7.0}, Q=5000.0, T=291.15)
     plant.add_influent("feed", feed, to="tank.inlet")
     return plant, plant.solve(t_span=(0.0, 2.0), t_eval=jnp.linspace(0.0, 2.0, 5))
@@ -64,19 +56,12 @@ def test_solution_table_reads_the_streams_the_plant_rebuilds(solved):
     np.testing.assert_array_equal(table["columns"]["tank.out.SNH"], np.asarray(s.C)[:, snh])
     np.testing.assert_array_equal(table["columns"]["tank.out.Q"], np.asarray(s.Q))
     np.testing.assert_allclose(
-        table["columns"]["tank.out.BOD"], np.asarray(derived_BOD(s.C, s.model)), rtol=1e-12
-    )
+        table["columns"]["tank.out.BOD"], np.asarray(derived_BOD(s.C, s.model)), rtol=1e-12)
     # ASM1's TN: the nitrogen of every species, which is at least SNH + SNO
-    assert np.all(
-        table["columns"]["tank.out.TN"]
-        >= np.asarray(s.C)[:, snh] + np.asarray(s.C)[:, s.model.species_index["SNO"]]
-    )
-    assert table["units"] == {
-        "tank.out.SNH": "g_N/m³",
-        "tank.out.Q": "m³/d",
-        "tank.out.TN": "g_N/m³",
-        "tank.out.BOD": "g/m³",
-    }
+    assert np.all(table["columns"]["tank.out.TN"]
+                  >= np.asarray(s.C)[:, snh] + np.asarray(s.C)[:, s.model.species_index["SNO"]])
+    assert table["units"] == {"tank.out.SNH": "g_N/m³", "tank.out.Q": "m³/d",
+                              "tank.out.TN": "g_N/m³", "tank.out.BOD": "g/m³"}
     assert table["time_unit"] == "d"
     np.testing.assert_array_equal(table["t"], np.asarray(sol.t))
     # the feed's 291.15 K, entering and leaving the tank, in °C
@@ -116,14 +101,11 @@ def test_saved_solution_gives_the_same_chart(solved, tmp_path):
     saved with ``repr``, so exactly), species from the streams table and TN
     from the measured one."""
     plant, sol = solved
-    sol.save(
-        tmp_path / "run", streams=["tank.out"], observables=[PlantObservable("tank.out", ("TN",))]
-    )
+    sol.save(tmp_path / "run", streams=["tank.out"],
+             observables=[PlantObservable("tank.out", ("TN",))])
     saved = aquakin.load_results(tmp_path / "run")
     for streams, channels in (
-        (["tank.out"], ["SNH", "Q"]),
-        (["tank.out"], ["TN"]),
-        (["feed", "tank.out"], ["T", "SS"]),
+        (["tank.out"], ["SNH", "Q"]), (["tank.out"], ["TN"]), (["feed", "tank.out"], ["T", "SS"])
     ):
         assert stream_chart(saved, streams, channels) == stream_chart(sol, streams, channels)
 
@@ -140,9 +122,7 @@ def test_a_time_window_cuts_memory_and_saved_alike(solved, tmp_path):
     assert stream_chart(saved, "tank.out", "SNH", t=(0.5, 1.5)) == memory
     # three of the five rows lie in the window: every second of them, from its first
     assert stream_chart(saved, "tank.out", "SNH", t=(0.5, 1.5), max_rows=2).series[0].x == (
-        0.5,
-        1.5,
-    )
+        0.5, 1.5)
 
 
 def test_saved_table_thins_to_about_max_rows(solved, tmp_path):
@@ -228,11 +208,8 @@ def test_a_chart_asks_for_its_columns_from_the_table_that_holds_them():
 
     def read(table, columns, every, t):
         asked.append({"table": table, "columns": columns, "every": every})
-        return {
-            "t": RUN["t"],
-            "columns": {c: RUN["columns"][c] for c in columns},
-            "units": {c: RUN["units"][c] for c in columns if c in RUN["units"]},
-        }
+        return {"t": RUN["t"], "columns": {c: RUN["columns"][c] for c in columns},
+                "units": {c: RUN["units"][c] for c in columns if c in RUN["units"]}}
 
     table = saved_table(read, INDEX, ["tank.out"], ["TN", "Q", "SNH"], max_rows=MAX_POINTS)
     assert asked == [
@@ -242,13 +219,8 @@ def test_a_chart_asks_for_its_columns_from_the_table_that_holds_them():
     assert table["columns"] == RUN["columns"] and table["time_unit"] == "d"
     long = {"tables": {"streams": {"rows": 2 * MAX_POINTS + 1, "groups": {"s": ["Q"]}}}}
     asked.clear()
-    saved_table(
-        lambda name, columns, every, t: asked.append(every) or {"t": [], "columns": {}},
-        long,
-        ["s"],
-        ["Q"],
-        max_rows=MAX_POINTS,
-    )
+    saved_table(lambda name, columns, every, t: asked.append(every) or {"t": [], "columns": {}},
+                long, ["s"], ["Q"], max_rows=MAX_POINTS)
     assert asked == [3]
     with pytest.raises(KeyError, match="waste has no channel 'TN'"):
         saved_table(read, INDEX, ["waste"], ["TN"])
@@ -257,15 +229,10 @@ def test_a_chart_asks_for_its_columns_from_the_table_that_holds_them():
 def test_a_stream_indexed_under_the_unit_it_leaves_is_found_by_its_column():
     """Results indexed with an outlet's columns grouped under its unit
     (``tank`` holding ``out.SNH``) still chart the outlet ``tank.out``."""
-    index = {
-        "tables": {
-            "streams": {
-                "rows": 2,
-                "columns": ["tank.SNH", "tank.out.SNH"],
-                "groups": {"tank": ["SNH", "out.SNH"]},
-            }
-        }
-    }
+    index = {"tables": {"streams": {
+        "rows": 2, "columns": ["tank.SNH", "tank.out.SNH"],
+        "groups": {"tank": ["SNH", "out.SNH"]},
+    }}}
 
     def read(table, columns, every, t):
         return {"t": [0.0, 1.0], "columns": {c: [1.0, 2.0] for c in columns}}
@@ -298,32 +265,20 @@ def test_a_comparison_is_a_series_per_run_named_after_it(solved, tmp_path):
     slow = plant.solve(t_span=(0.0, 2.0), t_eval=jnp.linspace(0.0, 2.0, 5), params=p)
     sol.save(tmp_path / "run", streams=["tank.out"])
     with pytest.raises(KeyError, match=r"saved: tank\.out has no channel 'TN'"):  # not saved
-        comparison_chart(
-            {"base": sol, "saved": aquakin.load_results(tmp_path / "run")}, "tank.out", "TN"
-        )
-    sol.save(
-        tmp_path / "with TN",
-        streams=["tank.out"],
-        observables=[PlantObservable("tank.out", ("TN",))],
-    )
+        comparison_chart({"base": sol, "saved": aquakin.load_results(tmp_path / "run")},
+                         "tank.out", "TN")
+    sol.save(tmp_path / "with TN", streams=["tank.out"],
+             observables=[PlantObservable("tank.out", ("TN",))])
     saved = aquakin.load_results(tmp_path / "with TN")
-    spec = comparison_chart(
-        {"base": sol, "saved": saved, "slow growth": slow},
-        "tank.out",
-        "TN",
-        params={"slow growth": p},
-    )
+    spec = comparison_chart({"base": sol, "saved": saved, "slow growth": slow}, "tank.out", "TN",
+                            params={"slow growth": p})
     assert [s.label for s in spec.series] == ["base", "saved", "slow growth"]
     assert spec.series[0].y == stream_chart(sol, "tank.out", "TN").series[0].y
     assert spec.series[1].y == spec.series[0].y
     assert spec.series[2].y == stream_chart(slow, "tank.out", "TN", params=p).series[0].y
     assert spec.series[2].y != spec.series[0].y  # the slower growth leaves more nitrogen
     assert (spec.title, spec.y.label, spec.y.unit, spec.x.unit) == (
-        "TN (g_N/m³)",
-        "TN",
-        "g_N/m³",
-        "d",
-    )
+        "TN (g_N/m³)", "TN", "g_N/m³", "d")
     assert spec.description == "TN of tank.out: base, saved, slow growth"
     window = comparison_chart({"base": sol}, "tank.out", "TN", t=(1.0, 2.0))
     assert window.series[0].x == (1.0, 1.5, 2.0)
@@ -332,12 +287,7 @@ def test_a_comparison_is_a_series_per_run_named_after_it(solved, tmp_path):
 def test_a_comparison_of_runs_in_different_units_or_clocks(solved):
     from aquakin.plant.charts import comparison_chart
 
-    a = {
-        "t": [0.0, 1.0],
-        "columns": {"s.X": [1.0, 2.0]},
-        "units": {"s.X": "g/m³"},
-        "time_unit": "d",
-    }
+    a = {"t": [0.0, 1.0], "columns": {"s.X": [1.0, 2.0]}, "units": {"s.X": "g/m³"}, "time_unit": "d"}
     b = {**a, "units": {"s.X": "mol/L"}}
     assert comparison_chart({"a": a, "b": b}, "s", "X").y.unit == ""  # no unit they share
     with pytest.raises(ValueError, match=r"different units \(d, h\): compare runs on one clock"):
@@ -384,11 +334,8 @@ def test_a_compliance_chart_draws_what_evaluate_plant_judged(day):
         mean = np.trapezoid(np.asarray(snh.y)[inside], t[inside]) / 0.25
         assert steps.y[2 * k] == steps.y[2 * k + 1] == pytest.approx(mean, rel=1e-9)
     (span,) = spec.spans
-    assert (span.start, span.end, span.label) == (
-        result.worst_start,
-        result.worst_start + 0.25,
-        "worst period",
-    )
+    assert (span.start, span.end, span.label) == (result.worst_start, result.worst_start + 0.25,
+                                                   "worst period")
     assert spec.references[0].value == 5.0 and spec.references[0].label == "limit"
     verdict = "met" if result.passed else "exceeded"
     assert spec.description == f"0.25 d mean: {result.value:.4g} g_N/m³ against 5, {verdict}"
@@ -450,9 +397,8 @@ def test_period_statistics_are_stepped_and_only_a_worst_period_is_shaded(day):
 
     plant, sol = day
     largest = compliance_chart(plant, sol, Limit("tank.out", "SNH", 5.0, basis="max", period=0.25))
-    q90 = compliance_chart(
-        plant, sol, Limit("tank.out", "SNH", 5.0, basis="percentile", q=90, period=0.25)
-    )
+    q90 = compliance_chart(plant, sol, Limit("tank.out", "SNH", 5.0, basis="percentile", q=90,
+                                             period=0.25))
     assert [s.label for s in largest.series] == ["SNH", "period means"]
     assert largest.series[1].y == q90.series[1].y  # the same period means
     assert largest.description.startswith("0.25 d mean, the largest: ")

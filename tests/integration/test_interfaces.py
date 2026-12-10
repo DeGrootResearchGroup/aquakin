@@ -30,46 +30,21 @@ _CODEQUIV = 40.0 / 14.0
 
 
 def _asm_cod(asm1, C):
-    return float(
-        sum(C[asm1.species_index[s]] for s in ("SI", "SS", "XI", "XS", "XB_H", "XB_A", "XP"))
-    )
+    return float(sum(C[asm1.species_index[s]]
+                     for s in ("SI", "SS", "XI", "XS", "XB_H", "XB_A", "XP")))
 
 
 def _asm_n(asm1, C):
     g = lambda s: float(C[asm1.species_index[s]])
-    return (
-        g("SNH")
-        + g("SND")
-        + g("XND")
-        + _FNBAC * (g("XB_H") + g("XB_A"))
-        + _FXNI * (g("XI") + g("XP"))
-    )
+    return (g("SNH") + g("SND") + g("XND")
+            + _FNBAC * (g("XB_H") + g("XB_A"))
+            + _FXNI * (g("XI") + g("XP")))
 
 
 def _adm_cod(adm1, y):
-    return (
-        float(
-            sum(
-                y[adm1.species_index[s]]
-                for s in (
-                    "S_su",
-                    "S_aa",
-                    "S_fa",
-                    "S_va",
-                    "S_bu",
-                    "S_pro",
-                    "S_ac",
-                    "S_I",
-                    "X_c",
-                    "X_ch",
-                    "X_pr",
-                    "X_li",
-                    "X_I",
-                )
-            )
-        )
-        * 1000.0
-    )
+    return float(sum(y[adm1.species_index[s]] for s in
+                     ("S_su", "S_aa", "S_fa", "S_va", "S_bu", "S_pro", "S_ac",
+                      "S_I", "X_c", "X_ch", "X_pr", "X_li", "X_I"))) * 1000.0
 
 
 def _adm_n(adm1, y):
@@ -102,22 +77,8 @@ def test_cod_conserved_anaerobic_feed(nets):
     interface (no electron-acceptor demand)."""
     asm1, adm1 = nets
     trans = ASM1toADM1(source_model=asm1, target_model=adm1)
-    C = _asm_vec(
-        asm1,
-        SI=28.0,
-        SS=3.0,
-        XI=95.0,
-        XS=360.0,
-        XB_H=50.0,
-        XB_A=0.1,
-        XP=0.7,
-        SNH=35.0,
-        SND=5.0,
-        XND=16.0,
-        SALK=7.0,
-        SO=0.0,
-        SNO=0.0,
-    )
+    C = _asm_vec(asm1, SI=28.0, SS=3.0, XI=95.0, XS=360.0, XB_H=50.0, XB_A=0.1,
+                 XP=0.7, SNH=35.0, SND=5.0, XND=16.0, SALK=7.0, SO=0.0, SNO=0.0)
     y = trans.translate(C)
     assert _adm_cod(adm1, y) == pytest.approx(_asm_cod(asm1, C), rel=1e-6)
 
@@ -125,22 +86,8 @@ def test_cod_conserved_anaerobic_feed(nets):
 def test_nitrogen_conserved(nets):
     asm1, adm1 = nets
     trans = ASM1toADM1(source_model=asm1, target_model=adm1)
-    C = _asm_vec(
-        asm1,
-        SI=28.0,
-        SS=3.0,
-        XI=95.0,
-        XS=360.0,
-        XB_H=50.0,
-        XB_A=0.1,
-        XP=0.7,
-        SNH=35.0,
-        SND=5.0,
-        XND=16.0,
-        SALK=7.0,
-        SO=0.0,
-        SNO=0.0,
-    )
+    C = _asm_vec(asm1, SI=28.0, SS=3.0, XI=95.0, XS=360.0, XB_H=50.0, XB_A=0.1,
+                 XP=0.7, SNH=35.0, SND=5.0, XND=16.0, SALK=7.0, SO=0.0, SNO=0.0)
     y = trans.translate(C)
     assert _adm_n(adm1, y) == pytest.approx(_asm_n(asm1, C), rel=1e-6)
 
@@ -149,22 +96,8 @@ def test_electron_acceptor_demand_removes_cod(nets):
     """With O2/NO3 present, exactly the electron-acceptor COD demand is removed."""
     asm1, adm1 = nets
     trans = ASM1toADM1(source_model=asm1, target_model=adm1)
-    C = _asm_vec(
-        asm1,
-        SI=28.0,
-        SS=40.0,
-        XI=95.0,
-        XS=360.0,
-        XB_H=200.0,
-        XB_A=10.0,
-        XP=0.7,
-        SNH=35.0,
-        SND=5.0,
-        XND=16.0,
-        SALK=7.0,
-        SO=5.0,
-        SNO=8.0,
-    )
+    C = _asm_vec(asm1, SI=28.0, SS=40.0, XI=95.0, XS=360.0, XB_H=200.0, XB_A=10.0,
+                 XP=0.7, SNH=35.0, SND=5.0, XND=16.0, SALK=7.0, SO=5.0, SNO=8.0)
     demand = 5.0 + _CODEQUIV * 8.0
     y = trans.translate(C)
     assert _adm_cod(adm1, y) == pytest.approx(_asm_cod(asm1, C) - demand, rel=1e-6)
@@ -175,20 +108,8 @@ def test_electron_acceptor_demand_removes_cod(nets):
 def test_outputs_nonnegative_and_finite(nets):
     asm1, adm1 = nets
     trans = ASM1toADM1(source_model=asm1, target_model=adm1)
-    C = _asm_vec(
-        asm1,
-        SI=28.0,
-        SS=3.0,
-        XI=95.0,
-        XS=360.0,
-        XB_H=50.0,
-        XB_A=0.1,
-        XP=0.7,
-        SNH=35.0,
-        SND=5.0,
-        XND=16.0,
-        SALK=7.0,
-    )
+    C = _asm_vec(asm1, SI=28.0, SS=3.0, XI=95.0, XS=360.0, XB_H=50.0, XB_A=0.1,
+                 XP=0.7, SNH=35.0, SND=5.0, XND=16.0, SALK=7.0)
     y = trans.translate(C)
     assert jnp.all(jnp.isfinite(y))
     # COD/IN/inert states must be non-negative.
@@ -199,7 +120,8 @@ def test_outputs_nonnegative_and_finite(nets):
 def test_grad_through_interface(nets):
     asm1, adm1 = nets
     trans = ASM1toADM1(source_model=asm1, target_model=adm1)
-    C = _asm_vec(asm1, SS=40.0, XS=360.0, XB_H=200.0, SNH=35.0, SND=5.0, XND=16.0, SALK=7.0)
+    C = _asm_vec(asm1, SS=40.0, XS=360.0, XB_H=200.0, SNH=35.0, SND=5.0, XND=16.0,
+                 SALK=7.0)
     _assert_grad_matches_fd(lambda c: jnp.sum(trans.translate(c)), C)
 
 
@@ -211,29 +133,18 @@ def test_excess_acceptor_demand_over_conserves_cod_by_default(nets):
     asm1, adm1 = nets
     trans = ASM1toADM1(source_model=asm1, target_model=adm1)
     # demand = CODequiv*SNO = 285.7 gCOD, far above the 35 gCOD of degradable pools.
-    C = _asm_vec(
-        asm1,
-        SI=28.0,
-        XI=95.0,
-        XP=0.7,
-        SS=10.0,
-        XS=20.0,
-        XB_H=5.0,
-        SNH=35.0,
-        SND=5.0,
-        XND=16.0,
-        SALK=7.0,
-        SNO=100.0,
-    )
+    C = _asm_vec(asm1, SI=28.0, XI=95.0, XP=0.7, SS=10.0, XS=20.0, XB_H=5.0,
+                 SNH=35.0, SND=5.0, XND=16.0, SALK=7.0, SNO=100.0)
     demand = _CODEQUIV * 100.0
-    degradable = 10.0 + 20.0 + 5.0  # SS + XS + XB_H (XB_A = 0)
+    degradable = 10.0 + 20.0 + 5.0                  # SS + XS + XB_H (XB_A = 0)
     y = trans.translate(C)
     # Only the available COD is removed -- not the full (larger) demand...
     assert _adm_cod(adm1, y) == pytest.approx(_asm_cod(asm1, C) - degradable, rel=1e-6)
     # ...so COD is over-conserved by exactly the dropped surplus demand.
     surplus = demand - degradable
     assert surplus > 0
-    assert _adm_cod(adm1, y) - (_asm_cod(asm1, C) - demand) == pytest.approx(surplus, rel=1e-6)
+    assert (_adm_cod(adm1, y) - (_asm_cod(asm1, C) - demand)
+            == pytest.approx(surplus, rel=1e-6))
 
 
 def test_strict_raises_on_excess_acceptor_demand(nets):
@@ -243,93 +154,35 @@ def test_strict_raises_on_excess_acceptor_demand(nets):
     asm1, adm1 = nets
     strict = ASM1toADM1(source_model=asm1, target_model=adm1, strict=True)
     # In-regime anoxic feed: the demand is absorbed, so strict does not fire.
-    C_ok = _asm_vec(
-        asm1,
-        SI=28.0,
-        SS=40.0,
-        XI=95.0,
-        XS=360.0,
-        XB_H=200.0,
-        XB_A=10.0,
-        SNH=35.0,
-        SND=5.0,
-        XND=16.0,
-        SALK=7.0,
-        SO=5.0,
-        SNO=8.0,
-    )
+    C_ok = _asm_vec(asm1, SI=28.0, SS=40.0, XI=95.0, XS=360.0, XB_H=200.0, XB_A=10.0,
+                    SNH=35.0, SND=5.0, XND=16.0, SALK=7.0, SO=5.0, SNO=8.0)
     assert jnp.all(jnp.isfinite(strict.translate(C_ok)))
     # Nitrate far exceeding the degradable COD: the surplus is dropped -> raise.
-    C_bad = _asm_vec(
-        asm1,
-        SI=28.0,
-        XI=95.0,
-        XP=0.7,
-        SS=10.0,
-        XS=20.0,
-        XB_H=5.0,
-        SNH=35.0,
-        SND=5.0,
-        XND=16.0,
-        SALK=7.0,
-        SNO=100.0,
-    )
+    C_bad = _asm_vec(asm1, SI=28.0, XI=95.0, XP=0.7, SS=10.0, XS=20.0, XB_H=5.0,
+                     SNH=35.0, SND=5.0, XND=16.0, SALK=7.0, SNO=100.0)
     with pytest.raises(RuntimeError, match="over-conserved"):
         strict.translate(C_bad)
 
 
 # --- ADM1 -> ASM1 (adm2asm) -------------------------------------------------
 
-
 def _adm_cod_full(adm1, C):
     """Total ADM1 COD including the soluble gases S_h2 / S_ch4."""
-    return (
-        float(
-            sum(
-                C[adm1.species_index[s]]
-                for s in (
-                    "S_su",
-                    "S_aa",
-                    "S_fa",
-                    "S_va",
-                    "S_bu",
-                    "S_pro",
-                    "S_ac",
-                    "S_h2",
-                    "S_ch4",
-                    "S_I",
-                    "X_c",
-                    "X_ch",
-                    "X_pr",
-                    "X_li",
-                    "X_su",
-                    "X_aa",
-                    "X_fa",
-                    "X_c4",
-                    "X_pro",
-                    "X_ac",
-                    "X_h2",
-                    "X_I",
-                )
-            )
-        )
-        * 1000.0
-    )
+    return float(sum(C[adm1.species_index[s]] for s in (
+        "S_su", "S_aa", "S_fa", "S_va", "S_bu", "S_pro", "S_ac", "S_h2",
+        "S_ch4", "S_I", "X_c", "X_ch", "X_pr", "X_li", "X_su", "X_aa", "X_fa",
+        "X_c4", "X_pro", "X_ac", "X_h2", "X_I"))) * 1000.0
 
 
 def _adm_n_full(adm1, C):
     gi = adm1.species_index
     g = lambda s: float(C[gi[s]])
-    biomass = 1000.0 * (
-        g("X_su") + g("X_aa") + g("X_fa") + g("X_c4") + g("X_pro") + g("X_ac") + g("X_h2")
-    )
-    return (
-        g("S_IN") * 14000.0
-        + _FNBAC * biomass
-        + _FNAA * (g("S_aa") + g("X_pr")) * 1000.0
-        + _FXNI * (g("S_I") + g("X_I")) * 1000.0
-        + _FNXC * g("X_c") * 1000.0
-    )
+    biomass = 1000.0 * (g("X_su") + g("X_aa") + g("X_fa") + g("X_c4")
+                        + g("X_pro") + g("X_ac") + g("X_h2"))
+    return (g("S_IN") * 14000.0 + _FNBAC * biomass
+            + _FNAA * (g("S_aa") + g("X_pr")) * 1000.0
+            + _FXNI * (g("S_I") + g("X_I")) * 1000.0
+            + _FNXC * g("X_c") * 1000.0)
 
 
 def _asm_n_out(asm1, y):
@@ -350,11 +203,11 @@ def test_adm2asm_cod_conserved_minus_stripped_gas(nets):
     asm1, adm1 = nets
     trans = ADM1toASM1(source_model=adm1, target_model=asm1)
     C = adm1.default_concentrations()
-    stripped = float(C[adm1.species_index["S_h2"]] + C[adm1.species_index["S_ch4"]]) * 1000.0
+    stripped = float(C[adm1.species_index["S_h2"]]
+                     + C[adm1.species_index["S_ch4"]]) * 1000.0
     y = trans.translate(C)
-    asm_cod = float(
-        sum(y[asm1.species_index[s]] for s in ("SI", "SS", "XI", "XS", "XB_H", "XB_A", "XP"))
-    )
+    asm_cod = float(sum(y[asm1.species_index[s]]
+                        for s in ("SI", "SS", "XI", "XS", "XB_H", "XB_A", "XP")))
     assert asm_cod == pytest.approx(_adm_cod_full(adm1, C) - stripped, rel=1e-6)
 
 
@@ -372,33 +225,17 @@ def test_adm2asm_outputs_finite_and_grad(nets):
 
 # --- digester-pH feedback ---------------------------------------------------
 
-
 def test_asm2adm_uses_digester_pH(nets):
     """asm2adm evaluates its inorganic-carbon charge balance at the supplied
     digester pH; the fixed pH_adm is only the standalone fallback."""
     asm1, adm1 = nets
     trans = ASM1toADM1(source_model=asm1, target_model=adm1)  # pH_adm = 7.0
-    C = _asm_vec(
-        asm1,
-        SI=28.0,
-        SS=3.0,
-        XI=95.0,
-        XS=360.0,
-        XB_H=50.0,
-        XB_A=0.1,
-        XP=0.7,
-        SNH=35.0,
-        SND=5.0,
-        XND=16.0,
-        SALK=7.0,
-        SO=0.0,
-        SNO=0.0,
-    )
+    C = _asm_vec(asm1, SI=28.0, SS=3.0, XI=95.0, XS=360.0, XB_H=50.0, XB_A=0.1,
+                 XP=0.7, SNH=35.0, SND=5.0, XND=16.0, SALK=7.0, SO=0.0, SNO=0.0)
     sic = adm1.species_index["S_IC"]
     # No pH supplied == evaluating at the fixed pH_adm.
     assert float(trans.translate(C)[sic]) == pytest.approx(
-        float(trans.translate(C, digester_pH=7.0)[sic]), rel=1e-12
-    )
+        float(trans.translate(C, digester_pH=7.0)[sic]), rel=1e-12)
     # A higher digester pH shifts S_IC (more bicarbonate -> lower total IC).
     sic_70 = float(trans.translate(C, digester_pH=7.0)[sic])
     sic_73 = float(trans.translate(C, digester_pH=7.3)[sic])
@@ -418,11 +255,9 @@ def test_adm2asm_uses_digester_pH(nets):
     C = adm1.default_concentrations()
     salk = asm1.species_index["SALK"]
     assert float(trans.translate(C)[salk]) == pytest.approx(
-        float(trans.translate(C, digester_pH=7.0)[salk]), rel=1e-12
-    )
+        float(trans.translate(C, digester_pH=7.0)[salk]), rel=1e-12)
     assert float(trans.translate(C, digester_pH=7.3)[salk]) != pytest.approx(
-        float(trans.translate(C, digester_pH=7.0)[salk]), rel=1e-6
-    )
+        float(trans.translate(C, digester_pH=7.0)[salk]), rel=1e-6)
     y = trans.translate(C, digester_pH=7.3)
     assert _asm_n_out(asm1, y) == pytest.approx(_adm_n_full(adm1, C), rel=1e-6)
     _assert_grad_matches_fd(lambda c: jnp.sum(trans.translate(c, digester_pH=7.3)), C)
@@ -445,19 +280,17 @@ def test_plant_feeds_digester_pH_to_interface():
     asm1 = bsm2_asm1_model()
     adm1 = aquakin.load_model("adm1")
     plant = build_bsm2(asm1_model=asm1, adm1_model=adm1)
-    plant.add_influent("feed", bsm2_constant_influent(asm1, T=BSM2_CONSTANT_INFLUENT_T))
+    plant.add_influent("feed",
+                       bsm2_constant_influent(asm1, T=BSM2_CONSTANT_INFLUENT_T))
     params = bsm2_parameters(asm1, adm1)
     y0 = bsm2_warm_start(plant)
-    plant.derivative(y0, params=params)  # build the state / parameter layouts
+    plant.derivative(y0, params=params)   # build the state / parameter layouts
     states = plant.states_by_unit(y0)
     di = adm1.species_index
 
-    dig_pH = float(
-        plant.units["digester"].operating_pH(
-            states["digester"], plant._params_for_unit("digester", params)
-        )
-    )
-    assert 7.0 < dig_pH < 7.6  # the digester operates near pH 7.3, not 7.0
+    dig_pH = float(plant.units["digester"].operating_pH(
+        states["digester"], plant._params_for_unit("digester", params)))
+    assert 7.0 < dig_pH < 7.6     # the digester operates near pH 7.3, not 7.0
 
     # The digester inlet the plant actually resolves.
     all_outputs, streams = plant._resolve_streams(0.0, states, params)
@@ -491,13 +324,8 @@ def test_needs_src_ph_influent_edge_warns():
     plant = Plant("defensive", time_unit="d")
     plant._unit_order = ["sink"]
     plant.connections = [
-        Connection(
-            from_unit=None,
-            from_port="feed",
-            to_unit="sink",
-            to_port="in",
-            translator=_SrcPHTranslator(),
-        ),
+        Connection(from_unit=None, from_port="feed", to_unit="sink",
+                   to_port="in", translator=_SrcPHTranslator()),
     ]
     with pytest.warns(UserWarning, match="needs_src_pH"):
         plant._build_connection_index()

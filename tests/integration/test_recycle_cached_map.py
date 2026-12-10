@@ -35,23 +35,15 @@ def _recycle_plant(asm1, carry_T=False):
     Fixed-ratio splitter -> fixed recycle flows -> state-invariant M."""
     plant = Plant("recycle", time_unit="d")
     plant.add_unit(MixerUnit("mix", ["fresh", "rec"], asm1))
-    plant.add_unit(
-        CSTRUnit(
-            "tank",
-            asm1,
-            volume=1000.0,
-            input_port_names=["inlet"],
-            conditions={"T": 293.15},
-            aeration=Aeration(kla=120.0, do_sat=8.0),
-        )
-    )
-    plant.add_unit(RatioSplitter("split", asm1, output_port_ratios={"out": 0.7, "rec": 0.3}))
+    plant.add_unit(CSTRUnit("tank", asm1, volume=1000.0, input_port_names=["inlet"],
+                            conditions={"T": 293.15},
+                            aeration=Aeration(kla=120.0, do_sat=8.0)))
+    plant.add_unit(RatioSplitter("split", asm1,
+                                 output_port_ratios={"out": 0.7, "rec": 0.3}))
     T = 291.0 if carry_T else None
-    plant.add_influent(
-        "feed",
-        InfluentSeries.constant(asm1, SS=120.0, SNH=30.0, XS=80.0, XB_H=40.0, Q=1000.0, T=T),
-        to="mix.fresh",
-    )
+    plant.add_influent("feed", InfluentSeries.constant(
+        asm1, SS=120.0, SNH=30.0, XS=80.0, XB_H=40.0, Q=1000.0, T=T),
+        to="mix.fresh")
     plant.connect("mix", "tank")
     plant.connect("tank", "split")
     plant.connect("split.rec", "mix.rec")
@@ -61,25 +53,19 @@ def _recycle_plant(asm1, carry_T=False):
 def _prime(plant, params=None):
     """A trivial solve to build layouts + run the one-time constancy check."""
     y0 = plant.initial_state()
-    plant.solve(
-        t_span=(0.0, 0.05),
-        t_eval=jnp.array([0.05]),
-        params=params,
-        y0=y0,
-        rtol=1e-4,
-        atol=1e-3,
-        integrator=aquakin.IntegratorConfig(max_steps=100_000),
-    )
+    plant.solve(t_span=(0.0, 0.05), t_eval=jnp.array([0.05]), params=params,
+                y0=y0, rtol=1e-4, atol=1e-3,
+                integrator=aquakin.IntegratorConfig(max_steps=100_000))
     return y0
 
 
 def _once_through_plant(asm1):
     """A single CSTR fed directly: no recycle edges at all."""
     plant = Plant("once-through", time_unit="d")
-    plant.add_unit(
-        CSTRUnit("tank", asm1, volume=1000.0, input_port_names=["inlet"], conditions={"T": 293.15})
-    )
-    plant.add_influent("feed", InfluentSeries.constant(asm1, SS=120.0, Q=1000.0), to="tank.inlet")
+    plant.add_unit(CSTRUnit("tank", asm1, volume=1000.0, input_port_names=["inlet"],
+                            conditions={"T": 293.15}))
+    plant.add_influent("feed", InfluentSeries.constant(asm1, SS=120.0, Q=1000.0),
+                       to="tank.inlet")
     return plant
 
 
@@ -99,19 +85,16 @@ def test_cached_map_on_a_small_recycle_loop(simple_model):
     """
     plant = Plant("small_recycle", time_unit="s")
     plant.add_unit(MixerUnit("mix", ["fresh", "rec"], simple_model))
-    plant.add_unit(
-        RatioSplitter("split", simple_model, output_port_ratios={"out": 0.7, "rec": 0.3})
-    )
-    plant.add_unit(
-        CSTRUnit(
-            "tank", simple_model, volume=100.0, input_port_names=["inlet"], conditions={"T": 293.15}
-        )
-    )
-    plant.add_influent("feed", InfluentSeries.constant(simple_model, A=1.0, Q=10.0), to="mix.fresh")
+    plant.add_unit(RatioSplitter("split", simple_model,
+                                 output_port_ratios={"out": 0.7, "rec": 0.3}))
+    plant.add_unit(CSTRUnit("tank", simple_model, volume=100.0, input_port_names=["inlet"],
+                            conditions={"T": 293.15}))
+    plant.add_influent("feed", InfluentSeries.constant(simple_model, A=1.0, Q=10.0),
+                       to="mix.fresh")
     plant.connect("mix", "split")
     plant.connect("split.rec", "mix.rec")
     plant.connect("split.out", "tank.inlet")
-    plant.solve(t_span=(0.0, 1.0), t_eval=jnp.array([1.0]))  # runs the constancy check
+    plant.solve(t_span=(0.0, 1.0), t_eval=jnp.array([1.0]))   # runs the constancy check
     assert plant._recycle._recycle_map_constant is True
     assert plant._recycle._recycle_T_map_constant is True
 
@@ -156,8 +139,8 @@ def primed_once_through(asm1):
 @pytest.mark.slow
 def test_M_constant_detected(primed):
     plant, _ = primed
-    assert plant._recycle._recycle_map_constant is True  # fixed-pump recycle
-    assert plant._recycle._recycle_T_map_constant is True  # no temperature carried
+    assert plant._recycle._recycle_map_constant is True      # fixed-pump recycle
+    assert plant._recycle._recycle_T_map_constant is True     # no temperature carried
 
 
 @pytest.mark.slow
@@ -173,38 +156,26 @@ def test_cached_rhs_bit_identical_to_probe(primed):
     rmap = plant._recycle._compute_recycle_map(t, states, pf, flows, sig)
     cached = np.asarray(plant._rhs(t, y0, pf, recycle_map=rmap))
     probe = np.asarray(plant._rhs(t, y0, pf, recycle_map=None))
-    assert np.array_equal(cached, probe)  # bit-identical
+    assert np.array_equal(cached, probe)             # bit-identical
 
 
 @pytest.mark.slow
 def test_cached_solve_matches_probe(primed):
     plant, y0 = primed
     t_eval = jnp.linspace(0.0, 5.0, 11)
-    cached = plant.solve(
-        t_span=(0.0, 5.0),
-        t_eval=t_eval,
-        y0=y0,
-        rtol=1e-6,
-        atol=1e-8,
-        integrator=aquakin.IntegratorConfig(max_steps=1_000_000),
-    )
-    plant._recycle._recycle_map_constant = False  # force the probe path
+    cached = plant.solve(t_span=(0.0, 5.0), t_eval=t_eval, y0=y0,
+                         rtol=1e-6, atol=1e-8,
+                         integrator=aquakin.IntegratorConfig(max_steps=1_000_000))
+    plant._recycle._recycle_map_constant = False              # force the probe path
     try:
         plant._jit_cache.clear()
-        probe = plant.solve(
-            t_span=(0.0, 5.0),
-            t_eval=t_eval,
-            y0=y0,
-            rtol=1e-6,
-            atol=1e-8,
-            integrator=aquakin.IntegratorConfig(max_steps=1_000_000),
-        )
+        probe = plant.solve(t_span=(0.0, 5.0), t_eval=t_eval, y0=y0,
+                            rtol=1e-6, atol=1e-8,
+                            integrator=aquakin.IntegratorConfig(max_steps=1_000_000))
     finally:
         plant._recycle._recycle_map_constant = True
-    rel = np.max(
-        np.abs(np.asarray(cached.state) - np.asarray(probe.state))
-        / (np.abs(np.asarray(probe.state)) + 1e-6)
-    )
+    rel = np.max(np.abs(np.asarray(cached.state) - np.asarray(probe.state))
+                 / (np.abs(np.asarray(probe.state)) + 1e-6))
     assert rel < 1e-6
     assert np.all(np.isfinite(np.asarray(cached.state)))
 
@@ -218,14 +189,9 @@ def test_temperature_map_constancy_by_mode(asm1):
     plant = _recycle_plant(asm1, carry_T=True)
     y0 = _prime(plant)
     assert plant._recycle._recycle_map_constant is True
-    sol = plant.solve(
-        t_span=(0.0, 3.0),
-        t_eval=jnp.array([3.0]),
-        y0=y0,
-        rtol=1e-5,
-        atol=1e-3,
-        integrator=aquakin.IntegratorConfig(max_steps=1_000_000),
-    )
+    sol = plant.solve(t_span=(0.0, 3.0), t_eval=jnp.array([3.0]), y0=y0,
+                      rtol=1e-5, atol=1e-3,
+                      integrator=aquakin.IntegratorConfig(max_steps=1_000_000))
     assert np.all(np.isfinite(np.asarray(sol.state)))
 
 
@@ -236,14 +202,9 @@ def test_no_recycle_plant_trivially_constant(primed_once_through):
     plant, y0 = primed_once_through
     assert plant._recycle._recycle_map_constant is True
     assert plant._recycle._recycle_T_map_constant is True
-    sol = plant.solve(
-        t_span=(0.0, 2.0),
-        t_eval=jnp.array([2.0]),
-        y0=y0,
-        rtol=1e-5,
-        atol=1e-3,
-        integrator=aquakin.IntegratorConfig(max_steps=100_000),
-    )
+    sol = plant.solve(t_span=(0.0, 2.0), t_eval=jnp.array([2.0]), y0=y0,
+                      rtol=1e-5, atol=1e-3,
+                      integrator=aquakin.IntegratorConfig(max_steps=100_000))
     assert np.all(np.isfinite(np.asarray(sol.state)))
 
 
@@ -258,16 +219,11 @@ def test_grad_through_cached_maps_matches_central_difference(primed):
     base = plant.default_parameters()
 
     def loss(scale):
-        sol = plant.solve(
-            t_span=(0.0, 2.0),
-            t_eval=jnp.array([2.0]),
-            params=base * scale,
-            y0=y0,
-            diff=aquakin.DifferentiationConfig(method="through_solve"),
-            rtol=1e-7,
-            atol=1e-5,
-            integrator=aquakin.IntegratorConfig(max_steps=1_000_000),
-        )
+        sol = plant.solve(t_span=(0.0, 2.0), t_eval=jnp.array([2.0]),
+                          params=base * scale, y0=y0,
+                          diff=aquakin.DifferentiationConfig(method="through_solve"),
+                          rtol=1e-7, atol=1e-5,
+                          integrator=aquakin.IntegratorConfig(max_steps=1_000_000))
         return jnp.sum(sol.state[-1] ** 2)
 
     g = float(jax.grad(loss)(1.0))
@@ -288,7 +244,7 @@ def test_outputs_at_cached_matches_probe(primed):
     pf = plant.default_parameters()
     assert plant._recycle._recycle_map_constant is True
     cached = plant.outputs_at(2.0, y0, pf)
-    plant._recycle._recycle_map_constant = False  # force probing
+    plant._recycle._recycle_map_constant = False              # force probing
     try:
         probe = plant.outputs_at(2.0, y0, pf)
     finally:
@@ -305,14 +261,9 @@ def test_stream_reconstruction_cached_matches_probe(primed):
     run is bit-identical with the cached map vs per-time probing."""
     plant, y0 = primed
     t_eval = jnp.linspace(0.0, 4.0, 9)
-    sol = plant.solve(
-        t_span=(0.0, 4.0),
-        t_eval=t_eval,
-        y0=y0,
-        rtol=1e-5,
-        atol=1e-3,
-        integrator=aquakin.IntegratorConfig(max_steps=1_000_000),
-    )
+    sol = plant.solve(t_span=(0.0, 4.0), t_eval=t_eval, y0=y0,
+                      rtol=1e-5, atol=1e-3,
+                      integrator=aquakin.IntegratorConfig(max_steps=1_000_000))
     eff_cached = plant.stream(sol, "split.out")
     # force probing: clear the per-solution stream cache + flip the flag
     sol.__dict__.pop("_stream_cache", None)
@@ -331,34 +282,20 @@ def test_events_cached_matches_probe(primed):
     a never-resetting time event reproduces the probe-path trajectory."""
     plant, y0 = primed
     assert plant._recycle._recycle_map_constant is True
-    ev = [aquakin.Event(at_times=[1.5, 3.0])]  # land steps, no reset
+    ev = [aquakin.Event(at_times=[1.5, 3.0])]    # land steps, no reset
     t_eval = jnp.linspace(0.0, 4.0, 9)
-    cached = plant.solve(
-        t_span=(0.0, 4.0),
-        t_eval=t_eval,
-        y0=y0,
-        events=ev,
-        rtol=1e-6,
-        atol=1e-8,
-        integrator=aquakin.IntegratorConfig(max_steps=1_000_000),
-    )
-    plant._recycle._recycle_map_constant = False  # force probing
+    cached = plant.solve(t_span=(0.0, 4.0), t_eval=t_eval, y0=y0, events=ev,
+                         rtol=1e-6, atol=1e-8,
+                         integrator=aquakin.IntegratorConfig(max_steps=1_000_000))
+    plant._recycle._recycle_map_constant = False              # force probing
     try:
-        probe = plant.solve(
-            t_span=(0.0, 4.0),
-            t_eval=t_eval,
-            y0=y0,
-            events=ev,
-            rtol=1e-6,
-            atol=1e-8,
-            integrator=aquakin.IntegratorConfig(max_steps=1_000_000),
-        )
+        probe = plant.solve(t_span=(0.0, 4.0), t_eval=t_eval, y0=y0, events=ev,
+                            rtol=1e-6, atol=1e-8,
+                            integrator=aquakin.IntegratorConfig(max_steps=1_000_000))
     finally:
         plant._recycle._recycle_map_constant = True
-    rel = np.max(
-        np.abs(np.asarray(cached.state) - np.asarray(probe.state))
-        / (np.abs(np.asarray(probe.state)) + 1e-6)
-    )
+    rel = np.max(np.abs(np.asarray(cached.state) - np.asarray(probe.state))
+                 / (np.abs(np.asarray(probe.state)) + 1e-6))
     assert rel < 1e-9
     assert np.all(np.isfinite(np.asarray(cached.state)))
 
@@ -376,7 +313,7 @@ def test_events_cached_matches_probe(primed):
 @pytest.mark.slow
 def test_flow_map_constant_detected(primed):
     plant, _ = primed
-    assert plant._recycle._flow_map_constant is True  # fixed-ratio recycle -> A const
+    assert plant._recycle._flow_map_constant is True          # fixed-ratio recycle -> A const
 
 
 @pytest.mark.slow
@@ -389,7 +326,7 @@ def test_cached_flow_rhs_bit_identical_to_probe(primed):
     fmap = plant._recycle._compute_flow_map(t, pf, plant._split_state(y0))
     cached = np.asarray(plant._rhs(t, y0, pf, flow_map=fmap))
     probe = np.asarray(plant._rhs(t, y0, pf, flow_map=None))
-    assert np.array_equal(cached, probe)  # bit-identical
+    assert np.array_equal(cached, probe)             # bit-identical
 
 
 @pytest.mark.slow
@@ -414,33 +351,23 @@ def test_cached_flow_steady_state_matches_probe(primed):
     plant, y0 = primed
     assert plant._recycle._flow_map_constant is True
     t_eval = jnp.linspace(0.0, 30.0, 7)
-    cached = plant.solve(
-        t_span=(0.0, 30.0),
-        t_eval=t_eval,
-        y0=y0,
-        rtol=1e-6,
-        atol=1e-8,
-        integrator=aquakin.IntegratorConfig(max_steps=2_000_000),
-    )
-    plant._recycle._flow_map_constant = False  # force the flow probe path
+    cached = plant.solve(t_span=(0.0, 30.0), t_eval=t_eval, y0=y0,
+                         rtol=1e-6, atol=1e-8,
+                         integrator=aquakin.IntegratorConfig(max_steps=2_000_000))
+    plant._recycle._flow_map_constant = False                 # force the flow probe path
     try:
         plant._jit_cache.clear()
-        probe = plant.solve(
-            t_span=(0.0, 30.0),
-            t_eval=t_eval,
-            y0=y0,
-            rtol=1e-6,
-            atol=1e-8,
-            integrator=aquakin.IntegratorConfig(max_steps=2_000_000),
-        )
+        probe = plant.solve(t_span=(0.0, 30.0), t_eval=t_eval, y0=y0,
+                            rtol=1e-6, atol=1e-8,
+                            integrator=aquakin.IntegratorConfig(max_steps=2_000_000))
     finally:
         plant._recycle._flow_map_constant = True
     d = np.max(np.abs(np.asarray(cached.state[-1]) - np.asarray(probe.state[-1])))
-    assert d < 1e-9  # bit-identical at steady state
+    assert d < 1e-9                                  # bit-identical at steady state
     assert np.all(np.isfinite(np.asarray(cached.state)))
 
 
 @pytest.mark.slow
 def test_no_recycle_flow_trivially_constant(primed_once_through):
     plant, _ = primed_once_through
-    assert plant._recycle._flow_map_constant is True  # no recycle edges
+    assert plant._recycle._flow_map_constant is True           # no recycle edges

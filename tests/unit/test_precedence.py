@@ -154,9 +154,7 @@ def test_powers_are_refused_by_default():
 
 
 def test_the_end_of_the_text_is_named_in_words():
-    with pytest.raises(
-        ValueError, match="expected a number, got the end of the expression at position 3"
-    ):
+    with pytest.raises(ValueError, match="expected a number, got the end of the expression at position 3"):
         read("a +")
 
 
@@ -164,9 +162,7 @@ def test_a_refused_power_carries_its_position():
     class _NoPowers(_Sexpr):
         power = PrecedenceParser.power
 
-    with pytest.raises(
-        ValueError, match=r"'\*\*' is not allowed here \(at position 2\)"
-    ) as excinfo:
+    with pytest.raises(ValueError, match=r"'\*\*' is not allowed here \(at position 2\)") as excinfo:
         _NoPowers("a ** b").parse()
     assert excinfo.value.position == 2
 

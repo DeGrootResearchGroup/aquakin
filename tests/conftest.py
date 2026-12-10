@@ -25,57 +25,23 @@ EXAMPLES = Path(__file__).parent.parent / "examples"
 # ``pytest --hypothesis-profile=explore`` searches far more examples at random
 # when hunting for a counterexample. No deadline in either: the first call of a
 # JAX operation compiles it, so one example's time says nothing about the code.
-settings.register_profile(
-    "default", derandomize=True, database=None, deadline=None, max_examples=50
-)
+settings.register_profile("default", derandomize=True, database=None, deadline=None, max_examples=50)
 settings.register_profile("explore", max_examples=2000, deadline=None)
 settings.load_profile("default")
 
 # Each shipped model with a TSS state: that state's name and, per particulate,
 # the parameter converting it to TSS (iTSS_* in ASM2d, iSS_* in ASM3).
 TSS_FACTOR_PARAMS = {
-    "asm3": (
-        "XSS",
-        {"XI": "iSS_XI", "XS": "iSS_XS", "XH": "iSS_BM", "XA": "iSS_BM", "XSTO": "iSS_STO"},
-    ),
-    "asm2d": (
-        "XTSS",
-        {
-            "XI": "iTSS_XI",
-            "XS": "iTSS_XS",
-            "XH": "iTSS_BM",
-            "XPAO": "iTSS_BM",
-            "XAUT": "iTSS_BM",
-            "XPP": "iTSS_XPP",
-            "XPHA": "iTSS_XPHA",
-        },
-    ),
-    "asm2d_tud": (
-        "XTSS",
-        {
-            "XI": "iTSS_XI",
-            "XS": "iTSS_XS",
-            "XH": "iTSS_BM",
-            "XPAO": "iTSS_BM",
-            "XA": "iTSS_BM",
-            "XPP": "iTSS_PP",
-            "XPHA": "iTSS_PHA",
-            "XGLY": "iTSS_GLY",
-        },
-    ),
-    "asm3_biop": (
-        "XTSS",
-        {
-            "XI": "iTSS_XI",
-            "XS": "iTSS_XS",
-            "XH": "iTSS_BM",
-            "XPAO": "iTSS_BM",
-            "XA": "iTSS_BM",
-            "XPP": "iTSS_XPP",
-            "XPHA": "iTSS_XSTO",
-            "XSTO": "iTSS_XSTO",
-        },
-    ),
+    "asm3": ("XSS", {"XI": "iSS_XI", "XS": "iSS_XS", "XH": "iSS_BM", "XA": "iSS_BM",
+                     "XSTO": "iSS_STO"}),
+    "asm2d": ("XTSS", {"XI": "iTSS_XI", "XS": "iTSS_XS", "XH": "iTSS_BM", "XPAO": "iTSS_BM",
+                       "XAUT": "iTSS_BM", "XPP": "iTSS_XPP", "XPHA": "iTSS_XPHA"}),
+    "asm2d_tud": ("XTSS", {"XI": "iTSS_XI", "XS": "iTSS_XS", "XH": "iTSS_BM",
+                           "XPAO": "iTSS_BM", "XA": "iTSS_BM", "XPP": "iTSS_PP",
+                           "XPHA": "iTSS_PHA", "XGLY": "iTSS_GLY"}),
+    "asm3_biop": ("XTSS", {"XI": "iTSS_XI", "XS": "iTSS_XS", "XH": "iTSS_BM",
+                           "XPAO": "iTSS_BM", "XA": "iTSS_BM", "XPP": "iTSS_XPP",
+                           "XPHA": "iTSS_XSTO", "XSTO": "iTSS_XSTO"}),
 }
 
 # Fire the memory watchdog at most once per worker process, so an over-limit
@@ -483,21 +449,19 @@ def cstr_plant(make_cstr_plant):
 # one and leaves a test in the fast tier. A heavy test that does NOT use a
 # fixture (e.g. a parametrized ``jax.grad`` check) carries an explicit
 # ``@pytest.mark.slow`` in its own file instead.
-_SLOW_PLANT_FIXTURES = frozenset(
-    {
-        "tests/integration/test_bsm2.py::steady",  # open-loop steady-state solve
-        "tests/integration/conftest.py::bsm2_open_loop_10d",  # shared 10-day open-loop BSM2 solve
-        "tests/integration/test_bsm2_evaluation.py::evaluated",  # EQI/OCI on a solved plant
-        "tests/integration/test_bsm2_storage.py::storage_run",
-        "tests/integration/test_bsm2_control.py::closed_sol",  # DO closed-loop solve
-        "tests/integration/test_bsm2_control.py::open_sol",  # open-loop contrast solve
-        "tests/integration/test_bsm2_reject_control.py::control_run",
-        "tests/integration/test_bsm2_wastage.py::wastage_run",
-        "tests/integration/test_bsm2_hydraulic_delay.py::delay_run",
-        "tests/integration/test_bsm2_bypass.py::bypass_run",
-        "tests/integration/test_profile.py::growth_setup",  # calibrate + profile_likelihood
-    }
-)
+_SLOW_PLANT_FIXTURES = frozenset({
+    "tests/integration/test_bsm2.py::steady",  # open-loop steady-state solve
+    "tests/integration/conftest.py::bsm2_open_loop_10d",  # shared 10-day open-loop BSM2 solve
+    "tests/integration/test_bsm2_evaluation.py::evaluated",  # EQI/OCI on a solved plant
+    "tests/integration/test_bsm2_storage.py::storage_run",
+    "tests/integration/test_bsm2_control.py::closed_sol",  # DO closed-loop solve
+    "tests/integration/test_bsm2_control.py::open_sol",  # open-loop contrast solve
+    "tests/integration/test_bsm2_reject_control.py::control_run",
+    "tests/integration/test_bsm2_wastage.py::wastage_run",
+    "tests/integration/test_bsm2_hydraulic_delay.py::delay_run",
+    "tests/integration/test_bsm2_bypass.py::bypass_run",
+    "tests/integration/test_profile.py::growth_setup",  # calibrate + profile_likelihood
+})
 
 
 def fixture_keys(item, root: Path) -> set[str]:
@@ -522,7 +486,7 @@ def fixture_keys(item, root: Path) -> set[str]:
     """
     keys = set()
     info = getattr(item, "_fixtureinfo", None)  # absent on a non-function item
-    for name, defs in info.name2fixturedefs.items() if info else ():
+    for name, defs in (info.name2fixturedefs.items() if info else ()):
         source = Path(inspect.getsourcefile(defs[-1].func) or "").resolve()
         keys.add(f"{os.path.relpath(source, root.resolve()).replace(os.sep, '/')}::{name}")
     return keys

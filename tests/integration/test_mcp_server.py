@@ -111,16 +111,8 @@ def test_the_guide_section_the_chart_tool_points_to_says_what_each_kind_draws():
     description = mcp_server._description(mcp_server.chart)
     assert 'The guide page ai_assistants, "Charts"' in " ".join(description.split())
     section = docs.read_page("ai_assistants", "Charts")
-    for kind in (
-        "simulation in time",
-        "scenarios",
-        "calibration",
-        "profile",
-        "posterior",
-        "evaluation",
-        "sweep",
-        "steady",
-    ):
+    for kind in ("simulation in time", "scenarios", "calibration", "profile", "posterior",
+                 "evaluation", "sweep", "steady"):
         assert kind in section
 
 
@@ -267,9 +259,7 @@ def test_a_model_is_checked_as_the_editors_worker_checks_it(tmp_path):
         f["message"] for f in reply["conservation"]["findings"]
     ]
     is_error, text = _call("check_model")
-    assert is_error and text.endswith(
-        "give either the name of a shipped model or the path of a model file"
-    )
+    assert is_error and text.endswith("give either the name of a shipped model or the path of a model file")
 
 
 @pytest.mark.parametrize("arguments", [{}, {"path": "a.yaml", "spec": {}}])

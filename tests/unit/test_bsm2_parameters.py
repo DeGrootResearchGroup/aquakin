@@ -8,25 +8,10 @@ from aquakin.plant.bsm.bsm2 import bsm2_asm1_parameter_vector
 # benchmark definition (Gernaey et al., Benchmarking of Control Strategies for
 # Wastewater Treatment Plants, IWA STR No. 23, 2014), not read from the module.
 _BSM2_15C = {
-    "muH": 4.0,
-    "KS": 10.0,
-    "KOH": 0.2,
-    "KNO": 0.5,
-    "etag": 0.8,
-    "muA": 0.5,
-    "KNH_A": 1.0,
-    "KOA": 0.4,
-    "bH": 0.3,
-    "bA": 0.05,
-    "ka": 0.05,
-    "kh": 3.0,
-    "KX": 0.1,
-    "etah": 0.8,
-    "Y_H": 0.67,
-    "Y_A": 0.24,
-    "i_XB": 0.08,
-    "i_XP": 0.06,
-    "f_P": 0.08,
+    "muH": 4.0, "KS": 10.0, "KOH": 0.2, "KNO": 0.5, "etag": 0.8,
+    "muA": 0.5, "KNH_A": 1.0, "KOA": 0.4, "bH": 0.3, "bA": 0.05,
+    "ka": 0.05, "kh": 3.0, "KX": 0.1, "etah": 0.8, "Y_H": 0.67,
+    "Y_A": 0.24, "i_XB": 0.08, "i_XP": 0.06, "f_P": 0.08,
 }
 
 

@@ -64,9 +64,7 @@ def _inspected_calls(tree):
     for fn in ast.walk(tree):
         if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
-        read = {
-            n.id for n in ast.walk(fn) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)
-        }
+        read = {n.id for n in ast.walk(fn) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
         for node in ast.walk(fn):
             if isinstance(node, (ast.With, ast.AsyncWith)):
                 for item in node.items:
@@ -138,7 +136,7 @@ def test_error_tests_match_a_message():
 
 # --- the check itself ---------------------------------------------------------
 
-SAMPLE = """
+SAMPLE = '''
 import pytest
 
 def test_a():
@@ -158,7 +156,7 @@ def test_b():
     with pytest.raises(BaseException) as e:
         f()
     assert e.value
-"""
+'''
 
 
 def test_weak_raises_finds_the_message_less_and_broad():

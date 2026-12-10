@@ -38,11 +38,8 @@ def test_every_wats_model_is_checked():
     conservation checks (``_MODELS``), so a new sewer model cannot be added
     without them, and ``_MODELS`` names no model that is gone."""
     import glob
-
-    on_disk = {
-        os.path.basename(p)[: -len(".yaml")]
-        for p in glob.glob(os.path.join(_NDIR, "wats_sewer*.yaml"))
-    }
+    on_disk = {os.path.basename(p)[:-len(".yaml")]
+               for p in glob.glob(os.path.join(_NDIR, "wats_sewer*.yaml"))}
     assert on_disk == set(_MODELS)
 
 
@@ -67,26 +64,27 @@ def _net(name):
 @pytest.mark.parametrize("model", _MODELS)
 def test_cod_electron_balance(model):
     net = _net(model)
-    viol = [
-        (r, q, v)
-        for r, q, v in net.check_conservation(tol=_TOL, quantities=["COD"])
-        if r not in _COD_EXCLUDED
-    ]
-    assert not viol, f"{model} COD imbalance: " + "; ".join(f"{r} {v:+.3f}" for r, _, v in viol)
+    viol = [(r, q, v) for r, q, v in net.check_conservation(tol=_TOL,
+                                                            quantities=["COD"])
+            if r not in _COD_EXCLUDED]
+    assert not viol, f"{model} COD imbalance: " + "; ".join(
+        f"{r} {v:+.3f}" for r, _, v in viol)
 
 
 @pytest.mark.parametrize("model", _MODELS)
 def test_sulfur_balance(model):
     net = _net(model)
     viol = net.check_conservation(tol=_TOL, quantities=["S"])
-    assert not viol, f"{model} sulfur imbalance: " + "; ".join(f"{r} {v:+.3f}" for r, _, v in viol)
+    assert not viol, f"{model} sulfur imbalance: " + "; ".join(
+        f"{r} {v:+.3f}" for r, _, v in viol)
 
 
 @pytest.mark.parametrize("model", _MODELS)
 def test_iron_balance(model):
     net = _net(model)
     viol = net.check_conservation(tol=_TOL, quantities=["Fe"])
-    assert not viol, f"{model} iron imbalance: " + "; ".join(f"{r} {v:+.3f}" for r, _, v in viol)
+    assert not viol, f"{model} iron imbalance: " + "; ".join(
+        f"{r} {v:+.3f}" for r, _, v in viol)
 
 
 @pytest.mark.parametrize("model", _MODELS)
@@ -96,7 +94,8 @@ def test_nitrogen_balance(model):
     ammonia growth takes up is the ammonia maintenance and hydrolysis return."""
     net = _net(model)
     viol = net.check_nitrogen(tol=_TOL)
-    assert not viol, f"{model} nitrogen imbalance: " + "; ".join(f"{r} {v:+.3f}" for r, v in viol)
+    assert not viol, f"{model} nitrogen imbalance: " + "; ".join(
+        f"{r} {v:+.3f}" for r, v in viol)
 
 
 @pytest.mark.parametrize("model", _MODELS)
@@ -104,5 +103,4 @@ def test_phosphorus_balance(model):
     net = _net(model)
     viol = net.check_conservation(tol=_TOL, quantities=["P"])
     assert not viol, f"{model} phosphorus imbalance: " + "; ".join(
-        f"{r} {v:+.3f}" for r, _, v in viol
-    )
+        f"{r} {v:+.3f}" for r, _, v in viol)

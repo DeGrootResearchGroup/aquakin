@@ -71,8 +71,8 @@ def test_model_with_a_registered_function_loads_and_solves(registered):
     )
     S, P = sol.C_named("S"), sol.C_named("P")
     assert jnp.all(jnp.isfinite(sol.C))
-    assert S[-1] < S[0]  # substrate consumed
-    assert P[-1] > P[0]  # product formed
+    assert S[-1] < S[0]          # substrate consumed
+    assert P[-1] > P[0]          # product formed
     # S + P is conserved by the stoichiometry
     assert float(S[-1] + P[-1]) == pytest.approx(float(S[0] + P[0]), rel=1e-6)
 
@@ -88,9 +88,9 @@ def test_grad_flows_through_the_solve_to_the_functions_own_parameter(registered)
     i_K = model.param_index["cooperative.K_h"]
 
     def final_P(p):
-        return reactor.solve(model.default_concentrations(), params=p, t_span=(0.0, 20.0)).C[-1][
-            i_P
-        ]
+        return reactor.solve(
+            model.default_concentrations(), params=p, t_span=(0.0, 20.0)
+        ).C[-1][i_P]
 
     p = model.default_parameters()
     g = jax.grad(final_P)(p)

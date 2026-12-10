@@ -97,9 +97,7 @@ def test_a_folder_holding_a_templates_file_or_study_is_refused_and_left_alone(tm
     assert not (tmp_path / "models").exists()
     # Following the advice: an empty folder.
     made = new_project(tmp_path / "empty", "bsm2")
-    assert (
-        Path(made["flowsheet"]).read_bytes() == (TEMPLATES / "bsm2" / "flowsheet.yaml").read_bytes()
-    )
+    assert Path(made["flowsheet"]).read_bytes() == (TEMPLATES / "bsm2" / "flowsheet.yaml").read_bytes()
 
 
 def test_an_unknown_template_or_a_file_for_a_folder_is_refused(tmp_path):
@@ -177,9 +175,7 @@ def test_the_dry_weather_table_is_the_benchmarks_dry_influent(template):
         want = load_bsm1_influent("dry", aquakin.load_model("asm1"))
     else:
         want = load_bsm2_influent("dry", bsm2_asm1_model())
-    got = read_influent_table(
-        TEMPLATES / template / "studies" / "dry_weather" / "dry_weather.csv", want.model
-    )
+    got = read_influent_table(TEMPLATES / template / "studies" / "dry_weather" / "dry_weather.csv", want.model)
     for field in ("t", "Q", "C"):
         np.testing.assert_array_equal(getattr(got, field), getattr(want, field))
     if template == "bsm1":
@@ -195,9 +191,7 @@ def test_the_dry_weather_study_starts_from_the_recorded_steady_state(template):
     average influent, as recorded from the builders (``tests/golden``), which
     the steady study reaches; two steady solves from different starts agree to
     the solver's convergence, not bit for bit."""
-    start = read_named_values(
-        TEMPLATES / template / "studies" / "dry_weather" / "steady_state.yaml"
-    )
+    start = read_named_values(TEMPLATES / template / "studies" / "dry_weather" / "steady_state.yaml")
     recorded = json.loads((GOLDEN / f"{template}.json").read_text())["steady"]
     assert set(start) == set(recorded)
     for unit, states in recorded.items():
@@ -224,13 +218,9 @@ def test_the_bsm1_templates_dry_weather_study_runs_on_its_table(tmp_path):
     t = np.asarray(saved["t"])
     assert t[0] == 0.0 and t[-1] == 14.0 and len(t) == 1345
     # The saved times fall on the table's (every 15 minutes), so no interpolation.
-    np.testing.assert_allclose(
-        saved["columns"]["influent.Q"], np.interp(t, table.t, table.Q), rtol=1e-12
-    )
+    np.testing.assert_allclose(saved["columns"]["influent.Q"], np.interp(t, table.t, table.Q), rtol=1e-12)
     snh = table.C[:, table.model.species_index["SNH"]]
-    np.testing.assert_allclose(
-        saved["columns"]["influent.SNH"], np.interp(t, table.t, snh), rtol=1e-12
-    )
+    np.testing.assert_allclose(saved["columns"]["influent.SNH"], np.interp(t, table.t, snh), rtol=1e-12)
     start = read_named_values(folder / "steady_state.yaml")
     states = read_results(folder, "states/tank5", columns=["tank5.SNH"])
     assert states["columns"]["tank5.SNH"][0] == start["tank5"]["SNH"]

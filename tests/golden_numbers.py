@@ -230,12 +230,6 @@ def differences(recorded: dict, computed: dict) -> list[str]:
             bound = TOLERANCE[quantity] * (abs(old[key]) + FLOOR * scale)
             change = abs(new[key] - old[key])
             if change > bound:
-                how = (
-                    f"relative change {change / abs(old[key]):.1e}"
-                    if old[key]
-                    else f"change {change:.1e}"
-                )
-                problems.append(
-                    f"{quantity}.{key}: recorded {old[key]!r}, now {new[key]!r} ({how})"
-                )
+                how = f"relative change {change / abs(old[key]):.1e}" if old[key] else f"change {change:.1e}"
+                problems.append(f"{quantity}.{key}: recorded {old[key]!r}, now {new[key]!r} ({how})")
     return problems

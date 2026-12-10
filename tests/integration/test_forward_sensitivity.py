@@ -39,20 +39,18 @@ def test_analytic_decay_sensitivity_exact(simple_model):
     # First-order decay A -> B: A(t) = A0 e^{-kt}, so dA/dk = -t A0 e^{-kt} and
     # dB/dk = +t A0 e^{-kt} in closed form.
     cond = aquakin.SpatialConditions.uniform(T=293.15)
-    reactor = aquakin.BatchReactor(
-        simple_model,
-        cond,
-        settings=aquakin.SolverSettings(
-            rtol=1e-11,
-            atol=1e-13,
-        ),
-    )
+    reactor = aquakin.BatchReactor(simple_model, cond, settings=aquakin.SolverSettings(
+        rtol=1e-11,
+        atol=1e-13,
+    ))
     C0 = jnp.asarray([1.0, 0.0])
     p = simple_model.default_parameters()
     k = float(p[0])
     t_eval = jnp.linspace(0.0, 20.0, 11)
 
-    sol, S = reactor.solve_sensitivity(C0, (0.0, 20.0), t_eval, params=p, sens_params=["A_to_B.k"])
+    sol, S = reactor.solve_sensitivity(
+        C0, (0.0, 20.0), t_eval, params=p, sens_params=["A_to_B.k"]
+    )
     assert S.shape == (11, 2, 1)
     dA = -t_eval * jnp.exp(-k * t_eval)
     dB = t_eval * jnp.exp(-k * t_eval)
@@ -73,12 +71,10 @@ def test_matches_jacfwd_multi_param():
     t_eval = jnp.linspace(0.0, 5.0, 6)
 
     ref = aquakin.BatchReactor(
-        net,
-        cond,
+        net, cond,
         settings=aquakin.SolverSettings(
             diff=aquakin.DifferentiationConfig(mode="forward", method="through_solve"),
-        ),
-    )
+        ))
 
     def Cfn(pp):
         return ref.solve(C0, (0.0, 5.0), t_eval, params=pp).C
@@ -100,18 +96,17 @@ def test_int_indices_equivalent_to_names(simple_model):
     _, S_name = reactor.solve_sensitivity(
         C0, (0.0, 10.0), t_eval, params=p, sens_params=["A_to_B.k"]
     )
-    _, S_idx = reactor.solve_sensitivity(C0, (0.0, 10.0), t_eval, params=p, sens_params=[0])
+    _, S_idx = reactor.solve_sensitivity(
+        C0, (0.0, 10.0), t_eval, params=p, sens_params=[0]
+    )
     assert jnp.allclose(S_name, S_idx)
 
 
 def test_biofilm_sensitivity_matches_jacfwd(simple_model):
     cond = aquakin.SpatialConditions.uniform(T=293.15)
     kw = dict(
-        n_layers=4,
-        thickness=8e-4,
-        area_per_volume=50.0,
-        diffusivity=1e-4,
-        boundary_layer=1e-4,
+        n_layers=4, thickness=8e-4, area_per_volume=50.0,
+        diffusivity=1e-4, boundary_layer=1e-4,
     )
     tol = dict(rtol=1e-9, atol=1e-11)
     n = simple_model.n_species
@@ -120,11 +115,9 @@ def test_biofilm_sensitivity_matches_jacfwd(simple_model):
     t_eval = jnp.linspace(0.0, 5.0, 6)
 
     ref = aquakin.BiofilmReactor(
-        simple_model,
-        cond,
+        simple_model, cond,
         settings=aquakin.SolverSettings(
-            **tol,
-            diff=aquakin.DifferentiationConfig(mode="forward", method="through_solve"),
+            **tol, diff=aquakin.DifferentiationConfig(mode="forward", method="through_solve"),
         ),
         **kw,
     )
@@ -135,7 +128,9 @@ def test_biofilm_sensitivity_matches_jacfwd(simple_model):
     J = jax.jacfwd(bulkC)(p)[:, :, 0]
 
     r = aquakin.BiofilmReactor(simple_model, cond, settings=aquakin.SolverSettings(**tol), **kw)
-    sol, S = r.solve_sensitivity(C0, (0.0, 5.0), t_eval, params=p, sens_params=["A_to_B.k"])
+    sol, S = r.solve_sensitivity(
+        C0, (0.0, 5.0), t_eval, params=p, sens_params=["A_to_B.k"]
+    )
     assert S.shape == (6, n, 1)
     assert sol.profile.shape == (6, 5, n)
     assert float(jnp.max(jnp.abs(S[:, :, 0] - J))) < 1e-6
@@ -147,14 +142,9 @@ def test_pfr_sensitivity_matches_jacfwd(simple_model):
     p = simple_model.default_parameters()
 
     ref = aquakin.PlugFlowReactor(
-        simple_model,
-        cond,
-        n_points=6,
-        length=10.0,
-        velocity=1.0,
+        simple_model, cond, n_points=6, length=10.0, velocity=1.0,
         settings=aquakin.SolverSettings(rtol=1e-10, atol=1e-12),
     )
-
     # The PFR uses the default (reverse-mode) adjoint, so the reference Jacobian
     # is taken with jacrev; the augmented forward solve must reproduce it.
     def Cfn(pp):
@@ -221,7 +211,9 @@ def test_sensitivity_atol_defaults_and_overrides():
 def test_sensitivity_request_carries_every_option(simple_model):
     """Each ``SensitivityConfig`` field reaches the resolved request the solve
     reads, and ``shared_factor=None`` is chosen from the parameter count."""
-    options = aquakin.SensitivityConfig(rtol=1e-9, atol=1e-11, param_scale=3.0, shared_factor=False)
+    options = aquakin.SensitivityConfig(
+        rtol=1e-9, atol=1e-11, param_scale=3.0, shared_factor=False
+    )
     request = sensitivity_request(simple_model, ["A_to_B.k"], options)
     assert request.free_idx.tolist() == [0]
     assert (request.sens_rtol, request.sens_atol, request.param_scale) == (1e-9, 1e-11, 3.0)
@@ -241,19 +233,12 @@ def test_a_tighter_sensitivity_rtol_reaches_the_solve(simple_model):
 
     def error(options):
         _, S = reactor.solve_sensitivity(
-            jnp.asarray([1.0, 0.0]),
-            (0.0, 40.0),
-            t,
-            params=p,
-            sens_params=["A_to_B.k"],
-            options=options,
+            jnp.asarray([1.0, 0.0]), (0.0, 40.0), t, params=p,
+            sens_params=["A_to_B.k"], options=options,
         )
         return float(np.max(np.abs(np.asarray(S[:, 0, 0]) - exact) / np.abs(exact)))
 
-    default, tight = (
-        error(aquakin.SensitivityConfig()),
-        error(aquakin.SensitivityConfig(rtol=1e-10)),
-    )
+    default, tight = error(aquakin.SensitivityConfig()), error(aquakin.SensitivityConfig(rtol=1e-10))
     assert tight < 1e-6
     assert tight < default / 100
 
@@ -262,32 +247,20 @@ def test_shared_factor_matches_dense_single_param(simple_model):
     # The simultaneous corrector solves the same Newton system as the dense
     # path, so shared_factor=True must reproduce shared_factor=False exactly.
     cond = aquakin.SpatialConditions.uniform(T=293.15)
-    reactor = aquakin.BatchReactor(
-        simple_model,
-        cond,
-        settings=aquakin.SolverSettings(
-            rtol=1e-11,
-            atol=1e-13,
-        ),
-    )
+    reactor = aquakin.BatchReactor(simple_model, cond, settings=aquakin.SolverSettings(
+        rtol=1e-11,
+        atol=1e-13,
+    ))
     C0 = jnp.asarray([1.0, 0.0])
     p = simple_model.default_parameters()
     k = float(p[0])
     t_eval = jnp.linspace(0.0, 20.0, 11)
     _, S_dense = reactor.solve_sensitivity(
-        C0,
-        (0.0, 20.0),
-        t_eval,
-        params=p,
-        sens_params=["A_to_B.k"],
+        C0, (0.0, 20.0), t_eval, params=p, sens_params=["A_to_B.k"],
         options=aquakin.SensitivityConfig(shared_factor=False),
     )
     _, S_shared = reactor.solve_sensitivity(
-        C0,
-        (0.0, 20.0),
-        t_eval,
-        params=p,
-        sens_params=["A_to_B.k"],
+        C0, (0.0, 20.0), t_eval, params=p, sens_params=["A_to_B.k"],
         options=aquakin.SensitivityConfig(shared_factor=True),
     )
     assert float(jnp.max(jnp.abs(S_dense - S_shared))) < 1e-12
@@ -307,19 +280,11 @@ def test_shared_factor_matches_dense_multi_param():
     t_eval = jnp.linspace(0.0, 5.0, 6)
     r = aquakin.BatchReactor(net, cond)
     _, S_dense = r.solve_sensitivity(
-        C0,
-        (0.0, 5.0),
-        t_eval,
-        params=p,
-        sens_params=names,
+        C0, (0.0, 5.0), t_eval, params=p, sens_params=names,
         options=aquakin.SensitivityConfig(shared_factor=False),
     )
     _, S_shared = r.solve_sensitivity(
-        C0,
-        (0.0, 5.0),
-        t_eval,
-        params=p,
-        sens_params=names,
+        C0, (0.0, 5.0), t_eval, params=p, sens_params=names,
         options=aquakin.SensitivityConfig(shared_factor=True),
     )
     assert S_dense.shape == S_shared.shape == (6, net.n_species, len(names))
@@ -337,16 +302,16 @@ def test_simultaneous_corrector_solver_matches_dense_lu():
     key = jax.random.PRNGKey(0)
     n, k = 4, 3
     kd, *kl = jax.random.split(key, 1 + k)
-    D = jnp.eye(n) + 0.1 * jax.random.normal(kd, (n, n))  # well-conditioned
+    D = jnp.eye(n) + 0.1 * jax.random.normal(kd, (n, n))   # well-conditioned
     Ls = [0.1 * jax.random.normal(kl[j], (n, n)) for j in range(k)]
     N = n * (1 + k)
     M = jnp.zeros((N, N))
     # diagonal blocks = D
     for b in range(1 + k):
-        M = M.at[b * n : (b + 1) * n, b * n : (b + 1) * n].set(D)
+        M = M.at[b * n:(b + 1) * n, b * n:(b + 1) * n].set(D)
     # off-diagonal: S_j block (row b=j+1) couples to y block (col 0) via L_j
     for j in range(k):
-        M = M.at[(j + 1) * n : (j + 2) * n, 0:n].set(Ls[j])
+        M = M.at[(j + 1) * n:(j + 2) * n, 0:n].set(Ls[j])
 
     rng_b = jax.random.normal(jax.random.PRNGKey(1), (N,))
     operator = lx.MatrixLinearOperator(M)
@@ -394,8 +359,12 @@ def test_a_colored_corrector_forms_the_dense_blocks_and_solves_like_dense_lu():
     assert colored.colouring is not None
     assert colored.colouring.seed_matrix.shape == (n, 6)
     assert isinstance(colored.linear_solver, BlockTridiagonalLU)
-    np.testing.assert_array_equal(np.asarray(colored._columns(operator, N, float)), M[:, :n])
-    np.testing.assert_array_equal(np.asarray(dense._columns(operator, N, float)), M[:, :n])
+    np.testing.assert_array_equal(
+        np.asarray(colored._columns(operator, N, float)), M[:, :n]
+    )
+    np.testing.assert_array_equal(
+        np.asarray(dense._columns(operator, N, float)), M[:, :n]
+    )
 
     b = rng.normal(size=N)
     x = lx.linear_solve(operator, jnp.asarray(b), colored).value
@@ -438,8 +407,7 @@ def test_stiff_uncapped_finite_and_matches_capped_jacfwd(stiff_sewer_model):
 
     # Capped jacfwd reference (finite, the current workaround).
     capped = aquakin.BatchReactor(
-        net,
-        cond,
+        net, cond,
         settings=aquakin.SolverSettings(
             integrator=aquakin.IntegratorConfig(dtmax=3e-3),
             diff=aquakin.DifferentiationConfig(mode="forward", method="through_solve"),
@@ -476,34 +444,20 @@ def test_shared_factor_biofilm_matches_dense(stiff_sewer_model):
     soluble = jnp.asarray([not s.startswith("X") for s in net.species])
     fixed = jnp.asarray([s == "X_I" for s in net.species])
     r = aquakin.BiofilmReactor(
-        net,
-        cond,
-        n_layers=3,
-        thickness=8e-4,
-        area_per_volume=50.0,
-        diffusivity=1e-4,
-        boundary_layer=1e-4,
-        soluble_mask=soluble,
-        fixed_mask=fixed,
+        net, cond, n_layers=3, thickness=8e-4, area_per_volume=50.0,
+        diffusivity=1e-4, boundary_layer=1e-4,
+        soluble_mask=soluble, fixed_mask=fixed,
     )
     C0 = net.default_concentrations()
     p = net.default_parameters()
     names = ["mu_h", "q_m", "k_h2"]
     t_eval = jnp.array([0.0, 0.05])
     _, S_dense = r.solve_sensitivity(
-        C0,
-        (0.0, 0.05),
-        t_eval,
-        params=p,
-        sens_params=names,
+        C0, (0.0, 0.05), t_eval, params=p, sens_params=names,
         options=aquakin.SensitivityConfig(shared_factor=False),
     )
     _, S_shared = r.solve_sensitivity(
-        C0,
-        (0.0, 0.05),
-        t_eval,
-        params=p,
-        sens_params=names,
+        C0, (0.0, 0.05), t_eval, params=p, sens_params=names,
         options=aquakin.SensitivityConfig(shared_factor=True),
     )
     assert bool(jnp.all(jnp.isfinite(S_shared)))
@@ -526,8 +480,7 @@ def test_state_derived_ph_jvp_flows_and_matches():
     t_eval = jnp.array([0.0, 0.05, 0.1])
 
     capped = aquakin.BatchReactor(
-        net,
-        cond,
+        net, cond,
         settings=aquakin.SolverSettings(
             integrator=aquakin.IntegratorConfig(dtmax=1e-3),
             diff=aquakin.DifferentiationConfig(mode="forward", method="through_solve"),

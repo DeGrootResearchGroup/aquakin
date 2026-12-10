@@ -29,25 +29,12 @@ from aquakin.plant.influent import InfluentSeries
 @pytest.fixture(scope="module")
 def constant_influent(asm1):
     """Constant raw influent at a representative BSM2 average composition."""
-    over = {
-        "SI": 27.0,
-        "SS": 58.0,
-        "XI": 92.0,
-        "XS": 364.0,
-        "XB_H": 51.0,
-        "XB_A": 0.0,
-        "XP": 0.0,
-        "SO": 0.0,
-        "SNO": 0.0,
-        "SNH": 24.0,
-        "SND": 4.0,
-        "XND": 15.0,
-        "SALK": 7.0,
-    }
+    over = {"SI": 27.0, "SS": 58.0, "XI": 92.0, "XS": 364.0, "XB_H": 51.0,
+            "XB_A": 0.0, "XP": 0.0, "SO": 0.0, "SNO": 0.0, "SNH": 24.0,
+            "SND": 4.0, "XND": 15.0, "SALK": 7.0}
     C0 = asm1.concentrations(over)
-    return InfluentSeries(
-        t=jnp.array([0.0, 1e4]), Q=jnp.full((2,), BSM2_Q_REF), C=jnp.tile(C0, (2, 1)), model=asm1
-    )
+    return InfluentSeries(t=jnp.array([0.0, 1e4]), Q=jnp.full((2,), BSM2_Q_REF),
+                          C=jnp.tile(C0, (2, 1)), model=asm1)
 
 
 @pytest.fixture(scope="module")
@@ -65,13 +52,9 @@ def steady(plant):
 
     Requesting this fixture marks a test ``slow`` (it builds + integrates the
     full plant -- ~30 s to compile); see ``tests/conftest.py``."""
-    sol = plant.solve(
-        t_span=(0.0, 200.0),
-        t_eval=jnp.array([0.0, 200.0]),
-        rtol=1e-4,
-        atol=1e-3,
-        integrator=aquakin.IntegratorConfig(max_steps=400_000),
-    )
+    sol = plant.solve(t_span=(0.0, 200.0), t_eval=jnp.array([0.0, 200.0]),
+                      rtol=1e-4, atol=1e-3,
+                      integrator=aquakin.IntegratorConfig(max_steps=400_000))
     return plant, sol
 
 
@@ -89,10 +72,10 @@ def test_bsm2_builds_and_reaches_steady_state(steady):
 def test_bsm2_activated_sludge_healthy(steady):
     """Nitrification active and biomass sustained in the AS reactors."""
     _plant, sol = steady
-    assert float(sol.C_named("tank5", "XB_H")[-1]) > 800.0  # heterotrophs alive
-    assert float(sol.C_named("tank5", "XB_A")[-1]) > 50.0  # autotrophs alive
-    assert float(sol.C_named("tank5", "SNH")[-1]) < 2.0  # nitrified
-    assert float(sol.C_named("tank5", "SNO")[-1]) > 5.0  # nitrate produced
+    assert float(sol.C_named("tank5", "XB_H")[-1]) > 800.0     # heterotrophs alive
+    assert float(sol.C_named("tank5", "XB_A")[-1]) > 50.0      # autotrophs alive
+    assert float(sol.C_named("tank5", "SNH")[-1]) < 2.0        # nitrified
+    assert float(sol.C_named("tank5", "SNO")[-1]) > 5.0        # nitrate produced
     # Anoxic tanks 1-2 (no aeration) hold little oxygen; aerobic tanks 3-5 do.
     assert float(sol.C_named("tank1", "SO")[-1]) < 0.5
     assert float(sol.C_named("tank5", "SO")[-1]) > 0.3
@@ -106,9 +89,9 @@ def test_bsm2_digester_produces_methane(steady):
     dstate = plant.states_by_unit(sol.final_state)["digester"]
     g = lambda n: float(dstate[adm1.species_index[n]])
     assert jnp.all(jnp.isfinite(dstate))
-    assert g("S_gas_ch4") > 1.0  # headspace methane (BSM2 ref ~1.65)
-    assert g("X_ac") > 0.3  # acetoclastic methanogens sustained
-    assert g("S_IN") > 0.01  # inorganic N present
+    assert g("S_gas_ch4") > 1.0        # headspace methane (BSM2 ref ~1.65)
+    assert g("X_ac") > 0.3             # acetoclastic methanogens sustained
+    assert g("S_IN") > 0.01            # inorganic N present
     # State-derived digester pH in the physical anaerobic range.
     # (S_cat/S_an carry the strong-ion difference set by the interface.)
     assert g("S_ac") > 0.0
@@ -136,10 +119,10 @@ def test_bsm2_flow_balance(plant):
     # the settler effluent and the dewatered-sludge disposal (everything else
     # recycles), so influent + external carbon == effluent + disposal.
     from aquakin.plant.bsm.bsm2 import BSM2_CARBON_FLOW
-
     effluent = float(fl[("settler", "overflow")])
     dewater_disposal = float(fl[("dewatering", "underflow")])
-    assert pytest.approx(effluent + dewater_disposal, rel=1e-3) == (BSM2_Q_REF + BSM2_CARBON_FLOW)
+    assert pytest.approx(
+        effluent + dewater_disposal, rel=1e-3) == (BSM2_Q_REF + BSM2_CARBON_FLOW)
 
 
 def test_bsm2_primary_filters_its_hrt_flow(plant, asm1):
@@ -165,14 +148,11 @@ def test_bsm2_primary_filters_its_hrt_flow(plant, asm1):
     assert plant.list_species("primary") == list(asm1.species)
 
     params = plant.default_parameters()
-    content = {
-        q: canonical_content(asm1, q, electron_acceptor_cod=False, params=params)
-        for q in ("COD", "N")
-    }
+    content = {q: canonical_content(asm1, q, electron_acceptor_cod=False, params=params)
+               for q in ("COD", "N")}
     C = asm1.concentrations({"XS": 300.0, "SNH": 30.0})
-    inv = _unit_inventory(
-        plant, "primary", jnp.concatenate([C, jnp.asarray([5000.0])]), {asm1.name: content}, params
-    )
+    inv = _unit_inventory(plant, "primary", jnp.concatenate([C, jnp.asarray([5000.0])]),
+                          {asm1.name: content}, params)
     for q in ("COD", "N"):
         expected = BSM2_PRIMARY_VOLUME * float(np.dot(np.asarray(C), np.asarray(content[q])))
         assert inv[q] == pytest.approx(expected, rel=1e-12)

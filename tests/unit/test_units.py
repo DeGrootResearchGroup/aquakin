@@ -13,10 +13,10 @@ from aquakin.utils.unit_parse import UNIT_SYMBOLS, parse_units
         ("g_N/m3", "g_N/m³"),
         ("mol/m3", "mol/m³"),
         ("M-1 s-1", "M⁻¹ s⁻¹"),
-        ("1/d", "1/d"),  # leading literal 1 is not a unit symbol
-        ("mol/L", "mol/L"),  # no exponents
-        ("-", "-"),  # dimensionless
-        ("", ""),  # empty
+        ("1/d", "1/d"),          # leading literal 1 is not a unit symbol
+        ("mol/L", "mol/L"),      # no exponents
+        ("-", "-"),             # dimensionless
+        ("", ""),               # empty
         ("m2", "m²"),
         ("d-1", "d⁻¹"),
         # Longest-match-first alternation: `min` / `mol` must win over `m`, so the

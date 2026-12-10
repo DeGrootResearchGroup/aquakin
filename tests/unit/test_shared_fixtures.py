@@ -128,7 +128,9 @@ def body_key(fn, constants, local=None, seen=()):
     if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
         body = body[1:]
     module = ast.Module(body=body, type_ignores=[])
-    read = sorted({n.id for n in ast.walk(module) if isinstance(n, ast.Name) and n.id in constants})
+    read = sorted(
+        {n.id for n in ast.walk(module) if isinstance(n, ast.Name) and n.id in constants}
+    )
     params = {a.arg for a in fn.args.args + fn.args.kwonlyargs}
     # A fixture's parameters are fixtures; a plain function's are its own names.
     used = {n.id for n in ast.walk(module) if isinstance(n, ast.Name)} - params
@@ -232,8 +234,7 @@ def fixed_reloads(tree):
         for call in ast.walk(fn):
             if (
                 isinstance(call, ast.Call)
-                and getattr(call.func, "attr", getattr(call.func, "id", None))
-                == "load_model_from_file"
+                and getattr(call.func, "attr", getattr(call.func, "id", None)) == "load_model_from_file"
                 and call.args
                 and _is_fixed_path(call.args[0], local)
             ):
@@ -335,9 +336,7 @@ def test_copies_ignore_names_and_docstrings_but_read_constants():
 
 def test_shadowed_finds_a_redefined_conftest_fixture():
     conftest = _parse("@pytest.fixture\ndef asm1():\n    pass\n")
-    below = _parse(
-        "@pytest.fixture\ndef asm1():\n    pass\n@pytest.fixture\ndef net():\n    pass\n"
-    )
+    below = _parse("@pytest.fixture\ndef asm1():\n    pass\n@pytest.fixture\ndef net():\n    pass\n")
     beside = _parse("@pytest.fixture\ndef asm1():\n    pass\n")
     modules = [("t/conftest.py", conftest), ("t/unit/x.py", below), ("u/y.py", beside)]
     assert shadowed(modules) == ["t/unit/x.py::asm1"]

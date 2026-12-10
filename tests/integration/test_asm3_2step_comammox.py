@@ -6,7 +6,6 @@ organism), and the headline ecological result: comammox's high ammonia affinity
 lets it out-compete the canonical AOB at LOW ammonium, while the AOB win at HIGH
 ammonium (niche differentiation). COD/N/charge closure is in test_asm_continuity.
 """
-
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -31,51 +30,34 @@ def test_complete_nitrification_nh4_to_no3(net):
     # with no nitrite accumulation (complete nitrification in one organism).
     cond = aquakin.SpatialConditions.uniform(T=303.15)
     r = aquakin.BatchReactor(net, cond)
-    C0 = net.concentrations(
-        {
-            "SO2": 300.0,
-            "SNH4": 30.0,
-            "SNO2": 0.0,
-            "SNO3": 0.0,
-            "XCMX": 100.0,
-            "XAOB": 0.0,
-            "XNOB": 0.0,
-            "XH": 0.0,
-            "XSTO": 0.0,
-            "SS": 0.0,
-            "SALK": 0.05,
-        }
-    )
-    sol = r.solve(
-        C0, params=net.default_parameters(), t_span=(0.0, 2.0), t_eval=jnp.linspace(0.0, 2.0, 11)
-    )
+    C0 = net.concentrations({"SO2": 300.0, "SNH4": 30.0, "SNO2": 0.0, "SNO3": 0.0,
+                             "XCMX": 100.0, "XAOB": 0.0, "XNOB": 0.0, "XH": 0.0,
+                             "XSTO": 0.0, "SS": 0.0, "SALK": 0.05})
+    sol = r.solve(C0, params=net.default_parameters(), t_span=(0.0, 2.0),
+                  t_eval=jnp.linspace(0.0, 2.0, 11))
     nh4 = np.asarray(sol.C_named("SNH4"))
     no2 = np.asarray(sol.C_named("SNO2"))
     no3 = np.asarray(sol.C_named("SNO3"))
-    assert nh4[-1] < 1.0  # ammonium oxidised
-    assert no3[-1] > 25.0  # to nitrate
-    assert no2.max() < 1e-6  # no nitrite (one-organism complete)
+    assert nh4[-1] < 1.0                          # ammonium oxidised
+    assert no3[-1] > 25.0                          # to nitrate
+    assert no2.max() < 1e-6                         # no nitrite (one-organism complete)
 
 
 def test_comammox_wins_at_low_ammonium(net):
     # Oligotrophic niche (Kits 2017): comammox's high ammonia affinity makes its
     # per-biomass rate exceed the AOB's at low ammonium.
-    rc = _rate(
-        net, "Complete_nitrification_by_XCMX", SO2=5.0, SNH4=0.02, XCMX=1.0, XAOB=1.0, SALK=0.05
-    )
-    ra = _rate(
-        net, "Aerobic_growth_of_XAOB_nitritation", SO2=5.0, SNH4=0.02, XCMX=1.0, XAOB=1.0, SALK=0.05
-    )
+    rc = _rate(net, "Complete_nitrification_by_XCMX",
+               SO2=5.0, SNH4=0.02, XCMX=1.0, XAOB=1.0, SALK=0.05)
+    ra = _rate(net, "Aerobic_growth_of_XAOB_nitritation",
+               SO2=5.0, SNH4=0.02, XCMX=1.0, XAOB=1.0, SALK=0.05)
     assert rc > ra
 
 
 def test_aob_win_at_high_ammonium(net):
     # ... while the canonical AOB's higher maximum rate wins when ammonium is
     # plentiful (the substrate-affinity trade-off that separates the niches).
-    rc = _rate(
-        net, "Complete_nitrification_by_XCMX", SO2=5.0, SNH4=5.0, XCMX=1.0, XAOB=1.0, SALK=0.05
-    )
-    ra = _rate(
-        net, "Aerobic_growth_of_XAOB_nitritation", SO2=5.0, SNH4=5.0, XCMX=1.0, XAOB=1.0, SALK=0.05
-    )
+    rc = _rate(net, "Complete_nitrification_by_XCMX",
+               SO2=5.0, SNH4=5.0, XCMX=1.0, XAOB=1.0, SALK=0.05)
+    ra = _rate(net, "Aerobic_growth_of_XAOB_nitritation",
+               SO2=5.0, SNH4=5.0, XCMX=1.0, XAOB=1.0, SALK=0.05)
     assert ra > rc

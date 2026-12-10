@@ -15,7 +15,6 @@ explicit allowlist below. To add a genuinely new construction site, add it to
 ``_ALLOW`` with a one-line reason -- the auditable exemption list, in lieu of
 Python access control (which can't *prevent* the construction).
 """
-
 import ast
 import pathlib
 
@@ -25,12 +24,14 @@ _AQUAKIN = pathlib.Path(aquakin.__file__).resolve().parent
 
 # The constructors that define the implicit-solve mode; building one outside the
 # helpers is solver-config drift.
-_FORBIDDEN = {"Kvaerno3", "Kvaerno5", "PIDController", "VeryChord", "with_stepsize_controller_tols"}
+_FORBIDDEN = {"Kvaerno3", "Kvaerno5", "PIDController", "VeryChord",
+              "with_stepsize_controller_tols"}
 
 # Files allowed to construct these directly, each with the reason it is exempt.
 _ALLOW = {
-    "integrate/_solver.py": "the single-source-of-truth builders (build_implicit_solver / "
-    "build_step_controller) and the _CANONICAL_SOLVERS table live here",
+    "integrate/_solver.py":
+        "the single-source-of-truth builders (build_implicit_solver / "
+        "build_step_controller) and the _CANONICAL_SOLVERS table live here",
 }
 
 
@@ -47,7 +48,8 @@ def _direct_constructions(path):
         if not isinstance(node, ast.Call):
             continue
         f = node.func
-        name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else None
+        name = (f.attr if isinstance(f, ast.Attribute)
+                else f.id if isinstance(f, ast.Name) else None)
         if name in _FORBIDDEN:
             hits.append((node.lineno, name))
     return hits
@@ -63,12 +65,10 @@ def test_no_solver_construction_outside_helpers():
             offenders.append(f"{rel}:{lineno}  {name}(...)")
     assert not offenders, (
         "diffrax solver / controller / root finder constructed outside the "
-        "single-source-of-truth helpers:\n  "
-        + "\n  ".join(offenders)
+        "single-source-of-truth helpers:\n  " + "\n  ".join(offenders)
         + "\n\nBuild it through build_implicit_solver / build_step_controller "
         "(aquakin.integrate._solver), or -- if it is a genuine new exception -- "
-        "add the file to _ALLOW in this test with a reason."
-    )
+        "add the file to _ALLOW in this test with a reason.")
 
 
 def test_allowlist_is_not_stale():
@@ -81,5 +81,4 @@ def test_allowlist_is_not_stale():
         assert reason, f"allowlist entry {rel} needs a reason"
         assert _direct_constructions(path), (
             f"allowlisted file {rel} no longer constructs a forbidden primitive; "
-            f"remove it from _ALLOW."
-        )
+            f"remove it from _ALLOW.")

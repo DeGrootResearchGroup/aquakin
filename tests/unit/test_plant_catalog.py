@@ -392,8 +392,7 @@ def test_a_required_python_only_setting_is_refused_when_building_from_settings()
     )
     kind = replace(store, settings=settings)
     with pytest.raises(
-        ValueError,
-        match=r"'initial_concentrations' \(jnp\.ndarray \| None\) can only be set from Python for now",
+        ValueError, match=r"'initial_concentrations' \(jnp\.ndarray \| None\) can only be set from Python for now"
     ):
         _arguments(kind, {"model": "asm1", "volume": 100.0})
 
@@ -425,9 +424,7 @@ def test_a_unit_that_cannot_be_written_as_settings_says_why():
     with pytest.raises(ValueError, match=r"is not a shipped model as aquakin\.load_model"):
         unit_settings(tank)
     store = plant.StorageTank("s", m, 10.0, initial_concentrations=m.default_concentrations())
-    with pytest.raises(
-        ValueError, match=r"unit 's': 'initial_concentrations' .* has no plain form"
-    ):
+    with pytest.raises(ValueError, match=r"unit 's': 'initial_concentrations' .* has no plain form"):
         unit_settings(store)
 
     class Custom(plant.CSTRUnit):
@@ -615,13 +612,7 @@ def test_a_setpoint_expression_builds_and_reads_back_as_written():
 
 @pytest.mark.parametrize(
     "kind",
-    [
-        "ideal_clarifier",
-        "clarifier",
-        "primary_clarifier",
-        "setpoint_splitter",
-        "threshold_splitter",
-    ],
+    ["ideal_clarifier", "clarifier", "primary_clarifier", "setpoint_splitter", "threshold_splitter"],
 )
 def test_a_unit_with_scheduled_setpoints_takes_named_constants(kind):
     """``constants`` is a name-to-number setting, empty by default and left out
@@ -659,7 +650,9 @@ def test_a_scheduled_port_map_names_the_port_that_holds_a_bad_value():
         validate_settings(kind, {**base, "output_port_flows": {"was": 2.0, "ras": [1]}})
     with pytest.raises(ValueError, match="key 3 must be a string \\(a port name\\)"):
         validate_settings(kind, {**base, "output_port_flows": {3: 1.0}})
-    assert check_unit("setpoint_splitter", "s", {**base, "output_port_flows": {"ras": "1/t"}}) == {
+    assert check_unit(
+        "setpoint_splitter", "s", {**base, "output_port_flows": {"ras": "1/t"}}
+    ) == {
         "ok": False,
         "error": "SetpointSplitter 's': 'ras': '1/t' is not finite at t = 0",
         "type": "ValueError",
@@ -703,6 +696,7 @@ def test_a_storage_fed_sbrs_port_rules_give_the_built_units_ports():
     assert (built.storage_volume, built.storage_initial_fraction) == (50.0, 0.5)
 
 
+
 def test_a_wasting_sbrs_port_rules_give_the_built_units_waste_port():
     """The waste port follows ``waste_flow``, which the unit requires exactly
     when a phase wastes, so the rules and the built unit agree; a waste phase
@@ -715,7 +709,6 @@ def test_a_wasting_sbrs_port_rules_give_the_built_units_waste_port():
     assert unit_kind("sbr").ports_for(settings) == (out["inputs"], out["outputs"])
     refused = check_unit("sbr", "s", {**settings, "waste_flow": None})
     assert not refused["ok"] and "waste_flow must be a positive number" in refused["error"]
-
 
 @pytest.mark.parametrize(
     ("change", "message"),
@@ -817,9 +810,7 @@ def test_a_settling_model_of_no_kind_cannot_be_written():
 
     sbr = build_unit("sbr", "s", BUILDABLE["sbr"])
     own = dataclasses.replace(sbr, settling=Mine(v_settle=1.0, area=10.0))
-    with pytest.raises(
-        ValueError, match=r"^unit 's': 'settling' Mine cannot be written in a spec$"
-    ):
+    with pytest.raises(ValueError, match=r"^unit 's': 'settling' Mine cannot be written in a spec$"):
         unit_settings(own)
 
 
@@ -942,19 +933,10 @@ def test_the_catalogue_sends_each_setting_its_label_and_choice_labels():
 def test_the_catalogue_offers_the_stream_names_an_evaluation_reads():
     from aquakin.plant.performance import ROLES
 
-    assert (
-        catalog()["stream_roles"]
-        == list(ROLES)
-        == [
-            "effluent",
-            "wastage",
-            "ras",
-            "internal_recycle",
-            "primary_sludge",
-            "thickener_underflow",
-            "disposal_sludge",
-        ]
-    )
+    assert catalog()["stream_roles"] == list(ROLES) == [
+        "effluent", "wastage", "ras", "internal_recycle",
+        "primary_sludge", "thickener_underflow", "disposal_sludge",
+    ]
 
 
 def test_the_ifas_detachment_law_is_a_choice_of_every_law():

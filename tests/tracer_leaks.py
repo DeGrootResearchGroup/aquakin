@@ -41,11 +41,7 @@ def _children(obj):
     if isinstance(obj, types.FunctionType):
         names = obj.__code__.co_freevars
         cells = obj.__closure__ or ()
-        found += [
-            (f"<closure {n}>", c.cell_contents)
-            for n, c in zip(names, cells, strict=True)
-            if _filled(c)
-        ]
+        found += [(f"<closure {n}>", c.cell_contents) for n, c in zip(names, cells, strict=True) if _filled(c)]
         found += [("<defaults>", obj.__defaults__), ("<kwdefaults>", obj.__kwdefaults__)]
     wrapped = getattr(obj, "__wrapped__", None)
     if wrapped is not None:

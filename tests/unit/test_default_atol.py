@@ -56,7 +56,6 @@ def test_atol_is_gradient_detached():
     # cannot leak into the integrator's step controller (issue #420).
     import jax
     import numpy as np
-
     g = jax.grad(lambda y: jnp.sum(default_atol(y)))(jnp.asarray([1.0, 100.0, 5.0]))
     assert np.all(np.asarray(g) == 0.0)
     # ... and the value is unchanged (stop_gradient is identity on the value).

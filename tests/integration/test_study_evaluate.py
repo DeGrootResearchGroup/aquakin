@@ -316,17 +316,13 @@ def test_an_evaluations_aeration_settings_set_its_energy(project):
     them for the tank's constant kLa."""
     from aquakin.plant.aeration_system import AerationSystem, blower_energy, required_airflow
 
-    saturated = _study(
-        project, "sat", {"kind": "evaluate", "simulation": "sim", "do_saturation": 9.5}
-    )
+    saturated = _study(project, "sat", {"kind": "evaluate", "simulation": "sim", "do_saturation": 9.5})
     run_study(saturated)
     assert _evaluation(saturated)["energy"]["aeration"] == pytest.approx(
         9.5 * VOLUME * KLA / 1800.0, rel=1e-12
     )
     design = {"depth": 4.5, "blower_efficiency": 0.7}
-    blowers = _study(
-        project, "blow", {"kind": "evaluate", "simulation": "sim", "aeration_system": design}
-    )
+    blowers = _study(project, "blow", {"kind": "evaluate", "simulation": "sim", "aeration_system": design})
     run_study(blowers)
     energy = _evaluation(blowers)["energy"]
     system = AerationSystem(**design)
@@ -409,9 +405,7 @@ def test_a_frozen_evaluation_keeps_the_simulation_it_read(project):
             {
                 "kind": "evaluate",
                 "simulation": "sim",
-                "limits": [
-                    {"stream": "effluent", "channel": "TSS", "max": 25, "basis": "percentile"}
-                ],
+                "limits": [{"stream": "effluent", "channel": "TSS", "max": 25, "basis": "percentile"}],
             },
             r"limits: a percentile limit needs q in \(0, 100\]",
         ),
@@ -447,7 +441,9 @@ def test_an_evaluation_of_what_it_cannot_evaluate_is_refused_when_run(
     project, simulation, limits, message
 ):
     _study(project, "ev0", {"kind": "evaluate", "simulation": "sim"})
-    folder = _study(project, "ev", {"kind": "evaluate", "simulation": simulation, "limits": limits})
+    folder = _study(
+        project, "ev", {"kind": "evaluate", "simulation": simulation, "limits": limits}
+    )
     with pytest.raises(StudyError, match=message):
         run_study(folder)
 
@@ -489,16 +485,12 @@ def test_an_evaluations_charts_show_each_limit_as_it_was_checked(project):
     from aquakin.study.charts import chart_specs
 
     limits = [*LIMITS, {"stream": "effluent", "channel": "TN", "max": 25, "period": 0.25}]
-    folder = _study(
-        project, "ev", {"kind": "evaluate", "simulation": "sim", "limits": limits, "window": [0, 1]}
-    )
+    folder = _study(project, "ev",
+                    {"kind": "evaluate", "simulation": "sim", "limits": limits, "window": [0, 1]})
     run_study(folder)
     named = chart_specs(folder)
     assert [n for n, _ in named] == [
-        "limit 1: effluent.SNH",
-        "limit 2: effluent.TN",
-        "limit 3: effluent.TN",
-    ]
+        "limit 1: effluent.SNH", "limit 2: effluent.TN", "limit 3: effluent.TN"]
     assert study_charts(folder) == [{"channel": n, "svg": to_svg(s)} for n, s in named]
     table = read_table(folder / "results" / "compliance.csv")
     monthly = named[2][1]
@@ -513,9 +505,8 @@ def test_an_evaluations_charts_show_each_limit_as_it_was_checked(project):
 def test_an_evaluation_has_no_charts_of_a_steady_state_a_stale_simulation_or_no_limit(project):
     """A steady state is one time; a simulation changed since may no longer be
     the plant evaluated; an evaluation without limits has none to draw."""
-    steady = _study(
-        project, "on_steady", {"kind": "evaluate", "simulation": "steady", "limits": LIMITS[:1]}
-    )
+    steady = _study(project, "on_steady",
+                    {"kind": "evaluate", "simulation": "steady", "limits": LIMITS[:1]})
     run_study(steady)
     assert study_charts(steady) == []
     plain = _study(project, "plain", {"kind": "evaluate", "simulation": "sim"})

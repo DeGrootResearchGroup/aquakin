@@ -85,9 +85,7 @@ def test_transfer_of_each_declared_gas_equals_the_hand_calculation(plantwide_cor
     values = {"SO2": 2.0, "SN2": 10.0, "SCH4": 0.5, "SH2": 0.01, "SIC": 50.0}
     C = jnp.array([values.get(s, 1.0) for s in plantwide_core.species])
     inlet = Stream(Q=jnp.asarray(10.0), C=C, model=plantwide_core)
-    term = np.asarray(
-        unit.aeration_term(C, {"inlet": inlet}, plantwide_core.default_parameters(), None)
-    )
+    term = np.asarray(unit.aeration_term(C, {"inlet": inlet}, plantwide_core.default_parameters(), None))
 
     idx = plantwide_core.species_index
     for sp in PUBLISHED:
@@ -127,10 +125,7 @@ def abiotic(plantwide_core):
     """A tank with no biomass, fed water holding only inorganic carbon and
     aerated for long enough (40 transfer times) to reach its steady state."""
     plant = _single_tank_plant(
-        plantwide_core,
-        {"SIC": 60.0},
-        {"T": T, "pH": PH},
-        Aeration(kla=KLA, species="SO2", stripped="model"),
+        plantwide_core, {"SIC": 60.0}, {"T": T, "pH": PH}, Aeration(kla=KLA, species="SO2", stripped="model")
     )
     y0 = plant.initial_state(overrides={"tank": jnp.zeros(plantwide_core.n_species)})
     # Fine sampling: the balance integrates the transfer by the trapezoid rule
@@ -143,9 +138,7 @@ def test_tank_without_biomass_reaches_the_closed_form_steady_state(plantwide_cor
     """Dilution against transfer: ``C = (D C_in + k sat) / (D + k f)`` with
     ``D = Q/V``, ``k`` the gas's kLa and ``f`` its volatile fraction."""
     plant, sol = abiotic
-    final = {
-        s: float(sol.state[-1][plantwide_core.species_index[s]]) for s in plantwide_core.species
-    }
+    final = {s: float(sol.state[-1][plantwide_core.species_index[s]]) for s in plantwide_core.species}
     D = 1.0
     for sp in PUBLISHED:
         k = _ratio(sp) * KLA
@@ -187,9 +180,7 @@ def test_gradient_through_a_solve_matches_a_central_difference(plantwide_core):
     )
     seeds = dict.fromkeys(plantwide_core.species, 0.0)
     seeds.update({"XH": 2000.0, "SA": 50.0, "SIC": 60.0, "SO2": 2.0})
-    y0 = plant.initial_state(
-        overrides={"tank": jnp.array([seeds[s] for s in plantwide_core.species])}
-    )
+    y0 = plant.initial_state(overrides={"tank": jnp.array([seeds[s] for s in plantwide_core.species])})
     k = plant.parameter_index(f"{plantwide_core.name}.muH")
     sic = plant._state_layout["tank"][0] + plantwide_core.species_index["SIC"]
     p0 = plant.parameter_values()

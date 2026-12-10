@@ -488,11 +488,7 @@ def test_unit_ports_are_lists(simple_model):
     mixer = MixerUnit(name="m", input_port_names=["a", "b"], model=simple_model)
     splitter = RatioSplitter(name="s", output_port_ratios={"x": 0.5, "y": 0.5}, model=simple_model)
     cstr = CSTRUnit(
-        name="t",
-        model=simple_model,
-        volume=1.0,
-        input_port_names=["inlet"],
-        conditions={"T": 293.15},
+        name="t", model=simple_model, volume=1.0, input_port_names=["inlet"], conditions={"T": 293.15}
     )
     for u in (mixer, splitter, cstr):
         assert isinstance(u, Unit)
@@ -1167,11 +1163,11 @@ def test_concentration_units_are_those_whose_state_leads_with_concentrations():
 
     plant, asm1, _adm1 = _bsm2_no_solve()
     is_conc = Plant._is_concentration_unit
-    assert is_conc(plant.units["tank1"])  # state == C
-    assert is_conc(plant.units["primary"])  # state == [C, Q_f]
+    assert is_conc(plant.units["tank1"])        # state == C
+    assert is_conc(plant.units["primary"])      # state == [C, Q_f]
     assert is_conc(StorageTank(name="store", model=asm1, volume=160.0))  # [C, V]
     assert not is_conc(plant.units["front_mix"])  # stateless
-    assert not is_conc(plant.units["settler"])  # layered, not [C, ...]
+    assert not is_conc(plant.units["settler"])    # layered, not [C, ...]
     # A unit with no model at all (a controller-like unit) is never indexable,
     # whatever its state size.
     assert not is_conc(SimpleNamespace(state_size=asm1.n_species))
@@ -1199,9 +1195,7 @@ def test_endpoint_error_taxonomy(make_cstr_plant):
     assert isinstance(exc_info.value, KeyError)
 
     # Unknown port on a known unit -> UnknownPortError (KeyError family).
-    with pytest.raises(
-        aquakin.UnknownPortError, match="has no destination port 'nope'"
-    ) as exc_info:
+    with pytest.raises(aquakin.UnknownPortError, match="has no destination port 'nope'") as exc_info:
         plant._parse_endpoint("tank.nope", role="destination")
     assert isinstance(exc_info.value, KeyError)
 

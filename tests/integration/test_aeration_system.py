@@ -22,11 +22,10 @@ from aquakin import (
     required_airflow,
 )
 
-_RHO_G = 9.80665 * 1000.0 / 1000.0  # rho_w * g (kPa per metre of water)
+_RHO_G = 9.80665 * 1000.0 / 1000.0   # rho_w * g (kPa per metre of water)
 
 
 # --- diffuser: SOTE, airflow ------------------------------------------------
-
 
 def test_effective_sote_from_depth_and_fouling():
     # explicit SOTE
@@ -34,17 +33,16 @@ def test_effective_sote_from_depth_and_fouling():
     # derived from sote_per_meter * depth (default 6 %/m)
     assert AerationSystem(depth=5.0).effective_sote() == pytest.approx(0.30)
     # fouling factor reduces it
-    assert AerationSystem(depth=5.0, sote=0.25, fouling_F=0.8).effective_sote() == pytest.approx(
-        0.20
-    )
+    assert AerationSystem(depth=5.0, sote=0.25, fouling_F=0.8).effective_sote() \
+        == pytest.approx(0.20)
 
 
 def test_required_airflow_matches_definition():
     """Q_air = SOTR / (SOTE·o2_per_air), SOTR = kLa·C_s,std·V / 1000 (kg/d)."""
     s = AerationSystem(depth=5.0, sote=0.20, standard_do_sat=9.09, o2_per_air=0.279)
     kla, V = 100.0, 1000.0
-    sotr = kla * 9.09 * V / 1000.0  # kg O2/d
-    expected = sotr / (0.20 * 0.279)  # m3/d
+    sotr = kla * 9.09 * V / 1000.0                     # kg O2/d
+    expected = sotr / (0.20 * 0.279)                   # m3/d
     assert float(required_airflow(kla, V, s)) == pytest.approx(expected, rel=1e-9)
 
 
@@ -58,10 +56,10 @@ def test_airflow_is_proportional_to_kla():
 
 # --- blower: discharge pressure + adiabatic power ---------------------------
 
-
 def test_discharge_pressure_from_submergence():
     s = AerationSystem(depth=5.0, sote=0.20, headloss_kpa=3.0)
-    assert s.discharge_pressure_kpa() == pytest.approx(101.325 + _RHO_G * 5.0 + 3.0, rel=1e-9)
+    assert s.discharge_pressure_kpa() == pytest.approx(
+        101.325 + _RHO_G * 5.0 + 3.0, rel=1e-9)
 
 
 def test_blower_power_adiabatic_closed_form():
@@ -86,12 +84,11 @@ def test_blower_power_is_linear_in_airflow():
 
 # --- energy kernel (drop-in for aeration_energy) ----------------------------
 
-
 def test_blower_energy_is_time_averaged_power_over_a_day():
     s = AerationSystem(depth=5.0, sote=0.20)
     t = jnp.array([0.0, 1.0])
     volumes = jnp.array([1000.0, 1333.0])
-    kla = jnp.array([[100.0, 200.0], [100.0, 200.0]])  # constant in time
+    kla = jnp.array([[100.0, 200.0], [100.0, 200.0]])   # constant in time
     # constant power -> energy = power * 24 h
     q = required_airflow(kla[0], volumes, s)
     power_kw = float(jnp.sum(blower_power_kw(q, s)))
@@ -115,7 +112,6 @@ def test_blower_airflow_total_is_the_trapezoidal_average_summed_over_tanks():
 
 # --- sizing summary ---------------------------------------------------------
 
-
 def test_design_summary_is_self_consistent():
     s = AerationSystem(depth=5.0, sote=0.20)
     dp = design_summary(100.0, 1000.0, s)
@@ -128,14 +124,13 @@ def test_design_summary_is_self_consistent():
 
 # --- validation -------------------------------------------------------------
 
-
 def test_validation():
     with pytest.raises(ValueError, match="depth must be > 0"):
         AerationSystem(depth=0.0, sote=0.2)
     with pytest.raises(ValueError, match="effective SOTE must be in"):
-        AerationSystem(depth=5.0, sote=1.5)  # > 1
+        AerationSystem(depth=5.0, sote=1.5)                 # > 1
     with pytest.raises(ValueError, match="effective SOTE must be in"):
-        AerationSystem(depth=5.0, sote=0.0)  # 0
+        AerationSystem(depth=5.0, sote=0.0)                 # 0
     with pytest.raises(ValueError, match="o2_per_air must be > 0"):
         AerationSystem(depth=5.0, sote=0.2, o2_per_air=0.0)
     with pytest.raises(ValueError, match="gamma must be > 1"):
@@ -143,7 +138,6 @@ def test_validation():
 
 
 # --- AD ---------------------------------------------------------------------
-
 
 def test_grad_through_blower_primitives():
     """jax.grad flows through required_airflow -> blower_power_kw, w.r.t. both the
@@ -162,9 +156,8 @@ def test_grad_through_blower_primitives():
 
     def power_by_depth(depth):
         s = AerationSystem(depth=depth, sote=0.20)
-        return jnp.sum(
-            blower_power_kw(required_airflow(jnp.array([100.0]), jnp.array([1000.0]), s), s)
-        )
+        return jnp.sum(blower_power_kw(
+            required_airflow(jnp.array([100.0]), jnp.array([1000.0]), s), s))
 
     gd = jax.grad(power_by_depth)(5.0)
     fd = (power_by_depth(5.001) - power_by_depth(4.999)) / 0.002

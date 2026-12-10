@@ -172,18 +172,14 @@ def test_a_study_is_renamed_with_the_name_typed_in_the_question(editor, project)
     ed.rename_study("base")
     ed.state.study_rename_to = "broken"
     ed.answer_study("go")
-    assert (
-        ed.state.message == f"rename study failed: {project / 'studies' / 'broken'} already exists"
-    )
+    assert ed.state.message == f"rename study failed: {project / 'studies' / 'broken'} already exists"
     ed.rename_study("base")
     ed.answer_study("cancel")
     assert [st["name"] for st in ed.state.studies] == ["base", "broken"]
     assert worker.count("rename_study") == 2
 
 
-def test_deleting_asks_first_and_moves_the_study_to_the_trash(
-    make_editor, project, in_process_runs
-):
+def test_deleting_asks_first_and_moves_the_study_to_the_trash(make_editor, project, in_process_runs):
     """A study without results is asked about without "Copy first"; one with
     results offers it, and the copy keeps them in the project."""
     ed, worker = make_editor(start_run=in_process_runs.start)

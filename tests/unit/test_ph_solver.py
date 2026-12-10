@@ -44,14 +44,9 @@ def test_analytic_derivative_matches_autodiff():
     across a range of [H+] and buffer loadings so the two cannot silently
     desync (the duplication risk in the audit)."""
     totals = dict(
-        tot_carbonate=2e-3,
-        tot_acetate=1e-3,
-        tot_propionate=5e-4,
-        tot_butyrate=3e-4,
-        tot_valerate=2e-4,
-        tot_ammonia=1.5e-3,
-        tot_phosphate=8e-4,
-        tot_sulfide=4e-4,
+        tot_carbonate=2e-3, tot_acetate=1e-3, tot_propionate=5e-4,
+        tot_butyrate=3e-4, tot_valerate=2e-4, tot_ammonia=1.5e-3,
+        tot_phosphate=8e-4, tot_sulfide=4e-4,
     )
     # Vectorise the (T, pH) grid with one vmap (one trace/compile of the residual
     # and its grad over the whole batch) instead of a Python double loop, which
@@ -59,15 +54,18 @@ def test_analytic_derivative_matches_autodiff():
     Ts = jnp.array([283.15, 293.15, 308.15])
     pHs = jnp.array([4.0, 6.0, 7.0, 8.5, 11.0, 13.0])
     Tg, pHg = jnp.meshgrid(Ts, pHs, indexing="ij")
-    K = jax.vmap(equilibrium_constants)(Tg.ravel())  # batched constants over T
+    K = jax.vmap(equilibrium_constants)(Tg.ravel())     # batched constants over T
     h = 10.0 ** (-pHg.ravel())
 
     def residual(hh, KK):
-        return charge_balance_residual(hh, strong_anion_eq=0.0, z_cation_eq=0.0, K=KK, **totals)
+        return charge_balance_residual(
+            hh, strong_anion_eq=0.0, z_cation_eq=0.0, K=KK, **totals)
 
-    analytic = jax.vmap(lambda hh, KK: charge_balance_residual_deriv(hh, K=KK, **totals))(h, K)
+    analytic = jax.vmap(lambda hh, KK: charge_balance_residual_deriv(
+        hh, K=KK, **totals))(h, K)
     auto = jax.vmap(jax.grad(residual))(h, K)
-    np.testing.assert_allclose(np.asarray(analytic), np.asarray(auto), rtol=1e-6, atol=1e-9)
+    np.testing.assert_allclose(np.asarray(analytic), np.asarray(auto),
+                               rtol=1e-6, atol=1e-9)
 
 
 def _bisection_reference(totals, T_kelvin=293.15, n=200):
@@ -163,9 +161,7 @@ def test_vmap_over_states():
     pH = jax.vmap(lambda c, z: solve_ph(tot_carbonate=c, z_cation_eq=z))(carb, zcat)
     assert pH.shape == (3,)
     # Each lane of the batched solve equals its own scalar solve.
-    single = [
-        float(solve_ph(tot_carbonate=c, z_cation_eq=z)) for c, z in zip(carb, zcat, strict=True)
-    ]
+    single = [float(solve_ph(tot_carbonate=c, z_cation_eq=z)) for c, z in zip(carb, zcat, strict=True)]
     np.testing.assert_allclose(np.asarray(pH), single, rtol=1e-12, atol=0.0)
 
 
@@ -173,7 +169,6 @@ def test_vmap_over_states():
 # adaptive while_loop wrapped in jax.lax.custom_root, so the pH sensitivity is
 # the analytic IFT tangent (one scalar solve at the root) rather than a
 # differentiate-through of the iteration. These pin that behaviour.
-
 
 def test_pH_independent_of_iteration_cap():
     """The adaptive loop stops at convergence, so the result is independent of the
@@ -199,18 +194,17 @@ def test_forward_and_reverse_ad_agree_and_match_fd():
     jacfwd -- the per-step Jacobian-materialisation path) and reverse-mode
     (jax.grad). They must agree with each other and with central finite
     differences (the IFT tangent is exact)."""
-
     def f(z):
         return solve_ph(tot_carbonate=2.0e-3, tot_ammonia=3.0e-3, z_cation_eq=z)
 
     z0 = 2.0e-3
     g_rev = float(jax.grad(f)(z0))
-    _, g_fwd = jax.jvp(f, (z0,), (1.0,))  # forward-mode directional derivative
+    _, g_fwd = jax.jvp(f, (z0,), (1.0,))      # forward-mode directional derivative
     g_fwd = float(g_fwd)
     eps = 1e-8
     fd = (float(f(z0 + eps)) - float(f(z0 - eps))) / (2 * eps)
     assert np.isfinite(g_rev) and np.isfinite(g_fwd)
-    assert g_fwd == pytest.approx(g_rev, rel=1e-9)  # both are the IFT tangent
+    assert g_fwd == pytest.approx(g_rev, rel=1e-9)      # both are the IFT tangent
     assert g_rev == pytest.approx(fd, rel=1e-5, abs=1e-6)
 
 
@@ -269,15 +263,10 @@ def test_no_nan_over_extreme_inputs():
     )
     pH = jax.vmap(
         lambda c, a, s, sa, zc: solve_ph(
-            tot_carbonate=c, tot_ammonia=a, tot_sulfide=s, strong_anion_eq=sa, z_cation_eq=zc
-        )
-    )(
-        cases["tot_carbonate"],
-        cases["tot_ammonia"],
-        cases["tot_sulfide"],
-        cases["strong_anion_eq"],
-        cases["z_cation_eq"],
-    )
+            tot_carbonate=c, tot_ammonia=a, tot_sulfide=s,
+            strong_anion_eq=sa, z_cation_eq=zc)
+    )(cases["tot_carbonate"], cases["tot_ammonia"], cases["tot_sulfide"],
+      cases["strong_anion_eq"], cases["z_cation_eq"])
     assert bool(jnp.all(jnp.isfinite(pH)))
 
 
@@ -304,16 +293,13 @@ def test_extreme_inputs_converge_within_default_cap():
     K = equilibrium_constants(jnp.asarray(T_REF_20C))
     f = charge_balance_residual(10.0 ** (-pH), K=K, **totals, **charges)
     # Relative to the charges in play; a converged root leaves rounding only.
-    scale = (
-        sum(totals.values()) + jnp.abs(charges["strong_anion_eq"]) + jnp.abs(charges["z_cation_eq"])
-    )
+    scale = sum(totals.values()) + jnp.abs(charges["strong_anion_eq"]) + jnp.abs(charges["z_cation_eq"])
     assert float(jnp.max(jnp.abs(f) / scale)) < 1e-10
 
 
 def test_gradient_correct_in_weak_buffer_regime():
     """AD through the safeguarded iteration is the exact implicit-function-theorem
     sensitivity even where a bare Newton step would diverge."""
-
     def f(san):
         return solve_ph(tot_carbonate=1e-3, strong_anion_eq=san)
 
@@ -328,18 +314,13 @@ def test_gradient_correct_in_weak_buffer_regime():
 # ----- Ionic-strength activity corrections (issue #205) --------------------
 
 
+
 def test_activity_none_is_bit_identical_to_default():
     """activity_model='none' must reproduce the historic concentration-based
     solver exactly -- this is what keeps every validated BSM2/WATS result
     recoverable bit-for-bit."""
-    kw = dict(
-        tot_carbonate=3e-3,
-        tot_ammonia=4e-3,
-        tot_phosphate=1e-3,
-        strong_anion_eq=2e-3,
-        z_cation_eq=5e-3,
-        T_kelvin=308.15,
-    )
+    kw = dict(tot_carbonate=3e-3, tot_ammonia=4e-3, tot_phosphate=1e-3,
+              strong_anion_eq=2e-3, z_cation_eq=5e-3, T_kelvin=308.15)
     assert float(solve_ph(**kw)) == float(solve_ph(**kw, activity_model="none"))
 
 
@@ -369,8 +350,9 @@ def test_pure_water_in_inert_salt_stays_neutral(model, I):
     *measurable* activity pH stays at the neutral value at any ionic strength.
     This is the decisive check on the activity-pH formulation -log10(g_H [H+])."""
     T = 298.15
-    neutral = float(solve_ph(T_kelvin=T))  # no salt
-    salted = float(solve_ph(T_kelvin=T, activity_model=model, ionic_strength_strong=I))
+    neutral = float(solve_ph(T_kelvin=T))                      # no salt
+    salted = float(solve_ph(T_kelvin=T, activity_model=model,
+                            ionic_strength_strong=I))
     assert salted == pytest.approx(neutral, abs=1e-4)
 
 
@@ -391,39 +373,26 @@ def test_activity_reduces_to_none_at_low_strength(model):
     the buffer's own dissolved ions contribute, so the two coincide only in the
     dilute limit.)"""
     kw = dict(tot_carbonate=1e-6, z_cation_eq=1e-6, T_kelvin=298.15)
-    assert float(solve_ph(**kw, activity_model=model, ionic_strength_strong=0.0)) == pytest.approx(
-        float(solve_ph(**kw)), abs=2e-3
-    )
+    assert float(solve_ph(**kw, activity_model=model,
+                          ionic_strength_strong=0.0)) == pytest.approx(
+        float(solve_ph(**kw)), abs=2e-3)
 
 
 def test_activity_solve_is_converged():
     """The coupled ionic-strength / [H+] fixed point is converged at n_iter=40
     (more iterations do not move it)."""
-    kw = dict(
-        tot_carbonate=5e-3,
-        tot_ammonia=3e-3,
-        z_cation_eq=5e-3,
-        T_kelvin=308.15,
-        activity_model="davies",
-        ionic_strength_strong=0.1,
-    )
+    kw = dict(tot_carbonate=5e-3, tot_ammonia=3e-3, z_cation_eq=5e-3,
+              T_kelvin=308.15, activity_model="davies",
+              ionic_strength_strong=0.1)
     assert float(solve_ph(**kw, n_iter=40)) == pytest.approx(
-        float(solve_ph(**kw, n_iter=80)), abs=1e-8
-    )
+        float(solve_ph(**kw, n_iter=80)), abs=1e-8)
 
 
 def test_activity_gradient_matches_fd():
     """AD through the activity-coupled solve is finite and matches central FD."""
-
     def f(z):
-        return solve_ph(
-            tot_carbonate=5e-3,
-            z_cation_eq=z,
-            T_kelvin=308.15,
-            activity_model="davies",
-            ionic_strength_strong=0.1,
-        )
-
+        return solve_ph(tot_carbonate=5e-3, z_cation_eq=z, T_kelvin=308.15,
+                        activity_model="davies", ionic_strength_strong=0.1)
     z0 = 5e-3
     g = float(jax.grad(f)(z0))
     assert np.isfinite(g)
@@ -436,16 +405,9 @@ def test_activity_forward_and_reverse_ad_agree():
     """The coupled (h, I) activity path is also wrapped in custom_root, so its
     gradient is the 2x2 implicit-function-theorem tangent. Forward-mode (jvp) and
     reverse-mode (grad) must agree -- and both match FD."""
-
     def f(z):
-        return solve_ph(
-            tot_carbonate=5e-3,
-            z_cation_eq=z,
-            T_kelvin=308.15,
-            activity_model="davies",
-            ionic_strength_strong=0.1,
-        )
-
+        return solve_ph(tot_carbonate=5e-3, z_cation_eq=z, T_kelvin=308.15,
+                        activity_model="davies", ionic_strength_strong=0.1)
     z0 = 5e-3
     g_rev = float(jax.grad(f)(z0))
     _, g_fwd = jax.jvp(f, (z0,), (1.0,))
@@ -466,16 +428,12 @@ def test_activity_no_nan_over_extreme_inputs(model):
     bracketing could then never recover from (most extreme cases returned NaN)."""
     rng = np.random.default_rng(0)
     n = 400
-    sa = rng.uniform(0.0, 0.5, n)  # strong-anion charge / ionic strength
+    sa = rng.uniform(0.0, 0.5, n)            # strong-anion charge / ionic strength
     cb = 10.0 ** rng.uniform(-6, -1, n)
     pH = jax.vmap(
         lambda c, s: solve_ph(
-            tot_carbonate=c,
-            tot_ammonia=2e-3,
-            strong_anion_eq=s,
-            activity_model=model,
-            ionic_strength_strong=s,
-        )
+            tot_carbonate=c, tot_ammonia=2e-3, strong_anion_eq=s,
+            activity_model=model, ionic_strength_strong=s)
     )(jnp.asarray(cb), jnp.asarray(sa))
     assert bool(jnp.all(jnp.isfinite(pH)))
 
@@ -518,24 +476,12 @@ def test_activity_solve_zeroes_both_residuals(model, regime):
     K = equilibrium_constants(jnp.asarray(T_REF_20C))
     Kc, g1 = _conditional_constants(K, I, debye_huckel_A(jnp.asarray(T_REF_20C)), model)
     h = 10.0 ** (-pH) / g1  # the returned pH is -log10(g1 [H+])
-    all_totals = {
-        k: totals.get(k, jnp.zeros(n))
-        for k in (
-            "tot_carbonate",
-            "tot_acetate",
-            "tot_propionate",
-            "tot_butyrate",
-            "tot_valerate",
-            "tot_ammonia",
-            "tot_phosphate",
-            "tot_sulfide",
-        )
-    }
+    all_totals = {k: totals.get(k, jnp.zeros(n)) for k in (
+        "tot_carbonate", "tot_acetate", "tot_propionate", "tot_butyrate",
+        "tot_valerate", "tot_ammonia", "tot_phosphate", "tot_sulfide")}
     f1 = charge_balance_residual(h, K=Kc, **all_totals, **charges)
     f2 = _ionic_strength_total(h, Kc, jnp.zeros(n), totals=all_totals) - I
-    scale = (
-        sum(totals.values()) + jnp.abs(charges["strong_anion_eq"]) + jnp.abs(charges["z_cation_eq"])
-    )
+    scale = sum(totals.values()) + jnp.abs(charges["strong_anion_eq"]) + jnp.abs(charges["z_cation_eq"])
     # A converged root leaves rounding only (measured below 1e-12 for both).
     assert float(jnp.max(jnp.abs(f1) / scale)) < 1e-10
     assert float(jnp.max(jnp.abs(f2) / I)) < 1e-10
@@ -547,10 +493,9 @@ def test_activity_gradient_finite_at_degenerate_point(model):
     input -- all-zero totals with zero ionic strength -- the 2x2 can go near-
     singular, so the determinant is floored to keep the gradient finite (#382).
     Both the forward value and its gradient must stay finite there."""
-
     def f(s):
-        return solve_ph(strong_anion_eq=s, activity_model=model, ionic_strength_strong=s)
-
+        return solve_ph(strong_anion_eq=s, activity_model=model,
+                        ionic_strength_strong=s)
     assert np.isfinite(float(f(0.0)))
     g0 = float(jax.grad(f)(0.0))
     assert np.isfinite(g0)
@@ -564,9 +509,8 @@ def test_activity_gradient_finite_at_degenerate_point(model):
 
     # And at the issue's extreme buffered point, against a central difference.
     def buffered(s):
-        return solve_ph(
-            tot_carbonate=1e-3, strong_anion_eq=s, activity_model=model, ionic_strength_strong=s
-        )
+        return solve_ph(tot_carbonate=1e-3, strong_anion_eq=s, activity_model=model,
+                        ionic_strength_strong=s)
 
     g = float(jax.grad(buffered)(0.01))
     assert np.isfinite(g)
@@ -582,17 +526,10 @@ def test_activity_clamp_inactive_at_physical_root():
     #382 safeguard cannot perturb the converged pH. (A digester/sewer I is
     ~0.01-0.2 M; _I_MAX is 10 M.)"""
     from aquakin.core.ph_solver import _I_MAX
-
     for I_strong in (1e-3, 0.05, 0.25):
-        pH, I = solve_ph(
-            tot_carbonate=5e-3,
-            tot_ammonia=3e-3,
-            z_cation_eq=5e-3,
-            T_kelvin=308.15,
-            activity_model="davies",
-            ionic_strength_strong=I_strong,
-            return_ionic_strength=True,
-        )
+        pH, I = solve_ph(tot_carbonate=5e-3, tot_ammonia=3e-3, z_cation_eq=5e-3,
+                         T_kelvin=308.15, activity_model="davies",
+                         ionic_strength_strong=I_strong, return_ionic_strength=True)
         assert np.isfinite(float(pH))
         assert float(I) < 0.1 * _I_MAX
 
@@ -601,14 +538,8 @@ def test_activity_pH_independent_of_iteration_cap():
     """The ionic-strength loop stops once the ionic strength has settled, and
     each pH solve inside it once [H+] has, so the activity-path pH is independent
     of the n_iter cap once it exceeds the (small) count needed."""
-    kw = dict(
-        tot_carbonate=5e-3,
-        tot_ammonia=3e-3,
-        z_cation_eq=5e-3,
-        T_kelvin=308.15,
-        activity_model="davies",
-        ionic_strength_strong=0.1,
-    )
+    kw = dict(tot_carbonate=5e-3, tot_ammonia=3e-3, z_cation_eq=5e-3,
+              T_kelvin=308.15, activity_model="davies", ionic_strength_strong=0.1)
     ref = float(solve_ph(**kw, n_iter=200))
     for cap in (15, 25, 40, 200):
         assert float(solve_ph(**kw, n_iter=cap)) == pytest.approx(ref, abs=1e-10)
@@ -629,30 +560,20 @@ def test_activity_ionic_strength_does_not_double_count_strong_cations():
     from aquakin.core.speciation import build_ph_derived_fn
 
     species_index = {"S_cat": 0, "S_CO2": 1}
-    base = dict(
-        field="pH",
-        temperature_field="T",
-        temperature_units="kelvin",
-        activity_model="davies",
-        n_iter=60,
-        totals={"carbonate": {"species": "S_CO2", "molar_mass": 12000}},
-    )
-    c = 5.0e-3  # eq/L of monovalent cation charge (buffer scale)
-    co2 = 5.0e-3 * 12000  # gC/m3 so tot_carbonate == 5e-3 mol/L
+    base = dict(field="pH", temperature_field="T", temperature_units="kelvin",
+                activity_model="davies", n_iter=60,
+                totals={"carbonate": {"species": "S_CO2", "molar_mass": 12000}})
+    c = 5.0e-3                # eq/L of monovalent cation charge (buffer scale)
+    co2 = 5.0e-3 * 12000      # gC/m3 so tot_carbonate == 5e-3 mol/L
 
     # (A) the cation as an explicit strong_cations state (molar_mass 1 -> eq == C)
     fn_state, _, _ = build_ph_derived_fn(
-        {
-            **base,
-            "z_cation_eq": 0.0,
-            "strong_cations": [{"species": "S_cat", "molar_mass": 1.0, "charge": 1}],
-        },
-        species_index,
-    )
+        {**base, "z_cation_eq": 0.0,
+         "strong_cations": [{"species": "S_cat", "molar_mass": 1.0, "charge": 1}]},
+        species_index)
     # (B) the same cation charge as the fixed monovalent offset, no strong state
     fn_offset, _, _ = build_ph_derived_fn(
-        {**base, "z_cation_eq": c, "strong_cations": []}, species_index
-    )
+        {**base, "z_cation_eq": c, "strong_cations": []}, species_index)
 
     cond = {"T": jnp.array([308.15])}
     pH_state = float(fn_state(jnp.array([c, co2]), None, cond, 0)["pH"])

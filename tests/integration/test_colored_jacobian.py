@@ -32,19 +32,18 @@ from tests.helpers import reject_colored_pattern
 # Synthetic sparse RHS (fast, no plant) -- the coloring/reconstruction math.
 # --------------------------------------------------------------------------
 
-
 def _synthetic_rhs(n=12, seed=0):
     """A nonlinear RHS whose Jacobian has a known block-sparse pattern."""
     rng = np.random.default_rng(seed)
     A = np.zeros((n, n))
     for b in range(0, n - n % 4, 4):
-        A[b : b + 4, b : b + 4] = rng.standard_normal((4, 4))  # dense 4-blocks
+        A[b:b + 4, b:b + 4] = rng.standard_normal((4, 4))   # dense 4-blocks
     A[0, n - 4] = 1.3
-    A[n - 3, 2] = -0.7  # off-diagonal links
+    A[n - 3, 2] = -0.7                                       # off-diagonal links
     Aj = jnp.asarray(A)
 
     def rhs(y):
-        return jnp.tanh(Aj @ y) + 0.1 * y  # Jacobian sparsity == A | I
+        return jnp.tanh(Aj @ y) + 0.1 * y                   # Jacobian sparsity == A | I
 
     truth = (np.abs(A) > 0) | np.eye(n, dtype=bool)
     return rhs, truth
@@ -62,7 +61,7 @@ def test_greedy_color_is_structurally_orthogonal():
 def test_pattern_is_superset_of_truth():
     rhs, truth = _synthetic_rhs()
     P = jacobian_sparsity_pattern(rhs, jnp.ones(truth.shape[0]), n_probe=16, seed=1)
-    assert np.all(P[truth])  # superset: covers every true nonzero
+    assert np.all(P[truth])                       # superset: covers every true nonzero
 
 
 def test_pattern_captures_small_natural_scale_column():
@@ -75,21 +74,15 @@ def test_pattern_captures_small_natural_scale_column():
     regime. Regression for the colored-Jacobian fall-back on the soluble-holdup
     BSM2 plant, whose settled hydrogen column was being dropped."""
     K = 1.0e-8
-    BIG = 1.0e6  # a stiff large-scale block, as biomass/settling are in the plant
-
+    BIG = 1.0e6   # a stiff large-scale block, as biomass/settling are in the plant
     def rhs(y):
         a, b, u, v = y
-        inh = 1.0 / (1.0 + u / K)  # steep at u~K, flat (slope->0) at u>>K
-        return jnp.array(
-            [
-                inh * a,  # column (a <- u): steep only near u~K
-                -2.0 * b,
-                -1.0 * u + 1.0,
-                -BIG * v + BIG * b,
-            ]
-        )  # large block -> big max|J| at probes
-
-    y0 = jnp.array([1.0, 1.0, K, 1.0])  # u sits at its inhibition knee
+        inh = 1.0 / (1.0 + u / K)              # steep at u~K, flat (slope->0) at u>>K
+        return jnp.array([inh * a,             # column (a <- u): steep only near u~K
+                          -2.0 * b,
+                          -1.0 * u + 1.0,
+                          -BIG * v + BIG * b])  # large block -> big max|J| at probes
+    y0 = jnp.array([1.0, 1.0, K, 1.0])         # u sits at its inhibition knee
     P = jacobian_sparsity_pattern(rhs, y0, n_probe=8, seed=0)
     assert P[0, 2], "steep small-natural-scale column missed under a large Jacobian scale"
     rf, _ = build_colored_root_finder(rhs, y0, rtol=1e-3, atol=1e-3, n_probe=8)
@@ -127,20 +120,21 @@ def test_pattern_coverage_misses_counts_entries_outside_the_pattern():
     assert cj.pattern_coverage_misses(rhs, states, full) == (0, 0.0)
 
     lacks = full.copy()
-    lacks[1, 0] = False  # the real small-row link
+    lacks[1, 0] = False                                  # the real small-row link
     count, worst = cj.pattern_coverage_misses(rhs, states, lacks)
-    assert count == 2  # once per state
-    assert worst == pytest.approx(1.0)  # as large as its row
+    assert count == 2                                    # once per state
+    assert worst == pytest.approx(1.0)                   # as large as its row
 
     noise = full.copy()
-    noise[2, 0] = False  # only a 1e-30 link
+    noise[2, 0] = False                                  # only a 1e-30 link
     assert cj.pattern_coverage_misses(rhs, states, noise) == (0, 0.0)
 
 
 def test_colored_reconstruction_is_exact_synthetic():
     rhs, _ = _synthetic_rhs(n=12)
-    rf, n_colors = build_colored_root_finder(rhs, jnp.ones(12), rtol=1e-3, atol=1e-3, n_probe=16)
-    assert n_colors <= 5  # ~ widest dense block
+    rf, n_colors = build_colored_root_finder(
+        rhs, jnp.ones(12), rtol=1e-3, atol=1e-3, n_probe=16)
+    assert n_colors <= 5                          # ~ widest dense block
     rng = np.random.default_rng(3)
     for _ in range(6):
         y = jnp.asarray(rng.standard_normal(12))
@@ -152,7 +146,8 @@ def test_materialize_colored_jacobian_equals_jacfwd_on_support():
     the adjoint/steady builders) reconstructs ``jax.jacfwd`` exactly on the
     pattern's support."""
     rhs, _ = _synthetic_rhs(n=12)
-    rf, _ = build_colored_root_finder(rhs, jnp.ones(12), rtol=1e-3, atol=1e-3, n_probe=16)
+    rf, _ = build_colored_root_finder(
+        rhs, jnp.ones(12), rtol=1e-3, atol=1e-3, n_probe=16)
     rng = np.random.default_rng(5)
     for _ in range(5):
         y = jnp.asarray(rng.standard_normal(12))
@@ -179,10 +174,8 @@ def test_state_jacobian_dense_and_colored():
     y = jnp.asarray(np.random.default_rng(7).standard_normal(n))
     step = 1e-6
     fd = np.stack(
-        [
-            (rhs(t, y + step * e, scale) - rhs(t, y - step * e, scale)) / (2 * step)
-            for e in np.eye(n)
-        ],
+        [(rhs(t, y + step * e, scale) - rhs(t, y - step * e, scale)) / (2 * step)
+         for e in np.eye(n)],
         axis=1,
     )
 
@@ -198,8 +191,7 @@ def test_state_jacobian_dense_and_colored():
     off = ~np.eye(n, dtype=bool)
     assert np.count_nonzero(np.asarray(dense)[off]) == np.count_nonzero(truth[off])
     diagonal, _ = build_colored_root_finder(
-        rhs_y, jnp.ones(n), rtol=1e-3, atol=1e-3, probe_pattern=np.eye(n, dtype=bool)
-    )
+        rhs_y, jnp.ones(n), rtol=1e-3, atol=1e-3, probe_pattern=np.eye(n, dtype=bool))
     masked = np.asarray(cj.state_jacobian(rhs, diagonal)(t, y, scale))
     assert np.all(masked[off] == 0.0)
 
@@ -216,10 +208,10 @@ def test_colored_jacobian_guard_passes_and_warns():
     # Drop a genuine off-diagonal coupling from the pattern -> the colored matrix
     # no longer matches the dense one, so the guard must warn and return False.
     import equinox as eqx
-
-    bad_pattern = np.array(rf.pattern)  # writable copy (jax array is read-only)
-    bad_pattern[0, 12 - 4] = 0.0  # the A[0, n-4] = 1.3 link
-    rf_bad = eqx.tree_at(lambda r: r.pattern, rf, jnp.asarray(bad_pattern, dtype=rf.pattern.dtype))
+    bad_pattern = np.array(rf.pattern)    # writable copy (jax array is read-only)
+    bad_pattern[0, 12 - 4] = 0.0          # the A[0, n-4] = 1.3 link
+    rf_bad = eqx.tree_at(lambda r: r.pattern, rf,
+                         jnp.asarray(bad_pattern, dtype=rf.pattern.dtype))
     with pytest.warns(RuntimeWarning, match="falling back to dense"):
         ok = cj.colored_jacobian_guard(rhs, y0, rf_bad, context="test")
     assert ok is False
@@ -228,7 +220,6 @@ def test_colored_jacobian_guard_passes_and_warns():
 # --------------------------------------------------------------------------
 # Plant integration (BSM1) -- correctness of the wired solve.
 # --------------------------------------------------------------------------
-
 
 @pytest.fixture(scope="module")
 def bsm1():
@@ -241,25 +232,12 @@ def bsm1():
     def make(use_takacs=True):
         asm1 = aquakin.load_model("asm1")
         p = build_bsm1(model=asm1, use_takacs=use_takacs)
-        C0 = asm1.concentrations(
-            {
-                "SI": 30.0,
-                "SS": 69.5,
-                "XI": 51.2,
-                "XS": 202.32,
-                "XB_H": 28.17,
-                "SNH": 31.56,
-                "SND": 6.95,
-                "XND": 10.59,
-                "SALK": 7.0,
-            }
-        )
-        inf = InfluentSeries(
-            t=jnp.array([0.0, 100.0]),
-            Q=jnp.full((2,), BSM1_Q_AVG),
-            C=jnp.tile(C0, (2, 1)),
-            model=asm1,
-        )
+        C0 = asm1.concentrations({
+            "SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
+            "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0})
+        inf = InfluentSeries(t=jnp.array([0.0, 100.0]),
+                             Q=jnp.full((2,), BSM1_Q_AVG),
+                             C=jnp.tile(C0, (2, 1)), model=asm1)
         p.add_influent("feed", inf, to="inlet_mix.fresh")
         y0 = bsm1_warm_start(p)
         return p, y0
@@ -290,15 +268,9 @@ def test_plant_pattern_superset_over_trajectory(bsm1):
     rhs = _rhs_at(plant, y0, params)
     P = jacobian_sparsity_pattern(rhs, y0, n_probe=24)
     # gather real trajectory states and check each state's J nonzeros are covered
-    sol = plant.solve(
-        t_span=(0.0, 6.0),
-        t_eval=jnp.linspace(0.0, 6.0, 60),
-        params=params,
-        y0=y0,
-        rtol=1e-5,
-        atol=1e-3,
-        integrator=aquakin.IntegratorConfig(max_steps=2_000_000),
-    )
+    sol = plant.solve(t_span=(0.0, 6.0), t_eval=jnp.linspace(0.0, 6.0, 60),
+                      params=params, y0=y0, rtol=1e-5, atol=1e-3,
+                      integrator=aquakin.IntegratorConfig(max_steps=2_000_000))
     fj = jax.jit(jax.jacfwd(rhs))
     for row in np.asarray(sol.state):
         J = np.asarray(fj(jnp.maximum(jnp.asarray(row), 0.0)))
@@ -316,21 +288,14 @@ def test_forward_pattern_covers_the_takacs_trajectory(bsm1):
     settler profile missed it."""
     plant, y0 = bsm1()
     params = plant.default_parameters()
-    sol = plant.solve(
-        t_span=(0.0, 8.0),
-        t_eval=jnp.linspace(0.0, 8.0, 41),
-        params=params,
-        y0=y0,
-        rtol=1e-5,
-        atol=1e-3,
-        integrator=aquakin.IntegratorConfig(max_steps=2_000_000),
-    )
+    sol = plant.solve(t_span=(0.0, 8.0), t_eval=jnp.linspace(0.0, 8.0, 41),
+                      params=params, y0=y0, rtol=1e-5, atol=1e-3,
+                      integrator=aquakin.IntegratorConfig(max_steps=2_000_000))
     rf = plant._colored.forward_root_finder(0.0, y0, params, 1e-5, 1e-3)
-    assert rf is not None  # guard passed
+    assert rf is not None                                   # guard passed
     rhs = _rhs_at(plant, y0, params)
     count, worst = cj.pattern_coverage_misses(
-        rhs, list(np.asarray(sol.state)), rf.pattern, row_rtol=1e-9, abs_floor=0.0
-    )
+        rhs, list(np.asarray(sol.state)), rf.pattern, row_rtol=1e-9, abs_floor=0.0)
     assert count == 0, f"{count} trajectory entries missed ({worst:.1e} of its row)"
 
 
@@ -356,12 +321,14 @@ def test_plant_colored_solve_matches_default(bsm1):
     plant, y0 = bsm1()
     params = plant.default_parameters()
     te = jnp.linspace(0.0, 8.0, 41)
-    kw = dict(t_span=(0.0, 8.0), t_eval=te, params=params, y0=y0, rtol=1e-5, atol=1e-3)
-    s_def = plant.solve(**kw, integrator=aquakin.IntegratorConfig(max_steps=2_000_000))
+    kw = dict(t_span=(0.0, 8.0), t_eval=te, params=params, y0=y0,
+              rtol=1e-5, atol=1e-3)
+    s_def = plant.solve(
+        **kw, integrator=aquakin.IntegratorConfig(max_steps=2_000_000))
     s_col = plant.solve(
-        **kw, integrator=aquakin.IntegratorConfig(max_steps=2_000_000, colored_jacobian=True)
-    )
-    assert plant._colored._root_finder[2] is True  # guard passed
+        **kw, integrator=aquakin.IntegratorConfig(
+            max_steps=2_000_000, colored_jacobian=True))
+    assert plant._colored._root_finder[2] is True          # guard passed
     a, b = np.asarray(s_def.state), np.asarray(s_col.state)
     assert np.all(np.isfinite(b))
     rel = np.max(np.abs(a - b) / (np.abs(a) + 1e-6))
@@ -373,28 +340,19 @@ def test_plant_colored_gradient_matches_default(bsm1):
     plant, y0 = bsm1()
     base = plant.default_parameters()
     # build the colored RF concretely first (the pattern needs concrete arrays)
-    plant.solve(
-        t_span=(0.0, 0.1),
-        t_eval=jnp.array([0.1]),
-        params=base,
-        y0=y0,
-        rtol=1e-4,
-        atol=1e-3,
-        integrator=aquakin.IntegratorConfig(max_steps=1_000_000, colored_jacobian=True),
-    )
+    plant.solve(t_span=(0.0, 0.1), t_eval=jnp.array([0.1]), params=base, y0=y0,
+                rtol=1e-4, atol=1e-3,
+                integrator=aquakin.IntegratorConfig(
+                    max_steps=1_000_000, colored_jacobian=True))
     assert plant._colored._root_finder[2] is True
 
     def loss(scale, colored):
-        s = plant.solve(
-            t_span=(0.0, 3.0),
-            t_eval=jnp.array([3.0]),
-            params=base * scale,
-            y0=y0,
-            diff=aquakin.DifferentiationConfig(method="through_solve"),
-            rtol=1e-5,
-            atol=1e-3,
-            integrator=aquakin.IntegratorConfig(max_steps=2_000_000, colored_jacobian=colored),
-        )
+        s = plant.solve(t_span=(0.0, 3.0), t_eval=jnp.array([3.0]),
+                        params=base * scale, y0=y0,
+                        diff=aquakin.DifferentiationConfig(method="through_solve"),
+                        rtol=1e-5, atol=1e-3,
+                        integrator=aquakin.IntegratorConfig(
+                            max_steps=2_000_000, colored_jacobian=colored))
         return jnp.sum(s.state[-1] ** 2)
 
     g_def = jax.grad(lambda s: loss(s, False))(1.0)
@@ -415,14 +373,9 @@ def test_colored_rejected_with_events(bsm1):
     params = plant.default_parameters()
     ev = [aquakin.Event(at_times=[1.0])]
     with pytest.raises(ValueError, match="colored_jacobian"):
-        plant.solve(
-            t_span=(0.0, 2.0),
-            t_eval=jnp.array([2.0]),
-            params=params,
-            y0=y0,
-            events=ev,
-            integrator=aquakin.IntegratorConfig(colored_jacobian=True),
-        )
+        plant.solve(t_span=(0.0, 2.0), t_eval=jnp.array([2.0]), params=params,
+                    y0=y0, events=ev,
+                    integrator=aquakin.IntegratorConfig(colored_jacobian=True))
 
 
 # --------------------------------------------------------------------------
@@ -459,8 +412,8 @@ def test_colored_solve_keeps_the_dense_solver_on_a_rejected_pattern(cstr_plant, 
     params = cstr_plant.default_parameters()
     with pytest.warns(RuntimeWarning, match="falling back to dense"):
         colored = cstr_plant.solve(
-            **_TANK_SOLVE, params=params, integrator=aquakin.IntegratorConfig(colored_jacobian=True)
-        )
+            **_TANK_SOLVE, params=params,
+            integrator=aquakin.IntegratorConfig(colored_jacobian=True))
     dense = cstr_plant.solve(**_TANK_SOLVE, params=params)
     np.testing.assert_array_equal(np.asarray(colored.state), np.asarray(dense.state))
 
@@ -475,13 +428,9 @@ def test_a_colored_solve_integrates_with_the_requested_order(cstr_plant, order):
     params = cstr_plant.default_parameters()
 
     def solve(colored):
-        return np.asarray(
-            cstr_plant.solve(
-                **_TANK_SOLVE,
-                params=params,
-                integrator=aquakin.IntegratorConfig(order=order, colored_jacobian=colored),
-            ).state
-        )
+        return np.asarray(cstr_plant.solve(
+            **_TANK_SOLVE, params=params,
+            integrator=aquakin.IntegratorConfig(order=order, colored_jacobian=colored)).state)
 
     colored = solve(True)
     assert cstr_plant._colored._root_finder[2] is True
@@ -495,9 +444,8 @@ def test_a_colored_solver_takes_each_solves_newton_tolerances(cstr_plant):
     from aquakin.integrate._solver import NEWTON_TOL_FACTOR
 
     params = cstr_plant.default_parameters()
-    cstr_plant.solve(
-        **_TANK_SOLVE, params=params, integrator=aquakin.IntegratorConfig(colored_jacobian=True)
-    )
+    cstr_plant.solve(**_TANK_SOLVE, params=params,
+                     integrator=aquakin.IntegratorConfig(colored_jacobian=True))
     y0 = _TANK_SOLVE["y0"]
     atol = jnp.full(y0.shape, 1e-6)
     solver = cstr_plant._colored.jacobian_solver(None, 0.0, y0, params, 1e-4, atol, order=3)
@@ -518,7 +466,7 @@ def test_auto_colors_the_forward_solve_from_the_size_gate(make_cstr_plant):
     assert small._colored._root_finder is None
 
     gated = make_cstr_plant()
-    gated._COLORED_MIN_STATES = 2  # this instance only
+    gated._COLORED_MIN_STATES = 2                          # this instance only
     colored = np.asarray(gated.solve(**_TANK_SOLVE, params=params).state)
     assert gated.colored_jacobian_decision() == ("colored", 2)
     assert gated._colored._root_finder[2] is True
@@ -535,12 +483,10 @@ def test_staggered_sensitivity_uses_the_dense_jacobian_on_a_rejected_pattern(
 
     def sensitivity(plant):
         settings = aquakin.plant.PlantSensitivitySettings(
-            rtol=_TANK_SOLVE["rtol"], atol=_TANK_SOLVE["atol"], corrector="staggered"
-        )
+            rtol=_TANK_SOLVE["rtol"], atol=_TANK_SOLVE["atol"], corrector="staggered")
         window = {k: _TANK_SOLVE[k] for k in ("t_span", "t_eval", "y0")}
         _, _, S = plant.solve_sensitivity(
-            plant.default_parameters(), ["simple_decay.A_to_B.k"], settings=settings, **window
-        )
+            plant.default_parameters(), ["simple_decay.A_to_B.k"], settings=settings, **window)
         return np.asarray(S)
 
     accepted = make_cstr_plant()
@@ -563,11 +509,9 @@ def test_a_first_colored_solve_under_tracing_runs_dense(cstr_plant):
 
     def final_A(scale, colored):
         sol = cstr_plant.solve(
-            **_TANK_SOLVE,
-            params=params * scale,
+            **_TANK_SOLVE, params=params * scale,
             diff=aquakin.DifferentiationConfig(method="through_solve"),
-            integrator=aquakin.IntegratorConfig(colored_jacobian=colored),
-        )
+            integrator=aquakin.IntegratorConfig(colored_jacobian=colored))
         return sol.state[-1, 0]
 
     g_colored = jax.grad(final_A)(1.0, True)
@@ -579,7 +523,6 @@ def test_a_first_colored_solve_under_tracing_runs_dense(cstr_plant):
 # --------------------------------------------------------------------------
 # BSM2 (slow) -- the large stiff plant the optimization targets.
 # --------------------------------------------------------------------------
-
 
 @pytest.mark.slow
 def test_colored_bsm2_soluble_holdup_no_fallback():
@@ -601,13 +544,10 @@ def test_colored_bsm2_soluble_holdup_no_fallback():
     asm1 = bsm2_asm1_model()
     adm1 = aquakin.load_model("adm1")
     params = bsm2_parameters(asm1, adm1)
-    p = build_bsm2(
-        asm1_model=asm1,
-        adm1_model=adm1,
-        do_temperature_correction=True,
-        temperature_model=HeatBalanceTemperature(),
-        settler_soluble_holdup=True,
-    )
+    p = build_bsm2(asm1_model=asm1, adm1_model=adm1,
+                   do_temperature_correction=True,
+                   temperature_model=HeatBalanceTemperature(),
+                   settler_soluble_holdup=True)
     p.add_influent("feed", bsm2_constant_influent(asm1, T=BSM2_CONSTANT_INFLUENT_T))
     y0 = p.steady_state(params, y0=bsm2_warm_start(p)).state
     # The colored root finder is built and guarded once, at the solve's start
@@ -615,15 +555,11 @@ def test_colored_bsm2_soluble_holdup_no_fallback():
     # regression. (That the colored solve tracks the dense trajectory is
     # test_plant_colored_solve_matches_default's job.)
     s_col = p.solve(
-        t_span=(0.0, 0.25),
-        t_eval=jnp.array([0.25]),
-        params=params,
-        y0=y0,
-        rtol=1e-4,
-        atol=1e-3,
-        integrator=aquakin.IntegratorConfig(max_steps=8_000_000, colored_jacobian=True),
-    )
-    assert p._colored._root_finder[2] is True  # guard passed: colored, not dense
+        t_span=(0.0, 0.25), t_eval=jnp.array([0.25]), params=params, y0=y0,
+        rtol=1e-4, atol=1e-3,
+        integrator=aquakin.IntegratorConfig(
+            max_steps=8_000_000, colored_jacobian=True))
+    assert p._colored._root_finder[2] is True       # guard passed: colored, not dense
     assert np.all(np.isfinite(np.asarray(s_col.state)))
 
 
@@ -633,7 +569,6 @@ def test_colored_bsm2_soluble_holdup_no_fallback():
 # bit-identical operating point in C colored JVPs instead of n. PTC's narrow
 # operating-point neighbourhood makes the warm-start pattern valid throughout.
 # --------------------------------------------------------------------------
-
 
 @pytest.mark.slow
 def _chain_rhs(y, theta):
@@ -680,9 +615,7 @@ def test_a_structured_jacobian_is_the_dense_one_in_the_steady_solve():
         np.testing.assert_allclose(by_colour, by_dense, rtol=0, atol=1e-12)
     h = 1e-6
     fd = (root(theta.at[0].add(h), None) - root(theta.at[0].add(-h), None)) / (2 * h)
-    np.testing.assert_allclose(
-        jax.jacrev(lambda th: root(th, structured))(theta)[:, 0], fd, atol=1e-8
-    )
+    np.testing.assert_allclose(jax.jacrev(lambda th: root(th, structured))(theta)[:, 0], fd, atol=1e-8)
 
 
 def test_greedy_color_of_a_large_pattern_is_quick():
@@ -711,8 +644,8 @@ def test_colored_ptc_matches_dense_bsm1(bsm1):
     colored = plant.steady_state(params, y0=y0, colored_jacobian=True)
 
     builder, n_colors, ok = plant._colored._steady_builder
-    assert ok is True and builder is not None  # guard passed
-    assert n_colors < y0.shape[0]  # actually compressed
+    assert ok is True and builder is not None          # guard passed
+    assert n_colors < y0.shape[0]                       # actually compressed
     a, b = np.asarray(dense.state), np.asarray(colored.state)
     assert np.all(np.isfinite(b))
     # Identical step sequence -> identical result (not just within tolerance).
@@ -721,7 +654,8 @@ def test_colored_ptc_matches_dense_bsm1(bsm1):
 
     # IFT parameter gradient through the colored steady state stays finite (the
     # gradient Jacobian is dense; under the trace the colored build is skipped).
-    g = jax.grad(lambda p: plant.steady_state(p, y0=y0, colored_jacobian=True).state.sum())(params)
+    g = jax.grad(lambda p: plant.steady_state(
+        p, y0=y0, colored_jacobian=True).state.sum())(params)
     assert np.all(np.isfinite(np.asarray(g)))
 
 
@@ -751,7 +685,7 @@ def test_colored_ptc_matches_dense_bsm2():
 
     builder, n_colors, ok = p._colored._steady_builder
     assert ok is True and builder is not None
-    assert n_colors < y0.shape[0]  # ~46 vs 167
+    assert n_colors < y0.shape[0]                       # ~46 vs 167
     a, b = np.asarray(dense.state), np.asarray(colored.state)
     assert np.all(np.isfinite(b))
     assert bool(dense.converged) and bool(colored.converged)
@@ -783,7 +717,7 @@ def test_output_state_pattern_is_traced_from_the_outlets():
         def compute_outputs(self, t, state, inputs, params, signals=None):
             feed = inputs["in"]
             top = state[:3]
-            bottom = state[4:7] * feed.Q + feed.C  # state[3] feeds neither
+            bottom = state[4:7] * feed.Q + feed.C          # state[3] feeds neither
             return {
                 "top": Stream(Q=feed.Q, C=top, model=model),
                 "bottom": Stream(Q=feed.Q, C=bottom, model=model),
@@ -805,7 +739,7 @@ def test_adjoint_pattern_check_fails_closed():
     from aquakin.plant.colored import ColoredJacobianManager
 
     mgr = ColoredJacobianManager(plant=None)
-    y0_aug = np.array([1.0, 2.0, 0.0, 5.0])  # last entry: time
+    y0_aug = np.array([1.0, 2.0, 0.0, 5.0])               # last entry: time
     y_solve = np.array([3.0, 4.0, 1.0])
     seen = []
 
@@ -841,20 +775,16 @@ def test_bsm2_adjoint_pattern_covers_dense_jacobian():
     )
 
     asm1 = bsm2_asm1_model()
-    plant = build_bsm2(
-        asm1,
-        aquakin.load_model("adm1"),
-        do_temperature_correction=True,
-        bypass=InfluentBypass(60000.0),
-        temperature_model=HeatBalanceTemperature(),
-    )
+    plant = build_bsm2(asm1, aquakin.load_model("adm1"), do_temperature_correction=True,
+                       bypass=InfluentBypass(60000.0),
+                       temperature_model=HeatBalanceTemperature())
     plant.add_influent("feed", load_bsm2_influent("dry", asm1))
     plant._build_state_layout()
     plant._build_parameter_layout()
     plant._colored.adjoint_jacobian_builder(0.0, 1e-4, 1e-3)
     builder, n_colors, ok, n, rf = plant._colored._adjoint_builder
     assert ok is True and builder is not None
-    assert n_colors < n / 2  # still well colored
+    assert n_colors < n / 2                                 # still well colored
 
     params = plant.default_parameters()
     P = np.asarray(rf.pattern)[:n, :n] > 0
@@ -887,22 +817,16 @@ def test_colored_adjoint_guard_falls_back_on_truncated_pattern(bsm1, monkeypatch
     def _diag_only(rhs, y0_, **kw):
         n = jnp.asarray(y0_).shape[0]
         return np.eye(n, dtype=bool)
-
     monkeypatch.setattr(cj, "jacobian_sparsity_pattern", _diag_only)
 
     def g(theta, colored):
         p = base.at[gidx].set(theta)
-        s = plant.solve(
-            t_span=(0.0, 0.3),
-            t_eval=jnp.array([0.15, 0.3]),
-            params=p,
-            y0=y0,
-            diff=aquakin.DifferentiationConfig(method="stable"),
-            rtol=1e-6,
-            atol=1e-3,
-            integrator=aquakin.IntegratorConfig(max_steps=20_000, colored_jacobian=colored),
-        )
-        return jnp.sum(s.state**2)
+        s = plant.solve(t_span=(0.0, 0.3), t_eval=jnp.array([0.15, 0.3]), params=p,
+                        y0=y0, diff=aquakin.DifferentiationConfig(method="stable"),
+                        rtol=1e-6, atol=1e-3,
+                        integrator=aquakin.IntegratorConfig(
+                            max_steps=20_000, colored_jacobian=colored))
+        return jnp.sum(s.state ** 2)
 
     # The backward builder is derived (and guarded) under the grad trace, from the
     # plant's default operating point. The truncated (diagonal) pattern fails the
@@ -911,8 +835,8 @@ def test_colored_adjoint_guard_falls_back_on_truncated_pattern(bsm1, monkeypatch
     with pytest.warns(RuntimeWarning, match="falling back to dense"):
         g_col = float(jax.grad(lambda th: g(th, True))(theta0))
     builder, _n, ok, _nstates, _rf = plant._colored._adjoint_builder
-    assert ok is False and builder is None  # guard failed -> dense
-    assert g_col == pytest.approx(g_dense, rel=1e-8)  # dense fallback -> correct
+    assert ok is False and builder is None              # guard failed -> dense
+    assert g_col == pytest.approx(g_dense, rel=1e-8)     # dense fallback -> correct
 
 
 @pytest.mark.slow
@@ -926,7 +850,6 @@ def test_colored_steady_guard_falls_back_on_truncated_pattern(bsm1, monkeypatch)
     def _diag_only(rhs, y0_, **kw):
         n = jnp.asarray(y0_).shape[0]
         return np.eye(n, dtype=bool)
-
     monkeypatch.setattr(cj, "jacobian_sparsity_pattern", _diag_only)
 
     dense = plant.steady_state(params, y0=y0)
@@ -967,25 +890,11 @@ def two_model_chain(simple_model):
     other = aquakin.load_model_from_file(FIXTURES / "second_order_decay.yaml")
     plant = Plant("chain", time_unit="s")
     for name, model, volume in (("first", simple_model, 100.0), ("second", other, 50.0)):
-        plant.add_unit(
-            CSTRUnit(
-                name=name,
-                model=model,
-                volume=volume,
-                input_port_names=["inlet"],
-                conditions={"T": 293.15},
-            )
-        )
-    plant.add_influent(
-        "feed",
-        InfluentSeries(
-            t=jnp.asarray([0.0, 100.0]),
-            Q=jnp.asarray([10.0, 10.0]),
-            C=jnp.asarray([[1.0, 0.0], [1.0, 0.0]]),
-            model=simple_model,
-        ),
-        to="first.inlet",
-    )
+        plant.add_unit(CSTRUnit(name=name, model=model, volume=volume,
+                                input_port_names=["inlet"], conditions={"T": 293.15}))
+    plant.add_influent("feed", InfluentSeries(
+        t=jnp.asarray([0.0, 100.0]), Q=jnp.asarray([10.0, 10.0]),
+        C=jnp.asarray([[1.0, 0.0], [1.0, 0.0]]), model=simple_model), to="first.inlet")
     plant.connect("first", "second.inlet", translator=_SwapTranslator(simple_model, other))
     return plant
 
@@ -1016,21 +925,14 @@ def test_a_colored_solve_of_a_two_model_plant_matches_the_dense_solve(two_model_
     (dense-Jacobian) trajectory to within the solves' tolerance: the step
     Jacobian it builds column by column is the dense one."""
     plant = two_model_chain
-    kw = dict(
-        t_span=(0.0, 20.0),
-        t_eval=jnp.linspace(0.0, 20.0, 5),
-        params=plant.default_parameters(),
-        y0=plant.initial_state(),
-        rtol=1e-8,
-        atol=1e-10,
-    )
+    kw = dict(t_span=(0.0, 20.0), t_eval=jnp.linspace(0.0, 20.0, 5),
+              params=plant.default_parameters(), y0=plant.initial_state(),
+              rtol=1e-8, atol=1e-10)
     dense = plant.solve(**kw)
     colored = plant.solve(**kw, integrator=aquakin.IntegratorConfig(colored_jacobian=True))
     assert plant._colored._root_finder[2] is True  # guard passed: the colored path ran
     # Two independent adaptive solves at rtol 1e-8 (measured difference 1.2e-7).
-    np.testing.assert_allclose(
-        np.asarray(colored.state), np.asarray(dense.state), rtol=0, atol=1e-6
-    )
+    np.testing.assert_allclose(np.asarray(colored.state), np.asarray(dense.state), rtol=0, atol=1e-6)
 
 
 def test_the_kinetic_pattern_includes_couplings_through_derived_conditions():

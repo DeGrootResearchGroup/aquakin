@@ -31,15 +31,13 @@ from aquakin.plant.streams import Stream, mixed_scalars
 
 # --- credit physics ---------------------------------------------------------
 
-
 def test_uv_dose_and_log_inactivation():
     # dose = intensity * exposure; log = dose / d10
     assert float(uv_dose(3.5, 8.64)) == pytest.approx(30.24, rel=1e-9)
     assert float(uv_log_inactivation(30.24, 6.0)) == pytest.approx(5.04, rel=1e-9)
     # UVT correction scales the intensity linearly
     assert float(uv_dose(3.5, 8.64, uvt=65.0, uvt_ref=98.0)) == pytest.approx(
-        30.24 * 65.0 / 98.0, rel=1e-9
-    )
+        30.24 * 65.0 / 98.0, rel=1e-9)
     # tailing cap
     assert float(uv_log_inactivation(1000.0, 6.0, max_log=4.0)) == pytest.approx(4.0)
 
@@ -60,7 +58,7 @@ def test_uvt_intensity_factor_is_the_transmittance_ratio():
 def test_chlorine_ct_and_log_removal():
     # T10 = baffling * V/Q ; CT = residual * T10
     t10 = float(t10_from_baffling(500.0, 1000.0, 0.5))
-    assert t10 == pytest.approx(0.25, rel=1e-9)  # 0.5 * 500/1000
+    assert t10 == pytest.approx(0.25, rel=1e-9)               # 0.5 * 500/1000
     assert float(ct_value(2.0, t10)) == pytest.approx(0.5, rel=1e-9)
     assert float(ct_log_removal(0.5, 0.05)) == pytest.approx(10.0, rel=1e-9)
     assert float(ct_log_removal(100.0, 0.05, max_log=4.0)) == pytest.approx(4.0)
@@ -69,22 +67,21 @@ def test_chlorine_ct_and_log_removal():
 def test_t10_from_rtd_uses_percentile():
     """The non-ideal-contactor T10 is the 10th percentile of the RTD F-curve."""
     from aquakin.utils.rtd import percentile_time
-
     t = jnp.linspace(0.0, 2.0, 201)
     # a simple CSTR-like pulse response E(t) = exp(-t/tau)/tau
     C = jnp.exp(-t / 0.5)
-    assert float(t10_from_rtd(t, C)) == pytest.approx(float(percentile_time(t, C, 0.10)), rel=1e-9)
+    assert float(t10_from_rtd(t, C)) == pytest.approx(
+        float(percentile_time(t, C, 0.10)), rel=1e-9)
 
 
 # --- indicator on the stream ------------------------------------------------
-
 
 def test_stream_org_roundtrip_and_mixing(asm1):
     C = asm1.default_concentrations()
     s = Stream(Q=jnp.asarray(10.0), C=C, model=asm1)
     assert s.scalars.get("org") is None
     assert float(replace(s, scalars={**s.scalars, "org": jnp.asarray(5.0)}).scalars["org"]) == 5.0
-    assert s.with_C(C).scalars.get("org") is None  # preserved (was absent)
+    assert s.with_C(C).scalars.get("org") is None             # preserved (was absent)
     # flow-weighted mix of two indicator-carrying inlets
     a = Stream(Q=jnp.asarray(10.0), C=C, model=asm1, scalars={"org": jnp.asarray(100.0)})
     b = Stream(Q=jnp.asarray(30.0), C=C, model=asm1, scalars={"org": jnp.asarray(200.0)})
@@ -99,36 +96,31 @@ def test_stream_org_roundtrip_and_mixing(asm1):
 
 # --- UV unit ----------------------------------------------------------------
 
-
 def test_uv_unit_reduces_indicator_and_passes_process_through(asm1):
     uv = UVUnit("uv", asm1, volume=0.1, intensity=3.5, d10=6.0, inlet_density=1e6)
     C = asm1.default_concentrations()
     flow = jnp.asarray(1000.0)
-    s_in = Stream(
-        Q=flow, C=C, model=asm1, scalars={"T": jnp.asarray(293.0), "org": jnp.asarray(1e6)}
-    )
-    out = uv.compute_outputs(0.0, uv.initial_state(), {"in": s_in}, asm1.default_parameters())[
-        "out"
-    ]
+    s_in = Stream(Q=flow, C=C, model=asm1,
+                  scalars={"T": jnp.asarray(293.0), "org": jnp.asarray(1e6)})
+    out = uv.compute_outputs(0.0, uv.initial_state(), {"in": s_in},
+                             asm1.default_parameters())["out"]
     log = float(uv.log_inactivation(flow))
     assert float(out.scalars["org"]) == pytest.approx(1e6 * 10 ** (-log), rel=1e-9)
-    assert bool(jnp.allclose(out.C, C))  # process stream unchanged
+    assert bool(jnp.allclose(out.C, C))                       # process stream unchanged
     assert float(out.Q) == 1000.0 and float(out.scalars["T"]) == 293.0  # Q / T pass through
     assert uv.state_size == 0
     # falls back to inlet_density when the inlet carries no indicator
-    out2 = uv.compute_outputs(
-        0.0, uv.initial_state(), {"in": Stream(Q=flow, C=C, model=asm1)}, asm1.default_parameters()
-    )["out"]
+    out2 = uv.compute_outputs(0.0, uv.initial_state(),
+                              {"in": Stream(Q=flow, C=C, model=asm1)},
+                              asm1.default_parameters())["out"]
     assert float(out2.scalars["org"]) == pytest.approx(1e6 * 10 ** (-log), rel=1e-9)
 
 
 # --- chlorine contact unit --------------------------------------------------
 
-
 def test_chlorine_residual_dynamics_and_validation(asm1):
-    cl = ChlorineContactUnit(
-        "cl", asm1, volume=500.0, dose=5.0, ct_per_log=0.05, decay_rate=2.0, baffling_factor=0.5
-    )
+    cl = ChlorineContactUnit("cl", asm1, volume=500.0, dose=5.0, ct_per_log=0.05,
+                             decay_rate=2.0, baffling_factor=0.5)
     C = asm1.default_concentrations()
     s_in = Stream(Q=jnp.asarray(1000.0), C=C, model=asm1)
     # dCl/dt = (Q/V)(dose - Cl) - k*Cl  ; at Cl=2: (1000/500)(5-2) - 2*2 = 2
@@ -142,7 +134,8 @@ def test_chlorine_residual_dynamics_and_validation(asm1):
 
 
 def test_chlorine_dechlorination_zeros_discharged_residual(asm1):
-    cl = ChlorineContactUnit("cl", asm1, volume=500.0, dose=5.0, ct_per_log=1.0, dechlorinate=True)
+    cl = ChlorineContactUnit("cl", asm1, volume=500.0, dose=5.0, ct_per_log=1.0,
+                             dechlorinate=True)
     assert cl.discharged_residual(jnp.asarray([2.0])) == 0.0
     cl2 = ChlorineContactUnit("cl", asm1, volume=500.0, dose=5.0, ct_per_log=1.0)
     assert cl2.discharged_residual(jnp.asarray([2.0])) == pytest.approx(2.0)
@@ -150,26 +143,17 @@ def test_chlorine_dechlorination_zeros_discharged_residual(asm1):
 
 # --- plant integration ------------------------------------------------------
 
-
 def test_disinfection_train_in_a_plant(asm1):
     """A chlorine + UV train reduces the indicator through the flowsheet, the
     chlorine residual reaches its steady state, and the effluent indicator is
     surfaced on the reconstructed stream."""
     p = Plant("disinfect", time_unit="d")
-    p.add_unit(
-        ChlorineContactUnit(
-            "cl",
-            asm1,
-            volume=500.0,
-            dose=5.0,
-            ct_per_log=0.05,
-            decay_rate=2.0,
-            baffling_factor=0.5,
-            inlet_density=1e6,
-        )
-    )
+    p.add_unit(ChlorineContactUnit("cl", asm1, volume=500.0, dose=5.0,
+                                   ct_per_log=0.05, decay_rate=2.0,
+                                   baffling_factor=0.5, inlet_density=1e6))
     p.add_unit(UVUnit("uv", asm1, volume=0.2, intensity=3.5, d10=6.0))
-    p.add_influent("feed", InfluentSeries.constant(asm1, SS=60.0, SNH=20.0, Q=1000.0), to="cl.in")
+    p.add_influent("feed", InfluentSeries.constant(asm1, SS=60.0, SNH=20.0, Q=1000.0),
+                   to="cl.in")
     p.connect("cl.out", "uv.in")
     sol = p.solve(t_span=(0.0, 2.0), t_eval=jnp.linspace(0.0, 2.0, 11))
     assert np.all(np.isfinite(np.asarray(sol.state)))
@@ -180,8 +164,8 @@ def test_disinfection_train_in_a_plant(asm1):
     cl_out = p.stream(sol, "cl.out")
     uv_out = p.stream(sol, "uv.out")
     assert cl_out.org is not None and uv_out.org is not None
-    assert float(cl_out.org[-1]) < 1e6  # chlorine reduced it
-    assert float(uv_out.org[-1]) < float(cl_out.org[-1])  # UV reduced it further
+    assert float(cl_out.org[-1]) < 1e6                        # chlorine reduced it
+    assert float(uv_out.org[-1]) < float(cl_out.org[-1])      # UV reduced it further
 
 
 def test_grad_through_disinfection_plant(asm1):
@@ -196,15 +180,15 @@ def test_grad_through_disinfection_plant(asm1):
     parameter is ``dose * dL/d(dose) = 2 Cl(1)**2``.
     """
     p = Plant("disinfect", time_unit="d")
-    p.add_unit(
-        ChlorineContactUnit("cl", asm1, volume=500.0, dose=5.0, ct_per_log=0.5, decay_rate=2.0)
-    )
-    p.add_influent("feed", InfluentSeries.constant(asm1, SS=60.0, Q=1000.0), to="cl.in")
+    p.add_unit(ChlorineContactUnit("cl", asm1, volume=500.0, dose=5.0,
+                                   ct_per_log=0.5, decay_rate=2.0))
+    p.add_influent("feed", InfluentSeries.constant(asm1, SS=60.0, Q=1000.0),
+                   to="cl.in")
     base = p.default_parameters()
 
     def loss(s, y0):
         sol = p.solve(t_span=(0.0, 1.0), t_eval=jnp.array([1.0]), params=base * s, y0=y0)
-        return jnp.sum(sol.state**2)
+        return jnp.sum(sol.state ** 2)
 
     g_s, g_y0 = jax.grad(loss, argnums=(0, 1))(1.0, jnp.zeros(1))
     lam, cl_ss = 1000.0 / 500.0 + 2.0, 2.5
@@ -218,5 +202,5 @@ def test_grad_through_credit_physics():
     g_uv = jax.grad(lambda i: uv_log_inactivation(uv_dose(i, 8.64), 6.0))(3.5)
     g_ct = jax.grad(lambda r: ct_log_removal(ct_value(r, 0.25), 0.05))(2.0)
     assert jnp.isfinite(g_uv) and jnp.isfinite(g_ct)
-    assert float(g_uv) == pytest.approx(8.64 / 6.0, rel=1e-9)  # d(dose/d10)/di
+    assert float(g_uv) == pytest.approx(8.64 / 6.0, rel=1e-9)   # d(dose/d10)/di
     assert float(g_ct) == pytest.approx(0.25 / 0.05, rel=1e-9)  # d(CT/ctpl)/dr

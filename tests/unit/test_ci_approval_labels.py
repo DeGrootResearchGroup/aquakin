@@ -22,10 +22,7 @@ STEPS = [
         "test-integrity",
         "Refuse a weakened test",
         "scripts/check_test_integrity.py",
-        {
-            "test-weakening-approved": "--report-only",
-            "numbers-changed-approved": "--numbers-approved",
-        },
+        {"test-weakening-approved": "--report-only", "numbers-changed-approved": "--numbers-approved"},
     ),
     (
         "bug-fix-test",
@@ -34,7 +31,6 @@ STEPS = [
         {"untested-fix-approved": "--report-only"},
     ),
 ]
-
 
 def _arguments(step, labels):
     """The arguments ``python`` receives when the step runs with ``labels``."""

@@ -62,9 +62,8 @@ def test_units_in_columns(simple_model):
 
 
 def test_to_csv_string_embeds_units_by_default(simple_model):
-    sol = BatchSolution(
-        t=jnp.array([0.0, 1.0]), C=jnp.array([[1.0, 0.0], [0.5, 0.5]]), model=simple_model
-    )
+    sol = BatchSolution(t=jnp.array([0.0, 1.0]),
+                        C=jnp.array([[1.0, 0.0], [0.5, 0.5]]), model=simple_model)
     csv = sol.to_csv()
     header = csv.splitlines()[0]
     assert "A [mol/L]" in header and "B [mol/L]" in header
@@ -72,9 +71,8 @@ def test_to_csv_string_embeds_units_by_default(simple_model):
 
 
 def test_to_csv_to_file(simple_model, tmp_path):
-    sol = BatchSolution(
-        t=jnp.array([0.0, 1.0]), C=jnp.array([[1.0, 0.0], [0.5, 0.5]]), model=simple_model
-    )
+    sol = BatchSolution(t=jnp.array([0.0, 1.0]),
+                        C=jnp.array([[1.0, 0.0], [0.5, 0.5]]), model=simple_model)
     path = tmp_path / "out.csv"
     sol.to_csv(path)
     text = path.read_text()
@@ -141,7 +139,7 @@ def test_biofilm_profile_multiindex(simple_model):
 def _fake_plant(net):
     """A minimal stand-in exposing what PlantSolution's exporters use."""
     kinetic = SimpleNamespace(model=net, state_size=2)
-    passive = SimpleNamespace(state_size=1)  # no .model
+    passive = SimpleNamespace(state_size=1)            # no .model
     return SimpleNamespace(
         units={"tank": kinetic, "mixer": passive},
         _state_layout={"tank": (0, 2), "mixer": (2, 1)},
@@ -167,8 +165,7 @@ def test_plant_to_dataframe_passive_unit(simple_model):
 
 
 def test_plant_to_dataframe_unknown_unit(simple_model):
-    sol = PlantSolution(
-        t=jnp.array([0.0]), state=jnp.zeros((1, 3)), plant=_fake_plant(simple_model)
-    )
+    sol = PlantSolution(t=jnp.array([0.0]), state=jnp.zeros((1, 3)),
+                        plant=_fake_plant(simple_model))
     with pytest.raises(KeyError, match="Unknown unit 'nope'"):
         sol.to_dataframe("nope")

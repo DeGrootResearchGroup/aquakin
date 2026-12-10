@@ -60,11 +60,13 @@ def test_reactor_solve_keeps_params_keyword_only(cls):
     otherwise land in a ``t_span``/``t_eval`` slot. Pinning it here makes any
     future reorder fail on the PR, not after merge."""
     params = inspect.signature(cls.solve).parameters
-    assert "C0" in params and "params" in params, f"{cls.__name__}.solve lost C0/params"
+    assert "C0" in params and "params" in params, (
+        f"{cls.__name__}.solve lost C0/params"
+    )
     positional = [
-        n
-        for n, p in params.items()
-        if n != "self" and p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+        n for n, p in params.items()
+        if n != "self"
+        and p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
     ]
     assert positional and positional[0] == "C0", (
         f"{cls.__name__}.solve must take C0 first positionally; got {positional}"
@@ -86,9 +88,9 @@ def test_reactor_solve_sensitivity_contract(cls):
     assert "sens_params" in params, f"{cls.__name__}.solve_sensitivity lost sens_params"
     assert params["sens_params"].kind is inspect.Parameter.KEYWORD_ONLY
     positional = [
-        n
-        for n, p in params.items()
-        if n != "self" and p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+        n for n, p in params.items()
+        if n != "self"
+        and p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
     ]
     assert positional and positional[0] == "C0", (
         f"{cls.__name__}.solve_sensitivity must take C0 first positionally; got {positional}"
@@ -114,9 +116,9 @@ def test_plant_solve_contract():
     for name in ("params", "t_span", "t_eval", "y0", "integrator", "diff"):
         assert name in params, f"Plant.solve lost '{name}'"
     positional = [
-        n
-        for n, p in params.items()
-        if n != "self" and p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+        n for n, p in params.items()
+        if n != "self"
+        and p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
     ]
     assert positional[0] == "t_span", (
         f"Plant.solve must take t_span first positionally; got {positional}"
@@ -135,24 +137,13 @@ _BUILDERS = {
     BatchReactor: lambda m, **kw: BatchReactor(m, _COND, **kw),
     PlugFlowReactor: lambda m, **kw: PlugFlowReactor(m, _COND, 3, 1.0, 1.0, **kw),
     BiofilmReactor: lambda m, **kw: BiofilmReactor(
-        m,
-        _COND,
-        n_layers=2,
-        thickness=8e-4,
-        area_per_volume=50.0,
-        diffusivity=1e-4,
-        boundary_layer=1e-4,
-        **kw,
+        m, _COND, n_layers=2, thickness=8e-4, area_per_volume=50.0,
+        diffusivity=1e-4, boundary_layer=1e-4, **kw,
     ),
     ParticleTrackReactor: lambda m, **kw: ParticleTrackReactor(m, _TRACK, **kw),
     CFDReactor: lambda m, **kw: CFDReactor(m, **kw),
     DispersedFlowReactor: lambda m, **kw: DispersedFlowReactor(
-        m,
-        _COND,
-        aquakin.AxialGeometry(1.0, 5),
-        1.0,
-        dispersion=0.01,
-        **kw,
+        m, _COND, aquakin.AxialGeometry(1.0, 5), 1.0, dispersion=0.01, **kw,
     ),
     TanksInSeries: lambda m, **kw: TanksInSeries(m, _COND, 5, 1.0, **kw),
 }
@@ -238,11 +229,7 @@ def test_batch_solve_sensitivity_executes(simple_model):
     C0 = jnp.asarray([1.0, 0.0])
     p = simple_model.default_parameters()
     sol, S = r.solve_sensitivity(
-        C0,
-        (0.0, 1.0),
-        jnp.linspace(0.0, 1.0, 3),
-        params=p,
-        sens_params=[0],
+        C0, (0.0, 1.0), jnp.linspace(0.0, 1.0, 3), params=p, sens_params=[0],
     )
     assert S.shape == (3, simple_model.n_species, 1)
     assert jnp.all(jnp.isfinite(S))
@@ -311,7 +298,8 @@ def test_top_level_exports_are_mirrored_by_their_subpackage(subpackage):
             if name not in sub_all:
                 missing.append(name)
     assert not missing, (
-        f"{subpackage}.__all__ is missing names the top level re-exports from it: {sorted(missing)}"
+        f"{subpackage}.__all__ is missing names the top level re-exports from "
+        f"it: {sorted(missing)}"
     )
 
 

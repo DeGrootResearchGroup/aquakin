@@ -21,11 +21,9 @@ TIGHT = aquakin.IntegratorConfig(max_steps=2)
 
 def _batch(simple_model):
     return aquakin.BatchReactor(
-        simple_model,
-        aquakin.SpatialConditions.uniform(T=293.15),
-        settings=aquakin.SolverSettings(
+        simple_model, aquakin.SpatialConditions.uniform(T=293.15), settings=aquakin.SolverSettings(
             integrator=TIGHT,
-        ),
+        )
     )
 
 
@@ -93,9 +91,7 @@ def _batch_sensitivity_own_tolerance(simple_model, _make_plant):
 
 def _plant_forward_fast(simple_model, make_plant):
     make_plant().solve(
-        t_span=(0.0, 1000.0),
-        t_eval=jnp.asarray([0.0, 1000.0]),
-        integrator=TIGHT,
+        t_span=(0.0, 1000.0), t_eval=jnp.asarray([0.0, 1000.0]), integrator=TIGHT,
         forward_fast=True,
     )
 
@@ -165,9 +161,7 @@ def test_sensitivity_step_budget_under_a_gradient_still_fails(make_cstr_plant):
 
     def final_s(params):
         _t, _ys, S = plant.solve_sensitivity(
-            params,
-            ["simple_decay.A_to_B.k"],
-            t_span=(0.0, 1000.0),
+            params, ["simple_decay.A_to_B.k"], t_span=(0.0, 1000.0),
             settings=aquakin.plant.PlantSensitivitySettings(max_steps=2, corrector="simultaneous"),
         )
         return S[-1].sum()

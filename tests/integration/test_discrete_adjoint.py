@@ -42,7 +42,9 @@ def test_analytic_decay_gradient(simple_model):
     T = 15.0
 
     def loss(pp):
-        return implicit_euler_adjoint_solve(rhs, C0, pp, (0.0, T), rtol=1e-10, atol=1e-12)[0] ** 2
+        return implicit_euler_adjoint_solve(
+            rhs, C0, pp, (0.0, T), rtol=1e-10, atol=1e-12
+        )[0] ** 2
 
     g = jax.grad(loss)(p)[0]
     exact = 2 * math.exp(-k * T) * (-T * math.exp(-k * T))
@@ -60,11 +62,15 @@ def test_trajectory_loss_gradient(simple_model):
     t_obs = jnp.array([2.0, 5.0, 9.0, 15.0])
 
     def loss(pp):
-        ys = implicit_euler_adjoint_solve(rhs, C0, pp, (0.0, 15.0), t_obs, rtol=1e-10, atol=1e-12)
+        ys = implicit_euler_adjoint_solve(
+            rhs, C0, pp, (0.0, 15.0), t_obs, rtol=1e-10, atol=1e-12
+        )
         return jnp.sum(ys[:, 0] ** 2)
 
     g = jax.grad(loss)(p)[0]
-    exact = sum(2 * math.exp(-k * ti) * (-ti * math.exp(-k * ti)) for ti in [2.0, 5.0, 9.0, 15.0])
+    exact = sum(
+        2 * math.exp(-k * ti) * (-ti * math.exp(-k * ti)) for ti in [2.0, 5.0, 9.0, 15.0]
+    )
     assert jnp.isfinite(g)
     assert abs(float(g) - exact) / abs(exact) < 1e-4
 
@@ -96,8 +102,9 @@ def test_equals_autodiff_through_same_solve(simple_model):
     rtol, atol = 1e-8, 1e-10
 
     def loss_stable(pp):
-        ys = implicit_euler_adjoint_solve(rhs, C0, pp, (0.0, 8.0), t_obs, rtol=rtol, atol=atol)
-        return jnp.sum(ys**2)
+        ys = implicit_euler_adjoint_solve(rhs, C0, pp, (0.0, 8.0), t_obs,
+                                          rtol=rtol, atol=atol)
+        return jnp.sum(ys ** 2)
 
     def loss_autodiff(pp):
         # Same forward solve, differentiated by diffrax's RecursiveCheckpointAdjoint.
@@ -110,19 +117,13 @@ def test_equals_autodiff_through_same_solve(simple_model):
             # treat ClipStepSizeController (no dtmax) as adaptive and otherwise
             # rejects the implicit solver's unspecified tolerances.
             diffrax.ImplicitEuler(
-                root_finder=diffrax.VeryChord(rtol=rtol, atol=atol, norm=optimistix.max_norm)
-            ),
-            0.0,
-            8.0,
-            1e-6,
-            C0,
-            args=pp,
-            stepsize_controller=ctrl,
+                root_finder=diffrax.VeryChord(rtol=rtol, atol=atol,
+                                              norm=optimistix.max_norm)),
+            0.0, 8.0, 1e-6, C0, args=pp, stepsize_controller=ctrl,
             adjoint=diffrax.RecursiveCheckpointAdjoint(),
-            saveat=diffrax.SaveAt(ts=t_obs),
-            max_steps=100_000,
+            saveat=diffrax.SaveAt(ts=t_obs), max_steps=100_000,
         )
-        return jnp.sum(sol.ys**2)
+        return jnp.sum(sol.ys ** 2)
 
     g_stable = jax.grad(loss_stable)(p)
     g_autodiff = jax.grad(loss_autodiff)(p)
@@ -139,7 +140,9 @@ def test_gradient_wrt_y0_matches_closed_form(simple_model):
     T = 5.0
 
     def loss(C0):
-        return jnp.sum(implicit_euler_adjoint_solve(rhs, C0, p, (0.0, 5.0)) ** 2)
+        return jnp.sum(
+            implicit_euler_adjoint_solve(rhs, C0, p, (0.0, 5.0)) ** 2
+        )
 
     g = jax.grad(loss)(jnp.array([1.0, 0.0]))
     decayed = math.exp(-k * T)
@@ -163,7 +166,9 @@ def test_esdirk_analytic_trajectory_gradient(simple_model):
         return jnp.sum(ys[:, 0] ** 2)
 
     g = jax.grad(loss)(p)[0]
-    exact = sum(2 * math.exp(-k * ti) * (-ti * math.exp(-k * ti)) for ti in [2.0, 5.0, 9.0, 15.0])
+    exact = sum(
+        2 * math.exp(-k * ti) * (-ti * math.exp(-k * ti)) for ti in [2.0, 5.0, 9.0, 15.0]
+    )
     assert jnp.isfinite(g)
     assert abs(float(g) - exact) / abs(exact) < 1e-5
 
@@ -178,7 +183,7 @@ def test_gradient_with_t0_in_t_eval(simple_model, solve):
     C0 = jnp.array([1.0, 0.0])
     p = simple_model.default_parameters()
     k = float(p[0])
-    t_obs = jnp.array([0.0, 5.0, 15.0])  # t0 included
+    t_obs = jnp.array([0.0, 5.0, 15.0])               # t0 included
 
     def loss(pp, c0):
         ys = solve(rhs, c0, pp, (0.0, 15.0), t_obs, rtol=1e-9, atol=1e-11)
@@ -188,7 +193,8 @@ def test_gradient_with_t0_in_t_eval(simple_model, solve):
     gy = jax.grad(loss, argnums=1)(p, C0)
     # dL/dk = sum_i 2 A(t_i)(-t_i A(t_i)); the t0 term is 0 (t=0), so it matches
     # the no-t0 sum -- but the t0 observation still drives the y0 gradient.
-    exact_k = sum(2 * math.exp(-k * ti) * (-ti * math.exp(-k * ti)) for ti in [0.0, 5.0, 15.0])
+    exact_k = sum(2 * math.exp(-k * ti) * (-ti * math.exp(-k * ti))
+                  for ti in [0.0, 5.0, 15.0])
     assert jnp.isfinite(gp) and jnp.all(jnp.isfinite(gy))
     assert abs(float(gp) - exact_k) / abs(exact_k) < 1e-4
     # dL/dA0 = sum_i 2 A0 e^{-2 k t_i}: the t0 term contributes 2 A(0) = 2 on its
@@ -213,7 +219,8 @@ def test_gradient_independent_of_max_steps(simple_model, solve):
     t_obs = jnp.array([2.0, 5.0, 9.0, 15.0])
 
     def loss(pp, max_steps):
-        ys = solve(rhs, C0, pp, (0.0, 15.0), t_obs, rtol=1e-8, atol=1e-10, max_steps=max_steps)
+        ys = solve(rhs, C0, pp, (0.0, 15.0), t_obs,
+                   rtol=1e-8, atol=1e-10, max_steps=max_steps)
         return jnp.sum(ys[:, 0] ** 2)
 
     # Both bounds exceed the real step count (implicit Euler, first order, takes
@@ -222,7 +229,7 @@ def test_gradient_independent_of_max_steps(simple_model, solve):
     g_tight = jax.grad(loss)(p, 20_000)[0]
     g_loose = jax.grad(loss)(p, 200_000)[0]
     assert jnp.isfinite(g_tight)
-    assert float(g_tight) == float(g_loose)  # bit-identical, not merely close
+    assert float(g_tight) == float(g_loose)   # bit-identical, not merely close
 
 
 def test_esdirk_equals_autodiff_through_same_solve(simple_model):
@@ -248,21 +255,16 @@ def test_esdirk_equals_autodiff_through_same_solve(simple_model):
             diffrax.ODETerm(lambda t, y, a: rhs(t, y, a)),
             # Explicit root-finder tolerances (see note above) for diffrax 0.7.0.
             diffrax.Kvaerno5(
-                root_finder=diffrax.VeryChord(rtol=rtol, atol=atol, norm=optimistix.max_norm)
-            ),
-            0.0,
-            8.0,
-            1e-6,
-            C0,
-            args=pp,
-            stepsize_controller=ctrl,
+                root_finder=diffrax.VeryChord(rtol=rtol, atol=atol,
+                                              norm=optimistix.max_norm)),
+            0.0, 8.0, 1e-6, C0, args=pp, stepsize_controller=ctrl,
             adjoint=diffrax.RecursiveCheckpointAdjoint(),
-            saveat=diffrax.SaveAt(ts=t_obs),
-            max_steps=100_000,
+            saveat=diffrax.SaveAt(ts=t_obs), max_steps=100_000,
         )
-        return jnp.sum(sol.ys**2)
+        return jnp.sum(sol.ys ** 2)
 
-    assert jnp.allclose(jax.grad(loss_stable)(p), jax.grad(loss_autodiff)(p), rtol=1e-6, atol=1e-9)
+    assert jnp.allclose(jax.grad(loss_stable)(p), jax.grad(loss_autodiff)(p),
+                        rtol=1e-6, atol=1e-9)
 
 
 @pytest.mark.validation
@@ -285,18 +287,10 @@ def test_esdirk_stiff_trajectory_matches_capped_kvaerno5_and_low_memory(stiff_se
     si = net.species_index["S_SO4"]
 
     def loss(pp, low_memory=False):
-        ys = esdirk_adjoint_solve(
-            rhs,
-            C0,
-            pp,
-            (0.0, 0.3),
-            t_obs,
-            rtol=1e-7,
-            atol=1e-10,
-            max_steps=50_000,
-            low_memory=low_memory,
-        )
-        return jnp.sum(ys[:, si] ** 2) + 1e-3 * jnp.sum(ys**2)
+        ys = esdirk_adjoint_solve(rhs, C0, pp, (0.0, 0.3), t_obs,
+                                  rtol=1e-7, atol=1e-10, max_steps=50_000,
+                                  low_memory=low_memory)
+        return jnp.sum(ys[:, si] ** 2) + 1e-3 * jnp.sum(ys ** 2)
 
     g = jax.jit(jax.grad(loss))(p)
     assert bool(jnp.all(jnp.isfinite(g)))
@@ -311,19 +305,12 @@ def test_esdirk_stiff_trajectory_matches_capped_kvaerno5_and_low_memory(stiff_se
             diffrax.PIDController(rtol=1e-7, atol=1e-10, dtmax=3e-4), step_ts=t_obs
         )
         sol = diffrax.diffeqsolve(
-            diffrax.ODETerm(lambda t, y, a: rhs(t, y, a)),
-            diffrax.Kvaerno5(),
-            0.0,
-            0.3,
-            1e-6,
-            C0,
-            args=pp,
-            stepsize_controller=ctrl,
+            diffrax.ODETerm(lambda t, y, a: rhs(t, y, a)), diffrax.Kvaerno5(),
+            0.0, 0.3, 1e-6, C0, args=pp, stepsize_controller=ctrl,
             adjoint=diffrax.RecursiveCheckpointAdjoint(),
-            saveat=diffrax.SaveAt(ts=t_obs),
-            max_steps=200_000,
+            saveat=diffrax.SaveAt(ts=t_obs), max_steps=200_000,
         )
-        return jnp.sum(sol.ys[:, si] ** 2) + 1e-3 * jnp.sum(sol.ys**2)
+        return jnp.sum(sol.ys[:, si] ** 2) + 1e-3 * jnp.sum(sol.ys ** 2)
 
     g_ref = jax.jit(jax.grad(loss_ref))(p)
     rel = float(jnp.linalg.norm(g - g_ref) / (jnp.linalg.norm(g_ref) + 1e-30))
@@ -348,23 +335,16 @@ def _closed_form_decay_fit(t, obs, k0):
 @pytest.mark.parametrize(
     ("integrator", "solver_cls", "factormax"),
     [
-        (None, diffrax.Kvaerno3, 3.0),  # the defaults
-        (
-            aquakin.IntegratorConfig(order=5, factormax=None),
-            diffrax.Kvaerno5,
-            diffrax.PIDController(rtol=1e-3, atol=1e-6).factormax,
-        ),  # diffrax's own
-        (
-            aquakin.IntegratorConfig(solver=diffrax.Kvaerno5(), factormax=7.0),
-            diffrax.Kvaerno5,
-            7.0,
-        ),  # solver= beats order=3
+        (None, diffrax.Kvaerno3, 3.0),                                     # the defaults
+        (aquakin.IntegratorConfig(order=5, factormax=None), diffrax.Kvaerno5,
+         diffrax.PIDController(rtol=1e-3, atol=1e-6).factormax),          # diffrax's own
+        (aquakin.IntegratorConfig(solver=diffrax.Kvaerno5(), factormax=7.0),
+         diffrax.Kvaerno5, 7.0),                                           # solver= beats order=3
     ],
     ids=["default", "order5_no_factormax", "explicit_kvaerno5_factormax7"],
 )
 def test_calibrate_stable_adjoint_runs_the_reactor_solver(
-    integrator, solver_cls, factormax, simple_model, monkeypatch
-):
+        integrator, solver_cls, factormax, simple_model, monkeypatch):
     """``calibrate``'s stable adjoint integrates with the ESDIRK the reactor's
     ``IntegratorConfig`` selects: the solver the discrete adjoint builds (whose
     tableau its backward reads) and the PID step controller it wraps are
@@ -402,26 +382,13 @@ def test_calibrate_stable_adjoint_runs_the_reactor_solver(
     wiggle = 0.01 * jnp.sin(1.7 * t_obs)
     obs = jnp.stack([e + wiggle, 1.0 - e - wiggle], axis=1)
     integrator_kw = {} if integrator is None else {"integrator": integrator}
-    reactor = aquakin.BatchReactor(
-        simple_model,
-        cond,
-        settings=aquakin.SolverSettings(
-            rtol=1e-8,
-            atol=1e-11,
-            **integrator_kw,
-        ),
-    )
+    reactor = aquakin.BatchReactor(simple_model, cond, settings=aquakin.SolverSettings(
+        rtol=1e-8, atol=1e-11, **integrator_kw,
+    ))
 
     res = aquakin.calibrate(
-        reactor,
-        C0,
-        obs,
-        t_obs,
-        ["A_to_B.k"],
-        observed_species=["A", "B"],
-        loss="mse",
-        laplace=False,
-        priors=None,
+        reactor, C0, obs, t_obs, ["A_to_B.k"], observed_species=["A", "B"],
+        loss="mse", laplace=False, priors=None,
         optimizer=OptimizerConfig(max_iter=200, tol=1e-12),
         diff=aquakin.DifferentiationConfig(method="stable"),
     )
@@ -453,14 +420,10 @@ def test_calibrate_stable_adjoint_matches_jax_adjoint(stiff_sewer_model):
 
     idx = [net.param_index[n] for n in free]
     p_true = p_def.at[jnp.array(idx)].multiply(jnp.array([1.4, 0.6]))
-    gen = aquakin.BatchReactor(
-        net,
-        cond,
-        settings=aquakin.SolverSettings(
-            rtol=1e-9,
-            atol=1e-11,
-        ),
-    )
+    gen = aquakin.BatchReactor(net, cond, settings=aquakin.SolverSettings(
+        rtol=1e-9,
+        atol=1e-11,
+    ))
     obs = gen.solve(C0, params=p_true, t_span=span, t_eval=t_obs).C[
         :, [net.species_index[s] for s in obs_species]
     ]
@@ -469,43 +432,26 @@ def test_calibrate_stable_adjoint_matches_jax_adjoint(stiff_sewer_model):
     # tracks the actual step count, while the buffer stays large enough
     # for the forward across all params the optimiser explores.
     max_steps = 4000
-    common = dict(
-        observed_species=obs_species,
-        loss="mse",
-        laplace=False,
-        optimizer=OptimizerConfig(max_iter=150, tol=1e-9),
-    )
+    common = dict(observed_species=obs_species, loss="mse", laplace=False,
+                  optimizer=OptimizerConfig(max_iter=150, tol=1e-9))
     r_ref = aquakin.calibrate(
-        aquakin.BatchReactor(
-            net,
-            cond,
-            settings=aquakin.SolverSettings(
-                rtol=rtol,
-                atol=atol,
-                integrator=aquakin.IntegratorConfig(dtmax=5e-4),
-            ),
-        ),
-        C0,
-        obs,
-        t_obs,
-        free,
+        aquakin.BatchReactor(net, cond, settings=aquakin.SolverSettings(
+            rtol=rtol,
+            atol=atol,
+            integrator=aquakin.IntegratorConfig(dtmax=5e-4),
+        )),
+        C0, obs, t_obs, free,
         diff=aquakin.DifferentiationConfig(mode="reverse", method="through_solve"),
         **common,
     )
     r_da = aquakin.calibrate(
-        aquakin.BatchReactor(
-            net,
-            cond,
-            settings=aquakin.SolverSettings(
-                rtol=rtol,
-                atol=atol,
-            ),
-        ),
-        C0,
-        obs,
-        t_obs,
-        free,
-        diff=aquakin.DifferentiationConfig(method="stable", adjoint_max_steps=max_steps),
+        aquakin.BatchReactor(net, cond, settings=aquakin.SolverSettings(
+            rtol=rtol,
+            atol=atol,
+        )),
+        C0, obs, t_obs, free,
+        diff=aquakin.DifferentiationConfig(method="stable",
+                                           adjoint_max_steps=max_steps),
         **common,
     )
     assert r_ref.converged and r_da.converged
@@ -531,7 +477,7 @@ def test_stiff_trajectory_loss_matches_capped(stiff_sewer_model):
 
     def loss(pp):
         ys = implicit_euler_adjoint_solve(rhs, C0, pp, (0.0, 0.5), t_obs, rtol=1e-6, atol=1e-9)
-        return jnp.sum(ys[:, si] ** 2) + 1e-3 * jnp.sum(ys**2)
+        return jnp.sum(ys[:, si] ** 2) + 1e-3 * jnp.sum(ys ** 2)
 
     g = jax.jit(jax.grad(loss))(p)
     assert bool(jnp.all(jnp.isfinite(g)))
@@ -541,19 +487,12 @@ def test_stiff_trajectory_loss_matches_capped(stiff_sewer_model):
             diffrax.PIDController(rtol=1e-6, atol=1e-9, dtmax=1e-3), step_ts=t_obs
         )
         sol = diffrax.diffeqsolve(
-            diffrax.ODETerm(lambda t, y, a: rhs(t, y, a)),
-            diffrax.ImplicitEuler(),
-            0.0,
-            0.5,
-            1e-6,
-            C0,
-            args=pp,
-            stepsize_controller=ctrl,
+            diffrax.ODETerm(lambda t, y, a: rhs(t, y, a)), diffrax.ImplicitEuler(),
+            0.0, 0.5, 1e-6, C0, args=pp, stepsize_controller=ctrl,
             adjoint=diffrax.RecursiveCheckpointAdjoint(),
-            saveat=diffrax.SaveAt(ts=t_obs),
-            max_steps=200_000,
+            saveat=diffrax.SaveAt(ts=t_obs), max_steps=200_000,
         )
-        return jnp.sum(sol.ys[:, si] ** 2) + 1e-3 * jnp.sum(sol.ys**2)
+        return jnp.sum(sol.ys[:, si] ** 2) + 1e-3 * jnp.sum(sol.ys ** 2)
 
     g_ref = jax.jit(jax.grad(loss_ref))(p)
     rel = float(jnp.linalg.norm(g - g_ref) / (jnp.linalg.norm(g_ref) + 1e-30))
@@ -561,7 +500,6 @@ def test_stiff_trajectory_loss_matches_capped(stiff_sewer_model):
 
 
 # --- time-dependent (non-autonomous) right-hand side ------------------------
-
 
 def _forced_rhs(t, y, p):
     """A non-autonomous, time-forced scalar ODE: dy/dt = -p0 y + p1 sin(2 t).
@@ -577,15 +515,15 @@ def test_time_dependent_esdirk_gradient_matches_fd():
     teval = jnp.linspace(0.5, 4.0, 8)
 
     def loss(p):
-        ys = esdirk_adjoint_solve(
-            _forced_rhs, y0, p, (0.0, 4.0), teval, max_steps=20_000, time_dependent=True
-        )
+        ys = esdirk_adjoint_solve(_forced_rhs, y0, p, (0.0, 4.0), teval,
+                                  max_steps=20_000, time_dependent=True)
         return jnp.sum(ys[:, 0] ** 2)
 
     g = jax.grad(loss)(p0)
     assert jnp.all(jnp.isfinite(g))
     h = 1e-5
-    fd = jnp.array([(loss(p0.at[i].add(h)) - loss(p0.at[i].add(-h))) / (2 * h) for i in range(2)])
+    fd = jnp.array([(loss(p0.at[i].add(h)) - loss(p0.at[i].add(-h))) / (2 * h)
+                    for i in range(2)])
     assert np.asarray(g) == pytest.approx(np.asarray(fd), rel=1e-3)
 
 
@@ -596,15 +534,15 @@ def test_time_dependent_implicit_euler_gradient_matches_fd():
     teval = jnp.linspace(0.5, 4.0, 8)
 
     def loss(p):
-        ys = implicit_euler_adjoint_solve(
-            _forced_rhs, y0, p, (0.0, 4.0), teval, max_steps=20_000, time_dependent=True
-        )
+        ys = implicit_euler_adjoint_solve(_forced_rhs, y0, p, (0.0, 4.0), teval,
+                                          max_steps=20_000, time_dependent=True)
         return jnp.sum(ys[:, 0] ** 2)
 
     g = jax.grad(loss)(p0)
     assert jnp.all(jnp.isfinite(g))
     h = 1e-5
-    fd = jnp.array([(loss(p0.at[i].add(h)) - loss(p0.at[i].add(-h))) / (2 * h) for i in range(2)])
+    fd = jnp.array([(loss(p0.at[i].add(h)) - loss(p0.at[i].add(-h))) / (2 * h)
+                    for i in range(2)])
     assert np.asarray(g) == pytest.approx(np.asarray(fd), rel=5e-3)
 
 
@@ -619,16 +557,8 @@ def test_time_dependent_primal_rhs_is_autonomized_too(solve):
     teval = jnp.linspace(0.5, 4.0, 8)
 
     def run(p, primal):
-        return solve(
-            _forced_rhs,
-            y0,
-            p,
-            (0.0, 4.0),
-            teval,
-            max_steps=20_000,
-            time_dependent=True,
-            primal_rhs=primal,
-        )
+        return solve(_forced_rhs, y0, p, (0.0, 4.0), teval, max_steps=20_000,
+                     time_dependent=True, primal_rhs=primal)
 
     ys, ys_ref = run(p0, _forced_rhs), run(p0, None)
     assert ys.shape == (8, 1)
@@ -636,7 +566,7 @@ def test_time_dependent_primal_rhs_is_autonomized_too(solve):
     g = jax.grad(lambda p: jnp.sum(run(p, _forced_rhs)[:, 0] ** 2))(p0)
     g_ref = jax.grad(lambda p: jnp.sum(run(p, None)[:, 0] ** 2))(p0)
     assert jnp.allclose(g, g_ref, rtol=1e-12, atol=0.0)
-    assert abs(float(g_ref[1])) > 1e-3  # the time-coupled parameter is not zeroed
+    assert abs(float(g_ref[1])) > 1e-3   # the time-coupled parameter is not zeroed
 
 
 def test_autonomous_default_is_wrong_for_time_forced_parameter():
@@ -649,9 +579,8 @@ def test_autonomous_default_is_wrong_for_time_forced_parameter():
     teval = jnp.linspace(0.5, 4.0, 8)
 
     def loss(p):
-        ys = esdirk_adjoint_solve(
-            _forced_rhs, y0, p, (0.0, 4.0), teval, max_steps=20_000
-        )  # autonomous (default)
+        ys = esdirk_adjoint_solve(_forced_rhs, y0, p, (0.0, 4.0), teval,
+                                  max_steps=20_000)   # autonomous (default)
         return jnp.sum(ys[:, 0] ** 2)
 
     g_auto = jax.grad(loss)(p0)
@@ -663,7 +592,6 @@ def test_adjoint_solvers_validate_t_eval(solve):
     """Out-of-span or non-ascending save times must raise, not silently return
     inf / wrong values (the backward scan injects cotangents only at landed
     steps). Matches the reactor `solve` contract."""
-
     def rhs(t, y, p):
         return -p[0] * y
 
@@ -696,29 +624,22 @@ def test_esdirk_dense_stage_reconstruction_convention():
     solver = diffrax.Kvaerno5()
     A, b, _diag, _s = _esdirk_tableau(solver)
     A = np.asarray(A)
-    assert np.allclose(b, A[-1])  # stiffly accurate: Y_s == y_{n+1}
+    assert np.allclose(b, A[-1])   # stiffly accurate: Y_s == y_{n+1}
 
     y0 = jnp.array([1.0, 2.0])
     term = diffrax.ODETerm(lambda t, y, a: -a * y)
     sol = diffrax.diffeqsolve(
-        term,
-        solver,
-        0.0,
-        3.0,
-        0.1,
-        y0,
-        args=0.7,
+        term, solver, 0.0, 3.0, 0.1, y0, args=0.7,
         stepsize_controller=diffrax.PIDController(rtol=1e-6, atol=1e-9),
-        saveat=diffrax.SaveAt(steps=True, dense=True),
-        max_steps=64,
+        saveat=diffrax.SaveAt(steps=True, dense=True), max_steps=64,
     )
     ts = np.asarray(sol.ts)
     ys = np.asarray(sol.ys)
-    ks = np.asarray(sol.interpolation.infos["k"])  # (max_steps, s, n)
+    ks = np.asarray(sol.interpolation.infos["k"])     # (max_steps, s, n)
     nstep = int(np.sum(np.isfinite(ts)))
     y_prev = np.concatenate([np.asarray(y0)[None, :], ys[:-1]], axis=0)
     for m in range(nstep):
-        Y_last = (y_prev[m] + (A @ ks[m]))[-1]  # reconstruct, last stage
+        Y_last = (y_prev[m] + (A @ ks[m]))[-1]        # reconstruct, last stage
         assert np.allclose(Y_last, ys[m], rtol=1e-9, atol=1e-12), (
             f"step {m}: reconstructed last stage {Y_last} != step output {ys[m]}"
         )
@@ -747,18 +668,8 @@ def test_low_memory_matches_saved_stage_gradient(simple_model, solver):
 
     def loss(pp, low_memory):
         return jnp.sum(
-            esdirk_adjoint_solve(
-                rhs,
-                C0,
-                pp,
-                (0.0, 8.0),
-                t_obs,
-                solver=solver(),
-                rtol=rtol,
-                atol=atol,
-                low_memory=low_memory,
-            )
-            ** 2
+            esdirk_adjoint_solve(rhs, C0, pp, (0.0, 8.0), t_obs, solver=solver(),
+                                 rtol=rtol, atol=atol, low_memory=low_memory) ** 2
         )
 
     g_saved = jax.grad(lambda pp: loss(pp, False))(p)
@@ -777,7 +688,7 @@ def test_is_singly_diagonal_esdirk_guard():
     for solver in (diffrax.Kvaerno5(), diffrax.Kvaerno3()):
         _A, _b, diag, _s = _esdirk_tableau(solver)
         assert _is_singly_diagonal_esdirk(diag)
-    assert not _is_singly_diagonal_esdirk(np.array([0.0, 0.3, 0.4]))  # non-constant
+    assert not _is_singly_diagonal_esdirk(np.array([0.0, 0.3, 0.4]))   # non-constant
     assert not _is_singly_diagonal_esdirk(np.array([0.25, 0.25, 0.25]))  # implicit 1st
 
 
@@ -785,7 +696,6 @@ def test_low_memory_falls_back_with_warning(simple_model, monkeypatch):
     # A tableau outside the assumed shape must warn and fall back to the
     # saved-stage path (still correct), not silently take the recompute.
     import aquakin.integrate.discrete_adjoint as da
-
     rhs = _decay_rhs(simple_model)
     C0 = jnp.array([1.0, 0.0])
     p = simple_model.default_parameters()

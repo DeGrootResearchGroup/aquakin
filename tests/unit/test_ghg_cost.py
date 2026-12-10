@@ -15,7 +15,6 @@ from aquakin.plant.ghg import _N2O_PER_N, GWP_CH4, GWP_N2O
 
 # --- GHG kernels -------------------------------------------------------------
 
-
 def test_co2e_from_energy_linear():
     assert ak.co2e_from_energy(1000.0, 0.4) == pytest.approx(400.0)
     assert ak.co2e_from_energy(0.0, 0.4) == 0.0
@@ -35,8 +34,8 @@ def test_methane_to_co2e():
 def test_stripped_n2o_only_aerated_tanks_emit():
     # Two tanks, two times. Tank 0 aerated (kLa>0), tank 1 anoxic (kLa=0).
     t = jnp.array([0.0, 1.0])
-    kla = jnp.array([[100.0, 0.0], [100.0, 0.0]])  # (n_t, n_reac)
-    s_n2o = jnp.array([[0.5, 5.0], [0.5, 5.0]])  # g N/m3
+    kla = jnp.array([[100.0, 0.0], [100.0, 0.0]])      # (n_t, n_reac)
+    s_n2o = jnp.array([[0.5, 5.0], [0.5, 5.0]])         # g N/m3
     vol = jnp.array([1000.0, 2000.0])
     # Only tank 0 strips: 100 * 0.5 * 1000 = 50000 g N/d = 50 kg N/d.
     assert ak.stripped_n2o(t, kla, s_n2o, vol) == pytest.approx(50.0)
@@ -54,19 +53,17 @@ def test_stripped_n2o_ratio_and_saturation():
 
 def test_carbon_footprint_total_is_sum_with_credit_subtracted():
     fp = ak.carbon_footprint(
-        5000.0,
-        grid_factor=0.4,
-        n2o_emission=10.0,
-        methane_production=1000.0,
-        ch4_fugitive_fraction=0.02,
+        5000.0, grid_factor=0.4, n2o_emission=10.0,
+        methane_production=1000.0, ch4_fugitive_fraction=0.02,
         biogas_recovered_kwh=3000.0,
     )
     assert fp.direct_n2o_co2e == pytest.approx(ak.n2o_n_to_co2e(10.0))
     assert fp.energy_co2e == pytest.approx(2000.0)
-    assert fp.ch4_fugitive == pytest.approx(20.0)  # 2% of 1000
+    assert fp.ch4_fugitive == pytest.approx(20.0)            # 2% of 1000
     assert fp.ch4_fugitive_co2e == pytest.approx(20.0 * GWP_CH4)
-    assert fp.biogas_credit_co2e == pytest.approx(1200.0)  # 3000 kWh * 0.4
-    expected = fp.direct_n2o_co2e + fp.energy_co2e + fp.ch4_fugitive_co2e - fp.biogas_credit_co2e
+    assert fp.biogas_credit_co2e == pytest.approx(1200.0)    # 3000 kWh * 0.4
+    expected = (fp.direct_n2o_co2e + fp.energy_co2e
+                + fp.ch4_fugitive_co2e - fp.biogas_credit_co2e)
     assert fp.total_co2e == pytest.approx(expected)
 
 
@@ -85,24 +82,17 @@ def test_carbon_footprint_report_and_kpis():
     kpis = fp.kpis()
     assert kpis["GHG total (kgCO2e/d)"] == pytest.approx(fp.total_co2e)
     # The biogas KPI is reported as a (negative) credit.
-    assert kpis["Biogas credit (kgCO2e/d)"] == pytest.approx(
-        -fp.biogas_credit_co2e, rel=1e-6, abs=0
-    )
+    assert kpis["Biogas credit (kgCO2e/d)"] == pytest.approx(-fp.biogas_credit_co2e, rel=1e-6, abs=0)
 
 
 # --- Cost kernels ------------------------------------------------------------
 
-
 def test_operating_cost_components_and_total():
-    f = ak.CostFactors(
-        energy_price=0.10, carbon_price=0.5, sludge_disposal_price=0.3, biogas_value=0.2
-    )
+    f = ak.CostFactors(energy_price=0.10, carbon_price=0.5,
+                       sludge_disposal_price=0.3, biogas_value=0.2)
     oc = ak.operating_cost(
-        energy_kwh_per_d=5000.0,
-        carbon_kg_cod_per_d=100.0,
-        sludge_kg_tss_per_d=2000.0,
-        methane_kg_per_d=1000.0,
-        factors=f,
+        energy_kwh_per_d=5000.0, carbon_kg_cod_per_d=100.0,
+        sludge_kg_tss_per_d=2000.0, methane_kg_per_d=1000.0, factors=f,
     )
     assert oc.energy_cost == pytest.approx(500.0)
     assert oc.carbon_cost == pytest.approx(50.0)
@@ -116,16 +106,11 @@ def test_operating_cost_components_and_total():
 
 
 def test_operating_cost_capex_annualised_and_ghg_charge():
-    f = ak.CostFactors(
-        energy_price=0.0,
-        carbon_price=0.0,
-        sludge_disposal_price=0.0,
-        biogas_value=0.0,
-        ghg_price=0.05,
-        capex_annual=365000.0,
-    )
+    f = ak.CostFactors(energy_price=0.0, carbon_price=0.0,
+                       sludge_disposal_price=0.0, biogas_value=0.0,
+                       ghg_price=0.05, capex_annual=365000.0)
     oc = ak.operating_cost(energy_kwh_per_d=0.0, co2e_per_d=1000.0, factors=f)
-    assert oc.ghg_cost == pytest.approx(50.0)  # 1000 * 0.05
+    assert oc.ghg_cost == pytest.approx(50.0)        # 1000 * 0.05
     assert oc.capex_per_day == pytest.approx(1000.0)  # 365000 / 365
     assert oc.total_per_day == pytest.approx(50.0 + 1000.0)
 
@@ -146,7 +131,6 @@ def test_operating_cost_report_and_kpis():
 
 # --- KPI comparison ----------------------------------------------------------
 
-
 def test_kpi_comparison_union_columns_and_blanks():
     fp = ak.carbon_footprint(1000.0, grid_factor=0.4)
     oc = ak.operating_cost(energy_kwh_per_d=1000.0)
@@ -162,7 +146,8 @@ def test_kpi_comparison_union_columns_and_blanks():
 
 
 def test_kpi_comparison_accepts_plain_dict():
-    kc = ak.kpi_comparison({"a": {"EQI": 5.0, "OCI": 3.0}, "b": {"EQI": 4.0, "OCI": 6.0}})
+    kc = ak.kpi_comparison({"a": {"EQI": 5.0, "OCI": 3.0},
+                            "b": {"EQI": 4.0, "OCI": 6.0}})
     assert kc.kpi_names == ["EQI", "OCI"]
     assert kc.best("EQI", minimize=True) == "b"
     assert kc.best("OCI", minimize=False) == "b"

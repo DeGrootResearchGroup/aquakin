@@ -72,15 +72,7 @@ TABLE_I = [
 
 # von Gunten & Hoigne (1994), Figure 10, circles: (ozone exposure mg/L min,
 # bromate ug/L).
-FIGURE_10 = [
-    (3.7, 16.0),
-    (6.8, 53.0),
-    (9.6, 89.0),
-    (12.0, 116.0),
-    (14.1, 137.0),
-    (16.0, 158.0),
-    (18.5, 179.0),
-]
+FIGURE_10 = [(3.7, 16.0), (6.8, 53.0), (9.6, 89.0), (12.0, 116.0), (14.1, 137.0), (16.0, 158.0), (18.5, 179.0)]
 
 # OH scavenging rates (s-1) from the scavengers' published OH rate constants:
 # Haag & Hoigne added an excess of scavenger, so any large rate stands for it;
@@ -95,9 +87,7 @@ def model():
 
 
 def _batch(model, C0, pH, scavenging, t_end, params=None):
-    reactor = aquakin.BatchReactor(
-        model, aquakin.SpatialConditions.uniform(pH=pH, OH_scavenging=scavenging)
-    )
+    reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(pH=pH, OH_scavenging=scavenging))
     t = jnp.linspace(0.0, t_end, 2001)
     sol = reactor.solve(jnp.asarray(C0), params=params, t_span=(0.0, t_end), t_eval=t)
     return np.asarray(t), np.asarray(sol.C).reshape(len(t), -1)
@@ -129,11 +119,7 @@ def test_steady_state_ozone_decay_matches_haag_hoigne_table_1(model):
     # Bounds this wide are the data's: the paper gives k2 to +/- 20 % and the
     # measured k_ss scatter about that much between neighbouring pH values.
     ratios = np.array([_steady_state_k(model, *row) / row[-1] for row in TABLE_I])
-    outside = [
-        (row[0], round(float(r), 2))
-        for row, r in zip(TABLE_I, ratios, strict=True)
-        if not 0.6 <= r <= 1.15
-    ]
+    outside = [(row[0], round(float(r), 2)) for row, r in zip(TABLE_I, ratios, strict=True) if not 0.6 <= r <= 1.15]
     assert outside == [], f"(pH, model/measured) outside 0.6-1.15: {outside}"
     assert 0.8 <= np.median(ratios) <= 1.05
 
@@ -157,10 +143,6 @@ def test_bromate_against_ozone_exposure_matches_von_gunten_hoigne_figure_10(mode
     # first is near the paper's 5-25 ug/L bromate detection limit, and the paper
     # itself states +/- 20-30 % between measured and modelled bromate.
     ratios = modelled / measured
-    outside = [
-        (float(e), round(float(r), 2))
-        for e, r in zip(exposure, ratios, strict=True)
-        if not 0.8 <= r <= 1.4
-    ]
+    outside = [(float(e), round(float(r), 2)) for e, r in zip(exposure, ratios, strict=True) if not 0.8 <= r <= 1.4]
     assert outside == [], f"(exposure, model/measured) outside 0.8-1.4: {outside}"
     assert 0.9 <= np.median(ratios) <= 1.3

@@ -13,17 +13,8 @@ from aquakin.plant.bsm.bsm1 import BSM1_Q_AVG
 from aquakin.plant.cstr import CSTRUnit
 from aquakin.plant.mixer import MixerUnit, SetpointSplitter
 
-_INF = {
-    "SI": 30.0,
-    "SS": 69.5,
-    "XI": 51.2,
-    "XS": 202.32,
-    "XB_H": 28.17,
-    "SNH": 31.56,
-    "SND": 6.95,
-    "XND": 10.59,
-    "SALK": 7.0,
-}
+_INF = {"SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
+        "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0}
 
 
 def _is_valid_eval_order(plant) -> bool:
@@ -41,27 +32,16 @@ def _is_valid_eval_order(plant) -> bool:
 
 # ----- topological sort (construction only; fast) -------------------------
 
-
 def test_insertion_order_reproduced_when_already_topological(asm1):
     """A plant whose units were added in a valid order keeps that order and the
     same recycle set (backward-compatible)."""
     plant = build_bsm1(asm1)
     plant._finalize_topology()
     assert plant._unit_order == [
-        "inlet_mix",
-        "tank1",
-        "tank2",
-        "tank3",
-        "tank4",
-        "tank5",
-        "tank5_split",
-        "clarifier",
-        "underflow_split",
-    ]
+        "inlet_mix", "tank1", "tank2", "tank3", "tank4", "tank5",
+        "tank5_split", "clarifier", "underflow_split"]
     assert set(plant._recycle_keys) == {
-        ("tank5_split", "internal_recycle"),
-        ("underflow_split", "ras"),
-    }
+        ("tank5_split", "internal_recycle"), ("underflow_split", "ras")}
 
 
 @pytest.mark.parametrize("seed", range(5))
@@ -83,23 +63,18 @@ def _mix_tank_split_loop(asm1, *, reverse):
     plant = Plant("rev" if reverse else "fwd", time_unit="d")
     units = [
         MixerUnit(name="mix", input_port_names=["fresh", "recycle"], model=asm1),
-        CSTRUnit(
-            name="tank",
-            model=asm1,
-            volume=1000.0,
-            input_port_names=["inlet"],
-            conditions={"T": 293.15},
-        ),
-        SetpointSplitter(
-            name="split", model=asm1, output_port_flows={"recycle": 1000.0}, remainder_port="out"
-        ),
+        CSTRUnit(name="tank", model=asm1, volume=1000.0,
+                 input_port_names=["inlet"], conditions={"T": 293.15}),
+        SetpointSplitter(name="split", model=asm1,
+                         output_port_flows={"recycle": 1000.0}, remainder_port="out"),
     ]
-    for unit in units[::-1] if reverse else units:
+    for unit in (units[::-1] if reverse else units):
         plant.add_unit(unit)
     plant.connect("mix", "tank")
     plant.connect("tank", "split")
-    plant.connect("split.recycle", "mix.recycle")  # a cycle (any add order)
-    plant.add_influent("feed", asm1.influent({"SS": 60.0}, Q=18446.0), to="mix.fresh")
+    plant.connect("split.recycle", "mix.recycle")   # a cycle (any add order)
+    plant.add_influent("feed", asm1.influent({"SS": 60.0}, Q=18446.0),
+                       to="mix.fresh")
     return plant
 
 
@@ -124,13 +99,11 @@ def test_recycle_built_in_reverse_order_solves(asm1):
     kw = dict(t_span=(0.0, 5.0), t_eval=jnp.array([0.0, 5.0]), rtol=1e-4, atol=1e-3)
     sol = plant.solve(**kw)
     sol_ref = ref.solve(**kw)
-    np.testing.assert_allclose(
-        np.asarray(sol.final_state), np.asarray(sol_ref.final_state), rtol=1e-3
-    )
+    np.testing.assert_allclose(np.asarray(sol.final_state), np.asarray(sol_ref.final_state),
+                               rtol=1e-3)
 
 
 # ----- plant.check() -------------------------------------------------------
-
 
 def test_check_ok_on_built_plant(asm1):
     plant = build_bsm1(asm1)
@@ -140,30 +113,17 @@ def test_check_ok_on_built_plant(asm1):
     assert chk.ok and chk.unfed_ports == []
     # The effluent + wastage leave the plant: reported as info, not errors.
     assert "clarifier.overflow" in chk.dangling_outputs
-    assert set(chk.recycles) == {"tank5_split.internal_recycle", "underflow_split.ras"}
+    assert set(chk.recycles) == {"tank5_split.internal_recycle",
+                                 "underflow_split.ras"}
 
 
 def test_check_flags_unfed_input_port(asm1):
     plant = Plant("broken", time_unit="d")
-    plant.add_unit(
-        CSTRUnit(
-            name="t1",
-            model=asm1,
-            volume=1000.0,
-            input_port_names=["inlet"],
-            conditions={"T": 293.15},
-        )
-    )
-    plant.add_unit(
-        CSTRUnit(
-            name="t2",
-            model=asm1,
-            volume=1000.0,
-            input_port_names=["inlet"],
-            conditions={"T": 293.15},
-        )
-    )
-    plant.connect("t1", "t2")  # t1.inlet is never fed
+    plant.add_unit(CSTRUnit(name="t1", model=asm1, volume=1000.0,
+                            input_port_names=["inlet"], conditions={"T": 293.15}))
+    plant.add_unit(CSTRUnit(name="t2", model=asm1, volume=1000.0,
+                            input_port_names=["inlet"], conditions={"T": 293.15}))
+    plant.connect("t1", "t2")          # t1.inlet is never fed
     chk = plant.check()
     assert not chk.ok
     assert "t1.inlet" in chk.unfed_ports
@@ -174,7 +134,6 @@ def test_check_flags_unfed_input_port(asm1):
 
 # ----- functional: arbitrary add order, same steady state (slow) ----------
 
-
 @pytest.mark.slow
 def test_scrambled_add_order_same_steady_state(asm1):
     """BSM1 with its units added in a scrambled order has the same dynamics as
@@ -183,7 +142,6 @@ def test_scrambled_add_order_same_steady_state(asm1):
     tolerance, and at the warm start (far from steady) it equals the reference
     right-hand side unit by unit. A topology changed by the add order would move
     both."""
-
     def bsm1(seed):
         plant = build_bsm1(asm1)
         if seed is not None:
@@ -206,30 +164,16 @@ def test_scrambled_add_order_same_steady_state(asm1):
         assert float(jnp.max(scaled)) <= 10 * tol, seed
         d_warm = plant.states_by_unit(plant.derivative(plant.initial_state(overrides=warm_units)))
         for name, d in d_warm_ref.items():
-            np.testing.assert_allclose(
-                np.asarray(d_warm[name]),
-                np.asarray(d),
-                rtol=1e-8,
-                atol=1e-8,
-                err_msg=f"{seed} {name}",
-            )
+            np.testing.assert_allclose(np.asarray(d_warm[name]), np.asarray(d),
+                                       rtol=1e-8, atol=1e-8, err_msg=f"{seed} {name}")
 
 
 # ----- editing a plant after a solve (fast) --------------------------------
 
-
 def _add_second_tank(plant, model, **kwargs):
     """Wire a second CSTR after the plant's ``tank``."""
-    plant.add_unit(
-        CSTRUnit(
-            name="tank2",
-            model=model,
-            volume=50.0,
-            input_port_names=["inlet"],
-            conditions={"T": 293.15},
-            **kwargs,
-        )
-    )
+    plant.add_unit(CSTRUnit(name="tank2", model=model, volume=50.0,
+                            input_port_names=["inlet"], conditions={"T": 293.15}, **kwargs))
     plant.connect("tank", "tank2")
 
 
@@ -251,11 +195,11 @@ def test_units_added_after_a_solve_match_a_fresh_plant(make_cstr_plant, simple_m
     np.testing.assert_allclose(np.asarray(sol.state), np.asarray(ref.state), rtol=1e-12)
     out = edited.stream(sol, "tank2.out")
     # A CSTR's outlet is its well-mixed state, at the flow it receives.
-    np.testing.assert_allclose(np.asarray(out.C), np.asarray(sol.unit_state("tank2")), rtol=1e-12)
+    np.testing.assert_allclose(np.asarray(out.C), np.asarray(sol.unit_state("tank2")),
+                               rtol=1e-12)
     np.testing.assert_allclose(np.asarray(out.Q), 10.0, rtol=1e-12)
-    np.testing.assert_allclose(
-        np.asarray(out.C), np.asarray(fresh.stream(ref, "tank2.out").C), rtol=1e-12
-    )
+    np.testing.assert_allclose(np.asarray(out.C),
+                               np.asarray(fresh.stream(ref, "tank2.out").C), rtol=1e-12)
 
 
 def test_closed_loop_tank_added_after_a_solve_gets_its_controller(asm1):
@@ -263,17 +207,9 @@ def test_closed_loop_tank_added_after_a_solve_gets_its_controller(asm1):
     plant derives for it, as it would before the first solve (the one-time
     controller set-up had already run, so the solve refused the tank's
     unpublished kLa signal)."""
-
     def first(plant):
-        plant.add_unit(
-            CSTRUnit(
-                name="tank",
-                model=asm1,
-                volume=1000.0,
-                input_port_names=["inlet"],
-                conditions={"T": 293.15},
-            )
-        )
+        plant.add_unit(CSTRUnit(name="tank", model=asm1, volume=1000.0,
+                                input_port_names=["inlet"], conditions={"T": 293.15}))
         plant.add_influent("feed", asm1.influent(_INF, Q=1000.0), to="tank.inlet")
 
     t_eval = jnp.linspace(0.0, 0.1, 3)

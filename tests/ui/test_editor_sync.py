@@ -276,6 +276,7 @@ def test_the_spec_text_is_sent_only_while_the_spec_tab_is_open(make_editor):
     assert yaml.safe_load(ed.state.spec_text)["layout"]["tank1"] == [8.0, 9.0]
 
 
+
 def test_the_spec_text_is_what_save_writes_in_yaml_1_2(make_editor):
     """The Spec tab shows aquakin's own writing of the spec: a name YAML 1.2
     would read as a number (``1e5``) quoted, one only YAML 1.1 misread
@@ -335,7 +336,6 @@ def test_a_spec_the_worker_cannot_write_says_so_in_the_tab(make_editor):
     ed.state.panel = "spec"
     ed.state.flush()
     assert ed.state.spec_text == "# The spec could not be written: no spec today"
-
 
 def test_opening_the_studies_tab_lists_the_studies(make_editor):
     ed, worker = make_editor(BSM1)
@@ -550,9 +550,7 @@ def test_a_reagent_set_in_the_form_builds_and_survives_save_and_open(make_editor
     uid = ed.state.selected
     assert ed._check_unit(uid) == "'reagent' is required"
     rows = ed.state.sel_rows
-    ed.reshape_form(
-        rows, next(i for i, r in enumerate(rows) if r["key"] == "reagent.model"), "asm3"
-    )
+    ed.reshape_form(rows, next(i for i, r in enumerate(rows) if r["key"] == "reagent.model"), "asm3")
     composition = _with(ed.state.sel_rows, "reagent.composition", None)
     assert composition["items"] == [s["name"] for s in model_info("asm3")["species"]]
     entries = [{"species": "SS", "value": "250000"}]
@@ -588,9 +586,7 @@ def test_an_sbr_set_up_in_the_form_builds_and_survives_save_and_open(make_editor
     assert _with(ed.state.sel_rows, "storage_volume", None) is None
     assert _node(ed, uid)["data"]["outputs"] == ["effluent"]
     rows = ed.state.sel_rows
-    ed.reshape_form(
-        rows, next(i for i, r in enumerate(rows) if r["key"] == "settling.kind"), "layered"
-    )
+    ed.reshape_form(rows, next(i for i, r in enumerate(rows) if r["key"] == "settling.kind"), "layered")
     assert _with(ed.state.sel_rows, "settling.n_layers", None)["placeholder"] == "4 (default)"
     phases = _with(ed.state.sel_rows, "phases", None)
     fill = {**phases["blank"], "name": "fill", "duration": "0.1", "feed": True}
@@ -614,11 +610,7 @@ def test_an_sbr_set_up_in_the_form_builds_and_survives_save_and_open(make_editor
     ed.save()
     ed.open(tmp_path / "flowsheet.yaml")
     written = yaml.safe_load((tmp_path / "flowsheet.yaml").read_text())["units"][uid]
-    assert (written["feed"], written["feed_flow"], written["storage_volume"]) == (
-        "batch",
-        1.0,
-        None,
-    )
+    assert (written["feed"], written["feed_flow"], written["storage_volume"]) == ("batch", 1.0, None)
     # Saved with every field, the kla left empty at its default included.
     assert ed.doc.units[uid].settings["phases"] == written["phases"]
     assert written["phases"] == [{**p, "kla": 0.0} for p in settings["phases"]]

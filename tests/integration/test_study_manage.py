@@ -126,9 +126,7 @@ def test_a_study_another_names_is_refused_until_that_study_is_changed(project, s
     _write_study(project, "fit", "study:\n  kind: calibrate\n  fit: short\n")  # no source field
 
     def act():
-        return (
-            delete_study(short_study) if action == "delete" else rename_study(short_study, "base")
-        )
+        return delete_study(short_study) if action == "delete" else rename_study(short_study, "base")
 
     with pytest.raises(StudyError) as refused:
         act()
@@ -137,9 +135,7 @@ def test_a_study_another_names_is_refused_until_that_study_is_changed(project, s
         "or change those studies first"
     )
     (project / "studies" / "judged").rename(project / "elsewhere")
-    with pytest.raises(
-        StudyError, match=f"named by post \\(fit: short\\); {action} or change that"
-    ):
+    with pytest.raises(StudyError, match=f"named by post \\(fit: short\\); {action} or change that"):
         act()
     # Following the advice: once the posterior names another study, it goes ahead.
     (post / "study.yaml").write_text("study:\n  kind: posterior\n  fit: other\n")
@@ -155,9 +151,7 @@ def test_the_command_line_renames_and_deletes(project, short_study, capsys):
     assert capsys.readouterr().out == f"{moved}\n" and not base.exists()
 
 
-def test_the_command_line_refuses_a_study_with_results_without_its_flag(
-    project, short_study, capsys
-):
+def test_the_command_line_refuses_a_study_with_results_without_its_flag(project, short_study, capsys):
     st.run_study(short_study)
     assert main(["study", "delete", str(short_study)]) == 2
     assert "has results; delete it with discard_results=True" in capsys.readouterr().err

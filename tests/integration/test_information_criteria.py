@@ -145,12 +145,7 @@ def test_prior_is_excluded_from_the_log_likelihood(shared_decay_reactor, data, k
     top, and the criteria warn. Refitting as the warning advises gives the
     prior-free fit, whose likelihood is higher and which does not warn."""
     prior = (0.2, 0.003)  # the data alone determine k to about 1e-3
-    fit = _fit(
-        shared_decay_reactor,
-        jnp.asarray(data),
-        sigma=jnp.asarray(SIGMA),
-        priors=aquakin.PriorConfig(extra={K: prior}, use_model=False),
-    )
+    fit = _fit(shared_decay_reactor, jnp.asarray(data), sigma=jnp.asarray(SIGMA), priors=aquakin.PriorConfig(extra={K: prior}, use_model=False))
     k_map = fit.params_named[K]
     assert k_map > 1.1 * known_fit.params_named[K]  # pulled towards the prior
     expected, tol = _gauss_loglik(data, _decay(k_map, T_OBS), SIGMA)
@@ -300,11 +295,7 @@ def test_aicc_needs_more_observations_than_parameters(shared_decay_reactor):
     """Two observations of one output with an estimated sigma: n = k = 2."""
     obs = jnp.asarray(_decay(K_TRUE, [5.0, 10.0])[:, 1])
     fit = _fit(
-        shared_decay_reactor,
-        obs,
-        t_obs=jnp.asarray([5.0, 10.0]),
-        observed_species=["B"],
-        sigma="estimate",
+        shared_decay_reactor, obs, t_obs=jnp.asarray([5.0, 10.0]), observed_species=["B"], sigma="estimate"
     )
     with pytest.raises(ValueError, match="AICc is undefined for 2 observations"):
         aquakin.aicc(fit)

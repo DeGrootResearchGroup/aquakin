@@ -27,7 +27,7 @@ def test_mismatched_model_warns(asm1):
         bsm2_constant_influent(asm1, T=BSM2_CONSTANT_INFLUENT_T)
     msg = str(record[0].message)
     assert f"{BSM2_CONSTANT_INFLUENT_T:.5g}" in msg  # the influent T
-    assert "293.15" in msg  # the model ref_T
+    assert "293.15" in msg                            # the model ref_T
 
 
 def test_benchmark_pairing_is_silent():

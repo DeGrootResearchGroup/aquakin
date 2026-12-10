@@ -109,9 +109,7 @@ def test_fisher_setup_mask_gives_unmeasured_entries_infinite_sigma(decay_reactor
     assert np.all(np.isinf(sig[~mask]))
     np.testing.assert_array_equal(sig[mask], SIGMA)
     with pytest.raises(ValueError, match="does not broadcast"):
-        _FisherSetup(
-            decay_reactor, [Experiment(C0, T_OBS, sigma=SIGMA, mask=np.ones(3, bool))], FREE
-        )
+        _FisherSetup(decay_reactor, [Experiment(C0, T_OBS, sigma=SIGMA, mask=np.ones(3, bool))], FREE)
     with pytest.raises(ValueError, match="no observation"):
         _FisherSetup(decay_reactor, [Experiment(C0, T_OBS, sigma=SIGMA, mask=False)], FREE)
 
@@ -173,9 +171,7 @@ def test_time_dependent_observation_matches_per_entry_sigma(decay_reactor, truth
     noise sigma / (1 + a t)."""
     gain = 1.0 + DRIFT * np.asarray(T_OBS)
     y = truth[:, 1] * jnp.asarray(gain)
-    timed = _fit(
-        decay_reactor, y, observation_fn=lambda t, C, p: C[1] * (1.0 + DRIFT * t), sigma=SIGMA
-    )
+    timed = _fit(decay_reactor, y, observation_fn=lambda t, C, p: C[1] * (1.0 + DRIFT * t), sigma=SIGMA)
     ref = _fit(
         decay_reactor,
         y / jnp.asarray(gain),
@@ -246,14 +242,7 @@ def test_nan_masked_mse_averages_over_observed_entries(decay_reactor, truth):
     obs = jnp.stack([truth[:, 0], jnp.full(T_OBS.shape, jnp.nan)], axis=1)
     masked = aquakin.calibrate(decay_reactor, C0, obs, T_OBS, FREE, loss="mse", laplace=False)
     only_a = aquakin.calibrate(
-        decay_reactor,
-        C0,
-        truth[:, 0],
-        T_OBS,
-        FREE,
-        observed_species=["A"],
-        loss="mse",
-        laplace=False,
+        decay_reactor, C0, truth[:, 0], T_OBS, FREE, observed_species=["A"], loss="mse", laplace=False
     )
     assert masked.params_named["A_to_B.k"] == pytest.approx(
         only_a.params_named["A_to_B.k"], rel=1e-7
@@ -263,13 +252,9 @@ def test_nan_masked_mse_averages_over_observed_entries(decay_reactor, truth):
 
 def test_missing_observation_validation(decay_reactor, truth):
     with pytest.raises(ValueError, match="inf"):
-        aquakin.calibrate(
-            decay_reactor, C0, truth.at[3, 0].set(jnp.inf), T_OBS, FREE, laplace=False
-        )
+        aquakin.calibrate(decay_reactor, C0, truth.at[3, 0].set(jnp.inf), T_OBS, FREE, laplace=False)
     with pytest.raises(ValueError, match="every observation is missing"):
-        aquakin.calibrate(
-            decay_reactor, C0, jnp.full(truth.shape, jnp.nan), T_OBS, FREE, laplace=False
-        )
+        aquakin.calibrate(decay_reactor, C0, jnp.full(truth.shape, jnp.nan), T_OBS, FREE, laplace=False)
 
 
 @pytest.mark.slow  # full fits / Fisher solves; cheap fast-tier coverage in tests/unit
@@ -291,11 +276,7 @@ def test_fisher_mask_matches_per_entry_sigma(decay_reactor, simple_model):
     # Independent entries add their information: the measured entries' matrix
     # plus the unmeasured entries' one is the fully measured design's.
     rest = aquakin.fisher_information(
-        decay_reactor,
-        Experiment(C0, T_OBS, sigma=SIGMA, mask=~mask),
-        FREE,
-        params=p,
-        transforms=LOG,
+        decay_reactor, Experiment(C0, T_OBS, sigma=SIGMA, mask=~mask), FREE, params=p, transforms=LOG
     )
     full = aquakin.fisher_information(
         decay_reactor, Experiment(C0, T_OBS, sigma=SIGMA), FREE, params=p, transforms=LOG

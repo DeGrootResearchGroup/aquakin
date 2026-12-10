@@ -19,9 +19,7 @@ def _open_with_a_dosing_unit(page, tmp_path):
     text = spec.read_text()
     assert "\nunits:\n" in text
     dosed = spec.with_name("dosed.yaml")
-    dosed.write_text(
-        text.replace("\nunits:\n", "\nunits:\n  dose:\n    kind: dosing\n    flow: 2.0\n")
-    )
+    dosed.write_text(text.replace("\nunits:\n", "\nunits:\n  dose:\n    kind: dosing\n    flow: 2.0\n"))
     page.get_by_placeholder("path/to/flowsheet.yaml").fill(str(dosed))
     page.get_by_role("button", name="Open", exact=True).click()
     expect(page.get_by_text(re.compile(r"^11 units · 11 connections"))).to_be_visible()
@@ -66,6 +64,7 @@ def test_a_reagent_is_composed_in_the_form_and_reaches_python_on_apply(page, tmp
     expect(spec).to_contain_text(re.compile(r"composition:\n\s+SS: 250000\.0\n(?!\s+SNO)"))
 
 
+
 def test_an_influents_composition_is_typed_per_species_and_reaches_python_on_apply(page):
     """The feed's composition lists every species of its model, each field
     labelled with the species and its unit; a typed value and an emptied one
@@ -93,7 +92,6 @@ def test_an_influents_composition_is_typed_per_species_and_reaches_python_on_app
     expect(spec).to_contain_text("SNH: 40 + 5*sin(2*pi*t)")
     expect(spec).to_contain_text("SS: 69.5")
     expect(spec).not_to_contain_text("SND: 6.95")
-
 
 _SBR = """  sbr:
     kind: sbr
@@ -144,9 +142,7 @@ def test_phases_are_reordered_added_and_removed_in_the_table_and_reach_python_on
     page.get_by_role("button", name="Apply changes").click()
     page.get_by_role("tab", name="Spec").click()
     spec = page.locator("#app pre")
-    order = (
-        r"name: react[\s\S]*name: fill[\s\S]*name: settle\n\s+duration: 0\.05[\s\S]*name: decant"
-    )
+    order = r"name: react[\s\S]*name: fill[\s\S]*name: settle\n\s+duration: 0\.05[\s\S]*name: decant"
     expect(spec).to_contain_text(re.compile(order))
 
     # Removing the fill phase and applying again leaves the other three.
@@ -173,7 +169,9 @@ def test_choosing_a_settling_kind_draws_its_arguments(page, tmp_path):
     expect(page.get_by_label("Settling: v_settle")).to_have_value("400")
 
 
-def test_choosing_a_storage_feed_draws_the_holding_volume_and_its_overflow_port(page, tmp_path):
+def test_choosing_a_storage_feed_draws_the_holding_volume_and_its_overflow_port(
+    page, tmp_path
+):
     """The feed mode redraws the form: a storage feed shows the holding volume's
     settings, and once applied the unit has an overflow port on the canvas and
     Python holds the volume typed."""

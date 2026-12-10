@@ -48,12 +48,10 @@ def _synthetic_forward(theta, rho):
     ``rho < 1``). C follows ``rho*c + theta + 0.05*tanh(c)`` (nonlinear, so the
     affine seed is off the fixed point); Q is reject-like, coupled to C (a
     non-degenerate self-map, as a real concentration-dependent underflow is)."""
-
     def forward_full(q, c, T):
         cn = rho * c[_KEY] + theta + 0.05 * jnp.tanh(c[_KEY])
         qn = 10.0 + 0.1 * jnp.sum(c[_KEY])
         return {_KEY: cn}, {_KEY: None}, {_KEY: qn}
-
     return forward_full
 
 
@@ -80,8 +78,7 @@ def test_adaptive_converges_for_high_rho(rho):
     p.recycle_max_passes = 5000
     seed_C = {_KEY: jnp.zeros(3)}  # deliberately far from the fixed point
     _, Cr, _ = p._recycle._adaptive_recycle_refine(
-        fwd, _KEYS, {_KEY: jnp.array(5.0)}, seed_C, {_KEY: None}, False
-    )
+        fwd, _KEYS, {_KEY: jnp.array(5.0)}, seed_C, {_KEY: None}, False)
     xstar = _true_C_fixed_point(theta, rho)
     err_adaptive = float(np.max(np.abs(Cr[_KEY] - xstar)) / np.max(np.abs(xstar)))
     assert err_adaptive < 1e-7
@@ -107,27 +104,23 @@ def test_adaptive_ift_gradient_matches_finite_difference():
         p.recycle_max_passes = 5000
         fwd = _synthetic_forward(theta, rho)
         _, Cr, _ = p._recycle._adaptive_recycle_refine(
-            fwd, _KEYS, {_KEY: jnp.array(5.0)}, dict(seed), {_KEY: None}, False
-        )
+            fwd, _KEYS, {_KEY: jnp.array(5.0)}, dict(seed), {_KEY: None}, False)
         return jnp.sum(Cr[_KEY] ** 2)
 
     theta = jnp.array([1.0, 2.0, 3.0])
     g = np.asarray(jax.grad(loss)(theta))
     assert np.all(np.isfinite(g))
     eps = 1e-6
-    gfd = np.array(
-        [
-            (float(loss(theta.at[i].add(eps))) - float(loss(theta.at[i].add(-eps)))) / (2 * eps)
-            for i in range(3)
-        ]
-    )
+    gfd = np.array([
+        (float(loss(theta.at[i].add(eps))) - float(loss(theta.at[i].add(-eps))))
+        / (2 * eps) for i in range(3)])
     rel = np.max(np.abs(g - gfd)) / (np.max(np.abs(gfd)) + 1e-30)
     assert rel < 1e-6
 
 
 def test_recycle_tol_construction_validation():
     """``recycle_tol`` / ``recycle_max_passes`` are validated at construction."""
-    assert Plant("a", time_unit="d").recycle_tol == 1e-8  # adaptive on by default
+    assert Plant("a", time_unit="d").recycle_tol == 1e-8            # adaptive on by default
     assert Plant("b", time_unit="d", recycle_tol=1e-9).recycle_tol == 1e-9
     assert Plant("f", time_unit="d", recycle_tol=None).recycle_tol is None  # opt out -> fixed-pass
     with pytest.raises(ValueError, match="recycle_tol must be > 0"):
@@ -223,7 +216,6 @@ def test_the_adaptive_solve_reaches_the_loops_fixed_point(simple_model):
 # reaches the same fixed point as a deep fixed-pass sweep, streams and tangent.
 # ---------------------------------------------------------------------------
 
-
 @pytest.fixture(scope="module")
 def bsm2():
     from aquakin.plant.bsm import bsm2_constant_influent, bsm2_warm_start
@@ -233,7 +225,6 @@ def bsm2():
         bsm2_parameters,
         build_bsm2,
     )
-
     asm1 = bsm2_asm1_model()
     adm1 = aquakin.load_model("adm1")
     params = bsm2_parameters(asm1, adm1)
@@ -262,11 +253,13 @@ def test_bsm2_adaptive_matches_deep_sweep(bsm2):
 
     p.recycle_tol = None
     seed_aff = p._recycle._resolve_recycle_concentrations(t0, states, pf, flows, sig)
-    deep = p._sweep_outputs(t0, states, dict(influent), seed_aff, pf, passes=14, signals=sig)
+    deep = p._sweep_outputs(t0, states, dict(influent), seed_aff, pf,
+                            passes=14, signals=sig)
 
     p.recycle_tol = 1e-12
     seed_ad = p._recycle._resolve_recycle_concentrations(t0, states, pf, flows, sig)
-    out_ad = p._sweep_outputs(t0, states, dict(influent), seed_ad, pf, passes=1, signals=sig)
+    out_ad = p._sweep_outputs(t0, states, dict(influent), seed_ad, pf,
+                              passes=1, signals=sig)
     p.recycle_tol = None
 
     worst = 0.0
@@ -305,6 +298,8 @@ def test_bsm2_adaptive_ift_tangent_matches_deep(bsm2):
     p.recycle_passes = 3
 
     assert bool(np.all(np.isfinite(g_ad)))
-    assert float(np.max(np.abs(g_ad))) > 1.0  # non-trivial
+    assert float(np.max(np.abs(g_ad))) > 1.0   # non-trivial
     rel = float(np.max(np.abs(g_ad - g_deep)) / (np.max(np.abs(g_deep)) + 1e-30))
     assert rel < 1e-6
+
+

@@ -99,7 +99,7 @@ def test_the_gradient_is_finite_as_the_reactant_approaches_zero(model, reactor):
     # B = B0 + A0 - A and dB/dk = t (sqrt(A0) - k t / 2), 0.475 at t = 9.5.
     t, k = 9.5, float(p[i_k])
     A0 = float(model.default_concentrations()[model.species_index["A"]])
-    exact = t * (A0**0.5 - k * t / 2)
+    exact = t * (A0 ** 0.5 - k * t / 2)
     # The adaptive solve (rtol 1e-6) runs into the non-Lipschitz extinction,
     # where the local error control is weakest: two decades above rtol.
     assert float(grad[i_k]) == pytest.approx(exact, rel=1e-4)

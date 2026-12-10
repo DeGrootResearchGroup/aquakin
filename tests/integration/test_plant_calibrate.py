@@ -144,7 +144,7 @@ def test_plant_calibrate_gradient_matches_fd_through_the_plant(decay_plant, monk
     _, g = value_and_grad(x)
     h = 1e-4
     fd = (float(value_and_grad(x + h)[0]) - float(value_and_grad(x - h)[0])) / (2 * h)
-    assert fd < 0.0  # loss falls toward the true k
+    assert fd < 0.0                                   # loss falls toward the true k
     assert float(g[0]) == pytest.approx(fd, rel=1e-6)
 
 
@@ -288,7 +288,7 @@ def test_plant_calibrate_bsm1_gradient_matches_fd(monkeypatch):
     _, g = value_and_grad(x)
     h = 1e-4
     fd = (float(value_and_grad(x + h)[0]) - float(value_and_grad(x - h)[0])) / (2 * h)
-    assert fd < 0.0  # loss falls toward the true muH
+    assert fd < 0.0                                   # loss falls toward the true muH
     assert float(g[0]) == pytest.approx(fd, rel=1e-5)
 
 
@@ -366,9 +366,8 @@ def test_each_dataset_hands_the_forward_model_its_c0(decay_plant):
     )
 
     def c0s(observations, times, **kw):
-        problem, _, use_c0 = _resolve_plant_problem(
-            plant, observations, times, [PARAM], **kwargs, **kw
-        )
+        problem, _, use_c0 = _resolve_plant_problem(plant, observations, times, [PARAM],
+                                                    **kwargs, **kw)
         return [np.asarray(c) for c in problem.C0_base], use_c0, problem
 
     starts = [jnp.array([1.0, 0.0]), jnp.array([0.5, 0.5])]
@@ -1091,9 +1090,7 @@ def test_plant_calibrate_ic_start_seeds_the_pool_coordinates(decay_plant, monkey
     warm = y0.at[0].set(0.25)
     kw = dict(free_ic=FreeICConfig(["tank.A"], bounds=(1e-3, 10.0)), y0=y0)
     cold = _capture_start(monkeypatch, **_fit_args(plant, **kw))
-    seeded = _capture_start(
-        monkeypatch, **_fit_args(plant, _sweep_point=_SweepPoint(ic_start=[warm]), **kw)
-    )
+    seeded = _capture_start(monkeypatch, **_fit_args(plant, _sweep_point=_SweepPoint(ic_start=[warm]), **kw))
     assert cold["theta0"][-1] == pytest.approx(np.log(1.0), rel=1e-6, abs=0)
     assert seeded["theta0"][-1] == pytest.approx(np.log(0.25))
     assert seeded["theta0"][0] == pytest.approx(cold["theta0"][0])
@@ -1211,7 +1208,8 @@ def test_plant_calibrate_forward_mode_jacobian_matches_fd(decay_plant, monkeypat
     assert bundle.use_forward_jac
     h = 1e-4
     up, down = (
-        np.asarray(_decay_stream(plant, base.at[gidx].set(k0 * np.exp(s)), t_obs)) for s in (h, -h)
+        np.asarray(_decay_stream(plant, base.at[gidx].set(k0 * np.exp(s)), t_obs))
+        for s in (h, -h)
     )
     fd = np.sqrt(2.0 / t_obs.size) * (up - down) / (2 * h)
     np.testing.assert_allclose(np.asarray(bundle.jac_j(seen["theta0"]))[:, 0], fd, rtol=1e-5)
@@ -1270,11 +1268,7 @@ def test_plant_calibrate_refuses_negative_observation_times(decay_plant):
     net, plant = decay_plant
     with pytest.raises(ValueError, match=r"dataset 0: t_obs must be non-negative; got -1\.0"):
         plant.calibrate(
-            jnp.zeros(3),
-            jnp.array([-1.0, 1.0, 2.0]),
-            [PARAM],
-            target="tank",
-            observed_channels=["B"],
+            jnp.zeros(3), jnp.array([-1.0, 1.0, 2.0]), [PARAM], target="tank", observed_channels=["B"]
         )
 
 
@@ -1312,9 +1306,7 @@ def test_plant_calibrate_moves_a_setpoint_from_a_kinetic_only_vector(setpoint_pl
     net, plant = setpoint_plant
     t_obs = jnp.array([1.0, 3.0, 5.0])
     kw = dict(target="split.waste", observed_channels=["Q"], priors=None)
-    short = plant.calibrate(
-        jnp.full(3, 4.0), t_obs, [SETPOINT], params=net.default_parameters(), **kw
-    )
+    short = plant.calibrate(jnp.full(3, 4.0), t_obs, [SETPOINT], params=net.default_parameters(), **kw)
     full = plant.calibrate(
         jnp.full(3, 4.0), t_obs, [SETPOINT], params=plant.default_parameters(), **kw
     )

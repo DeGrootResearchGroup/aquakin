@@ -276,14 +276,10 @@ def test_load_model_activity_override_shifts_ph_and_keeps_default():
         return float(C[si[name]])
 
     expected = solve_ph(
-        tot_carbonate=c("S_IC"),
-        tot_ammonia=c("S_IN"),
-        tot_acetate=c("S_ac") / 64.0,
-        tot_propionate=c("S_pro") / 112.0,
-        tot_butyrate=c("S_bu") / 160.0,
-        tot_valerate=c("S_va") / 208.0,
-        z_cation_eq=c("S_cat"),
-        strong_anion_eq=c("S_an"),
+        tot_carbonate=c("S_IC"), tot_ammonia=c("S_IN"),
+        tot_acetate=c("S_ac") / 64.0, tot_propionate=c("S_pro") / 112.0,
+        tot_butyrate=c("S_bu") / 160.0, tot_valerate=c("S_va") / 208.0,
+        z_cation_eq=c("S_cat"), strong_anion_eq=c("S_an"),
         T_kelvin=float(base._condition_defaults["T"]),
     )
     assert ph_base == pytest.approx(float(expected), abs=1e-9)
@@ -432,9 +428,7 @@ def test_duplicate_key_in_an_extended_base_rejected(tmp_path):
     )
     derived = tmp_path / "derived.yaml"
     derived.write_text("model: {name: d, extends: base.yaml}\n")
-    with pytest.raises(
-        ValueError, match=r"(?s)failed to parse base 'base\.yaml'.*duplicate key 'rate'"
-    ):
+    with pytest.raises(ValueError, match=r"(?s)failed to parse base 'base\.yaml'.*duplicate key 'rate'"):
         aquakin.load_model_from_file(derived)
 
 
@@ -566,9 +560,7 @@ def test_a_model_is_parsed_once_and_fingerprinted_from_that_parse(tmp_path, monk
     compares against later to see whether the file changed."""
     from aquakin.schema import loader
 
-    (tmp_path / "base.yaml").write_text(
-        (Path(__file__).parents[1] / "fixtures" / "simple_model.yaml").read_text()
-    )
+    (tmp_path / "base.yaml").write_text((Path(__file__).parents[1] / "fixtures" / "simple_model.yaml").read_text())
     child = tmp_path / "child.yaml"
     child.write_text("extends: base.yaml\nmodel:\n  name: child\n")
     text = child.read_text()
@@ -593,9 +585,4 @@ def test_a_model_is_parsed_once_and_fingerprinted_from_that_parse(tmp_path, monk
     asm1 = aquakin.load_model("asm1")
     assert len(calls) == 1
     shipped = (Path(loader.__file__).parents[1] / "models" / "asm1.yaml").read_text()
-    assert asm1._aquakin_source == (
-        "shipped",
-        "asm1",
-        loader.model_fingerprint(shipped, "asm1"),
-        (),
-    )
+    assert asm1._aquakin_source == ("shipped", "asm1", loader.model_fingerprint(shipped, "asm1"), ())

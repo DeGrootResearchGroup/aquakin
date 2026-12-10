@@ -9,7 +9,6 @@ factor, a Monod term mixing two currencies, a cross-currency sum.
 (Distinct from ``test_units.py``, which covers the display prettifier in
 ``aquakin.core.units``.)
 """
-
 from fractions import Fraction
 
 import pytest
@@ -26,17 +25,16 @@ from aquakin.utils.units import (
 
 # --- the Dimension algebra --------------------------------------------------
 
-
 def test_dimension_algebra():
     g = Dimension({"g": 1})
     cod = Dimension({"COD": 1})
-    conc = g * cod / (Dimension({"m": 1}) ** 3)  # g_COD / m^3
+    conc = g * cod / (Dimension({"m": 1}) ** 3)        # g_COD / m^3
     assert conc == parse_units("g_COD/m3")
     assert (conc / conc).is_dimensionless
     assert DIMENSIONLESS.is_dimensionless
     assert g * g == Dimension({"g": 2})
     assert Dimension({"m": 1}) ** Fraction(1, 2) == Dimension({"m": Fraction(1, 2)})
-    assert g / g == DIMENSIONLESS  # zero exponents are dropped
+    assert g / g == DIMENSIONLESS          # zero exponents are dropped
 
 
 def test_dimension_hashable_and_str():
@@ -47,27 +45,23 @@ def test_dimension_hashable_and_str():
 
 # --- the unit-string parser -------------------------------------------------
 
-
-@pytest.mark.parametrize(
-    "text, expected",
-    [
-        ("g_COD/m3", {"g": 1, "COD": 1, "m": -3}),
-        ("g_N/m3", {"g": 1, "N": 1, "m": -3}),
-        ("g_O2/m3", {"g": 1, "O2": 1, "m": -3}),
-        ("1/d", {"d": -1}),
-        ("mol/L", {"mol": 1, "L": -1}),
-        ("M-1 s-1", {"mol": -1, "L": 1, "s": -1}),  # M normalised to mol/L
-        ("m3/(g_COD*d)", {"m": 3, "g": -1, "COD": -1, "d": -1}),
-        ("gCOD/gCOD", {}),  # dimensionless ratio
-        ("-", {}),
-        ("m³", {"m": 3}),  # display superscripts
-        ("M⁻¹ s⁻¹", {"mol": -1, "L": 1, "s": -1}),
-        ("bar*m3/kmol", {"bar": 1, "m": 3, "kmol": -1}),  # ADM1 gas-law constant
-        ("mg/L", {"mg": 1, "L": -1}),  # milli-prefixes are symbols,
-        ("mmol/L", {"mmol": 1, "L": -1}),  # not metre x gram / mole
-        ("kmol/m3/bar", {"kmol": 1, "m": -3, "bar": -1}),  # Henry constant
-    ],
-)
+@pytest.mark.parametrize("text, expected", [
+    ("g_COD/m3", {"g": 1, "COD": 1, "m": -3}),
+    ("g_N/m3", {"g": 1, "N": 1, "m": -3}),
+    ("g_O2/m3", {"g": 1, "O2": 1, "m": -3}),
+    ("1/d", {"d": -1}),
+    ("mol/L", {"mol": 1, "L": -1}),
+    ("M-1 s-1", {"mol": -1, "L": 1, "s": -1}),          # M normalised to mol/L
+    ("m3/(g_COD*d)", {"m": 3, "g": -1, "COD": -1, "d": -1}),
+    ("gCOD/gCOD", {}),                                   # dimensionless ratio
+    ("-", {}),
+    ("m³", {"m": 3}),                                    # display superscripts
+    ("M⁻¹ s⁻¹", {"mol": -1, "L": 1, "s": -1}),
+    ("bar*m3/kmol", {"bar": 1, "m": 3, "kmol": -1}),     # ADM1 gas-law constant
+    ("mg/L", {"mg": 1, "L": -1}),                        # milli-prefixes are symbols,
+    ("mmol/L", {"mmol": 1, "L": -1}),                    # not metre x gram / mole
+    ("kmol/m3/bar", {"kmol": 1, "m": -3, "bar": -1}),    # Henry constant
+])
 def test_parse_known_dialects(text, expected):
     dim = parse_units(text)
     assert dim is not None
@@ -81,18 +75,15 @@ def test_parse_half_order_exponent():
     assert dim.as_dict()["O2"] == Fraction(1, 2)
 
 
-@pytest.mark.parametrize(
-    "text, expected",
-    [
-        ("dm", {"dm": 1}),
-        ("dm3", {"dm": 3}),
-        ("dm^3", {"dm": 3}),
-        ("dm**3", {"dm": 3}),
-        ("mol/dm3", {"mol": 1, "dm": -3}),
-        ("g/dm3", {"g": 1, "dm": -3}),
-        ("m**3/d", {"m": 3, "d": -1}),  # `**` is the caret exponent
-    ],
-)
+@pytest.mark.parametrize("text, expected", [
+    ("dm", {"dm": 1}),
+    ("dm3", {"dm": 3}),
+    ("dm^3", {"dm": 3}),
+    ("dm**3", {"dm": 3}),
+    ("mol/dm3", {"mol": 1, "dm": -3}),
+    ("g/dm3", {"g": 1, "dm": -3}),
+    ("m**3/d", {"m": 3, "d": -1}),                       # `**` is the caret exponent
+])
 def test_dm_is_the_decimetre(text, expected):
     # `dm` is one symbol, not day x metre: `dm3` is a volume.
     dim = parse_units(text)
@@ -100,16 +91,13 @@ def test_dm_is_the_decimetre(text, expected):
     assert dim.as_dict() == {k: Fraction(v) for k, v in expected.items()}
 
 
-@pytest.mark.parametrize(
-    "text, expected",
-    [
-        ("1/d", {"d": -1}),
-        ("g/m3/d", {"g": 1, "m": -3, "d": -1}),
-        ("m3/d", {"m": 3, "d": -1}),
-        ("kg/d", {"kg": 1, "d": -1}),
-        ("d m", {"d": 1, "m": 1}),  # separated: a day times a metre
-    ],
-)
+@pytest.mark.parametrize("text, expected", [
+    ("1/d", {"d": -1}),
+    ("g/m3/d", {"g": 1, "m": -3, "d": -1}),
+    ("m3/d", {"m": 3, "d": -1}),
+    ("kg/d", {"kg": 1, "d": -1}),
+    ("d m", {"d": 1, "m": 1}),                           # separated: a day times a metre
+])
 def test_d_stays_the_day(text, expected):
     dim = parse_units(text)
     assert dim is not None
@@ -120,31 +108,25 @@ def test_d_stays_the_day(text, expected):
     )
 
 
-@pytest.mark.parametrize(
-    "a, b, factor",
-    [
-        ("mol/L", "mol/dm3", 1.0),
-        ("g/dm3", "g/m3", 1000.0),
-        ("dm3", "L", 1.0),
-        ("dm", "m", 0.1),
-        ("mg/dm3/d", "g/m3/d", 1.0),
-    ],
-)
+@pytest.mark.parametrize("a, b, factor", [
+    ("mol/L", "mol/dm3", 1.0),
+    ("g/dm3", "g/m3", 1000.0),
+    ("dm3", "L", 1.0),
+    ("dm", "m", 0.1),
+    ("mg/dm3/d", "g/m3/d", 1.0),
+])
 def test_conversion_factor_decimetre_is_exact(a, b, factor):
     # One dm3 is exactly one litre, so the factor carries no float residue.
     assert conversion_factor(a, b) == factor
 
 
-@pytest.mark.parametrize(
-    "text",
-    [
-        "",  # blank -> undeclared / unknown
-        "g COD.m-3",  # the dotted ADM dialect: skipped, not flagged
-        "kmol HCO3-.m-3",
-        "g//d",  # malformed
-        "???",
-    ],
-)
+@pytest.mark.parametrize("text", [
+    "",                       # blank -> undeclared / unknown
+    "g COD.m-3",              # the dotted ADM dialect: skipped, not flagged
+    "kmol HCO3-.m-3",
+    "g//d",                   # malformed
+    "???",
+])
 def test_parse_unknown_returns_none(text):
     assert parse_units(text) is None
 
@@ -226,14 +208,11 @@ def test_safe_div_divides_units():
     assert any(w.location == "rate root" for w in ws)
 
 
-@pytest.mark.parametrize(
-    "expr",
-    [
-        "k * (0.1 / (0.1 + [X])) * [Z]",
-        "k * [Z] * (0.1 / ([X] + 0.1))",
-        "k * (0.1 / (0.1 + [X] + [Z])) * [Z]",
-    ],
-)
+@pytest.mark.parametrize("expr", [
+    "k * (0.1 / (0.1 + [X])) * [Z]",
+    "k * [Z] * (0.1 / ([X] + 0.1))",
+    "k * (0.1 / (0.1 + [X] + [Z])) * [Z]",
+])
 def test_literal_half_saturation_is_dimensionless(expr):
     # c / (c + X) is an inhibition switch whose half-saturation constant is an
     # inline literal: the literal carries X's units, so the term is
@@ -257,7 +236,8 @@ def test_regularizer_constant_not_flagged():
 def test_unknown_units_are_skipped():
     # an undeclared (None) species unit propagates as unknown: no false alarm
     sd = {"X": None}
-    ws = check_rate_units(parse_rate_expression("[X] + k"), "R", sd, {"R.k": None}, {})
+    ws = check_rate_units(parse_rate_expression("[X] + k"), "R",
+                          sd, {"R.k": None}, {})
     assert ws == []
 
 
@@ -270,7 +250,6 @@ def test_check_root_toggle():
 
 
 # --- the full load -> check_units path --------------------------------------
-
 
 def test_units_metadata_carried_through():
     net = aquakin.load_model("asm1")
@@ -311,7 +290,8 @@ def test_acknowledged_reactions_are_pinned():
     # Acknowledging a reaction hides its findings, so the set is pinned here:
     # adding one is a deliberate, reviewed change.
     acknowledged = {
-        name: set(aquakin.load_model(name).units_acknowledged) for name in _shipped_model_names()
+        name: set(aquakin.load_model(name).units_acknowledged)
+        for name in _shipped_model_names()
     }
     assert {k: v for k, v in acknowledged.items() if v} == {
         "adm1": {"gas_outflow_h2", "gas_outflow_ch4", "gas_outflow_co2"},
@@ -324,12 +304,12 @@ def test_sumo_models_have_real_units():
     # dialect; the shipped YAMLs carry real units, so their rate constants declare
     # a time unit (the inverse-time token parses) and the species units parse.
     from aquakin.utils.units import parse_units
-
     for name in ("asm2d", "asm2d_tud", "asm3", "asm3_biop"):
         net = aquakin.load_model(name)
         assert "0" not in net.parameter_units.values()
         # at least one rate constant declares 1/d
-        assert any(parse_units(u) == parse_units("1/d") for u in net.parameter_units.values())
+        assert any(parse_units(u) == parse_units("1/d")
+                   for u in net.parameter_units.values())
         # every species unit parses (no leftover dotted dialect)
         assert all(parse_units(net.units_of(s)) is not None for s in net.species)
 
@@ -384,16 +364,15 @@ def test_check_model_units_free_function_matches_method():
     # implementation the CompiledModel.check_units() method delegates to, so
     # the two must return the same findings -- including under check_root=False
     # and include_acknowledged=True.
-    net = aquakin.load_model("adm1")  # has acknowledged gas findings
+    net = aquakin.load_model("adm1")          # has acknowledged gas findings
     via_fn = aquakin.check_model_units(net, include_acknowledged=True)
     via_method = net.check_units(include_acknowledged=True)
     assert via_fn == via_method
     assert via_fn, "adm1 should surface the gas-headspace findings"
     assert aquakin.check_model_units(net) == net.check_units() == []
     # the check_root toggle threads through identically
-    assert aquakin.check_model_units(
-        net, check_root=False, include_acknowledged=True
-    ) == net.check_units(check_root=False, include_acknowledged=True)
+    assert (aquakin.check_model_units(net, check_root=False, include_acknowledged=True)
+            == net.check_units(check_root=False, include_acknowledged=True))
     # a clean model gives an empty list through the free function too
     assert aquakin.check_model_units(aquakin.load_model("asm1")) == []
 
@@ -474,34 +453,28 @@ def test_units_acknowledged_hides_findings_by_default(tmp_path):
     assert any("operands" in w.location for w in net.check_units(include_acknowledged=True))
 
 
-@pytest.mark.parametrize(
-    "a, b, expected",
-    [
-        ("mg/L", "g_COD/m3", True),  # same scale; currency unstated on one side
-        ("g_COD/m3", "g_COD/m3", True),
-        ("kgCOD/m3", "g_COD/m3", False),  # factor 1000
-        ("g_N/m3", "g_COD/m3", False),  # both state a currency, and they differ
-        ("mmol/L", "mol/m3", True),
-        ("m3/h", "m3/d", False),
-        ("1/s", "1/d", False),
-        ("d", "d", True),
-        ("degC", "K", None),  # unparseable -> unknown
-        ("", "K", None),
-    ],
-)
+@pytest.mark.parametrize("a, b, expected", [
+    ("mg/L", "g_COD/m3", True),       # same scale; currency unstated on one side
+    ("g_COD/m3", "g_COD/m3", True),
+    ("kgCOD/m3", "g_COD/m3", False),  # factor 1000
+    ("g_N/m3", "g_COD/m3", False),    # both state a currency, and they differ
+    ("mmol/L", "mol/m3", True),
+    ("m3/h", "m3/d", False),
+    ("1/s", "1/d", False),
+    ("d", "d", True),
+    ("degC", "K", None),              # unparseable -> unknown
+    ("", "K", None),
+])
 def test_units_match(a, b, expected):
     assert aquakin.units_match(a, b) is expected
 
 
-@pytest.mark.parametrize(
-    "a, b, factor",
-    [
-        ("kgCOD/m3", "g_COD/m3", 1000.0),
-        ("mol/m3", "kmol/m3", 1.0e-3),
-        ("mg/L", "g/m3", 1.0),
-        ("m3/h", "m3/d", 24.0),
-    ],
-)
+@pytest.mark.parametrize("a, b, factor", [
+    ("kgCOD/m3", "g_COD/m3", 1000.0),
+    ("mol/m3", "kmol/m3", 1.0e-3),
+    ("mg/L", "g/m3", 1.0),
+    ("m3/h", "m3/d", 24.0),
+])
 def test_conversion_factor(a, b, factor):
     from aquakin.utils import conversion_factor
 
@@ -512,17 +485,14 @@ MICRO_SIGN, GREEK_MU = "\u00b5", "\u03bc"
 
 
 @pytest.mark.parametrize("micro", ["u", MICRO_SIGN, GREEK_MU])
-@pytest.mark.parametrize(
-    "a, b, factor",
-    [
-        ("{u}mol/L", "mol/m3", 1.0e-3),  # 1e-6 mol per 1e-3 m3
-        ("{u}mol/L", "mmol/L", 1.0e-3),
-        ("kmol/m3", "{u}mol/L", 1.0e6),
-        ("{u}g/L", "g/m3", 1.0e-3),
-        ("{u}g_N/L", "mg_N/L", 1.0e-3),
-        ("mg/L", "{u}g/L", 1.0e3),
-    ],
-)
+@pytest.mark.parametrize("a, b, factor", [
+    ("{u}mol/L", "mol/m3", 1.0e-3),       # 1e-6 mol per 1e-3 m3
+    ("{u}mol/L", "mmol/L", 1.0e-3),
+    ("kmol/m3", "{u}mol/L", 1.0e6),
+    ("{u}g/L", "g/m3", 1.0e-3),
+    ("{u}g_N/L", "mg_N/L", 1.0e-3),
+    ("mg/L", "{u}g/L", 1.0e3),
+])
 def test_micro_prefix_converts_on_every_prefixed_unit(micro, a, b, factor):
     """``u`` and both micro characters (U+00B5, U+03BC) are the micro prefix on
     every unit that takes the k / m prefixes (``g`` and ``mol``), and parse to the
@@ -545,9 +515,9 @@ def test_conversion_factor_unknown_and_incompatible():
 
     assert conversion_factor("furlongs", "m") is None
     with pytest.raises(ValueError, match="different quantities"):
-        conversion_factor("g_N/m3", "kmolN/m3")  # mass vs amount of substance
+        conversion_factor("g_N/m3", "kmolN/m3")   # mass vs amount of substance
     with pytest.raises(ValueError, match="different quantities"):
-        conversion_factor("g_N/m3", "g_COD/m3")  # two stated currencies
+        conversion_factor("g_N/m3", "g_COD/m3")   # two stated currencies
 
 
 _STOICH_YAML = """
@@ -609,7 +579,8 @@ def test_mixed_time_units_flagged(tmp_path):
     p.write_text(_MIXED_TIME_YAML)
     net = aquakin.load_model_from_file(str(p))
     ws = net.check_units()
-    model_ws = [w for w in ws if w.reaction == "(model)" and w.location == "time unit"]
+    model_ws = [w for w in ws if w.reaction == "(model)"
+                  and w.location == "time unit"]
     assert len(model_ws) == 1
     assert "1/d" in model_ws[0].detail and "1/s" in model_ws[0].detail
 

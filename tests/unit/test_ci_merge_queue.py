@@ -83,9 +83,7 @@ def test_fast_gate_requires_ruff_and_pyright_and_reports_every_job_it_needs():
     gate = _workflow()["jobs"]["fast-gate"]
     assert {"lint", "typecheck"} <= set(gate["needs"])
     script = gate["steps"][0]["run"]
-    unread = [
-        job for job in gate["needs"] if f'"{job}=${{{{ needs.{job}.result }}}}"' not in script
-    ]
+    unread = [job for job in gate["needs"] if f'"{job}=${{{{ needs.{job}.result }}}}"' not in script]
     assert unread == []
 
 

@@ -81,17 +81,8 @@ def test_units_measure_classification(units, expected):
 
 @pytest.mark.parametrize(
     "value,expected",
-    [
-        (1.0, True),
-        (1000.0, True),
-        (0.001, True),
-        (1e6, True),
-        (64.0, False),
-        (112.0, False),
-        (12000.0, False),
-        (0.0, False),
-        (-1.0, False),
-    ],
+    [(1.0, True), (1000.0, True), (0.001, True), (1e6, True),
+     (64.0, False), (112.0, False), (12000.0, False), (0.0, False), (-1.0, False)],
 )
 def test_is_power_of_ten(value, expected):
     assert _is_power_of_ten(value) is expected

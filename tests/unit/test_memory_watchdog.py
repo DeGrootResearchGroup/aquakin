@@ -84,10 +84,7 @@ def test_cgroup_v1_limit_on_the_processs_own_group(tmp_path):
     unlimited above it. Headroom is the limit less usage, the inactive file
     cache (reclaimed before any kill) not counted as used."""
     root = tmp_path / "fs"
-    _group(
-        root / "memory",
-        {"memory.limit_in_bytes": 9223372036854771712, "memory.usage_in_bytes": 900 * MB},
-    )
+    _group(root / "memory", {"memory.limit_in_bytes": 9223372036854771712, "memory.usage_in_bytes": 900 * MB})
     _group(
         root / "memory/session/shell",
         {
@@ -115,10 +112,7 @@ def test_cgroup_v2_takes_the_tightest_ancestor(tmp_path):
 
 def test_cgroup_without_a_limit_or_files_reads_none(tmp_path):
     root = tmp_path / "fs"
-    _group(
-        root / "memory/x",
-        {"memory.limit_in_bytes": 9223372036854771712, "memory.usage_in_bytes": MB},
-    )
+    _group(root / "memory/x", {"memory.limit_in_bytes": 9223372036854771712, "memory.usage_in_bytes": MB})
     assert mem_watchdog.cgroup_headroom_mb(_membership(tmp_path, "4:memory:/x"), root) is None
     assert mem_watchdog.cgroup_headroom_mb(_membership(tmp_path, "4:memory:/gone"), root) is None
     assert mem_watchdog.cgroup_headroom_mb(tmp_path / "no-such-file", root) is None
@@ -199,12 +193,11 @@ def test_hook_noop_when_reading_unavailable(monkeypatch):
 def test_hook_fires_only_once_per_worker(monkeypatch):
     monkeypatch.setenv("AQUAKIN_TEST_MEM_WATCHDOG", "1")
     monkeypatch.setattr(mem_watchdog, "mem_available_mb", lambda: 100.0)
-    with pytest.raises(
-        pytest.fail.Exception, match=r"\[memory watchdog\] available memory fell to"
-    ):
+    with pytest.raises(pytest.fail.Exception, match=r"\[memory watchdog\] available memory fell to"):
         conftest.check_memory(_FakeItem("tests/x.py::test_first"))
     # Latch set: a second low reading does not raise again (no per-test flood).
     conftest.check_memory(_FakeItem("tests/x.py::test_second"))
+
 
 
 def test_a_watchdog_failure_blames_only_the_test_it_followed():

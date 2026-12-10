@@ -43,14 +43,9 @@ from aquakin.plant.separators import IdealThickener
 def _one_cstr_plant(asm1, *, volume, model, T_in_K, Q=1000.0):
     """A minimal single-CSTR plant fed one constant influent (output dangling)."""
     plant = aquakin.Plant("one_cstr", time_unit="d")
-    tank = CSTRUnit(
-        name="tank",
-        model=asm1,
-        volume=volume,
-        input_port_names=["inlet"],
-        conditions={"T": 288.15},
-        aeration=Aeration(kla=0.0),
-    )
+    tank = CSTRUnit(name="tank", model=asm1, volume=volume,
+                    input_port_names=["inlet"], conditions={"T": 288.15},
+                    aeration=Aeration(kla=0.0))
     plant.add_unit(tank)
     infl = asm1.influent({}, Q=Q)
     infl = dataclasses.replace(infl, T=jnp.full_like(infl.Q, T_in_K))
@@ -61,7 +56,6 @@ def _one_cstr_plant(asm1, *, volume, model, T_in_K, Q=1000.0):
 
 
 # ----- default (algebraic) -------------------------------------------------
-
 
 def test_algebraic_default_carries_no_temperature_state():
     """The default model adds no state -- the plant is unchanged."""
@@ -74,7 +68,6 @@ def test_algebraic_default_carries_no_temperature_state():
 
 # ----- heat-balance tracked set + state growth -----------------------------
 
-
 def test_heatbalance_tracks_volume_units_except_digester():
     asm1 = bsm2_asm1_model()
     adm1 = aquakin.load_model("adm1")
@@ -82,21 +75,13 @@ def test_heatbalance_tracks_volume_units_except_digester():
     base._build_state_layout()
     n_base = base._total_state_size
 
-    hb = build_bsm2(
-        asm1_model=asm1, adm1_model=adm1, temperature_model=aquakin.HeatBalanceTemperature()
-    )
+    hb = build_bsm2(asm1_model=asm1, adm1_model=adm1,
+                    temperature_model=aquakin.HeatBalanceTemperature())
     hb._build_state_layout()
     # Every finite-volume liquid unit (5 reactors + primary + settler), NOT the
     # heated digester.
     assert set(hb._temperature_units) == {
-        "primary",
-        "tank1",
-        "tank2",
-        "tank3",
-        "tank4",
-        "tank5",
-        "settler",
-    }
+        "primary", "tank1", "tank2", "tank3", "tank4", "tank5", "settler"}
     assert "digester" not in hb._temperature_units
     # The state grew by exactly one slot per tracked unit (tail append).
     assert hb._total_state_size == n_base + len(hb._temperature_units)
@@ -104,17 +89,15 @@ def test_heatbalance_tracks_volume_units_except_digester():
 
 # ----- the heat balance + its time constant --------------------------------
 
-
 def test_heatbalance_derivative_is_first_order_balance():
     """dT/dt for a single tracked CSTR equals (Q/V)(T_in - T)."""
     asm1 = bsm2_asm1_model()
-    V, Q, T_in = 1500.0, 1000.0, 283.15  # 10 C influent
+    V, Q, T_in = 1500.0, 1000.0, 283.15      # 10 C influent
     plant, tank = _one_cstr_plant(
-        asm1, volume=V, model=aquakin.HeatBalanceTemperature(), T_in_K=T_in, Q=Q
-    )
+        asm1, volume=V, model=aquakin.HeatBalanceTemperature(), T_in_K=T_in, Q=Q)
     plant._build_state_layout()
     assert plant._temperature_units == ["tank"]
-    y0 = plant.initial_state()  # tank temp seeded at its 15 C condition
+    y0 = plant.initial_state()               # tank temp seeded at its 15 C condition
     ts, tn = plant._temperature_block
     T_state = float(y0[ts])
     d = plant.derivative(y0, params=plant.default_parameters())
@@ -135,29 +118,23 @@ def test_constant_influent_temperature_is_the_fixed_point():
     # carbon=None so the only influent is the feed -> a single uniform inlet
     # temperature, whose fixed point is exactly that temperature (the external
     # carbon dose is a second influent at a different T, a tiny separate offset).
-    plant = build_bsm2(
-        asm1_model=asm1,
-        adm1_model=adm1,
-        carbon=None,
-        temperature_model=aquakin.HeatBalanceTemperature(),
-    )
+    plant = build_bsm2(asm1_model=asm1, adm1_model=adm1, carbon=None,
+                       temperature_model=aquakin.HeatBalanceTemperature())
     infl = bsm2_constant_influent(asm1)
     infl = dataclasses.replace(infl, T=jnp.full_like(infl.Q, T_in))
     plant.add_influent("feed", infl, to=plant.influent_endpoint)
     plant._build_state_layout()
     from aquakin.plant.bsm import bsm2_warm_start
-
     y0 = bsm2_warm_start(plant)
     ts, tn = plant._temperature_block
     # Put every tracked temperature AT the influent temperature.
-    y0 = y0.at[ts : ts + tn].set(T_in)
+    y0 = y0.at[ts:ts + tn].set(T_in)
     d = plant.derivative(y0, params=bsm2_parameters(asm1, adm1))
-    dT = d[ts : ts + tn]
-    assert jnp.max(jnp.abs(dT)) < 1e-6  # influent T is the fixed point
+    dT = d[ts:ts + tn]
+    assert jnp.max(jnp.abs(dT)) < 1e-6      # influent T is the fixed point
 
 
 # ----- end-to-end solve (the backward-compat guarantee) --------------------
-
 
 @pytest.mark.slow
 def test_heatbalance_solve_reaches_algebraic_steady_state():
@@ -168,12 +145,12 @@ def test_heatbalance_solve_reaches_algebraic_steady_state():
     state vector and the appended-block atol through a real integration, which the
     single-RHS fixed-point checks cannot."""
     asm1 = bsm2_asm1_model()
-    V, Q, T_in = 1500.0, 1000.0, 283.15  # 10 C influent, seed condition 15 C
+    V, Q, T_in = 1500.0, 1000.0, 283.15           # 10 C influent, seed condition 15 C
     span, t_eval = (0.0, 60.0), jnp.array([60.0])
-    alg, _ = _one_cstr_plant(asm1, volume=V, model=aquakin.AlgebraicTemperature(), T_in_K=T_in, Q=Q)
-    hb, _ = _one_cstr_plant(
-        asm1, volume=V, model=aquakin.HeatBalanceTemperature(), T_in_K=T_in, Q=Q
-    )
+    alg, _ = _one_cstr_plant(asm1, volume=V, model=aquakin.AlgebraicTemperature(),
+                             T_in_K=T_in, Q=Q)
+    hb, _ = _one_cstr_plant(asm1, volume=V, model=aquakin.HeatBalanceTemperature(),
+                            T_in_K=T_in, Q=Q)
     sol_alg = alg.solve(t_span=span, t_eval=t_eval)
     sol_hb = hb.solve(t_span=span, t_eval=t_eval)
     # the heat-balance temperature state relaxed to the influent temperature
@@ -184,13 +161,12 @@ def test_heatbalance_solve_reaches_algebraic_steady_state():
     n = asm1.n_species
     s_alg = alg._state_layout["tank"][0]
     s_hb = hb._state_layout["tank"][0]
-    C_alg = jnp.asarray(sol_alg.state[-1, s_alg : s_alg + n])
-    C_hb = jnp.asarray(sol_hb.state[-1, s_hb : s_hb + n])
+    C_alg = jnp.asarray(sol_alg.state[-1, s_alg:s_alg + n])
+    C_hb = jnp.asarray(sol_hb.state[-1, s_hb:s_hb + n])
     assert jnp.allclose(C_alg, C_hb, rtol=1e-3, atol=1e-3)
 
 
 # ----- AD ------------------------------------------------------------------
-
 
 def test_grad_flows_through_temperature_state():
     """jax.grad of a reactor output w.r.t. the influent temperature flows through
@@ -198,8 +174,7 @@ def test_grad_flows_through_temperature_state():
     asm1 = bsm2_asm1_model()
     V, Q = 1500.0, 1000.0
     plant, tank = _one_cstr_plant(
-        asm1, volume=V, model=aquakin.HeatBalanceTemperature(), T_in_K=283.15, Q=Q
-    )
+        asm1, volume=V, model=aquakin.HeatBalanceTemperature(), T_in_K=283.15, Q=Q)
     plant._build_state_layout()
     params = plant.default_parameters()
     y0 = plant.initial_state()
@@ -208,11 +183,11 @@ def test_grad_flows_through_temperature_state():
     def loss(T_state):
         y = y0.at[ts].set(T_state)
         d = plant.derivative(y, params=params)
-        return d[ts]  # dT/dt = (Q/V)(T_in - T_state)
+        return d[ts]                          # dT/dt = (Q/V)(T_in - T_state)
 
     g = jax.grad(loss)(float(y0[ts]))
     assert jnp.isfinite(g)
-    assert float(g) == pytest.approx(-Q / V, rel=1e-6)  # d/dT_state of (Q/V)(T_in-T)
+    assert float(g) == pytest.approx(-Q / V, rel=1e-6)   # d/dT_state of (Q/V)(T_in-T)
 
 
 def test_set_temperature_model_clears_colored_builders():
@@ -257,10 +232,8 @@ def _two_temperature_loop(asm1, model):
     temperature mix moves with the flows, so the algebraic model's recycle
     temperature map is not state-invariant."""
     t = jnp.linspace(0.0, 2.0, 41)
-    C = jnp.tile(
-        asm1.concentrations({"SS": 200.0, "XS": 150.0, "SNH": 30.0, "SALK": 7.0, "XB_H": 500.0}),
-        (t.size, 1),
-    )
+    C = jnp.tile(asm1.concentrations(
+        {"SS": 200.0, "XS": 150.0, "SNH": 30.0, "SALK": 7.0, "XB_H": 500.0}), (t.size, 1))
 
     def influent(T_K, Q):
         series = InfluentSeries(t=t, Q=Q, C=C, model=asm1)
@@ -268,23 +241,14 @@ def _two_temperature_loop(asm1, model):
 
     plant = aquakin.Plant("loop", time_unit="d")
     plant.add_unit(MixerUnit("mix", input_port_names=["fresh", "ret"], model=asm1))
-    plant.add_unit(
-        CSTRUnit(
-            name="tank",
-            model=asm1,
-            volume=1000.0,
-            input_port_names=["inlet"],
-            conditions={"T": 293.15},
-            aeration=Aeration(kla=100.0),
-        )
-    )
-    plant.add_unit(
-        IdealThickener("thick", asm1, target_tss_percent=1.0, nominal_underflow_fraction=0.3)
-    )
+    plant.add_unit(CSTRUnit(name="tank", model=asm1, volume=1000.0,
+                            input_port_names=["inlet"], conditions={"T": 293.15},
+                            aeration=Aeration(kla=100.0)))
+    plant.add_unit(IdealThickener("thick", asm1, target_tss_percent=1.0,
+                                  nominal_underflow_fraction=0.3))
     plant.add_unit(MixerUnit("mix2", input_port_names=["a", "b"], model=asm1))
-    plant.add_influent(
-        "cold", influent(283.15, 1000.0 * (1.0 + 0.5 * jnp.sin(2 * jnp.pi * t))), to="mix.fresh"
-    )
+    plant.add_influent("cold", influent(283.15, 1000.0 * (1.0 + 0.5 * jnp.sin(2 * jnp.pi * t))),
+                       to="mix.fresh")
     plant.add_influent("warm", influent(303.15, jnp.full_like(t, 300.0)), to="mix2.b")
     plant.connect("mix.out", "tank.inlet")
     plant.connect("tank.out", "thick.inlet")
@@ -316,7 +280,6 @@ def test_switching_the_temperature_model_solves_as_a_plant_built_with_it():
 
 # ----- tracing (jax.jit / vmap / monte_carlo) ------------------------------
 
-
 def test_heatbalance_initial_state_builds_under_jit():
     """The heat-balance initial state is built inside a traced solve (a solve
     without ``y0`` calls ``plant.initial_state()``), so it must not convert a
@@ -325,12 +288,11 @@ def test_heatbalance_initial_state_builds_under_jit():
     ``ConcretizationTypeError``."""
     asm1 = bsm2_asm1_model()
     plant, _ = _one_cstr_plant(
-        asm1, volume=1000.0, model=aquakin.HeatBalanceTemperature(), T_in_K=283.15
-    )
+        asm1, volume=1000.0, model=aquakin.HeatBalanceTemperature(), T_in_K=283.15)
     plant._build_state_layout()
     y0 = plant.initial_state()
     ts, _ = plant._temperature_block
-    assert float(y0[ts]) == pytest.approx(288.15)  # the tank's declared T
+    assert float(y0[ts]) == pytest.approx(288.15)        # the tank's declared T
     assert jnp.array_equal(jax.jit(plant.initial_state)(), y0)
 
 
@@ -342,33 +304,20 @@ def test_monte_carlo_over_heatbalance_plant_matches_closed_form(simple_model):
     and ``T(t) = T_in + (T0 - T_in) exp(-(Q/V) t)``, and the direct (untraced)
     solve at the same samples."""
     plant = aquakin.Plant("one_tank", time_unit="s")
-    plant.add_unit(
-        CSTRUnit(
-            name="tank",
-            model=simple_model,
-            volume=100.0,
-            input_port_names=["inlet"],
-            conditions={"T": 293.15},
-        )
-    )
+    plant.add_unit(CSTRUnit(name="tank", model=simple_model, volume=100.0,
+                            input_port_names=["inlet"], conditions={"T": 293.15}))
     T_in, T0, rate, t_end = 283.15, 293.15, 0.1, 5.0
-    plant.add_influent(
-        "feed",
-        InfluentSeries(
-            t=jnp.asarray([0.0, 100.0]),
-            Q=jnp.asarray([10.0, 10.0]),
-            C=jnp.asarray([[1.0, 0.0], [1.0, 0.0]]),
-            T=jnp.asarray([T_in, T_in]),
-            model=simple_model,
-        ),
-        to="tank.inlet",
-    )
+    plant.add_influent("feed", InfluentSeries(
+        t=jnp.asarray([0.0, 100.0]), Q=jnp.asarray([10.0, 10.0]),
+        C=jnp.asarray([[1.0, 0.0], [1.0, 0.0]]), T=jnp.asarray([T_in, T_in]),
+        model=simple_model), to="tank.inlet")
     plant.set_temperature_model(aquakin.HeatBalanceTemperature())
     p0 = plant.default_parameters()
     i_k = plant.parameter_index("simple_decay.A_to_B.k")
 
     def effluent(x):
-        run = plant.solve(t_span=(0.0, t_end), params=p0.at[i_k].set(x[0]), rtol=1e-10, atol=1e-12)
+        run = plant.solve(t_span=(0.0, t_end), params=p0.at[i_k].set(x[0]),
+                          rtol=1e-10, atol=1e-12)
         out = plant.stream(run, "tank.out")
         return jnp.stack([out.C_named("A")[-1], out.T[-1]])
 

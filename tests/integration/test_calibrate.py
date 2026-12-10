@@ -50,12 +50,8 @@ def test_transform_jacobian_matches_jax_grad():
     for transform, val in [("none", 1.7), ("positive_log", 1.7), ("logit", 0.4)]:
         v = jnp.asarray(val)
         theta = to_unconstrained(v, transform)
-        analytical = float(
-            dphysical_dunconstrained(from_unconstrained(theta, transform), transform)
-        )
-        auto = float(
-            jax.grad(lambda t, transform=transform: from_unconstrained(t, transform))(theta)
-        )
+        analytical = float(dphysical_dunconstrained(from_unconstrained(theta, transform), transform))
+        auto = float(jax.grad(lambda t, transform=transform: from_unconstrained(t, transform))(theta))
         assert analytical == pytest.approx(auto, rel=1e-6)
 
 
@@ -942,9 +938,7 @@ def test_compiled_cache_shared_across_datasets_does_not_mis_hit(setup):
     assert b.params_named["A_to_B.k"] == pytest.approx(0.5, rel=1e-3)
     assert len(cache) == 2 * n_programs
     # Different loss / sigma on the same data is a different program too.
-    aquakin.calibrate(
-        reactor, C0, data(0.5), loss="nll", sigma=0.01, _sweep_point=_SweepPoint(cache), **kw
-    )
+    aquakin.calibrate(reactor, C0, data(0.5), loss="nll", sigma=0.01, _sweep_point=_SweepPoint(cache), **kw)
     assert len(cache) == 3 * n_programs
     # Same data, new start: a cache hit.
     aquakin.calibrate(
@@ -1009,11 +1003,7 @@ def test_single_start_list_matches_initial_params(setup):
     p = reactor.model.default_parameters().at[0].set(0.8)
     cache = {}  # the fits differ only in how the start is given: one program
     ref = aquakin.calibrate(
-        reactor,
-        C0,
-        initial_params=p,
-        _sweep_point=_SweepPoint(cache),
-        **_decay_kw(obs_clean, t_obs),
+        reactor, C0, initial_params=p, _sweep_point=_SweepPoint(cache), **_decay_kw(obs_clean, t_obs)
     )
     for starts in ([{"A_to_B.k": 0.8}], (p,), np.asarray(p)[None, :]):
         r = aquakin.calibrate(
@@ -2025,7 +2015,6 @@ def test_free_ic_per_dataset_in_multibatch(simple_model):
 
 # ---------- joint rate + initial-pool Laplace posterior ----------
 
-
 def _decay_fisher(t_obs):
     """Closed-form Fisher information of A(t) = A0 exp(-k t) in (log k, log A0):
     dA/dlog k = -k t A and dA/dlog A0 = A."""
@@ -2272,9 +2261,7 @@ def test_positive_log_initial_negative_rejected(simple_model):
 def test_logit_initial_out_of_range_rejected(simple_model):
     reactor = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(1, T=293.15))
     init_bad = simple_model.default_parameters().at[0].set(1.5)
-    with pytest.raises(
-        ValueError, match=r"transform 'logit' but initial value 1.5 is not in \(0, 1\)"
-    ):
+    with pytest.raises(ValueError, match=r"transform 'logit' but initial value 1.5 is not in \(0, 1\)"):
         aquakin.calibrate(
             reactor,
             jnp.asarray([1.0, 0.0]),

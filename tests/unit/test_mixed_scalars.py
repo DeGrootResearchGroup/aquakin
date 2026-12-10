@@ -24,12 +24,8 @@ from aquakin.plant.streams import Stream, make_scalars, mixed_scalars
 
 
 def _stream(net, Q, T):
-    return Stream(
-        Q=jnp.asarray(float(Q)),
-        C=net.default_concentrations(),
-        model=net,
-        scalars=make_scalars(T=None if T is None else jnp.asarray(float(T))),
-    )
+    return Stream(Q=jnp.asarray(float(Q)), C=net.default_concentrations(),
+                  model=net, scalars=make_scalars(T=None if T is None else jnp.asarray(float(T))))
 
 
 def _mixed_T(inputs, names):
@@ -69,7 +65,7 @@ def test_zero_flow_carriers_fall_back_to_mean_not_zero_kelvin():
     net = aquakin.load_model("asm1")
     inputs = {"a": _stream(net, 0.0, 280.0), "b": _stream(net, 0.0, 300.0)}
     T = _mixed_T(inputs, ["a", "b"])
-    assert float(T) == pytest.approx(290.0)  # mean, emphatically not ~0
+    assert float(T) == pytest.approx(290.0)   # mean, emphatically not ~0
 
 
 def test_single_inlet_returns_its_temperature():
@@ -109,8 +105,7 @@ def test_mixer_ignores_zero_flow_agnostic_seed_inlet():
     net = aquakin.load_model("asm1")
     mix = MixerUnit("mix", ["fresh", "recycle"], net)
     inputs = {"fresh": _stream(net, 10.0, 288.0), "recycle": _stream(net, 0.0, None)}
-    out = mix.compute_outputs(jnp.asarray(0.0), jnp.zeros((0,)), inputs, net.default_parameters())[
-        "out"
-    ]
+    out = mix.compute_outputs(jnp.asarray(0.0), jnp.zeros((0,)), inputs,
+                              net.default_parameters())["out"]
     assert out.scalars.get("T") is not None
     assert float(out.scalars["T"]) == pytest.approx(288.0)

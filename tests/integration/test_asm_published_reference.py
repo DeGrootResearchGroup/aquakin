@@ -50,17 +50,15 @@ import aquakin
 ASM_REFERENCE = {
     "asm2d": {
         "value_constants": {
-            "KNH4_AUT": 1.0,  # nitrifier NH4 affinity, gN/m3
-            "KMAX": 0.34,  # PAO max poly-P ratio, gP/gCOD
+            "KNH4_AUT": 1.0,   # nitrifier NH4 affinity, gN/m3
+            "KMAX": 0.34,      # PAO max poly-P ratio, gP/gCOD
         },
         "group_kinetics": [
             # Autotroph growth uses the nitrifier half-saturations, not the
             # heterotroph ones (the collapse bug pointed it at KNH4_H / KO2_H).
-            (
-                "Aerobic_growth_of_XAUT",
-                ["KO2_AUT", "KNH4_AUT", "KALK_AUT"],
-                ["KNH4_H", "KO2_H", "KALK_H"],
-            ),
+            ("Aerobic_growth_of_XAUT",
+             ["KO2_AUT", "KNH4_AUT", "KALK_AUT"],
+             ["KNH4_H", "KO2_H", "KALK_H"]),
             # Poly-P storage carries the maximum-ratio inhibition (K_MAX); the
             # import had dropped it, capping stored poly-P far too low.
             ("Aerobic_storage_of_XPP", ["KMAX"], []),
@@ -85,13 +83,11 @@ ASM_REFERENCE = {
         ],
     },
     "asm3": {
-        "value_constants": {"KA_NH4": 1.0},  # nitrifier NH4 affinity, gN/m3
+        "value_constants": {"KA_NH4": 1.0},   # nitrifier NH4 affinity, gN/m3
         "group_kinetics": [
-            (
-                "Growth_of_autotrophic_nitrifying_organisms",
-                ["KA_O2", "KA_NH4", "KA_ALK"],
-                ["KO2", "KNH4", "KALK"],
-            ),
+            ("Growth_of_autotrophic_nitrifying_organisms",
+             ["KA_O2", "KA_NH4", "KA_ALK"],
+             ["KO2", "KNH4", "KALK"]),
         ],
         "structure": [
             ("Growth_of_autotrophic_nitrifying_organisms", {"XA": "+"}),
@@ -101,11 +97,9 @@ ASM_REFERENCE = {
     "asm3_biop": {
         "value_constants": {"KNH_A": 1.0},
         "group_kinetics": [
-            (
-                "Growth_of_autotrophic_nitrifying_organisms",
-                ["KO_A", "KNH_A", "KHCO_A"],
-                ["KO_H", "KNH_H", "KHCO_H"],
-            ),
+            ("Growth_of_autotrophic_nitrifying_organisms",
+             ["KO_A", "KNH_A", "KHCO_A"],
+             ["KO_H", "KNH_H", "KHCO_H"]),
             ("Aerobic_storage_of_XPP", ["Kmax_PAO"], []),
             ("Anoxic_storage_of_XPP", ["Kmax_PAO"], []),
         ],
@@ -116,7 +110,9 @@ ASM_REFERENCE = {
     "asm2d_tud": {
         "value_constants": {"KNH_A": 1.0},
         "group_kinetics": [
-            ("Aerobic_growth_of_XA", ["KO_A", "KNH_A", "KHCO_A"], ["KN_H", "KO_HYD"]),
+            ("Aerobic_growth_of_XA",
+             ["KO_A", "KNH_A", "KHCO_A"],
+             ["KN_H", "KO_HYD"]),
             ("Aerobic_storage_of_XPP", ["fPP_max"], []),
             ("Anoxic_storage_of_XPP", ["fPP_max"], []),
             # Heterotroph growth: one rate per substrate and electron acceptor.
@@ -172,7 +168,8 @@ def test_value_constants_match_published(name):
     for param, expected in ASM_REFERENCE[name]["value_constants"].items():
         assert param in net.param_index, f"{name}: missing parameter {param}"
         got = float(pv[net.param_index[param]])
-        assert got == pytest.approx(expected), f"{name}.{param} = {got}, published {expected}"
+        assert got == pytest.approx(expected), (
+            f"{name}.{param} = {got}, published {expected}")
 
 
 @pytest.mark.parametrize("name", _MODELS)
@@ -193,16 +190,14 @@ def test_group_kinetics_use_their_own_constants(name):
             moved = _reaction_rate(net, process, _perturbed(params, idx), state, cond)
             assert moved != pytest.approx(base, rel=1e-9, abs=1e-30), (
                 f"{name}: {process} should depend on {param} but its rate did "
-                f"not change when {param} was perturbed (collapsed/dropped term?)"
-            )
+                f"not change when {param} was perturbed (collapsed/dropped term?)")
         for param in independent_of:
             idx = net.param_index[param]
             same = _reaction_rate(net, process, _perturbed(params, idx), state, cond)
             assert same == pytest.approx(base, rel=1e-9, abs=1e-30), (
                 f"{name}: {process} must NOT depend on the heterotroph constant "
                 f"{param}, but its rate changed when {param} was perturbed "
-                f"(autotroph term collapsed onto the heterotroph value?)"
-            )
+                f"(autotroph term collapsed onto the heterotroph value?)")
 
 
 @pytest.mark.parametrize("name", _MODELS)
@@ -220,33 +215,19 @@ def test_structural_participation_matches_published(name):
         for species, sign in signs.items():
             coeff = float(S[ri, sidx[species]])
             if sign == "+":
-                assert coeff > 0.0, (
-                    f"{name}.{process}: {species} should be produced (>0), got {coeff}"
-                )
+                assert coeff > 0.0, f"{name}.{process}: {species} should be produced (>0), got {coeff}"
             elif sign == "-":
-                assert coeff < 0.0, (
-                    f"{name}.{process}: {species} should be consumed (<0), got {coeff}"
-                )
+                assert coeff < 0.0, f"{name}.{process}: {species} should be consumed (<0), got {coeff}"
             else:  # "0" -- species must not participate
-                assert coeff == 0.0, (
-                    f"{name}.{process}: {species} should not participate, got {coeff}"
-                )
+                assert coeff == 0.0, f"{name}.{process}: {species} should not participate, got {coeff}"
 
 
 # Heterotroph growth processes and their oxygen / nitrate species, per model.
 _HETEROTROPH_GROWTH = {
-    "asm2d": (
-        ("Aerobic_growth_on_SF", "Aerobic_growth_on_SA"),
-        ("Anoxic_growth_on_SF", "Anoxic_growth_on_SA"),
-        "SO2",
-        "SNO3",
-    ),
-    "asm2d_tud": (
-        ("Aerobic_growth_of_XH_on_SF", "Aerobic_growth_of_XH_on_SA"),
-        ("Anoxic_growth_of_XH_on_SF", "Anoxic_growth_of_XH_on_SA"),
-        "SO",
-        "SNO",
-    ),
+    "asm2d": (("Aerobic_growth_on_SF", "Aerobic_growth_on_SA"),
+              ("Anoxic_growth_on_SF", "Anoxic_growth_on_SA"), "SO2", "SNO3"),
+    "asm2d_tud": (("Aerobic_growth_of_XH_on_SF", "Aerobic_growth_of_XH_on_SA"),
+                  ("Anoxic_growth_of_XH_on_SF", "Anoxic_growth_of_XH_on_SA"), "SO", "SNO"),
 }
 
 

@@ -482,9 +482,7 @@ def test_profile_input_validation(plant):
         plant_profile_likelihood(
             plant, data, T_OBS, [K1, K2], grid=[0.1], profile_param=K1, observed_channel=["A"], **kw
         )
-    with pytest.raises(
-        TypeError, match=r"anchor in sweep=SweepConfig.*SweepConfig\(anchor=\.\.\.\)"
-    ):
+    with pytest.raises(TypeError, match=r"anchor in sweep=SweepConfig.*SweepConfig\(anchor=\.\.\.\)"):
         plant_profile_likelihood(
             plant, data, T_OBS, [K1, K2], grid=[0.1], profile_param=K1, anchor=0.1, **kw
         )
@@ -508,42 +506,25 @@ def test_forward_matches_jacobian_built_from_a_downstream_unit(net):
     information is the J^T J built by hand from Plant.solve_sensitivity."""
     plant = Plant("chain_two_cstr", time_unit="d")
     for name in ("tank1", "tank2"):
-        plant.add_unit(
-            CSTRUnit(
-                name=name, model=net, volume=V, input_port_names=["inlet"], conditions={"T": 293.15}
-            )
-        )
+        plant.add_unit(CSTRUnit(name=name, model=net, volume=V,
+                                input_port_names=["inlet"], conditions={"T": 293.15}))
     plant.connect("tank1", "tank2.inlet")
     feed = jnp.asarray([1.0, 0.0, 1.0, 0.0])
-    plant.add_influent(
-        "feed",
-        InfluentSeries(
-            t=jnp.asarray([0.0, 100.0]), Q=jnp.asarray([Q, Q]), C=jnp.stack([feed, feed]), model=net
-        ),
-        to="tank1.inlet",
-    )
+    plant.add_influent("feed", InfluentSeries(
+        t=jnp.asarray([0.0, 100.0]), Q=jnp.asarray([Q, Q]), C=jnp.stack([feed, feed]),
+        model=net), to="tank1.inlet")
     y0 = plant.initial_state()
     wrt = [K1, K2]
     t_obs = jnp.linspace(1.0, 10.0, 4)
     sigma = jnp.asarray([0.01, 0.02])
     options = dict(max_steps=8_000)
     fim = plant_fisher_information(
-        plant,
-        [("tank2", ["A", "B"])],
-        t_obs,
-        wrt,
-        sigma=sigma,
-        t_span=(0.0, 10.0),
-        y0=y0,
-        sensitivity_options=options,
+        plant, [("tank2", ["A", "B"])], t_obs, wrt, sigma=sigma, t_span=(0.0, 10.0),
+        y0=y0, sensitivity_options=options,
     )
     params = plant.default_parameters()
     _, _, S = plant.solve_sensitivity(
-        params,
-        wrt,
-        t_span=(0.0, 10.0),
-        t_eval=t_obs,
-        y0=y0,
+        params, wrt, t_span=(0.0, 10.0), t_eval=t_obs, y0=y0,
         settings=aquakin.plant.PlantSensitivitySettings(**options),
     )
     start = plant._state_layout["tank2"][0]

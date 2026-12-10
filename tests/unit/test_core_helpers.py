@@ -24,7 +24,6 @@ from aquakin.core.temperature import (
 # core/temperature.py
 # --------------------------------------------------------------------------
 
-
 def test_temperature_constants():
     assert R_GAS == 8.314462618
     assert T_REF_THERMO == 298.15
@@ -70,7 +69,6 @@ def test_arrhenius_factor_vectorized():
 # --------------------------------------------------------------------------
 # core/hints.py
 # --------------------------------------------------------------------------
-
 
 def test_did_you_mean_close_match():
     assert did_you_mean("SNHH", ["SNH", "SNO", "SO"]) == " Did you mean: SNH?"

@@ -36,7 +36,9 @@ def test_an_aeration_attribute_alone_does_not_make_an_activated_sludge_reactor(
     assert plant.activated_sludge_reactors(require_volume=False) == ["tank"]
 
 
-def test_an_aerated_unit_without_a_volume_needs_require_volume_false(make_cstr_plant, simple_model):
+def test_an_aerated_unit_without_a_volume_needs_require_volume_false(
+    make_cstr_plant, simple_model
+):
     """An ``AerationUnit`` with no fixed ``volume`` (an aerated mixing chamber,
     say) is counted only when the volume is not required, and the heat balance
     does not track its temperature."""
@@ -116,7 +118,9 @@ def test_the_mass_balance_counts_a_dosed_reagent_as_inflow():
     plant = Plant("dose", time_unit="d")
     plant.add_unit(DosingUnit("carbon", Reagent.from_species(asm1, SS=4e5), flow=2.0))
     plant.add_unit(MixerUnit("mix", input_port_names=["a"], model=asm1))  # no reagent
-    plant.add_influent("feed", InfluentSeries.constant(asm1, SS=60.0, Q=1000.0), to="carbon.in")
+    plant.add_influent(
+        "feed", InfluentSeries.constant(asm1, SS=60.0, Q=1000.0), to="carbon.in"
+    )
     plant.connect("carbon.out", "mix.a")
     # Stateless, so the solution is its time axis and an empty state.
     sol = PlantSolution(t=jnp.array([0.0, 0.5, 1.0]), state=jnp.zeros((3, 0)), plant=plant)
@@ -132,19 +136,12 @@ def test_a_unit_that_is_not_coupling_aware_adds_no_structural_block(simple_model
     Jacobian pattern; another stateful unit (a storage tank) is left to the
     probe, so its rows stay empty while the tank's block is its self pattern."""
     plant = Plant("p", time_unit="s")
-    plant.add_unit(
-        aquakin.plant.CSTRUnit(
-            name="tank",
-            model=simple_model,
-            volume=100.0,
-            input_port_names=["inlet"],
-            conditions={"T": 293.15},
-        )
-    )
+    plant.add_unit(aquakin.plant.CSTRUnit(
+        name="tank", model=simple_model, volume=100.0, input_port_names=["inlet"],
+        conditions={"T": 293.15}))
     plant.add_unit(StorageTank("store", simple_model, volume=50.0, output_flow=10.0))
-    plant.add_influent(
-        "feed", InfluentSeries.constant(simple_model, A=1.0, Q=10.0), to="tank.inlet"
-    )
+    plant.add_influent("feed", InfluentSeries.constant(simple_model, A=1.0, Q=10.0),
+                       to="tank.inlet")
     plant.connect("tank.out", "store.in")
     plant._build_state_layout()
 
@@ -153,5 +150,5 @@ def test_a_unit_that_is_not_coupling_aware_adds_no_structural_block(simple_model
     t_off, t_size = plant._state_layout["tank"]
     s_off, s_size = plant._state_layout["store"]
     tank_self = np.asarray(plant.units["tank"].coupling_pattern().self_pattern, dtype=bool)
-    np.testing.assert_array_equal(P[t_off : t_off + t_size, t_off : t_off + t_size], tank_self)
-    assert not P[s_off : s_off + s_size].any()
+    np.testing.assert_array_equal(P[t_off:t_off + t_size, t_off:t_off + t_size], tank_self)
+    assert not P[s_off:s_off + s_size].any()

@@ -17,7 +17,6 @@ from tests.conftest import FIXTURES
 
 # ----- load_model caching -----------------------------------------------
 
-
 def test_load_model_returns_cached_object():
     a = aquakin.load_model("asm1")
     b = aquakin.load_model("asm1")
@@ -36,7 +35,6 @@ def test_clear_model_cache_forces_reload():
 
 
 # ----- Cross-instance reactor solver cache --------------------------------
-
 
 def _batch(net):
     cond = aquakin.SpatialConditions.uniform(1, T=293.15)
@@ -120,7 +118,9 @@ def test_a_sensitivity_solve_over_a_new_time_span_compiles_nothing(simple_model,
         # interpolant, which is less accurate (measured: 2.7e-8), so a decade
         # above that.
         assert end == pytest.approx(closed_form(t1 - t0), rel=1e-8)
-        np.testing.assert_allclose(mid, closed_form(np.asarray([0.5, 1.0]) * (t1 - t0)), rtol=3e-7)
+        np.testing.assert_allclose(
+            mid, closed_form(np.asarray([0.5, 1.0]) * (t1 - t0)), rtol=3e-7
+        )
     assert xla_compiles == []
 
 
@@ -131,20 +131,12 @@ def test_different_settings_do_not_collide(simple_model):
     net = simple_model
     cond = aquakin.SpatialConditions.uniform(1, T=293.15)
     C0, p = net.default_concentrations(), net.default_parameters()
-    s_loose = aquakin.BatchReactor(
-        net,
-        cond,
-        settings=aquakin.SolverSettings(
-            rtol=1e-4,
-        ),
-    ).solve(C0, (0.0, 1.0), params=p)
-    s_tight = aquakin.BatchReactor(
-        net,
-        cond,
-        settings=aquakin.SolverSettings(
-            rtol=1e-9,
-        ),
-    ).solve(C0, (0.0, 1.0), params=p)
+    s_loose = aquakin.BatchReactor(net, cond, settings=aquakin.SolverSettings(
+        rtol=1e-4,
+    )).solve(C0, (0.0, 1.0), params=p)
+    s_tight = aquakin.BatchReactor(net, cond, settings=aquakin.SolverSettings(
+        rtol=1e-9,
+    )).solve(C0, (0.0, 1.0), params=p)
     A_loose = np.asarray(s_loose.C_named("A"))[-1]
     A_tight = np.asarray(s_tight.C_named("A"))[-1]
     exact = np.exp(-float(p[0]))
@@ -179,53 +171,33 @@ def test_each_compile_affecting_setting_keys_the_cache():
 
     # Distinctive values, so the keys cannot pre-exist from another test.
     S = aquakin.SolverSettings
+    assert adds_entry(R(simple_model, cond, settings=S(rtol=3.3e-5)),
+                      R(simple_model, cond, settings=S(rtol=7.7e-5))), "rtol not in cache key"
+    assert adds_entry(R(simple_model, cond, settings=S(atol=3.3e-7)),
+                      R(simple_model, cond, settings=S(atol=7.7e-7))), "atol not in cache key"
     assert adds_entry(
-        R(simple_model, cond, settings=S(rtol=3.3e-5)),
-        R(simple_model, cond, settings=S(rtol=7.7e-5)),
-    ), "rtol not in cache key"
-    assert adds_entry(
-        R(simple_model, cond, settings=S(atol=3.3e-7)),
-        R(simple_model, cond, settings=S(atol=7.7e-7)),
-    ), "atol not in cache key"
-    assert adds_entry(
-        R(
-            simple_model,
-            cond,
-            settings=aquakin.SolverSettings(
-                integrator=aquakin.IntegratorConfig(dtmax=0.37),
-            ),
-        ),
-        R(
-            simple_model,
-            cond,
-            settings=aquakin.SolverSettings(
-                integrator=aquakin.IntegratorConfig(dtmax=0.19),
-            ),
-        ),
+        R(simple_model, cond, settings=aquakin.SolverSettings(
+            integrator=aquakin.IntegratorConfig(dtmax=0.37),
+        )),
+        R(simple_model, cond, settings=aquakin.SolverSettings(
+            integrator=aquakin.IntegratorConfig(dtmax=0.19),
+        )),
     ), "dtmax not in cache key"
     assert adds_entry(
-        R(
-            simple_model,
-            cond,
-            settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(max_steps=51_234)),
-        ),
-        R(
-            simple_model,
-            cond,
-            settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(max_steps=61_234)),
-        ),
+        R(simple_model, cond,
+          settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(max_steps=51_234))),
+        R(simple_model, cond,
+          settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(max_steps=61_234))),
     ), "max_steps not in cache key"
     # A custom differentiation config must not reuse the default reactor's
     # compiled solve.
     assert adds_entry(
         R(simple_model, cond),
-        R(
-            simple_model,
-            cond,
-            settings=aquakin.SolverSettings(
-                diff=aquakin.DifferentiationConfig(mode="forward", method="through_solve"),
-            ),
-        ),
+        R(simple_model, cond,
+          settings=aquakin.SolverSettings(
+              diff=aquakin.DifferentiationConfig(mode="forward",
+                                             method="through_solve"),
+          )),
     ), "adjoint not in cache key"
 
 
@@ -238,14 +210,10 @@ def test_solver_cache_bypassed_under_tracing(simple_model):
     p = simple_model.default_parameters()
 
     def loss(params, atol):
-        reactor = aquakin.BatchReactor(
-            simple_model,
-            cond,
-            settings=aquakin.SolverSettings(
-                rtol=1e-10,
-                atol=atol,
-            ),
-        )
+        reactor = aquakin.BatchReactor(simple_model, cond, settings=aquakin.SolverSettings(
+            rtol=1e-10,
+            atol=atol,
+        ))
         return reactor.solve(C0, (0.0, 1.0), jnp.array([1.0]), params=params).C[-1, 0]
 
     n_before = len(_common._SOLVER_CACHE)
@@ -261,9 +229,8 @@ def test_biofilm_solve_bypasses_its_cache_under_tracing(simple_model):
     its solve compiles outside the per-instance cache; the gradient it gives is
     the one the same reactor gives built outside the trace, through the cache."""
     cond = aquakin.SpatialConditions.uniform(T=293.15)
-    geometry = dict(
-        n_layers=3, thickness=8e-4, area_per_volume=50.0, diffusivity=1e-4, boundary_layer=1e-4
-    )
+    geometry = dict(n_layers=3, thickness=8e-4, area_per_volume=50.0,
+                    diffusivity=1e-4, boundary_layer=1e-4)
     y0 = jnp.zeros((4, 2)).at[0, 0].set(1.0)
     p = simple_model.default_parameters()
 
@@ -285,7 +252,6 @@ def test_biofilm_solve_bypasses_its_cache_under_tracing(simple_model):
 
 
 # ----- Per-instance plant solve cache -------------------------------------
-
 
 def test_plant_reuses_compiled_solve(make_cstr_plant):
     """Repeat solves of the same plant + signature reuse one compile and match."""
@@ -346,14 +312,8 @@ def test_plant_solve_grad_bypasses_cache(make_cstr_plant):
     A0, t = 0.2, 5.0
 
     def A_end(params):
-        return plant.solve(
-            (0.0, t),
-            t_eval=jnp.array([t]),
-            params=params,
-            y0=jnp.array([A0, 0.0]),
-            rtol=1e-10,
-            atol=1e-12,
-        ).state[-1, 0]
+        return plant.solve((0.0, t), t_eval=jnp.array([t]), params=params,
+                           y0=jnp.array([A0, 0.0]), rtol=1e-10, atol=1e-12).state[-1, 0]
 
     A_end(p)
     assert len(plant._jit_cache) == 1

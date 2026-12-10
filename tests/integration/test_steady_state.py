@@ -6,7 +6,6 @@ implicit-function-theorem parameter gradient. The slow tests run the full
 ``Plant.steady_state`` against the forward integrate-to-steady-state reference on
 the BSM plants (including the stiff BSM2 digester).
 """
-
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -19,7 +18,6 @@ from tests.helpers import reject_colored_pattern
 
 # --- solver core, no plant (fast) --------------------------------------------
 
-
 @pytest.fixture(scope="module")
 def substrate_inhibition():
     """The substrate-inhibited uptake model of the fold tests, once per module."""
@@ -31,12 +29,10 @@ def test_ptc_converges_to_linear_root():
     # cold start across a stiff range of rate constants (here ~5 orders, the
     # span a real plant shows between fast aeration and slow biomass).
     k = jnp.array([1.0e-2, 1.0, 50.0, 1.0e3])
-    y_target = jnp.array([12.0, 8.0, 4.0, 1.5])  # comparable magnitudes
+    y_target = jnp.array([12.0, 8.0, 4.0, 1.5])    # comparable magnitudes
     b = k * y_target
-
     def rhs(y, p):
         return -k * y + p
-
     y0 = jnp.ones_like(b)
     res = solve_steady_state(rhs, b, y0, tol=1e-10)
     assert bool(res.converged)
@@ -47,11 +43,9 @@ def test_ptc_nonnegativity():
     # With nonneg=True the iterate never leaves the physical cone even when the
     # transient would dip a species below zero.
     def rhs(y, p):
-        return p - y  # steady state y* = p
-
-    res = solve_steady_state(
-        rhs, jnp.array([5.0, 5.0]), jnp.array([0.0, 0.0]), nonneg=True, tol=1e-10
-    )
+        return p - y          # steady state y* = p
+    res = solve_steady_state(rhs, jnp.array([5.0, 5.0]), jnp.array([0.0, 0.0]),
+                             nonneg=True, tol=1e-10)
     assert np.all(np.asarray(res.state) >= 0.0)
     np.testing.assert_allclose(np.asarray(res.state), [5.0, 5.0], rtol=1e-6)
 
@@ -60,10 +54,8 @@ def test_ptc_ift_gradient_matches_analytic():
     # For dy/dt = -k*y + p, y* = p/k, so dy*_i/dp_j = delta_ij / k_i. The IFT
     # gradient the solver attaches must reproduce this exactly.
     k = jnp.array([0.5, 2.0, 10.0])
-
     def rhs(y, p):
         return -k * y + p
-
     y0 = jnp.zeros(3)
     p = jnp.array([1.0, 4.0, 7.0])
     # d(sum y*)/dp_j = 1/k_j
@@ -90,14 +82,14 @@ def test_ptc_ift_second_derivatives_match_analytic():
     p, k = 2.0, 0.5
     theta = jnp.array([p, k])
     y = np.sqrt(p / k)
-    exact = np.array(
-        [
-            [-y / (4 * p**2), -y / (4 * p * k)],
-            [-y / (4 * p * k), 3 * y / (4 * k**2)],
-        ]
-    )
+    exact = np.array([
+        [-y / (4 * p**2), -y / (4 * p * k)],
+        [-y / (4 * p * k), 3 * y / (4 * k**2)],
+    ])
     np.testing.assert_allclose(np.asarray(jax.hessian(y_star)(theta)), exact, rtol=1e-8)
-    np.testing.assert_allclose(np.asarray(jax.jacrev(jax.grad(y_star))(theta)), exact, rtol=1e-8)
+    np.testing.assert_allclose(
+        np.asarray(jax.jacrev(jax.grad(y_star))(theta)), exact, rtol=1e-8
+    )
 
 
 def test_plant_steady_state_second_derivatives_match_closed_form(make_cstr_plant):
@@ -121,7 +113,9 @@ def test_plant_steady_state_second_derivatives_match_closed_form(make_cstr_plant
         return plant.steady_state(design=design, tol=1e-13).state[0]
 
     d = 10.0 / V
-    assert float(jax.grad(jax.grad(a_of_k))(k)) == pytest.approx(2 * d / (d + k) ** 3, rel=1e-6)
+    assert float(jax.grad(jax.grad(a_of_k))(k)) == pytest.approx(
+        2 * d / (d + k) ** 3, rel=1e-6
+    )
     # A(Q) = Q / (Q + k V), so d2A/dQ2 = -2 k V / (Q + k V)^3.
     q = 10.0
     assert float(jax.grad(jax.grad(a_of_q))(q)) == pytest.approx(
@@ -134,8 +128,8 @@ def test_ptc_reports_non_convergence():
     # diagnostics are concrete).
     def rhs(y, p):
         return -y + p
-
-    res = solve_steady_state(rhs, jnp.array([3.0]), jnp.array([0.0]), max_iter=1, tol=1e-12)
+    res = solve_steady_state(rhs, jnp.array([3.0]), jnp.array([0.0]),
+                             max_iter=1, tol=1e-12)
     assert not bool(res.converged)
     assert int(res.iterations) == 1
 
@@ -147,10 +141,8 @@ def test_ptc_step_guard_keeps_overshoot_finite():
     # rejects the step, hard-shrinks dt, and still converges to the root y*=log(p).
     def rhs(y, p):
         return p - jnp.exp(y)
-
-    res = solve_steady_state(
-        rhs, jnp.array([1.0]), jnp.array([-50.0]), dt0=1e4, scale_floor=1.0, nonneg=False, tol=1e-10
-    )
+    res = solve_steady_state(rhs, jnp.array([1.0]), jnp.array([-50.0]),
+                             dt0=1e4, scale_floor=1.0, nonneg=False, tol=1e-10)
     assert bool(jnp.all(jnp.isfinite(res.state)))
     assert bool(res.converged)
     np.testing.assert_allclose(np.asarray(res.state), [0.0], atol=1e-6)  # log(1)=0
@@ -226,15 +218,9 @@ def test_arclength_reports_failed_when_no_step_converges():
     def rhs(y, p):
         return jnp.array([p[0] - y[0] ** 2])
 
-    r = arclength_continuation_solve(
-        rhs,
-        jnp.array([1.0]),
-        jnp.array([1.0]),
-        jnp.array([4.0]),
-        scale=jnp.array([1.0]),
-        corrector_iters=0,
-        ptc_kwargs=dict(scale_floor=jnp.array([1.0])),
-    )
+    r = arclength_continuation_solve(rhs, jnp.array([1.0]), jnp.array([1.0]), jnp.array([4.0]),
+                                     scale=jnp.array([1.0]), corrector_iters=0,
+                                     ptc_kwargs=dict(scale_floor=jnp.array([1.0])))
     assert r.status == "failed"
     assert float(r.s_max) == 0.0
     np.testing.assert_allclose(np.asarray(r.state), [1.0], rtol=1e-12)
@@ -250,20 +236,18 @@ def test_arclength_record_branch_traces_the_curve():
 
     pk, yk = jnp.array([1.0]), jnp.array([1.0])
     kw = dict(scale=jnp.array([1.0]), ptc_kwargs=dict(scale_floor=jnp.array([1.0])))
-    r = arclength_continuation_solve(
-        rhs, pk, yk, jnp.array([-1.0]), record_branch=True, max_steps=300, **kw
-    )
+    r = arclength_continuation_solve(rhs, pk, yk, jnp.array([-1.0]),
+                                     record_branch=True, max_steps=300, **kw)
     assert r.status == "past_fold" and 0.4 < float(r.s_max) < 0.65
     s, ys = r.branch
     assert s.shape[0] == ys.shape[0] >= 3
-    p = 1.0 - 2.0 * np.asarray(s)  # p = pk + s*(target - pk)
+    p = 1.0 - 2.0 * np.asarray(s)                    # p = pk + s*(target - pk)
     y = np.asarray(ys)[:, 0]
-    np.testing.assert_allclose(y**2, p, atol=1e-4)  # each point solves F=0
+    np.testing.assert_allclose(y ** 2, p, atol=1e-4)  # each point solves F=0
     assert float(y[0]) == pytest.approx(1.0, abs=1e-3) and p.min() < 0.05  # traced to the nose
 
 
 # --- natural-parameter continuation (fast) -----------------------------------
-
 
 def test_continuation_solve_reaches_far_root():
     # Natural-parameter predictor-corrector continuation from a known steady
@@ -274,11 +258,10 @@ def test_continuation_solve_reaches_far_root():
     from aquakin.plant.steady import continuation_solve
 
     def rhs(y, p):
-        return p - y**3
-
+        return p - y ** 3
     pk = jnp.array([1.0, 8.0])
-    yk = pk ** (1.0 / 3.0)  # a known steady state (rhs ~ 0)
-    pt = jnp.array([27.0, 64.0])  # far target -> y* = [3.0, 4.0]
+    yk = pk ** (1.0 / 3.0)                        # a known steady state (rhs ~ 0)
+    pt = jnp.array([27.0, 64.0])                  # far target -> y* = [3.0, 4.0]
     res = continuation_solve(rhs, pk, yk, pt, tol=1e-10)
     assert bool(res.converged)
     np.testing.assert_allclose(np.asarray(res.state), [3.0, 4.0], rtol=1e-6)
@@ -296,14 +279,12 @@ def test_continuation_solve_reuses_prebuilt_kernels():
     from aquakin.plant.steady import continuation_solve, make_continuation_kernels
 
     k = jnp.array([2.0, 0.5])
-
     def rhs(y, p):
         return -k * y + p
-
     pk = jnp.array([2.0, 0.5])
-    yk = pk / k  # = [1.0, 1.0]
+    yk = pk / k                                  # = [1.0, 1.0]
     kernels = make_continuation_kernels(rhs)
-    assert len(kernels) == 2  # (predict, correct)
+    assert len(kernels) == 2                     # (predict, correct)
 
     for pt in (jnp.array([8.0, 2.0]), jnp.array([4.0, 4.0])):
         res = continuation_solve(rhs, pk, yk, pt, kernels=kernels, tol=1e-10)
@@ -318,13 +299,12 @@ def test_continuation_solve_reports_incomplete_path():
     from aquakin.plant.steady import continuation_solve
 
     def rhs(y, p):
-        return -y + p  # y* = p, easy corrector
-
+        return -y + p                            # y* = p, easy corrector
     pk, yk = jnp.array([1.0]), jnp.array([1.0])
     pt = jnp.array([5.0])
     res = continuation_solve(rhs, pk, yk, pt, ds0=0.25, max_continuation_steps=1)
     assert not bool(res.converged)
-    assert res.continuation_steps == 1  # one step accepted, then budget spent
+    assert res.continuation_steps == 1           # one step accepted, then budget spent
 
 
 def test_continuation_solve_shrinks_and_stops_on_corrector_failure():
@@ -336,20 +316,17 @@ def test_continuation_solve_shrinks_and_stops_on_corrector_failure():
     from aquakin.plant.steady import continuation_solve
 
     def rhs(y, p):
-        return p - y**3
-
+        return p - y ** 3
     pk = jnp.array([1.0])
     yk = pk ** (1.0 / 3.0)
-    pt = jnp.array([27.0])  # far enough that one PTC step misses
-    res = continuation_solve(
-        rhs, pk, yk, pt, ds0=0.25, ds_min=1e-3, max_continuation_steps=200, max_iter=1, tol=1e-12
-    )
+    pt = jnp.array([27.0])                        # far enough that one PTC step misses
+    res = continuation_solve(rhs, pk, yk, pt, ds0=0.25, ds_min=1e-3,
+                             max_continuation_steps=200, max_iter=1, tol=1e-12)
     assert not bool(res.converged)
-    assert res.continuation_steps == 0  # no step ever accepted
+    assert res.continuation_steps == 0           # no step ever accepted
 
 
 # --- pseudo-arclength continuation: auto-scale and prebuilt kernels (fast) ----
-
 
 def test_arclength_auto_scale_reaches_root():
     # With no scale= given, the solver auto-scales by max(|y_known|, 1e-3). On the
@@ -359,11 +336,10 @@ def test_arclength_auto_scale_reaches_root():
 
     def rhs(y, p):
         return jnp.array([p[0] - y[0] ** 2])
-
     pk, yk = jnp.array([1.0]), jnp.array([1.0])
-    r = arclength_continuation_solve(rhs, pk, yk, jnp.array([4.0]))  # scale=None
+    r = arclength_continuation_solve(rhs, pk, yk, jnp.array([4.0]))   # scale=None
     assert r.status == "converged"
-    assert bool(r.converged)  # the converged property
+    assert bool(r.converged)                     # the converged property
     np.testing.assert_allclose(np.asarray(r.state), [2.0], atol=1e-4)
 
 
@@ -375,16 +351,15 @@ def test_arclength_reuses_prebuilt_kernels():
 
     def rhs(y, p):
         return jnp.array([p[0] - y[0] ** 2])
-
     scale = jnp.array([1.0])
     ptc_kwargs = dict(scale_floor=jnp.array([1.0]))
     kernels = make_arclength_kernels(rhs, scale, ptc_kwargs)
-    assert len(kernels) == 3  # (corrector, tangent, init_tangent)
+    assert len(kernels) == 3                     # (corrector, tangent, init_tangent)
 
     pk, yk = jnp.array([1.0]), jnp.array([1.0])
-    r = arclength_continuation_solve(
-        rhs, pk, yk, jnp.array([4.0]), kernels=kernels, scale=scale, ptc_kwargs=ptc_kwargs
-    )
+    r = arclength_continuation_solve(rhs, pk, yk, jnp.array([4.0]),
+                                     kernels=kernels, scale=scale,
+                                     ptc_kwargs=ptc_kwargs)
     assert r.status == "converged"
     np.testing.assert_allclose(np.asarray(r.state), [2.0], atol=1e-4)
 
@@ -396,51 +371,32 @@ def test_branch_recorder_enabled_and_disabled():
     from aquakin.integrate.steady import _BranchRecorder
 
     off = _BranchRecorder(False, jnp.array([1.0, 2.0]))
-    off.record(0.5, jnp.array([9.0, 9.0]))  # no-op
+    off.record(0.5, jnp.array([9.0, 9.0]))       # no-op
     assert off.result() is None
 
     on = _BranchRecorder(True, jnp.array([1.0, 2.0]))
     on.record(0.5, jnp.array([1.5, 2.5]))
     on.record(1.0, jnp.array([2.0, 3.0]))
     s, ys = on.result()
-    np.testing.assert_allclose(np.asarray(s), [0.0, 0.5, 1.0])  # seeded with s=0
+    np.testing.assert_allclose(np.asarray(s), [0.0, 0.5, 1.0])   # seeded with s=0
     assert ys.shape == (3, 2)
-    np.testing.assert_allclose(np.asarray(ys[0]), [1.0, 2.0])  # the known start
+    np.testing.assert_allclose(np.asarray(ys[0]), [1.0, 2.0])    # the known start
     np.testing.assert_allclose(np.asarray(ys[-1]), [2.0, 3.0])
 
 
 # --- full plant: BSM1 / BSM2 (slow) ------------------------------------------
 
-
 def _bsm1():
     from aquakin.plant.bsm import bsm1_warm_start, build_bsm1
     from aquakin.plant.bsm.bsm1 import BSM1_Q_AVG
     from aquakin.plant.influent import InfluentSeries
-
     asm1 = aquakin.load_model("asm1")
-    C0 = asm1.concentrations(
-        {
-            "SI": 30.0,
-            "SS": 69.5,
-            "XI": 51.2,
-            "XS": 202.32,
-            "XB_H": 28.17,
-            "XB_A": 0.0,
-            "XP": 0.0,
-            "SO": 0.0,
-            "SNO": 0.0,
-            "SNH": 31.56,
-            "SND": 6.95,
-            "XND": 10.59,
-            "SALK": 7.0,
-        }
-    )
-    feed = InfluentSeries(
-        t=jnp.asarray([0.0, 100.0]),
-        Q=jnp.full((2,), BSM1_Q_AVG),
-        C=jnp.tile(C0, (2, 1)),
-        model=asm1,
-    )
+    C0 = asm1.concentrations({
+        "SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
+        "XB_A": 0.0, "XP": 0.0, "SO": 0.0, "SNO": 0.0, "SNH": 31.56,
+        "SND": 6.95, "XND": 10.59, "SALK": 7.0})
+    feed = InfluentSeries(t=jnp.asarray([0.0, 100.0]), Q=jnp.full((2,), BSM1_Q_AVG),
+                          C=jnp.tile(C0, (2, 1)), model=asm1)
     # The ideal clarifier: these tests are about the steady-state solver on a
     # recycle plant, not the settler, and its smaller state keeps them fast.
     plant = build_bsm1(model=asm1, use_takacs=False)
@@ -467,7 +423,8 @@ def test_bsm1_steady_state_matches_forward(bsm1):
     # tight. The default norm test stops while the slow states still move (its
     # scaled residual is ~1e-2 here, tank-5 SNH ~7% off), so it is not a
     # reference for the root.
-    fwd = plant.run_to_steady_state(y0=y0, criterion="scaled_residual", tol=1e-8, max_time=1000.0)
+    fwd = plant.run_to_steady_state(y0=y0, criterion="scaled_residual", tol=1e-8,
+                                    max_time=1000.0)
     assert bool(fwd.converged) and float(fwd.residual) <= 1e-8
     # The two independent steady-state routes agree on the operating point. The
     # scaled residuals here (PTC ~1e-7, forward ~4e-9) put the two states ~2e-8
@@ -504,23 +461,12 @@ def test_bsm1_steady_state_differentiable_wrt_influent_load(bsm1):
     # Check d(effluent ammonia)/d(influent ammonia) against a finite difference.
     plant, asm1, y0 = bsm1
     from aquakin.plant.bsm.bsm1 import BSM1_Q_AVG
-
     start, _ = plant._state_layout["tank5"]
     eff = start + asm1.species_index["SNH"]
     j = asm1.species_index["SNH"]
-    C_in = asm1.concentrations(
-        {
-            "SI": 30.0,
-            "SS": 69.5,
-            "XI": 51.2,
-            "XS": 202.32,
-            "XB_H": 28.17,
-            "SNH": 31.56,
-            "SND": 6.95,
-            "XND": 10.59,
-            "SALK": 7.0,
-        }
-    )
+    C_in = asm1.concentrations({
+        "SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
+        "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0})
 
     def eff_snh(influent_snh):
         C = C_in.at[j].set(influent_snh)
@@ -529,7 +475,7 @@ def test_bsm1_steady_state_differentiable_wrt_influent_load(bsm1):
 
     x0 = float(C_in[j])
     g = jax.grad(eff_snh)(x0)
-    assert np.isfinite(float(g)) and float(g) > 0.0  # more load -> more residual
+    assert np.isfinite(float(g)) and float(g) > 0.0   # more load -> more residual
     h = 1e-2 * x0
     fd = (float(eff_snh(x0 + h)) - float(eff_snh(x0 - h))) / (2 * h)
     assert abs(float(g) - fd) <= 1e-2 * abs(fd) + 1e-5
@@ -543,7 +489,7 @@ def test_bsm1_steady_state_differentiable_wrt_recycle_flow(bsm1):
     plant, asm1, y0 = bsm1
     p = plant.default_parameters()
     ras = plant.parameter_index("underflow_split.ras")
-    assert "clarifier.underflow_Q" in plant.parameter_names()  # clarifier knob too
+    assert "clarifier.underflow_Q" in plant.parameter_names()   # clarifier knob too
     start, _ = plant._state_layout["tank5"]
     eff = start + asm1.species_index["SNH"]
 
@@ -575,13 +521,8 @@ def test_steady_state_forward_fallback_honours_design(extra, make_cstr_plant):
     # ``atol`` reaches the design rung too. The fallback is held to ``tol``, so
     # it sits above the ~1e-12 round-off floor of the scaled residual.
     plant, design = _design_cstr(make_cstr_plant)
-    ss = plant.steady_state(
-        design=design,
-        max_iter=1,
-        tol=1e-10,
-        arclength=False,
-        fallback_kwargs={"ss_rtol": 1e-8, "ss_atol": 1e-8, **extra},
-    )
+    ss = plant.steady_state(design=design, max_iter=1, tol=1e-10, arclength=False,
+                            fallback_kwargs={"ss_rtol": 1e-8, "ss_atol": 1e-8, **extra})
     assert ss.method == "ptc->forward"
     assert bool(ss.converged)
     np.testing.assert_allclose(np.asarray(ss.state), [2.5, 2.5], rtol=1e-4)
@@ -594,13 +535,8 @@ def test_steady_state_design_forward_fallback_takes_criterion(criterion, make_cs
     # design feed equal to the recorded one it matches the plain fallback.
     plant, _ = _design_cstr(make_cstr_plant)
     same = {"influent": {"feed": {"Q": jnp.asarray(10.0), "C": jnp.asarray([1.0, 0.0])}}}
-    kw = {
-        "criterion": criterion,
-        "tol": 1e-9,
-        "scale_floor": 1e-6,
-        "ss_rtol": 1e-10,
-        "ss_atol": 1e-10,
-    }
+    kw = {"criterion": criterion, "tol": 1e-9, "scale_floor": 1e-6,
+          "ss_rtol": 1e-10, "ss_atol": 1e-10}
     common = dict(max_iter=1, tol=1e-12, arclength=False, fallback_kwargs=kw)
     ss_d = plant.steady_state(design=same, **common)
     ss_p = plant.steady_state(**common)
@@ -624,13 +560,8 @@ def test_steady_state_forward_fallback_holds_caller_tol(use_design, make_cstr_pl
     # A = B = 0.5 for the recorded feed (2.5 for the design feed).
     plant, design = _design_cstr(make_cstr_plant)
     tol = 1e-10
-    ss = plant.steady_state(
-        design=design if use_design else None,
-        max_iter=1,
-        tol=tol,
-        scale_floor=1e-6,
-        arclength=False,
-    )
+    ss = plant.steady_state(design=design if use_design else None, max_iter=1, tol=tol,
+                            scale_floor=1e-6, arclength=False)
     assert ss.method == "ptc->forward"
     assert bool(ss.converged)
     assert ss.residual <= tol
@@ -645,13 +576,8 @@ def test_steady_state_forward_fallback_not_converged_above_tol(use_design, make_
     # the norm test stops near ss_rtol=1e-3, far above 1e-10 (issue #741).
     plant, design = _design_cstr(make_cstr_plant)
     tol = 1e-10
-    ss = plant.steady_state(
-        design=design if use_design else None,
-        max_iter=1,
-        tol=tol,
-        arclength=False,
-        fallback_kwargs={"criterion": "norm"},
-    )
+    ss = plant.steady_state(design=design if use_design else None, max_iter=1, tol=tol,
+                            arclength=False, fallback_kwargs={"criterion": "norm"})
     assert ss.method == "ptc->forward"
     assert ss.residual > tol
     assert not bool(ss.converged)
@@ -660,13 +586,8 @@ def test_steady_state_forward_fallback_not_converged_above_tol(use_design, make_
 def test_steady_state_design_forward_fallback_rejects_bad_criterion(make_cstr_plant):
     plant, design = _design_cstr(make_cstr_plant)
     with pytest.raises(ValueError, match="criterion"):
-        plant.steady_state(
-            design=design,
-            max_iter=1,
-            tol=1e-12,
-            arclength=False,
-            fallback_kwargs={"criterion": "bogus"},
-        )
+        plant.steady_state(design=design, max_iter=1, tol=1e-12, arclength=False,
+                           fallback_kwargs={"criterion": "bogus"})
 
 
 def _step_feed_cstr(simple_model):
@@ -677,15 +598,8 @@ def _step_feed_cstr(simple_model):
     from aquakin.plant.influent import InfluentSeries
 
     plant = Plant("step_feed_cstr", time_unit="s")
-    plant.add_unit(
-        CSTRUnit(
-            name="tank",
-            model=simple_model,
-            volume=100.0,
-            input_port_names=["inlet"],
-            conditions={"T": 293.15},
-        )
-    )
+    plant.add_unit(CSTRUnit(name="tank", model=simple_model, volume=100.0,
+                            input_port_names=["inlet"], conditions={"T": 293.15}))
     feed = InfluentSeries(
         t=jnp.asarray([0.0, 5.0, 10.0, 1e6]),
         Q=jnp.full((4,), 10.0),
@@ -729,19 +643,14 @@ def test_steady_state_forward_fallback_matches_tight_ptc_root(use_design, make_c
     # at most tol bounds each state's relative distance from the root by tol / 0.1.
     rel = np.abs(np.asarray(fb.state) - np.asarray(root.state)) / np.abs(np.asarray(root.state))
     assert rel.max() <= 10 * tol
-    np.testing.assert_allclose(
-        np.asarray(root.state), [2.5, 2.5] if use_design else [0.5, 0.5], rtol=1e-10
-    )
+    np.testing.assert_allclose(np.asarray(root.state), [2.5, 2.5] if use_design else [0.5, 0.5],
+                               rtol=1e-10)
 
 
-@pytest.mark.parametrize(
-    "arclength, named",
-    [
-        (True, "continuation_from and arclength"),
-        (False, "continuation_from fallback"),
-    ],
-    ids=["arclength", "no_arclength"],
-)
+@pytest.mark.parametrize("arclength, named", [
+    (True, "continuation_from and arclength"),
+    (False, "continuation_from fallback"),
+], ids=["arclength", "no_arclength"])
 def test_steady_state_design_skips_parameter_continuation(arclength, named, make_cstr_plant):
     # The continuation rungs deform in params alone; with a design override
     # they are skipped (rather than crashing on the (params, design) pytree),
@@ -749,14 +658,9 @@ def test_steady_state_design_skips_parameter_continuation(arclength, named, make
     plant, design = _design_cstr(make_cstr_plant)
     p = plant.default_parameters()
     with pytest.warns(UserWarning, match=named):
-        ss = plant.steady_state(
-            design=design,
-            max_iter=1,
-            tol=1e-12,
-            fallback=False,
-            continuation_from=(p, jnp.asarray([0.5, 0.5])),
-            arclength=arclength,
-        )
+        ss = plant.steady_state(design=design, max_iter=1, tol=1e-12, fallback=False,
+                                continuation_from=(p, jnp.asarray([0.5, 0.5])),
+                                arclength=arclength)
     assert ss.method == "ptc"
     assert not bool(ss.converged)
 
@@ -765,7 +669,6 @@ def test_steady_state_design_no_skip_warning_without_continuation(make_cstr_plan
     # A caller who did not ask for continuation is not warned, even with the
     # default arclength=True (that rung needs continuation_from anyway).
     import warnings
-
     plant, design = _design_cstr(make_cstr_plant)
     with warnings.catch_warnings():
         warnings.filterwarnings("error", message=r"steady_state\(design=")
@@ -781,7 +684,6 @@ def test_steady_state_design_no_skip_warning_without_continuation(make_cstr_plan
 # state on a small iteration budget; continuation starts from the known solution
 # instead of the warm start, so it is what reaches the target.
 
-
 def _cstr_steady(k):
     a = 0.1 / (0.1 + k)
     return np.array([a, 10.0 * k * a])
@@ -793,14 +695,8 @@ def _cstr_continuation_case(plant):
     y_known = jnp.asarray(_cstr_steady(float(p_known[0])))
     # ``scale_floor`` is explicit: by default it is |y0|, which this far warm
     # start would turn into a 1e-2 absolute tolerance.
-    kw = dict(
-        y0=jnp.asarray([1.0e4, 1.0e4]),
-        max_iter=8,
-        dt0=1.0,
-        scale_floor=1.0,
-        tol=1e-6,
-        fallback=False,
-    )
+    kw = dict(y0=jnp.asarray([1.0e4, 1.0e4]), max_iter=8, dt0=1.0, scale_floor=1.0,
+              tol=1e-6, fallback=False)
     return p_known, p_target, y_known, kw
 
 
@@ -810,19 +706,23 @@ def test_plant_steady_state_continuation_rung_reaches_closed_form(make_cstr_plan
     direct = plant.steady_state(p_target, arclength=False, **kw)
     assert direct.method == "ptc" and not bool(direct.converged)
 
-    ss = plant.steady_state(p_target, arclength=False, continuation_from=(p_known, y_known), **kw)
+    ss = plant.steady_state(p_target, arclength=False,
+                            continuation_from=(p_known, y_known), **kw)
     assert ss.method == "continuation"
     assert bool(ss.converged) and ss.residual <= 1e-6
     # A scaled residual of 1e-6 bounds the state error by about tol*|y|/(Q/V + k),
     # under 1e-5 here.
-    np.testing.assert_allclose(np.asarray(ss.state), _cstr_steady(float(p_target[0])), atol=1e-5)
+    np.testing.assert_allclose(np.asarray(ss.state), _cstr_steady(float(p_target[0])),
+                               atol=1e-5)
     # The jitted continuation kernels are cached per settings: a second target
     # from the same known point reuses them.
     assert len(plant._solve_cache.continuation_kernels) == 1
     p_second = p_known.at[0].multiply(3.0)
-    ss2 = plant.steady_state(p_second, arclength=False, continuation_from=(p_known, y_known), **kw)
+    ss2 = plant.steady_state(p_second, arclength=False,
+                             continuation_from=(p_known, y_known), **kw)
     assert ss2.method == "continuation"
-    np.testing.assert_allclose(np.asarray(ss2.state), _cstr_steady(float(p_second[0])), atol=1e-5)
+    np.testing.assert_allclose(np.asarray(ss2.state), _cstr_steady(float(p_second[0])),
+                               atol=1e-5)
     assert len(plant._solve_cache.continuation_kernels) == 1
 
 
@@ -831,26 +731,20 @@ def test_plant_steady_state_arclength_rung_reaches_closed_form(make_cstr_plant):
     # the target and the ladder moves on to pseudo-arclength continuation.
     plant = make_cstr_plant()
     p_known, p_target, y_known, kw = _cstr_continuation_case(plant)
-    ss = plant.steady_state(
-        p_target,
-        continuation_from=(p_known, y_known),
-        continuation_kwargs={"max_continuation_steps": 1},
-        **kw,
-    )
+    ss = plant.steady_state(p_target, continuation_from=(p_known, y_known),
+                            continuation_kwargs={"max_continuation_steps": 1}, **kw)
     assert ss.method == "arclength"
     assert bool(ss.converged) and ss.operating_point_exists is True
-    np.testing.assert_allclose(np.asarray(ss.state), _cstr_steady(float(p_target[0])), atol=1e-5)
+    np.testing.assert_allclose(np.asarray(ss.state), _cstr_steady(float(p_target[0])),
+                               atol=1e-5)
     assert len(plant._solve_cache.arclength_kernels) == 1
     # A second target from the same known point reuses the cached kernels.
     p_second = p_known.at[0].multiply(3.0)
-    ss2 = plant.steady_state(
-        p_second,
-        continuation_from=(p_known, y_known),
-        continuation_kwargs={"max_continuation_steps": 1},
-        **kw,
-    )
+    ss2 = plant.steady_state(p_second, continuation_from=(p_known, y_known),
+                             continuation_kwargs={"max_continuation_steps": 1}, **kw)
     assert ss2.method == "arclength"
-    np.testing.assert_allclose(np.asarray(ss2.state), _cstr_steady(float(p_second[0])), atol=1e-5)
+    np.testing.assert_allclose(np.asarray(ss2.state), _cstr_steady(float(p_second[0])),
+                               atol=1e-5)
     assert len(plant._solve_cache.arclength_kernels) == 1
 
 
@@ -895,9 +789,7 @@ def test_arclength_kernels_are_not_reused_from_another_known_point(make_cstr_pla
     # fallback on the same plant from a known point of another scale compiles
     # its own kernels and reaches the target as a fresh plant does, bit for bit.
     plant, shared, fresh, expected = _second_fallback(
-        make_cstr_plant,
-        {"known": 1.0},
-        {"known": 100.0},
+        make_cstr_plant, {"known": 1.0}, {"known": 100.0},
         continuation_kwargs={"max_continuation_steps": 1},
     )
     assert shared.method == fresh.method == "arclength"
@@ -915,22 +807,15 @@ def test_plant_steady_state_ladder_falls_through_to_forward(make_cstr_plant):
     plant = make_cstr_plant()
     p_known, p_target, y_known, kw = _cstr_continuation_case(plant)
     kw["fallback"] = True
-    ss = plant.steady_state(
-        p_target,
-        continuation_from=(p_known, y_known),
-        continuation_kwargs={"max_continuation_steps": 1},
-        arclength_kwargs={"max_steps": 1},
-        fallback_kwargs={
-            "criterion": "scaled_residual",
-            "tol": 1e-10,
-            "scale_floor": 1.0,
-            "max_time": 1e4,
-        },
-        **kw,
-    )
+    ss = plant.steady_state(p_target, continuation_from=(p_known, y_known),
+                            continuation_kwargs={"max_continuation_steps": 1},
+                            arclength_kwargs={"max_steps": 1},
+                            fallback_kwargs={"criterion": "scaled_residual", "tol": 1e-10,
+                                             "scale_floor": 1.0, "max_time": 1e4}, **kw)
     assert ss.method == "ptc->forward"
     assert bool(ss.converged) and ss.residual <= 1e-10
-    np.testing.assert_allclose(np.asarray(ss.state), _cstr_steady(float(p_target[0])), rtol=1e-8)
+    np.testing.assert_allclose(np.asarray(ss.state), _cstr_steady(float(p_target[0])),
+                               rtol=1e-8)
 
 
 def test_plant_steady_state_arclength_rung_needs_a_known_point(make_cstr_plant):
@@ -938,9 +823,8 @@ def test_plant_steady_state_arclength_rung_needs_a_known_point(make_cstr_plant):
     # without one it declines, and with the forward rung off the starved PTC
     # result comes back as it is.
     plant = make_cstr_plant()
-    ss = plant.steady_state(
-        y0=jnp.asarray([1.0e4, 1.0e4]), max_iter=2, scale_floor=1.0, fallback=False
-    )
+    ss = plant.steady_state(y0=jnp.asarray([1.0e4, 1.0e4]), max_iter=2, scale_floor=1.0,
+                            fallback=False)
     assert ss.method == "ptc"
     assert not bool(ss.converged) and ss.iterations == 2
     assert not plant._solve_cache.arclength_kernels
@@ -957,9 +841,8 @@ def test_colored_steady_state_without_a_recycle_map_uses_the_dense_solve(make_cs
 
 def test_run_to_steady_state_with_explicit_atol_reaches_closed_form(make_cstr_plant):
     plant = make_cstr_plant()
-    fwd = plant.run_to_steady_state(
-        atol=1e-12, criterion="scaled_residual", tol=1e-10, max_time=1000.0
-    )
+    fwd = plant.run_to_steady_state(atol=1e-12, criterion="scaled_residual", tol=1e-10,
+                                    max_time=1000.0)
     assert fwd.method == "forward"
     assert bool(fwd.converged) and fwd.residual <= 1e-10
     np.testing.assert_allclose(np.asarray(fwd.state), _cstr_steady(0.1), rtol=1e-8)
@@ -984,11 +867,12 @@ def test_steady_state_solve_is_cached(make_cstr_plant):
     # closed form dA*/dk = -(Q/V) / (Q/V + k)^2.
     plant = make_cstr_plant()
     params = plant.default_parameters()
-    assert not plant._steady_jit_cache  # empty before first solve
+    assert not plant._steady_jit_cache                 # empty before first solve
     r1 = plant.steady_state(params, tol=1e-10)
     assert bool(r1.converged)
-    np.testing.assert_allclose(np.asarray(r1.state), _cstr_steady(float(params[0])), rtol=1e-8)
-    assert len(plant._steady_jit_cache) == 1  # compiled + cached once
+    np.testing.assert_allclose(np.asarray(r1.state), _cstr_steady(float(params[0])),
+                               rtol=1e-8)
+    assert len(plant._steady_jit_cache) == 1           # compiled + cached once
     # A swept-params call reuses the SAME compiled solver (rhs reads params as an
     # argument), so no new entry is added.
     r2 = plant.steady_state(params.at[0].multiply(1.001), tol=1e-10)
@@ -1012,30 +896,14 @@ def _recycle_loop_plant(net):
 
     plant = Plant("loop", time_unit="s")
     plant.add_unit(MixerUnit(name="mix", input_port_names=["fresh", "recycle"], model=net))
-    plant.add_unit(
-        CSTRUnit(
-            name="tank",
-            model=net,
-            volume=100.0,
-            input_port_names=["inlet"],
-            conditions={"T": 293.15},
-        )
-    )
-    plant.add_unit(
-        RatioSplitter(
-            name="split", model=net, output_port_ratios={"out_product": 0.5, "out_recycle": 0.5}
-        )
-    )
-    plant.add_influent(
-        "feed",
-        InfluentSeries(
-            t=jnp.asarray([0.0, 100.0]),
-            Q=jnp.asarray([10.0, 10.0]),
-            C=jnp.asarray([[1.0, 0.0], [1.0, 0.0]]),
-            model=net,
-        ),
-        to="mix.fresh",
-    )
+    plant.add_unit(CSTRUnit(name="tank", model=net, volume=100.0,
+                            input_port_names=["inlet"], conditions={"T": 293.15}))
+    plant.add_unit(RatioSplitter(name="split", model=net,
+                                 output_port_ratios={"out_product": 0.5,
+                                                     "out_recycle": 0.5}))
+    plant.add_influent("feed", InfluentSeries(
+        t=jnp.asarray([0.0, 100.0]), Q=jnp.asarray([10.0, 10.0]),
+        C=jnp.asarray([[1.0, 0.0], [1.0, 0.0]]), model=net), to="mix.fresh")
     plant.connect("mix", "tank")
     plant.connect("tank", "split")
     plant.connect("split.out_recycle", "mix.recycle")
@@ -1053,7 +921,8 @@ def test_colored_steady_state_on_a_recycle_loop_matches_closed_form(simple_model
     assert bool(colored.converged)
     np.testing.assert_allclose(np.asarray(colored.state), [0.5, 0.5], rtol=1e-8)
     dense = _recycle_loop_plant(simple_model).steady_state(tol=1e-10)
-    np.testing.assert_allclose(np.asarray(colored.state), np.asarray(dense.state), rtol=1e-10)
+    np.testing.assert_allclose(np.asarray(colored.state), np.asarray(dense.state),
+                               rtol=1e-10)
 
 
 def test_colored_steady_state_gradient_is_the_dense_gradient(simple_model):
@@ -1103,25 +972,12 @@ def _fold_cstr_plant(net):
     from aquakin.plant.influent import InfluentSeries
 
     plant = Plant("fold", time_unit="s")
-    plant.add_unit(
-        CSTRUnit(
-            name="tank",
-            model=net,
-            volume=100.0,
-            input_port_names=["inlet"],
-            conditions={"T": 293.15},
-        )
-    )
-    plant.add_influent(
-        "feed",
-        InfluentSeries(
-            t=jnp.asarray([0.0, 100.0]),
-            Q=jnp.asarray([10.0, 10.0]),
-            C=jnp.asarray([[10.0], [10.0]]),
-            model=net,
-        ),
-        to="tank.inlet",
-    )
+    plant.add_unit(CSTRUnit(name="tank", model=net, volume=100.0,
+                            input_port_names=["inlet"], conditions={"T": 293.15}))
+    plant.add_influent("feed", InfluentSeries(t=jnp.asarray([0.0, 100.0]),
+                                              Q=jnp.asarray([10.0, 10.0]),
+                                              C=jnp.asarray([[10.0], [10.0]]), model=net),
+                       to="tank.inlet")
     return plant
 
 
@@ -1135,16 +991,10 @@ def test_plant_steady_state_arclength_rung_reports_past_fold(substrate_inhibitio
     p_known = plant.default_parameters()
     assert float(p_known[0]) == 2.0
     a_known = brentq(lambda a: 0.1 * (10.0 - a) - 2.0 * a / (1.0 + a * a), 4.79, 10.0)
-    ss = plant.steady_state(
-        p_known.at[0].set(3.0),
-        y0=jnp.asarray([1.0e4]),
-        max_iter=8,
-        dt0=1.0,
-        scale_floor=1.0,
-        fallback=False,
-        continuation_from=(p_known, jnp.asarray([a_known])),
-        continuation_kwargs={"max_continuation_steps": 1},
-    )
+    ss = plant.steady_state(p_known.at[0].set(3.0), y0=jnp.asarray([1.0e4]), max_iter=8,
+                            dt0=1.0, scale_floor=1.0, fallback=False,
+                            continuation_from=(p_known, jnp.asarray([a_known])),
+                            continuation_kwargs={"max_continuation_steps": 1})
     assert ss.method == "past_fold"
     assert not bool(ss.converged) and ss.operating_point_exists is False
     # The returned state is a steady state on the high arm short of the nose: the
@@ -1162,7 +1012,6 @@ def test_bsm2_steady_state_matches_forward():
     # forward reference.
     from aquakin.plant.bsm import bsm2_warm_start
     from aquakin.plant.bsm.bsm2 import bsm2_constant_influent, bsm2_parameters, build_bsm2
-
     asm1 = aquakin.load_model("asm1")
     adm1 = aquakin.load_model("adm1")
     # The default settler (lumped TSS + soluble holdup). With the Takács
@@ -1180,9 +1029,8 @@ def test_bsm2_steady_state_matches_forward():
     assert float(ss.residual) < 1e-5
     # The forward reference stops on PTC's own criterion, held 1e-8 tight (the
     # default norm test stops while the digester's slow states still move).
-    fwd = plant.run_to_steady_state(
-        params, y0=y0, criterion="scaled_residual", tol=1e-8, max_time=2000.0, max_steps=800_000
-    )
+    fwd = plant.run_to_steady_state(params, y0=y0, criterion="scaled_residual", tol=1e-8,
+                                    max_time=2000.0, max_steps=800_000)
     assert bool(fwd.converged) and float(fwd.residual) <= 1e-8
     # The scaled residuals here (PTC ~3e-10, forward ~4e-9) put the two states
     # ~1e-7 apart, relative, over every state above 1e-3; 1e-6 leaves a margin.
@@ -1202,18 +1050,18 @@ def test_ptc_line_search_bounds_finite_blowup():
     # divergence_factor=inf (no bound) the full overshoot is taken. Deterministic:
     # it checks the step-bounding logic, not a convergence count.
     def rhs(y, p):
-        return p - y**3
-
+        return p - y ** 3
     y0 = jnp.array([0.01])
     p = jnp.array([1.0])
     kw = dict(dt0=1e6, scale_floor=1.0, nonneg=False)
     bounded, *_ = ptc_forward(rhs, p, y0, max_iter=1, divergence_factor=1000.0, **kw)
     jumped, *_ = ptc_forward(rhs, p, y0, max_iter=1, divergence_factor=jnp.inf, **kw)
     assert jnp.isfinite(bounded[0])
-    assert abs(float(bounded[0])) < 100.0  # overshoot backtracked to within bound
-    assert float(jumped[0]) > 1e3  # full overshoot taken without the bound
+    assert abs(float(bounded[0])) < 100.0      # overshoot backtracked to within bound
+    assert float(jumped[0]) > 1e3              # full overshoot taken without the bound
     # The bounding does not break convergence: the guarded solve still finds y*=1.
-    res = solve_steady_state(rhs, p, y0, dt0=1e6, scale_floor=1.0, nonneg=False, tol=1e-10)
+    res = solve_steady_state(rhs, p, y0, dt0=1e6, scale_floor=1.0, nonneg=False,
+                             tol=1e-10)
     assert bool(res.converged)
     np.testing.assert_allclose(np.asarray(res.state), [1.0], atol=1e-6)
 
@@ -1228,9 +1076,8 @@ def test_ptc_positivity_limit_is_per_state():
     def rhs(y, p):
         return jnp.array([-1.0 + 0.0 * y[0], 2.0 - y[1]])
 
-    y, _, k, _ = ptc_forward(
-        rhs, None, jnp.array([1e-6, 1.0]), dt0=1e8, max_iter=1, scale_floor=1.0
-    )
+    y, _, k, _ = ptc_forward(rhs, None, jnp.array([1e-6, 1.0]), dt0=1e8, max_iter=1,
+                             scale_floor=1.0)
     assert int(k) == 1
     np.testing.assert_allclose(float(y[0]), 0.05e-6, rtol=1e-6)
     np.testing.assert_allclose(float(y[1]), 2.0, rtol=1e-6)
@@ -1257,9 +1104,8 @@ def test_ptc_ser_norm_choices_converge(ser_norm):
     def rhs(y, p):
         return 1.0 - y
 
-    y, _, _, conv = ptc_forward(
-        rhs, None, jnp.array([0.0]), dt0=1e-3, scale_floor=1.0, tol=1e-10, ser_norm=ser_norm
-    )
+    y, _, _, conv = ptc_forward(rhs, None, jnp.array([0.0]), dt0=1e-3, scale_floor=1.0,
+                                tol=1e-10, ser_norm=ser_norm)
     assert bool(conv)
     np.testing.assert_allclose(float(y[0]), 1.0, atol=1e-8)
 
@@ -1276,19 +1122,17 @@ def test_ptc_stall_restart_returns_to_best_iterate():
     # from the best iterate (the start) at a tenth of dt, and the solve then
     # converges in fewer iterations than riding out the overshoot.
     def rhs(y, p):
-        return 1.0 - y**3
+        return 1.0 - y ** 3
 
     kw = dict(dt0=1e6, scale_floor=1.0, nonneg=False, divergence_factor=jnp.inf)
     held, *_ = ptc_forward(rhs, None, jnp.array([0.01]), max_iter=1, stall_patience=1, **kw)
     jumped, *_ = ptc_forward(rhs, None, jnp.array([0.01]), max_iter=1, stall_patience=0, **kw)
     assert float(held[0]) == pytest.approx(0.01)
     assert float(jumped[0]) > 1e3
-    y, _, k_restart, conv = ptc_forward(
-        rhs, None, jnp.array([0.01]), stall_patience=1, tol=1e-10, **kw
-    )
-    *_, k_ride, conv_ride = ptc_forward(
-        rhs, None, jnp.array([0.01]), stall_patience=0, tol=1e-10, **kw
-    )
+    y, _, k_restart, conv = ptc_forward(rhs, None, jnp.array([0.01]), stall_patience=1,
+                                        tol=1e-10, **kw)
+    *_, k_ride, conv_ride = ptc_forward(rhs, None, jnp.array([0.01]), stall_patience=0,
+                                        tol=1e-10, **kw)
     assert bool(conv) and bool(conv_ride)
     assert int(k_restart) < int(k_ride)
     np.testing.assert_allclose(float(y[0]), 1.0, atol=1e-8)
@@ -1309,7 +1153,6 @@ def test_bsm2_steady_state_per_state_scaling_converges_competitively():
     # rather than asserting a brittle strict iteration win.
     from aquakin.plant.bsm import bsm2_warm_start
     from aquakin.plant.bsm.bsm2 import bsm2_constant_influent, bsm2_parameters, build_bsm2
-
     asm1 = aquakin.load_model("asm1")
     adm1 = aquakin.load_model("adm1")
     # Pinned to the per-species settler without soluble holdup: this compares the
@@ -1320,17 +1163,14 @@ def test_bsm2_steady_state_per_state_scaling_converges_competitively():
     # min(flux) between equal neighbours, and an unscaled Newton step chatters
     # across it. The per-state default converges there (see
     # test_bsm2_steady_state_matches_forward).
-    plant = build_bsm2(
-        asm1_model=asm1,
-        adm1_model=adm1,
-        settler_composition_mode="per_species",
-        settler_soluble_holdup=False,
-    )
+    plant = build_bsm2(asm1_model=asm1, adm1_model=adm1,
+                       settler_composition_mode="per_species",
+                       settler_soluble_holdup=False)
     plant.add_influent("feed", bsm2_constant_influent(asm1))
     y0 = bsm2_warm_start(plant)
     params = bsm2_parameters(asm1, adm1)
 
-    default = plant.steady_state(params, y0=y0)  # per-state floor
+    default = plant.steady_state(params, y0=y0)                # per-state floor
     flat = plant.steady_state(params, y0=y0, scale_floor=1.0)  # old behaviour
     assert bool(default.converged) and bool(flat.converged)
     # Competitive, not a regression: per-state scaling does not take materially
@@ -1339,7 +1179,8 @@ def test_bsm2_steady_state_per_state_scaling_converges_competitively():
     # makes per-state scaling pathological (e.g. doubling the count).
     assert int(default.iterations) <= int(flat.iterations) * 1.3 + 5
     # ... and the same operating point (scaling changes the path, not the root).
-    rel = float(jnp.max(jnp.abs(default.state - flat.state) / (jnp.abs(flat.state) + 1e-9)))
+    rel = float(jnp.max(jnp.abs(default.state - flat.state)
+                        / (jnp.abs(flat.state) + 1e-9)))
     assert rel < 1e-4
 
 
@@ -1358,8 +1199,10 @@ def test_steady_state_sensitivity_helper(bsm1):
         sb = plant.states_by_unit(y)
         return jnp.array([sb["tank5"][si["SNH"]], sb["tank5"][si["SNO"]]])
 
-    Sf = np.asarray(plant.steady_state_sensitivity(base, y0=y0, output_fn=out_fn, mode="forward"))
-    Sr = np.asarray(plant.steady_state_sensitivity(base, y0=y0, output_fn=out_fn, mode="reverse"))
+    Sf = np.asarray(plant.steady_state_sensitivity(
+        base, y0=y0, output_fn=out_fn, mode="forward"))
+    Sr = np.asarray(plant.steady_state_sensitivity(
+        base, y0=y0, output_fn=out_fn, mode="reverse"))
     assert Sf.shape == (2, base.shape[0])
     # forward and reverse are the same exact sensitivity
     assert np.allclose(Sf, Sr, rtol=1e-7, atol=1e-12)
@@ -1376,27 +1219,26 @@ def test_steady_state_sensitivity_helper(bsm1):
     fwd = float(jax.jacfwd(scalar)(th))
     h = th * 1e-4
     fd = (scalar(th + h) - scalar(th - h)) / (2.0 * h)
-    assert fwd == pytest.approx(g, rel=1e-7)  # both IFT, same root
+    assert fwd == pytest.approx(g, rel=1e-7)          # both IFT, same root
     assert float(Sf[1, i]) == pytest.approx(g, rel=1e-7)
     assert float(Sf[1, i]) == pytest.approx(float(fd), rel=1e-4)  # FD floor
 
     # a parameter subset (wrt) equals the full computation's selected columns
     wrt = ["asm1.muH", "asm1.muA", "asm1.etag"]
     widx = [plant.parameter_index(w) for w in wrt]
-    Sw = np.asarray(
-        plant.steady_state_sensitivity(base, y0=y0, output_fn=out_fn, wrt=wrt, mode="forward")
-    )
+    Sw = np.asarray(plant.steady_state_sensitivity(
+        base, y0=y0, output_fn=out_fn, wrt=wrt, mode="forward"))
     assert Sw.shape == (2, len(wrt))
     assert np.allclose(Sw, Sf[:, widx], rtol=1e-7, atol=1e-12)
 
     # state= (a pre-solved steady state) skips the internal solve, same result
     ss = plant.steady_state(base, y0=y0).state
-    Ss = np.asarray(
-        plant.steady_state_sensitivity(base, state=ss, output_fn=out_fn, mode="forward")
-    )
+    Ss = np.asarray(plant.steady_state_sensitivity(
+        base, state=ss, output_fn=out_fn, mode="forward"))
     assert np.allclose(Ss, Sf, rtol=1e-7, atol=1e-12)
 
-    E = plant.steady_state_sensitivity(base, y0=y0, output_fn=out_fn, elasticity=True)
+    E = plant.steady_state_sensitivity(base, y0=y0, output_fn=out_fn,
+                                       elasticity=True)
     assert bool(jnp.all(jnp.isfinite(E)))
 
 
@@ -1421,14 +1263,8 @@ def test_steady_state_dgsm_matches_dgsm(bsm1):
         return jnp.array([sb["tank5"][si["SNH"]], sb["tank5"][si["SNO"]]])
 
     res = plant.steady_state_dgsm(
-        ranges,
-        output_fn=out_fn,
-        output_names=["SNH", "SNO"],
-        wrt=screen,
-        n_samples=32,
-        seed=0,
-        y0=y0,
-    )
+        ranges, output_fn=out_fn, output_names=["SNH", "SNO"],
+        wrt=screen, n_samples=32, seed=0, y0=y0)
     assert res.sobol_total_bound.shape == (2, 4)
     assert res.n_samples == 32
 
@@ -1438,14 +1274,8 @@ def test_steady_state_dgsm_matches_dgsm(bsm1):
         s = plant.steady_state(pp, y0=y0).state
         return plant.states_by_unit(s)["tank5"][si["SNH"]]
 
-    d = aquakin.dgsm(
-        fn_snh,
-        ranges,
-        input_names=screen,
-        n_samples=32,
-        seed=0,
-        diff=aquakin.DifferentiationConfig(mode="reverse"),
-    )
+    d = aquakin.dgsm(fn_snh, ranges, input_names=screen, n_samples=32, seed=0,
+                     diff=aquakin.DifferentiationConfig(mode="reverse"))
     mine, theirs = dict(res.ranked("SNH")), dict(d.ranked())
     for s in screen:
         assert mine[s] == pytest.approx(theirs[s], rel=1e-6, abs=1e-12)
@@ -1454,8 +1284,8 @@ def test_steady_state_dgsm_matches_dgsm(bsm1):
     counts, bound, se = res.convergence()
     assert bound.shape == (len(counts), 2, 4)
     assert se.shape == bound.shape
-    j = res.input_names.index("asm1.muA")  # dominant input
-    assert float(se[-1, 0, j]) < float(se[0, 0, j])  # std error shrinks with N
+    j = res.input_names.index("asm1.muA")               # dominant input
+    assert float(se[-1, 0, j]) < float(se[0, 0, j])     # std error shrinks with N
 
 
 def test_steady_state_dgsm_normal_input(bsm1):
@@ -1470,22 +1300,17 @@ def test_steady_state_dgsm_normal_input(bsm1):
     screen = ["asm1.muH", "asm1.muA", "asm1.bA"]
     idx = [plant.parameter_index(s) for s in screen]
     val = np.array([float(base[i]) for i in idx])
-    ranges = np.array([[v * 0.7, v * 1.4] for v in val])  # read as a +-2sigma band
-    transforms = [asm1.parameter_transforms.get(s.split(".")[1], "none") for s in screen]
+    ranges = np.array([[v * 0.7, v * 1.4] for v in val])     # read as a +-2sigma band
+    transforms = [asm1.parameter_transforms.get(s.split(".")[1], "none")
+                  for s in screen]
 
     def out_fn(y):
         return jnp.array([plant.states_by_unit(y)["tank5"][si["SNO"]]])
 
     res = plant.steady_state_dgsm(
-        ranges,
-        output_fn=out_fn,
-        output_names=["SNO"],
-        wrt=screen,
-        n_samples=16,
-        seed=0,
-        y0=y0,
-        inputs=aquakin.InputDistribution("normal", transforms=transforms),
-    )
+        ranges, output_fn=out_fn, output_names=["SNO"], wrt=screen,
+        n_samples=16, seed=0, y0=y0,
+        inputs=aquakin.InputDistribution("normal", transforms=transforms))
     assert res.poincare is not None and res.poincare.shape == (3,)
     # the band [lo,hi] is +-2sigma in transform space => sigma_z = (t(hi)-t(lo))/4,
     # so for a positive_log rate the Poincare constant is (log(1.4/0.7)/4)^2.
@@ -1496,21 +1321,14 @@ def test_steady_state_dgsm_normal_input(bsm1):
     # convergence() recomputes the bound from the retained per-sample data using
     # the SAME Poincare constant, so its last prefix matches the headline bound.
     counts, bound, se = res.convergence()
-    assert np.allclose(
-        np.asarray(bound[-1]), np.asarray(res.sobol_total_bound), rtol=1e-6, equal_nan=True
-    )
+    assert np.allclose(np.asarray(bound[-1]),
+                       np.asarray(res.sobol_total_bound), rtol=1e-6, equal_nan=True)
 
     # A Gaussian screen needs one transform per screened parameter
     with pytest.raises(ValueError, match="has 2 transforms for 3 screened inputs"):
         plant.steady_state_dgsm(
-            ranges,
-            output_fn=out_fn,
-            wrt=screen,
-            n_samples=8,
-            seed=0,
-            y0=y0,
-            inputs=aquakin.InputDistribution("normal", transforms=transforms[:2]),
-        )
+            ranges, output_fn=out_fn, wrt=screen, n_samples=8, seed=0, y0=y0,
+            inputs=aquakin.InputDistribution("normal", transforms=transforms[:2]))
 
 
 def test_dgsm_cond_filter_and_with_cond_factor():
@@ -1518,44 +1336,36 @@ def test_dgsm_cond_filter_and_with_cond_factor():
     samples it should and re-aggregation reuses the retained per-sample data. Fast
     and deterministic -- exercises the aggregation directly, no plant solve."""
     from aquakin.plant.sensitivity import SteadyStateDGSMResult, _cond_mask, _dgsm_aggregate
-
     rng = np.random.default_rng(0)
     N, m, k = 200, 1, 3
     grad = rng.normal(size=(N, m, k))
-    grad[0] = 1.0e6  # one near-singular sample: huge sensitivity
-    grad_sq = grad**2
+    grad[0] = 1.0e6                       # one near-singular sample: huge sensitivity
+    grad_sq = grad ** 2
     outputs = rng.normal(size=(N, m))
     cond = np.full(N, 1.0e10)
-    cond[0] = 1.0e20  # ... at a near-singular Jacobian
+    cond[0] = 1.0e20                      # ... at a near-singular Jacobian
     rng2 = np.ones(k)
 
     mask = _cond_mask(cond, cond_factor=100.0)
     assert not bool(mask[0]) and bool(mask[1:].all())
-    assert bool(_cond_mask(cond, None).all())  # None keeps everything
+    assert bool(_cond_mask(cond, None).all())          # None keeps everything
 
     b_filt, *_ = _dgsm_aggregate(grad_sq, outputs, rng2, sample_mask=mask)
-    b_all, *_ = _dgsm_aggregate(grad_sq, outputs, rng2)  # includes the huge sample
-    assert np.all(b_filt < b_all)  # the outlier inflates the mean
+    b_all, *_ = _dgsm_aggregate(grad_sq, outputs, rng2)   # includes the huge sample
+    assert np.all(b_filt < b_all)                      # the outlier inflates the mean
 
     res = SteadyStateDGSMResult(
-        input_names=["a", "b", "c"],
-        output_names=["o"],
-        sobol_total_bound=jnp.asarray(b_all),
-        std_error=jnp.zeros((m, k)),
-        nu=jnp.zeros((m, k)),
-        output_variance=jnp.zeros(m),
+        input_names=["a", "b", "c"], output_names=["o"],
+        sobol_total_bound=jnp.asarray(b_all), std_error=jnp.zeros((m, k)),
+        nu=jnp.zeros((m, k)), output_variance=jnp.zeros(m),
         ranges=jnp.asarray(np.tile([0.0, 1.0], (k, 1))),
-        n_samples=N,
-        seed=0,
-        grad_sq=jnp.asarray(grad_sq),
-        outputs=jnp.asarray(outputs),
-        n_valid=jnp.full(m, N),
-        cond=jnp.asarray(cond),
-        cond_factor=None,
-    )
-    res2 = res.with_cond_factor(100.0)  # re-aggregate, no re-solve
+        n_samples=N, seed=0, grad_sq=jnp.asarray(grad_sq),
+        outputs=jnp.asarray(outputs), n_valid=jnp.full(m, N),
+        cond=jnp.asarray(cond), cond_factor=None)
+    res2 = res.with_cond_factor(100.0)                 # re-aggregate, no re-solve
     assert int(res2.n_valid[0]) == N - 1
-    np.testing.assert_allclose(np.asarray(res2.sobol_total_bound), np.asarray(b_filt), rtol=1e-12)
+    np.testing.assert_allclose(np.asarray(res2.sobol_total_bound),
+                               np.asarray(b_filt), rtol=1e-12)
 
 
 @pytest.mark.slow
@@ -1571,56 +1381,26 @@ def test_bsm2_digester_forward_scaled_residual_matches_ptc():
     # The published BSM2 digester feed and steady state (Gernaey et al. 2014).
     q_feed, v_liq = 178.4674, 3400.0
     feed = {
-        "S_aa": 0.04388,
-        "S_IC": 0.0079326,
-        "S_IN": 0.0019721,
-        "S_I": 0.028067,
-        "X_ch": 3.7236,
-        "X_pr": 15.9235,
-        "X_li": 8.047,
-        "X_I": 17.0106,
+        "S_aa": 0.04388, "S_IC": 0.0079326, "S_IN": 0.0019721, "S_I": 0.028067,
+        "X_ch": 3.7236, "X_pr": 15.9235, "X_li": 8.047, "X_I": 17.0106,
         "S_an": 0.0052101,
     }
     ref_ss = {
-        "S_su": 0.012394,
-        "S_aa": 0.0055432,
-        "S_fa": 0.10741,
-        "S_va": 0.012333,
-        "S_bu": 0.014003,
-        "S_pro": 0.017584,
-        "S_ac": 0.089315,
-        "S_ch4": 0.05549,
-        "S_IC": 0.095149,
-        "S_IN": 0.094468,
-        "S_I": 0.13087,
-        "X_c": 0.10792,
-        "X_ch": 0.020517,
-        "X_pr": 0.08422,
-        "X_li": 0.043629,
-        "X_su": 0.31222,
-        "X_aa": 0.93167,
-        "X_fa": 0.33839,
-        "X_c4": 0.33577,
-        "X_pro": 0.10112,
-        "X_ac": 0.67724,
-        "X_h2": 0.28484,
-        "X_I": 17.2162,
-        "S_gas_ch4": 1.6535,
+        "S_su": 0.012394, "S_aa": 0.0055432, "S_fa": 0.10741, "S_va": 0.012333,
+        "S_bu": 0.014003, "S_pro": 0.017584, "S_ac": 0.089315, "S_ch4": 0.05549,
+        "S_IC": 0.095149, "S_IN": 0.094468, "S_I": 0.13087, "X_c": 0.10792,
+        "X_ch": 0.020517, "X_pr": 0.08422, "X_li": 0.043629, "X_su": 0.31222,
+        "X_aa": 0.93167, "X_fa": 0.33839, "X_c4": 0.33577, "X_pro": 0.10112,
+        "X_ac": 0.67724, "X_h2": 0.28484, "X_I": 17.2162, "S_gas_ch4": 1.6535,
         "S_gas_co2": 0.01354,
     }
     adm1 = aquakin.load_model("adm1")
     si = adm1.species_index
     plant = Plant("digester", time_unit="d")
-    plant.add_unit(
-        ADM1DigesterUnit(
-            name="digester",
-            model=adm1,
-            volume=v_liq,
-            conditions={"T": 308.15},
-            input_port_names=["feed"],
-        )
-    )
-    plant.add_influent("feed", InfluentSeries.constant(adm1, Q=q_feed, **feed), to="digester.feed")
+    plant.add_unit(ADM1DigesterUnit(name="digester", model=adm1, volume=v_liq,
+                                    conditions={"T": 308.15}, input_port_names=["feed"]))
+    plant.add_influent("feed", InfluentSeries.constant(adm1, Q=q_feed, **feed),
+                       to="digester.feed")
     C0 = np.asarray(adm1.default_concentrations()).copy()
     for k, v in ref_ss.items():
         C0[si[k]] = v
@@ -1630,7 +1410,8 @@ def test_bsm2_digester_forward_scaled_residual_matches_ptc():
     ptc = plant.steady_state(y0=y0, tol=tol, scale_floor=floor)
     assert ptc.method == "ptc" and ptc.converged and ptc.residual <= tol
 
-    fwd = plant.run_to_steady_state(y0=y0, criterion="scaled_residual", tol=tol, scale_floor=floor)
+    fwd = plant.run_to_steady_state(y0=y0, criterion="scaled_residual", tol=tol,
+                                    scale_floor=floor)
     assert fwd.converged and fwd.residual <= tol
     a, b = np.asarray(ptc.state), np.asarray(fwd.state)
     big = np.abs(a) > 1e-3

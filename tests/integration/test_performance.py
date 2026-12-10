@@ -71,9 +71,7 @@ def test_a_bsm1_plant_evaluates_to_the_benchmark_figures(held_evaluation):
     for channel in ("COD", "BOD", "TSS", "TKN"):
         assert ev.effluent[channel]["mean"] == pytest.approx(bsm.effluent[channel], rel=1e-12)
     tn = ev.effluent["TN"]
-    assert tn["mean"] == pytest.approx(
-        ev.effluent["TKN"]["mean"] + ev.effluent["NOx"]["mean"], rel=1e-12
-    )
+    assert tn["mean"] == pytest.approx(ev.effluent["TKN"]["mean"] + ev.effluent["NOx"]["mean"], rel=1e-12)
     assert (tn["unit"], tn["load_unit"]) == ("g_N/m³", "kg_N/d")
     assert ev.effluent["BOD"]["unit"] == "g/m³"
     assert "TP" not in ev.effluent  # ASM1 has no phosphorus: left out, and said
@@ -84,9 +82,7 @@ def test_the_load_is_the_flow_times_the_concentration(held_evaluation):
     plant, sol, _, ev = held_evaluation
     effluent = sol.stream("effluent")
     q = float(np.asarray(effluent.Q)[0])
-    assert ev.effluent["TN"]["load"] == pytest.approx(
-        q * ev.effluent["TN"]["mean"] * 1e-3, rel=1e-12
-    )
+    assert ev.effluent["TN"]["load"] == pytest.approx(q * ev.effluent["TN"]["mean"] * 1e-3, rel=1e-12)
 
 
 def test_the_energy_per_cubic_metre_is_of_the_influent(held_evaluation):
@@ -101,9 +97,7 @@ def test_the_energy_per_cubic_metre_is_of_the_influent(held_evaluation):
 def test_cost_and_carbon_price_the_energy_and_the_sludge(held_evaluation):
     _, _, _, ev = held_evaluation
     factors = CostFactors()
-    assert ev.cost.energy_cost == pytest.approx(
-        ev.energy["total"] * factors.energy_price, rel=1e-12
-    )
+    assert ev.cost.energy_cost == pytest.approx(ev.energy["total"] * factors.energy_price, rel=1e-12)
     assert ev.cost.sludge_cost == pytest.approx(
         ev.sludge["production"] * factors.sludge_disposal_price, rel=1e-12
     )
@@ -114,9 +108,7 @@ def test_limits_are_checked_on_the_effluent(held_evaluation):
     _, sol, _, ev = held_evaluation
     mean, snh_max, load = ev.compliance
     assert mean.value == pytest.approx(ev.effluent["TN"]["mean"], rel=1e-12) and mean.passed
-    snh = float(
-        np.asarray(sol.stream("effluent").C)[0, sol.plant.units["tank1"].model.species_index["SNH"]]
-    )
+    snh = float(np.asarray(sol.stream("effluent").C)[0, sol.plant.units["tank1"].model.species_index["SNH"]])
     assert snh_max.value == pytest.approx(snh, rel=1e-12) and snh_max.periods == 2
     assert not snh_max.passed and snh_max.time_over == 1.0  # held over 0.5 all day
     assert load.value == pytest.approx(ev.effluent["TN"]["load"], rel=1e-12)
@@ -139,9 +131,7 @@ def test_streams_alone_give_the_effluent_limits_and_eqi_of_the_solution(held_eva
     for channel, figures in whole.effluent.items():
         assert ev.effluent[channel]["mean"] == pytest.approx(figures["mean"], rel=1e-12)
         assert ev.effluent[channel]["load"] == pytest.approx(figures["load"], rel=1e-12)
-    assert [r.value for r in ev.compliance] == pytest.approx(
-        [r.value for r in whole.compliance], rel=1e-12
-    )
+    assert [r.value for r in ev.compliance] == pytest.approx([r.value for r in whole.compliance], rel=1e-12)
     assert [r.passed for r in ev.compliance] == [r.passed for r in whole.compliance]
     assert ev.indices["EQI"] == pytest.approx(whole.indices["EQI"], rel=1e-12)
     assert ev.energy == {} and ev.sludge == {} and ev.cost is None
@@ -168,13 +158,9 @@ def test_streams_alone_are_windowed_and_a_stream_not_given_is_refused(held_bsm1)
         np.testing.assert_allclose(a, b, rtol=1e-12)
     assert got[3:] == expected[3:]
     ras = Limit("ras", "TSS", 5000.0)
-    with pytest.raises(
-        KeyError, match=r"the stream 'ras' is not among those given \(\['effluent'\]\)"
-    ):
+    with pytest.raises(KeyError, match=r"the stream 'ras' is not among those given \(\['effluent'\]\)"):
         evaluate_streams(plant, sol.t, streams, settings=EvaluationSettings(limits=(ras,)))
-    with pytest.raises(
-        ValueError, match=r"the window \(2\.0, 3\.0\) holds none of the solution's times"
-    ):
+    with pytest.raises(ValueError, match=r"the window \(2\.0, 3\.0\) holds none of the solution's times"):
         evaluate_streams(plant, sol.t, streams, settings=EvaluationSettings(window=(2.0, 3.0)))
 
 
@@ -182,28 +168,20 @@ def test_a_window_evaluates_part_of_the_solution(held_bsm1):
     plant, sol, _ = held_bsm1
     ev = evaluate_plant(plant, sol, settings=EvaluationSettings(window=(0.25, 0.75)))
     assert ev.window == (0.25, 0.75) and ev.time_unit == "d"
-    with pytest.raises(
-        ValueError, match=r"the window \(2\.0, 3\.0\) holds none of the solution's times"
-    ):
+    with pytest.raises(ValueError, match=r"the window \(2\.0, 3\.0\) holds none of the solution's times"):
         evaluate_plant(plant, sol, settings=EvaluationSettings(window=(2.0, 3.0)))
 
 
 def test_a_channel_named_is_measured_or_refused(held_bsm1):
     plant, sol, _ = held_bsm1
     ev = evaluate_plant(plant, sol, settings=EvaluationSettings(channels=("SNH",)))
-    snh = float(
-        np.asarray(sol.stream("effluent").C)[0, plant.units["tank1"].model.species_index["SNH"]]
-    )
+    snh = float(np.asarray(sol.stream("effluent").C)[0, plant.units["tank1"].model.species_index["SNH"]])
     assert list(ev.effluent) == ["SNH"]
     assert ev.effluent["SNH"]["mean"] == pytest.approx(snh, rel=1e-12)
     with pytest.raises(KeyError, match="carries nothing measured as TP"):
         evaluate_plant(plant, sol, settings=EvaluationSettings(channels=("TP",)))
     with pytest.raises(ValueError, match="a load limit needs a concentration; Q is in 'm³/d'"):
-        evaluate_plant(
-            plant,
-            sol,
-            settings=EvaluationSettings(limits=(Limit("effluent", "Q", 1.0, basis="load"),)),
-        )
+        evaluate_plant(plant, sol, settings=EvaluationSettings(limits=(Limit("effluent", "Q", 1.0, basis="load"),)))
 
 
 def _held(plant):
@@ -305,16 +283,12 @@ def test_a_plant_without_a_reactor_has_no_energy_or_sludge_age(asm1):
     the 2000 m³/d × 100 g/m³ of XS, whose TSS is 0.75 g per g COD."""
     plant = Plant("separator", time_unit="d")
     plant.add_unit(IdealClarifier("clarifier", asm1, underflow_Q=100.0))
-    plant.add_influent(
-        "feed", InfluentSeries.constant(asm1, Q=2000.0, XS=100.0), to="clarifier.inlet"
-    )
+    plant.add_influent("feed", InfluentSeries.constant(asm1, Q=2000.0, XS=100.0), to="clarifier.inlet")
     plant.register_stream("effluent", "clarifier.overflow")
     plant.register_stream("wastage", "clarifier.underflow")
     ev = evaluate_plant(plant, _held(plant))
     assert ev.energy == {}
-    assert ev.sludge == {
-        "production": pytest.approx(0.998 * 2000.0 * 100.0 * 0.75 * 1e-3, rel=1e-12)
-    }
+    assert ev.sludge == {"production": pytest.approx(0.998 * 2000.0 * 100.0 * 0.75 * 1e-3, rel=1e-12)}
     assert ev.notes[1:] == [
         "energy: the plant has no activated-sludge reactor",
         "sludge: the plant has no activated-sludge reactor with a volume",
@@ -369,9 +343,7 @@ def test_the_temperature_is_reported_in_celsius():
     m = aquakin.load_model("asm1")
     plant = Plant("warm", time_unit="d")
     plant.add_unit(CSTRUnit("tank", m, 1000.0, ["in"], conditions={"T": 293.15}))
-    plant.add_influent(
-        "feed", InfluentSeries.constant(m, Q=2000.0, T=288.15, SNH=30.0), to="tank.in"
-    )
+    plant.add_influent("feed", InfluentSeries.constant(m, Q=2000.0, T=288.15, SNH=30.0), to="tank.in")
     plant.register_stream("effluent", "tank.out")
     ev = evaluate_plant(plant, _held(plant), settings=EvaluationSettings(channels=("T",)))
     assert ev.effluent["T"]["unit"] == "°C"
@@ -390,29 +362,19 @@ def digesting(asm1, adm1):
     plant.add_unit(DosingUnit("carbon", Reagent.from_species(asm1, SS=400000.0), flow=2.0))
     plant.add_unit(CSTRUnit("tank", asm1, 1000.0, ["in"], conditions={"T": 293.15}))
     plant.add_unit(RatioSplitter("split", asm1, {"eff": 0.95, "waste": 0.05}))
-    plant.add_unit(
-        ADM1DigesterUnit(name="digester", model=adm1, volume=500.0, conditions={"T": 308.15})
-    )
+    plant.add_unit(ADM1DigesterUnit(name="digester", model=adm1, volume=500.0, conditions={"T": 308.15}))
     plant.add_unit(IdealClarifier("dewatering", asm1, underflow_Q=10.0))
     feed = InfluentSeries.constant(asm1, Q=2000.0, T=288.15, XS=100.0, SS=50.0)
     plant.add_influent("feed", feed, to="carbon.in")
     plant.connect("carbon.out", "tank.in")
     plant.connect("tank.out", "split.in")
-    plant.connect(
-        "split.waste", "digester", translator=ASM1toADM1(source_model=asm1, target_model=adm1)
-    )
-    plant.connect(
-        "digester", "dewatering", translator=ADM1toASM1(source_model=adm1, target_model=asm1)
-    )
+    plant.connect("split.waste", "digester", translator=ASM1toADM1(source_model=asm1, target_model=adm1))
+    plant.connect("digester", "dewatering", translator=ADM1toASM1(source_model=adm1, target_model=asm1))
     plant.register_stream("effluent", "split.eff")
     plant.register_stream("wastage", "split.waste")
     plant.register_stream("disposal_sludge", "dewatering.underflow")
     sol = _held(plant)
-    return (
-        plant,
-        sol,
-        evaluate_plant(plant, sol, settings=EvaluationSettings(indices=True, channels=())),
-    )
+    return plant, sol, evaluate_plant(plant, sol, settings=EvaluationSettings(indices=True, channels=()))
 
 
 def test_a_digester_adds_its_methane_heating_and_the_bsm2_cost_index(digesting):
@@ -422,29 +384,18 @@ def test_a_digester_adds_its_methane_heating_and_the_bsm2_cost_index(digesting):
     the OCI is BSM2's, which counts all three."""
     plant, sol, ev = digesting
     q_waste = 0.05 * 2002.0
-    assert ev.digester["heating"] == pytest.approx(
-        24.0 * 20.0 * q_waste * 1000.0 * 4.186 / 86400.0, rel=1e-12
-    )
-    assert ev.digester["methane"] == pytest.approx(
-        digester_gas(plant, sol).methane_production(), rel=1e-12
-    )
+    assert ev.digester["heating"] == pytest.approx(24.0 * 20.0 * q_waste * 1000.0 * 4.186 / 86400.0, rel=1e-12)
+    assert ev.digester["methane"] == pytest.approx(digester_gas(plant, sol).methane_production(), rel=1e-12)
     assert ev.digester["methane"] > 0
     assert ev.dosing == {"carbon": pytest.approx(2.0 * 400000.0 * 1e-3, rel=1e-12)}
     assert ev.energy["pumping"] == pytest.approx(0.05 * q_waste + 0.004 * 10.0, rel=1e-12)
     disposal = sol.stream("disposal_sludge")
-    production = (
-        float(np.asarray(derived_TSS(disposal.C, plant.units["tank"].model) * disposal.Q)[0]) * 1e-3
-    )
+    production = float(np.asarray(derived_TSS(disposal.C, plant.units["tank"].model) * disposal.Q)[0]) * 1e-3
     assert ev.sludge["production"] == pytest.approx(production, rel=1e-12)
     e, he, ch4 = ev.energy, ev.digester["heating"], ev.digester["methane"]
     oci = (
-        e["aeration"]
-        + e["pumping"]
-        + e["mixing"]
-        + 3 * ev.sludge["production"]
-        + 3 * ev.dosing["carbon"]
-        - 6 * ch4
-        + max(0.0, he - 7 * ch4)
+        e["aeration"] + e["pumping"] + e["mixing"] + 3 * ev.sludge["production"]
+        + 3 * ev.dosing["carbon"] - 6 * ch4 + max(0.0, he - 7 * ch4)
     )
     assert ev.indices["OCI"] == pytest.approx(oci, rel=1e-12)
 
@@ -457,9 +408,7 @@ def test_the_digester_temperature_sets_its_heating_from_the_feeds_own(digesting)
     settings = EvaluationSettings(channels=(), digester_feed_T_C=10.0, digester_T_C=37.0)
     ev = evaluate_plant(plant, sol, settings=settings)
     q_waste = 0.05 * 2002.0
-    assert ev.digester["heating"] == pytest.approx(
-        24.0 * 22.0 * q_waste * 1000.0 * 4.186 / 86400.0, rel=1e-12
-    )
+    assert ev.digester["heating"] == pytest.approx(24.0 * 22.0 * q_waste * 1000.0 * 4.186 / 86400.0, rel=1e-12)
 
 
 def test_roles_given_replace_the_plants_and_are_checked(digesting):
@@ -470,9 +419,7 @@ def test_roles_given_replace_the_plants_and_are_checked(digesting):
     other = evaluate_plant(plant, sol, settings=EvaluationSettings(channels=(), roles=roles))
     assert other.roles == roles
     wasted = sol.stream("wastage")
-    production = (
-        float(np.asarray(derived_TSS(wasted.C, plant.units["tank"].model) * wasted.Q)[0]) * 1e-3
-    )
+    production = float(np.asarray(derived_TSS(wasted.C, plant.units["tank"].model) * wasted.Q)[0]) * 1e-3
     assert other.sludge["production"] == pytest.approx(production, rel=1e-12)
     assert other.energy["pumping"] == pytest.approx(0.05 * 0.05 * 2002.0, rel=1e-12)
     disposal_only = {"disposal_sludge": "dewatering.underflow"}
@@ -507,15 +454,8 @@ def test_a_digester_fed_other_than_by_one_unit_is_refused(asm1, adm1):
     plant = Plant("raw digester", time_unit="d")
     plant.add_unit(ADM1DigesterUnit(name="digester", model=adm1, volume=500.0))
     to_adm1 = ASM1toADM1(source_model=asm1, target_model=adm1)
-    plant.add_influent(
-        "sludge",
-        InfluentSeries.constant(asm1, Q=100.0, XS=1000.0),
-        to="digester",
-        translator=to_adm1,
-    )
-    with pytest.raises(
-        ValueError, match="must be fed by one unit's outlet to evaluate its heating"
-    ):
+    plant.add_influent("sludge", InfluentSeries.constant(asm1, Q=100.0, XS=1000.0), to="digester", translator=to_adm1)
+    with pytest.raises(ValueError, match="must be fed by one unit's outlet to evaluate its heating"):
         evaluate_plant(plant, _held(plant))
 
 
@@ -524,15 +464,10 @@ def test_an_aeration_system_gives_the_blowers_air_flow(held_bsm1):
     the air flow is the sum of each tank's ``SOTR / (SOTE · o₂ per air)``."""
     plant, sol, _ = held_bsm1
     system = AerationSystem(depth=4.0)
-    ev = evaluate_plant(
-        plant, sol, settings=EvaluationSettings(channels=(), aeration_system=system)
-    )
+    ev = evaluate_plant(plant, sol, settings=EvaluationSettings(channels=(), aeration_system=system))
     expected = sum(float(required_airflow(kla, 1333.0, system)) for kla in (240.0, 240.0, 84.0))
     assert ev.energy["air_flow"] == pytest.approx(expected, rel=1e-12)
-    assert (
-        "air_flow"
-        not in evaluate_plant(plant, sol, settings=EvaluationSettings(channels=())).energy
-    )
+    assert "air_flow" not in evaluate_plant(plant, sol, settings=EvaluationSettings(channels=())).energy
 
 
 def test_a_dose_whose_model_has_no_cod_is_noted(simple_model):

@@ -43,16 +43,12 @@ class FakeGitHub:
         return self.pulls[number]
 
     def commit_pulls(self, sha):
-        return [
-            p for p in self.pulls.values() if sha in (p.get("head_sha"), p.get("merge_commit_sha"))
-        ]
+        return [p for p in self.pulls.values() if sha in (p.get("head_sha"), p.get("merge_commit_sha"))]
 
     def pages(self, path, limit=None):
         if path == "labels":
             return list(self.labels)
-        items = (
-            list(self.issues.values()) if path.startswith("issues") else list(self.pulls.values())
-        )
+        items = list(self.issues.values()) if path.startswith("issues") else list(self.pulls.values())
         out = []
         for item in items:
             if limit is not None and limit(item):
@@ -220,12 +216,7 @@ def test_the_check_reads_the_pull_requests_description_and_says_what_it_will_do(
 def test_the_check_reads_a_description_file_and_lists_every_problem(tmp_path, capsys):
     path = tmp_path / "description.md"
     path.write_text("Closes #5\nPart of #6\n")
-    assert (
-        link.main(
-            ["--repo", "o/r", "--body-file", str(path)], FakeGitHub([issue(5, state="closed")])
-        )
-        == 1
-    )
+    assert link.main(["--repo", "o/r", "--body-file", str(path)], FakeGitHub([issue(5, state="closed")])) == 1
     out = capsys.readouterr().out
     assert "- 'Part of #6' names no steps" in out
     assert "- #5 is already closed" in out
@@ -237,16 +228,11 @@ def test_the_check_reads_a_description_file_and_lists_every_problem(tmp_path, ca
 
 def test_a_pull_request_dependabot_opens_needs_no_reference(capsys):
     """Dependabot cannot write the references; a person still needs them."""
-    bot = {
-        "number": 9,
-        "body": "Bumps actions/checkout from 4 to 5.",
-        "user": {"login": "dependabot[bot]"},
-    }
+    bot = {"number": 9, "body": "Bumps actions/checkout from 4 to 5.", "user": {"login": "dependabot[bot]"}}
     person = {**bot, "number": 10, "user": {"login": "someone"}}
     assert link.main(["--repo", "o/r", "--pr", "9"], FakeGitHub(pulls=[bot])) == 0
     assert capsys.readouterr().out == "Opened by Dependabot, which writes no issue references.\n"
     assert link.main(["--repo", "o/r", "--pr", "10"], FakeGitHub(pulls=[person])) == 1
-
 
 # --- ticking on merge ----------------------------------------------------------------
 
@@ -294,9 +280,7 @@ def test_work_in_part_ticks_nothing():
     github = FakeGitHub([issue(5, STEPS)])
     _merge("Part of #5: step 2 (in part)", github)
     assert github.issues[5]["body"] == STEPS
-    assert github.log == [
-        ("comment", 5, "#40 merged: worked on step(s) 2, left unticked. Remaining: 2, 3.")
-    ]
+    assert github.log == [("comment", 5, "#40 merged: worked on step(s) 2, left unticked. Remaining: 2, 3.")]
 
 
 @pytest.mark.parametrize(
@@ -332,12 +316,7 @@ def _open(number, body="", updated="2026-12-01T00:00:00Z", labels=(), **extra):
 
 
 def _pull(number, body, merged=True, updated="2026-12-02T00:00:00Z"):
-    return {
-        "number": number,
-        "body": body,
-        "merged_at": "x" if merged else None,
-        "updated_at": updated,
-    }
+    return {"number": number, "body": body, "merged_at": "x" if merged else None, "updated_at": updated}
 
 
 def test_the_audit_lists_each_kind_of_disagreement():
@@ -362,9 +341,7 @@ def test_the_audit_lists_each_kind_of_disagreement():
         "Quiet for 30 days or more": ["- #4 Issue 4 (65 days)"],
     }
     text = audit.report(sections, NOW)
-    assert text.startswith(
-        "Rewritten by the weekly issue audit (`scripts/audit_issues.py`) on 2026-12-05."
-    )
+    assert text.startswith("Rewritten by the weekly issue audit (`scripts/audit_issues.py`) on 2026-12-05.")
     assert "\n## Finished but unticked (1)\n\n- #3 step 2" in text
     assert audit.report({"Quiet": []}, NOW).endswith("## Quiet (0)\n\nNone.\n")
 
@@ -409,12 +386,8 @@ def test_the_audit_lists_issues_without_one_type_label_and_labels_that_differ_fr
     """Every label the file declares exists on GitHub except ``testing`` (to create);
     ``june-review`` is a label GitHub has and the file does not (to delete)."""
     declared = audit._labels.load()
-    existing = [
-        {"name": lb.name, "color": lb.color, "description": lb.description} for lb in declared
-    ]
-    existing = [lb for lb in existing if lb["name"] != "testing"] + [
-        {"name": "june-review", "color": "5319e7"}
-    ]
+    existing = [{"name": lb.name, "color": lb.color, "description": lb.description} for lb in declared]
+    existing = [lb for lb in existing if lb["name"] != "testing"] + [{"name": "june-review", "color": "5319e7"}]
     github = FakeGitHub(
         [
             _open(1, labels=["bug"]),
@@ -426,10 +399,7 @@ def test_the_audit_lists_issues_without_one_type_label_and_labels_that_differ_fr
     )
     assert audit.main(["--repo", "o/r"], github, now=NOW) == 0
     text = capsys.readouterr().out
-    assert (
-        "## Not exactly one type label (2)\n\n- #2 Issue 2: none\n- #3 Issue 3: `bug`, `enhancement`\n"
-        in text
-    )
+    assert "## Not exactly one type label (2)\n\n- #2 Issue 2: none\n- #3 Issue 3: `bug`, `enhancement`\n" in text
     assert f"## {audit.LABELS_SECTION} (2)\n\n- create `testing`: colour `0e8a16`" in text
     assert text.endswith("\n- delete `june-review`\n\n")
 
@@ -449,9 +419,7 @@ def test_the_audit_lists_issues_without_one_type_label_and_labels_that_differ_fr
         (["weekly-scripts"], None, "#5 already needs no `needs-type`."),
     ],
 )
-def test_an_open_issue_is_marked_needs_type_until_it_has_exactly_one_type(
-    capsys, labels, write, message
-):
+def test_an_open_issue_is_marked_needs_type_until_it_has_exactly_one_type(capsys, labels, write, message):
     github = FakeGitHub([_open(5, labels=labels)])
     assert typer.main(["--repo", "o/r", "--issue", "5"], github) == 0
     assert github.log == ([write] if write else [])
@@ -644,10 +612,7 @@ def test_the_type_mark_runs_on_each_label_change_of_an_issue_and_no_other_job_do
         assert not _runs(job, "issues"), job
     job = WORKFLOW["jobs"]["issue-type"]
     assert job["permissions"] == {"contents": "read", "issues": "write"}
-    assert (
-        job["steps"][-1]["run"]
-        == 'python scripts/label_issue_type.py --repo "$REPO" --issue "$ISSUE"'
-    )
+    assert job["steps"][-1]["run"] == 'python scripts/label_issue_type.py --repo "$REPO" --issue "$ISSUE"'
     assert job["steps"][-1]["env"]["ISSUE"] == "${{ github.event.issue.number }}"
 
 

@@ -18,7 +18,6 @@ solver config:
   toward steady state equals the steady-state operating sensitivity, so the two
   stacks compute the SAME quantity, not merely accept the same spec.
 """
-
 import inspect
 
 import jax.numpy as jnp
@@ -55,8 +54,7 @@ def test_twins_expose_same_sensitivity_inputs(steady_method, dynamic_method):
             f"{name!r} is exposed by "
             f"{steady_method if on_steady else dynamic_method} but not "
             f"{dynamic_method if on_steady else steady_method}: the steady and dynamic "
-            f"sensitivity interfaces have diverged for this twin pair."
-        )
+            f"sensitivity interfaces have diverged for this twin pair.")
 
 
 def test_operating_is_a_unified_capability():
@@ -72,10 +70,8 @@ def test_operating_specs_parse_identically(cstr_plant):
     """The same operating spec is accepted (and rejected) identically by the shared
     parser every entry point uses, so the stacks cannot drift in what they take."""
     p = cstr_plant
-    ok = [
-        {"kind": "influent_flow", "port": "feed"},
-        {"kind": "influent_concentration", "port": "feed", "species": "A"},
-    ]
+    ok = [{"kind": "influent_flow", "port": "feed"},
+          {"kind": "influent_concentration", "port": "feed", "species": "A"}]
     assert len(p._parse_operating(ok)) == 2
     with pytest.raises(KeyError, match="influent port 'nope' is not an influent"):
         p._parse_operating([{"kind": "influent_flow", "port": "nope"}])
@@ -92,12 +88,8 @@ def test_dynamic_operating_is_forward_only(cstr_plant):
         p.dynamic_sensitivity(
             p.default_parameters(),
             output_fn=lambda sol: sol.C_named("tank", "A")[-1:],
-            t_span=(0.0, 1.0),
-            t_eval=jnp.array([1.0]),
-            wrt=["simple_decay.A_to_B.k"],
-            operating=op,
-            mode="reverse",
-        )
+            t_span=(0.0, 1.0), t_eval=jnp.array([1.0]),
+            wrt=["simple_decay.A_to_B.k"], operating=op, mode="reverse")
 
 
 def test_steady_and_dynamic_operating_sensitivity_agree(cstr_plant):
@@ -116,34 +108,17 @@ def test_steady_and_dynamic_operating_sensitivity_agree(cstr_plant):
     wrt = ["simple_decay.A_to_B.k"]
     op = [{"kind": "influent_concentration", "port": "feed", "species": "A"}]
 
-    Ss = np.asarray(
-        p.steady_state_sensitivity(
-            base,
-            output_fn=lambda y: jnp.array([y[0]]),
-            wrt=wrt,
-            operating=op,
-            mode="forward",
-            tol=1e-12,
-        )
-    )
+    Ss = np.asarray(p.steady_state_sensitivity(
+        base, output_fn=lambda y: jnp.array([y[0]]), wrt=wrt, operating=op,
+        mode="forward", tol=1e-12))
     np.testing.assert_allclose(Ss[0], expected, rtol=1e-8)
 
     y_star = p.steady_state(base, tol=1e-12).state
     T = 200.0
-    Sd = np.asarray(
-        p.dynamic_sensitivity(
-            base,
-            output_fn=lambda sol: jnp.array([sol.C_named("tank", "A")[-1]]),
-            t_span=(0.0, T),
-            t_eval=jnp.array([T]),
-            wrt=wrt,
-            operating=op,
-            mode="forward",
-            y0=y_star,
-            rtol=1e-8,
-            atol=1e-10,
-        )
-    )
+    Sd = np.asarray(p.dynamic_sensitivity(
+        base, output_fn=lambda sol: jnp.array([sol.C_named("tank", "A")[-1]]),
+        t_span=(0.0, T), t_eval=jnp.array([T]), wrt=wrt, operating=op,
+        mode="forward", y0=y_star, rtol=1e-8, atol=1e-10))
     np.testing.assert_allclose(Sd[0], expected, rtol=1e-7)
 
 
@@ -162,16 +137,9 @@ def test_steady_state_sensitivity_reuses_its_compiled_kernel(cstr_plant, monkeyp
     op = [{"kind": "influent_concentration", "port": "feed", "species": "A"}]
     y_star = p.steady_state(base, tol=1e-12).state
 
-    first = np.asarray(
-        p.steady_state_sensitivity(
-            base,
-            state=y_star,
-            output_fn=lambda y: jnp.array([y[0]]),
-            wrt=wrt,
-            operating=op,
-            mode="forward",
-        )
-    )
+    first = np.asarray(p.steady_state_sensitivity(
+        base, state=y_star, output_fn=lambda y: jnp.array([y[0]]), wrt=wrt,
+        operating=op, mode="forward"))
     np.testing.assert_allclose(first[0], expected, rtol=1e-8)
 
     traced = []
@@ -182,46 +150,24 @@ def test_steady_state_sensitivity_reuses_its_compiled_kernel(cstr_plant, monkeyp
         return derivative(*args, **kwargs)
 
     monkeypatch.setattr(p, "derivative", counting_derivative)
-    again = np.asarray(
-        p.steady_state_sensitivity(
-            base,
-            state=y_star,
-            output_fn=lambda y: jnp.array([y[0]]),
-            wrt=wrt,
-            operating=op,
-            mode="forward",
-        )
-    )
+    again = np.asarray(p.steady_state_sensitivity(
+        base, state=y_star, output_fn=lambda y: jnp.array([y[0]]), wrt=wrt,
+        operating=op, mode="forward"))
     assert traced == []
     np.testing.assert_allclose(again[0], expected, rtol=1e-8)
 
     # The reverse kernel is a separate compiled program and gives the same
     # closed form, operating column included.
     monkeypatch.undo()
-    reverse = np.asarray(
-        p.steady_state_sensitivity(
-            base,
-            state=y_star,
-            output_fn=lambda y: jnp.array([y[0]]),
-            wrt=wrt,
-            operating=op,
-            mode="reverse",
-        )
-    )
+    reverse = np.asarray(p.steady_state_sensitivity(
+        base, state=y_star, output_fn=lambda y: jnp.array([y[0]]), wrt=wrt,
+        operating=op, mode="reverse"))
     np.testing.assert_allclose(reverse[0], expected, rtol=1e-8)
 
     # Elasticity (dg/dθ)(θ/g) at A* = 0.1 / (0.1 + k) with the feed scale at
     # its nominal 1: -k / (0.1 + k) for the rate constant, exactly 1 for the
     # feed scale (A* is proportional to it).
-    elastic = np.asarray(
-        p.steady_state_sensitivity(
-            base,
-            state=y_star,
-            output_fn=lambda y: jnp.array([y[0]]),
-            wrt=wrt,
-            operating=op,
-            mode="forward",
-            elasticity=True,
-        )
-    )
+    elastic = np.asarray(p.steady_state_sensitivity(
+        base, state=y_star, output_fn=lambda y: jnp.array([y[0]]), wrt=wrt,
+        operating=op, mode="forward", elasticity=True))
     np.testing.assert_allclose(elastic[0], [-k / (0.1 + k), 1.0], rtol=1e-8)

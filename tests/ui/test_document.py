@@ -21,10 +21,7 @@ def test_a_spec_without_a_layout_is_laid_out_left_to_right(bsm1_flowsheet):
     xs = [bsm1_flowsheet.units[u].position["x"] for u in line]
     assert xs == sorted(xs) and len(set(xs)) == len(xs)
     # A long line wraps into a second band below the first.
-    assert (
-        bsm1_flowsheet.units["clarifier"].position["y"]
-        > bsm1_flowsheet.units["tank1"].position["y"]
-    )
+    assert bsm1_flowsheet.units["clarifier"].position["y"] > bsm1_flowsheet.units["tank1"].position["y"]
     spots = {(u.position["x"], u.position["y"]) for u in bsm1_flowsheet.units.values()}
     assert len(spots) == len(bsm1_flowsheet.units)
 
@@ -53,10 +50,7 @@ def test_wiring_rules(bsm1_flowsheet):
 def test_removing_a_unit_drops_its_connections_streams_and_endpoints(bsm1_flowsheet):
     bsm1_flowsheet.remove(units=["clarifier"])
     assert all("clarifier" not in edge_id(c) for c in bsm1_flowsheet.connections)
-    assert (
-        "effluent" not in bsm1_flowsheet.meta["streams"]
-        and bsm1_flowsheet.meta["effluent_endpoint"] is None
-    )
+    assert "effluent" not in bsm1_flowsheet.meta["streams"] and bsm1_flowsheet.meta["effluent_endpoint"] is None
 
 
 def test_recycles_are_aquakins_when_known(bsm1_flowsheet):

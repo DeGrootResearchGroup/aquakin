@@ -21,9 +21,9 @@ def test_requests_and_refusals(real_worker):
     assert "version" in real_worker.request("ping")
     with pytest.raises(WorkerError, match="unknown command"):
         real_worker.request("nope")
-    assert real_worker.request("check_unit", kind="splitter", name="s", settings={"model": "asm1"})[
-        "ok"
-    ]
+    assert real_worker.request(
+        "check_unit", kind="splitter", name="s", settings={"model": "asm1"}
+    )["ok"]
 
 
 def test_a_worker_that_does_not_answer_times_out():

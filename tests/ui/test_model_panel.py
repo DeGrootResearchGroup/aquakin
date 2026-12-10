@@ -36,17 +36,10 @@ DOCUMENT = {
             "name": "growth",
             "description": "",
             "rate": "mu * [S]",
-            "stoichiometry": [
-                {"species": "S", "value": "-1 / Y"},
-                {"species": "X", "value": "1.0"},
-            ],
+            "stoichiometry": [{"species": "S", "value": "-1 / Y"}, {"species": "X", "value": "1.0"}],
         },
-        {
-            "name": "decay",
-            "description": "",
-            "rate": "b * [X]",
-            "stoichiometry": [{"species": "X", "value": "-1.0"}],
-        },
+        {"name": "decay", "description": "", "rate": "b * [X]",
+         "stoichiometry": [{"species": "X", "value": "-1.0"}]},
     ],
     "parameters": [
         {"name": "mu", "reaction": None, "value": "6.0", "units": "1/d", "description": ""},
@@ -90,18 +83,10 @@ def test_the_edits_hold_only_what_changed_where_aquakin_reads_it():
     }
     assert model_form.added(draft) == ["k"]
     assert model_form.expressions(model_form.edits(DOCUMENT, draft)) == [
-        {
-            "field": "reactions.growth.rate",
-            "expression": "2 * mu * [S]",
-            "kind": "rate",
-            "reaction": "growth",
-        },
-        {
-            "field": "reactions.growth.stoichiometry.S",
-            "expression": "-1/Y",
-            "kind": "stoichiometry",
-            "reaction": "growth",
-        },
+        {"field": "reactions.growth.rate", "expression": "2 * mu * [S]", "kind": "rate",
+         "reaction": "growth"},
+        {"field": "reactions.growth.stoichiometry.S", "expression": "-1/Y",
+         "kind": "stoichiometry", "reaction": "growth"},
     ]
 
 
@@ -135,8 +120,7 @@ def test_a_caret_marks_the_position_and_uses_are_one_line():
 
 
 @pytest.mark.parametrize(
-    "flowsheet, name",
-    [("BSM1", "asm1_bsm1"), ("My plant (v2)", "asm1_my_plant_v2"), ("--", "asm1_edited")],
+    "flowsheet, name", [("BSM1", "asm1_bsm1"), ("My plant (v2)", "asm1_my_plant_v2"), ("--", "asm1_edited")]
 )
 def test_the_new_model_name_proposed_follows_the_flowsheet(flowsheet, name):
     assert model_form.proposed_name("asm1", flowsheet) == name
@@ -183,8 +167,7 @@ def test_the_panel_offers_the_flowsheets_models_and_shows_one(bsm1):
     assert "is a shipped model" in ed.state.model_source
     draft = ed.state.model_draft
     assert [r["name"] for r in draft["reactions"]][:2] == [
-        "aerobic_growth_heterotrophs",
-        "anoxic_growth_heterotrophs",
+        "aerobic_growth_heterotrophs", "anoxic_growth_heterotrophs"
     ]
     assert "revision" in draft and not ed.state.model_dirty
     assert ed.state.model_names["conditions"] == ["T"]
@@ -231,18 +214,10 @@ def test_an_unknown_parameter_is_offered_as_a_new_row(bsm1):
     asyncio.run(add())
     draft = _draft(ed)
     row = draft["parameters"][-1]
-    assert row == {
-        "name": "k_decay",
-        "reaction": None,
-        "value": "",
-        "units": "",
-        "description": "",
-        "new": True,
-    }
+    assert row == {"name": "k_decay", "reaction": None, "value": "", "units": "",
+                   "description": "", "new": True}
     assert ed.state.model_offers == [] and ed.state.model_dirty
-    assert ed.state.model_errors == {
-        f"param.{len(draft['parameters']) - 1}": "a new parameter needs a value"
-    }
+    assert ed.state.model_errors == {f"param.{len(draft['parameters']) - 1}": "a new parameter needs a value"}
     row["value"] = "0.3"
     _check(ed, draft)
     assert ed.state.model_valid
@@ -273,9 +248,8 @@ def test_a_shipped_model_is_saved_as_a_new_model_named_in_a_dialog(bsm1):
     ed.apply_model(draft)  # checked and planned at once, unchecked before
     assert ed.state.model_dialog_open
     assert ed.state.model_new_name == "asm1_bsm1"
-    assert ed.state.model_dialog_units == [
-        u for u, x in ed.doc.units.items() if x.settings.get("model") == "asm1"
-    ]
+    assert ed.state.model_dialog_units == [u for u, x in ed.doc.units.items()
+                                           if x.settings.get("model") == "asm1"]
     assert not (path.parent / "models").exists()  # the plan wrote nothing
 
     ed.plan_model_name("asm3")
@@ -294,10 +268,7 @@ def test_a_shipped_model_is_saved_as_a_new_model_named_in_a_dialog(bsm1):
     assert {u.settings["model"] for u in ed.doc.units.values()} == {"asm1_bsm1"}
     assert not ed._unsaved()
     # The panel now shows the new project model, the edit part of it.
-    assert (
-        ed.state.model_name == "asm1_bsm1"
-        and "Apply writes the edits into" in ed.state.model_source
-    )
+    assert ed.state.model_name == "asm1_bsm1" and "Apply writes the edits into" in ed.state.model_source
     assert ed.state.model_draft["reactions"][i]["rate"] == "2 * bH * [XB_H]"
     assert ed.state.message.startswith("saved model asm1_bsm1")
 
@@ -315,14 +286,12 @@ def test_a_project_model_is_saved_in_place_without_a_dialog(bsm1):
     ed.apply_model(draft)
     assert not ed.state.model_dialog_open
     assert yaml.safe_load(model_file.read_text())["parameters"]["muH"] == {
-        "value": 5.0,
-        "description": "maximum growth rate",
+        "value": 5.0, "description": "maximum growth rate"
     }
     assert ed.state.model_draft["parameters"][0]["description"] == "maximum growth rate"
-    assert (
-        json.loads(json.dumps(yaml.safe_load(path.read_text())["models"]))["asm1_bsm1"]["source"]
-        == "models/asm1_bsm1.yaml"
-    )
+    assert json.loads(json.dumps(yaml.safe_load(path.read_text())["models"]))["asm1_bsm1"][
+        "source"
+    ] == "models/asm1_bsm1.yaml"
 
 
 def test_cancelling_the_dialog_writes_nothing(bsm1):

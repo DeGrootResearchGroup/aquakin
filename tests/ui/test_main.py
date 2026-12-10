@@ -114,10 +114,7 @@ def test_runs_and_the_worker_are_stopped_when_the_server_stops_with_an_error(rec
     [
         (["--port", "eighty"], "argument --port: invalid int value: 'eighty'"),
         (["a.yaml", "b.yaml"], "unrecognized arguments: b.yaml"),
-        (
-            ["--browser", "--no-browser"],
-            "argument --no-browser: not allowed with argument --browser",
-        ),
+        (["--browser", "--no-browser"], "argument --no-browser: not allowed with argument --browser"),
         (["--app"], "unrecognized arguments: --app"),
     ],
 )
@@ -150,6 +147,7 @@ def test_help_names_every_option(recorder, capsys):
     assert recorder.calls == []
 
 
+
 def test_install_launcher_adds_the_launcher_says_where_and_serves_nothing(
     recorder, monkeypatch, capsys
 ):
@@ -173,7 +171,6 @@ def test_with_no_console_the_output_goes_to_a_log_file(recorder, monkeypatch):
     log.close()
     assert Path(log.name).read_text() == "App running at: here\n"
     Path(log.name).unlink()
-
 
 def test_the_editor_starts_and_serves_its_page(tmp_path):
     """``python -m aquakin_ui flowsheet.yaml --no-browser --port 0`` serves the

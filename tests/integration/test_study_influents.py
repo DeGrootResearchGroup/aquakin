@@ -66,9 +66,7 @@ def projects(tmp_path_factory):
     (table / "feed.csv").write_text(TABLE)
     (table / "own.csv").write_text(OWN)
     for name, extra in (("steady", {}), ("dynamic", {"time": TIME})):
-        create_study(
-            table, name, {"kind": "simulate", "influents": {"feed": "feed.csv"}, **SAVED, **extra}
-        )
+        create_study(table, name, {"kind": "simulate", "influents": {"feed": "feed.csv"}, **SAVED, **extra})
         create_study(reference, name, {"kind": "simulate", **SAVED, **extra})
         _study(table, f"{name}-plain", {"kind": "simulate", **SAVED, **extra})
     # Each scenario keeps the study's table or replaces it with its own.
@@ -76,13 +74,7 @@ def projects(tmp_path_factory):
     create_study(
         table,
         "scenarios",
-        {
-            "kind": "scenarios",
-            "influents": {"feed": "feed.csv"},
-            "scenarios": scenarios,
-            "time": TIME,
-            **SAVED,
-        },
+        {"kind": "scenarios", "influents": {"feed": "feed.csv"}, "scenarios": scenarios, "time": TIME, **SAVED},
     )
     for project in (table, reference):
         for folder in sorted((project / "studies").iterdir()):
@@ -177,9 +169,7 @@ def test_a_unit_that_is_not_an_influent_is_refused(projects, name, message):
 
 def test_a_run_naming_no_influent_records_the_refusal(projects):
     table, _ = projects
-    folder = _study(
-        table, "wrong", {"kind": "simulate", "influents": {"tank": "feed.csv"}, **SAVED}
-    )
+    folder = _study(table, "wrong", {"kind": "simulate", "influents": {"tank": "feed.csv"}, **SAVED})
     shutil.copyfile(table / "feed.csv", folder / "feed.csv")
     with pytest.raises(StudyError, match="'tank' is not an influent"):
         run_study(folder)
@@ -274,9 +264,7 @@ def test_a_scenario_naming_no_influent_is_refused_before_anything_runs(projects)
 def test_a_scenario_table_that_does_not_exist_is_refused_when_created(projects):
     table, _ = projects
     study = {"kind": "scenarios", "scenarios": {"a": {"influents": {"feed": "nope.csv"}}}, **SAVED}
-    with pytest.raises(
-        StudyError, match=r"scenarios\.a\.influents\.feed: nope\.csv does not exist"
-    ):
+    with pytest.raises(StudyError, match=r"scenarios\.a\.influents\.feed: nope\.csv does not exist"):
         create_study(table, "missing", study)
 
 

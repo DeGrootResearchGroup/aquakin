@@ -50,9 +50,7 @@ def bsm2_project_asm1():
 def _bsm1(**kw):
     plant = build_bsm1(**kw)
     plant.add_influent(
-        "feed",
-        InfluentSeries.constant(aquakin.load_model("asm1"), Q=18446.0, **FEED),
-        to=plant.influent_endpoint,
+        "feed", InfluentSeries.constant(aquakin.load_model("asm1"), Q=18446.0, **FEED), to=plant.influent_endpoint
     )
     return plant
 
@@ -63,41 +61,22 @@ def _two_model_plant():
     p = Plant("two-model")
     p.add_unit(MixerUnit("mix", ["fresh", "reject"], aquakin.load_model("asm1")))
     p.add_unit(
-        DosingUnit(
-            "carbon",
-            Reagent.from_species(aquakin.load_model("asm1"), SS=400000.0, label="carbon"),
-            flow=2.0,
-        )
+        DosingUnit("carbon", Reagent.from_species(aquakin.load_model("asm1"), SS=400000.0, label="carbon"), flow=2.0)
     )
     p.add_unit(
         CSTRUnit(
-            "tank",
-            aquakin.load_model("asm1"),
-            1000.0,
-            ["in"],
-            conditions={"T": 293.15},
-            aeration=Aeration(kla=120.0),
+            "tank", aquakin.load_model("asm1"), 1000.0, ["in"], conditions={"T": 293.15}, aeration=Aeration(kla=120.0)
         )
     )
-    p.add_unit(
-        RatioSplitter("split", aquakin.load_model("asm1"), {"to_digester": 0.02, "effluent": 0.98})
-    )
-    p.add_unit(
-        ADM1DigesterUnit("digester", aquakin.load_model("adm1"), 3400.0, conditions={"T": 308.15})
-    )
+    p.add_unit(RatioSplitter("split", aquakin.load_model("asm1"), {"to_digester": 0.02, "effluent": 0.98}))
+    p.add_unit(ADM1DigesterUnit("digester", aquakin.load_model("adm1"), 3400.0, conditions={"T": 308.15}))
     p.add_influent(
-        "feed",
-        InfluentSeries.constant(aquakin.load_model("asm1"), Q=18446.0, T=288.15, **FEED),
-        to="mix.fresh",
+        "feed", InfluentSeries.constant(aquakin.load_model("asm1"), Q=18446.0, T=288.15, **FEED), to="mix.fresh"
     )
     p.connect("mix", "carbon.in")
     p.connect("carbon.out", "tank")
     p.connect("tank", "split")
-    p.connect(
-        "split.to_digester",
-        "digester",
-        translator=ASM1toADM1(aquakin.load_model("asm1"), aquakin.load_model("adm1")),
-    )
+    p.connect("split.to_digester", "digester", translator=ASM1toADM1(aquakin.load_model("asm1"), aquakin.load_model("adm1")))
     seed = Stream(
         Q=np.float64(0.0),
         C=aquakin.load_model("asm1").default_concentrations(),
@@ -184,9 +163,7 @@ def test_a_misspelled_detachment_law_is_refused_in_a_spec():
     spec.add_unit(build_unit("ifas", "u", BUILDABLE["ifas"]))
     doc = spec.to_spec()
     doc["units"]["u"]["detachment_law"] = "quadratik"
-    with pytest.raises(
-        SpecError, match=r"'detachment_law' must be one of .*'balance', got 'quadratik'"
-    ):
+    with pytest.raises(SpecError, match=r"'detachment_law' must be one of .*'balance', got 'quadratik'"):
         Plant.from_spec(doc)
 
 
@@ -250,18 +227,9 @@ def test_derived_controllers_are_not_written():
     p = Plant("closed-loop")
     aeration = Aeration(do_setpoint=2.0)
     p.add_unit(
-        CSTRUnit(
-            "tank",
-            aquakin.load_model("asm1"),
-            1333.0,
-            ["in"],
-            conditions={"T": 293.15},
-            aeration=aeration,
-        )
+        CSTRUnit("tank", aquakin.load_model("asm1"), 1333.0, ["in"], conditions={"T": 293.15}, aeration=aeration)
     )
-    p.add_influent(
-        "feed", InfluentSeries.constant(aquakin.load_model("asm1"), Q=18446.0, **FEED), to="tank.in"
-    )
+    p.add_influent("feed", InfluentSeries.constant(aquakin.load_model("asm1"), Q=18446.0, **FEED), to="tank.in")
     y = p.initial_state()  # building the layout derives the DO controller
     assert p._derived_units == {"tank_aeration"}
     spec = p.to_spec()
@@ -280,16 +248,8 @@ def test_a_sensor_at_an_outlet_round_trips():
     p = Plant("sensed-overflow", time_unit="d")
     aeration = Aeration(do_setpoint=2.0, sensor="settler.overflow")
     p.add_unit(CSTRUnit("tank", asm1, 1333.0, ["in"], conditions={"T": 293.15}, aeration=aeration))
-    p.add_unit(
-        TakacsClarifier(
-            name="settler",
-            model=asm1,
-            area=1500.0,
-            height=4.0,
-            underflow_Q=1.8e4,
-            soluble_holdup=True,
-        )
-    )
+    p.add_unit(TakacsClarifier(name="settler", model=asm1, area=1500.0, height=4.0,
+                               underflow_Q=1.8e4, soluble_holdup=True))
     p.add_influent("feed", InfluentSeries.constant(asm1, Q=18446.0, **FEED), to="tank.in")
     p.connect("tank.out", "settler")
     y = p.initial_state()
@@ -336,9 +296,7 @@ def test_what_a_spec_cannot_express_is_refused_by_name():
     with pytest.raises(SpecError, match="model 'asm1' is neither a shipped model"):
         build_bsm2().to_spec()
     p = build_bsm1()
-    p.add_influent(
-        "feed", load_bsm1_influent("dry", aquakin.load_model("asm1")), to=p.influent_endpoint
-    )
+    p.add_influent("feed", load_bsm1_influent("dry", aquakin.load_model("asm1")), to=p.influent_endpoint)
     with pytest.raises(
         SpecError, match=r"influent 'feed' varies in time; write the spec to a file"
     ):
@@ -346,10 +304,7 @@ def test_what_a_spec_cannot_express_is_refused_by_name():
     p = Plant("delay")
     p.add_unit(
         HydraulicDelayUnit(
-            "d",
-            aquakin.load_model("asm1"),
-            0.1,
-            initial_concentrations=aquakin.load_model("asm1").default_concentrations(),
+            "d", aquakin.load_model("asm1"), 0.1, initial_concentrations=aquakin.load_model("asm1").default_concentrations()
         )
     )
     with pytest.raises(SpecError, match="'initial_concentrations'"):
@@ -407,34 +362,22 @@ def test_unit_names_the_plant_cannot_address_are_refused():
     from aquakin.plant import SetpointSplitter, WiringError
 
     for unit, message in (
-        (
-            SetpointSplitter(
-                "asm1", aquakin.load_model("asm1"), {"muH": 1.0}, "rest"
-            ),  # would shadow asm1.muH
-            "unit name 'asm1' is the name of a model in this plant",
-        ),
-        (
-            CSTRUnit("tank.1", aquakin.load_model("asm1"), 1.0, ["in"], conditions={"T": 293.15}),
-            r"unit name 'tank\.1' must start with a letter",
-        ),
-        (
-            CSTRUnit("tank", aquakin.load_model("asm1"), 1.0, ["in put"], conditions={"T": 293.15}),
-            "port name 'in put' must start with a letter",
-        ),
+        (SetpointSplitter("asm1", aquakin.load_model("asm1"), {"muH": 1.0}, "rest"),  # would shadow asm1.muH
+         "unit name 'asm1' is the name of a model in this plant"),
+        (CSTRUnit("tank.1", aquakin.load_model("asm1"), 1.0, ["in"], conditions={"T": 293.15}),
+         r"unit name 'tank\.1' must start with a letter"),
+        (CSTRUnit("tank", aquakin.load_model("asm1"), 1.0, ["in put"], conditions={"T": 293.15}),
+         "port name 'in put' must start with a letter"),
     ):
         with pytest.raises(WiringError, match=message):
             Plant("x").add_unit(unit)
     with pytest.raises(WiringError, match=r"influent name 'feed\.1' must start with a letter"):
-        Plant("x").add_influent(
-            "feed.1", InfluentSeries.constant(aquakin.load_model("asm1"), Q=1.0)
-        )
+        Plant("x").add_influent("feed.1", InfluentSeries.constant(aquakin.load_model("asm1"), Q=1.0))
     # The same collision from the other side: the unit name came first, then a
     # unit that uses the model of that name.
     named_after_the_model = Plant("x")
     named_after_the_model.add_unit(MixerUnit("asm1", ["a", "b"], aquakin.load_model("asm3")))
-    with pytest.raises(
-        WiringError, match="uses model 'asm1', which is also a unit name in this plant"
-    ):
+    with pytest.raises(WiringError, match="uses model 'asm1', which is also a unit name in this plant"):
         named_after_the_model.add_unit(
             CSTRUnit("tank", aquakin.load_model("asm1"), 1.0, ["in"], conditions={"T": 293.15})
         )
@@ -446,9 +389,7 @@ def test_a_plant_built_before_the_model_cache_was_cleared_can_still_be_written()
     _assert_same_plant(p, Plant.from_spec(p.to_spec()))
 
 
-def test_a_modified_model_is_refused_and_a_model_file_is_found_by_itself(
-    tmp_path, bsm2_project_asm1
-):
+def test_a_modified_model_is_refused_and_a_model_file_is_found_by_itself(tmp_path, bsm2_project_asm1):
     with pytest.raises(SpecError, match="neither a shipped model"):
         p = build_bsm2(asm1_model=bsm2_asm1_model())  # dataclasses.replace of ASM1
         p.to_spec()
@@ -470,9 +411,7 @@ def test_a_modified_model_is_refused_and_a_model_file_is_found_by_itself(
 
 def _dynamic_bsm1():
     p = build_bsm1()
-    p.add_influent(
-        "feed", load_bsm1_influent("dry", aquakin.load_model("asm1")), to=p.influent_endpoint
-    )
+    p.add_influent("feed", load_bsm1_influent("dry", aquakin.load_model("asm1")), to=p.influent_endpoint)
     return p
 
 
@@ -613,9 +552,7 @@ def test_files_from_outside_the_project_are_copied_in_and_never_overwritten(tmp_
         load_bsm1_influent("dry", aquakin.load_model("asm1")), tmp_path / "elsewhere" / "dry.csv"
     )
     p = build_bsm1()
-    p.add_influent(
-        "feed", read_influent_table(outside, aquakin.load_model("asm1")), to=p.influent_endpoint
-    )
+    p.add_influent("feed", read_influent_table(outside, aquakin.load_model("asm1")), to=p.influent_endpoint)
     project = tmp_path / "project"
     spec = p.to_spec(project / "flowsheet.yaml")
     assert spec["units"]["feed"]["series"] == "data/feed.csv"
@@ -718,7 +655,6 @@ reactions:
     (issue,) = reply["unit_issues"]
     assert issue["severity"] == "warning" and issue["where"] == "model 'no_units'"
     assert "its time unit cannot be inferred" in issue["detail"]
-
 
 def test_whole_and_decimal_numbers_are_one_plant():
     from aquakin.plant.spec import spec_fingerprint
@@ -848,11 +784,7 @@ def test_a_stream_may_not_share_an_influent_name():
     q = build_bsm1()
     q.register_stream("raw", "clarifier.overflow")
     with pytest.raises(WiringError, match="is already the name of a stream"):
-        q.add_influent(
-            "raw",
-            InfluentSeries.constant(aquakin.load_model("asm1"), Q=1.0),
-            to=q.influent_endpoint,
-        )
+        q.add_influent("raw", InfluentSeries.constant(aquakin.load_model("asm1"), Q=1.0), to=q.influent_endpoint)
 
 
 def _with_translator(spec, **change):
@@ -912,11 +844,7 @@ def test_seeds_a_spec_cannot_hold_are_refused():
             r"seed scalars \['org'\] cannot be written",
         ),
         (
-            Stream(
-                Q=seed.Q,
-                C=aquakin.load_model("adm1").default_concentrations(),
-                model=aquakin.load_model("adm1"),
-            ),
+            Stream(Q=seed.Q, C=aquakin.load_model("adm1").default_concentrations(), model=aquakin.load_model("adm1")),
             "a seed in another model",
         ),
     ):
@@ -930,20 +858,14 @@ def test_influents_a_spec_cannot_hold_are_refused(tmp_path):
 
     p = build_bsm1()
     p.add_influent(
-        "feed",
-        InfluentSeries.constant(aquakin.load_model("asm1"), Q=float("inf"), **FEED),
-        to=p.influent_endpoint,
+        "feed", InfluentSeries.constant(aquakin.load_model("asm1"), Q=float("inf"), **FEED), to=p.influent_endpoint
     )
     with pytest.raises(SpecError, match="holds a value that is not finite"):
         p.to_spec()
 
-    table = write_influent_table(
-        load_bsm1_influent("dry", aquakin.load_model("asm1")), tmp_path / "dry.csv"
-    )
+    table = write_influent_table(load_bsm1_influent("dry", aquakin.load_model("asm1")), tmp_path / "dry.csv")
     q = build_bsm1()
-    q.add_influent(
-        "feed", read_influent_table(table, aquakin.load_model("asm1")), to=q.influent_endpoint
-    )
+    q.add_influent("feed", read_influent_table(table, aquakin.load_model("asm1")), to=q.influent_endpoint)
     table.write_text(table.read_text().replace("\n0.0", "\n0.0", 1) + "\n")
     with pytest.raises(SpecError, match="has changed since influent 'feed' was read"):
         q.to_spec(tmp_path / "project" / "flowsheet.yaml")
@@ -1120,9 +1042,7 @@ def test_what_to_spec_cannot_write_is_refused(tmp_path):
         pass
 
     q = Plant("custom", time_unit="d")
-    q.add_unit(
-        ADM1DigesterUnit("digester", aquakin.load_model("adm1"), 3400.0, conditions={"T": 308.15})
-    )
+    q.add_unit(ADM1DigesterUnit("digester", aquakin.load_model("adm1"), 3400.0, conditions={"T": 308.15}))
     q.add_influent(
         "feed",
         InfluentSeries.constant(aquakin.load_model("asm1"), Q=100.0, **FEED),
@@ -1135,9 +1055,7 @@ def test_what_to_spec_cannot_write_is_refused(tmp_path):
 
 def test_an_influent_feeding_through_a_translator_round_trips():
     p = Plant("fed", time_unit="d")
-    p.add_unit(
-        ADM1DigesterUnit("digester", aquakin.load_model("adm1"), 3400.0, conditions={"T": 308.15})
-    )
+    p.add_unit(ADM1DigesterUnit("digester", aquakin.load_model("adm1"), 3400.0, conditions={"T": 308.15}))
     p.add_influent(
         "feed",
         InfluentSeries.constant(aquakin.load_model("asm1"), Q=100.0, **FEED),
@@ -1158,16 +1076,9 @@ def test_translator_and_seed_helpers(monkeypatch):
 
     monkeypatch.setattr(spec_module, "_translators", lambda: {"refusing": Refusing})
     with pytest.raises(SpecError, match="x: translator: these two models"):
-        _build_translator(
-            {"kind": "refusing", "rate": 2},
-            aquakin.load_model("asm1"),
-            aquakin.load_model("adm1"),
-            "x",
-        )
+        _build_translator({"kind": "refusing", "rate": 2}, aquakin.load_model("asm1"), aquakin.load_model("adm1"), "x")
     seed = _build_seed(_Seed(), aquakin.load_model("asm1"))
-    np.testing.assert_array_equal(
-        np.asarray(seed.C), np.asarray(aquakin.load_model("asm1").default_concentrations())
-    )
+    np.testing.assert_array_equal(np.asarray(seed.C), np.asarray(aquakin.load_model("asm1").default_concentrations()))
     assert _same_kind(None, "text") and not _same_kind(None, [1])
     assert not _same_kind(1.0, float("inf"))
 
@@ -1288,13 +1199,8 @@ def _settling_arguments(settling) -> dict:
             if hasattr(settling, f)}  # fmt: skip
 
 
-_INTERFACE = {
-    "kind": "interface",
-    "v_settle": 400.0,
-    "area": 200.0,
-    "remix_rate": 1000.0,
-    "max_thickening": 3.0,
-}
+_INTERFACE = {"kind": "interface", "v_settle": 400.0, "area": 200.0, "remix_rate": 1000.0,
+              "max_thickening": 3.0}
 _LAYERED = {"kind": "layered", "n_layers": 3, "v_settle": 50.0, "area": 20.0, "remix_rate": 1000.0}
 
 
@@ -1397,25 +1303,14 @@ def test_an_sbr_spec_with_defaults_left_out_has_the_same_fingerprint():
 
     spec = _sbr_plant(InterfaceSettling(v_settle=400.0, area=200.0)).to_spec()
     unit = spec["units"]["sbr"]
-    defaults = {
-        "feed": False,
-        "decant": False,
-        "waste": False,
-        "kla": 0.0,
-        "settle": False,
-        "mixed": None,
-    }
+    defaults = {"feed": False, "decant": False, "waste": False, "kla": 0.0, "settle": False, "mixed": None}
     short = [
         {k: v for k, v in phase.items() if k not in defaults or v != defaults[k]}
         for phase in unit["phases"]
     ]
     assert short[1] == {"name": "react", "duration": 0.3, "kla": 240.0}
     assert short[3] == {"name": "decant", "duration": 0.1, "decant": True, "mixed": False}
-    terse = {
-        **unit,
-        "phases": short,
-        "settling": {"kind": "interface", "v_settle": 400, "area": 200},
-    }
+    terse = {**unit, "phases": short, "settling": {"kind": "interface", "v_settle": 400, "area": 200}}
     base = spec_fingerprint(spec)
     assert spec_fingerprint({**spec, "units": {**spec["units"], "sbr": terse}}) == base
     longer = [*short[:1], {**short[1], "duration": 0.31}, *short[2:]]
@@ -1489,13 +1384,8 @@ def test_a_written_spec_reads_as_written_by_hand(tmp_path):
         "options": {"time_unit": "d"},
         "models": {"asm1": {"source": "shipped"}},
         "units": {
-            u: {
-                "kind": "cstr",
-                "model": "asm1",
-                "volume": 1.0,
-                "input_port_names": ports,
-                "conditions": {"T": 293.15},
-            }
+            u: {"kind": "cstr", "model": "asm1", "volume": 1.0, "input_port_names": ports,
+                "conditions": {"T": 293.15}}
             for u in ("a", "b")
         },
         "connections": ["a.out -> b.in"],
@@ -1560,10 +1450,7 @@ def test_the_temperature_model_is_in_the_fingerprint_but_its_default_is_not():
     from aquakin.plant import spec_fingerprint
 
     spec = _bsm1().to_spec()
-    before = {
-        **spec,
-        "options": {k: v for k, v in spec["options"].items() if k != "temperature_model"},
-    }
+    before = {**spec, "options": {k: v for k, v in spec["options"].items() if k != "temperature_model"}}
     heat = {**spec, "options": {**spec["options"], "temperature_model": "heat_balance"}}
     assert spec_fingerprint(before) == spec_fingerprint(spec)
     assert spec_fingerprint(heat) != spec_fingerprint(spec)
@@ -1586,12 +1473,8 @@ def test_a_heat_balance_bsm2_from_its_spec_runs_as_built(bsm2_project_asm1):
     p = _bsm2_heat_balance(bsm2_project_asm1)
     q = Plant.from_spec(p.to_spec())
     ss_p, ss_q = p.steady_state(), q.steady_state()
-    np.testing.assert_allclose(
-        np.asarray(ss_q.state), np.asarray(ss_p.state), rtol=1e-10, atol=1e-10
-    )
+    np.testing.assert_allclose(np.asarray(ss_q.state), np.asarray(ss_p.state), rtol=1e-10, atol=1e-10)
     t_eval = jnp.linspace(0.0, 0.25, 6)
     sol_p = p.solve(t_span=(0.0, 0.25), t_eval=t_eval, y0=ss_p.state)
     sol_q = q.solve(t_span=(0.0, 0.25), t_eval=t_eval, y0=ss_q.state)
-    np.testing.assert_allclose(
-        np.asarray(sol_q.state), np.asarray(sol_p.state), rtol=1e-10, atol=1e-10
-    )
+    np.testing.assert_allclose(np.asarray(sol_q.state), np.asarray(sol_p.state), rtol=1e-10, atol=1e-10)

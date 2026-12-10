@@ -75,7 +75,9 @@ def test_mineral_ionic_strength_by_hand():
     K = {"nh": 10.0**-9.25, "po4_1": 1e-2, "po4_2": 1e-7, "po4_3": 1e-12}
     nh4_fraction = h / (h + 10.0**-9.25)
     expected = 0.01 + 0.5 * (4.0 * 0.08 / 40.0 + 1.0 * (0.028 / 14.0) * nh4_fraction)
-    assert float(mineral_ionic_strength(C, h, K, ions, 0.01)) == pytest.approx(expected, rel=1e-14)
+    assert float(mineral_ionic_strength(C, h, K, ions, 0.01)) == pytest.approx(
+        expected, rel=1e-14
+    )
 
 
 def test_ionic_strength_ions_are_unique():
@@ -159,9 +161,7 @@ def test_equilibrium_counts_kinetic_only_ions_at_the_current_state():
         for m in pc["minerals"]
         if m["name"] != "AlOH3"
     ]
-    fn, _, _, _ = build_precipitation_equilibrium_derived_fn(
-        _plan({**pc, "minerals": minerals}, si)
-    )
+    fn, _, _, _ = build_precipitation_equilibrium_derived_fn(_plan({**pc, "minerals": minerals}, si))
     C = net.default_concentrations()
     no_al = float(fn(C.at[si["S_Al"]].set(0.0), None, _eq_conditions(), 0)["Xeq_FePO4"])
     al = float(fn(C.at[si["S_Al"]].set(20.0), None, _eq_conditions(), 0)["Xeq_FePO4"])
@@ -239,6 +239,7 @@ def _carbonate_ionic_strength(pH, tot_carbonate, strong_cation):
     hco3 = tot_carbonate * k1 * h / denom
     co3 = tot_carbonate * k1 * k2 / denom
     return 0.5 * (strong_cation + h + kw / h + hco3 + 4.0 * co3)
+
 
 
 def test_speciation_without_activity_exports_ionic_strength():

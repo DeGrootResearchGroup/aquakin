@@ -14,7 +14,8 @@ def _state(asm1, overrides):
 
 def _outputs(unit, asm1, Q_in, state):
     s_in = Stream(Q=jnp.asarray(float(Q_in)), C=state, model=asm1)
-    return unit.compute_outputs(jnp.asarray(0.0), state, {"inlet": s_in}, jnp.zeros((0,)))
+    return unit.compute_outputs(jnp.asarray(0.0), state, {"inlet": s_in},
+                                jnp.zeros((0,)))
 
 
 def test_flow_split_is_fps(asm1):
@@ -35,24 +36,11 @@ def test_mass_balance_on_tank_content(asm1):
     (Q_in-Qu)*C_eff + Qu*C_sludge == Q_in * state, per species."""
     unit = PrimaryClarifier(name="pc", model=asm1, volume=900.0)
     Q_in = 21000.0
-    state = _state(
-        asm1,
-        {
-            "XI": 95.0,
-            "XS": 360.0,
-            "XB_H": 50.0,
-            "XB_A": 0.1,
-            "XP": 0.7,
-            "XND": 16.0,
-            "SS": 59.0,
-            "SNH": 35.0,
-        },
-    )
+    state = _state(asm1, {"XI": 95.0, "XS": 360.0, "XB_H": 50.0, "XB_A": 0.1,
+                          "XP": 0.7, "XND": 16.0, "SS": 59.0, "SNH": 35.0})
     out = _outputs(unit, asm1, Q_in, state)
-    mass_out = (
-        float(out["effluent"].Q) * out["effluent"].C
-        + float(out["underflow"].Q) * out["underflow"].C
-    )
+    mass_out = (float(out["effluent"].Q) * out["effluent"].C
+                + float(out["underflow"].Q) * out["underflow"].C)
     assert jnp.allclose(mass_out, Q_in * state, rtol=1e-9, atol=1e-6)
 
 
@@ -185,12 +173,7 @@ def test_inflow_step_relaxes_the_filtered_flow_with_time_constant_t_m(asm1):
 
     ts = jnp.asarray([0.5 * _T_M, _T_M, 3.0 * _T_M])
     sol = diffrax.diffeqsolve(
-        diffrax.ODETerm(f),
-        diffrax.Kvaerno5(),
-        0.0,
-        float(ts[-1]),
-        1e-4,
-        y0,
+        diffrax.ODETerm(f), diffrax.Kvaerno5(), 0.0, float(ts[-1]), 1e-4, y0,
         saveat=diffrax.SaveAt(ts=ts),
         stepsize_controller=diffrax.PIDController(rtol=1e-10, atol=1e-8),
     )

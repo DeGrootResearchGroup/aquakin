@@ -38,20 +38,10 @@ def _phases():
 
 def _sbr(asm1, settling=None, **kw):
     settling = settling or InterfaceSettling(v_settle=400.0, area=200.0)
-    return SBRUnit(
-        "sbr",
-        asm1,
-        _phases(),
-        full_volume=1000.0,
-        feed_flow=5000.0,
-        decant_flow=5000.0,
-        settling=settling,
-        particulate_species=_PARTS,
-        initial_fraction=0.5,
-        conditions={"T": 293.15},
-        feed="batch",
-        **kw,
-    )
+    return SBRUnit("sbr", asm1, _phases(), full_volume=1000.0, feed_flow=5000.0,
+                   decant_flow=5000.0, settling=settling,
+                   particulate_species=_PARTS, initial_fraction=0.5,
+                   conditions={"T": 293.15}, feed="batch", **kw)
 
 
 #: 5000 m3/d during the 0.1 d fill of each 0.65 d cycle, nothing otherwise.
@@ -61,85 +51,44 @@ _FILL_ONLY_Q = "5000*(1 - step(mod(t, 0.65) - 0.1))"
 def _plant(asm1, sbr):
     p = Plant("sbr_plant", time_unit="d")
     p.add_unit(sbr)
-    p.add_influent(
-        "feed",
-        InfluentExpression(
-            asm1, Q=_FILL_ONLY_Q, composition=dict(SS=200.0, SNH=40.0, XS=150.0, XB_H=50.0)
-        ),
-        to="sbr.feed",
-    )
+    p.add_influent("feed", InfluentExpression(
+        asm1, Q=_FILL_ONLY_Q, composition=dict(SS=200.0, SNH=40.0, XS=150.0, XB_H=50.0)),
+        to="sbr.feed")
     return p
 
 
 # --- construction / validation ---------------------------------------------
 
-
 def test_state_layout(asm1):
     sbr = _sbr(asm1)
-    assert sbr.state_size == asm1.n_species + 1 + 1  # C + V + 1 settling state
+    assert sbr.state_size == asm1.n_species + 1 + 1   # C + V + 1 settling state
     s0 = sbr.initial_state()
     assert s0.shape == (sbr.state_size,)
-    assert float(s0[asm1.n_species]) == pytest.approx(500.0)  # initial_fraction*V
+    assert float(s0[asm1.n_species]) == pytest.approx(500.0)   # initial_fraction*V
 
 
 def test_spec_validation(asm1):
     with pytest.raises(ValueError, match="at least one phase"):
-        SBRUnit(
-            "s",
-            asm1,
-            [],
-            1000.0,
-            1.0,
-            1.0,
-            InterfaceSettling(1.0, 1.0),
-            conditions={"T": 293.15},
-            feed="batch",
-        )
+        SBRUnit("s", asm1, [], 1000.0, 1.0, 1.0,
+                InterfaceSettling(1.0, 1.0), conditions={"T": 293.15}, feed="batch")
     with pytest.raises(ValueError, match="durations must be > 0"):
-        SBRUnit(
-            "s",
-            asm1,
-            [SBRPhase("p", 0.0)],
-            1000.0,
-            1.0,
-            1.0,
-            InterfaceSettling(1.0, 1.0),
-            conditions={"T": 293.15},
-            feed="batch",
-        )
+        SBRUnit("s", asm1, [SBRPhase("p", 0.0)], 1000.0, 1.0, 1.0,
+                InterfaceSettling(1.0, 1.0), conditions={"T": 293.15}, feed="batch")
     with pytest.raises(ValueError, match="initial_fraction"):
-        SBRUnit(
-            "s",
-            asm1,
-            _phases(),
-            1000.0,
-            1.0,
-            1.0,
-            InterfaceSettling(1.0, 1.0),
-            particulate_species=_PARTS,
-            initial_fraction=1.5,
-            conditions={"T": 293.15},
-            feed="batch",
-        )
+        SBRUnit("s", asm1, _phases(), 1000.0, 1.0, 1.0,
+                InterfaceSettling(1.0, 1.0), particulate_species=_PARTS,
+                initial_fraction=1.5, conditions={"T": 293.15}, feed="batch")
     with pytest.raises(ValueError, match="missing required condition values"):
-        SBRUnit("s", asm1, _phases(), 1000.0, 1.0, 1.0, InterfaceSettling(1.0, 1.0), feed="batch")
+        SBRUnit("s", asm1, _phases(), 1000.0, 1.0, 1.0,
+                InterfaceSettling(1.0, 1.0), feed="batch")
     with pytest.raises(ValueError, match="particulate species"):
-        SBRUnit(
-            "s",
-            asm1,
-            _phases(),
-            1000.0,
-            1.0,
-            1.0,
-            InterfaceSettling(1.0, 1.0),
-            particulate_species=["NOPE"],
-            conditions={"T": 293.15},
-            feed="batch",
-        )
+        SBRUnit("s", asm1, _phases(), 1000.0, 1.0, 1.0,
+                InterfaceSettling(1.0, 1.0), particulate_species=["NOPE"],
+                conditions={"T": 293.15}, feed="batch")
 
 
 def test_cycle_events_at_phase_boundaries(asm1):
-    sbr = _sbr(asm1)  # period 0.65
+    sbr = _sbr(asm1)                                  # period 0.65
     evs = sbr.cycle_events(0.0, 1.3)
     assert len(evs) == 1
     times = evs[0].at_times
@@ -187,7 +136,7 @@ def cycle_run(asm1):
     def on(grid):
         grid = np.asarray(grid)
         idx = np.searchsorted(t_all, grid)
-        assert np.array_equal(t_all[idx], grid)  # every point is in the union
+        assert np.array_equal(t_all[idx], grid)   # every point is in the union
         return p, dataclasses.replace(sol, t=sol.t[idx], state=sol.state[idx])
 
     return on
@@ -198,8 +147,8 @@ def test_volume_cycles_fill_and_decant(asm1, cycle_run):
     _, sol = cycle_run(_GRID_VOLUME)
     V = np.asarray(sol.state[:, asm1.n_species])
     assert np.all(np.isfinite(np.asarray(sol.state)))
-    assert V.max() == pytest.approx(1000.0, abs=5.0)  # fills to full
-    assert V.min() == pytest.approx(500.0, abs=5.0)  # decants back to the heel
+    assert V.max() == pytest.approx(1000.0, abs=5.0)   # fills to full
+    assert V.min() == pytest.approx(500.0, abs=5.0)    # decants back to the heel
 
 
 @pytest.mark.slow
@@ -214,10 +163,9 @@ def test_event_aligned_save_grid_follows_the_volume_closed_form(asm1, cycle_run)
     # (default rtol 1e-6, coupled to the stiff biology) holds V to ~1e-5 of
     # it, so the check is two decades above the solve's rtol. A 1% error in
     # the fill or decant flow moves V by 2e-2.
-    np.testing.assert_allclose(
-        V, _volume_closed_form(p.units["sbr"], _GRID_EVENT_ALIGNED), rtol=1e-4
-    )
-    assert sol.events_log and len(sol.events_log) >= 8  # phase switches logged
+    np.testing.assert_allclose(V, _volume_closed_form(p.units["sbr"], _GRID_EVENT_ALIGNED),
+                               rtol=1e-4)
+    assert sol.events_log and len(sol.events_log) >= 8   # phase switches logged
 
 
 @pytest.mark.slow
@@ -231,14 +179,15 @@ def test_decant_is_clarified(asm1, cycle_run):
     eff = p.stream(sol, "sbr.effluent")
     q = np.asarray(eff.Q)
     decant = np.where(q > 1e-6)[0]
-    assert decant.size >= 6  # multiple draws
+    assert decant.size >= 6                                          # multiple draws
     xbh, ss = asm1.species_index["XB_H"], asm1.species_index["SS"]
     for i in decant:
         i = int(i)
         # particulates clarified at every decant instant (held across the draw)
         assert float(eff.C[i, xbh]) < 0.1 * float(sol.state[i, xbh])
         # solubles unchanged (they do not settle)
-        assert float(eff.C[i, ss]) == pytest.approx(float(sol.state[i, ss]), rel=1e-3)
+        assert float(eff.C[i, ss]) == pytest.approx(
+            float(sol.state[i, ss]), rel=1e-3)
 
 
 @pytest.mark.slow
@@ -252,7 +201,7 @@ def test_layered_settling_solves_finite(asm1):
     q = np.asarray(eff.Q)
     i = int(np.where(q > 1e-6)[0][0])
     xbh = asm1.species_index["XB_H"]
-    assert float(eff.C[i, xbh]) < float(sol.state[i, xbh])  # clarified
+    assert float(eff.C[i, xbh]) < float(sol.state[i, xbh])          # clarified
 
 
 # --- a small SBR in the fast tier ---------------------------------------------
@@ -262,7 +211,6 @@ def test_layered_settling_solves_finite(asm1):
 # A -> B decay model (in seconds, B taken as the settling particulate), which
 # compiles and solves in seconds, so the fast gate exercises the SBR solve and
 # its gradient too (the plant is `make_small_sbr_plant`, in `tests/conftest.py`).
-
 
 def _volume_closed_form(sbr, t):
     """The SBR's liquid volume from its schedule alone: the initial heel, rising
@@ -286,7 +234,7 @@ def test_small_sbr_volume_follows_fill_and_decant(sbr_model, make_small_sbr_plan
     form at every save point, the phase boundaries included; the decant is
     clarified (B, the particulate, well below the bulk) while A passes through."""
     p = make_small_sbr_plant()
-    t = np.linspace(0.0, 27.0, 55)  # 0.5 s grid, on every boundary
+    t = np.linspace(0.0, 27.0, 55)                # 0.5 s grid, on every boundary
     sol = p.solve(t_span=(0.0, 27.0), t_eval=jnp.asarray(t), rtol=1e-8)
     V = np.asarray(sol.state[:, sbr_model.n_species])
     # dV/dt is piecewise constant between located events; the implicit solve
@@ -296,7 +244,7 @@ def test_small_sbr_volume_follows_fill_and_decant(sbr_model, make_small_sbr_plan
 
     eff = p.stream(sol, "sbr.effluent")
     decant = np.where(np.asarray(eff.Q) > 0.0)[0]
-    assert decant.size >= 8  # the decant phase is sampled
+    assert decant.size >= 8                       # the decant phase is sampled
     a, b = sbr_model.species_index["A"], sbr_model.species_index["B"]
     C = np.asarray(sol.state)
     C_eff = np.asarray(eff.C)
@@ -304,9 +252,7 @@ def test_small_sbr_volume_follows_fill_and_decant(sbr_model, make_small_sbr_plan
     np.testing.assert_allclose(C_eff[decant, a], C[decant, a], rtol=1e-12)
 
 
-def test_small_sbr_grad_through_settle_and_decant_matches_finite_difference(
-    sbr_model, make_small_sbr_plant
-):
+def test_small_sbr_grad_through_settle_and_decant_matches_finite_difference(sbr_model, make_small_sbr_plant):
     """d(A + 2B at the end of the decant)/dk from a full tank through the settle
     and decant phases (two located-event segments, the settling state and the
     clarified draw) matches a central finite difference."""
@@ -317,14 +263,8 @@ def test_small_sbr_grad_through_settle_and_decant_matches_finite_difference(
     y0 = p.initial_state(overrides={"sbr": full})
 
     def loss(k):
-        sol = p.solve(
-            t_span=(15.0, 25.0),
-            t_eval=jnp.array([25.0]),
-            params=base.at[0].set(k),
-            y0=y0,
-            rtol=1e-10,
-            atol=1e-12,
-        )
+        sol = p.solve(t_span=(15.0, 25.0), t_eval=jnp.array([25.0]),
+                      params=base.at[0].set(k), y0=y0, rtol=1e-10, atol=1e-12)
         return sol.state[-1, a] + 2.0 * sol.state[-1, b]
 
     k0 = float(base[0])
@@ -346,19 +286,17 @@ def test_small_sbr_solve_traces_under_jit_and_matches_eager(sbr_model, make_smal
     base = p.default_parameters()
 
     def trajectory(params):
-        return p.solve(t_span=(0.0, 27.0), t_eval=jnp.linspace(0.0, 27.0, 55), params=params).state
+        return p.solve(t_span=(0.0, 27.0), t_eval=jnp.linspace(0.0, 27.0, 55),
+                       params=params).state
 
     eager = trajectory(base)
-    np.testing.assert_allclose(
-        np.asarray(jax.jit(trajectory)(base)), np.asarray(eager), rtol=1e-10, atol=1e-12
-    )
+    np.testing.assert_allclose(np.asarray(jax.jit(trajectory)(base)), np.asarray(eager),
+                               rtol=1e-10, atol=1e-12)
     # The jitted cycle is the SBR cycle: the volume follows its closed form
     # (an adaptive solve at the default rtol = 1e-6: two decades above it).
-    np.testing.assert_allclose(
-        np.asarray(eager[:, sbr_model.n_species]),
-        _volume_closed_form(p.units["sbr"], np.linspace(0.0, 27.0, 55)),
-        rtol=1e-4,
-    )
+    np.testing.assert_allclose(np.asarray(eager[:, sbr_model.n_species]),
+                               _volume_closed_form(p.units["sbr"], np.linspace(0.0, 27.0, 55)),
+                               rtol=1e-4)
 
 
 def test_small_sbr_jitted_gradient_matches_finite_difference(sbr_model, make_small_sbr_plant):
@@ -374,14 +312,8 @@ def test_small_sbr_jitted_gradient_matches_finite_difference(sbr_model, make_sma
     y0 = p.initial_state(overrides={"sbr": full})
 
     def loss(k):
-        sol = p.solve(
-            t_span=(15.0, 25.0),
-            t_eval=jnp.array([25.0]),
-            params=base.at[0].set(k),
-            y0=y0,
-            rtol=1e-10,
-            atol=1e-12,
-        )
+        sol = p.solve(t_span=(15.0, 25.0), t_eval=jnp.array([25.0]),
+                      params=base.at[0].set(k), y0=y0, rtol=1e-10, atol=1e-12)
         return sol.state[-1, a] + 2.0 * sol.state[-1, b]
 
     k0 = float(base[0])
@@ -399,7 +331,6 @@ def test_small_sbr_jitted_gradient_matches_finite_difference(sbr_model, make_sma
 # storage (a 60 m3 holding volume, half full, drawn at 10 m3/s during the 5 s
 # fill).
 
-
 def _fill_time(t, start, duration, period):
     """Time spent inside the phase ``[start, start + duration)`` of each cycle
     up to each ``t`` (closed form)."""
@@ -411,22 +342,12 @@ def test_omitting_the_feed_mode_raises_and_lists_the_modes(sbr_model):
     """An SBR has no default feed mode: leaving it out, or naming another, is
     refused with the three modes listed; following the message (naming one)
     builds the unit."""
-    args = (
-        "s",
-        sbr_model,
-        [SBRPhase("fill", 1.0, feed=True)],
-        100.0,
-        1.0,
-        1.0,
-        InterfaceSettling(1.0, 1.0),
-    )
+    args = ("s", sbr_model, [SBRPhase("fill", 1.0, feed=True)], 100.0, 1.0, 1.0,
+            InterfaceSettling(1.0, 1.0))
     kw = {"conditions": {"T": 293.15}}
     for feed in (None, "pump"):
-        with pytest.raises(
-            ValueError,
-            match=r"'continuous' \(.*\); 'storage' \(.*\); "
-            r"'batch' \(.*\)",
-        ) as err:
+        with pytest.raises(ValueError, match=r"'continuous' \(.*\); 'storage' \(.*\); "
+                                             r"'batch' \(.*\)") as err:
             SBRUnit(*args, **kw, feed=feed)
         assert ("needs a feed mode" if feed is None else "is not a feed mode") in str(err.value)
     assert SBRUnit(*args, **kw, feed="batch").feed_flow == 1.0
@@ -438,18 +359,8 @@ def test_a_feed_mode_refuses_the_settings_it_does_not_use(sbr_model):
     phases = [SBRPhase("fill", 1.0, feed=True)]
 
     def build(feed, feed_flow, **kw):
-        return SBRUnit(
-            "s",
-            sbr_model,
-            phases,
-            100.0,
-            feed_flow,
-            1.0,
-            InterfaceSettling(1.0, 1.0),
-            conditions={"T": 293.15},
-            feed=feed,
-            **kw,
-        )
+        return SBRUnit("s", sbr_model, phases, 100.0, feed_flow, 1.0,
+                       InterfaceSettling(1.0, 1.0), conditions={"T": 293.15}, feed=feed, **kw)
 
     with pytest.raises(ValueError, match="feed_flow does not apply"):
         build("continuous", 1.0)
@@ -475,18 +386,9 @@ def test_a_storage_feed_needs_its_state_for_the_overflow(sbr_model, ctx):
     """The overflow comes from the holding volume's level, so a storage-fed SBR
     asks for its state when the flow context has none; given it, the overflow
     is the holding volume's own rule."""
-    sbr = SBRUnit(
-        "s",
-        sbr_model,
-        [SBRPhase("fill", 1.0, feed=True)],
-        100.0,
-        1.0,
-        1.0,
-        InterfaceSettling(1.0, 1.0),
-        conditions={"T": 293.15},
-        feed="storage",
-        storage_volume=10.0,
-    )
+    sbr = SBRUnit("s", sbr_model, [SBRPhase("fill", 1.0, feed=True)], 100.0, 1.0, 1.0,
+                  InterfaceSettling(1.0, 1.0), conditions={"T": 293.15}, feed="storage",
+                  storage_volume=10.0)
     inflow = {"feed": jnp.asarray(3.0)}
     with pytest.raises(ValueError, match="unit 's' splits its flow by its own state"):
         sbr.flow_outputs(inflow, None, ctx)
@@ -519,7 +421,7 @@ def test_each_feed_mode_conserves_mass(feed_mode_runs, feed):
     imbalance of order one."""
     p, sol = feed_mode_runs[feed]
     mb = p.mass_balance(sol, components=("COD",))
-    assert mb["COD"].inflow == pytest.approx(100.0, rel=1e-9)  # 50 m3 of A = 1 per cycle
+    assert mb["COD"].inflow == pytest.approx(100.0, rel=1e-9)   # 50 m3 of A = 1 per cycle
     assert abs(mb["COD"].relative_imbalance) < 3e-3
 
 
@@ -573,7 +475,7 @@ def test_a_full_holding_volume_overflows_through_its_port(sbr_model, make_small_
     overflow = p.stream(sol, "sbr.overflow")
     np.testing.assert_array_equal(np.asarray(overflow.Q), report.overflow)
     V = np.asarray(sol.unit_state("sbr")[:, sbr_model.n_species])
-    drawn = V[-1] - V[0] + 10.0 * 10.0  # two 5 s decants at 10 m3/s
+    drawn = V[-1] - V[0] + 10.0 * 10.0                    # two 5 s decants at 10 m3/s
     expected = 4.0 * 54.0 - drawn - (report.level[-1] - report.level[0])
     # The report integrates the overflow by trapezoids over the 0.05 s saves, and
     # the overflow steps by 4 m3/s where a fill starts and ends while full: each
@@ -581,11 +483,13 @@ def test_a_full_holding_volume_overflows_through_its_port(sbr_model, make_small_
     assert report.overflow_volume == pytest.approx(expected, rel=5e-3)
     assert expected > 50.0
     mb = p.mass_balance(sol, components=("COD",))
-    assert abs(mb["COD"].relative_imbalance) < 3e-3  # sampling, as in the test above
+    assert abs(mb["COD"].relative_imbalance) < 3e-3   # sampling, as in the test above
     assert "overflowed: 1" in report.summary()
 
 
-def test_an_empty_holding_volume_limits_the_draw_and_reports_it(sbr_model, make_small_sbr_plant):
+def test_an_empty_holding_volume_limits_the_draw_and_reports_it(
+    sbr_model, make_small_sbr_plant
+):
     """Half full (30 m3) and fed 9.3 m3 during the 50 m3 fill, the holding
     volume runs empty: it stops at its pump's dead volume (1 % of 60 m3), the
     draw falls to the inflow, the tank fills short of full, and the shortfall
@@ -632,13 +536,8 @@ def test_grad_through_a_storage_fed_cycle_matches_finite_difference(
     a, b = sbr_model.species_index["A"], sbr_model.species_index["B"]
 
     def loss(k):
-        sol = p.solve(
-            t_span=(0.0, 27.0),
-            t_eval=jnp.array([27.0]),
-            params=base.at[0].set(k),
-            rtol=1e-10,
-            atol=1e-12,
-        )
+        sol = p.solve(t_span=(0.0, 27.0), t_eval=jnp.array([27.0]),
+                      params=base.at[0].set(k), rtol=1e-10, atol=1e-12)
         return sol.state[-1, a] + 2.0 * sol.state[-1, b]
 
     k0 = float(base[0])
@@ -673,11 +572,8 @@ def test_a_batch_feed_is_checked_against_a_sampled_influent(sbr_model, make_smal
     react phase, is refused, naming the time and the flow."""
     sbr = make_small_sbr_plant("batch").units["sbr"]
     sbr.check_inlet_flows({"feed": _step_series(sbr_model, 10.0)}, 0.0, 54.0)
-    with pytest.raises(
-        ValueError,
-        match=r"delivers Q=9 at t=5e-06, in a fill phase, where "
-        r"the schedule wants 10",
-    ):
+    with pytest.raises(ValueError, match=r"delivers Q=9 at t=5e-06, in a fill phase, where "
+                                         r"the schedule wants 10"):
         sbr.check_inlet_flows({"feed": _step_series(sbr_model, 9.0)}, 0.0, 54.0)
     with pytest.raises(ValueError, match=r"delivers Q=1 at t=11, in a phase that is not a fill"):
         sbr.check_inlet_flows({"feed": _step_series(sbr_model, -10.0)}, 0.0, 54.0)
@@ -690,11 +586,8 @@ def test_a_batch_feed_refuses_a_continuous_influent_and_its_advice_runs(
     following the message (feed='continuous') solves, with the tank's volume
     after one cycle what the inflow less the decant says."""
     p = make_small_sbr_plant("batch", Q=50.0 / 27.0)
-    with pytest.raises(
-        ValueError,
-        match=r"has feed='batch', but its inlet delivers Q=1\.85185 "
-        r"at t=5e-06, in a fill phase.*use feed='continuous'",
-    ):
+    with pytest.raises(ValueError, match=r"has feed='batch', but its inlet delivers Q=1\.85185 "
+                                         r"at t=5e-06, in a fill phase.*use feed='continuous'"):
         p.solve(t_span=(0.0, 27.0))
     p = make_small_sbr_plant("continuous", Q=50.0 / 27.0)
     sol = p.solve(t_span=(0.0, 27.0), t_eval=jnp.asarray([27.0]), rtol=1e-8)
@@ -710,9 +603,8 @@ def test_a_batch_feed_from_another_unit_is_refused(sbr_model, make_small_sbr_pla
     p = Plant("fed", time_unit="s")
     p.add_unit(make_small_sbr_plant("batch").units["sbr"])
     p.add_unit(MixerUnit("mix", ["in"], sbr_model))
-    p.add_influent(
-        "feed", InfluentExpression(sbr_model, Q=1.0, composition={"A": 1.0}), to="mix.in"
-    )
+    p.add_influent("feed", InfluentExpression(sbr_model, Q=1.0, composition={"A": 1.0}),
+                   to="mix.in")
     p.connect("mix.out", "sbr.feed")
     with pytest.raises(WiringError, match=r"needs an influent on 'feed'.*another unit feeds it"):
         p.solve(t_span=(0.0, 27.0))
@@ -724,7 +616,6 @@ def test_mass_balance_reads_sbr_inventory(asm1):
     dropping the unit or misreading a state entry as the volume."""
     from aquakin import canonical_content
     from aquakin.plant.balance import _unit_inventory
-
     sbr = _sbr(asm1)
     p = _plant(asm1, sbr)
     p._build_state_layout()
@@ -733,17 +624,16 @@ def test_mass_balance_reads_sbr_inventory(asm1):
     n = asm1.n_species
     C = asm1.default_concentrations()
     state = jnp.concatenate([C, jnp.array([700.0]), jnp.array([0.9])])  # V=700, clarity 0.9
-    content = {
-        q: canonical_content(asm1, q, electron_acceptor_cod=False, params=params)
-        for q in ("COD", "N", "P")
-    }
+    content = {q: canonical_content(asm1, q, electron_acceptor_cod=False, params=params)
+               for q in ("COD", "N", "P")}
     inv = _unit_inventory(p, "sbr", state, {asm1.name: content}, params)
     for q in ("COD", "N", "P"):
         expected = 700.0 * float(np.dot(np.asarray(C), np.asarray(content[q])))
         assert inv[q] == pytest.approx(expected, rel=1e-9, abs=0)
-    assert inv["COD"] > 0.0  # unit is not dropped
+    assert inv["COD"] > 0.0                                   # unit is not dropped
     # the dimensionless settling state carries no mass
-    inv2 = _unit_inventory(p, "sbr", state.at[n + 1].set(0.1), {asm1.name: content}, params)
+    inv2 = _unit_inventory(p, "sbr", state.at[n + 1].set(0.1),
+                           {asm1.name: content}, params)
     assert inv2["COD"] == pytest.approx(inv["COD"], rel=1e-12)
 
 
@@ -765,36 +655,25 @@ def test_mass_balance_closes_over_aerobic_anoxic_decant_cycles(asm1):
     """
     idx = asm1.species_index
     C0 = np.asarray(asm1.default_concentrations()).copy()
-    for sp, v in dict(
-        SS=50.0, SNH=30.0, SNO=20.0, XS=100.0, XB_H=1000.0, XB_A=100.0, SO=2.0, SALK=7.0
-    ).items():
+    for sp, v in dict(SS=50.0, SNH=30.0, SNO=20.0, XS=100.0, XB_H=1000.0,
+                      XB_A=100.0, SO=2.0, SALK=7.0).items():
         C0[idx[sp]] = v
-    phases = [
-        SBRPhase("aerobic", 0.15, kla=120.0),
-        SBRPhase("anoxic", 0.15, mixed=True),
-        SBRPhase("settle", 0.05, settle=True),
-        SBRPhase("decant", 0.05, decant=True),
-    ]
-    sbr = SBRUnit(
-        "sbr",
-        asm1,
-        phases,
-        full_volume=1000.0,
-        feed_flow=None,
-        decant_flow=5000.0,
-        settling=InterfaceSettling(v_settle=400.0, area=200.0),
-        particulate_species=_PARTS,
-        initial_fraction=1.0,
-        conditions={"T": 293.15},
-        initial_concentrations=jnp.asarray(C0),
-        feed="continuous",
-    )
+    phases = [SBRPhase("aerobic", 0.15, kla=120.0),
+              SBRPhase("anoxic", 0.15, mixed=True),
+              SBRPhase("settle", 0.05, settle=True),
+              SBRPhase("decant", 0.05, decant=True)]
+    sbr = SBRUnit("sbr", asm1, phases, full_volume=1000.0, feed_flow=None,
+                  decant_flow=5000.0,
+                  settling=InterfaceSettling(v_settle=400.0, area=200.0),
+                  particulate_species=_PARTS, initial_fraction=1.0,
+                  conditions={"T": 293.15}, initial_concentrations=jnp.asarray(C0),
+                  feed="continuous")
     p = Plant("sbr_batch", time_unit="d")
     p.add_unit(sbr)
     p.add_influent("feed", InfluentSeries.constant(asm1, Q=0.0), to="sbr.feed")
     sol = p.solve(t_span=(0.0, 0.8), t_eval=jnp.linspace(0.0, 0.8, 321))
     V = np.asarray(sol.state[:, asm1.n_species])
-    assert V[-1] == pytest.approx(500.0, rel=1e-4)  # the volume did vary
+    assert V[-1] == pytest.approx(500.0, rel=1e-4)   # the volume did vary
 
     mb = p.mass_balance(sol)
     assert mb["COD"].inflow == 0.0 and mb["N"].inflow == 0.0
@@ -809,7 +688,7 @@ def test_mass_balance_closes_over_aerobic_anoxic_decant_cycles(asm1):
 def test_oxygen_transfer_follows_the_phase_rhs_is_in(asm1):
     """The SBR's mass-balance aeration term is the rhs aeration term: kLa of the
     active phase times (do_sat - SO), and zero in an unaerated phase."""
-    sbr = _sbr(asm1)  # react (0.1-0.4) aerated
+    sbr = _sbr(asm1)                                  # react (0.1-0.4) aerated
     state = sbr.initial_state()
     o2 = asm1.species_index["SO"]
     so = float(state[o2])
@@ -834,10 +713,9 @@ def test_grad_through_a_cycle_matches_finite_difference(asm1):
     base = p.default_parameters()
 
     def loss(scale):
-        sol = p.solve(
-            t_span=(0.0, 0.65), t_eval=jnp.array([0.65]), params=base * scale, rtol=1e-10, atol=1e-8
-        )
-        return jnp.sum(sol.state**2)
+        sol = p.solve(t_span=(0.0, 0.65), t_eval=jnp.array([0.65]),
+                      params=base * scale, rtol=1e-10, atol=1e-8)
+        return jnp.sum(sol.state ** 2)
 
     g = float(jax.grad(loss)(1.0))
     h = 3e-4
@@ -852,7 +730,6 @@ def test_grad_through_a_cycle_matches_finite_difference(asm1):
 
 
 # --- settling models (unit level) -------------------------------------------
-
 
 def test_interface_settling_clarifies_particulates_only(asm1):
     m = InterfaceSettling(v_settle=400.0, area=200.0)
@@ -890,24 +767,18 @@ def test_layered_settling_average_ratio_conserved(asm1):
     m = LayeredSettling(n_layers=5, v_settle=400.0, area=200.0)
     m.bind(asm1, _PARTS)
     C = asm1.default_concentrations()
-    dr = m.extra_rhs(
-        C, jnp.asarray(1000.0), jnp.ones((5,)), jnp.asarray(1.0), jnp.asarray(0.0)
-    )  # settling, not mixed
-    assert float(jnp.sum(dr)) == pytest.approx(0.0, abs=1e-9)  # mean ratio held
-    assert float(dr[0]) < 0.0 and float(dr[-1]) > 0.0  # top down, bottom up
+    dr = m.extra_rhs(C, jnp.asarray(1000.0), jnp.ones((5,)),
+                     jnp.asarray(1.0), jnp.asarray(0.0))   # settling, not mixed
+    assert float(jnp.sum(dr)) == pytest.approx(0.0, abs=1e-9)   # mean ratio held
+    assert float(dr[0]) < 0.0 and float(dr[-1]) > 0.0           # top down, bottom up
     # a quiescent (decant) call holds the profile -- no redistribution, no remix
-    dr_hold = m.extra_rhs(
-        C,
-        jnp.asarray(1000.0),
-        jnp.asarray([0.2, 0.6, 1.0, 1.4, 1.8]),
-        jnp.asarray(0.0),
-        jnp.asarray(0.0),
-    )
+    dr_hold = m.extra_rhs(C, jnp.asarray(1000.0),
+                          jnp.asarray([0.2, 0.6, 1.0, 1.4, 1.8]),
+                          jnp.asarray(0.0), jnp.asarray(0.0))
     assert float(jnp.max(jnp.abs(dr_hold))) == pytest.approx(0.0, abs=0)
 
 
 # --- sludge wasting ----------------------------------------------------------
-
 
 def _waste_phases():
     """The small SBR's cycle with the last 0.5 s of the decant given to a waste
@@ -928,25 +799,14 @@ def waste_runs(make_small_sbr_plant):
     """The small SBR over three cycles with and without the waste phase, on a
     0.05 s grid: ``{"wasted" | "unwasted": (plant, solution)}``."""
     t = jnp.linspace(0.0, 81.0, 1621)
-    unwasted = [
-        SBRPhase(
-            p.name,
-            p.duration,
-            feed=p.feed,
-            decant=p.decant or p.waste,
-            settle=p.settle,
-            mixed=p.mixed,
-        )
-        for p in _waste_phases()
-    ]
+    unwasted = [SBRPhase(p.name, p.duration, feed=p.feed, decant=p.decant or p.waste,
+                         settle=p.settle, mixed=p.mixed) for p in _waste_phases()]
     plants = {
         "wasted": make_small_sbr_plant(phases=_waste_phases(), waste_flow=10.0),
         "unwasted": make_small_sbr_plant(phases=unwasted),
     }
-    return {
-        k: (p, p.solve(t_span=(0.0, 81.0), t_eval=t, rtol=1e-8, atol=1e-10))
-        for k, p in plants.items()
-    }
+    return {k: (p, p.solve(t_span=(0.0, 81.0), t_eval=t, rtol=1e-8, atol=1e-10))
+            for k, p in plants.items()}
 
 
 def test_a_waste_phase_draws_thickened_sludge_through_its_port(sbr_model, waste_runs):
@@ -969,7 +829,7 @@ def test_a_waste_phase_draws_thickened_sludge_through_its_port(sbr_model, waste_
     C = np.asarray(sol.state)
     c = np.clip(C[on, n + 1], 0.0, 1.0)
     ratio = np.minimum((1.0 - c + c**2) / (1.0 - c), 3.0)
-    assert np.all(ratio > 1.2)  # the settle thickened the blanket
+    assert np.all(ratio > 1.2)                       # the settle thickened the blanket
     np.testing.assert_allclose(np.asarray(waste.C)[on, b], ratio * C[on, b], rtol=1e-12)
     np.testing.assert_allclose(np.asarray(waste.C)[on, a], C[on, a], rtol=1e-12)
     V = C[:, n]
@@ -1007,14 +867,8 @@ def test_grad_through_a_waste_draw_matches_finite_difference(sbr_model, make_sma
     y0 = p.initial_state(overrides={"sbr": full})
 
     def held(q):
-        sol = p.solve(
-            t_span=(15.0, 26.0),
-            t_eval=jnp.array([26.0]),
-            params=base.at[slot].set(q),
-            y0=y0,
-            rtol=1e-10,
-            atol=1e-12,
-        )
+        sol = p.solve(t_span=(15.0, 26.0), t_eval=jnp.array([26.0]),
+                      params=base.at[slot].set(q), y0=y0, rtol=1e-10, atol=1e-12)
         V = sol.state[-1, sbr_model.n_species]
         return V * sol.state[-1, b]
 
@@ -1022,7 +876,7 @@ def test_grad_through_a_waste_draw_matches_finite_difference(sbr_model, make_sma
     h = 1e-3
     fd = (float(held(10.0 + h)) - float(held(10.0 - h))) / (2.0 * h)
     assert g == pytest.approx(fd, rel=1e-5)
-    assert g < 0.0  # wasting faster holds less B
+    assert g < 0.0                                   # wasting faster holds less B
 
 
 def test_waste_flow_needs_a_waste_phase_and_a_waste_phase_needs_it(sbr_model, make_small_sbr_plant):
@@ -1059,11 +913,11 @@ def test_interface_settling_wastes_the_capped_blanket(asm1):
         assert w == pytest.approx((1.0 - c + c**2) / (1.0 - c), rel=1e-12)
         assert c * d + (1.0 - c) * w == pytest.approx(1.0, rel=1e-12)
     assert float(m.waste_multiplier(C, V, jnp.asarray([0.0]))[x]) == 1.0
-    for c in (0.8, 1.0):  # past the cap, fully clarified included
+    for c in (0.8, 1.0):                              # past the cap, fully clarified included
         mult = m.waste_multiplier(C, V, jnp.asarray([c]))
         assert float(mult[x]) == 2.0 and float(mult[s]) == 1.0
     grad = jax.grad(lambda c: m.waste_multiplier(C, V, jnp.reshape(c, (1,)))[x])(1.0)
-    assert float(grad) == 0.0  # the cap holds a finite gradient
+    assert float(grad) == 0.0                         # the cap holds a finite gradient
 
 
 def test_interface_settling_refuses_a_thickening_below_one():
@@ -1085,12 +939,9 @@ def test_a_wasting_sbr_round_trips_through_its_spec(make_small_sbr_plant):
     are written to the spec and read back to the same plant."""
     from aquakin.plant.spec import spec_fingerprint
 
-    p = make_small_sbr_plant(
-        phases=_waste_phases(),
-        waste_flow=10.0,
-        waste_port="was",
-        settling=InterfaceSettling(v_settle=2.0, area=10.0, remix_rate=1.0, max_thickening=2.5),
-    )
+    p = make_small_sbr_plant(phases=_waste_phases(), waste_flow=10.0, waste_port="was",
+                             settling=InterfaceSettling(v_settle=2.0, area=10.0,
+                                                        remix_rate=1.0, max_thickening=2.5))
     spec = p.to_spec()
     unit = spec["units"]["sbr"]
     assert unit["waste_flow"] == 10.0 and unit["waste_port"] == "was"

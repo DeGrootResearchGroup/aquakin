@@ -117,7 +117,9 @@ _T_FEED = 283.15  # a colder influent
 def _single_unit_plant(model, unit, port, T_feed, temperature_model=None):
     plant = Plant("one", time_unit="d")
     plant.add_unit(unit)
-    infl = InfluentSeries.constant(model, SS=300.0, SNH=40.0, XS=200.0, XB_H=80.0, SO=1.0, Q=1000.0)
+    infl = InfluentSeries.constant(
+        model, SS=300.0, SNH=40.0, XS=200.0, XB_H=80.0, SO=1.0, Q=1000.0
+    )
     infl = dataclasses.replace(infl, T=jnp.full_like(infl.Q, T_feed))
     plant.add_influent("feed", infl, to=f"{unit.name}.{port}")
     if temperature_model is not None:
@@ -255,7 +257,8 @@ def test_mass_balance_reaction_term_is_the_units_reaction_term(asm2d):
     from aquakin.plant import CSTRUnit
     from aquakin.plant.balance import _reaction_terms_at
 
-    tank = CSTRUnit("tank", asm2d, volume=1000.0, input_port_names=["in"], conditions={"T": 293.15})
+    tank = CSTRUnit("tank", asm2d, volume=1000.0, input_port_names=["in"],
+                    conditions={"T": 293.15})
     plant = Plant("one", time_unit="d")
     plant.add_unit(tank)
     plant.add_influent("feed", InfluentSeries.constant(asm2d, SF=50.0, Q=1000.0), to="tank.in")
@@ -271,7 +274,6 @@ def test_mass_balance_reaction_term_is_the_units_reaction_term(asm2d):
 
 
 # ----- models without a T condition, and the IFAS set_temperature -----------
-
 
 @pytest.fixture
 def no_t_model(tmp_path):
@@ -296,13 +298,8 @@ def test_model_without_t_runs_kinetics_static_and_aeration_at_the_inlet_T(no_t_m
     from aquakin.plant.cstr import aeration_transfer
 
     m = no_t_model
-    tank = CSTRUnit(
-        "tank",
-        m,
-        volume=1000.0,
-        input_port_names=["in"],
-        aeration=Aeration(kla=100.0, temperature_correction=True),
-    )
+    tank = CSTRUnit("tank", m, volume=1000.0, input_port_names=["in"],
+                    aeration=Aeration(kla=100.0, temperature_correction=True))
     params = m.default_parameters()
     C = m.default_concentrations()
     C_in = m.concentrations({"SS": 200.0})
@@ -313,11 +310,8 @@ def test_model_without_t_runs_kinetics_static_and_aeration_at_the_inlet_T(no_t_m
         return tank.rhs(jnp.asarray(0.0), C, {"in": s}, params)
 
     for T in (283.15, 303.15):
-        expected = (
-            (Q / V) * (C_in - C)
-            + m.dCdt(C, params, {}, 0)
-            + aeration_transfer(tank._av, C, jnp.asarray(T), None, m)
-        )
+        expected = ((Q / V) * (C_in - C) + m.dCdt(C, params, {}, 0)
+                    + aeration_transfer(tank._av, C, jnp.asarray(T), None, m))
         np.testing.assert_allclose(rhs_at(T), expected, rtol=1e-12, atol=1e-12)
     # The aeration correction must actually respond for the check to discriminate.
     assert float(jnp.max(jnp.abs(rhs_at(283.15) - rhs_at(303.15)))) > 1e-3
@@ -364,7 +358,6 @@ def test_plant_set_temperature_reaches_ifas_bulk_and_biofilm(bsm2_asm1):
 
     ref_built = dataclasses.replace(_ifas(bsm2_asm1), conditions={"T": 283.15})
     after = ifas.rhs(t, state, {"in": feed}, params)
-    np.testing.assert_allclose(
-        after, ref_built.rhs(t, state, {"in": feed}, params), rtol=1e-12, atol=1e-12
-    )
+    np.testing.assert_allclose(after, ref_built.rhs(t, state, {"in": feed}, params),
+                               rtol=1e-12, atol=1e-12)
     assert float(jnp.max(jnp.abs(after - before))) > 1e-3

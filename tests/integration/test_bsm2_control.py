@@ -24,19 +24,10 @@ from tests.finite_difference import central_fd
 
 # ----- PIController unit (no plant solve) ---------------------------------
 
-
 def _controller(asm1, **over):
     cfg = dict(
-        name="do",
-        model=asm1,
-        measured_species="SO",
-        setpoint=2.0,
-        Kp=25.0,
-        Ti=0.002,
-        Tt=0.001,
-        offset=120.0,
-        out_min=0.0,
-        out_max=360.0,
+        name="do", model=asm1, measured_species="SO", setpoint=2.0,
+        Kp=25.0, Ti=0.002, Tt=0.001, offset=120.0, out_min=0.0, out_max=360.0,
         signal_name="do_kla",
     )
     cfg.update(over)
@@ -55,7 +46,7 @@ def test_controller_signal_raises_kla_when_oxygen_low(bsm2_asm1):
     state = ctrl.initial_state()  # zero integral
     sig_low = ctrl.signal_outputs(0.0, state, _so_stream(bsm2_asm1, 0.5), None)
     sig_high = ctrl.signal_outputs(0.0, state, _so_stream(bsm2_asm1, 3.0), None)
-    assert float(sig_low["do_kla"]) > 120.0  # demands more air
+    assert float(sig_low["do_kla"]) > 120.0   # demands more air
     assert float(sig_high["do_kla"]) < 120.0  # backs off
 
 
@@ -100,7 +91,6 @@ def test_controller_validates_species(bsm2_asm1):
 
 # ----- Closed-loop plant ---------------------------------------------------
 
-
 def _closed_loop_plant(asm1, adm1):
     plant = build_bsm2(asm1, adm1, do_control=True)
     plant.add_influent("feed", bsm2_constant_influent(asm1))
@@ -129,13 +119,9 @@ def params(bsm2_asm1, adm1):
 @pytest.fixture(scope="module")
 def closed_sol(closed_plant, params):
     return closed_plant.solve(
-        (0.0, _T_END),
-        t_eval=_T_EVAL,
-        params=params,
-        rtol=1e-4,
-        atol=1e-3,
-        integrator=aquakin.IntegratorConfig(max_steps=200_000),
-    )
+        (0.0, _T_END), t_eval=_T_EVAL, params=params,
+        rtol=1e-4, atol=1e-3,
+        integrator=aquakin.IntegratorConfig(max_steps=200_000))
 
 
 @pytest.fixture(scope="module")
@@ -192,13 +178,14 @@ def test_ad_flows_through_control_bus(closed_plant, bsm2_asm1, adm1):
 
     def loss(y):
         d = plant._rhs(jnp.asarray(0.0), y, params)
-        return jnp.sum(d**2)
+        return jnp.sum(d ** 2)
 
     g = jax.grad(loss)(y0)
     assert jnp.all(jnp.isfinite(g))
     # The control path is live: perturbing reactor-4 SO changes the derivative
     # field through the controller, so its gradient component is non-zero.
-    so4_idx = plant._state_layout["tank4"][0] + bsm2_asm1.species_index["SO"]
+    so4_idx = (plant._state_layout["tank4"][0]
+               + bsm2_asm1.species_index["SO"])
     assert float(jnp.abs(g[so4_idx])) > 0.0
     # One right-hand-side evaluation, no solve: a central difference in the
     # controlled SO is limited only by its O(h**2) truncation.
@@ -210,8 +197,9 @@ def test_controller_rejects_mismatched_sensed_model(bsm2_asm1):
     otherwise the resolved measured-species index would read the wrong species, so
     the controller raises instead of silently mis-sensing."""
     ctrl = _controller(bsm2_asm1)
-    asm3 = aquakin.load_model("asm3")  # a different species ordering
-    bad = {"measured": Stream(Q=jnp.asarray(1.0), C=asm3.default_concentrations(), model=asm3)}
+    asm3 = aquakin.load_model("asm3")    # a different species ordering
+    bad = {"measured": Stream(Q=jnp.asarray(1.0),
+                              C=asm3.default_concentrations(), model=asm3)}
     with pytest.raises(ValueError, match="wrong species"):
         ctrl._output(ctrl.initial_state(), bad)
-    ctrl._output(ctrl.initial_state(), _so_stream(bsm2_asm1, 2.0))  # matching: OK
+    ctrl._output(ctrl.initial_state(), _so_stream(bsm2_asm1, 2.0))   # matching: OK
