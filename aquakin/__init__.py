@@ -248,6 +248,7 @@ from aquakin.schema.model_spec import SpeciationUnitsWarning
 # surface); the top-level namespace re-exports the curated model-analysis subset
 # from there rather than reaching into utils.balance / .composition / .units.
 from aquakin.utils import (
+    ConservationAcknowledgementWarning,
     UnitWarning,
     canonical_content,
     check_conservation,
@@ -288,6 +289,7 @@ __all__ = [
     "ChlorineContactUnit",
     "CompiledModel",
     "ComponentBalance",
+    "ConservationAcknowledgementWarning",
     "Constraint",
     "CostFactors",
     "DGSMResult",

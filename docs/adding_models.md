@@ -279,6 +279,30 @@ written as numbers: a content written as an expression cannot be balanced on,
 so write that reaction's coefficient instead of `auto`. The shipped WATS sewer
 model declares `composition:` on every species.
 
+### Acknowledging a known imbalance
+
+A reaction that knowingly does not balance a quantity, by a convention the
+model follows, says so with a written reason per quantity:
+
+```yaml
+  - name: gas_outflow_h2
+    rate: "q_gas_norm * [S_gas_h2]"
+    stoichiometry: {S_gas_h2: -1.0}
+    conservation_acknowledged:
+      COD: "The biogas leaves the digester through the headspace outlet, an open boundary."
+```
+
+`check_conservation()` and `check_nitrogen()` then leave that reaction and
+quantity out of their result; `include_acknowledged=True` still shows them,
+and `model.conservation_acknowledged` lists the reasons. Acknowledge only an
+imbalance a convention explains (an open boundary, concentrations on different
+volumes): one nobody can explain is a mistake in the stoichiometry. An
+acknowledgement that covers no finding, because the reaction balances the
+quantity or the composition has no quantity of that name, is reported with a
+`ConservationAcknowledgementWarning`, so it does not outlive the imbalance it
+was written for. A model that `extends:` another inherits its
+acknowledgements, and drops one by giving it an empty reason (`COD: ""`).
+
 ## Declaring the microbial populations
 
 A model with biomass declares its populations: which species is each one's
