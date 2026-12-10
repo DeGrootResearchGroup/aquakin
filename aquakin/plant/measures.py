@@ -555,16 +555,20 @@ def composition_expression(model, keyword: str, *, phase: str | None = None) -> 
     component = _component(keyword)
     ones = {s: {component: 1.0} for s in model.species}
     factors = canonical_content(model, component, ones)
-    at_defaults = model.composition(electron_acceptor_cod=False)
-    excluded = _excluded_species(model, keyword)
+    if keyword == "COD":
+        # The channel's own weights at the defaults, which are zero on the
+        # excluded species and clipped to zero on an electron acceptor, decide
+        # what COD leaves out, so the expression and the channel agree.
+        weights = _composition_weights(model, keyword, None)
+        dropped = {model.species[i] for i in np.flatnonzero(weights <= 0.0)}
+    else:
+        dropped = _excluded_species(model, keyword)
     terms = []
-    for s, factor in zip(model.species, factors, strict=True):
-        content = declared.table.get(s, {}).get(component)
-        if content is None or s in excluded or phase not in (None, model.species_phases[s]):
+    for i, s in enumerate(model.species):
+        content = declared.table[s].get(component)
+        if content is None or s in dropped or phase not in (None, model.species_phases[s]):
             continue
-        if keyword == "COD" and at_defaults[s].get(component, 0.0) <= 0.0:
-            continue
-        terms.append(_term(content, float(factor), s))
+        terms.append(_term(content, float(factors[i]), s))
     if not terms:
         raise KeyError(f"model '{model.name}' carries nothing measured as {keyword}")
     return " + ".join(terms)

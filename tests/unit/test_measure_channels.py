@@ -409,6 +409,15 @@ def test_composition_expressions_equal_the_channel_weights(name, keywords, reque
                 assert got == pytest.approx(expected[j], rel=1e-12, abs=0), (keyword, species)
 
 
+def test_a_content_parameter_at_zero_stays_in_the_expression(asm2d):
+    """asm2d's iP_SI defaults to 0, so SI weighs nothing in TP at the defaults,
+    yet the expression keeps its term: the parameter is an unknown there."""
+    from aquakin.plant.measures import composition_expression
+
+    assert asm2d.default_parameters()[asm2d.param_index["iP_SI"]] == 0.0
+    assert "iP_SI*[SI]" in composition_expression(asm2d, "TP").split(" + ")
+
+
 def test_a_composition_term_writes_its_unit_factor():
     """A model with ADM1's content units weighs kg COD by 1000."""
     from aquakin.plant.measures import _term
@@ -425,7 +434,7 @@ def test_a_composition_term_writes_its_unit_factor():
         ("asm1", {"keyword": "TSS"}, ValueError, "'TSS' is not a composition channel"),
         ("asm1", {"keyword": "COD", "phase": "gas"}, ValueError, "'gas' is not a phase"),
         ("asm1", {"keyword": "TP"}, KeyError, "carries nothing measured as TP"),
-        ("adm1", {"keyword": "COD"}, KeyError, "declares no composition"),
+        ("adm1", {"keyword": "COD"}, KeyError, "declares no composition: its COD has no expression in its parameters"),
     ],
 )
 def test_composition_expression_errors(name, kwargs, error, match, request):
