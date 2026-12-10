@@ -188,11 +188,12 @@ def _forward_sensitivity(plant, run, resolved_observables, p, free_idx, wrt, wrt
     return y_obs, dy
 
 
-def _reverse_sensitivity(plant, run, resolved_observables, p, free_idx, ic_idx, integrator, diff):
+def _reverse_sensitivity(plant, run, resolved_observables, p, free_idx, integrator, diff):
     """``(y_obs, dy_obs/dphysical)`` of one run from reverse-mode AD through
     ``plant.solve`` -- the forward model :meth:`Plant.calibrate` uses, so the
     two differentiate the same discrete solve. The columns are the parameters,
-    then the initial pools at the flat state slots ``ic_idx``."""
+    then the initial pools at the run's flat state slots ``run["ic_idx"]``."""
+    ic_idx = run["ic_idx"]
     fm = _PlantForwardModel(
         plant=plant,
         observables=resolved_observables,
@@ -654,7 +655,6 @@ class _PlantDesign:
             resolved_observables,
             p,
             self.free_idx,
-            self.runs[r]["ic_idx"],
             self.integrator,
             self.diff,
         )
