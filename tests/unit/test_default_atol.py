@@ -11,7 +11,7 @@ import jax.numpy as jnp
 import pytest
 
 import aquakin
-from aquakin.integrate._common import default_atol, resolve_layered_atol
+from aquakin.integrate._common import default_atol, resolve_layered_atol, resolve_state_atol
 
 
 def test_positive_for_normal_scales():
@@ -73,7 +73,7 @@ def test_layered_atol_none_tiles_per_component_floor():
     net = aquakin.load_model("asm1")
     n = net.n_species
     per_species = default_atol(net.default_concentrations())
-    got = resolve_layered_atol(net, None, 4)
+    got = resolve_layered_atol(net, None, 4, rtol=1e-6)
     assert got.shape == (4, n)
     assert jnp.allclose(got, jnp.tile(per_species, (4, 1)))
     # a g/m3 model's floor is far above the old fixed 1e-9 scalar
@@ -83,7 +83,7 @@ def test_layered_atol_none_tiles_per_component_floor():
 def test_layered_atol_scalar_broadcasts_to_full_state():
     net = aquakin.load_model("asm1")
     n = net.n_species
-    got = resolve_layered_atol(net, 1e-8, 3)
+    got = resolve_layered_atol(net, 1e-8, 3, rtol=1e-6)
     assert got.shape == (3, n)
     assert jnp.allclose(got, 1e-8)
 
@@ -92,7 +92,7 @@ def test_layered_atol_per_species_array_is_tiled():
     net = aquakin.load_model("asm1")
     n = net.n_species
     per_species = jnp.arange(1.0, n + 1.0)
-    got = resolve_layered_atol(net, per_species, 2)
+    got = resolve_layered_atol(net, per_species, 2, rtol=1e-6)
     assert got.shape == (2, n)
     assert jnp.allclose(got, jnp.tile(per_species, (2, 1)))
 
@@ -102,7 +102,7 @@ def test_layered_atol_full_state_array_is_accepted_verbatim():
     net = aquakin.load_model("asm1")
     n = net.n_species
     full = jnp.arange(1.0, 3 * n + 1.0).reshape(3, n)
-    got = resolve_layered_atol(net, full, 3)
+    got = resolve_layered_atol(net, full, 3, rtol=1e-6)
     assert got.shape == (3, n)
     assert jnp.array_equal(got, full)
 
@@ -113,7 +113,7 @@ def test_layered_atol_flat_full_state_array_is_reshaped():
     net = aquakin.load_model("asm1")
     n = net.n_species
     flat = jnp.arange(1.0, 3 * n + 1.0)
-    got = resolve_layered_atol(net, flat, 3)
+    got = resolve_layered_atol(net, flat, 3, rtol=1e-6)
     assert got.shape == (3, n)
     assert jnp.array_equal(got[1], flat[n : 2 * n])
     assert jnp.array_equal(got, flat.reshape(3, n))
@@ -122,7 +122,7 @@ def test_layered_atol_flat_full_state_array_is_reshaped():
 def test_layered_atol_rejects_wrong_shape():
     net = aquakin.load_model("asm1")
     with pytest.raises(ValueError, match="atol must be a scalar"):
-        resolve_layered_atol(net, jnp.ones(net.n_species + 1), 3)
+        resolve_layered_atol(net, jnp.ones(net.n_species + 1), 3, rtol=1e-6)
 
 
 def test_biofilm_reactor_default_atol_is_per_component():
@@ -169,3 +169,37 @@ def test_model_atol_explicit_scalar_default_still_uniform():
     net = aquakin.load_model("asm1")
     got = net.atol(default=1e-12)
     assert jnp.allclose(got, 1e-12)
+
+
+# --- the default floor follows rtol -------------------------------------------
+
+
+@pytest.mark.parametrize("rtol", [1e-6, 1e-9])
+def test_default_atol_of_every_resolver_is_rtol_of_the_magnitudes(rtol):
+    """``atol=None`` gives ``rtol`` times each component's typical magnitude, in
+    the single-vector and the layered resolvers and on the reactors."""
+    net = aquakin.load_model("asm1")
+    expected = default_atol(net.default_concentrations(), atol_factor=rtol)
+    assert jnp.array_equal(resolve_state_atol(net, None, rtol=rtol), expected)
+    assert jnp.array_equal(resolve_layered_atol(net, None, 3, rtol=rtol), jnp.tile(expected, (3, 1)))
+    settings = aquakin.SolverSettings(rtol=rtol)
+    batch = aquakin.BatchReactor(net, aquakin.SpatialConditions.uniform(T=293.15), settings=settings)
+    assert jnp.array_equal(batch.atol, expected)
+    biofilm = aquakin.BiofilmReactor(
+        net,
+        aquakin.SpatialConditions.uniform(T=293.15),
+        n_layers=3,
+        thickness=8e-4,
+        area_per_volume=50.0,
+        diffusivity=1e-4,
+        boundary_layer=1e-4,
+        settings=settings,
+    )
+    assert jnp.array_equal(biofilm.atol, jnp.tile(expected, (4, 1)))
+
+
+def test_an_explicit_atol_does_not_follow_rtol():
+    net = aquakin.load_model("asm1")
+    assert resolve_state_atol(net, 1e-8, rtol=1e-3) == 1e-8
+    per_species = jnp.linspace(1e-9, 1e-8, net.n_species)
+    assert jnp.array_equal(resolve_state_atol(net, per_species, rtol=1e-3), per_species)

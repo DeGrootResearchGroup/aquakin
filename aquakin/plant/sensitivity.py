@@ -1126,7 +1126,11 @@ def solve_sensitivity(
 
     rtol = settings.rtol
     atol = settings.atol
-    atol_arr = plant._default_atol(y0) if atol is None else jnp.asarray(atol, dtype=float)
+    atol_arr = (
+        plant._default_atol(y0, atol_factor=rtol)
+        if atol is None
+        else jnp.asarray(atol, dtype=float)
+    )
     atol_arr = jnp.broadcast_to(atol_arr, y0.shape)
     te = jnp.asarray([t1]) if t_eval is None else jnp.asarray(t_eval)
     # The Jacobian of the staggered corrector only steers its Newton iterations,

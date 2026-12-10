@@ -100,7 +100,7 @@ class CFDReactor(SolverAttributes):
         if on_nan not in ("raise", "ignore"):
             raise ValueError(f"on_nan must be 'raise' or 'ignore', got {on_nan!r}")
         init_solver_settings(self, model, settings)
-        self.atol = resolve_state_atol(model, settings.atol)
+        self.atol = resolve_state_atol(model, settings.atol, rtol=settings.rtol)
         self.on_nan = on_nan
         # Cache jit-compiled vmapped step keyed on n_cells.
         self._jit_cache: dict[int, Callable] = {}

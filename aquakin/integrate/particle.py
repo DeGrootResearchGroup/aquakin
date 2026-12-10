@@ -133,7 +133,7 @@ class ParticleTrackReactor(GradientCheckMixin):
         self.n_save = int(n_save) if n_save is not None else track.n_points
         if self.n_save < 2:
             raise ValueError(f"n_save must be >= 2, got {self.n_save}")
-        self.atol = resolve_state_atol(model, settings.atol)
+        self.atol = resolve_state_atol(model, settings.atol, rtol=settings.rtol)
 
     def solve(self, C0: jnp.ndarray, *, params: jnp.ndarray | None = None) -> TrackSolution:
         """

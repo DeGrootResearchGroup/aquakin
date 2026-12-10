@@ -136,14 +136,15 @@ def _solve_initial_state(self, y0):
     return y0
 
 
-def _solve_start(self, params, y0, atol):
+def _solve_start(self, params, y0, atol, rtol):
     """The parameters, initial state and absolute tolerance a solve starts from.
 
     Builds the layouts, pads ``params`` (default :meth:`default_parameters`),
     checks ``y0`` (default the per-unit initial states) and resolves ``atol``:
-    ``None`` is a per-component noise floor scaled off the operating magnitudes
-    (the warm start and the per-unit defaults), so a g/m³ plant solves without
-    a fixed tiny floor forcing the step ceiling.
+    ``None`` is a per-component noise floor, ``rtol`` times the operating
+    magnitudes (the warm start and the per-unit defaults), so a g/m³ plant
+    solves without a fixed tiny floor forcing the step ceiling, and tightening
+    ``rtol`` tightens the floor with it.
 
     Returns
     -------
@@ -154,7 +155,7 @@ def _solve_start(self, params, y0, atol):
     params = self.default_parameters() if params is None else self._coerce_params(params)
     y0 = _solve_initial_state(self, y0)
     if atol is None:
-        return params, y0, self._default_atol(y0)
+        return params, y0, self._default_atol(y0, atol_factor=rtol)
     return params, y0, _coerce_atol(atol, self._total_state_size)
 
 
@@ -252,8 +253,10 @@ def solve(
     params : jnp.ndarray, optional
         Flat plant parameter vector. Defaults to :meth:`default_parameters`.
     rtol, atol : float or array, optional
-        Solver tolerances. ``atol=None`` auto-scales a per-component noise
-        floor off the operating magnitudes.
+        Solver tolerances. ``atol=None`` sets a per-component noise floor of
+        ``rtol`` times each state's operating magnitude, so ``rtol`` alone sets
+        the accuracy; tighten it, not ``atol``, for a more accurate solve or
+        gradient.
     y0 : jnp.ndarray, optional
         Warm-start initial state (e.g. a previously-computed steady state),
         shape ``(total_state_size,)``. Defaults to the per-unit initial states.
@@ -335,7 +338,7 @@ def solve(
     # DifferentiationConfig -> the internal gradient / adjoint routing, a pure
     # decode of (mode, method); the combination checks are _validate_solve_args.
     gradient, adjoint, adjoint_max_steps, adjoint_low_memory = self._resolve_diff_config(diff)
-    params, y0, atol_eff = _solve_start(self, params, y0, atol)
+    params, y0, atol_eff = _solve_start(self, params, y0, atol, rtol)
     t0, t1, t_eval, _time_factor = _native_window(self, t_span, t_eval, time_unit, dtmax)
     events = _window_events(self, events, t0, t1, _time_factor)
     # Reject incompatible argument combinations BEFORE any concrete solve work

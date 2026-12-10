@@ -378,12 +378,13 @@ def warn_if_dtmax_not_rescaled(dtmax, native_unit, requested_unit, factor) -> No
     )
 
 
-def resolve_state_atol(model, atol):
+def resolve_state_atol(model, atol, *, rtol):
     """Resolve the ``atol`` for a reactor whose state is one ``(n_species,)``
     concentration vector.
 
-    ``atol=None`` -> the per-component :func:`default_atol` noise floor scaled off
-    the model's reference concentrations (so a g/m³ ASM model and a mol/L
+    ``atol=None`` -> the per-component :func:`default_atol` noise floor, ``rtol``
+    times the model's reference concentrations (so tightening ``rtol`` tightens
+    the floor with it, and ``rtol`` alone sets the solve's accuracy) (so a g/m³ ASM model and a mol/L
     ozone model each get sensible tolerances without hand-tuning, instead of a
     fixed scalar that is ~9 orders too tight for g/m³ states). An explicit scalar
     or ``(n_species,)`` array is validated and returned verbatim. Shared by every
@@ -393,13 +394,13 @@ def resolve_state_atol(model, atol):
     tiled across compartments) instead.
     """
     return (
-        default_atol(model.default_concentrations())
+        default_atol(model.default_concentrations(), atol_factor=rtol)
         if atol is None
         else _coerce_atol(atol, model.n_species)
     )
 
 
-def resolve_layered_atol(model, atol, n_compartments):
+def resolve_layered_atol(model, atol, n_compartments, *, rtol):
     """Resolve the ``atol`` for a reactor whose state stacks ``n_compartments``
     copies of the model's ``(n_species,)`` concentration vector (the layered
     :class:`~aquakin.BiofilmReactor`: a bulk plus per-depth-layer states).
@@ -417,7 +418,7 @@ def resolve_layered_atol(model, atol, n_compartments):
     n = model.n_species
     nc = int(n_compartments)
     if atol is None:
-        per_species = default_atol(model.default_concentrations())  # (n,)
+        per_species = default_atol(model.default_concentrations(), atol_factor=rtol)  # (n,)
         return jnp.tile(per_species, (nc, 1))
     arr = jnp.asarray(atol, dtype=float)
     if arr.ndim == 0:

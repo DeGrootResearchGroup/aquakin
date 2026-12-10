@@ -123,7 +123,7 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
         self.n_points = int(n_points)
         self.length = float(length)
         self.velocity = float(velocity)
-        self.atol = resolve_state_atol(model, settings.atol)
+        self.atol = resolve_state_atol(model, settings.atol, rtol=settings.rtol)
 
         self.n_locations = max(conditions.n_locations, 1)
         if self.n_locations == 1:
