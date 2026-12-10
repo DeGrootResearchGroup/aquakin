@@ -194,7 +194,8 @@ constant.
   return a wrong small fraction. Widen the check only with an exact step,
   never by evaluating at random points, which proves nothing.
 - **`certify` claims every verdict only when `span == n - rank`**: the rank test
-  bounds the generic rank from below, the symmetries from above.
+  bounds the generic rank from below, the symmetries from above. Likewise
+  `identifiable_functions` claims `complete` only on such a certificate.
 - **Modular arithmetic lives in `core/modular.py`**; do not write another
   Gaussian elimination mod a prime.
 - **Derive the insufficient sensor sets from the minimal sufficient ones**

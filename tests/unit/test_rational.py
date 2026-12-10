@@ -33,6 +33,7 @@ from aquakin.core.rational import (
     _convert,
     _fix,
     exact,
+    fix_parameters,
     rational_system,
 )
 from aquakin.core.rational_expr import (
@@ -633,3 +634,24 @@ def test_a_node_that_is_not_a_function_is_a_type_error(simple_model):
     fixed = _fix(simple_model, None, {}, {}, None, None)
     with pytest.raises(TypeError, match="_Unknown is neither a leaf nor a function"):
         _convert(_Unknown(), "A_to_B", fixed, temperature=True)
+
+
+def test_fixing_a_parameter_matches_exporting_it_as_known(one_rate):
+    """Fixing ``k`` after the export gives the system exported with ``k``
+    known: the same right-hand side, observable and parameter lists."""
+    model = one_rate("k * [A]")
+    fixed = fix_parameters(
+        rational_system(model, observables={"kB": "k * [B]"}), {"k": Q(1, 2)}
+    )
+    known = rational_system(model, known_parameters={"k": 0.5}, observables={"kB": "k * [B]"})
+    assert fixed.rhs == known.rhs and fixed.rates == known.rates
+    assert fixed.observables == known.observables
+    assert fixed.parameters == known.parameters == ()
+    assert fixed.known_parameters == {"k": Q(1, 2)}
+    assert fixed.evaluate({"A": Q(3), "B": Q(1)}, {}) == {"A": Q(-3, 2), "B": Q(3, 2)}
+
+
+def test_fixing_refuses_a_name_that_is_not_an_unknown_parameter(one_rate):
+    system = rational_system(one_rate("k * [A]"), known_parameters={"k": 0.5})
+    with pytest.raises(KeyError, match="'k' is not an unknown parameter of 'one_rate'"):
+        fix_parameters(system, {"k": Q(1)})

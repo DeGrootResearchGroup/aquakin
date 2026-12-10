@@ -10,7 +10,7 @@ since a zero test does not need it; the expansion is meant for small expressions
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -138,9 +138,14 @@ class Polynomial:
             total = (total + term) % q
         return total
 
-    def to_text(self) -> str:
-        """The polynomial as text, variables by name: terms by degree, then by
-        name, the constant last (``"2*a - 3/2*b*c - 1"``).
+    def to_text(self, name: Callable[[Symbol], str] | None = None) -> str:
+        """The polynomial as text: terms by degree, then by name, the constant
+        last (``"2*a - 3/2*b*c - 1"``).
+
+        Parameters
+        ----------
+        name : callable, optional
+            Writes a variable; its name when omitted.
 
         Examples
         --------
@@ -151,26 +156,27 @@ class Polynomial:
         """
         if not self.terms:
             return "0"
+        spell = name or (lambda v: v.name)
 
         def order(m: Monomial) -> tuple:
-            return (not m, sum(n for _, n in m), _monomial_text(m))
+            return (not m, sum(n for _, n in m), _monomial_text(m, spell))
 
         parts = []
         for m in sorted(self.terms, key=order):
-            c, name = self.terms[m], _monomial_text(m)
+            c, text = self.terms[m], _monomial_text(m, spell)
             sign = "-" if c < 0 else "+"
             if not m:
                 parts.append(f"{sign} {abs(c)}")
             elif abs(c) == 1:
-                parts.append(f"{sign} {name}")
+                parts.append(f"{sign} {text}")
             else:
-                parts.append(f"{sign} {abs(c)}*{name}")
+                parts.append(f"{sign} {abs(c)}*{text}")
         text = " ".join(parts)
         return text[2:] if text.startswith("+ ") else "-" + text[2:]
 
 
-def _monomial_text(m: Monomial) -> str:
-    return "*".join(v.name if n == 1 else f"{v.name}**{n}" for v, n in m)
+def _monomial_text(m: Monomial, spell: Callable[[Symbol], str]) -> str:
+    return "*".join(spell(v) if n == 1 else f"{spell(v)}**{n}" for v, n in m)
 
 
 @dataclass(frozen=True)

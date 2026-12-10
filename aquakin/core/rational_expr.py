@@ -284,6 +284,39 @@ def symbols(expr: Expr) -> set[Symbol]:
     return set().union(*(symbols(child) for child in _children(expr)))
 
 
+def substitute(expr: Expr, values: Mapping[Symbol, Expr]) -> Expr:
+    """``expr`` with each symbol in ``values`` replaced by its expression.
+
+    Parameters
+    ----------
+    expr : Expr
+        The expression.
+    values : Mapping[Symbol, Expr]
+        The replacements; other symbols are kept.
+
+    Returns
+    -------
+    Expr
+        The result, simplified as :func:`add`, :func:`mul` and :func:`power`
+        simplify.
+
+    Examples
+    --------
+    >>> k, x = Symbol("parameter", "k"), Symbol("state", "x")
+    >>> substitute(add(mul(k, x), k), {k: Const(Fraction(2))})
+    Sum(terms=(Product(factors=(Const(value=Fraction(2, 1)), Symbol(kind='state', name='x'))), Const(value=Fraction(2, 1))))
+    """
+    if isinstance(expr, Symbol):
+        return values.get(expr, expr)
+    if isinstance(expr, Const):
+        return expr
+    if isinstance(expr, Sum):
+        return add(*(substitute(t, values) for t in expr.terms))
+    if isinstance(expr, Product):
+        return mul(*(substitute(f, values) for f in expr.factors))
+    return power(substitute(expr.base, values), expr.exponent)
+
+
 def _children(expr: Sum | Product | Power) -> tuple[Expr, ...]:
     if isinstance(expr, Sum):
         return expr.terms

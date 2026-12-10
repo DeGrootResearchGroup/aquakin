@@ -86,6 +86,7 @@ from aquakin.core.rational_expr import (
     mul,
     neg,
     rational_power,
+    substitute,
     symbols,
     to_text,
 )
@@ -413,10 +414,7 @@ def rational_system(
         for name, ast in zip(model.reaction_names, model.rate_asts, strict=True)
     )
     stoichiometry = _stoichiometry(fixed)
-    rhs = tuple(
-        add(*(mul(row[j], rate) for row, rate in zip(stoichiometry, rates, strict=True)))
-        for j in range(model.n_species)
-    )
+    rhs = _rhs(rates, stoichiometry, model.n_species)
     measured = {name: _observable(name, text, fixed) for name, text in (observables or {}).items()}
     used = [s.name for f in (*rhs, *measured.values()) for s in symbols(f) if s.kind == "parameter"]
     new = sorted(set(used) - set(model.parameters))
@@ -432,6 +430,63 @@ def rational_system(
         known_parameters={k: exact(v) for k, v in fixed.known.items()},
         substitutions=dict(substitutions or {}),
         observables=measured,
+    )
+
+
+def _rhs(
+    rates: tuple[Expr, ...], stoichiometry: tuple[tuple[Expr, ...], ...], n_species: int
+) -> tuple[Expr, ...]:
+    """``dC/dt`` per species, ``sum_r stoichiometry[r][j] * rates[r]``."""
+    return tuple(
+        add(*(mul(row[j], rate) for row, rate in zip(stoichiometry, rates, strict=True)))
+        for j in range(n_species)
+    )
+
+
+def fix_parameters(system: RationalSystem, values: Mapping[str, Fraction]) -> RationalSystem:
+    """The same system with some unknown parameters held at known values.
+
+    Parameters
+    ----------
+    system : RationalSystem
+        The exported reaction term.
+    values : Mapping[str, Fraction]
+        A value for each parameter to fix, by name.
+
+    Returns
+    -------
+    RationalSystem
+        The system with those parameters written as constants, everywhere
+        (rates, stoichiometry, observables), and added to
+        ``known_parameters``.
+
+    Raises
+    ------
+    KeyError
+        If a name is not an unknown parameter of the system.
+
+    Examples
+    --------
+    >>> import aquakin
+    >>> from fractions import Fraction
+    >>> system = rational_system(aquakin.load_model_from_file("tests/fixtures/simple_model.yaml"))
+    >>> print(fix_parameters(system, {"A_to_B.k": Fraction(1, 2)}).to_text().splitlines()[0])
+    d[A]/dt = (-1/2)*[A]
+    """
+    for name in values:
+        if name not in system.parameters:
+            raise KeyError(f"'{name}' is not an unknown parameter of '{system.model_name}'.")
+    known = {Symbol("parameter", k): Const(Fraction(v)) for k, v in values.items()}
+    rates = tuple(substitute(r, known) for r in system.rates)
+    stoichiometry = tuple(tuple(substitute(e, known) for e in row) for row in system.stoichiometry)
+    return dataclasses.replace(
+        system,
+        parameters=tuple(p for p in system.parameters if p not in values),
+        rates=rates,
+        stoichiometry=stoichiometry,
+        rhs=_rhs(rates, stoichiometry, len(system.states)),
+        known_parameters={**system.known_parameters, **{k: Fraction(v) for k, v in values.items()}},
+        observables={k: substitute(h, known) for k, h in system.observables.items()},
     )
 
 

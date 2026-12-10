@@ -58,6 +58,10 @@ aquakin/
 │   │   │                            #   find_parametric_symmetries() (pointwise null
 │   │   │                            #   space, support, lifted ansatz),
 │   │   │                            #   prove_identifiability() (both searches + certify)
+│   │   ├── identifiable_functions.py # identifiable_functions() (invariants of the
+│   │   │                            #   proved symmetries, complete when their gradients
+│   │   │                            #   reach the rank), reparameterize() (fix one
+│   │   │                            #   coordinate per symmetry; the rest certified)
 │   │   ├── sensor_sets.py           # minimal sensor sets: sensor_lattice() screens
 │   │   │                            #   every subset of candidates, certify_sensor_sets()
 │   │   │                            #   proves the minimal sufficient and maximal
