@@ -364,3 +364,81 @@ def test_every_keyword_has_its_own_weights(asm2d):
         assert np.any(seen[keyword]) and not np.array_equal(seen[keyword], tss), keyword
     for keyword in ("Q", "T"):
         assert not np.any(seen[keyword]), keyword
+
+
+# --- composition channels as exact expressions -------------------------------
+
+
+def test_asm1_tkn_and_soluble_cod_expressions_are_the_bsm1_definitions(asm1):
+    """BSM1 defines TKN = SNH + SND + XND + i_XB (XB_H + XB_A) + i_XP (XP + XI),
+    and the soluble COD of a filtered sample is SI + SS."""
+    from aquakin.plant.measures import composition_expression
+
+    assert composition_expression(asm1, "TKN") == (
+        "i_XP*[XI] + i_XB*[XB_H] + i_XB*[XB_A] + i_XP*[XP] + [SNH] + [SND] + [XND]"
+    )
+    assert composition_expression(asm1, "COD", phase="soluble") == "[SI] + [SS]"
+
+
+@pytest.mark.parametrize(
+    ("name", "keywords"),
+    [("asm1", ("COD", "TKN", "NOx", "TN")), ("asm2d", ("COD", "TKN", "NOx", "TN", "TP"))],
+)
+def test_composition_expressions_equal_the_channel_weights(name, keywords, request):
+    """Read exactly, each expression's weight on each species is the channel's,
+    at the default parameters and at others (asm2d's TP reads 1 / fMeP_PO4_MW,
+    which is not affine)."""
+    from fractions import Fraction
+
+    from aquakin.core.rational import exact, rational_system
+    from aquakin.core.rational_expr import Symbol, evaluate
+    from aquakin.plant.measures import _composition_weights, composition_expression
+
+    model = request.getfixturevalue(name)
+    system = rational_system(
+        model, observables={k: composition_expression(model, k) for k in keywords}
+    )
+    defaults = np.asarray(model.default_parameters())
+    for params in (defaults, defaults * 1.05):
+        values = {Symbol("parameter", p): exact(params[model.param_index[p]]) for p in system.parameters}
+        for keyword in keywords:
+            expected = _composition_weights(model, keyword, params)
+            for j, species in enumerate(model.species):
+                point = {**values, **{Symbol("state", s): Fraction(s == species) for s in model.species}}
+                got = float(evaluate(system.output(keyword), point))
+                assert got == pytest.approx(expected[j], rel=1e-12, abs=0), (keyword, species)
+
+
+def test_a_content_parameter_at_zero_stays_in_the_expression(asm2d):
+    """asm2d's iP_SI defaults to 0, so SI weighs nothing in TP at the defaults,
+    yet the expression keeps its term: the parameter is an unknown there."""
+    from aquakin.plant.measures import composition_expression
+
+    assert asm2d.default_parameters()[asm2d.param_index["iP_SI"]] == 0.0
+    assert "iP_SI*[SI]" in composition_expression(asm2d, "TP").split(" + ")
+
+
+def test_a_composition_term_writes_its_unit_factor():
+    """A model with ADM1's content units weighs kg COD by 1000."""
+    from aquakin.plant.measures import _term
+
+    assert _term("i_X", 1000.0, "X") == "i_X*1000.0*[X]"
+    assert _term(0.5, 1.0, "X") == "0.5*[X]"
+    assert _term("1 / f", 1.0, "X") == "(1 / f)*[X]"
+    assert _term(1.0, 1.0, "X") == "[X]"
+
+
+@pytest.mark.parametrize(
+    ("name", "kwargs", "error", "match"),
+    [
+        ("asm1", {"keyword": "TSS"}, ValueError, "'TSS' is not a composition channel"),
+        ("asm1", {"keyword": "COD", "phase": "gas"}, ValueError, "'gas' is not a phase"),
+        ("asm1", {"keyword": "TP"}, KeyError, "carries nothing measured as TP"),
+        ("adm1", {"keyword": "COD"}, KeyError, "declares no composition: its COD has no expression in its parameters"),
+    ],
+)
+def test_composition_expression_errors(name, kwargs, error, match, request):
+    from aquakin.plant.measures import composition_expression
+
+    with pytest.raises(error, match=match):
+        composition_expression(request.getfixturevalue(name), **kwargs)

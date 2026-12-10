@@ -8,6 +8,7 @@ import pytest
 from hypothesis import settings
 
 import aquakin
+from aquakin.core.rational import rational_system
 from aquakin.integrate.calibration.config import _SweepPoint
 
 from . import jit_maps, mem_watchdog
@@ -184,6 +185,20 @@ def asm2d():
 def asm2d_chemp():
     """The shipped ASM2d with saturation-driven chemical-P precipitation."""
     return aquakin.load_model("asm2d_chemp")
+
+
+@pytest.fixture(scope="session")
+def asm3():
+    """The shipped ASM3."""
+    return aquakin.load_model("asm3")
+
+
+@pytest.fixture(scope="session")
+def nitrogen_hydrolysis():
+    """``nitrogen_hydrolysis.yaml`` as an exact rational system, measured
+    through ``TKN = N + iX X + iI I``, which its hydrolysis conserves."""
+    model = aquakin.load_model_from_file(FIXTURES / "nitrogen_hydrolysis.yaml")
+    return rational_system(model, observables={"TKN": "[N] + iX*[X] + iI*[I]"})
 
 
 @pytest.fixture(scope="session")

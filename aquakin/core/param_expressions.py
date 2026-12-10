@@ -10,6 +10,7 @@ parameter vector alone.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import jax.numpy as jnp
 import numpy as np
@@ -77,20 +78,35 @@ def _unresolved_params(ast: ASTNode, rxn_name: str, param_index: dict) -> list[s
     ]
 
 
-def _params_only_callable(inner):
-    """Adapt a full rate callable to a ``(params,)``-only callable.
+@dataclass(frozen=True, eq=False)
+class ParamExpression:
+    """A compiled expression of parameters: ``expr(params)`` is its value.
 
-    The expression is compiled as an ordinary rate AST but reads only
-    ``params``; this wraps it to be called with just the parameter vector,
-    supplying the shared empty state and conditions. A module-level factory
-    (rather than a closure defined in a compile loop) so the captured ``inner``
-    binds per call.
+    Keeps the parsed expression and the reaction it belongs to beside the
+    compiled callable, so a reader that needs the expression itself (the exact
+    rational export in :mod:`aquakin.core.rational`) reads the same tree the
+    callable was compiled from. Compared by identity, like the function it
+    replaces.
+
+    Attributes
+    ----------
+    ast : ASTNode
+        The parsed expression.
+    reaction_name : str
+        The reaction whose local parameters a bare name resolves to first;
+        ``""`` for a model-level expression.
+    inner : callable
+        The compiled rate callable ``inner(C, params, condition_arrays,
+        loc_idx)``, which reads only ``params``.
     """
 
-    def _params_only(p):
-        return inner(_EMPTY_C, p, _EMPTY_COND, 0)
+    ast: ASTNode
+    reaction_name: str
+    inner: Callable
 
-    return _params_only
+    def __call__(self, params):
+        """The expression's value at the parameter vector ``params``."""
+        return self.inner(_EMPTY_C, params, _EMPTY_COND, 0)
 
 
 def compile_param_expression(
@@ -113,8 +129,9 @@ def compile_param_expression(
 
     Returns
     -------
-    callable
-        ``f(params)``, the expression's value at a parameter vector.
+    ParamExpression
+        ``f(params)``, the expression's value at a parameter vector; it also
+        carries the parsed expression.
 
     Raises
     ------
@@ -142,4 +159,4 @@ def compile_param_expression(
         condition_fields=frozenset(),  # conditions not allowed
         reaction_name=reaction_name,
     )
-    return _params_only_callable(ast.compile(ctx))
+    return ParamExpression(ast, reaction_name, ast.compile(ctx))

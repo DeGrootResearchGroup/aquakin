@@ -170,6 +170,38 @@ dependency, built on the precedence above. Species are written in square
 brackets (`[O3]`), condition fields in braces, and a bare identifier is a rate
 constant.
 
+## The exact rational export (`core/rational.py`)
+
+- **It writes a node as a rational function only through `_RATIONAL_NODES`**,
+  and `tests/unit/test_rational.py` checks every entry against the node's `op`.
+  A new node that is rational (a Hill term, say) gets an entry there; until it
+  has one, the export refuses it, which is safe.
+- **Anything of a fixed value is folded by the node's own `op`** (conditions,
+  known parameters), never re-derived, and written with `exact` (the shortest
+  decimal of the float, the number as a model file writes it).
+- **It must equal `dCdt` where it holds**: every shipped model is either
+  exported and compared with `dCdt`, or refused for a recorded reason
+  (`SHIPPED` in that test); a new shipped model gets an entry.
+- **The rank test claims a certificate only for full rank.** Reduction modulo
+  a prime and evaluation at a point can only lower a rank, so full column rank
+  proves identifiability and a deficiency is only probable. Do not report a
+  deficiency as proved; it needs an exhibited symmetry.
+- **Stop early on a repeated rank only when every coordinate is a column**
+  (all initial states unknown): the observability chain's stabilization does
+  not hold for a projection onto the parameters.
+- **A symmetry is a candidate until `verify_symmetry` proves it**, whichever
+  search found it (both build their conditions with `_Ansatz`): a lift can
+  return a wrong small fraction. Widen the check only with an exact step,
+  never by evaluating at random points, which proves nothing.
+- **`certify` claims every verdict only when `span == n - rank`**: the rank test
+  bounds the generic rank from below, the symmetries from above. Likewise
+  `identifiable_functions` claims `complete` only on such a certificate.
+- **Modular arithmetic lives in `core/modular.py`**; do not write another
+  Gaussian elimination mod a prime.
+- **Derive the insufficient sensor sets from the minimal sufficient ones**
+  (`SensorLattice.insufficient`), never from the screen: only then do the two
+  proved families classify every subset.
+
 ## Structural Jacobian patterns (`core/jacobian_pattern.py`)
 
 - **The tracer must never miss a nonzero.** A primitive without a precise rule

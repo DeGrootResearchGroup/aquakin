@@ -35,7 +35,41 @@ aquakin/
 │   │   │                            #   a derived param-expression for yield-dependent)
 │   │   ├── param_expressions.py     # expressions of parameters and numbers (a
 │   │   │                            #   stoichiometric coefficient, a composition
-│   │   │                            #   content): validate + compile to f(params)
+│   │   │                            #   content): validate + compile to a ParamExpression
+│   │   │                            #   (f(params), keeping its parsed AST)
+│   │   ├── rational_expr.py         # exact rational expressions (Fraction constants,
+│   │   │                            #   symbols, sums, products, integer powers):
+│   │   │                            #   builders that fold exactly, exact roots,
+│   │   │                            #   evaluation in any field, infix text
+│   │   ├── rational.py              # rational_system(): a model's reaction term as an
+│   │   │                            #   exact rational system at fixed conditions
+│   │   │                            #   (known parameters, substitutions, an operating
+│   │   │                            #   point for min/max) and named observables (a TKN),
+│   │   │                            #   for identifiability analysis
+│   │   ├── structural_identifiability.py # local_identifiability(): exact rank test of a
+│   │   │                            #   batch experiment (output Taylor series as jets
+│   │   │                            #   mod a prime; full rank is a certificate);
+│   │   │                            #   StructuralIdentifiability.jl model writer
+│   │   ├── symmetries.py            # affine output symmetries of a batch experiment:
+│   │   │                            #   find_symmetries() (mod-p search, lifted),
+│   │   │                            #   verify_symmetry() (exact proof), certify()
+│   │   │                            #   (with the rank test: every verdict proved)
+│   │   ├── parametric_symmetries.py # symmetries with polynomial coefficients:
+│   │   │                            #   find_parametric_symmetries() (pointwise null
+│   │   │                            #   space, support, lifted ansatz),
+│   │   │                            #   prove_identifiability() (both searches + certify)
+│   │   ├── identifiable_functions.py # identifiable_functions() (invariants of the
+│   │   │                            #   proved symmetries, complete when their gradients
+│   │   │                            #   reach the rank), reparameterize() (fix one
+│   │   │                            #   coordinate per symmetry; the rest certified)
+│   │   ├── sensor_sets.py           # minimal sensor sets: sensor_lattice() screens
+│   │   │                            #   every subset of candidates, certify_sensor_sets()
+│   │   │                            #   proves the minimal sufficient and maximal
+│   │   │                            #   insufficient sets (so every subset)
+│   │   ├── modular.py               # linear algebra mod a prime (row echelon, rank,
+│   │   │                            #   null space), CRT and rational reconstruction
+│   │   ├── polynomial.py            # exact multivariate polynomials and rational
+│   │   │                            #   functions, for zero tests of small expressions
 │   │   ├── declared_composition.py  # a model's declared species composition,
 │   │   │                            #   compiled once, evaluated at a parameter vector
 │   │   │                            #   and a COD convention
