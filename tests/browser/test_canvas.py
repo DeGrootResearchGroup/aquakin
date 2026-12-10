@@ -94,12 +94,33 @@ def test_a_unit_and_its_wires_are_one_removal(page):
     expect(_undo(page)).to_be_disabled()
 
 
-def test_backspace_does_not_delete(page):
+def test_backspace_on_the_canvas_removes_the_selected_unit(page):
+    """A Mac keyboard's delete key sends Backspace: on the canvas it removes
+    like Delete, as one removal."""
     _unit(page, "tank3").click()
     page.keyboard.press("Backspace")
-    page.wait_for_timeout(500)
+    _counts(page, 9, 9)
+    expect(page.locator(NODE)).to_have_count(9)
+    _undo(page).click()
     _counts(page, 10, 11)
-    expect(page.locator(NODE)).to_have_count(10)
+
+
+def test_backspace_in_a_dialog_does_not_reach_the_canvas(page):
+    """A unit stays selected behind a dialog; Backspace pressed there (on one
+    of its buttons, not a text field) removes nothing."""
+    _unit(page, "tank3").click()
+    page.get_by_role("button", name="New project").click()
+    create = page.locator(".v-dialog").get_by_role("button", name="Create")
+    create.focus()
+    page.keyboard.press("Backspace")
+    page.keyboard.press("Escape")
+    expect(create).to_be_hidden()
+    # The unit is still there and still selected: Backspace on the canvas now
+    # removes it, so nothing was removed before.
+    _counts(page, 10, 11)
+    _unit(page, "tank3").click()
+    page.keyboard.press("Backspace")
+    _counts(page, 9, 9)
 
 
 def test_a_removal_python_makes_is_not_echoed_back(page):
