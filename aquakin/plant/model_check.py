@@ -12,9 +12,11 @@ two cannot disagree about a model. It reports, in order:
 2. the **unit audit** (:meth:`~aquakin.core.model.CompiledModel.check_units`),
    with the reactions the model acknowledges (``units_acknowledged:``) apart;
 3. the **conservation audit**: every conserved quantity of the model's
-   composition table (:meth:`~aquakin.core.model.CompiledModel.check_conservation`,
-   which counts the nitrogen and COD leaving as untracked N2 gas). A model with
-   no composition is reported as not checked, never as passing.
+   composition table (:func:`~aquakin.utils.balance.conservation_findings`,
+   which counts the nitrogen and COD leaving as untracked N2 gas), with the
+   imbalances the model acknowledges (``conservation_acknowledged:``) apart and
+   an acknowledgement that covers no imbalance reported as a finding. A model
+   with no composition is reported as not checked, never as passing.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from collections import defaultdict
 from typing import TYPE_CHECKING
 
 from aquakin.plant.model_edit import _compiled, _error, _load_errors, _model_text
+from aquakin.utils.balance import conservation_findings
 
 if TYPE_CHECKING:
     from aquakin.core.model import CompiledModel
@@ -68,18 +71,45 @@ def _conservation(model: CompiledModel) -> dict:
             ),
         }
     quantities = sorted({q for content in composition.values() for q in content})
-    found = model.check_conservation()
+    found, held, stale = conservation_findings(model, composition)
+    findings = [
+        {
+            "reaction": r,
+            "quantity": q,
+            "imbalance": v,
+            "message": f"{r}: {q} not conserved (imbalance {v:+.3g} per unit rate)",
+        }
+        for r, q, v in found
+    ]
+    findings += [
+        {
+            "reaction": a.reaction,
+            "quantity": a.quantity,
+            "imbalance": a.residual,
+            "message": (
+                f"{a.reaction}: conservation_acknowledged {a.quantity} acknowledges "
+                f"nothing: remove it"
+                + (
+                    ""
+                    if a.quantity in quantities
+                    else f" (the model has no quantity {a.quantity!r})"
+                )
+            ),
+        }
+        for a in stale
+    ]
     return {
         "checked": True,
         "quantities": quantities,
-        "findings": [
+        "findings": findings,
+        "acknowledged": [
             {
-                "reaction": r,
-                "quantity": q,
-                "imbalance": v,
-                "message": f"{r}: {q} not conserved (imbalance {v:+.3g} per unit rate)",
+                "reaction": a.reaction,
+                "quantity": a.quantity,
+                "imbalance": a.residual,
+                "reason": a.reason,
             }
-            for r, q, v in found
+            for a in held
         ],
     }
 
@@ -107,9 +137,12 @@ def check_model(model: str | None = None, path=None) -> dict:
         ``units_acknowledged`` (``{"reaction", "reason", "findings"}`` per
         reaction whose ``units_acknowledged:`` holds its findings back) and
         ``conservation``: ``checked``, and either ``reason`` (why it was not)
-        or the ``quantities`` balanced and the ``findings``, each
-        ``{"reaction", "quantity", "imbalance", "message"}``, the imbalance in
-        the quantity's measure per unit of the reaction's rate.
+        or the ``quantities`` balanced, the ``findings``, each
+        ``{"reaction", "quantity", "imbalance", "message"}`` (the imbalance in
+        the quantity's measure per unit of the reaction's rate; an
+        acknowledgement that covers no imbalance is a finding too), and the
+        ``acknowledged`` imbalances, each ``{"reaction", "quantity",
+        "imbalance", "reason"}``, which do not count against ``ok``.
 
     Raises
     ------

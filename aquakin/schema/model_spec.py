@@ -276,6 +276,14 @@ class ReactionSpec(BaseModel):
     # value moves the reaction's ``check_units`` findings out of the default
     # result, keeping them visible with ``include_acknowledged=True``.
     units_acknowledged: str = ""
+    # Per conserved quantity (``COD``, ``N``, ...), a written reason this
+    # reaction knowingly does not conserve it (a gas leaving through an open
+    # boundary, concentrations in two volumes). A non-empty reason moves that
+    # quantity's ``check_conservation`` finding out of the default result,
+    # keeping it visible with ``include_acknowledged=True``; an empty one
+    # acknowledges nothing, so a model that ``extends:`` this one can drop an
+    # acknowledgement it inherits.
+    conservation_acknowledged: dict[str, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _stoichiometry_non_empty(self) -> ReactionSpec:

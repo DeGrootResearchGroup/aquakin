@@ -174,7 +174,8 @@ def check_model(name: str | None = None, path: str | None = None) -> dict:
         ``ok`` (nothing found) and ``errors``, the load and compile problems
         by field (a model with errors is audited no further); otherwise also
         the ``units`` and ``conservation`` audits' findings, each with a
-        message. A conservation audit with a ``reason`` did not run: it is
+        message, and apart from them what the model acknowledges with a
+        reason. A conservation audit with a ``reason`` did not run: it is
         not a pass.
     """
     from aquakin.plant.model_check import check_model as check
