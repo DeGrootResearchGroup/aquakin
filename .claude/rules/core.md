@@ -189,10 +189,10 @@ constant.
 - **Stop early on a repeated rank only when every coordinate is a column**
   (all initial states unknown): the observability chain's stabilization does
   not hold for a projection onto the parameters.
-- **A symmetry is a candidate until `verify_symmetry` proves it**: the lift
-  from residues can return a wrong small fraction. Widen its sufficient
-  condition only with a step that is itself exact, never by evaluating at
-  random points, which proves nothing.
+- **A symmetry is a candidate until `verify_symmetry` proves it**, whichever
+  search found it (both build their conditions with `_Ansatz`): a lift can
+  return a wrong small fraction. Widen the check only with an exact step,
+  never by evaluating at random points, which proves nothing.
 - **`certify` claims every verdict only when `span == n - rank`**: the rank test
   bounds the generic rank from below, the symmetries from above.
 - **Modular arithmetic lives in `core/modular.py`**; do not write another

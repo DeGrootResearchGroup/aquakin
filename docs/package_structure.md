@@ -54,6 +54,10 @@ aquakin/
 │   │   │                            #   find_symmetries() (mod-p search, lifted),
 │   │   │                            #   verify_symmetry() (exact proof), certify()
 │   │   │                            #   (with the rank test: every verdict proved)
+│   │   ├── parametric_symmetries.py # symmetries with polynomial coefficients:
+│   │   │                            #   find_parametric_symmetries() (pointwise null
+│   │   │                            #   space, support, lifted ansatz),
+│   │   │                            #   prove_identifiability() (both searches + certify)
 │   │   ├── sensor_sets.py           # minimal sensor sets: sensor_lattice() screens
 │   │   │                            #   every subset of candidates, certify_sensor_sets()
 │   │   │                            #   proves the minimal sufficient and maximal

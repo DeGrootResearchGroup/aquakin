@@ -8,6 +8,9 @@ from __future__ import annotations
 
 from fractions import Fraction
 
+import pytest
+
+from aquakin.core.modular import UnluckyPointError
 from aquakin.core.polynomial import Polynomial, RationalFunction, polynomial, rational_function
 from aquakin.core.rational_expr import Const, add, divide, mul, neg, power
 from tests.helpers import exact_param, exact_state
@@ -55,3 +58,47 @@ def test_rational_function_variables_cover_both_parts():
     """x / K reads x in the numerator and K in the denominator."""
     f = RationalFunction(Polynomial.variable(X), Polynomial.variable(K))
     assert f.variables() == {X, K}
+
+
+def test_equality_is_by_value():
+    """Two expansions of one polynomial are equal; a different one is not, nor
+    is a non-polynomial."""
+    k, y = Polynomial.variable(K), Polynomial.variable(Y)
+    assert (k + y) * (k - y) == k * k - y * y
+    assert (k + y) * (k - y) != k * k + y * y
+    assert k != "K"
+
+
+def test_residue_is_the_value_modulo_the_prime():
+    """3/2 K^2 x - 1 at K = 4, x = 5 is 119; modulo 7 that is 0, modulo 11 it is 9."""
+    p = Polynomial.constant(Fraction(3, 2)) * Polynomial.variable(K) * Polynomial.variable(
+        K
+    ) * Polynomial.variable(X) - Polynomial.constant(1)
+    assert p.residue({K: 4, X: 5}, 7) == 0
+    assert p.residue({K: 4, X: 5}, 11) == 119 % 11
+    assert Polynomial().residue({}, 7) == 0
+
+
+def test_residue_refuses_a_denominator_the_prime_divides():
+    with pytest.raises(UnluckyPointError, match="denominator divisible by 7"):
+        Polynomial.constant(Fraction(1, 7)).residue({}, 7)
+
+
+@pytest.mark.parametrize(
+    ("poly", "text"),
+    [
+        (Polynomial(), "0"),
+        (Polynomial.constant(Fraction(-3, 2)), "-3/2"),
+        (-Polynomial.variable(K), "-K"),
+        (
+            Polynomial.variable(Y) * Polynomial.variable(K)
+            + Polynomial.constant(2) * Polynomial.variable(Y)
+            - Polynomial.constant(1),
+            "2*Y + K*Y - 1",
+        ),
+        (Polynomial.variable(X) * Polynomial.variable(X) - Polynomial.variable(K), "-K + x**2"),
+    ],
+)
+def test_text_orders_terms_by_degree_then_name(poly, text):
+    assert poly.to_text() == text
+    assert repr(poly) == f"Polynomial({text!r})"

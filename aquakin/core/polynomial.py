@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 
+from aquakin.core.modular import residue
 from aquakin.core.rational_expr import Const, Expr, Power, Product, Sum, Symbol
 
 # A monomial: each variable with its positive exponent, sorted by (kind, name).
@@ -100,6 +101,76 @@ class Polynomial:
     def variables(self) -> set[Symbol]:
         """The variables that appear."""
         return {v for m in self.terms for v, _ in m}
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Polynomial) and self.terms == other.terms
+
+    __hash__ = None  # type: ignore[assignment]  # equal by value, and mutable through terms
+
+    def __repr__(self) -> str:
+        return f"Polynomial({self.to_text()!r})"
+
+    def residue(self, values: Mapping[Symbol, int], q: int) -> int:
+        """The value modulo the prime ``q`` with each variable at a residue.
+
+        Parameters
+        ----------
+        values : Mapping[Symbol, int]
+            A residue for every variable.
+        q : int
+            The prime.
+
+        Returns
+        -------
+        int
+            The value, in ``[0, q)``.
+
+        Raises
+        ------
+        UnluckyPointError
+            If a coefficient's denominator is divisible by ``q``.
+        """
+        total = 0
+        for m, c in self.terms.items():
+            term = residue(c, q)
+            for v, n in m:
+                term = term * pow(values[v], n, q) % q
+            total = (total + term) % q
+        return total
+
+    def to_text(self) -> str:
+        """The polynomial as text, variables by name: terms by degree, then by
+        name, the constant last (``"2*a - 3/2*b*c - 1"``).
+
+        Examples
+        --------
+        >>> from aquakin.core.rational_expr import Symbol
+        >>> a, b = Polynomial.variable(Symbol("parameter", "a")), Polynomial.variable(Symbol("state", "b"))
+        >>> (a * a * b - Polynomial.constant(Fraction(1, 2)) * a + Polynomial.constant(1)).to_text()
+        '-1/2*a + a**2*b + 1'
+        """
+        if not self.terms:
+            return "0"
+
+        def order(m: Monomial) -> tuple:
+            return (not m, sum(n for _, n in m), _monomial_text(m))
+
+        parts = []
+        for m in sorted(self.terms, key=order):
+            c, name = self.terms[m], _monomial_text(m)
+            sign = "-" if c < 0 else "+"
+            if not m:
+                parts.append(f"{sign} {abs(c)}")
+            elif abs(c) == 1:
+                parts.append(f"{sign} {name}")
+            else:
+                parts.append(f"{sign} {abs(c)}*{name}")
+        text = " ".join(parts)
+        return text[2:] if text.startswith("+ ") else "-" + text[2:]
+
+
+def _monomial_text(m: Monomial) -> str:
+    return "*".join(v.name if n == 1 else f"{v.name}**{n}" for v, n in m)
 
 
 @dataclass(frozen=True)

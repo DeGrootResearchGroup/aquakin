@@ -25,12 +25,15 @@ from fractions import Fraction
 import pytest
 
 from aquakin.core.modular import UnluckyPointError
+from aquakin.core.polynomial import Polynomial
 from aquakin.core.rational import rational_system
 from aquakin.core.rational_expr import Const, add, divide, mul, neg
 from aquakin.core.structural_identifiability import local_identifiability
 from aquakin.core.symmetries import (
     AffineSymmetry,
+    PolynomialSymmetry,
     SymmetryNotProvedError,
+    _component_at,
     certify,
     find_symmetries,
     verify_symmetry,
@@ -282,3 +285,87 @@ def test_an_observable_symmetry_needs_v_of_h_zero_exactly(monod_measuring_ys):
     partial = AffineSymmetry(state_linear={"S": {"S": ONE}}, parameter_linear={"K": {"K": ONE}})
     with pytest.raises(SymmetryNotProvedError, match="changes the measured observable 'YS'"):
         verify_symmetry(monod_measuring_ys, ["YS"], partial)
+
+
+# --- symmetries with polynomial coefficients ----------------------------------
+
+MU, K_, Y_ = (Polynomial.variable(exact_param(p)) for p in ("mu", "K", "Y"))
+X_ = Polynomial.variable(exact_state("X"))
+
+# The yield scaling times mu: a symmetry times any function of the parameters is
+# one, since no condition differentiates a coefficient.
+MU_YIELD_SCALING = PolynomialSymmetry(states={"X": MU * X_}, parameters={"Y": MU * Y_})
+
+
+def test_a_symmetry_times_a_parameter_is_proved_with_polynomial_weights():
+    """With weights ``mu`` on X and Y, ``-g / Y`` has weight 0 and ``g`` weight
+    ``mu``, which the stoichiometric identity matches with ``A_XX = mu``."""
+    verify_symmetry(monod_system(), ["S"], MU_YIELD_SCALING)
+    verify_symmetry(_monod_reaction(), ["S"], MU_YIELD_SCALING)
+
+
+def test_a_polynomial_symmetry_certifies_like_the_affine_one():
+    """It spans the same direction at the point as the yield scaling, so it
+    proves the same verdicts."""
+    system = monod_system()
+    result = local_identifiability(system, ["S"])
+    cert = certify(system, result, [MU_YIELD_SCALING])
+    assert (cert.span, cert.proved, cert.agrees) == (1, True, True)
+    assert cert.identifiable == {"x0[S]": True, "x0[X]": False, "mu": True, "K": True, "Y": False}
+    point, q = result.point, result.prime
+    assert _component_at(MU_YIELD_SCALING, "x0[X]", point, q) == (
+        point["mu"] * point["x0[X]"] % q
+    )
+    assert _component_at(MU_YIELD_SCALING, "Y", point, q) == point["mu"] * point["Y"] % q
+    assert _component_at(MU_YIELD_SCALING, "K", point, q) == 0
+
+
+@pytest.mark.parametrize(
+    ("symmetry", "match"),
+    [
+        (
+            PolynomialSymmetry(states={"X": MU * X_}, parameters={"Y": K_ * Y_}),
+            "identity fails for 'S' in reaction 'r0'",
+        ),
+        (
+            PolynomialSymmetry(states={"X": X_}, parameters={"K": X_ * K_}),
+            "component on parameter 'K' reads the state 'X'",
+        ),
+        (PolynomialSymmetry(states={"X": X_ * X_}), "component on 'X' is not affine"),
+        (PolynomialSymmetry(states={"X": X_ + MU}), "on 'X', which reaction 'r0' reads"),
+        (
+            PolynomialSymmetry(parameters={"K": MU * K_}),
+            "reaction 'r0' is not homogeneous",
+        ),
+    ],
+)
+def test_each_failed_step_is_named_for_polynomial_components(symmetry, match):
+    """Weights ``mu`` and ``K`` leave ``-g / Y`` a weight the stoichiometry
+    cannot match; a parameter's component reading a state, a state's that is not
+    affine, a translation of a state a rate reads and a sum ``K + S`` with
+    weights ``mu`` and 0 are each refused."""
+    with pytest.raises(SymmetryNotProvedError, match=match):
+        verify_symmetry(monod_system(), ["S"], symmetry)
+
+
+@pytest.mark.parametrize(
+    ("symmetry", "match"),
+    [
+        (PolynomialSymmetry(states={"Z": X_}), "'Z' is not a species"),
+        (PolynomialSymmetry(states={"X": Polynomial.variable(exact_state("Z"))}), "'Z' is not a"),
+        (PolynomialSymmetry(parameters={"Y": Polynomial.variable(exact_param("Q"))}), "'Q' is not a parameter"),
+    ],
+)
+def test_unknown_names_in_polynomial_components_are_refused(symmetry, match):
+    with pytest.raises(KeyError, match=match):
+        verify_symmetry(monod_system(), ["S"], symmetry)
+
+
+def test_polynomial_symmetry_components_moves_and_text():
+    """A zero component is no component; the text lists states, then parameters."""
+    s = PolynomialSymmetry(states={"X": MU * X_, "S": Polynomial()}, parameters={"Y": -Y_})
+    assert s.components() == {exact_state("X"): MU * X_, exact_param("Y"): -Y_}
+    assert s.moves("x0[X]") and s.moves("Y")
+    assert not s.moves("x0[S]") and not s.moves("mu")
+    assert s.to_text() == "d[S] = 0\nd[X] = mu*X\ndY = -Y"
+    assert AffineSymmetry(state_shift={"S": Fraction(0)}).components() == {}

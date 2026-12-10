@@ -11,10 +11,13 @@ field ``V = sum_k xi_k d/dx_k + sum_j eta_j d/dp_j`` on states and parameters
 Moving along its flow then changes the initial state and the parameters without
 changing what is measured, so every column it moves is not identifiable.
 
-This module works with **affine** symmetries: ``xi_k = sum_l A_kl x_l + a_k``
-and ``eta_j = sum_l B_jl p_l + b_j``. They cover what the shipped models show:
-translations of states no rate reads, joint scalings, and the shifts that trade
-one composition factor for another.
+:func:`find_symmetries` searches for **affine** symmetries:
+``xi_k = sum_l A_kl x_l + a_k`` and ``eta_j = sum_l B_jl p_l + b_j``. They
+cover most of what the shipped models show: translations of states no rate
+reads, joint scalings, and the shifts that trade one composition factor for
+another. A :class:`PolynomialSymmetry` has coefficients that are polynomials
+in the parameters; :mod:`aquakin.core.parametric_symmetries` searches for
+those, and :func:`verify_symmetry` and :func:`certify` take both kinds.
 
 - :func:`find_symmetries` searches for them. The conditions are linear in the
   coefficients ``A, a, B, b``; imposed at random points modulo two primes, their
@@ -46,9 +49,14 @@ from aquakin.core.modular import (
     null_space,
     rank,
     reconstruct,
-    residue,
 )
-from aquakin.core.polynomial import Polynomial, RationalFunction, polynomial, rational_function
+from aquakin.core.polynomial import (
+    Monomial,
+    Polynomial,
+    RationalFunction,
+    polynomial,
+    rational_function,
+)
 from aquakin.core.rational import RationalSystem
 from aquakin.core.rational_expr import Const, Expr, Power, Product, Sum, Symbol, SymbolKind, symbols
 from aquakin.core.structural_identifiability import (
@@ -90,10 +98,7 @@ class AffineSymmetry:
     def moves(self, column: str) -> bool:
         """Whether the component on a column (``"x0[<species>]"`` or a parameter)
         is not identically zero."""
-        if column.startswith("x0[") and column.endswith("]"):
-            s = column[3:-1]
-            return bool(self.state_linear.get(s)) or s in self.state_shift
-        return bool(self.parameter_linear.get(column)) or column in self.parameter_shift
+        return _column_symbol(column) in self.components()
 
     def to_text(self) -> str:
         """The components, one per line, as ``d[<species>] = ...`` and ``d<parameter> = ...``.
@@ -116,6 +121,71 @@ class AffineSymmetry:
                 lines.append(f"{head} = {_affine_text(linear.get(name, {}), shift.get(name))}")
         return "\n".join(lines)
 
+    def components(self) -> dict[Symbol, Polynomial]:
+        """Each nonzero component, keyed by its species or parameter."""
+        return {
+            **_components(self.state_linear, self.state_shift, "state"),
+            **_components(self.parameter_linear, self.parameter_shift, "parameter"),
+        }
+
+
+@dataclass(frozen=True)
+class PolynomialSymmetry:
+    """A vector field whose components are polynomials in the states and parameters.
+
+    Every component of an :class:`AffineSymmetry` is such a polynomial; this
+    form also holds the symmetries whose coefficients depend on the parameters,
+    such as one that trades a composition factor for a state along a
+    conservation law. :func:`verify_symmetry` accepts both.
+
+    Attributes
+    ----------
+    states : dict[str, Polynomial]
+        Each species' component ``xi_k``, affine in the states.
+    parameters : dict[str, Polynomial]
+        Each parameter's component ``eta_j``, reading no state.
+    """
+
+    states: dict[str, Polynomial] = field(default_factory=dict)
+    parameters: dict[str, Polynomial] = field(default_factory=dict)
+
+    def components(self) -> dict[Symbol, Polynomial]:
+        """Each nonzero component, keyed by its species or parameter."""
+        out = {Symbol("state", k): v for k, v in self.states.items() if not v.is_zero()}
+        out.update(
+            {Symbol("parameter", j): v for j, v in self.parameters.items() if not v.is_zero()}
+        )
+        return out
+
+    def moves(self, column: str) -> bool:
+        """Whether the component on a column (``"x0[<species>]"`` or a parameter)
+        is not identically zero."""
+        return _column_symbol(column) in self.components()
+
+    def to_text(self) -> str:
+        """The components, one per line, as ``d[<species>] = ...`` and ``d<parameter> = ...``.
+
+        Examples
+        --------
+        >>> from aquakin.core.rational_expr import Symbol
+        >>> k, s = Polynomial.variable(Symbol("parameter", "k")), Polynomial.variable(Symbol("state", "S"))
+        >>> print(PolynomialSymmetry(states={"X": -(k * s)}, parameters={"k": k * k}).to_text())
+        d[X] = -k*S
+        dk = k**2
+        """
+        lines = [f"d[{k}] = {v.to_text()}" for k, v in sorted(self.states.items())]
+        lines += [f"d{j} = {v.to_text()}" for j, v in sorted(self.parameters.items())]
+        return "\n".join(lines)
+
+
+Symmetry = AffineSymmetry | PolynomialSymmetry
+
+
+def _column_symbol(column: str) -> Symbol:
+    if column.startswith("x0[") and column.endswith("]"):
+        return Symbol("state", column[3:-1])
+    return Symbol("parameter", column)
+
 
 def _affine_text(linear: Mapping[str, Fraction], shift: Fraction | None) -> str:
     parts = []
@@ -135,82 +205,100 @@ def _affine_text(linear: Mapping[str, Fraction], shift: Fraction | None) -> str:
 # --- the search ------------------------------------------------------------
 
 
+# A coordinate of a symmetry: ("A", k, l) is the coefficient of x_l in xi_k,
+# ("a", k) is xi_k's constant term, ("eta", j) is eta_j. Each unknown of an
+# ansatz is a coordinate times a monomial in the parameters.
+Coordinate = tuple[str, ...]
+
+
 @dataclass(frozen=True)
 class _Ansatz:
-    """The unknown coefficients of an affine symmetry, in a fixed order."""
+    """The unknown coefficients of a symmetry, in a fixed order.
+
+    Each unknown is a coordinate times a monomial in the parameters, so one
+    ansatz holds an affine symmetry (``eta_j``'s coefficient on ``p_l`` is
+    ``("eta", j)`` times ``p_l``) or one whose coefficients are polynomials.
+    """
 
     system: RationalSystem
     outputs: tuple[str, ...]
-    names: tuple[tuple, ...]
+    names: tuple[tuple[Coordinate, Monomial], ...]
 
     @classmethod
-    def build(cls, system: RationalSystem, outputs: tuple[str, ...]) -> _Ansatz:
+    def affine(cls, system: RationalSystem, outputs: tuple[str, ...]) -> _Ansatz:
         """A measured species has no component; a measured observable ``h``
         adds the condition ``V(h) = 0`` instead (see :meth:`rows`)."""
-        names: list[tuple] = []
+        names: list[tuple[Coordinate, Monomial]] = []
         for k in system.states:
             if k not in outputs:
-                names += [("A", k, l) for l in system.states] + [("a", k)]
+                names += [(("A", k, l), ()) for l in system.states] + [(("a", k), ())]
         pairs = _shared_coefficients(system)
         names += [
-            ("B", j, l) for j in system.parameters for l in system.parameters if (j, l) in pairs
+            (("eta", j), ((Symbol("parameter", l), 1),))
+            for j in system.parameters
+            for l in system.parameters
+            if (j, l) in pairs
         ]
-        names += [("b", j) for j in system.parameters]
+        names += [(("eta", j), ()) for j in system.parameters]
         return cls(system, outputs, tuple(names))
 
     def rows(self, point: Mapping[str, int], q: int) -> np.ndarray:
         """The conditions at one point: ``V(f_i) - F(xi_i) = 0``, one row per
         state, then ``V(h) = 0``, one row per measured observable."""
-        system, index = self.system, {n: i for i, n in enumerate(self.names)}
-        n = len(system.states)
-        observed = [system.output(o) for o in self.outputs if o not in system.states]
-        grad = gradient_at(system, (*system.rhs, *observed), point, q)
-        f = grad[:n, 0]
-        x = [point[f"x0[{s}]"] for s in system.states]
-        p = [point[name] for name in system.parameters]
-        out = np.array([self._field(g[1:], x, p, index, q) for g in grad])
-        for i, si in enumerate(system.states):
-            if si not in self.outputs:
-                for l, sl in enumerate(system.states):
-                    c = index[("A", si, sl)]
-                    out[i, c] = (out[i, c] - f[l]) % q
-        return out
-
-    def _field(self, gradient, x, p, index, q: int) -> np.ndarray:
-        """The coefficients of ``V(g)`` at the point, given ``g``'s gradient."""
         system = self.system
         n = len(system.states)
-        row = np.zeros(len(self.names), dtype=np.int64)
-        for k, sk in enumerate(system.states):
-            if sk in self.outputs:
-                continue
-            for l, sl in enumerate(system.states):
-                row[index[("A", sk, sl)]] = gradient[k] * x[l] % q
-            row[index[("a", sk)]] = gradient[k]
-        for j, pj in enumerate(system.parameters):
-            for l, pl in enumerate(system.parameters):
-                c = index.get(("B", pj, pl))
-                if c is not None:
-                    row[c] = gradient[n + j] * p[l] % q
-            row[index[("b", pj)]] = gradient[n + j]
-        return row
+        state = {s: k for k, s in enumerate(system.states)}
+        parameter = {p: n + j for j, p in enumerate(system.parameters)}
+        observed = [system.output(o) for o in self.outputs if o not in system.states]
+        grad = gradient_at(system, (*system.rhs, *observed), point, q)
+        f, grad = grad[:n, 0], grad[:, 1:]
+        out = np.zeros((len(grad), len(self.names)), dtype=np.int64)
+        for c, (coordinate, monomial) in enumerate(self.names):
+            if coordinate[0] == "A":
+                k, l = state[coordinate[1]], state[coordinate[2]]
+                column = grad[:, k] * point[f"x0[{coordinate[2]}]"] % q
+                column[k] = (column[k] - f[l]) % q
+            elif coordinate[0] == "a":
+                column = grad[:, state[coordinate[1]]]
+            else:
+                column = grad[:, parameter[coordinate[1]]]
+            out[:, c] = column * _monomial_at(monomial, point, q) % q
+        return out
 
     def symmetry(self, values: Iterable[Fraction]) -> AffineSymmetry:
-        """The symmetry whose coefficients are ``values``, in this ansatz's order."""
+        """The affine symmetry whose coefficients are ``values``, in this
+        ansatz's order (built by :meth:`affine`)."""
         sym = AffineSymmetry()
-        for name, v in zip(self.names, values, strict=True):
+        for ((kind, *names), monomial), v in zip(self.names, values, strict=True):
             if v == 0:
                 continue
-            kind = name[0]
             if kind == "A":
-                sym.state_linear.setdefault(name[1], {})[name[2]] = v
+                sym.state_linear.setdefault(names[0], {})[names[1]] = v
             elif kind == "a":
-                sym.state_shift[name[1]] = v
-            elif kind == "B":
-                sym.parameter_linear.setdefault(name[1], {})[name[2]] = v
+                sym.state_shift[names[0]] = v
+            elif monomial:
+                sym.parameter_linear.setdefault(names[0], {})[monomial[0][0].name] = v
             else:
-                sym.parameter_shift[name[1]] = v
+                sym.parameter_shift[names[0]] = v
         return sym
+
+    def polynomial_symmetry(self, values: Iterable[Fraction]) -> PolynomialSymmetry:
+        """The symmetry whose coefficients are ``values``, in this ansatz's order."""
+        sym = PolynomialSymmetry()
+        for ((kind, *names), monomial), v in zip(self.names, values, strict=True):
+            term = Polynomial({monomial: v})
+            if kind == "A":
+                term = term * Polynomial.variable(Symbol("state", names[1]))
+            target = sym.parameters if kind == "eta" else sym.states
+            target[names[0]] = target.get(names[0], Polynomial()) + term
+        return sym
+
+
+def _monomial_at(monomial: Monomial, point: Mapping[str, int], q: int) -> int:
+    value = 1
+    for v, n in monomial:
+        value = value * pow(point[v.name], n, q) % q
+    return value
 
 
 def _shared_coefficients(system: RationalSystem) -> set[tuple[str, str]]:
@@ -275,7 +363,7 @@ def find_symmetries(
     outputs = tuple(outputs)
     for o in outputs:
         system.output(o)
-    ansatz = _Ansatz.build(system, outputs)
+    ansatz = _Ansatz.affine(system, outputs)
     n_points = int(np.ceil(oversample * len(ansatz.names) / len(system.states)))
     rng = np.random.default_rng(seed)
     coordinates = [f"x0[{s}]" for s in system.states] + list(system.parameters)
@@ -311,21 +399,21 @@ def find_symmetries(
 # --- the exact check ---------------------------------------------------------
 
 
-def verify_symmetry(
-    system: RationalSystem, outputs: Iterable[str], symmetry: AffineSymmetry
-) -> None:
-    """Prove that an affine vector field is an output symmetry, or say why not.
+def verify_symmetry(system: RationalSystem, outputs: Iterable[str], symmetry: Symmetry) -> None:
+    """Prove that a vector field is an output symmetry, or say why not.
 
     The right-hand side is ``f_i = sum_r S_ri(p) r_r(x, p)``. The check is a
     sufficient condition, every step exact:
 
     1. Every measured state has a zero component, and every measured
        observable ``h`` has ``V(h)`` identically zero.
-    2. On the symbols a rate reads, the field is a pure scaling
-       (``xi_s = a_s s``, ``eta_p = b_p p``), and the rate is weighted
+    2. Every parameter component reads no state, and every state component is
+       affine in the states, ``xi_i = sum_l A_il(p) x_l + a_i(p)``.
+    3. On the symbols a rate reads, the field is a scaling
+       (``xi_s = w_s(p) s``, ``eta_p = w_p(p) p``), and the rate is weighted
        homogeneous for those weights: every sum in it adds terms of one weight.
        Euler's identity then gives ``V(r_r) = w_r r_r`` exactly.
-    3. No stoichiometric coefficient reads a state, and for every reaction ``r``
+    4. No stoichiometric coefficient reads a state, and for every reaction ``r``
        and state ``i``, ``V(S_ri) + w_r S_ri - sum_l A_il S_rl`` is identically
        zero as a rational function of the parameters.
 
@@ -338,7 +426,7 @@ def verify_symmetry(
         The exported reaction term.
     outputs : Iterable[str]
         The measured species and observables.
-    symmetry : AffineSymmetry
+    symmetry : AffineSymmetry or PolynomialSymmetry
         The candidate.
 
     Raises
@@ -349,66 +437,70 @@ def verify_symmetry(
     SymmetryNotProvedError
         If a step fails; the message names the step and where.
     """
-    _check_symmetry_names(system, symmetry, outputs)
-    eta = _parameter_components(symmetry)
+    components = symmetry.components()
+    _check_symmetry_names(system, components, outputs)
     for o in outputs:
         if o in system.states:
-            if symmetry.moves(f"x0[{o}]"):
+            if Symbol("state", o) in components:
                 raise SymmetryNotProvedError(f"it moves the measured state '{o}'.")
-        elif not _derivative(
-            rational_function(system.output(o)), {**_state_components(symmetry), **eta}
-        ).is_zero():
+        elif not _derivative(rational_function(system.output(o)), components).is_zero():
             raise SymmetryNotProvedError(f"it changes the measured observable '{o}'.")
+    linear = _state_coefficients(system, components)
     for reaction, rate, row in zip(
         system.reaction_names, system.rates, system.stoichiometry, strict=True
     ):
-        weight = _homogeneous_weight(rate, _scaling_weights(rate, symmetry, reaction), reaction)
+        weight = _homogeneous_weight(rate, _scaling_weights(rate, components, reaction), reaction)
         entries = [rational_function(e) for e in row]
         for i, s_i in enumerate(system.states):
             if any(v.kind == "state" for v in entries[i].variables()):
                 raise SymmetryNotProvedError(
                     f"the coefficient of '{s_i}' in reaction '{reaction}' reads a state."
                 )
-            residual = _derivative(entries[i], eta)
-            residual = residual + polynomial(Polynomial.constant(weight)) * entries[i]
-            for l, c in symmetry.state_linear.get(s_i, {}).items():
-                residual = (
-                    residual - polynomial(Polynomial.constant(c)) * entries[system.states.index(l)]
-                )
+            residual = _derivative(entries[i], components) + polynomial(weight) * entries[i]
+            for l, c in linear.get(s_i, {}).items():
+                residual = residual - polynomial(c) * entries[system.states.index(l)]
             if not residual.is_zero():
                 raise SymmetryNotProvedError(
                     f"the stoichiometric identity fails for '{s_i}' in reaction '{reaction}'."
                 )
 
 
-def _check_symmetry_names(system: RationalSystem, symmetry: AffineSymmetry, outputs) -> None:
-    states, params = set(system.states), set(system.parameters)
-    for k, row in symmetry.state_linear.items():
-        for name in (k, *row):
-            if name not in states:
-                raise KeyError(f"'{name}' is not a species of '{system.model_name}'.")
-    for name in symmetry.state_shift:
-        if name not in states:
-            raise KeyError(f"'{name}' is not a species of '{system.model_name}'.")
+def _check_symmetry_names(
+    system: RationalSystem, components: Mapping[Symbol, Polynomial], outputs
+) -> None:
+    known = {"state": set(system.states), "parameter": set(system.parameters)}
+    noun = {"state": "species", "parameter": "parameter"}
+    for target, component in components.items():
+        for v in (target, *sorted(component.variables(), key=lambda v: (v.kind, v.name))):
+            if v.name not in known.get(v.kind, set()):
+                raise KeyError(f"'{v.name}' is not a {noun[v.kind]} of '{system.model_name}'.")
     for name in outputs:
         system.output(name)
-    for j, row in symmetry.parameter_linear.items():
-        for name in (j, *row):
-            if name not in params:
-                raise KeyError(f"'{name}' is not a parameter of '{system.model_name}'.")
-    for name in symmetry.parameter_shift:
-        if name not in params:
-            raise KeyError(f"'{name}' is not a parameter of '{system.model_name}'.")
 
 
-def _parameter_components(symmetry: AffineSymmetry) -> dict[Symbol, Polynomial]:
-    """Each parameter's component ``eta_j`` as a polynomial."""
-    return _components(symmetry.parameter_linear, symmetry.parameter_shift, "parameter")
-
-
-def _state_components(symmetry: AffineSymmetry) -> dict[Symbol, Polynomial]:
-    """Each state's component ``xi_k`` as a polynomial."""
-    return _components(symmetry.state_linear, symmetry.state_shift, "state")
+def _state_coefficients(
+    system: RationalSystem, components: Mapping[Symbol, Polynomial]
+) -> dict[str, dict[str, Polynomial]]:
+    """``A_il(p)`` of each state component; refuse a component that is not
+    affine in the states, or a parameter component that reads one."""
+    linear: dict[str, dict[str, Polynomial]] = {}
+    for target, component in components.items():
+        read = sorted(v.name for v in component.variables() if v.kind == "state")
+        if target.kind == "parameter":
+            if read:
+                raise SymmetryNotProvedError(
+                    f"the component on parameter '{target.name}' reads the state '{read[0]}'."
+                )
+            continue
+        linear[target.name] = {}
+        for l in read:
+            c = component.derivative(Symbol("state", l))
+            if any(v.kind == "state" for v in c.variables()):
+                raise SymmetryNotProvedError(
+                    f"the component on '{target.name}' is not affine in the states."
+                )
+            linear[target.name][l] = c
+    return linear
 
 
 def _components(
@@ -419,7 +511,8 @@ def _components(
         poly = Polynomial.constant(shift.get(k, Fraction(0)))
         for l, c in linear.get(k, {}).items():
             poly = poly + Polynomial.constant(c) * Polynomial.variable(Symbol(kind, l))
-        out[Symbol(kind, k)] = poly
+        if not poly.is_zero():
+            out[Symbol(kind, k)] = poly
     return out
 
 
@@ -432,38 +525,46 @@ def _derivative(f: RationalFunction, eta: Mapping[Symbol, Polynomial]) -> Ration
     return out
 
 
-def _scaling_weights(rate: Expr, symmetry: AffineSymmetry, reaction: str) -> dict[Symbol, Fraction]:
+def _scaling_weights(
+    rate: Expr, components: Mapping[Symbol, Polynomial], reaction: str
+) -> dict[Symbol, Polynomial]:
     """The scaling weight of each symbol a rate reads; refuse any other kind of component."""
-    weights: dict[Symbol, Fraction] = {}
+    weights: dict[Symbol, Polynomial] = {}
     for s in symbols(rate):
-        if s.kind == "state":
-            linear, shift = symmetry.state_linear.get(s.name, {}), symmetry.state_shift.get(s.name)
-        else:
-            linear = symmetry.parameter_linear.get(s.name, {})
-            shift = symmetry.parameter_shift.get(s.name)
-        if shift is not None or set(linear) - {s.name}:
+        component = components.get(s, Polynomial())
+        weight = component.derivative(s)
+        # The component is affine in the states and the weight reads none, by
+        # the check before this one.
+        if weight * Polynomial.variable(s) != component:
             raise SymmetryNotProvedError(
                 f"on '{s.name}', which reaction '{reaction}' reads, it is not a scaling."
             )
-        weights[s] = linear.get(s.name, Fraction(0))
+        weights[s] = weight
     return weights
 
 
-def _homogeneous_weight(expr: Expr, weights: Mapping[Symbol, Fraction], reaction: str) -> Fraction:
+def _homogeneous_weight(
+    expr: Expr, weights: Mapping[Symbol, Polynomial], reaction: str
+) -> Polynomial:
     """The weight of a weighted-homogeneous expression; refuse one that is not."""
     if isinstance(expr, Const):
-        return Fraction(0)
+        return Polynomial()
     if isinstance(expr, Symbol):
-        return weights.get(expr, Fraction(0))
+        return weights.get(expr, Polynomial())
     if isinstance(expr, Product):
-        return sum((_homogeneous_weight(f, weights, reaction) for f in expr.factors), Fraction(0))
+        out = Polynomial()
+        for f in expr.factors:
+            out = out + _homogeneous_weight(f, weights, reaction)
+        return out
     if isinstance(expr, Power):
-        return expr.exponent * _homogeneous_weight(expr.base, weights, reaction)
+        return Polynomial.constant(expr.exponent) * _homogeneous_weight(
+            expr.base, weights, reaction
+        )
     assert isinstance(expr, Sum), "every expression is a leaf, sum, product or power"
-    found = {_homogeneous_weight(t, weights, reaction) for t in expr.terms}
-    if len(found) > 1:
+    first, *rest = (_homogeneous_weight(t, weights, reaction) for t in expr.terms)
+    if any(w != first for w in rest):
         raise SymmetryNotProvedError(f"the rate of reaction '{reaction}' is not homogeneous.")
-    return found.pop()
+    return first
 
 
 # --- the certificate ---------------------------------------------------------
@@ -496,7 +597,7 @@ class IdentifiabilityCertificate:
         a symmetry that moves it.
     agrees : bool
         Whether ``identifiable`` matches the rank test's verdicts.
-    symmetries : tuple[AffineSymmetry, ...]
+    symmetries : tuple[AffineSymmetry or PolynomialSymmetry, ...]
         The proved symmetries used, those that leave every known initial state
         alone.
     """
@@ -509,13 +610,13 @@ class IdentifiabilityCertificate:
     identifiable: dict[str, bool]
     witness: dict[str, int]
     agrees: bool
-    symmetries: tuple[AffineSymmetry, ...]
+    symmetries: tuple[Symmetry, ...]
 
 
 def certify(
     system: RationalSystem,
     result: LocalIdentifiability,
-    symmetries: Iterable[AffineSymmetry],
+    symmetries: Iterable[Symmetry],
 ) -> IdentifiabilityCertificate:
     """Prove the rank test's verdicts with output symmetries.
 
@@ -528,7 +629,7 @@ def certify(
         The exported reaction term the rank test ran on.
     result : LocalIdentifiability
         The rank test's outcome.
-    symmetries : Iterable[AffineSymmetry]
+    symmetries : Iterable[AffineSymmetry or PolynomialSymmetry]
         Candidate symmetries, e.g. from :func:`find_symmetries`.
 
     Returns
@@ -582,18 +683,12 @@ def certify(
     )
 
 
-def _component_at(symmetry: AffineSymmetry, column: str, point: Mapping[str, int], q: int) -> int:
+def _component_at(symmetry: Symmetry, column: str, point: Mapping[str, int], q: int) -> int:
     """A symmetry's component on a column at the point, modulo ``q``."""
-    if column.startswith("x0[") and column.endswith("]"):
-        name = column[3:-1]
-        linear = symmetry.state_linear.get(name, {})
-        shift = symmetry.state_shift.get(name, Fraction(0))
-        value = residue(shift, q)
-        for l, c in linear.items():
-            value += residue(c, q) * point[f"x0[{l}]"] % q
-        return value % q
-    linear = symmetry.parameter_linear.get(column, {})
-    value = residue(symmetry.parameter_shift.get(column, Fraction(0)), q)
-    for l, c in linear.items():
-        value += residue(c, q) * point[l] % q
-    return value % q
+    component = symmetry.components().get(_column_symbol(column))
+    if component is None:
+        return 0
+    values = {
+        v: point[f"x0[{v.name}]" if v.kind == "state" else v.name] for v in component.variables()
+    }
+    return component.residue(values, q)

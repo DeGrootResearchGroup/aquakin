@@ -34,13 +34,14 @@ from itertools import combinations
 import numpy as np
 
 from aquakin.core.modular import null_space
+from aquakin.core.parametric_symmetries import prove_identifiability
 from aquakin.core.rational import RationalSystem
 from aquakin.core.structural_identifiability import (
     DEFAULT_PRIME,
     local_identifiability,
     observability_rows,
 )
-from aquakin.core.symmetries import IdentifiabilityCertificate, certify, find_symmetries
+from aquakin.core.symmetries import IdentifiabilityCertificate
 
 SensorSet = tuple[str, ...]
 
@@ -286,9 +287,9 @@ def certify_sensor_sets(
     """Prove which sensor sets identify the targets.
 
     Each minimal sufficient and maximal insufficient set of ``lattice`` is
-    certified with :func:`~aquakin.core.structural_identifiability.local_identifiability`,
-    :func:`~aquakin.core.symmetries.find_symmetries` and
-    :func:`~aquakin.core.symmetries.certify`, at the lattice's seed.
+    certified with :func:`~aquakin.core.structural_identifiability.local_identifiability`
+    and :func:`~aquakin.core.parametric_symmetries.prove_identifiability`, at
+    the lattice's seed.
 
     Parameters
     ----------
@@ -360,4 +361,4 @@ def _certificate(
         seed=lattice.seed,
         prime=lattice.prime,
     )
-    return certify(system, result, find_symmetries(system, sensors, seed=lattice.seed))
+    return prove_identifiability(system, result, seed=lattice.seed)
