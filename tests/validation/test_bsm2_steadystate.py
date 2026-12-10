@@ -34,10 +34,24 @@ from tests.validation.bsm2_digester_reference import REFERENCE_SS
 
 # Published BSM2 open-loop reactor steady states (asm1init_bsm2 XINIT1 / XINIT5).
 REF = {
-    "tank1": {"XB_H": 2245.1, "XB_A": 166.6699, "XP": 964.8992, "XI": 1532.3,
-              "SNH": 6.8924, "SNO": 3.9350, "SS": 3.0503},
-    "tank5": {"XB_H": 2242.1, "XB_A": 167.8482, "XP": 970.3678, "XI": 1532.3,
-              "SNH": 0.1585, "SNO": 9.1948, "SS": 0.6734},
+    "tank1": {
+        "XB_H": 2245.1,
+        "XB_A": 166.6699,
+        "XP": 964.8992,
+        "XI": 1532.3,
+        "SNH": 6.8924,
+        "SNO": 3.9350,
+        "SS": 3.0503,
+    },
+    "tank5": {
+        "XB_H": 2242.1,
+        "XB_A": 167.8482,
+        "XP": 970.3678,
+        "XI": 1532.3,
+        "SNH": 0.1585,
+        "SNO": 9.1948,
+        "SS": 0.6734,
+    },
 }
 # Published digester steady state, at the report's full precision.
 REF_DIG = {sp: REFERENCE_SS[sp] for sp in ("S_gas_ch4", "S_ac", "X_ac", "S_IN")}
@@ -54,15 +68,19 @@ def solved():
     asm1 = bsm2_asm1_model()
     adm1 = aquakin.load_model("adm1")
     plant = build_bsm2(asm1_model=asm1, adm1_model=adm1)
-    plant.add_influent("feed",
-                       bsm2_constant_influent(asm1, T=BSM2_CONSTANT_INFLUENT_T))
+    plant.add_influent("feed", bsm2_constant_influent(asm1, T=BSM2_CONSTANT_INFLUENT_T))
 
     y0 = bsm2_warm_start(plant)
 
-    sol = plant.solve(t_span=(0.0, 150.0), t_eval=jnp.array([0.0, 150.0]),
-                      params=bsm2_parameters(asm1, adm1), y0=y0,
-                      rtol=1e-5, atol=1e-3,
-                      integrator=aquakin.IntegratorConfig(max_steps=500_000))
+    sol = plant.solve(
+        t_span=(0.0, 150.0),
+        t_eval=jnp.array([0.0, 150.0]),
+        params=bsm2_parameters(asm1, adm1),
+        y0=y0,
+        rtol=1e-5,
+        atol=1e-3,
+        integrator=aquakin.IntegratorConfig(max_steps=500_000),
+    )
     return plant, sol
 
 
@@ -94,4 +112,5 @@ def test_bsm2_digester_matches_reference(solved):
         assert mv == pytest.approx(rv, rel=0.02), f"digester {sp}: {mv} vs {rv}"
     # Headspace methane (the defining digester output) much tighter.
     assert float(d[adm1.species_index["S_gas_ch4"]]) == pytest.approx(
-        REF_DIG["S_gas_ch4"], rel=0.01)
+        REF_DIG["S_gas_ch4"], rel=0.01
+    )

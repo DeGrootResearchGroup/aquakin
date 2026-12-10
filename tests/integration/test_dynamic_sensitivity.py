@@ -7,6 +7,7 @@ pick the adjoint that matches the AD direction (reverse -> the cap-free stable
 adjoint; forward -> a forward-capable adjoint), which is the easy thing to get
 wrong by hand. The solves are stiff plant integrations, so these are slow.
 """
+
 import dataclasses
 
 import jax
@@ -36,10 +37,22 @@ _SETTINGS = aquakin.plant.PlantSensitivitySettings(max_steps=_MAX_STEPS)
 
 def _bsm1():
     from aquakin.plant.bsm import bsm1_warm_start, build_bsm1
+
     asm1 = aquakin.load_model("asm1")
-    infl = asm1.influent({"SS": 60., "SNH": 25., "XS": 200., "XB_H": 50.,
-                          "SI": 30., "XI": 25., "SND": 6., "XND": 10.,
-                          "SALK": 7.}, Q=18446.0)
+    infl = asm1.influent(
+        {
+            "SS": 60.0,
+            "SNH": 25.0,
+            "XS": 200.0,
+            "XB_H": 50.0,
+            "SI": 30.0,
+            "XI": 25.0,
+            "SND": 6.0,
+            "XND": 10.0,
+            "SALK": 7.0,
+        },
+        Q=18446.0,
+    )
     # The ideal clarifier: these tests compare differentiation routes, whose
     # tolerances were set on this plant, and the smaller state keeps them light.
     p = build_bsm1(use_takacs=False)
@@ -57,25 +70,35 @@ def test_dynamic_sensitivity_modes_match_grad():
     base = p.default_parameters()
     t_eval = jnp.linspace(0.0, 2.0, 5)
 
-    def out_fn(sol):                                  # final effluent NO3 and NH4
-        return jnp.array([sol.C_named("tank5", "SNO")[-1],
-                          sol.C_named("tank5", "SNH")[-1]])
+    def out_fn(sol):  # final effluent NO3 and NH4
+        return jnp.array([sol.C_named("tank5", "SNO")[-1], sol.C_named("tank5", "SNH")[-1]])
 
-    kw = dict(output_fn=out_fn, t_span=(0.0, 2.0), t_eval=t_eval,
-              wrt=["asm1.muA", "asm1.muH"], y0=y0, max_steps=_MAX_STEPS)
+    kw = dict(
+        output_fn=out_fn,
+        t_span=(0.0, 2.0),
+        t_eval=t_eval,
+        wrt=["asm1.muA", "asm1.muH"],
+        y0=y0,
+        max_steps=_MAX_STEPS,
+    )
     Sr = np.asarray(p.dynamic_sensitivity(base, mode="reverse", **kw))
     Sf = np.asarray(p.dynamic_sensitivity(base, mode="forward", **kw))
     assert Sr.shape == (2, 2)
-    assert np.allclose(Sf, Sr, rtol=1e-5, atol=1e-10)   # forward == reverse
+    assert np.allclose(Sf, Sr, rtol=1e-5, atol=1e-10)  # forward == reverse
 
     i = p.parameter_index("asm1.muA")
     th = float(base[i])
 
     def scalar(theta):
         pp = base.at[i].set(theta)
-        sol = p.solve((0.0, 2.0), t_eval=t_eval, params=pp, y0=y0,
-                      diff=aquakin.DifferentiationConfig(method="stable"),
-                      integrator=aquakin.IntegratorConfig(max_steps=_MAX_STEPS))
+        sol = p.solve(
+            (0.0, 2.0),
+            t_eval=t_eval,
+            params=pp,
+            y0=y0,
+            diff=aquakin.DifferentiationConfig(method="stable"),
+            integrator=aquakin.IntegratorConfig(max_steps=_MAX_STEPS),
+        )
         return sol.C_named("tank5", "SNO")[-1]
 
     g = float(jax.grad(scalar)(th))
@@ -103,21 +126,26 @@ def test_solve_sensitivity_matches_jacfwd():
     s0, _ = p._state_layout["tank5"]
     snh = s0 + asm1.species_index["SNH"]
 
-    ts, ys, S = p.solve_sensitivity(base, wrt, t_span=(0.0, T), t_eval=te, y0=y0,
-                                    settings=_SETTINGS)
+    ts, ys, S = p.solve_sensitivity(
+        base, wrt, t_span=(0.0, T), t_eval=te, y0=y0, settings=_SETTINGS
+    )
     S = np.asarray(S)
     assert np.all(np.isfinite(S))
     assert ts.shape[0] == 5 and ys.shape == (5, y0.shape[0]) and S.shape[2] == 2
-    S_aug = S[-1, snh, :]                       # d(tank5 SNH @T)/d[muA, muH]
+    S_aug = S[-1, snh, :]  # d(tank5 SNH @T)/d[muA, muH]
 
     idx = [p.parameter_index(w) for w in wrt]
 
     def out(theta):
         pp = base.at[jnp.asarray(idx)].set(theta)
-        sol = p.solve((0.0, T), t_eval=te, params=pp, y0=y0,
-                      diff=aquakin.DifferentiationConfig(
-                          mode="forward", method="through_solve"),
-                      integrator=aquakin.IntegratorConfig(max_steps=_MAX_STEPS))
+        sol = p.solve(
+            (0.0, T),
+            t_eval=te,
+            params=pp,
+            y0=y0,
+            diff=aquakin.DifferentiationConfig(mode="forward", method="through_solve"),
+            integrator=aquakin.IntegratorConfig(max_steps=_MAX_STEPS),
+        )
         return sol.C_named("tank5", "SNH")[-1]
 
     S_jf = np.asarray(jax.jacfwd(out)(base[jnp.asarray(idx)]))
@@ -206,36 +234,44 @@ def test_solve_sensitivity_operating_influent_matches_fd():
     """
     from aquakin.plant.bsm import build_bsm1
     from aquakin.plant.influent import InfluentSeries
+
     p, asm1, y0 = _bsm1()
     base = p.default_parameters()
     T = 0.5
     te = jnp.array([T])
-    op = [{"kind": "influent_concentration", "port": "feed", "species": "SNH"},
-          {"kind": "influent_flow", "port": "feed"}]
-    ts, ys, S = p.solve_sensitivity(base, [], operating=op, t_span=(0.0, T),
-                                    t_eval=te, y0=y0, settings=_SETTINGS)
+    op = [
+        {"kind": "influent_concentration", "port": "feed", "species": "SNH"},
+        {"kind": "influent_flow", "port": "feed"},
+    ]
+    ts, ys, S = p.solve_sensitivity(
+        base, [], operating=op, t_span=(0.0, T), t_eval=te, y0=y0, settings=_SETTINGS
+    )
     S = np.asarray(S)
     assert S.shape == (1, y0.shape[0], 2) and np.all(np.isfinite(S))
     p._build_state_layout()
     s0, _ = p._state_layout["tank5"]
     out = s0 + asm1.species_index["SNO"]
-    sv = S[-1, out, :]                        # d(tank5 SNO @T)/d[nh_scale, q_scale]
-    yb = float(np.asarray(ys)[-1, out])       # unscaled output = the variational primal
+    sv = S[-1, out, :]  # d(tank5 SNO @T)/d[nh_scale, q_scale]
+    yb = float(np.asarray(ys)[-1, out])  # unscaled output = the variational primal
 
     infl = p.influents["feed"]
     eps = 1e-3
 
-    def fd(snh=1.0, q=1.0):                    # re-solve at a scaled influent
+    def fd(snh=1.0, q=1.0):  # re-solve at a scaled influent
         c = np.asarray(infl.C).copy()
         c[:, asm1.species_index["SNH"]] *= snh
-        i2 = InfluentSeries(t=infl.t, Q=infl.Q * q, C=jnp.asarray(c),
-                            model=asm1, T=infl.T)
-        p2 = build_bsm1(use_takacs=False)          # the plant _bsm1() builds
+        i2 = InfluentSeries(t=infl.t, Q=infl.Q * q, C=jnp.asarray(c), model=asm1, T=infl.T)
+        p2 = build_bsm1(use_takacs=False)  # the plant _bsm1() builds
         p2.add_influent("feed", i2)
-        return float(p2.solve(
-            (0.0, T), t_eval=te, params=base, y0=y0,
-            integrator=aquakin.IntegratorConfig(max_steps=_MAX_STEPS),
-        ).C_named("tank5", "SNO")[-1])
+        return float(
+            p2.solve(
+                (0.0, T),
+                t_eval=te,
+                params=base,
+                y0=y0,
+                integrator=aquakin.IntegratorConfig(max_steps=_MAX_STEPS),
+            ).C_named("tank5", "SNO")[-1]
+        )
 
     assert sv[0] == pytest.approx((fd(snh=1 + eps) - yb) / eps, rel=5e-3)
     assert sv[1] == pytest.approx((fd(q=1 + eps) - yb) / eps, rel=5e-3)
@@ -259,20 +295,40 @@ def test_dynamic_dgsm_matches_dgsm():
     def out_fn(sol):
         return jnp.array([sol.C_named("tank5", "SNO")[-1]])
 
-    res = p.dynamic_dgsm(ranges, output_fn=out_fn, t_span=(0.0, 2.0), t_eval=t_eval,
-                         wrt=screen, n_samples=4, seed=0, y0=y0, mode="reverse",
-                         max_steps=_MAX_STEPS)
+    res = p.dynamic_dgsm(
+        ranges,
+        output_fn=out_fn,
+        t_span=(0.0, 2.0),
+        t_eval=t_eval,
+        wrt=screen,
+        n_samples=4,
+        seed=0,
+        y0=y0,
+        mode="reverse",
+        max_steps=_MAX_STEPS,
+    )
     assert res.sobol_total_bound.shape == (1, 3)
 
     def fn(x):
         pp = base.at[jnp.asarray(idx)].set(jnp.asarray(x))
-        sol = p.solve((0.0, 2.0), t_eval=t_eval, params=pp, y0=y0,
-                      diff=aquakin.DifferentiationConfig(method="stable"),
-                      integrator=aquakin.IntegratorConfig(max_steps=_MAX_STEPS))
+        sol = p.solve(
+            (0.0, 2.0),
+            t_eval=t_eval,
+            params=pp,
+            y0=y0,
+            diff=aquakin.DifferentiationConfig(method="stable"),
+            integrator=aquakin.IntegratorConfig(max_steps=_MAX_STEPS),
+        )
         return sol.C_named("tank5", "SNO")[-1]
 
-    d = aquakin.dgsm(fn, ranges, input_names=screen, n_samples=4, seed=0,
-                     diff=aquakin.DifferentiationConfig(mode="reverse"))
+    d = aquakin.dgsm(
+        fn,
+        ranges,
+        input_names=screen,
+        n_samples=4,
+        seed=0,
+        diff=aquakin.DifferentiationConfig(mode="reverse"),
+    )
     mine, theirs = dict(res.ranked(0)), dict(d.ranked())
     for s in screen:
         assert mine[s] == pytest.approx(theirs[s], rel=1e-5, abs=1e-12)

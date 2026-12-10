@@ -29,14 +29,21 @@ def _write(folder, name, text):
 
 
 def test_a_data_table_is_summarized_as_a_study_reads_it(project, tmp_path):
-    path = _write(tmp_path, "data.csv", "t,tank.out.SNH,tank.out.TN\n0,1,10\n0.5,nan,11\n1.5,1.5,12\n")
+    path = _write(
+        tmp_path, "data.csv", "t,tank.out.SNH,tank.out.TN\n0,1,10\n0.5,nan,11\n1.5,1.5,12\n"
+    )
     got = preview_table(path)
     assert got == {
         "file": "data.csv",
         "style": "standard",
         "table": {
             "rows": 3,
-            "time": {"start": 0.0, "stop": 1.5, "step": {"min": 0.5, "max": 1.0}, "increases": True},
+            "time": {
+                "start": 0.0,
+                "stop": 1.5,
+                "step": {"min": 0.5, "max": 1.0},
+                "increases": True,
+            },
             "columns": {
                 "tank.out.SNH": {"min": 1.0, "max": 1.5, "missing": 1},
                 "tank.out.TN": {"min": 10.0, "max": 12.0, "missing": 0},
@@ -122,7 +129,12 @@ def test_a_table_of_no_rows_has_no_range(tmp_path):
     got = preview_table(_write(tmp_path, "empty.csv", "t,tank.out.SNH\n"))
     assert got["table"] == {
         "rows": 0,
-        "time": {"start": None, "stop": None, "step": {"min": None, "max": None}, "increases": True},
+        "time": {
+            "start": None,
+            "stop": None,
+            "step": {"min": None, "max": None},
+            "increases": True,
+        },
         "columns": {"tank.out.SNH": {"min": None, "max": None, "missing": 0}},
         "head": [],
     }

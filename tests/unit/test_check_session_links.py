@@ -40,7 +40,9 @@ def repo(tmp_path):
 def _check(repo, *rev_args):
     return subprocess.run(
         ["bash", "scripts/check_session_links.sh", *rev_args],
-        cwd=repo, capture_output=True, text=True,
+        cwd=repo,
+        capture_output=True,
+        text=True,
     )
 
 
@@ -59,4 +61,3 @@ def test_a_linked_commit_is_refused_and_named(repo):
     assert done.returncode == 1
     assert "link to a Claude session" in done.stderr
     assert "Linked one" in done.stderr and "Clean one" not in done.stderr
-

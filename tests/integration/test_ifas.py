@@ -758,11 +758,11 @@ def test_matrix_diffusivity_adds_exactly_the_kernel_term(bm3_biofilm_model):
     d_plain = np.asarray(plain.rhs(jnp.asarray(0.0), state, inflow, params))
     d_mixing = np.asarray(mixing.rhs(jnp.asarray(0.0), state, inflow, params))
 
-    layers = state[: -1].reshape(plain.n_layers + 1, model.n_species)[1:]
+    layers = state[:-1].reshape(plain.n_layers + 1, model.n_species)[1:]
     expected = np.asarray(
         matrix_diffusion(layers, diffusivity, 5.0e-4 / plain.n_layers, plain._advect_mask)
     )
-    difference = (d_mixing - d_plain)[: -1].reshape(plain.n_layers + 1, model.n_species)
+    difference = (d_mixing - d_plain)[:-1].reshape(plain.n_layers + 1, model.n_species)
     # The two right-hand sides are differenced, so a layer the mixing does not
     # reach cancels only to the round-off of the rates themselves.
     roundoff = 1e-15 * float(np.max(np.abs(d_plain)))

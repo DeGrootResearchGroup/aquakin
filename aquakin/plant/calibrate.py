@@ -38,7 +38,7 @@ plants.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
 import numpy as np
@@ -192,10 +192,6 @@ class _PlantForwardModel:
     diff: DifferentiationConfig
     time_unit: str | None
     use_c0_as_y0: bool = False
-    # The solve's tolerances: the plant Fisher information's reverse mode sets
-    # them from its sensitivity options; a fit keeps plant.solve's defaults.
-    rtol: float = 1e-6
-    atol: Any = None
 
     def solve_trajectory(self, p, C0_k, tspan, tobs):
         # ``C0_k`` is the plant's assembled ``y0`` for this dataset -- a per-batch
@@ -208,8 +204,6 @@ class _PlantForwardModel:
             t_eval=tobs,
             params=p,
             y0=y0,
-            rtol=self.rtol,
-            atol=self.atol,
             integrator=self.integrator,
             diff=self.diff,
             time_unit=self.time_unit,

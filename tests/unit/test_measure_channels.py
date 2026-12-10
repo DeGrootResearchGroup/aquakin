@@ -45,8 +45,13 @@ def test_channels_of_every_model_family(name):
     table = composition_table(m)
     for channel, expected in FAMILIES[name].items():
         if expected is None:
-            with pytest.raises(KeyError, match=(f"model '{name}' (carries nothing measured as "
-                                                f"{channel}|has no {channel} species)")):
+            with pytest.raises(
+                KeyError,
+                match=(
+                    f"model '{name}' (carries nothing measured as "
+                    f"{channel}|has no {channel} species)"
+                ),
+            ):
                 measure_map(m, (channel,))
         else:
             assert _species(m, channel) == expected, channel
@@ -97,9 +102,7 @@ def test_a_species_named_like_a_keyword_and_bad_channels():
 def test_a_model_file_extending_a_shipped_model_has_its_composition():
     """The BSM2 project's 15 degC ASM1 extends the shipped ASM1 with its own
     composition parameters, which its TN follows."""
-    path = (
-        Path(__file__).parents[2] / "aquakin" / "projects" / "bsm2" / "models" / "asm1_bsm2.yaml"
-    )
+    path = Path(__file__).parents[2] / "aquakin" / "projects" / "bsm2" / "models" / "asm1_bsm2.yaml"
     m = aquakin.load_model_from_file(path)
     assert composition_table(m)["XB_H"]["N"] == pytest.approx(0.08)
     assert measure_map(m, ("TN",)).W[m.species_index["XB_H"], 0] == pytest.approx(0.08)
@@ -257,7 +260,6 @@ def test_the_unit_of_a_measure_s_keyword_and_flow_terms():
     assert channel_unit(asm2d, tss, "d") == asm2d.species_units["XTSS"]
     with pytest.raises(ValueError, match=r"it adds terms in 'g_N/m³', 'g_COD/m³', so its"):
         channel_unit(asm1, "Mix = [SNH] + [SS]", "d")
-
 
 
 def test_each_channel_s_species_flow_and_temperature_coefficients():

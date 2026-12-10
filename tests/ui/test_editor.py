@@ -437,8 +437,7 @@ def test_a_reactor_study_is_listed_but_not_edited_or_simulated(tmp_path):
         assert not ed.state.study_dialog_open
         ed.simulate()
         assert ed.state.message == (
-            "could not set up the simulation: study simulation studies a reactor, not the "
-            "flowsheet"
+            "could not set up the simulation: study simulation studies a reactor, not the flowsheet"
         )
         assert not ed._runs
     finally:
@@ -1090,7 +1089,10 @@ def test_a_csv_style_that_cannot_be_kept_says_why(tmp_path):
     worker = _Failing()
     server = get_server(name="aquakin-ui-csv-style-fail-test", client_type="vue3")
     ed = Editor(
-        server, worker=worker, path=project / "flowsheet.yaml", settings=Settings(blocked / "ui.json")
+        server,
+        worker=worker,
+        path=project / "flowsheet.yaml",
+        settings=Settings(blocked / "ui.json"),
     )
     try:
         ed.set_csv_style("excel-comma-decimal")  # the project's file is written all the same
@@ -1104,7 +1106,9 @@ def test_a_csv_style_that_cannot_be_kept_says_why(tmp_path):
         assert "excel-comma-decimal" in (project / "aquakin.yaml").read_text()
     finally:
         ed.worker.stop()
-    nofile = Editor(get_server(name="aquakin-ui-csv-nofile", client_type="vue3"), worker=InProcessWorker())
+    nofile = Editor(
+        get_server(name="aquakin-ui-csv-nofile", client_type="vue3"), worker=InProcessWorker()
+    )
     try:
         nofile.set_csv_style("excel-comma-decimal")
         assert "save the flowsheet first" in nofile.state.message
@@ -1112,7 +1116,9 @@ def test_a_csv_style_that_cannot_be_kept_says_why(tmp_path):
         nofile.worker.stop()
 
 
-def test_a_run_that_will_write_a_lot_says_so_and_runs_all_the_same(tmp_path, in_process_runs, monkeypatch):
+def test_a_run_that_will_write_a_lot_says_so_and_runs_all_the_same(
+    tmp_path, in_process_runs, monkeypatch
+):
     from aquakin.study import size
 
     project = _study_project(tmp_path)

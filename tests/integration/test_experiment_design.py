@@ -85,7 +85,11 @@ def test_round_off_eigenvalue_counts_as_singular():
 
 def test_design_criterion_from_fisher_information(decay_reactor, decay_params):
     fim = aquakin.fisher_information(
-        decay_reactor, _exp([2.0, 6.0]), ["A_to_B.k"], params=decay_params, free_ic=FreeICConfig(["A"])
+        decay_reactor,
+        _exp([2.0, 6.0]),
+        ["A_to_B.k"],
+        params=decay_params,
+        free_ic=FreeICConfig(["A"]),
     )
     assert aquakin.design_criterion(fim) == pytest.approx(np.log(np.linalg.det(fim.matrix)))
     F = fim.matrix
@@ -150,7 +154,11 @@ def test_rank_experiments_draws_and_subset(decay_reactor, decay_params, simple_m
         subset=["A_to_B.k"],
     )
     fim = aquakin.fisher_information(
-        decay_reactor, _exp([2.0, 6.0]), ["A_to_B.k"], params=decay_params, free_ic=FreeICConfig(["A"])
+        decay_reactor,
+        _exp([2.0, 6.0]),
+        ["A_to_B.k"],
+        params=decay_params,
+        free_ic=FreeICConfig(["A"]),
     )
     assert ranked[0].value == pytest.approx(
         aquakin.design_criterion(fim, subset=["A_to_B.k"]), rel=1e-6
@@ -159,7 +167,9 @@ def test_rank_experiments_draws_and_subset(decay_reactor, decay_params, simple_m
     with pytest.raises(ValueError, match="at least one"):
         aquakin.rank_experiments(decay_reactor, [], ["A_to_B.k"])
     with pytest.raises(ValueError, match="param_draws has"):
-        aquakin.rank_experiments(decay_reactor, [_exp([1.0])], ["A_to_B.k"], param_draws=jnp.ones(3))
+        aquakin.rank_experiments(
+            decay_reactor, [_exp([1.0])], ["A_to_B.k"], param_draws=jnp.ones(3)
+        )
 
 
 # ---------- gradient-based optimisation ----------
@@ -356,7 +366,14 @@ def test_optimize_validation(decay_reactor, decay_params):
     with pytest.raises(ValueError, match="singular for criterion 'D'"):
         opt(decay_reactor, _exp([1.0]), k, params=decay_params, free_ic=FreeICConfig(["A"]))
     with pytest.raises(ValueError, match="singular for criterion 'E'"):
-        opt(decay_reactor, _exp([1.0]), k, params=decay_params, free_ic=FreeICConfig(["A"]), criterion="E")
+        opt(
+            decay_reactor,
+            _exp([1.0]),
+            k,
+            params=decay_params,
+            free_ic=FreeICConfig(["A"]),
+            criterion="E",
+        )
     with pytest.raises(ValueError, match="Unknown criterion"):
         opt(decay_reactor, _exp([1.0]), k, criterion="Z")
 

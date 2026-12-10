@@ -125,7 +125,6 @@ def acceptors(composition):
     return found
 
 
-
 def reversed_acceptors(model, C=None):
     """The acceptors whose net rate in ``model`` takes the forbidden sign at
     some state of ``C``, ``(n_states, n_species)``; by default the sampled

@@ -26,7 +26,9 @@ from aquakin.plant.errors import UnknownPortError, WiringError
 from aquakin.plant.spec import SpecError
 
 T = {"T": 288.15}
-FEED = dict(SI=30.0, SS=69.5, XI=51.2, XS=202.32, XB_H=28.17, SNH=31.56, SND=6.95, XND=10.59, SALK=7.0)
+FEED = dict(
+    SI=30.0, SS=69.5, XI=51.2, XS=202.32, XB_H=28.17, SNH=31.56, SND=6.95, XND=10.59, SALK=7.0
+)
 Q = 1000.0
 # Long zones (24 d of retention in all) keep the biomass without a clarifier.
 ZONES = (
@@ -254,7 +256,11 @@ def test_a_zone_holding_its_do_keeps_the_tanks_other_aeration_settings(asm1):
         ([TankZone("a.b", 1.0)], {}, "zone name 'a.b'"),
         ([TankZone("aer", 1.0, aerated=True)], {}, "give it a kla or a do_setpoint"),
         ([TankZone("a", 1.0)], {"internal_recycle": 1.0}, "needs two zones or more"),
-        ([TankZone("a", 1.0), TankZone("b", 1.0)], {"internal_recycle_to": "a"}, "internal_recycle is not"),
+        (
+            [TankZone("a", 1.0), TankZone("b", 1.0)],
+            {"internal_recycle_to": "a"},
+            "internal_recycle is not",
+        ),
         (
             [TankZone("a", 1.0), TankZone("b", 1.0)],
             {"internal_recycle": 1.0, "internal_recycle_to": "b"},
@@ -341,9 +347,9 @@ def test_following_the_zone_messages_advice_builds_the_tank(asm1):
     assert tank.layout().units[0].aeration == Aeration(kla=50.0)
     with pytest.raises(ValueError, match="set aerated to aerate it"):
         TankZone("z", 1.0, kla=30.0)
-    assert ActivatedSludgeTank("b", asm1, [TankZone("z", 1.0, aerated=True, kla=30.0)], conditions=T).layout().units[
-        0
-    ].aeration == Aeration(kla=30.0)
+    assert ActivatedSludgeTank(
+        "b", asm1, [TankZone("z", 1.0, aerated=True, kla=30.0)], conditions=T
+    ).layout().units[0].aeration == Aeration(kla=30.0)
 
 
 def test_a_tank_port_the_plant_cannot_address_is_refused(asm1):

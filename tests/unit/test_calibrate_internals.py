@@ -137,7 +137,14 @@ def test_resolve_problem_multi_dataset(base):
 
 def test_resolve_problem_priors_align_to_free_params(base):
     m, C0, obs, t_obs, free = base
-    prob = _resolve(m, C0, obs, t_obs, free, priors=aquakin.PriorConfig(extra={free[0]: (2.0, 0.5)}, use_model=False))
+    prob = _resolve(
+        m,
+        C0,
+        obs,
+        t_obs,
+        free,
+        priors=aquakin.PriorConfig(extra={free[0]: (2.0, 0.5)}, use_model=False),
+    )
     assert prob.has_priors
     assert prob.active_priors[free[0]] == (2.0, 0.5)
     assert float(prob.prior_mean[0]) == 2.0
@@ -897,7 +904,12 @@ def _raised_from(exc, cause):
         (StepBudgetError("out of steps"), True),
         # A fit whose every start failed is a RuntimeError chained to the solve failure.
         (_raised_from(RuntimeError("all starts failed"), EquinoxRuntimeError("nan")), True),
-        (_raised_from(RuntimeError("outer"), _raised_from(RuntimeError("mid"), StepBudgetError("x"))), True),
+        (
+            _raised_from(
+                RuntimeError("outer"), _raised_from(RuntimeError("mid"), StepBudgetError("x"))
+            ),
+            True,
+        ),
         (_raised_from(RuntimeError("all starts failed"), TypeError("bug")), False),
         (TypeError("unsupported operand"), False),
         (RuntimeError("no cause"), False),
@@ -1626,7 +1638,6 @@ def test_laplace_dtmax_rebuild_keeps_every_solver_setting(simple_model):
     assert jnp.all(jnp.asarray(tight.atol) == jnp.asarray(reactor.atol))
 
 
-
 def test_plant_laplace_dtmax_clone_changes_only_dtmax(cstr_plant):
     """The plant forward model's ``with_dtmax`` returns itself for ``None`` or
     the step cap it already has, and otherwise a clone whose integrator differs
@@ -1649,6 +1660,7 @@ def test_plant_laplace_dtmax_clone_changes_only_dtmax(cstr_plant):
     assert tight.integrator == dataclasses.replace(integrator, dtmax=0.05)
     assert tight.plant is cstr_plant
 
+
 def test_transforms_resolve_alike_for_calibrate_and_fisher():
     """An explicit transform wins; a missing, ``None`` or empty one falls back
     to the model's declaration, else ``"none"`` -- the same for ``calibrate``'s
@@ -1659,12 +1671,20 @@ def test_transforms_resolve_alike_for_calibrate_and_fisher():
     model = aquakin.load_model("asm1")
     free = ["muH", "KS", "KOH", "bH"]
     given = {"muH": "logit", "KS": "", "KOH": None}
-    expected = ["logit", "positive_log", "positive_log", model.parameter_transforms.get("bH", "none")]
+    expected = [
+        "logit",
+        "positive_log",
+        "positive_log",
+        model.parameter_transforms.get("bH", "none"),
+    ]
     p0 = model.default_parameters().at[model.param_index["muH"]].set(0.5)
     assert _resolve_rate_params(model, free, given, p0)[0] == expected
     reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(1, T=293.15))
     experiment = aquakin.Experiment(
-        C0=model.default_concentrations(), t_obs=jnp.array([1.0]), observed_species=["SS"], sigma=1.0
+        C0=model.default_concentrations(),
+        t_obs=jnp.array([1.0]),
+        observed_species=["SS"],
+        sigma=1.0,
     )
     setup = _FisherSetup(reactor, [experiment], free, params=p0, transforms=given)
     assert setup.rate_transforms == expected
@@ -1692,7 +1712,10 @@ def test_priors_resolve_alike_for_calibrate_and_fisher():
         _resolve_priors(model.parameter_priors, free, explicit)
     reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(1, T=293.15))
     experiment = aquakin.Experiment(
-        C0=model.default_concentrations(), t_obs=jnp.array([1.0]), observed_species=["SS"], sigma=1.0
+        C0=model.default_concentrations(),
+        t_obs=jnp.array([1.0]),
+        observed_species=["SS"],
+        sigma=1.0,
     )
     p0 = model.default_parameters()
     on = _FisherSetup(reactor, [experiment], free, params=p0, priors=given)

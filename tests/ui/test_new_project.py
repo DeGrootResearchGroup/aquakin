@@ -34,8 +34,16 @@ def editor(tmp_path):
 def test_a_template_is_listed_by_its_plant_units_models_and_studies():
     listed = [template_item(t) for t in project_templates()]
     assert listed == [
-        {"name": "bsm1", "title": "BSM1", "subtitle": "10 units · asm1 · 2 studies: dry_weather, steady"},
-        {"name": "bsm2", "title": "BSM2", "subtitle": "18 units · asm1_bsm2, adm1 · 2 studies: dry_weather, steady"},
+        {
+            "name": "bsm1",
+            "title": "BSM1",
+            "subtitle": "10 units · asm1 · 2 studies: dry_weather, steady",
+        },
+        {
+            "name": "bsm2",
+            "title": "BSM2",
+            "subtitle": "18 units · asm1_bsm2, adm1 · 2 studies: dry_weather, steady",
+        },
     ]
     many = {"name": "x", "plant": "X", "units": 1, "models": ["m"], "studies": []}
     assert template_item(many)["subtitle"] == "1 units · m · 0 studies"
@@ -148,7 +156,9 @@ def test_with_no_templates_the_dialog_opens_with_none_chosen(editor, monkeypatch
     monkeypatch.setattr(
         editor.worker,
         "request",
-        lambda command, **fields: [] if command == "project_templates" else answer(command, **fields),
+        lambda command, **fields: (
+            [] if command == "project_templates" else answer(command, **fields)
+        ),
     )
     editor.new_project_dialog()
     s = editor.state

@@ -79,14 +79,22 @@ def test_sizing_summary_is_a_string():
         (dict(SRT=10.0, HRT=0.0, Q=18446.0), "HRT must be > 0"),  # HRT not > 0
         (dict(SRT=10.0, Q=18446.0), "Supply exactly one of HRT"),  # no HRT
         (dict(SRT=10.0, HRT=0.3, HRT_h=8.0, Q=18446.0), "Supply exactly one of HRT"),  # both HRT
-        (dict(SRT=10.0, HRT_h=8.0, Q=18446.0, wastage_from="bogus"),
-         "wastage_from must be 'mixed_liquor' or 'underflow'"),
-        (dict(SRT=10.0, HRT_h=8.0, Q=18446.0, wastage_from="underflow", thickening_ratio=0.0),
-         "thickening_ratio must be > 0"),
-        (dict(SRT=10.0, HRT_h=8.0, Q=18446.0, volume_fractions=[0.5, 0.4]),  # !=1
-         "volume_fractions must sum to 1"),
-        (dict(SRT=10.0, HRT_h=8.0, Q=18446.0, volume_fractions=[0.5, -0.5, 1.0]),
-         "volume_fractions must all be > 0"),
+        (
+            dict(SRT=10.0, HRT_h=8.0, Q=18446.0, wastage_from="bogus"),
+            "wastage_from must be 'mixed_liquor' or 'underflow'",
+        ),
+        (
+            dict(SRT=10.0, HRT_h=8.0, Q=18446.0, wastage_from="underflow", thickening_ratio=0.0),
+            "thickening_ratio must be > 0",
+        ),
+        (
+            dict(SRT=10.0, HRT_h=8.0, Q=18446.0, volume_fractions=[0.5, 0.4]),  # !=1
+            "volume_fractions must sum to 1",
+        ),
+        (
+            dict(SRT=10.0, HRT_h=8.0, Q=18446.0, volume_fractions=[0.5, -0.5, 1.0]),
+            "volume_fractions must all be > 0",
+        ),
     ],
 )
 def test_sizing_validation_errors(kwargs, message):
@@ -516,7 +524,10 @@ def test_a2o_srt_weighs_the_solids_by_their_itss_factors():
     C = {s: np.array([float(f.C[asm2d.species_index[s]]) for f in feed]) for s in asm2d.species}
     cod = sum(C[s] for s in ("SF", "SA", "SI", "XI", "XS", "XH", "XPAO", "XPHA", "XAUT"))
     bod = 0.25 * (
-        C["SF"] + C["SA"] + C["XPHA"] + (1.0 - p["fSI"]) * C["XS"]
+        C["SF"]
+        + C["SA"]
+        + C["XPHA"]
+        + (1.0 - p["fSI"]) * C["XS"]
         + (1.0 - p["fXI"]) * (C["XH"] + C["XPAO"] + C["XAUT"])
     )
     assert pytest.approx(mean(Q * cod) / mean(reactor), rel=1e-9) == m.FM
@@ -540,11 +551,13 @@ def test_bsm2_srt_counts_activated_sludge_wastage_not_dewatering_cake():
     params = bsm2_parameters(asm1, adm1)
     ss = plant.steady_state(params, y0=bsm2_warm_start(plant))
     assert bool(ss.converged)
-    sol = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([ss.state, ss.state]),
-                        plant=plant)
+    sol = PlantSolution(
+        t=jnp.asarray([0.0, 1.0]), state=jnp.stack([ss.state, ss.state]), plant=plant
+    )
     m = sludge_metrics(plant, sol, params)
-    explicit = sludge_metrics(plant, sol, params, effluent_port="settler.overflow",
-                              waste_port="underflow_split.waste")
+    explicit = sludge_metrics(
+        plant, sol, params, effluent_port="settler.overflow", waste_port="underflow_split.waste"
+    )
     assert pytest.approx(explicit.SRT) == m.SRT
     assert pytest.approx(20.9, abs=0.3) == m.SRT
 

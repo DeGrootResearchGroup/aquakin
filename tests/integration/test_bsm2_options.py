@@ -29,11 +29,15 @@ def nets():
 
 # ----- Endpoints move with the front-end features -------------------------
 
-@pytest.mark.parametrize("kwargs,influent,effluent", [
-    ({}, "front_mix.fresh", "settler.overflow"),
-    ({"bypass": InfluentBypass()}, "bypass_split.in", "effluent_mix.out"),
-    ({"hydraulic_delay": HydraulicDelay()}, "influent_delay.in", "settler.overflow"),
-])
+
+@pytest.mark.parametrize(
+    "kwargs,influent,effluent",
+    [
+        ({}, "front_mix.fresh", "settler.overflow"),
+        ({"bypass": InfluentBypass()}, "bypass_split.in", "effluent_mix.out"),
+        ({"hydraulic_delay": HydraulicDelay()}, "influent_delay.in", "settler.overflow"),
+    ],
+)
 def test_endpoints_reflect_features(nets, kwargs, influent, effluent):
     asm1, adm1 = nets
     plant = build_bsm2(asm1, adm1, **kwargs)
@@ -64,11 +68,11 @@ def test_add_influent_defaults_to_endpoint(nets):
 
 # ----- Option objects enable the right units / config ---------------------
 
+
 def test_reject_storage_object_adds_tank(nets):
     asm1, adm1 = nets
     assert "reject_storage" not in build_bsm2(asm1, adm1).units
-    plant = build_bsm2(asm1, adm1,
-                       reject=RejectStorage(volume=200.0, output_flow=50.0))
+    plant = build_bsm2(asm1, adm1, reject=RejectStorage(volume=200.0, output_flow=50.0))
     tank = plant.units["reject_storage"]
     assert tank.volume == 200.0 and tank.output_flow == 50.0
     assert tank.level_setpoint is None  # fixed-release, not controlled
@@ -99,6 +103,7 @@ def test_carbon_default_on_and_disablable(nets):
     asm1, adm1 = nets
     # External carbon is now a DosingUnit on the as_mix -> tank1 line (default on).
     from aquakin.plant.dosing import DosingUnit
+
     default = build_bsm2(asm1, adm1)
     assert "external_carbon" in default.units
     assert isinstance(default.units["external_carbon"], DosingUnit)

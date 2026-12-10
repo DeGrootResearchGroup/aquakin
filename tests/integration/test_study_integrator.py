@@ -50,11 +50,16 @@ def test_the_settings_become_each_analysis_arguments():
         "colored_jacobian": False,
         "adjoint_max_steps": 2000,
     }
-    steps = {k: v for k, v in given.items() if k not in ("rtol", "atol")}
-    fit = fit_arguments(_study({**FIT, "kind": "calibrate", "integrator": steps}))
+    fit = fit_arguments(_study({**FIT, "kind": "calibrate", "integrator": given}))
     assert set(fit) == {"integrator", "diff"}
     assert fit["integrator"] == aquakin.IntegratorConfig(
-        order=5, factormax=2.0, dtmax=0.5, max_steps=100_000_000, colored_jacobian=False
+        rtol=1e-8,
+        atol=1e-10,
+        order=5,
+        factormax=2.0,
+        dtmax=0.5,
+        max_steps=100_000_000,
+        colored_jacobian=False,
     )
     assert fit["diff"] == aquakin.DifferentiationConfig(adjoint_max_steps=2000)
 
@@ -68,8 +73,7 @@ def test_the_settings_become_each_analysis_arguments():
         "sensitivity_options": {**forward, "factormax": 2.0, "max_steps": 100_000_000}
     }
     reverse = design_arguments(_study({**FISHER, "sensitivity": "reverse", "integrator": given}))
-    assert reverse["sensitivity_options"] == {"rtol": 1e-8, "atol": 1e-10}
-    assert reverse["integrator"] == fit["integrator"] and reverse["diff"] == fit["diff"]
+    assert reverse == fit
 
     # Without the block every analysis keeps its own defaults.
     for args in (solve_arguments, fit_arguments, design_arguments):
@@ -92,11 +96,6 @@ def test_the_settings_become_each_analysis_arguments():
             r"a forward sensitivity takes the integrator settings rtol, atol, factormax, "
             r"dtmax and max_steps; order and colored_jacobian are settings of sensitivity: "
             r"reverse",
-        ),
-        (
-            {**FIT, "kind": "calibrate", "integrator": {"rtol": 1e-8, "atol": 1e-9}},
-            "a calibrate study's fit solves the plant to its default tolerances; rtol and "
-            "atol cannot be set for it yet",
         ),
         ({**DYNAMIC, "integrator": {"rtol": -1}}, "integrator.rtol must be positive"),
         ({**DYNAMIC, "integrator": {"max_steps": 0}}, "integrator.max_steps must be positive"),
@@ -174,8 +173,9 @@ def test_a_dynamic_simulation_solves_with_the_studys_integrator(project, monkeyp
     folder = write_study(project, "run", {**DYNAMIC, "integrator": integrator})
     assert run_study(folder).state == "fresh"
     (kwargs,) = calls
-    assert (kwargs["rtol"], kwargs["atol"]) == (1e-8, 1e-9)
-    assert kwargs["integrator"] == aquakin.IntegratorConfig(max_steps=100_000_000)
+    assert kwargs["integrator"] == aquakin.IntegratorConfig(
+        rtol=1e-8, atol=1e-9, max_steps=100_000_000
+    )
 
 
 def test_a_dynamic_simulation_with_too_few_steps_fails(project):
@@ -195,23 +195,23 @@ def test_a_fisher_study_hands_its_integrator_to_the_sensitivity_solve(project, m
     assert calls[0]["sensitivity_options"] == {"rtol": 1e-9, "max_steps": 50000}
 
 
-def test_a_reverse_fisher_information_solves_to_the_options_tolerances(project, monkeypatch):
-    """In the reverse mode the sensitivity options' tolerances are plant.solve's,
-    so the two modes solve the plant to the same tolerance."""
+def test_a_reverse_fisher_information_solves_to_the_integrators_tolerances(project):
+    """In the reverse mode the tolerances reach plant.solve in the integrator,
+    so a reverse and a forward Fisher information solved to the same tight
+    tolerance agree."""
     plant = Plant.from_spec(project / "flowsheet.yaml")
-    calls = _spy(monkeypatch, Plant, "solve")
     args = ([("effluent", ["SS"])], np.asarray([0.1, 0.2]), ["asm1_local.muH"])
+    tight = {"rtol": 1e-9, "atol": 1e-10}
     reverse = plant_fisher_information(
         plant,
         *args,
         sigma=1.0,
         t_span=(0.0, 0.2),
         mode="reverse",
-        sensitivity_options={"rtol": 1e-9, "atol": 1e-10},
+        integrator=aquakin.IntegratorConfig(**tight),
     )
-    assert {(c["rtol"], c["atol"]) for c in calls} == {(1e-9, 1e-10)}
     forward = plant_fisher_information(
-        plant, *args, sigma=1.0, t_span=(0.0, 0.2), sensitivity_options={"rtol": 1e-9, "atol": 1e-10}
+        plant, *args, sigma=1.0, t_span=(0.0, 0.2), sensitivity_options=tight
     )
     np.testing.assert_allclose(reverse.matrix, forward.matrix, rtol=1e-5)
 
@@ -225,12 +225,47 @@ def test_a_calibration_solves_with_the_studys_integrator(project, monkeypatch):
     folder.mkdir(parents=True)
     t = np.linspace(0.1, 0.5, 5)
     write_trajectory(folder / "data.csv", t, {"effluent.SNH": 1.0 + t, "effluent.SS": 2.0 + t})
-    integrator = {"max_steps": 20000, "order": 5, "adjoint_max_steps": 20000}
+    integrator = {
+        "rtol": 1e-8,
+        "atol": 1e-9,
+        "max_steps": 20000,
+        "order": 5,
+        "adjoint_max_steps": 20000,
+    }
     study = {**FIT, "kind": "calibrate", "max_iter": 2, "integrator": integrator}
     (folder / "study.yaml").write_text(yaml.safe_dump({"study": study}))
     run_study(folder)
     assert calls
     for kwargs in calls:
-        assert kwargs["integrator"].max_steps == 20000 and kwargs["integrator"].order == 5
+        config = kwargs["integrator"]
+        assert (config.rtol, config.atol, config.max_steps, config.order) == (
+            1e-8,
+            1e-9,
+            20000,
+            5,
+        )
     differentiated = [c for c in calls if "diff" in c]
     assert differentiated and all(c["diff"].adjoint_max_steps == 20000 for c in differentiated)
+
+
+def test_the_integrators_tolerances_replace_the_solves(project):
+    """``IntegratorConfig(rtol=..., atol=...)`` runs ``Plant.solve`` as its
+    ``rtol`` / ``atol`` arguments would; left out, the arguments stand."""
+    plant = Plant.from_spec(project / "flowsheet.yaml")
+    t_eval = np.asarray([0.1, 0.2])
+    loose = {"rtol": 1e-3, "atol": 1e-2}
+    by_argument = plant.solve((0.0, 0.2), t_eval, **loose)
+    by_integrator = plant.solve(
+        (0.0, 0.2), t_eval, rtol=1e-9, integrator=aquakin.IntegratorConfig(**loose)
+    )
+    np.testing.assert_array_equal(by_integrator.state, by_argument.state)
+    unset = plant.solve((0.0, 0.2), t_eval, **loose, integrator=aquakin.IntegratorConfig())
+    np.testing.assert_array_equal(unset.state, by_argument.state)
+
+
+def test_solver_settings_take_the_integrators_tolerances():
+    integrator = aquakin.IntegratorConfig(rtol=1e-9, atol=1e-11)
+    settings = aquakin.SolverSettings(rtol=1e-5, integrator=integrator)
+    assert (settings.rtol, settings.atol) == (1e-9, 1e-11)
+    kept = aquakin.SolverSettings(rtol=1e-5, atol=1e-7)
+    assert (kept.rtol, kept.atol) == (1e-5, 1e-7)

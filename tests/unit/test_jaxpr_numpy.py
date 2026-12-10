@@ -137,7 +137,11 @@ def test_every_rule_is_met_by_a_case():
         ("div", [np.array([7, -7]), np.array([2, 2])], {}),
         ("exp", [np.array([1.0])], {}),
         ("reshape", [np.ones(4)], {"new_sizes": (2, 2), "dimensions": (0,)}),
-        ("broadcast_in_dim", [np.ones(2), np.array(3)], {"shape": (2,), "broadcast_dimensions": (0,)}),
+        (
+            "broadcast_in_dim",
+            [np.ones(2), np.array(3)],
+            {"shape": (2,), "broadcast_dimensions": (0,)},
+        ),
     ],
 )
 def test_a_primitive_numpy_would_not_reproduce_is_left_to_binding(name, args, params):

@@ -60,6 +60,7 @@ def _bsm2_plant():
 
 # --- cheap API guards (no integration) -------------------------------------
 
+
 def test_resolve_diff_config_maps_every_supported_mode():
     """The pure ``(mode, method) -> (gradient, adjoint, ...)`` decode extracted
     from ``solve`` so the dispatch is a plain resolve -> validate -> dispatch."""
@@ -74,9 +75,7 @@ def test_resolve_diff_config_maps_every_supported_mode():
     grad, adj, _mx, _lm = Plant._resolve_diff_config(DC(mode="forward", method="through_solve"))
     assert grad == "jax_adjoint" and adj is not None
     # the adjoint_* knobs pass straight through, coerced.
-    _g, _a, mx, lm = Plant._resolve_diff_config(
-        DC(adjoint_max_steps=123, adjoint_low_memory=True)
-    )
+    _g, _a, mx, lm = Plant._resolve_diff_config(DC(adjoint_max_steps=123, adjoint_low_memory=True))
     assert mx == 123 and lm is True
 
 
@@ -94,8 +93,9 @@ def test_resolve_diff_config_rejects_bad_and_unsupported():
 def test_invalid_gradient_raises():
     _asm1, _adm1, plant, y0 = _bsm2_plant()
     with pytest.raises(ValueError, match="method"):
-        plant.solve(t_span=(0.0, 1.0), y0=y0,
-                    diff=aquakin.DifferentiationConfig(method="not_a_mode"))
+        plant.solve(
+            t_span=(0.0, 1.0), y0=y0, diff=aquakin.DifferentiationConfig(method="not_a_mode")
+        )
 
 
 def test_stable_adjoint_rejects_adjoint_and_dtmax():
@@ -103,19 +103,23 @@ def test_stable_adjoint_rejects_adjoint_and_dtmax():
     forward-mode diffrax adjoint alongside it is a usage error."""
     _asm1, _adm1, plant, y0 = _bsm2_plant()
     with pytest.raises(ValueError, match="do not also pass"):
-        plant.solve(t_span=(0.0, 1.0), y0=y0,
-                    diff=aquakin.DifferentiationConfig(method="stable"),
-                    integrator=aquakin.IntegratorConfig(dtmax=1e-2))
+        plant.solve(
+            t_span=(0.0, 1.0),
+            y0=y0,
+            diff=aquakin.DifferentiationConfig(method="stable"),
+            integrator=aquakin.IntegratorConfig(dtmax=1e-2),
+        )
 
 
 # --- fast small-model correctness (a single-CSTR plant) ------------------
 
+
 @pytest.mark.parametrize(
     "integrator",
     [
-        None,                                                    # Kvaerno3 + factormax=3
-        aquakin.IntegratorConfig(order=5, factormax=None),       # Kvaerno5, no step cap
-        aquakin.IntegratorConfig(solver=diffrax.Kvaerno3()),     # explicit solver=
+        None,  # Kvaerno3 + factormax=3
+        aquakin.IntegratorConfig(order=5, factormax=None),  # Kvaerno5, no step cap
+        aquakin.IntegratorConfig(solver=diffrax.Kvaerno3()),  # explicit solver=
     ],
     ids=["default", "kvaerno5_no_factormax", "explicit_kvaerno3"],
 )
@@ -138,9 +142,10 @@ def test_stable_adjoint_plant_gradient_matches_jax_adjoint_and_fd(integrator, ma
 
     def g(theta, gradient):
         p = base.at[gidx].set(theta)
-        sol = plant.solve(t_span=(0.0, T), t_eval=teval, params=p,
-                          diff=_grad_diff(gradient), **integrator_kw)
-        return sol.C_named("tank", "B")[-1]   # product at the outlet
+        sol = plant.solve(
+            t_span=(0.0, T), t_eval=teval, params=p, diff=_grad_diff(gradient), **integrator_kw
+        )
+        return sol.C_named("tank", "B")[-1]  # product at the outlet
 
     # The stable adjoint runs its own ESDIRK forward only under differentiation
     # (a concrete solve takes the jax_adjoint path whatever ``diff`` says), so its
@@ -157,24 +162,32 @@ def test_stable_adjoint_plant_gradient_matches_jax_adjoint_and_fd(integrator, ma
     assert g_stable == pytest.approx(g_jax, rel=1e-4)
 
     h = theta0 * 1e-3
-    fd = (float(g(theta0 + h, "stable_adjoint"))
-          - float(g(theta0 - h, "stable_adjoint"))) / (2.0 * h)
+    fd = (float(g(theta0 + h, "stable_adjoint")) - float(g(theta0 - h, "stable_adjoint"))) / (
+        2.0 * h
+    )
     assert g_stable == pytest.approx(fd, rel=1e-3)
 
 
 @pytest.mark.parametrize(
     ("integrator", "solver_cls", "factormax"),
     [
-        (None, diffrax.Kvaerno3, 3.0),                                     # the defaults
-        (aquakin.IntegratorConfig(order=5, factormax=None), diffrax.Kvaerno5,
-         diffrax.PIDController(rtol=1e-3, atol=1e-6).factormax),          # diffrax's own
-        (aquakin.IntegratorConfig(solver=diffrax.Kvaerno5(), factormax=7.0),
-         diffrax.Kvaerno5, 7.0),                                           # solver= beats order=3
+        (None, diffrax.Kvaerno3, 3.0),  # the defaults
+        (
+            aquakin.IntegratorConfig(order=5, factormax=None),
+            diffrax.Kvaerno5,
+            diffrax.PIDController(rtol=1e-3, atol=1e-6).factormax,
+        ),  # diffrax's own
+        (
+            aquakin.IntegratorConfig(solver=diffrax.Kvaerno5(), factormax=7.0),
+            diffrax.Kvaerno5,
+            7.0,
+        ),  # solver= beats order=3
     ],
     ids=["default", "order5_no_factormax", "explicit_kvaerno5_factormax7"],
 )
 def test_stable_adjoint_runs_the_requested_solver_and_factormax(
-        integrator, solver_cls, factormax, make_cstr_plant, monkeypatch):
+    integrator, solver_cls, factormax, make_cstr_plant, monkeypatch
+):
     """The stable adjoint's forward and backward are built from the ``order=`` /
     ``solver=`` / ``factormax=`` the caller asked for: the ESDIRK the discrete
     adjoint builds (whose tableau its backward reads) and the PID step
@@ -209,10 +222,13 @@ def test_stable_adjoint_runs_the_requested_solver_and_factormax(
     integrator_kw = {} if integrator is None else {"integrator": integrator}
 
     def final_b(theta):
-        sol = plant.solve(t_span=(0.0, T), t_eval=jnp.array([T]),
-                          params=base.at[gidx].set(theta),
-                          diff=aquakin.DifferentiationConfig(method="stable"),
-                          **integrator_kw)
+        sol = plant.solve(
+            t_span=(0.0, T),
+            t_eval=jnp.array([T]),
+            params=base.at[gidx].set(theta),
+            diff=aquakin.DifferentiationConfig(method="stable"),
+            **integrator_kw,
+        )
         return sol.C_named("tank", "B")[-1]
 
     assert float(jax.grad(final_b)(float(base[gidx]))) != 0.0
@@ -286,7 +302,7 @@ def test_stable_adjoint_colored_checks_the_solve_start_state(make_cstr_plant, mo
     base = plant.default_parameters()
     gidx = plant.parameter_index("simple_decay.A_to_B.k")
     theta0 = float(base[gidx])
-    y0 = jnp.asarray([0.7, 0.2])                 # not the plant's default state
+    y0 = jnp.asarray([0.7, 0.2])  # not the plant's default state
     T = 10.0
 
     checked = []
@@ -300,9 +316,14 @@ def test_stable_adjoint_colored_checks_the_solve_start_state(make_cstr_plant, mo
 
     def g(theta, colored):
         p = base.at[gidx].set(theta)
-        sol = plant.solve(t_span=(0.0, T), t_eval=jnp.array([T]), params=p, y0=y0,
-                          diff=aquakin.DifferentiationConfig(method="stable"),
-                          integrator=aquakin.IntegratorConfig(colored_jacobian=colored))
+        sol = plant.solve(
+            t_span=(0.0, T),
+            t_eval=jnp.array([T]),
+            params=p,
+            y0=y0,
+            diff=aquakin.DifferentiationConfig(method="stable"),
+            integrator=aquakin.IntegratorConfig(colored_jacobian=colored),
+        )
         return sol.C_named("tank", "B")[-1]
 
     g_colored = float(jax.grad(lambda th: g(th, True))(theta0))
@@ -315,7 +336,8 @@ def test_stable_adjoint_colored_checks_the_solve_start_state(make_cstr_plant, mo
 
 
 def test_colored_adjoint_builder_without_a_start_state_checks_default_states(
-        make_cstr_plant, monkeypatch):
+    make_cstr_plant, monkeypatch
+):
     """Built with no concrete start state (as under a trace), the builder checks
     only the default state and its perturbed copies, and still accepts a
     covering pattern."""
@@ -327,16 +349,19 @@ def test_colored_adjoint_builder_without_a_start_state_checks_default_states(
     plant._build_parameter_layout()
     seen = []
     real = cj.pattern_coverage_misses
-    monkeypatch.setattr(cj, "pattern_coverage_misses",
-                        lambda rhs, states, pattern, **kw: (seen.extend(states),
-                                                            real(rhs, states, pattern))[1])
+    monkeypatch.setattr(
+        cj,
+        "pattern_coverage_misses",
+        lambda rhs, states, pattern, **kw: (seen.extend(states), real(rhs, states, pattern))[1],
+    )
     plant._colored.adjoint_jacobian_builder(0.0, 1e-4, 1e-3)
     assert plant._colored._adjoint_builder[2] is True
     assert len(seen) == 1 + ColoredJacobianManager._ADJOINT_GUARD_N_PERTURBED
 
 
 def test_colored_adjoint_builder_skips_the_coverage_check_after_a_failed_guard(
-        make_cstr_plant, monkeypatch):
+    make_cstr_plant, monkeypatch
+):
     """When the colored/dense comparison already rejects the pattern, the builder
     falls back to dense without running the coverage check."""
     from aquakin.integrate import colored_jacobian as cj
@@ -376,9 +401,11 @@ def test_stable_adjoint_low_memory_matches_saved_stage_gradient(make_cstr_plant)
     def g(theta, low_memory):
         p = base.at[gidx].set(theta)
         sol = plant.solve(
-            t_span=(0.0, T), t_eval=teval, params=p,
-            diff=aquakin.DifferentiationConfig(
-                method="stable", adjoint_low_memory=low_memory))
+            t_span=(0.0, T),
+            t_eval=teval,
+            params=p,
+            diff=aquakin.DifferentiationConfig(method="stable", adjoint_low_memory=low_memory),
+        )
         return sol.C_named("tank", "B")[-1]
 
     g_saved = float(jax.grad(lambda th: g(th, False))(theta0))
@@ -404,9 +431,10 @@ def test_stable_adjoint_initial_state_gradient_matches_jax_adjoint(make_cstr_pla
     T = 40.0
 
     def loss(y0_, gradient):
-        sol = plant.solve(t_span=(0.0, T), t_eval=jnp.array([T]),
-                          params=params, y0=y0_, diff=_grad_diff(gradient))
-        return jnp.sum(sol.state ** 2)
+        sol = plant.solve(
+            t_span=(0.0, T), t_eval=jnp.array([T]), params=params, y0=y0_, diff=_grad_diff(gradient)
+        )
+        return jnp.sum(sol.state**2)
 
     g_stable = np.asarray(jax.grad(lambda y: loss(y, "stable_adjoint"))(y0))
     g_jax = np.asarray(jax.grad(lambda y: loss(y, "jax_adjoint"))(y0))
@@ -450,8 +478,7 @@ def test_auto_colored_is_size_gated(make_cstr_plant):
         params = plant.default_parameters()
 
         def final_b(k):
-            sol = plant.solve(t_span=(0.0, 5.0), params=params.at[0].set(k),
-                              rtol=1e-10, atol=1e-12)
+            sol = plant.solve(t_span=(0.0, 5.0), params=params.at[0].set(k), rtol=1e-10, atol=1e-12)
             return sol.state[-1, 1]
 
         return float(jax.grad(final_b)(float(params[0])))
@@ -459,14 +486,14 @@ def test_auto_colored_is_size_gated(make_cstr_plant):
     small = make_cstr_plant()
     assert small.colored_jacobian_decision() == ("dense", 2)
     g_dense = grad(small)
-    assert small._colored._adjoint_builder is None          # dense backward
+    assert small._colored._adjoint_builder is None  # dense backward
 
     gated = make_cstr_plant()
-    gated._COLORED_MIN_STATES = 2                  # this instance only
+    gated._COLORED_MIN_STATES = 2  # this instance only
     assert gated.colored_jacobian_decision() == ("colored", 2)
     g_colored = grad(gated)
     builder, _n_colors, ok, _n, _rf = gated._colored._adjoint_builder
-    assert ok is True and builder is not None                # colored backward
+    assert ok is True and builder is not None  # colored backward
     assert g_dense != 0.0
     assert g_colored == pytest.approx(g_dense, rel=1e-8)
 
@@ -481,9 +508,14 @@ def test_stable_adjoint_solve_is_jittable_cstr(make_cstr_plant):
     T = 5.0
 
     def g(k):
-        sol = plant.solve(t_span=(0.0, T), t_eval=jnp.array([T]), params=base.at[0].set(k),
-                          diff=aquakin.DifferentiationConfig(method="stable"),
-                          rtol=1e-8, atol=1e-10)
+        sol = plant.solve(
+            t_span=(0.0, T),
+            t_eval=jnp.array([T]),
+            params=base.at[0].set(k),
+            diff=aquakin.DifferentiationConfig(method="stable"),
+            rtol=1e-8,
+            atol=1e-10,
+        )
         return sol.C_named("tank", "B")[-1]
 
     k0 = float(base[0])
@@ -520,17 +552,21 @@ def test_default_diff_routes_a_gradient_to_the_stable_adjoint(make_cstr_plant, m
 
     k0 = float(base[0])
     final_b(k0)
-    assert stable_calls == []                         # concrete forward: jax_adjoint
+    assert stable_calls == []  # concrete forward: jax_adjoint
     g_default = float(jax.grad(final_b)(k0))
-    assert len(stable_calls) == 1                     # gradient: the stable adjoint
-    g_through = float(jax.grad(lambda k: final_b(
-        k, diff=aquakin.DifferentiationConfig(method="through_solve")))(k0))
+    assert len(stable_calls) == 1  # gradient: the stable adjoint
+    g_through = float(
+        jax.grad(lambda k: final_b(k, diff=aquakin.DifferentiationConfig(method="through_solve")))(
+            k0
+        )
+    )
     assert len(stable_calls) == 1
     assert g_default != 0.0
     assert g_default == pytest.approx(g_through, rel=1e-6)
 
 
 # --- the cross-interface gradient (slow: integrates the whole plant) -------
+
 
 def _solve_kwargs():
     # The warm-started forward takes ~205 adaptive steps over a few days, so a
@@ -543,9 +579,11 @@ def _solve_kwargs():
     # does; forcing dense keeps them off the (much slower to COMPILE) colored
     # backward and skips the auto build-time measurement. Coloring itself is
     # covered by the slow BSM1 tests (test_stable_adjoint_colored_jacobian_*).
-    return dict(rtol=1e-5, atol=1e-3,
-                integrator=aquakin.IntegratorConfig(
-                    max_steps=2_000, colored_jacobian=False))
+    return dict(
+        rtol=1e-5,
+        atol=1e-3,
+        integrator=aquakin.IntegratorConfig(max_steps=2_000, colored_jacobian=False),
+    )
 
 
 @pytest.mark.validation
@@ -557,12 +595,17 @@ def test_stable_adjoint_forward_matches_jax_adjoint():
     T = 3.0
     teval = jnp.array([T])
     a = plant.solve(t_span=(0.0, T), t_eval=teval, y0=y0, **_solve_kwargs())
-    b = plant.solve(t_span=(0.0, T), t_eval=teval, y0=y0,
-                    diff=aquakin.DifferentiationConfig(method="stable"),
-                    **_solve_kwargs())
+    b = plant.solve(
+        t_span=(0.0, T),
+        t_eval=teval,
+        y0=y0,
+        diff=aquakin.DifferentiationConfig(method="stable"),
+        **_solve_kwargs(),
+    )
     for unit, sp in (("tank1", "SNO"), ("tank5", "SNH"), ("digester", "S_gas_ch4")):
         assert float(b.C_named(unit, sp)[-1]) == pytest.approx(
-            float(a.C_named(unit, sp)[-1]), rel=1e-3)
+            float(a.C_named(unit, sp)[-1]), rel=1e-3
+        )
 
 
 @pytest.mark.validation
@@ -572,16 +615,21 @@ def test_stable_adjoint_cross_interface_gradient_matches_fd():
     through the interface and the recycle, is finite and matches central FD."""
     asm1, adm1, plant, y0 = _bsm2_plant()
     base = bsm2_parameters(asm1, adm1)
-    gidx = plant.parameter_index("adm1.k_m_ac")   # acetate-uptake max rate
+    gidx = plant.parameter_index("adm1.k_m_ac")  # acetate-uptake max rate
     theta0 = float(base[gidx])
     T = 3.0
 
     def g(theta):
         p = base.at[gidx].set(theta)
-        sol = plant.solve(t_span=(0.0, T), t_eval=jnp.array([T]), params=p, y0=y0,
-                          diff=aquakin.DifferentiationConfig(method="stable"),
-                          **_solve_kwargs())
-        return sol.C_named("tank1", "SNO")[-1]   # water-line nitrate
+        sol = plant.solve(
+            t_span=(0.0, T),
+            t_eval=jnp.array([T]),
+            params=p,
+            y0=y0,
+            diff=aquakin.DifferentiationConfig(method="stable"),
+            **_solve_kwargs(),
+        )
+        return sol.C_named("tank1", "SNO")[-1]  # water-line nitrate
 
     grad = float(jax.grad(g)(theta0))
     assert np.isfinite(grad)
@@ -601,9 +649,15 @@ def test_stable_adjoint_cross_interface_gradient_matches_fd():
     # discrete adjoint exactly -- the sibling dM/dtheta test pins that to ~1e-13).
     def g_fd(theta):
         p = base.at[gidx].set(theta)
-        sol = plant.solve(t_span=(0.0, T), t_eval=jnp.array([T]), params=p, y0=y0,
-                          rtol=1e-8, atol=1e-6,
-                          integrator=aquakin.IntegratorConfig(max_steps=20_000))
+        sol = plant.solve(
+            t_span=(0.0, T),
+            t_eval=jnp.array([T]),
+            params=p,
+            y0=y0,
+            rtol=1e-8,
+            atol=1e-6,
+            integrator=aquakin.IntegratorConfig(max_steps=20_000),
+        )
         return float(sol.C_named("tank1", "SNO")[-1])
 
     h = theta0 * 1e-2
@@ -640,19 +694,26 @@ def test_stable_adjoint_flow_setpoint_gradient_preserves_dM_dtheta():
     plant.add_influent("influent", load_bsm1_influent("dry", asm1))
     y0 = bsm1_warm_start(plant)
     base = plant.default_parameters()
-    gidx = plant.parameter_index("underflow_split.ras")   # RAS recycle flow
+    gidx = plant.parameter_index("underflow_split.ras")  # RAS recycle flow
     theta0 = float(base[gidx])
     T = 0.3
-    kw = dict(rtol=1e-6, atol=1e-3,
-              integrator=aquakin.IntegratorConfig(
-                  max_steps=20_000, colored_jacobian=False))
+    kw = dict(
+        rtol=1e-6,
+        atol=1e-3,
+        integrator=aquakin.IntegratorConfig(max_steps=20_000, colored_jacobian=False),
+    )
 
     def g(theta):
         p = base.at[gidx].set(theta)
-        sol = plant.solve(t_span=(0.0, T), t_eval=jnp.array([0.15, T]), params=p,
-                          y0=y0, diff=aquakin.DifferentiationConfig(method="stable"),
-                          **kw)
-        return jnp.sum(sol.state ** 2)
+        sol = plant.solve(
+            t_span=(0.0, T),
+            t_eval=jnp.array([0.15, T]),
+            params=p,
+            y0=y0,
+            diff=aquakin.DifferentiationConfig(method="stable"),
+            **kw,
+        )
+        return jnp.sum(sol.state**2)
 
     # A concrete solve sets the state-invariant-map flag (BSM1's recycle map is
     # constant), so the cached-map primal is exercised.
@@ -660,15 +721,15 @@ def test_stable_adjoint_flow_setpoint_gradient_preserves_dM_dtheta():
     assert plant._recycle._recycle_map_constant is True
 
     plant._jit_cache.clear()
-    grad_cached = float(jax.grad(g)(theta0))            # cached-map primal (#366)
+    grad_cached = float(jax.grad(g)(theta0))  # cached-map primal (#366)
     assert np.isfinite(grad_cached)
     # RAS genuinely moves the plant through the recycle (so dM/dtheta != 0): if it
     # were 0 the guard would be vacuous.
     assert grad_cached != 0.0
 
-    plant._recycle._recycle_map_constant = False                 # probe M every call
+    plant._recycle._recycle_map_constant = False  # probe M every call
     plant._jit_cache.clear()
-    grad_probed = float(jax.grad(g)(theta0))            # pre-#366 path
+    grad_probed = float(jax.grad(g)(theta0))  # pre-#366 path
     # Adaptive recycle: M only warm-starts, so the result is M-independent and the
     # cached/probed gradients agree closely. On the default fast integrator
     # (Kvaerno3 + factormax) the cached map (formed once) vs probed map (per call)
@@ -695,28 +756,34 @@ def bsm1_colored_backward():
     plant.add_influent("influent", load_bsm1_influent("dry", asm1))
     y0 = bsm1_warm_start(plant)
     base = plant.default_parameters()
-    idx = jnp.asarray([plant.parameter_index("asm1.muH"),
-                       plant.parameter_index("underflow_split.ras")])
+    idx = jnp.asarray(
+        [plant.parameter_index("asm1.muH"), plant.parameter_index("underflow_split.ras")]
+    )
     theta0 = base[idx]
     T = 0.3
     kw = dict(rtol=1e-6, atol=1e-3)
 
     def g(theta, colored):
         p = base.at[idx].set(theta)
-        sol = plant.solve((0.0, T), t_eval=jnp.array([0.15, T]), params=p, y0=y0,
-                          diff=aquakin.DifferentiationConfig(method="stable"),
-                          integrator=aquakin.IntegratorConfig(
-                              max_steps=20_000, colored_jacobian=colored),
-                          **kw)
-        return jnp.sum(sol.state ** 2)
+        sol = plant.solve(
+            (0.0, T),
+            t_eval=jnp.array([0.15, T]),
+            params=p,
+            y0=y0,
+            diff=aquakin.DifferentiationConfig(method="stable"),
+            integrator=aquakin.IntegratorConfig(max_steps=20_000, colored_jacobian=colored),
+            **kw,
+        )
+        return jnp.sum(sol.state**2)
 
     g_dense = np.asarray(jax.grad(lambda th: g(th, False))(theta0))
     g_colored = np.asarray(jax.grad(lambda th: g(th, True))(theta0))
     # The colored builder is derived from the plant's default operating point the
     # first time the colored backward runs -- under the grad trace, with no concrete
     # probe solve needed (it touches only concrete plant defaults).
-    return dict(plant=plant, builder=plant._colored._adjoint_builder,
-                g_dense=g_dense, g_colored=g_colored)
+    return dict(
+        plant=plant, builder=plant._colored._adjoint_builder, g_dense=g_dense, g_colored=g_colored
+    )
 
 
 @pytest.mark.slow
@@ -730,10 +797,10 @@ def test_stable_adjoint_colored_jacobian_matches_dense(bsm1_colored_backward):
     is ~1e-15 here."""
     plant = bsm1_colored_backward["plant"]
     builder = bsm1_colored_backward["builder"]
-    g_dense = bsm1_colored_backward["g_dense"][0]           # d/d muH
+    g_dense = bsm1_colored_backward["g_dense"][0]  # d/d muH
     g_colored = bsm1_colored_backward["g_colored"][0]
-    assert builder is not None and builder[2] is True       # guard passed (ok)
-    assert builder[1] < plant._total_state_size             # fewer colors than states
+    assert builder is not None and builder[2] is True  # guard passed (ok)
+    assert builder[1] < plant._total_state_size  # fewer colors than states
     assert np.isfinite(g_colored)
     assert g_colored != 0.0
     # Equal to the dense-Jacobian gradient (the colored Jacobian is exact on the
@@ -755,12 +822,12 @@ def test_stable_adjoint_colored_jacobian_auto_decision_size_gated():
     plant = build_bsm1(asm1, use_takacs=False)
     plant.add_influent("influent", load_bsm1_influent("dry", asm1))
     choice, n = plant.colored_jacobian_decision()
-    assert n == 65 and n >= plant._COLORED_MIN_STATES   # ideal clarifier
+    assert n == 65 and n >= plant._COLORED_MIN_STATES  # ideal clarifier
     assert choice == "colored"
     default = build_bsm1(asm1)
     default.add_influent("influent", load_bsm1_influent("dry", asm1))
     choice, n = default.colored_jacobian_decision()
-    assert n >= default._COLORED_MIN_STATES     # Takács BSM1: above the gate
+    assert n >= default._COLORED_MIN_STATES  # Takács BSM1: above the gate
     assert choice == "colored"
 
 
@@ -775,11 +842,11 @@ def test_stable_adjoint_colored_jacobian_flow_setpoint_matches_dense(bsm1_colore
     The kinetic-param colored test cannot catch a dropped ``dM/dtheta`` (it is 0
     there); this is the test that does."""
     builder = bsm1_colored_backward["builder"]
-    g_dense = bsm1_colored_backward["g_dense"][1]           # d/d RAS
+    g_dense = bsm1_colored_backward["g_dense"][1]  # d/d RAS
     g_colored = bsm1_colored_backward["g_colored"][1]
-    assert builder is not None and builder[2] is True       # guard passed
+    assert builder is not None and builder[2] is True  # guard passed
     assert np.isfinite(g_colored)
-    assert g_colored != 0.0                                 # RAS moves M (dM/dtheta != 0)
+    assert g_colored != 0.0  # RAS moves M (dM/dtheta != 0)
     assert g_colored == pytest.approx(g_dense, rel=1e-8)
 
 
@@ -826,14 +893,22 @@ def test_stable_adjoint_transient_influent_gradient_matches_fd():
     # covers the residual platform spread with wide margin while still catching a
     # genuinely wrong gradient (sign, magnitude). max_steps also sizes the
     # stable-adjoint backward-scan buffer, so give the tighter solve headroom.
-    kw = dict(rtol=1e-7, atol=1e-5,
-              integrator=aquakin.IntegratorConfig(
-                  max_steps=8_000, colored_jacobian=False))
+    kw = dict(
+        rtol=1e-7,
+        atol=1e-5,
+        integrator=aquakin.IntegratorConfig(max_steps=8_000, colored_jacobian=False),
+    )
 
     def g(theta):
         p = base.at[gidx].set(theta)
-        sol = plant.solve(t_span=(0.0, T), t_eval=jnp.array([T]), params=p, y0=y0,
-                          diff=aquakin.DifferentiationConfig(method="stable"), **kw)
+        sol = plant.solve(
+            t_span=(0.0, T),
+            t_eval=jnp.array([T]),
+            params=p,
+            y0=y0,
+            diff=aquakin.DifferentiationConfig(method="stable"),
+            **kw,
+        )
         return sol.C_named("tank1", "SNO")[-1]
 
     grad = float(jax.grad(g)(theta0))
@@ -862,33 +937,38 @@ def test_forward_solve_caches_and_grad_bypasses_cache():
     T = 3.0
     # Tight max_steps (3-day solve uses far fewer) to keep the adjoint buffer
     # and so this test's peak memory small.
-    kw = dict(t_span=(0.0, T), t_eval=jnp.array([T]), y0=y0,
-              diff=aquakin.DifferentiationConfig(method="stable"),
-              rtol=1e-5, atol=1e-3,
-              integrator=aquakin.IntegratorConfig(
-                  max_steps=600, colored_jacobian=False))
+    kw = dict(
+        t_span=(0.0, T),
+        t_eval=jnp.array([T]),
+        y0=y0,
+        diff=aquakin.DifferentiationConfig(method="stable"),
+        rtol=1e-5,
+        atol=1e-3,
+        integrator=aquakin.IntegratorConfig(max_steps=600, colored_jacobian=False),
+    )
 
     plant._jit_cache.clear()
     a = plant.solve(params=base, **kw)
     # The concrete forward solve auto-routes to the fast jax_adjoint cache, not the
     # stable-adjoint one (which is gradient-only and bypassed under a trace).
     assert [k for k in plant._jit_cache if k[0] == "stable_adjoint"] == []
-    assert len(plant._jit_cache) == 1                 # one compiled forward solve
+    assert len(plant._jit_cache) == 1  # one compiled forward solve
     (key,) = list(plant._jit_cache)
     cached = plant._jit_cache[key]
 
-    plant.solve(params=base * 1.01, **kw)             # different params, same sig
-    assert plant._jit_cache[key] is cached            # reused, not rebuilt
-    c = plant.solve(params=base, **kw)                # same params -> same result
+    plant.solve(params=base * 1.01, **kw)  # different params, same sig
+    assert plant._jit_cache[key] is cached  # reused, not rebuilt
+    c = plant.solve(params=base, **kw)  # same params -> same result
     assert float(c.C_named("tank1", "SNO")[-1]) == pytest.approx(
-        float(a.C_named("tank1", "SNO")[-1]), rel=1e-10)
+        float(a.C_named("tank1", "SNO")[-1]), rel=1e-10
+    )
 
     # A traced (gradient) call adds no cache entry: the stable discrete adjoint's
     # custom_vjp is traced directly into the outer computation.
     n_before = len(plant._jit_cache)
-    jax.grad(lambda th: plant.solve(
-        params=base.at[0].set(th), **kw).C_named("tank1", "SNO")[-1]
-    )(float(base[0]))
+    jax.grad(lambda th: plant.solve(params=base.at[0].set(th), **kw).C_named("tank1", "SNO")[-1])(
+        float(base[0])
+    )
     assert len(plant._jit_cache) == n_before
 
 
@@ -909,13 +989,11 @@ def test_forward_paths_agree_no_config_drift():
     y0 = bsm1_warm_start(plant)
     base = plant.default_parameters()
     T = 1.0
-    kw = dict(rtol=1e-5, atol=1e-3,
-              integrator=aquakin.IntegratorConfig(max_steps=50_000))
+    kw = dict(rtol=1e-5, atol=1e-3, integrator=aquakin.IntegratorConfig(max_steps=50_000))
     teval = jnp.array([0.5, T])
 
     def final(**solve_kw):
-        sol = plant.solve((0.0, T), t_eval=teval, params=base, y0=y0, **kw,
-                          **solve_kw)
+        sol = plant.solve((0.0, T), t_eval=teval, params=base, y0=y0, **kw, **solve_kw)
         return np.asarray(sol.state)
 
     jax_fwd = final(diff=aquakin.DifferentiationConfig(method="through_solve"))
@@ -942,9 +1020,13 @@ def test_stable_adjoint_colored_cross_domain_gradient_matches_dense_bsm2():
 
     asm1 = bsm2_asm1_model()
     adm1 = aquakin.load_model("adm1")
-    plant = build_bsm2(asm1, adm1, do_temperature_correction=True,
-                       bypass=InfluentBypass(60000.0),
-                       temperature_model=HeatBalanceTemperature())
+    plant = build_bsm2(
+        asm1,
+        adm1,
+        do_temperature_correction=True,
+        bypass=InfluentBypass(60000.0),
+        temperature_model=HeatBalanceTemperature(),
+    )
     plant.add_influent("feed", load_bsm2_influent("dry", asm1))
     y0 = bsm2_warm_start(plant)
     base = bsm2_parameters(asm1, adm1)
@@ -954,16 +1036,21 @@ def test_stable_adjoint_colored_cross_domain_gradient_matches_dense_bsm2():
 
     def g(theta, colored):
         p = base.at[gidx].set(theta)
-        sol = plant.solve(t_span=(0.0, T), t_eval=jnp.array([T]), params=p, y0=y0,
-                          rtol=1e-4, atol=1e-3,
-                          diff=aquakin.DifferentiationConfig(method="stable"),
-                          integrator=aquakin.IntegratorConfig(
-                              max_steps=20_000, colored_jacobian=colored))
+        sol = plant.solve(
+            t_span=(0.0, T),
+            t_eval=jnp.array([T]),
+            params=p,
+            y0=y0,
+            rtol=1e-4,
+            atol=1e-3,
+            diff=aquakin.DifferentiationConfig(method="stable"),
+            integrator=aquakin.IntegratorConfig(max_steps=20_000, colored_jacobian=colored),
+        )
         return sol.C_named("digester", "S_gas_ch4")[-1]
 
     g_colored = float(jax.grad(lambda th: g(th, "auto"))(theta0))
     builder, _n_colors, ok, _n, _rf = plant._colored._adjoint_builder
-    assert ok is True and builder is not None       # the colored backward ran
+    assert ok is True and builder is not None  # the colored backward ran
     g_dense = float(jax.grad(lambda th: g(th, False))(theta0))
     assert g_dense != 0.0
     assert g_colored == pytest.approx(g_dense, rel=1e-6)

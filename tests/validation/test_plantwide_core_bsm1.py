@@ -40,6 +40,7 @@ def comparison():
 
     core = aquakin.load_model_from_file(b.CORE)
     asm2d = dataclasses.replace(aquakin.load_model("asm2d"), positivity_threshold=None)
+
     def aligned(model):
         plant, _ = b.bsm1_plant(model)
         return b.run(model, b.aligned_parameters(plant, model))

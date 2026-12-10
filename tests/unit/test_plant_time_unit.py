@@ -267,7 +267,9 @@ def test_primary_clarifier_removal_is_the_same_on_any_clock(asm1):
 def test_takacs_default_velocities_follow_the_clock(asm1):
     def settler(time_unit, **kw):
         plant = Plant("st", time_unit=time_unit)
-        plant.add_unit(TakacsClarifier("st", asm1, area=1500.0, height=4.0, underflow_Q=500.0, **kw))
+        plant.add_unit(
+            TakacsClarifier("st", asm1, area=1500.0, height=4.0, underflow_Q=500.0, **kw)
+        )
         plant.add_influent("f", asm1.influent(Q=20000.0), to="st")
         return _resolved(plant).units["st"]
 

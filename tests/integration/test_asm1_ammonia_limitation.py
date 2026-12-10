@@ -6,6 +6,7 @@ BioWin/SUMO-style ``[SNH] / (KNH_H + [SNH])`` factor on both heterotroph growth
 rates. These tests pin that the standard model is reference-faithful and that
 the variant differs only by that factor.
 """
+
 import jax
 import jax.numpy as jnp
 import pytest
@@ -46,7 +47,8 @@ def test_models_agree_when_ammonia_is_abundant():
     std = aquakin.load_model("asm1")
     lim = aquakin.load_model("asm1_ammonia_limitation")
     assert _hetero_aerobic_rate(lim, 50.0) == pytest.approx(
-        _hetero_aerobic_rate(std, 50.0), rel=2e-3)
+        _hetero_aerobic_rate(std, 50.0), rel=2e-3
+    )
 
 
 def test_limitation_bites_when_ammonia_is_low():
@@ -65,8 +67,10 @@ def test_variant_simulation_runs():
     net = aquakin.load_model("asm1_ammonia_limitation")
     reactor = aquakin.BatchReactor(net, net.default_conditions())
     sol = reactor.solve(
-        net.default_concentrations(), params=net.default_parameters(),
-        t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 11),
+        net.default_concentrations(),
+        params=net.default_parameters(),
+        t_span=(0.0, 1.0),
+        t_eval=jnp.linspace(0.0, 1.0, 11),
     )
     assert jnp.all(jnp.isfinite(sol.C))
 

@@ -27,14 +27,12 @@ def test_forward_adjoint_is_direct_adjoint():
 
 
 def test_with_adjoint_swaps_adjoint_without_mutating_original(simple_model):
-    base = aquakin.BatchReactor(
-        simple_model, aquakin.SpatialConditions.uniform(T=293.15)
-    )
+    base = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(T=293.15))
     assert base.adjoint is None
     fwd = with_adjoint(base, forward_adjoint())
     assert isinstance(fwd.adjoint, diffrax.DirectAdjoint)
-    assert base.adjoint is None                  # original untouched
-    assert fwd.model is base.model           # shallow copy shares the model
+    assert base.adjoint is None  # original untouched
+    assert fwd.model is base.model  # shallow copy shares the model
 
 
 def test_with_dtmax_keeps_what_the_reactor_was_built_with(simple_model):
@@ -83,15 +81,12 @@ def test_check_finite_gradient_is_public():
 def test_every_reactor_has_gradient_check():
     """All reactor types inherit the finiteness-check mixin -- the raw-jax.grad
     silent-non-finite footgun is guardable from any reactor."""
-    for cls in (BatchReactor, PlugFlowReactor, BiofilmReactor,
-                ParticleTrackReactor):
+    for cls in (BatchReactor, PlugFlowReactor, BiofilmReactor, ParticleTrackReactor):
         assert issubclass(cls, GradientCheckMixin)
 
 
 def test_check_gradient_finite_returns_finite_and_raises_on_nan(simple_model):
-    reactor = aquakin.BatchReactor(
-        simple_model, aquakin.SpatialConditions.uniform(T=293.15)
-    )
+    reactor = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(T=293.15))
     finite = jnp.array([1.0, 2.0, 3.0])
     # Returns the value unchanged so it composes inline.
     assert reactor.check_gradient_finite(finite) is finite
@@ -105,13 +100,15 @@ def test_check_gradient_finite_remedy_depends_on_dtmax(simple_model):
     cond = aquakin.SpatialConditions.uniform(T=293.15)
     nan = jnp.array([jnp.nan])
 
-    uncapped = aquakin.BatchReactor(simple_model, cond)          # dtmax=None
+    uncapped = aquakin.BatchReactor(simple_model, cond)  # dtmax=None
     with pytest.raises(RuntimeError, match="dtmax cap"):
         uncapped.check_gradient_finite(nan)
 
     capped = aquakin.BatchReactor(
-        simple_model, cond,
-        settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(dtmax=1e-3)))
+        simple_model,
+        cond,
+        settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(dtmax=1e-3)),
+    )
     with pytest.raises(RuntimeError, match="already caps dtmax"):
         capped.check_gradient_finite(nan)
 
@@ -121,9 +118,7 @@ def test_check_gradient_finite_guards_a_real_gradient(simple_model):
     ``params``, the documented DIY-loss pattern) passes the guard unchanged and
     equals the closed form. For ``A -> B`` at rate ``k [A]``,
     ``B(t) = A0 (1 - exp(-k t))``, so ``dB(t)/dk = A0 t exp(-k t)``."""
-    reactor = aquakin.BatchReactor(
-        simple_model, aquakin.SpatialConditions.uniform(1, T=293.15)
-    )
+    reactor = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(1, T=293.15))
     A0, t_end = 1.0, 10.0
     C0 = jnp.asarray([A0, 0.0])
     params = simple_model.default_parameters()
@@ -141,6 +136,7 @@ def test_check_gradient_finite_guards_a_real_gradient(simple_model):
 
 
 # --- DifferentiationConfig decode (centralized on the config) --------------
+
 
 def test_diff_config_validated_accepts_and_rejects():
     """The (mode, method) vocabulary check lives on the config, so every consumer

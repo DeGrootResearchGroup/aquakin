@@ -79,23 +79,36 @@ def _drawable(kind):
     return [
         s
         for s in k.settings
-        if not s.required and s.type in _STRATEGIES and s.name not in taken and applies(s.when, base)
+        if not s.required
+        and s.type in _STRATEGIES
+        and s.name not in taken
+        and applies(s.when, base)
     ]
 
 
 def _spec(kind, settings):
     model_names = {settings.get("model")} | {
-        settings.get("reagent", {}).get("model") if isinstance(settings.get("reagent"), dict) else None
+        settings.get("reagent", {}).get("model")
+        if isinstance(settings.get("reagent"), dict)
+        else None
     }
     models = {
-        name: {"source": MODEL_FILES.get(name, "shipped")} for name in model_names if name is not None
+        name: {"source": MODEL_FILES.get(name, "shipped")}
+        for name in model_names
+        if name is not None
     }
     units = {"u": {"kind": kind, **settings}}
     connections = []
     if kind == "influent":  # an influent must feed one unit input
         units["mix"] = {"kind": "mixer", "model": settings["model"]}
         connections = ["u.out -> mix.in1"]
-    return {"format": 2, "name": "drawn", "models": models, "units": units, "connections": connections}
+    return {
+        "format": 2,
+        "name": "drawn",
+        "models": models,
+        "units": units,
+        "connections": connections,
+    }
 
 
 def _same(written, drawn):
@@ -107,7 +120,11 @@ def _same(written, drawn):
 
 def _round_trip(kind, data):
     drawable = _drawable(kind)
-    chosen = data.draw(st.lists(st.sampled_from(drawable), unique_by=lambda s: s.name)) if drawable else []
+    chosen = (
+        data.draw(st.lists(st.sampled_from(drawable), unique_by=lambda s: s.name))
+        if drawable
+        else []
+    )
     drawn = {s.name: data.draw(_STRATEGIES[s.type](s), label=s.name) for s in chosen}
     try:
         plant = Plant.from_spec(_spec(kind, {**_BASES[kind], **drawn}))

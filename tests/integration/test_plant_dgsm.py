@@ -176,9 +176,7 @@ def test_gaussian_prior_screen_matches_the_closed_form(make_cstr_plant, screen):
     its full-sample prefix is the headline bound. Tolerances as in the uniform
     tests above."""
     plant = make_cstr_plant()
-    common = dict(
-        wrt=[K], n_samples=16, seed=0, inputs=LOG_NORMAL_K
-    )
+    common = dict(wrt=[K], n_samples=16, seed=0, inputs=LOG_NORMAL_K)
     if screen == "steady":
         res = plant.steady_state_dgsm(
             RANGES,

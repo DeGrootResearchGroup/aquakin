@@ -4,8 +4,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-matplotlib = pytest.importorskip("matplotlib")   # optional `plot` extra
-matplotlib.use("Agg")            # headless: no display needed
+matplotlib = pytest.importorskip("matplotlib")  # optional `plot` extra
+matplotlib.use("Agg")  # headless: no display needed
 import matplotlib.pyplot as plt  # noqa: E402 - after matplotlib.use above
 
 import aquakin  # noqa: E402 - after the importorskip above
@@ -25,14 +25,15 @@ def _close_figs():
 def batch_solution():
     net = aquakin.load_model("asm1")
     reactor = aquakin.BatchReactor(net, aquakin.OperatingConditions(T=293.15))
-    return reactor.solve(net.default_concentrations(),
-                         t_span=(0.0, 2.0), t_eval=jnp.linspace(0.0, 2.0, 5))
+    return reactor.solve(
+        net.default_concentrations(), t_span=(0.0, 2.0), t_eval=jnp.linspace(0.0, 2.0, 5)
+    )
 
 
 def test_plot_single_species_labels_axes_with_units(batch_solution):
     ax = batch_solution.plot("SNH")
-    assert ax.get_xlabel() == "time [d]"            # asm1 is a days model
-    assert ax.get_ylabel() == "SNH [g_N/m³]"        # units from the model
+    assert ax.get_xlabel() == "time [d]"  # asm1 is a days model
+    assert ax.get_ylabel() == "SNH [g_N/m³]"  # units from the model
     assert len(ax.lines) == 1
 
 
@@ -60,18 +61,19 @@ def test_plot_unknown_species_hints(batch_solution):
 
 
 def test_plot_time_unit_follows_model():
-    net = aquakin.load_model("ozone_bromate")        # a seconds model
+    net = aquakin.load_model("ozone_bromate")  # a seconds model
     reactor = aquakin.BatchReactor(net, net.default_conditions())
-    sol = reactor.solve(net.default_concentrations(), t_span=(0.0, 10.0),
-                        t_eval=jnp.linspace(0.0, 10.0, 4))
+    sol = reactor.solve(
+        net.default_concentrations(), t_span=(0.0, 10.0), t_eval=jnp.linspace(0.0, 10.0, 4)
+    )
     assert sol.plot("BrO3-").get_xlabel() == "time [s]"
 
 
 def test_pfr_plot_uses_axial_position():
     net = aquakin.load_model("asm1")
     pfr = aquakin.PlugFlowReactor(
-        net, aquakin.SpatialConditions.uniform(8, T=293.15),
-        n_points=8, length=5.0, velocity=1.0)
+        net, aquakin.SpatialConditions.uniform(8, T=293.15), n_points=8, length=5.0, velocity=1.0
+    )
     ax = pfr.solve(net.default_concentrations()).plot("SNH")
     assert ax.get_xlabel() == "axial position [m]"
 
@@ -88,12 +90,21 @@ def test_stream_series_plot():
 
 def _single_cstr_plant(net):
     plant = Plant("one", time_unit="d")
-    plant.add_unit(CSTRUnit(name="tank", model=net, volume=2000.0,
-                            input_port_names=["inlet"], conditions={"T": 293.15},
-                            aeration=Aeration(kla=120.0, do_sat=8.0)))
-    plant.add_influent("feed", net.influent({"SS": 200.0, "XS": 150.0,
-                                             "SNH": 30.0, "SALK": 7.0}, Q=5000.0),
-                       to="tank.inlet")
+    plant.add_unit(
+        CSTRUnit(
+            name="tank",
+            model=net,
+            volume=2000.0,
+            input_port_names=["inlet"],
+            conditions={"T": 293.15},
+            aeration=Aeration(kla=120.0, do_sat=8.0),
+        )
+    )
+    plant.add_influent(
+        "feed",
+        net.influent({"SS": 200.0, "XS": 150.0, "SNH": 30.0, "SALK": 7.0}, Q=5000.0),
+        to="tank.inlet",
+    )
     return plant
 
 

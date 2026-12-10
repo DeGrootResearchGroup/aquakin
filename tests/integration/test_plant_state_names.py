@@ -50,7 +50,9 @@ def _check(unit):
 @pytest.mark.parametrize("kind", sorted(set(BUILDABLE) - {"influent"}))
 def test_every_kind_names_each_state_entry_once(kind):
     model = BUILDABLE[kind].get("model")
-    models = {model: aquakin.load_model_from_file(MODEL_FILES[model])} if model in MODEL_FILES else None
+    models = (
+        {model: aquakin.load_model_from_file(MODEL_FILES[model])} if model in MODEL_FILES else None
+    )
     built = build_unit(kind, "u", BUILDABLE[kind], models=models)
     # A unit group (an activated-sludge tank) is added as its member units.
     for unit in built.layout().units if isinstance(built, UnitGroup) else (built,):

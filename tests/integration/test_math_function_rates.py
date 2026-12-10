@@ -47,8 +47,8 @@ def test_model_with_math_functions_solves(model, reactor):
     A = sol.C_named("A")
     C = sol.C_named("C")
     assert jnp.all(jnp.isfinite(sol.C))
-    assert A[-1] < A[0]            # photolysed away
-    assert C[-1] > C[0]            # product accumulates
+    assert A[-1] < A[0]  # photolysed away
+    assert C[-1] > C[0]  # product accumulates
     # The half-order species depletes to zero and the adaptive solver
     # undershoots it by ~5e-9 -- within its tolerance, and benign only because
     # ``safe_sqrt`` returns 0 rather than NaN for a slightly negative
@@ -64,9 +64,9 @@ def test_grad_flows_through_solve_to_the_attenuation_coefficient(model, reactor)
     i_alpha = model.param_index["photolysis.alpha"]
 
     def final_C(p):
-        return reactor.solve(
-            model.default_concentrations(), params=p, t_span=(0.0, 10.0)
-        ).C[-1][i_C]
+        return reactor.solve(model.default_concentrations(), params=p, t_span=(0.0, 10.0)).C[-1][
+            i_C
+        ]
 
     g = jax.grad(final_C)(model.default_parameters())
     assert jnp.all(jnp.isfinite(g))

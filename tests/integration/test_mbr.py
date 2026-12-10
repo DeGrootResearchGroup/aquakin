@@ -33,16 +33,20 @@ def _mbr(asm1, **kw):
 def _plant(asm1, mbr, Q=1000.0, **extra):
     p = Plant("mbr_plant", time_unit="d")
     p.add_unit(mbr)
-    p.add_influent("feed", InfluentSeries.constant(
-        asm1, SS=300.0, SNH=40.0, XS=200.0, XB_H=80.0, Q=Q, **extra), to="mbr.feed")
+    p.add_influent(
+        "feed",
+        InfluentSeries.constant(asm1, SS=300.0, SNH=40.0, XS=200.0, XB_H=80.0, Q=Q, **extra),
+        to="mbr.feed",
+    )
     return p
 
 
 # --- construction / validation ---------------------------------------------
 
+
 def test_state_and_ports(asm1):
     mbr = _mbr(asm1)
-    assert mbr.state_size == asm1.n_species + 1          # C + fouling resistance
+    assert mbr.state_size == asm1.n_species + 1  # C + fouling resistance
     assert mbr.output_ports == ["permeate", "waste"]
     assert mbr.input_ports == ["feed"]
 
@@ -60,19 +64,18 @@ def test_validation(asm1):
 
 # --- membrane separation ----------------------------------------------------
 
+
 def test_permeate_rejects_particulates_passes_solubles(asm1):
     mbr = _mbr(asm1, rejection=0.99)
     C = asm1.concentrations({"XB_H": 2000.0, "SS": 5.0})
-    s_in = Stream(Q=jnp.asarray(1000.0), C=asm1.default_concentrations(),
-                  model=asm1)
+    s_in = Stream(Q=jnp.asarray(1000.0), C=asm1.default_concentrations(), model=asm1)
     state = jnp.concatenate([C, jnp.zeros((1,))])
-    outs = mbr.compute_outputs(jnp.asarray(0.0), state, {"feed": s_in},
-                               asm1.default_parameters())
+    outs = mbr.compute_outputs(jnp.asarray(0.0), state, {"feed": s_in}, asm1.default_parameters())
     perm, waste = outs["permeate"], outs["waste"]
     xbh, ss = asm1.species_index["XB_H"], asm1.species_index["SS"]
-    assert float(perm.C[xbh]) == pytest.approx(0.01 * 2000.0)   # (1-rej)*reactor
-    assert float(perm.C[ss]) == pytest.approx(5.0)              # soluble passes
-    assert float(waste.C[xbh]) == pytest.approx(2000.0)         # waste at full MLSS
+    assert float(perm.C[xbh]) == pytest.approx(0.01 * 2000.0)  # (1-rej)*reactor
+    assert float(perm.C[ss]) == pytest.approx(5.0)  # soluble passes
+    assert float(waste.C[xbh]) == pytest.approx(2000.0)  # waste at full MLSS
     # constant volume: permeate + waste = feed
     assert float(perm.Q + waste.Q) == pytest.approx(1000.0)
 
@@ -86,6 +89,7 @@ def test_flow_split_constant_volume(asm1):
 
 # --- the reactor: high MLSS, SRT control ------------------------------------
 
+
 def test_membrane_retains_solids_high_mlss(asm1):
     """At a 1-day HRT the membrane retains the biomass (high MLSS) where a
     clarifier-less CSTR would wash it out; the permeate is near solids-free."""
@@ -96,7 +100,7 @@ def test_membrane_retains_solids_high_mlss(asm1):
     xbh = asm1.species_index["XB_H"]
     react = float(sol.state[-1, xbh])
     perm = p.stream(sol, "mbr.permeate")
-    assert react > 500.0                                       # solids retained
+    assert react > 500.0  # solids retained
     assert float(perm.C[-1, xbh]) == pytest.approx(0.001 * react, rel=1e-3)
 
 
@@ -115,18 +119,20 @@ def test_srt_set_by_wasting(asm1):
     def solve(qw):
         mbr = _mbr(asm1, waste_flow=qw, volume=V, rejection=rej)
         sol = _plant(asm1, mbr, Q=Q, XI=xi_in).solve(
-            t_span=(0.0, t_end), t_eval=jnp.array([0.0, t_end]))
-        loss = qw + (1.0 - rej) * (Q - qw)                    # solids-leaving flow
+            t_span=(0.0, t_end), t_eval=jnp.array([0.0, t_end])
+        )
+        loss = qw + (1.0 - rej) * (Q - qw)  # solids-leaving flow
         xi_ss = Q * xi_in / loss
         x0 = float(sol.state[0, xi])
         expected = xi_ss + (x0 - xi_ss) * np.exp(-loss / V * t_end)
         assert float(sol.state[-1, xi]) == pytest.approx(expected, rel=1e-5), qw
         return float(sol.state[-1, xbh])
 
-    assert solve(10.0) > solve(40.0)                          # less waste -> more MLSS
+    assert solve(10.0) > solve(40.0)  # less waste -> more MLSS
 
 
 # --- fouling / TMP ----------------------------------------------------------
+
 
 @pytest.fixture(scope="module")
 def fouling_plant(asm1):
@@ -152,19 +158,21 @@ def test_fouling_grows_and_drives_tmp(asm1, fouling_plant):
     J = q_perm / mbr.membrane_area
     R_ss = mbr.fouling_rate * J / mbr.fouling_relax
     np.testing.assert_allclose(
-        R_f, R_ss * (1.0 - np.exp(-mbr.fouling_relax * np.asarray(t))), rtol=1e-5, atol=1e-12)
+        R_f, R_ss * (1.0 - np.exp(-mbr.fouling_relax * np.asarray(t))), rtol=1e-5, atol=1e-12
+    )
     perm = p.stream(sol, "mbr.permeate")
     tmp_end = float(mbr.tmp(jnp.asarray(R_f[-1]), perm.Q[-1]))
     assert tmp_end == pytest.approx(
-        mbr.tmp_viscosity * J * (mbr.membrane_resistance + R_f[-1]), rel=1e-9)
+        mbr.tmp_viscosity * J * (mbr.membrane_resistance + R_f[-1]), rel=1e-9
+    )
     assert tmp_end > float(mbr.tmp(jnp.asarray(R_f[1]), perm.Q[1]))  # TMP rises with fouling
 
 
 def test_no_fouling_by_default(asm1):
-    mbr = _mbr(asm1)                                          # fouling_rate=0
+    mbr = _mbr(asm1)  # fouling_rate=0
     p = _plant(asm1, mbr)
     sol = p.solve(t_span=(0.0, 10.0), t_eval=jnp.array([10.0]))
-    assert float(sol.state[-1, asm1.n_species]) == 0.0              # dR_f/dt = 0 exactly
+    assert float(sol.state[-1, asm1.n_species]) == 0.0  # dR_f/dt = 0 exactly
 
 
 def test_fouling_coefficients_are_named_plant_parameters(fouling_plant):
@@ -212,8 +220,9 @@ def test_fouling_follows_the_parameter_values_and_their_gradient(asm1, fouling_p
 
     def r_f(theta):
         params = base.at[ia].set(theta[0]).at[ib].set(theta[1])
-        sol = p.solve(t_span=(0.0, t_end), t_eval=jnp.array([t_end]), params=params,
-                      rtol=1e-10, atol=1e-12)
+        sol = p.solve(
+            t_span=(0.0, t_end), t_eval=jnp.array([t_end]), params=params, rtol=1e-10, atol=1e-12
+        )
         return sol.state[-1, asm1.n_species]
 
     R, dR_da, dR_db = _fouling(a, b, J, t_end)
@@ -230,13 +239,17 @@ def test_steady_fouling_elasticities(asm1, fouling_plant):
     ss = p.steady_state(params, tol=1e-12)
     names = ["mbr.fouling_rate", "mbr.fouling_relax"]
     s = p.steady_state_sensitivity(
-        params, output_fn=lambda y: y[asm1.n_species], wrt=names, state=ss.state,
+        params,
+        output_fn=lambda y: y[asm1.n_species],
+        wrt=names,
+        state=ss.state,
         elasticity=True,
     )
     np.testing.assert_allclose(np.asarray(s).ravel(), [1.0, -1.0], rtol=1e-8)
 
 
 # --- aeration reuse (DO control auto-wiring) --------------------------------
+
 
 def test_open_loop_aeration(asm1):
     mbr = _mbr(asm1, aeration=Aeration(kla=180.0))
@@ -247,14 +260,15 @@ def test_open_loop_aeration(asm1):
 def test_do_control_auto_wires_a_controller(asm1):
     mbr = _mbr(asm1, aeration=Aeration(do_setpoint=2.0))
     p = _plant(asm1, mbr)
-    p._build_state_layout()                                   # materialises + validates
+    p._build_state_layout()  # materialises + validates
     assert mbr.required_signals == ("_aer_mbr_kla",)
-    assert "mbr_aeration" in p.units                          # auto-wired PI controller
+    assert "mbr_aeration" in p.units  # auto-wired PI controller
     sol = p.solve(t_span=(0.0, 5.0), t_eval=jnp.array([5.0]))
     assert np.all(np.isfinite(np.asarray(sol.state)))
 
 
 # --- seasonal temperature ---------------------------------------------------
+
 
 def test_inlet_temperature_propagates_and_drives_kinetics(asm1):
     """The MBR carries the flow-weighted inlet temperature onto its outlet streams
@@ -264,20 +278,29 @@ def test_inlet_temperature_propagates_and_drives_kinetics(asm1):
     C = asm1.concentrations({"XB_H": 2000.0, "XB_A": 120.0, "SNH": 30.0, "SO": 2.0})
     state = jnp.concatenate([C, jnp.zeros((1,))])
     p = asm1.default_parameters()
-    cold = Stream(Q=jnp.asarray(1000.0), C=asm1.default_concentrations(),
-                  model=asm1, scalars={"T": jnp.asarray(283.15)})
-    warm = Stream(Q=jnp.asarray(1000.0), C=asm1.default_concentrations(),
-                  model=asm1, scalars={"T": jnp.asarray(303.15)})
+    cold = Stream(
+        Q=jnp.asarray(1000.0),
+        C=asm1.default_concentrations(),
+        model=asm1,
+        scalars={"T": jnp.asarray(283.15)},
+    )
+    warm = Stream(
+        Q=jnp.asarray(1000.0),
+        C=asm1.default_concentrations(),
+        model=asm1,
+        scalars={"T": jnp.asarray(303.15)},
+    )
     outs = mbr.compute_outputs(jnp.asarray(0.0), state, {"feed": cold}, p)
     assert float(outs["permeate"].scalars["T"]) == pytest.approx(283.15)  # carried downstream
     assert float(outs["waste"].scalars["T"]) == pytest.approx(283.15)
     snh = asm1.species_index["SNH"]
     dC_cold = mbr.rhs(jnp.asarray(0.0), state, {"feed": cold}, p)
     dC_warm = mbr.rhs(jnp.asarray(0.0), state, {"feed": warm}, p)
-    assert float(dC_cold[snh]) != float(dC_warm[snh])           # T drives kinetics
+    assert float(dC_cold[snh]) != float(dC_warm[snh])  # T drives kinetics
 
 
 # --- mass balance -----------------------------------------------------------
+
 
 def test_mass_balance_closes(asm1):
     """Regression for #348: a plant containing an MBR must close its mass balance.
@@ -295,6 +318,7 @@ def test_mass_balance_closes(asm1):
 
 
 # --- AD ---------------------------------------------------------------------
+
 
 def test_grad_through_mbr(fouling_plant):
     """The gradient through the fouling plant's solve matches a central finite

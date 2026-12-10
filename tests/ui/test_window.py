@@ -104,7 +104,9 @@ def test_stopping_the_editor_closes_a_window_still_open(browser):
 
 def test_the_default_window_command_runs_this_module_on_the_url(monkeypatch):
     started = []
-    monkeypatch.setattr(window, "start_piped", lambda command, prefix, read: started.append(command))
+    monkeypatch.setattr(
+        window, "start_piped", lambda command, prefix, read: started.append(command)
+    )
     window.open_window(URL, lambda: None)
     assert started == [[sys.executable, "-m", "aquakin_ui.window", URL]]
 
@@ -199,7 +201,10 @@ def test_the_window_shows_the_page_with_the_application_title_and_icon(monkeypat
     (_, args, options), start = webview.calls
     # the page's Open and Save reach the computer's own file dialogs through it
     assert isinstance(options.pop("js_api"), window.Dialogs)
-    assert (args, options) == (("aquakin", URL), {"width": 1440, "height": 900, "min_size": (900, 600)})
+    assert (args, options) == (
+        ("aquakin", URL),
+        {"width": 1440, "height": 900, "min_size": (900, 600)},
+    )
     assert start == ("start", (), {"icon": str(window.ICON)})
     assert window.ICON.is_file()
 
@@ -282,7 +287,12 @@ def test_a_chosen_folder_that_exists_is_returned_without_a_question(monkeypatch,
 
 @pytest.mark.parametrize(
     ("answer", "chosen"),
-    [(("/a/plant.yaml",), "/a/plant.yaml"), ("/a/plant.yaml", "/a/plant.yaml"), (None, None), ((), None)],
+    [
+        (("/a/plant.yaml",), "/a/plant.yaml"),
+        ("/a/plant.yaml", "/a/plant.yaml"),
+        (None, None),
+        ((), None),
+    ],
 )
 def test_choose_file_returns_the_one_path_chosen_or_none(monkeypatch, tmp_path, answer, chosen):
     monkeypatch.setitem(sys.modules, "webview", _Webview())

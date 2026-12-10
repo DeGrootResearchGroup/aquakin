@@ -46,8 +46,18 @@ def _nonzero(table):
 
 def test_the_record_covers_every_model_that_had_a_code_table():
     assert sorted(SHIPPED) == sorted(
-        ["asm1", "asm1_ammonia_limitation", "asm2d", "asm2d_tud", "asm3", "asm3_biop",
-         "asm3_2step", "asm3_2step_n2o", "asm3_2step_anammox", "asm3_2step_comammox"]
+        [
+            "asm1",
+            "asm1_ammonia_limitation",
+            "asm2d",
+            "asm2d_tud",
+            "asm3",
+            "asm3_biop",
+            "asm3_2step",
+            "asm3_2step_n2o",
+            "asm3_2step_anammox",
+            "asm3_2step_comammox",
+        ]
     )
 
 

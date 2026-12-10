@@ -131,7 +131,9 @@ def _compare_checks_value(cmp, differences=frozenset()):
     sides = [cmp.left, *cmp.comparators]
     if any(_is_difference(s) for s in sides):
         return True
-    if all(isinstance(op, (ast.Lt, ast.LtE)) for op in cmp.ops) and _is_discrepancy(cmp.left, differences):
+    if all(isinstance(op, (ast.Lt, ast.LtE)) for op in cmp.ops) and _is_discrepancy(
+        cmp.left, differences
+    ):
         return True
     for op, right in zip(cmp.ops, cmp.comparators, strict=True):
         if not isinstance(op, ast.Eq):

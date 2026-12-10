@@ -44,10 +44,16 @@ def test_a_model_without_the_block_has_no_populations():
     ("populations", "match"),
     [
         ([_HETEROTROPHS, dict(_NITRIFIERS, name="H")], r"Duplicate population names: \['H', 'H'\]"),
-        ([dict(_HETEROTROPHS, biomass="XHH")], r"'H' biomass names undeclared species 'XHH'. Did you mean: XH\?"),
+        (
+            [dict(_HETEROTROPHS, biomass="XHH")],
+            r"'H' biomass names undeclared species 'XHH'. Did you mean: XH\?",
+        ),
         ([dict(_HETEROTROPHS, stores=["XSO"])], r"'H' stores names undeclared species 'XSO'"),
         ([dict(_HETEROTROPHS, substrates=["SS"])], r"'H' substrates names undeclared species 'SS'"),
-        ([dict(_NITRIFIERS, may_produce=["NO2"])], r"'A' may_produce names undeclared species 'NO2'"),
+        (
+            [dict(_NITRIFIERS, may_produce=["NO2"])],
+            r"'A' may_produce names undeclared species 'NO2'",
+        ),
         ([_HETEROTROPHS, dict(_NITRIFIERS, biomass="XH")], r"'H' and 'A' both declare 'XH'"),
         ([dict(_HETEROTROPHS, stores=["XH"])], r"'H' lists its biomass 'XH' among its own"),
         ([dict(_HETEROTROPHS, substrates=["XH"])], r"'H' lists its biomass 'XH' among its own"),

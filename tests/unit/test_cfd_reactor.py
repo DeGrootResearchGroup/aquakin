@@ -171,8 +171,8 @@ def test_step_ignore_returns_nonfinite_without_raising(simple_model, simple_stat
     _inject_nonfinite_inner(reactor, C.shape[0], bad_row=1)
     out = reactor.step(C, conds, dt=1.0)
     assert isinstance(out, np.ndarray)
-    assert not np.all(np.isfinite(out[1]))                    # the corrupted cell
-    assert np.all(np.isfinite(np.delete(out, 1, axis=0)))     # the rest is finite
+    assert not np.all(np.isfinite(out[1]))  # the corrupted cell
+    assert np.all(np.isfinite(np.delete(out, 1, axis=0)))  # the rest is finite
 
 
 def test_step_return_mask_flags_nonfinite_under_ignore(simple_model, simple_state):
@@ -198,7 +198,7 @@ def test_step_return_mask_all_true_on_clean(reactor, simple_state):
 def test_step_raise_detects_injected_nonfinite(simple_model, simple_state):
     """on_nan='raise' (default) surfaces a non-finite result as RuntimeError."""
     C, conds = simple_state
-    reactor = aquakin.CFDReactor(simple_model)   # on_nan='raise'
+    reactor = aquakin.CFDReactor(simple_model)  # on_nan='raise'
     _inject_nonfinite_inner(reactor, C.shape[0], bad_row=0)
     with pytest.raises(RuntimeError, match="non-finite"):
         reactor.step(C, conds, dt=1.0)

@@ -270,7 +270,9 @@ def test_every_setpoint_unit_reads_its_expression_and_clips_it(simple_model):
     # The constant keeps its parameter slot; the expression has none.
     assert split.flow_param_local_names() == ["a"]
 
-    gate = ThresholdSplitter("th", simple_model, threshold="3 + t", threshold_port="hi", remainder_port="lo")
+    gate = ThresholdSplitter(
+        "th", simple_model, threshold="3 + t", threshold_port="hi", remainder_port="lo"
+    )
     out = gate.flow_outputs({"in": 10.0}, none, _ctx(2.0))
     assert (out["hi"], out["lo"]) == (5.0, 5.0)
     inlet = aquakin.plant.Stream(Q=10.0, C=jnp.asarray([1.0, 0.5]), model=simple_model)
@@ -289,7 +291,9 @@ def test_a_settled_takacs_start_reads_an_overflow_expression_at_t0(simple_model)
     np.testing.assert_array_equal(
         np.asarray(varying.initial_state()), np.asarray(constant.initial_state())
     )
-    assert not np.array_equal(np.asarray(other.initial_state()), np.asarray(constant.initial_state()))
+    assert not np.array_equal(
+        np.asarray(other.initial_state()), np.asarray(constant.initial_state())
+    )
 
 
 def test_a_fraction_clipped_to_zero_keeps_the_sludge_finite(simple_model):
@@ -336,9 +340,7 @@ def asm1_spec_plant():
     plant.add_unit(MixerUnit("mix", ["fresh", "ras"], asm1))
     plant.add_unit(IdealClarifier("clar", asm1, underflow_Q="400 + 75*sin(2*pi*t)"))
     plant.add_unit(
-        SetpointSplitter(
-            "split", asm1, {"ras": "300 + 100*step(t - 10)"}, remainder_port="waste"
-        )
+        SetpointSplitter("split", asm1, {"ras": "300 + 100*step(t - 10)"}, remainder_port="waste")
     )
     plant.add_unit(CSTRUnit("tank", asm1, 1000.0, ["inlet"], conditions={"T": 288.15}))
     plant.add_influent("feed", InfluentSeries.constant(asm1, Q=1000.0, SS=50.0), to="mix.fresh")
@@ -467,9 +469,7 @@ def test_an_expression_of_the_clock_and_constants_keeps_the_maps_uncached(simple
     """The loop's underflow written over constants is still scheduled: neither
     map is cached, and the overflow follows the hand solution as the literal
     expression does."""
-    plant = _loop_plant(
-        simple_model, "Q0 + A*sin(2*pi*t/20)", constants={"Q0": 5.0, "A": 1.5}
-    )
+    plant = _loop_plant(simple_model, "Q0 + A*sin(2*pi*t/20)", constants={"Q0": 5.0, "A": 1.5})
     t_eval = jnp.linspace(0.0, 10.0, 3)
     sol = _loop_solve(plant, t_eval)
     assert plant.units["clar"].scheduled_setpoints() == ("underflow_Q",)
@@ -495,7 +495,9 @@ def test_an_expression_of_constants_alone_needs_no_time(simple_model):
 
 
 def test_a_constant_no_expression_reads_is_refused(simple_model):
-    with pytest.raises(ValueError, match="no setting written as an expression reads the constant 'B'"):
+    with pytest.raises(
+        ValueError, match="no setting written as an expression reads the constant 'B'"
+    ):
         IdealClarifier(
             "c",
             simple_model,
@@ -511,7 +513,9 @@ def test_a_constant_no_expression_reads_is_refused(simple_model):
 
 def test_a_constant_named_as_a_setting_is_refused(simple_model):
     """Both would be the parameter ``"c.capture_efficiency"``."""
-    with pytest.raises(ValueError, match="'capture_efficiency' has the name of one of its settings"):
+    with pytest.raises(
+        ValueError, match="'capture_efficiency' has the name of one of its settings"
+    ):
         IdealClarifier(
             "c",
             simple_model,
@@ -532,7 +536,11 @@ def test_a_constant_named_as_the_clock_or_a_function_is_refused(simple_model, na
 def test_a_mistyped_constant_is_named_with_the_unit_and_setting(simple_model):
     with pytest.raises(ValueError, match=r"'underflow_Q': 'Q1' .* Use 't', 'Q0'"):
         IdealClarifier(
-            "c", simple_model, underflow_Q="Q1 + t", particulate_species=["A"], constants={"Q0": 3.0}
+            "c",
+            simple_model,
+            underflow_Q="Q1 + t",
+            particulate_species=["A"],
+            constants={"Q0": 3.0},
         )
 
 

@@ -20,7 +20,7 @@ def test_inherits_asm2d_and_swaps_the_precipitation_model(asm2d_chemp):
     # The simple ASM2d metal model is removed; the saturation-driven one added.
     assert "XMeOH" not in asm2d_chemp.species and "XMeP" not in asm2d_chemp.species
     assert "S_Fe3" in asm2d_chemp.species and "X_FePO4" in asm2d_chemp.species
-    assert "Precipitation" not in asm2d_chemp.reaction_names           # the simple kPRE law
+    assert "Precipitation" not in asm2d_chemp.reaction_names  # the simple kPRE law
     assert "FePO4_precipitation" in asm2d_chemp.reaction_names
     # The biological core is inherited.
     assert "Aerobic_storage_of_XPP" in asm2d_chemp.reaction_names
@@ -33,8 +33,10 @@ def test_saturation_index_tracks_the_dose_and_pH(asm2d_chemp):
     params = asm2d_chemp.default_parameters()
 
     def fields(pH, fe):
-        C = asm2d_chemp.concentrations({"SPO4": 15.0, "S_Fe3": fe, "X_FePO4": 1e-4,
-                                "X_FeOH3": 1e-4, "SALK": 0.007}, base="zero")
+        C = asm2d_chemp.concentrations(
+            {"SPO4": 15.0, "S_Fe3": fe, "X_FePO4": 1e-4, "X_FeOH3": 1e-4, "SALK": 0.007},
+            base="zero",
+        )
         cond = aquakin.OperatingConditions(T=293.15, pH=pH)
         d = asm2d_chemp.derived_condition_fn(C, params, cond.fields, 0)
         return {k: float(v) for k, v in d.items()}
@@ -54,10 +56,24 @@ def test_saturation_index_tracks_the_dose_and_pH(asm2d_chemp):
 # A realistic aerated mixed liquor (a near-zero state hits the inherited
 # heterotroph-growth 0/0 in [SF]/([SA]+[SF])).
 _MIXED_LIQUOR = {
-    "SO2": 2.0, "SF": 2.0, "SA": 2.0, "SNH4": 5.0, "SNO3": 3.0, "SPO4": 15.0,
-    "SI": 30.0, "SALK": 0.007, "XI": 800.0, "XS": 40.0, "XH": 1200.0,
-    "XPAO": 300.0, "XPP": 80.0, "XPHA": 20.0, "XAUT": 80.0, "XTSS": 2800.0,
-    "X_FePO4": 1e-4, "X_FeOH3": 1e-4,
+    "SO2": 2.0,
+    "SF": 2.0,
+    "SA": 2.0,
+    "SNH4": 5.0,
+    "SNO3": 3.0,
+    "SPO4": 15.0,
+    "SI": 30.0,
+    "SALK": 0.007,
+    "XI": 800.0,
+    "XS": 40.0,
+    "XH": 1200.0,
+    "XPAO": 300.0,
+    "XPP": 80.0,
+    "XPHA": 20.0,
+    "XAUT": 80.0,
+    "XTSS": 2800.0,
+    "X_FePO4": 1e-4,
+    "X_FeOH3": 1e-4,
 }
 
 _IRON = ("S_Fe3", "X_FePO4", "X_FeOH3")
@@ -117,13 +133,18 @@ def test_ferric_precipitates_phosphate_conserving_P(asm2d_chemp):
     def final(fe):
         C0 = asm2d_chemp.concentrations({**_MIXED_LIQUOR, "S_Fe3": fe}, base="zero")
         r = aquakin.BatchReactor(
-            asm2d_chemp, cond, settings=aquakin.SolverSettings(
+            asm2d_chemp,
+            cond,
+            settings=aquakin.SolverSettings(
                 integrator=aquakin.IntegratorConfig(dtmax=1e-3),
-            ))
+            ),
+        )
         sol = r.solve(C0, t_span=(0.0, 0.3), t_eval=jnp.array([0.3]))
-        return (float(sol.C_named("SPO4")[-1]),
-                float(sol.C_named("X_FePO4")[-1]),
-                float(sol.C_named("S_Fe3")[-1]))
+        return (
+            float(sol.C_named("SPO4")[-1]),
+            float(sol.C_named("X_FePO4")[-1]),
+            float(sol.C_named("S_Fe3")[-1]),
+        )
 
     p0, fp0, _ = final(0.0)
     pd, fpd, fe_left = final(0.6)
@@ -152,8 +173,13 @@ def test_bounded_driver_is_differentiable(asm2d_chemp):
     fe_idx = asm2d_chemp.species_index["S_Fe3"]
 
     def driver(fe):
-        C = asm2d_chemp.concentrations({"SPO4": 15.0, "X_FePO4": 1e-4, "X_FeOH3": 1e-4,
-                                "SALK": 0.007}, base="zero").at[fe_idx].set(fe)
+        C = (
+            asm2d_chemp.concentrations(
+                {"SPO4": 15.0, "X_FePO4": 1e-4, "X_FeOH3": 1e-4, "SALK": 0.007}, base="zero"
+            )
+            .at[fe_idx]
+            .set(fe)
+        )
         return asm2d_chemp.derived_condition_fn(C, params, cond.fields, 0)["R_FePO4"]
 
     g = float(jax.grad(driver)(0.3))

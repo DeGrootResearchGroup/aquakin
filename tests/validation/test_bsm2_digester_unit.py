@@ -31,8 +31,7 @@ pytestmark = pytest.mark.validation
 
 def _solve_unit():
     net = aquakin.load_model("adm1")
-    unit = ADM1DigesterUnit(name="digester", model=net, volume=V_LIQ,
-                            conditions={"T": T_OP})
+    unit = ADM1DigesterUnit(name="digester", model=net, volume=V_LIQ, conditions={"T": T_OP})
     params = net.default_parameters()
     s_in = Stream(Q=jnp.asarray(Q_FEED), C=jnp.asarray(state_vector(net, INFLUENT)), model=net)
 
@@ -40,10 +39,15 @@ def _solve_unit():
         return unit.rhs(t, C, {"inlet": s_in}, params)
 
     sol = diffrax.diffeqsolve(
-        diffrax.ODETerm(rhs), diffrax.Kvaerno5(),
-        t0=0.0, t1=600.0, dt0=None, y0=jnp.asarray(perturbed_start(net)),
+        diffrax.ODETerm(rhs),
+        diffrax.Kvaerno5(),
+        t0=0.0,
+        t1=600.0,
+        dt0=None,
+        y0=jnp.asarray(perturbed_start(net)),
         stepsize_controller=diffrax.PIDController(rtol=1e-8, atol=1e-10),
-        max_steps=300_000, saveat=diffrax.SaveAt(t1=True),
+        max_steps=300_000,
+        saveat=diffrax.SaveAt(t1=True),
     )
     return net, np.asarray(sol.ys[-1])
 
@@ -66,8 +70,9 @@ def test_digester_effluent_flow_equals_feed():
     net = aquakin.load_model("adm1")
     unit = ADM1DigesterUnit(name="d", model=net, volume=V_LIQ)
     s_in = Stream(Q=jnp.asarray(Q_FEED), C=net.default_concentrations(), model=net)
-    out = unit.compute_outputs(jnp.asarray(0.0), net.default_concentrations(),
-                               {"inlet": s_in}, net.default_parameters())
+    out = unit.compute_outputs(
+        jnp.asarray(0.0), net.default_concentrations(), {"inlet": s_in}, net.default_parameters()
+    )
     assert float(out["effluent"].Q) == pytest.approx(Q_FEED, rel=1e-9)
 
 
@@ -77,11 +82,10 @@ def test_digester_effluent_temperature_is_flow_weighted():
     would ignore a second feed at a different temperature."""
     net = aquakin.load_model("adm1")
     C = net.default_concentrations()
-    unit = ADM1DigesterUnit(name="d", model=net, volume=V_LIQ,
-                            input_port_names=["feed", "reject"])
+    unit = ADM1DigesterUnit(name="d", model=net, volume=V_LIQ, input_port_names=["feed", "reject"])
     inputs = {
-        "feed":   Stream(Q=jnp.asarray(100.0), C=C, model=net, scalars={"T": jnp.asarray(308.15)}),
-        "reject": Stream(Q=jnp.asarray(50.0),  C=C, model=net, scalars={"T": jnp.asarray(290.15)}),
+        "feed": Stream(Q=jnp.asarray(100.0), C=C, model=net, scalars={"T": jnp.asarray(308.15)}),
+        "reject": Stream(Q=jnp.asarray(50.0), C=C, model=net, scalars={"T": jnp.asarray(290.15)}),
     }
     out = unit.compute_outputs(jnp.asarray(0.0), C, inputs, net.default_parameters())
     expected = (100.0 * 308.15 + 50.0 * 290.15) / 150.0
@@ -91,13 +95,11 @@ def test_digester_effluent_temperature_is_flow_weighted():
     # what lets temperature propagate around a loop seeded with an agnostic
     # zero-flow recycle stream -- see streams.mixed_scalars.)
     inputs["reject"] = Stream(Q=jnp.asarray(50.0), C=C, model=net)
-    out_partial = unit.compute_outputs(jnp.asarray(0.0), C, inputs,
-                                       net.default_parameters())
+    out_partial = unit.compute_outputs(jnp.asarray(0.0), C, inputs, net.default_parameters())
     assert float(out_partial["effluent"].scalars["T"]) == pytest.approx(308.15, rel=1e-9)
     # Only when NO inlet carries a temperature is the effluent agnostic.
     inputs["feed"] = Stream(Q=jnp.asarray(100.0), C=C, model=net)
-    out_none = unit.compute_outputs(jnp.asarray(0.0), C, inputs,
-                                    net.default_parameters())
+    out_none = unit.compute_outputs(jnp.asarray(0.0), C, inputs, net.default_parameters())
     assert out_none["effluent"].scalars.get("T") is None
 
 
@@ -118,8 +120,7 @@ def test_gas_transfer_scales_with_digester_volume():
     gi = adm1.species_index["S_gas_ch4"]
 
     def gas_rate(volume):
-        d = ADM1DigesterUnit(name="d", model=adm1, volume=volume,
-                             conditions={"T": 308.15})
+        d = ADM1DigesterUnit(name="d", model=adm1, volume=volume, conditions={"T": 308.15})
         return float(d.rhs(0.0, C, inp, adm1.default_parameters())[gi])
 
     r_full, r_half = gas_rate(3400.0), gas_rate(1700.0)
@@ -140,7 +141,7 @@ def test_biogas_outflow_clipped_when_subatmospheric():
         return float(adm1.rates(C, p, conds, 0)[ri])
 
     C = adm1.default_concentrations()
-    assert outflow(C) > 0.0                       # operating point: P_gas > P_atm
+    assert outflow(C) > 0.0  # operating point: P_gas > P_atm
     # Empty headspace -> P_gas = p_h2o << P_atm -> clipped to zero (no backflow).
     for sp in ("S_gas_h2", "S_gas_ch4", "S_gas_co2"):
         C = C.at[adm1.species_index[sp]].set(0.0)

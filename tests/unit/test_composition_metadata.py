@@ -290,9 +290,7 @@ def test_check_nitrogen_credits_the_nitrate_when_dinitrogen_is_not_a_state():
 
     net = aquakin.load_model("asm1")
     assert tracked_dinitrogen(net) is None
-    assert [r for r, q, _ in net.check_conservation() if q == "N"] == [
-        "anoxic_growth_heterotrophs"
-    ]
+    assert [r for r, q, _ in net.check_conservation() if q == "N"] == ["anoxic_growth_heterotrophs"]
     assert net.check_nitrogen() == []
 
 

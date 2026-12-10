@@ -24,8 +24,15 @@ from tests.finite_difference import central_fd
 # pH-inhibit / safe_div / max (adm1), Arrhenius / state-derived pH (wats),
 # the SUMO bio-P models, and a precipitation model (derived SI_/R_ fields).
 _MODELS = [
-    "ozone_bromate", "uv_h2o2", "asm1", "asm2d", "asm2d_tud", "asm3",
-    "asm3_2step", "adm1", "wats_sewer",
+    "ozone_bromate",
+    "uv_h2o2",
+    "asm1",
+    "asm2d",
+    "asm2d_tud",
+    "asm3",
+    "asm3_2step",
+    "adm1",
+    "wats_sewer",
     "precipitation_struvite_calcite",
 ]
 
@@ -47,9 +54,7 @@ def _count_eqns(jaxpr):
 
 def _scalar_rates(net, C, params, condition_arrays, loc_idx):
     """The scalar per-reaction path, bypassing the kernel (for comparison)."""
-    return jnp.stack(
-        [f(C, params, condition_arrays, loc_idx) for f in net.rate_callables]
-    )
+    return jnp.stack([f(C, params, condition_arrays, loc_idx) for f in net.rate_callables])
 
 
 def _prepared_inputs(net, C, loc_idx=0):
@@ -90,15 +95,9 @@ def test_kernel_reduces_op_count(name):
     net = aquakin.load_model(name)
     C = net.default_concentrations()
     Cc, p, ca = _prepared_inputs(net, C)
-    scalar_eqns = _count_eqns(
-        jax.make_jaxpr(lambda C, p: _scalar_rates(net, C, p, ca, 0))(Cc, p)
-    )
-    kernel_eqns = _count_eqns(
-        jax.make_jaxpr(lambda C, p: net._rate_kernel(C, p, ca, 0))(Cc, p)
-    )
-    assert kernel_eqns <= scalar_eqns, (
-        f"{name}: kernel {kernel_eqns} eqns > scalar {scalar_eqns}"
-    )
+    scalar_eqns = _count_eqns(jax.make_jaxpr(lambda C, p: _scalar_rates(net, C, p, ca, 0))(Cc, p))
+    kernel_eqns = _count_eqns(jax.make_jaxpr(lambda C, p: net._rate_kernel(C, p, ca, 0))(Cc, p))
+    assert kernel_eqns <= scalar_eqns, f"{name}: kernel {kernel_eqns} eqns > scalar {scalar_eqns}"
 
 
 def test_kernel_op_count_reduction_is_large_on_a_big_model():
@@ -107,10 +106,8 @@ def test_kernel_op_count_reduction_is_large_on_a_big_model():
     net = aquakin.load_model("wats_sewer")
     C = net.default_concentrations()
     Cc, p, ca = _prepared_inputs(net, C)
-    scalar = _count_eqns(
-        jax.make_jaxpr(lambda C, p: _scalar_rates(net, C, p, ca, 0))(Cc, p))
-    kernel = _count_eqns(
-        jax.make_jaxpr(lambda C, p: net._rate_kernel(C, p, ca, 0))(Cc, p))
+    scalar = _count_eqns(jax.make_jaxpr(lambda C, p: _scalar_rates(net, C, p, ca, 0))(Cc, p))
+    kernel = _count_eqns(jax.make_jaxpr(lambda C, p: net._rate_kernel(C, p, ca, 0))(Cc, p))
     assert scalar / kernel >= 3.0
 
 
@@ -139,15 +136,16 @@ def test_grad_flows_through_kernel():
     difference of the same loss, for a rate parameter and a yield."""
     net = aquakin.load_model("asm1")
     reactor = aquakin.BatchReactor(
-        net, net.default_conditions(),
-        settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(dtmax=1e-2)))
+        net,
+        net.default_conditions(),
+        settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(dtmax=1e-2)),
+    )
     C0 = net.default_concentrations()
     p = net.default_parameters()
     t_eval = jnp.array([5.0])
 
     def loss(pp):
-        return jnp.sum(reactor.solve(C0, t_span=(0.0, 5.0), t_eval=t_eval,
-                                     params=pp).C[-1])
+        return jnp.sum(reactor.solve(C0, t_span=(0.0, 5.0), t_eval=t_eval, params=pp).C[-1])
 
     g = jax.grad(loss)(p)
     assert bool(jnp.all(jnp.isfinite(g)))
@@ -253,9 +251,7 @@ def test_unsupported_node_falls_back_to_scalar():
 
     net = aquakin.load_model("asm1")
     with pytest.raises(UnsupportedNode, match="_UnknownNode"):
-        build_vectorized_rates(
-            [_UnknownNode()], ["r"], net.species_index, net.param_index
-        )
+        build_vectorized_rates([_UnknownNode()], ["r"], net.species_index, net.param_index)
 
 
 def test_integer_state_does_not_truncate_constants_or_conditions():

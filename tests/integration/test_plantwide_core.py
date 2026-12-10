@@ -99,11 +99,7 @@ def test_aerobic_and_anoxic_reaction_terms_equal_asm2d(core, SO2):
     # anaerobic processes are off: fermentation, the slower anaerobic decay
     # and the first-order hydrolysis without oxygen or nitrate (with SO2 = 0
     # that switch is small but not zero).
-    p_asm2d = (
-        asm2d.default_parameters()
-        .at[asm2d.param_index["qfe"]]
-        .set(0.0)
-    )
+    p_asm2d = asm2d.default_parameters().at[asm2d.param_index["qfe"]].set(0.0)
     r_asm2d = asm2d.dCdt(c_asm2d, p_asm2d, asm2d.default_conditions().fields, 0)
     for s in state:
         np.testing.assert_allclose(
@@ -219,11 +215,7 @@ def test_heterotrophs_take_up_propionate_as_asm2d_takes_up_its_vfa(core, SO2):
         .at[core.param_index["kH_AN"]]
         .set(0.0)
     )
-    p_asm2d = (
-        asm2d.default_parameters()
-        .at[asm2d.param_index["qfe"]]
-        .set(0.0)
-    )
+    p_asm2d = asm2d.default_parameters().at[asm2d.param_index["qfe"]].set(0.0)
     r_core = core.dCdt(c_core, p_core, core.default_conditions().fields, 0)
     r_asm2d = asm2d.dCdt(c_asm2d, p_asm2d, asm2d.default_conditions().fields, 0)
     i, j = core.species_index, asm2d.species_index

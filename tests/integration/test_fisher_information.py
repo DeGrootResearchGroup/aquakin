@@ -153,13 +153,19 @@ def test_input_validation(decay_reactor, decay_params):
             ["A_to_B.k"],
         )
     with pytest.raises(ValueError, match=r"must be\s+positive"):
-        aquakin.fisher_information(decay_reactor, _design(), ["A_to_B.k"], free_ic=FreeICConfig(["B"]))
+        aquakin.fisher_information(
+            decay_reactor, _design(), ["A_to_B.k"], free_ic=FreeICConfig(["B"])
+        )
     with pytest.raises(ValueError, match="strictly ascending"):
-        aquakin.fisher_information(decay_reactor, _design(t_obs=jnp.asarray([2.0, 1.0])), ["A_to_B.k"])
+        aquakin.fisher_information(
+            decay_reactor, _design(t_obs=jnp.asarray([2.0, 1.0])), ["A_to_B.k"]
+        )
     with pytest.raises(ValueError, match="at least one"):
         aquakin.fisher_information(decay_reactor, [], ["A_to_B.k"])
     with pytest.raises(KeyError, match="Unknown free_ic species"):
-        aquakin.fisher_information(decay_reactor, _design(), ["A_to_B.k"], free_ic=FreeICConfig(["Z"]))
+        aquakin.fisher_information(
+            decay_reactor, _design(), ["A_to_B.k"], free_ic=FreeICConfig(["Z"])
+        )
     with pytest.raises(ValueError, match="C0 has shape"):
         aquakin.fisher_information(
             decay_reactor, Experiment(jnp.asarray([1.0]), T_OBS, sigma=SIGMA), ["A_to_B.k"]

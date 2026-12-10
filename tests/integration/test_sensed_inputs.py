@@ -50,11 +50,24 @@ _PARTS = ["XI", "XS", "XB_H", "XB_A", "XP", "XND"]
 def _sbr(net, settling, **kw):
     from aquakin.plant.sbr import SBRPhase, SBRUnit
 
-    phases = [SBRPhase("fill", 1.0, feed=True), SBRPhase("react", 2.0, kla=200.0),
-              SBRPhase("settle", 0.5, settle=True), SBRPhase("decant", 0.5, decant=True)]
-    return SBRUnit("u", net, phases, full_volume=1000.0, feed_flow=500.0, decant_flow=800.0,
-                   settling=settling, particulate_species=_PARTS, conditions={"T": 293.15},
-                   **kw)
+    phases = [
+        SBRPhase("fill", 1.0, feed=True),
+        SBRPhase("react", 2.0, kla=200.0),
+        SBRPhase("settle", 0.5, settle=True),
+        SBRPhase("decant", 0.5, decant=True),
+    ]
+    return SBRUnit(
+        "u",
+        net,
+        phases,
+        full_volume=1000.0,
+        feed_flow=500.0,
+        decant_flow=800.0,
+        settling=settling,
+        particulate_species=_PARTS,
+        conditions={"T": 293.15},
+        **kw,
+    )
 
 
 def _sensed_units(net, adm1):
@@ -65,37 +78,71 @@ def _sensed_units(net, adm1):
 
     units = {
         "digester": ADM1DigesterUnit(name="u", model=adm1, volume=3400.0),
-        "ifas": IFASUnit("u", net, volume=1000.0, input_port_names=["in"],
-                         specific_surface_area=500.0, fill_fraction=0.5,
-                         biofilm_thickness=8e-4, n_layers=4, aeration=Aeration(kla=200.0),
-                         conditions={"T": 293.15}),
+        "ifas": IFASUnit(
+            "u",
+            net,
+            volume=1000.0,
+            input_port_names=["in"],
+            specific_surface_area=500.0,
+            fill_fraction=0.5,
+            biofilm_thickness=8e-4,
+            n_layers=4,
+            aeration=Aeration(kla=200.0),
+            conditions={"T": 293.15},
+        ),
         "sbr_interface": _sbr(net, InterfaceSettling(v_settle=400.0, area=200.0), feed="batch"),
-        "sbr_layered": _sbr(net, LayeredSettling(n_layers=5, v_settle=400.0, area=200.0),
-                            feed="batch"),
-        "sbr_storage": _sbr(net, InterfaceSettling(v_settle=400.0, area=200.0), feed="storage",
-                            storage_volume=800.0),
+        "sbr_layered": _sbr(
+            net, LayeredSettling(n_layers=5, v_settle=400.0, area=200.0), feed="batch"
+        ),
+        "sbr_storage": _sbr(
+            net, InterfaceSettling(v_settle=400.0, area=200.0), feed="storage", storage_volume=800.0
+        ),
         "cstr": CSTRUnit("u", net, 1000.0, ["in"], conditions={"T": 293.15}),
-        "mbr": MBRUnit("u", net, volume=1000.0, aeration=Aeration(kla=240.0), waste_flow=20.0,
-                       particulate_species=_PARTS, conditions={"T": 293.15}),
+        "mbr": MBRUnit(
+            "u",
+            net,
+            volume=1000.0,
+            aeration=Aeration(kla=240.0),
+            waste_flow=20.0,
+            particulate_species=_PARTS,
+            conditions={"T": 293.15},
+        ),
         "storage": StorageTank(name="u", model=net, volume=160.0),
         "primary": PrimaryClarifier(name="u", model=net, volume=900.0),
-        "delay": HydraulicDelayUnit(name="u", model=net, tau=0.01, initial_flow=500.0,
-                                    initial_concentrations=net.default_concentrations()),
+        "delay": HydraulicDelayUnit(
+            name="u",
+            model=net,
+            tau=0.01,
+            initial_flow=500.0,
+            initial_concentrations=net.default_concentrations(),
+        ),
     }
     for mode in ("lumped_tss", "per_species"):
         for holdup in (False, True):
             units[f"takacs_{mode}_holdup{holdup}"] = TakacsClarifier(
-                name="u", model=net, area=1500.0, height=4.0, underflow_Q=1.8e4,
-                soluble_holdup=holdup, composition_mode=mode)
+                name="u",
+                model=net,
+                area=1500.0,
+                height=4.0,
+                underflow_Q=1.8e4,
+                soluble_holdup=holdup,
+                composition_mode=mode,
+            )
     return units
 
 
 _LABELS = [
-    "cstr", "mbr", "storage", "primary", "delay", "digester", "ifas",
-    "sbr_interface", "sbr_layered", "sbr_storage",
-] + [
-    f"takacs_{m}_holdup{h}" for m in ("lumped_tss", "per_species") for h in (False, True)
-]
+    "cstr",
+    "mbr",
+    "storage",
+    "primary",
+    "delay",
+    "digester",
+    "ifas",
+    "sbr_interface",
+    "sbr_layered",
+    "sbr_storage",
+] + [f"takacs_{m}_holdup{h}" for m in ("lumped_tss", "per_species") for h in (False, True)]
 
 
 @pytest.mark.parametrize("label", _LABELS)
@@ -116,8 +163,11 @@ def test_the_outlet_from_the_state_is_the_swept_outlet_for_every_declared_specie
     for _ in range(3):
         state = jnp.asarray(np.abs(base) * rng.uniform(0.5, 1.5, base.shape) + 1e-3)
         inputs = {
-            p: Stream(Q=jnp.asarray(rng.uniform(1e3, 3e4)),
-                      C=jnp.asarray(rng.uniform(0.0, 50.0, model.n_species)), model=model)
+            p: Stream(
+                Q=jnp.asarray(rng.uniform(1e3, 3e4)),
+                C=jnp.asarray(rng.uniform(0.0, 50.0, model.n_species)),
+                model=model,
+            )
             for p in unit.input_ports
         }
         t = float(rng.uniform(0.0, 4.0))  # any phase of an SBR cycle
@@ -155,8 +205,14 @@ def _feed(net):
 
 
 def _aerated_tank(net, sensor):
-    return CSTRUnit("tank", net, 1000.0, ["in"], conditions={"T": 293.15},
-                    aeration=Aeration(do_setpoint=2.0, sensor=sensor, do_sat=8.0, Kp=25.0))
+    return CSTRUnit(
+        "tank",
+        net,
+        1000.0,
+        ["in"],
+        conditions={"T": 293.15},
+        aeration=Aeration(do_setpoint=2.0, sensor=sensor, do_sat=8.0, Kp=25.0),
+    )
 
 
 def _bus_and_swept_law(plant, consumer, source, port):
@@ -169,8 +225,9 @@ def _bus_and_swept_law(plant, consumer, source, port):
     swept = plant.outputs_at(0.0, y, params)[(source, port)]
     unit = plant.units[consumer]
     off, n = plant._state_layout[consumer]
-    law = unit.signal_outputs(0.0, y[off : off + n], {"measured": swept},
-                              plant._params_for_unit(consumer, params), {})
+    law = unit.signal_outputs(
+        0.0, y[off : off + n], {"measured": swept}, plant._params_for_unit(consumer, params), {}
+    )
     (name,) = law
     return float(bus[name]), float(law[name])
 
@@ -178,8 +235,16 @@ def _bus_and_swept_law(plant, consumer, source, port):
 def _settler_plant(net, holdup):
     plant = Plant("settled", time_unit="d")
     plant.add_unit(_aerated_tank(net, "settler"))
-    plant.add_unit(TakacsClarifier(name="settler", model=net, area=1500.0, height=4.0,
-                                   underflow_Q=1.8e4, soluble_holdup=holdup))
+    plant.add_unit(
+        TakacsClarifier(
+            name="settler",
+            model=net,
+            area=1500.0,
+            height=4.0,
+            underflow_Q=1.8e4,
+            soluble_holdup=holdup,
+        )
+    )
     plant.add_influent("feed", _feed(net), to="tank.in")
     plant.connect("tank.out", "settler")
     return plant
@@ -189,8 +254,9 @@ def test_a_do_loop_on_a_settler_holding_its_solubles_reads_the_effluent_do(asm1)
     """With ``soluble_holdup`` the settler's top layer holds the effluent SO, so
     the loop is accepted and reads exactly the overflow's swept SO (the raw
     state it read before was a layer's TSS)."""
-    bus, law = _bus_and_swept_law(_settler_plant(asm1, True), "tank_aeration", "settler",
-                                  "overflow")
+    bus, law = _bus_and_swept_law(
+        _settler_plant(asm1, True), "tank_aeration", "settler", "overflow"
+    )
     assert bus == law
 
 
@@ -198,8 +264,11 @@ def test_a_do_loop_on_a_settler_without_holdup_is_refused(asm1):
     """Without the holdup the effluent SO is the feed's, which the bus cannot
     see: refused, naming the species, the outlet and what the settler can supply."""
     plant = _settler_plant(asm1, False)
-    with pytest.raises(WiringError, match=r"reads \['SO'\] from 'settler.overflow', but from "
-                                          r"its own state 'settler' sets only \['XB_A'"):
+    with pytest.raises(
+        WiringError,
+        match=r"reads \['SO'\] from 'settler.overflow', but from "
+        r"its own state 'settler' sets only \['XB_A'",
+    ):
         plant.initial_state()
 
 
@@ -208,8 +277,15 @@ def test_a_loop_on_a_hydraulic_delay_reads_its_outlet_concentration(asm1):
     concentration, the swept one, not the load."""
     plant = Plant("delayed", time_unit="d")
     plant.add_unit(_aerated_tank(asm1, "delay"))
-    plant.add_unit(HydraulicDelayUnit(name="delay", model=asm1, tau=0.01, initial_flow=500.0,
-                                      initial_concentrations=asm1.default_concentrations()))
+    plant.add_unit(
+        HydraulicDelayUnit(
+            name="delay",
+            model=asm1,
+            tau=0.01,
+            initial_flow=500.0,
+            initial_concentrations=asm1.default_concentrations(),
+        )
+    )
     plant.add_influent("feed", _feed(asm1), to="tank.in")
     plant.connect("tank.out", "delay")
     bus, law = _bus_and_swept_law(plant, "tank_aeration", "delay", "out")
@@ -220,9 +296,17 @@ def test_an_expression_law_on_an_mbr_permeate_reads_the_permeate(asm1):
     """A law on the permeate's heterotrophs reads the permeate (rejected by the
     membrane), not the bulk liquor."""
     plant = Plant("membrane", time_unit="d")
-    plant.add_unit(MBRUnit("mbr", asm1, volume=1000.0, aeration=Aeration(kla=240.0),
-                           waste_flow=20.0, particulate_species=_PARTS,
-                           conditions={"T": 293.15}))
+    plant.add_unit(
+        MBRUnit(
+            "mbr",
+            asm1,
+            volume=1000.0,
+            aeration=Aeration(kla=240.0),
+            waste_flow=20.0,
+            particulate_species=_PARTS,
+            conditions={"T": 293.15},
+        )
+    )
     plant.add_unit(ExpressionController("c", model=asm1, signal_name="u", law="[XB_H]"))
     plant.add_influent("feed", _feed(asm1), to="mbr.feed")
     plant.connect("mbr.permeate", "c.measured")
@@ -240,8 +324,11 @@ def test_an_expression_law_on_a_mixer_is_refused_by_name(asm1):
     plant.add_unit(ExpressionController("c", model=asm1, signal_name="u", law="[SNH]"))
     plant.add_influent("feed", _feed(asm1), to="mix.a")
     plant.connect("mix.out", "c.measured")
-    with pytest.raises(WiringError, match=r"reads \['SNH'\] from 'mix.out', but 'mix' "
-                                          r"\(MixerUnit\) does not set"):
+    with pytest.raises(
+        WiringError,
+        match=r"reads \['SNH'\] from 'mix.out', but 'mix' "
+        r"\(MixerUnit\) does not set",
+    ):
         plant.initial_state()
 
 
@@ -313,8 +400,9 @@ def test_through_a_translator_that_mixes_species_every_source_species_is_read(
     plant.add_unit(MixerUnit("mix", ["a"], simple_model))
     plant.add_unit(ExpressionController("c", model=simple_model, signal_name="u", law="[A]"))
     plant.add_influent("feed", InfluentSeries.constant(simple_model, Q=1.0, A=1.0), to="mix.a")
-    plant.connect("mix.out", "c.measured",
-                  translator=None if translator is None else _Swap(simple_model))
+    plant.connect(
+        "mix.out", "c.measured", translator=None if translator is None else _Swap(simple_model)
+    )
     with pytest.raises(WiringError, match=re.escape(f"reads {missing} from 'mix.out'")):
         plant.initial_state()
 
@@ -339,11 +427,27 @@ def _dosed_mbr(net, sensor):
     the membrane holds them back, so the permeate carries almost none and the
     waste carries the bulk's."""
     plant = Plant("dosed membrane", time_unit="d")
-    plant.add_unit(DosingUnit("carbon", Reagent.from_species(net, SS=4e5), setpoint=1.0,
-                              measured_species="XB_H", sensor=sensor, flow_max=10.0))
-    plant.add_unit(MBRUnit("mbr", net, volume=1000.0, aeration=Aeration(kla=240.0),
-                           waste_flow=20.0, particulate_species=_PARTS,
-                           conditions={"T": 293.15}))
+    plant.add_unit(
+        DosingUnit(
+            "carbon",
+            Reagent.from_species(net, SS=4e5),
+            setpoint=1.0,
+            measured_species="XB_H",
+            sensor=sensor,
+            flow_max=10.0,
+        )
+    )
+    plant.add_unit(
+        MBRUnit(
+            "mbr",
+            net,
+            volume=1000.0,
+            aeration=Aeration(kla=240.0),
+            waste_flow=20.0,
+            particulate_species=_PARTS,
+            conditions={"T": 293.15},
+        )
+    )
     plant.add_influent("feed", _feed(net), to="carbon.in")
     plant.connect("carbon.out", "mbr.feed")
     return plant
@@ -384,11 +488,20 @@ def test_an_aeration_loop_on_another_unit_s_outlet_reads_it(asm1):
     reads that outlet's swept DO, as the bare ``sensor="settler"`` does."""
     plant = Plant("settled", time_unit="d")
     plant.add_unit(_aerated_tank(asm1, "settler.overflow"))
-    plant.add_unit(TakacsClarifier(name="settler", model=asm1, area=1500.0, height=4.0,
-                                   underflow_Q=1.8e4, soluble_holdup=True))
+    plant.add_unit(
+        TakacsClarifier(
+            name="settler",
+            model=asm1,
+            area=1500.0,
+            height=4.0,
+            underflow_Q=1.8e4,
+            soluble_holdup=True,
+        )
+    )
     plant.add_influent("feed", _feed(asm1), to="tank.in")
     plant.connect("tank.out", "settler")
     bus, law = _bus_and_swept_law(plant, "tank_aeration", "settler", "overflow")
     assert bus == law
-    assert (bus, law) == _bus_and_swept_law(_settler_plant(asm1, True), "tank_aeration",
-                                            "settler", "overflow")
+    assert (bus, law) == _bus_and_swept_law(
+        _settler_plant(asm1, True), "tank_aeration", "settler", "overflow"
+    )

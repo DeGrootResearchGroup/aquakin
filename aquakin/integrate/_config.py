@@ -34,9 +34,11 @@ class IntegratorConfig:
     default flips the public solve stack to the fast configuration (Kvaerno3 +
     a capped step-growth factor + an auto colored Jacobian).
 
-    ``rtol`` / ``atol`` are deliberately **not** here -- they stay separate
-    arguments of ``Plant.solve`` and separate fields of :class:`SolverSettings`
-    (a tolerance is the accuracy contract, not the integrator machinery).
+    ``rtol`` / ``atol`` are also separate arguments of ``Plant.solve`` and
+    separate fields of :class:`SolverSettings`. Left at ``None`` here (the
+    default), those are used; given here, they replace them, so one
+    ``IntegratorConfig`` can carry a solve's tolerances to a caller that takes
+    only an integrator (:func:`~aquakin.plant.calibrate_plant`, say).
 
     Parameters
     ----------
@@ -71,6 +73,17 @@ class IntegratorConfig:
         An explicit solver object that overrides ``order`` and is honoured
         verbatim (the one escape hatch). ``None`` builds the canonical solver of
         ``order``.
+    rtol : float, optional
+        Relative tolerance. ``None`` (default) keeps the solve's own ``rtol``;
+        a value replaces it.
+    atol : float or array-like, optional
+        Absolute tolerance, in any form the solve's ``atol`` takes. ``None``
+        (default) keeps the solve's own ``atol``; a value replaces it.
+
+    Examples
+    --------
+    >>> integrator = aquakin.IntegratorConfig(rtol=1e-8, max_steps=1_000_000)
+    >>> sol = plant.solve((0.0, 14.0), integrator=integrator)  # doctest: +SKIP
     """
 
     order: int = 3
@@ -79,6 +92,29 @@ class IntegratorConfig:
     dtmax: float | None = None
     max_steps: int = 100_000
     solver: diffrax.AbstractSolver | None = None
+    rtol: float | None = None
+    atol: Any = None
+
+    def tolerances(self, rtol: float, atol: Any) -> tuple[float, Any]:
+        """The ``(rtol, atol)`` a solve runs with, given its own.
+
+        Parameters
+        ----------
+        rtol : float
+            The solve's own relative tolerance.
+        atol : float, array-like or None
+            The solve's own absolute tolerance.
+
+        Returns
+        -------
+        tuple
+            ``(rtol, atol)``, each this config's value when it gives one and
+            otherwise the solve's.
+        """
+        return (
+            rtol if self.rtol is None else self.rtol,
+            atol if self.atol is None else self.atol,
+        )
 
 
 @dataclass(frozen=True)
@@ -288,6 +324,12 @@ class SolverSettings:
     diff : DifferentiationConfig
         Autodiff configuration.
 
+    Notes
+    -----
+    An ``integrator`` that gives ``rtol`` or ``atol`` replaces the field of the
+    same name, so a settings value always holds the tolerances its reactor
+    runs with.
+
     Examples
     --------
     >>> settings = aquakin.SolverSettings(
@@ -299,6 +341,11 @@ class SolverSettings:
     atol: object = None
     integrator: IntegratorConfig = IntegratorConfig()
     diff: DifferentiationConfig = DifferentiationConfig()
+
+    def __post_init__(self) -> None:
+        rtol, atol = self.integrator.tolerances(self.rtol, self.atol)
+        object.__setattr__(self, "rtol", rtol)
+        object.__setattr__(self, "atol", atol)
 
 
 # --- AD-mode helpers (hide the diffrax adjoint plumbing) ---------------------

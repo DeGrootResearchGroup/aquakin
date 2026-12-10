@@ -341,8 +341,7 @@ _FIELDS = {
         "named_values",
         "Integrator",
         "The tolerances and step settings of the study's time integration; each left "
-        "out keeps the default. rtol and atol are the tolerances (not for a fit, which "
-        "keeps the default), order the integrator's "
+        "out keeps the default. rtol and atol are the tolerances, order the integrator's "
         "(3 or 5), factormax the largest step growth, dtmax the largest step, max_steps "
         "the step budget (raise it for a long run) and adjoint_max_steps the step "
         "buffer of a fit's gradient. A forward sensitivity takes rtol, atol, factormax, "

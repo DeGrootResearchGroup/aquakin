@@ -8,6 +8,7 @@ from aquakin.core.conditions import OperatingConditions, SpatialConditions
 
 # ----- OperatingConditions (0-D alias) ------------------------------------
 
+
 def test_operating_conditions_is_single_location_spatial():
     oc = OperatingConditions(pH=7.5, T=293.15)
     assert isinstance(oc, SpatialConditions)
@@ -23,6 +24,7 @@ def test_operating_conditions_exported_at_top_level():
 
 
 # ----- condition_defaults() scalar accessor -------------------------------
+
 
 def test_condition_defaults_returns_scalar_dict():
     """The public scalar-dict counterpart to default_conditions() (the accessor
@@ -65,26 +67,24 @@ def test_operating_conditions_works_in_reactor():
 
     def solve(conditions):
         reactor = aquakin.BatchReactor(model, conditions)
-        return np.asarray(reactor.solve(C0, t_span=(0.0, 600.0),
-                                        t_eval=jnp.array([0.0, 600.0])).C)
+        return np.asarray(reactor.solve(C0, t_span=(0.0, 600.0), t_eval=jnp.array([0.0, 600.0])).C)
 
     C = solve(OperatingConditions(**fields))
     # The ozone actually reacts (15% decays over the 600 s), so the comparison
     # is of a non-trivial solve.
     o3 = model.species_index["O3"]
     assert C[-1, o3] < 0.9 * C[0, o3]
-    np.testing.assert_allclose(C, solve(SpatialConditions.uniform(**fields)),
-                               rtol=1e-12, atol=0.0)
+    np.testing.assert_allclose(C, solve(SpatialConditions.uniform(**fields)), rtol=1e-12, atol=0.0)
 
 
 # ----- construction-time validation ---------------------------------------
+
 
 def test_mismatched_field_lengths_rejected():
     """Every field must span the same number of locations; a length mismatch is a
     construction-time ValueError, not a silent broadcast."""
     with pytest.raises(ValueError, match="length"):
-        SpatialConditions(fields={"pH": jnp.array([7.0, 7.1]),
-                                  "T": jnp.array([293.15])})
+        SpatialConditions(fields={"pH": jnp.array([7.0, 7.1]), "T": jnp.array([293.15])})
 
 
 def test_non_1d_field_rejected():
@@ -113,11 +113,12 @@ def test_with_rejects_wrong_length_array_override():
 
 # ----- with_ ---------------------------------------------------------------
 
+
 def test_with_overrides_field_and_leaves_original():
     base = SpatialConditions.uniform(pH=7.0, T=293.15)
     cold = base.with_(T=283.15)
     assert float(cold.fields["T"][0]) == pytest.approx(283.15)
-    assert float(cold.fields["pH"][0]) == 7.0           # carried over
+    assert float(cold.fields["pH"][0]) == 7.0  # carried over
     assert float(base.fields["T"][0]) == pytest.approx(293.15)  # unchanged
     assert type(cold) is SpatialConditions
 
@@ -147,7 +148,7 @@ def test_with_broadcasts_scalar_and_accepts_array_for_multilocation():
     sc = SpatialConditions.uniform(3, pH=7.0, T=293.15)
     out = sc.with_(pH=8.0, T=jnp.array([280.0, 285.0, 290.0]))
     assert out.n_locations == 3
-    assert jnp.allclose(out.fields["pH"], 8.0)          # scalar broadcast
+    assert jnp.allclose(out.fields["pH"], 8.0)  # scalar broadcast
     assert jnp.allclose(out.fields["T"], jnp.array([280.0, 285.0, 290.0]))
 
 
@@ -179,7 +180,8 @@ def test_condition_builders_are_ad_safe():
         g = jax.grad(lambda v, build=build: field0(v, build))(jnp.asarray(7.5))
         assert np.isfinite(float(g)) and float(g) == pytest.approx(1.0), name
         # also composes under jit
-        assert np.isfinite(float(jax.jit(jax.grad(lambda v, build=build: field0(v, build)))(
-            jnp.asarray(7.5))))
+        assert np.isfinite(
+            float(jax.jit(jax.grad(lambda v, build=build: field0(v, build)))(jnp.asarray(7.5)))
+        )
         # value is unchanged for a concrete input
         assert float(build(8.0).fields["pH"][0]) == pytest.approx(8.0), name

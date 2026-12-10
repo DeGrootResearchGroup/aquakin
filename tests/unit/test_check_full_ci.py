@@ -127,7 +127,9 @@ def test_the_step_passes_the_label_and_the_files_to_the_check(count):
         run = run_step(workflow_step(*STEP), CONTEXT, _stubs(labels, files))
         assert run.returncode == 0, run.stderr
         args = [line for line in run.stdout.splitlines() if line.startswith("arg ")]
-        expected = ["arg scripts/check_full_ci.py"] + (["arg --labelled"] if "full-ci" in labels else [])
+        expected = ["arg scripts/check_full_ci.py"] + (
+            ["arg --labelled"] if "full-ci" in labels else []
+        )
         assert args == expected, labels
         assert run.stdout.splitlines()[len(args) :] == files
 
@@ -193,7 +195,9 @@ def test_base_reads_the_branch_changes_from_git(tmp_path, monkeypatch, capsys):
     commits, its uncommitted edits and its untracked files, and not what the
     base gained since."""
     repo = Repo(tmp_path)
-    repo.commit({"aquakin/plant/plant.py": "a\n", "aquakin/core/speciation.py": "a\n", "README.md": "a\n"})
+    repo.commit(
+        {"aquakin/plant/plant.py": "a\n", "aquakin/core/speciation.py": "a\n", "README.md": "a\n"}
+    )
     repo.git("branch", "base")
     repo.git("checkout", "-q", "-b", "work")
     repo.commit({"docs/ci.md": "b\n"})

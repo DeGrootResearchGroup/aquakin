@@ -192,7 +192,8 @@ def test_asm2d_tud_glycogen_formation_is_finite_with_no_stored_glycogen():
 
     expected = (
         param("qGLY")
-        * value("XPHA") / param("KfGLY")
+        * value("XPHA")
+        / param("KfGLY")
         * monod(value("SO"), param("KO_HYD"))
         * monod(value("XPHA"), param("KPHA"))
     )
@@ -246,7 +247,10 @@ def _polyp_storage_by_hand(net, c, p, divisor):
     max_ratio = (fmax - f) / (kfpp + fmax - f)
     so, sno = value("SO"), value("SNO")
     anoxic = (
-        param("qPP") * param("etaNO_PAO") * xpao / divisor
+        param("qPP")
+        * param("etaNO_PAO")
+        * xpao
+        / divisor
         * (param("KO_PAO") / (param("KO_PAO") + so))
         * monod(sno, param("KNO_HYD"))
         * monod(value("SPO"), param("KP_H"))
@@ -255,7 +259,9 @@ def _polyp_storage_by_hand(net, c, p, divisor):
         * xpao
     )
     aerobic = (
-        param("qPP") * xpao / divisor
+        param("qPP")
+        * xpao
+        / divisor
         * monod(so, param("KO_HYD"))
         * monod(value("SPO"), param("KP_H"))
         * monod(value("XPHA"), param("KPHA"))
@@ -267,8 +273,10 @@ def _polyp_storage_by_hand(net, c, p, divisor):
 
 def _storage_rates(net, c, p):
     rates = np.asarray(net.rates(c, p, net.default_conditions().fields, 0))
-    return {r: float(rates[net.reaction_names.index(r)])
-            for r in ("Anoxic_storage_of_XPP", "Aerobic_storage_of_XPP")}
+    return {
+        r: float(rates[net.reaction_names.index(r)])
+        for r in ("Anoxic_storage_of_XPP", "Aerobic_storage_of_XPP")
+    }
 
 
 @pytest.mark.parametrize("f", [1.0001e-3, 2e-3, 0.05, 0.3])

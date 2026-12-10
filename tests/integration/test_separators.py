@@ -19,16 +19,16 @@ def _tss(asm1, C):
 
 
 def _run(unit, s_in):
-    out = unit.compute_outputs(jnp.asarray(0.0), jnp.zeros((0,)), {"inlet": s_in},
-                               jnp.zeros((0,)))
+    out = unit.compute_outputs(jnp.asarray(0.0), jnp.zeros((0,)), {"inlet": s_in}, jnp.zeros((0,)))
     return out["underflow"], out["overflow"]
 
 
 def test_underflow_hits_target_tss(asm1):
     """The underflow is concentrated to exactly target_tss_percent (in mg/L)."""
     unit = IdealThickener(name="thk", model=asm1, target_tss_percent=7.0)
-    s_in = _inlet(asm1, 300.0, {"XI": 1000.0, "XS": 0.0, "XB_H": 2000.0,
-                                "XB_A": 100.0, "XP": 500.0})
+    s_in = _inlet(
+        asm1, 300.0, {"XI": 1000.0, "XS": 0.0, "XB_H": 2000.0, "XB_A": 100.0, "XP": 500.0}
+    )
     under, _ = _run(unit, s_in)
     assert _tss(asm1, under.C) == pytest.approx(7.0 * 1e4, rel=1e-6)  # 70000 mg/L
 
@@ -43,11 +43,18 @@ def test_dewatering_target(asm1):
 def test_flow_and_solids_mass_balance(asm1):
     """Per-species mass conserved; flows sum to the feed; removal fraction of the
     solids reports to the underflow."""
-    unit = IdealThickener(name="thk", model=asm1, target_tss_percent=7.0,
-                          tss_removal_percent=98.0)
+    unit = IdealThickener(name="thk", model=asm1, target_tss_percent=7.0, tss_removal_percent=98.0)
     Q = 300.0
-    over = {"XI": 1000.0, "XS": 50.0, "XB_H": 2000.0, "XB_A": 100.0, "XP": 500.0,
-            "XND": 5.0, "SS": 30.0, "SNH": 20.0}
+    over = {
+        "XI": 1000.0,
+        "XS": 50.0,
+        "XB_H": 2000.0,
+        "XB_A": 100.0,
+        "XP": 500.0,
+        "XND": 5.0,
+        "SS": 30.0,
+        "SNH": 20.0,
+    }
     s_in = _inlet(asm1, Q, over)
     under, overflow = _run(unit, s_in)
 
@@ -76,8 +83,7 @@ def test_overconcentrated_feed_all_to_underflow(asm1):
     leaves with the underflow and the overflow is empty."""
     unit = IdealThickener(name="thk", model=asm1, target_tss_percent=7.0)
     # TSS_in = 0.75 * 100000 = 75000 mg/L > 70000 target.
-    s_in = _inlet(asm1, 300.0, {"XI": 100000.0, "XS": 0.0, "XB_H": 0.0,
-                                "XB_A": 0.0, "XP": 0.0})
+    s_in = _inlet(asm1, 300.0, {"XI": 100000.0, "XS": 0.0, "XB_H": 0.0, "XB_A": 0.0, "XP": 0.0})
     under, overflow = _run(unit, s_in)
     assert float(overflow.Q) == pytest.approx(0.0, abs=1e-9)
     assert float(under.Q) == pytest.approx(300.0, rel=1e-9)
@@ -90,6 +96,7 @@ def test_grad_through_separator(asm1):
     scaled by the state (so zero species stay at zero; step 1e-5 relative, which
     leaves ~4e-8 of truncation from the TSS-dependent flow split)."""
     import jax
+
     unit = IdealThickener(name="thk", model=asm1, target_tss_percent=7.0)
     C0 = asm1.concentrations(XB_H=2500.0)
 

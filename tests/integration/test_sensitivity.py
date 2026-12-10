@@ -198,9 +198,15 @@ def test_ranking_by_elasticity_is_independent_of_parameter_units():
     with a large gradient once the gradients are scaled by p / y."""
     result = _result(2.0, [10.0, 1e-4, 5.0], [1e-3, 1e6, 0.0])
     assert result.ranked_params(elasticity=False) == [
-        ("small", 10.0), ("zero", 5.0), ("large", pytest.approx(1e-4))]
+        ("small", 10.0),
+        ("zero", 5.0),
+        ("large", pytest.approx(1e-4)),
+    ]
     assert result.ranked_params() == [
-        ("large", pytest.approx(50.0)), ("small", pytest.approx(5e-3)), ("zero", 0.0)]
+        ("large", pytest.approx(50.0)),
+        ("small", pytest.approx(5e-3)),
+        ("zero", 0.0),
+    ]
 
 
 def test_elasticity_of_a_zero_output_raises_and_the_raw_ranking_still_works():
@@ -225,9 +231,7 @@ def test_sensitivity_doutput_dconditions_matches_finite_diff():
     scav = 5.0e4
 
     def reactor_at(scavenging):
-        conditions = aquakin.SpatialConditions.uniform(
-            pH=7.5, T=293.15, OH_scavenging=scavenging
-        )
+        conditions = aquakin.SpatialConditions.uniform(pH=7.5, T=293.15, OH_scavenging=scavenging)
         return aquakin.BatchReactor(model, conditions, settings=aquakin.SolverSettings(atol=atol))
 
     def bromate(scavenging):

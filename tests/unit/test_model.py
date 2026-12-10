@@ -198,8 +198,7 @@ def test_units_named_on_solution(simple_model):
     """A solution can label its species without re-deriving units."""
     conditions = aquakin.SpatialConditions.uniform(1, T=293.15)
     reactor = aquakin.BatchReactor(simple_model, conditions)
-    sol = reactor.solve(simple_model.default_concentrations(),
-                        t_span=(0.0, 1.0))
+    sol = reactor.solve(simple_model.default_concentrations(), t_span=(0.0, 1.0))
     assert sol.units_named("A") == "mol/L"
     # The solution surfaces the time unit too, for unambiguous axis labels.
     assert sol.time_unit == "s"
@@ -210,8 +209,9 @@ def test_final_named_and_C_named_many_on_solution(simple_model):
     several trajectories at once -- consistent with C_named."""
     conditions = aquakin.SpatialConditions.uniform(1, T=293.15)
     reactor = aquakin.BatchReactor(simple_model, conditions)
-    sol = reactor.solve(simple_model.default_concentrations(),
-                        t_span=(0.0, 5.0), t_eval=jnp.linspace(0.0, 5.0, 4))
+    sol = reactor.solve(
+        simple_model.default_concentrations(), t_span=(0.0, 5.0), t_eval=jnp.linspace(0.0, 5.0, 4)
+    )
 
     # final_named subset: float values equal the last C_named point.
     fn = sol.final_named(["A"])
@@ -257,13 +257,14 @@ def test_by_name_accessors_take_a_bare_name():
 def test_solve_time_unit_conversion_is_equivalent(tmp_path):
     """Solving a days model with t in hours gives the same physics, with the
     result times reported back in hours."""
-    net = _net_from_yaml(_DAYS_YAML, tmp_path)        # native unit: days
+    net = _net_from_yaml(_DAYS_YAML, tmp_path)  # native unit: days
     reactor = aquakin.BatchReactor(net, net.default_conditions())
     C0 = net.default_concentrations()
 
     sol_d = reactor.solve(C0, t_span=(0.0, 2.0), t_eval=jnp.linspace(0.0, 2.0, 5))
-    sol_h = reactor.solve(C0, t_span=(0.0, 48.0), t_eval=jnp.linspace(0.0, 48.0, 5),
-                          time_unit="h")             # 48 h == 2 d
+    sol_h = reactor.solve(
+        C0, t_span=(0.0, 48.0), t_eval=jnp.linspace(0.0, 48.0, 5), time_unit="h"
+    )  # 48 h == 2 d
 
     assert sol_d.time_unit == "d"
     assert sol_h.time_unit == "h"
@@ -272,22 +273,22 @@ def test_solve_time_unit_conversion_is_equivalent(tmp_path):
     # Same physical times -> identical trajectory.
     assert jnp.allclose(sol_d.C, sol_h.C, rtol=1e-6, atol=1e-8)
     # Passing the native unit explicitly is a no-op.
-    sol_d2 = reactor.solve(C0, t_span=(0.0, 2.0), t_eval=jnp.linspace(0.0, 2.0, 5),
-                           time_unit="d")
+    sol_d2 = reactor.solve(C0, t_span=(0.0, 2.0), t_eval=jnp.linspace(0.0, 2.0, 5), time_unit="d")
     assert jnp.allclose(sol_d.t, sol_d2.t)
 
 
 def test_solve_time_unit_unknown_raises(simple_model):
     reactor = aquakin.BatchReactor(simple_model, simple_model.default_conditions())
     with pytest.raises(ValueError, match="Unknown time_unit"):
-        reactor.solve(simple_model.default_concentrations(),
-                      t_span=(0.0, 1.0), time_unit="fortnight")
+        reactor.solve(
+            simple_model.default_concentrations(), t_span=(0.0, 1.0), time_unit="fortnight"
+        )
 
 
 def test_solve_time_unit_undeclared_model_raises(tmp_path):
     """If the model's own time unit can't be inferred, conversion can't be
     applied -- raise rather than silently assume."""
-    net = _net_from_yaml(_NO_UNITS_YAML, tmp_path)    # time_unit is None
+    net = _net_from_yaml(_NO_UNITS_YAML, tmp_path)  # time_unit is None
     reactor = aquakin.BatchReactor(net, net.default_conditions())
     with pytest.raises(ValueError, match="could not be inferred"):
         reactor.solve(net.default_concentrations(), t_span=(0.0, 1.0), time_unit="h")
@@ -343,7 +344,7 @@ def test_concentrations_zero_base(simple_model):
 
     z = simple_model.concentrations({"A": 5.0}, base="zero")
     assert float(z[a]) == 5.0
-    assert float(z[b]) == 0.0          # not the YAML default
+    assert float(z[b]) == 0.0  # not the YAML default
 
     # No overrides + zero base -> all zeros.
     assert jnp.array_equal(
@@ -367,8 +368,7 @@ def test_parameter_values_by_name(simple_model):
     p = simple_model.parameter_values({"A_to_B.k": 0.7})
     assert float(p[simple_model.param_index["A_to_B.k"]]) == 0.7
     # default (no overrides) equals default_parameters
-    assert jnp.array_equal(simple_model.parameter_values(),
-                           simple_model.default_parameters())
+    assert jnp.array_equal(simple_model.parameter_values(), simple_model.default_parameters())
 
 
 def test_atol_by_name(simple_model):
@@ -393,9 +393,7 @@ def test_override_vector_is_ad_clean(simple_model):
     assert float(jax.grad(c_of_x)(5.0)) == 1.0
 
     # vmap over an override builds a batch of vectors.
-    batched = jax.vmap(lambda x: simple_model.concentrations({"A": x}))(
-        jnp.array([1.0, 2.0, 3.0])
-    )
+    batched = jax.vmap(lambda x: simple_model.concentrations({"A": x}))(jnp.array([1.0, 2.0, 3.0]))
     assert batched.shape == (3, simple_model.n_species)
     assert jnp.allclose(batched[:, a], jnp.array([1.0, 2.0, 3.0]))
 

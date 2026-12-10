@@ -121,7 +121,10 @@ def test_linear_gaussian_with_prior_matches_the_conjugate_posterior(shared_decay
     # Layout of posterior_draws: the free column holds the draws, the fixed
     # columns the calibrated values.
     idx = shared_decay_reactor.model.param_index[K]
-    assert samples.draws.shape == (CONFIG.n_chains * CONFIG.n_draws, shared_decay_reactor.model.n_params)
+    assert samples.draws.shape == (
+        CONFIG.n_chains * CONFIG.n_draws,
+        shared_decay_reactor.model.n_params,
+    )
     np.testing.assert_array_equal(samples.draws[:, idx], k)
     assert samples.r_hat[K] < 1.01
     assert samples.ess_bulk[K] > 400
@@ -146,7 +149,9 @@ def test_transform_jacobian_keeps_the_physical_posterior(shared_decay_reactor):
         initial_params=shared_decay_reactor.model.default_parameters().at[0].set(1.0),
     )
     config = aquakin.SamplerConfig(n_chains=4, n_draws=2000, n_warmup=300, seed=0)
-    samples = aquakin.sample_posterior(result, shared_decay_reactor, config=config, prior_space="physical")
+    samples = aquakin.sample_posterior(
+        result, shared_decay_reactor, config=config, prior_space="physical"
+    )
 
     tau = sigma / np.sqrt(len(y))
     grid = np.linspace(1e-3, 10.0, 200001)
@@ -454,7 +459,9 @@ def test_progress_reports_each_step_and_a_cancel_stops_the_chains(shared_decay_r
     stops the sampling."""
     config = aquakin.SamplerConfig(n_chains=2, n_draws=6, n_warmup=4, seed=3)
     seen = []
-    with_progress = aquakin.sample_posterior(k_fit, shared_decay_reactor, config=config, progress=seen.append)
+    with_progress = aquakin.sample_posterior(
+        k_fit, shared_decay_reactor, config=config, progress=seen.append
+    )
     without = aquakin.sample_posterior(k_fit, shared_decay_reactor, config=config)
     np.testing.assert_array_equal(with_progress.chains, without.chains)
     assert [(p.stage, p.done, p.total) for p in seen] == [("sample", i, 10) for i in range(1, 11)]
@@ -490,12 +497,16 @@ def test_predictive_band_propagates_given_draws(shared_decay_reactor, k_fit):
 def test_predictive_band_rejects_draws_of_the_wrong_width(shared_decay_reactor, k_fit):
     with pytest.raises(ValueError, match="draws has 3 columns"):
         k_fit.predictive_band(
-            shared_decay_reactor, shared_decay_reactor.model.default_concentrations(), T_SHORT, draws=np.ones((5, 3))
+            shared_decay_reactor,
+            shared_decay_reactor.model.default_concentrations(),
+            T_SHORT,
+            draws=np.ones((5, 3)),
         )
 
 
-
-def test_predictive_band_skips_a_failed_solve_but_not_a_bug(shared_decay_reactor, k_fit, monkeypatch):
+def test_predictive_band_skips_a_failed_solve_but_not_a_bug(
+    shared_decay_reactor, k_fit, monkeypatch
+):
     """A draw whose solve fails is left out of the band, which the other draws
     still make; any other error from a solve propagates rather than thinning
     the band silently."""
@@ -516,8 +527,12 @@ def test_predictive_band_skips_a_failed_solve_but_not_a_bug(shared_decay_reactor
 
         return solve
 
-    monkeypatch.setattr(shared_decay_reactor, "solve", failing_at(2.0, StepBudgetError("out of steps")))
-    band = k_fit.predictive_band(shared_decay_reactor, C0, T_SHORT, draws=draws, observed_species=["A"])
+    monkeypatch.setattr(
+        shared_decay_reactor, "solve", failing_at(2.0, StepBudgetError("out of steps"))
+    )
+    band = k_fit.predictive_band(
+        shared_decay_reactor, C0, T_SHORT, draws=draws, observed_species=["A"]
+    )
     # Only k = 0.5 and 1.0 are left: the band is that of their closed forms
     # A(t) = A0 exp(-k t), to the solver's tolerance.
     curves = float(C0[0]) * np.exp(-np.outer([0.5, 1.0], np.asarray(T_SHORT)))
@@ -530,7 +545,9 @@ def test_predictive_band_skips_a_failed_solve_but_not_a_bug(shared_decay_reactor
         k_fit.predictive_band(shared_decay_reactor, C0, T_SHORT, draws=draws)
 
 
-def test_predictive_band_refuses_when_every_draw_fails_and_keeps_the_cause(shared_decay_reactor, k_fit):
+def test_predictive_band_refuses_when_every_draw_fails_and_keeps_the_cause(
+    shared_decay_reactor, k_fit
+):
     """A band with no curve in it is an error, not an empty band. When every
     solve raised, the first solve error is chained as the cause; when every
     solve finished but overflowed, the message says no exception was raised."""
@@ -538,7 +555,8 @@ def test_predictive_band_refuses_when_every_draw_fails_and_keeps_the_cause(share
     C0 = model.default_concentrations()
     draws = np.tile(np.asarray(model.default_parameters()), (3, 1))
     starved = aquakin.BatchReactor(
-        model, shared_decay_reactor.conditions,
+        model,
+        shared_decay_reactor.conditions,
         settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(max_steps=2)),
     )
     with pytest.raises(RuntimeError, match="All posterior draws failed to solve") as failed:
@@ -546,9 +564,12 @@ def test_predictive_band_refuses_when_every_draw_fails_and_keeps_the_cause(share
     assert isinstance(failed.value.__cause__, RuntimeError)
     assert "max_steps=2" in str(failed.value.__cause__)
 
-    with pytest.raises(RuntimeError, match=r"non-finite trajectory \(no exception raised\)") as overflowed:
+    with pytest.raises(
+        RuntimeError, match=r"non-finite trajectory \(no exception raised\)"
+    ) as overflowed:
         k_fit.predictive_band(shared_decay_reactor, jnp.full_like(C0, 1e308), T_SHORT, draws=draws)
     assert overflowed.value.__cause__ is None
+
 
 # --- Errors -----------------------------------------------------------------------
 
@@ -620,7 +641,9 @@ def _as_plant_result(result, plant):
     return replace(result, _fit_record=result._fit_record._replace(forward_model=fm))
 
 
-def test_each_entry_point_refuses_the_other_kind_of_fit(shared_decay_reactor, k_fit, make_cstr_plant):
+def test_each_entry_point_refuses_the_other_kind_of_fit(
+    shared_decay_reactor, k_fit, make_cstr_plant
+):
     """A reactor fit goes to ``aquakin.sample_posterior``, a plant fit to
     ``plant.sample_posterior`` on its own plant; each refusal names the right
     call."""
@@ -634,7 +657,9 @@ def test_each_entry_point_refuses_the_other_kind_of_fit(shared_decay_reactor, k_
         other_plant.sample_posterior(plant_result, config=CONFIG)
 
 
-def test_each_entry_point_refuses_an_unknown_prior_space(shared_decay_reactor, k_fit, make_cstr_plant):
+def test_each_entry_point_refuses_an_unknown_prior_space(
+    shared_decay_reactor, k_fit, make_cstr_plant
+):
     """``prior_space`` is checked by the shared sampler, so the reactor and the
     plant entry points give the same error."""
     plant = make_cstr_plant()
@@ -744,10 +769,14 @@ def test_ozone_demand_intervals_against_the_profile_and_the_marginal(ozone_deman
     1e-6``: its O3 differs from a solve at ``1e-8`` by a few 1e-6 umol/L
     against the noise of 1, and it is four times as fast."""
     model = ozone_demand_model
-    reactor = aquakin.BatchReactor(model, model.default_conditions(), settings=aquakin.SolverSettings(
-        rtol=1e-6,
-        atol=1e-6,
-    ))
+    reactor = aquakin.BatchReactor(
+        model,
+        model.default_conditions(),
+        settings=aquakin.SolverSettings(
+            rtol=1e-6,
+            atol=1e-6,
+        ),
+    )
     C_true = model.concentrations({"O3": 50.0, "D": 15.0, "M": 1000.0})
     t_obs = jnp.asarray(
         np.r_[np.linspace(2.0, 20.0, 5), np.linspace(60.0, 600.0, 5), np.linspace(700.0, 1800.0, 5)]

@@ -10,12 +10,14 @@ from tests.helpers import oh_radical_atol
 
 
 def _run(model, *, OH_scavenging, t_end=600.0, n=61):
-    conditions = aquakin.SpatialConditions.uniform(
-        1, pH=7.5, T=293.15, OH_scavenging=OH_scavenging
+    conditions = aquakin.SpatialConditions.uniform(1, pH=7.5, T=293.15, OH_scavenging=OH_scavenging)
+    reactor = aquakin.BatchReactor(
+        model,
+        conditions,
+        settings=aquakin.SolverSettings(
+            atol=oh_radical_atol(model),
+        ),
     )
-    reactor = aquakin.BatchReactor(model, conditions, settings=aquakin.SolverSettings(
-        atol=oh_radical_atol(model),
-    ))
     C0 = model.concentrations({"O3": 1.0e-4, "Br-": 1.0e-5})
     return reactor.solve(
         C0,
@@ -40,9 +42,13 @@ def test_ozone_reduces_hypobromite_back_to_bromide(ozone_bromate):
     ``a = 1 / (1 + 10**(pKa - pH))`` the OBr- fraction, and ozone is consumed by
     both: a closed form of the model's own constants."""
     m = ozone_bromate
-    C = m.concentrations({"O3": 2.0e-5, "HOBr": 1.0e-4, "Br-": 0.0, "BrO2-": 0.0, "BrO3-": 0.0, "OH": 0.0})
+    C = m.concentrations(
+        {"O3": 2.0e-5, "HOBr": 1.0e-4, "Br-": 0.0, "BrO2-": 0.0, "BrO3-": 0.0, "OH": 0.0}
+    )
     params = m.default_parameters()
-    named = dict(zip(m.param_index, (float(params[i]) for i in m.param_index.values()), strict=True))
+    named = dict(
+        zip(m.param_index, (float(params[i]) for i in m.param_index.values()), strict=True)
+    )
     pH = 8.05
     cond = aquakin.SpatialConditions.uniform(1, pH=pH, OH_scavenging=1.0e7)
     dCdt = m.dCdt(C, params, cond.fields, 0)

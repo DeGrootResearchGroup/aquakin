@@ -69,8 +69,8 @@ def test_unsaved_edits_are_kept_unless_the_user_discards_them(project_editor):
     ed.save()
     assert "has changed on disk" in ed.state.message  # Save still refuses
 
-    _rewrite_volume_again = (project / "flowsheet.yaml").read_text().replace(
-        "volume: 1500.0", "volume: 2000.0"
+    _rewrite_volume_again = (
+        (project / "flowsheet.yaml").read_text().replace("volume: 1500.0", "volume: 2000.0")
     )
     (project / "flowsheet.yaml").write_text(_rewrite_volume_again)
     ed.follow_disk()  # a new change: asked again

@@ -51,13 +51,13 @@ def _official_dtss(x, feed_tss):
     eps = 0.01
     vs = np.clip(
         _V0 * (np.exp(-_RH * (x - _FNS * feed_tss)) - np.exp(-_RP * (x - _FNS * feed_tss))),
-        0.0, _VMAX,
+        0.0,
+        _VMAX,
     )
     Js_temp = vs * x
-    Jflow = np.array([
-        v_up * x[i] if i < (_FEEDLAYER - eps) else v_dn * x[i - 1]
-        for i in range(_NL + 1)
-    ])
+    Jflow = np.array(
+        [v_up * x[i] if i < (_FEEDLAYER - eps) else v_dn * x[i - 1] for i in range(_NL + 1)]
+    )
     Js = np.zeros(_NL + 1)
     for i in range(_NL - 1):
         if ((i < (_FEEDLAYER - 1 - eps)) and (x[i + 1] <= _XT)) or Js_temp[i] < Js_temp[i + 1]:
@@ -86,32 +86,46 @@ def _aquakin_dtss(tss_top2bot, feed_tss):
     net = aquakin.load_model("asm1")
     si = net.species_index
     clar = TakacsClarifier(
-        name="c", model=net, area=_AREA, height=_HEIGHT,
-        overflow_Q=_Q_FEED - _Q_UNDER,   # underflow_Q = Q_in - overflow = Q_under
-        interface_flux="takacs",         # the reference settler's rule
+        name="c",
+        model=net,
+        area=_AREA,
+        height=_HEIGHT,
+        overflow_Q=_Q_FEED - _Q_UNDER,  # underflow_Q = Q_in - overflow = Q_under
+        interface_flux="takacs",  # the reference settler's rule
     )
     F = clar.tss_factors["XS"]
     xs_pos = clar.particulate_species.index("XS")
-    tss_bot2top = np.asarray(tss_top2bot)[::-1]   # aquakin layer 0 = bottom
+    tss_bot2top = np.asarray(tss_top2bot)[::-1]  # aquakin layer 0 = bottom
     state = np.zeros((_NL, clar._n_part))
-    state[:, xs_pos] = tss_bot2top / F            # 0.75 * XS = TSS
+    state[:, xs_pos] = tss_bot2top / F  # 0.75 * XS = TSS
     C_in = np.zeros(net.n_species)
     C_in[si["XS"]] = feed_tss / F
     s_in = Stream(Q=jnp.asarray(_Q_FEED), C=jnp.asarray(C_in), model=net)
     d = np.asarray(
-        clar.rhs(0.0, jnp.asarray(state.reshape(-1)), {"inlet": s_in},
-                 net.default_parameters())
+        clar.rhs(0.0, jnp.asarray(state.reshape(-1)), {"inlet": s_in}, net.default_parameters())
     ).reshape((_NL, clar._n_part))
     dtss_bot2top = d[:, xs_pos] * F
-    return dtss_bot2top[::-1]                       # flip to top->bottom
+    return dtss_bot2top[::-1]  # flip to top->bottom
 
 
 # Representative profiles (top->bottom), exercising different limiter branches.
 _PROFILES = {
     # The BSM1 open-loop steady-state blanket.
     "settled": (
-        np.array([12.5016, 18.1183, 29.548, 69.0015, 356.2825,
-                  356.2825, 356.2825, 356.2825, 356.2825, 6399.2981]),
+        np.array(
+            [
+                12.5016,
+                18.1183,
+                29.548,
+                69.0015,
+                356.2825,
+                356.2825,
+                356.2825,
+                356.2825,
+                356.2825,
+                6399.2981,
+            ]
+        ),
         356.2825,
     ),
     # A uniform mixed-liquor profile (clarification layers above X_threshold,
@@ -135,9 +149,7 @@ def test_takacs_matches_bsm1_reference_settler(name):
     d_aq = _aquakin_dtss(tss_top2bot, feed_tss)
     # Match to machine precision relative to the per-layer flux magnitudes.
     scale = np.maximum(np.abs(d_ref), 1.0)
-    assert np.max(np.abs(d_ref - d_aq) / scale) < 1e-9, (
-        f"{name}: ref={d_ref}\n aquakin={d_aq}"
-    )
+    assert np.max(np.abs(d_ref - d_aq) / scale) < 1e-9, f"{name}: ref={d_ref}\n aquakin={d_aq}"
 
 
 @pytest.mark.validation
@@ -147,8 +159,9 @@ def test_takacs_per_species_flux_conserves_total_solids():
     settleable solids (the units-correctness invariant)."""
     net = aquakin.load_model("asm1")
     si = net.species_index
-    clar = TakacsClarifier(name="c", model=net, area=_AREA, height=_HEIGHT,
-                           overflow_Q=_Q_FEED - _Q_UNDER)
+    clar = TakacsClarifier(
+        name="c", model=net, area=_AREA, height=_HEIGHT, overflow_Q=_Q_FEED - _Q_UNDER
+    )
     # Distribute a dense blanket across the real particulate species.
     tss_bot2top = np.linspace(6000.0, 20.0, _NL)
     comp = np.array([clar.tss_factors.get(sp, 0.0) for sp in clar.particulate_species])
@@ -166,8 +179,7 @@ def test_takacs_per_species_flux_conserves_total_solids():
             C_in[si[sp]] = fr * 3000.0 / fk
     s_in = Stream(Q=jnp.asarray(_Q_FEED), C=jnp.asarray(C_in), model=net)
     d = np.asarray(
-        clar.rhs(0.0, jnp.asarray(state.reshape(-1)), {"inlet": s_in},
-                 net.default_parameters())
+        clar.rhs(0.0, jnp.asarray(state.reshape(-1)), {"inlet": s_in}, net.default_parameters())
     ).reshape((_NL, clar._n_part))
     # dTSS from the multi-species RHS must be finite and the total-solids
     # inventory change must equal the net boundary TSS flux (no solids created).

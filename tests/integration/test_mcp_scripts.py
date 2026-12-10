@@ -70,7 +70,9 @@ def test_a_kept_script_is_saved_in_the_project_and_never_written_over(tmp_path):
     with pytest.raises(FileExistsError, match=r"fit\.py already exists; choose another save_as"):
         run_python(str(tmp_path), "print(2)\n", save_as="scripts/fit.py")
     assert (tmp_path / "scripts" / "fit.py").read_text() == code
-    with pytest.raises(ValueError, match=r"save_as must be a path inside the project, not '\.\./x\.py'"):
+    with pytest.raises(
+        ValueError, match=r"save_as must be a path inside the project, not '\.\./x\.py'"
+    ):
         run_python(str(tmp_path), "print(3)\n", save_as="../x.py")
     assert not (tmp_path.parent / "x.py").exists()
 

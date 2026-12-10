@@ -26,6 +26,7 @@ class _Schedule:
 
 # ----- validate_controlled_split ------------------------------------------
 
+
 def test_validate_requires_exactly_one_setpoint():
     with pytest.raises(ValueError, match="exactly one"):
         validate_controlled_split("clar", overflow_Q=10.0, underflow_Q=5.0)
@@ -51,11 +52,11 @@ def test_validate_uses_schedule_minimum():
     accepted, a negative one is rejected."""
     validate_controlled_split("clar", overflow_Q=None, underflow_Q=_Schedule(0.0))
     with pytest.raises(ValueError, match="underflow_Q must be non-negative"):
-        validate_controlled_split("clar", overflow_Q=None,
-                                  underflow_Q=_Schedule(-3.0))
+        validate_controlled_split("clar", overflow_Q=None, underflow_Q=_Schedule(-3.0))
 
 
 # ----- _min_setpoint -------------------------------------------------------
+
 
 def test_min_setpoint_float_and_schedule():
     assert _min_setpoint(4.0) == 4.0
@@ -65,11 +66,13 @@ def test_min_setpoint_float_and_schedule():
 
 # ----- split_controlled_flows ---------------------------------------------
 
+
 def test_underflow_controlled_unclamped_is_affine():
     """With ``clamp=False`` the underflow-controlled split is the affine BSM rule
     ``Q_e = Q_f - Q_u`` -- exactly so ``Plant._resolve_flows`` stays linear."""
     Q_over, Q_under = split_controlled_flows(
-        overflow_Q=None, underflow_Q=20.0, Q_in=jnp.asarray(100.0), clamp=False)
+        overflow_Q=None, underflow_Q=20.0, Q_in=jnp.asarray(100.0), clamp=False
+    )
     assert float(Q_over) == pytest.approx(80.0)
     assert float(Q_under) == pytest.approx(20.0)
 
@@ -79,7 +82,8 @@ def test_underflow_controlled_unclamped_allows_negative_overflow():
     deliberate (it keeps the flow map exactly affine); a future 'fix' that clamps
     here would silently break the linear recycle solve, so pin it."""
     Q_over, Q_under = split_controlled_flows(
-        overflow_Q=None, underflow_Q=120.0, Q_in=jnp.asarray(100.0), clamp=False)
+        overflow_Q=None, underflow_Q=120.0, Q_in=jnp.asarray(100.0), clamp=False
+    )
     assert float(Q_over) == pytest.approx(-20.0)
     # Q_under = Q_in - Q_over closes the balance regardless.
     assert float(Q_over) + float(Q_under) == pytest.approx(100.0)
@@ -89,12 +93,14 @@ def test_clamp_keeps_flows_physical():
     """The concentration/settling stage uses ``clamp=True`` so a feed below the
     setpoint never produces a negative-flow stream."""
     Q_over, Q_under = split_controlled_flows(
-        overflow_Q=None, underflow_Q=120.0, Q_in=jnp.asarray(100.0), clamp=True)
-    assert float(Q_over) == pytest.approx(0.0, abs=0)        # clipped up to 0
+        overflow_Q=None, underflow_Q=120.0, Q_in=jnp.asarray(100.0), clamp=True
+    )
+    assert float(Q_over) == pytest.approx(0.0, abs=0)  # clipped up to 0
     assert float(Q_under) == pytest.approx(100.0)
     # And the upper clip: a zero underflow setpoint cannot make overflow exceed Q_in.
     Q_over2, Q_under2 = split_controlled_flows(
-        overflow_Q=None, underflow_Q=0.0, Q_in=jnp.asarray(100.0), clamp=True)
+        overflow_Q=None, underflow_Q=0.0, Q_in=jnp.asarray(100.0), clamp=True
+    )
     assert float(Q_over2) == pytest.approx(100.0)
     assert float(Q_under2) == pytest.approx(0.0, abs=0)
 
@@ -102,6 +108,7 @@ def test_clamp_keeps_flows_physical():
 def test_overflow_controlled_remainder_tracks_feed():
     """When the *overflow* is the setpoint, the underflow is the remainder."""
     Q_over, Q_under = split_controlled_flows(
-        overflow_Q=30.0, underflow_Q=None, Q_in=jnp.asarray(100.0), clamp=False)
+        overflow_Q=30.0, underflow_Q=None, Q_in=jnp.asarray(100.0), clamp=False
+    )
     assert float(Q_over) == pytest.approx(30.0)
     assert float(Q_under) == pytest.approx(70.0)

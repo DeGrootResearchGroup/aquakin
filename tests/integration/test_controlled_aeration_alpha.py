@@ -95,8 +95,16 @@ def _pi_plant(make_cstr_plant, alpha):
     tank needs ``K = 0.175`` to hold it, a tank at ``alpha = 0.5`` twice that."""
     return make_cstr_plant(
         aeration=Aeration(
-            do_setpoint=1.2, species="A", do_sat=DO_SAT, alpha=alpha,
-            Kp=1.0, Ti=5.0, Tt=2.0, kla_offset=0.0, kla_min=0.0, kla_max=0.25,
+            do_setpoint=1.2,
+            species="A",
+            do_sat=DO_SAT,
+            alpha=alpha,
+            Kp=1.0,
+            Ti=5.0,
+            Tt=2.0,
+            kla_offset=0.0,
+            kla_min=0.0,
+            kla_max=0.25,
         )
     )
 
@@ -122,13 +130,18 @@ def test_grad_through_a_fouled_signal_driven_solve_matches_a_central_difference(
     make_cstr_plant, simple_model
 ):
     """``d A(T) / d k`` with a proportional law on ``[A]`` and ``alpha = 0.5``."""
-    plant = _signal_plant(make_cstr_plant, ALPHA, law="clip(0.2*(sp - [A]), 0, 1)", model=simple_model)
+    plant = _signal_plant(
+        make_cstr_plant, ALPHA, law="clip(0.2*(sp - [A]), 0, 1)", model=simple_model
+    )
     base = plant.default_parameters()
     i = plant.parameter_index("simple_decay.A_to_B.k")
 
     def a_end(k):
         sol = plant.solve(
-            (0.0, 20.0), t_eval=jnp.asarray([20.0]), params=base.at[i].set(k), rtol=1e-10,
+            (0.0, 20.0),
+            t_eval=jnp.asarray([20.0]),
+            params=base.at[i].set(k),
+            rtol=1e-10,
             atol=1e-12,
         )
         return sol.C_named("tank", "A")[-1]
@@ -147,9 +160,7 @@ V_TANK, S_SAT = 100.0, 8.0
 
 
 def _energy_solve(plant):
-    return plant.solve(
-        (0.0, T_END), t_eval=jnp.asarray([T_END / 2, T_END]), rtol=1e-10, atol=1e-12
-    )
+    return plant.solve((0.0, T_END), t_eval=jnp.asarray([T_END / 2, T_END]), rtol=1e-10, atol=1e-12)
 
 
 @pytest.mark.parametrize("mode", ["kla", "kla_signal"])
@@ -175,8 +186,13 @@ def test_benchmark_aeration_energy_includes_the_temperature_factor(make_cstr_pla
     """With the temperature correction on, the delivered kLa of a signal-driven
     tank at 293.15 K specified at ``ref_T = 283.15`` carries ``1.024**10``."""
     aer = Aeration(
-        kla_signal="kla", species="A", do_sat=DO_SAT, gain=GAIN, alpha=ALPHA,
-        temperature_correction=True, ref_T=283.15,
+        kla_signal="kla",
+        species="A",
+        do_sat=DO_SAT,
+        gain=GAIN,
+        alpha=ALPHA,
+        temperature_correction=True,
+        ref_T=283.15,
     )
     plant = make_cstr_plant(aeration=aer)
     plant.add_unit(ExpressionController("ctl", signal_name="kla", law="c", constants={"c": SIGNAL}))

@@ -218,7 +218,8 @@ def adjoint_trajectory(
     """
     opts = _check_options(solve_options)
     integrator = opts["integrator"]
-    params, y0, atol = _solve_start(self, params, y0, opts["atol"])
+    rtol, atol = integrator.tolerances(opts["rtol"], opts["atol"])
+    params, y0, atol = _solve_start(self, params, y0, atol)
     t0, t1, t_eval_native, time_factor = _native_window(
         self, t_span, t_eval, opts["time_unit"], None
     )
@@ -229,7 +230,6 @@ def adjoint_trajectory(
         )
     self._run_one_time_guards(t0, params, y0)
     cotangent = _output_cotangent(self, output, y0)
-    rtol = opts["rtol"]
     jac_builder = _stable_jacobian_builder(self, y0, t0, rtol, atol, integrator.colored_jacobian)
     with friendly_solve_errors(what="plant adjoint trajectory"):
         traj = self._esdirk_stable_adjoint(

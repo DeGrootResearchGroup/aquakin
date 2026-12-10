@@ -32,7 +32,6 @@ def test_a_steady_state_is_a_table_of_channels_by_stream():
     }
 
 
-
 def test_a_negligible_stream_value_reads_as_about_zero():
     """A washed-out population's remainder (``7.149e-14``) is about zero, on
     either side of it; a small value that can be measured (bromate at
@@ -41,6 +40,7 @@ def test_a_negligible_stream_value_reads_as_about_zero():
     rows = steady_table(values, {})["rows"]
     assert [r["values"] for r in rows] == [["≈ 0"], ["≈ 0"], ["4.200e-04"], ["0"]]
     assert fmt(7.149e-14) == "7.149e-14"  # a parameter or a statistic keeps its value
+
 
 #: A run in time's results index, as ``study_results`` gives it.
 INDEX = {
@@ -55,6 +55,7 @@ INDEX = {
         },
     },
 }
+
 
 def test_a_run_in_time_offers_its_streams_and_channels():
     """Its streams, and each stream's measurements before its flow and species."""
@@ -199,7 +200,10 @@ def test_a_design_shows_its_criterion_experiments_and_standard_deviations():
         "converged": True,
         "message": "Optimization terminated successfully",
         "iterations": 8,
-        "std": {"r.k": {"start": 0.0045, "optimum": 0.00136}, "r.k2": {"start": None, "optimum": 0.2}},
+        "std": {
+            "r.k": {"start": 0.0045, "optimum": 0.00136},
+            "r.k2": {"start": None, "optimum": 0.2},
+        },
         "experiments": [{"initial": {"A": 2.0, "B": 0.5}, "t_obs": [0.1667, 1.0]}],
     }
     view = analysis_view({"kind": "design", "summary": summary})
@@ -253,14 +257,28 @@ def test_an_evaluation_shows_its_limits_effluent_and_figures_with_their_units():
     effluent, limits, energy, cost = view["tables"]
     assert effluent["rows"] == [["TN", "9.500", "g_N/m³", "190.0", "kg_N/d"]]
     assert limits["rows"][1] == [
-        "effluent", "SNH", "time_above", "4.000", "0.2500", "fraction", "false", "-0.2500"
+        "effluent",
+        "SNH",
+        "time_above",
+        "4.000",
+        "0.2500",
+        "fraction",
+        "false",
+        "-0.2500",
     ]
     # Each figure with its unit; the tanks aerated are not a figure.
     assert energy["rows"] == [["aeration", "533.3", "kWh/d"], ["total", "600.0", "kWh/d"]]
-    assert cost == {"title": "Operating cost", "columns": ["figure", "value", "unit"],
-                    "rows": [["total_per_day", "60.00", "CAD/d"]]}
+    assert cost == {
+        "title": "Operating cost",
+        "columns": ["figure", "value", "unit"],
+        "rows": [["total_per_day", "60.00", "CAD/d"]],
+    }
     met = analysis_view(
-        {"kind": "evaluate", "evaluation": {**evaluation, "notes": []}, "table": {**table, "passed": ["true", "true"]}}
+        {
+            "kind": "evaluate",
+            "evaluation": {**evaluation, "notes": []},
+            "table": {**table, "passed": ["true", "true"]},
+        }
     )
     assert met["lines"][1] == "Every limit was met."
     bare = analysis_view({"kind": "evaluate", "evaluation": {"window": [0.0, 0.0]}})
@@ -300,7 +318,11 @@ def test_a_scenarios_own_influent_tables_are_shown_beside_its_parameters():
     from aquakin_ui.results import analysis_view
 
     record = {
-        "storm": {"parameters": {"tank.kla": 240.0}, "influents": {"feed": "storm.csv"}, "outcome": "finished"},
+        "storm": {
+            "parameters": {"tank.kla": 240.0},
+            "influents": {"feed": "storm.csv"},
+            "outcome": "finished",
+        },
         "wet": {"parameters": {}, "influents": {"feed": "wet.csv"}, "outcome": "finished"},
     }
     (table,) = analysis_view({"kind": "scenarios", "steady": True, "scenarios": record})["tables"]
@@ -321,9 +343,24 @@ def test_the_scenarios_comparison_is_a_row_per_figure_and_counts_the_compliant_r
         "starved": {"parameters": {"tank.kla": 1.0}, "outcome": "failed", "error": "stopped"},
     }
     comparison = {
-        "base": {"tank.kla": 120.0, "effluent.TN": 12.5, "limit_1.passed": "true", "compliant": "true"},
-        "aerated": {"tank.kla": 240.0, "effluent.TN": 11.25, "limit_1.passed": "false", "compliant": "false"},
-        "starved": {"tank.kla": 1.0, "effluent.TN": None, "limit_1.passed": None, "compliant": None},
+        "base": {
+            "tank.kla": 120.0,
+            "effluent.TN": 12.5,
+            "limit_1.passed": "true",
+            "compliant": "true",
+        },
+        "aerated": {
+            "tank.kla": 240.0,
+            "effluent.TN": 11.25,
+            "limit_1.passed": "false",
+            "compliant": "false",
+        },
+        "starved": {
+            "tank.kla": 1.0,
+            "effluent.TN": None,
+            "limit_1.passed": None,
+            "compliant": None,
+        },
     }
     view = analysis_view(
         {
@@ -334,7 +371,10 @@ def test_the_scenarios_comparison_is_a_row_per_figure_and_counts_the_compliant_r
             "units": {"effluent.TN": "g_N/m³"},
         }
     )
-    assert view["lines"] == ["2 of 3 scenarios ran, each the steady state.", "1 of 2 met every limit."]
+    assert view["lines"] == [
+        "2 of 3 scenarios ran, each the steady state.",
+        "1 of 2 met every limit.",
+    ]
     _, table = view["tables"]
     assert table["title"] == "Comparison"
     assert table["columns"] == ["figure", "unit", "base", "aerated", "starved"]

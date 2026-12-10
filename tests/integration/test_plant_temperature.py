@@ -18,6 +18,7 @@ from aquakin.plant.plant import Plant
 
 # ----- set_temperature (construction only; fast) --------------------------
 
+
 def test_set_temperature_sets_all_reactors_in_kelvin(asm1):
     plant = build_bsm1(asm1)
     ret = plant.set_temperature(10.0)
@@ -25,14 +26,13 @@ def test_set_temperature_sets_all_reactors_in_kelvin(asm1):
     for i in range(1, 6):
         assert plant.units[f"tank{i}"].conditions["T"] == pytest.approx(283.15)
         # the precomputed rate-evaluation array tracks it too
-        assert float(plant.units[f"tank{i}"]._condition_arrays["T"][0]) == \
-            pytest.approx(283.15)
+        assert float(plant.units[f"tank{i}"]._condition_arrays["T"][0]) == pytest.approx(283.15)
 
 
 def test_set_temperature_clears_compiled_cache(asm1):
     plant = build_bsm1(asm1)
     plant.add_influent("feed", asm1.influent({"SS": 60.0}, Q=18446.0))
-    plant._jit_cache["sentinel"] = object()   # pretend a solve was compiled
+    plant._jit_cache["sentinel"] = object()  # pretend a solve was compiled
     plant.set_temperature(15.0)
     assert plant._jit_cache == {}
 
@@ -77,7 +77,7 @@ def test_build_bsm2_defaults_to_15C_bsm2_model():
 
     default = build_bsm2()
     tank = default.units["tank1"]
-    assert tank.conditions["T"] == pytest.approx(BSM2_AS_TEMPERATURE_K)   # 288.15
+    assert tank.conditions["T"] == pytest.approx(BSM2_AS_TEMPERATURE_K)  # 288.15
     ref_Ts = [ref for (_i, _ln, ref, _c) in tank.model.temperature_corrections]
     assert ref_Ts and all(r == pytest.approx(BSM2_AS_TEMPERATURE_K) for r in ref_Ts)
 
@@ -107,11 +107,13 @@ def _one_tank(asm1, inflow_T):
     """A single ASM1 CSTR on a constant influent at ``inflow_T`` (K, or ``None``
     for a temperature-agnostic influent)."""
     plant = Plant("one-tank", time_unit="d")
-    plant.add_unit(CSTRUnit("tank", asm1, volume=1000.0, input_port_names=["inlet"],
-                            conditions={"T": 293.15}))
+    plant.add_unit(
+        CSTRUnit("tank", asm1, volume=1000.0, input_port_names=["inlet"], conditions={"T": 293.15})
+    )
     inf = {"SS": 60.0, "SNH": 30.0, "XB_H": 500.0, "XB_A": 50.0, "SO": 2.0}
-    plant.add_influent("feed", InfluentSeries.constant(asm1, Q=1000.0, T=inflow_T, **inf),
-                       to="tank.inlet")
+    plant.add_influent(
+        "feed", InfluentSeries.constant(asm1, Q=1000.0, T=inflow_T, **inf), to="tank.inlet"
+    )
     return plant
 
 
@@ -134,11 +136,13 @@ def test_inflow_temperature_takes_precedence_over_set_temperature(asm1):
     d_static_cold = agnostic.derivative(y0)
     assert not np.allclose(np.asarray(d_static_cold), np.asarray(d_cold))
     agnostic.set_temperature(15.0)
-    np.testing.assert_allclose(np.asarray(agnostic.derivative(y0)), np.asarray(d_cold),
-                               rtol=1e-12, atol=0)
+    np.testing.assert_allclose(
+        np.asarray(agnostic.derivative(y0)), np.asarray(d_cold), rtol=1e-12, atol=0
+    )
 
 
 # ----- model-mismatch error --------------------------------------------
+
 
 def test_influent_model_instance_mismatch_is_clear():
     """A different *instance* of the same model gives a 'reuse one object'
@@ -156,8 +160,11 @@ def test_genuine_cross_model_still_asks_for_translator(asm1):
     adm1 = aquakin.load_model("adm1")
     plant = build_bsm1(asm1)
     bad = InfluentSeries(
-        t=jnp.array([0.0, 1.0]), Q=jnp.array([1.0, 1.0]),
-        C=jnp.tile(adm1.default_concentrations(), (2, 1)), model=adm1)
+        t=jnp.array([0.0, 1.0]),
+        Q=jnp.array([1.0, 1.0]),
+        C=jnp.tile(adm1.default_concentrations(), (2, 1)),
+        model=adm1,
+    )
     with pytest.raises(ValueError, match="crosses models"):
         plant.add_influent("feed", bad)
 
@@ -169,6 +176,7 @@ def test_matched_model_instance_wires_fine(asm1):
 
 
 # ----- temperature propagates around an AUTO-SEEDED recycle loop ----------
+
 
 def test_temperature_propagates_around_auto_seeded_recycle(asm1):
     """A recycle edge wired with no explicit ``initial_value`` is auto-seeded
@@ -182,15 +190,16 @@ def test_temperature_propagates_around_auto_seeded_recycle(asm1):
     avoided it by hand-seeding its recycles with a nominal temperature)."""
     plant = Plant("recycle-T", time_unit="d")
     plant.add_unit(MixerUnit("mix", ["fresh", "rec"], asm1))
-    plant.add_unit(CSTRUnit("tank", asm1, volume=1000.0, input_port_names=["inlet"],
-                            conditions={"T": 293.15}))
-    plant.add_unit(RatioSplitter("split", asm1,
-                                 output_port_ratios={"out": 0.7, "rec": 0.3}))
-    plant.add_influent("feed", InfluentSeries.constant(asm1, SS=60.0, Q=1000.0,
-                                                       T=291.0), to="mix.fresh")
+    plant.add_unit(
+        CSTRUnit("tank", asm1, volume=1000.0, input_port_names=["inlet"], conditions={"T": 293.15})
+    )
+    plant.add_unit(RatioSplitter("split", asm1, output_port_ratios={"out": 0.7, "rec": 0.3}))
+    plant.add_influent(
+        "feed", InfluentSeries.constant(asm1, SS=60.0, Q=1000.0, T=291.0), to="mix.fresh"
+    )
     plant.connect("mix", "tank")
     plant.connect("tank", "split")
-    plant.connect("split.rec", "mix.rec")          # back-edge: auto-seeded
+    plant.connect("split.rec", "mix.rec")  # back-edge: auto-seeded
     # `out` is a free effluent (no sink needed for stream reconstruction).
 
     y0 = plant.initial_state()
@@ -208,12 +217,13 @@ def test_agnostic_influent_keeps_plant_temperature_agnostic(asm1):
     recycle loop stays agnostic (no temperature is fabricated)."""
     plant = Plant("recycle-noT", time_unit="d")
     plant.add_unit(MixerUnit("mix", ["fresh", "rec"], asm1))
-    plant.add_unit(CSTRUnit("tank", asm1, volume=1000.0, input_port_names=["inlet"],
-                            conditions={"T": 293.15}))
-    plant.add_unit(RatioSplitter("split", asm1,
-                                 output_port_ratios={"out": 0.7, "rec": 0.3}))
-    plant.add_influent("feed", InfluentSeries.constant(asm1, SS=60.0, Q=1000.0),
-                       to="mix.fresh")            # T=None
+    plant.add_unit(
+        CSTRUnit("tank", asm1, volume=1000.0, input_port_names=["inlet"], conditions={"T": 293.15})
+    )
+    plant.add_unit(RatioSplitter("split", asm1, output_port_ratios={"out": 0.7, "rec": 0.3}))
+    plant.add_influent(
+        "feed", InfluentSeries.constant(asm1, SS=60.0, Q=1000.0), to="mix.fresh"
+    )  # T=None
     plant.connect("mix", "tank")
     plant.connect("tank", "split")
     plant.connect("split.rec", "mix.rec")
@@ -225,10 +235,20 @@ def test_agnostic_influent_keeps_plant_temperature_agnostic(asm1):
 
 # ----- functional: temperature drives nitrification (slow) ----------------
 
+
 @pytest.mark.slow
 def test_colder_suppresses_nitrification(asm1):
-    inf = {"SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
-           "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0}
+    inf = {
+        "SI": 30.0,
+        "SS": 69.5,
+        "XI": 51.2,
+        "XS": 202.32,
+        "XB_H": 28.17,
+        "SNH": 31.56,
+        "SND": 6.95,
+        "XND": 10.59,
+        "SALK": 7.0,
+    }
 
     def steady_snh(celsius):
         # The algebraic (PTC) steady state, not a forward run: it converges in
@@ -241,9 +261,9 @@ def test_colder_suppresses_nitrification(asm1):
         ss = plant.steady_state()
         assert ss.converged and ss.method == "ptc", celsius
         tank5 = plant.states_by_unit(ss.state)["tank5"]
-        return float(tank5[asm1.species_index["SNH"]])   # = effluent (soluble)
+        return float(tank5[asm1.species_index["SNH"]])  # = effluent (soluble)
 
     warm = steady_snh(20.0)
     cold = steady_snh(10.0)
-    assert warm < 2.0          # warm: nitrified
-    assert cold > warm + 5.0   # cold: ammonia breaks through
+    assert warm < 2.0  # warm: nitrified
+    assert cold > warm + 5.0  # cold: ammonia breaks through

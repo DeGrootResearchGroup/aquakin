@@ -23,19 +23,23 @@ def _recycle_plant(net, threshold):
     flow."""
     p = Plant("t", time_unit="d")
     p.add_unit(MixerUnit("mix", ["feed_in", "recycle_in"], net))
-    p.add_unit(ThresholdSplitter("split", net, threshold=threshold,
-                                 threshold_port="over", remainder_port="rem"))
+    p.add_unit(
+        ThresholdSplitter(
+            "split", net, threshold=threshold, threshold_port="over", remainder_port="rem"
+        )
+    )
     p.add_influent("feed", net.influent({}, Q=50.0), to="mix.feed_in")
     p.connect("mix.out", "split.in")
-    p.connect("split.rem", "mix.recycle_in")        # recycle back-edge
+    p.connect("split.rem", "mix.recycle_in")  # recycle back-edge
     p._build_state_layout()
     p._build_parameter_layout()
     return p
 
 
 def _check(plant, net):
-    return plant._recycle._resolve_flows(jnp.asarray(0.0), net.default_parameters(),
-                                check_affine=True)
+    return plant._recycle._resolve_flows(
+        jnp.asarray(0.0), net.default_parameters(), check_affine=True
+    )
 
 
 def test_warn_helper_fires_on_inconsistency():
@@ -47,7 +51,7 @@ def test_warn_helper_fires_on_inconsistency():
 def test_warn_helper_silent_when_consistent():
     p = Plant("h", time_unit="d")
     with warnings.catch_warnings():
-        warnings.simplefilter("error")             # any warning -> failure
+        warnings.simplefilter("error")  # any warning -> failure
         p._warn_if_flow_nonaffine(jnp.asarray([100.0]), jnp.asarray([100.0]))
 
 

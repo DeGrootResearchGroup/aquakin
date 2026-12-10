@@ -10,10 +10,14 @@ from tests.finite_difference import central_fd
 
 def _build(model, *, t_end=1.0, **C0_overrides):
     conditions = model.default_conditions()
-    reactor = aquakin.BatchReactor(model, conditions, settings=aquakin.SolverSettings(
-        rtol=1e-6,
-        atol=1e-9,
-    ))
+    reactor = aquakin.BatchReactor(
+        model,
+        conditions,
+        settings=aquakin.SolverSettings(
+            rtol=1e-6,
+            atol=1e-9,
+        ),
+    )
     C0 = model.concentrations(C0_overrides)
     sol = reactor.solve(
         C0,
@@ -28,8 +32,19 @@ def test_shape(asm1):
     assert asm1.n_species == 13
     assert asm1.n_reactions == 8
     assert set(asm1.species) == {
-        "SI", "SS", "XI", "XS", "XB_H", "XB_A", "XP",
-        "SO", "SNO", "SNH", "SND", "XND", "SALK",
+        "SI",
+        "SS",
+        "XI",
+        "XS",
+        "XB_H",
+        "XB_A",
+        "XP",
+        "SO",
+        "SNO",
+        "SNH",
+        "SND",
+        "XND",
+        "SALK",
     }
 
 
@@ -55,8 +70,14 @@ def test_nitrification_oxidises_ammonia(asm1):
     """Under aerobic conditions with high NH4+ and active autotrophs,
     SNH should decrease and SNO should increase."""
     sol = _build(
-        asm1, t_end=0.5,
-        SO=4.0, SNH=30.0, SNO=0.5, XB_A=150.0, XB_H=0.0, SS=0.0,
+        asm1,
+        t_end=0.5,
+        SO=4.0,
+        SNH=30.0,
+        SNO=0.5,
+        XB_A=150.0,
+        XB_H=0.0,
+        SS=0.0,
     )
     snh = sol.C_named("SNH")
     sno = sol.C_named("SNO")
@@ -68,8 +89,13 @@ def test_anoxic_denitrification(asm1):
     """Under anoxic conditions (SO=0) with NO3- and SS available,
     heterotrophs respire nitrate, so SNO decreases."""
     sol = _build(
-        asm1, t_end=0.5,
-        SO=0.0, SNO=20.0, SS=60.0, XB_H=600.0, XB_A=0.0,
+        asm1,
+        t_end=0.5,
+        SO=0.0,
+        SNO=20.0,
+        SS=60.0,
+        XB_H=600.0,
+        XB_A=0.0,
     )
     sno = sol.C_named("SNO")
     ss = sol.C_named("SS")
@@ -80,8 +106,14 @@ def test_anoxic_denitrification(asm1):
 def test_decay_only_no_substrate(asm1):
     """With no SS, no NH4+, no oxygen, biomass undergoes endogenous decay."""
     sol = _build(
-        asm1, t_end=2.0,
-        SS=0.0, SO=0.0, SNH=0.0, SNO=0.0, XB_H=500.0, XB_A=100.0,
+        asm1,
+        t_end=2.0,
+        SS=0.0,
+        SO=0.0,
+        SNH=0.0,
+        SNO=0.0,
+        XB_H=500.0,
+        XB_A=100.0,
     )
     assert float(sol.C_named("XB_H")[-1]) < float(sol.C_named("XB_H")[0])
     assert float(sol.C_named("XB_A")[-1]) < float(sol.C_named("XB_A")[0])
@@ -98,9 +130,7 @@ def test_AD_grad_through_solve(asm1):
     C0 = asm1.default_concentrations()
 
     def loss(params):
-        sol = reactor.solve(
-            C0, params=params, t_span=(0.0, 0.2), t_eval=jnp.linspace(0.0, 0.2, 11)
-        )
+        sol = reactor.solve(C0, params=params, t_span=(0.0, 0.2), t_eval=jnp.linspace(0.0, 0.2, 11))
         return jnp.sum(sol.C_named("SNH"))
 
     p = asm1.default_parameters()
@@ -131,6 +161,7 @@ def test_yield_is_calibratable(asm1):
     the YAML, and calibration could not see it.
     """
     import jax
+
     reactor = aquakin.BatchReactor(asm1, asm1.default_conditions())
     C0 = asm1.default_concentrations()
 

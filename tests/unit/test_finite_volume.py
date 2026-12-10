@@ -248,7 +248,9 @@ def test_robin_face_value_lies_between_the_two_sides():
     """A face value outside the two concentrations would drive an uphill flux."""
     interior = jnp.array([1.0, 40.0])
     exterior = jnp.array([30.0, 2.0])
-    face = np.asarray(robin_face_value(interior, exterior, jnp.array([4.0, 0.1]), jnp.array([0.7, 9.0])))
+    face = np.asarray(
+        robin_face_value(interior, exterior, jnp.array([4.0, 0.1]), jnp.array([0.7, 9.0]))
+    )
     low = np.minimum(np.asarray(interior), np.asarray(exterior))
     high = np.maximum(np.asarray(interior), np.asarray(exterior))
     assert np.all(face >= low) and np.all(face <= high)
@@ -286,9 +288,9 @@ def test_robin_face_value_carries_no_flux_where_neither_side_conducts():
     np.testing.assert_array_equal(np.asarray(face), np.asarray(interior))
     np.testing.assert_array_equal(np.asarray(zero * (exterior - face)), np.zeros(3))
 
-    grads = jax.grad(lambda i, e, a, g: jnp.sum(robin_face_value(i, e, a, g)), argnums=(0, 1, 2, 3))(
-        interior, exterior, zero, zero
-    )
+    grads = jax.grad(
+        lambda i, e, a, g: jnp.sum(robin_face_value(i, e, a, g)), argnums=(0, 1, 2, 3)
+    )(interior, exterior, zero, zero)
     assert all(np.all(np.isfinite(np.asarray(g))) for g in grads)
 
 

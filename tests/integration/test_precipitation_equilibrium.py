@@ -12,6 +12,7 @@ restore differentiability while leaving the default power-law model untouched:
   rate form whose Jacobian is ~k, so a *dynamic* reactor solve is differentiable
   and relaxes to the same equilibrium.
 """
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -31,6 +32,7 @@ def _ph_T(pH, T=293.15):
 
 # --- A: algebraic equilibrium projection -------------------------------------
 
+
 def test_projection_conserves_mass_and_hits_solubility():
     net = aquakin.load_model(_EQ)
     si = net.species_index
@@ -40,10 +42,13 @@ def test_projection_conserves_mass_and_hits_solubility():
     # Total Fe and PO4 (dissolved + bound in solids) are conserved exactly.
     def total(state, ion, solids):
         return float(state[si[ion]] + sum(state[si[s]] for s in solids))
+
     assert total(Ceq, "S_Fe3", ["X_FePO4", "X_FeOH3"]) == pytest.approx(
-        total(C0, "S_Fe3", ["X_FePO4", "X_FeOH3"]), rel=1e-5)
+        total(C0, "S_Fe3", ["X_FePO4", "X_FeOH3"]), rel=1e-5
+    )
     assert total(Ceq, "S_PO4", ["X_FePO4", "X_AlPO4"]) == pytest.approx(
-        total(C0, "S_PO4", ["X_FePO4", "X_AlPO4"]), rel=1e-5)
+        total(C0, "S_PO4", ["X_FePO4", "X_AlPO4"]), rel=1e-5
+    )
 
     # The present phases sit on their solubility (SI ~ 0): a tiny further
     # projection of the projected state does not move it.
@@ -55,8 +60,9 @@ def test_projection_pH_trend():
     # Chemical-P removal worsens at higher pH (Fe(OH)3 outcompetes FePO4 for Fe).
     net = aquakin.load_model(_EQ)
     i = net.species_index["S_PO4"]
-    resid = [float(net.precipitation_equilibrium(conditions=_ph_T(ph))[i])
-             for ph in (6.0, 7.0, 8.0)]
+    resid = [
+        float(net.precipitation_equilibrium(conditions=_ph_T(ph))[i]) for ph in (6.0, 7.0, 8.0)
+    ]
     assert resid[0] < resid[1] < resid[2]
 
 
@@ -78,8 +84,10 @@ def test_projection_is_differentiable_in_dose_and_pH():
     # independent of the dose: that partial is zero to within the projection's
     # own precision (~4e-8 against a pH partial of ~5), hence the absolute term.
     h = 1e-4
-    fd = [(float(resP((2.0 + h, 7.0))) - float(resP((2.0 - h, 7.0)))) / (2.0 * h),
-          (float(resP((2.0, 7.0 + h))) - float(resP((2.0, 7.0 - h)))) / (2.0 * h)]
+    fd = [
+        (float(resP((2.0 + h, 7.0))) - float(resP((2.0 - h, 7.0)))) / (2.0 * h),
+        (float(resP((2.0, 7.0 + h))) - float(resP((2.0, 7.0 - h)))) / (2.0 * h),
+    ]
     assert [float(x) for x in g] == pytest.approx(fd, rel=1e-4, abs=1e-6)
 
 
@@ -92,6 +100,7 @@ def test_projection_requires_equilibrium_minerals():
 
 
 # --- C: bounded-driver kinetics (differentiable dynamics) --------------------
+
 
 def test_bounded_jacobian_is_tame():
     net = aquakin.load_model(_BD)
@@ -107,8 +116,9 @@ def test_kinetic_default_is_unchanged():
     # The default (power-law) model keeps its huge R -- the documented limitation.
     net = aquakin.load_model(_KIN)
     cond = net.default_conditions()
-    d = net.derived_condition_fn(net.default_concentrations(),
-                                 net.default_parameters(), cond.fields, 0)
+    d = net.derived_condition_fn(
+        net.default_concentrations(), net.default_parameters(), cond.fields, 0
+    )
     assert float(d["R_FePO4"]) > 1e10
 
 
@@ -145,13 +155,18 @@ def test_bounded_dynamics_relax_to_the_projection_equilibrium():
     bd = aquakin.load_model(_BD)
     eq = aquakin.load_model(_EQ)
     r = aquakin.BatchReactor(bd, bd.default_conditions())
-    sol = r.solve(bd.default_concentrations(), params=bd.default_parameters(),
-                  t_span=(0.0, 20.0), t_eval=jnp.array([20.0]))
+    sol = r.solve(
+        bd.default_concentrations(),
+        params=bd.default_parameters(),
+        t_span=(0.0, 20.0),
+        t_eval=jnp.array([20.0]),
+    )
     target = float(eq.precipitation_equilibrium()[eq.species_index["S_PO4"]])
     assert float(sol.C_named("S_PO4")[-1]) == pytest.approx(target, abs=0.02)
 
 
 # --- the algebraic solver core ----------------------------------------------
+
 
 def test_equilibrium_solver_satisfies_complementarity():
     # At the solved equilibrium every precipitated mineral is on its solubility
@@ -172,10 +187,17 @@ def test_equilibrium_solver_satisfies_complementarity():
 
 # Each conserved ion, the equilibrium solids holding it and the minerals made of
 # it (the kinetic and equilibrium models declare the same chemistry).
-_HELD_IN = {"S_Fe3": ("X_FePO4", "X_FeOH3"), "S_Al": ("X_AlPO4", "X_AlOH3"),
-            "S_PO4": ("X_FePO4", "X_AlPO4")}
-_MADE_OF = {"FePO4": ("S_Fe3", "S_PO4"), "AlPO4": ("S_Al", "S_PO4"),
-            "FeOH3": ("S_Fe3",), "AlOH3": ("S_Al",)}
+_HELD_IN = {
+    "S_Fe3": ("X_FePO4", "X_FeOH3"),
+    "S_Al": ("X_AlPO4", "X_AlOH3"),
+    "S_PO4": ("X_FePO4", "X_AlPO4"),
+}
+_MADE_OF = {
+    "FePO4": ("S_Fe3", "S_PO4"),
+    "AlPO4": ("S_Al", "S_PO4"),
+    "FeOH3": ("S_Fe3",),
+    "AlOH3": ("S_Al",),
+}
 
 
 def test_projection_meets_the_equilibrium_conditions_over_random_states():
@@ -212,14 +234,18 @@ def test_projection_meets_the_equilibrium_conditions_over_random_states():
     # That round-off, relative to the dissolved amount, bounds the error of each
     # saturation index (log10 units) beyond the solve's own 1e-6.
     rel = {ion: 1e-15 * totals[ion] / np.maximum(out[:, i[ion]], 1e-300) for ion in _HELD_IN}
-    tol = np.stack([1e-6 + sum(rel[ion] for ion in ions) / np.log(10.0)
-                    for ions in _MADE_OF.values()], axis=1)
-    present = np.stack([out[:, i[f"X_{m}"]] for m in _MADE_OF], axis=1) > 1e-10 * C.sum(axis=1)[:, None]
+    tol = np.stack(
+        [1e-6 + sum(rel[ion] for ion in ions) / np.log(10.0) for ions in _MADE_OF.values()], axis=1
+    )
+    present = (
+        np.stack([out[:, i[f"X_{m}"]] for m in _MADE_OF], axis=1) > 1e-10 * C.sum(axis=1)[:, None]
+    )
     assert np.all(si <= tol)
     assert np.all(~present | (si >= -tol))
 
 
 # --- van't Hoff Ksp(T) in the equilibrium solver ----------------------------
+
 
 def _moderate_equilibrium_yaml(dH_sp):
     # A moderately-soluble 1:1 mineral (two free ions, no pH fraction, no activity
@@ -276,15 +302,17 @@ def test_vant_hoff_shifts_equilibrium_with_temperature(tmp_path):
     dH = 40000.0
     lo, hi = residual_M(dH, T_lo), residual_M(dH, T_hi)
     expected_ratio = math.exp(0.5 * dH * (1.0 / T_lo - 1.0 / T_hi) / _R_SI)
-    assert lo != pytest.approx(hi, rel=1e-3)         # genuinely temperature-shifted
+    assert lo != pytest.approx(hi, rel=1e-3)  # genuinely temperature-shifted
     assert (hi / lo) == pytest.approx(expected_ratio, rel=2e-3)
 
 
 # --- schema validation ------------------------------------------------------
 
+
 def test_equilibrium_mode_requires_solid(tmp_path):
     p = tmp_path / "bad.yaml"
-    p.write_text("""
+    p.write_text(
+        """
 model: {name: bad, version: "1.0", description: x}
 species:
   - {name: S_M, default_concentration: 1.0}
@@ -302,14 +330,17 @@ precipitation:
         - {species: S_P, count: 1, charge: 3, fraction: phosphate}
 reactions:
   - {name: r, rate: "1.0", stoichiometry: {S_M: -1}}
-""", encoding="utf-8")
+""",
+        encoding="utf-8",
+    )
     with pytest.raises(ValueError, match="needs a 'solid:'"):
         aquakin.load_model_from_file(p)
 
 
 def test_invalid_supersaturation_form(tmp_path):
     p = tmp_path / "bad.yaml"
-    p.write_text("""
+    p.write_text(
+        """
 model: {name: bad2, version: "1.0", description: x}
 species:
   - {name: S_M, default_concentration: 1.0}
@@ -325,6 +356,8 @@ precipitation:
         - {species: S_M, count: 1, charge: 2}
 reactions:
   - {name: r, rate: "1.0", stoichiometry: {S_M: -1}}
-""", encoding="utf-8")
+""",
+        encoding="utf-8",
+    )
     with pytest.raises(ValueError, match="supersaturation_form"):
         aquakin.load_model_from_file(p)

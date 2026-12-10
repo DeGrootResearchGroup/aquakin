@@ -134,7 +134,9 @@ def test_structural_pattern_covers_the_limited_jacobian(tmp_path):
     below the threshold lies inside it, including dP/dC."""
     model = _model(tmp_path, _COUPLED)
     params = model.default_parameters()
-    J = np.asarray(jax.jacfwd(lambda c: model.dCdt(c, params, _T, 0))(model.default_concentrations()))
+    J = np.asarray(
+        jax.jacfwd(lambda c: model.dCdt(c, params, _T, 0))(model.default_concentrations())
+    )
     pattern = structural_sparsity_pattern(model)
     i = model.species_index
     assert J[i["P"], i["C"]] != 0.0

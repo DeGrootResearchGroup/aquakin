@@ -173,15 +173,14 @@ def test_strong_cation_state_drives_pH():
 
     pH = float(net.derived_condition_fn(C0, p, cond.fields, 0)["pH"])
     # The S_cat (+3 mM) / S_an (-1 mM) split is a net +2 mM cation charge.
-    expected = float(
-        solve_ph(tot_carbonate=24.0 / 12000, z_cation_eq=2.0e-3, T_kelvin=293.15)
-    )
+    expected = float(solve_ph(tot_carbonate=24.0 / 12000, z_cation_eq=2.0e-3, T_kelvin=293.15))
     assert pH == pytest.approx(expected, abs=1e-9)
 
     # More strong cation -> higher pH; differentiable through the solver.
     C_more = C0.at[si["S_cat"]].add(2.0e-3)
     pH_more = float(net.derived_condition_fn(C_more, p, cond.fields, 0)["pH"])
     assert pH_more > pH
+
     def pH_of(scat):
         return net.derived_condition_fn(C0.at[si["S_cat"]].set(scat), p, cond.fields, 0)["pH"]
 

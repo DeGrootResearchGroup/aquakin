@@ -68,7 +68,10 @@ def digester_cstr_solution():
     sol = diffrax.diffeqsolve(
         diffrax.ODETerm(rhs),
         diffrax.Kvaerno5(),
-        t0=0.0, t1=600.0, dt0=None, y0=jnp.asarray(perturbed_start(net)),
+        t0=0.0,
+        t1=600.0,
+        dt0=None,
+        y0=jnp.asarray(perturbed_start(net)),
         stepsize_controller=diffrax.PIDController(rtol=1e-8, atol=1e-10),
         max_steps=300_000,
         saveat=diffrax.SaveAt(t1=True),
@@ -134,8 +137,10 @@ def test_adm1_ph_matches_reference_charge_balance():
     C = state_vector(net, REFERENCE_SS)
     pH_model = float(
         net.derived_condition_fn(
-            jnp.array(C), net.default_parameters(),
-            net.default_conditions().fields, 0,
+            jnp.array(C),
+            net.default_parameters(),
+            net.default_conditions().fields,
+            0,
         )["pH"]
     )
 
@@ -145,11 +150,11 @@ def test_adm1_ph_matches_reference_charge_balance():
     # with ``with_carbonate`` adding the 2 CO3-- term to the carbonate charge.
     R, T_base = 0.083145, 298.15
     f = (1.0 / T_base - 1.0 / T_OP) / (100.0 * R)
-    Kw = 10 ** -14 * math.exp(55900 * f)
-    Ka_ac, Ka_pro, Ka_bu, Ka_va = (10 ** -4.76, 10 ** -4.88, 10 ** -4.82, 10 ** -4.86)
-    Ka_co2 = 10 ** -6.35 * math.exp(7646 * f)
-    Ka_hco3 = 10 ** -10.33 * math.exp(14900 * f)
-    Ka_IN = 10 ** -9.25 * math.exp(51965 * f)
+    Kw = 10**-14 * math.exp(55900 * f)
+    Ka_ac, Ka_pro, Ka_bu, Ka_va = (10**-4.76, 10**-4.88, 10**-4.82, 10**-4.86)
+    Ka_co2 = 10**-6.35 * math.exp(7646 * f)
+    Ka_hco3 = 10**-10.33 * math.exp(14900 * f)
+    Ka_IN = 10**-9.25 * math.exp(51965 * f)
     g = REFERENCE_SS
 
     def reference_ph(with_carbonate):
@@ -160,12 +165,16 @@ def test_adm1_ph_matches_reference_charge_balance():
                 ic_charge = g["S_IC"] * (Ka_co2 * H + 2.0 * Ka_co2 * Ka_hco3) / denom
             else:
                 ic_charge = g["S_IC"] * Ka_co2 / (H + Ka_co2)
-            return (g["S_cat"] + nh4 - ic_charge
-                    - g["S_ac"] / 64 * Ka_ac / (H + Ka_ac)
-                    - g["S_pro"] / 112 * Ka_pro / (H + Ka_pro)
-                    - g["S_bu"] / 160 * Ka_bu / (H + Ka_bu)
-                    - g["S_va"] / 208 * Ka_va / (H + Ka_va)
-                    - g["S_an"])
+            return (
+                g["S_cat"]
+                + nh4
+                - ic_charge
+                - g["S_ac"] / 64 * Ka_ac / (H + Ka_ac)
+                - g["S_pro"] / 112 * Ka_pro / (H + Ka_pro)
+                - g["S_bu"] / 160 * Ka_bu / (H + Ka_bu)
+                - g["S_va"] / 208 * Ka_va / (H + Ka_va)
+                - g["S_an"]
+            )
 
         lo, hi = 1e-10, 1e-4
         for _ in range(200):

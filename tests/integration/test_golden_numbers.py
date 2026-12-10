@@ -93,7 +93,9 @@ def test_each_example_project_keeps_its_flowsheet_fingerprint():
     recorded = json.loads(golden.FINGERPRINTS.read_text())
     computed = golden.project_fingerprints()
     assert computed, "no example project found"
-    moved = sorted(k for k in recorded.keys() | computed.keys() if recorded.get(k) != computed.get(k))
+    moved = sorted(
+        k for k in recorded.keys() | computed.keys() if recorded.get(k) != computed.get(k)
+    )
     assert not moved, (
         f"the flowsheet fingerprint of {moved} moved, so every saved study of those plants "
         "would turn stale on upgrade. Leave a new setting out of the written spec at its "

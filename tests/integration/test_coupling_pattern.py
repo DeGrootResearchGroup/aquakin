@@ -22,13 +22,15 @@ from aquakin.plant.coupling import CouplingAware, CouplingPattern, ad_union
 # The contract (fast, no solve).
 # --------------------------------------------------------------------------
 
+
 def test_cstr_coupling_pattern():
     from aquakin.integrate.colored_jacobian import structural_sparsity_pattern
     from aquakin.plant.cstr import CSTRUnit
 
     net = aquakin.load_model("asm1")
-    unit = CSTRUnit(name="t", model=net, volume=1000.0,
-                    input_port_names=["inlet"], conditions={"T": 293.15})
+    unit = CSTRUnit(
+        name="t", model=net, volume=1000.0, input_port_names=["inlet"], conditions={"T": 293.15}
+    )
     cp = unit.coupling_pattern()
     n = net.n_species
     # self = the kinetics' structural pattern; inlet = the dilution diagonal.
@@ -55,8 +57,9 @@ def test_settler_coupling_pattern_is_superset_of_dense_jacobian():
     from aquakin.plant.takacs import TakacsClarifier
 
     net = aquakin.load_model("asm1")
-    s = TakacsClarifier(name="s", model=net, area=1500.0, height=4.0,
-                        underflow_Q=1.8e4, soluble_holdup=True)
+    s = TakacsClarifier(
+        name="s", model=net, area=1500.0, height=4.0, underflow_Q=1.8e4, soluble_holdup=True
+    )
     cp = s.coupling_pattern()
     m = s.state_size
     assert cp.self_pattern.shape == (m, m)
@@ -64,17 +67,15 @@ def test_settler_coupling_pattern_is_superset_of_dense_jacobian():
 
     # dense self-Jacobian at a few random positive states must be covered.
     base_C = np.maximum(np.abs(np.asarray(net.default_concentrations())), 1e-3)
-    inlet = {s.input_port: Stream(Q=jnp.asarray(2.0e4),
-                                  C=jnp.asarray(base_C), model=net)}
-    fj = jax.jit(lambda x: jax.jacfwd(lambda z: s.rhs(jnp.asarray(0.0), z,
-                                                      inlet, None))(x))
+    inlet = {s.input_port: Stream(Q=jnp.asarray(2.0e4), C=jnp.asarray(base_C), model=net)}
+    fj = jax.jit(lambda x: jax.jacfwd(lambda z: s.rhs(jnp.asarray(0.0), z, inlet, None))(x))
     rng = np.random.default_rng(1)
     base = np.maximum(np.abs(np.asarray(s.initial_state())), 1e-3)
     for _ in range(8):
         y = jnp.asarray(base * 10.0 ** rng.uniform(-2, 2, size=base.shape))
         J = np.asarray(fj(y))
         active = np.abs(J) > 1e-9 * (np.abs(J).max() + 1e-300)
-        assert not (active & ~cp.self_pattern).any()      # superset
+        assert not (active & ~cp.self_pattern).any()  # superset
 
 
 @pytest.mark.parametrize("mode", ["lumped_tss", "per_species"])
@@ -89,8 +90,15 @@ def test_settler_inlet_pattern_covers_the_feed_coupling_of_every_layer(mode):
     from aquakin.plant.takacs import TakacsClarifier
 
     net = aquakin.load_model("asm1")
-    s = TakacsClarifier(name="s", model=net, area=1500.0, height=4.0,
-                        underflow_Q=1.8e4, soluble_holdup=True, composition_mode=mode)
+    s = TakacsClarifier(
+        name="s",
+        model=net,
+        area=1500.0,
+        height=4.0,
+        underflow_Q=1.8e4,
+        soluble_holdup=True,
+        composition_mode=mode,
+    )
     ip = s.coupling_pattern().inlet_pattern
     m = s.state_size
 
@@ -107,9 +115,9 @@ def test_settler_inlet_pattern_covers_the_feed_coupling_of_every_layer(mode):
         C = jnp.asarray(base_C * 10.0 ** rng.uniform(-2, 2, size=base_C.shape))
         J = np.asarray(fj(y, C))
         active = np.abs(J) > 1e-9 * (np.abs(J).max() + 1e-300)
-        assert not (active & ~ip).any()                    # superset
+        assert not (active & ~ip).any()  # superset
 
-    n_part = m - s.n_layers * len(s._soluble_indices)     # particulate head rows
+    n_part = m - s.n_layers * len(s._soluble_indices)  # particulate head rows
     feed_solids = np.asarray(s._part_indices)
     assert ip[:n_part][:, feed_solids].any(axis=1).all()  # every layer reads X_min
 
@@ -125,8 +133,9 @@ def test_settler_output_pattern_covers_outlets_and_skips_interior_layers():
     from aquakin.plant.takacs import TakacsClarifier
 
     net = aquakin.load_model("asm1")
-    s = TakacsClarifier(name="s", model=net, area=1500.0, height=4.0,
-                        underflow_Q=1.8e4, soluble_holdup=True)
+    s = TakacsClarifier(
+        name="s", model=net, area=1500.0, height=4.0, underflow_Q=1.8e4, soluble_holdup=True
+    )
     base_C = np.maximum(np.abs(np.asarray(net.default_concentrations())), 1e-3)
     inlet = {s.input_port: Stream(Q=jnp.asarray(2.0e4), C=jnp.asarray(base_C), model=net)}
     out = _output_state_pattern(s, s.initial_state(), inlet, None, {}, jnp.asarray(0.0))
@@ -144,10 +153,10 @@ def test_settler_output_pattern_covers_outlets_and_skips_interior_layers():
         J = np.asarray(fj(jnp.asarray(base * 10.0 ** rng.uniform(-2, 2, size=base.shape))))
         active = np.abs(J) > 0.0
         both = np.concatenate([out, out])
-        assert not (active & ~both).any()                  # superset
+        assert not (active & ~both).any()  # superset
         read |= active.any(axis=0)
     unread = ~out.any(axis=0)
-    assert unread.sum() > s.state_size // 2               # interior layers are not read
+    assert unread.sum() > s.state_size // 2  # interior layers are not read
     assert not (read & unread).any()
 
 
@@ -167,8 +176,7 @@ def _superset_holds(unit, make_inputs, *, times=(0.0,), seed=0, n=8):
     params = net.default_parameters()
     rng = np.random.default_rng(seed)
     # One compile per unit: the time is traced, as it is in a plant solve.
-    fj = jax.jit(lambda t, y: jax.jacfwd(
-        lambda z: unit.rhs(t, z, make_inputs(), params))(y))
+    fj = jax.jit(lambda t, y: jax.jacfwd(lambda z: unit.rhs(t, z, make_inputs(), params))(y))
     for t in times:
         for _ in range(n):
             y = jnp.asarray(base * 10.0 ** rng.uniform(-2, 2, size=base.shape))
@@ -192,10 +200,18 @@ def test_mbr_coupling_pattern(asm1):
     from aquakin.plant.streams import Stream
 
     net = asm1
-    unit = MBRUnit("mbr", net, volume=1000.0, aeration=Aeration(kla=240.0),
-                   waste_flow=20.0, particulate_species=_PARTS,
-                   membrane_area=500.0, fouling_rate=1e-3, fouling_relax=1e-2,
-                   conditions={"T": 293.15})
+    unit = MBRUnit(
+        "mbr",
+        net,
+        volume=1000.0,
+        aeration=Aeration(kla=240.0),
+        waste_flow=20.0,
+        particulate_species=_PARTS,
+        membrane_area=500.0,
+        fouling_rate=1e-3,
+        fouling_relax=1e-2,
+        conditions={"T": 293.15},
+    )
     cp = unit.coupling_pattern()
     n, m = net.n_species, unit.state_size
     assert cp.self_pattern.shape == (m, m)
@@ -205,10 +221,8 @@ def test_mbr_coupling_pattern(asm1):
     assert not cp.self_pattern[n, :n].any() and not cp.self_pattern[:n, n].any()
     _inlet_is_species_dilution(cp, n)
 
-    base_C = jnp.asarray(np.maximum(np.abs(np.asarray(
-        net.default_concentrations())), 1e-3))
-    _superset_holds(unit, lambda: {
-        "feed": Stream(Q=jnp.asarray(500.0), C=base_C, model=net)})
+    base_C = jnp.asarray(np.maximum(np.abs(np.asarray(net.default_concentrations())), 1e-3))
+    _superset_holds(unit, lambda: {"feed": Stream(Q=jnp.asarray(500.0), C=base_C, model=net)})
 
 
 def test_sbr_coupling_pattern(asm1):
@@ -217,26 +231,42 @@ def test_sbr_coupling_pattern(asm1):
     from aquakin.plant.streams import Stream
 
     net = asm1
-    phases = [SBRPhase("fill", 1.0, feed=True), SBRPhase("react", 2.0, kla=200.0),
-              SBRPhase("settle", 0.5, settle=True),
-              SBRPhase("decant", 0.5, decant=True), SBRPhase("idle", 0.5)]
-    base_C = jnp.asarray(np.maximum(np.abs(np.asarray(
-        net.default_concentrations())), 1e-3))
-    for model in (InterfaceSettling(v_settle=400.0, area=200.0),
-                  LayeredSettling(n_layers=5, v_settle=400.0, area=200.0)):
-        unit = SBRUnit("sbr", net, phases, full_volume=1000.0, feed_flow=500.0,
-                       decant_flow=800.0, settling=model,
-                       particulate_species=_PARTS, conditions={"T": 293.15}, feed="batch")
+    phases = [
+        SBRPhase("fill", 1.0, feed=True),
+        SBRPhase("react", 2.0, kla=200.0),
+        SBRPhase("settle", 0.5, settle=True),
+        SBRPhase("decant", 0.5, decant=True),
+        SBRPhase("idle", 0.5),
+    ]
+    base_C = jnp.asarray(np.maximum(np.abs(np.asarray(net.default_concentrations())), 1e-3))
+    for model in (
+        InterfaceSettling(v_settle=400.0, area=200.0),
+        LayeredSettling(n_layers=5, v_settle=400.0, area=200.0),
+    ):
+        unit = SBRUnit(
+            "sbr",
+            net,
+            phases,
+            full_volume=1000.0,
+            feed_flow=500.0,
+            decant_flow=800.0,
+            settling=model,
+            particulate_species=_PARTS,
+            conditions={"T": 293.15},
+            feed="batch",
+        )
         cp = unit.coupling_pattern()
         n, m = net.n_species, unit.state_size
         assert cp.self_pattern.shape == (m, m)
         _inlet_is_species_dilution(cp, n)
         # union over a representative time in each phase exercises fill/decant/settle.
-        times = [s + 0.5 * float(phases[p].duration)
-                 for p, s in enumerate(unit._phase_starts)]
-        _superset_holds(unit, lambda: {
-            "feed": Stream(Q=jnp.asarray(500.0), C=base_C, model=net)},
-            times=times, n=6)
+        times = [s + 0.5 * float(phases[p].duration) for p, s in enumerate(unit._phase_starts)]
+        _superset_holds(
+            unit,
+            lambda: {"feed": Stream(Q=jnp.asarray(500.0), C=base_C, model=net)},
+            times=times,
+            n=6,
+        )
 
 
 def test_storage_sbr_coupling_pattern_feeds_the_holding_volume(asm1):
@@ -250,26 +280,40 @@ def test_storage_sbr_coupling_pattern_feeds_the_holding_volume(asm1):
     from aquakin.plant.streams import Stream
 
     net = asm1
-    phases = [SBRPhase("fill", 1.0, feed=True), SBRPhase("react", 2.0, kla=200.0),
-              SBRPhase("settle", 0.5, settle=True),
-              SBRPhase("decant", 0.5, decant=True), SBRPhase("idle", 0.5)]
-    unit = SBRUnit("sbr", net, phases, full_volume=1000.0, feed_flow=500.0,
-                   decant_flow=800.0, settling=InterfaceSettling(v_settle=400.0, area=200.0),
-                   particulate_species=_PARTS, conditions={"T": 293.15},
-                   feed="storage", storage_volume=800.0)
+    phases = [
+        SBRPhase("fill", 1.0, feed=True),
+        SBRPhase("react", 2.0, kla=200.0),
+        SBRPhase("settle", 0.5, settle=True),
+        SBRPhase("decant", 0.5, decant=True),
+        SBRPhase("idle", 0.5),
+    ]
+    unit = SBRUnit(
+        "sbr",
+        net,
+        phases,
+        full_volume=1000.0,
+        feed_flow=500.0,
+        decant_flow=800.0,
+        settling=InterfaceSettling(v_settle=400.0, area=200.0),
+        particulate_species=_PARTS,
+        conditions={"T": 293.15},
+        feed="storage",
+        storage_volume=800.0,
+    )
     cp = unit.coupling_pattern()
     n, m = net.n_species, unit.state_size
-    assert m == 2 * n + 3                       # [C, V, clarity, C_s, V_s]
+    assert m == 2 * n + 3  # [C, V, clarity, C_s, V_s]
     expected_inlet = np.zeros((m, n), dtype=bool)
-    expected_inlet[n + 2: 2 * n + 2] = np.eye(n, dtype=bool)
+    expected_inlet[n + 2 : 2 * n + 2] = np.eye(n, dtype=bool)
     assert np.array_equal(cp.inlet_pattern, expected_inlet)
     base_C = jnp.asarray(np.maximum(np.abs(np.asarray(net.default_concentrations())), 1e-3))
     feed = {"feed": Stream(Q=jnp.asarray(300.0), C=base_C, model=net)}
     out = _output_state_pattern(unit, unit.initial_state(), feed, None, {}, jnp.asarray(0.0))
-    assert np.array_equal(out[:, n + 2: 2 * n + 2], np.eye(n, dtype=bool))
+    assert np.array_equal(out[:, n + 2 : 2 * n + 2], np.eye(n, dtype=bool))
     times = [s + 0.5 * float(phases[p].duration) for p, s in enumerate(unit._phase_starts)]
-    _superset_holds(unit, lambda: {
-        "feed": Stream(Q=jnp.asarray(300.0), C=base_C, model=net)}, times=times, n=6)
+    _superset_holds(
+        unit, lambda: {"feed": Stream(Q=jnp.asarray(300.0), C=base_C, model=net)}, times=times, n=6
+    )
 
 
 def test_ifas_coupling_pattern(asm1):
@@ -279,19 +323,26 @@ def test_ifas_coupling_pattern(asm1):
     from aquakin.plant.streams import Stream
 
     net = asm1
-    unit = IFASUnit("ifas", net, volume=1000.0, input_port_names=["in"],
-                    specific_surface_area=500.0, fill_fraction=0.5,
-                    biofilm_thickness=8e-4, n_layers=4,
-                    aeration=Aeration(kla=200.0), conditions={"T": 293.15})
+    unit = IFASUnit(
+        "ifas",
+        net,
+        volume=1000.0,
+        input_port_names=["in"],
+        specific_surface_area=500.0,
+        fill_fraction=0.5,
+        biofilm_thickness=8e-4,
+        n_layers=4,
+        aeration=Aeration(kla=200.0),
+        conditions={"T": 293.15},
+    )
     cp = unit.coupling_pattern()
     n, m = net.n_species, unit.state_size
     assert cp.self_pattern.shape == (m, m)
     # each compartment's diagonal sub-block covers the reaction kinetics.
     kin = structural_sparsity_pattern(net)
-    assert (cp.self_pattern[:n, :n] & kin == kin).all()       # bulk: full kinetics
+    assert (cp.self_pattern[:n, :n] & kin == kin).all()  # bulk: full kinetics
     _inlet_is_species_dilution(cp, n)
-    base_C = jnp.asarray(np.maximum(np.abs(np.asarray(
-        net.default_concentrations())), 1e-3))
+    base_C = jnp.asarray(np.maximum(np.abs(np.asarray(net.default_concentrations())), 1e-3))
     # The effluent is the bulk row: the biofilm layers feed no outlet.
     feed = {"in": Stream(Q=jnp.asarray(500.0), C=base_C, model=net)}
     out = _output_state_pattern(unit, unit.initial_state(), feed, None, {}, jnp.asarray(0.0))
@@ -299,8 +350,7 @@ def test_ifas_coupling_pattern(asm1):
     expected_out[:, :n] = np.eye(n, dtype=bool)
     assert np.array_equal(out, expected_out)
 
-    _superset_holds(unit, lambda: {
-        "in": Stream(Q=jnp.asarray(500.0), C=base_C, model=net)})
+    _superset_holds(unit, lambda: {"in": Stream(Q=jnp.asarray(500.0), C=base_C, model=net)})
 
 
 def test_couplingaware_abc_requires_coupling_pattern():
@@ -316,7 +366,7 @@ def test_couplingaware_abc_requires_coupling_pattern():
         def coupling_pattern(self):
             return CouplingPattern(self_pattern=np.zeros((0, 0), dtype=bool))
 
-    Complete()                                            # instantiates fine
+    Complete()  # instantiates fine
 
 
 def test_reactive_units_are_coupling_aware():
@@ -327,8 +377,7 @@ def test_reactive_units_are_coupling_aware():
     from aquakin.plant.sbr import SBRUnit
     from aquakin.plant.takacs import TakacsClarifier
 
-    for cls in (CSTRUnit, ADM1DigesterUnit, TakacsClarifier,
-                MBRUnit, SBRUnit, IFASUnit):
+    for cls in (CSTRUnit, ADM1DigesterUnit, TakacsClarifier, MBRUnit, SBRUnit, IFASUnit):
         assert issubclass(cls, CouplingAware)
 
 
@@ -346,6 +395,7 @@ def test_ad_union_recovers_a_known_pattern():
 def test_ad_union_needs_a_sample():
     """With no sample there is no pattern to union; ad_union says so rather than
     returning ``None`` for an array; one sample already gives the pattern."""
+
     def jac(x):
         return jax.jacfwd(lambda z: jnp.array([z[0] * z[1], z[2]]))(x)
 
@@ -358,6 +408,7 @@ def test_ad_union_needs_a_sample():
 # --------------------------------------------------------------------------
 # The assembled plant pattern (slow: builds a plant + solves for states).
 # --------------------------------------------------------------------------
+
 
 @pytest.mark.slow
 def test_plant_structural_pattern_superset_over_trajectory_bsm1():
@@ -373,21 +424,39 @@ def test_plant_structural_pattern_superset_over_trajectory_bsm1():
 
     asm1 = aquakin.load_model("asm1")
     p = build_bsm1(model=asm1, use_takacs=True)
-    C0 = asm1.concentrations({
-        "SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
-        "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0})
-    inf = InfluentSeries(t=jnp.array([0.0, 100.0]), Q=jnp.full((2,), BSM1_Q_AVG),
-                         C=jnp.tile(C0, (2, 1)), model=asm1)
+    C0 = asm1.concentrations(
+        {
+            "SI": 30.0,
+            "SS": 69.5,
+            "XI": 51.2,
+            "XS": 202.32,
+            "XB_H": 28.17,
+            "SNH": 31.56,
+            "SND": 6.95,
+            "XND": 10.59,
+            "SALK": 7.0,
+        }
+    )
+    inf = InfluentSeries(
+        t=jnp.array([0.0, 100.0]), Q=jnp.full((2,), BSM1_Q_AVG), C=jnp.tile(C0, (2, 1)), model=asm1
+    )
     p.add_influent("feed", inf, to="inlet_mix.fresh")
     y0 = bsm1_warm_start(p)
     params = p.default_parameters()
     # The trajectory solve also finalizes the state layout the pattern reads.
     te = jnp.linspace(0.0, 5.0, 11)
     atol = default_atol(y0, p.initial_state())
-    ys = np.asarray(p.solve(
-        t_span=(0.0, 5.0), t_eval=te, params=params, y0=y0,
-        rtol=1e-4, atol=atol,
-        integrator=aquakin.IntegratorConfig(max_steps=2_000_000)).state)
+    ys = np.asarray(
+        p.solve(
+            t_span=(0.0, 5.0),
+            t_eval=te,
+            params=params,
+            y0=y0,
+            rtol=1e-4,
+            atol=atol,
+            integrator=aquakin.IntegratorConfig(max_steps=2_000_000),
+        ).state
+    )
 
     t0 = jnp.asarray(0.0)
     rmap = p._recycle._maybe_recycle_map(t0, p._split_state(y0), params)
@@ -399,11 +468,20 @@ def test_plant_structural_pattern_superset_over_trajectory_bsm1():
     n = y0.shape[0]
     unit_of = np.full(n, -1)
     for k, (_, (off, size)) in enumerate(p._state_layout.items()):
-        unit_of[off:off + size] = k
+        unit_of[off : off + size] = k
 
-    denseJ = jax.jit(lambda tt, y: jax.jacfwd(lambda z: p._rhs(
-        tt, z, params, recycle_map=p._recycle._maybe_recycle_map(
-            jnp.asarray(tt), p._split_state(z), params)))(y))
+    denseJ = jax.jit(
+        lambda tt, y: jax.jacfwd(
+            lambda z: p._rhs(
+                tt,
+                z,
+                params,
+                recycle_map=p._recycle._maybe_recycle_map(
+                    jnp.asarray(tt), p._split_state(z), params
+                ),
+            )
+        )(y)
+    )
     missing_within = 0
     for i in range(0, len(te), 3):
         J = np.asarray(denseJ(float(te[i]), jnp.asarray(ys[i])))
@@ -411,7 +489,7 @@ def test_plant_structural_pattern_superset_over_trajectory_bsm1():
         miss = active & ~P
         mi, mj = np.nonzero(miss)
         missing_within += int((unit_of[mi] == unit_of[mj]).sum())
-    assert missing_within == 0          # no stale within-unit coupling
+    assert missing_within == 0  # no stale within-unit coupling
 
 
 def test_plant_structural_pattern_places_settler_columns():
@@ -434,14 +512,13 @@ def test_plant_structural_pattern_places_settler_columns():
     P = p._colored._structural_plant_pattern(coupling_mask=None)
     s_off, s_size = p._state_layout[settler]
     t_off, t_size = p._state_layout["tank1"]
-    block = P[t_off:t_off + t_size, s_off:s_off + s_size]
+    block = P[t_off : t_off + t_size, s_off : s_off + s_size]
     s = p.units[settler]
-    feed = {s.input_port: Stream(Q=jnp.asarray(2.0e4), C=asm1.default_concentrations(),
-                                 model=asm1)}
+    feed = {s.input_port: Stream(Q=jnp.asarray(2.0e4), C=asm1.default_concentrations(), model=asm1)}
     out = _output_state_pattern(s, s.initial_state(), feed, None, {}, jnp.asarray(0.0))
-    assert block.any()                                     # settler columns placed
-    assert not block[:, ~out.any(axis=0)].any()            # only the outlet layers
-    assert not out.any(axis=0).all()                       # interior layers exist
+    assert block.any()  # settler columns placed
+    assert not block[:, ~out.any(axis=0)].any()  # only the outlet layers
+    assert not out.any(axis=0).all()  # interior layers exist
 
 
 def _build_single_unit_plant(kind):
@@ -454,34 +531,66 @@ def _build_single_unit_plant(kind):
     from aquakin.plant.settling import InterfaceSettling
 
     net = aquakin.load_model("asm1")
-    inf = InfluentSeries.constant(net, SS=300.0, SNH=40.0, XS=200.0, XB_H=80.0,
-                                  Q=1000.0)
+    inf = InfluentSeries.constant(net, SS=300.0, SNH=40.0, XS=200.0, XB_H=80.0, Q=1000.0)
     p = Plant(f"{kind}_plant", time_unit="d")
     if kind == "mbr":
-        p.add_unit(MBRUnit("u", net, volume=1000.0, aeration=Aeration(kla=240.0),
-                           waste_flow=20.0, particulate_species=_PARTS,
-                           membrane_area=500.0, fouling_rate=1e-3,
-                           fouling_relax=1e-2, conditions={"T": 293.15}))
+        p.add_unit(
+            MBRUnit(
+                "u",
+                net,
+                volume=1000.0,
+                aeration=Aeration(kla=240.0),
+                waste_flow=20.0,
+                particulate_species=_PARTS,
+                membrane_area=500.0,
+                fouling_rate=1e-3,
+                fouling_relax=1e-2,
+                conditions={"T": 293.15},
+            )
+        )
         p.add_influent("feed", inf, to="u.feed")
         span = 2.0
     elif kind == "ifas":
-        p.add_unit(IFASUnit("u", net, volume=1000.0, input_port_names=["in"],
-                           specific_surface_area=500.0, fill_fraction=0.5,
-                           biofilm_thickness=8e-4, n_layers=4,
-                           aeration=Aeration(kla=200.0), conditions={"T": 293.15}))
+        p.add_unit(
+            IFASUnit(
+                "u",
+                net,
+                volume=1000.0,
+                input_port_names=["in"],
+                specific_surface_area=500.0,
+                fill_fraction=0.5,
+                biofilm_thickness=8e-4,
+                n_layers=4,
+                aeration=Aeration(kla=200.0),
+                conditions={"T": 293.15},
+            )
+        )
         p.add_influent("feed", inf, to="u.in")
         span = 2.0
     else:  # sbr -- a full cycle, so the trajectory crosses every phase; the
         # continuous influent fills a holding volume the fill phase draws from.
-        phases = [SBRPhase("fill", 0.4, feed=True),
-                  SBRPhase("react", 0.6, kla=240.0),
-                  SBRPhase("settle", 0.2, settle=True),
-                  SBRPhase("decant", 0.2, decant=True), SBRPhase("idle", 0.1)]
-        p.add_unit(SBRUnit("u", net, phases, full_volume=1000.0, feed_flow=2000.0,
-                          decant_flow=2000.0,
-                          settling=InterfaceSettling(v_settle=400.0, area=200.0),
-                          particulate_species=_PARTS, conditions={"T": 293.15},
-                          feed="storage", storage_volume=2000.0))
+        phases = [
+            SBRPhase("fill", 0.4, feed=True),
+            SBRPhase("react", 0.6, kla=240.0),
+            SBRPhase("settle", 0.2, settle=True),
+            SBRPhase("decant", 0.2, decant=True),
+            SBRPhase("idle", 0.1),
+        ]
+        p.add_unit(
+            SBRUnit(
+                "u",
+                net,
+                phases,
+                full_volume=1000.0,
+                feed_flow=2000.0,
+                decant_flow=2000.0,
+                settling=InterfaceSettling(v_settle=400.0, area=200.0),
+                particulate_species=_PARTS,
+                conditions={"T": 293.15},
+                feed="storage",
+                storage_volume=2000.0,
+            )
+        )
         p.add_influent("feed", inf, to="u.feed")
         span = 1.5
     return p, p.default_parameters(), span
@@ -504,19 +613,35 @@ def test_single_unit_plant_no_within_unit_coupling_missing(kind):
     # dense-Jacobian RHS below rely on.
     te = jnp.linspace(0.0, span, 9)
     atol = default_atol(y0, p.initial_state())
-    ys = np.asarray(p.solve(
-        t_span=(0.0, span), t_eval=te, params=params, y0=y0,
-        rtol=1e-4, atol=atol,
-        integrator=aquakin.IntegratorConfig(max_steps=2_000_000)).state)
+    ys = np.asarray(
+        p.solve(
+            t_span=(0.0, span),
+            t_eval=te,
+            params=params,
+            y0=y0,
+            rtol=1e-4,
+            atol=atol,
+            integrator=aquakin.IntegratorConfig(max_steps=2_000_000),
+        ).state
+    )
 
     t0 = jnp.asarray(0.0)
     rmap = p._recycle._maybe_recycle_map(t0, p._split_state(y0), params)
     rhs_y0 = lambda y: p._rhs(t0, y, params, recycle_map=rmap)
     probe = jacobian_sparsity_pattern(rhs_y0, y0) > 0
     P = probe | p._colored._structural_plant_pattern(coupling_mask=probe)
-    denseJ = jax.jit(lambda tt, y: jax.jacfwd(lambda z: p._rhs(
-        tt, z, params, recycle_map=p._recycle._maybe_recycle_map(
-            jnp.asarray(tt), p._split_state(z), params)))(y))
+    denseJ = jax.jit(
+        lambda tt, y: jax.jacfwd(
+            lambda z: p._rhs(
+                tt,
+                z,
+                params,
+                recycle_map=p._recycle._maybe_recycle_map(
+                    jnp.asarray(tt), p._split_state(z), params
+                ),
+            )
+        )(y)
+    )
     missing = 0
     for i in range(len(te)):
         J = np.asarray(denseJ(float(te[i]), jnp.asarray(ys[i])))
@@ -539,9 +664,13 @@ def test_single_unit_plant_no_within_unit_coupling_missing(kind):
 def _sbr_phases():
     from aquakin.plant.sbr import SBRPhase
 
-    return [SBRPhase("fill", 1.0, feed=True), SBRPhase("react", 2.0, kla=200.0),
-            SBRPhase("settle", 0.5, settle=True),
-            SBRPhase("decant", 0.5, decant=True), SBRPhase("idle", 0.5)]
+    return [
+        SBRPhase("fill", 1.0, feed=True),
+        SBRPhase("react", 2.0, kla=200.0),
+        SBRPhase("settle", 0.5, settle=True),
+        SBRPhase("decant", 0.5, decant=True),
+        SBRPhase("idle", 0.5),
+    ]
 
 
 def _ad_union_units(net):
@@ -553,38 +682,75 @@ def _ad_union_units(net):
     from aquakin.plant.takacs import TakacsClarifier
 
     def sbr(settling, **kw):
-        unit = SBRUnit("sbr", net, _sbr_phases(), full_volume=1000.0, feed_flow=500.0,
-                       decant_flow=800.0, settling=settling, particulate_species=_PARTS,
-                       conditions={"T": 293.15}, **kw)
-        times = [s + 0.5 * float(p.duration)
-                 for p, s in zip(unit.phases, unit._phase_starts, strict=True)]
+        unit = SBRUnit(
+            "sbr",
+            net,
+            _sbr_phases(),
+            full_volume=1000.0,
+            feed_flow=500.0,
+            decant_flow=800.0,
+            settling=settling,
+            particulate_species=_PARTS,
+            conditions={"T": 293.15},
+            **kw,
+        )
+        times = [
+            s + 0.5 * float(p.duration)
+            for p, s in zip(unit.phases, unit._phase_starts, strict=True)
+        ]
         return unit, 500.0, times
 
     units = {}
     for mode in ("lumped_tss", "per_species"):
         for holdup in (False, True):
             units[f"takacs_{mode}_holdup{holdup}"] = (
-                TakacsClarifier(name="s", model=net, area=1500.0, height=4.0,
-                                underflow_Q=1.8e4, soluble_holdup=holdup,
-                                composition_mode=mode),
-                2.0e4, [0.0])
+                TakacsClarifier(
+                    name="s",
+                    model=net,
+                    area=1500.0,
+                    height=4.0,
+                    underflow_Q=1.8e4,
+                    soluble_holdup=holdup,
+                    composition_mode=mode,
+                ),
+                2.0e4,
+                [0.0],
+            )
     units["sbr_interface"] = sbr(InterfaceSettling(v_settle=400.0, area=200.0), feed="batch")
-    units["sbr_layered"] = sbr(LayeredSettling(n_layers=5, v_settle=400.0, area=200.0),
-                               feed="batch")
-    units["sbr_storage"] = sbr(InterfaceSettling(v_settle=400.0, area=200.0),
-                               feed="storage", storage_volume=800.0)
+    units["sbr_layered"] = sbr(
+        LayeredSettling(n_layers=5, v_settle=400.0, area=200.0), feed="batch"
+    )
+    units["sbr_storage"] = sbr(
+        InterfaceSettling(v_settle=400.0, area=200.0), feed="storage", storage_volume=800.0
+    )
     units["ifas"] = (
-        IFASUnit("ifas", net, volume=1000.0, input_port_names=["in"],
-                 specific_surface_area=500.0, fill_fraction=0.5, biofilm_thickness=8e-4,
-                 n_layers=4, aeration=Aeration(kla=200.0), conditions={"T": 293.15}),
-        500.0, [0.0])
+        IFASUnit(
+            "ifas",
+            net,
+            volume=1000.0,
+            input_port_names=["in"],
+            specific_surface_area=500.0,
+            fill_fraction=0.5,
+            biofilm_thickness=8e-4,
+            n_layers=4,
+            aeration=Aeration(kla=200.0),
+            conditions={"T": 293.15},
+        ),
+        500.0,
+        [0.0],
+    )
     return units
 
 
 _AD_UNION_UNITS = [
-    "takacs_lumped_tss_holdupFalse", "takacs_lumped_tss_holdupTrue",
-    "takacs_per_species_holdupFalse", "takacs_per_species_holdupTrue",
-    "sbr_interface", "sbr_layered", "sbr_storage", "ifas",
+    "takacs_lumped_tss_holdupFalse",
+    "takacs_lumped_tss_holdupTrue",
+    "takacs_per_species_holdupFalse",
+    "takacs_per_species_holdupTrue",
+    "sbr_interface",
+    "sbr_layered",
+    "sbr_storage",
+    "ifas",
 ]
 
 
@@ -612,9 +778,12 @@ def test_ad_union_pattern_covers_joint_state_and_inlet_samples(asm1, name):
         for _ in range(6):
             y = jnp.asarray(base_y * 10.0 ** rng.uniform(-2, 2, size=base_y.shape))
             C = jnp.asarray(base_C * 10.0 ** rng.uniform(-2, 2, size=base_C.shape))
-            for J, pattern, what in zip(jac(jnp.asarray(t, dtype=float), y, C),
-                                        (cp.self_pattern, cp.inlet_pattern),
-                                        ("self", "inlet"), strict=True):
+            for J, pattern, what in zip(
+                jac(jnp.asarray(t, dtype=float), y, C),
+                (cp.self_pattern, cp.inlet_pattern),
+                ("self", "inlet"),
+                strict=True,
+            ):
                 J = np.asarray(J)
                 active = np.abs(J) > 1e-9 * (np.abs(J).max() + 1e-300)
                 missed = np.argwhere(active & ~pattern)
@@ -629,7 +798,8 @@ def test_every_ad_union_unit_is_checked_jointly():
     import aquakin.plant as plant_pkg
 
     users = {
-        p.stem for p in pathlib.Path(plant_pkg.__file__).parent.glob("*.py")
+        p.stem
+        for p in pathlib.Path(plant_pkg.__file__).parent.glob("*.py")
         if p.stem != "coupling" and "ad_union(" in p.read_text()
     }
     covered = {"takacs", "sbr", "ifas"}
@@ -662,8 +832,17 @@ def test_the_catalogue_has_the_expected_outlet_sources():
     """The parametrized check below covers the kinds it should: a unit kind
     that gains or loses a stateful outlet changes this list on purpose."""
     assert set(_SOURCES) == {
-        "chlorine_contact", "clarifier", "cstr", "delay", "digester",
-        "headspace_digester", "ifas", "mbr", "primary_clarifier", "sbr", "storage",
+        "chlorine_contact",
+        "clarifier",
+        "cstr",
+        "delay",
+        "digester",
+        "headspace_digester",
+        "ifas",
+        "mbr",
+        "primary_clarifier",
+        "sbr",
+        "storage",
     }
 
 
@@ -685,12 +864,16 @@ def test_every_catalogue_unit_outlet_trace_covers_ad(kind):
     params = p._params_for_unit("u", p.default_parameters())
     m = unit.model
     base_C = np.maximum(np.abs(np.asarray(m.default_concentrations())), 1e-3)
-    inputs = {k: Stream(Q=jnp.asarray(500.0), C=jnp.asarray(base_C), model=m,
-                        scalars={"T": jnp.asarray(293.15)})
-              for k in unit.input_ports}
+    inputs = {
+        k: Stream(
+            Q=jnp.asarray(500.0), C=jnp.asarray(base_C), model=m, scalars={"T": jnp.asarray(293.15)}
+        )
+        for k in unit.input_ports
+    }
     fn = _outlet_concentrations(unit, inputs)
     s0, flows, concs, scalars, _, _, _ = _outlet_arguments(
-        unit.initial_state(), inputs, params, {}, jnp.asarray(0.0))
+        unit.initial_state(), inputs, params, {}, jnp.asarray(0.0)
+    )
     res = jacobian_pattern(fn, s0, flows, concs, scalars, params, {}, jnp.asarray(0.0))
     assert res.fallbacks == frozenset()
     traced = res.pattern

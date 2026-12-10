@@ -133,8 +133,13 @@ def test_closed_loop_gas_follows_the_corrected_kla(toy):
     """A gas co-stripped under a signal-driven kLa rides on the process kLa:
     ``signal * gain * ratio * alpha * theta**(T - ref_T)``, toward its
     uncorrected saturation."""
-    aer = Aeration(do_setpoint=2.0, gain=0.5, alpha=0.6, temperature_correction=True,
-                   stripped={"SN2O": (RATIO, 0.3)})
+    aer = Aeration(
+        do_setpoint=2.0,
+        gain=0.5,
+        alpha=0.6,
+        temperature_correction=True,
+        stripped={"SN2O": (RATIO, 0.3)},
+    )
     tank = _tank(toy, aer)
     C = jnp.zeros(toy.n_species)
     T = aer.ref_T + 10.0
@@ -343,7 +348,9 @@ def test_mass_balance_without_any_composition_raises(tmp_path):
     )
     plant.add_influent("feed", influent, to="tank.in")
     sol = _solve(plant, t_end=0.1, n=3)
-    with pytest.raises(KeyError, match="No shipped composition table for model 'no_composition_toy'"):
+    with pytest.raises(
+        KeyError, match="No shipped composition table for model 'no_composition_toy'"
+    ):
         plant.mass_balance(sol, components=("COD",), effluent_ports=["tank.out"])
 
 

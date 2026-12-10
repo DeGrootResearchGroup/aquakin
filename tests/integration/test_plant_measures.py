@@ -25,18 +25,6 @@ FEED = dict(
 )
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 def test_bsm1_effluent_measures_match_the_stream():
     m = aquakin.load_model("asm1")
     # The ideal clarifier: the channels are read off whatever effluent the plant
@@ -130,14 +118,6 @@ def test_a_free_composition_parameter_is_seen_by_the_ranking():
     assert float(fim.matrix[0, 0]) > 0.0
 
 
-
-
-
-
-
-
-
-
 # ---------------------------------------------------------------------------
 # Measure expressions
 # ---------------------------------------------------------------------------
@@ -182,8 +162,6 @@ def test_an_expression_channel_weighs_the_stream_like_the_measure_it_names():
     np.testing.assert_allclose(written, expected, rtol=1e-10)
 
 
-
-
 def test_a_custom_channel_is_ranked_like_any_other():
     """Sensor ranking maps every candidate through one union of whole streams,
     which is only valid because a channel is linear in the stream."""
@@ -215,5 +193,3 @@ def test_an_expression_channel_names_its_stream_when_it_cannot_be_read():
     # Either way the stream is named, so the user knows which observable to fix.
     with pytest.raises(ValueError, match=r"stream 'tank\.out'"):
         resolve("x = [SS]*[XS]")
-
-

@@ -53,7 +53,11 @@ def test_the_check_notices_a_settler_without_factors():
     model = aquakin.load_model("asm2d")
     parts = ["XI", "XS", "XH", "XPAO", "XPP", "XPHA", "XAUT", "XTSS"]
     settler = TakacsClarifier(
-        name="s", model=model, area=1500.0, height=4.0, underflow_Q=1.8e4,
+        name="s",
+        model=model,
+        area=1500.0,
+        height=4.0,
+        underflow_Q=1.8e4,
         particulate_species=parts,
     )
     missing = set(settler.particulate_species) - set(settler.tss_factors)

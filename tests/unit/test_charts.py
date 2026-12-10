@@ -19,8 +19,9 @@ CHARTS = FIXTURES / "charts"
 CASES = json.loads((CHARTS / "cases.json").read_text())
 
 
-def _xy_spec(line=None, dots=None, *, title, label, x_name, x_unit="", y_unit="",
-             reference=None, x_axis=None):
+def _xy_spec(
+    line=None, dots=None, *, title, label, x_name, x_unit="", y_unit="", reference=None, x_axis=None
+):
     """The spec of what the editor's ``xy_chart`` drew from these arguments:
     the line is the fit and the dots the data, on one axis."""
     series = []
@@ -65,8 +66,10 @@ def _by_class(svg, tag, cls):
 
 def test_spec_round_trips_through_json():
     spec = ChartSpec(
-        [Series("TN", [0, 1, 2], [10.0, float("nan"), 12.0], unit="g_N/m³"),
-         Series("data", [0.5], [11.0], mark="points")],
+        [
+            Series("TN", [0, 1, 2], [10.0, float("nan"), 12.0], unit="g_N/m³"),
+            Series("data", [0.5], [11.0], mark="points"),
+        ],
         x=Axis("time", "d", "t"),
         y=Axis("TN", "g_N/m³"),
         title="TN",
@@ -105,15 +108,19 @@ def test_two_lines_share_a_legend_and_a_tooltip():
     """Two lines on one time axis: a legend entry each (the second in the
     palette's second colour), and each hover band names both values."""
     spec = ChartSpec(
-        [Series("influent", [0, 1, 2], [40, 42, 41], unit="g_N/m³"),
-         Series("effluent", [0, 1, 2], [10, 9, None], unit="g_N/m³")],
+        [
+            Series("influent", [0, 1, 2], [40, 42, 41], unit="g_N/m³"),
+            Series("effluent", [0, 1, 2], [10, 9, None], unit="g_N/m³"),
+        ],
         x=Axis("time", "d", "t"),
     )
     svg = _svg(spec)
     texts = [t.text for t in _by_class(svg, "text", "ak-chart-axis")]
     assert "influent" in texts and "effluent" in texts and "time (d)" not in texts
     assert [p.get("class") for p in svg.iter("polyline")] == [
-        "ak-chart-line", "ak-chart-line ak-chart-c1"]
+        "ak-chart-line",
+        "ak-chart-line ak-chart-c1",
+    ]
     bands = _by_class(svg, "g", "ak-chart-hit")
     tips = [b.find("title").text for b in bands]
     assert tips == [
@@ -139,14 +146,20 @@ def test_each_series_takes_its_marks_colour_unless_taken():
     page styles them; a series whose colour an earlier one took gets the
     first colour still free."""
     spec = ChartSpec(
-        [Series("data", [0, 1], [1, 2], mark="points"), Series("model", [0, 1], [1.5, 2.5]),
-         Series("other", [0, 1], [1, 3]), Series("more data", [0, 1], [2, 2], mark="points")]
+        [
+            Series("data", [0, 1], [1, 2], mark="points"),
+            Series("model", [0, 1], [1.5, 2.5]),
+            Series("other", [0, 1], [1, 3]),
+            Series("more data", [0, 1], [2, 2], mark="points"),
+        ]
     )
     svg = _svg(spec)
     dots = {c.get("class") for c in svg.iter("circle") if c.find("title") is not None}
     assert dots == {"ak-chart-dot", "ak-chart-dot ak-chart-c3"}
     assert [p.get("class") for p in svg.iter("polyline")] == [
-        "ak-chart-line", "ak-chart-line ak-chart-c2"]
+        "ak-chart-line",
+        "ak-chart-line ak-chart-c2",
+    ]
 
 
 def test_span_is_shaded_within_the_data_and_labelled():
@@ -168,8 +181,11 @@ def test_span_is_shaded_within_the_data_and_labelled():
 def test_reference_widens_the_y_range():
     spec = ChartSpec([Series("TN", [0, 1], [5, 6])], references=[Reference(18, "limit")])
     svg = _svg(spec)
-    ticks = [float(t.text) for t in _by_class(svg, "text", "ak-chart-axis")
-             if t.get("text-anchor") == "end" and t.text.replace(".", "").isdigit()]
+    ticks = [
+        float(t.text)
+        for t in _by_class(svg, "text", "ak-chart-axis")
+        if t.get("text-anchor") == "end" and t.text.replace(".", "").isdigit()
+    ]
     assert max(ticks) >= 18
 
 
@@ -191,8 +207,15 @@ def test_no_point_says_so():
 
 @pytest.mark.parametrize(
     ("value", "text"),
-    [(None, NO_VALUE), (0, "0"), (12345.6, "12,346"), (2.5, "2.500"), (1e-4, "1.000e-04"),
-     (2e9, "2.000e+09"), (-0.0123, "-0.01230")],
+    [
+        (None, NO_VALUE),
+        (0, "0"),
+        (12345.6, "12,346"),
+        (2.5, "2.500"),
+        (1e-4, "1.000e-04"),
+        (2e9, "2.000e+09"),
+        (-0.0123, "-0.01230"),
+    ],
 )
 def test_fmt(value, text):
     assert fmt(value) == text
@@ -239,8 +262,10 @@ def test_draw_puts_every_part_of_the_spec_on_the_axes(plt):
     from aquakin.core.charts import draw
 
     spec = ChartSpec(
-        [Series("model", [0, 1, 2], [1.0, None, 3.0], unit="g/m³"),
-         Series("data", [0.5, 1.5], [1.2, 2.9], mark="points")],
+        [
+            Series("model", [0, 1, 2], [1.0, None, 3.0], unit="g/m³"),
+            Series("data", [0.5, 1.5], [1.2, 2.9], mark="points"),
+        ],
         x=Axis("time", "d", "t"),
         y=Axis("TN", "g/m³"),
         title="Effluent TN",
@@ -249,10 +274,16 @@ def test_draw_puts_every_part_of_the_spec_on_the_axes(plt):
     )
     ax = draw(spec, lw=3)
     assert (ax.get_xlabel(), ax.get_ylabel(), ax.get_title()) == (
-        "time [d]", "TN [g/m³]", "Effluent TN")
+        "time [d]",
+        "TN [g/m³]",
+        "Effluent TN",
+    )
     model, data, limit, floor = ax.lines
     assert model.get_label() == "model" and model.get_linewidth() == 3
-    assert list(model.get_ydata()[[0, 2]]) == [1.0, 3.0] and model.get_ydata()[1] != model.get_ydata()[1]
+    assert (
+        list(model.get_ydata()[[0, 2]]) == [1.0, 3.0]
+        and model.get_ydata()[1] != model.get_ydata()[1]
+    )
     assert data.get_linestyle() == "None" and data.get_marker() == "o"
     assert list(limit.get_ydata()) == [2.5, 2.5] and list(floor.get_ydata()) == [0.5, 0.5]
     assert [t.get_text() for t in ax.get_legend().get_texts()] == ["model", "data"]
@@ -260,8 +291,12 @@ def test_draw_puts_every_part_of_the_spec_on_the_axes(plt):
     assert sorted(t.get_text() for t in ax.texts) == ["limit", "worst day"]
     # each span's x range in data coordinates, read from its outline: axvspan
     # returns a Polygon before matplotlib 3.9 and a Rectangle from 3.9 on
-    band, first = ([float(x) for x in (xs.min(), xs.max())] for xs in (
-        p.get_patch_transform().transform(p.get_path().vertices)[:, 0] for p in ax.patches))
+    band, first = (
+        [float(x) for x in (xs.min(), xs.max())]
+        for xs in (
+            p.get_patch_transform().transform(p.get_path().vertices)[:, 0] for p in ax.patches
+        )
+    )
     assert band == [1.0, 2.0]
     assert first == [0.0, 0.5]
 
@@ -379,8 +414,9 @@ def test_a_calibrate_view_charts_each_fitted_channel():
     a channel without data is the fit alone, with the axis title."""
     from aquakin.integrate.charts import fit_chart
 
-    snh = _svg(fit_chart("eff", "SNH", ([0.0, 5.0, 10.0], [0.0, 5.0, 10.0]),
-                         ([0.0, 10.0], [1.0, 9.0])))
+    snh = _svg(
+        fit_chart("eff", "SNH", ([0.0, 5.0, 10.0], [0.0, 5.0, 10.0]), ([0.0, 10.0], [1.0, 9.0]))
+    )
     sno = _svg(fit_chart("eff", "SNO", ([0.0, 5.0, 10.0], [10.0, 5.0, 0.0])))
     assert snh.get("aria-label") == "SNH of eff: data and fit"
     assert _texts(snh, "ak-chart-title") == ["eff SNH"]
@@ -419,7 +455,10 @@ def test_a_posterior_is_a_histogram_of_each_parameters_draws():
     assert spec.series[0].x == pytest.approx((1.95, 2.05), abs=1e-12)
     assert spec.series[0].y == (3.0, 7.0)
     assert (spec.title, spec.x.label, spec.description) == (
-        "Posterior of m.a", "m.a", "histogram of the draws of m.a")
+        "Posterior of m.a",
+        "m.a",
+        "histogram of the draws of m.a",
+    )
     assert _texts(_svg(spec), "ak-chart-title") == ["Posterior of m.a"]
 
 

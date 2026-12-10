@@ -257,7 +257,9 @@ def test_the_units_whose_states_are_saved_round_trip_through_the_draft(states):
         "boundaries": False,
     }
     draft = draft_for(FORM, "simulate", study)
-    expected = {"mode": states, "units": []} if states == "none" else {"mode": "chosen", "units": states}
+    expected = (
+        {"mode": states, "units": []} if states == "none" else {"mode": "chosen", "units": states}
+    )
     assert draft["states"] == expected
     assert draft["boundaries"] is False
     assert study_from(FORM, "simulate", draft) == study
@@ -269,7 +271,9 @@ def test_every_units_state_is_the_default_and_an_empty_choice_is_refused():
     assert draft["states"] == {"mode": "all", "units": []} and draft["boundaries"] is True
     assert "states" not in study_from(FORM, "simulate", {**draft, "streams": ["effluent"]})
     chosen = {**draft, "states": {"mode": "chosen", "units": [" "]}}
-    with pytest.raises(ValueError, match="Unit states saved: choose the units, or save all of them or none"):
+    with pytest.raises(
+        ValueError, match="Unit states saved: choose the units, or save all of them or none"
+    ):
         study_from(FORM, "simulate", chosen)
 
 
@@ -290,7 +294,15 @@ def test_an_edited_aeration_system_reads_back_as_numbers_and_a_word_is_refused()
 
 def test_edited_limits_and_prices_read_back_and_an_incomplete_limit_is_named():
     draft = draft_for(FORM, "evaluate", {"simulation": "run"})
-    blank = {"stream": "", "channel": "", "max": "", "basis": "mean", "period": "", "q": "", "allowed": ""}
+    blank = {
+        "stream": "",
+        "channel": "",
+        "max": "",
+        "basis": "mean",
+        "period": "",
+        "q": "",
+        "allowed": "",
+    }
     draft["limits"] = [
         {**blank, "stream": "effluent", "channel": "TN", "max": " 10 ", "period": "30"},
         blank,  # an added row left empty is skipped
@@ -322,7 +334,10 @@ def test_edited_scenarios_and_sweeps_read_back_and_an_unnamed_one_is_refused():
     draft = draft_for(FORM, "scenarios", {"streams": ["effluent"]})
     draft["scenarios"] = [
         {"name": " base ", "values": []},  # no values: the study's own parameters
-        {"name": "aerated", "values": [{"name": "tank3.kla", "value": " 240 "}, {"name": "", "value": ""}]},
+        {
+            "name": "aerated",
+            "values": [{"name": "tank3.kla", "value": " 240 "}, {"name": "", "value": ""}],
+        },
         {"name": "", "values": []},  # an added scenario left empty is skipped
     ]
     assert study_from(FORM, "scenarios", draft) == {
@@ -336,7 +351,14 @@ def test_edited_scenarios_and_sweeps_read_back_and_an_unnamed_one_is_refused():
         "scenarios": [],
         "sweep": [
             {**empty, "name": "tank3.kla", "list": "60, 120"},
-            {**empty, "name": "tank4.V", "mode": "grid", "start": "1000", "stop": "2000", "num": "3"},
+            {
+                **empty,
+                "name": "tank4.V",
+                "mode": "grid",
+                "start": "1000",
+                "stop": "2000",
+                "num": "3",
+            },
             {**empty, "name": ""},
         ],
     }
@@ -345,10 +367,16 @@ def test_edited_scenarios_and_sweeps_read_back_and_an_unnamed_one_is_refused():
         "tank4.V": {"start": 1000.0, "stop": 2000.0, "num": 3},
     }
     for field, rows, message in (
-        ("scenarios", [{"name": "", "values": [{"name": "tank3.kla", "value": "1"}]}],
-         "Scenarios: give each scenario a name"),
-        ("scenarios", [{"name": "a", "values": [{"name": "tank3.kla", "value": "high"}]}],
-         "Scenarios a tank3.kla: 'high' is not a number"),
+        (
+            "scenarios",
+            [{"name": "", "values": [{"name": "tank3.kla", "value": "1"}]}],
+            "Scenarios: give each scenario a name",
+        ),
+        (
+            "scenarios",
+            [{"name": "a", "values": [{"name": "tank3.kla", "value": "high"}]}],
+            "Scenarios a tank3.kla: 'high' is not a number",
+        ),
         ("sweep", [{**empty, "list": "1, 2"}], "Sweep: give each swept parameter's name"),
         ("sweep", [{**empty, "name": "tank3.kla"}], "Sweep tank3.kla: give its values"),
     ):
@@ -367,7 +395,10 @@ def test_edited_influent_tables_read_back_and_an_incomplete_row_is_named():
     study = study_from(FORM, "simulate", draft)
     assert study == {"kind": "simulate", "influents": {"feed": "dry.csv", "septage": "trucks.csv"}}
     for row, message in [
-        ({"name": "", "file": "wet.csv"}, "Influent tables: choose the influent that wet.csv feeds"),
+        (
+            {"name": "", "file": "wet.csv"},
+            "Influent tables: choose the influent that wet.csv feeds",
+        ),
         ({"name": "feed", "file": ""}, "Influent tables: give the table that feeds feed"),
         ({"name": "feed", "file": "wet.csv"}, "Influent tables: feed is given two tables"),
     ]:
@@ -382,7 +413,10 @@ def test_a_scenarios_own_influent_tables_round_trip_and_an_incomplete_row_is_nam
     study = {
         "kind": "scenarios",
         "influents": {"feed": "dry.csv"},
-        "scenarios": {"base": {}, "storm": {"tank3.kla": 240.0, "influents": {"feed": "storm.csv"}}},
+        "scenarios": {
+            "base": {},
+            "storm": {"tank3.kla": 240.0, "influents": {"feed": "storm.csv"}},
+        },
         "streams": ["effluent"],
     }
     draft = draft_for(FORM, "scenarios", study)
@@ -392,8 +426,14 @@ def test_a_scenarios_own_influent_tables_round_trip_and_an_incomplete_row_is_nam
         "influents": [{"name": "feed", "file": "storm.csv"}],
     }
     assert study_from(FORM, "scenarios", draft) == study
-    draft["scenarios"] = [{"name": "wet", "values": [], "influents": [{"name": "feed", "file": " wet.csv "}]}]
-    assert study_from(FORM, "scenarios", draft)["scenarios"] == {"wet": {"influents": {"feed": "wet.csv"}}}
-    draft["scenarios"] = [{"name": "wet", "values": [], "influents": [{"name": "feed", "file": ""}]}]
+    draft["scenarios"] = [
+        {"name": "wet", "values": [], "influents": [{"name": "feed", "file": " wet.csv "}]}
+    ]
+    assert study_from(FORM, "scenarios", draft)["scenarios"] == {
+        "wet": {"influents": {"feed": "wet.csv"}}
+    }
+    draft["scenarios"] = [
+        {"name": "wet", "values": [], "influents": [{"name": "feed", "file": ""}]}
+    ]
     with pytest.raises(ValueError, match="Scenarios wet influents: give the table that feeds feed"):
         study_from(FORM, "scenarios", draft)

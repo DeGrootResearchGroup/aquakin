@@ -147,9 +147,7 @@ def central_difference(fn, x, h):
     return (fn(x + h) - fn(x - h)) / (2 * h)
 
 
-def test_sensitivity_to_the_dispersion_number_matches_a_central_difference(
-    simple_model, dispersed
-):
+def test_sensitivity_to_the_dispersion_number_matches_a_central_difference(simple_model, dispersed):
     """``d outlet(t_end) / d theta`` for ``k`` and the dispersion number, against a
     central difference over reactors built with each value (step 1e-4 relative:
     the truncation error ~h² sits below the solve's ``rtol``)."""

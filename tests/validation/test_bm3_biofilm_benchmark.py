@@ -183,15 +183,15 @@ def _solve(
         detachment_law="balance",  # the thickness is specified, not predicted
         detachment_rate=0.0,
         matrix_diffusivity=matrix_diffusivity,
-        biofilm_initial=model.concentrations(
-            {"XH": 5000.0, "XN": 2500.0, "XI": 2500.0, **feed}
-        ),
+        biofilm_initial=model.concentrations({"XH": 5000.0, "XN": 2500.0, "XI": 2500.0, **feed}),
     )
     plant = Plant("bm3", time_unit="d")
     plant.add_unit(unit)
     plant.add_influent("feed", model.influent(feed, Q=Q), to="film.in")
     solution = plant.solve(
-        t_span=(0.0, t_end), y0=plant.initial_state(), params=params,
+        t_span=(0.0, t_end),
+        y0=plant.initial_state(),
+        params=params,
         t_eval=jnp.asarray([t_end]),
     )
     rows, thickness = unit._split(jnp.asarray(np.asarray(solution.state)[-1]))
@@ -423,9 +423,9 @@ def test_with_a_trace_of_mixing_the_film_reproduces_m1(solved_mixed, cn_in):
     """
     got, expected = solved_mixed[cn_in], PUBLISHED[cn_in]["M1"]
     for output in OUTPUTS:
-        assert got[output] == pytest.approx(
-            expected[OUTPUTS.index(output)], rel=MIXED_REL
-        ), f"{CASES[cn_in]} case: {output} = {got[output]:.4f}, M1 published {expected}"
+        assert got[output] == pytest.approx(expected[OUTPUTS.index(output)], rel=MIXED_REL), (
+            f"{CASES[cn_in]} case: {output} = {got[output]:.4f}, M1 published {expected}"
+        )
 
 
 def test_with_a_trace_of_mixing_the_film_reproduces_ws_high_case(solved_mixed_through_pores):
@@ -437,6 +437,6 @@ def test_with_a_trace_of_mixing_the_film_reproduces_ws_high_case(solved_mixed_th
     """
     got, expected = solved_mixed_through_pores, PUBLISHED[30.0]["W"]
     for output in OUTPUTS:
-        assert got[output] == pytest.approx(
-            expected[OUTPUTS.index(output)], rel=MIXED_REL
-        ), f"high N:COD case: {output} = {got[output]:.4f}, W published {expected}"
+        assert got[output] == pytest.approx(expected[OUTPUTS.index(output)], rel=MIXED_REL), (
+            f"high N:COD case: {output} = {got[output]:.4f}, W published {expected}"
+        )

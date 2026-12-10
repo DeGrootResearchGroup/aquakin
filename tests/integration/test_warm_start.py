@@ -60,7 +60,7 @@ def test_bsm2_warm_start_only_seeds_reactors():
         if name in _TANKS:
             assert not jnp.allclose(vec, cold_by_unit[name])  # overridden
         else:
-            assert jnp.allclose(vec, cold_by_unit[name])       # untouched
+            assert jnp.allclose(vec, cold_by_unit[name])  # untouched
 
 
 def test_bsm1_warm_start_shape_and_finite(asm1):
@@ -77,5 +77,4 @@ def test_bsm1_warm_start_shape_and_finite(asm1):
 def test_warm_start_accepts_explicit_model(asm1):
     """An explicit asm1_model gives the same result as auto-detection."""
     plant = build_bsm1(model=asm1)
-    assert jnp.allclose(bsm1_warm_start(plant),
-                        bsm1_warm_start(plant, asm1_model=asm1))
+    assert jnp.allclose(bsm1_warm_start(plant), bsm1_warm_start(plant, asm1_model=asm1))

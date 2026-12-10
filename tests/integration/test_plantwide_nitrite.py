@@ -72,15 +72,26 @@ def test_without_nitrite_every_process_runs_as_in_the_bio_p_level(nitrite, bio_p
         XGAOC=300.0, XGLY_GAOC=80.0, XPHA_GAOC_AC=30.0, XPHA_GAOC_PR=5.0,
         XGAOA=200.0, XGLY_GAOA=50.0, XPHA_GAOA_AC=10.0, XPHA_GAOA_PR=15.0,
     )  # fmt: skip
-    r_n = dict(zip(nitrite.reaction_names, np.asarray(
-        nitrite.rates(_vector(nitrite, state), nitrite.default_parameters(), _conditions(), 0)), strict=True))
+    r_n = dict(
+        zip(
+            nitrite.reaction_names,
+            np.asarray(
+                nitrite.rates(
+                    _vector(nitrite, state), nitrite.default_parameters(), _conditions(), 0
+                )
+            ),
+            strict=True,
+        )
+    )
     r_b = dict(zip(bio_p.reaction_names, np.asarray(
         bio_p.rates(_vector(bio_p, state), bio_p.default_parameters(), _conditions(), 0)), strict=True))  # fmt: skip
     split = [name for name in r_b if f"{name}_NO3_NO2" in r_n]
     assert len(split) == 11  # 3 heterotroph and 8 PAO anoxic processes (GAOs have none)
     for name, rate in r_b.items():
         if name in split:
-            assert r_n[f"{name}_NO3_NO2"] == pytest.approx(0.28 / 0.8 * rate, rel=1e-10, abs=1e-12), name
+            assert r_n[f"{name}_NO3_NO2"] == pytest.approx(
+                0.28 / 0.8 * rate, rel=1e-10, abs=1e-12
+            ), name
             assert r_n[f"{name}_NO2_N2"] == 0.0, name
         elif name in r_n:
             assert r_n[name] == pytest.approx(rate, rel=1e-10, abs=1e-12), name
@@ -163,8 +174,12 @@ def test_nitrifier_decay_is_the_werf_measurement(nitrite, T):
     p = {k: float(nitrite.default_parameters()[i]) for k, i in nitrite.param_index.items()}
     aerobic = 8.0 / (p["KO2_H"] + 8.0)
     switch = aerobic + p["eta_b_NOX_AUT"] * 0.0 + p["eta_b_AN"] * (1.0 - aerobic)
-    assert rates["decay_of_XAOB"] == pytest.approx(0.17 * 1.029 ** (T - 293.15) * switch * 100.0, rel=1e-10)
-    assert rates["decay_of_XNOB"] == pytest.approx(0.089 * 1.036 ** (T - 293.15) * switch * 50.0, rel=1e-10)
+    assert rates["decay_of_XAOB"] == pytest.approx(
+        0.17 * 1.029 ** (T - 293.15) * switch * 100.0, rel=1e-10
+    )
+    assert rates["decay_of_XNOB"] == pytest.approx(
+        0.089 * 1.036 ** (T - 293.15) * switch * 50.0, rel=1e-10
+    )
     if T == 283.15:
         assert rates["decay_of_XAOB"] / (switch * 100.0) == pytest.approx(0.128, abs=5e-4)
         assert rates["decay_of_XNOB"] / (switch * 50.0) == pytest.approx(0.062, abs=5e-4)
@@ -178,10 +193,22 @@ def test_anammox_growth_is_hao_at_30_and_20_c(nitrite):
     quote 0.03). theta is rounded to 10 figures, hence rel=1e-8."""
     state = dict(SO2=0.02, SNH4=0.1, SNO2=0.2, SPO4=5.0, XAMX=100.0)
     p = {k: float(nitrite.default_parameters()[i]) for k, i in nitrite.param_index.items()}
-    terms = 0.1 / (0.07 + 0.1) * 0.2 / (0.05 + 0.2) * 0.01 / (0.01 + 0.02) * 5.0 / (p["KP_H"] + 5.0) * 100.0
+    terms = (
+        0.1
+        / (0.07 + 0.1)
+        * 0.2
+        / (0.05 + 0.2)
+        * 0.01
+        / (0.01 + 0.02)
+        * 5.0
+        / (p["KP_H"] + 5.0)
+        * 100.0
+    )
     arrhenius = np.exp(-70000.0 / 8.314 * (1.0 / 293.15 - 1.0 / 303.15))
     assert 0.072 * arrhenius == pytest.approx(0.028, abs=5e-4)
-    assert _rates_at(nitrite, state, 303.15, 7.0)["growth_of_anammox"] == pytest.approx(0.072 * terms, rel=1e-8)
+    assert _rates_at(nitrite, state, 303.15, 7.0)["growth_of_anammox"] == pytest.approx(
+        0.072 * terms, rel=1e-8
+    )
     assert _rates_at(nitrite, state, 293.15, 7.0)["growth_of_anammox"] == pytest.approx(
         0.072 * arrhenius * terms, rel=1e-8
     )
@@ -196,7 +223,13 @@ def _net_max_growth(nitrite, T):
     big = 1e9
     state = dict(SO2=big, SNH4=big, SNO2=big, SPO4=big, XAOB=1.0, XNOB=1.0)
     conditions = {"T": jnp.asarray([T]), "pH": jnp.asarray([7.0])}
-    r = dict(zip(nitrite.reaction_names, np.asarray(nitrite.rates(_vector(nitrite, state), p, conditions, 0)), strict=True))
+    r = dict(
+        zip(
+            nitrite.reaction_names,
+            np.asarray(nitrite.rates(_vector(nitrite, state), p, conditions, 0)),
+            strict=True,
+        )
+    )
     return r["growth_of_AOB"] - r["decay_of_XAOB"], r["growth_of_NOB"] - r["decay_of_XNOB"]
 
 
@@ -222,7 +255,9 @@ def test_net_growth_follows_kaelin_and_aob_overtake_nob_when_warm(nitrite):
 def _nitrifier_batch(nitrite):
     """An aerated AOB and NOB batch, without heterotrophs or anammox."""
     p = nitrite.default_parameters().at[nitrite.param_index["muAMX"]].set(0.0)
-    c = _vector(nitrite, dict(SO2=8.0, SNH4=40.0, SNO3=1.0, SIC=500.0, SPO4=50.0, XAOB=30.0, XNOB=20.0))
+    c = _vector(
+        nitrite, dict(SO2=8.0, SNH4=40.0, SNO3=1.0, SIC=500.0, SPO4=50.0, XAOB=30.0, XNOB=20.0)
+    )
     reactor = aquakin.BatchReactor(
         nitrite,
         aquakin.SpatialConditions.uniform(T=T20, pH=PH),

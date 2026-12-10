@@ -211,7 +211,9 @@ def test_methods_that_take_the_model_work_on_a_loaded_fit(fits, shared_decay_rea
     C0 = model.default_concentrations()
     t = jnp.asarray([1.0, 5.0])
     band = loaded.predictive_band(shared_decay_reactor, C0, t, n_draw=8)
-    np.testing.assert_array_equal(band.median, fit.predictive_band(shared_decay_reactor, C0, t, n_draw=8).median)
+    np.testing.assert_array_equal(
+        band.median, fit.predictive_band(shared_decay_reactor, C0, t, n_draw=8).median
+    )
 
 
 def test_sampling_a_loaded_fit_asks_for_the_fit(fits, shared_decay_reactor, tmp_path):

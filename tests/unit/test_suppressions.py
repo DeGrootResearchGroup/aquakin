@@ -155,7 +155,9 @@ def _swallows(handler):
 def broad_excepts(source):
     """The line numbers of the broad ``except`` handlers in ``source`` that raise nothing."""
     tree = ast.parse(source)
-    return sorted(n.lineno for n in ast.walk(tree) if isinstance(n, ast.ExceptHandler) and _swallows(n))
+    return sorted(
+        n.lineno for n in ast.walk(tree) if isinstance(n, ast.ExceptHandler) and _swallows(n)
+    )
 
 
 def broad_except_counts(root=ROOT):
@@ -213,7 +215,7 @@ def test_broad_excepts_do_not_grow():
 
 # --- the checks themselves ----------------------------------------------------
 
-SUPPRESSIONS = '''
+SUPPRESSIONS = """
 import x  # noqa: F401 - re-exported
 import y  # noqa: F401
 import z  # noqa
@@ -229,7 +231,7 @@ if e:  # pragma: no cover - only without pandas
 s = "# noqa"
 g = 1  # pragma: no mutate
 h = 2  # pragma: no mutate - an unused default, no test can see it
-'''
+"""
 
 
 def test_unexplained_suppressions_finds_each_kind():
@@ -243,7 +245,7 @@ def test_unexplained_suppressions_finds_each_kind():
     ]
 
 
-FILTERS = '''
+FILTERS = """
 import warnings
 with warnings.catch_warnings():
     warnings.simplefilter("ignore", FutureWarning)
@@ -255,14 +257,14 @@ with warnings.catch_warnings():
     warnings.simplefilter("ignore")
 warnings.simplefilter("ignore")  # expected: a deprecated keyword
 warnings.simplefilter("error")
-'''
+"""
 
 
 def test_unexplained_warning_filters_wants_a_comment_beside_the_filter():
     assert unexplained_warning_filters(FILTERS) == [4]
 
 
-HANDLERS = '''
+HANDLERS = """
 try:
     f()
 except Exception:
@@ -288,7 +290,7 @@ try:
     f()
 except ValueError:
     pass
-'''
+"""
 
 
 def test_broad_excepts_counts_only_the_swallowing_broad_handlers():

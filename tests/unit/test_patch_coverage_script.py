@@ -186,7 +186,9 @@ def two_mains(tmp_path):
 def test_a_name_that_is_a_file_in_both_packages_is_refused(pc, two_mains):
     """``__main__.py`` under both sources could be either file, so the report
     is refused rather than read as the first one found."""
-    with pytest.raises(ValueError, match=r"'__main__.py', which is aquakin/__main__.py and aquakin_ui/__main__.py"):
+    with pytest.raises(
+        ValueError, match=r"'__main__.py', which is aquakin/__main__.py and aquakin_ui/__main__.py"
+    ):
         pc.line_states(_main_report("__main__.py"), two_mains)
 
 
@@ -259,5 +261,7 @@ def test_an_ambiguous_report_stops_the_check_with_the_advice(pc, repo, capsys):
     assert "coverage.xml: the report names '__main__.py'" in out
     assert "measure with a bare `--cov`" in out
     (repo / "coverage.xml").write_text(_main_report("aquakin/__main__.py", sources=()))
-    subprocess.run(["git", "add", "-N", "aquakin/__main__.py", "aquakin_ui/__main__.py"], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "add", "-N", "aquakin/__main__.py", "aquakin_ui/__main__.py"], cwd=repo, check=True
+    )
     assert pc.main(["--base", "HEAD"]) == 0

@@ -165,7 +165,10 @@ def test_the_comma_decimal_style_is_what_a_comma_decimal_spreadsheet_opens():
 
     with tempfile.TemporaryDirectory() as folder:
         path = write_trajectory(
-            Path(folder) / "s.csv", [0.5], {"a.Q": [1e-05], "b": [2.25]}, style="excel-comma-decimal"
+            Path(folder) / "s.csv",
+            [0.5],
+            {"a.Q": [1e-05], "b": [2.25]},
+            style="excel-comma-decimal",
         )
         assert path.read_text() == "t;a.Q;b\n0,5;1e-05;2,25\n"
 

@@ -100,7 +100,9 @@ def random_plant(model, rng):
         "SALK": 7.0,
         "SO": 0.0,
     }
-    influent = model.influent({s: float(v) for s, v in feed.items()}, Q=float(rng.uniform(1e3, 2e4)))
+    influent = model.influent(
+        {s: float(v) for s, v in feed.items()}, Q=float(rng.uniform(1e3, 2e4))
+    )
     plant.add_influent("feed", influent, to="head.fresh")
     return plant
 
@@ -149,7 +151,9 @@ def check_steady_state(model, seed):
     assert steady.converged, f"{plant.name} (seed {seed}): the steady solve did not converge"
     final = plant.solve(t_span=(0.0, SETTLE), t_eval=jnp.asarray([SETTLE])).state[-1]
     at_steady, settled = plant.named_state(steady.state), plant.named_state(final)
-    pairs = [(f"{u}.{s}", at_steady[u][s], v) for u, states in settled.items() for s, v in states.items()]
+    pairs = [
+        (f"{u}.{s}", at_steady[u][s], v) for u, states in settled.items() for s, v in states.items()
+    ]
     largest = max(abs(v) for _, _, v in pairs)
     off = [
         f"{name}: {a!r} at steady state, {b!r} after {SETTLE:g} days"

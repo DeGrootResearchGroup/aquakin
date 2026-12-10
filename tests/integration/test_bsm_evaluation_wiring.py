@@ -33,7 +33,11 @@ def test_the_bsm1_energy_terms_follow_their_definitions(held_bsm1):
     plant, sol, ev = held_bsm1
 
     assert ev.aerated_tanks == ["tank3", "tank4", "tank5"]
-    ae = BSM1_DO_SATURATION / 1800.0 * sum(v * k for v, k in zip(BSM1_TANK_VOLUMES, BSM1_KLA, strict=True))
+    ae = (
+        BSM1_DO_SATURATION
+        / 1800.0
+        * sum(v * k for v, k in zip(BSM1_TANK_VOLUMES, BSM1_KLA, strict=True))
+    )
     q_a = BSM1_INTERNAL_RECYCLE_RATIO * BSM1_Q_AVG
     q_r = BSM1_EXTERNAL_RECYCLE_RATIO * BSM1_Q_AVG
     pe = 0.004 * q_a + 0.008 * q_r + 0.05 * BSM1_WASTAGE_FLOW

@@ -46,11 +46,15 @@ def test_several_outputs_a_callable_and_a_time_unit(cstr_plant):
     """A list of outputs stacks one row each (the second, B, sees A through the
     decay); a callable of the final state gives the same rows; t_span and t_eval
     in minutes report t in minutes and give the adjoint of the run in seconds."""
-    both = cstr_plant.adjoint_trajectory([("tank", "A"), ("tank", "B")], (0.0, _T), _TEVAL, **_TIGHT)
+    both = cstr_plant.adjoint_trajectory(
+        [("tank", "A"), ("tank", "B")], (0.0, _T), _TEVAL, **_TIGHT
+    )
     single = cstr_plant.adjoint_trajectory(("tank", "B"), (0.0, _T), _TEVAL, **_TIGHT)
     np.testing.assert_allclose(both.lam[1], single.lam, rtol=1e-13, atol=0)
     assert both.by_unit()["tank"].shape == (2, 4, 2)
-    by_fn = cstr_plant.adjoint_trajectory(lambda y: jnp.stack([y[0], y[1]]), (0.0, _T), _TEVAL, **_TIGHT)
+    by_fn = cstr_plant.adjoint_trajectory(
+        lambda y: jnp.stack([y[0], y[1]]), (0.0, _T), _TEVAL, **_TIGHT
+    )
     np.testing.assert_allclose(by_fn.lam, both.lam, rtol=1e-13, atol=0)
 
     in_min = cstr_plant.adjoint_trajectory(
@@ -118,7 +122,9 @@ def test_bsm1_intermediate_adjoint_matches_segment_chaining(asm1):
     y0 = bsm1_warm_start(plant)
     T = 0.2
     kw = dict(rtol=1e-8, atol=1e-11)
-    out = plant.adjoint_trajectory(("tank5", "SNH"), (0.0, T), jnp.array([0.0, 0.1, T]), y0=y0, **kw)
+    out = plant.adjoint_trajectory(
+        ("tank5", "SNH"), (0.0, T), jnp.array([0.0, 0.1, T]), y0=y0, **kw
+    )
     target = plant.state_from_named({"tank5": {"SNH": 1.0}}, base=jnp.zeros_like(y0))
 
     seg = jax.grad(lambda ya: plant.solve((0.1, T), y0=ya, **kw).state[-1] @ target)(out.states[1])

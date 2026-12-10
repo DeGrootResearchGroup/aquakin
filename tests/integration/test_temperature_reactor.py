@@ -25,7 +25,7 @@ def test_batch_slower_in_the_cold(asm1):
     ss = asm1.species_index["SS"]
     SS_20 = float(_batch_final(asm1, 293.15)[ss])
     SS_10 = float(_batch_final(asm1, 283.15)[ss])
-    assert SS_10 > SS_20 + 1.0   # slower consumption -> more SS left in the cold
+    assert SS_10 > SS_20 + 1.0  # slower consumption -> more SS left in the cold
 
 
 def test_batch_matches_uncorrected_at_reference(asm1):
@@ -33,6 +33,7 @@ def test_batch_matches_uncorrected_at_reference(asm1):
     model (temperature is unity at ref_T)."""
     # Build an ASM1 with the corrections stripped, compare final states at 20 °C.
     import dataclasses
+
     bare = dataclasses.replace(asm1, temperature_corrections=[])
     cond = aquakin.SpatialConditions.uniform(T=293.15)
     C0 = asm1.concentrations(SS=50.0, SO=8.0, XB_H=800.0)

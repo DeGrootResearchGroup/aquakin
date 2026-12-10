@@ -6,6 +6,7 @@ subprocess: importing aquakin into a process that has already imported JAX at
 the default float32 (or with ``JAX_ENABLE_X64`` set off) emits a one-time
 warning so the side effect is not silent; a plain fresh import is silent.
 """
+
 import subprocess
 import sys
 from pathlib import Path
@@ -37,13 +38,18 @@ print("WARNED", warned)
 
 def _run(preamble: str = "", env: dict | None = None):
     import os
+
     e = dict(os.environ)
-    e.pop("JAX_ENABLE_X64", None)         # start from a clean default
+    e.pop("JAX_ENABLE_X64", None)  # start from a clean default
     if env:
         e.update(env)
     proc = subprocess.run(
         [sys.executable, "-c", _SCRIPT.format(root=_ROOT, preamble=preamble)],
-        capture_output=True, text=True, env=e, timeout=180)
+        capture_output=True,
+        text=True,
+        env=e,
+        timeout=180,
+    )
     assert proc.returncode == 0, proc.stderr
     out = dict(line.split(" ", 1) for line in proc.stdout.splitlines() if " " in line)
     return out["X64"].strip() == "True", out["WARNED"].strip() == "True"

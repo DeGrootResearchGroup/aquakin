@@ -140,7 +140,9 @@ def test_the_schema_accepts_both_keys(tmp_path):
     path = tmp_path / "m.yaml"
     path.write_text(
         "parameters_reference: 'Henze et al. (1987)'\n"
-        + _MODEL.replace("precipitation:\n  minerals:\n    - {name: M, rate_constant: {value: 20.0}}\n", "")
+        + _MODEL.replace(
+            "precipitation:\n  minerals:\n    - {name: M, rate_constant: {value: 20.0}}\n", ""
+        )
     )
     model = aquakin.load_model_from_file(path)
     assert sorted(model.param_index) == ["K2", "K3", "k", "r.kr"]

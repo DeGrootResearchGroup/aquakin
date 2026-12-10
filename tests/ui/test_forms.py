@@ -35,7 +35,9 @@ def test_rows_come_from_the_catalogue(bsm1_flowsheet):
 def test_an_unedited_form_gives_back_the_same_plant(bsm1_flowsheet):
     before = Plant.from_spec(bsm1_flowsheet.to_spec(), base_dir=PROJECTS / "bsm1").to_spec()
     for uid in list(bsm1_flowsheet.units):
-        label, settings = forms.read_rows(bsm1_flowsheet, uid, forms.rows_for(bsm1_flowsheet, uid, _info))
+        label, settings = forms.read_rows(
+            bsm1_flowsheet, uid, forms.rows_for(bsm1_flowsheet, uid, _info)
+        )
         bsm1_flowsheet.apply(uid, settings, label)
     after = Plant.from_spec(bsm1_flowsheet.to_spec(), base_dir=PROJECTS / "bsm1").to_spec()
     assert after == before
@@ -306,7 +308,9 @@ def test_a_pump_map_entry_may_be_an_expression_with_commas_inside():
 def _feed(ui_catalog, composition, **settings):
     doc = Flowsheet(ui_catalog, "feed")
     feed = doc.add(
-        "influent", {"x": 0, "y": 0}, {"model": "asm1", "Q": 1000.0, "composition": composition, **settings}
+        "influent",
+        {"x": 0, "y": 0},
+        {"model": "asm1", "Q": 1000.0, "composition": composition, **settings},
     )
     return doc, feed
 
@@ -391,7 +395,11 @@ def test_setpoint_expressions_are_shown_and_read_back_as_text(bsm1_flowsheet):
     """The clarifier underflow and a pump flow of BSM1 written as expressions:
     the form shows the text, gives it back unchanged, and the plant it describes
     builds with them."""
-    bsm1_flowsheet.apply("clarifier", {**bsm1_flowsheet.units["clarifier"].settings, "underflow_Q": "18831 + 385*sin(2*pi*t)"}, None)
+    bsm1_flowsheet.apply(
+        "clarifier",
+        {**bsm1_flowsheet.units["clarifier"].settings, "underflow_Q": "18831 + 385*sin(2*pi*t)"},
+        None,
+    )
     split = bsm1_flowsheet.units["tank5_split"].settings
     flows = {**split["output_port_flows"]}
     port = next(iter(flows))
@@ -491,7 +499,9 @@ def test_a_reagent_composed_in_the_form_builds_that_reagent(dosing):
 def test_an_unreadable_composition_entry_is_named(dosing, entries, message):
     dosing.apply("dose", {"flow": 2.0, "reagent": {"model": "asm1"}}, None)
     rows = _reagent_rows(dosing, "asm1", entries=entries)
-    with pytest.raises(forms.FieldError, match=f"^Reagent composition: {re.escape(message)}$") as caught:
+    with pytest.raises(
+        forms.FieldError, match=f"^Reagent composition: {re.escape(message)}$"
+    ) as caught:
         forms.read_rows(dosing, "dose", rows)
     assert caught.value.key == "reagent.composition"
 
@@ -732,7 +742,9 @@ def test_a_new_sbr_is_drawn_with_an_empty_table_and_no_settling_model(ui_catalog
     )
     rows = _rows(doc, "s")
     assert rows["phases"]["value"] == [] and rows["phases"]["label"] == "Phases *"
-    assert rows["settling.kind"]["value"] == "" and rows["settling.kind"]["placeholder"] == "required"
+    assert (
+        rows["settling.kind"]["value"] == "" and rows["settling.kind"]["placeholder"] == "required"
+    )
     assert not any(k.startswith("settling.") and k != "settling.kind" for k in rows)
     _, settings = forms.read_rows(doc, "s", forms.rows_for(doc, "s", _info))
     assert "phases" not in settings and "settling" not in settings
@@ -798,7 +810,9 @@ def test_constants_edited_in_the_form_build_that_controller(controllers):
 
 def test_constants_all_left_blank_read_back_unset(controllers):
     rows = forms.rows_for(controllers, "loop", _info)
-    rows = [{**r, "value": [{"name": "", "value": ""}]} if r["key"] == "constants" else r for r in rows]
+    rows = [
+        {**r, "value": [{"name": "", "value": ""}]} if r["key"] == "constants" else r for r in rows
+    ]
     _, settings = forms.read_rows(controllers, "loop", rows)
     assert "constants" not in settings
 
@@ -868,7 +882,9 @@ def test_another_model_moves_a_units_settings_and_its_aerated_species():
     moved = forms.with_model(aerated, "asm3", _info("asm3"))
     assert moved == {"model": "asm3", "volume": 1.0, "aeration": {"kla": 240.0, "species": "SO2"}}
     assert aerated["model"] == "asm1"  # a copy
-    assert forms.with_model(aerated, "asm1_ammonia_limitation", _info("asm1_ammonia_limitation")) == {
+    assert forms.with_model(
+        aerated, "asm1_ammonia_limitation", _info("asm1_ammonia_limitation")
+    ) == {
         **aerated,
         "model": "asm1_ammonia_limitation",
     }
@@ -898,7 +914,8 @@ def test_units_across_a_translator_keep_their_own_model(ui_catalog):
     assert {"tank1", "tank5", "settler"} <= doc.wired_without_translator("tank5")
     doc.units["tank1"].settings["model"] = "asm3"
     on_asm1 = [
-        u for u in doc.wired_without_translator("tank1")
+        u
+        for u in doc.wired_without_translator("tank1")
         if doc.units[u].settings.get("model") == "asm1_bsm2"
     ]
     assert doc.other_models("tank1") == [{"model": "asm1_bsm2", "count": len(on_asm1)}]
@@ -912,8 +929,13 @@ def test_each_output_stream_has_a_name_field_suggesting_the_roles(bsm1_flowsheet
     overflow = rows["stream.overflow"]
     assert (overflow["widget"], overflow["value"]) == ("combo", "effluent")
     assert overflow["items"] == [
-        "effluent", "wastage", "ras", "internal_recycle",
-        "primary_sludge", "thickener_underflow", "disposal_sludge",
+        "effluent",
+        "wastage",
+        "ras",
+        "internal_recycle",
+        "primary_sludge",
+        "thickener_underflow",
+        "disposal_sludge",
     ]
     assert overflow["label"] == "Name of the overflow stream" and not overflow["advanced"]
     assert rows["stream.underflow"]["value"] == ""
@@ -935,7 +957,10 @@ def test_stream_names_are_read_and_applied_and_a_name_means_one_stream(bsm1_flow
 
     # A name another unit's stream has, or two of this unit's, is refused.
     next(r for r in rows if r["key"] == "stream.underflow")["value"] = "ras"
-    with pytest.raises(forms.FieldError, match=r"^Name of the underflow stream: ras already names underflow_split\.ras$") as caught:
+    with pytest.raises(
+        forms.FieldError,
+        match=r"^Name of the underflow stream: ras already names underflow_split\.ras$",
+    ) as caught:
         forms.stream_names(doc, "clarifier", rows)
     assert caught.value.key == "stream.underflow"
     next(r for r in rows if r["key"] == "stream.underflow")["value"] = "out"
@@ -970,7 +995,9 @@ def test_an_influents_lab_measurements_are_named_numbers_that_build_it(ui_catalo
     built = build_unit("influent", feed, settings)
     states = characterize_lab(built.model, settings["lab"], settings["fractions"])
     C = built.at(0.0).C
-    assert {sp: float(C[i]) for sp, i in built.model.species_index.items() if sp in states} == states
+    assert {
+        sp: float(C[i]) for sp, i in built.model.species_index.items() if sp in states
+    } == states
 
 
 # -- an activated-sludge tank's zone table ------------------------------------
@@ -1001,14 +1028,22 @@ def test_a_tanks_zones_are_a_table_of_volumes_and_aeration(tank):
     rows = _rows(tank, "basin")
     zones = rows["zones"]
     assert zones["widget"] == "records" and zones["item"] == "zone"
-    assert [f["name"] for f in zones["fields"]] == ["name", "volume", "aerated", "kla", "do_setpoint"]
+    assert [f["name"] for f in zones["fields"]] == [
+        "name",
+        "volume",
+        "aerated",
+        "kla",
+        "do_setpoint",
+    ]
     fields = {f["name"]: f for f in zones["fields"]}
     assert fields["volume"]["suffix"] == "m³" and fields["kla"]["suffix"] == "1/d"
     assert zones["value"] == [
         {"name": "anox", "volume": "1000", "aerated": False, "kla": "", "do_setpoint": ""},
         {"name": "aer", "volume": "2000", "aerated": True, "kla": "", "do_setpoint": "2"},
     ]
-    assert rows["internal_recycle"]["value"] == "3000" and rows["internal_recycle"]["suffix"] == "m³/d"
+    assert (
+        rows["internal_recycle"]["value"] == "3000" and rows["internal_recycle"]["suffix"] == "m³/d"
+    )
     assert rows["aeration.mode"]["value"] == "kla"
 
 

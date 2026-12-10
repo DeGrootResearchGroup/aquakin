@@ -18,7 +18,9 @@ def cff():
 
 BUGGY = "def double(x):\n    return x + 2\n"
 FIXED = "def double(x):\n    return 2 * x\n"
-OLD_TEST = "from aquakin.calc import double\n\n\ndef test_zero():\n    assert double(0) == 0 or True\n"
+OLD_TEST = (
+    "from aquakin.calc import double\n\n\ndef test_zero():\n    assert double(0) == 0 or True\n"
+)
 REGRESSION = "from aquakin.calc import double\n\n\ndef test_double():\n    assert double(5) == 10\n"
 WEAK = "from aquakin.calc import double\n\n\ndef test_double_runs():\n    assert double(2) == 4\n"
 NEEDS_FIX = "from aquakin.calc import triple\n\n\ndef test_triple():\n    assert triple(2) == 6\n"
@@ -86,7 +88,9 @@ def test_a_strengthened_existing_test_is_run(repo, cff, capsys):
     repo.commit(
         {
             "aquakin/calc.py": FIXED,
-            "tests/test_calc.py": OLD_TEST.replace("== 0 or True", "== 0\n    assert double(1) == 2"),
+            "tests/test_calc.py": OLD_TEST.replace(
+                "== 0 or True", "== 0\n    assert double(1) == 2"
+            ),
             "changelog.d/+double.fixed.md": "Fixed double.\n",
         }
     )

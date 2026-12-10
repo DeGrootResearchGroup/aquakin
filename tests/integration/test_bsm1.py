@@ -33,16 +33,28 @@ from aquakin.plant.influent import InfluentSeries
 def constant_influent(asm1):
     """Constant inlet at the documented BSM1 average composition."""
     from aquakin.plant.bsm.bsm1 import BSM1_Q_AVG
+
     n_t = 2
     t = jnp.asarray([0.0, 100.0])
     Q = jnp.full((n_t,), BSM1_Q_AVG)
     # The documented Table 5.1 inlet composition (rest = model defaults).
-    C0 = asm1.concentrations({
-        "SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32,
-        "XB_H": 28.17, "XB_A": 0.0, "XP": 0.0,
-        "SO": 0.0, "SNO": 0.0, "SNH": 31.56,
-        "SND": 6.95, "XND": 10.59, "SALK": 7.0,
-    })
+    C0 = asm1.concentrations(
+        {
+            "SI": 30.0,
+            "SS": 69.5,
+            "XI": 51.2,
+            "XS": 202.32,
+            "XB_H": 28.17,
+            "XB_A": 0.0,
+            "XP": 0.0,
+            "SO": 0.0,
+            "SNO": 0.0,
+            "SNH": 31.56,
+            "SND": 6.95,
+            "XND": 10.59,
+            "SALK": 7.0,
+        }
+    )
     C = jnp.tile(C0, (n_t, 1))
     return InfluentSeries(t=t, Q=Q, C=C, model=asm1)
 
@@ -51,7 +63,8 @@ def _run(plant, t_end=30.0, n_save=4, **kwargs):
     return plant.solve(
         t_span=(0.0, t_end),
         t_eval=jnp.linspace(0.0, t_end, n_save),
-        rtol=1e-4, atol=1e-3,
+        rtol=1e-4,
+        atol=1e-3,
         **kwargs,
     )
 
@@ -88,9 +101,7 @@ def test_bsm1_builds_and_solves(sol_10d):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("use_takacs", [False, True])
-def test_recycle_presolve_makes_mopup_passes_irrelevant(
-    asm1, constant_influent, use_takacs
-):
+def test_recycle_presolve_makes_mopup_passes_irrelevant(asm1, constant_influent, use_takacs):
     """The recycle back-edges are seeded with their *exact* affine fixed point
     (``_resolve_recycle_concentrations``) before the Gauss-Seidel mop-up, so the
     BSM1 RHS is identical at 1, 2 and 10 mop-up passes -- the seed is already the
@@ -175,8 +186,11 @@ def test_bsm1_grad_through_plant(bsm1_plant):
         # dtmax cap -- the cap was only ever needed by the old through-the-solve
         # adjoint (diff.method="through_solve").
         sol = plant.solve(
-            t_span=(0.0, 5.0), t_eval=jnp.asarray([0.0, 5.0]),
-            params=params, rtol=1e-3, atol=1e-2,
+            t_span=(0.0, 5.0),
+            t_eval=jnp.asarray([0.0, 5.0]),
+            params=params,
+            rtol=1e-3,
+            atol=1e-2,
         )
         # Sum SNO across all tanks at endpoint (a quantity that depends
         # on every nitrification-related parameter).
@@ -212,8 +226,10 @@ def test_bsm1_takacs_reaches_steady_state(asm1, constant_influent):
     plant = build_bsm1(model=asm1, use_takacs=True)
     plant.add_influent("feed", constant_influent, to="inlet_mix.fresh")
     sol = plant.solve(
-        t_span=(0.0, 150.0), t_eval=jnp.asarray([0.0, 150.0]),
-        rtol=1e-4, atol=1e-3,
+        t_span=(0.0, 150.0),
+        t_eval=jnp.asarray([0.0, 150.0]),
+        rtol=1e-4,
+        atol=1e-3,
         integrator=aquakin.IntegratorConfig(max_steps=300_000),
     )
     assert jnp.all(jnp.isfinite(sol.state))
@@ -252,8 +268,10 @@ def test_bsm1_takacs_dry_weather_runs(asm1):
     plant = build_bsm1(model=asm1, use_takacs=True)
     plant.add_influent("feed", load_bsm1_influent("dry", asm1), to="inlet_mix.fresh")
     sol = plant.solve(
-        t_span=(0.0, 14.0), t_eval=jnp.linspace(0.0, 14.0, 8),
-        rtol=1e-4, atol=1e-3,
+        t_span=(0.0, 14.0),
+        t_eval=jnp.linspace(0.0, 14.0, 8),
+        rtol=1e-4,
+        atol=1e-3,
         integrator=aquakin.IntegratorConfig(max_steps=200_000),
     )
     assert jnp.all(jnp.isfinite(sol.state))
@@ -274,7 +292,7 @@ def test_metrics_compute_finite(asm1, bsm1_plant, sol_10d):
         assert val < 1e4, f"{key} unreasonably large: {val}"
 
     # TSS conversion.
-    tss = derived_TSS(sol.state[-1, :asm1.n_species], asm1)
+    tss = derived_TSS(sol.state[-1, : asm1.n_species], asm1)
     assert float(tss) > 0.0
 
 
@@ -307,8 +325,10 @@ def test_evaluate_bsm1_indices(asm1, constant_influent):
     plant.add_influent("feed", constant_influent, to="inlet_mix.fresh")
     # Settle toward steady state so the indices are representative.
     sol = plant.solve(
-        t_span=(0.0, 60.0), t_eval=jnp.linspace(50.0, 60.0, 6),
-        rtol=1e-4, atol=1e-3,
+        t_span=(0.0, 60.0),
+        t_eval=jnp.linspace(50.0, 60.0, 6),
+        rtol=1e-4,
+        atol=1e-3,
         integrator=aquakin.IntegratorConfig(max_steps=200_000),
     )
     ev = evaluate_bsm1(plant, sol)
@@ -321,8 +341,8 @@ def test_evaluate_bsm1_indices(asm1, constant_influent):
     assert ev.mixing_energy > 0.0
     # OCI is the updated BSM1 form AE + PE + ME + 5*sludge.
     assert ev.oci == pytest.approx(
-        ev.aeration_energy + ev.pumping_energy + ev.mixing_energy
-        + 5.0 * ev.sludge_production)
+        ev.aeration_energy + ev.pumping_energy + ev.mixing_energy + 5.0 * ev.sludge_production
+    )
     # The three aerated tanks (tanks 3-5) are counted.
     assert ev.aerated_tanks == ["tank3", "tank4", "tank5"]
 
@@ -343,10 +363,12 @@ def test_evaluate_bsm1_energy_terms_match_the_benchmark_definition(asm1, constan
     y0 = bsm1_warm_start(plant)
     sol = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y0]), plant=plant)
     ev = evaluate_bsm1(plant, sol, params=plant.default_parameters())
-    assert ev.aeration_energy == pytest.approx(8.0 * 1333.0 * (240.0 + 240.0 + 84.0) / 1800.0,
-                                               rel=1e-12)
-    assert ev.pumping_energy == pytest.approx(0.004 * 55338.0 + 0.008 * 18446.0 + 0.05 * 385.0,
-                                              rel=1e-12)
+    assert ev.aeration_energy == pytest.approx(
+        8.0 * 1333.0 * (240.0 + 240.0 + 84.0) / 1800.0, rel=1e-12
+    )
+    assert ev.pumping_energy == pytest.approx(
+        0.004 * 55338.0 + 0.008 * 18446.0 + 0.05 * 385.0, rel=1e-12
+    )
     assert ev.mixing_energy == pytest.approx(0.005 * 2000.0 * 24.0, rel=1e-12)
     assert ev.oci == pytest.approx(
         ev.aeration_energy + ev.pumping_energy + ev.mixing_energy + 5.0 * ev.sludge_production,
@@ -364,12 +386,11 @@ def test_evaluate_bsm1_on_single_point_steady_state(asm1, constant_influent):
     plant = build_bsm1(model=asm1)
     plant.add_influent("feed", constant_influent, to="inlet_mix.fresh")
     ss = plant.run_to_steady_state()
-    assert ss.solution.t.shape[0] == 1            # the degenerate single point
-    ev = evaluate_bsm1(plant, ss.solution)         # no ZeroDivisionError
-    for name in ("eqi", "oci", "aeration_energy", "pumping_energy",
-                 "sludge_production"):
+    assert ss.solution.t.shape[0] == 1  # the degenerate single point
+    ev = evaluate_bsm1(plant, ss.solution)  # no ZeroDivisionError
+    for name in ("eqi", "oci", "aeration_energy", "pumping_energy", "sludge_production"):
         v = getattr(ev, name)
         assert jnp.isfinite(v) and v > 0.0, name
     assert ev.oci == pytest.approx(
-        ev.aeration_energy + ev.pumping_energy + ev.mixing_energy
-        + 5.0 * ev.sludge_production)
+        ev.aeration_energy + ev.pumping_energy + ev.mixing_energy + 5.0 * ev.sludge_production
+    )

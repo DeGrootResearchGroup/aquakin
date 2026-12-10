@@ -326,10 +326,9 @@ values, or over a sweep of one or two parameters, evaluates each run as an
 A study's time integration takes the plant's default tolerances and step
 settings unless its `integrator:` block gives others. A `simulate` or
 `scenarios` study in time, and a `fisher`, `calibrate`, `profile` or `rank`
-study, may give any of `order` (3 or 5), `factormax`, `dtmax`, `max_steps` (the
-step budget) and `colored_jacobian` (`auto`, `true` or `false`), the settings
-of `IntegratorConfig`, and all but a `calibrate` or `profile` study (whose fit
-solves to the default tolerances) `rtol` and `atol`. A study that
+study, may give any of `rtol`, `atol`, `order` (3 or 5), `factormax`,
+`dtmax`, `max_steps` (the step budget) and `colored_jacobian` (`auto`, `true`
+or `false`), the settings of `IntegratorConfig`. A study that
 differentiates the solve (`calibrate`, `profile`, or a `fisher` or `rank` with
 `sensitivity: reverse`) also takes `adjoint_max_steps`, the step buffer of its
 gradient's discrete adjoint.

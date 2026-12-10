@@ -60,7 +60,16 @@ def _closure_over(value):
         (lambda h, x: setattr(h, "kept", functools.partial(max, x)), "root.kept.args[0]"),
         (lambda h, x: setattr(h, "kept", lambda y=x: y), "root.kept<defaults>[0]"),
     ],
-    ids=["attribute", "dict", "nested-sequence", "set", "dict-key", "closure", "partial", "default"],
+    ids=[
+        "attribute",
+        "dict",
+        "nested-sequence",
+        "set",
+        "dict-key",
+        "closure",
+        "partial",
+        "default",
+    ],
 )
 def test_a_tracer_is_found_where_it_is_kept(keep, path):
     holder = _Holder()

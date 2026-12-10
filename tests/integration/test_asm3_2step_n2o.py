@@ -8,6 +8,7 @@ stimulates the ND pathway) and peaks at intermediate dissolved oxygen (the
 Haldane DO term, maximum 1 at sqrt(K * KI)), and that AMO is Monod in free
 ammonia. COD/N/charge closure is covered by test_asm_continuity.py.
 """
+
 import jax.numpy as jnp
 import numpy as np
 
@@ -17,11 +18,25 @@ import aquakin
 def _final_n2o(net, DO, no2, pH=7.5, t_end=0.3):
     cond = aquakin.SpatialConditions.uniform(T=293.15, pH=pH)
     r = aquakin.BatchReactor(net, cond)
-    C0 = net.concentrations({"SO2": DO, "SNH4": 30.0, "SNO2": no2, "XAOB": 100.0,
-                             "XNOB": 0.0, "XH": 0.0, "XSTO": 0.0, "SS": 0.0,
-                             "SALK": 0.05})
-    sol = r.solve(C0, params=net.default_parameters(), t_span=(0.0, t_end),
-                  t_eval=jnp.linspace(0.0, t_end, 11))
+    C0 = net.concentrations(
+        {
+            "SO2": DO,
+            "SNH4": 30.0,
+            "SNO2": no2,
+            "XAOB": 100.0,
+            "XNOB": 0.0,
+            "XH": 0.0,
+            "XSTO": 0.0,
+            "SS": 0.0,
+            "SALK": 0.05,
+        }
+    )
+    sol = r.solve(
+        C0,
+        params=net.default_parameters(),
+        t_span=(0.0, t_end),
+        t_eval=jnp.linspace(0.0, t_end, 11),
+    )
     return np.asarray(sol.C_named("SN2O"))
 
 
@@ -64,8 +79,7 @@ def _f_do_nd(net, DO):
     fna = 20.0 / (1.0 + 10.0 ** (pH - pKa))
     K_fna = _param(net, "K_HNO2_AOB")
     K_oh = _param(net, "K_NH2OH_AOB")
-    pre = (_param(net, "q_AOB_N2O_ND") * 1.0 / (1.0 + K_oh) * fna / (fna + K_fna)
-           * 100.0)
+    pre = _param(net, "q_AOB_N2O_ND") * 1.0 / (1.0 + K_oh) * fna / (fna + K_fna) * 100.0
     return _rate(net, _ND, conc, pH=pH) / pre
 
 
@@ -102,8 +116,14 @@ def test_amo_is_monod_in_free_ammonia(asm3_2step_n2o):
     for pH, r in ((7.0, r_low), (8.0, r_high)):
         s_nh3 = 5.0 / (1.0 + 10.0 ** (pKa - pH))
         K = _param(asm3_2step_n2o, "K_NH3_AOB")
-        expected = (_param(asm3_2step_n2o, "q_AOB_AMO") * 8.0 / (8.0 + _param(asm3_2step_n2o, "K_O2_AOB_1"))
-                    * s_nh3 / (s_nh3 + K) * 100.0)
+        expected = (
+            _param(asm3_2step_n2o, "q_AOB_AMO")
+            * 8.0
+            / (8.0 + _param(asm3_2step_n2o, "K_O2_AOB_1"))
+            * s_nh3
+            / (s_nh3 + K)
+            * 100.0
+        )
         np.testing.assert_allclose(r, expected, rtol=1e-10)
 
 

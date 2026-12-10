@@ -51,9 +51,7 @@ def tiny_sol(tiny):
 @pytest.fixture(scope="module")
 def tiny_sol_t3(tiny):
     """The shared reactor's solve from A = 1 over (0, 1), at three ``t_eval`` points."""
-    return tiny.solve(
-        jnp.array([1.0, 0.0]), t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 3)
-    )
+    return tiny.solve(jnp.array([1.0, 0.0]), t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 3))
 
 
 def test_64bit_precision_enabled():
@@ -97,7 +95,11 @@ def test_solve_rejects_bad_c0_shape(simple_model, tiny):
 def test_solve_rejects_bad_params_shape(simple_model, tiny):
     r = tiny
     with pytest.raises(ValueError, match="params has shape"):
-        r.solve(jnp.zeros(simple_model.n_species), params=jnp.zeros(simple_model.n_params + 1), t_span=(0.0, 1.0))
+        r.solve(
+            jnp.zeros(simple_model.n_species),
+            params=jnp.zeros(simple_model.n_params + 1),
+            t_span=(0.0, 1.0),
+        )
 
 
 def test_solve_requires_t_span(tiny):
@@ -192,7 +194,9 @@ def test_well_mixed_limit_matches_batch(simple_model, uniform_conditions, tiny):
     C0 = jnp.array([1.0, 0.0])
     t_eval = jnp.linspace(0.0, 5.0, 6)
     bio = r.solve(C0, t_span=(0.0, 5.0), t_eval=t_eval)
-    bat = batch.solve(C0, t_span=(0.0, 5.0), t_eval=t_eval, params=simple_model.default_parameters())
+    bat = batch.solve(
+        C0, t_span=(0.0, 5.0), t_eval=t_eval, params=simple_model.default_parameters()
+    )
     assert np.allclose(
         np.asarray(bio.C_named("A")), np.asarray(bat.C_named("A")), rtol=1e-5, atol=1e-7
     )
@@ -275,7 +279,9 @@ def test_a_solve_over_a_new_time_span_reuses_the_compiled_solve(
     after one solve, solves over (0, 2), (0, 1) and (1, 2) compile nothing and
     add no cache entry, and the solve over (0, 2) equals the one over (0, 1)
     continued from its final profile over (1, 2)."""
-    r = _tiny(simple_model, uniform_conditions, settings=aquakin.SolverSettings(rtol=1e-10, atol=1e-12))
+    r = _tiny(
+        simple_model, uniform_conditions, settings=aquakin.SolverSettings(rtol=1e-10, atol=1e-12)
+    )
     C0 = simple_model.concentrations({"A": 1.0})
     # The same steps over (0, 0.5) and (0.5, 0.7) first, so the eager slicing and
     # the start from a full profile have run once too.
@@ -298,13 +304,15 @@ def test_construct_and_solve_inside_jit(simple_model, uniform_conditions):
 
     def final_A(k, atol=None):
         p = simple_model.default_parameters().at[ki].set(k)
-        return _tiny(simple_model, uniform_conditions, settings=aquakin.SolverSettings(atol=atol)).solve(C0, (0.0, 5.0), params=p).C_named("A")[-1]
+        return (
+            _tiny(simple_model, uniform_conditions, settings=aquakin.SolverSettings(atol=atol))
+            .solve(C0, (0.0, 5.0), params=p)
+            .C_named("A")[-1]
+        )
 
     eager = final_A(0.1)
     np.testing.assert_allclose(jax.jit(final_A)(0.1), eager, rtol=1e-8)
-    np.testing.assert_allclose(
-        jax.jit(final_A)(0.1, 1e-10), final_A(0.1, 1e-10), rtol=1e-8
-    )
+    np.testing.assert_allclose(jax.jit(final_A)(0.1, 1e-10), final_A(0.1, 1e-10), rtol=1e-8)
 
 
 def test_default_fixed_mask_check_inside_jit(simple_model, uniform_conditions):

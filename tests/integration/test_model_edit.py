@@ -112,14 +112,34 @@ def test_a_syntax_error_is_reported_with_its_position():
 @pytest.mark.parametrize(
     "text, kind, error, position, unknown",
     [
-        ("k_new * [SS]", "rate", "'k_new' is not a parameter or named expression of asm1", 0,
-         {"species": [], "parameters": ["k_new"], "conditions": []}),
-        ("bH * [SZ]", "rate", "'SZ' is not a species of asm1", 5,
-         {"species": ["SZ"], "parameters": [], "conditions": []}),
-        ("bH * {Temp}", "rate", "'Temp' is not a condition of asm1", 5,
-         {"species": [], "parameters": [], "conditions": ["Temp"]}),
-        ("-1 / Y_HH", "stoichiometry", "'Y_HH' is not a parameter of asm1", 5,
-         {"species": [], "parameters": ["Y_HH"], "conditions": []}),
+        (
+            "k_new * [SS]",
+            "rate",
+            "'k_new' is not a parameter or named expression of asm1",
+            0,
+            {"species": [], "parameters": ["k_new"], "conditions": []},
+        ),
+        (
+            "bH * [SZ]",
+            "rate",
+            "'SZ' is not a species of asm1",
+            5,
+            {"species": ["SZ"], "parameters": [], "conditions": []},
+        ),
+        (
+            "bH * {Temp}",
+            "rate",
+            "'Temp' is not a condition of asm1",
+            5,
+            {"species": [], "parameters": [], "conditions": ["Temp"]},
+        ),
+        (
+            "-1 / Y_HH",
+            "stoichiometry",
+            "'Y_HH' is not a parameter of asm1",
+            5,
+            {"species": [], "parameters": ["Y_HH"], "conditions": []},
+        ),
     ],
 )
 def test_a_name_the_model_does_not_define_is_reported_where_it_stands(
@@ -197,8 +217,13 @@ def test_the_document_holds_each_reaction_and_parameter_as_text():
         {"species": "XS", "value": "1 - f_P"},
     ]
     muH = next(p for p in doc["parameters"] if p["name"] == "muH")
-    assert muH == {"name": "muH", "reaction": None, "value": "6.0", "units": "1/d",
-                   "description": ""}
+    assert muH == {
+        "name": "muH",
+        "reaction": None,
+        "value": "6.0",
+        "units": "1/d",
+        "description": "",
+    }
     assert doc["species"][:2] == ["SI", "SS"]
 
 
@@ -229,8 +254,9 @@ def test_a_model_that_is_not_there_is_refused(tmp_path):
 
 def test_valid_edits_pass():
     edits = {
-        "reactions": {"decay_heterotrophs": {"rate": "2 * bH * [XB_H]",
-                                             "stoichiometry": {"XP": "f_P * 1.0"}}},
+        "reactions": {
+            "decay_heterotrophs": {"rate": "2 * bH * [XB_H]", "stoichiometry": {"XP": "f_P * 1.0"}}
+        },
         "parameters": {"bH": {"value": "0.5", "units": "1/d", "description": "decay"}},
     }
     assert check_model_edits("asm1", None, edits) == {"ok": True, "errors": []}
@@ -239,33 +265,85 @@ def test_valid_edits_pass():
 @pytest.mark.parametrize(
     "edits, field, message, position",
     [
-        ({"reactions": {"decay_heterotrophs": {"rate": "bH * ([XB_H]"}}},
-         "reactions.decay_heterotrophs.rate", "Expected '\\)'", 12),
-        ({"reactions": {"decay_heterotrophs": {"rate": "bH2 * [XB_H]"}}},
-         "reactions.decay_heterotrophs.rate", "'bH2' is not a parameter .* Did you mean: bH", 0),
-        ({"reactions": {"decay_heterotrophs": {"stoichiometry": {"XP": "[XP]"}}}},
-         "reactions.decay_heterotrophs.stoichiometry.XP", "unsupported expression element", None),
-        ({"reactions": {"decay": {"rate": "bH"}}},
-         "reactions.decay", "asm1 has no reaction 'decay'", None),
-        ({"reactions": {"decay_heterotrophs": {"parameters": {"k": {"value": "1"}}}}},
-         "reactions.decay_heterotrophs.parameters.k", "has no local parameter 'k'", None),
-        ({"reactions": {"decay_heterotrophs": {"reference": "x"}}},
-         "reactions.decay_heterotrophs", "'reference' is not a field an edit may set", None),
-        ({"parameters": {"bH": {"value": "fast"}}},
-         "parameters.bH.value", "'fast' is not a number", None),
-        ({"parameters": {"bH": {"value": "nan"}}},
-         "parameters.bH.value", "'nan' is not a number", None),
-        ({"parameters": {"bH": {"bounds": [0, 1]}}},
-         "parameters.bH", "'bounds' is not a field an edit may set", None),
-        ({"parameters": {"bH": {"value": "100"}}},
-         "parameters.bH", "parameter value 100.0 is outside bounds", None),
-        ({"parameters": {"k new": {"value": "1"}}},
-         "parameters.k new", "'k new' cannot be a parameter's name", None),
-        ({"parameters": {"k_new": {"units": "1/d"}}},
-         "parameters.k_new.value", "a new parameter needs a value", None),
+        (
+            {"reactions": {"decay_heterotrophs": {"rate": "bH * ([XB_H]"}}},
+            "reactions.decay_heterotrophs.rate",
+            "Expected '\\)'",
+            12,
+        ),
+        (
+            {"reactions": {"decay_heterotrophs": {"rate": "bH2 * [XB_H]"}}},
+            "reactions.decay_heterotrophs.rate",
+            "'bH2' is not a parameter .* Did you mean: bH",
+            0,
+        ),
+        (
+            {"reactions": {"decay_heterotrophs": {"stoichiometry": {"XP": "[XP]"}}}},
+            "reactions.decay_heterotrophs.stoichiometry.XP",
+            "unsupported expression element",
+            None,
+        ),
+        (
+            {"reactions": {"decay": {"rate": "bH"}}},
+            "reactions.decay",
+            "asm1 has no reaction 'decay'",
+            None,
+        ),
+        (
+            {"reactions": {"decay_heterotrophs": {"parameters": {"k": {"value": "1"}}}}},
+            "reactions.decay_heterotrophs.parameters.k",
+            "has no local parameter 'k'",
+            None,
+        ),
+        (
+            {"reactions": {"decay_heterotrophs": {"reference": "x"}}},
+            "reactions.decay_heterotrophs",
+            "'reference' is not a field an edit may set",
+            None,
+        ),
+        (
+            {"parameters": {"bH": {"value": "fast"}}},
+            "parameters.bH.value",
+            "'fast' is not a number",
+            None,
+        ),
+        (
+            {"parameters": {"bH": {"value": "nan"}}},
+            "parameters.bH.value",
+            "'nan' is not a number",
+            None,
+        ),
+        (
+            {"parameters": {"bH": {"bounds": [0, 1]}}},
+            "parameters.bH",
+            "'bounds' is not a field an edit may set",
+            None,
+        ),
+        (
+            {"parameters": {"bH": {"value": "100"}}},
+            "parameters.bH",
+            "parameter value 100.0 is outside bounds",
+            None,
+        ),
+        (
+            {"parameters": {"k new": {"value": "1"}}},
+            "parameters.k new",
+            "'k new' cannot be a parameter's name",
+            None,
+        ),
+        (
+            {"parameters": {"k_new": {"units": "1/d"}}},
+            "parameters.k_new.value",
+            "a new parameter needs a value",
+            None,
+        ),
         ({"species": {"SS": {}}}, "species", "only reactions and parameters can be edited", None),
-        ({"parameters": {"rho_hetero_decay": {"value": "1"}}},
-         "model", "Names appear in both model parameters and expressions", None),
+        (
+            {"parameters": {"rho_hetero_decay": {"value": "1"}}},
+            "model",
+            "Names appear in both model parameters and expressions",
+            None,
+        ),
     ],
 )
 def test_each_problem_with_an_edit_is_reported_by_field(edits, field, message, position):
@@ -282,30 +360,38 @@ def test_a_compile_error_is_reported_against_the_model():
     found = check_model_edits(
         "asm1", None, {"reactions": {"decay_heterotrophs": {"stoichiometry": {"XP": "auto"}}}}
     )
-    assert found["errors"] == [{
-        "field": "model",
-        "error": "reaction 'decay_heterotrophs' has an 'auto' stoichiometric coefficient "
-        "(['XP']) but declares no quantities to conserve it from: add a per-reaction "
-        "`conserved_for: [COD, ...]` or a model-level `conserved_for:`.",
-        "position": None,
-    }]
+    assert found["errors"] == [
+        {
+            "field": "model",
+            "error": "reaction 'decay_heterotrophs' has an 'auto' stoichiometric coefficient "
+            "(['XP']) but declares no quantities to conserve it from: add a per-reaction "
+            "`conserved_for: [COD, ...]` or a model-level `conserved_for:`.",
+            "position": None,
+        }
+    ]
 
 
 def test_a_reaction_the_schema_refuses_is_named_by_its_name_not_its_index():
     zero = dict.fromkeys(["XB_A", "XS", "XP", "XND"], "0")
-    found = check_model_edits("asm1", None, {"reactions": {"decay_autotrophs": {"stoichiometry": zero}}})
-    assert found["errors"] == [{
-        "field": "reactions.decay_autotrophs",
-        "error": "Reaction 'decay_autotrophs' has all-zero stoichiometric coefficients; this "
-        "reaction would contribute nothing to dC/dt.",
-        "position": None,
-    }]
+    found = check_model_edits(
+        "asm1", None, {"reactions": {"decay_autotrophs": {"stoichiometry": zero}}}
+    )
+    assert found["errors"] == [
+        {
+            "field": "reactions.decay_autotrophs",
+            "error": "Reaction 'decay_autotrophs' has all-zero stoichiometric coefficients; this "
+            "reaction would contribute nothing to dC/dt.",
+            "position": None,
+        }
+    ]
 
 
 @pytest.mark.parametrize(
     "text, message",
-    [("- a\n", "Top-level YAML in x must be a mapping, got list"),
-     ("a: [\n", "Failed to parse YAML from x")],
+    [
+        ("- a\n", "Top-level YAML in x must be a mapping, got list"),
+        ("a: [\n", "Failed to parse YAML from x"),
+    ],
 )
 def test_resolving_a_model_that_is_not_a_mapping_is_refused(text, message):
     from aquakin.schema.loader import resolve_model_data
@@ -339,8 +425,13 @@ def test_a_shipped_model_is_saved_as_a_project_model_that_extends_it(bsm1_projec
     )
     target = bsm1_project.parent / "models" / "asm1_bsm1.yaml"
     units = [u for u, e in spec["units"].items() if e.get("model") == "asm1"]
-    assert planned == {"model": "asm1_bsm1", "model_file": str(target), "units": units,
-                       "warning": None, "spec": None}
+    assert planned == {
+        "model": "asm1_bsm1",
+        "model_file": str(target),
+        "units": units,
+        "warning": None,
+        "spec": None,
+    }
     assert not target.exists() and bsm1_project.read_bytes() == before
 
     saved = save_model_edits(spec, bsm1_project, model="asm1", edits=edits, name="asm1_bsm1")
@@ -386,8 +477,11 @@ def test_a_project_model_is_edited_in_place_and_a_solve_follows_it(decay_project
     model_file = decay_project.parent / "models" / "simple_decay.yaml"
     spec = load_spec_file(decay_project)
     digest = hashlib.sha256(model_file.read_bytes()).hexdigest()
-    edits = {"reactions": {"A_to_B": {"rate": "2 * k * [A]",
-                                      "parameters": {"k": {"description": "first order"}}}}}
+    edits = {
+        "reactions": {
+            "A_to_B": {"rate": "2 * k * [A]", "parameters": {"k": {"description": "first order"}}}
+        }
+    }
     out = save_model_edits(spec, decay_project, model="simple_decay", edits=edits, sha256=digest)
     assert out["model"] == "simple_decay" and out["units"] == ["feed", "tank"]
     assert out["warning"] is None  # a file without comments loses nothing
@@ -396,7 +490,10 @@ def test_a_project_model_is_edited_in_place_and_a_solve_follows_it(decay_project
     assert reaction["rate"] == "2 * k * [A]"
     assert reaction["stoichiometry"] == {"A": -1, "B": 1}  # kept as it was
     assert reaction["parameters"]["k"] == {
-        "value": 0.1, "units": "s-1", "bounds": [1.0e-3, 10.0], "description": "first order"
+        "value": 0.1,
+        "units": "s-1",
+        "bounds": [1.0e-3, 10.0],
+        "description": "first order",
     }
     # The flowsheet records the edited model's content: it reads back without a warning.
     import warnings
@@ -414,13 +511,22 @@ def test_an_extends_file_gets_only_the_changed_fields_as_overrides(tmp_path):
     model_file.write_text(
         "model: {name: asm1_x, extends: asm1}\nparameters:\n  muH: {value: 4.0}\n"
     )
-    spec = {"format": 2, "name": "x", "models": {"asm1_x": {"source": "models/asm1_x.yaml"}},
-            "units": {}, "connections": []}
+    spec = {
+        "format": 2,
+        "name": "x",
+        "models": {"asm1_x": {"source": "models/asm1_x.yaml"}},
+        "units": {},
+        "connections": [],
+    }
     flowsheet = tmp_path / "flowsheet.yaml"
     save_model_edits(
-        spec, flowsheet, model="asm1_x",
-        edits={"parameters": {"muH": {"units": "1/day"}, "KS": {"value": "15"}},
-               "reactions": {"decay_heterotrophs": {"stoichiometry": {"XP": "0.1"}}}},
+        spec,
+        flowsheet,
+        model="asm1_x",
+        edits={
+            "parameters": {"muH": {"units": "1/day"}, "KS": {"value": "15"}},
+            "reactions": {"decay_heterotrophs": {"stoichiometry": {"XP": "0.1"}}},
+        },
     )
     assert yaml.safe_load(model_file.read_text()) == {
         "model": {"name": "asm1_x", "extends": "asm1"},
@@ -455,8 +561,11 @@ def test_a_name_that_clashes_is_refused_and_nothing_is_written(
     before = bsm1_project.read_bytes()
     with pytest.raises(SpecError, match=message):
         save_model_edits(
-            load_spec_file(bsm1_project), bsm1_project, model="asm1",
-            edits={"parameters": {"bA": {"value": "0.06"}}}, name=name,
+            load_spec_file(bsm1_project),
+            bsm1_project,
+            model="asm1",
+            edits={"parameters": {"bA": {"value": "0.06"}}},
+            name=name,
         )
     assert bsm1_project.read_bytes() == before
     assert (target.read_text() if target.exists() else None) == existing
@@ -467,8 +576,12 @@ def test_a_name_the_flowsheet_already_gives_another_model_is_refused(bsm1_projec
     spec["models"]["mine"] = {"source": "elsewhere/mine.yaml"}
     with pytest.raises(SpecError, match="already has a model named 'mine'"):
         save_model_edits(
-            spec, bsm1_project, model="asm1", name="mine",
-            edits={"parameters": {"bA": {"value": "0.06"}}}, dry_run=True,
+            spec,
+            bsm1_project,
+            model="asm1",
+            name="mine",
+            edits={"parameters": {"bA": {"value": "0.06"}}},
+            dry_run=True,
         )
 
 
@@ -485,9 +598,14 @@ def test_saving_the_same_edit_again_under_the_same_name_is_allowed(bsm1_project)
 
 def test_an_invalid_edit_writes_nothing(bsm1_project):
     before = bsm1_project.read_bytes()
-    with pytest.raises(ModelEditError, match=re.escape("reactions.decay_heterotrophs.rate: 'bH2'")) as caught:
+    with pytest.raises(
+        ModelEditError, match=re.escape("reactions.decay_heterotrophs.rate: 'bH2'")
+    ) as caught:
         save_model_edits(
-            load_spec_file(bsm1_project), bsm1_project, model="asm1", name="asm1_bsm1",
+            load_spec_file(bsm1_project),
+            bsm1_project,
+            model="asm1",
+            name="asm1_bsm1",
             edits={"reactions": {"decay_heterotrophs": {"rate": "bH2 * [XB_H]"}}},
         )
     assert caught.value.errors[0]["field"] == "reactions.decay_heterotrophs.rate"
@@ -530,7 +648,9 @@ def test_a_flowsheet_that_cannot_be_written_puts_the_model_file_back(decay_proje
     spec["units"]["tank"]["volume"] = "large"
     with pytest.raises(SpecError, match=r"units\.tank"):
         save_model_edits(
-            spec, decay_project, model="simple_decay",
+            spec,
+            decay_project,
+            model="simple_decay",
             edits={"reactions": {"A_to_B": {"rate": "2 * k * [A]"}}},
         )
     assert model_file.read_bytes() == before
@@ -538,7 +658,10 @@ def test_a_flowsheet_that_cannot_be_written_puts_the_model_file_back(decay_proje
     spec["units"]["tank1"]["volume"] = "large"
     with pytest.raises(SpecError, match=r"units\.tank1"):
         save_model_edits(
-            spec, bsm1_project, model="asm1", name="asm1_bsm1",
+            spec,
+            bsm1_project,
+            model="asm1",
+            name="asm1_bsm1",
             edits={"parameters": {"bA": {"value": "0.06"}}},
         )
     assert not (bsm1_project.parent / "models" / "asm1_bsm1.yaml").exists()
@@ -553,21 +676,44 @@ def test_the_worker_answers_the_model_panel_commands(bsm1_project):
     edits = {"reactions": {"decay_heterotrophs": {"rate": "2 * bH * [XB_H]"}}}
     doc, expr, checked, planned, refused = serve_lines(
         {"id": 1, "command": "model_document", "name": "asm1"},
-        {"id": 2, "command": "check_expression", "expression": "bH * [XB_H",
-         "model": "asm1", "reaction": "decay_heterotrophs"},
+        {
+            "id": 2,
+            "command": "check_expression",
+            "expression": "bH * [XB_H",
+            "model": "asm1",
+            "reaction": "decay_heterotrophs",
+        },
         {"id": 3, "command": "check_model_edits", "model": "asm1", "edits": edits},
-        {"id": 4, "command": "save_model_edits", "spec": load_spec_file(bsm1_project),
-         "path": str(bsm1_project), "model": "asm1", "edits": edits, "name": "asm1_bsm1",
-         "dry_run": True},
-        {"id": 5, "command": "save_model_edits", "spec": load_spec_file(bsm1_project),
-         "path": str(bsm1_project), "model": "asm1", "edits": edits, "name": "asm3"},
+        {
+            "id": 4,
+            "command": "save_model_edits",
+            "spec": load_spec_file(bsm1_project),
+            "path": str(bsm1_project),
+            "model": "asm1",
+            "edits": edits,
+            "name": "asm1_bsm1",
+            "dry_run": True,
+        },
+        {
+            "id": 5,
+            "command": "save_model_edits",
+            "spec": load_spec_file(bsm1_project),
+            "path": str(bsm1_project),
+            "model": "asm1",
+            "edits": edits,
+            "name": "asm3",
+        },
     )
     assert doc["ok"] and doc["result"]["name"] == "asm1"
     assert expr["result"]["position"] == 10 and not expr["result"]["ok"]
     assert checked["result"] == {"ok": True, "errors": []}
     assert planned["result"]["model_file"] == str(bsm1_project.parent / "models" / "asm1_bsm1.yaml")
-    assert refused == {"id": 5, "ok": False, "type": "SpecError",
-                       "error": "'asm3' is the name of a shipped model; choose another name"}
+    assert refused == {
+        "id": 5,
+        "ok": False,
+        "type": "SpecError",
+        "error": "'asm3' is the name of a shipped model; choose another name",
+    }
 
 
 @pytest.mark.parametrize(
@@ -591,8 +737,11 @@ def test_rewriting_a_commented_project_model_warns_that_its_comments_go(decay_pr
     model_file = decay_project.parent / "models" / "simple_decay.yaml"
     model_file.write_text("# The A -> B model.\n" + model_file.read_text())
     planned = save_model_edits(
-        load_spec_file(decay_project), decay_project, model="simple_decay",
-        edits={"reactions": {"A_to_B": {"rate": "2 * k * [A]"}}}, dry_run=True,
+        load_spec_file(decay_project),
+        decay_project,
+        model="simple_decay",
+        edits={"reactions": {"A_to_B": {"rate": "2 * k * [A]"}}},
+        dry_run=True,
     )
     assert planned["warning"] == (
         "Comments in models/simple_decay.yaml will not be kept when it is saved."

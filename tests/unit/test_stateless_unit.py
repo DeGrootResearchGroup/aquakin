@@ -19,7 +19,7 @@ def test_stateless_units_inherit_the_mixin():
     ]
     for u in units:
         assert isinstance(u, StatelessUnit)
-        assert isinstance(u, Unit)               # still satisfies the contract
+        assert isinstance(u, Unit)  # still satisfies the contract
 
 
 def test_mixin_provides_trivial_state_members():

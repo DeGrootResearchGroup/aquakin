@@ -78,14 +78,23 @@ def test_a_model_that_does_not_load_reports_by_field_and_stops(tmp_path):
 
 def test_a_field_the_schema_refuses_is_named(tmp_path):
     path = tmp_path / "negative.yaml"
-    path.write_text(_CURRENCIES.replace("default_concentration: 1.0}\n  - {name: B", "default_concentration: -1.0}\n  - {name: B", 1))
+    path.write_text(
+        _CURRENCIES.replace(
+            "default_concentration: 1.0}\n  - {name: B",
+            "default_concentration: -1.0}\n  - {name: B",
+            1,
+        )
+    )
     (error,) = check_model(path=path)["errors"]
     assert error["field"] == "species.0.default_concentration"
 
 
 @pytest.mark.parametrize(
     ("text", "said"),
-    [("model: [unclosed", "Failed to parse YAML"), ("model: {name: m, extends: no_such_model}\n", "no_such_model")],
+    [
+        ("model: [unclosed", "Failed to parse YAML"),
+        ("model: {name: m, extends: no_such_model}\n", "no_such_model"),
+    ],
 )
 def test_text_that_does_not_parse_or_extend_is_an_error_of_the_model(tmp_path, text, said):
     path = tmp_path / "bad.yaml"
@@ -115,7 +124,9 @@ def test_a_declared_composition_is_balanced_for_the_quantities_it_names(tmp_path
     path.write_text(
         _CURRENCIES.split("reactions:")[0]
         .replace("units: g_N/m3", "units: g_COD/m3")
-        .replace("default_concentration: 1.0}", "default_concentration: 1.0, composition: {COD: 1.0}}")
+        .replace(
+            "default_concentration: 1.0}", "default_concentration: 1.0, composition: {COD: 1.0}}"
+        )
         + "reactions:\n"
         "  - name: half_lost\n"
         '    rate: "k * [A]"\n'

@@ -299,13 +299,16 @@ def test_a_flow_unit_with_no_model_clock_is_refused(clockless_model):
     """A declared Q unit has nothing to convert to when the model fixes no time
     unit, so it is refused rather than silently left unconverted; given a clock
     of its own, the same feed is read."""
-    with pytest.raises(ValueError, match=r"units declares \['Q'\], but model 'simple_decay' has no time unit"):
+    with pytest.raises(
+        ValueError, match=r"units declares \['Q'\], but model 'simple_decay' has no time unit"
+    ):
         InfluentExpression(clockless_model, Q="100", composition={"A": "1"}, units={"Q": "m3/h"})
     feed = InfluentExpression(
         clockless_model, Q="100", composition={"A": "1"}, units={"Q": "m3/h"}, time_unit="h"
     )
     assert float(feed.at(0.0).Q) == pytest.approx(100.0)
     # With no Q unit there is nothing to convert, so no clock is needed.
-    plain = InfluentExpression(clockless_model, Q="100", composition={"A": "1"}, units={"A": "mmol/L"})
+    plain = InfluentExpression(
+        clockless_model, Q="100", composition={"A": "1"}, units={"A": "mmol/L"}
+    )
     assert float(plain.at(0.0).Q) == pytest.approx(100.0)
-

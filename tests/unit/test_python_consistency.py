@@ -130,16 +130,31 @@ AGREES_WITH_PYTHON = [
 #: Text Python accepts that aquakin refuses, the reason it refuses it, and the
 #: fragment of the error that names the refusal.
 REFUSED_ON_PURPOSE = [
-    ("t<1", "a comparison cannot be traced, so there are none",
-     "Unexpected character '<' at position 1"),
-    ("t==1", "a comparison cannot be traced, so there are none",
-     "Unexpected character '=' at position 1"),
-    ("1 if t else 2", "no conditional; a value that switches uses step or clip",
-     "expected an operator, got 'if' at position 2"),
-    ("not t", "no boolean operators",
-     "'not' at position 0 is not a value an expression of time can read"),
-    ("7%3", "spelled mod(7, 3); '%' is not an operator here",
-     "Unexpected character '%' at position 1"),
+    (
+        "t<1",
+        "a comparison cannot be traced, so there are none",
+        "Unexpected character '<' at position 1",
+    ),
+    (
+        "t==1",
+        "a comparison cannot be traced, so there are none",
+        "Unexpected character '=' at position 1",
+    ),
+    (
+        "1 if t else 2",
+        "no conditional; a value that switches uses step or clip",
+        "expected an operator, got 'if' at position 2",
+    ),
+    (
+        "not t",
+        "no boolean operators",
+        "'not' at position 0 is not a value an expression of time can read",
+    ),
+    (
+        "7%3",
+        "spelled mod(7, 3); '%' is not an operator here",
+        "Unexpected character '%' at position 1",
+    ),
     ("7//2", "no floor division", "got '/' at position 2"),
     (
         "2^3",
@@ -148,8 +163,11 @@ REFUSED_ON_PURPOSE = [
         "Unexpected character '^' at position 1",
     ),
     ("0x10", "no hexadecimal literals", "expected an operator, got 'x10' at position 1"),
-    ("1__0", "an underscore may only sit between digits, as in Python",
-     "'1__0' at position 0 is not a number"),
+    (
+        "1__0",
+        "an underscore may only sit between digits, as in Python",
+        "'1__0' at position 0 is not a number",
+    ),
 ]
 
 

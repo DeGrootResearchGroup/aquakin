@@ -224,7 +224,7 @@ def test_claude_facing_files_name_only_existing_code():
 
 # --- the check itself, on a small synthetic tree ------------------------------
 
-MODULE = '''
+MODULE = """
 class Plant:
     def solve(self, t_end, *, dtmax=None):
         self.cache = {}
@@ -233,7 +233,7 @@ def _private_helper():
     pass
 
 ASSOCIATIVE_CALLS = ("min", "max")
-'''
+"""
 
 
 def _tree(tmp_path, rule):

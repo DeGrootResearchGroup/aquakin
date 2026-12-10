@@ -78,8 +78,12 @@ def _extend(child):
         st.tuples(child, st.sampled_from(["+", "-", "*", "/", "**"]), child).map(_binary),
         child.map(lambda e: (f"-{e[0]}", f"-{e[1]}")),
         child.map(lambda e: (f"({e[0]})", f"({e[1]})")),
-        st.tuples(st.sampled_from(["exp", "log", "sqrt"]), st.lists(child, min_size=1, max_size=1)).map(_call),
-        st.tuples(st.sampled_from(["min", "max"]), st.lists(child, min_size=2, max_size=3)).map(_call),
+        st.tuples(
+            st.sampled_from(["exp", "log", "sqrt"]), st.lists(child, min_size=1, max_size=1)
+        ).map(_call),
+        st.tuples(st.sampled_from(["min", "max"]), st.lists(child, min_size=2, max_size=3)).map(
+            _call
+        ),
     )
 
 
@@ -123,8 +127,15 @@ def _model(rates, *, species=("A", "B"), parameters=None):
     return compile_model(
         ModelSpec.model_validate(
             {
-                "model": {"name": "generated", "version": "1", "description": "generated", "references": []},
-                "species": [{"name": s, "units": "mol/L", "default_concentration": 1.0} for s in species],
+                "model": {
+                    "name": "generated",
+                    "version": "1",
+                    "description": "generated",
+                    "references": [],
+                },
+                "species": [
+                    {"name": s, "units": "mol/L", "default_concentration": 1.0} for s in species
+                ],
                 "conditions": [
                     {"name": "T", "default": 293.15},
                     {"name": "pH", "default": 7.2},
@@ -133,7 +144,9 @@ def _model(rates, *, species=("A", "B"), parameters=None):
                     {
                         "name": f"r{i}",
                         "rate": rate,
-                        "parameters": {name: {"value": value} for name, value in parameters.items()},
+                        "parameters": {
+                            name: {"value": value} for name, value in parameters.items()
+                        },
                         "stoichiometry": {species[0]: -1, species[1]: 1},
                     }
                     for i, rate in enumerate(rates)
@@ -186,9 +199,13 @@ def test_rate_and_time_languages_read_text_as_python_does(expression, x):
     C = jnp.asarray([x, 0.0])
     p = net.default_parameters()
     ca = net.default_conditions().fields
-    assert _same(_scalar_rates(net, C, p, ca)[0], expected), f"rate language: {template!r} at [A]={x!r}"
+    assert _same(_scalar_rates(net, C, p, ca)[0], expected), (
+        f"rate language: {template!r} at [A]={x!r}"
+    )
     assert net._rate_kernel is not None, "the generated model should build the kernel"
-    assert _same(net._rate_kernel(C, p, ca, 0)[0], expected), f"rate kernel: {template!r} at [A]={x!r}"
+    assert _same(net._rate_kernel(C, p, ca, 0)[0], expected), (
+        f"rate kernel: {template!r} at [A]={x!r}"
+    )
 
 
 # --- generated multi-reaction models for the kernel ----------------------
@@ -208,21 +225,33 @@ _rate_leaf = st.one_of(
 )
 
 _RATE_CALLS = {
-    "exp": 1, "log": 1, "sqrt": 1, "min": 2, "max": 2, "safe_div": 2,
-    "monod": 2, "monod_inh": 2, "monod_ratio": 3, "monod_inh_ratio": 3,
-    "arrhenius": 2, "pH_switch": 1, "pH_inhibit": 2,
+    "exp": 1,
+    "log": 1,
+    "sqrt": 1,
+    "min": 2,
+    "max": 2,
+    "safe_div": 2,
+    "monod": 2,
+    "monod_inh": 2,
+    "monod_ratio": 3,
+    "monod_inh_ratio": 3,
+    "arrhenius": 2,
+    "pH_switch": 1,
+    "pH_inhibit": 2,
 }
 
 
 def _rate_extend(child):
     return st.one_of(
-        st.tuples(child, st.sampled_from(["+", "-", "*", "/", "**"]), child).map(lambda t: f"{t[0]} {t[1]} {t[2]}"),
+        st.tuples(child, st.sampled_from(["+", "-", "*", "/", "**"]), child).map(
+            lambda t: f"{t[0]} {t[1]} {t[2]}"
+        ),
         child.map(lambda e: f"-{e}"),
         child.map(lambda e: f"({e})"),
         st.sampled_from(sorted(_RATE_CALLS)).flatmap(
-            lambda name: st.lists(child, min_size=_RATE_CALLS[name], max_size=_RATE_CALLS[name]).map(
-                lambda args: f"{name}({', '.join(args)})"
-            )
+            lambda name: st.lists(
+                child, min_size=_RATE_CALLS[name], max_size=_RATE_CALLS[name]
+            ).map(lambda args: f"{name}({', '.join(args)})")
         ),
     )
 
@@ -307,7 +336,11 @@ def test_kernel_matches_scalar_on_generated_models(rates, state):
     js = jax.jacrev(scalar, argnums=(0, 1))(C, p)
     for wrt, a, b in zip(("state", "parameters"), jk, js, strict=True):
         np.testing.assert_allclose(
-            np.asarray(a)[finite], np.asarray(b)[finite], rtol=1e-10, atol=1e-12, equal_nan=True,
+            np.asarray(a)[finite],
+            np.asarray(b)[finite],
+            rtol=1e-10,
+            atol=1e-12,
+            equal_nan=True,
             err_msg=f"d(rates)/d({wrt}) differs for {rates!r} at C={state!r}",
         )
 
@@ -370,7 +403,10 @@ def _conserving_models():
 def _recorded_mask(net, quantities, name):
     """``(n_reactions, n_quantities)``: True where RECORDED_UNCONSERVED lists the pair."""
     return np.array(
-        [[f"{name}/{r}/{q}" in RECORDED_UNCONSERVED for q in quantities] for r in net.reaction_names]
+        [
+            [f"{name}/{r}/{q}" in RECORDED_UNCONSERVED for q in quantities]
+            for r in net.reaction_names
+        ]
     )
 
 
@@ -406,7 +442,9 @@ def _residuals_and_scale(net, p):
 @settings(max_examples=max(1, settings().max_examples // 5))
 def _check_conservation_across_bounds(name, data):
     net = aquakin.load_model(name)
-    fractions = data.draw(st.lists(st.floats(0.0, 1.0), min_size=net.n_params, max_size=net.n_params))
+    fractions = data.draw(
+        st.lists(st.floats(0.0, 1.0), min_size=net.n_params, max_size=net.n_params)
+    )
     p = _parameters_in_bounds(net, fractions)
     quantities, residuals, scale, content = _residuals_and_scale(net, p)
     recorded = _recorded_mask(net, quantities, name)
@@ -421,7 +459,9 @@ def _check_conservation_across_bounds(name, data):
     # positivity limiter's threshold (below it the limiter scales each
     # species' consumption on its own, which is its purpose), once the
     # recorded reactions' own imbalance is taken out.
-    C = jnp.asarray(data.draw(st.lists(st.floats(0.01, 100.0), min_size=net.n_species, max_size=net.n_species)))
+    C = jnp.asarray(
+        data.draw(st.lists(st.floats(0.01, 100.0), min_size=net.n_species, max_size=net.n_species))
+    )
     ca = net.default_conditions().fields
     r = np.asarray(net.rates(C, jnp.asarray(p), ca, 0))
     stoich = np.asarray(net.compute_stoich(p))
@@ -456,5 +496,7 @@ def test_every_recorded_imbalance_is_still_there():
             f"{name}/{net.reaction_names[i]}/{quantities[j]}"
             for i, j in np.argwhere(np.abs(residuals) > 1e-12 * np.maximum(scale, 1.0))
         }
-        stale += sorted(t for t in RECORDED_UNCONSERVED if t.startswith(f"{name}/") and t not in flagged)
+        stale += sorted(
+            t for t in RECORDED_UNCONSERVED if t.startswith(f"{name}/") and t not in flagged
+        )
     assert stale == []

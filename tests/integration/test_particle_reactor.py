@@ -19,9 +19,7 @@ def test_constant_track_matches_batch(simple_model):
     params = simple_model.default_parameters()
     sol_track = reactor.solve(C0, params=params)
 
-    batch = aquakin.BatchReactor(
-        simple_model, aquakin.SpatialConditions.uniform(T=293.15)
-    )
+    batch = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(T=293.15))
     sol_batch = batch.solve(
         C0, params=params, t_span=(0.0, t_end), t_eval=jnp.linspace(0.0, t_end, 11)
     )
@@ -105,16 +103,20 @@ def test_scavenging_step_affects_OH_path():
 
     C0 = model.concentrations({"O3": 1e-4, "Br-": 1e-5})
 
-    sol_step = aquakin.ParticleTrackReactor(model, track_step, settings=aquakin.SolverSettings(
-        atol=atol,
-    )).solve(
-        C0, params=model.default_parameters()
-    )
-    sol_high = aquakin.ParticleTrackReactor(model, track_high, settings=aquakin.SolverSettings(
-        atol=atol,
-    )).solve(
-        C0, params=model.default_parameters()
-    )
+    sol_step = aquakin.ParticleTrackReactor(
+        model,
+        track_step,
+        settings=aquakin.SolverSettings(
+            atol=atol,
+        ),
+    ).solve(C0, params=model.default_parameters())
+    sol_high = aquakin.ParticleTrackReactor(
+        model,
+        track_high,
+        settings=aquakin.SolverSettings(
+            atol=atol,
+        ),
+    ).solve(C0, params=model.default_parameters())
 
     bro3_step = float(sol_step.C_named("BrO3-")[-1])
     bro3_high = float(sol_high.C_named("BrO3-")[-1])
@@ -154,13 +156,14 @@ def test_particle_direct_adjoint_enables_forward_mode(simple_model):
     solve forward-mode differentiable (jacfwd). The output ``sum_t B(t)`` has
     the closed-form derivative ``sum_t t exp(-k t)``."""
 
-    track = aquakin.Track(t=jnp.linspace(0.0, 10.0, 11),
-                          fields={"T": jnp.full(11, 293.15)})
+    track = aquakin.Track(t=jnp.linspace(0.0, 10.0, 11), fields={"T": jnp.full(11, 293.15)})
     reactor = aquakin.ParticleTrackReactor(
-        simple_model, track,
+        simple_model,
+        track,
         settings=aquakin.SolverSettings(
             diff=aquakin.DifferentiationConfig(mode="forward", method="through_solve"),
-        ))
+        ),
+    )
     C0 = jnp.asarray([1.0, 0.0])
 
     def out(p):
@@ -178,12 +181,13 @@ def test_integrate_ensemble_forwards_adjoint_and_dtmax(simple_model):
     from aquakin.integrate.particle import integrate_ensemble
 
     tracks = {
-        i: aquakin.Track(t=jnp.linspace(0.0, 10.0, 11),
-                         fields={"T": jnp.full(11, 293.15)})
+        i: aquakin.Track(t=jnp.linspace(0.0, 10.0, 11), fields={"T": jnp.full(11, 293.15)})
         for i in range(2)
     }
     res = integrate_ensemble(
-        simple_model, tracks, lambda pid: jnp.asarray([1.0, 0.0]),
+        simple_model,
+        tracks,
+        lambda pid: jnp.asarray([1.0, 0.0]),
         simple_model.default_parameters(),
         settings=aquakin.SolverSettings(
             diff=aquakin.DifferentiationConfig(mode="forward", method="through_solve"),

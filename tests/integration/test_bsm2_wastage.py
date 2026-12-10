@@ -23,11 +23,12 @@ from aquakin.plant.schedule import PiecewiseConstantSchedule
 
 # ----- PiecewiseConstantSchedule (pure) -----------------------------------
 
+
 def test_schedule_steps_between_values():
     s = PiecewiseConstantSchedule([182.0, 364.0], [300.0, 450.0, 300.0])
     assert float(s.at(0.0)) == 300.0
     assert float(s.at(181.9)) == 300.0
-    assert float(s.at(182.0)) == 450.0      # steps at the break (side='right')
+    assert float(s.at(182.0)) == 450.0  # steps at the break (side='right')
     assert float(s.at(363.9)) == 450.0
     assert float(s.at(364.0)) == 300.0
     assert float(s.at(1000.0)) == 300.0
@@ -73,10 +74,15 @@ def wastage_run(bsm2_asm1, adm1):
     plant.add_influent("feed", bsm2_constant_influent(bsm2_asm1))
     params = bsm2_parameters(bsm2_asm1, adm1)
     y0 = bsm2_warm_start(plant)
-    sol = plant.solve((0.0, 250.0), t_eval=jnp.array([0.0, 150.0, 250.0]),
-                      params=params, y0=jnp.asarray(y0),
-                      rtol=1e-5, atol=1e-3,
-                      integrator=aquakin.IntegratorConfig(max_steps=800_000))
+    sol = plant.solve(
+        (0.0, 250.0),
+        t_eval=jnp.array([0.0, 150.0, 250.0]),
+        params=params,
+        y0=jnp.asarray(y0),
+        rtol=1e-5,
+        atol=1e-3,
+        integrator=aquakin.IntegratorConfig(max_steps=800_000),
+    )
     return plant, sol, params
 
 
@@ -88,7 +94,7 @@ def test_waste_flow_steps_on_schedule(wastage_run):
     waste = plant.stream(sol, "underflow_split.waste", params)
     ras = plant.stream(sol, "underflow_split.ras", params)
     # Sampled at days [0, 150, 250].
-    assert float(waste.Q[1]) == pytest.approx(BSM2_WASTAGE_LOW, abs=1e-3)   # day 150
+    assert float(waste.Q[1]) == pytest.approx(BSM2_WASTAGE_LOW, abs=1e-3)  # day 150
     assert float(waste.Q[2]) == pytest.approx(BSM2_WASTAGE_HIGH, abs=1e-3)  # day 250
     assert float(ras.Q[1]) == pytest.approx(BSM2_RAS, rel=1e-6)
     assert float(ras.Q[2]) == pytest.approx(BSM2_RAS, rel=1e-6)
@@ -104,10 +110,15 @@ def test_higher_wastage_lowers_biomass(wastage_run):
     ref = build_bsm2(asm1, adm1)
     ref.add_influent("feed", bsm2_constant_influent(asm1))
     y0 = bsm2_warm_start(ref)
-    sol_ref = ref.solve((0.0, 250.0), t_eval=jnp.array([0.0, 250.0]),
-                        params=params, y0=jnp.asarray(y0),
-                        rtol=1e-5, atol=1e-3,
-                        integrator=aquakin.IntegratorConfig(max_steps=800_000))
+    sol_ref = ref.solve(
+        (0.0, 250.0),
+        t_eval=jnp.array([0.0, 250.0]),
+        params=params,
+        y0=jnp.asarray(y0),
+        rtol=1e-5,
+        atol=1e-3,
+        integrator=aquakin.IntegratorConfig(max_steps=800_000),
+    )
     xbh_sched = float(sol.C_named("tank5", "XB_H")[-1])
     xbh_const = float(sol_ref.C_named("tank5", "XB_H")[-1])
     assert xbh_sched < xbh_const

@@ -253,7 +253,8 @@ def solve(
         Flat plant parameter vector. Defaults to :meth:`default_parameters`.
     rtol, atol : float or array, optional
         Solver tolerances. ``atol=None`` auto-scales a per-component noise
-        floor off the operating magnitudes.
+        floor off the operating magnitudes. An ``integrator`` that gives
+        ``rtol`` or ``atol`` replaces the value here.
     y0 : jnp.ndarray, optional
         Warm-start initial state (e.g. a previously-computed steady state),
         shape ``(total_state_size,)``. Defaults to the per-unit initial states.
@@ -263,6 +264,7 @@ def solve(
         ``dtmax`` caps the step (set it only for a reverse gradient *through*
         the solve, ``diff.method='through_solve'``); ``max_steps`` is the step
         budget; ``solver`` is an explicit override (honoured verbatim);
+        ``rtol`` / ``atol``, when given, replace the arguments of those names;
         ``colored_jacobian`` ({"auto", True, False}) selects sparse colored-AD
         materialization of the per-step Jacobian. ``"auto"`` (default) colours
         a plant of at least 50 states (BSM1 and BSM2 yes, a plant of a few
@@ -326,6 +328,7 @@ def solve(
     # Resolve the public config objects into the internal primitive locals the
     # rest of this method (and the build helpers) operate on. IntegratorConfig
     # carries the step machinery; DifferentiationConfig carries the AD mode.
+    rtol, atol = integrator.tolerances(rtol, atol)
     solver = integrator.solver
     factormax = integrator.factormax
     colored_jacobian = integrator.colored_jacobian

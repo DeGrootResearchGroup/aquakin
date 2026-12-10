@@ -6,7 +6,6 @@ malformed YAML written to ``tmp_path`` or by constructing the Pydantic model
 directly.
 """
 
-
 import pytest
 
 import aquakin

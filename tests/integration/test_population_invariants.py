@@ -99,7 +99,6 @@ WITNESS_STATES = {
 }
 
 
-
 def oxidized_nitrogen(composition):
     """``{species: electron-accepting capacity per unit}`` for each nitrogen
     species more oxidized than N2 (minus its COD content)."""
@@ -268,11 +267,19 @@ reactions:
         # Denitrification on S and nitritation, as declared.
         (("[S] * [NO3]", "{S: -1, NO3: -0.35, N2: 0.35, XH: 0.4}"), "{NH4: -1, NO2: 1}", set()),
         # The heterotrophs turn N2 into nitrate.
-        (("[S] * [N2]", "{S: -1, N2: -0.1, NO3: 0.1, XH: 0.6}"), "{NH4: -1, NO2: 1}", {"H/" + OXIDIZES_N}),
+        (
+            ("[S] * [N2]", "{S: -1, N2: -0.1, NO3: 0.1, XH: 0.6}"),
+            "{NH4: -1, NO2: 1}",
+            {"H/" + OXIDIZES_N},
+        ),
         # The nitrifiers make nitrate, which they do not declare.
         (("[S]", "{S: -1, XH: 1}"), "{NH4: -1, NO3: 1}", {"A/" + OXIDIZES_N}),
         # The heterotrophs grow on nitrite, which is not their substrate.
-        (("[NO2]", "{NO2: -1, N2: 1, XH: 0.1}"), "{NH4: -1, NO2: 1}", {"H/" + GROWS_WITHOUT_SUBSTRATE}),
+        (
+            ("[NO2]", "{NO2: -1, N2: 1, XH: 0.1}"),
+            "{NH4: -1, NO2: 1}",
+            {"H/" + GROWS_WITHOUT_SUBSTRATE},
+        ),
     ],
     ids=["as-declared", "heterotroph-oxidizes", "unlisted-product", "growth-without-substrate"],
 )

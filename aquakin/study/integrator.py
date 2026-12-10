@@ -9,12 +9,11 @@ its ``reactor:`` block instead (:mod:`aquakin.study.reactor`).
 What a setting becomes depends on the analysis:
 
 - ``simulate`` and ``scenarios`` in time, and the fitted run a ``calibrate``
-  study saves: the arguments of :meth:`~aquakin.plant.Plant.solve` (``rtol``,
-  ``atol`` and an :class:`~aquakin.IntegratorConfig`).
-- ``calibrate`` and ``profile``: the step settings of every solve of the fit,
-  and ``adjoint_max_steps`` for the discrete adjoint
-  (:class:`~aquakin.DifferentiationConfig`). A fit solves to the plant's
-  default tolerances, so these studies take no ``rtol`` or ``atol``.
+  study saves: the :class:`~aquakin.IntegratorConfig` of
+  :meth:`~aquakin.plant.Plant.solve`, tolerances included.
+- ``calibrate`` and ``profile``: the :class:`~aquakin.IntegratorConfig` of
+  every solve of the fit, and ``adjoint_max_steps`` for the discrete adjoint
+  (:class:`~aquakin.DifferentiationConfig`).
 - ``fisher`` and ``rank`` with ``sensitivity: forward``: the settings of
   :meth:`~aquakin.plant.Plant.solve_sensitivity`
   (:class:`~aquakin.plant.PlantSensitivitySettings`), which takes the
@@ -38,10 +37,6 @@ _STEP_SETTINGS = ("order", "factormax", "dtmax", "max_steps", "colored_jacobian"
 
 #: The settings a forward sensitivity solve (``sensitivity: forward``) takes.
 _FORWARD_SETTINGS = ("rtol", "atol", "factormax", "dtmax", "max_steps")
-
-#: The kinds whose analysis is a fit by :func:`~aquakin.plant.calibrate_plant`,
-#: which solves to the plant's default tolerances.
-_FITS = ("calibrate", "profile")
 
 
 def _whole_number(v):
@@ -100,8 +95,7 @@ def check_integrator(study, where: str) -> None:
     StudyError
         If the study is of a batch reactor or of a kind that runs no solve of
         its own, is a steady-state simulation, or gives a setting its analysis
-        does not use (``rtol`` / ``atol`` of a fit), or a setting is not
-        positive.
+        does not use, or a setting is not positive.
     """
     integrator = study.integrator
     if integrator is None:
@@ -127,14 +121,6 @@ def check_integrator(study, where: str) -> None:
                 f"{where}: integrator.adjoint_max_steps bounds a gradient's discrete "
                 f"adjoint; {_a(study.kind)} study computes no gradient"
             )
-    if study.kind in _FITS:
-        tolerances = [name for name in ("rtol", "atol") if name in given]
-        if tolerances:
-            raise StudyError(
-                f"{where}: {_a(study.kind)} study's fit solves the plant to its default "
-                f"tolerances; {_settings(tolerances)} cannot be set for it yet (its step "
-                f"settings can)"
-            )
     if study.kind in ("fisher", "rank") and study.sensitivity == "forward":
         extra = [name for name in given if name not in _FORWARD_SETTINGS]
         if extra:
@@ -150,14 +136,11 @@ def _a(word: str) -> str:
     return f"{'an' if word[0] in 'aeiou' else 'a'} {word}"
 
 
-def _tolerances(given: dict) -> dict:
-    return {name: given[name] for name in ("rtol", "atol") if name in given}
-
-
 def _integrator_config(given: dict):
     from aquakin import IntegratorConfig
 
-    return IntegratorConfig(**{n: given[n] for n in _STEP_SETTINGS if n in given})
+    names = ("rtol", "atol", *_STEP_SETTINGS)
+    return IntegratorConfig(**{n: given[n] for n in names if n in given})
 
 
 def _diff(given: dict):
@@ -179,19 +162,18 @@ def solve_arguments(study) -> dict:
     Returns
     -------
     dict
-        ``rtol`` / ``atol`` when given and ``integrator``; empty without an
-        ``integrator:`` block.
+        ``integrator``, the tolerances in it; empty without an ``integrator:``
+        block.
     """
     if study.integrator is None:
         return {}
-    given = study.integrator.given()
-    return {**_tolerances(given), "integrator": _integrator_config(given)}
+    return {"integrator": _integrator_config(study.integrator.given())}
 
 
 def fit_arguments(study) -> dict:
     """The study's keyword arguments of :func:`~aquakin.plant.calibrate_plant`
-    (and of a profile's fits): ``integrator`` and ``diff`` (a fit takes no
-    tolerances, :func:`check_integrator`)."""
+    (and of a profile's fits): ``integrator``, the tolerances in it, and
+    ``diff``."""
     if study.integrator is None:
         return {}
     given = study.integrator.given()
@@ -204,17 +186,11 @@ def design_arguments(study) -> dict:
     :func:`~aquakin.plant.plant_rank_sensor_sets`.
 
     With ``sensitivity: forward`` the settings are the sensitivity solve's
-    (``sensitivity_options``); with ``sensitivity: reverse``, the fit's, the
-    tolerances passed as ``sensitivity_options``, which the reverse mode reads
-    them from.
+    (``sensitivity_options``); with ``sensitivity: reverse``, the fit's.
     """
     if study.integrator is None:
         return {}
     given = study.integrator.given()
     if study.sensitivity == "forward":
         return {"sensitivity_options": {n: given[n] for n in _FORWARD_SETTINGS if n in given}}
-    return {
-        "integrator": _integrator_config(given),
-        "diff": _diff(given),
-        "sensitivity_options": _tolerances(given),
-    }
+    return {"integrator": _integrator_config(given), "diff": _diff(given)}

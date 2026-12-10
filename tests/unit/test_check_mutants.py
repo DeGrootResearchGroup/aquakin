@@ -38,7 +38,12 @@ def test_parse_results_groups_by_module(cm):
     by_module = cm.parse_results(RESULTS)
     assert {m: dict(c) for m, c in by_module.items()} == {
         "aquakin.core.lexer": {"killed": 8, "survived": 1, "timeout": 1},
-        "aquakin.core.parser": {"no tests": 1, "suspicious": 1, "segfault": 1, "caught by type check": 1},
+        "aquakin.core.parser": {
+            "no tests": 1,
+            "suspicious": 1,
+            "segfault": 1,
+            "caught by type check": 1,
+        },
         "aquakin.plant.measures": {"killed": 1},
     }
 
@@ -138,8 +143,14 @@ def test_a_selected_module_without_results_fails(cm, tmp_path, monkeypatch, caps
     saved = tmp_path / "results.txt"
     saved.write_text("    aquakin.core.lexer.x_tokenize__mutmut_1: killed\n")
     monkeypatch.setattr(cm, "RECORDED", {})
-    assert cm.main(["--results", str(saved), "--modules", "aquakin.core.lexer", "aquakin.core.parser"]) == 1
-    assert "aquakin.core.parser was selected but mutmut reported no mutants for it" in capsys.readouterr().out
+    assert (
+        cm.main(["--results", str(saved), "--modules", "aquakin.core.lexer", "aquakin.core.parser"])
+        == 1
+    )
+    assert (
+        "aquakin.core.parser was selected but mutmut reported no mutants for it"
+        in capsys.readouterr().out
+    )
 
 
 @pytest.mark.parametrize(
@@ -173,8 +184,14 @@ def test_a_module_is_selected_when_a_module_it_imports_changes(cm, changed, modu
 
 
 def test_imported_files_resolves_absolute_relative_and_function_level_imports(cm, tmp_path):
-    for path in ("aquakin/__init__.py", "aquakin/core/__init__.py", "aquakin/core/a.py",
-                 "aquakin/core/b.py", "aquakin/plant/__init__.py", "aquakin/plant/c.py"):
+    for path in (
+        "aquakin/__init__.py",
+        "aquakin/core/__init__.py",
+        "aquakin/core/a.py",
+        "aquakin/core/b.py",
+        "aquakin/plant/__init__.py",
+        "aquakin/plant/c.py",
+    ):
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / path).write_text("")
     (tmp_path / "aquakin/core/a.py").write_text(
@@ -210,14 +227,17 @@ def test_a_flood_of_timeouts_is_refused_as_hung_workers(cm, tmp_path, monkeypatc
     assert cm.hung_modules({"a": healthy, "b": hung}) == ["b"]
     assert cm.hung_modules({"edge": Counter(killed=85, timeout=15)}) == []
     saved = tmp_path / "results.txt"
-    saved.write_text("".join(
-        f"    aquakin.core.lexer.x_tokenize__mutmut_{n}: {'timeout' if n < 5 else 'killed'}\n"
-        for n in range(10)
-    ))
+    saved.write_text(
+        "".join(
+            f"    aquakin.core.lexer.x_tokenize__mutmut_{n}: {'timeout' if n < 5 else 'killed'}\n"
+            for n in range(10)
+        )
+    )
     monkeypatch.setattr(cm, "RECORDED", {})
     assert cm.main(["--results", str(saved), "--modules", "aquakin.core.lexer"]) == 1
-    assert "aquakin.core.lexer: more than 15% of its mutants timed out, which is workers hanging" in (
-        capsys.readouterr().out
+    assert (
+        "aquakin.core.lexer: more than 15% of its mutants timed out, which is workers hanging"
+        in (capsys.readouterr().out)
     )
 
 
@@ -245,7 +265,10 @@ def test_workers_start_jax_after_the_fork(cm):
     imported = "print('aquakin' in sys.modules)\n"
     run = subprocess.run(
         [sys.executable, "-c", collect + imported + started, *selection],
-        capture_output=True, text=True, check=True, cwd=cm.ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=cm.ROOT,
     )
     aquakin_imported, backend_started = run.stdout.strip().splitlines()[-2:]
     assert aquakin_imported == "True"  # the probe covers aquakin's own import
@@ -253,12 +276,14 @@ def test_workers_start_jax_after_the_fork(cm):
     # The probe can tell: computing one array starts the backend.
     run = subprocess.run(
         [sys.executable, "-c", "import jax.numpy as jnp\njnp.zeros(0)\n" + started],
-        capture_output=True, text=True, check=True,
+        capture_output=True,
+        text=True,
+        check=True,
     )
     assert run.stdout.strip() == "True"
 
 
-_DROPPED_CYCLE = '''
+_DROPPED_CYCLE = """
 import gc
 import weakref
 
@@ -279,7 +304,7 @@ def test_drops_a_cycle():
 def test_the_cycle_is_gone():
     gc.enable()
     assert REFS[0]() is None
-'''
+"""
 
 
 @pytest.mark.parametrize("plugin, collected", [(True, True), (False, False)])
@@ -295,9 +320,19 @@ def test_the_mutation_run_collects_what_an_earlier_test_dropped(cm, tmp_path, pl
     (tmp_path / "test_cycle.py").write_text(_DROPPED_CYCLE)
     args = ["-p", "tests.mutation_gc"] if plugin else []
     run = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *args,
-         str(tmp_path / "test_cycle.py")],
-        cwd=cm.ROOT, capture_output=True, text=True,
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            *args,
+            str(tmp_path / "test_cycle.py"),
+        ],
+        cwd=cm.ROOT,
+        capture_output=True,
+        text=True,
     )
     assert (run.returncode == 0) is collected, run.stdout
     assert ("2 passed" if collected else "1 failed, 1 passed") in run.stdout
@@ -339,14 +374,29 @@ def test_a_mutants_tests_run_fastest_first(cm, tmp_path, plugin, order):
 
     assert cm.configuration()["pytest_add_cli_args"][2:] == ["-p", "tests.mutation_order"]
     (tmp_path / "test_ordered.py").write_text(_ORDERED)
-    durations = {"test_ordered.py::test_c": 0.1, "test_ordered.py::test_a": 0.3,
-                 "test_ordered.py::test_b": 0.1, "test_ordered.py::test_last": 9.0}
+    durations = {
+        "test_ordered.py::test_c": 0.1,
+        "test_ordered.py::test_a": 0.3,
+        "test_ordered.py::test_b": 0.1,
+        "test_ordered.py::test_last": 9.0,
+    }
     (tmp_path / "mutmut-stats.json").write_text(json.dumps({"duration_by_test": durations}))
     args = ["-p", "tests.mutation_order"] if plugin else []
     run = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "-s", "-p", "no:cacheprovider", *args,
-         "test_ordered.py"],
-        cwd=tmp_path, capture_output=True, text=True,
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "-s",
+            "-p",
+            "no:cacheprovider",
+            *args,
+            "test_ordered.py",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
         env={**os.environ, "PYTHONPATH": str(cm.ROOT)},
     )
     assert run.returncode == 0, run.stdout
@@ -361,9 +411,21 @@ def test_without_measurements_the_tests_run_as_collected(cm, tmp_path):
 
     (tmp_path / "test_ordered.py").write_text(_ORDERED)
     run = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "-s", "-p", "no:cacheprovider",
-         "-p", "tests.mutation_order", "test_ordered.py"],
-        cwd=tmp_path, capture_output=True, text=True,
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "-s",
+            "-p",
+            "no:cacheprovider",
+            "-p",
+            "tests.mutation_order",
+            "test_ordered.py",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
         env={**os.environ, "PYTHONPATH": str(cm.ROOT)},
     )
     assert run.returncode == 0, run.stdout

@@ -17,7 +17,7 @@ def cti():
     return load_script("check_test_integrity")
 
 
-BASE_TEST = '''\
+BASE_TEST = """\
 import pytest
 
 
@@ -41,9 +41,9 @@ def test_renamed_later():
 class TestGroup:
     def test_method(self):
         assert f() == 1
-'''
+"""
 
-HEAD_TEST = '''\
+HEAD_TEST = """\
 import pytest
 
 
@@ -64,7 +64,7 @@ class TestGroup:
     @pytest.mark.skipif(sys.platform == "win32", reason="POSIX only")
     def test_method(self):
         assert f() == 1
-'''
+"""
 
 BASE_RATCHET = 'RECORDED = {\n    "a.py": 2,\n    "b.py": 1,\n}\n'
 HEAD_RATCHET = (
@@ -126,19 +126,35 @@ def test_main_passes_a_branch_that_weakens_nothing(weakened, cti, monkeypatch, c
 @pytest.mark.parametrize(
     ("old", "new", "why"),
     [
-        ("np.testing.assert_allclose(a, b, rtol=1e-8)", "np.testing.assert_allclose(a, b, rtol=1e-4)",
-         "rtol loosened from 1e-8 to 1e-4"),
-        ("assert x == approx(y, abs=1e-12)", "assert x == approx(y, abs=1e-6)",
-         "abs loosened from 1e-12 to 1e-6"),
+        (
+            "np.testing.assert_allclose(a, b, rtol=1e-8)",
+            "np.testing.assert_allclose(a, b, rtol=1e-4)",
+            "rtol loosened from 1e-8 to 1e-4",
+        ),
+        (
+            "assert x == approx(y, abs=1e-12)",
+            "assert x == approx(y, abs=1e-6)",
+            "abs loosened from 1e-12 to 1e-6",
+        ),
         ("TOL = 1e-6", "TOL = 1e-3", "TOL loosened from 1e-6 to 1e-3"),
-        ("assert_almost_equal(a, b, decimal=8)", "assert_almost_equal(a, b, decimal=4)",
-         "decimal loosened from 8 to 4"),
+        (
+            "assert_almost_equal(a, b, decimal=8)",
+            "assert_almost_equal(a, b, decimal=4)",
+            "decimal loosened from 8 to 4",
+        ),
         ("assert err < 1e-6", "assert err < 1e-4", "the bound '< 1e-6' loosened to '< 1e-4'"),
         ("assert x >= 0.95", "assert x >= 0.5", "the bound '>= 0.95' loosened to '>= 0.5'"),
-        ("assert x == approx(y)", "assert x == approx(y, abs=1e-3)",
-         "adds a tolerance (abs=1e-3) to an unchanged check"),
+        (
+            "assert x == approx(y)",
+            "assert x == approx(y, abs=1e-3)",
+            "adds a tolerance (abs=1e-3) to an unchanged check",
+        ),
         # Tightening, or a number that is no tolerance, is not a finding.
-        ("np.testing.assert_allclose(a, b, rtol=1e-4)", "np.testing.assert_allclose(a, b, rtol=1e-8)", None),
+        (
+            "np.testing.assert_allclose(a, b, rtol=1e-4)",
+            "np.testing.assert_allclose(a, b, rtol=1e-8)",
+            None,
+        ),
         ("assert err < 1e-4", "assert err < 1e-6", None),
         ("x = solve(t_end=10.0)", "x = solve(t_end=20.0)", None),
         ("assert f(3) == 9", "assert f(4) == 16", None),
@@ -210,7 +226,9 @@ def renumbered(tmp_path_factory):
             "tests/golden/m.json": '{"rates": {"r1": 1.0, "r2": 2.5, "r4": 3.0}}\n',
             "tests/golden/gone.json": None,
             "tests/golden/new.json": '{"rates": {"r1": 1.0}}\n',
-            "tests/golden_numbers.py": GOLDEN_SETTINGS.replace("1e-6", "1e-3").replace("bsm1", "a2o"),
+            "tests/golden_numbers.py": GOLDEN_SETTINGS.replace("1e-6", "1e-3").replace(
+                "bsm1", "a2o"
+            ),
         }
     )
     return repo

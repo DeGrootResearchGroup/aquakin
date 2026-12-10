@@ -95,8 +95,9 @@ def test_theta_parameter_is_indexed(param):
 
 
 def test_default_bounds_and_units_for_theta(tmp_path):
-    text = _PARAM.replace('theta_k: {value: 1.06, units: "-", bounds: [1.0, 1.15]}',
-                          "theta_k: {value: 1.06}")
+    text = _PARAM.replace(
+        'theta_k: {value: 1.06, units: "-", bounds: [1.0, 1.15]}', "theta_k: {value: 1.06}"
+    )
     net = _load(text, tmp_path, "nobounds.yaml")
     assert net.parameter_bounds["theta_k"] == (1.0, 1.3)
     assert net.parameter_units["theta_k"] == "-"
@@ -116,9 +117,7 @@ reactions:
 """
     )
     net = _load(text, tmp_path, "local.yaml")
-    assert net.temperature_theta_params == {
-        net.param_index["decay.k"]: net.param_index["decay.th"]
-    }
+    assert net.temperature_theta_params == {net.param_index["decay.k"]: net.param_index["decay.th"]}
 
 
 # ----- equivalence with the numeric theta ------------------------------------
@@ -150,9 +149,7 @@ def test_theta_gradient_matches_finite_differences(param):
 
     def final_A(theta):
         p = p0.at[i_t].set(theta)
-        return reactor.solve(C0, params=p, t_span=(0.0, 10.0), t_eval=jnp.array([10.0])).C[
-            -1, i_A
-        ]
+        return reactor.solve(C0, params=p, t_span=(0.0, 10.0), t_eval=jnp.array([10.0])).C[-1, i_A]
 
     g = float(jax.grad(final_A)(THETA))
     h = 1e-5
@@ -208,9 +205,7 @@ def test_fisher_reports_theta_and_is_zero_at_reference(param):
     i = fim.names.index("theta_k")
     assert fim.matrix[i, i] == 0.0
     report = aquakin.identifiability(fim)
-    flagged = {
-        n for d in report.unidentifiable for n, w in d.loadings.items() if abs(w) > 0.5
-    }
+    flagged = {n for d in report.unidentifiable for n, w in d.loadings.items() if abs(w) > 0.5}
     assert "theta_k" in flagged
 
 
@@ -279,14 +274,17 @@ def test_calibrate_recovers_theta_and_k_ref_with_shared_theta(param):
 
 
 def test_missing_theta_parameter(tmp_path):
-    text = _PARAM.replace("theta: theta_k, ref_T: 293.15}}\n  k2", "theta: theta_q, ref_T: 293.15}}\n  k2")
+    text = _PARAM.replace(
+        "theta: theta_k, ref_T: 293.15}}\n  k2", "theta: theta_q, ref_T: 293.15}}\n  k2"
+    )
     with pytest.raises(ValueError, match=r"theta_q.*not declared"):
         _load(text, tmp_path, "missing.yaml")
 
 
 def test_non_positive_theta_parameter(tmp_path):
-    text = _PARAM.replace('theta_k: {value: 1.06, units: "-", bounds: [1.0, 1.15]}',
-                          "theta_k: {value: 0.0}")
+    text = _PARAM.replace(
+        'theta_k: {value: 1.06, units: "-", bounds: [1.0, 1.15]}', "theta_k: {value: 0.0}"
+    )
     with pytest.raises(ValueError, match="must be > 0"):
         _load(text, tmp_path, "zero.yaml")
 
@@ -300,7 +298,7 @@ def test_non_positive_theta_lower_bound(tmp_path):
 def test_temperature_corrected_theta_parameter(tmp_path):
     text = _PARAM.replace(
         'theta_k: {value: 1.06, units: "-", bounds: [1.0, 1.15]}',
-        'theta_k: {value: 1.06, temperature: {theta: 1.01, ref_T: 293.15}}',
+        "theta_k: {value: 1.06, temperature: {theta: 1.01, ref_T: 293.15}}",
     )
     with pytest.raises(ValueError, match="cannot be temperature-corrected"):
         _load(text, tmp_path, "corrected.yaml")
@@ -332,7 +330,10 @@ def test_cstr_rhs_matches_numeric_theta(asm1_theta):
 
     def rhs(model):
         tank = CSTRUnit(
-            name="t", model=model, volume=1000.0, input_port_names=["in"],
+            name="t",
+            model=model,
+            volume=1000.0,
+            input_port_names=["in"],
             conditions={"T": 285.15},
         )
         s = Stream(Q=jnp.asarray(100.0), C=C, model=model)

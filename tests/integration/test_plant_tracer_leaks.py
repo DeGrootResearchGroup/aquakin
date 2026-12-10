@@ -54,7 +54,9 @@ ENTRY_POINTS = {
         p, [PARAM], t_span=T_SPAN, t_eval=T_EVAL
     ),
     "steady-state": lambda plant, p: plant.steady_state(p),
-    "grad-steady-state": lambda plant, p: jax.grad(lambda q: jnp.sum(plant.steady_state(q).state))(p),
+    "grad-steady-state": lambda plant, p: jax.grad(lambda q: jnp.sum(plant.steady_state(q).state))(
+        p
+    ),
 }
 
 

@@ -88,15 +88,18 @@ def _anaerobic_batch(biop, acetate, diff=None):
     fed `acetate` g COD/m3 at 20 C and pH 7; 0.1 d, long enough to take it all up.
     ``diff`` is the reactor's differentiation settings (the default's when None)."""
     C0 = jnp.zeros(biop.n_species)
-    for s, v in dict(XPAO=1000.0, XPP=250.0, XGLY_PAO=200.0, SPO4=5.0, SNH4=30.0, SIC=60.0,
-                     SA=acetate).items():
+    for s, v in dict(
+        XPAO=1000.0, XPP=250.0, XGLY_PAO=200.0, SPO4=5.0, SNH4=30.0, SIC=60.0, SA=acetate
+    ).items():
         C0 = C0.at[biop.species_index[s]].set(v)
     reactor = aquakin.BatchReactor(
-        biop, aquakin.SpatialConditions.uniform(T=T20, pH=PH), settings=aquakin.SolverSettings(
+        biop,
+        aquakin.SpatialConditions.uniform(T=T20, pH=PH),
+        settings=aquakin.SolverSettings(
             rtol=1e-10,
             atol=1e-10,
             diff=diff or aquakin.DifferentiationConfig(),
-        )
+        ),
     )
     return reactor, C0
 
@@ -215,9 +218,21 @@ def test_a_population_grows_at_the_same_rate_whatever_its_size(biop, pop, so2):
     same specific rate as an established one. With a Monod switch on an
     absolute pool, the small population's rates fall by up to half."""
     bulk = dict(SA=20.0, SPRO=10.0, SPO4=10.0, SNH4=20.0, SNO3=5.0, SIC=60.0, SO2=so2)
-    sizes = dict(XPAO=1000.0, XPP=250.0, XGLY_PAO=150.0, XPHA_PAO_AC=60.0, XPHA_PAO_PR=20.0,
-                 XGAOC=800.0, XGLY_GAOC=200.0, XPHA_GAOC_AC=50.0, XPHA_GAOC_PR=10.0,
-                 XGAOA=600.0, XGLY_GAOA=150.0, XPHA_GAOA_AC=30.0, XPHA_GAOA_PR=30.0)
+    sizes = dict(
+        XPAO=1000.0,
+        XPP=250.0,
+        XGLY_PAO=150.0,
+        XPHA_PAO_AC=60.0,
+        XPHA_PAO_PR=20.0,
+        XGAOC=800.0,
+        XGLY_GAOC=200.0,
+        XPHA_GAOC_AC=50.0,
+        XPHA_GAOC_PR=10.0,
+        XGAOA=600.0,
+        XGLY_GAOA=150.0,
+        XPHA_GAOA_AC=30.0,
+        XPHA_GAOA_PR=30.0,
+    )
     cond = {"T": jnp.asarray([T20]), "pH": jnp.asarray([PH])}
     p = biop.default_parameters()
 
@@ -277,7 +292,9 @@ def test_a_storing_population_never_makes_an_electron_acceptor(level, population
     S = np.asarray(level.compute_stoich(level.default_parameters()))
     acceptors = [s for s in ("SO2", "SNO3", "SNO2") if s in level.species_index]
     base = dict(SNH4=10.0, SPO4=10.0, SIC=60.0)
-    base.update(SO2=2.0) if zone == "aerobic" else base.update(SNO3=5.0, **({"SNO2": 1.0} if "SNO2" in acceptors else {}))
+    base.update(SO2=2.0) if zone == "aerobic" else base.update(
+        SNO3=5.0, **({"SNO2": 1.0} if "SNO2" in acceptors else {})
+    )
     x_c = 1000.0 * c_per_cod
     for f_pha in (0.0, 0.003, 0.1, 0.3):
         for f_gly in (0.0, 0.02, 0.1, 0.3, 0.5):
@@ -285,10 +302,17 @@ def test_a_storing_population_never_makes_an_electron_acceptor(level, population
                 state = dict(base, **{X: 1000.0, gly: f_gly * x_c * 32.0, pha: f_pha * x_c * 36.0})
                 if population == "PAO":
                     state["XPP"] = f_pp * x_c * 31.0
-                dc = S.T @ np.asarray(level.rates(state_vector(level, state), level.default_parameters(), conditions(), 0))
+                dc = S.T @ np.asarray(
+                    level.rates(
+                        state_vector(level, state), level.default_parameters(), conditions(), 0
+                    )
+                )
                 where = (f_pha, f_gly, f_pp)
                 for s in acceptors:
-                    assert dc[level.species_index[s]] <= 1e-9, (s, where, float(dc[level.species_index[s]]))
+                    assert dc[level.species_index[s]] <= 1e-9, (
+                        s,
+                        where,
+                        float(dc[level.species_index[s]]),
+                    )
                 if "SN2" in level.species_index:
                     assert dc[level.species_index["SN2"]] >= -1e-9, ("SN2", where)
-

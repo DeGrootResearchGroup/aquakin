@@ -271,7 +271,9 @@ def test_a_simulation_saves_the_states_and_boundaries_asked_for(project):
     assert not any(c.startswith("feed.") for c in streams)
     assert (named / "results" / "states" / "tank.csv").is_file()
     wrong = _study(project, "wrong", {**DYNAMIC, "states": ["tank", "pump"]})
-    with pytest.raises(StudyError, match=r"states: \['pump'\] are not units with a state; .*'tank'"):
+    with pytest.raises(
+        StudyError, match=r"states: \['pump'\] are not units with a state; .*'tank'"
+    ):
         run_study(wrong)
     steady = _study(project, "steady", {"kind": "simulate", "observables": []})
     run_study(steady)  # the outlets alone: a steady state has no states over time
@@ -344,7 +346,9 @@ def test_a_stream_is_not_rebuilt_from_a_plant_that_is_not_the_one_that_ran(proje
     assert read_results(named, "stream:tank.out", columns="tank.out.Q")["rows"] == 6
     none = _study(project, "no_states", {**DYNAMIC, "states": "none"})
     run_study(none)
-    with pytest.raises(StudyError, match=r"this run did not save \['tank'\]'s; run it with states: all"):
+    with pytest.raises(
+        StudyError, match=r"this run did not save \['tank'\]'s; run it with states: all"
+    ):
         read_results(none, "stream:tank.out")
     steady = _study(project, "steady_rebuild", {"kind": "simulate"})
     run_study(steady)
@@ -563,9 +567,7 @@ def fitted_plant(tmp_path_factory):
     folder = project / "studies" / "fit"
     _synthetic_data(project, folder, 5.0)
     (folder / "study.yaml").write_text(
-        yaml.safe_dump(
-            {"study": {"kind": "calibrate", "parameters": {"asm1_local.muH": 3}, **FIT}}
-        )
+        yaml.safe_dump({"study": {"kind": "calibrate", "parameters": {"asm1_local.muH": 3}, **FIT}})
     )
     seen = []
     status = run_study(folder, progress=seen.append)
@@ -728,7 +730,9 @@ def test_a_rank_study(project):
     run_study(folder)
     ranking = read_table(folder / "results" / "ranking.csv")
     assert ranking["candidate"] == ["ammonia", "flow"] and ranking["rank"] == [1.0, 2.0]
-    assert ranking["improvement"][0] > 0.0 and ranking["improvement"][1] == pytest.approx(0.0, abs=0)
+    assert ranking["improvement"][0] > 0.0 and ranking["improvement"][1] == pytest.approx(
+        0.0, abs=0
+    )
 
 
 def test_a_steady_state_simulation_saves_measured_channels(project):
@@ -1510,9 +1514,13 @@ def test_a_reactor_fisher_study_is_the_fisher_information(tmp_path):
     assert rows == cols == ["A_to_B.k", "B_to_C.k2"]
 
     model = aquakin.load_model_from_file(project / "models" / "chain.yaml")
-    reactor = aquakin.BatchReactor(model, model.default_conditions(), settings=aquakin.SolverSettings(
-        rtol=1.0e-8,
-    ))
+    reactor = aquakin.BatchReactor(
+        model,
+        model.default_conditions(),
+        settings=aquakin.SolverSettings(
+            rtol=1.0e-8,
+        ),
+    )
     design = [
         Experiment(
             model.concentrations({"A": a0}),
@@ -1543,7 +1551,10 @@ def test_a_reactor_fisher_study_is_the_fisher_information(tmp_path):
         ({"kind": "simulate"}, "the simulate kind does not take a reactor target yet"),
         ({"kind": "rank"}, "the rank kind does not take a reactor target yet"),
         ({"observed": []}, "a calibrate study needs observed"),
-        ({"streams": ["effluent"], "t_span": [0, 1]}, "streams, t_span are settings of a flowsheet"),
+        (
+            {"streams": ["effluent"], "t_span": [0, 1]},
+            "streams, t_span are settings of a flowsheet",
+        ),
         ({"kind": "fisher", "t_obs": [1.0]}, "a fisher study reads no data"),
         ({"experiments": [{"initial": {"A": 1.0}}]}, "experiments 0 give no data table to fit"),
         (
@@ -1636,7 +1647,9 @@ DESIGN_CHANGE = {
     ],
 )  # fmt: skip
 def test_a_reactor_study_names_what_it_cannot_find(tmp_path, change, message):
-    folder = _reactor_study(_reactor_project(tmp_path / "project"), "bad", {**REACTOR_FIT, **change})
+    folder = _reactor_study(
+        _reactor_project(tmp_path / "project"), "bad", {**REACTOR_FIT, **change}
+    )
     with pytest.raises(StudyError, match=message):
         run_study(folder)
 
@@ -1747,7 +1760,9 @@ def test_a_design_study_finds_the_closed_form_optimum(designed_decay):
     assert design["std"]["A_to_B.k"]["optimum"] == pytest.approx(optimum**-0.5, rel=1e-6)
     assert design["optimum"] > design["start"]
     # One parameter's D criterion is the log of its information.
-    assert design["start"] == pytest.approx(float(design_criterion(np.array([[start]]), "D")), rel=1e-8)
+    assert design["start"] == pytest.approx(
+        float(design_criterion(np.array([[start]]), "D")), rel=1e-8
+    )
     assert design["optimum"] == pytest.approx(np.log(optimum), rel=1e-8)
 
 
@@ -1759,12 +1774,8 @@ def test_a_designed_experiment_pastes_into_a_fisher_study(designed_decay, tmp_pa
 
     project, folder, _ = designed_decay
     design = yaml.safe_load((folder / "results" / "design.yaml").read_text())
-    fisher = {
-        key: DESIGN[key] for key in ("reactor", "observed", "free", "sigma", "time_unit")
-    }
-    fisher.update(
-        kind="fisher", experiments=DESIGN["base_experiments"] + design["experiments"]
-    )
+    fisher = {key: DESIGN[key] for key in ("reactor", "observed", "free", "sigma", "time_unit")}
+    fisher.update(kind="fisher", experiments=DESIGN["base_experiments"] + design["experiments"])
     pasted = _study(_copy_project((project, None), tmp_path)[0], "pasted", fisher)
     run_study(pasted)
     summary = yaml.safe_load((pasted / "results" / "summary.yaml").read_text())
@@ -1809,7 +1820,9 @@ def test_a_posterior_study_samples_its_calibration(sampled_reactor):
     assert n_fit > 1
     assert seen[-1].done == seen[-1].total == 600  # warm-up and draws
     fit = yaml.safe_load((project / "studies" / "fit" / "results" / "fit.yaml").read_text())
-    summary = yaml.safe_load((project / "studies" / "post" / "results" / "posterior.yaml").read_text())
+    summary = yaml.safe_load(
+        (project / "studies" / "post" / "results" / "posterior.yaml").read_text()
+    )
     assert summary["fit"] == "fit" and summary["prior_space"] == "transformed"
     assert (summary["n_chains"], summary["n_draws"], summary["n_warmup"]) == (2, 400, 200)
     for name in TRUE:
@@ -1923,7 +1936,10 @@ def test_posterior_results_without_their_draws_read_as_damaged(sampled_reactor, 
             {**POSTERIOR, "flowsheet": "../../other.yaml"},
             "it takes no flowsheet or reactor of its own",
         ),
-        ({**POSTERIOR, "fit": "../fit"}, r"by its name \(the folder under studies/\), not '\.\./fit'"),
+        (
+            {**POSTERIOR, "fit": "../fit"},
+            r"by its name \(the folder under studies/\), not '\.\./fit'",
+        ),
         ({**POSTERIOR, "n_chains": 1}, "n_chains must be at least 2"),
     ],
 )
@@ -1970,7 +1986,9 @@ def test_a_runs_results_size_is_estimated_before_it_runs(project, monkeypatch):
     estimate = estimate_results(folder)
     run_study(folder)
     index = read_results(folder)
-    written = sum(len(e["columns"]) for e in index["tables"].values() if e["layout"] == "trajectory")
+    written = sum(
+        len(e["columns"]) for e in index["tables"].values() if e["layout"] == "trajectory"
+    )
     assert estimate["rows"] == 6 and estimate["columns"] == written
     assert estimate["bytes"] == 6 * written * size_module.BYTES_PER_VALUE
     assert estimate["warning"] is None
@@ -1988,7 +2006,12 @@ def test_a_runs_results_size_is_estimated_before_it_runs(project, monkeypatch):
     assert unknown["rows"] is None and unknown["bytes"] is None
     assert "give the times to save (time.t_eval)" in unknown["warning"]
     steady = _study(project, "steady_size", {"kind": "simulate"})
-    assert estimate_results(steady) == {"rows": None, "columns": None, "bytes": None, "warning": None}
+    assert estimate_results(steady) == {
+        "rows": None,
+        "columns": None,
+        "bytes": None,
+        "warning": None,
+    }
 
 
 # -- a study's charts, drawn for the editor (study_charts) ---------------------
@@ -2014,9 +2037,18 @@ def test_a_run_in_times_charts_are_its_saved_streams_drawn(project):
     with pytest.raises(KeyError, match="effluent has no channel 'NH4'"):
         study_charts(folder, "effluent", ["NH4"])
     # a kind whose results are tables has no charts
-    fisher = _study(project, "fisher", {"kind": "fisher", "free": ["asm1_local.muH"],
-                                        "observables": [{"stream": "effluent", "channels": ["SS"]}],
-                                        "t_obs": [0.1, 0.2], "t_span": [0, 0.2], "sigma": 1})
+    fisher = _study(
+        project,
+        "fisher",
+        {
+            "kind": "fisher",
+            "free": ["asm1_local.muH"],
+            "observables": [{"stream": "effluent", "channels": ["SS"]}],
+            "t_obs": [0.1, 0.2],
+            "t_span": [0, 0.2],
+            "sigma": 1,
+        },
+    )
     run_study(fisher)
     assert study_charts(fisher) == []
 
@@ -2036,12 +2068,15 @@ def test_a_calibrations_charts_are_its_fit_against_its_data(fitted_plant):
     for chart in charts:
         column = chart["channel"]
         channel = column.split(".", 1)[1]
-        expected = fit_chart("effluent", channel, (fitted["t"], fitted["columns"][column]),
-                             (data["t"], data["columns"][column]))
+        expected = fit_chart(
+            "effluent",
+            channel,
+            (fitted["t"], fitted["columns"][column]),
+            (data["t"], data["columns"][column]),
+        )
         assert chart["svg"] == to_svg(expected)
         # the five data points, and the legend's
         assert chart["svg"].count('class="ak-chart-dot"') == 6
-
 
 
 def test_a_calibration_saved_without_its_fitted_channels_has_no_charts(fitted_plant, tmp_path):
@@ -2070,9 +2105,16 @@ def test_a_profiles_and_a_posteriors_charts(fitted_plant, tmp_path):
     ]
     folder = project / "studies" / "profile"
     _synthetic_data(project, folder, 4.0)
-    study = {**FIT, "kind": "profile", "free": ["asm1_local.muH", "asm1_local.KS"],
-             "transforms": {}, "profile": "asm1_local.muH", "grid": [3.5, 4.0], "sigma": 0.1,
-             "max_iter": 15}
+    study = {
+        **FIT,
+        "kind": "profile",
+        "free": ["asm1_local.muH", "asm1_local.KS"],
+        "transforms": {},
+        "profile": "asm1_local.muH",
+        "grid": [3.5, 4.0],
+        "sigma": 0.1,
+        "max_iter": 15,
+    }
     (folder / "study.yaml").write_text(yaml.safe_dump({"study": study}))
     run_study(folder)
     table = read_table(folder / "results" / "profile.csv")
@@ -2080,8 +2122,9 @@ def test_a_profiles_and_a_posteriors_charts(fitted_plant, tmp_path):
     (chart,) = study_charts(folder)
     assert chart == {
         "channel": "asm1_local.muH",
-        "svg": to_svg(profile_chart("asm1_local.muH", table["asm1_local.muH"],
-                                    table["delta_loss"], delta)),
+        "svg": to_svg(
+            profile_chart("asm1_local.muH", table["asm1_local.muH"], table["delta_loss"], delta)
+        ),
     }
     # a profile whose table lost its parameter's column draws nothing
     (folder / "results" / "profile.csv").write_text("loss\n1.0\n")
@@ -2094,8 +2137,10 @@ def test_a_runs_mass_balance_is_the_plants_on_the_saved_states(project):
     same plant at the same times, and the COD balance closes."""
     from aquakin.study import study_mass_balance
 
-    study = {**DYNAMIC, "time": {"t_span": [0, 0.5],
-                                 "t_eval": {"start": 0, "stop": 0.5, "num": 101}}}
+    study = {
+        **DYNAMIC,
+        "time": {"t_span": [0, 0.5], "t_eval": {"start": 0, "stop": 0.5, "num": 101}},
+    }
     folder = _study(project, "balance", study)
     run_study(folder)
     reply = study_mass_balance(folder, components=("COD", "N"))
@@ -2116,7 +2161,8 @@ def test_a_runs_mass_balance_is_the_plants_on_the_saved_states(project):
         assert figures["accumulation_by_unit"] == {"tank": figures["accumulation"]}
         assert figures["closed"] == (abs(figures["relative_imbalance"]) <= 1e-2)
     assert reply["components"]["COD"]["inflow"] == pytest.approx(
-        2000.0 * 0.5 * sum(FEED[s] for s in ("SI", "SS", "XI", "XS", "XB_H")), rel=1e-9)
+        2000.0 * 0.5 * sum(FEED[s] for s in ("SI", "SS", "XI", "XS", "XB_H")), rel=1e-9
+    )
     # 4e-3 from the trapezoids over 101 saves of the start-up transient, equal
     # to the direct solve's (above): within the rtol the reply judges by.
     assert reply["components"]["COD"]["closed"]
@@ -2131,8 +2177,11 @@ def test_a_mass_balance_needs_a_fresh_run_that_saved_every_state(project):
         study_mass_balance(folder)
     none = _study(project, "no_states_balance", {**DYNAMIC, "states": "none"})
     run_study(none)
-    with pytest.raises(StudyError, match=r"mass balance: it is computed from every unit's "
-                                         r"state, and this run did not save \['tank'\]'s"):
+    with pytest.raises(
+        StudyError,
+        match=r"mass balance: it is computed from every unit's "
+        r"state, and this run did not save \['tank'\]'s",
+    ):
         study_mass_balance(none)
     steady = _study(project, "steady_balance", {"kind": "simulate"})
     run_study(steady)

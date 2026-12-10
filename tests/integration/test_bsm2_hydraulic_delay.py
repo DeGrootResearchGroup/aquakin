@@ -22,17 +22,23 @@ from tests.helpers import inlet_stream
 
 
 def _delay(asm1, tau=0.02, Q0=100.0):
-    return HydraulicDelayUnit(name="d", model=asm1, tau=tau, initial_flow=Q0,
-                              initial_concentrations=asm1.default_concentrations())
+    return HydraulicDelayUnit(
+        name="d",
+        model=asm1,
+        tau=tau,
+        initial_flow=Q0,
+        initial_concentrations=asm1.default_concentrations(),
+    )
 
 
 # ----- HydraulicDelayUnit (no plant solve) --------------------------------
+
 
 def test_state_size_and_initial_state(bsm2_asm1):
     d = _delay(bsm2_asm1, Q0=150.0)
     assert d.state_size == bsm2_asm1.n_species + 1
     y0 = d.initial_state()
-    assert float(y0[-1]) == pytest.approx(150.0)               # held flow
+    assert float(y0[-1]) == pytest.approx(150.0)  # held flow
     # Held loads = Q0 * C0.
     assert jnp.allclose(y0[:-1], 150.0 * bsm2_asm1.default_concentrations())
 
@@ -47,7 +53,7 @@ def test_outputs_are_load_over_flow(bsm2_asm1):
     d = _delay(bsm2_asm1, Q0=120.0)
     state = d.initial_state()
     out = d.compute_outputs(0.0, state, inlet_stream(bsm2_asm1, 200.0), None)["out"]
-    assert float(out.Q) == pytest.approx(120.0)                # held flow
+    assert float(out.Q) == pytest.approx(120.0)  # held flow
     assert jnp.allclose(out.C, bsm2_asm1.default_concentrations())  # load/flow = C0
 
 
@@ -74,8 +80,7 @@ def test_inlet_is_a_fixed_point(bsm2_asm1):
     C_in = bsm2_asm1.default_concentrations()
     Q_in = 250.0
     state = jnp.concatenate([Q_in * C_in, jnp.asarray([Q_in])])
-    dstate = d.rhs(0.0, state, {"in": Stream(Q=jnp.asarray(Q_in), C=C_in,
-                                             model=bsm2_asm1)}, None)
+    dstate = d.rhs(0.0, state, {"in": Stream(Q=jnp.asarray(Q_in), C=C_in, model=bsm2_asm1)}, None)
     assert jnp.allclose(dstate, 0.0, atol=1e-9)
 
 
@@ -86,7 +91,7 @@ def test_first_order_lag_response(bsm2_asm1):
     state = d.initial_state()
     inlet = inlet_stream(bsm2_asm1, 200.0)
     dt = 2e-5
-    for _ in range(int(0.02 / dt)):                       # integrate one tau
+    for _ in range(int(0.02 / dt)):  # integrate one tau
         state = state + dt * d.rhs(0.0, state, inlet, None)
     Q = float(d.compute_outputs(0.0, state, inlet, None)["out"].Q)
     frac = (Q - 100.0) / (200.0 - 100.0)
@@ -102,10 +107,15 @@ def delay_run(bsm2_asm1, adm1):
     plant.add_influent("feed", bsm2_constant_influent(bsm2_asm1))
     params = bsm2_parameters(bsm2_asm1, adm1)
     y0 = bsm2_warm_start(plant)
-    sol = plant.solve((0.0, 80.0), t_eval=jnp.array([0.0, 80.0]),
-                      params=params, y0=jnp.asarray(y0),
-                      rtol=1e-5, atol=1e-3,
-                      integrator=aquakin.IntegratorConfig(max_steps=600_000))
+    sol = plant.solve(
+        (0.0, 80.0),
+        t_eval=jnp.array([0.0, 80.0]),
+        params=params,
+        y0=jnp.asarray(y0),
+        rtol=1e-5,
+        atol=1e-3,
+        integrator=aquakin.IntegratorConfig(max_steps=600_000),
+    )
     return plant, sol, params
 
 
@@ -123,6 +133,7 @@ def test_plant_finite_and_steady_state_unchanged(delay_run):
     assert float(sol.C_named("tank5", "SNH")[-1]) < 1.0
     out = plant.stream(sol, "influent_delay.out", params)
     from aquakin.plant.bsm.bsm2 import BSM2_Q_REF
+
     assert float(out.Q[-1]) == pytest.approx(BSM2_Q_REF, rel=1e-4)
 
 
@@ -134,10 +145,17 @@ def test_grad_through_delay_plant_matches_closed_form(bsm2_asm1):
     import jax
 
     from aquakin.plant import Plant
+
     plant = Plant("t", time_unit="d")
-    plant.add_unit(HydraulicDelayUnit(
-        name="d", model=bsm2_asm1, tau=0.02, initial_flow=100.0,
-        initial_concentrations=bsm2_asm1.default_concentrations()))
+    plant.add_unit(
+        HydraulicDelayUnit(
+            name="d",
+            model=bsm2_asm1,
+            tau=0.02,
+            initial_flow=100.0,
+            initial_concentrations=bsm2_asm1.default_concentrations(),
+        )
+    )
     plant.add_influent("feed", bsm2_asm1.influent({"SS": 60.0}, Q=150.0), to="d.in")
     y0 = plant.initial_state()
 
@@ -145,9 +163,12 @@ def test_grad_through_delay_plant_matches_closed_form(bsm2_asm1):
         # jax_adjoint (reverse-mode through the solve) suits a small non-stiff
         # delay plant and exercises the load/flow (1/Q) reverse division.
         # (stable_adjoint w.r.t. y0 currently leaks a tracer -- issue #420.)
-        sol = plant.solve((0.0, 0.2), t_eval=jnp.array([0.2]), y0=y0_,
-                          diff=aquakin.DifferentiationConfig(
-                              mode="reverse", method="through_solve"))
+        sol = plant.solve(
+            (0.0, 0.2),
+            t_eval=jnp.array([0.2]),
+            y0=y0_,
+            diff=aquakin.DifferentiationConfig(mode="reverse", method="through_solve"),
+        )
         return jnp.sum(sol.state)
 
     g = jax.grad(loss)(y0)

@@ -295,9 +295,7 @@ reactions:
         ("inconsistent", _INCONSISTENT, "no particulate TSS weights reproduce"),
     ],
 )
-def test_lumped_tss_weights_refuses_what_the_model_does_not_determine(
-    tmp_path, name, text, match
-):
+def test_lumped_tss_weights_refuses_what_the_model_does_not_determine(tmp_path, name, text, match):
     """Each refusal says to give the settler's TSS factors explicitly; doing so
     builds a settler that weighs the solids as given."""
     from aquakin.plant import TakacsClarifier

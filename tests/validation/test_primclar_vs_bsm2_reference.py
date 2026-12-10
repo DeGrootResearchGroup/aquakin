@@ -42,9 +42,21 @@ _F_CORR, _F_X, _F_PS, _VOL, _T_M = 0.65, 0.85, 0.007, 900.0, 0.125
 # Settleable (particulate) ASM1 species removed by the primary clarifier.
 _PARTICULATE = ("XI", "XS", "XB_H", "XB_A", "XP", "XND")
 # Representative well-mixed tank composition (g m^-3).
-_STATE = {"SI": 28.0, "SS": 59.0, "XI": 94.0, "XS": 357.0, "XB_H": 51.0,
-          "XB_A": 0.0, "XP": 0.0, "SO": 0.0, "SNO": 0.0, "SNH": 31.0,
-          "SND": 6.5, "XND": 19.0, "SALK": 7.0}
+_STATE = {
+    "SI": 28.0,
+    "SS": 59.0,
+    "XI": 94.0,
+    "XS": 357.0,
+    "XB_H": 51.0,
+    "XB_A": 0.0,
+    "XP": 0.0,
+    "SO": 0.0,
+    "SNO": 0.0,
+    "SNH": 31.0,
+    "SND": 6.5,
+    "XND": 19.0,
+    "SALK": 7.0,
+}
 
 
 def _reference_outputs(asm1, x, Q, Q_smooth):
@@ -67,11 +79,11 @@ def _reference_outputs(asm1, x, Q, Q_smooth):
 
 def _aquakin_outputs(clar, asm1, state, Q):
     s_in = Stream(Q=jnp.asarray(float(Q)), C=state, model=asm1)
-    out = clar.compute_outputs(0.0, state, {clar.input_port_names[0]: s_in},
-                               asm1.default_parameters())
+    out = clar.compute_outputs(
+        0.0, state, {clar.input_port_names[0]: s_in}, asm1.default_parameters()
+    )
     eff, sludge = out[clar.effluent_port], out[clar.sludge_port]
-    return (np.asarray(eff.C), np.asarray(sludge.C),
-            float(eff.Q), float(sludge.Q))
+    return (np.asarray(eff.C), np.asarray(sludge.C), float(eff.Q), float(sludge.Q))
 
 
 @pytest.fixture(scope="module")
@@ -108,8 +120,9 @@ def test_filtered_primclar_matches_reference_off_steady_flow(setup):
     instantaneous one, exactly as the reference, when the two flows differ."""
     asm1, _, state = setup
     Q_smooth = 20648.0
-    clar = PrimaryClarifier(name="p", model=asm1, volume=_VOL, f_PS=_F_PS,
-                            t_m=_T_M, initial_flow=Q_smooth)
+    clar = PrimaryClarifier(
+        name="p", model=asm1, volume=_VOL, f_PS=_F_PS, t_m=_T_M, initial_flow=Q_smooth
+    )
     x = np.asarray(state)
     filtered_state = jnp.concatenate([state, jnp.asarray([Q_smooth])])
     for Q in (10000.0, 45000.0):

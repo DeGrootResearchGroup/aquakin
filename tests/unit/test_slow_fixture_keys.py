@@ -40,7 +40,9 @@ def test_the_key_is_the_file_that_defines_the_fixture():
     has no keys."""
     shadowed = SimpleNamespace(func=test_the_key_is_the_file_that_defines_the_fixture)
     in_effect = SimpleNamespace(func=fixture_keys)
-    item = SimpleNamespace(_fixtureinfo=SimpleNamespace(name2fixturedefs={"x": [shadowed, in_effect]}))
+    item = SimpleNamespace(
+        _fixtureinfo=SimpleNamespace(name2fixturedefs={"x": [shadowed, in_effect]})
+    )
     assert fixture_keys(item, ROOT) == {"tests/conftest.py::x"}
     assert fixture_keys(SimpleNamespace(), ROOT) == set()
 

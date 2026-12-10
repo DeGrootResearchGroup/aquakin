@@ -25,6 +25,7 @@ _TOKEN = re.compile(
     r"|(?P<name>[A-Za-z_][\w.\-*]*(?:\(\))?))"
 )
 
+
 def _tokens(expr):
     pos, out = 0, []
     expr = expr.strip()

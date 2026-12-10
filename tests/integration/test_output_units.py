@@ -29,10 +29,12 @@ def _cstr_A(t):
 @pytest.fixture(scope="module")
 def reactor(simple_model):
     return aquakin.BatchReactor(
-        simple_model, aquakin.SpatialConditions.uniform(1, T=293.15), settings=aquakin.SolverSettings(
+        simple_model,
+        aquakin.SpatialConditions.uniform(1, T=293.15),
+        settings=aquakin.SolverSettings(
             rtol=1e-10,
             atol=1e-12,
-        )
+        ),
     )
 
 
@@ -177,6 +179,7 @@ class _Clock:
 
     name = "clock"
     state_size = 1
+
     @property
     def input_ports(self):
         return []

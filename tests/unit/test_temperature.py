@@ -51,8 +51,8 @@ def test_unity_at_reference_temperature(tmp_path):
 
 def test_arrhenius_scaling(tmp_path):
     net = _load(_TNET, tmp_path)
-    assert _rate(net, 303.15) == pytest.approx(2.0 * 1.1 ** 10, rel=1e-9)
-    assert _rate(net, 283.15) == pytest.approx(2.0 * 1.1 ** -10, rel=1e-9)
+    assert _rate(net, 303.15) == pytest.approx(2.0 * 1.1**10, rel=1e-9)
+    assert _rate(net, 283.15) == pytest.approx(2.0 * 1.1**-10, rel=1e-9)
 
 
 def test_correction_is_differentiable(tmp_path):
@@ -90,6 +90,7 @@ def test_model_without_temperature_unaffected():
 
 # --- ASM1 (shipped model) -------------------------------------------------
 
+
 def test_asm1_unchanged_at_reference():
     """At the default 20 °C condition the ASM1 rates are identical to the
     uncorrected values (the correction is unity)."""
@@ -103,7 +104,7 @@ def test_asm1_unchanged_at_reference():
     KS = float(p[net.parameters.index("KS")])
     KOH = float(p[net.parameters.index("KOH")])
     # Textbook ASM1 heterotroph growth: no ammonia (N-source) availability switch.
-    expect = (muH * 10.0 / (KS + 10.0) * 2.0 / (KOH + 2.0) * 2000.0)
+    expect = muH * 10.0 / (KS + 10.0) * 2.0 / (KOH + 2.0) * 2000.0
     assert float(r[0]) == pytest.approx(expect, rel=1e-9)
 
 

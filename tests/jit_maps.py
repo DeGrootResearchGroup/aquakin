@@ -20,6 +20,7 @@ their compiled solves.
 The mapping counts below are Linux only; elsewhere they read ``None``.
 """
 
+
 def map_count():
     """The number of memory mappings this process holds, or ``None``.
 

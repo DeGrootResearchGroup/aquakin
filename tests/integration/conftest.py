@@ -62,12 +62,29 @@ def held_bsm1():
     plant's parameter vector, and coercing them does the same here."""
     asm1 = aquakin.load_model("asm1")
     plant = build_bsm1(model=asm1, use_takacs=False)
-    feed = asm1.concentrations({
-        "SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
-        "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0})
-    plant.add_influent("feed", InfluentSeries(
-        t=jnp.array([0.0, 100.0]), Q=jnp.full((2,), BSM1_Q_AVG),
-        C=jnp.tile(feed, (2, 1)), model=asm1), to="inlet_mix.fresh")
+    feed = asm1.concentrations(
+        {
+            "SI": 30.0,
+            "SS": 69.5,
+            "XI": 51.2,
+            "XS": 202.32,
+            "XB_H": 28.17,
+            "SNH": 31.56,
+            "SND": 6.95,
+            "XND": 10.59,
+            "SALK": 7.0,
+        }
+    )
+    plant.add_influent(
+        "feed",
+        InfluentSeries(
+            t=jnp.array([0.0, 100.0]),
+            Q=jnp.full((2,), BSM1_Q_AVG),
+            C=jnp.tile(feed, (2, 1)),
+            model=asm1,
+        ),
+        to="inlet_mix.fresh",
+    )
     y0 = bsm1_warm_start(plant)
     t = jnp.linspace(0.0, 1.0, 5)
     sol = PlantSolution(t=t, state=jnp.tile(y0, (t.shape[0], 1)), plant=plant)

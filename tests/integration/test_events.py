@@ -26,6 +26,7 @@ def _A0(net):
 
 # --- the generic driver (no reactor) -----------------------------------------
 
+
 def _const_rhs(rate):
     return lambda t, y, args: rate * jnp.ones_like(y)
 
@@ -33,25 +34,43 @@ def _const_rhs(rate):
 def test_time_event_resets_at_known_time():
     teval = jnp.array([0.0, 0.25, 0.5, 0.75, 1.0])
     ev = Event(at_times=[0.5], apply=lambda t, y, a: y + 10.0, name="bump")
-    res = solve_with_events(_const_rhs(1.0), jnp.array([0.0]), 1.0,
-                            t0=0.0, t1=1.0, t_eval=teval, events=[ev],
-                            rtol=1e-9, atol=1e-11)
+    res = solve_with_events(
+        _const_rhs(1.0),
+        jnp.array([0.0]),
+        1.0,
+        t0=0.0,
+        t1=1.0,
+        t_eval=teval,
+        events=[ev],
+        rtol=1e-9,
+        atol=1e-11,
+    )
     # dy/dt = 1: pre-reset 0.5 at the boundary, then +10 -> 10.75, 11.0.
-    np.testing.assert_allclose(np.asarray(res.ys[:, 0]),
-                               [0.0, 0.25, 0.5, 10.75, 11.0], atol=1e-6)
+    np.testing.assert_allclose(np.asarray(res.ys[:, 0]), [0.0, 0.25, 0.5, 10.75, 11.0], atol=1e-6)
     assert res.log == [(0.5, "bump")]
 
 
 def test_state_event_locates_crossing():
     teval = jnp.array([0.0, 0.25, 0.5, 0.75, 1.0])
-    ev = Event(cond_fn=lambda t, y, a: y[0] - 0.5, direction=1,
-               apply=lambda t, y, a: y + 10.0, name="cross")
-    res = solve_with_events(_const_rhs(1.0), jnp.array([0.0]), 1.0,
-                            t0=0.0, t1=1.0, t_eval=teval, events=[ev],
-                            rtol=1e-9, atol=1e-11)
+    ev = Event(
+        cond_fn=lambda t, y, a: y[0] - 0.5,
+        direction=1,
+        apply=lambda t, y, a: y + 10.0,
+        name="cross",
+    )
+    res = solve_with_events(
+        _const_rhs(1.0),
+        jnp.array([0.0]),
+        1.0,
+        t0=0.0,
+        t1=1.0,
+        t_eval=teval,
+        events=[ev],
+        rtol=1e-9,
+        atol=1e-11,
+    )
     # Same boundary convention as the time event: pre-reset 0.5 at t=0.5.
-    np.testing.assert_allclose(np.asarray(res.ys[:, 0]),
-                               [0.0, 0.25, 0.5, 10.75, 11.0], atol=1e-5)
+    np.testing.assert_allclose(np.asarray(res.ys[:, 0]), [0.0, 0.25, 0.5, 10.75, 11.0], atol=1e-5)
     assert len(res.log) == 1 and res.log[0][1] == "cross"
     assert res.log[0][0] == pytest.approx(0.5, abs=1e-5)
 
@@ -59,32 +78,56 @@ def test_state_event_locates_crossing():
 def test_terminal_event_stops_and_pads():
     teval = jnp.array([0.0, 0.25, 0.5, 0.75, 1.0])
     ev = Event(cond_fn=lambda t, y, a: y[0] - 0.5, direction=1, terminal=True)
-    res = solve_with_events(_const_rhs(1.0), jnp.array([0.0]), 1.0,
-                            t0=0.0, t1=1.0, t_eval=teval, events=[ev],
-                            rtol=1e-9, atol=1e-11)
+    res = solve_with_events(
+        _const_rhs(1.0),
+        jnp.array([0.0]),
+        1.0,
+        t0=0.0,
+        t1=1.0,
+        t_eval=teval,
+        events=[ev],
+        rtol=1e-9,
+        atol=1e-11,
+    )
     # Stops at t=0.5; later points hold the terminal state.
-    np.testing.assert_allclose(np.asarray(res.ys[:, 0]),
-                               [0.0, 0.25, 0.5, 0.5, 0.5], atol=1e-5)
+    np.testing.assert_allclose(np.asarray(res.ys[:, 0]), [0.0, 0.25, 0.5, 0.5, 0.5], atol=1e-5)
 
 
 def test_direction_filters_crossing():
     # y goes 0 -> up; a downward-only condition never fires.
-    ev = Event(cond_fn=lambda t, y, a: y[0] - 0.5, direction=-1,
-               apply=lambda t, y, a: y + 10.0)
-    res = solve_with_events(_const_rhs(1.0), jnp.array([0.0]), 1.0,
-                            t0=0.0, t1=1.0, t_eval=jnp.array([1.0]), events=[ev],
-                            rtol=1e-9, atol=1e-11)
+    ev = Event(cond_fn=lambda t, y, a: y[0] - 0.5, direction=-1, apply=lambda t, y, a: y + 10.0)
+    res = solve_with_events(
+        _const_rhs(1.0),
+        jnp.array([0.0]),
+        1.0,
+        t0=0.0,
+        t1=1.0,
+        t_eval=jnp.array([1.0]),
+        events=[ev],
+        rtol=1e-9,
+        atol=1e-11,
+    )
     assert res.log == []
     assert float(res.ys[-1, 0]) == pytest.approx(1.0, abs=1e-5)
 
 
 def test_multiple_time_events_in_order():
     teval = jnp.linspace(0.0, 1.0, 11)
-    evs = [Event(at_times=[0.3], apply=lambda t, y, a: y + 1.0, name="a"),
-           Event(at_times=[0.7], apply=lambda t, y, a: y * 2.0, name="b")]
-    res = solve_with_events(_const_rhs(0.0), jnp.array([1.0]), 0.0,
-                            t0=0.0, t1=1.0, t_eval=teval, events=evs,
-                            rtol=1e-9, atol=1e-11)
+    evs = [
+        Event(at_times=[0.3], apply=lambda t, y, a: y + 1.0, name="a"),
+        Event(at_times=[0.7], apply=lambda t, y, a: y * 2.0, name="b"),
+    ]
+    res = solve_with_events(
+        _const_rhs(0.0),
+        jnp.array([1.0]),
+        0.0,
+        t0=0.0,
+        t1=1.0,
+        t_eval=teval,
+        events=evs,
+        rtol=1e-9,
+        atol=1e-11,
+    )
     # dy/dt=0 from y0=1: +1 at 0.3 -> 2, *2 at 0.7 -> 4.
     assert float(res.ys[-1, 0]) == pytest.approx(4.0, abs=1e-6)
     assert [n for _, n in res.log] == ["a", "b"]
@@ -94,9 +137,18 @@ def test_runaway_state_event_raises():
     # A reset that does not clear the threshold re-fires forever.
     ev = Event(cond_fn=lambda t, y, a: y[0] - 0.5, apply=lambda t, y, a: y)
     with pytest.raises(RuntimeError, match="max_segments"):
-        solve_with_events(_const_rhs(1.0), jnp.array([0.0]), 1.0,
-                          t0=0.0, t1=1.0, t_eval=None, events=[ev],
-                          rtol=1e-9, atol=1e-11, max_segments=5)
+        solve_with_events(
+            _const_rhs(1.0),
+            jnp.array([0.0]),
+            1.0,
+            t0=0.0,
+            t1=1.0,
+            t_eval=None,
+            events=[ev],
+            rtol=1e-9,
+            atol=1e-11,
+            max_segments=5,
+        )
 
 
 def test_event_validation():
@@ -109,21 +161,38 @@ def test_event_validation():
     with pytest.raises(ValueError, match="increasing"):
         Event(at_times=[1.0, 0.5])
     with pytest.raises(ValueError, match="at least one Event"):
-        solve_with_events(_const_rhs(1.0), jnp.array([0.0]), 1.0,
-                          t0=0.0, t1=1.0, t_eval=None, events=[],
-                          rtol=1e-9, atol=1e-11)
+        solve_with_events(
+            _const_rhs(1.0),
+            jnp.array([0.0]),
+            1.0,
+            t0=0.0,
+            t1=1.0,
+            t_eval=None,
+            events=[],
+            rtol=1e-9,
+            atol=1e-11,
+        )
 
 
 # --- AD through the evented solve --------------------------------------------
+
 
 def test_grad_through_time_event_is_finite_and_correct():
     teval = jnp.array([1.0])
 
     def loss(scale):
         ev = Event(at_times=[0.5], apply=lambda t, y, a: y * scale)
-        res = solve_with_events(_const_rhs(1.0), jnp.array([0.0]), 1.0,
-                                t0=0.0, t1=1.0, t_eval=teval, events=[ev],
-                                rtol=1e-10, atol=1e-12)
+        res = solve_with_events(
+            _const_rhs(1.0),
+            jnp.array([0.0]),
+            1.0,
+            t0=0.0,
+            t1=1.0,
+            t_eval=teval,
+            events=[ev],
+            rtol=1e-10,
+            atol=1e-12,
+        )
         return res.ys[-1, 0]
 
     # y(1) = scale*0.5 + 0.5, so d/dscale = 0.5.
@@ -134,17 +203,17 @@ def test_grad_through_time_event_is_finite_and_correct():
 
 # --- BatchReactor integration ------------------------------------------------
 
+
 def test_batch_reactor_time_event(reactor, simple_model):
-    teval = jnp.linspace(0.0, 2.0, 5)   # [0, 0.5, 1, 1.5, 2]
+    teval = jnp.linspace(0.0, 2.0, 5)  # [0, 0.5, 1, 1.5, 2]
     # Halve A at t=1.0.
-    ev = Event(at_times=[1.0], apply=lambda t, y, a: y.at[0].multiply(0.5),
-               name="half")
+    ev = Event(at_times=[1.0], apply=lambda t, y, a: y.at[0].multiply(0.5), name="half")
     sol = reactor.solve(_A0(simple_model), (0.0, 2.0), teval, events=[ev])
     k = 0.1
     A = np.asarray(sol.C[:, 0])
     # Pre-reset analytic at the boundary, post-reset (halved) after.
-    assert A[2] == pytest.approx(np.exp(-k * 1.0), abs=1e-4)          # t=1, pre
-    assert A[3] == pytest.approx(0.5 * np.exp(-k * 1.5), abs=1e-4)    # t=1.5, post
+    assert A[2] == pytest.approx(np.exp(-k * 1.0), abs=1e-4)  # t=1, pre
+    assert A[3] == pytest.approx(0.5 * np.exp(-k * 1.5), abs=1e-4)  # t=1.5, post
     assert sol.events_log == [(1.0, "half")]
 
 
@@ -175,8 +244,7 @@ def test_event_path_matches_plain_solve_identity_reset(reactor, simple_model):
     plain = reactor.solve(_A0(simple_model), (0.0, 2.0), teval)
     ev = Event(at_times=[0.7, 1.4], apply=lambda t, y, a: y, name="noop")
     evented = reactor.solve(_A0(simple_model), (0.0, 2.0), teval, events=[ev])
-    np.testing.assert_allclose(np.asarray(evented.C), np.asarray(plain.C),
-                               rtol=1e-4, atol=1e-7)
+    np.testing.assert_allclose(np.asarray(evented.C), np.asarray(plain.C), rtol=1e-4, atol=1e-7)
 
 
 def test_event_path_matches_plain_solve_never_firing_state_event(reactor, simple_model):
@@ -189,8 +257,7 @@ def test_event_path_matches_plain_solve_never_firing_state_event(reactor, simple
     ev = Event(cond_fn=lambda t, y, a: y[0] + 1.0, direction=-1, name="never")
     evented = reactor.solve(_A0(simple_model), (0.0, 2.0), teval, events=[ev])
     assert evented.events_log == []
-    np.testing.assert_allclose(np.asarray(evented.C), np.asarray(plain.C),
-                               rtol=1e-6, atol=1e-9)
+    np.testing.assert_allclose(np.asarray(evented.C), np.asarray(plain.C), rtol=1e-6, atol=1e-9)
 
 
 def test_batch_reactor_grad_through_event(reactor, simple_model):
@@ -214,13 +281,15 @@ def test_batch_reactor_time_event_solve_traces_under_jit(reactor, simple_model):
     ev = Event(at_times=[1.0], apply=lambda t, y, a: y.at[0].multiply(0.5), name="half")
 
     def trajectory(params):
-        return reactor.solve(_A0(simple_model), (0.0, 2.0), jnp.linspace(0.0, 2.0, 5),
-                             params=params, events=[ev]).C
+        return reactor.solve(
+            _A0(simple_model), (0.0, 2.0), jnp.linspace(0.0, 2.0, 5), params=params, events=[ev]
+        ).C
 
     params = simple_model.default_parameters()
     eager = np.asarray(trajectory(params))
-    np.testing.assert_allclose(np.asarray(jax.jit(trajectory)(params)), eager,
-                               rtol=1e-12, atol=1e-15)
+    np.testing.assert_allclose(
+        np.asarray(jax.jit(trajectory)(params)), eager, rtol=1e-12, atol=1e-15
+    )
     t = np.linspace(0.0, 2.0, 5)
     expected = np.where(t <= 1.0, np.exp(-0.1 * t), 0.5 * np.exp(-0.1 * t))
     # The default reactor tolerances: the batch suite's 1e-4.
@@ -231,11 +300,13 @@ def test_batch_time_unit_converts_event_times(reactor, simple_model):
     """``at_times`` is in the solve's ``time_unit``, and so is the event log."""
     # Model native unit is seconds (k = 0.1 1/s). Reset A to 1 at t = 1 min.
     ev = Event(at_times=[1.0], apply=lambda t, y, a: y.at[0].set(1.0), name="dose")
-    sol = reactor.solve(_A0(simple_model), (0.0, 2.0), jnp.array([0.5, 1.0, 1.5, 2.0]),
-                        time_unit="min", events=[ev])
+    sol = reactor.solve(
+        _A0(simple_model), (0.0, 2.0), jnp.array([0.5, 1.0, 1.5, 2.0]), time_unit="min", events=[ev]
+    )
     A = np.asarray(sol.C[:, 0])
-    np.testing.assert_allclose(A, [np.exp(-3.0), np.exp(-6.0), np.exp(-3.0),
-                                   np.exp(-6.0)], rtol=1e-3)
+    np.testing.assert_allclose(
+        A, [np.exp(-3.0), np.exp(-6.0), np.exp(-3.0), np.exp(-6.0)], rtol=1e-3
+    )
     np.testing.assert_allclose(np.asarray(sol.t), [0.5, 1.0, 1.5, 2.0])
     assert sol.events_log == [(pytest.approx(1.0), "dose")]
     assert sol.time_unit == "min"
@@ -258,8 +329,9 @@ def test_grad_through_time_event_with_time_unit(reactor, simple_model):
 
     def loss(scale):
         ev = Event(at_times=[0.5], apply=lambda t, y, a: y.at[0].add(scale))
-        sol = reactor.solve(_A0(simple_model), (0.0, 1.0), jnp.array([1.0]),
-                            time_unit="min", events=[ev])
+        sol = reactor.solve(
+            _A0(simple_model), (0.0, 1.0), jnp.array([1.0]), time_unit="min", events=[ev]
+        )
         return sol.C[-1, 0]
 
     # A dose of ``scale`` at 0.5 min (30 s) decays for the remaining 30 s:
@@ -281,15 +353,31 @@ def test_terminal_event_without_t_eval_reports_stop_time(reactor, simple_model):
 def test_time_event_at_t0_is_applied_and_logged():
     teval = jnp.array([0.0, 1.0])
     ev = Event(at_times=[0.0], apply=lambda t, y, a: y + 10.0, name="start")
-    res = solve_with_events(_const_rhs(1.0), jnp.array([0.0]), 1.0,
-                            t0=0.0, t1=1.0, t_eval=teval, events=[ev],
-                            rtol=1e-9, atol=1e-11)
+    res = solve_with_events(
+        _const_rhs(1.0),
+        jnp.array([0.0]),
+        1.0,
+        t0=0.0,
+        t1=1.0,
+        t_eval=teval,
+        events=[ev],
+        rtol=1e-9,
+        atol=1e-11,
+    )
     # t_eval at t0 is the pre-reset initial state; the reset then acts.
     np.testing.assert_allclose(np.asarray(res.ys[:, 0]), [0.0, 11.0], atol=1e-6)
     assert res.log == [(0.0, "start")]
-    res = solve_with_events(_const_rhs(1.0), jnp.array([0.0]), 1.0,
-                            t0=0.0, t1=1.0, t_eval=None, events=[ev],
-                            rtol=1e-9, atol=1e-11)
+    res = solve_with_events(
+        _const_rhs(1.0),
+        jnp.array([0.0]),
+        1.0,
+        t0=0.0,
+        t1=1.0,
+        t_eval=None,
+        events=[ev],
+        rtol=1e-9,
+        atol=1e-11,
+    )
     assert float(res.ys[-1, 0]) == pytest.approx(11.0, abs=1e-6)
     assert res.log == [(0.0, "start")]
 
@@ -299,15 +387,12 @@ def test_time_event_at_t1_same_with_and_without_t_eval():
     report the pre-reset value there."""
     ev = Event(at_times=[1.0], apply=lambda t, y, a: y + 10.0, name="end")
     kw = dict(t0=0.0, t1=1.0, events=[ev], rtol=1e-9, atol=1e-11)
-    a = solve_with_events(_const_rhs(1.0), jnp.array([0.0]), 1.0,
-                          t_eval=None, **kw)
-    b = solve_with_events(_const_rhs(1.0), jnp.array([0.0]), 1.0,
-                          t_eval=jnp.array([1.0]), **kw)
+    a = solve_with_events(_const_rhs(1.0), jnp.array([0.0]), 1.0, t_eval=None, **kw)
+    b = solve_with_events(_const_rhs(1.0), jnp.array([0.0]), 1.0, t_eval=jnp.array([1.0]), **kw)
     assert float(a.ts[-1]) == float(b.ts[-1]) == 1.0
     assert float(a.ys[-1, 0]) == pytest.approx(1.0, abs=1e-6)
     assert float(b.ys[-1, 0]) == pytest.approx(1.0, abs=1e-6)
     assert a.log == b.log == [(1.0, "end")]
-
 
 
 def test_terminal_time_event_at_t0_stops_before_integrating():
@@ -316,19 +401,29 @@ def test_terminal_time_event_at_t0_stops_before_integrating():
     ``t_eval=None`` reports ``t0`` with the pre-reset state."""
     ev = Event(at_times=[0.0], apply=lambda t, y, a: y + 10.0, terminal=True, name="stop")
     kw = dict(t0=0.0, t1=1.0, events=[ev], rtol=1e-9, atol=1e-11)
-    a = solve_with_events(_const_rhs(1.0), jnp.array([0.0]), 1.0,
-                          t_eval=jnp.array([0.0, 0.5, 1.0]), **kw)
+    a = solve_with_events(
+        _const_rhs(1.0), jnp.array([0.0]), 1.0, t_eval=jnp.array([0.0, 0.5, 1.0]), **kw
+    )
     np.testing.assert_array_equal(np.asarray(a.ys[:, 0]), [0.0, 10.0, 10.0])
     assert a.log == [(0.0, "stop")]
     b = solve_with_events(_const_rhs(1.0), jnp.array([0.0]), 1.0, t_eval=None, **kw)
     assert float(b.ts[-1]) == 0.0 and float(b.ys[-1, 0]) == 0.0
     assert b.log == [(0.0, "stop")]
 
+
 def test_unnamed_event_not_mutated():
     ev = Event(at_times=[0.5])
-    res = solve_with_events(_const_rhs(1.0), jnp.array([0.0]), 1.0,
-                            t0=0.0, t1=1.0, t_eval=None, events=[ev],
-                            rtol=1e-9, atol=1e-11)
+    res = solve_with_events(
+        _const_rhs(1.0),
+        jnp.array([0.0]),
+        1.0,
+        t0=0.0,
+        t1=1.0,
+        t_eval=None,
+        events=[ev],
+        rtol=1e-9,
+        atol=1e-11,
+    )
     assert res.log == [(0.5, "event0")]
     assert ev.name is None
 
@@ -339,15 +434,15 @@ def test_plant_time_unit_converts_event_times(cstr_plant):
     plant = cstr_plant
 
     def ev(at):
-        return Event(at_times=[at], apply=lambda t, y, a: y.at[0].set(5.0),
-                     name="dose")
+        return Event(at_times=[at], apply=lambda t, y, a: y.at[0].set(5.0), name="dose")
 
-    native = plant.solve(t_span=(0.0, 120.0), t_eval=jnp.array([90.0, 120.0]),
-                         events=[ev(60.0)])
-    minutes = plant.solve(t_span=(0.0, 2.0), t_eval=jnp.array([1.5, 2.0]),
-                          time_unit="min", events=[ev(1.0)])
-    np.testing.assert_allclose(np.asarray(minutes.state),
-                               np.asarray(native.state), rtol=1e-6, atol=1e-9)
+    native = plant.solve(t_span=(0.0, 120.0), t_eval=jnp.array([90.0, 120.0]), events=[ev(60.0)])
+    minutes = plant.solve(
+        t_span=(0.0, 2.0), t_eval=jnp.array([1.5, 2.0]), time_unit="min", events=[ev(1.0)]
+    )
+    np.testing.assert_allclose(
+        np.asarray(minutes.state), np.asarray(native.state), rtol=1e-6, atol=1e-9
+    )
     assert native.events_log == [(60.0, "dose")]
     assert minutes.events_log == [(pytest.approx(1.0), "dose")]
 
@@ -373,11 +468,9 @@ def test_plant_time_event_reset_matches_closed_form(cstr_plant):
     reports the pre-reset value) and the closed form from the reset state
     after it, with ``B`` carried through the reset unchanged."""
     y0 = jnp.array([0.2, 0.0])
-    ev = Event(at_times=[5.0], apply=lambda t, y, a: y.at[0].set(5.0),
-               name="dose")
+    ev = Event(at_times=[5.0], apply=lambda t, y, a: y.at[0].set(5.0), name="dose")
     teval = jnp.linspace(0.0, 10.0, 11)
-    sol = cstr_plant.solve((0.0, 10.0), teval, y0=y0, events=[ev],
-                           rtol=1e-9, atol=1e-12)
+    sol = cstr_plant.solve((0.0, 10.0), teval, y0=y0, events=[ev], rtol=1e-9, atol=1e-12)
 
     assert sol.events_log == [(5.0, "dose")]
     t = np.asarray(teval)
@@ -386,8 +479,7 @@ def test_plant_time_event_reset_matches_closed_form(cstr_plant):
     after = _tank_closed_form(t[6:] - 5.0, 5.0, at_event[1])
     expected = np.concatenate([before, after])
     # An adaptive solve at rtol = 1e-9: two decades above it.
-    np.testing.assert_allclose(np.asarray(sol.state), expected,
-                               rtol=1e-7, atol=1e-10)
+    np.testing.assert_allclose(np.asarray(sol.state), expected, rtol=1e-7, atol=1e-10)
 
 
 def test_plant_events_reject_unsupported_integrator(cstr_plant):
@@ -399,20 +491,28 @@ def test_plant_events_reject_unsupported_integrator(cstr_plant):
 
     plant = cstr_plant
     ev = Event(at_times=[1.0])
-    sol = plant.solve((0.0, 2.0), jnp.array([2.0]), y0=jnp.array([0.2, 0.0]),
-                      events=[ev], rtol=1e-9, atol=1e-12,
-                      integrator=aquakin.IntegratorConfig())
+    sol = plant.solve(
+        (0.0, 2.0),
+        jnp.array([2.0]),
+        y0=jnp.array([0.2, 0.0]),
+        events=[ev],
+        rtol=1e-9,
+        atol=1e-12,
+        integrator=aquakin.IntegratorConfig(),
+    )
     assert sol.events_log == [(1.0, "event0")]
     # An adaptive solve at rtol = 1e-9: two decades above it.
-    np.testing.assert_allclose(np.asarray(sol.state[-1]),
-                               _tank_closed_form(2.0, 0.2, 0.0),
-                               rtol=1e-7, atol=1e-10)
+    np.testing.assert_allclose(
+        np.asarray(sol.state[-1]), _tank_closed_form(2.0, 0.2, 0.0), rtol=1e-7, atol=1e-10
+    )
     with pytest.raises(ValueError, match="not supported"):
-        plant.solve((0.0, 2.0), events=[ev],
-                    integrator=aquakin.IntegratorConfig(colored_jacobian=True))
+        plant.solve(
+            (0.0, 2.0), events=[ev], integrator=aquakin.IntegratorConfig(colored_jacobian=True)
+        )
     with pytest.raises(ValueError, match="not supported"):
-        plant.solve((0.0, 2.0), events=[ev],
-                    integrator=aquakin.IntegratorConfig(solver=diffrax.Kvaerno5()))
+        plant.solve(
+            (0.0, 2.0), events=[ev], integrator=aquakin.IntegratorConfig(solver=diffrax.Kvaerno5())
+        )
 
 
 def test_plant_event_resets_several_units_by_name(simple_model):
@@ -429,13 +529,25 @@ def test_plant_event_resets_several_units_by_name(simple_model):
 
     plant = Plant("two_tanks", time_unit="s")
     for name in ("a", "b"):
-        plant.add_unit(CSTRUnit(name=name, model=simple_model, volume=100.0,
-                                input_port_names=["inlet"],
-                                conditions={"T": 293.15}))
-    plant.add_influent("feed", InfluentSeries(
-        t=jnp.asarray([0.0, 100.0]), Q=jnp.asarray([10.0, 10.0]),
-        C=jnp.asarray([[1.0, 0.0], [1.0, 0.0]]), model=simple_model),
-        to="a.inlet")
+        plant.add_unit(
+            CSTRUnit(
+                name=name,
+                model=simple_model,
+                volume=100.0,
+                input_port_names=["inlet"],
+                conditions={"T": 293.15},
+            )
+        )
+    plant.add_influent(
+        "feed",
+        InfluentSeries(
+            t=jnp.asarray([0.0, 100.0]),
+            Q=jnp.asarray([10.0, 10.0]),
+            C=jnp.asarray([[1.0, 0.0], [1.0, 0.0]]),
+            model=simple_model,
+        ),
+        to="a.inlet",
+    )
     plant.connect("a", "b")
 
     def reset(t, y, args):
@@ -444,19 +556,16 @@ def test_plant_event_resets_several_units_by_name(simple_model):
         units["b"] = units["b"].at[1].set(0.0)
         return plant.initial_state(overrides=units)
 
-    y0 = plant.initial_state(overrides={"a": jnp.array([0.2, 0.0]),
-                                        "b": jnp.array([0.1, 0.3])})
+    y0 = plant.initial_state(overrides={"a": jnp.array([0.2, 0.0]), "b": jnp.array([0.1, 0.3])})
     ev = Event(at_times=[5.0], apply=reset, name="reset")
     teval = jnp.linspace(0.0, 10.0, 11)
-    sol = plant.solve((0.0, 10.0), teval, y0=y0, events=[ev],
-                      rtol=1e-9, atol=1e-12)
+    sol = plant.solve((0.0, 10.0), teval, y0=y0, events=[ev], rtol=1e-9, atol=1e-12)
     assert sol.events_log == [(5.0, "reset")]
 
     # State order (A_a, B_a, A_b, B_b); dilution Q/V = 0.1 and k = 0.1.
-    M = np.array([[-0.2, 0.0, 0.0, 0.0],
-                  [0.1, -0.1, 0.0, 0.0],
-                  [0.1, 0.0, -0.2, 0.0],
-                  [0.0, 0.1, 0.1, -0.1]])
+    M = np.array(
+        [[-0.2, 0.0, 0.0, 0.0], [0.1, -0.1, 0.0, 0.0], [0.1, 0.0, -0.2, 0.0], [0.0, 0.1, 0.1, -0.1]]
+    )
     y_star = -np.linalg.solve(M, np.array([0.1, 0.0, 0.0, 0.0]))
 
     def closed_form(t, start):
@@ -470,8 +579,7 @@ def test_plant_event_resets_several_units_by_name(simple_model):
     after_reset[0], after_reset[3] = 5.0, 0.0
     after = [closed_form(ti - 5.0, after_reset) for ti in t[6:]]
     expected = np.array(before + after)
-    got = np.concatenate([np.asarray(sol.unit_state("a")),
-                          np.asarray(sol.unit_state("b"))], axis=1)
+    got = np.concatenate([np.asarray(sol.unit_state("a")), np.asarray(sol.unit_state("b"))], axis=1)
     # An adaptive solve at rtol = 1e-9: two decades above it.
     np.testing.assert_allclose(got, expected, rtol=1e-7, atol=1e-10)
 
@@ -488,6 +596,15 @@ def test_state_event_step_budget_raises_friendly(simple_model):
     # long span; a tiny max_steps exhausts the budget first.
     ev = Event(cond_fn=lambda t, y, args: y[0] - 1e-12)
     with pytest.raises(RuntimeError, match="integrator step budget"):
-        solve_with_events(rhs, C0, params, t0=0.0, t1=1e8,
-                          t_eval=jnp.array([1e8]), events=[ev],
-                          rtol=1e-6, atol=1e-9, max_steps=4)
+        solve_with_events(
+            rhs,
+            C0,
+            params,
+            t0=0.0,
+            t1=1e8,
+            t_eval=jnp.array([1e8]),
+            events=[ev],
+            rtol=1e-6,
+            atol=1e-9,
+            max_steps=4,
+        )

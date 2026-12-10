@@ -56,7 +56,7 @@ def test_F_curve_bounds_and_monotonic():
 
 def test_E_curve_integrates_to_one():
     t = jnp.linspace(0.0, 200.0, 5000)
-    C = jnp.exp(-(t - 50.0) ** 2 / (2 * 10.0**2))
+    C = jnp.exp(-((t - 50.0) ** 2) / (2 * 10.0**2))
     E = rtd.E_curve(t, C)
     integral = float(jnp.trapezoid(E, t))
     assert integral == pytest.approx(1.0, rel=1e-6)
@@ -126,16 +126,14 @@ def test_percentile_time_full_washout_no_warning():
     """A fully washed-out response (tail at baseline) resolves percentiles with
     no truncation warning."""
     tau = 50.0
-    t = jnp.linspace(0.0, 1000.0, 5000)   # ~20 tau: C[-1] ~= exp(-20) ~ 0
+    t = jnp.linspace(0.0, 1000.0, 5000)  # ~20 tau: C[-1] ~= exp(-20) ~ 0
     C = jnp.exp(-t / tau)
     import warnings as _w
 
     with _w.catch_warnings():
-        _w.simplefilter("error")          # any warning fails the test
+        _w.simplefilter("error")  # any warning fails the test
         assert float(rtd.percentile_time(t, C, q=0.9)) > 0.0
-        assert float(rtd.percentile_time(t, C, q=1.0)) == pytest.approx(
-            float(t[-1]), rel=1e-6
-        )
+        assert float(rtd.percentile_time(t, C, q=1.0)) == pytest.approx(float(t[-1]), rel=1e-6)
 
 
 def test_percentile_time_with_dead_time():

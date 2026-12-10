@@ -140,7 +140,9 @@ def test_plan_reinstalls_when_the_fingerprint_changed(ss):
 
 def test_plan_does_nothing_when_everything_is_current(ss):
     todo = ss.plan("python3", "/py/bin", "abc", "abc", ".githooks", None)
-    assert todo == ss.Plan(install=None, set_hooks_path=None, hooks_path_elsewhere=None, env_export=None)
+    assert todo == ss.Plan(
+        install=None, set_hooks_path=None, hooks_path_elsewhere=None, env_export=None
+    )
 
 
 def test_plan_enables_the_pre_push_hook_when_unset(ss):
@@ -227,7 +229,7 @@ def test_execute_reports_an_unwritable_env_file(ss, tmp_path):
     out = ss.execute(todo, "abc", tmp_path / "m", run=FakeRunner())
     context = out["hookSpecificOutput"]["additionalContext"]
     assert f"could not write {env_file}" in context
-    assert "export PATH=/py/bin:\"$PATH\" AQUAKIN_TEST_MEM_WATCHDOG=1 &&" in context
+    assert 'export PATH=/py/bin:"$PATH" AQUAKIN_TEST_MEM_WATCHDOG=1 &&' in context
 
 
 def test_execute_nothing_to_do_is_silent_and_runs_nothing(ss, tmp_path):
@@ -254,8 +256,10 @@ def test_execute_successful_install_records_the_fingerprint(ss, tmp_path):
 @pytest.mark.parametrize(
     "result, detail",
     [
-        ((1, "Collecting jax\nERROR: No matching distribution found for jax==0.10.2\n"),
-         "ERROR: No matching distribution found for jax==0.10.2"),
+        (
+            (1, "Collecting jax\nERROR: No matching distribution found for jax==0.10.2\n"),
+            "ERROR: No matching distribution found for jax==0.10.2",
+        ),
         (subprocess.TimeoutExpired("pip", 300), "pip did not finish within 300 s"),
         (FileNotFoundError(2, "No such file", "python3"), "pip could not be started"),
     ],
@@ -318,7 +322,9 @@ def test_execute_enables_the_pre_push_hook(ss, tmp_path):
     }
 
 
-@pytest.mark.parametrize("result", [(128, "fatal: not in a git directory"), FileNotFoundError("git")])
+@pytest.mark.parametrize(
+    "result", [(128, "fatal: not in a git directory"), FileNotFoundError("git")]
+)
 def test_execute_reports_a_failure_to_enable_the_hook(ss, tmp_path, result):
     todo = ss.plan("python3", "/py/bin", "abc", "abc", None, None)
     out = ss.execute(todo, "abc", tmp_path / "m", run=FakeRunner(result))
@@ -365,7 +371,9 @@ def test_main_in_the_cloud_is_silent_when_current(ss, checkout, tmp_path, monkey
     assert capsys.readouterr().out == ""
 
 
-def test_main_in_the_cloud_enables_the_hook_and_prints_json(ss, checkout, tmp_path, monkeypatch, capsys):
+def test_main_in_the_cloud_enables_the_hook_and_prints_json(
+    ss, checkout, tmp_path, monkeypatch, capsys
+):
     """With the install current but the hook off, main sets it and prints one JSON object."""
     subprocess.run(["git", "init", "-q", str(checkout)], check=True)
     purelib = tmp_path / "site-packages"
@@ -378,7 +386,9 @@ def test_main_in_the_cloud_enables_the_hook_and_prints_json(ss, checkout, tmp_pa
     assert out["systemMessage"].endswith("Enabled the pre-push hook (core.hooksPath = .githooks).")
     hooks_path = subprocess.run(
         ["git", "-C", str(checkout), "config", "--get", "core.hooksPath"],
-        capture_output=True, text=True, check=True,
+        capture_output=True,
+        text=True,
+        check=True,
     )
     assert hooks_path.stdout.strip() == ".githooks"
 
@@ -405,8 +415,9 @@ def test_own_hooks_path_makes_an_absolute_path_to_this_checkout_relative(ss, tmp
     (root / ".githooks").mkdir(parents=True)
     absolute = str(root / ".githooks")
     assert ss.own_hooks_path(absolute, root) is None
-    assert ss.plan("python3", "/py/bin", "abc", "abc", ss.own_hooks_path(absolute, root),
-                   None).set_hooks_path == ["git", "config", "core.hooksPath", ".githooks"]
+    assert ss.plan(
+        "python3", "/py/bin", "abc", "abc", ss.own_hooks_path(absolute, root), None
+    ).set_hooks_path == ["git", "config", "core.hooksPath", ".githooks"]
 
 
 @pytest.mark.parametrize("hooks_path", [None, ".githooks", "/home/dev/hooks"])

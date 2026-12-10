@@ -6,6 +6,7 @@ ratio), anaerobic deammonification (NH4 + NO2 -> N2), oxygen inhibition, the
 temperature dependency. The gradient through a solve is checked in
 test_asm_family.py; COD/N/charge closure is covered by test_asm_continuity.py.
 """
+
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -29,9 +30,9 @@ def test_strous_stoichiometry_ratios(net):
     no2 = S[j, idx["SNO2"]]
     no3 = S[j, idx["SNO3"]]
     n2 = S[j, idx["SN2"]]
-    assert no2 / nh4 == pytest.approx(1.32, abs=0.03)        # NO2 : NH4
-    assert -no3 / nh4 == pytest.approx(0.26, abs=0.02)        # NO3 : NH4
-    assert -0.5 * n2 / nh4 == pytest.approx(1.02, abs=0.03)   # N2 (mol) per NH4
+    assert no2 / nh4 == pytest.approx(1.32, abs=0.03)  # NO2 : NH4
+    assert -no3 / nh4 == pytest.approx(0.26, abs=0.02)  # NO3 : NH4
+    assert -0.5 * n2 / nh4 == pytest.approx(1.02, abs=0.03)  # N2 (mol) per NH4
 
 
 def test_anaerobic_deammonification(net):
@@ -40,19 +41,33 @@ def test_anaerobic_deammonification(net):
     # (1.32 per NH4), so it runs out first.
     cond = aquakin.SpatialConditions.uniform(T=303.15)
     r = aquakin.BatchReactor(net, cond)
-    C0 = net.concentrations({"SO2": 0.0, "SNH4": 30.0, "SNO2": 30.0, "SNO3": 0.0,
-                             "SN2": 0.0, "XAMX": 200.0, "XAOB": 0.0, "XNOB": 0.0,
-                             "XH": 0.0, "XSTO": 0.0, "SS": 0.0, "SALK": 0.05})
-    sol = r.solve(C0, params=net.default_parameters(), t_span=(0.0, 2.0),
-                  t_eval=jnp.linspace(0.0, 2.0, 11))
+    C0 = net.concentrations(
+        {
+            "SO2": 0.0,
+            "SNH4": 30.0,
+            "SNO2": 30.0,
+            "SNO3": 0.0,
+            "SN2": 0.0,
+            "XAMX": 200.0,
+            "XAOB": 0.0,
+            "XNOB": 0.0,
+            "XH": 0.0,
+            "XSTO": 0.0,
+            "SS": 0.0,
+            "SALK": 0.05,
+        }
+    )
+    sol = r.solve(
+        C0, params=net.default_parameters(), t_span=(0.0, 2.0), t_eval=jnp.linspace(0.0, 2.0, 11)
+    )
     nh4 = np.asarray(sol.C_named("SNH4"))
     no2 = np.asarray(sol.C_named("SNO2"))
     no3 = np.asarray(sol.C_named("SNO3"))
     n2 = np.asarray(sol.C_named("SN2"))
-    assert no2[-1] < 0.5                       # nitrite (limiting) consumed
-    assert nh4[-1] < nh4[0]                     # ammonium consumed
-    assert no3[-1] > no3[0]                     # a little nitrate produced
-    assert n2[-1] > 20.0                        # dinitrogen produced
+    assert no2[-1] < 0.5  # nitrite (limiting) consumed
+    assert nh4[-1] < nh4[0]  # ammonium consumed
+    assert no3[-1] > no3[0]  # a little nitrate produced
+    assert n2[-1] > 20.0  # dinitrogen produced
     # Total N conserved (all dissolved): NH4 + NO2 + NO3 + N2.
     tot = nh4 + no2 + no3 + n2
     assert tot[-1] == pytest.approx(tot[0], abs=0.3)
@@ -64,12 +79,14 @@ def test_oxygen_inhibits_anammox(net):
     p = net.default_parameters()
     C = net.concentrations({"SNH4": 30.0, "SNO2": 30.0, "XAMX": 200.0})
     j = net.reaction_names.index("Anammox_growth")
-    anox = float(net.rates(C.at[net.species_index["SO2"]].set(0.0), p,
-                           {"T": jnp.array([303.15])}, 0)[j])
-    aer = float(net.rates(C.at[net.species_index["SO2"]].set(1.0), p,
-                          {"T": jnp.array([303.15])}, 0)[j])
+    anox = float(
+        net.rates(C.at[net.species_index["SO2"]].set(0.0), p, {"T": jnp.array([303.15])}, 0)[j]
+    )
+    aer = float(
+        net.rates(C.at[net.species_index["SO2"]].set(1.0), p, {"T": jnp.array([303.15])}, 0)[j]
+    )
     assert anox > 0.0
-    assert aer < 0.1 * anox                     # >90% inhibited at 1 gO2/m3
+    assert aer < 0.1 * anox  # >90% inhibited at 1 gO2/m3
 
 
 def test_temperature_speeds_anammox(net):

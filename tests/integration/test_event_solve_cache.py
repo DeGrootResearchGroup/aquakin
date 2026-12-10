@@ -73,9 +73,7 @@ def test_repeat_plant_event_solve_reuses_one_compiled_segment(
     assert again.events_log == fresh.events_log == [(5.0, "dose")]
 
 
-def test_changing_what_the_program_depends_on_misses_the_plant_cache(
-    make_cstr_plant, monkeypatch
-):
+def test_changing_what_the_program_depends_on_misses_the_plant_cache(make_cstr_plant, monkeypatch):
     """A new ``rtol`` builds a new segment solver, and its result equals a
     fresh plant's at that ``rtol`` bit for bit (the two ``rtol`` results differ,
     so a stale hit would show); the first setting then hits its own entry
@@ -124,10 +122,14 @@ def test_repeat_batch_event_solve_shares_the_compiled_segment(
     t_eval = jnp.array([1.0, 2.0, 3.0])
 
     def solve(rtol):
-        reactor = BatchReactor(simple_model, conditions, settings=SolverSettings(
-            rtol=rtol,
-            atol=1e-12,
-        ))
+        reactor = BatchReactor(
+            simple_model,
+            conditions,
+            settings=SolverSettings(
+                rtol=rtol,
+                atol=1e-12,
+            ),
+        )
         return reactor.solve(C0, (0.0, 3.0), t_eval, params=params, events=[ev])
 
     solve(1e-9)
@@ -151,15 +153,19 @@ def test_event_time_unit_conversion_keeps_state_event_reusable(make_cstr_plant, 
     ``A`` rises through 0.3 at ``t = 5 ln 1.5`` s, logged in minutes."""
     calls = _spy(monkeypatch, dynamic_mod)
     plant = make_cstr_plant()
-    ev = Event(cond_fn=lambda t, y, a: y[0] - 0.3, direction=1,
-               apply=lambda t, y, a: y.at[0].set(0.0), name="high_A")
+    ev = Event(
+        cond_fn=lambda t, y, a: y[0] - 0.3,
+        direction=1,
+        apply=lambda t, y, a: y.at[0].set(0.0),
+        name="high_A",
+    )
     y0 = jnp.array([0.2, 0.0])
     kw = dict(y0=y0, events=[ev], time_unit="min", rtol=1e-9, atol=1e-12)
     first = plant.solve((0.0, 0.1), **kw)
     second = plant.solve((0.0, 0.1), **kw)
     assert len(calls) == 1
     assert first.events_log == second.events_log
-    (t_fire, name), = first.events_log
+    ((t_fire, name),) = first.events_log
     assert name == "high_A"
     # The root find's tolerance (1e-6 relative) bounds the located time.
     assert t_fire == pytest.approx(5.0 * np.log(1.5) / 60.0, rel=1e-5)

@@ -86,7 +86,9 @@ def test_open_asks_the_window_and_a_cancelled_dialog_changes_nothing(page, tmp_p
     spec = tmp_path / "bsm1" / "flowsheet.yaml"
     text = spec.read_text()
     dosed = spec.with_name("dosed.yaml")
-    dosed.write_text(text.replace("\nunits:\n", "\nunits:\n  dose:\n    kind: dosing\n    flow: 2.0\n"))
+    dosed.write_text(
+        text.replace("\nunits:\n", "\nunits:\n  dose:\n    kind: dosing\n    flow: 2.0\n")
+    )
     _in_window(page, None)
     page.get_by_role("button", name="Open", exact=True).click()
     expect(page.get_by_placeholder(PATH_FIELD)).to_have_value(str(spec))

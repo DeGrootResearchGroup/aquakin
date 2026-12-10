@@ -73,9 +73,7 @@ def test_parenthesised_expression():
     tree = parse_rate_expression("(1 + 2) * 3")
     assert isinstance(tree, MultiplyNode)
     assert isinstance(tree.left, AddNode)
-    assert tree == MultiplyNode(
-        AddNode(ConstantNode(1.0), ConstantNode(2.0)), ConstantNode(3.0)
-    )
+    assert tree == MultiplyNode(AddNode(ConstantNode(1.0), ConstantNode(2.0)), ConstantNode(3.0))
 
 
 def test_subtract():
@@ -96,9 +94,7 @@ def test_condition_reference_in_expression():
     # ** binds tighter than *, and the parenthesized exponent is one subtree.
     assert tree == MultiplyNode(
         MultiplyNode(ParamNode("k"), SpeciesNode("O3")),
-        PowerNode(
-            ConstantNode(10.0), SubtractNode(ConditionNode("pH"), ConstantNode(14.0))
-        ),
+        PowerNode(ConstantNode(10.0), SubtractNode(ConditionNode("pH"), ConstantNode(14.0))),
     )
 
 
@@ -137,6 +133,7 @@ def test_pH_switch_function():
 
 def test_monod_function():
     from aquakin.core.nodes import MonodNode
+
     tree = parse_rate_expression("monod([SS], KS)")
     assert isinstance(tree, MonodNode)
     assert tree == MonodNode(SpeciesNode("SS"), ParamNode("KS"))
@@ -144,6 +141,7 @@ def test_monod_function():
 
 def test_monod_inh_function():
     from aquakin.core.nodes import MonodInhibitionNode
+
     tree = parse_rate_expression("monod_inh([SO], KOH)")
     assert isinstance(tree, MonodInhibitionNode)
     assert tree == MonodInhibitionNode(SpeciesNode("SO"), ParamNode("KOH"))
@@ -151,6 +149,7 @@ def test_monod_inh_function():
 
 def test_monod_ratio_function():
     from aquakin.core.nodes import MonodRatioNode
+
     tree = parse_rate_expression("monod_ratio([XS], [XH], KX)")
     assert isinstance(tree, MonodRatioNode)
     # Arguments in order: monod_ratio(A, B, K).
@@ -189,8 +188,15 @@ def test_unknown_function_message_lists_all_builtins():
     with pytest.raises(ParseError) as exc:
         parse_rate_expression("phinhibit(a)")
     msg = str(exc.value)
-    for fn in ("arrhenius", "pH_switch", "pH_inhibit", "monod",
-               "monod_inh", "monod_ratio", "monod_inh_ratio"):
+    for fn in (
+        "arrhenius",
+        "pH_switch",
+        "pH_inhibit",
+        "monod",
+        "monod_inh",
+        "monod_ratio",
+        "monod_inh_ratio",
+    ):
         assert fn in msg
 
 
@@ -220,7 +226,9 @@ def test_unexpected_character():
 
 
 def test_unbalanced_parens():
-    with pytest.raises(ParseError, match=re.escape("Expected ')' at position 8, got the end of the expression")):
+    with pytest.raises(
+        ParseError, match=re.escape("Expected ')' at position 8, got the end of the expression")
+    ):
         parse_rate_expression("(k * [A]")
 
 
@@ -320,16 +328,16 @@ def test_adjacent_primaries_without_operator_is_parse_error(expr, message):
 def test_max_function_parses():
     """`max(a, b)` is a built-in but had no parse test (only an eval test)."""
     from aquakin.core.nodes import MaxNode
+
     tree = parse_rate_expression("max(0, [A] - 3.0)")
     assert isinstance(tree, MaxNode)
-    assert tree == MaxNode(
-        ConstantNode(0.0), SubtractNode(SpeciesNode("A"), ConstantNode(3.0))
-    )
+    assert tree == MaxNode(ConstantNode(0.0), SubtractNode(SpeciesNode("A"), ConstantNode(3.0)))
 
 
 def test_monod_inh_ratio_function_parses():
     """`monod_inh_ratio(A, B, K)` is a built-in but had no direct parse test."""
     from aquakin.core.nodes import MonodInhibitionRatioNode
+
     tree = parse_rate_expression("monod_inh_ratio([XPHA], [XPAO], KPHA)")
     assert isinstance(tree, MonodInhibitionRatioNode)
     assert tree == MonodInhibitionRatioNode(
@@ -351,7 +359,6 @@ def test_full_expression_compiles_and_evaluates():
     params = jnp.asarray([5.0])
     result = float(fn(C, params, {}, 0))
     assert result == pytest.approx(5.0 * 3.0 + 2.0)
-
 
 
 # ---------------------------------------------------------------------------
@@ -429,6 +436,8 @@ def test_a_parse_error_quotes_the_whole_expression():
         parse_rate_expression("k * )")
     with pytest.raises(
         ParseError,
-        match=re.escape("Expected ']' at position 6, got the end of the expression in expression 'k * [A'"),
+        match=re.escape(
+            "Expected ']' at position 6, got the end of the expression in expression 'k * [A'"
+        ),
     ):
         parse_rate_expression("k * [A")

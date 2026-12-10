@@ -59,9 +59,13 @@ def second_order():
 
 
 def _reactor(model, rtol=1e-6):
-    return aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(1, T=293.15), settings=aquakin.SolverSettings(
-        rtol=rtol,
-    ))
+    return aquakin.BatchReactor(
+        model,
+        aquakin.SpatialConditions.uniform(1, T=293.15),
+        settings=aquakin.SolverSettings(
+            rtol=rtol,
+        ),
+    )
 
 
 @pytest.fixture(scope="module")
@@ -88,7 +92,9 @@ def raw_fits(reactors):
 
 @pytest.fixture(scope="module")
 def fits(raw_fits):
-    return tuple(replace(f, posterior_cov=jnp.asarray([[c]])) for f, c in zip(raw_fits, COV, strict=True))
+    return tuple(
+        replace(f, posterior_cov=jnp.asarray([[c]])) for f, c in zip(raw_fits, COV, strict=True)
+    )
 
 
 @pytest.fixture(scope="module")

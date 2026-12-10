@@ -332,7 +332,9 @@ def test_eqi_single_point_is_instantaneous(bsm2_asm1):
     Q = jnp.array([18000.0])
     eqi1 = effluent_quality_index(t1, C, Q, bsm2_asm1)
     # Equals the constant-trajectory two-point average.
-    eqi2 = effluent_quality_index(jnp.array([4.0, 5.0]), jnp.tile(C, (2, 1)), jnp.tile(Q, 2), bsm2_asm1)
+    eqi2 = effluent_quality_index(
+        jnp.array([4.0, 5.0]), jnp.tile(C, (2, 1)), jnp.tile(Q, 2), bsm2_asm1
+    )
     assert jnp.isfinite(eqi1) and eqi1 > 0.0
     assert eqi1 == pytest.approx(eqi2, rel=1e-9)
 
@@ -543,7 +545,6 @@ def test_eqi_weights_are_copp_alex_standard(bsm2_asm1):
     assert got == pytest.approx(expected, rel=1e-9)
 
 
-
 def test_time_unit_override_leaves_bsm2_metrics_unchanged(bsm2_asm1, adm1):
     """The DO-controlled kLa history, the digester-feed temperature and the
     biogas COD read the control signals and streams at native time and
@@ -605,7 +606,9 @@ def test_bsm2_wrapper_on_held_states_scores_the_bypass_and_its_cost_index(bsm2_a
     params = bsm2_parameters(bsm2_asm1, adm1)
     y0 = bsm2_warm_start(plant)
     t = jnp.asarray([0.0, 0.5, 1.0])
-    sol = PlantSolution(t=t, state=jnp.stack([y0 * (1.0 + 0.01 * i) for i in range(3)]), plant=plant)
+    sol = PlantSolution(
+        t=t, state=jnp.stack([y0 * (1.0 + 0.01 * i) for i in range(3)]), plant=plant
+    )
     ev = evaluate_bsm2(plant, sol, params)
 
     net_heating = max(0.0, ev.heating_energy - 7.0 * ev.methane_production)

@@ -39,7 +39,9 @@ def _tags(source, name):
         while True:
             part = _ATTRIBUTE.match(source, i)
             if part is None:
-                raise AssertionError(f"cannot read the <{m.group(1)}> tag at {source[i:i + 40]!r}")
+                raise AssertionError(
+                    f"cannot read the <{m.group(1)}> tag at {source[i : i + 40]!r}"
+                )
             i = part.end()
             if part.group(2) is None:
                 break
@@ -72,9 +74,7 @@ def test_the_canvas_passes_vue_flow_no_connection_validator():
     canvases = [p for p in sorted(SRC.glob("*.vue")) if _tags(_source(p.name), "VueFlow")]
     assert [p.name for p in canvases] == ["FlowsheetCanvas.vue"]
     for path in canvases:
-        mentions = [
-            w for w in re.findall(r"[\w-]+", _source(path.name)) if _key(w) == VALIDATOR
-        ]
+        mentions = [w for w in re.findall(r"[\w-]+", _source(path.name)) if _key(w) == VALIDATOR]
         assert mentions == [], f"{path.name} gives Vue Flow a connection validator"
 
 

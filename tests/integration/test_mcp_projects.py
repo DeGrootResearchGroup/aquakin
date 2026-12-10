@@ -268,10 +268,14 @@ def test_query_results_reads_a_slice_and_refuses_a_whole_long_run(project):
 
     path = project / "studies" / "short"
     t = np.arange(3000) / 1000
-    st.write_trajectory(path / "results" / "streams.csv", t, {"tank.SNH": 30 - t, "tank.Q": 0 * t + 2000})
+    st.write_trajectory(
+        path / "results" / "streams.csv", t, {"tank.SNH": 30 - t, "tank.Q": 0 * t + 2000}
+    )
     index = value("study_results", path=str(path))["index"]
     assert index["tables"]["streams"]["rows"] == 3000
-    window = value("query_results", path=str(path), table="streams", columns=["*.SNH"], t=[1, 1.002])
+    window = value(
+        "query_results", path=str(path), table="streams", columns=["*.SNH"], t=[1, 1.002]
+    )
     assert window == st.read_results(path, "streams", columns=["*.SNH"], t=(1, 1.002))
     assert window["t"] == [1.0, 1.001, 1.002]
     stats = value("query_results", path=str(path), table="streams", stats=True)
