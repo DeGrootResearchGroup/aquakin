@@ -61,9 +61,10 @@ def test_an_injected_stoichiometric_error_is_named_with_its_imbalance(tmp_path):
     assert findings[0]["message"] == (
         "aerobic_growth_autotrophs: N not conserved (imbalance -4.17 per unit rate)"
     )
-    # ASM1's own COD finding (anoxic growth does not track N2) is still there
-    assert [f["reaction"] for f in reply["conservation"]["findings"] if f["quantity"] == "COD"] == [
-        "anoxic_growth_heterotrophs"
+    # ASM1's anoxic growth balances once the N2 it releases is counted, so
+    # the broken autotroph row is the only finding of any quantity
+    assert [(f["reaction"], f["quantity"]) for f in reply["conservation"]["findings"]] == [
+        ("aerobic_growth_autotrophs", "N")
     ]
 
 

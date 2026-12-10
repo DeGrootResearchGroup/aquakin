@@ -128,7 +128,8 @@ shipped model is: `docs/model_catalog.md`.
   stoichiometry.
 - **The conservation checks are advisory**: `check_conservation()` /
   `check_nitrogen()` never run at load and return the violations rather than
-  raising. A model with no `composition:` falls back to
+  raising. Both count the N2 a model without an N2 state releases through
+  `dinitrogen_credit` (`utils/balance.py`); do not credit it anywhere else. A model with no `composition:` falls back to
   `aquakin.composition_table` (ADM1's table built from its parameters, or the
   table of the shipped model it has the species of) so the API is uniform;
   `auto` does **not** use that fallback, requires declared `composition:`, and
@@ -140,8 +141,11 @@ shipped model is: `docs/model_catalog.md`.
   square system (`#auto == #conserved_for`). Keep the expression path
   symbolic: baking a resolved value would break conservation and the gradient
   once a yield is calibrated.
-- **Shipped models keep their published rounded literals**; `auto` is opt-in.
-  Do not convert a shipped model to `auto` (its numbers would change).
+- **Keep a published rounded literal (2.86, 4.57) where a benchmark or source
+  matrix is verified against it** (BSM1/BSM2 run on ASM1, the SUMO-derived
+  ASM models), because the exact value moves their numbers off the reference.
+  Elsewhere write the exact value (`wats_sewer` uses 40/14), so conservation
+  closes exactly. `auto` is opt-in; do not convert a shipped model to `auto`.
 - **The shipped ASM models and `wats_sewer` declare `composition:` on every
   species**, contents as expressions of the model's own nutrient fractions;
   only ADM1's table is built in code. A shipped model that `extends:` one and

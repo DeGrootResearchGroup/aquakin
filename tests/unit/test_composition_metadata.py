@@ -285,14 +285,18 @@ def test_check_nitrogen_does_not_credit_a_tracked_dinitrogen_twice(name):
 
 def test_check_nitrogen_credits_the_nitrate_when_dinitrogen_is_not_a_state():
     """Without an N2 state (ASM1) the nitrate reduced leaves as untracked gas,
-    so the plain N balance flags anoxic growth and ``check_nitrogen`` credits it."""
-    from aquakin.utils.balance import tracked_dinitrogen
+    so the plain N balance flags anoxic growth, and ``check_nitrogen`` and
+    ``check_conservation`` both credit it."""
+    from aquakin.utils.balance import conservation_residuals, tracked_dinitrogen
 
     net = aquakin.load_model("asm1")
     assert tracked_dinitrogen(net) is None
-    assert [r for r, q, _ in net.check_conservation() if q == "N"] == [
+    names, quantities, plain = conservation_residuals(net, net.composition())
+    n = quantities.index("N")
+    assert [r for r, v in zip(names, plain[:, n], strict=True) if abs(v) > 1e-2] == [
         "anoxic_growth_heterotrophs"
     ]
+    assert [r for r, q, _ in net.check_conservation() if q == "N"] == []
     assert net.check_nitrogen() == []
 
 

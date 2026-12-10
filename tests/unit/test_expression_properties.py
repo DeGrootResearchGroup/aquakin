@@ -347,8 +347,9 @@ RECORDED_UNCONSERVED = {
     "adm1/gas_outflow_h2/COD",
     "adm1/gas_outflow_ch4/COD",
     # N2 is not a state (as in ASM1): the nitrogen of the nitrate that anoxic
-    # growth and anoxic maintenance reduce leaves the balance. check_nitrogen,
-    # which credits that N2, finds every WATS row conserved.
+    # growth and anoxic maintenance reduce leaves the balance.
+    # check_conservation and check_nitrogen, which count that N2, find every
+    # WATS row conserved.
     "wats_sewer/anox_growth_SB_bulk/N",
     "wats_sewer/anox_growth_VFA_bulk/N",
     "wats_sewer/anox_growth_SB_biofilm/N",
