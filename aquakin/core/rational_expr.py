@@ -335,10 +335,12 @@ def evaluate(
     return total
 
 
-def to_text(expr: Expr, name: Callable[[Symbol], str]) -> str:
+def to_text(expr: Expr, name: Callable[[Symbol], str], rational: str = "/") -> str:
     """Write ``expr`` in infix notation.
 
-    Negative powers are written as division, and a constant as ``p/q``.
+    Negative powers are written as division, and a non-integer constant as
+    ``p/q``, or with another separator for a language in which ``/`` of two
+    integers is not exact (Julia's ``p//q``).
 
     Parameters
     ----------
@@ -346,6 +348,8 @@ def to_text(expr: Expr, name: Callable[[Symbol], str]) -> str:
         The expression.
     name : callable
         The text written for each symbol.
+    rational : str, default "/"
+        The separator of a constant's numerator and denominator.
 
     Returns
     -------
@@ -353,34 +357,35 @@ def to_text(expr: Expr, name: Callable[[Symbol], str]) -> str:
         The expression, parenthesized where precedence needs it.
     """
     if isinstance(expr, Const):
-        return str(expr.value)
+        q = expr.value
+        return str(q.numerator) if q.denominator == 1 else f"{q.numerator}{rational}{q.denominator}"
     if isinstance(expr, Symbol):
         return name(expr)
     if isinstance(expr, Sum):
-        text = to_text(expr.terms[0], name)
+        text = to_text(expr.terms[0], name, rational)
         for term in expr.terms[1:]:
-            written = to_text(term, name)
+            written = to_text(term, name, rational)
             text += f" - {written[1:]}" if _is_negated(term, written) else f" + {written}"
         return text
     if isinstance(expr, Power):
-        base = _operand(expr.base, name)
+        base = _operand(expr.base, name, rational)
         if expr.exponent < 0:
             return f"1/{base}" if expr.exponent == -1 else f"1/{base}^{-expr.exponent}"
         return f"{base}^{expr.exponent}"
-    return _product_text(expr, name)
+    return _product_text(expr, name, rational)
 
 
-def _product_text(expr: Product, name: Callable[[Symbol], str]) -> str:
+def _product_text(expr: Product, name: Callable[[Symbol], str], rational: str) -> str:
     numerator: list[str] = []
     denominator: list[str] = []
     for factor in expr.factors:
         if isinstance(factor, Power) and factor.exponent < 0:
-            text = to_text(power(factor.base, -factor.exponent), name)
+            text = to_text(power(factor.base, -factor.exponent), name, rational)
             denominator.append(text if _is_atom(factor.base, -factor.exponent) else f"({text})")
         elif isinstance(factor, Const) and factor.value == -1:
             numerator.append("-")
         else:
-            numerator.append(_operand(factor, name))
+            numerator.append(_operand(factor, name, rational))
     sign = "-" if numerator and numerator[0] == "-" else ""
     num = "*".join(numerator[1:] if sign else numerator) or "1"
     text = sign + num
@@ -397,10 +402,10 @@ def _is_atom(base: Expr, exponent: int) -> bool:
     return isinstance(base, Symbol) or exponent != 1
 
 
-def _operand(expr: Expr, name: Callable[[Symbol], str]) -> str:
+def _operand(expr: Expr, name: Callable[[Symbol], str], rational: str) -> str:
     """``expr`` as an operand of a product or power: parenthesized unless a symbol
     or a non-negative integer."""
-    text = to_text(expr, name)
+    text = to_text(expr, name, rational)
     if isinstance(expr, Symbol):
         return text
     if isinstance(expr, Const) and expr.value.denominator == 1 and expr.value >= 0:

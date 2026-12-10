@@ -182,6 +182,13 @@ constant.
 - **It must equal `dCdt` where it holds**: every shipped model is either
   exported and compared with `dCdt`, or refused for a recorded reason
   (`SHIPPED` in that test); a new shipped model gets an entry.
+- **The rank test claims a certificate only for full rank.** Reduction modulo
+  a prime and evaluation at a point can only lower a rank, so full column rank
+  proves identifiability and a deficiency is only probable. Do not report a
+  deficiency as proved; it needs an exhibited symmetry.
+- **Stop early on a repeated rank only when every coordinate is a column**
+  (all initial states unknown): the observability chain's stabilization does
+  not hold for a projection onto the parameters.
 
 ## Structural Jacobian patterns (`core/jacobian_pattern.py`)
 

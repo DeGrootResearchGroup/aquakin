@@ -45,6 +45,10 @@ aquakin/
 │   │   │                            #   exact rational system at fixed conditions
 │   │   │                            #   (known parameters, substitutions, an operating
 │   │   │                            #   point for min/max), for identifiability analysis
+│   │   ├── structural_identifiability.py # local_identifiability(): exact rank test of a
+│   │   │                            #   batch experiment (output Taylor series as jets
+│   │   │                            #   mod a prime; full rank is a certificate);
+│   │   │                            #   StructuralIdentifiability.jl model writer
 │   │   ├── declared_composition.py  # a model's declared species composition,
 │   │   │                            #   compiled once, evaluated at a parameter vector
 │   │   │                            #   and a COD convention
