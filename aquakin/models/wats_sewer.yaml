@@ -15,7 +15,8 @@ model:
 # composition: per-species content of the conserved quantities (COD / N / P / S),
 # in the species' own measure -- the table check_conservation() dots against the
 # stoichiometry. Organics carry COD=1; oxygen is an electron acceptor (COD=-1);
-# nitrate-N carries the electron COD -2.86 gCOD/gN reduced to N2; sulfide 2 and
+# nitrate-N carries the electron COD -40/14 gCOD/gN reduced to N2 (five
+# electrons per N, written exactly rather than as the rounded 2.86); sulfide 2 and
 # sulfate 0 gCOD/gS. Biomass/substrate micro-contents (i_s_*, i_n_xb, i_n_bio,
 # i_p_bio) close the heterotrophic balances. S_CO2 (inorganic carbon) carries no
 # COD/N/P/S, so its composition is empty.
@@ -26,7 +27,7 @@ species:
 - {name: X_S1, description: "Rapidly hydrolysable substrate", units: gCOD/m3, default_concentration: 160.3, composition: {COD: 1.0, N: 0.07, S: 0.0015}, phase: particulate}
 - {name: X_S2, description: "Slowly hydrolysable substrate", units: gCOD/m3, default_concentration: 108.4, composition: {COD: 1.0, N: 0.07, S: 0.0015}, phase: particulate}
 - {name: S_O, description: "Dissolved oxygen", units: gO2/m3, default_concentration: 0.0, composition: {COD: -1.0}, phase: soluble}
-- {name: S_NO, description: "Nitrate (as N)", units: gN/m3, default_concentration: 0.0, composition: {COD: -2.86, N: 1.0}, phase: soluble}
+- {name: S_NO, description: "Nitrate (as N)", units: gN/m3, default_concentration: 0.0, composition: {COD: "0.0 - 40.0 / 14.0", N: 1.0}, phase: soluble}
 - {name: S_NH, description: "Ammonia (as N)", units: gN/m3, default_concentration: 44.0, composition: {N: 1.0}, phase: soluble}
 - {name: sumS, description: "Total dissolved sulfide (as S)", units: gS/m3, default_concentration: 0.65, composition: {COD: 2.0, S: 1.0}, phase: soluble}
 - {name: S_SO4, description: "Sulfate (as S)", units: gS/m3, default_concentration: 16.0, composition: {S: 1.0}, phase: soluble}
@@ -200,7 +201,7 @@ reactions:
   stoichiometry:
     S_B: "0.0 - 1.0 / y_h_anox"
     X_BH: 1
-    S_NO: "(y_h_anox - 1.0) / (2.86 * y_h_anox)"
+    S_NO: "(y_h_anox - 1.0) / (40.0 / 14.0 * y_h_anox)"
     S_NH: "0.0 - i_n_bio"
     S_PO4: "0.0 - i_p_bio"
     S_SO4: "(1.0 / y_h_anox) * i_s_sb - i_s_bio"
@@ -225,7 +226,7 @@ reactions:
   stoichiometry:
     S_VFA: "0.0 - 1.0 / y_h_anox"
     X_BH: 1
-    S_NO: "(y_h_anox - 1.0) / (2.86 * y_h_anox)"
+    S_NO: "(y_h_anox - 1.0) / (40.0 / 14.0 * y_h_anox)"
     S_NH: "0.0 - i_n_bio"
     S_PO4: "0.0 - i_p_bio"
     S_SO4: "0.0 - i_s_bio"
@@ -246,11 +247,11 @@ reactions:
 - name: anox_growth_SB_biofilm
     # Uses the anoxic yield y_h_anox (not the aerobic y_hf); see y_h_anox note.
   description: "Anoxic heterotrophic growth on S_B, biofilm."
-  rate: "k_12_no * ho_SNO_half * 2.86 * y_h_anox / (1.0 - y_h_anox) * [S_B] / (k_sf + [S_B] + [S_VFA]) * monod_inh([S_O], k_o) * theta_f * {A_V}"
+  rate: "k_12_no * ho_SNO_half * 40.0 / 14.0 * y_h_anox / (1.0 - y_h_anox) * [S_B] / (k_sf + [S_B] + [S_VFA]) * monod_inh([S_O], k_o) * theta_f * {A_V}"
   stoichiometry:
     S_B: "0.0 - 1.0 / y_h_anox"
     X_BH: 1
-    S_NO: "(y_h_anox - 1.0) / (2.86 * y_h_anox)"
+    S_NO: "(y_h_anox - 1.0) / (40.0 / 14.0 * y_h_anox)"
     S_NH: "0.0 - i_n_bio"
     S_PO4: "0.0 - i_p_bio"
     S_SO4: "(1.0 / y_h_anox) * i_s_sb - i_s_bio"
@@ -271,11 +272,11 @@ reactions:
 - name: anox_growth_VFA_biofilm
     # Uses the anoxic yield y_h_anox (not the aerobic y_hf); see y_h_anox note.
   description: "Anoxic heterotrophic growth on VFA, biofilm."
-  rate: "k_12_no * ho_SNO_half * 2.86 * y_h_anox / (1.0 - y_h_anox) * [S_VFA] / (k_sf + [S_B] + [S_VFA]) * monod_inh([S_O], k_o) * theta_f * {A_V}"
+  rate: "k_12_no * ho_SNO_half * 40.0 / 14.0 * y_h_anox / (1.0 - y_h_anox) * [S_VFA] / (k_sf + [S_B] + [S_VFA]) * monod_inh([S_O], k_o) * theta_f * {A_V}"
   stoichiometry:
     S_VFA: "0.0 - 1.0 / y_h_anox"
     X_BH: 1
-    S_NO: "(y_h_anox - 1.0) / (2.86 * y_h_anox)"
+    S_NO: "(y_h_anox - 1.0) / (40.0 / 14.0 * y_h_anox)"
     S_NH: "0.0 - i_n_bio"
     S_PO4: "0.0 - i_p_bio"
     S_SO4: "0.0 - i_s_bio"
@@ -349,19 +350,19 @@ reactions:
 - name: maint_anox_SB_substrate
   description: "Anoxic energy maintenance on S_B (substrate-oxidation path)."
   rate: "safe_div(q_m * [S_B], [S_B] + [S_VFA]) * monod_inh([S_O], k_o) * monod([S_NO], k_no) * [X_BH] * theta_w * em_frac_sub"
-  stoichiometry: {S_B: -1, S_NO: "0.0 - 1.0 / 2.86", S_SO4: "i_s_sb", S_CO2: 0.375}
+  stoichiometry: {S_B: -1, S_NO: "0.0 - 14.0 / 40.0", S_SO4: "i_s_sb", S_CO2: 0.375}
 - name: maint_anox_SB_biomass
   description: "Anoxic energy maintenance on S_B (endogenous-biomass path)."
   rate: "safe_div(q_m * [S_B], [S_B] + [S_VFA]) * monod_inh([S_O], k_o) * monod([S_NO], k_no) * [X_BH] * theta_w * em_frac_bio"
-  stoichiometry: {X_BH: -1, S_NO: "0.0 - 1.0 / 2.86", S_NH: "i_n_bio", S_PO4: "i_p_bio", S_SO4: "i_s_bio", S_CO2: 0.375}
+  stoichiometry: {X_BH: -1, S_NO: "0.0 - 14.0 / 40.0", S_NH: "i_n_bio", S_PO4: "i_p_bio", S_SO4: "i_s_bio", S_CO2: 0.375}
 - name: maint_anox_VFA_substrate
   description: "Anoxic energy maintenance on VFA (substrate-oxidation path)."
   rate: "safe_div(q_m * [S_VFA], [S_B] + [S_VFA]) * monod_inh([S_O], k_o) * monod([S_NO], k_no) * [X_BH] * theta_w * em_frac_sub"
-  stoichiometry: {S_VFA: -1, S_NO: "0.0 - 1.0 / 2.86", S_CO2: 0.375}
+  stoichiometry: {S_VFA: -1, S_NO: "0.0 - 14.0 / 40.0", S_CO2: 0.375}
 - name: maint_anox_VFA_biomass
   description: "Anoxic energy maintenance on VFA (endogenous-biomass path)."
   rate: "safe_div(q_m * [S_VFA], [S_B] + [S_VFA]) * monod_inh([S_O], k_o) * monod([S_NO], k_no) * [X_BH] * theta_w * em_frac_bio"
-  stoichiometry: {X_BH: -1, S_NO: "0.0 - 1.0 / 2.86", S_NH: "i_n_bio", S_PO4: "i_p_bio", S_SO4: "i_s_bio", S_CO2: 0.375}
+  stoichiometry: {X_BH: -1, S_NO: "0.0 - 14.0 / 40.0", S_NH: "i_n_bio", S_PO4: "i_p_bio", S_SO4: "i_s_bio", S_CO2: 0.375}
 - name: fermentation_bulk
   description: "Fermentation of S_B to VFA, bulk water (WATS Table 9.3: S_F -> S_A)."
   rate: "q_ferm * [S_B] / ([S_B] + k_fe) * monod_inh([S_O], k_o) * monod_inh([S_NO], k_no) * [X_BH] * theta_w"

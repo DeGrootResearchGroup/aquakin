@@ -1,5 +1,5 @@
 {
- "_about": "The composition tables utils/composition.py built in code for the ASM family, recorded at commit 150ec5c before the tables moved into the model files: at the defaults and three seeded vectors (every parameter scaled by a factor in [0.8, 1.2]), under both COD conventions (keyed by electron_acceptor_cod), with each model's measured-channel maps and check_conservation findings.",
+ "_about": "The composition tables utils/composition.py built in code for the ASM family, recorded at commit 150ec5c before the tables moved into the model files: at the defaults and three seeded vectors (every parameter scaled by a factor in [0.8, 1.2]), under both COD conventions (keyed by electron_acceptor_cod), with each model's measured-channel maps and check_conservation findings. The ASM1 findings were cleared when check_conservation began counting the N2 that denitrification releases (#1000).",
  "asm1": {
   "species": [
    "SI",
@@ -640,18 +640,7 @@
     "error": "\"model 'asm1' carries nothing measured as TP\""
    }
   },
-  "conservation": [
-   [
-    "anoxic_growth_heterotrophs",
-    "COD",
-    0.2947351156306379
-   ],
-   [
-    "anoxic_growth_heterotrophs",
-    "N",
-    -0.17221584385763486
-   ]
-  ]
+  "conservation": []
  },
  "asm1_ammonia_limitation": {
   "species": [
@@ -1298,18 +1287,7 @@
     "error": "\"model 'asm1_ammonia_limitation' carries nothing measured as TP\""
    }
   },
-  "conservation": [
-   [
-    "anoxic_growth_heterotrophs",
-    "COD",
-    0.2947351156306379
-   ],
-   [
-    "anoxic_growth_heterotrophs",
-    "N",
-    -0.17221584385763486
-   ]
-  ]
+  "conservation": []
  },
  "asm2d": {
   "species": [
@@ -11325,17 +11303,6 @@
     "error": "\"model 'asm1_bsm2' carries nothing measured as TP\""
    }
   },
-  "conservation": [
-   [
-    "anoxic_growth_heterotrophs",
-    "COD",
-    0.2947351156306379
-   ],
-   [
-    "anoxic_growth_heterotrophs",
-    "N",
-    -0.17221584385763486
-   ]
-  ]
+  "conservation": []
  }
 }
