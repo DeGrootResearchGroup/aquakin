@@ -188,8 +188,10 @@ channel's `sigma` or `estimate_sigma: true`. See
 the ideas behind them are in [Key ideas](analysis_concepts.md). They name the measured channels
 the way `plant.calibrate` does, and work in its coordinates, so their results
 feed `aquakin.identifiability` and `aquakin.design_criterion` directly.
-Unlike the reactor versions, they take the plant's initial state as known:
-`plant_fisher_information` has no `free_ic`, and `plant_profile_likelihood`
+`plant_fisher_information` (and `plant_rank_sensor_sets`) take
+`free_ic=FreeICConfig([...])` as `plant.calibrate` does, so a pool the run does
+not know at its start, such as a tank's biomass when a campaign starts on a
+running plant, is estimated alongside the parameters. `plant_profile_likelihood`
 profiles a parameter only (no `profile_ic`), though it can fit initial
 conditions at every grid point with `free_ic`.
 
@@ -217,6 +219,12 @@ can be measured directly, as above. `sigma` is absolute by default. With
 A list of `t_obs` arrays describes several runs whose information adds. `y0`,
 `t_span`, `sigma`, `mask` and the plant itself can then be lists too, one per
 run, for runs at different initial states or influents.
+
+With `free_ic`, each run's pools are columns of their own, in log space,
+evaluated at that run's `y0` (where they must be positive) and named
+`"ic[r].<unit>.<species>"`; with `fixed_total=True` a run's coordinates are the
+log-ratios of a split whose total is known, as in `plant.calibrate`. A
+`free_ic.prior_log_std` adds its precision when `priors=` is given.
 
 The sensitivity comes from `plant.solve_sensitivity` by default
 (`mode="forward"`), whose memory does not grow with the number of

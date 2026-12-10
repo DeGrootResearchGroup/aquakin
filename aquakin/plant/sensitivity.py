@@ -53,6 +53,7 @@ from aquakin.integrate.seam import (
     _dgsm_aggregate,
     _validate_dgsm_ranges,
 )
+from aquakin.plant.calibrate import _free_ic_slots, _normalize_free_ic
 from aquakin.plant.dynamic_solve import _native_window
 from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import PlantSolution
@@ -957,6 +958,7 @@ def solve_sensitivity(
     wrt,
     *,
     operating=None,
+    wrt_initial=None,
     t_span,
     t_eval=None,
     y0=None,
@@ -1003,8 +1005,8 @@ def solve_sensitivity(
 
     The compiled solve is cached on the plant, keyed by the static structure
     (the correctors, the ``wrt`` indices, the ``operating`` specs, the
-    ``t_eval`` shape, and the ``factormax``, ``dtmax``, ``max_steps`` and
-    ``sens_error_control`` of ``settings``); the parameter
+    ``wrt_initial`` slots, the ``t_eval`` shape, and the ``factormax``,
+    ``dtmax``, ``max_steps`` and ``sens_error_control`` of ``settings``); the parameter
     values, ``y0``, the ``t_span`` endpoints, the ``t_eval`` values and the
     tolerances are runtime arguments, so repeated calls compile once.
 
@@ -1032,6 +1034,14 @@ def solve_sensitivity(
         ``S`` after the ``wrt`` columns, in order. Exact through the
         variational solve -- the cached recycle/flow maps are
         influent-independent, so no term is dropped (unlike a flow setpoint).
+    wrt_initial : sequence of str or tuple, optional
+        Initial states to differentiate with respect to, as ``"unit.species"``
+        names or ``(unit, species)`` pairs on concentration units (the slots
+        ``free_ic`` names in :meth:`calibrate`). Each appends a column
+        ``dy / dy0_i`` after the ``wrt`` and ``operating`` columns: it starts
+        from the unit vector of its slot and follows ``dS/dt = J S``, so the
+        same solve gives the sensitivity to an uncertain initial pool (a
+        tank's starting biomass) alongside the parameters'.
     t_span : tuple of float
         ``(t0, t1)`` integration interval, in the plant's time unit unless
         ``time_unit`` is given.
@@ -1068,8 +1078,9 @@ def solve_sensitivity(
         State trajectory, shape ``(n_t, ndof)`` (split with
         :meth:`states_by_unit`).
     S : jnp.ndarray
-        Sensitivity ``dy/dtheta``, shape ``(n_t, ndof, k)`` for the ``k``
-        ``wrt`` + ``operating`` parameters.
+        Sensitivity, shape ``(n_t, ndof, k)``: ``dy/dtheta`` for the ``wrt``
+        and ``operating`` parameters, then ``dy/dy0`` for the ``wrt_initial``
+        states.
     stats : SolveStats or None
         Only when ``return_stats=True``.
 
@@ -1109,21 +1120,9 @@ def solve_sensitivity(
     if plant._recycle._flow_map_constant is None:
         plant._recycle._check_flow_map_constant(t0a, y0, params_full)
 
-    # Operating-parameter sensitivity: alongside the kinetic ``wrt`` params,
-    # differentiate w.r.t. multiplicative scales on the influent (a
-    # differentiable operating input, nominal 1.0). Each spec appends one
-    # scalar column to the augmented parameter vector, threaded into the RHS
-    # through the ``design`` influent override -- the same path the
-    # steady-state IFT uses -- so the cached recycle/flow maps, which are
-    # influent-independent, stay exact. The spec + design build are the shared
-    # ``_parse_operating`` / ``_operating_design`` (see above), so the steady
-    # and dynamic stacks accept an identical operating-input description.
-    n_params = int(params_full.shape[0])
-    op_meta = tuple(plant._parse_operating(operating))
-    n_op = len(op_meta)
-    theta_aug = jnp.concatenate([params_full, jnp.ones(n_op)]) if n_op else params_full
-    free_aug = free_idx + tuple(n_params + i for i in range(n_op))
-
+    columns, theta_aug = _SensitivityColumns.build(
+        plant, params_full, free_idx, operating, wrt_initial
+    )
     rtol = settings.rtol
     atol = settings.atol
     atol_arr = (
@@ -1144,8 +1143,7 @@ def solve_sensitivity(
     key = (
         "solve_sensitivity",
         corrector,
-        free_aug,
-        op_meta,
+        columns,
         tuple(te.shape),
         root_finder is not None,
         plant._recycle._recycle_map_constant,
@@ -1160,9 +1158,7 @@ def solve_sensitivity(
         jitted = _build_sensitivity_solve(
             plant,
             corrector,
-            free_aug,
-            op_meta,
-            n_params,
+            columns,
             root_finder,
             factormax=settings.factormax,
             dtmax=settings.dtmax,
@@ -1184,18 +1180,77 @@ def solve_sensitivity(
         ys, S, stats = check_solve_result(
             result, (ys, S, stats), max_steps=settings.max_steps, what="plant sensitivity solve"
         )
+    S = columns.initial_state_columns(S)
     ts = te if time_factor == 1.0 else te / time_factor
     if return_stats:
         return ts, ys, S, stats
     return ts, ys, S
 
 
+@dataclass(frozen=True)
+class _SensitivityColumns:
+    """The sensitivity columns of a plant solve and the parameter vector's layout.
+
+    ``theta`` is the plant parameters (``n_params``), then one multiplicative
+    scale per operating input (``op_meta``, nominal 1), then one shift
+    variable ``q_i`` per initial state (the flat slots ``initial``, nominal
+    1). The right-hand side reads the state with ``q_i - 1`` added to slot
+    ``i``, which leaves the nominal solve exactly as it is; the sensitivity to
+    ``q_i`` then obeys ``dS/dt = J (S + e_i)`` from ``S(0) = 0``, so
+    ``S + e_i`` is ``dy / dy0_i`` (:meth:`initial_state_columns`). This keeps
+    the initial-state columns inside the parameter-sensitivity solve, with the
+    error control a parameter of magnitude 1 gets. ``free`` indexes every
+    column in ``theta``: the ``wrt`` parameters, the operating scales, the
+    shifts. Hashable, so it is part of the compile-cache key.
+    """
+
+    free: tuple
+    op_meta: tuple
+    initial: tuple
+    n_params: int
+
+    @classmethod
+    def build(cls, plant, params_full, free_idx, operating, wrt_initial):
+        """The columns of one call, and its ``theta`` at the nominal point.
+
+        Operating inputs reach the right-hand side through the ``design``
+        influent override, the path the steady-state IFT uses, so the cached
+        recycle / flow maps, which do not depend on the influent, stay exact;
+        the spec and design are the shared ``_parse_operating`` /
+        ``_operating_design``."""
+        n_params = int(params_full.shape[0])
+        op_meta = tuple(plant._parse_operating(operating))
+        initial = tuple(_free_ic_slots(plant, _normalize_free_ic(wrt_initial))[1])
+        extra = len(op_meta) + len(initial)
+        free = tuple(free_idx) + tuple(n_params + i for i in range(extra))
+        theta = jnp.concatenate([params_full, jnp.ones(extra)]) if extra else params_full
+        return cls(free, op_meta, initial, n_params), theta
+
+    def operating_scales(self, theta):
+        """The operating inputs' scales in ``theta``."""
+        return theta[self.n_params : self.n_params + len(self.op_meta)]
+
+    def shifted(self, y, theta):
+        """The state the right-hand side reads: ``y`` with ``q_i - 1`` added
+        to each initial-state slot (exactly ``y`` at the nominal point)."""
+        if not self.initial:
+            return y
+        q = theta[self.n_params + len(self.op_meta) :]
+        return y.at[jnp.asarray(self.initial)].add(q - 1.0)
+
+    def initial_state_columns(self, S):
+        """``S`` with each shift column turned into ``dy / dy0_i`` (``+ e_i``)."""
+        m = len(self.initial)
+        if not m:
+            return S
+        cols = len(self.free) - m + jnp.arange(m)
+        return S.at[:, jnp.asarray(self.initial), cols].add(1.0)
+
+
 def _build_sensitivity_solve(
     plant,
     corrector,
-    free_aug,
-    op_meta,
-    n_params,
+    columns,
     root_finder,
     *,
     factormax,
@@ -1209,15 +1264,15 @@ def _build_sensitivity_solve(
     sens_rtol)`` -- all runtime arguments -- and returns ``(ys, S, stats,
     result)``, the diffrax ``result`` for ``check_solve_result``, with
     ``S`` shape ``(n_t, ndof, k)`` and ``stats`` ``None`` for the simultaneous
-    corrector. ``theta`` is the plant parameter vector followed by the
-    ``op_meta`` operating scales; ``free_aug`` indexes the sensitivity
-    parameters in it.
+    corrector. ``theta`` is laid out, and its sensitivity columns chosen, by
+    ``columns`` (a :class:`_SensitivityColumns`).
     """
     from aquakin.integrate.colored_jacobian import state_jacobian
     from aquakin.integrate.forward_sensitivity import augmented_forward_sensitivity
     from aquakin.integrate.forward_solve import StepControl, staggered_sensitivity_solve
 
-    free_arr = jnp.asarray(free_aug, dtype=int)
+    free_arr = jnp.asarray(columns.free, dtype=int)
+    n_params = columns.n_params
 
     def make_rhs(y0, theta, t0):
         # The recycle / flow maps are built once per solve from the runtime
@@ -1227,8 +1282,9 @@ def _build_sensitivity_solve(
         cached, _ = plant._recycle.cached_rhs(t0, plant._split_state(y0), theta[:n_params])
 
         def rhs(t, y, th):
-            design = plant._operating_design(op_meta, th[n_params:]) if op_meta else None
-            return cached(t, y, th[:n_params], design=design)
+            op = columns.operating_scales(th)
+            design = plant._operating_design(columns.op_meta, op) if columns.op_meta else None
+            return cached(t, columns.shifted(y, th), th[:n_params], design=design)
 
         return rhs
 
@@ -1276,7 +1332,7 @@ def _build_sensitivity_solve(
             sens_rtol=sens_rtol,
             dtmax=dtmax,
             max_steps=max_steps,
-            shared_factor=len(free_aug) > 1,
+            shared_factor=len(columns.free) > 1,
             order=3,
             factormax=factormax,
         )

@@ -23,7 +23,12 @@ from aquakin.integrate._solution import _HasNamedSpecies
 from aquakin.integrate._solver import _coerce_atol, _run_diffeqsolve
 from aquakin.integrate.biofilm import _default_soluble_mask
 from aquakin.integrate.calibration.config import _SweepPoint
-from aquakin.integrate.calibration.coords import _free_ic_fields, _resolve_ic_coords
+from aquakin.integrate.calibration.coords import (
+    _free_ic_fields,
+    _ic_coordinate_names,
+    _resolve_ic_coords,
+    _simplex_pools,
+)
 from aquakin.integrate.calibration.driver import _check_start_args, _fit_ad_selectors, _run_fit
 from aquakin.integrate.calibration.loss import (
     _build_loss,
@@ -103,6 +108,7 @@ __all__ = [
     "_fit_ad_selectors",
     "_free_ic_fields",
     "_guarded",
+    "_ic_coordinate_names",
     "_information_priors",
     "_is_multi_dataset",
     "_is_sigma_estimate",
@@ -123,6 +129,7 @@ __all__ = [
     "_run_multistart",
     "_run_sampler",
     "_sigma_per_dataset",
+    "_simplex_pools",
     "_subset_indices",
     "_validate_dgsm_ranges",
 ]

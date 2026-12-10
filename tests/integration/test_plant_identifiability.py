@@ -88,6 +88,20 @@ def _plant(net, a_in=1.0):
     return plant
 
 
+def _two_tank_plant(net):
+    """Two of the CSTRs in series, the feed into the first."""
+    plant = Plant("chain_two_cstr", time_unit="d")
+    for name in ("tank1", "tank2"):
+        plant.add_unit(CSTRUnit(name=name, model=net, volume=V,
+                                input_port_names=["inlet"], conditions={"T": 293.15}))
+    plant.connect("tank1", "tank2.inlet")
+    feed = jnp.asarray([1.0, 0.0, 1.0, 0.0])
+    plant.add_influent("feed", InfluentSeries(
+        t=jnp.asarray([0.0, 100.0]), Q=jnp.asarray([Q, Q]), C=jnp.stack([feed, feed]),
+        model=net), to="tank1.inlet")
+    return plant
+
+
 @pytest.fixture(scope="module")
 def net(tmp_path_factory):
     path = tmp_path_factory.mktemp("chain") / "chain.yaml"
@@ -504,15 +518,7 @@ def test_forward_matches_jacobian_built_from_a_downstream_unit(net):
     starts past the first's, so the observed rows sit at a nonzero offset in the
     assembled state -- with an explicit ``y0`` and solver options, the forward
     information is the J^T J built by hand from Plant.solve_sensitivity."""
-    plant = Plant("chain_two_cstr", time_unit="d")
-    for name in ("tank1", "tank2"):
-        plant.add_unit(CSTRUnit(name=name, model=net, volume=V,
-                                input_port_names=["inlet"], conditions={"T": 293.15}))
-    plant.connect("tank1", "tank2.inlet")
-    feed = jnp.asarray([1.0, 0.0, 1.0, 0.0])
-    plant.add_influent("feed", InfluentSeries(
-        t=jnp.asarray([0.0, 100.0]), Q=jnp.asarray([Q, Q]), C=jnp.stack([feed, feed]),
-        model=net), to="tank1.inlet")
+    plant = _two_tank_plant(net)
     y0 = plant.initial_state()
     wrt = [K1, K2]
     t_obs = jnp.linspace(1.0, 10.0, 4)
@@ -534,6 +540,224 @@ def test_forward_matches_jacobian_built_from_a_downstream_unit(net):
     J = (np.asarray(S)[:, rows, :] * theta / np.asarray(sigma)[None, :, None]).reshape(-1, 2)
     assert np.all(np.abs(J).max(axis=0) > 0.0)
     np.testing.assert_allclose(fim.matrix, J.T @ J, rtol=1e-8)
+
+
+# --- Initial pools: wrt_initial and free_ic ---------------------------------
+#
+# In the CSTR the initial pools enter linearly: dA/dA0 = exp(-(D + k1) t),
+# dB/dB0 = exp(-(D + k2) t) and
+# dB/dA0 = k1 / (k2 - k1) * (exp(-(D + k1) t) - exp(-(D + k2) t)).
+# The solves run at the default rtol of 1e-6, so they are checked at 1e-4.
+
+
+def _dpools(t, k1=0.2, k2=0.3):
+    """``d(A, B) / d(A0, B0)`` of the tank at times ``t``, shape ``(n_t, 2, 2)``."""
+    t = np.asarray(t)
+    ea, eb = np.exp(-(DIL + k1) * t), np.exp(-(DIL + k2) * t)
+    d = np.zeros((t.shape[0], 2, 2))
+    d[:, 0, 0] = ea
+    d[:, 1, 0] = k1 / (k2 - k1) * (ea - eb)
+    d[:, 1, 1] = eb
+    return d
+
+
+def _with_pools(plant, a0=1.0, b0=0.5):
+    """The plant's initial state with the tank's A and B pools set."""
+    return plant.state_from_named({"tank": {"A": a0, "B": b0}})
+
+
+@pytest.mark.parametrize("corrector", ["staggered", "simultaneous"])
+def test_solve_sensitivity_initial_state_columns_match_closed_form(plant, corrector):
+    """wrt_initial appends dy/dy0 columns after the parameters': each follows
+    the closed form, a pool that does not reach a species gives exactly zero,
+    and the parameter column alongside them is still dA/dk1."""
+    params = plant.default_parameters()
+    settings = aquakin.plant.PlantSensitivitySettings(corrector=corrector)
+    _, _, S = plant.solve_sensitivity(
+        params, [K1], wrt_initial=["tank.A", ("tank", "B")], t_span=(0.0, 20.0),
+        t_eval=T_OBS, settings=settings,
+    )
+    assert S.shape == (T_OBS.shape[0], 4, 3)
+    dk1 = np.asarray(jax.vmap(jax.grad(_effluent_A), in_axes=(None, 0))(0.2, T_OBS))
+    np.testing.assert_allclose(S[:, 0, 0], dk1, rtol=1e-4)
+    np.testing.assert_allclose(S[:, :2, 1:], _dpools(T_OBS), rtol=1e-4, atol=1e-9)
+    assert np.all(np.asarray(S[:, 0, 2]) == 0.0)  # B0 never reaches A
+    assert np.all(np.asarray(S[:, 2:, 1:]) == 0.0)  # nor D and E
+
+
+def test_initial_state_column_through_a_downstream_unit_matches_finite_difference(net):
+    """A pool of the first of two tanks, seen in the second (a state at a
+    nonzero offset), is the central finite difference of plant.solve in y0."""
+    plant = _two_tank_plant(net)
+    y0 = plant.initial_state()
+    slot = plant._state_layout["tank1"][0] + net.species_index["A"]
+    t_obs = jnp.linspace(1.0, 10.0, 4)
+    _, _, S = plant.solve_sensitivity(
+        plant.default_parameters(), [], wrt_initial=["tank1.A"], t_span=(0.0, 10.0),
+        t_eval=t_obs, y0=y0, settings=aquakin.plant.PlantSensitivitySettings(rtol=1e-9),
+    )
+    h = 1e-4  # the pool is 1.0; central differences are exact to O(h^2) here
+
+    def tank2(y_start):
+        sol = plant.solve((0.0, 10.0), t_eval=t_obs, y0=y_start, rtol=1e-11)
+        return np.asarray(plant.stream(sol, "tank2").C)
+
+    fd = (tank2(y0.at[slot].add(h)) - tank2(y0.at[slot].add(-h))) / (2 * h)
+    start = plant._state_layout["tank2"][0]
+    assert np.abs(fd[:, :2]).min() > 1e-3  # both A and B in tank2 move
+    np.testing.assert_allclose(S[:, start:start + 4, 0], fd, rtol=1e-6, atol=1e-9)
+
+
+@pytest.mark.parametrize("mode", ["forward", "reverse"])
+def test_free_ic_matches_closed_form(plant, mode):
+    """With free_ic the information gains a log-pool column, A0 * dA/dA0 /
+    sigma, named ic[0].tank.A and valued at the run's y0."""
+    a0 = 1.5
+    y0 = _with_pools(plant, a0=a0)
+    fim = plant_fisher_information(
+        plant, [("tank", ["A"])], T_OBS, [K1], sigma=SIGMA, t_span=(0.0, 20.0),
+        y0=y0, free_ic=aquakin.FreeICConfig(["tank.A"]), mode=mode,
+    )
+    dk1 = np.asarray(jax.vmap(jax.grad(_effluent_A), in_axes=(None, 0, None))(0.2, T_OBS, a0))
+    J = np.stack([0.2 * dk1, a0 * _dpools(T_OBS)[:, 0, 0]], axis=1) / SIGMA
+    np.testing.assert_allclose(fim.matrix, J.T @ J, rtol=1e-4)
+    assert fim.names == [K1, "ic[0].tank.A"]
+    assert fim.transforms == ["positive_log", "positive_log"]
+    assert fim.values == pytest.approx({K1: 0.2, "ic[0].tank.A": a0})
+
+
+def test_free_ic_forward_and_reverse_agree_over_two_runs(net, plant):
+    """Over two runs each run has its own pools: their columns are blocks no
+    other run's rows reach, the rates' information adds, each run's pool block
+    is its own design's, and the two modes agree."""
+    other = _plant(net, a_in=2.0)
+    t2 = jnp.linspace(1.0, 10.0, 5)
+    obs = [("tank", ["A", "B"])]
+    free_ic = aquakin.FreeICConfig(["tank.A", "tank.B"])
+    y0s = [_with_pools(plant), _with_pools(other, a0=0.5, b0=1.0)]
+    runs = dict(t_span=[(0.0, 20.0), (0.0, 10.0)], free_ic=free_ic, sigma=0.01)
+    fwd = plant_fisher_information([plant, other], obs, [T_OBS, t2], [K1, K2], y0=y0s, **runs)
+    rev = plant_fisher_information(
+        [plant, other], obs, [T_OBS, t2], [K1, K2], y0=y0s, mode="reverse", **runs
+    )
+    assert fwd.names == [K1, K2, "ic[0].tank.A", "ic[0].tank.B", "ic[1].tank.A", "ic[1].tank.B"]
+    np.testing.assert_allclose(fwd.matrix, rev.matrix, rtol=1e-3)
+    assert np.all(fwd.matrix[2:4, 4:] == 0.0)
+    one = plant_fisher_information(
+        plant, obs, T_OBS, [K1, K2], y0=y0s[0], t_span=(0.0, 20.0), free_ic=free_ic,
+        sigma=0.01,
+    )
+    two = plant_fisher_information(
+        other, obs, t2, [K1, K2], y0=y0s[1], t_span=(0.0, 10.0), free_ic=free_ic,
+        sigma=0.01,
+    )
+    np.testing.assert_allclose(fwd.matrix[:2, :2], one.matrix[:2, :2] + two.matrix[:2, :2],
+                               rtol=1e-10)
+    np.testing.assert_allclose(fwd.matrix[2:4, 2:4], one.matrix[2:, 2:], rtol=1e-10)
+    np.testing.assert_allclose(fwd.matrix[4:, 4:], two.matrix[2:, 2:], rtol=1e-10)
+    np.testing.assert_allclose(fwd.matrix[:2, 4:], two.matrix[:2, 2:], rtol=1e-10)
+    assert fwd.values["ic[1].tank.B"] == pytest.approx(1.0)
+
+
+def test_free_ic_equals_the_joint_laplace_hessian(plant):
+    """At a Plant.calibrate fit with free_ic (loss='nll', Gauss-Newton, the
+    joint rate + pool Hessian) the reverse-mode information with the same
+    free_ic, at the fitted state, is that Hessian, name for name."""
+    obs = [PlantObservable("tank", ("A", "B"))]
+    truth = plant.default_parameters()
+    y0 = _with_pools(plant)
+    sol = plant.solve((0.0, 20.0), t_eval=T_OBS, params=truth, y0=y0)
+    data = jnp.stack([plant.stream(sol, "tank").C_named(c) for c in ("A", "B")], axis=1)
+    sigma = jnp.asarray([0.01, 0.02])
+    free_ic = aquakin.FreeICConfig(["tank.A"])
+    result = plant.calibrate(
+        data, T_OBS, [K1], observables=obs, t_span=(0.0, 20.0),
+        params=truth.at[plant.parameter_index(K1)].set(0.25), y0=y0.at[0].set(1.2),
+        free_ic=free_ic, loss="nll", sigma=sigma, priors=None,
+        optimizer=OptimizerConfig(max_iter=3),
+        laplace=LaplaceConfig(method="gauss_newton", include_ic=True),
+    )
+    fim = plant_fisher_information(
+        plant, obs, T_OBS, [K1], sigma=sigma, t_span=(0.0, 20.0), params=result.params,
+        y0=result.C0_fitted[0], free_ic=free_ic, mode="reverse",
+    )
+    assert fim.names == list(result.joint_names)
+    np.testing.assert_allclose(fim.matrix, np.asarray(result.joint_hessian), rtol=1e-8)
+
+
+def test_free_ic_fixed_total_takes_the_log_ratio_of_the_split(plant):
+    """With fixed_total the pools are total * softmax([0, z]): the one
+    coordinate z = log(B0 / A0) moves A0 down as it moves B0 up, and its
+    column is the closed form chained through that softmax."""
+    a0, b0 = 1.0, 0.5
+    fim = plant_fisher_information(
+        plant, [("tank", ["A", "B"])], T_OBS, [K1], sigma=SIGMA, t_span=(0.0, 20.0),
+        y0=_with_pools(plant, a0, b0),
+        free_ic=aquakin.FreeICConfig(["tank.A", "tank.B"], fixed_total=True),
+    )
+    assert fim.names == [K1, "ic[0].tank.B:tank.A"]
+    assert fim.values["ic[0].tank.B:tank.A"] == pytest.approx(b0 / a0)
+    f = np.array([a0, b0]) / (a0 + b0)
+    dc_dz = (a0 + b0) * (np.diag(f) - np.outer(f, f))[:, 1]  # d(A0, B0) / dz
+    column = np.einsum("toc,c->to", _dpools(T_OBS), dc_dz).reshape(-1) / SIGMA
+    # Where B's two terms nearly cancel an entry is small, so the solve's
+    # relative error is measured against the column's scale there.
+    np.testing.assert_allclose(fim.jacobian[:, 1], column, rtol=1e-4,
+                               atol=1e-4 * np.abs(column).max())
+
+
+def test_free_ic_prior_adds_precision_on_the_pools_only(plant):
+    """free_ic.prior_log_std adds 1 / std^2 on each pool coordinate when
+    priors are on, as for the reactor; without priors it adds nothing."""
+    kw = dict(sigma=SIGMA, t_span=(0.0, 20.0), y0=_with_pools(plant))
+    obs = [("tank", ["A"])]
+    free_ic = aquakin.FreeICConfig(["tank.A", "tank.B"], prior_log_std=0.5)
+    bare = plant_fisher_information(plant, obs, T_OBS, [K1], free_ic=free_ic, **kw)
+    on = plant_fisher_information(
+        plant, obs, T_OBS, [K1], free_ic=free_ic, priors=aquakin.PriorConfig(), **kw
+    )
+    np.testing.assert_allclose(on.matrix - bare.matrix, np.diag([0.0, 4.0, 4.0]), atol=1e-9)
+    # B0 does not reach A: alone, the data say nothing about it.
+    assert np.all(bare.matrix[2] == 0.0)
+
+
+def test_free_ic_input_validation(net, plant):
+    obs = [("tank", ["A"])]
+    kw = dict(sigma=SIGMA, t_span=(0.0, 20.0))
+    with pytest.raises(KeyError, match="Unknown unit 'tnk'"):
+        plant_fisher_information(plant, obs, T_OBS, [K1], free_ic=aquakin.FreeICConfig(
+            ["tnk.A"]), **kw)
+    with pytest.raises(KeyError, match="Unknown free_ic species 'Q' in unit 'tank'"):
+        plant_fisher_information(plant, obs, T_OBS, [K1], free_ic=aquakin.FreeICConfig(
+            ["tank.Q"]), **kw)
+    with pytest.raises(ValueError, match=r"run 0: the free_ic pools \['tank.B'\] must be "
+                                         "positive in y0"):
+        plant_fisher_information(plant, obs, T_OBS, [K1], free_ic=aquakin.FreeICConfig(
+            ["tank.B"]), **kw)
+    with pytest.raises(ValueError, match="takes no bounds"):
+        plant_fisher_information(
+            plant, obs, T_OBS, [K1], y0=_with_pools(plant),
+            free_ic=aquakin.FreeICConfig(["tank.A", "tank.B"], fixed_total=True,
+                                         bounds=(0.1, 10.0)), **kw)
+    with pytest.raises(ValueError, match="free_ic species must be distinct"):
+        plant_fisher_information(plant, obs, T_OBS, [K1], y0=_with_pools(plant),
+                                 free_ic=aquakin.FreeICConfig(["tank.A", ("tank", "A")]), **kw)
+
+
+def test_rank_with_free_ic_scores_each_set_with_its_pools(plant):
+    """With free_ic a set's score is the criterion of its own
+    plant_fisher_information with the same pools, and a subset can name a pool."""
+    free_ic = aquakin.FreeICConfig(["tank.A", "tank.B"])
+    kw = dict(t_span=(0.0, 20.0), y0=_with_pools(plant), free_ic=free_ic)
+    cands = [SensorSet([("tank", ["A"])], sigma=0.01), SensorSet([("tank", ["B"])], sigma=0.01)]
+    ranked = plant_rank_sensor_sets(plant, cands, T_OBS, [K1], subset=["ic[0].tank.B"], **kw)
+    by_index = {c.index: c.value for c in ranked}
+    for i, ss in enumerate(cands):
+        fim = plant_fisher_information(plant, ss.observables, T_OBS, [K1], sigma=0.01, **kw)
+        expected = aquakin.design_criterion(fim, "D", subset=["ic[0].tank.B"])
+        assert by_index[i] == pytest.approx(expected, rel=1e-9)
+    # Only B sees B0: A alone leaves it undetermined.
+    assert [c.index for c in ranked] == [1, 0]
 
 
 # --- Ranking sensor sets -----------------------------------------------------
