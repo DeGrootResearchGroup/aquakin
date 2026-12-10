@@ -58,6 +58,39 @@ def test_conservation_holds_under_yield_calibration(asmn_n2o):
     assert asmn_n2o.check_conservation(tol=1e-9, params=p) == []
 
 
+def test_conservation_holds_at_perturbed_nitrogen_contents(asmn_n2o):
+    # The declared compositions name i_XB and i_XD, so the N balance closes
+    # wherever the biomass and debris nitrogen contents are set.
+    p = asmn_n2o.default_parameters()
+    for name, value in (("i_XB", 0.07), ("i_XD", 0.05)):
+        p = p.at[asmn_n2o.param_index[name]].set(value)
+    assert asmn_n2o.check_conservation(tol=1e-9, params=p) == []
+
+
+@pytest.mark.parametrize("keyword", ["TKN", "TN"])
+def test_nitrogen_channels_follow_the_nitrogen_content_parameters(asmn_n2o, keyword):
+    """The TKN / TN weight of each biomass species moves one-for-one with i_XB,
+    and that of the debris XP with i_XD, and nothing else does."""
+    from aquakin.plant.measures import measure_map
+
+    m = measure_map(asmn_n2o, [keyword])
+    idx = asmn_n2o.species_index
+    assert {"i_XB", "i_XD"} <= set(m.params)
+    dW_XB = m.dW[m.params.index("i_XB"), :, 0]
+    dW_XD = m.dW[m.params.index("i_XD"), :, 0]
+    expected_XB = np.zeros(asmn_n2o.n_species)
+    for s in ("XB_H", "XB_AOB", "XB_NOB"):
+        expected_XB[idx[s]] = 1.0
+    expected_XD = np.zeros(asmn_n2o.n_species)
+    expected_XD[idx["XP"]] = 1.0
+    np.testing.assert_allclose(dW_XB, expected_XB, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(dW_XD, expected_XD, rtol=0, atol=1e-12)
+    # At the defaults the weights are the published contents.
+    for s in ("XB_H", "XB_AOB", "XB_NOB"):
+        assert m.W[idx[s], 0] == pytest.approx(0.086, rel=1e-12)
+    assert m.W[idx["XP"], 0] == pytest.approx(0.06, rel=1e-12)
+
+
 def test_denitrification_passes_through_n2o_to_n2(asmn_n2o):
     sol = _batch(asmn_n2o, dict(SS=200.0, SNO3=20.0, SNH=5.0, XB_H=1000.0),
                  t_end=0.3)
