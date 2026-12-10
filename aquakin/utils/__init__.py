@@ -18,7 +18,11 @@ left importable from their submodules rather than aggregated here -- ``__all__``
 is the curated utility API, not every public symbol.
 """
 
-from aquakin.utils.balance import check_conservation, check_nitrogen
+from aquakin.utils.balance import (
+    ConservationAcknowledgementWarning,
+    check_conservation,
+    check_nitrogen,
+)
 from aquakin.utils.composition import canonical_content, composition_table
 from aquakin.utils.latex import to_latex
 from aquakin.utils.rtd import (
@@ -41,6 +45,7 @@ from aquakin.utils.units import (
 )
 
 __all__ = [
+    "ConservationAcknowledgementWarning",
     "E_curve",
     "F_curve",
     "UnitWarning",

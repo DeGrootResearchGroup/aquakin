@@ -230,12 +230,13 @@ stoichiometric coefficient is +1 or −1 (turn that part off with
 `check_units(check_stoichiometry=False)`).
 
 `check_conservation()` needs a per-species `composition:` table and raises
-`ValueError` for a model without one (`ozone_bromate` has none). A finding is
-not always a mistake: for ADM1 it reports COD on the gas-transfer and
-gas-outflow reactions, because the headspace concentrations are per gas volume
-and the biogas leaves the model. In a model that does not track N₂ gas, such as
-ASM1, the N₂ that denitrification produces is counted as a product, with its
-nitrogen and its COD.
+`ValueError` for a model without one (`ozone_bromate` has none). A reaction can
+acknowledge an imbalance a convention explains: ADM1's gas-transfer and
+gas-outflow reactions do not balance COD, because the headspace concentrations
+are per gas volume and the biogas leaves the model, so ADM1 declares them and
+`check_conservation()` shows them only with `include_acknowledged=True`. In a
+model that does not track N₂ gas, such as ASM1, the N₂ that denitrification
+produces is counted as a product, with its nitrogen and its COD.
 
 ## Where to go next
 

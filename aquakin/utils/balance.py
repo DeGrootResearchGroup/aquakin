@@ -22,7 +22,9 @@ can serve a family of related models.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+import warnings
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 
@@ -258,16 +260,179 @@ def nitrogen_residuals(
     return list(model.reaction_names), stoich @ n_content + credit[:, 0]
 
 
+class ConservationAcknowledgementWarning(UserWarning):
+    """A reaction's ``conservation_acknowledged:`` entry acknowledges nothing.
+
+    The reaction conserves the quantity it acknowledges an imbalance in (its
+    residual is within the check's tolerance), or the composition table has no
+    such quantity. Remove the entry, or correct the quantity's name, so the
+    acknowledgement cannot hide a later error in that reaction.
+    """
+
+
+class Acknowledged(NamedTuple):
+    """One ``conservation_acknowledged:`` entry, with the residual it covers."""
+
+    reaction: str
+    quantity: str
+    residual: float
+    reason: str
+
+
+def conservation_findings(
+    model: CompiledModel,
+    composition: Composition,
+    *,
+    tol: float = 1e-2,
+    params: Any | None = None,
+    quantities: list[str] | None = None,
+    nitrate: str | None = None,
+    include_acknowledged: bool = False,
+) -> tuple[list[tuple[str, str, float]], list[Acknowledged], list[Acknowledged]]:
+    """The conservation audit: its findings, and the model's acknowledgements.
+
+    :func:`check_conservation` is this without the acknowledgements, warning
+    of each stale one instead; a front end that reports them reads them here.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The model audited; its ``conservation_acknowledged`` entries are read.
+    composition : dict
+        ``{species_name: {quantity: content_per_unit}}``.
+    tol : float, default 1e-2
+        A residual is a finding above this.
+    params : array-like, optional
+        Parameter vector; the defaults if omitted.
+    quantities : list of str, optional
+        Restrict the findings and acknowledgements to these quantities.
+    nitrate : str, optional
+        The nitrate species for the untracked-N2 credit
+        (:func:`dinitrogen_credit`); None auto-detects it.
+    include_acknowledged : bool, default False
+        Keep the acknowledged findings among the findings.
+
+    Returns
+    -------
+    findings : list of tuple
+        ``(reaction, quantity, residual)`` above ``tol``.
+    held : list of Acknowledged
+        Acknowledged entries whose residual exceeds ``tol``.
+    stale : list of Acknowledged
+        Acknowledged entries whose residual is within ``tol``, or whose
+        quantity is not in ``composition`` (residual 0): entries to remove.
+
+    Raises
+    ------
+    ValueError
+        If ``nitrate`` is given but is not a species of ``model``.
+    """
+    names, all_q, res = _credited_residuals(model, composition, params, nitrate)
+    keep = set(quantities) if quantities is not None else set(all_q)
+    row = {name: i for i, name in enumerate(names)}
+
+    def residual(reaction: str, quantity: str) -> float | None:
+        return float(res[row[reaction], all_q.index(quantity)]) if quantity in all_q else None
+
+    held, stale = _classify(model, residual, tol)
+    held = [a for a in held if a.quantity in keep]
+    # a quantity the composition lacks is stale whichever quantities are audited
+    stale = [a for a in stale if a.quantity in keep or a.quantity not in all_q]
+    hidden = set() if include_acknowledged else {(a.reaction, a.quantity) for a in held}
+    findings = [
+        (rxn, q, float(res[i, j]))
+        for i, rxn in enumerate(names)
+        for j, q in enumerate(all_q)
+        if q in keep and abs(res[i, j]) > tol and (rxn, q) not in hidden
+    ]
+    return findings, held, stale
+
+
+def _classify(
+    model: CompiledModel,
+    residual: Callable[[str, str], float | None],
+    tol: float,
+    only: str | None = None,
+) -> tuple[list[Acknowledged], list[Acknowledged]]:
+    """``(held, stale)`` of the model's acknowledgements (of quantity ``only``,
+    if given): ``residual(reaction, quantity)`` gives the residual, or None
+    where the composition has no such quantity, which makes the entry stale."""
+    held: list[Acknowledged] = []
+    stale: list[Acknowledged] = []
+    for reaction, entries in model.conservation_acknowledged.items():
+        for quantity, reason in entries.items():
+            if only is not None and quantity != only:
+                continue
+            v = residual(reaction, quantity)
+            entry = Acknowledged(reaction, quantity, 0.0 if v is None else v, reason)
+            (held if v is not None and abs(v) > tol else stale).append(entry)
+    return held, stale
+
+
+def _credited_residuals(
+    model: CompiledModel, composition: Composition, params: Any | None, nitrate: str | None
+) -> tuple[list[str], list[str], np.ndarray]:
+    """:func:`conservation_residuals` plus the untracked-N2 credit."""
+    p = model.default_parameters() if params is None else params
+    names, quantities, res = conservation_residuals(model, composition, p)
+    stoich = np.asarray(model.compute_stoich(p))
+    return (
+        names,
+        quantities,
+        res + dinitrogen_credit(model, composition, stoich, quantities, nitrate=nitrate),
+    )
+
+
+def _warn_stale(stale: list[Acknowledged], known: list[str]) -> None:
+    """Warn of each stale acknowledgement; ``known`` are the table's quantities."""
+    for a in stale:
+        why = (
+            f"the reaction conserves {a.quantity} (residual {a.residual:+.3g})"
+            if a.quantity in known
+            else f"the composition has no quantity {a.quantity!r} (it has {known})"
+        )
+        warnings.warn(
+            f"{a.reaction}: conservation_acknowledged {a.quantity} acknowledges nothing: "
+            f"{why}. Remove the entry, or correct the quantity's name.",
+            ConservationAcknowledgementWarning,
+            stacklevel=3,
+        )
+
+
 def check_nitrogen(
     model: CompiledModel,
     composition: Composition,
     *,
     tol: float = 1e-2,
+    include_acknowledged: bool = False,
     **kwargs: Any,
 ) -> list[tuple[str, float]]:
-    """Return nitrogen-balance violations ``(reaction, residual)`` above ``tol``."""
+    """Return nitrogen-balance violations ``(reaction, residual)`` above ``tol``.
+
+    A reaction whose ``conservation_acknowledged:`` names nitrogen (``n_key``)
+    is left out unless ``include_acknowledged``; an acknowledgement of
+    nitrogen the reaction does not need warns
+    :class:`ConservationAcknowledgementWarning`.
+    """
     names, residual = nitrogen_residuals(model, composition, **kwargs)
-    return [(names[i], float(residual[i])) for i in range(len(names)) if abs(residual[i]) > tol]
+    n_key = kwargs.get("n_key", "N")
+    known = sorted({q for c in composition.values() for q in c})
+
+    def n_residual(reaction: str, quantity: str) -> float | None:
+        return float(residual[names.index(reaction)]) if quantity in known else None
+
+    _, stale = _classify(model, n_residual, tol, only=n_key)
+    _warn_stale(stale, known)
+    hidden = (
+        set()
+        if include_acknowledged
+        else {r for r, entries in model.conservation_acknowledged.items() if n_key in entries}
+    )
+    return [
+        (names[i], float(residual[i]))
+        for i in range(len(names))
+        if abs(residual[i]) > tol and names[i] not in hidden
+    ]
 
 
 def check_conservation(
@@ -278,6 +443,7 @@ def check_conservation(
     params: Any | None = None,
     quantities: list[str] | None = None,
     nitrate: str | None = None,
+    include_acknowledged: bool = False,
 ) -> list[tuple[str, str, float]]:
     """Return the list of conservation violations ``(reaction, quantity, residual)``.
 
@@ -292,15 +458,21 @@ def check_conservation(
     nitrate species; None auto-detects it, and a name the model does not
     declare raises ``ValueError``. :func:`conservation_residuals` stays the
     plain stoichiometric balance.
+
+    A pair the model acknowledges (a reaction's ``conservation_acknowledged:``)
+    is left out unless ``include_acknowledged``. An acknowledgement that covers
+    no finding (the reaction conserves the quantity, or the composition has no
+    such quantity) warns :class:`ConservationAcknowledgementWarning`
+    (:func:`conservation_findings`).
     """
-    p = model.default_parameters() if params is None else params
-    names, all_q, res = conservation_residuals(model, composition, p)
-    stoich = np.asarray(model.compute_stoich(p))
-    res = res + dinitrogen_credit(model, composition, stoich, all_q, nitrate=nitrate)
-    keep = set(quantities) if quantities is not None else set(all_q)
-    out = []
-    for i, rxn in enumerate(names):
-        for j, q in enumerate(all_q):
-            if q in keep and abs(res[i, j]) > tol:
-                out.append((rxn, q, float(res[i, j])))
-    return out
+    findings, _, stale = conservation_findings(
+        model,
+        composition,
+        tol=tol,
+        params=params,
+        quantities=quantities,
+        nitrate=nitrate,
+        include_acknowledged=include_acknowledged,
+    )
+    _warn_stale(stale, sorted({q for c in composition.values() for q in c}))
+    return findings

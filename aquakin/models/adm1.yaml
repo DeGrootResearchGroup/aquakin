@@ -486,10 +486,14 @@ reactions:
     description: "H2 gas-liquid transfer to the headspace."
     rate: "kLa * ([S_h2] - 16 * K_H_h2 * p_gas_h2)"
     stoichiometry: {S_h2: -1.0, S_gas_h2: "V_liq / V_gas"}
+    conservation_acknowledged:
+      COD: "Liquid and headspace concentrations are per their own volumes: the liquid loses 1 and the headspace gains V_liq/V_gas, so the mass transferred is conserved although the concentrations do not sum to zero."
   - name: transfer_ch4
     description: "CH4 gas-liquid transfer to the headspace."
     rate: "kLa * ([S_ch4] - 64 * K_H_ch4 * p_gas_ch4)"
     stoichiometry: {S_ch4: -1.0, S_gas_ch4: "V_liq / V_gas"}
+    conservation_acknowledged:
+      COD: "Liquid and headspace concentrations are per their own volumes: the liquid loses 1 and the headspace gains V_liq/V_gas, so the mass transferred is conserved although the concentrations do not sum to zero."
   - name: transfer_co2
     description: "CO2 gas-liquid transfer (dissolved CO2 fraction of S_IC) to the headspace."
     rate: "kLa * (S_co2_diss - K_H_co2 * p_gas_co2)"
@@ -500,11 +504,15 @@ reactions:
     description: "H2 leaves the headspace with the biogas stream."
     rate: "q_gas_norm * [S_gas_h2]"
     stoichiometry: {S_gas_h2: -1.0}
+    conservation_acknowledged:
+      COD: "The biogas leaves the digester through the headspace outlet, an open boundary, as the effluent leaves the liquid."
     units_acknowledged: "Headspace partial pressures use the BSM2 convention: H2/CH4 are carried in COD and CO2 in carbon, with the COD-to-mole molar masses (16, 64) written as bare numbers, so P_gas sums terms check_units cannot reconcile."
   - name: gas_outflow_ch4
     description: "CH4 leaves the headspace with the biogas stream."
     rate: "q_gas_norm * [S_gas_ch4]"
     stoichiometry: {S_gas_ch4: -1.0}
+    conservation_acknowledged:
+      COD: "The biogas leaves the digester through the headspace outlet, an open boundary, as the effluent leaves the liquid."
     units_acknowledged: "Headspace partial pressures use the BSM2 convention: H2/CH4 are carried in COD and CO2 in carbon, with the COD-to-mole molar masses (16, 64) written as bare numbers, so P_gas sums terms check_units cannot reconcile."
   - name: gas_outflow_co2
     description: "CO2 leaves the headspace with the biogas stream."

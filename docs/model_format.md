@@ -107,6 +107,7 @@ reactions:                # list of reactions
       <species_name>: <float, "<expression>", or auto>
     conserved_for: [<quantity>, ...]  # overrides the model-level list
     units_acknowledged: <str>     # why the rate's units are unconventional
+    conservation_acknowledged: {<quantity>: <str>}  # why a quantity knowingly does not balance
 
 speciation: {...}         # a pH computed from the state
 precipitation: {...}      # mineral precipitation
@@ -364,6 +365,10 @@ The keys:
   is compiled. Every species in the reaction needs numeric contents for those
   quantities, and with an expression among the other coefficients there must
   be one conserved quantity per `auto`.
+
+- `reactions[].conservation_acknowledged`: `{<quantity>: <reason>}`, the
+  quantities the reaction knowingly does not balance, each with a written reason
+  ([Acknowledging a known imbalance](adding_models.md#acknowledging-a-known-imbalance)).
 
 `model.composition(params=...)` gives the table at a parameter vector, and
 `model.check_conservation()` the reactions that do not balance.

@@ -50,7 +50,7 @@ RECORDED_LINES = {
     # The modules the Engineering Standards name as not to grow.
     "aquakin/plant/plant.py": 2628,
     "aquakin_ui/app.py": 570,
-    "aquakin/core/model.py": 978,
+    "aquakin/core/model.py": 939,
 }
 
 # Rule files meant to load in every session, so deliberately without ``paths:``.

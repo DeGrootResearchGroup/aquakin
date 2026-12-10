@@ -134,6 +134,11 @@ shipped model is: `docs/model_catalog.md`.
   table of the shipped model it has the species of) so the API is uniform;
   `auto` does **not** use that fallback, requires declared `composition:`, and
   refuses a content written as an expression.
+- **Acknowledge a conservation finding (`conservation_acknowledged:`) only for
+  a named convention** (an open boundary, concentrations on different volumes):
+  an unexplained one is a stoichiometry error. The shipped set is pinned in
+  `tests/unit/test_conservation_acknowledged.py::test_shipped_acknowledgements_are_pinned`;
+  classify only through `_classify` (`utils/balance.py`), which every audit shares.
 - **`auto` is resolved before the stoichiometry is read**
   (`core/stoich_resolve.py`). With all-numeric neighbours it is a numeric
   least-squares solve (an over-determined but consistent system is accepted);
@@ -152,9 +157,8 @@ shipped model is: `docs/model_catalog.md`.
   adds species declares theirs (every species or none).
   `tests/integration/test_declared_asm_composition.py` pins the ASM tables to
   the numbers the code tables gave; change that record only for a change to a
-  model's composition the owner agreed to. A new
-  sewer model must declare it too (`tests/integration/test_mass_balance.py`
-  fails on a shipped `wats_sewer*` model it does not check).
+  model's composition the owner agreed to. A new sewer model must declare it
+  too (`tests/integration/test_mass_balance.py` checks every `wats_sewer*`).
 
 ## `gases:`
 

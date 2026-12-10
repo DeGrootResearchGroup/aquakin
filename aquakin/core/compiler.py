@@ -577,6 +577,11 @@ def _metadata_fields(spec) -> dict[str, Any]:
         units_acknowledged={
             r.name: r.units_acknowledged for r in spec.reactions if r.units_acknowledged
         },
+        conservation_acknowledged={
+            r.name: held
+            for r in spec.reactions
+            if (held := {q: why for q, why in r.conservation_acknowledged.items() if why})
+        },
     )
 
 

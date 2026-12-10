@@ -16,8 +16,9 @@ The ``utils.*`` imports are kept **lazy** (inside each function) exactly as they
 were on the dataclass: ``utils`` modules import from ``core``, so importing them
 at module top would form a cycle, and the whole point of the boundary is to keep
 ``utils`` out of the core import graph until an advisory function actually runs.
-``CompiledModel`` in turn lazy-imports *this* module inside its delegators, so
-``import aquakin`` never pulls it eagerly.
+``CompiledModel`` imports this module (it imports nothing of aquakin at load)
+and binds ``check_conservation`` and ``check_nitrogen`` as methods; the rest it
+calls from thin delegators.
 """
 
 from __future__ import annotations
@@ -152,8 +153,63 @@ def check_conservation(
     composition=None,
     electron_acceptor_cod: bool = True,
     nitrate: str | None = None,
+    include_acknowledged: bool = False,
 ) -> list:
-    """Conservation violations above ``tol`` (body of ``check_conservation``)."""
+    """Conservation violations ``(reaction, quantity, residual)`` above ``tol``.
+
+    Bound as :meth:`CompiledModel.check_conservation`. Dots each reaction's
+    stoichiometry against the per-species composition table
+    (:meth:`CompiledModel.composition`); a quantity whose stoichiometry-weighted
+    content does not sum to zero (beyond ``tol``) is reported. Catches the
+    conservation-determined-coefficient errors that are otherwise easy to miss:
+    a wrong electron-acceptor (O2 / NO3) demand breaks the COD balance, a wrong
+    product split breaks an elemental (S / N / P / Fe) balance.
+
+    **Advisory and opt-in**, like ``check_units``: it never runs at load and
+    never raises on a violation; it returns the list for you to inspect.
+
+    In a model that does not track N2, the N2 its denitrification releases is
+    counted as a product, as :func:`check_nitrogen` counts it, so the nitrogen
+    and the COD that leave with it are not reported.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The model to audit.
+    tol : float, optional
+        Largest residual per unit rate accepted as balanced.
+    params : array_like, optional
+        Parameter vector; the model's defaults when None.
+    quantities : list of str, optional
+        Restrict to these quantities (e.g. ``["COD"]``); all when None.
+    composition : dict, optional
+        An explicit table overriding the model's.
+    electron_acceptor_cod : bool, optional
+        Count an electron acceptor's COD as negative in the model's table.
+    nitrate : str, optional
+        The nitrate species; None auto-detects it.
+    include_acknowledged : bool, optional
+        Also report the pairs the model acknowledges
+        (``CompiledModel.conservation_acknowledged``), left out by default.
+
+    Returns
+    -------
+    list of tuple
+        ``(reaction, quantity, residual)`` per violation.
+
+    Raises
+    ------
+    ValueError
+        If no composition table is available (the model declares none and
+        there is no shipped fallback), or if ``nitrate`` is given but is not a
+        species of the model.
+
+    Warns
+    -----
+    ConservationAcknowledgementWarning
+        For an acknowledgement covering no finding: the reaction balances the
+        quantity, or the composition has no quantity of that name.
+    """
     comp = (
         composition
         if composition is not None
@@ -167,7 +223,15 @@ def check_conservation(
         )
     from aquakin.utils.balance import check_conservation as _check
 
-    return _check(model, comp, tol=tol, params=params, quantities=quantities, nitrate=nitrate)
+    return _check(
+        model,
+        comp,
+        tol=tol,
+        params=params,
+        quantities=quantities,
+        nitrate=nitrate,
+        include_acknowledged=include_acknowledged,
+    )
 
 
 def check_nitrogen(
@@ -178,8 +242,46 @@ def check_nitrogen(
     composition=None,
     nitrate: str | None = None,
     n_key: str = "N",
+    include_acknowledged: bool = False,
 ) -> list:
-    """Nitrogen-balance violations above ``tol`` (body of ``check_nitrogen``)."""
+    """Nitrogen-balance violations ``(reaction, residual)`` above ``tol``.
+
+    Bound as :meth:`CompiledModel.check_nitrogen`. The nitrogen analogue of
+    :func:`check_conservation`, accounting for the nitrate reduced to
+    (untracked) N2 gas: a reaction conserves nitrogen when its tracked-species
+    N content plus the gassed-off nitrate is zero. Exact for both nitrification
+    (no nitrate consumed) and denitrification.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The model to audit.
+    tol : float, optional
+        Largest residual per unit rate accepted as balanced.
+    params : array_like, optional
+        Parameter vector; the model's defaults when None.
+    composition : dict, optional
+        An explicit table overriding the model's.
+    nitrate : str, optional
+        The nitrate species; None auto-detects it from the common names
+        (``S_NO``, ``SNO``, ``SNO3``, ``SNOX``, ...).
+    n_key : str, optional
+        The composition's nitrogen quantity.
+    include_acknowledged : bool, optional
+        Also report a reaction that acknowledges nitrogen, as in
+        :func:`check_conservation`.
+
+    Returns
+    -------
+    list of tuple
+        ``(reaction, residual)`` per violation.
+
+    Raises
+    ------
+    ValueError
+        If no composition table is available, or if ``nitrate`` names a
+        species the model does not declare.
+    """
     comp = composition if composition is not None else model_composition(model, params=params)
     if not comp:
         raise ValueError(
@@ -189,4 +291,12 @@ def check_nitrogen(
         )
     from aquakin.utils.balance import check_nitrogen as _check
 
-    return _check(model, comp, tol=tol, params=params, nitrate=nitrate, n_key=n_key)
+    return _check(
+        model,
+        comp,
+        tol=tol,
+        params=params,
+        nitrate=nitrate,
+        n_key=n_key,
+        include_acknowledged=include_acknowledged,
+    )

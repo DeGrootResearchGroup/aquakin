@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import jax.numpy as jnp
 
+from aquakin.core import introspect
 from aquakin.core.declared_composition import DeclaredComposition
 from aquakin.core.gases import ModelGases
 from aquakin.core.hints import did_you_mean
@@ -108,6 +109,11 @@ class CompiledModel:
     # unconventional (the YAML ``units_acknowledged:`` field); ``check_units``
     # leaves those reactions' findings out unless asked for them.
     units_acknowledged: dict[str, str] = field(default_factory=dict)
+    # Reaction name -> {quantity: written reason it knowingly does not conserve
+    # that quantity} (the YAML ``conservation_acknowledged:`` field, empty
+    # reasons dropped); ``check_conservation`` leaves those findings out unless
+    # asked for them, and warns of one the reaction no longer needs.
+    conservation_acknowledged: dict[str, dict[str, str]] = field(default_factory=dict)
     parameter_bounds: dict[str, tuple[float, float]] = field(default_factory=dict)
     parameter_transforms: dict[str, str] = field(default_factory=dict)
     # Gaussian priors per namespaced parameter name, as ``(mean, std)`` in
@@ -909,76 +915,10 @@ class CompiledModel:
             self, params=params, electron_acceptor_cod=electron_acceptor_cod
         )
 
-    def check_conservation(
-        self,
-        *,
-        tol: float = 1e-2,
-        params=None,
-        quantities=None,
-        composition=None,
-        electron_acceptor_cod: bool = True,
-        nitrate: str | None = None,
-    ) -> list:
-        """Conservation violations ``(reaction, quantity, residual)`` above ``tol``.
-
-        Dots each reaction's stoichiometry against the per-species
-        :meth:`composition` table; a quantity whose stoichiometry-weighted content
-        does not sum to zero (beyond ``tol``) is reported. Catches the
-        conservation-determined-coefficient errors that are otherwise easy to miss
-        -- a wrong electron-acceptor (O2 / NO3) demand breaks the COD balance, a
-        wrong product split breaks an elemental (S / N / P / Fe) balance.
-
-        **Advisory and opt-in**, like :meth:`check_units`: it never runs at load
-        and never raises on a violation -- it returns the list for you to inspect.
-        Restrict to specific ``quantities`` (e.g. ``["COD"]``) if desired, or pass
-        an explicit ``composition`` to override the model's table.
-
-        In a model that does not track N2, the N2 its denitrification releases
-        is counted as a product, as :meth:`check_nitrogen` counts it, so the
-        nitrogen and the COD that leave with it are not reported. ``nitrate``
-        names the nitrate species; the default None auto-detects it.
-
-        Raises ``ValueError`` if no composition table is available (the model
-        declares none and there is no shipped fallback), or if ``nitrate`` is
-        given but is not a species of the model.
-        """
-        from aquakin.core import introspect
-
-        return introspect.check_conservation(
-            self,
-            tol=tol,
-            params=params,
-            quantities=quantities,
-            composition=composition,
-            electron_acceptor_cod=electron_acceptor_cod,
-            nitrate=nitrate,
-        )
-
-    def check_nitrogen(
-        self,
-        *,
-        tol: float = 1e-2,
-        params=None,
-        composition=None,
-        nitrate: str | None = None,
-        n_key: str = "N",
-    ) -> list:
-        """Nitrogen-balance violations ``(reaction, residual)`` above ``tol``.
-
-        The nitrogen analogue of :meth:`check_conservation`, accounting for the
-        nitrate reduced to (untracked) N2 gas: a reaction conserves nitrogen when
-        its tracked-species N content plus the gassed-off nitrate is zero. Exact
-        for both nitrification (no nitrate consumed) and denitrification. Uses the
-        model's :meth:`composition` table unless ``composition`` is passed.
-        ``nitrate`` names the nitrate species; the default None auto-detects it
-        from the common names (``S_NO``, ``SNO``, ``SNO3``, ``SNOX``, ...), and an
-        explicit name the model does not declare raises ``ValueError``.
-        """
-        from aquakin.core import introspect
-
-        return introspect.check_nitrogen(
-            self, tol=tol, params=params, composition=composition, nitrate=nitrate, n_key=n_key
-        )
+    # The conservation audits are free functions in ``core.introspect``,
+    # bound here as methods; their docstrings are the public contract.
+    check_conservation = introspect.check_conservation
+    check_nitrogen = introspect.check_nitrogen
 
 
 def _merge_derived(conditions: Mapping, produced: dict) -> dict:
