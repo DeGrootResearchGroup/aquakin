@@ -22,9 +22,9 @@ What a result proves:
   rationals is full: every parameter and unknown initial state is locally
   identifiable, deterministically (``certified``).
 - **A rank deficiency is probabilistic**: the point, or the prime, may be
-  special. A column reported not identifiable is so with high probability,
-  and is certified separately by exhibiting the transformation that leaves the
-  output unchanged.
+  special. A column reported not identifiable is so with high probability;
+  :func:`aquakin.core.symmetries.certify` proves it, and with it the exact rank,
+  by exhibiting transformations that leave the output unchanged.
 
 The output derivatives are taken to order ``n + p`` (states plus parameters),
 past which the observability rank cannot grow. Computing stops earlier once
@@ -37,10 +37,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from fractions import Fraction
 
 import numpy as np
 
+from aquakin.core.modular import UnluckyPointError, rank, residue
 from aquakin.core.rational import RationalSystem
 from aquakin.core.rational_expr import Const, Expr, Power, Product, Sum, Symbol, to_text
 
@@ -48,11 +48,6 @@ from aquakin.core.rational_expr import Const, Expr, Power, Product, Sum, Symbol,
 # dot product of up to 2**9 of them stays inside int64 before it is reduced.
 DEFAULT_PRIME = 134217689
 _MAX_TERMS = 2**63 // DEFAULT_PRIME**2
-
-
-class UnluckyPointError(ArithmeticError):
-    """A denominator vanished modulo the prime at the chosen point; another seed or
-    prime avoids it."""
 
 
 @dataclass(frozen=True)
@@ -168,21 +163,50 @@ def local_identifiability(
         max_order=len(system.states) + len(system.parameters),
         stop_at_repeat=not known,
     )
-    rank = _rank(rows.matrix, prime)
+    full = rank(rows.matrix, prime)
     identifiable = {
-        c: _rank(np.delete(rows.matrix, i, axis=1), prime) < rank for i, c in enumerate(columns)
+        c: rank(np.delete(rows.matrix, i, axis=1), prime) < full for i, c in enumerate(columns)
     }
     return LocalIdentifiability(
         columns=columns,
         identifiable=identifiable,
-        rank=rank,
-        certified=rank == len(columns),
+        rank=full,
+        certified=full == len(columns),
         order=rows.order,
         outputs=outputs,
         known_initial=known,
         prime=prime,
         point=point,
     )
+
+
+def rhs_gradient(system: RationalSystem, point: Mapping[str, int], prime: int) -> np.ndarray:
+    """``dC/dt`` and its gradient at a point, modulo a prime.
+
+    Parameters
+    ----------
+    system : RationalSystem
+        The exported reaction term.
+    point : Mapping[str, int]
+        A residue for every ``"x0[<species>]"`` (the state) and every parameter.
+    prime : int
+        The prime, at most :data:`DEFAULT_PRIME`.
+
+    Returns
+    -------
+    np.ndarray
+        Shape ``(n_species, 1 + n_species + n_parameters)``: per species, the
+        value of ``dC/dt`` and then its derivatives with respect to each state
+        and each parameter, in the system's order.
+
+    Raises
+    ------
+    UnluckyPointError
+        If a denominator vanishes modulo the prime at the point.
+    """
+    columns = tuple(f"x0[{s}]" for s in system.states) + system.parameters
+    jets = _Jets(system, columns, point, prime)
+    return np.array([jets.coefficient(f, 0) for f in system.rhs])
 
 
 def _check_names(system: RationalSystem, outputs, known, prime: int) -> None:
@@ -254,19 +278,19 @@ class _Jets:
         """
         states = [Symbol("state", s) for s in self.system.states]
         rows = [self.leaf[Symbol("state", o)][0, 1:] for o in outputs]
-        rank = _rank(np.array(rows), self.q)
+        current = rank(np.array(rows), self.q)
         order = 0
-        while rank < self.m and order < max_order:
+        while current < self.m and order < max_order:
             inverse = pow(order + 1, -1, self.q)
             new = [self.coefficient(f, order) for f in self.system.rhs]
             for state, f_k in zip(states, new, strict=True):
                 self.leaf[state][order + 1] = f_k * inverse % self.q
             order += 1
             rows += [self.leaf[Symbol("state", o)][order, 1:] for o in outputs]
-            new_rank = _rank(np.array(rows), self.q)
-            if new_rank == rank and stop_at_repeat:
+            new_rank = rank(np.array(rows), self.q)
+            if new_rank == current and stop_at_repeat:
                 break
-            rank = new_rank
+            current = new_rank
         return _Rows(np.array(rows), order)
 
     def coefficient(self, expr: Expr, k: int) -> np.ndarray:
@@ -289,7 +313,7 @@ class _Jets:
         if isinstance(expr, Const):
             row = np.zeros(1 + self.m, dtype=np.int64)
             if k == 0:
-                row[0] = _residue(expr.value, q)
+                row[0] = residue(expr.value, q)
             return row
         if isinstance(expr, Sum):
             return np.sum([self.coefficient(t, k) for t in expr.terms], axis=0) % q
@@ -335,12 +359,6 @@ class _Jets:
         return _jet_mul(s, _jet_inverse(k * b[0] % q, q), q)
 
 
-def _residue(value: Fraction, q: int) -> int:
-    if value.denominator % q == 0:
-        raise UnluckyPointError(f"the constant {value} has a denominator divisible by {q}.")
-    return value.numerator * pow(value.denominator, -1, q) % q
-
-
 def _jet_mul(a: np.ndarray, b: np.ndarray, q: int) -> np.ndarray:
     out = np.empty_like(a)
     out[0] = a[0] * b[0] % q
@@ -368,27 +386,6 @@ def _jet_dot(a: np.ndarray, b: np.ndarray, q: int) -> np.ndarray:
 def _convolve(a: np.ndarray, b: np.ndarray, k: int, q: int) -> np.ndarray:
     """Row ``k`` of the product of two jet series: ``sum_{i<=k} a_i b_{k-i}``."""
     return _jet_dot(a[: k + 1], b[k::-1], q)
-
-
-def _rank(matrix: np.ndarray, q: int) -> int:
-    """The rank of an integer matrix modulo the prime ``q``, by Gaussian elimination."""
-    m = np.array(matrix, dtype=np.int64) % q
-    rank = 0
-    rows, cols = m.shape
-    for c in range(cols):
-        pivots = np.nonzero(m[rank:, c])[0]
-        if pivots.size == 0:
-            continue
-        p = rank + int(pivots[0])
-        m[[rank, p]] = m[[p, rank]]
-        m[rank] = m[rank] * pow(int(m[rank, c]), -1, q) % q
-        others = np.nonzero(m[:, c])[0]
-        others = others[others != rank]
-        m[others] = (m[others] - m[others, c][:, None] * m[rank] % q) % q
-        rank += 1
-        if rank == rows:
-            break
-    return rank
 
 
 def to_structural_identifiability_jl(system: RationalSystem, outputs: Iterable[str]) -> str:

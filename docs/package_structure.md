@@ -49,6 +49,14 @@ aquakin/
 │   │   │                            #   batch experiment (output Taylor series as jets
 │   │   │                            #   mod a prime; full rank is a certificate);
 │   │   │                            #   StructuralIdentifiability.jl model writer
+│   │   ├── symmetries.py            # affine output symmetries of a batch experiment:
+│   │   │                            #   find_symmetries() (mod-p search, lifted),
+│   │   │                            #   verify_symmetry() (exact proof), certify()
+│   │   │                            #   (with the rank test: every verdict proved)
+│   │   ├── modular.py               # linear algebra mod a prime (row echelon, rank,
+│   │   │                            #   null space), CRT and rational reconstruction
+│   │   ├── polynomial.py            # exact multivariate polynomials and rational
+│   │   │                            #   functions, for zero tests of small expressions
 │   │   ├── declared_composition.py  # a model's declared species composition,
 │   │   │                            #   compiled once, evaluated at a parameter vector
 │   │   │                            #   and a COD convention

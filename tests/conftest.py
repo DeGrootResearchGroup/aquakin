@@ -187,6 +187,12 @@ def asm2d_chemp():
 
 
 @pytest.fixture(scope="session")
+def asm3():
+    """The shipped ASM3."""
+    return aquakin.load_model("asm3")
+
+
+@pytest.fixture(scope="session")
 def asm3_2step_n2o():
     """The shipped two-step-nitrification ASM3 with N2O."""
     return aquakin.load_model("asm3_2step_n2o")

@@ -17,55 +17,20 @@ from fractions import Fraction
 
 import pytest
 
-from aquakin.core.rational import RationalSystem, rational_system
-from aquakin.core.rational_expr import ONE, Const, Symbol, add, divide, mul, neg, power
+from aquakin.core.rational import rational_system
+from aquakin.core.rational_expr import Const, add, mul, neg, power
 from aquakin.core.structural_identifiability import (
     DEFAULT_PRIME,
     UnluckyPointError,
-    _rank,
     local_identifiability,
     to_structural_identifiability_jl,
 )
-
-
-def _state(name):
-    return Symbol("state", name)
-
-
-def _param(name):
-    return Symbol("parameter", name)
-
-
-def _system(name, states, parameters, rhs):
-    """A RationalSystem built by hand: one pseudo-reaction per state carrying its rhs."""
-    identity = tuple(
-        tuple(ONE if i == j else Const(Fraction(0)) for j in range(len(states)))
-        for i in range(len(states))
-    )
-    return RationalSystem(
-        model_name=name,
-        states=tuple(states),
-        parameters=tuple(parameters),
-        reaction_names=tuple(f"d{s}" for s in states),
-        rates=tuple(rhs),
-        stoichiometry=identity,
-        rhs=tuple(rhs),
-        conditions={},
-        known_parameters={},
-        substitutions={},
-    )
-
-
-def _monod():
-    S, X = _state("S"), _state("X")
-    mu, K, Y = _param("mu"), _param("K"), _param("Y")
-    growth = divide(mul(mu, S, X), add(K, S))
-    return _system("monod", ["S", "X"], ["mu", "K", "Y"], [neg(divide(growth, Y)), growth])
+from tests.helpers import exact_param, exact_state, hand_system, monod_system
 
 
 def test_monod_substrate_only_hides_yield_and_biomass():
     """With only S measured, Y and X0 are not identifiable; mu, K and S0 are."""
-    result = local_identifiability(_monod(), ["S"])
+    result = local_identifiability(monod_system(), ["S"])
     assert result.identifiable == {
         "x0[S]": True,
         "x0[X]": False,
@@ -85,7 +50,7 @@ def test_monod_substrate_only_hides_yield_and_biomass():
 )
 def test_monod_with_biomass_information_is_certified(outputs, known):
     """Measuring X, or knowing X0, makes every column identifiable, with a full-rank certificate."""
-    result = local_identifiability(_monod(), outputs, known_initial=known)
+    result = local_identifiability(monod_system(), outputs, known_initial=known)
     assert all(result.identifiable.values())
     assert result.certified
     assert result.rank == len(result.columns)
@@ -94,9 +59,9 @@ def test_monod_with_biomass_information_is_certified(outputs, known):
 
 def test_consecutive_reactions_are_locally_identifiable():
     """A -> B -> C seen through B with B0 known: k1, k2 and A0 are locally identifiable."""
-    A, B = _state("A"), _state("B")
-    k1, k2 = _param("k1"), _param("k2")
-    system = _system(
+    A, B = exact_state("A"), exact_state("B")
+    k1, k2 = exact_param("k1"), exact_param("k2")
+    system = hand_system(
         "consecutive", ["A", "B"], ["k1", "k2"], [neg(mul(k1, A)), add(mul(k1, A), neg(mul(k2, B)))]
     )
     result = local_identifiability(system, ["B"], known_initial=["B"])
@@ -121,8 +86,8 @@ def test_asm1_fully_measured_is_certified(asm1):
 
 def test_verdicts_do_not_depend_on_the_point():
     """Another seed and another prime give the same verdicts and rank."""
-    a = local_identifiability(_monod(), ["S"], seed=0)
-    b = local_identifiability(_monod(), ["S"], seed=7, prime=1_000_003)
+    a = local_identifiability(monod_system(), ["S"], seed=0)
+    b = local_identifiability(monod_system(), ["S"], seed=7, prime=1_000_003)
     assert a.identifiable == b.identifiable
     assert a.rank == b.rank
     assert a.point != b.point
@@ -131,8 +96,8 @@ def test_verdicts_do_not_depend_on_the_point():
 
 def test_integer_power_of_a_state():
     """x' = -k x**2 seen through x, x0 known, identifies k from the first derivative."""
-    x, k = _state("x"), _param("k")
-    system = _system("square", ["x"], ["k"], [neg(mul(k, power(x, 2)))])
+    x, k = exact_state("x"), exact_param("k")
+    system = hand_system("square", ["x"], ["k"], [neg(mul(k, power(x, 2)))])
     result = local_identifiability(system, ["x"], known_initial=["x"])
     assert result.identifiable == {"k": True}
     assert (result.certified, result.order) == (True, 1)
@@ -141,20 +106,11 @@ def test_integer_power_of_a_state():
 def test_known_initial_rank_deficiency_runs_to_the_order_bound():
     """x' = -(k1 + k2) x with x0 known sees only k1 + k2: neither is identifiable,
     and without every coordinate as a column the test runs to order n + p = 3."""
-    x, k1, k2 = _state("x"), _param("k1"), _param("k2")
-    system = _system("sum", ["x"], ["k1", "k2"], [neg(mul(add(k1, k2), x))])
+    x, k1, k2 = exact_state("x"), exact_param("k1"), exact_param("k2")
+    system = hand_system("sum", ["x"], ["k1", "k2"], [neg(mul(add(k1, k2), x))])
     result = local_identifiability(system, ["x"], known_initial=["x"])
     assert result.identifiable == {"k1": False, "k2": False}
     assert (result.rank, result.order) == (1, 3)
-
-
-def test_rank_modulo_a_prime():
-    """Rank of [[1, 2], [2, 4]] is 1 over the rationals; [[1, 2], [3, 4]] has
-    determinant -2, so rank 2 mod 7 and rank 1 mod 2."""
-    assert _rank([[1, 2], [2, 4]], 7) == 1
-    assert _rank([[1, 2], [3, 4]], 7) == 2
-    assert _rank([[1, 2], [3, 4]], 2) == 1
-    assert _rank([[0, 0], [0, 0]], 7) == 0
 
 
 @pytest.mark.parametrize(
@@ -170,27 +126,27 @@ def test_rank_modulo_a_prime():
 def test_argument_errors(kwargs, error, match):
     """Each bad argument is refused with the message naming it."""
     with pytest.raises(error, match=match):
-        local_identifiability(_monod(), **kwargs)
+        local_identifiability(monod_system(), **kwargs)
 
 
 def test_too_many_terms_for_int64_is_refused():
     """A system whose series would overflow the int64 dot products is refused."""
     params = [f"k{i}" for i in range(600)]
-    rhs = [neg(add(*(_param(p) for p in params)))]
+    rhs = [neg(add(*(exact_param(p) for p in params)))]
     with pytest.raises(ValueError, match="would overflow the int64 arithmetic"):
-        local_identifiability(_system("wide", ["x"], params, rhs), ["x"])
+        local_identifiability(hand_system("wide", ["x"], params, rhs), ["x"])
 
 
 def test_unlucky_points_are_reported():
     """A constant whose denominator is the prime, or a power whose base vanishes
     at the point, is reported rather than divided by zero; another seed avoids
     the second."""
-    x, k = _state("x"), _param("k")
-    third = _system("c", ["x"], ["k"], [mul(Const(Fraction(1, 11)), k, x)])
+    x, k = exact_state("x"), exact_param("k")
+    third = hand_system("c", ["x"], ["k"], [mul(Const(Fraction(1, 11)), k, x)])
     with pytest.raises(UnluckyPointError, match="denominator divisible by 11"):
         local_identifiability(third, ["x"], prime=11)
     x0 = local_identifiability(third, ["x"], prime=13).point["x0[x]"]
-    vanishing = _system("v", ["x"], ["k"], [mul(k, power(add(x, Const(Fraction(-x0))), -1))])
+    vanishing = hand_system("v", ["x"], ["k"], [mul(k, power(add(x, Const(Fraction(-x0))), -1))])
     with pytest.raises(UnluckyPointError, match="base of a power vanished"):
         local_identifiability(vanishing, ["x"], prime=13)
     result = local_identifiability(vanishing, ["x"], prime=13, seed=1)
@@ -199,7 +155,7 @@ def test_unlucky_points_are_reported():
 
 def test_julia_model_text():
     """The Monod experiment writes as a StructuralIdentifiability.jl model, exactly."""
-    assert to_structural_identifiability_jl(_monod(), ["S"]) == (
+    assert to_structural_identifiability_jl(monod_system(), ["S"]) == (
         "using StructuralIdentifiability\n"
         "ode = @ODEmodel(\n"
         "    x_S'(t) = -p_mu*x_S(t)*x_X(t)/(p_Y*(p_K + x_S(t))),\n"
@@ -212,8 +168,8 @@ def test_julia_model_text():
 
 def test_julia_constants_are_exact_rationals_and_names_are_sanitized(simple_model):
     """A rational constant is written p//q, and A_to_B.k becomes p_A_to_B_k."""
-    x = _state("x-1")
-    system = _system("r", ["x-1"], [], [mul(Const(Fraction(-3, 20)), x)])
+    x = exact_state("x-1")
+    system = hand_system("r", ["x-1"], [], [mul(Const(Fraction(-3, 20)), x)])
     text = to_structural_identifiability_jl(system, ["x-1"])
     assert "x_x_1'(t) = (-3//20)*x_x_1(t)," in text
     assert "y_x_1(t) = x_x_1(t)\n" in text
@@ -224,6 +180,6 @@ def test_julia_constants_are_exact_rationals_and_names_are_sanitized(simple_mode
 
 def test_julia_name_collision_is_refused():
     """Two names that sanitize to one Julia identifier are refused."""
-    system = _system("c", ["a-b", "a_b"], [], [_state("a-b"), _state("a_b")])
+    system = hand_system("c", ["a-b", "a_b"], [], [exact_state("a-b"), exact_state("a_b")])
     with pytest.raises(ValueError, match="same Julia identifier"):
         to_structural_identifiability_jl(system, ["a-b"])

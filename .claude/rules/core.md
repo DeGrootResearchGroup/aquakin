@@ -189,6 +189,14 @@ constant.
 - **Stop early on a repeated rank only when every coordinate is a column**
   (all initial states unknown): the observability chain's stabilization does
   not hold for a projection onto the parameters.
+- **A symmetry is a candidate until `verify_symmetry` proves it**: the lift
+  from residues can return a wrong small fraction. Widen its sufficient
+  condition only with a step that is itself exact, never by evaluating at
+  random points, which proves nothing.
+- **`certify` claims every verdict only when `span == n - rank`**: the rank test
+  bounds the generic rank from below, the symmetries from above.
+- **Modular arithmetic lives in `core/modular.py`**; do not write another
+  Gaussian elimination mod a prime.
 
 ## Structural Jacobian patterns (`core/jacobian_pattern.py`)
 
