@@ -917,6 +917,7 @@ class CompiledModel:
         quantities=None,
         composition=None,
         electron_acceptor_cod: bool = True,
+        nitrate: str | None = None,
     ) -> list:
         """Conservation violations ``(reaction, quantity, residual)`` above ``tol``.
 
@@ -932,8 +933,14 @@ class CompiledModel:
         Restrict to specific ``quantities`` (e.g. ``["COD"]``) if desired, or pass
         an explicit ``composition`` to override the model's table.
 
-        Raises ``ValueError`` only if no composition table is available (the
-        model declares none and there is no shipped fallback).
+        In a model that does not track N2, the N2 its denitrification releases
+        is counted as a product, as :meth:`check_nitrogen` counts it, so the
+        nitrogen and the COD that leave with it are not reported. ``nitrate``
+        names the nitrate species; the default None auto-detects it.
+
+        Raises ``ValueError`` if no composition table is available (the model
+        declares none and there is no shipped fallback), or if ``nitrate`` is
+        given but is not a species of the model.
         """
         from aquakin.core import introspect
 
@@ -944,6 +951,7 @@ class CompiledModel:
             quantities=quantities,
             composition=composition,
             electron_acceptor_cod=electron_acceptor_cod,
+            nitrate=nitrate,
         )
 
     def check_nitrogen(

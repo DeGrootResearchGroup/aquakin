@@ -143,6 +143,75 @@ def resolve_nitrate_species(model: CompiledModel, nitrate: str | None) -> str | 
     return nitrate
 
 
+#: g COD accepted per g N when nitrate is reduced to N2: five electrons per N
+#: atom, at 8 g O2 per 4 electrons, is 40/14. The COD the N2 leaving a model
+#: that does not track it carries is the nitrate's COD plus this.
+NITRATE_TO_DINITROGEN_COD = 40.0 / 14.0
+
+
+def dinitrogen_credit(
+    model: CompiledModel,
+    composition: Composition,
+    stoich: np.ndarray,
+    quantities: list[str],
+    *,
+    nitrate: str | None = None,
+    n_key: str = "N",
+    cod_key: str = "COD",
+) -> np.ndarray:
+    """Per-reaction content of the untracked N2 that denitrification releases.
+
+    In a model that does not track N2 (ASM1, WATS) nitrate consumed is reduced
+    to N2 gas that leaves the balance. Each reaction releases N2 equal to the
+    nitrate it consumes, ``max(0, -stoich[:, nitrate])`` g N, carrying 1 g N per
+    g N and, where the composition gives nitrate a COD, that COD plus
+    :data:`NITRATE_TO_DINITROGEN_COD` (so ``-24/14`` g COD/g N when nitrate is
+    ``-64/14``, counted from ammonia, and 0 when it is ``-40/14``, counted from
+    N2). Where nitrate carries no COD (the lab-COD convention), neither does the
+    N2. A model that tracks N2 (:func:`tracked_dinitrogen`), or has no nitrate
+    species, gets no credit.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The model whose stoichiometry ``stoich`` is.
+    composition : dict
+        ``{species_name: {quantity: content_per_unit}}``.
+    stoich : np.ndarray
+        Shape ``(n_reactions, n_species)``, the evaluated stoichiometry.
+    quantities : list[str]
+        The quantities, in the order of the returned columns.
+    nitrate : str, optional
+        The nitrate species; None auto-detects it
+        (:func:`resolve_nitrate_species`).
+    n_key, cod_key : str
+        The composition keys of nitrogen and COD.
+
+    Returns
+    -------
+    np.ndarray
+        Shape ``(n_reactions, len(quantities))``: the content of the N2 each
+        reaction releases, to add to its stoichiometric residual.
+
+    Raises
+    ------
+    ValueError
+        If ``nitrate`` is given but is not a species of ``model``.
+    """
+    credit = np.zeros((stoich.shape[0], len(quantities)))
+    nitrate = resolve_nitrate_species(model, nitrate)
+    if nitrate is None or tracked_dinitrogen(model) is not None:
+        return credit
+    released = np.maximum(0.0, -stoich[:, model.species_index[nitrate]])
+    nitrate_content = composition.get(nitrate, {})
+    n2 = {n_key: 1.0}
+    if cod_key in nitrate_content:
+        n2[cod_key] = nitrate_content[cod_key] + NITRATE_TO_DINITROGEN_COD
+    for j, q in enumerate(quantities):
+        credit[:, j] = released * n2.get(q, 0.0)
+    return credit
+
+
 def nitrogen_residuals(
     model: CompiledModel,
     composition: Composition,
@@ -164,7 +233,8 @@ def nitrogen_residuals(
 
     A model that tracks N2 as a state (:func:`tracked_dinitrogen`; ASM2d,
     ASM3) already balances the nitrate reduced with the N2 produced, so it gets
-    no credit: its residual is the plain stoichiometric N balance.
+    no credit: its residual is the plain stoichiometric N balance. The credit
+    is :func:`dinitrogen_credit`, the one :func:`check_conservation` applies.
 
     This is exact for both nitrification (no nitrate consumed -> the tracked
     residual must itself be zero, verifying NH3 -> NO3) and denitrification (the
@@ -184,11 +254,8 @@ def nitrogen_residuals(
     for sp, content in composition.items():
         if sp in sidx:
             n_content[sidx[sp]] = content.get(n_key, 0.0)
-    residual = stoich @ n_content
-    nitrate = resolve_nitrate_species(model, nitrate)
-    if nitrate is not None and tracked_dinitrogen(model) is None:
-        residual = residual + np.maximum(0.0, -stoich[:, sidx[nitrate]])
-    return list(model.reaction_names), residual
+    credit = dinitrogen_credit(model, composition, stoich, [n_key], nitrate=nitrate, n_key=n_key)
+    return list(model.reaction_names), stoich @ n_content + credit[:, 0]
 
 
 def check_nitrogen(
@@ -210,6 +277,7 @@ def check_conservation(
     tol: float = 1e-2,
     params: Any | None = None,
     quantities: list[str] | None = None,
+    nitrate: str | None = None,
 ) -> list[tuple[str, str, float]]:
     """Return the list of conservation violations ``(reaction, quantity, residual)``.
 
@@ -217,8 +285,18 @@ def check_conservation(
     default ``tol`` (1e-2) tolerates the two-decimal rounding of published
     stoichiometric coefficients while still flagging genuine imbalances (which
     are typically order 0.1-1). Restrict to specific ``quantities`` if desired.
+
+    In a model that does not track N2, the N2 denitrification releases is
+    counted as a product (:func:`dinitrogen_credit`), so the nitrogen and the
+    COD it carries out of the balance are not reported. ``nitrate`` names the
+    nitrate species; None auto-detects it, and a name the model does not
+    declare raises ``ValueError``. :func:`conservation_residuals` stays the
+    plain stoichiometric balance.
     """
-    names, all_q, res = conservation_residuals(model, composition, params)
+    p = model.default_parameters() if params is None else params
+    names, all_q, res = conservation_residuals(model, composition, p)
+    stoich = np.asarray(model.compute_stoich(p))
+    res = res + dinitrogen_credit(model, composition, stoich, all_q, nitrate=nitrate)
     keep = set(quantities) if quantities is not None else set(all_q)
     out = []
     for i, rxn in enumerate(names):

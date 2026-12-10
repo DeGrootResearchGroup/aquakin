@@ -15,13 +15,12 @@ from aquakin.utils.composition import canonical_content, composition_table
 
 def test_composition_table_reproduces_asm_cod_continuity():
     """The shipped table closes the Gujer COD balance on every ASM model
-    (excluding ASM1 denitrification, whose electrons leave as untracked N2)."""
+    (ASM1's denitrification electrons leave with the untracked N2, which
+    check_conservation counts as a product)."""
     for model in ("asm1", "asm2d", "asm2d_tud", "asm3", "asm3_biop"):
         net = aquakin.load_model(model)
-        excl = {"anoxic_growth_heterotrophs"} if model == "asm1" else set()
         viol = [r for r, _, _ in check_conservation(
-            net, composition_table(net), tol=1e-2, quantities=["COD"])
-            if r not in excl]
+            net, composition_table(net), tol=1e-2, quantities=["COD"])]
         assert not viol, f"{model} COD: {viol}"
 
 

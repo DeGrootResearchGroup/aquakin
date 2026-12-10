@@ -12,10 +12,9 @@ two cannot disagree about a model. It reports, in order:
 2. the **unit audit** (:meth:`~aquakin.core.model.CompiledModel.check_units`),
    with the reactions the model acknowledges (``units_acknowledged:``) apart;
 3. the **conservation audit**: every conserved quantity of the model's
-   composition table (:meth:`~aquakin.core.model.CompiledModel.check_conservation`),
-   nitrogen through :meth:`~aquakin.core.model.CompiledModel.check_nitrogen`,
-   which accounts for the nitrogen leaving as untracked N2 gas. A model with no
-   composition is reported as not checked, never as passing.
+   composition table (:meth:`~aquakin.core.model.CompiledModel.check_conservation`,
+   which counts the nitrogen and COD leaving as untracked N2 gas). A model with
+   no composition is reported as not checked, never as passing.
 """
 
 from __future__ import annotations
@@ -29,9 +28,6 @@ if TYPE_CHECKING:
     from aquakin.core.model import CompiledModel
 
 __all__ = ["check_model"]
-
-#: The quantity :meth:`~aquakin.core.model.CompiledModel.check_nitrogen` balances.
-_NITROGEN = "N"
 
 
 def _unit_findings(model: CompiledModel) -> tuple[list[dict], list[dict]]:
@@ -72,12 +68,7 @@ def _conservation(model: CompiledModel) -> dict:
             ),
         }
     quantities = sorted({q for content in composition.values() for q in content})
-    others = [q for q in quantities if q != _NITROGEN]
-    found = model.check_conservation(quantities=others) if others else []
-    if _NITROGEN in quantities:
-        found += [(r, _NITROGEN, v) for r, v in model.check_nitrogen()]
-    order = {name: i for i, name in enumerate(model.reaction_names)}
-    found.sort(key=lambda f: (order[f[0]], quantities.index(f[1])))
+    found = model.check_conservation()
     return {
         "checked": True,
         "quantities": quantities,

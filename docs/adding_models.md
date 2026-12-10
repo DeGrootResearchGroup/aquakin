@@ -215,7 +215,11 @@ with `composition:`. The quantity names are yours to choose (`COD`, `N`, `P`,
 for dissolved oxygen (an electron acceptor), `{COD: -2.86, N: 1.0}` for
 nitrate-N. `model.check_conservation()` then multiplies each reaction's
 stoichiometry by these contents and reports every reaction that does not
-balance; it is a check you run, and loading never fails because of it. The same
+balance; it is a check you run, and loading never fails because of it. If the
+model reduces nitrate but has no N₂ species, the check counts the N₂ that
+leaves as a product: 1 g N per g N, and the nitrate's COD plus 40/14 g COD/g N
+(so −24/14 when nitrate is −64/14, counted from ammonia as the ASM models do).
+The same
 table gives the COD, TN and TP of a measured channel and the contents a plant's
 mass balance adds up.
 

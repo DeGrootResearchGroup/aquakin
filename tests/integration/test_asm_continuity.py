@@ -16,17 +16,22 @@ Conventions (matching ``aquakin/utils/balance.py`` and the WATS coverage in
 - Nitrate carries ``COD = iCOD_NO3 = -4.571`` g COD/g N -- the NH4-referenced
   electron equivalent the ASM2d/3 stoichiometry uses (8 e- for NH4 -> NO3). The
   models that track dissolved N2 give it ``COD = iCOD_NO3 + iNO3_N2`` so
-  denitrification (NO3 -> N2) closes; ASM1 does not track N2, so its single
-  denitrification reaction is excluded from the COD check (the electrons leave
-  with the untracked N2 gas) and the N balance accounts for it via
-  ``check_nitrogen``.
+  denitrification (NO3 -> N2) closes; ASM1 does not track N2, and the
+  conservation checks count the N2 its denitrification releases as a product
+  (``dinitrogen_credit``), with that same COD.
 - N / P contents of organics are the model's own ``i_XB`` / ``iN_*`` / ``iP_*``
   parameters, read from the model so the test tracks the model's constants.
 """
+import numpy as np
 import pytest
 
 import aquakin
-from aquakin.utils.balance import check_conservation, check_nitrogen
+from aquakin.utils.balance import (
+    check_conservation,
+    check_nitrogen,
+    conservation_residuals,
+    dinitrogen_credit,
+)
 from aquakin.utils.composition import composition_table
 
 # asm1_ammonia_limitation differs from asm1 only in a rate factor; its
@@ -48,19 +53,16 @@ _NITRATE = {"asm1": "SNO", "asm1_ammonia_limitation": "SNO", "asm3_2step": "SNO3
 # asm3_2step_anammox adds the anammox NH4+NO2->N2 (+NO3) process.
 _TRACKS_N2 = {"asm3_2step", "asm3_2step_n2o", "asm3_2step_anammox",
               "asm3_2step_comammox", "asm2d", "asm2d_tud", "asm3", "asm3_biop"}
-# Reactions excluded from the COD check: ASM1 denitrification, whose electrons
-# leave with the untracked N2 gas (the N balance covers its nitrogen).
-_COD_EXCLUDED = {"asm1": {"anoxic_growth_heterotrophs"},
-                 "asm1_ammonia_limitation": {"anoxic_growth_heterotrophs"}}
 
 
 @pytest.mark.parametrize("model", _MODELS)
 def test_cod_continuity(model):
+    """Every reaction conserves COD. In ASM1 the electrons denitrification
+    passes to the untracked N2 leave with it, and check_conservation counts
+    that N2 as a product."""
     net = aquakin.load_model(model)
-    excl = _COD_EXCLUDED.get(model, set())
     viol = [(r, v) for r, _, v in
-            check_conservation(net, composition_table(net), tol=_TOL, quantities=["COD"])
-            if r not in excl]
+            check_conservation(net, composition_table(net), tol=_TOL, quantities=["COD"])]
     assert not viol, f"{model} COD imbalance: " + "; ".join(
         f"{r} {v:+.3f}" for r, v in viol)
 
@@ -98,3 +100,72 @@ def test_cod_continuity_holds_under_yield_calibration():
                               quantities=["COD"], params=p)
     assert not viol, "asm2d COD imbalance at YH=0.5: " + "; ".join(
         f"{r} {v:+.3f}" for r, _, v in viol)
+
+
+# --- the untracked-N2 credit ---------------------------------------------------
+
+
+def _anoxic_row(net):
+    return list(net.reaction_names).index("anoxic_growth_heterotrophs")
+
+
+def test_asm1_n2_credit_carries_the_released_nitrogen_and_its_cod():
+    """ASM1's anoxic growth consumes (1 - Y_H)/(2.86 Y_H) g nitrate-N per unit
+    rate, which leaves as N2 carrying 1 g N and -64/14 + 40/14 = -24/14 g COD
+    per g N (nitrate's ammonia-referenced COD plus the five electrons it
+    accepts on the way to N2)."""
+    net = aquakin.load_model("asm1")
+    p = net.default_parameters()
+    y_h = float(p[net.param_index["Y_H"]])
+    released = (1 - y_h) / (2.86 * y_h)
+    stoich = np.asarray(net.compute_stoich(p))
+    credit = dinitrogen_credit(net, net.composition(), stoich, ["COD", "N", "P"])
+    np.testing.assert_allclose(credit[_anoxic_row(net)], [-24 / 14 * released, released, 0.0], rtol=1e-12)
+    # no other ASM1 reaction consumes nitrate, so no other row is credited
+    others = np.delete(credit, _anoxic_row(net), axis=0)
+    np.testing.assert_array_equal(others, 0.0)
+
+
+def test_asm1_anoxic_growth_leaves_only_the_rounded_2_86():
+    """With the N2 counted, ASM1's anoxic growth is off only by the published
+    2.86 against the exact 40/14: (1 - Y_H)/Y_H * (40/14/2.86 - 1) in COD, and
+    nothing in N. The plain stoichiometric residual is unchanged."""
+    net = aquakin.load_model("asm1")
+    y_h = float(net.default_parameters()[net.param_index["Y_H"]])
+    found = {(r, q): v for r, q, v in net.check_conservation(tol=0.0)}
+    expected = (1 - y_h) / y_h * (40 / 14 / 2.86 - 1)
+    assert found[("anoxic_growth_heterotrophs", "COD")] == pytest.approx(expected, rel=1e-9)
+    assert ("anoxic_growth_heterotrophs", "N") not in found
+    _, quantities, raw = conservation_residuals(net, net.composition())
+    released = (1 - y_h) / (2.86 * y_h)
+    assert raw[_anoxic_row(net), quantities.index("N")] == pytest.approx(-released, rel=1e-12)
+
+
+def test_n2_carries_no_cod_where_nitrate_carries_none():
+    """Under the lab-COD convention nitrate has no COD, so the N2 it becomes
+    has none either: anoxic growth then shows the substrate COD the acceptor
+    is not counted against, exactly as without the credit."""
+    net = aquakin.load_model("asm1")
+    comp = net.composition(electron_acceptor_cod=False)
+    assert "COD" not in comp["SNO"]
+    stoich = np.asarray(net.compute_stoich(net.default_parameters()))
+    credit = dinitrogen_credit(net, comp, stoich, ["COD", "N"])
+    assert credit[_anoxic_row(net), 0] == 0.0
+    assert credit[_anoxic_row(net), 1] > 0.0
+
+
+@pytest.mark.parametrize("model", ["asm2d", "adm1"])
+def test_no_credit_where_n2_is_tracked_or_there_is_no_nitrate(model):
+    """ASM2d tracks N2 (its SN2 already balances denitrification) and ADM1 has
+    no nitrate, so neither gets a credit."""
+    net = aquakin.load_model(model)
+    stoich = np.asarray(net.compute_stoich(net.default_parameters()))
+    credit = dinitrogen_credit(net, net.composition(), stoich, ["COD", "N"])
+    np.testing.assert_array_equal(credit, 0.0)
+
+
+def test_an_explicit_nitrate_species_is_credited_and_an_unknown_one_raises():
+    net = aquakin.load_model("asm1")
+    assert net.check_conservation(nitrate="SNO") == net.check_conservation() == []
+    with pytest.raises(ValueError, match="nitrate species 'SNO3' is not a species"):
+        net.check_conservation(nitrate="SNO3")
