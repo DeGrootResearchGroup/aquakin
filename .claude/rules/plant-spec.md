@@ -127,6 +127,19 @@ results and the study run's error event all use it. Never format
 `aquakin_ui` sends, and the study states and kinds it names, are pinned by
 `tests/ui/test_protocol.py` (see `.claude/rules/ui.md`).
 
+**Unit groups (`units.UnitGroup`, `plant/unit_group.py`).** A unit a user places as one but the
+plant builds as several (`ActivatedSludgeTank`: one `CSTRUnit` per zone, a `SetpointSplitter` for
+its internal recycle) is a `UnitGroup`: its `layout()` gives the member units, their internal
+wiring and which member endpoint each of its ports is. `Plant.add_unit` adds the members (every
+name checked first, so a refusal leaves the plant unchanged) and keeps the group in
+`plant._unit_groups`; `_parse_endpoint` resolves `"<group>.<port>"` through `member_endpoint`. The
+members are ordinary units, so nothing downstream (control loops, energy, balance, results,
+parameters `"<tank>_<zone>.kla"`) knows about groups: keep it that way rather than teaching an
+analysis about a group. The catalogue reads a group's class like a unit's (`check_unit` accepts
+a `UnitGroup`); `to_spec` writes the group's entry where its first member was added, skips its
+internal connections (`is_internal`) and writes a member endpoint as the group port it is
+(`spec_endpoint`), refusing one that is no group port. Members are named `"<group>_<part>"`.
+
 **Flowsheet spec (`plant/spec.py`, `Plant.to_spec` / `Plant.from_spec`).** A
 plant as a file (format 2), built on the catalogue. Units are keyed by their
 stable name (the plant's unit name; `Plant.labels` holds optional display text)

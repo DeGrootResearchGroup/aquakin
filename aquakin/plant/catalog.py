@@ -39,6 +39,7 @@ from typing import Any
 import numpy as np
 
 from aquakin.core.time_expr import TimeExpressionError, is_time_expression, time_expression_reads
+from aquakin.plant.activated_sludge import ActivatedSludgeTank, TankZone
 from aquakin.plant.clarifier import IdealClarifier
 from aquakin.plant.control import ExpressionController, PIController
 from aquakin.plant.cstr import AERATION_MODES, Aeration, CSTRUnit
@@ -58,7 +59,7 @@ from aquakin.plant.separators import IdealThickener
 from aquakin.plant.settling import InterfaceSettling, LayeredSettling
 from aquakin.plant.storage import StorageTank
 from aquakin.plant.takacs import TakacsClarifier
-from aquakin.plant.units import Unit
+from aquakin.plant.units import Unit, UnitGroup
 from aquakin.utils.yaml_text import load_yaml
 
 __all__ = [
@@ -468,7 +469,7 @@ def _plain_records(value) -> Any:
 
 
 #: Settings that hold a list of records: the annotation, the class of a record.
-_RECORDS = {"Sequence[SBRPhase]": SBRPhase}
+_RECORDS = {"Sequence[SBRPhase]": SBRPhase, "Sequence[TankZone]": TankZone}
 #: Settings that pick a class by ``kind``: the annotation, the classes by kind.
 _TAGGED = {"SettlingModel": {"interface": InterfaceSettling, "layered": LayeredSettling}}
 
@@ -1021,10 +1022,27 @@ def _sbr_kind() -> UnitKind:
     )
 
 
+def _tank_kind() -> UnitKind:
+    """The activated-sludge tank, placed with an anoxic and an aerated zone."""
+    return _kind(
+        "activated_sludge_tank",
+        "Activated sludge tank",
+        "reactor",
+        ActivatedSludgeTank,
+        defaults={
+            "zones": [
+                {"name": "anox", "volume": 1000.0},
+                {"name": "aer", "volume": 2000.0, "aerated": True, "kla": 240.0},
+            ]
+        },
+    )
+
+
 def _build_kinds() -> dict[str, UnitKind]:
     kinds = [
         _influent_kind(),
         _kind("cstr", "CSTR", "reactor", CSTRUnit, defaults={"input_port_names": ["in"]}),
+        _tank_kind(),
         _kind("mbr", "Membrane bioreactor", "reactor", MBRUnit),
         _kind(
             "ifas",
@@ -1800,7 +1818,7 @@ def check_unit(
         unit = build_unit(kind, name, settings, models=models, base_dir=base_dir)
         if kind == "influent":
             return {"ok": True, "inputs": [], "outputs": ["out"]}
-        assert isinstance(unit, Unit), "every kind but an influent builds a unit"
+        assert isinstance(unit, (Unit, UnitGroup)), "every other kind builds a unit or a group"
         return {"ok": True, "inputs": list(unit.input_ports), "outputs": list(unit.output_ports)}
     except Exception as exc:  # the constructor's own message is the answer
         return {"ok": False, **error_reply(exc)}

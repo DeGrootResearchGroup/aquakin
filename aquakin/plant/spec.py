@@ -86,8 +86,9 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from aquakin.core.time_expr import is_time_expression
-from aquakin.plant.errors import NAME_PATTERN, error_reply
+from aquakin.plant.errors import NAME_PATTERN, WiringError, error_reply
 from aquakin.plant.performance import missing_roles
+from aquakin.plant.unit_group import group_of, is_internal, spec_endpoint
 from aquakin.utils.yaml_text import dump_yaml, load_yaml
 
 if TYPE_CHECKING:
@@ -563,9 +564,9 @@ def plant_from_spec(cls, spec, *, base_dir=None):
         where = f"connections[{i}]"
         entry = _parse_connection(raw, where)
         src, dst = entry.source, entry.to
-        src_unit, dst_unit = _unit_of(src), _unit_of(dst)
+        src_unit = _unit_of(src)
         try:
-            dst_model = plant.units[dst_unit].model
+            dst_model = _endpoint_model(plant, dst, "destination")
             if src_unit in influents:
                 fed[src_unit] += 1
                 translator = None
@@ -578,7 +579,7 @@ def plant_from_spec(cls, spec, *, base_dir=None):
             kwargs = {}
             if entry.translator:
                 kwargs["translator"] = _build_translator(
-                    entry.translator, plant.units[src_unit].model, dst_model, where
+                    entry.translator, _endpoint_model(plant, src, "source"), dst_model, where
                 )
             if entry.seed is not None:
                 # A seed stands for the stream arriving at the destination, so it
@@ -604,6 +605,11 @@ def plant_from_spec(cls, spec, *, base_dir=None):
     # (a study run, the editor's worker); a change to this plant ends that.
     plant._solve_cache.share_as((cls, _built_fingerprint(doc, models, influents)))
     return plant
+
+
+def _endpoint_model(plant, endpoint: str, role: str):
+    """The model of the unit an endpoint (a unit's or a tank's) names."""
+    return plant.units[plant._parse_endpoint(endpoint, role=role)[0]].model
 
 
 # ---------------------------------------------------------------------------
@@ -827,14 +833,21 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
     for name, series in plant._influents_added.items():
         units[name], f = _influent_entry(name, series, plant.time_unit, refs)
         files.update(f)
-    for name in plant._insertion_order:
-        if name in derived:
+    groups = group_of(plant)
+    order: list[str] = plant._insertion_order
+    for member in order:
+        if member in derived:
             continue
+        # A group's members are written as the group, where its first one was added.
+        written = groups.get(member, member)
+        if written in units:
+            continue
+        unit = plant._unit_groups[written].group if member in groups else plant.units[member]
         try:
-            kind, settings = unit_settings(plant.units[name], full=True, model_ref=refs)
+            kind, settings = unit_settings(unit, full=True, model_ref=refs)
         except ValueError as exc:
             raise SpecError(str(exc)) from None
-        units[name] = {"kind": kind, **settings}
+        units[written] = {"kind": kind, **settings}
     for name, label in plant.labels.items():
         if name in units:
             entry = units[name]
@@ -842,11 +855,18 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
 
     connections = []
     for i, c in enumerate(plant.connections):
-        if c.to_unit in derived or c.from_unit in derived:
+        if c.to_unit in derived or c.from_unit in derived or is_internal(plant, c):
             continue
         where = f"connection {i}"
-        src = f"{c.from_port}.out" if c.from_unit is None else f"{c.from_unit}.{c.from_port}"
-        dst = f"{c.to_unit}.{c.to_port}"
+        try:
+            src = (
+                f"{c.from_port}.out"
+                if c.from_unit is None
+                else spec_endpoint(plant, c.from_unit, c.from_port, "source")
+            )
+            dst = spec_endpoint(plant, c.to_unit, c.to_port, "destination")
+        except WiringError as exc:
+            raise SpecError(f"{where}: {exc}") from None
         extra = {}
         if not isinstance(c.translator, IdentityTranslator):
             extra["translator"] = _translator_spec(c.translator, where)

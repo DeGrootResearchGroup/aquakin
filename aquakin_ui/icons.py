@@ -18,6 +18,7 @@ APP_ICONS = _DIR / "app"
 ICONS = {
     "influent": "influent",
     "cstr": "cstr",
+    "activated_sludge_tank": "cstr-aerated",
     "mbr": "mbr",
     "ifas": "ifas",
     "sbr": "sbr",

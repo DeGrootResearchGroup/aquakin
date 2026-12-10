@@ -971,3 +971,64 @@ def test_an_influents_lab_measurements_are_named_numbers_that_build_it(ui_catalo
     states = characterize_lab(built.model, settings["lab"], settings["fractions"])
     C = built.at(0.0).C
     assert {sp: float(C[i]) for sp, i in built.model.species_index.items() if sp in states} == states
+
+
+# -- an activated-sludge tank's zone table ------------------------------------
+
+
+_TANK = {
+    "kind": "activated_sludge_tank",
+    "model": "asm1",
+    "conditions": {"T": 293.15},
+    "zones": [
+        {"name": "anox", "volume": 1000.0},
+        {"name": "aer", "volume": 2000.0, "aerated": True, "do_setpoint": 2.0},
+    ],
+    "aeration": {"kla": 240.0},
+    "internal_recycle": 3000.0,
+}
+
+
+@pytest.fixture
+def tank(ui_catalog):
+    """A flowsheet holding one activated-sludge tank."""
+    return Flowsheet.from_spec(ui_catalog, {"format": 2, "name": "p", "units": {"basin": _TANK}})
+
+
+def test_a_tanks_zones_are_a_table_of_volumes_and_aeration(tank):
+    """The zones are one records row (name, volume, an aerated box, an optional
+    kLa and DO setpoint); the recycle is a number on the plant's clock."""
+    rows = _rows(tank, "basin")
+    zones = rows["zones"]
+    assert zones["widget"] == "records" and zones["item"] == "zone"
+    assert [f["name"] for f in zones["fields"]] == ["name", "volume", "aerated", "kla", "do_setpoint"]
+    fields = {f["name"]: f for f in zones["fields"]}
+    assert fields["volume"]["suffix"] == "m³" and fields["kla"]["suffix"] == "1/d"
+    assert zones["value"] == [
+        {"name": "anox", "volume": "1000", "aerated": False, "kla": "", "do_setpoint": ""},
+        {"name": "aer", "volume": "2000", "aerated": True, "kla": "", "do_setpoint": "2"},
+    ]
+    assert rows["internal_recycle"]["value"] == "3000" and rows["internal_recycle"]["suffix"] == "m³/d"
+    assert rows["aeration.mode"]["value"] == "kla"
+
+
+def test_a_tank_edited_in_its_form_builds_the_zones_it_shows(tank):
+    """Adding an aerated zone in the table and applying the form gives a plant
+    with that zone, aerated at the tank's kLa, before the recycle pump."""
+    rows = forms.rows_for(tank, "basin", _info)
+    zones = next(r for r in rows if r["key"] == "zones")
+    added = {**zones["blank"], "name": "aer2", "volume": "500", "aerated": True}
+    _, settings = forms.read_rows(tank, "basin", _edit(rows, zones=[*zones["value"], added]))
+    assert settings["zones"][2] == {"name": "aer2", "volume": 500.0, "aerated": True}
+    tank.apply("basin", settings, None)
+    plant = Plant.from_spec(tank.to_spec())
+    assert plant.list_units() == ["basin_anox", "basin_aer", "basin_aer2", "basin_recycle"]
+    assert plant.units["basin_aer2"].aeration.kla == 240.0
+    assert plant.units["basin_aer2"].volume == 500.0
+    assert plant.to_spec()["units"]["basin"]["zones"][2] == {
+        "name": "aer2",
+        "volume": 500.0,
+        "aerated": True,
+        "kla": None,
+        "do_setpoint": None,
+    }

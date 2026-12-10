@@ -143,7 +143,12 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     # The control-loop auto-wiring (bound onto Plant) groups units in the order
     # they were added, which fixes the derived controllers' parameter blocks.
     "plant/control_loops.py": frozenset({"_insertion_order"}),
-    "plant/spec.py": frozenset({"_influents_added", "_insertion_order", "_solve_cache"}),
+    "plant/spec.py": frozenset(
+        {"_influents_added", "_insertion_order", "_parse_endpoint", "_solve_cache", "_unit_groups"}
+    ),
+    # A unit group (an activated-sludge tank) checks its members' names before
+    # adding them, and keeps the layout it added.
+    "plant/unit_group.py": frozenset({"_check_unit_name", "_unit_groups"}),
     "plant/temperature.py": frozenset({"_temperature_units"}),
     "study/simulate.py": frozenset({"_parse_endpoint"}),
 }

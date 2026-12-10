@@ -86,9 +86,9 @@ optional hooks); these are the invariants around it.
 
 ### Wiring, topology and errors
 
-- **Wire with `plant.connect(source, dest)` on `"unit.port"` endpoints** (the
-  port may be omitted for a unit with one port in that role); all endpoint
-  parsing goes through `Plant._parse_endpoint`. Influents enter only through
+- **Wire with `plant.connect(source, dest)` on `"unit.port"` endpoints** (port optional for a unit
+  with one in that role); all endpoint parsing goes through `Plant._parse_endpoint`, which maps a
+  `UnitGroup`'s ports to its members' (`plant/unit_group.py`; `plant-spec.md`). Influents enter only through
   `plant.add_influent(..., to=...)`, never as a `connect` source. Across models
   that are not the same or a pure unit rescaling (`UnitScalingTranslator`),
   `connect` requires an explicit `translator=`.

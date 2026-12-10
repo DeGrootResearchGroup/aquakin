@@ -45,6 +45,7 @@ from aquakin.plant.identifiability import (
     plant_rank_sensor_sets,
 )
 from aquakin.plant.control import ExpressionController, PIController
+from aquakin.plant.activated_sludge import ActivatedSludgeTank, TankZone
 from aquakin.plant.cstr import Aeration, CSTRUnit, oxygen_saturation
 from aquakin.plant.disinfection import (
     ChlorineContactUnit,
@@ -195,6 +196,7 @@ __all__ = [
     "ADM1toASM1",
     "ASM1toADM1",
     "ActivatedSludgeSizing",
+    "ActivatedSludgeTank",
     "Aeration",
     "AerationDesignPoint",
     "AerationSystem",
@@ -272,6 +274,7 @@ __all__ = [
     "Stream",
     "StreamSeries",
     "TakacsClarifier",
+    "TankZone",
     "TemperatureModel",
     "ThresholdSplitter",
     "TimeExpressionError",

@@ -22,6 +22,7 @@ from aquakin.plant import (
 from aquakin.plant.bsm import build_bsm1, build_bsm2
 from aquakin.plant.catalog import build_unit
 from aquakin.plant.takacs import TakacsClarifier
+from aquakin.plant.units import UnitGroup
 
 
 def _buildable():
@@ -50,7 +51,10 @@ def _check(unit):
 def test_every_kind_names_each_state_entry_once(kind):
     model = BUILDABLE[kind].get("model")
     models = {model: aquakin.load_model_from_file(MODEL_FILES[model])} if model in MODEL_FILES else None
-    _check(build_unit(kind, "u", BUILDABLE[kind], models=models))
+    built = build_unit(kind, "u", BUILDABLE[kind], models=models)
+    # A unit group (an activated-sludge tank) is added as its member units.
+    for unit in built.layout().units if isinstance(built, UnitGroup) else (built,):
+        _check(unit)
 
 
 def test_layered_units_name_their_layers():

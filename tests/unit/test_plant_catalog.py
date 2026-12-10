@@ -35,6 +35,7 @@ from tests.catalog_cases import BUILDABLE, MODEL_FILES, T
 # Port settings changed from their defaults, to check the rules follow them.
 RENAMED = {
     "cstr": {"input_port_names": ["feed", "ras"], "output_port": "mixed_liquor"},
+    "activated_sludge_tank": {"input_port_names": ["feed", "ras"], "output_port": "mixed_liquor"},
     "mbr": {"input_port": "in", "permeate_port": "p", "waste_port": "w"},
     "clarifier": {"input_port": "feed", "overflow_port": "eff", "underflow_port": "ras"},
     "mixer": {"input_port_names": ["a", "b", "c"]},

@@ -42,7 +42,7 @@ RECORDED_LINES = {
     "aquakin/integrate/profile.py::profile_likelihood": 103,
     "aquakin/integrate/steady.py::arclength_continuation_solve": 111,
     "aquakin/plant/interfaces.py::ASM1toADM1.translate": 127,
-    "aquakin/plant/plant.py::Plant.__init__": 120,
+    "aquakin/plant/plant.py::Plant.__init__": 114,
     "aquakin/plant/sensitivity.py::solve_sensitivity": 104,
     "aquakin/utils/units.py::_infer": 127,
 }
