@@ -113,6 +113,13 @@ from aquakin.study.evaluation import (
     limits_of,
     run_evaluation,
 )
+from aquakin.study.integrator import (
+    PlantIntegrator,
+    check_integrator,
+    design_arguments,
+    fit_arguments,
+    solve_arguments,
+)
 from aquakin.study.project import project_csv_style
 from aquakin.study.reactor import REQUIRED as REACTOR_REQUIRED
 from aquakin.study.reactor import (
@@ -311,6 +318,10 @@ class _Study(BaseModel):
     initial_state: str = "default"
     # simulate, scenarios: a dynamic run when given, otherwise the steady state.
     time: _Time | None = None
+    # A flowsheet study's tolerances and step settings for its time integration
+    # (aquakin.study.integrator); a reactor study gives its own in reactor:.
+    # Unset, it is left out of the study's fingerprint.
+    integrator: PlantIntegrator | None = None
     # scenarios: named sets of overrides of plant parameters, on top of
     # ``parameters``, each with optionally its own influent tables
     # ("influents": {unit: table}, on top of ``influents``); or, in their place,
@@ -520,6 +531,11 @@ def _check_source(study: _Study, where: str) -> None:
             f"study, on that study's {source.target}; it takes no flowsheet or reactor of "
             f"its own"
         )
+    if study.integrator is not None:
+        raise StudyError(
+            f"{where}: {_a(study.kind)} study {source.verb} {source.noun} of its {source.kind} "
+            f"study, with that study's integrator settings; it takes none of its own"
+        )
     if study.influents:
         raise StudyError(
             f"{where}: {_a(study.kind)} study {source.verb} {source.noun} of its {source.kind} "
@@ -564,6 +580,7 @@ def _check_kind(study: _Study, where: str) -> None:
             _check_evaluate(study, where)
         return
     _check_target(study, where)
+    check_integrator(study, where)
     if study.kind in ("simulate", "scenarios"):
         saves_states = study.time is not None and study.states != "none"
         if not (study.streams or study.observables or study.boundaries or saves_states):
@@ -667,7 +684,12 @@ def _folder(path) -> Path:
 
 def _study_fingerprint(folder: Path, study: _Study) -> str:
     """What the study's own inputs are: its settings, and any file they read."""
-    inputs: dict[str, Any] = {"study": study.model_dump(mode="json")}
+    settings = study.model_dump(mode="json")
+    if settings["integrator"] is None:
+        # Left out unset, so a study written before studies took integrator
+        # settings keeps its fingerprint (and its results stay current).
+        del settings["integrator"]
+    inputs: dict[str, Any] = {"study": settings}
     files = {"data": study.data}
     if study.initial_state not in ("default", "steady"):
         files["initial_state"] = study.initial_state
@@ -906,6 +928,7 @@ def _run_fisher(plant, folder: Path, study: _Study, params, y0, out: Path, progr
         mode=study.sensitivity,
         time_unit=study.time_unit,
         progress=progress,
+        **design_arguments(study),
     )
     return _write_fisher_files(out, fim, named_parameters(plant, params))
 
@@ -929,6 +952,7 @@ def _fit_arguments(plant, study: _Study, params, y0, progress) -> dict:
         time_unit=study.time_unit,
         progress=progress,
         **_fit_options(study),
+        **fit_arguments(study),
     )
 
 
@@ -967,7 +991,14 @@ def _run_calibrate(
     )
     # The fitted plant's channels at the observation times, beside the data.
     span = study.t_span or (0.0, float(t[-1]))
-    sol = plant.solve(span, t_eval=t, params=fitted, y0=y0, time_unit=study.time_unit)
+    sol = plant.solve(
+        span,
+        t_eval=t,
+        params=fitted,
+        y0=y0,
+        time_unit=study.time_unit,
+        **solve_arguments(study),
+    )
     observables = [_channels(o) for o in study.observables]
     written.append(
         write_trajectory(
@@ -1029,6 +1060,7 @@ def _run_rank(plant, folder: Path, study: _Study, params, y0, out: Path, progres
         mode=study.sensitivity,
         time_unit=study.time_unit,
         progress=progress,
+        **design_arguments(study),
     )
     written = [
         write_table(

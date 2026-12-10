@@ -230,13 +230,23 @@ def _read_observables(label: str, rows) -> list[dict]:
     return out
 
 
-def _read_values(label: str, rows: list) -> dict[str, float]:
-    """Rows of a name and its number, a row without a name left out."""
+#: The words a named setting may hold in place of a number (an integrator's
+#: ``colored_jacobian``, set in the study file), kept when a study is edited.
+_WORDS = {"auto": "auto", "true": True, "false": False}
+
+
+def _read_values(label: str, rows: list, *, words: bool = False) -> dict[str, float]:
+    """Rows of a name and its number, a row without a name left out. With
+    ``words``, a value may also be ``auto``, ``true`` or ``false``."""
     out = {}
     for row in rows:
         name = (row.get("name") or "").strip()
         if name:
-            out[name] = _number(f"{label} {name}", row.get("value", ""))
+            text = str(row.get("value", "")).strip()
+            if words and text.lower() in _WORDS:
+                out[name] = _WORDS[text.lower()]
+            else:
+                out[name] = _number(f"{label} {name}", text)
     return out
 
 
@@ -398,7 +408,7 @@ def _read(field: dict, value):
                 out[name] = _price(text)
         return out or None
     if t in ("parameter_values", "named_values"):
-        return _read_values(label, value) or None
+        return _read_values(label, value, words=t == "named_values") or None
     if t == "scenarios":
         return _read_scenarios(label, value) or None
     if t == "sweep":
