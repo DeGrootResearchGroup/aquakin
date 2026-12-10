@@ -50,11 +50,11 @@ from aquakin.core.modular import (
 )
 from aquakin.core.polynomial import Polynomial, RationalFunction, polynomial, rational_function
 from aquakin.core.rational import RationalSystem
-from aquakin.core.rational_expr import Const, Expr, Power, Product, Sum, Symbol, symbols
+from aquakin.core.rational_expr import Const, Expr, Power, Product, Sum, Symbol, SymbolKind, symbols
 from aquakin.core.structural_identifiability import (
     DEFAULT_PRIME,
     LocalIdentifiability,
-    rhs_gradient,
+    gradient_at,
 )
 
 # A second prime below 2**27 (the largest below 2**26), for lifting.
@@ -145,6 +145,8 @@ class _Ansatz:
 
     @classmethod
     def build(cls, system: RationalSystem, outputs: tuple[str, ...]) -> _Ansatz:
+        """A measured species has no component; a measured observable ``h``
+        adds the condition ``V(h) = 0`` instead (see :meth:`rows`)."""
         names: list[tuple] = []
         for k in system.states:
             if k not in outputs:
@@ -157,33 +159,41 @@ class _Ansatz:
         return cls(system, outputs, tuple(names))
 
     def rows(self, point: Mapping[str, int], q: int) -> np.ndarray:
-        """The conditions ``V(f_i) - F(xi_i) = 0`` at one point, one row per state."""
+        """The conditions at one point: ``V(f_i) - F(xi_i) = 0``, one row per
+        state, then ``V(h) = 0``, one row per measured observable."""
         system, index = self.system, {n: i for i, n in enumerate(self.names)}
         n = len(system.states)
-        grad = rhs_gradient(system, point, q)
-        f, jx, jp = grad[:, 0], grad[:, 1 : 1 + n], grad[:, 1 + n :]
+        observed = [system.output(o) for o in self.outputs if o not in system.states]
+        grad = gradient_at(system, (*system.rhs, *observed), point, q)
+        f = grad[:n, 0]
         x = [point[f"x0[{s}]"] for s in system.states]
         p = [point[name] for name in system.parameters]
-        out = np.zeros((n, len(self.names)), dtype=np.int64)
+        out = np.array([self._field(g[1:], x, p, index, q) for g in grad])
         for i, si in enumerate(system.states):
-            row = out[i]
-            for k, sk in enumerate(system.states):
-                if sk in self.outputs:
-                    continue
-                for l, sl in enumerate(system.states):
-                    row[index[("A", sk, sl)]] = jx[i, k] * x[l] % q
-                row[index[("a", sk)]] = jx[i, k]
             if si not in self.outputs:
                 for l, sl in enumerate(system.states):
                     c = index[("A", si, sl)]
-                    row[c] = (row[c] - f[l]) % q
-            for j, pj in enumerate(system.parameters):
-                for l, pl in enumerate(system.parameters):
-                    c = index.get(("B", pj, pl))
-                    if c is not None:
-                        row[c] = jp[i, j] * p[l] % q
-                row[index[("b", pj)]] = jp[i, j]
+                    out[i, c] = (out[i, c] - f[l]) % q
         return out
+
+    def _field(self, gradient, x, p, index, q: int) -> np.ndarray:
+        """The coefficients of ``V(g)`` at the point, given ``g``'s gradient."""
+        system = self.system
+        n = len(system.states)
+        row = np.zeros(len(self.names), dtype=np.int64)
+        for k, sk in enumerate(system.states):
+            if sk in self.outputs:
+                continue
+            for l, sl in enumerate(system.states):
+                row[index[("A", sk, sl)]] = gradient[k] * x[l] % q
+            row[index[("a", sk)]] = gradient[k]
+        for j, pj in enumerate(system.parameters):
+            for l, pl in enumerate(system.parameters):
+                c = index.get(("B", pj, pl))
+                if c is not None:
+                    row[c] = gradient[n + j] * p[l] % q
+            row[index[("b", pj)]] = gradient[n + j]
+        return row
 
     def symmetry(self, values: Iterable[Fraction]) -> AffineSymmetry:
         """The symmetry whose coefficients are ``values``, in this ansatz's order."""
@@ -241,7 +251,7 @@ def find_symmetries(
     system : RationalSystem
         The exported reaction term.
     outputs : Iterable[str]
-        The measured species.
+        The measured species and observables.
     seed : int, default 0
         Seeds the random points.
     oversample : float, default 2.0
@@ -257,15 +267,14 @@ def find_symmetries(
     Raises
     ------
     KeyError
-        If an output is not a species of the system.
+        If an output is not a species or an observable of the system.
     UnluckyPointError
         If the two primes give null spaces of different shape, or a denominator
         vanishes at a point; another seed avoids it.
     """
     outputs = tuple(outputs)
     for o in outputs:
-        if o not in system.states:
-            raise KeyError(f"Output '{o}' is not a species of '{system.model_name}'.")
+        system.output(o)
     ansatz = _Ansatz.build(system, outputs)
     n_points = int(np.ceil(oversample * len(ansatz.names) / len(system.states)))
     rng = np.random.default_rng(seed)
@@ -310,7 +319,8 @@ def verify_symmetry(
     The right-hand side is ``f_i = sum_r S_ri(p) r_r(x, p)``. The check is a
     sufficient condition, every step exact:
 
-    1. Every measured state has a zero component.
+    1. Every measured state has a zero component, and every measured
+       observable ``h`` has ``V(h)`` identically zero.
     2. On the symbols a rate reads, the field is a pure scaling
        (``xi_s = a_s s``, ``eta_p = b_p p``), and the rate is weighted
        homogeneous for those weights: every sum in it adds terms of one weight.
@@ -327,23 +337,28 @@ def verify_symmetry(
     system : RationalSystem
         The exported reaction term.
     outputs : Iterable[str]
-        The measured species.
+        The measured species and observables.
     symmetry : AffineSymmetry
         The candidate.
 
     Raises
     ------
     KeyError
-        If the symmetry or an output names a species or parameter the system
-        does not have.
+        If the symmetry names a species or parameter the system does not
+        have, or an output is not a species or an observable of it.
     SymmetryNotProvedError
         If a step fails; the message names the step and where.
     """
     _check_symmetry_names(system, symmetry, outputs)
-    for o in outputs:
-        if symmetry.moves(f"x0[{o}]"):
-            raise SymmetryNotProvedError(f"it moves the measured state '{o}'.")
     eta = _parameter_components(symmetry)
+    for o in outputs:
+        if o in system.states:
+            if symmetry.moves(f"x0[{o}]"):
+                raise SymmetryNotProvedError(f"it moves the measured state '{o}'.")
+        elif not _derivative(
+            rational_function(system.output(o)), {**_state_components(symmetry), **eta}
+        ).is_zero():
+            raise SymmetryNotProvedError(f"it changes the measured observable '{o}'.")
     for reaction, rate, row in zip(
         system.reaction_names, system.rates, system.stoichiometry, strict=True
     ):
@@ -372,9 +387,11 @@ def _check_symmetry_names(system: RationalSystem, symmetry: AffineSymmetry, outp
         for name in (k, *row):
             if name not in states:
                 raise KeyError(f"'{name}' is not a species of '{system.model_name}'.")
-    for name in (*symmetry.state_shift, *outputs):
+    for name in symmetry.state_shift:
         if name not in states:
             raise KeyError(f"'{name}' is not a species of '{system.model_name}'.")
+    for name in outputs:
+        system.output(name)
     for j, row in symmetry.parameter_linear.items():
         for name in (j, *row):
             if name not in params:
@@ -386,17 +403,28 @@ def _check_symmetry_names(system: RationalSystem, symmetry: AffineSymmetry, outp
 
 def _parameter_components(symmetry: AffineSymmetry) -> dict[Symbol, Polynomial]:
     """Each parameter's component ``eta_j`` as a polynomial."""
+    return _components(symmetry.parameter_linear, symmetry.parameter_shift, "parameter")
+
+
+def _state_components(symmetry: AffineSymmetry) -> dict[Symbol, Polynomial]:
+    """Each state's component ``xi_k`` as a polynomial."""
+    return _components(symmetry.state_linear, symmetry.state_shift, "state")
+
+
+def _components(
+    linear: Mapping[str, Mapping[str, Fraction]], shift: Mapping[str, Fraction], kind: SymbolKind
+) -> dict[Symbol, Polynomial]:
     out: dict[Symbol, Polynomial] = {}
-    for j in set(symmetry.parameter_linear) | set(symmetry.parameter_shift):
-        poly = Polynomial.constant(symmetry.parameter_shift.get(j, Fraction(0)))
-        for l, c in symmetry.parameter_linear.get(j, {}).items():
-            poly = poly + Polynomial.constant(c) * Polynomial.variable(Symbol("parameter", l))
-        out[Symbol("parameter", j)] = poly
+    for k in set(linear) | set(shift):
+        poly = Polynomial.constant(shift.get(k, Fraction(0)))
+        for l, c in linear.get(k, {}).items():
+            poly = poly + Polynomial.constant(c) * Polynomial.variable(Symbol(kind, l))
+        out[Symbol(kind, k)] = poly
     return out
 
 
 def _derivative(f: RationalFunction, eta: Mapping[Symbol, Polynomial]) -> RationalFunction:
-    """``sum_j eta_j df/dp_j``."""
+    """``sum_v eta_v df/dv`` over the symbols ``eta`` gives a component for."""
     out = polynomial(Polynomial())
     for v in f.variables():
         if v in eta:

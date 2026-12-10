@@ -59,6 +59,7 @@ __all__ = [
     "MeasureSyntaxError",
     "channel_name",
     "channel_unit",
+    "composition_expression",
     "measure_map",
     "parse_measure",
     "weights_at",
@@ -453,20 +454,16 @@ def _nitrogen_classes(model) -> tuple[set[str], set[str]]:
     return nox, gases
 
 
-def _composition_weights(model, keyword: str, params) -> np.ndarray:
-    from aquakin.utils.composition import canonical_content
+def _component(keyword: str) -> str:
+    """The composition quantity a composition keyword sums."""
+    return {"COD": "COD", "TP": "P"}.get(keyword, "N")
 
-    component = {"COD": "COD", "TP": "P"}.get(keyword, "N")
-    try:
-        w = np.asarray(
-            canonical_content(model, component, electron_acceptor_cod=False, params=params), float
-        )
-    except KeyError as exc:
-        raise KeyError(f"no {keyword} for model '{model.name}': {exc.args[0]}") from None
+
+def _excluded_species(model, keyword: str) -> set[str]:
+    """The species a composition keyword leaves out, whatever their content."""
     excluded = set(_gas_phase(model))
     nox, gases = _nitrogen_classes(model)
     if keyword == "COD":
-        w = np.maximum(w, 0.0)  # electron acceptors (oxygen, nitrate) count none
         excluded |= set(_GAS_COD) & set(model.species)
     elif keyword == "TKN":
         excluded |= nox | gases
@@ -474,9 +471,116 @@ def _composition_weights(model, keyword: str, params) -> np.ndarray:
         excluded |= set(model.species) - nox
     elif keyword == "TN":
         excluded |= gases
-    for s in excluded:
+    return excluded
+
+
+def _composition_weights(model, keyword: str, params) -> np.ndarray:
+    from aquakin.utils.composition import canonical_content
+
+    try:
+        w = np.asarray(
+            canonical_content(
+                model, _component(keyword), electron_acceptor_cod=False, params=params
+            ),
+            float,
+        )
+    except KeyError as exc:
+        raise KeyError(f"no {keyword} for model '{model.name}': {exc.args[0]}") from None
+    if keyword == "COD":
+        w = np.maximum(w, 0.0)  # electron acceptors (oxygen, nitrate) count none
+    for s in _excluded_species(model, keyword):
         w[model.species_index[s]] = 0.0
     return w
+
+
+def composition_expression(model, keyword: str, *, phase: str | None = None) -> str:
+    """A composition channel written in the rate-expression language, exactly.
+
+    The channel's weight on each species is its declared content, so the text
+    keeps the composition parameters (``i_XB``) as parameters: a structural
+    identifiability analysis can then treat them as unknowns
+    (``rational_system(model, observables={"TKN": composition_expression(model, "TKN")})``).
+    It includes the species :func:`measure_map` gives the channel, with the same
+    unit factors; for COD, an electron acceptor (a negative content at the
+    default parameters, or a species the lab-COD convention excludes) counts
+    none, as there.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        A model that declares its species' ``composition:``.
+    keyword : str
+        One of ``"COD"``, ``"TKN"``, ``"NOx"``, ``"TN"``, ``"TP"``.
+    phase : str, optional
+        Keep only the species of this phase (``"soluble"`` for a filtered
+        sample: ``composition_expression(model, "COD", phase="soluble")`` is the
+        soluble COD).
+
+    Returns
+    -------
+    str
+        A sum of ``content*[species]`` terms, e.g. ``"[SNH] + i_XB*[XB_H]"``.
+
+    Raises
+    ------
+    ValueError
+        If ``keyword`` is not a composition channel, or ``phase`` is not a
+        phase of the model's species.
+    KeyError
+        If the model declares no composition, or carries nothing the channel
+        measures.
+
+    Examples
+    --------
+    >>> import aquakin
+    >>> from aquakin.plant.measures import composition_expression
+    >>> composition_expression(aquakin.load_model("asm1"), "COD", phase="soluble")
+    '[SI] + [SS]'
+    """
+    from aquakin.utils.composition import canonical_content
+
+    if keyword not in _COMPOSITION:
+        raise ValueError(f"'{keyword}' is not a composition channel; one of {_COMPOSITION}.")
+    if phase is not None and phase not in set(model.species_phases.values()):
+        raise ValueError(
+            f"'{phase}' is not a phase of model '{model.name}'; its phases are "
+            f"{sorted(set(model.species_phases.values()))}."
+        )
+    declared = model.declared_composition
+    if declared is None:
+        raise KeyError(
+            f"model '{model.name}' declares no composition: its {keyword} has no expression "
+            "in its parameters."
+        )
+    component = _component(keyword)
+    ones = {s: {component: 1.0} for s in model.species}
+    factors = canonical_content(model, component, ones)
+    at_defaults = model.composition(electron_acceptor_cod=False)
+    excluded = _excluded_species(model, keyword)
+    terms = []
+    for s, factor in zip(model.species, factors, strict=True):
+        content = declared.table.get(s, {}).get(component)
+        if content is None or s in excluded or phase not in (None, model.species_phases[s]):
+            continue
+        if keyword == "COD" and at_defaults[s].get(component, 0.0) <= 0.0:
+            continue
+        terms.append(_term(content, float(factor), s))
+    if not terms:
+        raise KeyError(f"model '{model.name}' carries nothing measured as {keyword}")
+    return " + ".join(terms)
+
+
+def _term(content: float | str, factor: float, species: str) -> str:
+    """``content*factor*[species]``, a unit weight left out and an expression
+    content in parentheses."""
+    weights = []
+    if isinstance(content, str):
+        weights.append(content if content.isidentifier() else f"({content})")
+    elif content != 1:
+        weights.append(repr(content))
+    if factor != 1:
+        weights.append(repr(factor))
+    return "*".join([*weights, f"[{species}]"])
 
 
 def _tss_weights(model) -> np.ndarray:

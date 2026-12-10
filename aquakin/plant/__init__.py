@@ -26,6 +26,7 @@ from aquakin.plant.measures import (
     Measure,
     MeasureSyntaxError,
     channel_name,
+    composition_expression,
     parse_measure,
 )
 from aquakin.plant.spec import (
@@ -300,6 +301,7 @@ __all__ = [
     "comparison_chart",
     "compile_time_expression",
     "compliance_chart",
+    "composition_expression",
     "ct_log_removal",
     "ct_value",
     "derived_BOD",

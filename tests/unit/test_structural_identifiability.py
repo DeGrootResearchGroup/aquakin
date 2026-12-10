@@ -183,3 +183,26 @@ def test_julia_name_collision_is_refused():
     system = hand_system("c", ["a-b", "a_b"], [], [exact_state("a-b"), exact_state("a_b")])
     with pytest.raises(ValueError, match="same Julia identifier"):
         to_structural_identifiability_jl(system, ["a-b"])
+
+
+@pytest.fixture(scope="module")
+def decay_with_observables(simple_model):
+    return rational_system(
+        simple_model, observables={"total": "[A] + [B]", "weighted": "[A] + 2*[B]"}
+    )
+
+
+def test_an_observable_output_gives_the_hand_derived_verdicts(decay_with_observables):
+    """For ``A -> B``: ``A + B`` is constant, ``A0 + B0``, so it identifies no
+    single column; ``A + 2 B = 2 (A0 + B0) - A0 exp(-k t)`` identifies all."""
+    total = local_identifiability(decay_with_observables, ["total"])
+    assert total.rank == 1
+    assert total.identifiable == {"x0[A]": False, "x0[B]": False, "A_to_B.k": False}
+    weighted = local_identifiability(decay_with_observables, ["weighted"])
+    assert weighted.certified
+    assert all(weighted.identifiable.values())
+
+
+def test_julia_writes_an_observable_output(decay_with_observables):
+    text = to_structural_identifiability_jl(decay_with_observables, ["weighted"])
+    assert "    y_weighted(t) = x_A(t) + 2*x_B(t)\n" in text

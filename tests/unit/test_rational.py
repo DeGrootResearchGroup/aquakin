@@ -534,12 +534,57 @@ def test_function_of_known_parameter_folds_by_its_op(one_rate):
         ({"state": [1.0]}, ValueError, r"state has shape \(1,\)"),
         ({"state": [1.0, 0.0]}, ValueError, "B are not"),
         ({"state": [1.0, 1.0], "params": [1.0, 2.0]}, ValueError, r"params has shape \(2,\)"),
+        ({"observables": {"A": "[B]"}}, ValueError, "Observable 'A' has the name of a species"),
+        ({"observables": {"o": "[A] +"}}, ValueError, "Failed to parse observable 'o'"),
+        (
+            {"observables": {"o": "q * [A]"}},
+            KeyError,
+            "Observable 'o' reads 'q', which is not a model-level parameter",
+        ),
+        (
+            {"observables": {"o": "exp([A])"}},
+            NotRationalError,
+            "Observable 'o' = 'exp\\(\\[A\\]\\)' is not a rational function",
+        ),
     ],
 )
 def test_argument_errors(one_rate, kwargs, error, match):
     """Each bad argument is refused with the message naming it."""
     with pytest.raises(error, match=match):
         rational_system(one_rate("k * [A]"), **kwargs)
+
+
+def test_observable_is_a_rational_expression_of_states_and_parameters(one_rate):
+    """An observable reads species and model-level parameters; a parameter only
+    it reads becomes a parameter of the system, and it is written and
+    evaluated exactly."""
+    system = rational_system(one_rate("0.5 * [A]"), observables={"kB": "k * [B] + [A] / 4"})
+    assert system.parameters == ("k",)
+    point = {Symbol("state", "A"): Q(3), Symbol("state", "B"): Q(2), Symbol("parameter", "k"): Q(1, 2)}
+    value = evaluate(system.output("kB"), point)
+    assert value == Q(1, 2) * 2 + Q(3, 4)
+    assert system.output("A") == Symbol("state", "A")
+    assert system.to_text().splitlines()[2] == "kB = k*[B] + (1/4)*[A]"
+    with pytest.raises(KeyError, match="Output 'C' is not a species or an observable of 'one_rate'"):
+        system.output("C")
+
+
+def test_observable_folds_a_known_parameter(one_rate):
+    system = rational_system(
+        one_rate("0.5 * [A]"), known_parameters={"k": 0.3}, observables={"kB": "k * [B]"}
+    )
+    assert system.parameters == ()
+    assert system.output("kB") == mul(Const(Q(3, 10)), Symbol("state", "B"))
+
+
+def test_observable_reads_a_parameter_without_its_temperature_factor(piecewise):
+    """Y has a temperature factor at these conditions; an observable, like a
+    stoichiometric coefficient, reads Y itself."""
+    state = _point(piecewise, A=3.0, B=1.0, C=2.0, D=1.0)
+    system = rational_system(
+        piecewise, known_parameters={"theta_k": 1.06}, state=state, observables={"YC": "Y * [C]"}
+    )
+    assert system.output("YC") == mul(Symbol("parameter", "Y"), Symbol("state", "C"))
 
 
 def test_substitution_may_not_name_a_known_parameter(piecewise):

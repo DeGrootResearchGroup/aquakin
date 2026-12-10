@@ -70,7 +70,7 @@ class LocalIdentifiability:
     order : int
         The highest output-derivative order computed.
     outputs : tuple[str, ...]
-        The measured species.
+        The measured species and observables.
     known_initial : tuple[str, ...]
         The species whose initial value is known.
     prime : int
@@ -112,7 +112,8 @@ def local_identifiability(
     system : RationalSystem
         The model's reaction term (:func:`aquakin.core.rational.rational_system`).
     outputs : Iterable[str]
-        The measured species; each is observed directly, ``y = [species]``.
+        The measured quantities: species, observed directly (``y = [species]``),
+        or names of the system's observables.
     known_initial : Iterable[str], optional
         The species whose initial concentration is known; the others' initial
         values are unknowns tested alongside the parameters.
@@ -131,7 +132,8 @@ def local_identifiability(
     Raises
     ------
     KeyError
-        If an output or a known initial state is not a species of the system.
+        If an output is not a species or an observable of the system, or a
+        known initial state is not a species.
     ValueError
         If no output is given, ``prime`` is above :data:`DEFAULT_PRIME`, or it
         does not exceed the number of series terms, ``n + p + 1``; or if that
@@ -230,7 +232,7 @@ def observability_rows(
     system : RationalSystem
         The exported reaction term.
     candidates : Iterable[str]
-        The species that might be measured.
+        The species and observables that might be measured.
     known_initial : Iterable[str], optional
         The species whose initial concentration is known.
     seed : int, default 0
@@ -246,7 +248,8 @@ def observability_rows(
     Raises
     ------
     KeyError
-        If a candidate or a known initial state is not a species of the system.
+        If a candidate is not a species or an observable of the system, or a
+        known initial state is not a species.
     ValueError
         As :func:`local_identifiability`.
     UnluckyPointError
@@ -258,20 +261,21 @@ def observability_rows(
     columns, point = _columns_and_point(system, known, seed, prime)
     jets = _Jets(system, columns, point, prime)
     max_order = len(system.states) + len(system.parameters)
-    ranks = {c: rank(jets.state_rows(c, 0), prime) for c in candidates}
+    measured = {c: system.output(c) for c in candidates}
+    ranks = {c: rank(jets.series_rows(measured[c], 0), prime) for c in candidates}
     growing = {c for c in candidates if ranks[c] < len(columns)}
     order = 0
     while growing and order < max_order:
         jets.advance(order)
         order += 1
         for c in sorted(growing):
-            new = rank(jets.state_rows(c, order), prime)
+            new = rank(jets.series_rows(measured[c], order), prime)
             if new == len(columns) or (new == ranks[c] and not known):
                 growing.discard(c)
             ranks[c] = new
     return ObservabilityRows(
         columns=columns,
-        rows={c: jets.state_rows(c, order) for c in candidates},
+        rows={c: jets.series_rows(measured[c], order) for c in candidates},
         order=order,
         known_initial=known,
         prime=prime,
@@ -279,13 +283,18 @@ def observability_rows(
     )
 
 
-def rhs_gradient(system: RationalSystem, point: Mapping[str, int], prime: int) -> np.ndarray:
-    """``dC/dt`` and its gradient at a point, modulo a prime.
+def gradient_at(
+    system: RationalSystem, expressions: Iterable[Expr], point: Mapping[str, int], prime: int
+) -> np.ndarray:
+    """Expressions of the system and their gradients at a point, modulo a prime.
 
     Parameters
     ----------
     system : RationalSystem
         The exported reaction term.
+    expressions : Iterable[Expr]
+        Rational expressions of its states and parameters, such as
+        ``system.rhs``.
     point : Mapping[str, int]
         A residue for every ``"x0[<species>]"`` (the state) and every parameter.
     prime : int
@@ -294,9 +303,9 @@ def rhs_gradient(system: RationalSystem, point: Mapping[str, int], prime: int) -
     Returns
     -------
     np.ndarray
-        Shape ``(n_species, 1 + n_species + n_parameters)``: per species, the
-        value of ``dC/dt`` and then its derivatives with respect to each state
-        and each parameter, in the system's order.
+        Shape ``(n_expressions, 1 + n_species + n_parameters)``: per
+        expression, its value and then its derivatives with respect to each
+        state and each parameter, in the system's order.
 
     Raises
     ------
@@ -305,7 +314,7 @@ def rhs_gradient(system: RationalSystem, point: Mapping[str, int], prime: int) -
     """
     columns = tuple(f"x0[{s}]" for s in system.states) + system.parameters
     jets = _Jets(system, columns, point, prime)
-    return np.array([jets.coefficient(f, 0) for f in system.rhs])
+    return np.array([jets.coefficient(f, 0) for f in expressions])
 
 
 def _columns_and_point(
@@ -323,10 +332,13 @@ def _columns_and_point(
 def _check_names(system: RationalSystem, outputs, known, prime: int) -> None:
     if not outputs:
         raise ValueError("The rank test needs at least one measured species.")
-    for kind, names in (("Output", outputs), ("Known initial state", known)):
-        for name in names:
-            if name not in system.states:
-                raise KeyError(f"{kind} '{name}' is not a species of '{system.model_name}'.")
+    for name in outputs:
+        system.output(name)
+    for name in known:
+        if name not in system.states:
+            raise KeyError(
+                f"Known initial state '{name}' is not a species of '{system.model_name}'."
+            )
     if prime > DEFAULT_PRIME:
         raise ValueError(
             f"prime {prime} is above {DEFAULT_PRIME}; the int64 arithmetic would overflow."
@@ -387,13 +399,14 @@ class _Jets:
         sound when every coordinate (all initial states and parameters) is a
         column, so the rows span the full observability chain.
         """
-        rows = [self.leaf[Symbol("state", o)][0, 1:] for o in outputs]
+        measured = [self.system.output(o) for o in outputs]
+        rows = [self.coefficient(h, 0)[1:] for h in measured]
         current = rank(np.array(rows), self.q)
         order = 0
         while current < self.m and order < max_order:
             self.advance(order)
             order += 1
-            rows += [self.leaf[Symbol("state", o)][order, 1:] for o in outputs]
+            rows += [self.coefficient(h, order)[1:] for h in measured]
             new_rank = rank(np.array(rows), self.q)
             if new_rank == current and stop_at_repeat:
                 break
@@ -407,9 +420,12 @@ class _Jets:
         for s, f_k in zip(self.system.states, new, strict=True):
             self.leaf[Symbol("state", s)][order + 1] = f_k * inverse % self.q
 
-    def state_rows(self, species: str, order: int) -> np.ndarray:
-        """The gradient rows of a state's Taylor coefficients ``0..order``."""
-        return self.leaf[Symbol("state", species)][: order + 1, 1:].copy()
+    def series_rows(self, expr: Expr, order: int) -> np.ndarray:
+        """The gradient rows of ``expr``'s Taylor coefficients ``0..order``.
+
+        The states' series must already be filled to ``order``.
+        """
+        return np.array([self.coefficient(expr, k)[1:] for k in range(order + 1)])
 
     def coefficient(self, expr: Expr, k: int) -> np.ndarray:
         """Row ``k`` of ``expr``'s series, computing what it needs first."""
@@ -510,7 +526,7 @@ def to_structural_identifiability_jl(system: RationalSystem, outputs: Iterable[s
     """The batch experiment as a StructuralIdentifiability.jl ``@ODEmodel``.
 
     States are written ``x_<species>``, parameters ``p_<name>``, outputs
-    ``y_<species>``, each with every character that is not a letter, a digit or
+    ``y_<output>``, each with every character that is not a letter, a digit or
     an underscore replaced by ``_``; constants as exact rationals ``p//q``.
 
     Parameters
@@ -518,7 +534,7 @@ def to_structural_identifiability_jl(system: RationalSystem, outputs: Iterable[s
     system : RationalSystem
         The exported reaction term.
     outputs : Iterable[str]
-        The measured species.
+        The measured species and observables.
 
     Returns
     -------
@@ -529,7 +545,7 @@ def to_structural_identifiability_jl(system: RationalSystem, outputs: Iterable[s
     Raises
     ------
     KeyError
-        If an output is not a species of the system.
+        If an output is not a species or an observable of the system.
     ValueError
         If two names become the same Julia name.
     """
@@ -545,7 +561,10 @@ def to_structural_identifiability_jl(system: RationalSystem, outputs: Iterable[s
         f"    {names[('state', s)]}'(t) = {to_text(f, name, rational='//')},"
         for s, f in zip(system.states, system.rhs, strict=True)
     ]
-    lines += [f"    y_{_identifier(o)}(t) = {names[('state', o)]}(t)," for o in outputs]
+    lines += [
+        f"    y_{_identifier(o)}(t) = {to_text(system.output(o), name, rational='//')},"
+        for o in outputs
+    ]
     lines[-1] = lines[-1].rstrip(",")
     back = ", ".join(f'"{j}" => "{n}"' for (_, n), j in names.items())
     return "\n".join(

@@ -52,7 +52,7 @@ class SensorLattice:
     Attributes
     ----------
     candidates : tuple[str, ...]
-        The species that might be measured.
+        The species and observables that might be measured.
     columns : tuple[str, ...]
         The tested columns, as in
         :class:`~aquakin.core.structural_identifiability.LocalIdentifiability`.
@@ -183,7 +183,7 @@ def sensor_lattice(
     system : RationalSystem
         The exported reaction term.
     candidates : Iterable[str]
-        The species that might be measured, without repeats.
+        The species and observables that might be measured, without repeats.
     known_initial : Iterable[str], optional
         The species whose initial concentration is known.
     seed : int, default 0

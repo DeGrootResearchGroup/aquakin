@@ -252,3 +252,19 @@ def test_observability_rows_reproduce_the_rank_test(monod, known):
         # Each candidate's chain stops where the rank test's would for it alone.
         alone = [local_identifiability(monod, [o], seed=3).order for o in ("S", "X")]
         assert rows.order == max(alone) < len(monod.states) + len(monod.parameters)
+
+
+def test_an_observable_is_a_candidate_sensor(simple_model):
+    """For ``A -> B``: ``A + B`` alone identifies no single column (it is the
+    constant ``A0 + B0``); with ``A`` it adds ``B0``, so the pair identifies all."""
+    system = rational_system(simple_model, observables={"total": "[A] + [B]"})
+    lattice = sensor_lattice(system, ["A", "total"])
+    assert lattice.identifiable == {
+        ("A",): frozenset({"x0[A]", "A_to_B.k"}),
+        ("total",): frozenset(),
+        ("A", "total"): frozenset({"x0[A]", "x0[B]", "A_to_B.k"}),
+    }
+    cert = certify_sensor_sets(system, lattice, ["x0[B]"])
+    assert cert.sufficient == (("A", "total"),)
+    assert cert.insufficient == (("A",), ("total",))
+    assert cert.proved

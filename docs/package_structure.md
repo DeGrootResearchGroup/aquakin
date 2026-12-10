@@ -44,7 +44,8 @@ aquakin/
 │   │   ├── rational.py              # rational_system(): a model's reaction term as an
 │   │   │                            #   exact rational system at fixed conditions
 │   │   │                            #   (known parameters, substitutions, an operating
-│   │   │                            #   point for min/max), for identifiability analysis
+│   │   │                            #   point for min/max) and named observables (a TKN),
+│   │   │                            #   for identifiability analysis
 │   │   ├── structural_identifiability.py # local_identifiability(): exact rank test of a
 │   │   │                            #   batch experiment (output Taylor series as jets
 │   │   │                            #   mod a prime; full rank is a certificate);

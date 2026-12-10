@@ -19,6 +19,7 @@ with StructuralIdentifiability.jl's.
 
 from __future__ import annotations
 
+import dataclasses
 from fractions import Fraction
 
 import pytest
@@ -166,7 +167,7 @@ def test_unknown_names_are_refused(symmetry, outputs, match):
 
 
 def test_find_refuses_an_unknown_output():
-    with pytest.raises(KeyError, match="Output 'Z' is not a species of 'monod'"):
+    with pytest.raises(KeyError, match="Output 'Z' is not a species or an observable of 'monod'"):
         find_symmetries(monod_system(), ["Z"])
 
 
@@ -245,3 +246,39 @@ def test_symmetry_text():
         parameter_shift={"a": -ONE, "c": Fraction(1, 2)},
     )
     assert s.to_text() == "d[S] = -S\nd[X] = S + X\nda = 2*a - 3/2*b - 1\ndc = 1/2"
+
+
+SUBSTRATE_SCALING = AffineSymmetry(
+    state_linear={"S": {"S": -ONE}},
+    parameter_linear={"K": {"K": -ONE}, "Y": {"Y": ONE}},
+)
+
+
+@pytest.fixture(scope="module")
+def monod_measuring_ys():
+    """Monod growth measured through ``Y [S]``, a product of a parameter and a state."""
+    return dataclasses.replace(
+        monod_system(), observables={"YS": mul(exact_param("Y"), exact_state("S"))}
+    )
+
+
+def test_an_observable_keeps_only_the_symmetries_that_keep_it(monod_measuring_ys):
+    """``Y S`` is kept by scaling ``S``, ``K`` up and ``Y`` down (``g`` reads
+    only ``S / (K + S)``, ``S' = -g / Y`` scales with ``S``) and not by the
+    yield scaling; the search finds the first alone, and the certificate proves
+    ``x0[X]`` and ``mu`` identifiable (``X' / X = mu h / (Y K + h)``)."""
+    found = find_symmetries(monod_measuring_ys, ["YS"])
+    assert found == (SUBSTRATE_SCALING,)
+    with pytest.raises(SymmetryNotProvedError, match="it changes the measured observable 'YS'"):
+        verify_symmetry(monod_measuring_ys, ["YS"], YIELD_SCALING)
+    result = local_identifiability(monod_measuring_ys, ["YS"])
+    cert = certify(monod_measuring_ys, result, found)
+    assert cert.proved and cert.agrees
+    assert cert.identifiable == {"x0[S]": False, "x0[X]": True, "mu": True, "K": False, "Y": False}
+
+
+def test_an_observable_symmetry_needs_v_of_h_zero_exactly(monod_measuring_ys):
+    """Scaling S and K without Y changes ``Y S``, which is checked exactly."""
+    partial = AffineSymmetry(state_linear={"S": {"S": ONE}}, parameter_linear={"K": {"K": ONE}})
+    with pytest.raises(SymmetryNotProvedError, match="changes the measured observable 'YS'"):
+        verify_symmetry(monod_measuring_ys, ["YS"], partial)

@@ -41,6 +41,7 @@ operating point outside it is refused.
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from fractions import Fraction
@@ -232,6 +233,10 @@ class RationalSystem:
         constants.
     substitutions : dict[str, str]
         The parameters written as expressions of new parameters, as given.
+    observables : dict[str, Expr]
+        Named measured quantities that are not a single species (a soluble
+        COD, a TKN), each a rational expression of the states and parameters.
+        An output may name one wherever it may name a species.
     """
 
     model_name: str
@@ -244,6 +249,31 @@ class RationalSystem:
     conditions: dict[str, Fraction]
     known_parameters: dict[str, Fraction]
     substitutions: dict[str, str]
+    observables: dict[str, Expr] = dataclasses.field(default_factory=dict)
+
+    def output(self, name: str) -> Expr:
+        """The measured quantity ``name``: a species, or one of :attr:`observables`.
+
+        Parameters
+        ----------
+        name : str
+            A species or an observable.
+
+        Returns
+        -------
+        Expr
+            The species' symbol, or the observable's expression.
+
+        Raises
+        ------
+        KeyError
+            If ``name`` is neither.
+        """
+        if name in self.states:
+            return Symbol("state", name)
+        if name in self.observables:
+            return self.observables[name]
+        raise KeyError(f"Output '{name}' is not a species or an observable of '{self.model_name}'.")
 
     def evaluate(
         self, states: Mapping[str, Fraction], parameters: Mapping[str, Fraction]
@@ -282,7 +312,8 @@ class RationalSystem:
         Returns
         -------
         str
-            The equations, then the fixed conditions and known parameters.
+            The equations, then the observables, then the fixed conditions and
+            known parameters.
         """
 
         def name(symbol: Symbol) -> str:
@@ -291,6 +322,7 @@ class RationalSystem:
         lines = [
             f"d[{s}]/dt = {to_text(f, name)}" for s, f in zip(self.states, self.rhs, strict=True)
         ]
+        lines += [f"{o} = {to_text(h, name)}" for o, h in self.observables.items()]
         fixed = {**self.conditions, **self.known_parameters, **self.substitutions}
         lines += [f"{key} = {value}" for key, value in fixed.items()]
         return "\n".join(lines)
@@ -304,6 +336,7 @@ def rational_system(
     substitutions: Mapping[str, str] | None = None,
     state: ArrayLike | None = None,
     params: ArrayLike | None = None,
+    observables: Mapping[str, str] | None = None,
 ) -> RationalSystem:
     """Write a model's reaction term as an exact rational system.
 
@@ -334,6 +367,14 @@ def rational_system(
         The operating point's parameters, shape ``(n_params,)``; the defaults
         when omitted. Read only with ``state``; a known parameter takes its
         known value.
+    observables : Mapping[str, str], optional
+        Measured quantities that are not a single species, by name, in the
+        rate-expression language: species, numbers and model-level parameters
+        (``{"TKN": "[SNH4] + iN_SI*[SI] + iN_SS*[SS]"}``). A known parameter
+        enters as its value; any other becomes a parameter of the system, even
+        one the reaction term does not read. A parameter is read as stored, as
+        a stoichiometric coefficient reads it, without the temperature factor
+        a rate applies.
 
     Returns
     -------
@@ -348,10 +389,12 @@ def rational_system(
         the message names the reaction and the function, or the model feature,
         that makes it so.
     KeyError
-        If a known or substituted parameter is not a parameter of the model.
+        If a known or substituted parameter is not a parameter of the model,
+        or an observable reads a name that is not a model-level parameter.
     ValueError
-        If a substitution cannot be parsed, reads anything but numbers and
-        parameters, or names a known or substituted parameter; if
+        If a substitution or an observable cannot be parsed; if a substitution
+        reads anything but numbers and parameters, or names a known or
+        substituted parameter; if an observable is named like a species; if
         ``conditions`` has more than one location; or if ``state`` has the
         wrong shape or is not above zero and the limiter's threshold.
 
@@ -374,7 +417,8 @@ def rational_system(
         add(*(mul(row[j], rate) for row, rate in zip(stoichiometry, rates, strict=True)))
         for j in range(model.n_species)
     )
-    used = [s.name for f in rhs for s in symbols(f) if s.kind == "parameter"]
+    measured = {name: _observable(name, text, fixed) for name, text in (observables or {}).items()}
+    used = [s.name for f in (*rhs, *measured.values()) for s in symbols(f) if s.kind == "parameter"]
     new = sorted(set(used) - set(model.parameters))
     return RationalSystem(
         model_name=model.name,
@@ -387,7 +431,32 @@ def rational_system(
         conditions={k: exact(v[0]) for k, v in fixed.condition_arrays.items()},
         known_parameters={k: exact(v) for k, v in fixed.known.items()},
         substitutions=dict(substitutions or {}),
+        observables=measured,
     )
+
+
+def _observable(name: str, text: str, fixed: _Fixed) -> Expr:
+    """An observable's expression, its parameters model-level ones."""
+    model = fixed.model
+    if name in model.species:
+        raise ValueError(f"Observable '{name}' has the name of a species.")
+    try:
+        ast = parse_rate_expression(text)
+    except ParseError as exc:
+        raise ValueError(f"Failed to parse observable '{name}': {exc}") from exc
+    for p in sorted(ast.param_names()):
+        if resolve_param_key(p, "", model.param_index) is None:
+            raise KeyError(
+                f"Observable '{name}' reads '{p}', which is not a model-level parameter of "
+                f"'{model.name}'.{did_you_mean(p, model.param_index)}"
+            )
+    try:
+        return _convert(ast, "", fixed, temperature=False)
+    except NotRationalError as exc:
+        raise NotRationalError(
+            f"Observable '{name}' = {text!r} is not a rational function of the states and "
+            "the unknown parameters."
+        ) from exc
 
 
 def _refuse_implicit(model: CompiledModel) -> None:
