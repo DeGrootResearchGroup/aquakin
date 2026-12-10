@@ -35,7 +35,16 @@ aquakin/
 │   │   │                            #   a derived param-expression for yield-dependent)
 │   │   ├── param_expressions.py     # expressions of parameters and numbers (a
 │   │   │                            #   stoichiometric coefficient, a composition
-│   │   │                            #   content): validate + compile to f(params)
+│   │   │                            #   content): validate + compile to a ParamExpression
+│   │   │                            #   (f(params), keeping its parsed AST)
+│   │   ├── rational_expr.py         # exact rational expressions (Fraction constants,
+│   │   │                            #   symbols, sums, products, integer powers):
+│   │   │                            #   builders that fold exactly, exact roots,
+│   │   │                            #   evaluation in any field, infix text
+│   │   ├── rational.py              # rational_system(): a model's reaction term as an
+│   │   │                            #   exact rational system at fixed conditions
+│   │   │                            #   (known parameters, substitutions, an operating
+│   │   │                            #   point for min/max), for identifiability analysis
 │   │   ├── declared_composition.py  # a model's declared species composition,
 │   │   │                            #   compiled once, evaluated at a parameter vector
 │   │   │                            #   and a COD convention

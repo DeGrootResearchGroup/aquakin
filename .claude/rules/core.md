@@ -170,6 +170,19 @@ dependency, built on the precedence above. Species are written in square
 brackets (`[O3]`), condition fields in braces, and a bare identifier is a rate
 constant.
 
+## The exact rational export (`core/rational.py`)
+
+- **It writes a node as a rational function only through `_RATIONAL_NODES`**,
+  and `tests/unit/test_rational.py` checks every entry against the node's `op`.
+  A new node that is rational (a Hill term, say) gets an entry there; until it
+  has one, the export refuses it, which is safe.
+- **Anything of a fixed value is folded by the node's own `op`** (conditions,
+  known parameters), never re-derived, and written with `exact` (the shortest
+  decimal of the float, the number as a model file writes it).
+- **It must equal `dCdt` where it holds**: every shipped model is either
+  exported and compared with `dCdt`, or refused for a recorded reason
+  (`SHIPPED` in that test); a new shipped model gets an entry.
+
 ## Structural Jacobian patterns (`core/jacobian_pattern.py`)
 
 - **The tracer must never miss a nonzero.** A primitive without a precise rule
