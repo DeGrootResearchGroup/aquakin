@@ -96,6 +96,21 @@ load-bearing and easy to get wrong.
   is refused otherwise, since a mature biofilm's attached biomass is held fixed
   and the coefficient would do nothing. Raising it walks a multispecies film
   from the stratification advection alone produces toward an even distribution.
+- **The limited advection scheme (`advection_scheme="limited"`).**
+  `limited_advective_flux` takes its face values from `limited_face_values`
+  (`integrate/finite_volume.py`), never a second reconstruction. Three things
+  must hold. **The carried species are rescaled at each face to the upwind
+  layer's total**: each species is limited on its own, so the reconstructed
+  values stop summing to the density wherever the limiter treats species
+  differently, and a face carrying more or less than the density compresses
+  the film. **The surface face carries the surface layer outward and the bulk
+  inward**, exactly as upwinding does: its downwind side is outside the film,
+  so a reconstruction there is an unlimited extrapolation. **The limiter's
+  flat-gradient constant is `LIMITER_FLATNESS` of the density**, which keeps the
+  limiter differentiable on a uniform film. The wider stencil (two layers
+  upwind) is discovered by the coupling pattern's AD probe, which a test
+  pins. Upwinding stays the default, since changing it moves BM1/BM3 and the
+  golden numbers (owner's decision).
 - **A biofilm benchmark's reactor is a mixing volume, not an IFAS tank.** The
   published models report the biofilm flux as `Q(C_in − C)/A_f`, which is the
   biofilm's only if nothing reacts in the bulk; this unit's bulk does react, and
