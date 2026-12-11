@@ -124,6 +124,7 @@ from aquakin.plant.charts import comparison_chart, compliance_chart, stream_char
 from aquakin.plant.saved.folder import SavedResults, load_results
 from aquakin.plant.schedule import PiecewiseConstantSchedule
 from aquakin.plant.sbr import SBRPhase, SBRUnit, StorageReport, storage_report
+from aquakin.plant.noise import NoiseRecord, read_noise_record, write_noise_record
 from aquakin.plant.sensor import Sensor
 from aquakin.plant.separators import IdealThickener
 from aquakin.plant.settling import (
@@ -243,6 +244,7 @@ __all__ = [
     "MixerUnit",
     "NoDigesterError",
     "NoModelError",
+    "NoiseRecord",
     "OperatingCost",
     "PIController",
     "PTCResult",
@@ -344,6 +346,7 @@ __all__ = [
     "pumping_energy_bsm2",
     "read_influent_csv",
     "read_influent_table",
+    "read_noise_record",
     "required_airflow",
     "size_activated_sludge",
     "sludge_metrics",
@@ -360,5 +363,6 @@ __all__ = [
     "uv_dose",
     "uv_log_inactivation",
     "write_influent_table",
+    "write_noise_record",
     "write_spec",
 ]

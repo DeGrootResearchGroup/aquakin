@@ -32,8 +32,10 @@ import dataclasses
 import inspect
 import math
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from importlib.resources import files
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -52,6 +54,7 @@ from aquakin.plant.headspace import HeadspaceDigesterUnit
 from aquakin.plant.ifas import IFASUnit
 from aquakin.plant.mbr import MBRUnit
 from aquakin.plant.mixer import MixerUnit, RatioSplitter, SetpointSplitter, ThresholdSplitter
+from aquakin.plant.noise import noise_bytes, read_noise_record
 from aquakin.plant.performance import ROLES
 from aquakin.plant.primary_clarifier import PrimaryClarifier
 from aquakin.plant.sbr import SBRPhase, SBRUnit
@@ -128,6 +131,10 @@ SETTING_TYPES = {
     "tagged": (
         "a mapping naming a ``kind`` and its arguments (an SBR's settling model: "
         "``{kind: interface, v_settle, area}``); its ``fields`` describe each kind's"
+    ),
+    "table": (
+        "the path of a table file, relative to the spec (a sensor's noise record: "
+        "columns ``t`` and ``value``); saving copies it into ``data/`` beside the spec"
     ),
     "unsupported": "a value that can only be given from Python for now",
 }
@@ -479,6 +486,91 @@ _RECORDS = {"Sequence[SBRPhase]": SBRPhase, "Sequence[TankZone]": TankZone}
 _TAGGED = {"SettlingModel": {"interface": InterfaceSettling, "layered": LayeredSettling}}
 
 
+@dataclass(frozen=True)
+class _TableFormat:
+    """How a setting held as a table file is read, and written as bytes."""
+
+    read: Callable[[Path], Any]
+    content: Callable[[Any], bytes]
+
+
+#: Settings that hold the content of a table file: the annotation, its format.
+_TABLES = {"NoiseRecord": _TableFormat(read_noise_record, noise_bytes)}
+
+
+def read_table(s: Setting, path, base_dir=None):
+    """The value of a ``table`` setting, read from the file at ``path``.
+
+    Parameters
+    ----------
+    s : Setting
+        A setting of type ``table``.
+    path : str or pathlib.Path
+        The table file, relative to ``base_dir`` unless absolute.
+    base_dir : str or pathlib.Path, optional
+        Where a relative ``path`` points from (the working folder when unset).
+
+    Returns
+    -------
+    object
+        What the setting's reader returns (a :class:`NoiseRecord`), recording
+        the file it was read from.
+    """
+    p = Path(path)
+    if not p.is_absolute() and base_dir is not None:
+        p = Path(base_dir) / p
+    return _TABLES[_base(s.python_type)].read(p)
+
+
+def table_bytes(s: Setting, value) -> bytes:
+    """The table file a ``table`` setting's value is written as.
+
+    Parameters
+    ----------
+    s : Setting
+        A setting of type ``table``.
+    value : object
+        Its value (a :class:`NoiseRecord`).
+
+    Returns
+    -------
+    bytes
+        The file's content, which :func:`read_table` reads back exactly.
+    """
+    return _TABLES[_base(s.python_type)].content(value)
+
+
+def table_file(unit: str, name: str, value) -> str:
+    """The file a ``table`` setting's value was read from (``unit_settings``' default).
+
+    Parameters
+    ----------
+    unit : str
+        The unit's name, for the error.
+    name : str
+        The setting's name.
+    value : object
+        Its value, which records the file it was read from, if any.
+
+    Returns
+    -------
+    str
+        The file's absolute path.
+
+    Raises
+    ------
+    ValueError
+        If the value was read from no file.
+    """
+    source = value._aquakin_source
+    if source is None or source.kind != "file":
+        raise ValueError(
+            f"'{name}' was read from no file; write the spec to a file "
+            f"(Plant.to_spec(path)) so its table can be written beside it"
+        )
+    return source.location
+
+
 def _base(annotation: str) -> str:
     """An annotation without its ``None`` alternative."""
     return annotation.replace("| None", "").replace("None |", "").strip()
@@ -494,6 +586,8 @@ def _setting_type(name: str, annotation: str) -> tuple[str, bool]:
         return "records", optional
     if base in _TAGGED:
         return "tagged", optional
+    if base in _TABLES:
+        return "table", optional
     if base == "CompiledModel":
         return "model", optional
     if name == "conditions":
@@ -1363,7 +1457,7 @@ def validate_settings(kind: UnitKind, settings: dict) -> None:
             ok = isinstance(value, int) and not isinstance(value, bool)
         elif t == "boolean":
             ok = isinstance(value, bool)
-        elif t in ("string", "model", "species", "port_name"):
+        elif t in ("string", "model", "species", "port_name", "table"):
             ok = isinstance(value, str)
         elif t == "choice":
             if value not in (s.choices or []):
@@ -1496,11 +1590,12 @@ def _check_aeration(name: str, value: dict) -> None:
             raise ValueError(f"'{name}.{k}' must be {what}, got {v!r}")
 
 
-def _arguments(kind: UnitKind, settings: dict, models: dict | None = None) -> dict:
+def _arguments(kind: UnitKind, settings: dict, models: dict | None = None, base_dir=None) -> dict:
     """Constructor arguments from front-end settings (missing ones defaulted).
 
     ``models`` maps model names to model objects to use instead of loading the
-    shipped model of that name (a spec's project models).
+    shipped model of that name (a spec's project models); ``base_dir`` is where
+    a table file's relative path points from.
     """
     from aquakin.schema.loader import load_model as _load_shipped
 
@@ -1551,6 +1646,8 @@ def _arguments(kind: UnitKind, settings: dict, models: dict | None = None) -> di
         elif s.type == "tagged":
             full = dict(filled_value(s, value))
             args[s.name] = _TAGGED[_base(s.python_type)][full.pop("kind")](**full)
+        elif s.type == "table":
+            args[s.name] = read_table(s, value, base_dir)
         elif s.type == "reagent":
             from aquakin.plant.dosing import Reagent
 
@@ -1592,7 +1689,8 @@ def build_unit(
         ``{name: CompiledModel}`` to use for model names instead of loading the
         shipped model of that name.
     base_dir : str or pathlib.Path, optional
-        The directory an influent ``series`` path is relative to.
+        The directory an influent ``series`` path, or a table file such as a
+        sensor's ``noise``, is relative to.
     clock : str, optional
         The plant's time unit. An influent's ``t`` and ``Q`` are written on it
         unless its own ``time_unit`` is set; ``None`` reads them on the model's.
@@ -1611,7 +1709,7 @@ def build_unit(
         own constructor errors propagate unchanged.
     """
     k = unit_kind(kind)
-    args = _arguments(k, settings, models)
+    args = _arguments(k, settings, models, base_dir)
     if k.kind == "influent":
         return _influent(args, base_dir, clock)
     return _class_of(k)(name=name, **args)
@@ -1713,18 +1811,22 @@ def _species_values(model, C, *, keep_zero=False) -> dict:
     }
 
 
-def _setting_value(s: Setting, value, *, model_ref=None, full=False):
+def _setting_value(s: Setting, value, *, model_ref=None, table_ref=None, full=False):
     """A unit attribute as the plain data of setting ``s``; ``ValueError`` if it has none.
 
     ``model_ref`` maps a model object to the name a spec refers to it by
-    (default: its shipped name). With ``full``, an aeration is written with
-    every field rather than only those that differ from the defaults.
+    (default: its shipped name), ``table_ref`` a table setting's value to its
+    file (``table_ref(name, value)``). With ``full``, an aeration is written
+    with every field rather than only those that differ from the defaults.
     """
     model_ref = model_ref or _model_name
     if value is None:
         return None
     if s.type == "model":
         return model_ref(value)
+    if s.type == "table":
+        assert table_ref is not None, "unit_settings always passes table_ref"
+        return table_ref(s.name, value)
     if s.type == "aeration":
         out = {}
         for f in dataclasses.fields(value):
@@ -1778,7 +1880,7 @@ def _kind_of(unit) -> UnitKind:
     raise ValueError(f"no unit kind for {type(unit).__name__}")
 
 
-def unit_settings(unit, *, full=False, model_ref=None) -> tuple[str, dict]:
+def unit_settings(unit, *, full=False, model_ref=None, table_ref=None) -> tuple[str, dict]:
     """The kind and the plain settings that rebuild ``unit`` with :func:`build_unit`.
 
     Parameters
@@ -1794,6 +1896,10 @@ def unit_settings(unit, *, full=False, model_ref=None) -> tuple[str, dict]:
     model_ref : callable, optional
         Maps a model object to the name to write for it (default: its shipped
         name, refusing a model not loaded by name).
+    table_ref : callable, optional
+        ``table_ref(unit name, setting name, value)``: the path to write for a
+        table setting's value, or ``None`` when the caller writes the table
+        itself (default: :func:`table_file`, the file it was read from).
 
     Raises
     ------
@@ -1803,6 +1909,7 @@ def unit_settings(unit, *, full=False, model_ref=None) -> tuple[str, dict]:
         concentrations).
     """
     k = _kind_of(unit)
+    ref = table_ref or table_file
     out: dict[str, Any] = {}
     for s in k.settings:
         value = getattr(unit, s.name)
@@ -1812,7 +1919,13 @@ def unit_settings(unit, *, full=False, model_ref=None) -> tuple[str, dict]:
                 continue
             raise ValueError(f"unit '{unit.name}': '{s.name}' ({s.python_type}) has no plain form")
         try:
-            plain = _setting_value(s, value, model_ref=model_ref, full=full)
+            plain = _setting_value(
+                s,
+                value,
+                model_ref=model_ref,
+                table_ref=lambda name, v: ref(unit.name, name, v),
+                full=full,
+            )
         except ValueError as exc:
             raise ValueError(f"unit '{unit.name}': {exc}") from None
         if (not full or s.written_when_set) and not s.required and plain == s.default:

@@ -7,7 +7,7 @@ instrument's range and publishes it as a signal::
 
     dm_1/dt = (x - m_1) / tau
     dm_k/dt = (m_{k-1} - m_k) / tau,      k = 2..order
-    reading = clip(m_order, out_min, out_max)
+    reading = clip(m_order + noise(t), out_min, out_max)
 
 A step in ``x`` reaches the reading as the Erlang distribution function: after
 ``order`` lags the response to a unit step is
@@ -22,13 +22,17 @@ signal: ``PIController(measured_signal=)``, an ``ExpressionController`` law by
 the signal's bare name, or an ``Aeration`` / ``DosingUnit`` loop whose
 ``sensor=`` names the sensor.
 
+The noise, when given, is a :class:`~aquakin.plant.noise.NoiseRecord` in the
+reading's units, added after the lags and before the range clip, as the IWA
+benchmark sensors add theirs.
+
 Lagging a signal instead (``measured_signal=``) models an actuator: a valve or
 blower that takes time to reach the value a controller asks for.
 """
 
 from __future__ import annotations
 
-from dataclasses import KW_ONLY, dataclass
+from dataclasses import KW_ONLY, dataclass, field
 from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
@@ -37,6 +41,7 @@ from aquakin.core.hints import did_you_mean
 from aquakin.plant.control import check_sensed_model
 from aquakin.plant.control_law import CHANNELS, compile_law
 from aquakin.plant.flow_setpoint import FlowParameterized
+from aquakin.plant.noise import NoiseRecord
 from aquakin.plant.streams import Stream
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -50,8 +55,8 @@ class Sensor(FlowParameterized):
     """An instrument whose reading lags what it measures.
 
     The measured value passes through ``order`` first-order lags in series, each
-    with time constant ``tau``; the last, clipped to ``[out_min, out_max]``, is
-    published as the signal ``signal_name``::
+    with time constant ``tau``; the last, plus any ``noise`` and clipped to
+    ``[out_min, out_max]``, is published as the signal ``signal_name``::
 
         Sensor("no3_sensor", model=asm1, measured="SNO", signal_name="no3_meas",
                tau=10 / 1440 / 11.7724, order=8, out_min=0.0, out_max=20.0)
@@ -89,6 +94,11 @@ class Sensor(FlowParameterized):
     out_min, out_max : float, optional
         The instrument's range: the reading is clipped into it. ``None``
         (default) leaves that side open.
+    noise : NoiseRecord, optional
+        Measurement noise in the reading's units, its times on the plant's
+        clock, added to the last lag before the range clip. In a spec, the path
+        of its table file (``t``, ``value``; see ``read_noise_record``), saved
+        into ``data/`` beside the spec. Unset (default), the reading is noiseless.
     """
 
     name: str
@@ -101,6 +111,7 @@ class Sensor(FlowParameterized):
     order: int = 1
     out_min: float | None = None
     out_max: float | None = None
+    noise: NoiseRecord | None = field(default=None, metadata={"written_when_set": True})
 
     parameter_settings = ("tau",)
 
@@ -117,6 +128,10 @@ class Sensor(FlowParameterized):
             raise ValueError(f"{what}: order must be a whole number >= 1; got {self.order!r}.")
         if self.out_min is not None and self.out_max is not None and self.out_min > self.out_max:
             raise ValueError(f"{what}: out_min ({self.out_min}) is above out_max ({self.out_max}).")
+        if self.noise is not None and not isinstance(self.noise, NoiseRecord):
+            raise TypeError(
+                f"{what}: noise must be a NoiseRecord(t, value); got {type(self.noise).__name__}."
+            )
         self._law = None
         if self.measured_signal is not None:
             if self.model is not None:
@@ -183,13 +198,13 @@ class Sensor(FlowParameterized):
         return jnp.zeros((self.order,))
 
     def reading(self, t: jnp.ndarray, state: jnp.ndarray) -> jnp.ndarray:
-        """The published reading: the last lag, clipped to the range
-        (:class:`~aquakin.plant.units.StateSensor`).
+        """The published reading: the last lag plus the noise at ``t``, clipped
+        to the range (:class:`~aquakin.plant.units.StateSensor`).
 
         Parameters
         ----------
         t : scalar
-            The plant clock (the reading does not depend on it).
+            The plant clock (the reading depends on it through the noise alone).
         state : jnp.ndarray
             The sensor's state, ``(order,)``.
 
@@ -198,7 +213,8 @@ class Sensor(FlowParameterized):
         jnp.ndarray
             A scalar.
         """
-        return jnp.clip(state[-1], self.out_min, self.out_max)
+        value = state[-1] if self.noise is None else state[-1] + self.noise.at(t)
+        return jnp.clip(value, self.out_min, self.out_max)
 
     def _measured_value(self, t, inputs: dict[str, Stream], params, signals: dict | None):
         """The value the first lag is driven toward: the measured species or
