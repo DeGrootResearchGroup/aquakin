@@ -176,7 +176,10 @@ class DifferentiationConfig:
         plant solve. The recompute matches the saved-stage gradient (it is the
         same well-conditioned per-stage solve), so it is a pure
         memory/compute trade. Reverse ``method="stable"`` only -- ignored for a
-        ``through_solve`` or forward solve.
+        ``through_solve`` or forward solve. Set ``adjoint_max_steps`` to a tight
+        bound first, since the saved buffer is sized by it; the backward
+        recompute costs about five to seven times the time on BSM2 (see
+        "Differentiation options" in ``docs/sensitivity_and_calibration.md``).
     """
 
     mode: str = "reverse"

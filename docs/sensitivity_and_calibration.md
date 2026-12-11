@@ -484,6 +484,26 @@ solve. Its fields are:
   forward solve stops at the smaller of `adjoint_max_steps` and the
   integrator's `max_steps`, and its buffer is that long.
 
+The stable reverse adjoint's memory is set by its buffer, not by the steps the
+solve takes: the saved states and stage values are allocated for
+`adjoint_max_steps` steps of the whole state. On a long, large plant solve the
+first thing to do is to set `adjoint_max_steps` to a tight upper bound on the
+forward step count. Turn on `adjoint_low_memory` only when the gradient still
+does not fit in memory, because it recomputes every step's stages in the
+backward pass. On BSM2 (195 states), a 10-day gradient of the effluent ammonia
+with all 144 parameters and `adjoint_max_steps=200000` measured:
+
+| forward | `adjoint_low_memory` | compiled memory | time per gradient |
+|---|---|---|---|
+| Kvaerno3 | `False` | 4.1 GiB | 7.6 s |
+| Kvaerno3 | `True` | 0.6 GiB | 42.7 s |
+| Kvaerno5 | `False` | 5.9 GiB | 16.5 s |
+| Kvaerno5 | `True` | 0.6 GiB | 118.6 s |
+
+The memory without it grows in proportion to `adjoint_max_steps` (about four
+times as much at 800 000), while `adjoint_low_memory` costs five to seven times
+the time, which is why it is not the default.
+
 What each entry point does with it:
 
 | Entry point | Default | Notes |
