@@ -1,0 +1,137 @@
+# Control loops
+
+A controller is a unit of the plant: it senses a stream, and publishes a
+signal that another unit reads as one of its settings, a tank as its kLa, a
+dosing unit as its dose flow, a splitter as a pump's flow. This page writes
+control laws as expressions and drives a recycle pump from a controller; the
+units themselves are on [Building a flowsheet](custom_flowsheets.md).
+
+The Python blocks on this page continue from one another. They start from ASM1
+and a constant feed of average BSM1 composition:
+
+```python
+import aquakin
+import jax.numpy as jnp
+
+model = aquakin.load_model("asm1")
+bsm1_feed = {"SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
+             "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0}
+t_eval = jnp.linspace(0.0, 10.0, 241)
+```
+
+## Control laws written as expressions
+
+A `PIController` is the dissolved-oxygen loop the benchmarks use, and
+`Aeration(do_setpoint=...)` wires one up for a tank. Any other stateless law (a
+proportional loop on ammonia, a gain that changes with load, one signal
+following another) is an `ExpressionController`: it publishes the value of its
+`law` as a named signal, and a tank reads that signal as its kLa with
+`Aeration(kla_signal=...)` (a dosing unit as its dose flow with
+`flow_signal=`):
+
+```python
+from aquakin.plant import ExpressionController
+
+ctl = aquakin.Plant("nh4_control", time_unit="d")
+ctl.add_unit(aquakin.CSTRUnit("anoxic", model, volume=1000.0,
+                              input_port_names=["in"], conditions={"T": 293.15}))
+ctl.add_unit(aquakin.CSTRUnit("aerobic", model, volume=1333.0,
+                              input_port_names=["in"], conditions={"T": 293.15},
+                              aeration=aquakin.Aeration(kla_signal="kla_aerobic")))
+ctl.add_unit(ExpressionController(
+    "nh4_loop", model=model, signal_name="kla_aerobic",
+    law="clip(offset + Kp*([SNH] - sp), 0, 240)",
+    constants={"Kp": 5.0, "sp": 25.0, "offset": 120.0},
+))
+ctl.add_influent("feed", model.influent(bsm1_feed, Q=18446.0, T=288.15), to="anoxic.in")
+ctl.connect("anoxic.out", "aerobic.in")
+ctl.connect("aerobic.out", "nh4_loop.measured")   # the stream the law reads
+
+ctl_sol = ctl.solve(t_span=(0.0, 10.0), t_eval=t_eval)
+snh = ctl.stream(ctl_sol, "aerobic.out").C_named("SNH")[-1]
+kla = ctl.signals_at(10.0, ctl_sol.state[-1])["kla_aerobic"]
+print(f"SNH {float(snh):.1f} g N/m³, kLa {float(kla):.0f} 1/d")
+# SNH 32.4 g N/m³, kLa 157 1/d
+```
+
+% invisible-code-block: python
+%     assert f"SNH {float(snh):.1f} g N/m³, kLa {float(kla):.0f} 1/d" == "SNH 32.4 g N/m³, kLa 157 1/d"
+
+A law reads the sensed stream's species in brackets (`[SNH]`), its measured
+channels by name (`TSS`, `COD`, `TN`, `TKN`, `NOx`, `TP`, whose weights follow
+the run's composition parameters), its `constants`, the plant clock `t`, and
+the functions of an expression of time (`clip`, `step`, `min`, `max`, `exp`,
+...). Limits are written into the law with `clip`; there is no `if`. Any other
+name is a signal another unit publishes, so one law can build on another:
+`ExpressionController("tank4_follow", signal_name="kla_tank4",
+law="0.5*kla_aerobic")` senses nothing and follows the loop above. The plant
+computes each controller after the ones it reads, and refuses a cycle. The
+signals are computed from the units' states before the streams are, so a law
+cannot read the sensed stream's flow, and a controller senses only what a
+unit's state sets: a reactor's outlets, or a Takács settler's effluent solubles
+with `soluble_holdup=True` (one wired to a mixer is refused). The DO loop of
+`Aeration(do_setpoint=...)` senses its tank unless `sensor=` names another unit
+or an outlet, `"settler.overflow"`, as a feedback `DosingUnit`'s `sensor=` does.
+The constants are fixed numbers, not plant parameters, so they are not calibrated.
+
+A controller's output is the clean-water kLa, the quantity the blowers deliver,
+as a fixed `kla` is. The tank's `Aeration(alpha=...)` and, with
+`temperature_correction=True`, its `kla_theta` correction scale it into the kLa
+the tank's mass balance applies, and the gases it strips follow that kLa. So a
+fouled tank (`alpha` below 1) under DO control asks its controller for more,
+and reaches `kla_max` sooner. `signals_at` reports the controller's output, the
+clean-water kLa.
+
+## A pump a controller drives
+
+A `SetpointSplitter` pumps a fixed flow out of each port of `output_port_flows`;
+a port of `flow_signals` instead pumps the flow a signal gives, in m³/d on the
+plant's clock (a negative signal pumps nothing). The remainder port takes the
+rest, as before. BSM1's nitrate loop is one: a `PIController` holds the anoxic
+tank's nitrate at 1 g N/m³ by moving the internal recycle, between no flow and
+five times the average inflow (its `out_min` and `out_max` are the pump's range):
+
+```python
+from aquakin.plant import IdealClarifier, PIController, SetpointSplitter
+
+loop = aquakin.Plant("nitrate_loop", time_unit="d")
+loop.add_unit(aquakin.CSTRUnit("anoxic", model, volume=2000.0,
+                               input_port_names=["feed", "ras", "nitrate"],
+                               conditions={"T": 288.15}))
+loop.add_unit(aquakin.CSTRUnit("aerobic", model, volume=4000.0,
+                               input_port_names=["in"], conditions={"T": 288.15},
+                               aeration=aquakin.Aeration(kla=240.0)))
+loop.add_unit(SetpointSplitter("aerobic_split", model, {}, remainder_port="to_clarifier",
+                               flow_signals={"nitrate": "Qa"}))    # the pump follows Qa
+loop.add_unit(IdealClarifier("clarifier", model, underflow_Q=18846.0))
+loop.add_unit(SetpointSplitter("sludge_split", model, {"ras": 18446.0},
+                               remainder_port="was"))
+loop.add_unit(PIController("nitrate_ctrl", model, measured_species="SNO", setpoint=1.0,
+                           Kp=10000.0, Ti=0.025, Tt=0.015, offset=55338.0,
+                           out_min=0.0, out_max=92230.0, signal_name="Qa"))
+loop.add_influent("feed", model.influent(bsm1_feed, Q=18446.0), to="anoxic.feed")
+loop.connect("anoxic", "aerobic")
+loop.connect("aerobic", "aerobic_split")
+loop.connect("aerobic_split.to_clarifier", "clarifier")
+loop.connect("aerobic_split.nitrate", "anoxic.nitrate")
+loop.connect("clarifier.underflow", "sludge_split")
+loop.connect("sludge_split.ras", "anoxic.ras")
+loop.connect("anoxic.out", "nitrate_ctrl.measured")     # the sensor
+
+loop_ss = loop.steady_state()
+sno = loop.states_by_unit(loop_ss.state)["anoxic"][model.species_index["SNO"]]
+qa = loop.signals_at(0.0, loop_ss.state)["Qa"]
+print(f"anoxic SNO {float(sno):.2f} g N/m³, Qa {float(qa):.0f} m³/d")
+# anoxic SNO 1.00 g N/m³, Qa 3097 m³/d
+```
+
+% invisible-code-block: python
+%     assert f"anoxic SNO {float(sno):.2f} g N/m³, Qa {float(qa):.0f} m³/d" == "anoxic SNO 1.00 g N/m³, Qa 3097 m³/d"
+
+The recycle flows are solved exactly at every step with the signal the
+controller gives at that state, so the flows balance round every loop. A pump
+flow that follows a signal is a flow of the plant, not one of its parameters:
+the controller's `setpoint`, gains and limits are the parameters
+(`"nitrate_ctrl.setpoint"`), and a gradient with respect to them runs through
+the pump. In a flowsheet file the setting is written as it is given,
+`flow_signals: {nitrate: Qa}`.

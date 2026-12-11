@@ -219,17 +219,34 @@ class SetpointSplitter(_SplitterBase, NamedConstantsUnit):
     constants : dict[str, float]
         Named numbers the settings written as expressions read (``"Q0 + A*sin(2*pi*t)"`` with ``{"Q0": 385.0, "A": 75.0}``).
         Each is the plant parameter ``"<unit>.<name>"`` (default: none).
+    flow_signals : dict[str, str]
+        Output port name -> control signal whose value is that pump's flow
+        (m³/d), clipped to ``>= 0``: a pump a controller drives, such as BSM1's
+        internal recycle under its nitrate loop (a :class:`PIController` with
+        ``signal_name`` set, its output limits the pump's range). A port is in
+        ``output_port_flows`` or here, not both. The recycle-flow solve reads the
+        signal at the current state, so the flows stay exact (default: none).
     """
 
     output_port_flows: dict[str, float | str]
     remainder_port: str
     constants: dict[str, float] = field(default_factory=dict, metadata={"written_when_set": True})
+    flow_signals: dict[str, str] = field(default_factory=dict, metadata={"written_when_set": True})
 
     def __post_init__(self) -> None:
-        if self.remainder_port in self.output_port_flows:
+        if (
+            self.remainder_port in self.output_port_flows
+            or self.remainder_port in self.flow_signals
+        ):
             raise ValueError(
                 f"SetpointSplitter '{self.name}': remainder_port "
                 f"'{self.remainder_port}' must not also be a setpoint port."
+            )
+        both = sorted(set(self.output_port_flows) & set(self.flow_signals))
+        if both:
+            raise ValueError(
+                f"SetpointSplitter '{self.name}': port(s) {both} have both a setpoint flow "
+                "and a flow_signals entry; give each pump one or the other."
             )
         # The absolute setpoints (a fixed order) are read through one setpoint
         # each, so the recycle-flow rule and the material split share a value.
@@ -241,7 +258,43 @@ class SetpointSplitter(_SplitterBase, NamedConstantsUnit):
 
     @property
     def output_ports(self) -> list[str]:
-        return list(self.output_port_flows.keys()) + [self.remainder_port]
+        return [*self.output_port_flows, self.remainder_port, *self.flow_signals]
+
+    @property
+    def required_signals(self) -> tuple[str, ...]:
+        """The control signals the signal-driven pumps read from the bus."""
+        return tuple(dict.fromkeys(self.flow_signals.values()))
+
+    def flow_signal_names(self) -> tuple[str, ...]:
+        """The signals the flow rule reads
+        (:class:`~aquakin.plant.units.SignalFlowUnit`)."""
+        return self.required_signals
+
+    def scheduled_setpoints(self) -> tuple[str, ...]:
+        """The setpoints that change during a solve: expressions of time and the
+        pumps on a signal (:class:`~aquakin.plant.units.ScheduledSetpointUnit`)."""
+        return (*super().scheduled_setpoints(), *self.flow_signals)
+
+    def _pump_flows(self, params, t, signals) -> dict[str, jnp.ndarray]:
+        """Every pumped port's flow: its setpoint at ``t``, or its signal.
+
+        Raises
+        ------
+        ValueError
+            If a pump follows a signal and ``signals`` is ``None``.
+        """
+        fp = self._flow_params(params)
+        flows = {port: sp.resolve(fp, t) for port, sp in self._flow_setpoints().items()}
+        if self.flow_signals and signals is None:
+            raise ValueError(
+                f"SetpointSplitter '{self.name}' pumps {sorted(self.flow_signals)} at the "
+                "flow of a control signal, but no control-signal bus was supplied; "
+                "solve it inside its plant, whose controller publishes "
+                f"{list(self.required_signals)}."
+            )
+        for port, sig in self.flow_signals.items():
+            flows[port] = jnp.maximum(signals[sig], 0.0)
+        return flows
 
     def compute_outputs(
         self,
@@ -261,8 +314,7 @@ class SetpointSplitter(_SplitterBase, NamedConstantsUnit):
         # -- it must, or the (I-A)x=b probe breaks -- and the two agree wherever the
         # unit is not starved, i.e. at any steady state.)
         s_in = inputs["in"]
-        fp = self._flow_params(params)
-        setpts = {port: sp.resolve(fp, t) for port, sp in self._flow_setpoints().items()}
+        setpts = self._pump_flows(params, t, signals)
         total_set = jnp.zeros(())
         for q in setpts.values():
             total_set = total_set + q
@@ -278,9 +330,9 @@ class SetpointSplitter(_SplitterBase, NamedConstantsUnit):
         flow solve; the conserving scale-down lives in :meth:`compute_outputs`, and
         the two agree wherever the unit is not starved."""
         Q_in = input_flows["in"]
-        fp = self._flow_params(params)
         t = None if ctx is None else ctx.t
-        out = {port: sp.resolve(fp, t) for port, sp in self._flow_setpoints().items()}
+        signals = None if ctx is None else ctx.signals
+        out = self._pump_flows(params, t, signals)
         out[self.remainder_port] = Q_in - sum(out.values())
         return out
 

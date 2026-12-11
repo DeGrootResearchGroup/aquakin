@@ -35,10 +35,15 @@ class FlowContext:
         is run without states.
     t : jnp.ndarray, optional
         The current time.
+    signals : dict, optional
+        The control-signal bus at that state and time, for a unit whose pump
+        flow follows a controller (:class:`SignalFlowUnit`); ``None`` when no
+        unit's flow rule reads it.
     """
 
     state: jnp.ndarray | None = None
     t: jnp.ndarray | None = None
+    signals: dict | None = None
 
 
 def context_state(ctx: FlowContext | None, unit: str) -> jnp.ndarray:
@@ -211,8 +216,10 @@ class Unit(Protocol):
       inlet flows to follow a schedule it declares, checked before a solve (a
       batch-fed SBR).
     - :class:`ScheduledSetpointUnit` (``scheduled_setpoints``) -- names the
-      flow setpoints it has written as expressions of time, which keep the plant
-      from caching its recycle maps.
+      flow setpoints that change during a solve (expressions of time, pumps on a
+      signal), which keep the plant from caching its recycle maps.
+    - :class:`SignalFlowUnit` (``flow_signal_names``) -- its flow rule reads the
+      control-signal bus, so the recycle-flow solve supplies it.
     - :class:`TemperatureSettable` (``set_temperature``) -- its operating
       temperature can be set by :meth:`Plant.set_temperature`.
     - :class:`ReactionBalanceUnit` (``reaction_term`` / ``reaction_volumes`` /
@@ -575,10 +582,11 @@ class InletFlowCheckedUnit(Protocol):
 
 @runtime_checkable
 class ScheduledSetpointUnit(Protocol):
-    """A unit whose flow setpoints may be expressions of time
-    (:class:`~aquakin.plant.flow_setpoint.FlowParameterized`).
+    """A unit whose flow setpoints may change during a solve: expressions of
+    time (:class:`~aquakin.plant.flow_setpoint.FlowParameterized`), or pump
+    flows that follow a control signal (:class:`SignalFlowUnit`).
 
-    ``scheduled_setpoints()`` names the ones that are. The recycle resolver
+    ``scheduled_setpoints()`` names the ones that do. The recycle resolver
     caches the recycle flow map ``A`` and concentration map ``M`` once per solve
     only when they cannot change during it, and a setpoint that varies in time
     can change either (a fraction scales ``A``; any flow sets the mixing weights
@@ -586,6 +594,21 @@ class ScheduledSetpointUnit(Protocol):
     """
 
     def scheduled_setpoints(self) -> tuple[str, ...]: ...
+
+
+@runtime_checkable
+class SignalFlowUnit(Protocol):
+    """A unit whose flow rule reads the control-signal bus: a pump whose flow
+    follows a controller (a recycle pump on a nitrate loop).
+
+    ``flow_signal_names()`` names the signals its ``flow_outputs`` reads. When a
+    plant has such a unit, the recycle-flow solve computes the bus from the
+    states it is given and passes it in :class:`FlowContext`, so the flow rule
+    and the material outputs read one value. A pumped flow does not depend on
+    the unit's inflow, so the flow solve stays affine and exact.
+    """
+
+    def flow_signal_names(self) -> tuple[str, ...]: ...
 
 
 @runtime_checkable

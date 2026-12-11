@@ -105,6 +105,10 @@ SETTING_TYPES = {
         "a mapping of port name to a number or an expression of time (one port per "
         "key; pump flows that may follow a schedule)"
     ),
+    "port_signals": (
+        "a mapping of port name to the name of a control signal (one port per key; "
+        "pumps a controller drives)"
+    ),
     "conditions": "a mapping of condition name to a number (e.g. temperature)",
     "units": (
         "a mapping of ``t``, ``Q``, ``T`` or a species name to the unit its values are "
@@ -503,6 +507,8 @@ def _setting_type(name: str, annotation: str) -> tuple[str, bool]:
         return "scheduled_port_map", optional
     if name == "output_port_ratios":
         return "port_map", optional
+    if name == "flow_signals":
+        return "port_signals", optional
     if base == "Reagent":
         return "reagent", optional
     if re.fullmatch(r"dict\[str, float\]", base):
@@ -806,7 +812,7 @@ def _port_rules(settings: tuple[Setting, ...], fixed: tuple[PortRule, ...]) -> t
         elif s.type == "port_name" and s.name == "input_port":
             rules.append(PortRule("input", "name", s.name, when=s.when))
     for s in settings:
-        if s.type in ("port_map", "scheduled_port_map"):
+        if s.type in ("port_map", "scheduled_port_map", "port_signals"):
             rules.append(PortRule("output", "keys", s.name, when=s.when))
         elif s.type == "port_name" and s.name != "input_port":
             rules.append(PortRule("output", "name", s.name, when=s.when))
@@ -1347,6 +1353,11 @@ def validate_settings(kind: UnitKind, settings: dict) -> None:
         elif t in ("port_map", "number_map", "conditions", "species_values"):
             _check_map(name, value, _is_number, "a name")
             ok = True
+        elif t == "port_signals":
+            _check_map(
+                name, value, lambda v: isinstance(v, str), "a port name", "a signal name (text)"
+            )
+            ok = True
         elif t == "aeration":
             ok = isinstance(value, dict)
             if ok:
@@ -1511,6 +1522,8 @@ def _arguments(kind: UnitKind, settings: dict, models: dict | None = None) -> di
             args[s.name] = list(value) if s.type == "port_names" else tuple(value)
         elif s.type in ("port_map", "conditions", "species_values", "number_map"):
             args[s.name] = {k: float(_number(v)) for k, v in value.items()}
+        elif s.type == "port_signals":
+            args[s.name] = dict(value)
         elif s.type == "records":
             cls = _RECORDS[_base(s.python_type)]
             args[s.name] = tuple(cls(**r) for r in filled_value(s, value))
