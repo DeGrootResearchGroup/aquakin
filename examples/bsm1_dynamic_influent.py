@@ -10,10 +10,6 @@ The recycle pumps hold the plant throughput bounded under the influent swing
 (the fixed-flow-pump model), so the monolithic solve stays efficient rather
 than chasing a near-singular recycle gain. See ``examples/bsm1_dry_weather.py``
 for the open-loop steady-state version.
-
-Note: the shipped influent CSVs are *synthesised* to match the BSM1 statistical
-profile, not the canonical IWA files. For published EQI / OCI comparisons,
-replace the files under ``aquakin/plant/bsm/data/``.
 """
 
 import jax.numpy as jnp

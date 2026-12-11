@@ -990,13 +990,10 @@ steps (Ideal, ~10 s) / ~18k steps (Takács, ~30 s) to a healthy state —
 `test_bsm1_dry_weather_runs` and `test_bsm1_takacs_dry_weather_runs`.
 
 The first plant-wide demonstration target is **BSM1** (Copp 2002 / Alex
-2008) — built by `aquakin.plant.bsm.build_bsm1()`. Three synthesized
-influent CSVs (dry / rain / storm) ship under
-`aquakin/plant/bsm/data/` and load via `load_bsm1_influent()`. The
-synthesized files match BSM1's *statistical* profile but are not the
-canonical IWA files; for quantitative comparison to Alex 2008's
-published EQI / OCI values, users should replace them with the
-official files.
+2008) — built by `aquakin.plant.bsm.build_bsm1()`. The benchmark's three
+influent series (dry / rain / storm) ship under `aquakin/plant/bsm/data/`
+and load via `load_bsm1_influent()`, so dynamic results compare directly
+with the published EQI / OCI values.
 
 **A²O biological-nutrient-removal plant (`aquakin.plant.build_a2o`,
 [`plant/a2o.py`](aquakin/plant/a2o.py)).** The first phosphorus-capable
