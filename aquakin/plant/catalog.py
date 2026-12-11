@@ -1045,6 +1045,36 @@ def _tank_kind() -> UnitKind:
     )
 
 
+def _control_kinds() -> list[UnitKind]:
+    """The controllers and the sensor: the units of the signal bus."""
+    return [
+        _kind(
+            "pi_controller",
+            "PI controller",
+            "control",
+            PIController,
+            exactly_one_of=[("measured_species", "measured_signal")],
+            defaults={"model": None, "measured_species": None},
+            overrides={"input_port": {"when": {"setting": "measured_species"}}},
+        ),
+        _kind(
+            "sensor",
+            "Sensor",
+            "control",
+            Sensor,
+            exactly_one_of=[("measured", "measured_signal")],
+            fixed=(PortRule("input", "fixed", names=("measured",), when={"setting": "measured"}),),
+        ),
+        _kind(
+            "expression_controller",
+            "Expression controller",
+            "control",
+            ExpressionController,
+            fixed=(PortRule("input", "fixed", names=("measured",), when={"setting": "model"}),),
+        ),
+    ]
+
+
 def _build_kinds() -> dict[str, UnitKind]:
     kinds = [
         _influent_kind(),
@@ -1131,30 +1161,7 @@ def _build_kinds() -> dict[str, UnitKind]:
         ),
         _kind("uv", "UV disinfection", "treatment", UVUnit),
         _kind("chlorine_contact", "Chlorine contact tank", "treatment", ChlorineContactUnit),
-        _kind(
-            "pi_controller",
-            "PI controller",
-            "control",
-            PIController,
-            exactly_one_of=[("measured_species", "measured_signal")],
-            defaults={"model": None, "measured_species": None},
-            overrides={"input_port": {"when": {"setting": "measured_species"}}},
-        ),
-        _kind(
-            "sensor",
-            "Sensor",
-            "control",
-            Sensor,
-            exactly_one_of=[("measured", "measured_signal")],
-            fixed=(PortRule("input", "fixed", names=("measured",), when={"setting": "measured"}),),
-        ),
-        _kind(
-            "expression_controller",
-            "Expression controller",
-            "control",
-            ExpressionController,
-            fixed=(PortRule("input", "fixed", names=("measured",), when={"setting": "model"}),),
-        ),
+        *_control_kinds(),
     ]
     return {k.kind: k for k in kinds}
 
@@ -1503,7 +1510,6 @@ def _arguments(kind: UnitKind, settings: dict, models: dict | None = None) -> di
     validate_settings(kind, settings)
 
     given = {k: v for k, v in settings.items() if v is not None}
-    groups = {n for g in kind.exactly_one_of for n in g}
     args: dict[str, Any] = {}
     for s in kind.settings:
         if s.name not in given:
@@ -1513,11 +1519,6 @@ def _arguments(kind: UnitKind, settings: dict, models: dict | None = None) -> di
                         f"'{s.name}' ({s.python_type}) can only be set from Python for now"
                     )
                 raise ValueError(_required(s))
-            if s.name in groups and s.default is not None:
-                # Skipped, so the class's own default applies. A member whose default
-                # is None is passed None, so one the class takes positionally (a
-                # PIController's measured_species) may be left unset.
-                continue
             if s.type == "unsupported":
                 continue
             value = s.default
