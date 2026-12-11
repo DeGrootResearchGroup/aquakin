@@ -36,6 +36,7 @@ from aquakin.plant._constants import (
     lumped_tss_weights,
     tss_concentration,
 )
+from aquakin.plant.influent import influent_over_times
 from aquakin.plant.metrics import (
     derived_BOD,
     derived_COD,
@@ -577,11 +578,7 @@ def sludge_metrics(
     # vmapped evaluation over the save times: a stack of one stream per save
     # time compiles a program with an operand per time, which on a 609-day
     # BSM2 run saved every 15 min (about 35,000 times) took tens of GB.
-    def _flow_and_concentrations(ti):
-        stream = influent.at(ti)
-        return stream.Q, stream.C
-
-    inf_Q, inf_C = jax.vmap(_flow_and_concentrations)(jnp.asarray(solution.t_native))
+    inf_Q, inf_C, _ = influent_over_times(influent, solution.t_native)
     # inf_Q: (n_t,), inf_C: (n_t, n_species)
     Q_mean = float(time_average(inf_Q, t))
     HRT = reactor_volume / (Q_mean + EPS_Q)  # days
