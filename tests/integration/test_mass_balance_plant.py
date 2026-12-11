@@ -231,6 +231,33 @@ def test_digester_exports_biogas_cod_and_no_nitrogen_gas():
     )
 
 
+def test_digester_held_balance_counts_no_nitrogen_gas_and_holds_its_inventory():
+    """Held at one state, the digester changes no inventory, so its accumulation
+    is zero, and its inventory is each state times the volume it lives in (the
+    liquid volume, ``V_gas`` for the headspace) times its content; N, which it
+    does not export as gas, has no gas term at all."""
+    from tests.helpers import held_solution
+
+    adm1 = aquakin.load_model("adm1")
+    dig = _digester(adm1)
+    p = Plant("dig", time_unit="d")
+    p.add_unit(dig)
+    p.add_influent("feed", adm1.influent(Q=170.0), to="digester.feed")
+    sol = held_solution(p, 5, t_end=0.5)
+    mb = p.mass_balance(sol, components=("COD", "N"))
+    assert mb["N"].gas == 0.0
+    assert mb["COD"].accumulation_by_unit["digester"] == 0.0
+
+    params = adm1.default_parameters()
+    state = np.asarray(dig.initial_state())
+    cod = np.asarray(canonical_content(adm1, "COD", electron_acceptor_cod=False, params=params))
+    vol = np.full(adm1.n_species, 3400.0)
+    for sp in ("S_gas_h2", "S_gas_ch4", "S_gas_co2"):
+        vol[adm1.species_index[sp]] = float(params[adm1.param_index["V_gas"]])
+    inventory = dig.component_inventory(state, {"COD": cod}, params)["COD"]
+    assert inventory == pytest.approx(float(np.sum(state * vol * cod)), rel=1e-12)
+
+
 def test_unit_capabilities_for_the_gas_term():
     """Every kinetic unit declares ReactionBalanceUnit and every aerating one
     OxygenTransferUnit (the SBR included); a non-reactive unit declares neither,
@@ -468,3 +495,52 @@ def test_mass_balance_breaks_each_total_down_by_where_it_happens():
     # each tank's part is its own inventory change
     for unit in ("first", "second"):
         assert cod.accumulation_by_unit[unit] != 0.0
+
+
+def test_mass_balance_evaluates_each_series_once_over_many_save_times(asm1, monkeypatch):
+    """The influent, the dose signal and the reaction volumes are each evaluated
+    over the whole time grid at once, a fixed number of calls whatever the
+    number of save times (a loop with one call per save time took minutes on a
+    long run saved every 15 min). The terms are still the trapezoid integrals of
+    the interpolated influent, the dose rebuilt at each saved state, and the
+    aeration and reaction terms times the tank volume."""
+    from aquakin.plant.balance import oxygen_transfer_history, unit_terms
+    from aquakin.plant.influent import InfluentSeries
+    from tests.helpers import count_calls, dosed_tank_plant, held_solution
+
+    plant, ts, Q, C = dosed_tank_plant(asm1)
+    counted = [count_calls(monkeypatch, owner, name) for owner, name in (
+        (InfluentSeries, "at"), (Plant, "signals_at"), (CSTRUnit, "reaction_volumes"))]
+    plant.mass_balance(held_solution(plant, 20), effluent_ports=["tank.out"])
+    short = [len(calls) for calls in counted]
+    for calls in counted:
+        calls.clear()
+    sol = held_solution(plant, 200)
+    mb = plant.mass_balance(sol, effluent_ports=["tank.out"])
+    assert [len(calls) for calls in counted] == short
+    assert all(short)  # each was read, so the counts above are of something
+
+    params = plant.default_parameters()
+    tn = np.asarray(sol.t_native)
+    cod = np.asarray(canonical_content(asm1, "COD", electron_acceptor_cod=False,
+                                       params=plant._params_for_unit("tank", params)))
+    Q_t = np.interp(tn, ts, Q)
+    C_t = np.stack([np.interp(tn, ts, C[:, j]) for j in range(C.shape[1])], axis=1)
+    np.testing.assert_allclose(mb["COD"].inflow_by_source["feed"],
+                               np.trapezoid(Q_t * (C_t @ cod), tn), rtol=1e-12)
+    dose = plant.units["carbon"]
+    dose_params = plant._params_for_unit("carbon", params)
+    Q_dose = [float(dose.dose_flow(plant.signals_at(ti, row, params), dose_params))
+              for ti, row in zip(tn, sol.state, strict=True)]
+    np.testing.assert_allclose(
+        mb["COD"].inflow_by_source["carbon"],
+        np.trapezoid(np.asarray(Q_dose) * float(np.asarray(dose.reagent.composition) @ cod), tn),
+        rtol=1e-12)
+    V = np.full(asm1.n_species, 1000.0)
+    oxygen = np.asarray(oxygen_transfer_history(plant, sol, params, ["tank"])["tank"][0])
+    np.testing.assert_allclose(mb.gas_detail["aeration_O2"], np.trapezoid(oxygen @ V, tn),
+                               rtol=1e-12)
+    react = np.asarray(unit_terms(plant, sol, params, ["tank"],
+                                  lambda u, t, s, i, sig, p: u.reaction_term(s, i, p, sig))["tank"])
+    np.testing.assert_allclose(mb.gas_detail["reaction_COD"],
+                               -np.trapezoid(react @ (cod * V), tn), rtol=1e-12)

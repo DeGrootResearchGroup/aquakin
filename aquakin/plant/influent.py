@@ -43,6 +43,8 @@ from aquakin.utils.units import (
 )
 
 if TYPE_CHECKING:  # pragma: no cover
+    from jax.typing import ArrayLike
+
     from aquakin.core.model import CompiledModel
     from aquakin.plant.characterize import LabRecord
 
@@ -1061,6 +1063,40 @@ class InfluentExpression:
             model=self.model,
             scalars=make_scalars(T=T),
         )
+
+
+def influent_over_times(
+    feed: InfluentSeries | InfluentExpression, t: ArrayLike
+) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray | None]:
+    """A feed's flow, concentrations and temperature at every time of ``t``.
+
+    One :func:`jax.vmap` of the feed's ``at`` over the times, the one way
+    post-processing reads a feed over a time grid: a call of ``at`` per time
+    costs a dispatch each, minutes on a long run saved every 15 minutes.
+
+    Parameters
+    ----------
+    feed : InfluentSeries or InfluentExpression
+        The feed.
+    t : array-like
+        The times, on the feed's clock, shape ``(n_t,)``.
+
+    Returns
+    -------
+    Q : jnp.ndarray
+        The flow, shape ``(n_t,)``.
+    C : jnp.ndarray
+        The concentrations, shape ``(n_t, n_species)``.
+    T : jnp.ndarray or None
+        The temperature, shape ``(n_t,)``, or ``None`` when the feed carries
+        none.
+    """
+
+    def parts(time):
+        stream = feed.at(time)
+        return stream.Q, stream.C, stream.scalars.get("T")
+
+    return jax.vmap(parts)(jnp.asarray(t, dtype=float))
 
 
 def written_clock(feed: InfluentSeries | InfluentExpression) -> str | None:
