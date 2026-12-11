@@ -39,7 +39,15 @@ import sys
 import tempfile
 from pathlib import Path
 
-from _test_changes import changed_files, git, is_test_file, merge_base, source_at, test_functions
+from _test_changes import (
+    changed_files,
+    default_base,
+    git,
+    is_test_file,
+    merge_base,
+    source_at,
+    test_functions,
+)
 
 #: The package source put back to the merge base.
 SOURCE = ("aquakin/", "aquakin_ui/")
@@ -167,7 +175,9 @@ def verdict(code: int) -> tuple[bool, str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--base", default="origin/main", help="branch compared with")
+    parser.add_argument(
+        "--base", help="branch compared with (default: main of the upstream repository's remote)"
+    )
     parser.add_argument(
         "--report-only", action="store_true", help="report but exit 0 (owner approved)"
     )
@@ -177,6 +187,7 @@ def main(argv: list[str] | None = None) -> int:
         help="only print is_fix=true or is_fix=false (a GitHub step output) and exit 0",
     )
     args = parser.parse_args(argv)
+    args.base = args.base or default_base()
     base_sha = merge_base(args.base)
     changed = changed_files(base_sha)
     if args.detect:

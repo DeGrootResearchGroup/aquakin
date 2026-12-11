@@ -9,8 +9,15 @@ The git plumbing and the AST reading of test functions live here once.
 from __future__ import annotations
 
 import ast
+import re
 import subprocess
 from pathlib import Path
+
+#: The repository pull requests merge into. A clone may call it ``origin`` (CI,
+#: a direct clone) or something else, with ``origin`` a personal fork.
+UPSTREAM = "DeGrootResearchGroup/aquakin"
+
+_UPSTREAM_URL = re.compile(rf"github\.com[:/]{re.escape(UPSTREAM)}(\.git)?/?$", re.IGNORECASE)
 
 
 def git(*args: str, cwd: Path | None = None) -> str:
@@ -18,6 +25,28 @@ def git(*args: str, cwd: Path | None = None) -> str:
     return subprocess.run(
         ["git", *args], capture_output=True, text=True, check=True, cwd=cwd
     ).stdout
+
+
+def default_base(cwd: Path | None = None) -> str:
+    """The upstream ``main`` to compare a branch with when no ``--base`` is given.
+
+    ``<remote>/main`` for the remote whose fetch URL is the upstream repository,
+    ``origin`` first when several are; ``origin/main`` when none is. A clone whose
+    ``origin`` is a fork usually has a stale ``origin/main``, and a merge base taken
+    from it brings in files the branch never touched.
+    """
+    try:
+        rows = git("remote", "-v", cwd=cwd).splitlines()
+    except subprocess.CalledProcessError:
+        return "origin/main"
+    names = [
+        name
+        for name, url, kind in (row.split() for row in rows if len(row.split()) == 3)
+        if kind == "(fetch)" and _UPSTREAM_URL.search(url)
+    ]
+    if not names:
+        return "origin/main"
+    return ("origin" if "origin" in names else names[0]) + "/main"
 
 
 def merge_base(base: str, head: str = "HEAD", cwd: Path | None = None) -> str:

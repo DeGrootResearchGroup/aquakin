@@ -25,8 +25,9 @@ docstrings, blank lines) are not counted. The script exits 1 when the covered
 share is below ``--fail-under`` (100 by default), printing each line to look
 at.
 
-The diff is taken from the merge base with ``--base`` (``origin/main`` by
-default) to the working tree, so uncommitted edits are included. Untracked files
+The diff is taken from the merge base with ``--base`` to the working tree, so
+uncommitted edits are included. The default base is ``main`` of the remote that
+is the upstream repository, whatever the clone calls it. Untracked files
 are not in that diff, so an untracked Python file under the packages is named
 and fails the check: commit it, or mark it intended-to-add with
 ``git add -N <file>`` so its lines are counted.
@@ -41,6 +42,8 @@ import sys
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from _test_changes import default_base
 
 #: The packages coverage is measured over (``[tool.coverage.run] source_pkgs``).
 PACKAGES = ("aquakin/", "aquakin_ui/")
@@ -232,10 +235,13 @@ def _ranges(numbers: list[int]) -> str:
 def main(argv: list[str] | None = None) -> int:
     """Print the branch's patch coverage; return 1 when it is below the target."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--base", default="origin/main", help="branch to compare against")
+    parser.add_argument(
+        "--base", help="branch compared with (default: main of the upstream repository's remote)"
+    )
     parser.add_argument("--coverage", default="coverage.xml", help="Cobertura report to read")
     parser.add_argument("--fail-under", type=float, default=100.0, help="required percentage")
     args = parser.parse_args(argv)
+    args.base = args.base or default_base()
 
     report_path = Path(args.coverage)
     if not report_path.is_file():

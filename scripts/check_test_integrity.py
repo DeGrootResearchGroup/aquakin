@@ -58,7 +58,15 @@ import re
 import sys
 from dataclasses import dataclass
 
-from _test_changes import changed_files, git, is_test_file, merge_base, source_at, test_functions
+from _test_changes import (
+    changed_files,
+    default_base,
+    git,
+    is_test_file,
+    merge_base,
+    source_at,
+    test_functions,
+)
 
 #: Paths outside ``tests/`` whose changes are read: the root pytest
 #: configuration and the scripts whose ``RECORDED`` tables are ratchets.
@@ -434,7 +442,9 @@ def integrity_findings(base: str, head: str = "HEAD") -> list[Finding]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--base", default="origin/main", help="branch compared with")
+    parser.add_argument(
+        "--base", help="branch compared with (default: main of the upstream repository's remote)"
+    )
     parser.add_argument("--head", default="HEAD", help="commit checked")
     parser.add_argument(
         "--report-only",
@@ -447,6 +457,7 @@ def main(argv: list[str] | None = None) -> int:
         help="list the changed recorded numbers but pass on them (numbers-changed-approved)",
     )
     args = parser.parse_args(argv)
+    args.base = args.base or default_base()
     weakened = _report_weakened(integrity_findings(args.base, args.head), args.report_only)
     numbers = _report_numbers(golden_findings(args.base, args.head), args.numbers_approved)
     return 1 if weakened or numbers else 0
