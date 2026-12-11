@@ -18,6 +18,8 @@ import pytest
 import aquakin
 from aquakin import IntegratorConfig
 from aquakin.plant import CSTRUnit, MixerUnit, Plant
+from aquakin.plant.errors import NoModelError
+from aquakin.plant.units import stream_model
 from tests.helpers import constant_feed
 
 
@@ -93,6 +95,29 @@ def test_unit_model_requires_model_attribute(simple_model):
     plant.units["modelless"] = object()  # has no .model attribute
     with pytest.raises(KeyError, match="has no 'model' attribute"):
         plant._unit_model("modelless")
+
+
+def test_a_unit_with_an_outlet_but_no_model_is_named_when_its_model_is_needed(simple_model):
+    """A unit whose ``model`` is None (as a controller sensing nothing has)
+    wired as a stream source: connecting it needs its model for the translator
+    default, and the error names the unit and the need, a ``NoModelError``
+    (a ``KeyError``), rather than failing on ``None``."""
+    plant = _single_cstr_plant(simple_model)
+    mix = MixerUnit(name="mix", model=simple_model, input_port_names=["in"])
+    mix.model = None
+    plant.add_unit(mix)
+    with pytest.raises(
+        NoModelError,
+        match=r"Unit 'mix' handles no stream \(it has no 'model' attribute, or it is None\), "
+        r"so it cannot infer a translator default",
+    ):
+        plant.connect("mix.out", "tank.inlet")
+    assert issubclass(NoModelError, KeyError)
+
+
+def test_stream_model_returns_the_model_a_unit_carries(simple_model):
+    mix = MixerUnit(name="mix", model=simple_model, input_port_names=["in"])
+    assert stream_model(mix, "mix", "be read") is simple_model
 
 
 # ----- aeration / dosing controller materialization ------------------------

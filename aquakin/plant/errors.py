@@ -26,6 +26,15 @@ class UnknownPortError(KeyError):
     """A known unit has no input/output port of the requested name."""
 
 
+class NoModelError(KeyError):
+    """A unit that handles no stream was asked for its model.
+
+    A controller sensing nothing, or a sensor lagging a signal, has no model
+    (``model`` is ``None`` or absent). A :class:`KeyError`, as the plant's
+    earlier guard for a unit without a ``model`` attribute was.
+    """
+
+
 class WiringError(ValueError):
     """A structurally invalid connection or an unsupported unit request.
 

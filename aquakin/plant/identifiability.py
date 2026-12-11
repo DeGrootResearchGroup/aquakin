@@ -97,6 +97,7 @@ from aquakin.plant.calibrate import (
     measured,
 )
 from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
+from aquakin.plant.units import stream_model
 from aquakin.progress import report
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -772,7 +773,7 @@ def _union_columns(plant: Plant, sensor_sets):
         for key, endpoint, m in pieces:
             if key in offsets:
                 continue
-            n = plant.units[key[0]].model.n_species
+            n = stream_model(plant.units[key[0]], key[0], "be a sensor").n_species
             extra = 2 if key in temperature else 1
             whole = np.concatenate([np.eye(n), np.zeros((n, extra))], axis=1)
             flow = np.zeros(n + extra)

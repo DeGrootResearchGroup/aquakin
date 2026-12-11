@@ -73,6 +73,7 @@ from aquakin.plant.digester import ADM1DigesterUnit
 from aquakin.plant.headspace import HeadspaceDigesterUnit
 from aquakin.plant.errors import (
     NoDigesterError,
+    NoModelError,
     UnitsError,
     UnknownPortError,
     UnknownUnitError,
@@ -241,6 +242,7 @@ __all__ = [
     "MeasureSyntaxError",
     "MixerUnit",
     "NoDigesterError",
+    "NoModelError",
     "OperatingCost",
     "PIController",
     "PTCResult",

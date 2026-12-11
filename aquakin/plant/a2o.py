@@ -45,6 +45,7 @@ from aquakin.plant.cstr import Aeration, CSTRUnit
 from aquakin.plant.dosing import DosingUnit, Reagent
 from aquakin.plant.mixer import MixerUnit, SetpointSplitter
 from aquakin.plant.plant import Plant
+from aquakin.plant.units import stream_model
 
 if TYPE_CHECKING:  # pragma: no cover
     import jax.numpy as jnp
@@ -201,7 +202,7 @@ def a2o_warm_start(plant: Plant) -> jnp.ndarray:
     reactors = plant.activated_sludge_reactors()
     if not reactors:  # pragma: no cover - a build_a2o plant always has reactors
         raise ValueError("no activated-sludge reactor found in the plant")
-    model = plant.units[reactors[0]].model
+    model = stream_model(plant.units[reactors[0]], reactors[0], "seed a warm start")
     ml = model.concentrations(with_lumped_tss(model, A2O_WARM_REACTOR_COMPOSITION), base="zero")
     return plant.initial_state(overrides=dict.fromkeys(reactors, ml))
 

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, TypeVar, runtim
 import jax.numpy as jnp
 
 from aquakin.plant.coupling import CouplingAware
+from aquakin.plant.errors import NoModelError
 from aquakin.plant.streams import Stream
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -95,6 +96,41 @@ def unit_model(unit: object) -> CompiledModel | None:
         The unit's model, ``None`` when it has none.
     """
     return getattr(unit, "model", None)
+
+
+def stream_model(unit: object, name: str, need: str) -> CompiledModel:
+    """The model of the streams ``unit`` handles, for a reader that needs one.
+
+    Every unit with a stream port carries a model; only a unit that handles no
+    stream (a controller sensing nothing) has none, and asking it for one is an
+    error that names the unit and what needed the model.
+
+    Parameters
+    ----------
+    unit : object
+        A plant unit.
+    name : str
+        Its name in the plant, for the message.
+    need : str
+        What the model is needed for, completing "so it cannot ..." in the
+        message (``"seed its recycle stream"``).
+
+    Returns
+    -------
+    CompiledModel
+
+    Raises
+    ------
+    NoModelError
+        If the unit has no model.
+    """
+    model = unit_model(unit)
+    if model is None:
+        raise NoModelError(
+            f"Unit '{name}' handles no stream (it has no 'model' attribute, or it "
+            f"is None), so it cannot {need}."
+        )
+    return model
 
 
 def unit_as(units: Mapping[str, object], name: str, kind: type[_Kind]) -> _Kind:
@@ -265,7 +301,7 @@ class Unit(Protocol):
     # Read-only: the plant reads these, and a unit may derive them (a
     # ``@property``); declaring them as properties accepts a plain attribute too.
     @property
-    def model(self) -> CompiledModel: ...
+    def model(self) -> CompiledModel | None: ...
 
     @property
     def state_size(self) -> int: ...
@@ -450,7 +486,7 @@ def sensed_concentration(
     jnp.ndarray
         ``(n_species,)``.
     """
-    model = unit.model
+    model = stream_model(unit, unit.name, "be sensed")
     feed = Stream(Q=jnp.ones(()), C=jnp.zeros((model.n_species,)), model=model)
     inputs = dict.fromkeys(unit.input_ports, feed)
     return unit.compute_outputs(t, state, inputs, params, signals)[port].C

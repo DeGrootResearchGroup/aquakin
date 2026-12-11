@@ -81,7 +81,7 @@ share by-name accessors: `C_named`, `C_named_many`, `final_named`, `final`,
 | Control a unit with a law written as an expression | `aquakin.plant.ExpressionController`, read by `Aeration(kla_signal=...)` or `aquakin.plant.DosingUnit(flow_signal=...)` |
 | Write a unit of your own | `Unit` (the protocol every unit satisfies) |
 | Build the IWA benchmark plants | `aquakin.plant.bsm.build_bsm1`, `aquakin.plant.bsm.build_bsm1_closed_loop` (with `aquakin.plant.bsm.bsm1_do_aeration`), `aquakin.plant.bsm.build_bsm2`, `aquakin.plant.bsm.load_bsm1_influent`, `aquakin.plant.bsm.load_bsm2_influent` |
-| Catch wiring mistakes | `WiringError`, `UnknownUnitError`, `UnknownPortError` |
+| Catch wiring mistakes | `WiringError`, `UnknownUnitError`, `UnknownPortError`, `NoModelError` |
 | Move water between units | `Stream`, `InfluentSeries` |
 | Read a plant result | `PlantSolution`, `PlantCheck` |
 | Save a run to a folder and read it back a slice at a time | `PlantSolution.save`; `load_results` → `SavedResults`; `ResultsError` |

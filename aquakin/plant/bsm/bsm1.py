@@ -194,7 +194,7 @@ def _add_internal_recycle(plant: Plant, model, Qa: float, Q_avg: float, nitrate_
     if nitrate_species is not None:
         fixed, signals = {}, {"internal_recycle": BSM1_INTERNAL_RECYCLE_SIGNAL}
         plant.add_unit(
-            PIController(  # pyright: ignore[reportArgumentType] -- Unit declares model non-optional; a controller's may be None (units.unit_model)
+            PIController(
                 name="nitrate_control",
                 model=model,
                 measured_species=nitrate_species,

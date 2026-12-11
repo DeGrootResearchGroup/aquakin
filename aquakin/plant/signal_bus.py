@@ -24,6 +24,7 @@ from aquakin.plant.units import (
     SpeciesReader,
     StateSensor,
     sensed_concentration,
+    stream_model,
 )
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -229,7 +230,7 @@ def producer_inputs(
             signals,
         )
         sensed_outputs[(conn.from_unit, conn.from_port)] = Stream(
-            Q=jnp.zeros(()), C=C, model=src.model
+            Q=jnp.zeros(()), C=C, model=stream_model(src, conn.from_unit, "be sensed")
         )
     return plant._collect_inputs(name, sensed_outputs, {})
 

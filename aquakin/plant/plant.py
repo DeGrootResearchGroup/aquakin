@@ -95,6 +95,7 @@ from aquakin.plant.units import (
     TemperatureSettable,
     Unit,
     UnitGroup,
+    stream_model,
     unit_as,
     unit_model,
 )
@@ -939,18 +940,13 @@ class Plant:
         self._recycle_keys = [(src, c.from_port) for src, c in forced + auto_cut]
         self._recycle_seeds = {}
         for src, c in auto_cut:
-            net = self.units[src].model
+            net = stream_model(self.units[src], src, "seed its recycle stream")
             self._recycle_seeds[(src, c.from_port)] = Stream(
                 Q=jnp.asarray(0.0), C=net.default_concentrations(), model=net
             )
 
     def _unit_model(self, unit_name: str) -> CompiledModel:
-        unit = self.units[unit_name]
-        if not hasattr(unit, "model"):
-            raise KeyError(
-                f"Unit '{unit_name}' has no 'model' attribute; cannot infer translator default."
-            )
-        return unit.model
+        return stream_model(self.units[unit_name], unit_name, "infer a translator default")
 
     # ----- layout ----------------------------------------------------------
 
@@ -1421,7 +1417,7 @@ class Plant:
                 f"plant.stream(sol, ...) instead). Concentration units: "
                 f"{indexable}."
             )
-        return list(u.model.species)
+        return list(stream_model(u, unit, "list its species").species)
 
     def _params_for_unit(self, unit_name: str, params_full: jnp.ndarray) -> jnp.ndarray:
         """Slice out one unit's parameters: its kinetic model block, then (for
@@ -1976,7 +1972,8 @@ class Plant:
         Q, C = streams[(unit, port)]
         T = temperatures.get((unit, port))
         org = organisms.get((unit, port))
-        return StreamSeries(t=solution.t, Q=Q, C=C, model=self.units[unit].model, org=org, T=T)
+        model = stream_model(self.units[unit], unit, "label a stream")
+        return StreamSeries(t=solution.t, Q=Q, C=C, model=model, org=org, T=T)
 
     def register_stream(self, name: str, endpoint: str) -> Plant:
         """Register a **semantic name** for an output ``"unit.port"`` endpoint.

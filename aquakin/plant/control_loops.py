@@ -165,7 +165,7 @@ def materialize_control_loops(self: Plant) -> None:
             model = loop.model if loop.model is not None else self.units[sensor_unit].model
             species, signal = s.measured_species, None
         self.add_unit(
-            PIController(  # pyright: ignore[reportArgumentType] -- Unit declares model non-optional; a controller's may be None (units.unit_model)
+            PIController(
                 name=loop.controller_name,
                 model=model,
                 measured_species=species,
