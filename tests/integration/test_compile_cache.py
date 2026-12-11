@@ -299,6 +299,44 @@ def test_plant_different_signature_compiles_separately(make_cstr_plant):
     assert len(plant._jit_cache) == 2
 
 
+@pytest.mark.parametrize("forward_fast", [False, True], ids=["diffrax", "forward_fast"])
+def test_a_plant_solve_over_a_new_window_compiles_nothing(
+    make_cstr_plant, xla_compiles, forward_fast
+):
+    """A plant solved window by window (a chunked run, a receding horizon)
+    compiles once: the span is an argument of the compiled solve, not part of
+    its key, so once the plant has solved with and without a ``t_eval`` of a
+    length, a solve over another window compiles nothing and adds no cache
+    entry. Each window is the closed form of the tank,
+    ``A(t) = a + (A0 - a) exp(-s (t - t0))`` with ``s = 0.1 + k``, ``a = 0.1 / s``.
+    """
+    plant = make_cstr_plant()
+    p = plant.default_parameters()
+    A0 = 0.2
+    s = 0.1 + float(p[0])
+    a = 0.1 / s
+    opts = dict(params=p, y0=jnp.array([A0, 0.0]), rtol=1e-10, atol=1e-12)
+
+    def window(t0, t1):
+        end = plant.solve((t0, t1), forward_fast=forward_fast, **opts).state
+        mid = plant.solve(
+            (t0, t1), t_eval=jnp.array([0.5 * (t0 + t1), t1]), forward_fast=forward_fast, **opts
+        ).state
+        return np.asarray(end)[-1, 0], np.asarray(mid)[:, 0]
+
+    window(0.0, 1.0)
+    entries = len(plant._jit_cache)
+    xla_compiles.clear()
+    for t0, t1 in ((1.0, 2.0), (2.0, 3.0), (3.5, 7.0)):
+        end, mid = window(t0, t1)
+        exact = a + (A0 - a) * np.exp(-s * np.asarray([0.5, 1.0]) * (t1 - t0))
+        # An adaptive solve at rtol = 1e-10: two decades above it.
+        assert end == pytest.approx(exact[-1], rel=1e-8)
+        np.testing.assert_allclose(mid, exact, rtol=1e-8)
+    assert xla_compiles == []
+    assert len(plant._jit_cache) == entries
+
+
 def test_plant_solve_grad_bypasses_cache(make_cstr_plant):
     """A traced plant solve (jax.grad) bypasses the cache: it adds no entry to
     the one the eager solve compiled, and the gradient is the closed form.

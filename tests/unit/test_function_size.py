@@ -88,7 +88,7 @@ RECORDED_PARAMS = {
     "aquakin/plant/characterize.py::characterize_influent": 12,
     "aquakin/plant/characterize.py::fractionate": 9,
     "aquakin/plant/design.py::size_activated_sludge": 10,
-    "aquakin/plant/dynamic_solve.py::_build_jitted_solve": 13,
+    "aquakin/plant/dynamic_solve.py::_build_jitted_solve": 10,
     "aquakin/plant/dynamic_solve.py::_solve_forward_fast": 10,
     "aquakin/plant/dynamic_solve.py::_solve_jax_adjoint": 18,
     "aquakin/plant/dynamic_solve.py::_solve_stable_adjoint": 18,

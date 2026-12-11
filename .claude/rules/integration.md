@@ -181,10 +181,12 @@ recompile (timings: `docs/plant_performance.md`; the plant's caches:
   batch key carries only the `t_eval` shape, the PFR key its fixed geometry);
   `BiofilmReactor` keeps a per-instance cache.
 - **Times are runtime arguments, never baked into a compiled solve or its
-  key**: the batch and biofilm `t0` / `t1`, the particle track's sample times
+  key**: the batch, biofilm and plant `t0` / `t1` (the plant's diffrax,
+  `forward_fast` and sensitivity solves), the particle track's sample times
   and fields, a segment's bounds, `y0`, `args`. So a solve to a new end time (a
-  Fisher information to a new last sample, a sweep over durations) or an
-  ensemble of same-shape tracks compiles once. The batch and biofilm reactors
+  Fisher information to a new last sample, a sweep over durations), a plant
+  run window by window, or an ensemble of same-shape tracks compiles once.
+  The batch and biofilm reactors and the plant's diffrax forward solve
   jit their solve through `jitted_span_solve` (`_solver.py`), which takes the
   span and an optional `t_eval` at call time; a reactor with the same shape of
   solve uses it rather than writing one jitted body per `SaveAt`.
