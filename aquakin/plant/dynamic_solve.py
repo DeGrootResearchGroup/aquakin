@@ -39,7 +39,11 @@ from aquakin.integrate._config import (
     STABLE_REVERSE_DIFF,
     stable_adjoint_step_budget,
 )
-from aquakin.integrate._solver import check_solve_result, warn_if_dtmax_not_rescaled
+from aquakin.integrate._solver import (
+    check_solve_result,
+    jitted_span_solve,
+    warn_if_dtmax_not_rescaled,
+)
 from aquakin.integrate.colored_jacobian import wants_colored_jacobian
 from aquakin.integrate.discrete_adjoint import esdirk_adjoint_solve, esdirk_adjoint_trajectory
 from aquakin.integrate.events import (
@@ -778,22 +782,20 @@ def _solve_forward_fast(
     rf = self._colored.forward_root_finder(t0, y0, params, rtol, atol)
     if rf is not None:
         te = t_eval if t_eval is not None else jnp.asarray([float(t1)])
+        # The span and save times are runtime arguments, so the key holds only
+        # the save grid's length and the settings: a new window compiles nothing.
         fkey = (
             "forward_fast",
-            t0,
-            t1,
             tuple(te.shape),
             concrete_settings_key(rtol, atol, None, None, max_steps),
             self._recycle._recycle_map_constant,
         )
         jitted = self._solve_cache.get("jit", fkey)
         if jitted is None:
-            jitted = self._build_jitted_forward_fast(
-                rf, t0, t1, rtol=rtol, atol=atol, max_steps=max_steps
-            )
+            jitted = self._build_jitted_forward_fast(rf, rtol=rtol, atol=atol, max_steps=max_steps)
             self._solve_cache.put("jit", fkey, jitted)
         with friendly_solve_errors(what="plant forward_fast solve"):
-            ts, ys, result = jitted(y0, params, te)
+            ts, ys, result = jitted(y0, params, jnp.asarray(t0), jnp.asarray(t1), te)
             ts, ys = check_solve_result(
                 result, (ts, ys), max_steps=max_steps, what="plant forward_fast solve"
             )
@@ -869,7 +871,9 @@ def _solve_jax_adjoint(
     )
 
     settings = concrete_settings_key(rtol, atol, adjoint, dtmax, max_steps)
-    sig = (t0, t1, None if t_eval is None else tuple(t_eval.shape))
+    # The span and save times are runtime arguments of the compiled solve, so
+    # the key holds only the save grid's length: a new window compiles nothing.
+    grid = None if t_eval is None else tuple(t_eval.shape)
     # The solver is keyed by class name: a fresh stock solver instance (the
     # common case) shares the cache with another of the same class, while a
     # different class (Kvaerno3 vs the default Kvaerno5) keys separately. A
@@ -887,14 +891,11 @@ def _solve_jax_adjoint(
     cache_key = (
         None
         if (settings is None or event is not None or progress_meter is not None)
-        else (sig, settings, solver_key, factormax, recycle_key, colored_active, order)
+        else ("forward", grid, settings, solver_key, factormax, recycle_key, colored_active, order)
     )
     jitted = self._solve_cache.get("jit", cache_key)
     if jitted is None:
         jitted = self._build_jitted_solve(
-            t0,
-            t1,
-            t_eval is not None,
             event=event,
             rtol=rtol,
             atol=atol,
@@ -911,10 +912,7 @@ def _solve_jax_adjoint(
             self._solve_cache.put("jit", cache_key, jitted, adjoint)
 
     with friendly_solve_errors(what="plant solve"):
-        if t_eval is None:
-            ts, ys, result = jitted(y0, params)
-        else:
-            ts, ys, result = jitted(y0, params, t_eval)
+        ts, ys, result = jitted(y0, params, None, jnp.asarray(t0), jnp.asarray(t1), t_eval)
         ts, ys = check_solve_result(result, (ts, ys), max_steps=max_steps, what="plant solve")
     return self._finalize_solution(ts, ys, time_factor=time_factor, time_unit=time_unit)
 
@@ -1046,9 +1044,6 @@ def _event_segment_solver(self, settings, events, *, has_t_eval):
 
 def _build_jitted_solve(
     self,
-    t0,
-    t1,
-    has_t_eval,
     *,
     event,
     rtol,
@@ -1061,14 +1056,15 @@ def _build_jitted_solve(
     factormax=None,
     order=5,
 ):
-    """Build the jit-compiled forward solve for one call signature.
+    """Build the jit-compiled forward solve for one set of solver settings.
 
-    The returned ``_solve`` closes over the (static) plant RHS and the solver
-    settings; ``y0``/``params``/``t_eval`` are its runtime arguments, so the
-    same compiled solve serves any parameter or initial-state vector of the
-    cached shapes (the parameter-sweep case). ``t_eval`` is a runtime
-    argument (not baked in) so different save times of the same shape reuse
-    one compile.
+    The returned solve closes over the (static) plant RHS and the solver
+    settings; ``y0``, ``params``, the span ``t0`` / ``t1`` and ``t_eval`` are
+    its runtime arguments (:func:`~aquakin.integrate._solver.jitted_span_solve`,
+    called as ``solve(y0, params, None, t0, t1, t_eval)``: the plant has no
+    condition arrays). So the same compiled solve serves any parameter or
+    initial-state vector, any time window and any save grid of the same length:
+    a parameter sweep, or a run solved window by window.
 
     When the recycle affine map ``M`` is state-independent
     (:meth:`_check_recycle_map_constant`), it is computed **once** per solve
@@ -1077,19 +1073,7 @@ def _build_jitted_solve(
     collapsing the per-RHS recycle resolution from ``n_recycle_edges + 1``
     sweeps to one. Bit-identical to probing it every call.
     """
-
-    def make_rhs(y0, params):
-        # Built inside the compiled solve's own trace: an array made here at
-        # build time would be a tracer when the build runs inside an outer
-        # ``jax.jit`` / ``jacfwd``, and the cached solve would carry it into
-        # every later trace.
-        t0_arr = jnp.asarray(float(t0))
-        rhs, _ = self._recycle.cached_rhs(t0_arr, self._split_state(y0), params)
-        return rhs
-
     kw: dict[str, Any] = dict(
-        t0=t0,
-        t1=t1,
         rtol=rtol,
         atol=atol,
         adjoint=adjoint,
@@ -1102,37 +1086,19 @@ def _build_jitted_solve(
         order=order,
     )
 
-    if has_t_eval:
+    def run(y0, params, _no_conditions, t0, t1, saveat):
+        # The maps are built inside the compiled solve's own trace, from its
+        # runtime ``t0``: an array made at build time would be a tracer when the
+        # build runs inside an outer ``jax.jit`` / ``jacfwd``, and the cached
+        # solve would carry it into every later trace.
+        rhs, _ = self._recycle.cached_rhs(t0, self._split_state(y0), params)
+        return _run_diffeqsolve(rhs, t0=t0, t1=t1, y0=y0, args=params, saveat=saveat, **kw)
 
-        @jax.jit
-        def _solve(y0, params, t_eval):
-            sol = _run_diffeqsolve(
-                make_rhs(y0, params),
-                y0=y0,
-                args=params,
-                saveat=diffrax.SaveAt(ts=t_eval),
-                **kw,
-            )
-            return sol.ts, sol.ys, sol.result
-
-        return _solve
-
-    @jax.jit
-    def _solve(y0, params):
-        sol = _run_diffeqsolve(
-            make_rhs(y0, params),
-            y0=y0,
-            args=params,
-            saveat=diffrax.SaveAt(t1=True),
-            **kw,
-        )
-        return sol.ts, sol.ys, sol.result
-
-    return _solve
+    return jitted_span_solve(run)
 
 
-def _build_jitted_forward_fast(self, root_finder, t0, t1, *, rtol, atol, max_steps):
-    """Build the lean non-AD forward solve for one signature.
+def _build_jitted_forward_fast(self, root_finder, *, rtol, atol, max_steps):
+    """Build the lean non-AD forward solve for one set of settings.
 
     Wraps :func:`~aquakin.integrate.forward_solve.forward_solve` -- a plain
     ``lax.while_loop`` adaptive ESDIRK with an Anderson-accelerated
@@ -1140,28 +1106,27 @@ def _build_jitted_forward_fast(self, root_finder, t0, t1, *, rtol, atol, max_ste
     no diffrax adjoint /
     optimistix / lineax. The per-step Jacobian is still colored forward-mode
     AD (the same exact matrix the differentiable path uses), but the solve is
-    NOT differentiable. ``y0``/``params``/``t_eval`` are runtime arguments so
-    one compile serves a parameter sweep; the colored pattern of
-    ``root_finder`` (built+guarded before this is called) is baked into the
-    closure. The recycle map is precomputed once per solve from ``params``
-    (the cached-M path).
+    NOT differentiable. ``y0``, ``params``, the span ``t0`` / ``t1`` and
+    ``t_eval`` are runtime arguments, so one compile serves a parameter sweep
+    and a run solved window by window; the colored pattern of ``root_finder``
+    (built+guarded before this is called) is baked into the closure. The
+    recycle map is precomputed once per solve from ``params`` (the cached-M
+    path).
     """
     from aquakin.integrate.colored_jacobian import state_jacobian
     from aquakin.integrate.forward_solve import StepControl, forward_solve
 
-    t0a = jnp.asarray(float(t0))
-
     @jax.jit
-    def _solve(y0, params, t_eval):
-        rhs, _ = self._recycle.cached_rhs(t0a, self._split_state(y0), params)
+    def _solve(y0, params, t0, t1, t_eval):
+        rhs, _ = self._recycle.cached_rhs(t0, self._split_state(y0), params)
 
         ys, result = forward_solve(
             rhs,
             state_jacobian(rhs, root_finder),
             y0,
             params,
-            float(t0),
-            float(t1),
+            t0,
+            t1,
             t_eval,
             rtol=rtol,
             atol=atol,
