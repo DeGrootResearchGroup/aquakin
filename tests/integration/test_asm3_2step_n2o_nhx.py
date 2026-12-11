@@ -14,6 +14,7 @@ import pytest
 
 import aquakin
 from tests.finite_difference import central_fd
+from tests.helpers import default_param
 
 _AMO = "AOB_NH3_oxidation_to_NH2OH"
 _STATE = {"SO2": 2.0, "SNH4": 5.0, "SNO2": 1.0, "SNO3": 5.0, "SNH2OH": 0.5,
@@ -26,17 +27,13 @@ def _rates(net, conc, pH=7.5, T=293.15):
     return np.asarray(net.rates(net.concentrations(conc), net.default_parameters(), cond.fields, 0))
 
 
-def _param(net, name):
-    return float(net.default_parameters()[net.param_index[name]])
-
-
 def test_amo_is_monod_in_total_ammonium(asm3_2step_n2o_nhx):
     """The AMO rate is q_AOB_AMO * monod(SO2, K_O2_AOB_1) * monod(SNH4, K_NHx_AOB)
     * XAOB with K_NHx_AOB = 0.7 g N/m3, the same at pH 7.0 and 8.0."""
     net = asm3_2step_n2o_nhx
     i = net.reaction_names.index(_AMO)
-    assert _param(net, "K_NHx_AOB") == 0.7
-    expected = (_param(net, "q_AOB_AMO") * 2.0 / (2.0 + _param(net, "K_O2_AOB_1"))
+    assert default_param(net, "K_NHx_AOB") == 0.7
+    expected = (default_param(net, "q_AOB_AMO") * 2.0 / (2.0 + default_param(net, "K_O2_AOB_1"))
                 * 5.0 / (5.0 + 0.7) * 100.0)
     for pH in (7.0, 8.0):
         np.testing.assert_allclose(_rates(net, _STATE, pH=pH)[i], expected, rtol=1e-12)
@@ -79,7 +76,7 @@ def test_aob_keep_up_at_mainstream_ph_where_the_free_ammonia_form_does_not(
     conc = {**_STATE, "SNH4": 2.0}
     i = asm3_2step_n2o.reaction_names.index(_AMO)
     T, pH = 288.15, 7.0
-    q = _param(asm3_2step_n2o, "q_AOB_AMO") * 1.098566 ** (T - 293.15)
+    q = default_param(asm3_2step_n2o, "q_AOB_AMO") * 1.098566 ** (T - 293.15)
     full = q * 2.0 / (2.0 + 1.0) * 100.0
     nhx = _rates(asm3_2step_n2o_nhx, conc, pH=pH, T=T)[i]
     base = _rates(asm3_2step_n2o, conc, pH=pH, T=T)[i]

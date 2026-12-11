@@ -160,11 +160,9 @@ unless you give a `(ratio, saturation)` pair. Under DO control the gas follows
 the controller's kLa. Because the stripping is part of the plant equations,
 `jax.grad` and the sensitivity tools see how the emission depends on the
 kinetic parameters and the DO setpoint, and `plant.mass_balance` counts the
-stripped gases in its gas term. The shipped nitrous-oxide model for a
-mainstream plant, `asm3_2step_n2o_nhx`, is described in the [Model
-catalogue](model_catalog.md) (`asm3_2step_n2o`, its free-ammonia form, does not
-nitrify at BSM1's pH and temperature). It names dissolved oxygen `SO2`, so its
-aerated tanks name that species too:
+stripped gases in its gas term. The nitrous-oxide model for a mainstream plant
+is `asm3_2step_n2o_nhx` ([Model catalogue](model_catalog.md)); its free-ammonia
+form loses its AOB at BSM1's pH. It names oxygen `SO2`, as do its aerated tanks:
 
 ```python
 from aquakin.plant import Aeration

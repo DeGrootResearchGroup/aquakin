@@ -12,6 +12,7 @@ import jax.numpy as jnp
 import numpy as np
 
 import aquakin
+from tests.helpers import default_param
 
 
 def _final_n2o(net, DO, no2, pH=7.5, t_end=0.3):
@@ -48,10 +49,6 @@ def _rate(net, name, conc, pH=7.5, T=293.15):
     return float(r[net.reaction_names.index(name)])
 
 
-def _param(net, name):
-    return float(net.default_parameters()[net.param_index[name]])
-
-
 _ND = "AOB_N2O_production_ND_pathway"
 _AMO = "AOB_NH3_oxidation_to_NH2OH"
 
@@ -60,11 +57,11 @@ def _f_do_nd(net, DO):
     # Recover the ND-pathway DO factor from the rate by dividing out the
     # hydroxylamine, free-nitrous-acid and biomass factors.
     conc = {"SO2": DO, "SNH4": 30.0, "SNO2": 20.0, "SNH2OH": 1.0, "XAOB": 100.0}
-    pH, pKa = 7.5, _param(net, "pKa_HNO2")
+    pH, pKa = 7.5, default_param(net, "pKa_HNO2")
     fna = 20.0 / (1.0 + 10.0 ** (pH - pKa))
-    K_fna = _param(net, "K_HNO2_AOB")
-    K_oh = _param(net, "K_NH2OH_AOB")
-    pre = (_param(net, "q_AOB_HAO") * _param(net, "eta_AOB_ND") * 1.0 / (1.0 + K_oh)
+    K_fna = default_param(net, "K_HNO2_AOB")
+    K_oh = default_param(net, "K_NH2OH_AOB")
+    pre = (default_param(net, "q_AOB_HAO") * default_param(net, "eta_AOB_ND") * 1.0 / (1.0 + K_oh)
            * fna / (fna + K_fna)
            * 100.0)
     return _rate(net, _ND, conc, pH=pH) / pre
@@ -73,7 +70,7 @@ def _f_do_nd(net, DO):
 def test_nd_do_term_peaks_at_one(asm3_2step_n2o):
     # Pocquet (2016) Table 3: the Haldane-type ND DO factor reaches exactly 1 at
     # DO = sqrt(K_O2_AOB_ND * KI_O2_AOB), and is smaller on either side.
-    do_star = np.sqrt(_param(asm3_2step_n2o, "K_O2_AOB_ND") * _param(asm3_2step_n2o, "KI_O2_AOB"))
+    do_star = np.sqrt(default_param(asm3_2step_n2o, "K_O2_AOB_ND") * default_param(asm3_2step_n2o, "KI_O2_AOB"))
     f_star = _f_do_nd(asm3_2step_n2o, do_star)
     np.testing.assert_allclose(f_star, 1.0, rtol=1e-10)
     for DO in (0.05, 0.3, 1.0, 2.0, 8.0):
@@ -102,8 +99,8 @@ def test_amo_is_monod_in_free_ammonia(asm3_2step_n2o):
     pKa = 6344.0 / (T * np.log(10.0))
     for pH, r in ((7.0, r_low), (8.0, r_high)):
         s_nh3 = 5.0 / (1.0 + 10.0 ** (pKa - pH))
-        K = _param(asm3_2step_n2o, "K_NH3_AOB")
-        expected = (_param(asm3_2step_n2o, "q_AOB_AMO") * 8.0 / (8.0 + _param(asm3_2step_n2o, "K_O2_AOB_1"))
+        K = default_param(asm3_2step_n2o, "K_NH3_AOB")
+        expected = (default_param(asm3_2step_n2o, "q_AOB_AMO") * 8.0 / (8.0 + default_param(asm3_2step_n2o, "K_O2_AOB_1"))
                     * s_nh3 / (s_nh3 + K) * 100.0)
         np.testing.assert_allclose(r, expected, rtol=1e-10)
 
@@ -129,9 +126,9 @@ def test_n2o_rates_are_the_hao_rate_times_the_reduction_factors(asm3_2step_n2o):
     # At the reference temperature the NN rate is q_AOB_HAO * eta_AOB_NN times
     # its hydroxylamine and NO Monod terms and the biomass (Pocquet Table 3, 5).
     conc = {"SO2": 0.6, "SNH4": 30.0, "SNH2OH": 1.0, "SNO": 0.01, "XAOB": 100.0}
-    expected = (_param(asm3_2step_n2o, "q_AOB_HAO") * _param(asm3_2step_n2o, "eta_AOB_NN")
-                * 1.0 / (1.0 + _param(asm3_2step_n2o, "K_NH2OH_AOB"))
-                * 0.01 / (0.01 + _param(asm3_2step_n2o, "K_NO_AOB_NN")) * 100.0)
+    expected = (default_param(asm3_2step_n2o, "q_AOB_HAO") * default_param(asm3_2step_n2o, "eta_AOB_NN")
+                * 1.0 / (1.0 + default_param(asm3_2step_n2o, "K_NH2OH_AOB"))
+                * 0.01 / (0.01 + default_param(asm3_2step_n2o, "K_NO_AOB_NN")) * 100.0)
     np.testing.assert_allclose(_rate(asm3_2step_n2o, _NN, conc), expected, rtol=1e-10)
 
 
