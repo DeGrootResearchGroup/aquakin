@@ -1,0 +1,251 @@
+"""Measuring instruments: a reading that lags what it measures.
+
+A :class:`Sensor` passes a measured value -- a species or a measurement channel
+of a stream, or a signal on the plant's bus -- through ``order`` first-order
+lags in series, each with time constant ``tau``, clips the last to the
+instrument's range and publishes it as a signal::
+
+    dm_1/dt = (x - m_1) / tau
+    dm_k/dt = (m_{k-1} - m_k) / tau,      k = 2..order
+    reading = clip(m_order, out_min, out_max)
+
+A step in ``x`` reaches the reading as the Erlang distribution function: after
+``order`` lags the response to a unit step is
+``1 - exp(-t/tau) * sum_{k<order} (t/tau)^k / k!``.
+
+The reading depends on the sensor's state alone, and the measured value is read
+in :meth:`Sensor.rhs`, where the plant gives the swept stream. So a sensor can
+measure any stream (a mixer's outlet, a settler's effluent), unlike a controller
+reading a stream directly, which senses only what a unit's state sets
+(:class:`~aquakin.plant.units.SensedUnit`). A controller reads the sensor's
+signal: ``PIController(measured_signal=)``, an ``ExpressionController`` law by
+the signal's bare name, or an ``Aeration`` / ``DosingUnit`` loop whose
+``sensor=`` names the sensor.
+
+Lagging a signal instead (``measured_signal=``) models an actuator: a valve or
+blower that takes time to reach the value a controller asks for.
+"""
+
+from __future__ import annotations
+
+from dataclasses import KW_ONLY, dataclass
+from typing import TYPE_CHECKING
+
+import jax.numpy as jnp
+
+from aquakin.core.hints import did_you_mean
+from aquakin.plant.control import check_sensed_model
+from aquakin.plant.control_law import CHANNELS, compile_law
+from aquakin.plant.flow_setpoint import FlowParameterized
+from aquakin.plant.streams import Stream
+
+if TYPE_CHECKING:  # pragma: no cover
+    from aquakin.core.model import CompiledModel
+
+__all__ = ["Sensor"]
+
+
+@dataclass
+class Sensor(FlowParameterized):
+    """An instrument whose reading lags what it measures.
+
+    The measured value passes through ``order`` first-order lags in series, each
+    with time constant ``tau``; the last, clipped to ``[out_min, out_max]``, is
+    published as the signal ``signal_name``::
+
+        Sensor("no3_sensor", model=asm1, measured="SNO", signal_name="no3_meas",
+               tau=10 / 1440 / 11.7724, order=8, out_min=0.0, out_max=20.0)
+        plant.connect("tank2", "no3_sensor.measured")
+
+    Every setting but ``name`` is passed by keyword. The state holds the lags,
+    ``"lag_1"`` to ``"lag_<order>"``, and starts at zero: seed it with
+    ``plant.initial_state(overrides=...)`` or start from a steady state.
+
+    Parameters
+    ----------
+    name : str
+        Unit identifier.
+    signal_name : str
+        Name under which the reading is published on the signal bus.
+    tau : float
+        Time constant of each lag (d, on the plant's clock). The plant parameter
+        ``"<sensor>.tau"``. ``order`` lags of ``tau`` reach 90 % of a step after
+        ``t90 = tau * r`` with ``r`` about 2.30 for one lag, 3.89 for two and
+        11.77 for eight.
+    model : CompiledModel, optional
+        Model of the measured stream, in which ``measured`` is read. Required
+        with ``measured``; leave it unset with ``measured_signal``.
+    measured : str, optional
+        What the sensor measures in the stream on its ``measured`` port: a
+        species (``"SO"``) or a measurement channel (``"TSS"``, ``"COD"``,
+        ``"TN"``, ``"TKN"``, ``"NOx"``, ``"TP"``), whose weights follow the
+        run's composition parameters. Exactly one of ``measured`` and
+        ``measured_signal``.
+    measured_signal : str, optional
+        A signal on the plant's bus to lag instead (an actuator). The sensor
+        then has no input port.
+    order : int
+        The number of lags in series (default 1).
+    out_min, out_max : float, optional
+        The instrument's range: the reading is clipped into it. ``None``
+        (default) leaves that side open.
+    """
+
+    name: str
+    _: KW_ONLY
+    signal_name: str
+    tau: float
+    model: CompiledModel | None = None
+    measured: str | None = None
+    measured_signal: str | None = None
+    order: int = 1
+    out_min: float | None = None
+    out_max: float | None = None
+
+    parameter_settings = ("tau",)
+
+    def __post_init__(self) -> None:
+        what = f"Sensor '{self.name}'"
+        if (self.measured is None) == (self.measured_signal is None):
+            raise ValueError(
+                f"{what} requires exactly one of measured= (a species or channel of the "
+                f"stream on its 'measured' port) and measured_signal= (a signal to lag)."
+            )
+        if self.tau <= 0.0:
+            raise ValueError(f"{what}: tau must be > 0; got {self.tau}.")
+        if isinstance(self.order, bool) or not isinstance(self.order, int) or self.order < 1:
+            raise ValueError(f"{what}: order must be a whole number >= 1; got {self.order!r}.")
+        if self.out_min is not None and self.out_max is not None and self.out_min > self.out_max:
+            raise ValueError(f"{what}: out_min ({self.out_min}) is above out_max ({self.out_max}).")
+        self._law = None
+        if self.measured_signal is not None:
+            if self.model is not None:
+                raise ValueError(
+                    f"{what} lags the signal '{self.measured_signal}' and senses no "
+                    f"stream; leave model= unset."
+                )
+            return
+        if self.model is None:
+            raise ValueError(
+                f"{what} measures '{self.measured}' but has no model=; give it the "
+                f"measured stream's model."
+            )
+        self._law = compile_law(self._measured_text(what), {}, self.model, what=what)
+
+    def _measured_text(self, what: str) -> str:
+        """``measured`` as a control law: ``[species]`` or a channel's bare name."""
+        assert self.model is not None and self.measured is not None
+        is_species = self.measured in self.model.species_index
+        if is_species and self.measured in CHANNELS:
+            raise ValueError(
+                f"{what}: '{self.measured}' is both a species of model "
+                f"'{self.model.name}' and a measurement channel, so what it measures "
+                f"is ambiguous."
+            )
+        if is_species:
+            return f"[{self.measured}]"
+        if self.measured in CHANNELS:
+            return self.measured
+        hint = did_you_mean(self.measured, [*self.model.species, *CHANNELS])
+        raise ValueError(
+            f"{what}: measured '{self.measured}' is neither a species of model "
+            f"'{self.model.name}' nor a measurement channel ({', '.join(CHANNELS)}).{hint}"
+        )
+
+    @property
+    def state_size(self) -> int:
+        return self.order
+
+    def state_names(self) -> tuple[str, ...]:
+        """The lags in series, ``"lag_1"`` (fed by the measured value) to
+        ``"lag_<order>"`` (the reading, before the range clip)."""
+        return tuple(f"lag_{k}" for k in range(1, self.order + 1))
+
+    @property
+    def signal_names(self) -> tuple[str, ...]:
+        """The one signal the sensor publishes, its reading."""
+        return (self.signal_name,)
+
+    @property
+    def required_signals(self) -> tuple[str, ...]:
+        """The signal the sensor lags, if it lags one."""
+        return () if self.measured_signal is None else (self.measured_signal,)
+
+    @property
+    def input_ports(self) -> list[str]:
+        return ["measured"] if self.measured is not None else []
+
+    @property
+    def output_ports(self) -> list[str]:
+        return []  # publishes a signal, not a material stream
+
+    def initial_state(self) -> jnp.ndarray:
+        return jnp.zeros((self.order,))
+
+    def reading(self, t: jnp.ndarray, state: jnp.ndarray) -> jnp.ndarray:
+        """The published reading: the last lag, clipped to the range
+        (:class:`~aquakin.plant.units.StateSensor`).
+
+        Parameters
+        ----------
+        t : scalar
+            The plant clock (the reading does not depend on it).
+        state : jnp.ndarray
+            The sensor's state, ``(order,)``.
+
+        Returns
+        -------
+        jnp.ndarray
+            A scalar.
+        """
+        return jnp.clip(state[-1], self.out_min, self.out_max)
+
+    def _measured_value(self, t, inputs: dict[str, Stream], params, signals: dict | None):
+        """The value the first lag is driven toward: the measured species or
+        channel of the swept stream, or the lagged signal."""
+        if self._law is None:
+            if signals is None:
+                raise ValueError(
+                    f"Sensor '{self.name}' lags the signal '{self.measured_signal}' but no "
+                    f"control-signal bus was supplied; solve it inside its plant."
+                )
+            return signals[self.measured_signal]
+        stream = inputs["measured"]
+        check_sensed_model(f"Sensor '{self.name}'", self.model, stream.model, "its measured value")
+        return self._law(t, stream.C, {}, params)
+
+    def signal_outputs(
+        self,
+        t: jnp.ndarray,
+        state: jnp.ndarray,
+        inputs: dict[str, Stream],
+        params: jnp.ndarray,
+        signals: dict | None = None,
+    ) -> dict:
+        """Publish the reading; neither ``inputs`` nor the bus is read."""
+        return {self.signal_name: self.reading(t, state)}
+
+    def compute_outputs(
+        self,
+        t: jnp.ndarray,
+        state: jnp.ndarray,
+        inputs: dict[str, Stream],
+        params: jnp.ndarray,
+        signals: dict | None = None,
+    ) -> dict:
+        return {}  # no material outputs
+
+    def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
+        return {}
+
+    def rhs(
+        self,
+        t: jnp.ndarray,
+        state: jnp.ndarray,
+        inputs: dict[str, Stream],
+        params: jnp.ndarray,
+        signals: dict | None = None,
+    ) -> jnp.ndarray:
+        x = jnp.reshape(self._measured_value(t, inputs, params, signals), (1,))
+        upstream = jnp.concatenate([x, state[:-1]])
+        return (upstream - state) / self._setting("tau", params)

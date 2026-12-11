@@ -123,6 +123,7 @@ from aquakin.plant.charts import comparison_chart, compliance_chart, stream_char
 from aquakin.plant.saved.folder import SavedResults, load_results
 from aquakin.plant.schedule import PiecewiseConstantSchedule
 from aquakin.plant.sbr import SBRPhase, SBRUnit, StorageReport, storage_report
+from aquakin.plant.sensor import Sensor
 from aquakin.plant.separators import IdealThickener
 from aquakin.plant.settling import (
     InterfaceSettling,
@@ -261,6 +262,7 @@ __all__ = [
     "SBRPhase",
     "SBRUnit",
     "SavedResults",
+    "Sensor",
     "SensorSet",
     "SetpointSplitter",
     "SettlingModel",

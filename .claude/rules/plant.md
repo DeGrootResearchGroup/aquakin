@@ -184,12 +184,13 @@ call `aquakin.core.lexer.tokenize`; do not write another tokenizer (`core.md`, n
 A language that compiles to a callable subclasses `time_expr.ClosureParser` (the control law does).
 
 **The signal bus (`plant/signal_bus.py`).** Producers run in `order_signal_producers` order (after those
-they list in `required_signals`; a cycle is a build error). A unit reading a user-named signal takes the
-name as a setting (`Aeration(kla_signal=)`) and lists it in `required_signals`; one whose reads must be
-checked is a `SignalCheckedUnit`. **A unit whose PI loop the plant wires is a `ControlLoopSource`**:
-`materialize_control_loops` adds them all; do not write a second materializer. **Read a sensed stream
-only through `units.sensed_concentration`**, never `states[sensor]`: it is right only for the species a
-`SensedUnit` declares, which `tests/integration/test_sensed_inputs.py` holds to the swept outlet.
+they list in `required_signals`; a cycle is a build error). A unit reading a user-named signal takes the name
+as a setting (`Aeration(kla_signal=)`) and lists it in `required_signals`; one whose reads must be checked is
+a `SignalCheckedUnit`. **A unit whose PI loop the plant wires is a `ControlLoopSource`**: do not write a
+second materializer to `materialize_control_loops`. **Read a sensed stream only through `producer_inputs`
+(`units.sensed_concentration`)**, never `states[sensor]`: right only for the species a `SensedUnit` declares
+(`tests/integration/test_sensed_inputs.py`). A `StateSensor` (`Sensor`) publishes from its own state and reads
+the swept stream in its `rhs`, so it senses any stream; a loop whose `sensor=` names one reads its signal.
 
 **Operating settings are plant parameters `"<unit>.<setting>"`** (`FlowParameterized.parameter_settings`,
 or extend `_setpoint_values`). Read one with `self._setting(name, params, t)` in every path and report
@@ -221,8 +222,7 @@ with `self._size(name, params)` (the built value when off, bit-identical) and ou
   `Plant.set_temperature` leaves it alone. IFAS evaluates per compartment inside
   the biofilm RHS, which also calls `model.dCdt`.
 
-**Sizes are checked at construction**: `_constants.check_positive` first in `__post_init__`
-(a zero, negative or infinite volume makes a steady state never end).
+**Sizes are checked at construction**: `_constants.check_positive` first in `__post_init__` (a zero, negative or infinite volume makes a steady state never end).
 
 **Co-stripped gases (`Aeration(stripped=...)`).** `build_aeration_vectors` folds a gas into oxygen's
 per-species vectors (kLa or gain times ratio); `C_s(T)` corrects oxygen only; `required_signals` must
