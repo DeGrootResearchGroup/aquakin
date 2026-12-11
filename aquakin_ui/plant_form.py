@@ -19,6 +19,12 @@ if TYPE_CHECKING:
     from aquakin_ui.app import Editor
 
 
+def init_plant_state(self: Editor) -> None:
+    """The page state of the panel: its rows and each field's error."""
+    self.state.plant_rows = []
+    self.state.plant_errors = {}
+
+
 def refresh_plant_form(self: Editor) -> None:
     """Draw the panel's rows as the document has them, unless they are the rows
     last drawn (a redraw of the flowsheet must not overwrite a field being

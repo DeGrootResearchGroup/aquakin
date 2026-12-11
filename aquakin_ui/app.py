@@ -139,7 +139,7 @@ class Editor:
                         "open": unfed[uid],
                         "dangling": dangling[uid],
                         "error": unit_errors.get(uid),
-                        "summary": self._summary(uid),
+                        "summary": forms.unit_summary(self.doc, uid),
                     },
                 }
             )
@@ -168,27 +168,6 @@ class Editor:
         self.refresh_plant_form()
         if checks:
             self.schedule_checks()
-
-    def _summary(self, uid: str) -> str:
-        """A one-line reminder of a unit's main settings."""
-        u = self.doc.units[uid]
-        parts = []
-        for s in self.catalog.settings(u.kind):
-            v = u.settings.get(s["name"])
-            if v is None:
-                continue
-            if s["type"] in ("number", "integer") and s["required"] and isinstance(v, (int, float)):
-                parts.append(f"{s['name']} {v:g}")
-            elif s["type"] == "aeration" and v:
-                if v.get("kla") is not None:
-                    parts.append(f"kLa {v['kla']:g}")
-                elif v.get("do_setpoint") is not None:
-                    parts.append(f"DO {v['do_setpoint']:g}")
-            elif s["type"] in ("port_map", "scheduled_port_map"):
-                parts += [f"{p} {q:g}" for p, q in v.items() if isinstance(q, (int, float))]
-            elif s["type"] == "port_signals":
-                parts += [f"{p} ← {sig}" for p, sig in v.items()]
-        return " · ".join(parts[:3])
 
     def say(self, message: str, error: bool = True) -> None:
         """Show a message in the snackbar."""
@@ -427,8 +406,7 @@ class Editor:
         s.pal_q = ""  # the palette's search text (page only)
         s.focus_help = ""
         s.focus_label = ""
-        s.plant_rows = []  # the plant settings panel (plant_form.py)
-        s.plant_errors = {}
+        plant_form.init_plant_state(self)
         s.spec_path = str(path) if path else ""
         s.in_window = False  # the page sets it when the application window shows it
         s.can_undo = False

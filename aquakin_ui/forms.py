@@ -756,6 +756,28 @@ def read_rows(doc: Flowsheet, uid: str, rows: list[dict]) -> tuple[str | None, d
         raise FieldError(exc.key, f"{labels.get(exc.key, exc.key)}: {exc}") from None
 
 
+def unit_summary(doc: Flowsheet, uid: str) -> str:
+    """A one-line reminder of a unit's main settings."""
+    u = doc.units[uid]
+    parts = []
+    for s in doc.catalog.settings(u.kind):
+        v = u.settings.get(s["name"])
+        if v is None:
+            continue
+        if s["type"] in ("number", "integer") and s["required"] and isinstance(v, (int, float)):
+            parts.append(f"{s['name']} {v:g}")
+        elif s["type"] == "aeration" and v:
+            if v.get("kla") is not None:
+                parts.append(f"kLa {v['kla']:g}")
+            elif v.get("do_setpoint") is not None:
+                parts.append(f"DO {v['do_setpoint']:g}")
+        elif s["type"] in ("port_map", "scheduled_port_map"):
+            parts += [f"{p} {q:g}" for p, q in v.items() if isinstance(q, (int, float))]
+        elif s["type"] == "port_signals":
+            parts += [f"{p} ← {sig}" for p, sig in v.items()]
+    return " · ".join(parts[:3])
+
+
 def plant_rows(doc: Flowsheet) -> list[dict]:
     """The rows of the plant settings panel, one per plant-wide option.
 
