@@ -84,7 +84,6 @@ class Run:
 
 RUNS = (
     Run("benchmark_solve.py"),
-    Run("generate_bsm1_influent.py", reproduces=True),
     Run("generate_bsm2_influent.py", reproduces=True),
     # Pillow's encoders differ between versions, so the icon is not compared.
     Run("make_app_icon.py"),
