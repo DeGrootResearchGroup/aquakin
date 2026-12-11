@@ -63,8 +63,8 @@ optional hooks); these are the invariants around it.
   `OxygenTransferUnit`, ...), and is listed in the `Unit` docstring; a unit
   with operating parameters is a `FlowParameterized`. Only hooks read as values
   with a default (`signal_names`, `required_signals`, a translator's
-  `needs_src_pH` / `needs_dest_pH`) stay plain look-ups; a unit's `model`, which
-  may be `None` or absent, is read only through `units.unit_model`.
+  `needs_src_pH` / `needs_dest_pH`) stay plain look-ups; a unit's `model` (`None` or absent for
+  a controller) is read only through `units.unit_model`, or `units.stream_model` where one is needed.
 - **A stateless unit inherits `StatelessUnit`** rather than writing the zero-size state members.
 - **`state_names()` is unique within the unit, and stored results key states by
   it**, never by position; a heat-balance temperature is the unit's `"T"` entry.
