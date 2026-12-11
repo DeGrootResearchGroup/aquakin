@@ -4,27 +4,22 @@ It is pure text processing, so it is tested on a hand-written diff and a
 hand-written coverage report whose answer is known by inspection.
 """
 
-import importlib.util
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).parents[2] / "scripts" / "patch_coverage.py"
+from tests.script_repo import Repo, load_script
 
 
 @pytest.fixture(scope="module")
 def pc():
-    spec = importlib.util.spec_from_file_location("patch_coverage", SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    # Registered while it loads: its dataclass resolves annotations by module.
-    sys.modules[spec.name] = module
+    # load_script puts scripts/ on the path for the shared _test_changes helpers.
+    module = load_script("patch_coverage")
     try:
-        spec.loader.exec_module(module)
         yield module
     finally:
-        del sys.modules[spec.name]
+        del sys.modules["patch_coverage"]
 
 
 DIFF = """\
@@ -186,7 +181,9 @@ def two_mains(tmp_path):
 def test_a_name_that_is_a_file_in_both_packages_is_refused(pc, two_mains):
     """``__main__.py`` under both sources could be either file, so the report
     is refused rather than read as the first one found."""
-    with pytest.raises(ValueError, match=r"'__main__.py', which is aquakin/__main__.py and aquakin_ui/__main__.py"):
+    with pytest.raises(
+        ValueError, match=r"'__main__.py', which is aquakin/__main__.py and aquakin_ui/__main__.py"
+    ):
         pc.line_states(_main_report("__main__.py"), two_mains)
 
 
@@ -259,5 +256,64 @@ def test_an_ambiguous_report_stops_the_check_with_the_advice(pc, repo, capsys):
     assert "coverage.xml: the report names '__main__.py'" in out
     assert "measure with a bare `--cov`" in out
     (repo / "coverage.xml").write_text(_main_report("aquakin/__main__.py", sources=()))
-    subprocess.run(["git", "add", "-N", "aquakin/__main__.py", "aquakin_ui/__main__.py"], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "add", "-N", "aquakin/__main__.py", "aquakin_ui/__main__.py"], cwd=repo, check=True
+    )
     assert pc.main(["--base", "HEAD"]) == 0
+
+
+UPSTREAM_URL = "https://github.com/DeGrootResearchGroup/aquakin.git"
+FORK_URL = "https://github.com/someone/aquakin.git"
+
+
+def _repo_with_remotes(root, remotes):
+    """A one-commit repository with ``remotes`` (name -> URL), each with a
+    ``<name>/main`` remote-tracking ref at that commit."""
+    repo = Repo(root)
+    repo.commit({"README": "x\n"})
+    for name, url in remotes.items():
+        repo.git("remote", "add", name, url)
+        repo.git("update-ref", f"refs/remotes/{name}/main", "HEAD")
+    return repo
+
+
+@pytest.mark.parametrize(
+    ("remotes", "expected"),
+    [
+        ({"origin": FORK_URL, "drg": UPSTREAM_URL}, "drg/main"),
+        ({"origin": "git@github.com:DeGrootResearchGroup/aquakin.git"}, "origin/main"),
+        ({"upstream": UPSTREAM_URL, "origin": UPSTREAM_URL}, "origin/main"),
+        ({"origin": FORK_URL}, "origin/main"),
+        ({}, "origin/main"),
+    ],
+)
+def test_the_default_base_is_main_of_the_upstream_remote(tmp_path, remotes, expected):
+    """Whatever the clone calls the upstream repository; ``origin`` when it is one
+    of several, and ``origin/main`` when no remote is the upstream."""
+    _repo_with_remotes(tmp_path, remotes)
+    changes = sys.modules.get("_test_changes") or load_script("_test_changes")
+    assert changes.default_base(cwd=tmp_path) == expected
+
+
+def test_a_stale_fork_origin_does_not_bring_upstream_changes_into_the_patch(
+    pc, tmp_path, monkeypatch, capsys
+):
+    """``origin`` is a fork left at an old commit; the upstream ``drg`` has since
+    merged ``aquakin/b.py``, and the branch starts from it with no change of its
+    own. Without ``--base`` the patch is empty: no line of ``b.py`` is reported."""
+    repo = Repo(tmp_path)
+    repo.commit({".gitignore": "coverage.xml\n", "aquakin/a.py": "x = 1\n"})
+    repo.git("remote", "add", "origin", FORK_URL)
+    repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
+    repo.commit({"aquakin/b.py": "y = 2\nz = 3\n"}, "merged upstream")
+    repo.git("remote", "add", "drg", UPSTREAM_URL)
+    repo.git("update-ref", "refs/remotes/drg/main", "HEAD")
+    (tmp_path / "coverage.xml").write_text("<coverage><sources/><packages/></coverage>")
+    monkeypatch.chdir(tmp_path)
+    assert pc.main([]) == 0
+    out = capsys.readouterr().out
+    assert "aquakin/b.py" not in out
+    assert "patch coverage 100.00% of 0 changed lines" in out
+    # The stale fork, named explicitly, still gives the old answer.
+    assert pc.main(["--base", "origin/main"]) == 1
+    assert "aquakin/b.py" in capsys.readouterr().out
