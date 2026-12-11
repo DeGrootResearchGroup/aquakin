@@ -60,6 +60,14 @@ from collections import OrderedDict
 #: (some 80 MB for a BSM1 steady-state solve), so the bound is kept small.
 SHARED_LIMIT = 4
 
+#: The most compiled programs a plant keeps in each of its own stores (``jit``
+#: and ``steady_jit``); the least recently used is dropped first. A study's
+#: solves need a few (an initial steady state, the solve with and without a
+#: ``t_eval``, a sensitivity), but a loop over a setting the key holds (a
+#: tolerance sweep, a growing ``t_eval``) adds one per value, at 0.1 to 1 GB each
+#: on BSM2. A dropped program is compiled again if it is needed.
+PLANT_LIMIT = 8
+
 # ``(identity, store, key) -> (value, *keep_alive)``, most recently used last.
 _SHARED: OrderedDict = OrderedDict()
 # Plants of one process may solve on several threads (the editor's tests run
@@ -98,13 +106,13 @@ class SolveCache:
         # compiled the same solve is reused across repeated solves -- without it
         # every solve rebuilds the RHS closure and Diffrax recompiles the whole
         # stiff plant (~tens of seconds) each call.
-        self.jit: dict = {}
+        self.jit: OrderedDict = OrderedDict()
         # Compiled PTC steady-state forward solves, keyed by settings. The eager
         # ``jax.lax.while_loop`` in ``ptc_forward`` re-traces and recompiles on
         # every call (~12-17 s for BSM2), so a persisted jitted solver lets a
         # repeated concrete ``steady_state`` (a sweep / multistart / figure regen)
         # pay that compile once and reuse it (~40 ms run thereafter).
-        self.steady_jit: dict = {}
+        self.steady_jit: OrderedDict = OrderedDict()
         # Jitted natural-parameter continuation kernels (the PTC-corrector
         # predictor-corrector), keyed by PTC settings, so a screen over many
         # targets from one known point compiles once.
@@ -132,7 +140,8 @@ class SolveCache:
         """The compiled program for ``key`` in ``store``, or ``None``.
 
         Looks in this plant's own ``store`` (``"jit"`` or ``"steady_jit"``),
-        then, while the plant is shared, in the process-wide store.
+        then, while the plant is shared, in the process-wide store. A hit in
+        the plant's own store makes it the most recently used there.
 
         Parameters
         ----------
@@ -148,9 +157,13 @@ class SolveCache:
         """
         if key is None:
             return None
-        own = getattr(self, store).get(key)
-        if own is not None or self.shared_as is None:
+        own_store = getattr(self, store)
+        own = own_store.get(key)
+        if own is not None:
+            own_store.move_to_end(key)
             return own
+        if self.shared_as is None:
+            return None
         full = (self.shared_as, store, key)
         with _SHARED_LOCK:
             entry = _SHARED.get(full)
@@ -161,6 +174,9 @@ class SolveCache:
 
     def put(self, store: str, key, value, *keep_alive) -> None:
         """Keep ``value`` for ``key`` in ``store``, and publish it while shared.
+
+        The store keeps the :data:`PLANT_LIMIT` most recently used programs and
+        drops the oldest beyond that.
 
         Parameters
         ----------
@@ -176,7 +192,11 @@ class SolveCache:
         """
         if store not in _SHAREABLE:
             raise ValueError(f"no shared store {store!r}; expected one of {_SHAREABLE}")
-        getattr(self, store)[key] = value
+        own_store = getattr(self, store)
+        own_store[key] = value
+        own_store.move_to_end(key)
+        while len(own_store) > PLANT_LIMIT:
+            own_store.popitem(last=False)
         if self.shared_as is None:
             return
         full = (self.shared_as, store, key)
