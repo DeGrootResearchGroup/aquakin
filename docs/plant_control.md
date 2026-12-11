@@ -135,3 +135,32 @@ the controller's `setpoint`, gains and limits are the parameters
 (`"nitrate_ctrl.setpoint"`), and a gradient with respect to them runs through
 the pump. In a flowsheet file the setting is written as it is given,
 `flow_signals: {nitrate: Qa}`.
+
+## BSM1 under its default control
+
+`build_bsm1_closed_loop` builds BSM1 with the two loops the benchmark defines:
+the dissolved oxygen in tank 5 held at 2 g/m³ on kLa₅
+(`bsm1_do_aeration`), and the nitrate in tank 2 held at 1 g N/m³ on the
+internal recycle, both with the published tuning, offsets and limits. The
+sensors and actuators are ideal. It takes every option of `build_bsm1`:
+
+```python
+from aquakin.plant.bsm import build_bsm1_closed_loop
+
+bsm1 = build_bsm1_closed_loop(model, settler_interface_flux="takacs")
+bsm1.add_influent("feed", model.influent(bsm1_feed, Q=18446.0), to=bsm1.influent_endpoint)
+gains = {name: float(bsm1.parameter_values()[bsm1.parameter_index(name)])
+         for name in ("nitrate_control.Kp", "tank5_aeration.Kp")}
+print(gains)
+# {'nitrate_control.Kp': 10000.0, 'tank5_aeration.Kp': 25.0}
+```
+
+% invisible-code-block: python
+%     assert gains == {"nitrate_control.Kp": 10000.0, "tank5_aeration.Kp": 25.0}
+
+Run with the benchmark's kinetic parameters (the 15 °C ASM1 set, which
+`aquakin.plant.bsm.bsm2.BSM2_ASM1_PARAMETERS` holds), its steady state is the
+closed-loop one the BSM1 report tabulates, to five significant figures, with
+the internal recycle at 16 486 m³/d (`bsm1.signals_at(0.0, state, params)["bsm1_Qa"]`).
+For a model whose oxygen is not `SO`, pass the aeration and the nitrate:
+`build_bsm1_closed_loop(model, nitrate_species="SNO3", aeration={"tank5": bsm1_do_aeration(species="SO2")})`.

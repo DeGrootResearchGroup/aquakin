@@ -32,6 +32,7 @@ exactly.
 
 from __future__ import annotations
 
+import inspect
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -47,6 +48,7 @@ from aquakin.plant._constants import (
     lumped_tss_weights,
     solids_species,
 )
+from aquakin.plant.control import PIController
 from aquakin.plant.cstr import Aeration, CSTRUnit
 from aquakin.plant.mixer import MixerUnit, SetpointSplitter
 from aquakin.plant.plant import Plant
@@ -66,6 +68,27 @@ BSM1_EXTERNAL_RECYCLE_RATIO = 1.0  # Q_r / Q_in
 BSM1_WASTAGE_FLOW = 385.0  # m³/d
 BSM1_CLARIFIER_AREA = 1500.0  # m²
 BSM1_CLARIFIER_HEIGHT = 4.0  # m
+
+# The default closed loop (BSM1 report, Alex et al. 2008, section 5 and
+# Appendix 3; the offsets, the anti-windup and the kLa limit as the benchmark's
+# reference implementation sets them in reginit.m and sensorinit.m, where the
+# report omits them or prints the nitrate tracking time as 1.015 d).
+# DO in tank 5 on kLa5:
+BSM1_DO_SETPOINT = 2.0  # g O2/m³ (SO5ref)
+BSM1_DO_KP = 25.0  # d⁻¹ per g O2/m³ (KSO5)
+BSM1_DO_TI = 0.002  # d (TiSO5)
+BSM1_DO_TT = 0.001  # d, anti-windup tracking time (TtSO5)
+BSM1_DO_KLA_OFFSET = 144.0  # d⁻¹ (KLa5offset)
+BSM1_DO_KLA_MAX = 360.0  # d⁻¹ (KLa5_max)
+# Nitrate in tank 2 on the internal recycle Qa:
+BSM1_NITRATE_SETPOINT = 1.0  # g N/m³ (SNO2ref)
+BSM1_NITRATE_KP = 10000.0  # m³/d per g N/m³ (KQintr)
+BSM1_NITRATE_TI = 0.025  # d (TiQintr)
+BSM1_NITRATE_TT = 0.015  # d, anti-windup tracking time (TtQintr)
+BSM1_INTERNAL_RECYCLE_OFFSET = 18500.0  # m³/d (Qintroffset)
+BSM1_INTERNAL_RECYCLE_MAX_RATIO = 5.0  # Qa_max / Q_avg (Qintr_max = 92230 m³/d)
+#: The control signal the internal-recycle pump follows in the closed loop.
+BSM1_INTERNAL_RECYCLE_SIGNAL = "bsm1_Qa"
 
 
 def _settler_tss_factors(model, settling, tss, derived: bool) -> dict[str, float]:
@@ -120,6 +143,81 @@ def _add_bsm1_tanks(plant: Plant, model, conditions, aeration) -> None:
                 aeration=tank_aeration,
             )
         )
+
+
+def bsm1_do_aeration(**overrides) -> Aeration:
+    """Tank 5's aeration under BSM1's default dissolved-oxygen loop.
+
+    A PI controller holds the oxygen at 2 g/m³ by setting kLa₅, with the
+    published tuning (``Kp`` 25, ``Ti`` 0.002 d, ``Tt`` 0.001 d, anti-windup),
+    an offset of 144 d⁻¹ and kLa₅ in [0, 360] d⁻¹.
+
+    Parameters
+    ----------
+    **overrides
+        :class:`~aquakin.plant.cstr.Aeration` arguments to change, such as the
+        oxygen ``species`` and the ``stripped`` gases of a model other than
+        ASM1 (``bsm1_do_aeration(species="SO2", stripped={"SN2O": 1.0})``).
+
+    Returns
+    -------
+    Aeration
+        The closed-loop aeration, for ``aeration={"tank5": ...}``.
+
+    Examples
+    --------
+    >>> bsm1_do_aeration().kla_max
+    360.0
+    """
+    settings = dict(
+        do_setpoint=BSM1_DO_SETPOINT,
+        do_sat=BSM1_DO_SATURATION,
+        Kp=BSM1_DO_KP,
+        Ti=BSM1_DO_TI,
+        Tt=BSM1_DO_TT,
+        kla_offset=BSM1_DO_KLA_OFFSET,
+        kla_max=BSM1_DO_KLA_MAX,
+    )
+    return Aeration(**{**settings, **overrides})
+
+
+def _add_internal_recycle(plant: Plant, model, Qa: float, Q_avg: float, nitrate_species) -> None:
+    """Add the splitter at tank 5's outlet: the internal-recycle pump and the
+    remainder to the clarifier (the feed plus the RAS).
+
+    With ``nitrate_species`` the pump follows BSM1's nitrate loop, a PI
+    controller holding that species in tank 2 at its setpoint; otherwise it
+    pumps the fixed flow ``Qa``.
+    """
+    fixed: dict[str, float | str] = {"internal_recycle": Qa}
+    signals: dict[str, str] = {}
+    if nitrate_species is not None:
+        fixed, signals = {}, {"internal_recycle": BSM1_INTERNAL_RECYCLE_SIGNAL}
+        plant.add_unit(
+            PIController(
+                name="nitrate_control",
+                model=model,
+                measured_species=nitrate_species,
+                setpoint=BSM1_NITRATE_SETPOINT,
+                Kp=BSM1_NITRATE_KP,
+                Ti=BSM1_NITRATE_TI,
+                Tt=BSM1_NITRATE_TT,
+                offset=BSM1_INTERNAL_RECYCLE_OFFSET,
+                out_min=0.0,
+                out_max=BSM1_INTERNAL_RECYCLE_MAX_RATIO * Q_avg,
+                signal_name=BSM1_INTERNAL_RECYCLE_SIGNAL,
+            )
+        )
+        plant.connect("tank2", "nitrate_control.measured")
+    plant.add_unit(
+        SetpointSplitter(
+            name="tank5_split",
+            model=model,
+            output_port_flows=fixed,
+            remainder_port="to_clarifier",
+            flow_signals=signals,
+        )
+    )
 
 
 def _wire_bsm1(plant: Plant, model, Qr: float) -> None:
@@ -323,6 +421,55 @@ class _BSM1Layout:
     aeration: dict | None
     settling_species: tuple[str, ...] | list[str] | None
     tss_species: tuple[str, ...] | list[str] | None
+    #: The nitrate the internal-recycle loop holds in tank 2 (``None``: a fixed pump).
+    nitrate_species: str | None = None
+
+
+def build_bsm1_closed_loop(
+    model: CompiledModel | None = None, *, nitrate_species: str = "SNO", **options
+) -> Plant:
+    """Assemble BSM1 under its default closed loop.
+
+    Two PI controllers run the plant, as the benchmark defines them: one holds
+    the dissolved oxygen in tank 5 at 2 g/m³ by setting kLa₅
+    (:func:`bsm1_do_aeration`), the other the nitrate in tank 2 at 1 g N/m³ by
+    setting the internal recycle, between no flow and five times ``Q_avg``. The
+    sensors and actuators are ideal (no delay or noise). Under the constant
+    influent and the BSM1 kinetic parameters this is the benchmark's
+    closed-loop steady state.
+
+    Parameters
+    ----------
+    model : CompiledModel, optional
+        Activated-sludge model, as for :func:`build_bsm1` (default ASM1).
+    nitrate_species : str
+        The species the nitrate loop holds in tank 2 (``"SNO"`` in ASM1; the
+        nitrate of another model, e.g. ``"SNO3"``).
+    **options
+        Any other argument of :func:`build_bsm1`. Tank 5's aeration is
+        :func:`bsm1_do_aeration` unless ``aeration`` gives ``"tank5"``: pass
+        ``bsm1_do_aeration(species=...)`` for a model whose oxygen is not ``SO``.
+
+    Returns
+    -------
+    Plant
+        The BSM1 plant with its two loops: the nitrate controller
+        ``"nitrate_control"`` (parameters ``"nitrate_control.setpoint"``,
+        ``.Kp``, ...) and tank 5's DO controller ``"tank5_aeration"``. The
+        internal recycle is the signal ``"bsm1_Qa"`` (``plant.signals_at``).
+
+    Raises
+    ------
+    TypeError
+        If ``options`` names an argument :func:`build_bsm1` does not take.
+    ValueError
+        If ``nitrate_species`` is not a species of ``model``.
+    """
+    bound = inspect.signature(build_bsm1).bind(model, **options)
+    bound.apply_defaults()
+    settings = dict(bound.arguments)
+    settings["aeration"] = {"tank5": bsm1_do_aeration(), **(settings["aeration"] or {})}
+    return _assemble_bsm1(_BSM1Layout(**settings, nitrate_species=nitrate_species))
 
 
 def _assemble_bsm1(layout: _BSM1Layout) -> Plant:
@@ -373,17 +520,7 @@ def _assemble_bsm1(layout: _BSM1Layout) -> Plant:
         wastage=wastage_flow,
     )
 
-    # ----- Internal recycle splitter (tank 5 outlet) -----
-    # Tank 5 outlet splits into the fixed internal-recycle pump flow Qa and the
-    # remainder (the clarifier feed, Q_in + Qr).
-    plant.add_unit(
-        SetpointSplitter(
-            name="tank5_split",
-            model=model,
-            output_port_flows={"internal_recycle": Qa},
-            remainder_port="to_clarifier",
-        )
-    )
+    _add_internal_recycle(plant, model, Qa, Q_avg, layout.nitrate_species)
 
     # ----- Clarifier (Takács 1-D settler, or the fast IdealClarifier) -----
     add_secondary_clarifier(
