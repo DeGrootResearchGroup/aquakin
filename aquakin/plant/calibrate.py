@@ -85,6 +85,7 @@ from aquakin.integrate.seam import (
     _SweepPoint,
 )
 from aquakin.plant.measures import channel_name, channel_unit, measure_map, weights_at
+from aquakin.plant.units import stream_model
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Plant
@@ -302,7 +303,7 @@ def _resolve_endpoint_species(plant: Plant, target: str):
     if unit not in plant.units:
         suffix = did_you_mean(unit, list(plant.units))
         raise KeyError(f"Unknown unit '{unit}' in target '{target}'.{suffix}")
-    return endpoint, plant.units[unit].model
+    return endpoint, stream_model(plant.units[unit], unit, "label a calibration target's species")
 
 
 def _check_free_params(ns: _PlantParamNamespace, free_params) -> None:
@@ -500,14 +501,15 @@ def _free_ic_slots(plant: Plant, free_ic_specs) -> tuple[list[str], list[int]]:
                     f"leads with concentrations -- support "
                     f"free ICs); read it as a stream instead."
                 )
-            if species not in u.model.species_index:
-                suffix = did_you_mean(species, list(u.model.species))
+            model = stream_model(u, unit, "free an initial concentration")
+            if species not in model.species_index:
+                suffix = did_you_mean(species, list(model.species))
                 raise KeyError(
                     f"Unknown free_ic species '{species}' in unit '{unit}' "
-                    f"(model '{u.model.name}').{suffix}"
+                    f"(model '{model.name}').{suffix}"
                 )
             start = plant._state_layout[unit][0]
-            ic_flat_idx.append(start + u.model.species_index[species])
+            ic_flat_idx.append(start + model.species_index[species])
             ic_labels.append(f"{unit}.{species}")
     return ic_labels, ic_flat_idx
 

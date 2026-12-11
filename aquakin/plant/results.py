@@ -32,7 +32,7 @@ from aquakin.integrate._solution import (
 )
 from aquakin.plant.errors import UnknownUnitError
 from aquakin.plant.saved.folder import save_solution
-from aquakin.plant.units import unit_model
+from aquakin.plant.units import stream_model, unit_model
 
 if TYPE_CHECKING:
     from aquakin.plant.plant import Plant
@@ -227,15 +227,16 @@ class PlantSolution:
                 f"plant.stream(sol, '{unit_name}.<port>') instead). "
                 f"Concentration units: {indexable}."
             )
-        if species not in unit.model.species_index:
-            suffix = did_you_mean(species, unit.model.species)
+        model = stream_model(unit, unit_name, "be read by species")
+        if species not in model.species_index:
+            suffix = did_you_mean(species, model.species)
             raise KeyError(
                 f"Unknown species '{species}' in unit '{unit_name}'. Species "
                 f"(see plant.list_species('{unit_name}')): "
-                f"{list(unit.model.species)}.{suffix}"
+                f"{list(model.species)}.{suffix}"
             )
-        idx = unit.model.species_index[species]
-        return species_in_unit(unit.model, species, self.unit_state(unit_name)[:, idx], units)
+        idx = model.species_index[species]
+        return species_in_unit(model, species, self.unit_state(unit_name)[:, idx], units)
 
     def C_named_many(self, unit_name: str, species, *, units=None) -> dict[str, jnp.ndarray]:
         """Trajectories of several species in one unit, as ``{name: array}``.
@@ -308,7 +309,7 @@ class PlantSolution:
             self.t,
             series,
             x_axis=Axis("time", self.time_unit or "", "t"),
-            units_of=unit.model.units_of,
+            units_of=stream_model(unit, unit_name, "be charted").units_of,
             ylabel=f"{unit_name} concentration",
         )
         return draw(spec, ax, **kwargs)
