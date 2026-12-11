@@ -706,3 +706,70 @@ def test_low_memory_falls_back_with_warning(simple_model, monkeypatch):
         ys = esdirk_adjoint_solve(rhs, C0, p, (0.0, 8.0), t_obs, low_memory=True)
     ys_ref = esdirk_adjoint_solve(rhs, C0, p, (0.0, 8.0), t_obs, low_memory=False)
     assert jnp.allclose(ys, ys_ref)
+
+
+# --- What the backward pass costs as the save times and outputs grow ----------
+#
+# ``y = y0 * exp(-p t)`` state by state, so every derivative has a closed form.
+_LINEAR_Y0 = jnp.linspace(0.5, 1.5, 6)
+
+
+def _linear_decay(t, y, p):
+    return -p[0] * y
+
+
+def _linear_states(p, t_eval, max_steps):
+    return esdirk_adjoint_solve(
+        _linear_decay,
+        _LINEAR_Y0,
+        p,
+        (0.0, 2.0),
+        t_eval,
+        order=3,
+        rtol=1e-10,
+        atol=1e-12,
+        max_steps=max_steps,
+    )
+
+
+def _backward_program_lines(n_obs):
+    """The line count of the lowered reverse pass (a VJP) for ``n_obs`` save times."""
+    t_eval = jnp.linspace(0.1, 2.0, n_obs)
+
+    def pullback(p):
+        out, vjp = jax.vjp(lambda q: _linear_states(q, t_eval, 512), p)
+        return vjp(jnp.ones_like(out))[0]
+
+    return len(jax.jit(pullback).lower(jnp.array([0.5])).as_text().splitlines())
+
+
+def test_backward_program_size_is_independent_of_the_number_of_save_times():
+    """The reverse pass places every save time's cotangent with the same
+    operations whatever their number, so its program is the same size for 4 and
+    for 32 save times. A per-save-time unrolled loop grew it by tens of lines
+    each, so a long record (tens of thousands of save times) compiled for tens
+    of minutes."""
+    assert _backward_program_lines(32) == _backward_program_lines(4)
+
+
+def test_jacrev_memory_does_not_scale_with_outputs_times_the_step_budget():
+    """A Jacobian of many outputs runs the backward once per output; what each
+    run allocates must scale with the save times, not with the ``max_steps``
+    buffer. Going from 1 to 16 outputs must add less than one ``(max_steps, n)``
+    buffer in all (a per-output ``(max_steps, n)`` cotangent added 16 of them),
+    and the Jacobian is the closed form ``-t * y0 * exp(-p t)``."""
+    max_steps, n = 4000, _LINEAR_Y0.shape[0]
+    t_eval = jnp.array([0.5, 1.0, 1.5, 2.0])
+    p = jnp.array([0.5])
+
+    def compiled(n_out):
+        outputs = lambda q: _linear_states(q, t_eval, max_steps).ravel()[:n_out]
+        return jax.jit(jax.jacrev(outputs)).lower(p).compile()
+
+    one, many = compiled(1), compiled(16)
+    added = many.memory_analysis().temp_size_in_bytes - one.memory_analysis().temp_size_in_bytes
+    assert added < max_steps * n * 8
+
+    t = jnp.repeat(t_eval, n)[:16]
+    y0 = jnp.tile(_LINEAR_Y0, t_eval.shape[0])[:16]
+    np.testing.assert_allclose(many(p)[:, 0], -t * y0 * jnp.exp(-0.5 * t), rtol=1e-6)
