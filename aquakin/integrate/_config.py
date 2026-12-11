@@ -169,17 +169,17 @@ class DifferentiationConfig:
         Low-memory mode for the ``method="stable"`` discrete adjoint. ``False``
         (default) saves each forward step's dense-output stage increments, so the
         backward reconstructs the stages cheaply -- but the saved buffer is
-        ``~n_stages`` × the trajectory. ``True`` stores only the step states and
-        **recomputes** each step's stages in the backward pass (a per-step Newton
-        scan), so the dense buffer is never allocated -- trading compute for
-        memory when that buffer is the binding constraint on a long, large-state
-        plant solve. The recompute matches the saved-stage gradient (it is the
-        same well-conditioned per-stage solve), so it is a pure
-        memory/compute trade. Reverse ``method="stable"`` only -- ignored for a
-        ``through_solve`` or forward solve. Set ``adjoint_max_steps`` to a tight
-        bound first, since the saved buffer is sized by it; the backward
-        recompute costs about five to seven times the time on BSM2 (see
-        "Differentiation options" in ``docs/sensitivity_and_calibration.md``).
+        ``~n_stages`` × the trajectory. ``True`` stores the step states and one
+        state-sized vector per step (what the step began from), and **replays**
+        each forward step in the backward pass for its stages, so the dense
+        buffer is never allocated -- trading compute (about one more forward
+        step per step) for memory when that buffer is the binding constraint on
+        a long, large-state plant solve. The replay repeats the forward's own
+        arithmetic, so the gradient matches the saved-stage one to rounding.
+        Reverse ``method="stable"`` only -- ignored for a ``through_solve`` or
+        forward solve. Set ``adjoint_max_steps`` to a tight bound first, since
+        the saved buffer is sized by it (see "Differentiation options" in
+        ``docs/sensitivity_and_calibration.md``).
     """
 
     mode: str = "reverse"

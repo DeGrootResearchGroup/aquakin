@@ -294,9 +294,9 @@ def solve(
         here; call :meth:`solve_sensitivity` / :meth:`dynamic_sensitivity`.
         ``check_finite`` raises on a non-finite gradient; ``adjoint_max_steps``
         bounds the discrete-adjoint backward-scan buffer (it must exceed the
-        forward step count); ``adjoint_low_memory`` recomputes the backward
-        stages instead of saving the ``~n_stages``x dense buffer (memory for
-        compute, gradient unchanged). Passing ``event=`` pins the forward
+        forward step count); ``adjoint_low_memory`` replays each forward step
+        in the backward pass instead of saving the ``~n_stages``x dense buffer
+        (memory for compute, gradient unchanged to rounding). Passing ``event=`` pins the forward
         ``jax_adjoint`` path.
     time_unit : str, optional
         The unit ``t_span`` / ``t_eval`` are in (``"s"``/``"min"``/``"h"``/
