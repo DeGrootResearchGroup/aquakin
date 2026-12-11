@@ -6,9 +6,8 @@ and exposes an AD-clean piecewise-linear interpolant ``.at(t)`` that
 the plant's RHS calls to get the inlet stream at the current integration
 time.
 
-:func:`load_bsm1_influent` reads the **synthesised** BSM1 dry / rain / storm
-influent files shipped under ``aquakin/plant/bsm/data/`` (they match the BSM1
-statistical profile but are not the canonical IWA series).
+:func:`load_bsm1_influent` reads the benchmark's BSM1 dry / rain / storm
+influent series shipped under ``aquakin/plant/bsm/data/``.
 
 :func:`warn_if_outside_records` is the check every plant solve runs on its span:
 a record that varies in time is defined only between its first and last samples,
@@ -801,7 +800,7 @@ def _influent_from_column_map(
 
 
 def load_bsm1_influent(profile: str, model: CompiledModel) -> InfluentSeries:
-    """Load one of the synthesised BSM1 influent files.
+    """Load one of the BSM1 influent series.
 
     Parameters
     ----------
@@ -816,14 +815,13 @@ def load_bsm1_influent(profile: str, model: CompiledModel) -> InfluentSeries:
 
     Notes
     -----
-    These files are **synthesised** (``scripts/generate_bsm1_influent.py``):
-    they match the BSM1 statistical dry / rain / storm profile (Copp 2002;
-    Alex et al. 2008) but are **not** the canonical IWA series, so headline
-    EQI / OCI numbers from them are not reproducible against groups using the
-    official files -- replace ``BSM1_<profile>.csv`` under
-    ``aquakin/plant/bsm/data/`` with the official file for published
-    comparisons. Times are in days, flow in m³/d, concentrations in g_COD/m³
-    or g_N/m³ following ASM1 conventions.
+    These are the benchmark's own dry-weather, rain and storm series (Alex et
+    al. 2008): 15-minute samples over 14 days, mapped to the ASM1 species as
+    the benchmark does (alkalinity 7 mol/m³; no autotrophs, inert products,
+    oxygen or nitrate in the feed), so dynamic results compare directly with
+    the published EQI / OCI. The last sample is repeated at day 14, since the
+    benchmark holds its final value. Times are in days, flow in m³/d, concentrations
+    in g_COD/m³ or g_N/m³ following ASM1 conventions.
     """
     if profile not in ("dry", "rain", "storm"):
         raise ValueError(f"profile must be 'dry', 'rain', or 'storm'; got {profile!r}")

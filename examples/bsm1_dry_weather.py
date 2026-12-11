@@ -1,14 +1,9 @@
 """BSM1 dry-weather demo.
 
 Builds the canonical BSM1 reference plant (5 ASM1 reactors + secondary
-clarifier, internal + RAS recycles), drives it with the synthesised
+clarifier, internal + RAS recycles), drives it with the benchmark's
 dry-weather influent, and prints the headline plant state plus simple
 metrics. End-to-end demonstration of the ``aquakin.plant`` sub-package.
-
-Note: the shipped influent CSV is *synthesised* to match the
-BSM1 statistical profile, not the canonical IWA file. For published
-EQI / OCI comparisons, replace ``BSM1_dry.csv`` under
-``aquakin/plant/bsm/data/`` with the official BSM1 file.
 """
 
 import jax.numpy as jnp

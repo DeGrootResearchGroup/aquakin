@@ -338,11 +338,11 @@ dyn_sol = dyn.solve(t_span=(7.0, 14.0), t_eval=jnp.linspace(7.0, 14.0, 673),
 
 ev = evaluate_bsm1(dyn, dyn_sol)
 print(f"EQI = {ev.eqi:.0f} kg/d   OCI = {ev.oci:.0f}")
-# EQI = 5044 kg/d   OCI = 14409
+# EQI = 5526 kg/d   OCI = 14300
 ```
 
 % invisible-code-block: python
-%     assert (round(float(ev.eqi)), round(float(ev.oci))) == (5044, 14409)
+%     assert (round(float(ev.eqi)), round(float(ev.oci))) == (5526, 14300)
 
 `print(ev)` gives the full breakdown. `evaluate_bsm2(plant, sol, params)` does
 the same for BSM2 and also reports the sludge-train flows (methane production,
@@ -368,11 +368,11 @@ integrator, which compiles and runs several times faster:
 fast = dyn.solve(t_span=(7.0, 14.0), t_eval=jnp.linspace(7.0, 14.0, 673),
                  y0=first_week.state[-1], forward_fast=True)
 print(f"EQI = {evaluate_bsm1(dyn, fast).eqi:.0f} kg/d")
-# EQI = 5044 kg/d
+# EQI = 5526 kg/d
 ```
 
 % invisible-code-block: python
-%     assert round(float(evaluate_bsm1(dyn, fast).eqi)) == 5044
+%     assert round(float(evaluate_bsm1(dyn, fast).eqi)) == 5526
 
 `forward_fast=True` needs concrete `params` and `y0` (not traced values), and
 its result is **not differentiable**. It honours only `rtol`, `atol` and
@@ -579,11 +579,11 @@ across models. The imbalance is computed independently, so it is a real check:
 mb = dyn.mass_balance(dyn_sol)
 print(mb.summary())
 print(mb.closed(rtol=1e-2), round(mb["N"].relative_imbalance, 4))
-# True 0.0007
+# True 0.0001
 ```
 
 % invisible-code-block: python
-%     assert mb.closed(rtol=1e-2) and round(mb["N"].relative_imbalance, 4) == 0.0007
+%     assert mb.closed(rtol=1e-2) and round(mb["N"].relative_imbalance, 4) == 0.0001
 
 The gas terms are integrated over the saved points, so save them finely enough
 to resolve the dynamics (the 15-minute output above is ample). `accumulation_by_unit`,
