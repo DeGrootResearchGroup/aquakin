@@ -636,8 +636,21 @@ def _prices_input() -> None:
         with html.Div(v_if=f"f.type === '{kind}'"):
             with html.Div(v_for=f"(r, ri) in {_DRAFT}", key="ri", classes="d-flex ga-2 mb-1"):
                 v3.VSelect(**_bound("r.name"), items=("f.choices",), label=name, **_COMMON)
+                # An integrator's colored_jacobian is a word, not a number.
+                v3.VSelect(
+                    v_if=f"'{kind}' === 'named_values' && r.name === 'colored_jacobian'",
+                    **_bound("r.value"),
+                    items=("['auto', 'true', 'false']",),
+                    label="Value",
+                    style="max-width: 160px;",
+                    **_COMMON,
+                )
                 v3.VTextField(
-                    **_bound("r.value"), label="Value", style="max-width: 160px;", **_COMMON
+                    v_else=True,
+                    **_bound("r.value"),
+                    label="Value",
+                    style="max-width: 160px;",
+                    **_COMMON,
                 )
                 remove_button(_DRAFT, "ri", _STATE)
             add_button(more, _DRAFT, "{name: '', value: ''}", _STATE)

@@ -26,6 +26,7 @@ from aquakin_ui import (
     model_page,
     model_panel,
     page,
+    plant_form,
     projects,
     spec_view,
     studies,
@@ -95,6 +96,7 @@ class Editor:
         self._study_flowsheet: str | None = None  # the spec the study being edited follows
         self._form_revision = 0  # makes a reset of the unit form reach the page
         self._drawn_rows: list[dict] | None = None  # the unit form as last drawn
+        self._drawn_plant_rows: list[dict] | None = None  # the plant settings as last drawn
         self._selection_revision = 0  # makes a kept selection reach the canvas
         self._history: list[tuple] = []  # document snapshots to undo to, oldest first
         self._after_unsaved = None  # what the unsaved-changes question goes on to do
@@ -137,7 +139,7 @@ class Editor:
                         "open": unfed[uid],
                         "dangling": dangling[uid],
                         "error": unit_errors.get(uid),
-                        "summary": self._summary(uid),
+                        "summary": forms.unit_summary(self.doc, uid),
                     },
                 }
             )
@@ -163,29 +165,9 @@ class Editor:
         self.refresh_model_choices()
         self.publish_spec()
         self.refresh_selection()
+        self.refresh_plant_form()
         if checks:
             self.schedule_checks()
-
-    def _summary(self, uid: str) -> str:
-        """A one-line reminder of a unit's main settings."""
-        u = self.doc.units[uid]
-        parts = []
-        for s in self.catalog.settings(u.kind):
-            v = u.settings.get(s["name"])
-            if v is None:
-                continue
-            if s["type"] in ("number", "integer") and s["required"] and isinstance(v, (int, float)):
-                parts.append(f"{s['name']} {v:g}")
-            elif s["type"] == "aeration" and v:
-                if v.get("kla") is not None:
-                    parts.append(f"kLa {v['kla']:g}")
-                elif v.get("do_setpoint") is not None:
-                    parts.append(f"DO {v['do_setpoint']:g}")
-            elif s["type"] in ("port_map", "scheduled_port_map"):
-                parts += [f"{p} {q:g}" for p, q in v.items() if isinstance(q, (int, float))]
-            elif s["type"] == "port_signals":
-                parts += [f"{p} ← {sig}" for p, sig in v.items()]
-        return " · ".join(parts[:3])
 
     def say(self, message: str, error: bool = True) -> None:
         """Show a message in the snackbar."""
@@ -271,6 +253,8 @@ class Editor:
         self.state.selected = s["nodes"][0] if len(s["nodes"]) == 1 else None
         if self.state.selected is not None:
             self.state.panel = "properties"  # its form, from whichever tab was open
+        else:
+            self.state.focus_help = ""  # the plant settings show; a unit's help would not fit
         self.refresh_selection()
 
     def _show_kept_selection(self) -> None:
@@ -422,6 +406,7 @@ class Editor:
         s.pal_q = ""  # the palette's search text (page only)
         s.focus_help = ""
         s.focus_label = ""
+        plant_form.init_plant_state(self)
         s.spec_path = str(path) if path else ""
         s.in_window = False  # the page sets it when the application window shows it
         s.can_undo = False
@@ -495,6 +480,11 @@ class Editor:
     confirm_apply = unit_form.confirm_apply
     cancel_apply = unit_form.cancel_apply
     _resend_rows = unit_form.resend_rows
+
+    # -- the plant settings panel (plant_form.py) --------------------------
+
+    refresh_plant_form = plant_form.refresh_plant_form
+    set_plant_option = plant_form.set_plant_option
 
     # -- the Studies tab and dialogs (study_page.py) -----------------------
 

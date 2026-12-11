@@ -40,6 +40,10 @@ class Catalog:
         self.shipped_models: list[str] = [m["name"] for m in models]
         #: Stream names an evaluation reads a role from (``effluent``, ...).
         self.stream_roles: list[str] = list(data["stream_roles"])
+        #: The flowsheet's plant-wide options (``options:``), described like settings.
+        self.plant_options: list[dict] = [
+            {**s, "help": plain(s.get("help", ""))} for s in data["plant_options"]
+        ]
 
     def kind(self, kind: str) -> dict:
         """The description of one kind."""

@@ -110,6 +110,7 @@ __all__ = [
     "aquakin_version",
     "check_spec",
     "load_spec_file",
+    "option_defaults",
     "plant_from_spec",
     "plant_to_spec",
     "spec_changes",
@@ -237,6 +238,18 @@ class _Options(BaseModel):
     temperature_model: Literal["algebraic", "heat_balance"] = "algebraic"
 
     _floats = field_validator("recycle_tol", mode="before")(_int_to_float)
+
+
+def option_defaults() -> dict:
+    """The value of every plant-wide option (``options:``) a spec leaves out.
+
+    Returns
+    -------
+    dict
+        ``time_unit``, ``recycle_passes``, ``recycle_tol``,
+        ``recycle_max_passes`` and ``temperature_model``, each at its default.
+    """
+    return _Options().model_dump()
 
 
 def _fingerprinted_options(options: dict) -> dict:

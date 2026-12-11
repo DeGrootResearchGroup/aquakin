@@ -125,8 +125,14 @@ def _draft_value(field: dict, value):
         return {"mode": "chosen", "units": list(value or [])}
     if t in ("streams", "parameters", "channels"):
         return list(value or [])
-    if t in ("parameter_values", "prices", "named_values"):
+    if t in ("parameter_values", "prices"):
         return [{"name": k, "value": _text(v)} for k, v in (value or {}).items()]
+    if t == "named_values":
+        # A true / false word is shown as the dialog's choice writes it.
+        return [
+            {"name": k, "value": str(v).lower() if isinstance(v, bool) else _text(v)}
+            for k, v in (value or {}).items()
+        ]
     if t == "scenarios":
         return [
             {
@@ -231,7 +237,7 @@ def _read_observables(label: str, rows) -> list[dict]:
 
 
 #: The words a named setting may hold in place of a number (an integrator's
-#: ``colored_jacobian``, set in the study file), kept when a study is edited.
+#: ``colored_jacobian``, chosen in the dialog).
 _WORDS = {"auto": "auto", "true": True, "false": False}
 
 
