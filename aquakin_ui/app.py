@@ -26,6 +26,7 @@ from aquakin_ui import (
     model_page,
     model_panel,
     page,
+    plant_form,
     projects,
     spec_view,
     studies,
@@ -95,6 +96,7 @@ class Editor:
         self._study_flowsheet: str | None = None  # the spec the study being edited follows
         self._form_revision = 0  # makes a reset of the unit form reach the page
         self._drawn_rows: list[dict] | None = None  # the unit form as last drawn
+        self._drawn_plant_rows: list[dict] | None = None  # the plant settings as last drawn
         self._selection_revision = 0  # makes a kept selection reach the canvas
         self._history: list[tuple] = []  # document snapshots to undo to, oldest first
         self._after_unsaved = None  # what the unsaved-changes question goes on to do
@@ -163,6 +165,7 @@ class Editor:
         self.refresh_model_choices()
         self.publish_spec()
         self.refresh_selection()
+        self.refresh_plant_form()
         if checks:
             self.schedule_checks()
 
@@ -271,6 +274,8 @@ class Editor:
         self.state.selected = s["nodes"][0] if len(s["nodes"]) == 1 else None
         if self.state.selected is not None:
             self.state.panel = "properties"  # its form, from whichever tab was open
+        else:
+            self.state.focus_help = ""  # the plant settings show; a unit's help would not fit
         self.refresh_selection()
 
     def _show_kept_selection(self) -> None:
@@ -422,6 +427,8 @@ class Editor:
         s.pal_q = ""  # the palette's search text (page only)
         s.focus_help = ""
         s.focus_label = ""
+        s.plant_rows = []  # the plant settings panel (plant_form.py)
+        s.plant_errors = {}
         s.spec_path = str(path) if path else ""
         s.in_window = False  # the page sets it when the application window shows it
         s.can_undo = False
@@ -495,6 +502,11 @@ class Editor:
     confirm_apply = unit_form.confirm_apply
     cancel_apply = unit_form.cancel_apply
     _resend_rows = unit_form.resend_rows
+
+    # -- the plant settings panel (plant_form.py) --------------------------
+
+    refresh_plant_form = plant_form.refresh_plant_form
+    set_plant_option = plant_form.set_plant_option
 
     # -- the Studies tab and dialogs (study_page.py) -----------------------
 

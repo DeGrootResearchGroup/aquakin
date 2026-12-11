@@ -1193,3 +1193,41 @@ def test_naming_a_stream_in_the_form_is_an_edit_studies_see(tmp_path):
         assert ed.doc.to_spec()["streams"] == {}
     finally:
         ed.worker.stop()
+
+
+def test_the_plant_settings_apply_as_changed_and_undo(tmp_path):
+    project = _study_project(tmp_path)
+    server = get_server(name="aquakin-ui-plant-settings-test", client_type="vue3")
+    ed = Editor(server, worker=InProcessWorker(), path=project / "flowsheet.yaml")
+    try:
+        ed.on_select({"nodes": ["tank"], "edges": []})
+        ed.on_select({"nodes": [], "edges": []})
+        assert ed.state.selected is None and ed.state.focus_help == ""
+        before = ed.doc.options
+        rows = {r["key"]: r for r in ed.state.plant_rows}
+        assert rows["temperature_model"]["value"] == before.get("temperature_model", "")
+
+        ed.set_plant_option("temperature_model", "heat_balance")
+        assert ed.doc.options["temperature_model"] == "heat_balance" and ed.state.can_undo
+        assert "temperature_model: heat_balance" in yaml.safe_dump(ed.doc.to_spec())
+        rows = {r["key"]: r for r in ed.state.plant_rows}
+        assert rows["temperature_model"]["value"] == "heat_balance"
+        ed.undo()
+        assert ed.doc.options == before and not ed.state.can_undo
+
+        # The same value again is no edit.
+        ed.set_plant_option("recycle_passes", rows["recycle_passes"]["value"])
+        assert not ed.state.can_undo
+
+        # An unreadable field changes nothing, and Save waits until it is corrected.
+        ed.set_plant_option("recycle_passes", "lots")
+        assert ed.state.plant_errors == {"recycle_passes": ["'lots' is not a whole number"]}
+        assert ed.doc.options == before and not ed.state.can_undo
+        ed.save_button()
+        assert (
+            ed.state.message == "The plant setting Recycle passes cannot be read: correct it first"
+        )
+        ed.set_plant_option("recycle_passes", "4")
+        assert ed.state.plant_errors == {} and ed.doc.options["recycle_passes"] == 4
+    finally:
+        ed.worker.stop()

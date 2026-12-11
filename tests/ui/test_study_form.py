@@ -397,3 +397,11 @@ def test_a_scenarios_own_influent_tables_round_trip_and_an_incomplete_row_is_nam
     draft["scenarios"] = [{"name": "wet", "values": [], "influents": [{"name": "feed", "file": ""}]}]
     with pytest.raises(ValueError, match="Scenarios wet influents: give the table that feeds feed"):
         study_from(FORM, "scenarios", draft)
+
+
+def test_colored_jacobian_is_offered_and_its_word_round_trips():
+    assert "colored_jacobian" in FORM["fields"]["integrator"]["choices"]
+    study = {"kind": "fisher", "integrator": {"order": 3, "colored_jacobian": True}}
+    draft = draft_for(FORM, "fisher", study)
+    assert {"name": "colored_jacobian", "value": "true"} in draft["integrator"]
+    assert study_from(FORM, "fisher", draft)["integrator"]["colored_jacobian"] is True

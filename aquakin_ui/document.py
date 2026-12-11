@@ -124,6 +124,15 @@ class Flowsheet:
             doc.auto_layout()
         return doc
 
+    @property
+    def options(self) -> dict:
+        """The plant-wide options as the spec writes them (``options:``)."""
+        return dict(self.meta.get("options") or {})
+
+    def set_options(self, options: dict) -> None:
+        """Replace the plant-wide options; an option left out takes its default."""
+        self.meta["options"] = dict(options)
+
     def to_spec(self, *, layout: bool = True) -> dict:
         """The flowsheet as an aquakin spec (``Plant.from_spec`` reads it as is)."""
         used = {

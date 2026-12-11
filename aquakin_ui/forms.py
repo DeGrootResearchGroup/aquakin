@@ -756,6 +756,67 @@ def read_rows(doc: Flowsheet, uid: str, rows: list[dict]) -> tuple[str | None, d
         raise FieldError(exc.key, f"{labels.get(exc.key, exc.key)}: {exc}") from None
 
 
+def plant_rows(doc: Flowsheet) -> list[dict]:
+    """The rows of the plant settings panel, one per plant-wide option.
+
+    A choice (the clock, the temperature model) is a select; a number is a text
+    field. An option the flowsheet leaves out is empty, its placeholder the
+    default; an optional number set to ``None`` (``recycle_tol: null``, the
+    fixed passes) shows ``none``.
+
+    Parameters
+    ----------
+    doc : Flowsheet
+        The flowsheet.
+
+    Returns
+    -------
+    list of dict
+        One row per option, keyed by its name (the rows of :func:`rows_for`).
+    """
+    options = doc.options
+    rows = []
+    for s in doc.catalog.plant_options:
+        key, value = s["name"], options.get(s["name"])
+        common = {"hint": s["help"], "placeholder": _placeholder(s)}
+        if s["type"] == "choice":
+            rows.append(_row(key, s["label"], "select", value or "", items=_titled(s), **common))
+        else:
+            text = "none" if key in options and value is None else _text(value)
+            rows.append(_row(key, s["label"], value=text, **common))
+    return rows
+
+
+def read_plant_option(doc: Flowsheet, key: str, text) -> dict:
+    """The flowsheet's plant-wide options with option ``key`` read from its field.
+
+    Empty leaves the option out (its default); ``none`` sets an optional number
+    to ``None``. The options keep the catalogue's order.
+
+    Raises
+    ------
+    FieldError
+        When the text is not a value of the option.
+    """
+    s = next(o for o in doc.catalog.plant_options if o["name"] == key)
+    options = doc.options
+    word = text.strip().lower() if isinstance(text, str) else text
+    if s["type"] != "choice" and s["optional"] and word == "none":
+        options[key] = None
+    else:
+        value = _field(key, _parse, s, text)
+        if s["type"] == "choice" and value is not None and value not in s["choices"]:
+            raise FieldError(key, f"{value!r} is not one of {', '.join(s['choices'])}")
+        if value is None:
+            options.pop(key, None)
+        else:
+            options[key] = value
+    order = [o["name"] for o in doc.catalog.plant_options]
+    return {k: options[k] for k in order if k in options} | {
+        k: v for k, v in options.items() if k not in order
+    }
+
+
 class FieldError(ValueError):
     """A field of the form that cannot be read; ``key`` names its row."""
 
