@@ -37,6 +37,7 @@ from jax.typing import ArrayLike
 from aquakin.core.conditions import SpatialConditions
 from aquakin.integrate.biofilm import BiofilmReactor
 from aquakin.integrate.biofilm_growth import (
+    ADVECTION_SCHEMES,
     BALANCED_DETACHMENT,
     DETACHMENT_LAWS,
     advection_transport,
@@ -222,6 +223,17 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         composition without moving mass and the film stays at
         ``biofilm_density``. Requires ``dynamic_thickness=True``, the only mode
         whose attached biomass moves at all.
+    advection_scheme : {"upwind", "limited"}
+        How the attached species are carried from layer to layer in a growing
+        film. ``"upwind"`` (the default) carries each layer's own composition
+        across the face above it: first order, so it smears the stratification
+        by about half a layer, and a stratified film needs many layers to
+        converge (BM3's high N:COD case is still 8% off in heterotroph
+        coverage at 20 layers). ``"limited"`` reconstructs the composition at
+        each face to second order with a van Albada limiter (MUSCL), rescaled
+        so the film stays at ``biofilm_density``; the same case is 4% off at
+        20 layers and within 0.1% at 48, for about a fifth more solve time per
+        layer. Requires ``dynamic_thickness=True``.
     size_parameters : bool
         Make ``volume``, ``fill_fraction`` and ``specific_surface_area`` the
         plant parameters ``"<unit>.volume"``, ``"<unit>.fill_fraction"`` and
@@ -254,6 +266,7 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
     detachment_rate: float = 0.0
     detachment_law: Literal["quadratic", "linear", "constant", "balance"] = "quadratic"
     matrix_diffusivity: float = 0.0
+    advection_scheme: Literal["upwind", "limited"] = "upwind"
     output_port: str = "out"
     size_parameters: bool = field(default=False, metadata={"written_when_set": True})
 
@@ -345,8 +358,9 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         Raises
         ------
         ValueError
-            If ``matrix_diffusivity`` is set without ``dynamic_thickness``, or
-            if a growing film has no positive ``biofilm_density``, a negative
+            If ``matrix_diffusivity`` or a non-default ``advection_scheme`` is
+            set without ``dynamic_thickness``, an unknown ``advection_scheme``
+            is given, or if a growing film has no positive ``biofilm_density``, a negative
             ``detachment_rate`` or ``matrix_diffusivity``, an unknown
             ``detachment_law``, or a ``detachment_rate`` under the balanced law.
         """
@@ -355,6 +369,16 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
                 f"IFASUnit '{self.name}' matrix_diffusivity needs dynamic_thickness=True: "
                 f"with a mature biofilm the attached biomass is held as a fixed reservoir, "
                 f"so there is nothing for it to mix."
+            )
+        if self.advection_scheme not in ADVECTION_SCHEMES:
+            raise ValueError(
+                f"IFASUnit '{self.name}' advection_scheme must be one of "
+                f"{list(ADVECTION_SCHEMES)}; got {self.advection_scheme!r}."
+            )
+        if self.advection_scheme != "upwind" and not self.dynamic_thickness:
+            raise ValueError(
+                f"IFASUnit '{self.name}' advection_scheme='{self.advection_scheme}' needs "
+                f"dynamic_thickness=True: with a mature biofilm nothing is advected."
             )
         if not self.dynamic_thickness:
             return
@@ -699,7 +723,14 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         u_det = surface_detachment(faces, self.detachment_rate, thickness, self.detachment_law)
         dLdt = thickness_derivative(faces, u_det)
         d_layers, surface_flux = advection_transport(
-            y[1:], bulk, faces, dLdt, dz, self._advect_mask
+            y[1:],
+            bulk,
+            faces,
+            dLdt,
+            dz,
+            self._advect_mask,
+            scheme=self.advection_scheme,
+            density=self.biofilm_density,
         )
         # Mixing within the matrix carries no net mass, so it is added after the
         # displacement velocity has been taken from the production alone.

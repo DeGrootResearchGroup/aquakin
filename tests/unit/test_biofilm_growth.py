@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 
 from aquakin.integrate.biofilm_growth import (
+    ADVECTION_SCHEMES,
     BALANCED_DETACHMENT,
     DETACHMENT_LAWS,
     DETACHMENT_POWERS,
@@ -24,6 +25,7 @@ from aquakin.integrate.biofilm_growth import (
     balanced_detachment_velocity,
     detachment_velocity,
     layer_thickness,
+    limited_advective_flux,
     matrix_diffusion,
     surface_detachment,
     thickness_derivative,
@@ -87,7 +89,8 @@ def test_steady_thickness_matches_the_closed_form():
     assert dLdt(2.0 * expected) < 0.0  # thick film erodes
 
 
-def test_advection_conserves_what_it_moves():
+@pytest.mark.parametrize("scheme", ADVECTION_SCHEMES)
+def test_advection_conserves_what_it_moves(scheme):
     """Nothing is created: the change in inventory equals what crossed the surface.
 
     The wall face is impermeable, so the only exit is the biofilm surface. The
@@ -105,14 +108,17 @@ def test_advection_conserves_what_it_moves():
     faces = advection_velocity(jnp.full((N,), growth * RHO), RHO, dz)
     rate = thickness_derivative(faces, detachment_velocity(300.0, thickness, "quadratic"))
     assert float(rate) != 0.0  # the film must actually be moving for this to bite
-    d_layers, surface_flux = advection_transport(layers, bulk, faces, rate, dz, mask)
+    d_layers, surface_flux = advection_transport(
+        layers, bulk, faces, rate, dz, mask, scheme=scheme, density=RHO
+    )
 
     # d/dt sum(X*dz) = sum(dX/dt)*dz + sum(X)*d(dz)/dt, with d(dz)/dt = dL/dt / N.
     inventory_rate = np.asarray(jnp.sum(d_layers, axis=0) * dz + jnp.sum(layers, axis=0) * rate / N)
     np.testing.assert_allclose(inventory_rate, -np.asarray(surface_flux), rtol=1e-10)
 
 
-def test_a_growing_uniform_film_holds_its_density():
+@pytest.mark.parametrize("scheme", ADVECTION_SCHEMES)
+def test_a_growing_uniform_film_holds_its_density(scheme):
     """Advection plus stretching must leave a film at its density exactly.
 
     This is the premise the displacement velocity is derived from: production
@@ -129,24 +135,29 @@ def test_a_growing_uniform_film_holds_its_density():
     faces = advection_velocity(jnp.full((N,), growth * RHO), RHO, dz)
     rate = thickness_derivative(faces, detachment_velocity(lam, thickness, "quadratic"))
     assert float(rate) != 0.0
-    d_layers, _ = advection_transport(layers, jnp.zeros((1,)), faces, rate, dz, jnp.asarray([True]))
+    d_layers, _ = advection_transport(
+        layers, jnp.zeros((1,)), faces, rate, dz, jnp.asarray([True]), scheme=scheme, density=RHO
+    )
     # Production is uniform at growth*RHO; the transport must cancel it exactly.
     np.testing.assert_allclose(np.asarray(d_layers) + growth * RHO, 0.0, atol=1e-9 * RHO)
 
 
-def test_only_masked_species_are_carried():
+@pytest.mark.parametrize("scheme", ADVECTION_SCHEMES)
+def test_only_masked_species_are_carried(scheme):
     """Solubles move by diffusion, not with the biofilm matrix."""
     dz = layer_thickness(4.0e-4, N)
-    layers = jnp.tile(jnp.asarray([1000.0, 50.0]), (N, 1))
+    layers = jnp.asarray(np.stack([np.linspace(2000.0, 500.0, N), np.linspace(10.0, 50.0, N)], 1))
     faces = advection_velocity(jnp.full((N,), 0.5 * RHO), RHO, dz)
     d_layers, surface_flux = advection_transport(
-        layers, jnp.zeros((2,)), faces, 0.0, dz, jnp.asarray([True, False])
+        layers, jnp.zeros((2,)), faces, 0.0, dz, jnp.asarray([True, False]), scheme=scheme,
+        density=RHO,
     )
     assert np.all(np.asarray(d_layers)[:, 1] == 0.0)
     assert float(surface_flux[1]) == 0.0
 
 
-def test_a_uniform_film_in_steady_state_does_not_restratify():
+@pytest.mark.parametrize("scheme", ADVECTION_SCHEMES)
+def test_a_uniform_film_in_steady_state_does_not_restratify(scheme):
     """A single species at the biofilm density is already at its steady profile.
 
     Uniform growth, uniform composition and a thickness that is holding steady:
@@ -161,7 +172,7 @@ def test_a_uniform_film_in_steady_state_does_not_restratify():
     faces = advection_velocity(jnp.full((N,), growth * RHO), RHO, dz)
     rate = thickness_derivative(faces, detachment_velocity(lam, thickness, "quadratic"))
     d_layers, surface_flux = advection_transport(
-        layers, jnp.zeros((1,)), faces, rate, dz, jnp.asarray([True])
+        layers, jnp.zeros((1,)), faces, rate, dz, jnp.asarray([True]), scheme=scheme, density=RHO
     )
     # Production exactly balances the divergence, so the net is the growth term.
     np.testing.assert_allclose(np.asarray(d_layers), -growth * RHO, rtol=1e-10)
@@ -170,7 +181,8 @@ def test_a_uniform_film_in_steady_state_does_not_restratify():
     )
 
 
-def test_inward_velocity_draws_from_the_bulk():
+@pytest.mark.parametrize("scheme", ADVECTION_SCHEMES)
+def test_inward_velocity_draws_from_the_bulk(scheme):
     """A film eroding faster than it grows takes its surface flux from the bulk.
 
     The upwind switch has to pick the value outside the face when flow is
@@ -183,10 +195,202 @@ def test_inward_velocity_draws_from_the_bulk():
     # Positive dL/dt with no production means the grid is stretching faster than
     # material arrives, so the surface face draws inward.
     d_layers, surface_flux = advection_transport(
-        layers, bulk, faces, 1.0e-4, dz, jnp.asarray([True])
+        layers, bulk, faces, 1.0e-4, dz, jnp.asarray([True]), scheme=scheme, density=RHO
     )
     assert float(surface_flux[0]) < 0.0  # into the film
     assert float(surface_flux[0]) == pytest.approx(-1.0e-4 * 7.0, rel=1e-10)
+
+
+# --- the limited second-order scheme -----------------------------------------
+
+
+def _two_species_film(heterotroph_fraction):
+    """Layers of two carried species that sum to the density in every layer."""
+    het = np.asarray(heterotroph_fraction) * RHO
+    return jnp.asarray(np.stack([het, RHO - het], axis=1))
+
+
+def _growing_faces(n=N, growth=0.5):
+    """Uniform growth, so every interior face carries material outward."""
+    dz = layer_thickness(4.0e-4, n)
+    faces = advection_velocity(jnp.full((n,), growth * RHO), RHO, dz)
+    return dz, faces
+
+
+def test_the_limited_scheme_reconstructs_a_linear_composition_exactly():
+    """Second order: the composition at an interior face is the linear profile's.
+
+    A heterotroph fraction falling linearly with depth is smooth and monotone,
+    where the limiter must leave the reconstruction alone; every interior face
+    then carries exactly the value of the line at the face. First-order
+    upwinding carries the layer below it, half a layer's change away, which
+    this tolerance rejects by eleven orders of magnitude.
+    """
+    fraction = np.linspace(0.9, 0.2, N)  # cell centres, surface first
+    layers = _two_species_film(fraction)
+    _, faces = _growing_faces()
+    toward_wall = -faces  # dL/dt = 0, so only the displacement crosses a face
+    flux = np.asarray(
+        limited_advective_flux(layers, jnp.zeros(2), toward_wall, RHO, jnp.asarray([True, True]))
+    )
+    step = fraction[1] - fraction[0]
+    at_faces = fraction[0] - 0.5 * step + step * np.arange(1, N)  # interior faces 1..N-1
+    expected = -np.asarray(faces)[1:N] * at_faces * RHO
+    # The limiter's flat-gradient constant leaves an error of order
+    # (eps / gradient)^2 = (1e-4 / 0.1)^2 = 1e-6 of the slope correction.
+    np.testing.assert_allclose(flux[1:N, 0], expected, rtol=1e-6)
+
+
+def test_the_limited_scheme_holds_a_stratified_film_at_its_density():
+    """Every face carries exactly the film's total, however the species are limited.
+
+    Each species is limited on its own, so where the limiter treats them
+    differently -- here one has a peak, flattened to its layer value there,
+    while the other two fall and rise smoothly -- the reconstructed values no
+    longer sum to the density. The rescaling must restore it, or a stratified
+    film compresses and the displacement velocity, derived from
+    incompressibility, is wrong. Under uniform production the transport of the
+    total must cancel the production in every layer, as it does for a single
+    species. (Two species summing to the density would not test this: their
+    gradients are opposite, and the limiter is odd, so their sum survives
+    unaided.)
+    """
+    depth = np.linspace(0.0, 1.0, N)
+    het = 0.8 - 0.6 * depth
+    nit = 0.1 + 0.3 * np.exp(-(((depth - 0.4) / 0.15) ** 2))
+    layers = jnp.asarray(np.stack([het, nit, 1.0 - het - nit], axis=1) * RHO)
+    growth = 0.5
+    dz, faces = _growing_faces(growth=growth)
+    rate = thickness_derivative(faces, detachment_velocity(300.0, 4.0e-4, "quadratic"))
+    assert float(rate) != 0.0
+    d_layers, _ = advection_transport(
+        layers, jnp.zeros(3), faces, rate, dz, jnp.asarray([True, True, True]),
+        scheme="limited", density=RHO,
+    )
+    np.testing.assert_allclose(np.asarray(d_layers).sum(axis=1), -growth * RHO, rtol=1e-12)
+
+
+def test_the_limited_scheme_never_carries_a_negative_amount():
+    """A species absent from the outer film is carried as zero, never below it.
+
+    Beside a step the limiter's flat-gradient constant lets the reconstruction
+    dip a hair below the layer's value -- for a layer at zero, below zero -- and
+    a negative face value carried outward would hollow out a species that is
+    not there. Every face must carry a non-negative amount of every species.
+    """
+    nit = np.r_[np.zeros(N // 2), np.full(N - N // 2, 0.4)]
+    layers = jnp.asarray(np.stack([1.0 - nit, nit], axis=1) * RHO)
+    _, faces = _growing_faces()
+    toward_wall = -faces
+    flux = np.asarray(
+        limited_advective_flux(layers, jnp.zeros(2), toward_wall, RHO, jnp.asarray([True, True]))
+    )
+    carried = flux[1:N] / np.asarray(toward_wall)[1:N, None]
+    assert np.all(carried >= 0.0)
+    assert np.all(carried[: N // 2 - 1, 1] == 0.0)  # the outer faces carry no nitrifiers
+
+
+def test_the_limited_scheme_draws_the_bulk_composition_inward():
+    """Material entering at the surface carries the bulk, species by species.
+
+    The bulk here differs from the surface layer in composition, not only in
+    total, so a face value reconstructed from the film and rescaled to the
+    bulk's total would carry the wrong mix.
+    """
+    layers = _two_species_film(np.linspace(0.9, 0.2, N))
+    bulk = jnp.asarray([3.0, 5.0])
+    dz = layer_thickness(4.0e-4, N)
+    faces = advection_velocity(jnp.zeros((N,)), RHO, dz)
+    _, surface_flux = advection_transport(
+        layers, bulk, faces, 1.0e-4, dz, jnp.asarray([True, True]), scheme="limited",
+        density=RHO,
+    )
+    np.testing.assert_allclose(np.asarray(surface_flux), -1.0e-4 * np.asarray(bulk), rtol=1e-12)
+
+
+def test_the_limited_scheme_sheds_the_surface_layer_itself():
+    """What detaches carries the surface layer's composition, as upwinding does.
+
+    The surface face's downwind side is the bulk, so a reconstruction there
+    would extrapolate unlimited beyond the layer; the scheme sheds the layer's
+    own average instead, at the detachment velocity.
+    """
+    layers = _two_species_film(np.linspace(0.9, 0.2, N))
+    dz, faces = _growing_faces()
+    u_det = 1.5 * float(faces[0])  # thinning, so the surface face carries outward
+    rate = thickness_derivative(faces, u_det)
+    _, surface_flux = advection_transport(
+        layers, jnp.asarray([3.0, 4.0]), faces, rate, dz, jnp.asarray([True, True]),
+        scheme="limited", density=RHO,
+    )
+    np.testing.assert_allclose(np.asarray(surface_flux), u_det * np.asarray(layers[0]), rtol=1e-12)
+
+
+def test_the_limited_scheme_upwinds_a_single_layer():
+    """One layer has no interior face, so there is nothing to reconstruct."""
+    layers = jnp.asarray([[6000.0, 4000.0]])
+    dz, faces = _growing_faces(n=1)
+    mask = jnp.asarray([True, True])
+    rate = thickness_derivative(faces, 2.0 * float(faces[0]))
+    upwind = advection_transport(layers, jnp.zeros(2), faces, rate, dz, mask)
+    limited = advection_transport(
+        layers, jnp.zeros(2), faces, rate, dz, mask, scheme="limited", density=RHO
+    )
+    for a, b in zip(upwind, limited, strict=True):
+        np.testing.assert_array_equal(np.asarray(a), np.asarray(b))
+
+
+def test_the_limited_scheme_gradient_matches_a_finite_difference():
+    """Reverse-mode AD through the limiter and the rescaling gives the right value.
+
+    The loss weights every layer's rate so no entry of the Jacobian can hide,
+    and the film has a flat stretch, where the limiter's flat-gradient constant
+    is what keeps it differentiable. The limiter bends on the scale of that
+    constant (1 g/m3 per layer here), so the difference step has to sit well
+    below it: at 1e-3 g/m3 the truncation error measures 3e-7 and round-off
+    1e-9, under the 1e-5 tolerance; a step of 10 g/m3 misses by 14%.
+    """
+    import jax
+
+    layers = _two_species_film(np.r_[np.full(3, 0.85), np.linspace(0.85, 0.15, N - 3)])
+    dz, faces = _growing_faces()
+    rate = thickness_derivative(faces, detachment_velocity(300.0, 4.0e-4, "quadratic"))
+    weights = jnp.asarray(np.random.default_rng(1).normal(size=(N, 2)))
+    mask = jnp.asarray([True, True])
+
+    def loss(x):
+        d_layers, surface = advection_transport(
+            x, jnp.zeros(2), faces, rate, dz, mask, scheme="limited", density=RHO
+        )
+        return jnp.sum(weights * d_layers) + jnp.sum(surface)
+
+    grad = np.asarray(jax.grad(loss)(layers))
+    h = 1.0e-3
+    fd = np.zeros_like(grad)
+    for i in range(N):
+        for j in range(2):
+            bump = jnp.zeros_like(layers).at[i, j].set(h)
+            fd[i, j] = (float(loss(layers + bump)) - float(loss(layers - bump))) / (2 * h)
+    np.testing.assert_allclose(grad, fd, rtol=1e-5)
+
+
+def test_advection_refuses_an_unknown_scheme():
+    dz, faces = _growing_faces()
+    with pytest.raises(ValueError, match="scheme must be one of"):
+        advection_transport(
+            jnp.full((N, 1), RHO), jnp.zeros(1), faces, 0.0, dz, jnp.asarray([True]),
+            scheme="central",
+        )
+
+
+@pytest.mark.parametrize("density", [None, 0.0])
+def test_the_limited_scheme_needs_the_film_density(density):
+    dz, faces = _growing_faces()
+    with pytest.raises(ValueError, match="limited scheme needs a positive density"):
+        advection_transport(
+            jnp.full((N, 1), RHO), jnp.zeros(1), faces, 0.0, dz, jnp.asarray([True]),
+            scheme="limited", density=density,
+        )
 
 
 def test_layer_thickness_floors_a_vanishing_film():

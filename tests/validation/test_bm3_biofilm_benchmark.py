@@ -155,7 +155,13 @@ def published_mean(cn_in, output):
 
 
 def _solve(
-    model, cn_in, n_layers=96, t_end=1500.0, diffusivity=DIFFUSIVITY, matrix_diffusivity=0.0
+    model,
+    cn_in,
+    n_layers=96,
+    t_end=1500.0,
+    diffusivity=DIFFUSIVITY,
+    matrix_diffusivity=0.0,
+    advection_scheme="upwind",
 ):
     """The benchmark case, run out to a steady biofilm; returns its seven outputs."""
     params = model.default_parameters()
@@ -183,6 +189,7 @@ def _solve(
         detachment_law="balance",  # the thickness is specified, not predicted
         detachment_rate=0.0,
         matrix_diffusivity=matrix_diffusivity,
+        advection_scheme=advection_scheme,
         biofilm_initial=model.concentrations(
             {"XH": 5000.0, "XN": 2500.0, "XI": 2500.0, **feed}
         ),
@@ -440,3 +447,69 @@ def test_with_a_trace_of_mixing_the_film_reproduces_ws_high_case(solved_mixed_th
         assert got[output] == pytest.approx(
             expected[OUTPUTS.index(output)], rel=MIXED_REL
         ), f"high N:COD case: {output} = {got[output]:.4f}, W published {expected}"
+
+
+#: Coarse grids on which the limited scheme is compared with upwinding: the
+#: high N:COD case, whose stagnant inner zone converges slowest, at 20 layers,
+#: and the standard case at the default 8.
+COARSE = ((30.0, 20), (6.0, 8))
+
+
+@pytest.fixture(scope="module")
+def solved_coarse(bm3_biofilm_model):
+    """Each coarse case under both advection schemes."""
+    return {
+        (cn_in, n_layers, scheme): _solve(
+            bm3_biofilm_model, cn_in, n_layers=n_layers, advection_scheme=scheme
+        )
+        for cn_in, n_layers in COARSE
+        for scheme in ("upwind", "limited")
+    }
+
+
+@pytest.mark.parametrize(("cn_in", "n_layers"), COARSE)
+def test_the_limited_scheme_needs_far_fewer_layers(solved, solved_coarse, cn_in, n_layers):
+    """On a coarse grid the limited scheme lands much nearer the converged film.
+
+    First-order upwinding smears the stratification by half a layer, so its
+    heterotroph and inert coverages converge slowly: at the grids here they
+    are 8% and 5% (high case) and 4% and 5% (standard case) off the 96-layer
+    film. The limited second-order reconstruction must at least halve each of
+    those errors (it cuts them to between a sixth and two-fifths), while
+    keeping the film at its density as exactly as upwinding does. The
+    reference is the 96-layer upwind film the other checks use.
+    """
+    reference = solved[cn_in]
+    upwind = solved_coarse[(cn_in, n_layers, "upwind")]
+    limited = solved_coarse[(cn_in, n_layers, "limited")]
+    for output in ("heterotrophs", "inerts"):
+        upwind_error = abs(upwind[output] - reference[output])
+        limited_error = abs(limited[output] - reference[output])
+        assert limited_error < 0.5 * upwind_error, (
+            f"{CASES[cn_in]} case, {n_layers} layers: {output} is "
+            f"{limited_error:.4f} off under the limited scheme, {upwind_error:.4f} upwinded"
+        )
+    total = limited["heterotrophs"] + limited["nitrifiers"] + limited["inerts"]
+    assert total == pytest.approx(RHO * L_F, rel=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("output", "expected"), [("heterotrophs", 1.62), ("nitrifiers", 1.33), ("inerts", 2.05)]
+)
+def test_the_limited_scheme_converges_to_the_recorded_high_case(
+    solved_limited_48, output, expected
+):
+    """At 48 layers the limited scheme gives the converged high-case coverages.
+
+    The same values ``test_the_high_case_coverages_are_recorded`` pins for the
+    upwinded film at 96 layers, to the same 1%: the two schemes discretize one
+    set of equations and must share its limit. Upwinding at 48 layers is still
+    2% off in heterotrophs.
+    """
+    assert solved_limited_48[output] == pytest.approx(expected, rel=0.01)
+
+
+@pytest.fixture(scope="module")
+def solved_limited_48(bm3_biofilm_model):
+    """The high N:COD case on the limited scheme at 48 layers."""
+    return _solve(bm3_biofilm_model, 30.0, n_layers=48, advection_scheme="limited")

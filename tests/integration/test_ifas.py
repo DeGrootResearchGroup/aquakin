@@ -801,3 +801,148 @@ def test_mixing_blunts_the_stratification_the_benchmark_distinguishes(bm3_biofil
         spread[name] = float(fraction.max() - fraction.min())
 
     assert spread["mixed"] < 0.6 * spread["sharp"]
+
+
+# --- the limited second-order advection scheme -------------------------------
+
+
+def test_advection_scheme_must_be_a_known_one(bm3_biofilm_model):
+    """A misspelled scheme is refused by name rather than falling back to upwind."""
+    with pytest.raises(ValueError, match="advection_scheme must be one of"):
+        _multispecies(bm3_biofilm_model, advection_scheme="muscl")
+
+
+def test_the_limited_scheme_needs_a_growing_film(bm3_biofilm_model):
+    """A mature biofilm advects nothing, so a scheme for it would be ignored silently.
+
+    The message names the keyword that turns advection on; following it gives a
+    unit that builds and carries the scheme.
+    """
+    model = bm3_biofilm_model
+    with pytest.raises(ValueError, match="advection_scheme='limited' needs dynamic_thickness"):
+        _multispecies(
+            model,
+            advection_scheme="limited",
+            dynamic_thickness=False,
+            biofilm_density=None,
+            biofilm_initial=None,
+        )
+    unit = _multispecies(model, advection_scheme="limited")
+    assert unit.advection_scheme == "limited"
+
+
+def test_the_limited_scheme_changes_exactly_the_advective_term(bm3_biofilm_model):
+    """The unit's right-hand side differs from upwind's by the kernel's difference alone.
+
+    Checked against :func:`advection_transport` applied to the same layers under
+    both schemes, which ``tests/unit/test_biofilm_growth.py`` pins against a
+    linear profile, the film's density and a finite difference. The
+    displacement velocity is built from the reaction term, read here from the
+    same film with nothing advected or frozen; it, and the thickness rate, must
+    not depend on the scheme.
+    """
+    from aquakin.integrate.biofilm_growth import advection_transport, advection_velocity
+
+    model = bm3_biofilm_model
+    upwind = _multispecies(model)
+    limited = _multispecies(model, advection_scheme="limited")
+    still = _multispecies(
+        model,
+        dynamic_thickness=False,
+        biofilm_density=None,
+        biofilm_fixed_mask=jnp.zeros(model.n_species, dtype=bool),
+        biofilm_initial=None,
+    )
+    state = _stratified_state(upwind, model)
+    inflow = {"in": Stream(Q=jnp.asarray(0.02), C=model.default_concentrations(), model=model)}
+    params = model.default_parameters()
+    t = jnp.asarray(0.0)
+
+    d_upwind = np.asarray(upwind.rhs(t, state, inflow, params))
+    d_limited = np.asarray(limited.rhs(t, state, inflow, params))
+    assert d_limited[-1] == d_upwind[-1] == 0.0  # balanced detachment pins L_f under both
+
+    n_comp, n = upwind.n_layers + 1, model.n_species
+    rows = state[:-1].reshape(n_comp, n)
+    mask = upwind._advect_mask
+    dz = 5.0e-4 / upwind.n_layers
+    reaction = still.rhs(t, state[:-1], inflow, params).reshape(n_comp, n)
+    faces = advection_velocity(jnp.sum(reaction[1:] * mask, axis=1), 1.0e4, dz)
+    layers_u, surface_u = advection_transport(rows[1:], rows[0], faces, 0.0, dz, mask)
+    layers_l, surface_l = advection_transport(
+        rows[1:], rows[0], faces, 0.0, dz, mask, scheme="limited", density=1.0e4
+    )
+    expected = np.zeros((n_comp, n))
+    expected[1:] = np.asarray(layers_l - layers_u)
+    expected[0] = np.asarray(surface_l - surface_u) * 80.0  # area per volume
+    assert np.any(expected[1:] != 0.0)  # the profile is one the two schemes carry differently
+    difference = (d_limited - d_upwind)[:-1].reshape(n_comp, n)
+    # Differencing two right-hand sides cancels the shared terms only to their round-off.
+    roundoff = 1e-14 * float(np.max(np.abs(d_upwind)))
+    np.testing.assert_allclose(difference, expected, rtol=1e-9, atol=roundoff)
+
+
+def test_the_coupling_pattern_covers_the_wider_limited_stencil(bm3_biofilm_model):
+    """Every nonzero of the limited scheme's Jacobian is in the declared pattern.
+
+    A reconstruction reaches two layers upwind, where upwinding reaches one, and
+    the plant's coloured Jacobian is built from the unit's pattern: an entry it
+    leaves out is silently dropped from Newton's matrix and from gradients. The
+    pattern is discovered by AD over states, so it must see the wider stencil.
+    """
+    model = bm3_biofilm_model
+    unit = _multispecies(model, advection_scheme="limited")
+    state = _stratified_state(unit, model)
+    inflow = {"in": Stream(Q=jnp.asarray(0.02), C=model.default_concentrations(), model=model)}
+    params = model.default_parameters()
+    jacobian = np.asarray(
+        jax.jacfwd(lambda y: unit.rhs(jnp.asarray(0.0), y, inflow, params))(state)
+    )
+    pattern = np.asarray(unit.coupling_pattern().self_pattern)
+    missing = (jacobian != 0.0) & ~pattern
+    assert not missing.any(), f"{int(missing.sum())} Jacobian entries outside the pattern"
+    # The check bites: the limited Jacobian reaches a layer two below its own.
+    n = model.n_species
+    xh = model.species_index["XH"]
+    row, two_below = n * 2 + xh, n * 4 + xh  # layer 1's heterotrophs, layer 3's
+    assert jacobian[row, two_below] != 0.0
+
+
+@pytest.mark.slow
+def test_grad_through_a_film_on_the_limited_scheme_matches_fd(bm3_biofilm_model):
+    """``jax.grad`` through a plant solve of a film on the limited scheme is right.
+
+    The loss is the heterotroph coverage after a day of growth on a
+    stratified seed, differentiated by the heterotroph yield, which reaches it
+    through the production, the displacement velocity and the reconstruction.
+    The central difference uses a step of 1e-4 on a yield of 0.63; the solve's
+    ``rtol`` of 1e-8 bounds the difference's error near 1e-5 of the value.
+    Slow because compiling the differentiated solve takes about 25 s; the
+    kernel's own gradient is checked against a difference in the fast tier
+    (``tests/unit/test_biofilm_growth.py``).
+    """
+    model = bm3_biofilm_model
+    unit = _multispecies(model, n_layers=4, advection_scheme="limited")
+    plant = Plant("film", time_unit="d")
+    plant.add_unit(unit)
+    plant.add_influent(
+        "feed", model.influent({"SS": 30.0, "SN": 6.0, "SO2": 10.0}, Q=0.02), to="r.in"
+    )
+    y0 = _stratified_state(unit, model)
+    yield_h = model.param_index["Y_H"]
+    xh = model.species_index["XH"]
+
+    def coverage(value):
+        params = model.default_parameters().at[yield_h].set(value)
+        sol = plant.solve(
+            t_span=(0.0, 1.0), y0=y0, params=params, t_eval=jnp.asarray([1.0]),
+            rtol=1e-8, atol=1e-8,
+        )
+        rows = sol.state[-1, :-1].reshape(unit.n_layers + 1, model.n_species)
+        return jnp.sum(rows[1:, xh])
+
+    grad = float(jax.grad(coverage)(0.63))
+    h = 1.0e-4
+    fd = (float(coverage(0.63 + h)) - float(coverage(0.63 - h))) / (2 * h)
+    assert abs(fd) > 0.0
+    assert grad == pytest.approx(fd, rel=1e-4)

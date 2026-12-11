@@ -329,6 +329,15 @@ value for every attached species, so composition moves without mass and the film
 stays at `biofilm_density`. Raising it walks the film from the stratification
 displacement alone produces toward an even distribution.
 
+The attached species are carried from layer to layer by first-order upwinding,
+which smears the stratification by about half a layer, so a stratified film
+needs many layers before its coverages settle. `advection_scheme="limited"`
+reconstructs the composition at each layer face to second order instead (a
+van Albada-limited MUSCL scheme, held to `biofilm_density`). On the IWA
+multispecies benchmark it brings the heterotroph coverage of 20 layers within
+4% of the converged film, where upwinding is 8% off, and within 0.1% at 48
+layers, for little extra solve time. Upwinding stays the default.
+
 ### Sequencing batch reactors: how the feed arrives
 
 An `SBRUnit` cycles one tank through timed phases (`SBRPhase`: fill, react,
