@@ -465,20 +465,22 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
                 self.conditions.n_locations,
                 expressions,
                 factor,
-                (t0, t1, None if t_eval_arr is None else t_eval_arr.shape),
+                # The span and the t_eval values are call arguments, so a new
+                # window reuses the program; only the t_eval length is compiled in.
+                None if t_eval_arr is None else tuple(t_eval_arr.shape),
                 colored,
             )
         )
         example = (params, dispersion, constants, fields) if colored else None
         jitted = cached_jitted_solver(
             cache_key,
-            lambda: self._build_jitted_solve(inlet_fn, t0, t1, t_eval_arr is not None, example),
+            lambda: self._build_jitted_solve(inlet_fn, t_eval_arr is not None, example),
             self.model,
             self.adjoint,
         )
         what = f"{type(self).__name__} solve"
         with friendly_solve_errors(what=what):
-            ts, ys, result = jitted(y0, params, dispersion, constants, fields, t_eval_arr)
+            ts, ys, result = jitted(y0, params, dispersion, constants, fields, t0, t1, t_eval_arr)
             ts, ys = check_solve_result(result, (ts, ys), max_steps=self.max_steps, what=what)
         sol = self._solution(ts / factor, ys)
         if time_unit is not None:
@@ -594,8 +596,12 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
         profile = ys.reshape(ys.shape[0], *shape)
         return self._solution(ts, profile), self._read(S.reshape(*profile.shape, -1))
 
-    def _build_jitted_solve(self, inlet_fn, t0, t1, has_t_eval, example=None):
-        """Build the compiled solve; geometry, inlet expressions and span are baked in.
+    def _build_jitted_solve(self, inlet_fn, has_t_eval, example=None):
+        """Build the compiled solve; geometry and inlet expressions are baked in.
+
+        The span ``(t0, t1)`` and ``t_eval`` are arguments of the compiled solve,
+        so a solve over a new window, or onto a new grid of the same length,
+        reuses it.
 
         The solve runs on the flattened ``(n_cells * n_species,)`` state.
         ``example`` is ``(params, dispersion, constants, fields)`` of a call
@@ -615,15 +621,13 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
         if example is not None:
             solver = colored_implicit_solver(
                 flat_rhs,
-                _shapes((t0, atol, *example)),
+                _shapes((0.0, atol, *example)),
                 rtol=self.rtol,
                 atol=atol,
                 order=self.order,
                 solver=self.solver,
             )
         kw: dict[str, Any] = dict(
-            t0=t0,
-            t1=t1,
             rtol=self.rtol,
             atol=atol,
             adjoint=self.adjoint,
@@ -635,10 +639,12 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
         )
 
         @jax.jit
-        def _solve(y0, params, dispersion, constants, fields, t_eval):
+        def _solve(y0, params, dispersion, constants, fields, t0, t1, t_eval):
             saveat = diffrax.SaveAt(ts=t_eval) if has_t_eval else diffrax.SaveAt(t1=True)
             sol = _run_diffeqsolve(
                 lambda t, y, args: flat_rhs(t, y, *args),
+                t0=t0,
+                t1=t1,
                 y0=y0.reshape(-1),
                 args=(params, dispersion, constants, fields),
                 saveat=saveat,
