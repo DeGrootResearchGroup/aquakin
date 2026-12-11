@@ -571,11 +571,18 @@ def sludge_metrics(
 
     # ----- HRT and F:M from the external influent. -----
     influent = main_influent(plant, influent_name)
+
     # The influent is defined against native time (``solution.t`` may be in a
-    # ``time_unit=`` override); the averages below are unit-independent.
-    inf_streams = [influent.at(ti) for ti in solution.t_native]
-    inf_Q = jnp.asarray([s.Q for s in inf_streams])  # (n_t,)
-    inf_C = jnp.stack([s.C for s in inf_streams])  # (n_t, n_species)
+    # ``time_unit=`` override); the averages below are unit-independent. One
+    # vmapped evaluation over the save times: a stack of one stream per save
+    # time compiles a program with an operand per time, which on a 609-day
+    # BSM2 run saved every 15 min (about 35,000 times) took tens of GB.
+    def _flow_and_concentrations(ti):
+        stream = influent.at(ti)
+        return stream.Q, stream.C
+
+    inf_Q, inf_C = jax.vmap(_flow_and_concentrations)(jnp.asarray(solution.t_native))
+    # inf_Q: (n_t,), inf_C: (n_t, n_species)
     Q_mean = float(time_average(inf_Q, t))
     HRT = reactor_volume / (Q_mean + EPS_Q)  # days
 

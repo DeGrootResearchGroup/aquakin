@@ -432,6 +432,60 @@ def test_plant_sludge_age_matches_sludge_metrics(ideal_warm):
     assert pytest.approx(b.FM) == a.FM
 
 
+def test_sludge_metrics_evaluates_a_varying_influent_once_over_many_save_times(
+    asm1, monkeypatch
+):
+    """HRT and F:M average a time-varying influent over every save time, and
+    the influent is evaluated once over the whole time grid rather than once per
+    save time. A stream per save time stacked with ``jnp.stack`` compiles a
+    program with an operand per time, which on a long run saved every 15 min
+    (tens of thousands of times) took tens of GB to compile."""
+    from aquakin.plant.metrics import derived_BOD
+    from aquakin.plant.results import PlantSolution
+
+    C0 = np.asarray(_influent(asm1).C[0])
+    ts = np.linspace(0.0, 1.0, 50)
+    Q = BSM1_Q_AVG * (1.0 + 0.3 * np.sin(2 * np.pi * ts))
+    C = C0[None, :] * (1.0 + 0.2 * np.cos(2 * np.pi * ts))[:, None]
+    series = InfluentSeries(t=jnp.asarray(ts), Q=jnp.asarray(Q), C=jnp.asarray(C), model=asm1)
+    plant = build_bsm1(model=asm1, wastage_flow=385.0)
+    plant.add_influent("feed", series, to="inlet_mix.fresh")
+    y0 = jnp.asarray(bsm1_warm_start(plant))
+
+    def solution(n_t):
+        t = jnp.linspace(0.0, 1.0, n_t)
+        return PlantSolution(t=t, state=jnp.tile(y0, (n_t, 1)), plant=plant)
+
+    calls = []
+    at = InfluentSeries.at
+
+    def counting_at(self, ti):
+        calls.append(ti)
+        return at(self, ti)
+
+    monkeypatch.setattr(InfluentSeries, "at", counting_at)
+    sludge_metrics(plant, solution(30))
+    n_short = len(calls)
+    calls.clear()
+    sol = solution(300)
+    m = sludge_metrics(plant, sol)
+    # The plant reads the influent a fixed number of times whatever the grid.
+    assert len(calls) == n_short
+
+    tn = np.asarray(sol.t)
+
+    def mean(x):
+        return float(np.trapezoid(x, tn) / (tn[-1] - tn[0]))
+
+    Q_t = np.interp(tn, ts, Q)
+    C_t = np.stack([np.interp(tn, ts, C[:, j]) for j in range(C.shape[1])], axis=1)
+    V = sum(float(plant.units[n].volume) for n in m.reactor_units)
+    assert pytest.approx(V / mean(Q_t), rel=1e-9) == m.HRT
+    params = plant._params_for_unit(m.reactor_units[0], plant.default_parameters())
+    bod = np.asarray(derived_BOD(jnp.asarray(C_t), asm1, params=params))
+    assert pytest.approx(mean(Q_t * bod) / (m.mlss * V), rel=1e-9) == m.FM
+
+
 @pytest.mark.slow
 def test_srt_decreases_with_wastage(asm1):
     """Wasting more sludge gives a younger sludge (smaller SRT) once the plant
