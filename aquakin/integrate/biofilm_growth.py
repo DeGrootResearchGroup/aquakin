@@ -22,6 +22,12 @@ supplies, the one-dimensional multispecies biofilm of Wanner & Gujer (1986):
   spreads sideways blunts that front, and a one-dimensional model stands in for
   that with a **Fickian flux** down each species' own gradient
   (:func:`matrix_diffusion`), which is optional and off by default.
+- The particulate fluxes are **first-order upwind** by default, which smears
+  the stratification by about half a layer: a numerical diffusion that is
+  largest at the surface, where the velocity is. ``scheme="limited"`` takes
+  the face values from a limited second-order reconstruction instead, so the
+  same film needs far fewer layers for the same answer
+  (:func:`advection_transport`).
 
 Discretization. The film is divided into a fixed number of layers spanning the
 *current* thickness, so the grid stretches and shrinks with ``L_f``. Writing the
@@ -46,7 +52,14 @@ from __future__ import annotations
 
 import jax.numpy as jnp
 
-from aquakin.integrate.finite_volume import diffusive_flux, divergence, upwind_flux
+from aquakin.integrate.finite_volume import (
+    Grid1D,
+    diffusive_flux,
+    divergence,
+    green_gauss_gradient,
+    limited_face_values,
+    upwind_flux,
+)
 
 #: Detachment laws, as the exponent of ``L_f`` in ``u_det = rate * L_f**power``.
 #: Constant erosion (0) strips a fixed velocity; linear (1) is proportional to
@@ -64,6 +77,18 @@ BALANCED_DETACHMENT = "balance"
 
 #: Every accepted ``detachment_law``.
 DETACHMENT_LAWS = (*sorted(DETACHMENT_POWERS), BALANCED_DETACHMENT)
+
+#: The particulate advection schemes :func:`advection_transport` accepts:
+#: first-order upwind, and the van Albada-limited second-order upwind (MUSCL)
+#: reconstruction held to the film's total.
+ADVECTION_SCHEMES = ("upwind", "limited")
+
+#: The limited scheme's flat-gradient scale, as a fraction of the film density
+#: per layer: a change between neighbouring layers below this counts as flat
+#: and is reconstructed centrally. It keeps the limiter differentiable on a
+#: uniform film; a value a hundred times smaller moves BM3's coverages by under
+#: 0.05% and doubles the solve time.
+LIMITER_FLATNESS = 1.0e-4
 
 
 def detachment_velocity(rate, thickness, law: str = "quadratic"):
@@ -149,14 +174,17 @@ def thickness_derivative(face_velocities, detach_velocity):
     return face_velocities[0] - detach_velocity
 
 
-def advection_transport(layers, bulk, face_velocities, dLdt, dz, advect_mask):
+def advection_transport(
+    layers, bulk, face_velocities, dLdt, dz, advect_mask, *, scheme="upwind", density=None
+):
     """Particulate advection on the stretching grid, plus what reaches the bulk.
 
     Material crosses face ``f`` at ``w_f = u_f - sigma_f * dL_f/dt`` where
     ``sigma_f`` is the face's fractional depth, so the grid's own motion is
-    taken out of the flux. Fluxes are upwinded, which keeps the scheme positive:
-    an outward velocity carries the layer beneath the face, an inward one (a
-    shrinking film, or attachment at the surface) carries what lies outside it.
+    taken out of the flux. The value a face carries comes from its upwind side,
+    which keeps the scheme positive: an outward velocity carries what lies
+    beneath the face, an inward one (a shrinking film, or attachment at the
+    surface) what lies outside it.
 
     Parameters
     ----------
@@ -175,6 +203,15 @@ def advection_transport(layers, bulk, face_velocities, dLdt, dz, advect_mask):
     advect_mask : jnp.ndarray
         Boolean ``(n_species,)``: which species the biofilm matrix carries.
         Solubles are excluded -- they move by diffusion, not with the matrix.
+    scheme : {"upwind", "limited"}
+        How a face's value is taken from its upwind side. ``"upwind"`` (the
+        default) carries the upwind layer itself: first order, so the
+        stratification is smeared over about half a layer.
+        ``"limited"`` reconstructs it to second order with
+        :func:`limited_face_values` (see :func:`limited_advective_flux`).
+    density : float, optional
+        The film's total particulate density, which scales the limiter's
+        flat-gradient threshold. Required for ``"limited"``; unused otherwise.
 
     Returns
     -------
@@ -184,7 +221,15 @@ def advection_transport(layers, bulk, face_velocities, dLdt, dz, advect_mask):
         is what crosses the outer face per unit biofilm area (positive leaving
         the film), shape ``(n_species,)``; scale it by the area-to-volume ratio
         to add it to the bulk.
+
+    Raises
+    ------
+    ValueError
+        If ``scheme`` is not one of :data:`ADVECTION_SCHEMES`, or it is
+        ``"limited"`` without a positive ``density``.
     """
+    if scheme not in ADVECTION_SCHEMES:
+        raise ValueError(f"scheme must be one of {list(ADVECTION_SCHEMES)}; got {scheme!r}.")
     n_layers = layers.shape[0]
     # Fractional depth of each face, surface first: 1 at the surface, 0 at the wall.
     sigma = jnp.flip(jnp.arange(n_layers + 1, dtype=layers.dtype)) / n_layers
@@ -193,11 +238,19 @@ def advection_transport(layers, bulk, face_velocities, dLdt, dz, advect_mask):
     # convention of :mod:`aquakin.integrate.finite_volume` applies directly.
     toward_wall = sigma * dLdt - face_velocities
 
-    # Upwind flux at each face. Outward flow carries the layer on the wall side of
-    # the face; inward flow carries the one outside it, which at the surface is
-    # the bulk. Nothing moves through the wall face, so the value beyond it only
-    # has to be finite: the wall layer itself.
-    flux = upwind_flux(layers, toward_wall, bulk, layers[-1]) * advect_mask[None, :]
+    if scheme == "limited":
+        if density is None or not density > 0:
+            raise ValueError(
+                f"the limited scheme needs a positive density, the film's total "
+                f"particulate density; got {density!r}."
+            )
+        flux = limited_advective_flux(layers, bulk, toward_wall, density, advect_mask)
+    else:
+        # Outward flow carries the layer on the wall side of the face; inward flow
+        # carries the one outside it, which at the surface is the bulk. Nothing
+        # moves through the wall face, so the value beyond it only has to be
+        # finite: the wall layer itself.
+        flux = upwind_flux(layers, toward_wall, bulk, layers[-1]) * advect_mask[None, :]
     advected = divergence(flux, dz)
 
     # The cells themselves stretch with the film, and it is the mass in a cell
@@ -209,6 +262,82 @@ def advection_transport(layers, bulk, face_velocities, dLdt, dz, advect_mask):
     dilation = dLdt / (n_layers * dz)
     d_layers = advected - layers * dilation * advect_mask[None, :]
     return d_layers, -flux[0]  # positive leaving the film
+
+
+def limited_advective_flux(layers, bulk, toward_wall, density, advect_mask):
+    """Limited second-order particulate fluxes, held to the film's total.
+
+    The face values are the van Albada-limited reconstructions of
+    :func:`limited_face_values`, on the layer grid, which is uniform in the
+    fractional depth: the reconstruction is the same whatever the thickness, so
+    it is done on cells of unit width. Three things then differ from that
+    function's own use.
+
+    - **The species are rescaled to the total the upwind layer carries.** Each
+      species is limited on its own, so the reconstructed values no longer sum
+      to the film's density, and a face that carries more or less than the
+      density makes the film compress -- breaking the incompressibility the
+      displacement velocity was derived from. Rescaling the carried species
+      at each face to the upwind layer's total (after clipping any undershoot
+      at zero) keeps the composition second order and the total exactly what
+      first-order upwinding would carry.
+    - **The surface face carries the surface layer when material leaves**, as
+      upwinding does. Its downwind side is the bulk, not the film, so the
+      reconstruction there would be an unlimited extrapolation, and what
+      detaches would take a composition outside the range of the layer it
+      leaves from. Material entering carries the bulk.
+    - **A single layer is upwinded**, having no interior face to reconstruct.
+
+    Parameters
+    ----------
+    layers : jnp.ndarray
+        Layer concentrations, shape ``(n_layers, n_species)``, surface first.
+    bulk : jnp.ndarray
+        Bulk concentrations, shape ``(n_species,)``.
+    toward_wall : jnp.ndarray
+        Velocity relative to the moving grid at each face, positive toward the
+        wall, shape ``(n_layers + 1,)``.
+    density : float
+        Total particulate density of the film: it scales the flat-gradient
+        threshold, :data:`LIMITER_FLATNESS` of it per layer.
+    advect_mask : jnp.ndarray
+        Boolean ``(n_species,)``: which species the biofilm matrix carries.
+
+    Returns
+    -------
+    jnp.ndarray
+        Face fluxes, shape ``(n_layers + 1, n_species)``, positive toward the
+        wall, zero for the species the matrix does not carry.
+    """
+    mask = advect_mask[None, :]
+    n_layers = layers.shape[0]
+    if n_layers < 2:
+        return upwind_flux(layers, toward_wall, bulk, layers[-1]) * mask
+    grid = Grid1D.uniform(float(n_layers), n_layers)
+    # Neither boundary face value is carried by this reconstruction -- the
+    # surface face is overridden below and nothing crosses the wall -- but each
+    # sets the gradient in the layer beside it, so both are extrapolated from
+    # the two layers inside: that keeps the end layers second order as well.
+    surface = 1.5 * layers[0] - 0.5 * layers[1]
+    wall = 1.5 * layers[-1] - 0.5 * layers[-2]
+    gradient = green_gauss_gradient(layers, grid, surface, wall)
+    from_left, from_right = limited_face_values(
+        layers, grid, surface, wall, gradient, LIMITER_FLATNESS * density
+    )
+    from_left = from_left.at[0].set(bulk)
+    from_right = from_right.at[0].set(layers[0])
+    v = toward_wall[:, None]
+    face = jnp.maximum(jnp.where(v > 0, from_left, from_right), 0.0)
+    upwind = jnp.where(
+        v > 0,
+        jnp.concatenate([bulk[None, :], layers], axis=0),
+        jnp.concatenate([layers, wall[None, :]], axis=0),
+    )
+    carried = jnp.sum(face * mask, axis=1, keepdims=True)
+    target = jnp.sum(upwind * mask, axis=1, keepdims=True)
+    held = carried > 0
+    scale = jnp.where(held, target / jnp.where(held, carried, 1.0), 1.0)
+    return v * (face * scale) * mask
 
 
 def matrix_diffusion(layers, diffusivity, dz, advect_mask):

@@ -117,9 +117,14 @@ class _SavedTrajectory(NamedTuple):
     ks: jnp.ndarray | None
 
     def observed(self):
-        """The states at the save times, shape ``(n_obs, n)``."""
-        y_all = jnp.concatenate([self.y0[None, :], self.ys], axis=0)
-        return y_all[self.idx]
+        """The states at the save times, shape ``(n_obs, n)``.
+
+        Read from ``ys`` (or ``y0`` for a save time at the start) by index,
+        without first stacking ``y0`` onto the whole step buffer, which would
+        copy it.
+        """
+        from_steps = self.ys[jnp.maximum(self.idx - 1, 0)]
+        return jnp.where((self.idx == 0)[:, None], self.y0[None, :], from_steps)
 
     def n_steps(self):
         """The accepted-step count: diffrax saves the accepted steps
@@ -203,16 +208,48 @@ class _ForwardSolve:
         return _SavedTrajectory(sol.ts, sol.ys, y0, params, idx, ks)
 
 
-def _adjoint_sweep(traj, step_adjoint, t0, lam_end, *, injected=None, record=None):
+class _ObservationSlots(NamedTuple):
+    """The save times grouped by the step they land on.
+
+    ``step`` lists the distinct steps the save times land on, ascending
+    (``step[j]`` is the step after which slot ``j``'s state is taken; ``-1`` is
+    the initial state), in its first ``n_slots`` entries; ``slot`` places each
+    save time in one of them. Save times that share a step share a slot, so the
+    backward sweep visits each slot once, in reverse, with a cursor rather than
+    by a search or a mask over every save time.
+    """
+
+    slot: jnp.ndarray
+    step: jnp.ndarray
+    n_slots: jnp.ndarray
+
+    @classmethod
+    def from_idx(cls, idx):
+        """Group the save times by ``idx``, their (ascending) positions in the
+        combined trajectory ``[y0, ys]``."""
+        new = jnp.concatenate([jnp.ones((1,), dtype=bool), idx[1:] != idx[:-1]])
+        slot = jnp.cumsum(new) - 1
+        step = jnp.zeros_like(idx).at[slot].set(idx - 1)
+        return cls(slot, step, slot[-1] + 1)
+
+
+def _adjoint_sweep(traj, step_adjoint, t0, lam_end, *, ybar=None, record=False):
     """The discrete-adjoint backward recurrence over a saved forward solve.
 
     Walks the accepted steps from the last back to the first, carrying the
     state cotangent ``lam`` (started at ``lam_end``, the cotangent of the final
-    state) and accumulating the parameter cotangent. Each step adds its
-    ``injected`` observation cotangent, if any, then applies the method's
-    ``step_adjoint`` (one bounded transposed solve per stage). With ``ks``
-    saved, the step's stage increments are passed to ``step_adjoint`` as a
-    trailing argument.
+    state) and accumulating the parameter cotangent. At each step that a save
+    time lands on, that save time's cotangent in ``ybar`` is added before the
+    method's ``step_adjoint`` (one bounded transposed solve per stage) is
+    applied. With ``ks`` saved, the step's stage increments are passed to
+    ``step_adjoint`` as a trailing argument.
+
+    The observation cotangents and the recorded cotangents are held per save
+    time (:class:`_ObservationSlots`), never per step, so the sweep's memory
+    scales with the number of save times rather than with the ``max_steps``
+    buffer; a vectorized or ``jacrev`` sweep over many outputs multiplies only
+    that. The pre-step state and the step width are read from ``ys`` / ``ts``
+    by index inside the loop, so neither is copied.
 
     The loop is a :func:`jax.lax.fori_loop` bounded by the accepted-step count,
     not the allocated ``max_steps`` buffer, so the padded tail is never
@@ -234,12 +271,11 @@ def _adjoint_sweep(traj, step_adjoint, t0, lam_end, *, injected=None, record=Non
         The start of the solve.
     lam_end : jnp.ndarray
         Cotangent of the final state, shape ``(n,)``.
-    injected : jnp.ndarray, optional
-        Per-step observation cotangents, shape ``(max_steps, n)``: entry ``k``
-        is added to the cotangent of the state after step ``k``.
-    record : jnp.ndarray, optional
-        One step index per save time (its ``idx - 1``; ``-1`` for a save time
-        at ``t0``): the cotangent of the state at each is recorded.
+    ybar : jnp.ndarray, optional
+        Cotangents of the states at the save times, shape ``(n_obs, n)``; one
+        at the start time is added to the returned ``lam0``.
+    record : bool, optional
+        Whether to record the cotangent of the state at each save time.
 
     Returns
     -------
@@ -249,39 +285,60 @@ def _adjoint_sweep(traj, step_adjoint, t0, lam_end, *, injected=None, record=Non
         Cotangent of the parameters.
     lams : jnp.ndarray or None
         With ``record``, the cotangent of the state at each save time, shape
-        ``(len(record), n)``; otherwise ``None``.
+        ``(n_obs, n)``; otherwise ``None``.
     """
     ts, ys, ks = traj.ts, traj.ys, traj.ks
-    valid = jnp.isfinite(ts)
-    dts = ts - jnp.concatenate([jnp.array([t0], dtype=ts.dtype), ts[:-1]])
-    y_prev = jnp.concatenate([traj.y0[None, :], ys[:-1]], axis=0)
+    slots = _ObservationSlots.from_idx(traj.idx)
+    n_obs, n = traj.idx.shape[0], ys.shape[1]
+    zero = jnp.zeros((n,), ys.dtype)
+    # One summed cotangent per slot (save times sharing a step add up).
+    slot_bar = None if ybar is None else jnp.zeros((n_obs, n), ys.dtype).at[slots.slot].add(ybar)
+
+    def at_cursor(j, k):
+        """The cursor's slot (clamped to a valid index) and whether step
+        ``k`` is the one it lands on."""
+        jc = jnp.maximum(j, 0)
+        return jc, (j >= 0) & (slots.step[jc] == k)
+
+    def visit(j, k, lam, lams):
+        """Add the cotangent of the save time at step ``k`` (if any), record
+        the resulting cotangent, and move the cursor past it."""
+        jc, hit = at_cursor(j, k)
+        if slot_bar is not None:
+            lam = lam + jnp.where(hit, slot_bar[jc], zero)
+        if record:
+            row = jnp.where(hit, lam, lams[jc])
+            lams = jax.lax.dynamic_update_slice(lams, row[None, :], (jc, jnp.zeros_like(jc)))
+        return j - hit.astype(j.dtype), lam, lams
 
     def back_step(carry, k):
-        lam, pbar, lams = carry
-        ok = valid[k] & (dts[k] > 0)
-        lam_k = lam if injected is None else lam + injected[k]
-        if record is not None:
-            lams = jnp.where((record == k)[:, None], lam_k[None, :], lams)
+        lam, pbar, lams, j = carry
+        j, lam_k, lams = visit(j, k, lam, lams)
+        # k < n_steps, so ts[k] is a real (finite) step time.
+        km1 = jnp.maximum(k - 1, 0)
+        dt = ts[k] - jnp.where(k > 0, ts[km1], t0)
+        y_prev = jnp.where(k > 0, ys[km1], traj.y0)
 
         def do(_):
             stage_args = () if ks is None else (ks[k],)
-            lam_n, dpar = step_adjoint(y_prev[k], ys[k], traj.params, dts[k], lam_k, *stage_args)
+            lam_n, dpar = step_adjoint(y_prev, ys[k], traj.params, dt, lam_k, *stage_args)
             return lam_n, pbar + dpar
 
-        lam, pbar = jax.lax.cond(ok, do, lambda _: (lam_k, pbar), None)
-        return lam, pbar, lams
+        lam, pbar = jax.lax.cond(dt > 0, do, lambda _: (lam_k, pbar), None)
+        return lam, pbar, lams, j
 
     n_steps = traj.n_steps()
-    lams0 = None if record is None else jnp.zeros((record.shape[0], ys.shape[1]), ys.dtype)
-    lam0, pbar, lams = jax.lax.fori_loop(
+    lams0 = jnp.zeros((n_obs, n), ys.dtype) if record else None
+    j0 = (slots.n_slots - 1).astype(slots.step.dtype)
+    lam0, pbar, lams, j = jax.lax.fori_loop(
         0,
         n_steps,
         lambda i, carry: back_step(carry, n_steps - 1 - i),
-        (lam_end, jnp.zeros_like(traj.params), lams0),
+        (lam_end, jnp.zeros_like(traj.params), lams0, j0),
     )
-    if record is not None:
-        lams = jnp.where((record == -1)[:, None], lam0[None, :], lams)
-    return lam0, pbar, lams
+    # The slot left, if any, is a save time at the start (step -1).
+    _, lam0, lams = visit(j, -1, lam0, lams)
+    return lam0, pbar, (lams[slots.slot] if record else None)
 
 
 def _discrete_adjoint_solve(forward, step_adjoint, y0, params, t_eval):
@@ -313,18 +370,11 @@ def _discrete_adjoint_solve(forward, step_adjoint, y0, params, t_eval):
         return traj.observed(), traj
 
     def solve_bwd(traj, ybar):  # ybar: (n_obs, n)
-        ys, idx = traj.ys, traj.idx
-        # Distribute observation cotangents: idx==0 -> y0 directly; idx==m>=1 ->
-        # the state produced by step m-1.
-        injected = jnp.zeros(ys.shape, dtype=ys.dtype)
-        ybar0_obs = jnp.zeros((ys.shape[1],), dtype=ys.dtype)
-        for i in range(teval.shape[0]):
-            step_idx = jnp.maximum(idx[i] - 1, 0)
-            injected = injected.at[step_idx].add(jnp.where(idx[i] >= 1, ybar[i], 0.0))
-            ybar0_obs = ybar0_obs + jnp.where(idx[i] == 0, ybar[i], 0.0)
-        lam_end = jnp.zeros((ys.shape[1],), dtype=ys.dtype)
-        lam0, pbar, _ = _adjoint_sweep(traj, step_adjoint, forward.t0, lam_end, injected=injected)
-        return lam0 + ybar0_obs, pbar
+        # Each observation's cotangent enters the sweep at the step it lands
+        # on (one at the start time goes straight to the initial state).
+        lam_end = jnp.zeros((traj.ys.shape[1],), dtype=traj.ys.dtype)
+        lam0, pbar, _ = _adjoint_sweep(traj, step_adjoint, forward.t0, lam_end, ybar=ybar)
+        return lam0, pbar
 
     solve.defvjp(solve_fwd, solve_bwd)
     out = solve(y0, params)
@@ -1050,10 +1100,9 @@ def esdirk_adjoint_trajectory(
     # The time component carried by an autonomized solve is not an output.
     extra = y0_solved.shape[0] - n0
     lam_end = jnp.pad(c, [(0, 0)] * (c.ndim - 1) + [(0, extra)]).astype(traj.ys.dtype)
-    record = traj.idx - 1
 
     def sweep(lam_end_):
-        lam0, pbar, lams = _adjoint_sweep(traj, step_adjoint, forward.t0, lam_end_, record=record)
+        lam0, pbar, lams = _adjoint_sweep(traj, step_adjoint, forward.t0, lam_end_, record=True)
         assert lams is not None, "a recording sweep returns the recorded cotangents"
         return lams[:, :n0], lam0[:n0], pbar
 

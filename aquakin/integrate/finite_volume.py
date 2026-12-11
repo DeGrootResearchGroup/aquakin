@@ -342,20 +342,69 @@ def van_albada_slope(a, b, epsilon):
     return (a * (b * b + eps2) + b * (a * a + eps2)) / (a * a + b * b + 2.0 * eps2)
 
 
-def limited_upwind_flux(cells, velocity, grid: Grid1D, left, right, gradient, epsilon):
-    """Second-order upwind advective flux at every face, van Albada limited.
+def limited_face_values(cells, grid: Grid1D, left, right, gradient, epsilon):
+    """The two van Albada-limited reconstructions at every face.
 
     The face value is reconstructed from the upwind cell ``C`` as ``C_f = C_C
     + s (x_f - x_C)``, where ``s`` is the :func:`van_albada_slope` of the
     gradient toward the downwind node, ``b = (C_D - C_C) / (x_D - x_C)``, and
     the upwind-side gradient recovered from the cell's Green--Gauss gradient,
     ``a = 2 g_C - b``. On a uniform grid ``a`` is the backward difference
-    ``(C_C - C_U) / dx``, and the scheme is the classical limited
-    second-order upwind (MUSCL) scheme: second order where the solution is
+    ``(C_C - C_U) / dx``, and the reconstruction is the classical limited
+    second-order upwind (MUSCL) one: second order where the solution is
     smooth and monotone, falling toward first order at extrema and steep
     fronts, so it does not oscillate (gradients below ``epsilon`` are taken
     as flat and reconstructed centrally, which can over- or undershoot by no
-    more than about ``epsilon`` times the cell width). A face whose upwind side is a boundary
+    more than about ``epsilon`` times the cell width). A boundary face's
+    reconstruction from outside the line is the boundary value itself.
+
+    :func:`limited_upwind_flux` picks one of the two by the face velocity; an
+    operator that has to adjust the face values first (to hold several
+    species to a common total, say) calls this and picks itself.
+
+    Parameters
+    ----------
+    cells : jnp.ndarray
+        Cell concentrations, shape ``(n_cells, n_species)``.
+    grid : Grid1D
+        The cells.
+    left, right : jnp.ndarray
+        Values on the left and right boundary faces, shape ``(n_species,)``.
+    gradient : jnp.ndarray
+        Cell gradients, shape ``(n_cells, n_species)``, normally
+        :func:`green_gauss_gradient` with the same boundary values.
+    epsilon : float or jnp.ndarray
+        The limiter's flat-gradient scale in each cell, broadcastable to
+        ``(n_cells, n_species)`` and positive (see :func:`van_albada_slope`).
+
+    Returns
+    -------
+    tuple of jnp.ndarray
+        ``(from_left, from_right)``, each shape ``(n_cells + 1, n_species)``:
+        the value at every face reconstructed from the node on its left (what
+        flow toward increasing index carries) and from the node on its right.
+    """
+    nodes = jnp.concatenate([left[None, :], cells, right[None, :]], axis=0)
+    # Gradient across each face, from the node on its left to the one on its right.
+    across = (nodes[1:] - nodes[:-1]) / _per_row(grid.face_spacing)
+    # Reconstructed from the cell on the left of faces 1..n (flow toward +x) ...
+    toward_right = van_albada_slope(2.0 * gradient - across[1:], across[1:], epsilon)
+    from_left = cells + toward_right * _per_row(grid.edges[1:] - grid.centres)
+    # ... and from the cell on the right of faces 0..n-1 (flow toward -x).
+    toward_left = van_albada_slope(2.0 * gradient - across[:-1], across[:-1], epsilon)
+    from_right = cells + toward_left * _per_row(grid.edges[:-1] - grid.centres)
+    from_left = jnp.concatenate([left[None, :], from_left], axis=0)
+    from_right = jnp.concatenate([from_right, right[None, :]], axis=0)
+    return from_left, from_right
+
+
+def limited_upwind_flux(cells, velocity, grid: Grid1D, left, right, gradient, epsilon):
+    """Second-order upwind advective flux at every face, van Albada limited.
+
+    Each face carries its velocity times the :func:`limited_face_values`
+    reconstruction from its upwind side: second order where the solution is
+    smooth and monotone, falling toward first order at extrema and steep
+    fronts, so it does not oscillate. A face whose upwind side is a boundary
     carries the boundary value.
 
     Parameters
@@ -382,16 +431,6 @@ def limited_upwind_flux(cells, velocity, grid: Grid1D, left, right, gradient, ep
         Face fluxes, shape ``(n_cells + 1, n_species)``, positive toward
         increasing index, ready for :func:`divergence`.
     """
-    nodes = jnp.concatenate([left[None, :], cells, right[None, :]], axis=0)
-    # Gradient across each face, from the node on its left to the one on its right.
-    across = (nodes[1:] - nodes[:-1]) / _per_row(grid.face_spacing)
-    # Reconstructed from the cell on the left of faces 1..n (flow toward +x) ...
-    toward_right = van_albada_slope(2.0 * gradient - across[1:], across[1:], epsilon)
-    from_left = cells + toward_right * _per_row(grid.edges[1:] - grid.centres)
-    # ... and from the cell on the right of faces 0..n-1 (flow toward -x).
-    toward_left = van_albada_slope(2.0 * gradient - across[:-1], across[:-1], epsilon)
-    from_right = cells + toward_left * _per_row(grid.edges[:-1] - grid.centres)
-    from_left = jnp.concatenate([left[None, :], from_left], axis=0)
-    from_right = jnp.concatenate([from_right, right[None, :]], axis=0)
+    from_left, from_right = limited_face_values(cells, grid, left, right, gradient, epsilon)
     v = velocity[:, None]
     return jnp.where(v > 0, v * from_left, v * from_right)

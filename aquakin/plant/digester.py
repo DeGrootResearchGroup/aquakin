@@ -170,20 +170,18 @@ class ADM1DigesterUnit(StateOutletsUnit, KineticUnit, CouplingAware):
 
         Returns
         -------
-        numpy.ndarray
+        jnp.ndarray
             Per-species volume vector, shape ``(n_species,)``.
         """
-        import numpy as np
-
-        V = float(self._size("volume", params))
-        vol = np.full(self.model.n_species, V)
+        V = jnp.asarray(self._size("volume", params), dtype=float)
         idx = self.model.param_index.get("V_gas")
-        v_gas = float(params[idx]) if idx is not None else V
-        for sp in self.gas_species:
-            j = self.model.species_index.get(sp)
-            if j is not None:
-                vol[j] = v_gas
-        return vol
+        v_gas = params[idx] if idx is not None else V
+        gas = [
+            self.model.species_index[sp]
+            for sp in self.gas_species
+            if sp in self.model.species_index
+        ]
+        return jnp.full(self.model.n_species, V).at[jnp.asarray(gas, dtype=int)].set(v_gas)
 
     #: The digester exports COD as biogas (CH₄, H₂) but has no nitrogen gas
     #: phase, so N is left out: if its reactions do not conserve N, the mass
@@ -235,7 +233,7 @@ class ADM1DigesterUnit(StateOutletsUnit, KineticUnit, CouplingAware):
         import numpy as np
 
         sv = np.asarray(state)
-        vol_vec = self._state_volume_vector(params)
+        vol_vec = np.asarray(self._state_volume_vector(params))
         return {comp: float(np.dot(sv * vol_vec, vec)) for comp, vec in content.items()}
 
     def compute_outputs(

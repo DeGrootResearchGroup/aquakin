@@ -480,3 +480,42 @@ def test_a_dose_whose_model_has_no_cod_is_noted(simple_model):
     ev = evaluate_plant(plant, _held(plant), settings=EvaluationSettings(channels=()))
     assert ev.dosing == {}
     assert "dosing: model 'simple_decay' has no species that carries COD." in ev.notes
+
+
+def test_the_influent_and_the_dose_are_evaluated_once_over_many_save_times(asm1, monkeypatch):
+    """The energy per cubic metre and the dosed carbon read the influent and the
+    dose signal over the whole time grid at once, a fixed number of calls
+    whatever the number of save times (a loop with one call per save time took
+    minutes on a long run saved every 15 min). They are still the energy over
+    the time-averaged interpolated influent flow and the time-averaged dose
+    rebuilt at each saved state times the reagent's COD."""
+    from aquakin.plant.metrics import derived_COD
+    from tests.helpers import count_calls, dosed_tank_plant, held_solution
+
+    plant, ts, Q, _ = dosed_tank_plant(asm1)
+    counted = [count_calls(monkeypatch, InfluentSeries, "at"),
+               count_calls(monkeypatch, Plant, "signals_at")]
+    settings = EvaluationSettings(channels=())
+    evaluate_plant(plant, held_solution(plant, 20), settings=settings)
+    short = [len(calls) for calls in counted]
+    for calls in counted:
+        calls.clear()
+    sol = held_solution(plant, 200)
+    ev = evaluate_plant(plant, sol, settings=settings)
+    assert [len(calls) for calls in counted] == short
+    assert all(short)
+
+    tn = np.asarray(sol.t_native)
+
+    def mean(x):
+        return float(np.trapezoid(x, tn) / (tn[-1] - tn[0]))
+
+    assert ev.energy["per_m3"] == pytest.approx(
+        ev.energy["total"] / mean(np.interp(tn, ts, Q)), rel=1e-12)
+    params = plant.default_parameters()
+    dose = plant.units["carbon"]
+    dose_params = plant._params_for_unit("carbon", params)
+    Q_dose = [float(dose.dose_flow(plant.signals_at(ti, row, params), dose_params))
+              for ti, row in zip(tn, sol.state, strict=True)]
+    cod = float(derived_COD(dose.reagent.composition, asm1))
+    assert ev.dosing["carbon"] == pytest.approx(mean(np.asarray(Q_dose)) * cod * 1e-3, rel=1e-12)
