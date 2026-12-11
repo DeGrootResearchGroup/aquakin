@@ -136,7 +136,22 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   of Pocquet et al. (2016), resolving the AOB electron-transport intermediates
   (hydroxylamine, nitric oxide) and both the NN and ND N₂O production pathways.
   Reproduces the observed rise of N₂O with nitrite and its peak at intermediate
-  dissolved oxygen. *(18 species, 23 reactions.)*
+  dissolved oxygen. Ammonia oxidation is Monod in free ammonia with the
+  published affinity of 0.2 g N/m³, estimated in a nitritation reactor at
+  pH 8.3 and 28 °C; at mainstream pH and temperature that affinity starves the
+  AOB, so for a mainstream plant use `asm3_2step_n2o_nhx`. The N₂O production
+  rates are the HAO rate times the published reduction factors, so they follow
+  it with temperature. *(18 species, 23 reactions.)*
+
+`asm3_2step_n2o_nhx`
+: `asm3_2step_n2o` with ammonia oxidation written as Monod in **total
+  ammonium** (affinity 0.7 g N/m³, as in Sumo2 and Sumo4N) instead of free
+  ammonia, for mainstream activated sludge. At pH 7 to 7.5 and 15 to 20 °C the
+  free-ammonia form's 0.2 g N/m³ acts as 16 to 73 g N/m³ of total ammonium and
+  the AOB wash out of a plant such as BSM1; on total ammonium they nitrify.
+  Every other process and constant is `asm3_2step_n2o`'s, and in the source
+  study's nitritation tests (pH 8.3, 28 °C) the two give the same N₂O emission
+  factors. *(18 species, 23 reactions.)*
 
 `asmn_n2o`
 : The Activated Sludge Model for Nitrogen (ASMN) of Hiatt & Grady (2008), an

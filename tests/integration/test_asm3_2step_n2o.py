@@ -64,7 +64,8 @@ def _f_do_nd(net, DO):
     fna = 20.0 / (1.0 + 10.0 ** (pH - pKa))
     K_fna = _param(net, "K_HNO2_AOB")
     K_oh = _param(net, "K_NH2OH_AOB")
-    pre = (_param(net, "q_AOB_N2O_ND") * 1.0 / (1.0 + K_oh) * fna / (fna + K_fna)
+    pre = (_param(net, "q_AOB_HAO") * _param(net, "eta_AOB_ND") * 1.0 / (1.0 + K_oh)
+           * fna / (fna + K_fna)
            * 100.0)
     return _rate(net, _ND, conc, pH=pH) / pre
 
@@ -105,6 +106,33 @@ def test_amo_is_monod_in_free_ammonia(asm3_2step_n2o):
         expected = (_param(asm3_2step_n2o, "q_AOB_AMO") * 8.0 / (8.0 + _param(asm3_2step_n2o, "K_O2_AOB_1"))
                     * s_nh3 / (s_nh3 + K) * 100.0)
         np.testing.assert_allclose(r, expected, rtol=1e-10)
+
+
+_NN = "AOB_N2O_production_NN_pathway"
+
+
+def test_n2o_rates_follow_the_hao_rate_with_temperature(asm3_2step_n2o):
+    # Pocquet (2016) Table 5: each N2O rate is the HAO rate times a reduction
+    # factor, so both scale with temperature as q_AOB_HAO does: by
+    # theta^(T - 293.15), theta = exp(0.094) = 1.098566.
+    conc = {"SO2": 0.6, "SNH4": 30.0, "SNO2": 20.0, "SNH2OH": 1.0, "SNO": 0.01,
+            "XAOB": 100.0}
+    factor = 1.098566 ** (288.15 - 293.15)
+    for name in (_NN, _ND):
+        r20 = _rate(asm3_2step_n2o, name, conc, T=293.15)
+        r15 = _rate(asm3_2step_n2o, name, conc, T=288.15)
+        assert r20 > 0.0
+        np.testing.assert_allclose(r15 / r20, factor, rtol=1e-10)
+
+
+def test_n2o_rates_are_the_hao_rate_times_the_reduction_factors(asm3_2step_n2o):
+    # At the reference temperature the NN rate is q_AOB_HAO * eta_AOB_NN times
+    # its hydroxylamine and NO Monod terms and the biomass (Pocquet Table 3, 5).
+    conc = {"SO2": 0.6, "SNH4": 30.0, "SNH2OH": 1.0, "SNO": 0.01, "XAOB": 100.0}
+    expected = (_param(asm3_2step_n2o, "q_AOB_HAO") * _param(asm3_2step_n2o, "eta_AOB_NN")
+                * 1.0 / (1.0 + _param(asm3_2step_n2o, "K_NH2OH_AOB"))
+                * 0.01 / (0.01 + _param(asm3_2step_n2o, "K_NO_AOB_NN")) * 100.0)
+    np.testing.assert_allclose(_rate(asm3_2step_n2o, _NN, conc), expected, rtol=1e-10)
 
 
 def test_free_nitrous_acid_depends_on_pH(asm3_2step_n2o):
