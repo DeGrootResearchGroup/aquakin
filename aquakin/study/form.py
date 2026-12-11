@@ -345,8 +345,8 @@ _FIELDS = {
         "(3 or 5), factormax the largest step growth, dtmax the largest step, max_steps "
         "the step budget (raise it for a long run) and adjoint_max_steps the step "
         "buffer of a fit's gradient. A forward sensitivity takes rtol, atol, factormax, "
-        "dtmax and max_steps. colored_jacobian (auto, true or false) is set in the study "
-        "file. Not for a steady state.",
+        "dtmax and max_steps. colored_jacobian (auto, true or false) chooses whether the "
+        "implicit solver's Jacobian is built by graph colouring. Not for a steady state.",
         None,
     ),
     "streams": (
@@ -645,8 +645,7 @@ _CHOICES = {
     "limits": list(BASES),
     "costs": list(_Costs.model_fields),
     "aeration_system": list(_AerationSystem.model_fields),
-    # colored_jacobian takes auto, true or false, not a number: it is set in the file.
-    "integrator": [n for n in PlantIntegrator.model_fields if n != "colored_jacobian"],
+    "integrator": list(PlantIntegrator.model_fields),
 }
 
 

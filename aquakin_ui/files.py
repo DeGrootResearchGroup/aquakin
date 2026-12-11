@@ -85,7 +85,13 @@ def _apply_pending(self: Editor, pending: list[dict] | None) -> bool:
     """Apply the unit form's unapplied edits (``pending``, ``None`` when there
     are none) before an action that reads the flowsheet; ``False`` when they
     could not be applied, and the action should wait (the error, or the
-    question about connections, is shown)."""
+    question about connections, is shown). A plant setting that could not be
+    read makes the action wait too, until it is corrected."""
+    if self.state.plant_errors:
+        key = next(iter(self.state.plant_errors))
+        label = next((r["label"] for r in self.state.plant_rows if r["key"] == key), key)
+        self.say(f"The plant setting {label} cannot be read: correct it first")
+        return False
     if pending is None or self.state.selected not in self.doc.units:
         return True
     return self.apply_properties(pending)

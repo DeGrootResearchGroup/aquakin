@@ -483,6 +483,11 @@ you edit and lists any errors.
   keyboard) while the canvas has the focus.
 - Edits typed into a unit's form are applied when you select another unit, and
   a value that cannot be read is named under its field.
+- With no unit selected, the **Plant** tab holds the settings of the whole
+  plant (its `options:`): the time unit, the temperature model, and the
+  recycle settings. A choice applies when picked and a number when you leave
+  its field; an empty field keeps the default, and `none` for the recycle
+  tolerance uses the fixed recycle passes instead.
 - An influent's composition lists every species of its model, each with its
   unit; type a number or an expression of time for each species in the feed
   and leave the rest empty. Focusing a species shows its description, and a

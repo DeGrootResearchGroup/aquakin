@@ -412,6 +412,7 @@ aquakin/
 │   ├── projects.py                     # New project: a template copied into a folder, then opened
 │   ├── disk.py                         # follows the project folder: reload a changed spec, relist studies
 │   ├── unit_form.py                    # unit-form choices that redraw it; resending its rows
+│   ├── plant_form.py                   # the plant settings panel (the flowsheet's options)
 │   ├── model_panel.py / model_page.py  # the Model tab: edits checked and saved; its page
 │   ├── model_form.py                   # the model panel's draft and its edits (pure)
 │   ├── studies.py                      # list / run / freeze studies, Simulate, results

@@ -333,7 +333,7 @@ def _side_panel(self: Editor) -> None:
             # Vuetify's 16 px padding and letter spacing overflow the panel's
             # width with five tabs, hiding the last behind scroll arrows.
             tab = dict(classes="text-none px-2", min_width=0, style="letter-spacing: normal")
-            v3.VTab("Unit", value="properties", **tab)
+            v3.VTab("{{ selected ? 'Unit' : 'Plant' }}", value="properties", **tab)
             v3.VTab("Checks ({{ errors.length }})", value="checks", **tab)
             v3.VTab("Studies", value="studies", **tab)
             v3.VTab("Model", value="model", **tab)
@@ -633,12 +633,46 @@ def _form_rows(self: Editor, advanced: bool) -> None:
             )
 
 
-def _unit_form(self: Editor) -> None:
+def _plant_settings(self: Editor) -> None:
+    """The plant settings panel (``plant_form.py``), while no unit is selected:
+    a choice applies when picked, a number when its field loses focus or Enter
+    is pressed."""
+    html.Div("Plant settings", classes="text-subtitle-1 font-weight-medium mb-1")
     html.Div(
-        "Select a unit to edit it.",
-        v_if="!selected",
-        classes="text-body-2 text-medium-emphasis",
+        "Settings of the whole plant; an empty field keeps the default. Select a unit to edit it.",
+        classes="text-caption text-medium-emphasis mb-3",
     )
+    apply = self.server.trigger_name(self.set_plant_option)
+    with html.Div(v_for="row in plant_rows", key="row.key"):
+        common = dict(
+            label=("row.label",),
+            hide_details="auto",
+            update_focused="if ($event) { focus_label = row.label; focus_help = row.hint }",
+            placeholder=("row.placeholder",),
+            persistent_placeholder=True,
+            error_messages=("plant_errors[row.key] || []",),
+            density="compact",
+            variant="outlined",
+            classes="mb-2",
+        )
+        v3.VSelect(
+            v_if="row.widget === 'select'",
+            items=("row.items",),
+            model_value=("row.value",),
+            update_modelValue=f"trigger('{apply}', [row.key, $event])",
+            **common,
+        )
+        v3.VTextField(
+            v_else=True,
+            v_model="row.value",
+            change=f"trigger('{apply}', [row.key, row.value])",
+            **common,
+        )
+
+
+def _unit_form(self: Editor) -> None:
+    with html.Div(v_if="!selected"):
+        _plant_settings(self)
     with html.Div(v_else=True):
         with html.Div(classes="ak-sel-head", style=("{ '--ak-accent': sel_colour }",)):
             with html.Div(classes="d-flex align-center ga-2 mb-1"):
@@ -666,11 +700,9 @@ def _unit_form(self: Editor) -> None:
                     )
                     with v3.VExpansionPanelText():
                         _form_rows(self, advanced=True)
-        with v3.VSheet(
-            v_if="focus_help", rounded=True, border=True, classes="pa-2 mt-1 text-caption"
-        ):
-            html.Div("{{ focus_label }}", classes="font-weight-medium mb-1")
-            html.Div("{{ focus_help }}", classes="text-medium-emphasis")
+    with v3.VSheet(v_if="focus_help", rounded=True, border=True, classes="pa-2 mt-1 text-caption"):
+        html.Div("{{ focus_label }}", classes="font-weight-medium mb-1")
+        html.Div("{{ focus_help }}", classes="text-medium-emphasis")
 
 
 #: A form row changed in the browser: Apply turns "Apply changes".

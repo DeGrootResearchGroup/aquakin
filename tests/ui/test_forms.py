@@ -1032,3 +1032,42 @@ def test_a_tank_edited_in_its_form_builds_the_zones_it_shows(tank):
         "kla": None,
         "do_setpoint": None,
     }
+
+
+def test_the_plant_settings_rows_read_back_into_the_options(bsm1_flowsheet):
+    doc = bsm1_flowsheet
+    rows = {r["key"]: r for r in forms.plant_rows(doc)}
+    assert rows["recycle_passes"]["value"] == str(doc.options["recycle_passes"])
+    doc.set_options({"time_unit": "d"})  # the others left out, at their defaults
+    rows = {r["key"]: r for r in forms.plant_rows(doc)}
+    assert list(rows) == [
+        "time_unit", "temperature_model", "recycle_passes", "recycle_tol", "recycle_max_passes"
+    ]  # fmt: skip
+    assert rows["time_unit"]["widget"] == "select"
+    assert {"title": "Days", "value": "d"} in rows["time_unit"]["items"]
+    assert rows["temperature_model"]["value"] == "" and rows["recycle_tol"]["value"] == ""
+    assert rows["recycle_tol"]["placeholder"] == "1e-08 (default)"
+    assert rows["recycle_passes"]["placeholder"] == "3 (default)"
+
+    clock = doc.options.get("time_unit")
+    assert forms.read_plant_option(doc, "recycle_passes", " 5 ")["recycle_passes"] == 5
+    assert forms.read_plant_option(doc, "recycle_tol", "1e-6")["recycle_tol"] == 1e-6
+    doc.set_options(forms.read_plant_option(doc, "recycle_tol", "None"))
+    assert doc.options["recycle_tol"] is None
+    assert {r["key"]: r for r in forms.plant_rows(doc)}["recycle_tol"]["value"] == "none"
+    doc.set_options(forms.read_plant_option(doc, "temperature_model", "heat_balance"))
+    # The options keep the catalogue's order, and empty takes the default.
+    assert list(doc.options) == [k for k in rows if k in doc.options]
+    assert "recycle_tol" not in forms.read_plant_option(doc, "recycle_tol", "")
+    assert doc.options.get("time_unit") == clock
+    Plant.from_spec(doc.to_spec(), base_dir=PROJECTS / "bsm1")  # aquakin reads them
+
+    for key, text, message in [
+        ("recycle_passes", "three", "'three' is not a whole number"),
+        ("recycle_passes", "none", "'none' is not a whole number"),
+        ("recycle_tol", "tiny", "'tiny' is not a number"),
+        ("time_unit", "week", "'week' is not one of s, min, h, d"),
+    ]:
+        with pytest.raises(forms.FieldError, match=re.escape(message)) as err:
+            forms.read_plant_option(doc, key, text)
+        assert err.value.key == key

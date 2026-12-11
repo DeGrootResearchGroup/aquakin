@@ -73,6 +73,7 @@ __all__ = [
     "catalog",
     "check_unit",
     "model_info",
+    "plant_options",
     "shipped_models",
     "unit_kind",
     "unit_kinds",
@@ -236,6 +237,9 @@ class Setting:
     advanced : bool
         Whether a front end may keep it out of sight until asked: a port name,
         or an argument the unit's docstring lists under ``Other Parameters``.
+    choice_text : dict, optional
+        The label of each choice, where :func:`label_of` cannot read one from
+        the value (a time unit's ``min`` is minutes, not "Minimum").
     """
 
     name: str
@@ -250,6 +254,7 @@ class Setting:
     when: dict | None = None
     written_when_set: bool = False
     advanced: bool = False
+    choice_text: dict[str, str] | None = None
 
     def to_json(self) -> dict:
         """The setting as plain data, with its ``label`` (:func:`label_of` its
@@ -262,9 +267,12 @@ class Setting:
             choices = list(self.fields)
         else:
             choices = self.choices
-        return dataclasses.asdict(self) | {
+        text = self.choice_text or {}
+        out = dataclasses.asdict(self)
+        del out["choice_text"]
+        return out | {
             "label": label_of(self.name),
-            "choice_labels": {c: label_of(c) for c in choices} if choices else None,
+            "choice_labels": {c: text.get(c) or label_of(c) for c in choices} if choices else None,
         }
 
 
@@ -287,6 +295,7 @@ _LABEL_WORDS = {
     "init": "initial",
     "n": "number of",
     "max": "maximum",
+    "tol": "tolerance",
     "min": "minimum",
 }
 
@@ -1864,6 +1873,72 @@ def _class_of(kind: UnitKind):
     return getattr(mod, qual)
 
 
+#: What each plant-wide option of a flowsheet (``options:``) does, for a front
+#: end's help text; the option names, types and defaults come from the spec.
+_PLANT_OPTION_HELP = {
+    "time_unit": (
+        "The plant's clock: the unit of time its flows, rates and solve times are "
+        "written in. Unset, the models' common time unit is used."
+    ),
+    "temperature_model": (
+        "How reactor temperature is found. algebraic mixes the inflows' "
+        "temperatures instantly; heat_balance gives every finite-volume unit a "
+        "first-order heat balance, a dynamic temperature state."
+    ),
+    "recycle_passes": (
+        "Fixed number of passes over the recycle loops at each evaluation of the "
+        "plant, used only when recycle_tol is unset. The recycle streams of a "
+        "linear flowsheet are solved exactly before these passes, so 3 is ample."
+    ),
+    "recycle_tol": (
+        "Relative tolerance to which the recycle streams (flow, concentrations "
+        "and temperature) are iterated at each evaluation of the plant. Unset, "
+        "the fixed recycle_passes are used instead."
+    ),
+    "recycle_max_passes": "The most iterations allowed in reaching recycle_tol.",
+}
+
+
+#: How each plant clock is shown.
+_TIME_UNIT_TEXT = {"s": "Seconds", "min": "Minutes", "h": "Hours", "d": "Days"}
+
+
+def plant_options() -> list[Setting]:
+    """The plant-wide options of a flowsheet (its ``options:`` block).
+
+    Each is described like a unit setting, with its default and, for a choice,
+    its values, read from the spec's own options so the two cannot differ.
+
+    Returns
+    -------
+    list of Setting
+        ``time_unit``, ``temperature_model``, ``recycle_passes``,
+        ``recycle_tol`` and ``recycle_max_passes``, in that order.
+    """
+    from aquakin.integrate.seam import _TIME_UNIT_SECONDS
+    from aquakin.plant.spec import TEMPERATURE_MODELS, option_defaults
+
+    defaults = option_defaults()
+    choices = {
+        "time_unit": list(_TIME_UNIT_SECONDS),
+        "temperature_model": list(TEMPERATURE_MODELS),
+    }
+    types = {"recycle_passes": "integer", "recycle_tol": "number", "recycle_max_passes": "integer"}
+    return [
+        Setting(
+            name=name,
+            type="choice" if name in choices else types[name],
+            required=False,
+            default=defaults[name],
+            optional=name in ("time_unit", "recycle_tol"),
+            help=_PLANT_OPTION_HELP[name],
+            choices=choices.get(name),
+            choice_text=_TIME_UNIT_TEXT if name == "time_unit" else None,
+        )
+        for name in _PLANT_OPTION_HELP
+    ]
+
+
 def catalog() -> dict:
     """The whole catalogue as plain data, for a front end.
 
@@ -1871,13 +1946,16 @@ def catalog() -> dict:
     -------
     dict
         ``categories``, ``setting_types``, ``kinds`` (one entry per
-        :class:`UnitKind`, in palette order) and ``stream_roles``, the stream
+        :class:`UnitKind`, in palette order), ``stream_roles``, the stream
         names that give a stream its role in a plant's evaluation (a front end
-        suggests them when a stream is named).
+        suggests them when a stream is named), and ``plant_options``, the
+        flowsheet's plant-wide options (:func:`plant_options`), described like
+        unit settings.
     """
     return {
         "categories": list(CATEGORIES),
         "setting_types": dict(SETTING_TYPES),
         "kinds": [k.to_json() for k in unit_kinds().values()],
         "stream_roles": list(ROLES),
+        "plant_options": [s.to_json() for s in plant_options()],
     }

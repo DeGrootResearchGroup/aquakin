@@ -957,3 +957,23 @@ def test_the_ifas_diffusivities_are_numbers_written_when_set():
             default,
             True,
         )
+
+
+def test_the_plant_options_are_those_a_spec_reads_with_its_defaults():
+    from aquakin.plant.catalog import plant_options
+    from aquakin.plant.spec import _OPTION_KEYS, TEMPERATURE_MODELS, option_defaults
+
+    options = {o["name"]: o for o in catalog()["plant_options"]}
+    assert set(options) == {*_OPTION_KEYS, "temperature_model"}
+    assert {name: o["default"] for name, o in options.items()} == option_defaults()
+    assert options["temperature_model"]["choices"] == list(TEMPERATURE_MODELS)
+    assert options["time_unit"]["choice_labels"]["min"] == "Minutes"
+    assert options["recycle_tol"]["label"] == "Recycle tolerance"
+    assert all(o["help"] for o in options.values())
+    assert "choice_text" not in options["time_unit"]
+    # Every value the catalogue offers is one a spec accepts.
+    for o in plant_options():
+        for value in o.choices or []:
+            spec = {"format": 2, "name": "p", "options": {o.name: value}, "models": {}}
+            spec |= {"units": {}, "connections": []}
+            plant.Plant.from_spec(spec)

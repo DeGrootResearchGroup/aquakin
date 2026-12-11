@@ -20,7 +20,7 @@ one of these is a change to the plant layer too.
 """
 
 from aquakin.integrate._solution import _HasNamedSpecies
-from aquakin.integrate._solver import _coerce_atol, _run_diffeqsolve
+from aquakin.integrate._solver import _TIME_UNIT_SECONDS, _coerce_atol, _run_diffeqsolve
 from aquakin.integrate.biofilm import _default_soluble_mask
 from aquakin.integrate.calibration.config import _SweepPoint
 from aquakin.integrate.calibration.coords import (
@@ -79,6 +79,7 @@ from aquakin.integrate.profile import (
 
 __all__ = [
     "_LARGER_IS_BETTER",
+    "_TIME_UNIT_SECONDS",
     "_CalibrationProblem",
     "_FitConfig",
     "_Forwardable",
