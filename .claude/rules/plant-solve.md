@@ -181,7 +181,15 @@ docstrings of `aquakin/plant/colored.py`, `aquakin/plant/solve_cache.py` and
   declare, never by probing more times (a `step` lands between any samples). A
   `PiecewiseConstantSchedule` on the Takács clarifier is not declared and keeps
   the cache: it is an absolute flow into a stateful unit, whose outlets reach
-  neither map.
+  neither map. **A pump on a control signal (`SetpointSplitter.flow_signals`)
+  is declared too**: the signal moves with the state, and the guards' three
+  states can all leave a controller saturated, so they cannot be trusted to see it.
+- **A flow rule that reads the signal bus is a `SignalFlowUnit`**; the flow
+  solve then computes the bus from the states (`RecycleResolver.flow_reads_signals`)
+  and passes it in `FlowContext.signals`, held fixed across the probe like the
+  states. A caller that already has the bus passes it (`signals=`) rather than
+  computing it twice. A pumped flow does not depend on its splitter's inflow, so
+  it moves only `b`, never `A`, and the flow solve stays exact.
 - **The maps are built from the runtime `params`**, so the gradient flows
   through them and a parameter sweep stays correct. `_compute_flow_map` coerces
   `params` first so the flow-setpoint block is present, matching the hot path.

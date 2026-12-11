@@ -694,7 +694,7 @@ def _parse(s: dict, text):
         return _mapping(text, _scheduled)
     if t in ("port_map", "species_values", "number_map"):
         return _mapping(text, _number)
-    if t == "units":
+    if t in ("units", "port_signals"):
         return _mapping(text, str)
     return text
 

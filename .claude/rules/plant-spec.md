@@ -82,7 +82,8 @@ are output ports like a `port_map`'s). `_arguments` passes a number as a float
 and an expression as its text, which the unit compiles
 (`flow_setpoint.build_setpoints`), and `_canonical_settings` writes a number
 through `_canonical_number`, so a constant setpoint fingerprints exactly as it
-did when it was a `number`. Unlike an influent's, a setpoint expression has no
+did when it was a `number`. Its `flow_signals` (pumps on a control signal) is
+`port_signals`: its keys are output ports, its values signal names, written as text. Unlike an influent's, a setpoint expression has no
 clock of its own: it is on the plant's clock, like every unit setting.
 
 **Unit catalogue (`plant/catalog.py`, the `aquakin` command).** Front ends
