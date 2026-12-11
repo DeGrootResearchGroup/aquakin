@@ -32,6 +32,7 @@ exactly.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from aquakin.plant._builder_support import (
@@ -290,6 +291,48 @@ def build_bsm1(
     concentration at zero flow on the first RHS pass. Steady-state
     behaviour is independent of this seed.
     """
+    return _assemble_bsm1(
+        _BSM1Layout(
+            model=model,
+            Q_avg=Q_avg,
+            wastage_flow=wastage_flow,
+            conditions=conditions,
+            use_takacs=use_takacs,
+            settler_soluble_holdup=settler_soluble_holdup,
+            settler_composition_mode=settler_composition_mode,
+            settler_interface_flux=settler_interface_flux,
+            aeration=aeration,
+            settling_species=settling_species,
+            tss_species=tss_species,
+        )
+    )
+
+
+@dataclass(frozen=True)
+class _BSM1Layout:
+    """Every setting of one BSM1 build: :func:`build_bsm1`'s arguments."""
+
+    model: CompiledModel | None
+    Q_avg: float
+    wastage_flow: float
+    conditions: dict[str, float] | None
+    use_takacs: bool
+    settler_soluble_holdup: bool
+    settler_composition_mode: str
+    settler_interface_flux: str
+    aeration: dict | None
+    settling_species: tuple[str, ...] | list[str] | None
+    tss_species: tuple[str, ...] | list[str] | None
+
+
+def _assemble_bsm1(layout: _BSM1Layout) -> Plant:
+    """Build the BSM1 plant ``layout`` describes (:func:`build_bsm1`)."""
+    model, Q_avg, wastage_flow = layout.model, layout.Q_avg, layout.wastage_flow
+    conditions, use_takacs, aeration = layout.conditions, layout.use_takacs, layout.aeration
+    settler_soluble_holdup = layout.settler_soluble_holdup
+    settler_composition_mode = layout.settler_composition_mode
+    settler_interface_flux = layout.settler_interface_flux
+    settling_species, tss_species = layout.settling_species, layout.tss_species
     if model is None:
         import aquakin
 
