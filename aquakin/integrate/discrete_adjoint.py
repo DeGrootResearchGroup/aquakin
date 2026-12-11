@@ -624,7 +624,7 @@ def _step_start_recorder(cls):
             y1, error, _, state, result = super().step(
                 terms, t0, t1, y0, args, solver_state, made_jump
             )
-            first, f0 = solver_state
+            first, f0 = solver_state  # an FSAL solver's state (_is_fsal)
             return y1, error, {"first": first | made_jump, "f0": f0}, state, result
 
     _RecordsStepStart.__name__ = _RecordsStepStart.__qualname__ = f"_RecordsStepStart{cls.__name__}"
@@ -634,8 +634,8 @@ def _step_start_recorder(cls):
 def _is_fsal(solver):
     """Whether ``solver`` begins each step from the last stage of the step
     before (its tableau's FSAL property; the right-hand side here is a plain
-    ``ODETerm``, which diffrax never treats as expensive). A step of any other
-    solver begins afresh, so it replays exactly without a saved start."""
+    ``ODETerm``, which diffrax never treats as expensive). Every ESDIRK solver
+    this module takes (``Kvaerno3`` / ``Kvaerno4`` / ``Kvaerno5``) is."""
     tableau = getattr(solver, "tableau", None)
     return bool(getattr(tableau, "fsal", False))
 
@@ -706,14 +706,13 @@ class _EsdirkStages:
         lam_n = lam + sum(Ybar)
         return lam_n, pbar
 
-    def replayed_stages(self, y_n, params_, dt, start=None):
+    def replayed_stages(self, y_n, params_, dt, start):
         """The forward's stage increments of the step from ``y_n`` over ``dt``,
         by running that step again with the forward's own solver.
 
         ``start`` is what the forward saved of the step's beginning
-        (:func:`_step_start_recorder`): for an FSAL solver, whether the step
-        evaluated its first stage afresh, and else the previous step's last
-        stage it began from. The step is then the forward's arithmetic: the
+        (:func:`_step_start_recorder`): whether the step evaluated its first
+        stage afresh, and else the previous step's last stage it began from. The step is then the forward's arithmetic: the
         same first stage, predictor for each stage, Jacobian, chord iterations
         and stopping test, so the stages are those the forward computed (and the
         saved-stage path reads) to rounding, not the exact stage roots, which
@@ -724,16 +723,14 @@ class _EsdirkStages:
         """
         term = diffrax.ODETerm(lambda t, y, a: self.primal(t, y, a))
         t0 = jnp.zeros((), dtype=jnp.result_type(dt))
-        state = self.solver.init(term, t0, dt, y_n, params_)
-        if start is not None:
-            state = (start["first"], start["f0"])
+        state = (start["first"], start["f0"])
         _, _, info, _, _ = self.solver.step(term, t0, dt, y_n, params_, state, made_jump=False)
         return jax.lax.stop_gradient(info["k"])
 
-    def recomputed_step(self, y_prev_k, y_k, params_, dt, lam, start=None):
+    def recomputed_step(self, y_prev_k, y_k, params_, dt, lam, start):
         """One step of the low-memory backward: replay the forward step for its
         stage increments, then take the saved-stage step with them. ``start``
-        is the step's saved start (``None`` for a solver that is not FSAL)."""
+        is the step's saved start."""
         ks = self.replayed_stages(y_prev_k, params_, dt, start)
         return self.saved_step(y_prev_k, y_k, params_, dt, lam, ks)
 
@@ -822,10 +819,15 @@ def _esdirk_problem(rhs, y0, t_span, options: _EsdirkOptions):
         options.jacobian_builder,
         solver,
     )
-    record_start = options.low_memory and _is_fsal(solver)
+    if options.low_memory and not _is_fsal(solver):
+        raise ValueError(
+            f"low_memory=True replays each step from where the solver began it, "
+            f"which needs an FSAL solver such as Kvaerno3 or Kvaerno5; "
+            f"{type(solver).__name__} is not one. Use low_memory=False."
+        )
     forward = _ForwardSolve(
         primal,
-        _recording_step_start(solver) if record_start else solver,
+        _recording_step_start(solver) if options.low_memory else solver,
         t_span,
         options.rtol,
         atol,
@@ -833,7 +835,7 @@ def _esdirk_problem(rhs, y0, t_span, options: _EsdirkOptions):
         options.max_steps,
         save_stages=not options.low_memory,
         factormax=options.factormax,
-        save_step_starts=record_start,
+        save_step_starts=options.low_memory,
     )
     step_adjoint = stages.recomputed_step if options.low_memory else stages.saved_step
     return forward, step_adjoint, y0

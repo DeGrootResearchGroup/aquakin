@@ -703,6 +703,27 @@ def test_low_memory_matches_saved_stage_gradient_at_a_loose_tolerance(solver):
     np.testing.assert_allclose(g_low, g_saved, rtol=1e-10, atol=0)
 
 
+def test_low_memory_refuses_a_solver_that_is_not_fsal(simple_model, monkeypatch):
+    # The replay starts each step where the solver began it, which an FSAL
+    # solver carries from the step before; any other solver is refused by name.
+    import aquakin.integrate.discrete_adjoint as da
+
+    monkeypatch.setattr(da, "_is_fsal", lambda solver: False)
+    with pytest.raises(ValueError, match=r"needs an FSAL solver.*Kvaerno5 is not one"):
+        esdirk_adjoint_solve(_decay_rhs(simple_model), jnp.array([1.0, 0.0]),
+                             simple_model.default_parameters(), (0.0, 1.0), low_memory=True)
+
+
+def test_the_saved_step_start_is_never_interpolated():
+    # diffrax builds the recorder's dense output each step but the solve saves
+    # only its steps; evaluated anyway, it is zeros of the state's shape.
+    from aquakin.integrate.discrete_adjoint import _is_fsal, _StepStart
+
+    start = _StepStart(0.0, 1.0, jnp.array(False), jnp.ones(3))
+    np.testing.assert_array_equal(start.evaluate(0.5), jnp.zeros(3))
+    assert _is_fsal(diffrax.Kvaerno3()) and _is_fsal(diffrax.Kvaerno5())
+
+
 # --- What the backward pass costs as the save times and outputs grow ----------
 #
 # ``y = y0 * exp(-p t)`` state by state, so every derivative has a closed form.
