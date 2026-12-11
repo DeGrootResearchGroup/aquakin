@@ -14,7 +14,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, NamedTuple
 
 from aquakin.plant.control import PIController
-from aquakin.plant.units import ControlLoop, ControlLoopSource
+from aquakin.plant.errors import WiringError
+from aquakin.plant.units import ControlLoop, ControlLoopSource, StateSensor
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Plant
@@ -91,6 +92,41 @@ def _sensor_location(loop: ControlLoop) -> tuple[str, str]:
     return unit, port
 
 
+def _instrument(plant: Plant, loop: ControlLoop) -> StateSensor | None:
+    """The :class:`~aquakin.plant.units.StateSensor` a loop's ``sensor=`` names,
+    or ``None`` when it names a unit the controller senses directly.
+
+    Raises
+    ------
+    WiringError
+        If the instrument names a port (it has none), lags a signal, or measures
+        something other than the loop's measured species.
+    """
+    unit, port = _sensor_location(loop)
+    sensor = plant.units[unit]
+    if not isinstance(sensor, StateSensor):
+        return None
+    text = _LOOP_TEXT[loop.kind]
+    where = f"{text.label} controller '{loop.controller_id}'"
+    if port:
+        raise WiringError(
+            f"{where} names sensor '{loop.sensor}', but '{unit}' is an instrument with no "
+            f"outlets: name it bare, sensor='{unit}'."
+        )
+    measured = loop.settings.measured_species
+    if sensor.measured != measured:
+        what = (
+            f"measures '{sensor.measured}'"
+            if sensor.measured is not None
+            else "lags a signal rather than measuring a stream"
+        )
+        raise WiringError(
+            f"{where} holds '{measured}' at its setpoint, but its sensor '{unit}' {what}. "
+            f"Measure '{measured}' with the sensor, or name another sensor."
+        )
+    return sensor
+
+
 def materialize_control_loops(self: Plant) -> None:
     """Auto-wire a PI controller for every group of units sharing a feedback loop.
 
@@ -122,11 +158,17 @@ def materialize_control_loops(self: Plant) -> None:
             continue
         s = loop.settings
         sensor_unit, port = _sensor_location(loop)
+        instrument = _instrument(self, loop)
+        if instrument is not None:
+            model, species, signal = None, None, instrument.signal_name
+        else:
+            model = loop.model if loop.model is not None else self.units[sensor_unit].model
+            species, signal = s.measured_species, None
         self.add_unit(
-            PIController(
+            PIController(  # pyright: ignore[reportArgumentType] -- Unit declares model non-optional; a controller's may be None (units.unit_model)
                 name=loop.controller_name,
-                model=loop.model if loop.model is not None else self.units[sensor_unit].model,
-                measured_species=s.measured_species,
+                model=model,
+                measured_species=species,
                 setpoint=s.setpoint,
                 Kp=s.Kp,
                 Ti=s.Ti,
@@ -135,8 +177,12 @@ def materialize_control_loops(self: Plant) -> None:
                 out_min=s.out_min,
                 out_max=s.out_max,
                 signal_name=loop.signal_name,
+                measured_signal=signal,
             )
         )
+        self._derived_units.add(loop.controller_name)
+        if instrument is not None:
+            continue  # the controller reads the instrument's signal, not a stream
         # A sensor naming a port is read at that outlet. A bare one is read at
         # the unit's first outlet when the loop taps it (a tank's DO probe sits
         # in the tank, which its first outlet carries), else it must have one.
@@ -144,4 +190,3 @@ def materialize_control_loops(self: Plant) -> None:
         if not port and loop.tap_first_port:
             source = f"{sensor_unit}.{self.units[sensor_unit].output_ports[0]}"
         self.connect(source, f"{loop.controller_name}.measured")
-        self._derived_units.add(loop.controller_name)

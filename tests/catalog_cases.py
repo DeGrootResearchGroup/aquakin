@@ -71,6 +71,7 @@ BUILDABLE = {
         "law": "clip(offset + Kp*([SNH] - sp), 0, 240)",
         "constants": {"Kp": 40.0, "sp": 1.0, "offset": 120.0},
     },
+    "sensor": {"model": "asm1", "measured": "SNO", "signal_name": "no3", "tau": 0.001, "order": 8},
     "influent": {"model": "asm1", "Q": 18000.0, "composition": {"SS": 69.5}},
     "sbr": {
         "model": "asm1",

@@ -3,7 +3,8 @@
 A controller is a unit of the plant: it senses a stream, and publishes a
 signal that another unit reads as one of its settings, a tank as its kLa, a
 dosing unit as its dose flow, a splitter as a pump's flow. This page writes
-control laws as expressions and drives a recycle pump from a controller; the
+control laws as expressions, drives a recycle pump from a controller and puts
+sensors and actuators with response times in a loop; the
 units themselves are on [Building a flowsheet](custom_flowsheets.md).
 
 The Python blocks on this page continue from one another. They start from ASM1
@@ -69,7 +70,8 @@ computes each controller after the ones it reads, and refuses a cycle. The
 signals are computed from the units' states before the streams are, so a law
 cannot read the sensed stream's flow, and a controller senses only what a
 unit's state sets: a reactor's outlets, or a Takács settler's effluent solubles
-with `soluble_holdup=True` (one wired to a mixer is refused). The DO loop of
+with `soluble_holdup=True` (one wired to a mixer is refused; a
+[sensor](#sensors-and-actuators) can measure any stream). The DO loop of
 `Aeration(do_setpoint=...)` senses its tank unless `sensor=` names another unit
 or an outlet, `"settler.overflow"`, as a feedback `DosingUnit`'s `sensor=` does.
 The constants are fixed numbers, not plant parameters, so they are not calibrated.
@@ -135,6 +137,54 @@ the controller's `setpoint`, gains and limits are the parameters
 (`"nitrate_ctrl.setpoint"`), and a gradient with respect to them runs through
 the pump. In a flowsheet file the setting is written as it is given,
 `flow_signals: {nitrate: Qa}`.
+
+## Sensors and actuators
+
+A real instrument does not read the value it measures at once. A `Sensor`
+passes it through `order` first-order lags in series, each with time constant
+`tau` on the plant's clock, clips the last to the instrument's range
+(`out_min`, `out_max`) and publishes it as a signal. It measures a species or a
+measured channel (`TSS`, `NOx`, ...) of the stream on its `measured` port, and
+since it reads that stream as the plant computes it, any stream will do: a
+mixer's outlet, a settler's effluent. A loop whose `sensor=` names a sensor
+controls the sensor's reading. Here the DO loop of an aerated tank reads a
+probe of the BSM1 report's class A, two lags reaching 90 % of a step in one
+minute, over 0 to 10 g/m³:
+
+```python
+from aquakin.plant import Sensor
+
+probe = aquakin.Plant("do_probe", time_unit="d")
+probe.add_unit(aquakin.CSTRUnit("aerobic", model, volume=1333.0,
+                                input_port_names=["in"], conditions={"T": 293.15},
+                                aeration=aquakin.Aeration(do_setpoint=2.0, sensor="do_sensor")))
+probe.add_unit(Sensor("do_sensor", model=model, measured="SO", signal_name="SO_meas",
+                      tau=1.0 / 1440.0 / 3.89, order=2, out_min=0.0, out_max=10.0))
+probe.add_influent("feed", model.influent(bsm1_feed, Q=18446.0, T=293.15), to="aerobic.in")
+probe.connect("aerobic.out", "do_sensor.measured")
+
+probe_sol = probe.solve(t_span=(0.0, 2.0), t_eval=jnp.linspace(0.0, 2.0, 49))
+so = probe.stream(probe_sol, "aerobic.out").C_named("SO")[-1]
+reading = probe.signals_at(2.0, probe_sol.state[-1])["SO_meas"]
+print(f"SO {float(so):.2f} g/m³, read as {float(reading):.2f}")
+# SO 2.00 g/m³, read as 2.00
+```
+
+% invisible-code-block: python
+%     assert f"SO {float(so):.2f} g/m³, read as {float(reading):.2f}" == "SO 2.00 g/m³, read as 2.00"
+
+At a steady state a lagged reading equals the value it measures, so a sensor
+changes how a loop moves, not where it settles. Its state, `"lag_1"` to
+`"lag_<order>"`, starts at zero: start a dynamic run from a steady state, or
+seed it with `plant.initial_state(overrides=...)`. `tau` is the plant parameter
+`"do_sensor.tau"`, and a gradient runs through it.
+
+A `PIController` reads a sensor with `measured_signal=` in place of a model and
+a species, `PIController("pi", None, None, measured_signal="SO_meas", ...)`,
+and an `ExpressionController` law by the signal's name. A sensor given
+`measured_signal=` instead of `measured=` lags a signal rather than a stream:
+an actuator, such as a blower that takes a few minutes to reach the kLa its
+controller asks for, read by the tank with `Aeration(kla_signal=...)`.
 
 ## BSM1 under its default control
 

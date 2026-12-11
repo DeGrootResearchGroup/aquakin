@@ -76,9 +76,11 @@ class PIController(FlowParameterized):
     """A PI controller with back-calculation anti-windup.
 
     Reads ``measured_species`` from the stream on ``input_port`` (e.g. the
-    dissolved oxygen ``SO`` in the sensed reactor's outlet), drives the
-    controller output toward ``setpoint``, and publishes the (saturated) output
-    as the signal ``signal_name`` for actuated units to consume::
+    dissolved oxygen ``SO`` in the sensed reactor's outlet), or the signal
+    ``measured_signal`` (a :class:`~aquakin.plant.sensor.Sensor`'s reading),
+    drives the controller output toward ``setpoint``, and publishes the
+    (saturated) output as the signal ``signal_name`` for actuated units to
+    consume::
 
         u     = offset + Kp*e + x_i,   e = setpoint - measured
         u_sat = clip(u, out_min, out_max)
@@ -90,10 +92,13 @@ class PIController(FlowParameterized):
     Parameters
     ----------
     name : str
-    model : CompiledModel
-        Model of the sensed stream (to resolve ``measured_species``).
-    measured_species : str
-        Species read from the sensed inlet stream (e.g. ``"SO"``).
+    model : CompiledModel or None
+        Model of the sensed stream (to resolve ``measured_species``); ``None``
+        with ``measured_signal``.
+    measured_species : str or None
+        Species read from the sensed inlet stream (e.g. ``"SO"``); ``None`` with
+        ``measured_signal``. Exactly one of ``measured_species`` and
+        ``measured_signal``.
     setpoint : float
         Target value for the measured variable. A plant parameter,
         ``"<controller>.setpoint"``: the DO setpoint of an ``Aeration`` with
@@ -121,11 +126,15 @@ class PIController(FlowParameterized):
         Output saturation limits (e.g. kLa in [0, kLa_max]).
     use_antiwindup : bool
         If False, the integrator is the plain ``(Kp/Ti)*e`` (no tracking term).
+    measured_signal : str, optional
+        A signal on the plant's bus to control instead of a species, such as a
+        :class:`~aquakin.plant.sensor.Sensor`'s reading. The controller then has
+        no input port, and ``model`` and ``measured_species`` are ``None``.
     """
 
     name: str
-    model: CompiledModel
-    measured_species: str
+    model: CompiledModel | None
+    measured_species: str | None
     setpoint: float
     Kp: float
     Ti: float
@@ -136,16 +145,32 @@ class PIController(FlowParameterized):
     signal_name: str
     use_antiwindup: bool = True
     input_port: str = "measured"
+    measured_signal: str | None = field(default=None, metadata={"written_when_set": True})
 
     parameter_settings = ("setpoint", "Kp", "Ti", "Tt", "offset")
 
     def __post_init__(self) -> None:
-        if self.measured_species not in self.model.species_index:
+        what = f"PIController '{self.name}'"
+        if (self.measured_species is None) == (self.measured_signal is None):
             raise ValueError(
-                f"PIController '{self.name}': measured species "
-                f"'{self.measured_species}' not in model."
+                f"{what} requires exactly one of measured_species= (a species of the "
+                f"sensed stream) and measured_signal= (a signal on the bus)."
             )
-        self._meas_idx = self.model.species_index[self.measured_species]
+        if self.measured_signal is not None:
+            if self.model is not None:
+                raise ValueError(
+                    f"{what} controls the signal '{self.measured_signal}' and senses no "
+                    f"stream; leave model= unset."
+                )
+        elif self.model is None:
+            raise ValueError(
+                f"{what} reads '{self.measured_species}' but has no model=; give it the "
+                f"sensed stream's model."
+            )
+        elif self.measured_species not in self.model.species_index:
+            raise ValueError(f"{what}: measured species '{self.measured_species}' not in model.")
+        else:
+            self._meas_idx = self.model.species_index[self.measured_species]
         if self.Ti <= 0.0:
             raise ValueError(f"PIController '{self.name}': Ti must be > 0.")
         if self.use_antiwindup and self.Tt <= 0.0:
@@ -174,12 +199,17 @@ class PIController(FlowParameterized):
         return (self.signal_name,)
 
     @property
+    def required_signals(self) -> tuple[str, ...]:
+        """The signal the controller reads, with ``measured_signal``."""
+        return () if self.measured_signal is None else (self.measured_signal,)
+
+    @property
     def input_ports(self) -> list[str]:
-        return [self.input_port]
+        return [self.input_port] if self.measured_signal is None else []
 
     def species_read(self, port: str) -> frozenset[str]:
         """The measured species (:class:`~aquakin.plant.units.SpeciesReader`)."""
-        return frozenset({self.measured_species})
+        return frozenset() if self.measured_species is None else frozenset({self.measured_species})
 
     @property
     def output_ports(self) -> list[str]:
@@ -188,10 +218,16 @@ class PIController(FlowParameterized):
     def initial_state(self) -> jnp.ndarray:
         return jnp.zeros((1,))
 
-    def _output(self, state: jnp.ndarray, inputs: dict[str, Stream], params=None):
-        """Return ``(u, u_sat, e)``: raw output, saturated output, error, at the
-        ``setpoint`` of the unit's parameter vector ``params`` (its own when
-        ``None``)."""
+    def _measured(self, inputs: dict[str, Stream], signals: dict | None):
+        """The controlled value: the measured species of the sensed stream, or
+        the measured signal."""
+        if self.measured_signal is not None:
+            if signals is None:
+                raise ValueError(
+                    f"PIController '{self.name}' reads the signal '{self.measured_signal}' "
+                    f"but no control-signal bus was supplied; solve it inside its plant."
+                )
+            return signals[self.measured_signal]
         stream = inputs[self.input_port]
         # ``_meas_idx`` was resolved against ``self.model``; it indexes the right
         # species only if the sensed stream shares that model's species ordering.
@@ -201,7 +237,13 @@ class PIController(FlowParameterized):
             stream.model,
             f"its measured_species '{self.measured_species}' index",
         )
-        measured = stream.C[self._meas_idx]
+        return stream.C[self._meas_idx]
+
+    def _output(self, state: jnp.ndarray, inputs: dict[str, Stream], params=None, signals=None):
+        """Return ``(u, u_sat, e)``: raw output, saturated output, error, at the
+        ``setpoint`` of the unit's parameter vector ``params`` (its own when
+        ``None``)."""
+        measured = self._measured(inputs, signals)
         e = self._setting("setpoint", params) - measured
         u = self._setting("offset", params) + self._setting("Kp", params) * e + state[0]
         u_sat = jnp.clip(u, self.out_min, self.out_max)
@@ -215,8 +257,9 @@ class PIController(FlowParameterized):
         params: jnp.ndarray,
         signals: dict | None = None,
     ) -> dict:
-        """Publish the saturated output; the bus so far (``signals``) is not read."""
-        _, u_sat, _ = self._output(state, inputs, params)
+        """Publish the saturated output; the bus so far (``signals``) is read
+        only for ``measured_signal``."""
+        _, u_sat, _ = self._output(state, inputs, params, signals)
         return {self.signal_name: u_sat}
 
     def compute_outputs(
@@ -240,7 +283,7 @@ class PIController(FlowParameterized):
         params: jnp.ndarray,
         signals: dict | None = None,
     ) -> jnp.ndarray:
-        u, u_sat, e = self._output(state, inputs, params)
+        u, u_sat, e = self._output(state, inputs, params, signals)
         dxi = (self._setting("Kp", params) / self._setting("Ti", params)) * e
         if self.use_antiwindup:
             dxi = dxi + (1.0 / self._setting("Tt", params)) * (u_sat - u)

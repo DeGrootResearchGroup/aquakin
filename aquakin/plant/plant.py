@@ -71,6 +71,7 @@ from aquakin.plant.results import SteadyStateResult as SteadyStateResult
 from aquakin.plant.signal_bus import (
     check_sensed_inputs,
     order_signal_producers,
+    producer_inputs,
     validate_control_signals,
 )
 from aquakin.plant.solve_cache import SolveCache, settle_structure, structure_changed
@@ -94,7 +95,6 @@ from aquakin.plant.units import (
     TemperatureSettable,
     Unit,
     UnitGroup,
-    sensed_concentration,
     unit_as,
     unit_model,
 )
@@ -2299,25 +2299,7 @@ class Plant:
         signals: dict = {}
         for name in self._signal_order:
             unit = unit_as(self.units, name, SignalProducer)
-            # Each sensed source's outlet from its state alone, so no swept
-            # stream is needed.
-            sensed_outputs: dict[tuple[str, str], Stream] = {}
-            for conn in self._inputs_by_unit.get(name, ()):
-                if conn.from_unit is None:
-                    continue
-                src = self.units[conn.from_unit]
-                C = sensed_concentration(
-                    src,
-                    conn.from_port,
-                    t,
-                    states[conn.from_unit],
-                    self._params_for_unit(conn.from_unit, params_full),
-                    signals,
-                )
-                sensed_outputs[(conn.from_unit, conn.from_port)] = Stream(
-                    Q=jnp.zeros(()), C=C, model=src.model
-                )
-            inputs = self._collect_inputs(name, sensed_outputs, {})
+            inputs = producer_inputs(self, name, t, states, params_full, signals)
             params = self._params_for_unit(name, params_full)
             signals.update(unit.signal_outputs(t, states[name], inputs, params, dict(signals)))
         return signals

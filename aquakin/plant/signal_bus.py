@@ -10,10 +10,24 @@ from __future__ import annotations
 
 import itertools
 from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING
+
+import jax.numpy as jnp
 
 from aquakin.plant.errors import WiringError
+from aquakin.plant.streams import Stream
 from aquakin.plant.translators import IdentityTranslator, UnitScalingTranslator
-from aquakin.plant.units import SensedUnit, SignalCheckedUnit, SignalProducer, SpeciesReader
+from aquakin.plant.units import (
+    SensedUnit,
+    SignalCheckedUnit,
+    SignalProducer,
+    SpeciesReader,
+    StateSensor,
+    sensed_concentration,
+)
+
+if TYPE_CHECKING:  # pragma: no cover
+    from aquakin.plant.plant import Plant
 
 
 def validate_control_signals(units: Mapping) -> None:
@@ -114,8 +128,8 @@ def check_sensed_inputs(units: Mapping, inputs_by_unit: Mapping[str, Sequence]) 
         state on the connected outlet, or senses an influent directly.
     """
     for name, unit in units.items():
-        if not isinstance(unit, SignalProducer):
-            continue
+        if not isinstance(unit, SignalProducer) or isinstance(unit, StateSensor):
+            continue  # a StateSensor reads the swept stream, in its rhs
         for conn in inputs_by_unit.get(name, ()):
             if conn.from_unit is None:
                 raise WiringError(
@@ -163,8 +177,61 @@ def _unsensed_message(name: str, conn, source, missing, offered) -> str:
         f"Unit '{name}' reads {sorted(missing)} from {where}, but {why}. Controllers are evaluated before the plant's streams, "
         f"so they can only sense what a unit's state determines. Sense a reactor "
         f"instead (e.g. a CSTRUnit): set sensor= on the loop (a unit, or an outlet "
-        f"as 'unit.port'), or connect the reactor's outlet to '{name}.{conn.to_port}'."
+        f"as 'unit.port'), or connect the reactor's outlet to '{name}.{conn.to_port}'. "
+        f"Or measure {where} with a Sensor, which can sense any stream, and read its signal."
     )
+
+
+def producer_inputs(
+    plant: Plant, name: str, t, states: Mapping, params_full, signals: dict
+) -> dict:
+    """The streams signal producer ``name`` reads, before the plant's stream sweep.
+
+    Each sensed source's outlet is evaluated from the source's state alone
+    (:func:`~aquakin.plant.units.sensed_concentration`), so no swept stream is
+    needed; :func:`check_sensed_inputs` has checked that it supplies what the
+    producer reads. A :class:`~aquakin.plant.units.StateSensor` publishes from
+    its own state and reads no stream here.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant, its layouts built.
+    name : str
+        The producer.
+    t : scalar
+        The plant clock.
+    states : mapping of str to jnp.ndarray
+        Every unit's state.
+    params_full : jnp.ndarray
+        The plant's parameter vector.
+    signals : mapping
+        The bus built so far, which a sensed source may read.
+
+    Returns
+    -------
+    dict of str to Stream
+        The producer's inputs by port.
+    """
+    if isinstance(plant.units[name], StateSensor):
+        return {}
+    sensed_outputs: dict[tuple[str, str], Stream] = {}
+    # check_sensed_inputs has refused a producer sensing an influent directly.
+    for conn in plant._inputs_by_unit.get(name, ()):
+        assert conn.from_unit is not None, "a producer senses no influent directly"
+        src = plant.units[conn.from_unit]
+        C = sensed_concentration(
+            src,
+            conn.from_port,
+            t,
+            states[conn.from_unit],
+            plant._params_for_unit(conn.from_unit, params_full),
+            signals,
+        )
+        sensed_outputs[(conn.from_unit, conn.from_port)] = Stream(
+            Q=jnp.zeros(()), C=C, model=src.model
+        )
+    return plant._collect_inputs(name, sensed_outputs, {})
 
 
 def order_signal_producers(units: Mapping, unit_order: Sequence[str]) -> tuple[str, ...]:

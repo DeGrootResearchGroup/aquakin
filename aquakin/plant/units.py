@@ -190,6 +190,9 @@ class Unit(Protocol):
 
     - :class:`SignalProducer` (``signal_outputs``) -- produces control signals for
       the shared signal bus (e.g. a PI controller), given the bus built so far.
+    - :class:`StateSensor` (``reading``) -- a signal producer whose signals are
+      read from its own state alone (an instrument's lagged reading), so it
+      senses the swept stream in its ``rhs`` and can sense any stream.
     - :class:`SignalCheckedUnit` (``check_signals``) -- checks the names it reads
       against the signals the plant publishes, when the plant is built (an
       expression controller, whose bare names may be signals).
@@ -373,6 +376,30 @@ class SpeciesReader(Protocol):
 
     def species_read(self, port: str) -> frozenset[str]:
         """The species read from the stream on input ``port``."""
+        ...
+
+
+@runtime_checkable
+class StateSensor(Protocol):
+    """A signal producer whose published signals are read from its own state
+    alone: an instrument whose reading lags what it measures.
+
+    It reads the measured stream in its :meth:`Unit.rhs`, where the plant gives
+    the swept stream, and publishes ``reading(t, state)``. So the plant computes
+    no pre-sweep sensed stream for it and does not check its reads against a
+    :class:`SensedUnit` declaration
+    (:func:`aquakin.plant.signal_bus.check_sensed_inputs`): it can sense any
+    stream, a mixer's outlet or a settler's effluent included. ``signal_name``
+    is the signal it publishes, and ``measured`` what it measures (a species or a
+    measurement channel; ``None`` when it lags a signal), which a feedback loop
+    whose ``sensor=`` names it checks against its own measured species.
+    """
+
+    signal_name: str
+    measured: str | None
+
+    def reading(self, t: jnp.ndarray, state: jnp.ndarray) -> jnp.ndarray:
+        """The reading the unit publishes at time ``t``, from its state."""
         ...
 
 
