@@ -44,6 +44,7 @@ GUIDE_PAGES = [
     "docs/plant_evaluation.md",
     "docs/scenario_studies.md",
     "docs/custom_flowsheets.md",
+    "docs/plant_control.md",
     "docs/zoned_tanks.md",
     "docs/influents.md",
     "docs/plant_files.md",

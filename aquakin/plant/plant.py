@@ -1799,7 +1799,7 @@ class Plant:
             for name in self.influents
         }
         resolved_flows = self._recycle._resolve_flows(
-            t, params_full, states, design=design, flow_map=flow_map
+            t, params_full, states, design=design, flow_map=flow_map, signals=signals
         )
         # Seed the recycle back-edges with their exact (affine) fixed point, so
         # the Gauss-Seidel mop-up starts at the answer for any linear topology

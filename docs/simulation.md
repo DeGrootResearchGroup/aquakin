@@ -10,6 +10,7 @@ in a whole **plant** (a flowsheet of units joined by streams and recycles).
 | judge a plant of your own: its effluent against permit limits (means, maxima, percentiles, time over a value, loads), its energy, sludge, cost and carbon, from Python or as an `evaluate` study | [Judging a plant: effluent, energy and permit limits](plant_evaluation.md) |
 | compare what-if runs of one plant: named scenarios or a sweep of one or two settings, each run evaluated and set side by side, and a change to the flowsheet itself compared as a second flowsheet | [Comparing scenarios: what-if studies](scenario_studies.md) |
 | build a treatment plant of your own from the unit operations: ports and recycles, an activated-sludge line, units of different models, tanks, biofilm carriers, SBRs, clarifiers, disinfection, temperature | [Building a flowsheet](custom_flowsheets.md) |
+| control a plant: a control law written as an expression, or a recycle pump a controller drives (BSM1's nitrate loop) | [Control loops](plant_control.md) |
 | model a basin divided into anoxic and aerated zones, with an internal recycle, as one tank | [Activated-sludge tanks of several zones](zoned_tanks.md) |
 | drive a plant with a measured record, a feed that follows a pattern, a pump schedule, or laboratory and SCADA records | [Influents](influents.md) |
 | save a plant as a file, lay out a project folder, run reproducible studies from Python or the command line, or draw and edit it in the browser | [Flowsheet files, studies and the editor](plant_files.md) |
@@ -25,6 +26,7 @@ plants
 plant_evaluation
 scenario_studies
 custom_flowsheets
+plant_control
 zoned_tanks
 influents
 plant_files

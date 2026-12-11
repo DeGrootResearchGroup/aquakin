@@ -183,6 +183,8 @@ class Editor:
                     parts.append(f"DO {v['do_setpoint']:g}")
             elif s["type"] in ("port_map", "scheduled_port_map"):
                 parts += [f"{p} {q:g}" for p, q in v.items() if isinstance(q, (int, float))]
+            elif s["type"] == "port_signals":
+                parts += [f"{p} ← {sig}" for p, sig in v.items()]
         return " · ".join(parts[:3])
 
     def say(self, message: str, error: bool = True) -> None:

@@ -35,7 +35,7 @@ from jax.flatten_util import ravel_pytree
 
 from aquakin.plant.errors import WiringError
 from aquakin.plant.streams import Stream, make_scalars
-from aquakin.plant.units import FlowContext, ScheduledSetpointUnit
+from aquakin.plant.units import FlowContext, ScheduledSetpointUnit, SignalFlowUnit
 
 if TYPE_CHECKING:
     from aquakin.plant.plant import Plant
@@ -513,7 +513,7 @@ class RecycleResolver:
             return None
         t = jnp.asarray(t)
         signals = self.plant._compute_signals(t, states, params_full)
-        flows = self._resolve_flows(t, params_full, states)
+        flows = self._resolve_flows(t, params_full, states, signals=signals)
         return self._compute_recycle_map(t, states, params_full, flows, signals)
 
     def _check_recycle_convergence(
@@ -548,7 +548,7 @@ class RecycleResolver:
             streams: dict[tuple[str | None, str], Stream] = {}
             for port_name, series in self.plant.influents.items():
                 streams[(None, port_name)] = series.at(t)
-            resolved_flows = self._resolve_flows(t, params_full, states)
+            resolved_flows = self._resolve_flows(t, params_full, states, signals=signals)
             # Seed from the exact affine pre-solve, exactly as _resolve_streams
             # does -- so the check measures the *residual the mop-up still has to
             # remove* (the non-affine-in-cycle part), not the gain-limited
@@ -628,7 +628,7 @@ class RecycleResolver:
         def probe(y):
             states = self.plant._split_state(y)
             sig = self.plant._compute_signals(t, states, params_full)
-            flows = self._resolve_flows(t, params_full, states)
+            flows = self._resolve_flows(t, params_full, states, signals=sig)
             ctx = self._recycle_context(t, states, params_full, flows, sig)
             _, group_lists, forward, zeroC, zeroT, _ = ctx
             dC, dT = forward(zeroC, zeroT)
@@ -669,7 +669,16 @@ class RecycleResolver:
         else:
             self._recycle_T_map_constant = bool(_max_dev(1) <= rtol)
 
-    def _flow_one_pass(self, t, params_full, states, design):
+    def flow_reads_signals(self) -> bool:
+        """Whether any unit's flow rule reads the control-signal bus
+        (:class:`~aquakin.plant.units.SignalFlowUnit`), so the flow solve must
+        compute it from the states."""
+        return any(
+            isinstance(unit, SignalFlowUnit) and unit.flow_signal_names()
+            for unit in self.plant.units.values()
+        )
+
+    def _flow_one_pass(self, t, params_full, states, design, signals=None):
         """Build the affine recycle-FLOW forward pass.
 
         Returns ``(one_pass, n)``: ``one_pass(recycle_Qs) -> (recycled_stack,
@@ -677,7 +686,13 @@ class RecycleResolver:
         ``flow_outputs`` with the ``n`` recycle back-edges held at the trial
         flows. Shared by :meth:`_resolve_flows` and :meth:`_compute_flow_map`
         (the cached-``A`` path) so the two cannot drift.
+
+        When a unit's flow follows a control signal, the bus at ``states`` is
+        passed to every unit (``signals``, or computed here when not given):
+        held fixed across the probe like the states, so the pass stays affine.
         """
+        if signals is None and states is not None and self.flow_reads_signals():
+            signals = self.plant._compute_signals(t, states, params_full)
         influent_override = (design or {}).get("influent", {})
         base: dict[tuple[str | None, str], jnp.ndarray] = {}
         for port_name, series in self.plant.influents.items():
@@ -714,6 +729,7 @@ class RecycleResolver:
                 ctx = FlowContext(
                     state=None if states is None else states[name],
                     t=t,
+                    signals=signals,
                 )
                 out = unit.flow_outputs(in_flows, params_unit, ctx)
                 for port, q in out.items():
@@ -949,6 +965,7 @@ class RecycleResolver:
         design: dict | None = None,
         check_affine: bool = False,
         flow_map: jnp.ndarray | None = None,
+        signals: dict | None = None,
     ) -> dict[tuple[str | None, str], jnp.ndarray]:
         """Solve the recycle FLOW network exactly (decoupled from concentration).
 
@@ -962,10 +979,14 @@ class RecycleResolver:
         resolved flow for every stream key.
 
         Every unit's ``flow_outputs`` receives the same :class:`FlowContext`
-        (its own current state and the time), so a unit whose split depends on
+        (its own current state, the time and, when a pump follows a controller,
+        the control-signal bus ``signals`` -- the caller's, or computed from
+        ``states``), so a unit whose split depends on
         its *own internal state* (a variable-volume storage tank, whose overflow
-        bypass is gated by the liquid level) or on time (a scheduled pump) reads
-        it from there; the rest ignore it. The affine probe stays exact as long
+        bypass is gated by the liquid level), on time (a scheduled pump) or on a
+        signal (a recycle pump on a nitrate loop) reads it from there; the rest
+        ignore it. A pumped flow does not depend on its splitter's inflow, so a
+        signal-driven pump keeps the map affine and moves only ``b``. The affine probe stays exact as long
         as that dependence does not couple to the recycle-flow variables -- true
         here because such a unit's *inlet* flow comes from the fixed-pump sludge
         line (constant during the probe), so at fixed state/time its outputs are
@@ -980,7 +1001,7 @@ class RecycleResolver:
         flows are exact only while every unit stays in the affine regime it
         occupied at ``t0`` (issue #255).
         """
-        one_pass, n = self._flow_one_pass(t, params_full, states, design)
+        one_pass, n = self._flow_one_pass(t, params_full, states, design, signals)
         if n == 0:
             return one_pass(jnp.zeros((0,)))[1]
         b, _ = one_pass(jnp.zeros((n,)))
