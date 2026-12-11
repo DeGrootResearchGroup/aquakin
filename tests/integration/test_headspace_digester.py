@@ -308,3 +308,30 @@ def test_gradient_of_biogas_matches_a_central_difference(plantwide_core):
     fd = (biogas(p.at[k].add(h)) - biogas(p.at[k].add(-h))) / (2 * h)
     assert float(grad) == pytest.approx(float(fd), rel=1e-4)
     assert float(grad) > 0.0
+
+
+def test_the_vented_gas_is_evaluated_once_over_many_save_times(
+    plantwide_core, steady_digester, monkeypatch
+):
+    """The mass balance evaluates the unit's gas export over the whole time grid
+    at once, a fixed number of calls whatever the number of save times, and
+    integrates it: held at the steady state the export is constant, so its
+    integral is the export's COD times the window."""
+    from aquakin.utils.composition import canonical_content
+    from tests.helpers import count_calls, held_solution
+
+    plant, unit, sol = steady_digester
+    y0 = sol.state[-1]
+    calls = count_calls(monkeypatch, HeadspaceDigesterUnit, "gas_export")
+    plant.mass_balance(held_solution(plant, 20, t_end=2.0, y0=y0), components=("COD",))
+    short = len(calls)
+    calls.clear()
+    mb = plant.mass_balance(held_solution(plant, 200, t_end=2.0, y0=y0), components=("COD",))
+    assert len(calls) == short > 0
+
+    unit_params = plant._params_for_unit("digester", plant.default_parameters())
+    cod = np.asarray(canonical_content(plantwide_core, "COD", electron_acceptor_cod=False,
+                                       params=unit_params))
+    vented = float(np.asarray(unit.gas_export(jnp.asarray(y0), unit_params)) @ cod)
+    assert vented > 0.0
+    np.testing.assert_allclose(mb.gas_detail["gas_export_COD"], 2.0 * vented, rtol=1e-12)

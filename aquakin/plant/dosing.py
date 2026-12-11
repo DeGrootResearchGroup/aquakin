@@ -18,6 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 
@@ -423,11 +424,13 @@ def dose_flow_series(plant, name: str, t, solution, params) -> np.ndarray:
     )
     if not unit.required_signals:
         return np.full(len(t), float(unit.dose_flow(None, unit_params)))
+
+    def flow(ti, state_row):
+        return unit.dose_flow(plant.signals_at(ti, state_row, params), unit_params)
+
+    # One evaluation over every saved (time, state) row.
     return np.asarray(
-        [
-            float(unit.dose_flow(plant.signals_at(ti, solution.state[i], params), unit_params))
-            for i, ti in enumerate(solution.t_native)
-        ]
+        jax.vmap(flow)(jnp.asarray(solution.t_native), jnp.asarray(solution.state)), dtype=float
     )
 
 

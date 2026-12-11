@@ -188,11 +188,10 @@ class KineticUnit(ModelTimeScaling, SizedUnit):
 
         Returns
         -------
-        numpy.ndarray
+        jnp.ndarray
             Shape ``(n_species,)`` (m³).
         """
-
-        return np.full(self.model.n_species, float(self.volume_at(params)))
+        return jnp.full(self.model.n_species, self.volume_at(params), dtype=float)
 
 
 class AdjustableTemperatureUnit(KineticUnit):

@@ -46,6 +46,7 @@ components carry the unit's explanation in :attr:`ComponentBalance.notes`.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import partial
 
 import numpy as np
 
@@ -280,13 +281,13 @@ def _total(by_name: dict, q: str) -> float:
 def _inflow_terms(plant, t, comps, in_names, content_by_model):
     """Component carried in by each influent series over the window,
     ``{influent: {component: g}}``."""
+    from aquakin.plant.influent import influent_over_times
+
     inflow = {}
     for name in in_names:
         series = plant.influents[name]
-        net = series.model
-        cvec = content_by_model[net.name]
-        Q = np.asarray([float(series.at(tt).Q) for tt in t])
-        C = np.asarray([np.asarray(series.at(tt).C) for tt in t])
+        cvec = content_by_model[series.model.name]
+        Q, C, _ = influent_over_times(series, t)
         inflow[name] = {q: float(np.trapezoid(_flux(Q, C, cvec[q]), t)) for q in comps}
     return inflow
 
@@ -340,13 +341,25 @@ def _gas_export_terms(plant, solution, comps, content_by_model, params):
         if not isinstance(unit, GasExportUnit):
             continue
         unit_params = plant._params_for_unit(unit_name, params)
-        rows = np.asarray(
-            [unit.gas_export(state[start : start + size], unit_params) for state in solution.state]
+        rows = _over_saved_states(
+            solution, start, size, partial(unit.gas_export, params=unit_params)
         )
         content = content_by_model[unit.model.name]
         for q in comps:
             exported[q] += float(np.trapezoid(rows @ content[q], t))
     return exported
+
+
+def _over_saved_states(solution, start, size, fn):
+    """``fn`` of one unit's state (the slice ``start : start + size`` of the
+    plant state) at every saved time, evaluated once by :func:`jax.vmap` over
+    the saved states, with a leading ``n_t`` axis."""
+    import jax
+    import jax.numpy as jnp
+
+    return np.asarray(
+        jax.vmap(lambda row: fn(row[start : start + size]))(jnp.asarray(solution.state))
+    )
 
 
 def _accumulation_terms(plant, solution, comps, content_by_model, params):
@@ -645,8 +658,6 @@ def _reaction_and_aeration_gas(plant, solution, params, content_by_model, comps)
     ``stripped[component]`` is the integral of the co-stripped gases' transfer
     dotted with their content (negative: a loss).
     """
-    import jax.numpy as jnp
-
     from aquakin.plant.units import OxygenTransferUnit, ReactionBalanceUnit
 
     t = np.asarray(solution.t_native)  # native: the rates are per native time unit
@@ -655,53 +666,39 @@ def _reaction_and_aeration_gas(plant, solution, params, content_by_model, comps)
     reactive = [n for n in plant._unit_order if isinstance(plant.units[n], ReactionBalanceUnit)]
     aerated = [n for n in reactive if isinstance(plant.units[n], OxygenTransferUnit)]
     rqs = [q for q in comps if q in ("COD", "N")]
-    unit_params = {n: plant._params_for_unit(n, params) for n in reactive}
-    gas_comps = {
-        n: [q for q in rqs if q in plant.units[n].reaction_gas_components] for n in reactive
-    }
     reactions = unit_terms(plant, solution, params, reactive, _reaction_term)
     transfers = oxygen_transfer_history(plant, solution, params, aerated)
-    weights = {}  # unit -> (volumes, volumes as jnp, {component: content x volume})
-    o2_rows, R_rows, strip_rows = [], {q: [] for q in rqs}, {q: [] for q in rqs}
-    for i in range(t.shape[0]):
-        state_i = solution.state[i]
-        o2 = 0.0
-        R = dict.fromkeys(rqs, 0.0)
-        S = dict.fromkeys(rqs, 0.0)
-        for name in reactive:
-            unit = plant.units[name]
-            start, size = layout[name]
-            unit_state = state_i[start : start + size]
-            vols = np.asarray(unit.reaction_volumes(unit_state, unit_params[name]))
-            if name not in weights or not np.array_equal(vols, weights[name][0]):
-                # Rebuilt only when the volumes change (a variable-volume unit),
-                # so a fixed-volume unit builds its weights once.
-                cvec = content_by_model[unit.model.name]
-                weights[name] = (
-                    vols,
-                    jnp.asarray(vols),
-                    {q: jnp.asarray(cvec[q] * vols) for q in rqs},
-                )
-            _, vols_j, content = weights[name]
-            react = reactions[name][i]
-            for q in gas_comps[name]:
-                R[q] += float(jnp.dot(react, content[q]))
-            if name in aerated:
-                oxygen, stripped = transfers[name][0][i], transfers[name][1][i]
-                # Aeration O2 source: transfer per volume times the volume.
-                o2 += float(jnp.dot(oxygen, vols_j))
-                # Co-stripped gases (N2O, NO, ...) leaving to the air: their
-                # component content is a gas loss (transfer is negative).
-                for q in rqs:
-                    S[q] += float(jnp.dot(stripped, content[q]))
-        o2_rows.append(o2)
+    # Each term is a rate per volume at every saved time, (n_t, n_species),
+    # weighted by the unit's volumes there (a variable-volume unit reads them
+    # from its state) and summed over the species and the units into one row
+    # per saved time, then integrated with one trapezoid.
+    o2_rows = np.zeros(t.shape[0])
+    R_rows = {q: np.zeros(t.shape[0]) for q in rqs}
+    strip_rows = {q: np.zeros(t.shape[0]) for q in rqs}
+    for name in reactive:
+        unit = plant.units[name]
+        start, size = layout[name]
+        unit_params = plant._params_for_unit(name, params)
+        vols = _over_saved_states(
+            solution, start, size, partial(unit.reaction_volumes, params=unit_params)
+        )
+        cvec = content_by_model[unit.model.name]
+        react = np.asarray(reactions[name]) * vols
         for q in rqs:
-            R_rows[q].append(R[q])
-            strip_rows[q].append(S[q])
+            if q in unit.reaction_gas_components:
+                R_rows[q] += react @ cvec[q]
+        if name in aerated:
+            oxygen, stripped = (np.asarray(x) * vols for x in transfers[name])
+            # Aeration O2 source: transfer per volume times the volume.
+            o2_rows += oxygen.sum(axis=1)
+            # Co-stripped gases (N2O, NO, ...) leaving to the air: their
+            # component content is a gas loss (transfer is negative).
+            for q in rqs:
+                strip_rows[q] += stripped @ cvec[q]
 
-    o2_transfer = float(np.trapezoid(np.asarray(o2_rows), t))
-    R = {q: float(np.trapezoid(np.asarray(R_rows[q]), t)) for q in rqs}
-    stripped = {q: float(np.trapezoid(np.asarray(strip_rows[q]), t)) for q in rqs}
+    o2_transfer = float(np.trapezoid(o2_rows, t))
+    R = {q: float(np.trapezoid(R_rows[q], t)) for q in rqs}
+    stripped = {q: float(np.trapezoid(strip_rows[q], t)) for q in rqs}
     return o2_transfer, R, stripped
 
 

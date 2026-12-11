@@ -44,6 +44,7 @@ from aquakin.plant.design import main_influent, sludge_metrics, tss_of
 from aquakin.plant.dosing import dosed_cod
 from aquakin.plant.errors import NoDigesterError
 from aquakin.plant.ghg import CarbonFootprint, carbon_footprint
+from aquakin.plant.influent import influent_over_times
 from aquakin.plant.measures import channel_name, measure_map
 from aquakin.plant.metrics import (
     derived_BOD,
@@ -950,7 +951,7 @@ def _influent_flow(run: _SolvedRun) -> float:
     t_native = np.asarray(run.solution.t_native)
     total = np.zeros(t_native.shape)
     for influent in run.plant.influents.values():
-        total = total + np.asarray([float(influent.at(ti).Q) for ti in t_native])
+        total = total + np.asarray(influent_over_times(influent, t_native)[0], dtype=float)
     return float(time_average(total, run.t))
 
 

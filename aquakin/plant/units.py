@@ -526,7 +526,9 @@ class GasExportUnit(Protocol):
     headspace venting biogas), outside the model's reaction term. The mass
     balance integrates ``gas_export`` as gas leaving: per species, per plant
     time unit, in each species' units times m³, so a species' component
-    content applies to its entry."""
+    content applies to its entry. The balance evaluates it over every saved
+    state at once with :func:`jax.vmap`, so it must trace: no ``float()`` or
+    NumPy conversion of the state or the parameters."""
 
     model: CompiledModel
 
@@ -670,6 +672,10 @@ class ReactionBalanceUnit(Protocol):
     - ``reaction_volumes(state, params)``: the volume each species' reaction
       term acts in, shape ``(n_species,)``, at that state (a variable-volume
       unit reads its volume from the state).
+
+    The balance evaluates both over every saved time at once with
+    :func:`jax.vmap`, so both must trace: no ``float()`` or NumPy conversion of
+    the state or the parameters.
     """
 
     reaction_gas_components: frozenset
@@ -682,7 +688,7 @@ class ReactionBalanceUnit(Protocol):
         signals: dict | None,
     ) -> jnp.ndarray: ...
 
-    def reaction_volumes(self, state: jnp.ndarray, params: jnp.ndarray): ...
+    def reaction_volumes(self, state: jnp.ndarray, params: jnp.ndarray) -> jnp.ndarray: ...
 
 
 @runtime_checkable

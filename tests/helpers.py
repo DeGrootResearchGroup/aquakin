@@ -73,6 +73,78 @@ def single_cstr_plant(net):
     return plant
 
 
+def count_calls(monkeypatch, owner, name):
+    """Count every call to the method ``owner.name`` from now on (restored by
+    ``monkeypatch``); returns the list each call's arguments are appended to.
+
+    A post-processing step that evaluates once over the whole time grid (one
+    ``jax.vmap``) calls it a fixed number of times whatever the number of save
+    times; one that loops over the save times calls it once per time.
+    """
+    calls = []
+    original = getattr(owner, name)
+
+    def counting(*args, **kwargs):
+        calls.append(args)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(owner, name, counting)
+    return calls
+
+
+def held_solution(plant, n_t, t_end=1.0, y0=None):
+    """A plant solution holding ``y0`` (the plant's initial state by default)
+    at ``n_t`` save times evenly spread over ``[0, t_end]``: something to
+    post-process at any number of save times without solving."""
+    from aquakin.plant.results import PlantSolution
+
+    y0 = plant.initial_state() if y0 is None else jnp.asarray(y0)
+    t = jnp.linspace(0.0, t_end, n_t)
+    return PlantSolution(t=t, state=jnp.tile(y0, (n_t, 1)), plant=plant)
+
+
+def dosed_tank_plant(asm1):
+    """An aerated ASM1 tank fed a time-varying influent through a feedback
+    carbon dose: the influent varies over ``[0, 1]`` and the dose flow is a
+    control signal, so post-processing rebuilds both at every save time.
+
+    Returns ``(plant, ts, Q, C)``: the plant, with ``tank.out`` registered as
+    its effluent, and the influent's sample times, flows and concentrations.
+    """
+    from aquakin.plant import Aeration, DosingUnit, Reagent
+
+    ts = np.linspace(0.0, 1.0, 9)
+    C0 = np.asarray(asm1.concentrations({"SS": 60.0, "SNH": 20.0, "SNO": 5.0}, base="zero"))
+    Q = 1000.0 * (1.0 + 0.3 * np.sin(2 * np.pi * ts))
+    C = C0[None, :] * (1.0 + 0.2 * np.cos(2 * np.pi * ts))[:, None]
+    plant = Plant("dosed_tank", time_unit="d")
+    plant.add_unit(
+        DosingUnit(
+            "carbon",
+            Reagent.from_species(asm1, SS=4e5),
+            setpoint=1.0,
+            measured_species="SNO",
+            sensor="tank",
+            flow_max=10.0,
+        )
+    )
+    plant.add_unit(
+        CSTRUnit(
+            "tank",
+            asm1,
+            1000.0,
+            ["in"],
+            conditions={"T": 293.15},
+            aeration=Aeration(kla=120.0, do_sat=8.0),
+        )
+    )
+    series = InfluentSeries(t=jnp.asarray(ts), Q=jnp.asarray(Q), C=jnp.asarray(C), model=asm1)
+    plant.add_influent("feed", series, to="carbon.in")
+    plant.connect("carbon", "tank")
+    plant.register_stream("effluent", "tank.out")
+    return plant, ts, Q, C
+
+
 def reject_colored_pattern(monkeypatch):
     """Cut a plant's probed and structural sparsity patterns to the diagonal:
     the coloured Jacobian then misses every off-diagonal coupling (a tank's

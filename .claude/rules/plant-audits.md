@@ -162,6 +162,12 @@ paths:
   `_phase_index`), so the balance integrates the term the solve did. **This is
   the tool that found the ADM1 nitrogen transcription error** (see the `adm1`
   model note).
+  **Every per-time term is one `jax.vmap` over the saved times, never a loop
+  over them** (#1287): the influents through `influent.influent_over_times`,
+  a unit's `reaction_volumes` and `gas_export` through `_over_saved_states`,
+  a signal-driven dose through `dose_flow_series`, then one trapezoid. A loop
+  with an eager call per time took minutes on a run saved every 15 min, so
+  those unit methods must trace (no `float()` of the state or parameters).
 - **`derived_COD` / `derived_BOD` (`metrics.py`) read the model, never a list
   of species names**: COD content from `_constants.cod_content` (the
   composition, else the declared units), each species' biodegradable share from

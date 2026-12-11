@@ -94,17 +94,12 @@ def influent_columns(plant, t_native) -> dict[str, np.ndarray]:
     t_native : array-like
         The saved times on the plant's clock, shape ``(n_t,)``.
     """
-    import jax
+    from aquakin.plant.influent import influent_over_times
 
     t = np.asarray(t_native, dtype=float)
     columns: dict[str, np.ndarray] = {}
     for name, feed in plant.influents.items():
-
-        def parts(time, feed=feed):
-            stream = feed.at(time)
-            return stream.Q, stream.C, stream.scalars.get("T")
-
-        Q, C, T = jax.vmap(parts)(t)
+        Q, C, T = influent_over_times(feed, t)
         columns[f"{name}.Q"] = np.asarray(Q, dtype=float)
         if T is not None:
             columns[f"{name}.T"] = np.asarray(T, dtype=float)
