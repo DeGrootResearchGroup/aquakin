@@ -13,7 +13,13 @@ from collections.abc import Mapping, Sequence
 
 from aquakin.plant.errors import WiringError
 from aquakin.plant.translators import IdentityTranslator, UnitScalingTranslator
-from aquakin.plant.units import SensedUnit, SignalCheckedUnit, SignalProducer, SpeciesReader
+from aquakin.plant.units import (
+    SensedUnit,
+    SignalCheckedUnit,
+    SignalProducer,
+    SpeciesReader,
+    StateSensor,
+)
 
 
 def validate_control_signals(units: Mapping) -> None:
@@ -114,8 +120,8 @@ def check_sensed_inputs(units: Mapping, inputs_by_unit: Mapping[str, Sequence]) 
         state on the connected outlet, or senses an influent directly.
     """
     for name, unit in units.items():
-        if not isinstance(unit, SignalProducer):
-            continue
+        if not isinstance(unit, SignalProducer) or isinstance(unit, StateSensor):
+            continue  # a StateSensor reads the swept stream, in its rhs
         for conn in inputs_by_unit.get(name, ()):
             if conn.from_unit is None:
                 raise WiringError(
@@ -163,7 +169,8 @@ def _unsensed_message(name: str, conn, source, missing, offered) -> str:
         f"Unit '{name}' reads {sorted(missing)} from {where}, but {why}. Controllers are evaluated before the plant's streams, "
         f"so they can only sense what a unit's state determines. Sense a reactor "
         f"instead (e.g. a CSTRUnit): set sensor= on the loop (a unit, or an outlet "
-        f"as 'unit.port'), or connect the reactor's outlet to '{name}.{conn.to_port}'."
+        f"as 'unit.port'), or connect the reactor's outlet to '{name}.{conn.to_port}'. "
+        f"Or measure {where} with a Sensor, which can sense any stream, and read its signal."
     )
 
 

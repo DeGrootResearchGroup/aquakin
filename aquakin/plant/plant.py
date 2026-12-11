@@ -91,6 +91,7 @@ from aquakin.plant.units import (
     PHOperating,
     PlantTimeUnitAware,
     SignalProducer,
+    StateSensor,
     TemperatureSettable,
     Unit,
     UnitGroup,
@@ -2302,7 +2303,9 @@ class Plant:
             # Each sensed source's outlet from its state alone, so no swept
             # stream is needed.
             sensed_outputs: dict[tuple[str, str], Stream] = {}
-            for conn in self._inputs_by_unit.get(name, ()):
+            # A StateSensor publishes from its state alone: it reads no stream here.
+            reads = () if isinstance(unit, StateSensor) else self._inputs_by_unit.get(name, ())
+            for conn in reads:
                 if conn.from_unit is None:
                     continue
                 src = self.units[conn.from_unit]
@@ -2317,7 +2320,7 @@ class Plant:
                 sensed_outputs[(conn.from_unit, conn.from_port)] = Stream(
                     Q=jnp.zeros(()), C=C, model=src.model
                 )
-            inputs = self._collect_inputs(name, sensed_outputs, {})
+            inputs = self._collect_inputs(name, sensed_outputs, {}) if reads else {}
             params = self._params_for_unit(name, params_full)
             signals.update(unit.signal_outputs(t, states[name], inputs, params, dict(signals)))
         return signals

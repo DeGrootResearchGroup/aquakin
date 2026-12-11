@@ -55,6 +55,7 @@ from aquakin.plant.mixer import MixerUnit, RatioSplitter, SetpointSplitter, Thre
 from aquakin.plant.performance import ROLES
 from aquakin.plant.primary_clarifier import PrimaryClarifier
 from aquakin.plant.sbr import SBRPhase, SBRUnit
+from aquakin.plant.sensor import Sensor
 from aquakin.plant.separators import IdealThickener
 from aquakin.plant.settling import InterfaceSettling, LayeredSettling
 from aquakin.plant.storage import StorageTank
@@ -1130,7 +1131,23 @@ def _build_kinds() -> dict[str, UnitKind]:
         ),
         _kind("uv", "UV disinfection", "treatment", UVUnit),
         _kind("chlorine_contact", "Chlorine contact tank", "treatment", ChlorineContactUnit),
-        _kind("pi_controller", "PI controller", "control", PIController),
+        _kind(
+            "pi_controller",
+            "PI controller",
+            "control",
+            PIController,
+            exactly_one_of=[("measured_species", "measured_signal")],
+            defaults={"model": None, "measured_species": None},
+            overrides={"input_port": {"when": {"setting": "measured_species"}}},
+        ),
+        _kind(
+            "sensor",
+            "Sensor",
+            "control",
+            Sensor,
+            exactly_one_of=[("measured", "measured_signal")],
+            fixed=(PortRule("input", "fixed", names=("measured",), when={"setting": "measured"}),),
+        ),
         _kind(
             "expression_controller",
             "Expression controller",
@@ -1496,7 +1513,10 @@ def _arguments(kind: UnitKind, settings: dict, models: dict | None = None) -> di
                         f"'{s.name}' ({s.python_type}) can only be set from Python for now"
                     )
                 raise ValueError(_required(s))
-            if s.name in groups:
+            if s.name in groups and s.default is not None:
+                # Skipped, so the class's own default applies. A member whose default
+                # is None is passed None, so one the class takes positionally (a
+                # PIController's measured_species) may be left unset.
                 continue
             if s.type == "unsupported":
                 continue

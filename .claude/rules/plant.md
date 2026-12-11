@@ -189,7 +189,10 @@ name as a setting (`Aeration(kla_signal=)`) and lists it in `required_signals`; 
 checked is a `SignalCheckedUnit`. **A unit whose PI loop the plant wires is a `ControlLoopSource`**:
 `materialize_control_loops` adds them all; do not write a second materializer. **Read a sensed stream
 only through `units.sensed_concentration`**, never `states[sensor]`: it is right only for the species a
-`SensedUnit` declares, which `tests/integration/test_sensed_inputs.py` holds to the swept outlet.
+`SensedUnit` declares, which `tests/integration/test_sensed_inputs.py` holds to the swept outlet. **A
+`StateSensor` (`plant/sensor.py`'s `Sensor`) publishes from its own state**, reading the swept stream in
+its `rhs`: the bus gives it no sensed stream and `check_sensed_inputs` skips it, so it senses any stream;
+a loop whose `sensor=` names one gets a `PIController(measured_signal=)` on its reading.
 
 **Operating settings are plant parameters `"<unit>.<setting>"`** (`FlowParameterized.parameter_settings`,
 or extend `_setpoint_values`). Read one with `self._setting(name, params, t)` in every path and report

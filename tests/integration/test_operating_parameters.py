@@ -43,6 +43,7 @@ from aquakin.plant import (
     Reagent,
     SBRPhase,
     SBRUnit,
+    Sensor,
     StorageTank,
     TakacsClarifier,
     UVUnit,
@@ -152,6 +153,21 @@ def _pi_loop(m, **pi):
     plant.connect("tank.out", "pi.measured")
     plant.add_influent("feed", constant_feed(m), to="tank.inlet")
     return plant
+
+
+def _sensor_loop(m, tau=2.0):
+    """A tank's ``A`` read by a two-lag sensor of time constant ``tau``."""
+    plant = Plant("p", time_unit="s")
+    plant.add_unit(_tank(m))
+    plant.add_unit(Sensor("probe", model=m, measured="A", signal_name="a_meas", tau=tau, order=2))
+    plant.connect("tank.out", "probe.measured")
+    plant.add_influent("feed", constant_feed(m), to="tank.inlet")
+    return plant
+
+
+def _sensor_loop_state(plant):
+    """Lags apart from the tank and from each other, so both lag rates act."""
+    return plant.initial_state().at[-2:].set(jnp.asarray([0.3, 0.1]))
 
 
 def _law_loop_state(plant):
@@ -497,6 +513,13 @@ CASES = {
         },
         inert=("tank.T",),
         state=_law_loop_state,
+    ),
+    "sensor": Case(
+        _sensor_loop,
+        ["tank.T", "probe.tau"],
+        {"probe.tau": ("tau", 3.0)},
+        inert=("tank.T",),
+        state=_sensor_loop_state,
     ),
     "fixed_dose": Case(
         _fixed_dose, ["dose.flow", "tank.T"], {"dose.flow": ("flow", 0.8)}, inert=("tank.T",)
