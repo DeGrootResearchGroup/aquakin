@@ -106,9 +106,15 @@ is authored. The contract below is what the nodes must keep.
   `log(1 + [X]/K)`). Do not "fix" it to a finite value.
 - **`sqrt([X])` and `[X] ** 0.5` must agree**, which is why `**` is guarded
   too. `safe_pow` fires only at an exactly-zero base with an exponent below one
-  and computes that branch under `stop_gradient`, so it changes no value. The
-  `powc` kernel in `core/vector_kernel.py` addresses a different NaN (the generic
-  `pow` JVP's `log(base)` term) and is not a substitute.
+  and computes that branch under `stop_gradient`, so it changes no value.
+- **A traced exponent must not meet `log(base)` at a non-positive base.** The
+  generic `pow` JVP's exponent term `base ** exp * log(base)` is NaN there, and
+  an explicit zero tangent (a parameter while only the state is differentiated,
+  or any value read from the kernel's concatenated pool) does not cancel it, so
+  the whole forward Jacobian goes NaN. `safe_pow` holds a traced exponent off
+  the tape off the positive bases (its exponent derivative there is 0). Keep the
+  guard in `safe_pow`, not in the kernel, so both evaluators keep one `op`; the
+  `powc` kernel's static exponent is an op-count saving, not this guard.
 - **Put a guarded numeric in `core/kernels.py` when a second language will
   evaluate it**, and nowhere else: the same spelling must mean the same thing in
   every language. `core/time_expr.py` binds `sqrt` and `log` to these, not to
