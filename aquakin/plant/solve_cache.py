@@ -261,9 +261,6 @@ class _Same:
     def __eq__(self, other):
         return isinstance(other, _Same) and other.obj is self.obj
 
-    def __hash__(self):
-        return id(self.obj)
-
 
 def _snapshot(value):
     """A comparable record of ``value``, for :func:`check_settings`.
