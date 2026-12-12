@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from aquakin.core.lexer import SYMBOLS, Token, spell, tokenize
+from aquakin.core.lexer import SYMBOLS, Token, located, prefixed, spell, tokenize
 
 
 def kinds(text):
@@ -132,3 +132,21 @@ def test_every_position_includes_the_offset():
         with pytest.raises(ValueError, match=re.escape(message)) as excinfo:
             tokenize(text, offset=5)
         assert excinfo.value.position == position
+
+
+class _LangError(ValueError):
+    pass
+
+
+def test_prefixed_keeps_the_class_and_the_position():
+    exc = prefixed(located(_LangError, "bad", 7), "the flow")
+    assert type(exc) is _LangError
+    assert exc.args == ("the flow: bad",)
+    assert exc.position == 7
+
+
+def test_prefixed_leaves_an_error_without_a_position_without_one():
+    exc = prefixed(_LangError("bad"), "the flow")
+    assert type(exc) is _LangError
+    assert exc.args == ("the flow: bad",)
+    assert "position" not in vars(exc)

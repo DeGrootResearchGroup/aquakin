@@ -637,3 +637,29 @@ def test_precipitation_reaction_synthesis_is_idempotent():
     n = len(spec.reactions)
     spec2 = ModelSpec.model_validate(spec.model_dump())
     assert len(spec2.reactions) == n
+
+
+@pytest.mark.parametrize("name", ["precipitation_struvite_calcite", "precipitation_metal_phosphate"])
+def test_power_law_jacobian_is_finite_and_right_at_an_ion_free_state(name):
+    """With every ion exactly zero, ``10**SI`` underflows to 0, where the root
+    ``ratio**(1/nu)`` has an infinite derivative: the whole ``jacfwd(dCdt)`` was
+    NaN though every value was finite (#1341). Each mineral then dissolves at
+    its full rate (``R = -1``), linear in its seed solid, so the Jacobian is
+    finite and its seed-solid columns match a central difference, by forward
+    and reverse mode alike."""
+    net = aquakin.load_model(name)
+    solids = [net.species_index[s] for s in net.species if net.species_phases[s] == "particulate"]
+    C = jnp.zeros(net.n_species).at[jnp.asarray(solids)].set(1.0)
+    p = net.default_parameters()
+    fields = net.default_conditions().fields
+
+    def rhs(c):
+        return net.dCdt(c, p, fields, 0)
+
+    jac = jax.jacfwd(rhs)(C)
+    assert np.isfinite(np.asarray(jac)).all()
+    np.testing.assert_array_equal(np.asarray(jax.jacrev(rhs)(C)), np.asarray(jac))
+    for j in solids:
+        for i in range(net.n_species):
+            fd = central_fd(lambda c, i=i: rhs(c)[i], C, j)
+            assert float(jac[i, j]) == pytest.approx(fd, rel=1e-6, abs=1e-12)

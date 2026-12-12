@@ -685,6 +685,8 @@ def save_model_edits(
     _check_writes(writes)
     new_spec, units = _switched(spec, model, name)
     new_spec.setdefault("models", {})[name] = {"source": str(dest)}
+    if ref.get("parameters"):  # the plant's defaults for the model follow it
+        new_spec["models"][name]["parameters"] = ref["parameters"]
     warning = None
     if original is not None and has_comments(original.read_text(encoding="utf-8")):
         shown = _within(original, folder) or original

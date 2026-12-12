@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-__all__ = ["SYMBOLS", "Token", "located", "spell", "tokenize"]
+__all__ = ["SYMBOLS", "Token", "located", "prefixed", "spell", "tokenize"]
 
 #: Single-character symbols, by the token kind they produce. ``**`` is read as
 #: ``POW`` before ``*`` is considered.
@@ -89,6 +89,31 @@ def located(error: type[Exception], message: str, position: int) -> Exception:
     # ``position``, so the attribute goes straight into the instance's dict.
     vars(exc)["position"] = position
     return exc
+
+
+def prefixed(exc: Exception, prefix: str) -> Exception:
+    """``exc`` again, its message led by ``prefix`` (what the expression is for).
+
+    A caller that names the value an expression belongs to (``"the flow of
+    'feed': ..."``) re-raises the language's error with that context; this
+    keeps its class and the ``position`` :func:`located` gave it, so the
+    context costs a front end nothing.
+
+    Parameters
+    ----------
+    exc : Exception
+        The error raised by a parser or the tokenizer.
+    prefix : str
+        What the expression is, without the separator.
+
+    Returns
+    -------
+    Exception
+        A new exception of ``exc``'s class, to raise ``from None``.
+    """
+    position = vars(exc).get("position")
+    message = f"{prefix}: {exc.args[0]}"
+    return type(exc)(message) if position is None else located(type(exc), message, position)
 
 
 @dataclass(frozen=True)

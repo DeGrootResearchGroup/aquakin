@@ -31,6 +31,18 @@ if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Plant
 
 
+def signals_published(unit) -> tuple[str, ...]:
+    """The signal names ``unit`` publishes (its ``signal_names``; none if it
+    declares none)."""
+    return tuple(getattr(unit, "signal_names", ()) or ())
+
+
+def signals_required(unit) -> tuple[str, ...]:
+    """The signal names ``unit`` reads in its ``rhs`` and outputs (its
+    ``required_signals``; none if it declares none)."""
+    return tuple(getattr(unit, "required_signals", ()) or ())
+
+
 def validate_control_signals(units: Mapping) -> None:
     """Cross-check the control-signal bus: every published signal name is
     unique, and every signal a unit *consumes* is *published* by some unit.
@@ -76,7 +88,7 @@ def validate_control_signals(units: Mapping) -> None:
     published: set[str] = set()
     publisher_of: dict[str, str] = {}
     for name, unit in units.items():
-        for sig in getattr(unit, "signal_names", ()) or ():
+        for sig in signals_published(unit):
             if sig in publisher_of:
                 raise ValueError(
                     f"Control signal '{sig}' is published by both "
@@ -91,7 +103,7 @@ def validate_control_signals(units: Mapping) -> None:
         if isinstance(unit, SignalCheckedUnit):
             unit.check_signals(dict(publisher_of))
     for name, unit in units.items():
-        for sig in getattr(unit, "required_signals", ()) or ():
+        for sig in signals_required(unit):
             if sig not in published:
                 raise ValueError(
                     f"Unit '{name}' consumes control signal '{sig}', which "
@@ -262,13 +274,9 @@ def order_signal_producers(units: Mapping, unit_order: Sequence[str]) -> tuple[s
         If producers read each other's signals in a cycle; the message names it.
     """
     producers = [n for n in unit_order if isinstance(units[n], SignalProducer)]
-    publisher = {sig: n for n in producers for sig in getattr(units[n], "signal_names", ()) or ()}
+    publisher = {sig: n for n in producers for sig in signals_published(units[n])}
     reads = {
-        n: {
-            publisher[sig]: sig
-            for sig in getattr(units[n], "required_signals", ()) or ()
-            if sig in publisher
-        }
+        n: {publisher[sig]: sig for sig in signals_required(units[n]) if sig in publisher}
         for n in producers
     }
     order: list[str] = []

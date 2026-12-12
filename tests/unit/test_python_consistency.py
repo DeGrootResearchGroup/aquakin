@@ -101,7 +101,6 @@ AGREES_WITH_PYTHON = [
     ("1e+3", None),
     ("1e-3", None),
     ("1.5e2", None),
-    ("1e400", None),
     ("1_000", None),
     ("1_000+0", "1_000+0"),
     ("18446_000/2", None),
@@ -150,6 +149,8 @@ REFUSED_ON_PURPOSE = [
     ("0x10", "no hexadecimal literals", "expected an operator, got 'x10' at position 1"),
     ("1__0", "an underscore may only sit between digits, as in Python",
      "'1__0' at position 0 is not a number"),
+    ("1e400", "a value that is a plain number must be finite; Python reads inf (#1341)",
+     "'1e400' is not a finite number"),
 ]
 
 

@@ -44,7 +44,8 @@ hides the gap from the coverage number.
   defect. A `skip` needs a condition that is actually about the environment.
   The `test integrity` CI job (`scripts/check_test_integrity.py`; run it locally
   before pushing) refuses a removed test, fewer checks in a test, an added
-  `skip` / `xfail`, a loosened tolerance or a raised `RECORDED` entry; only the
+  `skip` / `xfail`, a loosened tolerance, a raised `RECORDED` entry, a loosened
+  threshold constant of a limit test or a changed `conftest.py` hook; only the
   owner may approve one, with the `test-weakening-approved` label.
 - **The numbers the shipped models and benchmark plants give are recorded** in
   `tests/golden/*.json` and compared by `tests/integration/test_golden_numbers.py`.

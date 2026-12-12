@@ -74,7 +74,12 @@ from aquakin.plant.signal_bus import (
     producer_inputs,
     validate_control_signals,
 )
-from aquakin.plant.solve_cache import SolveCache, settle_structure, structure_changed
+from aquakin.plant.solve_cache import (
+    SolveCache,
+    check_settings,
+    settle_structure,
+    structure_changed,
+)
 from aquakin.plant.steady_solve import NORM_RESIDUAL_WARN_FACTOR as NORM_RESIDUAL_WARN_FACTOR
 from aquakin.plant.streams import Stream, StreamSeries
 from aquakin.plant.temperature import (
@@ -283,6 +288,8 @@ class Plant:
         # whose builder did not set them.
         self.influent_endpoint: str | None = None
         self.effluent_endpoint: str | None = None
+        # "<model>.<param>" -> a builder's default in place of the model's (BSM1's set).
+        self._parameter_defaults: dict[str, float] = {}
         # Semantic stream shortcuts: engineering names (``"effluent"``, ``"ras"``,
         # ``"internal_recycle"``, ``"primary_sludge"``, ``"reject"`` ...) -> the
         # internal ``"unit.port"`` they resolve to, registered by the builder
@@ -963,6 +970,7 @@ class Plant:
         self._materialize_control_loops()
         self._finalize_topology()
         self._resolve_time_unit()
+        check_settings(self)  # a unit or influent edited in place drops the programs
         layout: dict[str, tuple[int, int]] = {}
         cursor = 0
         for name in self._unit_order:
@@ -1188,7 +1196,7 @@ class Plant:
         )
 
     def default_parameters(self) -> jnp.ndarray:
-        """Concatenated default parameters: kinetic models then flow setpoints.
+        """Default parameters: kinetic models (with a builder's overrides), flow setpoints.
 
         Evaluated eagerly, so it is a constant inside a ``jax.jit`` trace (a traced
         default would route a forward solve to the differentiated path).
@@ -1196,8 +1204,11 @@ class Plant:
         self._settle_structure()
         blocks = [np.asarray(net.default_parameters()) for net in self._ordered_models()]
         blocks += [self._unit_flow_defaults(o) for o in self._parameter_owners().values()]
+        vector = np.concatenate([np.zeros((0,)), *blocks]).astype(float)
+        for name, value in self._parameter_defaults.items():
+            vector[self._plant_param_index()[name]] = value
         with jax.ensure_compile_time_eval():
-            return jnp.asarray(np.concatenate([np.zeros((0,)), *blocks]).astype(float))
+            return jnp.asarray(vector)
 
     def _plant_param_index(self) -> dict[str, int]:
         """Map ``"<model>.<param>"`` -> index in the flat plant parameter vector.
@@ -2085,7 +2096,16 @@ class Plant:
         MassBalance
             Per-component :class:`~aquakin.plant.balance.ComponentBalance`
             (index by name, e.g. ``mb["N"]``), with ``.closed(rtol)`` and
-            ``.summary()``.
+            ``.summary()``. A component's ``notes`` also name every reaction of
+            the plant's models that does not conserve it (the gas term absorbs
+            what such a reaction creates, so the imbalance cannot show it) and
+            a negative gas term (the reactions created the component).
+
+        Raises
+        ------
+        ValueError
+            If ``solution`` spans no time (one saved point, such as a
+            :meth:`run_to_steady_state` result), over which every term is zero.
         """
         from aquakin.plant.balance import mass_balance
 

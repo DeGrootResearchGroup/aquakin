@@ -204,6 +204,14 @@ def test_a_species_not_in_the_model_gets_a_hint(asm1):
         _ctrl("[SNHH]", asm1)
 
 
+def test_a_law_error_keeps_its_position_under_the_controller_s_name(asm1):
+    """The controller's name is added to the message without losing where the
+    error is, which the editor marks (#1344)."""
+    with pytest.raises(ControlLawError, match=r"^ExpressionController 'c': ") as info:
+        _ctrl("2 * [SNHH]", asm1)
+    assert info.value.position == 4
+
+
 @pytest.mark.parametrize("law", ["[SNH] + 1", "2*TSS"])
 def test_a_law_reading_the_stream_needs_a_model(law):
     with pytest.raises(ControlLawError, match=r"senses no stream\. Give it model="):

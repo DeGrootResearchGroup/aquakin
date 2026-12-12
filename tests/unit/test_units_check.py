@@ -481,6 +481,55 @@ def test_conversion_factor(a, b, factor):
     assert conversion_factor(a, b) == pytest.approx(factor, rel=1e-12)
 
 
+@pytest.mark.parametrize("a, b, factor", [
+    ("2 g/m3", "g/m3", 2.0),
+    ("1000 m3/d", "m3/d", 1000.0),
+    ("m3/d", "1000 m3/d", 1.0e-3),
+    ("1/(2 d)", "1/d", 0.5),
+    ("1000*g", "kg", 1.0),
+])
+def test_conversion_factor_keeps_the_number_a_unit_is_written_with(a, b, factor):
+    """``"2 g/m3"`` once converted to ``g/m3`` by 1.0: the number was read as a
+    dimensionless word and dropped (#1344)."""
+    from aquakin.utils import conversion_factor
+
+    assert conversion_factor(a, b) == pytest.approx(factor, rel=1e-12)
+
+
+@pytest.mark.parametrize("a, b, factor", [
+    ("mM", "mol/m3", 1.0),
+    ("uM", "mmol/L", 1.0e-3),
+    ("mM-1 s-1", "L/mol/s", 1.0e3),
+    ("mL", "L", 1.0e-3),
+    ("uL", "mL", 1.0e-3),
+    ("ML/d", "m3/d", 1.0e3),
+    ("kL", "m3", 1.0),
+    ("ms", "s", 1.0e-3),
+    ("mm", "m", 1.0e-3),
+    ("mm3", "L", 1.0e-6),
+    ("cm", "mm", 10.0),
+    ("km/h", "m/s", 1.0 / 3.6),
+])
+def test_conversion_factor_reads_a_prefixed_symbol_whole(a, b, factor):
+    """``mM`` was read as metre times molarity, ``mm`` as m², ``mL`` as m⁴,
+    ``ms`` as metre-second and ``ML`` as an amount, so each conversion failed
+    with "they measure different quantities" (#1344)."""
+    from aquakin.utils import conversion_factor
+
+    assert conversion_factor(a, b) == pytest.approx(factor, rel=1e-12)
+
+
+def test_a_number_in_a_unit_leaves_its_dimension_unchanged():
+    from aquakin.utils.unit_parse import parse_scaled_units
+
+    dim, scale = parse_scaled_units("1000 m3/d")
+    assert dim == parse_units("m3/d") and scale == 1000.0
+    assert parse_scaled_units("") is None and parse_scaled_units("m3/(d") is None
+    from aquakin.utils.unit_parse import _parse_product
+
+    assert _parse_product("1000 m3/d") == dim and _parse_product("m3/(d") is None
+
+
 MICRO_SIGN, GREEK_MU = "\u00b5", "\u03bc"
 
 

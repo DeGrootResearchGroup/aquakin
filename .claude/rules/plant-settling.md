@@ -39,7 +39,10 @@ has 120 states = 10 TSS + 10×10 solubles + 10 temperature). `"per_species"`
 `build_bsm1` both default to the reference (`"lumped_tss"` with
 `soluble_holdup=True`) **except for the interface flux** (Godunov, below);
 `build_bsm2` defaulted to `"per_species"` without holdup before v0.2.0. Earlier docs said `per_species` "matches settler1dv5"; it
-does not. The soluble holdup is a tail block of shape
+does not. With a solids-free feed there is no feed composition to scale, so the lumped
+outlets carry the boundary layers' TSS at the model-default solids composition
+(`_solids_per_tss`, the composition `component_inventory` values the blanket at):
+the solids the state loses always leave in the streams. The soluble holdup is a tail block of shape
 `(n_layers, n_soluble)` appended to the state (so the particulate layout /
 `state_size` are unchanged when off), orthogonal to `composition_mode`. **It
 leaves every steady state unchanged** — a non-reacting soluble's only transport
@@ -91,7 +94,9 @@ for such a model sets the TSS state with `with_lumped_tss`, never by hand. TSS
 from a weight vector is `tss_concentration(C, tss_vec)`; the Q-weighted multi-inlet
 feed is `mixed_feed(inputs, names)` and the total inflow `total_flow(...)` (the
 flow siblings of `mixed_scalars`, in `plant/streams.py`); and the ideal secondary
-clarifier's fixed-capture-fraction partition is `split_by_capture(...)`. The
+clarifier's fixed-capture-fraction partition is `split_by_capture(...)`, which
+sends an outlet's share to the other when that outlet has no flow (an outflow
+without flow cannot carry mass). The
 `TakacsClarifier` keeps its own per-layer gather (a hot loop) and the
 `PrimaryClarifier` its state-partition CSTR formulation — they share the species
 policy but not the split kernel, whose physics differs. When adding a separating

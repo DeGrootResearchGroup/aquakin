@@ -69,10 +69,12 @@ DETACHMENT_POWERS = {"constant": 0.0, "linear": 1.0, "quadratic": 2.0}
 
 #: The law that holds the thickness at its specified value instead of letting a
 #: rate decide it: detachment is set to exactly the velocity arriving at the
-#: surface, so ``dL_f/dt`` is zero by construction. Species still grow, advect
-#: and stratify, and biomass still leaves at the surface -- only the total
-#: thickness is pinned. This is what a benchmark means by a specified average
-#: thickness "maintained by detachment", and it takes no detachment rate.
+#: surface, so ``dL_f/dt`` is zero by construction while the film grows. Species
+#: still grow, advect and stratify, and biomass still leaves at the surface --
+#: only the total thickness is pinned. This is what a benchmark means by a
+#: specified average thickness "maintained by detachment", and it takes no
+#: detachment rate. Detachment cannot run backwards, so a film whose decay
+#: outruns its growth thins (see :func:`balanced_detachment_velocity`).
 BALANCED_DETACHMENT = "balance"
 
 #: Every accepted ``detachment_law``.
@@ -158,8 +160,25 @@ def balanced_detachment_velocity(face_velocities):
     film still displaces material outward and still carries the species with it,
     but everything that reaches the surface detaches, so ``dL_f/dt`` is zero to
     the last bit rather than to a tolerance.
+
+    When decay outruns growth the arriving velocity is inward, and detachment
+    stops at zero rather than turning into attachment: an inward detachment
+    would draw the bulk's particulates (about none) in at the surface, emptying
+    the film at a pinned thickness and breaking its incompressibility. The film
+    instead thins at the arriving velocity, staying at its density.
+
+    Parameters
+    ----------
+    face_velocities : jnp.ndarray
+        Displacement velocity at each face, surface first, from
+        :func:`advection_velocity`.
+
+    Returns
+    -------
+    jnp.ndarray
+        ``max(u(L_f), 0)``.
     """
-    return face_velocities[0]
+    return jnp.maximum(face_velocities[0], 0.0)
 
 
 def surface_detachment(face_velocities, rate, thickness, law: str = "quadratic"):
@@ -262,6 +281,40 @@ def advection_transport(
     dilation = dLdt / (n_layers * dz)
     d_layers = advected - layers * dilation * advect_mask[None, :]
     return d_layers, -flux[0]  # positive leaving the film
+
+
+def grid_motion_transport(layers, bulk, dLdt, dz, mask):
+    """What the moving grid does to species the matrix does not carry.
+
+    The pore-water solubles have no displacement velocity of their own -- they
+    move by diffusion -- but the layers that hold them stretch with the film.
+    Written on that grid their mass balance takes the same two terms the
+    particulates get, at zero material velocity: the flux ``sigma * dL_f/dt``
+    the faces sweep through, which at the surface takes in bulk liquid as the
+    film grows and returns pore water to the bulk as it thins, and the dilation
+    of each cell. Without them soluble mass appears or vanishes at
+    ``A_V * (dL_f/dt) * mean(S)`` whenever the thickness moves.
+
+    Parameters
+    ----------
+    layers : jnp.ndarray
+        Layer concentrations, shape ``(n_layers, n_species)``, surface first.
+    bulk : jnp.ndarray
+        Bulk concentrations, shape ``(n_species,)``.
+    dLdt : float or jnp.ndarray
+        Rate of change of the thickness.
+    dz : float or jnp.ndarray
+        Layer thickness.
+    mask : jnp.ndarray
+        Boolean ``(n_species,)``: the species to move, the solubles.
+
+    Returns
+    -------
+    tuple
+        ``(d_layers, surface_flux)`` as :func:`advection_transport` returns them.
+    """
+    still = jnp.zeros((layers.shape[0] + 1,), dtype=layers.dtype)
+    return advection_transport(layers, bulk, still, dLdt, dz, mask)
 
 
 def limited_advective_flux(layers, bulk, toward_wall, density, advect_mask):

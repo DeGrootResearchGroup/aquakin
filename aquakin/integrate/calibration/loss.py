@@ -10,6 +10,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax.typing import ArrayLike
 
+from aquakin.core.tracing import is_traced
 from aquakin.integrate.calibration.config import _VALID_LOSSES
 
 # --- Loss factory ------------------------------------------------------
@@ -390,8 +391,14 @@ def _convert_observations(observations, sigma: SigmaArg, factors) -> tuple[Any, 
 
 
 def _check_sigma_arg(sigma, loss) -> None:
-    """Validate a string ``sigma``: only ``"estimate"``, and only with
-    ``loss="nll"`` (the concentrated likelihood)."""
+    """Validate ``sigma`` against the loss: a string must be ``"estimate"``,
+    which needs ``loss="nll"`` (the concentrated likelihood), and ``"mse"``
+    takes no ``sigma``.
+
+    ``"mse"`` is the unweighted mean square, so a ``sigma`` given with it would
+    change nothing; it is refused rather than ignored, since a user who passes
+    one expects the fit to be weighted (``"wmse"``) or to be a likelihood
+    (``"nll"``)."""
     if isinstance(sigma, str):
         if not _is_sigma_estimate(sigma):
             raise ValueError(f'sigma must be an array, None or "estimate"; got {sigma!r}.')
@@ -400,36 +407,104 @@ def _check_sigma_arg(sigma, loss) -> None:
                 'sigma="estimate" (the concentrated likelihood) requires loss="nll"; '
                 f"got loss={loss!r}."
             )
+    elif loss == "mse" and sigma is not None:
+        raise ValueError(
+            'loss="mse" is unweighted and does not use sigma; pass loss="wmse" '
+            '(the sigma-weighted mean square) or loss="nll" (the likelihood) to '
+            "use it, or leave sigma out."
+        )
 
 
-def _sigma_per_dataset(sigma, n_datasets: int) -> list:
-    """One ``sigma`` entry per dataset: a list is checked against the dataset
-    count, anything else is broadcast."""
+def _sigma_per_dataset(sigma, n_datasets: int, multi: bool) -> list:
+    """One ``sigma`` entry per dataset.
+
+    In a multi-dataset fit a list is one entry per dataset, checked against the
+    dataset count, and anything else is broadcast. A single dataset's ``sigma``
+    is its own, whatever its container: a list there is a per-output (or
+    per-entry) array, as :func:`aquakin.fisher_information` reads it."""
     if not isinstance(sigma, (list, tuple)):
         return [sigma] * n_datasets
-    sigma_list = list(sigma)
-    if len(sigma_list) != n_datasets:
-        raise ValueError(
-            f"sigma list has {len(sigma_list)} entries but there are {n_datasets} datasets."
-        )
-    if any(isinstance(s, str) for s in sigma_list):
+    if any(isinstance(s, str) for s in sigma):
         # The concentrated likelihood pools the residuals of every dataset,
         # so it cannot be switched on for some datasets only.
         raise ValueError(
             'sigma="estimate" applies to every dataset; pass it as sigma="estimate", '
             "not as an entry of a per-dataset sigma list."
         )
-    return sigma_list
+    if not multi:
+        return [sigma]
+    if len(sigma) != n_datasets:
+        raise ValueError(
+            f"sigma list has {len(sigma)} entries but there are {n_datasets} datasets."
+        )
+    return list(sigma)
 
 
-def _coerce_sigma(sig_i) -> jnp.ndarray | Literal["estimate"] | None:
+def _broadcast_sigma(label: str, sigma, n_t: int, n_out: int) -> jnp.ndarray:
+    """``sigma`` as an ``(n_t, n_out)`` array: one rule for the fits and the
+    Fisher information.
+
+    It may be a scalar, one value per output ``(n_out,)``, one per observation
+    ``(n_t, n_out)``, or, for a single output, one per time ``(n_t,)`` (the
+    shape of 1-D observations; it cannot mean one per output there).
+
+    Raises
+    ------
+    ValueError
+        If ``sigma`` is not numeric or does not broadcast.
+    """
+    try:
+        arr = jnp.asarray(sigma, dtype=float)
+    except (TypeError, ValueError) as err:
+        raise ValueError(f"{label}: sigma must be numeric; got {sigma!r}.") from err
+    if n_out == 1 and arr.shape == (n_t,):
+        arr = arr[:, None]
+    try:
+        return jnp.broadcast_to(arr, (n_t, n_out))
+    except ValueError as err:
+        raise ValueError(
+            f"{label}: sigma of shape {np.shape(sigma)} does not broadcast to the "
+            f"observations' ({n_t}, {n_out})."
+        ) from err
+
+
+def _check_sigma_values(label: str, sig, measured, *, allow_inf: bool) -> None:
+    """Refuse a noise level that is not positive (zero, negative or ``NaN``),
+    or not finite unless ``allow_inf``, at a measured entry. A traced ``sig``
+    (inside a design optimization) is not checked."""
+    if is_traced(sig):
+        return
+    vals = np.asarray(sig)[np.asarray(measured, dtype=bool)]
+    bad = ~(vals > 0.0) if allow_inf else ~((vals > 0.0) & np.isfinite(vals))
+    if bad.any():
+        need = "positive" if allow_inf else "positive and finite"
+        raise ValueError(
+            f"{label}: sigma must be {need} at every measured entry; got {vals[bad][0]}."
+        )
+
+
+def _coerce_sigma(sig_i, obs_i, label: str) -> jnp.ndarray | Literal["estimate"] | None:
     """One dataset's ``sigma`` as the loss builders take it: ``"estimate"``,
-    an array, or ``None``."""
-    if _is_sigma_estimate(sig_i):
-        return "estimate"
+    ``None``, or an ``(n_t, n_observed)`` array (:func:`_broadcast_sigma`)
+    that is positive and finite wherever ``obs_i`` is observed (not ``NaN``).
+
+    Parameters
+    ----------
+    sig_i : array-like, "estimate" or None
+        The dataset's ``sigma``.
+    obs_i : jnp.ndarray
+        Its observations, ``(n_t, n_observed)``.
+    label : str
+        The dataset, for messages (``"dataset 0"``).
+    """
+    if _is_sigma_estimate(sig_i) or sig_i is None:
+        return sig_i
     if isinstance(sig_i, str):
         raise ValueError(f'sigma must be an array, None or "estimate"; got {sig_i!r}.')
-    return jnp.asarray(sig_i) if sig_i is not None else None
+    n_t, n_out = obs_i.shape
+    sig = _broadcast_sigma(label, sig_i, n_t, n_out)
+    _check_sigma_values(label, sig, ~np.isnan(np.asarray(obs_i, dtype=float)), allow_inf=False)
+    return sig
 
 
 def _observed_counts(ds: int, obs_i) -> np.ndarray:

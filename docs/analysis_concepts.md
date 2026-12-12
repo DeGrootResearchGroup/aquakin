@@ -192,7 +192,10 @@ Two different situations give a small eigenvalue:
 
 `aquakin.identifiability` flags every direction whose eigenvalue is below a
 fraction `eig_keep` (default 1 %) of the largest, which covers both
-situations. Its standard deviations show which one applies: an infinite
+situations. It takes the eigenvalues of F normalized to unit diagonal
+(Fᵢⱼ / √(Fᵢᵢ Fⱼⱼ)), so the comparison does not depend on the units the
+parameters are expressed in; `calibrate`, `FisherInformation.std` and
+`design_criterion` decide what is exactly zero the same way. Its standard deviations show which one applies: an infinite
 standard deviation means a structural problem, and a very large finite one a
 practical problem.
 

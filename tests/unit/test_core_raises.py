@@ -8,6 +8,7 @@ test triggers exactly one guard via the most natural API (a small YAML load, a
 ``CompiledModel`` method, or the derived-fn builder called directly).
 """
 
+import re
 import tempfile
 
 import pytest
@@ -338,14 +339,18 @@ _DEEP = "(" * 3000 + "1" + ")" * 3000
 
 
 @pytest.mark.parametrize(
-    ("expressions", "coefficient"),
-    [(f'expressions:\n  deep: "{_DEEP}"\n', "-1"), ("", f'"-{_DEEP}"')],
+    ("expressions", "coefficient", "what"),
+    [
+        (f'expressions:\n  deep: "{_DEEP}"\n', "-1", "named expression 'deep'"),
+        ("", f'"-{_DEEP}"', "stoichiometric coefficient 'R'/'A'"),
+    ],
     ids=["named expression", "stoichiometric coefficient"],
 )
-def test_a_failure_that_is_not_a_parse_error_is_not_relabelled_as_one(expressions, coefficient):
-    # Only the parser's own error means "this expression cannot be read": a
-    # nesting deeper than Python's recursion limit propagates as itself, as it
-    # does from a reaction's rate, rather than as "Failed to parse".
+def test_a_too_deep_expression_is_a_parse_error_naming_where_it_is(expressions, coefficient, what):
+    # A nesting deeper than Python's recursion limit raised a bare
+    # RecursionError (#1344); the parser now refuses it past MAX_DEPTH as its
+    # own error, so it is reported, like any unreadable expression, with the
+    # place it was written.
     body = (
         "model: {name: b, description: d}\n"
         + _SPECIES_A
@@ -358,7 +363,7 @@ def test_a_failure_that_is_not_a_parse_error_is_not_relabelled_as_one(expression
     stoichiometry: {{A: {coefficient}}}
 """
     )
-    with pytest.raises(RecursionError, match="maximum recursion depth"):
+    with pytest.raises(ValueError, match=f"Failed to parse {re.escape(what)}: .*nested too deeply"):
         _load_yaml(body)
 
 
@@ -480,3 +485,32 @@ def test_check_nitrogen_without_composition_metadata_raises(simple_model):
     model = simple_model
     with pytest.raises(ValueError, match="no composition metadata"):
         model.check_nitrogen()
+
+
+def test_rates_refuse_a_state_params_or_location_the_model_cannot_read(simple_model):
+    """JAX clamps an out-of-bounds gather, so a short ``C`` or ``params``, or a
+    ``loc_idx`` past the conditions, returned numbers read from the wrong
+    entries (``dCdt(C=[3.0])`` on a 2-species model gave ``[-0.3, 0.3]``)
+    (#1341)."""
+    import jax.numpy as jnp
+
+    m = simple_model
+    C, p, f = m.default_concentrations(), m.default_parameters(), m.default_conditions().fields
+    with pytest.raises(ValueError, match=r"C has shape \(1,\), expected \(2,\)"):
+        m.dCdt(jnp.asarray([3.0]), p, f, 0)
+    with pytest.raises(ValueError, match=r"params has shape \(0,\), expected \(1,\)"):
+        m.rates(C, jnp.zeros(0), f, 0)
+    with pytest.raises(ValueError, match=r"params has shape \(1, 1\)"):
+        m.rates(C, p[None, :], f, 0)
+    with pytest.raises(ValueError, match="loc_idx 3 is outside the condition 'T', which has 1"):
+        m.rates(C, p, f, 3)
+    # A longer vector is a plant's whole parameter vector: the model reads its
+    # own leading entries and nothing past them.
+    longer = jnp.concatenate([p, jnp.asarray([9.0, 9.0])])
+    assert jnp.array_equal(m.dCdt(C, longer, f, 0), m.dCdt(C, p, f, 0))
+    assert jnp.array_equal(m.rates(C, p, f, -1), m.rates(C, p, f, 0))
+    # A traced index cannot be checked, and is not: under jit it is a gather.
+    import jax
+
+    traced = jax.jit(lambda i: m.rates(C, p, f, i))(jnp.asarray(0))
+    assert jnp.array_equal(traced, m.rates(C, p, f, 0))

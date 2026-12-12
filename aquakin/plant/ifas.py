@@ -42,6 +42,7 @@ from aquakin.integrate.biofilm_growth import (
     DETACHMENT_LAWS,
     advection_transport,
     advection_velocity,
+    grid_motion_transport,
     layer_thickness,
     matrix_diffusion,
     surface_detachment,
@@ -202,6 +203,8 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
           still grow, advect and stratify, and biomass still leaves at the
           surface; only the total is pinned. Takes no ``detachment_rate``. This
           is what a specified average thickness "maintained by detachment" means.
+          Detachment does not run backwards: where decay outruns growth the film
+          thins at its density instead.
         - ``"quadratic"`` (default), ``"linear"``, ``"constant"`` -- **a
           thickness that follows from the physics.** ``u_det = rate * L_f**p``
           with ``p = 2, 1, 0``, so the film settles where growth and detachment
@@ -615,8 +618,20 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         # AD over diverse states: the (linear) diffusion + convection + aeration
         # couplings are captured exactly; the reaction kinetics are unioned from the
         # AST below (saturated Monod is invisible to AD).
-        jac = lambda s: jax.jacfwd(lambda x: self.rhs(jnp.asarray(0.0), x, inputs, params))(s)
-        self_pat = ad_union(jac, state0)
+        def jac_under(law):
+            rhs = lambda x: self._rhs_under(law, jnp.asarray(0.0), x, inputs, params)
+            return lambda s: jax.jacfwd(rhs)(s)
+
+        self_pat = ad_union(jac_under(self.detachment_law), state0)
+        if self.dynamic_thickness and self.detachment_law == BALANCED_DETACHMENT:
+            # The balanced law has two branches, and a probe stays on whichever
+            # the seed is on. Thinning, the film moves as under a rate-driven
+            # law with no rate, so that law's probe gives its couplings; growing,
+            # what reaches the surface detaches into the bulk, and that velocity
+            # integrates the production of the whole film.
+            self_pat |= ad_union(jac_under("constant"), state0)
+            carried = np.flatnonzero(np.asarray(self._advect_mask))
+            self_pat[np.ix_(carried, np.arange(n, n_comp * n))] = True
 
         kin = structural_sparsity_pattern(net)  # (n, n) reaction couplings
         layer_kin = kin.copy()
@@ -667,6 +682,63 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         Q_total = total_flow(input_flows[nm] for nm in self.input_port_names)
         return {self.output_port: Q_total}
 
+    def _compartment_rates(self, t, y, thickness, conditions, params):
+        """Diffusion and reaction in every compartment, ``(dydt, dz, A_V)``.
+
+        This is the BiofilmReactor RHS (no internal feed), reused rather than
+        reimplemented: finite-volume face fluxes between bulk <-> surface <-> ...
+        <-> wall plus the canonical ``model.dCdt`` in every cell, per the plant's
+        time unit, shape ``(n_comp, n_species)``. The layer thickness ``dz`` is
+        passed explicitly so a growing biofilm's diffusion operator follows its
+        moving boundary. The mature attached biomass is held fixed in the
+        layers only (the suspended bulk biomass stays dynamic); a growing film
+        freezes nothing.
+        """
+        dz = layer_thickness(thickness, self.n_layers)
+        area_per_volume = self._area_per_volume_at(params)
+        bio_rhs = self._biofilm._make_rhs(
+            conditions, params, dz=dz, area_per_volume=area_per_volume
+        )
+        dydt = self._scale_rates(bio_rhs(t, y, params))
+        layer_fix = jnp.zeros((self._n_comp, self._n), dtype=bool)
+        layer_fix = layer_fix.at[1:].set(self._layer_fixed[None, :])
+        return jnp.where(layer_fix, 0.0, dydt), dz, area_per_volume
+
+    def reaction_term(self, state, inputs, params, signals) -> jnp.ndarray:
+        """The reactions of the whole tank, bulk and film, per unit bulk volume
+        (:class:`~aquakin.plant.units.ReactionBalanceUnit`).
+
+        The film's reactions act in the layers, which hold ``A_V * dz`` of film
+        per unit bulk volume each, so the tank's net production is
+        ``r_bulk + A_V * dz * sum(r_layer)``; with :meth:`reaction_volumes` (the
+        bulk volume) the mass balance integrates it as the solve did. Taken from
+        the same compartment rates :meth:`rhs` uses: weighted so, the
+        diffusion between the bulk and the layers sums to zero (each face flux
+        leaves one compartment and enters the next), leaving the reactions.
+
+        Parameters
+        ----------
+        state : jnp.ndarray
+            The unit's state.
+        inputs : dict[str, Stream]
+            The unit's input streams, as the plant's RHS assembly hands them.
+        params : jnp.ndarray
+            The unit's parameter vector.
+        signals : dict or None
+            The control-signal bus.
+
+        Returns
+        -------
+        jnp.ndarray
+            Shape ``(n_species,)``, per the plant's time unit.
+        """
+        y, thickness = self._split(state)
+        conditions = self._reaction_conditions(inputs, signals, params)
+        dydt, dz, area_per_volume = self._compartment_rates(
+            jnp.zeros(()), y, thickness, conditions, params
+        )
+        return dydt[0] + area_per_volume * dz * jnp.sum(dydt[1:], axis=0)
+
     def rhs(
         self,
         t: jnp.ndarray,
@@ -675,33 +747,17 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         params: jnp.ndarray,
         signals: dict | None = None,
     ) -> jnp.ndarray:
-        y, thickness = self._split(state)  # row 0 bulk, 1.. layers; plus L_f
-        dz = layer_thickness(thickness, self.n_layers)
+        return self._rhs_under(self.detachment_law, t, state, inputs, params, signals)
 
+    def _rhs_under(self, law, t, state, inputs, params, signals=None) -> jnp.ndarray:
+        """The right-hand side with detachment by ``law``; :meth:`rhs` passes the
+        unit's own, and :meth:`coupling_pattern` probes another to see both
+        branches of the balanced law."""
+        y, thickness = self._split(state)  # row 0 bulk, 1.. layers; plus L_f
         # The operating temperature (under a heat-balance model the tank's own
         # temperature state) drives the bulk + biofilm kinetics, as for a CSTR.
-        # The reaction itself runs per compartment inside the biofilm RHS, which
-        # calls the same canonical model.dCdt.
         conditions = self._reaction_conditions(inputs, signals, params)
-
-        # Biofilm diffusion + per-compartment reaction (no internal feed): this is
-        # the BiofilmReactor RHS, finite-volume face fluxes between bulk<->surface
-        # <->...<->wall plus reaction in every cell. Reused, not reimplemented.
-        # The layer thickness is passed explicitly so a growing biofilm's
-        # diffusion operator follows its moving boundary.
-        area_per_volume = self._area_per_volume_at(params)
-        bio_rhs = self._biofilm._make_rhs(
-            conditions, params, dz=dz, area_per_volume=area_per_volume
-        )
-        # Reaction and diffusion are both per the model's time unit.
-        dydt = self._scale_rates(bio_rhs(t, y, params))  # (n_comp, n_species)
-
-        # Hold the mature attached biomass fixed in the LAYERS only (the suspended
-        # bulk biomass stays dynamic): zero the fixed species' layer rates. A
-        # growing biofilm freezes nothing -- its inventory is the thing evolving.
-        layer_fix = jnp.zeros((self._n_comp, self._n), dtype=bool)
-        layer_fix = layer_fix.at[1:].set(self._layer_fixed[None, :])
-        dydt = jnp.where(layer_fix, 0.0, dydt)
+        dydt, dz, area_per_volume = self._compartment_rates(t, y, thickness, conditions, params)
 
         # Bulk convection (plant inflow) + bulk aeration, added to the bulk row.
         Q_total, C_in = mixed_feed(inputs, self.input_port_names)
@@ -720,7 +776,7 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         # reaction term the velocity integral needs.
         production = jnp.sum(dydt[1:] * self._advect_mask[None, :], axis=1)
         faces = advection_velocity(production, self.biofilm_density, dz)
-        u_det = surface_detachment(faces, self.detachment_rate, thickness, self.detachment_law)
+        u_det = surface_detachment(faces, self.detachment_rate, thickness, law)
         dLdt = thickness_derivative(faces, u_det)
         d_layers, surface_flux = advection_transport(
             y[1:],
@@ -738,9 +794,13 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
             d_layers = d_layers + matrix_diffusion(
                 y[1:], self.matrix_diffusivity, dz, self._advect_mask
             )
-        dydt = dydt.at[1:].add(d_layers)
-        # What detaches enters the bulk, over the bulk volume it is shed into.
-        dydt = dydt.at[0].add(surface_flux * area_per_volume)
+        # The solubles sit in layers that stretch with the film too: the same
+        # grid flux and dilation keep their mass while the thickness moves.
+        d_pore, pore_flux = grid_motion_transport(y[1:], bulk, dLdt, dz, ~self._advect_mask)
+        dydt = dydt.at[1:].add(d_layers + d_pore)
+        # What detaches enters the bulk, over the bulk volume it is shed into,
+        # as does the pore water a thinning film gives back (or, growing, takes).
+        dydt = dydt.at[0].add((surface_flux + pore_flux) * area_per_volume)
         return jnp.concatenate([dydt.reshape(-1), jnp.reshape(dLdt, (1,))])
 
 

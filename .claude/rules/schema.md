@@ -24,10 +24,11 @@ shipped model is: `docs/model_catalog.md`.
   (`utils/yaml_text.py`), never `yaml.safe_load()` and never a full loader.
   Both read YAML 1.2 scalars (`Yaml12Loader`): only `true` / `false` are
   booleans, so `NO`, `ON`, `Y`, `N` are names and need no quotes, and `1e-5`
-  is a float. Write with `dump_yaml`, which quotes a string either YAML 1.1 or
-  1.2 would misread, so other tools' YAML 1.1 readers get the same data.
+  is a float. Write with `dump_yaml`, which quotes what YAML 1.1 would misread.
 - `default_concentration` is a reference value, not an initial condition; do
   not tune it to make a particular experiment work (users pass `C0`).
+- **Type a numeric schema field `Real`, never `float`**, which takes `.nan`,
+  `.inf` and `true`.
 
 ## Units
 

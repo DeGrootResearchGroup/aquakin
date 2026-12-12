@@ -23,6 +23,7 @@ aquakin/
 │   │   │                            #   scalar stack, smaller jaxpr -> faster compile)
 │   │   ├── model.py                 # CompiledModel dataclass (runtime hot path:
 │   │   │                            #   rates / dCdt / stoich)
+│   │   ├── rate_inputs.py           # check_rate_inputs: the shapes CompiledModel.rates reads
 │   │   ├── compiler.py              # compile_model(): spec -> CompiledModel, in
 │   │   │                            #   stages (speciation, precipitation, parameters,
 │   │   │                            #   expressions, reactions)
@@ -501,7 +502,7 @@ aquakin/
 ├── README.md
 ├── CLAUDE.md                        # the briefing for Claude Code sessions
 ├── LICENSE
-└── LICENSES/                        # licences of code adapted from other projects (asdex.txt)
+└── LICENSES/                        # licences of code adapted from other projects (asdex.txt) and of the editor bundle's Vue Flow, VueUse, d3 and IBM Plex fonts
 ```
 
 **Key structural rules:**

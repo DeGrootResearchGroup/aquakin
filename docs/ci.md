@@ -53,9 +53,12 @@ nor concentrating it in a few files makes the whole suite fast.
 - The **`test-integrity`** job (job name **`test integrity`**, 3.12, pull
   requests only) runs `scripts/check_test_integrity.py` against the merge base
   with the PR's base branch: it fails on a removed test (a moved or renamed one
-  is matched, not counted), a test with fewer checks, an added `skip` / `xfail`,
-  a loosened tolerance, or a raised or added entry of an existing `RECORDED*`
-  ratchet. It needs only git and the standard library, so it installs nothing
+  is matched, not counted), a test with fewer checks, an added `skip` / `xfail`
+  (however `pytest` was imported), a loosened tolerance (also compared test by
+  test through the syntax tree), a raised or added entry of an existing
+  `RECORDED*` ratchet or one written as an expression, a loosened threshold
+  constant (`MAX_*`, `*_BUDGET`, `*_ALLOWANCE`, `MIN_*`, an `ALLOWED*` entry), or
+  a `pytest_*` hook of a `conftest.py` added, removed or rewritten. It needs only git and the standard library, so it installs nothing
   and finishes in seconds. When the owner agrees the change is right, the
   **`test-weakening-approved`** label makes it list the findings and pass. Being
   cheap, it runs on the `labeled` event too, so applying the label re-evaluates
