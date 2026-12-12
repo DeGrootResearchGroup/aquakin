@@ -207,7 +207,7 @@ def test_a_species_not_in_the_model_gets_a_hint(asm1):
 def test_a_law_error_keeps_its_position_under_the_controller_s_name(asm1):
     """The controller's name is added to the message without losing where the
     error is, which the editor marks (#1344)."""
-    with pytest.raises(ControlLawError, match="^ExpressionController 'c': ") as info:
+    with pytest.raises(ControlLawError, match=r"^ExpressionController 'c': ") as info:
         _ctrl("2 * [SNHH]", asm1)
     assert info.value.position == 4
 

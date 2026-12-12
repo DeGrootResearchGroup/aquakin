@@ -350,7 +350,7 @@ def test_a_too_deep_expression_is_a_located_error_not_a_recursion_error(text):
     """About 200 nested brackets, or a flat sum of 1 200 terms (a chain as deep),
     raised a bare ``RecursionError`` that callers catching the language's error
     did not handle (#1344)."""
-    with pytest.raises(TimeExpressionError, match="^the flow: .*nested too deeply") as info:
+    with pytest.raises(TimeExpressionError, match=r"^the flow: .*nested too deeply") as info:
         compile_time_expression(text, what="the flow")
     assert text[info.value.position] in "(+-t"
 
