@@ -713,9 +713,10 @@ def _looks_like_header(line: str) -> bool:
     return False  # all numeric (e.g. scientific notation) -> data
 
 
-def _parse_named_table(text: str, delimiter: str | None):
+def _parse_named_table(text: str, delimiter: str | None, what: str = "Influent"):
     """Parse a headered table: the first non-comment line is the column-name
-    header, the rest are numeric rows. Returns ``(header, data (n_t, n_cols))``."""
+    header, the rest are numeric rows. Returns ``(header, data (n_t, n_cols))``.
+    ``what`` names the table in an error (``"Influent"``, ``"Noise record"``)."""
     header = None
     rows = []
     for raw in text.splitlines():
@@ -730,9 +731,9 @@ def _parse_named_table(text: str, delimiter: str | None):
         try:
             rows.append([float(tok) for tok in toks])
         except ValueError as exc:
-            raise ValueError(f"Influent row '{raw}' has a non-numeric field: {exc}") from exc
+            raise ValueError(f"{what} row '{raw}' has a non-numeric field: {exc}") from exc
     if header is None or not rows:
-        raise ValueError("column_map requires a header row and at least one data row.")
+        raise ValueError(f"{what} table needs a header row and at least one data row.")
     return header, np.asarray(rows)
 
 

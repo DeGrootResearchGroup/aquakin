@@ -13,6 +13,7 @@ saturation ``Cs``, its steady state holding ``A`` at a setpoint takes
 ``kLa = (k*A - d*(1 - A)) / (Cs - A)``, ``d = Q / V``.
 """
 
+import hashlib
 import math
 import types
 
@@ -21,11 +22,21 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from aquakin.plant import Aeration, CSTRUnit, ExpressionController, PIController, Plant
+from aquakin.plant import (
+    Aeration,
+    CSTRUnit,
+    ExpressionController,
+    NoiseRecord,
+    PIController,
+    Plant,
+    read_noise_record,
+    write_noise_record,
+)
 from aquakin.plant.catalog import build_unit, unit_kind, unit_settings
 from aquakin.plant.errors import WiringError
 from aquakin.plant.mixer import MixerUnit, SetpointSplitter
 from aquakin.plant.sensor import Sensor
+from aquakin.plant.spec import SpecError, spec_changes, spec_fingerprint, spec_inputs
 from aquakin.plant.units import StateSensor
 from tests.finite_difference import central_fd
 from tests.helpers import constant_feed
@@ -307,3 +318,158 @@ def test_a_plant_with_a_sensor_round_trips_its_spec(simple_model):
     assert again.to_spec() == spec
     y = plant.initial_state().at[:].add(0.3)
     np.testing.assert_array_equal(np.asarray(again.derivative(y)), np.asarray(plant.derivative(y)))
+
+
+# --- noise from a record -------------------------------------------------------
+
+#: Noise samples: rising to 0.4 at t = 1, falling to -0.2 at t = 3.
+NOISE = NoiseRecord([0.0, 1.0, 3.0], [0.0, 0.4, -0.2])
+
+
+def test_a_noisy_reading_is_the_last_lag_plus_the_interpolated_noise(simple_model):
+    """Interpolated linearly between samples, held beyond the last, added before the clip."""
+    sensor = Sensor("s", model=simple_model, measured="A", signal_name="r", tau=1.0, order=2, noise=NOISE)
+    lags = jnp.asarray([5.0, 1.0])  # only the last lag is read
+    expected = {0.5: 1.2, 1.0: 1.4, 2.0: 1.1, 3.0: 0.8, 10.0: 0.8}
+    for t, value in expected.items():
+        assert float(sensor.reading(t, lags)) == pytest.approx(value, rel=1e-12)
+    clipped = Sensor("c", model=simple_model, measured="A", signal_name="r", tau=1.0, out_max=1.3, noise=NOISE)
+    assert float(clipped.reading(1.0, jnp.asarray([1.0]))) == 1.3  # 1.4 before the clip
+    assert float(clipped.reading(0.5, jnp.asarray([1.0]))) == pytest.approx(1.2, rel=1e-12)
+
+
+def test_a_solved_sensor_publishes_the_erlang_response_plus_its_noise(simple_model):
+    """The noise reaches the signal bus: the reading of a step is ``R(t) + noise(t)``."""
+    plant = _mixer_plant(simple_model, (1.0, 0.0), measured="A", tau=TAU, order=ORDER, noise=NOISE)
+    t = jnp.linspace(0.0, 4.0, 9)
+    sol = plant.solve(t_span=(0.0, 4.0), t_eval=t, rtol=1e-10, atol=1e-12)
+    noise = np.interp(np.asarray(t), [0.0, 1.0, 3.0], [0.0, 0.4, -0.2])
+    np.testing.assert_allclose(_readings(plant, sol), _erlang(t) + noise, rtol=1e-6, atol=1e-9)
+    lags = np.asarray(sol.unit_state("probe"))[:, -1]
+    np.testing.assert_allclose(lags, _erlang(t), rtol=1e-6, atol=1e-9)  # the state stays noiseless
+
+
+@pytest.mark.parametrize(
+    ("t", "value", "message"),
+    [
+        ([0.0, 1.0], [0.0], r"1-D arrays of one length, at least one sample; got shapes \(2,\) and \(1,\)"),
+        ([], [], r"at least one sample; got shapes \(0,\) and \(0,\)"),
+        ([[0.0]], [[0.0]], r"got shapes \(1, 1\) and \(1, 1\)"),
+        ([0.0, math.inf], [0.0, 0.0], "holds a time or value that is not finite"),
+        ([0.0, 1.0], [0.0, math.nan], "holds a time or value that is not finite"),
+        ([0.0, 1.0, 1.0], [0.0, 0.0, 0.0], "times must increase strictly"),
+    ],
+)
+def test_a_noise_record_refuses_bad_samples(t, value, message):
+    with pytest.raises(ValueError, match=message):
+        NoiseRecord(t, value)
+
+
+def test_a_sensor_refuses_noise_that_is_no_record(simple_model):
+    with pytest.raises(TypeError, match=r"noise must be a NoiseRecord\(t, value\); got tuple"):
+        Sensor("s", model=simple_model, measured="A", signal_name="r", tau=1.0, noise=([0.0], [0.1]))
+
+
+def test_a_noise_record_reads_back_bit_for_bit(tmp_path):
+    record = NoiseRecord([0.0, 1.0 / 3.0, 2.0], [0.1, -1e-17, 0.25])
+    path = write_noise_record(record, tmp_path / "sub" / "noise.csv")
+    assert path.read_text().splitlines()[0] == "t,value"
+    again = read_noise_record(path)
+    np.testing.assert_array_equal(np.asarray(again.t), np.asarray(record.t))
+    np.testing.assert_array_equal(np.asarray(again.value), np.asarray(record.value))
+    assert again._aquakin_source.location == str(path.resolve())
+    # A spreadsheet's semicolons and decimal commas, columns in either order.
+    (tmp_path / "eu.csv").write_text("value;t\n0,5;0\n-0,25;1,5\n")
+    eu = read_noise_record(tmp_path / "eu.csv")
+    assert np.asarray(eu.t).tolist() == [0.0, 1.5] and np.asarray(eu.value).tolist() == [0.5, -0.25]
+
+
+@pytest.mark.parametrize(
+    ("text", "error", "message"),
+    [
+        ("t,noise\n0,1\n", ValueError, r"must have exactly the columns 't' and 'value'; it has \['t', 'noise'\]"),
+        ("t,value,x\n0,1,2\n", ValueError, "must have exactly the columns 't' and 'value'"),
+        ("t,value\n0,a\n", ValueError, "Noise record row '0,a' has a non-numeric field"),
+        ("t,value\n", ValueError, "Noise record table needs a header row and at least one data row"),
+        ("t,value\n1,0\n0,0\n", ValueError, "times must increase strictly"),
+    ],
+)
+def test_reading_a_noise_record_refuses_a_bad_table(tmp_path, text, error, message):
+    path = tmp_path / "noise.csv"
+    path.write_text(text)
+    with pytest.raises(error, match=message):
+        read_noise_record(path)
+
+
+def test_reading_a_missing_noise_record_names_it(tmp_path):
+    with pytest.raises(FileNotFoundError, match=r"Noise record not found: .*absent\.csv"):
+        read_noise_record(tmp_path / "absent.csv")
+
+
+def test_the_catalogue_reads_a_sensors_noise_from_a_table_file(simple_model, tmp_path):
+    """A ``table`` setting is a path, relative to ``base_dir``, written back as the file."""
+    write_noise_record(NOISE, tmp_path / "n.csv")
+    kind = unit_kind("sensor")
+    assert next(s for s in kind.settings if s.name == "noise").type == "table"
+    settings = {"model": "simple_decay", "measured": "A", "signal_name": "r", "tau": 1.0, "noise": "n.csv"}
+    unit = build_unit("sensor", "s", settings, models={"simple_decay": simple_model}, base_dir=tmp_path)
+    np.testing.assert_array_equal(np.asarray(unit.noise.value), [0.0, 0.4, -0.2])
+    _, written = unit_settings(unit, model_ref=lambda m: m.name)
+    assert written["noise"] == str((tmp_path / "n.csv").resolve())
+    # An absolute path needs no base_dir.
+    again = build_unit("sensor", "s", {**settings, "noise": written["noise"]}, models={"simple_decay": simple_model})
+    assert again.noise._aquakin_source == unit.noise._aquakin_source
+    in_memory = Sensor("m", model=simple_model, measured="A", signal_name="r", tau=1.0, noise=NOISE)
+    with pytest.raises(ValueError, match="unit 'm': 'noise' was read from no file; write the spec to a file"):
+        unit_settings(in_memory, model_ref=lambda m: m.name)
+    with pytest.raises(ValueError, match=r"'noise' must be the path of a table file, relative to the spec, got 1\.0"):
+        build_unit("sensor", "s", {**settings, "noise": 1.0}, models={"simple_decay": simple_model})
+
+
+def _noisy_probe(simple_model, noise):
+    return _mixer_plant(simple_model, (1.0, 0.0), measured="A", tau=TAU, order=2, noise=noise)
+
+
+def test_a_sensors_noise_is_saved_as_a_table_beside_the_spec(simple_model, tmp_path):
+    """Written to ``data/<sensor>_noise.csv``, read back into the same plant, its
+    content in the fingerprint."""
+    plant = _noisy_probe(simple_model, NOISE)
+    with pytest.raises(SpecError, match="'noise' of unit 'probe' was read from no file; write the spec to a file"):
+        plant.to_spec()
+    spec = plant.to_spec(tmp_path / "plant.yaml")
+    table = tmp_path / "data" / "probe_noise.csv"
+    assert spec["units"]["probe"]["noise"] == "data/probe_noise.csv"
+    assert spec["files"] == {"data/probe_noise.csv": spec_inputs(tmp_path / "plant.yaml")["table:probe.noise"]}
+    again = Plant.from_spec(tmp_path / "plant.yaml")
+    np.testing.assert_array_equal(np.asarray(again.units["probe"].noise.value), np.asarray(NOISE.value))
+    y = plant.initial_state().at[:].add(0.3)
+    for t in (0.5, 2.0):
+        assert again.signals_at(t, y) == plant.signals_at(t, y)
+    # Saved again, the table read from data/ stays where it is.
+    assert again.to_spec(tmp_path / "plant.yaml") == spec
+    before = spec_fingerprint(tmp_path / "plant.yaml")
+    write_noise_record(NoiseRecord([0.0, 1.0], [0.0, 0.1]), table)
+    assert spec_fingerprint(tmp_path / "plant.yaml") != before
+    assert spec_changes(tmp_path / "plant.yaml") == ["data/probe_noise.csv has changed"]
+    with pytest.raises(SpecError, match=r"table .*probe_noise\.csv has changed since 'noise' of unit 'probe' was read"):
+        again.to_spec(tmp_path / "plant.yaml")
+
+
+def test_a_noise_table_outside_the_folder_is_copied_into_it(simple_model, tmp_path):
+    outside = write_noise_record(NOISE, tmp_path / "elsewhere" / "do_noise.csv")
+    plant = _noisy_probe(simple_model, read_noise_record(outside))
+    assert plant.to_spec()["files"] == {str(outside.resolve()): hashlib.sha256(outside.read_bytes()).hexdigest()}
+    spec = plant.to_spec(tmp_path / "project" / "plant.yaml")
+    assert spec["units"]["probe"]["noise"] == "data/probe_noise.csv"
+    assert (tmp_path / "project" / "data" / "probe_noise.csv").read_bytes() == outside.read_bytes()
+
+
+def test_a_noiseless_sensor_writes_no_noise_table(simple_model, tmp_path):
+    """``noise`` is written only when set, so a plant saved before it existed keeps its fingerprint."""
+    plant = _noisy_probe(simple_model, None)
+    spec = plant.to_spec()
+    assert "noise" not in spec["units"]["probe"] and spec["files"] == {}
+    assert not any(key.startswith("table:") for key in spec_inputs(spec))
+    written = plant.to_spec(tmp_path / "plant.yaml")
+    assert written["units"]["probe"]["noise"] is None and written["files"] == {}
+    assert not (tmp_path / "data").exists()

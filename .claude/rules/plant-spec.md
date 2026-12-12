@@ -155,7 +155,11 @@ influent` unit is an `InfluentSeries` wired with `add_influent`: constant
 records the file on the series; `write_influent_table` round-trips bit for bit)
 recorded under the spec's `files:` with its sha256. `to_spec(path)` refers to a
 table inside the spec's directory and otherwise writes `data/<name>.csv`; without
-a path a time-varying influent is refused. **`write_spec`** (behind `to_spec(path)`
+a path a time-varying influent is refused. **A unit setting held as a table file**
+(a `Sensor`'s `noise`) is the catalogue type `table`, a row in `catalog._TABLES`
+(its reader and writer), never another reader: `write_spec` plans it with the
+series through `_plan_table` (`data/<unit>_<setting>.csv`), `to_spec` names its
+file through `_TableRefs`, and `spec_inputs` keys it `table:<unit>.<setting>`. **`write_spec`** (behind `to_spec(path)`
 and the editor's Save) plans everything before touching the disk: each unit's
 settings are checked with `validate_settings` (unset required settings are allowed,
 so a draft saves) and canonicalized (`_canonical_settings`: every number a float,

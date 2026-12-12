@@ -285,7 +285,9 @@ aquakin/
 │   │   ├── control_loops.py         # auto-wires the PI controllers of units' feedback loops
 │   │   │                            #   (ControlLoopSource: closed-loop aeration, feedback dosing)
 │   │   ├── sensor.py                # Sensor: an instrument (or actuator) whose reading lags
-│   │   │                            #   what it measures (n first-order lags, a range clip)
+│   │   │                            #   what it measures (n first-order lags, noise, a range clip)
+│   │   ├── noise.py                 # NoiseRecord: a sensor's noise samples (t, value), read
+│   │   │                            #   from and written to a two-column table
 │   │   ├── signal_bus.py            # signal checks and the cascade order of producers
 │   │   ├── steady.py                # re-exports integrate/steady.py's PTC kernels
 │   │   ├── aeration_history.py      # each aerated tank's kLa over a solution, and the
