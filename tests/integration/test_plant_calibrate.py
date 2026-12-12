@@ -259,7 +259,10 @@ def test_plant_calibrate_bsm1_gradient_matches_fd(monkeypatch):
     )
     y0 = bsm1_warm_start(plant)
     gidx = plant.parameter_index("asm1.muH")
-    base = plant.default_parameters()
+    # At the model's own (textbook) parameters, where the step study above was
+    # made; build_bsm1's default is the benchmark's set, another operating point.
+    own = dict(zip(asm1.parameters, np.asarray(asm1.default_parameters()).tolist(), strict=True))
+    base = plant.parameter_values({f"asm1.{name}": value for name, value in own.items()})
     true_muH = float(base[gidx])
 
     t_obs = jnp.linspace(0.5, 8.0, 6)
