@@ -48,6 +48,14 @@ from aquakin.plant._constants import (
     lumped_tss_weights,
     solids_species,
 )
+from aquakin.plant.bsm.bsm1_instruments import (
+    BSM1_NITRATE_SENSOR,
+    NITRATE_MEASUREMENT_SIGNAL,
+    actuated_aeration,
+    add_do_loop,
+    benchmark_sensor,
+    check_sensor_options,
+)
 from aquakin.plant.control import PIController
 from aquakin.plant.cstr import Aeration, CSTRUnit
 from aquakin.plant.mixer import MixerUnit, SetpointSplitter
@@ -181,34 +189,52 @@ def bsm1_do_aeration(**overrides) -> Aeration:
     return Aeration(**{**settings, **overrides})
 
 
-def _add_internal_recycle(plant: Plant, model, Qa: float, Q_avg: float, nitrate_species) -> None:
+def _add_internal_recycle(plant: Plant, model, Qa: float, layout: _BSM1Layout) -> None:
     """Add the splitter at tank 5's outlet: the internal-recycle pump and the
     remainder to the clarifier (the feed plus the RAS).
 
-    With ``nitrate_species`` the pump follows BSM1's nitrate loop, a PI
-    controller holding that species in tank 2 at its setpoint; otherwise it
-    pumps the fixed flow ``Qa``.
+    With ``layout.nitrate_species`` the pump follows BSM1's nitrate loop, a PI
+    controller holding that species in tank 2 at its setpoint, read directly or,
+    with the benchmark's sensors, through the class B0 sensor
+    ``"nitrate_sensor"``; otherwise it pumps the fixed flow ``Qa``.
     """
     fixed: dict[str, float | str] = {"internal_recycle": Qa}
     signals: dict[str, str] = {}
+    nitrate_species = layout.nitrate_species
     if nitrate_species is not None:
         fixed, signals = {}, {"internal_recycle": BSM1_INTERNAL_RECYCLE_SIGNAL}
+        sensed = layout.sensors == "benchmark"
+        if sensed:
+            noise = (layout.noise or {}).get("nitrate")
+            plant.add_unit(
+                benchmark_sensor(
+                    "nitrate_sensor",
+                    model,
+                    nitrate_species,
+                    BSM1_NITRATE_SENSOR,
+                    NITRATE_MEASUREMENT_SIGNAL,
+                    noise,
+                )
+            )
+            plant.connect("tank2", "nitrate_sensor.measured")
         plant.add_unit(
             PIController(
                 name="nitrate_control",
-                model=model,
-                measured_species=nitrate_species,
+                model=None if sensed else model,
+                measured_species=None if sensed else nitrate_species,
+                measured_signal=NITRATE_MEASUREMENT_SIGNAL if sensed else None,
                 setpoint=BSM1_NITRATE_SETPOINT,
                 Kp=BSM1_NITRATE_KP,
                 Ti=BSM1_NITRATE_TI,
                 Tt=BSM1_NITRATE_TT,
                 offset=BSM1_INTERNAL_RECYCLE_OFFSET,
                 out_min=0.0,
-                out_max=BSM1_INTERNAL_RECYCLE_MAX_RATIO * Q_avg,
+                out_max=BSM1_INTERNAL_RECYCLE_MAX_RATIO * layout.Q_avg,
                 signal_name=BSM1_INTERNAL_RECYCLE_SIGNAL,
             )
         )
-        plant.connect("tank2", "nitrate_control.measured")
+        if not sensed:
+            plant.connect("tank2", "nitrate_control.measured")
     plant.add_unit(
         SetpointSplitter(
             name="tank5_split",
@@ -423,20 +449,34 @@ class _BSM1Layout:
     tss_species: tuple[str, ...] | list[str] | None
     #: The nitrate the internal-recycle loop holds in tank 2 (``None``: a fixed pump).
     nitrate_species: str | None = None
+    #: The closed loop's instruments: ``"ideal"`` or ``"benchmark"``.
+    sensors: str = "ideal"
+    #: Unit-variance noise for the benchmark sensors, by ``"do"`` / ``"nitrate"``.
+    noise: dict | None = None
+    #: With the benchmark's instruments, tank 5's closed-loop aeration as given.
+    do_loop: Aeration | None = None
 
 
 def build_bsm1_closed_loop(
-    model: CompiledModel | None = None, *, nitrate_species: str = "SNO", **options
+    model: CompiledModel | None = None,
+    *,
+    nitrate_species: str = "SNO",
+    sensors: str = "ideal",
+    noise: dict | None = None,
+    **options,
 ) -> Plant:
     """Assemble BSM1 under its default closed loop.
 
     Two PI controllers run the plant, as the benchmark defines them: one holds
     the dissolved oxygen in tank 5 at 2 g/m³ by setting kLa₅
     (:func:`bsm1_do_aeration`), the other the nitrate in tank 2 at 1 g N/m³ by
-    setting the internal recycle, between no flow and five times ``Q_avg``. The
-    sensors and actuators are ideal (no delay or noise). Under the constant
-    influent and the BSM1 kinetic parameters this is the benchmark's
-    closed-loop steady state.
+    setting the internal recycle, between no flow and five times ``Q_avg``. By
+    default the sensors and actuators are ideal (no delay or noise); with
+    ``sensors="benchmark"`` they are the report's (section 7): a class A DO
+    sensor, a class B0 nitrate sensor and the kLa₅ actuator
+    (:mod:`aquakin.plant.bsm.bsm1_instruments`). Under the constant influent and
+    the BSM1 kinetic parameters either is the benchmark's closed-loop steady
+    state, since a lagged reading settles on the value it measures.
 
     Parameters
     ----------
@@ -447,6 +487,20 @@ def build_bsm1_closed_loop(
         which is nitrate plus nitrite) or a measurement channel. For a model
         that splits nitrite from nitrate, ``"NOx"`` is the benchmark's loop;
         ``"SNO3"`` holds nitrate alone.
+    sensors : {"ideal", "benchmark"}
+        The loops' instruments. ``"benchmark"`` adds the sensors
+        ``"do_sensor"`` (tank 5, two lags, T90 1 min, 0 to 10 g/m³) and
+        ``"nitrate_sensor"`` (tank 2, eight lags, T90 10 min, 0 to 20 g N/m³),
+        which the controllers read, and the actuator ``"kla5_actuator"`` (two
+        lags, T90 4 min, the aeration's kLa bounds) between the DO controller
+        and tank 5. Their states start at zero: start a dynamic run from a
+        steady state.
+    noise : dict, optional
+        With ``sensors="benchmark"``: ``{"do": record, "nitrate": record}``
+        (either or both), each a :class:`~aquakin.plant.noise.NoiseRecord` of
+        the benchmark's unit-variance noise, which the builder scales to 2.5 %
+        of the sensor's range (0.25 g/m³ for DO, 0.5 g N/m³ for nitrate).
+        aquakin does not ship the benchmark's noise file.
     **options
         Any other argument of :func:`build_bsm1`. Tank 5's aeration is
         :func:`bsm1_do_aeration` unless ``aeration`` gives ``"tank5"``: pass
@@ -463,16 +517,28 @@ def build_bsm1_closed_loop(
     Raises
     ------
     TypeError
-        If ``options`` names an argument :func:`build_bsm1` does not take.
+        If ``options`` names an argument :func:`build_bsm1` does not take, or a
+        noise value is not a ``NoiseRecord``.
     ValueError
         If ``nitrate_species`` is neither a species of ``model`` nor a
-        measurement channel.
+        measurement channel, ``sensors`` is neither choice, noise is given with
+        ideal sensors or for another sensor, or, with the benchmark's sensors,
+        tank 5's aeration is not a closed loop.
     """
+    check_sensor_options(sensors, noise)
     bound = inspect.signature(build_bsm1).bind(model, **options)
     bound.apply_defaults()
     settings = dict(bound.arguments)
-    settings["aeration"] = {"tank5": bsm1_do_aeration(), **(settings["aeration"] or {})}
-    return _assemble_bsm1(_BSM1Layout(**settings, nitrate_species=nitrate_species))
+    aeration = {"tank5": bsm1_do_aeration(), **(settings["aeration"] or {})}
+    do_loop = None
+    if sensors == "benchmark":
+        do_loop = aeration["tank5"]
+        aeration["tank5"] = actuated_aeration(do_loop)
+    settings["aeration"] = aeration
+    layout = _BSM1Layout(
+        **settings, nitrate_species=nitrate_species, sensors=sensors, noise=noise, do_loop=do_loop
+    )
+    return _assemble_bsm1(layout)
 
 
 def _assemble_bsm1(layout: _BSM1Layout) -> Plant:
@@ -512,6 +578,8 @@ def _assemble_bsm1(layout: _BSM1Layout) -> Plant:
     )
 
     _add_bsm1_tanks(plant, model, conditions, aeration)
+    if layout.do_loop is not None:
+        add_do_loop(plant, model, layout.do_loop, (layout.noise or {}).get("do"))
 
     # Controlled recycle-pump flows (BSM convention: constant volumetric setpoints
     # off the design flow ``Q_avg``, not fractions of throughput -- see
@@ -523,7 +591,7 @@ def _assemble_bsm1(layout: _BSM1Layout) -> Plant:
         wastage=wastage_flow,
     )
 
-    _add_internal_recycle(plant, model, Qa, Q_avg, layout.nitrate_species)
+    _add_internal_recycle(plant, model, Qa, layout)
 
     # ----- Clarifier (Takács 1-D settler, or the fast IdealClarifier) -----
     add_secondary_clarifier(

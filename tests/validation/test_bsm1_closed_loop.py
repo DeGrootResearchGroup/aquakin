@@ -135,11 +135,13 @@ def _close(value, published):
     return value == pytest.approx(published, rel=1e-4)
 
 
-@pytest.fixture(scope="module")
-def closed_loop():
-    """The closed loop at its steady state: ``(plant, params, state)``."""
+@pytest.fixture(scope="module", params=["ideal", "benchmark"])
+def closed_loop(request):
+    """The closed loop at its steady state: ``(plant, params, state)``, with ideal
+    instruments and with the benchmark's (sensors and the kLa₅ actuator), whose
+    readings settle on what they measure, so the steady state is the same."""
     asm1 = aquakin.load_model("asm1")
-    plant = build_bsm1_closed_loop(asm1, settler_interface_flux="takacs")
+    plant = build_bsm1_closed_loop(asm1, settler_interface_flux="takacs", sensors=request.param)
     plant.add_influent("feed", asm1.influent(_FEED, Q=BSM1_Q_AVG), to=plant.influent_endpoint)
     # BSM1's kinetic parameters (its asm1init.m), the same 15 °C set as BSM2's,
     # applied at the model's reference temperature so no correction acts on them.
