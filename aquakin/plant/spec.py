@@ -82,7 +82,6 @@ import difflib
 import hashlib
 import json
 import math
-import os
 import re
 import tempfile
 import warnings
@@ -96,6 +95,7 @@ from aquakin.core.time_expr import is_time_expression
 from aquakin.plant.errors import NAME_PATTERN, WiringError, error_reply
 from aquakin.plant.performance import missing_roles
 from aquakin.plant.unit_group import group_of, is_internal, spec_endpoint
+from aquakin.utils.result_files import write_text_atomic
 from aquakin.utils.yaml_text import dump_yaml, load_yaml
 
 if TYPE_CHECKING:
@@ -202,15 +202,20 @@ def load_spec_file(path) -> dict:
     Raises
     ------
     SpecError
-        If the file is not valid YAML (or JSON).
+        If the file is not valid YAML (or JSON), repeats a key, or its top
+        level is not a mapping.
     """
-    text = Path(path).read_text()
+    text = Path(path).read_text(encoding="utf-8")
     try:
-        if Path(path).suffix == ".json":
-            return json.loads(text)
-        return load_yaml(text)
+        data = json.loads(text) if Path(path).suffix == ".json" else load_yaml(text)
     except (yaml.YAMLError, json.JSONDecodeError) as exc:
         raise SpecError(f"{path} is not a readable spec file: {exc}") from None
+    if not isinstance(data, dict):
+        raise SpecError(
+            f"{path} is not a spec file: its top level is {type(data).__name__}, not a "
+            f"mapping of format, models, units and connections"
+        )
+    return data
 
 
 # ---------------------------------------------------------------------------
@@ -371,9 +376,10 @@ class _Document(BaseModel):
 def _validate(data) -> _Document:
     if not isinstance(data, dict):
         raise SpecError("a spec must be a mapping")
-    if data.get("format") != SPEC_FORMAT:
+    fmt = data.get("format")
+    if type(fmt) is not int or fmt != SPEC_FORMAT:  # 2.0 or true is not the format 2
         raise SpecError(
-            f"spec format {data.get('format')!r} is not supported (this aquakin reads format "
+            f"spec format {fmt!r} is not supported (this aquakin reads format "
             f"{SPEC_FORMAT}); write the plant again with Plant.to_spec"
         )
     try:
@@ -404,7 +410,7 @@ def _model_fingerprint(path: Path) -> str:
     from aquakin.schema.loader import model_fingerprint
 
     try:
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         raise SpecError(f"model file {path} does not exist") from None
     return model_fingerprint(text, str(path), path.parent)
@@ -415,7 +421,9 @@ def _shipped_fingerprint(name: str) -> str:
 
     from aquakin.schema.loader import model_fingerprint
 
-    return model_fingerprint((files("aquakin.models") / f"{name}.yaml").read_text(), name)
+    return model_fingerprint(
+        (files("aquakin.models") / f"{name}.yaml").read_text(encoding="utf-8"), name
+    )
 
 
 def _shipped_names() -> set[str]:
@@ -609,8 +617,6 @@ def plant_from_spec(cls, spec, *, base_dir=None):
     SpecWarning
         If a model or table differs from the fingerprint the spec recorded.
     """
-    from aquakin.plant.catalog import build_unit, unit_kind
-
     spec, base_dir = _resolve(spec, base_dir)
     doc = _validate(spec)
     models, model_files = _load_models(doc, base_dir)
@@ -618,33 +624,12 @@ def plant_from_spec(cls, spec, *, base_dir=None):
 
     options = doc.options.model_dump()
     temperature_model = options.pop("temperature_model")
-    plant = cls(doc.name, **options)
+    try:
+        plant = cls(doc.name, **options)
+    except (ValueError, TypeError) as exc:
+        raise SpecError(f"options: {error_reply(exc)['error']}") from None
     plant._spec_model_files = model_files
-    influents, tables = {}, {}
-    for uid, entry in doc.units.items():
-        where = f"units.{uid}"
-        settings = dict(entry.model_extra or {})
-        _check_model_names(settings, models, where)
-        try:
-            built = build_unit(
-                entry.kind,
-                uid,
-                settings,
-                models=models,
-                base_dir=base_dir,
-                clock=doc.options.time_unit,
-            )
-        except Exception as exc:
-            raise SpecError(f"{where}: {error_reply(exc)['error']}") from None
-        if entry.kind == "influent":
-            influents[uid] = built
-        else:
-            plant.add_unit(built)
-            for s in _table_settings(unit_kind(entry.kind)):
-                if getattr(built, s.name) is not None:
-                    tables[_table_key(uid, s.name)] = getattr(built, s.name)
-        if entry.label is not None:
-            plant.labels[uid] = entry.label
+    influents, tables = _add_units(plant, doc, models, base_dir)
 
     fed = dict.fromkeys(influents, 0)
     for i, raw in enumerate(doc.connections):
@@ -655,6 +640,7 @@ def plant_from_spec(cls, spec, *, base_dir=None):
         try:
             dst_model = _endpoint_model(plant, dst, "destination")
             if src_unit in influents:
+                _check_influent_source(src, src_unit)
                 fed[src_unit] += 1
                 translator = None
                 if entry.translator:
@@ -681,13 +667,7 @@ def plant_from_spec(cls, spec, *, base_dir=None):
         if n != 1:
             raise SpecError(f"influent '{name}' must feed exactly one unit input; it feeds {n}")
 
-    for name, endpoint in doc.streams.items():
-        try:
-            plant.register_stream(name, endpoint)
-        except Exception as exc:
-            raise SpecError(f"streams.{name}: {error_reply(exc)['error']}") from None
-    plant.influent_endpoint = doc.influent_endpoint
-    plant.effluent_endpoint = doc.effluent_endpoint
+    _name_streams(plant, doc)
     if temperature_model != "algebraic":
         plant.set_temperature_model(_temperature_model(temperature_model))
     plant._parameter_defaults = _parameter_defaults(doc, models)
@@ -695,6 +675,101 @@ def plant_from_spec(cls, spec, *, base_dir=None):
     # (a study run, the editor's worker); a change to this plant ends that.
     plant._solve_cache.share_as((cls, _built_fingerprint(doc, models, influents, tables)))
     return plant
+
+
+def _add_units(plant, doc: _Document, models: dict, base_dir) -> tuple[dict, dict]:
+    """Build and add each unit of a spec; return its influents (wired later,
+    by its connections) and the table settings of its units, by name."""
+    from aquakin.plant.catalog import build_unit, unit_kind, unset_spec_required
+
+    influents, tables = {}, {}
+    for uid, entry in doc.units.items():
+        where = f"units.{uid}"
+        settings = _without_draft_keys(entry.model_extra or {})
+        _check_model_names(settings, models, where)
+        try:
+            kind = unit_kind(entry.kind)
+        except KeyError as exc:
+            raise SpecError(f"{where}: {exc.args[0]}") from None
+        try:
+            built = build_unit(
+                entry.kind,
+                uid,
+                settings,
+                models=models,
+                base_dir=base_dir,
+                clock=doc.options.time_unit,
+            )
+        except Exception as exc:
+            raise SpecError(f"{where}: {error_reply(exc)['error']}") from None
+        # A setting the constructor requires is never taken from the catalogue's
+        # placement default (checked once the settings have built, so a setting
+        # with no default is named first).
+        for group in unset_spec_required(kind, settings):
+            raise SpecError(
+                f"{where}: '{group[0]}' is required"
+                if len(group) == 1
+                else f"{where}: give one of {', '.join(group)}"
+            )
+        if entry.kind == "influent":
+            influents[uid] = built
+        else:
+            try:
+                plant.add_unit(built)
+            except (ValueError, TypeError) as exc:
+                raise SpecError(f"{where}: {error_reply(exc)['error']}") from None
+            for s in _table_settings(kind):
+                if getattr(built, s.name) is not None:
+                    tables[_table_key(uid, s.name)] = getattr(built, s.name)
+        if entry.label is not None:
+            plant.labels[uid] = entry.label
+    return influents, tables
+
+
+def _name_streams(plant, doc: _Document) -> None:
+    """Register a spec's named streams and set its endpoints, each checked to
+    name a unit and port the plant has."""
+    for name, endpoint in doc.streams.items():
+        try:
+            _check_endpoint(plant, endpoint, "source")
+            plant.register_stream(name, endpoint)
+        except Exception as exc:
+            raise SpecError(f"streams.{name}: {error_reply(exc)['error']}") from None
+    for key, role in (("influent_endpoint", "destination"), ("effluent_endpoint", "source")):
+        endpoint = getattr(doc, key)
+        if endpoint is not None:
+            try:
+                _check_endpoint(plant, endpoint, role)
+            except (KeyError, ValueError) as exc:
+                raise SpecError(f"{key}: {error_reply(exc)['error']}") from None
+        setattr(plant, key, endpoint)
+
+
+#: Keys a unit entry of a draft may hold that are no setting (a format-2 draft
+#: kept an influent table's ``series_sha256`` beside it): the reader, the writer
+#: and the fingerprint all drop them.
+_DRAFT_KEYS = ("series_sha256",)
+
+
+def _without_draft_keys(settings: dict) -> dict:
+    return {k: v for k, v in settings.items() if k not in _DRAFT_KEYS}
+
+
+def _check_influent_source(endpoint: str, name: str) -> None:
+    """Refuse an influent connection whose source names a port an influent lacks."""
+    port = endpoint.partition(".")[2]
+    if port and port != "out":
+        raise WiringError(f"influent '{name}' has the one port 'out', not '{port}'")
+
+
+def _check_endpoint(plant, endpoint: str, role: str) -> None:
+    """Refuse an endpoint naming a unit or port the plant lacks (an influent's
+    ``out`` counts as a source, since a stream may name a feed)."""
+    name = endpoint.partition(".")[0]
+    if role == "source" and name in plant.influents:
+        _check_influent_source(endpoint, name)
+        return
+    plant._parse_endpoint(endpoint, role=role)
 
 
 def _parameter_defaults(doc: _Document, models: dict) -> dict[str, float]:
@@ -1085,7 +1160,7 @@ def _model_chain(src: Path, where: str) -> list[Path]:
         raise SpecError(f"{where}: model file {src} does not exist")
     chain = [src.resolve()]
     while True:
-        base = _extends_of(chain[-1].read_text(), str(chain[-1]))
+        base = _extends_of(chain[-1].read_text(encoding="utf-8"), str(chain[-1]))
         if base is None or not _is_file_base(base):
             return chain
         nxt = Path(base)
@@ -1136,7 +1211,7 @@ def _plan_model(name: str, src: Path, folder: Path, writes: list) -> str:
         used.add(candidate)
         dests.append(folder / "models" / candidate)
     for i, (p, dest) in enumerate(zip(chain, dests, strict=True)):
-        text = p.read_text()
+        text = p.read_text(encoding="utf-8")
         if i + 1 < len(chain):
             text = _rewrite_extends(text, dests[i + 1].name, str(p))
         writes.append((dest, text.encode(), f"model '{name}'", p))
@@ -1267,7 +1342,7 @@ def _canonical_settings(kind, settings: dict, where: str) -> dict:
             out[k] = {key: _canonical_number(x) for key, x in v.items()}
         elif t == "scheduled_number":
             out[k] = _canonical_scheduled(v)
-        elif t == "scheduled_port_map":
+        elif t in ("scheduled_port_map", "scheduled_species_values"):
             out[k] = {key: _canonical_scheduled(x) for key, x in v.items()}
         elif t == "aeration":
             out[k] = {
@@ -1355,7 +1430,7 @@ def write_spec(spec: dict, path, *, base_dir=None) -> dict:
         label = entry.pop("label", None)
         series_obj = entry.pop("_series_object", None)
         held = entry.pop("_tables", {})
-        entry.pop("series_sha256", None)  # format-2 drafts kept it as a setting
+        entry = _without_draft_keys(entry)
         try:
             k = unit_kind(kind)
         except KeyError as exc:
@@ -1395,6 +1470,7 @@ def write_spec(spec: dict, path, *, base_dir=None) -> dict:
             out[key] = spec[key]
     if spec.get("layout"):
         out["layout"] = spec["layout"]
+    _check_document(out)
     try:
         json_text = json.dumps(out, indent=2, allow_nan=False) + "\n"
     except (TypeError, ValueError) as exc:
@@ -1406,16 +1482,20 @@ def write_spec(spec: dict, path, *, base_dir=None) -> dict:
     _check_writes(writes)
 
     _do_writes(writes)
-    folder.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w") as handle:
-            handle.write(text)
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    write_text_atomic(path, text)
     return out
+
+
+def _check_document(out: dict) -> None:
+    """Check a spec about to be written as :func:`plant_from_spec` reads it:
+    the document's schema (options, streams, endpoints), and each connection's
+    form and translator. A unit's settings are checked by the caller."""
+    doc = _validate(out)
+    for i, raw in enumerate(doc.connections):
+        where = f"connections[{i}]"
+        connection = _parse_connection(raw, where)
+        if connection.translator:
+            _translator_settings(connection.translator, where)
 
 
 def _check_identifier_or_error(what: str, name: str) -> None:
@@ -1510,8 +1590,7 @@ def _inputs_of(doc: _Document, model_digest, table_digest) -> dict[str, str]:
             kind = unit_kind(entry.kind)
         except KeyError as exc:
             raise SpecError(f"units.{uid}: {exc.args[0]}") from None
-        extra = dict(entry.model_extra or {})
-        extra.pop("series_sha256", None)
+        extra = _without_draft_keys(entry.model_extra or {})
         settings = _canonical_settings(kind, {**kind.defaults(), **extra}, f"units.{uid}")
         # A setting added after plants were first saved counts only once set.
         when_set = {s.name: s.default for s in kind.settings if s.written_when_set}

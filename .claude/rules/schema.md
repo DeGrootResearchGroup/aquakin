@@ -18,10 +18,10 @@ shipped model is: `docs/model_catalog.md`.
 
 ## Loading
 
-- Parse a model YAML with `parse_model_yaml` (`schema/loader.py`, a safe loader
-  that refuses a repeated mapping key, which `yaml.safe_load` keeps silently as
-  the last value); any other YAML aquakin reads with `load_yaml`
-  (`utils/yaml_text.py`), never `yaml.safe_load()` and never a full loader.
+- Parse a model YAML with `parse_model_yaml` (`schema/loader.py`) and any other
+  YAML aquakin reads with `load_yaml` (`utils/yaml_text.py`), never
+  `yaml.safe_load()` and never a full loader: `Yaml12Loader` refuses a repeated
+  mapping key, which `yaml.safe_load` keeps silently as the last value.
   Both read YAML 1.2 scalars (`Yaml12Loader`): only `true` / `false` are
   booleans, so `NO`, `ON`, `Y`, `N` are names and need no quotes, and `1e-5`
   is a float. Write with `dump_yaml`, which quotes what YAML 1.1 would misread.

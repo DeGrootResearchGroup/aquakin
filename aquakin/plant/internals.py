@@ -161,6 +161,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     # A unit group (an activated-sludge tank) checks its members' names before
     # adding them, and keeps the layout it added.
     "plant/unit_group.py": frozenset({"_check_unit_name", "_unit_groups"}),
+    "plant/wiring.py": frozenset({"_parse_endpoint"}),
     "plant/temperature.py": frozenset({"_temperature_units"}),
     "study/simulate.py": frozenset({"_parse_endpoint"}),
 }

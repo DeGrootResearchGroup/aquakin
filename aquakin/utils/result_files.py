@@ -23,6 +23,8 @@ import contextlib
 import contextvars
 import csv
 import math
+import os
+import tempfile
 import warnings
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
@@ -45,6 +47,7 @@ __all__ = [
     "write_matrix",
     "write_named_values",
     "write_table",
+    "write_text_atomic",
     "write_trajectory",
     "write_yaml",
 ]
@@ -131,9 +134,13 @@ def standard_row(line: str) -> str:
 def detect_csv_style(path) -> str:
     """The style a CSV table was written in, read from its first two lines.
 
-    The header decides when it splits into more fields on one separator than
-    on the other; a one-column table is decided by its first row (a ``;`` or
-    a decimal ``,`` is the comma-decimal style).
+    A style fits when the header and the first row split into as many fields
+    on its separator. When one style fits, it is the style; when both do (no
+    separator outside quotes, so the two read the same) or there is no row, the
+    header decides when it splits into more fields on one separator than on
+    the other, and otherwise the table is standard. A ``;`` in a column name or
+    a text cell of a standard table, which the standard writer leaves unquoted,
+    so never misreads the file.
 
     Parameters
     ----------
@@ -145,19 +152,53 @@ def detect_csv_style(path) -> str:
     str
         One of :data:`CSV_STYLES`.
     """
-    with open(path, newline="") as handle:
+    with open(path, newline="", encoding="utf-8") as handle:
         header, first = handle.readline(), handle.readline()
-    by_semicolon = len(next(csv.reader([header], delimiter=";"), []))
-    by_comma = len(next(csv.reader([header], delimiter=","), []))
-    if by_semicolon != by_comma:
-        return "excel-comma-decimal" if by_semicolon > by_comma else "standard"
-    return "excel-comma-decimal" if ("," in first or ";" in first) else "standard"
+
+    def fields(line: str, separator: str) -> int:
+        return len(next(csv.reader([line], delimiter=separator), []))
+
+    if first:
+        fitting = [
+            style
+            for style, (separator, _) in CSV_STYLES.items()
+            if fields(header, separator) == fields(first, separator)
+        ]
+        if len(fitting) == 1:
+            return fitting[0]
+    by_semicolon, by_comma = fields(header, ";"), fields(header, ",")
+    return "excel-comma-decimal" if by_semicolon > by_comma else "standard"
 
 
-def _write_text(path: Path, text: str) -> Path:
+def write_text_atomic(path, text: str) -> Path:
+    """Write ``text`` to ``path`` as UTF-8, replacing the file atomically.
+
+    The text goes to a temporary file in the same folder, which is then renamed
+    over ``path``, so a reader (or a later run) sees the old file or the new
+    one, never a file cut short by a crash or a full disk.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        The file to write (folders are created).
+    text : str
+        Its content.
+
+    Returns
+    -------
+    pathlib.Path
+    """
     path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
+    folder = path.parent
+    folder.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
     return path
 
 
@@ -177,7 +218,7 @@ def write_yaml(path, data: Mapping) -> Path:
     -------
     pathlib.Path
     """
-    return _write_text(path, dump_yaml(dict(data)))
+    return write_text_atomic(path, dump_yaml(dict(data)))
 
 
 def _plain(values: Mapping) -> dict:
@@ -205,7 +246,7 @@ def write_named_values(path, values: Mapping) -> Path:
     -------
     pathlib.Path
     """
-    return _write_text(path, dump_yaml(_plain(values)))
+    return write_text_atomic(path, dump_yaml(_plain(values)))
 
 
 def read_named_values(path) -> dict:
@@ -216,7 +257,7 @@ def read_named_values(path) -> dict:
     dict
         The same (nested) mapping of names to floats.
     """
-    data = load_yaml(Path(path).read_text())
+    data = load_yaml(Path(path).read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise ValueError(f"{path} holds no named values")
     return data
@@ -226,7 +267,7 @@ def _write_csv(path, header: Sequence[str], rows, style: str) -> Path:
     """Write a CSV table row by row, so a long table is never held as one text."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w") as handle:
+    with open(path, "w", encoding="utf-8") as handle:
         writer = csv.writer(handle, delimiter=CSV_STYLES[style][0], lineterminator="\n")
         writer.writerow(header)
         writer.writerows(rows)
@@ -236,7 +277,7 @@ def _write_csv(path, header: Sequence[str], rows, style: str) -> Path:
 def _read_csv(path) -> tuple[list[str], list[list[str]], str]:
     """A table's header, its rows as text, and its decimal mark."""
     separator, decimal = CSV_STYLES[detect_csv_style(path)]
-    with open(path, newline="") as handle:
+    with open(path, newline="", encoding="utf-8") as handle:
         rows = list(csv.reader(handle, delimiter=separator))
     if not rows:
         raise ValueError(f"{path} is empty")
@@ -315,7 +356,7 @@ def read_trajectory(path, columns: Sequence[str] | None = None):
         raise ValueError(f"{path} has no column {', '.join(map(repr, missing))}")
     use = [0, *(header.index(n) for n in names)]
     standard = detect_csv_style(path) == "standard"
-    with open(path, newline="") as handle:
+    with open(path, newline="", encoding="utf-8") as handle:
         next(handle)
         # A row holds numbers only, so a comma-decimal row reads as a standard
         # one once its marks are swapped back.
@@ -337,7 +378,7 @@ def trajectory_header(path) -> list[str]:
         If the file is empty or its first column is not ``t``.
     """
     separator = CSV_STYLES[detect_csv_style(path)][0]
-    with open(path, newline="") as handle:
+    with open(path, newline="", encoding="utf-8") as handle:
         header = next(csv.reader(handle, delimiter=separator), None)
     if not header:
         raise ValueError(f"{path} is empty")

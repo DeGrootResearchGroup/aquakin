@@ -5,7 +5,9 @@ A study's ``influents`` setting names influent units of its flowsheet, each
 with a table in the study folder (``t``, ``Q``, optionally ``T`` and the
 model's species, as an influent ``series`` table reads). The flowsheet is left
 as it is: the study builds its plant from a copy of the spec in which each
-named influent reads its table in place of the feed the flowsheet gives it.
+named influent reads its table in place of the feed the flowsheet gives it,
+whatever clock or measurements that feed was written with: a study's table is
+on the plant's clock.
 Every module that builds a study's plant does so through :class:`StudyPlant`,
 so a run, a rebuilt run and an evaluation of it all see the same plant.
 """
@@ -19,8 +21,11 @@ from aquakin.study.common import StudyError
 
 __all__ = ["StudyPlant"]
 
-#: The settings of an influent unit that give its feed, all replaced by a table.
-_FEED = ("Q", "T", "composition", "units", "series")
+#: The settings of an influent unit that give its feed, all replaced by a table:
+#: its clock (``time_unit``) and laboratory measurements (``lab``, ``fractions``)
+#: too, so a study's table is on the plant's clock (owner's decision on #1335)
+#: and replaces a feed given as measurements.
+_FEED = ("Q", "T", "composition", "units", "series", "time_unit", "lab", "fractions")
 
 
 @dataclass(frozen=True)

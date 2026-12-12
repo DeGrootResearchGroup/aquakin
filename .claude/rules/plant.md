@@ -104,9 +104,9 @@ optional hooks); these are the invariants around it.
   tie-break so the layouts are deterministic. `_insertion_order` (the raw add
   order) fixes the model-block order, the settled `_unit_order` the unit blocks
   (`solve_cache.settle_structure`, before any layout read); do not confuse the two.
-- `plant.check()` is the pre-solve wiring check: an unfed input port is an error (the flow
-  solve refuses one too, `RecycleResolver._refuse_unfed_ports`), an unconsumed output is
-  information (a terminal stream legitimately leaves the plant).
+- `plant.check()` is the pre-solve wiring check: an unfed port is an error (the flow solve refuses one too,
+  `RecycleResolver._refuse_unfed_ports`), an unconsumed output information. **A port takes one stream, an outlet one
+  material inlet** (taps exempt; `plant/wiring.py`, owner's decision): `connect` refuses a second, `check` reports it.
 
 ### The plant clock (`Plant(name, time_unit=...)`)
 
