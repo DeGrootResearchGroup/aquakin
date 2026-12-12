@@ -190,7 +190,10 @@ take a shipped model's name (refused on read and write), and
 species match. Parse errors from `load_spec_file` are `SpecError`s. Every
 model is listed under `models:` as `shipped` or a YAML file path relative to the
 spec, with a sha256 of its content (`extends` resolved; a mismatch on read is a
-`SpecWarning`). A model is recognized by the provenance `load_model` /
+`SpecWarning`), and the plant's defaults for its parameters (`parameters:`,
+`Plant._parameter_defaults`, set by `build_bsm1`) when it has any: written only
+when set and a `parameters:<model>` fingerprint input only when set, so older
+specs keep their fingerprints; a snapshot or a model rename carries them. A model is recognized by the provenance `load_model` /
 `load_model_from_file` record on it (`_aquakin_source`, a `core.provenance.Source`
 in an `init=False` field the loader sets after construction, so a
 `dataclasses.replace` copy such as `bsm2_asm1_model()` does not carry it and is

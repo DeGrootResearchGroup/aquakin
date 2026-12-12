@@ -1439,6 +1439,8 @@ def _freeze_plant(folder: Path, study: _Study, snapshot: Path) -> None:
         models[name] = {"source": str(flat)}
         if ref.get("source", "shipped") == "shipped":
             models[name]["copy_of"] = "shipped"
+        if ref.get("parameters"):
+            models[name]["parameters"] = ref["parameters"]
     write_spec(dict(spec, models=models), snapshot / SPEC_FILE, base_dir=source.parent)
 
 

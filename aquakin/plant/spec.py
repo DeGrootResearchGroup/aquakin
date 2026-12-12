@@ -78,6 +78,7 @@ is required, the holding volume's settings go with ``feed: storage``, and
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 import math
@@ -293,6 +294,14 @@ class _ModelRef(BaseModel):
     # A frozen copy of a shipped model (a study's snapshot): the file holds the
     # shipped model as it was, so it keeps the shipped name.
     copy_of: Literal["shipped"] | None = None
+    # The plant's defaults for some of the model's parameters, in place of the
+    # model's own (BSM1 runs ASM1 with the benchmark's set).
+    parameters: dict[str, float] = {}
+
+    @field_validator("parameters", mode="before")
+    @classmethod
+    def _int_values_to_float(cls, v):
+        return {k: _int_to_float(x) for k, x in v.items()} if isinstance(v, dict) else v
 
 
 class _Unit(BaseModel):
@@ -661,6 +670,7 @@ def plant_from_spec(cls, spec, *, base_dir=None):
     _name_streams(plant, doc)
     if temperature_model != "algebraic":
         plant.set_temperature_model(_temperature_model(temperature_model))
+    plant._parameter_defaults = _parameter_defaults(doc, models)
     # Rebuilt plants of one spec compile the same programs, so they share them
     # (a study run, the editor's worker); a change to this plant ends that.
     plant._solve_cache.share_as((cls, _built_fingerprint(doc, models, influents, tables)))
@@ -762,6 +772,24 @@ def _check_endpoint(plant, endpoint: str, role: str) -> None:
     plant._parse_endpoint(endpoint, role=role)
 
 
+def _parameter_defaults(doc: _Document, models: dict) -> dict[str, float]:
+    """The ``models.<name>.parameters`` of a spec as plant parameter defaults,
+    ``"<model>.<param>"`` -> value, each checked to be a parameter of its model."""
+    defaults = {}
+    for name, ref in doc.models.items():
+        known = models[name].parameters
+        for param, value in ref.parameters.items():
+            if param not in known:
+                close = difflib.get_close_matches(param, known, n=1)
+                hint = f"; did you mean '{close[0]}'?" if close else ""
+                raise SpecError(
+                    f"models.{name}.parameters: '{param}' is not a parameter of model "
+                    f"'{name}'{hint}"
+                )
+            defaults[f"{name}.{param}"] = value
+    return defaults
+
+
 def _endpoint_model(plant, endpoint: str, role: str):
     """The model of the unit an endpoint (a unit's or a tank's) names."""
     return plant.units[plant._parse_endpoint(endpoint, role=role)[0]].model
@@ -815,6 +843,16 @@ class _ModelRefs:
                 f"model file and load it with aquakin.load_model_from_file"
             )
         return name
+
+
+def _with_parameters(used: dict[str, dict], defaults: dict[str, float]) -> dict[str, dict]:
+    """The spec's ``models`` entries, each with the plant's defaults for its
+    parameters (``Plant._parameter_defaults``) under ``parameters``."""
+    models = {name: dict(ref) for name, ref in used.items()}
+    for key, value in defaults.items():
+        name, param = key.split(".", 1)
+        models[name].setdefault("parameters", {})[param] = float(value)
+    return models
 
 
 class _TableRefs:
@@ -1061,7 +1099,7 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
             **{key: getattr(plant, key) for key in _OPTION_KEYS},
             "temperature_model": temperature_model,
         },
-        "models": dict(refs.used),
+        "models": _with_parameters(refs.used, plant._parameter_defaults),
         "files": files | tables.files,
         "units": units,
         "connections": connections,
@@ -1249,6 +1287,29 @@ def _canonical_number(v):
     return v if math.isfinite(v) else ("inf" if v > 0 else "-inf")
 
 
+def _canonical_parameters(parameters, name: str) -> dict[str, float]:
+    """A model's parameter defaults (``models.<name>.parameters``) in one
+    spelling: each a finite float, in name order."""
+    if not isinstance(parameters, dict):
+        raise SpecError(f"models.{name}.parameters must map parameter names to numbers")
+    canonical = {}
+    for param, value in sorted(parameters.items()):
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+        ):
+            raise SpecError(f"models.{name}.parameters.{param}: {value!r} is not a finite number")
+        canonical[param] = float(value)
+    return canonical
+
+
+def _digest_of(data) -> str:
+    """The sha256 of ``data`` written as canonical JSON."""
+    text = json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 def _canonical_scheduled(v):
     """A number-or-expression setting in one spelling: a number (``2000``,
     ``"2000"``, ``"inf"``) as :func:`_canonical_number` writes it, an expression
@@ -1357,6 +1418,9 @@ def write_spec(spec: dict, path, *, base_dir=None) -> dict:
         models[name] = {"source": relative, "sha256": _model_fingerprint(src)}
         if ref.get("copy_of") is not None:
             models[name]["copy_of"] = ref["copy_of"]
+    for name, ref in (spec.get("models") or {}).items():
+        if ref.get("parameters"):
+            models[name]["parameters"] = _canonical_parameters(ref["parameters"], name)
 
     files: dict[str, str] = {}
     units = {}
@@ -1513,6 +1577,13 @@ def _inputs_of(doc: _Document, model_digest, table_digest) -> dict[str, str]:
     from aquakin.plant.catalog import unit_kind
 
     inputs = {f"model:{name}": model_digest(name, ref) for name, ref in doc.models.items()}
+    # Only a model with parameter defaults gains an input, so specs written
+    # before they could be set keep their fingerprints.
+    inputs |= {
+        f"parameters:{name}": _digest_of(ref.parameters)
+        for name, ref in doc.models.items()
+        if ref.parameters
+    }
     units, ports = [], {}
     for uid, entry in doc.units.items():
         try:

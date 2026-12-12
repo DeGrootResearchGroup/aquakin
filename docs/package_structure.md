@@ -503,7 +503,7 @@ aquakin/
 ├── README.md
 ├── CLAUDE.md                        # the briefing for Claude Code sessions
 ├── LICENSE
-└── LICENSES/                        # licences of code adapted from other projects (asdex.txt)
+└── LICENSES/                        # licences of code adapted from other projects (asdex.txt) and of the editor bundle's Vue Flow, VueUse, d3 and IBM Plex fonts
 ```
 
 **Key structural rules:**
