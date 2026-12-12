@@ -3,8 +3,8 @@
 A controller is a unit of the plant: it senses a stream, and publishes a
 signal that another unit reads as one of its settings, a tank as its kLa, a
 dosing unit as its dose flow, a splitter as a pump's flow. This page writes
-control laws as expressions, drives a recycle pump from a controller and puts
-sensors and actuators with response times in a loop; the
+control laws as expressions, drives a recycle pump from a controller, puts
+sensors and actuators with response times in a loop and replays logged signals; the
 units themselves are on [Building a flowsheet](custom_flowsheets.md).
 
 The Python blocks on this page continue from one another. They start from ASM1
@@ -210,6 +210,40 @@ and an `ExpressionController` law by the signal's name. A sensor given
 `measured_signal=` instead of `measured=` lags a signal rather than a stream:
 an actuator, such as a blower that takes a few minutes to reach the kLa its
 controller asks for, read by the tank with `Aeration(kla_signal=...)`.
+
+## Logged signals
+
+A plant logs its control signals: the kLa or air flow a DO loop sets, a recycle
+pump's flow, a dose. To run a model under the plant's real operation, take the
+controllers out and let each actuator follow its record. A `RecordedSignal`
+publishes a `SignalRecord` of samples `(t, value)` on the plant's clock as a
+signal, which an actuator reads by name as it reads a controller's output
+(`Aeration(kla_signal=...)`, a splitter's `flow_signals`). Like a noise record,
+it is interpolated linearly and holds its end values beyond its samples:
+
+```python
+from aquakin.plant import RecordedSignal, SignalRecord
+
+logged = aquakin.Plant("logged_air", time_unit="d")
+logged.add_unit(aquakin.CSTRUnit("aerobic", model, volume=1333.0,
+                                 input_port_names=["in"], conditions={"T": 293.15},
+                                 aeration=aquakin.Aeration(kla_signal="kla_log")))
+logged.add_unit(RecordedSignal("air_log", signal_name="kla_log",
+                               record=SignalRecord([0.0, 0.5, 1.0], [120.0, 240.0, 180.0])))
+logged.add_influent("feed", model.influent(bsm1_feed, Q=18446.0, T=293.15), to="aerobic.in")
+
+logged_sol = logged.solve(t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 5))
+print([round(float(logged.signals_at(t, y)["kla_log"])) for t, y in zip(logged_sol.t, logged_sol.state)])
+# [120, 180, 240, 210, 180]
+```
+
+% invisible-code-block: python
+%     assert [round(float(logged.signals_at(t, y)["kla_log"])) for t, y in zip(logged_sol.t, logged_sol.state)] == [120, 180, 240, 210, 180]
+
+`read_signal_record` reads a record from a table with the columns `t` and
+`value` (a plant's log exported to CSV), and a saved flowsheet keeps it as such
+a table in `data/` beside the spec, its content part of the spec's fingerprint.
+The record is a known input, not a plant parameter.
 
 ## BSM1 under its default control
 
