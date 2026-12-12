@@ -203,6 +203,12 @@ class PIController(FlowParameterized):
         """The one state entry: the controller's ``integral``."""
         return ("integral",)
 
+    def signed_states(self) -> tuple[str, ...]:
+        """The ``integral``, signed: at steady state it is the output less the
+        offset, negative when the loop needs less than the offset
+        (:class:`~aquakin.plant.units.SignedStateUnit`)."""
+        return ("integral",)
+
     @property
     def signal_names(self) -> tuple[str, ...]:
         """Control-signal names this unit publishes to the bus (see

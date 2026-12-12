@@ -60,9 +60,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
+from jax.typing import ArrayLike
 
+from aquakin.core.tolerance import default_atol
 from aquakin.integrate.colored_jacobian import StructuredJacobian
 
 
@@ -102,6 +105,109 @@ def scaled_resnorm(F: jnp.ndarray, y: jnp.ndarray, floor: float | jnp.ndarray) -
     return jnp.max(jnp.abs(F) / jnp.maximum(jnp.abs(y), floor))
 
 
+#: The near-zero floor of the default steady-state scaling, as a fraction of the
+#: largest warm-start magnitude (see :func:`steady_scale_floor`).
+STEADY_FLOOR_FRAC = 1e-6
+
+
+def steady_scale_floor(y0: ArrayLike) -> jnp.ndarray:
+    """The default ``|y|`` floor of the steady-state scaling, from a warm start.
+
+    Each state is scaled by its own warm-start magnitude, floored at
+    ``STEADY_FLOOR_FRAC`` times the largest one:
+    ``max(|y0_i|, STEADY_FLOOR_FRAC * max_j |y0_j|)``, the near-zero floor the
+    integrators' absolute tolerance uses
+    (:func:`aquakin.core.tolerance.default_atol`). The floor is in the states'
+    own units, so the residual test ``|F_i| / max(|y_i|, floor_i)`` stays
+    relative for a model whose concentrations are far below 1 (mol/L), where a
+    floor of 1 would make it an absolute test that a warm start already meets.
+
+    Parameters
+    ----------
+    y0 : array-like
+        The warm start (any shape).
+
+    Returns
+    -------
+    jnp.ndarray
+        The per-state floor, shaped like ``y0`` and detached from autodiff.
+    """
+    return default_atol(y0, atol_factor=1.0, floor_frac=STEADY_FLOOR_FRAC)
+
+
+def nonneg_mask(nonneg: bool | ArrayLike, n: int) -> jnp.ndarray | None:
+    """The states the non-negativity clamp applies to, or ``None`` for none.
+
+    Parameters
+    ----------
+    nonneg : bool or array-like of bool
+        ``True`` clamps every state, ``False`` none; a ``(n,)`` boolean mask
+        clamps the states where it is ``True`` (concentrations) and leaves the
+        others (a controller's signed integral) free.
+    n : int
+        The number of states.
+
+    Returns
+    -------
+    jnp.ndarray or None
+        A boolean array broadcastable to ``(n,)``, or ``None`` when no state is
+        clamped.
+
+    Raises
+    ------
+    ValueError
+        If a mask does not have shape ``(n,)``.
+    """
+    if isinstance(nonneg, bool):
+        return jnp.asarray(True) if nonneg else None
+    mask = jnp.asarray(nonneg, dtype=bool)
+    if mask.shape != (n,):
+        raise ValueError(
+            f"nonneg must be a bool or a ({n},) boolean mask; got shape {tuple(mask.shape)}."
+        )
+    return mask
+
+
+def clamp_nonneg(y: jnp.ndarray, mask: jnp.ndarray | None) -> jnp.ndarray:
+    """``y`` with the states ``mask`` selects clamped to ``>= 0`` (see :func:`nonneg_mask`)."""
+    if mask is None:
+        return y
+    return jnp.where(mask, jnp.maximum(y, 0.0), y)
+
+
+def relative_newton_step(
+    F: jnp.ndarray, J: jnp.ndarray, solve: Callable, y: jnp.ndarray, floor
+) -> jnp.ndarray:
+    """The Newton step's size relative to the state, ``max_i |(J^{-1} F)_i| / max(|y_i|, floor_i)``.
+
+    At a root of a regular system the Newton step is the distance to the root,
+    a small fraction of the state once the scaled residual is small. Where no
+    root is near (a state accumulating at a constant rate, or ``J`` singular
+    with ``F`` outside its range) it is large or non-finite; ``inf`` is
+    returned for a non-finite step.
+
+    Parameters
+    ----------
+    F : jnp.ndarray
+        The residual at ``y``, shape ``(n,)``.
+    J : jnp.ndarray
+        Its Jacobian ``dF/dy`` at ``y``, in the form ``solve`` takes.
+    solve : callable
+        ``solve(J, b) -> J^{-1} b``.
+    y : jnp.ndarray
+        The state, shape ``(n,)``.
+    floor : float or jnp.ndarray
+        The scaling floor of :func:`scaled_resnorm`.
+
+    Returns
+    -------
+    jnp.ndarray
+        The scalar relative step.
+    """
+    step = jnp.max(jnp.abs(solve(J, F)) / jnp.maximum(jnp.abs(y), floor))
+    return jnp.where(jnp.isfinite(step), step, jnp.inf)
+
+
 def scaled_residual_event(tol: float, scale_floor):
     """A ``diffrax.Event`` condition: stop once the scaled residual is at most ``tol``.
 
@@ -127,6 +233,23 @@ _PTC_LS_MAX = 20  # max backtracks (alpha shrinks to ~1e-6)
 _PTC_HEALTHY_RISE = 1.05  # a full step whose SER residual rose <= 5% is healthy
 _PTC_STALL_SHRINK = 0.1  # dt multiplier on a stall restart (item 3)
 
+#: Largest relative Newton step ``max_i |(J^{-1} F)_i| / max(|y_i|, floor_i)``
+#: at which an iterate whose scaled residual meets ``tol`` is reported as a
+#: steady state (see :func:`relative_newton_step`). The residual is relative to
+#: ``|y|``, so on its own it is met by a state that grows until its constant
+#: rate is small beside it (``dy/dt = 2`` "converges" at ``y = 2e6``); the
+#: Newton step there is unbounded, while at a root it is the distance to the
+#: root, a small fraction of the state. ``1`` only refuses an iterate whose
+#: linearization puts the root at least its own size away.
+ROOT_STEP_MAX = 1.0
+
+#: Raised when a steady state is differentiated where ``dF/dy`` is singular.
+SINGULAR_STEADY_MESSAGE = (
+    "The steady state's Jacobian dF/dy is singular, so the steady state is not "
+    "unique (a conserved quantity, such as a tank with no flow through it) and "
+    "its implicit-function derivative does not exist."
+)
+
 
 @dataclass(frozen=True)
 class _PTCSettings:
@@ -140,7 +263,7 @@ class _PTCSettings:
     ser_resnorm: Callable
     eye: jnp.ndarray
     scale_floor: float | jnp.ndarray
-    nonneg: bool
+    nonneg: jnp.ndarray | None
     divergence_factor: float
     shrink_floor: float
     growth_cap: float
@@ -207,13 +330,11 @@ def _ptc_step(carry, cfg: _PTCSettings):
 
     # (1) Per-state positivity limit: a currently-positive state may fall by at
     # most ``_PTC_FTB_TAU`` of its value; other components keep their full update.
-    if cfg.nonneg:
-        dy = jnp.where((dy < 0.0) & (y > 0.0), jnp.maximum(dy, -_PTC_FTB_TAU * y), dy)
+    if cfg.nonneg is not None:
+        dy = jnp.where(cfg.nonneg & (dy < 0.0) & (y > 0.0), jnp.maximum(dy, -_PTC_FTB_TAU * y), dy)
 
     def _trial(alpha):
-        yt = y + alpha * dy
-        if cfg.nonneg:
-            yt = jnp.maximum(yt, 0.0)  # clip any residual roundoff negatives
+        yt = clamp_nonneg(y + alpha * dy, cfg.nonneg)  # clip roundoff negatives
         Ft = cfg.F(yt)
         return yt, scaled_resnorm(Ft, yt, cfg.scale_floor), cfg.ser_resnorm(Ft, yt)
 
@@ -300,8 +421,8 @@ def ptc_forward(
     shrink_floor: float = 0.2,
     max_iter: int = 400,
     tol: float = 1e-6,
-    scale_floor: float = 1.0,
-    nonneg: bool = True,
+    scale_floor: float | jnp.ndarray = 1.0,
+    nonneg: bool | ArrayLike = True,
     divergence_factor: float = 1000.0,
     growth_floor: float = 2.0,
     ser_norm: str = "mean",
@@ -338,12 +459,16 @@ def ptc_forward(
         Iteration cap.
     tol : float
         Convergence tolerance on the scaled residual.
-    scale_floor : float
+    scale_floor : float or array-like
         Lower bound on ``|y|`` in the per-state scaling (the ``V`` diagonal and
         the residual scaling), so near-zero states do not blow up the scale.
-    nonneg : bool
+        A scalar, or one value per state (:func:`steady_scale_floor` builds
+        one from a warm start).
+    nonneg : bool or array-like of bool
         Clamp the state to ``>= 0`` after each step (concentrations are
-        non-negative). Static.
+        non-negative): ``True`` clamps every state, a ``(n_states,)`` boolean
+        mask only the states where it is ``True``, so a signed state (a
+        controller's integral) can reach a negative root. A bool is static.
     divergence_factor : float
         Step-acceptance guard threshold. A step is rejected (the iterate is held
         and ``dt`` hard-shrunk) when the scaled residual is non-finite or grows by
@@ -391,9 +516,15 @@ def ptc_forward(
     Returns
     -------
     (state, residual, iterations, converged)
-        All ``jnp`` scalars/arrays (trace-safe).
+        All ``jnp`` scalars/arrays (trace-safe). ``converged`` needs the
+        residual at most ``tol`` **and** a Newton step from the returned state
+        of at most ``ROOT_STEP_MAX`` times its size
+        (:func:`relative_newton_step`): the scaled residual alone is met by a
+        state that grows without bound, and by any point of a continuum of
+        roots where ``dF/dy`` is singular (a conserved quantity).
     """
     n = y0.shape[0]
+    mask = nonneg_mask(nonneg, n)
     eye = jnp.eye(n)
 
     def F(y):
@@ -417,7 +548,7 @@ def ptc_forward(
         ser_resnorm=_ser_resnorm,
         eye=eye,
         scale_floor=scale_floor,
-        nonneg=nonneg,
+        nonneg=mask,
         divergence_factor=divergence_factor,
         shrink_floor=shrink_floor,
         growth_cap=growth_cap,
@@ -439,7 +570,8 @@ def ptc_forward(
     dt_init = jnp.asarray(dt0)
     init = (y0, dt_init, r0, rs0, r0, y0, rs0, dt_init, rs0, jnp.asarray(0), jnp.asarray(0))
     y_star, _, r_star, *_, k_star = jax.lax.while_loop(cond, step, init)
-    converged = r_star <= tol
+    newton = relative_newton_step(F(y_star), jac(y_star), solve, y_star, scale_floor)
+    converged = (r_star <= tol) & (newton <= ROOT_STEP_MAX)
     return y_star, r_star, k_star, converged
 
 
@@ -845,6 +977,7 @@ def arclength_continuation_solve(
     """
     ptc_kwargs = dict(ptc_kwargs or {})
     tol = float(ptc_kwargs.get("tol", tol))
+    nonneg = ptc_kwargs.get("nonneg", nonneg)
     if scale is None:
         scale = jnp.maximum(jnp.abs(y_known), 1.0e-3)
     if kernels is None:
@@ -853,6 +986,7 @@ def arclength_continuation_solve(
         corrector, tangent, init_tangent = kernels
     dtheta = params_target - params_known
     z = jax.lax.stop_gradient(jnp.asarray(y_known)) / scale
+    mask = nonneg_mask(nonneg, int(z.shape[0]))
     s = 0.0
     tz, ts = init_tangent(z, params_known, dtheta)
     dsig = float(dsigma0)
@@ -868,8 +1002,7 @@ def arclength_continuation_solve(
         for _ in range(int(corrector_iters)):
             zc, sc, rF, A = corrector(zc, sc, params_known, dtheta, uz, us, tzc, tsc, ds)
             ncorr[0] += 1
-            if nonneg:
-                zc = jnp.maximum(zc, 0.0)
+            zc = clamp_nonneg(zc, mask)
             if float(rF) < tol:
                 return zc, sc, rF, A, True
         return zc, sc, rF, A, False
@@ -884,19 +1017,22 @@ def arclength_continuation_solve(
         zp, rp = zc, rF
         for _ in range(12):
             dt = d_lo + (d_hi - d_lo) * (1.0 - s_lo) / max(s_hi - s_lo, 1e-12)
-            zp0 = z + dt * tz
-            if nonneg:
-                zp0 = jnp.maximum(zp0, 0.0)
+            zp0 = clamp_nonneg(z + dt * tz, mask)
             zp, sp, rp, _, cc = _correct(zp0, s + dt * ts, z, s, tz, ts, dt)
             spf = float(sp)
             if cc and abs(spf - 1.0) < s_tol:
-                return zp, rp, "converged", 1.0
+                break
             if spf < 1.0:
                 d_lo, s_lo = dt, spf
             else:
                 d_hi, s_hi = dt, spf
-        status = "converged" if float(rp) < tol else "failed"
-        return zp, rp, status, max(s_max, 1.0)
+        if float(rp) >= tol:
+            return zp, rp, "failed", max(s_max, 1.0)
+        zp, rp, on_target, n = _onto_target(
+            corrector, (params_known, dtheta), zp, sp, iters=corrector_iters, tol=tol, mask=mask
+        )
+        ncorr[0] += n
+        return zp, rp, "converged" if on_target else "failed", max(s_max, 1.0)
 
     def _result(state, res, status, smax, step):
         y_star = jax.lax.stop_gradient(state)
@@ -914,8 +1050,7 @@ def arclength_continuation_solve(
         ts_prev = float(ts)
         zc = z + dsig * tz
         sc = s + dsig * ts
-        if nonneg:
-            zc = jnp.maximum(zc, 0.0)
+        zc = clamp_nonneg(zc, mask)
         z_start, s_start = zc, sc
         zc, sc, rF, A, conv = _correct(zc, sc, z, s, tz, ts, dsig)
         if conv:
@@ -954,6 +1089,45 @@ def arclength_continuation_solve(
         dsig = min(dsig * ds_grow, dsigma_max)
     st, sm = ("past_fold", fold_hit[1]) if fold_hit[0] else ("failed", s_max)
     return _result(scale * z, last_rF, st, sm, max_steps)
+
+
+def _onto_target(corrector, path, zc, sc, *, iters, tol, mask):
+    """Newton steps on ``F(y, s) = 0`` with ``s`` held at the target ``s = 1``.
+
+    The arclength ``corrector`` with the constraint row ``s - 1 = 0`` in place of
+    the arclength one, so a point landed within ``s_tol`` of the target is moved
+    onto it rather than reported a fraction of a step away (at parameters that
+    are not the target's, while its gradient is the target's).
+
+    Parameters
+    ----------
+    corrector : callable
+        The corrector of :func:`make_arclength_kernels`.
+    path : tuple
+        ``(params_known, dtheta)`` of the continuation.
+    zc, sc : jnp.ndarray
+        The scaled state and continuation parameter landed near the target.
+    iters : int
+        Newton step cap.
+    tol : float
+        Scaled residual to reach at ``s = 1``.
+    mask : jnp.ndarray or None
+        The non-negativity mask (:func:`nonneg_mask`).
+
+    Returns
+    -------
+    (z, residual, converged, steps)
+        The residual is taken at ``s = 1``.
+    """
+    free = jnp.zeros_like(zc)
+    rF = jnp.asarray(jnp.inf)
+    for step in range(int(iters)):
+        at_target = abs(float(sc) - 1.0) <= 1e-12
+        zn, sn, rF, _ = corrector(zc, sc, *path, zc, 1.0, free, 1.0, 0.0)
+        if at_target and float(rF) < tol:
+            return zc, rF, True, step + 1
+        zc, sc = clamp_nonneg(zn, mask), sn
+    return zc, rF, False, int(iters)
 
 
 @functools.partial(jax.custom_jvp, nondiff_argnums=(0, 1))
@@ -1008,5 +1182,12 @@ def _ift_state_jvp(rhs, jac_fn, primals, tangents):
         J = jac_fn(lambda yy: rhs(yy, params), y)
         return y, -jac_fn.solve(J, dF)
     J = jax.jacfwd(lambda yy: rhs(yy, params))(y)
+    # A singular J (a conserved quantity: a tank with no through-flow) makes the
+    # root a continuum, so no derivative exists; refuse it rather than return the
+    # NaN the solve would give. The check sits on J, which both the tangent and
+    # its transpose read: on the returned primal it is dead code in a jitted
+    # gradient, and on the tangent it does not survive transposition.
+    _, logdet = jnp.linalg.slogdet(J)
+    J = eqx.error_if(J, ~jnp.isfinite(logdet), SINGULAR_STEADY_MESSAGE)
     dy = -jnp.linalg.solve(J, dF)
     return y, dy

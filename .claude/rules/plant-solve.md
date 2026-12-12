@@ -110,12 +110,34 @@ docstrings of `aquakin/plant/colored.py`, `aquakin/plant/solve_cache.py` and
   other branch as the operating point. Keep this check when changing the step
   control or the corrector.
 
+## What a converged steady state is
+
+- **`converged` needs the root check, not the residual alone.** `ptc_forward`
+  reports it only when the scaled residual meets `tol` and
+  `relative_newton_step` is at most `ROOT_STEP_MAX`: the residual is relative
+  to `|y|`, so it alone accepts a state growing without bound and any point of
+  a continuum of roots (a singular `dF/dy`). A new steady driver tests both.
+- **The non-negativity clamp is per state.** `nonneg` is a bool or a boolean
+  mask (`nonneg_mask` / `clamp_nonneg`); the plant builds it in
+  `_clamped_states` from the units that are a `SignedStateUnit`. A unit with a
+  state that can be negative (a controller integral) implements
+  `signed_states`, or its steady root is unreachable under a trace.
+- **A steady floor comes from the state's own scale** (`steady_scale_floor`, or
+  the plant's per-unit `_steady_scale_floor`), never a literal: a floor of 1
+  turns the test absolute for a mol/L model, which its start already meets.
+
 ## The steady state's IFT rule
 
 - **`_ift_state`'s JVP evaluates `J` and `dF` at `_ift_state(rhs, y_star, params)`,
   never at the bare `y_star`**, which carries no tangent: otherwise a derivative
   of the derivative drops how the root moves with `params`, and second
   derivatives through a steady state come out wrong with no error.
+- **A singular `J` is refused with `eqx.error_if` on `J` itself**: on the
+  returned primal the check is dead code in a jitted gradient, and on the
+  tangent it does not survive transposition; `J` is read by both.
+- **Everything `rhs` reads that a gradient may be taken in goes in `params`**
+  (a reactor's condition fields too): what `rhs` closes over gets a zero IFT
+  derivative.
 - **The IFT uses `jac_fn` only when it is a `StructuredJacobian`** (a traced,
   structural pattern). A plant's probed builder is guarded at the warm start
   only, so the gradient keeps the dense `jacfwd` and solve.
