@@ -239,3 +239,22 @@ closed-loop one the BSM1 report tabulates, to five significant figures, with
 the internal recycle at 16 486 m³/d (`bsm1.signals_at(0.0, state, params)["bsm1_Qa"]`).
 For a model whose oxygen is not `SO`, pass the aeration and the nitrate:
 `build_bsm1_closed_loop(model, nitrate_species="SNO3", aeration={"tank5": bsm1_do_aeration(species="SO2")})`.
+
+The benchmark's published dynamic runs use realistic instruments, and
+`sensors="benchmark"` builds them: a class A DO sensor in tank 5 (two lags,
+T90 of 1 min, 0 to 10 g/m³), a class B0 nitrate sensor in tank 2 (eight lags,
+T90 of 10 min, 0 to 20 g N/m³) and the kLa₅ actuator (two lags, T90 of 4 min)
+between the DO controller and tank 5. They are `Sensor` units of the plant,
+`"do_sensor"`, `"nitrate_sensor"` and `"kla5_actuator"`, so the steady state is
+the same and only the dynamics change. `noise={"do": record, "nitrate": record}`
+takes the benchmark's unit-variance noise as `NoiseRecord`s and scales each to
+2.5 % of its sensor's range:
+
+```python
+instrumented = build_bsm1_closed_loop(model, use_takacs=False, sensors="benchmark")
+print(instrumented.units["nitrate_sensor"].order, instrumented.units["kla5_actuator"].signal_name)
+# 8 bsm1_kla5
+```
+
+% invisible-code-block: python
+%     assert (instrumented.units["nitrate_sensor"].order, instrumented.units["kla5_actuator"].signal_name) == (8, "bsm1_kla5")
