@@ -55,7 +55,9 @@ def test_bsm1_effluent_measures_match_the_stream():
     got = np.asarray(_observed_channels(plant, resolved, sol.t, sol.state, params))
     eff = plant.stream(sol, "effluent", params)
     C, Q = np.asarray(eff.C), np.asarray(eff.Q)
-    table = composition_table(m, electron_acceptor_cod=False)
+    # The nitrogen contents at the parameters the plant ran (BSM1's i_XB, not the
+    # model's own), the model's block leading the plant's vector.
+    table = composition_table(m, electron_acceptor_cod=False, params=params[: len(m.parameters)])
 
     def total(component, skip=()):
         return sum(

@@ -10,6 +10,26 @@ models:
   asm1:
     source: shipped
     sha256: 7e6c821830e5c3891d173726709b1cff5255486264fcfe9cd78898afd884a47d
+    parameters:
+      KNH_A: 1.0
+      KNO: 0.5
+      KOA: 0.4
+      KOH: 0.2
+      KS: 10.0
+      KX: 0.1
+      Y_A: 0.24
+      Y_H: 0.67
+      bA: 0.05
+      bH: 0.3
+      etag: 0.8
+      etah: 0.8
+      f_P: 0.08
+      i_XB: 0.08
+      i_XP: 0.06
+      ka: 0.05
+      kh: 3.0
+      muA: 0.5
+      muH: 4.0
 files: {}
 units:
   influent:

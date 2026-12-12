@@ -288,6 +288,8 @@ class Plant:
         # whose builder did not set them.
         self.influent_endpoint: str | None = None
         self.effluent_endpoint: str | None = None
+        # "<model>.<param>" -> a builder's default in place of the model's (BSM1's set).
+        self._parameter_defaults: dict[str, float] = {}
         # Semantic stream shortcuts: engineering names (``"effluent"``, ``"ras"``,
         # ``"internal_recycle"``, ``"primary_sludge"``, ``"reject"`` ...) -> the
         # internal ``"unit.port"`` they resolve to, registered by the builder
@@ -1194,7 +1196,7 @@ class Plant:
         )
 
     def default_parameters(self) -> jnp.ndarray:
-        """Concatenated default parameters: kinetic models then flow setpoints.
+        """Default parameters: kinetic models (with a builder's overrides), flow setpoints.
 
         Evaluated eagerly, so it is a constant inside a ``jax.jit`` trace (a traced
         default would route a forward solve to the differentiated path).
@@ -1202,8 +1204,11 @@ class Plant:
         self._settle_structure()
         blocks = [np.asarray(net.default_parameters()) for net in self._ordered_models()]
         blocks += [self._unit_flow_defaults(o) for o in self._parameter_owners().values()]
+        vector = np.concatenate([np.zeros((0,)), *blocks]).astype(float)
+        for name, value in self._parameter_defaults.items():
+            vector[self._plant_param_index()[name]] = value
         with jax.ensure_compile_time_eval():
-            return jnp.asarray(np.concatenate([np.zeros((0,)), *blocks]).astype(float))
+            return jnp.asarray(vector)
 
     def _plant_param_index(self) -> dict[str, int]:
         """Map ``"<model>.<param>"`` -> index in the flat plant parameter vector.

@@ -14,7 +14,9 @@ description = "Reactive scalar transport kinetics for aqueous environmental syst
 readme = "README.md"
 # 3.12 is the oldest Python the jax/jaxlib floor below (0.12.1) supports.
 requires-python = ">=3.12"
-license = "MIT"
+# aquakin is MIT; the editor bundle also ships d3 (ISC, d3-ease BSD-3-Clause)
+# and the IBM Plex fonts (OFL-1.1), each with its text under LICENSES/.
+license = "MIT AND ISC AND BSD-3-Clause AND OFL-1.1"
 license-files = ["LICENSE", "LICENSES/*"]
 authors = [{ name = "Christopher DeGroot", email = "christopher.degroot@uwo.ca" }]
 keywords = ["chemistry", "kinetics", "ozone", "bromate", "jax", "diffrax"]
@@ -49,6 +51,11 @@ dependencies = [
     # 0.7.1 can call an iteration diverged after its first step, so stiff steps
     # are rejected until a solve runs out of steps.
     "diffrax>=0.7.2",
+    # Imported directly, not only through diffrax: the solvers and the coloured
+    # Jacobian use equinox's and lineax's `internal` modules, which promise no
+    # stability, so the floors are the versions the suite is tested against.
+    "equinox>=0.13.8",
+    "lineax>=0.1.1",
     "optimistix>=0.1",
     "pydantic>=2.0.2",  # 2.0 and 2.0.1 need a pydantic-core with no Python 3.12 wheel
     "pyyaml>=6.0.1",  # 6.0 has no Python 3.12 wheel and no longer builds from source
