@@ -75,33 +75,45 @@ def _check_inlet_flows(self, t0: float, t1: float) -> None:
     clock) or ``None`` when another unit feeds it. Raises what the unit raises.
     """
     for name, unit in self.units.items():
-        if not isinstance(unit, InletFlowCheckedUnit):
-            continue
-        inlets = {}
-        for port in unit.input_ports:
-            source = next(
-                (c for c in self.connections if c.to_unit == name and c.to_port == port), None
-            )
-            # Only an edge from an influent (no source unit) carries an influent record.
-            if source is not None and source.from_unit is None:
-                inlets[port] = self.influents[source.from_port]
-            else:
-                inlets[port] = None
-        unit.check_inlet_flows(inlets, t0, t1)
+        if isinstance(unit, InletFlowCheckedUnit):
+            unit.check_inlet_flows(_unit_inlets(self, name, unit), t0, t1)
+
+
+def _unit_inlets(self, name: str, unit) -> dict:
+    """``{port: influent or None}`` for each input port of unit ``name``: the
+    influent feeding it (on the plant's clock), or ``None`` when another unit
+    feeds it (its flow is not known before the solve)."""
+    inlets = {}
+    for port in unit.input_ports:
+        source = next(
+            (c for c in self.connections if c.to_unit == name and c.to_port == port), None
+        )
+        # Only an edge from an influent (no source unit) carries an influent record.
+        if source is not None and source.from_unit is None:
+            inlets[port] = self.influents[source.from_port]
+        else:
+            inlets[port] = None
+    return inlets
 
 
 def _check_volume_schedules(self, t0: float, t1: float, params, y0) -> None:
     """Let every :class:`~aquakin.plant.units.VolumeScheduledUnit` check that
     its schedule keeps its volume within the tank over ``(t0, t1)``, from its
-    state in ``y0``. Skipped when ``params`` or ``y0`` is traced, whose values
-    are not known. Raises what the unit raises.
+    state in ``y0`` and the influents feeding it. Skipped when ``params`` or
+    ``y0`` is traced, whose values are not known. Raises what the unit raises.
     """
     if any(is_traced(v) for v in (params, y0)):
         return
     states = self._split_state(y0)
     for name, unit in self.units.items():
         if isinstance(unit, VolumeScheduledUnit):
-            unit.check_volume_schedule(states[name], self._params_for_unit(name, params), t0, t1)
+            unit.check_volume_schedule(
+                states[name],
+                self._params_for_unit(name, params),
+                _unit_inlets(self, name, unit),
+                t0,
+                t1,
+            )
 
 
 def _concrete_teval_key(t_eval):

@@ -656,12 +656,14 @@ class VolumeScheduledUnit(Protocol):
     fills and decants), so the plant checks before a solve that the schedule
     keeps the volume within the tank rather than letting it overfill or run dry.
 
-    ``check_volume_schedule(state, params, t0, t1)`` is given the unit's state
-    at the start of the solve, its parameter vector and the solve span on the
-    plant's clock. It raises ``ValueError`` when the schedule leaves the tank.
+    ``check_volume_schedule(state, params, inlets, t0, t1)`` is given the
+    unit's state at the start of the solve, its parameter vector, for each input
+    port the influent feeding it on the plant's clock (``None`` when another
+    unit feeds it), and the solve span on the plant's clock. It raises
+    ``ValueError`` when the schedule leaves the tank.
     """
 
-    def check_volume_schedule(self, state, params, t0: float, t1: float) -> None: ...
+    def check_volume_schedule(self, state, params, inlets: dict, t0: float, t1: float) -> None: ...
 
 
 @runtime_checkable

@@ -174,7 +174,7 @@ them); the topic rules above cover IFAS / MBBR and the settlers. Deliberate:
   sets the benchmark `t_m` and `initial_flow`.
 - **A unit never drops inflow it does not take.** An `SBRUnit`'s required `feed` mode routes it
   (tank, holding volume with an `overflow` port, or a batch schedule that `InletFlowCheckedUnit`
-  checks before `solve`, refusing a miss); `VolumeScheduledUnit` refuses one that overfills or empties the tank.
+  checks before `solve`, refusing a miss); `VolumeScheduledUnit` refuses a schedule (influent-fed) that overfills or empties the tank.
 - **A model declaring `gases:` has its gas phase in the unit** (`HeadspaceDigesterUnit`,
   `core/gases.py`); what a unit vents reaches the mass balance via `GasExportUnit`
   and `plant.digester_gas` via `BiogasHeadspaceUnit`.
