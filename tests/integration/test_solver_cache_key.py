@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from aquakin import BatchReactor, IntegratorConfig, SolverSettings, SpatialConditions
-from aquakin.integrate._cache import _SOLVER_CACHE, solver_cache_key
+from aquakin.integrate._cache import _SOLVER_CACHE
 from tests.helpers import single_cstr_plant
 
 T_END = 50.0
@@ -41,6 +41,8 @@ def _reactor_end(model, solver):
 def test_solvers_of_one_class_with_different_settings_key_apart():
     """Equal solvers share a key; a different Newton tolerance, or a different
     class, does not."""
+    from aquakin.integrate._cache import solver_cache_key
+
     assert solver_cache_key(_tight()) == solver_cache_key(_tight())
     assert hash(solver_cache_key(_tight())) == hash(solver_cache_key(_tight()))
     assert solver_cache_key(_tight()) != solver_cache_key(_loose())
@@ -52,6 +54,8 @@ def test_value_key_reads_nested_containers_and_arrays():
     """Every leaf kind the key walks: scalars by type (``True`` is not ``1``),
     numpy scalars by value, tuples and dicts by their items, arrays by their
     values."""
+    from aquakin.integrate._cache import solver_cache_key
+
     assert solver_cache_key(True) != solver_cache_key(1)
     assert solver_cache_key(np.float64(0.5)) == solver_cache_key(np.float64(0.5))
     assert solver_cache_key((1.0, [2.0])) == solver_cache_key((1.0, [2.0]))
