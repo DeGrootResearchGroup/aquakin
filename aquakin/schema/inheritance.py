@@ -70,15 +70,20 @@ def _deep_merge(base, derived):
 
 
 def _merge_named_list(base_list, derived_list, *, block: str, source: str):
-    """Merge two ``[{name: ..., ...}]`` blocks by ``name`` (field-level)."""
+    """Merge two ``[{name: ..., ...}]`` blocks by ``name`` (field-level).
+
+    A name is merged only across the two lists: one repeated within the base
+    list or within the derived list is refused, as it is in a file without
+    ``extends:``, rather than deep-merged into a hybrid of its copies.
+    """
+    _refuse_repeated_names(base_list, block, f"{source} (base)")
+    _refuse_repeated_names(derived_list, block, source)
     by_name: dict = {}
     order: list = []
     for entry in base_list or []:
-        _require_named(entry, block, source)
         by_name[entry["name"]] = dict(entry)
         order.append(entry["name"])
     for entry in derived_list or []:
-        _require_named(entry, block, source)
         name = entry["name"]
         if name in by_name:
             by_name[name] = _deep_merge(by_name[name], entry)
@@ -86,6 +91,17 @@ def _merge_named_list(base_list, derived_list, *, block: str, source: str):
             by_name[name] = dict(entry)
             order.append(name)
     return [by_name[name] for name in order]
+
+
+def _refuse_repeated_names(entries, block: str, source: str):
+    """Raise if a name appears twice in one ``[{name: ..., ...}]`` list."""
+    seen: set = set()
+    for entry in entries or []:
+        _require_named(entry, block, source)
+        name = entry["name"]
+        if name in seen:
+            raise ValueError(f"{source}: '{block}' declares the name {name!r} more than once.")
+        seen.add(name)
 
 
 def _require_named(entry, block: str, source: str):

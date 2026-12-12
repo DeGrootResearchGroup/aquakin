@@ -63,6 +63,13 @@ def spell_arity(name: str, arities: tuple[int, ...]) -> str:
     return f"{wanted} or more" if 2 in arities and name in ASSOCIATIVE_CALLS else wanted
 
 
+#: The deepest tree an expression may build (:meth:`PrecedenceParser.deeper`).
+#: A level of brackets costs this parser about six Python frames, so 100 levels
+#: stay well inside the default recursion limit of 1000 wherever the parse is
+#: called from; every shipped expression is far shallower.
+MAX_DEPTH = 100
+
+
 class PrecedenceParser:
     """Recursive descent over the shared precedence, building whatever a
     subclass's hooks build.
@@ -80,6 +87,9 @@ class PrecedenceParser:
         self.text = text
         self.tokens = tokenize(text, error=self.error, offset=offset)
         self.i = 0
+        # The depth of the tree being built: a bracket, a sign, a power or an
+        # operator in a chain each add a level.
+        self.depth = 0
 
     # --- tokens -----------------------------------------------------------
 
@@ -116,43 +126,92 @@ class PrecedenceParser:
     # --- the grammar ------------------------------------------------------
 
     def parse(self):
-        """Read the whole text, which must be one expression and nothing more."""
-        node = self.expression()
+        """Read the whole text, which must be one expression and nothing more.
+
+        :meth:`deeper` bounds the tree; a stack too shallow for even that depth
+        (a caller already deep in its own frames) is reported the same way, at
+        the token reached, rather than as a bare ``RecursionError``.
+        """
+        try:
+            node = self.expression()
+        except RecursionError:
+            token = self.peek()
+            raise located(
+                self.error,
+                f"the expression is nested too deeply to read at position {token.pos}; "
+                f"split it into named expressions",
+                token.pos,
+            ) from None
         if self.peek().kind != "EOF":
             raise located(self.error, self.trailing_message(self.peek()), self.peek().pos)
         return node
 
+    def deeper(self, token: Token) -> None:
+        """Enter one more level of the tree, refusing one past :data:`MAX_DEPTH`.
+
+        Every reader of the tree -- this parser, a compiler, an evaluator --
+        recurses once per level, so a tree deeper than Python's recursion limit
+        allows (some hundreds of nested brackets, or a sum of a thousand terms,
+        which builds a chain as deep) would surface later as a bare
+        ``RecursionError``. It is refused here, in the language's own error,
+        at the token that went too deep.
+        """
+        self.depth += 1
+        if self.depth > MAX_DEPTH:
+            raise located(
+                self.error,
+                f"the expression is nested too deeply: more than {MAX_DEPTH} levels of "
+                f"brackets, signs and chained operators at position {token.pos}; "
+                f"split it into named expressions",
+                token.pos,
+            )
+
     def expression(self):
+        start = self.depth
         node = self.term()
         while self.peek().kind in ("PLUS", "MINUS"):
             operator = self.advance()
+            # A chain is as deep as it is long; its next operand's
+            # unary() is one level further, and checks the limit.
+            self.depth += 1
             right = self.term()
             node = (
                 self.add(node, right, operator)
                 if operator.kind == "PLUS"
                 else self.subtract(node, right, operator)
             )
+        self.depth = start
         return node
 
     def term(self):
+        start = self.depth
         node = self.unary()
         while self.peek().kind in ("STAR", "SLASH"):
             operator = self.advance()
+            # A chain is as deep as it is long; its next operand's
+            # unary() is one level further, and checks the limit.
+            self.depth += 1
             right = self.unary()
             node = (
                 self.multiply(node, right, operator)
                 if operator.kind == "STAR"
                 else self.divide(node, right, operator)
             )
+        self.depth = start
         return node
 
     def unary(self):
         token = self.peek()
+        start = self.depth
+        self.deeper(token)
         if token.kind in ("PLUS", "MINUS"):
             self.advance()
             operand = self.unary()
-            return operand if token.kind == "PLUS" else self.negate(operand, token)
-        return self.power_rule()
+            node = operand if token.kind == "PLUS" else self.negate(operand, token)
+        else:
+            node = self.power_rule()
+        self.depth = start
+        return node
 
     def power_rule(self):
         base = self.primary()

@@ -161,7 +161,8 @@ example in the list of parameters to fit,
 `aquakin.calibrate(..., free_params=["decay.k"])`
 ([Calibration](calibration.md)). A name cannot appear in both a
 model-level and a reaction-local `parameters:` block; the loader rejects the
-shadowing.
+shadowing. Because `.` joins the two parts, a reaction or parameter name may not
+contain one.
 
 ## Where a value comes from: `reference` and `parameters_reference`
 
@@ -190,13 +191,15 @@ analysis. None of them changes a forward solve.
   orders of magnitude, such as a rate constant: the optimizer then works on its
   logarithm, so a step is a relative change. Use `logit` for a fraction that
   must stay between 0 and 1, such as a yield. The default `none` works on the
-  value itself.
+  value itself. The `bounds` must lie in the transform's domain: above 0 for
+  `positive_log`, within `[0, 1]` for `logit`.
 - `prior:` is a Gaussian belief about the value, added to the calibration
   objective. Write a measured value with its uncertainty as
   `prior: {mean: 0.67, std: 0.02}`, or a literature range as
   `prior: {range: [0.6, 0.75]}`, which is read as a Gaussian centred on the
-  midpoint with the range spanning ±2 standard deviations. The shipped `asm1`
-  and `adm1` models declare priors on their calibration parameters.
+  midpoint with the range spanning ±2 standard deviations. A prior's centre
+  must lie within the `bounds`. The shipped `asm1` and `adm1` models declare
+  priors on their calibration parameters.
 
 ## Temperature corrections
 
@@ -572,7 +575,8 @@ The derived file is merged onto the base before it is validated:
 
 - In `species:`, `conditions:`, `reactions:` and `populations:`, an entry
   whose `name` is in the base changes only the fields it gives (a new `rate`
-  keeps the reaction's `stoichiometry`); a new name is added at the end.
+  keeps the reaction's `stoichiometry`); a new name is added at the end. One
+  list naming an entry twice is an error.
 - Every other block merges key by key; a value that is not a mapping, such as a
   list or a number, replaces the base's.
 - `remove:` then drops named entries from `species`, `conditions`,
@@ -628,6 +632,9 @@ reason:
   species or parameter named `NO`, `ON`, `Y` or `N` needs no quotes, and
   `1e-5` is a number. (Older YAML 1.1 tools read `NO` as `false`; quoting it,
   `"NO"`, still works and keeps the file readable by them.)
+- Every number must be finite (`.nan`, `.inf`, `1e999` and `true` are errors),
+  and a species name must read as `[name]` in a rate expression (`NH4+`, not
+  an empty name or one holding a space or a bracket).
 - A mapping may not repeat a key: a species listed twice in one
   stoichiometry, or a key given twice in any other block, is an error that
   names the key and both lines, rather than the last value silently winning.

@@ -9,6 +9,7 @@ unit built from those settings.
 
 import io
 import json
+import math
 import re
 
 import jax.numpy as jnp
@@ -540,6 +541,34 @@ def test_a_scheduled_setting_takes_a_number_or_a_readable_expression():
     )
     with pytest.raises(ValueError, match=re.escape("'composition.SNH'")):
         validate_settings(kind, {"model": "asm1", "Q": 1.0, "composition": {"SNH": "wobble(t)"}})
+
+
+@pytest.mark.parametrize("text", ["nan", "inf", "-Infinity", "1e999"])
+def test_a_scheduled_setting_refuses_non_finite_text(text):
+    """The text ``"nan"`` reads as a number, not an expression, and once became
+    a NaN constant every check passed (#1341); it is refused, naming the value,
+    in a flow, a composition entry and a pump flow alike."""
+    from aquakin.plant.catalog import unit_kind, validate_settings
+
+    message = re.escape(f"{text!r} is not a finite number")
+    with pytest.raises(ValueError, match=message):
+        validate_settings(unit_kind("influent"), {"model": "asm1", "Q": text})
+    with pytest.raises(ValueError, match=message):
+        validate_settings(
+            unit_kind("influent"), {"model": "asm1", "Q": 1.0, "composition": {"SNH": text}}
+        )
+    with pytest.raises(ValueError, match=message):
+        validate_settings(
+            unit_kind("setpoint_splitter"), {"output_port_flows": {"a": text, "b": 1.0}}
+        )
+
+
+@pytest.mark.parametrize("value", [math.inf, -math.inf])
+def test_a_scheduled_setting_refuses_an_infinite_number(value):
+    from aquakin.plant.catalog import unit_kind, validate_settings
+
+    with pytest.raises(ValueError, match="a real number, or an expression of time"):
+        validate_settings(unit_kind("influent"), {"model": "asm1", "Q": value})
 
 
 @pytest.mark.parametrize("value", ["not a mapping", [1, 2], 3.0])

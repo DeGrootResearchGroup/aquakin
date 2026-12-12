@@ -50,7 +50,7 @@ from typing import NamedTuple
 import jax.numpy as jnp
 
 from aquakin.core.kernels import safe_log, safe_pow, safe_sqrt
-from aquakin.core.lexer import Token
+from aquakin.core.lexer import Token, located, prefixed
 from aquakin.core.precedence import PrecedenceParser, accepts, spell_arity
 
 __all__ = [
@@ -179,7 +179,7 @@ class ClosureParser(PrecedenceParser):
 
     def parse(self) -> Callable:
         if self.peek().kind == "EOF":
-            raise self.error("the expression is empty")
+            raise located(self.error, "the expression is empty", self.peek().pos)
         return super().parse()
 
     def trailing_message(self, token) -> str:
@@ -226,7 +226,7 @@ class ClosureParser(PrecedenceParser):
             return self.variable(token)
         if token.kind == "LBRACK":
             return self.bracket(token)
-        raise self.error(self.primary_message(token))
+        raise located(self.error, self.primary_message(token), token.pos)
 
     def primary_message(self, token: Token) -> str:
         """What a leaf may be, for a token that cannot start one."""
@@ -238,25 +238,29 @@ class ClosureParser(PrecedenceParser):
 
     def bracket(self, token: Token) -> Callable:
         """A ``[name]``; a language without one refuses it as it refuses any token."""
-        raise self.error(self.primary_message(token))
+        raise located(self.error, self.primary_message(token), token.pos)
 
     def _call(self, token: Token) -> Callable:
         name = token.value
         spec = FUNCTIONS.get(name)
         if spec is None:
-            raise self.error(
+            raise located(
+                self.error,
                 f"'{name}' at position {token.pos} is not a function {self.language} "
                 f"can call. Built-ins are: {', '.join(sorted(FUNCTIONS))}."
-                f"{_hint(name, list(FUNCTIONS))}"
+                f"{_hint(name, list(FUNCTIONS))}",
+                token.pos,
             )
         func, arities = spec
         self.expect("LPAREN")
         args = self.arglist()
         self.expect("RPAREN")
         if not accepts(name, arities, len(args)):
-            raise self.error(
+            raise located(
+                self.error,
                 f"{name}() takes {spell_arity(name, arities)} argument(s), got {len(args)} "
-                f"(at position {token.pos})"
+                f"(at position {token.pos})",
+                token.pos,
             )
         if len(args) > max(arities):
             # An associative built-in called on more than it is defined for:
@@ -291,10 +295,12 @@ class _Parser(ClosureParser):
             return lambda x, c=name: x.constants[c]
         known = ["t", *self.constants, *CONSTANTS, *FUNCTIONS]
         own = "".join(f"'{c}', " for c in self.constants)
-        raise TimeExpressionError(
+        raise located(
+            TimeExpressionError,
             f"'{name}' at position {token.pos} is not a value an expression of time can "
             f"read. Use 't', {own}{', '.join(sorted(CONSTANTS))}, or one of "
-            f"{', '.join(sorted(FUNCTIONS))}.{_hint(name, known)}"
+            f"{', '.join(sorted(FUNCTIONS))}.{_hint(name, known)}",
+            token.pos,
         )
 
 
@@ -319,6 +325,21 @@ def is_time_expression(value) -> bool:
     return False
 
 
+def _finite_number(value, what: str) -> float:
+    """A plain number's value; text that reads as one must be finite.
+
+    The text ``"nan"``, ``"inf"`` or ``"1e999"`` reads as a number, not as an
+    expression, so without this check it would become a NaN or infinite
+    constant that every check passes and the right-hand side carries. A number
+    given as a number is the caller's to check (the spec refuses a non-finite
+    one, naming its field).
+    """
+    number = float(value)
+    if isinstance(value, str) and not math.isfinite(number):
+        raise TimeExpressionError(f"{what}: {value!r} is not a finite number")
+    return number
+
+
 def _read(value, constants, what: str) -> tuple[Callable, list[str]]:
     """Parse ``value`` with ``constants``' names: its closure and the names it reads."""
     check_constant_names(
@@ -328,11 +349,11 @@ def _read(value, constants, what: str) -> tuple[Callable, list[str]]:
         meaning="expression already gives a meaning (the clock 't', 'pi', 'e' or a function)",
         error=TimeExpressionError,
     )
-    parser = _Parser(value, constants)
     try:
+        parser = _Parser(value, constants)
         fn = parser.parse()
     except TimeExpressionError as exc:
-        raise TimeExpressionError(f"{what}: {exc.args[0]}") from None
+        raise prefixed(exc, what) from None
     return fn, parser.reads
 
 
@@ -356,7 +377,8 @@ def time_expression_reads(value, constants=(), *, what: str = "value") -> tuple[
     Raises
     ------
     TimeExpressionError
-        If the expression cannot be read.
+        If the expression cannot be read, or ``value`` is text that reads as
+        a number that is not finite (``"nan"``, ``"inf"``, ``"1e999"``).
 
     Examples
     --------
@@ -364,6 +386,7 @@ def time_expression_reads(value, constants=(), *, what: str = "value") -> tuple[
     ('Q0', 'A', 't')
     """
     if not is_time_expression(value):
+        _finite_number(value, what)
         return ()
     return tuple(_read(value, constants, what)[1])
 
@@ -403,8 +426,9 @@ def compile_time_expression(
     Raises
     ------
     TimeExpressionError
-        If the expression cannot be read, or a constant takes a name the
-        expression gives a meaning (``t``, ``pi``, ``e``, a function).
+        If the expression cannot be read, a constant takes a name the
+        expression gives a meaning (``t``, ``pi``, ``e``, a function), or
+        ``value`` is text that reads as a non-finite number (``"nan"``).
 
     Examples
     --------
@@ -419,7 +443,7 @@ def compile_time_expression(
     (460.0, 475.0)
     """
     if not is_time_expression(value):
-        number = float(value)
+        number = _finite_number(value, what)
         return lambda t, values=None, v=number: v
     constants = {} if constants is None else constants
     fn = _read(value, constants, what)[0]

@@ -115,8 +115,9 @@ def register_rate_function(node_cls: type) -> type:
         or is missing ``FUNCTION_NAME`` / ``KIND`` / ``op``.
     ValueError
         If it takes no arguments, if a field does not hold an AST child, or if
-        its name or kind collides with a built-in, or its kind is already
-        used by another registered function. A collision is refused rather
+        its name or kind collides with a built-in or with a kind the batched
+        kernel reserves for its leaves (``species``, ``param``, ``const``,
+        ``cond``), or its kind is already used by another registered function. A collision is refused rather
         than resolved: silently shadowing ``monod`` would change the meaning
         of every model file that uses it, and two functions sharing a kind
         would evaluate differently in the batched kernel and the scalar
@@ -164,6 +165,7 @@ def register_rate_function(node_cls: type) -> type:
     # The kinds already taken, each with what holds it. A registered entry under
     # this same name is the one this call replaces, so it does not hold its kind.
     kind_owners = dict.fromkeys(builtin_kinds, "a built-in node")
+    kind_owners.update(dict.fromkeys(_vector_kernel.LEAF_KINDS, "the kernel's leaves"))
     kind_owners.update(
         {
             cls.KIND: f"'{other}', a registered rate function"

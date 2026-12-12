@@ -15,6 +15,7 @@ from aquakin.core.hints import did_you_mean
 from aquakin.core.nodes import ASTNode, RateCallable
 from aquakin.core.populations import Population
 from aquakin.core.provenance import Source
+from aquakin.core.rate_inputs import check_rate_inputs
 from aquakin.core.temperature import arrhenius_factor
 from aquakin.core.tolerance import default_atol
 
@@ -578,7 +579,14 @@ class CompiledModel:
         -------
         jnp.ndarray
             Reaction rate vector, shape ``(n_reactions,)``.
+
+        Raises
+        ------
+        ValueError
+            If ``C``, ``params`` or ``loc_idx`` does not fit the model
+            (:func:`~aquakin.core.rate_inputs.check_rate_inputs`).
         """
+        check_rate_inputs(self, C, params, condition_arrays, loc_idx)
         if self.clip_negative_states:
             # Clamp to >= 0 for rate evaluation only; the reactor's transport
             # term and the unit outputs still use the raw, un-clamped state.
@@ -686,6 +694,11 @@ class CompiledModel:
         rate vector **before** ``stoich.T @ r`` — for a reaction-level throttle
         such as the biofilm density cap, where uptake and production must scale
         together (a post-multiply on the net term would not conserve mass).
+
+        Raises
+        ------
+        ValueError
+            As :meth:`rates`.
         """
         r = self.rates(C, params, condition_arrays, loc_idx)
         if rate_scale is not None:
