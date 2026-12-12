@@ -23,6 +23,7 @@ aquakin/
 │   │   │                            #   scalar stack, smaller jaxpr -> faster compile)
 │   │   ├── model.py                 # CompiledModel dataclass (runtime hot path:
 │   │   │                            #   rates / dCdt / stoich)
+│   │   ├── rate_inputs.py           # check_rate_inputs: the shapes CompiledModel.rates reads
 │   │   ├── compiler.py              # compile_model(): spec -> CompiledModel, in
 │   │   │                            #   stages (speciation, precipitation, parameters,
 │   │   │                            #   expressions, reactions)

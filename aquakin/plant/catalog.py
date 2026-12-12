@@ -1552,21 +1552,22 @@ def _check_scheduled_map(name: str, value, what: str, constants=()) -> bool:
 
 
 def _scheduled_value(value):
-    """A number-or-expression setting in one spelling: a number as a float
-    (``"inf"`` as infinity), an expression as the text it was written as."""
-    return value if is_time_expression(value) else float(_number(value))
+    """A number-or-expression setting in one spelling: a number as a float,
+    an expression as the text it was written as."""
+    return value if is_time_expression(value) else float(value)
 
 
 def _is_scheduled(name: str, value, constants=()) -> bool:
-    """Whether a value is a number or a readable expression of time.
+    """Whether a value is a finite number or a readable expression of time.
 
     An expression is checked here, as the spec is read, so a typo names the
-    setting that holds it rather than failing inside the first solve.
+    setting that holds it rather than failing inside the first solve. A
+    scheduled value is a real number at every time, so unlike a ``number``
+    setting it takes no ``"inf"``: the text ``"nan"`` or ``"inf"`` is refused
+    with the reason, as is an infinite float.
     """
-    if _is_number(value):
-        return True
     if not isinstance(value, str):
-        return False
+        return _is_number(value) and math.isfinite(value)
     try:
         time_expression_reads(value, constants, what=f"'{name}'")
     except TimeExpressionError as exc:

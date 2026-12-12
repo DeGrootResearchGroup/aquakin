@@ -114,6 +114,10 @@ def _k_powc(o, exp_array):
 #: same reason as the parser's registry (see ``parser._build_function_registry``).
 _NODES_MODULE = ASTNode.__module__
 
+#: The kinds the interner gives the four leaf blocks of the pool. No node may
+#: take one as its ``KIND``: the kernel would read its instances as leaves.
+LEAF_KINDS = frozenset({"species", "param", "const", "cond"})
+
 #: Kernels of rate functions registered from outside the package, KIND -> op.
 #: Populated **only** by :func:`aquakin.register_rate_function`.
 _EXTRA_KERNELS: dict[str, Callable] = {}
@@ -205,6 +209,10 @@ class _Interner:
         self.kinds: list[str] = []
         self.operands: list[tuple] = []
         self.literals: list = []
+        # KIND -> the op of the node class the AST holds: the op its scalar
+        # closure calls, whatever the registry holds by the time a
+        # ``dataclasses.replace`` copy of the model rebuilds this kernel.
+        self.ops: dict[str, Callable] = {}
 
     def _add(self, key, kind, operand_ids, literal):
         cached = self.id_map.get(key)
@@ -251,6 +259,7 @@ class _Interner:
         # type needs no edit here -- ``KIND`` + ``op`` on the class is enough.
         kind = type(node).KIND
         if kind is not None:
+            self.ops.setdefault(kind, type(node).op)
             operands = [self.intern(c, reaction_name) for c in node.children()]
             for field_name in type(node).EXTRA_CONDITIONS:
                 operands.append(self._add(("cond", field_name), "cond", (), field_name))
@@ -391,7 +400,7 @@ def build_vectorized_rates(
 
     steps = []
     for kind, ids in grouped:
-        kernel = _KERNELS[kind]
+        kernel = interner.ops[kind] if kind in interner.ops else _KERNELS[kind]
         arity = len(operands[ids[0]])
         operand_arrays = tuple(
             np.asarray([pos[operands[i][slot]] for i in ids], dtype=np.int32)

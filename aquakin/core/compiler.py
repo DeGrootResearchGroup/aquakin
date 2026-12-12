@@ -96,6 +96,21 @@ def _topo_sort_expressions(
 # --- compile_model stages --------------------------------------------
 
 
+def _check_temperature_conditions(index, condition_fields) -> None:
+    """Refuse a ``temperature.condition`` the model does not declare.
+
+    The correction reads the field on every rate evaluation, so an undeclared
+    one would otherwise surface as a bare ``KeyError`` from the first ``dCdt``.
+    """
+    for idx, _, _, field in index.temperature_corrections:
+        if field not in condition_fields:
+            raise ValueError(
+                f"parameter '{index.parameters[idx]}' has a temperature correction reading "
+                f"the condition '{field}', which the model does not declare in its "
+                f"'conditions:' block.{did_you_mean(field, condition_fields)}"
+            )
+
+
 def _compile_speciation(spec, species_index, declared_conditions):
     """Wire an optional ``speciation:`` block (state-derived pH).
 
@@ -630,6 +645,7 @@ def compile_model(spec: Any) -> CompiledModel:
     # Stage 2: the flat parameter index (model-level then reaction-local).
     index = _build_param_index(spec)
     param_index = index.param_index
+    _check_temperature_conditions(index, condition_fields)
 
     # Stage 3: parse + topo-sort + inline the named expressions, and validate the
     # species/condition references of every one (even those no reaction consumes).

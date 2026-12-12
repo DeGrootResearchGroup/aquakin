@@ -105,11 +105,33 @@ _PREFIXED_SYMBOLS = {
 }
 
 
+# Other scaled symbols, each ``symbol -> (unit, factor)``: one of the symbol is
+# ``factor`` of the unit. Each is read whole, so ``mm`` is the millimetre (not
+# m * m), ``ms`` the millisecond, ``mL`` the millilitre and ``ML`` the
+# megalitre (not molarity times litre). ``mM`` / ``uM`` are millimolar and
+# micromolar, rewritten to ``mmol/L`` / ``umol/L`` after parsing as ``M`` is to
+# ``mol/L``. Factors are exact fractions, so a power of one stays exact.
+_SCALED_SYMBOLS = {
+    "mm": ("m", Fraction(1, 1000)),
+    "um": ("m", Fraction(1, 10**6)),
+    "cm": ("m", Fraction(1, 100)),
+    "km": ("m", Fraction(1000)),
+    "mL": ("L", Fraction(1, 1000)),
+    "uL": ("L", Fraction(1, 10**6)),
+    "kL": ("L", Fraction(1000)),
+    "ML": ("L", Fraction(10**6)),
+    "ms": ("s", Fraction(1, 1000)),
+}
+# The prefixed molarities, by the amount symbol each one's ``M`` becomes.
+_PREFIXED_MOLARITY = {"M": "mol", "mM": "mmol", "uM": "umol"}
+
+
 def unit_base(token: str) -> str:
     """The unprefixed symbol of a parsed unit token.
 
     ``"g"`` for ``"kg"`` / ``"mg"`` / ``"ug"``, ``"mol"`` for ``"kmol"`` and its
-    siblings; any other token is returned unchanged.
+    siblings, ``"L"`` for ``"mL"``, ``"m"`` for ``"mm"``; any other token is
+    returned unchanged.
 
     Parameters
     ----------
@@ -121,7 +143,7 @@ def unit_base(token: str) -> str:
     str
         Its base symbol.
     """
-    return _PREFIXED_SYMBOLS.get(token, (token, 1.0))[0]
+    return _PREFIXED_SYMBOLS.get(token, _SCALED_SYMBOLS.get(token, (token, 1.0)))[0]
 
 
 _MICRO_SPELLINGS = str.maketrans({"\u00b5": "u", "\u03bc": "u"})
@@ -132,8 +154,8 @@ _MICRO_SPELLINGS = str.maketrans({"\u00b5": "u", "\u03bc": "u"})
 # ``dm`` (decimetre) over ``d`` (day). ``M`` is molarity and is normalized to
 # ``mol/L`` after parsing.
 UNIT_SYMBOLS = sorted(
-    [*_PREFIXED_SYMBOLS, *_PREFIXED_BASES, "min", "bar", "Pa", "dm", "m", "L"]
-    + ["d", "s", "h", "M", "K"],
+    [*_PREFIXED_SYMBOLS, *_PREFIXED_BASES, *_SCALED_SYMBOLS, "min", "bar", "Pa", "dm", "m", "L"]
+    + ["d", "s", "h", *_PREFIXED_MOLARITY, "K"],
     key=len,
     reverse=True,
 )
@@ -233,14 +255,16 @@ def _tokenize_word(word: str) -> Dimension | None:
 
 
 def _normalise_molarity(dim: Dimension) -> Dimension:
-    """Rewrite the molarity token ``M`` as ``mol/L`` so the ``mol/L`` and
-    ``M-1 s-1`` dialects resolve to the same group elements."""
+    """Rewrite the molarity tokens ``M`` / ``mM`` / ``uM`` as ``mol/L`` /
+    ``mmol/L`` / ``umol/L``, so the ``mol/L`` and ``M-1 s-1`` dialects resolve
+    to the same group elements."""
     md = dim.as_dict()
-    m = md.pop("M", None)
-    if m is None:
-        return dim
-    out = Dimension(md)
-    return out * Dimension({"mol": m, "L": -m})
+    out = Dimension()
+    for token, amount in _PREFIXED_MOLARITY.items():
+        m = md.pop(token, None)
+        if m is not None:
+            out = out * Dimension({amount: m, "L": -m})
+    return Dimension(md) * out
 
 
 def parse_units(text: str) -> Dimension | None:
@@ -266,6 +290,34 @@ def parse_units(text: str) -> Dimension | None:
         cannot fully consume, returns ``None`` (treated as *unknown* / skipped by
         the check) rather than raising.
     """
+    parsed = parse_scaled_units(text)
+    return None if parsed is None else parsed[0]
+
+
+def parse_scaled_units(text: str) -> tuple[Dimension, float] | None:
+    """Parse a unit string into its dimension and the number it carries.
+
+    A unit may be written with a number in it: ``"1000 m3/d"`` is a thousand
+    cubic metres a day, ``"1/(2 d)"`` half a per-day. :func:`parse_units` gives
+    only the dimension (``m^3/d``); a conversion needs the number too, which is
+    what this returns.
+
+    Parameters
+    ----------
+    text : str
+        A unit string, as :func:`parse_units` reads it.
+
+    Returns
+    -------
+    tuple of (Dimension, float) or None
+        The dimension and the numeric factor (1.0 for a unit without one), or
+        ``None`` where :func:`parse_units` gives ``None``.
+
+    Examples
+    --------
+    >>> parse_scaled_units("1000 m3/d")
+    (Dimension(m^3/d), 1000.0)
+    """
     if text is None:
         return None
     # Accept the display multiplication dot (U+00B7 '·', U+22C5 '⋅') as '*', so
@@ -277,11 +329,11 @@ def parse_units(text: str) -> Dimension | None:
     if s == "":
         return None
     if s == "-":
-        return DIMENSIONLESS
-    dim = _parse_product(s)
-    if dim is None:
+        return DIMENSIONLESS, 1.0
+    parsed = _parse_scaled_product(s)
+    if parsed is None:
         return None
-    return _normalise_molarity(dim)
+    return _normalise_molarity(parsed[0]), parsed[1]
 
 
 def _parse_product(s: str) -> Dimension | None:
@@ -291,17 +343,23 @@ def _parse_product(s: str) -> Dimension | None:
     right (``a/b/c`` == ``a.b^-1.c^-1``); parentheses group. Returns ``None`` if
     any word or the bracket structure is unparseable.
     """
+    parsed = _parse_scaled_product(s)
+    return None if parsed is None else parsed[0]
+
+
+def _parse_scaled_product(s: str) -> tuple[Dimension, float] | None:
+    """:func:`_parse_product`, with the product of the numbers it holds."""
     toks = _lex(s)
     if toks is None:
         return None
     parser = _ProductParser(toks)
     try:
-        dim = parser.parse()
+        dim, scale = parser.parse()
     except _ParseError:
         return None
     if parser.pos != len(toks):
         return None
-    return dim
+    return dim, scale
 
 
 class _ParseError(Exception):
@@ -342,36 +400,41 @@ class _ProductParser:
     def _peek(self):
         return self.toks[self.pos] if self.pos < len(self.toks) else None
 
-    def parse(self) -> Dimension:
-        dim = self._factor()
+    def parse(self) -> tuple[Dimension, float]:
+        """The dimension of the product read, and the product of its numbers."""
+        dim, scale = self._factor()
         while True:
             t = self._peek()
             if t == "/":
                 self.pos += 1
-                dim = dim / self._factor()
-            elif t == "*":
-                self.pos += 1
-                dim = dim * self._factor()
-            elif t is not None and t != ")":
-                # juxtaposition, e.g. "M-1 s-1" or "(..)(..)" -> multiply
-                dim = dim * self._factor()
+                d, f = self._factor()
+                dim, scale = dim / d, scale / f
+            elif t == "*" or (t is not None and t != ")"):
+                # "*", or juxtaposition, e.g. "M-1 s-1" or "(..)(..)" -> multiply
+                if t == "*":
+                    self.pos += 1
+                d, f = self._factor()
+                dim, scale = dim * d, scale * f
             else:
                 break
-        return dim
+        return dim, scale
 
-    def _factor(self) -> Dimension:
+    def _factor(self) -> tuple[Dimension, float]:
         t = self._peek()
         if t == "(":
             self.pos += 1
-            dim = self.parse()
+            inner = self.parse()
             if self._peek() != ")":
                 raise _ParseError("unbalanced parenthesis")
             self.pos += 1
-            return dim
+            return inner
         if t is None or t in ")/*":
             raise _ParseError("expected a unit word")
         self.pos += 1
+        if _NUMBER_RE.match(t):
+            # A number is dimensionless, but it scales the unit ("1000 m3/d").
+            return DIMENSIONLESS, float(t)
         word = _tokenize_word(t)
         if word is None:
             raise _ParseError(f"unparseable unit word {t!r}")
-        return word
+        return word, 1.0

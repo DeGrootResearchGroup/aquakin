@@ -275,6 +275,17 @@ def _scaling_cls(name, factor, kind="test_shared_kind"):
     return Scale
 
 
+@pytest.mark.parametrize("kind", ["species", "param", "const", "cond"])
+def test_registering_under_a_leaf_kind_is_refused(kind):
+    """The kernel reads every instance of a leaf kind as a leaf; a function
+    registered under one once made every model using it fail to load with an
+    unrelated ``TypeError`` / ``KeyError`` (#1344). It is refused at
+    registration, and the function stays unregistered."""
+    with pytest.raises(ValueError, match=f"KIND '{kind}' is already used by the kernel's leaves"):
+        register_rate_function(_scaling_cls("leafy", 2.0, kind=kind))
+    assert "leafy" not in registered_rate_functions()
+
+
 def test_registering_a_second_function_under_a_kind_already_registered_is_refused():
     """The batched kernel keys on KIND and the scalar closure on the class, so
     two functions sharing a KIND would evaluate differently on the two paths:
@@ -308,6 +319,34 @@ def test_unregistering_removes_it_from_the_grammar():
     assert "hill" not in registered_rate_functions()
     with pytest.raises(ParseError, match="Unknown function 'hill'"):
         parse_rate_expression("hill([A], K, 2.0)")
+
+
+def test_a_replace_copy_keeps_the_function_the_model_was_compiled_with():
+    """``dataclasses.replace`` rebuilds a model's batched kernel; it used to look
+    each kind up in the live registry, so after a re-registration the copy's
+    kernel gave the new function (10x) while its scalar closures kept the old
+    one (2x), and after an unregistration the copy raised a bare ``KeyError``
+    (#1344). Both evaluators now keep the function the AST holds."""
+    import dataclasses
+
+    from aquakin.core.compiler import compile_model
+    from aquakin.schema.loader import _yaml_to_spec
+
+    register_rate_function(_scaling_cls("scaled", 2.0, kind="test_scaled"))
+    text = """
+model: {name: t}
+species: [{name: A, default_concentration: 3.0}]
+reactions:
+  - {name: r, rate: "scaled([A])", stoichiometry: {A: -1}}
+"""
+    model = compile_model(_yaml_to_spec(text, "t"))
+    args = (model.default_concentrations(), model.default_parameters(), {}, 0)
+    register_rate_function(_scaling_cls("scaled", 10.0, kind="test_scaled"))
+    copy = dataclasses.replace(model, name="copy")
+    assert float(copy.rates(*args)[0]) == 6.0
+    assert float(copy.rate_callables[0](*args)) == 6.0
+    unregister_rate_function("scaled")
+    assert float(dataclasses.replace(model, name="again").rates(*args)[0]) == 6.0
 
 
 def test_unregistering_an_unknown_name_is_a_no_op():
