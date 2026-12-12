@@ -208,12 +208,11 @@ ever formed.
   `save_stages=`, implicit Euler leaves it off. Do not go back to a Newton recompute
   on the default path: it was the dominant backward cost (`docs/plant_performance.md`,
   "Saved-stage discrete-adjoint backward").
-- **`low_memory=True` is the one exception:** it drops the ~`n_stages`× dense buffer
-  and recomputes the stages by a fixed Newton scan (`newton_iters`). It is guarded to
-  the singly-diagonal ESDIRK shape (explicit first stage, constant γ — Kvaerno3 /
-  Kvaerno5); any other tableau falls back to the saved-stage path with a
-  `RuntimeWarning`. Users reach it through
-  `DifferentiationConfig(adjoint_low_memory=True)`.
+- **`low_memory=True` is the one exception:** it drops the ~`n_stages`× buffer, saves
+  each step's start (`_recording_step_start`) and replays the step with the forward's
+  own solver (`_EsdirkStages.replayed_stages`), so its stages are the forward's to
+  rounding; do not solve the stages afresh. FSAL solvers only (`_is_fsal`: Kvaerno3 /
+  4 / 5); any other raises `ValueError`. Users set `DifferentiationConfig(adjoint_low_memory=True)`.
 - **Explicit time dependence needs `time_dependent=True`** (time carried in the
   state). The default assumes an autonomous right-hand side (the stage times do not
   enter) and silently gives a wrong, possibly zero, gradient for a time-coupled
