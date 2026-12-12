@@ -305,3 +305,57 @@ def test_a_constant_given_as_an_integer_is_read_as_a_float():
     """``2**40`` squared overflows a 64-bit integer, not a float."""
     f = compile_time_expression("Q0*Q0", constants={"Q0": 1.0})
     assert float(f(0.0, {"Q0": 2**40})) == 2.0**80
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-inf", "Infinity", "1e999", float("nan")])
+def test_a_non_finite_plain_number_is_refused(value):
+    """A plain number that is not finite is refused, as text or as a float,
+    rather than compiled to a NaN or infinite constant (#1341)."""
+    with pytest.raises(TimeExpressionError, match=r"the flow: .* is not a finite number"):
+        compile_time_expression(value, what="the flow")
+    with pytest.raises(TimeExpressionError, match=r"the flow: .* is not a finite number"):
+        time_expression_reads(value, what="the flow")
+    # A finite number stays a constant that reads nothing.
+    assert float(compile_time_expression("1e3")(5.0)) == 1000.0
+    assert time_expression_reads("1e3") == ()
+
+
+@pytest.mark.parametrize(
+    ("text", "position"),
+    [
+        ("t + ", 4),
+        ("2 * foo(t)", 4),
+        ("sin(t, t)", 0),
+        ("t + q", 4),
+        ("t $ 2", 2),
+        ("", 0),
+    ],
+    ids=["eof", "unknown-function", "arity", "unknown-name", "tokenizer", "empty"],
+)
+def test_a_parse_error_carries_its_position_and_the_what_prefix(text, position):
+    """Every error of the language is located, as the rate language's are, and
+    the caller's ``what`` survives on a tokenizer error too (#1344)."""
+    with pytest.raises(TimeExpressionError, match=r"^the flow: ") as info:
+        compile_time_expression(text, what="the flow")
+    assert info.value.position == position
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["(" * 250 + "t" + ")" * 250, " + ".join(["t"] * 1200), "-" * 300 + "t"],
+    ids=["brackets", "flat-sum", "signs"],
+)
+def test_a_too_deep_expression_is_a_located_error_not_a_recursion_error(text):
+    """About 200 nested brackets, or a flat sum of 1 200 terms (a chain as deep),
+    raised a bare ``RecursionError`` that callers catching the language's error
+    did not handle (#1344)."""
+    with pytest.raises(TimeExpressionError, match="nested too deeply: more than 100 levels") as info:
+        compile_time_expression(text, what="the flow")
+    assert text[info.value.position] in "(+-t"
+
+
+def test_an_expression_at_the_depth_limit_still_compiles_and_differentiates():
+    text = "(" * 98 + "t * t" + ")" * 98
+    f = compile_time_expression(text)
+    assert float(f(3.0)) == 9.0
+    assert float(jax.grad(f)(3.0)) == 6.0

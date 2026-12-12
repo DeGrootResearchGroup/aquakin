@@ -385,3 +385,51 @@ def test_upstream_forward_mode_custom_vjp_message_still_matches():
     lowered = str(excinfo.value).lower()
     assert "forward-mode autodiff" in lowered
     assert "custom_vjp" in lowered
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        ({"rtol": 0.0}, "rtol and atol are both zero"),
+        ({"rtol": 0.0, "atol": 0.0}, "rtol and atol are both zero"),
+        ({"rtol": 10.0}, r"rtol must be finite, >= 0 and < 1; got 10.0"),
+        ({"rtol": float("nan")}, r"rtol must be finite, >= 0 and < 1; got nan"),
+        ({"rtol": -1e-6}, r"rtol must be finite, >= 0 and < 1; got -1e-06"),
+        ({"atol": float("nan")}, r"atol must be finite and >= 0; got nan"),
+        ({"atol": -1.0}, r"atol must be finite and >= 0; got -1.0"),
+        ({"atol": [1e-9, float("inf")]}, r"atol must be finite and >= 0; got an array containing \[inf\]"),
+    ],
+)
+def test_reactor_refuses_tolerances_no_solve_can_meet(model, cond, settings, message):
+    """Such tolerances once ran to the step budget (``StepBudgetError``, read as a
+    stiff transient) or, negative or above 1, returned a wrong answer (#1341)."""
+    with pytest.raises(ValueError, match=message):
+        BatchReactor(model, cond, settings=aquakin.SolverSettings(**settings))
+
+
+def test_a_zero_rtol_with_a_positive_atol_is_a_valid_pure_absolute_tolerance(model, cond):
+    """``rtol=0`` alone is refused only because the default ``atol`` is then zero
+    too; with an absolute tolerance the solve meets the closed form."""
+    reactor = BatchReactor(model, cond, settings=aquakin.SolverSettings(rtol=0.0, atol=1e-10))
+    C0 = model.default_concentrations()
+    sol = reactor.solve(C0, (0.0, 1.0))
+    k = float(model.default_parameters()[0])
+    assert float(sol.final[model.species[0]]) == pytest.approx(float(C0[0]) * jnp.exp(-k), rel=1e-7)
+
+
+def test_coerce_atol_refuses_a_negative_entry():
+    from aquakin.integrate._common import _coerce_atol
+
+    with pytest.raises(ValueError, match=r"got an array containing \[-1e-06\]"):
+        _coerce_atol(jnp.array([1e-6, -1e-6, 1e-6]), 3)
+
+
+def test_solve_refuses_nan_in_c0_and_params_naming_the_entry(model, cond):
+    """NaN in ``C0`` or ``params`` exhausted the step budget and was reported as
+    a stiff transient; it is refused up front, naming the entry (#1341)."""
+    reactor = BatchReactor(model, cond)
+    C0 = model.default_concentrations()
+    with pytest.raises(ValueError, match=f"C0 must be finite; got {model.species[1]}=nan"):
+        reactor.solve(C0.at[1].set(jnp.nan), (0.0, 1.0))
+    with pytest.raises(ValueError, match=f"params must be finite; got {model.parameters[0]}=inf"):
+        reactor.solve(C0, (0.0, 1.0), params=model.default_parameters().at[0].set(jnp.inf))

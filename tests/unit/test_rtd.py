@@ -162,3 +162,29 @@ def test_percentile_time_dead_time_gaussian():
     C = jnp.exp(-0.5 * ((t - 5.0) / 0.2) ** 2)
     z90 = 1.2815515655446004  # standard normal 0.9 quantile (t10 = tau - z sigma)
     assert float(rtd.percentile_time(t, C, 0.1)) == pytest.approx(5.0 - z90 * 0.2, abs=0.015)
+
+
+def _plug_flow_pulse():
+    """All of the tracer in one sample: zero spread at this sampling."""
+    t = jnp.linspace(0.0, 10.0, 101)
+    return t, jnp.zeros_like(t).at[50].set(1.0)
+
+
+def test_fit_tanks_in_series_refuses_a_response_with_no_spread():
+    """``1 / variance`` raised a bare ``ZeroDivisionError`` (#1344)."""
+    t, C = _plug_flow_pulse()
+    with pytest.raises(ValueError, match=r"has no spread .*no finite number of tanks"):
+        rtd.fit_tanks_in_series(t, C)
+
+
+def test_fit_dispersion_refuses_a_response_it_would_answer_with_its_search_bound():
+    """It returned its lower search bound, 1e-8, without comment (#1344)."""
+    t, C = _plug_flow_pulse()
+    with pytest.raises(ValueError, match="has no spread"):
+        rtd.fit_dispersion(t, C)
+    # Spread, but narrower than the search covers: a two-sample pulse a hair
+    # wide relative to its mean time.
+    t = jnp.asarray([0.0, 1.0e5, 1.0e5 + 1.0e-3, 2.0e5])
+    C = jnp.asarray([0.0, 1.0, 1.0, 0.0])
+    with pytest.raises(ValueError, match="narrower than a dispersion number of 1e-8"):
+        rtd.fit_dispersion(t, C)

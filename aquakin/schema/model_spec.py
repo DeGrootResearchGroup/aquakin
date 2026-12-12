@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import math
 import warnings
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 # The valid keys, specials and fractions below are defined once, in core, by the
 # runtime that consumes them, so the schema validators and the runtime builders
@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from aquakin.core.gases import GAS_LIBRARY as _GAS_LIBRARY
 from aquakin.core.gases import VALID_VOLATILE_FRACTIONS as _VALID_VOLATILE_FRACTIONS
 from aquakin.core.hints import did_you_mean
+from aquakin.core.parser import ParseError, parse_rate_expression
 from aquakin.core.ph_solver import check_activity_model
 from aquakin.core.precipitation import PH_SPECIALS as _PRECIP_PH_SPECIALS
 from aquakin.core.precipitation import VALID_PRECIP_FRACTIONS as _VALID_PRECIP_FRACTIONS
@@ -31,6 +32,26 @@ from aquakin.schema.precipitation import (
 # Re-exported: tests/unit/test_speciation_units_audit.py imports them from here.
 from aquakin.schema.precipitation import _is_power_of_ten as _is_power_of_ten
 from aquakin.schema.precipitation import _units_measure as _units_measure
+
+
+def _refuse_bool(value):
+    """Refuse a YAML ``true`` / ``false`` where a number belongs.
+
+    Pydantic's lax float takes a boolean as 1.0 / 0.0, so ``value: true`` would
+    load as a parameter of 1.0 without comment.
+    """
+    if isinstance(value, bool):
+        raise ValueError(f"expected a number, got the boolean {str(value).lower()}")
+    return value
+
+
+#: A number a model file may hold: finite (``.nan`` and ``.inf`` are refused, as
+#: is a value that overflows, ``1e999``) and not a boolean. Every numeric field
+#: of the schema uses it, so no NaN or infinity reaches a compiled model; a
+#: ``composition:`` content keeps its own finiteness check, which names the
+#: species and quantity, and refuses a boolean through ``_NotBool``.
+Real = Annotated[float, Field(allow_inf_nan=False), BeforeValidator(_refuse_bool)]
+_NotBool = Annotated[float, BeforeValidator(_refuse_bool)]
 
 
 class SpeciationUnitsWarning(UserWarning):
@@ -65,7 +86,7 @@ class SpeciesSpec(BaseModel):
     name: str
     description: str = ""
     units: str = "mol/L"
-    default_concentration: float = Field(default=0.0, ge=0.0)
+    default_concentration: Real = Field(default=0.0, ge=0.0)
     # Optional per-species content of conserved quantities, in the species' own
     # measure -- e.g. ``{COD: 1.0}`` for an organic (1 g COD per g COD),
     # ``{COD: -1.0}`` for dissolved oxygen, ``{COD: 1.0, N: i_XB}`` for biomass
@@ -74,7 +95,7 @@ class SpeciesSpec(BaseModel):
     # expression of parameters and numbers (the stoichiometry coefficient
     # language). ``None`` means not declared; ``{}`` declares a species that
     # carries none. A model declares it on every species or on none.
-    composition: dict[str, float | str] | None = None
+    composition: dict[str, _NotBool | str] | None = None
     # Leave this species' COD out of the lab-COD convention (what a COD test
     # measures): oxidized nitrogen, whose COD only closes the electron balance.
     excluded_from_lab_cod: bool = False
@@ -82,6 +103,23 @@ class SpeciesSpec(BaseModel):
     # carries, such as a digester headspace); see aquakin.core.phases. When
     # omitted, a name starting with ``X`` is particulate and any other soluble.
     phase: Literal["soluble", "particulate", "gas"] | None = None
+
+    @model_validator(mode="after")
+    def _name_readable_in_brackets(self) -> SpeciesSpec:
+        # A rate expression reads a species as ``[name]``; a name the parser
+        # does not read back as itself (empty, or holding a space or a bracket)
+        # could never be referenced.
+        try:
+            read = parse_rate_expression(f"[{self.name}]").species()
+        except ParseError:
+            read = set()
+        if read != {self.name}:
+            raise ValueError(
+                f"species name {self.name!r} cannot be written as '[name]' in a rate "
+                f"expression; use letters, digits, '_' and a trailing charge such as "
+                f"'NH4+' or 'SO4-2'"
+            )
+        return self
 
     @model_validator(mode="after")
     def _composition_entries(self) -> SpeciesSpec:
@@ -113,7 +151,7 @@ class ConditionSpec(BaseModel):
     name: str
     description: str = ""
     units: str = ""
-    default: float = 0.0
+    default: Real = 0.0
 
 
 _VALID_TRANSFORMS = ("none", "positive_log", "logit")
@@ -134,9 +172,9 @@ class PriorSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     dist: str = "gaussian"
-    mean: float | None = None
-    std: float | None = None
-    range: tuple[float, float] | None = None
+    mean: Real | None = None
+    std: Real | None = None
+    range: tuple[Real, Real] | None = None
 
     @model_validator(mode="after")
     def _validate(self) -> PriorSpec:
@@ -187,8 +225,8 @@ class TemperatureCorrectionSpec(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    theta: float | str
-    ref_T: float
+    theta: Real | str
+    ref_T: Real
     condition: str = "T"
 
     @model_validator(mode="after")
@@ -207,10 +245,10 @@ class ParameterSpec(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    value: float
+    value: Real
     units: str = ""
     description: str = ""
-    bounds: tuple[float, float] | None = None
+    bounds: tuple[Real, Real] | None = None
     transform: str = "none"
     prior: PriorSpec | None = None
     temperature: TemperatureCorrectionSpec | None = None
@@ -239,6 +277,31 @@ class ParameterSpec(BaseModel):
             raise ValueError(f"transform 'positive_log' requires value > 0; got {self.value}")
         if self.transform == "logit" and not (0.0 < self.value < 1.0):
             raise ValueError(f"transform 'logit' requires 0 < value < 1; got {self.value}")
+        if self.bounds is not None:
+            low, high = self.bounds
+            if self.transform == "positive_log" and low <= 0.0:
+                raise ValueError(
+                    f"transform 'positive_log' requires bounds above 0, whose log is "
+                    f"finite; got {self.bounds}"
+                )
+            if self.transform == "logit" and not (low >= 0.0 and high <= 1.0):
+                raise ValueError(
+                    f"transform 'logit' maps onto (0, 1), so its bounds must lie in "
+                    f"[0, 1]; got {self.bounds}"
+                )
+        return self
+
+    @model_validator(mode="after")
+    def _prior_centred_within_bounds(self) -> ParameterSpec:
+        if self.prior is None or self.bounds is None:
+            return self
+        mean, _ = self.prior.resolved()
+        low, high = self.bounds
+        if not (low <= mean <= high):
+            raise ValueError(
+                f"the prior is centred on {mean}, outside the parameter's bounds "
+                f"{self.bounds}, which no fit can reach"
+            )
         return self
 
 
@@ -266,7 +329,7 @@ class ReactionSpec(BaseModel):
     # participating coefficients must be numeric literals (their balance is solved
     # numerically at compile time), and every participating species must carry the
     # relevant ``composition:`` content.
-    stoichiometry: dict[str, float | str] = Field(default_factory=dict)
+    stoichiometry: dict[str, Real | str] = Field(default_factory=dict)
     # Conserved quantities (e.g. ``[COD, N, P]``) used to solve any ``auto``
     # coefficient in this reaction. ``None`` (the default) falls back to the
     # model-level ``conserved_for``.
@@ -310,7 +373,7 @@ class TotalSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     species: str
-    molar_mass: float = Field(gt=0.0)
+    molar_mass: Real = Field(gt=0.0)
 
 
 class StrongIonSpec(BaseModel):
@@ -321,8 +384,8 @@ class StrongIonSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     species: str
-    molar_mass: float = Field(gt=0.0)
-    charge: float = Field(gt=0.0)
+    molar_mass: Real = Field(gt=0.0)
+    charge: Real = Field(gt=0.0)
 
 
 class SpeciationSpec(BaseModel):
@@ -339,7 +402,7 @@ class SpeciationSpec(BaseModel):
     field: str = "pH"
     temperature_field: str = "T"
     temperature_units: str = "celsius"
-    z_cation_eq: float | dict[str, str] = 0.0
+    z_cation_eq: Real | dict[str, str] = 0.0
     n_iter: int = Field(default=40, ge=1)
     activity_model: str = "none"
     # If set, also produce the self-consistent solution ionic strength under this
@@ -378,11 +441,11 @@ class GasEntrySpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     gas: str
-    molar_mass: float = Field(gt=0.0)
+    molar_mass: Real = Field(gt=0.0)
     volatile_fraction: str | None = None
-    henry: float | None = Field(default=None, gt=0.0)
-    henry_temperature: float | None = None
-    kL_ratio: float | None = Field(default=None, gt=0.0)
+    henry: Real | None = Field(default=None, gt=0.0)
+    henry_temperature: Real | None = None
+    kL_ratio: Real | None = Field(default=None, gt=0.0)
 
     @model_validator(mode="after")
     def _validate(self) -> GasEntrySpec:
@@ -508,7 +571,7 @@ class PositivityLimiterSpec(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    threshold: float = Field(default=1.0e-3, gt=0.0)
+    threshold: Real = Field(default=1.0e-3, gt=0.0)
     exclude: list[str] = Field(default_factory=list)
 
 
@@ -528,9 +591,9 @@ class MineralIonSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     species: str | None = None
-    molar_mass: float = Field(default=1.0, gt=0.0)
+    molar_mass: Real = Field(default=1.0, gt=0.0)
     count: int = Field(gt=0)
-    charge: float = Field(ge=0.0)
+    charge: Real = Field(ge=0.0)
     fraction: str | None = None
 
 
@@ -564,14 +627,28 @@ class MineralSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
-    pKsp: float
-    order: float = Field(default=1.0, gt=0.0)
-    dH_sp: float = 0.0  # enthalpy of dissolution (J/mol); van't Hoff Ksp(T)
+    pKsp: Real
+    order: Real = Field(default=1.0, gt=0.0)
+    dH_sp: Real = 0.0  # enthalpy of dissolution (J/mol); van't Hoff Ksp(T)
     mode: str = "kinetic"  # "kinetic" (default) or "equilibrium"
     supersaturation_form: str = "power"  # kinetic mode: "power" or "bounded"
     ions: list[MineralIonSpec] = Field(min_length=1)
     solid: str | None = None  # precipitate species
     rate_constant: ParameterSpec | None = None  # crystallisation rate coefficient
+
+    @model_validator(mode="after")
+    def _ions_listed_once(self) -> MineralSpec:
+        seen = set()
+        for ion in self.ions:
+            key = (ion.species, ion.fraction)
+            if key in seen:
+                what = ion.species if ion.species is not None else ion.fraction
+                raise ValueError(
+                    f"mineral '{self.name}' lists the ion {what!r} twice; give it once, "
+                    f"with its 'count' in the formula"
+                )
+            seen.add(key)
+        return self
 
     @model_validator(mode="after")
     def _validate_mode(self) -> MineralSpec:
@@ -633,7 +710,7 @@ class PrecipitationSpec(BaseModel):
     temperature_field: str = "T"
     temperature_units: str = "celsius"
     activity_model: str = "none"
-    ionic_strength_offset: float = Field(default=0.0, ge=0.0)
+    ionic_strength_offset: Real = Field(default=0.0, ge=0.0)
     # If set, read the ionic strength for the activity coefficients from this
     # condition field (e.g. a speciation block's ``ionic_strength_field``)
     # instead of ``ionic_strength_offset`` + the mineral ions -- so the pH and
@@ -682,6 +759,26 @@ def _check_composition_declared(species: list[SpeciesSpec]) -> None:
             f"a model declares it on every species or on none (write `composition: {{}}` "
             f"for a species that carries no conserved quantity)"
         )
+
+
+def _check_no_namespace_dots(spec: ModelSpec) -> None:
+    """Refuse a ``.`` in a reaction or parameter name.
+
+    A reaction-local parameter is stored as ``<reaction>.<name>``, so a dot in
+    either part, or in a model-level name, can make two parameters share a key
+    (``R1.k`` at model level and ``k`` local to ``R1``) or make a rate read
+    another reaction's parameter.
+    """
+    names = [("model-level parameter", p) for p in spec.parameters]
+    for rxn in spec.reactions:
+        names.append(("reaction", rxn.name))
+        names += [(f"parameter of reaction '{rxn.name}'", p) for p in rxn.parameters]
+    for what, name in names:
+        if "." in name:
+            raise ValueError(
+                f"{what} {name!r} contains '.', which separates a reaction from its "
+                f"local parameters ('<reaction>.<name>'); rename it"
+            )
 
 
 class ModelSpec(BaseModel):
@@ -751,6 +848,7 @@ class ModelSpec(BaseModel):
         if len(set(reaction_names)) != len(reaction_names):
             raise ValueError(f"Duplicate reaction names: {reaction_names}")
 
+        _check_no_namespace_dots(self)
         species_set = set(species_names)
         for rxn in self.reactions:
             for sp in rxn.stoichiometry:

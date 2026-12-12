@@ -37,7 +37,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.hints import did_you_mean
-from aquakin.core.lexer import Token
+from aquakin.core.lexer import Token, located, prefixed
 from aquakin.core.time_expr import RESERVED, ClosureParser, check_constant_names
 from aquakin.plant.measures import KEYWORDS, measure_map, weights_at
 
@@ -111,9 +111,11 @@ class _LawParser(ClosureParser):
         self.expect("RBRACK")
         if self.species_index and name.value not in self.species_index:
             hint = did_you_mean(name.value, list(self.species_index))
-            raise ControlLawError(
+            raise located(
+                ControlLawError,
                 f"'[{name.value}]' at position {token.pos} is not a species of the sensed "
-                f"model.{hint}"
+                f"model.{hint}",
+                token.pos,
             )
         if name.value not in self.species:
             self.species.append(name.value)
@@ -248,11 +250,11 @@ def compile_law(text: str, constants: Mapping[str, float], model=None, *, what: 
         "measurement channel)",
         error=ControlLawError,
     )
-    parser = _LawParser(text, constants, model.species_index if model is not None else {})
     try:
+        parser = _LawParser(text, constants, model.species_index if model is not None else {})
         fn = parser.parse()
     except ControlLawError as exc:
-        raise ControlLawError(f"{what}: {exc.args[0]}") from None
+        raise prefixed(exc, what) from None
     read = [f"[{s}]" for s in parser.species] + parser.channels
     if read and model is None:
         raise ControlLawError(

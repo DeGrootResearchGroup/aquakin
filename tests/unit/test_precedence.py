@@ -203,3 +203,37 @@ def test_a_trailing_token_error_carries_its_position():
     with pytest.raises(ValueError, match="unexpected 'b' at position 2") as excinfo:
         read("a b")
     assert excinfo.value.position == 2
+
+
+@pytest.mark.parametrize(
+    ("text", "position"),
+    [
+        ("(" * 150 + "a" + ")" * 150, 100),
+        ("-" * 150 + "a", 100),
+        ("a" + " + a" * 150, 400),
+        ("a" + " * a" * 150, 400),
+        # A power and its exponent's sign slot are a level each.
+        ("a" + "**a" * 150, 300),
+    ],
+    ids=["brackets", "signs", "sum", "product", "powers"],
+)
+def test_a_tree_deeper_than_the_limit_is_refused_where_it_goes_too_deep(text, position):
+    """Each reader of the tree recurses once per level, so a deep one raised a
+    bare ``RecursionError`` (#1344); every way of nesting is counted, and the
+    language's own error names the token at level 101."""
+    from aquakin.core.precedence import MAX_DEPTH
+
+    assert MAX_DEPTH == 100
+    with pytest.raises(ValueError, match="nested too deeply: more than 100 levels") as info:
+        read(text)
+    assert info.value.position == position
+
+
+def test_a_tree_at_the_limit_parses_and_the_depth_unwinds():
+    """100 levels parse; and since each rule restores the depth it entered at,
+    side-by-side nests do not add up (each is 96 levels deep under a chain of four)."""
+    deep = "(" * 95 + "a" + ")" * 95
+    assert read("(" * 99 + "a" + ")" * 99) == "a"
+    assert read(deep) == "a"
+    assert read(" + ".join([deep] * 5)) == "(+ (+ (+ (+ a a) a) a) a)"
+    assert read("a" + " + a" * 98).count("+") == 98

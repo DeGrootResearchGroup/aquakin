@@ -930,7 +930,32 @@ def solve_ph(
     cb = _ChargeBalance(K, totals, strong_anion_eq, z_cation_eq, out_shape)
     # Two solver regimes, selected by the (static) activity model.
     if activity_model == "none":
-        return _solve_ph_ideal(cb, h_init, n_iter, ionic_strength_strong, return_ionic_strength)
-    return _solve_ph_activity(
-        cb, T_kelvin, h_init, n_iter, activity_model, ionic_strength_strong, return_ionic_strength
-    )
+        result = _solve_ph_ideal(cb, h_init, n_iter, ionic_strength_strong, return_ionic_strength)
+    else:
+        result = _solve_ph_activity(
+            cb,
+            T_kelvin,
+            h_init,
+            n_iter,
+            activity_model,
+            ionic_strength_strong,
+            return_ionic_strength,
+        )
+    inputs = (strong_anion_eq, z_cation_eq, T_kelvin, ionic_strength_strong, *totals.values())
+    return _propagate_non_finite(result, inputs)
+
+
+def _propagate_non_finite(result, inputs):
+    """Return NaN wherever an input to the solve is NaN or infinite.
+
+    The bracketed iteration has no root to find for a non-finite input, and it
+    would return the edge of its bracket (pH 40 or -20) as if it had one: a NaN
+    temperature would then saturate every pH switch instead of propagating. At
+    finite inputs the mask is all false and the result is returned bit for bit.
+    """
+    bad = jnp.zeros((), dtype=bool)
+    for value in inputs:
+        bad = bad | ~jnp.isfinite(jnp.asarray(value, dtype=float))
+    if isinstance(result, tuple):
+        return tuple(jnp.where(bad, jnp.nan, r) for r in result)
+    return jnp.where(bad, jnp.nan, result)
