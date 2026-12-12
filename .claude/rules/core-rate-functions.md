@@ -99,9 +99,12 @@ there is no per-node `compile`. That one `op` is the single source of truth:
 So adding a domain-function node is a *single* edit — define the class — rather
 than coordinated edits across `nodes.py`, `parser._FUNCTIONS`,
 `vector_kernel._KERNELS` and the interner. `PowerNode` keeps one special case: a
-*constant* exponent interns to the `powc` kernel (a kernel-internal variant that
-holds the exponent static so its JVP stays finite at base 0); the `powc` kernel
-is `PowerNode.op` itself, so even it cannot drift.
+literal exponent interns to the `powc` kernel (a kernel-internal variant that
+holds the exponent static, so `safe_pow` takes its single-`**` branch); the
+`powc` kernel is `PowerNode.op` itself, so even it cannot drift. Any other
+exponent (a parameter, `-2`, `(n - 1)`) is a traced pool value with an explicit
+zero tangent, and `safe_pow`'s exponent guard is what keeps its forward
+derivative finite at a negative base: do not move that guard into the kernel.
 
 A **leaf** node (`ConstantNode`, `SpeciesNode`, `ParamNode`, `ConditionNode`)
 carries a literal payload rather than a kernel, so it keeps its own `compile` and

@@ -21,6 +21,337 @@ Granular per-change logging (Changed / Fixed / Deprecated / Removed, relative to
 
 <!-- towncrier release notes start -->
 
+## [0.6.0] - 2026-12-12
+
+This release puts instruments and logged data in a plant's control loops: a
+`Sensor` unit with a response time, range and measurement noise, recycle pumps
+that follow a controller, `RecordedSignal` to drive a plant from logged control
+signals, and BSM1 under its published closed-loop control with the benchmark's
+sensors. A new structural identifiability toolkit proves which parameters and
+initial states an experiment determines, which combinations it determines when
+some are not identifiable, and which sensor sets suffice. Long dynamic runs
+compile once per time window and evaluate in seconds rather than minutes. The
+flowsheet editor now answers only the page it opened (see Security), and has a
+plant settings panel.
+
+Some changes need attention when upgrading: `load_bsm1_influent` now returns the
+benchmark's own influent series, so dynamic BSM1 results change; a solve that
+sets `rtol` without `atol` gives slightly different numbers; `asm3_2step_n2o`
+replaces `q_AOB_N2O_NN` and `q_AOB_N2O_ND` by reduction factors; the ESDIRK
+adjoint functions no longer take `newton_iters`; a custom unit's
+`reaction_volumes` and `gas_export` must trace under `jax.vmap`; and a page of
+the editor reloaded in the browser must be opened again from the printed
+address. `wats_sewer`'s anoxic results move by about 0.1%.
+
+### Added
+
+- A reaction can acknowledge a conservation imbalance a convention explains, with
+  a written reason per quantity:
+  `conservation_acknowledged: {COD: "the biogas leaves through the headspace"}`.
+  `check_conservation()` and `check_nitrogen()` then leave it out unless
+  `include_acknowledged=True`, the assistant's `check_model` tool lists it apart
+  from the findings, and an acknowledgement that covers no imbalance warns
+  `ConservationAcknowledgementWarning`. ADM1 acknowledges COD on its gas-transfer
+  and gas-outflow reactions, so its conservation check is now clean. ([#1000](https://github.com/DeGrootResearchGroup/aquakin/issues/1000))
+
+- A `Sensor` puts an instrument's response time in a control loop: it passes a
+  species or a measured channel (`TSS`, `NOx`, ...) of any stream, a mixer's
+  outlet or a settler's effluent included, through first-order lags in series,
+  clips the result to the instrument's range and publishes it as a signal. A
+  `PIController` controls that reading with `measured_signal=`, and an
+  `Aeration` or `DosingUnit` loop whose `sensor=` names the sensor reads it. Given
+  a signal to lag instead of a stream, a `Sensor` models an actuator. Its time
+  constant is a plant parameter, so gradients run through it, and flowsheet files,
+  the catalogue and the editor take the new unit and setting. ([#1148](https://github.com/DeGrootResearchGroup/aquakin/issues/1148))
+
+- Plant identifiability with an uncertain initial state:
+  `plant_fisher_information` and `plant_rank_sensor_sets` take
+  `free_ic=FreeICConfig([...])`, as `plant.calibrate` does, so pools a run does
+  not know at its start (a tank's biomass when a campaign begins on a running
+  plant) are estimated alongside the parameters, in log space, one set per run.
+  Both modes support it. In the default forward mode,
+  `plant.solve_sensitivity(..., wrt_initial=["unit.species", ...])` gives the
+  sensitivity to those initial states from the same solve as the parameters'. ([#1257](https://github.com/DeGrootResearchGroup/aquakin/issues/1257))
+
+- A recycle pump can follow a controller: `SetpointSplitter(flow_signals={"nitrate": "Qa"})`
+  pumps the flow a control signal gives (a `PIController` with `signal_name="Qa"`,
+  whose limits are the pump's range), so BSM1's nitrate loop on the internal
+  recycle runs as published. The recycle flows stay exact at every step, a
+  gradient with respect to the controller's setpoint or gains runs through the
+  pump, and flowsheet files and the editor take the new setting. The control
+  sections of the user guide are now their own page, "Control loops".
+
+  `aquakin.plant.bsm.build_bsm1_closed_loop` builds BSM1 under its default
+  control: oxygen in tank 5 on kLa₅ and nitrate in tank 2 on the internal
+  recycle, with the benchmark's tuning, offsets and limits and ideal sensors. It
+  reproduces the closed-loop steady state of the BSM1 report.
+  `bsm1_do_aeration` gives the DO loop on its own, to use with `build_bsm1` or
+  with another model's oxygen species. ([#1274](https://github.com/DeGrootResearchGroup/aquakin/issues/1274))
+
+- `build_bsm1_closed_loop(sensors="benchmark")` runs BSM1's default closed loop with the instruments of the BSM1 report rather than ideal ones: a class A dissolved-oxygen sensor in tank 5, a class B0 nitrate sensor in tank 2 and the kLa₅ actuator, each a `Sensor` unit of the plant. `noise={"do": ..., "nitrate": ...}` takes the benchmark's unit-variance noise as `NoiseRecord`s and scales it to 2.5 % of each sensor's range. The closed-loop steady state is unchanged.
+
+  Any `Sensor` can add measurement noise to its reading: give it `noise=NoiseRecord(t, value)`, samples on the plant's clock in the reading's units, interpolated linearly and added before the range clip, as the IWA benchmark sensors add theirs. `read_noise_record` and `write_noise_record` read and write a record as a table with the columns `t` and `value`, and a saved flowsheet keeps it in `data/` beside the spec, its content in the spec's fingerprint. ([#1275](https://github.com/DeGrootResearchGroup/aquakin/issues/1275))
+
+- The flowsheet editor has a plant settings panel, shown in the Plant tab while
+  no unit is selected: the plant's time unit, temperature model, recycle passes,
+  recycle tolerance and recycle iteration cap, each applied as it is changed and
+  taken back by Undo. The unit catalogue describes these options
+  (`aquakin.plant.catalog.plant_options`, and `plant_options` in the worker's
+  `catalog` reply), with their defaults read from the spec
+  (`aquakin.plant.spec.option_defaults`). The study dialog also offers an
+  integrator's `colored_jacobian` as a choice of auto, true or false. ([#1296](https://github.com/DeGrootResearchGroup/aquakin/issues/1296))
+
+- New shipped model `asm3_2step_n2o_nhx`: `asm3_2step_n2o` with ammonia oxidation
+  on total ammonium (affinity 0.7 g N/m3, as in Sumo2 and Sumo4N) instead of free
+  ammonia, for mainstream plants. The published free-ammonia affinity of
+  Pocquet et al. (2016) was estimated at pH 8.3 and 28 °C; at mainstream pH and
+  temperature it starves the ammonia oxidizers, and `asm3_2step_n2o` does not
+  nitrify in BSM1. In the source study's nitritation tests both models give the
+  same N2O emission factors, and the validation against them now covers
+  `asm3_2step_n2o` and `asm3_2step_n2o_nhx` as well as `asmn_n2o`. ([#1305](https://github.com/DeGrootResearchGroup/aquakin/issues/1305))
+
+- A `PIController`, a feedback `DosingUnit` and `build_bsm1_closed_loop`'s
+  nitrate loop can hold a measurement channel (`NOx`, `TKN`, `TSS`, ...) as
+  well as a species, as a `Sensor` already could. A model that splits nitrite
+  from nitrate runs the BSM1 nitrate loop on nitrite plus nitrate, as ASM1's
+  `SNO` is, with `build_bsm1_closed_loop(model, nitrate_species="NOx", ...)`. ([#1311](https://github.com/DeGrootResearchGroup/aquakin/issues/1311))
+
+- A plant can be driven by its logged control signals. `RecordedSignal` publishes
+  a `SignalRecord` of samples `(t, value)` on the signal bus, interpolated
+  linearly and held at its end values, and an actuator reads it by name as it
+  reads a controller's output: `Aeration(kla_signal=...)`, a splitter's
+  `flow_signals`, a signal-driven dose. `read_signal_record` reads a record from a
+  CSV table with the columns `t` and `value`; a saved flowsheet keeps it as such
+  a table in `data/` beside the spec, and the editor's palette offers the unit. ([#1312](https://github.com/DeGrootResearchGroup/aquakin/issues/1312))
+
+- A `simulate`, `scenarios`, `fisher`, `calibrate`, `profile` or `rank` study of a
+  flowsheet takes an `integrator:` block: the tolerances `rtol` and `atol`,
+  `order`, `factormax`, `dtmax`, `max_steps` and `colored_jacobian` and, where the
+  study differentiates the solve, `adjoint_max_steps`. A long dynamic run can now
+  raise its step budget (`integrator: {max_steps: 100000000}`). Changing the
+  settings makes the results stale; a study without them keeps its fingerprint.
+
+- A flowsheet file can name the plant's temperature model:
+  `options: temperature_model: heat_balance` gives every finite-volume unit a
+  first-order heat balance (`HeatBalanceTemperature`), as
+  `build_bsm2(temperature_model=HeatBalanceTemperature())` does, and `algebraic`
+  (the default) keeps the instantaneous flow-weighted mixing. `Plant.to_spec`
+  writes it and `Plant.from_spec` reads it, so a heat-balance plant now saves and
+  rebuilds where it used to be refused. A flowsheet that leaves it out keeps its
+  fingerprint, so studies of it stay current.
+
+- `ActivatedSludgeTank`: one activated-sludge tank divided into zones in series,
+  each with its volume and either aerated (at the tank's aeration, or its own
+  kLa or dissolved-oxygen setpoint) or anoxic, with an optional internal recycle
+  from the last zone to an earlier one. It is built as one CSTR per zone, so
+  every zone's results, parameters and DO control are those of a CSTR. The
+  flowsheet editor offers it as "Activated sludge tank", with the zones as a
+  table in its form, and a flowsheet file saves it as one `activated_sludge_tank`
+  unit.
+
+- `IFASUnit` / `MBBRUnit` take an `advection_scheme`: `"limited"` carries the
+  attached species of a growing film (`dynamic_thickness=True`) with a
+  second-order, van Albada-limited (MUSCL) scheme held to `biofilm_density`,
+  instead of first-order upwinding. A stratified film then needs far fewer
+  layers: on the IWA multispecies benchmark, 20 layers bring the heterotroph
+  coverage within 4% of the converged film (upwinding: 8%), and 48 within 0.1%.
+  Upwinding remains the default, so existing results do not change.
+  `aquakin.integrate.finite_volume.limited_face_values` exposes the limited
+  reconstruction behind `limited_upwind_flux`.
+
+- `IntegratorConfig` takes `rtol` and `atol`. Given, they replace the tolerances
+  of `Plant.solve`, `Plant.adjoint_trajectory` and `SolverSettings`, so a caller
+  that takes only an integrator, such as `calibrate_plant` or the reverse-mode
+  `plant_fisher_information`, can set the solve's tolerances.
+
+- `aquakin.core.rational.rational_system` writes a model's reaction term as an
+  exact rational system (rational coefficients, `fractions.Fraction`) at fixed
+  operating conditions, the starting point of a structural identifiability
+  analysis. Parameters can be held at known values, rewritten by an exact
+  reparameterization (`substitutions=`), and `min` / `max` are written as the
+  branch active at a given operating point. Twelve shipped kinetic models export,
+  `asm3_2step_n2o` and `asmn_n2o` included; models with a charge-balance pH or a
+  precipitation block are refused.
+  `aquakin.core.structural_identifiability.local_identifiability` then tests
+  which parameters and initial states a batch experiment with given measured
+  species can identify, by an exact rank test whose full-rank result is a proof,
+  and `to_structural_identifiability_jl` writes the same experiment for
+  StructuralIdentifiability.jl.
+
+- `aquakin.core.symmetries` proves the structural identifiability verdicts of a
+  batch experiment. `find_symmetries` finds the affine transformations of states
+  and parameters that leave the measured species unchanged (translations of
+  states no rate reads, joint scalings, shifts between composition factors) and
+  proves each one exactly; `certify` combines them with `local_identifiability`
+  into a certificate: when they span the rank test's deficiency, the rank is
+  exact and every parameter and initial state is proved identifiable or not, with
+  the symmetry that moves each non-identifiable one. Every case of ASM1, ASM3, the
+  two-step nitrification ASM3 and both N2O models is proved this way.
+
+- `aquakin.core.parametric_symmetries` finds output symmetries whose
+  coefficients are polynomials in the parameters, which an affine search
+  misses: for example, with TKN measured, the field that trades one inert
+  fraction for another at a rate set by their nitrogen contents.
+  `prove_identifiability` runs both searches and certifies the rank test's
+  verdicts. `verify_symmetry` and `certify` accept the new `PolynomialSymmetry`,
+  and `certify_sensor_sets` uses `prove_identifiability`, so the sensor sets
+  that include TKN are now proved for ASM3.
+
+- `aquakin.core.identifiable_functions` says what a batch experiment determines
+  when some parameters are not identifiable. `identifiable_functions` finds the
+  combinations every proved output symmetry leaves unchanged, such as
+  `(1 - fSI)*KX` and `KALK/x0[SALK]` for ASM3 with its online probes, proves each
+  one exactly, and shows the set complete when their gradients reach the rank
+  test's rank. `reparameterize` fixes one coordinate per symmetry (a parameter at
+  a chosen value, or an initial state taken as known) and certifies that
+  everything left is identifiable. `fix_parameters` (in `aquakin.core.rational`)
+  holds parameters of an exported system at known values.
+
+- `aquakin.core.sensor_sets` finds the minimal sets of measured species that make
+  chosen parameters and initial states structurally identifiable. `sensor_lattice`
+  screens every subset of the candidate sensors with the rank test, computing
+  each candidate's rows once; `certify_sensor_sets` proves the minimal sufficient
+  sets and the largest insufficient ones, which by monotonicity proves the verdict
+  for every subset of the candidates.
+
+- The structural identifiability tools accept measured quantities that are not a
+  single species, so a soluble COD or a TKN can be a sensor.
+  `aquakin.plant.composition_expression(model, "TKN")` writes a composition
+  channel (COD, TKN, NOx, TN, TP; `phase="soluble"` for a filtered sample) as an
+  exact expression of the species and the composition parameters, from the
+  model's declared composition and with the species the channel measures;
+  `rational_system(..., observables={"TKN": ...})` takes it, and
+  `local_identifiability`, `find_symmetries`, `certify`, `sensor_lattice` and the
+  StructuralIdentifiability.jl writer take an observable's name wherever they take
+  a species.
+
+### Changed
+
+- `check_conservation` counts the N2 gas that denitrification releases in a model
+  that does not track N2 (ASM1, `wats_sewer`), as `check_nitrogen` already did:
+  its nitrogen and its COD (the nitrate's COD plus 40/14 g COD/g N) are a product,
+  so ASM1's anoxic growth is no longer reported. It takes `nitrate=` to name the
+  nitrate species, as `check_nitrogen` does. `wats_sewer` now writes the nitrate
+  electron equivalent as the exact 40/14 instead of the rounded 2.86, so it
+  conserves COD exactly; its anoxic results move by about 0.1%. ([#1000](https://github.com/DeGrootResearchGroup/aquakin/issues/1000))
+
+- When you leave `atol` unset, its default now follows `rtol`: each state's
+  absolute tolerance is `rtol` times its typical magnitude, in `Plant.solve` and
+  every reactor. Tightening `rtol` now makes a solve, and a gradient through it,
+  more accurate. Before, the absolute floor stayed at 1e-6 of each magnitude, so
+  an `rtol` below 1e-6 changed little (a recycle-loop gradient stayed 0.3% off at
+  `rtol=1e-9`). Results at the default `rtol=1e-6` are unchanged; a solve that
+  sets a tighter or looser `rtol` without `atol` gives slightly different numbers. ([#1263](https://github.com/DeGrootResearchGroup/aquakin/issues/1263))
+
+- `load_bsm1_influent` now returns the benchmark's own dry-weather, rain and storm
+  influent series in place of synthesized ones with the same statistical profile,
+  so dynamic BSM1 results compare directly with the published ones: open-loop
+  BSM1 on the dry-weather influent reproduces the benchmark's average effluent
+  to within 0.05 % and its EQI to within 0.01 %. Any dynamic BSM1 result computed
+  with an earlier version will change. The BSM1 project template's dry-weather
+  study now uses the same series. ([#1286](https://github.com/DeGrootResearchGroup/aquakin/issues/1286))
+
+- A plant now keeps at most eight compiled programs in each of its own solve
+  stores (the dynamic solves and the steady-state solves), dropping the least
+  recently used first. A loop that changes a setting the solve is compiled for,
+  such as a tolerance sweep or a growing `t_eval`, used to keep every program,
+  at 0.1 to 1 GB each on BSM2. A dropped program is compiled again if it is
+  needed, so results are unchanged. ([#1295](https://github.com/DeGrootResearchGroup/aquakin/issues/1295))
+
+- `asm3_2step_n2o`: the N2O production rates of the NN and ND pathways are now
+  the HAO rate times the published reduction factors, as Pocquet et al. (2016)
+  define them, so they follow the HAO rate with temperature. The parameters
+  `q_AOB_N2O_NN` and `q_AOB_N2O_ND` are replaced by `eta_AOB_NN` (0.0015) and
+  `eta_AOB_ND` (0.25). Results at 20 °C are unchanged; away from 20 °C the N2O
+  rates scale as the HAO rate does (at 15 °C they are 0.63 times their former
+  values). ([#1305](https://github.com/DeGrootResearchGroup/aquakin/issues/1305))
+
+- In the flowsheet editor, Backspace (the delete key of a Mac keyboard) now
+  removes the selected units and wires, like Delete, while the canvas has the
+  focus. You no longer need fn-delete on a Mac.
+
+- On a Mac, the installer now puts the **aquakin** app in `/Applications` when
+  your account is an administrator's, and removes the copy an earlier install
+  left in `~/Applications`. Other accounts still get it in `~/Applications`.
+
+### Removed
+
+- `esdirk_adjoint_solve` and `esdirk_adjoint_trajectory` no longer take
+  `newton_iters`: the low-memory backward pass replays the forward step rather
+  than re-solving its stages, so it has no Newton iteration count of its own.
+  The low-memory mode now refuses, by name, a solver that does not carry its
+  last stage into the next step (every Kvaerno solver does), where it used to
+  fall back with a warning for any tableau outside the Kvaerno3 / Kvaerno5 shape. ([#1302](https://github.com/DeGrootResearchGroup/aquakin/issues/1302))
+
+### Fixed
+
+- The plant evaluations compute each quantity once over every save time instead
+  of once per save time: `sludge_metrics` (and so `plant.sludge_age`,
+  `evaluate_plant` and `evaluate_bsm2`) its influent, and `plant.mass_balance`,
+  `evaluate_plant` (so `evaluate_bsm1` and `evaluate_bsm2`) and
+  `dose_flow_series` the influent, a signal-driven dose, the reaction and
+  aeration volumes and a digester headspace's vented gas. On a long run saved
+  every 15 minutes the per-time loops took minutes, and on a 609-day BSM2 run
+  (about 35,000 save times) `sludge_metrics` compiled past 36 GB of memory; the
+  time no longer grows with the number of save times. The values are unchanged
+  to rounding. A custom unit's `reaction_volumes` and `gas_export` must now
+  trace under `jax.vmap` (no `float()` of the state or parameters). ([#1280](https://github.com/DeGrootResearchGroup/aquakin/issues/1280), [#1287](https://github.com/DeGrootResearchGroup/aquakin/issues/1287))
+
+- `Plant.solve` no longer compiles a new program for every new time window. The
+  start and end times are now inputs of the compiled solve rather than part of it,
+  so a run solved window by window (a chunked simulation, a receding-horizon
+  controller, restarting from the last state) compiles once for each length of
+  `t_eval` and solver settings, and the plant no longer keeps one compiled
+  program per window. This applies to `forward_fast=True` too, and to
+  `DispersedFlowReactor.solve` and `TanksInSeries.solve`, whose span is now an
+  argument of the compiled solve rather than part of its cache key. Results are
+  unchanged. ([#1282](https://github.com/DeGrootResearchGroup/aquakin/issues/1282), [#1291](https://github.com/DeGrootResearchGroup/aquakin/issues/1291))
+
+- The stable discrete adjoint (`method="stable"`, the default reverse-mode gradient
+  of a plant solve) no longer unrolls a loop over the save times or holds a
+  step-budget-sized cotangent per output. A long record now compiles in about the
+  same time as a short one, and a Jacobian of many outputs uses memory that scales
+  with the save times, not with `max_steps`. The gradients are unchanged. ([#1283](https://github.com/DeGrootResearchGroup/aquakin/issues/1283))
+
+- A plant unit without a model, such as an expression controller sensing nothing
+  or a PI controller reading a signal, now type-checks when passed to
+  `Plant.add_unit`: the unit interface declares a model that may be `None`, as its
+  documentation always said. Asking such a unit for its model where one is needed
+  (wiring it as a stream source, reading it by species) raises a `NoModelError`
+  naming the unit and the need, instead of failing on `None` or reporting a
+  misleading model mismatch. ([#1285](https://github.com/DeGrootResearchGroup/aquakin/issues/1285))
+
+- The stable reverse adjoint's `adjoint_low_memory` mode now reproduces the
+  forward solve's stages exactly. It used to re-solve each step's stages to
+  their exact roots, while the forward solve stops its Newton iteration at a
+  looser tolerance, so the stages it differentiated were not the forward's
+  (a gradient error up to 1e-3 relative with Kvaerno3 at rtol 1e-4). The
+  backward pass now runs each forward step again with the forward's own
+  solver, from what that step began with, which is saved as one state-sized
+  vector per step. It is also faster: on BSM2 a 10-day gradient takes about a
+  third more time than the default, instead of five to seven times as long.
+  The two modes can still give gradients that differ by about the solver
+  tolerance, because their forward solves are compiled differently and can
+  take different adaptive steps; the documentation now says so. ([#1302](https://github.com/DeGrootResearchGroup/aquakin/issues/1302))
+
+- `asmn_n2o` now declares the nitrogen contents of its biomass (`XB_H`, `XB_AOB`,
+  `XB_NOB`) and debris (`XP`) as the parameters `i_XB` and `i_XD` rather than
+  fixed numbers. The TKN and TN measurement channels, `check_conservation` and the
+  identifiability analysis now follow those parameters when they change, so a
+  calibration that fits `i_XB` sees total nitrogen move with it. Results at the
+  default parameters are unchanged.
+
+### Security
+
+- The flowsheet editor (`aquakin-ui`) now answers only the page it opened. Its
+  server already listened only on 127.0.0.1, but any program or other user on the
+  computer, and possibly a web page open in your browser, could connect to it and
+  drive the editor, including saving over any file you can write. Each launch now
+  makes a random secret that the page must present, and the server refuses
+  requests addressed to another host name or sent from another site. With
+  `--no-browser`, open the address the editor prints, which includes the secret;
+  a page reloaded in the browser must be opened from that address again.
+
 ## [0.5.0] - 2026-12-09
 
 This release makes a plant's settings, from aeration and controller tuning
@@ -2445,6 +2776,7 @@ functions integrated with [Diffrax](https://github.com/patrick-kidger/diffrax).
   sensitivity & calibration), the YAML model-authoring reference, a catalog of
   every shipped model, and an API reference generated from the public surface.
 
+[0.6.0]: https://github.com/DeGrootResearchGroup/aquakin/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/DeGrootResearchGroup/aquakin/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/DeGrootResearchGroup/aquakin/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/DeGrootResearchGroup/aquakin/compare/v0.2.0...v0.3.0
