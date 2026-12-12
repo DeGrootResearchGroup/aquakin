@@ -128,3 +128,25 @@ def test_bsm1_parameters_refuse_a_model_without_the_asm1_names():
     plant = build_bsm1(asm3, use_takacs=False, aeration=aeration)
     with pytest.raises(ValueError, match=r"needs an ASM1-named model.*'asm3' lacks 'KOH', 'KNO', 'etag'"):
         bsm1_parameters(plant)
+
+
+def test_writing_a_spec_refuses_parameters_that_are_not_a_mapping(bsm1, tmp_path):
+    spec = bsm1.to_spec()
+    spec["models"]["asm1"]["parameters"] = [4.0]
+    with pytest.raises(SpecError, match=r"models.asm1.parameters must map parameter names to numbers"):
+        write_spec(spec, tmp_path / "flowsheet.yaml")
+
+
+def test_the_bsm1_template_and_a_frozen_study_of_it_keep_the_benchmark_set(bsm1, tmp_path):
+    from aquakin.study import freeze_study, new_project
+
+    new_project(tmp_path, "bsm1")
+    template = Plant.from_spec(tmp_path / "flowsheet.yaml")
+    np.testing.assert_array_equal(
+        np.asarray(template.default_parameters()), np.asarray(bsm1.default_parameters())
+    )
+    freeze_study(tmp_path / "studies" / "steady")
+    snapshot = Plant.from_spec(tmp_path / "studies" / "steady" / "snapshot" / "flowsheet.yaml")
+    np.testing.assert_array_equal(
+        np.asarray(snapshot.default_parameters()), np.asarray(bsm1.default_parameters())
+    )
