@@ -6,21 +6,32 @@ The published steady state the loop reaches is checked in
 the ideal clarifier and evaluate it without a solve.
 """
 
+import math
+
 import numpy as np
 import pytest
 
-from aquakin.plant import Aeration, Plant
+from aquakin.plant import Aeration, NoiseRecord, Plant
 from aquakin.plant.bsm import bsm1_do_aeration, build_bsm1_closed_loop
 from aquakin.plant.bsm.bsm1 import BSM1_Q_AVG
 from aquakin.plant.mixer import SetpointSplitter
 
 
-@pytest.fixture(scope="module")
-def loop(asm1):
-    plant = build_bsm1_closed_loop(asm1, use_takacs=False)
+def _fed(asm1, plant):
     feed = asm1.influent({"SS": 69.5, "SNH": 31.56, "SALK": 7.0}, Q=BSM1_Q_AVG)
     plant.add_influent("feed", feed, to=plant.influent_endpoint)
     return plant
+
+
+@pytest.fixture(scope="module")
+def loop(asm1):
+    return _fed(asm1, build_bsm1_closed_loop(asm1, use_takacs=False))
+
+
+@pytest.fixture(scope="module")
+def instrumented(asm1):
+    """The closed loop with the benchmark's sensors and actuator."""
+    return _fed(asm1, build_bsm1_closed_loop(asm1, use_takacs=False, sensors="benchmark"))
 
 
 def _value(plant, name):
@@ -154,3 +165,145 @@ def test_the_nox_loop_round_trips_its_spec(nox_loop):
     assert again.to_spec() == spec
     y = nox_loop.initial_state()
     np.testing.assert_array_equal(np.asarray(again.derivative(y)), np.asarray(nox_loop.derivative(y)))
+
+
+# --- the benchmark's sensors and actuator --------------------------------------
+
+
+def _erlang(t, order, tau):
+    """The response of ``order`` first-order lags of ``tau`` to a unit step."""
+    s = t / tau
+    return 1.0 - math.exp(-s) * sum(s**k / math.factorial(k) for k in range(order))
+
+
+def _ninety_percent_point(order):
+    """Where ``order`` lags of unit time constant reach 90 % of a step (bisection)."""
+    lo, hi = 0.0, 50.0
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if _erlang(mid, order, 1.0) < 0.9 else (lo, mid)
+    return 0.5 * (lo + hi)
+
+
+@pytest.mark.parametrize(
+    ("unit", "order", "t90_minutes", "ratio", "bounds"),
+    [
+        ("do_sensor", 2, 1.0, 3.89, (0.0, 10.0)),
+        ("nitrate_sensor", 8, 10.0, 11.7724, (0.0, 20.0)),
+        ("kla5_actuator", 2, 4.0, 3.89, (0.0, 360.0)),
+    ],
+)
+def test_each_instrument_reaches_90_percent_of_a_step_at_its_t90(
+    instrumented, unit, order, t90_minutes, ratio, bounds
+):
+    """The BSM1 report's classes: ``order`` lags of ``tau = T90 / ratio``, the
+    benchmark's ratio, with the class's range. The ratio is where the step
+    response (the Erlang function) reaches 90 %: the exact points are 3.8897
+    for two lags and 11.7709 for eight, which the benchmark's rounded 3.89 and
+    11.7724 match to 2e-4."""
+    sensor = instrumented.units[unit]
+    assert (sensor.order, sensor.out_min, sensor.out_max) == (order, *bounds)
+    assert t90_minutes / 1440.0 / sensor.tau == pytest.approx(ratio, rel=1e-12)
+    assert ratio == pytest.approx(_ninety_percent_point(order), rel=2e-4)
+    assert _value(instrumented, f"{unit}.tau") == sensor.tau
+
+
+def test_the_benchmark_loops_read_the_sensors_through_the_actuator(instrumented):
+    """The controllers read the sensors' signals, tank 5 the actuator's, and the
+    controllers keep the benchmark's settings and their names."""
+    units = instrumented.units
+    assert units["tank5_aeration"].measured_signal == units["do_sensor"].signal_name
+    assert units["nitrate_control"].measured_signal == units["nitrate_sensor"].signal_name
+    assert units["kla5_actuator"].measured_signal == units["tank5_aeration"].signal_name
+    aeration = units["tank5"].aeration
+    assert aeration.kla_signal == units["kla5_actuator"].signal_name
+    assert (aeration.do_setpoint, aeration.controller, aeration.do_sat) == (None, None, 8.0)
+    assert (units["do_sensor"].measured, units["nitrate_sensor"].measured) == ("SO", "SNO")
+    taps = {(c.from_unit, c.to_unit) for c in instrumented.connections}
+    assert {("tank5", "do_sensor"), ("tank2", "nitrate_sensor")} <= taps
+    assert _value(instrumented, "tank5_aeration.Kp") == 25.0
+    assert _value(instrumented, "nitrate_control.offset") == 18500.0
+
+
+def test_settled_instruments_leave_the_ideal_loops_rates_unchanged(loop, instrumented):
+    """With each lag at what it measures (the sensors at SO5 and SNO2, the actuator
+    at the DO controller's command), every process unit's derivative and the
+    recycle are the ideal plant's, bit for bit: the instruments change how the
+    loops move, not where they settle."""
+    y = loop.initial_state()
+    # Tanks of different contents, so a sensor on the wrong tank reads something else.
+    y = y * (1.0 + 0.05 * (np.arange(y.size) % 11))
+    ideal = loop.states_by_unit(y)
+    index = loop.units["tank1"].model.species_index
+    assert float(ideal["tank4"][index["SO"]]) != float(ideal["tank5"][index["SO"]])
+    command = float(loop.signals_at(0.0, y)["_aer_tank5_kla"])
+    lags = {
+        "do_sensor": np.full(2, float(ideal["tank5"][index["SO"]])),
+        "nitrate_sensor": np.full(8, float(ideal["tank2"][index["SNO"]])),
+        "kla5_actuator": np.full(2, command),
+    }
+    y_inst = instrumented.initial_state(overrides={**ideal, **lags})
+    signals = instrumented.signals_at(0.0, y_inst)
+    assert float(signals["bsm1_kla5"]) == command
+    assert float(signals["bsm1_Qa"]) == float(loop.signals_at(0.0, y)["bsm1_Qa"])
+    d_ideal = loop.states_by_unit(loop.derivative(y))
+    d_inst = instrumented.states_by_unit(instrumented.derivative(y_inst))
+    for unit in ideal:
+        np.testing.assert_array_equal(np.asarray(d_inst[unit]), np.asarray(d_ideal[unit]), err_msg=unit)
+    for unit in lags:
+        np.testing.assert_array_equal(np.asarray(d_inst[unit]), 0.0, err_msg=unit)
+
+
+def test_the_benchmark_noise_is_scaled_to_each_sensors_range(asm1):
+    """Unit-variance noise becomes 2.5 % of the range: 0.25 g/m³ for DO, 0.5 g N/m³ for nitrate."""
+    unit_noise = NoiseRecord([0.0, 1.0], [1.0, -2.0])
+    plant = build_bsm1_closed_loop(
+        asm1, use_takacs=False, sensors="benchmark", noise={"do": unit_noise, "nitrate": unit_noise}
+    )
+    np.testing.assert_array_equal(np.asarray(plant.units["do_sensor"].noise.value), [0.25, -0.5])
+    np.testing.assert_array_equal(np.asarray(plant.units["nitrate_sensor"].noise.value), [0.5, -1.0])
+    np.testing.assert_array_equal(np.asarray(plant.units["do_sensor"].noise.t), [0.0, 1.0])
+    only_do = build_bsm1_closed_loop(asm1, use_takacs=False, sensors="benchmark", noise={"do": unit_noise})
+    assert only_do.units["nitrate_sensor"].noise is None
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "error", "message"),
+    [
+        ({"sensors": "real"}, ValueError, "sensors must be one of ideal, benchmark; got 'real'"),
+        ({"noise": {"do": NoiseRecord([0.0], [1.0])}}, ValueError, "noise= needs sensors='benchmark'"),
+        (
+            {"sensors": "benchmark", "noise": {"nh4": NoiseRecord([0.0], [1.0])}},
+            ValueError,
+            r"noise= names \['nh4'\]; give it for 'do' and 'nitrate' only",
+        ),
+        ({"sensors": "benchmark", "noise": {"do": ([0.0], [1.0])}}, TypeError, "noise\\['do'\\] must be a NoiseRecord; got tuple"),
+        (
+            {"sensors": "benchmark", "aeration": {"tank5": Aeration(kla=84.0)}},
+            ValueError,
+            r"so its aeration must be a closed loop \(do_setpoint=\)",
+        ),
+    ],
+)
+def test_the_sensor_options_are_checked(asm1, kwargs, error, message):
+    with pytest.raises(error, match=message):
+        build_bsm1_closed_loop(asm1, use_takacs=False, **kwargs)
+
+
+def test_the_instrumented_loop_round_trips_its_spec(asm1, instrumented, tmp_path):
+    """Written and read back, the instruments are units of the spec: the same
+    spec and the same RHS, the noise saved as tables beside it."""
+    spec = instrumented.to_spec()
+    assert spec["units"]["kla5_actuator"]["measured_signal"] == "bsm1_kla5_command"
+    again = Plant.from_spec(spec)
+    assert again.to_spec() == spec
+    y = instrumented.initial_state().at[:].add(0.1)
+    np.testing.assert_array_equal(np.asarray(again.derivative(y)), np.asarray(instrumented.derivative(y)))
+    noisy = build_bsm1_closed_loop(
+        asm1, use_takacs=False, sensors="benchmark", noise={"do": NoiseRecord([0.0, 1.0], [1.0, -1.0])}
+    )
+    noisy = _fed(asm1, noisy)
+    written = noisy.to_spec(tmp_path / "bsm1.yaml")
+    assert written["units"]["do_sensor"]["noise"] == "data/do_sensor_noise.csv"
+    rebuilt = Plant.from_spec(tmp_path / "bsm1.yaml")
+    np.testing.assert_array_equal(np.asarray(rebuilt.units["do_sensor"].noise.value), [0.25, -0.25])
