@@ -142,6 +142,21 @@ def test_temperature_shifts_pH():
     assert abs(pH_20 - pH_10) > 1e-3
 
 
+def test_phosphoric_acid_pka1_at_35C_follows_the_nist_thermodynamics():
+    """pKa1(35 C) - pKa1(25 C) of H3PO4 from the NIST-evaluated quantities of
+    Goldberg, Kishore & Lennen (2002): dH = -8.0 kJ/mol and dCp = -141 J/(K mol),
+    integrated with the heat-capacity term. The solver's constant-dH van't Hoff
+    form drops the dCp term, which moves the shift by 0.004; 0.01 bounds that.
+    """
+    R, T0, T = 8.314462618, 298.15, 308.15
+    dH, dCp = -8000.0, -141.0
+    ln_K_shift = -dH / R * (1.0 / T - 1.0 / T0) + dCp / R * (T0 / T - 1.0 + np.log(T / T0))
+    expected_shift = -ln_K_shift / np.log(10.0)  # 0.049
+    pk = {T_: -float(jnp.log10(equilibrium_constants(jnp.asarray(T_))["po4_1"])) for T_ in (T0, T)}
+    assert pk[T0] == pytest.approx(2.16, abs=1e-12)
+    assert pk[T] - pk[T0] == pytest.approx(expected_shift, abs=0.01)
+
+
 def test_gradient_is_finite_and_matches_fd():
     # d(pH)/d(total ammonia): adding base (NH3 buffer) should be smooth.
     def f(nh):

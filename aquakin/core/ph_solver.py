@@ -111,7 +111,10 @@ _I_MAX = 10.0
 
 # Base (25 degC) pK values and van't Hoff reaction enthalpies (J/mol) for the
 # temperature correction K(T) = K_base * exp(dH/R * (1/T_base - 1/T)).
-# Acetate is treated as temperature-independent (dH = 0).
+# Acetate is treated as temperature-independent (dH = 0). The H3PO4 Ka1
+# enthalpy is the NIST-evaluated value of Goldberg, R. N., Kishore, N. and
+# Lennen, R. M. (2002), J. Phys. Chem. Ref. Data 31, 231-370,
+# doi:10.1063/1.1416902.
 _PK_BASE = {
     "w": (14.0, 55900.0),  # water self-ionisation
     "ac": (4.76, 0.0),  # CH3COOH    <-> H+ + CH3COO-
@@ -123,7 +126,7 @@ _PK_BASE = {
     "co3_2": (10.33, 14900.0),  # HCO3-    <-> H+ + CO3 2-  (Ka2)
     "s_1": (7.0, 21000.0),  # H2S      <-> H+ + HS-     (Ka1)
     "s_2": (13.9, 50700.0),  # HS-      <-> H+ + S 2-    (Ka2)
-    "po4_1": (2.16, -24600.0),  # H3PO4    <-> H+ + H2PO4-  (Ka1)
+    "po4_1": (2.16, -8000.0),  # H3PO4    <-> H+ + H2PO4-  (Ka1)
     "po4_2": (7.21, 4200.0),  # H2PO4-   <-> H+ + HPO4 2- (Ka2)
     "po4_3": (12.32, 14700.0),  # HPO4 2-  <-> H+ + PO4 3-  (Ka3)
 }

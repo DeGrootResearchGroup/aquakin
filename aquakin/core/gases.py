@@ -19,10 +19,15 @@ solubility.
 Pa^-1) and their temperature dependence ``d ln H / d(1/T)`` (K) are the first
 evaluated-review entries of Sander, R. (2023), Compilation of Henry's law
 constants (version 5.0.0) for water as solvent, Atmos. Chem. Phys. 23,
-10901-12440, doi:10.5194/acp-23-10901-2023: Burkholder et al. (2019) for O2,
-N2, CO2 and CH4, Fernandez-Prini et al. (2003) for H2. The diffusivities in
-water at 25 C (m^2/s) are from the CRC Handbook of Chemistry and Physics,
-"Diffusion of gases in water" (Jaehne et al. 1987 for CO2, CH4 and H2;
+10901-12440, doi:10.5194/acp-23-10901-2023: Burkholder et al. (2019) for N2,
+CO2 and CH4, Fernandez-Prini et al. (2003) for H2. Oxygen's ``H^cp`` at
+298.15 K is instead taken from the dissolved-oxygen fit of Benson, B. B. and
+Krause, D. (1984), The concentration and isotopic fractionation of oxygen
+dissolved in freshwater and seawater in equilibrium with the atmosphere,
+Limnol. Oceanogr. 29, 620-632, doi:10.4319/lo.1984.29.3.0620 (the fit behind
+the standard freshwater DO tables), which gives 1.256e-5; its temperature slope
+stays Burkholder's. The diffusivities in water at 25 C (m^2/s) are from the
+CRC Handbook of Chemistry and Physics, "Diffusion of gases in water" (Jaehne et al. 1987 for CO2, CH4 and H2;
 Himmelblau 1964 and Landolt-Boernstein for O2 and N2). A gas's liquid-film
 coefficient relative to oxygen's follows penetration theory,
 ``kL_i / kL_O2 = (D_i / D_O2) ** 0.5``. The water vapour pressure is the BSM2
@@ -67,7 +72,7 @@ class GasProperties:
 
 
 GAS_LIBRARY: dict[str, GasProperties] = {
-    "O2": GasProperties(henry=1.3e-5, henry_temperature=1500.0, diffusivity=2.42e-9),
+    "O2": GasProperties(henry=1.256e-5, henry_temperature=1500.0, diffusivity=2.42e-9),
     "N2": GasProperties(henry=6.4e-6, henry_temperature=1300.0, diffusivity=2.0e-9),
     "CO2": GasProperties(henry=3.4e-4, henry_temperature=2300.0, diffusivity=1.91e-9),
     "CH4": GasProperties(henry=1.4e-5, henry_temperature=1600.0, diffusivity=1.84e-9),
