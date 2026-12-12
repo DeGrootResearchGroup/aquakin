@@ -27,8 +27,11 @@ Reduced to ASM1 (colloidal behaves as slowly-hydrolysed particulate):
 A measured ``filtered_cod`` / ``flocculated_filtered_cod`` /
 ``soluble_inert_cod`` drives the corresponding split; absent, the SUMO default
 fraction is used. Nitrogen: ``SNH`` from ammonia (or ``f_snh*TKN``); ``SND`` from
-the soluble-biodegradable N content; ``XND`` as the TKN-balance remainder using
-ASM1's own ``i_XB`` / ``i_XP``. Alkalinity (mg CaCO3/L) converts to ASM1's
+the soluble-biodegradable N content; ``XND`` as the TKN-balance remainder after
+the nitrogen of the heterotrophs, the endogenous products and the inert
+particulates (``XI``), each at the model's own composition when characterized
+for a model (ASM1's ``i_XB`` / ``i_XP``), so the TKN the library derives from
+the states is the measured one. Alkalinity (mg CaCO3/L) converts to ASM1's
 ``SALK`` (mol charge / m3) by dividing by 50. The fraction defaults are the SUMO
 Sumo1 raw-influent tool's.
 
@@ -88,7 +91,10 @@ class InfluentFractions:
     """Fractionation parameters for :func:`characterize_influent` / :func:`fractionate`.
 
     Defaults are the SUMO Sumo1 raw-influent tool's municipal values; the
-    nitrogen-balance contents ``iN_xb`` / ``iN_xp`` are ASM1's ``i_XB`` / ``i_XP``.
+    nitrogen-balance contents ``iN_xb`` / ``iN_xp`` / ``iN_xi`` are ASM1's
+    ``i_XB`` / ``i_XP`` / ``i_XP``. Characterizing for a model
+    (:func:`characterize_lab`, :func:`characterize_influent`) replaces the
+    nitrogen contents not overridden with the model's own composition.
 
     Parameters
     ----------
@@ -117,6 +123,9 @@ class InfluentFractions:
     iN_xb, iN_xp : float
         Nitrogen content of biomass / endogenous products (g N / g COD), ASM1's
         ``i_XB`` / ``i_XP``; used to close the TKN balance onto ``XND``.
+    iN_xi : float
+        Nitrogen content of inert particulates ``XI`` (g N / g COD), ASM1's
+        ``i_XP``; also used to close the TKN balance onto ``XND``.
     caco3_eq : float
         g CaCO3 per equivalent: ``SALK [mol/m3] = alkalinity [mg CaCO3/L] / caco3_eq``.
     """
@@ -132,6 +141,7 @@ class InfluentFractions:
     iN_sb: float = 0.04
     iN_xb: float = 0.086
     iN_xp: float = 0.06
+    iN_xi: float = 0.06
     caco3_eq: float = 50.0
     default_alkalinity_mol: float = 7.0  # SALK when alkalinity is not supplied
 
@@ -179,7 +189,10 @@ def fractionate(
     UserWarning
         If the COD fractionation does not close -- a COD fraction clamped
         negative (unusual ``filtered_cod`` / ``flocculated_filtered_cod``), so
-        the ASM1 COD states sum to more than ``total_cod``.
+        the ASM1 COD states sum to more than ``total_cod``. Or if the TKN
+        balance does not close -- the organic nitrogen left for ``XND`` is
+        negative and clamped to 0, so the states carry more nitrogen than
+        ``tkn``.
     """
     f = fractions
 
@@ -228,8 +241,17 @@ def fractionate(
     SNO = nox
     SND = np.maximum(f.iN_sb * SS, 0.0)  # soluble biodegradable organic N
     # particulate biodegradable organic N closes the TKN balance: TKN excludes
-    # nitrate, and ASM1 carries biomass/product N via i_XB / i_XP.
-    XND = np.maximum(tkn - SNH - SND - f.iN_xb * XB_H - f.iN_xp * XP, 0.0)
+    # nitrate, and ASM1 carries biomass, product and inert N via i_XB / i_XP.
+    xnd = tkn - SNH - SND - f.iN_xb * XB_H - f.iN_xp * XP - f.iN_xi * XI
+    if np.any(np.asarray(xnd) < -1e-9 * (1.0 + np.abs(np.asarray(tkn)))):
+        warnings.warn(
+            "Influent TKN fractionation does not close: the organic nitrogen "
+            "left for XND is negative and clamped to 0 (ammonia, soluble organic "
+            "N and the biomass / inert nitrogen exceed tkn), so the ASM1 "
+            "nitrogen states sum to more than tkn.",
+            stacklevel=2,
+        )
+    XND = np.maximum(xnd, 0.0)
 
     SALK = (
         alkalinity / f.caco3_eq
@@ -394,6 +416,44 @@ def lab_fractions(overrides: Mapping[str, float] | None = None) -> InfluentFract
     )
 
 
+#: The fractions that are a species' nitrogen content, and that species.
+NITROGEN_CONTENTS = {"iN_xb": "XB_H", "iN_xp": "XP", "iN_xi": "XI"}
+
+
+def model_fractions(model, overrides: Mapping[str, float] | None = None) -> InfluentFractions:
+    """:class:`InfluentFractions` for characterizing an influent of ``model``.
+
+    The nitrogen contents the TKN balance closes with (:data:`NITROGEN_CONTENTS`)
+    are read from the model's own composition, so the states' nitrogen, summed
+    as the mass balance and ``derived_TKN`` sum it, is the measured TKN. A
+    content named in ``overrides`` is kept, as is the default of one the
+    composition does not give.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The model the influent is for.
+    overrides : mapping, optional
+        Field name -> value, as :func:`lab_fractions` takes them.
+
+    Returns
+    -------
+    InfluentFractions
+
+    Raises
+    ------
+    ValueError
+        If a name in ``overrides`` is not a field of :class:`InfluentFractions`.
+    """
+    given = dict(overrides or {})
+    composition = model.composition()
+    for name, species in NITROGEN_CONTENTS.items():
+        content = composition.get(species, {})
+        if name not in given and "N" in content:
+            given[name] = content["N"]
+    return lab_fractions(given)
+
+
 def characterize_lab(
     model, lab: Mapping[str, float], fractions: Mapping[str, float] | None = None
 ) -> dict[str, float]:
@@ -437,7 +497,7 @@ def characterize_lab(
             f"lab: needs {' and '.join(REQUIRED_LAB)}; {', '.join(missing)} is missing"
         )
     states = fractionate(
-        **{k: float(v) for k, v in lab.items()}, fractions=lab_fractions(fractions)
+        **{k: float(v) for k, v in lab.items()}, fractions=model_fractions(model, fractions)
     )
     return {name: float(value) for name, value in states.items()}
 

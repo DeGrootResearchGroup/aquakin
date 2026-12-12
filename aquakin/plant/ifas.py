@@ -42,6 +42,7 @@ from aquakin.integrate.biofilm_growth import (
     DETACHMENT_LAWS,
     advection_transport,
     advection_velocity,
+    grid_motion_transport,
     layer_thickness,
     matrix_diffusion,
     surface_detachment,
@@ -202,6 +203,8 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
           still grow, advect and stratify, and biomass still leaves at the
           surface; only the total is pinned. Takes no ``detachment_rate``. This
           is what a specified average thickness "maintained by detachment" means.
+          Detachment does not run backwards: where decay outruns growth the film
+          thins at its density instead.
         - ``"quadratic"`` (default), ``"linear"``, ``"constant"`` -- **a
           thickness that follows from the physics.** ``u_det = rate * L_f**p``
           with ``p = 2, 1, 0``, so the film settles where growth and detachment
@@ -615,8 +618,20 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         # AD over diverse states: the (linear) diffusion + convection + aeration
         # couplings are captured exactly; the reaction kinetics are unioned from the
         # AST below (saturated Monod is invisible to AD).
-        jac = lambda s: jax.jacfwd(lambda x: self.rhs(jnp.asarray(0.0), x, inputs, params))(s)
-        self_pat = ad_union(jac, state0)
+        def jac_under(law):
+            rhs = lambda x: self._rhs_under(law, jnp.asarray(0.0), x, inputs, params)
+            return lambda s: jax.jacfwd(rhs)(s)
+
+        self_pat = ad_union(jac_under(self.detachment_law), state0)
+        if self.dynamic_thickness and self.detachment_law == BALANCED_DETACHMENT:
+            # The balanced law has two branches, and a probe stays on whichever
+            # the seed is on. Thinning, the film moves as under a rate-driven
+            # law with no rate, so that law's probe gives its couplings; growing,
+            # what reaches the surface detaches into the bulk, and that velocity
+            # integrates the production of the whole film.
+            self_pat |= ad_union(jac_under("constant"), state0)
+            carried = np.flatnonzero(np.asarray(self._advect_mask))
+            self_pat[np.ix_(carried, np.arange(n, n_comp * n))] = True
 
         kin = structural_sparsity_pattern(net)  # (n, n) reaction couplings
         layer_kin = kin.copy()
@@ -675,6 +690,12 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         params: jnp.ndarray,
         signals: dict | None = None,
     ) -> jnp.ndarray:
+        return self._rhs_under(self.detachment_law, t, state, inputs, params, signals)
+
+    def _rhs_under(self, law, t, state, inputs, params, signals=None) -> jnp.ndarray:
+        """The right-hand side with detachment by ``law``; :meth:`rhs` passes the
+        unit's own, and :meth:`coupling_pattern` probes another to see both
+        branches of the balanced law."""
         y, thickness = self._split(state)  # row 0 bulk, 1.. layers; plus L_f
         dz = layer_thickness(thickness, self.n_layers)
 
@@ -720,7 +741,7 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         # reaction term the velocity integral needs.
         production = jnp.sum(dydt[1:] * self._advect_mask[None, :], axis=1)
         faces = advection_velocity(production, self.biofilm_density, dz)
-        u_det = surface_detachment(faces, self.detachment_rate, thickness, self.detachment_law)
+        u_det = surface_detachment(faces, self.detachment_rate, thickness, law)
         dLdt = thickness_derivative(faces, u_det)
         d_layers, surface_flux = advection_transport(
             y[1:],
@@ -738,9 +759,13 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
             d_layers = d_layers + matrix_diffusion(
                 y[1:], self.matrix_diffusivity, dz, self._advect_mask
             )
-        dydt = dydt.at[1:].add(d_layers)
-        # What detaches enters the bulk, over the bulk volume it is shed into.
-        dydt = dydt.at[0].add(surface_flux * area_per_volume)
+        # The solubles sit in layers that stretch with the film too: the same
+        # grid flux and dilation keep their mass while the thickness moves.
+        d_pore, pore_flux = grid_motion_transport(y[1:], bulk, dLdt, dz, ~self._advect_mask)
+        dydt = dydt.at[1:].add(d_layers + d_pore)
+        # What detaches enters the bulk, over the bulk volume it is shed into,
+        # as does the pore water a thinning film gives back (or, growing, takes).
+        dydt = dydt.at[0].add((surface_flux + pore_flux) * area_per_volume)
         return jnp.concatenate([dydt.reshape(-1), jnp.reshape(dLdt, (1,))])
 
 

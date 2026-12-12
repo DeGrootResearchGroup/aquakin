@@ -80,6 +80,18 @@ load-bearing and easy to get wrong.
   the physics. A benchmark that fixes the film at a stated thickness (BM3, and
   BM1 cases 1, 3, 4) wants `"balance"`; one that lets lysis thin it (BM1 cases 2
   and 5) wants a rate-driven law with `detachment_rate=0`.
+  **Detachment never runs inward** (`max(u(L_f), 0)`, owner's decision, #1333):
+  an inward detachment carries the bulk's particulates (about none) in, emptying
+  the film at a pinned thickness; a decaying film thins at its density instead.
+  That kink puts the law on two branches, and the AD probe of the coupling
+  pattern sees only the seed's, so `coupling_pattern` also probes the rate-free
+  `"constant"` law (the thinning branch) and declares the bulk's carried rows
+  coupled to every layer (the growing branch's detachment).
+  **The solubles get the moving grid too** (`grid_motion_transport`): at zero
+  material velocity, the swept face flux `sigma * dL_f/dt` (bulk liquid in at
+  the surface as the film grows, pore water out as it thins) and the cell
+  dilation. Without them soluble mass appeared or vanished at
+  `A_V * dL_f/dt * mean(S)` whenever the thickness moved.
 - **Mixing within the matrix (`matrix_diffusivity`).** Advection alone sorts the
   species as sharply as their growth rates differ, because nothing carries a
   population back against the displacement. `matrix_diffusion` adds the Fickian
