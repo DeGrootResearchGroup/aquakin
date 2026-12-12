@@ -20,22 +20,25 @@ from __future__ import annotations
 from collections import Counter
 from typing import TYPE_CHECKING
 
-from aquakin.plant.errors import WiringError
+from aquakin.plant.errors import WiringError, check_name
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Plant
 
-__all__ = ["check_port_names", "refuse_fan_out", "refuse_second_feed", "wiring_errors"]
+__all__ = ["check_port_names", "feed_endpoint", "refuse_doubled", "wiring_errors"]
 
 
 def check_port_names(unit) -> None:
-    """Refuse a unit that names one of its input or output ports twice.
+    """Refuse a unit port name the plant's addressing cannot read
+    (:func:`~aquakin.plant.errors.check_name`), or one named twice.
 
     Raises
     ------
     WiringError
         If a port name repeats among the unit's inputs or among its outputs.
     """
+    for port in [*unit.input_ports, *unit.output_ports]:
+        check_name(f"port of unit '{unit.name}': port", port)
     for side, ports in (("input", unit.input_ports), ("output", unit.output_ports)):
         repeated = sorted(p for p, n in Counter(ports).items() if n > 1)
         if repeated:
@@ -56,7 +59,30 @@ def _feeder(connection) -> str:
     return f"{connection.from_unit}.{connection.from_port}"
 
 
-def refuse_second_feed(plant: Plant, unit: str, port: str) -> None:
+def feed_endpoint(plant: Plant, endpoint: str) -> tuple[str, str]:
+    """The ``(unit, port)`` an influent's ``to=`` names, refused when fed already
+    (before the influent is registered, so a refusal leaves the plant as it was).
+
+    Raises
+    ------
+    WiringError
+        If another stream already feeds that port.
+    """
+    unit, port = plant._parse_endpoint(endpoint, role="destination")
+    _refuse_second_feed(plant, unit, port)
+    return unit, port
+
+
+def refuse_doubled(
+    plant: Plant, src_unit: str, src_port: str, dst_unit: str, dst_port: str
+) -> None:
+    """Refuse a connection into a fed port or out of an outlet a material inlet
+    already takes (:func:`_refuse_second_feed`, :func:`_refuse_fan_out`)."""
+    _refuse_second_feed(plant, dst_unit, dst_port)
+    _refuse_fan_out(plant, src_unit, src_port, dst_unit)
+
+
+def _refuse_second_feed(plant: Plant, unit: str, port: str) -> None:
     """Refuse a stream into an input port another stream already feeds.
 
     Raises
@@ -72,7 +98,7 @@ def refuse_second_feed(plant: Plant, unit: str, port: str) -> None:
             )
 
 
-def refuse_fan_out(plant: Plant, unit: str, port: str, dest: str) -> None:
+def _refuse_fan_out(plant: Plant, unit: str, port: str, dest: str) -> None:
     """Refuse a second material consumer of an outlet (taps excepted).
 
     Raises
