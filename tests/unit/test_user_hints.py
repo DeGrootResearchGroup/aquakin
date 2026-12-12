@@ -38,10 +38,11 @@ from pathlib import Path
 
 import aquakin
 import aquakin.plant
+import aquakin.plant.bsm
 import aquakin.study
 
 ROOT = Path(__file__).parents[2]
-PUBLIC_MODULES = (aquakin, aquakin.plant, aquakin.study)
+PUBLIC_MODULES = (aquakin, aquakin.plant, aquakin.plant.bsm, aquakin.study)
 
 # ``name(args)`` with an optional ``aquakin.`` prefix and at most one dot in
 # the name; ``args`` holds no parentheses, so a nested call is read innermost.
