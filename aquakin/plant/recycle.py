@@ -678,6 +678,29 @@ class RecycleResolver:
             for unit in self.plant.units.values()
         )
 
+    def _refuse_unfed_ports(self) -> None:
+        """Refuse a plant with an input port nothing feeds, before its flows are
+        solved: a unit reading that port would otherwise fail with a bare
+        ``KeyError`` far from the wiring.
+
+        Raises
+        ------
+        WiringError
+            Naming every unfed ``unit.port``, as :meth:`Plant.check` lists them.
+        """
+        unfed = [
+            f"{name}.{port}"
+            for name in self.plant._unit_order
+            for port in self.plant.units[name].input_ports
+            if port not in {c.to_port for c in self.plant._inputs_by_unit.get(name, ())}
+        ]
+        if unfed:
+            raise WiringError(
+                f"Plant '{self.plant.name}' has input ports nothing feeds: {unfed}. Wire "
+                "each with connect() or add_influent() before solving (plant.check() "
+                "lists them)."
+            )
+
     def _flow_one_pass(self, t, params_full, states, design, signals=None):
         """Build the affine recycle-FLOW forward pass.
 
@@ -691,6 +714,7 @@ class RecycleResolver:
         passed to every unit (``signals``, or computed here when not given):
         held fixed across the probe like the states, so the pass stays affine.
         """
+        self._refuse_unfed_ports()
         if signals is None and states is not None and self.flow_reads_signals():
             signals = self.plant._compute_signals(t, states, params_full)
         influent_override = (design or {}).get("influent", {})

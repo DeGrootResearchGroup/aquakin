@@ -116,9 +116,17 @@ class LaplaceConfig:
         finite-differences the gradient; ``"gauss_newton"`` uses ``J^T J`` with
         the residual Jacobian by AD (PSD by construction, Fisher for ``nll``).
     ridge : float
-        Ridge added to the Hessian before inversion.
+        Ridge relative to each parameter's own curvature: the covariance is the
+        inverse of ``H + ridge * diag(H)``, so it shrinks every standard
+        deviation by about ``ridge / 2`` relative, whatever the parameter's
+        unit (the default 1e-6 moves them by about 5e-7). An exactly null
+        direction is left out and reported with an infinite std whatever the
+        ridge.
     fd_step : float
-        Relative step for the finite-difference Hessian (``method="fd"``).
+        Relative step for the finite-difference Hessian (``method="fd"``): a
+        step of ``fd_step`` in a log- or log-odds-space coordinate, and of
+        ``fd_step * |value|`` in an untransformed one (relative to its starting
+        value when the fitted value is exactly 0).
     dtmax : float, optional
         If given, rebuild the reactor with this ``dtmax`` cap for the Hessian
         pass only -- a tighter solve for the second-order-sensitive covariance.

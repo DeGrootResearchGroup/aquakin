@@ -222,7 +222,8 @@ def bsm2_parameters(asm1_model, adm1_model):
     """Full BSM2 plant parameter vector: BSM2 ASM1 block + default ADM1 block.
 
     Pass to ``plant.solve(params=...)``. The water-line block carries the BSM2
-    ASM1 values (the model defaults are the BSM1/20 °C set); the digester block
+    ASM1 values (the model defaults are the textbook 20 °C set of Henze et al.
+    1987, not the benchmark's); the digester block
     uses the ADM1 defaults, which are already the BSM2 values.
     """
     return jnp.concatenate(

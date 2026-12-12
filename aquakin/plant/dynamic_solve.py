@@ -25,6 +25,7 @@ import jax
 import jax.numpy as jnp
 
 from aquakin.core.tracing import is_traced
+from aquakin.integrate._cache import solver_cache_key
 from aquakin.integrate._common import (
     DifferentiationConfig,
     IntegratorConfig,
@@ -63,6 +64,7 @@ from aquakin.plant.results import (
 from aquakin.plant.units import (
     CycleEventSource,
     InletFlowCheckedUnit,
+    VolumeScheduledUnit,
 )
 
 
@@ -74,19 +76,45 @@ def _check_inlet_flows(self, t0: float, t1: float) -> None:
     clock) or ``None`` when another unit feeds it. Raises what the unit raises.
     """
     for name, unit in self.units.items():
-        if not isinstance(unit, InletFlowCheckedUnit):
-            continue
-        inlets = {}
-        for port in unit.input_ports:
-            source = next(
-                (c for c in self.connections if c.to_unit == name and c.to_port == port), None
+        if isinstance(unit, InletFlowCheckedUnit):
+            unit.check_inlet_flows(_unit_inlets(self, name, unit), t0, t1)
+
+
+def _unit_inlets(self, name: str, unit) -> dict:
+    """``{port: influent or None}`` for each input port of unit ``name``: the
+    influent feeding it (on the plant's clock), or ``None`` when another unit
+    feeds it (its flow is not known before the solve)."""
+    inlets = {}
+    for port in unit.input_ports:
+        source = next(
+            (c for c in self.connections if c.to_unit == name and c.to_port == port), None
+        )
+        # Only an edge from an influent (no source unit) carries an influent record.
+        if source is not None and source.from_unit is None:
+            inlets[port] = self.influents[source.from_port]
+        else:
+            inlets[port] = None
+    return inlets
+
+
+def _check_volume_schedules(self, t0: float, t1: float, params, y0) -> None:
+    """Let every :class:`~aquakin.plant.units.VolumeScheduledUnit` check that
+    its schedule keeps its volume within the tank over ``(t0, t1)``, from its
+    state in ``y0`` and the influents feeding it. Skipped when ``params`` or
+    ``y0`` is traced, whose values are not known. Raises what the unit raises.
+    """
+    if any(is_traced(v) for v in (params, y0)):
+        return
+    states = self._split_state(y0)
+    for name, unit in self.units.items():
+        if isinstance(unit, VolumeScheduledUnit):
+            unit.check_volume_schedule(
+                states[name],
+                self._params_for_unit(name, params),
+                _unit_inlets(self, name, unit),
+                t0,
+                t1,
             )
-            # Only an edge from an influent (no source unit) carries an influent record.
-            if source is not None and source.from_unit is None:
-                inlets[port] = self.influents[source.from_port]
-            else:
-                inlets[port] = None
-        unit.check_inlet_flows(inlets, t0, t1)
 
 
 def _concrete_teval_key(t_eval):
@@ -349,6 +377,7 @@ def solve(
     params, y0, atol_eff = _solve_start(self, params, y0, atol, rtol)
     t0, t1, t_eval, _time_factor = _native_window(self, t_span, t_eval, time_unit, dtmax)
     events = _window_events(self, events, t0, t1, _time_factor)
+    _check_volume_schedules(self, t0, t1, params, y0)
     # Reject incompatible argument combinations BEFORE any concrete solve work
     # (the affinity/recycle-map probes below call _resolve_flows, which would
     # raise an obscure error on an intentionally-minimal plant).
@@ -864,6 +893,12 @@ def _solve_jax_adjoint(
     colored_forward = wants_colored_jacobian(
         colored_jacobian, int(y0.shape[0]), self._COLORED_MIN_STATES
     )
+    # The caller's solver is keyed by value (``solver_cache_key``): two solvers
+    # of one class with different settings compile apart, while a fresh one
+    # equal to an earlier one shares its program. It is keyed before colouring
+    # replaces it: the coloured root finder is the plant's own (keyed below by
+    # ``colored_active``), and its arrays need not be read into the key.
+    solver_key = solver_cache_key(solver)
     if colored_forward:
         solver = self._colored.jacobian_solver(solver, t0, y0, params, rtol, atol, order=order)
     colored_active = (
@@ -875,12 +910,6 @@ def _solve_jax_adjoint(
     # The span and save times are runtime arguments of the compiled solve, so
     # the key holds only the save grid's length: a new window compiles nothing.
     grid = None if t_eval is None else tuple(t_eval.shape)
-    # The solver is keyed by class name: a fresh stock solver instance (the
-    # common case) shares the cache with another of the same class, while a
-    # different class (Kvaerno3 vs the default Kvaerno5) keys separately. A
-    # custom-*configured* instance of an otherwise-default class would share
-    # the default's entry -- documented on the ``solver=`` argument.
-    solver_key = None if solver is None else type(solver).__name__
     # The recycle-map reuse flags are part of the compiled solve (they select
     # the cached-M / cached-MT code path). They are set once per instance
     # before the first build, so they are constant for a given plant -- keying
@@ -994,7 +1023,7 @@ def _event_segment_solver(self, settings, events, *, has_t_eval):
 
     Keyed, in ``_jit_cache``, by everything the compiled program depends on:
     the solver settings (``rtol``, the ``atol`` values, the adjoint, ``dtmax``,
-    ``max_steps``, ``order``, ``factormax``, the solver class), the root-find
+    ``max_steps``, ``order``, ``factormax``, the solver by value), the root-find
     tolerances, whether a ``t_eval`` grid is reported, the state events located
     in-solve (:func:`~aquakin.integrate.events.segment_signature`) and the
     recycle map-constancy verdicts the RHS is specialised on. The segment

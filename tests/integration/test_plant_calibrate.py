@@ -259,7 +259,10 @@ def test_plant_calibrate_bsm1_gradient_matches_fd(monkeypatch):
     )
     y0 = bsm1_warm_start(plant)
     gidx = plant.parameter_index("asm1.muH")
-    base = plant.default_parameters()
+    # At the model's own (textbook) parameters, where the step study above was
+    # made; build_bsm1's default is the benchmark's set, another operating point.
+    own = dict(zip(asm1.parameters, np.asarray(asm1.default_parameters()).tolist(), strict=True))
+    base = plant.parameter_values({f"asm1.{name}": value for name, value in own.items()})
     true_muH = float(base[gidx])
 
     t_obs = jnp.linspace(0.5, 8.0, 6)
@@ -676,6 +679,7 @@ def test_plant_calibrate_multibatch_sigma_length_mismatch(decay_plant):
             target="tank",
             observed_channels=["B"],
             y0=[plant.initial_state(), plant.initial_state()],
+            loss="nll",
             sigma=[1.0, 1.0, 1.0],
         )
 
@@ -1359,3 +1363,40 @@ def test_plant_identifiability_pads_a_kinetic_only_vector(setpoint_plant, monkey
             sweep=aquakin.SweepConfig(polish=False),
         )
     assert sorted(pinned) == [2.0, 5.0]
+
+
+def test_plant_calibrate_weights_each_time_by_its_own_sigma(decay_plant, monkeypatch):
+    """#1318: a per-time sigma of shape ``(n_t,)`` with a single observed
+    channel weights each residual by its own sigma (``(pred - obs) / sigma``
+    per row), as the ``(n_t, 1)`` column does, rather than broadcasting to an
+    ``(n_t, n_t)`` matrix."""
+    _net, plant = decay_plant
+    obs = jnp.array([[0.1], [0.2], [0.4]])
+    sg = jnp.array([0.01, 0.02, 0.04])
+    pred = jnp.array([[0.11], [0.25], [0.3]])
+    expected = np.asarray((pred - obs)[:, 0] / sg)
+    for sig in (sg, sg[:, None]):
+        problem = _capture_problem(
+            monkeypatch, **_fit_args(plant, observations=obs, loss="nll", sigma=sig)
+        )
+        residual = problem.dataset_static[0][3]
+        np.testing.assert_allclose(np.asarray(residual(pred)), expected, rtol=1e-12)
+
+
+def test_plant_calibrate_shares_the_input_checks(decay_plant):
+    """#1342: Plant.calibrate refuses what aquakin.calibrate refuses, through
+    the same helpers: an invalid sigma, a sigma with the unweighted mse loss, a
+    repeated free parameter, and unknown transform / prior names."""
+    _net, plant = decay_plant
+    args = {k: v for k, v in _fit_args(plant).items() if k != "plant"}
+    with pytest.raises(ValueError, match="dataset 0: sigma must be positive and finite"):
+        plant.calibrate(**args, loss="nll", sigma=0.0)
+    with pytest.raises(ValueError, match='loss="mse" is unweighted'):
+        plant.calibrate(**args, sigma=0.1)
+    with pytest.raises(ValueError, match="more than once"):
+        plant.calibrate(**{**args, "free_params": [PARAM, PARAM]}, loss="nll", sigma=0.1)
+    with pytest.raises(KeyError, match=r"transforms names \['zzz'\]"):
+        plant.calibrate(**{**args, "transforms": {"zzz": "none"}}, loss="nll", sigma=0.1)
+    with pytest.raises(KeyError, match=r"PriorConfig.extra names \['zzz'\]"):
+        plant.calibrate(**args, loss="nll", sigma=0.1,
+                        priors=aquakin.PriorConfig(extra={"zzz": (1.0, 1.0)}))

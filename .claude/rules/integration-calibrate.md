@@ -120,7 +120,8 @@ its own problem and forward model and nothing else. `Plant.calibrate` passes
 imported, because its tests stub those module names. The other
 argument checks and result assembly that do not depend on the forward model are
 shared helpers that `Plant.calibrate` calls too: `_check_sigma_arg` /
-`_sigma_per_dataset` / `_coerce_sigma` / `_observed_counts` /
+`_sigma_per_dataset` / `_coerce_sigma` (via `_broadcast_sigma` /
+`_check_sigma_values`, shared with `_observation_noise`) / `_observed_counts` /
 `_n_obs_per_output` (the `sigma` and missing-data checks, and the concentrated
 likelihood's per-output counts), `_resolve_rate_bounds` (fed by
 `_PlantParamNamespace.parameter_bounds` for a plant), `_initial_point` (bounds,
@@ -135,7 +136,8 @@ handling is resolved **once** into a `_CalibrationProblem` dataclass (datasets,
 `_resolve_problem`, a short assembly of `_resolve_rate_params`,
 `_resolve_datasets`, `_resolve_priors`, `_resolve_free_ic` and
 `_resolve_rate_bounds`; the plant resolver shares `_check_start_in_domain`,
-`_is_multi_dataset`, `_resolve_priors`, `_resolve_transforms` and `_check_dataset` (also `fit()`'s) with it rather than copying them; the fit run is then three free functions taking that
+`_is_multi_dataset`, `_resolve_priors`, `_resolve_transforms` (where every fit
+and Fisher path refuses repeated or unknown names) and `_check_dataset` (also `fit()`'s) with it rather than copying them; the fit run is then three free functions taking that
 `problem`: `_build_objective` (the jit-cached objective / residual / Jacobian,
 data threaded as *arguments* so a `profile_likelihood` sweep reuses one compiled
 program via the shared `_SweepPoint.compiled_cache`; everything the closures bake in -- the
@@ -162,19 +164,17 @@ one closed-form Fisher information — keep the two in step if either changes. `
 ([`integrate/identifiability.py`](aquakin/integrate/identifiability.py)) is pure
 NumPy on the matrix (no solves); it reads `joint_hessian` / `joint_names` from a
 `CalibrationResult` when present, else the rate `hessian_unconstrained`, and its
-`eig_keep` only *flags* weak directions. `calibrate`'s Laplace covariance
-(`_laplace_covariance`) is the full inverse of the Hessian and shares
-identifiability's null convention (`_NULL_RTOL`, `_NULL_LOADING_TOL`, which both
-import from `integrate/_linalg.py`): an exactly null direction is left out of
-`posterior_cov` and its involved parameters get an infinite std plus a
-`RuntimeWarning`. `FisherInformation.covariance` (behind `std()`) uses the
-same `_NULL_RTOL` to raise `LinAlgError` on a singular matrix; do not rely on
-`np.linalg.inv` raising, which it does only on an exactly zero LU pivot and not
-on every LAPACK build. A quantity counts as
-"involved" in an exactly-null direction (rel. eigenvalue ≤ 1e-10) only if its
-loading there exceeds `null_loading_tol` (default 1e-2): a null eigenvector is
-only accurate to the sensitivities' round-off, and a 1e-6 cut marked
-well-determined pools infinite.
+`eig_keep` only *flags* weak directions. **One null convention** (from
+`integrate/_linalg.py`) serves `_laplace_covariance`, `FisherInformation.covariance`,
+`_criterion` and `identifiability`: a direction whose eigenvalue, **of the matrix
+scaled to unit diagonal** (`_scaled_eigh`; raw eigenvalues compare units), is at
+most `_NULL_RTOL` of the largest is null; mapped back to the fitted coordinates
+(`_directions_in_parameter_coordinates`, never read loadings on the scaled
+axes, which stretch a weakly informed parameter), a quantity loading on it
+above `null_loading_tol` gets an infinite std (with a `RuntimeWarning` from
+calibrate), and `std()` raises `LinAlgError` rather than trusting `np.linalg.inv`,
+which raises only on an exactly zero pivot. `ridge` is relative
+(`H + ridge diag(H)`); the FD step is `_fd_steps`.
 `fisher.py`'s `_FisherSetup` holds the static part (validation, reactors,
 observed columns, noise, priors) and exposes `jacobian` / `information` as pure
 JAX functions of `(p, tobs_list, C0_list)`; pools are linearized at each

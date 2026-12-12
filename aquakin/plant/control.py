@@ -185,6 +185,11 @@ class PIController(FlowParameterized):
             self._law = compile_law(text, {}, self.model, what=what)
         if self.Ti <= 0.0:
             raise ValueError(f"PIController '{self.name}': Ti must be > 0.")
+        if not self.out_min <= self.out_max:
+            raise ValueError(
+                f"PIController '{self.name}': out_min ({self.out_min}) must not exceed "
+                f"out_max ({self.out_max})."
+            )
         if self.use_antiwindup and self.Tt <= 0.0:
             raise ValueError(f"PIController '{self.name}': Tt must be > 0 with anti-windup.")
 

@@ -501,3 +501,112 @@ def test_dynamic_dgsm_ranges_wrong_shape(decay_plant):
             t_span=(0.0, 1.0),
             wrt=["simple_decay.A_to_B.k"],
         )
+
+
+# ---------------------------------------------------------------------------
+# Settings a unit cannot honour are refused at construction (#1345)
+# ---------------------------------------------------------------------------
+def test_picontroller_refuses_out_min_above_out_max(simple_model):
+    from aquakin.plant.control import PIController
+
+    with pytest.raises(ValueError, match=r"out_min \(5\.0\) must not exceed out_max \(1\.0\)"):
+        PIController(**_pi_kwargs(simple_model, out_min=5.0, out_max=1.0))
+
+
+def test_aeration_refuses_kla_min_above_kla_max():
+    from aquakin.plant.cstr import Aeration
+
+    with pytest.raises(ValueError, match=r"kla_min \(300\.0\) must not exceed kla_max \(200\.0\)"):
+        Aeration(do_setpoint=2.0, kla_min=300.0, kla_max=200.0)
+
+
+def test_ratio_splitter_refuses_a_negative_ratio(simple_model):
+    from aquakin.plant import RatioSplitter
+
+    with pytest.raises(ValueError, match=r"non-negative fractions.*\{'b': -0\.5\}"):
+        RatioSplitter("split", simple_model, output_port_ratios={"a": 1.5, "b": -0.5})
+
+
+def test_setpoint_splitter_refuses_a_negative_setpoint_flow(simple_model):
+    from aquakin.plant import SetpointSplitter
+
+    with pytest.raises(ValueError, match=r"setpoint flow\(s\) of \['a'\] go below zero"):
+        SetpointSplitter(
+            "split", simple_model, output_port_flows={"a": -5.0}, remainder_port="b"
+        )
+
+
+@pytest.mark.parametrize(
+    ("t", "Q", "message"),
+    [
+        ([2.0, 1.0, 0.0], [100.0, 200.0, 300.0], r"ascending; sample 1 \(t=1\) does not "
+                                                 r"follow sample 0 \(t=2\)"),
+        ([0.0, 2.0, 1.0], [1.0, 1.0, 1.0], r"ascending; sample 2 \(t=1\)"),
+        ([0.0, np.nan, 2.0], [1.0, 1.0, 1.0], r"t must be finite; sample 1 is nan"),
+        ([0.0, 1.0, 2.0], [1.0, -1.0, 1.0], r"non-negative; sample 1 \(t=1\) is -1\.0"),
+        ([0.0, 1.0, 2.0], [1.0, np.nan, 1.0], r"non-negative; sample 1 \(t=1\) is nan"),
+    ],
+)
+def test_influent_series_refuses_unordered_times_and_bad_flows(simple_model, t, Q, message):
+    """Interpolation reads the samples in order, so an unsorted series gave
+    wrong flows silently (Q(0.5) = 300 for t = [2, 1, 0]); a negative flow
+    carries mass backwards. (A time given twice is a step and is accepted.)"""
+    from aquakin.plant.influent import InfluentSeries
+
+    with pytest.raises(ValueError, match=message):
+        InfluentSeries(
+            t=jnp.asarray(t),
+            Q=jnp.asarray(Q),
+            C=jnp.zeros((3, simple_model.n_species)),
+            model=simple_model,
+        )
+
+
+def test_a_constant_influent_refuses_a_negative_flow(simple_model):
+    from aquakin.plant.influent import InfluentSeries
+
+    with pytest.raises(ValueError, match=r"non-negative; sample 0 \(t=0\) is -5\.0"):
+        InfluentSeries.constant(simple_model, Q=-5.0)
+
+
+def test_an_unfed_input_port_is_a_wiring_error_naming_it(simple_model):
+    """A mixer port nothing feeds made solve and steady_state fail with a bare
+    ``KeyError: 'b'``; they now name the port, as plant.check() does, and
+    wiring it as the message says solves."""
+    from aquakin.plant import MixerUnit, WiringError
+
+    def build(wire_b):
+        p = Plant("p", time_unit="s")
+        p.add_unit(MixerUnit("mix", ["a", "b"], simple_model))
+        p.add_unit(CSTRUnit(name="tank", model=simple_model, volume=10.0,
+                            input_port_names=["inlet"], conditions={"T": 293.15}))
+        p.connect("mix.out", "tank.inlet")
+        p.add_influent("feed", simple_model.influent({"A": 1.0}, Q=10.0), to="mix.a")
+        if wire_b:
+            p.add_influent("feed_b", simple_model.influent({"A": 1.0}, Q=10.0), to="mix.b")
+        return p
+
+    p = build(wire_b=False)
+    assert p.check().unfed_ports == ["mix.b"]
+    for run in (lambda: p.solve(t_span=(0.0, 1.0)), p.steady_state):
+        with pytest.raises(WiringError, match=r"input ports nothing feeds: \['mix\.b'\]"):
+            run()
+    ss = build(wire_b=True).steady_state()
+    # A CSTR fed Q = 20 of A = 1 decaying at k = 0.1 /s in V = 10:
+    # A = Q / (Q + k V) at steady state.
+    assert ss.converged
+    assert float(ss.state[0]) == pytest.approx(20.0 / (20.0 + 0.1 * 10.0), rel=1e-6)
+
+
+def test_influent_series_takes_a_repeated_time_as_a_step(simple_model):
+    """A time given twice steps the series: before it the first sample's flow,
+    at and after it the second's, interpolating on to the next sample."""
+    from aquakin.plant.influent import InfluentSeries
+
+    series = InfluentSeries(
+        t=jnp.asarray([0.0, 1.0, 1.0, 3.0]),
+        Q=jnp.asarray([10.0, 10.0, 40.0, 20.0]),
+        C=jnp.zeros((4, simple_model.n_species)),
+        model=simple_model,
+    )
+    assert [float(series.at(t).Q) for t in (0.5, 1.0, 2.0)] == [10.0, 40.0, 30.0]

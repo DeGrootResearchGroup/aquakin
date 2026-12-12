@@ -71,8 +71,9 @@ def test_round_off_eigenvalue_counts_as_singular():
     # round-off size and either sign. Both signs must score as singular, as
     # identifiability reports them, rather than a finite D for the positive one.
     crit = aquakin.design_criterion
-    for tiny in (1e-17, -1e-17):
-        F = np.diag([1.0, tiny])
+    v = np.array([1.0, 0.3])
+    for tiny in (1e-14, -1e-14):
+        F = np.outer(v, v) + tiny * np.eye(2)
         assert crit(F, "D") == -np.inf
         assert crit(F, "A") == np.inf
         assert crit(F, "modified_E") == np.inf

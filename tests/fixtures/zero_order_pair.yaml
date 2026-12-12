@@ -1,0 +1,40 @@
+model:
+  name: zero_order_pair
+  version: "1.0"
+  description: "Two independent zero-order productions, B = k1 t and D = k2 t: linear in the parameters, with a closed-form least-squares posterior."
+  references: []
+
+species:
+  - name: B
+    description: "Product of the first reaction"
+    units: mol/L
+    default_concentration: 0.0
+  - name: D
+    description: "Product of the second reaction"
+    units: mol/L
+    default_concentration: 0.0
+
+conditions:
+  - name: T
+    description: "Temperature (K), unused in rate."
+    default: 293.15
+
+reactions:
+  - name: r1
+    description: "Zero-order production of B."
+    rate: "k1"
+    parameters:
+      k1:
+        value: 1.0
+        units: "mol/L/s"
+    stoichiometry:
+      B: 1
+  - name: r2
+    description: "Zero-order production of D."
+    rate: "k2"
+    parameters:
+      k2:
+        value: 2.0
+        units: "mol/L/s"
+    stoichiometry:
+      D: 1

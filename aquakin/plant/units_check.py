@@ -34,7 +34,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from aquakin.plant.units import AssumedUnits, unit_model
+from aquakin.plant.units import AssumedUnits, UnitsAdvisoryUnit, unit_model
 from aquakin.utils.units import units_match
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -170,6 +170,15 @@ def _unit_species_issues(plant: Plant) -> list:
     return issues
 
 
+def _unit_advisories(plant: Plant) -> list:
+    return [
+        PlantUnitIssue("warning", f"unit '{name}'", text)
+        for name in plant._insertion_order
+        if isinstance(unit := plant.units[name], UnitsAdvisoryUnit)
+        for text in unit.units_advisories(plant.time_unit)
+    ]
+
+
 def _model_rate_warnings(plant: Plant) -> list:
     issues = []
     for net in plant._ordered_models():
@@ -205,6 +214,7 @@ def check_plant_units(plant: Plant, *, include_models: bool = True) -> PlantUnit
     issues = time_unit_errors(plant)
     issues += _model_time_warnings(model_units)
     issues += _unit_species_issues(plant)
+    issues += _unit_advisories(plant)
     if include_models:
         issues += _model_rate_warnings(plant)
     return PlantUnitsReport(time_unit=plant_time, issues=issues)

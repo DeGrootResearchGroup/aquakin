@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 
 from aquakin.plant._constants import EPS_Q
+from aquakin.plant._flow_split import negative_setpoint
 from aquakin.plant.flow_setpoint import FlowParameterized, NamedConstantsUnit
 from aquakin.plant.streams import Stream, mixed_scalars
 from aquakin.plant.units import StatelessUnit
@@ -141,6 +142,12 @@ class RatioSplitter(_SplitterBase):
     output_port_ratios: dict[str, float]
 
     def __post_init__(self) -> None:
+        negative = {p: r for p, r in self.output_port_ratios.items() if not r >= 0.0}
+        if negative:
+            raise ValueError(
+                f"RatioSplitter '{self.name}' ratios must be non-negative fractions of the "
+                f"inlet flow; got {negative}."
+            )
         total = sum(self.output_port_ratios.values())
         if not (abs(total - 1.0) < 1e-9):
             raise ValueError(f"RatioSplitter '{self.name}' ratios must sum to 1.0; got {total}")
@@ -247,6 +254,12 @@ class SetpointSplitter(_SplitterBase, NamedConstantsUnit):
             raise ValueError(
                 f"SetpointSplitter '{self.name}': port(s) {both} have both a setpoint flow "
                 "and a flow_signals entry; give each pump one or the other."
+            )
+        negative = sorted(p for p, q in self.output_port_flows.items() if negative_setpoint(q))
+        if negative:
+            raise ValueError(
+                f"SetpointSplitter '{self.name}': setpoint flow(s) of {negative} go below "
+                f"zero; a pump flow must be non-negative."
             )
         # The absolute setpoints (a fixed order) are read through one setpoint
         # each, so the recycle-flow rule and the material split share a value.

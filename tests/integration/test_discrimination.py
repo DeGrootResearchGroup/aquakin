@@ -36,7 +36,6 @@ from aquakin.integrate.discrimination import (
     _setups,
 )
 from aquakin.integrate.experiment_design import _start_design
-from tests.conftest import FIXTURES
 from tests.finite_difference import central_fd
 
 A0, K_TRUE, SIGMA = 1.0, 0.3, 0.01
@@ -51,11 +50,6 @@ TIMES = [2.0, 5.0, 10.0]
 
 def _a_only(C, p):
     return C[0]
-
-
-@pytest.fixture(scope="module")
-def second_order():
-    return aquakin.load_model_from_file(FIXTURES / "second_order_decay.yaml")
 
 
 def _reactor(model, rtol=1e-6):
