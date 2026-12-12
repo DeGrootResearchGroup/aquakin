@@ -35,6 +35,7 @@ from aquakin.integrate.calibration.problem import _ReactorForwardModel
 from aquakin.integrate.experiment_design import (
     CandidateScore,
     ExperimentDesignResult,
+    _design_scale,
     _design_window,
     _designed_experiments,
     _slsqp_design,
@@ -404,8 +405,9 @@ def optimize_discrimination(
         return program(jnp.asarray(x), *args)
 
     v0 = float(value_and_grad(x0)[0])
+    scale = _design_scale(v0, logarithmic=False)
     x, res = _slsqp_design(
-        value_and_grad, x0, v0, -1.0, layout, window, design.max_iter, design.tol
+        value_and_grad, x0, scale, -1.0, layout, window, design.max_iter, design.tol
     )
     tobs, C0s = layout.apply(jnp.asarray(x), setups[0].tobs, setups[0].C0, *bounds)
     return ExperimentDesignResult(

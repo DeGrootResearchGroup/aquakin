@@ -290,7 +290,10 @@ decay with more.
 Each eigen-direction carries its eigenvector loadings by name;
 [Reading a direction](analysis_concepts.md#reading-a-direction-products-and-ratios)
 explains how loadings name a product or a ratio. A direction is flagged when
-its eigenvalue is below `eig_keep` (default `1e-2`) times the largest. Flagging is a diagnostic only. The standard deviations here, like
+its eigenvalue is below `eig_keep` (default `1e-2`) times the largest. The
+eigen-analysis is of the information normalized to unit diagonal, so it does
+not depend on the parameters' units: a rate constant of 1e9 is not flagged for
+its size alone. Flagging is a diagnostic only. The standard deviations here, like
 `params_named_std` from `calibrate`, come from the full inverse of the
 information, so a weakly identified quantity has a large standard deviation,
 and a quantity on an exactly null direction has an infinite one.

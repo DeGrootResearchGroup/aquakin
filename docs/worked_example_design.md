@@ -120,7 +120,11 @@ say which, and the standard deviations show that they are
   round-off below 10⁻¹² as 0), and its standard deviation is infinite. D is
   used up within about 20 s, before
   the first sample. The samples show how much ozone D removed, which is [D]₀,
-  but not how fast it did so.
+  but not how fast it did so. The direction loads on [D]₀ as much as on k₁
+  because the loadings are read on axes normalized by each quantity's
+  information, and k₁ has almost none. In log coordinates the direction
+  changes log [D]₀ by only about 0.5 % of the change in log k₁, so [D]₀ keeps
+  a finite standard deviation.
 - **log k₂ − log [M]₀ (practical).** The loadings are
   [equal and opposite](analysis_concepts.md#reading-a-direction-products-and-ratios),
   so the data determine mainly the product k₂[M]₀. M is in such excess that it is

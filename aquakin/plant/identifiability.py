@@ -386,7 +386,7 @@ def plant_fisher_information(
     )
     _check_sigma_floor(relative_sigma, sigma_floor)
     n_runs = design.n_runs
-    sigma_list = _sigma_per_dataset(sigma, n_runs) if design.multi else [sigma]
+    sigma_list = _sigma_per_dataset(sigma, n_runs, design.multi)
     mask_list = _per_run(mask, n_runs, "mask") if design.multi else [mask]
     observable_specs = _normalize_observables(observables, None, None)
 
