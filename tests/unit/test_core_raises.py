@@ -509,3 +509,8 @@ def test_rates_refuse_a_state_params_or_location_the_model_cannot_read(simple_mo
     longer = jnp.concatenate([p, jnp.asarray([9.0, 9.0])])
     assert jnp.array_equal(m.dCdt(C, longer, f, 0), m.dCdt(C, p, f, 0))
     assert jnp.array_equal(m.rates(C, p, f, -1), m.rates(C, p, f, 0))
+    # A traced index cannot be checked, and is not: under jit it is a gather.
+    import jax
+
+    traced = jax.jit(lambda i: m.rates(C, p, f, i))(jnp.asarray(0))
+    assert jnp.array_equal(traced, m.rates(C, p, f, 0))

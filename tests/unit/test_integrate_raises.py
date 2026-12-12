@@ -424,6 +424,16 @@ def test_coerce_atol_refuses_a_negative_entry():
         _coerce_atol(jnp.array([1e-6, -1e-6, 1e-6]), 3)
 
 
+def test_coerce_atol_passes_a_traced_atol_through_unchecked():
+    """A traced ``atol`` cannot be checked (or concretized) and is returned as is."""
+    import jax
+
+    from aquakin.integrate._common import _coerce_atol
+
+    out = jax.jit(lambda a: _coerce_atol(a, 3) * 2.0)(jnp.asarray(-1.0))
+    assert float(out) == -2.0
+
+
 def test_solve_refuses_nan_in_c0_and_params_naming_the_entry(model, cond):
     """NaN in ``C0`` or ``params`` exhausted the step budget and was reported as
     a stiff transient; it is refused up front, naming the entry (#1341)."""

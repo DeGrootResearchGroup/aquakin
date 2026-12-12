@@ -525,6 +525,9 @@ def test_a_number_in_a_unit_leaves_its_dimension_unchanged():
     dim, scale = parse_scaled_units("1000 m3/d")
     assert dim == parse_units("m3/d") and scale == 1000.0
     assert parse_scaled_units("") is None and parse_scaled_units("m3/(d") is None
+    from aquakin.utils.unit_parse import _parse_product
+
+    assert _parse_product("1000 m3/d") == dim and _parse_product("m3/(d") is None
 
 
 MICRO_SIGN, GREEK_MU = "\u00b5", "\u03bc"
