@@ -127,6 +127,46 @@ def test_the_closed_loop_round_trips_its_spec(loop):
     np.testing.assert_array_equal(np.asarray(again.derivative(y)), np.asarray(loop.derivative(y)))
 
 
+@pytest.fixture(scope="module")
+def nox_loop(asm3_2step_n2o_nhx):
+    """The closed loop on a model that splits nitrite from nitrate, its nitrate
+    loop holding NOx as BSM1's holds ASM1's ``SNO``."""
+    m = asm3_2step_n2o_nhx
+    plant = build_bsm1_closed_loop(m, nitrate_species="NOx", use_takacs=False,
+                                   aeration={"tank3": Aeration(kla=240.0, species="SO2"),
+                                             "tank4": Aeration(kla=240.0, species="SO2"),
+                                             "tank5": bsm1_do_aeration(species="SO2")})
+    feed = m.influent({"SS": 69.5, "SNH4": 31.56, "SALK": 7.0}, Q=BSM1_Q_AVG)
+    plant.add_influent("feed", feed, to=plant.influent_endpoint)
+    return plant
+
+
+def test_the_nitrate_loop_holds_nitrite_plus_nitrate(nox_loop):
+    """The pump flows ``offset + Kp (setpoint - NOx)`` with NOx tank 2's
+    ``SNO2 + SNO3``: a setpoint 1 g/m³ above that sum gives ``18500 + 10000``,
+    which a loop on nitrate alone would not."""
+    m = nox_loop.units["tank2"].model
+    y = nox_loop.initial_state()
+    tank2 = nox_loop.states_by_unit(y)["tank2"]
+    nox = float(tank2[m.species_index["SNO2"]] + tank2[m.species_index["SNO3"]])
+    assert float(tank2[m.species_index["SNO2"]]) > 0.0
+    params = nox_loop.parameter_values()
+    raised = params.at[nox_loop.parameter_index("nitrate_control.setpoint")].set(nox + 1.0)
+    assert float(nox_loop.signals_at(0.0, y, raised)["bsm1_Qa"]) == pytest.approx(28500.0, rel=1e-9)
+    assert nox_loop.units["nitrate_control"].species_read("measured") == {"SNO2", "SNO3"}
+
+
+def test_the_nox_loop_round_trips_its_spec(nox_loop):
+    """The channel is written as the loop's measured species and read back to
+    the same plant."""
+    spec = nox_loop.to_spec()
+    again = Plant.from_spec(spec)
+    assert again.units["nitrate_control"].measured_species == "NOx"
+    assert again.to_spec() == spec
+    y = nox_loop.initial_state()
+    np.testing.assert_array_equal(np.asarray(again.derivative(y)), np.asarray(nox_loop.derivative(y)))
+
+
 # --- the benchmark's sensors and actuator --------------------------------------
 
 

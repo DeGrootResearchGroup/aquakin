@@ -483,8 +483,10 @@ def build_bsm1_closed_loop(
     model : CompiledModel, optional
         Activated-sludge model, as for :func:`build_bsm1` (default ASM1).
     nitrate_species : str
-        The species the nitrate loop holds in tank 2 (``"SNO"`` in ASM1; the
-        nitrate of another model, e.g. ``"SNO3"``).
+        What the nitrate loop holds in tank 2: a species (``"SNO"`` in ASM1,
+        which is nitrate plus nitrite) or a measurement channel. For a model
+        that splits nitrite from nitrate, ``"NOx"`` is the benchmark's loop;
+        ``"SNO3"`` holds nitrate alone.
     sensors : {"ideal", "benchmark"}
         The loops' instruments. ``"benchmark"`` adds the sensors
         ``"do_sensor"`` (tank 5, two lags, T90 1 min, 0 to 10 g/m³) and
@@ -515,13 +517,13 @@ def build_bsm1_closed_loop(
     Raises
     ------
     TypeError
-        If ``options`` names an argument :func:`build_bsm1` does not take.
+        If ``options`` names an argument :func:`build_bsm1` does not take, or a
+        noise value is not a ``NoiseRecord``.
     ValueError
-        If ``nitrate_species`` is not a species of ``model``, ``sensors`` is
-        neither choice, noise is given with ideal sensors or for another sensor,
-        or, with the benchmark's sensors, tank 5's aeration is not a closed loop.
-    TypeError
-        If a noise value is not a ``NoiseRecord``.
+        If ``nitrate_species`` is neither a species of ``model`` nor a
+        measurement channel, ``sensors`` is neither choice, noise is given with
+        ideal sensors or for another sensor, or, with the benchmark's sensors,
+        tank 5's aeration is not a closed loop.
     """
     check_sensor_options(sensors, noise)
     bound = inspect.signature(build_bsm1).bind(model, **options)

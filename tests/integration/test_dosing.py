@@ -9,6 +9,7 @@ sweep so the dosed output stream can read it.
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from aquakin.plant import DosingUnit, Reagent
@@ -101,7 +102,7 @@ def _feedback_plant(asm1, **dose_kw):
     p = Plant("fbdose", time_unit="d")
     p.add_unit(DosingUnit(
         "carbon", Reagent.from_species(asm1, SS=4e5),
-        setpoint=1.0, measured_species="SNO", sensor="tank", **dose_kw))
+        **{"setpoint": 1.0, "measured_species": "SNO", "sensor": "tank", **dose_kw}))
     p.add_unit(_tank(asm1))
     p.add_influent("feed",
                    InfluentSeries.constant(asm1, SS=60.0, SNH=20.0, SNO=5.0, Q=1000.0),
@@ -128,6 +129,22 @@ def test_feedback_dose_auto_wires_controller(asm1):
     # the sensor tap was wired: tank -> controller.measured
     assert any(c.from_unit == "tank" and c.to_unit == "carbon_dosing"
                for c in p.connections)
+
+
+def test_feedback_dose_measures_a_channel(asm1):
+    """A dose may hold a measurement channel: in ASM1 ``NOx`` is ``SNO`` alone,
+    so the controller declares that species and doses what the ``SNO`` loop
+    doses, at a setpoint far enough above the tank's nitrate to dose."""
+    by_channel = _feedback_plant(asm1, setpoint=50.0, flow_max=1e6, measured_species="NOx")
+    by_species = _feedback_plant(asm1, setpoint=50.0, flow_max=1e6)
+    y = by_species.initial_state()
+    np.testing.assert_array_equal(np.asarray(by_channel.initial_state()), np.asarray(y))
+    assert by_channel.units["carbon_dosing"].species_read("measured") == {"SNO"}
+    channel, species = by_channel.signals_at(0.0, y), by_species.signals_at(0.0, y)
+    assert channel.keys() == species.keys()
+    for name, value in species.items():
+        assert float(channel[name]) == float(value)
+    assert any(float(v) != 0.0 for v in species.values())
 
 
 def test_feedback_dose_solves_and_publishes_signal(feedback_plant):
