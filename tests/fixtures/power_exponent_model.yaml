@@ -1,0 +1,17 @@
+# Powers whose exponent is not a single literal: a calibratable order and a
+# negated literal (parsed as Negate(Constant)). Their forward-mode derivative at
+# a negative base is pinned in tests/unit/test_vector_kernel.py.
+model: {name: power_exponents, version: '1'}
+species:
+  - {name: A, units: mol/L, default_concentration: 1.0}
+  - {name: B, units: mol/L, default_concentration: 0.0}
+conditions: []
+reactions:
+  - name: order_n
+    rate: 'k * [A] ** n'
+    parameters: {k: {value: 0.5}, n: {value: 2.0}}
+    stoichiometry: {A: -1, B: 1}
+  - name: negated_literal_exponent
+    rate: 'k2 * [B] * ([A] - 3) ** -2'
+    parameters: {k2: {value: 0.1}}
+    stoichiometry: {B: -1}

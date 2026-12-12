@@ -344,3 +344,49 @@ def test_an_unresolvable_parameter_name_is_reported_by_the_kernel():
     with pytest.raises(KeyError, match=r"Parameter 'k' \(reaction 'r1'\) not found"):
         _resolve_param("k", "r1", {"other": 0})
     assert _resolve_param("k", "r1", {"r1.k": 3, "k": 1}) == 3
+
+
+@pytest.mark.parametrize("evaluator", ["kernel", "scalar"])
+def test_a_non_literal_exponent_has_the_exact_forward_jacobian_at_a_negative_base(
+    power_exponent_model, evaluator
+):
+    """``k * [A] ** n`` with ``n`` a parameter, and ``([A] - 3) ** -2`` (the
+    exponent parses as a negation of a literal), at a transiently negative
+    ``[A]``. Both exponents carry an explicit zero tangent in the kernel's pool,
+    and the exponent's tangent term ``base ** exp * log(base)`` is NaN at a
+    negative base, so the forward-mode Jacobian an implicit solver's Newton step
+    uses came back all NaN while reverse mode was exact. Both evaluators must
+    give the closed form by either mode."""
+    net = power_exponent_model
+    assert net._rate_kernel is not None
+    p = net.default_parameters()
+    a, b = -1e-6, 0.3
+    C = jnp.array([a, b])
+
+    def rates(c):
+        if evaluator == "kernel":
+            return net._rate_kernel(c, p, {}, 0)
+        return _scalar_rates(net, c, p, {}, 0)
+
+    # d(k a^n)/da = k n a^(n-1); d(k2 b (a-3)^-2) = (-2 k2 b (a-3)^-3, k2 (a-3)^-2).
+    exact = np.array([[0.5 * 2.0 * a, 0.0], [-2.0 * 0.1 * b * (a - 3.0) ** -3, 0.1 * (a - 3.0) ** -2]])
+    np.testing.assert_allclose(np.asarray(jax.jacfwd(rates)(C)), exact, rtol=1e-12, atol=0)
+    np.testing.assert_allclose(np.asarray(jax.jacrev(rates)(C)), exact, rtol=1e-12, atol=0)
+
+
+def test_a_parameter_exponent_keeps_its_derivative_at_a_positive_base(power_exponent_model):
+    """The exponent guard leaves ``d(k a^n)/dn = k a^n log(a)`` exact where the
+    base is positive, through the kernel by both modes."""
+    net = power_exponent_model
+    p = net.default_parameters()
+    n_idx = net.param_index["order_n.n"]
+    a = 0.7
+    C = jnp.array([a, 0.3])
+
+    def r0(pp):
+        return net._rate_kernel(C, pp, {}, 0)[0]
+
+    exact = 0.5 * a**2.0 * np.log(a)
+    assert float(jax.grad(r0)(p)[n_idx]) == pytest.approx(exact, rel=1e-12, abs=0)
+    tangent = jnp.zeros_like(p).at[n_idx].set(1.0)
+    assert float(jax.jvp(r0, (p,), (tangent,))[1]) == pytest.approx(exact, rel=1e-12, abs=0)

@@ -694,6 +694,46 @@ def test_a_calibrated_exponent_over_a_zero_base_is_finite():
     assert float(jax.jvp(f, (0.0, 0.5), (0.0, 1.0))[1]) == 0.0
 
 
+@pytest.mark.parametrize(
+    "base,exp",
+    [
+        (b, e)
+        for b in (0.0, -0.0, 1e-300, -1e-300, 0.5, 2.0, -2.0, -8.0, 1.0)
+        for e in (-2.0, -0.5, 0.0, 0.5, 1.0, 2.0, 3.0)
+    ],
+)
+def test_a_traced_exponent_changes_no_value(base, exp):
+    """With the exponent traced, ``safe_pow`` takes its exponent-guarded branch;
+    every value must still equal plain ``**`` exactly, signed zeros and the NaN
+    of a negative base under a fractional exponent included."""
+    guarded = jax.jit(lambda b, e: PowerNode.op((b, e)))(jnp.array(base), jnp.array(exp))
+    plain = jnp.array(base) ** jnp.array(exp)
+    if jnp.isnan(plain):
+        assert jnp.isnan(guarded)
+    else:
+        assert float(guarded) == float(plain)
+        assert jnp.signbit(guarded) == jnp.signbit(plain)
+
+
+@pytest.mark.parametrize("exp", [-2.0, 1.0, 2.0, 3.0])
+def test_a_traced_exponent_keeps_the_base_derivative_at_a_negative_base(exp):
+    """``d/dx x**e = e * x**(e-1)`` is finite at a negative base for an integer
+    exponent. Unguarded, a traced exponent with a zero tangent contributed
+    ``0 * x**e * log(x) = NaN``, so the forward derivative was NaN; the exponent
+    derivative is taken as 0 there, as JAX does at a zero base."""
+    x = -0.4
+
+    def f(b, e):
+        return PowerNode.op((b, e))
+
+    exact = exp * x ** (exp - 1.0)
+    assert float(jax.jvp(f, (x, exp), (1.0, 0.0))[1]) == pytest.approx(exact, rel=1e-14, abs=0)
+    dx, de = jax.grad(f, argnums=(0, 1))(x, exp)
+    assert float(dx) == pytest.approx(exact, rel=1e-14, abs=0)
+    assert float(de) == 0.0
+    assert float(jax.jvp(f, (x, exp), (0.0, 1.0))[1]) == 0.0
+
+
 # --- every built-in node is handled by the hand-written AST walkers ----------
 #
 # ``to_latex`` and the dimensional audit (``utils/units.py``'s ``_infer``) each

@@ -140,6 +140,13 @@ def math_functions_model():
 
 
 @pytest.fixture(scope="session")
+def power_exponent_model():
+    """The fixture model whose powers have a parameter and a negated-literal
+    exponent, once per session. Do not mutate it."""
+    return aquakin.load_model_from_file(FIXTURES / "power_exponent_model.yaml")
+
+
+@pytest.fixture(scope="session")
 def stiff_sewer_model():
     """Load the stiff sewer sulfur-cycle test model, once per session.
 
