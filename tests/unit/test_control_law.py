@@ -7,6 +7,7 @@ check the producer order and the build-time checks; the solves are in
 """
 
 import re
+import types
 
 import jax.numpy as jnp
 import numpy as np
@@ -14,7 +15,7 @@ import pytest
 
 import aquakin
 from aquakin.plant import ExpressionController, PIController, Plant
-from aquakin.plant.control_law import CHANNELS, ControlLawError, compile_law
+from aquakin.plant.control_law import CHANNELS, ControlLawError, compile_law, measured_law_text
 from aquakin.plant.errors import WiringError
 from aquakin.plant.signal_bus import order_signal_producers
 from aquakin.plant.streams import Stream
@@ -499,3 +500,61 @@ def test_a_controller_declares_what_it_reads(asm1):
     assert pi.species_read("measured") == {"SNH"}
     assert _ctrl("[SNO] * 2", asm1).species_read("measured") == {"SNO"}
     assert _ctrl("3.0").species_read("measured") == frozenset()
+
+
+def test_measured_law_text_writes_a_species_in_brackets_and_a_channel_bare(asm1):
+    """What a sensor or controller measures becomes ``[species]`` or the
+    channel's name; a name that is neither gives ``None`` for the caller to
+    report; one that is both is refused."""
+    assert measured_law_text("SNO", asm1, "x") == "[SNO]"
+    assert measured_law_text("NOx", asm1, "x") == "NOx"
+    assert measured_law_text("SNO3", asm1, "x") is None
+    both = types.SimpleNamespace(species_index={"TKN": 0}, species=["TKN"], name="m")
+    with pytest.raises(ValueError, match="pi: 'TKN' is both a species of model 'm' and a measurement channel"):
+        measured_law_text("TKN", both, "pi")
+
+
+def _pi_measures(pi, model, C, kinetic=None):
+    """What ``pi`` measures in a stream of ``C``: with ``Kp = 1`` and the
+    setpoint, offset and integral at 0, its unclipped output is minus it."""
+    kinetic = model.default_parameters() if kinetic is None else kinetic
+    params = jnp.concatenate([jnp.asarray(kinetic), jnp.asarray(pi.flow_param_defaults())])
+    stream = Stream(Q=jnp.asarray(1.0), C=jnp.asarray(C), model=model)
+    out = pi.signal_outputs(0.0, jnp.zeros(1), {"measured": stream}, params)
+    return -float(out["u"])
+
+
+def test_a_pi_controller_reads_a_channel_as_the_sum_it_weighs(asm3_2step_n2o_nhx):
+    """``NOx`` is nitrite plus nitrate: the controller reads 2 + 3, declares
+    both species, and no other species moves the reading."""
+    m = asm3_2step_n2o_nhx
+    pi = PIController("pi", m, "NOx", 0.0, 1.0, 1.0, 1.0, 0.0, -1e9, 1e9, "u")
+    C = np.full(len(m.species), 7.0)
+    C[m.species_index["SNO2"]], C[m.species_index["SNO3"]] = 2.0, 3.0
+    others = np.zeros(len(m.species))
+    others[m.species_index["SNO2"]], others[m.species_index["SNO3"]] = 2.0, 3.0
+    assert _pi_measures(pi, m, C) == 5.0
+    assert _pi_measures(pi, m, others) == 5.0
+    assert pi.species_read("measured") == {"SNO2", "SNO3"}
+    on_signal = PIController("pi", None, None, 0.0, 1.0, 1.0, 1.0, 0.0, -1e9, 1e9, "u", measured_signal="m")
+    assert on_signal.species_read("measured") == frozenset()
+
+
+def test_a_pi_controller_channel_follows_the_composition_parameters(asm1):
+    """ASM1's TKN weighs the biomass by ``i_XB``: raising it by 0.01 raises the
+    reading by 0.01 of the biomass, so the controller reads its parameters."""
+    pi = PIController("pi", asm1, "TKN", 0.0, 1.0, 1.0, 1.0, 0.0, -1e9, 1e9, "u")
+    C = np.zeros(len(asm1.species))
+    C[asm1.species_index["XB_H"]], C[asm1.species_index["XB_A"]] = 1000.0, 100.0
+    C[asm1.species_index["SNH"]] = 4.0
+    theta = np.array(asm1.default_parameters(), dtype=float)
+    base = _pi_measures(pi, asm1, C, theta)
+    assert base == pytest.approx(4.0 + theta[asm1.param_index["i_XB"]] * 1100.0, rel=1e-12)
+    theta[asm1.param_index["i_XB"]] += 0.01
+    assert _pi_measures(pi, asm1, C, theta) - base == pytest.approx(11.0, rel=1e-9)
+
+
+def test_a_pi_controller_refuses_a_name_neither_species_nor_channel(asm1):
+    with pytest.raises(ValueError, match=r"measured species 'NOX' not in model 'asm1', and not a measurement "
+                                         r"channel \(.*NOx.*\)\. Did you mean: SNO, NOx\?"):
+        PIController("pi", asm1, "NOX", 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 10.0, "u")

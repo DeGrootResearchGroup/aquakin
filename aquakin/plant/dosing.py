@@ -23,6 +23,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.plant._constants import EPS_Q
+from aquakin.plant.control_law import CHANNELS, measured_law_text
 from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.metrics import carbon_mass, derived_COD
 from aquakin.plant.streams import Stream
@@ -150,7 +151,9 @@ class DosingUnit(FlowParameterized):
         published, so a law that could go negative should bound itself with
         ``clip``.
     measured_species : str, optional
-        Species the feedback controller senses (required for feedback).
+        What the feedback controller senses (required for feedback): a species
+        or a measurement channel such as ``"NOx"``, as for
+        :class:`~aquakin.plant.control.PIController`.
     controller : str, optional
         Shared-controller id: dosing units giving the same id share one PI
         controller (and the controller unit takes this name). ``None`` gives this
@@ -222,13 +225,14 @@ class DosingUnit(FlowParameterized):
                 f"DosingUnit '{self.name}' feedback dosing needs both "
                 f"measured_species= and sensor=."
             )
+        what = f"DosingUnit '{self.name}'"
         if (
             self.measured_species is not None
-            and self.measured_species not in self.model.species_index
+            and measured_law_text(self.measured_species, self.model, what) is None
         ):
             raise ValueError(
-                f"DosingUnit '{self.name}' measured species "
-                f"'{self.measured_species}' not in the reagent's model."
+                f"{what} measured species '{self.measured_species}' not in the reagent's "
+                f"model, and not a measurement channel ({', '.join(CHANNELS)})."
             )
 
     # ----- identity / protocol -------------------------------------------

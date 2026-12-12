@@ -26,7 +26,7 @@ import jax.numpy as jnp
 
 from aquakin.core.hints import did_you_mean
 from aquakin.core.time_expr import CONSTANTS
-from aquakin.plant.control_law import CHANNELS, ControlLawError, compile_law
+from aquakin.plant.control_law import CHANNELS, ControlLawError, compile_law, measured_law_text
 from aquakin.plant.errors import WiringError
 from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.streams import Stream
@@ -76,7 +76,8 @@ class PIController(FlowParameterized):
     """A PI controller with back-calculation anti-windup.
 
     Reads ``measured_species`` from the stream on ``input_port`` (e.g. the
-    dissolved oxygen ``SO`` in the sensed reactor's outlet), or the signal
+    dissolved oxygen ``SO`` in the sensed reactor's outlet, or a measurement
+    channel such as ``NOx``, the nitrite plus nitrate), or the signal
     ``measured_signal`` (a :class:`~aquakin.plant.sensor.Sensor`'s reading),
     drives the controller output toward ``setpoint``, and publishes the
     (saturated) output as the signal ``signal_name`` for actuated units to
@@ -96,8 +97,11 @@ class PIController(FlowParameterized):
         Model of the sensed stream (to resolve ``measured_species``); ``None``
         with ``measured_signal``.
     measured_species : str or None
-        Species read from the sensed inlet stream (e.g. ``"SO"``); ``None`` with
-        ``measured_signal``. Exactly one of ``measured_species`` and
+        What is read from the sensed inlet stream: a species (``"SO"``) or a
+        measurement channel (``"NOx"``, ``"TSS"``, ``"COD"``, ``"TN"``,
+        ``"TKN"``, ``"TP"``), whose weights follow the run's composition
+        parameters as a :class:`~aquakin.plant.sensor.Sensor`'s do. ``None``
+        with ``measured_signal``. Exactly one of ``measured_species`` and
         ``measured_signal``.
     setpoint : float
         Target value for the measured variable. A plant parameter,
@@ -167,10 +171,18 @@ class PIController(FlowParameterized):
                 f"{what} reads '{self.measured_species}' but has no model=; give it the "
                 f"sensed stream's model."
             )
-        elif self.measured_species not in self.model.species_index:
-            raise ValueError(f"{what}: measured species '{self.measured_species}' not in model.")
         else:
-            self._meas_idx = self.model.species_index[self.measured_species]
+            measured = self.measured_species
+            assert measured is not None, "exactly one of the two is set (checked above)"
+            text = measured_law_text(measured, self.model, what)
+            if text is None:
+                hint = did_you_mean(measured, [*self.model.species, *CHANNELS])
+                raise ValueError(
+                    f"{what}: measured species '{measured}' not in model "
+                    f"'{self.model.name}', and not a measurement channel "
+                    f"({', '.join(CHANNELS)}).{hint}"
+                )
+            self._law = compile_law(text, {}, self.model, what=what)
         if self.Ti <= 0.0:
             raise ValueError(f"PIController '{self.name}': Ti must be > 0.")
         if self.use_antiwindup and self.Tt <= 0.0:
@@ -208,8 +220,12 @@ class PIController(FlowParameterized):
         return [self.input_port] if self.measured_signal is None else []
 
     def species_read(self, port: str) -> frozenset[str]:
-        """The measured species (:class:`~aquakin.plant.units.SpeciesReader`)."""
-        return frozenset() if self.measured_species is None else frozenset({self.measured_species})
+        """The measured species, or every species a measured channel weights
+        (:class:`~aquakin.plant.units.SpeciesReader`)."""
+        if self.measured_species is None:
+            return frozenset()
+        assert self.model is not None, "a measured species has its model"
+        return self._law.species_read(self.model.species)
 
     @property
     def output_ports(self) -> list[str]:
@@ -218,9 +234,9 @@ class PIController(FlowParameterized):
     def initial_state(self) -> jnp.ndarray:
         return jnp.zeros((1,))
 
-    def _measured(self, inputs: dict[str, Stream], signals: dict | None):
-        """The controlled value: the measured species of the sensed stream, or
-        the measured signal."""
+    def _measured(self, inputs: dict[str, Stream], params, signals: dict | None):
+        """The controlled value: the measured species or channel of the sensed
+        stream, or the measured signal."""
         if self.measured_signal is not None:
             if signals is None:
                 raise ValueError(
@@ -229,21 +245,22 @@ class PIController(FlowParameterized):
                 )
             return signals[self.measured_signal]
         stream = inputs[self.input_port]
-        # ``_meas_idx`` was resolved against ``self.model``; it indexes the right
-        # species only if the sensed stream shares that model's species ordering.
+        # The law was compiled against ``self.model``; it reads the right species
+        # only if the sensed stream shares that model's species ordering.
         check_sensed_model(
             f"PIController '{self.name}'",
             self.model,
             stream.model,
-            f"its measured_species '{self.measured_species}' index",
+            f"its measured_species '{self.measured_species}'",
         )
-        return stream.C[self._meas_idx]
+        # A species or a channel reads no time, so the law is read at t = 0.
+        return self._law(0.0, stream.C, {}, params)
 
     def _output(self, state: jnp.ndarray, inputs: dict[str, Stream], params=None, signals=None):
         """Return ``(u, u_sat, e)``: raw output, saturated output, error, at the
         ``setpoint`` of the unit's parameter vector ``params`` (its own when
         ``None``)."""
-        measured = self._measured(inputs, signals)
+        measured = self._measured(inputs, params, signals)
         e = self._setting("setpoint", params) - measured
         u = self._setting("offset", params) + self._setting("Kp", params) * e + state[0]
         u_sat = jnp.clip(u, self.out_min, self.out_max)

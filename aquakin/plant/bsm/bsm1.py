@@ -443,8 +443,10 @@ def build_bsm1_closed_loop(
     model : CompiledModel, optional
         Activated-sludge model, as for :func:`build_bsm1` (default ASM1).
     nitrate_species : str
-        The species the nitrate loop holds in tank 2 (``"SNO"`` in ASM1; the
-        nitrate of another model, e.g. ``"SNO3"``).
+        What the nitrate loop holds in tank 2: a species (``"SNO"`` in ASM1,
+        which is nitrate plus nitrite) or a measurement channel. For a model
+        that splits nitrite from nitrate, ``"NOx"`` is the benchmark's loop;
+        ``"SNO3"`` holds nitrate alone.
     **options
         Any other argument of :func:`build_bsm1`. Tank 5's aeration is
         :func:`bsm1_do_aeration` unless ``aeration`` gives ``"tank5"``: pass
@@ -463,7 +465,8 @@ def build_bsm1_closed_loop(
     TypeError
         If ``options`` names an argument :func:`build_bsm1` does not take.
     ValueError
-        If ``nitrate_species`` is not a species of ``model``.
+        If ``nitrate_species`` is neither a species of ``model`` nor a
+        measurement channel.
     """
     bound = inspect.signature(build_bsm1).bind(model, **options)
     bound.apply_defaults()

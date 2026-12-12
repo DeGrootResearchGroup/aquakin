@@ -39,7 +39,7 @@ import jax.numpy as jnp
 
 from aquakin.core.hints import did_you_mean
 from aquakin.plant.control import check_sensed_model
-from aquakin.plant.control_law import CHANNELS, compile_law
+from aquakin.plant.control_law import CHANNELS, compile_law, measured_law_text
 from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.noise import NoiseRecord
 from aquakin.plant.streams import Stream
@@ -150,17 +150,9 @@ class Sensor(FlowParameterized):
     def _measured_text(self, what: str) -> str:
         """``measured`` as a control law: ``[species]`` or a channel's bare name."""
         assert self.model is not None and self.measured is not None
-        is_species = self.measured in self.model.species_index
-        if is_species and self.measured in CHANNELS:
-            raise ValueError(
-                f"{what}: '{self.measured}' is both a species of model "
-                f"'{self.model.name}' and a measurement channel, so what it measures "
-                f"is ambiguous."
-            )
-        if is_species:
-            return f"[{self.measured}]"
-        if self.measured in CHANNELS:
-            return self.measured
+        text = measured_law_text(self.measured, self.model, what)
+        if text is not None:
+            return text
         hint = did_you_mean(self.measured, [*self.model.species, *CHANNELS])
         raise ValueError(
             f"{what}: measured '{self.measured}' is neither a species of model "

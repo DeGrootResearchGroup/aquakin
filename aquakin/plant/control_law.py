@@ -41,7 +41,7 @@ from aquakin.core.lexer import Token
 from aquakin.core.time_expr import RESERVED, ClosureParser, check_constant_names
 from aquakin.plant.measures import KEYWORDS, measure_map, weights_at
 
-__all__ = ["CHANNELS", "ControlLaw", "ControlLawError", "compile_law"]
+__all__ = ["CHANNELS", "ControlLaw", "ControlLawError", "compile_law", "measured_law_text"]
 
 #: The measurement channels a law reads by bare name. The flow ``Q`` and
 #: temperature ``T`` are not among them: signals are computed before the stream
@@ -270,6 +270,51 @@ def compile_law(text: str, constants: Mapping[str, float], model=None, *, what: 
         weights,
         dict(constants),
     )
+
+
+def measured_law_text(measured: str, model, what: str) -> str | None:
+    """``measured`` written as a control law: what a sensor or a PI controller
+    measures in its sensed stream.
+
+    Parameters
+    ----------
+    measured : str
+        A species of ``model`` (``"SO"``) or a measurement channel (``"NOx"``).
+    model : CompiledModel
+        The sensed stream's model.
+    what : str
+        What measures it, for messages (``"Sensor 'x'"``).
+
+    Returns
+    -------
+    str or None
+        ``"[species]"`` for a species, the channel's bare name for a channel,
+        and ``None`` for a name that is neither (the caller says so, in its own
+        terms).
+
+    Raises
+    ------
+    ValueError
+        If ``measured`` is both a species of ``model`` and a channel.
+
+    Examples
+    --------
+    >>> from aquakin import load_model
+    >>> asm1 = load_model("asm1")
+    >>> measured_law_text("SO", asm1, "x"), measured_law_text("NOx", asm1, "x")
+    ('[SO]', 'NOx')
+    >>> measured_law_text("ABC", asm1, "x") is None
+    True
+    """
+    is_species = measured in model.species_index
+    if is_species and measured in CHANNELS:
+        raise ValueError(
+            f"{what}: '{measured}' is both a species of model '{model.name}' and a "
+            f"measurement channel, so what it measures is ambiguous."
+        )
+    if is_species:
+        return f"[{measured}]"
+    return measured if measured in CHANNELS else None
 
 
 def _channel_weights(model, channels: list[str], what: str) -> tuple:
