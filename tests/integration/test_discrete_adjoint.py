@@ -722,6 +722,7 @@ def test_the_saved_step_start_is_never_interpolated():
     start = _StepStart(0.0, 1.0, jnp.array(False), jnp.ones(3))
     np.testing.assert_array_equal(start.evaluate(0.5), jnp.zeros(3))
     assert _is_fsal(diffrax.Kvaerno3()) and _is_fsal(diffrax.Kvaerno5())
+    assert not _is_fsal(diffrax.ImplicitEuler()) and not _is_fsal(diffrax.KenCarp3())
 
 
 # --- What the backward pass costs as the save times and outputs grow ----------

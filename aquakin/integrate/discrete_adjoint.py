@@ -636,8 +636,10 @@ def _is_fsal(solver):
     before (its tableau's FSAL property; the right-hand side here is a plain
     ``ODETerm``, which diffrax never treats as expensive). Every ESDIRK solver
     this module takes (``Kvaerno3`` / ``Kvaerno4`` / ``Kvaerno5``) is."""
-    tableau = getattr(solver, "tableau", None)
-    return bool(getattr(tableau, "fsal", False))
+    if not isinstance(solver, diffrax.AbstractRungeKutta):
+        return False
+    tableau = solver.tableau
+    return isinstance(tableau, diffrax.ButcherTableau) and bool(tableau.fsal)
 
 
 def _recording_step_start(solver):
