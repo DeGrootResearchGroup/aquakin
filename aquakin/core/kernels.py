@@ -32,6 +32,8 @@ from __future__ import annotations
 import jax.numpy as jnp
 from jax import lax
 
+from aquakin.core.tracing import is_traced
+
 __all__ = ["safe_log", "safe_pow", "safe_sqrt"]
 
 
@@ -114,7 +116,21 @@ def safe_pow(base, exp):
     own ``pow`` JVP already guards the ``log(base)`` term (measured on JAX
     0.10.2 and 0.12.1; ``core/vector_kernel.py``'s ``powc``, which keeps a constant
     exponent static, was written against a version that did not).
+
+    A **traced** exponent over a **negative** base is guarded as well. The
+    exponent's tangent term is ``base ** exp * log(base)``, NaN for any negative
+    base, and a NaN times a zero tangent is still NaN -- so an exponent whose
+    tangent is an explicit zero (a parameter while only the state is
+    differentiated, or a constant the batched kernel carries in its traced
+    pool) turned the whole forward-mode derivative NaN, where the base
+    derivative ``exp * base ** (exp - 1)`` is finite for an integer exponent.
+    The exponent derivative is taken as 0 at a non-positive base, the value
+    JAX's own ``pow`` already gives at a zero base: the base and exponent
+    derivatives, and every value, are otherwise unchanged. An exponent that is
+    not traced (a Python number, a NumPy array or a concrete JAX array) has no
+    tangent, so it skips this branch and keeps the single ``**``.
     """
+    traced_exp = is_traced(exp)
     base = jnp.asarray(base)
     exp = jnp.asarray(exp)
     singular = (base == 0.0) & (exp < 1.0)
@@ -125,4 +141,13 @@ def safe_pow(base, exp):
     # (-0.0) ** -1 is -inf and not inf -- without the infinite base derivative
     # or, for a traced exponent, the 0 * -inf of the log term.
     limit = lax.stop_gradient(base) ** lax.stop_gradient(exp)
-    return jnp.where(singular, limit, safe**exp)
+    if not traced_exp:
+        return jnp.where(singular, limit, safe**exp)
+    # Off the positive bases the exponent is held off the tape, so its tangent
+    # never meets log(base); on them the base is used as it is. Each branch's
+    # stand-in base is finite and positive where that branch is masked, so a
+    # reverse-mode cotangent through the masked branch is 0, not NaN.
+    positive = base > 0.0
+    on_positive = jnp.where(positive, base, 1.0) ** exp
+    off_positive = safe ** lax.stop_gradient(exp)
+    return jnp.where(positive, on_positive, jnp.where(singular, limit, off_positive))
