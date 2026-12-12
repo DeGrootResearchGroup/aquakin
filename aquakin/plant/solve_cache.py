@@ -51,6 +51,7 @@ each holds its plant and its executables alive.
 
 from __future__ import annotations
 
+import dataclasses
 import threading
 from collections import OrderedDict
 
@@ -123,6 +124,11 @@ class SolveCache:
         self.shared_as = None
         # The process-wide keys this plant published, withdrawn on invalidation.
         self._published: set = set()
+        # The settings the compiled programs were built from (``check_settings``):
+        # ``{unit name: snapshot}`` taken at the last structure change, and the
+        # influents' snapshot taken at the last solve.
+        self.unit_settings: dict = {}
+        self.influent_settings = None
 
     def share_as(self, identity) -> None:
         """Share this plant's compiled solves with every plant of ``identity``.
@@ -239,6 +245,103 @@ class SolveCache:
         self._published.clear()
 
 
+class _Same:
+    """A snapshot leaf equal only to a snapshot of the very same object.
+
+    Holding the reference keeps the object alive, so it cannot be replaced by a
+    new object at its address; comparing by identity costs nothing, whatever the
+    value (a large array, a model).
+    """
+
+    __slots__ = ("obj",)
+
+    def __init__(self, obj):
+        self.obj = obj
+
+    def __eq__(self, other):
+        return isinstance(other, _Same) and other.obj is self.obj
+
+
+def _snapshot(value):
+    """A comparable record of ``value``, for :func:`check_settings`.
+
+    A dict, list or tuple is recorded item by item, so an item set in place
+    (``unit.conditions["T"] = 300``) is seen; any other value is recorded by
+    identity (:class:`_Same`), so one replaced by assignment is seen, whatever
+    its type.
+    """
+    if isinstance(value, dict):
+        return (dict, tuple((k, _snapshot(v)) for k, v in value.items()))
+    if isinstance(value, (list, tuple)):
+        return (type(value), tuple(_snapshot(v) for v in value))
+    return _Same(value)
+
+
+def _unit_snapshot(unit):
+    """The snapshot of a unit's settings: the unit itself and each field its
+    constructor takes. The private state a unit derives from them (a clock
+    factor set by ``set_time_unit``) is left out: it follows them."""
+    fields = dataclasses.fields(unit) if dataclasses.is_dataclass(unit) else ()
+    return (
+        _Same(unit),
+        tuple((f.name, _snapshot(getattr(unit, f.name))) for f in fields if f.init),
+    )
+
+
+def record_settings(plant) -> None:
+    """Record the settings of every unit of ``plant`` as built.
+
+    Called by :func:`structure_changed`, so the record is the plant as its
+    last structure change left it: an edit after that (``unit.volume = 400``,
+    before or after a solve) is seen by :func:`check_settings`. The influents
+    are recorded at the next solve, after the plant's clock has re-expressed
+    them.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant whose settings to record.
+    """
+    cache = plant._solve_cache
+    cache.unit_settings = {name: _unit_snapshot(unit) for name, unit in plant.units.items()}
+    cache.influent_settings = None
+
+
+def check_settings(plant) -> None:
+    """Drop the compiled programs if a unit or influent was edited in place.
+
+    A compiled solve bakes in each unit's settings (a volume that is not a
+    parameter, a condition) and the influents, and no key holds them. So every
+    solve compares them with the record (:func:`record_settings`, and the
+    influents of the last solve): on a difference the plant's programs are
+    dropped and, if it shared them, it stops sharing and withdraws what it
+    published (:meth:`SolveCache.invalidate`), so the edit is solved as if the
+    plant had been built that way, and no other plant of its spec receives it.
+    The new settings become the record. A unit with no record yet (added since,
+    by the plant itself) is recorded as it is.
+
+    Seen: a unit setting or an influent replaced by assignment, an item of a
+    dict or list setting set in place, a unit replaced in ``plant.units``. Not
+    seen: the contents of an array or of another object changed in place.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant about to be solved, its clock resolved.
+    """
+    cache = plant._solve_cache
+    units = {name: _unit_snapshot(unit) for name, unit in plant.units.items()}
+    influents = _snapshot(plant.influents)
+    recorded = {name: cache.unit_settings.get(name, snap) for name, snap in units.items()}
+    edited = recorded != units or (
+        cache.influent_settings is not None and cache.influent_settings != influents
+    )
+    if edited:
+        cache.invalidate()
+    cache.unit_settings = units
+    cache.influent_settings = influents
+
+
 def structure_changed(plant) -> None:
     """Drop everything a :class:`Plant` derived from its flowsheet structure.
 
@@ -258,6 +361,7 @@ def structure_changed(plant) -> None:
         The plant whose structure changed.
     """
     plant._solve_cache.invalidate()
+    record_settings(plant)
     plant._colored.reset()
     plant._recycle.reset()
     plant._params_unit_cache = None

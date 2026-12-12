@@ -51,7 +51,8 @@ from aquakin.core.jacobian_pattern import jacobian_pattern
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import NEWTON_TOL_FACTOR, build_implicit_solver, default_atol
 from aquakin.plant.coupling import CouplingAware
-from aquakin.plant.units import unit_model
+from aquakin.plant.signal_bus import signals_published, signals_required
+from aquakin.plant.units import SignalFlowUnit, SignalProducer, StateSensor, unit_model
 
 if TYPE_CHECKING:
     from aquakin.plant.plant import Plant
@@ -111,6 +112,109 @@ def _output_state_pattern(unit, state, inputs, params_unit, signals, t) -> np.nd
     ).pattern
     n_ports = len(list(unit.output_ports))
     return np.asarray(traced.reshape(n_ports, -1, traced.shape[1]).any(axis=0), dtype=bool)
+
+
+def _signals_read(unit) -> tuple[str, ...]:
+    """The bus signals ``unit`` reads: in its ``rhs`` and outlets
+    (``required_signals``) and, for a pump, in its flow rule."""
+    names = signals_required(unit)
+    if isinstance(unit, SignalFlowUnit):
+        names += tuple(unit.flow_signal_names())
+    return names
+
+
+def _downstream(plant, name: str) -> set[str]:
+    """``name`` and every unit a stream path leads to from it, recycles included."""
+    reached, pending = {name}, [name]
+    while pending:
+        here = pending.pop()
+        for conn in plant.connections:
+            if conn.from_unit == here and conn.to_unit not in reached:
+                reached.add(conn.to_unit)
+                pending.append(conn.to_unit)
+    return reached
+
+
+def signal_coupling_pattern(plant) -> np.ndarray:
+    """The Jacobian entries the control-signal bus creates, for every state.
+
+    A signal is computed before the stream sweep from its producer's own state
+    and from the outlets of the units the producer senses, evaluated from those
+    units' states (``signal_bus.producer_inputs``), plus the signals either of
+    them reads. A unit that reads the signal then depends on all of those
+    states. The coupling usually passes through a ``clip`` (a PI output held at
+    its limit), so a numerical probe at a saturated state reads it as zero and
+    a pattern built from probes alone drops it; the discrete adjoint then gets
+    a wrong ``df/dy`` once the loop leaves saturation. So it is declared here,
+    from the wiring, for any value of the states.
+
+    The entries placed: every state of a unit reading a signal, against every
+    state the signal is computed from. A unit with no state of its own that
+    reads a signal (a pump on a controller, a dosing point) changes the flows
+    or concentrations it passes on, so its signals reach every stateful unit
+    downstream of it.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant, its state layout built.
+
+    Returns
+    -------
+    np.ndarray
+        Boolean ``(n, n)`` pattern over the plant state.
+    """
+    units = plant.units
+    layout = plant._state_layout
+    n = plant._total_state_size
+    publisher = {
+        sig: name
+        for name, unit in units.items()
+        if isinstance(unit, SignalProducer)
+        for sig in signals_published(unit)
+    }
+
+    def block(name: str) -> slice:
+        off, size = layout.get(name, (0, 0))
+        return slice(off, off + size)
+
+    memo: dict[str, np.ndarray] = {}
+
+    def columns(sig: str, seen: frozenset) -> np.ndarray:
+        """The states signal ``sig`` is computed from."""
+        if sig in memo:
+            return memo[sig]
+        cols = np.zeros(n, dtype=bool)
+        producer = publisher.get(sig)
+        if producer is None or sig in seen:
+            return cols
+        seen = seen | {sig}
+        sources = [producer]
+        if not isinstance(units[producer], StateSensor):
+            sources += [c.from_unit for c in plant._inputs_by_unit.get(producer, ()) if c.from_unit]
+        for source in sources:
+            cols[block(source)] = True
+            for read in _signals_read(units[source]):
+                cols |= columns(read, seen)
+        memo[sig] = cols
+        return cols
+
+    P = np.zeros((n, n), dtype=bool)
+    for name, unit in units.items():
+        reads = _signals_read(unit)
+        if not reads:
+            continue
+        cols = np.zeros(n, dtype=bool)
+        for sig in reads:
+            cols |= columns(sig, frozenset())
+        affected = (
+            _downstream(plant, name)
+            if unit.state_size == 0 or isinstance(unit, SignalFlowUnit)
+            else {name}
+        )
+        for target in affected:
+            P[block(target), :] |= cols
+    return P
 
 
 class ColoredJacobianManager:
@@ -257,7 +361,9 @@ class ColoredJacobianManager:
                 species_block = (ip.astype(np.int8) @ coupling.astype(np.int8)) > 0
                 block = (species_block.astype(np.int8) @ out_pat.astype(np.int8)) > 0
                 P[a_off : a_off + a_rows, b_off : b_off + b_cols] |= block
-        return P
+        # The signal bus couples a controller's state and its sensed unit to
+        # every unit reading the signal, through a clip a probe can see as zero.
+        return P | signal_coupling_pattern(plant)
 
     def _outlet_sources(self) -> dict:
         """``{name: (unit, outlet pattern)}`` for every unit a downstream inlet

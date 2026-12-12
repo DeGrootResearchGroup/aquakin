@@ -36,7 +36,7 @@ docstrings of `aquakin/plant/colored.py`, `aquakin/plant/solve_cache.py` and
 - **A state-layout change must call `plant._colored.reset()`** (a temperature
   block appended changes the state length), because the builders cache patterns
   keyed to the layout.
-- **The structural pattern covers unit-state couplings only.** It places a
+- **The structural pattern covers unit-state and signal couplings.** It places a
   source block for every stateful unit that emits a stream, composed with the
   state entries that unit's outlets read, which `_output_state_pattern` traces
   from its `compute_outputs` (`core/jacobian_pattern.py`). Do not declare an
@@ -44,7 +44,13 @@ docstrings of `aquakin/plant/colored.py`, `aquakin/plant/solve_cache.py` and
   changes, and a stale one corrupts `stable_adjoint` gradients. The trace's
   inputs, parameters, signals and time must reach it as arguments, not closed
   over: a closed-over value is a trace-time constant, and a zero start flow
-  would then drop the entries it multiplies. Flow-path couplings
+  would then drop the entries it multiplies. **Signal-bus couplings are
+  declared too** (`signal_coupling_pattern`): every state of a unit reading a
+  signal against its producer's state, the producer's sensed units and their
+  own signals; a stateless reader (a pump on a controller) passes them to every
+  unit downstream. A PI output is clipped, so a probe at a saturated state
+  sees no entry; never leave a coupling behind a `clip` to the probe.
+  Flow-path couplings
   (TSS-dependent thickener / dewatering flows, the interface pH feedback) are
   **not** modelled structurally; they come only from the numerical probe, whose
   threshold is per row.
@@ -94,12 +100,24 @@ docstrings of `aquakin/plant/colored.py`, `aquakin/plant/solve_cache.py` and
   does identically before compiling (the time-unit resolution). Keys that name
   an object by `id` pass it to `put` as `keep_alive`. The continuation and
   arclength kernels close over the call's `rhs`, so they are not shared.
+- **A unit setting or an influent edited in place is caught by
+  `check_settings`** (`solve_cache.py`, called from `_build_state_layout` on
+  every solve): `structure_changed` records each unit's constructor fields, and
+  a difference at a solve drops the programs and ends sharing, so the edit is
+  solved and never published under the spec's identity. Units stay
+  mutable (the library sets their fields itself). It sees a reassigned field
+  and an item set in a dict or list field, not an array or other object
+  changed in place. A legitimate internal change to a constructor field after
+  a structure change would end sharing: derive such state in private fields.
 - **A key holds the value of every array a program closes over.** The
   continuation and arclength kernels bake in `scale_floor` and the known
   point's `scale`, so their keys carry those values (`atol_cache_key`); a key
   without them reuses another call's scale. A diffrax adjoint is keyed by its
   type and settings (`_adjoint_key` in `integrate/_cache.py`), not its `id`:
-  `reactor_adjoint()` builds a new one per call, and an `id` key never hits.
+  `reactor_adjoint()` builds a new one per call, and an `id` key never hits. A
+  user solver is keyed by value (`solver_cache_key`), never by class name: two
+  solvers of one class with different Newton tolerances are different
+  programs. The plant keys the caller's solver, before colouring replaces it.
 
 ## Arclength continuation must not jump branches
 

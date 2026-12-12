@@ -73,6 +73,49 @@ def _adjoint_key(adjoint):
     return id(adjoint)
 
 
+def solver_cache_key(solver):
+    """A hashable key for a diffrax solver that is equal for equal programs.
+
+    ``None`` (the canonical solver of ``order``) keys as ``None``. A diffrax
+    solver is an immutable dataclass whose type and fields, nested ones
+    included (the root finder and its tolerances, the linear solver), fully
+    determine the program it compiles, so it is keyed by value: two solvers of
+    one class with different Newton tolerances compile, and key, apart, while a
+    fresh solver equal to an earlier one shares its program. A key by class
+    name alone handed the second solver the first one's program.
+
+    The fields are keyed recursively: a dataclass by its type and fields, a
+    plain scalar by its type and value (``True`` and ``1`` stay apart), a tuple,
+    list or dict by its items, an array by its shape and values. Any other leaf
+    (a norm function) is put in the key as itself: it is compared by its own
+    equality, by identity for a function, and the key holds a reference to it,
+    so nothing else is needed to keep it alive.
+    """
+    if solver is None:
+        return None
+    return _value_key(solver)
+
+
+def _value_key(value):
+    """The recursive value key of :func:`solver_cache_key`."""
+    if value is None or type(value) in (bool, int, float, str):
+        return (type(value), value)
+    if isinstance(value, np.generic):
+        return (type(value), value.item())
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        fields = tuple(
+            (f.name, _value_key(getattr(value, f.name))) for f in dataclasses.fields(value)
+        )
+        return (type(value), fields)
+    if isinstance(value, (tuple, list)):
+        return (type(value), tuple(_value_key(v) for v in value))
+    if isinstance(value, dict):
+        return (dict, tuple(sorted((repr(k), _value_key(v)) for k, v in value.items())))
+    if isinstance(value, (np.ndarray, jax.Array)):
+        return (np.ndarray, str(value.dtype), atol_cache_key(value))
+    return value
+
+
 def _assemble_settings_key(rtol, atol_key, adjoint, dtmax, max_steps, order, factormax, solver):
     """Assemble the solver-settings cache-key tuple from an already-materialised
     ``atol_key`` (from :func:`atol_cache_key`).
@@ -82,7 +125,8 @@ def _assemble_settings_key(rtol, atol_key, adjoint, dtmax, max_steps, order, fac
     :func:`reactor_settings_key` (the reactor path, memoised ``atol`` key). A new
     compile-affecting setting is added here **once**, so the two entry points
     cannot drift out of lockstep -- a drift would be a silent wrong-result cache
-    hit. ``adjoint`` is keyed by :func:`_adjoint_key`, ``solver`` by class name; ``None`` for
+    hit. ``adjoint`` is keyed by :func:`_adjoint_key`, ``solver`` by
+    :func:`solver_cache_key`; ``None`` for
     ``order`` / ``factormax`` / ``solver`` keeps the historic key shape.
     """
     return (
@@ -93,7 +137,7 @@ def _assemble_settings_key(rtol, atol_key, adjoint, dtmax, max_steps, order, fac
         int(max_steps),
         None if order is None else int(order),
         None if factormax is None else float(factormax),
-        None if solver is None else type(solver).__name__,
+        solver_cache_key(solver),
     )
 
 
@@ -107,8 +151,8 @@ def settings_cache_key(
     adjoint with non-scalar settings keys by ``id`` -- safe (never a false
     hit), and it shares whenever the same object is reused. ``order`` / ``factormax`` /
     ``solver`` (the integrator-config fields that change the compiled reactor
-    solve) are keyed in when supplied -- ``solver`` by class name, matching the
-    plant path. ``None`` for any of them keeps the historic key shape.
+    solve) are keyed in when supplied -- ``solver`` by value
+    (:func:`solver_cache_key`), as the plant path keys it. ``None`` for any of them keeps the historic key shape.
     """
     return _assemble_settings_key(
         rtol, atol_cache_key(atol), adjoint, dtmax, max_steps, order, factormax, solver

@@ -77,6 +77,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     "plant/colored.py": frozenset(
         {
             "_coerce_params",
+            "_inputs_by_unit",
             "_params_for_unit",
             "_recycle",
             "_split_state",

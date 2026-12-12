@@ -74,7 +74,12 @@ from aquakin.plant.signal_bus import (
     producer_inputs,
     validate_control_signals,
 )
-from aquakin.plant.solve_cache import SolveCache, settle_structure, structure_changed
+from aquakin.plant.solve_cache import (
+    SolveCache,
+    check_settings,
+    settle_structure,
+    structure_changed,
+)
 from aquakin.plant.steady_solve import NORM_RESIDUAL_WARN_FACTOR as NORM_RESIDUAL_WARN_FACTOR
 from aquakin.plant.streams import Stream, StreamSeries
 from aquakin.plant.temperature import (
@@ -963,6 +968,7 @@ class Plant:
         self._materialize_control_loops()
         self._finalize_topology()
         self._resolve_time_unit()
+        check_settings(self)  # a unit or influent edited in place drops the programs
         layout: dict[str, tuple[int, int]] = {}
         cursor = 0
         for name in self._unit_order:
