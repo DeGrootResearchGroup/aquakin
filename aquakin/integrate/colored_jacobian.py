@@ -412,11 +412,13 @@ def structural_sparsity_pattern(model, params=None) -> np.ndarray:
     are the syntactic species of its rate AST (:meth:`ASTNode.species`) plus --
     when the rate reads a derived condition such as a state-derived ``pH`` -- the
     species feeding that derived field, plus, under a positivity limiter, every
-    species the reaction can consume. The derived-field dependencies are found
-    by one forward-AD pass of the (always-on, non-saturating) charge-balance
-    ``derived_condition_fn``: ``d(pH)/d(total_i)`` is nonzero for every total the
-    charge balance carries, regardless of regime, so a single evaluation gives
-    the exact structural set. The Jacobian diagonal is always included.
+    species the reaction can consume. The derived-field dependencies are read
+    from the jaxpr of ``derived_condition_fn``
+    (:func:`~aquakin.core.jacobian_pattern.jacobian_pattern`), not from its
+    derivative at a sample state: an equilibrium-mode mineral's amount
+    (``Xeq_<name>``) is flat in its ions wherever the mineral is undersaturated,
+    so a derivative at one state misses couplings that are full-size at
+    another. The Jacobian diagonal is always included.
 
     Parameters
     ----------
@@ -447,22 +449,21 @@ def structural_sparsity_pattern(model, params=None) -> np.ndarray:
     for r, j, _fn in model.stoich_dynamic:
         affects[r].add(int(j))
 
-    # derived condition (pH, ...) -> the species that feed it. The charge balance
-    # depends on every total it carries at any state, so one forward-AD pass of
-    # the always-on derived fn gives the exact structural dependency set.
+    # derived condition (pH, an equilibrium mineral amount, ...) -> the species
+    # that feed it, read from the derived fn's jaxpr so the set holds at every
+    # state (see the docstring).
     derived_deps: dict[str, set[int]] = {}
     if model.derived_condition_fn is not None and model.derived_fields:
         conds = {k: jnp.asarray(v) for k, v in model.default_conditions().fields.items()}
-        c_generic = jnp.maximum(jnp.abs(model.default_concentrations()), 1.0)
         fields = list(model.derived_fields)
 
         def _derived(c):
             out = model.derived_condition_fn(c, params, conds, 0)
             return jnp.stack([jnp.reshape(out[f], ()) for f in fields])
 
-        jac_derived = np.asarray(jax.jacfwd(_derived)(c_generic))  # (n_fields, n)
+        pattern_derived = jacobian_pattern(_derived, model.default_concentrations()).pattern
         for k, f in enumerate(fields):
-            derived_deps[f] = set(np.nonzero(jac_derived[k] != 0.0)[0].tolist())
+            derived_deps[f] = set(np.nonzero(pattern_derived[k])[0].tolist())
 
     # The positivity limiter throttles each process by its most-depleted
     # reactant (CompiledModel._positivity_factor), so a process depends on every
