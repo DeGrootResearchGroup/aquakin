@@ -5,13 +5,21 @@ calibration's Gauss-Newton Laplace Hessian) says which parameter combinations a
 design can determine. This module turns it into the quantities an
 identifiability study reports:
 
-- **Eigen-directions.** ``F = V diag(w) V^T``. A direction with a small
-  eigenvalue ``w_k`` is a parameter combination the data barely constrain; its
-  eigenvector loadings name the parameters involved (in log coordinates, equal
-  and opposite loadings on ``k`` and ``[X]0`` mean only ``k [X]0`` is seen).
+- **Eigen-directions** of the information scaled to unit diagonal,
+  ``F~ = V diag(w) V^T`` with ``F~_ij = F_ij / sqrt(F_ii F_jj)``. The scaling
+  makes the eigenvalues independent of the parameters' units: in ``F`` itself
+  two independent, well-determined parameters whose standard deviations differ
+  by ``1e5`` give eigenvalues ``1e10`` apart. A direction with a small relative
+  eigenvalue is a parameter combination the data barely constrain; its
+  loadings name the parameters involved (equal and opposite loadings on
+  ``log k`` and ``log [X]0`` mean only ``k [X]0`` is seen). Whether a quantity
+  is involved in an exactly null direction is read with the direction mapped
+  back to the coordinates of ``F``: on the unit-diagonal axes a weakly
+  informed parameter's axis is stretched, so a combination that moves it by 1
+  and another by 0.005 would load on both equally.
 - **Correlations** of the Cramer-Rao covariance ``F^{-1}``.
 - **Collinearity index** of a parameter subset ``K``: with ``F~`` the
-  information normalised to unit diagonal (``F~_ij = F_ij / sqrt(F_ii F_jj)``,
+  information normalized to unit diagonal (``F~_ij = F_ij / sqrt(F_ii F_jj)``,
   the Gram matrix of the unit-length sensitivity columns),
   ``gamma_K = 1 / sqrt(min eig(F~_KK))``. It is 1 for orthogonal sensitivities
   and infinite when the columns of ``K`` are linearly dependent, so it measures
@@ -27,7 +35,15 @@ from itertools import combinations
 
 import numpy as np
 
-from aquakin.integrate._linalg import _NULL_LOADING_TOL, _NULL_RTOL
+from aquakin.integrate._linalg import (
+    _NULL_LOADING_TOL,
+    _NULL_RTOL,
+    _directions_in_parameter_coordinates,
+    _null_directions,
+    _null_inverse,
+    _scaled_eigh,
+    _unit_diagonal_scale,
+)
 from aquakin.integrate._transforms import dphysical_dunconstrained
 from aquakin.integrate.calibration.result import CalibrationResult
 from aquakin.integrate.fisher import FisherInformation
@@ -46,7 +62,9 @@ class EigenDirection:
     Attributes
     ----------
     eigenvalue : float
-        Information along the direction.
+        Eigenvalue of the unit-diagonal information along the direction
+        (dimensionless; 1 for every direction when the sensitivities are
+        orthogonal).
     relative_eigenvalue : float
         ``eigenvalue`` divided by the largest eigenvalue.
     identifiable : bool
@@ -54,7 +72,10 @@ class EigenDirection:
         identified; the Laplace posterior in :func:`aquakin.calibrate` still
         carries its (large) variance.
     loadings : dict[str, float]
-        Eigenvector components by name, largest magnitude first. The sign is
+        Components of the unit-diagonal matrix's eigenvector by name, largest
+        magnitude first. Whether a quantity counts as involved in an exactly
+        null direction (an infinite ``std``) is decided in the matrix's own
+        coordinates instead (see ``null_loading_tol``). The sign is
         fixed so the first name (in ``names`` order) with a non-negligible
         loading is positive, which stays deterministic when loadings tie in
         magnitude (as they do for an exact product such as ``k [X]0``).
@@ -75,17 +96,16 @@ class IdentifiabilityResult:
     names : list[str]
         Row / column names of ``matrix``.
     matrix : np.ndarray
-        The Fisher information analysed, ``(n, n)``.
+        The Fisher information analyzed, ``(n, n)``.
     eigenvalues : np.ndarray
-        Eigenvalues of ``matrix``, ascending.
+        Eigenvalues of ``matrix`` scaled to unit diagonal, ascending.
     eigenvectors : np.ndarray
-        Matching unit eigenvectors as columns, ``(n, n)``.
+        Matching unit eigenvectors of the scaled matrix as columns, ``(n, n)``.
     directions : list[EigenDirection]
         The eigen-directions, least identifiable first.
     correlation : np.ndarray
-        Correlation matrix of the Cramer-Rao covariance, ``(n, n)``. It is
-        formed from ``(F + delta I)^{-1}`` with a ``delta`` negligible next to
-        the largest eigenvalue, so an exactly non-identifiable pair shows as a
+        Correlation matrix of the Cramer-Rao covariance, ``(n, n)``. Each
+        exactly null direction is given a variance that dwarfs the others, so an exactly non-identifiable pair shows as a
         correlation of +/-1 rather than making the matrix undefined.
     std : dict[str, float] or None
         Cramer-Rao lower bound on each standard deviation in physical units,
@@ -97,7 +117,7 @@ class IdentifiabilityResult:
     eig_keep : float
         The relative eigenvalue floor used to flag directions.
     at_bound : dict[str, str]
-        Quantities that ended on an optimiser bound in the calibration analysed
+        Quantities that ended on an optimizer bound in the calibration analyzed
         (``CalibrationResult.at_bound``), mapped to ``"lower"`` / ``"upper"``.
         Their ``std`` / ``relative_std`` are ``nan`` and the others' are
         conditional on them staying on the bound, as for ``params_named_std``.
@@ -122,8 +142,7 @@ class IdentifiabilityResult:
         return [d for d in self.directions if not d.identifiable]
 
     def _normalised(self) -> np.ndarray:
-        diag = np.diag(self.matrix)
-        scale = np.where(diag > 0.0, 1.0 / np.sqrt(np.where(diag > 0.0, diag, 1.0)), 0.0)
+        scale = _unit_diagonal_scale(self.matrix)
         return self.matrix * np.outer(scale, scale)
 
     def collinearity_index(self, subset: list[str]) -> float:
@@ -234,7 +253,7 @@ def _source_fields(source, names, values, transforms):
             {n: sd for n, sd in at_bound.items() if n in nm},
         )
     if names is None:
-        raise ValueError("Pass names= when analysing a bare matrix.")
+        raise ValueError("Pass names= when analyzing a bare matrix.")
     return source, names, values, transforms, {}
 
 
@@ -253,7 +272,7 @@ def identifiability(
     Parameters
     ----------
     source : FisherInformation, CalibrationResult or array_like
-        The information to analyse: the output of
+        The information to analyze: the output of
         :func:`aquakin.fisher_information`; a :class:`CalibrationResult`
         calibrated with ``laplace=`` (its joint Hessian when
         ``LaplaceConfig(include_ic=True)`` was used, otherwise the rate Hessian;
@@ -268,13 +287,16 @@ def identifiability(
         Each row's transform for a bare matrix (default ``"none"``), mapping the
         matrix coordinates to physical values.
     eig_keep : float
-        Relative eigenvalue floor below which a direction is flagged as not
+        Relative eigenvalue floor (of the information scaled to unit diagonal)
+        below which a direction is flagged as not
         identifiable. Flagging does not change ``std``, which is the full
         Cramer-Rao bound (infinite only on an exactly null direction), the same
         as ``params_named_std`` from :func:`aquakin.calibrate`.
     null_loading_tol : float
-        Smallest loading on an exactly non-identifiable direction (eigenvalue at
-        or below 1e-10 of the largest) that counts as involvement. Such a
+        Smallest loading on an exactly non-identifiable direction (eigenvalue
+        of the unit-diagonal information at or below 1e-10 of the largest,
+        the direction mapped back to the matrix's coordinates) that counts as
+        involvement. Such a
         direction's eigenvector is only determined to about the accuracy of the
         sensitivities, so a quantity the design does determine can show a tiny
         spurious loading on it. Quantities with larger loadings get an infinite
@@ -282,7 +304,7 @@ def identifiability(
         directions. The default 1e-2 ignores loadings carrying less than 0.01 %
         of the direction's weight.
     at_bound : dict, optional
-        Names that ended on an optimiser bound, mapped to ``"lower"`` /
+        Names that ended on an optimizer bound, mapped to ``"lower"`` /
         ``"upper"``. Taken from ``CalibrationResult.at_bound`` when ``source``
         is a calibration result (and added to it when given too). These get a
         ``nan`` std and are held fixed when the others' std is formed, so
@@ -315,9 +337,12 @@ def identifiability(
     if not (0.0 <= eig_keep < 1.0):
         raise ValueError(f"eig_keep must be in [0, 1); got {eig_keep}.")
     F = 0.5 * (F + F.T)
-    w, V = np.linalg.eigh(F)
+    # A non-finite matrix is treated as zeros, which have no positive
+    # eigenvalue, so it takes the error below.
+    finite = np.where(np.all(np.isfinite(F)), F, 0.0)
+    scale, w, V = _scaled_eigh(finite)
     w_max = float(w[-1])
-    if not np.isfinite(w_max) or w_max <= 0.0:
+    if w_max <= 0.0:
         raise ValueError("The information matrix has no positive eigenvalue.")
 
     directions = []
@@ -335,18 +360,21 @@ def identifiability(
             )
         )
 
-    # Exactly non-identifiable directions, with their round-off loadings
-    # (below null_loading_tol) cleared so they do not drag in quantities the
-    # design does determine.
-    null = w <= _NULL_RTOL * w_max
-    V_null = np.where(np.abs(V[:, null]) > null_loading_tol, V[:, null], 0.0)
-    involved = (V_null != 0.0).any(axis=1)
+    # Exactly non-identifiable directions in the matrix's own coordinates,
+    # where involvement is read (as _null_inverse does), with their round-off
+    # loadings (below null_loading_tol) cleared so they do not drag in
+    # quantities the design does determine.
+    null = _null_directions(w)
+    U = _directions_in_parameter_coordinates(scale, V[:, null])
+    V_null = np.where(np.abs(U) > null_loading_tol, U, 0.0)
 
-    # Correlation of (F + delta I)^{-1}, built from the eigen-decomposition with
-    # the cleaned null directions, so an exactly non-identifiable pair reads as
-    # +/-1 and an uninvolved quantity is not correlated with it by round-off.
-    delta = _NULL_RTOL * w_max
-    cov_reg = (V[:, ~null] / (w[~null] + delta)) @ V[:, ~null].T + (V_null / delta) @ V_null.T
+    # Correlation of the covariance over the non-null directions plus a
+    # variance along each cleaned null direction that dwarfs every other, so an
+    # exactly non-identifiable pair reads as +/-1 and an uninvolved quantity is
+    # not correlated with it by round-off.
+    cov, _sd, _w = _null_inverse(finite, loading_tol=null_loading_tol)
+    big = max(float(np.max(np.diag(cov))), np.finfo(float).tiny) / _NULL_RTOL
+    cov_reg = cov + big * (V_null @ V_null.T)
     sd_reg = np.sqrt(np.diag(cov_reg))
     correlation = cov_reg / np.outer(sd_reg, sd_reg)
 
@@ -354,11 +382,7 @@ def identifiability(
     if vals is not None:
         tr = list(tr) if tr is not None else ["none"] * len(nm)
         fixed = np.asarray([n in at_bound for n in nm], dtype=bool)
-        if fixed.any():
-            sd = _std_holding_fixed(F, fixed, null_loading_tol)
-        else:
-            var = (V[:, ~null] ** 2) @ (1.0 / w[~null])
-            sd = np.where(involved, np.inf, np.sqrt(var))
+        sd = _std_holding_fixed(F, fixed, null_loading_tol)
         dphys = np.asarray(
             [
                 float(dphysical_dunconstrained(vals[n], t, xp=np))
@@ -386,19 +410,12 @@ def identifiability(
 def _std_holding_fixed(F, fixed, null_loading_tol) -> np.ndarray:
     """Cramer-Rao std with the ``fixed`` quantities held at their values: the
     full-inverse std of the information over the others (infinite on an
-    exactly null direction of that block), and ``nan`` for the fixed ones."""
+    exactly null direction of that block), and ``nan`` for the fixed ones.
+    With nothing fixed it is the plain Cramer-Rao std."""
     sd = np.full(F.shape[0], np.nan)
     keep = ~fixed
     if not keep.any():
         return sd
-    Fk = F[np.ix_(keep, keep)]
-    w, V = np.linalg.eigh(Fk)
-    w_max = float(w[-1])
-    if not np.isfinite(w_max) or w_max <= 0.0:
-        sd[keep] = np.inf
-        return sd
-    null = w <= _NULL_RTOL * w_max
-    involved = (np.abs(V[:, null]) > null_loading_tol).any(axis=1)
-    var = (V[:, ~null] ** 2) @ (1.0 / w[~null])
-    sd[keep] = np.where(involved, np.inf, np.sqrt(var))
+    _cov, sd_keep, w = _null_inverse(F[np.ix_(keep, keep)], loading_tol=null_loading_tol)
+    sd[keep] = sd_keep if w[-1] > 0.0 else np.inf
     return sd

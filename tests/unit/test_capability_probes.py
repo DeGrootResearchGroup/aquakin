@@ -39,7 +39,7 @@ RECORDED = {
     "aquakin/integrate/design.py": 1,
     "aquakin/integrate/discrimination.py": 2,
     "aquakin/integrate/experiment_design.py": 2,
-    "aquakin/integrate/fisher.py": 2,
+    "aquakin/integrate/fisher.py": 1,
     "aquakin/integrate/identifiability.py": 1,
     "aquakin/plant/_flow_split.py": 1,
     "aquakin/plant/bsm/bsm2.py": 3,

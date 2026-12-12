@@ -180,7 +180,6 @@ RECORDED = {
     "aquakin/integrate/experiment_design.py": 29,
     "aquakin/integrate/forward_sensitivity.py": 6,
     "aquakin/integrate/forward_solve.py": 6,
-    "aquakin/integrate/identifiability.py": 7,
     "aquakin/integrate/profile.py": 8,
     "aquakin/integrate/sensitivity.py": 1,
     "aquakin/integrate/steady.py": 2,
