@@ -25,7 +25,9 @@ def check_rate_inputs(model, C, params, condition_arrays: Mapping, loc_idx) -> N
     C : jax.typing.ArrayLike
         The state, which must have shape ``(n_species,)``.
     params : jax.typing.ArrayLike
-        The parameters, which must have shape ``(n_params,)``.
+        The parameters: a vector of at least ``n_params`` entries, the model's
+        own first. A plant passes its whole vector, whose leading entries are
+        the model's; a shorter one would be read past its end.
     condition_arrays : Mapping[str, jax.typing.ArrayLike]
         The condition fields, each ``(n_locations,)``.
     loc_idx : int or jax.Array
@@ -42,9 +44,10 @@ def check_rate_inputs(model, C, params, condition_arrays: Mapping, loc_idx) -> N
             f"C has shape {jnp.shape(C)}, expected ({model.n_species},): "
             f"one concentration per species of '{model.name}'"
         )
-    if jnp.shape(params) != (model.n_params,):
+    shape = jnp.shape(params)
+    if len(shape) != 1 or shape[0] < model.n_params:
         raise ValueError(
-            f"params has shape {jnp.shape(params)}, expected ({model.n_params},): "
+            f"params has shape {shape}, expected ({model.n_params},): "
             f"one value per parameter of '{model.name}'"
         )
     if not isinstance(loc_idx, (int, np.integer)):

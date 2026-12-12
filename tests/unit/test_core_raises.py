@@ -480,3 +480,27 @@ def test_check_nitrogen_without_composition_metadata_raises(simple_model):
     model = simple_model
     with pytest.raises(ValueError, match="no composition metadata"):
         model.check_nitrogen()
+
+
+def test_rates_refuse_a_state_params_or_location_the_model_cannot_read(simple_model):
+    """JAX clamps an out-of-bounds gather, so a short ``C`` or ``params``, or a
+    ``loc_idx`` past the conditions, returned numbers read from the wrong
+    entries (``dCdt(C=[3.0])`` on a 2-species model gave ``[-0.3, 0.3]``)
+    (#1341)."""
+    import jax.numpy as jnp
+
+    m = simple_model
+    C, p, f = m.default_concentrations(), m.default_parameters(), m.default_conditions().fields
+    with pytest.raises(ValueError, match=r"C has shape \(1,\), expected \(2,\)"):
+        m.dCdt(jnp.asarray([3.0]), p, f, 0)
+    with pytest.raises(ValueError, match=r"params has shape \(0,\), expected \(1,\)"):
+        m.rates(C, jnp.zeros(0), f, 0)
+    with pytest.raises(ValueError, match=r"params has shape \(1, 1\)"):
+        m.rates(C, p[None, :], f, 0)
+    with pytest.raises(ValueError, match="loc_idx 3 is outside the condition 'T', which has 1"):
+        m.rates(C, p, f, 3)
+    # A longer vector is a plant's whole parameter vector: the model reads its
+    # own leading entries and nothing past them.
+    longer = jnp.concatenate([p, jnp.asarray([9.0, 9.0])])
+    assert jnp.array_equal(m.dCdt(C, longer, f, 0), m.dCdt(C, p, f, 0))
+    assert jnp.array_equal(m.rates(C, p, f, -1), m.rates(C, p, f, 0))
