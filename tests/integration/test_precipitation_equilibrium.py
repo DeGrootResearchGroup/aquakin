@@ -112,6 +112,44 @@ def test_kinetic_default_is_unchanged():
     assert float(d["R_FePO4"]) > 1e10
 
 
+@pytest.mark.parametrize("pH", [7.2, 7.4])
+def test_bounded_batch_solve_completes_through_the_iron_kink_at_tight_tolerance(pH):
+    """Above pH 7 the dosed Fe3+ falls from ~1e-3 to its Fe(OH)3 solubility
+    (~1e-14 mol/m3) at the rate ceiling, and the Fe rate turns there with a
+    Jacobian ~1e15. At the golden-number tolerances the solve must get through
+    that turn (it once stalled there with its step rounded to zero) and agree
+    with the same solve at a looser tolerance, conserving Fe and P exactly."""
+    net = aquakin.load_model(_BD)
+    si = net.species_index
+    C0 = net.concentrations({"S_Fe3": 2.0})
+    p = net.default_parameters()
+
+    def end_state(rtol, atol):
+        r = aquakin.BatchReactor(
+            net, _ph_T(pH), settings=aquakin.SolverSettings(rtol=rtol, atol=atol)
+        )
+        sol = r.solve(C0, params=p, t_span=(0.0, 0.1), t_eval=jnp.asarray([0.1]))
+        return np.asarray(sol.C)[-1]
+
+    tight = end_state(1e-9, 1e-11)
+    loose = end_state(1e-7, 1e-9)
+    # The two solves agree on every species above the loose solve's atol, to a
+    # tolerance two decades above the loose rtol.
+    big = np.abs(tight) > 1e-6
+    np.testing.assert_allclose(tight[big], loose[big], rtol=1e-5, atol=0)
+    # The dosed iron has gone into the solids: dissolved Fe sits at its
+    # hydroxide solubility, far below the 2 mol/m3 dosed.
+    assert 0.0 < tight[si["S_Fe3"]] < 1e-12
+
+    def total(state, ion, solids):
+        return state[si[ion]] + sum(state[si[s]] for s in solids)
+
+    for ion, solids in (("S_Fe3", ("X_FePO4", "X_FeOH3")), ("S_PO4", ("X_FePO4", "X_AlPO4"))):
+        assert total(tight, ion, solids) == pytest.approx(
+            float(total(np.asarray(C0), ion, solids)), rel=1e-12, abs=0
+        )
+
+
 @pytest.mark.slow
 def test_bounded_dynamic_solve_is_differentiable():
     # The headline #295 win for the dynamic case: a reverse gradient through the

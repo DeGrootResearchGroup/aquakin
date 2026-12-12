@@ -4,10 +4,17 @@
 
 import diffrax
 import jax.numpy as jnp
+import optimistix as optx
 import pytest
 
 from aquakin.integrate._cache import _SOLVER_CACHE, cached_jitted_solver
-from aquakin.integrate._solver import build_implicit_solver, to_native_time, validate_t_eval
+from aquakin.integrate._solver import (
+    ContractingChord,
+    build_implicit_solver,
+    to_native_time,
+    validate_t_eval,
+)
+from aquakin.integrate.colored_jacobian import ColoredVeryChord
 
 
 def test_validate_t_eval_accepts_an_empty_grid_without_raising():
@@ -79,3 +86,56 @@ def test_a_none_cache_key_builds_every_time_and_caches_nothing():
     assert len(calls) == 2
     assert first is not second
     assert len(_SOLVER_CACHE) == n_before
+
+
+def _cubic(x, args):
+    """``x**3 + x - 2``, whose one real root is ``x = 1``."""
+    return x**3 + x - 2.0
+
+
+def test_the_chord_iteration_keeps_going_while_it_contracts():
+    """From ``x0 = 1.05`` the chord iteration (the Jacobian frozen at ``x0``)
+    contracts by a factor of about 0.07 per iteration but needs more than two
+    iterations to meet its tolerance: it converges to the root, where diffrax's
+    stock ``VeryChord`` gives up after two iterations and reports divergence."""
+    rf = ContractingChord(rtol=1e-6, atol=1e-6)
+    sol = optx.root_find(_cubic, rf, jnp.asarray(1.05), throw=False, max_steps=10)
+    assert sol.result == optx.RESULTS.successful
+    assert int(sol.stats["num_steps"]) > 2
+    assert float(sol.value) == pytest.approx(1.0, rel=1e-7, abs=0)
+
+    stock = diffrax.VeryChord(rtol=1e-6, atol=1e-6)
+    stock_sol = optx.root_find(_cubic, stock, jnp.asarray(1.05), throw=False, max_steps=10)
+    assert stock_sol.result == optx.RESULTS.nonlinear_divergence
+    assert int(stock_sol.stats["num_steps"]) == 2
+
+
+def test_the_chord_iteration_fails_once_it_stops_contracting():
+    """From ``x0 = 0.2`` the frozen slope (1.12) is far below the slope at the
+    root (4), so each correction overshoots by more than the last: the
+    iteration reports divergence as soon as it sees that, rather than spending
+    its step budget."""
+    rf = ContractingChord(rtol=1e-6, atol=1e-6)
+    sol = optx.root_find(_cubic, rf, jnp.asarray(0.2), throw=False, max_steps=10)
+    assert sol.result == optx.RESULTS.nonlinear_divergence
+    assert int(sol.stats["num_steps"]) < 10
+
+
+def test_a_chord_iteration_too_slow_for_its_budget_fails():
+    """From ``x0 = 1.5`` the iteration contracts by only about 0.5 per step,
+    so ten iterations do not meet the tolerance: the root find fails on its
+    step budget (and the integrator then shrinks the step), it does not
+    return the unconverged iterate as a success."""
+    rf = ContractingChord(rtol=1e-6, atol=1e-6)
+    sol = optx.root_find(_cubic, rf, jnp.asarray(1.5), throw=False, max_steps=10)
+    assert sol.result == optx.RESULTS.nonlinear_max_steps_reached
+
+
+def test_the_canonical_solver_and_the_colored_root_finder_use_the_contracting_chord():
+    """Every implicit aquakin solve shares the one convergence test: the
+    default root finder ``build_implicit_solver`` gives, and the plant's
+    sparsity-coloured one, are both ``ContractingChord``."""
+    solver = build_implicit_solver(1e-6, 1e-8, order=3)
+    assert type(solver.root_finder) is ContractingChord
+    assert issubclass(ColoredVeryChord, ContractingChord)
+    assert ColoredVeryChord.terminate is ContractingChord.terminate

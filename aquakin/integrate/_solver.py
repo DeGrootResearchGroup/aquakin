@@ -17,6 +17,8 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
+import optimistix as optx
+from diffrax._root_finder._verychord import _small as _chord_small
 
 from aquakin.core.model import CompiledModel
 from aquakin.core.tolerance import default_atol
@@ -483,6 +485,63 @@ def validate_C0_params(model, C0, params):
 # ~1e-6).
 NEWTON_TOL_FACTOR = 10.0
 
+
+class ContractingChord(diffrax.VeryChord):
+    """:class:`diffrax.VeryChord` that keeps iterating while the iteration contracts.
+
+    The chord iteration of an implicit stage stops when the estimated remaining
+    error ``diffsize * rate / (1 - rate)`` falls below ``kappa`` (converged),
+    and fails when the iteration stops contracting (``rate >= 1``, or a
+    non-finite rate). Between the two it takes another iteration, up to the
+    solver's ``root_find_max_steps``, after which the stage fails as not
+    converged and the step controller shrinks the step.
+
+    The parent reports a failure from its second iteration on whenever the
+    convergence test is not yet met, however fast the iteration contracts --
+    and the root find stops at the first failure reported, so the parent takes
+    at most two iterations whatever ``root_find_max_steps`` says. A stage whose
+    second correction is still above ``kappa`` is then rejected even when it
+    contracts by orders of magnitude per iteration. Near a state where a rate
+    turns sharply -- a dissolved ion driven onto its solubility, where the rate
+    Jacobian grows like the inverse of the ion's concentration -- that happens
+    at every representable step size: the controller shrinks the step until it
+    rounds to zero against ``t`` and the solve never advances.
+
+    Only :meth:`terminate` differs from the parent. A stage that converges
+    within two iterations ends exactly as before, so a solve whose stages all
+    did is unchanged.
+    """
+
+    def terminate(self, fn, y, args, options, state, tags):
+        """Decide whether the chord iteration stops, and how.
+
+        Returns
+        -------
+        terminate : jax.Array
+            ``True`` once the iteration has converged, stopped contracting or
+            its linear solve failed.
+        result : optimistix.RESULTS
+            ``successful`` unless the linear solve failed or the iteration
+            stopped contracting (``nonlinear_divergence``).
+        """
+        del fn, y, args, options, tags
+        at_least_two = state.step >= 2
+        rate = state.diffsize / state.diffsize_prev
+        factor = state.diffsize * rate / (1 - rate)
+        small = _chord_small(state.diffsize)
+        diverged = jnp.invert(jnp.isfinite(rate)) | (rate >= 1)
+        converged = (factor > 0) & (factor < self.kappa)
+        terminate = at_least_two & (small | diverged | converged)
+        terminate_result = optx.RESULTS.where(
+            at_least_two & jnp.invert(small) & diverged,
+            optx.RESULTS.nonlinear_divergence,
+            optx.RESULTS.successful,
+        )
+        linsolve_fail = state.result != optx.RESULTS.successful
+        result = optx.RESULTS.where(linsolve_fail, state.result, terminate_result)
+        return linsolve_fail | terminate, result
+
+
 # The fixed set of ESDIRK orders any implicit solve may use, keyed by order. This
 # is the ONLY place aquakin constructs a diffrax ESDIRK solver *object*: every
 # solve path gets its solver from build_implicit_solver, which builds from this
@@ -549,7 +608,7 @@ def build_implicit_solver(
         rf = colored_root_finder
     else:
         rf_kw = {} if linear_solver is None else {"linear_solver": linear_solver}
-        rf = diffrax.VeryChord(
+        rf = ContractingChord(
             rtol=NEWTON_TOL_FACTOR * rtol,
             atol=NEWTON_TOL_FACTOR * jnp.asarray(atol),  # pyright: ignore[reportArgumentType] -- diffrax annotates atol as float, but a per-species array is what its tolerance check broadcasts against
             **rf_kw,
