@@ -1,0 +1,42 @@
+model:
+  name: asm3_2step_n2o_nhx
+  # asm3_2step_n2o with ammonia oxidation written on total ammonium instead of
+  # free ammonia; every other process and constant is inherited.
+  extends: asm3_2step_n2o
+  version: "1.0"
+  description: >
+    asm3_2step_n2o with the first AOB step (ammonia oxidation to hydroxylamine,
+    the AMO reaction) written as Monod in total ammonium (SNH4) rather than in
+    free ammonia, for mainstream activated sludge. Pocquet et al. (2016)
+    estimated their free-ammonia affinity (0.20 g N/m3) in a nitritation
+    reactor at pH 8.3 and 28 deg C, where about 12 % of ammonium is free
+    ammonia, so it acts as about 1.6 g N/m3 of total ammonium there. At
+    mainstream pH and temperature (pH 7 to 7.5, 15 to 20 deg C) only 0.3 to
+    1.2 % of ammonium is free ammonia, the same constant acts as 16 to 73 g N/m3
+    of total ammonium, and the AOB wash out of a plant at a mainstream sludge
+    age. Here the affinity is on total ammonium, K_NHx_AOB = 0.7 g N/m3, the
+    value SUMO2 and SUMO4N use for this step of the two-pathway model; Pocquet
+    et al. estimated 2 g N/m3 on total ammonium for their single-pathway NN
+    model on the same data. The AMO rate no longer depends on pH; pH still sets
+    free nitrous acid, the ND-pathway substrate. The other AOB processes, their
+    constants and the rest of the model are those of asm3_2step_n2o.
+  references:
+    - "Pocquet, M., Wu, Z., Queinnec, I. & Sperandio, M. (2016). A two pathway model for N2O emissions by ammonium oxidizing bacteria supported by the NO/N2O variation. Water Research 88, 948-959 (Supplementary Information, Table S5)."
+    - "Dynamita. Sumo4N process model (Sumo4N_Pocquet_Hiatt&Grady): two-pathway AOB model of Pocquet et al. (2016) with ammonia oxidation to NH2OH on total ammonia, half-saturation 0.7 g N/m3 as in Sumo2."
+    - "Kaelin, D. et al. (2009). Extension of ASM3 for two-step nitrification and denitrification. Water Research 43(6), 1680-1692."
+
+parameters:
+  # AOB affinity for total ammonium in the AMO reaction (SUMO2 / SUMO4N).
+  K_NHx_AOB: {value: 0.7, units: "g_N/m3", bounds: [0.05, 5.0], transform: positive_log, reference: "Sumo4N (Dynamita), KNHx,NH2OH,AOB,AS, as in Sumo2"}
+
+remove:
+  parameters:
+    - K_NH3_AOB
+  expressions:
+    - pKa_NH4
+    - S_NH3
+
+reactions:
+  - name: AOB_NH3_oxidation_to_NH2OH
+    description: "AMO: ammonia oxidation to hydroxylamine (NH4 -> NH2OH), O2 consumed; Monod in total ammonium."
+    rate: "q_AOB_AMO * monod([SO2], K_O2_AOB_1) * monod([SNH4], K_NHx_AOB) * [XAOB]"

@@ -304,10 +304,10 @@ def build_bsm1(
         ``settling_species`` / ``tss_species`` (derived from the model when not
         given). A model that names oxygen other than ``SO`` needs its aerated
         tanks given through ``aeration`` with that species, e.g. the shipped
-        N₂O model ``asm3_2step_n2o`` (oxygen ``SO2``)::
+        N₂O model ``asm3_2step_n2o_nhx`` (oxygen ``SO2``)::
 
             aer = Aeration(do_setpoint=2.0, species="SO2", stripped={"SN2O": 1.0})
-            build_bsm1(model=load_model("asm3_2step_n2o"),
+            build_bsm1(model=load_model("asm3_2step_n2o_nhx"),
                        aeration={f"tank{i}": aer for i in (3, 4, 5)})
 
         Without that, the default aerated tanks name ``SO`` and the build

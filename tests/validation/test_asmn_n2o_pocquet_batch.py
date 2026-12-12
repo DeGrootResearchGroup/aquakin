@@ -1,5 +1,6 @@
-"""Validation: ``asmn_n2o`` reproduces the N2O emission factors of the Pocquet
-et al. (2016) nitritation batch tests.
+"""Validation: the shipped two-pathway AOB models (``asmn_n2o``,
+``asm3_2step_n2o`` and ``asm3_2step_n2o_nhx``) reproduce the N2O emission
+factors of the Pocquet et al. (2016) nitritation batch tests.
 
 Pocquet et al. (2016, Table 1) spiked a nitritating sludge (no NOB activity)
 with 10.5 mg N/L of ammonium at six initial nitrite levels, held dissolved
@@ -13,7 +14,11 @@ Each test is run here as a 1.43 L aerated tank with no flow, its DO held at
 NO, so its loss changes the kinetics), and its N2O left in the liquid (no
 modelled process consumes N2O without heterotrophs, so the N2O left at the end
 is all the N2O formed). The pH of each test is the one that gives the paper's
-ratio of HNO2 to nitrite at the start. The paper does not give the AOB
+ratio of HNO2 to nitrite at the start, through each model's own HNO2 pKa
+(``asmn_n2o``'s Anthonisen equilibrium, the ASM3 models' fixed 3.4). Ammonia
+oxidation on total ammonium (``asm3_2step_n2o_nhx``) gives the same emission
+factors as on free ammonia here: at pH 8.3 and 28 degC the spike saturates both
+forms. The paper does not give the AOB
 concentration; it sets only how fast the spike is oxidized, which does not
 change the emission factor (within 4 % between 150 and 600 g COD/m3), so it is
 chosen to oxidize the spike in about 10 minutes, as in the paper's Fig. 2.
@@ -71,16 +76,35 @@ T_END = 20.0 / 1440.0  # 20 minutes, in days
 NO_STRIPPING = 1.0
 
 
-def _ph_for(no2, hno2_ug):
-    """The pH at which the model's HNO2 share of nitrite (``pH_switch`` on
-    pKa = 2300 / (T ln 10), the model's Anthonisen equilibrium) equals the
-    table's."""
-    pka = 2300.0 / (T_K * math.log(10.0))
+#: Per model: its oxygen, ammonium and AOB names, its alkalinity in the feed
+#: and at the start (in its own units: mol/m3 for ASMN, kmol/m3 for ASM3), and
+#: its HNO2 pKa at the test temperature.
+MODELS = {
+    "asmn_n2o": {
+        "SO": "SO", "SNH": "SNH", "XAOB": "XB_AOB", "SALK": (5.0, 10.0),
+        "pKa": lambda model: 2300.0 / (T_K * math.log(10.0)),
+    },
+    **{
+        name: {
+            "SO": "SO2", "SNH": "SNH4", "XAOB": "XAOB", "SALK": (0.005, 0.01),
+            "pKa": lambda model: float(
+                model.default_parameters()[model.param_index["pKa_HNO2"]]),
+        }
+        for name in ("asm3_2step_n2o", "asm3_2step_n2o_nhx")
+    },
+}
+
+
+def _ph_for(pka, no2, hno2_ug):
+    """The pH at which the model's HNO2 share of nitrite (``pH_switch`` on its
+    ``pka``) equals the table's."""
     return pka + math.log10(no2 / (hno2_ug * 1e-3) - 1.0)
 
 
-def _emission_factor(model, no2, hno2_start):
+def _emission_factor(model, names, no2, hno2_start):
     """N2O formed per ammonium oxidized in one batch test."""
+    so, snh = names["SO"], names["SNH"]
+    alk_feed, alk_start = names["SALK"]
     zero = dict.fromkeys(model.species, 0.0)
     plant = Plant("pocquet_batch", time_unit="d")
     plant.add_unit(
@@ -89,11 +113,12 @@ def _emission_factor(model, no2, hno2_start):
             model=model,
             volume=VOLUME,
             input_port_names=["inlet"],
-            conditions={"T": T_K, "pH": _ph_for(no2, hno2_start)},
+            conditions={"T": T_K, "pH": _ph_for(names["pKa"](model), no2, hno2_start)},
             # A laboratory reactor's kLa is far above a full-scale tank's, so
             # the controller's range and gains are widened to hold DO at 2
             # through the oxygen demand of the spike.
             aeration=Aeration(
+                species=so,
                 do_setpoint=DO,
                 stripped={"SNO": NO_STRIPPING},
                 kla_max=1e5,
@@ -104,7 +129,7 @@ def _emission_factor(model, no2, hno2_start):
             ),
         )
     )
-    no_feed = model.concentrations({**zero, "SALK": 5.0})
+    no_feed = model.concentrations({**zero, "SALK": alk_feed})
     plant.add_influent(
         "feed",
         InfluentSeries(
@@ -116,7 +141,7 @@ def _emission_factor(model, no2, hno2_start):
         to="tank.inlet",
     )
     C0 = model.concentrations(
-        {**zero, "SALK": 10.0, "SO": DO, "SNH": NH4_SPIKE, "SNO2": no2, "XB_AOB": X_AOB}
+        {**zero, "SALK": alk_start, so: DO, snh: NH4_SPIKE, "SNO2": no2, names["XAOB"]: X_AOB}
     )
     sol = plant.solve(
         t_span=(0.0, T_END),
@@ -125,17 +150,19 @@ def _emission_factor(model, no2, hno2_start):
         rtol=1e-7,
         atol=1e-9,
     )
-    so = np.asarray(sol.C_named("tank", "SO"))
+    do = np.asarray(sol.C_named("tank", so))
     # DO held at the paper's 2 mg/L throughout (the controller's transient).
-    assert np.abs(so - DO).max() < 0.05
-    snh_end = float(sol.C_named("tank", "SNH")[-1])
+    assert np.abs(do - DO).max() < 0.05
+    snh_end = float(sol.C_named("tank", snh)[-1])
     assert snh_end < 0.01 * NH4_SPIKE  # the spike is oxidized
     return float(sol.C_named("tank", "SN2O")[-1]) / (NH4_SPIKE - snh_end)
 
 
-@pytest.fixture(scope="module")
-def emission_factors(asmn_n2o):
-    return np.array([_emission_factor(asmn_n2o, no2, h0) for no2, h0, _, _ in TABLE_1])
+@pytest.fixture(scope="module", params=sorted(MODELS))
+def emission_factors(request):
+    model = request.getfixturevalue(request.param)
+    names = MODELS[request.param]
+    return np.array([_emission_factor(model, names, no2, h0) for no2, h0, _, _ in TABLE_1])
 
 
 def test_n2o_emission_factor_rises_with_hno2_at_the_measured_slope(emission_factors):
