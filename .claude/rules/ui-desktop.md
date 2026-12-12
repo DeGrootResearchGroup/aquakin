@@ -3,6 +3,7 @@ paths:
   - "aquakin_ui/__main__.py"
   - "aquakin_ui/window.py"
   - "aquakin_ui/launcher.py"
+  - "aquakin_ui/access.py"
   - "aquakin_ui/icons/app/**"
   - "installers/**"
   - "scripts/make_app_icon.py"
@@ -10,6 +11,7 @@ paths:
   - "tests/ui/test_main.py"
   - "tests/ui/test_window.py"
   - "tests/ui/test_launcher.py"
+  - "tests/ui/test_access.py"
   - "tests/unit/test_installers.py"
 ---
 
@@ -21,10 +23,24 @@ computer's applications.
 
 ## The window (`window.py`)
 
-- **The window is a child process, `python -m aquakin_ui.window URL`**, started
+- **The window is a child process, `python -m aquakin_ui.window`**, started
   through `process.start_piped` and discarded through `Piped.close` like every
   other child: a native window needs the process's main thread, and the server
-  already has it. Do not run pywebview in the server's process.
+  already has it. Do not run pywebview in the server's process. **Its address
+  goes on its standard input, never its command line**: it carries the
+  launch's secret, and another user can read a command line.
+- **Only the page this launch opened may use the server** (`access.py`,
+  installed by `access.guard` in `__main__` before `server.start`): a random
+  secret per launch (the default of trame's `--authKey`; the page reads it from
+  its address, `access.page_url`, and strips it), and the `local_only`
+  middleware refusing a `Host` other than `127.0.0.1:<port>` / `localhost:<port>`
+  (DNS rebinding) and an `Origin` of another site. trame's own address line and
+  browser are off (`show_connection_info=False`, `open_browser=False`): neither
+  carries the secret; `__main__` prints the address and opens the browser on a
+  private redirect file (`access.open_in_browser`), never the address on a
+  command line. Never serve the page without them. A reloaded page has lost
+  its secret (the trame client keeps it only in memory).
+  `tests/ui/test_access.py` drives the real server as another client would.
 - **Its exit status decides what the editor does**: `NO_WINDOW` (no pywebview,
   or no GTK / Qt on Linux) opens the page in the browser and keeps serving;
   anything else stops the server, because a window that failed is as gone as a

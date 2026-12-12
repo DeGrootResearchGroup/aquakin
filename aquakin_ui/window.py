@@ -1,8 +1,9 @@
 """The editor's own application window (pywebview), shown by a child process.
 
 ``aquakin-ui`` serves the page and, by default, starts ``python -m
-aquakin_ui.window URL`` to show it in a window of its own rather than a browser
-tab. The window runs in its own process because a native window needs the
+aquakin_ui.window`` to show it in a window of its own rather than a browser
+tab, sending it the page's address on its standard input (the address carries
+the launch's secret, and a command line is readable by other users). The window runs in its own process because a native window needs the
 process's main thread, which the server already has. Closing the window ends
 that process; the server sees it end and stops, so closing the window quits
 aquakin. When no window can be opened (pywebview missing, or on Linux no GTK or
@@ -13,10 +14,10 @@ instead.
 from __future__ import annotations
 
 import sys
-import webbrowser
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from aquakin_ui.access import open_in_browser
 from aquakin_ui.icons import APP_ICONS
 from aquakin_ui.process import Piped, start_piped
 
@@ -53,7 +54,7 @@ def open_window(url: str, on_closed: Callable[[], None], command: list[str] | No
     Parameters
     ----------
     url : str
-        The page's address.
+        The page's address, sent on the window process's standard input.
     on_closed : callable
         Called with no arguments, on the child's reader thread, once the window
         is gone: the user closed it, it failed (its reason is printed), or
@@ -61,7 +62,7 @@ def open_window(url: str, on_closed: Callable[[], None], command: list[str] | No
         opened (:data:`NO_WINDOW`): the page is then opened in the browser.
     command : list of str, optional
         The window process's command line (default ``python -m
-        aquakin_ui.window url``); a test passes a stand-in.
+        aquakin_ui.window``); a test passes a stand-in.
 
     Returns
     -------
@@ -78,14 +79,22 @@ def open_window(url: str, on_closed: Callable[[], None], command: list[str] | No
         piped.log_path.unlink(missing_ok=True)
         if status == NO_WINDOW:
             print(f"No application window ({reason}); opening {url} in the browser.")
-            webbrowser.open(url)
+            open_in_browser(url)
             return
         if status != 0:
             print(f"The application window stopped ({reason}).")
         on_closed()
 
-    command = command or [sys.executable, "-m", "aquakin_ui.window", url]
-    return start_piped(command, "aquakin-window-", wait)
+    command = command or [sys.executable, "-m", "aquakin_ui.window"]
+    piped = start_piped(command, "aquakin-window-", wait)
+    try:
+        piped.stdin.write(url + "\n")
+        piped.stdin.flush()
+    except (BrokenPipeError, ValueError):
+        # the window process ended first (``ValueError``: the reader thread has
+        # already discarded it and closed the pipe); ``wait`` reports how
+        pass
+    return piped
 
 
 def _reason(piped: Piped) -> str:
@@ -207,14 +216,15 @@ def main(argv: list[str] | None = None) -> int:
     Parameters
     ----------
     argv : list of str, optional
-        ``[url]`` (default ``sys.argv[1:]``).
+        ``[url]``; by default the first line of standard input, where
+        :func:`open_window` sends it.
 
     Returns
     -------
     int
         0 once the window is closed, :data:`NO_WINDOW` when none could be opened.
     """
-    (url,) = sys.argv[1:] if argv is None else argv
+    (url,) = (sys.stdin.readline().strip(),) if argv is None else argv
     _name_the_application()
     try:
         import webview
