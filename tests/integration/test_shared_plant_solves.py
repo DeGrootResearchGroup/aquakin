@@ -280,6 +280,69 @@ def test_a_plant_changed_after_it_was_built_stops_sharing(project, xla_compiles)
     np.testing.assert_array_equal(later, unchanged)
 
 
+def _tank(volume, A_feed=1.0):
+    """The tank's closed form at ``T_EVAL`` for a volume and a feed:
+    dA/dt = (Q/V) (A_feed - A) - k A from A = 1, with Q = 10 and k = 0.1."""
+    q, k = 10.0 / volume, 0.1
+    a_star = q * A_feed / (q + k)
+    return a_star + (1.0 - a_star) * np.exp(-(q + k) * T_EVAL)
+
+
+def test_a_unit_edited_before_the_first_solve_is_solved_and_not_shared(project):
+    """A from-spec plant whose tank volume is set by attribute before its first
+    solve solves the edited tank, and publishes nothing: an untouched plant of
+    the same spec built afterwards solves the spec's tank (#1330). Both steady
+    states are the closed form ``A* = q / (q + k)``."""
+    edited = Plant.from_spec(project / "flowsheet.yaml")
+    edited.units["tank"].volume = 400.0
+    np.testing.assert_allclose(_solve(edited)[:, 0], _tank(400.0), rtol=1e-6)
+    untouched = Plant.from_spec(project / "flowsheet.yaml")
+    np.testing.assert_allclose(_solve(untouched)[:, 0], _tank(100.0), rtol=1e-6)
+    assert float(edited.steady_state().state[0]) == pytest.approx(0.2, rel=1e-5)
+    assert float(untouched.steady_state().state[0]) == pytest.approx(0.5, rel=1e-5)
+
+
+def test_a_unit_edited_after_a_solve_is_solved_with_the_edit(project, xla_compiles):
+    """A tank volume set by attribute after a solve is in the next solve at the
+    same settings (it compiles again), and the plant stops sharing: a plant of
+    the same spec built afterwards still solves the spec's tank."""
+    plant = Plant.from_spec(project / "flowsheet.yaml")
+    np.testing.assert_allclose(_solve(plant)[:, 0], _tank(100.0), rtol=1e-6)
+    plant.units["tank"].volume = 400.0
+    before = len(xla_compiles)
+    np.testing.assert_allclose(_solve(plant)[:, 0], _tank(400.0), rtol=1e-6)
+    assert len(xla_compiles) > before
+    assert shared_size() == 0
+    later = Plant.from_spec(project / "flowsheet.yaml")
+    np.testing.assert_allclose(_solve(later)[:, 0], _tank(100.0), rtol=1e-6)
+
+
+def test_an_influent_replaced_after_a_solve_is_solved(make_cstr_plant, simple_model):
+    """An influent replaced in ``plant.influents`` after a solve feeds the next
+    one: the tank follows the closed form for the new feed concentration."""
+    from tests.helpers import constant_feed
+
+    plant = make_cstr_plant()
+    np.testing.assert_allclose(_solve(plant)[:, 0], _tank(100.0), rtol=1e-6)
+    plant.influents["feed"] = constant_feed(simple_model, C=(3.0, 0.0))
+    np.testing.assert_allclose(_solve(plant)[:, 0], _tank(100.0, A_feed=3.0), rtol=1e-6)
+
+
+def test_a_condition_set_in_place_after_a_solve_compiles_again(make_cstr_plant, xla_compiles):
+    """An item of a unit's ``conditions`` dict set in place is a constant of the
+    compiled program, so the next solve compiles again (the decay rate does not
+    read ``T``, so the closed form is unchanged); a solve of the untouched plant
+    compiles nothing."""
+    plant = make_cstr_plant()
+    _solve(plant)
+    before = len(xla_compiles)
+    _solve(plant)
+    assert len(xla_compiles) == before
+    plant.units["tank"].conditions["T"] = 303.15
+    np.testing.assert_allclose(_solve(plant)[:, 0], _tank(100.0), rtol=1e-6)
+    assert len(xla_compiles) > before
+
+
 def test_a_plant_whose_temperature_is_set_does_not_read_shared_programs(project, xla_compiles):
     """``set_temperature`` changes a constant of the compiled program, so a
     plant built from the spec and then given another temperature compiles its

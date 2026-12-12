@@ -126,6 +126,13 @@ def simple_model():
 
 
 @pytest.fixture(scope="session")
+def second_order():
+    """The second-order decay model ``A -> B`` at rate ``k [A]^2``
+    (``A = A0 / (1 + k A0 t)``), once per session. Do not mutate it."""
+    return aquakin.load_model_from_file(FIXTURES / "second_order_decay.yaml")
+
+
+@pytest.fixture(scope="session")
 def math_functions_model():
     """The fixture model exercising exp / log / sqrt / min together, once per
     session. Do not mutate it."""

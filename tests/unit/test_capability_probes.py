@@ -50,7 +50,7 @@ RECORDED = {
     "aquakin/plant/metrics.py": 4,
     "aquakin/plant/plant.py": 20,
     "aquakin/plant/primary_clarifier.py": 1,
-    "aquakin/plant/signal_bus.py": 5,
+    "aquakin/plant/signal_bus.py": 3,
     "aquakin/plant/spec.py": 1,
     "aquakin/plant/takacs.py": 2,
     "aquakin/plant/temperature.py": 4,
