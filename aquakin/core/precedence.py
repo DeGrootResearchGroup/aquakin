@@ -126,8 +126,22 @@ class PrecedenceParser:
     # --- the grammar ------------------------------------------------------
 
     def parse(self):
-        """Read the whole text, which must be one expression and nothing more."""
-        node = self.expression()
+        """Read the whole text, which must be one expression and nothing more.
+
+        :meth:`deeper` bounds the tree; a stack too shallow for even that depth
+        (a caller already deep in its own frames) is reported the same way, at
+        the token reached, rather than as a bare ``RecursionError``.
+        """
+        try:
+            node = self.expression()
+        except RecursionError:
+            token = self.peek()
+            raise located(
+                self.error,
+                f"the expression is nested too deeply to read at position {token.pos}; "
+                f"split it into named expressions",
+                token.pos,
+            ) from None
         if self.peek().kind != "EOF":
             raise located(self.error, self.trailing_message(self.peek()), self.peek().pos)
         return node
@@ -157,7 +171,9 @@ class PrecedenceParser:
         node = self.term()
         while self.peek().kind in ("PLUS", "MINUS"):
             operator = self.advance()
-            self.deeper(operator)
+            # A chain is as deep as it is long; its next operand's
+            # unary() is one level further, and checks the limit.
+            self.depth += 1
             right = self.term()
             node = (
                 self.add(node, right, operator)
@@ -172,7 +188,9 @@ class PrecedenceParser:
         node = self.unary()
         while self.peek().kind in ("STAR", "SLASH"):
             operator = self.advance()
-            self.deeper(operator)
+            # A chain is as deep as it is long; its next operand's
+            # unary() is one level further, and checks the limit.
+            self.depth += 1
             right = self.unary()
             node = (
                 self.multiply(node, right, operator)
