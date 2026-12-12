@@ -49,7 +49,12 @@ model, so a variant is a few lines: BSM2's ASM1, with its parameters referenced
 to 15 °C, is a `models/asm1_bsm2.yaml` that names `extends: asm1` and lists the
 parameters it changes ([Inheriting a model](model_format.md#inheriting-a-model-extends)).
 Each model carries a fingerprint of its content, and reading a flowsheet whose
-model has changed since it was written warns.
+model has changed since it was written warns. A model's entry may also list
+`parameters:`, the plant's defaults for some of the model's parameters in place
+of the model's own: a BSM1 plant (`build_bsm1`) runs the shipped `asm1` with the
+benchmark's set, written as `asm1: {source: shipped, sha256: ..., parameters:
+{muH: 4.0, KS: 10.0, ...}}`. A name that is not a parameter of the model is
+refused when the flowsheet is read.
 
 A time-varying influent is kept as a table file beside the flowsheet (columns
 `t`, `Q`, optionally `T`, and species; see `aquakin.plant.read_influent_table`).

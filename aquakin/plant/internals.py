@@ -47,6 +47,8 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     # slice of the run's parameter vector.
     "plant/aeration_history.py": frozenset({"_coerce_params", "_params_for_unit"}),
     "plant/biogas.py": frozenset({"_build_parameter_layout", "_coerce_params", "_params_for_unit"}),
+    # The BSM1 builder sets the benchmark's ASM1 set as the plant's defaults.
+    "plant/bsm/bsm1.py": frozenset({"_parameter_defaults"}),
     # The BSM evaluation pads the parameters and reads the activated-sludge
     # model's composition for its effluent averages.
     "plant/bsm/evaluation.py": frozenset({"_coerce_params", "_params_for_unit"}),
@@ -147,7 +149,14 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     # The signal bus gathers each producer's sensed streams from the states.
     "plant/signal_bus.py": frozenset({"_collect_inputs", "_inputs_by_unit", "_params_for_unit"}),
     "plant/spec.py": frozenset(
-        {"_influents_added", "_insertion_order", "_parse_endpoint", "_solve_cache", "_unit_groups"}
+        {
+            "_influents_added",
+            "_insertion_order",
+            "_parameter_defaults",
+            "_parse_endpoint",
+            "_solve_cache",
+            "_unit_groups",
+        }
     ),
     # A unit group (an activated-sludge tank) checks its members' names before
     # adding them, and keeps the layout it added.
