@@ -291,9 +291,10 @@ def calibrate(
         (allocated) forward step count for the ``method="stable"`` solve -- the
         backward scan walks this whole saved-trajectory buffer, so set it to a
         tight upper bound on the step count (ignored for ``through_solve``).
-        ``adjoint_low_memory`` recomputes each step's stages in the backward pass
+        ``adjoint_low_memory`` replays each forward step in the backward pass
         instead of saving the ``~n_stages`` × dense-stage buffer -- memory for
-        compute, with the gradient unchanged.
+        compute, with a gradient that can differ from the default's by about
+        the solver tolerance.
 
     Returns
     -------

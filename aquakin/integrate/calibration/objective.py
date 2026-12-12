@@ -81,7 +81,8 @@ class _FitConfig:
             Saved-trajectory length of a reactor's stable adjoint. A plant
             manages its own adjoint through its forward model, so it leaves 0.
         stable_adjoint_low_memory : bool
-            Whether a reactor's stable adjoint recomputes its stages.
+            Whether a reactor's stable adjoint replays its forward steps for
+            their stages instead of saving them.
 
         Returns
         -------

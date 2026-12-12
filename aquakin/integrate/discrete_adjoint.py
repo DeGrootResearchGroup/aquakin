@@ -45,7 +45,7 @@ the transposed-stage recurrence (see that function). Either way every per-step
 solve is the same well-conditioned
 ``I - gamma*dt*J`` (a contraction), so the cotangents stay bounded with no cap.
 Its ``low_memory=True`` option trades that saved stage buffer (``~s``x the
-trajectory) for a per-step stage recompute in the backward pass, for when the
+trajectory) for a replay of each forward step in the backward pass, for when the
 buffer is the binding memory constraint on a long, large-state solve.
 
 **Loss at observation times.** With ``t_eval`` the solve returns the states at
@@ -59,7 +59,8 @@ calibration case), not just a final-state loss.
 
 from __future__ import annotations
 
-import warnings
+import dataclasses
+import functools
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, NamedTuple
@@ -81,7 +82,6 @@ _DEFAULT_RTOL = 1e-6  # PID controller relative tolerance
 _DEFAULT_ATOL = 1e-9  # PID controller absolute tolerance
 _DEFAULT_DT0 = 1e-6  # initial step (the adaptive controller grows it)
 _DEFAULT_MAX_STEPS = 200_000  # saved-trajectory buffer the backward scan walks
-_DEFAULT_NEWTON_ITERS = 12  # per-stage Newton iters when low_memory recomputes stages
 # The solve the step-budget error names. Its budget is the smaller of the
 # integrator's max_steps and DifferentiationConfig.adjoint_max_steps
 # (stable_adjoint_step_budget), so the label says so.
@@ -106,7 +106,8 @@ class _SavedTrajectory(NamedTuple):
     with ``inf`` past the last accepted step; ``idx`` places each save time in
     the combined trajectory ``[y0, ys]`` (``0`` is ``y0``, ``m >= 1`` the state
     after step ``m - 1``); ``ks`` holds each step's dense-output stage
-    increments, or ``None`` when the stages are not saved.
+    increments, or, for a low-memory solve, what each step began from (see
+    :func:`_recording_step_start`), or ``None`` when neither is saved.
     """
 
     ts: jnp.ndarray
@@ -114,7 +115,7 @@ class _SavedTrajectory(NamedTuple):
     y0: jnp.ndarray
     params: jnp.ndarray
     idx: jnp.ndarray
-    ks: jnp.ndarray | None
+    ks: Any
 
     def observed(self):
         """The states at the save times, shape ``(n_obs, n)``.
@@ -156,6 +157,7 @@ class _ForwardSolve:
     max_steps: int
     save_stages: bool = False
     factormax: float | None = None
+    save_step_starts: bool = False
 
     @property
     def t0(self) -> float:
@@ -188,7 +190,7 @@ class _ForwardSolve:
             y0,
             args=params,
             stepsize_controller=controller,
-            saveat=diffrax.SaveAt(steps=True, dense=self.save_stages),
+            saveat=diffrax.SaveAt(steps=True, dense=self.save_stages or self.save_step_starts),
             max_steps=self.max_steps,
             throw=False,
         )
@@ -201,6 +203,9 @@ class _ForwardSolve:
             # Per-step stage derivatives k_j = f(Y_j), shape (max_steps, s, n).
             assert sol.interpolation is not None, "a stage-saving solve keeps its dense output"
             ks = sol.interpolation.infos["k"]
+        elif self.save_step_starts:
+            assert sol.interpolation is not None, "a step-start-saving solve keeps its dense output"
+            ks = sol.interpolation.infos
         # Each save time lands exactly on a boundary, so searchsorted gives its
         # index in the combined trajectory [y0, step states].
         t_all = jnp.concatenate([jnp.array([self.t0], dtype=sol.ts.dtype), sol.ts])
@@ -320,7 +325,7 @@ def _adjoint_sweep(traj, step_adjoint, t0, lam_end, *, ybar=None, record=False):
         y_prev = jnp.where(k > 0, ys[km1], traj.y0)
 
         def do(_):
-            stage_args = () if ks is None else (ks[k],)
+            stage_args = () if ks is None else (jax.tree.map(lambda a: a[k], ks),)
             lam_n, dpar = step_adjoint(y_prev, ys[k], traj.params, dt, lam_k, *stage_args)
             return lam_n, pbar + dpar
 
@@ -583,35 +588,64 @@ def _esdirk_tableau(solver):
     return jnp.asarray(A), jnp.asarray(np.asarray(t.b_sol, dtype=float)), diag, s
 
 
-def _is_singly_diagonal_esdirk(diag):
-    """Whether ``diag`` (the Butcher diagonal ``a_diagonal``) has the singly-
-    diagonal ESDIRK shape the low-memory stage recompute assumes: an explicit
-    first stage (``gamma_0 = 0``) and a single constant positive implicit
-    coefficient ``gamma`` on the remaining stages. True for ``Kvaerno3`` /
-    ``Kvaerno5``; any other tableau takes the saved-stage path instead, so the
-    low-memory option never silently mis-handles an exotic solver."""
-    diag = np.asarray(diag, dtype=float)
-    if diag.size == 0 or diag[0] != 0.0:
+class _StepStart(diffrax.AbstractLocalInterpolation):
+    """The dense output of a :func:`_step_start_recorder` step: what the step
+    began from. diffrax builds one per step; the solve saves only its steps, so
+    it is never evaluated, and it evaluates to zeros of the state's shape."""
+
+    t0: Any
+    t1: Any
+    first: Any
+    f0: Any
+
+    def evaluate(self, t0, t1=None, left=True):
+        del t0, t1, left
+        return jnp.zeros_like(self.f0)
+
+
+@functools.cache
+def _step_start_recorder(cls):
+    """A subclass of the diffrax solver class ``cls`` whose step saves, as its
+    dense output, what the step began from rather than its stage increments.
+
+    An FSAL solver (``Kvaerno3`` / ``Kvaerno5``) begins each step from the last
+    stage of the step before, the chord iterate it stopped at, which differs
+    from ``f(y_n)`` by the forward's Newton tolerance; that value is not
+    recoverable from the saved states. Saving it (one state-sized vector per
+    step, not the ``s`` the saved-stage path keeps) lets the low-memory
+    backward replay each step exactly. One class per solver class, so a solve
+    built again compiles nothing new.
+    """
+
+    class _RecordsStepStart(cls):
+        interpolation_cls = _StepStart
+
+        def step(self, terms, t0, t1, y0, args, solver_state, made_jump):
+            y1, error, _, state, result = super().step(
+                terms, t0, t1, y0, args, solver_state, made_jump
+            )
+            first, f0 = solver_state  # an FSAL solver's state (_is_fsal)
+            return y1, error, {"first": first | made_jump, "f0": f0}, state, result
+
+    _RecordsStepStart.__name__ = _RecordsStepStart.__qualname__ = f"_RecordsStepStart{cls.__name__}"
+    return _RecordsStepStart
+
+
+def _is_fsal(solver):
+    """Whether ``solver`` begins each step from the last stage of the step
+    before (its tableau's FSAL property; the right-hand side here is a plain
+    ``ODETerm``, which diffrax never treats as expensive). Every ESDIRK solver
+    this module takes (``Kvaerno3`` / ``Kvaerno4`` / ``Kvaerno5``) is."""
+    if not isinstance(solver, diffrax.AbstractRungeKutta):
         return False
-    implicit = diag[1:]
-    return bool(implicit.size and np.all(implicit > 0.0) and np.allclose(implicit, implicit[0]))
+    tableau = solver.tableau
+    return isinstance(tableau, diffrax.ButcherTableau) and bool(tableau.fsal)
 
 
-def _use_low_memory(low_memory, diag_np):
-    """Whether to take the low-memory stage recompute: asked for, and the
-    tableau has the singly-diagonal ESDIRK shape it assumes (KV3/KV5). Any other
-    tableau falls back to the saved-stage path with a ``RuntimeWarning``, so
-    genericity over an exotic solver is never silently broken."""
-    use_low_memory = low_memory and _is_singly_diagonal_esdirk(diag_np)
-    if low_memory and not use_low_memory:
-        warnings.warn(
-            "low_memory=True needs a singly-diagonal ESDIRK tableau (explicit "
-            "first stage, constant implicit gamma); this solver is not one, so "
-            "the saved-stage path is used instead.",
-            RuntimeWarning,
-            stacklevel=4,
-        )
-    return use_low_memory
+def _recording_step_start(solver):
+    """``solver`` as an instance of :func:`_step_start_recorder` of its class."""
+    fields = {f.name: getattr(solver, f.name) for f in dataclasses.fields(solver) if f.init}
+    return _step_start_recorder(type(solver))(**fields)
 
 
 @dataclass(frozen=True, eq=False)
@@ -621,20 +655,20 @@ class _EsdirkStages:
     ``primal`` supplies the stage values and the ``df/dy`` stage Jacobians (it
     may cache a state-invariant sub-computation); ``rhs`` always supplies the
     ``df/dtheta`` vjp. ``A`` is the full lower-triangular Butcher matrix, ``b``
-    its weights and ``diag`` / ``diag_np`` its diagonal, for ``s`` stages of an
-    ``n``-state system.
+    its weights and ``diag`` its diagonal, for ``s`` stages of an ``n``-state
+    system. ``solver`` is the forward's own diffrax solver, whose step the
+    low-memory backward replays.
     """
 
     rhs: Callable
     primal: Callable
     A: jnp.ndarray
     b: jnp.ndarray
-    diag_np: np.ndarray
     diag: jnp.ndarray
     n: int
     s: int
     jacobian_builder: Callable | None
-    newton_iters: int
+    solver: Any
 
     def build_jac(self, f, y):
         """The df/dy stage Jacobian: dense ``jacfwd`` by default, or the caller's
@@ -674,42 +708,33 @@ class _EsdirkStages:
         lam_n = lam + sum(Ybar)
         return lam_n, pbar
 
-    def stages(self, y_n, params_, dt):
-        """Re-solve the ESDIRK stage values Y_i forward from the pre-step state.
+    def replayed_stages(self, y_n, params_, dt, start):
+        """The forward's stage increments of the step from ``y_n`` over ``dt``,
+        by running that step again with the forward's own solver.
 
-        Each stage solves Y_i = pred_i + dt*gamma_i f(Y_i) by Newton (the
-        explicit first stage, gamma_i=0, solves trivially). The stage operator
-        I - dt*gamma_i J is the same well-conditioned one the forward inverts,
-        so the fixed Newton scan converges to machine precision at the steps the
-        adaptive forward selects -- the reconstruction matches the saved-stage
-        path. Uses ``primal`` (the stage VALUES need only the correct f / df-dy).
+        ``start`` is what the forward saved of the step's beginning
+        (:func:`_step_start_recorder`): whether the step evaluated its first
+        stage afresh, and else the previous step's last stage it began from. The step is then the forward's arithmetic: the
+        same first stage, predictor for each stage, Jacobian, chord iterations
+        and stopping test, so the stages are those the forward computed (and the
+        saved-stage path reads) to rounding, not the exact stage roots, which
+        differ from them by the forward's Newton tolerance. The right-hand side
+        is autonomous here (a time-dependent one carries time as a state), so
+        the step is replayed over ``(0, dt)``: the step width is the forward's
+        ``t1 - t0``, read from the same saved times.
         """
-        A, diag, diag_np, n, s = self.A, self.diag, self.diag_np, self.n, self.s
-        f = lambda y: self.primal(0.0, y, params_)
-        ks, Ys = [], []
-        for i in range(s):
-            pred = y_n
-            for j in range(i):
-                pred = pred + dt * A[i, j] * ks[j]
-            Yi = pred
-            if diag_np[i] != 0.0:
-                gi = diag[i]
+        term = diffrax.ODETerm(lambda t, y, a: self.primal(t, y, a))
+        t0 = jnp.zeros((), dtype=jnp.result_type(dt))
+        state = (start["first"], start["f0"])
+        _, _, info, _, _ = self.solver.step(term, t0, dt, y_n, params_, state, made_jump=False)
+        return jax.lax.stop_gradient(info["k"])
 
-                def newton(Y, _, pred=pred, gi=gi):
-                    G = Y - pred - dt * gi * f(Y)
-                    J = self.build_jac(f, Y)
-                    return Y - jnp.linalg.solve(jnp.eye(n) - dt * gi * J, G), None
-
-                Yi, _ = jax.lax.scan(newton, Yi, None, length=self.newton_iters)
-            Ys.append(Yi)
-            ks.append(f(Yi))
-        return jnp.stack(Ys)  # (s, n)
-
-    def recomputed_step(self, y_prev_k, y_k, params_, dt, lam):
-        """One step of the low-memory backward: recompute the stages from the
-        pre-step state, then sweep. The post-step state y_k is unused (the
-        stages carry the dependence)."""
-        return self.sweep(self.stages(y_prev_k, params_, dt), params_, dt, lam)
+    def recomputed_step(self, y_prev_k, y_k, params_, dt, lam, start):
+        """One step of the low-memory backward: replay the forward step for its
+        stage increments, then take the saved-stage step with them. ``start``
+        is the step's saved start."""
+        ks = self.replayed_stages(y_prev_k, params_, dt, start)
+        return self.saved_step(y_prev_k, y_k, params_, dt, lam, ks)
 
     def saved_step(self, y_prev_k, y_k, params_, dt, lam, ks):
         """One step of the saved-stage backward: reconstruct the stages from the
@@ -742,7 +767,6 @@ class _EsdirkOptions:
     forward_root_finder: object | None = None
     factormax: float | None = None
     low_memory: bool = False
-    newton_iters: int = _DEFAULT_NEWTON_ITERS
 
 
 def _esdirk_problem(rhs, y0, t_span, options: _EsdirkOptions):
@@ -754,7 +778,7 @@ def _esdirk_problem(rhs, y0, t_span, options: _EsdirkOptions):
         The adaptive forward solve.
     step_adjoint : callable
         The single-step transposed-stage recurrence (saved stages, or the
-        low-memory stage recompute).
+        low-memory replay of each forward step).
     y0 : jnp.ndarray
         The initial state the forward integrates: ``y0`` with the time
         component appended when ``options.time_dependent``.
@@ -791,26 +815,31 @@ def _esdirk_problem(rhs, y0, t_span, options: _EsdirkOptions):
         primal,
         A,
         b,
-        diag_np,
         jnp.asarray(diag_np),
         y0.shape[0],
         s,
         options.jacobian_builder,
-        options.newton_iters,
+        solver,
     )
-    use_low_memory = _use_low_memory(options.low_memory, diag_np)
+    if options.low_memory and not _is_fsal(solver):
+        raise ValueError(
+            f"low_memory=True replays each step from where the solver began it, "
+            f"which needs an FSAL solver such as Kvaerno3 or Kvaerno5; "
+            f"{type(solver).__name__} is not one. Use low_memory=False."
+        )
     forward = _ForwardSolve(
         primal,
-        solver,
+        _recording_step_start(solver) if options.low_memory else solver,
         t_span,
         options.rtol,
         atol,
         options.dt0,
         options.max_steps,
-        save_stages=not use_low_memory,
+        save_stages=not options.low_memory,
         factormax=options.factormax,
+        save_step_starts=options.low_memory,
     )
-    step_adjoint = stages.recomputed_step if use_low_memory else stages.saved_step
+    step_adjoint = stages.recomputed_step if options.low_memory else stages.saved_step
     return forward, step_adjoint, y0
 
 
@@ -833,7 +862,6 @@ def esdirk_adjoint_solve(
     forward_root_finder: object | None = None,
     factormax: float | None = None,
     low_memory: bool = False,
-    newton_iters: int = _DEFAULT_NEWTON_ITERS,
 ) -> jnp.ndarray:
     """Cap-free reverse-mode gradient through a high-order ESDIRK solve.
 
@@ -851,7 +879,7 @@ def esdirk_adjoint_solve(
 
     Trades memory for compute with ``low_memory=True`` (see below): the forward
     then stores only the step states (not the dense-output stage buffer, ~``s``x
-    the trajectory) and the backward re-solves each step's stages by Newton.
+    the trajectory) and the backward runs each step again for its stages.
 
     Parameters
     ----------
@@ -913,23 +941,21 @@ def esdirk_adjoint_solve(
         each forward step's dense-output stage increments and reconstructs the
         stages by the Butcher linear combination -- fast, but the saved buffer is
         ``~s``x the trajectory (shape ``(max_steps, s, n)``). ``True`` instead
-        stores only the step states and **recomputes** each step's stage values
-        in the backward pass by re-solving the ESDIRK stage equations (a fixed
-        ``newton_iters``-iteration Newton scan per implicit stage), so the
-        ``(max_steps, s, n)`` dense buffer is never allocated. The recompute is a
-        contraction through the same well-conditioned ``I - dt*gamma*J`` the
-        forward inverts, so the reconstructed stages -- and the gradient -- match
-        the saved-stage path to machine precision; the cost is roughly a second
-        per-step stage solve. Use it when the dense-stage buffer is the binding
-        memory constraint (a long, large-state plant solve). Guarded to the
-        singly-diagonal ESDIRK shape it assumes (explicit first stage, constant
-        implicit ``gamma`` -- ``Kvaerno3`` / ``Kvaerno5``); any other tableau
-        falls back to the saved-stage path with a :class:`RuntimeWarning`.
-    newton_iters : int, optional
-        Newton iterations used to recompute each implicit stage when
-        ``low_memory=True`` (ignored otherwise). The default converges the
-        well-conditioned stage equation to machine precision at the step sizes
-        the adaptive forward selects.
+        stores the step states and, for each step, the one state-sized vector
+        it began from (an FSAL solver's last stage of the step before), and
+        **replays** each forward step in the backward pass (the forward's own
+        solver step, from the saved pre-step state over the saved step width),
+        so the ``(max_steps, s, n)`` dense buffer is never allocated. The replay repeats the forward's predictor,
+        Jacobian, chord iterations and stopping test, so its stages are the
+        forward's to rounding; the cost is roughly one more forward step per
+        step. Each mode's gradient is the exact discrete adjoint of its own
+        forward solve, but the forward program differs between the modes (it
+        saves different per-step output), and a different compiled program can
+        round differently. Where that changes which steps the adaptive
+        controller accepts, the two forward solves, and so the two gradients,
+        differ by about the solver tolerance. Use it
+        when the dense-stage buffer is the binding memory constraint (a long,
+        large-state plant solve).
 
     Returns
     -------
@@ -951,7 +977,6 @@ def esdirk_adjoint_solve(
         forward_root_finder=forward_root_finder,
         factormax=factormax,
         low_memory=low_memory,
-        newton_iters=newton_iters,
     )
     forward, step_adjoint, y0_solved = _esdirk_problem(rhs, y0, t_span, options)
     out = _discrete_adjoint_solve(forward, step_adjoint, y0_solved, params, t_eval)
@@ -1060,8 +1085,8 @@ def esdirk_adjoint_trajectory(
         The keyword options of :func:`esdirk_adjoint_solve` (``solver``,
         ``order``, ``rtol``, ``atol``, ``dt0``, ``max_steps``,
         ``time_dependent``, ``primal_rhs``, ``jacobian_builder``,
-        ``forward_root_finder``, ``factormax``, ``low_memory``,
-        ``newton_iters``), with the same defaults.
+        ``forward_root_finder``, ``factormax`` and ``low_memory``), with the
+        same defaults.
 
     Returns
     -------

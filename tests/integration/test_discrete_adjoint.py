@@ -648,11 +648,8 @@ def test_esdirk_dense_stage_reconstruction_convention():
 # --- low_memory: stage-recompute (checkpointing) backward path ---------------
 #
 # ``low_memory=True`` does not store the forward's dense-output stage buffer
-# (~s x the trajectory); it recomputes each step's stages by Newton in the
-# backward pass. The reconstruction is exact, so the gradient must match the
-# default saved-stage path, and a tableau outside the singly-diagonal ESDIRK
-# shape the recompute assumes must fall back (with a warning) rather than silently
-# using it.
+# (~s x the trajectory); it replays each forward step in the backward pass for
+# its stages, so the gradient must match the default saved-stage path.
 
 
 @pytest.mark.parametrize("solver", [diffrax.Kvaerno5, diffrax.Kvaerno3])
@@ -678,34 +675,54 @@ def test_low_memory_matches_saved_stage_gradient(simple_model, solver):
     assert jnp.allclose(g_low, g_saved, rtol=1e-7, atol=1e-9)
 
 
-def test_is_singly_diagonal_esdirk_guard():
-    # The guard accepts the KV3/KV5 tableaus and rejects shapes the stage
-    # recompute does not assume (non-constant gamma; no explicit first stage).
-    import numpy as np
-
-    from aquakin.integrate.discrete_adjoint import _esdirk_tableau, _is_singly_diagonal_esdirk
-
-    for solver in (diffrax.Kvaerno5(), diffrax.Kvaerno3()):
-        _A, _b, diag, _s = _esdirk_tableau(solver)
-        assert _is_singly_diagonal_esdirk(diag)
-    assert not _is_singly_diagonal_esdirk(np.array([0.0, 0.3, 0.4]))   # non-constant
-    assert not _is_singly_diagonal_esdirk(np.array([0.25, 0.25, 0.25]))  # implicit 1st
+def _robertson(t, y, p):
+    """Robertson's stiff, nonlinear kinetics, its three rate constants ``p``."""
+    r1, r2, r3 = p[0] * y[0], p[1] * y[1] * y[2], p[2] * y[1] ** 2
+    return jnp.stack([-r1 + r2, r1 - r2 - r3, r3])
 
 
-def test_low_memory_falls_back_with_warning(simple_model, monkeypatch):
-    # A tableau outside the assumed shape must warn and fall back to the
-    # saved-stage path (still correct), not silently take the recompute.
+@pytest.mark.parametrize("solver", [diffrax.Kvaerno3, diffrax.Kvaerno5])
+def test_low_memory_matches_saved_stage_gradient_at_a_loose_tolerance(solver):
+    # At a loose tolerance the forward's chord iteration stops well short of
+    # the stage roots, so the stages it saved differ from the exact roots by
+    # its Newton tolerance. The low-memory backward replays the forward's own
+    # step, so it rebuilds those same stages and the two gradients agree to
+    # rounding (a re-solve to the exact roots differed by ~1e-4 here).
+    p = jnp.array([0.04, 1e4, 3e7])
+    y0 = jnp.array([1.0, 0.0, 0.0])
+    t_obs = jnp.array([1.0, 5.0, 10.0])
+
+    def loss(pp, low_memory):
+        ys = esdirk_adjoint_solve(_robertson, y0, pp, (0.0, 10.0), t_obs, solver=solver(),
+                                  rtol=1e-4, atol=1e-8, low_memory=low_memory)
+        return jnp.sum(ys[:, 0] ** 2) + 1e4 * jnp.sum(ys[:, 1])
+
+    g_saved = jax.jit(jax.grad(lambda pp: loss(pp, False)))(p)
+    g_low = jax.jit(jax.grad(lambda pp: loss(pp, True)))(p)
+    assert bool(jnp.all(jnp.isfinite(g_saved)))
+    np.testing.assert_allclose(g_low, g_saved, rtol=1e-10, atol=0)
+
+
+def test_low_memory_refuses_a_solver_that_is_not_fsal(simple_model, monkeypatch):
+    # The replay starts each step where the solver began it, which an FSAL
+    # solver carries from the step before; any other solver is refused by name.
     import aquakin.integrate.discrete_adjoint as da
-    rhs = _decay_rhs(simple_model)
-    C0 = jnp.array([1.0, 0.0])
-    p = simple_model.default_parameters()
-    t_obs = jnp.array([1.0, 8.0])
 
-    monkeypatch.setattr(da, "_is_singly_diagonal_esdirk", lambda diag: False)
-    with pytest.warns(RuntimeWarning, match="singly-diagonal ESDIRK"):
-        ys = esdirk_adjoint_solve(rhs, C0, p, (0.0, 8.0), t_obs, low_memory=True)
-    ys_ref = esdirk_adjoint_solve(rhs, C0, p, (0.0, 8.0), t_obs, low_memory=False)
-    assert jnp.allclose(ys, ys_ref)
+    monkeypatch.setattr(da, "_is_fsal", lambda solver: False)
+    with pytest.raises(ValueError, match=r"needs an FSAL solver.*Kvaerno5 is not one"):
+        esdirk_adjoint_solve(_decay_rhs(simple_model), jnp.array([1.0, 0.0]),
+                             simple_model.default_parameters(), (0.0, 1.0), low_memory=True)
+
+
+def test_the_saved_step_start_is_never_interpolated():
+    # diffrax builds the recorder's dense output each step but the solve saves
+    # only its steps; evaluated anyway, it is zeros of the state's shape.
+    from aquakin.integrate.discrete_adjoint import _is_fsal, _StepStart
+
+    start = _StepStart(0.0, 1.0, jnp.array(False), jnp.ones(3))
+    np.testing.assert_array_equal(start.evaluate(0.5), jnp.zeros(3))
+    assert _is_fsal(diffrax.Kvaerno3()) and _is_fsal(diffrax.Kvaerno5())
+    assert not _is_fsal(diffrax.ImplicitEuler()) and not _is_fsal(diffrax.KenCarp3())
 
 
 # --- What the backward pass costs as the save times and outputs grow ----------
