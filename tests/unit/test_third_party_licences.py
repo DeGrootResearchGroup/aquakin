@@ -74,3 +74,20 @@ def test_the_licence_files_are_matched_by_the_wheels_license_files_glob():
     assert {"LICENSES/vue-flow.txt", "LICENSES/ibm-plex.txt"} <= set(files)
     unmatched = [f for f in files if not any(fnmatch.fnmatch(f, g) for g in globs)]
     assert unmatched == []
+
+
+# The SPDX licence of each licence text the wheel ships.
+_SPDX = {
+    "asdex.txt": {"MIT"},
+    "vue-flow.txt": {"MIT"},
+    "vueuse.txt": {"MIT"},
+    "d3.txt": {"ISC", "BSD-3-Clause"},
+    "ibm-plex.txt": {"OFL-1.1"},
+}
+
+
+def test_the_package_licence_expression_names_every_shipped_licence():
+    expression = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["license"]
+    assert {p.name for p in LICENSES.glob("*.txt")} == set(_SPDX)
+    named = set(expression.split(" AND "))
+    assert named == {"MIT"}.union(*_SPDX.values())

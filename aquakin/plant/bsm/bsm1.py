@@ -329,8 +329,14 @@ def build_bsm1(
     Parameters
     ----------
     model : CompiledModel, optional
-        Activated-sludge model. Defaults to ``aquakin.load_model("asm1")``. Any
-        other activated-sludge model works; the clarifier's solids then come from
+        Activated-sludge model. Defaults to ``aquakin.load_model("asm1")``. A
+        model that names every ASM1 kinetic and stoichiometric parameter (``asm1``
+        and the models that extend it) runs with the benchmark's own ASM1
+        parameter set by default (:func:`bsm1_parameters`), not the model's
+        textbook 20 °C defaults, so the plant reproduces the published BSM1
+        results; pass ``params=model.default_parameters()`` to a solve or an
+        evaluation to run the model's own defaults instead. Any
+        other activated-sludge model works, with its own defaults; the clarifier's solids then come from
         ``settling_species`` / ``tss_species`` (derived from the model when not
         given). A model that names oxygen other than ``SO`` needs its aerated
         tanks given through ``aeration`` with that species, e.g. the shipped
@@ -444,10 +450,12 @@ def bsm1_parameters(plant: Plant) -> jnp.ndarray:
     ``bH`` 0.3, ``muA`` 0.5, ``ka`` 0.05, ``KX`` 0.1, ``etah`` 0.8, ``i_XB`` 0.08,
     ...), which differs from the 20 °C textbook defaults of the shipped
     ``asm1``. It is the same set as BSM2's water line
-    (:data:`aquakin.plant.bsm.bsm2.BSM2_ASM1_PARAMETERS`). Pass the result as
-    ``params=`` to the plant's solves and to
-    :func:`~aquakin.plant.bsm.evaluate_bsm1` to reproduce the published BSM1
-    results; without it the plant runs the model's defaults.
+    (:data:`aquakin.plant.bsm.bsm2.BSM2_ASM1_PARAMETERS`). :func:`build_bsm1`
+    and :func:`build_bsm1_closed_loop` already make it the plant's default for
+    an ASM1-named model, so this vector is the plant's
+    :meth:`~aquakin.plant.Plant.parameter_values`; it is the starting point for
+    a parameter vector built by hand (a perturbed or calibrated set) that
+    should keep the benchmark values elsewhere.
 
     Parameters
     ----------
@@ -482,9 +490,15 @@ def bsm1_parameters(plant: Plant) -> jnp.ndarray:
             f"bsm1_parameters needs an ASM1-named model in the BSM1 tanks; model "
             f"'{model.name}' lacks {', '.join(repr(m) for m in missing)}."
         )
-    return plant.parameter_values(
-        {f"{model.name}.{name}": value for name, value in BSM2_ASM1_PARAMETERS.items()}
-    )
+    return plant.parameter_values(_benchmark_defaults(model))
+
+
+def _benchmark_defaults(model: CompiledModel) -> dict[str, float]:
+    """The BSM1 ASM1 set as plant parameter overrides, ``"<model>.<param>"`` ->
+    value; empty for a model that does not name every parameter of the set."""
+    if any(name not in model.parameters for name in BSM2_ASM1_PARAMETERS):
+        return {}
+    return {f"{model.name}.{name}": value for name, value in BSM2_ASM1_PARAMETERS.items()}
 
 
 @dataclass(frozen=True)
@@ -536,7 +550,8 @@ def build_bsm1_closed_loop(
     Parameters
     ----------
     model : CompiledModel, optional
-        Activated-sludge model, as for :func:`build_bsm1` (default ASM1).
+        Activated-sludge model, as for :func:`build_bsm1` (default ASM1, run
+        with the benchmark's ASM1 parameter set).
     nitrate_species : str
         What the nitrate loop holds in tank 2: a species (``"SNO"`` in ASM1,
         which is nitrate plus nitrite) or a measurement channel. For a model
@@ -682,4 +697,5 @@ def _assemble_bsm1(layout: _BSM1Layout) -> Plant:
     )
 
     _wire_bsm1(plant, model, Qr)
+    plant._parameter_defaults = _benchmark_defaults(model)
     return plant

@@ -47,6 +47,8 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     # slice of the run's parameter vector.
     "plant/aeration_history.py": frozenset({"_coerce_params", "_params_for_unit"}),
     "plant/biogas.py": frozenset({"_build_parameter_layout", "_coerce_params", "_params_for_unit"}),
+    # The BSM1 builder sets the benchmark's ASM1 set as the plant's defaults.
+    "plant/bsm/bsm1.py": frozenset({"_parameter_defaults"}),
     # The BSM evaluation pads the parameters and reads the activated-sludge
     # model's composition for its effluent averages.
     "plant/bsm/evaluation.py": frozenset({"_coerce_params", "_params_for_unit"}),

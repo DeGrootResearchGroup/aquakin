@@ -14,7 +14,9 @@ description = "Reactive scalar transport kinetics for aqueous environmental syst
 readme = "README.md"
 # 3.12 is the oldest Python the jax/jaxlib floor below (0.12.1) supports.
 requires-python = ">=3.12"
-license = "MIT"
+# aquakin is MIT; the editor bundle also ships d3 (ISC, d3-ease BSD-3-Clause)
+# and the IBM Plex fonts (OFL-1.1), each with its text under LICENSES/.
+license = "MIT AND ISC AND BSD-3-Clause AND OFL-1.1"
 license-files = ["LICENSE", "LICENSES/*"]
 authors = [{ name = "Christopher DeGroot", email = "christopher.degroot@uwo.ca" }]
 keywords = ["chemistry", "kinetics", "ozone", "bromate", "jax", "diffrax"]
