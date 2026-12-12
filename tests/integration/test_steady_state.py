@@ -1614,3 +1614,21 @@ def test_plant_steady_state_gradient_with_no_flow_is_refused(simple_model):
     plant = _zero_flow_cstr(simple_model)
     with pytest.raises((eqx.EquinoxRuntimeError, jax.errors.JaxRuntimeError), match="singular"):
         jax.jacfwd(lambda q: plant.steady_state(params=q).state)(plant.default_parameters())
+
+
+def test_a_held_heat_balance_temperature_keeps_a_unique_steady_state(simple_model):
+    """With no inflow carrying a temperature, the heat-balance tank's ``T`` is
+    held (its Jacobian row and rate are exactly 0): the steady state is unique
+    given it, so PTC converges, and the gradient is the closed form
+    ``dA/dk = -0.1 / (0.1 + k)^2 = -2.5`` (it was NaN)."""
+    from aquakin.plant import HeatBalanceTemperature
+    from tests.helpers import single_cstr_plant
+
+    plant = single_cstr_plant(simple_model)
+    plant.set_temperature_model(HeatBalanceTemperature())
+    res = plant.steady_state(fallback=False, tol=1e-10)
+    assert res.converged
+    np.testing.assert_allclose(np.asarray(res.state), [0.5, 0.5, 293.15], rtol=1e-8)
+    k = plant.parameter_index("simple_decay.A_to_B.k")
+    g = jax.grad(lambda q: plant.steady_state(q, tol=1e-10).state[0])(plant.default_parameters())
+    assert float(g[k]) == pytest.approx(-2.5, rel=1e-6)

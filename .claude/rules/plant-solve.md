@@ -117,6 +117,9 @@ docstrings of `aquakin/plant/colored.py`, `aquakin/plant/solve_cache.py` and
   `relative_newton_step` is at most `ROOT_STEP_MAX`: the residual is relative
   to `|y|`, so it alone accepts a state growing without bound and any point of
   a continuum of roots (a singular `dF/dy`). A new steady driver tests both.
+  A *held* state (zero row and zero rate: a heat-balance `T` no inflow carries)
+  is released by `release_held_states` in the root check and the dense IFT, so
+  it does not make `J` singular; a conserved quantity (a zero column) still does.
 - **The non-negativity clamp is per state.** `nonneg` is a bool or a boolean
   mask (`nonneg_mask` / `clamp_nonneg`); the plant builds it in
   `_clamped_states` from the units that are a `SignedStateUnit`. A unit with a

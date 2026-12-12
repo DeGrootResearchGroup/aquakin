@@ -208,6 +208,36 @@ def relative_newton_step(
     return jnp.where(jnp.isfinite(step), step, jnp.inf)
 
 
+def release_held_states(J: jnp.ndarray, F: jnp.ndarray) -> tuple[jnp.ndarray, jnp.ndarray]:
+    """``J`` with every held state's row made an identity row, and the held states.
+
+    A held state has an exactly zero Jacobian row and an exactly zero rate: it
+    stays at its start whatever the others do (a heat-balance temperature no
+    inflow carries, a biofilm species held fixed), so it is fixed by its start
+    value, not by the steady state, and the root is unique given it. Its row then
+    says ``dy_i = 0``, so the Newton step and the implicit-function derivative
+    leave it where it is rather than dividing by a zero pivot. A state whose row
+    is zero but whose rate is not (one drifting at a constant rate) is not held,
+    and nor is a conserved quantity (a zero column, as in a tank with no flow):
+    both keep their singular ``J``. Bit-identical for a ``J`` with no held state.
+
+    Parameters
+    ----------
+    J : jnp.ndarray
+        The dense Jacobian ``dF/dy``, shape ``(n, n)``.
+    F : jnp.ndarray
+        The rate at the same state, shape ``(n,)``.
+
+    Returns
+    -------
+    (J, held) : tuple of jnp.ndarray
+        The released Jacobian and the ``(n,)`` boolean mask of held states
+        (whose rate is already 0).
+    """
+    held = jnp.all(J == 0.0, axis=1) & (F == 0.0)
+    return jnp.where(held[:, None], jnp.eye(J.shape[0]), J), held
+
+
 def scaled_residual_event(tol: float, scale_floor):
     """A ``diffrax.Event`` condition: stop once the scaled residual is at most ``tol``.
 
@@ -570,7 +600,10 @@ def ptc_forward(
     dt_init = jnp.asarray(dt0)
     init = (y0, dt_init, r0, rs0, r0, y0, rs0, dt_init, rs0, jnp.asarray(0), jnp.asarray(0))
     y_star, _, r_star, *_, k_star = jax.lax.while_loop(cond, step, init)
-    newton = relative_newton_step(F(y_star), jac(y_star), solve, y_star, scale_floor)
+    F_star, J_star = F(y_star), jac(y_star)
+    if not isinstance(jac_fn, StructuredJacobian):
+        J_star, _ = release_held_states(J_star, F_star)
+    newton = relative_newton_step(F_star, J_star, solve, y_star, scale_floor)
     converged = (r_star <= tol) & (newton <= ROOT_STEP_MAX)
     return y_star, r_star, k_star, converged
 
@@ -1182,6 +1215,9 @@ def _ift_state_jvp(rhs, jac_fn, primals, tangents):
         J = jac_fn(lambda yy: rhs(yy, params), y)
         return y, -jac_fn.solve(J, dF)
     J = jax.jacfwd(lambda yy: rhs(yy, params))(y)
+    # A held state (see release_held_states) keeps its value: tangent 0.
+    J, held = release_held_states(J, rhs(y, params))
+    dF = jnp.where(held, 0.0, dF)
     # A singular J (a conserved quantity: a tank with no through-flow) makes the
     # root a continuum, so no derivative exists; refuse it rather than return the
     # NaN the solve would give. The check sits on J, which both the tangent and
