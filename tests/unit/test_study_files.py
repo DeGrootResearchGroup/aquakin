@@ -268,7 +268,13 @@ def test_files_are_utf_8_whatever_the_locale(tmp_path):
 
     script = tmp_path / "ascii_locale.py"
     script.write_text(_ASCII_LOCALE_SCRIPT, encoding="utf-8")
+    from pathlib import Path
+
     env = {**os.environ, "LC_ALL": "C", "LANG": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+    # The package of this checkout, whatever copy of aquakin is installed.
+    env["PYTHONPATH"] = os.pathsep.join(
+        [str(Path(__file__).parents[2]), *filter(None, [os.environ.get("PYTHONPATH")])]
+    )
     done = subprocess.run(
         [sys.executable, str(script), str(tmp_path)],
         env=env,
