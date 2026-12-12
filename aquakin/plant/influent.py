@@ -500,7 +500,8 @@ def read_influent_csv(
         nor produced is zero. Requires a header row in the file.
     fractions : InfluentFractions, optional
         Fractionation parameters for the aggregate columns (defaults to the SUMO
-        Sumo1 raw-influent values).
+        Sumo1 raw-influent values); a nitrogen content left at its default is
+        the model's own (:func:`aquakin.plant.characterize.model_fractions`).
     delimiter : str, optional
         Field delimiter. Defaults to auto-sniffing: whitespace, commas, or
         semicolons with a decimal comma (``0,5;18446``, as a spreadsheet saves
@@ -787,7 +788,7 @@ def _influent_from_column_map(
     """Build an :class:`InfluentSeries` from an arbitrary-header CSV via a
     role -> header ``column_map``, fractionating any mapped aggregate columns
     into ASM1 states per row. See :func:`read_influent_csv`."""
-    from aquakin.plant.characterize import fractionate
+    from aquakin.plant.characterize import fraction_overrides, fractionate, model_fractions
 
     header, data = _parse_named_table(text, delimiter)
     pos = {name: i for i, name in enumerate(header)}
@@ -819,8 +820,8 @@ def _influent_from_column_map(
                     f"which the influent fractionation requires."
                 )
         kw: dict[str, Any] = dict(aggregates)
-        if fractions is not None:
-            kw["fractions"] = fractions
+        overrides = None if fractions is None else fraction_overrides(fractions)
+        kw["fractions"] = model_fractions(model, overrides)
         produced = fractionate(**kw)
 
     n_t = data.shape[0]
