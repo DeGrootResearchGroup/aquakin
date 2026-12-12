@@ -86,7 +86,7 @@ from aquakin.integrate.reactor_parameters import (
     ReactorParameters,
     parameter_model,
 )
-from aquakin.integrate.steady import solve_steady_state
+from aquakin.integrate.steady import solve_steady_state, steady_scale_floor
 
 
 @dataclass
@@ -668,8 +668,8 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
 
         The root of the right-hand side is found by pseudo-transient
         continuation (:func:`aquakin.integrate.steady.solve_steady_state`), and
-        is differentiable with respect to ``params``, the dispersion and the
-        inlet through the implicit function theorem.
+        is differentiable with respect to ``params``, the dispersion, the
+        inlet and the condition fields through the implicit function theorem.
 
         Parameters
         ----------
@@ -686,7 +686,9 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
             in every cell.
         tol : float, optional
             Convergence tolerance on the scaled residual
-            ``max_i |f_i| / max(|y_i|, 1)``.
+            ``max_i |f_i| / max(|y_i|, floor_i)``, the floor the starting
+            profile's own scale (:func:`aquakin.integrate.steady.steady_scale_floor`),
+            so the test stays relative for concentrations far below 1.
         max_iter : int, optional
             Iteration cap.
 
@@ -735,10 +737,14 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
         except jax.errors.ConcretizationTypeError:
             converged = True  # traced under an outer jit: the flag cannot be read here
         if not converged:
+            # Under ``jax.grad`` the residual carries a tangent; its value is concrete.
+            residual = float(jax.lax.stop_gradient(residual))
             raise RuntimeError(
                 f"{type(self).__name__}.steady_state did not converge in {max_iter} "
-                f"iterations (scaled residual {float(residual):.3g} > tol={tol}). "
-                "Raise max_iter, or start from a guess= nearer the steady profile."
+                f"iterations (scaled residual {residual:.3g} > tol={tol}). "
+                "Raise max_iter or start from a guess= nearer the steady profile; if the "
+                "residual has stalled (a species held at zero by the non-negativity "
+                "bound), loosen tol= instead."
             )
         return self._solution(jnp.asarray([jnp.inf]), state.reshape(y0.shape)[None])
 
@@ -766,17 +772,21 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
 
         @jax.jit
         def _steady(y0, params, dispersion, constants, fields):
+            # The condition fields go in with the parameters, so the
+            # implicit-function gradient reaches them as it does the transient's.
             def rhs_flat(y, args):
-                return flat(y, args, fields)
+                *inputs, fields_ = args
+                return flat(y, tuple(inputs), fields_)
 
+            start = jax.lax.stop_gradient(y0).reshape(-1)
             result = solve_steady_state(
                 rhs_flat,
-                (params, dispersion, constants),
-                jax.lax.stop_gradient(y0).reshape(-1),
+                (params, dispersion, constants, fields),
+                start,
                 jac_fn=jac_fn,
                 tol=tol,
                 max_iter=max_iter,
-                scale_floor=1.0,
+                scale_floor=steady_scale_floor(start),
                 nonneg=True,
             )
             return result.state, result.residual, result.converged

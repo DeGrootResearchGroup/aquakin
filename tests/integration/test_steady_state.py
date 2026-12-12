@@ -1444,3 +1444,191 @@ def test_steady_state_default_floor_is_per_unit(simple_model):
     np.testing.assert_allclose(floor["big"], [1000.0, 1e-3], rtol=1e-12)
     np.testing.assert_allclose(floor["small"], [2.0, 2e-6], rtol=1e-12)
     assert plant._steady_scale_floor(y0, 0.5) == 0.5
+
+
+# --- what "converged" means: a root, unique, of the clamped states only -------
+
+
+def test_ptc_does_not_call_a_state_growing_without_bound_a_steady_state():
+    """``dy/dt = p`` has no root, yet its residual relative to ``|y|`` falls below
+    any ``tol`` once ``y`` is large enough; the Newton-step check refuses it. The
+    same rate with a slow sink, ``dy/dt = p - 1e-3 y``, has the root ``1000 p``,
+    which the check accepts."""
+    grows = solve_steady_state(lambda y, p: p + 0.0 * y, jnp.array([2.0]), jnp.array([1.0]))
+    assert float(grows.residual) <= 1e-6
+    assert not bool(grows.converged)
+
+    settles = solve_steady_state(
+        lambda y, p: p - 1e-3 * y, jnp.array([2.0]), jnp.array([1.0]), tol=1e-12
+    )
+    assert bool(settles.converged)
+    np.testing.assert_allclose(np.asarray(settles.state), [2000.0], rtol=1e-9)
+
+
+def _conserving(y, k):
+    """``A -> B`` with no flow: ``A + B`` is conserved, so ``dF/dy`` is singular."""
+    return jnp.array([-k * y[0], k * y[0]])
+
+
+def test_ptc_on_a_singular_jacobian_is_not_converged():
+    """Every ``(0, c)`` is a root of :func:`_conserving`, so a returned point
+    is not the steady state of anything in particular: not converged."""
+    res = solve_steady_state(_conserving, 0.1, jnp.array([1.0, 0.0]))
+    assert not bool(res.converged)
+
+
+@pytest.mark.parametrize(
+    "derivative",
+    [jax.grad, jax.jacfwd, lambda f: jax.jit(jax.grad(f))],
+    ids=["grad", "jacfwd", "jit-grad"],
+)
+def test_the_gradient_of_a_steady_state_with_a_singular_jacobian_is_refused(derivative):
+    """The implicit-function derivative does not exist on a continuum of roots:
+    it raises, in either AD direction and under ``jit``, instead of returning NaN."""
+    import equinox as eqx
+
+    def loss(k):
+        return solve_steady_state(_conserving, k, jnp.array([1.0, 0.0])).state[1]
+
+    with pytest.raises((eqx.EquinoxRuntimeError, jax.errors.JaxRuntimeError), match="singular"):
+        jax.block_until_ready(derivative(loss)(0.1))
+
+
+def test_ptc_nonneg_mask_leaves_the_unmasked_states_free():
+    """``dy/dt = p - y`` has the root ``p = (1, -2)``: a mask clamping only the
+    first state reaches it exactly, a full clamp cannot reach the second."""
+    p = jnp.array([1.0, -2.0])
+    y0 = jnp.array([0.5, 0.5])
+    masked = solve_steady_state(lambda y, q: q - y, p, y0, nonneg=jnp.array([True, False]), tol=1e-12)
+    assert bool(masked.converged)
+    np.testing.assert_allclose(np.asarray(masked.state), [1.0, -2.0], rtol=1e-10)
+    clamped = solve_steady_state(lambda y, q: q - y, p, y0, nonneg=True, tol=1e-12)
+    assert not bool(clamped.converged)
+    assert float(clamped.state[1]) >= 0.0
+
+
+def test_ptc_nonneg_mask_must_have_one_entry_per_state():
+    with pytest.raises(ValueError, match=r"a \(2,\) boolean mask; got shape \(3,\)"):
+        ptc_forward(lambda y, q: q - y, jnp.ones(2), jnp.ones(2), nonneg=jnp.ones(3, bool))
+
+
+def test_arclength_lands_on_the_target_parameters():
+    """The chemostat's operating point at the target is ``S = K D / (mu - D)``,
+    ``X = Y (S_in - S)`` = (30, 81). The branch is landed within ``s_tol`` of the
+    target and then moved onto it, so the state agrees to the corrector's
+    tolerance, not to ``s_tol``'s 1e-4 (it returned 30.003 before)."""
+    from aquakin.integrate.steady import arclength_continuation_solve
+
+    def rhs(y, p):
+        S, X = y
+        mu, K, Y, D, S_in = p
+        g = mu * S / (K + S)
+        return jnp.array([D * (S_in - S) - g * X / Y, (g - D) * X])
+
+    def exact(p):
+        mu, K, Y, D, S_in = p
+        S = K * D / (mu - D)
+        return jnp.array([S, Y * (S_in - S)])
+
+    known = jnp.array([2.0, 5.0, 0.5, 0.5, 100.0])
+    target = jnp.array([1.0, 20.0, 0.3, 0.6, 300.0])
+    res = arclength_continuation_solve(rhs, known, exact(known), target)
+    assert res.status == "converged"
+    # The corrector stops at a scaled residual below 1e-6 (1/time) on rates of
+    # order 0.1-1, so the state is within ~1e-6 relative of the root.
+    np.testing.assert_allclose(np.asarray(res.state), [30.0, 81.0], rtol=1e-6)
+
+
+def _pi_cstr(make_cstr_plant):
+    """The single CSTR with a PI loop holding ``A`` at 0.8. At steady state
+    ``0.1 (1 - A) - 0.1 A + kLa (2 - A) = 0`` gives ``kLa = 0.05``, so the
+    integral (``kLa - offset``) is ``-0.15``, and ``B = k A / 0.1 = 0.8``."""
+    from aquakin.plant import Aeration
+
+    return make_cstr_plant(
+        aeration=Aeration(
+            do_setpoint=0.8, species="A", do_sat=2.0, Kp=2.0, Ti=5.0, Tt=2.0,
+            kla_offset=0.2, kla_min=0.0, kla_max=1.0,
+        )
+    )
+
+
+def test_plant_steady_state_reaches_a_negative_controller_integral_under_jit(make_cstr_plant):
+    """The non-negativity clamp is for concentrations: the PI integral, signed,
+    reaches its negative root under ``jit`` (where there is no forward fallback to
+    rescue it), and the implicit-function gradient there is the closed form's,
+    ``dA/dsetpoint = 1`` and ``dA/dk = 0``."""
+    plant = _pi_cstr(make_cstr_plant)
+    p0 = plant.default_parameters()
+
+    def run(q):
+        res = plant.steady_state(params=q, tol=1e-10)
+        return res.state, res.converged
+
+    state, converged = jax.jit(run)(p0)
+    assert bool(converged)
+    np.testing.assert_allclose(np.asarray(state), [0.8, 0.8, -0.15], rtol=1e-8)
+    unclamped = plant.steady_state(tol=1e-10, fallback=False, nonneg=False)
+    np.testing.assert_allclose(np.asarray(unclamped.state), [0.8, 0.8, -0.15], rtol=1e-8)
+
+    jac = jax.jacfwd(lambda q: plant.steady_state(params=q, tol=1e-10).state)(p0)
+    sp = plant.parameter_index("tank_aeration.setpoint")
+    k = plant.parameter_index("simple_decay.A_to_B.k")
+    assert float(jac[0, sp]) == pytest.approx(1.0, rel=1e-6)
+    assert float(jac[0, k]) == pytest.approx(0.0, abs=1e-8)
+
+
+def _zero_flow_cstr(simple_model):
+    """The single CSTR with no flow through it: a batch ``A -> B`` from ``(1, 0)``."""
+    from aquakin.plant import CSTRUnit, Plant
+    from tests.helpers import constant_feed
+
+    plant = Plant("batch", time_unit="s")
+    plant.add_unit(CSTRUnit(name="tank", model=simple_model, volume=100.0,
+                            input_port_names=["inlet"], conditions={"T": 293.15}))
+    plant.add_influent("feed", constant_feed(simple_model, Q=0.0), to="tank.inlet")
+    return plant
+
+
+def test_plant_steady_state_of_a_tank_with_no_flow_keeps_its_mass(simple_model):
+    """With no flow ``A + B`` is conserved and every ``(0, c)`` is a root. PTC
+    once reported ``(8e-6, 999)`` as converged; it is now not converged, and the
+    forward fallback runs the batch to ``A -> 0`` with ``A + B = 1``."""
+    plant = _zero_flow_cstr(simple_model)
+    direct = plant.steady_state(fallback=False)
+    assert not direct.converged
+    res = plant.steady_state()
+    assert res.method == "ptc->forward"
+    assert res.converged
+    A, B = (float(v) for v in res.state)
+    total = A + B
+    assert total == pytest.approx(1.0, rel=1e-8)
+    assert A < 1e-4
+
+
+def test_plant_steady_state_gradient_with_no_flow_is_refused(simple_model):
+    """The implicit-function gradient of a non-unique steady state raises
+    instead of returning NaN for every state."""
+    import equinox as eqx
+
+    plant = _zero_flow_cstr(simple_model)
+    with pytest.raises((eqx.EquinoxRuntimeError, jax.errors.JaxRuntimeError), match="singular"):
+        jax.jacfwd(lambda q: plant.steady_state(params=q).state)(plant.default_parameters())
+
+
+def test_a_held_heat_balance_temperature_keeps_a_unique_steady_state(simple_model):
+    """With no inflow carrying a temperature, the heat-balance tank's ``T`` is
+    held (its Jacobian row and rate are exactly 0): the steady state is unique
+    given it, so PTC converges, and the gradient is the closed form
+    ``dA/dk = -0.1 / (0.1 + k)^2 = -2.5`` (it was NaN)."""
+    from aquakin.plant import HeatBalanceTemperature
+    from tests.helpers import single_cstr_plant
+
+    plant = single_cstr_plant(simple_model)
+    plant.set_temperature_model(HeatBalanceTemperature())
+    res = plant.steady_state(fallback=False, tol=1e-10)
+    assert res.converged
+    np.testing.assert_allclose(np.asarray(res.state), [0.5, 0.5, 293.15], rtol=1e-8)
+    k = plant.parameter_index("simple_decay.A_to_B.k")
+    g = jax.grad(lambda q: plant.steady_state(q, tol=1e-10).state[0])(plant.default_parameters())
+    assert float(g[k]) == pytest.approx(-2.5, rel=1e-6)

@@ -34,8 +34,9 @@ This module implements the *augmented-system* form: a Kvaerno ESDIRK +
 solver and controller built through the shared
 ``build_implicit_solver`` / ``build_step_controller`` helpers
 (``aquakin.integrate._common``) so this solve uses the same decoupled-Newton
-configuration as the forward and discrete-adjoint paths (``order`` selects the
-ESDIRK; ``factormax`` the step-growth cap). With ``shared_factor`` the per-step
+configuration as the forward and discrete-adjoint paths (an
+:class:`~aquakin.integrate._config.IntegratorConfig` gives the ESDIRK and the
+step-growth cap; a reactor passes its own). With ``shared_factor`` the per-step
 implicit solve uses the factorisation-sharing "simultaneous corrector": one
 ``(I - gamma.dt.J)`` factorisation is reused across the ``S`` columns, the
 block-arrow :class:`~aquakin.integrate._simultaneous_corrector.SimultaneousCorrector`
@@ -70,7 +71,7 @@ from aquakin.integrate._common import (
     validate_C0_params,
     validate_t_eval,
 )
-from aquakin.integrate._config import SolverAttributes
+from aquakin.integrate._config import IntegratorConfig, SolverAttributes
 from aquakin.integrate._simultaneous_corrector import SimultaneousCorrector
 from aquakin.integrate._solver import check_solve_result, saved_steps
 from aquakin.integrate.reactor_parameters import parameter_model
@@ -300,6 +301,11 @@ def sensitivity_atol(atol_y, theta, *, sens_atol=None, param_scale=None) -> jnp.
     return atol_y[None, :] / scale[:, None]
 
 
+#: The integrator :func:`augmented_forward_sensitivity` uses when none is given:
+#: Kvaerno5 with diffrax's step growth, no ``dtmax`` cap and a million steps.
+AUGMENTED_INTEGRATOR = IntegratorConfig(order=5, factormax=None, max_steps=1_000_000)
+
+
 def augmented_forward_sensitivity(
     f_flat: Callable[[float, jnp.ndarray, jnp.ndarray], jnp.ndarray],
     y0_flat: jnp.ndarray,
@@ -314,11 +320,8 @@ def augmented_forward_sensitivity(
     sens_rtol: float | None = None,
     sens_atol=None,
     param_scale=None,
-    dtmax: float | None = None,
-    max_steps: int = 1_000_000,
     shared_factor: bool | SimultaneousCorrector = False,
-    order: int = 5,
-    factormax: float | None = None,
+    integrator: IntegratorConfig = AUGMENTED_INTEGRATOR,
 ):
     """Integrate ``z = [y; S]`` with adaptive control over both blocks.
 
@@ -361,10 +364,6 @@ def augmented_forward_sensitivity(
     param_scale : array, optional
         Per-parameter scale ``scale_k`` used in the default ``sens_atol``.
         Defaults to ``|theta_k|`` (floored). Ignored if ``sens_atol`` is given.
-    dtmax : float, optional
-        Maximum integrator step. ``None`` (default) -- the cap is not needed.
-    max_steps : int, optional
-        Maximum solver steps.
     shared_factor : bool or SimultaneousCorrector, optional
         If ``True``, solve each stiff Newton step with the CVODES
         simultaneous-corrector
@@ -377,6 +376,11 @@ def augmented_forward_sensitivity(
         A corrector given here is used as it is (the coloured one of
         :meth:`SimultaneousCorrector.colored`, for ``ndof`` and ``k`` of this
         solve).
+    integrator : IntegratorConfig, optional
+        The ``order`` (or ``solver``), ``factormax``, ``dtmax`` and
+        ``max_steps`` of the solve. The default is Kvaerno5 with diffrax's step
+        growth, no ``dtmax`` cap and a million steps; a reactor passes its own,
+        so its sensitivity integrates as its ``solve`` does.
 
     Returns
     -------
@@ -438,8 +442,19 @@ def augmented_forward_sensitivity(
     # the forward / discrete-adjoint paths use and cannot drift from them. ``order``
     # selects the ESDIRK (5 for the reactors, 3 for the stiff plant); the block-arrow
     # SimultaneousCorrector is the per-stage linear solver when shared_factor.
-    solver = build_implicit_solver(rtol, atol_aug, order=order, linear_solver=sc)
-    controller = build_step_controller(rtol_aug, atol_aug, factormax=factormax, dtmax=dtmax)
+    # A supplied ``solver`` gets the corrector's root finder too, or it would
+    # keep its own dense one and the corrector would go unused.
+    solver = build_implicit_solver(
+        rtol,
+        atol_aug,
+        order=integrator.order,
+        solver=integrator.solver,
+        linear_solver=sc,
+        force_root_finder=sc is not None,
+    )
+    controller = build_step_controller(
+        rtol_aug, atol_aug, factormax=integrator.factormax, dtmax=integrator.dtmax
+    )
 
     saveat = diffrax.SaveAt(t1=True) if t_eval is None else diffrax.SaveAt(ts=jnp.asarray(t_eval))
     sol = diffrax.diffeqsolve(
@@ -452,7 +467,7 @@ def augmented_forward_sensitivity(
         args=params,
         saveat=saveat,
         stepsize_controller=controller,
-        max_steps=max_steps,
+        max_steps=integrator.max_steps,
         # A failed solve is returned with its result, which the caller checks
         # with check_solve_result (raising in the program logs Equinox's banner).
         throw=False,
@@ -472,9 +487,8 @@ def build_jitted_sensitivity_solve(
     rtol: float,
     atol_y: jnp.ndarray,
     sens_rtol,
-    dtmax,
-    max_steps: int,
     shared_factor: bool | SimultaneousCorrector,
+    integrator: IntegratorConfig = AUGMENTED_INTEGRATOR,
 ):
     """Build a ``jax.jit``-compiled forward-sensitivity solve for reuse.
 
@@ -487,7 +501,8 @@ def build_jitted_sensitivity_solve(
     (traced) condition arrays, so condition overrides do not stale the cache.
     The span ``t0`` / ``t1`` and ``t_eval`` are runtime arguments (not closed
     over), so a solve to a new end time, or at different sample times of the
-    same shape, reuses the same compiled function.
+    same shape, reuses the same compiled function. ``integrator`` is the
+    reactor's, which the solve integrates with, as its ``solve`` does.
     """
     if has_t_eval:
 
@@ -504,9 +519,8 @@ def build_jitted_sensitivity_solve(
                 rtol=rtol,
                 atol_y=atol_y,
                 sens_rtol=sens_rtol,
-                dtmax=dtmax,
-                max_steps=max_steps,
                 shared_factor=shared_factor,
+                integrator=integrator,
             )
 
         return _solve
@@ -524,9 +538,8 @@ def build_jitted_sensitivity_solve(
             rtol=rtol,
             atol_y=atol_y,
             sens_rtol=sens_rtol,
-            dtmax=dtmax,
-            max_steps=max_steps,
             shared_factor=shared_factor,
+            integrator=integrator,
         )
 
     return _solve
@@ -627,9 +640,8 @@ class ForwardSensitivityMixin(SolverAttributes):
                 sens_rtol=request.sens_rtol,
                 sens_atol=request.sens_atol,
                 param_scale=request.param_scale,
-                dtmax=self.dtmax,
-                max_steps=self.max_steps,
                 shared_factor=request.corrector(y0_flat.shape[0]),
+                integrator=self.integrator,
             )
             return check_solve_result(
                 result, (ts, y_traj, S_traj), max_steps=self.max_steps, what=_SENS_WHAT
@@ -651,9 +663,8 @@ class ForwardSensitivityMixin(SolverAttributes):
                 rtol=self.rtol,
                 atol_y=atol_y,
                 sens_rtol=request.sens_rtol,
-                dtmax=self.dtmax,
-                max_steps=self.max_steps,
                 shared_factor=request.corrector(y0_flat.shape[0]),
+                integrator=self.integrator,
             )
             self._sens_jit_cache[cache_key] = jitted
         # The span goes in as float arrays, so an integer or a float end time
