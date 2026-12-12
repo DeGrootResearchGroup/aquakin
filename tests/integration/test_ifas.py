@@ -946,3 +946,25 @@ def test_grad_through_a_film_on_the_limited_scheme_matches_fd(bm3_biofilm_model)
     fd = (float(coverage(0.63 + h)) - float(coverage(0.63 - h))) / (2 * h)
     assert abs(fd) > 0.0
     assert grad == pytest.approx(fd, rel=1e-4)
+
+
+def test_the_mass_balance_counts_the_reactions_in_the_film(asm1):
+    """The balance's gas term integrates each unit's reaction term, and the
+    tank's took only the bulk: denitrification and oxidation in the film never
+    reached it, leaving 14 % of the nitrogen unaccounted. With the film's
+    reactions counted (each layer weighted by the film volume it holds) COD and
+    N close to the trapezoid sampling error of a 2.5-minute grid over a day's
+    transient (1.3e-3 and 1.6e-3; four times finer gives 1.5e-4 and 2.0e-4)."""
+    from aquakin.plant import Aeration, Plant
+
+    tank = _ifas(asm1, aeration=Aeration(kla=120.0),
+                 biofilm_initial=asm1.concentrations({"XB_H": 3000.0, "XB_A": 500.0}))
+    plant = Plant("p", time_unit="d")
+    plant.add_unit(tank)
+    plant.add_influent("feed", asm1.influent(
+        {"SS": 69.5, "XS": 202.32, "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0,
+         "SNO": 10.0}, Q=1000.0), to="r.in")
+    sol = plant.solve(t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 401))
+    mb = plant.mass_balance(sol, components=("COD", "N"))
+    assert abs(mb["COD"].relative_imbalance) < 3e-3
+    assert abs(mb["N"].relative_imbalance) < 3e-3

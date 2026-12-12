@@ -149,7 +149,10 @@ paths:
   reaction creates is booked as gas. `mass_balance` therefore adds to `notes`
   each reaction `check_conservation` flags (at the run's parameters) and a gas
   term below `-NEGATIVE_GAS_RTOL` of the throughput; it refuses a solution that
-  spans no time (one saved point), over which every term is zero. **The reaction integral must run
+  spans no time (one saved point), over which every term is zero. **A unit that
+  reacts in more than one compartment returns the whole unit's reaction** from
+  `reaction_term` (IFAS: bulk plus each layer weighted by its film volume, from
+  the same compartment rates `rhs` uses), never the bulk's alone. **The reaction integral must run
   each unit's kinetics at the conditions its `rhs` used** (the inlet or
   heat-balance operating temperature, not the static `T`): `_reaction_terms_at`
   rebuilds the unit's inputs and signals with `Plant._unit_inputs_and_signals`
