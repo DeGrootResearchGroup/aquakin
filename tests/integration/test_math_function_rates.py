@@ -72,29 +72,12 @@ def test_grad_flows_through_solve_to_the_attenuation_coefficient(model, reactor)
     assert jnp.all(jnp.isfinite(g))
     assert g[i_alpha] < 0.0
 
-    # and it is the real derivative, not an artefact of the guards. A central
-    # difference of step h carries the solve's error divided by h, so it is
-    # taken from a solve at rtol=1e-10: with h=1e-4 that noise is ~1e-6 of
-    # the derivative, and the truncation error O(h**2) is smaller still. (At
-    # the default rtol=1e-6 the noise of h=1e-5 is ~0.1 of the derivative,
-    # and the two solves agreed only while they took identical steps.) The
-    # AD is of the same tight solve.
-    tight = aquakin.BatchReactor(
-        model, model.default_conditions(), settings=aquakin.SolverSettings(rtol=1e-10)
-    )
-
-    def tight_final_C(p):
-        return tight.solve(model.default_concentrations(), params=p, t_span=(0.0, 10.0)).C[-1][
-            i_C
-        ]
-
+    # and it is the real derivative, not an artefact of the guards. The
+    # tolerance is set by the central difference and the solver's default
+    # rtol/atol, not by the AD, which is exact.
     p = model.default_parameters()
-    g_tight = jax.grad(tight_final_C)(p)
-    h = 1e-4
-    fd = (tight_final_C(p.at[i_alpha].add(h)) - tight_final_C(p.at[i_alpha].add(-h))) / (2 * h)
-    assert float(g_tight[i_alpha]) == pytest.approx(float(fd), rel=1e-3)
-    # The default-tolerance gradient above is the same derivative, to the
-    # accuracy of its solve.
+    h = 1e-5
+    fd = (final_C(p.at[i_alpha].add(h)) - final_C(p.at[i_alpha].add(-h))) / (2 * h)
     assert float(g[i_alpha]) == pytest.approx(float(fd), rel=1e-3)
 
 

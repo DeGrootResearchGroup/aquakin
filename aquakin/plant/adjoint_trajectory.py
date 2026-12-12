@@ -28,6 +28,7 @@ from aquakin.integrate._common import (
     friendly_solve_errors,
 )
 from aquakin.integrate._config import STABLE_REVERSE_DIFF, stable_adjoint_step_budget
+from aquakin.integrate._solver import configured_solver
 from aquakin.plant.dynamic_solve import (
     _native_window,
     _solve_start,
@@ -245,7 +246,7 @@ def adjoint_trajectory(
                 integrator.max_steps, opts["diff"].adjoint_max_steps
             ),
             jacobian_builder=jac_builder,
-            solver=integrator.solver,
+            solver=configured_solver(integrator),
             factormax=integrator.factormax,
             order=int(integrator.order),
             low_memory=bool(opts["diff"].adjoint_low_memory),

@@ -7,10 +7,13 @@ import jax.numpy as jnp
 import optimistix as optx
 import pytest
 
+from aquakin import IntegratorConfig
 from aquakin.integrate._cache import _SOLVER_CACHE, cached_jitted_solver
 from aquakin.integrate._solver import (
-    ContractingChord,
+    NEWTON_TOL_FACTOR,
+    StageChord,
     build_implicit_solver,
+    configured_solver,
     to_native_time,
     validate_t_eval,
 )
@@ -93,49 +96,100 @@ def _cubic(x, args):
     return x**3 + x - 2.0
 
 
-def test_the_chord_iteration_keeps_going_while_it_contracts():
+def test_a_persistent_chord_keeps_going_while_it_contracts():
     """From ``x0 = 1.05`` the chord iteration (the Jacobian frozen at ``x0``)
     contracts by a factor of about 0.07 per iteration but needs more than two
-    iterations to meet its tolerance: it converges to the root, where diffrax's
-    stock ``VeryChord`` gives up after two iterations and reports divergence."""
-    rf = ContractingChord(rtol=1e-6, atol=1e-6)
+    iterations to meet its tolerance: the persistent chord converges to the
+    root, where diffrax's test (``persistent=False``, the default) gives up
+    after two iterations and reports divergence."""
+    rf = StageChord(rtol=1e-6, atol=1e-6, persistent=True)
     sol = optx.root_find(_cubic, rf, jnp.asarray(1.05), throw=False, max_steps=10)
     assert sol.result == optx.RESULTS.successful
     assert int(sol.stats["num_steps"]) > 2
     assert float(sol.value) == pytest.approx(1.0, rel=1e-7, abs=0)
 
-    stock = diffrax.VeryChord(rtol=1e-6, atol=1e-6)
-    stock_sol = optx.root_find(_cubic, stock, jnp.asarray(1.05), throw=False, max_steps=10)
-    assert stock_sol.result == optx.RESULTS.nonlinear_divergence
-    assert int(stock_sol.stats["num_steps"]) == 2
+    for default in (StageChord(rtol=1e-6, atol=1e-6), diffrax.VeryChord(rtol=1e-6, atol=1e-6)):
+        stock = optx.root_find(_cubic, default, jnp.asarray(1.05), throw=False, max_steps=10)
+        assert stock.result == optx.RESULTS.nonlinear_divergence
+        assert int(stock.stats["num_steps"]) == 2
+        assert float(stock.value) == pytest.approx(1.0001261829586536, rel=1e-12, abs=0)
 
 
-def test_the_chord_iteration_fails_once_it_stops_contracting():
+def test_a_persistent_chord_fails_once_it_stops_contracting():
     """From ``x0 = 0.2`` the frozen slope (1.12) is far below the slope at the
     root (4), so each correction overshoots by more than the last: the
     iteration reports divergence as soon as it sees that, rather than spending
     its step budget."""
-    rf = ContractingChord(rtol=1e-6, atol=1e-6)
+    rf = StageChord(rtol=1e-6, atol=1e-6, persistent=True)
     sol = optx.root_find(_cubic, rf, jnp.asarray(0.2), throw=False, max_steps=10)
     assert sol.result == optx.RESULTS.nonlinear_divergence
     assert int(sol.stats["num_steps"]) < 10
 
 
-def test_a_chord_iteration_too_slow_for_its_budget_fails():
+def test_a_persistent_chord_too_slow_for_its_budget_fails():
     """From ``x0 = 1.5`` the iteration contracts by only about 0.5 per step,
     so ten iterations do not meet the tolerance: the root find fails on its
     step budget (and the integrator then shrinks the step), it does not
     return the unconverged iterate as a success."""
-    rf = ContractingChord(rtol=1e-6, atol=1e-6)
+    rf = StageChord(rtol=1e-6, atol=1e-6, persistent=True)
     sol = optx.root_find(_cubic, rf, jnp.asarray(1.5), throw=False, max_steps=10)
     assert sol.result == optx.RESULTS.nonlinear_max_steps_reached
 
 
-def test_the_canonical_solver_and_the_colored_root_finder_use_the_contracting_chord():
-    """Every implicit aquakin solve shares the one convergence test: the
-    default root finder ``build_implicit_solver`` gives, and the plant's
-    sparsity-coloured one, are both ``ContractingChord``."""
+def test_the_default_solver_keeps_diffraxs_chord():
+    """Without the opt-in every solve is built exactly as before: the default
+    configuration resolves to no solver object, and the canonical solver's root
+    finder is diffrax's own ``VeryChord`` at the decoupled tolerance."""
+    assert configured_solver(IntegratorConfig()) is None
     solver = build_implicit_solver(1e-6, 1e-8, order=3)
-    assert type(solver.root_finder) is ContractingChord
-    assert issubclass(ColoredVeryChord, ContractingChord)
-    assert ColoredVeryChord.terminate is ContractingChord.terminate
+    assert type(solver.root_finder) is diffrax.VeryChord
+    assert solver.root_finder.rtol == pytest.approx(NEWTON_TOL_FACTOR * 1e-6)
+    supplied = diffrax.Kvaerno5()
+    assert configured_solver(IntegratorConfig(solver=supplied)) is supplied
+
+
+@pytest.mark.parametrize("order, cls", [(3, diffrax.Kvaerno3), (5, diffrax.Kvaerno5)])
+def test_persistent_newton_builds_the_canonical_solver_with_a_persistent_chord(order, cls):
+    """``persistent_newton=True`` resolves to the canonical solver of ``order``
+    with a persistent chord; ``build_implicit_solver`` then gives that chord the
+    decoupled per-stage tolerance, as it does the default solver's, and keeps
+    it persistent."""
+    marker = configured_solver(IntegratorConfig(order=order, persistent_newton=True))
+    assert type(marker) is cls
+    built = build_implicit_solver(1e-6, 1e-8, order=order, solver=marker)
+    assert type(built) is cls
+    rf = built.root_finder
+    assert type(rf) is StageChord and rf.persistent
+    assert rf.rtol == pytest.approx(NEWTON_TOL_FACTOR * 1e-6)
+    assert float(rf.atol) == pytest.approx(NEWTON_TOL_FACTOR * 1e-8)
+
+
+def test_persistent_newton_reaches_a_colored_and_a_forced_root_finder():
+    """The plant's sparsity-coloured root finder and the discrete adjoint's
+    forced one replace the solver's root finder; both stay persistent when the
+    solve asked for it, and keep their own tolerances."""
+    marker = configured_solver(IntegratorConfig(persistent_newton=True))
+    colored = StageChord(rtol=1e-3, atol=1e-3)
+    built = build_implicit_solver(1e-6, 1e-8, solver=marker, colored_root_finder=colored)
+    assert type(built.root_finder) is StageChord and built.root_finder.persistent
+    assert built.root_finder.rtol == pytest.approx(1e-3)
+    assert not colored.persistent  # the caller's object is left as it was
+    forced = build_implicit_solver(1e-6, 1e-8, solver=marker, force_root_finder=True)
+    assert forced.root_finder.persistent
+    assert issubclass(ColoredVeryChord, StageChord)
+    # Without the opt-in the coloured root finder is used as given.
+    plain = build_implicit_solver(1e-6, 1e-8, order=3, colored_root_finder=colored)
+    assert plain.root_finder is colored
+
+
+def test_persistent_newton_refuses_an_explicit_solver():
+    """It applies to the canonical solver, so an explicit ``solver`` with it is
+    refused rather than silently left without it."""
+    with pytest.raises(ValueError, match="persistent_newton applies to the canonical solver"):
+        IntegratorConfig(solver=diffrax.Kvaerno5(), persistent_newton=True)
+
+
+def test_persistent_newton_refuses_an_unknown_order():
+    """The canonical solver exists only for the orders the table lists."""
+    with pytest.raises(ValueError, match="order must be one of"):
+        configured_solver(IntegratorConfig(order=4, persistent_newton=True))

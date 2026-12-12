@@ -19,6 +19,7 @@ import pytest
 
 import aquakin
 from aquakin import SpatialConditions
+from aquakin.integrate._solver import StepBudgetError
 
 _EQ = "precipitation_metal_phosphate_equilibrium"
 _BD = "precipitation_metal_phosphate_bounded"
@@ -113,26 +114,32 @@ def test_kinetic_default_is_unchanged():
 
 
 @pytest.mark.parametrize("pH", [7.2, 7.4])
-def test_bounded_batch_solve_completes_through_the_iron_kink_at_tight_tolerance(pH):
+def test_bounded_batch_solve_completes_through_the_iron_kink_with_persistent_newton(pH):
     """Above pH 7 the dosed Fe3+ falls from ~1e-3 to its Fe(OH)3 solubility
     (~1e-14 mol/m3) at the rate ceiling, and the Fe rate turns there with a
-    Jacobian ~1e15. At the golden-number tolerances the solve must get through
-    that turn (it once stalled there with its step rounded to zero) and agree
-    with the same solve at a looser tolerance, conserving Fe and P exactly."""
+    Jacobian ~1e15. At the golden-number tolerances the default solve stalls
+    there (diffrax's two-iteration stage test rejects every representable
+    step), and its error names ``persistent_newton``. Following that advice the
+    solve gets through, agrees with a looser solve and conserves Fe and P."""
     net = aquakin.load_model(_BD)
     si = net.species_index
     C0 = net.concentrations({"S_Fe3": 2.0})
     p = net.default_parameters()
 
-    def end_state(rtol, atol):
-        r = aquakin.BatchReactor(
-            net, _ph_T(pH), settings=aquakin.SolverSettings(rtol=rtol, atol=atol)
-        )
+    def end_state(rtol, atol, integrator):
+        settings = aquakin.SolverSettings(rtol=rtol, atol=atol, integrator=integrator)
+        r = aquakin.BatchReactor(net, _ph_T(pH), settings=settings)
         sol = r.solve(C0, params=p, t_span=(0.0, 0.1), t_eval=jnp.asarray([0.1]))
         return np.asarray(sol.C)[-1]
 
-    tight = end_state(1e-9, 1e-11)
-    loose = end_state(1e-7, 1e-9)
+    # The step size collapses within ~3,000 steps; a 10,000-step budget shows
+    # the stall without spending the default 100,000.
+    with pytest.raises(StepBudgetError, match=r"IntegratorConfig\(persistent_newton=True\)"):
+        end_state(1e-9, 1e-11, aquakin.IntegratorConfig(max_steps=10_000))
+
+    persistent = aquakin.IntegratorConfig(persistent_newton=True)
+    tight = end_state(1e-9, 1e-11, persistent)
+    loose = end_state(1e-7, 1e-9, persistent)
     # The two solves agree on every species above the loose solve's atol, to a
     # tolerance two decades above the loose rtol.
     big = np.abs(tight) > 1e-6

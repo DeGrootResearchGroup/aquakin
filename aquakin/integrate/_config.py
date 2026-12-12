@@ -79,6 +79,25 @@ class IntegratorConfig:
     atol : float or array-like, optional
         Absolute tolerance, in any form the solve's ``atol`` takes. ``None``
         (default) keeps the solve's own ``atol``; a value replaces it.
+    persistent_newton : bool
+        Let each implicit stage's chord (simplified Newton) iteration keep going,
+        up to the solver's iteration budget, while it converges. ``False``
+        (default) keeps diffrax's own test, which gives up after two iterations
+        unless the second has already met the tolerance, however fast the
+        iteration converges; the step is then rejected and retried smaller.
+        Where a rate turns sharply (an ion driven onto its solubility, whose
+        rate Jacobian grows like the inverse of its concentration) that can
+        reject every representable step, so the step size shrinks to zero and
+        the solve stops on its step budget; ``True`` gets through. It changes
+        which steps a solve takes, so results differ from the default within
+        the tolerances. It applies to the canonical solver of ``order``, so it
+        cannot be combined with ``solver``, and it reaches every solve that
+        honours ``solver``.
+
+    Raises
+    ------
+    ValueError
+        If ``persistent_newton`` is combined with an explicit ``solver``.
 
     Examples
     --------
@@ -94,6 +113,14 @@ class IntegratorConfig:
     solver: diffrax.AbstractSolver | None = None
     rtol: float | None = None
     atol: Any = None
+    persistent_newton: bool = False
+
+    def __post_init__(self) -> None:
+        if self.persistent_newton and self.solver is not None:
+            raise ValueError(
+                "persistent_newton applies to the canonical solver of `order`; "
+                "with an explicit `solver`, give its root finder yourself."
+            )
 
     def tolerances(self, rtol: float, atol: Any) -> tuple[float, Any]:
         """The ``(rtol, atol)`` a solve runs with, given its own.
@@ -280,6 +307,12 @@ DTMAX_REACTOR_SETTINGS = (
 )
 #: How to cap ``Plant.solve``'s step (the plant takes its integrator directly).
 DTMAX_PLANT_INTEGRATOR = "integrator=aquakin.IntegratorConfig(dtmax=...)"
+#: How to let implicit stages keep iterating while they converge, for a reactor
+#: and for ``Plant.solve``.
+PERSISTENT_NEWTON_REACTOR_SETTINGS = (
+    "settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(persistent_newton=True))"
+)
+PERSISTENT_NEWTON_PLANT_INTEGRATOR = "integrator=aquakin.IntegratorConfig(persistent_newton=True)"
 
 
 def stable_adjoint_step_budget(max_steps: int, adjoint_max_steps: int) -> int:

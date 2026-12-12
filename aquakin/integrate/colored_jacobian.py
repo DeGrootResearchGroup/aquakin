@@ -51,7 +51,7 @@ from jax.typing import ArrayLike
 from lineax.internal import complex_to_real_dtype
 
 from aquakin.core.jacobian_pattern import jacobian_pattern
-from aquakin.integrate._solver import NEWTON_TOL_FACTOR, ContractingChord, build_implicit_solver
+from aquakin.integrate._solver import NEWTON_TOL_FACTOR, StageChord, build_implicit_solver
 from aquakin.integrate.banded import linear_solver_for
 
 __all__ = [
@@ -484,15 +484,16 @@ def structural_sparsity_pattern(model, params=None) -> np.ndarray:
     return P
 
 
-class ColoredVeryChord(ContractingChord):
-    """:class:`~aquakin.integrate._solver.ContractingChord` that materializes the
+class ColoredVeryChord(StageChord):
+    """:class:`~aquakin.integrate._solver.StageChord` that materializes the
     per-step Jacobian by column-compressed forward AD instead of the dense
     ``lineax`` linearization.
 
     Only :meth:`init` (which forms and factorizes the operator once per step)
     differs from the parent; ``step`` / ``terminate`` / ``postprocess`` are
-    inherited unchanged, so the chord iteration (and its convergence test) is
-    the one every other aquakin solve uses -- it just receives
+    inherited unchanged, so the chord iteration (and its convergence test,
+    persistent when the solve asked for ``persistent_newton``) is the one every
+    other aquakin solve uses -- it just receives
     a Jacobian formed in ``C`` Jacobian-vector products (one per color) rather
     than ``n``. The materialized matrix equals the dense Jacobian to round-off
     when ``pattern`` is a true superset of the real nonzeros.
