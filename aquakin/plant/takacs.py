@@ -368,6 +368,15 @@ class TakacsClarifier(SizedUnit, NamedConstantsUnit, CouplingAware):
         self._part_idx_arr = jnp.asarray(self._part_indices)
         self._sol_idx_arr = jnp.asarray(self._soluble_indices)
         self._factors_arr = jnp.asarray(self._part_tss_factors)
+        frac, tss_per_unit = self._default_solids()
+        if tss_per_unit <= 0.0:
+            # The model's defaults hold no solids: share a unit of TSS equally
+            # among the species that count towards it.
+            factors = np.asarray(self._part_tss_factors, dtype=np.float64)
+            counted = factors != 0.0
+            frac = np.where(counted, 1.0 / np.where(counted, factors, 1.0), 0.0)
+            tss_per_unit = float(np.count_nonzero(counted))
+        self._solids_per_tss = jnp.asarray(frac / tss_per_unit)
         layer_idx = jnp.arange(self.n_layers)
         self._is_below_feed = (layer_idx < self.feed_layer).astype(jnp.float64)
         self._is_above_feed = (layer_idx > self.feed_layer).astype(jnp.float64)
@@ -497,6 +506,52 @@ class TakacsClarifier(SizedUnit, NamedConstantsUnit, CouplingAware):
         solids unit is a mass per volume (converted) or the settling parameters
         are the user's own (in the model's units)."""
         return dict.fromkeys(self._unconverted_tss, "g/m3")
+
+    def units_advisories(self, time_unit: str | None) -> list[str]:
+        """Warn when ``settling_params`` are the user's own on a plant where the
+        BSM1 defaults would have been converted
+        (:class:`~aquakin.plant.units.UnitsAdvisoryUnit`).
+
+        Changing any one settling parameter makes all of them the user's, read
+        in the model's solids units and on the plant's clock, so a value left
+        at its BSM1 default (``v0`` in m/d, ``X_threshold`` in g/m³) is no
+        longer converted.
+
+        Parameters
+        ----------
+        time_unit : str or None
+            The plant's time unit.
+
+        Returns
+        -------
+        list of str
+            One message when a conversion is switched off this way; empty
+            otherwise.
+        """
+        if self.settling_params == _BSM1_TAKACS_DEFAULTS:
+            return []
+        solids = [
+            sp
+            for sp, f in zip(self.particulate_species, self._part_tss_factors, strict=True)
+            if f != 0.0
+        ]
+        factors, _ = grams_per_m3_factors(self.model, solids)
+        off = []
+        if any(f != 1.0 for f in factors):
+            off.append("solids in the model's units, not g/m3")
+        velocity = None if time_unit is None else conversion_factor("m/d", f"m/{time_unit}")
+        if velocity is not None and velocity != 1.0:
+            off.append(f"velocities in m/{time_unit}, not m/d")
+        if not off:
+            return []
+        changed = sorted(
+            k for k, v in self.settling_params.items() if _BSM1_TAKACS_DEFAULTS.get(k) != v
+        )
+        return [
+            f"settling_params {changed} differ from the BSM1 defaults, so every settling "
+            f"parameter is read unconverted ({'; '.join(off)}), including those left at "
+            "their default values; give them all in those units, or use the defaults."
+        ]
 
     def set_time_unit(self, time_unit: str | None) -> None:
         """Express the default settling velocities in the plant's time unit.
@@ -746,10 +801,7 @@ class TakacsClarifier(SizedUnit, NamedConstantsUnit, CouplingAware):
         out = {}
         if self.composition_mode == "lumped_tss":
             solids_mass = layer_vol * float(np.sum(sv[:pb]))  # total g TSS held
-            defaults = np.asarray(self.model.default_concentrations())
-            frac = np.asarray([float(defaults[i]) for i in self._part_indices])
-            factors = np.asarray(self._part_tss_factors)
-            tss_per_unit = float(np.sum(frac * factors))
+            frac, tss_per_unit = self._default_solids()
             for comp, vec in content.items():
                 part_content = np.asarray([vec[i] for i in self._part_indices])
                 per_tss = (
@@ -769,6 +821,23 @@ class TakacsClarifier(SizedUnit, NamedConstantsUnit, CouplingAware):
                     np.sum(sol * sol_content[None, :])
                 )
         return out
+
+    def _default_solids(self) -> tuple[np.ndarray, float]:
+        """The model-default particulate concentrations and their TSS.
+
+        Returns
+        -------
+        frac : np.ndarray
+            The default concentration of each particulate species, shape
+            ``(n_part,)``: the solids composition a lumped-TSS blanket is
+            taken to have.
+        tss_per_unit : float
+            The TSS of ``frac`` (g/m³ on the settling basis).
+        """
+        defaults = np.asarray(self.model.default_concentrations())
+        frac = np.asarray([float(defaults[i]) for i in self._part_indices])
+        factors = np.asarray(self._part_tss_factors)
+        return frac, float(np.sum(frac * factors))
 
     def inventory_caveats(self):
         """The components :meth:`component_inventory` only approximates, each
@@ -975,13 +1044,22 @@ class TakacsClarifier(SizedUnit, NamedConstantsUnit, CouplingAware):
             # reading; under dynamic flow it has no composition lag.)
             C_in_part = s_in.C[part_idx]  # (n_part,)
             tss_feed = jnp.sum(C_in_part * self._factors_arr)
-            # Guard the zero-feed division: with no feed solids the scaling is
-            # undefined, so the outlets just carry the feed particulates through.
-            safe_tss = jnp.where(tss_feed > 0.0, tss_feed, 1.0)
-            scale_over = jnp.where(tss_feed > 0.0, state[self.n_layers - 1] / safe_tss, 1.0)
-            scale_under = jnp.where(tss_feed > 0.0, state[0] / safe_tss, 1.0)
-            part_overflow = C_in_part * scale_over
-            part_underflow = C_in_part * scale_under
+            # With no feed solids there is no feed composition to scale, but the
+            # blanket still drains through both outlets: the outlets then carry
+            # the boundary layers' TSS at the model-default solids composition
+            # (the composition the lumped inventory is valued at), so the
+            # solids the state loses leave in the streams.
+            has_feed = tss_feed > 0.0
+            safe_tss = jnp.where(has_feed, tss_feed, 1.0)
+            fallback = self._solids_per_tss
+            part_overflow = jnp.where(
+                has_feed,
+                C_in_part * (state[self.n_layers - 1] / safe_tss),
+                fallback * state[self.n_layers - 1],
+            )
+            part_underflow = jnp.where(
+                has_feed, C_in_part * (state[0] / safe_tss), fallback * state[0]
+            )
         else:
             # Particulates take the top layer for overflow and the bottom layer
             # for underflow, straight from the per-layer composition state.
