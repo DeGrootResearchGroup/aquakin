@@ -326,14 +326,16 @@ def is_time_expression(value) -> bool:
 
 
 def _finite_number(value, what: str) -> float:
-    """A plain number's value, refused unless finite.
+    """A plain number's value; text that reads as one must be finite.
 
     The text ``"nan"``, ``"inf"`` or ``"1e999"`` reads as a number, not as an
     expression, so without this check it would become a NaN or infinite
-    constant that every check passes and the right-hand side carries.
+    constant that every check passes and the right-hand side carries. A number
+    given as a number is the caller's to check (the spec refuses a non-finite
+    one, naming its field).
     """
     number = float(value)
-    if not math.isfinite(number):
+    if isinstance(value, str) and not math.isfinite(number):
         raise TimeExpressionError(f"{what}: {value!r} is not a finite number")
     return number
 
@@ -375,8 +377,8 @@ def time_expression_reads(value, constants=(), *, what: str = "value") -> tuple[
     Raises
     ------
     TimeExpressionError
-        If the expression cannot be read, or ``value`` is a plain number that
-        is not finite (``nan``, ``"inf"``, ``"1e999"``).
+        If the expression cannot be read, or ``value`` is text that reads as
+        a number that is not finite (``"nan"``, ``"inf"``, ``"1e999"``).
 
     Examples
     --------
@@ -426,7 +428,7 @@ def compile_time_expression(
     TimeExpressionError
         If the expression cannot be read, a constant takes a name the
         expression gives a meaning (``t``, ``pi``, ``e``, a function), or
-        ``value`` is a plain number that is not finite (``nan``, ``"inf"``).
+        ``value`` is text that reads as a non-finite number (``"nan"``).
 
     Examples
     --------

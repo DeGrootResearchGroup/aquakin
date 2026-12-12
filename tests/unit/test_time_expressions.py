@@ -307,10 +307,10 @@ def test_a_constant_given_as_an_integer_is_read_as_a_float():
     assert float(f(0.0, {"Q0": 2**40})) == 2.0**80
 
 
-@pytest.mark.parametrize("value", ["nan", "inf", "-inf", "Infinity", "1e999", float("nan")])
+@pytest.mark.parametrize("value", ["nan", "inf", "-inf", "Infinity", "1e999"])
 def test_a_non_finite_plain_number_is_refused(value):
-    """A plain number that is not finite is refused, as text or as a float,
-    rather than compiled to a NaN or infinite constant (#1341)."""
+    """Text that reads as a non-finite number is refused rather than compiled
+    to a NaN or infinite constant, as the editor's form sends it (#1341)."""
     with pytest.raises(TimeExpressionError, match=r"the flow: .* is not a finite number"):
         compile_time_expression(value, what="the flow")
     with pytest.raises(TimeExpressionError, match=r"the flow: .* is not a finite number"):
