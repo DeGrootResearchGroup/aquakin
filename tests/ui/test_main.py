@@ -35,11 +35,23 @@ class _Recorder:
             def add(self, callback):
                 recorder.ready.append(callback)
 
+        class Bind:
+            def add(self, callback):
+                recorder.calls.append(("on_server_bind", None))
+
         class Controller:
             on_server_ready = Ready()
+            on_server_bind = Bind()
+
+        class Cli:
+            def set_defaults(self, **defaults):
+                recorder.calls.append(("cli", sorted(defaults)))
+                recorder.secret = defaults["authKey"]
 
         class Server:
             controller = Controller()
+            cli = Cli()
+            port = 8123
 
             def start(self, **kwargs):
                 recorder.calls.append(("start", kwargs))
@@ -74,30 +86,74 @@ def recorder(monkeypatch):
     return rec
 
 
-def test_with_no_arguments_an_empty_editor_is_served_locally_and_shown_in_a_window(recorder):
-    """No browser is opened: once the server is ready, the page is shown in the
-    editor's own window."""
+#: How ``main`` starts the server: trame opens no browser and prints no
+#: address, since neither would carry the launch's secret.
+START = {"host": "127.0.0.1", "open_browser": False, "show_connection_info": False}
+
+
+@pytest.fixture
+def shown(monkeypatch):
+    """Where the page was shown: ``("window", url)`` or ``("browser", url)``."""
+    import aquakin_ui.__main__
+    import aquakin_ui.access
+
+    places = []
+    monkeypatch.setattr(
+        aquakin_ui.__main__, "_show", lambda server, stopping, url: places.append(("window", url))
+    )
+    monkeypatch.setattr(aquakin_ui.access, "open_in_browser", lambda url: places.append(("browser", url)))
+    return places
+
+
+def test_with_no_arguments_an_empty_editor_is_served_locally_and_shown_in_a_window(
+    recorder, shown, capsys
+):
+    """The server is guarded by a new secret (the default of trame's
+    ``--authKey``, and the middleware added once the web application exists);
+    once it is ready the page, its address carrying the secret, is shown in the
+    editor's own window, and the address is printed."""
     assert main([]) == 0
     assert recorder.calls == [
         ("get_server", "vue3"),
+        ("cli", ["authKey"]),
+        ("on_server_bind", None),
         ("Editor", None),
-        ("start", {"port": 0, "host": "127.0.0.1", "open_browser": False}),
+        ("start", {"port": 0, **START}),
         ("stop_runs", None),
         ("worker.stop", None),
     ]
-    assert len(recorder.ready) == 1
+    assert len(recorder.secret) == 43
+    (ready,) = recorder.ready
+    ready()
+    url = f"http://127.0.0.1:8123/?secret={recorder.secret}"
+    assert shown == [("window", url)]
+    assert capsys.readouterr().out == f"aquakin is at {url}\n"
 
 
-@pytest.mark.parametrize(("option", "browser"), [("--no-browser", False), ("--browser", True)])
+@pytest.mark.parametrize(
+    ("option", "place"), [("--no-browser", []), ("--browser", ["browser"])]
+)
 def test_the_flowsheet_port_and_browser_options_reach_the_editor_and_server(
-    recorder, option, browser
+    recorder, shown, capsys, option, place
 ):
     """``--browser`` opens the page in the browser, ``--no-browser`` only
     prints its address; neither opens a window."""
     assert main(["plant.yaml", "--port", "8123", option]) == 0
     assert ("Editor", "plant.yaml") in recorder.calls
-    assert ("start", {"port": 8123, "host": "127.0.0.1", "open_browser": browser}) in recorder.calls
-    assert recorder.ready == []
+    assert ("start", {"port": 8123, **START}) in recorder.calls
+    (ready,) = recorder.ready
+    ready()
+    url = f"http://127.0.0.1:8123/?secret={recorder.secret}"
+    assert shown == [(where, url) for where in place]
+    assert capsys.readouterr().out == f"aquakin is at {url}\n"
+
+
+def test_each_launch_has_its_own_secret(recorder):
+    secrets = set()
+    for _ in range(2):
+        main(["--no-browser"])
+        secrets.add(recorder.secret)
+    assert len(secrets) == 2
 
 
 def test_runs_and_the_worker_are_stopped_when_the_server_stops_with_an_error(recorder):

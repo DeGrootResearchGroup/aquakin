@@ -5,7 +5,8 @@ Usage::
     aquakin-ui [flowsheet.yaml] [--port PORT] [--browser | --no-browser]
     aquakin-ui --install-launcher
 
-The page is served on this machine only and shown in the editor's own window;
+The page is served on this machine only, to the page this launch opens (its
+address carries a secret: ``access.py``), and shown in the editor's own window;
 closing the window stops aquakin. ``--browser`` opens it in the browser instead
 and ``--no-browser`` only prints its address; stop either with Ctrl-C.
 ``--install-launcher`` adds aquakin to the computer's applications (the
@@ -47,18 +48,32 @@ def main(argv=None) -> int:
     _log_without_console()
     from trame.app import get_server
 
+    from aquakin_ui import access
     from aquakin_ui.app import Editor
 
     server = get_server(client_type="vue3")
     # get_server creates the server when none exists (create_if_missing defaults
     # to True), so it returns None only when asked not to create one.
     assert server is not None
+    secret = access.new_secret()
+    access.guard(server, secret)
     editor = Editor(server, path=args.flowsheet)
     windows, stopping = [], threading.Event()
-    if not (args.browser or args.no_browser):
-        server.controller.on_server_ready.add(lambda **_: windows.append(_show(server, stopping)))
+
+    def ready(**_) -> None:
+        url = access.page_url(server.port, secret)
+        print(f"aquakin is at {url}", flush=True)
+        if args.browser:
+            access.open_in_browser(url)
+        elif not args.no_browser:
+            windows.append(_show(server, stopping, url))
+
+    server.controller.on_server_ready.add(ready)
     try:
-        server.start(port=args.port, host="127.0.0.1", open_browser=args.browser)
+        # trame's own address line and browser would leave out the secret
+        server.start(
+            port=args.port, host="127.0.0.1", open_browser=False, show_connection_info=False
+        )
     finally:
         stopping.set()  # closing the window now must not stop the server again
         for window in windows:
@@ -80,9 +95,10 @@ def _log_without_console() -> None:
         sys.stderr = sys.stderr or log
 
 
-def _show(server, stopping: threading.Event):
-    """Open the served page in the application window; closing it stops
-    ``server``, on the server's loop, unless ``stopping`` says it is already."""
+def _show(server, stopping: threading.Event, url: str):
+    """Open ``url``, the served page, in the application window; closing it
+    stops ``server``, on the server's loop, unless ``stopping`` says it is
+    already."""
     from aquakin_ui.window import open_window
 
     loop = asyncio.get_running_loop()
@@ -91,7 +107,7 @@ def _show(server, stopping: threading.Event):
         if not stopping.is_set():
             loop.call_soon_threadsafe(lambda: loop.create_task(server.stop()))
 
-    return open_window(f"http://127.0.0.1:{server.port}/", stop)
+    return open_window(url, stop)
 
 
 if __name__ == "__main__":
