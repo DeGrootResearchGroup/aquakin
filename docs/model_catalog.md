@@ -55,8 +55,11 @@ phosphorus-accumulating organisms), a starting point for trying the model.
 `asm1`
 : Activated Sludge Model No. 1, the reference model for carbon oxidation,
   nitrification, and denitrification (Henze et al. 1987). This is the
-  textbook Gujer matrix as used in the IWA benchmark simulation plants, so it
-  reproduces canonical ASM1/BSM results directly. *(13 species, 8 reactions.)*
+  textbook Gujer matrix the IWA benchmark simulation plants use, with the
+  textbook 20 °C parameter values as its defaults. The benchmarks define their
+  own parameter set: `bsm1_parameters` and `bsm2_parameters`
+  (`aquakin.plant.bsm`) apply it, and with it the model reproduces the
+  published BSM1 and BSM2 results. *(13 species, 8 reactions.)*
 
 `asm1_ammonia_limitation`
 : `asm1` plus a nutrient-availability switch: both heterotrophic growth rates

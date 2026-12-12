@@ -3,7 +3,12 @@
 BSM1 is implemented in :mod:`bsm1`; the open-loop BSM2 plant in :mod:`bsm2`.
 """
 
-from aquakin.plant.bsm.bsm1 import bsm1_do_aeration, build_bsm1, build_bsm1_closed_loop
+from aquakin.plant.bsm.bsm1 import (
+    bsm1_do_aeration,
+    bsm1_parameters,
+    build_bsm1,
+    build_bsm1_closed_loop,
+)
 from aquakin.plant.bsm.bsm2 import (
     ExternalCarbon,
     HydraulicDelay,
@@ -42,6 +47,7 @@ __all__ = [
     "InfluentBypass",
     "RejectStorage",
     "bsm1_do_aeration",
+    "bsm1_parameters",
     "bsm1_warm_start",
     "bsm2_asm1_model",
     "bsm2_constant_influent",

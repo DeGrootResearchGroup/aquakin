@@ -56,12 +56,16 @@ from aquakin.plant.bsm.bsm1_instruments import (
     benchmark_sensor,
     check_sensor_options,
 )
+from aquakin.plant.bsm.bsm2 import BSM2_ASM1_PARAMETERS
 from aquakin.plant.control import PIController
 from aquakin.plant.cstr import Aeration, CSTRUnit
 from aquakin.plant.mixer import MixerUnit, SetpointSplitter
 from aquakin.plant.plant import Plant
+from aquakin.plant.units import unit_model
 
 if TYPE_CHECKING:  # pragma: no cover
+    import jax.numpy as jnp
+
     from aquakin.core.model import CompiledModel
 
 
@@ -429,6 +433,57 @@ def build_bsm1(
             settling_species=settling_species,
             tss_species=tss_species,
         )
+    )
+
+
+def bsm1_parameters(plant: Plant) -> jnp.ndarray:
+    """The plant's parameter vector with the BSM1 kinetic parameter set applied.
+
+    The benchmark defines BSM1 with its own ASM1 parameter set (Alex et al.
+    2008, the values of the benchmark's ``asm1init``: ``muH`` 4, ``KS`` 10,
+    ``bH`` 0.3, ``muA`` 0.5, ``ka`` 0.05, ``KX`` 0.1, ``etah`` 0.8, ``i_XB`` 0.08,
+    ...), which differs from the 20 °C textbook defaults of the shipped
+    ``asm1``. It is the same set as BSM2's water line
+    (:data:`aquakin.plant.bsm.bsm2.BSM2_ASM1_PARAMETERS`). Pass the result as
+    ``params=`` to the plant's solves and to
+    :func:`~aquakin.plant.bsm.evaluate_bsm1` to reproduce the published BSM1
+    results; without it the plant runs the model's defaults.
+
+    Parameters
+    ----------
+    plant : Plant
+        A plant built by :func:`build_bsm1` or :func:`build_bsm1_closed_loop`.
+        Its tanks' model must name every ASM1 parameter of the set (``asm1``
+        and the models that extend it do).
+
+    Returns
+    -------
+    jnp.ndarray
+        The plant's full parameter vector: its defaults, with the tanks'
+        model's ASM1 kinetic and stoichiometric parameters set to the BSM1
+        values.
+
+    Raises
+    ------
+    ValueError
+        If the tanks' model lacks a parameter of the set.
+
+    Examples
+    --------
+    >>> bsm1 = build_bsm1(aquakin.load_model("asm1"))
+    >>> bsm1.add_influent("feed", feed)
+    >>> ss = bsm1.steady_state(params=bsm1_parameters(bsm1))
+    """
+    model = unit_model(plant.units["tank1"])
+    assert model is not None  # a BSM1 tank is a CSTRUnit, which always has a model
+    missing = [name for name in BSM2_ASM1_PARAMETERS if name not in model.parameters]
+    if missing:
+        raise ValueError(
+            f"bsm1_parameters needs an ASM1-named model in the BSM1 tanks; model "
+            f"'{model.name}' lacks {', '.join(repr(m) for m in missing)}."
+        )
+    return plant.parameter_values(
+        {f"{model.name}.{name}": value for name, value in BSM2_ASM1_PARAMETERS.items()}
     )
 
 

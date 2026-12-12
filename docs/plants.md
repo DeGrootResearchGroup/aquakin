@@ -36,7 +36,7 @@ steady state:
 ```python
 import aquakin
 import jax.numpy as jnp
-from aquakin.plant.bsm import build_bsm1, load_bsm1_influent, evaluate_bsm1
+from aquakin.plant.bsm import build_bsm1, bsm1_parameters, load_bsm1_influent, evaluate_bsm1
 
 model = aquakin.load_model("asm1")
 bsm1 = build_bsm1(model)      # 5 anoxic/aerated reactors + secondary clarifier + recycles
@@ -46,26 +46,28 @@ bsm1_feed = {"SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
              "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0}
 bsm1.add_influent("feed", model.influent(bsm1_feed, Q=18446.0))
 
+bsm1_params = bsm1_parameters(bsm1)   # the benchmark's ASM1 set, not the model defaults
+
 # Integrate until the plant settles: the solve stops itself once the plant is at
-# steady state, so there is no horizon to guess.
-ss = bsm1.run_to_steady_state()
+# steady state (here by the strict test described below), so there is no horizon to guess.
+ss = bsm1.run_to_steady_state(params=bsm1_params, criterion="scaled_residual", tol=1e-7)
 print("converged:", ss.converged, "after", round(ss.time), "days")
-# converged: True after 37 days
+# converged: True after 145 days
 ```
 
 % invisible-code-block: python
-%     assert bool(ss.converged) and round(ss.time) == 37
+%     assert bool(ss.converged) and round(ss.time) == 145
 
 Reconstruct the clarified effluent from that run and read its quality:
 
 ```python
 eff = bsm1.stream(ss.solution, bsm1.effluent_endpoint)
 print("effluent SNH:", round(float(eff.C_named("SNH")[-1]), 2), "g N/m³")
-# effluent SNH: 0.47 g N/m³
+# effluent SNH: 1.73 g N/m³
 ```
 
 % invisible-code-block: python
-%     assert round(float(eff.C_named("SNH")[-1]), 2) == 0.47
+%     assert round(float(eff.C_named("SNH")[-1]), 2) == 1.73
 
 The plant integrates the state of each unit, not the streams between them, so
 `plant.stream(solution, endpoint)` recomputes a stream (flow and concentrations
@@ -174,17 +176,16 @@ bsm1_n2o = build_bsm1(n2o_model, aeration={f"tank{i}": n2o_aeration for i in (3,
 
 A model that declares its dissolved gases in a `gases:` block (see [Model
 format](model_format.md)) need not list them: `Aeration(stripped="model")`
-strips every declared gas other than the aerated one, each at its transfer
-ratio from the gas library, toward the concentration in equilibrium with its
-share of the air at the tank's temperature (inorganic carbon as its dissolved
-CO₂ at the tank's pH). The air is dry air at one atmosphere times
-`pressure_factor` (the `Aeration` setting for the barometric pressure: 1 at sea
-level, below 1 at altitude); give `air={"CO2": 0.02}` to change a gas's mole
-fraction, for example in a covered tank. Oxygen still uses `do_sat`, the
-`Aeration` setting for its saturation concentration (8 g O₂/m³ by default).
-An unaerated tank
-with some surface exchange is `Aeration(kla=<surface kLa>, stripped="model")`;
-without an `Aeration` a tank exchanges no gas.
+strips every declared gas other than the aerated one, each at its transfer ratio
+from the gas library, toward the concentration in equilibrium with its share of
+the air at the tank's temperature (inorganic carbon as its dissolved CO₂ at the
+tank's pH). The air is dry air at one atmosphere times `pressure_factor` (the
+`Aeration` setting for the barometric pressure: 1 at sea level, below 1 at
+altitude); give `air={"CO2": 0.02}` to change a gas's mole fraction, for example
+in a covered tank. Oxygen still uses `do_sat`, the `Aeration` setting for its
+saturation concentration (8 g O₂/m³ by default). An unaerated tank with some
+surface exchange is `Aeration(kla=<surface kLa>, stripped="model")`; without an
+`Aeration` a tank exchanges no gas.
 
 Wire an influent in that model's species (`bsm1_n2o.add_influent(...)`) and
 solve as for ASM1. `direct_n2o_emission(bsm1_n2o, sol)` then reports the N₂O-N
@@ -233,30 +234,28 @@ precipitate more phosphate, and `use_takacs=False` replaces its ten-layer
 
 `run_to_steady_state()` integrates forward in time until the plant settles.
 For design sweeps you can instead find the steady state **algebraically**, by
-pseudo-transient continuation (PTC: a damped Newton iteration on
-`dy/dt = 0`). It is typically several times faster, and it is
-**differentiable**: `jax.grad` of a loss on the steady state flows to the plant
-parameters.
+pseudo-transient continuation (PTC: a damped Newton iteration on `dy/dt = 0`).
+It is typically several times faster, and it is **differentiable**: `jax.grad`
+of a loss on the steady state flows to the plant parameters.
 
 ```python
-root = bsm1.steady_state()
+root = bsm1.steady_state(params=bsm1_params)
 print("converged:", root.converged, "by", root.method, "in", root.iterations, "iterations")
-# converged: True by ptc in 30 iterations
+# converged: True by ptc in 32 iterations
 ```
 
 % invisible-code-block: python
-%     assert bool(root.converged) and root.method == "ptc" and root.iterations == 30
+%     assert bool(root.converged) and root.method == "ptc" and root.iterations == 32
 
 Use `steady_state()` for sweeps and gradients, and `run_to_steady_state()` when
 you also want to know how long the plant takes to settle (`ss.time`).
-`ss.solution` is that forward solve, saved at its last time only.
-`root.method` says how
-the state was found: `"ptc"`, or `"ptc->forward"` when PTC did not converge and
-`steady_state()` fell back to integrating forward, with the influent held at
-its value at `influent_time` as PTC holds it. The fallback stops on the
-same scaled-residual test, with the `tol` and `scale_floor` you passed, and
-reports `converged` only when `root.residual` meets that `tol`; options for
-the forward run go in `fallback_kwargs`.
+`ss.solution` is that forward solve, saved at its last time only. `root.method`
+says how the state was found: `"ptc"`, or `"ptc->forward"` when PTC did not
+converge and `steady_state()` fell back to integrating forward, with the
+influent held at its value at `influent_time` as PTC holds it. The fallback
+stops on the same scaled-residual test, with the `tol` and `scale_floor` you
+passed, and reports `converged` only when `root.residual` meets that `tol`;
+options for the forward run go in `fallback_kwargs`.
 
 Both methods report `residual`, the scaled residual
 `max_i |dy_i/dt| / max(|y_i|, scale_floor)` of the state they return. By
@@ -266,8 +265,8 @@ and tolerance as `steady_state()`, for example to cross-check the algebraic
 root, pass `criterion="scaled_residual"`:
 
 ```python
-fwd = bsm1.run_to_steady_state(criterion="scaled_residual", tol=1e-7)
-root = bsm1.steady_state(tol=1e-7)
+fwd = bsm1.run_to_steady_state(params=bsm1_params, criterion="scaled_residual", tol=1e-7)
+root = bsm1.steady_state(params=bsm1_params, tol=1e-7)
 print(root.method, fwd.residual <= 1e-7, root.residual <= 1e-7)
 # ptc True True
 ```
@@ -284,7 +283,7 @@ from aquakin.plant.bsm import bsm1_warm_start
 
 named = bsm1.named_state(root.state)             # {unit: {state name: value}}
 print(round(named["tank5"]["SNH"], 2))
-# 0.46
+# 1.73
 y_edit = bsm1.state_from_named({"tank1": {"XB_A": 150.0}}, base=root.state)
 seed = model.concentrations({"XB_H": 2000.0, "XB_A": 150.0, "XS": 50.0, "SO": 2.0})
 y_seed = bsm1.initial_state(overrides={f"tank{i}": seed for i in range(1, 6)})
@@ -292,7 +291,7 @@ y_bench = bsm1_warm_start(bsm1)
 ```
 
 % invisible-code-block: python
-%     assert round(named["tank5"]["SNH"], 2) == 0.46
+%     assert round(named["tank5"]["SNH"], 2) == 1.73
 %     assert bsm1.named_state(y_edit)["tank1"]["XB_A"] == 150.0
 %     assert y_seed.shape == y_bench.shape == root.state.shape
 
@@ -332,17 +331,18 @@ integrals over the saved points. This block takes several minutes (see
 ```python
 dyn = build_bsm1(model)
 dyn.add_influent("feed", load_bsm1_influent("dry", model))
-first_week = dyn.solve(t_span=(0.0, 7.0), y0=root.state)
+dyn_params = bsm1_parameters(dyn)
+first_week = dyn.solve(t_span=(0.0, 7.0), params=dyn_params, y0=root.state)
 dyn_sol = dyn.solve(t_span=(7.0, 14.0), t_eval=jnp.linspace(7.0, 14.0, 673),
-                    y0=first_week.state[-1])
+                    params=dyn_params, y0=first_week.state[-1])
 
-ev = evaluate_bsm1(dyn, dyn_sol)
+ev = evaluate_bsm1(dyn, dyn_sol, dyn_params)
 print(f"EQI = {ev.eqi:.0f} kg/d   OCI = {ev.oci:.0f}")
-# EQI = 5526 kg/d   OCI = 14300
+# EQI = 6617 kg/d   OCI = 16223
 ```
 
 % invisible-code-block: python
-%     assert (round(float(ev.eqi)), round(float(ev.oci))) == (5526, 14300)
+%     assert (round(float(ev.eqi)), round(float(ev.oci))) == (6617, 16223)
 
 `print(ev)` gives the full breakdown. `evaluate_bsm2(plant, sol, params)` does
 the same for BSM2 and also reports the sludge-train flows (methane production,
@@ -366,13 +366,13 @@ integrator, which compiles and runs several times faster:
 
 ```python
 fast = dyn.solve(t_span=(7.0, 14.0), t_eval=jnp.linspace(7.0, 14.0, 673),
-                 y0=first_week.state[-1], forward_fast=True)
-print(f"EQI = {evaluate_bsm1(dyn, fast).eqi:.0f} kg/d")
-# EQI = 5526 kg/d
+                 params=dyn_params, y0=first_week.state[-1], forward_fast=True)
+print(f"EQI = {evaluate_bsm1(dyn, fast, dyn_params).eqi:.0f} kg/d")
+# EQI = 6617 kg/d
 ```
 
 % invisible-code-block: python
-%     assert round(float(evaluate_bsm1(dyn, fast).eqi)) == 5526
+%     assert round(float(evaluate_bsm1(dyn, fast, dyn_params).eqi)) == 6617
 
 `forward_fast=True` needs concrete `params` and `y0` (not traced values), and
 its result is **not differentiable**. It honours only `rtol`, `atol` and
@@ -473,7 +473,7 @@ from aquakin.plant import AerationSystem, design_summary
 
 print(design_summary(kla=240.0, volume=1333.0, system=AerationSystem(depth=4.5)).report())
 
-ev_blower = evaluate_bsm1(dyn, dyn_sol, aeration_system=AerationSystem(depth=4.0))
+ev_blower = evaluate_bsm1(dyn, dyn_sol, dyn_params, aeration_system=AerationSystem(depth=4.0))
 print(round(ev_blower.aeration_energy), "kWh/d,", round(ev_blower.air_flow), "m³ air/d")
 ```
 
@@ -494,7 +494,7 @@ wastage flow to a target SRT.
 from aquakin.plant import size_activated_sludge
 
 print(size_activated_sludge(SRT=10.0, Q=18446.0, HRT_h=8.0, n_tanks=5, ras_ratio=1.0))
-print(dyn.sludge_age(dyn_sol).summary())
+print(dyn.sludge_age(dyn_sol, dyn_params).summary())
 ```
 
 ### Greenhouse gases, cost and scenarios
@@ -576,14 +576,14 @@ denitrification, stripped gases) and what accumulated, all on one gram basis
 across models. The imbalance is computed independently, so it is a real check:
 
 ```python
-mb = dyn.mass_balance(dyn_sol)
+mb = dyn.mass_balance(dyn_sol, params=dyn_params)
 print(mb.summary())
 print(mb.closed(rtol=1e-2), round(mb["N"].relative_imbalance, 4))
-# True 0.0001
+# True 0.0003
 ```
 
 % invisible-code-block: python
-%     assert mb.closed(rtol=1e-2) and round(mb["N"].relative_imbalance, 4) == 0.0001
+%     assert mb.closed(rtol=1e-2) and round(mb["N"].relative_imbalance, 4) == 0.0003
 
 The gas terms are integrated over the saved points, so save them finely enough
 to resolve the dynamics (the 15-minute output above is ample). `accumulation_by_unit`,
