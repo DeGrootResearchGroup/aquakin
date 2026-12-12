@@ -25,6 +25,7 @@ import jax
 import jax.numpy as jnp
 
 from aquakin.core.tracing import is_traced
+from aquakin.integrate._cache import solver_cache_key
 from aquakin.integrate._common import (
     DifferentiationConfig,
     IntegratorConfig,
@@ -864,6 +865,12 @@ def _solve_jax_adjoint(
     colored_forward = wants_colored_jacobian(
         colored_jacobian, int(y0.shape[0]), self._COLORED_MIN_STATES
     )
+    # The caller's solver is keyed by value (``solver_cache_key``): two solvers
+    # of one class with different settings compile apart, while a fresh one
+    # equal to an earlier one shares its program. It is keyed before colouring
+    # replaces it: the coloured root finder is the plant's own (keyed below by
+    # ``colored_active``), and its arrays need not be read into the key.
+    solver_key = solver_cache_key(solver)
     if colored_forward:
         solver = self._colored.jacobian_solver(solver, t0, y0, params, rtol, atol, order=order)
     colored_active = (
@@ -875,12 +882,6 @@ def _solve_jax_adjoint(
     # The span and save times are runtime arguments of the compiled solve, so
     # the key holds only the save grid's length: a new window compiles nothing.
     grid = None if t_eval is None else tuple(t_eval.shape)
-    # The solver is keyed by class name: a fresh stock solver instance (the
-    # common case) shares the cache with another of the same class, while a
-    # different class (Kvaerno3 vs the default Kvaerno5) keys separately. A
-    # custom-*configured* instance of an otherwise-default class would share
-    # the default's entry -- documented on the ``solver=`` argument.
-    solver_key = None if solver is None else type(solver).__name__
     # The recycle-map reuse flags are part of the compiled solve (they select
     # the cached-M / cached-MT code path). They are set once per instance
     # before the first build, so they are constant for a given plant -- keying
@@ -994,7 +995,7 @@ def _event_segment_solver(self, settings, events, *, has_t_eval):
 
     Keyed, in ``_jit_cache``, by everything the compiled program depends on:
     the solver settings (``rtol``, the ``atol`` values, the adjoint, ``dtmax``,
-    ``max_steps``, ``order``, ``factormax``, the solver class), the root-find
+    ``max_steps``, ``order``, ``factormax``, the solver by value), the root-find
     tolerances, whether a ``t_eval`` grid is reported, the state events located
     in-solve (:func:`~aquakin.integrate.events.segment_signature`) and the
     recycle map-constancy verdicts the RHS is specialised on. The segment

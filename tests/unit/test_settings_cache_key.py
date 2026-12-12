@@ -11,8 +11,10 @@ the reactor is a lightweight stub carrying only the settings attributes.
 
 from types import SimpleNamespace
 
+import diffrax
 import numpy as np
 
+from aquakin.integrate._cache import solver_cache_key
 from aquakin.integrate._common import (
     atol_cache_key,
     reactor_settings_key,
@@ -45,16 +47,16 @@ def test_key_fields_and_none_normalisation():
 
 
 def test_optional_fields_are_keyed_when_supplied():
-    class Kvaerno5:  # a stand-in solver; keyed by class name
-        pass
-
     adj = object()
-    key = settings_cache_key(1e-6, 1e-8, adj, 0.5, 1000, order=3, factormax=8.0, solver=Kvaerno5())
+    key = settings_cache_key(
+        1e-6, 1e-8, adj, 0.5, 1000, order=3, factormax=8.0, solver=diffrax.Kvaerno5()
+    )
     assert key[2] == id(adj)  # adjoint keyed by identity
     assert key[3] == 0.5  # dtmax
     assert key[5] == 3  # order
     assert key[6] == 8.0  # factormax
-    assert key[7] == "Kvaerno5"  # solver by class name
+    # solver by value: a fresh, equal solver gives the same key (#1324)
+    assert key[7] == solver_cache_key(diffrax.Kvaerno5())
 
 
 def test_reactor_key_matches_settings_key_for_equal_settings():
