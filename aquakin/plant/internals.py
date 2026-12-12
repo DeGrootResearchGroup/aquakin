@@ -148,7 +148,14 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     # The signal bus gathers each producer's sensed streams from the states.
     "plant/signal_bus.py": frozenset({"_collect_inputs", "_inputs_by_unit", "_params_for_unit"}),
     "plant/spec.py": frozenset(
-        {"_influents_added", "_insertion_order", "_parse_endpoint", "_solve_cache", "_unit_groups"}
+        {
+            "_influents_added",
+            "_insertion_order",
+            "_parameter_defaults",
+            "_parse_endpoint",
+            "_solve_cache",
+            "_unit_groups",
+        }
     ),
     # A unit group (an activated-sludge tank) checks its members' names before
     # adding them, and keeps the layout it added.

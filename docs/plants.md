@@ -36,7 +36,7 @@ steady state:
 ```python
 import aquakin
 import jax.numpy as jnp
-from aquakin.plant.bsm import build_bsm1, bsm1_parameters, load_bsm1_influent, evaluate_bsm1
+from aquakin.plant.bsm import build_bsm1, load_bsm1_influent, evaluate_bsm1
 
 model = aquakin.load_model("asm1")
 bsm1 = build_bsm1(model)      # 5 anoxic/aerated reactors + secondary clarifier + recycles
@@ -46,11 +46,12 @@ bsm1_feed = {"SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
              "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0}
 bsm1.add_influent("feed", model.influent(bsm1_feed, Q=18446.0))
 
-bsm1_params = bsm1_parameters(bsm1)   # the benchmark's ASM1 set, not the model defaults
+# build_bsm1 runs ASM1 with the benchmark's own parameter set, not the model's
+# 20 °C defaults (pass params=model.default_parameters() to a solve for those).
 
 # Integrate until the plant settles: the solve stops itself once the plant is at
 # steady state (here by the strict test described below), so there is no horizon to guess.
-ss = bsm1.run_to_steady_state(params=bsm1_params, criterion="scaled_residual", tol=1e-7)
+ss = bsm1.run_to_steady_state(criterion="scaled_residual", tol=1e-7)
 print("converged:", ss.converged, "after", round(ss.time), "days")
 # converged: True after 145 days
 ```
@@ -239,7 +240,7 @@ It is typically several times faster, and it is **differentiable**: `jax.grad`
 of a loss on the steady state flows to the plant parameters.
 
 ```python
-root = bsm1.steady_state(params=bsm1_params)
+root = bsm1.steady_state()
 print("converged:", root.converged, "by", root.method, "in", root.iterations, "iterations")
 # converged: True by ptc in 32 iterations
 ```
@@ -265,8 +266,8 @@ and tolerance as `steady_state()`, for example to cross-check the algebraic
 root, pass `criterion="scaled_residual"`:
 
 ```python
-fwd = bsm1.run_to_steady_state(params=bsm1_params, criterion="scaled_residual", tol=1e-7)
-root = bsm1.steady_state(params=bsm1_params, tol=1e-7)
+fwd = bsm1.run_to_steady_state(criterion="scaled_residual", tol=1e-7)
+root = bsm1.steady_state(tol=1e-7)
 print(root.method, fwd.residual <= 1e-7, root.residual <= 1e-7)
 # ptc True True
 ```
@@ -331,12 +332,11 @@ integrals over the saved points. This block takes several minutes (see
 ```python
 dyn = build_bsm1(model)
 dyn.add_influent("feed", load_bsm1_influent("dry", model))
-dyn_params = bsm1_parameters(dyn)
-first_week = dyn.solve(t_span=(0.0, 7.0), params=dyn_params, y0=root.state)
+first_week = dyn.solve(t_span=(0.0, 7.0), y0=root.state)
 dyn_sol = dyn.solve(t_span=(7.0, 14.0), t_eval=jnp.linspace(7.0, 14.0, 673),
-                    params=dyn_params, y0=first_week.state[-1])
+                    y0=first_week.state[-1])
 
-ev = evaluate_bsm1(dyn, dyn_sol, dyn_params)
+ev = evaluate_bsm1(dyn, dyn_sol)
 print(f"EQI = {ev.eqi:.0f} kg/d   OCI = {ev.oci:.0f}")
 # EQI = 6617 kg/d   OCI = 16223
 ```
@@ -366,13 +366,13 @@ integrator, which compiles and runs several times faster:
 
 ```python
 fast = dyn.solve(t_span=(7.0, 14.0), t_eval=jnp.linspace(7.0, 14.0, 673),
-                 params=dyn_params, y0=first_week.state[-1], forward_fast=True)
-print(f"EQI = {evaluate_bsm1(dyn, fast, dyn_params).eqi:.0f} kg/d")
+                 y0=first_week.state[-1], forward_fast=True)
+print(f"EQI = {evaluate_bsm1(dyn, fast).eqi:.0f} kg/d")
 # EQI = 6617 kg/d
 ```
 
 % invisible-code-block: python
-%     assert round(float(evaluate_bsm1(dyn, fast, dyn_params).eqi)) == 6617
+%     assert round(float(evaluate_bsm1(dyn, fast).eqi)) == 6617
 
 `forward_fast=True` needs concrete `params` and `y0` (not traced values), and
 its result is **not differentiable**. It honours only `rtol`, `atol` and
@@ -473,7 +473,7 @@ from aquakin.plant import AerationSystem, design_summary
 
 print(design_summary(kla=240.0, volume=1333.0, system=AerationSystem(depth=4.5)).report())
 
-ev_blower = evaluate_bsm1(dyn, dyn_sol, dyn_params, aeration_system=AerationSystem(depth=4.0))
+ev_blower = evaluate_bsm1(dyn, dyn_sol, aeration_system=AerationSystem(depth=4.0))
 print(round(ev_blower.aeration_energy), "kWh/d,", round(ev_blower.air_flow), "m³ air/d")
 ```
 
@@ -494,7 +494,7 @@ wastage flow to a target SRT.
 from aquakin.plant import size_activated_sludge
 
 print(size_activated_sludge(SRT=10.0, Q=18446.0, HRT_h=8.0, n_tanks=5, ras_ratio=1.0))
-print(dyn.sludge_age(dyn_sol, dyn_params).summary())
+print(dyn.sludge_age(dyn_sol).summary())
 ```
 
 ### Greenhouse gases, cost and scenarios
@@ -576,7 +576,7 @@ denitrification, stripped gases) and what accumulated, all on one gram basis
 across models. The imbalance is computed independently, so it is a real check:
 
 ```python
-mb = dyn.mass_balance(dyn_sol, params=dyn_params)
+mb = dyn.mass_balance(dyn_sol)
 print(mb.summary())
 print(mb.closed(rtol=1e-2), round(mb["N"].relative_imbalance, 4))
 # True 0.0003

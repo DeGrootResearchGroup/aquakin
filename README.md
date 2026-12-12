@@ -129,16 +129,16 @@ benchmark plants are ready to build:
 
 ```python
 import aquakin
-from aquakin.plant.bsm import build_bsm1, bsm1_parameters
+from aquakin.plant.bsm import build_bsm1
 
 model = aquakin.load_model("asm1")
-plant = build_bsm1(model)            # 5 reactors + secondary clarifier + recycles
+plant = build_bsm1(model)            # 5 reactors + clarifier + recycles, on BSM1's ASM1 parameters
 plant.add_influent("feed", model.influent(
     {"SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
      "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0}, Q=18446.0))
 
-params = bsm1_parameters(plant)      # the benchmark's own ASM1 parameter set
-ss = plant.run_to_steady_state(params=params, criterion="scaled_residual", tol=1e-7)
+# integrate until the plant settles, held to a strict steady-state test
+ss = plant.run_to_steady_state(criterion="scaled_residual", tol=1e-7)
 eff = plant.stream(ss.solution, "effluent")
 eff.final_named(["SNH", "SNO"])      # {'SNH': 1.73, 'SNO': 10.4} g N/m³, the published values
 ```

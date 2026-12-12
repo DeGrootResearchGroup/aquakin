@@ -57,8 +57,8 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   nitrification, and denitrification (Henze et al. 1987). This is the
   textbook Gujer matrix the IWA benchmark simulation plants use, with the
   textbook 20 °C parameter values as its defaults. The benchmarks define their
-  own parameter set: `bsm1_parameters` and `bsm2_parameters`
-  (`aquakin.plant.bsm`) apply it, and with it the model reproduces the
+  own parameter set: `build_bsm1` runs it by default, `bsm2_parameters`
+  (`aquakin.plant.bsm`) gives it for BSM2, and with it the model reproduces the
   published BSM1 and BSM2 results. *(13 species, 8 reactions.)*
 
 `asm1_ammonia_limitation`
