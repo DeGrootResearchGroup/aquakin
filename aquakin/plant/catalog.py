@@ -54,7 +54,7 @@ from aquakin.plant.headspace import HeadspaceDigesterUnit
 from aquakin.plant.ifas import IFASUnit
 from aquakin.plant.mbr import MBRUnit
 from aquakin.plant.mixer import MixerUnit, RatioSplitter, SetpointSplitter, ThresholdSplitter
-from aquakin.plant.noise import noise_bytes, read_noise_record
+from aquakin.plant.noise import read_noise_record
 from aquakin.plant.performance import ROLES
 from aquakin.plant.primary_clarifier import PrimaryClarifier
 from aquakin.plant.sbr import SBRPhase, SBRUnit
@@ -63,6 +63,7 @@ from aquakin.plant.separators import IdealThickener
 from aquakin.plant.settling import InterfaceSettling, LayeredSettling
 from aquakin.plant.storage import StorageTank
 from aquakin.plant.takacs import TakacsClarifier
+from aquakin.plant.time_record import record_bytes
 from aquakin.plant.units import Unit, UnitGroup
 from aquakin.utils.yaml_text import load_yaml
 
@@ -504,7 +505,7 @@ class _TableFormat:
 
 
 #: Settings that hold the content of a table file: the annotation, its format.
-_TABLES = {"NoiseRecord": _TableFormat(read_noise_record, noise_bytes)}
+_TABLES = {"NoiseRecord": _TableFormat(read_noise_record, record_bytes)}
 
 
 def read_table(s: Setting, path, base_dir=None):
