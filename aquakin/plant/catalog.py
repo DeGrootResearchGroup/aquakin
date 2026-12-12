@@ -57,6 +57,7 @@ from aquakin.plant.mixer import MixerUnit, RatioSplitter, SetpointSplitter, Thre
 from aquakin.plant.noise import read_noise_record
 from aquakin.plant.performance import ROLES
 from aquakin.plant.primary_clarifier import PrimaryClarifier
+from aquakin.plant.recorded_signal import RecordedSignal, read_signal_record
 from aquakin.plant.sbr import SBRPhase, SBRUnit
 from aquakin.plant.sensor import Sensor
 from aquakin.plant.separators import IdealThickener
@@ -135,8 +136,9 @@ SETTING_TYPES = {
         "``{kind: interface, v_settle, area}``); its ``fields`` describe each kind's"
     ),
     "table": (
-        "the path of a table file, relative to the spec (a sensor's noise record: "
-        "columns ``t`` and ``value``); saving copies it into ``data/`` beside the spec"
+        "the path of a table file, relative to the spec (a sensor's noise record, a "
+        "recorded signal: columns ``t`` and ``value``); saving copies it into ``data/`` "
+        "beside the spec"
     ),
     "unsupported": "a value that can only be given from Python for now",
 }
@@ -505,7 +507,10 @@ class _TableFormat:
 
 
 #: Settings that hold the content of a table file: the annotation, its format.
-_TABLES = {"NoiseRecord": _TableFormat(read_noise_record, record_bytes)}
+_TABLES = {
+    "NoiseRecord": _TableFormat(read_noise_record, record_bytes),
+    "SignalRecord": _TableFormat(read_signal_record, record_bytes),
+}
 
 
 def read_table(s: Setting, path, base_dir=None):
@@ -1169,6 +1174,7 @@ def _control_kinds() -> list[UnitKind]:
             exactly_one_of=[("measured", "measured_signal")],
             fixed=(PortRule("input", "fixed", names=("measured",), when={"setting": "measured"}),),
         ),
+        _kind("recorded_signal", "Recorded signal", "control", RecordedSignal),
         _kind(
             "expression_controller",
             "Expression controller",
