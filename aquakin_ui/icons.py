@@ -38,6 +38,7 @@ ICONS = {
     "chlorine_contact": "chlorine-contact",
     "pi_controller": "controller",
     "expression_controller": "controller",
+    "recorded_signal": "controller",
 }
 
 #: The accent colour for each catalogue category.

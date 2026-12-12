@@ -14,6 +14,10 @@ MODEL_FILES = {
     )
 }
 
+# A logged signal for the recorded-signal kind, given by absolute path as a
+# spec read from no file must.
+SIGNAL_RECORD = str(Path(__file__).parent / "fixtures" / "signal_record.csv")
+
 # Settings that build each kind from the front end (required values filled in).
 BUILDABLE = {
     "cstr": {"model": "asm1", "volume": 1000.0, "conditions": T},
@@ -72,6 +76,7 @@ BUILDABLE = {
         "constants": {"Kp": 40.0, "sp": 1.0, "offset": 120.0},
     },
     "sensor": {"model": "asm1", "measured": "SNO", "signal_name": "no3", "tau": 0.001, "order": 8},
+    "recorded_signal": {"signal_name": "kla_log", "record": SIGNAL_RECORD},
     "influent": {"model": "asm1", "Q": 18000.0, "composition": {"SS": 69.5}},
     "sbr": {
         "model": "asm1",

@@ -54,15 +54,17 @@ from aquakin.plant.headspace import HeadspaceDigesterUnit
 from aquakin.plant.ifas import IFASUnit
 from aquakin.plant.mbr import MBRUnit
 from aquakin.plant.mixer import MixerUnit, RatioSplitter, SetpointSplitter, ThresholdSplitter
-from aquakin.plant.noise import noise_bytes, read_noise_record
+from aquakin.plant.noise import read_noise_record
 from aquakin.plant.performance import ROLES
 from aquakin.plant.primary_clarifier import PrimaryClarifier
+from aquakin.plant.recorded_signal import RecordedSignal, read_signal_record
 from aquakin.plant.sbr import SBRPhase, SBRUnit
 from aquakin.plant.sensor import Sensor
 from aquakin.plant.separators import IdealThickener
 from aquakin.plant.settling import InterfaceSettling, LayeredSettling
 from aquakin.plant.storage import StorageTank
 from aquakin.plant.takacs import TakacsClarifier
+from aquakin.plant.time_record import record_bytes
 from aquakin.plant.units import Unit, UnitGroup
 from aquakin.utils.yaml_text import load_yaml
 
@@ -134,8 +136,9 @@ SETTING_TYPES = {
         "``{kind: interface, v_settle, area}``); its ``fields`` describe each kind's"
     ),
     "table": (
-        "the path of a table file, relative to the spec (a sensor's noise record: "
-        "columns ``t`` and ``value``); saving copies it into ``data/`` beside the spec"
+        "the path of a table file, relative to the spec (a sensor's noise record, a "
+        "recorded signal: columns ``t`` and ``value``); saving copies it into ``data/`` "
+        "beside the spec"
     ),
     "unsupported": "a value that can only be given from Python for now",
 }
@@ -504,7 +507,10 @@ class _TableFormat:
 
 
 #: Settings that hold the content of a table file: the annotation, its format.
-_TABLES = {"NoiseRecord": _TableFormat(read_noise_record, noise_bytes)}
+_TABLES = {
+    "NoiseRecord": _TableFormat(read_noise_record, record_bytes),
+    "SignalRecord": _TableFormat(read_signal_record, record_bytes),
+}
 
 
 def read_table(s: Setting, path, base_dir=None):
@@ -1168,6 +1174,7 @@ def _control_kinds() -> list[UnitKind]:
             exactly_one_of=[("measured", "measured_signal")],
             fixed=(PortRule("input", "fixed", names=("measured",), when={"setting": "measured"}),),
         ),
+        _kind("recorded_signal", "Recorded signal", "control", RecordedSignal),
         _kind(
             "expression_controller",
             "Expression controller",

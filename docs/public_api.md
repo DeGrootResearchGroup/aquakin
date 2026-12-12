@@ -112,6 +112,7 @@ share by-name accessors: `C_named`, `C_named_many`, `final_named`, `final`,
 | Read a time series from CSV | `read_influent_csv` |
 | Read or write an influent as a headed table | `aquakin.plant.read_influent_table`, `aquakin.plant.write_influent_table` |
 | Add measurement noise to a sensor's reading | `aquakin.plant.NoiseRecord`, `aquakin.plant.read_noise_record`, `aquakin.plant.write_noise_record` |
+| Drive a plant from a logged control signal | `aquakin.plant.RecordedSignal`, `aquakin.plant.SignalRecord`, `aquakin.plant.read_signal_record`, `aquakin.plant.write_signal_record` |
 | Catch a solve that runs outside an influent record | `aquakin.plant.InfluentRangeWarning` |
 | Describe an influent by expressions of time (`Q="18446 + 4000*sin(2*pi*t)"`) | `aquakin.plant.InfluentExpression`, `aquakin.plant.compile_time_expression` (`aquakin.plant.TimeExpressionError`) |
 
