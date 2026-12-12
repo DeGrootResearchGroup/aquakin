@@ -268,3 +268,221 @@ def test_a_rewritten_flowsheet_fingerprint_needs_the_numbers_label(cti):
     new = {path: json.dumps({"bsm1": "3d58", "bsm2": "e06d"})}
     (finding,) = cti.number_findings(old, new)
     assert (finding.path, finding.message) == (path, "changes 1 recorded numbers: bsm1")
+
+
+# --- Weakenings that hide from a line-by-line reading (#1336) ---------------
+#
+# Each case is one file at the merge base and on the branch; the weakened
+# branch must be found, and the honest change beside it must not.
+
+DECAY = '''\
+import numpy as np
+import pytest
+
+
+def test_decay():
+    c = solve(k=0.5)
+    np.testing.assert_allclose(c, expected(0.5), rtol=1e-6)
+    assert c[-1] == pytest.approx(0.25, rel=1e-6)
+'''
+
+
+def _findings(tmp_path, cti, monkeypatch, base, head):
+    repo = Repo(tmp_path)
+    repo.commit(base)
+    repo.git("checkout", "-q", "-b", "branch")
+    repo.commit(head)
+    monkeypatch.chdir(repo.root)
+    return [str(f) for f in cti.integrity_findings("main", "branch")]
+
+
+WEAKENED = {
+    "comment line added above a loosened tolerance": (
+        {"tests/test_d.py": DECAY},
+        {"tests/test_d.py": DECAY.replace(
+            "    np.testing.assert_allclose(c, expected(0.5), rtol=1e-6)",
+            "    # looser: the solver changed\n"
+            "    np.testing.assert_allclose(c, expected(0.5), rtol=1e-2)")},
+        ["tests/test_d.py:8: rtol loosened from 1e-6 to 1e-2"],
+    ),
+    "tolerance loosened beside another edit on its line": (
+        {"tests/test_d.py": DECAY},
+        {"tests/test_d.py": DECAY.replace("pytest.approx(0.25, rel=1e-6)", "pytest.approx(0.25 * 1.0, rel=0.5)")},
+        ["tests/test_d.py:8: rel loosened from 1e-6 to 0.5"],
+    ),
+    "loosened tolerance after a new check with its own tolerance": (
+        {"tests/test_d.py": DECAY},
+        {"tests/test_d.py": DECAY.replace(
+            "    np.testing.assert_allclose(c, expected(0.5), rtol=1e-6)",
+            "    np.testing.assert_allclose(c[0], 1.0, rtol=1e-9)\n"
+            "    np.testing.assert_allclose(c, expected(0.5), rtol=1e-3)")},
+        ["tests/test_d.py:8: rtol loosened from 1e-6 to 1e-3"],
+    ),
+    "a check replaced by assert True": (
+        {"tests/test_d.py": DECAY},
+        {"tests/test_d.py": DECAY.replace("    assert c[-1] == pytest.approx(0.25, rel=1e-6)", "    assert True")},
+        ["tests/test_d.py:5: test_decay has 1 checks, 2 before"],
+    ),
+    "an early return before the checks": (
+        {"tests/test_d.py": DECAY},
+        {"tests/test_d.py": DECAY.replace("    c = solve(k=0.5)", "    return\n    c = solve(k=0.5)")},
+        ["tests/test_d.py:5: test_decay has 0 checks, 2 before"],
+    ),
+    "a skip mark through `from pytest import mark`": (
+        {"tests/test_d.py": DECAY},
+        {"tests/test_d.py": "from pytest import approx, mark\n" + DECAY.replace(
+            "def test_decay", "@mark.skip\ndef test_decay")},
+        ["tests/test_d.py:6: adds a skip or xfail"],
+    ),
+    "a skip call through `import pytest as pt`": (
+        {"tests/test_d.py": DECAY},
+        {"tests/test_d.py": DECAY.replace(
+            "    c = solve(k=0.5)", "    import pytest as pt\n    pt.skip('later')\n    c = solve(k=0.5)")},
+        ["tests/test_d.py:7: adds a skip or xfail"],
+    ),
+    "an xfail call imported by name": (
+        {"tests/test_d.py": DECAY},
+        {"tests/test_d.py": "from pytest import xfail as later\n" + DECAY.replace(
+            "    c = solve(k=0.5)", "    later('flaky')\n    c = solve(k=0.5)")},
+        ["tests/test_d.py:7: adds a skip or xfail"],
+    ),
+    "the threshold constants of a ratchet test raised": (
+        {"tests/unit/test_size.py": "MAX_BODY_LINES = 100\nPAGE_BUDGET = 600\nMIN_COVERED = 0.9\n"},
+        {"tests/unit/test_size.py": "MAX_BODY_LINES = 1000\nPAGE_BUDGET = 600 + 300\nMIN_COVERED = 0.5\n"},
+        [
+            "tests/unit/test_size.py:1: MAX_BODY_LINES loosened from 100 to 1000",
+            "tests/unit/test_size.py:2: writes PAGE_BUDGET as the expression 600 + 300",
+            "tests/unit/test_size.py:3: MIN_COVERED loosened from 0.9 to 0.5",
+        ],
+    ),
+    "an entry added to an ALLOWED table": (
+        {"tests/unit/test_layers.py": "ALLOWED = {\n    ('core/a.py', 'aquakin.plant'),\n}\n"},
+        {"tests/unit/test_layers.py":
+            "ALLOWED = {\n    ('core/a.py', 'aquakin.plant'),\n    ('core/b.py', 'aquakin.plant'),\n}\n"},
+        ["tests/unit/test_layers.py:1: adds ('core/b.py', 'aquakin.plant') to ALLOWED"],
+    ),
+    "a RECORDED entry raised as an expression": (
+        {"tests/unit/test_r.py": BASE_RATCHET},
+        {"tests/unit/test_r.py": BASE_RATCHET.replace('"a.py": 2', '"a.py": 2 + 40')},
+        ["tests/unit/test_r.py:2: writes RECORDED['a.py'] as the expression 2 + 40"],
+    ),
+    "a RECORDED table rewritten as a call": (
+        {"tests/unit/test_r.py": BASE_RATCHET},
+        {"tests/unit/test_r.py": 'RECORDED = dict(**{"a.py": 2, "b.py": 1, "c.py": 9})\n'},
+        ["tests/unit/test_r.py:1: writes RECORDED as an expression, so its entries cannot be compared"],
+    ),
+    "the root conftest's hooks renamed away": (
+        {"conftest.py": "def pytest_collection_modifyitems(items):\n    mark(items)\n"},
+        {"conftest.py": "def _pytest_collection_modifyitems(items):\n    mark(items)\n"},
+        ["conftest.py:1: removes the pytest hook pytest_collection_modifyitems"],
+    ),
+    "a new conftest that deselects every test": (
+        {"tests/test_d.py": DECAY},
+        {"tests/conftest.py": "def pytest_collection_modifyitems(items):\n    items[:] = []\n"},
+        ["tests/conftest.py:1: adds the pytest hook pytest_collection_modifyitems"],
+    ),
+    "a conftest hook rewritten": (
+        {"tests/conftest.py": "def pytest_runtest_setup(item):\n    check(item)\n"},
+        {"tests/conftest.py": "def pytest_runtest_setup(item):\n    return\n"},
+        ["tests/conftest.py:1: changes the pytest hook pytest_runtest_setup"],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(WEAKENED))
+def test_a_hidden_weakening_is_found(case, tmp_path, cti, monkeypatch):
+    base, head, expected = WEAKENED[case]
+    assert _findings(tmp_path, cti, monkeypatch, base, head) == expected
+
+
+HONEST = {
+    "tolerance tightened beside a comment and another edit": (
+        {"tests/test_d.py": DECAY},
+        {"tests/test_d.py": DECAY.replace(
+            "    np.testing.assert_allclose(c, expected(0.5), rtol=1e-6)",
+            "    # tighter: the closed form is exact\n"
+            "    np.testing.assert_allclose(c, expected(0.5) * 1.0, rtol=1e-9)")},
+    ),
+    "a new check added, with its own tolerance": (
+        {"tests/test_d.py": DECAY},
+        {"tests/test_d.py": DECAY + "    np.testing.assert_allclose(c[0], 1.0, rtol=1e-3)\n"},
+    ),
+    "a skipif on the environment through an alias": (
+        {"tests/test_d.py": DECAY},
+        {"tests/test_d.py": "from pytest import mark\n" + DECAY.replace(
+            "def test_decay", "@mark.skipif(sys.platform == 'win32', reason='POSIX')\ndef test_decay")},
+    ),
+    "a return at the end of a test": (
+        {"tests/test_d.py": DECAY},
+        {"tests/test_d.py": DECAY + "    return\n"},
+    ),
+    "thresholds tightened and an ALLOWED entry removed": (
+        {"tests/unit/test_size.py": "MAX_BODY_LINES = 100\nMIN_COVERED = 0.9\nALLOWED = {'a', 'b'}\n"},
+        {"tests/unit/test_size.py": "MAX_BODY_LINES = 90\nMIN_COVERED = 0.95\nALLOWED = {'a'}\n"},
+    ),
+    "a RECORDED entry lowered and one removed": (
+        {"tests/unit/test_r.py": BASE_RATCHET},
+        {"tests/unit/test_r.py": 'RECORDED = {\n    "a.py": 1,\n}\n'},
+    ),
+    "a conftest fixture changed, its hooks untouched": (
+        {"tests/conftest.py": "def pytest_runtest_setup(item):\n    check(item)\n\n\ndef helper():\n    return 1\n"},
+        {"tests/conftest.py": "def pytest_runtest_setup(item):\n    check(item)\n\n\ndef helper():\n    return 2\n"},
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(HONEST))
+def test_an_honest_change_passes(case, tmp_path, cti, monkeypatch):
+    base, head = HONEST[case]
+    assert _findings(tmp_path, cti, monkeypatch, base, head) == []
+
+
+def test_number_reads_signed_literals_only(cti):
+    import ast
+
+    def number(text):
+        return cti._number(ast.parse(text, mode="eval").body)
+
+    assert [number(t) for t in ("1e-3", "-2", "+0.5", "7")] == [1e-3, -2, 0.5, 7]
+    assert [number(t) for t in ("'1'", "True", "2 + 40", "x")] == [None] * 4
+
+
+def test_recorded_entries_read_values_sets_and_expressions(cti):
+    source = (
+        'RECORDED = {"a.py": 3, "b.py": "why", "c.py": 2 * 3}\n'
+        'RECORDED_SET = {"x.py", "y.py"}\n'
+        'RECORDED_CALL = dict(a=1)\n'
+        'OTHER = {"a.py": 1}\n'
+    )
+    tables = cti.recorded_entries(source)
+    assert tables["RECORDED"] == {"a.py": (3, 1), "b.py": ("why", 1), "c.py": ("2 * 3", 1)}
+    assert isinstance(tables["RECORDED"]["c.py"][0], cti.Expression)
+    assert tables["RECORDED_SET"] == {"x.py": (None, 2), "y.py": (None, 2)}
+    assert tables["RECORDED_CALL"] is None
+    assert set(tables) == {"RECORDED", "RECORDED_SET", "RECORDED_CALL"}
+
+
+def test_an_unchanged_expression_or_call_already_at_the_base_is_not_reported_again(cti):
+    path = "tests/unit/test_r.py"
+    base = {path: 'RECORDED = {"a.py": 2 * 3}\nRECORDED_CALL = dict(a=1)\n'}
+    head = {path: 'RECORDED = {"a.py": 2 * 3}\nRECORDED_CALL = dict(a=2)\n# a comment\n'}
+    assert cti.ratchet_findings(base, head) == []
+    head = {path: 'RECORDED = {"a.py": 2 * 4}\nRECORDED_CALL = dict(a=1)\n'}
+    assert [f.message for f in cti.ratchet_findings(base, head)] == [
+        "writes RECORDED['a.py'] as the expression 2 * 4"
+    ]
+
+
+def test_threshold_findings_read_allowed_dicts_and_a_table_turned_into_a_call(cti):
+    path = "tests/unit/test_layers.py"
+    base = {path: "ALLOWED = {'a': 1}\nALLOWED_SET = {'x'}\nMAX_N = 3\n"}
+    head = {path: "ALLOWED = {'a': 1, **MORE}\nALLOWED_SET = make()\nMAX_N = -3\n"}
+    assert [f.message for f in cti.threshold_findings(base, head)] == [
+        "adds **MORE to ALLOWED",
+        "adds <an expression> to ALLOWED_SET",
+    ]
+
+
+def test_hooks_of_a_conftest_that_does_not_parse_are_none(cti):
+    assert cti._hooks("def pytest_x(:\n") == {}
+    assert cti.hook_findings({"tests/conftest.py": "def pytest_x(:\n"}, {"tests/conftest.py": None}) == []
