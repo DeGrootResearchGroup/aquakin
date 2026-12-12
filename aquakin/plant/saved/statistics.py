@@ -209,7 +209,7 @@ def saved_statistics(out: Path, name: str) -> dict | None:
     file = out / STATISTICS_FILE
     if not file.is_file():
         return None
-    return (load_yaml(file.read_text()).get("tables") or {}).get(name)
+    return (load_yaml(file.read_text(encoding="utf-8")).get("tables") or {}).get(name)
 
 
 def select_statistics(saved: dict, names: list[str]) -> dict:

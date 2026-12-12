@@ -208,8 +208,12 @@ A study can feed an influent from a table of its own, leaving the flowsheet as
 it is: `influents:` maps an influent unit of the flowsheet to a CSV table with a
 `t` and a `Q` column, optionally `T`, and any of the model's species (as an
 influent's `series` table reads). Studies of one flowsheet can then run it in dry
-weather, in a storm, or on a year of measured flows. The table is copied into the
-study when the study is created, and a changed table makes the study stale.
+weather, in a storm, or on a year of measured flows. The table replaces the
+whole feed: its `t` and `Q` are on the plant's clock (the flowsheet's
+`options: time_unit`), whatever `time_unit` the flowsheet's feed was written
+with, and it takes the place of a feed given as laboratory measurements
+(`lab:`) too. The table is copied into the study when the study is created, and
+a changed table makes the study stale.
 
 The tables are CSV files. By default they use commas between fields and a
 decimal point. A spreadsheet set up for a language whose decimal mark is a comma

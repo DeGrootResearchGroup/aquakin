@@ -367,6 +367,14 @@ class UnitKind:
         How the input and output ports follow from the settings.
     exactly_one_of : tuple of tuple of str
         Groups of settings of which exactly one must be given.
+    spec_required : tuple of tuple of str
+        Groups of settings of which a spec file must give at least one (not
+        unset): a setting the unit's constructor requires that the catalogue
+        gives a placement default for a newly placed unit (an activated sludge
+        tank's ``zones``, a splitter's ratios). Reading a spec refuses one left
+        out rather than building the unit from the placement default
+        (:func:`unset_spec_required`). A port name is not one: a default port
+        name changes no number, and a connection naming another port is refused.
     """
 
     kind: str
@@ -377,6 +385,7 @@ class UnitKind:
     settings: tuple[Setting, ...]
     ports: tuple[PortRule, ...]
     exactly_one_of: tuple[tuple[str, ...], ...] = ()
+    spec_required: tuple[tuple[str, ...], ...] = ()
 
     def defaults(self) -> dict:
         """The settings a newly placed unit starts with (required ones blank).
@@ -972,6 +981,13 @@ def _kind(
         settings=settings,
         ports=_port_rules(settings, tuple(fixed)),
         exactly_one_of=tuple(tuple(g) for g in exactly_one_of),
+        spec_required=tuple(
+            (s.name,)
+            for s in _settings_of(cls)
+            if s.required
+            and defaults.get(s.name, None) is not None
+            and s.type not in ("port_name", "port_names")
+        ),
     )
 
 
@@ -1318,7 +1334,7 @@ def shipped_models() -> list[dict]:
     for res in sorted(files("aquakin.models").iterdir(), key=lambda r: r.name):
         if not res.name.endswith(".yaml"):
             continue
-        doc = load_yaml(res.read_text()) or {}
+        doc = load_yaml(res.read_text(encoding="utf-8")) or {}
         meta = doc.get("model", {}) if isinstance(doc, dict) else {}
         out.append(
             {
@@ -1351,7 +1367,7 @@ def load_model_file(path) -> Any:
     p = Path(path).resolve()
     # Keyed by the content with the extends chain resolved, so an edit to a base
     # file is seen too.
-    key = (str(p), model_fingerprint(p.read_text(), str(p), p.parent))
+    key = (str(p), model_fingerprint(p.read_text(encoding="utf-8"), str(p), p.parent))
     if key not in _FILE_MODELS:
         _FILE_MODELS[key] = load_model_from_file(p)
     return _FILE_MODELS[key]
@@ -1604,6 +1620,24 @@ def _check_aeration(name: str, value: dict) -> None:
             ok, what = True, ""
         if not ok:
             raise ValueError(f"'{name}.{k}' must be {what}, got {v!r}")
+
+
+def unset_spec_required(kind: UnitKind, settings: dict) -> list[tuple[str, ...]]:
+    """The groups of ``kind.spec_required`` that ``settings`` leaves unset.
+
+    Parameters
+    ----------
+    kind : UnitKind
+        The unit's kind.
+    settings : dict
+        Its settings as a spec file gives them (no defaults filled in).
+
+    Returns
+    -------
+    list of tuple of str
+        Each group none of whose settings is given (absent or ``None``).
+    """
+    return [g for g in kind.spec_required if all(settings.get(n) is None for n in g)]
 
 
 def _arguments(kind: UnitKind, settings: dict, models: dict | None = None, base_dir=None) -> dict:

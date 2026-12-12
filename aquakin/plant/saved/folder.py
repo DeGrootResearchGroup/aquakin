@@ -173,4 +173,4 @@ def load_results(folder) -> SavedResults:
             f"{folder} holds no saved results (no {INDEX_FILE}); save a solution there with "
             f"PlantSolution.save, or give a study's results folder"
         )
-    return SavedResults(folder, load_yaml(file.read_text()))
+    return SavedResults(folder, load_yaml(file.read_text(encoding="utf-8")))

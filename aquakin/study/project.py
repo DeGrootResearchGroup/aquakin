@@ -22,7 +22,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from aquakin.study.common import StudyError
-from aquakin.utils.result_files import CSV_STYLES
+from aquakin.utils.result_files import CSV_STYLES, write_text_atomic
 from aquakin.utils.yaml_text import dump_yaml, load_yaml
 
 __all__ = ["PROJECT_FILE", "project_settings", "set_csv_style"]
@@ -38,7 +38,7 @@ def _read(project: Path) -> dict:
     file = project / PROJECT_FILE
     if not file.is_file():
         return {}
-    data = load_yaml(file.read_text())
+    data = load_yaml(file.read_text(encoding="utf-8"))
     if data is None:
         return {}
     if not isinstance(data, dict):
@@ -122,5 +122,5 @@ def set_csv_style(project, style: str) -> dict:
     if not isinstance(results, dict):
         raise StudyError(f"{project / PROJECT_FILE}: results is not a mapping")
     data["results"] = {**results, "csv": style}
-    (project / PROJECT_FILE).write_text(dump_yaml(data))
+    write_text_atomic(project / PROJECT_FILE, dump_yaml(data))
     return project_settings(project)

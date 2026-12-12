@@ -2144,3 +2144,47 @@ def test_a_mass_balance_needs_a_fresh_run_that_saved_every_state(project):
     (folder / "study.yaml").write_text(yaml.safe_dump(study))
     with pytest.raises(StudyError, match=r"is stale .*; run it again to balance it"):
         study_mass_balance(folder)
+
+
+def test_a_study_table_setting_goes_stale_under_its_own_name(project):
+    """A unit setting held as a table (a sensor's noise) is named as that table,
+    not as an influent table (#1340)."""
+    folder = _study(project, "noisy", DYNAMIC)
+    run_study(folder)
+    record = yaml.safe_load((folder / "run.yaml").read_text())
+    record["spec_inputs"] = {**record["spec_inputs"], "table:sens.noise": "x"}
+    (folder / "run.yaml").write_text(yaml.safe_dump(record))
+    assert "the noise table of 'sens' is no longer used" in check_study(folder).reasons
+
+
+def test_a_truncated_run_record_is_damaged_and_runs_again_with_replace(project):
+    """A ``run.yaml`` cut short reads as a damaged study (not a raw YAML error),
+    and a run with ``replace`` writes a whole one again (#1340)."""
+    folder = _study(project, "cut", DYNAMIC)
+    run_study(folder)
+    text = (folder / "run.yaml").read_text()
+    (folder / "run.yaml").write_text(text[: text.index("spec_inputs")] + "spec_inputs: {flowsheet: '7b5")
+    status = check_study(folder)
+    assert status.state == "damaged"
+    assert status.reasons[0].startswith(f"{folder / 'run.yaml'} is not readable YAML")
+    with pytest.raises(StudyError, match="already has results; run it with replace=True"):
+        run_study(folder)
+    assert run_study(folder, replace=True).state == "fresh"
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"streams": ["nowhere"]}, "nowhere"),
+        ({"time": {"t_span": [0.2, 0.0]}}, "t_span"),
+        ({"flowsheet": "missing.yaml"}, "missing.yaml"),
+    ],
+)
+def test_the_command_line_reports_a_failed_run_without_a_traceback(project, capsys, change, message):
+    """``aquakin study run`` without ``--json`` writes one ``error:`` line and
+    exits 2, as ``--json`` reports the same failure (#1340)."""
+    folder = _study(project, "broken", DYNAMIC | change)
+    assert main(["study", "run", str(folder)]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("error: ") and message in err
+    assert "Traceback" not in err

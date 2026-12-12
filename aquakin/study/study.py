@@ -658,7 +658,7 @@ def load_study(path) -> _Study:
     folder = _folder(path)
     where = str(folder / STUDY_FILE)
     try:
-        data = load_yaml((folder / STUDY_FILE).read_text())
+        data = load_yaml((folder / STUDY_FILE).read_text(encoding="utf-8"))
     except FileNotFoundError:
         raise StudyError(f"{where} does not exist") from None
     except yaml.YAMLError as exc:
@@ -707,9 +707,15 @@ def _study_fingerprint(folder: Path, study: _Study) -> str:
 
 
 def _read_yaml(path: Path) -> dict | None:
+    """A study record (``run.yaml``, ``frozen.yaml``, ...) as a mapping, or
+    ``None`` when there is none; a record that is not readable YAML is a
+    :class:`StudyError` naming the file."""
     if not path.is_file():
         return None
-    data = load_yaml(path.read_text())
+    try:
+        data = load_yaml(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise StudyError(f"{path} is not readable YAML: {exc}") from None
     return data if isinstance(data, dict) else None
 
 
@@ -793,6 +799,9 @@ def _describe(key: str) -> str:
         return f"model '{name}'"
     if kind == "data":
         return f"data table '{name}'"
+    unit, _, setting = name.partition(".")
+    if setting:  # a unit setting held as a table (a sensor's noise)
+        return f"the {setting} table of '{unit}'"
     return f"the influent table of '{name}'"
 
 
@@ -813,8 +822,14 @@ def check_study(path) -> StudyStatus:
     folder = _folder(path)
     study = load_study(folder)
     frozen = _read_yaml(folder / FROZEN_FILE)
-    run = _read_yaml(folder / RUN_FILE)
     running = run_state(folder)
+    try:
+        run = _read_yaml(folder / RUN_FILE)
+    except StudyError as exc:
+        # A record cut short (a crash while an older aquakin wrote it): the
+        # results cannot be checked, so the study is damaged and runs again
+        # with replace=True.
+        return StudyStatus("damaged", frozen is not None, [str(exc)], running=running)
     if run is None:
         return StudyStatus("not run", frozen is not None, running=running)
     status = StudyStatus("fresh", frozen is not None, running=running)
@@ -1340,8 +1355,11 @@ def _run_held(folder: Path, replace: bool, progress) -> None:
 
     study = load_study(folder)
     out = folder / RESULTS
-    previous = _read_yaml(folder / RUN_FILE)
-    has_results = previous is not None and previous.get("outcome") == "finished"
+    try:
+        previous = _read_yaml(folder / RUN_FILE)
+        has_results = previous is not None and previous.get("outcome") == "finished"
+    except StudyError:
+        previous, has_results = None, True  # damaged: replaced only with replace=True
     if has_results and not replace:
         raise StudyError(
             f"study {folder.name} already has results; run it with replace=True to replace "
@@ -1417,7 +1435,7 @@ def _freeze_plant(folder: Path, study: _Study, snapshot: Path) -> None:
         flat = snapshot / "models" / f"{name}.yaml"
         if ref.get("source", "shipped") != "shipped":
             ref = {**ref, "source": str(_located(ref["source"], source.parent, name))}
-        flat.write_text(_flattened(ref, name, source.parent))
+        flat.write_text(_flattened(ref, name, source.parent), encoding="utf-8")
         models[name] = {"source": str(flat)}
         if ref.get("source", "shipped") == "shipped":
             models[name]["copy_of"] = "shipped"
