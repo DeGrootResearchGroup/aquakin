@@ -2103,7 +2103,16 @@ class Plant:
         MassBalance
             Per-component :class:`~aquakin.plant.balance.ComponentBalance`
             (index by name, e.g. ``mb["N"]``), with ``.closed(rtol)`` and
-            ``.summary()``.
+            ``.summary()``. A component's ``notes`` also name every reaction of
+            the plant's models that does not conserve it (the gas term absorbs
+            what such a reaction creates, so the imbalance cannot show it) and
+            a negative gas term (the reactions created the component).
+
+        Raises
+        ------
+        ValueError
+            If ``solution`` spans no time (one saved point, such as a
+            :meth:`run_to_steady_state` result), over which every term is zero.
         """
         from aquakin.plant.balance import mass_balance
 

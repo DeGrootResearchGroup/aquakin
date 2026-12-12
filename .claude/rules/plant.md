@@ -104,7 +104,8 @@ optional hooks); these are the invariants around it.
   tie-break so the layouts are deterministic. `_insertion_order` (the raw add
   order) fixes the model-block order, the settled `_unit_order` the unit blocks
   (`solve_cache.settle_structure`, before any layout read); do not confuse the two.
-- `plant.check()` is the pre-solve wiring check: unfed port an error, unconsumed output information.
+- `plant.check()` is the pre-solve wiring check: an unfed input port is an error (the flow
+  solve refuses one too, `RecycleResolver._refuse_unfed_ports`), an unconsumed output information.
   **A port takes one stream, an outlet one material inlet** (taps exempt; `plant/wiring.py`, owner's
   decision): a second would replace or duplicate a flow, so `connect` refuses it and `check` reports it.
 
@@ -172,9 +173,9 @@ them); the topic rules above cover IFAS / MBBR and the settlers. Deliberate:
 - **`PrimaryClarifier` defaults to `t_m = 0`** (no inflow filter), because a
   standalone unit has no design inflow to seed the filter with; `build_bsm2`
   sets the benchmark `t_m` and `initial_flow`.
-- **A unit never drops inflow it does not take.** An `SBRUnit`'s required `feed`
-  mode routes it (tank, holding volume with an `overflow` port, or a batch
-  schedule that `InletFlowCheckedUnit` checks before `solve`, refusing a miss).
+- **A unit never drops inflow it does not take.** An `SBRUnit`'s required `feed` mode routes it
+  (tank, holding volume with an `overflow` port, or a batch schedule that `InletFlowCheckedUnit`
+  checks before `solve`, refusing a miss); `VolumeScheduledUnit` refuses a schedule (influent-fed) that overfills or empties the tank.
 - **A model declaring `gases:` has its gas phase in the unit** (`HeadspaceDigesterUnit`,
   `core/gases.py`); what a unit vents reaches the mass balance via `GasExportUnit`
   and `plant.digester_gas` via `BiogasHeadspaceUnit`.

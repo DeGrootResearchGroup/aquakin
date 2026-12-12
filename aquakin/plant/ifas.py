@@ -667,6 +667,63 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         Q_total = total_flow(input_flows[nm] for nm in self.input_port_names)
         return {self.output_port: Q_total}
 
+    def _compartment_rates(self, t, y, thickness, conditions, params):
+        """Diffusion and reaction in every compartment, ``(dydt, dz, A_V)``.
+
+        This is the BiofilmReactor RHS (no internal feed), reused rather than
+        reimplemented: finite-volume face fluxes between bulk <-> surface <-> ...
+        <-> wall plus the canonical ``model.dCdt`` in every cell, per the plant's
+        time unit, shape ``(n_comp, n_species)``. The layer thickness ``dz`` is
+        passed explicitly so a growing biofilm's diffusion operator follows its
+        moving boundary. The mature attached biomass is held fixed in the
+        layers only (the suspended bulk biomass stays dynamic); a growing film
+        freezes nothing.
+        """
+        dz = layer_thickness(thickness, self.n_layers)
+        area_per_volume = self._area_per_volume_at(params)
+        bio_rhs = self._biofilm._make_rhs(
+            conditions, params, dz=dz, area_per_volume=area_per_volume
+        )
+        dydt = self._scale_rates(bio_rhs(t, y, params))
+        layer_fix = jnp.zeros((self._n_comp, self._n), dtype=bool)
+        layer_fix = layer_fix.at[1:].set(self._layer_fixed[None, :])
+        return jnp.where(layer_fix, 0.0, dydt), dz, area_per_volume
+
+    def reaction_term(self, state, inputs, params, signals) -> jnp.ndarray:
+        """The reactions of the whole tank, bulk and film, per unit bulk volume
+        (:class:`~aquakin.plant.units.ReactionBalanceUnit`).
+
+        The film's reactions act in the layers, which hold ``A_V * dz`` of film
+        per unit bulk volume each, so the tank's net production is
+        ``r_bulk + A_V * dz * sum(r_layer)``; with :meth:`reaction_volumes` (the
+        bulk volume) the mass balance integrates it as the solve did. Taken from
+        the same compartment rates :meth:`rhs` uses: weighted so, the
+        diffusion between the bulk and the layers sums to zero (each face flux
+        leaves one compartment and enters the next), leaving the reactions.
+
+        Parameters
+        ----------
+        state : jnp.ndarray
+            The unit's state.
+        inputs : dict[str, Stream]
+            The unit's input streams, as the plant's RHS assembly hands them.
+        params : jnp.ndarray
+            The unit's parameter vector.
+        signals : dict or None
+            The control-signal bus.
+
+        Returns
+        -------
+        jnp.ndarray
+            Shape ``(n_species,)``, per the plant's time unit.
+        """
+        y, thickness = self._split(state)
+        conditions = self._reaction_conditions(inputs, signals, params)
+        dydt, dz, area_per_volume = self._compartment_rates(
+            jnp.zeros(()), y, thickness, conditions, params
+        )
+        return dydt[0] + area_per_volume * dz * jnp.sum(dydt[1:], axis=0)
+
     def rhs(
         self,
         t: jnp.ndarray,
@@ -676,32 +733,10 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         signals: dict | None = None,
     ) -> jnp.ndarray:
         y, thickness = self._split(state)  # row 0 bulk, 1.. layers; plus L_f
-        dz = layer_thickness(thickness, self.n_layers)
-
         # The operating temperature (under a heat-balance model the tank's own
         # temperature state) drives the bulk + biofilm kinetics, as for a CSTR.
-        # The reaction itself runs per compartment inside the biofilm RHS, which
-        # calls the same canonical model.dCdt.
         conditions = self._reaction_conditions(inputs, signals, params)
-
-        # Biofilm diffusion + per-compartment reaction (no internal feed): this is
-        # the BiofilmReactor RHS, finite-volume face fluxes between bulk<->surface
-        # <->...<->wall plus reaction in every cell. Reused, not reimplemented.
-        # The layer thickness is passed explicitly so a growing biofilm's
-        # diffusion operator follows its moving boundary.
-        area_per_volume = self._area_per_volume_at(params)
-        bio_rhs = self._biofilm._make_rhs(
-            conditions, params, dz=dz, area_per_volume=area_per_volume
-        )
-        # Reaction and diffusion are both per the model's time unit.
-        dydt = self._scale_rates(bio_rhs(t, y, params))  # (n_comp, n_species)
-
-        # Hold the mature attached biomass fixed in the LAYERS only (the suspended
-        # bulk biomass stays dynamic): zero the fixed species' layer rates. A
-        # growing biofilm freezes nothing -- its inventory is the thing evolving.
-        layer_fix = jnp.zeros((self._n_comp, self._n), dtype=bool)
-        layer_fix = layer_fix.at[1:].set(self._layer_fixed[None, :])
-        dydt = jnp.where(layer_fix, 0.0, dydt)
+        dydt, dz, area_per_volume = self._compartment_rates(t, y, thickness, conditions, params)
 
         # Bulk convection (plant inflow) + bulk aeration, added to the bulk row.
         Q_total, C_in = mixed_feed(inputs, self.input_port_names)

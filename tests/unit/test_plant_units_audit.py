@@ -527,3 +527,49 @@ def test_check_raises_for_unfed_ports_before_unit_errors(asm1):
     with pytest.raises(ValueError, match="unfed input ports") as excinfo:
         plant.check(raise_on_error=True)
     assert not isinstance(excinfo.value, UnitsError)
+
+
+# ----- the Takács settler's own settling parameters (#1345) ----------------
+
+
+@pytest.mark.parametrize(
+    ("time_unit", "warned"),
+    [("d", False), ("h", True)],
+)
+def test_takacs_own_settling_params_on_another_clock_are_reported(asm1, time_unit, warned):
+    """Changing one settling parameter makes all of them the user's, read
+    unconverted: on an hourly plant the BSM1 v0 = 474 m/d left in place is
+    taken as 474 m/h. check_units said nothing; it now warns, naming the
+    changed key and the conversion that is off. On the daily clock and in g/m3
+    nothing is converted, so there is nothing to report."""
+    from aquakin.plant.takacs import _BSM1_TAKACS_DEFAULTS
+
+    own = {**_BSM1_TAKACS_DEFAULTS, "X_threshold": 2999.0}
+    for settling_params, expect in ((own, warned), (dict(_BSM1_TAKACS_DEFAULTS), False)):
+        p = Plant("p", time_unit=time_unit)
+        p.add_unit(TakacsClarifier("c", asm1, area=1500.0, height=4.0, underflow_Q=100.0,
+                                   settling_params=settling_params))
+        warnings = [str(w) for w in p.check_units(include_models=False).warnings]
+        if expect:
+            assert warnings == [
+                "warning: [unit 'c'] settling_params ['X_threshold'] differ from the BSM1 "
+                "defaults, so every settling parameter is read unconverted (velocities in "
+                "m/h, not m/d), including those left at their default values; give them "
+                "all in those units, or use the defaults."
+            ]
+        else:
+            assert warnings == []
+
+
+def test_takacs_own_settling_params_on_a_kg_model_are_reported(asm1):
+    """The solids conversion is switched off the same way on a model whose
+    solids are in kg/m3."""
+    kg = _with_units(asm1, **dict.fromkeys(("XI", "XS", "XB_H", "XB_A", "XP"), "kg/m3"))
+    from aquakin.plant.takacs import _BSM1_TAKACS_DEFAULTS
+
+    p = Plant("p", time_unit="d")
+    p.add_unit(TakacsClarifier("c", kg, area=1500.0, height=4.0, underflow_Q=100.0,
+                               settling_params={**_BSM1_TAKACS_DEFAULTS, "v0": 400.0}))
+    (warning,) = p.check_units(include_models=False).warnings
+    assert "settling_params ['v0']" in str(warning)
+    assert "(solids in the model's units, not g/m3)" in str(warning)

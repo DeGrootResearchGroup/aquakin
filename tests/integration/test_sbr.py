@@ -951,3 +951,91 @@ def test_a_wasting_sbr_round_trips_through_its_spec(make_small_sbr_plant):
     sbr = back.units["sbr"]
     assert sbr.output_ports == ["effluent", "was"] and sbr.settling.max_thickening == 2.5
     assert spec_fingerprint(back.to_spec()) == spec_fingerprint(spec)
+
+
+# --- the volume budget (#1334) ----------------------------------------------
+
+def test_a_batch_schedule_that_overfills_the_tank_is_refused_before_the_solve(
+    sbr_model, make_small_sbr_plant
+):
+    """``full_volume`` was never a bound: a cycle filling 50 m3 more than it
+    decants took the 100 m3 tank to 150 m3 with no warning. The first fill
+    (50 m3 heel + 50 m3) reaches the brim and is accepted; decanting only
+    40 m3 of it leaves the second fill 10 m3 over."""
+    p = make_small_sbr_plant("batch", decant_flow=8.0)
+    with pytest.raises(ValueError, match=r"overfills: its 'fill' phase takes the tank to "
+                                         r"110 m³ at t=32, above full_volume=100 m³\. "
+                                         r"Each cycle fills 50 m³ and draws off 40 m³"):
+        p.solve(t_span=(0.0, 54.0))
+    # Over one cycle the tank only fills to the brim, so that solve runs.
+    sol = p.solve(t_span=(0.0, 27.0), t_eval=jnp.asarray([27.0]), rtol=1e-8)
+    assert float(sol.state[-1, sbr_model.n_species]) == pytest.approx(60.0, rel=1e-6)
+
+
+@pytest.mark.parametrize("feed", ["batch", "storage"])
+def test_a_decant_that_empties_the_tank_is_refused_before_the_solve(make_small_sbr_plant, feed):
+    """Decanting more than the tank holds drove V to the 1e-9 guard and the
+    solve died with a step-budget error about stiffness. A 100 m3 tank decanting
+    12 m3/s for 5 s draws 60 m3 per cycle against a 50 m3 fill: from the
+    50 m3 heel it is empty in the fifth cycle. A holding volume can only draw
+    less than feed_flow, so it is refused there too."""
+    p = make_small_sbr_plant(feed, decant_flow=12.0)
+    with pytest.raises(ValueError, match=r"runs dry: its 'decant' phase draws the tank down "
+                                         r"to 0 m³ at t=133.*fills at most 50 m³ "
+                                         r"and draws off 60 m³; lower decant_flow"):
+        p.solve(t_span=(0.0, 135.0))
+
+
+def test_lowering_the_decant_as_the_refusal_says_solves(sbr_model, make_small_sbr_plant):
+    """Following the runs-dry advice (decant_flow 12 -> 10 m3/s) balances the
+    batch cycle, and the tank is back at its 50 m3 heel after five cycles."""
+    p = make_small_sbr_plant("batch", decant_flow=10.0)
+    sol = p.solve(t_span=(0.0, 135.0), t_eval=jnp.asarray([135.0]), rtol=1e-8)
+    assert float(sol.state[-1, sbr_model.n_species]) == pytest.approx(50.0, rel=1e-5)
+
+
+def test_a_storage_draw_may_fall_short_so_only_emptying_is_refused(make_small_sbr_plant):
+    """A holding volume's draw can be cut back, so a schedule whose full draw
+    would overfill the tank is not refused; one that empties it is."""
+    sbr = make_small_sbr_plant("storage", feed_flow=20.0).units["sbr"]
+    assert sbr.check_volume_schedule(sbr.initial_state(), None, {}, 0.0, 54.0) is None
+    batch = make_small_sbr_plant("batch", feed_flow=20.0).units["sbr"]
+    with pytest.raises(ValueError, match=r"overfills: its 'fill' phase takes the tank to "
+                                         r"150 m³ at t=5"):
+        batch.check_volume_schedule(batch.initial_state(), None, {}, 0.0, 54.0)
+
+
+def test_an_influent_fed_continuous_tank_is_refused_when_it_overfills(make_small_sbr_plant):
+    """A continuously fed tank takes its influent in every phase; with no decant
+    the 50 m3/27 s influent fills the 50 m3 heel to the brim within one cycle
+    (at t = 27). Its volume was not checked before; it is now refused at the
+    time it passes full_volume, from the influent's own flow."""
+    p = make_small_sbr_plant("continuous", decant_flow=0.0)
+    with pytest.raises(ValueError, match=r"overfills: its 'fill' phase takes the tank to "
+                                         r"100\.[0-9]* m³ at t=27\.[0-9]*, above "
+                                         r"full_volume=100 m³\. The inflow outpaces the 0 m³"):
+        p.solve(t_span=(0.0, 54.0))
+
+
+def test_an_influent_fed_continuous_tank_is_refused_when_it_runs_dry(
+    sbr_model, make_small_sbr_plant
+):
+    """Decanting 20 m3/s for 5 s draws 100 m3 a cycle against 50 m3 of
+    influent: the tank empties in the first decant. The balanced 10 m3/s
+    decant solves, with the closed-form volume (inflow less the decant)."""
+    p = make_small_sbr_plant("continuous", decant_flow=20.0)
+    with pytest.raises(ValueError, match=r"runs dry: its 'decant' phase draws the tank down "
+                                         r"to .* m³ at t=2[0-9]\.[0-9]*, empty or below\. "
+                                         r"Each cycle draws off 100 m³"):
+        p.solve(t_span=(0.0, 54.0))
+    sol = make_small_sbr_plant("continuous").solve(
+        t_span=(0.0, 54.0), t_eval=jnp.asarray([54.0]), rtol=1e-8)
+    assert float(sol.state[-1, sbr_model.n_species]) == pytest.approx(50.0, rel=1e-6)
+
+
+def test_a_continuous_tank_fed_by_another_unit_is_not_checked(make_small_sbr_plant):
+    """Fed by another unit, a continuous tank's inflow is not known before the
+    solve, so its schedule is not checked: a 200 m3/s decant that would empty
+    the tank is not refused."""
+    sbr = make_small_sbr_plant("continuous", decant_flow=200.0).units["sbr"]
+    assert sbr.check_volume_schedule(sbr.initial_state(), None, {"feed": None}, 0.0, 54.0) is None

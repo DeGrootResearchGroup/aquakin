@@ -200,6 +200,41 @@ def _refuse_clockless_units(units: dict, keys, model: CompiledModel) -> None:
         )
 
 
+def _check_samples(t, Q) -> None:
+    """Refuse sample times that are not finite or that go back in time, and
+    flows that are not finite and non-negative.
+
+    Interpolation reads the samples in order, so an unsorted series gives wrong
+    flows without an error, and a negative flow carries mass the wrong way. A
+    time given twice is a step: the series jumps there to the later sample. Traced values (a series rebuilt inside a transformed function)
+    are not known here and are not checked.
+
+    Raises
+    ------
+    ValueError
+        Naming the first offending sample.
+    """
+    if is_traced(t) or is_traced(Q):
+        return
+    t_np, Q_np = np.asarray(t, dtype=float), np.asarray(Q, dtype=float)
+    bad = np.flatnonzero(~np.isfinite(t_np))
+    if bad.size:
+        raise ValueError(f"t must be finite; sample {bad[0]} is {t_np[bad[0]]}.")
+    back = np.flatnonzero(np.diff(t_np) < 0.0)
+    if back.size:
+        i = back[0]
+        raise ValueError(
+            "t must be ascending; sample "
+            f"{i + 1} (t={t_np[i + 1]:.6g}) does not follow sample {i} (t={t_np[i]:.6g})."
+        )
+    bad = np.flatnonzero(~(Q_np >= 0.0))
+    if bad.size:
+        raise ValueError(
+            f"Q must be finite and non-negative; sample {bad[0]} "
+            f"(t={t_np[bad[0]]:.6g}) is {Q_np[bad[0]]}."
+        )
+
+
 @dataclass
 class InfluentSeries:
     """A time-series of influent data.
@@ -207,9 +242,12 @@ class InfluentSeries:
     Attributes
     ----------
     t : jnp.ndarray
-        Sample times, shape ``(n_t,)``, strictly ascending.
+        Sample times, shape ``(n_t,)``, ascending. A time given twice is a
+        step: the series jumps there from the first sample's values to the
+        second's.
     Q : jnp.ndarray
-        Volumetric flow rate at each sample, shape ``(n_t,)``.
+        Volumetric flow rate at each sample, shape ``(n_t,)``, finite and
+        non-negative.
     C : jnp.ndarray
         Concentration at each sample, shape ``(n_t, n_species)`` where
         columns follow ``model.species`` ordering.
@@ -259,6 +297,7 @@ class InfluentSeries:
             )
         if self.T is not None and self.T.shape != self.t.shape:
             raise ValueError(f"T shape {self.T.shape} does not match t shape {self.t.shape}")
+        _check_samples(self.t, self.Q)
         if self.units is not None:
             _check_declared_units(self.units, self.model)
             self._convert_to_model_units(self.units)
