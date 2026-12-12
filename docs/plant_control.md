@@ -179,6 +179,31 @@ changes how a loop moves, not where it settles. Its state, `"lag_1"` to
 seed it with `plant.initial_state(overrides=...)`. `tau` is the plant parameter
 `"do_sensor.tau"`, and a gradient runs through it.
 
+A sensor adds measurement noise when given a `NoiseRecord` of samples
+`(t, value)`: times on the plant's clock, values in the reading's units. It is
+interpolated linearly, added to the last lag and clipped to the range with it,
+as the benchmark sensors add theirs. Its reading then depends on the time:
+
+```python
+from aquakin.plant import NoiseRecord
+
+noisy = Sensor("do_noisy", model=model, measured="SO", signal_name="SO_noisy",
+               tau=1.0 / 1440.0 / 3.89, order=2, out_min=0.0, out_max=10.0,
+               noise=NoiseRecord([0.0, 2.0], [0.0, 0.5]))
+lags = jnp.array([2.0, 2.0])
+print([round(float(noisy.reading(t, lags)), 2) for t in (0.0, 1.0, 2.0)])
+# [2.0, 2.25, 2.5]
+```
+
+% invisible-code-block: python
+%     assert [round(float(noisy.reading(t, lags)), 2) for t in (0.0, 1.0, 2.0)] == [2.0, 2.25, 2.5]
+
+Beyond its last sample a record holds its last value, so give one that covers
+the run. `read_noise_record` reads one from a table with the columns `t` and
+`value`, and a saved flowsheet keeps it as such a table in `data/` beside the
+spec. aquakin ships no noise record: the benchmark's own noise file is
+distributed with its reference implementation.
+
 A `PIController` reads a sensor with `measured_signal=` in place of a model and
 a species, `PIController("pi", None, None, measured_signal="SO_meas", ...)`,
 and an `ExpressionController` law by the signal's name. A sensor given

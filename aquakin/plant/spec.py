@@ -100,6 +100,7 @@ from aquakin.utils.yaml_text import dump_yaml, load_yaml
 if TYPE_CHECKING:
     from aquakin.core.model import CompiledModel
     from aquakin.plant.influent import InfluentSeries
+    from aquakin.plant.noise import NoiseRecord
 
 __all__ = [
     "SPEC_FORMAT",
@@ -442,8 +443,8 @@ def _located(source: str, base_dir: Path | None, where: str) -> Path:
 # ---------------------------------------------------------------------------
 
 
-def _loaded_fingerprint(loaded: CompiledModel | InfluentSeries) -> str:
-    """The fingerprint the loader recorded on a model or influent table it read."""
+def _loaded_fingerprint(loaded: CompiledModel | InfluentSeries | NoiseRecord) -> str:
+    """The fingerprint the loader recorded on a model or table it read."""
     source = loaded._aquakin_source
     assert source is not None, "the spec reads every model and table through a loader"
     return source.fingerprint
@@ -498,6 +499,18 @@ def _check_files(doc: _Document, base_dir: Path | None) -> None:
                 SpecWarning,
                 stacklevel=4,
             )
+
+
+def _table_settings(kind) -> list:
+    """The settings of a unit kind held as table files (a sensor's ``noise``)."""
+    return [s for s in kind.settings if s.type == "table"]
+
+
+def _table_key(uid: str, name: str) -> str:
+    """The key of the table of setting ``name`` of unit ``uid`` in
+    :func:`spec_inputs` (``table:<key>``); an influent's own ``series`` is keyed
+    by the unit alone. A unit name holds no ``.``, so no two keys collide."""
+    return f"{uid}.{name}"
 
 
 def _unit_of(endpoint: str) -> str:
@@ -587,7 +600,7 @@ def plant_from_spec(cls, spec, *, base_dir=None):
     SpecWarning
         If a model or table differs from the fingerprint the spec recorded.
     """
-    from aquakin.plant.catalog import build_unit
+    from aquakin.plant.catalog import build_unit, unit_kind
 
     spec, base_dir = _resolve(spec, base_dir)
     doc = _validate(spec)
@@ -598,7 +611,7 @@ def plant_from_spec(cls, spec, *, base_dir=None):
     temperature_model = options.pop("temperature_model")
     plant = cls(doc.name, **options)
     plant._spec_model_files = model_files
-    influents = {}
+    influents, tables = {}, {}
     for uid, entry in doc.units.items():
         where = f"units.{uid}"
         settings = dict(entry.model_extra or {})
@@ -618,6 +631,9 @@ def plant_from_spec(cls, spec, *, base_dir=None):
             influents[uid] = built
         else:
             plant.add_unit(built)
+            for s in _table_settings(unit_kind(entry.kind)):
+                if getattr(built, s.name) is not None:
+                    tables[_table_key(uid, s.name)] = getattr(built, s.name)
         if entry.label is not None:
             plant.labels[uid] = entry.label
 
@@ -667,7 +683,7 @@ def plant_from_spec(cls, spec, *, base_dir=None):
         plant.set_temperature_model(_temperature_model(temperature_model))
     # Rebuilt plants of one spec compile the same programs, so they share them
     # (a study run, the editor's worker); a change to this plant ends that.
-    plant._solve_cache.share_as((cls, _built_fingerprint(doc, models, influents)))
+    plant._solve_cache.share_as((cls, _built_fingerprint(doc, models, influents, tables)))
     return plant
 
 
@@ -724,6 +740,32 @@ class _ModelRefs:
                 f"model file and load it with aquakin.load_model_from_file"
             )
         return name
+
+
+class _TableRefs:
+    """Names the file of each table setting of a plant's units (a sensor's noise).
+
+    A value read from a file is written as that file, recorded in ``files`` with
+    its sha256 (refused if the file changed since); one built in memory is kept
+    in ``pending`` for :func:`write_spec` to write beside the spec.
+    """
+
+    def __init__(self):
+        self.files: dict[str, str] = {}
+        self.pending: dict[str, dict] = {}
+
+    def __call__(self, unit: str, name: str, value) -> str | None:
+        source = value._aquakin_source
+        if source is None:
+            self.pending.setdefault(unit, {})[name] = value
+            return None
+        path = Path(source.location)
+        if _file_digest(path) != source.fingerprint:
+            raise SpecError(
+                f"table {path} has changed since '{name}' of unit '{unit}' was read from it"
+            )
+        self.files[str(path)] = source.fingerprint
+        return str(path)
 
 
 def _influent_entry(name, added, clock, refs) -> tuple[dict, dict]:
@@ -885,6 +927,7 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
 
     temperature_model = _temperature_model_name(plant.temperature_model)
     refs = _ModelRefs(models)
+    tables = _TableRefs()
     derived = getattr(plant, "_derived_units", set())
     files: dict[str, str] = {}
 
@@ -903,10 +946,12 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
             continue
         unit = plant._unit_groups[written].group if member in groups else plant.units[member]
         try:
-            kind, settings = unit_settings(unit, full=True, model_ref=refs)
+            kind, settings = unit_settings(unit, full=True, model_ref=refs, table_ref=tables)
         except ValueError as exc:
             raise SpecError(str(exc)) from None
         units[written] = {"kind": kind, **settings}
+        if written in tables.pending:
+            units[written]["_tables"] = tables.pending[written]
     for name, label in plant.labels.items():
         if name in units:
             entry = units[name]
@@ -942,7 +987,7 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
             "temperature_model": temperature_model,
         },
         "models": dict(refs.used),
-        "files": files,
+        "files": files | tables.files,
         "units": units,
         "connections": connections,
         "streams": dict(plant.named_streams),
@@ -956,6 +1001,12 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
         raise SpecError(
             f"influent '{pending[0]}' varies in time; write the spec to a file "
             f"(Plant.to_spec(path)) so its series can be written beside it"
+        )
+    if tables.pending:
+        unit, held = next(iter(tables.pending.items()))
+        raise SpecError(
+            f"'{next(iter(held))}' of unit '{unit}' was read from no file; write the spec "
+            f"to a file (Plant.to_spec(path)) so its table can be written beside it"
         )
     return spec
 
@@ -1079,6 +1130,32 @@ def _do_writes(writes: list) -> None:
         dest.write_bytes(content)
 
 
+def _plan_table(source, dest: Path, content, folder: Path, base: Path, writes: list, what, where):
+    """Plan a table file of a spec (an influent's series, a sensor's noise).
+
+    The file is written at ``dest`` in ``folder`` from ``content`` when that is
+    given (a table held in memory); otherwise the file at ``source`` stays where
+    it is when it sits inside ``folder`` and is copied to ``dest`` when not.
+
+    Returns
+    -------
+    tuple
+        The path to write in the spec (relative to ``folder``), and the file's content.
+    """
+    if content is not None:
+        writes.append((folder / dest, content, what, None))
+        return dest.as_posix(), content
+    src = _located(source, base, where)
+    if not src.is_file():
+        raise SpecError(f"{where}: {src} does not exist")
+    content = src.read_bytes()
+    rel = _within(src, folder)
+    if rel is None:
+        writes.append((folder / dest, content, what, src))
+        rel = dest
+    return rel.as_posix(), content
+
+
 def _series_bytes(series) -> bytes:
     """An in-memory influent series as the table file :func:`write_influent_table` writes."""
     from aquakin.plant.influent import write_influent_table
@@ -1185,7 +1262,7 @@ def write_spec(spec: dict, path, *, base_dir=None) -> dict:
         If a unit kind or setting is unknown or of the wrong type (NaN included),
         a referenced file is missing, or a file to copy would overwrite another.
     """
-    from aquakin.plant.catalog import unit_kind
+    from aquakin.plant.catalog import table_bytes, unit_kind
 
     path = Path(path)
     folder = path.parent if str(path.parent) else Path(".")
@@ -1213,29 +1290,28 @@ def write_spec(spec: dict, path, *, base_dir=None) -> dict:
         kind = entry.pop("kind")
         label = entry.pop("label", None)
         series_obj = entry.pop("_series_object", None)
+        held = entry.pop("_tables", {})
         entry.pop("series_sha256", None)  # format-2 drafts kept it as a setting
         try:
             k = unit_kind(kind)
         except KeyError as exc:
             raise SpecError(f"units.{uid}: {exc.args[0]}") from None
         settings = _canonical_settings(k, {**k.defaults(), **entry}, f"units.{uid}")
+        planned = []  # (setting, file name in data/, content held in memory or None, what)
         if kind == "influent" and (settings.get("series") is not None or series_obj is not None):
-            dest_rel = Path("data") / f"{uid}.csv"
-            if series_obj is not None:
-                content = _series_bytes(series_obj)
-                writes.append((folder / dest_rel, content, f"influent '{uid}'", None))
-                relative = dest_rel.as_posix()
-            else:
-                src = _located(settings["series"], base, f"units.{uid}.series")
-                if not src.is_file():
-                    raise SpecError(f"units.{uid}.series: {src} does not exist")
-                content = src.read_bytes()
-                rel = _within(src, folder)
-                if rel is None:
-                    writes.append((folder / dest_rel, content, f"influent '{uid}'", src))
-                    rel = dest_rel
-                relative = rel.as_posix()
-            settings["series"] = relative
+            content = None if series_obj is None else _series_bytes(series_obj)
+            planned.append(("series", f"{uid}.csv", content, f"influent '{uid}'"))
+        for t in _table_settings(k):
+            if settings.get(t.name) is not None or t.name in held:
+                content = None if t.name not in held else table_bytes(t, held[t.name])
+                planned.append((t.name, f"{uid}_{t.name}.csv", content, f"unit '{uid}'"))
+        for name, file_name, content, what in planned:
+            dest = Path("data") / file_name
+            where = f"units.{uid}.{name}"
+            relative, content = _plan_table(
+                settings.get(name), dest, content, folder, base, writes, what, where
+            )
+            settings[name] = relative
             files[relative] = hashlib.sha256(content).hexdigest()
         units[uid] = {"kind": kind, **({"label": label} if label else {}), **settings}
 
@@ -1328,8 +1404,8 @@ def spec_inputs(spec, *, base_dir=None) -> dict[str, str]:
             return _shipped_fingerprint(name)
         return _model_fingerprint(_located(ref.source, base_dir, name))
 
-    def table_digest(uid, source):
-        return _file_digest(_located(source, base_dir, f"units.{uid}.series"))
+    def table_digest(key, source):
+        return _file_digest(_located(source, base_dir, f"units.{key}"))
 
     return _inputs_of(_validate(spec), model_digest, table_digest)
 
@@ -1345,8 +1421,9 @@ def _inputs_of(doc: _Document, model_digest, table_digest) -> dict[str, str]:
     model_digest : callable
         ``model_digest(name, ref)``: the fingerprint of model ``name``.
     table_digest : callable
-        ``table_digest(unit, source)``: the sha256 of the table an influent
-        ``unit`` reads from ``source``.
+        ``table_digest(key, source)``: the sha256 of the table read from
+        ``source``, ``key`` naming it: an influent's unit name for its series,
+        ``"<unit>.<setting>"`` for another table setting (a sensor's noise).
 
     Returns
     -------
@@ -1372,6 +1449,11 @@ def _inputs_of(doc: _Document, model_digest, table_digest) -> dict[str, str]:
         if settings.get("series") is not None:
             inputs[f"table:{uid}"] = table_digest(uid, settings["series"])
             settings["series"] = "<table>"  # where the table sits does not matter
+        for t in _table_settings(kind):
+            if settings.get(t.name) is not None:
+                key = _table_key(uid, t.name)
+                inputs[f"table:{key}"] = table_digest(key, settings[t.name])
+                settings[t.name] = "<table>"
         units.append([uid, entry.kind, settings])
     connections = []
     for i, raw in enumerate(doc.connections):
@@ -1428,7 +1510,7 @@ def _combined(inputs: dict[str, str]) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def _built_fingerprint(doc: _Document, models: dict, influents: dict) -> str:
+def _built_fingerprint(doc: _Document, models: dict, influents: dict, tables: dict) -> str:
     """:func:`spec_fingerprint` of the plant :func:`plant_from_spec` built.
 
     The models and influent tables are digested as they were read (the
@@ -1446,6 +1528,9 @@ def _built_fingerprint(doc: _Document, models: dict, influents: dict) -> str:
         ``{name: CompiledModel}`` as loaded.
     influents : dict
         ``{unit: InfluentSeries}`` as built.
+    tables : dict
+        ``{"<unit>.<setting>": value}``: the other table settings as read (a
+        sensor's :class:`~aquakin.plant.noise.NoiseRecord`).
 
     Returns
     -------
@@ -1455,7 +1540,9 @@ def _built_fingerprint(doc: _Document, models: dict, influents: dict) -> str:
     inputs = _inputs_of(
         doc,
         lambda name, ref: _loaded_fingerprint(models[name]),
-        lambda uid, source: _loaded_fingerprint(influents[uid]),
+        lambda key, source: _loaded_fingerprint(
+            influents[key] if key in influents else tables[key]
+        ),
     )
     return _combined(inputs)
 
