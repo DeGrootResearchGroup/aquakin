@@ -417,13 +417,35 @@ def test_balanced_detachment_holds_the_thickness_exactly():
 
 
 def test_balanced_detachment_velocity_is_the_surface_face_velocity():
-    """The balanced law returns the velocity at the surface face (entry 0),
-    unclipped, so an inward surface velocity gives an inward detachment and the
-    thickness still does not move."""
-    for faces in (jnp.array([3.0e-5, 2.0e-5, 0.0]), jnp.array([-4.0e-6, -1.0e-6, 0.0])):
-        u_det = balanced_detachment_velocity(faces)
-        assert float(u_det) == float(faces[0])
-        assert float(thickness_derivative(faces, u_det)) == 0.0
+    """While the film grows, the balanced law returns the velocity at the
+    surface face (entry 0), so the thickness does not move."""
+    faces = jnp.array([3.0e-5, 2.0e-5, 0.0])
+    u_det = balanced_detachment_velocity(faces)
+    assert float(u_det) == float(faces[0])
+    assert float(thickness_derivative(faces, u_det)) == 0.0
+
+
+def test_balanced_detachment_lets_a_decaying_film_thin():
+    """Decay outrunning growth gives an inward surface velocity (#1333).
+
+    Detachment stops at zero rather than turning into attachment of the
+    bulk's particulates, so the thickness falls at the arriving velocity and,
+    with nothing crossing the surface, a uniform film keeps its density.
+    """
+    dz = layer_thickness(5.0e-4, N)
+    faces = advection_velocity(jnp.full((N,), -0.2 * RHO), RHO, dz)
+    u_det = surface_detachment(faces, 0.0, 5.0e-4, "balance")
+    dLdt = thickness_derivative(faces, u_det)
+    assert float(u_det) == 0.0
+    assert float(dLdt) == pytest.approx(-0.2 * 5.0e-4, rel=1e-12)
+
+    d_layers, surface_flux = advection_transport(
+        jnp.full((N, 1), RHO), jnp.zeros((1,)), faces, dLdt, dz, jnp.asarray([True])
+    )
+    assert float(surface_flux[0]) == pytest.approx(0.0, abs=1e-12 * RHO * 1e-4)
+    # The decay (-0.2 * RHO in every layer) is offset exactly by the cells'
+    # shrinking: the reaction plus this transport leaves the density unchanged.
+    np.testing.assert_allclose(np.asarray(d_layers), 0.2 * RHO, rtol=1e-10)
 
 
 def test_balanced_detachment_still_sheds_biomass_at_the_surface():
@@ -447,6 +469,47 @@ def test_balanced_detachment_still_sheds_biomass_at_the_surface():
     assert float(surface_flux[0]) == pytest.approx(float(faces[0]) * RHO, rel=1e-12)
     # Uniform production is exactly cancelled, so the film holds its density.
     np.testing.assert_allclose(np.asarray(d_layers), -0.5 * RHO, rtol=1e-10)
+
+
+@pytest.mark.parametrize("dLdt", [3.0e-6, -3.0e-6])
+def test_grid_motion_leaves_a_uniform_soluble_unchanged(dLdt):
+    """Pore water at the bulk's concentration stays there as the film moves.
+
+    The surface face sweeps ``dL_f/dt * S`` of liquid in (growing) or out
+    (thinning) and each cell dilates, which cancel exactly for a uniform
+    profile, so the layers keep their concentration and what crosses the
+    surface is the swept liquid.
+    """
+    from aquakin.integrate.biofilm_growth import grid_motion_transport  # new with #1333
+
+    S = 12.5
+    dz = layer_thickness(4.0e-4, N)
+    layers = jnp.full((N, 2), S)
+    d_layers, surface_flux = grid_motion_transport(
+        layers, jnp.full((2,), S), dLdt, dz, jnp.asarray([True, False])
+    )
+    np.testing.assert_allclose(np.asarray(d_layers), 0.0, atol=1e-12 * S * abs(dLdt) / 4.0e-4)
+    assert float(surface_flux[0]) == pytest.approx(-dLdt * S, rel=1e-12)
+    assert float(surface_flux[1]) == 0.0  # the masked species is not moved
+
+
+def test_grid_motion_conserves_soluble_mass_on_a_shrinking_film():
+    """The film's soluble mass ``sum(S) * dz`` changes only by what crosses the
+    surface, for any profile (#1333): without the grid terms it moved by
+    ``(dL_f/dt) * mean(S)`` with nothing crossing."""
+    from aquakin.integrate.biofilm_growth import grid_motion_transport  # new with #1333
+
+    thickness, dLdt = 4.0e-4, -5.0e-6
+    dz = layer_thickness(thickness, N)
+    layers = jnp.linspace(30.0, 2.0, N)[:, None]
+    d_layers, surface_flux = grid_motion_transport(
+        layers, jnp.asarray([40.0]), dLdt, dz, jnp.asarray([True])
+    )
+    # d/dt of sum(S_i * L_f / n) = (dL_f/dt / n) sum(S) + dz sum(dS/dt).
+    d_mass = dLdt / N * float(jnp.sum(layers)) + float(dz * jnp.sum(d_layers))
+    assert d_mass == pytest.approx(-float(surface_flux[0]), rel=1e-12)
+    # A thinning film returns its surface layer's pore water to the bulk.
+    assert float(surface_flux[0]) == pytest.approx(-dLdt * 30.0, rel=1e-12)
 
 
 def test_surface_detachment_dispatches_the_rate_driven_laws():

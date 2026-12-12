@@ -44,6 +44,7 @@ from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
 
+from aquakin.core.kernels import safe_pow
 from aquakin.core.ph_solver import (
     _conditional_constants,
     _log10_gamma,
@@ -278,7 +279,10 @@ def build_precipitation_derived_fn(
                 r_factor = jnp.tanh(si * jnp.log(10.0) / (2.0 * nu))
             else:
                 ratio = jnp.power(10.0, si)
-                sigma = jnp.power(ratio, 1.0 / nu) - 1.0
+                # safe_pow: with every ion at zero, 10**si underflows to exactly
+                # 0, where the root's derivative is infinite and the Jacobian
+                # all NaN; the guard keeps every value and gives derivative 0.
+                sigma = safe_pow(ratio, 1.0 / nu) - 1.0
                 r_factor = jnp.sign(sigma) * jnp.power(jnp.abs(sigma), order)
             out[f"SI_{name}"] = si
             out[f"R_{name}"] = r_factor

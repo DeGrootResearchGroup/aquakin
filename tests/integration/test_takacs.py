@@ -8,6 +8,7 @@ import aquakin
 from aquakin.core.tracing import is_traced
 from aquakin.plant import Plant
 from aquakin.plant.influent import InfluentSeries
+from aquakin.plant.streams import Stream
 from aquakin.plant.takacs import TakacsClarifier
 
 
@@ -854,3 +855,49 @@ def test_takacs_solve_is_jittable_and_differentiable(asm1):
     fd = (float(loss(p0.at[k].add(h))) - float(loss(p0.at[k].add(-h)))) / (2 * h)
     assert fd != 0.0
     assert float(g_default[k]) == pytest.approx(fd, rel=1e-5)
+
+
+def test_lumped_outlets_carry_the_blanket_when_the_feed_has_no_solids(asm1):
+    """With a solids-free feed the lumped-TSS outlets had no feed composition to
+    scale and carried no solids, while the settler state still lost the solids
+    its outlets draw: the mass vanished. The TSS the outlets carry now equals
+    what the blanket loses (the layers only exchange solids among themselves),
+    each outlet at its boundary layer's TSS."""
+    names = list(asm1.species)
+    clar = TakacsClarifier(name="c", model=asm1, area=1500.0, height=4.0,
+                           underflow_Q=18831.0, composition_mode="lumped_tss")
+    blanket = jnp.asarray(np.linspace(6000.0, 10.0, clar.n_layers))
+    clear = np.zeros(len(names))
+    clear[names.index("SS")], clear[names.index("SNH")] = 50.0, 20.0
+    feed = {"inlet": Stream(
+        Q=jnp.asarray(36892.0), C=jnp.asarray(clear), model=asm1)}
+    out = clar.compute_outputs(jnp.asarray(0.0), blanket, feed, None)
+    layer_volume = 1500.0 * 4.0 / clar.n_layers
+    blanket_loss = -float(np.sum(np.asarray(clar.rhs(jnp.asarray(0.0), blanket, feed, None))))
+    blanket_loss *= layer_volume
+
+    def tss(C):
+        return float(np.sum(np.asarray(C)[clar._part_indices] * np.asarray(clar._factors_arr)))
+
+    leaving = sum(float(s.Q) * tss(s.C) for s in out.values())
+    assert leaving == pytest.approx(blanket_loss, rel=1e-10)
+    assert tss(out["underflow"].C) == pytest.approx(6000.0, rel=1e-12)
+    assert tss(out["overflow"].C) == pytest.approx(10.0, rel=1e-12)
+
+
+def test_lumped_outlets_fall_back_to_the_tss_factor_when_the_defaults_hold_no_solids(
+    sbr_model,
+):
+    """A model whose default concentrations hold no solids gives no default
+    composition to discharge a blanket at, so a unit of TSS is shared equally
+    among the species that count towards it: with B alone (TSS factor 2) the
+    outlets carry B at half the boundary layer's TSS."""
+    clar = TakacsClarifier(name="c", model=sbr_model, area=10.0, height=2.0, underflow_Q=1.0,
+                           particulate_species=["B"], tss_factors={"B": 2.0},
+                           composition_mode="lumped_tss", n_layers=4, feed_layer=1)
+    blanket = jnp.asarray([400.0, 300.0, 200.0, 100.0])
+    feed = {"inlet": Stream(Q=jnp.asarray(2.0), C=jnp.asarray([5.0, 0.0]), model=sbr_model)}
+    out = clar.compute_outputs(jnp.asarray(0.0), blanket, feed, None)
+    B = sbr_model.species_index["B"]
+    assert float(out["underflow"].C[B]) == pytest.approx(200.0, rel=1e-12)
+    assert float(out["overflow"].C[B]) == pytest.approx(50.0, rel=1e-12)

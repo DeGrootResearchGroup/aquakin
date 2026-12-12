@@ -307,6 +307,10 @@ class Aeration:
                 raise ValueError(f"Aeration {name} must be >= 0, got {getattr(self, name)}.")
         if self.kla_theta <= 0.0:
             raise ValueError(f"Aeration kla_theta must be > 0, got {self.kla_theta}.")
+        if not self.kla_min <= self.kla_max:
+            raise ValueError(
+                f"Aeration kla_min ({self.kla_min}) must not exceed kla_max ({self.kla_max})."
+            )
 
     @property
     def is_closed_loop(self) -> bool:

@@ -206,7 +206,12 @@ the map.
 
 `characterize_influent` splits the aggregate measurements a laboratory reports
 (total COD, TKN, ammonia, alkalinity, and optionally filtered COD) into the
-ASM1 states, with the fractions in `InfluentFractions`. `read_influent_csv`
+ASM1 states, with the fractions in `InfluentFractions`. The nitrogen left
+after ammonia, soluble organic N and the nitrogen of the biomass, endogenous
+products and inert particulates (each at the model's own composition) goes to
+`XND`, so `derived_TKN` of the states gives back the measured TKN; when ammonia
+leaves too little for that, `XND` is set to zero with a warning.
+`read_influent_csv`
 reads a time series, and its `column_map=` names your file's own columns, so a
 laboratory or SCADA export is read as it stands; aggregate columns are
 fractionated row by row.

@@ -142,6 +142,21 @@ def test_temperature_shifts_pH():
     assert abs(pH_20 - pH_10) > 1e-3
 
 
+def test_phosphoric_acid_pka1_at_35C_follows_the_nist_thermodynamics():
+    """pKa1(35 C) - pKa1(25 C) of H3PO4 from the NIST-evaluated quantities of
+    Goldberg, Kishore & Lennen (2002): dH = -8.0 kJ/mol and dCp = -141 J/(K mol),
+    integrated with the heat-capacity term. The solver's constant-dH van't Hoff
+    form drops the dCp term, which moves the shift by 0.004; 0.01 bounds that.
+    """
+    R, T0, T = 8.314462618, 298.15, 308.15
+    dH, dCp = -8000.0, -141.0
+    ln_K_shift = -dH / R * (1.0 / T - 1.0 / T0) + dCp / R * (T0 / T - 1.0 + np.log(T / T0))
+    expected_shift = -ln_K_shift / np.log(10.0)  # 0.049
+    pk = {T_: -float(jnp.log10(equilibrium_constants(jnp.asarray(T_))["po4_1"])) for T_ in (T0, T)}
+    assert pk[T0] == pytest.approx(2.16, abs=1e-12)
+    assert pk[T] - pk[T0] == pytest.approx(expected_shift, abs=0.01)
+
+
 def test_gradient_is_finite_and_matches_fd():
     # d(pH)/d(total ammonia): adding base (NH3 buffer) should be smooth.
     def f(nh):
@@ -580,3 +595,39 @@ def test_activity_ionic_strength_does_not_double_count_strong_cations():
     pH_offset = float(fn_offset(jnp.array([0.0, co2]), None, cond, 0)["pH"])
     assert np.isfinite(pH_state)
     assert pH_state == pytest.approx(pH_offset, abs=1e-9)
+
+
+@pytest.mark.parametrize("activity_model", ["none", "davies"])
+@pytest.mark.parametrize(
+    "inputs",
+    [
+        {"tot_ammonia": jnp.nan},
+        {"T_kelvin": jnp.nan},
+        {"strong_anion_eq": jnp.inf},
+        {"z_cation_eq": -jnp.inf},
+        {"tot_carbonate": jnp.inf},
+    ],
+    ids=["ammonia-nan", "T-nan", "anion-inf", "cation-minus-inf", "carbonate-inf"],
+)
+def test_a_non_finite_input_gives_nan_not_the_bracket_edge(inputs, activity_model):
+    """A NaN or infinite input has no charge-balance root; the solver once
+    returned its bracket edge (pH 40 or -20) as a finite answer, so a NaN
+    temperature saturated every pH switch (#1341). It now propagates NaN, in
+    the pH and the ionic strength alike."""
+    ph, ionic = solve_ph(**inputs, activity_model=activity_model, return_ionic_strength=True)
+    assert np.isnan(float(ph))
+    assert np.isnan(float(ionic))
+
+
+def test_a_non_finite_element_leaves_its_neighbours_and_their_gradient_unchanged():
+    """The NaN of one broadcast element does not reach another, in value or in
+    the (IFT) derivative, which is the one an unbatched solve gives."""
+    totals = jnp.array([1e-3, jnp.nan, 2e-3])
+    ph = solve_ph(tot_carbonate=totals, z_cation_eq=1e-3)
+    single = [float(solve_ph(tot_carbonate=c, z_cation_eq=1e-3)) for c in (1e-3, 2e-3)]
+    assert float(ph[0]) == single[0] and float(ph[2]) == single[1]
+    assert np.isnan(float(ph[1]))
+    jac = jax.jacfwd(lambda c: solve_ph(tot_carbonate=c, z_cation_eq=1e-3))(totals)
+    grad0 = jax.grad(lambda c: solve_ph(tot_carbonate=c, z_cation_eq=1e-3))(1e-3)
+    assert float(jac[0, 0]) == pytest.approx(float(grad0), rel=1e-12)
+    assert float(jac[2, 0]) == 0.0 and float(jac[0, 2]) == 0.0

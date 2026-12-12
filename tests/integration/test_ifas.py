@@ -665,6 +665,157 @@ def test_the_two_thickness_modes_remain_independent(bm1_model):
     assert abs(predicted_thickness - pinned_thickness) > 0.1 * pinned_thickness
 
 
+def test_a_decaying_film_under_the_balance_law_thins_at_its_density(bm1_model):
+    """A starved film under ``"balance"`` shrinks; it does not empty in place.
+
+    Lysis with no growth makes the surface velocity inward. Detachment used to
+    follow it inward, drawing the sterile bulk in at the surface, so the film
+    lost density from the surface down at a pinned thickness (#1333: the
+    surface layer at 544 of 10 000 after a day). Detachment now stops at zero,
+    so the thickness falls at ``k_H * L_f`` and every layer stays at the density.
+    """
+    model = bm1_model
+    unit = _growing(
+        model,
+        biofilm_thickness=1.0e-4,
+        n_layers=8,
+        detachment_law="balance",
+        detachment_rate=0.0,
+        biofilm_initial=model.concentrations({"XH": 1.0e4, "SS": 0.0, "SO2": 10.0}),
+    )
+    plant = Plant("g", time_unit="d")
+    plant.add_unit(unit)
+    plant.add_influent("feed", model.influent({"SS": 0.0, "SO2": 10.0}, Q=5000.0), to="r.in")
+    # The bulk starts as starved as the film (the unit seeds it at the model
+    # default), so nothing grows and the thinning is lysis alone.
+    y0 = plant.initial_state().at[model.species_index["SS"]].set(0.0)
+    sol = plant.solve(t_span=(0.0, 1.0), y0=y0, t_eval=jnp.asarray([1.0]))
+
+    rows, thickness = unit._split(jnp.asarray(np.asarray(sol.state)[-1]))
+    layers = np.asarray(rows)[1:, model.species_index["XH"]]
+    np.testing.assert_allclose(layers, 1.0e4, rtol=1e-6)
+    # Lysis at k_H = 0.4/d (bm1_biofilm.yaml) thins the film exponentially.
+    assert float(thickness) == pytest.approx(1.0e-4 * np.exp(-0.4), rel=1e-4)
+
+
+def _shrinking_decay_film(model, **kw):
+    """A -> B with A soluble and B the attached matrix, thinning under
+    quadratic detachment, for the soluble-conservation checks of #1333."""
+    base = dict(
+        name="r",
+        model=model,
+        volume=2.0,
+        input_port_names=["in"],
+        specific_surface_area=400.0,
+        fill_fraction=0.5,
+        biofilm_thickness=2.0e-4,
+        n_layers=6,
+        diffusivity=1.0e-5,
+        boundary_layer=1.0e-4,
+        conditions={"T": 293.15},
+        soluble_mask=jnp.array([True, False]),
+        dynamic_thickness=True,
+        biofilm_density=1.0e4,
+        detachment_law="quadratic",
+        detachment_rate=2.0e5,
+        biofilm_initial=jnp.array([50.0, 1.0e4]),
+    )
+    base.update(kw)
+    return IFASUnit(**base)
+
+
+@pytest.mark.parametrize("scheme", ["upwind", "limited"])
+def test_a_moving_film_conserves_its_soluble_species(sbr_model, scheme):
+    """The unit's inventory changes only by reaction while ``L_f`` moves.
+
+    With no flow, d/dt of ``V (C_bulk + A_V dz sum(C_layers))`` must be the
+    reaction alone: ``-k`` times A's inventory for A, ``+k`` for B. The
+    particulates always closed; the solubles were off by exactly
+    ``V A_V (dL_f/dt / n) sum(A_layers)`` (#1333: -51.1 against -0.855).
+    """
+    model = sbr_model
+    n = 6
+    unit = _shrinking_decay_film(model, advection_scheme=scheme)
+    y = np.asarray(unit.initial_state()).copy()
+    rows = y[:-1].reshape(n + 1, 2)
+    rows[0] = [3.0, 7.0]
+    rows[1:, 0] = 50.0 * np.random.default_rng(1).uniform(0.2, 1.0, n)
+    y[:-1] = rows.reshape(-1)
+    still = {"in": Stream(Q=jnp.asarray(0.0), C=jnp.zeros(2), model=model)}
+    d = np.asarray(unit.rhs(jnp.asarray(0.0), jnp.asarray(y), still, model.default_parameters()))
+    d_rows, dLdt = d[:-1].reshape(n + 1, 2), d[-1]
+    assert dLdt < -1e-3  # the film is thinning fast
+
+    volume, area_per_volume, thickness = 2.0, 200.0, y[-1]
+    d_inventory = volume * (
+        d_rows[0]
+        + area_per_volume * (dLdt / n * rows[1:].sum(0) + thickness / n * d_rows[1:].sum(0))
+    )
+    k = 0.1
+    reacted = volume * k * (rows[0, 0] + area_per_volume * thickness / n * rows[1:, 0].sum())
+    np.testing.assert_allclose(d_inventory, [-reacted, reacted], rtol=1e-9)
+
+
+def test_a_thinning_film_closes_the_plant_mass_balance(sbr_model):
+    """``plant.mass_balance`` closes over a thickness transient (#1333).
+
+    COD is conserved by A -> B, so inflow = outflow + accumulation. The film
+    thins by 2% over the run; before the fix the pore water it gave up
+    vanished, leaving 2.2e-3 of the inflow unaccounted. What remains (4e-5) is
+    the trapezoid rule over 401 saved times on a reaction with a 10 s time
+    constant, so the bound sits between the two.
+    """
+    model = sbr_model
+    unit = _shrinking_decay_film(model, detachment_rate=5.0)  # per (m s)
+    plant = Plant("g", time_unit="s")
+    plant.add_unit(unit)
+    plant.add_influent("feed", model.influent({"A": 50.0}, Q=1.0e-3), to="r.in")
+    sol = plant.solve(
+        t_span=(0.0, 20.0), y0=plant.initial_state(), t_eval=jnp.linspace(0.0, 20.0, 401)
+    )
+    thickness = np.asarray(sol.state)[:, -1]
+    assert thickness[-1] < 0.985 * thickness[0]
+    cod = plant.mass_balance(sol, components=("COD",))["COD"]
+    assert cod.inflow == pytest.approx(1.0, rel=1e-12)
+    assert abs(cod.relative_imbalance) < 2.0e-4
+
+
+@pytest.mark.parametrize("seed_substrate", [30.0, 0.0])
+def test_the_balance_law_pattern_covers_both_branches(bm1_model, seed_substrate):
+    """The coupling pattern covers a growing and a thinning balanced film.
+
+    Under ``"balance"`` detachment follows the surface velocity while it is
+    outward and stops at zero when it is inward, and the AD probe only sees
+    the branch the seed is on. The Jacobian at a state on the other branch
+    must still lie inside the declared pattern, or the coloured Jacobian
+    drops entries silently.
+    """
+    model = bm1_model
+    unit = _growing(
+        model,
+        n_layers=6,
+        detachment_law="balance",
+        detachment_rate=0.0,
+        biofilm_initial=model.concentrations({"XH": 1.0e4, "SS": seed_substrate, "SO2": 10.0}),
+    )
+    y = np.asarray(unit.initial_state()).copy()
+    rows = y[:-1].reshape(7, -1)
+    ss = model.species_index["SS"]
+    # The other branch: substrate everywhere on a starved seed, none on a fed one.
+    rows[:, ss] = np.linspace(5.0, 30.0, 7) if seed_substrate == 0.0 else 0.0
+    y[:-1] = rows.reshape(-1)
+    inflow = {"in": Stream(Q=jnp.asarray(0.02), C=model.default_concentrations(), model=model)}
+    params = model.default_parameters()
+    rhs = lambda s: unit.rhs(jnp.asarray(0.0), s, inflow, params)
+    dLdt = float(rhs(jnp.asarray(y))[-1])
+    assert (dLdt == 0.0) if seed_substrate == 0.0 else (dLdt < 0.0)
+
+    jacobian = np.asarray(jax.jacfwd(rhs)(jnp.asarray(y)))
+    pattern = np.asarray(unit.coupling_pattern().self_pattern)
+    missing = (jacobian != 0.0) & ~pattern
+    assert not missing.any(), f"{int(missing.sum())} Jacobian entries outside the pattern"
+
+
 # --- mixing within the biofilm matrix ----------------------------------------
 
 
@@ -946,3 +1097,25 @@ def test_grad_through_a_film_on_the_limited_scheme_matches_fd(bm3_biofilm_model)
     fd = (float(coverage(0.63 + h)) - float(coverage(0.63 - h))) / (2 * h)
     assert abs(fd) > 0.0
     assert grad == pytest.approx(fd, rel=1e-4)
+
+
+def test_the_mass_balance_counts_the_reactions_in_the_film(asm1):
+    """The balance's gas term integrates each unit's reaction term, and the
+    tank's took only the bulk: denitrification and oxidation in the film never
+    reached it, leaving 14 % of the nitrogen unaccounted. With the film's
+    reactions counted (each layer weighted by the film volume it holds) COD and
+    N close to the trapezoid sampling error of a 2.5-minute grid over a day's
+    transient (1.3e-3 and 1.6e-3; four times finer gives 1.5e-4 and 2.0e-4)."""
+    from aquakin.plant import Aeration, Plant
+
+    tank = _ifas(asm1, aeration=Aeration(kla=120.0),
+                 biofilm_initial=asm1.concentrations({"XB_H": 3000.0, "XB_A": 500.0}))
+    plant = Plant("p", time_unit="d")
+    plant.add_unit(tank)
+    plant.add_influent("feed", asm1.influent(
+        {"SS": 69.5, "XS": 202.32, "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0,
+         "SNO": 10.0}, Q=1000.0), to="r.in")
+    sol = plant.solve(t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 401))
+    mb = plant.mass_balance(sol, components=("COD", "N"))
+    assert abs(mb["COD"].relative_imbalance) < 3e-3
+    assert abs(mb["N"].relative_imbalance) < 3e-3

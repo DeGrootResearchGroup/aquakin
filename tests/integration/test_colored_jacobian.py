@@ -953,3 +953,121 @@ def test_the_kinetic_pattern_includes_couplings_through_derived_conditions():
     for _ in range(8):
         J = np.asarray(jac(jnp.asarray(base * 10.0 ** rng.uniform(-1.0, 1.0, base.size))))
         assert not np.any((J != 0.0) & ~pattern), "a nonzero outside the pattern"
+
+
+def test_the_pattern_includes_couplings_through_an_equilibrium_mineral():
+    """An equilibrium-mode mineral relaxes toward ``Xeq_<name>``, the amount an
+    algebraic equilibrium solve over its ions and solids gives. That amount is
+    flat in its ions wherever the mineral is undersaturated, so a derivative of
+    the derived conditions at one state missed ``d(X_FePO4)/d(S_PO4)`` and the
+    like, which are full-size at the default state. The pattern must cover the
+    dense ``d(dC/dt)/dC`` there and at states spread over two decades, and the
+    coloured Jacobian built from it must equal the dense one."""
+    from aquakin.integrate.colored_jacobian import (
+        StructuredJacobian,
+        structural_sparsity_pattern,
+    )
+
+    net = aquakin.load_model("precipitation_metal_phosphate_equilibrium")
+    pattern = structural_sparsity_pattern(net)
+    p = net.default_parameters()
+    cond = net.default_conditions().fields
+
+    def f(c):
+        return net.dCdt(c, p, cond, 0)
+
+    jac = jax.jit(jax.jacfwd(f))
+    structured = StructuredJacobian.from_pattern(pattern)
+    colored = jax.jit(lambda c: structured(f, c))
+    c0 = np.asarray(net.default_concentrations())
+    rng = np.random.default_rng(1)
+    states = [c0] + [c0 * np.exp(rng.normal(0.0, 1.0, c0.size)) for _ in range(8)]
+    for c in states:
+        J = np.asarray(jac(jnp.asarray(c)))
+        assert not np.any((J != 0.0) & ~pattern), "a nonzero outside the pattern"
+        np.testing.assert_allclose(
+            np.asarray(colored(jnp.asarray(c))), J, rtol=0, atol=1e-12 * np.abs(J).max()
+        )
+
+
+def _saturated_do_loop(model):
+    """Two tanks in a recycle loop, the first aerated by a PI loop sensing the
+    second (gain 200, so the output sits at a limit at the default state and at
+    the perturbed states the stable-adjoint pattern is checked at, and leaves it
+    during the solve). Five states: two tanks and the controller's integral."""
+    from aquakin.plant import Aeration, CSTRUnit, MixerUnit, Plant, RatioSplitter
+    from tests.helpers import constant_feed
+
+    plant = Plant("do_loop", time_unit="s")
+    plant.add_unit(MixerUnit(name="mix", input_port_names=["a", "b"], model=model))
+    aeration = Aeration(do_setpoint=0.8, species="A", do_sat=2.0, Kp=200.0, Ti=5.0, Tt=2.0,
+                        kla_offset=0.2, kla_min=0.0, kla_max=1.0, sensor="t2")
+    for name, volume, aer in (("t1", 100.0, aeration), ("t2", 50.0, None)):
+        plant.add_unit(CSTRUnit(name=name, model=model, volume=volume, input_port_names=["in"],
+                                conditions={"T": 293.15}, aeration=aer))
+    plant.add_unit(RatioSplitter(name="sp", model=model,
+                                 output_port_ratios={"rec": 0.5, "out": 0.5}))
+    plant.connect("mix.out", "t1.in")
+    plant.connect("t1.out", "t2.in")
+    plant.connect("t2.out", "sp.in")
+    plant.connect("sp.rec", "mix.b")
+    plant.add_influent("feed", constant_feed(model, t_end=1e6), to="mix.a")
+    return plant
+
+
+@pytest.mark.slow  # ~40 s: two uncached stable-adjoint compiles and the coloured build
+def test_colored_adjoint_gradient_through_a_saturated_do_loop(simple_model):
+    """The coloured stable-adjoint gradient through a DO loop saturated at the
+    pattern's probe states equals the dense one and a central finite
+    difference (#1314). The controller-to-tank coupling passes through the PI
+    output's clip, so a probe-only pattern missed it and the gradient was off
+    by about 0.5 %; the signal bus is now in the structural pattern. The fast
+    tier checks the pattern itself (``test_signal_couplings_...``)."""
+    from aquakin.integrate._common import IntegratorConfig
+
+    plant = _saturated_do_loop(simple_model)
+    p0 = plant.default_parameters()
+    names = plant.parameter_names()
+    idx = [0, names.index("t1_aeration.setpoint"), names.index("sp.rec")]
+
+    def loss(q, colored):
+        sol = plant.solve((0.0, 60.0), params=q, rtol=1e-8,
+                          integrator=IntegratorConfig(colored_jacobian=colored))
+        return sol.state[-1][0]
+
+    colored = np.asarray(jax.grad(lambda q: loss(q, True))(p0))[idx]
+    dense = np.asarray(jax.grad(lambda q: loss(q, False))(p0))[idx]
+    assert plant._colored._adjoint_builder[2] is True       # the coloured backward ran
+    # Two routes through one discrete solve: equal to round-off.
+    np.testing.assert_allclose(colored, dense, rtol=1e-7)
+    h = 1e-6
+    fd = np.array([(float(loss(p0.at[j].add(h), False)) - float(loss(p0.at[j].add(-h), False)))
+                   / (2 * h) for j in idx])
+    # A central difference of an rtol = 1e-8 solve at step 1e-6: error ~1e-8 / 1e-6.
+    np.testing.assert_allclose(colored, fd, rtol=1e-4)
+
+
+def test_signal_couplings_of_a_do_loop_are_in_the_structural_pattern(simple_model):
+    """The structural pattern holds every entry the DO loop creates, whatever
+    the state: tank 1 (aerated) depends on the controller's integral and on
+    tank 2 (sensed), and no other row gains an entry from the signal. This is
+    the entry a probe at a saturated state reads as zero (#1314)."""
+    from aquakin.plant.colored import signal_coupling_pattern
+
+    plant = _saturated_do_loop(simple_model)
+    plant.initial_state()                                    # builds the layout
+    layout = plant._state_layout
+    controller = next(n for n, (_, size) in layout.items() if size and n not in ("t1", "t2"))
+    expected = np.zeros((5, 5), dtype=bool)
+    rows = slice(*_span(layout["t1"]))
+    for source in (controller, "t2"):
+        expected[rows, slice(*_span(layout[source]))] = True
+    np.testing.assert_array_equal(signal_coupling_pattern(plant), expected)
+    structural = plant._colored._structural_plant_pattern()
+    assert structural[rows, slice(*_span(layout[controller]))].all()
+
+
+def _span(entry):
+    """``(start, stop)`` of a ``(offset, size)`` state-layout entry."""
+    offset, size = entry
+    return offset, offset + size

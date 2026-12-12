@@ -132,19 +132,20 @@ import aquakin
 from aquakin.plant.bsm import build_bsm1
 
 model = aquakin.load_model("asm1")
-plant = build_bsm1(model)            # 5 reactors + secondary clarifier + recycles
+plant = build_bsm1(model)            # 5 reactors + clarifier + recycles, on BSM1's ASM1 parameters
 plant.add_influent("feed", model.influent(
     {"SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
      "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0}, Q=18446.0))
 
-ss = plant.run_to_steady_state()     # integrate until the plant settles
+# integrate until the plant settles, held to a strict steady-state test
+ss = plant.run_to_steady_state(criterion="scaled_residual", tol=1e-7)
 eff = plant.stream(ss.solution, "effluent")
-eff.final_named(["SNH", "SNO"])      # {'SNH': 0.47, 'SNO': 11.6} g N/m³
+eff.final_named(["SNH", "SNO"])      # {'SNH': 1.73, 'SNO': 10.4} g N/m³, the published values
 ```
 
 <!-- invisible-code-block: python
 effluent = eff.final_named(["SNH", "SNO"])
-assert round(effluent["SNH"], 2) == 0.47 and round(effluent["SNO"], 1) == 11.6
+assert round(effluent["SNH"], 2) == 1.73 and round(effluent["SNO"], 1) == 10.4
 -->
 
 From there you can:

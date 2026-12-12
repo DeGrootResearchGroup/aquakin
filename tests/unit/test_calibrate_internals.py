@@ -1682,14 +1682,14 @@ def test_priors_resolve_alike_for_calibrate_and_fisher():
     free = ["muH", "KS"]
     explicit = {"KS": (10.0, 1.0), "bH": (0.6, 0.1)}
     given = aquakin.PriorConfig(extra=explicit)
-    active, mean, std, mask = _resolve_priors(model.parameter_priors, free, given)
+    active, mean, std, mask = _resolve_priors(model, free, given)
     assert active == {"muH": model.parameter_priors["muH"], "KS": (10.0, 1.0)}
     np.testing.assert_array_equal(mask, [1.0, 1.0])
     explicit_only = aquakin.PriorConfig(extra=explicit, use_model=False)
-    assert _resolve_priors(model.parameter_priors, free, explicit_only)[0] == {"KS": (10.0, 1.0)}
-    assert _resolve_priors(model.parameter_priors, free, None)[0] == {}
+    assert _resolve_priors(model, free, explicit_only)[0] == {"KS": (10.0, 1.0)}
+    assert _resolve_priors(model, free, None)[0] == {}
     with pytest.raises(TypeError, match=r"priors= takes an aquakin\.PriorConfig or None, not dict"):
-        _resolve_priors(model.parameter_priors, free, explicit)
+        _resolve_priors(model, free, explicit)
     reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(1, T=293.15))
     experiment = aquakin.Experiment(
         C0=model.default_concentrations(), t_obs=jnp.array([1.0]), observed_species=["SS"], sigma=1.0

@@ -173,18 +173,25 @@ def test_input_validation(decay_reactor, decay_params):
         aquakin.fisher_information(decay_reactor, _design(reactor=other), ["A_to_B.k"])
 
 
-def test_priors_on_fixed_parameters_are_ignored(decay_reactor, decay_params):
-    """A prior on a parameter that is not estimated contributes nothing."""
-    kw = dict(params=decay_params, transforms={"A_to_B.k": "positive_log"})
-    data = aquakin.fisher_information(decay_reactor, _design(), ["A_to_B.k"], **kw)
+def test_priors_on_fixed_parameters_are_ignored(zero_order_pair):
+    """A prior on a parameter that is not estimated contributes nothing: the
+    information about ``k1`` alone is the closed form ``sum t^2 / sigma^2``.
+    (A prior naming no parameter of the model is refused:
+    ``test_calibration_inputs_and_scaling``.)"""
+    _model, reactor = zero_order_pair
+    t_obs = np.linspace(1.0, 5.0, 9)
+    ex = Experiment(jnp.zeros(2), t_obs, np.array([0.2, 1e7]), observed_species=["B", "D"])
+    kw = dict(params=jnp.asarray([1.3, 1e9]), transforms={"r1.k1": "none"})
+    data = aquakin.fisher_information(reactor, ex, ["r1.k1"], **kw)
     with_prior = aquakin.fisher_information(
-        decay_reactor,
-        _design(),
-        ["A_to_B.k"],
-        priors=aquakin.PriorConfig(extra={"not_free.k": (1.0, 0.1)}),
+        reactor,
+        ex,
+        ["r1.k1"],
+        priors=aquakin.PriorConfig(extra={"r2.k2": (1.0, 0.1)}),
         **kw,
     )
     np.testing.assert_allclose(with_prior.matrix, data.matrix, rtol=1e-12)
+    np.testing.assert_allclose(data.matrix, [[np.sum(t_obs**2) / 0.2**2]], rtol=1e-8)
 
 
 def test_initial_pools_only(decay_reactor, decay_params):

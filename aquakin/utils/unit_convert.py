@@ -9,7 +9,13 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from aquakin.utils.unit_parse import _CURRENCY_TOKENS, _PREFIXED_SYMBOLS, Dimension, parse_units
+from aquakin.utils.unit_parse import (
+    _CURRENCY_TOKENS,
+    _PREFIXED_SYMBOLS,
+    _SCALED_SYMBOLS,
+    Dimension,
+    parse_scaled_units,
+)
 
 # --- scale-aware comparison ---------------------------------------------------
 
@@ -33,6 +39,22 @@ _TO_BASE = {
     "min": ("s", 1, 60.0),
     "bar": ("Pa", 1, 1.0e5),
 }
+
+
+def _scaled_row(unit: str, factor: Fraction) -> tuple:
+    """The ``_TO_BASE`` row of ``factor`` times ``unit``.
+
+    A base unit (``m`` for ``mm``) takes the factor alone; a scaled one (``L``
+    for ``mL``) composes with its own row, its factor read from its decimal
+    spelling so the product stays an exact fraction.
+    """
+    if unit not in _TO_BASE:
+        return unit, 1, factor
+    base, exponent, unit_factor = _TO_BASE[unit]
+    return base, exponent, factor * Fraction(repr(unit_factor))
+
+
+_TO_BASE.update({sym: _scaled_row(*row) for sym, row in _SCALED_SYMBOLS.items()})
 
 
 def to_base_units(dim: Dimension) -> tuple[Dimension, float]:
@@ -67,12 +89,14 @@ def _comparable(a: str, b: str):
     """Parse two unit strings into ``((base_a, factor_a), (base_b, factor_b))``
     for comparison, dropping the chemical currencies unless both state one;
     ``None`` when either string is blank or unparseable."""
-    da, db = parse_units(a), parse_units(b)
-    if da is None or db is None:
+    pa, pb = parse_scaled_units(a), parse_scaled_units(b)
+    if pa is None or pb is None:
         return None
+    (da, scale_a), (db, scale_b) = pa, pb
     if not (_has_currency(da) and _has_currency(db)):
         da, db = _drop_currency(da), _drop_currency(db)
-    return to_base_units(da), to_base_units(db)
+    (base_a, fa), (base_b, fb) = to_base_units(da), to_base_units(db)
+    return (base_a, fa * scale_a), (base_b, fb * scale_b)
 
 
 def conversion_factor(from_unit: str, to_unit: str) -> float | None:

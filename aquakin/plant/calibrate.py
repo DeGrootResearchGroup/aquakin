@@ -542,7 +542,7 @@ def _per_dataset_inputs(y0, t_span, sigma, multi: bool, n_datasets: int):
         span_list = list(t_span)
     else:
         span_list = [t_span] * n_datasets
-    sigma_list = _sigma_per_dataset(sigma, n_datasets)
+    sigma_list = _sigma_per_dataset(sigma, n_datasets, multi)
     return y0_list, span_list, sigma_list
 
 
@@ -634,7 +634,7 @@ def _plant_datasets(per_dataset, C0_list, n_observed: int, loss):
         if span_i is None:
             span_i = (float(tobs_i[0]), float(tobs_i[-1]))
         tspan_i = (float(span_i[0]), float(span_i[1]))
-        sig_i = _coerce_sigma(sigma_list[ds])
+        sig_i = _coerce_sigma(sigma_list[ds], obs_i, f"dataset {ds}")
         digest_parts += [obs_i, sig_i, tobs_i]
         obs_parts += [obs_i, tobs_i]
         datasets.append(
@@ -724,9 +724,7 @@ def _resolve_plant_problem(
     # state (multi-batch or free-IC); otherwise it uses its fixed ``y0``.
     use_c0_as_y0 = multi or bool(m_ic)
 
-    active_priors, prior_mean, prior_std, prior_mask = _resolve_priors(
-        ns.parameter_priors, free_params, priors
-    )
+    active_priors, prior_mean, prior_std, prior_mask = _resolve_priors(ns, free_params, priors)
 
     sigma_estimate = _is_sigma_estimate(sigma)
     # Each output's noise is estimated from its observed (non-NaN) entries.

@@ -106,9 +106,9 @@ is authored. The contract below is what the nodes must keep.
   `log(1 + [X]/K)`). Do not "fix" it to a finite value.
 - **`sqrt([X])` and `[X] ** 0.5` must agree**, which is why `**` is guarded
   too. `safe_pow` fires only at an exactly-zero base with an exponent below one
-  and computes that branch under `stop_gradient`, so it changes no value. The
-  `powc` kernel in `core/vector_kernel.py` addresses a different NaN (the generic
-  `pow` JVP's `log(base)` term) and is not a substitute.
+  and computes that branch under `stop_gradient`, so it changes no value.
+  It also keeps a traced exponent's tangent off `log(base)` at a non-positive
+  base (a zero tangent times NaN is NaN): keep that guard there, not in a kernel.
 - **Put a guarded numeric in `core/kernels.py` when a second language will
   evaluate it**, and nowhere else: the same spelling must mean the same thing in
   every language. `core/time_expr.py` binds `sqrt` and `log` to these, not to
@@ -122,11 +122,9 @@ is authored. The contract below is what the nodes must keep.
 
 ### One tokenizer, three languages (`core/lexer.py`)
 
-aquakin reads three expression languages: rate expressions (`core/parser.py`),
-expressions of time (`core/time_expr.py`) and measure expressions
-(`plant/measures.py`). Control laws (`plant/control_law.py`) are the time
-language's `ClosureParser` with other leaves. Their grammars and leaf rules
-differ on purpose; how text becomes tokens does not.
+The languages (rate `core/parser.py`, time `core/time_expr.py`, measure
+`plant/measures.py`, and control laws, the time language's `ClosureParser`) differ
+in grammar and leaves on purpose; how text becomes tokens does not.
 
 - **Every language tokenizes with `core/lexer.py`'s `tokenize`.** Do not write
   another tokenizer: the lexing rules (an exponent is taken only when a digit
@@ -135,8 +133,9 @@ differ on purpose; how text becomes tokens does not.
   `error=`, so a message names the language the reader is writing in.
 - **A parse error carries its position**: raise it through
   `located(error, message, position)`, so a front end marks `exc.position`
-  (the editor's caret) without parsing the message. Write a token kind in a
-  message with `spell(kind)` (`')'`, not `RPAREN`).
+  (the editor's caret) without parsing the message; add context with
+  `prefixed(exc, what)`, which keeps it. Write a token kind in a message with
+  `spell(kind)` (`')'`, not `RPAREN`).
 
 ### One precedence, three languages (`core/precedence.py`)
 
@@ -148,6 +147,8 @@ differ on purpose; how text becomes tokens does not.
   new language is safe before it has thought about powers.
 - **Precedence is Python's**: a sign binds looser than a power (`-2**2` is
   `-(2**2)`), `**` is right-associative and its exponent may carry a sign.
+- **`PrecedenceParser.deeper` bounds the tree at `MAX_DEPTH`**: every reader
+  recurses per level, and a `RecursionError` escapes the language's handlers.
 - **Call arguments go through `arglist()`** (it takes Python's trailing comma),
   and arity through `accepts()` and `spell_arity()`, so the check and its
   message agree. An associative function (`ASSOCIATIVE_CALLS`: `max`, `min`)
@@ -165,10 +166,8 @@ differ on purpose; how text becomes tokens does not.
 
 ### Parser
 
-`core/parser.py` is a recursive-descent parser with no external parser
-dependency, built on the precedence above. Species are written in square
-brackets (`[O3]`), condition fields in braces, and a bare identifier is a rate
-constant.
+`core/parser.py` builds on the precedence above: `[species]`, `{condition}`,
+and a bare identifier is a rate constant.
 
 ## The exact rational export (`core/rational.py`)
 

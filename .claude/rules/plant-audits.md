@@ -13,7 +13,11 @@ paths:
   concentrations cross units unconverted (beyond the translators below), so a
   concentration mismatch inside a unit is silent; the audit compares *declared* units on static metadata only (never
   the jitted solve) and returns a `PlantUnitsReport` (`errors` / `warnings`
-  of `PlantUnitIssue`). Checks: on a plant without `time_unit`, every model's
+  of `PlantUnitIssue`). A unit that reads some settings unconverted by a rule
+  a user can trip unawares declares `UnitsAdvisoryUnit.units_advisories(time_unit)`,
+  reported as warnings (a Takács settler whose own `settling_params` switch off the
+  BSM-default conversions on an hourly plant or a non-g/m3 model).
+  Checks: on a plant without `time_unit`, every model's
   `time_unit` agrees; a unit implementing the `AssumedUnits` hook
   (`assumed_units() -> {species: unit}`) gets them — only *fixed* internal
   concentration-basis assumptions belong there, never a user-supplied number
@@ -140,7 +144,15 @@ paths:
   `units.ApproximateInventoryUnit` (`inventory_caveats() -> {component: note}`)
   and `mass_balance` copies each note into that component's
   `ComponentBalance.notes` (printed by `summary()`); never detect the case by
-  probing a unit's class or private state. **The reaction integral must run
+  probing a unit's class or private state. **The closure cannot see a
+  non-conserving model**: the gas term is what the reactions remove, so mass a
+  reaction creates is booked as gas. `mass_balance` therefore adds to `notes`
+  each reaction `check_conservation` flags (at the run's parameters) and a gas
+  term below `-NEGATIVE_GAS_RTOL` of the throughput; it refuses a solution that
+  spans no time (one saved point), over which every term is zero. **A unit that
+  reacts in more than one compartment returns the whole unit's reaction** from
+  `reaction_term` (IFAS: bulk plus each layer weighted by its film volume, from
+  the same compartment rates `rhs` uses), never the bulk's alone. **The reaction integral must run
   each unit's kinetics at the conditions its `rhs` used** (the inlet or
   heat-balance operating temperature, not the static `T`): `_reaction_terms_at`
   rebuilds the unit's inputs and signals with `Plant._unit_inputs_and_signals`

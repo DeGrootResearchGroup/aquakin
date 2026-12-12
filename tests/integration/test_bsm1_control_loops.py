@@ -307,3 +307,49 @@ def test_the_instrumented_loop_round_trips_its_spec(asm1, instrumented, tmp_path
     assert written["units"]["do_sensor"]["noise"] == "data/do_sensor_noise.csv"
     rebuilt = Plant.from_spec(tmp_path / "bsm1.yaml")
     np.testing.assert_array_equal(np.asarray(rebuilt.units["do_sensor"].noise.value), [0.25, -0.25])
+
+
+def _signal_sources(plant):
+    """``{unit: units whose states its rows gain from the signal bus}`` for
+    every stateful unit, read from ``signal_coupling_pattern``."""
+    from aquakin.plant.colored import signal_coupling_pattern
+
+    plant.initial_state()  # builds the state layout
+    pattern = signal_coupling_pattern(plant)
+    blocks = {n: slice(o, o + s) for n, (o, s) in plant._state_layout.items() if s}
+    return {
+        row: {col for col, cols in blocks.items() if pattern[rows, cols].any()}
+        for row, rows in blocks.items()
+    }
+
+
+def test_the_signal_couplings_are_in_the_structural_pattern(loop):
+    """The DO loop couples tank 5 to its controller and to tank 5 (sensed); the
+    nitrate pump, a splitter with no state, changes the flows through the whole
+    recycle, so every unit downstream of it depends on the nitrate controller and
+    on tank 2 (sensed). These pass through clipped controller outputs, which a
+    probe at a saturated state reads as zero (#1314)."""
+    nitrate = {"nitrate_control", "tank2"}
+    expected = {f"tank{i}": nitrate for i in range(1, 5)}
+    expected["tank5"] = nitrate | {"tank5", "tank5_aeration"}
+    # The controllers read tank 2 and tank 5 through the sensor connections, so
+    # they are downstream of the pump too: a superset, never a miss.
+    expected["nitrate_control"] = nitrate
+    expected["tank5_aeration"] = nitrate
+    assert _signal_sources(loop) == expected
+
+
+def test_the_benchmark_sensors_couple_through_their_own_state(instrumented):
+    """A sensor publishes from its own lagged state, so the loops it feeds read
+    the sensor's state, not the sensed tank's: tank 5 depends on the DO
+    controller, its sensor and the kLa actuator, the pump's units on the nitrate
+    controller and sensor."""
+    nitrate = {"nitrate_control", "nitrate_sensor"}
+    expected = {f"tank{i}": nitrate for i in range(1, 5)}
+    expected["tank5"] = nitrate | {"tank5_aeration", "do_sensor", "kla5_actuator"}
+    expected["nitrate_control"] = {"nitrate_sensor"}
+    expected["nitrate_sensor"] = nitrate
+    expected["do_sensor"] = nitrate
+    expected["tank5_aeration"] = {"do_sensor"}
+    expected["kla5_actuator"] = {"do_sensor", "tank5_aeration"}
+    assert _signal_sources(instrumented) == expected

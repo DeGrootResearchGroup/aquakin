@@ -337,3 +337,270 @@ def test_temperature_correction_blank_theta_name_raises():
     with pytest.raises(ValueError, match="theta must be a number or a parameter name"):
         TemperatureCorrectionSpec(theta="  ", ref_T=293.15)
     assert TemperatureCorrectionSpec(theta="theta_mu", ref_T=293.15).theta == "theta_mu"
+
+
+# ----- non-finite and boolean numbers (#1341) ------------------------------
+
+
+_NOT_A_NUMBER = [
+    (float("nan"), "finite number"),
+    (float("inf"), "finite number"),
+    (True, "got the boolean true"),
+]
+
+
+@pytest.mark.parametrize(("bad", "message"), _NOT_A_NUMBER)
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda v: ParameterSpec(value=v),
+        lambda v: ParameterSpec(value=1.0, bounds=(0.0, v)),
+        lambda v: SpeciesSpec(name="A", default_concentration=v),
+        lambda v: ReactionSpec(name="r", rate="k", stoichiometry={"A": v}),
+        lambda v: TemperatureCorrectionSpec(theta=v, ref_T=293.15),
+        lambda v: TemperatureCorrectionSpec(theta=1.07, ref_T=v),
+        lambda v: SpeciationSpec(z_cation_eq=v),
+        lambda v: PriorSpec(mean=1.0, std=v),
+        lambda v: MineralSpec(
+            name="m", pKsp=v, ions=[MineralIonSpec(species="A", count=1, charge=1.0)]
+        ),
+    ],
+    ids=[
+        "value",
+        "bounds",
+        "default_concentration",
+        "stoichiometry",
+        "theta",
+        "ref_T",
+        "z_cation_eq",
+        "prior_std",
+        "pKsp",
+    ],
+)
+def test_a_numeric_field_refuses_nan_inf_and_booleans(build, bad, message):
+    """Every numeric field of the schema refuses ``.nan``, ``.inf`` and
+    ``true``, which used to load and compile to NaN, inf or 1.0."""
+    with pytest.raises(ValueError, match=message):
+        build(bad)
+
+
+def test_a_composition_content_refuses_a_boolean():
+    with pytest.raises(ValueError, match="got the boolean true"):
+        SpeciesSpec(name="A", composition={"COD": True})
+
+
+def test_an_infinite_molar_mass_is_a_validation_error_not_an_overflow(tmp_path):
+    """``molar_mass: .inf`` once raised ``OverflowError`` from the units audit;
+    it is now refused by the schema, naming the field (#1341)."""
+    p = write_yaml(
+        tmp_path,
+        """
+        model: {name: m}
+        species:
+          - {name: A, units: g/m3, default_concentration: 1.0}
+        conditions: [{name: T, default: 20.0}]
+        speciation:
+          totals: {carbonate: {species: A, molar_mass: .inf}}
+        reactions:
+          - {name: r1, rate: "k * [A]", parameters: {k: {value: 1.0}}, stoichiometry: {A: -1}}
+        """,
+    )
+    with pytest.raises(ValueError, match=r"molar_mass\n.*finite number"):
+        aquakin.load_model_from_file(p)
+
+
+def test_a_temperature_correction_on_an_undeclared_condition_is_refused_at_load(tmp_path):
+    """The correction reads its condition on every rate evaluation; one the
+    model does not declare is refused at load, naming it, instead of a bare
+    ``KeyError`` from the first ``dCdt`` (#1341)."""
+    p = write_yaml(
+        tmp_path,
+        """
+        model: {name: m}
+        species: [{name: A, default_concentration: 1.0}]
+        conditions: [{name: T, default: 293.15}]
+        reactions:
+          - name: r1
+            rate: "k * [A]"
+            parameters:
+              k: {value: 1.0, temperature: {theta: 1.07, ref_T: 293.15, condition: Tw}}
+            stoichiometry: {A: -1}
+        """,
+    )
+    with pytest.raises(ValueError, match=r"'r1.k' .* reading the condition 'Tw'.*Did you mean: T\?"):
+        aquakin.load_model_from_file(p)
+
+
+# ----- inconsistent declarations (#1344) -----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("transform", "value", "bounds", "message"),
+    [
+        ("positive_log", 0.5, (-1.0, 1.0), "requires bounds above 0"),
+        ("positive_log", 0.5, (0.0, 1.0), "requires bounds above 0"),
+        ("logit", 0.5, (0.0, 5.0), r"must lie in \[0, 1\]"),
+        ("logit", 0.5, (-0.1, 1.0), r"must lie in \[0, 1\]"),
+    ],
+)
+def test_a_transform_refuses_bounds_outside_its_domain(transform, value, bounds, message):
+    with pytest.raises(ValueError, match=message):
+        ParameterSpec(value=value, bounds=bounds, transform=transform)
+
+
+def test_a_transform_takes_bounds_inside_its_domain():
+    assert ParameterSpec(value=0.5, bounds=(0.1, 1.0), transform="positive_log").bounds == (
+        0.1,
+        1.0,
+    )
+    assert ParameterSpec(value=0.5, bounds=(0.0, 1.0), transform="logit").bounds == (0.0, 1.0)
+
+
+@pytest.mark.parametrize(
+    "prior", [PriorSpec(mean=50.0, std=1.0), PriorSpec(range=(20.0, 30.0))], ids=["mean", "range"]
+)
+def test_a_prior_centred_outside_the_bounds_is_refused(prior):
+    with pytest.raises(ValueError, match=r"prior is centred on \d+.0, outside .* bounds"):
+        ParameterSpec(value=1.0, bounds=(0.0, 10.0), prior=prior)
+    # On the bound itself it is reachable, and kept.
+    assert ParameterSpec(value=1.0, bounds=(0.0, 50.0), prior=PriorSpec(mean=50.0, std=1.0)).prior
+
+
+def test_a_mineral_listing_an_ion_twice_is_refused():
+    ion = MineralIonSpec(species="Ca", count=1, charge=2.0)
+    with pytest.raises(ValueError, match="mineral 'm' lists the ion 'Ca' twice"):
+        MineralSpec(name="m", pKsp=8.0, ions=[ion, ion])
+    proton = MineralIonSpec(count=1, charge=1.0, fraction="proton")
+    with pytest.raises(ValueError, match="lists the ion 'proton' twice"):
+        MineralSpec(name="m", pKsp=8.0, ions=[ion, proton, proton])
+
+
+@pytest.mark.parametrize("name", ["", "a b]", "a b", "A]", "[A"])
+def test_a_species_name_a_rate_expression_cannot_read_is_refused(name):
+    """A species is read as ``[name]``; one the parser does not read back as
+    itself, such as the empty name, could never be referenced (#1344)."""
+    with pytest.raises(ValueError, match="cannot be written as '\\[name\\]'"):
+        SpeciesSpec(name=name)
+
+
+@pytest.mark.parametrize("name", ["A", "S_NH4", "NH4+", "SO4-2", "Br-", "X2"])
+def test_a_species_name_with_a_charge_is_accepted(name):
+    assert SpeciesSpec(name=name).name == name
+
+
+def _two_reaction_model(model_params, first_name="R1", local="k"):
+    return dict(
+        model={"name": "t"},
+        species=[{"name": "A", "default_concentration": 1.0}],
+        parameters=model_params,
+        reactions=[
+            {
+                "name": first_name,
+                "rate": "k * [A]",
+                "parameters": {local: {"value": 0.5}},
+                "stoichiometry": {"A": -1},
+            }
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        (_two_reaction_model({"R1.k": {"value": 100.0}}), "model-level parameter 'R1.k'"),
+        (_two_reaction_model({}, first_name="R1.x"), "reaction 'R1.x'"),
+        (_two_reaction_model({}, local="x.k"), "parameter of reaction 'R1' 'x.k'"),
+    ],
+    ids=["model-level", "reaction", "local"],
+)
+def test_a_dot_in_a_reaction_or_parameter_name_is_refused(data, message):
+    """A model-level ``R1.k`` once shared the stored key of reaction ``R1``'s
+    local ``k``, leaving the first value unreachable by name (#1344)."""
+    with pytest.raises(ValueError, match=f"{message} contains '.'"):
+        ModelSpec(**data)
+
+
+_KELVIN_SPECIATION = """
+model: {{name: sp}}
+species:
+  - {{name: A, default_concentration: 1.0e-3}}
+conditions: [{{name: T, default: {T}}}]
+speciation:
+  temperature_field: T{units}
+  totals: {{carbonate: {{species: A, molar_mass: 1.0}}}}
+reactions:
+  - name: r1
+    rate: "k * [A] * {{pH}}"
+    parameters: {{k: {{value: 1.0}}}}
+    stoichiometry: {{A: -1}}
+"""
+
+
+def _sp_ph(tmp_path, T, units=""):
+    import warnings as _w
+
+    from aquakin.schema.model_spec import SpeciationUnitsWarning
+
+    p = write_yaml(tmp_path, _KELVIN_SPECIATION.format(T=T, units=units))
+    with _w.catch_warnings(record=True) as caught:
+        _w.simplefilter("always")
+        m = aquakin.load_model_from_file(p)
+    flagged = [str(w.message) for w in caught if issubclass(w.category, SpeciationUnitsWarning)]
+    ph = float(m.derived_condition_fn(m.default_concentrations(), None, m.default_conditions().fields, 0)["pH"])
+    return flagged, ph
+
+
+def test_an_omitted_temperature_units_with_a_kelvin_default_warns_and_its_advice_works(tmp_path):
+    """The Celsius default read a 293.15 condition as 566 K (#1344, owner's
+    decision: warn, keep the default). Following the warning's advice gives
+    the pH the Celsius spelling of the same temperature gives."""
+    flagged, _ = _sp_ph(tmp_path, 293.15)
+    assert len(flagged) == 1
+    assert "speciation: temperature_units is not given" in flagged[0]
+    assert "default 293.15 reads as kelvin. Write 'temperature_units: kelvin'" in flagged[0]
+    advised, ph_kelvin = _sp_ph(tmp_path, 293.15, "\n  temperature_units: kelvin")
+    celsius, ph_celsius = _sp_ph(tmp_path, 20.0)
+    assert advised == [] and celsius == []
+    assert ph_kelvin == pytest.approx(ph_celsius, rel=1e-12)
+
+
+def test_a_temperature_units_written_as_celsius_is_the_author_s_and_does_not_warn(tmp_path):
+    flagged, _ = _sp_ph(tmp_path, 293.15, "\n  temperature_units: celsius")
+    assert flagged == []
+
+
+def test_a_precipitation_block_omitting_temperature_units_warns_too():
+    import warnings as _w
+
+    from aquakin.schema.model_spec import SpeciationUnitsWarning
+
+    data = dict(
+        model={"name": "p"},
+        species=[{"name": "Ca", "default_concentration": 1.0}, {"name": "X", "default_concentration": 1.0}],
+        conditions=[{"name": "T", "default": 298.15}, {"name": "pH", "default": 7.0}],
+        precipitation={
+            "minerals": [
+                {
+                    "name": "m",
+                    "pKsp": 8.0,
+                    "solid": "X",
+                    "rate_constant": {"value": 1.0},
+                    "ions": [{"species": "Ca", "count": 1, "charge": 2.0}],
+                }
+            ]
+        },
+    )
+    with pytest.warns(SpeciationUnitsWarning, match="^precipitation: temperature_units is not given"):
+        ModelSpec(**data)
+    with _w.catch_warnings():
+        _w.simplefilter("error", SpeciationUnitsWarning)
+        ModelSpec(**{**data, "precipitation": {**data["precipitation"], "temperature_units": "kelvin"}})
+
+
+@pytest.mark.parametrize("n_iter", [1, 19])
+def test_speciation_refuses_fewer_than_20_iterations(n_iter):
+    """``n_iter: 1`` returned -6.5 for 1 mM HCl (true pH 3.0) with no sign it
+    had not converged (#1341, owner's decision: at least 20)."""
+    with pytest.raises(ValueError, match="greater than or equal to 20"):
+        SpeciationSpec(n_iter=n_iter)
+    assert SpeciationSpec(n_iter=20).n_iter == 20 and SpeciationSpec().n_iter == 40

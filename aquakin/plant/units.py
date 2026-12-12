@@ -254,6 +254,9 @@ class Unit(Protocol):
     - :class:`InletFlowCheckedUnit` (``check_inlet_flows``) -- requires its
       inlet flows to follow a schedule it declares, checked before a solve (a
       batch-fed SBR).
+    - :class:`VolumeScheduledUnit` (``check_volume_schedule``) -- has a
+      liquid volume its schedule fills and draws down, checked before a solve
+      to stay within the tank (an SBR).
     - :class:`ScheduledSetpointUnit` (``scheduled_setpoints``) -- names the
       flow setpoints that change during a solve (expressions of time, pumps on a
       signal), which keep the plant from caching its recycle maps.
@@ -270,6 +273,8 @@ class Unit(Protocol):
     - :class:`AssumedUnits` (``assumed_units``) -- declares the concentration
       basis its internal constants assume for some species, checked by
       :meth:`Plant.check_units`.
+    - :class:`UnitsAdvisoryUnit` (``units_advisories``) -- names settings it
+      reads unconverted, which :meth:`Plant.check_units` reports as warnings.
     - :class:`SettledSolidsUnit` (``solids_mass``) -- a settler that reports the
       settleable solids it holds, which the solids-retention time counts.
     - :class:`ReagentDosingUnit` (``reagent``) -- doses a reagent from outside
@@ -646,6 +651,22 @@ class InletFlowCheckedUnit(Protocol):
 
 
 @runtime_checkable
+class VolumeScheduledUnit(Protocol):
+    """A unit whose liquid volume follows a flow schedule it declares (an SBR's
+    fills and decants), so the plant checks before a solve that the schedule
+    keeps the volume within the tank rather than letting it overfill or run dry.
+
+    ``check_volume_schedule(state, params, inlets, t0, t1)`` is given the
+    unit's state at the start of the solve, its parameter vector, for each input
+    port the influent feeding it on the plant's clock (``None`` when another
+    unit feeds it), and the solve span on the plant's clock. It raises
+    ``ValueError`` when the schedule leaves the tank.
+    """
+
+    def check_volume_schedule(self, state, params, inlets: dict, t0: float, t1: float) -> None: ...
+
+
+@runtime_checkable
 class ScheduledSetpointUnit(Protocol):
     """A unit whose flow setpoints may change during a solve: expressions of
     time (:class:`~aquakin.plant.flow_setpoint.FlowParameterized`), or pump
@@ -817,6 +838,21 @@ class AssumedUnits(Protocol):
     """
 
     def assumed_units(self) -> dict[str, str]: ...
+
+
+@runtime_checkable
+class UnitsAdvisoryUnit(Protocol):
+    """A unit that reads some settings in the plant's units without converting
+    them, by a rule a user can trip unawares, so :meth:`Plant.check_units`
+    reports where that rule is in force (the Takács settler, whose own
+    ``settling_params`` are taken unconverted).
+
+    ``units_advisories(time_unit)`` is given the plant's time unit (``None``
+    when it has none) and returns one message per finding, reported as
+    warnings; an empty list when there is nothing to say.
+    """
+
+    def units_advisories(self, time_unit: str | None) -> list[str]: ...
 
 
 @runtime_checkable
