@@ -103,3 +103,26 @@ def test_grad_through_separator(asm1):
     h = 1e-5
     fd = (float(loss(C0 + h * v)) - float(loss(C0 - h * v))) / (2.0 * h)
     assert float(g @ v) == pytest.approx(fd, rel=1e-6)
+
+
+@pytest.mark.parametrize(
+    "flows",
+    [{"underflow_Q": 18831.0}, {"underflow_Q": 0.0}, {"overflow_Q": 50000.0},
+     {"underflow_Q": 50000.0}],
+    ids=["normal", "no-underflow", "overflow-above-feed", "underflow-above-feed"],
+)
+def test_ideal_clarifier_conserves_every_species_when_an_outlet_is_shut(asm1, flows):
+    """With an outlet whose flow is zero (set so, or clamped there when the other
+    exceeds the feed), the capture fraction sent to it vanished: 99.8 % of the
+    solids with the underflow shut. The whole particulate inflow now leaves by
+    the outlet that has flow, and every species' mass balances."""
+    from aquakin.plant.clarifier import IdealClarifier
+
+    Q = 36892.0
+    s_in = _inlet(asm1, Q, {"XI": 2000.0, "XS": 80.0, "XB_H": 4500.0, "XB_A": 270.0,
+                            "XP": 800.0, "XND": 6.0, "SS": 1.0, "SNH": 1.5})
+    unit = IdealClarifier("cl", asm1, **flows)
+    under, overflow = _run(unit, s_in)
+    assert float(under.Q + overflow.Q) == pytest.approx(Q, rel=1e-12)
+    mass_out = float(under.Q) * np.asarray(under.C) + float(overflow.Q) * np.asarray(overflow.C)
+    np.testing.assert_allclose(mass_out, Q * np.asarray(s_in.C), rtol=1e-12, atol=1e-6)
