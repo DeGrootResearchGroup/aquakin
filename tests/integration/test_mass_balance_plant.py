@@ -623,3 +623,4 @@ def test_a_balance_over_one_saved_point_is_refused_and_its_advice_closes(asm1):
         v for k, v in _FEED.items() if k in ("SI", "SS", "XI", "XS", "XB_H")), rel=1e-9)
     # Trapezoid gas integrals over a 0.01 d grid of a slow transient.
     assert mb.closed(rtol=1e-3)
+

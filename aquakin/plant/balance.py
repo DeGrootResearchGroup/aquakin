@@ -266,15 +266,13 @@ def _conservation_notes(plant, comps, params):
 
     The gas term is what the reactions remove from the liquid, so whatever a
     non-conserving reaction creates or destroys is booked as gas and the
-    closure cannot show it; these notes do. A model without a composition table
-    has nothing to check against and gives none.
+    closure cannot show it; these notes do. Every model has a composition table
+    here: :func:`_content_by_model` has already required one.
     """
     notes = {q: [] for q in comps}
     models, net_params = _models_and_params(plant, params)
     for name, net in models.items():
         p = net_params.get(name)
-        if not net.composition(params=p):
-            continue
         for reaction, q, residual in net.check_conservation(params=p, quantities=comps):
             notes[q].append(
                 f"model '{name}' reaction '{reaction}' does not conserve {q} (residual "

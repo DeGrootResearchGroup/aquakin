@@ -564,7 +564,7 @@ def test_takacs_own_settling_params_on_another_clock_are_reported(asm1, time_uni
 def test_takacs_own_settling_params_on_a_kg_model_are_reported(asm1):
     """The solids conversion is switched off the same way on a model whose
     solids are in kg/m3."""
-    kg = _with_units(asm1, **{sp: "kg/m3" for sp in ("XI", "XS", "XB_H", "XB_A", "XP")})
+    kg = _with_units(asm1, **dict.fromkeys(("XI", "XS", "XB_H", "XB_A", "XP"), "kg/m3"))
     from aquakin.plant.takacs import _BSM1_TAKACS_DEFAULTS
 
     p = Plant("p", time_unit="d")

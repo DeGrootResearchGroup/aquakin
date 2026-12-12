@@ -883,3 +883,21 @@ def test_lumped_outlets_carry_the_blanket_when_the_feed_has_no_solids(asm1):
     assert leaving == pytest.approx(blanket_loss, rel=1e-10)
     assert tss(out["underflow"].C) == pytest.approx(6000.0, rel=1e-12)
     assert tss(out["overflow"].C) == pytest.approx(10.0, rel=1e-12)
+
+
+def test_lumped_outlets_fall_back_to_the_tss_factor_when_the_defaults_hold_no_solids(
+    sbr_model,
+):
+    """A model whose default concentrations hold no solids gives no default
+    composition to discharge a blanket at, so a unit of TSS is shared equally
+    among the species that count towards it: with B alone (TSS factor 2) the
+    outlets carry B at half the boundary layer's TSS."""
+    clar = TakacsClarifier(name="c", model=sbr_model, area=10.0, height=2.0, underflow_Q=1.0,
+                           particulate_species=["B"], tss_factors={"B": 2.0},
+                           composition_mode="lumped_tss", n_layers=4, feed_layer=1)
+    blanket = jnp.asarray([400.0, 300.0, 200.0, 100.0])
+    feed = {"inlet": Stream(Q=jnp.asarray(2.0), C=jnp.asarray([5.0, 0.0]), model=sbr_model)}
+    out = clar.compute_outputs(jnp.asarray(0.0), blanket, feed, None)
+    B = sbr_model.species_index["B"]
+    assert float(out["underflow"].C[B]) == pytest.approx(200.0, rel=1e-12)
+    assert float(out["overflow"].C[B]) == pytest.approx(50.0, rel=1e-12)
