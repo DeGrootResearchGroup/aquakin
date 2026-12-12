@@ -293,7 +293,8 @@ def calibrate(
         tight upper bound on the step count (ignored for ``through_solve``).
         ``adjoint_low_memory`` replays each forward step in the backward pass
         instead of saving the ``~n_stages`` × dense-stage buffer -- memory for
-        compute, with the gradient unchanged to rounding.
+        compute, with a gradient that can differ from the default's by about
+        the solver tolerance.
 
     Returns
     -------

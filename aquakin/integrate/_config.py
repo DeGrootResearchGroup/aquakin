@@ -174,8 +174,12 @@ class DifferentiationConfig:
         each forward step in the backward pass for its stages, so the dense
         buffer is never allocated -- trading compute (about one more forward
         step per step) for memory when that buffer is the binding constraint on
-        a long, large-state plant solve. The replay repeats the forward's own
-        arithmetic, so the gradient matches the saved-stage one to rounding.
+        a long, large-state plant solve. Each mode's gradient is that of its own
+        forward solve, but the two modes compile different forward programs,
+        whose rounding can differ enough for the adaptive controller to accept
+        different steps, so the two gradients can differ by about the solver
+        tolerance (see "Differentiation options" in
+        ``docs/sensitivity_and_calibration.md``).
         Reverse ``method="stable"`` only -- ignored for a ``through_solve`` or
         forward solve. Set ``adjoint_max_steps`` to a tight bound first, since
         the saved buffer is sized by it (see "Differentiation options" in

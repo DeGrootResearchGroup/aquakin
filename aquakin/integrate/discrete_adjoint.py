@@ -945,8 +945,13 @@ def esdirk_adjoint_solve(
         solver step, from the saved pre-step state over the saved step width),
         so the ``(max_steps, s, n)`` dense buffer is never allocated. The replay repeats the forward's predictor,
         Jacobian, chord iterations and stopping test, so its stages are the
-        forward's to rounding and the gradient matches the saved-stage path to
-        rounding; the cost is roughly one more forward step per step. Use it
+        forward's to rounding; the cost is roughly one more forward step per
+        step. Each mode's gradient is the exact discrete adjoint of its own
+        forward solve, but the forward program differs between the modes (it
+        saves different per-step output), and a different compiled program can
+        round differently. Where that changes which steps the adaptive
+        controller accepts, the two forward solves, and so the two gradients,
+        differ by about the solver tolerance. Use it
         when the dense-stage buffer is the binding memory constraint (a long,
         large-state plant solve).
 

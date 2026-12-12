@@ -480,8 +480,7 @@ solve. Its fields are:
 - `adjoint_max_steps` (default 100 000) and `adjoint_low_memory` (default
   `False`): the step buffer of the stable reverse adjoint, and whether it
   replays each forward step in the backward pass instead of storing its
-  stages, trading compute for memory on a long, large plant solve (the
-  gradient is the same to rounding). The stable adjoint's
+  stages, trading compute for memory on a long, large plant solve. The stable adjoint's
   forward solve stops at the smaller of `adjoint_max_steps` and the
   integrator's `max_steps`, and its buffer is that long.
 
@@ -503,8 +502,22 @@ with all 144 parameters and `adjoint_max_steps=200000` measured:
 
 The memory without it grows in proportion to `adjoint_max_steps` (about four
 times as much at 800 000). `adjoint_low_memory` keeps one state-sized vector
-per step instead of every stage, and costs about a third more time. The two
-give the same gradient to rounding.
+per step instead of every stage, and costs about a third more time.
+
+The two modes can give slightly different gradients. Each gradient is the
+exact discrete adjoint of its own forward solve, and the low-memory backward
+pass reproduces the forward's stages exactly. But the forward solve itself is
+compiled differently in the two modes, because each saves different output
+from every step, and a differently compiled program can round differently.
+With adaptive step-size control, a rounding-sized change can move a step to
+the other side of the acceptance test, after which the two solves take
+different steps and their states differ by about the solver tolerance. The
+gradients then differ by the same amount. In the BSM2 case above, with
+Kvaerno3 at `rtol=1e-4`, the two gradients differed by about 2e-3 relative,
+while in a run whose two forward solves took the same steps they agreed to
+about 1e-14. A comparison between
+gradients, such as a finite-difference check or a convergence study, should
+keep `adjoint_low_memory` fixed.
 
 What each entry point does with it:
 
