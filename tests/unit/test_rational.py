@@ -197,6 +197,7 @@ SHIPPED = {
     "asm3_2step_anammox": ((), {}),
     "asm3_2step_comammox": ((), {}),
     "asm3_2step_n2o": (("pKa_HNO2",), _ND_ROOT),
+    "asm3_2step_n2o_nhx": (("pKa_HNO2",), _ND_ROOT),
     "asm3_biop": ((), {}),
     "asmn_n2o": ((), _ND_ROOT),
     "ozone_bromate": (("pKa_HOBr",), {}),

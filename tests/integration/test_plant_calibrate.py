@@ -232,9 +232,12 @@ def test_plant_calibrate_bsm1_gradient_matches_fd(monkeypatch):
     asm1's declared prior on muH is switched off (``priors=None``): at
     0.7 muH its gradient is about 1000 times the data term's, so with it on the
     comparison would check the prior's closed form, not the adjoint. The step
-    is 1e-4 in log muH; steps of 1e-2, 1e-3 and 1e-4 agree with the gradient to
-    about 9e-4, 6e-6 and 2.5e-6 relative (1e-4 is at the solve-tolerance floor),
-    so ``rel=1e-5`` holds with a 4x margin."""
+    is 1e-3 in log muH: steps of 1e-2, 3e-3 and 1e-3 agree with the gradient to
+    3.4e-4, 2.9e-5 and 3.8e-6 relative, falling as h^2 (truncation), and steps
+    of 3e-4 and below leave it for a plateau about 2.3e-4 away that does not
+    move with the step (the solve-tolerance floor: the perturbed solves take a
+    different step sequence). 1e-3 is the step nearest the gradient, so
+    ``rel=1e-5`` holds with a 2.6x margin."""
     import aquakin.plant.calibrate as plant_cal
     from aquakin import load_model
     from aquakin.plant.bsm import bsm1_warm_start, build_bsm1, load_bsm1_influent
@@ -286,7 +289,7 @@ def test_plant_calibrate_bsm1_gradient_matches_fd(monkeypatch):
     value_and_grad = seen["bundle"].value_and_grad
     x = jnp.asarray([np.log(0.7 * true_muH)])
     _, g = value_and_grad(x)
-    h = 1e-4
+    h = 1e-3
     fd = (float(value_and_grad(x + h)[0]) - float(value_and_grad(x - h)[0])) / (2 * h)
     assert fd < 0.0                                   # loss falls toward the true muH
     assert float(g[0]) == pytest.approx(fd, rel=1e-5)

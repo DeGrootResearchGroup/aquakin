@@ -143,7 +143,7 @@ _TWO_STEP_GRAD_CASES = [
     pytest.param(
         "asm3_2step_n2o", {"T": 293.15, "pH": 7.5},
         {"SO2": 100.0, "SNH4": 30.0, "SNO2": 20.0, "XAOB": 100.0},
-        0.1, "SN2O", "q_AOB_N2O_ND", id="n2o", marks=pytest.mark.slow,
+        0.1, "SN2O", "eta_AOB_ND", id="n2o", marks=pytest.mark.slow,
     ),
 ]
 

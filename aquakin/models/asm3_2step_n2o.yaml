@@ -63,13 +63,14 @@ parameters:
   # value). It drives the HAO growth process (Table 3, process 2).
   muAOB: {value: 0.78, units: "1/d", bounds: [0.1, 3.0], transform: positive_log, temperature: {theta: 1.098566, ref_T: 293.15}}
   # Maximum specific process rates (g N/(g COD d)) = source per-hour values x 24.
-  # The AMO and HAO rates are the growth rate / yield (muAOB / YAOB); the N2O
-  # rates are HAO x reduction factor. AMO and HAO carry the source growth-rate temperature dependency
-  # (theta = exp(0.094) = 1.0986), ref 20 deg C.
+  # The AMO and HAO rates are the growth rate / yield (muAOB / YAOB) and carry
+  # the source growth-rate temperature dependency (theta = exp(0.094) = 1.0986),
+  # ref 20 deg C. The N2O rates are the HAO rate times a reduction factor
+  # (Pocquet 2016, Table 5), so they follow it with temperature.
   q_AOB_AMO:     {value: 5.20, units: "g_N/(g_COD*d)", bounds: [0.5, 50.0], transform: positive_log, temperature: {theta: 1.098566, ref_T: 293.15}}
   q_AOB_HAO:     {value: 5.20, units: "g_N/(g_COD*d)", bounds: [0.5, 50.0], transform: positive_log, temperature: {theta: 1.098566, ref_T: 293.15}}
-  q_AOB_N2O_NN:  {value: 0.0078, units: "g_N/(g_COD*d)", bounds: [1.0e-4, 1.0], transform: positive_log}
-  q_AOB_N2O_ND:  {value: 1.30, units: "g_N/(g_COD*d)", bounds: [0.05, 20.0], transform: positive_log}
+  eta_AOB_NN:    {value: 0.0015, units: "-", bounds: [1.0e-5, 0.2], transform: positive_log}
+  eta_AOB_ND:    {value: 0.25,   units: "-", bounds: [0.01, 1.0],  transform: positive_log}
   # Affinity / inhibition constants (mg/L unless noted).
   K_O2_AOB_1:   {value: 1.0,    units: "g_O2/m3", bounds: [0.05, 10.0],  transform: positive_log}
   K_O2_AOB_2:   {value: 0.6,    units: "g_O2/m3", bounds: [0.05, 10.0],  transform: positive_log}
@@ -90,6 +91,9 @@ remove:
     - Aerobic_growth_of_XAOB_nitritation
 
 expressions:
+  # Maximum N2O production rates of the NN and ND pathways (g N/(g COD d)).
+  q_AOB_N2O_NN: "q_AOB_HAO * eta_AOB_NN"
+  q_AOB_N2O_ND: "q_AOB_HAO * eta_AOB_ND"
   # Free nitrous acid = the protonated (acid) fraction of nitrite at the
   # operating pH. pH_switch(pKa) = 1 / (1 + 10^(pH - pKa)).
   S_HNO2: "[SNO2] * pH_switch(pKa_HNO2)"

@@ -70,6 +70,7 @@ RECORDED_DRAINS = {
     "asm2d_tud/SHCO",
     "asm3_biop/SHCO",
     "asm3_2step_n2o/SALK",
+    "asm3_2step_n2o_nhx/SALK",
     # Polyphosphate storage runs backwards once XPP/XPAO exceeds its maximum:
     # the published ASM2d inhibition (K_MAX - XPP/XPAO)/(K_IPP + K_MAX - XPP/XPAO)
     # turns negative there.
@@ -87,6 +88,7 @@ RECORDED_DRAINS = {
     "asm3_2step_anammox/SNH4",
     "asm3_2step_comammox/SNH4",
     "asm3_2step_n2o/SNH4",
+    "asm3_2step_n2o_nhx/SNH4",
     # ASMN as published: NOB growth (autotrophic and mixotrophic) takes ammonium
     # for its biomass N with no ammonium switch, nothing has an alkalinity
     # switch, and assimilative nitrate/nitrite reduction (ANRA) oxidizes SS

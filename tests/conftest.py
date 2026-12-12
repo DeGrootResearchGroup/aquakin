@@ -208,6 +208,12 @@ def asm3_2step_n2o():
 
 
 @pytest.fixture(scope="session")
+def asm3_2step_n2o_nhx():
+    """The shipped asm3_2step_n2o with ammonia oxidation on total ammonium."""
+    return aquakin.load_model("asm3_2step_n2o_nhx")
+
+
+@pytest.fixture(scope="session")
 def asmn_n2o():
     """The shipped ASMN with the two-pathway AOB N2O model."""
     return aquakin.load_model("asmn_n2o")

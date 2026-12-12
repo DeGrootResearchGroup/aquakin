@@ -380,3 +380,8 @@ def monod_system():
     growth = divide(mul(mu, S, X), add(K, S))
     return hand_system("monod", ["S", "X"], ["mu", "K", "Y"], [neg(divide(growth, Y)), growth])
 
+
+
+def default_param(model, name):
+    """The default value of parameter ``name`` of ``model``, as a float."""
+    return float(model.default_parameters()[model.param_index[name]])
