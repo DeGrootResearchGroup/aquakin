@@ -144,7 +144,7 @@ def read_index(out: Path, inputs: Callable[[], IndexInputs]) -> dict:
     """
     file = out / INDEX_FILE
     if file.is_file():
-        return load_yaml(file.read_text())
+        return load_yaml(file.read_text(encoding="utf-8"))
     return build_index(out, inputs())
 
 
@@ -152,7 +152,7 @@ def _describe(out: Path, name: str, groups: list[str]) -> dict:
     """One CSV result file's entry (``name`` relative to the results folder)."""
     path = out / name
     separator = CSV_STYLES[detect_csv_style(path)][0]
-    with open(path, newline="") as handle:
+    with open(path, newline="", encoding="utf-8") as handle:
         header = next(csv.reader(handle, delimiter=separator), [])
     if header and header[0] == "t":
         t, _ = read_trajectory(path, [])
@@ -211,7 +211,7 @@ def _attach_units(entry: dict, units: dict) -> None:
 
 
 def _count_rows(path: Path) -> int:
-    with open(path, newline="") as handle:
+    with open(path, newline="", encoding="utf-8") as handle:
         return max(sum(1 for _ in handle) - 1, 0)
 
 

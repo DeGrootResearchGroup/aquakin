@@ -157,3 +157,14 @@ def test_the_command_line_refuses_a_study_with_results_without_its_flag(project,
     assert "has results; delete it with discard_results=True" in capsys.readouterr().err
     assert main(["study", "delete", str(short_study), "--discard-results"]) == 0
     assert _names(project) == []
+
+
+@pytest.mark.parametrize("name", ["on", "no"])
+def test_a_study_named_like_a_yaml_1_1_boolean_is_still_named_by_another(project, short_study, name):
+    """The reference ``fit: on`` is read as the name ``on`` (YAML 1.2), so the study
+    it names is not deleted from under it (#1340)."""
+    named = rename_study(short_study, name)
+    _write_study(project, "post", f"study:\n  kind: posterior\n  fit: {name}\n")
+    with pytest.raises(StudyError, match=f"study {name} is named by post \\(fit: {name}\\)"):
+        delete_study(named)
+    assert named.is_dir()

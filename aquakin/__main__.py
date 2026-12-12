@@ -347,14 +347,33 @@ def _study_job(path, replace: bool) -> int:
     return study_events(path, replace=replace, emit=emit, cancel=cancel)
 
 
+def _study_run(path, replace: bool) -> int:
+    """Run a study for a person: :func:`study_events`, any failure written as
+    one ``error:`` line on standard error (never a traceback), with its exit
+    status (2 failed, 1 cancelled)."""
+    import threading
+
+    def emit(event):
+        if event["event"] == "error":
+            print(f"error: {event['error']}", file=sys.stderr)
+        elif event["event"] == "cancelled":
+            print("cancelled", file=sys.stderr)
+
+    return study_events(path, replace=replace, emit=emit, cancel=threading.Event())
+
+
 def _study_command(args) -> int:
     from aquakin import study as st
 
     if args.action == "run" and args.json:
         return _study_job(args.path, args.replace)
+    if args.action == "run":
+        code = _study_run(args.path, args.replace)
+        if code:
+            return code
     try:
         if args.action == "run":
-            status = st.run_study(args.path, replace=args.replace)
+            status = st.check_study(args.path)
         elif args.action == "freeze":
             st.freeze_study(args.path)
             status = st.check_study(args.path)

@@ -58,3 +58,22 @@ def test_dump_yaml_quotes_strings_either_yaml_version_reads_otherwise():
     assert "a: '1e-5'" in text
     assert "b: '0o7'" in text
     assert "e: NO2" in text
+
+
+@pytest.mark.parametrize(
+    ("text", "key", "lines"),
+    [
+        ("units:\n  tank:\n    volume: 1234.5\n    volume: 99.0\n", "volume", (3, 4)),
+        ("units:\n  tank: {kind: cstr}\n  tank: {kind: mixer}\n", "tank", (2, 3)),
+    ],
+)
+def test_load_yaml_refuses_a_repeated_key(text, key, lines):
+    """A repeated key in a spec, study or result file is refused with both lines,
+    not read as the last one given (#1340)."""
+    with pytest.raises(yaml.YAMLError, match=rf"duplicate key '{key}' \(first given on line {lines[0]}\)") as err:
+        load_yaml(text)
+    assert f"line {lines[1]}" in str(err.value)
+
+
+def test_load_yaml_lets_explicit_keys_override_a_merge():
+    assert load_yaml("base: &b {x: 1, y: 2}\nd:\n  <<: *b\n  x: 3\n")["d"] == {"x": 3, "y": 2}

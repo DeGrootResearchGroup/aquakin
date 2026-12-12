@@ -1086,12 +1086,13 @@ def test_translator_and_seed_helpers(monkeypatch):
 def test_a_failed_write_leaves_no_temporary_file(tmp_path, monkeypatch):
     import os
 
-    import aquakin.plant.spec as spec_module
+    import aquakin.utils.result_files as result_files
 
     def broken(src, dst):
         raise OSError("disk full")
 
-    monkeypatch.setattr(spec_module.os, "replace", broken)
+    # write_spec replaces the file through the shared atomic writer.
+    monkeypatch.setattr(result_files.os, "replace", broken)
     with pytest.raises(OSError, match="disk full"):
         _bsm1().to_spec(tmp_path / "flowsheet.yaml")
     assert os.listdir(tmp_path) == []
@@ -1478,3 +1479,145 @@ def test_a_heat_balance_bsm2_from_its_spec_runs_as_built(bsm2_project_asm1):
     sol_p = p.solve(t_span=(0.0, 0.25), t_eval=t_eval, y0=ss_p.state)
     sol_q = q.solve(t_span=(0.0, 0.25), t_eval=t_eval, y0=ss_q.state)
     np.testing.assert_allclose(np.asarray(sol_q.state), np.asarray(sol_p.state), rtol=1e-10, atol=1e-10)
+
+
+def _small_spec(**changes):
+    """A feed into one tank, as plain data; ``changes`` replace top-level keys."""
+    spec = {
+        "format": 2,
+        "models": {"asm1": {"source": "shipped"}},
+        "units": {
+            "feed": {"kind": "influent", "model": "asm1", "Q": 100.0, "composition": {"SS": 50}},
+            "tank": {
+                "kind": "cstr",
+                "model": "asm1",
+                "volume": 1000.0,
+                "input_port_names": ["in"],
+                "conditions": {"T": 293.15},
+            },
+        },
+        "connections": ["feed -> tank.in"],
+    }
+    return spec | changes
+
+
+def test_a_spec_file_that_repeats_a_key_is_refused(tmp_path):
+    """A unit given twice, or a setting given twice, is refused rather than read
+    as the last one (#1340)."""
+    text = yaml.safe_dump(_small_spec(), sort_keys=False)
+    path = tmp_path / "flowsheet.yaml"
+    path.write_text(text.replace("    volume: 1000.0\n", "    volume: 1000.0\n    volume: 99.0\n"))
+    with pytest.raises(SpecError, match="found duplicate key 'volume'"):
+        Plant.from_spec(path)
+    path.write_text(text + "units:\n  other: {kind: mixer}\n")
+    with pytest.raises(SpecError, match="found duplicate key 'units'"):
+        load_spec_file(path)
+
+
+@pytest.mark.parametrize("text", ["root:x:0:0:root:/root:/bin/bash\n", "- a\n- b\n", ""])
+def test_a_file_that_is_no_mapping_is_no_spec(tmp_path, text):
+    """A file whose top level is text or a list is a SpecError, not data read as a
+    flowsheet (#1346)."""
+    path = tmp_path / "passwd"
+    path.write_text(text)
+    with pytest.raises(SpecError, match="is not a spec file: its top level is"):
+        load_spec_file(path)
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"options": {"recycle_pases": 3}}, "options.recycle_pases: Extra inputs"),
+        ({"connections": ["feed -> tank.in -> x.in"]}, r"connections\[0\]: write a connection"),
+        ({"streams": {"effluent": 3}}, "streams.effluent: Input should be a valid string"),
+        (
+            {"connections": [{"from": "feed", "to": "tank.in", "translator": {"kind": "nope"}}]},
+            r"connections\[0\]: .*nope",
+        ),
+    ],
+)
+def test_write_spec_refuses_a_spec_the_reader_would_refuse_and_keeps_the_file(
+    tmp_path, change, message
+):
+    """Everything ``from_spec`` checks of the document is checked before the
+    file is replaced (#1340), so a refused save leaves the previous spec."""
+    from aquakin.plant.spec import write_spec
+
+    path = tmp_path / "flowsheet.yaml"
+    write_spec(_small_spec(), path)
+    before = path.read_bytes()
+    with pytest.raises(SpecError, match=message):
+        write_spec(_small_spec(**change), path)
+    assert path.read_bytes() == before
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["flowsheet.yaml"]
+
+
+def test_an_influent_composition_written_as_an_integer_is_the_same_plant():
+    """``SS: 50`` and ``SS: 50.0`` give one fingerprint (#1340)."""
+    from aquakin.plant.spec import spec_fingerprint
+
+    as_int, as_float = _small_spec(), _small_spec()
+    as_float["units"] = {**as_float["units"], "feed": {**as_float["units"]["feed"], "composition": {"SS": 50.0}}}
+    assert spec_fingerprint(as_int) == spec_fingerprint(as_float)
+
+
+def _with_unit(uid, entry, **changes):
+    spec = _small_spec(**changes)
+    return spec | {"units": {**spec["units"], uid: entry}}
+
+
+@pytest.mark.parametrize(
+    ("spec", "message"),
+    [
+        (_with_unit("ast", {"kind": "activated_sludge_tank", "model": "asm1"}), r"units\.ast: 'zones' is required"),
+        (_with_unit("split", {"kind": "splitter", "model": "asm1"}), r"units\.split: 'output_port_ratios' is required"),
+        (
+            _with_unit("pump", {"kind": "setpoint_splitter", "model": "asm1", "remainder_port": "rest"}),
+            r"units\.pump: 'output_port_flows' is required",
+        ),
+        (_small_spec(streams={"effluent": "nope.out"}), r"streams\.effluent: Unknown unit 'nope'"),
+        (_small_spec(streams={"effluent": "tank.banana"}), r"streams\.effluent: Unit 'tank' has no source port 'banana'"),
+        (_small_spec(streams={"raw": "feed.banana"}), r"streams\.raw: influent 'feed' has the one port 'out'"),
+        (_small_spec(effluent_endpoint="nope.out"), "effluent_endpoint: Unknown unit 'nope'"),
+        (_small_spec(influent_endpoint="tank.banana"), "influent_endpoint: Unit 'tank' has no destination port 'banana'"),
+        (_small_spec(connections=["feed.banana -> tank.in"]), r"connections\[0\] .*influent 'feed' has the one port 'out', not 'banana'"),
+        (_small_spec(options={"recycle_passes": 0}), "options: recycle_passes must be >= 1"),
+        (_small_spec(format=2.0), "spec format 2.0 is not supported"),
+        (
+            _with_unit("tank", {**_small_spec()["units"]["tank"], "input_port_names": ["in", "in"]}),
+            r"units\.tank: unit 'tank' names its input port 'in' more than once",
+        ),
+    ],
+)  # fmt: skip
+def test_the_spec_reader_fills_in_nothing_and_names_where(spec, message):
+    """A setting the constructor requires is never taken from the editor's
+    placement default, every endpoint must exist, and every refusal is a
+    ``SpecError`` saying where (#1340)."""
+    with pytest.raises(SpecError, match=message):
+        Plant.from_spec(spec)
+
+
+def test_the_spec_reader_names_streams_and_endpoints_that_exist():
+    plant = Plant.from_spec(
+        _small_spec(
+            streams={"effluent": "tank.out", "raw": "feed.out"},
+            influent_endpoint="tank.in",
+            effluent_endpoint="tank",
+        )
+    )
+    assert plant.list_streams() == {"effluent": "tank.out", "raw": "feed.out"}
+    assert (plant.influent_endpoint, plant.effluent_endpoint) == ("tank.in", "tank")
+
+
+def test_a_draft_series_sha256_is_read_as_the_writer_and_fingerprint_take_it(tmp_path):
+    """A format-2 draft's ``series_sha256`` beside an influent's settings is
+    dropped by the reader as by ``write_spec`` and ``spec_fingerprint`` (#1340)."""
+    from aquakin.plant.spec import spec_fingerprint, write_spec
+
+    draft = _small_spec()
+    draft["units"] = {**draft["units"], "feed": {**draft["units"]["feed"], "series_sha256": "abc"}}
+    plant = Plant.from_spec(draft)
+    assert plant.to_spec() == Plant.from_spec(_small_spec()).to_spec()
+    assert spec_fingerprint(draft) == spec_fingerprint(_small_spec())
+    written = write_spec(draft, tmp_path / "flowsheet.yaml")
+    assert "series_sha256" not in written["units"]["feed"]

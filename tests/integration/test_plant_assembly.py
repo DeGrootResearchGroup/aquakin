@@ -8,6 +8,8 @@ Covers:
 - AD-grad through Plant.solve w.r.t. plant parameters.
 """
 
+import dataclasses
+
 import jax
 import jax.numpy as jnp
 import pytest
@@ -1427,3 +1429,66 @@ def test_stream_series_named_accessors(simple_model):
     assert set(eff.final) == set(simple_model.species)
     with pytest.raises(KeyError, match="Available"):
         eff.C_named("definitely_not_a_species")
+
+
+def _tank(name, net, ports=("in",)):
+    return CSTRUnit(name=name, model=net, volume=100.0, input_port_names=list(ports), conditions={"T": 293.15})
+
+
+def test_a_port_takes_one_stream_and_an_outlet_feeds_one_unit(simple_model):
+    """A second stream into a fed port, and a second material consumer of an
+    outlet, are refused by name; a sensor tap on a consumed outlet is not
+    (owner's decision on #1317). A refused call leaves the plant unchanged."""
+    from aquakin.plant import Sensor
+
+    p = Plant("x", time_unit="s")
+    for name in ("t1", "t2", "t3"):
+        p.add_unit(_tank(name, simple_model))
+    p.add_unit(_tank("t4", simple_model, ("in", "b")))
+    p.add_influent("f1", constant_feed(simple_model, Q=10.0), to="t1.in")
+    p.add_influent("f2", constant_feed(simple_model, Q=5.0), to="t2.in")
+    p.connect("t1", "t3")
+    with pytest.raises(aquakin.WiringError, match=r"'t3\.in' is already fed by t1\.out; a port takes one"):
+        p.connect("t2", "t3")
+    with pytest.raises(aquakin.WiringError, match=r"'t1\.in' is already fed by influent 'f1'"):
+        p.add_influent("f3", constant_feed(simple_model, Q=5.0), to="t1.in")
+    assert "f3" not in p.influents
+    with pytest.raises(aquakin.WiringError, match=r"'t1\.out' already feeds 't3\.in'; an outlet's stream"):
+        p.connect("t1", "t4.b")
+    connections = len(p.connections)
+    p.add_unit(Sensor("probe", model=simple_model, measured="A", signal_name="r", tau=1.0))
+    p.connect("t1", "probe.measured")  # a tap reads the stream and carries none of it on
+    assert len(p.connections) == connections + 1
+    # Following the advice: the two streams joined in a mixer feed the one port.
+    p.add_unit(MixerUnit(name="mix", model=simple_model, input_port_names=["a", "b"]))
+    p.connect("t2", "mix.a")
+    p.connect("t3", "mix.b")
+    p.connect("mix", "t4.in")
+    p.add_influent("f3", constant_feed(simple_model, Q=1.0), to="t4.b")
+    check = p.check()
+    assert check.ok and check.wiring_errors == []
+    sol = p.solve((0.0, 50.0))
+    assert float(p.stream(sol, "t4.out").Q[-1]) == pytest.approx(16.0, rel=1e-12)
+
+
+def test_a_unit_naming_a_port_twice_is_refused(simple_model):
+    p = Plant("x", time_unit="s")
+    with pytest.raises(aquakin.WiringError, match="unit 't1' names its input port 'in' more than once"):
+        p.add_unit(_tank("t1", simple_model, ("in", "in")))
+    assert p.units == {}
+
+
+def test_check_reports_wiring_that_bypassed_connect(simple_model):
+    """Connections added to the list directly are reported by ``check`` as
+    errors (#1317): a port fed twice and an outlet consumed twice."""
+    p = Plant("x", time_unit="s")
+    p.add_unit(_tank("t1", simple_model))
+    p.add_unit(_tank("t2", simple_model, ("in", "b")))
+    p.add_influent("f1", constant_feed(simple_model), to="t1.in")
+    p.connect("t1", "t2.in")
+    p.connections.append(dataclasses.replace(p.connections[-1], to_port="b"))
+    p.connections.append(dataclasses.replace(p.connections[0]))
+    check = p.check()
+    assert not check.ok
+    assert check.wiring_errors == ["input port 't1.in' is fed by 2 streams", "output port 't1.out' feeds 2 units"]
+    assert "wiring (error): output port 't1.out' feeds 2 units" in check.summary()

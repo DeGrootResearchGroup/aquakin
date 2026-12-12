@@ -334,7 +334,7 @@ def _scenarios_file(out: Path) -> dict:
     path = out / SCENARIOS_FILE
     if not path.is_file():
         return {}
-    data = load_yaml(path.read_text())
+    data = load_yaml(path.read_text(encoding="utf-8"))
     return data if isinstance(data, dict) else {}
 
 

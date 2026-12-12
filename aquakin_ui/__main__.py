@@ -46,7 +46,16 @@ def main(argv=None) -> int:
         return 0
 
     _log_without_console()
-    from trame.app import get_server
+    try:
+        from trame.app import get_server
+    except ModuleNotFoundError as exc:
+        if (exc.name or "").partition(".")[0] != "trame":
+            raise
+        print(
+            'aquakin-ui needs the "ui" extra: pip install "aquakin[ui]"',
+            file=sys.stderr,
+        )
+        return 1
 
     from aquakin_ui import access
     from aquakin_ui.app import Editor

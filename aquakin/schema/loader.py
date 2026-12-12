@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Hashable
 from importlib.resources import files
 from pathlib import Path
 
@@ -19,35 +18,7 @@ from aquakin.schema.inheritance import (
     pop_inheritance_keys,
 )
 from aquakin.schema.model_spec import ModelSpec
-from aquakin.utils.yaml_text import Yaml12Loader
-
-
-class _UniqueKeyLoader(Yaml12Loader):
-    """The YAML 1.2 safe loader, refusing a mapping that repeats a key.
-
-    The safe loader keeps the last of two equal keys without a word, so a
-    stoichiometry that names a species twice, or a reaction block pasted twice,
-    loads as whichever came last.
-    """
-
-    def construct_mapping(self, node, deep=False):
-        if isinstance(node, yaml.MappingNode):
-            seen: dict = {}
-            for key_node, _ in node.value:
-                if key_node.tag == "tag:yaml.org,2002:merge":
-                    continue  # ``<<:`` merges are overridden by explicit keys by design
-                key = self.construct_object(key_node, deep=True)
-                if not isinstance(key, Hashable):
-                    continue  # the safe loader refuses an unhashable key itself
-                if key in seen:
-                    raise yaml.constructor.ConstructorError(
-                        "while constructing a mapping",
-                        node.start_mark,
-                        f"found duplicate key {key!r} (first given on line {seen[key].line + 1})",
-                        key_node.start_mark,
-                    )
-                seen[key] = key_node.start_mark
-        return super().construct_mapping(node, deep=deep)
+from aquakin.utils.yaml_text import load_yaml
 
 
 def parse_model_yaml(text: str):
@@ -73,7 +44,7 @@ def parse_model_yaml(text: str):
         If the text is not valid YAML, or a mapping in it repeats a key (the
         message names the key and both lines).
     """
-    return yaml.load(text, Loader=_UniqueKeyLoader)  # a SafeLoader subclass
+    return load_yaml(text)
 
 
 def _read_base(extends: str, base_dir, source: str):

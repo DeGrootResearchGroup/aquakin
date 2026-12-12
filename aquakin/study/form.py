@@ -57,7 +57,12 @@ from aquakin.study.study import (
     check_study,
     load_study,
 )
-from aquakin.utils.result_files import read_matrix, read_named_values, read_table
+from aquakin.utils.result_files import (
+    read_matrix,
+    read_named_values,
+    read_table,
+    write_text_atomic,
+)
 from aquakin.utils.yaml_text import dump_yaml, load_yaml
 
 __all__ = [
@@ -922,7 +927,7 @@ def _reader(kind: str):
 
 
 def _yaml_file(path: Path):
-    return _finite_tree(load_yaml(path.read_text())) if path.is_file() else None
+    return _finite_tree(load_yaml(path.read_text(encoding="utf-8"))) if path.is_file() else None
 
 
 def _read_simulate(folder: Path, study, out: Path) -> dict:
@@ -1200,7 +1205,7 @@ def _write(folder: Path, study: dict, project: Path) -> Path:
     _relative_flowsheet(folder, study)
     folder.mkdir(parents=True, exist_ok=True)
     text = dump_yaml({"study": study})
-    (folder / STUDY_FILE).write_text(text)
+    write_text_atomic(folder / STUDY_FILE, text)
     return folder
 
 

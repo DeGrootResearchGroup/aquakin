@@ -201,3 +201,88 @@ def test_a_load_has_no_unit_when_the_flow_has_none():
     values = {"out.SNH": np.array([10.0, 30.0]), "out.Q": np.array([100.0, 300.0])}
     found = table_statistics(np.array([0.0, 10.0]), values, entry, ["out.SNH"])
     assert found["streams"] == {"out": {"flow_weighted": {"SNH": 25.0}, "load": {"SNH": 5000.0}}}
+
+
+@pytest.mark.parametrize("style", ["standard", "excel-comma-decimal"])
+def test_a_one_column_table_holding_a_separator_reads_back(tmp_path, style):
+    """A ``;`` in a column name or a text cell of a one-data-column table is not
+    taken for the other style's separator (#1344)."""
+    from aquakin.utils.result_files import detect_csv_style, read_table, write_table
+
+    path = write_trajectory(tmp_path / "s.csv", [0.0, 0.5], {"a;b.SNH": [1.5, 2.25]}, style=style)
+    assert detect_csv_style(path) == style
+    t, back = read_trajectory(path)
+    np.testing.assert_array_equal(t, [0.0, 0.5])
+    np.testing.assert_array_equal(back["a;b.SNH"], [1.5, 2.25])
+    notes = write_table(tmp_path / "n.csv", {"note": ["x;y", "z"]}, style=style)
+    assert read_table(notes) == {"note": ["x;y", "z"]}
+    numbers = write_table(tmp_path / "v.csv", {"v": [0.5, 2.0]}, style=style)
+    assert detect_csv_style(numbers) == style
+    assert read_table(numbers) == {"v": [0.5, 2.0]}
+
+
+def test_a_failed_summary_write_leaves_the_file_it_would_replace(tmp_path, monkeypatch):
+    """A summary (``run.yaml``) is replaced atomically: a write that fails keeps
+    the old file whole and leaves no temporary file (#1340)."""
+    import aquakin.utils.result_files as result_files
+    from aquakin.utils.result_files import write_yaml
+
+    path = write_yaml(tmp_path / "run.yaml", {"outcome": "finished"})
+
+    def broken(src, dst):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(result_files.os, "replace", broken)
+    with pytest.raises(OSError, match="disk full"):
+        write_yaml(path, {"outcome": "failed", "error": "x" * 10_000})
+    assert path.read_text(encoding="utf-8") == "outcome: finished\n"
+    assert [p.name for p in tmp_path.iterdir()] == ["run.yaml"]
+
+
+_ASCII_LOCALE_SCRIPT = """
+import sys, warnings
+from pathlib import Path
+warnings.simplefilter("error")
+from aquakin.plant.spec import load_spec_file, spec_fingerprint, write_spec
+from aquakin.utils.result_files import read_table, write_table, write_yaml
+d = Path(sys.argv[1])
+spec = {"format": 2, "models": {"asm1": {"source": "shipped"}}, "units": {"tank": {
+    "kind": "cstr", "label": "Bassin n\\u00b01", "model": "asm1", "volume": 1.0,
+    "input_port_names": ["in"], "conditions": {"T": 293.15}}}}
+write_spec(spec, d / "flowsheet.yaml")
+print(ascii(load_spec_file(d / "flowsheet.yaml")["units"]["tank"]["label"]))
+print(spec_fingerprint(d / "flowsheet.yaml") == spec_fingerprint(spec, base_dir=d))
+write_table(d / "t.csv", {"unit": ["g/m\\u00b3"]})
+print(ascii(read_table(d / "t.csv")["unit"]))
+write_yaml(d / "r.yaml", {"unit": "g/m\\u00b3"})
+print(ascii(load_spec_file(d / "r.yaml")["unit"]))
+"""
+
+
+def test_files_are_utf_8_whatever_the_locale(tmp_path):
+    """Specs, result tables and summaries are written and read as UTF-8, so a
+    process whose locale encoding is ASCII reads back what it wrote (#1340)."""
+    import os
+    import subprocess
+    import sys
+
+    script = tmp_path / "ascii_locale.py"
+    script.write_text(_ASCII_LOCALE_SCRIPT, encoding="utf-8")
+    from pathlib import Path
+
+    env = {**os.environ, "LC_ALL": "C", "LANG": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+    # The package of this checkout, whatever copy of aquakin is installed.
+    env["PYTHONPATH"] = os.pathsep.join(
+        [str(Path(__file__).parents[2]), *filter(None, [os.environ.get("PYTHONPATH")])]
+    )
+    done = subprocess.run(
+        [sys.executable, str(script), str(tmp_path)],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.split() == ["'Bassin", "n\\xb01'", "True", "['g/m\\xb3']", "'g/m\\xb3'"]
+    assert "Bassin n°1" in (tmp_path / "flowsheet.yaml").read_text(encoding="utf-8")

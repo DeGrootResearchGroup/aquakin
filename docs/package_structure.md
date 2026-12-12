@@ -279,6 +279,8 @@ aquakin/
 │   │   │                            #   unit_volume (the one reader outside a unit)
 │   │   ├── unit_group.py            # UnitGroup on a plant: adds its members, resolves its
 │   │   │                            #   endpoints, writes it back as one spec unit
+│   │   ├── wiring.py                # each input port fed once, each outlet consumed once
+│   │   │                            #   (taps excepted), no port named twice
 │   │   ├── activated_sludge.py      # ActivatedSludgeTank / TankZone: a zoned basin built
 │   │   │                            #   as CSTRs in series plus an internal-recycle pump
 │   │   ├── control.py               # PIController, ExpressionController (signal producers)

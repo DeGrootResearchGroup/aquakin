@@ -238,13 +238,13 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   initial-state file in, never overwriting another of that name. `by_group`
   splits `<stream>.<channel>` columns by the study's own stream names (a stream
   name may hold a dot). The worker answers every study function.
+- **Records are replaced atomically** (`write_yaml`); an unreadable `run.yaml` is `damaged` (`_read_yaml`); an influent table is on the plant's clock (`influents._FEED`).
 - **States**: `STATES` lists every state `check_study` reports (`RESULT_STATES`
   those with results); the worker adds `UNREADABLE` (`list_studies`) for a listed
   study whose `study.yaml` cannot be read. A new state goes in `STATES` and in `aquakin_ui`'s
   `STATE_COLOURS` (`tests/ui/test_protocol.py` pins the match). Front ends read
   `has_results` rather than deciding from a state's name.
-- **A `flowsheet:` given as an absolute path** (the editor's open spec) is stored
-  relative to the study folder, and left out when it is the default.
+- **A `flowsheet:` given as an absolute path** (the editor's open spec) is stored relative to the study folder, and left out when it is the default.
 - The editor uses studies through the worker's commands (`aquakin/__main__.py`)
   and runs one as its own process, `aquakin study run --json <path>`
   (`aquakin_ui/jobs.py`'s `StudyRun`), never a worker request (`ui.md`).

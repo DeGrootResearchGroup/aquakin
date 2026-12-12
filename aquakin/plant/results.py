@@ -58,12 +58,19 @@ class PlantCheck:
     unit_issues : list[PlantUnitIssue]
         The findings of :meth:`Plant.check_units`. Its ``"error"`` entries
         (:attr:`unit_errors`) are errors here too; its warnings are advisory.
+    wiring_errors : list[str]
+        Input ports fed by more than one stream and outlets feeding more than
+        one material inlet (:mod:`aquakin.plant.wiring`). **Errors**: one
+        stream would replace the other, or an outlet's flow would be counted
+        twice. :meth:`Plant.connect` refuses both, so only connections made
+        another way reach this list.
     """
 
     unfed_ports: list = field(default_factory=list)
     dangling_outputs: list = field(default_factory=list)
     recycles: list = field(default_factory=list)
     unit_issues: list = field(default_factory=list)
+    wiring_errors: list = field(default_factory=list)
 
     @property
     def unit_errors(self) -> list:
@@ -72,15 +79,18 @@ class PlantCheck:
 
     @property
     def ok(self) -> bool:
-        """True when no input port is unfed and the unit audit found no error
-        (a dangling output or a unit warning is not an error)."""
-        return not self.unfed_ports and not self.unit_errors
+        """True when no input port is unfed, the wiring has no port fed twice
+        or outlet consumed twice, and the unit audit found no error (a dangling
+        output or a unit warning is not an error)."""
+        return not self.unfed_ports and not self.wiring_errors and not self.unit_errors
 
     def summary(self) -> str:
         """A short human-readable report."""
         lines = [f"Plant check: {'OK' if self.ok else 'PROBLEMS'}"]
         if self.unfed_ports:
             lines.append(f"  unfed input ports (errors): {self.unfed_ports}")
+        for problem in self.wiring_errors:
+            lines.append(f"  wiring (error): {problem}")
         if self.dangling_outputs:
             lines.append(f"  unconsumed outputs (info): {self.dangling_outputs}")
         if self.recycles:

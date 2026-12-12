@@ -280,3 +280,30 @@ def test_a_badly_formed_scenario_table_is_refused(projects, scenario, message):
     study = {"kind": "scenarios", "scenarios": {"a": scenario}, **SAVED}
     with pytest.raises(StudyError, match=message):
         create_study(table, "bad", study)
+
+
+@pytest.mark.parametrize(
+    "feed",
+    [
+        {"Q": 100.0, "composition": {"SS": 50.0}, "time_unit": "h"},
+        {"Q": 100.0, "lab": {"total_cod": 400.0, "tkn": 40.0}},
+    ],
+    ids=["own clock", "lab measurements"],
+)
+def test_a_study_table_is_on_the_plants_clock_and_replaces_the_whole_feed(tmp_path, feed):
+    """The table's ``t`` and ``Q`` are read on the plant's clock whatever clock
+    the replaced feed was written on, and a feed given as lab measurements takes
+    a table too (owner's decision on #1335)."""
+    from aquakin.plant.spec import load_spec_file, write_spec
+
+    root = _project(tmp_path / "p", FLOWSHEET)
+    spec = load_spec_file(root / "flowsheet.yaml")
+    spec["units"]["feed"] = {"kind": "influent", "model": "asm1", **feed}
+    write_spec(spec, root / "flowsheet.yaml")
+    table = tmp_path / "feed.csv"
+    table.write_text("t,Q,SS\n0,100,1\n0.1,101,1\n0.2,102,1\n")
+    plant = StudyPlant(root / "flowsheet.yaml", {"feed": table}).build()
+    assert plant.time_unit == "d"
+    f = plant.influents["feed"]
+    np.testing.assert_allclose(np.asarray(f.t), [0.0, 0.1, 0.2], rtol=1e-15)
+    np.testing.assert_allclose(np.asarray(f.Q), [100.0, 101.0, 102.0], rtol=1e-15)
