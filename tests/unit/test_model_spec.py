@@ -518,3 +518,89 @@ def test_a_dot_in_a_reaction_or_parameter_name_is_refused(data, message):
     local ``k``, leaving the first value unreachable by name (#1344)."""
     with pytest.raises(ValueError, match=f"{message} contains '.'"):
         ModelSpec(**data)
+
+
+_KELVIN_SPECIATION = """
+model: {{name: sp}}
+species:
+  - {{name: A, default_concentration: 1.0e-3}}
+conditions: [{{name: T, default: {T}}}]
+speciation:
+  temperature_field: T{units}
+  totals: {{carbonate: {{species: A, molar_mass: 1.0}}}}
+reactions:
+  - name: r1
+    rate: "k * [A] * {{pH}}"
+    parameters: {{k: {{value: 1.0}}}}
+    stoichiometry: {{A: -1}}
+"""
+
+
+def _sp_ph(tmp_path, T, units=""):
+    import warnings as _w
+
+    from aquakin.schema.model_spec import SpeciationUnitsWarning
+
+    p = write_yaml(tmp_path, _KELVIN_SPECIATION.format(T=T, units=units))
+    with _w.catch_warnings(record=True) as caught:
+        _w.simplefilter("always")
+        m = aquakin.load_model_from_file(p)
+    flagged = [str(w.message) for w in caught if issubclass(w.category, SpeciationUnitsWarning)]
+    ph = float(m.derived_condition_fn(m.default_concentrations(), None, m.default_conditions().fields, 0)["pH"])
+    return flagged, ph
+
+
+def test_an_omitted_temperature_units_with_a_kelvin_default_warns_and_its_advice_works(tmp_path):
+    """The Celsius default read a 293.15 condition as 566 K (#1344, owner's
+    decision: warn, keep the default). Following the warning's advice gives
+    the pH the Celsius spelling of the same temperature gives."""
+    flagged, _ = _sp_ph(tmp_path, 293.15)
+    assert len(flagged) == 1
+    assert "speciation: temperature_units is not given" in flagged[0]
+    assert "default 293.15 reads as kelvin. Write 'temperature_units: kelvin'" in flagged[0]
+    advised, ph_kelvin = _sp_ph(tmp_path, 293.15, "\n  temperature_units: kelvin")
+    celsius, ph_celsius = _sp_ph(tmp_path, 20.0)
+    assert advised == [] and celsius == []
+    assert ph_kelvin == pytest.approx(ph_celsius, rel=1e-12)
+
+
+def test_a_temperature_units_written_as_celsius_is_the_author_s_and_does_not_warn(tmp_path):
+    flagged, _ = _sp_ph(tmp_path, 293.15, "\n  temperature_units: celsius")
+    assert flagged == []
+
+
+def test_a_precipitation_block_omitting_temperature_units_warns_too():
+    import warnings as _w
+
+    from aquakin.schema.model_spec import SpeciationUnitsWarning
+
+    data = dict(
+        model={"name": "p"},
+        species=[{"name": "Ca", "default_concentration": 1.0}, {"name": "X", "default_concentration": 1.0}],
+        conditions=[{"name": "T", "default": 298.15}, {"name": "pH", "default": 7.0}],
+        precipitation={
+            "minerals": [
+                {
+                    "name": "m",
+                    "pKsp": 8.0,
+                    "solid": "X",
+                    "rate_constant": {"value": 1.0},
+                    "ions": [{"species": "Ca", "count": 1, "charge": 2.0}],
+                }
+            ]
+        },
+    )
+    with pytest.warns(SpeciationUnitsWarning, match="^precipitation: temperature_units is not given"):
+        ModelSpec(**data)
+    with _w.catch_warnings():
+        _w.simplefilter("error", SpeciationUnitsWarning)
+        ModelSpec(**{**data, "precipitation": {**data["precipitation"], "temperature_units": "kelvin"}})
+
+
+@pytest.mark.parametrize("n_iter", [1, 19])
+def test_speciation_refuses_fewer_than_20_iterations(n_iter):
+    """``n_iter: 1`` returned -6.5 for 1 mM HCl (true pH 3.0) with no sign it
+    had not converged (#1341, owner's decision: at least 20)."""
+    with pytest.raises(ValueError, match="greater than or equal to 20"):
+        SpeciationSpec(n_iter=n_iter)
+    assert SpeciationSpec(n_iter=20).n_iter == 20 and SpeciationSpec().n_iter == 40

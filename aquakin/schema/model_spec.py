@@ -403,7 +403,9 @@ class SpeciationSpec(BaseModel):
     temperature_field: str = "T"
     temperature_units: str = "celsius"
     z_cation_eq: Real | dict[str, str] = 0.0
-    n_iter: int = Field(default=40, ge=1)
+    # 20 bisection-worst-case steps narrow the bracket to about 1e-6 in ln[H+];
+    # fewer return an unconverged pH with nothing to say so.
+    n_iter: int = Field(default=40, ge=20)
     activity_model: str = "none"
     # If set, also produce the self-consistent solution ionic strength under this
     # field name, so a precipitation block can share it (see PrecipitationSpec).
@@ -761,6 +763,34 @@ def _check_composition_declared(species: list[SpeciesSpec]) -> None:
         )
 
 
+#: A temperature default above this reads as kelvin: no water is 200 °C.
+_KELVIN_LIKE_DEFAULT = 200.0
+
+
+def _kelvin_conditions_read_as_celsius(spec: ModelSpec) -> list[str]:
+    """Advisory: a block that leaves ``temperature_units`` at its Celsius default
+    while its temperature condition's default reads as kelvin.
+
+    The van't Hoff constants would then be evaluated at about 566 K, with
+    nothing to say so. Only an omitted ``temperature_units`` is flagged; one
+    written as ``celsius`` is the author's statement.
+    """
+    defaults = {c.name: c.default for c in spec.conditions}
+    messages = []
+    for key, block in (("speciation", spec.speciation), ("precipitation", spec.precipitation)):
+        if block is None or "temperature_units" in block.model_fields_set:
+            continue
+        default = defaults.get(block.temperature_field)
+        if default is not None and default > _KELVIN_LIKE_DEFAULT:
+            messages.append(
+                f"{key}: temperature_units is not given, so the condition "
+                f"'{block.temperature_field}' is read in Celsius, but its default "
+                f"{default} reads as kelvin. Write 'temperature_units: kelvin' (or "
+                f"'temperature_units: celsius' if it is Celsius)."
+            )
+    return messages
+
+
 def _check_no_namespace_dots(spec: ModelSpec) -> None:
     """Refuse a ``.`` in a reaction or parameter name.
 
@@ -892,6 +922,7 @@ class ModelSpec(BaseModel):
         # molar_mass that looks dimensionally inconsistent with the referenced
         # species' declared units -- a silent pH / saturation-index shift a
         # hand-edit could introduce.
-        for msg in _audit_speciation_molar_mass(self.species, self.speciation, self.precipitation):
+        audits = _audit_speciation_molar_mass(self.species, self.speciation, self.precipitation)
+        for msg in [*audits, *_kelvin_conditions_read_as_celsius(self)]:
             warnings.warn(msg, SpeciationUnitsWarning, stacklevel=2)
         return self
