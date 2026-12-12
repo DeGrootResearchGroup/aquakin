@@ -49,14 +49,17 @@ def test_lab_gives_the_states_fractionate_splits_them_into(asm1):
 
 def test_a_fraction_override_moves_cod_between_inert_and_slow_particulates(asm1):
     """XI holds f_xu * total COD, and XB the particulate rest: lowering f_xu by
-    0.01 moves 0.01 * total COD from XI to XS and leaves the other states."""
+    0.01 moves 0.01 * total COD from XI to XS, and the nitrogen that COD held
+    in XI (``i_XP`` of it) to XND, leaving the other states."""
     base = characterize_lab(asm1, LAB)
     got = characterize_lab(asm1, LAB, {"f_xu": 0.13})
     shift = 0.01 * LAB["total_cod"]
     assert got["XI"] == pytest.approx(base["XI"] - shift, rel=1e-12)
     assert got["XS"] == pytest.approx(base["XS"] + shift, rel=1e-12)
-    assert {k: v for k, v in got.items() if k not in ("XI", "XS")} == {
-        k: v for k, v in base.items() if k not in ("XI", "XS")
+    i_xp = float(asm1.default_parameters()[asm1.param_index["i_XP"]])
+    assert got["XND"] == pytest.approx(base["XND"] + i_xp * shift, rel=1e-12)
+    assert {k: v for k, v in got.items() if k not in ("XI", "XS", "XND")} == {
+        k: v for k, v in base.items() if k not in ("XI", "XS", "XND")
     }
 
 
