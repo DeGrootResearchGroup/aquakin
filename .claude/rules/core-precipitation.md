@@ -42,7 +42,13 @@ The aqueous chemistry — the temperature-corrected dissociation constants, the
 free-ion fractions of the carbonate/phosphate/ammonia/sulfide acid-base
 systems, and the Davies / Debye-Hückel activity coefficients — is **shared with
 the charge-balance pH solver** (`core/ph_solver.py`): the module reuses
-`equilibrium_constants`, `_log10_gamma`, `debye_huckel_A`. Free Ca/Mg are taken
+`equilibrium_constants`, `_log10_gamma`, `debye_huckel_A`. **Both engines take
+every free-ion activity from `activity_per_total`**
+(`core/precipitation.py`), which speciates with the pH solver's
+`_conditional_constants` and the proton concentration `h/g1` when an activity
+model is on. Do not write `gamma * total * fraction(h, K)` with the
+thermodynamic `K`: that fraction is a concentration fraction only when every
+`gamma` is 1, and it under-reported CO3²⁻ by `g2/g1` and PO4³⁻ by `g3/g2`. Free Ca/Mg are taken
 as the full declared total (ion-pairing not yet subtracted — a documented
 simplification of the source aqueous model). AD-clean (no data-dependent control
 flow), so it composes inside a Diffrax RHS and `jax.grad` flows through it.
