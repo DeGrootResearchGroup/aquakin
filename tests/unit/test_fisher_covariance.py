@@ -63,15 +63,17 @@ def test_covariance_is_the_inverse_of_a_regular_matrix():
 
 def test_singular_error_advice_names_the_null_direction():
     """Following the error's advice, ``aquakin.identifiability`` on the same
-    result reports the null direction: ``v_perp = (0.3, -1) / |.|`` for
-    ``F = v v^T`` with ``v = (1, 0.3)``, and both quantities load on it."""
+    result reports the null direction, and both quantities load on it. It
+    reports the directions of the unit-diagonal matrix, so they do not depend
+    on the parameters' units: ``F = v v^T`` with ``v = (1, 0.3)`` scales to
+    ``[[1, 1], [1, 1]]``, whose null direction is ``(1, -1) / sqrt(2)``."""
     fim = _fim(_round_off_rank_one())
     with pytest.raises(np.linalg.LinAlgError, match=r"aquakin\.identifiability\(\)"):
         fim.covariance()
     rep = aquakin.identifiability(fim)
     (null,) = rep.unidentifiable
     assert null.relative_eigenvalue <= 1e-10
-    expected = np.asarray([0.3, -1.0]) / np.hypot(0.3, 1.0)
+    expected = np.asarray([1.0, -1.0]) / np.sqrt(2.0)
     got = np.asarray([null.loadings["p0"], null.loadings["p1"]])
     np.testing.assert_allclose(np.abs(got), np.abs(expected), rtol=1e-8)
     assert np.isinf(rep.std["p0"]) and np.isinf(rep.std["p1"])

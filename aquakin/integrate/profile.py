@@ -395,6 +395,10 @@ def _check_profile_args(grid, delta, optimizer, calibrate_kwargs, forwardable) -
     grid = np.asarray(grid, dtype=float)
     if grid.ndim != 1 or grid.size == 0:
         raise ValueError("grid must be a non-empty 1-D array.")
+    # The confidence interval is read off the grid as (lo, hi) from its
+    # crossings either side of the minimum, which holds only in ascending order.
+    if grid.size > 1 and not np.all(np.diff(grid) > 0.0):
+        raise ValueError("grid must be strictly ascending (sort it, and drop repeated values).")
     if delta <= 0:
         raise ValueError(f"delta must be > 0; got {delta}.")
     _check_start_args(optimizer)

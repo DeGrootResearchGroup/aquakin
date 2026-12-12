@@ -30,7 +30,6 @@ import jax.numpy as jnp
 import numpy as np
 from jax.typing import ArrayLike
 
-from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import (
     ConditionedReactor,
     Reactor,
@@ -42,7 +41,7 @@ from aquakin.integrate._common import (
     with_adjoint,
 )
 from aquakin.integrate._config import DTMAX_REACTOR_SETTINGS
-from aquakin.integrate._linalg import _NULL_RTOL
+from aquakin.integrate._linalg import _NULL_RTOL, _null_directions, _null_inverse
 from aquakin.integrate._transforms import (
     dphysical_dunconstrained,
     from_unconstrained,
@@ -50,6 +49,7 @@ from aquakin.integrate._transforms import (
 )
 from aquakin.integrate.calibration.config import FreeICConfig, PriorConfig
 from aquakin.integrate.calibration.coords import _ic_coordinate_names, _simplex_pools
+from aquakin.integrate.calibration.loss import _broadcast_sigma, _check_sigma_values
 from aquakin.integrate.calibration.observation import observation_size, observe
 from aquakin.integrate.calibration.problem import _active_priors, _resolve_transforms
 from aquakin.integrate.reactor_parameters import parameter_model
@@ -162,9 +162,13 @@ class FisherInformation:
     def covariance(self) -> np.ndarray:
         """The Cramer-Rao covariance bound ``F^{-1}`` in unconstrained coordinates.
 
-        ``F`` counts as singular when its smallest eigenvalue is at most
-        ``_NULL_RTOL`` (1e-10) times its largest, the null test of
-        :func:`aquakin.identifiability`. ``np.linalg.inv`` alone is not enough:
+        ``F`` counts as singular when, scaled to unit diagonal, its smallest
+        eigenvalue is at most ``_NULL_RTOL`` (1e-10) times its largest, the
+        null test of :func:`aquakin.identifiability`. The scaling makes the test
+        independent of the parameters' units, so two well-determined
+        parameters of very different size are not mistaken for a singular
+        matrix; the inverse is formed in the same scaled coordinates and mapped
+        back. ``np.linalg.inv`` alone is not enough:
         it raises only on an exactly zero LU pivot, and a matrix singular up to
         round-off usually has a tiny nonzero one, so it would return a huge,
         meaningless inverse (or raise, depending on the LAPACK build).
@@ -180,16 +184,17 @@ class FisherInformation:
             If ``F`` is singular (or not finite): some parameter combination is
             not identifiable from this design.
         """
-        F = 0.5 * (self.matrix + self.matrix.T)
-        w = np.linalg.eigvalsh(F) if np.all(np.isfinite(F)) else np.asarray([np.nan])
-        if not w[0] > _NULL_RTOL * w[-1]:
+        F = np.asarray(self.matrix, dtype=float)
+        finite = bool(np.all(np.isfinite(F)))
+        cov, _std, w = _null_inverse(np.where(finite, F, 0.0))
+        if not finite or _null_directions(w).any():
             raise np.linalg.LinAlgError(
                 "The Fisher information is singular: its smallest eigenvalue is at "
                 f"most {_NULL_RTOL:g} of its largest, so some combination of "
                 f"{self.names} is not identifiable from this design. "
                 "aquakin.identifiability() on this result names it."
             )
-        return np.linalg.inv(self.matrix)
+        return cov
 
     def std(self) -> dict[str, float]:
         """Lower bound on each quantity's standard deviation in physical units,
@@ -211,8 +216,10 @@ def _observation_noise(label, sigma, mask, n_t: int, n_out: int):
     label : str
         Prefix for error messages (``"experiment 0"``, ``"run 1"``).
     sigma : float or array-like
-        Standard deviation: a scalar, one value per output ``(n_out,)``, or one
-        per observation ``(n_t, n_out)``.
+        Standard deviation: a scalar, one value per output ``(n_out,)``, one
+        per observation ``(n_t, n_out)``, or for a single output one per time
+        ``(n_t,)``; the rule of the fits (``_broadcast_sigma``). An infinite
+        value carries no information.
     mask : array-like of bool or None
         ``True`` where an output is measured; anything broadcasting to
         ``(n_t, n_out)``. ``None`` measures everything.
@@ -235,15 +242,10 @@ def _observation_noise(label, sigma, mask, n_t: int, n_out: int):
     ------
     ValueError
         If ``sigma`` or ``mask`` does not broadcast, the mask leaves nothing, or
-        a measured entry has a non-positive ``sigma``.
+        a measured entry has a ``sigma`` that is not positive (``NaN``
+        included).
     """
-    try:
-        sig = jnp.broadcast_to(jnp.asarray(sigma, dtype=float), (n_t, n_out))
-    except ValueError as err:
-        raise ValueError(
-            f"{label}: sigma of shape {np.shape(sigma)} does not broadcast to the "
-            f"observations' ({n_t}, {n_out})."
-        ) from err
+    sig = _broadcast_sigma(label, sigma, n_t, n_out)
     if mask is None:
         keep = None
         measured = np.ones((n_t, n_out), dtype=bool)
@@ -258,8 +260,7 @@ def _observation_noise(label, sigma, mask, n_t: int, n_out: int):
         if not measured.any():
             raise ValueError(f"{label}: mask leaves no observation.")
         keep = jnp.asarray(measured)
-    if not is_traced(sig) and np.any(np.asarray(sig)[measured] <= 0.0):
-        raise ValueError(f"{label}: sigma must be positive at every measured entry.")
+    _check_sigma_values(label, sig, measured, allow_inf=True)
     if keep is None:
         return sig, None, sig
     return jnp.where(keep, sig, jnp.inf), keep, jnp.where(keep, sig, 1.0)
@@ -269,7 +270,7 @@ def _information_priors(model, free_params, priors: PriorConfig | None) -> dict:
     """The Gaussian priors ``{name: (mean, std)}`` that enter the information:
     :func:`_active_priors` of ``priors`` over the model's declared priors (none
     for ``None``)."""
-    return _active_priors(getattr(model, "parameter_priors", {}), free_params, priors)
+    return _active_priors(model, free_params, priors)
 
 
 def fisher_information(

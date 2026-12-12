@@ -712,23 +712,28 @@ def test_prior_pulls_estimate_toward_prior_mean(setup):
         aquakin.calibrate(reactor, C0, priors={"A_to_B.k": (2.0, 0.05)}, **common)
 
 
-def test_priors_ignored_when_not_free(setup):
-    """A prior on a parameter that is not being fit has no effect/record."""
-    reactor, C0, t_obs, obs_clean, true_k = setup
+def test_priors_ignored_when_not_free(zero_order_pair):
+    """A prior on a parameter that is not being fit has no effect/record: the
+    fit of ``k1`` alone is the least-squares slope. (A prior naming no
+    parameter of the model is refused: ``test_calibration_inputs_and_scaling``.)"""
+    _model, reactor = zero_order_pair
+    t_obs = jnp.linspace(1.0, 5.0, 9)
+    obs = jnp.stack([1.3 * t_obs, 1e9 * t_obs], axis=1)
     result = aquakin.calibrate(
         reactor,
-        C0,
-        observations=obs_clean,
+        jnp.zeros(2),
+        observations=obs,
         t_obs=t_obs,
-        free_params=["A_to_B.k"],
-        transforms={"A_to_B.k": "positive_log"},
-        observed_species=["B"],
+        free_params=["r1.k1"],
+        transforms={"r1.k1": "none"},
+        initial_params=jnp.asarray([1.0, 1e9]),
+        observed_species=["B", "D"],
         loss="mse",
         laplace=False,
-        priors=aquakin.PriorConfig(extra={"some_other_param": (1.0, 0.1)}),
+        priors=aquakin.PriorConfig(extra={"r2.k2": (1.0, 0.1)}),
     )
     assert result.priors_applied == {}
-    assert result.params_named["A_to_B.k"] == pytest.approx(true_k, rel=1e-2)
+    assert result.params_named["r1.k1"] == pytest.approx(1.3, rel=1e-2)
 
 
 # ---------- multistart ----------
@@ -1438,8 +1443,9 @@ def test_at_bound_other_parameters_are_conditional(tmp_path):
     assert r.params_named["r1.k1"] == pytest.approx(0.2, rel=1e-6)
     assert np.isnan(r.params_named_std["r1.k1"])
     H = np.asarray(r.hessian_unconstrained)
+    # The ridge is relative to the curvature: the variance is 1/(H_22 (1 + ridge)).
     ridge = LaplaceConfig().ridge
-    sd_u = 1.0 / np.sqrt(H[1, 1] + ridge)
+    sd_u = 1.0 / np.sqrt(H[1, 1] * (1.0 + ridge))
     assert float(r.posterior_std_unconstrained[1]) == pytest.approx(sd_u, rel=1e-9)
     assert r.params_named_std["r2.k2"] == pytest.approx(r.params_named["r2.k2"] * sd_u, rel=1e-9)
     draws = r.posterior_draws(model, n_draw=20)
@@ -1664,12 +1670,13 @@ def test_laplace_covariance_null_direction_only_flags_involved_parameters():
 
 
 def test_laplace_covariance_is_full_inverse_when_well_conditioned():
-    """A well-conditioned Hessian gives inv(H + ridge)."""
+    """A well-conditioned Hessian gives inv(H + ridge diag(H)), the ridge being
+    relative to each parameter's curvature."""
     from aquakin.integrate.calibration.laplace import _laplace_covariance
 
     H = np.diag([10.0, 20.0])
     cov, std = _laplace_covariance(H, ridge=1e-6)
-    assert np.allclose(cov, np.linalg.inv(H + 1e-6 * np.eye(2)), atol=1e-12)
+    assert np.allclose(cov, np.linalg.inv(H + 1e-6 * np.diag(np.diag(H))), atol=1e-12)
     assert np.allclose(std, np.sqrt(np.diag(cov)))
 
 

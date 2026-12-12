@@ -12,7 +12,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.integrate._linalg import _NULL_LOADING_TOL, _NULL_RTOL
+from aquakin.integrate._linalg import _null_inverse
 from aquakin.integrate._transforms import dphysical_dunconstrained, from_unconstrained
 from aquakin.integrate.calibration.coords import (
     _joint_names,
@@ -35,18 +35,26 @@ if TYPE_CHECKING:
 def _laplace_covariance(H, ridge: float):
     """Laplace covariance and marginal std devs from an unconstrained-space Hessian.
 
-    Symmetrise ``H``, eigen-decompose it, and invert it in full: every
-    direction with information keeps its variance ``1 / (w_k + ridge)``, however
-    weakly identified. Only an exactly null direction (eigenvalue at or below
-    ``_NULL_RTOL`` (1e-10) times the largest, which includes a negative-curvature
-    direction of a finite-difference Hessian) cannot be inverted. It is left out
-    of ``cov``, and every parameter that loads on it gets an infinite std, so a
-    non-identifiable parameter is reported as such rather than as perfectly
-    known. This is the convention of :func:`aquakin.identifiability`.
+    Symmetrize ``H`` and invert it in full: every direction with information
+    keeps its variance, however weakly identified. Only an exactly null
+    direction cannot be inverted. It is left out of ``cov``, and every
+    parameter that loads on it gets an infinite std, so a non-identifiable
+    parameter is reported as such rather than as perfectly known. This is the
+    convention of :func:`aquakin.identifiability`.
 
-    The null test is relative to the largest eigenvalue, so it does not depend
-    on the Hessian's absolute scale (an observable on a tiny scale, such as a
-    trace species in molar units, gives a small but well-structured ``JᵀJ``).
+    The null test is taken on ``H`` scaled to unit diagonal (see
+    :func:`aquakin.integrate._linalg._scaled_eigh`): a direction is null when
+    its eigenvalue there is at most ``_NULL_RTOL`` (1e-10) of the largest,
+    which includes a negative-curvature direction of a finite-difference
+    Hessian. The scaled matrix does not change when a parameter is expressed in
+    another unit, so two well-determined parameters of very different size
+    (a rate constant of 1 and one of 1e9 under ``transform: none``) are not
+    mistaken for a null direction, and the test does not depend on the
+    Hessian's absolute scale either. Each null direction is then mapped back
+    to the fitted coordinates, where a parameter's loading on it decides
+    whether it is involved, and the covariance is the inverse on the
+    complement of the null directions there (see
+    :func:`aquakin.integrate._linalg._null_inverse`).
 
     This one covariance backs ``calibrate``'s ``posterior_cov`` /
     ``params_named_std`` and :meth:`CalibrationResult.posterior_draws`, so the
@@ -57,33 +65,29 @@ def _laplace_covariance(H, ridge: float):
     H : array-like, shape (d, d)
         The (Gauss-Newton or finite-difference) Hessian of the loss.
     ridge : float
-        Tikhonov regulariser added to each eigenvalue before inversion.
+        Ridge relative to each parameter's own curvature: the inverse is of
+        ``H + ridge * diag(H)`` (``LaplaceConfig.ridge``).
 
     Returns
     -------
     cov : np.ndarray, shape (d, d)
-        ``sum_k v_k v_k^T / (w_k + ridge)`` over the non-null directions; this
-        is ``inv(H + ridge I)`` when no direction is null.
+        The inverse over the non-null directions; ``inv(H + ridge diag(H))``
+        when no direction is null.
     std : np.ndarray, shape (d,)
         ``sqrt(diag(cov))``, set to ``inf`` for each parameter that loads on a
         null direction.
     """
     H = np.asarray(H, dtype=float)
-    H = 0.5 * (H + H.T)
-    w, V = np.linalg.eigh(H)
-    w_max = float(w.max())
-    if not np.isfinite(w_max) or w_max <= 0.0:
+    # A non-finite Hessian is replaced by zeros, which have no positive
+    # eigenvalue, so both failures take the one error below.
+    cov, std, w = _null_inverse(np.where(np.all(np.isfinite(H)), H, 0.0), ridge)
+    if not float(w[-1]) > 0.0:
         raise ValueError(
             "Laplace Hessian is not finite / positive-definite; cannot form a "
             "posterior covariance (check the fit converged and the model output "
             "is finite)."
         )
-    null = w <= _NULL_RTOL * w_max
-    Vk = V[:, ~null]
-    cov = (Vk / (w[~null] + ridge)) @ Vk.T
-    std = np.sqrt(np.diag(cov))
-    involved = (np.abs(V[:, null]) > _NULL_LOADING_TOL).any(axis=1)
-    return cov, np.where(involved, np.inf, std)
+    return cov, std
 
 
 class _LaplaceOut(
@@ -242,6 +246,49 @@ def _ic_posterior_std(problem: _CalibrationProblem, ic_opt, cov, std_unconstrain
     return ic_named_std, ic_fractions_std
 
 
+def _fd_steps(problem: _CalibrationProblem, rate_theta_opt, n_theta: int, fd_step: float):
+    """The finite-difference Hessian's step in each fitted coordinate.
+
+    ``fd_step`` is a relative step on each physical value. A coordinate already
+    in log or log-odds space (a ``positive_log`` / ``logit`` rate, a log-space
+    initial pool or a log-ratio of a split) is dimensionless, and a step of
+    ``fd_step`` there changes the physical value by that fraction, so it is
+    used as it is. An untransformed rate is in its own unit, so its step is
+    ``fd_step * |value|``: a fixed absolute step would difference a rate
+    constant of 1e-3 at 0 and at twice its value, and a smaller one at negative
+    values.
+
+    An untransformed rate whose fitted value is exactly 0 has no magnitude of
+    its own. Its starting value (``initial_params`` or the model's declared
+    value) states the size of the parameter in its unit, so the step is taken
+    relative to that instead; only when that is 0 too does it fall back to
+    ``fd_step`` itself.
+
+    Parameters
+    ----------
+    problem : _CalibrationProblem
+        The fit's problem (transforms and starting vector).
+    rate_theta_opt : array-like
+        The fitted rate coordinates.
+    n_theta : int
+        Number of differentiated coordinates (rates, then any pools).
+    fd_step : float
+        ``LaplaceConfig.fd_step``.
+
+    Returns
+    -------
+    np.ndarray, shape (n_theta,)
+    """
+    steps = np.full(n_theta, float(fd_step))
+    start = np.asarray(problem.p0_full, dtype=float)[np.asarray(problem.free_indices)]
+    for i, transform in enumerate(problem.transforms):
+        if transform != "none":
+            continue
+        scale = abs(float(rate_theta_opt[i])) or abs(float(start[i])) or 1.0
+        steps[i] = fd_step * scale
+    return steps
+
+
 def _laplace_posterior(
     problem: _CalibrationProblem,
     fm: _ReactorForwardModel,
@@ -318,9 +365,10 @@ def _laplace_posterior(
         # FD Hessian of the loss (pools fixed at the MAP unless joint).
         grad_fn = _objective_gradient(problem, fm, fm_lap, bundle)
         n_theta = theta_at.shape[0]
+        steps = _fd_steps(problem, rate_theta_opt, n_theta, cfg.laplace_fd_step)
         H_rows = []
         for i in range(n_theta):
-            step = max(abs(float(theta_at[i])), 1.0) * cfg.laplace_fd_step
+            step = float(steps[i])
             e_i = jnp.zeros(n_theta).at[i].set(step)
             g_plus = grad_fn(jnp.concatenate(_split(theta_at + e_i)))[:n_theta]
             g_minus = grad_fn(jnp.concatenate(_split(theta_at - e_i)))[:n_theta]

@@ -255,6 +255,20 @@ def shared_decay_reactor(simple_model):
     return aquakin.BatchReactor(simple_model, simple_model.default_conditions())
 
 
+@pytest.fixture(scope="session")
+def zero_order_pair_model():
+    """The two independent zero-order productions ``B = k1 t``, ``D = k2 t``
+    (linear in the parameters, closed-form least squares), once per session."""
+    return aquakin.load_model_from_file(FIXTURES / "zero_order_pair.yaml")
+
+
+@pytest.fixture(scope="module")
+def zero_order_pair(zero_order_pair_model):
+    """``(model, reactor)`` for :func:`zero_order_pair_model`; read only."""
+    model = zero_order_pair_model
+    return model, aquakin.BatchReactor(model, model.default_conditions())
+
+
 @pytest.fixture
 def decay_reactor(simple_model):
     """A batch reactor on the A -> B model, new for each test (its compiled

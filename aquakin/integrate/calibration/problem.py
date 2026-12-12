@@ -379,10 +379,26 @@ def _resolve_transforms(model, free_params, transforms) -> list[str]:
     """Each free parameter's transform: the explicit override, else the
     model-declared one, else ``"none"``.
 
-    Shared by the reactor and plant fits and both Fisher informations. A
+    Shared by the reactor and plant fits and both Fisher informations, so it is
+    also where every one of them refuses a free parameter listed twice (it
+    would add a zero row to the information and count as two estimated
+    parameters in AIC / BIC) and a ``transforms`` entry naming no parameter of
+    the model (it would be dropped, leaving the user to believe it active). A
     ``None`` or empty override counts as none given, so it falls back to the
-    model's declaration."""
+    model's declaration.
+
+    Raises
+    ------
+    ValueError
+        If a name appears twice in ``free_params``.
+    KeyError
+        If ``transforms`` names a parameter the model does not have.
+    """
+    repeated = sorted({n for n in free_params if list(free_params).count(n) > 1})
+    if repeated:
+        raise ValueError(f"free_params lists {repeated} more than once.")
     transforms = dict(transforms or {})
+    _check_known_names("transforms", transforms, model.param_index)
     return [transforms.get(n) or model.parameter_transforms.get(n, "none") for n in free_params]
 
 
@@ -534,7 +550,7 @@ def _resolve_datasets(
             "In multi-dataset mode, C0, observations and t_obs must be lists of "
             f"equal length; got {n_datasets}, {len(obs_list)}, {len(tobs_list)}."
         )
-    sigma_list = _sigma_per_dataset(sigma, n_datasets)
+    sigma_list = _sigma_per_dataset(sigma, n_datasets, multi)
     obs_species_indices, n_observed, what = _observed_columns(
         model, observed_species, observation_fn, C0_list[0], p0_full, tobs_list[0]
     )
@@ -560,7 +576,7 @@ def _resolve_datasets(
         tobs_i = tobs_i * native_time_factor(model.time_unit, time_unit)
         n_seen_per_output += _observed_counts(ds, obs_i)
         obs_seen.append(obs_i)
-        sig_arr = _coerce_sigma(sig_i)
+        sig_arr = _coerce_sigma(sig_i, obs_i, f"dataset {ds}")
         digest_parts += [obs_i, sig_arr, tobs_i, tobs_user[-1]]
         obs_parts += [obs_i, tobs_user[-1]]
         datasets.append(
@@ -584,12 +600,31 @@ def _resolve_datasets(
     )
 
 
-def _active_priors(declared_priors, free_params, priors: PriorConfig | None) -> dict:
+def _check_known_names(what: str, names, param_index) -> None:
+    """Refuse a by-name option that names no parameter of the model.
+
+    Raises
+    ------
+    KeyError
+        Naming the unknown entries and the model's parameters.
+    """
+    unknown = sorted(set(names) - set(param_index))
+    if unknown:
+        raise KeyError(
+            f"{what} names {unknown}, which are not parameters of the model. "
+            f"Available: {list(param_index)}"
+        )
+
+
+def _active_priors(model, free_params, priors: PriorConfig | None) -> dict:
     """The Gaussian priors ``{name: (mean, std)}`` of the free parameters under
-    ``priors``: none for ``None``, else the declared ones when
+    ``priors``: none for ``None``, else the model's declared ones when
     ``priors.use_model``, each replaced by an ``extra`` entry. Shared by the
     fits and both Fisher informations, so it is where a ``priors=`` that is not
-    a :class:`PriorConfig` is refused."""
+    a :class:`PriorConfig` is refused, and an ``extra`` entry naming no
+    parameter of the model or with a mean that is not finite or a std that is
+    not positive and finite. An ``extra`` prior on a parameter of the model
+    that is not free is not used."""
     if priors is None:
         return {}
     if not isinstance(priors, PriorConfig):
@@ -597,19 +632,28 @@ def _active_priors(declared_priors, free_params, priors: PriorConfig | None) -> 
             f"priors= takes an aquakin.PriorConfig or None, not {type(priors).__name__}: "
             "pass priors=aquakin.PriorConfig(extra={name: (mean, std)})."
         )
+    extra = dict(priors.extra or {})
+    _check_known_names("PriorConfig.extra", extra, model.param_index)
     active: dict[str, tuple[float, float]] = {}
     if priors.use_model:
-        active = {n: declared_priors[n] for n in free_params if n in declared_priors}
-    for name, ms in (priors.extra or {}).items():
+        declared = getattr(model, "parameter_priors", {})
+        active = {n: declared[n] for n in free_params if n in declared}
+    for name, ms in extra.items():
+        mean, std = float(ms[0]), float(ms[1])
+        if not (np.isfinite(mean) and np.isfinite(std) and std > 0.0):
+            raise ValueError(
+                f"PriorConfig.extra['{name}'] = {(mean, std)}: the mean must be finite "
+                "and the std positive and finite."
+            )
         if name in free_params:
-            active[name] = (float(ms[0]), float(ms[1]))
+            active[name] = (mean, std)
     return active
 
 
-def _resolve_priors(declared_priors, free_params, priors: PriorConfig | None):
+def _resolve_priors(model, free_params, priors: PriorConfig | None):
     """``(active_priors, prior_mean, prior_std, prior_mask)`` over the free
     parameters, the priors being :func:`_active_priors`."""
-    active_priors = _active_priors(declared_priors, free_params, priors)
+    active_priors = _active_priors(model, free_params, priors)
     prior_mean = jnp.asarray([active_priors.get(n, (0.0, 1.0))[0] for n in free_params])
     prior_std = jnp.asarray([active_priors.get(n, (0.0, 1.0))[1] for n in free_params])
     prior_mask = jnp.asarray([1.0 if n in active_priors else 0.0 for n in free_params])
@@ -677,9 +721,7 @@ def _resolve_problem(
         p0_full=p0_full,
     )
     datasets = data.datasets
-    active_priors, prior_mean, prior_std, prior_mask = _resolve_priors(
-        getattr(model, "parameter_priors", {}), free_params, priors
-    )
+    active_priors, prior_mean, prior_std, prior_mask = _resolve_priors(model, free_params, priors)
     C0_base = tuple(C0_i for (C0_i, *_rest) in datasets)
     free_ic_list, ic_species_idx, ic_bounds, ic_center_full, ic_fixed_total = _resolve_free_ic(
         model, free_ic, ic_bounds, ic_fixed_total, C0_base

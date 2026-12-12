@@ -33,7 +33,7 @@ import numpy as np
 from scipy.optimize import minimize
 
 from aquakin.integrate._common import Reactor, cached_jitted_solver, native_time_factor
-from aquakin.integrate._linalg import _NULL_RTOL
+from aquakin.integrate._linalg import _NULL_RTOL, _null_directions, _scaled_eigh
 from aquakin.integrate.calibration.config import PriorConfig
 from aquakin.integrate.fisher import Experiment, FisherInformation, _FisherSetup
 from aquakin.integrate.reactor_parameters import parameter_model
@@ -63,10 +63,16 @@ def _criterion(F, criterion, sub=None, nui=None, rtol=_NULL_RTOL):
     """Natural criterion value of ``F`` (on the ``sub`` block, with ``nui`` as
     nuisance). A singular matrix gives the worst value (``-inf`` / ``+inf``, and
     0 for E). Singular uses the same rule as :func:`aquakin.identifiability`:
-    the smallest eigenvalue is at most ``rtol`` (default ``_NULL_RTOL``) of the
-    largest, so a round-off eigenvalue of either sign counts as zero. A
-    ridge-regularized matrix, whose eigenvalues are bounded away from zero by
-    construction, is scored with ``rtol=0``."""
+    the smallest eigenvalue of ``F`` scaled to unit diagonal is at most
+    ``rtol`` (default ``_NULL_RTOL``) of the largest, so a round-off eigenvalue
+    of either sign counts as zero and the test does not depend on the
+    parameters' units. A ridge-regularized matrix, whose eigenvalues are
+    bounded away from zero by construction, is scored with ``rtol=0``.
+
+    D and A are computed from the same scaled decomposition
+    (``F = diag(1/s) F~ diag(1/s)``): ``log det F = sum log w~ - 2 sum log s``
+    and ``trace F^{-1} = sum_i s_i^2 (F~^{-1})_ii``, both exact identities. E and modified-E are
+    properties of ``F`` itself and use its own eigenvalues."""
     F = 0.5 * (F + F.T)
     if sub is not None:
         assert nui is not None, "sub and nui come as a pair (_subset_indices)"
@@ -75,15 +81,24 @@ def _criterion(F, criterion, sub=None, nui=None, rtol=_NULL_RTOL):
             Fsn = F[jnp.ix_(sub, nui)]
             Fss = Fss - Fsn @ jnp.linalg.solve(F[jnp.ix_(nui, nui)], Fsn.T)
         F = 0.5 * (Fss + Fss.T)
-    w = jnp.linalg.eigvalsh(F)
-    ok = w[0] > rtol * w[-1]
-    safe = jnp.where(ok, w, 1.0)
+    s, ws, _V = _scaled_eigh(F, xp=jnp)
+    ok = ~jnp.any(_null_directions(ws, rtol))
+    safe_s = jnp.where(ok, s, 1.0)
     if criterion == "D":
-        return jnp.where(ok, jnp.sum(jnp.log(safe)), -jnp.inf)
+        logdet = jnp.sum(jnp.log(jnp.where(ok, ws, 1.0))) - 2.0 * jnp.sum(jnp.log(safe_s))
+        return jnp.where(ok, logdet, -jnp.inf)
     if criterion == "A":
-        return jnp.where(ok, jnp.sum(1.0 / safe), jnp.inf)
+        # The inverse rather than the eigenvectors: a unit-diagonal matrix
+        # often has repeated eigenvalues (the identity, for independent
+        # parameters), where the eigenvectors' derivative is undefined.
+        eye = jnp.eye(F.shape[0])
+        inv = jnp.linalg.inv(jnp.where(ok, F * safe_s[:, None] * safe_s[None, :], eye))
+        return jnp.where(ok, jnp.sum(safe_s**2 * jnp.diagonal(inv)), jnp.inf)
+    w = jnp.linalg.eigvalsh(F)
+    ok = ok & (w[0] > 0.0)
     if criterion == "E":
         return jnp.where(ok, w[0], 0.0)
+    safe = jnp.where(ok, w, 1.0)
     return jnp.where(ok, safe[-1] / safe[0], jnp.inf)
 
 
@@ -116,8 +131,9 @@ def design_criterion(
     -------
     float
         The criterion value. A singular matrix gives ``-inf`` for D, ``+inf``
-        for A and modified-E, and 0 for E. A matrix counts as singular when its
-        smallest eigenvalue is at most 1e-10 of its largest, the rule
+        for A and modified-E, and 0 for E. A matrix counts as singular when,
+        scaled to unit diagonal (so the test does not depend on the parameters'
+        units), its smallest eigenvalue is at most 1e-10 of its largest, the rule
         :func:`aquakin.identifiability` uses for an exactly non-identifiable
         direction, so round-off eigenvalues of either sign are treated as zero.
     """
@@ -629,7 +645,37 @@ def _design_window(exps, model, optimize_times, time_bounds, min_spacing, initia
     )
 
 
-def _slsqp_design(value_and_grad, x0, v0, sign, layout, window, max_iter, tol):
+def _design_scale(v0: float, *, logarithmic: bool) -> float:
+    """The factor a design objective is divided by for SLSQP, whose stopping
+    test is absolute.
+
+    A criterion that scales with the information (A, E, modified-E, a
+    discrimination divergence) is divided by its starting magnitude, so the
+    tolerance is relative to it whatever the units. The D criterion is a
+    logarithm: rescaling the information adds a constant to it, and its value
+    can be near zero at any design, where dividing by it would blow the
+    objective up (a start at log det F = 1e-6 was returned unchanged, or sent
+    the sampling times out of order). It is divided by ``max(|v0|, 1)``, so
+    the tolerance is absolute on ``log det F`` (a relative change of
+    ``det F``) unless the value is large.
+
+    Parameters
+    ----------
+    v0 : float
+        The criterion at the starting design.
+    logarithmic : bool
+        Whether the criterion is a logarithm (D).
+
+    Returns
+    -------
+    float
+    """
+    if logarithmic:
+        return max(abs(v0), 1.0)
+    return abs(v0) if v0 != 0.0 else 1.0
+
+
+def _slsqp_design(value_and_grad, x0, scale, sign, layout, window, max_iter, tol):
     """Optimize a design vector by SLSQP within its box and spacing constraints.
 
     Parameters
@@ -638,8 +684,8 @@ def _slsqp_design(value_and_grad, x0, v0, sign, layout, window, max_iter, tol):
         ``x -> (value, gradient)`` of the criterion at the design vector.
     x0 : np.ndarray
         The starting design vector, in ``[0, 1]``.
-    v0 : float
-        The criterion at ``x0``; the objective is divided by its magnitude.
+    scale : float
+        The objective is divided by this (:func:`_design_scale`).
     sign : float
         ``-1`` for a criterion that is better larger, ``+1`` for one better
         smaller (SLSQP minimizes).
@@ -659,7 +705,6 @@ def _slsqp_design(value_and_grad, x0, v0, sign, layout, window, max_iter, tol):
     res : scipy.optimize.OptimizeResult
         SLSQP's result.
     """
-    scale = abs(v0) if v0 != 0.0 else 1.0
 
     def _objective(x):
         v, g = value_and_grad(x)
@@ -761,7 +806,8 @@ def optimize_experiment(
     max_iter : int
         SLSQP iteration limit.
     tol : float
-        SLSQP tolerance on the criterion, relative to its starting value.
+        SLSQP tolerance on the criterion, relative to its starting value (for
+        D, on ``log det F`` divided by ``max(1, |starting value|)``).
 
     Returns
     -------
@@ -821,7 +867,8 @@ def optimize_experiment(
             "aquakin.identifiability)."
         )
     sign = -1.0 if _LARGER_IS_BETTER[criterion] else 1.0
-    x, res = _slsqp_design(value_and_grad, x0, v0, sign, layout, window, max_iter, tol)
+    scale = _design_scale(v0, logarithmic=criterion == "D")
+    x, res = _slsqp_design(value_and_grad, x0, scale, sign, layout, window, max_iter, tol)
     tobs, C0s = layout.apply(jnp.asarray(x), setup.tobs, setup.C0, *bounds)
     return ExperimentDesignResult(
         experiments=_designed_experiments(exps, n_base, tobs, C0s),
