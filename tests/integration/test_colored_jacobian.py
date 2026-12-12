@@ -953,3 +953,38 @@ def test_the_kinetic_pattern_includes_couplings_through_derived_conditions():
     for _ in range(8):
         J = np.asarray(jac(jnp.asarray(base * 10.0 ** rng.uniform(-1.0, 1.0, base.size))))
         assert not np.any((J != 0.0) & ~pattern), "a nonzero outside the pattern"
+
+
+def test_the_pattern_includes_couplings_through_an_equilibrium_mineral():
+    """An equilibrium-mode mineral relaxes toward ``Xeq_<name>``, the amount an
+    algebraic equilibrium solve over its ions and solids gives. That amount is
+    flat in its ions wherever the mineral is undersaturated, so a derivative of
+    the derived conditions at one state missed ``d(X_FePO4)/d(S_PO4)`` and the
+    like, which are full-size at the default state. The pattern must cover the
+    dense ``d(dC/dt)/dC`` there and at states spread over two decades, and the
+    coloured Jacobian built from it must equal the dense one."""
+    from aquakin.integrate.colored_jacobian import (
+        StructuredJacobian,
+        structural_sparsity_pattern,
+    )
+
+    net = aquakin.load_model("precipitation_metal_phosphate_equilibrium")
+    pattern = structural_sparsity_pattern(net)
+    p = net.default_parameters()
+    cond = net.default_conditions().fields
+
+    def f(c):
+        return net.dCdt(c, p, cond, 0)
+
+    jac = jax.jit(jax.jacfwd(f))
+    structured = StructuredJacobian.from_pattern(pattern)
+    colored = jax.jit(lambda c: structured(f, c))
+    c0 = np.asarray(net.default_concentrations())
+    rng = np.random.default_rng(1)
+    states = [c0] + [c0 * np.exp(rng.normal(0.0, 1.0, c0.size)) for _ in range(8)]
+    for c in states:
+        J = np.asarray(jac(jnp.asarray(c)))
+        assert not np.any((J != 0.0) & ~pattern), "a nonzero outside the pattern"
+        np.testing.assert_allclose(
+            np.asarray(colored(jnp.asarray(c))), J, rtol=0, atol=1e-12 * np.abs(J).max()
+        )
