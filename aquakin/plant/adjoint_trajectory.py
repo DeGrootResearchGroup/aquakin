@@ -197,8 +197,8 @@ def adjoint_trajectory(
         :meth:`solve`. ``diff`` must be the reverse stable adjoint (its
         default). The forward step count is bounded by the smaller of the
         integrator's ``max_steps`` and the ``diff``'s ``adjoint_max_steps``,
-        and ``adjoint_low_memory`` recomputes the backward stages instead of
-        saving them.
+        and ``adjoint_low_memory`` replays each forward step in the backward
+        pass for its stages instead of saving them.
 
     Returns
     -------

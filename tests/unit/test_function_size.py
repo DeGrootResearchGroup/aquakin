@@ -60,7 +60,7 @@ RECORDED_PARAMS = {
     "aquakin/integrate/candidate_design.py::_solve_relaxed": 11,
     "aquakin/integrate/candidate_design.py::design_from_candidates": 14,
     "aquakin/integrate/design.py::optimize_design": 11,
-    "aquakin/integrate/discrete_adjoint.py::esdirk_adjoint_solve": 18,
+    "aquakin/integrate/discrete_adjoint.py::esdirk_adjoint_solve": 17,
     "aquakin/integrate/discrete_adjoint.py::implicit_euler_adjoint_solve": 11,
     "aquakin/integrate/events.py::_drive": 9,
     "aquakin/integrate/events.py::solve_with_events": 18,
