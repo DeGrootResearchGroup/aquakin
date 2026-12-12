@@ -473,3 +473,17 @@ def test_a_noiseless_sensor_writes_no_noise_table(simple_model, tmp_path):
     written = plant.to_spec(tmp_path / "plant.yaml")
     assert written["units"]["probe"]["noise"] is None and written["files"] == {}
     assert not (tmp_path / "data").exists()
+
+
+def test_the_steady_state_of_a_sensor_lagging_a_negative_signal(simple_model):
+    """The lags of a signal are signed: at steady state both hold the command,
+    ``-4``, which the steady solve's non-negativity clamp (for concentrations)
+    would hold at zero. No forward fallback, so the PTC root itself is checked."""
+    p = Plant("actuator", time_unit="s")
+    p.add_unit(MixerUnit(name="mix", model=simple_model, input_port_names=["in"]))
+    p.add_influent("feed", constant_feed(simple_model, t_end=1e3), to="mix.in")
+    p.add_unit(ExpressionController("cmd", signal_name="u", law="-4"))
+    p.add_unit(Sensor("valve", measured_signal="u", signal_name="u_actual", tau=2.0, order=2))
+    ss = p.steady_state(fallback=False, tol=1e-10)
+    assert ss.converged
+    np.testing.assert_allclose(np.asarray(p.states_by_unit(ss.state)["valve"]), [-4.0, -4.0], rtol=1e-10)

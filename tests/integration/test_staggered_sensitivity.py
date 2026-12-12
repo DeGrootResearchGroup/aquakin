@@ -17,6 +17,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from aquakin import IntegratorConfig
 from aquakin.integrate.forward_sensitivity import augmented_forward_sensitivity
 from aquakin.integrate.forward_solve import (
     StepControl,
@@ -112,7 +113,7 @@ def robertson_reference():
         rtol=1e-10,
         atol_y=jnp.full(3, 1e-14),
         shared_factor=True,
-        order=5,
+        integrator=IntegratorConfig(order=5, factormax=None, max_steps=1_000_000),
     )
     return np.asarray(S)
 

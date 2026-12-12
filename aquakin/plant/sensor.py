@@ -168,6 +168,11 @@ class Sensor(FlowParameterized):
         ``"lag_<order>"`` (the reading, before the range clip)."""
         return tuple(f"lag_{k}" for k in range(1, self.order + 1))
 
+    def signed_states(self) -> tuple[str, ...]:
+        """The lags of a ``measured_signal``, which may be negative; a measured
+        species or channel is not (:class:`~aquakin.plant.units.SignedStateUnit`)."""
+        return () if self.measured_signal is None else self.state_names()
+
     @property
     def signal_names(self) -> tuple[str, ...]:
         """The one signal the sensor publishes, its reading."""

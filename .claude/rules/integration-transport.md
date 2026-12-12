@@ -76,6 +76,9 @@ traced only when a solve compiles), not a new argument. The colouring is exact
 only because every coupling block `L_j` lies inside `J`'s pattern.
 `shared_factor=False` keeps the dense augmented solve.
 
+`steady_state` (here and in `BiofilmReactor`) passes the condition fields to
+`solve_steady_state` with the parameters, never closed over, so the IFT
+derivative reaches them; its floor is `steady_scale_floor` of the start.
 `steady_state` passes a `StructuredJacobian` of the same traced pattern as the
 PTC `jac_fn`: the iterations and the IFT gradient then form `J` by colour and
 solve block by block. Build it outside the jitted solve (the tracer evaluates
