@@ -634,8 +634,6 @@ class Plant:
         """
         src_unit, src_port = self._parse_endpoint(source, role="source")
         dst_unit, dst_port = self._parse_endpoint(dest, role="destination")
-        refuse_second_feed(self, dst_unit, dst_port)
-        refuse_fan_out(self, src_unit, src_port, dst_unit)
         translator = self._default_translator(
             self._unit_model(src_unit),
             dst_unit,
@@ -643,6 +641,8 @@ class Plant:
             f"{src_unit}.{src_port}",
             f"{dst_unit}.{dst_port}",
         )
+        refuse_second_feed(self, dst_unit, dst_port)
+        refuse_fan_out(self, src_unit, src_port, dst_unit)
         self.connections.append(
             Connection(
                 from_unit=src_unit,

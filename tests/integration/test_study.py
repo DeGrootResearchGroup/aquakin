@@ -2188,3 +2188,18 @@ def test_the_command_line_reports_a_failed_run_without_a_traceback(project, caps
     err = capsys.readouterr().err
     assert err.startswith("error: ") and message in err
     assert "Traceback" not in err
+
+
+def test_the_command_line_reports_a_run_cancelled_from_elsewhere(project, capsys, monkeypatch):
+    """A run stopped by ``aquakin study cancel`` (another program) says so and
+    exits 1, as ``--json`` does."""
+    import aquakin.study as st
+    from aquakin.progress import Cancelled
+
+    def cancelled(path, *, replace, progress):
+        raise Cancelled()
+
+    monkeypatch.setattr(st, "run_study", cancelled)
+    folder = _study(project, "stopped", DYNAMIC)
+    assert main(["study", "run", str(folder)]) == 1
+    assert capsys.readouterr().err == "cancelled\n"
