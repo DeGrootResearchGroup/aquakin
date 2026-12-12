@@ -107,6 +107,36 @@ def test_a_gas_without_volatile_fraction_transfers_whole():
     assert float(volatile_concentration(_entry("CH4"), 3.0, T35, 7.0)) == 3.0
 
 
+def _benson_krause_vapour_pressure(T_kelvin):
+    """Saturated water vapour pressure (Pa) as Benson & Krause (1984) fit it."""
+    p_atm = math.exp(11.8571 - 3840.70 / T_kelvin - 216961.0 / T_kelvin**2)
+    return p_atm * 101325.0
+
+
+@pytest.mark.parametrize(
+    ("T_celsius", "table_g_per_m3", "rel"),
+    [
+        # A single van't Hoff slope cannot follow the curvature of ln H(T) over
+        # 15-35 C to better than about 1.5 %, so the range is checked at 2 %.
+        (15.0, 10.08, 0.02),
+        (20.0, 9.09, 0.02),
+        # At 298.15 K the slope drops out: only the 4-figure constant and the
+        # table's 2-decimal rounding (0.1 %) remain.
+        (25.0, 8.26, 0.005),
+        (35.0, 6.95, 0.02),
+    ],
+)
+def test_oxygen_saturation_matches_the_freshwater_do_table(T_celsius, table_g_per_m3, rel):
+    """O2 at 1 atm of water-saturated air against the standard freshwater DO
+    table (the Benson & Krause 1984 fit, as APHA Standard Methods 4500-O tabulate
+    it): the O2 partial pressure is 0.20946 of the dry part, 1 atm less the
+    water vapour."""
+    T = 273.15 + T_celsius
+    e = _entry("O2", molar_mass=32000.0)  # g O2/m3 -> mol/L
+    p_O2 = 0.20946 * (101325.0 - _benson_krause_vapour_pressure(T))
+    assert float(saturation(e, T, p_O2)) == pytest.approx(table_g_per_m3, rel=rel)
+
+
 def test_water_vapour_pressure_is_the_bsm2_value():
     assert float(water_vapour_pressure(T35)) == pytest.approx(0.0556677e5, rel=1e-6)
 
