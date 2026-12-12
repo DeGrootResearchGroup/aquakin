@@ -237,5 +237,9 @@ Run with the benchmark's kinetic parameters (the 15 °C ASM1 set, which
 `aquakin.plant.bsm.bsm2.BSM2_ASM1_PARAMETERS` holds), its steady state is the
 closed-loop one the BSM1 report tabulates, to five significant figures, with
 the internal recycle at 16 486 m³/d (`bsm1.signals_at(0.0, state, params)["bsm1_Qa"]`).
-For a model whose oxygen is not `SO`, pass the aeration and the nitrate:
-`build_bsm1_closed_loop(model, nitrate_species="SNO3", aeration={"tank5": bsm1_do_aeration(species="SO2")})`.
+For a model whose oxygen is not `SO`, pass the aeration and what the nitrate
+loop holds. ASM1's `SNO` is nitrite plus nitrate, so for a model that splits
+them the benchmark's loop is the measurement channel `NOx`:
+`build_bsm1_closed_loop(model, nitrate_species="NOx", aeration={"tank5": bsm1_do_aeration(species="SO2")})`
+(`"SNO3"` holds nitrate alone). A `PIController` or a `DosingUnit` takes a
+channel as its `measured_species` in the same way.
