@@ -58,7 +58,8 @@ class MBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Couplin
         controller for). ``None`` = no aeration.
     waste_flow : float
         Mixed-liquor wasting flow (m³/d), the only solids sink
-        (SRT = V/waste_flow).
+        (SRT = V/waste_flow). While the feed is below it, the whole feed is
+        wasted and the permeate stops, so the volume stays constant.
         Default 0 (no wasting -- solids then accumulate, see the SBR note).
     rejection : float
         Membrane particulate rejection in [0, 1]; the permeate carries
@@ -242,9 +243,13 @@ class MBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Couplin
 
     # ----- protocol: behaviour -------------------------------------------
     def _flows(self, q_in: jnp.ndarray, params):
-        """Permeate / waste split for an inflow ``q_in`` (constant volume)."""
-        q_waste = self._setting("waste_flow", params)
-        q_perm = jnp.maximum(q_in - q_waste, 0.0)
+        """Permeate / waste split for an inflow ``q_in`` (constant volume).
+
+        The two outflows sum to ``q_in``: a feed below ``waste_flow`` is all
+        wasted (the waste pump cannot draw more than arrives at constant
+        volume) and the permeate stops."""
+        q_waste = jnp.minimum(self._setting("waste_flow", params), q_in)
+        q_perm = q_in - q_waste
         return q_perm, q_waste
 
     def _permeate_multiplier(self, params) -> jnp.ndarray:

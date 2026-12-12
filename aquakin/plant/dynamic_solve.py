@@ -63,6 +63,7 @@ from aquakin.plant.results import (
 from aquakin.plant.units import (
     CycleEventSource,
     InletFlowCheckedUnit,
+    VolumeScheduledUnit,
 )
 
 
@@ -87,6 +88,20 @@ def _check_inlet_flows(self, t0: float, t1: float) -> None:
             else:
                 inlets[port] = None
         unit.check_inlet_flows(inlets, t0, t1)
+
+
+def _check_volume_schedules(self, t0: float, t1: float, params, y0) -> None:
+    """Let every :class:`~aquakin.plant.units.VolumeScheduledUnit` check that
+    its schedule keeps its volume within the tank over ``(t0, t1)``, from its
+    state in ``y0``. Skipped when ``params`` or ``y0`` is traced, whose values
+    are not known. Raises what the unit raises.
+    """
+    if any(is_traced(v) for v in (params, y0)):
+        return
+    states = self._split_state(y0)
+    for name, unit in self.units.items():
+        if isinstance(unit, VolumeScheduledUnit):
+            unit.check_volume_schedule(states[name], self._params_for_unit(name, params), t0, t1)
 
 
 def _concrete_teval_key(t_eval):
@@ -349,6 +364,7 @@ def solve(
     params, y0, atol_eff = _solve_start(self, params, y0, atol, rtol)
     t0, t1, t_eval, _time_factor = _native_window(self, t_span, t_eval, time_unit, dtmax)
     events = _window_events(self, events, t0, t1, _time_factor)
+    _check_volume_schedules(self, t0, t1, params, y0)
     # Reject incompatible argument combinations BEFORE any concrete solve work
     # (the affinity/recycle-map probes below call _resolve_flows, which would
     # raise an obscure error on an intentionally-minimal plant).

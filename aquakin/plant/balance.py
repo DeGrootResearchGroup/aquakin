@@ -65,6 +65,11 @@ from aquakin.utils.composition import canonical_content
 # CH4 / H2 oxygen demand (g COD per g gas): CH4 + 2 O2 -> CO2 + 2 H2O = 64/16.
 _COD_PER_CH4 = 4.0
 
+#: A gas term more negative than this fraction of the component's throughput
+#: (the larger of inflow and outflow) is reported: material the reactions
+#: created, beyond the sampling error of the gas integral.
+NEGATIVE_GAS_RTOL = 1e-3
+
 
 @dataclass
 class ComponentBalance:
@@ -88,10 +93,12 @@ class ComponentBalance:
     imbalance : float
         ``inflow − outflow − gas − accumulation`` (g); zero when closed.
     notes : list of str
-        Why this closure is approximate beyond the ``t_eval`` sampling, one note
-        per unit whose inventory of this component is an estimate (a
-        ``lumped_tss`` Takács settler for N and P). Empty when every inventory
-        is exact.
+        Why this closure cannot be taken at face value: one note per unit whose
+        inventory of this component is an estimate (a ``lumped_tss`` Takács
+        settler for N and P), per reaction of a model that does not conserve
+        the component (whose excess the gas term absorbs, so the imbalance
+        cannot show it), and when the gas term is negative (the reactions
+        created the component). Empty when there is nothing to report.
     inflow_by_source : dict
         ``inflow`` by where it entered: ``{influent or dosing unit: g}``.
     outflow_by_outlet : dict
@@ -233,6 +240,65 @@ def _flux(Q, C, content_vec):
     return np.asarray(Q) * (np.asarray(C) @ content_vec)
 
 
+def _models_and_params(plant, params):
+    """Every model in the plant, ``{name: CompiledModel}`` (the units' and the
+    influents'), and each unit model's parameters in the run,
+    ``{name: parameter vector}``, read from the first unit of that model."""
+    models = {}  # name -> CompiledModel
+    for u in plant.units.values():
+        net = unit_model(u)
+        if net is not None:
+            models[net.name] = net
+    for s in plant.influents.values():
+        models[s.model.name] = s.model
+    net_params = {}
+    for uname, u in plant.units.items():
+        net = unit_model(u)
+        if net is not None and net.name not in net_params:
+            net_params[net.name] = plant._params_for_unit(uname, params)
+    return models, net_params
+
+
+def _conservation_notes(plant, comps, params):
+    """``{component: [note, ...]}``: the reactions of the plant's models that
+    do not conserve a component (:meth:`CompiledModel.check_conservation` at the
+    run's parameters).
+
+    The gas term is what the reactions remove from the liquid, so whatever a
+    non-conserving reaction creates or destroys is booked as gas and the
+    closure cannot show it; these notes do. A model without a composition table
+    has nothing to check against and gives none.
+    """
+    notes = {q: [] for q in comps}
+    models, net_params = _models_and_params(plant, params)
+    for name, net in models.items():
+        p = net_params.get(name)
+        if not net.composition(params=p):
+            continue
+        for reaction, q, residual in net.check_conservation(params=p, quantities=comps):
+            notes[q].append(
+                f"model '{name}' reaction '{reaction}' does not conserve {q} (residual "
+                f"{residual:.3g} per unit rate): the gas term books what it creates or "
+                f"destroys, so the closure cannot show it."
+            )
+    return notes
+
+
+def _negative_gas_notes(gas, inflow, outflow, comps) -> dict:
+    """``{component: [note]}`` for a component whose gas term is negative beyond
+    :data:`NEGATIVE_GAS_RTOL` of its throughput: material the reactions
+    created rather than released, which no gas can bring in."""
+    notes = {q: [] for q in comps}
+    for q in comps:
+        scale = max(abs(inflow[q]), abs(outflow[q]), 1e-30)
+        if gas[q] < -NEGATIVE_GAS_RTOL * scale:
+            notes[q].append(
+                f"the {q} gas term is negative ({gas[q]:.4g} g): the reactions created "
+                f"{q} rather than releasing it, which a conserving model does not."
+            )
+    return notes
+
+
 def _content_by_model(plant, comps, params):
     """Canonical per-species content vectors for every model in the plant.
 
@@ -246,19 +312,7 @@ def _content_by_model(plant, comps, params):
     composition fractions are read from the *run* parameters (a unit of that
     model), so a calibrated / BSM-specific i_XB flows through.
     """
-    models = {}  # name -> CompiledModel
-    for u in plant.units.values():
-        net = unit_model(u)
-        if net is not None:
-            models[net.name] = net
-    for s in plant.influents.values():
-        models[s.model.name] = s.model
-    net_params = {}
-    for uname, u in plant.units.items():
-        net = unit_model(u)
-        if net is not None and net.name not in net_params:
-            net_params[net.name] = plant._params_for_unit(uname, params)
-
+    models, net_params = _models_and_params(plant, params)
     return {
         name: {
             q: canonical_content(
@@ -447,6 +501,14 @@ def mass_balance(
     # sampled at native times, so the integrated grams are independent of any
     # ``solve(time_unit=...)`` override.
     window = (float(solution.t[0]), float(solution.t[-1]))
+    if not window[1] > window[0]:
+        raise ValueError(
+            f"mass_balance needs a solution over a window of time; this one has "
+            f"{len(solution.t)} saved time(s) spanning t = {window[0]:g} to {window[1]:g}, "
+            "over which every term is zero and the balance shows nothing (a "
+            "run_to_steady_state result is one point). Solve over a window from it, "
+            "e.g. plant.solve(t_span=(0, 1), y0=solution.state[-1]), and balance that."
+        )
     t = np.asarray(solution.t_native)
     comps = list(components)
     content_by_model = _content_by_model(plant, comps, params)
@@ -467,6 +529,12 @@ def mass_balance(
     gas, gas_detail = _gas_terms(plant, solution, comps, content_by_model, params)
 
     notes = _inventory_notes(plant, comps)
+    for extra in (
+        _conservation_notes(plant, comps, params),
+        _negative_gas_notes(gas, inflow, outflow, comps),
+    ):
+        for q in comps:
+            notes[q] += extra[q]
     out = {}
     for q in comps:
         imb = inflow[q] - outflow[q] - gas[q] - accumulation[q]

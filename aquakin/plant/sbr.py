@@ -97,6 +97,11 @@ _BATCH_CHECK_INSET = 1e-6
 
 _DEFAULT_STORAGE_FRACTION = 0.5
 
+#: The volume schedule may reach ``full_volume`` (a fill to the brim) or come
+#: within this fraction of it of empty before it is refused as an overfill or
+#: an over-decant.
+VOLUME_BUDGET_RTOL = 1e-6
+
 
 def _mode_list() -> str:
     return "; ".join(f"'{m}' ({what})" for m, what in FEED_MODES.items())
@@ -602,27 +607,115 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, CouplingAware):
                 f"feed='continuous' or feed='storage'."
             )
 
-    def _batch_check_points(self, t0: float, t1: float, source):
-        """The times the batch check reads the inlet flow at, and the flow the
-        schedule wants at each."""
-        samples = np.asarray(source.t) if isinstance(source, InfluentSeries) else np.empty(0)
-        times: list[float] = []
-        expected: list[float] = []
+    def _phase_spans(self, t0: float, t1: float):
+        """Each phase occurrence within ``(t0, t1)``, in time order.
+
+        Yields
+        ------
+        tuple of (float, float, SBRPhase)
+            The start and end of the occurrence, clipped to the span, and its
+            phase.
+        """
         k = int(np.floor((t0 - self.cycle_origin) / self._period))
         while self.cycle_origin + k * self._period < t1:
             base = self.cycle_origin + k * self._period
             for phase, start in zip(self.phases, self._phase_starts, strict=True):
                 a = max(base + start, t0)
                 b = min(base + start + float(phase.duration), t1)
-                if b <= a:
-                    continue
-                inset = _BATCH_CHECK_INSET * (b - a)
-                lo, hi = np.searchsorted(samples, [a + inset, b - inset])
-                points = [a + inset, 0.5 * (a + b), b - inset, *samples[lo:hi]]
-                times += points
-                expected += [self._feed_rate if phase.feed else 0.0] * len(points)
+                if b > a:
+                    yield a, b, phase
             k += 1
+
+    def _batch_check_points(self, t0: float, t1: float, source):
+        """The times the batch check reads the inlet flow at, and the flow the
+        schedule wants at each."""
+        samples = np.asarray(source.t) if isinstance(source, InfluentSeries) else np.empty(0)
+        times: list[float] = []
+        expected: list[float] = []
+        for a, b, phase in self._phase_spans(t0, t1):
+            inset = _BATCH_CHECK_INSET * (b - a)
+            lo, hi = np.searchsorted(samples, [a + inset, b - inset])
+            points = [a + inset, 0.5 * (a + b), b - inset, *samples[lo:hi]]
+            times += points
+            expected += [self._feed_rate if phase.feed else 0.0] * len(points)
         return np.asarray(times), np.asarray(expected)
+
+    # ----- the volume budget ------------------------------------------------
+    def check_volume_schedule(self, state, params, t0: float, t1: float) -> None:
+        """Refuse a cycle schedule that overfills or empties the tank over
+        ``(t0, t1)`` (:class:`~aquakin.plant.units.VolumeScheduledUnit`).
+
+        Starting from the volume in ``state``, the tank takes ``feed_flow`` in
+        fill phases and loses ``decant_flow`` in decant phases and
+        ``waste_flow`` in waste phases. With ``feed="batch"`` that is the
+        volume the solve follows (the inlet flow is checked against the fill
+        schedule), so its volume must stay within ``(0, full_volume]``. With
+        ``feed="storage"`` the draw can only fall short of ``feed_flow``, so
+        only emptying is certain and only it is refused. A continuously fed
+        tank's inflow is not known before the solve, and is not checked.
+
+        Parameters
+        ----------
+        state : jnp.ndarray
+            The unit's state at ``t0``.
+        params : jnp.ndarray
+            The unit's parameter vector (its ``feed_flow``, ``decant_flow`` and
+            ``waste_flow``).
+        t0, t1 : float
+            The solve span, on the plant's clock.
+
+        Raises
+        ------
+        ValueError
+            If the volume would pass ``full_volume`` (``feed="batch"``) or
+            fall to empty, naming the phase and the time it does.
+        """
+        if self.feed == "continuous":
+            return
+        volume = float(self._split(state)[1])
+        rate = {
+            # A batch feed's flow is the inlet's, checked against feed_flow; only
+            # the holding volume's draw is a parameter.
+            "feed": float(self._setting("feed_flow", params)) if self._storage else self._feed_rate,
+            "decant": float(self._setting("decant_flow", params)),
+            "waste": float(self._setting("waste_flow", params)) if self._wastes else 0.0,
+        }
+        full = float(self.full_volume)
+        tol = VOLUME_BUDGET_RTOL * full
+        for a, b, phase in self._phase_spans(t0, t1):
+            q_in = rate["feed"] if phase.feed else 0.0
+            q_out = (rate["decant"] if phase.decant else 0.0) + (
+                rate["waste"] if phase.waste else 0.0
+            )
+            volume += (q_in - q_out) * (b - a)
+            if self.feed == "batch" and volume > full + tol:
+                raise ValueError(
+                    f"SBRUnit '{self.name}' overfills: its '{phase.name}' phase ending at "
+                    f"t={b:.6g} takes the tank to {volume:.6g} m³, above full_volume="
+                    f"{full:.6g} m³. Each cycle fills {self._cycle_volume('feed', rate):.6g} "
+                    f"m³ and draws off {self._cycle_volume('out', rate):.6g} m³; balance "
+                    "feed_flow against decant_flow (and waste_flow), or start lower "
+                    "(initial_fraction)."
+                )
+            if volume < tol:
+                raise ValueError(
+                    f"SBRUnit '{self.name}' runs dry: its '{phase.name}' phase ending at "
+                    f"t={b:.6g} draws the tank down to {volume:.6g} m³, empty or below. "
+                    f"Each cycle fills at most "
+                    f"{self._cycle_volume('feed', rate):.6g} m³ and draws off "
+                    f"{self._cycle_volume('out', rate):.6g} m³; lower decant_flow (or "
+                    "waste_flow), shorten the decant, or start fuller (initial_fraction)."
+                )
+
+    def _cycle_volume(self, which: str, rate: dict) -> float:
+        """The volume (m³) one cycle fills (``"feed"``) or draws off
+        (``"out"``: decant and waste) at the flows ``rate``."""
+        if which == "feed":
+            return sum(rate["feed"] * float(p.duration) for p in self.phases if p.feed)
+        return sum(
+            (rate["decant"] * p.decant + rate["waste"] * p.waste) * float(p.duration)
+            for p in self.phases
+        )
 
     # ----- structural coupling (issue #388) ------------------------------
     def coupling_pattern(self):

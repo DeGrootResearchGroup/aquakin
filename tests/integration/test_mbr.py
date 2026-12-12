@@ -312,3 +312,20 @@ def test_grad_through_mbr(fouling_plant):
     h = 1e-4
     fd = (float(loss(1.0 + h)) - float(loss(1.0 - h))) / (2.0 * h)
     assert g == pytest.approx(fd, rel=1e-5)
+
+
+def test_a_feed_below_the_waste_flow_is_all_wasted(asm1):
+    """The waste pump drew waste_flow whatever arrived, so a 200 m3/d feed left
+    as 500 m3/d of waste from a constant-volume tank. The outflows now sum to
+    the feed: all of it wasted, no permeate; above waste_flow the split is the
+    feed less the waste, as before."""
+    mbr = _mbr(asm1, waste_flow=500.0)
+    C = asm1.default_concentrations()
+    for Q, waste in ((200.0, 200.0), (5000.0, 500.0)):
+        feed = {"feed": Stream(Q=jnp.asarray(Q), C=C, model=asm1)}
+        out = mbr.compute_outputs(jnp.asarray(0.0), mbr.initial_state(), feed, None)
+        flows = mbr.flow_outputs({"feed": jnp.asarray(Q)}, None)
+        assert float(out["waste"].Q) == waste
+        assert float(out["permeate"].Q) == Q - waste
+        assert float(flows["waste"]) == waste
+        assert float(flows["permeate"]) == Q - waste

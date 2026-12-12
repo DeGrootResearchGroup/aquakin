@@ -230,8 +230,9 @@ def split_by_capture(
     Returns the two outlet concentration vectors ``(C_under, C_over)``.
 
     The particulate outlet concentrations are the captured / escaped mass divided
-    by the (separately determined) outlet flow, guarded by ``EPS_Q`` against a
-    zero outlet flow. This is the fixed-capture-fraction separation the ideal
+    by the (separately determined) outlet flow, guarded by ``EPS_Q``. An outlet
+    whose flow is zero takes no mass: the whole particulate inflow leaves by the
+    other outlet. This is the fixed-capture-fraction separation the ideal
     secondary clarifier uses. (The ideal ``%TSS`` thickener is the *same*
     partition with ``capture_frac`` equal to its solids-removal fraction, but it
     writes it as per-species thickening-factor scales because its outlet *flows*
@@ -241,8 +242,12 @@ def split_by_capture(
     sol_mask = 1.0 - part_mask
     mass_in_p = Q_in * C_in * part_mask
     sol_C = C_in * sol_mask
-    C_under = sol_C + capture_frac * mass_in_p / (Q_under + EPS_Q)
-    C_over = sol_C + (1.0 - capture_frac) * mass_in_p / (Q_over + EPS_Q)
+    # An outlet without flow cannot carry mass: its share goes to the other
+    # outlet (all to the underflow when the overflow is shut, all to the
+    # overflow when the underflow is), so the split conserves every species.
+    to_under = jnp.where(Q_over <= 0.0, 1.0, jnp.where(Q_under <= 0.0, 0.0, capture_frac))
+    C_under = sol_C + to_under * mass_in_p / (Q_under + EPS_Q)
+    C_over = sol_C + (1.0 - to_under) * mass_in_p / (Q_over + EPS_Q)
     return C_under, C_over
 
 

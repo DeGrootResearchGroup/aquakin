@@ -1,5 +1,7 @@
 """Shipped composition tables + results-level plant mass balance (#150)."""
 
+from pathlib import Path
+
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -544,3 +546,80 @@ def test_mass_balance_evaluates_each_series_once_over_many_save_times(asm1, monk
                                   lambda u, t, s, i, sig, p: u.reaction_term(s, i, p, sig))["tank"])
     np.testing.assert_allclose(mb.gas_detail["reaction_COD"],
                                -np.trapezoid(react @ (cod * V), tn), rtol=1e-12)
+
+
+# --- what the closure cannot show (#1325) -----------------------------------
+
+_FEED = {"SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
+         "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0}
+
+
+@pytest.fixture(scope="module")
+def overyielding_asm1(tmp_path_factory):
+    """ASM1 with heterotrophic aerobic growth yielding 1.5 g biomass COD where
+    the substrate gives 1: it creates COD and nitrogen."""
+    text = (Path(aquakin.__file__).parent / "models" / "asm1.yaml").read_text()
+    stoich = '- name: aerobic_growth_heterotrophs\n'
+    head, tail = text.split(stoich)
+    growth = '      XB_H:  1.0\n'
+    text = head + stoich + tail.replace(growth, growth.replace("1.0", "1.5"), 1)
+    text = text.replace(
+        "name: asm1\n", "name: asm1_overyielding\n", 1
+    )
+    path = tmp_path_factory.mktemp("models") / "asm1_overyielding.yaml"
+    path.write_text(text)
+    return aquakin.load_model_from_file(path)
+
+
+def _aerated_tank(model):
+    p = Plant("p", time_unit="d")
+    p.add_unit(CSTRUnit(name="tank", model=model, volume=1000.0, input_port_names=["inlet"],
+                        conditions={"T": 293.15}, aeration=Aeration(kla=120.0, do_sat=8.0)))
+    p.add_influent("feed", model.influent(_FEED, Q=1000.0), to="tank.inlet")
+    return p
+
+
+def test_a_model_that_creates_mass_is_named_in_the_balance(asm1, overyielding_asm1):
+    """The gas term is what the reactions remove, so a reaction that creates
+    COD and N is booked as gas and the closure stays at sampling noise (the
+    broken model closes as well as ASM1). The notes now name the reaction per
+    component, and the negative N gas term (N created, not released as N2)."""
+    t_eval = jnp.linspace(0.0, 2.0, 41)
+    good_plant = _aerated_tank(asm1)
+    good = good_plant.mass_balance(good_plant.solve(t_span=(0.0, 2.0), t_eval=t_eval))
+    assert all(good[q].notes == [] for q in ("COD", "N", "P"))
+    assert good["N"].gas > 0.0
+
+    broken_plant = _aerated_tank(overyielding_asm1)
+    broken = broken_plant.mass_balance(broken_plant.solve(t_span=(0.0, 2.0), t_eval=t_eval))
+    reaction = "model 'asm1_overyielding' reaction 'aerobic_growth_heterotrophs'"
+    assert broken["COD"].notes[0] == (
+        f"{reaction} does not conserve COD (residual 0.5 per unit rate): the gas term books "
+        "what it creates or destroys, so the closure cannot show it."
+    )
+    assert broken["N"].notes[0].startswith(f"{reaction} does not conserve N (residual 0.043")
+    assert broken["N"].gas < 0.0
+    assert broken["N"].notes[1] == (
+        f"the N gas term is negative ({broken['N'].gas:.4g} g): the reactions created N "
+        "rather than releasing it, which a conserving model does not."
+    )
+    assert broken["P"].notes == []
+    assert "note (N): the N gas term is negative" in broken.summary()
+
+
+def test_a_balance_over_one_saved_point_is_refused_and_its_advice_closes(asm1):
+    """A one-point solution (a run_to_steady_state result) gave in = out = gas =
+    accumulation = 0 and closed() True. It is refused; solving over a window
+    from its state, as the message says, balances to the sampling error."""
+    plant = _aerated_tank(asm1)
+    point = plant.solve(t_span=(0.0, 2.0), t_eval=jnp.asarray([2.0]))
+    with pytest.raises(ValueError, match=r"has 1 saved time\(s\) spanning t = 2 to 2.*"
+                                         r"plant\.solve\(t_span=\(0, 1\), "
+                                         r"y0=solution\.state\[-1\]\)"):
+        plant.mass_balance(point)
+    window = plant.solve(t_span=(0, 1), y0=point.state[-1], t_eval=jnp.linspace(0.0, 1.0, 101))
+    mb = plant.mass_balance(window)
+    assert mb["COD"].inflow == pytest.approx(1000.0 * 1.0 * sum(
+        v for k, v in _FEED.items() if k in ("SI", "SS", "XI", "XS", "XB_H")), rel=1e-9)
+    # Trapezoid gas integrals over a 0.01 d grid of a slow transient.
+    assert mb.closed(rtol=1e-3)
