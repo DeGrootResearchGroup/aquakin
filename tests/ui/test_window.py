@@ -10,6 +10,7 @@ module.
 """
 
 import asyncio
+import io
 import sys
 import threading
 import types
@@ -34,7 +35,7 @@ URL = "http://127.0.0.1:8123/"
 def browser(monkeypatch):
     """The addresses opened in the browser, none really opened."""
     opened = []
-    monkeypatch.setattr(window.webbrowser, "open", opened.append)
+    monkeypatch.setattr(window, "open_in_browser", opened.append)
     return opened
 
 
@@ -102,11 +103,63 @@ def test_stopping_the_editor_closes_a_window_still_open(browser):
     assert browser == [] and not piped.log_path.exists()
 
 
-def test_the_default_window_command_runs_this_module_on_the_url(monkeypatch):
+def test_the_default_window_command_runs_this_module_with_no_address_on_it(monkeypatch):
+    """The address carries the launch's secret, and a command line is readable
+    by other users of the computer: it is not on it."""
     started = []
-    monkeypatch.setattr(window, "start_piped", lambda command, prefix, read: started.append(command))
-    window.open_window(URL, lambda: None)
-    assert started == [[sys.executable, "-m", "aquakin_ui.window", URL]]
+
+    def start(command, prefix, read):
+        started.append(command)
+        return types.SimpleNamespace(stdin=io.StringIO())
+
+    monkeypatch.setattr(window, "start_piped", start)
+    piped = window.open_window(URL, lambda: None)
+    assert started == [[sys.executable, "-m", "aquakin_ui.window"]]
+    assert piped.stdin.getvalue() == URL + "\n"
+
+
+def test_the_window_process_reads_its_address_on_standard_input(browser):
+    """The window process is sent the address on its standard input."""
+    closed = threading.Event()
+    piped = window.open_window(
+        URL,
+        closed.set,
+        _script(
+            f"""
+            import sys
+            raise SystemExit(0 if sys.stdin.readline() == {URL!r} + "\\n" else 9)
+            """
+        ),
+    )
+    piped.reader.join(30)
+    assert closed.is_set() and piped.proc.returncode == 0
+
+
+@pytest.mark.parametrize("discarded_first", [True, False])
+def test_a_window_process_gone_before_its_address_is_sent_is_reported_as_closed(
+    browser, monkeypatch, discarded_first
+):
+    """Sending the address to a process that already ended is not an error,
+    whether the reader thread has discarded it yet (the pipe closed) or not (a
+    broken pipe): the reader thread reports the ending."""
+    import aquakin_ui.window as module
+
+    real = module.start_piped
+
+    def ended_first(command, prefix, read):
+        piped = real(command, prefix, read)
+        piped.proc.wait(30)
+        if discarded_first:
+            piped.reader.join(30)  # the reader has closed the pipes
+        return piped
+
+    monkeypatch.setattr(module, "start_piped", ended_first)
+    closed = threading.Event()
+    piped = window.open_window(
+        "x" * 1_000_000, closed.set, _script("import os; os.close(0); raise SystemExit(0)")
+    )
+    piped.reader.join(30)
+    assert closed.is_set() and _discarded(piped)
 
 
 def test_closing_the_window_stops_the_server(monkeypatch):
@@ -132,7 +185,7 @@ def test_closing_the_window_stops_the_server(monkeypatch):
     async def serve():
         server = Server()
         server.stopped = asyncio.Event()
-        assert _show(server, threading.Event()) == "the window"
+        assert _show(server, threading.Event(), URL) == "the window"
         await asyncio.wait_for(server.stopped.wait(), 30)
         return asyncio.get_running_loop()
 
@@ -158,7 +211,7 @@ def test_a_window_closed_while_the_editor_stops_does_not_stop_it_again(monkeypat
     async def serve():
         loop = asyncio.get_running_loop()
         monkeypatch.setattr(loop, "call_soon_threadsafe", lambda *args: scheduled.append(args))
-        _show(Server(), stopping)
+        _show(Server(), stopping, URL)
         stopping.set()
         closings[0]()
 
@@ -202,6 +255,16 @@ def test_the_window_shows_the_page_with_the_application_title_and_icon(monkeypat
     assert (args, options) == (("aquakin", URL), {"width": 1440, "height": 900, "min_size": (900, 600)})
     assert start == ("start", (), {"icon": str(window.ICON)})
     assert window.ICON.is_file()
+
+
+def test_with_no_arguments_the_window_shows_the_address_read_on_standard_input(monkeypatch):
+    webview = _Webview()
+    monkeypatch.setitem(sys.modules, "webview", webview)
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(sys, "stdin", io.StringIO(URL + "\n"))
+    assert window.main() == 0
+    (_, args, _options), _start = webview.calls
+    assert args == ("aquakin", URL)
 
 
 class _DialogWindow:
@@ -336,14 +399,16 @@ def test_on_macos_the_application_is_named_aquakin_before_it_starts(monkeypatch,
     assert seen == [{"CFBundleName": "aquakin"} if has_bundle else None]
 
 
-def test_run_as_a_module_the_window_shows_its_argument_and_exits_with_its_status(monkeypatch):
-    """``python -m aquakin_ui.window URL``, the command the editor starts."""
+def test_run_as_a_module_the_window_shows_the_address_it_reads_and_exits_with_its_status(monkeypatch):
+    """``python -m aquakin_ui.window``, the command the editor starts, its
+    address on standard input."""
     import runpy
 
     webview = _Webview(fail="no toolkit")
     monkeypatch.setitem(sys.modules, "webview", webview)
     monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setattr(sys, "argv", ["window.py", URL])
+    monkeypatch.setattr(sys, "argv", ["window.py"])
+    monkeypatch.setattr(sys, "stdin", io.StringIO(URL + "\n"))
     monkeypatch.delitem(sys.modules, "aquakin_ui.window")  # run afresh, as `-m` does
     with pytest.raises(SystemExit) as info:
         runpy.run_module("aquakin_ui.window", run_name="__main__")

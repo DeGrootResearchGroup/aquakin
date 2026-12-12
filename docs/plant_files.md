@@ -453,8 +453,13 @@ aquakin-ui flowsheet.yaml
 computer without Python: one download or one pasted line.)
 
 opens a flowsheet editor in a window of its own on the flowsheet saved above
-(or an empty one, without a file), served on this machine only; closing the
-window stops it. Drag
+(or an empty one, without a file), served on this machine only and only to the
+page it opens: the page's address carries a secret made for this launch, and
+the editor answers nothing else, so neither another program or user on the
+computer nor a web page open in your browser can use it. Closing the window
+stops it. With `--no-browser` it prints that address for you to open; a page
+reloaded in the browser has lost its secret, so open the printed address again.
+Drag
 units from the palette, wire their ports, and edit each unit in a form generated
 from its own documentation; aquakin builds each unit and then the whole plant as
 you edit and lists any errors.
@@ -563,7 +568,7 @@ Installing aquakin installs two commands:
 | `aquakin study delete <study> [--discard-results]` | moves the study to the project's `trash/` folder and prints where; a study that has results needs `--discard-results` |
 | `aquakin catalog` | prints every unit kind a flowsheet file may use, with its settings and ports, as JSON |
 | `aquakin mcp [--allow-python]` | serves aquakin's tools to an AI assistant; `--allow-python` also lets it run Python scripts it writes (see [Using aquakin from an AI assistant](ai_assistants.md)) |
-| `aquakin-ui [<flowsheet>] [--port <n>] [--browser \| --no-browser]` | opens the editor in a window of its own (in the browser where no window can be drawn); `--port` serves it on a fixed port (by default a free one), `--browser` opens it in the browser instead, and `--no-browser` only prints its address |
+| `aquakin-ui [<flowsheet>] [--port <n>] [--browser \| --no-browser]` | opens the editor in a window of its own (in the browser where no window can be drawn); `--port` serves it on a fixed port (by default a free one), `--browser` opens it in the browser instead, and `--no-browser` only prints its address (with the launch's secret) |
 | `aquakin-ui --install-launcher` | adds aquakin to this computer's applications (an app on macOS, Start menu and Desktop shortcuts on Windows, an applications-menu entry on Linux); the installers run it |
 
 `<study>` is the study's folder, such as `studies/effluent`. A command that

@@ -431,6 +431,7 @@ aquakin/
 │   ├── worker.py                       # client of the `aquakin serve` worker
 │   ├── jobs.py                         # a study run in its own process (StudyRun)
 │   ├── process.py                      # start_piped: one way to start those processes
+│   ├── access.py                       # who may use the server: the launch's secret, Host / Origin check
 │   ├── window.py                       # the editor's own window (pywebview), a child process
 │   ├── launcher.py                     # --install-launcher: the macOS app, Windows shortcuts, Linux entry
 │   ├── widget/                         # Vue Flow trame widget + built bundle (serve/)

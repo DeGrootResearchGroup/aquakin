@@ -130,14 +130,14 @@ def page(browser, tmp_path, relay):
         seen = []
         for line in proc.stdout:
             seen.append(line)
-            found = re.search(r"http://127\.0\.0\.1:(\d+)/", line)
+            found = re.search(r"aquakin is at (http://127\.0\.0\.1:\d+/\?secret=[\w-]+)", line)
             if found:
                 break
         else:
             raise AssertionError("the editor did not start:\n" + "".join(seen))
         pg = browser.new_page(viewport={"width": 1400, "height": 900})
         pg.route_web_socket(re.compile(".*"), relay.route)
-        pg.goto(f"http://127.0.0.1:{found.group(1)}/")
+        pg.goto(found.group(1))  # the address with the launch's secret
         pg.wait_for_selector(".vue-flow__node", timeout=60_000)
         checks_finished(pg)
         yield pg

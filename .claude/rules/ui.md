@@ -46,7 +46,7 @@ tested, not asserted away.
 | `checks.py`, `spec_view.py`, `files.py`, `projects.py`, `studies.py`, `disk.py`, `page.py`, `study_page.py`, `unit_form.py`, `plant_form.py`, `model_panel.py`, `model_page.py` | bound `Editor` concerns: checks; the Spec tab; Open / Save; New project; studies; following the project folder as other programs change it; the page; the Studies tab; the unit form's redrawing choices and resending its rows; the plant settings panel (the flowsheet's `options:`, each applied as it is changed, its rows from the catalogue's `plant_options`); the Model tab and its page |
 | `model_form.py` | **pure**; the model panel's draft and the edit set it makes (only what changed, every value as typed: nothing here reads an expression or a number) |
 | `repeated.py` | the one implementation of lists of records edited on the page (`bound`, `redraw`, `add_button`, `move_button`, `remove_button`), shared by the study dialog and the unit form (composition, named numbers, phase table) |
-| `window.py`, `launcher.py` | the application window and the launchers: `.claude/rules/ui-desktop.md` |
+| `window.py`, `launcher.py`, `access.py` | the application window, the launchers, and who may use the server (the launch's secret, the `Host` / `Origin` check): `.claude/rules/ui-desktop.md` |
 | `widget/` | the built Vue Flow bundle, committed; source in `ui-widget/` |
 
 **`Editor` is split by concern, bound like `Plant`'s modules.** Each module holds
