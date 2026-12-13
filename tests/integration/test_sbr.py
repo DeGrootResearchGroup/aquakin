@@ -1039,3 +1039,32 @@ def test_a_continuous_tank_fed_by_another_unit_is_not_checked(make_small_sbr_pla
     the tank is not refused."""
     sbr = make_small_sbr_plant("continuous", decant_flow=200.0).units["sbr"]
     assert sbr.check_volume_schedule(sbr.initial_state(), None, {"feed": None}, 0.0, 54.0) is None
+
+
+def test_check_reports_the_overfill_solve_refuses_with_the_same_message(make_small_sbr_plant):
+    """``plant.check().ok`` stayed True for a schedule ``solve`` refuses (#1372).
+    Over the span a solve would run, ``check`` now reports the solve's own
+    refusal, word for word, and ``raise_on_error`` raises it."""
+    p = make_small_sbr_plant("batch", decant_flow=8.0)
+    with pytest.raises(ValueError, match="overfills") as refused:
+        p.solve(t_span=(0.0, 54.0))
+    report = p.check(t_span=(0.0, 54.0))
+    assert report.schedule_errors == [str(refused.value)]
+    assert not report.ok
+    assert f"volume budget (error): {refused.value}" in report.summary()
+    with pytest.raises(ValueError, match="overfills: its 'fill' phase takes the tank to 110"):
+        p.check(raise_on_error=True, t_span=(0.0, 54.0))
+    # Over one cycle (the default span) the tank only reaches the brim, as the
+    # one-cycle solve in the test above shows, so nothing is reported.
+    assert p.check().schedule_errors == []
+
+
+def test_check_reads_one_cycle_by_default(make_small_sbr_plant):
+    """With no span, ``check`` reads one 27 s cycle: a decant that empties the
+    tank in the first cycle is reported, and a balanced cycle passes."""
+    dry = make_small_sbr_plant("continuous", decant_flow=20.0).check()
+    assert not dry.ok
+    assert len(dry.schedule_errors) == 1
+    assert dry.schedule_errors[0].startswith("SBRUnit 'sbr' runs dry: its 'decant' phase")
+    balanced = make_small_sbr_plant("batch").check(t_span=(0.0, 135.0))
+    assert balanced.ok and balanced.schedule_errors == []

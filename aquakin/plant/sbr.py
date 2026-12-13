@@ -404,6 +404,11 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, CouplingAware):
         return {**values, **klas}
 
     @property
+    def cycle_period(self) -> float:
+        """The length of one cycle, the phases' durations summed (plant clock)."""
+        return self._period
+
+    @property
     def _feed_rate(self) -> float:
         """``feed_flow`` (m³/d) where it applies: ``__post_init__`` requires a
         positive one unless ``feed="continuous"``."""

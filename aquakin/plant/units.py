@@ -663,8 +663,12 @@ class VolumeScheduledUnit(Protocol):
     unit's state at the start of the solve, its parameter vector, for each input
     port the influent feeding it on the plant's clock (``None`` when another
     unit feeds it), and the solve span on the plant's clock. It raises
-    ``ValueError`` when the schedule leaves the tank.
+    ``ValueError`` when the schedule leaves the tank. ``cycle_period`` is the
+    length of one cycle of the schedule on the plant's clock, the span
+    :meth:`Plant.check` reads when it is given none.
     """
+
+    cycle_period: float
 
     def check_volume_schedule(self, state, params, inlets: dict, t0: float, t1: float) -> None: ...
 
