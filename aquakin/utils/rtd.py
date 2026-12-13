@@ -185,7 +185,14 @@ def _normalized_variance(t, C) -> float:
     t, C = _ensure_1d(t, C)
     _warn_if_truncated(C, stacklevel=4)
     tau = float(mean_residence_time(t, C))
-    return float(variance(t, C)) / tau**2
+    spread = float(variance(t, C)) / tau**2
+    if not spread > 0.0:
+        raise ValueError(
+            f"The tracer response has no spread (sigma^2/tau^2 = {spread:.3g}): it is "
+            "plug flow at this sampling, which no finite number of tanks and no "
+            "positive dispersion number reproduces. Sample the pulse more finely."
+        )
+    return spread
 
 
 def closed_vessel_variance(dispersion_number):
@@ -240,7 +247,9 @@ def fit_dispersion(t, C) -> float:
     ------
     ValueError
         If the response is wider than a single stirred tank
-        (``sigma^2 / tau^2 >= 1``), which no dispersion number reproduces.
+        (``sigma^2 / tau^2 >= 1``), or narrower than a dispersion number of
+        ``1e-8`` gives (a response with no spread at all included), which no
+        dispersion number in the search reproduces.
     """
     target = _normalized_variance(t, C)
     if not target < 1.0:
@@ -251,6 +260,11 @@ def fit_dispersion(t, C) -> float:
     # log10 d. Beyond d = 1e6 the variance is within 3e-7 of 1 and its formula
     # loses digits to cancellation, so the search stops there.
     low, high = -8.0, 6.0
+    if not target > float(closed_vessel_variance(10.0**low)):
+        raise ValueError(
+            f"The tracer response has sigma^2/tau^2 = {target:.3g}, narrower than a "
+            f"dispersion number of 1e-8 gives; the search would return its bound."
+        )
     for _ in range(100):
         middle = 0.5 * (low + high)
         if float(closed_vessel_variance(10.0**middle)) < target:
@@ -278,5 +292,11 @@ def fit_tanks_in_series(t, C) -> int:
     -------
     int
         The number of tanks, ``N >= 1``.
+
+    Raises
+    ------
+    ValueError
+        If the response has no spread (``sigma^2 = 0``), which no finite
+        number of tanks reproduces.
     """
     return max(1, round(1.0 / _normalized_variance(t, C)))

@@ -50,8 +50,10 @@ BUILDABLE = {
     "ideal_clarifier": {"model": "asm1", "underflow_Q": 18000.0},
     "thickener": {"model": "asm1", "target_tss_percent": 7.0},
     "mixer": {"model": "asm1"},
-    "splitter": {"model": "asm1"},
-    "setpoint_splitter": {"model": "asm1"},
+    # A spec gives a splitter's ratios and flows: the catalogue's placement
+    # defaults are not read from a spec (#1340).
+    "splitter": {"model": "asm1", "output_port_ratios": {"out1": 0.5, "out2": 0.5}},
+    "setpoint_splitter": {"model": "asm1", "output_port_flows": {"set": 0.0}},
     "threshold_splitter": {"model": "asm1", "threshold": 1000.0},
     "delay": {"model": "asm1", "tau": 0.01},
     "storage": {"model": "asm1", "volume": 100.0},

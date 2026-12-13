@@ -320,7 +320,8 @@ becomes the last state entry, and the species stratify by growth rate.
 `detachment_law=` sets what happens at the surface: `"quadratic"` (the
 default), `"linear"` or `"constant"`, with `detachment_rate=`, let the thickness
 follow from the balance of growth and detachment; `"balance"` holds the total
-thickness at `biofilm_thickness` while the species still grow and stratify.
+thickness at `biofilm_thickness` while the species still grow and stratify, and
+lets the film thin, at its density, when decay outruns growth.
 
 In a film of several attached species, displacement alone sorts them as sharply
 as their growth rates differ, because nothing carries a population back against

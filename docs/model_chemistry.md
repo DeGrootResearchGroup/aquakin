@@ -33,7 +33,10 @@ speciation:
 `molar_mass` converts the species' own units to mol/L: a molecular weight (in
 g/mol, times 1000 for g/m³) for a mass-based species, a power of ten for a
 molar one. A value that does not fit the species' declared units raises a
-`SpeciationUnitsWarning` when the model is loaded. `activity_model:` (`none`,
+`SpeciationUnitsWarning` when the model is loaded, as does a block that leaves
+`temperature_units` at its `celsius` default while its temperature condition's
+default is above 200 (which reads as kelvin). `n_iter` (default 40) must be at
+least 20. `activity_model:` (`none`,
 `davies` or `debye_huckel`) adds activity corrections. The shipped `adm1` and
 `wats_sewer` models are complete examples.
 

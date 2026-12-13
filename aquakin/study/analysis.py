@@ -48,12 +48,12 @@ def _flattened(ref, name: str, base_dir: Path) -> str:
     from aquakin.schema.loader import parse_model_yaml, resolve_extends
 
     if ref["source"] == "shipped":
-        text = (files("aquakin.models") / f"{name}.yaml").read_text()
+        text = (files("aquakin.models") / f"{name}.yaml").read_text(encoding="utf-8")
         base = None
     else:
         path = Path(ref["source"])
         path = path if path.is_absolute() else base_dir / path
-        text, base = path.read_text(), path.parent
+        text, base = path.read_text(encoding="utf-8"), path.parent
     data = resolve_extends(parse_model_yaml(text), name, base)
     return dump_yaml(data)
 

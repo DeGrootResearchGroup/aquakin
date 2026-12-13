@@ -23,6 +23,7 @@ aquakin/
 │   │   │                            #   scalar stack, smaller jaxpr -> faster compile)
 │   │   ├── model.py                 # CompiledModel dataclass (runtime hot path:
 │   │   │                            #   rates / dCdt / stoich)
+│   │   ├── rate_inputs.py           # check_rate_inputs: the shapes CompiledModel.rates reads
 │   │   ├── compiler.py              # compile_model(): spec -> CompiledModel, in
 │   │   │                            #   stages (speciation, precipitation, parameters,
 │   │   │                            #   expressions, reactions)
@@ -278,6 +279,8 @@ aquakin/
 │   │   │                            #   unit_volume (the one reader outside a unit)
 │   │   ├── unit_group.py            # UnitGroup on a plant: adds its members, resolves its
 │   │   │                            #   endpoints, writes it back as one spec unit
+│   │   ├── wiring.py                # each input port fed once, each outlet consumed once
+│   │   │                            #   (taps excepted), no port named twice
 │   │   ├── activated_sludge.py      # ActivatedSludgeTank / TankZone: a zoned basin built
 │   │   │                            #   as CSTRs in series plus an internal-recycle pump
 │   │   ├── control.py               # PIController, ExpressionController (signal producers)

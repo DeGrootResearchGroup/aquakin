@@ -317,3 +317,55 @@ def test_apply_remove_tolerates_nameless_base_entry():
     apply_remove(data, {"reactions": ["a"]}, "t")
     names = [e.get("name") for e in data["reactions"]]
     assert "a" not in names and "b" in names and None in names  # nameless retained
+
+
+@pytest.mark.parametrize("block", ["species", "reactions"])
+def test_merge_spec_refuses_a_name_repeated_in_the_derived_list(block):
+    """A name declared twice in the derived list is refused, as it is in a file
+    without ``extends:``, instead of being deep-merged into one entry (#1337)."""
+    base = {block: [{"name": "a"}]}
+    derived = {block: [{"name": "c", "x": 1}, {"name": "c", "y": 2}]}
+    with pytest.raises(ValueError, match=f"<t>: '{block}' declares the name 'c' more than once"):
+        merge_spec(base, derived, source="<t>")
+
+
+def test_merge_spec_refuses_a_name_repeated_in_the_base_list():
+    base = {"conditions": [{"name": "T"}, {"name": "T"}]}
+    with pytest.raises(ValueError, match=r"<t> \(base\): 'conditions' declares the name 'T'"):
+        merge_spec(base, {"conditions": [{"name": "pH"}]}, source="<t>")
+
+
+def test_extends_file_with_a_reaction_pasted_twice_is_refused(tmp_path):
+    """End to end: the derived file repeats reaction ``r2`` (neither copy in the
+    base); loading it names the duplicate rather than building a hybrid."""
+    _write(
+        tmp_path,
+        "base.yaml",
+        """
+model: {name: base}
+species:
+  - {name: A, default_concentration: 1.0}
+  - {name: B}
+reactions:
+  - name: r1
+    rate: "k * [A]"
+    parameters: {k: {value: 0.5}}
+    stoichiometry: {A: -1, B: 1}
+""",
+    )
+    derived = _derived(
+        tmp_path,
+        """
+model: {name: child, extends: base.yaml}
+reactions:
+  - name: r2
+    rate: "k * [B]"
+    parameters: {k: {value: 1.0}}
+    stoichiometry: {B: -1}
+  - name: r2
+    rate: "k * [A]"
+    stoichiometry: {A: -2}
+""",
+    )
+    with pytest.raises(ValueError, match="'reactions' declares the name 'r2' more than once"):
+        aquakin.load_model_from_file(derived)

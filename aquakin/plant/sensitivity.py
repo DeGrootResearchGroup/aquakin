@@ -1330,11 +1330,10 @@ def _build_sensitivity_solve(
             rtol=rtol,
             atol_y=atol,
             sens_rtol=sens_rtol,
-            dtmax=dtmax,
-            max_steps=max_steps,
             shared_factor=len(columns.free) > 1,
-            order=3,
-            factormax=factormax,
+            integrator=IntegratorConfig(
+                order=3, factormax=factormax, dtmax=dtmax, max_steps=max_steps
+            ),
         )
         return ys, S, None, result
 

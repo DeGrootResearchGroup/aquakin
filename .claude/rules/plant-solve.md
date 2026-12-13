@@ -121,12 +121,19 @@ docstrings of `aquakin/plant/colored.py`, `aquakin/plant/solve_cache.py` and
 
 ## Arclength continuation must not jump branches
 
-- In `arclength_continuation_solve` (`integrate/steady.py`), a converged
-  corrector step farther than `max_correction * dsigma` from its predictor must
-  be rejected and retried shorter. Near a fold the step's hyperplane also cuts
-  the other branch; accepting that corrector hides the fold and reports the
-  other branch as the operating point. Keep this check when changing the step
-  control or the corrector.
+- In `arclength_continuation_solve`, reject (and retry shorter) a converged
+  corrector step farther than `max_correction * dsigma` from its predictor: near
+  a fold it lands on the other branch, hiding the fold.
+
+## What a converged steady state is
+
+- **`converged` needs `relative_newton_step <= ROOT_STEP_MAX` besides the
+  residual**, which alone accepts an unbounded state or a continuum of roots;
+  `release_held_states` first frees a held state (zero row and zero rate).
+- **Clamp per state**: `nonneg` takes a mask (`nonneg_mask`); a unit with a
+  signed state is a `SignedStateUnit`, read by `_clamped_states`.
+- **A floor comes from the state's own scale** (`steady_scale_floor`), never a
+  literal 1, which makes the test absolute for a mol/L model.
 
 ## The steady state's IFT rule
 
@@ -134,6 +141,9 @@ docstrings of `aquakin/plant/colored.py`, `aquakin/plant/solve_cache.py` and
   never at the bare `y_star`**, which carries no tangent: otherwise a derivative
   of the derivative drops how the root moves with `params`, and second
   derivatives through a steady state come out wrong with no error.
+- **Refuse a singular `J` with `eqx.error_if` on `J`**, which the tangent and its
+  transpose both read. **Pass what a gradient may reach in `params`** (condition
+  fields too): what `rhs` closes over gets a zero derivative.
 - **The IFT uses `jac_fn` only when it is a `StructuredJacobian`** (a traced,
   structural pattern). A plant's probed builder is guarded at the warm start
   only, so the gradient keeps the dense `jacfwd` and solve.

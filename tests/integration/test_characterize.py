@@ -7,6 +7,7 @@ ASM1; ``read_influent_csv(column_map=...)`` does it per row for an
 arbitrary-header CSV. Checks the SUMO worked example, COD/TKN conservation, the
 fractions-only and array paths, and the column_map loader.
 """
+import jax.numpy as jnp
 import numpy as np
 import pytest
 
@@ -16,7 +17,9 @@ from aquakin import (
     characterize_influent,
     fractionate,
 )
+from aquakin.plant.characterize import characterize_lab
 from aquakin.plant.influent import _influent_from_column_map
+from aquakin.plant.metrics import derived_TKN
 
 _COD_STATES = ("SI", "SS", "XI", "XS", "XB_H", "XB_A", "XP")
 
@@ -48,9 +51,9 @@ def test_fractionate_conserves_total_cod():
 def test_fractionate_closes_tkn_balance():
     f = InfluentFractions()
     s = fractionate(total_cod=420.0, tkn=34.4, ammonia=24.0, fractions=f)
-    # ASM1 TKN = SNH + SND + XND + i_XB*XB_H + i_XP*XP  (excludes nitrate)
+    # ASM1 TKN = SNH + SND + XND + i_XB*XB_H + i_XP*(XP + XI)  (excludes nitrate)
     tkn = (s["SNH"] + s["SND"] + s["XND"]
-           + f.iN_xb * s["XB_H"] + f.iN_xp * s["XP"])
+           + f.iN_xb * s["XB_H"] + f.iN_xp * s["XP"] + f.iN_xi * s["XI"])
     assert tkn == pytest.approx(34.4)
 
 
@@ -109,6 +112,44 @@ def test_fractionate_rejects_ammonia_above_tkn():
     fractionate(total_cod=420.0, tkn=34.0, ammonia=24.0)   # ammonia <= tkn is fine
 
 
+@pytest.mark.parametrize("lab", [
+    {"total_cod": 400.0, "tkn": 40.0, "ammonia": 28.0},
+    {"total_cod": 600.0, "tkn": 50.0},
+    {"total_cod": 420.0, "tkn": 34.4, "ammonia": 24.0, "nox": 2.0},
+])
+def test_characterized_states_carry_the_measured_tkn(asm1, lab):
+    # #1322: the XND closure left out XI's nitrogen, so the library's own
+    # derived_TKN and the composition's reduced N both read ~11% above the
+    # measured TKN (44.33 for TKN 40).
+    states = characterize_lab(asm1, lab)
+    C = jnp.asarray([states.get(s, 0.0) for s in asm1.species])
+    assert float(derived_TKN(C, asm1)) == pytest.approx(lab["tkn"], rel=1e-12)
+    reduced_n = float(C @ aquakin.canonical_content(asm1, "N")) - states["SNO"]
+    assert reduced_n == pytest.approx(lab["tkn"], rel=1e-12)
+
+
+def test_fractionate_warns_when_tkn_does_not_close():
+    # ammonia nearly all of TKN: the organic N left for XND is negative, so the
+    # clamp to 0 adds nitrogen; it says so, as the COD closure does.
+    with pytest.warns(UserWarning, match="TKN fractionation does not close"):
+        s = fractionate(total_cod=400.0, tkn=20.0, ammonia=19.9)
+    assert s["XND"] == 0.0
+
+
+def test_model_fractions_reads_the_composition_and_keeps_overrides():
+    from aquakin.plant.characterize import model_fractions  # new with #1322
+
+    class Model:
+        def composition(self):
+            return {"XI": {"COD": 1.0, "N": 0.03}, "XB_H": {"COD": 1.0, "N": 0.07},
+                    "XP": {"COD": 1.0}}
+
+    f = model_fractions(Model(), {"iN_xb": 0.09})
+    assert f.iN_xi == 0.03                        # the composition's
+    assert f.iN_xb == 0.09                        # the caller's override wins
+    assert f.iN_xp == InfluentFractions().iN_xp   # no N given: the default stays
+
+
 # --- characterize_influent --------------------------------------------------
 
 def test_characterize_influent_builds_series(asm1):
@@ -146,6 +187,7 @@ def test_column_map_fractionates_each_row(asm1):
     assert inf.t.shape[0] == 3
     assert float(inf.C[0, si["SS"]]) == pytest.approx(
         float(fractionate(total_cod=420.0, tkn=34.4, ammonia=24.0)["SS"]))
+    assert float(derived_TKN(inf.C[0], asm1)) == pytest.approx(34.4, rel=1e-12)
     # the directly-mapped NOx column overrides the (zero) fractionated SNO
     assert float(inf.C[1, si["SNO"]]) == 1.5
     assert float(inf.C[0, si["SNO"]]) == 0.0

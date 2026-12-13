@@ -22,14 +22,15 @@ import diffrax
 import jax
 import jax.numpy as jnp
 
-from aquakin.core.tolerance import default_atol
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import IntegratorConfig, atol_cache_key, friendly_solve_errors
 from aquakin.integrate._solver import check_solve_result, saved_steps
 from aquakin.integrate.seam import _run_diffeqsolve
+from aquakin.integrate.steady import steady_scale_floor
 from aquakin.plant.results import (
     SteadyStateResult,
 )
+from aquakin.plant.units import SignedStateUnit
 
 # Reserved key under which :meth:`Plant._split_state` exposes the appended
 # temperature-state block in the per-unit state map (not a real unit, so it is
@@ -309,18 +310,13 @@ def _steady_forward_result(
     )
 
 
-# Fraction of a unit's bulk warm-start magnitude below which one of its states
-# counts as negligible in the steady-state scaling: the near-zero floor of the
-# integrators' absolute tolerance (``default_atol``'s ``floor_frac``).
-STEADY_FLOOR_FRAC = 1e-6
-
-
 def _steady_scale_floor(self, y0: jnp.ndarray, scale_floor):
     """The ``|y|`` floor of the steady-state scaling.
 
     ``scale_floor`` when given (scalar or per-state array). Otherwise each
     state is scaled by its own warm-start magnitude, floored at
-    ``STEADY_FLOOR_FRAC`` times the largest warm-start magnitude of its unit:
+    ``STEADY_FLOOR_FRAC`` (:func:`~aquakin.integrate.steady.steady_scale_floor`)
+    times the largest warm-start magnitude of its unit:
     ``max(|y0_i|, STEADY_FLOOR_FRAC * max_{j in unit(i)} |y0_j|)``, the
     near-zero floor the integrators' absolute tolerance uses
     (:func:`aquakin.core.tolerance.default_atol`), taken per unit so that each
@@ -357,12 +353,47 @@ def _steady_scale_floor(self, y0: jnp.ndarray, scale_floor):
     if scale_floor is not None:
         return scale_floor
     y0 = jnp.asarray(y0)
-    floor = default_atol(y0, atol_factor=1.0, floor_frac=STEADY_FLOOR_FRAC)
+    floor = steady_scale_floor(y0)
     for index in self.states_by_unit(jnp.arange(y0.size)).values():
         if index.size:
-            block = default_atol(y0[index], atol_factor=1.0, floor_frac=STEADY_FLOOR_FRAC)
-            floor = floor.at[index].set(block)
+            floor = floor.at[index].set(steady_scale_floor(y0[index]))
     return floor
+
+
+def _clamped_states(self, n_states: int, nonneg: bool) -> bool | tuple[bool, ...]:
+    """The ``nonneg`` the PTC kernel takes: which states it clamps to ``>= 0``.
+
+    ``False`` when ``nonneg`` is off. Otherwise every state but those a
+    :class:`~aquakin.plant.units.SignedStateUnit` declares signed (a PI
+    controller's integral, which at steady state is negative whenever the loop
+    needs less than its offset): ``True`` when there are none, else a tuple of
+    one bool per state. A tuple is hashable and fixed by the plant's structure,
+    so the compiled-solve caches, scoped to that structure, stay correct.
+
+    Parameters
+    ----------
+    n_states : int
+        The flat state size.
+    nonneg : bool
+        The caller's ``nonneg``.
+
+    Returns
+    -------
+    bool or tuple of bool
+    """
+    if not nonneg:
+        return False
+    mask = [True] * n_states
+    for name in self._unit_order:
+        unit = self.units[name]
+        names = unit.state_names()
+        if isinstance(unit, SignedStateUnit):
+            start, _ = self._state_layout[name]  # static ints: traces under jit
+            signed = set(unit.signed_states())
+            for offset, state in enumerate(names):
+                if state in signed:
+                    mask[start + offset] = False
+    return True if all(mask) else tuple(mask)
 
 
 def _steady_continuation_fallback(
@@ -913,7 +944,9 @@ def steady_state(
         units. Pass a scalar or per-state array to override.
     nonneg : bool
         Clamp the state to ``>= 0`` each step (concentrations are
-        non-negative).
+        non-negative). A state a unit declares signed
+        (:class:`~aquakin.plant.units.SignedStateUnit`, such as a PI
+        controller's integral) is never clamped.
     design : dict, optional
         Differentiable design-variable overrides folded into the quantity the
         implicit-function-theorem gradient is taken w.r.t., so a design sweep
@@ -985,7 +1018,11 @@ def steady_state(
     -------
     SteadyStateResult
         ``state`` (the operating point, IFT-differentiable), ``converged``,
-        ``method="ptc"``, ``iterations`` and ``residual``.
+        ``method="ptc"``, ``iterations`` and ``residual``. ``converged`` needs
+        the residual at most ``tol`` and a Newton step from ``state`` smaller
+        than the state (see :func:`aquakin.integrate.steady.ptc_forward`), so a
+        state growing without bound, or one of a continuum of steady states (a
+        tank with no flow through it), is not converged; its gradient raises.
 
     Examples
     --------
@@ -1018,7 +1055,7 @@ def steady_state(
         growth_cap=growth_cap,
         max_iter=max_iter,
         tol=tol,
-        nonneg=nonneg,
+        nonneg=_clamped_states(self, int(y0.size), nonneg),
     )
 
     def finish(state, converged, iterations, residual):

@@ -6,6 +6,7 @@ tank's steady state a steady state of the hand-wired chain. The mass balance
 closes across it, and a spec writes it back as one unit.
 """
 
+import dataclasses
 from itertools import pairwise
 
 import jax.numpy as jnp
@@ -321,11 +322,16 @@ def test_the_tanks_endpoints_are_its_ports(asm1):
 
 def test_a_spec_cannot_wire_a_zone_from_outside_the_tank(asm1):
     """A spec wires a tank through its ports only: a connection from a zone's
-    outlet inside the tank cannot be written as the tank's."""
+    outlet inside the tank cannot be written as the tank's. ``connect`` refuses
+    it first, since that outlet already feeds the next zone (#1317); one put in
+    the plant's connections another way is still refused by the writer."""
     p = Plant("p", time_unit="d")
     p.add_unit(ActivatedSludgeTank("basin", asm1, ZONES[:2], conditions=T))
     p.add_unit(CSTRUnit("side", asm1, 1.0, ["in"], conditions=T))
-    p.connect("basin_anox1", "side")
+    with pytest.raises(WiringError, match=r"'basin_anox1\.out' already feeds 'basin_anox2\.in'"):
+        p.connect("basin_anox1", "side")
+    inner = next(c for c in p.connections if c.from_unit == "basin_anox1")
+    p.connections.append(dataclasses.replace(inner, to_unit="side", to_port="in"))
     with pytest.raises(SpecError, match=r"'basin_anox1\.out' is inside unit 'basin'"):
         p.to_spec()
 

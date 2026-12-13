@@ -432,3 +432,16 @@ def test_a_parse_error_quotes_the_whole_expression():
         match=re.escape("Expected ']' at position 6, got the end of the expression in expression 'k * [A'"),
     ):
         parse_rate_expression("k * [A")
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["(" * 250 + "k" + ")" * 250, " + ".join(["k * [A]"] * 1200)],
+    ids=["brackets", "flat-sum"],
+)
+def test_a_too_deep_rate_expression_is_a_parse_error_with_a_position(text):
+    """It raised a bare ``RecursionError`` (at parse, or for the flat sum when
+    the model was compiled), which ``ParseError`` handlers missed (#1344)."""
+    with pytest.raises(ParseError, match="nested too deeply") as info:
+        parse_rate_expression(text)
+    assert 0 < info.value.position < len(text)

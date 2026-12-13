@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import math
 import warnings
 from collections.abc import Callable, Mapping
 from typing import TypeVar
@@ -108,6 +109,7 @@ def _coerce_atol(atol, n_species: int):
     Raises ``ValueError`` if an array of the wrong shape is supplied.
     """
     arr = jnp.asarray(atol)
+    _check_atol_values(arr)
     if arr.ndim == 0:
         # A concrete scalar (the reactor-construction path) is returned as a
         # Python float, but a traced value is returned as the 0-d array: calling
@@ -119,6 +121,57 @@ def _coerce_atol(atol, n_species: int):
     if arr.shape != (n_species,):
         raise ValueError(f"atol array must have shape ({n_species},), got {arr.shape}")
     return arr
+
+
+def _check_atol_values(arr) -> None:
+    """Refuse a concrete ``atol`` holding a NaN, an infinity or a negative value.
+
+    Diffrax takes the absolute value of neither tolerance, so a negative one
+    lets every step pass on a wrong answer, and a NaN one rejects every step
+    until the budget runs out. A traced ``atol`` is not checked.
+    """
+    if is_traced(arr):
+        return
+    values = np.asarray(arr, dtype=float)
+    if not (np.all(np.isfinite(values)) and np.all(values >= 0.0)):
+        raise ValueError(f"atol must be finite and >= 0; got {_atol_text(values)}.")
+
+
+def _atol_text(values) -> str:
+    """A tolerance for a message: the number, or the offending entries of an array."""
+    if values.ndim == 0:
+        return repr(float(values))
+    bad = values[~(np.isfinite(values) & (values >= 0.0))]
+    return f"an array containing {bad.tolist()}"
+
+
+def check_tolerances(rtol, atol) -> None:
+    """Refuse tolerances no solve can meet, or that no step can fail.
+
+    ``rtol`` must be finite, ``>= 0`` and below 1 (a relative error of 100% or
+    more bounds nothing); ``atol``, when given, finite and ``>= 0``; and the two
+    cannot both be zero, since then no step can ever be accepted. ``atol=None``
+    is the default floor ``rtol`` times the reference concentrations, which is
+    zero exactly when ``rtol`` is.
+
+    Raises
+    ------
+    ValueError
+        If either tolerance is out of range, naming it.
+    """
+    if not (math.isfinite(rtol) and 0.0 <= rtol < 1.0):
+        raise ValueError(f"rtol must be finite, >= 0 and < 1; got {rtol!r}.")
+    if atol is None:
+        atol_zero = True
+    else:
+        arr = jnp.asarray(atol)
+        _check_atol_values(arr)
+        atol_zero = not is_traced(arr) and not np.any(np.asarray(arr) > 0.0)
+    if rtol == 0.0 and atol_zero:
+        raise ValueError(
+            "rtol and atol are both zero, so no step can meet them; give rtol > 0 "
+            "or a positive atol."
+        )
 
 
 def is_forward_mode_ad_error(exc: BaseException) -> bool:
@@ -460,6 +513,7 @@ def init_solver_settings(reactor: SolverAttributes, model, settings: SolverSetti
     ``reactor.atol`` itself from ``settings.atol``.
     """
     integrator, diff = settings.integrator, settings.diff
+    check_tolerances(float(settings.rtol), settings.atol)
     reactor.model = model
     reactor.rtol = float(settings.rtol)
     reactor.integrator = integrator
@@ -475,13 +529,28 @@ def init_solver_settings(reactor: SolverAttributes, model, settings: SolverSetti
 def validate_C0_params(model, C0, params):
     """Raise ``ValueError`` if ``C0`` / ``params`` do not match the model.
 
-    The shared shape check every single-vector-state reactor runs at the top of
-    ``solve`` (``C0`` is ``(n_species,)``, ``params`` is ``(n_params,)``).
+    The shared check every single-vector-state reactor runs at the top of
+    ``solve``: ``C0`` is ``(n_species,)`` and ``params`` is ``(n_params,)``,
+    and a concrete one holds no NaN or infinity, which would otherwise exhaust
+    the step budget and be reported as a stiff transient. A traced value is
+    checked for its shape only.
     """
     if C0.shape != (model.n_species,):
         raise ValueError(f"C0 has shape {C0.shape}, expected ({model.n_species},)")
     if params.shape != (model.n_params,):
         raise ValueError(f"params has shape {params.shape}, expected ({model.n_params},)")
+    _check_finite_entries("C0", C0, model.species)
+    _check_finite_entries("params", params, model.parameters)
+
+
+def _check_finite_entries(what: str, values, names) -> None:
+    """Raise ``ValueError`` naming the entries of a concrete vector that are not finite."""
+    if is_traced(values):
+        return
+    bad = ~np.isfinite(np.asarray(values, dtype=float))
+    if bad.any():
+        listed = ", ".join(f"{names[i]}={float(values[i])}" for i in np.flatnonzero(bad))
+        raise ValueError(f"{what} must be finite; got {listed}.")
 
 
 # The per-stage Newton (root-find) tolerance is decoupled from the step tolerance

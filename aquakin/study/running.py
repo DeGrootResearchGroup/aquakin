@@ -69,7 +69,7 @@ def _unlock(fd: int) -> None:
 def _read(path: Path) -> dict:
     """What a running study's file says (``{}`` while it is being rewritten)."""
     try:
-        data = load_yaml(path.read_text())
+        data = load_yaml(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError):
         return {}
     return data if isinstance(data, dict) else {}

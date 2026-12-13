@@ -283,6 +283,9 @@ class Unit(Protocol):
       from a feedback loop it does not supply (a DO setpoint, a feedback dose);
       the plant adds the PI controller the returned :class:`ControlLoop`
       describes.
+    - :class:`SignedStateUnit` (``signed_states``) -- has states that may be
+      negative (a controller's integral), which the steady-state solve does not
+      clamp to zero.
     - :class:`PlantTimeUnitAware` (``set_time_unit``) -- told the plant's time
       unit before a solve, so it can convert rates or built-in constants that
       are in another time unit (a kinetic model's rates, a UV reactor's
@@ -934,6 +937,16 @@ class ControlLoopSource(Protocol):
     ``None`` when the unit runs open loop."""
 
     def control_loop(self) -> ControlLoop | None: ...
+
+
+@runtime_checkable
+class SignedStateUnit(Protocol):
+    """A unit with states that may be negative (a PI controller's integral, the
+    lags of a sensed signal). ``signed_states()`` names them, from
+    ``state_names()``; the steady-state solve's non-negativity clamp, meant for
+    concentrations, leaves them free so a negative root can be reached."""
+
+    def signed_states(self) -> tuple[str, ...]: ...
 
 
 @dataclass(frozen=True)

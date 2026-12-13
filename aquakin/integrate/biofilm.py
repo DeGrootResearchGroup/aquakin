@@ -85,7 +85,7 @@ from aquakin.integrate.forward_sensitivity import (
     SensitivityConfig,
     sensitivity_request,
 )
-from aquakin.integrate.steady import solve_steady_state
+from aquakin.integrate.steady import solve_steady_state, steady_scale_floor
 
 
 @dataclass
@@ -124,7 +124,8 @@ class BiofilmSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSoluti
         ``None`` for a time integration.
     residual : float, jnp.ndarray or None
         From :meth:`BiofilmReactor.steady_state`: the final scaled residual
-        ``max_i |f_i| / max(|y_i|, 1)``. ``None`` for a time integration.
+        ``max_i |f_i| / max(|y_i|, floor_i)``, the floor the seed's own scale.
+        ``None`` for a time integration.
         Under an outer ``jit`` / ``grad`` trace, ``converged``, ``iterations``
         and ``residual`` are traced values, as for
         :meth:`aquakin.Plant.steady_state`.
@@ -908,7 +909,7 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
         root-find stalls (see :func:`aquakin.integrate.steady.solve_steady_state`). A
         short forward integration to ``warmup`` seeds the iteration (the seed is
         detached from the gradient). The result is differentiable w.r.t. ``params``
-        via the implicit function theorem, so it composes
+        and the condition fields via the implicit function theorem, so it composes
         with :func:`~aquakin.calibrate` -- the intended use is the continuous-feed
         maturation (``feed=...``, ``dilution_rate>0``) whose steady bulk is the
         predicted effluent and whose biofilm profile is a downstream batch IC.
@@ -927,7 +928,9 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
             ``C0`` directly.
         rtol : float
             Convergence tolerance on the scaled steady-state residual
-            ``max_i |f_i| / max(|y_i|, 1)``.
+            ``max_i |f_i| / max(|y_i|, floor_i)``, the floor the seed's own
+            scale (:func:`aquakin.integrate.steady.steady_scale_floor`), so the
+            test stays relative for concentrations far below 1.
         atol : float
             Retained for backward compatibility; unused (PTC converges on the
             relative residual ``rtol``).
@@ -981,17 +984,21 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
         # the O(1e3) biomass and O(1) soluble modes comparably. The result is
         # differentiable w.r.t. ``params`` through the implicit function theorem
         # (see :func:`aquakin.integrate.steady.solve_steady_state`).
-        def rhs_flat(y_flat, p):
-            rhs = self._make_rhs(condition_arrays, p)
+        # The condition fields go in with the parameters, so the
+        # implicit-function gradient reaches them as it does the transient's.
+        def rhs_flat(y_flat, args):
+            p, fields = args
+            rhs = self._make_rhs(fields, p)
             return rhs(0.0, y_flat.reshape(n_comp, n), p).reshape(-1)
 
+        start = seed.reshape(-1)
         sol = solve_steady_state(
             rhs_flat,
-            params,
-            seed.reshape(-1),
+            (params, condition_arrays),
+            start,
             tol=rtol,
             max_iter=newton_steps,
-            scale_floor=1.0,
+            scale_floor=steady_scale_floor(start),
             nonneg=True,
         )
         y_star = sol.state.reshape(n_comp, n)

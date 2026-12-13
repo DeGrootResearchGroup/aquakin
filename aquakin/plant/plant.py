@@ -109,6 +109,7 @@ from aquakin.plant.units_check import (
     check_plant_units,
     time_unit_errors,
 )
+from aquakin.plant.wiring import check_port_names, feed_endpoint, refuse_doubled, wiring_errors
 from aquakin.utils.units import check_time_unit, units_match
 
 # Reserved key under which :meth:`Plant._split_state` exposes the appended
@@ -408,8 +409,7 @@ class Plant:
         splitter's flow setpoint instead of the kinetic rate).
         """
         check_name("unit", unit.name)
-        for port in [*unit.input_ports, *unit.output_ports]:
-            check_name(f"port of unit '{unit.name}': port", port)
+        check_port_names(unit)
         model = unit_model(unit)
         if model is not None:
             check_name("model", model.name)
@@ -469,12 +469,11 @@ class Plant:
             raise WiringError(f"influent name '{name}' is already the name of a stream")
         if name in self.influents:
             raise ValueError(f"Influent '{name}' already added")
+        to = self.influent_endpoint if to is None else to
+        to_unit, to_port = feed_endpoint(self, to) if to is not None else ("", "")
         self._influents_added[name] = series
         self.influents[name] = series.in_time_unit(self._declared_time_unit)
-        if to is None:
-            to = self.influent_endpoint
         if to is not None:
-            to_unit, to_port = self._parse_endpoint(to, role="destination")
             translator = self._default_translator(
                 series.model,
                 to_unit,
@@ -645,6 +644,7 @@ class Plant:
             f"{src_unit}.{src_port}",
             f"{dst_unit}.{dst_port}",
         )
+        refuse_doubled(self, src_unit, src_port, dst_unit, dst_port)
         self.connections.append(
             Connection(
                 from_unit=src_unit,
@@ -661,7 +661,7 @@ class Plant:
         """Validate the plant before solving: wiring and declared units.
 
         Every unit input port must be fed by exactly one stream (an influent or
-        another unit's output); an **unfed** input port has no source, so the RHS
+        another unit's output; an outlet feeds one, :mod:`aquakin.plant.wiring`); an **unfed** input port has no source, so the RHS
         sweep cannot resolve it and the solve fails. Output ports consumed by no
         connection are reported too, but as information -- a terminal stream that
         leaves the plant (final effluent, wasted sludge, disposal cake, biogas)
@@ -699,6 +699,7 @@ class Plant:
             dangling_outputs=dangling,
             recycles=[f"{u}.{p}" for (u, p) in self._recycle_keys],
             unit_issues=self.check_units().issues,
+            wiring_errors=wiring_errors(self),
         )
         if raise_on_error and unfed:
             raise ValueError(

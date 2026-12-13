@@ -111,7 +111,10 @@ _I_MAX = 10.0
 
 # Base (25 degC) pK values and van't Hoff reaction enthalpies (J/mol) for the
 # temperature correction K(T) = K_base * exp(dH/R * (1/T_base - 1/T)).
-# Acetate is treated as temperature-independent (dH = 0).
+# Acetate is treated as temperature-independent (dH = 0). The H3PO4 Ka1
+# enthalpy is the NIST-evaluated value of Goldberg, R. N., Kishore, N. and
+# Lennen, R. M. (2002), J. Phys. Chem. Ref. Data 31, 231-370,
+# doi:10.1063/1.1416902.
 _PK_BASE = {
     "w": (14.0, 55900.0),  # water self-ionisation
     "ac": (4.76, 0.0),  # CH3COOH    <-> H+ + CH3COO-
@@ -123,7 +126,7 @@ _PK_BASE = {
     "co3_2": (10.33, 14900.0),  # HCO3-    <-> H+ + CO3 2-  (Ka2)
     "s_1": (7.0, 21000.0),  # H2S      <-> H+ + HS-     (Ka1)
     "s_2": (13.9, 50700.0),  # HS-      <-> H+ + S 2-    (Ka2)
-    "po4_1": (2.16, -24600.0),  # H3PO4    <-> H+ + H2PO4-  (Ka1)
+    "po4_1": (2.16, -8000.0),  # H3PO4    <-> H+ + H2PO4-  (Ka1)
     "po4_2": (7.21, 4200.0),  # H2PO4-   <-> H+ + HPO4 2- (Ka2)
     "po4_3": (12.32, 14700.0),  # HPO4 2-  <-> H+ + PO4 3-  (Ka3)
 }
@@ -930,7 +933,32 @@ def solve_ph(
     cb = _ChargeBalance(K, totals, strong_anion_eq, z_cation_eq, out_shape)
     # Two solver regimes, selected by the (static) activity model.
     if activity_model == "none":
-        return _solve_ph_ideal(cb, h_init, n_iter, ionic_strength_strong, return_ionic_strength)
-    return _solve_ph_activity(
-        cb, T_kelvin, h_init, n_iter, activity_model, ionic_strength_strong, return_ionic_strength
-    )
+        result = _solve_ph_ideal(cb, h_init, n_iter, ionic_strength_strong, return_ionic_strength)
+    else:
+        result = _solve_ph_activity(
+            cb,
+            T_kelvin,
+            h_init,
+            n_iter,
+            activity_model,
+            ionic_strength_strong,
+            return_ionic_strength,
+        )
+    inputs = (strong_anion_eq, z_cation_eq, T_kelvin, ionic_strength_strong, *totals.values())
+    return _propagate_non_finite(result, inputs)
+
+
+def _propagate_non_finite(result, inputs):
+    """Return NaN wherever an input to the solve is NaN or infinite.
+
+    The bracketed iteration has no root to find for a non-finite input, and it
+    would return the edge of its bracket (pH 40 or -20) as if it had one: a NaN
+    temperature would then saturate every pH switch instead of propagating. At
+    finite inputs the mask is all false and the result is returned bit for bit.
+    """
+    bad = jnp.zeros((), dtype=bool)
+    for value in inputs:
+        bad = bad | ~jnp.isfinite(jnp.asarray(value, dtype=float))
+    if isinstance(result, tuple):
+        return tuple(jnp.where(bad, jnp.nan, r) for r in result)
+    return jnp.where(bad, jnp.nan, result)
