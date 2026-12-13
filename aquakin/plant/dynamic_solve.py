@@ -42,6 +42,7 @@ from aquakin.integrate._config import (
 )
 from aquakin.integrate._solver import (
     check_solve_result,
+    configured_solver,
     jitted_span_solve,
     warn_if_dtmax_not_rescaled,
 )
@@ -365,7 +366,7 @@ def solve(
     # rest of this method (and the build helpers) operate on. IntegratorConfig
     # carries the step machinery; DifferentiationConfig carries the AD mode.
     rtol, atol = integrator.tolerances(rtol, atol)
-    solver = integrator.solver
+    solver = configured_solver(integrator)
     factormax = integrator.factormax
     colored_jacobian = integrator.colored_jacobian
     dtmax = integrator.dtmax
@@ -497,11 +498,13 @@ def _validate_solve_args(self, *, events, event, integrator, forward_fast, gradi
     cannot honour (it forms its own cap-free discrete adjoint -- ``dtmax`` is
     meaningful only when differentiating *through* the diffrax solve,
     ``method='through_solve'``); ``events=`` with the low-level ``event=`` or
-    with ``integrator.solver`` / ``colored_jacobian=True`` (the segmented
-    located-event solve manages its own integrator); and ``forward_fast`` with
+    with ``integrator.solver`` / ``colored_jacobian=True`` /
+    ``persistent_newton=True`` (the segmented located-event solve manages its
+    own integrator); and ``forward_fast`` with
     ``events=`` / the internal ``"stable_adjoint"`` route / traced inputs (it is a
     non-differentiable concrete-only path) / a non-default integrator
-    ``solver`` / ``order`` / ``factormax`` / ``dtmax`` / ``colored_jacobian``
+    ``solver`` / ``order`` / ``factormax`` / ``dtmax`` / ``colored_jacobian`` /
+    ``persistent_newton``
     (it honours only ``rtol`` / ``atol`` / ``max_steps``).
     """
     # Single-argument validity + the stable-vs-dtmax cross-check, folded here
@@ -542,11 +545,15 @@ def _validate_solve_args(self, *, events, event, integrator, forward_fast, gradi
         # differentiate the events solve via the stable discrete adjoint is the
         # error, which the runtime trace below reports. Here we reject the two
         # integrator opt-ins the segmented solve cannot honour.
-        if integrator.solver is not None or integrator.colored_jacobian is True:
+        if (
+            integrator.solver is not None
+            or integrator.colored_jacobian is True
+            or integrator.persistent_newton
+        ):
             raise ValueError(
-                "integrator.solver / colored_jacobian=True are not supported "
-                "with events=; the located-event solve manages its own "
-                "integrator. Drop them."
+                "integrator.solver / colored_jacobian=True / persistent_newton=True "
+                "are not supported with events=; the located-event solve manages "
+                "its own integrator. Drop them."
             )
 
     # forward_fast is the lean non-AD forward integrator: no diffrax adjoint /
@@ -581,7 +588,14 @@ def _validate_solve_args(self, *, events, event, integrator, forward_fast, gradi
         default = IntegratorConfig()
         dropped = [
             name
-            for name in ("solver", "order", "factormax", "dtmax", "colored_jacobian")
+            for name in (
+                "solver",
+                "order",
+                "factormax",
+                "dtmax",
+                "colored_jacobian",
+                "persistent_newton",
+            )
             if getattr(integrator, name) != getattr(default, name)
         ]
         if dropped:

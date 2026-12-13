@@ -46,12 +46,12 @@ import lineax as lx
 import lineax.internal as lxi
 import numpy as np
 import optimistix as optx
-from diffrax._root_finder._verychord import VeryChord, _NoAux, _VeryChordState
+from diffrax._root_finder._verychord import _NoAux, _VeryChordState
 from jax.typing import ArrayLike
 from lineax.internal import complex_to_real_dtype
 
 from aquakin.core.jacobian_pattern import jacobian_pattern
-from aquakin.integrate._solver import NEWTON_TOL_FACTOR, build_implicit_solver
+from aquakin.integrate._solver import NEWTON_TOL_FACTOR, StageChord, build_implicit_solver
 from aquakin.integrate.banded import linear_solver_for
 
 __all__ = [
@@ -484,13 +484,16 @@ def structural_sparsity_pattern(model, params=None) -> np.ndarray:
     return P
 
 
-class ColoredVeryChord(VeryChord):
-    """:class:`diffrax.VeryChord` that materializes the per-step Jacobian by
-    column-compressed forward AD instead of the dense ``lineax`` linearization.
+class ColoredVeryChord(StageChord):
+    """:class:`~aquakin.integrate._solver.StageChord` that materializes the
+    per-step Jacobian by column-compressed forward AD instead of the dense
+    ``lineax`` linearization.
 
     Only :meth:`init` (which forms and factorizes the operator once per step)
     differs from the parent; ``step`` / ``terminate`` / ``postprocess`` are
-    inherited unchanged, so the chord iteration is identical -- it just receives
+    inherited unchanged, so the chord iteration (and its convergence test,
+    persistent when the solve asked for ``persistent_newton``) is the one every
+    other aquakin solve uses -- it just receives
     a Jacobian formed in ``C`` Jacobian-vector products (one per color) rather
     than ``n``. The materialized matrix equals the dense Jacobian to round-off
     when ``pattern`` is a true superset of the real nonzeros.
