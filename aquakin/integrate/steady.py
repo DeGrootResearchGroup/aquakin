@@ -1011,14 +1011,21 @@ def arclength_continuation_solve(
     ptc_kwargs = dict(ptc_kwargs or {})
     tol = float(ptc_kwargs.get("tol", tol))
     nonneg = ptc_kwargs.get("nonneg", nonneg)
-    if scale is None:
-        scale = jnp.maximum(jnp.abs(y_known), 1.0e-3)
+    # The path is traced on the parameters' values: its step control reads them
+    # as Python floats, and the state it reaches carries its derivative through
+    # the implicit-function rule at ``params_target`` (``_result``), not through
+    # the loop. ``params_target`` keeps its tangent for that rule alone.
+    params_target_in = params_target
+    params_known, params_target, y_known = jax.lax.stop_gradient(
+        (params_known, params_target, y_known)
+    )
+    scale = jnp.maximum(jnp.abs(y_known), 1.0e-3) if scale is None else jax.lax.stop_gradient(scale)
     if kernels is None:
         corrector, tangent, init_tangent = make_arclength_kernels(rhs, scale, ptc_kwargs)
     else:
         corrector, tangent, init_tangent = kernels
     dtheta = params_target - params_known
-    z = jax.lax.stop_gradient(jnp.asarray(y_known)) / scale
+    z = jnp.asarray(y_known) / scale
     mask = nonneg_mask(nonneg, int(z.shape[0]))
     s = 0.0
     tz, ts = init_tangent(z, params_known, dtheta)
@@ -1070,7 +1077,7 @@ def arclength_continuation_solve(
     def _result(state, res, status, smax, step):
         y_star = jax.lax.stop_gradient(state)
         return ArclengthResult(
-            _ift_state(rhs, None, y_star, params_target),
+            _ift_state(rhs, None, y_star, params_target_in),
             res,
             status,
             float(smax),
