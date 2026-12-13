@@ -8,11 +8,11 @@ import os
 import plistlib
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
 from aquakin_ui import launcher
+from tests.helpers import run_in_ascii_locale
 
 PYTHON = "/tools/aquakin/bin/python"
 
@@ -244,18 +244,7 @@ def test_the_launchers_are_utf8_whatever_the_locale(tmp_path):
     (Windows writes no file: PowerShell gets the paths in its environment.)"""
     home = tmp_path / "home"
     home.mkdir()
-    env = {**os.environ, "LC_ALL": "C", "LANG": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
-    env.pop("XDG_DATA_HOME", None)
-    root = str(Path(launcher.__file__).resolve().parents[1])
-    env["PYTHONPATH"] = os.pathsep.join([root, *filter(None, [os.environ.get("PYTHONPATH")])])
-    done = subprocess.run(
-        [sys.executable, "-c", ASCII_LOCALE_INSTALL, str(home)],
-        env=env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-    )
+    done = run_in_ascii_locale(ASCII_LOCALE_INSTALL, tmp_path, str(home), unset=("XDG_DATA_HOME",))
     assert done.returncode == 0, done.stderr
     program = home / "Applications" / "aquakin.app" / "Contents" / "MacOS" / "aquakin"
     assert "exec '/Users/René/aquakin/bin/python' -m aquakin_ui\n" in program.read_text(
