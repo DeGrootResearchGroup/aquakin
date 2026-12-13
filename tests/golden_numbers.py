@@ -64,10 +64,10 @@ BATCH_ATOL = 1e-11
 #: converged value (a solve at ``rtol=1e-12, atol=1e-22``).
 #: ``asm3``: SNOX falls to 3e-6 g/m3 against a scale of 745, so its bound is
 #: near 4e-12, below ``BATCH_ATOL``; it was 2.8e-6 relative (2.2 bounds) off.
-#: ``precipitation_metal_phosphate_bounded``: X_AlOH3 stays near 9e-10 against
-#: a scale of 1.3 (a bound near 2e-15) and was 1.3 bounds off. 1e-16 is the
+#: ``precipitation_metal_phosphate_bounded``: X_AlOH3 stays near 3e-10 against
+#: a scale of 1.2 (a bound near 1.5e-15) and was 0.57 bounds off. 1e-16 is the
 #: finest ``atol`` it solves at (1e-17 exhausts a million steps at any
-#: ``rtol``); it then agrees with a solve at ``rtol=1e-10`` to 0.6% of its bound.
+#: ``rtol``); it then agrees with a solve at ``rtol=1e-10`` to 2% of its bound.
 BATCH_ATOL_BY_MODEL = {
     "ozone_bromate": 1e-22,
     "asm3": 1e-15,
