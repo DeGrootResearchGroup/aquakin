@@ -58,8 +58,9 @@ def test_model_with_math_functions_solves(model, reactor):
 
 def test_grad_flows_through_solve_to_the_attenuation_coefficient(model, reactor):
     """``alpha`` lives inside ``exp()``. The gradient of a product
-    concentration with respect to it must be finite and negative: more
-    attenuation, less light, less product."""
+    concentration with respect to it must be finite and negative (more
+    attenuation, less light, less product) and equal a central difference of
+    solves at a tighter tolerance."""
     i_C = model.species_index["C"]
     i_alpha = model.param_index["photolysis.alpha"]
 
@@ -73,12 +74,28 @@ def test_grad_flows_through_solve_to_the_attenuation_coefficient(model, reactor)
     assert g[i_alpha] < 0.0
 
     # and it is the real derivative, not an artefact of the guards. The
-    # tolerance is set by the central difference and the solver's default
-    # rtol/atol, not by the AD, which is exact.
-    p = model.default_parameters()
-    h = 1e-5
-    fd = (final_C(p.at[i_alpha].add(h)) - final_C(p.at[i_alpha].add(-h))) / (2 * h)
-    assert float(g[i_alpha]) == pytest.approx(float(fd), rel=1e-3)
+    # reference is a fourth-order central difference, step h = 1e-2, of solves
+    # at rtol=1e-10: its truncation error (~h^4) is near 1e-12 relative and its
+    # solver noise below 2 * 1e-10 * C / h, 3e-7 relative. The gradient through
+    # the default solve (rtol=1e-6) differs from the exact derivative by the
+    # solve's own error, a few times rtol (measured 1.3e-6), so it is compared
+    # two decades above rtol. A second-order difference through the default
+    # solve cannot be the reference: with h = 1e-5 its noise, about
+    # rtol * C / h, is 10% of the gradient.
+    tight = aquakin.BatchReactor(
+        model, model.default_conditions(), settings=aquakin.SolverSettings(rtol=1e-10, atol=1e-14)
+    )
+
+    def tight_C(alpha):
+        p = model.default_parameters().at[i_alpha].set(alpha)
+        return tight.solve(model.default_concentrations(), params=p, t_span=(0.0, 10.0)).C[-1][i_C]
+
+    alpha = float(model.default_parameters()[i_alpha])
+    h = 1e-2
+    fd = (
+        tight_C(alpha - 2 * h) - 8 * tight_C(alpha - h) + 8 * tight_C(alpha + h) - tight_C(alpha + 2 * h)
+    ) / (12 * h)
+    assert float(g[i_alpha]) == pytest.approx(float(fd), rel=1e-4)
 
 
 def test_grad_is_finite_from_a_fully_depleted_start(model, reactor):

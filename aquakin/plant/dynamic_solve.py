@@ -42,7 +42,10 @@ from aquakin.integrate._config import (
 )
 from aquakin.integrate._solver import (
     check_solve_result,
+    check_tolerances,
+    configured_solver,
     jitted_span_solve,
+    require_increasing_t_span,
     warn_if_dtmax_not_rescaled,
 )
 from aquakin.integrate.colored_jacobian import wants_colored_jacobian
@@ -56,7 +59,7 @@ from aquakin.integrate.events import (
     run_segmented,
     segment_signature,
 )
-from aquakin.integrate.seam import _coerce_atol, _run_diffeqsolve
+from aquakin.integrate.seam import _check_finite_entries, _coerce_atol, _run_diffeqsolve
 from aquakin.plant.flow_setpoint import influent_with_parameters
 from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import (
@@ -100,24 +103,59 @@ def _unit_inlets(self, name: str, unit, params) -> dict:
     return inlets
 
 
-def _check_volume_schedules(self, t0: float, t1: float, params, y0) -> None:
-    """Let every :class:`~aquakin.plant.units.VolumeScheduledUnit` check that
-    its schedule keeps its volume within the tank over ``(t0, t1)``, from its
-    state in ``y0`` and the influents feeding it. Skipped when ``params`` or
-    ``y0`` is traced, whose values are not known. Raises what the unit raises.
+def volume_schedule_errors(self, t0: float, t1: float, params, y0) -> list[ValueError]:
+    """What each :class:`~aquakin.plant.units.VolumeScheduledUnit` refuses about
+    its schedule over ``(t0, t1)``, from its state in ``y0`` and the influents
+    feeding it: one ``ValueError`` per unit whose volume leaves the tank.
+
+    The one check both :meth:`Plant.solve` (which raises the first) and
+    :meth:`Plant.check` (which reports them all) run, so the two agree. Empty
+    when ``params`` or ``y0`` is traced, whose values are not known.
     """
     if any(is_traced(v) for v in (params, y0)):
-        return
+        return []
     states = self._split_state(y0)
+    errors = []
     for name, unit in self.units.items():
         if isinstance(unit, VolumeScheduledUnit):
-            unit.check_volume_schedule(
-                states[name],
-                self._params_for_unit(name, params),
-                _unit_inlets(self, name, unit, params),
-                t0,
-                t1,
-            )
+            try:
+                unit.check_volume_schedule(
+                    states[name],
+                    self._params_for_unit(name, params),
+                    _unit_inlets(self, name, unit, params),
+                    t0,
+                    t1,
+                )
+            except ValueError as exc:
+                errors.append(exc)
+    return errors
+
+
+def check_volume_budget(self, t_span) -> list[str]:
+    """The volume-budget findings of :meth:`Plant.check`, as messages.
+
+    Runs :func:`volume_schedule_errors` from the plant's default parameters and
+    initial state over ``t_span``, or over one cycle of the longest schedule
+    from ``t = 0`` when ``t_span`` is ``None``. Empty for a plant with no
+    :class:`~aquakin.plant.units.VolumeScheduledUnit`.
+    """
+    scheduled = [u for u in self.units.values() if isinstance(u, VolumeScheduledUnit)]
+    if not scheduled:
+        return []
+    if t_span is None:
+        t_span = (0.0, max(float(u.cycle_period) for u in scheduled))
+    t0, t1 = require_increasing_t_span(t_span)
+    self._build_state_layout()
+    self._build_parameter_layout()
+    errors = volume_schedule_errors(self, t0, t1, self.default_parameters(), self.initial_state())
+    return [str(exc) for exc in errors]
+
+
+def _check_volume_schedules(self, t0: float, t1: float, params, y0) -> None:
+    """Raise the first :func:`volume_schedule_errors` finding, before a solve."""
+    errors = volume_schedule_errors(self, t0, t1, params, y0)
+    if errors:
+        raise errors[0]
 
 
 def _concrete_teval_key(t_eval):
@@ -171,11 +209,61 @@ def _solve_initial_state(self, y0):
     return y0
 
 
+class _FlatNames:
+    """The names of a flat plant vector's entries, built on the first lookup.
+
+    :func:`check_start_finite` names only the entries it refuses, so a solve
+    whose start is finite never builds the names.
+    """
+
+    def __init__(self, build):
+        self._build = build
+        self._names: dict[int, str] | None = None
+
+    def __getitem__(self, index) -> str:
+        names = self._names = self._build() if self._names is None else self._names
+        return names.get(int(index), f"[{int(index)}]")
+
+
+def check_start_finite(self, params, y0) -> None:
+    """Refuse a concrete ``params`` or ``y0`` holding a NaN or an infinity.
+
+    The check the reactors run on their ``C0`` and ``params``, shared by the
+    plant's solve entry points (:meth:`Plant.solve`, :meth:`Plant.steady_state`):
+    a non-finite start would otherwise exhaust the step budget and be reported
+    as a stiff transient. Each refused entry is named, ``"<unit>.<state>"`` in
+    ``y0`` and ``"<model>.<param>"`` or ``"<unit>.<setting>"`` in ``params``.
+    A traced value is not checked.
+
+    Raises
+    ------
+    ValueError
+        If either vector holds a non-finite entry.
+    """
+    _check_finite_entries(
+        "y0",
+        y0,
+        _FlatNames(
+            lambda: {
+                i: f"{unit}.{name}"
+                for unit, entries in self._named_positions().items()
+                for name, i in entries.items()
+            }
+        ),
+    )
+    _check_finite_entries(
+        "params", params, _FlatNames(lambda: {i: n for n, i in self._plant_param_index().items()})
+    )
+
+
 def _solve_start(self, params, y0, atol, rtol):
     """The parameters, initial state and absolute tolerance a solve starts from.
 
     Builds the layouts, pads ``params`` (default :meth:`default_parameters`),
-    checks ``y0`` (default the per-unit initial states) and resolves ``atol``:
+    checks ``y0`` (default the per-unit initial states), refuses a non-finite
+    start (:func:`check_start_finite`) or tolerances no solve can meet
+    (:func:`~aquakin.integrate._solver.check_tolerances`, as the reactors do)
+    and resolves ``atol``:
     ``None`` is a per-component noise floor, ``rtol`` times the operating
     magnitudes (the warm start and the per-unit defaults), so a g/m³ plant
     solves without a fixed tiny floor forcing the step ceiling, and tightening
@@ -189,6 +277,8 @@ def _solve_start(self, params, y0, atol, rtol):
     self._build_parameter_layout()
     params = self.default_parameters() if params is None else self._coerce_params(params)
     y0 = _solve_initial_state(self, y0)
+    check_start_finite(self, params, y0)
+    check_tolerances(rtol, atol)
     if atol is None:
         return params, y0, self._default_atol(y0, atol_factor=rtol)
     return params, y0, _coerce_atol(atol, self._total_state_size)
@@ -363,12 +453,19 @@ def solve(
     Returns
     -------
     PlantSolution
+
+    Raises
+    ------
+    ValueError
+        If a concrete ``params`` or ``y0`` holds a NaN or an infinity (naming
+        the entries), if ``rtol`` is not finite, ``>= 0`` and below 1, or
+        ``atol`` not finite and ``>= 0``, or if both are zero.
     """
     # Resolve the public config objects into the internal primitive locals the
     # rest of this method (and the build helpers) operate on. IntegratorConfig
     # carries the step machinery; DifferentiationConfig carries the AD mode.
     rtol, atol = integrator.tolerances(rtol, atol)
-    solver = integrator.solver
+    solver = configured_solver(integrator)
     factormax = integrator.factormax
     colored_jacobian = integrator.colored_jacobian
     dtmax = integrator.dtmax
@@ -500,11 +597,13 @@ def _validate_solve_args(self, *, events, event, integrator, forward_fast, gradi
     cannot honour (it forms its own cap-free discrete adjoint -- ``dtmax`` is
     meaningful only when differentiating *through* the diffrax solve,
     ``method='through_solve'``); ``events=`` with the low-level ``event=`` or
-    with ``integrator.solver`` / ``colored_jacobian=True`` (the segmented
-    located-event solve manages its own integrator); and ``forward_fast`` with
+    with ``integrator.solver`` / ``colored_jacobian=True`` /
+    ``persistent_newton=True`` (the segmented located-event solve manages its
+    own integrator); and ``forward_fast`` with
     ``events=`` / the internal ``"stable_adjoint"`` route / traced inputs (it is a
     non-differentiable concrete-only path) / a non-default integrator
-    ``solver`` / ``order`` / ``factormax`` / ``dtmax`` / ``colored_jacobian``
+    ``solver`` / ``order`` / ``factormax`` / ``dtmax`` / ``colored_jacobian`` /
+    ``persistent_newton``
     (it honours only ``rtol`` / ``atol`` / ``max_steps``).
     """
     # Single-argument validity + the stable-vs-dtmax cross-check, folded here
@@ -545,11 +644,15 @@ def _validate_solve_args(self, *, events, event, integrator, forward_fast, gradi
         # differentiate the events solve via the stable discrete adjoint is the
         # error, which the runtime trace below reports. Here we reject the two
         # integrator opt-ins the segmented solve cannot honour.
-        if integrator.solver is not None or integrator.colored_jacobian is True:
+        if (
+            integrator.solver is not None
+            or integrator.colored_jacobian is True
+            or integrator.persistent_newton
+        ):
             raise ValueError(
-                "integrator.solver / colored_jacobian=True are not supported "
-                "with events=; the located-event solve manages its own "
-                "integrator. Drop them."
+                "integrator.solver / colored_jacobian=True / persistent_newton=True "
+                "are not supported with events=; the located-event solve manages "
+                "its own integrator. Drop them."
             )
 
     # forward_fast is the lean non-AD forward integrator: no diffrax adjoint /
@@ -584,7 +687,14 @@ def _validate_solve_args(self, *, events, event, integrator, forward_fast, gradi
         default = IntegratorConfig()
         dropped = [
             name
-            for name in ("solver", "order", "factormax", "dtmax", "colored_jacobian")
+            for name in (
+                "solver",
+                "order",
+                "factormax",
+                "dtmax",
+                "colored_jacobian",
+                "persistent_newton",
+            )
             if getattr(integrator, name) != getattr(default, name)
         ]
         if dropped:

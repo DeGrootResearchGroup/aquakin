@@ -309,10 +309,10 @@ print(round(max(worst.values()), 3))
 `layer_resolution` reports, for each soluble species, the largest fractional
 drop in concentration across one layer. A few per cent is well resolved; a
 value near 1 means the substrate is used up inside a single layer and
-`n_layers` should be raised. Use `criterion="scaled_residual"` for the steady
-state of a plant with these tanks: the fixed biofilm adds a large constant block
-to the state, which can make the default norm test stop while the bulk is still
-changing.
+`n_layers` should be raised. Keep the default `criterion="scaled_residual"` for
+the steady state of a plant with these tanks: the fixed biofilm adds a large
+constant block to the state, which can make `criterion="norm"` stop while the
+bulk is still changing.
 
 To let the film grow, pass `dynamic_thickness=True` with `biofilm_density=`
 (the film's particulate density, e.g. `1e4` g COD/m³). The thickness `L_f` then

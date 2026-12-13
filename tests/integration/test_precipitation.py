@@ -530,7 +530,9 @@ def test_ksp_temperature_correction_off_by_default():
     C0 = net.default_concentrations()
     d = net.derived_condition_fn(C0, p, {"T": jnp.array([308.15]),
                                          "pH": jnp.array([7.8])}, 0)
-    assert abs(float(d["SI_struvite"]) - 1.0455) < 1e-3
+    # 1.7132 is log10(IAP/Ksp) from an activity-consistent speciation of this
+    # state (tests/unit/test_precipitation_activity.py computes it independently).
+    assert abs(float(d["SI_struvite"]) - 1.7132) < 1e-3
 
 
 # --- shared ionic strength (speciation pH <-> precipitation activities) ------

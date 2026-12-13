@@ -716,6 +716,7 @@ def tanks(simple_model):
         ({"inlet": jnp.zeros(3)}, ValueError, "inlet has shape (3,)"),
         ({"inlet": {"AA": 1.0}}, ValueError, "unknown species 'AA'. Did you mean: A"),
         ({"inlet": {"A": "1 +"}}, TimeExpressionError, "the inlet of 'A'"),
+        ({"inlet": {"A": "nan"}}, TimeExpressionError, "the inlet of 'A': 'nan' is not a finite number"),
         ({"params": jnp.zeros(2)}, ValueError, "params has shape (2,)"),
         ({"time_unit": "fortnight"}, ValueError, "Unknown time_unit 'fortnight'"),
         (
@@ -748,6 +749,15 @@ def test_steady_state_traces_under_jit(tanks):
     concrete = tanks.steady_state(INLET).C[0, 0]
     jitted = jax.jit(lambda p: tanks.steady_state(INLET, params=p).C[0, 0])(jnp.array([K]))
     assert float(jitted) == pytest.approx(float(concrete), rel=1e-12)
+
+
+@pytest.mark.parametrize("text", ["nan", "inf", "-1e999"])
+def test_a_non_finite_inlet_written_as_text_is_refused_at_construction(simple_model, text):
+    """Text that reads as a non-finite number is refused when the reactor is built, as
+    every other expression of time refuses it, rather than run as a NaN inlet."""
+    message = f"the inlet of 'A': {text!r} is not a finite number"
+    with pytest.raises(TimeExpressionError, match=re.escape(message)):
+        TanksInSeries(simple_model, COND, 3, 1.0, inlet={"A": text})
 
 
 def test_inlet_numbers_may_be_written_as_strings(tanks):

@@ -11,8 +11,9 @@ What is recorded, keyed by name so a diff of the file says what moved:
 
 - each shipped model: its rates and its net reaction term ``dCdt`` at the
   default state, parameters and conditions, and the end state of a short batch
-  solve (``BATCH_T`` time units, solved at ``BATCH_RTOL`` so the integrator's
-  own error stays far below the tolerance the comparison uses);
+  solve (``BATCH_T`` time units, solved at ``BATCH_RTOL`` and an ``atol`` fine
+  enough for its smallest recorded species, so the integrator's own error stays
+  far below the tolerance the comparison uses);
 - each benchmark plant (BSM1, A2O, BSM2 under their constant influents, from
   their warm starts): its algebraic steady state, by unit and state name;
 - each example project under ``aquakin/projects/``: the fingerprint of its
@@ -51,11 +52,42 @@ BATCH_T = 0.1
 BATCH_RTOL = 1e-9
 BATCH_ATOL = 1e-11
 
+#: Shipped models whose batch solve needs a finer ``atol`` than ``BATCH_ATOL``,
+#: and why. ``atol`` bounds each species' absolute error, so a species that is
+#: built up from zero but stays far below ``BATCH_ATOL`` has a value the
+#: integrator does not control: it moves with any change to the step sequence.
+#: The comparison bounds such a value at about ``TOLERANCE * FLOOR * scale``
+#: (scale: the largest recorded magnitude), so the model's ``atol`` is set to
+#: about ``BATCH_RTOL * FLOOR * scale``, three decades below that bound.
+#: ``ozone_bromate``: BrO3- and BrO2- form at about 2e-14 mol/L, with a
+#: comparison bound near 1e-19; at ``BATCH_ATOL`` they were 0.2-0.4% off the
+#: converged value (a solve at ``rtol=1e-12, atol=1e-22``).
+#: ``asm3``: SNOX falls to 3e-6 g/m3 against a scale of 745, so its bound is
+#: near 4e-12, below ``BATCH_ATOL``; it was 2.8e-6 relative (2.2 bounds) off.
+#: ``precipitation_metal_phosphate_bounded``: X_AlOH3 stays near 3e-10 against
+#: a scale of 1.2 (a bound near 1.5e-15) and was 0.57 bounds off. 1e-16 is the
+#: finest ``atol`` it solves at (1e-17 exhausts a million steps at any
+#: ``rtol``); it then agrees with a solve at ``rtol=1e-10`` to 2% of its bound.
+BATCH_ATOL_BY_MODEL = {
+    "ozone_bromate": 1e-22,
+    "asm3": 1e-15,
+    "precipitation_metal_phosphate_bounded": 1e-16,
+}
+
 #: Relative tolerance per recorded quantity: about ten times the drift measured
 #: between CI's two JAX versions (see the module docstring).
 TOLERANCE = {"rates": 1e-6, "dCdt": 1e-6, "batch_end": 1e-6, "steady": 1e-7}
 #: The absolute floor, as a fraction of a vector's largest magnitude.
 FLOOR = 1e-9
+
+#: Shipped models whose batch solve needs a non-default integrator, and why.
+#: ``precipitation_metal_phosphate_bounded``: at these tolerances its dissolved
+#: Fe3+ falls onto its Fe(OH)3 solubility with a rate Jacobian ~1e15, where
+#: diffrax's two-iteration stage test rejects every representable step unless
+#: the stages may keep iterating while they converge (issue #1354).
+BATCH_INTEGRATOR = {
+    "precipitation_metal_phosphate_bounded": aquakin.IntegratorConfig(persistent_newton=True),
+}
 
 #: The benchmark plants recorded alongside the models.
 PLANTS = ("bsm1", "a2o", "bsm2")
@@ -89,7 +121,13 @@ def model_values(name: str, *, batch: bool = True) -> dict:
     if not batch:
         return at_start
     reactor = aquakin.BatchReactor(
-        model, conditions, settings=aquakin.SolverSettings(rtol=BATCH_RTOL, atol=BATCH_ATOL)
+        model,
+        conditions,
+        settings=aquakin.SolverSettings(
+            rtol=BATCH_RTOL,
+            atol=BATCH_ATOL_BY_MODEL.get(name, BATCH_ATOL),
+            integrator=BATCH_INTEGRATOR.get(name, aquakin.IntegratorConfig()),
+        ),
     )
     sol = reactor.solve(C, params=params, t_span=(0.0, BATCH_T), t_eval=jnp.asarray([BATCH_T]))
     end = np.asarray(sol.C)[-1]

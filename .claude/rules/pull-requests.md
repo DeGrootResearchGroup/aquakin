@@ -36,6 +36,12 @@ a changelog fragment, or change a dependency.
   pre-squash commits are still on your branch, so without this every later
   merge conflicts with the squash.
 
+- **Never overwrite a `changelog.d/` fragment that is on `main`**: a second
+  entry for the same issue and type is `<issue>.<type>.<n>.md`. The `test
+  integrity` job (`scripts/check_changelog_fragments.py`) refuses a modified
+  fragment unless a `Changelog-Edit: <fragment>` commit trailer names it
+  (`changelog.d/README.md`).
+
 ## Issues
 
 - **Give an issue exactly one `type` label when you open it** (`bug`,

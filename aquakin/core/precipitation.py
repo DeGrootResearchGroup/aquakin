@@ -46,6 +46,7 @@ import jax.numpy as jnp
 
 from aquakin.core.kernels import safe_pow
 from aquakin.core.ph_solver import (
+    _conditional_constants,
     _log10_gamma,
     debye_huckel_A,
     equilibrium_constants,
@@ -124,6 +125,64 @@ def mineral_ionic_strength(C, h, K, ions, I_offset):
     return I
 
 
+def activity_per_total(h, K, I, A, model: str) -> Callable:
+    """Free-ion activity per unit total concentration, at ``a_H = h``.
+
+    An acid/base system's species obey mass action in *activities*
+    (``a_CO3 = K2 * a_HCO3 / a_H``) and mass balance in *concentrations*
+    (``C_T = [H2CO3] + [HCO3-] + [CO3--]``). The fraction expressions of
+    ``_FRACTIONS`` are written in concentrations, so with an activity model they
+    take the conditional constants of the pH solver
+    (:func:`aquakin.core.ph_solver._conditional_constants`,
+    ``Kc = K * g_acid / (g_H * g_base)``) and the proton *concentration*
+    ``[H+] = h / g1``; the activity is then ``g_z * C_T * fraction``. For
+    carbonate this is ``a_CO3 = C_T * K1 K2 / (h^2 + K1 h / g1 + K1 K2 / g2)``.
+    With ``model == "none"`` every ``g`` is 1 and the thermodynamic constants
+    are used directly. Both precipitation engines read their activities here,
+    so they agree with each other and with the pH solver.
+
+    Parameters
+    ----------
+    h : scalar
+        Hydrogen-ion activity ``10^-pH``.
+    K : dict
+        Thermodynamic dissociation constants from
+        :func:`aquakin.core.ph_solver.equilibrium_constants`.
+    I : scalar
+        Ionic strength (mol/L); unused when ``model == "none"``.
+    A : scalar
+        Debye-Hückel ``A`` (:func:`aquakin.core.ph_solver.debye_huckel_A`);
+        unused when ``model == "none"``.
+    model : str
+        Activity model: ``"none"``, ``"davies"`` or ``"debye_huckel"``
+        (static, branched at trace time).
+
+    Returns
+    -------
+    callable
+        ``per_total(z2, fraction) -> scalar``: the activity of the ion of
+        charge-squared ``z2`` per mol/L of its species total. ``fraction`` is an
+        acid/base system key of ``_FRACTIONS`` or ``None`` (a fully free ion);
+        the pH specials (``proton``, ``hydroxide``) are not totals and are
+        handled by the caller.
+    """
+    use_activity = model != "none"
+    K_c, h_c = K, h
+    if use_activity:
+        I = jnp.maximum(I, 0.0)
+        sqrt_I = jnp.sqrt(I)
+        K_c, g1 = _conditional_constants(K, I, A, model)
+        h_c = h / g1  # proton concentration
+
+    def per_total(z2, fraction):
+        fr = _FRACTIONS[fraction](h_c, K_c) if fraction in _FRACTIONS else 1.0
+        if not use_activity:
+            return 1.0 * fr
+        return jnp.power(10.0, _log10_gamma(z2, sqrt_I, I, A, model)) * fr
+
+    return per_total
+
+
 def build_precipitation_derived_fn(
     plan: PrecipitationPlan,
 ) -> tuple[Callable, list[str], set[str]]:
@@ -179,9 +238,9 @@ def build_precipitation_derived_fn(
         h = jnp.power(10.0, -pH)  # H+ activity (measurable-pH basis)
         K = equilibrium_constants(T_kelvin)
 
-        # Ionic strength + activity coefficients (Davies / Debye-Hückel) once.
-        use_activity = model != "none"
-        if use_activity:
+        # Ionic strength + activities (Davies / Debye-Hückel) once.
+        I = A = 0.0  # unused without an activity model
+        if model != "none":
             A = debye_huckel_A(T_kelvin)
             if ic_field is not None:
                 # Share the ionic strength the pH solver converged at.
@@ -190,12 +249,7 @@ def build_precipitation_derived_fn(
                 # Self-contained: background electrolyte + each distinct
                 # mineral ion counted once.
                 I = mineral_ionic_strength(C, h, K, ic_ions, I_offset)
-            sqrt_I = jnp.sqrt(jnp.maximum(I, 0.0))
-
-        def gamma(z2):
-            if not use_activity:
-                return 1.0
-            return jnp.power(10.0, _log10_gamma(z2, sqrt_I, I, A, model))
+        per_total = activity_per_total(h, K, I, A, model)
 
         # van't Hoff temperature correction of each Ksp (unity when dH_sp = 0):
         # Ksp(T) = Ksp(T_ref) * exp(dH_sp * factor). Same form and reference
@@ -213,7 +267,7 @@ def build_precipitation_derived_fn(
                     a = K["w"] / h
                 else:
                     tot = jnp.maximum(C[idx], 0.0) / mm
-                    a = gamma(z2) * tot * (_FRACTIONS[frac](h, K) if frac in _FRACTIONS else 1.0)
+                    a = tot * per_total(z2, frac)
                 # guard the log against a depleted ion (a -> 0)
                 log_iap = log_iap + count * jnp.log(jnp.maximum(a, 1e-300))
             si = (log_iap - jnp.log(Ksp)) / jnp.log(10.0)  # log10(IAP/Ksp)

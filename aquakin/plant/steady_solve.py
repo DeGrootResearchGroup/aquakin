@@ -27,6 +27,7 @@ from aquakin.integrate._common import IntegratorConfig, atol_cache_key, friendly
 from aquakin.integrate._solver import check_solve_result, saved_steps
 from aquakin.integrate.seam import _run_diffeqsolve
 from aquakin.integrate.steady import steady_scale_floor
+from aquakin.plant.dynamic_solve import check_start_finite
 from aquakin.plant.results import (
     SteadyStateResult,
 )
@@ -63,32 +64,34 @@ def run_to_steady_state(
     atol: float | jnp.ndarray | None = None,
     atol_factor: float = 1e-6,
     max_steps: int = 500_000,
-    criterion: str = "norm",
+    criterion: str = "scaled_residual",
     tol: float = 1e-6,
     scale_floor: float | jnp.ndarray | None = None,
 ) -> SteadyStateResult:
     """Integrate forward until the plant settles to steady state.
 
-    A single continuous adaptive solve that **terminates itself** the instant
-    the dynamics die out -- diffrax's steady-state event halts when the
-    vector field is approximately zero (``||dstate/dt|| <= ss_atol +
-    ss_rtol*||state||``), the standard "march in time until the residual
-    dies" criterion. There is no fixed horizon to guess and no chunked
-    re-integration: ``max_time`` is only a safety cap, reached only if the
-    plant has *not* settled (then ``converged`` is ``False``).
+    A single continuous adaptive solve that **terminates itself** once the
+    dynamics have died out, by a stopping event evaluated on the vector field
+    ``F = dy/dt`` at every step. There is no fixed horizon to guess and no
+    chunked re-integration: ``max_time`` is only a safety cap, reached only if
+    the plant has *not* settled (then ``converged`` is ``False``).
 
     Two stopping criteria are available (``criterion``):
 
-    - ``"norm"`` (default): the norm test above, with ``ss_rtol`` /
-      ``ss_atol``.
-    - ``"scaled_residual"``: stop once the per-state scaled residual
-      ``max_i |F_i| / max(|y_i|, scale_floor_i)`` is at most ``tol``, where
-      ``F = dy/dt``. This is the criterion :meth:`steady_state` converges
-      on, with the same default ``scale_floor``, so a forward and an
-      algebraic steady state can be held to the same tolerance. The norm
-      test is dominated by the largest states and can stop while small
-      states (dissolved gases, intermediates) still change quickly relative
-      to their size.
+    - ``"scaled_residual"`` (default): stop once the per-state scaled residual
+      ``max_i |F_i| / max(|y_i|, scale_floor_i)`` is at most ``tol``. This is
+      the criterion :meth:`steady_state` converges on, with the same default
+      ``tol`` and ``scale_floor``, so a forward and an algebraic steady state
+      are held to the same test. Every state is held to its own size, so a
+      slow state cannot stop the solve early by hiding behind large ones.
+    - ``"norm"``: diffrax's steady-state event, ``||F|| <= ss_atol +
+      ss_rtol*||y||``, with ``ss_rtol`` / ``ss_atol``. It stops much sooner,
+      but a test on the rate does not bound the distance to steady state: a
+      mode decaying with time constant ``tau`` is still about
+      ``tau * |F_i| / |y_i|`` of its size away when the solve stops, and the
+      norm lets every state move by ``ss_rtol`` of the *whole* state's norm.
+      On BSM1 (``tau`` about 9 d in the tanks' particulates) it stops at day
+      36 with the effluent ammonia 5% above its steady value.
 
     Either way the result reports the returned state's scaled residual in
     ``residual`` (computed with ``scale_floor``), so the two methods can be
@@ -101,11 +104,10 @@ def run_to_steady_state(
        everything else. An IFAS/MBBR tank is the case to watch: its attached
        biomass is held fixed, so it adds ``n_layers * density`` to ``||y||``
        while contributing nothing to ``||dy/dt||``, and the solve can stop
-       with the tank's bulk still moving -- reported as converged. A
-       ``RuntimeWarning`` naming the offending state is raised when the
-       returned state's scaled residual exceeds
-       ``NORM_RESIDUAL_WARN_FACTOR * ss_rtol``; ``criterion="scaled_residual"``
-       avoids the problem outright by holding each state to its own size.
+       with the tank's bulk still moving -- reported as converged. With
+       ``criterion="norm"``, a ``RuntimeWarning`` naming the offending state
+       is raised when the returned state's scaled residual exceeds
+       ``NORM_RESIDUAL_WARN_FACTOR * ss_rtol``.
 
     The absolute tolerance for the underlying solve defaults to a
     per-component noise floor scaled off the operating magnitudes
@@ -124,9 +126,8 @@ def run_to_steady_state(
     max_time : float
         Safety cap on integration time (plant units, typically days).
     ss_rtol, ss_atol : float
-        Steady-state event tolerances on ``||dstate/dt||`` (the convergence
-        criterion). ``ss_rtol=1e-3`` ~ "no state changes faster than ~0.1%
-        per unit time".
+        Tolerances of the ``criterion="norm"`` test on ``||dstate/dt||``.
+        Ignored for ``"scaled_residual"``.
     rtol : float
         Relative tolerance of the underlying integrator.
     atol : float or jnp.ndarray, optional
@@ -136,8 +137,8 @@ def run_to_steady_state(
         Scale factor for the auto per-component ``atol``.
     max_steps : int
         Maximum integrator steps.
-    criterion : {"norm", "scaled_residual"}
-        Stopping test (see above). Default ``"norm"``.
+    criterion : {"scaled_residual", "norm"}
+        Stopping test (see above). Default ``"scaled_residual"``.
     tol : float
         Tolerance on the scaled residual for ``criterion="scaled_residual"``
         (the :meth:`steady_state` default, ``1e-6``). Ignored for
@@ -145,8 +146,8 @@ def run_to_steady_state(
     scale_floor : float or array, optional
         Floor on ``|y|`` in the scaled residual, as in :meth:`steady_state`.
         Default ``None`` uses the per-state floor :meth:`steady_state`
-        describes. Used for the stopping test with ``criterion="scaled_residual"`` and, with either
-        criterion, for the reported ``residual``.
+        describes. Used for the stopping test with ``criterion="scaled_residual"``
+        and, with either criterion, for the reported ``residual``.
 
     Returns
     -------
@@ -154,7 +155,8 @@ def run_to_steady_state(
         ``state`` (the operating point), ``converged``, ``time``, the
         underlying ``solution``, and ``residual`` (the scaled residual of
         ``state``). With ``criterion="scaled_residual"``, ``converged`` means
-        ``residual <= tol``.
+        ``residual <= tol``; with ``"norm"``, that the event fired before
+        ``max_time``.
 
     Raises
     ------
@@ -164,14 +166,13 @@ def run_to_steady_state(
     Examples
     --------
     >>> ss = plant.run_to_steady_state(params, y0=warm)
-    >>> ss.converged
+    >>> ss.converged and ss.residual <= 1e-6
     True
     >>> snh = plant.states_by_unit(ss.state)["tank5"][asm1.species_index["SNH"]]
 
-    Stop on the same criterion and tolerance as :meth:`steady_state`:
+    A tighter tolerance and an absolute floor:
 
-    >>> fwd = plant.run_to_steady_state(params, y0=warm, criterion="scaled_residual",
-    ...                                 tol=1e-8, scale_floor=1e-6)
+    >>> fwd = plant.run_to_steady_state(params, y0=warm, tol=1e-8, scale_floor=1e-6)
     >>> fwd.residual <= 1e-8
     True
     """
@@ -648,8 +649,6 @@ def _forward_fallback(self, rhs, params, y0, design, tol, scale_floor, fallback_
     holding the run to the caller's
     :meth:`steady_state` test: ``criterion="scaled_residual"`` with its
     ``tol`` and ``scale_floor``, unless ``fallback_kwargs`` overrides them.
-    Without this the forward run stops on its own default norm test, whose
-    scaled residual can sit orders of magnitude above ``tol``.
 
     ``converged`` is reported only when the returned scaled residual is at most
     the effective ``tol``, so a run stopped by an overriding ``criterion="norm"``
@@ -678,7 +677,7 @@ def _steady_forward_frozen(
     atol: float | jnp.ndarray | None = None,
     atol_factor: float = 1e-6,
     max_steps: int = 500_000,
-    criterion: str = "norm",
+    criterion: str = "scaled_residual",
     tol: float = 1e-6,
     scale_floor: float | jnp.ndarray | None = None,
 ) -> SteadyStateResult:
@@ -1024,6 +1023,12 @@ def steady_state(
         state growing without bound, or one of a continuum of steady states (a
         tank with no flow through it), is not converged; its gradient raises.
 
+    Raises
+    ------
+    ValueError
+        If a concrete ``params`` or ``y0`` holds a NaN or an infinity, naming
+        the entries.
+
     Examples
     --------
     >>> ss = plant.steady_state(params, y0=warm)
@@ -1037,6 +1042,7 @@ def steady_state(
     self._build_parameter_layout()
     params = self.default_parameters() if params is None else self._coerce_params(params)
     y0 = self.initial_state() if y0 is None else jnp.asarray(y0)
+    check_start_finite(self, params, y0)
     t = jnp.asarray(float(influent_time))
     if design is None and not any(is_traced(leaf) for leaf in (params, y0)):
         self._recycle._refuse_closed_loops(t, params, self._split_state(y0))

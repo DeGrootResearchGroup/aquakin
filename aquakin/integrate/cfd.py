@@ -82,6 +82,18 @@ class CFDReactor(SolverAttributes):
           :meth:`step` (or check finiteness yourself) so corrupted cells
           can be detected and recovered.
 
+        Under ``"ignore"``, a cell is held back and reported only when its
+        state or its rates are non-finite on entry to the step. A cell that
+        starts finite but whose rates turn non-finite partway through its
+        solve (for example a rate that reads the square root of a
+        concentration difference that changes sign) is not caught: its solve
+        rejects every step until it spends its step budget, and the whole
+        step fails for every cell with the step-budget ``RuntimeError``
+        (``StepBudgetError``) that :meth:`step` documents. The failed
+        solve's state is finite, so the cell cannot be told apart from a
+        stiff one. Catch the error and retry with a smaller transport
+        timestep, as under ``"raise"``.
+
     Attributes
     ----------
     model : CompiledModel
@@ -104,6 +116,13 @@ class CFDReactor(SolverAttributes):
         self.on_nan = on_nan
         # Cache jit-compiled vmapped step keyed on n_cells.
         self._jit_cache: dict[int, Callable] = {}
+
+        def entry_finite(C_cell, cond_cell, params):
+            cond_arrays = {name: v[None] for name, v in cond_cell.items()}
+            rate = model.dCdt(C_cell, params, cond_arrays, 0)
+            return jnp.all(jnp.isfinite(C_cell)) & jnp.all(jnp.isfinite(rate))
+
+        self._entry_finite = jax.jit(jax.vmap(entry_finite, in_axes=(0, 0, None)))
 
     @property
     def species_field_order(self) -> list[str]:
@@ -145,9 +164,12 @@ class CFDReactor(SolverAttributes):
             If ``True``, also return a per-cell boolean mask of finite
             results, so the caller can detect non-finite cells even under
             ``on_nan="ignore"`` (where ``step`` otherwise gives no signal).
-            Under ``on_nan="ignore"`` a cell that is non-finite on entry comes
-            back NaN and ``False`` here; it does not fail the step for the
-            other cells.
+            Under ``on_nan="ignore"`` a cell that is non-finite on entry, or
+            whose rates are (a NaN condition the rates read), comes back NaN
+            and ``False`` here; it does not fail the step for the other cells.
+            A cell whose rates turn non-finite only partway through its solve
+            is not covered: the step raises the step-budget ``RuntimeError``
+            instead (see ``on_nan`` in the class docstring).
             Default ``False`` keeps the plain-array return.
 
         Returns
@@ -216,17 +238,22 @@ class CFDReactor(SolverAttributes):
             inner = self._build_step()
             self._jit_cache[n_cells] = inner
 
-        # Under on_nan="ignore" a non-finite cell is reported, not solved: its
-        # every step is rejected, so it would spend the whole step budget and
-        # fail the step for every cell. It is solved from zero (any finite row)
-        # and returned as NaN.
-        held = self.on_nan == "ignore" and not np.all(np.isfinite(C_np))
-        finite_in = np.all(np.isfinite(C_np), axis=1)
-        C_in = np.where(finite_in[:, None], C_np, 0.0) if held else C_np
+        solvable = self._solvable_cells(C_np, cond_jax, params_jax)
+        if solvable is not None and not solvable.any():
+            C_new_np = np.full_like(C_np, np.nan)
+            return (C_new_np, np.zeros(n_cells, dtype=bool)) if return_mask else C_new_np
+        C_in, cond_in = jnp.asarray(C_np), cond_jax
+        if solvable is not None:
+            # A held cell takes the first solvable cell's state and conditions,
+            # which its solve is known to start from, and is returned as NaN.
+            donor = int(np.argmax(solvable))
+            keep = jnp.asarray(solvable)
+            C_in = jnp.where(keep[:, None], C_in, C_in[donor])
+            cond_in = {k: jnp.where(keep, v, v[donor]) for k, v in cond_jax.items()}
         with friendly_solve_errors(what="CFD reactor step"):
-            C_new, result = inner(jnp.asarray(C_in), cond_jax, jnp.asarray(dt_f), params_jax)
-            if held:
-                C_new = jnp.where(jnp.asarray(finite_in)[:, None], C_new, jnp.nan)
+            C_new, result = inner(C_in, cond_in, jnp.asarray(dt_f), params_jax)
+            if solvable is not None:
+                C_new = jnp.where(keep[:, None], C_new, jnp.nan)
             C_new = check_solve_result(
                 result, C_new, max_steps=self.max_steps, what="CFD reactor step"
             )
@@ -247,6 +274,25 @@ class CFDReactor(SolverAttributes):
             if return_mask:
                 return C_new_np, finite_mask
         return C_new_np
+
+    def _solvable_cells(self, C_np, cond_jax, params_jax):
+        """Under ``on_nan="ignore"``, which cells can start a solve.
+
+        A cell whose entry state or entry rate of change is non-finite (a NaN
+        concentration, or a NaN condition the rates read) has every step
+        rejected, so its solve would spend the whole step budget and fail the
+        step for every cell. Such a cell is reported, not solved.
+
+        Returns
+        -------
+        np.ndarray or None
+            Shape ``(n_cells,)``, ``True`` for a solvable cell; ``None`` when
+            every cell is (or ``on_nan="raise"``, which holds none back).
+        """
+        if self.on_nan != "ignore":
+            return None
+        solvable = np.asarray(self._entry_finite(jnp.asarray(C_np), cond_jax, params_jax))
+        return None if solvable.all() else solvable
 
     def _build_step(self):
         """Construct the jit-compiled vmapped per-cell step."""

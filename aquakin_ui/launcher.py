@@ -161,7 +161,8 @@ def _desktop_entry(home: Path, python: str) -> Path:
         f"Path={home / 'Documents' if (home / 'Documents').is_dir() else home}\n"
         f"Icon={ICONS / 'aquakin.png'}\n"
         f"Terminal={'false' if _linux_toolkit() else 'true'}\n"
-        "Categories=Science;Education;\n"
+        "Categories=Science;Education;\n",
+        encoding="utf-8",  # the encoding of a .desktop file, whatever the locale's
     )
     return entry
 
@@ -202,5 +203,7 @@ def _windows_shortcuts(python: str, run) -> None:
 
 
 def _executable(path: Path, text: str) -> None:
-    path.write_text(text)
+    """Write the script ``text`` to ``path`` in UTF-8, the encoding of macOS
+    paths, whatever the locale's, and make it executable."""
+    path.write_text(text, encoding="utf-8")
     path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)

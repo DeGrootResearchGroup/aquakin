@@ -51,7 +51,7 @@ bsm1.add_influent("feed", model.influent(bsm1_feed, Q=18446.0))
 
 # Integrate until the plant settles: the solve stops itself once the plant is at
 # steady state (here by the strict test described below), so there is no horizon to guess.
-ss = bsm1.run_to_steady_state(criterion="scaled_residual", tol=1e-7)
+ss = bsm1.run_to_steady_state(tol=1e-7)
 print("converged:", ss.converged, "after", round(ss.time), "days")
 # converged: True after 145 days
 ```
@@ -258,19 +258,19 @@ stops on the same scaled-residual test, with the `tol` and `scale_floor` you
 passed, and reports `converged` only when `root.residual` meets that `tol`;
 options for the forward run go in `fallback_kwargs`.
 
-Both methods report `residual`, the scaled residual
-`max_i |dy_i/dt| / max(|y_i|, scale_floor)` of the state they return. By
-default `run_to_steady_state()` stops on a looser test of the norm of `dy/dt`,
-which the largest states dominate. To hold a forward run to the same criterion
-and tolerance as `steady_state()`, for example to cross-check the algebraic
-root, pass `criterion="scaled_residual"`:
+Both methods report and stop on `residual`, the scaled residual
+`max_i |dy_i/dt| / max(|y_i|, scale_floor)`, with the same default `tol` and
+`scale_floor`, so a forward run cross-checks the algebraic root:
 
 ```python
-fwd = bsm1.run_to_steady_state(criterion="scaled_residual", tol=1e-7)
+fwd = bsm1.run_to_steady_state(tol=1e-7)
 root = bsm1.steady_state(tol=1e-7)
 print(root.method, fwd.residual <= 1e-7, root.residual <= 1e-7)
 # ptc True True
 ```
+
+`criterion="norm"` (the norm of `dy/dt`) stops sooner, but not at steady
+state: on BSM1, at day 36 with effluent SNH 1.82 g N/m³ rather than 1.73.
 
 ## Initial states and warm starts
 
