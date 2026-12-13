@@ -156,7 +156,8 @@ jobs:
   # wrong, the `test-weakening-approved` label makes it list the findings and
   # pass. Static (git and the AST, no install) and cheap, so it also runs on the
   # `labeled` event: applying the label re-evaluates it, and a run skipped on
-  # some other label never stands in for a failed one.
+  # some other label never stands in for a failed one. A second step refuses a
+  # rewritten changelog.d fragment (scripts/check_changelog_fragments.py).
   test-integrity:
     name: test integrity
     if: github.event_name == 'pull_request'
@@ -187,6 +188,15 @@ jobs:
           if [ "$WEAKENING_APPROVED" = true ]; then args+=(--report-only); fi
           if [ "$NUMBERS_APPROVED" = true ]; then args+=(--numbers-approved); fi
           python scripts/check_test_integrity.py "${args[@]}"
+
+      # Runs even when the step above failed, so one run reports both. A
+      # deliberate edit is approved by a Changelog-Edit trailer, not a label
+      # (changelog.d/README.md).
+      - name: Refuse a rewritten changelog fragment
+        if: ${{ !cancelled() }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python scripts/check_changelog_fragments.py --base "origin/$BASE_REF"
 
   # ---- Bug fix test: a fix's test fails without the fix (pull requests only) --
   # A PR that adds a changelog.d/*.fixed.md (or numbered *.fixed.<n>.md)
