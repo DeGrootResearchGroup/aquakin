@@ -34,6 +34,7 @@ import numpy as np
 from jax.flatten_util import ravel_pytree
 
 from aquakin.plant.errors import WiringError
+from aquakin.plant.flow_setpoint import influent_stream
 from aquakin.plant.streams import Stream, make_scalars
 from aquakin.plant.units import FlowContext, ScheduledSetpointUnit, SignalFlowUnit
 
@@ -362,7 +363,8 @@ class RecycleResolver:
         # interpolate them once rather than on every one of the ``n_edges + 1``
         # forward probe passes.
         influent: dict[tuple[str | None, str], Stream] = {
-            (None, pn): s.at(t) for pn, s in self.plant.influents.items()
+            (None, pn): influent_stream(self.plant, pn, t, params_full, None)
+            for pn in self.plant.influents
         }
 
         def forward(c_by_key, T_by_key):
@@ -546,8 +548,10 @@ class RecycleResolver:
 
         def sweep(passes):
             streams: dict[tuple[str | None, str], Stream] = {}
-            for port_name, series in self.plant.influents.items():
-                streams[(None, port_name)] = series.at(t)
+            for port_name in self.plant.influents:
+                streams[(None, port_name)] = influent_stream(
+                    self.plant, port_name, t, params_full, None
+                )
             resolved_flows = self._resolve_flows(t, params_full, states, signals=signals)
             # Seed from the exact affine pre-solve, exactly as _resolve_streams
             # does -- so the check measures the *residual the mop-up still has to
@@ -719,14 +723,13 @@ class RecycleResolver:
             signals = self.plant._compute_signals(t, states, params_full)
         influent_override = (design or {}).get("influent", {})
         base: dict[tuple[str | None, str], jnp.ndarray] = {}
-        for port_name, series in self.plant.influents.items():
-            if port_name in influent_override:
-                ov = influent_override[port_name]
-                # Absolute override and/or multiplicative flow scale (see
-                # _resolve_streams); both default to identity.
-                base[(None, port_name)] = ov.get("Q", series.at(t).Q) * ov.get("Q_scale", 1.0)
-            else:
-                base[(None, port_name)] = series.at(t).Q
+        params_full = self.plant._coerce_params(params_full)
+        for port_name in self.plant.influents:
+            # An absolute override and/or a multiplicative flow scale (see
+            # _resolve_streams); both default to identity.
+            base[(None, port_name)] = influent_stream(
+                self.plant, port_name, t, params_full, influent_override.get(port_name)
+            ).Q
         recycle_keys = self.plant._recycle_keys
         n = len(recycle_keys)
 

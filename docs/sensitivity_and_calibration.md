@@ -305,6 +305,7 @@ at the value the unit was built with:
 | `IdealThickener` | `target_tss_percent`, `tss_removal_percent` |
 | Reactors and digesters | the static temperature `T` (K), where nothing else sets it: a temperature carried by the inflow or a heat-balance state takes precedence |
 | Influents carrying a temperature | `T_offset` (K, default 0), added to the influent's temperature (`"feed.T_offset"`) |
+| `InfluentExpression` | every named constant its expressions read (`"feed.A"` for `constants={"A": 0.2}`; see [A feed that follows a pattern](influents.md#a-feed-that-follows-a-pattern)) |
 | `HydraulicDelayUnit` | `tau` |
 
 A unit's sizes become parameters only when it is built with

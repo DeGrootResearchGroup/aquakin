@@ -379,6 +379,27 @@ def _asm1_tank(asm1, influent_T, T=293.15, T_offset=0.0):
     return plant
 
 
+def _pattern_tank(asm1, Q0=5000.0, A=0.3, SNH0=30.0, T_offset=0.0):
+    """The tank of :func:`_asm1_tank` fed a diurnal pattern whose numbers are
+    the influent's named constants, at ``293.15 + T_offset``."""
+    plant = Plant("p", time_unit="d")
+    plant.add_unit(
+        CSTRUnit(
+            name="tank", model=asm1, volume=1000.0, input_port_names=["inlet"],
+            conditions={"T": 293.15},
+        )
+    )
+    feed = InfluentExpression(
+        asm1,
+        Q="Q0*(1 + A*sin(2*pi*t))",
+        composition={"SS": 60.0, "SNH": "SNH0", "XB_H": 500.0},
+        T=293.15 + T_offset,
+        constants={"Q0": Q0, "A": A, "SNH0": SNH0},
+    )
+    plant.add_influent("feed", feed, to="tank.inlet")
+    return plant
+
+
 def _mbr_state(plant):
     """The unit's default state with solids ``B = 2`` held (so an MBR's
     ``rejection`` and a primary clarifier's removal act)."""
@@ -594,6 +615,21 @@ CASES = {
         ["tank.T", "feed.T_offset"],
         {"feed.T_offset": ("T_offset", -5.0)},
         model="asm1",
+        inert=("tank.T",),
+    ),
+    # An influent's named constants follow its temperature offset; the
+    # amplitude moves nothing at t = 0, where the sine is 0.
+    "influent_constants": Case(
+        _pattern_tank,
+        ["tank.T", "feed.T_offset", "feed.Q0", "feed.A", "feed.SNH0"],
+        {
+            "feed.T_offset": ("T_offset", -5.0),
+            "feed.Q0": ("Q0", 4000.0),
+            "feed.A": ("A", 0.1),
+            "feed.SNH0": ("SNH0", 20.0),
+        },
+        model="asm1",
+        times=(0.0, 0.25),
         inert=("tank.T",),
     ),
 }

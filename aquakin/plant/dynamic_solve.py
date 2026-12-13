@@ -60,6 +60,7 @@ from aquakin.integrate.events import (
     segment_signature,
 )
 from aquakin.integrate.seam import _check_finite_entries, _coerce_atol, _run_diffeqsolve
+from aquakin.plant.flow_setpoint import influent_with_parameters
 from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import (
     PlantSolution,
@@ -71,22 +72,24 @@ from aquakin.plant.units import (
 )
 
 
-def _check_inlet_flows(self, t0: float, t1: float) -> None:
+def _check_inlet_flows(self, t0: float, t1: float, params) -> None:
     """Let every :class:`~aquakin.plant.units.InletFlowCheckedUnit` check its
     inlets over the solve span ``(t0, t1)`` (plant clock) before integrating.
 
     Each input port is given the influent feeding it (already on the plant's
-    clock) or ``None`` when another unit feeds it. Raises what the unit raises.
+    clock, its named constants at ``params``) or ``None`` when another unit
+    feeds it. Raises what the unit raises.
     """
     for name, unit in self.units.items():
         if isinstance(unit, InletFlowCheckedUnit):
-            unit.check_inlet_flows(_unit_inlets(self, name, unit), t0, t1)
+            unit.check_inlet_flows(_unit_inlets(self, name, unit, params), t0, t1)
 
 
-def _unit_inlets(self, name: str, unit) -> dict:
+def _unit_inlets(self, name: str, unit, params) -> dict:
     """``{port: influent or None}`` for each input port of unit ``name``: the
-    influent feeding it (on the plant's clock), or ``None`` when another unit
-    feeds it (its flow is not known before the solve)."""
+    influent feeding it (on the plant's clock, its named constants at
+    ``params``), or ``None`` when another unit feeds it (its flow is not known
+    before the solve)."""
     inlets = {}
     for port in unit.input_ports:
         source = next(
@@ -94,7 +97,7 @@ def _unit_inlets(self, name: str, unit) -> dict:
         )
         # Only an edge from an influent (no source unit) carries an influent record.
         if source is not None and source.from_unit is None:
-            inlets[port] = self.influents[source.from_port]
+            inlets[port] = influent_with_parameters(self, source.from_port, params)
         else:
             inlets[port] = None
     return inlets
@@ -119,7 +122,7 @@ def volume_schedule_errors(self, t0: float, t1: float, params, y0) -> list[Value
                 unit.check_volume_schedule(
                     states[name],
                     self._params_for_unit(name, params),
-                    _unit_inlets(self, name, unit),
+                    _unit_inlets(self, name, unit, params),
                     t0,
                     t1,
                 )
@@ -303,7 +306,7 @@ def _native_window(self, t_span: tuple[float, float], t_eval, time_unit, dtmax):
     return t0, t1, t_eval, time_factor
 
 
-def _window_events(self, events, t0, t1, time_factor):
+def _window_events(self, events, t0, t1, time_factor, params):
     """Check the solve window and collect its events, in the native time unit.
 
     Auto-collects located phase-transition events that units declare (an
@@ -321,7 +324,7 @@ def _window_events(self, events, t0, t1, time_factor):
     """
     if events is not None:
         events = events_to_native_time(events, time_factor)
-    _check_inlet_flows(self, t0, t1)
+    _check_inlet_flows(self, t0, t1, params)
     warn_if_outside_records(self.influents, t0, t1, self.time_unit)
     unit_events: list[Event] = []
     for unit in self.units.values():
@@ -473,7 +476,7 @@ def solve(
     gradient, adjoint, adjoint_max_steps, adjoint_low_memory = self._resolve_diff_config(diff)
     params, y0, atol_eff = _solve_start(self, params, y0, atol, rtol)
     t0, t1, t_eval, _time_factor = _native_window(self, t_span, t_eval, time_unit, dtmax)
-    events = _window_events(self, events, t0, t1, _time_factor)
+    events = _window_events(self, events, t0, t1, _time_factor, params)
     _check_volume_schedules(self, t0, t1, params, y0)
     # Reject incompatible argument combinations BEFORE any concrete solve work
     # (the affinity/recycle-map probes below call _resolve_flows, which would
