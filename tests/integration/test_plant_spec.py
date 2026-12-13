@@ -1249,8 +1249,12 @@ def test_an_sbr_read_from_a_spec_file_solves_bit_identically(
     p.to_spec(path)
     q = Plant.from_spec(path)
     t = jnp.linspace(0.0, 27.0, 28)
-    a = p.solve(t_span=(0.0, 27.0), t_eval=t)
-    b = q.solve(t_span=(0.0, 27.0), t_eval=t)
+    # Solved at rtol=1e-9 so the volumes below are the integrator's to well
+    # inside approx's 1e-6: at the default rtol=1e-6 the peak is 100.00008
+    # (7.8e-7 relative, about 0.8 rtol), so any change to the step sequence
+    # could fail the check; at 1e-9 it is 100.00000004 (4e-10 relative).
+    a = p.solve(t_span=(0.0, 27.0), t_eval=t, rtol=1e-9)
+    b = q.solve(t_span=(0.0, 27.0), t_eval=t, rtol=1e-9)
     np.testing.assert_array_equal(np.asarray(b.state), np.asarray(a.state))
     # The tank filled to 100 m3 and was decanted back: the solve did something.
     volume = np.asarray(a.unit_state("sbr")[:, sbr_model.n_species])
