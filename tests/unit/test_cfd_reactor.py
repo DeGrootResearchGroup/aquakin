@@ -6,6 +6,7 @@ import pytest
 
 import aquakin
 from aquakin.integrate._solver import StepBudgetError
+from tests.conftest import FIXTURES
 
 
 @pytest.fixture(scope="module")
@@ -224,3 +225,35 @@ def test_ignore_reports_a_non_finite_cell_in_the_mask(simple_model):
     assert np.all(np.isnan(C_new[1]))
     np.testing.assert_allclose(C_new[[0, 2], 0], np.exp(-0.1), rtol=1e-5)
 
+
+
+@pytest.fixture(scope="module")
+def temperature_decay_model():
+    """A -> B at ``k [A] T / 293.15``: a model whose rate reads its condition."""
+    return aquakin.load_model_from_file(FIXTURES / "temperature_decay.yaml")
+
+
+def test_ignore_reports_a_cell_whose_condition_is_nan_in_the_mask(temperature_decay_model):
+    """A cell with a finite state but a NaN condition its rate reads comes back NaN
+    and ``False`` in the mask under ``on_nan="ignore"``, and the others are solved:
+    ``A = exp(-k T / 293.15 dt)``. It used to spend the step budget and raise
+    ``StepBudgetError`` for the whole step."""
+    reactor = aquakin.CFDReactor(temperature_decay_model, on_nan="ignore")
+    C = np.tile([1.0, 0.0], (3, 1))
+    T = np.array([293.15, np.nan, 2 * 293.15])
+    C_new, mask = reactor.step(C, {"T": T}, 1.0, return_mask=True)
+    np.testing.assert_array_equal(mask, [True, False, True])
+    assert np.all(np.isnan(C_new[1]))
+    np.testing.assert_allclose(C_new[[0, 2], 0], np.exp([-0.1, -0.2]), rtol=1e-5)
+
+
+def test_ignore_with_no_solvable_cell_returns_every_cell_as_nan(temperature_decay_model):
+    """When no cell can start a solve, every cell comes back NaN and ``False``,
+    with and without the mask, rather than the step raising."""
+    reactor = aquakin.CFDReactor(temperature_decay_model, on_nan="ignore")
+    C = np.tile([1.0, 0.0], (2, 1))
+    conds = {"T": np.full(2, np.nan)}
+    C_new, mask = reactor.step(C, conds, 1.0, return_mask=True)
+    np.testing.assert_array_equal(mask, [False, False])
+    assert np.all(np.isnan(C_new))
+    assert np.all(np.isnan(reactor.step(C, conds, 1.0)))
