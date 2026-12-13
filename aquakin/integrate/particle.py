@@ -33,7 +33,7 @@ from aquakin.integrate._common import (
     validate_C0_params,
 )
 from aquakin.integrate._config import SolverSettings
-from aquakin.integrate._solver import check_solve_result
+from aquakin.integrate._solver import check_solve_result, solve_status
 
 
 @dataclass
@@ -211,7 +211,7 @@ class ParticleTrackReactor(GradientCheckMixin):
                 factormax=factormax,
                 solver=solver,
             )
-            return sol.ts, sol.ys, sol.result
+            return sol.ts, sol.ys, solve_status(sol)
 
         return _solve
 

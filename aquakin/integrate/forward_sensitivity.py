@@ -67,13 +67,19 @@ from jax.typing import ArrayLike
 
 from aquakin.integrate._common import (
     build_implicit_solver,
-    build_step_controller,
     validate_C0_params,
     validate_t_eval,
 )
 from aquakin.integrate._config import IntegratorConfig, SolverAttributes
 from aquakin.integrate._simultaneous_corrector import SimultaneousCorrector
-from aquakin.integrate._solver import check_solve_result, configured_solver, saved_steps
+from aquakin.integrate._solver import (
+    check_solve_result,
+    configured_solver,
+    recording_step_controller,
+    saved_steps,
+    solve_status,
+    with_controller_state,
+)
 from aquakin.integrate.reactor_parameters import parameter_model
 
 # The label a failed reactor sensitivity solve is reported under.
@@ -390,9 +396,10 @@ def augmented_forward_sensitivity(
         State trajectory, shape ``(n_t, ndof)``.
     S_traj : jnp.ndarray
         Sensitivity trajectory ``dy/dtheta``, shape ``(n_t, ndof, k)``.
-    result : diffrax.RESULTS
-        The solve's result. A failed solve is returned, not raised; the caller
-        checks it with :func:`~aquakin.integrate._solver.check_solve_result`.
+    status : SolveStatus
+        The solve's result with its last step
+        (:func:`~aquakin.integrate._solver.solve_status`). A failed solve is
+        returned, not raised; the caller checks it with :func:`~aquakin.integrate._solver.check_solve_result`.
     """
     ndof = int(y0_flat.shape[0])
     k = int(free_idx.shape[0])
@@ -454,7 +461,7 @@ def augmented_forward_sensitivity(
         linear_solver=sc,
         force_root_finder=sc is not None,
     )
-    controller = build_step_controller(
+    controller = recording_step_controller(
         rtol_aug, atol_aug, factormax=integrator.factormax, dtmax=integrator.dtmax
     )
 
@@ -467,7 +474,7 @@ def augmented_forward_sensitivity(
         dt0=None,
         y0=z0,
         args=params,
-        saveat=saveat,
+        saveat=with_controller_state(saveat),
         stepsize_controller=controller,
         max_steps=integrator.max_steps,
         # A failed solve is returned with its result, which the caller checks
@@ -478,7 +485,7 @@ def augmented_forward_sensitivity(
     y_traj = ys[:, :ndof]
     # Column-major -> (n_t, ndof, k).
     S_traj = ys[:, ndof:].reshape(ys.shape[0], k, ndof).transpose(0, 2, 1)
-    return ts, y_traj, S_traj, sol.result
+    return ts, y_traj, S_traj, solve_status(sol)
 
 
 def build_jitted_sensitivity_solve(

@@ -42,7 +42,7 @@ from aquakin.integrate._common import (
     solve_chemistry,
 )
 from aquakin.integrate._config import SolverAttributes, SolverSettings
-from aquakin.integrate._solver import check_solve_result, saved_steps
+from aquakin.integrate._solver import check_solve_result, saved_steps, solve_status
 
 
 class CFDReactor(SolverAttributes):
@@ -328,7 +328,7 @@ class CFDReactor(SolverAttributes):
                 factormax=factormax,
                 solver=solver,
             )
-            return saved_steps(sol)[1][-1], sol.result
+            return saved_steps(sol)[1][-1], solve_status(sol)
 
         vmapped = jax.vmap(_per_cell, in_axes=(0, 0, None, None))
         return jax.jit(vmapped)

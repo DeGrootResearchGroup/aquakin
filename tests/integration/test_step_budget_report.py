@@ -8,12 +8,24 @@ gradient) the result cannot be read on the host, and the solve still fails.
 
 import logging
 
+import diffrax
 import jax
 import jax.numpy as jnp
 import pytest
 
 import aquakin
 from aquakin import Event
+from aquakin.integrate._solver import (
+    StepBudgetError,
+    StepCollapseError,
+    StepRecorder,
+    _run_diffeqsolve,
+    build_step_controller,
+    check_solve_result,
+    solve_status,
+    with_controller_state,
+)
+from aquakin.integrate.discrete_adjoint import esdirk_adjoint_solve
 
 BUDGET = r"step budget \(max_steps=2\)"
 TIGHT = aquakin.IntegratorConfig(max_steps=2)
@@ -168,3 +180,121 @@ def test_sensitivity_step_budget_under_a_gradient_still_fails(make_cstr_plant):
 
     with pytest.raises(RuntimeError, match=BUDGET):
         jax.block_until_ready(jax.grad(final_s)(plant.default_parameters()))
+
+
+# --- a step size that collapsed (issue #1401) ----------------------------------
+#
+# ``y' = -sign(y)`` from ``y(0) = 1`` reaches zero at ``t = 1`` and then
+# chatters: every step across zero is rejected, so the controller shrinks the
+# step to the floating-point spacing of ``t`` (and below) and uses up its budget
+# there. It is the one-line analogue of the iron kink of the bounded
+# metal-phosphate model, cheap enough for the fast tier.
+
+COLLAPSE = r"stopped advancing: its step size fell to the floating-point spacing of t"
+
+
+def _sign_rhs(t, y, args):
+    return -jnp.sign(y)
+
+
+def _sign_solve(y0, *, t1=2.0, rhs=_sign_rhs, max_steps=500):
+    return _run_diffeqsolve(
+        rhs, t0=0.0, t1=t1, y0=y0, args=None, saveat=diffrax.SaveAt(t1=True),
+        rtol=1e-6, atol=1e-10, max_steps=max_steps, order=3,
+    )
+
+
+def test_a_collapsed_step_size_raises_step_collapse_error_at_the_time_it_stopped():
+    """The budget ran out at ``t = 1`` with a step far below the spacing of
+    ``t``: the error is a ``StepCollapseError`` (still a ``StepBudgetError``)
+    that gives that time and says a larger budget will not help."""
+    sol = _sign_solve(jnp.array([1.0]))
+    status = solve_status(sol)
+    assert float(status.last_step.t) == pytest.approx(1.0, rel=1e-12, abs=0)
+    assert abs(float(status.last_step.dt)) <= 100 * float(jnp.spacing(1.0))
+    with pytest.raises(StepCollapseError, match=COLLAPSE + r" at t ~ 1 \(a step of") as info:
+        check_solve_result(status, sol.ys, max_steps=500, what="sign solve")
+    assert isinstance(info.value, StepBudgetError)
+    assert "A larger max_steps or a looser rtol will not help" in str(info.value)
+    assert "central finite difference of solve" in str(info.value)
+
+
+def test_a_long_transient_that_runs_out_of_steps_stays_a_plain_step_budget_error():
+    """A solve still taking ordinary steps when its budget runs out is not a
+    collapse: the error is exactly ``StepBudgetError`` with the budget message."""
+    sol = _sign_solve(jnp.array([1.0]), max_steps=3)
+    status = solve_status(sol)
+    assert float(status.last_step.dt) > 1e-6
+    with pytest.raises(StepBudgetError, match=r"step budget \(max_steps=3\)") as info:
+        check_solve_result(status, sol.ys, max_steps=3, what="sign solve")
+    assert type(info.value) is StepBudgetError
+
+
+def test_the_collapsed_element_of_a_batch_is_the_one_reported():
+    """Under ``vmap`` the first batch element finishes (its zero crossing is at
+    ``t = 3``, past the end) and the second collapses at ``t = 1``: the error
+    gives the second one's time."""
+    ys, status = jax.vmap(lambda y0: (lambda s: (s.ys, solve_status(s)))(_sign_solve(y0)))(
+        jnp.array([[3.0], [1.0]])
+    )
+    assert diffrax.is_okay(status.result).tolist() == [True, False]
+    with pytest.raises(StepCollapseError, match=r"at t ~ 1 \("):
+        check_solve_result(status, ys, max_steps=500, what="sign solve")
+
+
+@pytest.mark.parametrize(
+    ("max_steps", "message"),
+    [(500, COLLAPSE + r", and it then used up"), (3, r"step budget \(max_steps=3\)")],
+    ids=["collapsed", "budget"],
+)
+def test_under_a_trace_the_collapse_and_the_budget_keep_their_own_messages(max_steps, message):
+    """Under ``jax.jit`` the check goes back into the program; a collapse gives
+    the collapse message (without the time, which is traced) and a plain budget
+    failure the budget message, never both."""
+
+    @jax.jit
+    def run(y0):
+        sol = _sign_solve(y0, max_steps=max_steps)
+        return check_solve_result(solve_status(sol), sol.ys, max_steps=max_steps, what="sign solve")
+
+    with pytest.raises(jax.errors.JaxRuntimeError, match=message) as info:
+        jax.block_until_ready(run(jnp.array([1.0])))
+    other = "hit its integrator step budget" if max_steps == 500 else "stopped advancing"
+    assert other not in str(info.value)
+
+
+def test_the_step_recorder_takes_the_bare_controllers_steps():
+    """Recording the last step changes no step: with diffrax's own Kvaerno3,
+    whose root finder takes its tolerances from the controller (so through the
+    recorder's ``rtol`` / ``atol`` / ``norm``), the recorded and the bare solve
+    give bit-identical states and step counts. The recorder's last step is the
+    end of the span; a solve without one reports none."""
+
+    def decay(t, y, args):
+        return -3.0 * y
+
+    def solve(controller, saveat):
+        return diffrax.diffeqsolve(
+            diffrax.ODETerm(decay), diffrax.Kvaerno3(), 0.0, 2.0, None, jnp.array([1.0, 2.0]),
+            saveat=saveat, stepsize_controller=controller, throw=False,
+        )
+
+    grid = diffrax.SaveAt(ts=jnp.linspace(0.0, 2.0, 5))
+    bare = solve(build_step_controller(1e-6, 1e-9), grid)
+    recorded = solve(StepRecorder(build_step_controller(1e-6, 1e-9)), with_controller_state(grid))
+    assert jnp.array_equal(bare.ys, recorded.ys)
+    assert int(bare.stats["num_steps"]) == int(recorded.stats["num_steps"])
+    assert solve_status(bare).last_step is None
+    assert float(solve_status(recorded).last_step.t) == 2.0
+    # The closed form, so the shared steps are also right ones.
+    assert jnp.allclose(recorded.ys[-1], jnp.array([1.0, 2.0]) * jnp.exp(-6.0), rtol=1e-4, atol=0)
+
+
+def test_the_stable_adjoint_forward_reports_a_collapse_too():
+    """The discrete adjoint's forward wraps the recorder in a
+    ``ClipStepSizeController``; the collapse is still found in its state."""
+    with pytest.raises(StepCollapseError, match=COLLAPSE):
+        esdirk_adjoint_solve(
+            lambda t, y, p: -p[0] * jnp.sign(y), jnp.array([1.0]), jnp.array([1.0]),
+            (0.0, 2.0), order=3, rtol=1e-6, atol=1e-10, max_steps=500,
+        )

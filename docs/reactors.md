@@ -531,6 +531,12 @@ than a bug. Try, in order:
    when the step size collapses where a rate turns sharply (a dissolved metal
    reaching its solubility, say): raising the budget does not help there.
 
+A solve whose step size fell to the floating-point spacing of `t` says so in
+its error, with the time it stopped at; steps 2 to 4 do not help it. When the
+plain solve completes but its `solve_sensitivity` stops that way, the
+derivative itself is the problem:
+see [Derivatives across a sharp kink](sensitivity_and_calibration.md#derivatives-across-a-sharp-kink).
+
 If none of these help, the model may be unstable at those parameters or
 inputs. A gradient that comes out non-finite is a different problem, a stiff
 solve differentiated in reverse mode; `dtmax` and the cap-free methods that
