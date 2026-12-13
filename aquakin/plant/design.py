@@ -36,7 +36,7 @@ from aquakin.plant._constants import (
     lumped_tss_weights,
     tss_concentration,
 )
-from aquakin.plant.influent import influent_over_times
+from aquakin.plant.flow_setpoint import plant_influent_over_times
 from aquakin.plant.metrics import (
     derived_BOD,
     derived_COD,
@@ -416,8 +416,13 @@ def _reactor_units(plant, explicit):
 
 
 def main_influent(plant, influent_name=None):
-    """The plant's main influent series: the one named, the only one, or the
-    one named ``feed``.
+    """The plant's main influent series: the one :func:`main_influent_name` picks."""
+    return plant.influents[main_influent_name(plant, influent_name)]
+
+
+def main_influent_name(plant, influent_name=None) -> str:
+    """The name of the plant's main influent: the one named, the only one, or
+    the one named ``feed``.
 
     Raises
     ------
@@ -429,11 +434,11 @@ def main_influent(plant, influent_name=None):
     if influent_name is not None:
         if influent_name not in influents:
             raise ValueError(f"Unknown influent {influent_name!r}; have {list(influents)}.")
-        return influents[influent_name]
+        return influent_name
     if len(influents) == 1:
-        return next(iter(influents.values()))
+        return next(iter(influents))
     if "feed" in influents:
-        return influents["feed"]
+        return "feed"
     raise ValueError(
         f"Multiple influents {list(influents)}; pass influent_name= to pick the main feed."
     )
@@ -571,14 +576,16 @@ def sludge_metrics(
     SRT = inventory_mean / (loss_mean + EPS_Q)  # days
 
     # ----- HRT and F:M from the external influent. -----
-    influent = main_influent(plant, influent_name)
+    influent_name = main_influent_name(plant, influent_name)
 
     # The influent is defined against native time (``solution.t`` may be in a
     # ``time_unit=`` override); the averages below are unit-independent. One
     # vmapped evaluation over the save times: a stack of one stream per save
     # time compiles a program with an operand per time, which on a 609-day
     # BSM2 run saved every 15 min (about 35,000 times) took tens of GB.
-    inf_Q, inf_C, _ = influent_over_times(influent, solution.t_native)
+    inf_Q, inf_C, _ = plant_influent_over_times(
+        plant, influent_name, solution.t_native, params_full
+    )
     # inf_Q: (n_t,), inf_C: (n_t, n_species)
     Q_mean = float(time_average(inf_Q, t))
     HRT = reactor_volume / (Q_mean + EPS_Q)  # days

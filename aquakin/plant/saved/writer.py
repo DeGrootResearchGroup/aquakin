@@ -147,7 +147,7 @@ def write_solution(
         for i, sp in enumerate(s.model.species):
             columns[f"{name}.{sp}"] = np.asarray(s.C)[:, i]
     if boundaries:  # after the streams named: the influents entering
-        columns.update(influent_columns(plant, sol.t_native))
+        columns.update(influent_columns(plant, sol.t_native, params))
     if columns:
         written.append(write_trajectory(out / STREAMS_FILE, sol.t, columns))
     if observables:

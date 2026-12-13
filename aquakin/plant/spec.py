@@ -911,6 +911,9 @@ def _feed_entry(name, added, clock, refs) -> tuple[dict, dict]:
         # A pattern is already the settings it was built from -- nothing is
         # sampled, so there is no table to write beside the spec.
         units = dict(added.units or {})
+        # Written only when given, so a pattern without constants saves as it
+        # did before the setting existed (and as a feed of numbers reads back).
+        constants = {"constants": dict(added.constants)} if added.constants else {}
         return {
             "kind": "influent",
             "model": refs(added.model),
@@ -923,6 +926,7 @@ def _feed_entry(name, added, clock, refs) -> tuple[dict, dict]:
             "series": None,
             "time_unit": None if "t" in units else own_clock,
             "units": units or None,
+            **constants,
         }, {}
 
     # A record's values are written on the plant's clock (its model's units
@@ -1317,6 +1321,16 @@ def _canonical_scheduled(v):
     return v if is_time_expression(v) else _canonical_number(float(v))
 
 
+def _without_unset_additions(kind, settings: dict) -> dict:
+    """``settings`` without those marked ``written_when_set`` that are at their default.
+
+    A setting added after plants were first saved counts only once set, so a
+    plant that does not use it is written and fingerprinted as it was before.
+    """
+    when_set = {s.name: s.default for s in kind.settings if s.written_when_set}
+    return {k: v for k, v in settings.items() if k not in when_set or v != when_set[k]}
+
+
 def _canonical_settings(kind, settings: dict, where: str) -> dict:
     """``settings`` checked strictly against ``kind`` and with every number a float.
 
@@ -1435,7 +1449,9 @@ def write_spec(spec: dict, path, *, base_dir=None) -> dict:
             k = unit_kind(kind)
         except KeyError as exc:
             raise SpecError(f"units.{uid}: {exc.args[0]}") from None
-        settings = _canonical_settings(k, {**k.defaults(), **entry}, f"units.{uid}")
+        settings = _without_unset_additions(
+            k, _canonical_settings(k, {**k.defaults(), **entry}, f"units.{uid}")
+        )
         planned = []  # (setting, file name in data/, content held in memory or None, what)
         if kind == "influent" and (settings.get("series") is not None or series_obj is not None):
             content = None if series_obj is None else _series_bytes(series_obj)
@@ -1591,10 +1607,9 @@ def _inputs_of(doc: _Document, model_digest, table_digest) -> dict[str, str]:
         except KeyError as exc:
             raise SpecError(f"units.{uid}: {exc.args[0]}") from None
         extra = _without_draft_keys(entry.model_extra or {})
-        settings = _canonical_settings(kind, {**kind.defaults(), **extra}, f"units.{uid}")
-        # A setting added after plants were first saved counts only once set.
-        when_set = {s.name: s.default for s in kind.settings if s.written_when_set}
-        settings = {k: v for k, v in settings.items() if k not in when_set or v != when_set[k]}
+        settings = _without_unset_additions(
+            kind, _canonical_settings(kind, {**kind.defaults(), **extra}, f"units.{uid}")
+        )
         ports[uid] = kind.ports_for(settings)
         if settings.get("series") is not None:
             inputs[f"table:{uid}"] = table_digest(uid, settings["series"])

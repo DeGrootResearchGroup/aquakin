@@ -37,11 +37,13 @@ does it one way.
 
 from __future__ import annotations
 
+import dataclasses
 import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import ClassVar
 
+import jax
 import jax.numpy as jnp
 
 from aquakin.core.time_expr import (
@@ -49,6 +51,8 @@ from aquakin.core.time_expr import (
     is_time_expression,
     time_expression_reads,
 )
+from aquakin.core.tracing import is_traced
+from aquakin.plant.influent import TEMPERATURE_OFFSET, InfluentExpression
 from aquakin.plant.streams import Stream, make_scalars
 from aquakin.plant.units import unit_model
 
@@ -435,33 +439,65 @@ class NamedConstantsUnit(FlowParameterized):
         return {str(k): float(v) for k, v in self.constants.items()}
 
 
-class InfluentTemperatureOffset(FlowParameterized):
-    """An influent's temperature offset, the plant parameter ``"<influent>.T_offset"`` (K).
+class InfluentParameters(FlowParameterized):
+    """An influent's plant parameters: its temperature offset, then its constants.
 
-    Added to the temperature the influent carries (a constant, a record or an
-    expression of time), so a sensitivity or a calibration can move a plant
-    whose temperature arrives with its feed. Its default, 0, is the influent's
-    own temperature. Only an influent that carries a temperature has one.
+    ``"<influent>.T_offset"`` (K) is added to the temperature the influent
+    carries (a constant, a record or an expression of time), so a sensitivity
+    or a calibration can move a plant whose temperature arrives with its feed;
+    its default, 0, is the influent's own temperature, and only an influent
+    that carries a temperature has one. Each named constant of an
+    :class:`~aquakin.plant.influent.InfluentExpression` follows it as
+    ``"<influent>.<name>"``, seeded with its value, in the order given.
 
     Parameters
     ----------
     name : str
         The influent's name.
+    carries_temperature : bool
+        Whether the influent carries a temperature (and so has an offset).
+    constants : mapping of str to float
+        The influent's named constants and their values.
     """
 
-    parameter_settings = ("T_offset",)
-
-    def __init__(self, name: str) -> None:
+    def __init__(
+        self, name: str, carries_temperature: bool, constants: Mapping[str, float]
+    ) -> None:
         self.name = name
-        self.T_offset = 0.0
+        self._parameters = {TEMPERATURE_OFFSET: 0.0} if carries_temperature else {}
+        self._parameters.update({str(k): float(v) for k, v in constants.items()})
+
+    def _built_setpoints(self) -> dict[str, Setpoint]:
+        """Each parameter a slot of the influent's block, in order.
+
+        Not :func:`build_setpoints`, which wants every constant read by a
+        setting: the influent's expressions read them, and the influent checks.
+        """
+        return {n: FlowSetpoint(v, i) for i, (n, v) in enumerate(self._parameters.items())}
+
+
+def influent_constants(series) -> dict[str, float]:
+    """An influent's named constants (none for a measured record).
+
+    Parameters
+    ----------
+    series : InfluentSeries or InfluentExpression
+        The influent.
+
+    Returns
+    -------
+    dict of str to float
+        Name to value, in the order given.
+    """
+    return dict(series.constants or {}) if isinstance(series, InfluentExpression) else {}
 
 
 def parameter_owners(self) -> dict:
     """What holds each operating-parameter block of a plant, in layout order.
 
     Bound onto ``Plant`` as ``_parameter_owners``: the units (in evaluation
-    order), then each influent that carries a temperature (its
-    :class:`InfluentTemperatureOffset`). The layout, the defaults and the names
+    order), then each influent that carries a temperature or names constants
+    (its :class:`InfluentParameters`). The layout, the defaults and the names
     of the plant's parameters all read it, so they cannot disagree.
 
     Parameters
@@ -477,18 +513,23 @@ def parameter_owners(self) -> dict:
     """
     owners = {name: self.units[name] for name in self._unit_order}
     for name, series in self.influents.items():
-        if series.at(jnp.asarray(0.0)).scalars.get("T") is not None:
-            owners[name] = InfluentTemperatureOffset(name)
+        carries_temperature = series.at(jnp.asarray(0.0)).scalars.get("T") is not None
+        constants = influent_constants(series)
+        if carries_temperature or constants:
+            owners[name] = InfluentParameters(name, carries_temperature, constants)
     return owners
 
 
 def influent_stream(plant, name: str, t, params_full: jnp.ndarray, override: dict | None):
-    """A plant influent's stream at ``t``, its temperature shifted by its offset.
+    """A plant influent's stream at ``t``, read with its plant parameters.
 
-    The one place the plant samples an influent for its right-hand side and
-    stream reconstruction. An influent carrying a temperature is shifted by its
-    ``"<name>.T_offset"`` from ``params_full`` (0 when the vector holds no slot,
-    an exact no-op). An ``override`` may replace the sample's ``Q``, ``C`` or
+    The one place the plant samples an influent, for its right-hand side, its
+    stream reconstruction and every report of the influent. An influent's
+    expressions read its named constants from ``"<name>.<constant>"`` in
+    ``params_full``, and one carrying a temperature is shifted by its
+    ``"<name>.T_offset"`` (0 when the vector holds no slot, an exact no-op;
+    a vector without the influent's block reads the constants given). An
+    ``override`` may replace the sample's ``Q``, ``C`` or
     ``T`` (a constant design: the steady-state IFT samples the influent at one
     time) and/or scale it (``Q_scale``, ``C_scale``: a dynamic
     operating-parameter sensitivity); both default to identity.
@@ -512,12 +553,93 @@ def influent_stream(plant, name: str, t, params_full: jnp.ndarray, override: dic
         The influent stream.
     """
     series = plant.influents[name]
-    base = series.at(t)
+    constants = influent_constants(series)
+    # The influent's block: its offset (when it carries a temperature), then
+    # its constants; none when the vector holds no slot for it.
+    start, size = plant._parameter_layout.unit_flow_blocks.get(name, (0, 0))
+    if params_full.shape[0] < start + size:
+        size = 0
+    if size and constants:
+        first = start + size - len(constants)
+        base = series.at(t, {c: params_full[first + i] for i, c in enumerate(constants)})
+    else:
+        base = series.at(t)
     ov = override or {}
     Q = ov.get("Q", base.Q) * ov.get("Q_scale", 1.0)
     C = ov.get("C", base.C) * ov.get("C_scale", 1.0)
     T = ov.get("T", base.scalars.get("T"))
-    block = plant._parameter_layout.unit_flow_blocks.get(name)
-    if T is not None and block is not None and params_full.shape[0] > block[0]:
-        T = T + params_full[block[0]]
+    if T is not None and size > len(constants):
+        T = T + params_full[start]
     return Stream(Q=Q, C=C, model=series.model, scalars=make_scalars(**{**base.scalars, "T": T}))
+
+
+def plant_influent_over_times(plant, name: str, t, params=None):
+    """A plant influent's flow, concentrations and temperature over a time grid.
+
+    One :func:`jax.vmap` of :func:`influent_stream` over the times, so a report
+    reads the influent the solve did: its named constants and its temperature
+    offset from ``params``.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant.
+    name : str
+        The influent.
+    t : array-like
+        The times on the plant clock, shape ``(n_t,)``.
+    params : array-like, optional
+        The plant's parameters (a kinetic-only vector is padded); its defaults
+        when ``None``.
+
+    Returns
+    -------
+    Q : jnp.ndarray
+        The flow, shape ``(n_t,)``.
+    C : jnp.ndarray
+        The concentrations, shape ``(n_t, n_species)``.
+    T : jnp.ndarray or None
+        The temperature, shape ``(n_t,)``, or ``None`` when the influent carries
+        none.
+    """
+    params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
+
+    def parts(time):
+        stream = influent_stream(plant, name, time, params_full, None)
+        return stream.Q, stream.C, stream.scalars.get("T")
+
+    return jax.vmap(parts)(jnp.asarray(t, dtype=float))
+
+
+def influent_with_parameters(plant, name: str, params):
+    """The influent ``name`` with its named constants at their values in ``params``.
+
+    For a check made before a solve, which samples the influent itself (an SBR
+    comparing its feed with its fill schedule). An influent without constants,
+    and a traced ``params`` (whose values are not known), give the influent as
+    added, with the constants it was given.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant.
+    name : str
+        The influent.
+    params : array-like
+        The plant's parameters.
+
+    Returns
+    -------
+    InfluentSeries or InfluentExpression
+        The influent.
+    """
+    series = plant.influents[name]
+    constants = influent_constants(series)
+    block = plant._parameter_layout.unit_flow_blocks.get(name)
+    if not constants or block is None or is_traced(params):
+        return series
+    values = plant._coerce_params(params)
+    first = block[0] + block[1] - len(constants)
+    return dataclasses.replace(
+        series, constants={c: float(values[first + i]) for i, c in enumerate(constants)}
+    )

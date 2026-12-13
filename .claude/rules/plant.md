@@ -194,14 +194,14 @@ the swept stream in its `rhs`, so it senses any stream; a loop whose `sensor=` n
 
 **Operating settings are plant parameters `"<unit>.<setting>"`** (`FlowParameterized.parameter_settings`,
 or extend `_setpoint_values`). Read one with `self._setting(name, params, t)` in every path and report
-(which then takes `params`), never `self.<setting>`: the parameter is silently ignored there. Each has a
-case in `tests/integration/test_operating_parameters.py`. One written as an expression is not a parameter
-(its named `constants`, `NamedConstantsUnit`, are; `plant-solve.md` for the maps). A kinetic unit's static `T` is one: read
-static conditions with `_static_conditions(params)`, never `_condition_arrays`. An influent carrying a
-temperature has `"<influent>.T_offset"`; `Plant._parameter_owners` lists every block's owner. **Sizes are
-opt-in** (`plant/sized.py`: `SizedUnit`, its `size_settings`, a `size_parameters: bool = False` field): read one
-with `self._size(name, params)` (the built value when off, bit-identical) and outside the unit with
-`unit_volume(plant, name, params)`, never `unit.volume`, which ignores the parameter.
+(which then takes `params`), never `self.<setting>`: the parameter is silently ignored there. Each has a case in
+`tests/integration/test_operating_parameters.py`. One written as an expression is not a parameter (its named `constants`,
+`NamedConstantsUnit`, are; `plant-solve.md` for the maps). A kinetic unit's static `T` is one: read static conditions
+with `_static_conditions(params)`, never `_condition_arrays`. An influent has `"<influent>.T_offset"` (if it carries
+T), then its `constants` (`Plant._parameter_owners` lists every owner): **sample one at the run's `params`**
+(`flow_setpoint.influent_stream`, `plant_influent_over_times`, `influent_with_parameters`), never `series.at(t)`. **Sizes are opt-in** (`plant/sized.py`: `SizedUnit`, its `size_settings`, a `size_parameters: bool =
+False` field): read one with `self._size(name, params)` (the built value when off, bit-identical) and outside the unit
+with `unit_volume(plant, name, params)`, never `unit.volume`, which ignores the parameter.
 
 **Units in the help.** Each setting has one numpydoc entry naming its unit, per day on the plant's clock (`(m³/d)`).
 

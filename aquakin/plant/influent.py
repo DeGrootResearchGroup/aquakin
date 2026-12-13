@@ -30,7 +30,7 @@ import numpy as np
 
 from aquakin.core.provenance import Source
 from aquakin.core.temperature import ZERO_CELSIUS
-from aquakin.core.time_expr import compile_time_expression
+from aquakin.core.time_expr import compile_time_expression, time_expression_reads
 from aquakin.core.tracing import is_traced
 from aquakin.plant.streams import Stream, make_scalars
 from aquakin.utils.result_files import standard_row
@@ -46,6 +46,11 @@ if TYPE_CHECKING:  # pragma: no cover
 
     from aquakin.core.model import CompiledModel
     from aquakin.plant.characterize import LabRecord
+
+
+#: The plant parameter ``"<influent>.T_offset"`` of an influent carrying a
+#: temperature, which no named constant may share.
+TEMPERATURE_OFFSET = "T_offset"
 
 
 class InfluentRangeWarning(UserWarning):
@@ -975,6 +980,14 @@ class InfluentExpression:
         The clock the expressions are written on; the model's when ``None``.
         ``units["t"]`` sets it too, and wins when both are given. A value that
         is not a unit of time raises ``ValueError``.
+    constants : dict[str, float], optional
+        Named numbers the expressions may read beside ``t``
+        (``Q="Q0 * (1 + A*sin(2*pi*t))"`` with ``constants={"Q0": 20600.0,
+        "A": 0.3}``). On a plant each is the parameter ``"<influent>.<name>"``,
+        so a sensitivity, a calibration or a sweep reaches the numbers of the
+        pattern; the values given are the defaults. Every constant must be read
+        by one of the expressions, and none may be named ``T_offset`` (the
+        plant parameter of an influent's temperature offset).
 
     See Also
     --------
@@ -988,6 +1001,7 @@ class InfluentExpression:
     T: str | float | None = None
     units: dict[str, str] | None = None
     time_unit: str | None = None
+    constants: dict[str, float] | None = None
     #: The clock ``at()`` is called on; set by :meth:`in_time_unit`, else the
     #: expressions' own, so a standalone influent needs no plant to be read.
     clock: str | None = None
@@ -996,6 +1010,13 @@ class InfluentExpression:
 
     def __post_init__(self) -> None:
         self.composition = dict(self.composition or {})
+        self.constants = {str(k): float(v) for k, v in (self.constants or {}).items()}
+        if TEMPERATURE_OFFSET in self.constants:
+            raise ValueError(
+                f"the constant '{TEMPERATURE_OFFSET}' has the name of the influent's "
+                "temperature-offset parameter, and both would be the parameter of that "
+                "name; rename the constant"
+            )
         unknown = sorted(s for s in self.composition if s not in self.model.species_index)
         if unknown:
             from aquakin.core.hints import did_you_mean
@@ -1015,6 +1036,30 @@ class InfluentExpression:
         # Read every expression now, so a typo is a load-time error naming the
         # field rather than a failure inside the first solve.
         self._compile()
+        self._check_constants_read()
+
+    def _values(self) -> dict:
+        """Each expression's name to its value: the flow, the temperature when
+        given, then the composition."""
+        values = {"the flow": self.Q}
+        if self.T is not None:
+            values["the temperature"] = self.T
+        assert self.composition is not None, "__post_init__ makes it a dict"
+        values.update({f"species '{sp}'": v for sp, v in self.composition.items()})
+        return values
+
+    def _check_constants_read(self) -> None:
+        """Refuse a constant none of the expressions reads, as a unit's are."""
+        assert self.constants is not None, "__post_init__ makes it a dict"
+        read: set[str] = set()
+        for what, value in self._values().items():
+            read.update(time_expression_reads(value, tuple(self.constants), what=what))
+        unread = [name for name in self.constants if name not in read]
+        if unread:
+            raise ValueError(
+                f"no expression of the influent reads the constant '{unread[0]}'; "
+                "use it in one, or remove it"
+            )
 
     @property
     def _expression_clock(self) -> str | None:
@@ -1042,11 +1087,15 @@ class InfluentExpression:
             if factor is not None:
                 time_scale = factor
 
+        constants = self.constants
+
         def read(value, what, out_scale=1.0, offset=0.0):
-            fn = compile_time_expression(value, time_scale=time_scale, what=what)
+            fn = compile_time_expression(
+                value, time_scale=time_scale, what=what, constants=constants
+            )
             if out_scale == 1.0 and offset == 0.0:
                 return fn
-            return lambda t, f=fn, s=out_scale, o=offset: f(t) * s + o
+            return lambda t, values=None, f=fn, s=out_scale, o=offset: f(t, values) * s + o
 
         flow_target = "" if caller_clock is None else f"m3/{caller_clock}"
         # Q is declared per the expressions' own clock; it leaves per the
@@ -1085,57 +1134,37 @@ class InfluentExpression:
             return self
         return dataclasses.replace(self, clock=time_unit)
 
-    def at(self, t: jnp.ndarray) -> Stream:
+    def at(self, t: jnp.ndarray, values: Mapping[str, ArrayLike] | None = None) -> Stream:
         """Return the influent :class:`Stream` at time ``t``.
 
         Every value is evaluated at ``t``; a species the composition does not
         name is zero.
+
+        Parameters
+        ----------
+        t : jnp.ndarray
+            The time, on the influent's clock.
+        values : mapping of str to array-like, optional
+            The value of each of :attr:`constants` this evaluation reads, which
+            may be traced (a plant passes its parameters); ``None`` reads the
+            values given at construction.
+
+        Returns
+        -------
+        Stream
+            The influent at ``t``.
         """
         t = jnp.asarray(t, dtype=float)
         C = jnp.zeros(self.model.n_species)
         for index, fn in self._C_fns:
-            C = C.at[index].set(jnp.asarray(fn(t), dtype=float))
-        T = None if self._T_fn is None else jnp.asarray(self._T_fn(t), dtype=float)
+            C = C.at[index].set(jnp.asarray(fn(t, values), dtype=float))
+        T = None if self._T_fn is None else jnp.asarray(self._T_fn(t, values), dtype=float)
         return Stream(
-            Q=jnp.asarray(self._Q_fn(t), dtype=float),
+            Q=jnp.asarray(self._Q_fn(t, values), dtype=float),
             C=C,
             model=self.model,
             scalars=make_scalars(T=T),
         )
-
-
-def influent_over_times(
-    feed: InfluentSeries | InfluentExpression, t: ArrayLike
-) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray | None]:
-    """A feed's flow, concentrations and temperature at every time of ``t``.
-
-    One :func:`jax.vmap` of the feed's ``at`` over the times, the one way
-    post-processing reads a feed over a time grid: a call of ``at`` per time
-    costs a dispatch each, minutes on a long run saved every 15 minutes.
-
-    Parameters
-    ----------
-    feed : InfluentSeries or InfluentExpression
-        The feed.
-    t : array-like
-        The times, on the feed's clock, shape ``(n_t,)``.
-
-    Returns
-    -------
-    Q : jnp.ndarray
-        The flow, shape ``(n_t,)``.
-    C : jnp.ndarray
-        The concentrations, shape ``(n_t, n_species)``.
-    T : jnp.ndarray or None
-        The temperature, shape ``(n_t,)``, or ``None`` when the feed carries
-        none.
-    """
-
-    def parts(time):
-        stream = feed.at(time)
-        return stream.Q, stream.C, stream.scalars.get("T")
-
-    return jax.vmap(parts)(jnp.asarray(t, dtype=float))
 
 
 def written_clock(feed: InfluentSeries | InfluentExpression) -> str | None:

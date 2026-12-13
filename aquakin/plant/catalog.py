@@ -1027,6 +1027,61 @@ def _lab_settings() -> tuple[Setting, Setting]:
     )
 
 
+def _influent_pattern_settings() -> tuple[Setting, ...]:
+    """The influent's values: its flow, temperature and composition, each a
+    number or an expression of time, and the constants the expressions read."""
+    return (
+        Setting(
+            "Q",
+            "scheduled_number",
+            False,
+            None,
+            optional=True,
+            help=(
+                "Volumetric flow rate of the feed (m³/d), per the plant's clock like t: "
+                "m³/h on a plant running on hours, unless time_unit gives the feed a "
+                "clock of its own. A number, or an expression of time for a feed that "
+                "follows a pattern: '18446 + 4000*sin(2*pi*t)'."
+            ),
+        ),
+        Setting(
+            "T",
+            "scheduled_number",
+            False,
+            None,
+            optional=True,
+            help=(
+                "Influent temperature (K), a number or an expression of time; unset "
+                "leaves the feed temperature-agnostic."
+            ),
+        ),
+        Setting(
+            "composition",
+            "scheduled_species_values",
+            False,
+            {},
+            help=(
+                "Feed concentration of each species, in that species' unit (g/m³ for "
+                "most); species not listed are absent. Each may be a number or an "
+                "expression of time, so part of a feed can follow a pattern."
+            ),
+        ),
+        Setting(
+            "constants",
+            "number_map",
+            False,
+            {},
+            written_when_set=True,
+            help=(
+                "Named numbers the feed's expressions read beside t: Q '"
+                "Q0*(1 + A*sin(2*pi*t))' with constants {Q0: 18446, A: 0.3}. Each is "
+                "the plant parameter '<influent>.<name>', so a sensitivity analysis or "
+                "a calibration can move the pattern. Every one must be read."
+            ),
+        ),
+    )
+
+
 def _influent_kind() -> UnitKind:
     """The influent: a constant feed, or a time series read from a table file."""
     return UnitKind(
@@ -1043,41 +1098,7 @@ def _influent_kind() -> UnitKind:
             Setting(
                 "model", "model", True, help="Kinetic model whose species the feed is written in."
             ),
-            Setting(
-                "Q",
-                "scheduled_number",
-                False,
-                None,
-                optional=True,
-                help=(
-                    "Volumetric flow rate of the feed (m³/d), per the plant's clock like t: "
-                    "m³/h on a plant running on hours, unless time_unit gives the feed a "
-                    "clock of its own. A number, or an expression of time for a feed that "
-                    "follows a pattern: '18446 + 4000*sin(2*pi*t)'."
-                ),
-            ),
-            Setting(
-                "T",
-                "scheduled_number",
-                False,
-                None,
-                optional=True,
-                help=(
-                    "Influent temperature (K), a number or an expression of time; unset "
-                    "leaves the feed temperature-agnostic."
-                ),
-            ),
-            Setting(
-                "composition",
-                "scheduled_species_values",
-                False,
-                {},
-                help=(
-                    "Feed concentration of each species, in that species' unit (g/m³ for "
-                    "most); species not listed are absent. Each may be a number or an "
-                    "expression of time, so part of a feed can follow a pattern."
-                ),
-            ),
+            *_influent_pattern_settings(),
             *_lab_settings(),
             Setting(
                 "series",
@@ -1482,7 +1503,7 @@ def validate_settings(kind: UnitKind, settings: dict) -> None:
         elif t == "scheduled_number":
             ok = _is_scheduled(name, value, names)
         elif t == "scheduled_species_values":
-            ok = _check_scheduled_map(name, value, "a species")
+            ok = _check_scheduled_map(name, value, "a species", names)
         elif t == "scheduled_port_map":
             ok = _check_scheduled_map(name, value, "a port name", names)
         elif t == "integer":
@@ -1808,20 +1829,22 @@ def _influent_feed(args: dict, base_dir, clock: str | None):
     # t, then time_unit, then (here) the plant's clock.
     time_unit = (units or {}).get("t") or args.get("time_unit") or clock
     if args.get("series") is not None:
-        if args.get("T") is not None or args.get("composition") or units:
+        if args.get("T") is not None or args.get("composition") or units or args.get("constants"):
             raise ValueError(
                 "an influent 'series' gives Q, T and composition in the model's units; "
-                "set none of them, nor units"
+                "set none of them, nor units or constants"
             )
         path = Path(args["series"])
         if not path.is_absolute() and base_dir is not None:
             path = Path(base_dir) / path
         return declare_clock(read_influent_table(path, args["model"]), time_unit)
     composition = args.get("composition", {})
-    # Any expression among the values makes the whole feed a pattern; a feed of
-    # plain numbers keeps building the sampled constant series it always did, so
-    # every existing spec is read bit-identically.
-    if any(is_time_expression(v) for v in (args["Q"], args.get("T"), *composition.values())):
+    # Any expression among the values makes the whole feed a pattern (as do
+    # constants, which only a pattern reads, and which it refuses unread); a feed
+    # of plain numbers keeps building the sampled constant series it always did,
+    # so every existing spec is read bit-identically.
+    values = (args["Q"], args.get("T"), *composition.values())
+    if args.get("constants") or any(is_time_expression(v) for v in values):
         from aquakin.plant.influent import InfluentExpression
 
         return InfluentExpression(
@@ -1831,6 +1854,7 @@ def _influent_feed(args: dict, base_dir, clock: str | None):
             T=args.get("T"),
             units=units,
             time_unit=time_unit,
+            constants=args.get("constants") or None,
         )
     series = InfluentSeries.constant(
         args["model"], Q=args["Q"], T=args.get("T"), units=units, **composition
