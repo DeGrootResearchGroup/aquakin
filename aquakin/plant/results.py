@@ -68,6 +68,11 @@ class PlantCheck:
         Units whose flow schedule takes the volume outside the tank (an SBR
         that overfills or runs dry), one message each. **Errors**:
         :meth:`Plant.solve` refuses the same schedule over the same span.
+    inlet_flow_errors : list[str]
+        Units whose inlet does not follow the flow schedule they declare (a
+        batch-fed SBR given flow outside its fill phases, or the wrong flow in
+        them), one message each. **Errors**: :meth:`Plant.solve` refuses the
+        same inlets over the same span.
     """
 
     unfed_ports: list = field(default_factory=list)
@@ -76,6 +81,7 @@ class PlantCheck:
     unit_issues: list = field(default_factory=list)
     wiring_errors: list = field(default_factory=list)
     schedule_errors: list = field(default_factory=list)
+    inlet_flow_errors: list = field(default_factory=list)
 
     @property
     def unit_errors(self) -> list:
@@ -85,10 +91,15 @@ class PlantCheck:
     @property
     def ok(self) -> bool:
         """True when no input port is unfed, the wiring has no port fed twice
-        or outlet consumed twice, the unit audit found no error and no schedule
-        leaves its tank (a dangling output or a unit warning is not an error)."""
+        or outlet consumed twice, the unit audit found no error, no schedule
+        leaves its tank and every scheduled inlet follows its schedule (a
+        dangling output or a unit warning is not an error)."""
         return not (
-            self.unfed_ports or self.wiring_errors or self.unit_errors or self.schedule_errors
+            self.unfed_ports
+            or self.wiring_errors
+            or self.unit_errors
+            or self.schedule_errors
+            or self.inlet_flow_errors
         )
 
     def summary(self) -> str:
@@ -106,6 +117,8 @@ class PlantCheck:
             lines.append(f"  units (error): [{issue.where}] {issue.detail}")
         for problem in self.schedule_errors:
             lines.append(f"  volume budget (error): {problem}")
+        for problem in self.inlet_flow_errors:
+            lines.append(f"  inlet flow (error): {problem}")
         for issue in self.unit_issues:
             if issue.severity != "error":
                 lines.append(f"  units ({issue.severity}): [{issue.where}] {issue.detail}")

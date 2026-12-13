@@ -72,17 +72,30 @@ from aquakin.plant.units import (
 )
 
 
-def _check_inlet_flows(self, t0: float, t1: float, params) -> None:
-    """Let every :class:`~aquakin.plant.units.InletFlowCheckedUnit` check its
-    inlets over the solve span ``(t0, t1)`` (plant clock) before integrating.
+def inlet_flow_errors(self, t0: float, t1: float, params) -> list[ValueError]:
+    """What each :class:`~aquakin.plant.units.InletFlowCheckedUnit` refuses about
+    its inlets over ``(t0, t1)`` (plant clock): one ``ValueError`` per unit.
 
     Each input port is given the influent feeding it (already on the plant's
     clock, its named constants at ``params``) or ``None`` when another unit
-    feeds it. Raises what the unit raises.
+    feeds it. The one check both :meth:`Plant.solve` (which raises the first)
+    and :meth:`Plant.check` (which reports them all) run, so the two agree.
     """
+    errors = []
     for name, unit in self.units.items():
         if isinstance(unit, InletFlowCheckedUnit):
-            unit.check_inlet_flows(_unit_inlets(self, name, unit, params), t0, t1)
+            try:
+                unit.check_inlet_flows(_unit_inlets(self, name, unit, params), t0, t1)
+            except ValueError as exc:
+                errors.append(exc)
+    return errors
+
+
+def _check_inlet_flows(self, t0: float, t1: float, params) -> None:
+    """Raise the first :func:`inlet_flow_errors` finding, before a solve."""
+    errors = inlet_flow_errors(self, t0, t1, params)
+    if errors:
+        raise errors[0]
 
 
 def _unit_inlets(self, name: str, unit, params) -> dict:
@@ -131,6 +144,14 @@ def volume_schedule_errors(self, t0: float, t1: float, params, y0) -> list[Value
     return errors
 
 
+def _check_span(self, t_span, units) -> tuple[float, float]:
+    """The span :meth:`Plant.check` reads ``units``' schedules over: ``t_span``,
+    or one cycle of the longest ``cycle_period`` from ``t = 0`` when ``None``."""
+    if t_span is None:
+        t_span = (0.0, max(float(u.cycle_period) for u in units))
+    return require_increasing_t_span(t_span)
+
+
 def check_volume_budget(self, t_span) -> list[str]:
     """The volume-budget findings of :meth:`Plant.check`, as messages.
 
@@ -142,12 +163,28 @@ def check_volume_budget(self, t_span) -> list[str]:
     scheduled = [u for u in self.units.values() if isinstance(u, VolumeScheduledUnit)]
     if not scheduled:
         return []
-    if t_span is None:
-        t_span = (0.0, max(float(u.cycle_period) for u in scheduled))
-    t0, t1 = require_increasing_t_span(t_span)
+    t0, t1 = _check_span(self, t_span, scheduled)
     self._build_state_layout()
     self._build_parameter_layout()
     errors = volume_schedule_errors(self, t0, t1, self.default_parameters(), self.initial_state())
+    return [str(exc) for exc in errors]
+
+
+def check_inlet_schedules(self, t_span) -> list[str]:
+    """The inlet-flow findings of :meth:`Plant.check`, as messages.
+
+    Runs :func:`inlet_flow_errors` from the plant's default parameters over
+    ``t_span``, or over one cycle of the
+    longest inlet schedule from ``t = 0`` when ``t_span`` is ``None``. Empty
+    for a plant with no :class:`~aquakin.plant.units.InletFlowCheckedUnit`.
+    """
+    checked = [u for u in self.units.values() if isinstance(u, InletFlowCheckedUnit)]
+    if not checked:
+        return []
+    t0, t1 = _check_span(self, t_span, checked)
+    self._build_state_layout()  # puts the influents on the plant's clock, as a solve does
+    self._build_parameter_layout()
+    errors = inlet_flow_errors(self, t0, t1, self.default_parameters())
     return [str(exc) for exc in errors]
 
 

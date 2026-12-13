@@ -7,7 +7,7 @@ the name ``self`` because it is the plant's method.
 
 from __future__ import annotations
 
-from aquakin.plant.dynamic_solve import check_volume_budget
+from aquakin.plant.dynamic_solve import check_inlet_schedules, check_volume_budget
 from aquakin.plant.errors import UnitsError
 from aquakin.plant.results import PlantCheck
 from aquakin.plant.wiring import wiring_errors
@@ -25,29 +25,32 @@ def check(
     leaves the plant (final effluent, wasted sludge, disposal cake, biogas)
     is legitimately unconsumed. The findings of :meth:`check_units` are
     included as well: its errors count as errors here, its warnings do not.
-    So is the volume budget :meth:`solve` refuses (an SBR schedule that
-    overfills or empties its tank), from the default parameters and initial
-    state.
+    So are the schedules :meth:`solve` refuses: the volume budget (an SBR
+    schedule that overfills or empties its tank, from the default parameters
+    and initial state) and the inlet flows (a batch-fed SBR whose influent
+    does not follow its fill phases).
 
     Parameters
     ----------
     raise_on_error : bool, optional
-        If True, raise ``ValueError`` when any input port is unfed or a
-        schedule leaves its tank, or :class:`UnitsError` (a ``ValueError``)
+        If True, raise ``ValueError`` when any input port is unfed, an inlet
+        does not follow its unit's flow schedule or a schedule leaves its tank, or :class:`UnitsError` (a ``ValueError``)
         when the unit audit finds an error, instead of only reporting it.
         Default False.
     t_span : (float, float), optional
-        The span to check the volume budget over, on the plant's clock: give
-        the ``t_span`` you will solve, since a schedule that gains volume each
-        cycle overfills only after some cycles. Default one cycle of the
-        longest schedule, from ``t = 0``.
+        The span to check the volume budget and the inlet flows over, on the
+        plant's clock: give the ``t_span`` you will solve, since a schedule
+        that gains volume each cycle overfills only after some cycles, and an
+        influent can leave the fill schedule only later in the run. Default
+        one cycle of the longest schedule, from ``t = 0``.
 
     Returns
     -------
     PlantCheck
         ``unfed_ports`` (errors), ``dangling_outputs`` (info), ``recycles``
         (the detected back-edges), ``unit_issues`` (the unit audit),
-        ``schedule_errors`` (the volume budget), with ``.ok`` (no error of any
+        ``schedule_errors`` (the volume budget), ``inlet_flow_errors`` (the
+        scheduled inlets), with ``.ok`` (no error of any
         kind) and ``.summary()``.
     """
     self._finalize_topology()
@@ -69,6 +72,7 @@ def check(
         unit_issues=self.check_units().issues,
         wiring_errors=wiring_errors(self),
         schedule_errors=check_volume_budget(self, t_span),
+        inlet_flow_errors=check_inlet_schedules(self, t_span),
     )
     if raise_on_error and unfed:
         raise ValueError(
@@ -76,6 +80,8 @@ def check(
             f"in): {unfed}. Wire them with connect()/add_influent() before "
             f"solving."
         )
+    if raise_on_error and result.inlet_flow_errors:  # solve checks the inlets first
+        raise ValueError(result.inlet_flow_errors[0])
     if raise_on_error and result.schedule_errors:
         raise ValueError(result.schedule_errors[0])
     if raise_on_error and result.unit_errors:
