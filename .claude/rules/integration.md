@@ -144,7 +144,10 @@ diffrax solve runs `recording_step_controller` (or wraps its controller in a
 within `COLLAPSED_STEP_SPACINGS` spacings of `t`. A solve returning bare
 `sol.result` loses that diagnosis. The recorder takes exactly the bare
 controller's steps; keep it so, and keep `build_step_controller` returning the
-bare `PIDController`, which the stable-adjoint tests inspect.
+bare `PIDController`, which the stable-adjoint tests inspect. The lean
+`forward_solve` loop carries the same `LastStep` (shared `recorded_step`) and
+returns a `SolveStatus`; its `_H_STUCK` floor (`dt_min_reached`) is not a
+collapse diagnosis, so do not build one on it.
 
 **Two solves call `diffrax.diffeqsolve` themselves, not `_run_diffeqsolve`:**
 the reactor forward sensitivity, whose controller bounds the augmented `[y; S]`

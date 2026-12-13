@@ -128,7 +128,7 @@ def test_step_budget_exhaustion_raises():
     te = jnp.linspace(0.0, 10.0, 5)
     ys, result = forward_solve(rhs, jac, jnp.array([1.0]), jnp.array([0.3]), 0.0, 10.0, te,
                                rtol=1e-6, atol=1e-9, control=StepControl(max_steps=3))
-    assert bool(result == diffrax.RESULTS.max_steps_reached)
+    assert bool(result.result == diffrax.RESULTS.max_steps_reached)
     assert np.isnan(np.asarray(ys[-1])).all()
     with pytest.raises(RuntimeError, match=r"step budget \(max_steps=3\)"):
         check_solve_result(result, ys, max_steps=3, what="test solve")
@@ -156,7 +156,7 @@ def test_stalled_solve_raises():
     ys, result = forward_solve(rhs, jac, jnp.array([1.0]), None, 0.0, 2.0, te,
                                rtol=1e-6, atol=1e-9,
                                control=StepControl(max_steps=100_000))
-    assert bool(result == diffrax.RESULTS.dt_min_reached)
+    assert bool(result.result == diffrax.RESULTS.dt_min_reached)
     with pytest.raises(eqx.EquinoxRuntimeError, match="minimum step size"):
         check_solve_result(result, ys, max_steps=100_000, what="test solve")
 

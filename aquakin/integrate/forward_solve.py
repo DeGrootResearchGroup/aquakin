@@ -130,6 +130,8 @@ import jax
 import jax.numpy as jnp
 import jax.scipy.linalg as jsla
 
+from aquakin.integrate._solver import SolveStatus, recorded_step
+
 # --- Kvaerno3 tableau (Kvaerno 2004; coefficients as in diffrax) -------------
 _G = 0.43586652150
 _A21 = _G
@@ -260,15 +262,16 @@ class SensitivitySolve(NamedTuple):
         Sensitivity ``dy/dtheta`` at the save times, shape ``(n_t, n, k)``.
     stats : SolveStats
         Step counts of the solve.
-    result : diffrax.RESULTS
-        Whether the solve reached the last save time; the caller checks it with
+    result : SolveStatus
+        Whether the solve reached the last save time, with the last step it
+        proposed; the caller checks it with
         :func:`~aquakin.integrate._solver.check_solve_result`.
     """
 
     ys: jnp.ndarray
     S: jnp.ndarray
     stats: SolveStats
-    result: Any
+    result: SolveStatus
 
 
 class _Attempt(NamedTuple):
@@ -582,7 +585,10 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl):
     ``attempt(t, z, h) -> _Attempt`` takes one step; ``z`` is an array or a tuple
     of arrays, each recorded at the save times. Returns the saved values (each
     leaf with a leading ``len(t_eval)`` axis), the :class:`SolveStats` and the
-    diffrax ``result`` (see :func:`forward_solve`).
+    :class:`~aquakin.integrate._solver.SolveStatus` (see :func:`forward_solve`).
+    The status records the step the loop would take next, as the
+    :class:`~aquakin.integrate._solver.StepRecorder` does for a diffrax solve,
+    so a budget that ran out on a collapsed step size is reported as one.
     """
     t0 = jnp.asarray(t0, dtype=float)
     t1 = jnp.asarray(t1, dtype=float)
@@ -601,19 +607,20 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl):
         return _SAVE_TIME_RTOL * jnp.maximum(1.0, jnp.abs(s))
 
     # carry: t, z, h_ctrl (unclipped proposal), save_idx, zs, en_prev (last
-    #        accepted error, for the PI term), failed (the last attempt failed), dead, stats
+    #        accepted error, for the PI term), failed (the last attempt failed), dead,
+    #        stats, last (the next step proposed, for check_solve_result)
     def cond(c):
-        t, z, h_ctrl, sidx, zs, en_prev, failed, dead, stats = c
+        t, z, h_ctrl, sidx, zs, en_prev, failed, dead, stats, last = c
         return (sidx < n_save) & (~dead) & (stats.attempted < max_steps)
 
     def body(c):
-        t, z, h_ctrl, sidx, zs, en_prev, failed, dead, stats = c
+        t, z, h_ctrl, sidx, zs, en_prev, failed, dead, stats, last = c
         next_save = t_eval[sidx]
 
         def record_only():
             # already at this save time (e.g. t_eval[0] == t0): record, advance,
             # do not take a (zero-width) step.
-            return (t, z, h_ctrl, sidx + 1, record(zs, sidx, z), en_prev, failed, dead, stats)
+            return (t, z, h_ctrl, sidx + 1, record(zs, sidx, z), en_prev, failed, dead, stats, last)
 
         def do_step():
             # Take the NATURAL adaptive step, clipped only to the final time t1
@@ -671,24 +678,29 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl):
                 ~accept,
                 dead | stuck,
                 stats_new,
+                # The step the next attempt takes, as diffrax's controller
+                # proposes it (clipped to t1), after this attempt's candidate.
+                recorded_step(t_new, jnp.minimum(h_ctrl_new, t1 - t_new), a.z),
             )
 
         already = (next_save - t) <= _tol(next_save)
         return jax.lax.cond(already, record_only, do_step)
 
     zero = jnp.array(0)
+    h0 = cap(jnp.asarray(float(control.h0)))
     init = (
         t0,
         z0,
-        cap(jnp.asarray(float(control.h0))),
+        h0,
         zero,
         zs0,
         jnp.array(1.0),
         jnp.array(False),
         jnp.array(False),
         SolveStats(zero, zero, zero, zero),
+        recorded_step(t0, jnp.minimum(h0, t1 - t0), z0),
     )
-    t, z, h, sidx, zs, en_prev, failed, dead, stats = jax.lax.while_loop(cond, body, init)
+    *_, sidx, zs, _, _, _, stats, last = jax.lax.while_loop(cond, body, init)
     # A loop that exits before filling every save row (step budget used up, or
     # the step size collapsed) must not hand back the zero-initialized rows as if
     # they were a solution: mark them NaN and raise.
@@ -710,7 +722,7 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl):
         R.max_steps_reached,
         R.where(incomplete, R.dt_min_reached, R.successful),
     )
-    return zs, stats, result
+    return zs, stats, SolveStatus(result, last)
 
 
 def forward_solve(
@@ -756,13 +768,16 @@ def forward_solve(
     ys : jnp.ndarray
         Solution at ``t_eval``, shape ``(len(t_eval), n)``; the rows after the
         point where a failed solve stopped are NaN.
-    result : diffrax.RESULTS
-        ``successful``, ``max_steps_reached`` (``control.max_steps`` used up) or
-        ``dt_min_reached`` (the step size collapsed: the Newton iteration kept
-        failing or the state became non-finite). The solve does not raise; the
-        caller checks this with
+    result : SolveStatus
+        The diffrax result -- ``successful``, ``max_steps_reached``
+        (``control.max_steps`` used up) or ``dt_min_reached`` (the step size fell
+        below the loop's floor: the Newton iteration kept failing or the state
+        became non-finite) -- with the last step the loop proposed. The solve
+        does not raise; the caller checks this with
         :func:`~aquakin.integrate._solver.check_solve_result`, which raises on
-        the host, or keeps the check in the program under a trace.
+        the host (a :class:`~aquakin.integrate._solver.StepCollapseError` when
+        the budget ran out on a collapsed step size), or keeps the check in the
+        program under a trace.
     """
     atol = jnp.asarray(atol)
     ys, _, result = _integrate(

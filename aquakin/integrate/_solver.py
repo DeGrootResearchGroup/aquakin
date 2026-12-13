@@ -236,9 +236,34 @@ def _all_finite(y) -> jax.Array:
     return jnp.all(jnp.asarray([jnp.all(jnp.isfinite(leaf)) for leaf in jax.tree.leaves(y)]))
 
 
-def _last_step(t0, t1, finite) -> LastStep:
+def recorded_step(t, dt, y) -> LastStep:
+    """The :class:`LastStep` of a proposed step of length ``dt`` from ``t``,
+    after a step that ended at ``y`` (any pytree of arrays).
+
+    Shared by :class:`StepRecorder` and the lean ESDIRK loop
+    (:mod:`aquakin.integrate.forward_solve`), so both record the same thing
+    for :func:`check_solve_result`.
+
+    Parameters
+    ----------
+    t : jax.Array
+        Start of the proposed step.
+    dt : jax.Array
+        Its length.
+    y : pytree
+        The state the step before it ended at (a candidate, accepted or not).
+
+    Returns
+    -------
+    LastStep
+    """
+    t = jnp.asarray(t)
+    return LastStep(t=t, dt=jnp.asarray(dt, dtype=t.dtype), finite=_all_finite(y))
+
+
+def _last_step(t0, t1, y) -> LastStep:
     t0 = jnp.asarray(t0)
-    return LastStep(t=t0, dt=jnp.asarray(t1, dtype=t0.dtype) - t0, finite=finite)
+    return recorded_step(t0, jnp.asarray(t1, dtype=t0.dtype) - t0, y)
 
 
 class StepRecorder(diffrax.AbstractAdaptiveStepSizeController):
@@ -279,7 +304,7 @@ class StepRecorder(diffrax.AbstractAdaptiveStepSizeController):
     def init(self, terms, t0, t1, y0, dt0, args, func, error_order):
         """The inner controller's first step, recorded."""
         tnext, state = self.controller.init(terms, t0, t1, y0, dt0, args, func, error_order)
-        return tnext, (state, _last_step(t0, tnext, _all_finite(y0)))
+        return tnext, (state, _last_step(t0, tnext, y0))
 
     def adapt_step_size(
         self, t0, t1, y0, y1_candidate, args, y_error, error_order, controller_state
@@ -289,7 +314,7 @@ class StepRecorder(diffrax.AbstractAdaptiveStepSizeController):
         keep, next_t0, next_t1, made_jump, state, result = self.controller.adapt_step_size(
             t0, t1, y0, y1_candidate, args, y_error, error_order, state
         )
-        recorded = _last_step(next_t0, next_t1, _all_finite(y1_candidate))
+        recorded = _last_step(next_t0, next_t1, y1_candidate)
         return keep, next_t0, next_t1, made_jump, (state, recorded), result
 
 
