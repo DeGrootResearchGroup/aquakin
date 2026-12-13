@@ -22,6 +22,7 @@ from aquakin.integrate.calibration import saved
 from aquakin.schema.loader import model_fingerprint
 from aquakin.study import read_matrix, read_named_values
 from tests.conftest import FIXTURES
+from tests.helpers import run_in_ascii_locale
 
 K = "A_to_B.k"
 SIGMA = 0.02
@@ -401,3 +402,20 @@ def test_the_saved_file_names_are_the_stored_ones():
         "initial_states.csv",
         1,
     )
+
+
+_LOAD_IN_ASCII_LOCALE = """
+import sys
+import aquakin
+print(ascii(aquakin.load_calibration(sys.argv[1]).message))
+"""
+
+
+def test_a_fit_with_non_ascii_text_loads_whatever_the_locale(fits, tmp_path):
+    """``fit.yaml`` is written as UTF-8 and read as UTF-8, so a fit whose text
+    is not ASCII loads in a process whose locale encoding is ASCII (#1373)."""
+    message = "Arrêt : écart relatif ≤ tolérance"
+    dataclasses.replace(fits["plain"], message=message).save(tmp_path / "fit")
+    done = run_in_ascii_locale(_LOAD_IN_ASCII_LOCALE, tmp_path, str(tmp_path / "fit"))
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == ascii(message)

@@ -54,7 +54,7 @@ def read_tracks_csv(path: PathLike) -> dict[int, Track]:
     if not p.is_file():
         raise FileNotFoundError(f"Track file not found: {p}")
 
-    with p.open() as f:
+    with p.open(encoding="utf-8") as f:
         reader = csv.reader(f)
         try:
             raw_header = next(reader)
@@ -145,7 +145,7 @@ def write_tracks_csv(path: PathLike, tracks: Mapping[int, Track]) -> None:
             )
 
     p = Path(path)
-    with p.open("w", newline="") as f:
+    with p.open("w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(["particle_id", "t", *field_order])
         for pid in sorted(tracks):
