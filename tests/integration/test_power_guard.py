@@ -18,6 +18,7 @@ import jax.numpy as jnp
 import pytest
 
 import aquakin
+from tests.helpers import FORWARD_MODE_MAX_STEPS
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "power_guard_model.yaml"
 
@@ -103,3 +104,84 @@ def test_the_gradient_is_finite_as_the_reactant_approaches_zero(model, reactor):
     # The adaptive solve (rtol 1e-6) runs into the non-Lipschitz extinction,
     # where the local error control is weakest: two decades above rtol.
     assert float(grad[i_k]) == pytest.approx(exact, rel=1e-4)
+
+
+
+@pytest.fixture(scope="module", params=["reverse", "forward"])
+def persistent_reactor(request, model):
+    """The fixture's reactor with the persistent stage root finder, whose step
+    sequence here includes a stage solve that fails on a NaN iterate, set up
+    for reverse mode (the default adjoint) or forward mode (through the solve)."""
+    if request.param == "reverse":
+        integrator = aquakin.IntegratorConfig(persistent_newton=True)
+        diff = aquakin.DifferentiationConfig()
+    else:
+        integrator = aquakin.IntegratorConfig(
+            persistent_newton=True, max_steps=FORWARD_MODE_MAX_STEPS
+        )
+        diff = aquakin.DifferentiationConfig(mode="forward", method="through_solve")
+    settings = aquakin.SolverSettings(integrator=integrator, diff=diff)
+    reactor = aquakin.BatchReactor(model, model.default_conditions(), settings=settings)
+    return reactor, jax.grad if request.param == "reverse" else jax.jacfwd
+
+
+def test_a_rejected_stage_with_a_nan_iterate_leaves_the_derivative_exact(model, persistent_reactor):
+    """Differentiating through the solve differentiates every attempted step,
+    rejected ones included.
+
+    With ``persistent_newton=True`` this solve attempts a step whose stage root
+    find lands at a negative ``A``, where ``[A] ** 0.5`` is NaN: the forward
+    pass rejects it and retries smaller, but differentiating the failed root
+    find raised in optimistix's implicit linear solve, in reverse and in
+    forward mode (#1376). A rejected step contributes nothing to the solution,
+    so the derivative must be the closed form of the test above,
+    ``dB/dk = t (sqrt(A0) - k t / 2)``.
+    """
+    reactor, derivative = persistent_reactor
+    i_k = model.param_index["k"]
+
+    def final_B(p):
+        sol = reactor.solve(model.default_concentrations(), params=p, t_span=(0.0, 9.5))
+        return sol.C[-1, model.species_index["B"]]
+
+    p = model.default_parameters()
+    grad = derivative(final_B)(p)
+    t, k = 9.5, float(p[i_k])
+    exact = t * (1.0 - k * t / 2)  # A0 = 1
+    # The same adaptive solve as the test above, so the same tolerance.
+    assert float(grad[i_k]) == pytest.approx(exact, rel=1e-4)
+
+
+def test_persistent_newton_reaches_the_forward_sensitivity(model, reactor):
+    """``IntegratorConfig(persistent_newton=True)`` reaches a reactor's
+    ``solve_sensitivity`` as it reaches its ``solve`` (#1381): the augmented
+    solve takes the persistent stage iteration's steps, so its result differs
+    from the default's in the last digits (it was the default's bit for bit
+    while the option was ignored), and both match the closed form
+    ``dB/dk = t (sqrt(A0) - k t / 2)``."""
+    persistent = aquakin.BatchReactor(
+        model,
+        model.default_conditions(),
+        settings=aquakin.SolverSettings(
+            integrator=aquakin.IntegratorConfig(persistent_newton=True)
+        ),
+    )
+    i_B, t = model.species_index["B"], 9.5
+    p = model.default_parameters()
+
+    def dB_dk(r):
+        _, S = r.solve_sensitivity(
+            model.default_concentrations(),
+            params=p,
+            t_span=(0.0, t),
+            t_eval=jnp.asarray([t]),
+            sens_params=["k"],
+        )
+        return float(S[-1, i_B, 0])
+
+    default, with_option = dB_dk(reactor), dB_dk(persistent)
+    assert with_option != default
+    exact = t * (1.0 - float(p[model.param_index["k"]]) * t / 2)  # A0 = 1
+    # The sensitivity is error-controlled at rtol 1e-6: a decade above it.
+    for value in (default, with_option):
+        assert value == pytest.approx(exact, rel=1e-5)
