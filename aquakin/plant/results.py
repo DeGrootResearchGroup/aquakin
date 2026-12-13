@@ -64,6 +64,10 @@ class PlantCheck:
         stream would replace the other, or an outlet's flow would be counted
         twice. :meth:`Plant.connect` refuses both, so only connections made
         another way reach this list.
+    schedule_errors : list[str]
+        Units whose flow schedule takes the volume outside the tank (an SBR
+        that overfills or runs dry), one message each. **Errors**:
+        :meth:`Plant.solve` refuses the same schedule over the same span.
     """
 
     unfed_ports: list = field(default_factory=list)
@@ -71,6 +75,7 @@ class PlantCheck:
     recycles: list = field(default_factory=list)
     unit_issues: list = field(default_factory=list)
     wiring_errors: list = field(default_factory=list)
+    schedule_errors: list = field(default_factory=list)
 
     @property
     def unit_errors(self) -> list:
@@ -80,9 +85,11 @@ class PlantCheck:
     @property
     def ok(self) -> bool:
         """True when no input port is unfed, the wiring has no port fed twice
-        or outlet consumed twice, and the unit audit found no error (a dangling
-        output or a unit warning is not an error)."""
-        return not self.unfed_ports and not self.wiring_errors and not self.unit_errors
+        or outlet consumed twice, the unit audit found no error and no schedule
+        leaves its tank (a dangling output or a unit warning is not an error)."""
+        return not (
+            self.unfed_ports or self.wiring_errors or self.unit_errors or self.schedule_errors
+        )
 
     def summary(self) -> str:
         """A short human-readable report."""
@@ -97,6 +104,8 @@ class PlantCheck:
             lines.append(f"  recycle edges: {self.recycles}")
         for issue in self.unit_errors:
             lines.append(f"  units (error): [{issue.where}] {issue.detail}")
+        for problem in self.schedule_errors:
+            lines.append(f"  volume budget (error): {problem}")
         for issue in self.unit_issues:
             if issue.severity != "error":
                 lines.append(f"  units ({issue.severity}): [{issue.where}] {issue.detail}")

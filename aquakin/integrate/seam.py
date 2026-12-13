@@ -5,7 +5,7 @@ and ``plant_profile_likelihood`` reuse the reactor calibration machinery instead
 of copying it: the problem resolution helpers, the shared fit driver, the
 objective and multistart, the Fisher-information helpers, the profile sweep and
 the design criteria. The plant's solves likewise reuse the reactor solve
-driver and ``atol`` coercion, the discrete adjoint's autonomization, the
+driver, ``atol`` coercion and finite-entry check, the discrete adjoint's autonomization, the
 biofilm's soluble mask, the DGSM aggregation and range validation, and the
 species-by-name mixin.
 Those pieces keep their leading underscore (they are not public API), and this
@@ -20,7 +20,12 @@ one of these is a change to the plant layer too.
 """
 
 from aquakin.integrate._solution import _HasNamedSpecies
-from aquakin.integrate._solver import _TIME_UNIT_SECONDS, _coerce_atol, _run_diffeqsolve
+from aquakin.integrate._solver import (
+    _TIME_UNIT_SECONDS,
+    _check_finite_entries,
+    _coerce_atol,
+    _run_diffeqsolve,
+)
 from aquakin.integrate.biofilm import _default_soluble_mask
 from aquakin.integrate.calibration.config import _SweepPoint
 from aquakin.integrate.calibration.coords import (
@@ -93,6 +98,7 @@ __all__ = [
     "_build_residual",
     "_check_criterion",
     "_check_dataset",
+    "_check_finite_entries",
     "_check_profile_args",
     "_check_sampling_result",
     "_check_sigma_arg",
