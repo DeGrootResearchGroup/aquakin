@@ -1,0 +1,70 @@
+"""The pre-solve check of a :class:`~aquakin.plant.plant.Plant`.
+
+:func:`check` is bound onto :class:`Plant` as its ``check`` method (see
+``plant.py``), so ``plant.check(...)`` is unchanged; its first argument keeps
+the name ``self`` because it is the plant's method.
+"""
+
+from __future__ import annotations
+
+from aquakin.plant.errors import UnitsError
+from aquakin.plant.results import PlantCheck
+from aquakin.plant.wiring import wiring_errors
+
+
+def check(self, *, raise_on_error: bool = False) -> PlantCheck:
+    """Validate the plant before solving: wiring and declared units.
+
+    Every unit input port must be fed by exactly one stream (an influent or
+    another unit's output; an outlet feeds one, :mod:`aquakin.plant.wiring`); an **unfed** input port has no source, so the RHS
+    sweep cannot resolve it and the solve fails. Output ports consumed by no
+    connection are reported too, but as information -- a terminal stream that
+    leaves the plant (final effluent, wasted sludge, disposal cake, biogas)
+    is legitimately unconsumed. The findings of :meth:`check_units` are
+    included as well: its errors count as errors here, its warnings do not.
+
+    Parameters
+    ----------
+    raise_on_error : bool, optional
+        If True, raise ``ValueError`` when any input port is unfed, or
+        :class:`UnitsError` (a ``ValueError``) when the unit audit finds an
+        error, instead of only reporting it. Default False.
+
+    Returns
+    -------
+    PlantCheck
+        ``unfed_ports`` (errors), ``dangling_outputs`` (info), ``recycles``
+        (the detected back-edges), ``unit_issues`` (the unit audit), with
+        ``.ok`` (no unfed port and no unit error) and ``.summary()``.
+    """
+    self._finalize_topology()
+    fed = {(c.to_unit, c.to_port) for c in self.connections}
+    consumed = {(c.from_unit, c.from_port) for c in self.connections if c.from_unit is not None}
+    unfed, dangling = [], []
+    for name in self._insertion_order:
+        unit = self.units[name]
+        for port in unit.input_ports:
+            if (name, port) not in fed:
+                unfed.append(f"{name}.{port}")
+        for port in unit.output_ports:
+            if (name, port) not in consumed:
+                dangling.append(f"{name}.{port}")
+    result = PlantCheck(
+        unfed_ports=unfed,
+        dangling_outputs=dangling,
+        recycles=[f"{u}.{p}" for (u, p) in self._recycle_keys],
+        unit_issues=self.check_units().issues,
+        wiring_errors=wiring_errors(self),
+    )
+    if raise_on_error and unfed:
+        raise ValueError(
+            f"Plant '{self.name}' has unfed input ports (no stream wired "
+            f"in): {unfed}. Wire them with connect()/add_influent() before "
+            f"solving."
+        )
+    if raise_on_error and result.unit_errors:
+        raise UnitsError(
+            f"Plant '{self.name}' has inconsistent units:\n"
+            + "\n".join(f"  {i}" for i in result.unit_errors)
+        )
+    return result
