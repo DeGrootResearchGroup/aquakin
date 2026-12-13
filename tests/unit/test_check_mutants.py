@@ -4,6 +4,10 @@ It reads ``mutmut results --all true``; the listing below is written by hand, so
 each module's counts are known by inspection.
 """
 
+import re
+import resource
+from pathlib import Path
+
 import pytest
 
 from tests.script_repo import Repo, load_script
@@ -337,7 +341,7 @@ def test_a_mutants_tests_run_fastest_first(cm, tmp_path, plugin, order):
     import subprocess
     import sys
 
-    assert cm.configuration()["pytest_add_cli_args"][2:] == ["-p", "tests.mutation_order"]
+    assert cm.configuration()["pytest_add_cli_args"][2:4] == ["-p", "tests.mutation_order"]
     (tmp_path / "test_ordered.py").write_text(_ORDERED)
     durations = {"test_ordered.py::test_c": 0.1, "test_ordered.py::test_a": 0.3,
                  "test_ordered.py::test_b": 0.1, "test_ordered.py::test_last": 9.0}
@@ -368,3 +372,145 @@ def test_without_measurements_the_tests_run_as_collected(cm, tmp_path):
     )
     assert run.returncode == 0, run.stdout
     assert "ORDER c,a,b" in run.stdout
+
+
+
+_ALLOCATES = '''
+import resource
+
+from tests.mutation_memory import BUDGET
+
+
+def test_allocates_past_the_budget():
+    print("LIMIT", resource.getrlimit(resource.RLIMIT_DATA)[0])
+    # bytes(n) is calloc'd: the data segment grows by n, but no page is touched.
+    assert len(bytes(BUDGET + 2**30)) == BUDGET + 2**30
+'''
+
+#: Where the plugin reads the data segment a worker starts with; elsewhere it
+#: sets no limit.
+LINUX = Path("/proc/self/status").is_file()
+
+
+def _run_allocating(tmp_path, root, mutant, hard=None):
+    """Run ``_ALLOCATES`` under the memory plugin as a worker testing ``mutant``,
+    under a hard data-segment limit of ``hard`` bytes when given."""
+    import os
+    import resource
+    import subprocess
+    import sys
+
+    (tmp_path / "test_allocates.py").write_text(_ALLOCATES)
+    env = {**os.environ, "PYTHONPATH": str(root), "MUTANT_UNDER_TEST": mutant}
+
+    def limit_hard():
+        resource.setrlimit(resource.RLIMIT_DATA, (hard, hard))
+
+    run = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-s", "-p", "no:cacheprovider",
+         "-p", "tests.mutation_memory", "test_allocates.py"],
+        cwd=tmp_path, capture_output=True, text=True, env=env,
+        preexec_fn=None if hard is None else limit_hard,
+    )
+    return run, int(re.search(r"LIMIT (-?\d+)", run.stdout)[1])
+
+
+@pytest.mark.parametrize(
+    "mutant, limited",
+    [("aquakin.core.lexer.x_tokenize__mutmut_7", True), ("stats", False), ("", False)],
+    ids=["mutant", "stats run", "no mutant"],
+)
+def test_a_mutant_that_allocates_past_the_budget_fails_at_once(cm, tmp_path, mutant, limited):
+    """A worker testing a mutant may grow its data segment by ``BUDGET`` past
+    what it starts with, and a test that allocates more fails with MemoryError,
+    so the mutant is killed rather than growing until the time limit. mutmut's
+    own runs (the stats run, the forced failure) and plain pytest are not
+    limited. A fresh pytest process starts with far less than 1 GiB of data.
+    The configuration loads the plugin."""
+    from tests.mutation_memory import BUDGET
+
+    assert cm.configuration()["pytest_add_cli_args"][4:] == ["-p", "tests.mutation_memory"]
+    killed = limited and LINUX
+    run, limit = _run_allocating(tmp_path, cm.ROOT, mutant)
+    assert (run.returncode == 1) == killed, run.stdout
+    assert ("MemoryError" in run.stdout) == killed, run.stdout
+    if killed:
+        assert BUDGET < limit < BUDGET + 2**30
+    else:
+        assert limit == resource.RLIM_INFINITY
+
+
+def test_a_lower_hard_limit_is_kept(cm, tmp_path):
+    """A hard data-segment limit already below the worker's budget is kept as
+    the limit, not raised past (which ``setrlimit`` refuses)."""
+    hard = 2**30
+    run, limit = _run_allocating(tmp_path, cm.ROOT, "m.x_f__mutmut_1", hard=hard)
+    assert limit == hard
+    assert "MemoryError" in run.stdout, run.stdout
+
+
+def test_data_size_reads_the_vmdata_line():
+    """The kernel reports the data segment in kB; a status without it is an error."""
+    from tests.mutation_memory import data_size
+
+    assert data_size("Name:\tpython\nVmData:\t  123456 kB\nVmStk:\t 132 kB\n") == 123456 * 1024
+    with pytest.raises(ValueError, match="no VmData line"):
+        data_size("Name:\tpython\n")
+
+
+def test_slow_tests_are_those_over_the_limit_slowest_first(cm):
+    durations = {"t.py::fast": 0.4, "t.py::b": 2.5, "t.py::a": 2.5, "t.py::at": 2.0, "t.py::slow": 3.1}
+    assert cm.slow_tests(durations, limit=2.0) == [("t.py::slow", 3.1), ("t.py::a", 2.5), ("t.py::b", 2.5)]
+    assert cm.slow_tests(durations, limit=5.0) == []
+
+
+@pytest.mark.parametrize("actions, prefix", [("true", "::warning::"), ("", "warning: ")])
+def test_main_warns_of_a_slow_selected_test(cm, tmp_path, monkeypatch, capsys, actions, prefix):
+    """A slow selected test lengthens every looping mutant's run, so the check
+    names it, as an annotation on GitHub Actions; it is a warning, not a
+    failure, and a run without the stats file warns of nothing."""
+    import json
+
+    saved = tmp_path / "results.txt"
+    saved.write_text("    aquakin.core.lexer.x_spell__mutmut_1: killed\n")
+    stats = tmp_path / "mutmut-stats.json"
+    stats.write_text(json.dumps({"duration_by_test": {"t.py::quick": 0.2, "t.py::compiles": 3.0}}))
+    monkeypatch.setenv("GITHUB_ACTIONS", actions)
+    assert cm.main(["--results", str(saved), "--modules", "aquakin.core.lexer", "--stats", str(stats)]) == 0
+    out = capsys.readouterr().out
+    assert f"{prefix}t.py::compiles takes 3.0 s, over 2 s" in out
+    assert "quick" not in out
+    assert cm.main(["--results", str(saved), "--modules", "aquakin.core.lexer", "--stats", str(tmp_path / "missing.json")]) == 0
+    assert "warning" not in capsys.readouterr().out
+
+
+_APPENDS = '''
+def test_appends_without_end():
+    chunks = []
+    while len(chunks) < 64:  # 4 GiB, past the budget, so only an unlimited run ends
+        chunks.append(bytes(2**26))  # calloc'd: counted in the data segment, never touched
+'''
+
+
+def test_a_test_that_runs_out_of_memory_fails_and_the_run_reports_it(tmp_path):
+    """A mutant appending without end holds what it allocated in its frames
+    when MemoryError is raised; the plugin clears them, so pytest can report
+    the failure (exit 1, which mutmut counts as killed) and names the test and
+    the budget, rather than its reporting running out of memory too and the
+    error escaping the run (which mutmut counts as a timeout). Where the
+    plugin sets no limit (no /proc), the test runs to its end and passes."""
+    import os
+    import subprocess
+    import sys
+
+    (tmp_path / "test_appends.py").write_text(_APPENDS)
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).parents[2]),
+           "MUTANT_UNDER_TEST": "aquakin.core.lexer.x_tokenize__mutmut_45"}
+    run = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=native",
+         "-p", "tests.mutation_memory", "test_appends.py"],
+        cwd=tmp_path, capture_output=True, text=True, env=env, timeout=120,
+    )
+    assert run.returncode == (1 if LINUX else 0), run.stdout + run.stderr
+    assert ("test_appends.py::test_appends_without_end ran out of memory" in run.stdout) == LINUX
+    assert ("1 failed" if LINUX else "1 passed") in run.stdout

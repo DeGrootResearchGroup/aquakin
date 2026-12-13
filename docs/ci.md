@@ -109,7 +109,8 @@ nor concentrating it in a few files makes the whole suite fast.
   --select`) picks the modules whose source, or a package module they import,
   the PR changed, or all of them when the PR changes the shared test setup
   (`conftest.py`, `tests/conftest.py`, `tests/helpers.py`,
-  `tests/mutation_gc.py`, `tests/mutation_order.py`), a shipped model, a
+  `tests/mutation_gc.py`, `tests/mutation_order.py`,
+  `tests/mutation_memory.py`), a shipped model, a
   test the configuration runs, the configuration or the script; any other PR
   installs nothing. A push to `main` mutates every module (`--list`), so drift a
   selection missed shows on `main`, not on a later, unrelated PR. It then
@@ -122,7 +123,17 @@ nor concentrating it in a few files makes the whole suite fast.
   killed only while an earlier test's classes were still uncollected flipped
   between runs), and `tests/mutation_order.py`, which runs each mutant's tests
   fastest first, so the `-x` run stops at a failure sooner and in the same
-  order every run. Workers fork from a server that has already collected the
+  order every run. It also loads `tests/mutation_memory.py`, which limits each
+  mutant's worker to its starting data segment plus 1 GiB (`RLIMIT_DATA`): a
+  mutant that appends without advancing (the tokenizer's index stuck) fails
+  with `MemoryError` within seconds and counts as killed, where it used to grow
+  at about 0.15 GB/s until the wall-clock limit and get workers killed for lack
+  of memory (#1396). The address space is not limited, because JAX's threads
+  reserve about 2 GB of it that is never written. `scripts/check_mutants.py`
+  warns, as an annotation on the PR, of a selected test over 2 s: mutmut's time
+  limit for a mutant is `timeout_multiplier` times the summed time of the tests
+  that cover its function, and nearly every selected test covers the tokenizer.
+  Workers fork from a server that has already collected the
   tests (`forkserver_warmup = "collect"`), so no worker imports aquakin
   itself; this needs every aquakin module to compute no JAX array when it is
   imported (`tests/unit/test_check_mutants.py` checks it). A whole run
