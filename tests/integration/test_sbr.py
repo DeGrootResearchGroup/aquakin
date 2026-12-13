@@ -1068,3 +1068,56 @@ def test_check_reads_one_cycle_by_default(make_small_sbr_plant):
     assert dry.schedule_errors[0].startswith("SBRUnit 'sbr' runs dry: its 'decant' phase")
     balanced = make_small_sbr_plant("batch").check(t_span=(0.0, 135.0))
     assert balanced.ok and balanced.schedule_errors == []
+
+
+def test_check_reports_the_inlet_flow_solve_refuses_with_the_same_message(make_small_sbr_plant):
+    """``plant.check().ok`` stayed True for a batch-fed SBR whose continuous
+    influent ``solve`` refuses (#1390). ``check`` now reports the solve's own
+    refusal, word for word, over one cycle by default and over a given span,
+    and ``raise_on_error`` raises it; the fill-only feed passes."""
+    p = make_small_sbr_plant("batch", Q=50.0 / 27.0)
+    with pytest.raises(ValueError, match="has feed='batch', but its inlet delivers") as refused:
+        p.solve(t_span=(0.0, 27.0))
+    report = p.check()
+    assert report.inlet_flow_errors == [str(refused.value)]
+    assert report.schedule_errors == []
+    assert not report.ok
+    assert f"inlet flow (error): {refused.value}" in report.summary()
+    assert p.check(t_span=(0.0, 27.0)).inlet_flow_errors == [str(refused.value)]
+    with pytest.raises(ValueError, match=r"^SBRUnit 'sbr' has feed='batch', but its inlet "
+                                         r"delivers Q=1\.85185 at t=5e-06, in a fill phase"):
+        p.check(raise_on_error=True)
+    fill_only = make_small_sbr_plant("batch").check(t_span=(0.0, 135.0))
+    assert fill_only.ok and fill_only.inlet_flow_errors == []
+
+
+def test_check_reports_the_inlet_flow_only_over_the_span_it_is_given(make_small_sbr_plant):
+    """An influent that follows the fill schedule for the first cycle and then
+    flows in the second cycle's react phase is refused by a two-cycle solve.
+    The default one-cycle ``check`` cannot see it; ``check`` over the solve's
+    span reports it with the solve's own message."""
+    p = make_small_sbr_plant(
+        "batch", Q="10*(1 - step(mod(t, 27) - 5)) + 3*step(t - 36)*(1 - step(t - 38))"
+    )
+    with pytest.raises(ValueError, match="at t=37, in a phase that is not a fill") as refused:
+        p.solve(t_span=(0.0, 54.0))
+    assert p.check().ok
+    assert p.check(t_span=(0.0, 54.0)).inlet_flow_errors == [str(refused.value)]
+
+
+def test_check_reports_a_batch_sbr_fed_by_another_unit(sbr_model, make_small_sbr_plant):
+    """A batch SBR fed by another unit cannot have its flow checked, so
+    ``solve`` refuses it with a :class:`WiringError`; ``check`` reports it with
+    the same message."""
+    from aquakin.plant import MixerUnit, Plant, WiringError
+    from aquakin.plant.influent import InfluentExpression
+
+    p = Plant("mixed_sbr", time_unit="s")
+    p.add_unit(MixerUnit("mix", ["a"], sbr_model))
+    p.add_unit(make_small_sbr_plant("batch").units["sbr"])
+    p.add_influent("feed", InfluentExpression(sbr_model, Q=1.0, composition={"A": 1.0}),
+                   to="mix.a")
+    p.connect("mix", "sbr.feed")
+    with pytest.raises(WiringError, match="another unit feeds it") as refused:
+        p.solve(t_span=(0.0, 27.0))
+    assert p.check().inlet_flow_errors == [str(refused.value)]

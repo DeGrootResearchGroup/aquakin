@@ -645,10 +645,13 @@ class InletFlowCheckedUnit(Protocol):
     influent feeding it on the plant's clock, or ``None`` when another unit
     feeds it (its flow is not known before the solve), and the solve span on
     the plant's clock. It raises ``ValueError`` when the inlets do not, or
-    cannot be shown to, follow the schedule.
+    cannot be shown to, follow the schedule. ``cycle_period`` is the length of
+    one cycle of that schedule, on the plant's clock (the span
+    :meth:`Plant.check` reads by default).
     """
 
     input_ports: list[str]
+    cycle_period: float
 
     def check_inlet_flows(self, inlets: dict, t0: float, t1: float) -> None: ...
 
