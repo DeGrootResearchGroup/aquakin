@@ -25,7 +25,12 @@ identifiability study reports:
   and infinite when the columns of ``K`` are linearly dependent, so it measures
   how far changes in one parameter of ``K`` can be compensated by the others,
   independently of how sensitive the output is to each.
-- **Relative standard errors** ``sd_j / |p_j|`` in physical units.
+- **Relative standard errors** ``sd_j / |p_j|`` in physical units. By default
+  (``bound="conditional"``) they leave out every direction whose unit-diagonal
+  eigenvalue is at or below 1e-10 of the largest, so they hold for those
+  combinations known. ``bound="full"`` gives the full Cramer-Rao bound instead,
+  inverted from the noise-scaled Jacobian, which leaves out only directions the
+  Jacobian is numerically rank-deficient in.
 """
 
 from __future__ import annotations
@@ -123,6 +128,15 @@ class IdentifiabilityResult:
         conditional on them staying on the bound, as for ``params_named_std``.
         Empty for a :class:`~aquakin.FisherInformation` or a bare matrix unless
         ``at_bound`` is passed.
+    bound : str
+        ``"conditional"`` or ``"full"``: how ``std`` and ``correlation`` were
+        formed (see :func:`identifiability`).
+    condition_number : float or None
+        With ``bound="full"``, the condition number of the noise-scaled
+        Jacobian scaled to unit columns, over its non-null directions. Near
+        ``1 / eps`` (about 4.5e15) the bound is limited by round-off as well as
+        by the accuracy of the sensitivities. ``None`` with
+        ``bound="conditional"``.
     """
 
     names: list[str]
@@ -135,6 +149,8 @@ class IdentifiabilityResult:
     relative_std: dict[str, float] | None
     eig_keep: float
     at_bound: dict[str, str] = field(default_factory=dict)
+    bound: str = "conditional"
+    condition_number: float | None = None
 
     @property
     def unidentifiable(self) -> list[EigenDirection]:
@@ -266,6 +282,7 @@ def identifiability(
     eig_keep: float = 1e-2,
     null_loading_tol: float = _NULL_LOADING_TOL,
     at_bound: dict[str, str] | None = None,
+    bound: str = "conditional",
 ) -> IdentifiabilityResult:
     """Practical-identifiability report from a Fisher information matrix.
 
@@ -310,6 +327,28 @@ def identifiability(
         ``nan`` std and are held fixed when the others' std is formed, so
         ``std`` agrees with ``params_named_std``. The eigen-directions,
         correlations and collinearity indices still use the whole matrix.
+    bound : {"conditional", "full"}
+        How the standard deviations and correlations are formed.
+        ``"conditional"`` (the default, and the convention of
+        :func:`aquakin.calibrate`'s Laplace covariance) leaves out each
+        direction of the unit-diagonal information whose eigenvalue is at or
+        below 1e-10 of the largest: the others' standard deviations then hold
+        with those combinations known, even when they are identifiable but
+        weak, and they change when the other parameters are re-expressed.
+        ``"full"`` gives the full Cramer-Rao bound, the inverse over every
+        direction, which no invertible re-expression of the other coordinates
+        changes. It is inverted from the noise-scaled Jacobian (scaled to unit
+        columns) rather than from the information, whose condition number is
+        the Jacobian's squared, so ``source`` must be a
+        :class:`~aquakin.FisherInformation`. Only a direction in which the
+        Jacobian is numerically rank-deficient (singular value at or below
+        ``n * eps`` of the largest, the round-off level of its SVD, for ``n``
+        quantities) is left out, with
+        ``null_loading_tol`` deciding which quantities it makes infinite.
+        ``condition_number`` reports how close the bound is to round-off; its
+        accuracy is otherwise that of the sensitivities, which a solve at a
+        tighter tolerance checks. The eigen-directions, ``eig_keep`` flags and
+        collinearity indices are the same in both.
 
     Returns
     -------
@@ -323,6 +362,15 @@ def identifiability(
     >>> rep.unidentifiable[0].loadings     # e.g. {"r1.k": 0.71, "ic[0].X": -0.71}
     >>> rep.largest_identifiable_subset()
     """
+    if bound not in ("conditional", "full"):
+        raise ValueError(f"bound must be 'conditional' or 'full'; got {bound!r}.")
+    if bound == "full" and not isinstance(source, FisherInformation):
+        raise ValueError(
+            "bound='full' inverts the noise-scaled Jacobian, which a FisherInformation "
+            "carries (from fisher_information, fisher_information_from_fn or "
+            "plant_fisher_information); a CalibrationResult or a bare matrix holds only "
+            "the information matrix."
+        )
     F, nm, vals, tr, src_at_bound = _source_fields(source, names, values, transforms)
     F = np.asarray(F, dtype=float)
     nm = list(nm)
@@ -360,29 +408,25 @@ def identifiability(
             )
         )
 
-    # Exactly non-identifiable directions in the matrix's own coordinates,
-    # where involvement is read (as _null_inverse does), with their round-off
-    # loadings (below null_loading_tol) cleared so they do not drag in
-    # quantities the design does determine.
-    null = _null_directions(w)
-    U = _directions_in_parameter_coordinates(scale, V[:, null])
-    V_null = np.where(np.abs(U) > null_loading_tol, U, 0.0)
-
-    # Correlation of the covariance over the non-null directions plus a
-    # variance along each cleaned null direction that dwarfs every other, so an
-    # exactly non-identifiable pair reads as +/-1 and an uninvolved quantity is
-    # not correlated with it by round-off.
-    cov, _sd, _w = _null_inverse(finite, loading_tol=null_loading_tol)
-    big = max(float(np.max(np.diag(cov))), np.finfo(float).tiny) / _NULL_RTOL
-    cov_reg = cov + big * (V_null @ V_null.T)
-    sd_reg = np.sqrt(np.diag(cov_reg))
-    correlation = cov_reg / np.outer(sd_reg, sd_reg)
+    condition_number = None
+    if bound == "full":
+        J = np.asarray(source.jacobian, dtype=float)
+        cov, _sd, U, condition_number = _jacobian_inverse(J, null_loading_tol)
+    else:
+        # Exactly non-identifiable directions in the matrix's own coordinates,
+        # where involvement is read (as _null_inverse does).
+        U = _directions_in_parameter_coordinates(scale, V[:, _null_directions(w)])
+        cov, _sd, _w = _null_inverse(finite, loading_tol=null_loading_tol)
+    correlation = _correlation(cov, U, null_loading_tol)
 
     std = relative_std = None
     if vals is not None:
         tr = list(tr) if tr is not None else ["none"] * len(nm)
         fixed = np.asarray([n in at_bound for n in nm], dtype=bool)
-        sd = _std_holding_fixed(F, fixed, null_loading_tol)
+        if bound == "full":
+            sd = _jacobian_std_holding_fixed(J, fixed, null_loading_tol)
+        else:
+            sd = _std_holding_fixed(F, fixed, null_loading_tol)
         dphys = np.asarray(
             [
                 float(dphysical_dunconstrained(vals[n], t, xp=np))
@@ -404,7 +448,82 @@ def identifiability(
         relative_std=relative_std,
         eig_keep=eig_keep,
         at_bound=at_bound,
+        bound=bound,
+        condition_number=condition_number,
     )
+
+
+def _correlation(cov, U, null_loading_tol) -> np.ndarray:
+    """Correlation of ``cov`` (the inverse over the non-null directions) with a
+    variance along each null direction ``U`` (columns, in the parameters'
+    coordinates) that dwarfs every other, so an exactly non-identifiable pair
+    reads as +/-1. Round-off loadings (at or below ``null_loading_tol``) are
+    cleared first, so an uninvolved quantity is not correlated with the pair."""
+    V_null = np.where(np.abs(U) > null_loading_tol, U, 0.0)
+    big = max(float(np.max(np.diag(cov))), np.finfo(float).tiny) / _NULL_RTOL
+    cov_reg = cov + big * (V_null @ V_null.T)
+    sd_reg = np.sqrt(np.diag(cov_reg))
+    return cov_reg / np.outer(sd_reg, sd_reg)
+
+
+def _jacobian_inverse(J, loading_tol):
+    """Full Cramer-Rao covariance from a noise-scaled Jacobian ``J``.
+
+    ``J`` is scaled to unit columns (which no unit of a parameter changes) and
+    decomposed by SVD, so the inverse is accurate up to that matrix's
+    condition number, the square root of the information's. A direction is
+    null only where the scaled Jacobian is numerically rank-deficient, its
+    singular value at or below ``n * eps`` of the largest, the round-off level
+    of the SVD itself (``numpy.linalg.matrix_rank``'s ``max(m, n) * eps``
+    would grow with the number of observations and drop directions that are
+    resolved); a quantity loading on one, in the
+    parameters' coordinates, by more than ``loading_tol`` gets an infinite std,
+    and the covariance is the inverse on the complement of the null
+    directions, as in :func:`~aquakin.integrate._linalg._null_inverse`.
+
+    Returns
+    -------
+    cov : np.ndarray, shape (n, n)
+    std : np.ndarray, shape (n,)
+        ``sqrt(diag(cov))``, ``inf`` for a quantity involved in a null direction.
+    U : np.ndarray, shape (n, k)
+        The null directions in the parameters' coordinates.
+    condition_number : float
+        Of the unit-column Jacobian over its non-null directions (``inf`` when
+        it carries no information).
+    """
+    n = J.shape[1]
+    c = np.linalg.norm(J, axis=0)
+    s = np.where(c > 0.0, 1.0 / np.where(c > 0.0, c, 1.0), 0.0)
+    _, sv, Vt = np.linalg.svd(J * s, full_matrices=True)
+    sig = np.zeros(n)
+    sig[: len(sv)] = sv[:n]
+    null = sig <= n * np.finfo(float).eps * sig[0]
+    U = _directions_in_parameter_coordinates(s, Vt.T[:, null])
+    if null.all():
+        return np.zeros((n, n)), np.full(n, np.inf), U, float("inf")
+    involved = (np.abs(U) > loading_tol).any(axis=1)
+    Q = np.eye(n)
+    if null.any():
+        left, su, _ = np.linalg.svd(U, full_matrices=True)
+        Q = left[:, int(np.sum(su > 1e-12 * su[0])) :]
+    B = J @ Q
+    b = 1.0 / np.linalg.norm(B, axis=0)
+    _, sb, Wt = np.linalg.svd(B * b, full_matrices=False)
+    Qb = Q * b
+    cov = (Qb @ (Wt.T / sb**2)) @ (Qb @ Wt.T).T
+    std = np.where(involved, np.inf, np.sqrt(np.diag(cov)))
+    return cov, std, U, float(sb[0] / sb[-1])
+
+
+def _jacobian_std_holding_fixed(J, fixed, null_loading_tol) -> np.ndarray:
+    """Full Cramer-Rao std from the Jacobian with the ``fixed`` quantities held
+    at their values (their columns dropped), and ``nan`` for the fixed ones."""
+    sd = np.full(J.shape[1], np.nan)
+    keep = ~fixed
+    if keep.any():
+        sd[keep] = _jacobian_inverse(J[:, keep], null_loading_tol)[1]
+    return sd
 
 
 def _std_holding_fixed(F, fixed, null_loading_tol) -> np.ndarray:
