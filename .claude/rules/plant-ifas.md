@@ -42,14 +42,11 @@ load-bearing and easy to get wrong.
   thin boundary layer `kL` is large and `c_face` sits almost on the bulk, so
   that form cancels and the rounding error reaches the layer rate magnified by
   `kL / dz`, which costs the solver its step budget on a fine grid.
-- **Steady state.** `run_to_steady_state`'s default `criterion="norm"` is
-  **unreliable for this unit**: the held-fixed attached biomass adds
-  `n_layers * density` to `||y||` and nothing to `||dy/dt||`, inflating the
-  tolerance every other state is held to. On BM1 it stopped with the bulk moving
-  at -22 g/(m3 d) and reported convergence, 6% wrong in flux. It now warns when
-  the result's componentwise scaled residual exceeds
-  `NORM_RESIDUAL_WARN_FACTOR * ss_rtol` (100x; BSM1 sits at ~4x with either
-  clarifier). Use `criterion="scaled_residual"` for an IFAS plant.
+- **Steady state.** Do not run an IFAS plant to steady state with
+  `run_to_steady_state(criterion="norm")`: the held-fixed attached biomass adds
+  `n_layers * density` to `||y||` and nothing to `||dy/dt||`, so the test stops
+  with the bulk still moving. Keep the default `"scaled_residual"`; the norm
+  path warns past `NORM_RESIDUAL_WARN_FACTOR * ss_rtol`.
 - **Growing the film (`dynamic_thickness=True`).** Thickness becomes the final
   state entry (`L_f`) instead of a fixed parameter, implementing Wanner & Gujer
   (1986) via `integrate/biofilm_growth.py`: incompressibility fixes the
