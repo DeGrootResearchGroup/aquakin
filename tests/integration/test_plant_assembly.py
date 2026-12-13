@@ -804,6 +804,20 @@ def test_run_to_steady_state_converges(simple_model, make_cstr_plant):
     assert float(tank[simple_model.species_index["B"]]) == pytest.approx(0.5, abs=0.02)
 
 
+def test_run_to_steady_state_default_lands_on_the_closed_form(simple_model, make_cstr_plant):
+    """With no options, run_to_steady_state holds every state to the steady_state
+    test (scaled residual <= 1e-6), so it lands on the closed-form operating
+    point A = B = 0.5 to the bound that tolerance gives: |dA/dt| / A <= 1e-6
+    with relaxation rate 0.2/s bounds |A - 0.5| by 2.5e-6. The norm test that
+    used to be the default stopped about 1e-2 away (issue #1370)."""
+    plant = make_cstr_plant()
+    ss = plant.run_to_steady_state(max_time=1000.0)
+    assert ss.converged and ss.residual <= 1e-6
+    tank = plant.states_by_unit(ss.state)["tank"]
+    assert float(tank[simple_model.species_index["A"]]) == pytest.approx(0.5, abs=5e-6)
+    assert float(tank[simple_model.species_index["B"]]) == pytest.approx(0.5, abs=5e-6)
+
+
 def test_run_to_steady_state_reports_non_convergence(make_cstr_plant):
     """If the safety cap is hit before the dynamics settle, converged is False
     (the signal to raise max_time) rather than a silently-wrong 'steady' state."""
@@ -835,11 +849,11 @@ def test_run_to_steady_state_scaled_residual_criterion(simple_model, make_cstr_p
 
 
 def test_run_to_steady_state_reports_residual_and_validates_criterion(make_cstr_plant):
-    """The default norm criterion also reports the scaled residual of the state
-    it returns (so the two methods are comparable on one measure); an unknown
+    """The norm criterion also reports the scaled residual of the state it
+    returns (so the two methods are comparable on one measure); an unknown
     criterion is rejected."""
     plant = make_cstr_plant()
-    ss = plant.run_to_steady_state(max_time=1000.0)
+    ss = plant.run_to_steady_state(max_time=1000.0, criterion="norm")
     assert ss.residual is not None and ss.residual > 0.0
     # Not converged under a scaled tolerance it was never asked to meet.
     capped = plant.run_to_steady_state(max_time=0.1, criterion="scaled_residual")

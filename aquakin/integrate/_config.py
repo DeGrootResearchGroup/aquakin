@@ -92,7 +92,7 @@ class IntegratorConfig:
         which steps a solve takes, so results differ from the default within
         the tolerances. It applies to the canonical solver of ``order``, so it
         cannot be combined with ``solver``, and it reaches every solve that
-        honours ``solver``.
+        honours ``solver`` and a reactor's ``solve_sensitivity``.
 
     Raises
     ------

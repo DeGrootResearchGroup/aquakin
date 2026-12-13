@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
 import math
 import warnings
 from collections.abc import Callable, Mapping
@@ -16,6 +17,7 @@ from typing import TypeVar
 
 import diffrax
 import equinox as eqx
+import equinox.internal as eqxi
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -749,6 +751,115 @@ def build_implicit_solver(
     return solver  # forward path: a user-supplied solver is honoured verbatim
 
 
+@eqx.filter_custom_jvp
+def _solver_step(step, operands):
+    """``step(operands)``: one solver step, differentiated by the rule below."""
+    return step(operands)
+
+
+@_solver_step.def_jvp
+def _solver_step_jvp(primals, tangents):
+    """The tangent of one solver step, zero for a step whose stage solve failed.
+
+    A step whose stage root find failed is always rejected (diffrax's
+    Runge--Kutta step reports an infinite error for it, and the step controller,
+    which has no ``dtmin``, rejects an infinite error), so nothing it computed
+    reaches the solution and its exact derivative is zero. Its stage values can
+    still be NaN -- the root find stopped at an iterate where the right-hand side
+    is undefined, such as a negative concentration under a square root -- and
+    differentiating that arithmetic gives NaN even against a zero cotangent,
+    while optimistix's implicit derivative of the failed root find raises on its
+    NaN linear solve. So the derivative of a failed step is never formed:
+
+    - when no step failed, the step's own linearization is applied;
+    - otherwise the step is linearized again as a zero-length step from the same
+      state (``t1 = t0``), whose stages are the step's accepted start, and the
+      tangent of each failed step is set to zero. A step that did not fail (a
+      batch under ``vmap`` can hold both) keeps its own length and tangent.
+
+    The choice is a ``lax.cond`` on whether any step of a ``vmap`` batch
+    failed, which is not itself batched, so only the branch taken runs. The
+    primal is ``step(operands)`` unchanged.
+    """
+    flat, treedef = jax.tree.flatten(primals)
+    flat_t = treedef.flatten_up_to(tangents)
+    moving = [i for i, t in enumerate(flat_t) if t is not None]
+
+    def run(values, zero_length):
+        leaves = list(flat)
+        for i, v in zip(moving, values, strict=True):
+            leaves[i] = v
+        step, (terms, t0, t1, *rest) = jax.tree.unflatten(treedef, leaves)
+        if zero_length is not None:
+            t1 = jax.lax.select(zero_length, t0, t1)
+        return step((terms, t0, t1, *rest))
+
+    values = [flat[i] for i in moving]
+    out, linear = jax.linearize(lambda v: run(v, None), values)
+    out_leaves, out_def = jax.tree.flatten(out)
+    inexact = [i for i, x in enumerate(out_leaves) if eqx.is_inexact_array(x)]
+    failed = out[-1] != diffrax.RESULTS.successful
+
+    def own(t):
+        t_leaves = jax.tree.leaves(linear(t))
+        return [t_leaves[i] for i in inexact]
+
+    def failed_zero(t):
+        _, t_out = jax.jvp(lambda v: run(v, failed), (values,), (t,))
+        t_leaves = jax.tree.leaves(t_out)
+        return [jnp.where(failed, 0.0, t_leaves[i]) for i in inexact]
+
+    t_moving = [flat_t[i] for i in moving]
+    t_inexact = jax.lax.cond(eqxi.unvmap_any(failed), failed_zero, own, t_moving)
+    t_out: list = [None] * len(out_leaves)
+    for i, t in zip(inexact, t_inexact, strict=True):
+        t_out[i] = t
+    return out, jax.tree.unflatten(out_def, t_out)
+
+
+@functools.cache
+def _failed_step_constant(cls):
+    """A subclass of the Runge--Kutta solver class ``cls`` whose failed steps
+    have a zero derivative (:func:`_solver_step_jvp`); its steps are ``cls``'s.
+    One class per solver class, so a solve built again compiles nothing new."""
+
+    class _FailedStepConstant(cls):
+        def step(self, terms, t0, t1, y0, args, solver_state, made_jump):
+            operands = (terms, t0, t1, y0, args, solver_state, made_jump)
+            step = eqx.filter_closure_convert(lambda ops: cls.step(self, *ops), operands)
+            return _solver_step(step, operands)
+
+    _FailedStepConstant.__name__ = _FailedStepConstant.__qualname__ = (
+        f"_FailedStepConstant{cls.__name__}"
+    )
+    return _FailedStepConstant
+
+
+def differentiable_through_rejections(solver: diffrax.AbstractSolver) -> diffrax.AbstractSolver:
+    """``solver``, with the derivative of a step whose stage solve failed made zero.
+
+    Differentiating a solve through diffrax's own adjoint differentiates every
+    attempted step, the rejected ones included; a step whose stage root find
+    failed can hold NaN stage values, which would abort or poison the gradient
+    though the forward solve only retries with a smaller step. A Runge--Kutta
+    solver comes back as :func:`_failed_step_constant` of its class, with the
+    same fields, so its steps and forward results are unchanged; any other
+    solver is returned as it is.
+
+    Parameters
+    ----------
+    solver : diffrax.AbstractSolver
+
+    Returns
+    -------
+    diffrax.AbstractSolver
+    """
+    if not isinstance(solver, diffrax.AbstractRungeKutta):
+        return solver
+    fields = {f.name: getattr(solver, f.name) for f in dataclasses.fields(solver) if f.init}
+    return _failed_step_constant(type(solver))(**fields)
+
+
 def build_step_controller(rtol, atol, *, factormax=None, dtmax=None):
     """The single source of truth for the PID step-size controller core, shared by
     the forward solve (which uses it directly) and the discrete adjoint (which
@@ -825,7 +936,9 @@ def _run_diffeqsolve(
     # (the decoupled-Newton default solver and the PID controller) so this forward
     # path and the discrete-adjoint forward pass cannot drift in their per-step
     # configuration. A user-supplied ``solver`` is honoured verbatim here.
-    solver = build_implicit_solver(rtol, atol, order=order, solver=solver)
+    solver = differentiable_through_rejections(
+        build_implicit_solver(rtol, atol, order=order, solver=solver)
+    )
     controller = build_step_controller(rtol, atol, factormax=factormax, dtmax=dtmax)
     return diffrax.diffeqsolve(
         term,

@@ -84,6 +84,7 @@ from aquakin.integrate.seam import (
     _sigma_per_dataset,
     _SweepPoint,
 )
+from aquakin.plant.dynamic_solve import check_start_finite
 from aquakin.plant.measures import channel_name, channel_unit, measure_map, weights_at
 from aquakin.plant.units import stream_model
 
@@ -701,6 +702,12 @@ def _resolve_plant_problem(
     ic_labels, ic_flat_idx = _free_ic_slots(plant, free_ic_specs)
 
     y0_list, span_list, sigma_list = _per_dataset_inputs(y0, t_span, sigma, multi, n_datasets)
+    # The fit differentiates the solve, whose traced start Plant.solve cannot
+    # check, so a non-finite start is refused here, before the first solve.
+    for y0_r in y0_list:
+        check_start_finite(
+            plant, p0_full, plant.initial_state() if y0_r is None else jnp.asarray(y0_r)
+        )
 
     y0_base, ic_species_idx, ic_bounds, ic_center_full, ic_fixed_total = _plant_ic_coords(
         plant, ic_labels, ic_flat_idx, ic_bounds, ic_fixed_total, y0
@@ -920,6 +927,12 @@ def calibrate_plant(
     CalibrationResult
         Same result type as :func:`aquakin.calibrate`. ``predictive_band`` (which
         takes a reactor) does not apply to a plant fit.
+
+    Raises
+    ------
+    ValueError
+        If ``params`` or a ``y0`` holds a NaN or an infinity (each entry is
+        named, as :meth:`solve` names it), among the other argument checks.
 
     Notes
     -----

@@ -314,7 +314,7 @@ def test_norm_steady_state_warns_when_frozen_biomass_hides_a_moving_bulk(bm1_mod
     plant.add_influent("feed", model.influent({"SS": 30.0, "SO2": 10.0}, Q=0.02), to="reactor.in")
 
     with pytest.warns(RuntimeWarning, match="reported convergence"):
-        result = plant.run_to_steady_state()
+        result = plant.run_to_steady_state(criterion="norm")
     assert result.converged  # the verdict the warning is about
     assert result.residual > 0.1  # ... and why it is misleading
 

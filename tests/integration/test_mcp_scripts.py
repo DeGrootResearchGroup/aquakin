@@ -4,7 +4,9 @@ a script sees, what comes back, and the server offering it only when asked."""
 from __future__ import annotations
 
 import asyncio
+import builtins
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -102,15 +104,57 @@ def test_a_timeout_also_stops_the_processes_the_script_started(tmp_path):
 
 
 def _alive(pid: int) -> bool:
-    """Whether ``pid`` is a running process (not gone, nor a zombie)."""
-    status = Path(f"/proc/{pid}/status")
-    if status.exists():
-        return "\nState:\tZ" not in status.read_text()
+    """Whether ``pid`` is a running process (not gone, nor a zombie).
+
+    Reads ``/proc/<pid>/status`` where there is one, since ``kill(pid, 0)``
+    also succeeds on a zombie. The read is tried rather than checked for first:
+    the process can be reaped at any moment, so the file can vanish before it
+    is opened (``FileNotFoundError``) or between the open and the read, which
+    Linux reports as ``ProcessLookupError``. Either way, and on a platform with
+    no ``/proc``, ``kill(pid, 0)`` answers instead.
+    """
+    try:
+        with open(f"/proc/{pid}/status") as fh:
+            return "\nState:\tZ" not in fh.read()
+    except (FileNotFoundError, ProcessLookupError):
+        pass  # no readable /proc entry: gone, or no /proc here; ask kill(0)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
     return True
+
+
+@pytest.mark.skipif(not Path("/proc/self/status").exists(), reason="needs /proc")
+@pytest.mark.parametrize("reaped_at", ["open", "read"])
+def test_alive_is_false_for_a_process_reaped_while_its_status_is_read(
+    monkeypatch, request, reaped_at
+):
+    """A process reaped while ``_alive`` reads its ``/proc`` entry is gone, not
+    an error: before the file is opened, or after the open and before the read."""
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+
+    def reap():
+        proc.kill()
+        proc.wait()
+
+    request.addfinalizer(reap)  # killing a reaped Popen is a no-op
+    status = f"/proc/{proc.pid}/status"
+    assert Path(status).exists() and _alive(proc.pid)
+
+    def racing_open(path, *args, **kwargs):
+        assert path == status
+        if reaped_at == "open":
+            reap()
+        handle = builtins.open(path, *args, **kwargs)  # noqa: SIM115 -- _alive's with-block closes it
+        if reaped_at == "read":
+            reap()
+        return handle
+
+    # Shadow the builtin for this module's ``_alive`` alone.
+    monkeypatch.setitem(globals(), "open", racing_open)
+    assert not _alive(proc.pid)
+    assert proc.returncode is not None  # the race really happened inside the read
 
 
 def test_the_project_is_importable_wherever_the_script_is_kept(tmp_path):

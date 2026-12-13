@@ -8,6 +8,7 @@ import os
 import plistlib
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -219,3 +220,48 @@ def test_the_defaults_are_this_computer_and_this_python(tmp_path, monkeypatch):
     launcher.install_launcher()
     entry = tmp_path / ".local" / "share" / "applications" / "aquakin.desktop"
     assert f'Exec="{sys.executable}" -m aquakin_ui\n' in entry.read_text()
+
+
+#: Installs the macOS and Linux launchers for a Python whose path is not
+#: ASCII, as under a user name with an accent.
+ASCII_LOCALE_INSTALL = """
+import sys
+from pathlib import Path
+
+from aquakin_ui import launcher
+
+home = Path(sys.argv[1])
+launcher.SYSTEM_APPLICATIONS = home / "no-shared-folder"
+launcher.install_launcher("darwin", home, "/Users/Ren\\u00e9/aquakin/bin/python")
+launcher.install_launcher("linux", home, "/home/Ren\\u00e9/aquakin/bin/python")
+"""
+
+
+def test_the_launchers_are_utf8_whatever_the_locale(tmp_path):
+    """A ``.desktop`` entry is UTF-8 by its specification and macOS reads a
+    script's bytes as UTF-8 paths, so a Python under a home folder that is not
+    ASCII is written in UTF-8 even where the locale encoding cannot hold it.
+    (Windows writes no file: PowerShell gets the paths in its environment.)"""
+    home = tmp_path / "home"
+    home.mkdir()
+    env = {**os.environ, "LC_ALL": "C", "LANG": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+    env.pop("XDG_DATA_HOME", None)
+    root = str(Path(launcher.__file__).resolve().parents[1])
+    env["PYTHONPATH"] = os.pathsep.join([root, *filter(None, [os.environ.get("PYTHONPATH")])])
+    done = subprocess.run(
+        [sys.executable, "-c", ASCII_LOCALE_INSTALL, str(home)],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    program = home / "Applications" / "aquakin.app" / "Contents" / "MacOS" / "aquakin"
+    assert "exec '/Users/René/aquakin/bin/python' -m aquakin_ui\n" in program.read_text(
+        encoding="utf-8"
+    )
+    entry = home / ".local" / "share" / "applications" / "aquakin.desktop"
+    assert 'Exec="/home/René/aquakin/bin/python" -m aquakin_ui\n' in entry.read_text(
+        encoding="utf-8"
+    )
