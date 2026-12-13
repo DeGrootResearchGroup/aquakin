@@ -15,10 +15,12 @@ import pytest
 
 import aquakin
 from aquakin.core.parser import parse_rate_expression
+from aquakin.core.precedence import MAX_DEPTH
 from aquakin.core.precipitation_plan import plan_precipitation
 from aquakin.core.speciation import build_ph_derived_fn
 from aquakin.core.vector_kernel import build_vectorized_rates
 from aquakin.schema.model_spec import MineralIonSpec, MineralSpec, PrecipitationSpec
+from tests.helpers import chained_expressions_model
 
 
 def _load_yaml(text: str):
@@ -365,6 +367,29 @@ def test_a_too_deep_expression_is_a_parse_error_naming_where_it_is(expressions, 
     )
     with pytest.raises(ValueError, match=f"Failed to parse {re.escape(what)}: .*nested too deeply"):
         _load_yaml(body)
+
+
+
+@pytest.mark.parametrize(
+    ("links", "width", "rate", "what", "levels", "chain"),
+    [
+        # e0 is 40 levels, e1 79, e2 118: each parses, the chain does not fit.
+        (3, 40, "k * [A]", "named expression 'e2'", "118", "e2 -> e1 -> e0"),
+        # e0 fills the limit; the rate's product is one level more.
+        (1, MAX_DEPTH, "k * e0", "rate expression of reaction 'R'", "101", "e0"),
+    ],
+    ids=["named expression", "rate"],
+)
+def test_a_chain_of_named_expressions_too_deep_once_inlined(links, width, rate, what, levels, chain):
+    # Each expression was parsed within MAX_DEPTH, but inlining a chain built
+    # a deeper tree; a long enough chain raised a bare RecursionError (#1375).
+    message = (
+        f"The {what} is nested too deeply once its named expressions are inlined: "
+        f"{levels} levels, more than {MAX_DEPTH}, through {chain}. "
+        "Shorten that chain of named expressions."
+    )
+    with pytest.raises(ValueError, match=re.escape(message)):
+        _load_yaml(chained_expressions_model(links, width, rate))
 
 
 def test_unparseable_stoichiometry_expression_raises():

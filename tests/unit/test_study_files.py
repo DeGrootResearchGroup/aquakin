@@ -12,6 +12,7 @@ from aquakin.study import (
     write_named_values,
     write_trajectory,
 )
+from tests.helpers import run_in_ascii_locale
 
 AWKWARD = [0.1, 1 / 3, 1e-300, -2.5e17, np.nextafter(1.0, 2.0)]
 
@@ -262,27 +263,7 @@ print(ascii(load_spec_file(d / "r.yaml")["unit"]))
 def test_files_are_utf_8_whatever_the_locale(tmp_path):
     """Specs, result tables and summaries are written and read as UTF-8, so a
     process whose locale encoding is ASCII reads back what it wrote (#1340)."""
-    import os
-    import subprocess
-    import sys
-
-    script = tmp_path / "ascii_locale.py"
-    script.write_text(_ASCII_LOCALE_SCRIPT, encoding="utf-8")
-    from pathlib import Path
-
-    env = {**os.environ, "LC_ALL": "C", "LANG": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
-    # The package of this checkout, whatever copy of aquakin is installed.
-    env["PYTHONPATH"] = os.pathsep.join(
-        [str(Path(__file__).parents[2]), *filter(None, [os.environ.get("PYTHONPATH")])]
-    )
-    done = subprocess.run(
-        [sys.executable, str(script), str(tmp_path)],
-        env=env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-    )
+    done = run_in_ascii_locale(_ASCII_LOCALE_SCRIPT, tmp_path, str(tmp_path))
     assert done.returncode == 0, done.stderr
     assert done.stdout.split() == ["'Bassin", "n\\xb01'", "True", "['g/m\\xb3']", "'g/m\\xb3'"]
     assert "Bassin n°1" in (tmp_path / "flowsheet.yaml").read_text(encoding="utf-8")

@@ -333,7 +333,7 @@ def _read_summary(folder: Path) -> dict:
             f"{folder} holds no {FIT_FILE}, so it is not a fit saved by CalibrationResult.save"
         )
     try:
-        summary = load_yaml(path.read_text())
+        summary = load_yaml(path.read_text(encoding="utf-8"))
     except yaml.YAMLError as exc:
         raise _Damaged(f"{path} is damaged: {exc}") from None
     if not isinstance(summary, dict):

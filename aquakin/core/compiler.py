@@ -32,6 +32,7 @@ from aquakin.core.param_expressions import _unresolved_params, compile_param_exp
 from aquakin.core.parser import ParseError, parse_rate_expression
 from aquakin.core.phases import phase_from_name
 from aquakin.core.populations import compile_populations
+from aquakin.core.precedence import MAX_DEPTH
 from aquakin.core.stoich_resolve import resolve_auto_coefficients
 from aquakin.core.units import prettify_units
 
@@ -65,6 +66,99 @@ def _substitute(node: ASTNode, expr_asts: dict[str, ASTNode]) -> ASTNode:
     if isinstance(node, ParamNode) and node.name in expr_asts:
         return expr_asts[node.name]
     return node.map_children(lambda child: _substitute(child, expr_asts))
+
+
+def _inlined_depth(node: ASTNode, depths: dict[str, tuple[int, tuple[str, ...]]]):
+    """The height of ``node`` once its named expressions are inlined, and the
+    chain of expressions along its deepest path.
+
+    A reference to a named expression stands for that expression's whole tree,
+    so it counts the expression's own inlined height (from ``depths``) rather
+    than one level. Only ``node``'s own tree is walked, never an inlined one,
+    so a chain too deep to walk is still measured.
+
+    Parameters
+    ----------
+    node : ASTNode
+        An expression as parsed, before inlining.
+    depths : dict of str to (int, tuple of str)
+        Each already-resolved named expression's inlined height and chain.
+
+    Returns
+    -------
+    tuple of (int, tuple of str)
+        The height (a leaf is 1) and the names of the expressions, outermost
+        first, that the deepest path runs through (empty if it inlines none).
+    """
+    if isinstance(node, ParamNode) and node.name in depths:
+        return depths[node.name]
+    height, chain = 0, ()
+    for child in node.children():
+        child_height, child_chain = _inlined_depth(child, depths)
+        if child_height > height:
+            height, chain = child_height, child_chain
+    return height + 1, chain
+
+
+@dataclass(frozen=True)
+class _NamedExpressions:
+    """A model's named expressions, inlined, with each one's inlined height.
+
+    Attributes
+    ----------
+    asts : dict of str to ASTNode
+        Each expression with the expressions it references inlined.
+    depths : dict of str to (int, tuple of str)
+        Each expression's inlined height and the chain along its deepest path
+        (:func:`_inlined_depth`).
+    """
+
+    asts: dict[str, ASTNode]
+    depths: dict[str, tuple[int, tuple[str, ...]]]
+
+    def inline(self, node: ASTNode, what: str, name: str | None = None) -> ASTNode:
+        """Inline the named expressions ``node`` references, and record ``node``
+        as the named expression ``name`` if one is given.
+
+        Each expression is parsed within :data:`~aquakin.core.precedence.MAX_DEPTH`,
+        but a chain of them can inline to a deeper tree, which every reader of
+        the tree would recurse through. Such a tree is refused here, with the
+        same limit and the chain that builds it.
+
+        Parameters
+        ----------
+        node : ASTNode
+            The parsed expression.
+        what : str
+            What the expression is, for the message (``"named expression 'x'"``).
+        name : str, optional
+            The name ``node`` is defined under, when it is a named expression:
+            its inlined tree and height are recorded for the expressions and
+            rates that reference it, and the chain in a message starts with it.
+
+        Returns
+        -------
+        ASTNode
+            ``node`` with its named-expression references replaced.
+
+        Raises
+        ------
+        ValueError
+            If the inlined tree is deeper than ``MAX_DEPTH``.
+        """
+        height, chain = _inlined_depth(node, self.depths)
+        if height > MAX_DEPTH and chain:
+            path = chain if name is None else (name, *chain)
+            raise ValueError(
+                f"The {what} is nested too deeply once its named expressions are "
+                f"inlined: {height} levels, more than {MAX_DEPTH}, through "
+                f"{' -> '.join(path)}. Shorten that chain of named expressions."
+            )
+        inlined = _substitute(node, self.asts)
+        if name is not None:
+            self.asts[name] = inlined
+            self.depths[name] = (height, (name, *chain))
+        return inlined
 
 
 def _topo_sort_expressions(
@@ -401,7 +495,7 @@ def _resolve_theta_params(theta_refs, temperature, param_index, defaults, bounds
     return out
 
 
-def _resolve_expressions(spec) -> dict[str, ASTNode]:
+def _resolve_expressions(spec) -> _NamedExpressions:
     """Parse the model's named expressions, topologically sort them by
     inter-expression references, and inline them so each resolved AST contains
     only leaf / parameter / species / condition references.
@@ -425,13 +519,13 @@ def _resolve_expressions(spec) -> dict[str, ASTNode]:
         refs.discard(name)  # self-loops caught below
         expr_deps[name] = refs
 
-    expression_asts: dict[str, ASTNode] = {}
+    resolved = _NamedExpressions({}, {})
     for name in _topo_sort_expressions(expr_names, expr_deps):
         raw = expression_asts_raw[name]
         if name in _collect_param_refs(raw):
             raise ValueError(f"Named expression '{name}' references itself.")
-        expression_asts[name] = _substitute(raw, expression_asts)
-    return expression_asts
+        resolved.inline(raw, f"named expression '{name}'", name)
+    return resolved
 
 
 def _collect_species_refs(node: ASTNode) -> set[str]:
@@ -458,7 +552,7 @@ def _validate_expression_refs(expression_asts, species_index, condition_fields):
     parameter resolves against the *consuming* reaction's namespace (reaction-
     local, then model-level), so it has no well-defined meaning standalone.
     """
-    for name, ast in expression_asts.items():
+    for name, ast in expression_asts.asts.items():
         for sp in sorted(_collect_species_refs(ast)):
             if sp not in species_index:
                 raise KeyError(
@@ -497,7 +591,9 @@ def _compile_reaction(rxn, species_index, param_index, condition_fields, express
         dynamic_entries.append((j, compile_param_expression(coef, what, param_index, rxn.name)))
 
     # Rate expression: inline named-expression references, then validate refs.
-    ast = _substitute(parse_rate_expression(rxn.rate), expression_asts)
+    ast = expression_asts.inline(
+        parse_rate_expression(rxn.rate), f"rate expression of reaction '{rxn.name}'"
+    )
     for sp in ast.species():
         if sp not in species_index:
             raise KeyError(

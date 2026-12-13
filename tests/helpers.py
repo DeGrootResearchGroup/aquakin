@@ -6,7 +6,9 @@ so it is written once (``tests/unit/test_shared_fixtures.py`` fails on a copy).
 
 import io
 import json
+import os
 import subprocess
+import sys
 import textwrap
 from fractions import Fraction
 from pathlib import Path
@@ -385,3 +387,80 @@ def monod_system():
 def default_param(model, name):
     """The default value of parameter ``name`` of ``model``, as a float."""
     return float(model.default_parameters()[model.param_index[name]])
+
+
+def run_in_ascii_locale(script: str, folder: Path, *args: str) -> subprocess.CompletedProcess:
+    """Run ``script`` in a Python process whose locale encoding is ASCII.
+
+    A text file opened without ``encoding=`` is read or written in the locale
+    encoding, which is not UTF-8 on many machines (Windows, a bare ``C``
+    locale); such a process shows the difference. The script imports the
+    package of this checkout, whatever copy of aquakin is installed, and its
+    output is read back as UTF-8.
+
+    Parameters
+    ----------
+    script : str
+        The Python source to run, written to ``folder``.
+    folder : Path
+        A scratch folder for the script.
+    *args : str
+        Command-line arguments for the script.
+
+    Returns
+    -------
+    subprocess.CompletedProcess
+        The finished process, with ``stdout`` and ``stderr`` as text.
+    """
+    path = folder / "ascii_locale.py"
+    path.write_text(script, encoding="utf-8")
+    env = {**os.environ, "LC_ALL": "C", "LANG": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+    env["PYTHONPATH"] = os.pathsep.join([str(ROOT), *filter(None, [os.environ.get("PYTHONPATH")])])
+    return subprocess.run(
+        [sys.executable, str(path), *args],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+
+
+def chained_expressions_model(links: int, width: int, rate: str) -> str:
+    """The YAML of a model whose named expressions ``e0 .. e<links-1>`` chain.
+
+    ``e0`` is a sum of ``width`` copies of ``[A]`` (a tree ``width`` levels
+    deep) and each later one adds ``width - 1`` more to the one before, so each
+    is within ``MAX_DEPTH`` on its own while the chain inlines deeper.
+
+    Parameters
+    ----------
+    links : int
+        How many named expressions the chain has.
+    width : int
+        How many terms each expression adds.
+    rate : str
+        The rate expression of the model's one reaction, ``R`` (``A -> ``,
+        with the rate constant ``k = 0.1``).
+
+    Returns
+    -------
+    str
+        The model file's text.
+    """
+    terms = " + ".join(["[A]"] * (width - 1))
+    lines = [f'  e0: "[A] + {terms}"']
+    lines += [f'  e{i}: "e{i - 1} + {terms}"' for i in range(1, links)]
+    return (
+        "model: {name: b, description: d}\n"
+        "species:\n  - {name: A, units: mol/L, default_concentration: 1.0}\n"
+        "conditions: []\nexpressions:\n"
+        + "\n".join(lines)
+        + f"""
+reactions:
+  - name: R
+    rate: "{rate}"
+    parameters: {{k: {{value: 0.1}}}}
+    stoichiometry: {{A: -1}}
+"""
+    )
