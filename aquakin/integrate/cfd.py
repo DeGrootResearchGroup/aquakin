@@ -82,6 +82,18 @@ class CFDReactor(SolverAttributes):
           :meth:`step` (or check finiteness yourself) so corrupted cells
           can be detected and recovered.
 
+        Under ``"ignore"``, a cell is held back and reported only when its
+        state or its rates are non-finite on entry to the step. A cell that
+        starts finite but whose rates turn non-finite partway through its
+        solve (for example a rate that reads the square root of a
+        concentration difference that changes sign) is not caught: its solve
+        rejects every step until it spends its step budget, and the whole
+        step fails for every cell with the step-budget ``RuntimeError``
+        (``StepBudgetError``) that :meth:`step` documents. The failed
+        solve's state is finite, so the cell cannot be told apart from a
+        stiff one. Catch the error and retry with a smaller transport
+        timestep, as under ``"raise"``.
+
     Attributes
     ----------
     model : CompiledModel
@@ -155,6 +167,9 @@ class CFDReactor(SolverAttributes):
             Under ``on_nan="ignore"`` a cell that is non-finite on entry, or
             whose rates are (a NaN condition the rates read), comes back NaN
             and ``False`` here; it does not fail the step for the other cells.
+            A cell whose rates turn non-finite only partway through its solve
+            is not covered: the step raises the step-budget ``RuntimeError``
+            instead (see ``on_nan`` in the class docstring).
             Default ``False`` keeps the plain-array return.
 
         Returns
