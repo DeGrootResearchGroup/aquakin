@@ -3,6 +3,7 @@
 """
 
 import diffrax
+import jax
 import jax.numpy as jnp
 import optimistix as optx
 import pytest
@@ -14,6 +15,7 @@ from aquakin.integrate._solver import (
     StageChord,
     build_implicit_solver,
     configured_solver,
+    differentiable_through_rejections,
     to_native_time,
     validate_t_eval,
 )
@@ -193,3 +195,77 @@ def test_persistent_newton_refuses_an_unknown_order():
     """The canonical solver exists only for the orders the table lists."""
     with pytest.raises(ValueError, match="order must be one of"):
         configured_solver(IntegratorConfig(order=4, persistent_newton=True))
+
+
+def _half_order_step(solver, k, dt):
+    """One step of ``dy/dt = -k sqrt(y)`` from ``y = 1e-3``: undefined (NaN)
+    once a stage iterate goes negative, which a long enough step does."""
+    term = diffrax.ODETerm(lambda t, y, k: -k * jnp.sqrt(y))
+    # Times as arrays, as diffeqsolve passes them.
+    t0, t1, y0 = jnp.asarray(0.0), jnp.asarray(dt), jnp.array([1e-3])
+    state = solver.init(term, t0, t1, y0, k)
+    return solver.step(term, t0, t1, y0, k, state, jnp.asarray(False))
+
+
+def _step_tangent(solver, dt):
+    """The step's ``(y1, result)`` and the derivative of ``y1`` in ``k`` at 1,
+    by reverse mode, as the default adjoint differentiates it."""
+
+    def y1_and_result(k):
+        y1, _, _, _, result = _half_order_step(solver, k, dt)
+        return y1, result
+
+    y1, pullback, result = jax.vjp(y1_and_result, jnp.asarray(1.0), has_aux=True)
+    (dy1_dk,) = pullback(jnp.ones_like(y1))
+    return y1, result, dy1_dk
+
+
+def test_a_failed_step_has_a_zero_tangent_and_an_ordinary_step_its_own():
+    """``differentiable_through_rejections`` changes only the derivative of a
+    step whose stage solve failed, which the step controller always rejects:
+    that one is zero instead of NaN, and every other step's value and tangent
+    are the unwrapped solver's, bit for bit."""
+    plain = build_implicit_solver(1e-6, 1e-9, order=3)
+    wrapped = differentiable_through_rejections(plain)
+    # A long step drives the stage negative: the root find fails on NaN.
+    y1, result, dy1 = _step_tangent(wrapped, 10.0)
+    assert result != diffrax.RESULTS.successful
+    assert jnp.isnan(y1).all()  # the forward value is the unwrapped step's
+    assert float(dy1) == 0.0
+    # A short step converges: its value and tangent are the plain solver's.
+    y1, result, dy1 = _step_tangent(wrapped, 1e-3)
+    y1_plain, result_plain, dy1_plain = _step_tangent(plain, 1e-3)
+    assert result == diffrax.RESULTS.successful == result_plain
+    assert jnp.array_equal(y1, y1_plain)
+    assert jnp.array_equal(dy1, dy1_plain)
+    # A closed form backs the tangent: y = (sqrt(y0) - k t / 2)^2, so
+    # dy/dk = -t (sqrt(y0) - k t / 2) at k = 1, t = 1e-3.
+    sqrt_y0 = 1e-3 ** 0.5
+    assert float(dy1) == pytest.approx(-1e-3 * (sqrt_y0 - 0.5e-3), rel=1e-5)
+
+
+def test_a_batch_mixing_failed_and_ordinary_steps_keeps_each_ones_derivative():
+    """Under ``vmap`` one batch can hold a failed and an ordinary step (parameter
+    draws, say). The failed one's derivative is zero; the ordinary one's is the
+    plain solver's, to round-off (it is linearized in the batch's branch)."""
+    plain = build_implicit_solver(1e-6, 1e-9, order=3)
+    wrapped = differentiable_through_rejections(plain)
+    dts = jnp.asarray([10.0, 1e-3])
+    _, result, dy1 = jax.vmap(lambda dt: _step_tangent(wrapped, dt))(dts)
+    ok = result == diffrax.RESULTS.successful
+    assert not bool(ok[0]) and bool(ok[1])
+    _, _, dy1_plain = _step_tangent(plain, 1e-3)
+    assert float(dy1[0]) == 0.0
+    assert float(dy1[1]) == pytest.approx(float(dy1_plain), rel=1e-12, abs=0)
+
+
+def test_differentiable_through_rejections_keeps_the_solver_and_its_fields():
+    """A Runge--Kutta solver comes back as a subclass of its own class with the
+    same root finder, one class per solver class; any other solver unchanged."""
+    plain = build_implicit_solver(1e-6, 1e-9, order=5)
+    wrapped = differentiable_through_rejections(plain)
+    assert isinstance(wrapped, diffrax.Kvaerno5)
+    assert wrapped.root_finder is plain.root_finder
+    assert type(differentiable_through_rejections(plain)) is type(wrapped)
+    euler = diffrax.Euler()
+    assert differentiable_through_rejections(euler) is euler

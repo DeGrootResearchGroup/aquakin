@@ -69,15 +69,29 @@ estimation — memory-efficient for the long integration times of reactors.
 `IntegratorConfig(persistent_newton=True)` swaps in a persistent `StageChord`
 (`integrate/_solver.py`), which keeps iterating while the chord contracts
 instead of giving up after two iterations. Keep it opt-in: it changes the steps
-every stiff solve takes (it moved golden numbers and tolerance-edge tests), and
-a stage it lets converge near depletion can be followed by one whose first
-iterate is NaN in a model without `clip_negative_states`, which reverse mode
-through `RecursiveCheckpointAdjoint` cannot differentiate (optimistix's
-implicit JVP raises on it). It travels as the solver object
-`configured_solver(integrator)` gives, through every path that honours
-`IntegratorConfig.solver`; `build_implicit_solver` gives it the decoupled
-Newton tolerance and carries it into the coloured and discrete-adjoint root
-finders, so do not thread a separate flag.
+every stiff solve takes (it moved golden numbers and tolerance-edge tests). It
+travels as the solver object `configured_solver(integrator)` gives, through
+every path that honours `IntegratorConfig.solver` and the reactor forward
+sensitivity (`augmented_forward_sensitivity`); `build_implicit_solver` gives it
+the decoupled Newton tolerance and carries it into the coloured and
+discrete-adjoint root finders, so do not thread a separate flag. The plant's
+lean loop, staggered and simultaneous sensitivity and PTC steady solve do not
+take it yet.
+
+**A step whose stage solve failed has a zero derivative.** Differentiating
+through `diffeqsolve` differentiates every attempted step, and a failed root
+find can stop at a NaN iterate (a negative state under a `sqrt`, in a model
+without `clip_negative_states`): its arithmetic gives NaN even against a zero
+cotangent, and optimistix's implicit JVP raises on the NaN linear solve.
+`_run_diffeqsolve` therefore wraps the solver in
+`differentiable_through_rejections` (`_solver.py`), whose step gives a failed
+step a zero tangent and never forms its derivative. That is exact only because
+such a step is always rejected (diffrax reports an infinite error for it and
+`build_step_controller` sets no `dtmin`): do not give the controller a `dtmin`
+without revisiting it. Keep its `lax.cond` predicate unbatched
+(`eqxi.unvmap_any`): under `vmap` a batched predicate turns the cond into a
+`select` that batches diffrax's stage counter, which refuses it. The forward
+pass is unchanged, bit for bit.
 
 **Adjoint choice and forward-mode AD.** A reactor takes one `settings=SolverSettings(...)`
 (not loose `rtol=`/`atol=`/`integrator=`/`diff=`, nor `adjoint=`); its diffrax adjoint

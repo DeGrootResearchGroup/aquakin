@@ -505,8 +505,9 @@ aquakin.IntegratorConfig(order=3, factormax=3.0, colored_jacobian="auto",
   is driven onto its solubility, that can reject every step however small, and
   the solve runs out of steps; `persistent_newton=True` gets through. It changes
   which steps a solve takes, so the results differ from the default within the
-  tolerances. It cannot be combined with `solver`, and a plant solve with
-  `events=` or `forward_fast=True` refuses it.
+  tolerances. It reaches a reactor's `solve` and `solve_sensitivity`. It cannot
+  be combined with `solver`, and a plant solve with `events=` or
+  `forward_fast=True` refuses it.
 
 `rtol` and `atol` are separate fields of `SolverSettings` and separate arguments of `plant.solve`.
 For faster plant solves, including `forward_fast`, see
