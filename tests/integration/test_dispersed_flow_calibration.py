@@ -378,9 +378,8 @@ def test_solve_sensitivity_matches_a_central_difference(
     np.testing.assert_allclose(sol.C[:, 0], at_values(reference_profiles["at"]), rtol=1e-8)
     by_k = fourth_order(reference_profiles["k"], REFERENCE_STEP * K)
     by_d = fourth_order(reference_profiles["d"], REFERENCE_STEP * D)
-    for column, by in ((0, by_k), (1, by_d)):
-        peak = np.max(np.abs(by))
-        np.testing.assert_allclose(S[:, 0, column], by, rtol=1e-7, atol=1e-7 * peak)
+    np.testing.assert_allclose(S[:, 0, 0], by_k, rtol=1e-7, atol=1e-7 * np.max(np.abs(by_k)))
+    np.testing.assert_allclose(S[:, 0, 1], by_d, rtol=1e-7, atol=1e-7 * np.max(np.abs(by_d)))
 
 
 def test_tanks_in_series_sensitivity_matches_the_cascade_closed_form(simple_model):
