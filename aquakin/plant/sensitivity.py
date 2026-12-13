@@ -620,6 +620,13 @@ def steady_state_sensitivity(
         parameters (``k == n_params`` when ``wrt`` is ``None``); with
         ``return_jacobian=True``, the pair ``(sensitivity, dF/dy)``.
 
+    Raises
+    ------
+    ValueError
+        If ``mode`` is not one of the three, or if a concrete ``params`` or
+        ``state`` holds a NaN or an infinity (without ``state``,
+        :meth:`steady_state` refuses a non-finite ``params`` or ``y0``).
+
     Notes
     -----
     Exact when the steady Jacobian ``dF/dy`` is full rank (true for the shipped
@@ -627,6 +634,9 @@ def steady_state_sensitivity(
     """
     params, wrt_list = _params_and_wrt(plant, params, wrt)
     if state is not None:
+        # No solve runs to refuse a non-finite start, so refuse it here, as
+        # the solve would (a NaN gives NaN sensitivities otherwise).
+        check_start_finite(plant, params, jnp.asarray(state), state_label="state")
         y_star = jax.lax.stop_gradient(jnp.asarray(state))
     else:
         y_star = jax.lax.stop_gradient(plant.steady_state(params, y0=y0, **steady_kwargs).state)
