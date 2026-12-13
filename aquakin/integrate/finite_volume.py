@@ -342,7 +342,58 @@ def van_albada_slope(a, b, epsilon):
     return (a * (b * b + eps2) + b * (a * a + eps2)) / (a * a + b * b + 2.0 * eps2)
 
 
-def limited_face_values(cells, grid: Grid1D, left, right, gradient, epsilon):
+#: The fraction of its cell's value up to which a reconstruction increment is
+#: left exactly as the limiter gives it (see :func:`positivity_bounded_increment`).
+POSITIVITY_BOUND_ONSET = 0.5
+
+
+def positivity_bounded_increment(step, centre):
+    """A reconstruction increment bounded so it cannot empty its cell.
+
+    With ``rho`` = :data:`POSITIVITY_BOUND_ONSET` and ``m = |centre|``, the
+    increment is unchanged while ``|step| <= rho m``, and beyond that it is
+
+        ``sign(step) * (m - (1 - rho)^2 m^2 / (|step| + (1 - 2 rho) m))``,
+
+    which meets the unchanged increment with the same value and slope at
+    ``|step| = rho m`` and approaches ``m`` without reaching it. So
+    ``centre + step`` and ``centre - step`` keep the sign of ``centre`` (a
+    non-negative cell never reconstructs to a negative face value), and an
+    empty cell reconstructs to zero at both faces. Below the onset nothing
+    changes, which keeps a linear invariant of the limited scheme (two species
+    with complementary profiles still carry their sum exactly) wherever no
+    cell is near emptying.
+
+    The bound is continuously differentiable away from ``centre = 0``; there
+    it has a kink in ``centre`` (the bounded increment goes to zero like
+    ``|centre|``), which no bound that keeps an empty cell's faces at zero
+    avoids. At ``step = centre = 0`` it takes the unchanged increment's
+    derivative.
+
+    Parameters
+    ----------
+    step : jnp.ndarray
+        The increment from the cell centre to a face, ``s (x_f - x_C)``.
+    centre : jnp.ndarray
+        The cell values, broadcastable to ``step``.
+
+    Returns
+    -------
+    jnp.ndarray
+        The bounded increment, the shape of ``step``.
+    """
+    rho = POSITIVITY_BOUND_ONSET
+    size = jnp.abs(step)
+    magnitude = jnp.abs(centre)
+    unchanged = size <= rho * magnitude
+    # With rho >= 1/2 the denominator is positive wherever the bound applies;
+    # the substitute keeps the unused branch (and its gradient) finite.
+    denominator = jnp.where(unchanged, 1.0, size + (1.0 - 2.0 * rho) * magnitude)
+    bounded = jnp.sign(step) * (magnitude - (1.0 - rho) ** 2 * magnitude * magnitude / denominator)
+    return jnp.where(unchanged, step, bounded)
+
+
+def limited_face_values(cells, grid: Grid1D, left, right, gradient, epsilon, *, positive=False):
     """The two van Albada-limited reconstructions at every face.
 
     The face value is reconstructed from the upwind cell ``C`` as ``C_f = C_C
@@ -357,6 +408,14 @@ def limited_face_values(cells, grid: Grid1D, left, right, gradient, epsilon):
     as flat and reconstructed centrally, which can over- or undershoot by no
     more than about ``epsilon`` times the cell width). A boundary face's
     reconstruction from outside the line is the boundary value itself.
+
+    That undershoot can take a face value below zero beside a cell that is
+    empty or nearly so (a species consumed along a steep front), so the cell
+    sends out more than it holds and its steady value is negative.
+    ``positive=True`` bounds each increment ``d = s (x_f - x_C)`` by
+    :func:`positivity_bounded_increment`, which keeps ``|d| < |C_C|``: both of
+    a cell's reconstructions then lie between zero and twice its value, and an
+    empty cell carries nothing out.
 
     :func:`limited_upwind_flux` picks one of the two by the face velocity; an
     operator that has to adjust the face values first (to hold several
@@ -376,6 +435,9 @@ def limited_face_values(cells, grid: Grid1D, left, right, gradient, epsilon):
     epsilon : float or jnp.ndarray
         The limiter's flat-gradient scale in each cell, broadcastable to
         ``(n_cells, n_species)`` and positive (see :func:`van_albada_slope`).
+    positive : bool, optional
+        Bound each increment to keep the reconstructions of a non-negative
+        cell non-negative (above). Default ``False``.
 
     Returns
     -------
@@ -388,17 +450,26 @@ def limited_face_values(cells, grid: Grid1D, left, right, gradient, epsilon):
     # Gradient across each face, from the node on its left to the one on its right.
     across = (nodes[1:] - nodes[:-1]) / _per_row(grid.face_spacing)
     # Reconstructed from the cell on the left of faces 1..n (flow toward +x) ...
+    to_right = _per_row(grid.edges[1:] - grid.centres)
     toward_right = van_albada_slope(2.0 * gradient - across[1:], across[1:], epsilon)
-    from_left = cells + toward_right * _per_row(grid.edges[1:] - grid.centres)
+    right_step = toward_right * to_right
     # ... and from the cell on the right of faces 0..n-1 (flow toward -x).
+    to_left = _per_row(grid.edges[:-1] - grid.centres)
     toward_left = van_albada_slope(2.0 * gradient - across[:-1], across[:-1], epsilon)
-    from_right = cells + toward_left * _per_row(grid.edges[:-1] - grid.centres)
+    left_step = toward_left * to_left
+    if positive:
+        right_step = positivity_bounded_increment(right_step, cells)
+        left_step = positivity_bounded_increment(left_step, cells)
+    from_left = cells + right_step
+    from_right = cells + left_step
     from_left = jnp.concatenate([left[None, :], from_left], axis=0)
     from_right = jnp.concatenate([from_right, right[None, :]], axis=0)
     return from_left, from_right
 
 
-def limited_upwind_flux(cells, velocity, grid: Grid1D, left, right, gradient, epsilon):
+def limited_upwind_flux(
+    cells, velocity, grid: Grid1D, left, right, gradient, epsilon, *, positive=False
+):
     """Second-order upwind advective flux at every face, van Albada limited.
 
     Each face carries its velocity times the :func:`limited_face_values`
@@ -424,6 +495,10 @@ def limited_upwind_flux(cells, velocity, grid: Grid1D, left, right, gradient, ep
     epsilon : float or jnp.ndarray
         The limiter's flat-gradient scale in each cell, broadcastable to
         ``(n_cells, n_species)`` and positive (see :func:`van_albada_slope`).
+    positive : bool, optional
+        Bound each reconstruction so a cell with a non-negative value never
+        carries a negative face value or more out than it holds (see
+        :func:`limited_face_values`). Default ``False``.
 
     Returns
     -------
@@ -431,6 +506,8 @@ def limited_upwind_flux(cells, velocity, grid: Grid1D, left, right, gradient, ep
         Face fluxes, shape ``(n_cells + 1, n_species)``, positive toward
         increasing index, ready for :func:`divergence`.
     """
-    from_left, from_right = limited_face_values(cells, grid, left, right, gradient, epsilon)
+    from_left, from_right = limited_face_values(
+        cells, grid, left, right, gradient, epsilon, positive=positive
+    )
     v = velocity[:, None]
     return jnp.where(v > 0, v * from_left, v * from_right)

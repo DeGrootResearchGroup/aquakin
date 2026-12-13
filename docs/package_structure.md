@@ -143,6 +143,7 @@ aquakin/
 │   │   ├── finite_volume.py         # the shared 1-D finite-volume core:
 │   │   │                            #   Grid1D, diffusive_flux, upwind_flux, divergence,
 │   │   │                            #   green_gauss_gradient + van_albada_slope +
+│   │   │                            #   positivity_bounded_increment +
 │   │   │                            #   limited_upwind_flux; the biofilm operators and
 │   │   │                            #   the axial-flow reactors use it
 │   │   ├── dispersed_flow.py        # DispersedFlowReactor, TanksInSeries,

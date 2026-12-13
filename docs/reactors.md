@@ -242,7 +242,9 @@ in_hours.t[-1]                 # 4.0 hours
 
 The scheme is cell-centred finite volume, second order in space: advection is
 upwinded from a limited reconstruction (van Albada), so a sharp front does not
-oscillate, and the dispersion is a central difference. The inlet is the
+oscillate, bounded so that no cell carries out more than it holds, so a species
+consumed along the line (oxygen in an anoxic zone) stays non-negative, and the
+dispersion is a central difference. The inlet is the
 Danckwerts condition and the outlet has zero gradient. Use more cells
 (`AxialGeometry`'s `n_cells`, 50 by default) to resolve sharp fronts at a high
 Péclet number.
