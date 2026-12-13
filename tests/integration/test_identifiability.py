@@ -230,3 +230,108 @@ def test_at_bound_held_fixed_with_uninformative_rest():
         F, names=["a", "b", "c"], values=vals, at_bound=dict.fromkeys(vals, "lower")
     )
     assert all(np.isnan(rep.std[n]) for n in vals)
+
+
+def _info(J, names):
+    """A FisherInformation from a hand-built noise-scaled Jacobian (unit values,
+    no transforms), so a std is a covariance entry's square root."""
+    J = np.asarray(J, dtype=float)
+    return aquakin.FisherInformation(J.T @ J, names, ["none"] * len(names), dict.fromkeys(names, 1.0), J)
+
+
+def test_full_bound_is_the_inverse_and_the_default_when_well_conditioned(decay_fim):
+    """With no weak direction, bound="full" is inv(F) exactly, like the default,
+    and reports the condition number of the unit-column Jacobian."""
+    rng = np.random.default_rng(3)
+    J = rng.normal(size=(30, 4)) * np.array([1.0, 1e3, 1e-3, 5.0])
+    names = ["a", "b", "c", "d"]
+    full = aquakin.identifiability(_info(J, names), bound="full")
+    cond = aquakin.identifiability(_info(J, names))
+    cov = np.linalg.inv(J.T @ J)
+    np.testing.assert_allclose([full.std[n] for n in names], np.sqrt(np.diag(cov)), rtol=1e-10)
+    np.testing.assert_allclose([cond.std[n] for n in names], np.sqrt(np.diag(cov)), rtol=1e-10)
+    np.testing.assert_allclose(full.correlation, cond.correlation, rtol=1e-10, atol=1e-14)
+    assert full.condition_number == pytest.approx(np.linalg.cond(J / np.linalg.norm(J, axis=0)), rel=1e-10)
+    assert (full.bound, cond.bound, cond.condition_number) == ("full", "conditional", None)
+    np.testing.assert_allclose(full.eigenvalues, cond.eigenvalues)
+
+    # On a solved design, the full bound is FisherInformation.std().
+    rep = aquakin.identifiability(decay_fim, bound="full")
+    for name, sd in decay_fim.std().items():
+        assert rep.std[name] == pytest.approx(sd, rel=1e-8)
+
+
+def test_full_bound_keeps_a_weak_direction_and_ignores_reparameterization():
+    """A resolved but weak direction (singular value 1e-6, information
+    eigenvalue 1e-12) is below the conditional cut, so the default holds it
+    known: a's std reads about 1 and b, c, d infinite. The full bound is the
+    exact inverse, M^-1 diag(1, 1, 1e12, 1) M^-T for J = Z diag(1, 1, 1e-6, 1) M
+    with Z orthonormal, and re-expressing b and d leaves a's std unchanged."""
+    rng = np.random.default_rng(7)
+    Z, _ = np.linalg.qr(rng.normal(size=(40, 4)))
+    M = np.eye(4)
+    M[0, 2], M[1, 2], M[3, 2], M[2, 3] = 1e-3, 0.5, -0.3, 0.2
+    J = Z * np.array([1.0, 1.0, 1e-6, 1.0]) @ M
+    names = ["a", "b", "c", "d"]
+    Minv = np.linalg.inv(M)
+    exact = np.sqrt(np.diag(Minv @ np.diag([1.0, 1.0, 1e12, 1.0]) @ Minv.T))
+
+    full = aquakin.identifiability(_info(J, names), bound="full")
+    # SVD of a unit-column matrix of condition ~1e6 loses about 1e6 eps.
+    np.testing.assert_allclose([full.std[n] for n in names], exact, rtol=1e-8)
+    assert full.condition_number > 1e6
+
+    cond = aquakin.identifiability(_info(J, names))
+    assert cond.std["a"] == pytest.approx(1.0, rel=1e-5)
+    assert all(cond.std[n] == np.inf for n in "bcd")
+
+    # theta'_b = theta_b + 2 theta_d, theta'_d = theta_d - 0.7 theta_c: a is untouched.
+    R = np.eye(4)
+    R[1, 3], R[3, 2] = 2.0, -0.7
+    moved = aquakin.identifiability(_info(J @ np.linalg.inv(R), names), bound="full")
+    assert moved.std["a"] == pytest.approx(exact[0], rel=1e-8)
+
+
+def test_full_bound_exact_null_pair_and_at_bound():
+    """Two identical columns are an exact null direction: both get an infinite
+    std and a -1 correlation, the third keeps its own 1/|J_c|. Holding one of
+    the pair at a bound drops its column, so the other gets 1/|J_a|; a column
+    with no information left alone is infinite."""
+    rng = np.random.default_rng(11)
+    a, c = rng.normal(size=(2, 25))
+    c = c - (c @ a) / (a @ a) * a  # orthogonal to a, so a's std is 1/|a| once b is fixed
+    J = np.stack([a, a, c], axis=1)
+    rep = aquakin.identifiability(_info(J, ["a", "b", "c"]), bound="full")
+    assert rep.std["a"] == np.inf and rep.std["b"] == np.inf
+    assert rep.std["c"] == pytest.approx(1.0 / np.linalg.norm(c), rel=1e-10)
+    assert rep.correlation[0, 1] == pytest.approx(-1.0, abs=1e-8)
+
+    held = aquakin.identifiability(_info(J, ["a", "b", "c"]), bound="full", at_bound={"b": "upper"})
+    assert np.isnan(held.std["b"])
+    assert held.std["a"] == pytest.approx(1.0 / np.linalg.norm(a), rel=1e-10)
+    assert held.std["c"] == pytest.approx(1.0 / np.linalg.norm(c), rel=1e-10)
+
+    # Only "a" informed: with it held, the rest has no information at all.
+    J = np.stack([a, np.zeros(25), np.zeros(25)], axis=1)
+    rep = aquakin.identifiability(_info(J, ["a", "b", "c"]), bound="full", at_bound={"a": "lower"})
+    assert np.isnan(rep.std["a"]) and rep.std["b"] == np.inf and rep.std["c"] == np.inf
+    # Everything held: all nan.
+    rep = aquakin.identifiability(
+        _info(J, ["a", "b", "c"]), bound="full", at_bound=dict.fromkeys("abc", "lower")
+    )
+    assert all(np.isnan(rep.std[n]) for n in "abc")
+
+
+def test_full_bound_needs_a_jacobian(decay_fit):
+    F = np.diag([4.0, 1.0])
+    with pytest.raises(ValueError, match="bound must be 'conditional' or 'full'"):
+        aquakin.identifiability(F, names=["a", "b"], bound="exact")
+    with pytest.raises(ValueError, match=r"carries \(from fisher_information"):
+        aquakin.identifiability(F, names=["a", "b"], bound="full")
+    joint, _ = decay_fit(LaplaceConfig(method="gauss_newton", include_ic=True, ridge=1e-12))
+    with pytest.raises(ValueError, match="a CalibrationResult or a bare matrix"):
+        aquakin.identifiability(joint, bound="full")
+    # As the message advises, a FisherInformation carrying the Jacobian works.
+    J = np.diag([2.0, 1.0])
+    rep = aquakin.identifiability(_info(J, ["a", "b"]), bound="full")
+    assert rep.std == pytest.approx({"a": 0.5, "b": 1.0}, rel=1e-12)
