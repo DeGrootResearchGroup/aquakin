@@ -424,3 +424,43 @@ def run_in_ascii_locale(script: str, folder: Path, *args: str) -> subprocess.Com
         encoding="utf-8",
         check=False,
     )
+
+
+def chained_expressions_model(links: int, width: int, rate: str) -> str:
+    """The YAML of a model whose named expressions ``e0 .. e<links-1>`` chain.
+
+    ``e0`` is a sum of ``width`` copies of ``[A]`` (a tree ``width`` levels
+    deep) and each later one adds ``width - 1`` more to the one before, so each
+    is within ``MAX_DEPTH`` on its own while the chain inlines deeper.
+
+    Parameters
+    ----------
+    links : int
+        How many named expressions the chain has.
+    width : int
+        How many terms each expression adds.
+    rate : str
+        The rate expression of the model's one reaction, ``R`` (``A -> ``,
+        with the rate constant ``k = 0.1``).
+
+    Returns
+    -------
+    str
+        The model file's text.
+    """
+    terms = " + ".join(["[A]"] * (width - 1))
+    lines = [f'  e0: "[A] + {terms}"']
+    lines += [f'  e{i}: "e{i - 1} + {terms}"' for i in range(1, links)]
+    return (
+        "model: {name: b, description: d}\n"
+        "species:\n  - {name: A, units: mol/L, default_concentration: 1.0}\n"
+        "conditions: []\nexpressions:\n"
+        + "\n".join(lines)
+        + f"""
+reactions:
+  - name: R
+    rate: "{rate}"
+    parameters: {{k: {{value: 0.1}}}}
+    stoichiometry: {{A: -1}}
+"""
+    )

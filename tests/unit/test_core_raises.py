@@ -20,6 +20,7 @@ from aquakin.core.precipitation_plan import plan_precipitation
 from aquakin.core.speciation import build_ph_derived_fn
 from aquakin.core.vector_kernel import build_vectorized_rates
 from aquakin.schema.model_spec import MineralIonSpec, MineralSpec, PrecipitationSpec
+from tests.helpers import chained_expressions_model
 
 
 def _load_yaml(text: str):
@@ -369,29 +370,6 @@ def test_a_too_deep_expression_is_a_parse_error_naming_where_it_is(expressions, 
 
 
 
-def _chained_expressions(links: int, width: int, rate: str) -> str:
-    """A model whose named expressions ``e0 .. e<links-1>`` each add ``width``
-    terms: ``e0`` is a sum of ``width`` copies of ``[A]`` (a tree ``width``
-    levels deep) and each later one adds ``width - 1`` more to the one before,
-    so each is within ``MAX_DEPTH`` on its own while the chain inlines deeper."""
-    terms = " + ".join(["[A]"] * (width - 1))
-    lines = [f'  e0: "[A] + {terms}"']
-    lines += [f'  e{i}: "e{i - 1} + {terms}"' for i in range(1, links)]
-    return (
-        "model: {name: b, description: d}\n"
-        + _SPECIES_A
-        + "conditions: []\nexpressions:\n"
-        + "\n".join(lines)
-        + f"""
-reactions:
-  - name: R
-    rate: "{rate}"
-    parameters: {{k: {{value: 0.1}}}}
-    stoichiometry: {{A: -1}}
-"""
-    )
-
-
 @pytest.mark.parametrize(
     ("links", "width", "rate", "what", "levels", "chain"),
     [
@@ -411,18 +389,8 @@ def test_a_chain_of_named_expressions_too_deep_once_inlined(links, width, rate, 
         "Shorten that chain of named expressions."
     )
     with pytest.raises(ValueError, match=re.escape(message)):
-        _load_yaml(_chained_expressions(links, width, rate))
+        _load_yaml(chained_expressions_model(links, width, rate))
 
-
-def test_a_shortened_chain_of_named_expressions_loads_and_evaluates():
-    # The advice: shorten the chain. Two links of 40 terms inline to 79 + 1
-    # levels, within MAX_DEPTH, and the rate is k * 79 [A].
-    model = _load_yaml(_chained_expressions(2, 40, "k * e1"))
-    import jax.numpy as jnp
-
-    conditions = model.default_conditions().fields
-    rate = model.rates(jnp.asarray([2.0]), model.default_parameters(), conditions, 0)
-    assert float(rate[0]) == pytest.approx(0.1 * 79 * 2.0, rel=1e-12)
 
 def test_unparseable_stoichiometry_expression_raises():
     # A malformed stoichiometric-coefficient expression (as opposed to an

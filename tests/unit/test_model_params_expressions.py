@@ -5,7 +5,7 @@ import jax.numpy as jnp
 import pytest
 
 import aquakin
-from tests.helpers import write_yaml
+from tests.helpers import chained_expressions_model, write_yaml
 
 # ---------- Model-level shared parameters ----------
 
@@ -237,3 +237,16 @@ def test_unknown_identifier_after_resolution_errors(tmp_path):
     """)
     with pytest.raises(KeyError, match="references identifier 'undefined_thing'"):
         aquakin.load_model_from_file(p)
+
+
+def test_a_shortened_chain_of_named_expressions_loads_and_evaluates(tmp_path):
+    # A chain that inlines past MAX_DEPTH is refused with the advice to shorten
+    # it (test_core_raises.py, #1375). Following it: two links of 40 terms
+    # inline to 79 + 1 levels, within the limit, and the rate is k * 79 [A].
+    # This test compiles the rate, so it stays out of the files the mutation
+    # run selects ([tool.mutmut]), whose time budget per mutant it would raise.
+    path = write_yaml(tmp_path, chained_expressions_model(2, 40, "k * e1"))
+    model = aquakin.load_model_from_file(path)
+    conditions = model.default_conditions().fields
+    rate = model.rates(jnp.asarray([2.0]), model.default_parameters(), conditions, 0)
+    assert float(rate[0]) == pytest.approx(0.1 * 79 * 2.0, rel=1e-12)
