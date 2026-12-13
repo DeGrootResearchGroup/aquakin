@@ -816,7 +816,7 @@ def _dispersed_flow_fluxes(grid: Grid1D, velocity: float, epsilon) -> Callable:
         outlet_face = cells[-1]
         gradient = green_gauss_gradient(cells, grid, inlet_face, outlet_face)
         advective = limited_upwind_flux(
-            cells, face_velocity, grid, inlet_face, outlet_face, gradient, epsilon
+            cells, face_velocity, grid, inlet_face, outlet_face, gradient, epsilon, positive=True
         )
         nodes = jnp.concatenate([inlet_face[None, :], cells, outlet_face[None, :]], axis=0)
         diffusivity = jnp.broadcast_to(dispersion, (cells.shape[1],))
@@ -872,7 +872,11 @@ class DispersedFlowReactor(_AxialFlowReactor):
     limiter's constant ``eps`` is set per species to ``atol / dx``: a gradient
     below the solver's noise floor across one cell counts as flat. Without it
     the limiter is not differentiable on a flat profile, and the implicit
-    solver's Newton iteration stalls there (from any uniform start). The
+    solver's Newton iteration stalls there (from any uniform start). Each
+    reconstruction is also bounded below its cell's value
+    (:func:`~aquakin.integrate.finite_volume.positivity_bounded_increment`),
+    so no cell carries out more than it holds and a species consumed along
+    the line stays non-negative. The
     dispersive flux is the central difference ``D (C_i - C_(i+1)) / dx``
     (second order). The inlet is Danckwerts -- the total flux through it is
     ``u C_in`` -- and the outlet is zero-gradient. Time integration is the
