@@ -258,11 +258,9 @@ stops on the same scaled-residual test, with the `tol` and `scale_floor` you
 passed, and reports `converged` only when `root.residual` meets that `tol`;
 options for the forward run go in `fallback_kwargs`.
 
-Both methods report `residual`, the scaled residual
-`max_i |dy_i/dt| / max(|y_i|, scale_floor)` of the state they return, and both
-stop on it: `run_to_steady_state()` integrates until `residual <= tol`, with the
-same default `tol` and `scale_floor` as `steady_state()`, so a forward run
-cross-checks the algebraic root:
+Both methods report and stop on `residual`, the scaled residual
+`max_i |dy_i/dt| / max(|y_i|, scale_floor)`, with the same default `tol` and
+`scale_floor`, so a forward run cross-checks the algebraic root:
 
 ```python
 fwd = bsm1.run_to_steady_state(tol=1e-7)
@@ -271,10 +269,8 @@ print(root.method, fwd.residual <= 1e-7, root.residual <= 1e-7)
 # ptc True True
 ```
 
-`criterion="norm"` stops instead on diffrax's test of the norm of `dy/dt`
-(`ss_rtol`, `ss_atol`). It stops sooner but bounds only the rate, not the
-distance to steady state: on BSM1 it stops at day 36 with the effluent SNH at
-1.82 g N/m³ rather than 1.73.
+`criterion="norm"` (the norm of `dy/dt`) stops sooner, but not at steady
+state: on BSM1, at day 36 with effluent SNH 1.82 g N/m³ rather than 1.73.
 
 ## Initial states and warm starts
 
