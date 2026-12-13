@@ -75,7 +75,12 @@ from aquakin.integrate._common import (
     build_step_controller,
     validate_t_eval,
 )
-from aquakin.integrate._solver import check_solve_result
+from aquakin.integrate._solver import (
+    StepRecorder,
+    check_solve_result,
+    solve_status,
+    with_controller_state,
+)
 
 # Shared forward-solve defaults for both discrete-adjoint solvers.
 _DEFAULT_RTOL = 1e-6  # PID controller relative tolerance
@@ -179,7 +184,8 @@ class _ForwardSolve:
     def run(self, y0, params, teval) -> _SavedTrajectory:
         """Solve from ``y0`` and keep what the backward sweep reads."""
         controller = diffrax.ClipStepSizeController(
-            build_step_controller(self.rtol, self.atol, factormax=self.factormax), step_ts=teval
+            StepRecorder(build_step_controller(self.rtol, self.atol, factormax=self.factormax)),
+            step_ts=teval,
         )
         sol = diffrax.diffeqsolve(
             diffrax.ODETerm(lambda t, y, a: self.rhs(t, y, a)),
@@ -190,13 +196,15 @@ class _ForwardSolve:
             y0,
             args=params,
             stepsize_controller=controller,
-            saveat=diffrax.SaveAt(steps=True, dense=self.save_stages or self.save_step_starts),
+            saveat=with_controller_state(
+                diffrax.SaveAt(steps=True, dense=self.save_stages or self.save_step_starts)
+            ),
             max_steps=self.max_steps,
             throw=False,
         )
         # A budget that runs out raises the step-budget message the other
         # solves raise, rather than Diffrax's generic one.
-        sol = check_solve_result(sol.result, sol, max_steps=self.max_steps, what=_WHAT)
+        sol = check_solve_result(solve_status(sol), sol, max_steps=self.max_steps, what=_WHAT)
         assert sol.ts is not None and sol.ys is not None, "SaveAt(steps=True) saves the steps"
         ks = None
         if self.save_stages:

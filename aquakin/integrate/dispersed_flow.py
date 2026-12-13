@@ -57,6 +57,7 @@ from aquakin.integrate._common import (
 from aquakin.integrate._config import SolverSettings
 from aquakin.integrate._solver import (
     check_solve_result,
+    solve_status,
     to_native_time,
     warn_if_dtmax_not_rescaled,
 )
@@ -657,7 +658,7 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
                 saveat=saveat,
                 **kw,
             )
-            return sol.ts, cast(jnp.ndarray, sol.ys).reshape(-1, *shape), sol.result
+            return sol.ts, cast(jnp.ndarray, sol.ys).reshape(-1, *shape), solve_status(sol)
 
         return _solve
 

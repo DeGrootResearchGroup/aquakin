@@ -136,6 +136,15 @@ sensitivity and the lean `forward_solve` loop return a failed solve with its
 diffrax `result`, so every caller must pass it to `check_solve_result` in
 `integrate/_solver.py`: raising inside the program makes JAX log Equinox's
 banner first. Under a trace it restores the runtime check (gradients still fail).
+**A collapsed step size is found after the failure, never by a `dtmin`.** A
+diffrax solve runs `recording_step_controller` (or wraps its controller in a
+`StepRecorder`), saves through `with_controller_state`, and hands
+`solve_status(sol)` to `check_solve_result`, which raises `StepCollapseError`
+(a `StepBudgetError`) when the budget ran out with the last proposed step
+within `COLLAPSED_STEP_SPACINGS` spacings of `t`. A solve returning bare
+`sol.result` loses that diagnosis. The recorder takes exactly the bare
+controller's steps; keep it so, and keep `build_step_controller` returning the
+bare `PIDController`, which the stable-adjoint tests inspect.
 
 **Two solves call `diffrax.diffeqsolve` themselves, not `_run_diffeqsolve`:**
 the reactor forward sensitivity, whose controller bounds the augmented `[y; S]`
