@@ -1632,3 +1632,60 @@ def test_a_held_heat_balance_temperature_keeps_a_unique_steady_state(simple_mode
     k = plant.parameter_index("simple_decay.A_to_B.k")
     g = jax.grad(lambda q: plant.steady_state(q, tol=1e-10).state[0])(plant.default_parameters())
     assert float(g[k]) == pytest.approx(-2.5, rel=1e-6)
+
+
+def _chemostat_rhs(y, p):
+    S, X = y
+    mu, K, Y, D, S_in = p
+    g = mu * S / (K + S)
+    return jnp.array([D * (S_in - S) - g * X / Y, (g - D) * X])
+
+
+def _chemostat_exact(p):
+    mu, K, Y, D, S_in = p
+    S = K * D / (mu - D)
+    return jnp.array([S, Y * (S_in - S)])
+
+
+def test_arclength_state_is_differentiable_through_the_call():
+    """``jax.jacfwd`` and ``jax.grad`` taken through ``arclength_continuation_solve``
+    give the chemostat's closed-form sensitivity ``d(S, X)/dp``, which a central
+    finite difference of the call and natural-parameter continuation's gradient
+    agree with. The loop runs on the parameters' values, so it no longer reads
+    a traced ``float``; the implicit-function rule supplies the derivative."""
+    from aquakin.integrate.steady import arclength_continuation_solve, continuation_solve
+
+    known = jnp.array([2.0, 5.0, 0.5, 0.5, 100.0])
+    target = jnp.array([1.0, 20.0, 0.3, 0.6, 300.0])
+
+    def arclength(p):
+        return arclength_continuation_solve(
+            _chemostat_rhs, known, _chemostat_exact(known), p
+        ).state
+
+    exact = np.asarray(jax.jacfwd(_chemostat_exact)(target))
+    forward = np.asarray(jax.jacfwd(arclength)(target))
+    # The root is within ~1e-6 relative of the closed form (the corrector's
+    # tolerance), and the derivative is the IFT's at that root, so the entries
+    # that are exactly zero in closed form (dS/dY, dS/dS_in) come out of order
+    # 1e-6 against derivatives of order 1-100.
+    np.testing.assert_allclose(forward, exact, rtol=1e-5, atol=1e-5)
+    reverse = np.asarray(jax.grad(lambda p: arclength(p)[1])(target))
+    np.testing.assert_allclose(reverse, exact[1], rtol=1e-5, atol=1e-5)
+
+    # Central difference of the call itself, step 1e-4 relative: truncation
+    # O(h^2) ~ 1e-8 and the corrector's 1e-6-relative root over 2h ~ 1e-2
+    # relative at worst, so 2e-2.
+    h = 1e-4 * np.abs(np.asarray(target))
+    for j in range(target.shape[0]):
+        e = jnp.zeros_like(target).at[j].set(h[j])
+        fd = (np.asarray(arclength(target + e)) - np.asarray(arclength(target - e))) / (2 * h[j])
+        np.testing.assert_allclose(forward[:, j], fd, rtol=2e-2, atol=1e-3)
+
+    def natural(p):
+        return continuation_solve(_chemostat_rhs, known, _chemostat_exact(known), p, tol=1e-10).state
+
+    # As against the closed form: the zero entries are of order 1e-6.
+    np.testing.assert_allclose(
+        forward, np.asarray(jax.jacfwd(natural)(target)), rtol=1e-5, atol=1e-5
+    )
