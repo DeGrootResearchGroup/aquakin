@@ -5,6 +5,7 @@ import pytest
 
 import aquakin
 from aquakin.transport.openfoam import read_tracks_csv, write_tracks_csv
+from tests.helpers import run_in_ascii_locale
 
 
 def _make_tracks():
@@ -127,3 +128,25 @@ def test_bridge_builds_spatial_conditions():
     cond = from_cell_fields({"pH": jnp.asarray([7.0, 7.5, 8.0])}, n_cells=3)
     assert cond.n_locations == 3
     assert jnp.allclose(cond.fields["pH"], jnp.asarray([7.0, 7.5, 8.0]))
+
+
+_TRACKS_IN_ASCII_LOCALE = """
+import sys
+from pathlib import Path
+import jax.numpy as jnp
+from aquakin.integrate.particle import Track
+from aquakin.transport.openfoam import read_tracks_csv, write_tracks_csv
+from tests.helpers import run_in_ascii_locale
+path = Path(sys.argv[1]) / "tracks.csv"
+write_tracks_csv(path, {0: Track(jnp.asarray([0.0, 1.0]), {"T_\\u00b0C": jnp.asarray([20.0, 21.0])})})
+print(ascii(list(read_tracks_csv(path)[0].fields)))
+"""
+
+
+def test_tracks_are_utf_8_whatever_the_locale(tmp_path):
+    """A field name that is not ASCII is written and read back as UTF-8 in a
+    process whose locale encoding is ASCII (#1373)."""
+    done = run_in_ascii_locale(_TRACKS_IN_ASCII_LOCALE, tmp_path, str(tmp_path))
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == ascii(["T_°C"])
+    assert (tmp_path / "tracks.csv").read_text(encoding="utf-8").startswith("particle_id,t,T_°C")
