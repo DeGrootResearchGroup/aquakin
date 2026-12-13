@@ -74,6 +74,15 @@ nor concentrating it in a few files makes the whole suite fast.
   That group has its own label, **`numbers-changed-approved`**; neither label
   approves the other group's findings. The comparison tolerances were measured
   between the two JAX versions CI runs (the module docstring has the figures).
+  A second step of the job, run even when the first fails,
+  `scripts/check_changelog_fragments.py`, refuses a PR that modifies a
+  `changelog.d/` fragment its merge base already has: a second entry for the
+  same issue and type is a new `<issue>.<type>.<n>.md` file, and writing it into
+  the old one drops the earlier entry from the release notes (#1382). Added
+  and deleted fragments pass (`towncrier build` deletes them at release). A
+  deliberate edit needs no label: a `Changelog-Edit: <fragment>` trailer in a
+  commit message of the branch approves the fragment it names
+  (`changelog.d/README.md`).
 - The **`bug-fix-test`** job (job name **`bug fix test`**, 3.12, pull requests
   only) checks a bug fix's regression test. A PR that adds a
   `changelog.d/*.fixed.md` fragment, or a numbered `*.fixed.<n>.md` one, is a

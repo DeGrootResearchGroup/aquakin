@@ -104,6 +104,7 @@ RUNS = (
 RUN_ELSEWHERE = {
     "audit_issues.py": ".github/workflows/issues.yml",
     "build_mcpb.py": ".github/workflows/release.yml",
+    "check_changelog_fragments.py": ".github/workflows/ci.yml",
     "check_constraints.py": ".githooks/pre-push",
     "check_fast_tier_budget.py": ".github/workflows/ci.yml",
     "check_fix_fails_on_base.py": ".github/workflows/ci.yml",
