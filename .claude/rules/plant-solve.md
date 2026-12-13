@@ -181,8 +181,8 @@ docstrings of `aquakin/plant/colored.py`, `aquakin/plant/solve_cache.py` and
   returning to the loop gives the flow map `A` an eigenvalue of 1, so
   `(I − A)x = b` has no solution and the solve would only run out of steps. Each
   solve entry point (dynamic, `steady_state`, forward sensitivity) calls it first
-  on concrete inputs; a new entry point must too. Likewise `dynamic_solve.check_start_finite`, which refuses a
-  NaN or infinite `y0` / `params` as the reactors do (`solve`, `steady_state`).
+  on concrete inputs; a new entry point must too. Likewise `dynamic_solve.check_start_finite` (a NaN / infinite `y0`,
+  `params`); one that traces its solve (reverse `dynamic_sensitivity`, `calibrate`) calls it first: `solve` skips a tracer.
 - **The one-time concrete guards run before the `events=` branch** of the
   dynamic solve (`_run_one_time_guards`): the flow-affinity check,
   `_check_recycle_convergence` (warns, never blocks; skipped under tracing and

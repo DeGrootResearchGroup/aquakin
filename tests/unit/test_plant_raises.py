@@ -402,3 +402,91 @@ def test_parse_operating_unknown_species(simple_model):
         plant._parse_operating(
             [{"kind": "influent_concentration", "port": "feed", "species": "ZZ"}]
         )
+
+
+# ----- a non-finite start into the sensitivity and analysis entry points ----
+
+
+def _non_finite_start(plant, model):
+    """A ``y0`` with ``tank.B = nan``, a ``params`` with the rate constant
+    ``nan``, the rate constant's name and the two messages that refuse them."""
+    name = f"{model.name}.A_to_B.k"
+    y0 = plant.initial_state().at[1].set(jnp.nan)
+    params = plant.default_parameters().at[plant.parameter_index(name)].set(jnp.nan)
+    return y0, params, name, r"y0 must be finite; got tank\.B=nan\.", rf"params must be finite; got {name}=nan\."
+
+
+def test_solve_sensitivity_refuses_a_non_finite_start_naming_the_entry(simple_model):
+    """A NaN start ran the forward sensitivity solve into its minimum step
+    (#1391); it is refused by name, as ``solve`` refuses it."""
+    plant = _single_cstr_plant(simple_model)
+    y0, params, name, y0_match, params_match = _non_finite_start(plant, simple_model)
+    with pytest.raises(ValueError, match=y0_match):
+        plant.solve_sensitivity(None, [name], t_span=(0.0, 1.0), y0=y0)
+    with pytest.raises(ValueError, match=params_match):
+        plant.solve_sensitivity(params, [name], t_span=(0.0, 1.0))
+
+
+@pytest.mark.parametrize("mode", ["reverse", "forward"])
+def test_dynamic_sensitivity_refuses_a_non_finite_start_in_either_mode(simple_model, mode):
+    """Reverse mode solves under ``jax.jit``, where ``solve`` cannot check the
+    traced start, and forward mode runs ``solve_sensitivity``; both refused
+    nothing before (#1391)."""
+    plant = _single_cstr_plant(simple_model)
+    y0, params, name, y0_match, params_match = _non_finite_start(plant, simple_model)
+    kw = dict(output_fn=lambda sol: sol.state[-1], t_span=(0.0, 1.0), wrt=[name], mode=mode)
+    with pytest.raises(ValueError, match=y0_match):
+        plant.dynamic_sensitivity(y0=y0, **kw)
+    with pytest.raises(ValueError, match=params_match):
+        plant.dynamic_sensitivity(params, **kw)
+
+
+def test_dynamic_dgsm_refuses_a_non_finite_y0(simple_model):
+    """The reverse screen's jitted solve cannot check a traced start (#1391)."""
+    plant = _single_cstr_plant(simple_model)
+    y0, _, name, y0_match, _ = _non_finite_start(plant, simple_model)
+    with pytest.raises(ValueError, match=y0_match):
+        plant.dynamic_dgsm(
+            jnp.asarray([[0.5, 2.0]]),
+            output_fn=lambda sol: sol.state[-1],
+            t_span=(0.0, 1.0),
+            wrt=[name],
+            y0=y0,
+            n_samples=2,
+        )
+
+
+def test_calibrate_refuses_a_non_finite_start_naming_the_entry(simple_model):
+    """A NaN ``y0`` met a tracer error and a NaN ``params`` a failed starting
+    solve (#1391); both are refused by name before the fit starts."""
+    plant = _single_cstr_plant(simple_model)
+    y0, params, name, y0_match, params_match = _non_finite_start(plant, simple_model)
+    kw = dict(target="tank.out", observed_channels=["A"])
+    obs, t_obs = jnp.ones((2, 1)), jnp.asarray([0.5, 1.0])
+    with pytest.raises(ValueError, match=y0_match):
+        plant.calibrate(obs, t_obs, [name], y0=y0, **kw)
+    with pytest.raises(ValueError, match=params_match):
+        plant.calibrate(obs, t_obs, [name], params=params, **kw)
+
+
+def test_forward_fisher_information_refuses_a_non_finite_start(simple_model):
+    """The forward Fisher information (and the sensor ranking, which shares
+    its design) takes ``S`` from ``solve_sensitivity`` and so ran into its
+    minimum step on a NaN start (#1391)."""
+    from aquakin.plant import (
+        PlantObservable,
+        SensorSet,
+        plant_fisher_information,
+        plant_rank_sensor_sets,
+    )
+
+    plant = _single_cstr_plant(simple_model)
+    y0, params, name, y0_match, params_match = _non_finite_start(plant, simple_model)
+    observable = PlantObservable("tank.out", ["A"])
+    t_obs = jnp.asarray([0.5, 1.0])
+    with pytest.raises(ValueError, match=y0_match):
+        plant_fisher_information(plant, [observable], t_obs, [name], sigma=1.0, y0=y0)
+    with pytest.raises(ValueError, match=params_match):
+        plant_rank_sensor_sets(
+            plant, [SensorSet([observable], sigma=1.0)], t_obs, [name], params=params
+        )

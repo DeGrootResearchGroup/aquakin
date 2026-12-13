@@ -54,7 +54,7 @@ from aquakin.integrate.seam import (
     _validate_dgsm_ranges,
 )
 from aquakin.plant.calibrate import _free_ic_slots, _normalize_free_ic
-from aquakin.plant.dynamic_solve import _native_window
+from aquakin.plant.dynamic_solve import _native_window, check_start_finite
 from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import PlantSolution
 from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
@@ -1084,6 +1084,14 @@ def solve_sensitivity(
     stats : SolveStats or None
         Only when ``return_stats=True``.
 
+    Raises
+    ------
+    ValueError
+        If ``params`` or ``y0`` holds a NaN or an infinity (each entry is
+        named, as :meth:`solve` names it).
+    TypeError
+        If ``corrector="staggered"`` is given traced ``params`` or ``y0``.
+
     Notes
     -----
     The block-arrow ``SimultaneousCorrector`` exploits the augmented system's
@@ -1098,6 +1106,7 @@ def solve_sensitivity(
     plant._build_parameter_layout()
     params_full, free_list = _params_and_wrt(plant, params, wrt)
     y0 = plant.initial_state() if y0 is None else jnp.asarray(y0)
+    check_start_finite(plant, params_full, y0)
     if corrector == "staggered" and (is_traced(params_full) or is_traced(y0)):
         raise TypeError(
             "solve_sensitivity(corrector='staggered') needs concrete params / y0: "
@@ -1383,6 +1392,9 @@ def _reverse_value_jac(plant, params, wrt_idx, *, output_fn, t_span, t_eval, y0,
             "finite at any step and takes no cap. Drop dtmax=, or pass "
             "mode='forward' to keep it."
         )
+    # The solve below runs under jax.jit, where params and y0 are traced and
+    # Plant.solve cannot check them, so a non-finite start is refused here.
+    check_start_finite(plant, params, plant.initial_state() if y0 is None else jnp.asarray(y0))
     # max_steps / factormax are taken as plain keywords in both modes, since
     # forward mode passes them to solve_sensitivity as such; here they become
     # the IntegratorConfig Plant.solve takes, so one call works in either mode.
@@ -1540,7 +1552,9 @@ def dynamic_sensitivity(
     Raises
     ------
     ValueError
-        If ``dtmax`` is given in reverse mode, or ``operating`` in reverse mode.
+        If ``dtmax`` is given in reverse mode, or ``operating`` in reverse mode;
+        or if ``params`` or ``y0`` holds a NaN or an infinity (each entry is
+        named, as :meth:`solve` names it).
 
     Returns
     -------
@@ -1615,7 +1629,9 @@ def dynamic_dgsm(
     calibration-transform space and the bound carries the Gaussian Poincare
     constant, as for the steady-state screen. Returns a
     :class:`DynamicDGSMResult` (``sobol_total_bound`` / ``std_error`` shape
-    ``(m, k)``, ``.ranked(output)``, ``.convergence()``).
+    ``(m, k)``, ``.ranked(output)``, ``.convergence()``). A ``y0`` holding a
+    NaN or an infinity is refused with a ``ValueError`` naming each entry, as
+    :meth:`solve` refuses one.
     """
     inputs = _screen_inputs(inputs, solve_kwargs, "dynamic_dgsm")
     params, wrt_idx, ranges_arr, input_names = _resolve_screen(plant, wrt, ranges)
