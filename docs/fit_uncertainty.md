@@ -298,6 +298,38 @@ its size alone. Flagging is a diagnostic only. The standard deviations here, lik
 information, so a weakly identified quantity has a large standard deviation,
 and a quantity on an exactly null direction has an infinite one.
 
+"Exactly null" means a unit-diagonal eigenvalue at or below `1e-10` of the
+largest. A direction that weak is left out of every other quantity's standard
+deviation, which then holds with that combination known. That suits a
+combination the data cannot see at all. It is optimistic for a large model,
+where many directions can be identifiable but weak: the dropped directions,
+and with them the reported precision, change when other parameters are
+re-expressed (`log q` versus `log q_max + log η`, say). For such a model, pass
+the output of `fisher_information` with `bound="full"`:
+
+```python
+design = aquakin.Experiment(C0, t_obs, sigma=sigma, observed_species=observed)
+fim = aquakin.fisher_information(reactor, design, free_params)
+rep = aquakin.identifiability(fim, bound="full")
+rep.relative_std           # the full Cramér-Rao bound, every direction included
+rep.condition_number       # of the noise-scaled Jacobian, scaled to unit columns
+# Two well-determined rates: no direction is weak, so both bounds are inv(F).
+assert np.allclose(list(rep.std.values()), list(fim.std().values()), rtol=1e-8)
+```
+
+The full bound is the inverse over every direction, which no re-expression of
+the other parameters changes. It is inverted from the Jacobian rather than
+from `F = JᵀJ`, whose condition number is the Jacobian's squared, so it needs
+the Jacobian a `FisherInformation` carries. Only a direction in which the
+Jacobian is rank-deficient to round-off is left out. A `condition_number` near
+`1/eps` (about `4.5e15`) means round-off limits the bound. Below that, the
+bound is as accurate as the sensitivities: recompute them with the reactor's
+`rtol` a decade or two tighter, and trust the verdicts that do not change. A
+structurally null direction whose sensitivities agree only to the solver's
+accuracy shows as a very large finite standard deviation rather than an
+infinite one. The eigen-directions, flags and collinearity indices are the same
+with either bound.
+
 The collinearity index of a subset is `1 / sqrt(λ_min)` of the information
 normalized to unit diagonal. It is 1 when the subset's sensitivities are
 orthogonal and grows without bound as they become linearly dependent,
