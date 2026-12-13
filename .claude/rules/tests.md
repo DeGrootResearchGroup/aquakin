@@ -70,14 +70,13 @@ hides the gap from the coverage number.
   exception names the convention that explains it** (untracked N2, a rounded
   published coefficient); one nobody can explain is a model error to fix.
 - **A surviving mutant is a missing assertion.** For the modules in
-  `[tool.mutmut]` (`pyproject.toml`), the `mutation` CI job fails when a module
-  has more mutants no test kills than `scripts/check_mutants.py` records. Kill
-  one with a test of the behaviour it changed (`mutmut show <name>` gives the
-  diff); mark a mutant no test can kill with `# pragma: no mutate` and the
-  reason. Never raise its `RECORDED` entry. A killing test must kill the
-  mutant on its own: the mutation run collects garbage before every test
-  (`tests/mutation_gc.py`), so a kill that needed an earlier test's leftovers
-  shows as a survivor, and the fix is a test that sets up its own state.
+  `[tool.mutmut]`, the `mutation` CI job fails when a module has more mutants no
+  test kills than `scripts/check_mutants.py` records; never raise its `RECORDED`
+  entry. Kill one with a test of the behaviour it changed (`mutmut show <name>`);
+  mark one no test can kill `# pragma: no mutate` with the reason. A test the run selects
+  must set up its own state (`tests/mutation_gc.py` collects garbage before each
+  test), stay under about 2 s (`check_mutants.py` warns) and within the 1 GiB a
+  mutant's worker may add (`tests/mutation_memory.py`): past it, MemoryError.
 - **A repository-wide count check is a ratchet built on `tests/ratchet.py`**
   (`ratchet_problems`): record today's debt per file, fail on a new one and on
   a stale entry. A script under `scripts/` is tested by loading it with
