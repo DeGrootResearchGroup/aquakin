@@ -197,6 +197,50 @@ def test_solve_y0_wrong_shape(simple_model):
         plant.solve(t_span=(0.0, 1.0), t_eval=jnp.asarray([0.0, 1.0]), y0=jnp.zeros(999))
 
 
+@pytest.mark.parametrize("bad", [jnp.nan, jnp.inf])
+def test_solve_and_steady_state_refuse_a_non_finite_y0_naming_the_entry(simple_model, bad):
+    """A NaN or infinite warm start ran into the step budget and was reported
+    as a stiff transient (#1371); it is refused as the reactors refuse one, by
+    the unit and state it sits in, before any integration."""
+    plant = _single_cstr_plant(simple_model)
+    y0 = plant.initial_state().at[1].set(bad)
+    match = rf"y0 must be finite; got tank\.B={float(bad)}\."
+    with pytest.raises(ValueError, match=match):
+        plant.solve(t_span=(0.0, 1.0), y0=y0)
+    with pytest.raises(ValueError, match=match):
+        plant.steady_state(y0=y0)
+
+
+def test_solve_and_steady_state_refuse_a_non_finite_parameter_naming_it(simple_model):
+    """A NaN rate constant is refused by its ``"<model>.<param>"`` name (#1371)."""
+    plant = _single_cstr_plant(simple_model)
+    k = plant.parameter_index(f"{simple_model.name}.A_to_B.k")
+    params = plant.default_parameters().at[k].set(jnp.nan)
+    match = rf"params must be finite; got {simple_model.name}\.A_to_B\.k=nan\."
+    with pytest.raises(ValueError, match=match):
+        plant.solve(t_span=(0.0, 1.0), params=params)
+    with pytest.raises(ValueError, match=match):
+        plant.steady_state(params)
+
+
+@pytest.mark.parametrize("rtol", [2.0, 1.0, -1e-6, float("nan")])
+def test_solve_refuses_an_rtol_no_solve_can_meet(simple_model, rtol):
+    """``rtol`` was never checked by the plant: 2 or -1 solved without a word,
+    and NaN exhausted the step budget (#1371). It is held to the reactors'
+    range, finite, ``>= 0`` and below 1."""
+    plant = _single_cstr_plant(simple_model)
+    with pytest.raises(ValueError, match=r"rtol must be finite, >= 0 and < 1"):
+        plant.solve(t_span=(0.0, 1.0), rtol=rtol)
+
+
+def test_solve_refuses_rtol_and_atol_both_zero(simple_model):
+    """No step can meet a zero ``rtol`` with a zero ``atol``; the reactors'
+    check says so, and the plant now runs it (#1371)."""
+    plant = _single_cstr_plant(simple_model)
+    with pytest.raises(ValueError, match=r"rtol and atol are both zero"):
+        plant.solve(t_span=(0.0, 1.0), rtol=0.0, atol=0.0)
+
+
 def test_solve_tspan_end_must_exceed_start(simple_model):
     """plant.py:2444 -- a non-increasing ``t_span`` is rejected before solving."""
     plant = _single_cstr_plant(simple_model)

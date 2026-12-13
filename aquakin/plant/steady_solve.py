@@ -27,6 +27,7 @@ from aquakin.integrate._common import IntegratorConfig, atol_cache_key, friendly
 from aquakin.integrate._solver import check_solve_result, saved_steps
 from aquakin.integrate.seam import _run_diffeqsolve
 from aquakin.integrate.steady import steady_scale_floor
+from aquakin.plant.dynamic_solve import check_start_finite
 from aquakin.plant.results import (
     SteadyStateResult,
 )
@@ -1024,6 +1025,12 @@ def steady_state(
         state growing without bound, or one of a continuum of steady states (a
         tank with no flow through it), is not converged; its gradient raises.
 
+    Raises
+    ------
+    ValueError
+        If a concrete ``params`` or ``y0`` holds a NaN or an infinity, naming
+        the entries.
+
     Examples
     --------
     >>> ss = plant.steady_state(params, y0=warm)
@@ -1037,6 +1044,7 @@ def steady_state(
     self._build_parameter_layout()
     params = self.default_parameters() if params is None else self._coerce_params(params)
     y0 = self.initial_state() if y0 is None else jnp.asarray(y0)
+    check_start_finite(self, params, y0)
     t = jnp.asarray(float(influent_time))
     if design is None and not any(is_traced(leaf) for leaf in (params, y0)):
         self._recycle._refuse_closed_loops(t, params, self._split_state(y0))
