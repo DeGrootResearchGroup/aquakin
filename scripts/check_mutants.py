@@ -50,6 +50,8 @@ from __future__ import annotations
 
 import argparse
 import ast
+import json
+import os
 import subprocess
 import sys
 import tomllib
@@ -88,6 +90,7 @@ ALWAYS = (
     "tests/helpers.py",
     "tests/mutation_gc.py",
     "tests/mutation_order.py",
+    "tests/mutation_memory.py",
     "aquakin/models/",
 )
 
@@ -255,6 +258,66 @@ def summary(by_module: dict[str, Counter]) -> str:
     return "\n".join(rows)
 
 
+#: mutmut's measurements of the selected tests, written by its stats run.
+STATS = ROOT / "mutants" / "mutmut-stats.json"
+
+#: A selected test slower than this (seconds) is reported. mutmut stops a
+#: mutant after ``timeout_multiplier`` times the summed time of the tests that
+#: cover its function, and nearly every selected test covers the tokenizer, so
+#: one slow test lengthens every looping mutant's run. The slowest on ``main``
+#: takes about 1 s; the 3 s test that made the run hang (#1396) is reported.
+SLOW_TEST = 2.0
+
+
+def slow_tests(durations: dict[str, float], limit: float = SLOW_TEST) -> list[tuple[str, float]]:
+    """
+    The tests that took longer than ``limit``, slowest first.
+
+    Parameters
+    ----------
+    durations : dict of str to float
+        Test node id -> seconds, the ``duration_by_test`` of mutmut's stats.
+    limit : float
+        The duration in seconds above which a test is reported.
+
+    Returns
+    -------
+    list of (str, float)
+        Node id and duration of each slow test, slowest first.
+    """
+    slow = [(test, t) for test, t in durations.items() if t > limit]
+    return sorted(slow, key=lambda item: (-item[1], item[0]))
+
+
+def slow_test_warnings(stats: Path) -> list[str]:
+    """
+    A warning for each slow selected test, from mutmut's stats file.
+
+    Parameters
+    ----------
+    stats : pathlib.Path
+        ``mutmut-stats.json``; nothing is reported when it does not exist
+        (results read from a saved listing, without a run).
+
+    Returns
+    -------
+    list of str
+        One line per test over :data:`SLOW_TEST`, prefixed for a GitHub Actions
+        annotation when run there, so it shows on the pull request.
+    """
+    if not stats.is_file():
+        return []
+    durations = json.loads(stats.read_text())["duration_by_test"]
+    prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") == "true" else "warning: "
+    return [
+        f"{prefix}{test} takes {t:.1f} s, over {SLOW_TEST:g} s; the mutation run "
+        "repeats it for every mutant of each function it covers, and lengthens the "
+        "time limit of each: make it faster or move it out of "
+        "pytest_add_cli_args_test_selection."
+        for test, t in slow_tests(durations)
+    ]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument(
@@ -265,6 +328,9 @@ def main(argv: list[str] | None = None) -> int:
         "--select", metavar="BASE", help="print the modules to mutate for changes since BASE, and stop"
     )
     parser.add_argument("--list", action="store_true", help="print every configured module, and stop")
+    parser.add_argument(
+        "--stats", type=Path, default=STATS, help="mutmut's stats file, for the slow-test warning"
+    )
     args = parser.parse_args(argv)
     if args.list:
         print(" ".join(sorted(module_name(p) for p in configuration()["source_paths"])))
@@ -285,6 +351,8 @@ def main(argv: list[str] | None = None) -> int:
         print("No mutmut results: run `mutmut run` first.")
         return 1
     print(summary(by_module))
+    for warning in slow_test_warnings(args.stats):
+        print(warning)
     problems = [
         f"{m} was selected but mutmut reported no mutants for it: check the module "
         "name and that the run mutated it."
