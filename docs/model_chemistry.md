@@ -69,7 +69,9 @@ give the solid a small seed `default_concentration` or nothing precipitates.
 Each mineral also provides its saturation index `{SI_<name>}` and rate factor
 `{R_<name>}` as condition fields, for a reaction you write yourself.
 `fraction:` takes the free ion from an acid/base total at the current pH; an
-ion without it is taken as fully free. `mode: equilibrium` solves the
+ion without it is taken as fully free. With an `activity_model`, that
+speciation is activity-corrected the same way the pH solver's is, so a
+saturation index is the true `log10(IAP/Ksp)` in activities. `mode: equilibrium` solves the
 precipitate to its solubility limit algebraically instead, and
 `supersaturation_form: bounded` keeps a very insoluble mineral's kinetics
 well-conditioned. The shipped `precipitation_struvite_calcite`,

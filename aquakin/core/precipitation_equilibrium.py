@@ -76,13 +76,13 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.ph_solver import (
-    _log10_gamma,
     debye_huckel_A,
     equilibrium_constants,
 )
 from aquakin.core.precipitation import (
     _FRACTIONS,
     PH_SPECIALS,
+    activity_per_total,
     mineral_ionic_strength,
 )
 from aquakin.core.temperature import LN10, to_kelvin, van_t_hoff_factor
@@ -223,17 +223,19 @@ def _build_equilibrium_system(plan: PrecipitationPlan) -> EquilibriumSystem | No
 
 
 def _make_si_fn(mineral_ions, log_ksp_ref, dH_sp):
-    """Build ``SI(u, h, K, gamma, vant_hoff) -> (M,)`` for the equilibrium minerals.
+    """Build ``SI(u, h, K, per_total, vant_hoff) -> (M,)`` for the equilibrium minerals.
 
     ``u`` is ``log10`` of each conserved ion's *total dissolved* concentration in
     the state's own units; the per-ion ``molar_mass`` converts to the mol/L the
     ``Ksp`` / activities use. ``Ksp`` is van't Hoff-corrected with temperature,
     ``ln(Ksp(T)) = ln(Ksp_ref) + dH_sp * vant_hoff`` (``vant_hoff = (1/T_ref -
     1/T)/R``), the same form and reference temperature as the kinetic engine.
-    Returns each mineral's ``log10(IAP/Ksp)``.
+    ``per_total(z2, fraction)`` is the free-ion activity per mol/L of total
+    (:func:`aquakin.core.precipitation.activity_per_total`). Returns each
+    mineral's ``log10(IAP/Ksp)``.
     """
 
-    def si(u, h, K, gamma, vant_hoff):
+    def si(u, h, K, per_total, vant_hoff):
         out = []
         for ions, lk_ref, dH in zip(mineral_ions, log_ksp_ref, dH_sp, strict=True):
             log_iap = 0.0
@@ -244,8 +246,7 @@ def _make_si_fn(mineral_ions, log_ksp_ref, dH_sp):
                     a = K["w"] / h
                 else:
                     tot = jnp.power(10.0, u[pos]) / mm  # mol/L
-                    fr = _FRACTIONS[frac](h, K) if kind in _FRACTIONS else 1.0
-                    a = gamma(z2) * tot * fr
+                    a = tot * per_total(z2, frac if kind in _FRACTIONS else None)
                 log_iap = log_iap + count * jnp.log(jnp.maximum(a, 1e-300))
             out.append((log_iap - (lk_ref + dH * vant_hoff)) / LN10)
         return jnp.stack(out)
@@ -353,7 +354,7 @@ def solve_equilibrium_amounts(
     T_kelvin : scalar
         Absolute temperature (K).
     si_fn : callable
-        ``(u, h, K, gamma, vant_hoff) -> (M,)`` saturation indices (see
+        ``(u, h, K, per_total, vant_hoff) -> (M,)`` saturation indices (see
         :func:`_make_si_fn`).
     Cmat : jnp.ndarray, shape (M, N)
         Conserved-ion count of each mineral.
@@ -391,21 +392,20 @@ def solve_equilibrium_amounts(
     vant_hoff = van_t_hoff_factor(T_kelvin)
     use_activity = model != "none"
 
-    def gamma_at(u):
-        """Activity-coefficient function ``z2 -> gamma`` at the free ions ``u``."""
+    def activity_at(u):
+        """The activity function ``(z2, fraction) -> a / total`` at the free
+        ions ``u`` (:func:`aquakin.core.precipitation.activity_per_total`)."""
         if not use_activity:
-            return lambda z2: 1.0
+            return activity_per_total(h, K, 0.0, 0.0, model)
         A = debye_huckel_A(T_kelvin)
         I = jnp.asarray(ionic_strength, dtype=float)
         for pos, mm, z2_ion, frac in ionic_strength_ions:
             tot = jnp.power(10.0, u[pos]) / mm  # mol/L
             I = I + 0.5 * z2_ion * tot * (_FRACTIONS[frac](h, K) if frac in _FRACTIONS else 1.0)
-        I = jnp.maximum(I, 0.0)
-        sqrt_I = jnp.sqrt(I)
-        return lambda z2: jnp.power(10.0, _log10_gamma(z2, sqrt_I, I, A, model))
+        return activity_per_total(h, K, I, A, model)
 
     def si_at(u):
-        return si_fn(u, h, K, gamma_at(u), vant_hoff)
+        return si_fn(u, h, K, activity_at(u), vant_hoff)
 
     # A component the state lacks is given a trace total, so every log is finite;
     # the trace is far below what the acceptance test resolves. A mineral made
@@ -425,8 +425,8 @@ def solve_equilibrium_amounts(
 
     def one_pass(lam, X, slack):
         """An interior-point solve at the activity coefficients of ``lam``."""
-        gamma = gamma_at(lam / LN10)
-        d = si_fn(jnp.zeros(N), h, K, gamma, vant_hoff) * LN10  # SI*ln10 at lam = 0
+        per_total = activity_at(lam / LN10)
+        d = si_fn(jnp.zeros(N), h, K, per_total, vant_hoff) * LN10  # SI*ln10 at lam = 0
 
         def slack_of(lam_):
             return -(Cmat @ lam_ + d) + jnp.where(excluded, _EXCLUDED_SLACK, 0.0)
