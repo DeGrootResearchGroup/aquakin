@@ -159,6 +159,32 @@ def test_steady_state_conserves_the_mass_that_enters(simple_model):
     np.testing.assert_allclose(profile.sum(axis=1), 1.0, rtol=1e-9)
 
 
+ANOXIC_INLET = {
+    "SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 2000.0, "XB_A": 150.0,
+    "XP": 500.0, "SO": 0.5, "SNO": 1.0, "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0,
+}  # fmt: skip
+
+
+def test_oxygen_depleted_asm1_steady_state_converges_and_matches_a_long_solve(asm1):
+    """Heterotrophs consume the inlet's oxygen within a few cells. The limiter's
+    flat-gradient constant lets the reconstruction upwind of an empty cell undershoot
+    zero, which drained oxygen from cells already at zero: the steady iteration then
+    stalled at the non-negativity bound (scaled residual 5.9e-7 here, for any
+    ``max_iter``). Bounded, it meets the default ``tol``, every value is non-negative,
+    and the profile is the end of a 30-residence-time dynamic solve to the solver's
+    ``rtol`` of 1e-6 (1e-11 measured)."""
+    reactor = DispersedFlowReactor(
+        asm1, COND, AxialGeometry(1.0, 10), 1.0, dispersion_number=0.1, inlet=ANOXIC_INLET
+    )
+    steady = np.asarray(reactor.steady_state().profile[0])
+    so = steady[:, asm1.species.index("SO")]
+    assert so[-1] < 1e-15 * so[0]  # the oxygen really is used up along the line
+    assert steady.min() >= 0.0
+    start = jnp.asarray([ANOXIC_INLET[name] for name in asm1.species])
+    long = np.asarray(reactor.solve(start, (0.0, 30.0)).profile[-1])
+    np.testing.assert_allclose(steady, long, rtol=1e-6, atol=1e-12)
+
+
 # --- tanks in series ---------------------------------------------------------
 
 
