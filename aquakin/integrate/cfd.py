@@ -89,7 +89,8 @@ class CFDReactor(SolverAttributes):
         concentration difference that changes sign) is not caught: its solve
         rejects every step until it spends its step budget, and the whole
         step fails for every cell with the step-budget ``RuntimeError``
-        (``StepBudgetError``) that :meth:`step` documents. The failed
+        (:class:`~aquakin.integrate.StepBudgetError`) that :meth:`step`
+        documents. The failed
         solve's state is finite, so the cell cannot be told apart from a
         stiff one. Catch the error and retry with a smaller transport
         timestep, as under ``"raise"``.
@@ -187,8 +188,9 @@ class CFDReactor(SolverAttributes):
             or value.
         RuntimeError
             If the per-cell solve exhausts its ``max_steps`` budget, whether
-            or not this call compiled the step (the message names the step
-            budget and the remedies); or, under ``on_nan="raise"``, if any cell's result is
+            or not this call compiled the step (a
+            :class:`~aquakin.integrate.StepBudgetError`, whose message names
+            the step budget and the remedies); or, under ``on_nan="raise"``, if any cell's result is
             non-finite. The C++ caller can catch it and retry with a smaller
             transport timestep.
         """

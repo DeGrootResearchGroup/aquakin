@@ -5,7 +5,8 @@ right entry points for each job. A bare name is importable as `aquakin.<name>`
 and has its full signature and docstring in the [API reference](api.md#aquakin).
 A name written with its module, such as `aquakin.plant.IFASUnit` or
 `aquakin.study.run_study`, lives only in that subpackage; the API reference
-lists it under [`aquakin.plant`](api.md#aquakinplant) or
+lists it under [`aquakin.plant`](api.md#aquakinplant),
+[`aquakin.integrate`](api.md#aquakinintegrate) or
 [`aquakin.study`](api.md#aquakinstudy). A name from a module below those, such
 as `aquakin.plant.bsm.build_bsm1`, is not in the API reference; read its
 docstring with `help()`. A name written as `Plant.<method>` is a method of
@@ -66,6 +67,7 @@ sub-expression (see
 | React inside a CFD operator split | `CFDReactor` |
 | Handle pumps / dosing / phase switches | `Event`, `solve_with_events` → `EventedResult` |
 | Set a reactor's tolerances, integrator and differentiation | `SolverSettings` (`settings=` on every reactor) |
+| Catch a solve that ran out of steps, or whose step size collapsed | `aquakin.integrate.StepBudgetError`, `aquakin.integrate.StepCollapseError` |
 
 Solutions (`BatchSolution`, `PFRSolution`, `TrackSolution`, `BiofilmSolution`,
 `AxialFlowSolution`)

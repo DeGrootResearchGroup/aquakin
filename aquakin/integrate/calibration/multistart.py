@@ -140,7 +140,7 @@ def _is_solve_failure(exc: BaseException) -> bool:
     error or, under a plain ``jax.jit``, wrapped in a JAX runtime error (or a
     ``ValueError`` on older JAX) whose message carries the callback failure.
     A solve checked on the host that ran out of steps raises
-    :class:`~aquakin.integrate._solver.StepBudgetError`.
+    :class:`~aquakin.integrate.StepBudgetError`.
     """
     if isinstance(exc, StepBudgetError):
         return True
