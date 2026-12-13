@@ -57,6 +57,15 @@ TOLERANCE = {"rates": 1e-6, "dCdt": 1e-6, "batch_end": 1e-6, "steady": 1e-7}
 #: The absolute floor, as a fraction of a vector's largest magnitude.
 FLOOR = 1e-9
 
+#: Shipped models whose batch solve needs a non-default integrator, and why.
+#: ``precipitation_metal_phosphate_bounded``: at these tolerances its dissolved
+#: Fe3+ falls onto its Fe(OH)3 solubility with a rate Jacobian ~1e15, where
+#: diffrax's two-iteration stage test rejects every representable step unless
+#: the stages may keep iterating while they converge (issue #1354).
+BATCH_INTEGRATOR = {
+    "precipitation_metal_phosphate_bounded": aquakin.IntegratorConfig(persistent_newton=True),
+}
+
 #: The benchmark plants recorded alongside the models.
 PLANTS = ("bsm1", "a2o", "bsm2")
 
@@ -89,7 +98,13 @@ def model_values(name: str, *, batch: bool = True) -> dict:
     if not batch:
         return at_start
     reactor = aquakin.BatchReactor(
-        model, conditions, settings=aquakin.SolverSettings(rtol=BATCH_RTOL, atol=BATCH_ATOL)
+        model,
+        conditions,
+        settings=aquakin.SolverSettings(
+            rtol=BATCH_RTOL,
+            atol=BATCH_ATOL,
+            integrator=BATCH_INTEGRATOR.get(name, aquakin.IntegratorConfig()),
+        ),
     )
     sol = reactor.solve(C, params=params, t_span=(0.0, BATCH_T), t_eval=jnp.asarray([BATCH_T]))
     end = np.asarray(sol.C)[-1]
