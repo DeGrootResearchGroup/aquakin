@@ -1417,7 +1417,7 @@ def test_bsm2_digester_forward_scaled_residual_matches_ptc():
     big = np.abs(a) > 1e-3
     assert np.max(np.abs(b[big] - a[big]) / np.abs(a[big])) < 1e-6
 
-    norm = plant.run_to_steady_state(y0=y0, scale_floor=floor)
+    norm = plant.run_to_steady_state(y0=y0, scale_floor=floor, criterion="norm")
     assert norm.converged and norm.residual > 1e3 * tol  # the gap the option closes
 
 

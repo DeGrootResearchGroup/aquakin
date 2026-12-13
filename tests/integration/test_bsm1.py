@@ -356,6 +356,25 @@ def test_evaluate_bsm1_energy_terms_match_the_benchmark_definition(asm1, constan
 
 
 @pytest.mark.slow
+def test_run_to_steady_state_default_reaches_the_bsm1_steady_state(bsm1_plant):
+    """With no options, run_to_steady_state on BSM1 lands on the steady state
+    steady_state() finds, whose effluent SNH is the published open-loop
+    1.733 g N/m3. The norm test that used to be the default stopped at day 36
+    with the tanks' particulates still relaxing (time constant ~9 d), and the
+    effluent SNH at 1.82, 5% high (issue #1370). The 1e-4 relative bound is the
+    distance a scaled residual of 1e-6 allows for that time constant, with room."""
+    ss = bsm1_plant.run_to_steady_state()
+    root = bsm1_plant.steady_state()
+    assert ss.converged and ss.residual <= 1e-6 and root.converged
+    # Every state within 1e-4 of the root, relative to its size (floored at a
+    # millionth of the largest, as the steady-state scaling floors it).
+    a, b = jnp.abs(root.state), jnp.abs(ss.state - root.state)
+    assert float(jnp.max(b / jnp.maximum(a, 1e-6 * jnp.max(a)))) < 1e-4
+    snh = bsm1_plant.stream(ss.solution, bsm1_plant.effluent_endpoint).C_named("SNH")[-1]
+    assert float(snh) == pytest.approx(1.733, abs=5e-4)
+
+
+@pytest.mark.slow
 def test_evaluate_bsm1_on_single_point_steady_state(asm1, constant_influent):
     """The natural 'run to steady state, then evaluate' flow used to crash with
     ZeroDivisionError, because run_to_steady_state returns a one-point solution
