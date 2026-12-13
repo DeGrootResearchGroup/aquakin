@@ -172,6 +172,8 @@ def parse_inlet(model: CompiledModel, inlet) -> tuple[jnp.ndarray, tuple]:
     ValueError
         If the vector has the wrong shape or the mapping names an unknown
         species.
+    aquakin.core.time_expr.TimeExpressionError
+        If a value given as text reads as a non-finite number (``"nan"``).
     """
     n = model.n_species
     if not isinstance(inlet, Mapping):
@@ -191,8 +193,13 @@ def parse_inlet(model: CompiledModel, inlet) -> tuple[jnp.ndarray, tuple]:
         index = model.species_index[name]
         if is_time_expression(value):
             expressions.append((index, value))
+        elif isinstance(value, str):
+            # Text that reads as a number is read as every time expression reads
+            # it, so "nan" or "inf" is refused rather than run as the inlet.
+            number = compile_time_expression(value, what=f"the inlet of '{name}'")(0.0)
+            constants = constants.at[index].set(number)
         else:
-            constants = constants.at[index].set(float(value) if isinstance(value, str) else value)
+            constants = constants.at[index].set(value)
     return constants, tuple(expressions)
 
 
