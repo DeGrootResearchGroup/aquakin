@@ -280,6 +280,18 @@ def test_pick_influent_branches():
         main_influent(SimpleNamespace(influents={"x": a}), "ghost")
 
 
+def test_a_named_main_influent_is_the_one_named():
+    """Even beside one called ``feed``: the name the reports read it by."""
+    from types import SimpleNamespace
+
+    from aquakin.plant.design import main_influent, main_influent_name
+
+    a, feed = object(), object()
+    plant = SimpleNamespace(influents={"x": a, "feed": feed})
+    assert main_influent_name(plant, "x") == "x"
+    assert main_influent(plant, "x") is a
+
+
 # ----- Achieved metrics from a plant solution ------------------------------
 #
 # SRT, HRT and F:M are functions of the saved states, so most of these checks

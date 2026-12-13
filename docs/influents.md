@@ -124,6 +124,44 @@ editor labels them. A feed written on another clock gives its own `time_unit`
 hourly plant
 ([Saving a plant as a file](plant_files.md#saving-a-plant-as-a-file)).
 
+A number written into a pattern is not a parameter. To ask how a result depends
+on the shape of the load (its mean, its amplitude, its phase) or to calibrate
+one, name it: give the feed `constants`, and each becomes the plant parameter
+`"<influent>.<name>"`, which every expression of the feed may read and which a
+[sensitivity analysis or a calibration](sensitivity_and_calibration.md) can
+move:
+
+```python
+patterned = build_bsm1(model)
+patterned.add_influent("feed", InfluentExpression(
+    model,
+    Q="Q0*(1 + A*sin(2*pi*t))",
+    composition={"SNH": "31.6*(1 + A*sin(2*pi*t - 0.5))", "SS": 69.5},
+    constants={"Q0": 18446.0, "A": 0.2},
+))
+print([n for n in patterned.parameter_names() if n.startswith("feed.")])
+# ['feed.Q0', 'feed.A']
+```
+
+% invisible-code-block: python
+%     assert [n for n in patterned.parameter_names() if n.startswith("feed.")] == [
+%         "feed.Q0", "feed.A"]
+
+The values given are the defaults. Each constant must be read by one of the
+feed's expressions, and a feed that carries a temperature has its `T_offset`
+before them. Everything that reports the influent (saved results, charts, the
+mass balance, the plant evaluation) reads it at the parameters of the run. In a
+flowsheet file the constants are the feed's `constants` setting:
+
+```yaml
+feed:
+  kind: influent
+  model: asm1
+  Q: Q0*(1 + A*sin(2*pi*t))
+  composition: {SNH: 31.6*(1 + A*sin(2*pi*t - 0.5)), SS: 69.5}
+  constants: {Q0: 18446.0, A: 0.2}
+```
+
 ## Pumps and splits that follow a schedule
 
 The same expressions drive the plant's own flow setpoints: a clarifier's

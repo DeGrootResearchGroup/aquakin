@@ -1071,3 +1071,26 @@ def test_the_plant_settings_rows_read_back_into_the_options(bsm1_flowsheet):
         with pytest.raises(forms.FieldError, match=re.escape(message)) as err:
             forms.read_plant_option(doc, key, text)
         assert err.value.key == key
+
+
+def test_an_influent_s_constants_are_edited_as_named_numbers(ui_catalog):
+    """The influent form shows its constants like any unit's, and reading the
+    form back gives the setting the spec holds."""
+    spec = {
+        "format": 2,
+        "units": {
+            "feed": {
+                "kind": "influent",
+                "model": "asm1",
+                "Q": "Q0*(1 + A*sin(2*pi*t))",
+                "composition": {"SNH": 30.0},
+                "constants": {"Q0": 18446.0, "A": 0.2},
+            }
+        }
+    }
+    doc = Flowsheet.from_spec(ui_catalog, spec)
+    rows = forms.rows_for(doc, "feed", model_info)
+    row = next(r for r in rows if r["key"] == "constants")
+    assert [(e["name"], e["value"]) for e in row["value"]] == [("Q0", "18446"), ("A", "0.2")]
+    _, settings = forms.read_rows(doc, "feed", rows)
+    assert settings["constants"] == {"Q0": 18446.0, "A": 0.2}

@@ -58,7 +58,8 @@ written in days still means days on an hourly plant. The catalogue's `Q`, `T` an
 `composition` are `scheduled_number` / `scheduled_species_values`: `_influent`
 builds an `InfluentExpression` when **any** value is an expression and otherwise
 the sampled constant series exactly as before, so every existing spec reads back
-bit-identically. `spec._influent_entry` writes a pattern straight back as its own
+bit-identically (a `constants` setting also makes a pattern, which refuses one
+unread). `spec._influent_entry` writes a pattern straight back as its own
 settings (no `data/` table). **A spec influent's `t` and `Q` are on the plant's
 clock unless its own `units["t"]`, then `time_unit`, says otherwise** (the
 precedence `InfluentExpression` uses): `catalog._influent` reads
