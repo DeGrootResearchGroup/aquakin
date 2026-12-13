@@ -51,6 +51,7 @@ from functools import partial
 import numpy as np
 
 from aquakin.plant.dosing import dose_flow_series
+from aquakin.plant.flow_setpoint import plant_influent_over_times
 from aquakin.plant.units import (
     ApproximateInventoryUnit,
     ComponentInventoryUnit,
@@ -330,16 +331,13 @@ def _total(by_name: dict, q: str) -> float:
     return total
 
 
-def _inflow_terms(plant, t, comps, in_names, content_by_model):
-    """Component carried in by each influent series over the window,
-    ``{influent: {component: g}}``."""
-    from aquakin.plant.influent import influent_over_times
-
+def _inflow_terms(plant, t, comps, in_names, content_by_model, params):
+    """Component carried in by each influent series over the window, read at
+    ``params``, ``{influent: {component: g}}``."""
     inflow = {}
     for name in in_names:
-        series = plant.influents[name]
-        cvec = content_by_model[series.model.name]
-        Q, C, _ = influent_over_times(series, t)
+        cvec = content_by_model[plant.influents[name].model.name]
+        Q, C, _ = plant_influent_over_times(plant, name, t, params)
         inflow[name] = {q: float(np.trapezoid(_flux(Q, C, cvec[q]), t)) for q in comps}
     return inflow
 
@@ -515,7 +513,7 @@ def mass_balance(
         effluent_ports = list(plant.check().dangling_outputs)
     in_names = list(plant.influents) if influent_ports is None else list(influent_ports)
 
-    influents = _inflow_terms(plant, t, comps, in_names, content_by_model)
+    influents = _inflow_terms(plant, t, comps, in_names, content_by_model, params)
     dosing = _dosing_inflow(plant, solution, t, comps, content_by_model, params)
     outlets = _outflow_terms(plant, solution, t, comps, effluent_ports, content_by_model, params)
     units = _accumulation_terms(plant, solution, comps, content_by_model, params)

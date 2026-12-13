@@ -85,7 +85,7 @@ def state_columns(plant, state, units: list[str]) -> dict[str, dict[str, np.ndar
     }
 
 
-def influent_columns(plant, t_native) -> dict[str, np.ndarray]:
+def influent_columns(plant, t_native, params=None) -> dict[str, np.ndarray]:
     """Each influent over time, ``{"<influent>.<Q|T|species>": values}``.
 
     Parameters
@@ -93,13 +93,16 @@ def influent_columns(plant, t_native) -> dict[str, np.ndarray]:
     plant : Plant
     t_native : array-like
         The saved times on the plant's clock, shape ``(n_t,)``.
+    params : array-like, optional
+        The plant's parameters, which an influent's named constants and its
+        temperature offset are read from; its defaults when ``None``.
     """
-    from aquakin.plant.influent import influent_over_times
+    from aquakin.plant.flow_setpoint import plant_influent_over_times
 
     t = np.asarray(t_native, dtype=float)
     columns: dict[str, np.ndarray] = {}
     for name, feed in plant.influents.items():
-        Q, C, T = influent_over_times(feed, t)
+        Q, C, T = plant_influent_over_times(plant, name, t, params)
         columns[f"{name}.Q"] = np.asarray(Q, dtype=float)
         if T is not None:
             columns[f"{name}.T"] = np.asarray(T, dtype=float)

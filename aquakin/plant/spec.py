@@ -886,6 +886,10 @@ def _influent_entry(name, added, clock, refs) -> tuple[dict, dict]:
     laboratory measurements is written as them (``lab``, ``fractions``), which
     ``catalog._influent`` characterizes again, rather than as its states."""
     entry, files = _feed_entry(name, added, clock, refs)
+    # Every influent's entry holds the setting, as a spec written to a file
+    # fills it: a pattern's constants, none for a sampled feed. At its default
+    # it is left out of the fingerprint (written_when_set).
+    entry.setdefault("constants", {})
     record = added._aquakin_lab
     if record is None:
         return entry, files
@@ -923,6 +927,7 @@ def _feed_entry(name, added, clock, refs) -> tuple[dict, dict]:
             "series": None,
             "time_unit": None if "t" in units else own_clock,
             "units": units or None,
+            "constants": dict(added.constants or {}),
         }, {}
 
     # A record's values are written on the plant's clock (its model's units

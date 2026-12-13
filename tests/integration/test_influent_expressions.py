@@ -309,3 +309,177 @@ def test_a_flow_unit_with_no_model_clock_is_refused(clockless_model):
     plain = InfluentExpression(clockless_model, Q="100", composition={"A": "1"}, units={"A": "mmol/L"})
     assert float(plain.at(0.0).Q) == pytest.approx(100.0)
 
+
+
+# ---------------------------------------------------------------------------
+# Named constants: plant parameters an analysis can move
+# ---------------------------------------------------------------------------
+
+# A -> B at k = 0.1 /s in a 100 m3 tank fed 10 m3/s of A following
+# a0 + amp*sin(2*pi*t/10) (the simple model, on its own clock of seconds).
+K_DECAY, V_TANK, Q_FEED, PERIOD = 0.1, 100.0, 10.0, 10.0
+
+
+def _decay_tank(simple_model, **constants):
+    plant = Plant("tank", time_unit="s")
+    plant.add_unit(CSTRUnit("tank", simple_model, V_TANK, ["in"], conditions={"T": 293.15}))
+    feed = InfluentExpression(
+        simple_model,
+        Q="Q0",
+        composition={"A": f"a0 + amp*sin(2*pi*t/{PERIOD:g})"},
+        constants={"Q0": Q_FEED, "a0": 1.0, "amp": 0.5, **constants},
+    )
+    plant.add_influent("feed", feed, to="tank.in")
+    return plant
+
+
+def test_each_constant_is_a_plant_parameter_after_the_temperature_offset(asm1, simple_model):
+    """In the order given, seeded with its value; an influent carrying a
+    temperature has its offset first."""
+    plant = _decay_tank(simple_model)
+    names = [n for n in plant.parameter_names() if n.startswith("feed.")]
+    assert names == ["feed.Q0", "feed.a0", "feed.amp"]
+    defaults = plant.default_parameters()
+    assert [float(defaults[plant.parameter_index(n)]) for n in names] == [Q_FEED, 1.0, 0.5]
+
+    warm = _tank(
+        asm1,
+        InfluentExpression(asm1, Q="Q0", composition=FEED, T=288.15, constants={"Q0": 2000.0}),
+    )
+    assert [n for n in warm.parameter_names() if n.startswith("feed.")] == [
+        "feed.T_offset",
+        "feed.Q0",
+    ]
+
+
+def test_the_derivative_by_an_amplitude_is_the_closed_form(simple_model):
+    """``dA/dt = (Q/V)(A_in(t) - A) - k A`` is linear, so its sensitivity to
+    the amplitude obeys ``dS/dt = (Q/V) sin(w t) - lam S`` (``lam = Q/V + k``),
+    with ``S(t) = (Q/V)(lam sin(w t) - w cos(w t) + w e^(-lam t)) / (lam^2 + w^2)``
+    from ``S(0) = 0``."""
+    plant = _decay_tank(simple_model)
+    y0 = plant.initial_state().at[0].set(0.0).at[1].set(0.0)
+    times = np.array([0.0, 4.0, 12.5, 20.0])
+    i = plant.parameter_index("feed.amp")
+
+    def tank_a(params):
+        solution = plant.solve((0.0, 20.0), params=params, y0=y0, t_eval=times, rtol=1e-10)
+        return solution.state[:, 0]
+
+    sensitivity = np.asarray(jax.jacrev(tank_a)(plant.default_parameters())[:, i])
+    lam, w, d = Q_FEED / V_TANK + K_DECAY, 2 * np.pi / PERIOD, Q_FEED / V_TANK
+    expected = d * (lam * np.sin(w * times) - w * np.cos(w * times) + w * np.exp(-lam * times))
+    np.testing.assert_allclose(sensitivity, expected / (lam**2 + w**2), rtol=1e-6, atol=1e-10)
+
+
+def test_a_steady_state_moves_with_a_constant_by_the_closed_form(simple_model):
+    """With no amplitude the tank settles at ``A = Q a0 / (Q + k V)``, so
+    ``dA/dQ0 = a0 k V / (Q + k V)^2`` and ``dA/da0 = Q / (Q + k V)``."""
+    plant = _decay_tank(simple_model, amp=0.0)
+    params = plant.default_parameters()
+    state = plant.steady_state(params, tol=1e-12).state
+    denominator = Q_FEED + K_DECAY * V_TANK
+    assert float(state[0]) == pytest.approx(Q_FEED / denominator, rel=1e-8)
+    s = plant.steady_state_sensitivity(
+        params, state=state, output_fn=lambda y: y[0], wrt=["feed.Q0", "feed.a0"]
+    )
+    expected = [[K_DECAY * V_TANK / denominator**2, Q_FEED / denominator]]
+    np.testing.assert_allclose(np.asarray(s), expected, rtol=1e-7)
+
+
+def test_a_vector_without_the_influent_s_block_reads_the_constants_given(simple_model):
+    """A kinetic-only vector holds no slot for the influent, so its
+    expressions read the values given (and a temperature gets no offset)."""
+    from aquakin.plant.flow_setpoint import influent_stream
+
+    plant = _decay_tank(simple_model, amp=0.0, a0=2.0)
+    kinetic = plant.default_parameters()[: simple_model.n_params]
+    full = plant.parameter_values({"feed.a0": 3.0})
+    assert float(influent_stream(plant, "feed", 0.0, kinetic, None).C[0]) == 2.0
+    assert float(influent_stream(plant, "feed", 0.0, full, None).C[0]) == 3.0
+
+
+def test_the_reports_read_the_constants_the_solve_did(simple_model):
+    """The influent a run's saved columns, chart and mass balance report is
+    the one the solve was fed, at the run's parameters, not the constants given."""
+    from aquakin.plant.charts import solution_table
+    from aquakin.plant.saved.saving import influent_columns
+
+    plant = _decay_tank(simple_model)
+    params = plant.parameter_values({"feed.Q0": 4.0, "feed.amp": 0.2})
+    times = np.linspace(0.0, 10.0, 11)
+    solution = plant.solve((0.0, 10.0), params=params, t_eval=times)
+    a_in = 1.0 + 0.2 * np.sin(2 * np.pi * times / PERIOD)
+
+    columns = influent_columns(plant, times, params)
+    np.testing.assert_allclose(columns["feed.Q"], 4.0)
+    np.testing.assert_allclose(columns["feed.A"], a_in, rtol=1e-12)
+    table = solution_table(solution, ["feed"], ["Q", "A"], params)
+    np.testing.assert_allclose(np.asarray(table["columns"]["feed.Q"]), 4.0)
+    # The tank passes the flow it is fed.
+    np.testing.assert_allclose(np.asarray(plant.stream(solution, "tank.out", params).Q), 4.0)
+
+
+def test_a_mass_balance_closes_at_the_constants_the_solve_read(asm1):
+    """Read at the constants given, the inflow would be half the one solved."""
+    plant = _tank(asm1, InfluentExpression(asm1, Q="Q0", composition=FEED, constants={"Q0": 2000.0}))
+    params = plant.parameter_values({"feed.Q0": 4000.0})
+    solution = plant.solve((0.0, 0.5), params=params, t_eval=np.linspace(0.0, 0.5, 401))
+    balance = plant.mass_balance(solution, params=params, components=["COD", "N"])
+    assert balance.closed(rtol=1e-3), balance.summary()
+
+
+def test_a_check_before_the_solve_reads_the_constants_it_is_given(make_small_sbr_plant):
+    """A batch-fed SBR compares its feed with its fill schedule before the
+    solve: at a fill flow the parameters move off the schedule, it refuses."""
+    plant = make_small_sbr_plant("batch")
+    sbr = plant.units["sbr"]
+    fed = Plant("fed", time_unit="s")
+    fed.add_unit(sbr)
+    fed.add_influent(
+        "feed",
+        InfluentExpression(
+            sbr.model,
+            Q="q*(1 - step(mod(t, 27) - 5))",
+            composition={"A": 1.0},
+            constants={"q": 10.0},
+        ),
+        to="sbr.feed",
+    )
+    fed.solve(t_span=(0.0, 1.0))
+    with pytest.raises(ValueError, match=r"has feed='batch', but its inlet delivers Q=7"):
+        fed.solve(t_span=(0.0, 1.0), params=fed.parameter_values({"feed.q": 7.0}))
+
+
+def test_what_is_refused_of_a_constant(asm1):
+    with pytest.raises(ValueError, match="no expression of the influent reads the constant 'B'"):
+        InfluentExpression(asm1, Q="A", constants={"A": 1.0, "B": 2.0})
+    with pytest.raises(ValueError, match="'T_offset' has the name of the influent's"):
+        InfluentExpression(asm1, Q="T_offset", constants={"T_offset": 1.0})
+    # A name the expression language already has is no constant's.
+    for name in ("t", "pi", "sin"):
+        with pytest.raises(ValueError, match=f"the constant '{name}' takes a name the expression"):
+            InfluentExpression(asm1, Q=f"1 + {name}", constants={name: 1.0})
+
+
+def test_constants_round_trip_through_a_spec(tmp_path, simple_model):
+    plant = _decay_tank(simple_model)
+    spec = plant.to_spec(tmp_path / "flowsheet.yaml")
+    assert spec["units"]["feed"]["constants"] == {"Q0": Q_FEED, "a0": 1.0, "amp": 0.5}
+    rebuilt = Plant.from_spec(tmp_path / "flowsheet.yaml")
+    assert rebuilt.parameter_names() == plant.parameter_names()
+    np.testing.assert_array_equal(rebuilt.default_parameters(), plant.default_parameters())
+
+
+
+def test_a_spec_refuses_constants_beside_a_table(tmp_path, simple_model):
+    import yaml
+
+    plant = _decay_tank(simple_model)
+    plant.to_spec(tmp_path / "flowsheet.yaml")
+    doc = yaml.safe_load((tmp_path / "flowsheet.yaml").read_text())
+    entry = doc["units"]["feed"]
+    entry.update(series="feed.csv", Q=None, composition={})
+    (tmp_path / "flowsheet.yaml").write_text(yaml.safe_dump(doc))
+    with pytest.raises(ValueError, match="nor units or constants"):
+        Plant.from_spec(tmp_path / "flowsheet.yaml")

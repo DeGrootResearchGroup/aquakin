@@ -224,7 +224,7 @@ def adjoint_trajectory(
     t0, t1, t_eval_native, time_factor = _native_window(
         self, t_span, t_eval, opts["time_unit"], None
     )
-    if _window_events(self, None, t0, t1, time_factor) is not None:
+    if _window_events(self, None, t0, t1, time_factor, params) is not None:
         raise ValueError(
             "adjoint_trajectory does not support a plant with located events "
             "(an SBR cycle): the discrete adjoint runs one unsegmented solve."

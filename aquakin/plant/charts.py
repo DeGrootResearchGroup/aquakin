@@ -85,7 +85,7 @@ def solution_table(solution: PlantSolution, streams, channels, params=None) -> d
     units: dict = {}
     for stream in streams:
         if stream in plant.influents:
-            values, known = _influent(plant, solution, stream, channels)
+            values, known = _influent(plant, solution, stream, channels, params)
         else:
             _, values, known = channel_series(plant, solution, params, stream, list(channels))
         for channel, v in values.items():
@@ -99,16 +99,17 @@ def solution_table(solution: PlantSolution, streams, channels, params=None) -> d
     }
 
 
-def _influent(plant, solution, name: str, channels) -> tuple[dict, dict]:
-    """An influent's ``channels`` over a solution and the plant's units for
-    them: its flow, temperature and species, as saved results hold it.
+def _influent(plant, solution, name: str, channels, params) -> tuple[dict, dict]:
+    """An influent's ``channels`` over a solution, read at ``params``, and the
+    plant's units for them: its flow, temperature and species, as saved results
+    hold it.
 
     Raises
     ------
     KeyError
         For any other channel.
     """
-    every = influent_columns(plant, solution.t_native)
+    every = influent_columns(plant, solution.t_native, params)
     values = {}
     for channel in channels:
         column = f"{name}.{channel_name(channel)}"
