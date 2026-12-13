@@ -308,32 +308,79 @@ def test_calibrate_fits_the_dispersion_number_from_a_probe_inside_the_reactor(
 # --- forward sensitivity --------------------------------------------------------
 
 
+#: The reference solves of ``test_solve_sensitivity_matches_a_central_difference``
+#: and the fourth-order difference's relative step: see that test.
+REFERENCE = aquakin.SolverSettings(rtol=1e-11, atol=1e-16)
+REFERENCE_STEP = 3e-3
+
+
+@pytest.fixture(scope="module")
+def reference_profiles(simple_model):
+    """``A`` in every cell at ``T_OBS``, solved at ``REFERENCE``: at ``(K, D)``
+    and at the four points of a fourth-order difference in each of ``k`` and the
+    dispersion number. Solved once for both readings (outlet and probe)."""
+
+    def profile(k, d):
+        sol = reactor(simple_model, d, settings=REFERENCE).solve(
+            C0, (0.0, 60.0), T_OBS, params=jnp.array([k])
+        )
+        return np.asarray(sol.profile[..., 0]), np.asarray(sol.x)
+
+    steps = (-2, -1, 1, 2)
+    return {
+        "at": profile(K, D),
+        "k": [profile(K + i * REFERENCE_STEP * K, D) for i in steps],
+        "d": [profile(K, D + i * REFERENCE_STEP * D) for i in steps],
+    }
+
+
 @pytest.mark.parametrize("position", [None, 0.5])
-def test_solve_sensitivity_matches_a_central_difference(simple_model, position):
+def test_solve_sensitivity_matches_a_central_difference(
+    simple_model, reference_profiles, position
+):
     """``dC/dtheta`` for ``k`` and the dispersion number, at the outlet and at a
     probe, against a central difference over reactors built with each value.
-    Both sides are solved at ``rtol=1e-10``: at the default ``rtol`` each carries
-    solver error near 1e-4 relative, which would hide a wrong derivative of that
-    size. With step 1e-5 the difference then agrees to about 1e-7."""
+
+    The sensitivity is solved at ``rtol=1e-10``: at the default ``rtol`` it
+    carries solver error near 1e-4 relative, which would hide a wrong
+    derivative of that size. The reference is computed far below that error:
+    the fourth-order difference, step ``REFERENCE_STEP`` relative, of solves at
+    ``rtol=1e-11``. Its truncation error (~h^4) is about 1e-11 of the
+    sensitivity's peak, and its solver noise at most about
+    ``2 * 1e-11 * C / h``, 4e-8 absolute or 1e-7 of the dispersion number's
+    peak, if the two sides' step sequences were unrelated. The comparison is
+    therefore relative to each series' peak as well as to each value: the
+    dispersion number's sensitivity at the probe crosses zero (one value is
+    2e-3 of its peak), where no solve controls the relative error.
+    Measured: the sensitivity agrees with the reference to 9e-11 of the peak.
+    The concentrations are compared against the tighter solve, at two decades
+    above ``rtol=1e-10`` (measured: 1.1e-10). The probe's reference reads the
+    cells by linear interpolation between their centres, as ``at`` documents.
+    """
     tight = aquakin.SolverSettings(rtol=1e-10, atol=1e-13)
+    built = reactor(simple_model, settings=tight)
+    read = built if position is None else built.at(position)
 
-    def read(d=D):
-        built = reactor(simple_model, d, settings=tight)
-        return built if position is None else built.at(position)
+    def at_values(profile_and_x):
+        profile, x = profile_and_x
+        if position is None:
+            return profile[:, -1]
+        return np.array([np.interp(position, x, row) for row in profile])
 
-    def at_values(k, d):
-        sol = read(d).solve(C0, (0.0, 60.0), T_OBS, params=jnp.array([k]))
-        return np.asarray(sol.C[:, 0])
+    def fourth_order(points, h):
+        a, b, c, d = (at_values(p) for p in points)
+        return (a - 8 * b + 8 * c - d) / (12 * h)
 
-    sol, S = read().solve_sensitivity(
+    sol, S = read.solve_sensitivity(
         C0, (0.0, 60.0), T_OBS, params=jnp.array([K]), sens_params=["A_to_B.k", "dispersion_number"]
     )
     assert S.shape == (len(T_OBS), 2, 2)
-    np.testing.assert_allclose(sol.C[:, 0], at_values(K, D), rtol=1e-8)
-    by_k = central_difference(lambda k: at_values(k, D), K, 1e-5)
-    by_d = central_difference(lambda d: at_values(K, d), D, 1e-5)
-    np.testing.assert_allclose(S[:, 0, 0], by_k, rtol=1e-5)
-    np.testing.assert_allclose(S[:, 0, 1], by_d, rtol=1e-5)
+    np.testing.assert_allclose(sol.C[:, 0], at_values(reference_profiles["at"]), rtol=1e-8)
+    by_k = fourth_order(reference_profiles["k"], REFERENCE_STEP * K)
+    by_d = fourth_order(reference_profiles["d"], REFERENCE_STEP * D)
+    for column, by in ((0, by_k), (1, by_d)):
+        peak = np.max(np.abs(by))
+        np.testing.assert_allclose(S[:, 0, column], by, rtol=1e-7, atol=1e-7 * peak)
 
 
 def test_tanks_in_series_sensitivity_matches_the_cascade_closed_form(simple_model):
