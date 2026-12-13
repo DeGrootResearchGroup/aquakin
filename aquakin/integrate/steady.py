@@ -1004,6 +1004,12 @@ def arclength_continuation_solve(
     correction on the traced branch is second order in the step, a small
     fraction of it.
 
+    The returned ``state`` is differentiable with respect to ``params_target``
+    in both AD directions (``jax.jacfwd`` / ``jax.grad`` through the call): the
+    path is traced on the inputs' values, and the state carries the
+    implicit-function derivative at the target. It does not trace under
+    ``jax.jit``, whose step control reads Python floats.
+
     Returns
     -------
     ArclengthResult
@@ -1011,21 +1017,11 @@ def arclength_continuation_solve(
     ptc_kwargs = dict(ptc_kwargs or {})
     tol = float(ptc_kwargs.get("tol", tol))
     nonneg = ptc_kwargs.get("nonneg", nonneg)
-    # The path is traced on the parameters' values: its step control reads them
-    # as Python floats, and the state it reaches carries its derivative through
-    # the implicit-function rule at ``params_target`` (``_result``), not through
-    # the loop. ``params_target`` keeps its tangent for that rule alone.
-    params_target_in = params_target
-    params_known, params_target, y_known = jax.lax.stop_gradient(
-        (params_known, params_target, y_known)
-    )
-    scale = jnp.maximum(jnp.abs(y_known), 1.0e-3) if scale is None else jax.lax.stop_gradient(scale)
+    params_known, dtheta, z, scale = _path_values(params_known, params_target, y_known, scale)
     if kernels is None:
         corrector, tangent, init_tangent = make_arclength_kernels(rhs, scale, ptc_kwargs)
     else:
         corrector, tangent, init_tangent = kernels
-    dtheta = params_target - params_known
-    z = jnp.asarray(y_known) / scale
     mask = nonneg_mask(nonneg, int(z.shape[0]))
     s = 0.0
     tz, ts = init_tangent(z, params_known, dtheta)
@@ -1077,7 +1073,7 @@ def arclength_continuation_solve(
     def _result(state, res, status, smax, step):
         y_star = jax.lax.stop_gradient(state)
         return ArclengthResult(
-            _ift_state(rhs, None, y_star, params_target_in),
+            _ift_state(rhs, None, y_star, params_target),
             res,
             status,
             float(smax),
@@ -1129,6 +1125,28 @@ def arclength_continuation_solve(
         dsig = min(dsig * ds_grow, dsigma_max)
     st, sm = ("past_fold", fold_hit[1]) if fold_hit[0] else ("failed", s_max)
     return _result(scale * z, last_rF, st, sm, max_steps)
+
+
+def _path_values(params_known, params_target, y_known, scale):
+    """The values an arclength path is traced on, detached from any derivative.
+
+    The path's step control reads them as Python floats, so it cannot run on
+    traced values; the state it reaches carries its derivative through the
+    implicit-function rule at ``params_target`` instead (``_ift_state``), which
+    the caller applies to the traced ``params_target``.
+
+    Returns
+    -------
+    (params_known, dtheta, z, scale)
+        The known point's parameters, the step ``params_target - params_known``,
+        the known state scaled by ``scale``, and ``scale`` (by default
+        ``max(|y_known|, 1e-3)``).
+    """
+    params_known, params_target, y_known = jax.lax.stop_gradient(
+        (params_known, params_target, jnp.asarray(y_known))
+    )
+    scale = jnp.maximum(jnp.abs(y_known), 1.0e-3) if scale is None else jax.lax.stop_gradient(scale)
+    return params_known, params_target - params_known, y_known / scale, scale
 
 
 def _onto_target(corrector, path, zc, sc, *, iters, tol, mask):
