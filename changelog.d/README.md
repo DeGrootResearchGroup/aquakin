@@ -24,6 +24,26 @@ link to issue #742), or, when there is no issue, `+` and a short slug
 (`+calibrate-scales-the-mse-objective.fixed.md`). Two changes for the same issue
 and type use `742.fixed.md` and `742.fixed.1.md`.
 
+## Never overwrite a fragment
+
+A fragment that is already on `main` belongs to an earlier change: writing a
+second entry into it drops the first from the release notes. Add
+`<name>.<type>.<n>.md` instead, with the next free `<n>`. The `test integrity`
+CI job (`scripts/check_changelog_fragments.py`; run it locally with
+`--base origin/main`) refuses a branch that modifies a fragment its merge base
+has. Adding a fragment and deleting one (as `towncrier build` does at release)
+pass.
+
+To change an existing entry's text on purpose (a correction, a reworded entry),
+name each fragment in a `Changelog-Edit:` trailer at the end of a commit
+message of the branch:
+
+```text
+Reword the #742 entry
+
+Changelog-Edit: changelog.d/742.fixed.md
+```
+
 ## Content
 
 Write the entry as one Markdown list item without its leading `- `: the text a
