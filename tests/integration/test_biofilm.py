@@ -470,3 +470,29 @@ def test_a_solve_result_carries_no_convergence_verdict(simple_model, uniform_con
 def test_64bit_precision_enabled():
     import jax
     assert jax.config.x64_enabled
+
+
+@pytest.mark.slow  # ~35 s: three eager PTC solves of the layered biofilm and one IFT gradient
+def test_steady_state_gradient_reaches_a_condition_field(math_functions_model):
+    """The steady bulk's derivative with respect to the depth condition ``z``
+    (which attenuates the photolysis of A) matches a central difference (step
+    1e-5); it was exactly 0 when the fields were closed over."""
+    net = math_functions_model
+    feed = jnp.zeros(net.n_species).at[net.species_index["A"]].set(1.0)
+
+    r = _reactor(
+        net, aquakin.SpatialConditions.uniform(z=0.25, T=293.15), n_layers=2, feed=feed,
+        dilution_rate=2.0,
+    )
+    C0 = jnp.full((3, net.n_species), 0.5)
+
+    def bulk_A(z):
+        cond = aquakin.SpatialConditions.uniform(z=z, T=293.15)
+        return r.steady_state(
+            C0, net.default_parameters(), conditions=cond, warmup=0.0, rtol=1e-12
+        ).C[0, 0]
+
+    h = 1e-5
+    fd = (float(bulk_A(0.25 + h)) - float(bulk_A(0.25 - h))) / (2 * h)
+    assert abs(fd) > 1e-3  # z does move the bulk, so a zero gradient would fail
+    assert float(jax.grad(bulk_A)(0.25)) == pytest.approx(fd, rel=1e-5)

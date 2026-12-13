@@ -17,6 +17,7 @@ from aquakin.integrate.finite_volume import (
     divergence,
     green_gauss_gradient,
     limited_upwind_flux,
+    positivity_bounded_increment,
     robin_face_value,
     upwind_flux,
     van_albada_slope,
@@ -180,6 +181,51 @@ def test_van_albada_slope_is_the_central_mean_near_a_flat_region():
     ``(1/2, 1/2)`` -- the property an implicit solver's Newton iteration needs there."""
     grads = jax.grad(lambda a, b: van_albada_slope(a, b, 1e-9), argnums=(0, 1))(0.0, 0.0)
     np.testing.assert_allclose([float(g) for g in grads], [0.5, 0.5], rtol=1e-15)
+
+
+def test_positivity_bound_matches_hand_values():
+    """Unchanged up to half the cell's magnitude; beyond it
+    ``sign(d) (|C| - C^2 / (4 |d|))``, below the magnitude; zero from an empty cell."""
+    step = jnp.array([0.3, -0.5, 1.0, -3.0, 0.7, 0.0, -2.0])
+    centre = jnp.array([1.0, 1.0, 1.0, 1.0, 0.0, 0.0, -1.0])
+    # The last: a negative cell (a solver's overshoot) is bounded by its magnitude.
+    expected = [0.3, -0.5, 0.75, -(1.0 - 1.0 / 12.0), 0.0, 0.0, -(1.0 - 1.0 / 8.0)]
+    np.testing.assert_allclose(
+        positivity_bounded_increment(step, centre), expected, rtol=1e-15, atol=0
+    )
+
+
+def test_positivity_bound_is_continuously_differentiable_at_its_onset():
+    """Value and both partial derivatives agree on either side of ``|d| = C / 2``,
+    and at ``d = C = 0`` the derivative is the unbounded increment's ``(1, 0)``."""
+    partials = jax.grad(positivity_bounded_increment, argnums=(0, 1))
+    for step in (0.5, -0.5):
+        below = partials(step * (1 - 1e-9), 1.0)
+        above = partials(step * (1 + 1e-9), 1.0)
+        np.testing.assert_allclose(above, below, rtol=0, atol=1e-8)
+        assert float(positivity_bounded_increment(step * (1 + 1e-9), 1.0)) == pytest.approx(
+            step, rel=1e-8
+        )
+    np.testing.assert_allclose(partials(0.0, 0.0), (1.0, 0.0), rtol=0, atol=0)
+
+
+def test_positive_limited_flux_carries_nothing_out_of_an_empty_cell():
+    """A cell at zero behind a steep fall, with gradients below ``epsilon``: unbounded,
+    the central reconstruction carries a negative face value into it from upwind and
+    a positive one out of it; bounded, both are zero, so the cell cannot go negative."""
+    grid = Grid1D.uniform(4.0, 4)
+    cells = jnp.array([[1e-3], [1e-6], [0.0], [1e-3]])
+    left, right = jnp.array([2e-3]), jnp.array([1e-3])
+    gradient = green_gauss_gradient(cells, grid, left, right)
+    plain = limited_upwind_flux(cells, jnp.ones(5), grid, left, right, gradient, 1.0)
+    bounded = limited_upwind_flux(
+        cells, jnp.ones(5), grid, left, right, gradient, 1.0, positive=True
+    )
+    assert float(plain[2, 0]) < 0.0 and float(plain[3, 0]) > 0.0
+    np.testing.assert_allclose(bounded[3], [0.0], rtol=0, atol=0)
+    assert 0.0 <= float(bounded[2, 0]) <= 2e-6
+    # The boundary faces carry the boundary values, which the bound does not touch.
+    np.testing.assert_array_equal(bounded[jnp.array([0, 4])], plain[jnp.array([0, 4])])
 
 
 @pytest.mark.parametrize("velocity", [0.8, -0.8])

@@ -16,6 +16,7 @@ as themselves.
 from __future__ import annotations
 
 import re
+from collections.abc import Hashable
 from typing import Any
 
 import yaml
@@ -30,7 +31,31 @@ class Yaml12Loader(yaml.SafeLoader):
     silently turn a species named ``NO`` into ``False`` or a concentration into
     text. Here booleans are ``true``/``false`` only, integers are decimal (or
     ``0o``/``0x``), floats include ``1e-5``, and dates stay text.
+
+    A mapping that repeats a key is refused: the safe loader would keep the
+    last of two equal keys without a word, so a unit setting given twice, a
+    unit id pasted twice or a stoichiometry naming a species twice would read
+    as whichever came last.
     """
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict:
+        if isinstance(node, yaml.MappingNode):
+            seen: dict = {}
+            for key_node, _ in node.value:
+                if key_node.tag == "tag:yaml.org,2002:merge":
+                    continue  # ``<<:`` merges are overridden by explicit keys by design
+                key = self.construct_object(key_node, deep=True)
+                if not isinstance(key, Hashable):
+                    continue  # the safe loader refuses an unhashable key itself
+                if key in seen:
+                    raise yaml.constructor.ConstructorError(
+                        "while constructing a mapping",
+                        node.start_mark,
+                        f"found duplicate key {key!r} (first given on line {seen[key].line + 1})",
+                        key_node.start_mark,
+                    )
+                seen[key] = key_node.start_mark
+        return super().construct_mapping(node, deep=deep)
 
 
 _SCALAR_TAGS = (
@@ -92,7 +117,8 @@ def load_yaml(text: str) -> Any:
     Raises
     ------
     yaml.YAMLError
-        If the text is not valid YAML.
+        If the text is not valid YAML, or a mapping in it repeats a key (the
+        message names the key and both lines).
 
     Examples
     --------

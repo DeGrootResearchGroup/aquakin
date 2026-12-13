@@ -62,7 +62,7 @@ def _studies(folder: Traversable) -> list[dict]:
     found = []
     for entry in sorted(studies.iterdir(), key=lambda e: e.name):
         if (entry / STUDY_FILE).is_file():
-            study = load_yaml((entry / STUDY_FILE).read_text())["study"]
+            study = load_yaml((entry / STUDY_FILE).read_text(encoding="utf-8"))["study"]
             found.append(
                 {
                     "name": entry.name,
@@ -93,7 +93,7 @@ def project_templates() -> list[dict]:
     """
     listed = []
     for name, folder in _templates().items():
-        spec = load_yaml((folder / SPEC_FILE).read_text())
+        spec = load_yaml((folder / SPEC_FILE).read_text(encoding="utf-8"))
         listed.append(
             {
                 "name": name,

@@ -65,6 +65,20 @@ needs the reactor to carry its own inputs (the axial reactors' `inlet=`).
 sensitivity (`diffrax.RecursiveCheckpointAdjoint`) is the default for parameter
 estimation — memory-efficient for the long integration times of reactors.
 
+**The stage root finder is diffrax's `VeryChord` unless the solve opts in.**
+`IntegratorConfig(persistent_newton=True)` swaps in a persistent `StageChord`
+(`integrate/_solver.py`), which keeps iterating while the chord contracts
+instead of giving up after two iterations. Keep it opt-in: it changes the steps
+every stiff solve takes (it moved golden numbers and tolerance-edge tests), and
+a stage it lets converge near depletion can be followed by one whose first
+iterate is NaN in a model without `clip_negative_states`, which reverse mode
+through `RecursiveCheckpointAdjoint` cannot differentiate (optimistix's
+implicit JVP raises on it). It travels as the solver object
+`configured_solver(integrator)` gives, through every path that honours
+`IntegratorConfig.solver`; `build_implicit_solver` gives it the decoupled
+Newton tolerance and carries it into the coloured and discrete-adjoint root
+finders, so do not thread a separate flag.
+
 **Adjoint choice and forward-mode AD.** A reactor takes one `settings=SolverSettings(...)`
 (not loose `rtol=`/`atol=`/`integrator=`/`diff=`, nor `adjoint=`); its diffrax adjoint
 comes from `settings.diff` (`reactor_adjoint`). The default `RecursiveCheckpointAdjoint` is

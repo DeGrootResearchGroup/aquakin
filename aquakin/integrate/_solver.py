@@ -8,6 +8,7 @@ Not part of the public API; ``aquakin.integrate._common`` re-exports every name.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import math
 import warnings
 from collections.abc import Callable, Mapping
@@ -18,6 +19,8 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
+import optimistix as optx
+from diffrax._root_finder._verychord import _small as _chord_small
 
 from aquakin.core.model import CompiledModel
 from aquakin.core.tolerance import default_atol
@@ -25,6 +28,9 @@ from aquakin.core.tracing import is_traced
 from aquakin.integrate._config import (
     FORWARD_DIFF,
     FORWARD_REACTOR_REMEDY,
+    PERSISTENT_NEWTON_PLANT_INTEGRATOR,
+    PERSISTENT_NEWTON_REACTOR_SETTINGS,
+    IntegratorConfig,
     SolverAttributes,
     SolverSettings,
 )
@@ -202,8 +208,12 @@ def step_budget_message(max_steps, what: str) -> str:
         "bug. Try, in order: (1) warm-start from a settled state -- for a "
         "plant, pass y0 from plant.run_to_steady_state (or a previous run); "
         "(2) loosen rtol (the default atol already auto-scales to the state "
-        "magnitudes); or (3) raise max_steps. If none help, the model may be "
-        "genuinely unstable at these parameters/inputs."
+        "magnitudes); or (3) raise max_steps. If the step size collapsed where "
+        "a rate turns sharply (an ion driven onto its solubility, say), let "
+        "each implicit stage keep iterating while it converges: build a "
+        f"reactor with {PERSISTENT_NEWTON_REACTOR_SETTINGS}, or pass "
+        f"{PERSISTENT_NEWTON_PLANT_INTEGRATOR} to Plant.solve. If none help, "
+        "the model may be genuinely unstable at these parameters/inputs."
     )
 
 
@@ -513,7 +523,7 @@ def init_solver_settings(reactor: SolverAttributes, model, settings: SolverSetti
     reactor.max_steps = int(integrator.max_steps)
     reactor.order = int(integrator.order)
     reactor.factormax = integrator.factormax
-    reactor.solver = integrator.solver
+    reactor.solver = configured_solver(integrator)
 
 
 def validate_C0_params(model, C0, params):
@@ -552,6 +562,102 @@ def _check_finite_entries(what: str, values, names) -> None:
 # ~1e-6).
 NEWTON_TOL_FACTOR = 10.0
 
+
+class StageChord(diffrax.VeryChord):
+    """:class:`diffrax.VeryChord` that can keep iterating while the iteration
+    contracts (``persistent=True``, the opt-in
+    ``IntegratorConfig(persistent_newton=True)``).
+
+    diffrax's own test reports a failure from the second iteration on whenever
+    the convergence test is not yet met, however fast the iteration contracts,
+    and the root find stops at the first failure reported, so it takes at most
+    two iterations whatever ``root_find_max_steps`` says. A stage whose second
+    correction is still above ``kappa`` is rejected even when it contracts by
+    orders of magnitude per iteration. Near a state where a rate turns sharply
+    -- a dissolved ion driven onto its solubility, where the rate Jacobian
+    grows like the inverse of the ion's concentration -- that happens at every
+    representable step size: the controller shrinks the step until it rounds
+    to zero against ``t`` and the solve never advances.
+
+    With ``persistent=True`` the iteration stops when the estimated remaining
+    error ``diffsize * rate / (1 - rate)`` falls below ``kappa`` (converged),
+    fails when it stops contracting (``rate >= 1``, or a non-finite rate), and
+    otherwise takes another iteration, up to the solver's
+    ``root_find_max_steps``, after which the stage fails as not converged. A
+    stage that converged within two iterations ends exactly as before, but the
+    stages that now converge change which steps the solve takes. With
+    ``persistent=False`` (the default) it is diffrax's ``VeryChord``.
+
+    Only :meth:`terminate` differs from the parent.
+    """
+
+    persistent: bool = eqx.field(static=True, default=False)
+
+    def terminate(self, fn, y, args, options, state, tags):
+        """Decide whether the chord iteration stops, and how.
+
+        Returns
+        -------
+        terminate : jax.Array
+            ``True`` once the iteration has converged, stopped contracting or
+            its linear solve failed.
+        result : optimistix.RESULTS
+            ``successful`` unless the linear solve failed or the iteration
+            stopped contracting (``nonlinear_divergence``).
+        """
+        if not self.persistent:
+            return super().terminate(fn, y, args, options, state, tags)
+        at_least_two = state.step >= 2
+        rate = state.diffsize / state.diffsize_prev
+        factor = state.diffsize * rate / (1 - rate)
+        small = _chord_small(state.diffsize)
+        diverged = jnp.invert(jnp.isfinite(rate)) | (rate >= 1)
+        converged = (factor > 0) & (factor < self.kappa)
+        terminate = at_least_two & (small | diverged | converged)
+        terminate_result = optx.RESULTS.where(
+            at_least_two & jnp.invert(small) & diverged,
+            optx.RESULTS.nonlinear_divergence,
+            optx.RESULTS.successful,
+        )
+        linsolve_fail = state.result != optx.RESULTS.successful
+        result = optx.RESULTS.where(linsolve_fail, state.result, terminate_result)
+        return linsolve_fail | terminate, result
+
+
+def _persistent(solver) -> bool:
+    """Whether ``solver`` is the opt-in persistent-Newton canonical solver."""
+    return (
+        isinstance(solver, diffrax.AbstractImplicitSolver)
+        and isinstance(solver.root_finder, StageChord)
+        and solver.root_finder.persistent
+    )
+
+
+def configured_solver(integrator: IntegratorConfig) -> diffrax.AbstractSolver | None:
+    """The solver object an :class:`IntegratorConfig` asks for.
+
+    ``integrator.solver`` when given; otherwise ``None`` (the canonical solver
+    of ``order``, built by :func:`build_implicit_solver`), unless
+    ``persistent_newton`` is set: then the canonical solver of ``order`` with a
+    persistent :class:`StageChord`. Its tolerances are placeholders (diffrax
+    copies the step controller's); :func:`build_implicit_solver` replaces the
+    root finder with one at the decoupled per-stage tolerance, as for the
+    default solver, so it reaches every solve that honours ``solver``.
+
+    Parameters
+    ----------
+    integrator : IntegratorConfig
+
+    Returns
+    -------
+    diffrax.AbstractSolver or None
+    """
+    if not integrator.persistent_newton:
+        return integrator.solver
+    rf = diffrax.with_stepsize_controller_tols(StageChord)(persistent=True)
+    return _canonical_solver(integrator.order)(root_finder=rf)
+
+
 # The fixed set of ESDIRK orders any implicit solve may use, keyed by order. This
 # is the ONLY place aquakin constructs a diffrax ESDIRK solver *object*: every
 # solve path gets its solver from build_implicit_solver, which builds from this
@@ -559,6 +665,13 @@ NEWTON_TOL_FACTOR = 10.0
 # (Kvaerno5 is the robust default; Kvaerno3 does less linear algebra per step).
 # Enforced by tests/unit/test_solver_config_single_source.py.
 _CANONICAL_SOLVERS = {3: diffrax.Kvaerno3, 5: diffrax.Kvaerno5}
+
+
+def _canonical_solver(order):
+    """The canonical ESDIRK class of ``order``, refusing any other order."""
+    if order not in _CANONICAL_SOLVERS:
+        raise ValueError(f"order must be one of {sorted(_CANONICAL_SOLVERS)}; got {order!r}.")
+    return _CANONICAL_SOLVERS[order]
 
 
 def build_implicit_solver(
@@ -614,20 +727,24 @@ def build_implicit_solver(
         Ignored when ``colored_root_finder`` is given (that root finder carries
         its own solver).
     """
+    persistent = _persistent(solver)
     if colored_root_finder is not None:
         rf = colored_root_finder
+        if persistent:
+            rf = dataclasses.replace(rf, persistent=True)
     else:
         rf_kw = {} if linear_solver is None else {"linear_solver": linear_solver}
-        rf = diffrax.VeryChord(
+        rf_cls = StageChord if persistent else diffrax.VeryChord
+        if persistent:
+            rf_kw["persistent"] = True
+        rf = rf_cls(
             rtol=NEWTON_TOL_FACTOR * rtol,
             atol=NEWTON_TOL_FACTOR * jnp.asarray(atol),  # pyright: ignore[reportArgumentType] -- diffrax annotates atol as float, but a per-species array is what its tolerance check broadcasts against
             **rf_kw,
         )
     if solver is None:
-        if order not in _CANONICAL_SOLVERS:
-            raise ValueError(f"order must be one of {sorted(_CANONICAL_SOLVERS)}; got {order!r}.")
-        return _CANONICAL_SOLVERS[order](root_finder=rf)
-    if force_root_finder or colored_root_finder is not None:
+        return _canonical_solver(order)(root_finder=rf)
+    if force_root_finder or colored_root_finder is not None or persistent:
         return eqx.tree_at(lambda s: s.root_finder, solver, rf)
     return solver  # forward path: a user-supplied solver is honoured verbatim
 

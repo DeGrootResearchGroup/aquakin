@@ -165,7 +165,11 @@ settings are checked with `validate_settings` (unset required settings are allow
 so a draft saves) and canonicalized (`_canonical_settings`: every number a float,
 infinities `"inf"`), the output is checked as strict JSON (no NaN), and the planned
 copies are checked for conflicts (`_check_writes`); only then are files copied and
-the spec replaced atomically. Its YAML is written by `utils/yaml_text.dump_yaml`
+the spec replaced atomically (`result_files.write_text_atomic`, UTF-8: every file
+a spec, study or result reads or writes passes `encoding="utf-8"`, never the
+locale's). Before writing it checks the whole document as the reader does
+(`_check_document`: the Pydantic schema, each connection's form and translator),
+so a save never writes a spec `from_spec` refuses. Its YAML is written by `utils/yaml_text.dump_yaml`
 (no anchors or aliases), the writer of every YAML file a person reads; an
 unset endpoint is left out, but a unit's unset settings are written as `null`. A model file whose `extends:` chain leaves the
 project folder has its **whole chain** copied into `models/` (`_plan_model`: the
@@ -200,7 +204,13 @@ did-you-mean, exact types), and reads YAML with YAML 1.2 scalars
 (`load_yaml`, `utils/yaml_text.py`). Controllers derived from a closed-loop `Aeration` / feedback
 `DosingUnit` are recorded in `plant._derived_units` by `_materialize_control_loops`
 and left out (with their measurement taps), since they are
-derived again. Every refusal is a `SpecError` naming the unit / connection.
+derived again. Every refusal is a `SpecError` naming the unit / connection / option. **The
+reader fills in no setting a constructor requires**: a required setting the
+catalogue gives a placement default (`_kind(defaults=)`, other than a port
+name) is in `UnitKind.spec_required`, and `plant_from_spec` refuses it unset
+(`unset_spec_required`); a stream or endpoint must name a unit and port the
+plant has (`_check_endpoint`), and a draft-only key (`_DRAFT_KEYS`) is dropped
+by the reader, the writer and the fingerprint alike.
 `check_spec(spec, base_dir=)` builds the plant and returns `Plant.check` (the
 `aquakin serve` `check_spec` command). `Plant.add_unit` / `add_influent` refuse
 names with `.`, `->` or whitespace and a unit named after one of the plant's

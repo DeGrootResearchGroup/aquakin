@@ -159,6 +159,32 @@ def test_steady_state_conserves_the_mass_that_enters(simple_model):
     np.testing.assert_allclose(profile.sum(axis=1), 1.0, rtol=1e-9)
 
 
+ANOXIC_INLET = {
+    "SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 2000.0, "XB_A": 150.0,
+    "XP": 500.0, "SO": 0.5, "SNO": 1.0, "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0,
+}  # fmt: skip
+
+
+def test_oxygen_depleted_asm1_steady_state_converges_and_matches_a_long_solve(asm1):
+    """Heterotrophs consume the inlet's oxygen within a few cells. The limiter's
+    flat-gradient constant lets the reconstruction upwind of an empty cell undershoot
+    zero, which drained oxygen from cells already at zero: the steady iteration then
+    stalled at the non-negativity bound (scaled residual 5.9e-7 here, for any
+    ``max_iter``). Bounded, it meets the default ``tol``, every value is non-negative,
+    and the profile is the end of a 30-residence-time dynamic solve to the solver's
+    ``rtol`` of 1e-6 (1e-11 measured)."""
+    reactor = DispersedFlowReactor(
+        asm1, COND, AxialGeometry(1.0, 10), 1.0, dispersion_number=0.1, inlet=ANOXIC_INLET
+    )
+    steady = np.asarray(reactor.steady_state().profile[0])
+    so = steady[:, asm1.species.index("SO")]
+    assert so[-1] < 1e-15 * so[0]  # the oxygen really is used up along the line
+    assert steady.min() >= 0.0
+    start = jnp.asarray([ANOXIC_INLET[name] for name in asm1.species])
+    long = np.asarray(reactor.solve(start, (0.0, 30.0)).profile[-1])
+    np.testing.assert_allclose(steady, long, rtol=1e-6, atol=1e-12)
+
+
 # --- tanks in series ---------------------------------------------------------
 
 
@@ -613,8 +639,8 @@ def test_per_cell_conditions_reach_their_own_cell(math_functions_model):
         reactor = TanksInSeries(model, cond, len(z_per_tank), 5.0 * len(z_per_tank))
         return reactor.steady_state({"A": 1.0}).profile[0]
 
-    # The steady state converges to a residual of 1e-8 scaled by max(|C|, 1), so
-    # concentrations of order 1 agree to about 1e-8 in absolute terms.
+    # The steady state converges to a residual of 1e-8 relative to each
+    # concentration, so concentrations of order 1 agree to about 1e-8.
     np.testing.assert_allclose(
         profile([shallow, deep])[0], profile([shallow])[0], rtol=0, atol=1e-7
     )
@@ -773,3 +799,44 @@ def test_time_unit_with_dtmax_warns_that_dtmax_stays_native(simple_model):
     )
     with pytest.warns(UserWarning, match="dtmax=10.0 is in the native time unit"):
         capped.solve(jnp.zeros(2), (0.0, 1.0), inlet=INLET, time_unit="min")
+
+
+# --- steady_state: scale, condition gradients, failure under grad --------------
+
+
+def test_steady_state_of_a_dilute_inlet_matches_the_cascade(simple_model):
+    """At an inlet of 1e-7 (a mol/L model) the steady outlet is still
+    ``C_in / (1 + k tau / N)^N``. With the residual floored at 1 the inlet was
+    already "converged", and the profile came back unmoved (outlet = inlet)."""
+    reactor = TanksInSeries(simple_model, COND, 4, TAU)
+    outlet = float(reactor.steady_state({"A": 1e-7}).C_named("A")[0])
+    assert outlet == pytest.approx(1e-7 * (1.0 + K * TAU / 4) ** -4, rel=1e-7, abs=0)
+
+
+def test_steady_state_gradient_reaches_a_condition_field(math_functions_model):
+    """The outlet's derivative with respect to the depth condition ``z`` matches
+    a central difference (step 1e-5, error ~1e-10), and the transient's; it was
+    exactly 0 when the fields were closed over instead of passed as arguments."""
+    reactor = TanksInSeries(
+        math_functions_model, aquakin.SpatialConditions.uniform(z=0.25, T=293.15), 3, 20.0,
+        inlet={"A": 1.0, "B": 0.5},
+    )
+
+    def outlet(z):
+        cond = aquakin.SpatialConditions.uniform(z=z, T=293.15)
+        return reactor.steady_state(conditions=cond, tol=1e-12, max_iter=400).C[0, 0]
+
+    h = 1e-5
+    fd = (float(outlet(0.25 + h)) - float(outlet(0.25 - h))) / (2 * h)
+    assert float(jax.grad(outlet)(0.25)) == pytest.approx(fd, rel=1e-6)
+
+
+def test_steady_state_non_convergence_under_grad_raises_its_runtime_error(tanks):
+    """Under ``jax.grad`` the residual carries a tangent; the error is still the
+    non-convergence one, not a ConcretizationTypeError from reading it."""
+
+    def loss(p):
+        return tanks.steady_state(INLET, params=p, guess=jnp.zeros(2), max_iter=1).C[0, 0]
+
+    with pytest.raises(RuntimeError, match="did not converge in 1 iterations"):
+        jax.grad(loss)(jnp.array([K]))

@@ -159,22 +159,21 @@ deliberately *not* built on `_CalibrationProblem`: a design has no observations
 and each `Experiment` may carry its own reactor and observed species, which the
 shared-observed-species problem cannot express. It uses the same coordinates
 (rate transforms, log pools, `ic[e].<species>` names) and forward-mode AD
-through `reactor.solve`; tests pin it and the joint Gauss-Newton Hessian to
-one closed-form Fisher information — keep the two in step if either changes. `identifiability`
-([`integrate/identifiability.py`](aquakin/integrate/identifiability.py)) is pure
-NumPy on the matrix (no solves); it reads `joint_hessian` / `joint_names` from a
-`CalibrationResult` when present, else the rate `hessian_unconstrained`, and its
-`eig_keep` only *flags* weak directions. **One null convention** (from
-`integrate/_linalg.py`) serves `_laplace_covariance`, `FisherInformation.covariance`,
-`_criterion` and `identifiability`: a direction whose eigenvalue, **of the matrix
-scaled to unit diagonal** (`_scaled_eigh`; raw eigenvalues compare units), is at
-most `_NULL_RTOL` of the largest is null; mapped back to the fitted coordinates
-(`_directions_in_parameter_coordinates`, never read loadings on the scaled
-axes, which stretch a weakly informed parameter), a quantity loading on it
-above `null_loading_tol` gets an infinite std (with a `RuntimeWarning` from
-calibrate), and `std()` raises `LinAlgError` rather than trusting `np.linalg.inv`,
-which raises only on an exactly zero pivot. `ridge` is relative
-(`H + ridge diag(H)`); the FD step is `_fd_steps`.
+through `reactor.solve`; tests pin it and the joint Gauss-Newton Hessian to one
+closed-form Fisher information: keep the two in step. `identifiability`
+([`integrate/identifiability.py`](aquakin/integrate/identifiability.py)) is
+pure NumPy (no solves); its `eig_keep` only *flags* weak directions. **One null
+convention** (`integrate/_linalg.py`) serves `_laplace_covariance`,
+`FisherInformation.covariance`, `_criterion` and `identifiability`: a direction
+whose eigenvalue **of the matrix scaled to unit diagonal** (`_scaled_eigh`; raw
+eigenvalues compare units) is at most `_NULL_RTOL` of the largest is null; a
+quantity loading on it above `null_loading_tol`, read in the fitted coordinates
+(`_directions_in_parameter_coordinates`, never on the scaled axes, which
+stretch a weakly informed parameter), gets an infinite std (calibrate warns),
+and `std()` raises `LinAlgError` itself (`np.linalg.inv` raises only on a zero
+pivot). Only `bound="full"` differs: it inverts the unit-column Jacobian by
+SVD, never `F` (condition squared), null at `n * eps` (`_jacobian_inverse`).
+`ridge` is relative (`H + ridge diag(H)`); the FD step is `_fd_steps`.
 `fisher.py`'s `_FisherSetup` holds the static part (validation, reactors,
 observed columns, noise, priors) and exposes `jacobian` / `information` as pure
 JAX functions of `(p, tobs_list, C0_list)`; pools are linearized at each
@@ -222,11 +221,12 @@ converted to native time by `_FisherSetup.time_factor` only at the solve), never
 native times divided back. `NaN` observations are masked in `_build_loss` /
 `_build_residual` (`_build_masked_*`, only when a `NaN` is present, so the
 unmasked path is unchanged); `Experiment(mask=)` sets the unmeasured entries'
-sigma to `inf` in `_FisherSetup` and is part of the design `_structure_key`; it is a defaulted field on
-`_CalibrationProblem` (and part of `struct_key`), so plant calibration, which
-builds its own problem, is unaffected. `CalibrationResult.posterior_draws(model, ...)`
-is the single Laplace sampler; `predictive_band` propagates its rows (or the given
-`draws=`). MCMC (`sample_posterior`) is in `integration-sampling.md`. **The
+sigma to `inf` in `_FisherSetup` and is part of the design `_structure_key`; it
+is a defaulted field on `_CalibrationProblem` (and in `struct_key`), so plant
+calibration, which builds its own problem, is unaffected.
+`CalibrationResult.posterior_draws(model, ...)` is the single Laplace sampler;
+`predictive_band` propagates its rows (or the given `draws=`). MCMC
+(`sample_posterior`) is in `integration-sampling.md`. **The
 forward-solve is a seam**: `_ReactorForwardModel` is the *only* piece that touches the fitted object
 — it turns `(params, C0)` into an observed-species trajectory (via the reactor's
 diffrax `solve`, or the cap-free ESDIRK adjoint on `gradient="stable_adjoint"`),
@@ -237,14 +237,13 @@ that contract. A `Plant` has a different solve contract (flat assembled state,
 ([`plant/calibrate.py`](aquakin/plant/calibrate.py)) supplies a
 `_PlantForwardModel` (`plant.solve` + stream reconstruction) and a
 `_PlantParamNamespace` adapter, and reuses `_build_objective` / `_run_multistart`
-/ `_laplace_posterior` unchanged — the payoff of the seam. **Solve failures
-mid-fit:** `_run_multistart` treats a start whose forward solve raises at runtime
-as a failed start. `_is_solve_failure` recognizes these: equinox's runtime error,
-or a JAX runtime / `ValueError` carrying the host-callback failure that
-`equinox.error_if` raises from compiled code. Such a start is skipped with one
-`RuntimeWarning` and the best remaining start is kept. If no start survives, a
-`RuntimeError` with the `param_halfwidth` / initial-guess / `free_ic`-bounds
-remedies is raised, chained to the first failure. Any other exception still
-propagates unchanged. `_check_start_gradient` turns a solve failure at the
-starting guess into a similar error. Both reach `Plant.calibrate` through the
-shared functions.
+/ `_laplace_posterior` unchanged. **Solve failures mid-fit:** `_run_multistart`
+treats a start whose forward solve raises at runtime as a failed start.
+`_is_solve_failure` recognizes these: equinox's runtime error, or a JAX runtime
+/ `ValueError` carrying the host-callback failure that `equinox.error_if`
+raises from compiled code. Such a start is skipped with one `RuntimeWarning`
+and the best remaining start is kept; if none survives, a `RuntimeError` with
+the `param_halfwidth` / initial-guess / `free_ic`-bounds remedies is raised,
+chained to the first failure. Any other exception propagates.
+`_check_start_gradient` turns a solve failure at the starting guess into a
+similar error. Both reach `Plant.calibrate` through the shared functions.

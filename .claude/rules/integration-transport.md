@@ -37,7 +37,13 @@ per species), so the scheme is second order on smooth, monotone profiles and
 does not oscillate at fronts; dispersion is the central difference. A slope
 limiter used with the implicit solver must be differentiable at a = b = 0; one
 with no constant is not, and Newton stalls on flat regions. `steady_state` and
-`solve` share the fluxes, so they use the same `ε`. The inlet is Danckwerts (total flux `u C_in`) and the outlet zero
+`solve` share the fluxes, so they use the same `ε`. The axial reactors pass
+`positive=True` (`positivity_bounded_increment`), because `ε` lets the
+reconstruction undershoot by about `atol` and drain an empty cell below zero,
+which `steady_state`'s non-negativity bound then cannot converge on. The bound
+must leave an increment below half its cell's value unchanged, or a linear
+invariant (A + B of A -> B) stops holding exactly. A steady stall at the bound
+is fixed in the scheme, not by loosening `tol`. The inlet is Danckwerts (total flux `u C_in`) and the outlet zero
 gradient. `TanksInSeries` is the same core with first-order upwind and no
 dispersion, which is exactly `N` tanks in series: do not give it its own
 right-hand side. A change to the scheme keeps the second-order convergence
@@ -76,6 +82,9 @@ traced only when a solve compiles), not a new argument. The colouring is exact
 only because every coupling block `L_j` lies inside `J`'s pattern.
 `shared_factor=False` keeps the dense augmented solve.
 
+`steady_state` (here and in `BiofilmReactor`) passes the condition fields to
+`solve_steady_state` with the parameters, never closed over, so the IFT
+derivative reaches them; its floor is `steady_scale_floor` of the start.
 `steady_state` passes a `StructuredJacobian` of the same traced pattern as the
 PTC `jac_fn`: the iterations and the IFT gradient then form `J` by colour and
 solve block by block. Build it outside the jitted solve (the tracer evaluates

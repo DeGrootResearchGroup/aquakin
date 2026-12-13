@@ -498,3 +498,29 @@ def test_state_derived_ph_jvp_flows_and_matches():
     assert bool(jnp.all(jnp.isfinite(S)))
     # Absolute agreement; scale-robust since some species barely move.
     assert float(jnp.max(jnp.abs(S - J))) < 1e-6
+
+
+def test_solve_sensitivity_integrates_with_the_reactors_integrator(simple_model):
+    """The sensitivity solve uses the reactor's ``order`` / ``solver``, as
+    ``solve`` does: an unknown order is refused, and first-order implicit Euler
+    misses the closed form ``dA/dk = -t e^{-kt}`` by far more than the default
+    Kvaerno3 at the same tolerance (it was bit-identical to the default)."""
+    import diffrax
+
+    cond = aquakin.SpatialConditions.uniform(T=293.15)
+    C0 = jnp.asarray([1.0, 0.0])
+    p = simple_model.default_parameters()
+    k = float(p[0])
+    exact = -10.0 * np.exp(-k * 10.0)
+
+    def error(integrator):
+        reactor = aquakin.BatchReactor(
+            simple_model, cond, settings=aquakin.SolverSettings(rtol=1e-6, integrator=integrator)
+        )
+        _, S = reactor.solve_sensitivity(C0, (0.0, 10.0), params=p, sens_params=["A_to_B.k"])
+        return abs(float(S[-1, 0, 0]) - exact)
+
+    assert error(aquakin.IntegratorConfig()) < 1e-5
+    assert error(aquakin.IntegratorConfig(solver=diffrax.ImplicitEuler())) > 1e-4
+    with pytest.raises(ValueError, match=r"order must be one of \[3, 5\]; got 7"):
+        error(aquakin.IntegratorConfig(order=7))

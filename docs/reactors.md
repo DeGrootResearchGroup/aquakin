@@ -242,7 +242,9 @@ in_hours.t[-1]                 # 4.0 hours
 
 The scheme is cell-centred finite volume, second order in space: advection is
 upwinded from a limited reconstruction (van Albada), so a sharp front does not
-oscillate, and the dispersion is a central difference. The inlet is the
+oscillate, bounded so that no cell carries out more than it holds, so a species
+consumed along the line (oxygen in an anoxic zone) stays non-negative, and the
+dispersion is a central difference. The inlet is the
 Danckwerts condition and the outlet has zero gradient. Use more cells
 (`AxialGeometry`'s `n_cells`, 50 by default) to resolve sharp fronts at a high
 Péclet number.
@@ -464,7 +466,8 @@ passed as `integrator=` to `plant.solve`, or to a reactor inside its
 
 ```python
 aquakin.IntegratorConfig(order=3, factormax=3.0, colored_jacobian="auto",
-                         dtmax=None, max_steps=100_000, solver=None)
+                         dtmax=None, max_steps=100_000, solver=None,
+                         persistent_newton=False)
 ```
 
 - `order`: the ESDIRK method, `3` (`Kvaerno3`, the default, with fewer stages
@@ -495,6 +498,15 @@ aquakin.IntegratorConfig(order=3, factormax=3.0, colored_jacobian="auto",
   - other reactors: it does nothing.
 - `max_steps`: the step budget; `solver` overrides `order` with an explicit
   Diffrax solver.
+- `persistent_newton`: lets the Newton iteration of each implicit step keep
+  going while it converges. By default a step whose iteration has not met its
+  tolerance after two iterations is rejected and retried smaller, however fast
+  the iteration is converging. Where a rate turns sharply, as when a dosed metal
+  is driven onto its solubility, that can reject every step however small, and
+  the solve runs out of steps; `persistent_newton=True` gets through. It changes
+  which steps a solve takes, so the results differ from the default within the
+  tolerances. It cannot be combined with `solver`, and a plant solve with
+  `events=` or `forward_fast=True` refuses it.
 
 `rtol` and `atol` are separate fields of `SolverSettings` and separate arguments of `plant.solve`.
 For faster plant solves, including `forward_fast`, see
@@ -514,6 +526,9 @@ than a bug. Try, in order:
    a trace species needs a finer one.
 3. **Use the fifth-order method**, `IntegratorConfig(order=5)`.
 4. **Raise the budget**, `IntegratorConfig(max_steps=...)` (default 100 000).
+5. **Let each implicit step keep iterating**, `IntegratorConfig(persistent_newton=True)`,
+   when the step size collapses where a rate turns sharply (a dissolved metal
+   reaching its solubility, say): raising the budget does not help there.
 
 If none of these help, the model may be unstable at those parameters or
 inputs. A gradient that comes out non-finite is a different problem, a stiff

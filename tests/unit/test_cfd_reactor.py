@@ -210,3 +210,17 @@ def test_species_field_order_matches_model(reactor):
 
 def test_condition_field_names_matches_model(reactor):
     assert reactor.condition_field_names == reactor.model.conditions_required
+
+
+def test_ignore_reports_a_non_finite_cell_in_the_mask(simple_model):
+    """Under ``on_nan="ignore"`` a NaN cell comes back NaN and ``False`` in the
+    mask, and the others are solved: ``A = e^{-k dt}``. It used to spend the
+    whole step budget and fail the step for every cell."""
+    reactor = aquakin.CFDReactor(simple_model, on_nan="ignore")
+    C = np.tile([1.0, 0.0], (3, 1))
+    C[1, 0] = np.nan
+    C_new, mask = reactor.step(C, {"T": np.full(3, 293.15)}, 1.0, return_mask=True)
+    np.testing.assert_array_equal(mask, [True, False, True])
+    assert np.all(np.isnan(C_new[1]))
+    np.testing.assert_allclose(C_new[[0, 2], 0], np.exp(-0.1), rtol=1e-5)
+

@@ -268,3 +268,25 @@ def test_the_editor_starts_and_serves_its_page(tmp_path):
     finally:
         proc.terminate()
         proc.wait(30)
+
+
+def test_without_the_ui_extra_it_says_what_to_install(monkeypatch, capsys):
+    """Without trame (``pip install aquakin`` alone), ``aquakin-ui`` names the
+    extra to install instead of dying with a traceback (#1346); another missing
+    module is not hidden behind that advice."""
+    import builtins
+
+    real_import = builtins.__import__
+    missing = {"name": "trame"}
+
+    def importing(name, *args, **kwargs):
+        if name == "trame.app":
+            raise ModuleNotFoundError(f"No module named {missing['name']!r}", name=missing["name"])
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", importing)
+    assert main([]) == 1
+    assert capsys.readouterr().err == 'aquakin-ui needs the "ui" extra: pip install "aquakin[ui]"\n'
+    missing["name"] = "wslink"
+    with pytest.raises(ModuleNotFoundError, match="wslink"):
+        main([])

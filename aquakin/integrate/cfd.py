@@ -145,6 +145,9 @@ class CFDReactor(SolverAttributes):
             If ``True``, also return a per-cell boolean mask of finite
             results, so the caller can detect non-finite cells even under
             ``on_nan="ignore"`` (where ``step`` otherwise gives no signal).
+            Under ``on_nan="ignore"`` a cell that is non-finite on entry comes
+            back NaN and ``False`` here; it does not fail the step for the
+            other cells.
             Default ``False`` keeps the plain-array return.
 
         Returns
@@ -213,8 +216,17 @@ class CFDReactor(SolverAttributes):
             inner = self._build_step()
             self._jit_cache[n_cells] = inner
 
+        # Under on_nan="ignore" a non-finite cell is reported, not solved: its
+        # every step is rejected, so it would spend the whole step budget and
+        # fail the step for every cell. It is solved from zero (any finite row)
+        # and returned as NaN.
+        held = self.on_nan == "ignore" and not np.all(np.isfinite(C_np))
+        finite_in = np.all(np.isfinite(C_np), axis=1)
+        C_in = np.where(finite_in[:, None], C_np, 0.0) if held else C_np
         with friendly_solve_errors(what="CFD reactor step"):
-            C_new, result = inner(jnp.asarray(C_np), cond_jax, jnp.asarray(dt_f), params_jax)
+            C_new, result = inner(jnp.asarray(C_in), cond_jax, jnp.asarray(dt_f), params_jax)
+            if held:
+                C_new = jnp.where(jnp.asarray(finite_in)[:, None], C_new, jnp.nan)
             C_new = check_solve_result(
                 result, C_new, max_steps=self.max_steps, what="CFD reactor step"
             )

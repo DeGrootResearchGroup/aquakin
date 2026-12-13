@@ -194,3 +194,46 @@ def test_dtmax_warns_when_time_unit_rescales(asm1):
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         plant.solve(t_span=(0.0, 1.0 / 24.0), **capped)
+
+
+@pytest.mark.parametrize("colored", [False, True])
+def test_persistent_newton_runs_and_matches_default(asm1, colored):
+    """``persistent_newton=True`` changes only which steps the solve takes, so
+    the trajectory agrees with the default solve to well within the tolerance,
+    on the dense and the sparsity-coloured Jacobian alike; it is a separate
+    compiled program from the default."""
+    plant = _mini_plant(asm1)
+    y0 = plant.initial_state()
+    t_eval = jnp.linspace(0.0, 2.0, 9)
+    plant._jit_cache.clear()
+    base = plant.solve(t_span=(0.0, 2.0), t_eval=t_eval, y0=y0,
+                       integrator=aquakin.IntegratorConfig(colored_jacobian=colored))
+    n_after_default = len(plant._jit_cache)
+    persistent = plant.solve(
+        t_span=(0.0, 2.0), t_eval=t_eval, y0=y0,
+        integrator=aquakin.IntegratorConfig(colored_jacobian=colored, persistent_newton=True))
+    assert len(plant._jit_cache) == n_after_default + 1
+    a, b = np.asarray(base.state), np.asarray(persistent.state)
+    # Both solves are at the default rtol=1e-6; two decades above it.
+    np.testing.assert_allclose(b, a, rtol=1e-4, atol=1e-6 * np.max(np.abs(a)))
+
+
+def test_persistent_newton_rejected_with_events(asm1):
+    """The located-event solve manages its own integrator, so it refuses the
+    opt-in rather than silently running without it."""
+    plant = _mini_plant(asm1)
+    ev = aquakin.Event(at_times=[0.5])
+    with pytest.raises(ValueError, match="persistent_newton=True are not supported with events="):
+        plant.solve(t_span=(0.0, 1.0), t_eval=jnp.array([1.0]), y0=plant.initial_state(),
+                    events=[ev],
+                    integrator=aquakin.IntegratorConfig(persistent_newton=True))
+
+
+def test_persistent_newton_rejected_with_forward_fast(asm1):
+    """``forward_fast`` runs its own stage iteration, so it names the opt-in
+    among the settings it cannot honour."""
+    plant = _mini_plant(asm1)
+    with pytest.raises(ValueError, match="forward_fast cannot honour integrator persistent_newton"):
+        plant.solve(t_span=(0.0, 1.0), t_eval=jnp.array([1.0]), y0=plant.initial_state(),
+                    forward_fast=True,
+                    integrator=aquakin.IntegratorConfig(persistent_newton=True))

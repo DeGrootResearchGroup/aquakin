@@ -288,7 +288,9 @@ def freeze_reactor(folder: Path, study: _Study, snapshot: Path) -> None:
     (snapshot / _MODELS).mkdir(parents=True)
     stem = Path(_reactor_of(study).model).stem
     ref = {"source": "shipped"} if kind == "shipped" else {"source": str(Path(source).resolve())}
-    (snapshot / _MODELS / f"{stem}.yaml").write_text(_flattened(ref, stem, folder))
+    (snapshot / _MODELS / f"{stem}.yaml").write_text(
+        _flattened(ref, stem, folder), encoding="utf-8"
+    )
     (snapshot / _DATA).mkdir()
     for i, experiment in enumerate(study.experiments):
         if experiment.data is None:
