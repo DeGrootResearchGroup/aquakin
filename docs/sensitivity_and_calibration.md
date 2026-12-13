@@ -182,6 +182,51 @@ Its tolerances and step settings are one
 For a scalar loss of many parameters, as in calibration, reverse mode is
 cheaper; `plant.solve` uses its cap-free adjoint for that automatically.
 
+### Derivatives across a sharp kink
+
+Where a rate turns more sharply than double precision can follow, a derivative
+can change faster than any solve can resolve. The shipped
+`precipitation_metal_phosphate_bounded` model dosed with iron above about pH 7
+is one: the dissolved iron falls onto its hydroxide solubility, and the
+sensitivity of iron and phosphate to the precipitation rate constants jumps
+there within about 1e-15 d. With `persistent_newton=True`
+([Choosing the integrator](reactors.md#choosing-the-integrator)) the plain
+`solve` gets through, but across that kink:
+
+- **`solve_sensitivity` stops.** Its step size falls to the floating-point
+  spacing of `t`, and after it has used up its step budget it raises a
+  `RuntimeError` that says so and gives the time it stopped at. A larger
+  `max_steps`, a looser `rtol` or `persistent_newton` does not change that.
+- **A gradient through `solve` (`jax.grad`, `jax.jacfwd`) is not reliable.**
+  It is finite, but on this model it is a few per cent off the finite
+  difference and does not converge as `rtol` is tightened.
+
+Take a central finite difference of `solve` there instead. Here it gives the
+same value for relative steps from 1e-3 to 1e-5 and for `rtol` from 1e-6 to
+1e-11:
+
+```python
+fe = aquakin.load_model("precipitation_metal_phosphate_bounded")
+fe_reactor = aquakin.BatchReactor(
+    fe, aquakin.SpatialConditions(fields={"pH": jnp.array([7.2]), "T": jnp.array([293.15])}),
+    settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(persistent_newton=True)),
+)
+fe_C0 = fe.concentrations({"S_Fe3": 2.0})       # 2 mol/m3 of iron dosed
+fe_params = fe.default_parameters()
+j = fe.param_index["k_FePO4"]
+
+def residual_P(p):
+    sol = fe_reactor.solve(fe_C0, params=p, t_span=(0.0, 0.1), t_eval=jnp.array([0.1]))
+    return float(sol.C_named("S_PO4")[-1])
+
+h = 1e-4 * float(fe_params[j])
+dP_dk = (residual_P(fe_params.at[j].add(h)) - residual_P(fe_params.at[j].add(-h))) / (2 * h)
+dP_dk    # -0.00981: d[PO4](0.1 d) / d k_FePO4
+```
+
+% invisible-code-block: python
+%     assert round(dP_dk, 5) == -0.00981
+
 ### Global sensitivity (DGSM)
 
 `aquakin.dgsm` is a derivative-based global sensitivity measure: it averages

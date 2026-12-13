@@ -201,6 +201,139 @@ class StepBudgetError(RuntimeError):
     """
 
 
+class StepCollapseError(StepBudgetError):
+    """A solve ran out of steps because its step size had collapsed to a few
+    floating-point spacings of ``t``, so it was no longer advancing.
+
+    Raised by :func:`check_solve_result` in place of the plain
+    :class:`StepBudgetError` when the last step the controller proposed was at
+    most :data:`COLLAPSED_STEP_SPACINGS` spacings of ``t`` (``jnp.spacing(t)``).
+    A subclass, so ``except StepBudgetError`` still catches it. Raising the
+    budget or loosening ``rtol`` does not help such a solve: the step
+    controller is asking for a step that double precision cannot represent.
+    """
+
+
+#: A failed solve whose last proposed step is at most this many floating-point
+#: spacings of ``t`` has collapsed. The PID controller holds a collapsed step
+#: near a few spacings (a step that rounds to zero length is accepted with no
+#: error, and the next one grows by up to ``factormax``), so the bound sits a
+#: decade above that; a solve still taking steps of a thousand spacings has a
+#: relative step of ~1e-13 and is reported as an ordinary budget failure.
+COLLAPSED_STEP_SPACINGS = 100.0
+
+
+class LastStep(eqx.Module):
+    """The next step a controller proposed: its start ``t``, its length
+    ``dt``, and whether the step before it ended at a ``finite`` state."""
+
+    t: jax.Array
+    dt: jax.Array
+    finite: jax.Array
+
+
+def _all_finite(y) -> jax.Array:
+    return jnp.all(jnp.asarray([jnp.all(jnp.isfinite(leaf)) for leaf in jax.tree.leaves(y)]))
+
+
+def _last_step(t0, t1, finite) -> LastStep:
+    t0 = jnp.asarray(t0)
+    return LastStep(t=t0, dt=jnp.asarray(t1, dtype=t0.dtype) - t0, finite=finite)
+
+
+class StepRecorder(diffrax.AbstractAdaptiveStepSizeController):
+    """An adaptive step-size controller that records the step it proposes next.
+
+    It delegates every decision to ``controller`` unchanged, so a solve takes
+    exactly the same steps, and keeps a :class:`LastStep` beside the inner
+    state. A solve saved with ``SaveAt(controller_state=True)`` therefore
+    returns where its last step would have started and how long it was, which
+    :func:`solve_status` reads so that :func:`check_solve_result` can tell a
+    collapsed step size from a long transient. It does no more than that: it
+    sets no ``dtmin`` and stops no solve early.
+    """
+
+    controller: diffrax.AbstractAdaptiveStepSizeController
+
+    def __init__(self, controller: diffrax.AbstractAdaptiveStepSizeController):
+        # Explicit, as ClipStepSizeController's is: the inherited dataclass
+        # signature would list the tolerances the properties below delegate.
+        self.controller = controller
+
+    @property
+    def rtol(self):
+        return self.controller.rtol
+
+    @property
+    def atol(self):
+        return self.controller.atol
+
+    @property
+    def norm(self):  # pyright: ignore[reportIncompatibleMethodOverride]  # diffrax declares it a field; ClipStepSizeController does the same
+        return self.controller.norm
+
+    def wrap(self, direction):
+        """The recorder around the inner controller's ``wrap(direction)``."""
+        return eqx.tree_at(lambda s: s.controller, self, self.controller.wrap(direction))
+
+    def init(self, terms, t0, t1, y0, dt0, args, func, error_order):
+        """The inner controller's first step, recorded."""
+        tnext, state = self.controller.init(terms, t0, t1, y0, dt0, args, func, error_order)
+        return tnext, (state, _last_step(t0, tnext, _all_finite(y0)))
+
+    def adapt_step_size(
+        self, t0, t1, y0, y1_candidate, args, y_error, error_order, controller_state
+    ):
+        """The inner controller's decision, with the proposed next step recorded."""
+        state, _ = controller_state
+        keep, next_t0, next_t1, made_jump, state, result = self.controller.adapt_step_size(
+            t0, t1, y0, y1_candidate, args, y_error, error_order, state
+        )
+        recorded = _last_step(next_t0, next_t1, _all_finite(y1_candidate))
+        return keep, next_t0, next_t1, made_jump, (state, recorded), result
+
+
+class SolveStatus(eqx.Module):
+    """A solve's diffrax ``result`` with the last step its controller proposed.
+
+    What a compiled solve returns beside its outputs for
+    :func:`check_solve_result` (built by :func:`solve_status`). ``last_step``
+    is ``None`` for a solve whose controller recorded none.
+    """
+
+    result: diffrax.RESULTS
+    last_step: LastStep | None = None
+
+
+def solve_status(sol: diffrax.Solution) -> SolveStatus:
+    """The :class:`SolveStatus` of a diffrax solution.
+
+    The last step is found in ``sol.controller_state`` when the solve ran a
+    :class:`StepRecorder` (also inside a ``ClipStepSizeController``) and saved
+    its controller state (:func:`with_controller_state`); otherwise the status
+    carries the ``result`` alone.
+
+    Parameters
+    ----------
+    sol : diffrax.Solution
+
+    Returns
+    -------
+    SolveStatus
+    """
+    recorded = [
+        leaf
+        for leaf in jax.tree.leaves(sol.controller_state, is_leaf=lambda x: isinstance(x, LastStep))
+        if isinstance(leaf, LastStep)
+    ]
+    return SolveStatus(sol.result, recorded[0] if recorded else None)
+
+
+def with_controller_state(saveat: diffrax.SaveAt) -> diffrax.SaveAt:
+    """``saveat`` that also saves the controller state, for :func:`solve_status`."""
+    return eqx.tree_at(lambda s: s.controller_state, saveat, True)
+
+
 def step_budget_message(max_steps, what: str) -> str:
     """The error raised when a solve runs out of integrator steps, naming the
     remedies (raised by :func:`check_solve_result`)."""
@@ -219,7 +352,45 @@ def step_budget_message(max_steps, what: str) -> str:
     )
 
 
-def check_solve_result(result, outputs: _T, *, max_steps, what: str) -> _T:
+def step_collapse_message(max_steps, what: str, where: str = "") -> str:
+    """The error raised when a solve ran out of steps because its step size
+    collapsed (:class:`StepCollapseError`), naming what to try.
+
+    ``where`` describes the time and step size the solve stopped at; it is
+    empty under tracing, where they cannot be read."""
+    return (
+        f"The {what} stopped advancing: its step size fell to the floating-point "
+        f"spacing of t{where}, and it then used up its step budget "
+        f"(max_steps={max_steps}) without getting past that time. A larger "
+        "max_steps or a looser rtol will not help: no representable step "
+        "satisfies the error test there. This happens where a rate turns more "
+        "sharply than double precision can resolve at that t (an ion driven onto "
+        "its solubility, say). If the stage root finder is giving up there, "
+        f"build a reactor with {PERSISTENT_NEWTON_REACTOR_SETTINGS}, or pass "
+        f"{PERSISTENT_NEWTON_PLANT_INTEGRATOR} to Plant.solve. If the solve is "
+        "a sensitivity or a gradient and the plain solve completes, the "
+        "derivative itself jumps faster than the solve can follow: take a "
+        "central finite difference of solve instead. See 'Derivatives across a "
+        "sharp kink' in the sensitivity analysis guide."
+    )
+
+
+def _collapsed(last_step: LastStep):
+    """Whether a recorded last step is at most :data:`COLLAPSED_STEP_SPACINGS`
+    floating-point spacings of its ``t`` (any batch shape), after a step that
+    ended at a finite state.
+
+    A non-finite input (a NaN state or parameter) also drives the step to
+    zero, since every attempt ends at NaN and fails its error test; that is
+    not a sharp turn in a rate, so it stays an ordinary budget failure.
+    """
+    t, dt = last_step.t, last_step.dt
+    return last_step.finite & (jnp.abs(dt) <= COLLAPSED_STEP_SPACINGS * jnp.spacing(jnp.abs(t)))
+
+
+def check_solve_result(
+    result: diffrax.RESULTS | SolveStatus, outputs: _T, *, max_steps, what: str
+) -> _T:
     """Raise if a solve run with ``throw=False`` did not finish; else return ``outputs``.
 
     A solve whose ``diffeqsolve`` raises on failure (``throw=True``) does so
@@ -227,18 +398,22 @@ def check_solve_result(result, outputs: _T, *, max_steps, what: str) -> _T:
     callback's traceback, with Equinox's banner, before the error reaches
     Python. So a compiled solve runs with ``throw=False``, returns its
     ``result`` beside its outputs, and its caller checks it here, on the host.
-    A concrete result that is not okay raises: a :class:`StepBudgetError` with the
-    step-budget message (:func:`step_budget_message`) when the budget ran out,
-    else an ``equinox.EquinoxRuntimeError`` (the type ``throw=True`` raised)
-    with Diffrax's reason. A traced result (the solve under an outer ``jax.jit`` / ``jax.grad``
-    / ``jax.vmap``) cannot be read on the host, so the check is put back into
-    the trace as ``throw=True`` would have put it, with the step-budget message
-    for a budget that ran out, and the outputs carry it.
+    A concrete result that is not okay raises: a :class:`StepCollapseError`
+    (:func:`step_collapse_message`) when the budget ran out because the step
+    size had collapsed, which a :class:`SolveStatus` with a recorded last step
+    can tell; a :class:`StepBudgetError` with the step-budget message
+    (:func:`step_budget_message`) when the budget ran out otherwise; else an
+    ``equinox.EquinoxRuntimeError`` (the type ``throw=True`` raised) with
+    Diffrax's reason. A traced result (the solve under an outer ``jax.jit`` /
+    ``jax.grad`` / ``jax.vmap``) cannot be read on the host, so the check is put
+    back into the trace as ``throw=True`` would have put it, with the same two
+    messages for a budget that ran out (without the time), and the outputs
+    carry it.
 
     Parameters
     ----------
-    result : diffrax.RESULTS
-        The solve's ``result`` (any batch shape).
+    result : diffrax.RESULTS or SolveStatus
+        The solve's ``result`` (any batch shape), or its :class:`SolveStatus`.
     outputs : pytree
         What the solve returns; passed through.
     max_steps : int
@@ -255,20 +430,41 @@ def check_solve_result(result, outputs: _T, *, max_steps, what: str) -> _T:
     ------
     RuntimeError
         If a concrete ``result`` reports a failed solve: a
-        :class:`StepBudgetError` when the budget ran out, else an
-        ``equinox.EquinoxRuntimeError`` (both subclasses).
+        :class:`StepCollapseError` when the step size had collapsed, a
+        :class:`StepBudgetError` when the budget ran out otherwise, else an
+        ``equinox.EquinoxRuntimeError`` (all subclasses).
     """
+    status = result if isinstance(result, SolveStatus) else SolveStatus(result)
+    result = status.result
     failed = jnp.invert(diffrax.is_okay(result))
+    out_of_steps = result == diffrax.RESULTS.max_steps_reached
+    collapsed = (
+        jnp.zeros_like(out_of_steps)
+        if status.last_step is None
+        else out_of_steps & _collapsed(status.last_step)
+    )
     if is_traced(failed):
-        # The budget gets the same message as on the host; any other failure
+        # The budget gets the same messages as on the host; any other failure
         # keeps Diffrax's own reason.
-        out_of_steps = result == diffrax.RESULTS.max_steps_reached
-        outputs = eqx.error_if(outputs, out_of_steps, step_budget_message(max_steps, what))
+        outputs = eqx.error_if(outputs, collapsed, step_collapse_message(max_steps, what))
+        outputs = eqx.error_if(
+            outputs, out_of_steps & ~collapsed, step_budget_message(max_steps, what)
+        )
         return result.error_if(outputs, failed)
     failed = np.asarray(failed)
     if not failed.any():
         return outputs
-    if np.asarray(result == diffrax.RESULTS.max_steps_reached).any():
+    collapsed = np.asarray(collapsed)
+    if collapsed.any():
+        assert status.last_step is not None, "a collapse is read from a recorded step"
+        i = np.unravel_index(np.argmax(collapsed), collapsed.shape)
+        t = float(np.asarray(status.last_step.t)[i])
+        dt = float(np.asarray(status.last_step.dt)[i])
+        where = (
+            f" at t ~ {t:.6g} (a step of {dt:.2g}, against a spacing of {np.spacing(abs(t)):.2g})"
+        )
+        raise StepCollapseError(step_collapse_message(max_steps, what, where))
+    if np.asarray(out_of_steps).any():
         raise StepBudgetError(step_budget_message(max_steps, what))
     reason = diffrax.RESULTS[result] if failed.ndim == 0 else "an element of the batch failed"
     # Equinox's error type, as ``throw=True`` raised: callers that recognize a
@@ -869,6 +1065,16 @@ def build_step_controller(rtol, atol, *, factormax=None, dtmax=None):
     return diffrax.PIDController(rtol=rtol, atol=atol, dtmax=dtmax, **kw)
 
 
+def recording_step_controller(rtol, atol, *, factormax=None, dtmax=None) -> StepRecorder:
+    """:func:`build_step_controller` wrapped in a :class:`StepRecorder`.
+
+    What a solve checked by :func:`check_solve_result` runs, with its
+    ``SaveAt`` passed through :func:`with_controller_state`, so a step-size
+    collapse is reported as one (:class:`StepCollapseError`). The steps taken
+    are those of the bare controller."""
+    return StepRecorder(build_step_controller(rtol, atol, factormax=factormax, dtmax=dtmax))
+
+
 def _run_diffeqsolve(
     rhs: Callable,
     *,
@@ -939,7 +1145,10 @@ def _run_diffeqsolve(
     solver = differentiable_through_rejections(
         build_implicit_solver(rtol, atol, order=order, solver=solver)
     )
-    controller = build_step_controller(rtol, atol, factormax=factormax, dtmax=dtmax)
+    # The recorder takes the bare controller's steps; with the controller state
+    # saved, ``solve_status(sol)`` tells a collapsed step size from a long
+    # transient when the budget runs out.
+    controller = recording_step_controller(rtol, atol, factormax=factormax, dtmax=dtmax)
     return diffrax.diffeqsolve(
         term,
         solver,
@@ -948,7 +1157,7 @@ def _run_diffeqsolve(
         dt0=None,
         y0=y0,
         args=args,
-        saveat=saveat,
+        saveat=with_controller_state(saveat),
         stepsize_controller=controller,
         adjoint=adjoint if adjoint is not None else diffrax.RecursiveCheckpointAdjoint(),
         max_steps=max_steps,
@@ -978,7 +1187,8 @@ def jitted_span_solve(run: Callable) -> Callable:
     -------
     callable
         The jitted ``(y0, params, condition_arrays, t0, t1, t_eval=None)``,
-        returning ``(ts, ys, result)``. With ``t_eval=None`` only ``y(t1)`` is
+        returning ``(ts, ys, status)``, the :class:`SolveStatus` for
+        :func:`check_solve_result`. With ``t_eval=None`` only ``y(t1)`` is
         saved, otherwise the states at ``t_eval``; ``jax.jit`` traces each form
         once, since ``None`` and an array are different argument structures.
     """
@@ -987,7 +1197,7 @@ def jitted_span_solve(run: Callable) -> Callable:
     def _solve(y0, params, condition_arrays, t0, t1, t_eval=None):
         saveat = diffrax.SaveAt(t1=True) if t_eval is None else diffrax.SaveAt(ts=t_eval)
         sol = run(y0, params, condition_arrays, t0, t1, saveat)
-        return sol.ts, sol.ys, sol.result
+        return sol.ts, sol.ys, solve_status(sol)
 
     return _solve
 

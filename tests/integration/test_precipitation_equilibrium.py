@@ -19,7 +19,7 @@ import pytest
 
 import aquakin
 from aquakin import SpatialConditions
-from aquakin.integrate._solver import StepBudgetError
+from aquakin.integrate._solver import StepBudgetError, StepCollapseError
 
 _EQ = "precipitation_metal_phosphate_equilibrium"
 _BD = "precipitation_metal_phosphate_bounded"
@@ -155,6 +155,30 @@ def test_bounded_batch_solve_completes_through_the_iron_kink_with_persistent_new
         assert total(tight, ion, solids) == pytest.approx(
             float(total(np.asarray(C0), ion, solids)), rel=1e-12, abs=0
         )
+
+
+def test_bounded_sensitivity_across_the_iron_kink_reports_a_collapsed_step_size():
+    """Issue #1401: at pH 7.2 the forward sensitivity to ``k_FePO4`` jumps at the
+    iron kink (t ~ 0.046 d) within ~1e-15 d, below the floating-point spacing
+    of ``t`` there (~7e-18 d per step of a few spacings), so its step size
+    collapses even with ``persistent_newton``, while the plain solve completes
+    (the test above). The error says so, at that time, instead of only "out of
+    steps". A 2,000-step budget reaches the collapse without spending the
+    default 100,000; the run is mostly the compile (~7 s). Its advice, a
+    central finite difference of ``solve``, is the checked example in the
+    sensitivity guide's "Derivatives across a sharp kink"."""
+    net = aquakin.load_model(_BD)
+    settings = aquakin.SolverSettings(
+        rtol=1e-6, integrator=aquakin.IntegratorConfig(persistent_newton=True, max_steps=2_000)
+    )
+    reactor = aquakin.BatchReactor(net, _ph_T(7.2), settings=settings)
+    with pytest.raises(StepCollapseError, match=r"stopped advancing.* at t ~ 0\.046") as info:
+        reactor.solve_sensitivity(
+            net.concentrations({"S_Fe3": 2.0}), params=net.default_parameters(),
+            t_span=(0.0, 0.1), sens_params=["k_FePO4"],
+        )
+    assert isinstance(info.value, StepBudgetError)
+    assert "Derivatives across a sharp kink" in str(info.value)
 
 
 @pytest.mark.slow

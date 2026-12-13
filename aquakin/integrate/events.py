@@ -47,7 +47,7 @@ from aquakin.integrate._common import (
     concrete_settings_key,
     friendly_solve_errors,
 )
-from aquakin.integrate._solver import check_solve_result, saved_steps
+from aquakin.integrate._solver import check_solve_result, saved_steps, solve_status
 
 # Relative tolerance (scaled by the span) for deciding a save time coincides with
 # a segment boundary, so it is assigned to the segment ending there (its
@@ -280,8 +280,9 @@ def build_segment_solver(
     -------
     callable
         ``solve_segment(ctx, y0, t0, t1, args, t_eval, tol)`` returning
-        ``((t_end, y_end, fired, mask, ys), result)``, the solve's diffrax
-        ``result`` for :func:`~aquakin.integrate._solver.check_solve_result`
+        ``((t_end, y_end, fired, mask, ys), status)``, the solve's
+        :class:`~aquakin.integrate._solver.SolveStatus` for
+        :func:`~aquakin.integrate._solver.check_solve_result`
         beside the outputs: where the segment stopped and its
         state there, whether a state event stopped it, the per-state-event
         fired flags, and -- with ``has_t_eval`` -- the state at every ``t_eval``
@@ -339,7 +340,7 @@ def build_segment_solver(
             t_safe = jnp.where(inside, t_eval, 0.5 * (t0 + t_end))
             ys = jax.vmap(sol.evaluate)(t_safe)
             ys = jnp.where(at_end[:, None], y_end, ys)
-        return (t_end, y_end, fired, mask, ys), sol.result
+        return (t_end, y_end, fired, mask, ys), solve_status(sol)
 
     return solve_segment
 

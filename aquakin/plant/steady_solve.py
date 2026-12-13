@@ -24,7 +24,7 @@ import jax.numpy as jnp
 
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import IntegratorConfig, atol_cache_key, friendly_solve_errors
-from aquakin.integrate._solver import check_solve_result, saved_steps
+from aquakin.integrate._solver import check_solve_result, saved_steps, solve_status
 from aquakin.integrate.seam import _run_diffeqsolve
 from aquakin.integrate.steady import steady_scale_floor
 from aquakin.plant.dynamic_solve import check_start_finite
@@ -744,7 +744,7 @@ def _steady_forward_frozen(
             factormax=_DEFAULT_INTEGRATOR.factormax,
         )
         sol = check_solve_result(
-            sol.result, sol, max_steps=max_steps, what="plant steady-state fallback"
+            solve_status(sol), sol, max_steps=max_steps, what="plant steady-state fallback"
         )
     ts, ys = saved_steps(sol)
     t_final = float(ts[-1])
