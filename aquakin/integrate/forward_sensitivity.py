@@ -73,7 +73,7 @@ from aquakin.integrate._common import (
 )
 from aquakin.integrate._config import IntegratorConfig, SolverAttributes
 from aquakin.integrate._simultaneous_corrector import SimultaneousCorrector
-from aquakin.integrate._solver import check_solve_result, saved_steps
+from aquakin.integrate._solver import check_solve_result, configured_solver, saved_steps
 from aquakin.integrate.reactor_parameters import parameter_model
 
 # The label a failed reactor sensitivity solve is reported under.
@@ -377,8 +377,8 @@ def augmented_forward_sensitivity(
         :meth:`SimultaneousCorrector.colored`, for ``ndof`` and ``k`` of this
         solve).
     integrator : IntegratorConfig, optional
-        The ``order`` (or ``solver``), ``factormax``, ``dtmax`` and
-        ``max_steps`` of the solve. The default is Kvaerno5 with diffrax's step
+        The ``order`` (or ``solver``), ``persistent_newton``, ``factormax``,
+        ``dtmax`` and ``max_steps`` of the solve. The default is Kvaerno5 with diffrax's step
         growth, no ``dtmax`` cap and a million steps; a reactor passes its own,
         so its sensitivity integrates as its ``solve`` does.
 
@@ -443,12 +443,14 @@ def augmented_forward_sensitivity(
     # selects the ESDIRK (5 for the reactors, 3 for the stiff plant); the block-arrow
     # SimultaneousCorrector is the per-stage linear solver when shared_factor.
     # A supplied ``solver`` gets the corrector's root finder too, or it would
-    # keep its own dense one and the corrector would go unused.
+    # keep its own dense one and the corrector would go unused. The solver is the
+    # one ``configured_solver`` gives, so ``persistent_newton`` reaches it as it
+    # reaches the reactor's ``solve``.
     solver = build_implicit_solver(
         rtol,
         atol_aug,
         order=integrator.order,
-        solver=integrator.solver,
+        solver=configured_solver(integrator),
         linear_solver=sc,
         force_root_finder=sc is not None,
     )
