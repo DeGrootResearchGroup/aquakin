@@ -174,6 +174,10 @@ _API_PACKAGES = {
         "`aquakin`, flowsheet files, influents, steady state, plant calibration "
         "and measured channels."
     ),
+    "aquakin.integrate": (
+        "The rest of the integration API: the errors a solve raises when it runs "
+        "out of steps."
+    ),
     "aquakin.study": "Studies: a folder holding a flowsheet, its runs and their results.",
     "aquakin.core.charts": (
         "Charts: a plain description of a chart, drawn as SVG or with matplotlib."

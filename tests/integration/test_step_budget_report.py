@@ -298,3 +298,119 @@ def test_the_stable_adjoint_forward_reports_a_collapse_too():
             lambda t, y, p: -p[0] * jnp.sign(y), jnp.array([1.0]), jnp.array([1.0]),
             (0.0, 2.0), order=3, rtol=1e-6, atol=1e-10, max_steps=500,
         )
+
+
+# The lean ESDIRK loop (Plant.solve(forward_fast=True) and the plant's default
+# staggered solve_sensitivity) keeps its own step control, not a diffrax
+# controller. With an atol of 1e-8 the sign problem's step settles near 3e-11
+# at t ~ 1e4, a dozen spacings of t there, and the loop uses up its budget
+# without passing that time: the same collapse, found the same way.
+
+
+def _lean_sign_solve(staggered, y0=1e4, atol=1e-8, max_steps=500):
+    """``y' = -sign(y)`` from ``y0`` on ``[0, 2 y0]`` through the lean loop: the
+    rate flips at ``t = y0``, where the step size collapses."""
+    from aquakin.integrate.forward_solve import (
+        StepControl,
+        forward_solve,
+        staggered_sensitivity_solve,
+    )
+
+    def rhs(t, y, p):
+        return -p[0] * jnp.sign(y)
+
+    def jac(t, y, p):
+        return jnp.zeros((1, 1))
+
+    args = (rhs, jac, jnp.array([y0]), jnp.array([1.0]))
+    span = (0.0, 2 * y0, jnp.array([0.0, 2 * y0]))
+    opts = {"rtol": 1e-6, "atol": atol, "control": StepControl(max_steps=max_steps)}
+    if staggered:
+        res = staggered_sensitivity_solve(*args, jnp.array([0]), *span, **opts)
+        return res.ys, res.result
+    return forward_solve(*args, *span, **opts)
+
+
+@pytest.mark.parametrize("staggered", [False, True], ids=["forward_solve", "staggered"])
+def test_the_lean_loop_reports_a_collapse_at_the_time_it_stopped(staggered):
+    """The lean loop records the step it would take next, so its budget
+    running out at ``t = 1e4`` on a step a few dozen spacings long raises
+    ``StepCollapseError`` at that time, not the plain budget error."""
+    ys, status = _lean_sign_solve(staggered)
+    assert status.result == diffrax.RESULTS.max_steps_reached
+    t, dt = float(status.last_step.t), float(status.last_step.dt)
+    # 500 steps of ~3e-11 move t by ~2e-8 past the crossing at 1e4.
+    assert t == pytest.approx(1e4, rel=1e-11, abs=0)
+    assert 0.0 < dt <= 100 * float(jnp.spacing(1e4))
+    with pytest.raises(StepCollapseError, match=COLLAPSE + r" at t ~ 10000 \(a step of"):
+        check_solve_result(status, ys, max_steps=500, what="lean sign solve")
+
+
+def test_the_lean_loop_records_the_step_it_proposes_next():
+    """A lean solve that finishes records its next step from the end of the
+    span, of zero length (clipped to ``t1``), after a finite state; its states
+    match the closed form, so recording changed nothing it computed."""
+    from aquakin.integrate.forward_solve import forward_solve
+
+    te = jnp.linspace(0.0, 2.0, 5)
+    ys, status = forward_solve(
+        lambda t, y, p: -p[0] * y, lambda t, y, p: -p[0] * jnp.eye(1), jnp.array([1.0]),
+        jnp.array([3.0]), 0.0, 2.0, te, rtol=1e-8, atol=1e-12,
+    )
+    assert status.result == diffrax.RESULTS.successful
+    assert float(status.last_step.t) == 2.0 and float(status.last_step.dt) == 0.0
+    assert bool(status.last_step.finite)
+    assert jnp.allclose(ys[:, 0], jnp.exp(-3.0 * te), rtol=1e-6, atol=0)
+
+
+FLOOR = r"stopped advancing: its step size fell below the solver's fixed floor of 1e-13"
+
+
+@pytest.mark.parametrize("staggered", [False, True], ids=["forward_solve", "staggered"])
+def test_the_lean_loop_reports_its_step_floor_as_a_collapse(staggered):
+    """With a tight ``atol`` the lean loop's step proposal at the sign flip
+    falls below its fixed ``1e-13`` floor before the budget runs out; the
+    loop stops there as before (``dt_min_reached``), and the check reports it
+    as ``StepCollapseError`` naming the floor and the time, not Diffrax's
+    generic minimum-step error."""
+    ys, status = _lean_sign_solve(staggered, y0=1.0, atol=1e-10, max_steps=2000)
+    assert status.result == diffrax.RESULTS.dt_min_reached
+    t, dt = float(status.last_step.t), float(status.last_step.dt)
+    # The loop stops a few hundred steps of ~1e-13 past the flip at t = 1.
+    assert t == pytest.approx(1.0, rel=1e-10, abs=0)
+    assert 0.0 < dt < 1e-13
+    assert bool(status.last_step.finite)
+    match = FLOOR + r" at t ~ 1 \(a proposed step of 9\.\de-14\), so it stopped there, within"
+    with pytest.raises(StepCollapseError, match=match):
+        check_solve_result(status, ys, max_steps=2000, what="lean sign solve")
+
+
+def test_the_lean_loop_floor_reports_a_collapse_under_jit():
+    """Under ``jax.jit`` the check stays in the program with the floor's
+    message (without the time, which is traced), not the generic one."""
+
+    @jax.jit
+    def solve_and_check():
+        ys, status = _lean_sign_solve(False, y0=1.0, atol=1e-10, max_steps=2000)
+        return check_solve_result(status, ys, max_steps=2000, what="lean sign solve")
+
+    with pytest.raises(jax.errors.JaxRuntimeError, match=FLOOR + ", so it stopped") as info:
+        jax.block_until_ready(solve_and_check())
+    assert "minimum step size was reached" not in str(info.value)
+
+
+def test_a_non_finite_state_on_the_lean_loop_floor_keeps_the_generic_error():
+    """A NaN state also drives the step to the floor, but that is not a
+    collapse: it keeps Diffrax's minimum-step reason."""
+    import equinox as eqx
+
+    from aquakin.integrate.forward_solve import forward_solve
+
+    ys, status = forward_solve(
+        lambda t, y, p: -p[0] * y, lambda t, y, p: -p[0] * jnp.eye(1), jnp.array([jnp.nan]),
+        jnp.array([1.0]), 0.0, 1.0, jnp.array([0.0, 1.0]), rtol=1e-6, atol=1e-8,
+    )
+    assert status.result == diffrax.RESULTS.dt_min_reached
+    assert not bool(status.last_step.finite)
+    with pytest.raises(eqx.EquinoxRuntimeError, match="minimum step size"):
+        check_solve_result(status, ys, max_steps=100, what="nan solve")

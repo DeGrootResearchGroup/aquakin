@@ -626,7 +626,9 @@ class ForwardSensitivityMixin(SolverAttributes):
         ValueError
             If ``t_eval`` is not 1-D, ascending and inside ``span``.
         RuntimeError
-            If the solve fails (:func:`~aquakin.integrate._solver.check_solve_result`).
+            If the solve fails (:func:`~aquakin.integrate._solver.check_solve_result`):
+            a :class:`~aquakin.integrate.StepBudgetError` when it runs out of
+            steps.
         """
         t0, t1 = span
         t_eval_arr = None if t_eval is None else jnp.asarray(t_eval)

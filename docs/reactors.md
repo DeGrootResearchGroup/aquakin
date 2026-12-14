@@ -515,8 +515,9 @@ For faster plant solves, including `forward_fast`, see
 
 ## When a solve fails
 
-A solve that cannot finish within its step budget raises a `RuntimeError`
-saying that it hit `max_steps`. That is almost always a stiff transient rather
+A solve that cannot finish within its step budget raises
+`aquakin.integrate.StepBudgetError` (a `RuntimeError`) saying that it hit
+`max_steps`; catch it by that name when your code goes on past a failed solve. That is almost always a stiff transient rather
 than a bug. Try, in order:
 
 1. **Start closer to where the system operates.** For a plant, pass `y0` from a
