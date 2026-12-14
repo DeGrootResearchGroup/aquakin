@@ -12,7 +12,6 @@ one-tank plant).
 """
 
 import diffrax
-import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -141,10 +140,11 @@ def test_step_budget_exhaustion_raises():
 
 def test_stalled_solve_raises():
     """A solution that blows up (y' = y^2 from y0 = 1, singular at t = 1) stalls
-    the step size; the solve must report it rather than return zeros."""
+    the step size below the loop's floor; the solve must report it, as a
+    collapse naming the floor, rather than return zeros."""
     import diffrax
 
-    from aquakin.integrate._solver import check_solve_result
+    from aquakin.integrate._solver import StepCollapseError, check_solve_result
 
     def rhs(t, y, args):
         return y**2
@@ -157,7 +157,7 @@ def test_stalled_solve_raises():
                                rtol=1e-6, atol=1e-9,
                                control=StepControl(max_steps=100_000))
     assert bool(result.result == diffrax.RESULTS.dt_min_reached)
-    with pytest.raises(eqx.EquinoxRuntimeError, match="minimum step size"):
+    with pytest.raises(StepCollapseError, match="fell below the solver's fixed floor of 1e-13 at t ~ 1 "):
         check_solve_result(result, ys, max_steps=100_000, what="test solve")
 
 

@@ -722,7 +722,7 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl):
         R.max_steps_reached,
         R.where(incomplete, R.dt_min_reached, R.successful),
     )
-    return zs, stats, SolveStatus(result, last)
+    return zs, stats, SolveStatus(result, last, step_floor=_H_STUCK)
 
 
 def forward_solve(
@@ -776,7 +776,8 @@ def forward_solve(
         does not raise; the caller checks this with
         :func:`~aquakin.integrate._solver.check_solve_result`, which raises on
         the host (a :class:`~aquakin.integrate._solver.StepCollapseError` when
-        the budget ran out on a collapsed step size), or keeps the check in the
+        the budget ran out on a collapsed step size, or when the step fell
+        below the floor after a finite state), or keeps the check in the
         program under a trace.
     """
     atol = jnp.asarray(atol)
