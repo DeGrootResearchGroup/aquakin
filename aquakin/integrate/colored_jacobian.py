@@ -182,7 +182,10 @@ def greedy_color(pattern: np.ndarray) -> np.ndarray:
     # columns j, k conflict iff they share a nonzero row: (P^T P)[j, k] > 0.
     conflict = (P.T @ P) > 0
     np.fill_diagonal(conflict, False)
-    order = np.argsort(-conflict.sum(axis=1))  # most-constrained first
+    # Most-constrained first, ties by column index: a stable sort, since an
+    # unstable one breaks the many ties of a banded pattern differently by CPU
+    # (NumPy's SIMD sort on x86), and so gives a platform-dependent colour count.
+    order = np.argsort(-conflict.sum(axis=1), kind="stable")
     color = -np.ones(n, dtype=int)
     for j in order:
         used = {int(color[k]) for k in np.where(conflict[j])[0] if color[k] >= 0}

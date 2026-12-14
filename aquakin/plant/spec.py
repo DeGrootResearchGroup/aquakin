@@ -94,6 +94,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from aquakin.core.time_expr import is_time_expression
 from aquakin.plant.errors import NAME_PATTERN, WiringError, error_reply
 from aquakin.plant.performance import missing_roles
+from aquakin.plant.solve_cache import adopt_replaced_influents
 from aquakin.plant.unit_group import group_of, is_internal, spec_endpoint
 from aquakin.utils.result_files import write_text_atomic
 from aquakin.utils.yaml_text import dump_yaml, load_yaml
@@ -1050,6 +1051,7 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
     files: dict[str, str] = {}
 
     units: dict[str, dict] = {}
+    adopt_replaced_influents(plant)
     for name, series in plant._influents_added.items():
         units[name], f = _influent_entry(name, series, plant.time_unit, refs)
         files.update(f)

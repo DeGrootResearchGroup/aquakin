@@ -135,6 +135,8 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_control_loops_materialized",
             "_finalize_topology",
             "_flow_affinity_checked",
+            "_influents_added",
+            "_influents_put",
             "_materialize_control_loops",
             "_params_unit_cache",
             "_recycle",

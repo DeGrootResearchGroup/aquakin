@@ -80,16 +80,23 @@ def test_on_macos_the_app_goes_in_the_shared_applications_folder_when_it_can(
     assert not earlier.exists()
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="a read-only folder is a POSIX permission")
 def test_on_macos_the_app_goes_in_the_home_folder_when_the_shared_one_is_read_only(
-    tmp_path, no_system_applications
+    tmp_path, no_system_applications, monkeypatch
 ):
+    """The shared folder exists but the user may not write to it: the app goes
+    in the home folder, and nothing is written in the shared one. The "may
+    write" check is faked rather than made with mode bits, which root (a cloud
+    session, a container) and Windows ignore (#1276)."""
     no_system_applications.mkdir(parents=True)
-    no_system_applications.chmod(0o555)
-    try:
-        launcher.install_launcher("darwin", tmp_path, PYTHON)
-    finally:
-        no_system_applications.chmod(0o755)
+    access = os.access
+
+    def not_writable(path, mode, **kwargs):
+        if mode & os.W_OK and os.fspath(path) == os.fspath(no_system_applications):
+            return False
+        return access(path, mode, **kwargs)
+
+    monkeypatch.setattr(launcher.os, "access", not_writable)
+    launcher.install_launcher("darwin", tmp_path, PYTHON)
     assert (tmp_path / "Applications" / "aquakin.app" / "Contents" / "Info.plist").is_file()
     assert list(no_system_applications.iterdir()) == []
 
