@@ -261,6 +261,33 @@ def test_full_bound_is_the_inverse_and_the_default_when_well_conditioned(decay_f
         assert rep.std[name] == pytest.approx(sd, rel=1e-8)
 
 
+def test_full_bound_decomposes_n_by_n_matrices_for_a_long_series(monkeypatch):
+    """A Jacobian with a row per observation is reduced to its triangular
+    factor first: no SVD sees the observations' rows, and the bound (with a
+    weak direction and a held quantity) is the one from the whole Jacobian."""
+    rng = np.random.default_rng(7)
+    m, names = 4000, ["a", "b", "c", "d"]
+    Z, _ = np.linalg.qr(rng.normal(size=(m, 4)))
+    M = np.array([[1.0, 0.3, 0.0, 0.2], [0.0, 1.0, 0.5, 0.0], [0.4, 0.0, 1.0, 0.1], [0.0, 0.2, 0.0, 1.0]])
+    J = Z @ np.diag([1.0, 2.0, 1e-5, 0.5]) @ M
+    rows = []
+    svd = np.linalg.svd
+
+    def recording_svd(a, *args, **kwargs):
+        rows.append(np.shape(a)[0])
+        return svd(a, *args, **kwargs)
+
+    monkeypatch.setattr(np.linalg, "svd", recording_svd)
+    full = aquakin.identifiability(_info(J, names), bound="full")
+    held = aquakin.identifiability(_info(J, names), bound="full", at_bound={"d": "upper"})
+    assert rows and max(rows) <= len(names)
+    Minv = np.linalg.inv(M)
+    cov = Minv @ np.diag([1.0, 0.25, 1e10, 4.0]) @ Minv.T
+    np.testing.assert_allclose([full.std[n] for n in names], np.sqrt(np.diag(cov)), rtol=1e-6)
+    cov_held = np.linalg.inv(J[:, :3].T @ J[:, :3])
+    np.testing.assert_allclose([held.std[n] for n in names[:3]], np.sqrt(np.diag(cov_held)), rtol=1e-6)
+
+
 def test_full_bound_keeps_a_weak_direction_and_ignores_reparameterization():
     """A resolved but weak direction (singular value 1e-6, information
     eigenvalue 1e-12) is below the conditional cut, so the default holds it
