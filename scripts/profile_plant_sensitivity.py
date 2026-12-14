@@ -47,11 +47,14 @@ import argparse
 import time
 from pathlib import Path
 
+import _checkout  # noqa: F401 -- puts this checkout first on sys.path
 import jax
 import jax.numpy as jnp
 import numpy as np
 from _bsm2_window import ATOL, RTOL, bsm2_window
 from _lean_settings import LeanSettings
+
+from aquakin.plant import PlantSensitivitySettings
 
 _NONLINEAR_FAILURE_CODES = (7, 8)  # diffrax RESULTS: nonlinear max steps / divergence
 
@@ -117,13 +120,15 @@ def _solve(
         t_span=(0.0, args.days),
         t_eval=t_eval,
         y0=y_ss,
-        rtol=rtol,
-        atol=atol,
-        factormax=args.factormax,
-        max_steps=max_steps,
-        corrector=args.corrector,
+        settings=PlantSensitivitySettings(
+            rtol=rtol,
+            atol=atol,
+            factormax=args.factormax,
+            max_steps=max_steps,
+            corrector=args.corrector,
+            **extra,
+        ),
         return_stats=True,
-        **extra,
     )
     jax.block_until_ready(out[2])
     return out, time.perf_counter() - start

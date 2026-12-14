@@ -13,6 +13,8 @@ staggered sensitivity corrector to the dense Jacobian -- as a first solve under
 tracing does.
 """
 
+import itertools
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -634,6 +636,53 @@ def test_greedy_color_of_a_large_pattern_is_quick():
         assert band[:, color == c].sum(axis=1).max() == 1  # no row meets a colour twice
 
 
+def test_colored_ptc_matches_dense_and_the_closed_form_on_a_recycle_loop(simple_model):
+    """The fast-tier check of coloured PTC: four decay tanks in series, half of
+    the last one's outflow returned to the first. The coloured build passes its
+    guard and compresses the 8 states; it takes the dense PTC's steps to the
+    same state, which is the closed form. (A gradient skips the coloured build,
+    under the trace, so it is left to the BSM1 test.)
+
+    Each tank turns ``A_in`` into ``r A_in``, ``r = q / (q + k)``, with
+    ``q = 20 / 100`` (the feed of 10 plus the returned 10), and the first tank
+    mixes the feed and the return equally, so ``A_3 = s / (2 - s)``,
+    ``s = r**4``."""
+    from aquakin.plant import CSTRUnit, Plant, RatioSplitter
+    from tests.helpers import constant_feed
+
+    plant = Plant("loop", time_unit="s")
+    tanks = ["t0", "t1", "t2", "t3"]
+    for name in tanks:
+        ports = ["inlet", "back"] if name == "t0" else ["inlet"]
+        plant.add_unit(CSTRUnit(name, simple_model, 100.0, ports, conditions={"T": 293.15}))
+    plant.add_unit(RatioSplitter("split", simple_model, {"back": 0.5, "out": 0.5}))
+    plant.add_influent("feed", constant_feed(simple_model), to="t0.inlet")
+    for up, down in itertools.pairwise(tanks):
+        plant.connect(up, f"{down}.inlet")
+    plant.connect("t3", "split.in")
+    plant.connect("split.back", "t0.back")
+    params, y0 = plant.default_parameters(), plant.initial_state()
+
+    dense = plant.steady_state(params, y0=y0)
+    colored = plant.steady_state(params, y0=y0, colored_jacobian=True)
+
+    builder, n_colors, ok = plant._colored._steady_builder
+    assert ok is True and builder is not None  # guard passed
+    assert n_colors < y0.shape[0]  # actually compressed
+    assert int(dense.iterations) == int(colored.iterations)
+    a, b = np.asarray(dense.state), np.asarray(colored.state)
+    assert np.max(np.abs(a - b) / (np.abs(a) + 1e-12)) < 1e-10
+
+    i_k = plant.parameter_index("simple_decay.A_to_B.k")
+    k, q = float(params[i_k]), 0.2
+    r = q / (q + k)
+    s = r**4
+    i_a3 = plant._state_layout["t3"][0]
+    # The steady solve's residual tolerance bounds the state's error.
+    assert b[i_a3] == pytest.approx(s / (2.0 - s), rel=1e-8)
+
+
+@pytest.mark.slow  # ~65-95 s: BSM1's dense, coloured and IFT-gradient steady solves
 def test_colored_ptc_matches_dense_bsm1(bsm1):
     """Colored PTC reaches the same BSM1 steady state as dense PTC, the guard
     passes (colored J == dense J at the warm start), and the IFT gradient still

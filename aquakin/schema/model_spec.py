@@ -12,6 +12,7 @@ import warnings
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic.types import AllowInfNan
 
 # The valid keys, specials and fractions below are defined once, in core, by the
 # runtime that consumes them, so the schema validators and the runtime builders
@@ -50,7 +51,9 @@ def _refuse_bool(value):
 #: of the schema uses it, so no NaN or infinity reaches a compiled model; a
 #: ``composition:`` content keeps its own finiteness check, which names the
 #: species and quantity, and refuses a boolean through ``_NotBool``.
-Real = Annotated[float, Field(allow_inf_nan=False), BeforeValidator(_refuse_bool)]
+#: ``AllowInfNan`` comes before the validator: pydantic 2.0 puts a ``Field``
+#: constraint on the validator's schema, which refuses it.
+Real = Annotated[float, AllowInfNan(False), BeforeValidator(_refuse_bool)]
 _NotBool = Annotated[float, BeforeValidator(_refuse_bool)]
 
 
