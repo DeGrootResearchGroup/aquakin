@@ -410,7 +410,7 @@ def identifiability(
 
     condition_number = None
     if bound == "full":
-        J = np.asarray(source.jacobian, dtype=float)
+        J = _reduced_jacobian(np.asarray(source.jacobian, dtype=float))
         cov, _sd, U, condition_number = _jacobian_inverse(J, null_loading_tol)
     else:
         # Exactly non-identifiable directions in the matrix's own coordinates,
@@ -464,6 +464,19 @@ def _correlation(cov, U, null_loading_tol) -> np.ndarray:
     cov_reg = cov + big * (V_null @ V_null.T)
     sd_reg = np.sqrt(np.diag(cov_reg))
     return cov_reg / np.outer(sd_reg, sd_reg)
+
+
+def _reduced_jacobian(J) -> np.ndarray:
+    """``J``, or for a tall ``J`` the triangular factor ``R`` of ``J = Q R``.
+
+    ``R`` has the column norms, singular values and right singular vectors of
+    ``J``, and so has each of its column subsets, so the full bound is the same
+    from either; with ``R`` every decomposition is ``n x n`` instead of having
+    a row per observation. QR is backward stable, so ``R`` is as well
+    conditioned as ``J`` (unlike ``J.T @ J``).
+    """
+    m, n = J.shape
+    return np.linalg.qr(J, mode="r") if m > n else J
 
 
 def _jacobian_inverse(J, loading_tol):
