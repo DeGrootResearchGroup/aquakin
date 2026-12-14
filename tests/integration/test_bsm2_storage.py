@@ -1,12 +1,13 @@
 """BSM2 reject storage-tank tests.
 
-Two layers: the :class:`StorageTank` level-gated bypass logic (fast, no plant
-solve) and the wired ``build_bsm2(reject=RejectStorage())`` plant (one
+Three layers: the :class:`StorageTank` level-gated bypass logic (fast, no plant
+solve), a lone tank drained to its empty level (fast solves) and the wired ``build_bsm2(reject=RejectStorage())`` plant (one
 module-scoped solve, since the suite runs near the CI runner's limit). The key
 faithfulness property: with the default zero release the open-loop tank fills to
 its upper limit and bypasses all reject, so the steady state is unchanged.
 """
 
+import jax
 import jax.numpy as jnp
 import pytest
 
@@ -20,7 +21,7 @@ from aquakin.plant.bsm import (
 )
 from aquakin.plant.storage import StorageTank
 from aquakin.plant.units import FlowContext
-from tests.helpers import inlet_stream
+from tests.helpers import constant_feed, inlet_stream
 
 
 def _tank(asm1, output_flow=0.0, volume=160.0):
@@ -75,15 +76,74 @@ def test_full_and_draining_is_normal(bsm2_asm1):
     assert float(tank.rhs(0.0, state, s, None)[-1]) == pytest.approx(400.0 - 600.0)
 
 
-def test_empty_regime_stops_releasing(bsm2_asm1):
-    """At the lower limit: stop releasing and just fill."""
+@pytest.mark.parametrize("V,Qin,Qout", [
+    (0.1 * 160.0, 400.0, 600.0),          # at the empty level: the full request
+    (0.1 * 160.0 - 0.8, 400.0, 500.0),    # half-way down the 1.6 m³ band
+    (0.1 * 160.0 - 1.6, 400.0, 400.0),    # below the band: what arrives, level held
+    (0.05 * 160.0, 700.0, 600.0),         # fed more than the request: the request
+])
+def test_empty_regime_releases_at_most_the_inflow(bsm2_asm1, V, Qin, Qout):
+    """Below the lower limit the release ramps, over 1 % of the volume, from the
+    request down to the inflow, so a tank released faster than it is fed holds
+    its level instead of switching its pump on and off (#1418)."""
     tank = _tank(bsm2_asm1, output_flow=600.0)
-    state = _state(tank, bsm2_asm1, V=0.1 * 160.0)
-    s = inlet_stream(bsm2_asm1, 400.0)
+    state = _state(tank, bsm2_asm1, V=V)
+    s = inlet_stream(bsm2_asm1, Qin)
     outs = tank.compute_outputs(0.0, state, s, None)
-    assert float(outs["out"].Q) == pytest.approx(0.0, abs=0)
+    assert float(outs["out"].Q) == pytest.approx(Qout, rel=1e-12)
     assert float(outs["bypass"].Q) == pytest.approx(0.0, abs=0)
-    assert float(tank.rhs(0.0, state, s, None)[-1]) == pytest.approx(400.0)  # fills
+    assert float(tank.rhs(0.0, state, s, None)[-1]) == pytest.approx(Qin - Qout, rel=1e-12, abs=0)
+
+
+def _lone_tank(simple_model, **settings):
+    """A 50 m³ tank, half full, fed 10 m³/d: a release above 10 drains it."""
+    plant = aquakin.plant.Plant("p", time_unit="s")
+    plant.add_unit(StorageTank("store", simple_model, volume=50.0, **settings))
+    plant.add_influent("feed", constant_feed(simple_model, Q=10.0, C=(1.0, 2.0)), to="store.in")
+    return plant
+
+
+# The empty level of a 50 m³ tank (10 %) and the level it holds at, one 1 % band
+# below it, once released faster than it is fed.
+EMPTY, HOLD = 5.0, 4.5
+
+
+@pytest.mark.parametrize("settings", [
+    {"output_flow": 15.0},
+    {"level_setpoint": 25.0, "level_gain": 0.1, "output_flow_bias": 15.0},
+], ids=["fixed release", "level control"])
+def test_a_tank_drained_to_its_empty_level_holds_there(simple_model, settings):
+    """Released faster than it is fed, the tank reaches its empty level and from
+    there releases what arrives, holding its level, rather than stopping the
+    solve with a release that switches on and off at the gate (#1418)."""
+    plant = _lone_tank(simple_model, **settings)
+    sol = plant.solve((0.0, 10.0), t_eval=jnp.linspace(0.0, 10.0, 11),
+                      integrator=aquakin.IntegratorConfig(max_steps=20_000))
+    V = sol.unit_state("store")[:, -1]
+    assert float(V[-1]) == pytest.approx(HOLD, rel=1e-6)
+    assert float(jnp.min(V)) >= HOLD * (1 - 1e-6)
+    assert float(sol.stream("store.out").Q[-1]) == pytest.approx(10.0, rel=1e-6)
+
+
+def test_the_empty_hold_has_the_right_gradient(simple_model):
+    """The release ramps continuously into the hold, so the level's derivative
+    through it is exact. With release ``q`` and inflow 10 the tank falls at
+    ``q - 10`` to the empty level, reached at ``t1 = 20/(q - 10)``; over the band
+    below it the release is ``10 + (q - 10)(V - 4.5)/0.5``, so
+    ``V = 4.5 + 0.5 exp(-2 (q - 10)(t - t1)) = 4.5 + 0.5 exp(40 - 2 (q - 10) t)``.
+    At ``t = 4.1`` and ``q = 15``: ``V = 4.5 + 0.5/e`` and ``dV/dq = -4.1/e``."""
+    plant = _lone_tank(simple_model, output_flow=15.0)
+    i = plant.parameter_index("store.output_flow")
+    p0 = plant.default_parameters()
+
+    def level(q):
+        sol = plant.solve((0.0, 4.1), params=p0.at[i].set(q), t_eval=jnp.asarray([0.0, 4.1]),
+                          rtol=1e-8, integrator=aquakin.IntegratorConfig(max_steps=20_000))
+        return sol.unit_state("store")[-1, -1]
+
+    e = float(jnp.exp(1.0))
+    assert float(level(15.0)) == pytest.approx(HOLD + 0.5 / e, rel=1e-5)
+    assert float(jax.grad(level)(15.0)) == pytest.approx(-4.1 / e, rel=1e-3)
 
 
 @pytest.mark.parametrize("V,Qreq,Qin", [
