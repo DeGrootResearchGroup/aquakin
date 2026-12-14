@@ -11,8 +11,10 @@ resolve on every supported Python, run against a stub ``uv``.
 """
 
 import os
+import shlex
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -126,11 +128,16 @@ classifiers = ["Programming Language :: Python :: 3.11"]
 
 @pytest.fixture
 def stub_path(tmp_path):
-    """A PATH whose only uv is the stub."""
+    """A PATH whose only uv is the stub, and whose ``python3`` is the one running
+    the tests (``/usr/bin/python3`` can be older than the hook's script needs:
+    3.9 on macOS, which has no ``tomllib``, #1288). The interpreter's own folder
+    is not put on it, since it can hold ruff, which would run the lint gate."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "uv").write_text(STUB_UV)
     (bin_dir / "uv").chmod(0o755)
+    (bin_dir / "python3").write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n')
+    (bin_dir / "python3").chmod(0o755)
     return f"{bin_dir}:/usr/bin:/bin"
 
 

@@ -342,6 +342,36 @@ def check_settings(plant) -> None:
     cache.influent_settings = influents
 
 
+def adopt_replaced_influents(plant) -> None:
+    """Take an influent replaced in ``plant.influents`` as the one given.
+
+    ``add_influent`` keeps the series it was given (``_influents_added``, which
+    the plant's clock re-expresses and a spec writes) and puts a copy on the
+    plant's clock in ``plant.influents`` (``_influents_put``, the copy it last
+    put there). An entry of ``plant.influents`` that is not that copy was
+    replaced by the caller: it becomes the given series, so the clock
+    resolution re-expresses it and a spec writes it, and the plant's programs
+    are dropped and it stops sharing them (:meth:`SolveCache.invalidate`), as
+    for any edit. Before the first solve nothing else would see the
+    replacement (:func:`check_settings` compares the influents only from the
+    first solve on), and the clock resolution would put the given series back.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant whose influents to check.
+    """
+    replaced = {
+        name: series
+        for name, series in plant.influents.items()
+        if name in plant._influents_put and series is not plant._influents_put[name]
+    }
+    if replaced:
+        plant._influents_added.update(replaced)
+        plant._influents_put.update(replaced)
+        plant._solve_cache.invalidate()
+
+
 def structure_changed(plant) -> None:
     """Drop everything a :class:`Plant` derived from its flowsheet structure.
 
