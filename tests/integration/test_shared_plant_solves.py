@@ -328,6 +328,77 @@ def test_an_influent_replaced_after_a_solve_is_solved(make_cstr_plant, simple_mo
     np.testing.assert_allclose(_solve(plant)[:, 0], _tank(100.0, A_feed=3.0), rtol=1e-6)
 
 
+def test_an_influent_replaced_before_the_first_solve_is_solved(make_cstr_plant, simple_model):
+    """An influent replaced in ``plant.influents`` before the plant's first
+    solve feeds it (#1364): the tank follows the closed form for the new feed
+    concentration, and the steady state is ``A* = q A_feed / (q + k)`` = 1.5."""
+    from tests.helpers import constant_feed
+
+    plant = make_cstr_plant()
+    plant.influents["feed"] = constant_feed(simple_model, C=(3.0, 0.0))
+    np.testing.assert_allclose(_solve(plant)[:, 0], _tank(100.0, A_feed=3.0), rtol=1e-6)
+    assert float(plant.steady_state().state[0]) == pytest.approx(1.5, rel=1e-5)
+
+
+@pytest.mark.parametrize("solved_first", [False, True], ids=["before", "after"])
+def test_an_influent_replaced_is_put_on_the_plants_clock(simple_model, solved_first):
+    """A replacement on the model's clock (seconds) fed to a plant on minutes is
+    re-expressed on the plant's clock, before or after a solve: its 10 m³/s is
+    600 m³/min, so the tank follows the seconds closed form at ``T_EVAL / 60``
+    minutes (read as 10 m³/min, it would not)."""
+    from aquakin.plant import CSTRUnit
+    from tests.helpers import constant_feed
+
+    plant = Plant("minutes", time_unit="min")
+    plant.add_unit(
+        CSTRUnit(
+            name="tank",
+            model=simple_model,
+            volume=100.0,
+            input_port_names=["inlet"],
+            conditions={"T": 293.15},
+        )
+    )
+    plant.add_influent("feed", constant_feed(simple_model), to="tank.inlet")
+    minutes = (T_SPAN[0] / 60.0, T_SPAN[1] / 60.0)
+    if solved_first:
+        plant.solve(minutes)
+    plant.influents["feed"] = constant_feed(simple_model, C=(3.0, 0.0))
+    sol = plant.solve(minutes, t_eval=T_EVAL / 60.0, rtol=1e-8, atol=1e-10)
+    np.testing.assert_allclose(np.asarray(sol.state)[:, 0], _tank(100.0, A_feed=3.0), rtol=1e-6)
+    assert float(plant.influents["feed"].at(0.0).Q) == pytest.approx(600.0, rel=1e-12)
+
+
+def test_an_influent_replaced_before_the_first_solve_is_not_shared(project, simple_model):
+    """A from-spec plant whose influent is replaced before its first solve
+    solves the replacement, not the program another plant of its spec
+    published, and publishes nothing: a later plant of the spec still solves
+    the spec's feed."""
+    from tests.helpers import constant_feed
+
+    first = Plant.from_spec(project / "flowsheet.yaml")
+    np.testing.assert_allclose(_solve(first)[:, 0], _tank(100.0), rtol=1e-6)
+    edited = Plant.from_spec(project / "flowsheet.yaml")
+    edited.influents["feed"] = constant_feed(edited.influents["feed"].model, C=(3.0, 0.0))
+    np.testing.assert_allclose(_solve(edited)[:, 0], _tank(100.0, A_feed=3.0), rtol=1e-6)
+    later = Plant.from_spec(project / "flowsheet.yaml")
+    np.testing.assert_allclose(_solve(later)[:, 0], _tank(100.0), rtol=1e-6)
+
+
+def test_an_influent_replaced_before_writing_the_spec_is_written(
+    make_cstr_plant, simple_model, tmp_path
+):
+    """The spec of a plant whose influent was replaced (and never solved)
+    holds the replacement: the plant built from it solves the new feed."""
+    from tests.helpers import constant_feed
+
+    plant = make_cstr_plant()
+    plant.influents["feed"] = constant_feed(simple_model, C=(3.0, 0.0))
+    plant.to_spec(tmp_path / "flowsheet.yaml")
+    rebuilt = Plant.from_spec(tmp_path / "flowsheet.yaml")
+    np.testing.assert_allclose(_solve(rebuilt)[:, 0], _tank(100.0, A_feed=3.0), rtol=1e-6)
+
+
 def test_a_condition_set_in_place_after_a_solve_compiles_again(make_cstr_plant, xla_compiles):
     """An item of a unit's ``conditions`` dict set in place is a constant of the
     compiled program, so the next solve compiles again (the decay rate does not

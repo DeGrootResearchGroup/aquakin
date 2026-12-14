@@ -79,6 +79,7 @@ from aquakin.plant.signal_bus import (
 )
 from aquakin.plant.solve_cache import (
     SolveCache,
+    adopt_replaced_influents,
     check_settings,
     settle_structure,
     structure_changed,
@@ -283,6 +284,9 @@ class Plant:
         # The influents as the plant uses them (on its clock), and as added.
         self.influents: dict[str, InfluentSeries] = {}
         self._influents_added: dict[str, InfluentSeries] = {}
+        # The copy of each on the plant's clock last put in ``influents``; an entry
+        # that is not this copy was replaced (solve_cache.adopt_replaced_influents).
+        self._influents_put: dict[str, InfluentSeries] = {}
         # Canonical entry / exit endpoints, set by the plant builders so callers
         # never hard-code a "unit.port". A builder whose front/effluent ports move
         # with its options (e.g. a BSM2 influent bypass relocating the entry to
@@ -476,6 +480,7 @@ class Plant:
         to_unit, to_port = feed_endpoint(self, to) if to is not None else ("", "")
         self._influents_added[name] = series
         self.influents[name] = series.in_time_unit(self._declared_time_unit)
+        self._influents_put[name] = self.influents[name]
         if to is not None:
             translator = self._default_translator(
                 series.model,
@@ -950,10 +955,13 @@ class Plant:
         primary clarifier and Takács settler convert their built-in constants)
         and expresses each influent's times and flows in it. Without a declared
         ``time_unit`` the models' common unit is used, with a ``FutureWarning``;
-        models that disagree then raise :class:`UnitsError`. The work depends
-        only on the models, units and influents present, so it is redone only
-        when they change.
+        models that disagree then raise :class:`UnitsError`. An influent
+        replaced in :attr:`influents` is taken as the one given first
+        (``solve_cache.adopt_replaced_influents``). The work depends only on
+        the models, units and influents present, so it is redone only when they
+        change.
         """
+        adopt_replaced_influents(self)
         key = (
             self._declared_time_unit,
             tuple(id(net) for net in self._ordered_models()),
@@ -993,6 +1001,7 @@ class Plant:
                 unit.set_time_unit(time_unit)
         for name, series in self._influents_added.items():
             self.influents[name] = series.in_time_unit(time_unit)
+            self._influents_put[name] = self.influents[name]
         self._solve_cache.invalidate(keep_shared=True)  # the same for every plant of a spec
         self._time_unit_key = key
 

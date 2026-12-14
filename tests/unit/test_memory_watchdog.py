@@ -200,17 +200,34 @@ def test_hook_fires_only_once_per_worker(monkeypatch):
 
 
 
+# Run pytest with the machine's memory reading faked to 100 MB, as ``/proc``
+# would give it, and no cgroup limit; ``sys.argv[1:]`` are pytest's arguments.
+_LOW_MEMORY_PYTEST = """
+import sys
+
+import pytest
+
+from tests import mem_watchdog
+
+mem_watchdog.meminfo_available_mb = lambda: 100.0
+mem_watchdog.cgroup_headroom_mb = lambda: None
+sys.exit(pytest.main(sys.argv[1:]))
+"""
+
+
 def test_a_watchdog_failure_blames_only_the_test_it_followed():
     """In a real run the watchdog's failure is one teardown error and the next
     test still passes. Failing before the item was torn down made pytest refuse
-    the next test's setup too, blaming an innocent test for the same warning."""
+    the next test's setup too, blaming an innocent test for the same warning.
+    The ``/proc`` reading is faked below the floor, so the watchdog fires on a
+    platform without ``/proc`` too (macOS, #1288)."""
     root = Path(__file__).resolve().parents[2]
     spelling = "tests/unit/test_spelling.py::"
     run = subprocess.run(
         [
             sys.executable,
-            "-m",
-            "pytest",
+            "-c",
+            _LOW_MEMORY_PYTEST,
             spelling + "test_stems_come_from_z_spellings_only",
             spelling + "test_prose_skips_code_and_keeps_lines",
             "-p",
@@ -220,11 +237,12 @@ def test_a_watchdog_failure_blames_only_the_test_it_followed():
             "-q",
         ],
         cwd=root,
-        # A floor no machine reaches, so the watchdog fires after the first test.
-        env={**os.environ, "AQUAKIN_TEST_MEM_WATCHDOG": "1", "AQUAKIN_TEST_MEM_FLOOR_MB": "1e12"},
+        # The faked 100 MB is below this floor, so the watchdog fires after the first test.
+        env={**os.environ, "AQUAKIN_TEST_MEM_WATCHDOG": "1", "AQUAKIN_TEST_MEM_FLOOR_MB": "2048"},
         capture_output=True,
         text=True,
         check=False,
     )
     assert "memory watchdog" in run.stdout, run.stdout[-2000:]
+    assert "available memory fell to 100 MB" in run.stdout, run.stdout[-2000:]
     assert run.stdout.strip().splitlines()[-1].startswith("2 passed, 1 error"), run.stdout[-2000:]

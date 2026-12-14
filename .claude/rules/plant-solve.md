@@ -101,14 +101,14 @@ docstrings of `aquakin/plant/colored.py`, `aquakin/plant/solve_cache.py` and
   an object by `id` pass it to `put` as `keep_alive`. The continuation and
   arclength kernels close over the call's `rhs`, so they are not shared.
 - **A unit setting or an influent edited in place is caught by
-  `check_settings`** (`solve_cache.py`, called from `_build_state_layout` on
-  every solve): `structure_changed` records each unit's constructor fields, and
-  a difference at a solve drops the programs and ends sharing, so the edit is
-  solved and never published under the spec's identity. Units stay
-  mutable (the library sets their fields itself). It sees a reassigned field
-  and an item set in a dict or list field, not an array or other object
-  changed in place. A legitimate internal change to a constructor field after
-  a structure change would end sharing: derive such state in private fields.
+  `check_settings`** (`solve_cache.py`, on every solve): `structure_changed`
+  records each unit's constructor fields; a difference drops the programs and
+  ends sharing, so the edit is never published under the spec's identity. It
+  sees a reassigned field or a dict / list item, not an array changed in place.
+  Derive internal state in private fields, or sharing ends. **Read
+  `_influents_added` only after `adopt_replaced_influents`**, which takes an
+  entry of `plant.influents` that is not the plant's copy (`_influents_put`) as
+  the one given; else a replacement is lost before the first solve.
 - **A key holds the value of every array a program closes over.** The
   continuation and arclength kernels bake in `scale_floor` and the known
   point's `scale`, so their keys carry those values (`atol_cache_key`); a key
