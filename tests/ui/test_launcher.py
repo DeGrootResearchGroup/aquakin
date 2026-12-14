@@ -91,7 +91,7 @@ def test_on_macos_the_app_goes_in_the_home_folder_when_the_shared_one_is_read_on
     access = os.access
 
     def not_writable(path, mode, **kwargs):
-        if mode & os.W_OK and Path(path) == no_system_applications:
+        if mode & os.W_OK and os.fspath(path) == os.fspath(no_system_applications):
             return False
         return access(path, mode, **kwargs)
 
