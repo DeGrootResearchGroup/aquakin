@@ -194,8 +194,9 @@ there within about 1e-15 d. With `persistent_newton=True`
 `solve` gets through, but across that kink:
 
 - **`solve_sensitivity` stops.** Its step size falls to the floating-point
-  spacing of `t`, and after it has used up its step budget it raises a
-  `RuntimeError` that says so and gives the time it stopped at. A larger
+  spacing of `t`, and after it has used up its step budget it raises
+  `aquakin.integrate.StepCollapseError` (a `StepBudgetError`), which says so
+  and gives the time it stopped at. A larger
   `max_steps`, a looser `rtol` or `persistent_newton` does not change that.
 - **A gradient through `solve` (`jax.grad`, `jax.jacfwd`) is not reliable.**
   It is finite, but on this model it is a few per cent off the finite

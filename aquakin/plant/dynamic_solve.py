@@ -262,15 +262,26 @@ class _FlatNames:
         return names.get(int(index), f"[{int(index)}]")
 
 
-def check_start_finite(self, params, y0) -> None:
+def check_start_finite(self, params, y0, *, state_label: str = "y0") -> None:
     """Refuse a concrete ``params`` or ``y0`` holding a NaN or an infinity.
 
     The check the reactors run on their ``C0`` and ``params``, shared by the
-    plant's solve entry points (:meth:`Plant.solve`, :meth:`Plant.steady_state`):
-    a non-finite start would otherwise exhaust the step budget and be reported
-    as a stiff transient. Each refused entry is named, ``"<unit>.<state>"`` in
-    ``y0`` and ``"<model>.<param>"`` or ``"<unit>.<setting>"`` in ``params``.
-    A traced value is not checked.
+    plant's solve entry points (:meth:`Plant.solve`, :meth:`Plant.steady_state`)
+    and :meth:`Plant.steady_state_sensitivity` at a given ``state``: a
+    non-finite start would otherwise exhaust the step budget and be reported
+    as a stiff transient, or give NaN sensitivities silently. Each refused
+    entry is named, ``"<unit>.<state>"`` in ``y0`` and ``"<model>.<param>"`` or
+    ``"<unit>.<setting>"`` in ``params``. A traced value is not checked.
+
+    Parameters
+    ----------
+    params : jax.typing.ArrayLike
+        The flat plant parameter vector.
+    y0 : jax.typing.ArrayLike
+        The flat plant state.
+    state_label : str
+        The argument name the message gives the state by (``"state"`` for a
+        caller that takes it under that name).
 
     Raises
     ------
@@ -278,7 +289,7 @@ def check_start_finite(self, params, y0) -> None:
         If either vector holds a non-finite entry.
     """
     _check_finite_entries(
-        "y0",
+        state_label,
         y0,
         _FlatNames(
             lambda: {

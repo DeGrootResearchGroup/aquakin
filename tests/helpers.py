@@ -389,7 +389,9 @@ def default_param(model, name):
     return float(model.default_parameters()[model.param_index[name]])
 
 
-def run_in_ascii_locale(script: str, folder: Path, *args: str) -> subprocess.CompletedProcess:
+def run_in_ascii_locale(
+    script: str, folder: Path, *args: str, unset: tuple[str, ...] = ()
+) -> subprocess.CompletedProcess:
     """Run ``script`` in a Python process whose locale encoding is ASCII.
 
     A text file opened without ``encoding=`` is read or written in the locale
@@ -406,6 +408,9 @@ def run_in_ascii_locale(script: str, folder: Path, *args: str) -> subprocess.Com
         A scratch folder for the script.
     *args : str
         Command-line arguments for the script.
+    unset : tuple of str
+        Environment variables to remove for the run (``XDG_DATA_HOME``, say,
+        for a script that must fall back to its default folder).
 
     Returns
     -------
@@ -416,6 +421,8 @@ def run_in_ascii_locale(script: str, folder: Path, *args: str) -> subprocess.Com
     path.write_text(script, encoding="utf-8")
     env = {**os.environ, "LC_ALL": "C", "LANG": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
     env["PYTHONPATH"] = os.pathsep.join([str(ROOT), *filter(None, [os.environ.get("PYTHONPATH")])])
+    for name in unset:
+        env.pop(name, None)
     return subprocess.run(
         [sys.executable, str(path), *args],
         env=env,
