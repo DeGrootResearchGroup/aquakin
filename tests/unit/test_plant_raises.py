@@ -490,3 +490,15 @@ def test_forward_fisher_information_refuses_a_non_finite_start(simple_model):
         plant_rank_sensor_sets(
             plant, [SensorSet([observable], sigma=1.0)], t_obs, [name], params=params
         )
+
+
+def test_steady_state_sensitivity_at_a_given_state_refuses_a_non_finite_start(simple_model):
+    """At a given ``state`` no solve runs to refuse a NaN, so the IFT returned
+    NaN sensitivities silently (#1407); a NaN in ``state`` (named as such) or
+    in ``params`` is refused by name, as ``steady_state`` refuses them."""
+    plant = _single_cstr_plant(simple_model)
+    y0, params, name, _, params_match = _non_finite_start(plant, simple_model)
+    with pytest.raises(ValueError, match=r"state must be finite; got tank\.B=nan\."):
+        plant.steady_state_sensitivity(state=y0, wrt=[name])
+    with pytest.raises(ValueError, match=params_match):
+        plant.steady_state_sensitivity(params, state=plant.initial_state(), wrt=[name])

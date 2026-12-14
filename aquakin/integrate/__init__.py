@@ -2,11 +2,11 @@
 
 This subpackage is the **complete public integration surface**: reactors,
 solutions, calibration/fitting, sensitivity (forward, adjoint, DGSM, profile),
-events, design optimisation, Monte-Carlo and scenario comparison. Every public
-name here is also re-exported by the top-level ``aquakin`` namespace, which
-carries a curated subset for convenience -- import the full set from
-``aquakin.integrate`` (mirroring ``aquakin.plant``), or the common entry points
-from ``aquakin`` directly.
+events, design optimisation, Monte-Carlo and scenario comparison, and the
+errors a solve raises (:class:`StepBudgetError`, :class:`StepCollapseError`).
+The top-level ``aquakin`` namespace re-exports a curated subset for
+convenience -- import the full set from ``aquakin.integrate`` (mirroring
+``aquakin.plant``), or the common entry points from ``aquakin`` directly.
 """
 
 from aquakin.integrate._common import (
@@ -16,6 +16,7 @@ from aquakin.integrate._common import (
     forward_adjoint,
 )
 from aquakin.integrate._config import SolverSettings
+from aquakin.integrate._solver import StepBudgetError, StepCollapseError
 from aquakin.integrate.batch import BatchReactor, BatchSolution
 from aquakin.integrate.biofilm import BiofilmReactor, BiofilmSolution
 from aquakin.integrate.calibrate import (
@@ -156,6 +157,8 @@ __all__ = [
     "SensitivityResult",
     "SobolResult",
     "SolverSettings",
+    "StepBudgetError",
+    "StepCollapseError",
     "SweepConfig",
     "TanksInSeries",
     "Track",
