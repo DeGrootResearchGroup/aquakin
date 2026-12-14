@@ -61,6 +61,7 @@ from aquakin.plant.errors import WiringError
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.settling import SettlingModel
+from aquakin.plant.storage import STORAGE_BAND, limited_release
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import StateOutletsUnit, context_state
 
@@ -79,12 +80,11 @@ FEED_MODES = {
     "batch": "the inlet delivers feed_flow during fill phases and nothing otherwise",
 }
 
-#: The holding volume's level band, as a fraction of ``storage_volume``, over
-#: which the draw pump cuts out (from two bands down to one) and the overflow
-#: takes over (from one band below full up to full). Ramping both linearly keeps
-#: the right-hand side continuous, so the solve and its gradient need no event
-#: at either level; one band is the pump's dead volume.
-STORAGE_BAND = 0.01
+# The holding volume's draw pump cuts out over :data:`STORAGE_BAND` of
+# ``storage_volume`` (from two bands down to one) and the overflow takes over
+# over the band below full. Ramping both linearly keeps the right-hand side
+# continuous, so the solve and its gradient need no event at either level; one
+# band is the pump's dead volume.
 
 #: A batch-fed SBR's inlet flow must equal ``feed_flow`` in a fill phase and zero
 #: otherwise to within this fraction of ``feed_flow``.
@@ -548,8 +548,7 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, CouplingAware):
         V_s = self._split_storage(state)[1]
         capacity = self._storage_capacity
         band = STORAGE_BAND * capacity
-        pumping = jnp.clip((V_s - band) / band, 0.0, 1.0)
-        draw = pumping * demand + (1.0 - pumping) * jnp.minimum(demand, inflow)
+        draw = limited_release(V_s, band, band, demand, inflow)
         full = jnp.clip((V_s - (capacity - band)) / band, 0.0, 1.0)
         overflow = full * jnp.maximum(inflow - draw, 0.0)
         return {"draw": draw, "overflow": overflow, "shortfall": demand - draw}

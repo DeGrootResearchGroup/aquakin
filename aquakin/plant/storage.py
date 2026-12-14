@@ -19,8 +19,12 @@ with a level-gated automatic bypass that protects the tank's volume limits:
 - full and filling (``V >= full_frac*Vmax`` and ``Q_in > Q_out``): divert the
   whole inflow to the bypass outlet (do not overfill);
 - full and draining (``Q_in <= Q_out``): behave normally (the tank is emptying);
-- empty (``V <= empty_frac*Vmax``): stop releasing (``Q_out -> 0``) and just
-  fill, so the tank cannot drain below its lower limit.
+- empty (``V`` at ``empty_frac*Vmax``): release no more than arrives
+  (``Q_out -> min(Q_out, Q_in)``), so the tank cannot drain below its lower
+  limit. The release ramps to that limit over a band of :data:`STORAGE_BAND`
+  of ``Vmax`` below the empty level (:func:`limited_release`), so the
+  right-hand side stays continuous and a tank released faster than it is fed
+  holds its level there rather than switching its pump on and off.
 
 The two outlets (``out`` -- the released stream at tank concentration, and
 ``bypass`` -- the diverted inflow at inlet concentration) are recombined
@@ -45,6 +49,43 @@ if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
 
 _EPS_V = 1e-9  # guard the 1/V mixing term
+
+#: The level band, as a fraction of a holding volume, over which a release pump
+#: that would draw it below its lower limit cuts back to what arrives
+#: (:func:`limited_release`). Ramping linearly keeps the right-hand side
+#: continuous, so the solve and its gradient need no event at that level.
+STORAGE_BAND = 0.01
+
+
+def limited_release(level, cut_out, band, demand, supply):
+    """A release that cannot drain a holding volume below its lower limit.
+
+    Above ``cut_out + band`` the pump delivers ``demand``; at ``cut_out`` and
+    below it delivers ``min(demand, supply)``, what arrives at most; in between
+    it ramps linearly from one to the other, so the release is continuous in
+    the level and a volume drained faster than it is fed settles inside the band
+    instead of switching the pump on and off at a level.
+
+    Parameters
+    ----------
+    level : jax.typing.ArrayLike
+        Liquid volume held (m³).
+    cut_out : jax.typing.ArrayLike
+        Level (m³) at and below which the pump releases only what arrives.
+    band : jax.typing.ArrayLike
+        Width (m³) of the ramp above ``cut_out``; positive.
+    demand : jax.typing.ArrayLike
+        Requested release (m³ per time).
+    supply : jax.typing.ArrayLike
+        Inflow to the holding volume (m³ per time).
+
+    Returns
+    -------
+    jnp.ndarray
+        The release (m³ per time).
+    """
+    pumping = jnp.clip((level - cut_out) / band, 0.0, 1.0)
+    return pumping * demand + (1.0 - pumping) * jnp.minimum(demand, supply)
 
 
 @dataclass
@@ -95,7 +136,8 @@ class StorageTank(SizedUnit):
         Initial liquid volume as a fraction of ``volume`` (default 0.5).
     full_fraction, empty_fraction : float, optional
         Upper / lower safety levels as fractions of ``volume`` (defaults 0.9 /
-        0.1) at which the bypass / fill-only behaviour engages.
+        0.1) at which the bypass engages / the release falls to the inflow (over
+        the :data:`STORAGE_BAND` below the lower level).
     initial_concentrations : jnp.ndarray, optional
         Initial tank concentrations, shape ``(n_species,)``. Defaults to the
         model's default concentrations.
@@ -187,10 +229,11 @@ class StorageTank(SizedUnit):
         Vmax = self._size("volume", params)
         Q_req = self._release_request(V, params)
         full = self.full_fraction * Vmax <= V
-        empty = self.empty_fraction * Vmax >= V
         filling_full = full & (Q_in > Q_req)
+        band = STORAGE_BAND * Vmax
+        Q_release = limited_release(V, self.empty_fraction * Vmax - band, band, Q_req, Q_in)
         Q_bypass = jnp.where(filling_full, Q_in, 0.0)
-        Q_out = jnp.where(empty | filling_full, 0.0, Q_req)
+        Q_out = jnp.where(filling_full, 0.0, Q_release)
         Q_in_stored = jnp.where(filling_full, 0.0, Q_in)
         return Q_out, Q_bypass, Q_in_stored
 
