@@ -583,7 +583,8 @@ def _chain_rhs(y, theta):
 
 def test_a_structured_jacobian_is_the_dense_one_in_the_steady_solve():
     """On a banded right-hand side, ``StructuredJacobian`` forms ``jax.jacfwd``
-    from 4 colours rather than 20 columns, takes the block solve, solves like a
+    from as few colours as any colouring can (the most nonzeros in a row: 3)
+    rather than 20 columns, on every platform, takes the block solve, solves like a
     dense solve, and given as ``jac_fn`` leaves the PTC root and its
     implicit-function-theorem gradient (reverse and forward mode) at the dense
     ones, to round-off."""
@@ -595,7 +596,8 @@ def test_a_structured_jacobian_is_the_dense_one_in_the_steady_solve():
     y = jnp.asarray(np.random.default_rng(0).uniform(0.1, 1.0, 20))
     pattern = jacobian_pattern(_chain_rhs, y, theta, wrt=0).pattern
     structured = cj.StructuredJacobian.from_pattern(pattern)
-    assert structured.colouring.seed_matrix.shape == (20, 4)
+    fewest = int(np.asarray(structured.colouring.pattern).sum(axis=1).max())
+    assert structured.colouring.seed_matrix.shape == (20, fewest)
     assert isinstance(structured.linear_solver, BlockTridiagonalLU)
     J = jax.jacfwd(lambda z: _chain_rhs(z, theta))(y)
     np.testing.assert_allclose(structured(lambda z: _chain_rhs(z, theta), y), J, atol=1e-14)

@@ -361,8 +361,10 @@ def _reactor(model, n_cells, colored, rtol=1e-8):
 
 def test_the_colored_jacobian_is_the_dense_one_and_its_solve_is_banded(simple_model):
     """On 12 cells the step Jacobian formed from the traced pattern equals
-    ``jax.jacfwd`` of the right-hand side at a random state, in 6 colours
-    rather than 24 Jacobian-vector products, and ``I - gamma.dt.J`` takes the block solve."""
+    ``jax.jacfwd`` of the right-hand side at a random state, in as few colours
+    as any colouring can (the most nonzeros in a row: 5) rather than 24
+    Jacobian-vector products, on every platform, and ``I - gamma.dt.J`` takes
+    the block solve."""
     reactor = _reactor(simple_model, 12, True)
     params, dispersion, fields = reactor._inputs(None, None)
     constants, expressions = reactor._inlet(None)
@@ -377,7 +379,8 @@ def test_the_colored_jacobian_is_the_dense_one_and_its_solve_is_banded(simple_mo
     solver = colored_implicit_solver(flat, args, rtol=1e-8, atol=1e-10, order=3)
     root_finder = solver.root_finder
     assert isinstance(root_finder.linear_solver, BlockTridiagonalLU)
-    assert root_finder.seed_matrix.shape == (24, 6)
+    fewest = int(np.asarray(root_finder.pattern).sum(axis=1).max())
+    assert root_finder.seed_matrix.shape == (24, fewest)
     J = jax.jacfwd(lambda z: flat(3.0, z, *args[2:]))(y)
     Jc = materialize_colored_jacobian(root_finder, lambda z: flat(3.0, z, *args[2:]), y)
     np.testing.assert_allclose(np.asarray(Jc), np.asarray(J), rtol=0, atol=1e-14)
