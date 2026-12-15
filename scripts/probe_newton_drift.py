@@ -49,6 +49,7 @@ from _bsm2_window import ATOL, RTOL, bsm2_window
 from _lean_settings import LeanSettings
 
 import aquakin.integrate.forward_solve as forward_solve
+from aquakin.plant import PlantSensitivitySettings
 
 REDUCTION = 1e-3
 THRESHOLDS = (0.05, 0.1, 0.3, 1.0)
@@ -191,9 +192,7 @@ def main():
         t_span=(0.0, args.days),
         t_eval=jnp.array([0.0, args.days]),
         y0=y_ss,
-        rtol=RTOL,
-        atol=ATOL,
-        max_steps=200_000,
+        settings=PlantSensitivitySettings(rtol=RTOL, atol=ATOL, max_steps=200_000),
         return_stats=True,
     )
     print(

@@ -414,7 +414,7 @@ def test_a_zero_rtol_with_a_positive_atol_is_a_valid_pure_absolute_tolerance(mod
     C0 = model.default_concentrations()
     sol = reactor.solve(C0, (0.0, 1.0))
     k = float(model.default_parameters()[0])
-    assert float(sol.final[model.species[0]]) == pytest.approx(float(C0[0]) * jnp.exp(-k), rel=1e-7)
+    assert float(sol.final[model.species[0]]) == pytest.approx(float(C0[0] * jnp.exp(-k)), rel=1e-7)
 
 
 def test_coerce_atol_refuses_a_negative_entry():

@@ -8,15 +8,15 @@ Shared by ``profile_plant_sensitivity.py --variants`` and
   (``_ANDERSON_DEPTH``; ``plain`` is depth 0);
 - ``kappa:VALUE`` -- the stage convergence tolerance (``_KAPPA``);
 - ``noerrcon`` -- the sensitivity left out of the error test
-  (``solve_sensitivity(sens_error_control=False)``, CVODES ``errconS = false``);
+  (``PlantSensitivitySettings(sens_error_control=False)``, CVODES ``errconS = false``);
 - ``FIELD:VALUE`` -- a numeric ``StepControl`` field (``safety``, ``pi_beta``,
   ``maxfac``, ``minfac``, ``theta_target``).
 
 Unset settings keep their shipped values. All but ``noerrcon`` are module
 settings of ``aquakin.integrate.forward_solve`` (and the ``StepControl`` the
 plant builds), read when a solve is compiled: apply a spec before a plant's
-first solve. ``noerrcon`` is a ``solve_sensitivity`` argument: pass
-``solve_kwargs`` to every call.
+first solve. ``noerrcon`` is a ``PlantSensitivitySettings`` field: pass
+``solve_kwargs`` to the settings of every call.
 """
 
 from __future__ import annotations
