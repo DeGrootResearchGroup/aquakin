@@ -15,8 +15,10 @@ model:
     liquid or bypassing it to the headspace (fraction f_bypass); in the liquid it
     is consumed by facultative organisms oxidizing acetate, by chemical sulfide
     oxidation to sulfate (WATS form) and by sulfide-oxidizing bacteria growing
-    on sulfide to elemental sulfur. H2S and O2 transfer between liquid and
-    headspace like the ADM1 gases, nitrogen from the air dilutes the biogas, and
+    on sulfide to elemental sulfur. Sulfur is not oxidized on to sulfate: above
+    about 5-10 mgS/L of sulfide, oxidizers form less than 10% sulfate whatever
+    the O2 level (Buisman et al. 1990), and digesters run above that. H2S and
+    O2 transfer between liquid and headspace like the ADM1 gases, nitrogen from the air dilutes the biogas, and
     a headspace (wall-biofilm) oxidation removes gaseous H2S to elemental sulfur
     deposited on the walls (a sink: the deposit is not a state). With no
     sulfur, no oxygen, no air and no sulfur biomass the model reduces exactly to
@@ -26,6 +28,7 @@ model:
     - "Batstone, D.J. et al. (2002). Anaerobic Digestion Model No. 1. IWA STR 13."
     - "Ahmed, W. & Rodriguez, J. (2018). Modelling sulfate reduction in anaerobic digestion: complexity evaluation and parameter calibration. Water Res. 130, 255-262."
     - "Barrera, E.L. et al. (2015). Modeling the anaerobic digestion of cane-molasses vinasse: extension of ADM1 with sulfate reduction. Water Res. 71, 42-54."
+    - "Buisman, C.J.N., Geraats, B.G., Ijspeert, P. & Lettinga, G. (1990). Optimization of sulphur production in a biotechnological sulphide-removing reactor. Biotechnol. Bioeng. 35, 50-56."
     - "Donoso-Bravo, A. et al. (2018). Mathematical modelling of in-situ microaerobic desulfurization of biogas from sewage sludge digestion. Biotechnol. Rep. 20, e00293."
     - "Fedorovich, V., Lens, P. & Kalyuzhnyi, S. (2003). Extension of Anaerobic Digestion Model No. 1 with processes of sulfate reduction. Appl. Biochem. Biotechnol. 109, 33-45."
     - "Flores-Alsina, X. et al. (2016). Modelling phosphorus (P), sulfur (S) and iron (Fe) interactions for dynamic simulations of anaerobic digestion processes. Water Res. 95, 370-382."
@@ -106,7 +109,7 @@ parameters:
   g_per_kg: {value: 1000.0, units: "g/kg", reference: "Unit conversion: the WATS chemical-oxidation law is written in g/m3."}
   # --- sulfide-oxidizing bacteria (Khalil multispecies form, 20 C) ---
   mu_sob:  {value: 2.0,    units: "1/d",     bounds: [0.05, 50.0], transform: positive_log, reference: "Khalil et al. 2025 multispecies model (mu_sob_aer, sewer value); mixed-culture oxidizers reach 0.67-1.98 1/d at 20 C (Muller et al. 2022, Table 3)."}
-  Y_sob:   {value: 0.076,  units: "kgCOD/kgCOD", bounds: [0.02, 0.2], reference: "Per COD of sulfide oxidized to elemental sulfur (0.5 kgCOD/kgS). Muller et al. 2022, Table 3 note d: 0.038 kgCOD/kgS for oxidizers stopping at sulfur (Munz et al. 2009); Buisman et al. 1990 give 0.0125. Khalil et al. 2025 use 0.1."}
+  Y_sob:   {value: 0.076,  units: "kgCOD/kgCOD", bounds: [0.02, 0.2], reference: "Per COD of sulfide oxidized to elemental sulfur (0.5 kgCOD/kgS). Muller et al. 2022, Table 3 note d: 0.038 kgCOD/kgS for oxidizers stopping at sulfur (Munz et al. 2009); Buisman et al. 1991 give 0.0125 (Muller et al. 2022, Table 3 note e). Khalil et al. 2025 use 0.1."}
   K_S2:    {value: 1.5e-4, units: "kgS/m3",  bounds: [5.0e-5, 5.0e-3], transform: positive_log, reference: "Khalil et al. 2025 (K_S2 = 0.15 gS/m3)."}
   K_O2_sob: {value: 5.0e-5, units: "kgO2/m3", bounds: [1.0e-5, 5.0e-3], transform: positive_log, reference: "Khalil et al. 2025 (k_o = 0.05 gO2/m3). Donoso-Bravo et al. 2018 set 3 g/m3 for both half-saturations to keep suspended oxidizers from washing out (not measured)."}
   b_sob:   {value: 0.05,   units: "1/d",     reference: "Khalil et al. 2025 multispecies model."}
