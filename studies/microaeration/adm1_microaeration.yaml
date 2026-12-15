@@ -14,11 +14,13 @@ model:
     reducers themselves (non-competitive). Oxygen enters with injected air, either dissolved in the
     liquid or bypassing it to the headspace (fraction f_bypass); in the liquid it
     is consumed by facultative organisms oxidizing acetate, by chemical sulfide
-    oxidation to sulfate (WATS form) and by sulfide-oxidizing bacteria growing
+    oxidation (WATS rate; the product split between elemental sulfur and sulfate
+    by f_chemox_s0) and by sulfide-oxidizing bacteria growing
     on sulfide to elemental sulfur. Sulfur is not oxidized on to sulfate: above
     about 5-10 mgS/L of sulfide, oxidizers form less than 10% sulfate whatever
     the O2 level (Buisman et al. 1990), and digesters run above that. H2S and
-    O2 transfer between liquid and headspace like the ADM1 gases, nitrogen from the air dilutes the biogas, and
+    transfers between liquid and headspace like the ADM1 gases; O2 crosses only
+    the free liquid surface, with its own slow coefficient kLa_o2. Nitrogen from the air dilutes the biogas, and
     an O2-limited headspace (wall-biofilm) oxidation removes gaseous H2S to elemental sulfur
     deposited on the walls (a sink: the deposit is not a state). With no
     sulfur, no oxygen, no air and no sulfur biomass the model reduces exactly to
@@ -86,7 +88,7 @@ parameters:
   Y_srb_h2:   {value: 0.033,  units: "kgCOD/kgCOD", reference: "Ahmed & Rodriguez 2018, Water Res. 130:255-262, Table 4 (MAH): 0.023 kgVSS/kgCOD, times 1.42 kgCOD/kgVSS biomass."}
   K_SO4:      {value: 0.0064, units: "kgS/m3",    bounds: [0.001, 0.05], transform: positive_log, reference: "Khalil et al. 2025 multispecies model (K_SO4 = 6.4 gS/m3); between Fedorovich et al. 2003 (1.0e-4 mol/L aSRB, 1.04e-4 hSRB, about 3.3 gS/m3, granular sludge) and Barrera et al. 2015 (calibrated 1.0e-3 and 1.05e-3 kmol/m3, about 33 gS/m3, vinasse); Donoso-Bravo et al. 2018 over-predicted sulfate in a sewage-sludge digester with the Barrera values. Calibrate within these bounds. Ahmed & Rodriguez 2018 estimate 1.8 (aSRB) and 0.72 (hSRB) kgSO4/m3 from steady-state mass balances of a high-sulfate vinasse reactor; those are case-specific and would suppress sulfate reduction at sludge-digester sulfate levels."}
   K_S0_red:   {value: 0.001,  units: "kgS/m3",    bounds: [0.0001, 0.005], transform: positive_log, reference: "Khalil et al. 2025 (K_S0 = 1 gS/m3)."}
-  f_s0_red:   {value: 1.0,    units: "-",         bounds: [0.0, 5.0], reference: "PROVISIONAL: rate of elemental-sulfur relative to sulfate reduction by the same reducers; Khalil et al. 2025 use a ratio of 2.5."}
+  f_s0_red:   {value: 1.0,    units: "-",         bounds: [0.0, 5.0], reference: "PROVISIONAL: rate of elemental-sulfur relative to sulfate reduction by the same reducers; Khalil et al. 2025 use a ratio of 2.5. With air dosed into the liquid it decides the outcome: the elemental sulfur formed there is reduced back to sulfide unless this is small (no net H2S removal at 1, removal at 0, in the BSM2 digester at 1-4% air), so calibrate it against elemental-sulfur or H2S data."}
   k_dec_srb:  {value: 0.02,   units: "1/d",       reference: "ADM1 biomass decay (Batstone et al. 2002), as for the other anaerobes."}
   # --- H2S inhibition (non-competitive on free H2S) ---
   K_I_h2s_c4:     {value: 0.0503, units: "kgS/m3", bounds: [0.005, 0.5], transform: positive_log, reference: "Ahmed & Rodriguez 2018, Water Res. 130:255-262, Table 5 (MAH, calibrated): 1.57 mmol/L free H2S. The weakest-sourced constant: Barrera et al. 2015 calibrate 4.4 mmol/L, and Flores-Alsina et al. 2016 (SI Table 1.3) use 0.481 kgCOD/m3 (0.24 kgS/m3, from Fedorovich et al. 2003)."}
@@ -106,6 +108,7 @@ parameters:
   n1:      {value: 0.9,  units: "-", reference: "WATS reaction order in sulfide (0.8-1.0)."}
   n2:      {value: 0.15, units: "-", reference: "WATS reaction order in oxygen (0.1-0.2)."}
   a_w:     {value: 1.07, units: "-", reference: "WATS temperature coefficient for water-phase processes."}
+  f_chemox_s0: {value: 1.0, units: "-", bounds: [0.0, 1.0], reference: "Fraction of chemically oxidized sulfide that forms elemental sulfur; the rest forms sulfate. Elemental sulfur dominates at high sulfide and low O2 (Chen & Morris 1972, cited by Buisman et al. 1990; Pokorna-Krayzelova et al. 2018, cited by Muller et al. 2022), the regime of a micro-aerated digester. With sulfate as the product, the sulfate is reduced back to sulfide and the injected O2 removes no H2S."}
   g_per_kg: {value: 1000.0, units: "g/kg", reference: "Unit conversion: the WATS chemical-oxidation law is written in g/m3."}
   # --- sulfide-oxidizing bacteria (Khalil multispecies form, 20 C) ---
   mu_sob:  {value: 2.0,    units: "1/d",     bounds: [0.05, 50.0], transform: positive_log, reference: "Khalil et al. 2025 multispecies model (mu_sob_aer, sewer value); mixed-culture oxidizers reach 0.67-1.98 1/d at 20 C (Muller et al. 2022, Table 3)."}
@@ -120,6 +123,7 @@ parameters:
   # --- air injection ---
   rho_O2_air: {value: 0.2829, units: "kgO2/m3", reference: "O2 in air at 15.6 C (60 F) and 1 atm: 23.14% by mass of 1.2227 kg/m3."}
   rho_N2_air: {value: 0.9235, units: "kgN2/m3", reference: "N2 in air at 15.6 C and 1 atm: 75.53% by mass (argon neglected)."}
+  kLa_o2:     {value: 0.1, units: "1/d", bounds: [0.01, 10.0], transform: positive_log, reference: "PROVISIONAL: O2 transfer from the headspace into the liquid through the free surface alone, k_L about 1e-5 m/s over about 280 m2 for 3400 m3 of liquid (Muller et al. 2022, Sec. 7.3, on the role of the surface area). The ADM1 kLa of 200 1/d describes stripping by rising gas bubbles and, used for headspace O2, sends most of it into the liquid."}
   f_bypass:   {value: 0.0, units: "-", bounds: [0.0, 1.0], reference: "PROVISIONAL: fraction of injected O2 that reaches the headspace undissolved; calibrate."}
   # --- headspace (wall-biofilm) H2S oxidation ---
   k_hs_h2s: {value: 12.5,   units: "1/d", bounds: [0.5, 50.0], transform: positive_log, reference: "Muller et al. 2022, Fig. 3a: H2S removal first-order in biogas residence time, 12.5 1/d (0.52 1/h), fitted to the 11 micro-aeration studies compiled by Khoshnevisan et al. 2017 (residual O2 about 1%); the rate scales with the film O2 through K_O2_hs and equals this constant at y_o2_ref."}
@@ -229,9 +233,13 @@ reactions:
     rate: "k_ox_fac * [S_O2] / (K_O2_fac + [S_O2]) * [S_ac] / (K_S_ac_ox + [S_ac]) * ([X_su] + [X_aa])"
     stoichiometry: {S_ac: -1.0, S_O2: -1.0, S_IC: "C_ac"}
   - name: sulfide_chemical_oxidation
-    description: "Chemical sulfide oxidation to sulfate (WATS; pH-weighted H2S/HS- rate)."
+    description: "Chemical sulfide oxidation (WATS; pH-weighted H2S/HS- rate) to elemental sulfur (0.5 kgO2/kgS) and sulfate (2 kgO2/kgS)."
     rate: "rho_chemox"
-    stoichiometry: {S_IS: -1.0, S_SO4: 1.0, S_O2: -2.0}
+    stoichiometry:
+      S_IS: -1.0
+      X_S0: "f_chemox_s0"
+      S_SO4: "1 - f_chemox_s0"
+      S_O2: "-(0.5 * f_chemox_s0 + 2 * (1 - f_chemox_s0))"
   - name: sob_growth
     description: "Aerobic growth of sulfide oxidizers, sulfide -> elemental sulfur."
     rate: "mu_sob * [S_IS] / (K_S2 + [S_IS]) * [S_O2] / (K_O2_sob + [S_O2]) * [X_sob] * theta_sob"
@@ -267,8 +275,8 @@ reactions:
     rate: "kLa * ([S_IS] * pH_switch(pKa_h2s) - 32.06 * K_H_h2s * p_gas_h2s)"
     stoichiometry: {S_IS: -1.0, S_gas_h2s: "V_liq / V_gas"}
   - name: transfer_o2
-    description: "O2 gas-liquid transfer."
-    rate: "kLa * ([S_O2] - 32.0 * K_H_o2 * p_gas_o2)"
+    description: "O2 gas-liquid transfer across the free surface."
+    rate: "kLa_o2 * ([S_O2] - 32.0 * K_H_o2 * p_gas_o2)"
     stoichiometry: {S_O2: -1.0, S_gas_o2: "V_liq / V_gas"}
 
   # --- headspace ---
