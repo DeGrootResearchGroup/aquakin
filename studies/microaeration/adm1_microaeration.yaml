@@ -28,6 +28,7 @@ model:
     - "Barrera, E.L. et al. (2015). Modeling the anaerobic digestion of cane-molasses vinasse: extension of ADM1 with sulfate reduction. Water Res. 71, 42-54."
     - "Donoso-Bravo, A. et al. (2018). Mathematical modelling of in-situ microaerobic desulfurization of biogas from sewage sludge digestion. Biotechnol. Rep. 20, e00293."
     - "Fedorovich, V., Lens, P. & Kalyuzhnyi, S. (2003). Extension of Anaerobic Digestion Model No. 1 with processes of sulfate reduction. Appl. Biochem. Biotechnol. 109, 33-45."
+    - "Flores-Alsina, X. et al. (2016). Modelling phosphorus (P), sulfur (S) and iron (Fe) interactions for dynamic simulations of anaerobic digestion processes. Water Res. 95, 370-382."
     - "Hvitved-Jacobsen, T., Vollertsen, J. & Nielsen, A.H. (2013). Sewer Processes (WATS), 2nd ed. (chemical sulfide oxidation, Eqs 5.13-5.15)."
     - "Khalil et al. (2025). Optimizing nitrate dosing strategies for sulfide control using kinetic modelling. Water Environ. Res. (sulfide-oxidizer and elemental-sulfur kinetics, multispecies form)."
     - "Muller, C. et al. (2022). A review of the practical application of micro-aeration and oxygenation for hydrogen sulfide management in anaerobic digesters. Process Saf. Environ. Prot. 165 (headspace first-order H2S removal, 0.52 1/h)."
@@ -72,7 +73,7 @@ speciation:
 
 parameters:
   # --- protein sulfur ---
-  s_aa:  {value: 0.0071, units: "kgS/kgCOD", reference: "PROVISIONAL: about 1% S by protein mass at 1.42 kgCOD/kg protein; calibrate to the feed's total sulfur."}
+  s_aa:  {value: 0.0071, units: "kgS/kgCOD", reference: "PROVISIONAL: about 1% S by protein mass at 1.42 kgCOD/kg protein; calibrate to the feed's total sulfur. Only part of the feed sulfur is released in mesophilic digestion: 32% for primary sludge and 61% for waste activated sludge (Du and Parker 2013, via Muller et al. 2022). Flores-Alsina et al. 2016 omit organic sulfur and feed all sulfur as sulfate."}
   # --- sulfate reducers (ADM1 uptake form, 35 C) ---
   k_m_srb_ac: {value: 12.0,   units: "1/d",       bounds: [1.0, 30.0],    transform: positive_log, reference: "Ahmed & Rodriguez 2018, Water Res. 130:255-262, Table 4 (MAH): q_max = 17 kgCOD/kgVSS/d, over 1.42 kgCOD/kgVSS biomass."}
   K_S_srb_ac: {value: 0.15,   units: "kgCOD/m3",  bounds: [0.015, 1.5],   transform: positive_log, reference: "Ahmed & Rodriguez 2018, Water Res. 130:255-262, Table 4 (MAH): set equal to the ADM1 aceticlastic K_S."}
