@@ -30,14 +30,17 @@ from aquakin.study import (
 from aquakin.study.influents import StudyPlant
 from tests.helpers import write_study as _study
 
-FEED = {"XS": 100.0, "SNH": 30.0}  # g/m³
+# g/m³; SALK in mol/m³. Without alkalinity the steady state would need a
+# negative SALK, which the clamped PTC iteration cannot reach, and each
+# steady study would fall back to a forward run several times as slow.
+FEED = {"XS": 100.0, "SNH": 30.0, "SALK": 7.0}
 # (Q m³/d, SS g/m³): the flowsheet's feed, and the study's table. The flows
 # differ so that an evaluation's energy per m³ tells which feed it rebuilt.
 FLOWSHEET, TABLED = (2000.0, 60.0), (2500.0, 120.0)
-TABLE = "t,Q,SS,XS,SNH\n0,2500,120,100,30\n1,2500,120,100,30\n"
+TABLE = "t,Q,SS,XS,SNH,SALK\n0,2500,120,100,30,7\n1,2500,120,100,30,7\n"
 # The flowsheet's own feed as a table: a scenario that takes it undoes the
 # study's table, so its run is the flowsheet's.
-OWN = "t,Q,SS,XS,SNH\n0,2000,60,100,30\n1,2000,60,100,30\n"
+OWN = "t,Q,SS,XS,SNH,SALK\n0,2000,60,100,30,7\n1,2000,60,100,30,7\n"
 SAVED = {"streams": ["effluent"], "observables": [{"stream": "effluent", "channels": ["SS"]}]}
 TIME = {"t_span": [0, 0.5], "t_eval": {"start": 0, "stop": 0.5, "num": 6}}
 
@@ -59,8 +62,9 @@ def _project(root, feed):
 @pytest.fixture(scope="module")
 def projects(tmp_path_factory):
     """The project whose study reads the table, and the one whose flowsheet
-    feeds what the table gives, each with a steady and a dynamic simulation,
-    all run."""
+    feeds what the table gives, each with a steady and a dynamic simulation.
+    The steady ones are run here; the runs in time, in :func:`runs_in_time`,
+    only for the tests that read them."""
     root = tmp_path_factory.mktemp("influents")
     table, reference = _project(root / "table", FLOWSHEET), _project(root / "reference", TABLED)
     (table / "feed.csv").write_text(TABLE)
@@ -76,10 +80,22 @@ def projects(tmp_path_factory):
         "scenarios",
         {"kind": "scenarios", "influents": {"feed": "feed.csv"}, "scenarios": scenarios, "time": TIME, **SAVED},
     )
-    for project in (table, reference):
-        for folder in sorted((project / "studies").iterdir()):
-            run_study(folder)
+    for folder in ("steady", "steady-plain"):
+        run_study(table / "studies" / folder)
+    run_study(reference / "studies" / "steady")
     return table, reference
+
+
+@pytest.fixture(scope="module")
+def runs_in_time(projects):
+    """:func:`projects` with its dynamic simulations and scenarios run too. A
+    fixture of its own, so a test of the steady runs or of the projects alone
+    does not wait for them."""
+    table, reference = projects
+    for folder in ("dynamic", "dynamic-plain", "scenarios"):
+        run_study(table / "studies" / folder)
+    run_study(reference / "studies" / "dynamic")
+    return projects
 
 
 def _effluent_ss(folder):
@@ -104,8 +120,8 @@ def test_a_steady_state_is_fed_from_the_table(projects):
     assert got != pytest.approx(plain, rel=1e-3)
 
 
-def test_a_run_in_time_is_fed_from_the_table(projects):
-    table, reference = projects
+def test_a_run_in_time_is_fed_from_the_table(runs_in_time):
+    table, reference = runs_in_time
     got = np.asarray(_effluent_ss(table / "studies" / "dynamic"))
     want = np.asarray(_effluent_ss(reference / "studies" / "dynamic"))
     plain = np.asarray(_effluent_ss(table / "studies" / "dynamic-plain"))
@@ -115,18 +131,18 @@ def test_a_run_in_time_is_fed_from_the_table(projects):
     assert abs(got[-1] - plain[-1]) > 1.0
 
 
-def test_the_rebuilt_run_is_fed_from_the_table(projects):
+def test_the_rebuilt_run_is_fed_from_the_table(runs_in_time):
     """The mass balance reads the influent of the rebuilt plant: with the
     flowsheet's feed it would differ from the reference's."""
-    table, reference = projects
+    table, reference = runs_in_time
     got = study_mass_balance(table / "studies" / "dynamic")
     assert got == study_mass_balance(reference / "studies" / "dynamic")
     assert got != study_mass_balance(table / "studies" / "dynamic-plain")
 
 
 @pytest.mark.parametrize("name", ["steady", "dynamic"])
-def test_an_evaluation_rebuilds_the_plant_the_simulation_ran(projects, name):
-    table, reference = projects
+def test_an_evaluation_rebuilds_the_plant_the_simulation_ran(runs_in_time, name):
+    table, reference = runs_in_time
     evaluations = []
     for project in (table, reference):
         folder = _study(project, f"judge-{name}", {"kind": "evaluate", "simulation": name})
@@ -205,11 +221,11 @@ def _scenario_ss(folder, name):
     return np.asarray(got["columns"]["effluent.SS"])
 
 
-def test_each_scenario_is_fed_from_its_own_table_or_the_studys(projects):
+def test_each_scenario_is_fed_from_its_own_table_or_the_studys(runs_in_time):
     """The scenario that names no table runs as the study fed the study's table;
     the one with its own table runs as the flowsheet's own feed, which is what
     that table gives."""
-    table, _ = projects
+    table, _ = runs_in_time
     folder = table / "studies" / "scenarios"
     fed = np.asarray(_effluent_ss(table / "studies" / "dynamic"))
     plain = np.asarray(_effluent_ss(table / "studies" / "dynamic-plain"))
@@ -218,8 +234,8 @@ def test_each_scenario_is_fed_from_its_own_table_or_the_studys(projects):
     np.testing.assert_allclose(_scenario_ss(folder, "own"), plain, rtol=1e-8)
 
 
-def test_a_scenarios_rebuilt_run_is_fed_from_its_own_table(projects):
-    table, _ = projects
+def test_a_scenarios_rebuilt_run_is_fed_from_its_own_table(runs_in_time):
+    table, _ = runs_in_time
     folder = table / "studies" / "scenarios"
     got = study_mass_balance(folder, scenario="own")
     assert got == study_mass_balance(table / "studies" / "dynamic-plain")
@@ -228,8 +244,8 @@ def test_a_scenarios_rebuilt_run_is_fed_from_its_own_table(projects):
     )
 
 
-def test_the_record_and_the_study_hold_a_scenarios_own_table(projects):
-    table, _ = projects
+def test_the_record_and_the_study_hold_a_scenarios_own_table(runs_in_time):
+    table, _ = runs_in_time
     folder = table / "studies" / "scenarios"
     assert (folder / "own.csv").read_text() == OWN
     record = yaml.safe_load((folder / "results" / "scenarios.yaml").read_text())["scenarios"]
@@ -239,8 +255,8 @@ def test_the_record_and_the_study_hold_a_scenarios_own_table(projects):
     }
 
 
-def test_a_changed_scenario_table_makes_the_study_stale(projects, tmp_path):
-    table, _ = projects
+def test_a_changed_scenario_table_makes_the_study_stale(runs_in_time, tmp_path):
+    table, _ = runs_in_time
     copy = tmp_path / "project"
     shutil.copytree(table, copy)
     folder = copy / "studies" / "scenarios"

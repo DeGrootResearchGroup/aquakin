@@ -63,10 +63,12 @@ def test_bsm1_gives_its_recorded_steady_state():
     _check("bsm1")
 
 
+@pytest.mark.slow
 def test_a2o_gives_its_recorded_steady_state():
-    """About 25 s (the 233-state plant's steady state from its warm start),
-    over the fast tier's 10 s guideline: the one plant here with phosphorus
-    removal, so a change to ASM2d or the A2O wiring fails on its pull request."""
+    """About 30-35 s (the 233-state plant's steady state from its warm start),
+    over the fast tier's 30 s budget, so it runs with the slow tier. On a pull
+    request, the ``asm2d`` record checks ASM2d's rates, BSM1's record the
+    plant steady-state solve, and ``test_a2o.py`` the A2O wiring."""
     _check("a2o")
 
 

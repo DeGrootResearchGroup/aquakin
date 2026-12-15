@@ -74,7 +74,6 @@ CHEAP = 5.0
 # without saying why in the PR.
 RECORDED = {
     "tests/integration/test_a2o.py::test_asm2d_grad_flows": 29.0,
-    "tests/integration/test_calibrate.py::test_compiled_cache_rebuilds_on_every_baked_in_change": 25.8,
 }
 
 ADVICE = (
