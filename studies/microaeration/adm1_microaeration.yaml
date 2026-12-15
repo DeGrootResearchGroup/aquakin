@@ -165,8 +165,12 @@ expressions:
 reactions:
   # --- protein sulfur is released with the amino acids' nitrogen ---
   - name: uptake_amino_acids
+    # The protein's reduced sulfur leaves as sulfide (2 kgCOD/kgS). That COD is
+    # already in S_aa, so it is taken from the hydrogen yield: the electrons go
+    # to H2S rather than H2.
     stoichiometry:
       S_IS: "s_aa"
+      S_h2: "(1 - Y_aa) * f_h2_aa - 2 * s_aa"
 
   # --- sulfate reduction (ADM1 uptake form: per kgCOD of substrate) ---
   - name: srb_uptake_acetate
