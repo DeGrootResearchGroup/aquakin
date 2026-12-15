@@ -93,7 +93,7 @@ parameters:
   K_I_h2s_srb_h2: {value: 0.158,  units: "kgS/m3", bounds: [0.01, 0.5],  transform: positive_log, reference: "Ahmed & Rodriguez 2018, Water Res. 130:255-262, Table 5 (MAH, calibrated): 4.94 mmol/L free H2S."}
   pKa_h2s:     {value: 6.88, units: "-", reference: "H2S/HS- pKa1 at 35 C (7.0 at 25 C, van't Hoff dH = 21 kJ/mol), the charge-balance solver's sulfide constant."}
   # --- facultative oxygen consumption ---
-  k_ox_fac:  {value: 1.0,     units: "1/d",      bounds: [0.01, 50.0], transform: positive_log, reference: "PROVISIONAL: calibrate; Khadir et al. 2025 cite up to 59% of supplied O2 consumed by processes other than sulfide oxidation."}
+  k_ox_fac:  {value: 1.0,     units: "1/d",      bounds: [0.01, 50.0], transform: positive_log, reference: "PROVISIONAL: calibrate. Muller et al. 2022 (Sec. 7.2): full-scale digesters use about 2.05 kgO2 per kgS removed, four times the demand of oxidation to sulfur, and 13-59% of the consumed O2 goes to other reactions (Giordano et al. 2019)."}
   K_O2_fac:  {value: 2.0e-4,  units: "kgO2/m3",  bounds: [1.0e-5, 1.0e-3], transform: positive_log, reference: "PROVISIONAL: typical heterotroph oxygen half-saturation (ASM1 K_OH = 0.2 gO2/m3)."}
   K_S_ac_ox: {value: 0.01,    units: "kgCOD/m3", reference: "PROVISIONAL: heterotroph acetate half-saturation."}
   # --- chemical sulfide oxidation (WATS, in g units, 20 C) ---
@@ -104,8 +104,8 @@ parameters:
   a_w:     {value: 1.07, units: "-", reference: "WATS temperature coefficient for water-phase processes."}
   g_per_kg: {value: 1000.0, units: "g/kg", reference: "Unit conversion: the WATS chemical-oxidation law is written in g/m3."}
   # --- sulfide-oxidizing bacteria (Khalil multispecies form, 20 C) ---
-  mu_sob:  {value: 2.0,    units: "1/d",     bounds: [0.05, 50.0], transform: positive_log, reference: "Khalil et al. 2025 multispecies model (mu_sob_aer, sewer value)."}
-  Y_sob:   {value: 0.1,    units: "kgCOD/kgS", reference: "Khalil et al. 2025 multispecies model."}
+  mu_sob:  {value: 2.0,    units: "1/d",     bounds: [0.05, 50.0], transform: positive_log, reference: "Khalil et al. 2025 multispecies model (mu_sob_aer, sewer value); mixed-culture oxidizers reach 0.67-1.98 1/d at 20 C (Muller et al. 2022, Table 3)."}
+  Y_sob:   {value: 0.076,  units: "kgCOD/kgCOD", bounds: [0.02, 0.2], reference: "Per COD of sulfide oxidized to elemental sulfur (0.5 kgCOD/kgS). Muller et al. 2022, Table 3 note d: 0.038 kgCOD/kgS for oxidizers stopping at sulfur (Munz et al. 2009); Buisman et al. 1990 give 0.0125. Khalil et al. 2025 use 0.1."}
   K_S2:    {value: 1.5e-4, units: "kgS/m3",  bounds: [5.0e-5, 5.0e-3], transform: positive_log, reference: "Khalil et al. 2025 (K_S2 = 0.15 gS/m3)."}
   K_O2_sob: {value: 5.0e-5, units: "kgO2/m3", bounds: [1.0e-5, 5.0e-3], transform: positive_log, reference: "Khalil et al. 2025 (k_o = 0.05 gO2/m3). Donoso-Bravo et al. 2018 set 3 g/m3 for both half-saturations to keep suspended oxidizers from washing out (not measured)."}
   b_sob:   {value: 0.05,   units: "1/d",     reference: "Khalil et al. 2025 multispecies model."}
@@ -118,8 +118,8 @@ parameters:
   rho_N2_air: {value: 0.9235, units: "kgN2/m3", reference: "N2 in air at 15.6 C and 1 atm: 75.53% by mass (argon neglected)."}
   f_bypass:   {value: 0.0, units: "-", bounds: [0.0, 1.0], reference: "PROVISIONAL: fraction of injected O2 that reaches the headspace undissolved; calibrate."}
   # --- headspace (wall-biofilm) H2S oxidation ---
-  k_hs_h2s: {value: 12.48,  units: "1/d", bounds: [0.5, 50.0], transform: positive_log, reference: "Muller et al. 2022: 0.52 1/h from headspace micro-aeration."}
-  K_O2_hs:  {value: 1.0e-3, units: "kgO2/m3", reference: "PROVISIONAL: about 0.08% O2 by volume in the headspace."}
+  k_hs_h2s: {value: 12.5,   units: "1/d", bounds: [0.5, 50.0], transform: positive_log, reference: "Muller et al. 2022, Fig. 3a: H2S removal first-order in biogas residence time, 12.5 1/d (0.52 1/h), fitted to the 11 micro-aeration studies compiled by Khoshnevisan et al. 2017 (residual O2 about 1%)."}
+  K_O2_hs:  {value: 1.0e-3, units: "kgO2/m3", bounds: [1.0e-4, 0.2], transform: positive_log, reference: "PROVISIONAL: about 0.08% O2 by volume, so the wall oxidation is O2-saturated at the 0.5-1% O2 of micro-aerated biogas. Muller et al. 2022 (Sec. 7.4) argue the opposite limit: with an oxidizer O2 half-saturation of 3.2 mg/L (Xu et al. 2013), equal to about 9% O2 in the gas, removal is O2-limited."}
 
 expressions:
   # free (un-ionized) H2S and its inhibition
