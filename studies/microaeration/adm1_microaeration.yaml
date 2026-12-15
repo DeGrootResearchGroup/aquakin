@@ -19,7 +19,7 @@ model:
     about 5-10 mgS/L of sulfide, oxidizers form less than 10% sulfate whatever
     the O2 level (Buisman et al. 1990), and digesters run above that. H2S and
     O2 transfer between liquid and headspace like the ADM1 gases, nitrogen from the air dilutes the biogas, and
-    a headspace (wall-biofilm) oxidation removes gaseous H2S to elemental sulfur
+    an O2-limited headspace (wall-biofilm) oxidation removes gaseous H2S to elemental sulfur
     deposited on the walls (a sink: the deposit is not a state). With no
     sulfur, no oxygen, no air and no sulfur biomass the model reduces exactly to
     adm1. Parameters marked PROVISIONAL in their reference are starting values
@@ -122,8 +122,10 @@ parameters:
   rho_N2_air: {value: 0.9235, units: "kgN2/m3", reference: "N2 in air at 15.6 C and 1 atm: 75.53% by mass (argon neglected)."}
   f_bypass:   {value: 0.0, units: "-", bounds: [0.0, 1.0], reference: "PROVISIONAL: fraction of injected O2 that reaches the headspace undissolved; calibrate."}
   # --- headspace (wall-biofilm) H2S oxidation ---
-  k_hs_h2s: {value: 12.5,   units: "1/d", bounds: [0.5, 50.0], transform: positive_log, reference: "Muller et al. 2022, Fig. 3a: H2S removal first-order in biogas residence time, 12.5 1/d (0.52 1/h), fitted to the 11 micro-aeration studies compiled by Khoshnevisan et al. 2017 (residual O2 about 1%)."}
-  K_O2_hs:  {value: 1.0e-3, units: "kgO2/m3", bounds: [1.0e-4, 0.2], transform: positive_log, reference: "PROVISIONAL: about 0.08% O2 by volume, so the wall oxidation is O2-saturated at the 0.5-1% O2 of micro-aerated biogas. Muller et al. 2022 (Sec. 7.4) argue the opposite limit: with an oxidizer O2 half-saturation of 3.2 mg/L (Xu et al. 2013), equal to about 9% O2 in the gas, removal is O2-limited."}
+  k_hs_h2s: {value: 12.5,   units: "1/d", bounds: [0.5, 50.0], transform: positive_log, reference: "Muller et al. 2022, Fig. 3a: H2S removal first-order in biogas residence time, 12.5 1/d (0.52 1/h), fitted to the 11 micro-aeration studies compiled by Khoshnevisan et al. 2017 (residual O2 about 1%); the rate scales with the film O2 through K_O2_hs and equals this constant at y_o2_ref."}
+  K_O2_hs:  {value: 3.2e-3, units: "kgO2/m3", bounds: [2.0e-4, 2.0e-2], transform: positive_log, reference: "Oxidizer O2 half-saturation in the wall water film, 3.2 mg/L (Xu et al. 2013, via Muller et al. 2022, Sec. 7.4). Far above the film O2 of micro-aerated biogas (0.36 mg/L at 1% O2, 35 C), so removal is O2-limited, as Muller et al. argue."}
+  M_O2:     {value: 32.0,   units: "kgO2/kmol", reference: "Molar mass of O2."}
+  y_o2_ref: {value: 0.01,   units: "-", reference: "Headspace O2 volume fraction at which k_hs_h2s applies: residual O2 of about 1% in the studies behind Muller et al. 2022, Fig. 3a (Krayzelova et al. 2015)."}
 
 expressions:
   # free (un-ionized) H2S and its inhibition
@@ -152,6 +154,12 @@ expressions:
   p_gas_h2s: "R_T / 32.06 * [S_gas_h2s]"
   p_gas_o2:  "R_T / 32.0 * [S_gas_o2]"
   p_gas_n2:  "R_T / 28.0 * [S_gas_n2]"
+  # O2 in the water film on the headspace walls, in equilibrium with the gas,
+  # now and at the reference O2 fraction the removal constant was fitted at.
+  # do_film follows transfer_o2 (the bare 32.0 pairs with the one in
+  # p_gas_o2); do_film_ref has no gas state, so it takes M_O2 with its units.
+  do_film:     "32.0 * K_H_o2 * p_gas_o2"
+  do_film_ref: "M_O2 * K_H_o2 * y_o2_ref * P_atm"
   P_gas:     "R_T / 16 * [S_gas_h2] + R_T / 64 * [S_gas_ch4] + R_T * [S_gas_co2] + R_T / 32.06 * [S_gas_h2s] + R_T / 32.0 * [S_gas_o2] + R_T / 28.0 * [S_gas_n2] + p_h2o"
 
 reactions:
@@ -262,7 +270,7 @@ reactions:
   # --- headspace ---
   - name: headspace_h2s_oxidation
     description: "H2S oxidized to elemental sulfur by the headspace wall biofilm (deposit leaves the model)."
-    rate: "k_hs_h2s * [S_gas_h2s] * [S_gas_o2] / (K_O2_hs + [S_gas_o2])"
+    rate: "k_hs_h2s * [S_gas_h2s] * do_film / (K_O2_hs + do_film) * (K_O2_hs + do_film_ref) / do_film_ref"
     stoichiometry: {S_gas_h2s: -1.0, S_gas_o2: -0.5}
   - name: gas_outflow_h2s
     description: "H2S leaves the headspace with the biogas stream."
