@@ -10,8 +10,8 @@ model:
     uptake. Sulfate is reduced to sulfide by acetotrophic and hydrogenotrophic
     sulfate-reducing bacteria (the two-group "MAH" structure of Ahmed and
     Rodriguez 2018), which also reduce elemental sulfur. Free H2S inhibits the
-    methanogens, propionate degraders and the reducers themselves
-    (non-competitive). Oxygen enters with injected air, either dissolved in the
+    methanogens, the butyrate/valerate and propionate degraders and the
+    reducers themselves (non-competitive). Oxygen enters with injected air, either dissolved in the
     liquid or bypassing it to the headspace (fraction f_bypass); in the liquid it
     is consumed by facultative organisms oxidizing acetate, by chemical sulfide
     oxidation to sulfate (WATS form) and by sulfide-oxidizing bacteria growing
@@ -26,10 +26,12 @@ model:
     - "Batstone, D.J. et al. (2002). Anaerobic Digestion Model No. 1. IWA STR 13."
     - "Ahmed, W. & Rodriguez, J. (2018). Modelling sulfate reduction in anaerobic digestion: complexity evaluation and parameter calibration. Water Res. 130, 255-262."
     - "Barrera, E.L. et al. (2015). Modeling the anaerobic digestion of cane-molasses vinasse: extension of ADM1 with sulfate reduction. Water Res. 71, 42-54."
+    - "Donoso-Bravo, A. et al. (2018). Mathematical modelling of in-situ microaerobic desulfurization of biogas from sewage sludge digestion. Biotechnol. Rep. 20, e00293."
     - "Fedorovich, V., Lens, P. & Kalyuzhnyi, S. (2003). Extension of Anaerobic Digestion Model No. 1 with processes of sulfate reduction. Appl. Biochem. Biotechnol. 109, 33-45."
     - "Hvitved-Jacobsen, T., Vollertsen, J. & Nielsen, A.H. (2013). Sewer Processes (WATS), 2nd ed. (chemical sulfide oxidation, Eqs 5.13-5.15)."
     - "Khalil et al. (2025). Optimizing nitrate dosing strategies for sulfide control using kinetic modelling. Water Environ. Res. (sulfide-oxidizer and elemental-sulfur kinetics, multispecies form)."
     - "Muller, C. et al. (2022). A review of the practical application of micro-aeration and oxygenation for hydrogen sulfide management in anaerobic digesters. Process Saf. Environ. Prot. 165 (headspace first-order H2S removal, 0.52 1/h)."
+    - "Pokorna-Krayzelova, L. et al. (2017). Model-based optimization of microaeration for biogas desulfurization in UASB reactors. Biochem. Eng. J. 125, 171-179."
     - "Sander, R. (2023). Compilation of Henry's law constants (version 5.0.0) for water as solvent. Atmos. Chem. Phys. 23, 10901-12440."
 
 species:
@@ -78,7 +80,7 @@ parameters:
   k_m_srb_h2: {value: 12.0,   units: "1/d",       bounds: [2.0, 100.0],   transform: positive_log, reference: "Ahmed & Rodriguez 2018, Water Res. 130:255-262, Table 4 (MAH): q_max = 17 kgCOD/kgVSS/d, over 1.42 kgCOD/kgVSS biomass."}
   K_S_srb_h2: {value: 2.5e-5, units: "kgCOD/m3",  bounds: [7.0e-7, 2.5e-4], transform: positive_log, reference: "Ahmed & Rodriguez 2018, Water Res. 130:255-262, Table 4 (MAH): intended equal to the hydrogenotrophic K_S (this model's ADM1 K_S_h2 is 7e-6)."}
   Y_srb_h2:   {value: 0.033,  units: "kgCOD/kgCOD", reference: "Ahmed & Rodriguez 2018, Water Res. 130:255-262, Table 4 (MAH): 0.023 kgVSS/kgCOD, times 1.42 kgCOD/kgVSS biomass."}
-  K_SO4:      {value: 0.0064, units: "kgS/m3",    bounds: [0.0005, 0.02], transform: positive_log, reference: "Khalil et al. 2025 multispecies model (K_SO4 = 6.4 gS/m3). Ahmed & Rodriguez 2018 estimate 1.8 (aSRB) and 0.72 (hSRB) kgSO4/m3 from steady-state mass balances of a high-sulfate vinasse reactor; those are case-specific and would suppress sulfate reduction at sludge-digester sulfate levels."}
+  K_SO4:      {value: 0.0064, units: "kgS/m3",    bounds: [0.001, 0.05], transform: positive_log, reference: "Khalil et al. 2025 multispecies model (K_SO4 = 6.4 gS/m3); between Fedorovich et al. 2003 (1.0e-4 mol/L aSRB, 1.04e-4 hSRB, about 3.3 gS/m3, granular sludge) and Barrera et al. 2015 (calibrated 1.0e-3 and 1.05e-3 kmol/m3, about 33 gS/m3, vinasse); Donoso-Bravo et al. 2018 over-predicted sulfate in a sewage-sludge digester with the Barrera values. Calibrate within these bounds. Ahmed & Rodriguez 2018 estimate 1.8 (aSRB) and 0.72 (hSRB) kgSO4/m3 from steady-state mass balances of a high-sulfate vinasse reactor; those are case-specific and would suppress sulfate reduction at sludge-digester sulfate levels."}
   K_S0_red:   {value: 0.001,  units: "kgS/m3",    bounds: [0.0001, 0.005], transform: positive_log, reference: "Khalil et al. 2025 (K_S0 = 1 gS/m3)."}
   f_s0_red:   {value: 1.0,    units: "-",         bounds: [0.0, 5.0], reference: "PROVISIONAL: rate of elemental-sulfur relative to sulfate reduction by the same reducers; Khalil et al. 2025 use a ratio of 2.5."}
   k_dec_srb:  {value: 0.02,   units: "1/d",       reference: "ADM1 biomass decay (Batstone et al. 2002), as for the other anaerobes."}
@@ -105,11 +107,11 @@ parameters:
   mu_sob:  {value: 2.0,    units: "1/d",     bounds: [0.05, 50.0], transform: positive_log, reference: "Khalil et al. 2025 multispecies model (mu_sob_aer, sewer value)."}
   Y_sob:   {value: 0.1,    units: "kgCOD/kgS", reference: "Khalil et al. 2025 multispecies model."}
   K_S2:    {value: 1.5e-4, units: "kgS/m3",  bounds: [5.0e-5, 5.0e-3], transform: positive_log, reference: "Khalil et al. 2025 (K_S2 = 0.15 gS/m3)."}
-  K_O2_sob: {value: 5.0e-5, units: "kgO2/m3", bounds: [1.0e-5, 5.0e-4], transform: positive_log, reference: "Khalil et al. 2025 (k_o = 0.05 gO2/m3)."}
+  K_O2_sob: {value: 5.0e-5, units: "kgO2/m3", bounds: [1.0e-5, 5.0e-3], transform: positive_log, reference: "Khalil et al. 2025 (k_o = 0.05 gO2/m3). Donoso-Bravo et al. 2018 set 3 g/m3 for both half-saturations to keep suspended oxidizers from washing out (not measured)."}
   b_sob:   {value: 0.05,   units: "1/d",     reference: "Khalil et al. 2025 multispecies model."}
   a_sob:   {value: 1.10,   units: "-",       reference: "WATS temperature coefficient for biological water-phase sulfide oxidation."}
   # --- gases ---
-  K_H_h2s: {value: 0.07957,   units: "kmol/m3/bar", reference: "Sander 2023: H^cp 1.0e-3 mol/(m3 Pa) at 25 C, d ln H/d(1/T) = 2100 K, at 35 C. PROVISIONAL: confirm the Sander entry."}
+  K_H_h2s: {value: 0.07957,   units: "kmol/m3/bar", reference: "Sander 2023 (hydrogen sulfide, recommended Burkholder et al. 2019): H^cp = 1.0e-3 mol/(m3 Pa) at 25 C, d ln H/d(1/T) = 2100 K, evaluated at 35 C."}
   K_H_o2:  {value: 1.1042e-3, units: "kmol/m3/bar", reference: "aquakin GAS_LIBRARY O2 (Sander 2023, Burkholder et al. 2019) at 35 C."}
   # --- air injection ---
   rho_O2_air: {value: 0.2829, units: "kgO2/m3", reference: "O2 in air at 15.6 C (60 F) and 1 atm: 23.14% by mass of 1.2227 kg/m3."}
