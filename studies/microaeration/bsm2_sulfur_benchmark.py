@@ -92,10 +92,9 @@ def feed(model):
     return u
 
 
-def steady_state(model, params, u, seed_ac=0.01):
+def steady_state(model, params, u):
     """Integrate the CSTR for 1500 days (about 80 retention times), from the
-    BSM2 steady state with both reducer populations seeded at 0.01 kgCOD/m3
-    (``seed_ac`` sets the acetotrophs' seed; 0 leaves them out)."""
+    BSM2 steady state with both reducer populations seeded at 0.01 kgCOD/m3."""
     cond = model.default_conditions().fields
     liquid = jnp.array([0.0 if n in GAS else 1.0 for n in model.species])
     D = Q_FEED / V_LIQ
@@ -105,7 +104,7 @@ def steady_state(model, params, u, seed_ac=0.01):
         return model.dCdt(C, params, cond, 0) + D * (uj - C) * liquid
 
     C0 = state_vector(model, REFERENCE_SS)
-    C0[model.species_index["X_srb_ac"]] = seed_ac  # seed the reducers so they can grow
+    C0[model.species_index["X_srb_ac"]] = 0.01  # seed the reducers so they can grow
     C0[model.species_index["X_srb_h2"]] = 0.01
     sol = diffrax.diffeqsolve(
         diffrax.ODETerm(rhs),
@@ -123,9 +122,9 @@ def steady_state(model, params, u, seed_ac=0.01):
     return C, residual
 
 
-def report(label, model, params, u, seed_ac=0.01):
+def report(label, model, params, u):
     """Print the steady-state sulfur split and the biogas H2S."""
-    C, residual = steady_state(model, params, u, seed_ac)
+    C, residual = steady_state(model, params, u)
     cond = model.default_conditions().fields
     ix, pi = model.species_index, model.param_index
     p = {k: float(params[i]) for k, i in pi.items()}
@@ -178,8 +177,11 @@ def main():
     for name, value in FLORES_ALSINA.items():
         fa = fa.at[model.param_index[name]].set(value)
     report("This model, Flores-Alsina kinetics", model, fa, u)
-    # Their variant A2,1: hydrogenotrophic reducers only.
-    report("This model, Flores-Alsina kinetics, hydrogenotrophs only", model, fa, u, seed_ac=0.0)
+    # Their variant A2,1: hydrogenotrophic reducers only. The acetotrophs are
+    # removed by their uptake rate, not by a zero seed: round-off leaves a
+    # trace of them that grows over the 1500 days whenever they can.
+    h2_only = fa.at[model.param_index["k_m_srb_ac"]].set(0.0)
+    report("This model, Flores-Alsina kinetics, hydrogenotrophs only", model, h2_only, u)
 
 
 if __name__ == "__main__":
