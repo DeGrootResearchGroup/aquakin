@@ -496,3 +496,21 @@ def test_steady_state_gradient_reaches_a_condition_field(math_functions_model):
     fd = (float(bulk_A(0.25 + h)) - float(bulk_A(0.25 - h))) / (2 * h)
     assert abs(fd) > 1e-3  # z does move the bulk, so a zero gradient would fail
     assert float(jax.grad(bulk_A)(0.25)) == pytest.approx(fd, rel=1e-5)
+
+
+def test_steady_state_non_convergence_under_grad_warns(simple_model, uniform_conditions):
+    """Under ``jax.grad`` the diagnostics carry tangents but have concrete values,
+    so a stalled run warns and reports as an eager one does, through the report
+    the axial-flow reactors share."""
+    r = _fed_reactor(simple_model, uniform_conditions)
+    seed = jnp.full((r.n_layers + 1, simple_model.n_species), 0.01)
+    seen = {}
+
+    def loss(params):
+        sol = r.steady_state(seed, params, warmup=0.0, newton_steps=1)
+        seen.update(converged=sol.converged, iterations=sol.iterations)
+        return sol.profile[-1][0, 0]
+
+    with pytest.warns(RuntimeWarning, match=r"BiofilmReactor.steady_state did not converge: 1 iterations"):
+        jax.grad(loss)(simple_model.default_parameters())
+    assert seen == {"converged": False, "iterations": 1}

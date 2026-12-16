@@ -9,6 +9,7 @@ difference for the gradients. The model is the A -> B first-order decay
 
 import math
 import re
+import warnings
 
 import diffrax
 import jax
@@ -742,8 +743,23 @@ def test_steady_state_needs_a_constant_inlet(tanks):
 
 
 def test_steady_state_reports_non_convergence(tanks):
-    with pytest.raises(RuntimeError, match="did not converge in 1 iterations"):
-        tanks.steady_state(INLET, guess=jnp.zeros(2), max_iter=1)
+    """As ``BiofilmReactor.steady_state`` does, a run that stops short of ``tol``
+    warns and returns its last iterate with ``converged=False``, its iteration
+    count and its residual; following the warning's advice (raise ``max_iter``)
+    converges it to the closed-form tanks-in-series outlet."""
+    with pytest.warns(RuntimeWarning, match=r"TanksInSeries.steady_state did not converge: 1 iterations"):
+        stalled = tanks.steady_state(INLET, guess=jnp.zeros(2), max_iter=1)
+    assert stalled.converged is False
+    assert stalled.iterations == 1
+    assert stalled.residual > 1e-8
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)  # a converged run does not warn
+        steady = tanks.steady_state(INLET, guess=jnp.zeros(2))
+    assert steady.converged is True
+    assert 1 < steady.iterations < 200
+    assert steady.residual <= 1e-8
+    # Three equal tanks of total residence time 1: C_out = C_in / (1 + k/3)**3.
+    assert float(steady.C[0, 0]) == pytest.approx(1.0 / (1.0 + K / 3.0) ** 3, rel=1e-6)
 
 
 def test_steady_state_traces_under_jit(tanks):
@@ -844,12 +860,50 @@ def test_steady_state_gradient_reaches_a_condition_field(math_functions_model):
     assert float(jax.grad(outlet)(0.25)) == pytest.approx(fd, rel=1e-6)
 
 
-def test_steady_state_non_convergence_under_grad_raises_its_runtime_error(tanks):
-    """Under ``jax.grad`` the residual carries a tangent; the error is still the
-    non-convergence one, not a ConcretizationTypeError from reading it."""
+def test_steady_state_non_convergence_under_grad_warns(tanks):
+    """Under ``jax.grad`` the residual carries a tangent; the run still gives the
+    non-convergence warning, not a ConcretizationTypeError from reading it."""
 
     def loss(p):
         return tanks.steady_state(INLET, params=p, guess=jnp.zeros(2), max_iter=1).C[0, 0]
 
-    with pytest.raises(RuntimeError, match="did not converge in 1 iterations"):
+    with pytest.warns(RuntimeWarning, match="did not converge: 1 iterations"):
         jax.grad(loss)(jnp.array([K]))
+
+
+def test_steady_state_convergence_is_a_traced_value_under_jit(tanks):
+    """Under an outer ``jit`` the diagnostics cannot be read as Python values; they
+    come back traced and agree with the eager result, so a stalled run is not
+    reported as converged, and nothing warns from the traced run."""
+
+    def run(p):
+        sol = tanks.steady_state(INLET, params=p, guess=jnp.zeros(2), max_iter=1)
+        return sol.converged, sol.iterations, sol.residual
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        converged, iterations, residual = jax.jit(run)(jnp.array([K]))
+    with pytest.warns(RuntimeWarning, match="did not converge"):
+        eager = tanks.steady_state(INLET, guess=jnp.zeros(2), max_iter=1)
+    assert not bool(converged) and int(iterations) == 1
+    assert float(residual) == pytest.approx(eager.residual, rel=1e-12)
+
+
+def test_a_dispersed_flow_steady_state_reports_its_convergence(simple_model):
+    """The dispersed-flow reactor reports as the tanks do, through the same
+    shared report: a stalled run warns under its own class name."""
+    reactor = DispersedFlowReactor(
+        simple_model, COND, aquakin.AxialGeometry(length=LENGTH, n_cells=8),
+        velocity=VELOCITY, dispersion_number=0.1,
+    )
+    with pytest.warns(RuntimeWarning, match=r"DispersedFlowReactor.steady_state did not converge: 2 iterations"):
+        stalled = reactor.steady_state(INLET, params=jnp.array([K]), max_iter=2)
+    assert (stalled.converged, stalled.iterations) == (False, 2)
+    assert stalled.residual > 1e-8
+
+
+def test_a_solve_result_carries_no_convergence_verdict(tanks):
+    """The steady-state diagnostics belong to ``steady_state``; a time
+    integration leaves them unset rather than claiming a verdict."""
+    sol = tanks.solve(jnp.zeros(2), (0.0, 1.0), inlet=INLET)
+    assert sol.converged is None and sol.iterations is None and sol.residual is None
