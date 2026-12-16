@@ -2224,3 +2224,13 @@ def test_freezing_a_study_whose_model_file_is_not_a_mapping_says_so(tmp_path):
     with pytest.raises(ValueError, match="Top-level YAML in chain must be a mapping, got list"):
         freeze_study(folder)
 
+
+
+def test_running_a_study_whose_model_file_is_not_a_mapping_says_so(tmp_path):
+    """The run fingerprints the model through the loader's own checks, so a
+    model file that is not a YAML mapping is refused by message, not a TypeError."""
+    project = _reactor_project(tmp_path / "project")
+    folder = _reactor_study(project, "fit", REACTOR_FIT)
+    (project / "models" / "chain.yaml").write_text("- a\n- b\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"Top-level YAML in .*chain\.yaml must be a mapping, got list"):
+        run_study(folder)
