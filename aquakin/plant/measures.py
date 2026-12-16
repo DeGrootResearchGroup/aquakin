@@ -50,6 +50,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.hints import did_you_mean
+from aquakin.core.lexer import located
 from aquakin.core.precedence import PrecedenceParser
 
 __all__ = [
@@ -248,7 +249,7 @@ class _ExpressionParser(PrecedenceParser):
 
     def parse(self) -> _Terms:
         if self.peek().kind == "EOF":
-            raise MeasureSyntaxError("the expression is empty")
+            raise located(MeasureSyntaxError, "the expression is empty", self.peek().pos)
         return super().parse()
 
     def trailing_message(self, token) -> str:
@@ -267,27 +268,35 @@ class _ExpressionParser(PrecedenceParser):
             return right.scaled(left.constant)
         if not right.measured:
             return left.scaled(right.constant)
-        raise MeasureSyntaxError(
+        raise located(
+            MeasureSyntaxError,
             f"a measure is a weighted sum, so it cannot multiply two measured "
-            f"quantities (at position {token.pos}); one side of a '*' must be a number"
+            f"quantities (at position {token.pos}); one side of a '*' must be a number",
+            token.pos,
         )
 
     def divide(self, left, right, token):
         if right.measured:
-            raise MeasureSyntaxError(
+            raise located(
+                MeasureSyntaxError,
                 f"a measure is a weighted sum, so it can only divide by a number "
-                f"(at position {token.pos})"
+                f"(at position {token.pos})",
+                token.pos,
             )
         if right.constant == 0.0:
-            raise MeasureSyntaxError(f"division by zero at position {token.pos}")
+            raise located(
+                MeasureSyntaxError, f"division by zero at position {token.pos}", token.pos
+            )
         return left.scaled(1.0 / right.constant)
 
     def negate(self, operand, token):
         return operand.scaled(-1.0)
 
     def power(self, base, exponent, token):
-        raise MeasureSyntaxError(
-            f"a measure is a weighted sum, so it has no powers (at position {token.pos})"
+        raise located(
+            MeasureSyntaxError,
+            f"a measure is a weighted sum, so it has no powers (at position {token.pos})",
+            token.pos,
         )
 
     # --- its leaves -------------------------------------------------------
@@ -311,12 +320,14 @@ class _ExpressionParser(PrecedenceParser):
             self.advance()
             if token.value not in KEYWORDS:
                 hint = did_you_mean(token.value, list(KEYWORDS))
-                raise MeasureSyntaxError(
+                raise located(
+                    MeasureSyntaxError,
                     f"'{token.value}' at position {token.pos} is not one of {KEYWORDS}; "
-                    f"write a species in brackets, as '[{token.value}]'.{hint}"
+                    f"write a species in brackets, as '[{token.value}]'.{hint}",
+                    token.pos,
                 )
             return _Terms(keywords={token.value: 1.0})
-        raise MeasureSyntaxError(self.expected_message_for_primary(token))
+        raise located(MeasureSyntaxError, self.expected_message_for_primary(token), token.pos)
 
     def expected_message_for_primary(self, token) -> str:
         return (

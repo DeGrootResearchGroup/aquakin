@@ -167,6 +167,7 @@ def test_the_shared_setup_and_the_models_select_everything(cm, changed):
                 "aquakin.core.precedence",
                 "aquakin.core.time_expr",
                 "aquakin.plant.control_law",
+                "aquakin.plant.measures",
             ],
         ),
         (["aquakin/plant/plant.py"], []),

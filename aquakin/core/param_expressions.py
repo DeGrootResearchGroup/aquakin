@@ -15,7 +15,7 @@ from dataclasses import dataclass
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.core.context import CompileContext
+from aquakin.core.context import CompileContext, resolve_param_key
 from aquakin.core.hints import did_you_mean
 from aquakin.core.nodes import ASTNode, ConstantNode, NegateNode, ParamNode, _BinaryNode
 from aquakin.core.parser import ParseError, parse_rate_expression
@@ -71,11 +71,7 @@ def validate_param_expression(ast: ASTNode, what: str) -> None:
 def _unresolved_params(ast: ASTNode, rxn_name: str, param_index: dict) -> list[str]:
     """ParamNode names in ``ast`` resolving to neither a reaction-local
     (``<rxn>.<name>``) nor a model-level parameter."""
-    return [
-        p
-        for p in ast.param_names()
-        if f"{rxn_name}.{p}" not in param_index and p not in param_index
-    ]
+    return [p for p in ast.param_names() if resolve_param_key(p, rxn_name, param_index) is None]
 
 
 @dataclass(frozen=True, eq=False)
