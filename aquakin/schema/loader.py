@@ -197,8 +197,16 @@ def model_fingerprint(text: str, source: str, base_dir=None) -> str:
     -------
     str
         A 64-character hex digest.
+
+    Raises
+    ------
+    ValueError
+        If the text is not valid YAML or not a mapping, or its ``extends``
+        chain is invalid: the model is read by :func:`resolve_model_data`.
+    FileNotFoundError
+        If a base model in the ``extends`` chain cannot be found.
     """
-    return _data_fingerprint(resolve_extends(parse_model_yaml(text), source, base_dir))
+    return _data_fingerprint(resolve_model_data(text, source, base_dir))
 
 
 def _data_fingerprint(data: dict) -> str:

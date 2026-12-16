@@ -515,13 +515,82 @@ def _free_ic_slots(plant: Plant, free_ic_specs) -> tuple[list[str], list[int]]:
     return ic_labels, ic_flat_idx
 
 
+def per_run(value, n_runs: int, name: str, *, of: str = "runs") -> list:
+    """One entry per run of a multi-run fit or design.
+
+    Shared by :meth:`Plant.calibrate` and the plant Fisher information, so the
+    two split their per-run inputs alike.
+
+    Parameters
+    ----------
+    value : object
+        A list or tuple (one entry per run, checked against the run count), or
+        anything else, which every run shares.
+    n_runs : int
+        The number of runs.
+    name : str
+        The argument's name, for the message.
+    of : str, optional
+        What a run is called in the message (``"runs"``, ``"datasets"``).
+
+    Returns
+    -------
+    list
+        ``n_runs`` entries.
+
+    Raises
+    ------
+    ValueError
+        If a list or tuple does not have one entry per run.
+    """
+    if isinstance(value, (list, tuple)):
+        if len(value) != n_runs:
+            raise ValueError(f"{name} has {len(value)} entries but there are {n_runs} {of}.")
+        return list(value)
+    return [value] * n_runs
+
+
+def per_run_span(t_span, n_runs: int, multi: bool, *, of: str = "runs") -> list:
+    """One ``(t0, t1)`` window (or ``None``) per run.
+
+    A multi-run call may give a list of windows, one per run (checked against
+    the run count by :func:`per_run`); a single window, or ``None``, is shared.
+
+    Parameters
+    ----------
+    t_span : tuple of float, sequence of tuple of float, or None
+        One window, or one per run.
+    n_runs : int
+        The number of runs.
+    multi : bool
+        Whether this is a multi-run call (list-valued ``t_obs``).
+    of : str, optional
+        What a run is called in the message.
+
+    Returns
+    -------
+    list
+        ``n_runs`` windows (each ``None`` or a pair).
+
+    Raises
+    ------
+    ValueError
+        If a list of windows does not have one per run.
+    """
+    if t_span is not None and multi and isinstance(t_span[0], (list, tuple)):
+        return per_run(list(t_span), n_runs, "t_span", of=of)
+    return [t_span] * n_runs
+
+
 def _per_dataset_inputs(y0, t_span, sigma, multi: bool, n_datasets: int):
     """Each dataset's initial state, time span and ``sigma``.
 
     A multi-batch fit differs in ``y0``, so it must pass a list of concrete
     states, one per dataset; a single fit takes one ``y0`` (or ``None`` -> the
     plant default / fixed warm start). A single span or ``sigma`` broadcasts to
-    every dataset.
+    every dataset; a list of spans has one per dataset. The lists are split by
+    :func:`per_run` / :func:`per_run_span`, which the plant Fisher information
+    shares.
 
     Returns
     -------
@@ -529,20 +598,16 @@ def _per_dataset_inputs(y0, t_span, sigma, multi: bool, n_datasets: int):
         One entry per dataset.
     """
     if multi:
-        if not isinstance(y0, (list, tuple)) or len(y0) != n_datasets:
-            n_y0 = len(y0) if isinstance(y0, (list, tuple)) else "a single value"
+        if not isinstance(y0, (list, tuple)):
             raise ValueError(
                 "A multi-batch plant fit needs y0 as a list of initial states, one "
-                f"per dataset; got {n_y0} for {n_datasets} datasets."
+                f"per dataset; got a single value for {n_datasets} datasets."
             )
-        y0_list = [jnp.asarray(v) for v in y0]
+        y0_list = [jnp.asarray(v) for v in per_run(y0, n_datasets, "y0", of="datasets")]
     else:
         y0_list = [y0]
 
-    if t_span is not None and multi and isinstance(t_span[0], (list, tuple)):
-        span_list = list(t_span)
-    else:
-        span_list = [t_span] * n_datasets
+    span_list = per_run_span(t_span, n_datasets, multi, of="datasets")
     sigma_list = _sigma_per_dataset(sigma, n_datasets, multi)
     return y0_list, span_list, sigma_list
 

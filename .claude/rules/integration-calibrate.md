@@ -137,7 +137,7 @@ handling is resolved **once** into a `_CalibrationProblem` dataclass (datasets,
 `_resolve_datasets`, `_resolve_priors`, `_resolve_free_ic` and
 `_resolve_rate_bounds`; the plant resolver shares `_check_start_in_domain`,
 `_is_multi_dataset`, `_resolve_priors`, `_resolve_transforms` (where every fit
-and Fisher path refuses repeated or unknown names) and `_check_dataset` (also `fit()`'s) with it rather than copying them; the fit run is then three free functions taking that
+and Fisher path refuses repeated or unknown names) and `_check_dataset` (also `fit()`'s; its `t_obs` part is the public-in-package `check_t_obs`, which `fisher_information` and `plant_fisher_information` call too) with it rather than copying them; the fit run is then three free functions taking that
 `problem`: `_build_objective` (the jit-cached objective / residual / Jacobian,
 data threaded as *arguments* so a `profile_likelihood` sweep reuses one compiled
 program via the shared `_SweepPoint.compiled_cache`; everything the closures bake in -- the

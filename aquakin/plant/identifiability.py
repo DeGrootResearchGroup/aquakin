@@ -59,6 +59,7 @@ from aquakin.integrate._common import (
 from aquakin.integrate._transforms import dphysical_dunconstrained
 from aquakin.integrate.calibrate import FreeICConfig, OptimizerConfig
 from aquakin.integrate.calibration.config import PriorConfig
+from aquakin.integrate.calibration.problem import check_t_obs
 from aquakin.integrate.experiment_design import CandidateScore
 from aquakin.integrate.fisher import FisherInformation
 from aquakin.integrate.profile import ProfileResult, SweepConfig
@@ -95,6 +96,8 @@ from aquakin.plant.calibrate import (
     _resolve_observable_columns,
     calibrate_plant,
     measured,
+    per_run,
+    per_run_span,
 )
 from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
 from aquakin.plant.units import stream_model
@@ -116,24 +119,6 @@ def _is_run_list(t_obs) -> bool:
         and len(t_obs) > 0
         and isinstance(t_obs[0], (list, tuple, np.ndarray, jnp.ndarray))
     )
-
-
-def _per_run(value, n_runs: int, name: str) -> list:
-    """One entry per run: a list (or tuple) is checked against the run count,
-    anything else is broadcast."""
-    if n_runs > 1 and isinstance(value, (list, tuple)):
-        if len(value) != n_runs:
-            raise ValueError(f"{name} has {len(value)} entries but there are {n_runs} runs.")
-        return list(value)
-    return [value] * n_runs
-
-
-def _per_run_span(t_span, n_runs: int) -> list:
-    """One ``(t0, t1)`` window (or ``None``) per run; a single window
-    broadcasts."""
-    if t_span is not None and n_runs > 1 and isinstance(t_span[0], (list, tuple)):
-        return _per_run(list(t_span), n_runs, "t_span")
-    return [t_span] * n_runs
 
 
 def _observed_channels(plant: Plant, resolved_observables, ts_native, states, p):
@@ -387,7 +372,7 @@ def plant_fisher_information(
     _check_sigma_floor(relative_sigma, sigma_floor)
     n_runs = design.n_runs
     sigma_list = _sigma_per_dataset(sigma, n_runs, design.multi)
-    mask_list = _per_run(mask, n_runs, "mask") if design.multi else [mask]
+    mask_list = per_run(mask, n_runs, "mask") if design.multi else [mask]
     observable_specs = _normalize_observables(observables, None, None)
 
     p = design.p0
@@ -504,8 +489,8 @@ class _PlantDesign:
                 )
         else:
             self.plants = [plant] * self.n_runs
-        y0_list = _per_run(y0, self.n_runs, "y0") if self.multi else [y0]
-        span_list = _per_run_span(t_span, self.n_runs)
+        y0_list = per_run(y0, self.n_runs, "y0") if self.multi else [y0]
+        span_list = per_run_span(t_span, self.n_runs, self.multi)
 
         self.ns = _PlantParamNamespace(self.plants[0])
         _check_free_params(self.ns, free_params)
@@ -525,11 +510,7 @@ class _PlantDesign:
 
         self.runs = []
         for r in range(self.n_runs):
-            tobs = jnp.asarray(tobs_list[r], dtype=float)
-            if tobs.ndim != 1 or tobs.shape[0] < 1:
-                raise ValueError(f"run {r}: t_obs must be a non-empty 1-D array.")
-            if not bool(jnp.all(jnp.diff(tobs) > 0)):
-                raise ValueError(f"run {r}: t_obs must be strictly ascending.")
+            tobs = check_t_obs(jnp.asarray(tobs_list[r], dtype=float), where=f"run {r}: ")
             span = span_list[r]
             if span is None:
                 span = (float(tobs[0]), float(tobs[-1]))
