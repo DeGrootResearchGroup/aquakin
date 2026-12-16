@@ -106,8 +106,8 @@ def test_a_study_is_created_updated_run_and_read(project):
 
     # Results are not replaced unless asked; following the advice replaces them.
     assert error("run_study", path=path).endswith(
-        "study new already has results; run it with replace=true to replace them, "
-        "or copy_study first to keep them"
+        "study new already has results; run it with replace=True to replace them "
+        "(copy the study first to keep them)"
     )
     value("run_study", path=path, replace=True)
     assert _finished(path)["state"] == "fresh"
@@ -329,3 +329,17 @@ def test_mass_balance_answers_as_aquakin_study_does(project):
     only_n = value("mass_balance", path=str(path), components=["N"])
     assert list(only_n["components"]) == ["N"]
     assert only_n["components"]["N"] == st.study_mass_balance(path)["components"]["N"]
+
+
+def test_run_study_refuses_results_with_the_run_s_own_check(project):
+    """The tool refuses a study with results by the check ``run_study`` makes
+    (``refuse_replacing_results``), so the two give one message, and starts no run."""
+    from aquakin.study.common import RUN_FILE, StudyError
+
+    path = project / "studies" / "short"
+    (path / RUN_FILE).write_text("outcome: finished\n", encoding="utf-8")
+    with pytest.raises(StudyError) as raised:
+        st.run_study(path)
+    started = len(runs._STARTED)
+    assert error("run_study", path=str(path)).endswith(f"StudyError: {raised.value}")
+    assert len(runs._STARTED) == started
