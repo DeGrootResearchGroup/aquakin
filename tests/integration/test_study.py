@@ -2224,3 +2224,74 @@ def test_freezing_a_study_whose_model_file_is_not_a_mapping_says_so(tmp_path):
     with pytest.raises(ValueError, match="Top-level YAML in chain must be a mapping, got list"):
         freeze_study(folder)
 
+
+
+def test_a_reactor_fisher_study_uses_its_transforms(tmp_path):
+    """A reactor fisher study's ``transforms`` reach ``fisher_information``: the
+    saved matrix is in log coordinates, as a design study's is (#1423)."""
+    from aquakin import Experiment, fisher_information
+
+    project = _reactor_project(tmp_path / "project")
+    transforms = {"A_to_B.k": "positive_log"}
+    study = {
+        "kind": "fisher",
+        "reactor": REACTOR,
+        "experiments": [{"initial": {"A": 1.0}}],
+        "observed": ["A", "B"],
+        "free": ["A_to_B.k"],
+        "t_obs": [5.0, 10.0, 20.0],
+        "sigma": [0.01, 0.02],
+        "transforms": transforms,
+    }
+    folder = _study(project, "fisher", study)
+    run_study(folder)
+    matrix, rows, _ = read_matrix(folder / "results" / "fisher.csv")
+
+    model = aquakin.load_model_from_file(project / "models" / "chain.yaml")
+    reactor = aquakin.BatchReactor(model, model.default_conditions())
+    design = [
+        Experiment(
+            model.concentrations({"A": 1.0}),
+            t_obs=np.asarray([5.0, 10.0, 20.0]),
+            sigma=np.asarray([0.01, 0.02]),
+            observed_species=["A", "B"],
+        )
+    ]
+    direct = fisher_information(reactor, design, rows, transforms=transforms)
+    plain = fisher_information(reactor, design, rows)
+    np.testing.assert_allclose(matrix, direct.matrix, rtol=1e-10)
+    assert not np.allclose(direct.matrix, plain.matrix)  # the transform moves it
+    summary = yaml.safe_load((folder / "results" / "summary.yaml").read_text())
+    assert summary["transforms"] == transforms
+
+
+def test_a_plant_fisher_study_uses_its_transforms(project):
+    """A flowsheet fisher study's ``transforms`` reach ``plant_fisher_information``:
+    ``none`` overrides the log transform ASM1 declares on muH (#1423)."""
+    t_obs = [0.1, 0.2, 0.3]
+    transforms = {"asm1_local.muH": "none"}
+    folder = _study(
+        project,
+        "fisher",
+        {
+            "kind": "fisher",
+            "free": ["asm1_local.muH"],
+            "observables": [{"stream": "effluent", "channels": ["SS"]}],
+            "t_obs": t_obs,
+            "t_span": [0, 0.3],
+            "sigma": 1,
+            "transforms": transforms,
+        },
+    )
+    run_study(folder)
+    matrix, rows, _ = read_matrix(folder / "results" / "fisher.csv")
+    plant = Plant.from_spec(project / "flowsheet.yaml")
+    kwargs = dict(sigma=1.0, t_span=(0.0, 0.3))
+    direct = plant_fisher_information(
+        plant, [("effluent", ["SS"])], np.asarray(t_obs), rows, transforms=transforms, **kwargs
+    )
+    plain = plant_fisher_information(plant, [("effluent", ["SS"])], np.asarray(t_obs), rows, **kwargs)
+    np.testing.assert_allclose(matrix, direct.matrix, rtol=1e-10)
+    assert not np.allclose(direct.matrix, plain.matrix)
+    summary = yaml.safe_load((folder / "results" / "summary.yaml").read_text())
+    assert summary["transforms"] == transforms

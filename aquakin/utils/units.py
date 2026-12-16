@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import NamedTuple, Protocol, runtime_checkable
 
+from aquakin.core.constant_fold import constant_value
 from aquakin.core.context import resolve_param_key
 from aquakin.core.nodes import (
     AddNode,
@@ -258,10 +259,12 @@ def _infer(node: ASTNode, ctx: _Ctx) -> Dimension | None:
         base = _infer(node.left, ctx)
         if base is None:
             return None
-        if isinstance(node.right, ConstantNode):
-            return base ** Fraction(node.right.value).limit_denominator(1000)
-        # A non-constant exponent has no static dimension; cannot check.
-        return None
+        # An exponent of literals only (``2``, ``-1``, ``1/2``) is folded to its
+        # value; one that reads anything else has no static dimension.
+        exponent = constant_value(node.right)
+        if exponent is None:
+            return None
+        return base ** Fraction(exponent).limit_denominator(1000)
 
     if isinstance(node, (MonodNode, MonodInhibitionNode)):
         dx = _infer(node.X, ctx)

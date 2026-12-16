@@ -21,6 +21,7 @@ from aquakin.__main__ import serve
 from aquakin.plant.catalog import (
     CATEGORIES,
     SETTING_TYPES,
+    applies,
     build_unit,
     catalog,
     check_unit,
@@ -1006,3 +1007,21 @@ def test_the_plant_options_are_those_a_spec_reads_with_its_defaults():
             spec = {"format": 2, "name": "p", "options": {o.name: value}, "models": {}}
             spec |= {"units": {}, "connections": []}
             plant.Plant.from_spec(spec)
+
+
+_DOSING_PI = ("Kp", "Ti", "Tt", "flow_offset", "flow_min", "flow_max", "sensor", "controller",
+              "measured_species")  # fmt: skip
+
+
+def test_a_dosing_units_feedback_settings_apply_with_a_setpoint_only():
+    """The PI controller's settings say ``when`` a setpoint is set, so a fixed or
+    signal-driven dose does not show them (#1423); ``gain`` also scales a
+    ``flow_signal`` and stays shown in every mode."""
+    settings = {s.name: s for s in unit_kind("dosing").settings}
+    for name in _DOSING_PI:
+        assert settings[name].when == {"setting": "setpoint"}, name
+        assert applies(settings[name].when, {"setpoint": 1.0}), name
+        assert not applies(settings[name].when, {"flow": 1.0}), name
+        assert not applies(settings[name].when, {"flow_signal": "s"}), name
+    for name in ("gain", "flow", "setpoint", "flow_signal", "reagent"):
+        assert settings[name].when is None, name

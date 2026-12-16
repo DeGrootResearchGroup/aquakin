@@ -772,3 +772,12 @@ def test_a_projects_csv_style_is_set_kept_beside_other_settings_and_checked(tmp_
         project_settings(project)
     (project / "aquakin.yaml").write_text("")
     assert project_settings(project)["csv"] == "standard"
+
+
+def test_a_fisher_study_offers_transforms_on_either_target():
+    """A fisher study reads ``transforms`` on both targets, so the form shows it
+    there, as for a design study (#1423)."""
+    kinds = {k["kind"]: k for k in study_form()["kinds"]}
+    assert "transforms" in kinds["fisher"]["fields"]
+    assert "transforms" in kinds["fisher"]["reactor_fields"]
+    assert "transforms" in kinds["design"]["reactor_fields"]

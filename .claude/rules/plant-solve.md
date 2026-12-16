@@ -75,8 +75,8 @@ docstrings of `aquakin/plant/colored.py`, `aquakin/plant/solve_cache.py` and
   segment solves under an `"events"` key).
   A new compiled artefact of that kind is stored there, so one `invalidate()`
   drops it.
-- **A compiled-solve key includes `RecycleResolver.cache_flags()`**: the
-  map-constancy verdicts select the cached-map code traced into the RHS.
+- **A program that traces the cached maps (`RecycleResolver.cached_rhs` / `cached_maps` / `rhs_with_maps`)
+  keys on `RecycleResolver.cache_flags()`**, whose verdicts select that code; the dense PTC forward (`_cached_steady_forward`) probes each RHS, so its key omits them.
 - **A condition mutator calls `plant._solve_cache.invalidate()`**, never
   hand-clears named dicts: clearing some caches and not others silently reuses
   stale conditions.
