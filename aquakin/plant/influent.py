@@ -1238,31 +1238,37 @@ def _varies_in_time(series: InfluentSeries) -> bool:
 
 
 def warn_if_outside_records(
-    influents: Mapping[str, object], t0: float, t1: float, time_unit: str | None
+    influents: Mapping[str, object], t0: float, t1: float | None, time_unit: str | None
 ) -> None:
-    """Warn once for each time-varying record the span ``(t0, t1)`` leaves.
+    """Warn once for each time-varying record the span ``(t0, t1)`` leaves, or
+    that the single time ``t0`` lies outside.
 
     Every plant solve calls this with its span on the plant's clock before
-    integrating: the interpolant is evaluated inside a traced solve, so it cannot
-    warn itself. A record whose samples are all equal (a constant feed) has the
-    same value everywhere and never warns; neither does an
+    integrating, and a steady state with the one time it reads the influents at
+    (``t1=None``): the interpolant is evaluated inside a traced solve, so it
+    cannot warn itself. A record whose samples are all equal (a constant feed)
+    has the same value everywhere and never warns; neither does an
     :class:`InfluentExpression`, which is defined at every time.
 
     Parameters
     ----------
     influents : Mapping[str, object]
         The plant's influents by name, already on the plant's clock.
-    t0, t1 : float
-        The solve span (plant clock).
+    t0 : float
+        The start of the solve span, or the single time read (plant clock).
+    t1 : float or None
+        The end of the solve span; ``None`` when the influents are read at
+        ``t0`` alone (a steady state's ``influent_time``).
     time_unit : str or None
         The plant's time unit, named in the message.
 
     Warns
     -----
     InfluentRangeWarning
-        Naming the influent, its sampled range and the span.
+        Naming the influent, its sampled range and the span or time.
     """
     unit = f" {time_unit}" if time_unit else ""
+    end = t0 if t1 is None else t1
     for name, series in influents.items():
         if not isinstance(series, InfluentSeries) or is_traced(series.t):
             continue
@@ -1275,14 +1281,18 @@ def warn_if_outside_records(
         leaves = []
         if t0 < first:
             leaves.append("starts before its first sample")
-        if t1 > last:
+        if end > last:
             leaves.append("runs past its last sample")
         if not leaves:
             continue
+        if t1 is None:
+            where = "before its first sample" if t0 < first else "after its last sample"
+            read = f"it is read at t = {t0:g}{unit}, {where}"
+        else:
+            read = f"the solve spans t = {t0:g} to {t1:g}{unit}: it {' and '.join(leaves)}"
         warnings.warn(
             f"Influent '{name}' is a record over t = {first:g} to {last:g}{unit}, but "
-            f"the solve spans t = {t0:g} to {t1:g}{unit}: it {' and '.join(leaves)}, "
-            "where the feed is held at the nearest sample. Extend the record to "
+            f"{read}, where the feed is held at the nearest sample. Extend the record to "
             "cover the solve, or write a load that repeats as an InfluentExpression.",
             InfluentRangeWarning,
             stacklevel=3,

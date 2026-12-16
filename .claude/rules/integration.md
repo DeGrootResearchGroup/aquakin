@@ -71,8 +71,9 @@ estimation — memory-efficient for the long integration times of reactors.
 instead of giving up after two iterations. Keep it opt-in: it changes the steps
 every stiff solve takes (it moved golden numbers and tolerance-edge tests). It
 travels as the solver object `configured_solver(integrator)` gives, through
-every path that honours `IntegratorConfig.solver` and the reactor forward
-sensitivity (`augmented_forward_sensitivity`); `build_implicit_solver` gives it
+every path that honours `IntegratorConfig.solver` (the plant's `events=`
+segments included) and the reactor forward sensitivity
+(`augmented_forward_sensitivity`); `build_implicit_solver` gives it
 the decoupled Newton tolerance and carries it into the coloured and
 discrete-adjoint root finders, so do not thread a separate flag. The plant's
 lean loop, staggered and simultaneous sensitivity and PTC steady solve do not
@@ -202,8 +203,10 @@ take `events=`; the solution carries `events_log` of `(time, name)`.
   differentiable through the switch (use a smoothed `cond_fn` for that);
   `max_segments` refuses a reset that re-fires without advancing.
 - **The plant's `events=` cannot be differentiated through the stable discrete
-  adjoint** (it has no segmented form) and refuses `integrator.solver` /
-  `colored_jacobian=True`. The low-level `Plant.solve(event=<diffrax.Event>)`
+  adjoint** (it has no segmented form) and refuses `colored_jacobian=True`
+  (its segments build no coloured Jacobian); it takes `integrator.solver` and
+  `persistent_newton` through `configured_solver`, as the plain solve does
+  (owner's decision, #1423). The low-level `Plant.solve(event=<diffrax.Event>)`
   (one terminating event, used by `run_to_steady_state`) is a different thing.
 
 ### Compiled-solve caching

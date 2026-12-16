@@ -549,3 +549,35 @@ def test_an_influent_saved_with_decimal_commas_reads_as_the_same_feed(asm1, tmp_
     # A ";" given as the delimiter reads decimal commas too.
     explicit = read_influent_csv(lab, asm1, column_map={"t": "day", "Q": "flow"}, delimiter=";")
     np.testing.assert_array_equal(explicit.Q, mapped.Q)
+
+
+def test_a_steady_state_read_outside_the_record_warns_at_its_time(simple_model):
+    """``steady_state(influent_time=...)`` after a time-varying record's last
+    sample warns once, naming the influent, the record's range and the single
+    time it is read at; following the advice (a time inside the record) is
+    silent and gives the closed-form steady state of the feed read there."""
+    import warnings
+
+    import numpy as np
+
+    from aquakin.plant import InfluentRangeWarning
+
+    plant = _ramp_plant(simple_model)
+    with pytest.warns(InfluentRangeWarning) as record:
+        plant.steady_state(influent_time=500.0)
+    (w,) = _range_warnings(record)
+    message = str(w.message)
+    assert "'ramp_feed'" in message and "t = 0 to 100 s" in message
+    assert "is read at t = 500 s, after its last sample" in message
+
+    with pytest.warns(InfluentRangeWarning, match=r"is read at t = -5 s, before its first sample"):
+        plant.steady_state(influent_time=-5.0)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", InfluentRangeWarning)
+        ss = plant.steady_state(influent_time=50.0)
+    # Q(50) = 10 into V = 100 at k = 0.1: A = D / (D + k) with D = Q / V = 0.1.
+    # Q(50) = 10 into V = 100 at k = 0.1: D = Q / V = 0.1, A = D / (D + k) and
+    # B = k A / D. The steady solve stops at a scaled residual of 1e-6 and the
+    # slowest rate is 0.1, so the state is good to about 1e-5.
+    np.testing.assert_allclose(np.asarray(ss.state), [0.5, 0.5], rtol=1e-4)
