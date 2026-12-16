@@ -81,7 +81,7 @@ def saved_states_complete(plant, out: Path) -> bool:
     return all((out / STATES_DIR / f"{u}.csv").is_file() for u in state_positions(plant))
 
 
-def saved_stream_series(plant, out: Path, streams, boundaries: bool):
+def saved_stream_series(plant, out: Path, streams, boundaries: bool, time_unit: str | None):
     """A simulation in time's saved times, the streams it saved whole and its
     parameters, from ``streams.csv``.
 
@@ -98,6 +98,9 @@ def saved_stream_series(plant, out: Path, streams, boundaries: bool):
         The streams the simulation saved (its ``streams:``).
     boundaries : bool
         Whether it saved the plant's outlets too.
+    time_unit : str or None
+        The time unit its times are in (the study's ``time_unit``), which each
+        stream reports; ``None`` for the plant's.
 
     Returns
     -------
@@ -124,6 +127,7 @@ def saved_stream_series(plant, out: Path, streams, boundaries: bool):
             C=jnp.asarray(C),
             model=model,
             T=None if T is None else jnp.asarray(T),
+            _requested_time_unit=time_unit or plant.time_unit,
         )
     return t, series, params
 

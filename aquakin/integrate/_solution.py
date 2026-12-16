@@ -341,7 +341,9 @@ class _HasNamedSpecies:
         Defaults to the model's native unit (:attr:`CompiledModel.time_unit`),
         surfaced here so a plot or table can label the time axis unambiguously.
         When the solve was called with an explicit ``time_unit=`` the result times
-        are reported in *that* unit, and this returns it."""
+        are reported in *that* unit, and this returns it; a plant stream
+        (:meth:`Plant.stream`) carries its solution's :attr:`PlantSolution.time_unit`,
+        the plant's clock when no ``time_unit=`` was asked for."""
         override = self._requested_time_unit
         return override if override is not None else self.model.time_unit
 
