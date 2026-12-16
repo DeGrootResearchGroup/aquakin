@@ -43,5 +43,5 @@ def test_shipped_model_text_is_the_file_as_written(models_folder):
     assert loader.shipped_model_text("plain") == (models_folder / "plain.yaml").read_text(
         encoding="utf-8"
     )
-    with pytest.raises(FileNotFoundError, match="nowhere.yaml"):
+    with pytest.raises(FileNotFoundError, match=r"nowhere\.yaml"):
         loader.shipped_model_text("nowhere")
