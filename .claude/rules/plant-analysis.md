@@ -125,7 +125,9 @@ each run's pools in its own block) before `_scaled_rows`. **`solve_sensitivity(w
 initial state as a shift variable, not a seeded `S(0)`**: `_SensitivityColumns`
 adds `q_i - 1` (nominal 1) to the slot in the right-hand side, so the integrate
 solvers are unchanged and `S + e_i` is `dy/dy0_i`; keep the layout in that class. Multi-run designs follow the calibrate
-multi-batch convention (list-valued `t_obs` selects it); `plant` may also be a
+multi-batch convention (list-valued `t_obs` selects it) and split each per-run
+`y0` / `t_span` / `mask` list with `plant/calibrate.py`'s `per_run` /
+`per_run_span`, which check its length; `plant` may also be a
 list, one per run, for runs at different influents. The profile wraps
 `calibrate_plant` per grid point through the private `_sweep_point=_SweepPoint(...)`
 hook (the shared compiled cache and the warm-started pools, as on `calibrate`); for that the

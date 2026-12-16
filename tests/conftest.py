@@ -628,3 +628,12 @@ def hold_run():
             proc.stdin.close()  # ends a holder still running; a closed one has gone
         proc.wait(60)
         proc.stdout.close()
+
+
+@pytest.fixture(scope="module")
+def shared_cstr_plant(simple_model):
+    """The one-tank plant of :func:`make_cstr_plant`, shared by a module's
+    tests (so they share its compiled solves). Do not mutate it."""
+    from .helpers import single_cstr_plant
+
+    return single_cstr_plant(simple_model)

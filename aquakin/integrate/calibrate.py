@@ -44,7 +44,7 @@ from aquakin.integrate._common import (
     forward_adjoint,
     with_adjoint,
 )
-from aquakin.integrate._config import FORWARD_DIFF, STABLE_REVERSE_DIFF
+from aquakin.integrate._config import FORWARD_THROUGH_SOLVE_DIFF, STABLE_REVERSE_DIFF
 from aquakin.integrate.calibration.config import (
     _VALID_LOSSES,
     FreeICConfig,
@@ -328,7 +328,7 @@ def calibrate(
         raise ValueError(
             f"{STABLE_REVERSE_DIFF} integrates the reaction alone, without the "
             f"transport of a {type(reactor).__name__}; use the default reverse mode "
-            f"or {FORWARD_DIFF}."
+            f"or {FORWARD_THROUGH_SOLVE_DIFF}."
         )
 
     # Unpack the config objects into the internal knobs.

@@ -450,6 +450,45 @@ def _observed_columns(model, observed_species, observation_fn, C0_first, p0_full
     return obs_species_indices, len(observed_species), "species were specified"
 
 
+def check_t_obs(t_obs, *, where: str = "") -> jnp.ndarray:
+    """Check a set of observation (or sampling) times.
+
+    The one check of ``t_obs`` that :func:`calibrate`, :func:`fit`,
+    :func:`fisher_information`, :meth:`Plant.calibrate` and
+    :func:`~aquakin.plant.plant_fisher_information` share, so they accept the
+    same times.
+
+    Parameters
+    ----------
+    t_obs : array-like
+        Observation times, shape ``(n_t,)``, as the user gave them.
+    where : str, optional
+        A prefix naming the dataset, experiment or run in messages
+        (``"dataset 0: "``).
+
+    Returns
+    -------
+    jnp.ndarray
+        ``t_obs`` as a JAX array, shape ``(n_t,)``.
+
+    Raises
+    ------
+    ValueError
+        If ``t_obs`` is not a non-empty 1-D array, holds a non-finite value,
+        is negative or is not strictly ascending.
+    """
+    t_obs = jnp.asarray(t_obs)
+    if t_obs.ndim != 1 or t_obs.shape[0] < 1:
+        raise ValueError(f"{where}t_obs must be a non-empty 1-D array, got shape {t_obs.shape}.")
+    if not bool(jnp.all(jnp.isfinite(t_obs))):
+        raise ValueError(f"{where}t_obs must be finite; got {np.asarray(t_obs).tolist()}.")
+    if float(t_obs[0]) < 0.0:
+        raise ValueError(f"{where}t_obs must be non-negative; got {float(t_obs[0])}.")
+    if t_obs.shape[0] > 1 and not bool(jnp.all(jnp.diff(t_obs) > 0)):
+        raise ValueError(f"{where}t_obs must be strictly ascending.")
+    return t_obs
+
+
 def _check_dataset(t_obs, observations, n_observed, *, what, where="", refuse_nan=None):
     """Check one dataset's observation times and observations.
 
@@ -481,17 +520,10 @@ def _check_dataset(t_obs, observations, n_observed, *, what, where="", refuse_na
     Raises
     ------
     ValueError
-        If ``t_obs`` is not a non-empty 1-D array, is negative or is not
-        strictly ascending; if the observations' rows or columns do not match;
-        or if an observation is ``NaN`` and ``refuse_nan`` is given.
+        If ``t_obs`` fails :func:`check_t_obs`; if the observations' rows or
+        columns do not match; or if an observation is ``NaN`` and ``refuse_nan`` is given.
     """
-    t_obs = jnp.asarray(t_obs)
-    if t_obs.ndim != 1 or t_obs.shape[0] < 1:
-        raise ValueError(f"{where}t_obs must be a non-empty 1-D array, got shape {t_obs.shape}.")
-    if float(t_obs[0]) < 0.0:
-        raise ValueError(f"{where}t_obs must be non-negative; got {float(t_obs[0])}.")
-    if t_obs.shape[0] > 1 and not bool(jnp.all(jnp.diff(t_obs) > 0)):
-        raise ValueError(f"{where}t_obs must be strictly ascending.")
+    t_obs = check_t_obs(t_obs, where=where)
     obs = jnp.asarray(observations)
     if obs.ndim == 1:
         obs = obs[:, None]
