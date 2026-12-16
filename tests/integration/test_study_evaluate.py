@@ -518,3 +518,26 @@ def test_an_evaluation_has_no_charts_of_a_steady_state_a_stale_simulation_or_no_
     sim = project / "studies" / "sim"
     (sim / "study.yaml").write_text((sim / "study.yaml").read_text().replace("num: 11", "num: 6"))
     assert study_charts(folder) == []
+
+
+@pytest.mark.parametrize("states", ["all", "none"])
+def test_a_saved_simulations_streams_are_in_its_time_unit(project, states):
+    """A simulation run in hours on a plant in days saves its times in hours;
+    the stream an evaluation reads back says so (``time_unit``) and carries
+    those times, whether it is rebuilt from the saved states or read from the
+    saved streams."""
+    from aquakin.study.evaluation import saved_simulation
+    from aquakin.study.simulate import study_plant
+    from aquakin.study.study import load_study
+
+    time = {"t_span": [0, 6], "t_eval": {"start": 0, "stop": 6, "num": 7}, "time_unit": "h"}
+    folder = _study(project, f"hourly_{states}", {**DYNAMIC, "time": time, "states": states})
+    run_study(folder)
+    study = load_study(folder)
+    saved = saved_simulation(study_plant(folder, study), folder / "results", study, "h", "read")
+    if states == "all":
+        stream = saved.plant.stream(saved.solution, "effluent", saved.params)
+    else:
+        stream = saved.streams["effluent"]
+    assert stream.time_unit == "h"
+    np.testing.assert_allclose(np.asarray(stream.t), np.arange(7.0), rtol=1e-12)

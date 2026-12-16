@@ -313,6 +313,9 @@ PERSISTENT_NEWTON_REACTOR_SETTINGS = (
     "settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(persistent_newton=True))"
 )
 PERSISTENT_NEWTON_PLANT_INTEGRATOR = "integrator=aquakin.IntegratorConfig(persistent_newton=True)"
+#: The reverse-mode setting that differentiates *through* the solve (the JAX
+#: adjoint, which a ``dtmax`` cap applies to), as opposed to the stable method.
+THROUGH_SOLVE_DIFF = 'diff=aquakin.DifferentiationConfig(method="through_solve")'
 
 
 def stable_adjoint_step_budget(max_steps: int, adjoint_max_steps: int) -> int:

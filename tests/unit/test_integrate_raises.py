@@ -255,8 +255,9 @@ def test_solve_with_events_needs_an_event():
 
 
 def test_solve_with_events_t_eval_must_be_sorted():
+    """An unsorted ``t_eval`` is refused by the shared ``validate_t_eval``."""
     ev = aquakin.Event(at_times=[0.5], apply=lambda t, y, a: y, name="bump")
-    with pytest.raises(ValueError, match="t_eval must be sorted"):
+    with pytest.raises(ValueError, match="t_eval must be strictly ascending"):
         aquakin.solve_with_events(
             lambda t, y, args: jnp.ones_like(y),
             jnp.array([0.0]),
