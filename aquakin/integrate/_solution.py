@@ -8,8 +8,10 @@ here.
 
 from __future__ import annotations
 
+import warnings
 from typing import Any, Protocol
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 
@@ -507,3 +509,58 @@ class ExportableSolutionMixin:
         """
         df = self.to_dataframe(units_in_columns=units_in_columns, units=units)
         return df.to_csv(path_or_buf, **kwargs)
+
+
+# --- Steady-state convergence report -----------------------------------------
+
+
+def report_steady_convergence(converged, iterations, residual, *, solver, tolerance, remedy):
+    """Read a steady-state iteration's diagnostics and warn if it did not converge.
+
+    The one report every reactor ``steady_state`` gives: the result carries
+    ``converged``, ``iterations`` and ``residual``, and a run that stopped short
+    of its tolerance warns (it does not raise), because the last iterate is
+    still a useful start for another attempt.
+
+    Parameters
+    ----------
+    converged, iterations, residual : jax.typing.ArrayLike
+        The scalars of the iteration (:class:`aquakin.integrate.steady.PTCResult`).
+    solver : str
+        Who ran it, as the warning names it (``"BiofilmReactor.steady_state"``).
+    tolerance : str
+        The tolerance as the caller spells it (``"rtol=1e-08"``).
+    remedy : str
+        What to do about it, a clause ending in a full stop.
+
+    Returns
+    -------
+    tuple
+        ``(converged, iterations, residual)`` as ``bool``, ``int`` and
+        ``float``. Under an outer ``jit`` trace they cannot be read, so they come
+        back as the traced values and nothing is warned. Under ``jax.grad`` alone
+        they are concrete (read through ``stop_gradient``: they carry no
+        derivative), so a differentiated run reports as an eager one does.
+
+    Warns
+    -----
+    RuntimeWarning
+        If the iteration did not converge.
+    """
+    try:
+        converged, iterations, residual = (
+            bool(jax.lax.stop_gradient(converged)),
+            int(jax.lax.stop_gradient(iterations)),
+            float(jax.lax.stop_gradient(residual)),
+        )
+    except jax.errors.ConcretizationTypeError:
+        return converged, iterations, residual  # under an outer jit: stay traced
+    if not converged:
+        warnings.warn(
+            f"{solver} did not converge: {iterations} iterations left the scaled "
+            f"residual at {residual:.3g} ({tolerance}). The result is the last "
+            f"iterate, not a steady profile; {remedy}",
+            RuntimeWarning,
+            stacklevel=3,
+        )
+    return converged, iterations, residual
