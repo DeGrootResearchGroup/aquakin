@@ -30,7 +30,11 @@ import numpy as np
 
 from aquakin.core.provenance import Source
 from aquakin.core.temperature import ZERO_CELSIUS
-from aquakin.core.time_expr import compile_time_expression, time_expression_reads
+from aquakin.core.time_expr import (
+    compile_time_expression,
+    is_time_expression,
+    time_expression_reads,
+)
 from aquakin.core.tracing import is_traced
 from aquakin.plant.streams import Stream, make_scalars
 from aquakin.utils.result_files import standard_row
@@ -1189,6 +1193,39 @@ def written_clock(feed: InfluentSeries | InfluentExpression) -> str | None:
     if isinstance(feed, InfluentExpression):
         return feed._expression_clock
     return (feed.units or {}).get("t") or feed.model.time_unit
+
+
+def written_as_record(settings: Mapping[str, Any]) -> bool:
+    """Whether a flowsheet spec's influent settings are a constant record's.
+
+    A constant :class:`InfluentSeries` is written as plain numbers on the plant's
+    clock and in its model's units: no ``time_unit``, no ``units``, no
+    ``constants`` and no species at zero (a record holds every species, so the
+    absent ones are left out). Settings in exactly that form read back as that
+    record; any others -- an expression, ``constants``, a clock or units of
+    their own, a species written at zero -- are an
+    :class:`InfluentExpression`'s, and read back as one, so a constant pattern
+    keeps its own clock and units across a second save. This is the one test
+    the spec reader and writer share, so they agree on which is which.
+
+    Parameters
+    ----------
+    settings : Mapping[str, Any]
+        The influent's ``Q``, ``T``, ``composition``, ``time_unit``, ``units``
+        and ``constants``, as a spec holds them (a missing one is unset).
+
+    Returns
+    -------
+    bool
+        ``True`` when the settings are a constant record's.
+    """
+    composition = settings.get("composition") or {}
+    values = (settings.get("Q"), settings.get("T"), *composition.values())
+    return (
+        not any(settings.get(key) for key in ("time_unit", "units", "constants"))
+        and not any(is_time_expression(v) for v in values)
+        and all(v != 0.0 for v in composition.values())
+    )
 
 
 def declare_clock(series: InfluentSeries, time_unit: str | None) -> InfluentSeries:

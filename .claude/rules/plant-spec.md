@@ -56,10 +56,13 @@ since a string cannot be scaled in place; and `in_time_unit` converts the `t` th
 expressions are *given* and the flow they *return*, never the expression, so one
 written in days still means days on an hourly plant. The catalogue's `Q`, `T` and
 `composition` are `scheduled_number` / `scheduled_species_values`: `_influent`
-builds an `InfluentExpression` when **any** value is an expression and otherwise
-the sampled constant series exactly as before, so every existing spec reads back
-bit-identically (a `constants` setting also makes a pattern, which refuses one
-unread). `spec._influent_entry` writes a pattern straight back as its own
+builds the sampled constant series only from settings in the form `_feed_entry`
+writes a constant record in (plain numbers, no `time_unit`, `units` or
+`constants`, no species at zero) and an `InfluentExpression` from any others, so
+every record `to_spec` wrote reads back bit-identically and a constant pattern
+keeps its clock and units across a second save (#1423). The one test is
+`influent.written_as_record`, which reader and writer share; a lab feed is judged
+by its settings, not its characterized states. `spec._influent_entry` writes a pattern straight back as its own
 settings (no `data/` table). **A spec influent's `t` and `Q` are on the plant's
 clock unless its own `units["t"]`, then `time_unit`, says otherwise** (the
 precedence `InfluentExpression` uses): `catalog._influent` reads

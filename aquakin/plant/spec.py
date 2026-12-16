@@ -900,7 +900,10 @@ def _feed_entry(name, added, clock, refs) -> tuple[dict, dict]:
     ``added`` is the influent as it was added to the plant and ``clock`` the
     plant's time unit. The entry is what ``catalog._influent`` reads back: ``t``
     and ``Q`` on the plant's clock, or on the entry's ``time_unit`` when a
-    pattern or a table file was written on another.
+    pattern or a table file was written on another. A constant record is
+    written in the form :func:`~aquakin.plant.influent.written_as_record`
+    recognizes, and a pattern as its own settings, which the reader builds a
+    pattern from whenever they are not in that form.
     """
     import numpy as np
 
