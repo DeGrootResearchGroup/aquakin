@@ -70,6 +70,7 @@ from aquakin.integrate._common import (
     validate_t_eval,
 )
 from aquakin.integrate._config import SolverSettings
+from aquakin.integrate._solution import report_steady_convergence
 from aquakin.integrate._solver import (
     check_solve_result,
     jitted_span_solve,
@@ -126,7 +127,7 @@ class BiofilmSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSoluti
         From :meth:`BiofilmReactor.steady_state`: the final scaled residual
         ``max_i |f_i| / max(|y_i|, floor_i)``, the floor the seed's own scale.
         ``None`` for a time integration.
-        Under an outer ``jit`` / ``grad`` trace, ``converged``, ``iterations``
+        Under an outer ``jit`` trace, ``converged``, ``iterations``
         and ``residual`` are traced values, as for
         :meth:`aquakin.Plant.steady_state`.
     """
@@ -949,8 +950,8 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
         -----
         RuntimeWarning
             When the iteration stops without reaching ``rtol``, with its
-            iteration count and residual. Not under an outer ``jit`` / ``grad``
-            trace, where ``converged`` is a traced value: read it from the result.
+            iteration count and residual. Not under an outer ``jit`` trace, where
+            ``converged`` is a traced value: read it from the result.
 
         Notes
         -----
@@ -1002,21 +1003,14 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
             nonneg=True,
         )
         y_star = sol.state.reshape(n_comp, n)
-        converged, iterations, residual = sol.converged, sol.iterations, sol.residual
-        try:
-            converged, iterations, residual = bool(converged), int(iterations), float(residual)
-        except jax.errors.ConcretizationTypeError:
-            pass  # under an outer jit/grad trace the diagnostics stay traced values
-        else:
-            if not converged:
-                warnings.warn(
-                    f"BiofilmReactor.steady_state did not converge: {iterations} "
-                    f"iterations left the scaled residual at {residual:.3g} (rtol={rtol:g}). "
-                    "The result is the last iterate, not a steady profile; raise "
-                    "newton_steps, give a closer C0, or integrate forward first with warmup=.",
-                    RuntimeWarning,
-                    stacklevel=2,
-                )
+        converged, iterations, residual = report_steady_convergence(
+            sol.converged,
+            sol.iterations,
+            sol.residual,
+            solver="BiofilmReactor.steady_state",
+            tolerance=f"rtol={rtol:g}",
+            remedy="raise newton_steps, give a closer C0, or integrate forward first with warmup=.",
+        )
         return BiofilmSolution(
             t=jnp.asarray([jnp.inf]),
             C=y_star[0][None, :],
