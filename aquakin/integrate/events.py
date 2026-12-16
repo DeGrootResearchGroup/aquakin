@@ -38,16 +38,19 @@ from dataclasses import dataclass, field
 import diffrax
 import jax
 import jax.numpy as jnp
-import numpy as np
 import optimistix as optx
 
-from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import (
     _run_diffeqsolve,
     concrete_settings_key,
     friendly_solve_errors,
 )
-from aquakin.integrate._solver import check_solve_result, saved_steps, solve_status
+from aquakin.integrate._solver import (
+    check_solve_result,
+    saved_steps,
+    solve_status,
+    validate_t_eval,
+)
 
 # Relative tolerance (scaled by the span) for deciding a save time coincides with
 # a segment boundary, so it is assigned to the segment ending there (its
@@ -401,7 +404,7 @@ def solve_with_events(
     t0, t1 : float
         Integration interval.
     t_eval : jnp.ndarray, optional
-        Output times (must be sorted, within ``[t0, t1]``). ``None`` returns only
+        Output times (strictly ascending, within ``[t0, t1]``). ``None`` returns only
         the final state.
     events : sequence of Event
         The events to locate.
@@ -416,6 +419,12 @@ def solve_with_events(
     Returns
     -------
     EventedResult
+
+    Raises
+    ------
+    ValueError
+        If a concrete ``t_eval`` is not 1-D, lies outside ``[t0, t1]`` or is
+        not strictly ascending (a repeated time included).
     """
     settings = SegmentSettings(
         rtol=rtol,
@@ -477,7 +486,8 @@ def run_segmented(
     t_span : (float, float)
         Integration interval ``(t0, t1)``.
     t_eval : jnp.ndarray or None
-        Sorted output times, or ``None`` for the final state only. May be traced.
+        Strictly ascending output times within ``t_span``, or ``None`` for the
+        final state only. May be traced (its values are then not checked).
     events : sequence of Event
         The events to locate.
     settings : SegmentSettings
@@ -496,16 +506,15 @@ def run_segmented(
         ev if ev.name is not None else dataclasses.replace(ev, name=f"event{i}")
         for i, ev in enumerate(events)
     ]
+    t0, t1 = float(t_span[0]), float(t_span[1])
     if t_eval is not None:
         t_eval = jnp.asarray(t_eval, dtype=float)
-        # A traced grid (the solve under an outer jit) cannot be inspected.
-        if not is_traced(t_eval) and np.any(np.diff(np.asarray(t_eval)) < 0):
-            raise ValueError("t_eval must be sorted (ascending).")
+        # The shared check; it skips the values of a traced grid (an outer jit).
+        validate_t_eval(t_eval, t0, t1)
 
     # Wrap the segmented drive so a segment exhausting the integrator step budget
     # re-raises the friendly remedy message instead of the raw equinox
     # MaxStepsReached chatter.
-    t0, t1 = float(t_span[0]), float(t_span[1])
     with friendly_solve_errors(what="event solve"):
         return _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings)
 

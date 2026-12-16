@@ -38,7 +38,7 @@ import numpy as np
 
 from aquakin.core.hints import did_you_mean
 from aquakin.core.lexer import Token, located, prefixed
-from aquakin.core.time_expr import RESERVED, ClosureParser, check_constant_names
+from aquakin.core.time_expr import RESERVED, ClosureParser, check_constant_names, read
 from aquakin.plant.measures import KEYWORDS, measure_map, weights_at
 
 __all__ = ["CHANNELS", "ControlLaw", "ControlLawError", "compile_law", "measured_law_text"]
@@ -95,7 +95,7 @@ class _LawParser(ClosureParser):
         if name in self.constants:
             return lambda x, c=name: x.constants[c]
         if name == "t":
-            return lambda x: x.t
+            return read(lambda x: x.t)
         if name in CHANNELS:
             if name not in self.channels:
                 self.channels.append(name)
@@ -103,7 +103,7 @@ class _LawParser(ClosureParser):
             return lambda x, j=j: x.channels[j]
         if name not in self.signals:
             self.signals.append(name)
-        return lambda x, s=name: x.signals[s]
+        return read(lambda x, s=name: x.signals[s])
 
     def bracket(self, token: Token) -> Callable:
         self.advance()
@@ -121,7 +121,7 @@ class _LawParser(ClosureParser):
             self.species.append(name.value)
         # The index is looked up when the law is evaluated: a law compiled with no
         # model is refused by compile_law before it is ever evaluated.
-        return lambda x, n=name.value, index=self.species_index: x.C[index[n]]
+        return read(lambda x, n=name.value, index=self.species_index: x.C[index[n]])
 
 
 @dataclass(frozen=True)
@@ -204,9 +204,10 @@ class ControlLaw:
             W, idx, theta0, dW = self._weights
             channels = C @ weights_at(W, idx, theta0, dW, params)
         values = self._constants if constants is None else constants
-        # Each a float array, as every leaf of the language is (core/time_expr.py).
+        # Each a float array, as every leaf of the language is (core/time_expr.py),
+        # so the law's value is one too.
         values = {k: jnp.asarray(v, dtype=float) for k, v in values.items()}
-        return jnp.asarray(self._fn(_Inputs(t, C, channels, signals, values)), dtype=float)
+        return self._fn(_Inputs(t, C, channels, signals, values))
 
 
 def compile_law(text: str, constants: Mapping[str, float], model=None, *, what: str) -> ControlLaw:
