@@ -2203,3 +2203,24 @@ def test_the_command_line_reports_a_run_cancelled_from_elsewhere(project, capsys
     folder = _study(project, "stopped", DYNAMIC)
     assert main(["study", "run", str(folder)]) == 1
     assert capsys.readouterr().err == "cancelled\n"
+
+
+def test_a_design_study_s_sigma_count_is_checked_as_it_is_read(tmp_path):
+    """A design study plans its experiments as a fisher study does, so a
+    ``sigma`` list of the wrong length is refused by ``check_study``, not left
+    to fail in the run."""
+    study = {**REACTOR_FIT, **DESIGN_CHANGE, "sigma": [0.1, 0.2, 0.3]}
+    folder = _study(_reactor_project(tmp_path / "project"), "design", study)
+    with pytest.raises(StudyError, match="sigma gives 3 errors for 2 measured channels"):
+        check_study(folder)
+
+
+def test_freezing_a_study_whose_model_file_is_not_a_mapping_says_so(tmp_path):
+    """The snapshot's flattened model is read by the loader's own checks, so a
+    model file that is not a YAML mapping is refused by message, not a TypeError."""
+    project = _reactor_project(tmp_path / "project")
+    folder = _reactor_study(project, "fit", REACTOR_FIT)
+    (project / "models" / "chain.yaml").write_text("- a\n- b\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Top-level YAML in chain must be a mapping, got list"):
+        freeze_study(folder)
+

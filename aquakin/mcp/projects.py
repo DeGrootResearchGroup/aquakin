@@ -224,17 +224,14 @@ def run_study(path: str, replace: bool = False) -> dict:
     dict
         The study's status (see ``study_status``).
     """
-    from aquakin.study import check_study
     from aquakin.study.running import refuse_while_running
+    from aquakin.study.study import load_study, refuse_replacing_results
 
     folder = Path(path)
     refuse_while_running(folder, "run")
-    # Refused here, where the assistant sees why, as the run itself would refuse it.
-    if check_study(folder).has_results and not replace:
-        raise ValueError(
-            f"study {folder.name} already has results; run it with replace=true to "
-            f"replace them, or copy_study first to keep them"
-        )
+    # Refused here, where the assistant sees why, by the run's own check.
+    load_study(folder)
+    refuse_replacing_results(folder, replace)
     start_run(folder, replace=replace)
     return study_status(path)
 
