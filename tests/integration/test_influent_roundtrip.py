@@ -8,13 +8,18 @@ now builds a record only from settings in the form the record writer writes
 (:func:`aquakin.plant.influent.written_as_record`) and a pattern from the rest.
 """
 
+from pathlib import Path
+
 import numpy as np
 import pytest
+import yaml
 
+from aquakin.core.time_expr import is_time_expression
 from aquakin.plant import InfluentSeries, Plant
 from aquakin.plant.influent import InfluentExpression, written_as_record
 from aquakin.plant.spec import spec_fingerprint
 
+PROJECTS = Path(__file__).parents[2] / "aquakin" / "projects"
 LAB = {"total_cod": 420.0, "tkn": 40.0, "ammonia": 28.0, "alkalinity": 330.0}
 
 
@@ -135,3 +140,62 @@ def test_which_settings_are_a_records(settings, record):
     """Only plain numbers with no clock, units, constants or zero species are a
     record's settings."""
     assert written_as_record(settings) is record
+
+
+def _read_before(entry: dict) -> type:
+    """The class the reader built before #1423: a pattern when any value is an
+    expression or the entry sets constants, else the sampled series."""
+    values = (entry.get("Q"), entry.get("T"), *(entry.get("composition") or {}).values())
+    patterned = entry.get("constants") or any(is_time_expression(v) for v in values)
+    return InfluentExpression if patterned else InfluentSeries
+
+
+@pytest.mark.parametrize("project", ["bsm1", "bsm2"])
+def test_a_shipped_flowsheet_reads_and_saves_its_influent_as_before(project):
+    """Each shipped project's influent reads as the class it always did, and a
+    save writes its entry back unchanged (the settings the file predates
+    unset), so the influent cannot turn its studies stale."""
+    path = PROJECTS / project / "flowsheet.yaml"
+    entries = {
+        name: entry
+        for name, entry in yaml.safe_load(path.read_text(encoding="utf-8"))["units"].items()
+        if entry["kind"] == "influent"
+    }
+    assert entries
+    plant = Plant.from_spec(path)
+    written = plant.to_spec()["units"]
+    for name, entry in entries.items():
+        assert type(plant._influents_added[name]) is _read_before(entry)
+        assert {key: written[name][key] for key in entry} == entry
+        assert not any(v for key, v in written[name].items() if key not in entry)
+
+
+# Every influent entry a test fixture spells out, as the test files hold them:
+# the catalogue's buildable case and the literal ones of the spec, clock and
+# editor tests (a table entry needs its file and is read as before regardless).
+_FIXTURE_ENTRIES = [
+    {"model": "asm1", "Q": 18000.0, "composition": {"SS": 69.5}},
+    {"model": "asm1", "Q": 2000.0, "composition": {"SS": 69.5}, "T": 288.15},
+    {"model": "asm1", "Q": "2400 + 24*t", "time_unit": "d"},
+    {
+        "model": "asm1",
+        "Q": "Q0*(1 + A*sin(2*pi*t))",
+        "composition": {"SNH": 30.0},
+        "constants": {"Q0": 18446.0, "A": 0.2},
+    },
+]
+
+
+@pytest.mark.parametrize("entry", _FIXTURE_ENTRIES)
+def test_a_fixture_influent_reads_as_before(asm1, entry):
+    """A fixture's influent reads as the class it did before, and a sampled one
+    holds the samples built from its numbers directly, bit for bit."""
+    plant = Plant.from_spec(_spec(entry, time_unit="d"))
+    read = plant._influents_added["u"]
+    assert type(read) is _read_before(entry)
+    if isinstance(read, InfluentSeries):
+        direct = InfluentSeries.constant(
+            asm1, Q=entry["Q"], T=entry.get("T"), **entry["composition"]
+        )
+        for x, y in ((direct.Q, read.Q), (direct.C, read.C), (direct.T, read.T)):
+            np.testing.assert_array_equal(np.asarray(x), np.asarray(y))
