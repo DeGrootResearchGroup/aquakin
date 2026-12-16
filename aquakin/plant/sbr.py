@@ -53,10 +53,12 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.temperature import T_REF_20C
 from aquakin.integrate.events import Event
 from aquakin.plant._constants import check_positive
 from aquakin.plant.balance import unit_terms
 from aquakin.plant.coupling import CouplingAware
+from aquakin.plant.cstr import Aeration, AerationUnit
 from aquakin.plant.errors import WiringError
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
@@ -96,6 +98,8 @@ BATCH_FLOW_RTOL = 1e-6
 _BATCH_CHECK_INSET = 1e-6
 
 _DEFAULT_STORAGE_FRACTION = 0.5
+
+_WRITTEN_WHEN_SET = {"written_when_set": True}
 
 #: The volume schedule may reach ``full_volume`` (a fill to the brim) or come
 #: within this fraction of it of empty before it is refused as an overfill or
@@ -158,7 +162,7 @@ class SBRPhase:
 
 
 @dataclass
-class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, CouplingAware):
+class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, CouplingAware):
     """A sequencing batch reactor: variable-volume, time-phased single tank.
 
     Parameters
@@ -224,7 +228,17 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, CouplingAware):
         Oxygen saturation (g/m³) in the aeration term ``kLa*(do_sat - C_O2)``. The
         plant parameter ``"<unit>.do_sat"``.
     oxygen_species : str
-        The aerated species (default ``"SO"``); ignored if absent from the model.
+        The aerated species (default ``"SO"``). A phase with ``kla > 0`` needs
+        it in the model (``"SO2"`` in the ASM3-based models).
+    alpha, beta, pressure_factor, temperature_correction, ref_T, kla_theta, \
+saturation_model, stripped, air
+        The oxygen-transfer corrections and co-stripped gases, as in
+        :class:`~aquakin.plant.cstr.Aeration`, applied to each aerated phase's
+        kLa (the clean-water kLa). All default to off / 1, which leaves the
+        aeration term ``kLa*(do_sat - C_O2)``. ``alpha`` and ``beta`` are the
+        plant parameters ``"<unit>.alpha"`` and ``"<unit>.beta"`` when a phase
+        is aerated. The temperature correction uses the SBR's static ``T``, as
+        its kinetics do.
     initial_concentrations : jnp.ndarray, optional
         Initial bulk concentration vector (defaults to the model defaults).
     cycle_origin : float
@@ -249,6 +263,17 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, CouplingAware):
     conditions: dict = field(default_factory=dict)
     do_sat: float = 8.0
     oxygen_species: str = "SO"
+    # The aeration corrections, written to a spec only when set (added after
+    # plants with an SBR were first saved).
+    alpha: float = field(default=1.0, metadata=_WRITTEN_WHEN_SET)
+    beta: float = field(default=1.0, metadata=_WRITTEN_WHEN_SET)
+    pressure_factor: float = field(default=1.0, metadata=_WRITTEN_WHEN_SET)
+    temperature_correction: bool = field(default=False, metadata=_WRITTEN_WHEN_SET)
+    ref_T: float = field(default=T_REF_20C, metadata=_WRITTEN_WHEN_SET)
+    kla_theta: float = field(default=1.024, metadata=_WRITTEN_WHEN_SET)
+    saturation_model: str = field(default="benson_krause", metadata=_WRITTEN_WHEN_SET)
+    stripped: dict | str | None = field(default=None, metadata=_WRITTEN_WHEN_SET)
+    air: dict | None = field(default=None, metadata=_WRITTEN_WHEN_SET)
     initial_concentrations: jnp.ndarray | None = None
     cycle_origin: float = 0.0
     input_port: str = "feed"
@@ -319,16 +344,34 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, CouplingAware):
 
         self._mixed = jnp.asarray([1.0 if _is_mixed(p) else 0.0 for p in self.phases])
 
-        # Oxygen-transfer mask (a single aerated species).
-        n = self.model.n_species
-        if self.oxygen_species in self.model.species_index:
-            o2 = self.model.species_index[self.oxygen_species]
-            self._o2_mask = jnp.zeros((n,)).at[o2].set(1.0)
-        else:
-            self._o2_mask = jnp.zeros((n,))
+        # The aeration, through the one spec and transfer term a CSTR uses; the
+        # spec's kLa is a placeholder, since each phase sets its own (``_kla``).
+        self.aeration = self._phase_aeration()
+        self._setup_aeration()
 
         # Bind the settling model's particulate mask.
         self.settling.bind(self.model, list(self.particulate_species))
+
+    def _phase_aeration(self) -> Aeration | None:
+        """The aeration spec of the aerated phases (``None`` when no phase is
+        aerated): the oxygen species, saturation and corrections of the unit,
+        at a placeholder kLa of 0 that :meth:`_kla` replaces by the phase's."""
+        if not any(p.kla > 0 for p in self.phases):
+            return None
+        return Aeration(
+            kla=0.0,
+            do_sat=self.do_sat,
+            species=self.oxygen_species,
+            temperature_correction=self.temperature_correction,
+            ref_T=self.ref_T,
+            alpha=self.alpha,
+            beta=self.beta,
+            pressure_factor=self.pressure_factor,
+            kla_theta=self.kla_theta,
+            saturation_model=self.saturation_model,
+            stripped=self.stripped,
+            air=self.air,
+        )
 
     def _check_feed(self) -> None:
         """Refuse a missing or unknown ``feed`` mode, and settings it does not use."""
@@ -393,15 +436,22 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, CouplingAware):
     def _setpoint_values(self) -> dict[str, float | str]:
         """``decant_flow``, ``feed_flow`` where it sets a flow (the draw from the
         holding volume, ``feed="storage"``; a batch feed's only checks the inlet),
-        and when a phase is aerated ``do_sat`` and each aerated phase's kLa as
-        ``"<phase>.kla"``."""
+        and when a phase is aerated ``do_sat``, each aerated phase's kLa as
+        ``"<phase>.kla"``, then ``alpha`` and ``beta``."""
         values = super()._setpoint_values()
         if not self._storage:
             values.pop("feed_flow", None)
         klas = {f"{p.name}.kla": p.kla for p in self.phases if p.kla > 0}
         if not klas:
             values.pop("do_sat")
-        return {**values, **klas}
+            return values
+        return {**values, **klas, "alpha": self.alpha, "beta": self.beta}
+
+    def _aeration_parameters(self) -> dict[str, float | str]:
+        """None here: :meth:`_setpoint_values` places the SBR's aeration
+        parameters after its flows, so the slots its earlier parameters held
+        stay where they were."""
+        return {}
 
     @property
     def cycle_period(self) -> float:
@@ -887,70 +937,63 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, CouplingAware):
             out[self.overflow_port] = flows["overflow"]
         return out
 
+    def _operating_conditions(self, inputs: dict[str, Stream], signals: dict | None, params=None):
+        """The static conditions and temperature: the SBR runs its kinetics and
+        its aeration's temperature correction at its static ``T`` (see the class
+        docstring), the temperature at its ``T`` parameter.
+
+        Returns
+        -------
+        conditions : dict[str, jnp.ndarray]
+            The condition arrays for the rate call.
+        T : jnp.ndarray or float or None
+            The static ``T`` (``None`` when the model has no ``T`` condition).
+        """
+        static = self._static_conditions(params)
+        return static, static["T"][0] if "T" in static else self.conditions.get("T")
+
     def _reaction_conditions(
         self, inputs: dict[str, Stream], signals: dict | None, params=None
     ) -> dict:
-        """The static conditions: the SBR runs its kinetics at its static ``T``
-        (see the class docstring), the temperature at its ``T`` parameter."""
-        return self._static_conditions(params)
+        """The static conditions of :meth:`_operating_conditions`."""
+        return self._operating_conditions(inputs, signals, params)[0]
 
-    def _aeration(self, idx: jnp.ndarray, C: jnp.ndarray, params=None) -> jnp.ndarray:
-        """The aeration term ``kLa*(do_sat - C)`` on the oxygen species, at the
-        ``kLa`` of phase ``idx`` (zero in an unaerated phase), with the kLa and
-        ``do_sat`` of the unit's parameter vector ``params`` (its own when
-        ``None``)."""
-        if not any(p.kla > 0 for p in self.phases):
-            return jnp.zeros_like(C)
+    def _kla(self, params, t=None):
+        """The clean-water oxygen kLa of the phase the tank is in at plant time
+        ``t``, from each aerated phase's ``"<phase>.kla"`` parameter in
+        ``params`` (its own when ``None``); 0 in an unaerated phase, and ``None``
+        when no phase is aerated.
+
+        Raises
+        ------
+        ValueError
+            If a phase is aerated and ``t`` is ``None``: the kLa follows the
+            phase schedule.
+        """
+        if self.aeration is None:
+            return None
+        if t is None:
+            raise ValueError(
+                f"SBRUnit '{self.name}': the kLa follows the phase schedule, so "
+                "reading it needs the plant time t."
+            )
         kla = jnp.stack(
             [
                 self._setting(f"{p.name}.kla", params) if p.kla > 0 else jnp.asarray(0.0)
                 for p in self.phases
             ]
         )
-        return kla[idx] * self._o2_mask * (self._setting("do_sat", params) - C)
+        return kla[self._phase_index(jnp.asarray(t))]
 
-    # ----- the mass balance's transfer and volume contracts --------------
-    @property
-    def required_signals(self) -> tuple[str, ...]:
-        """No control signals: the SBR's aeration follows its phase schedule."""
-        return ()
+    def _aeration(self, t, C: jnp.ndarray, inputs: dict, params, signals) -> jnp.ndarray:
+        """The aeration term at the kLa of the phase at ``t``
+        (:meth:`~aquakin.plant.cstr.AerationUnit.aeration_term`); zero when no
+        phase is aerated."""
+        if self.aeration is None:
+            return jnp.zeros_like(C)
+        return self.aeration_term(C, inputs, params, signals, t)
 
-    def oxygen_transfer(
-        self,
-        t,
-        state: jnp.ndarray,
-        inputs: dict,
-        params: jnp.ndarray,
-        signals: dict | None,
-    ):
-        """The aeration transfer the mass balance integrates
-        (:class:`~aquakin.plant.units.OxygenTransferUnit`): the same term
-        :meth:`rhs` adds, at the phase :meth:`rhs` is in at ``t``.
-
-        Parameters
-        ----------
-        t : float or jnp.ndarray
-            Plant time, which selects the active phase.
-        state : jnp.ndarray
-            The unit's state ``[C, V, <settling state>, ...]``.
-        inputs : dict[str, Stream]
-            The unit's input streams (unused).
-        params : jnp.ndarray
-            The unit's parameter vector (its phases' kLa and ``do_sat``).
-        signals : dict or None
-            The control-signal bus (unused).
-
-        Returns
-        -------
-        oxygen, stripped : jnp.ndarray
-            Per-species transfer rate per unit volume, shape ``(n_species,)``:
-            the aeration term on the oxygen species, and zeros, since the SBR
-            co-strips no other gas.
-        """
-        C = self._split(state)[0]
-        idx = self._phase_index(jnp.asarray(t))
-        return self._aeration(idx, C, params), jnp.zeros_like(C)
-
+    # ----- the mass balance's volume contract ----------------------------
     def reaction_volumes(self, state: jnp.ndarray, params: jnp.ndarray):
         """The volume each species' reaction term acts in: the tank's current
         liquid volume ``V`` from the state, for every species (the holding
@@ -1002,7 +1045,7 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, CouplingAware):
 
         chemistry = self._reaction(C, params, self._reaction_conditions(inputs, signals, params))
 
-        aeration = self._aeration(idx, C, params)
+        aeration = self._aeration(t, C, inputs, params, signals)
 
         dC = convection + chemistry + aeration
         dV = jnp.reshape(q_in - q_out, (1,))

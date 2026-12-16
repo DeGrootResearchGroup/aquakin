@@ -467,8 +467,13 @@ CASES = {
     # The fill (t = 1), react (t = 10) and decant (t = 22) phases.
     "aerated_sbr": Case(
         _aerated_sbr,
-        ["sbr.decant_flow", "sbr.do_sat", "sbr.T", "sbr.react.kla"],
-        {"sbr.do_sat": ("do_sat", 5.0), "sbr.react.kla": ("react_kla", 3.0)},
+        ["sbr.decant_flow", "sbr.do_sat", "sbr.T", "sbr.react.kla", "sbr.alpha", "sbr.beta"],
+        {
+            "sbr.do_sat": ("do_sat", 5.0),
+            "sbr.react.kla": ("react_kla", 3.0),
+            "sbr.alpha": ("alpha", 0.6),
+            "sbr.beta": ("beta", 0.9),
+        },
         model="sbr_model",
         times=(1.0, 10.0, 22.0),
         inert=("sbr.T",),
