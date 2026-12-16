@@ -82,12 +82,19 @@ class _ReactorForwardModel:
     the reactor's model + single-location conditions, with the ESDIRK the
     reactor's :class:`~aquakin.IntegratorConfig` selects (its ``order``, or an
     explicit ``solver``, and its ``factormax`` step-growth cap); otherwise it calls the reactor's own diffrax ``solve``.
+    The stable solve controls its own steps, so ``calibrate`` refuses a reactor
+    carrying a ``dtmax`` cap with it rather than ignore the cap.
+
+    ``fitted_reactor`` is the reactor the caller passed to the fit, which
+    ``sample_posterior`` requires; ``reactor`` may be a copy of it with a
+    forward-capable adjoint. ``None`` means ``reactor`` itself.
     """
 
     reactor: ConditionedReactor
     gradient: str
     stable_adjoint_max_steps: int
     stable_adjoint_low_memory: bool
+    fitted_reactor: ConditionedReactor | None = None
 
     def __post_init__(self):
         self._da_rhs = None
@@ -134,8 +141,17 @@ class _ReactorForwardModel:
             return self
         rctr = with_dtmax(self.reactor, dtmax)
         return _ReactorForwardModel(
-            rctr, self.gradient, self.stable_adjoint_max_steps, self.stable_adjoint_low_memory
+            rctr,
+            self.gradient,
+            self.stable_adjoint_max_steps,
+            self.stable_adjoint_low_memory,
+            self.fitted,
         )
+
+    @property
+    def fitted(self) -> ConditionedReactor:
+        """The reactor the fit was given (``fitted_reactor``, else ``reactor``)."""
+        return self.reactor if self.fitted_reactor is None else self.fitted_reactor
 
 
 # --- Resolved calibration problem --------------------------------------

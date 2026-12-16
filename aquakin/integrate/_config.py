@@ -346,6 +346,35 @@ def stable_adjoint_step_budget(max_steps: int, adjoint_max_steps: int) -> int:
     return min(int(max_steps), int(adjoint_max_steps))
 
 
+def refuse_stable_dtmax(dtmax: float | None, dtmax_setting: str) -> None:
+    """Refuse a ``dtmax`` cap on a solve differentiated by the stable method.
+
+    The stable discrete adjoint integrates with its own step control and never
+    reads ``dtmax``, so a cap alongside it would be silently ignored. The
+    reactor fit (``calibrate``) and the plant solve refuse it through this one
+    function, so they give the same advice.
+
+    Parameters
+    ----------
+    dtmax : float or None
+        The cap the caller's integrator carries.
+    dtmax_setting : str
+        How the caller set it, named in the message
+        (:data:`DTMAX_REACTOR_SETTINGS` or :data:`DTMAX_PLANT_INTEGRATOR`).
+
+    Raises
+    ------
+    ValueError
+        If ``dtmax`` is not ``None``.
+    """
+    if dtmax is not None:
+        raise ValueError(
+            f"{STABLE_REVERSE_DIFF} forms its own discrete adjoint and controls "
+            f"its own steps; do not also pass {dtmax_setting} (the stable method "
+            f"is cap-free). Use {THROUGH_SOLVE_DIFF} if you need the dtmax cap."
+        )
+
+
 @dataclass(frozen=True)
 class SolverSettings:
     """The tolerances and solver configuration of a reactor, in one value.
