@@ -32,15 +32,13 @@ import jax.numpy as jnp
 
 from aquakin.plant._constants import (
     EPS_Q,
-    lumped_tss_state,
-    lumped_tss_weights,
-    tss_concentration,
+    model_tss,
+    tss_weights,
 )
 from aquakin.plant.flow_setpoint import plant_influent_over_times
 from aquakin.plant.metrics import (
     derived_BOD,
     derived_COD,
-    derived_TSS,
     time_average,
 )
 from aquakin.plant.mixer import MixerUnit
@@ -445,12 +443,12 @@ def main_influent_name(plant, influent_name=None) -> str:
 
 
 def tss_of(model):
-    """The TSS of a concentration array of ``model`` (g/m³).
+    """The TSS of a concentration array of ``model``, in its ``tss_unit``.
 
-    A model that tracks its suspended solids as a state (ASM2d, ASM3) weighs
-    each particulate by its own TSS factor (:func:`lumped_tss_weights`), the
-    weighting its Takács settler's blanket uses; any other is read with the
-    ASM1 benchmark convention of :func:`derived_TSS`.
+    Read with the clarifiers' basis, :func:`~aquakin.plant._constants.tss_weights`:
+    a model that tracks its suspended solids as a state (ASM2d, ASM3) weighs
+    each particulate by its own TSS factor, any other weighs each particulate
+    carrying COD by the ASM1 COD-to-TSS factor 0.75.
 
     Parameters
     ----------
@@ -461,12 +459,14 @@ def tss_of(model):
     -------
     callable
         ``tss(C) -> TSS``, for ``C`` of shape ``(..., n_species)``.
+
+    Raises
+    ------
+    ValueError
+        If the model has no TSS species (no particulate carries COD).
     """
-    if lumped_tss_state(model) is None:
-        return lambda C: derived_TSS(C, model)
-    weights = lumped_tss_weights(model)
-    vec = jnp.asarray([weights.get(s, 0.0) for s in model.species])
-    return lambda C: tss_concentration(C, vec)
+    tss_weights(model)
+    return lambda C: model_tss(C, model)
 
 
 def sludge_metrics(

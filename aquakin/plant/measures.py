@@ -588,21 +588,26 @@ def _term(content: float | str, factor: float, species: str) -> str:
 
 
 def _tss_weights(model) -> np.ndarray:
-    from aquakin.plant._constants import ASM1_TSS_FACTOR, ASM1_TSS_SPECIES, LUMPED_TSS_SPECIES
+    """The ``TSS`` channel's weights: a model's TSS state, else ``tss_weights``.
+
+    Both are the clarifiers' one TSS definition (see ``_constants.tss_weights``).
+    """
+    from aquakin.plant._constants import lumped_tss_state, tss_weights
 
     w = np.zeros(model.n_species)
-    for name in LUMPED_TSS_SPECIES:
-        if name in model.species_index:
-            w[model.species_index[name]] = 1.0
-            return w
-    if all(s in model.species_index for s in ASM1_TSS_SPECIES):
-        for s in ASM1_TSS_SPECIES:
-            w[model.species_index[s]] = ASM1_TSS_FACTOR
+    state = lumped_tss_state(model)
+    if state is not None:
+        w[model.species_index[state]] = 1.0
         return w
-    raise KeyError(
-        f"model '{model.name}' has no TSS species ({', '.join(LUMPED_TSS_SPECIES)}) and is not of the "
-        f"ASM1 family; give its TSS as Measure('TSS', {{species: factor, ...}})"
-    )
+    try:
+        weights = tss_weights(model)
+    except ValueError as exc:
+        raise KeyError(
+            f"{exc.args[0]}; give its TSS as Measure('TSS', {{species: factor, ...}})"
+        ) from None
+    for species, factor in weights.items():
+        w[model.species_index[species]] = factor
+    return w
 
 
 def _keyword(model, keyword: str, params) -> tuple[np.ndarray, float, float]:
@@ -702,14 +707,12 @@ _KEYWORD_UNITS = {
 
 def _keyword_unit(model, keyword: str, time_unit: str | None) -> str:
     """The unit of one measurement keyword on a stream of ``model``."""
-    from aquakin.plant._constants import LUMPED_TSS_SPECIES
+    from aquakin.plant._constants import tss_unit
 
     if keyword == "Q":
         return f"m3/{time_unit}" if time_unit else ""
     if keyword == "TSS":
-        lumped = next((s for s in LUMPED_TSS_SPECIES if s in model.species_index), None)
-        # The ASM1 convention weighs COD-unit particulates by g of solids per g COD.
-        return model.species_units.get(lumped, "") if lumped else "g/m3"
+        return tss_unit(model)
     return _KEYWORD_UNITS[keyword]
 
 
