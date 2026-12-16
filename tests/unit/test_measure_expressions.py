@@ -238,3 +238,23 @@ def test_what_an_expression_cannot_be(text, message):
     meant to be), and a constant term, even one scaled inside brackets."""
     with pytest.raises(MeasureSyntaxError, match=message):
         parse_measure(text)
+
+
+@pytest.mark.parametrize(
+    "text, position, message",
+    [
+        ("m = [A]*[B]", 7, "cannot multiply two measured"),
+        ("m = [A]**2", 7, "has no powers"),
+        ("m = [A]/[B]", 7, "can only divide by a number"),
+        ("m = [A]/0", 7, "division by zero"),
+        ("m = foo", 4, "'foo' at position 4 is not one of"),
+        ("m = 1 +", 7, "got the end of the expression at position 7"),
+        ("m = ", 4, "^the expression is empty$"),
+    ],
+)
+def test_a_measure_error_carries_its_position_in_the_text_written(text, position, message):
+    """Each error set ``position`` through ``located``, as the other three
+    languages' do, so the editor can mark it; they carried none (#1423)."""
+    with pytest.raises(MeasureSyntaxError, match=message) as info:
+        parse_measure(text)
+    assert vars(info.value)["position"] == position

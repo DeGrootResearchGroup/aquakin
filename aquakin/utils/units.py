@@ -327,13 +327,13 @@ def _root_issue(dim: Dimension) -> str | None:
         return f"expected one inverse-time factor, found units {dim}"
     rest = {k: v for k, v in d.items() if k not in TIME_TOKENS}
 
-    # volume: either L^-1, or m^-3 (the length token to the -3).
-    if rest.get(_VOLUME_LITRE, 0) == -1:
-        rest.pop(_VOLUME_LITRE)
-    elif rest.get(_LENGTH_TOKEN, 0) == -3:
-        rest.pop(_LENGTH_TOKEN)
-    else:
-        return f"expected one inverse-volume factor (m3 or L), found units {dim}"
+    # volume: the factors whose base is a length come to length^-3, whatever
+    # unit spells them (m3, L, dm3, mL, ...), read from the one table of scaled
+    # symbols the unit conversion uses.
+    lengths = {k: v for k, v in rest.items() if _TO_BASE.get(k, (k,))[0] == _LENGTH_TOKEN}
+    if sum(v * _TO_BASE.get(k, (k, 1))[1] for k, v in lengths.items()) != -3:
+        return f"expected one inverse-volume factor (such as m3, L or dm3), found units {dim}"
+    rest = {k: v for k, v in rest.items() if k not in lengths}
 
     # currency: one mass-unit^+1, optionally times one chemical currency^+1
     # (``mol`` alone is a valid molar currency).

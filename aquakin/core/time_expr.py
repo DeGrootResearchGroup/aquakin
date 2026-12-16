@@ -63,6 +63,7 @@ __all__ = [
     "compile_time_expression",
     "constant",
     "is_time_expression",
+    "read",
     "time_expression_reads",
 ]
 
@@ -155,6 +156,28 @@ def constant(value: float | int | str) -> Callable:
     """
     v = jnp.asarray(float(value))
     return lambda x: v
+
+
+def read(getter: Callable) -> Callable:
+    """A leaf that reads a value from its argument and returns it as a float array.
+
+    The counterpart of :func:`constant` for a value known only when the
+    expression is evaluated (the clock ``t``, a control law's signal), so
+    every language converts it the same way. A Python number read raw would
+    run as Python arithmetic: ``t/t`` at ``t = 0`` would raise
+    ``ZeroDivisionError`` instead of giving ``nan``.
+
+    Parameters
+    ----------
+    getter : callable
+        ``getter(x)`` gives the value from what the expression is evaluated on.
+
+    Returns
+    -------
+    callable
+        ``f(x) -> jnp.ndarray``, a float array.
+    """
+    return lambda x: jnp.asarray(getter(x), dtype=float)
 
 
 class ClosureParser(PrecedenceParser):
@@ -291,7 +314,7 @@ class _Parser(ClosureParser):
             if name not in self.reads:
                 self.reads.append(name)
             if name == "t":
-                return lambda x: jnp.asarray(x.t)
+                return read(lambda x: x.t)
             return lambda x, c=name: x.constants[c]
         known = ["t", *self.constants, *CONSTANTS, *FUNCTIONS]
         own = "".join(f"'{c}', " for c in self.constants)

@@ -566,3 +566,29 @@ def test_a_pi_controller_refuses_a_name_neither_species_nor_channel(asm1):
     with pytest.raises(ValueError, match=r"measured species 'NOX' not in model 'asm1', and not a measurement "
                                          r"channel \(.*NOx.*\)\. Did you mean: SNO, NOx\?"):
         PIController("pi", asm1, "NOX", 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 10.0, "u")
+
+
+@pytest.mark.parametrize(
+    "text, signals",
+    [("t/t", {}), ("s/s", {"s": 0.0}), ("s/s", {"s": 0})],
+    ids=["clock", "float signal", "int signal"],
+)
+def test_the_clock_and_a_signal_are_read_as_float_arrays(text, signals):
+    """The law's ``t`` and signal leaves returned the raw Python number, so
+    ``t/t`` at ``t = 0`` ran as Python arithmetic and raised
+    ``ZeroDivisionError``; the time language's ``t`` gives ``nan`` (#1423)."""
+    law = compile_law(text, {}, what="x")
+    assert np.isnan(float(law(0.0, None, signals, None)))
+    assert float(law(2.0, None, dict.fromkeys(signals, 2.0), None)) == 1.0
+
+
+
+def test_a_species_read_from_integer_concentrations_is_a_float_array(asm1):
+    """A bracketed species goes through the same float leaf as the clock and the
+    signals, so the law's value is a float array whatever the caller passes."""
+    law = compile_law("[SNH]", {}, asm1, what="x")
+    C = np.zeros(len(asm1.species), dtype=int)
+    C[asm1.species_index["SNH"]] = 3
+    value = law(0.0, C, {}, None)
+    assert float(value) == 3.0
+    assert jnp.asarray(value).dtype == jnp.float64

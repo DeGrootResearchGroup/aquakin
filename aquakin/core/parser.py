@@ -25,6 +25,7 @@ from __future__ import annotations
 from dataclasses import fields
 from functools import reduce
 
+from aquakin.core.hints import did_you_mean
 from aquakin.core.lexer import Token, located, spell
 from aquakin.core.nodes import (
     AddNode,
@@ -145,8 +146,23 @@ class _Parser(PrecedenceParser):
 
     def trailing_message(self, token: Token) -> str:
         return (
-            f"Unexpected token {token.value!r} at position {token.pos} in expression {self.text!r}"
+            f"Unexpected token {self.describe(token)} at position {token.pos} "
+            f"in expression {self.text!r}"
         )
+
+    def primary_message(self, token: Token) -> str:
+        """What a leaf may be, for a token that cannot start one.
+
+        The text running out where a value is due (``"1 +"``, or nothing at
+        all) is said as the time and control-law languages say it; any other
+        token is unexpected where it stands, as a trailing one is.
+        """
+        if token.kind == "EOF":
+            return (
+                f"Expected a number, a name, '[species]', '{{condition}}' or '(' at position "
+                f"{token.pos}, got {self.describe(token)} in expression {self.text!r}"
+            )
+        return self.trailing_message(token)
 
     # --- the arithmetic, as AST nodes -------------------------------------
 
@@ -210,11 +226,7 @@ class _Parser(PrecedenceParser):
                 self.expect("RPAREN")
                 return self._make_function_call(name, args, tok.pos)
             return ParamNode(name)
-        raise located(
-            ParseError,
-            f"Unexpected token {tok.value!r} at position {tok.pos} in expression {self.text!r}",
-            tok.pos,
-        )
+        raise located(ParseError, self.primary_message(tok), tok.pos)
 
     def _read_species_name(self) -> str:
         """
@@ -266,7 +278,8 @@ class _Parser(PrecedenceParser):
                 ParseError,
                 f"Unknown function '{name}'. Available functions are: {available}. "
                 "A function defined outside aquakin has to be registered with "
-                "aquakin.register_rate_function() before the model is loaded.",
+                "aquakin.register_rate_function() before the model is loaded."
+                f"{did_you_mean(name, _FUNCTIONS)}",
                 pos,
             )
         node_cls, arg_names = spec
