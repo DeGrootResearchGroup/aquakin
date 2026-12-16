@@ -99,3 +99,32 @@ def test_stable_with_dtmax_advises_the_through_solve_setting_that_works(cstr_pla
     expected = -a_star / lam * (1.0 - np.exp(-lam * t)) - (1.0 - a_star) * t * np.exp(-lam * t)
     grad = jax.grad(a_end)(p0)[k_at]
     assert float(grad) == pytest.approx(expected, rel=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("t_eval", "message"),
+    [
+        ([0.2, 2.0], r"t_eval must lie within t_span \[0\.0, 1\.0\]; got values in \[0\.2, 2\.0\]"),
+        ([0.2, 0.2, 0.8], "t_eval must be strictly ascending"),
+    ],
+    ids=["outside_the_span", "repeated_point"],
+)
+def test_solve_with_events_checks_t_eval_as_every_solve_does(t_eval, message):
+    """The public ``solve_with_events`` takes the shared ``t_eval`` check: a
+    point past ``t1`` was reported with the state at ``t1`` under its own
+    label, and a repeated point, which every other solve refuses, is refused
+    here too (the owner's decision on #1423)."""
+    from aquakin import solve_with_events
+
+    with pytest.raises(ValueError, match=message):
+        solve_with_events(
+            lambda t, y, a: -a * y,
+            jnp.asarray([1.0]),
+            1.0,
+            t0=0.0,
+            t1=1.0,
+            t_eval=jnp.asarray(t_eval),
+            events=[Event(at_times=[0.5], name="tick")],
+            rtol=1e-8,
+            atol=1e-10,
+        )
