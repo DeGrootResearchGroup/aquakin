@@ -882,7 +882,7 @@ def test_a_failed_freeze_leaves_no_snapshot(project):
     folder = _study(project, "freeze_fail", DYNAMIC)
     (folder / "snapshot").mkdir()  # left over from before
     (project / "models" / "asm1_local.yaml").write_text("model: [\n")
-    with pytest.raises(yaml.YAMLError, match="expected the node content"):
+    with pytest.raises(ValueError, match="expected the node content"):
         freeze_study(folder)
     assert not (folder / "snapshot").exists() and not (folder / "frozen.yaml").exists()
 
