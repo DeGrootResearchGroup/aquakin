@@ -258,3 +258,22 @@ def test_hand_listed_stripped_gases_round_trip_through_the_catalogue():
     kind, settings = unit_settings(unit)
     assert settings["aeration"]["stripped"] == [["SN2O", 0.9, 0.001]]
     assert build_unit(kind, "tank", settings).aeration == unit.aeration
+
+
+def test_mass_balance_counts_the_carbon_stripped_as_co2(plantwide_core, abiotic):
+    """The aeration strips CO2 from the fed inorganic carbon; the balance books
+    it as stripped C, as it books a vented gas, so C closes (#1423, item 2).
+
+    The tank holds no biomass, so the only carbon leaving other than in the
+    effluent is the CO2 stripped: in − out − accumulation is that gas.
+    """
+    plant, sol = abiotic
+    mb = plant.mass_balance(sol, components=("COD", "N", "C"))
+    stripped = mb.gas_detail["stripped_C"]
+    assert stripped > 0.1 * mb["C"].inflow
+    # The same trapezoid-rule error as the nitrogen uptake above.
+    assert stripped == pytest.approx(
+        mb["C"].inflow - mb["C"].outflow - mb["C"].accumulation, rel=1e-3
+    )
+    assert mb["C"].gas == stripped
+    assert abs(mb["C"].relative_imbalance) < 1e-3, mb.summary()

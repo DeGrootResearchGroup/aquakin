@@ -394,10 +394,18 @@ def _gas_export_terms(plant, solution, comps, content_by_model, params):
         rows = _over_saved_states(
             solution, start, size, partial(unit.gas_export, params=unit_params)
         )
-        content = content_by_model[unit.model.name]
-        for q in comps:
-            exported[q] += float(np.trapezoid(rows @ content[q], t))
+        for q, row in _component_rows(rows, content_by_model[unit.model.name], comps).items():
+            exported[q] += float(np.trapezoid(row, t))
     return exported
+
+
+def _component_rows(rows, content, comps):
+    """A unit's gas exchange with the outside, ``rows`` (``(n_t, n_species)``,
+    a vented or co-stripped amount per saved time), as each component's content
+    per saved time, ``{component: (n_t,)}``, over every one of ``comps``: gas
+    leaving a unit carries all its components, so stripping and venting are
+    counted for the same components."""
+    return {q: rows @ content[q] for q in comps}
 
 
 def _over_saved_states(solution, start, size, fn):
@@ -720,7 +728,8 @@ def _reaction_and_aeration_gas(plant, solution, params, content_by_model, comps)
     nitrate to N₂, the digester exporting biogas) ``R`` is the negative of the
     gas that left, so ``gas = −R`` (plus the aeration oxygen for COD).
     ``stripped[component]`` is the integral of the co-stripped gases' transfer
-    dotted with their content (negative: a loss).
+    dotted with their content (negative: a loss), for every one of ``comps``,
+    as a unit's vented gas is: CO₂ stripped is carbon leaving.
     """
     from aquakin.plant.units import OxygenTransferUnit, ReactionBalanceUnit
 
@@ -738,7 +747,7 @@ def _reaction_and_aeration_gas(plant, solution, params, content_by_model, comps)
     # per saved time, then integrated with one trapezoid.
     o2_rows = np.zeros(t.shape[0])
     R_rows = {q: np.zeros(t.shape[0]) for q in rqs}
-    strip_rows = {q: np.zeros(t.shape[0]) for q in rqs}
+    strip_rows = {q: np.zeros(t.shape[0]) for q in comps}
     for name in reactive:
         unit = plant.units[name]
         start, size = layout[name]
@@ -756,13 +765,14 @@ def _reaction_and_aeration_gas(plant, solution, params, content_by_model, comps)
             # Aeration O2 source: transfer per volume times the volume.
             o2_rows += oxygen.sum(axis=1)
             # Co-stripped gases (N2O, NO, ...) leaving to the air: their
-            # component content is a gas loss (transfer is negative).
-            for q in rqs:
-                strip_rows[q] += stripped @ cvec[q]
+            # component content is a gas loss (transfer is negative), in
+            # every component the gas carries (CO2 is carbon).
+            for q, row in _component_rows(stripped, cvec, comps).items():
+                strip_rows[q] += row
 
     o2_transfer = float(np.trapezoid(o2_rows, t))
     R = {q: float(np.trapezoid(R_rows[q], t)) for q in rqs}
-    stripped = {q: float(np.trapezoid(strip_rows[q], t)) for q in rqs}
+    stripped = {q: float(np.trapezoid(strip_rows[q], t)) for q in comps}
     return o2_transfer, R, stripped
 
 
