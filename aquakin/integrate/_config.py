@@ -346,13 +346,16 @@ def stable_adjoint_step_budget(max_steps: int, adjoint_max_steps: int) -> int:
     return min(int(max_steps), int(adjoint_max_steps))
 
 
-def refuse_stable_dtmax(dtmax: float | None, dtmax_setting: str) -> None:
+def refuse_stable_dtmax(
+    dtmax: float | None, dtmax_setting: str, *, offer_through_solve: bool = True
+) -> None:
     """Refuse a ``dtmax`` cap on a solve differentiated by the stable method.
 
     The stable discrete adjoint integrates with its own step control and never
     reads ``dtmax``, so a cap alongside it would be silently ignored. The
-    reactor fit (``calibrate``) and the plant solve refuse it through this one
-    function, so they give the same advice.
+    reactor fit (``calibrate``), ``Plant.solve`` and
+    ``Plant.adjoint_trajectory`` refuse it through this one function, so they
+    give the same advice.
 
     Parameters
     ----------
@@ -361,18 +364,24 @@ def refuse_stable_dtmax(dtmax: float | None, dtmax_setting: str) -> None:
     dtmax_setting : str
         How the caller set it, named in the message
         (:data:`DTMAX_REACTOR_SETTINGS` or :data:`DTMAX_PLANT_INTEGRATOR`).
+    offer_through_solve : bool, optional
+        Whether to advise :data:`THROUGH_SOLVE_DIFF` for a capped solve. Pass
+        ``False`` from an entry point that is the stable adjoint alone, which
+        has no through-solve form. Default ``True``.
 
     Raises
     ------
     ValueError
         If ``dtmax`` is not ``None``.
     """
-    if dtmax is not None:
-        raise ValueError(
-            f"{STABLE_REVERSE_DIFF} forms its own discrete adjoint and controls "
-            f"its own steps; do not also pass {dtmax_setting} (the stable method "
-            f"is cap-free). Use {THROUGH_SOLVE_DIFF} if you need the dtmax cap."
-        )
+    if dtmax is None:
+        return
+    remedy = f" Use {THROUGH_SOLVE_DIFF} if you need the dtmax cap." if offer_through_solve else ""
+    raise ValueError(
+        f"{STABLE_REVERSE_DIFF} forms its own discrete adjoint and controls its "
+        f"own steps, so it takes no dtmax cap; do not also pass {dtmax_setting}."
+        f"{remedy}"
+    )
 
 
 @dataclass(frozen=True)

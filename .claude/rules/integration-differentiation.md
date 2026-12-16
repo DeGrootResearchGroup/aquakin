@@ -229,7 +229,9 @@ ever formed.
   is reverse-only, so `mode="forward"` with `method="stable"` is rejected. It must
   pass the reactor's `order`, `solver` and `factormax` (`IntegratorConfig`,
   default Kvaerno3 with factormax 3), not rely on `esdirk_adjoint_solve`'s defaults, so the fit uses the
-  integrator the user configured. Its forward clips steps to the observation times,
+  integrator the user configured. It refuses a reactor `dtmax` (owner's decision), which it would
+  ignore, through `_config.refuse_stable_dtmax`: the one stable-plus-`dtmax` refusal,
+  also called by `Plant.solve` and `Plant.adjoint_trajectory`. Do not write another. Its forward clips steps to the observation times,
   so it agrees with the capped `through_solve` path to the optimizer tolerance, not
   bit-for-bit.
 - **`plant.solve` with the default `diff` (`mode="reverse", method="stable"`)**

@@ -132,3 +132,15 @@ def test_sample_posterior_takes_the_reactor_of_a_forward_mode_fit(shared_decay_r
     )
     samples = aquakin.sample_posterior(result, shared_decay_reactor, config=CONFIG)
     assert samples.draws.shape == (CONFIG.n_chains * CONFIG.n_draws, shared_decay_reactor.model.n_params)
+
+
+def test_adjoint_trajectory_refuses_dtmax_without_advising_through_solve(cstr_plant):
+    """``adjoint_trajectory`` is the stable adjoint alone, so the shared refusal
+    names the plant's cap and leaves out the through-solve advice it cannot take."""
+    with pytest.raises(ValueError, match="takes no dtmax cap") as refused:
+        cstr_plant.adjoint_trajectory(
+            ("tank", "A"), (0.0, 1.0), jnp.asarray([0.5, 1.0]), integrator=aquakin.IntegratorConfig(dtmax=1.0)
+        )
+    message = str(refused.value)
+    assert "integrator=aquakin.IntegratorConfig(dtmax=...)" in message
+    assert "through_solve" not in message
