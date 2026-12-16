@@ -288,6 +288,27 @@ def shipped_model_names() -> list[str]:
     )
 
 
+def shipped_model_text(name: str) -> str:
+    """A shipped model's file as written, its ``extends`` chain not merged in.
+
+    Parameters
+    ----------
+    name : str
+        A name from :func:`shipped_model_names`.
+
+    Returns
+    -------
+    str
+        The model YAML.
+
+    Raises
+    ------
+    FileNotFoundError
+        If aquakin ships no model of that name.
+    """
+    return (files("aquakin.models") / f"{name}.yaml").read_text(encoding="utf-8")
+
+
 def shipped_model_data(name: str) -> dict:
     """A shipped model's file as a mapping, its ``extends`` chain merged in, without compiling it.
 
@@ -300,8 +321,7 @@ def shipped_model_data(name: str) -> dict:
     -------
     dict
     """
-    text = (files("aquakin.models") / f"{name}.yaml").read_text(encoding="utf-8")
-    return resolve_model_data(text, f"built-in model '{name}'")
+    return resolve_model_data(shipped_model_text(name), f"built-in model '{name}'")
 
 
 def load_model(name: str, *, activity_model: str | None = None) -> CompiledModel:

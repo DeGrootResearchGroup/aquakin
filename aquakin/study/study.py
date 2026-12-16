@@ -121,8 +121,8 @@ from aquakin.study.integrator import (
     solve_arguments,
 )
 from aquakin.study.project import project_csv_style
-from aquakin.study.reactor import REQUIRED as REACTOR_REQUIRED
 from aquakin.study.reactor import (
+    _PLANNED,
     check_reactor_study,
     experiment_names,
     freeze_reactor,
@@ -131,6 +131,7 @@ from aquakin.study.reactor import (
     run_reactor_study,
     sample_reactor_fit,
 )
+from aquakin.study.reactor import REQUIRED as REACTOR_REQUIRED
 from aquakin.study.running import RunLock, refuse_while_running, run_state
 from aquakin.study.scenarios import (
     INFLUENTS,
@@ -604,7 +605,7 @@ def _check_kind(study: _Study, where: str) -> None:
     ]
     if missing:
         raise StudyError(f"{where}: a {study.kind} study needs {', '.join(missing)}")
-    if study.kind == "fisher" and study.reactor is not None:
+    if study.kind in _PLANNED and study.reactor is not None:
         _check_sigma_count(study, where)
     if study.kind in ("calibrate", "profile"):
         if any(o.channels is None for o in study.observables):
@@ -1349,22 +1350,51 @@ def run_study(path, *, replace: bool = False, progress=None) -> StudyStatus:
     return check_study(folder)  # once released: the run is no longer in progress
 
 
+def refuse_replacing_results(folder: Path, replace: bool) -> bool:
+    """Whether a study has results, refused unless they are to be replaced.
+
+    The one check of :func:`run_study` and of every front end that starts a
+    run elsewhere (the assistant's ``run_study`` tool), so each refuses the
+    same studies with the same message.
+
+    Parameters
+    ----------
+    folder : Path
+        The study folder.
+    replace : bool
+        Whether the run may replace the results the study has.
+
+    Returns
+    -------
+    bool
+        True when the study has results (a finished run, or a run record that
+        cannot be read): ``replace`` is then set.
+
+    Raises
+    ------
+    StudyError
+        If the study has results and ``replace`` is not set.
+    """
+    try:
+        previous = _read_yaml(folder / RUN_FILE)
+        has_results = previous is not None and previous.get("outcome") == "finished"
+    except StudyError:
+        has_results = True  # damaged: replaced only with replace=True
+    if has_results and not replace:
+        raise StudyError(
+            f"study {folder.name} already has results; run it with replace=True to replace "
+            f"them (copy the study first to keep them)"
+        )
+    return has_results
+
+
 def _run_held(folder: Path, replace: bool, progress) -> None:
     """:func:`run_study`'s run, once it holds the study's :class:`RunLock`."""
     from aquakin.plant.spec import aquakin_version
 
     study = load_study(folder)
     out = folder / RESULTS
-    try:
-        previous = _read_yaml(folder / RUN_FILE)
-        has_results = previous is not None and previous.get("outcome") == "finished"
-    except StudyError:
-        previous, has_results = None, True  # damaged: replaced only with replace=True
-    if has_results and not replace:
-        raise StudyError(
-            f"study {folder.name} already has results; run it with replace=True to replace "
-            f"them (copy the study first to keep them)"
-        )
+    has_results = refuse_replacing_results(folder, replace)
     inputs, fingerprint = _inputs(folder, study)
     record: dict[str, Any] = {
         "started": _now(),

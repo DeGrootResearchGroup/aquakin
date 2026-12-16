@@ -42,20 +42,16 @@ def _fit_sigma(study: _Study):
 
 
 def _flattened(ref, name: str, base_dir: Path) -> str:
-    """A model's YAML with its whole ``extends`` chain merged in."""
-    from importlib.resources import files
-
-    from aquakin.schema.loader import parse_model_yaml, resolve_extends
+    """A model's YAML with its whole ``extends`` chain merged in, read and
+    checked as the loader reads it (:func:`~aquakin.schema.loader.shipped_model_data`,
+    :func:`~aquakin.schema.loader.resolve_model_data`)."""
+    from aquakin.schema.loader import resolve_model_data, shipped_model_data
 
     if ref["source"] == "shipped":
-        text = (files("aquakin.models") / f"{name}.yaml").read_text(encoding="utf-8")
-        base = None
-    else:
-        path = Path(ref["source"])
-        path = path if path.is_absolute() else base_dir / path
-        text, base = path.read_text(encoding="utf-8"), path.parent
-    data = resolve_extends(parse_model_yaml(text), name, base)
-    return dump_yaml(data)
+        return dump_yaml(shipped_model_data(name))
+    path = Path(ref["source"])
+    path = path if path.is_absolute() else base_dir / path
+    return dump_yaml(resolve_model_data(path.read_text(encoding="utf-8"), name, path.parent))
 
 
 def _fit_options(study: _Study, start=None) -> dict:

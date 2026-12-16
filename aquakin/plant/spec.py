@@ -428,13 +428,9 @@ def _shipped_fingerprint(name: str) -> str:
 
 
 def _shipped_names() -> set[str]:
-    from importlib.resources import files
+    from aquakin.schema.loader import shipped_model_names
 
-    return {
-        q.name.removesuffix(".yaml")
-        for q in files("aquakin.models").iterdir()
-        if q.name.endswith(".yaml") and not q.name.startswith("_")
-    }
+    return set(shipped_model_names())
 
 
 def _file_digest(path: Path) -> str:

@@ -34,7 +34,6 @@ import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
@@ -66,6 +65,7 @@ from aquakin.plant.storage import StorageTank
 from aquakin.plant.takacs import TakacsClarifier
 from aquakin.plant.time_record import record_bytes
 from aquakin.plant.units import Unit, UnitGroup
+from aquakin.schema.loader import shipped_model_names, shipped_model_text
 from aquakin.utils.yaml_text import load_yaml
 
 __all__ = [
@@ -1352,16 +1352,11 @@ def shipped_models() -> list[dict]:
         One ``{"name", "description"}`` per shipped model YAML, sorted by name.
     """
     out = []
-    for res in sorted(files("aquakin.models").iterdir(), key=lambda r: r.name):
-        if not res.name.endswith(".yaml"):
-            continue
-        doc = load_yaml(res.read_text(encoding="utf-8")) or {}
+    for name in shipped_model_names():
+        doc = load_yaml(shipped_model_text(name)) or {}
         meta = doc.get("model", {}) if isinstance(doc, dict) else {}
         out.append(
-            {
-                "name": res.name[: -len(".yaml")],
-                "description": " ".join(str(meta.get("description", "")).split()),
-            }
+            {"name": name, "description": " ".join(str(meta.get("description", "")).split())}
         )
     return out
 
