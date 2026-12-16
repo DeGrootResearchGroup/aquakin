@@ -769,13 +769,14 @@ def _reaction_and_aeration_gas(plant, solution, params, content_by_model, comps)
 def _biogas_cod(plant, solution, params):
     """Digester biogas COD exported over the window (g COD), or ``None`` if the
     plant has no ADM1 digester. CH₄ at 4 g COD/g (H₂ is negligible)."""
-    from aquakin.plant.biogas import digester_gas
+    from aquakin.plant.biogas import digester_gas, per_day_factor
     from aquakin.plant.errors import NoDigesterError
 
     try:
         gas = digester_gas(plant, solution, params)
     except NoDigesterError:
         return None
-    t = np.asarray(solution.t_native)  # ch4 is per native time unit (kg/d)
-    ch4_g_per_d = np.asarray(gas.ch4) * 1000.0 * _COD_PER_CH4  # kg/d -> g COD/d
-    return float(np.trapezoid(ch4_g_per_d, t))
+    t = np.asarray(solution.t_native)
+    # ch4 is reported per day (kg/d); integrate it per native time unit.
+    ch4_g = np.asarray(gas.ch4) * 1000.0 * _COD_PER_CH4 / per_day_factor(plant)
+    return float(np.trapezoid(ch4_g, t))

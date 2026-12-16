@@ -38,6 +38,7 @@ from aquakin.integrate._config import (
     FORWARD_STABLE_DIFF,
     FORWARD_THROUGH_SOLVE_DIFF,
     STABLE_REVERSE_DIFF,
+    THROUGH_SOLVE_DIFF,
     stable_adjoint_step_budget,
 )
 from aquakin.integrate._solver import (
@@ -46,6 +47,7 @@ from aquakin.integrate._solver import (
     configured_solver,
     jitted_span_solve,
     require_increasing_t_span,
+    validate_t_eval,
     warn_if_dtmax_not_rescaled,
 )
 from aquakin.integrate.colored_jacobian import wants_colored_jacobian
@@ -422,7 +424,8 @@ def solve(
         ``(t_start, t_end)`` in the plant's time unit (``plant.time_unit``,
         typically days for BSM-family) unless ``time_unit`` is given.
     t_eval : jnp.ndarray, optional
-        Save times. If ``None`` only the endpoint is saved.
+        Save times, strictly ascending and within ``t_span``. If ``None``
+        only the endpoint is saved.
     params : jnp.ndarray, optional
         Flat plant parameter vector. Defaults to :meth:`default_parameters`.
     rtol, atol : float or array, optional
@@ -507,7 +510,9 @@ def solve(
     ValueError
         If a concrete ``params`` or ``y0`` holds a NaN or an infinity (naming
         the entries), if ``rtol`` is not finite, ``>= 0`` and below 1, or
-        ``atol`` not finite and ``>= 0``, or if both are zero.
+        ``atol`` not finite and ``>= 0``, or if both are zero; or if a
+        concrete ``t_eval`` is not 1-D, lies outside ``t_span`` or is not
+        strictly ascending.
     """
     # Resolve the public config objects into the internal primitive locals the
     # rest of this method (and the build helpers) operate on. IntegratorConfig
@@ -524,6 +529,8 @@ def solve(
     gradient, adjoint, adjoint_max_steps, adjoint_low_memory = self._resolve_diff_config(diff)
     params, y0, atol_eff = _solve_start(self, params, y0, atol, rtol)
     t0, t1, t_eval, _time_factor = _native_window(self, t_span, t_eval, time_unit, dtmax)
+    if t_eval is not None:
+        validate_t_eval(t_eval, t0, t1)  # both routes below, events= included
     events = _window_events(self, events, t0, t1, _time_factor, params)
     _check_volume_schedules(self, t0, t1, params, y0)
     # Reject incompatible argument combinations BEFORE any concrete solve work
@@ -674,7 +681,7 @@ def _validate_solve_args(self, *, events, event, integrator, forward_fast, gradi
             f"{STABLE_REVERSE_DIFF} forms its own discrete "
             "adjoint and controls its own steps; do not also pass "
             f"{DTMAX_PLANT_INTEGRATOR} (the stable method is "
-            "cap-free). Use method='through_solve' if you need the dtmax cap."
+            f"cap-free). Use {THROUGH_SOLVE_DIFF} if you need the dtmax cap."
         )
 
     if events is not None:
@@ -862,7 +869,7 @@ def _solve_stable_adjoint(
         raise ValueError(
             "event= (e.g. a steady-state terminating event) is only "
             "supported on the forward path that differentiates through the "
-            f"solve ({FORWARD_THROUGH_SOLVE_DIFF} or method='through_solve')."
+            f"solve ({FORWARD_THROUGH_SOLVE_DIFF} or {THROUGH_SOLVE_DIFF})."
         )
     # solver=/order=/factormax= ARE supported here: the discrete adjoint
     # builds its backward from the forward solver's Butcher tableau

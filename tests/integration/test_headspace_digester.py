@@ -335,3 +335,21 @@ def test_the_vented_gas_is_evaluated_once_over_many_save_times(
     vented = float(np.asarray(unit.gas_export(jnp.asarray(y0), unit_params)) @ cod)
     assert vented > 0.0
     np.testing.assert_allclose(mb.gas_detail["gas_export_COD"], 2.0 * vented, rtol=1e-12)
+
+
+@pytest.mark.parametrize("time_unit", ["d", "h"])
+def test_biogas_cod_matches_the_vented_cod_in_any_plant_time_unit(
+    plantwide_core, steady_digester, time_unit
+):
+    """``gas_detail["biogas_COD"]`` (the methane of ``digester_gas``, per day)
+    and ``gas_export_COD`` (the unit's own vented COD, per plant time unit)
+    integrate one gas over one window, so they agree on a plant in hours as on
+    one in days. Six hours from the steady digester; the two differ by the
+    vented hydrogen, which ``biogas_COD`` leaves out (far below 1e-4 of it)."""
+    _, _, steady = steady_digester
+    plant, _, _ = _digester_plant(plantwide_core, time_unit=time_unit)
+    y0 = jnp.asarray(steady.unit_state("digester"))[-1]
+    end = 6.0 if time_unit == "h" else 0.25
+    sol = plant.solve(t_span=(0.0, end), t_eval=jnp.linspace(0.0, end, 7), y0=y0)
+    gas = plant.mass_balance(sol).gas_detail
+    assert gas["biogas_COD"] == pytest.approx(gas["gas_export_COD"], rel=1e-4)
