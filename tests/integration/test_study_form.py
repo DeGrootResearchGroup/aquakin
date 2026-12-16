@@ -781,3 +781,9 @@ def test_a_fisher_study_offers_transforms_on_either_target():
     assert "transforms" in kinds["fisher"]["fields"]
     assert "transforms" in kinds["fisher"]["reactor_fields"]
     assert "transforms" in kinds["design"]["reactor_fields"]
+
+
+def test_a_rank_study_offers_transforms():
+    """A rank study reads ``transforms``, so the form shows it (#1423)."""
+    kinds = {k["kind"]: k for k in study_form()["kinds"]}
+    assert "transforms" in kinds["rank"]["fields"]

@@ -2295,3 +2295,48 @@ def test_a_plant_fisher_study_uses_its_transforms(project):
     assert not np.allclose(direct.matrix, plain.matrix)
     summary = yaml.safe_load((folder / "results" / "summary.yaml").read_text())
     assert summary["transforms"] == transforms
+
+
+def test_a_rank_study_uses_its_transforms(project):
+    """A rank study's ``transforms`` reach ``plant_rank_sensor_sets``: ``none``
+    overrides the log transform ASM1 declares on muH, which moves the A
+    criterion of each candidate (#1423)."""
+    from aquakin.plant import SensorSet, plant_rank_sensor_sets
+    from aquakin.study import read_table
+
+    t_obs = [0.1, 0.2, 0.3]
+    transforms = {"asm1_local.muH": "none"}
+    folder = _study(
+        project,
+        "rank",
+        {
+            "kind": "rank",
+            "free": ["asm1_local.muH"],
+            "t_obs": t_obs,
+            "t_span": [0, 0.3],
+            "candidates": [
+                {"name": "ammonia", "observables": [{"stream": "effluent", "channels": ["SNH"]}],
+                 "sigma": 0.1},
+                {"name": "substrate", "observables": [{"stream": "effluent", "channels": ["SS"]}],
+                 "sigma": 0.1},
+            ],
+            "criterion": "A",
+            "transforms": transforms,
+        },
+    )  # fmt: skip
+    run_study(folder)
+    ranking = read_table(folder / "results" / "ranking.csv")
+
+    plant = Plant.from_spec(project / "flowsheet.yaml")
+    sets = [
+        SensorSet([("effluent", ["SNH"])], sigma=0.1, name="ammonia"),
+        SensorSet([("effluent", ["SS"])], sigma=0.1, name="substrate"),
+    ]
+    kwargs = dict(criterion="A", t_span=(0.0, 0.3))
+    direct = plant_rank_sensor_sets(
+        plant, sets, np.asarray(t_obs), ["asm1_local.muH"], transforms=transforms, **kwargs
+    )
+    plain = plant_rank_sensor_sets(plant, sets, np.asarray(t_obs), ["asm1_local.muH"], **kwargs)
+    assert ranking["candidate"] == [sets[c.index].name for c in direct]
+    np.testing.assert_allclose(ranking["A"], [c.value for c in direct], rtol=1e-10)
+    assert not np.allclose([c.value for c in direct], [c.value for c in plain])

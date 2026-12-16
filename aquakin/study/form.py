@@ -211,6 +211,7 @@ _KINDS = {
             "criterion",
             "sensitivity",
             "time_unit",
+            "transforms",
             "integrator",
         ),
     ),
