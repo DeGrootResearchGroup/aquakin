@@ -38,6 +38,7 @@ from aquakin.integrate._config import (
     FORWARD_STABLE_DIFF,
     FORWARD_THROUGH_SOLVE_DIFF,
     STABLE_REVERSE_DIFF,
+    THROUGH_SOLVE_DIFF,
     stable_adjoint_step_budget,
 )
 from aquakin.integrate._solver import (
@@ -680,7 +681,7 @@ def _validate_solve_args(self, *, events, event, integrator, forward_fast, gradi
             f"{STABLE_REVERSE_DIFF} forms its own discrete "
             "adjoint and controls its own steps; do not also pass "
             f"{DTMAX_PLANT_INTEGRATOR} (the stable method is "
-            "cap-free). Use method='through_solve' if you need the dtmax cap."
+            f"cap-free). Use {THROUGH_SOLVE_DIFF} if you need the dtmax cap."
         )
 
     if events is not None:
@@ -868,7 +869,7 @@ def _solve_stable_adjoint(
         raise ValueError(
             "event= (e.g. a steady-state terminating event) is only "
             "supported on the forward path that differentiates through the "
-            f"solve ({FORWARD_THROUGH_SOLVE_DIFF} or method='through_solve')."
+            f"solve ({FORWARD_THROUGH_SOLVE_DIFF} or {THROUGH_SOLVE_DIFF})."
         )
     # solver=/order=/factormax= ARE supported here: the discrete adjoint
     # builds its backward from the forward solver's Butcher tableau

@@ -1938,9 +1938,8 @@ class Plant:
         T = temperatures.get((unit, port))
         org = organisms.get((unit, port))
         model = stream_model(self.units[unit], unit, "label a stream")
-        series = StreamSeries(t=solution.t, Q=Q, C=C, model=model, org=org, T=T)
-        series._requested_time_unit = solution.time_unit  # the unit of t, not the model's
-        return series
+        unit = solution.time_unit  # the unit of t, which may not be the model's
+        return StreamSeries(solution.t, Q, C, model, org, T, _requested_time_unit=unit)
 
     def register_stream(self, name: str, endpoint: str) -> Plant:
         """Register a **semantic name** for an output ``"unit.port"`` endpoint.
