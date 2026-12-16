@@ -1923,9 +1923,7 @@ class Plant:
         """
         resolved = self.named_streams.get(endpoint)
         if resolved is None and "." not in endpoint and endpoint not in self.units:
-            # Looks like a semantic name (no port, not a unit) but isn't
-            # registered -> hint at the available ones rather than the bare
-            # "Unknown unit" that _parse_endpoint would give.
+            # An unregistered semantic name: list the registered ones, not "Unknown unit".
             suffix = did_you_mean(endpoint, list(self.named_streams))
             raise KeyError(
                 f"Unknown stream '{endpoint}'. Semantic names "
@@ -1940,7 +1938,9 @@ class Plant:
         T = temperatures.get((unit, port))
         org = organisms.get((unit, port))
         model = stream_model(self.units[unit], unit, "label a stream")
-        return StreamSeries(t=solution.t, Q=Q, C=C, model=model, org=org, T=T)
+        series = StreamSeries(t=solution.t, Q=Q, C=C, model=model, org=org, T=T)
+        series._requested_time_unit = solution.time_unit  # the unit of t, not the model's
+        return series
 
     def register_stream(self, name: str, endpoint: str) -> Plant:
         """Register a **semantic name** for an output ``"unit.port"`` endpoint.
