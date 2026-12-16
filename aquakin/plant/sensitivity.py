@@ -37,7 +37,7 @@ import numpy as np
 
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import DifferentiationConfig, IntegratorConfig
-from aquakin.integrate._solver import check_solve_result
+from aquakin.integrate._solver import check_solve_result, validate_t_eval
 from aquakin.integrate.screen_inputs import (
     InputDistribution,
     draw_screen_inputs,
@@ -450,41 +450,6 @@ def _dynamic_value_and_jacobian(f, x, mode):
     return g, S
 
 
-def _dynamic_dgsm_bounds(grad_sq, outputs, rng2, poincare=None):
-    """Sobol total-index bound from per-sample squared sensitivities of a transient
-    output, dropping (per output) any non-finite sample. The dynamic analogue of
-    the steady-state aggregation; there is no Jacobian-conditioning filter because
-    a transient sensitivity is differentiated through the solve, not via a
-    steady-state Jacobian.
-    """
-    import numpy as np
-
-    grad_sq = np.asarray(grad_sq)
-    outputs = np.asarray(outputs)
-    _, m, k = grad_sq.shape
-    valid = np.isfinite(outputs) & np.isfinite(grad_sq).all(axis=2)
-    nu = np.full((m, k), np.nan)
-    se = np.full((m, k), np.nan)
-    var = np.full(m, np.nan)
-    n_valid = valid.sum(axis=0).astype(int)
-    for i in range(m):
-        v = valid[:, i]
-        if int(v.sum()) < 2:
-            continue
-        g = grad_sq[v, i, :]
-        nu[i] = g.mean(axis=0)
-        se[i] = g.std(axis=0) / np.sqrt(int(v.sum()))
-        var[i] = outputs[v, i].var()
-    # Poincare constant of the input measure: uniform default ``(b_j-a_j)^2/pi^2``;
-    # for a Gaussian-distributed input the bound instead carries ``poincare_j =
-    # std_j^2`` (Sobol & Kucherenko 2010, Sec. 8; Lamboni et al. 2013, Thm 3.1),
-    # passed in directly. ``bound = nu * C_j / Var(g)`` either way.
-    const = np.asarray(poincare)[None, :] if poincare is not None else rng2[None, :] / (np.pi**2)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        scale = np.where((var > 0)[:, None], const / var[:, None], np.nan)
-    return nu * scale, se * scale, nu, var, n_valid
-
-
 @dataclass
 class DynamicDGSMResult:
     """Result of :meth:`Plant.dynamic_dgsm` -- a derivative-based global sensitivity
@@ -539,7 +504,7 @@ class DynamicDGSMResult:
         ov = np.asarray(self.outputs)
         b_list, se_list = [], []
         for k in counts:
-            bound, se, *_ = _dynamic_dgsm_bounds(gs[:k], ov[:k], rng2, poincare=pc)
+            bound, se, *_ = _dgsm_aggregate(gs[:k], ov[:k], rng2, poincare=pc)
             b_list.append(bound)
             se_list.append(se)
         return (jnp.asarray(counts), jnp.asarray(np.stack(b_list)), jnp.asarray(np.stack(se_list)))
@@ -1098,7 +1063,8 @@ def solve_sensitivity(
     ------
     ValueError
         If ``params`` or ``y0`` holds a NaN or an infinity (each entry is
-        named, as :meth:`solve` names it).
+        named, as :meth:`solve` names it), or if ``t_eval`` is not 1-D, lies
+        outside ``t_span`` or is not strictly ascending.
     TypeError
         If ``corrector="staggered"`` is given traced ``params`` or ``y0``.
 
@@ -1126,6 +1092,8 @@ def solve_sensitivity(
         )
     free_idx = tuple(free_list)
     t0, t1, t_eval, time_factor = _native_window(plant, t_span, t_eval, time_unit, settings.dtmax)
+    if t_eval is not None:
+        validate_t_eval(t_eval, t0, t1)
     warn_if_outside_records(plant.influents, t0, t1, plant.time_unit)
     t0a = jnp.asarray(t0)
 
@@ -1674,9 +1642,7 @@ def dynamic_dgsm(
     outputs = np.stack(outs)  # (N, m)
     grad_sq = np.stack(grads) ** 2  # (N, m, k)
     rng2 = np.asarray((hi - lo) ** 2)  # (k,)
-    bound, se, nu, var, n_valid = _dynamic_dgsm_bounds(
-        grad_sq, outputs, rng2, poincare=poincare_const
-    )
+    bound, se, nu, var, n_valid = _dgsm_aggregate(grad_sq, outputs, rng2, poincare=poincare_const)
 
     m = int(outputs.shape[1])
     if output_names is None:

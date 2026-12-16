@@ -17,7 +17,9 @@ import pytest
 
 import aquakin
 from aquakin import AxialGeometry, DispersedFlowReactor, TanksInSeries
+from aquakin.integrate._config import FORWARD_THROUGH_SOLVE_DIFF
 from aquakin.integrate.reactor_parameters import ReactorParameter, ReactorParameters
+from tests.helpers import FORWARD_MODE_MAX_STEPS
 
 COND = aquakin.SpatialConditions.uniform(T=293.15)
 LENGTH, VELOCITY, N_CELLS = 1.0, 0.05, 10
@@ -429,3 +431,40 @@ def test_solve_sensitivity_takes_tolerances_and_an_inlet_per_call(simple_model, 
         options=aquakin.SensitivityConfig(rtol=1e-7, atol=1e-10),
     )
     np.testing.assert_array_equal(S, np.zeros_like(S))
+
+
+def test_following_the_stable_adjoint_refusals_forward_advice_fits(simple_model, observations):
+    """The refusal of the stable adjoint names a forward setting ``calibrate``
+    takes; following it fits the rate the data were made with.
+
+    About 20 s, nearly all of it compiling the forward-mode gradient through
+    the 1-D solve; it is the only check that this advice works.
+    """
+    capped = reactor(
+        simple_model,
+        settings=aquakin.SolverSettings(
+            integrator=aquakin.IntegratorConfig(max_steps=FORWARD_MODE_MAX_STEPS)
+        ),
+    )
+    with pytest.raises(ValueError, match="without the transport") as exc:
+        aquakin.calibrate(
+            capped,
+            C0,
+            observations,
+            T_OBS,
+            ["A_to_B.k"],
+            observed_species=["A"],
+            diff=aquakin.DifferentiationConfig(method="stable"),
+        )
+    assert FORWARD_THROUGH_SOLVE_DIFF in str(exc.value)
+    fit = aquakin.calibrate(
+        capped,
+        C0,
+        observations,
+        T_OBS,
+        ["A_to_B.k"],
+        observed_species=["A"],
+        initial_params=jnp.array([0.07, D]),
+        diff=aquakin.DifferentiationConfig(mode="forward", method="through_solve"),
+    )
+    np.testing.assert_allclose(fit.params, [K, D], rtol=1e-4)
