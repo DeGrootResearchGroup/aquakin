@@ -40,14 +40,12 @@ paths:
   with `_run_multistart`: tests monkeypatch them there.
 - `aquakin.plant` takes the calibration family's private names from
   `integrate/seam.py` (rule in `plant.md`).
-- **A saved fit** (`saved`): `CalibrationResult.save` and both targets'
-  calibrate study runners write it through the one `save_calibration` (a plant
-  study passes its `<stream>.<channel>` names as `outputs=`, keying
-  `sigma_estimate`), so `load_calibration` reads every one. A `fit.yaml` with
-  no `format` (a plant study of an older aquakin wrote `fit_summary` alone) is
-  refused as "not a saved fit" but stays readable by the study readers. A new
-  `CalibrationResult` field is saved and read there, or
-  `test_calibration_save.py` fails; a layout change raises `FORMAT`. `save`
+- **A saved fit** (`saved`): `CalibrationResult.save` and both calibrate study
+  runners write through the one `save_calibration` (a plant study passes its
+  channel names as `outputs=`), so `load_calibration` reads every one; a
+  `fit.yaml` without `format` (an older plant study's) is refused there but
+  still read by the study readers. A new `CalibrationResult` field is saved and
+  read there, or `test_calibration_save.py` fails; a layout change raises `FORMAT`. `save`
   names vectors by `problem.model`'s `param_index` / `species_index` / `models`,
   which `_PlantParamNamespace` must offer as a `CompiledModel` does.
 

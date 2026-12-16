@@ -102,11 +102,9 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   - `fisher`: `fisher.csv`, `summary.yaml` (values, transforms, std or null
     when singular, the four design criteria), `parameters.yaml`.
   - `calibrate`: observations from `data:` (a `write_trajectory` table, a `<stream>.<channel>`
-    column per channel, so channels must be named); the saved fit (`fit.yaml`, `parameters.yaml`
-    and, with `laplace`, `covariance.csv`) by `save_calibration` with the channels' names as
-    `outputs`, so `aquakin.load_calibration` reads it as it reads a reactor study's (owner's
-    decision, #1423; an older run's `fit.yaml` without `format` is still read by the study
-    readers), and `fitted.csv` (the fitted channels at the data times).
+    column per channel, so channels must be named); the saved fit by `save_calibration`, channel
+    names as `outputs`, so `load_calibration` reads it (an older run's `fit.yaml` without
+    `format` stays readable by the study readers); `fitted.csv` (the fitted channels at the data times).
     Priors are on by default (`use_priors`, passed to the fit as `PriorConfig(use_model=...)`), as in `Plant.calibrate`.
   - `profile`: the calibrate fields plus `profile` and `grid`; `profile.csv`
     (`write_table`) and `profile.yaml` (MLE, interval).
