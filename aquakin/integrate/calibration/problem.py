@@ -14,6 +14,7 @@ import numpy as np
 
 from aquakin.integrate._common import native_time_factor, with_dtmax
 from aquakin.integrate._config import stable_adjoint_step_budget
+from aquakin.integrate._solver import _check_finite_entries
 from aquakin.integrate._transforms import from_unconstrained, to_unconstrained
 from aquakin.integrate.calibration.config import PriorConfig
 from aquakin.integrate.calibration.coords import (
@@ -740,6 +741,9 @@ def _resolve_problem(
     resolved_transforms, p0_full, free_indices = _resolve_rate_params(
         model, free_params, transforms, initial_params
     )
+    # A NaN or infinity would only surface as a failed solve at the starting
+    # guess; name the entry, as reactor.solve and Plant.calibrate do.
+    _check_finite_entries("params", p0_full, model.parameters)
     data = _resolve_datasets(
         model,
         C0,
@@ -755,6 +759,8 @@ def _resolve_problem(
     datasets = data.datasets
     active_priors, prior_mean, prior_std, prior_mask = _resolve_priors(model, free_params, priors)
     C0_base = tuple(C0_i for (C0_i, *_rest) in datasets)
+    for C0_i in C0_base:
+        _check_finite_entries("C0", C0_i, model.species)
     free_ic_list, ic_species_idx, ic_bounds, ic_center_full, ic_fixed_total = _resolve_free_ic(
         model, free_ic, ic_bounds, ic_fixed_total, C0_base
     )
