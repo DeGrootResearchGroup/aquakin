@@ -368,7 +368,7 @@ def saved_simulation(target: StudyPlant, results: Path, sim_study, name: str | N
         solution, params = saved_solution(plant, results, time_unit, what, purpose)
         return SavedSimulation(name, plant, params, time_unit, solution=solution)
     t, streams, params = saved_stream_series(
-        plant, results, sim_study.streams, sim_study.boundaries
+        plant, results, sim_study.streams, sim_study.boundaries, time_unit
     )
     return SavedSimulation(name, plant, params, time_unit, t=t, streams=streams)
 

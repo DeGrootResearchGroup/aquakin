@@ -277,6 +277,11 @@ class StreamSeries(_HasNamedSpecies, PlottableSolutionMixin):
     T : jnp.ndarray, optional
         Temperature trajectory, shape ``(n_t,)``, when the stream carries one
         (it descends from an influent with a temperature); ``None`` otherwise.
+    _requested_time_unit : str, optional
+        The unit :attr:`t` is in (its solution's :attr:`PlantSolution.time_unit`),
+        which backs the :attr:`time_unit` property; ``None`` falls back to the
+        model's unit. A declared field, as on :class:`PlantSolution`, since the
+        series is frozen.
     """
 
     t: jnp.ndarray
@@ -285,6 +290,7 @@ class StreamSeries(_HasNamedSpecies, PlottableSolutionMixin):
     model: CompiledModel
     org: jnp.ndarray | None = None
     T: jnp.ndarray | None = None
+    _requested_time_unit: str | None = None
 
     # C_named / C_named_many / final_named / .final come from _HasNamedSpecies
     # (shared with the reactor solutions), keyed off .C and .model.
