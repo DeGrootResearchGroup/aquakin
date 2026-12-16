@@ -362,3 +362,11 @@ def test_an_expression_at_the_depth_limit_still_compiles_and_differentiates():
     f = compile_time_expression(text)
     assert float(f(3.0)) == 98 * 3.0 + 9.0
     assert float(jax.grad(f)(3.0)) == 98.0 + 6.0
+
+
+def test_the_clock_is_a_float_array_for_an_integer_t_and_scale():
+    """``t`` goes through the shared ``read`` leaf the control law uses too, so
+    an integer clock reads as a float array (#1423)."""
+    value = compile_time_expression("t", time_scale=24)(3)
+    assert float(value) == 72.0
+    assert jnp.asarray(value).dtype == jnp.float64

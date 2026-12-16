@@ -714,3 +714,21 @@ def test_sqrt_half_order_rate_root_is_flagged():
     # to carry the matching half-order units)
     ws = _check("k * sqrt([X])")
     assert any(w.location == "rate root" for w in ws)
+
+
+@pytest.mark.parametrize("volume", ["m3", "L", "dm3", "mL", "cm3"])
+def test_rate_root_accepts_any_volume_unit(volume):
+    """``dm`` is the decimetre, so ``mol/dm3`` is a concentration; the root
+    check accepted only ``m3`` or ``L`` as the volume (#1423)."""
+    species = {"A": parse_units(f"mol/{volume}")}
+    params = {"R.k": parse_units("1/s")}
+    assert check_rate_units(parse_rate_expression("k * [A]"), "R", species, params, {}) == []
+
+
+@pytest.mark.parametrize("units", ["mol/dm2", "mol/(L*m3)", "mol"])
+def test_rate_root_refuses_what_is_not_one_inverse_volume(units):
+    species = {"A": parse_units(units)}
+    params = {"R.k": parse_units("1/s")}
+    ws = check_rate_units(parse_rate_expression("k * [A]"), "R", species, params, {})
+    assert [w.location for w in ws] == ["rate root"]
+    assert "expected one inverse-volume factor (such as m3, L or dm3)" in ws[0].detail
