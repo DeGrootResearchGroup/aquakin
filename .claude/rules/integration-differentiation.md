@@ -227,13 +227,12 @@ ever formed.
 - **`calibrate(diff=DifferentiationConfig(method="stable"))`** uses
   `esdirk_adjoint_solve` on the reactor's `model.dCdt`, for batch reactors only. It
   is reverse-only, so `mode="forward"` with `method="stable"` is rejected. It must
-  pass the reactor's `order`, `solver` and `factormax` (`IntegratorConfig`,
-  default Kvaerno3 with factormax 3), not rely on `esdirk_adjoint_solve`'s defaults, so the fit uses the
-  integrator the user configured. It refuses a reactor `dtmax` (owner's decision), which it would
-  ignore, through `_config.refuse_stable_dtmax`: the one stable-plus-`dtmax` refusal,
-  also called by `Plant.solve` and `Plant.adjoint_trajectory`. Do not write another. Its forward clips steps to the observation times,
-  so it agrees with the capped `through_solve` path to the optimizer tolerance, not
-  bit-for-bit.
+  pass the reactor's `order`, `solver` and `factormax` (default Kvaerno3, factormax
+  3), not `esdirk_adjoint_solve`'s defaults, so the fit uses the user's integrator.
+  It refuses a reactor `dtmax`, which it would ignore, through `refuse_stable_dtmax`
+  (`_config.py`), the one such refusal (`Plant.solve` and `adjoint_trajectory` call
+  it too). Its forward clips steps to the observation times, so it agrees with the
+  capped `through_solve` path to the optimizer tolerance, not bit-for-bit.
 - **`plant.solve` with the default `diff` (`mode="reverse", method="stable"`)**
   routes a concrete forward solve to the fast cached through-solve path and a solve
   whose `params` / `y0` are tracers to `esdirk_adjoint_solve`
