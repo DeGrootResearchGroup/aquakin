@@ -51,7 +51,11 @@ from aquakin.integrate.calibration.config import FreeICConfig, PriorConfig
 from aquakin.integrate.calibration.coords import _ic_coordinate_names, _simplex_pools
 from aquakin.integrate.calibration.loss import _broadcast_sigma, _check_sigma_values
 from aquakin.integrate.calibration.observation import observation_size, observe
-from aquakin.integrate.calibration.problem import _active_priors, _resolve_transforms
+from aquakin.integrate.calibration.problem import (
+    _active_priors,
+    _resolve_transforms,
+    check_t_obs,
+)
 from aquakin.integrate.reactor_parameters import parameter_model
 
 
@@ -596,13 +600,7 @@ class _FisherSetup:
                 raise ValueError(
                     f"experiment {e}: C0 has shape {C0.shape}, expected ({model.n_species},)."
                 )
-            tobs = jnp.asarray(ex.t_obs, dtype=float)
-            if tobs.ndim != 1 or tobs.shape[0] < 1:
-                raise ValueError(f"experiment {e}: t_obs must be a non-empty 1-D array.")
-            if float(tobs[0]) < 0.0 or not bool(jnp.all(jnp.diff(tobs) > 0)):
-                raise ValueError(
-                    f"experiment {e}: t_obs must be non-negative and strictly ascending."
-                )
+            tobs = check_t_obs(jnp.asarray(ex.t_obs, dtype=float), where=f"experiment {e}: ")
             factor = float(native_time_factor(model.time_unit, ex.time_unit))
             t0 = float(tobs[0])
             if ex.observation_fn is not None:
