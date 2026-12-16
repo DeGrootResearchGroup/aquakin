@@ -57,7 +57,7 @@ from aquakin.plant.noise import read_noise_record
 from aquakin.plant.performance import ROLES
 from aquakin.plant.primary_clarifier import PrimaryClarifier
 from aquakin.plant.recorded_signal import RecordedSignal, read_signal_record
-from aquakin.plant.sbr import SBRPhase, SBRUnit
+from aquakin.plant.sbr import SBRAeration, SBRPhase, SBRUnit
 from aquakin.plant.sensor import Sensor
 from aquakin.plant.separators import IdealThickener
 from aquakin.plant.settling import InterfaceSettling, LayeredSettling
@@ -504,7 +504,11 @@ def _plain_records(value) -> Any:
 #: Settings that hold a list of records: the annotation, the class of a record.
 _RECORDS = {"Sequence[SBRPhase]": SBRPhase, "Sequence[TankZone]": TankZone}
 #: Settings that pick a class by ``kind``: the annotation, the classes by kind.
-_TAGGED = {"SettlingModel": {"interface": InterfaceSettling, "layered": LayeredSettling}}
+#: An SBR's aeration corrections have one kind, ``phases`` (the kLa follows the phases).
+_TAGGED = {
+    "SettlingModel": {"interface": InterfaceSettling, "layered": LayeredSettling},
+    "SBRAeration": {"phases": SBRAeration},
+}
 
 
 @dataclass(frozen=True)

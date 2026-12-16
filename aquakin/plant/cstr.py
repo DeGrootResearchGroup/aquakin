@@ -295,18 +295,9 @@ class Aeration:
                 f"Aeration requires exactly one of kla=, do_setpoint= or kla_signal=; "
                 f"got {' and '.join(given)}."
             )
-        if self.saturation_model not in _SATURATION_MODELS:
-            raise ValueError(
-                f"Unknown saturation_model '{self.saturation_model}'; choose "
-                f"from {sorted(_SATURATION_MODELS)}."
-            )
+        check_transfer_corrections(self)
         if self.kla is not None and self.kla < 0.0:
             raise ValueError(f"Aeration kla must be >= 0, got {self.kla}.")
-        for name in ("alpha", "beta", "pressure_factor"):
-            if getattr(self, name) < 0.0:
-                raise ValueError(f"Aeration {name} must be >= 0, got {getattr(self, name)}.")
-        if self.kla_theta <= 0.0:
-            raise ValueError(f"Aeration kla_theta must be > 0, got {self.kla_theta}.")
         if not self.kla_min <= self.kla_max:
             raise ValueError(
                 f"Aeration kla_min ({self.kla_min}) must not exceed kla_max ({self.kla_max})."
@@ -334,6 +325,36 @@ class Aeration:
         if self.kla_signal is not None:
             return self.kla_signal
         return _aeration_signal_name(self.controller_id(unit_name))
+
+
+def check_transfer_corrections(spec) -> None:
+    """Refuse an unknown ``saturation_model``, a negative ``alpha``, ``beta`` or
+    ``pressure_factor``, and a ``kla_theta`` that is not positive.
+
+    The one check of the oxygen-transfer corrections, shared by
+    :class:`Aeration` and :class:`~aquakin.plant.sbr.SBRAeration`.
+
+    Parameters
+    ----------
+    spec : Aeration or SBRAeration
+        The settings; messages name its class.
+
+    Raises
+    ------
+    ValueError
+        If a correction is out of its range.
+    """
+    what = type(spec).__name__
+    if spec.saturation_model not in _SATURATION_MODELS:
+        raise ValueError(
+            f"Unknown saturation_model '{spec.saturation_model}'; choose "
+            f"from {sorted(_SATURATION_MODELS)}."
+        )
+    for name in ("alpha", "beta", "pressure_factor"):
+        if getattr(spec, name) < 0.0:
+            raise ValueError(f"{what} {name} must be >= 0, got {getattr(spec, name)}.")
+    if spec.kla_theta <= 0.0:
+        raise ValueError(f"{what} kla_theta must be > 0, got {spec.kla_theta}.")
 
 
 def _normalize_stripped(stripped, aerated_species: str) -> tuple | str:
@@ -570,6 +591,32 @@ def _declared_gases(aeration, model, unit_name: str) -> tuple:
     )
 
 
+def vectors_at_parameters(av: AerationVectors, do_sat, beta, alpha, pressure_factor):
+    """The aeration vectors with the oxygen saturation set to
+    ``do_sat * beta * pressure_factor`` and the process factor to ``alpha``.
+
+    How a tank's ``do_sat``, ``beta`` and ``alpha`` plant parameters enter its
+    aeration, shared by :class:`AerationUnit` and the SBR.
+
+    Parameters
+    ----------
+    av : AerationVectors
+        The vectors of an aerated tank (``o2_mask`` set).
+    do_sat, beta, alpha : float or jnp.ndarray
+        The parameter values.
+    pressure_factor : float
+        The spec's elevation factor on the saturation.
+
+    Returns
+    -------
+    AerationVectors
+    """
+    o2 = av.o2_mask
+    assert o2 is not None, "build_aeration_vectors sets it for an aerated tank"
+    sat_o2 = do_sat * beta * float(pressure_factor)
+    return replace(av, sat_vec=av.sat_vec * (1.0 - o2) + o2 * sat_o2, alpha=alpha)
+
+
 def aeration_transfer(
     av: AerationVectors, C, T_eff, signals, model, conditions=None, params=None, kla=None
 ):
@@ -778,47 +825,34 @@ class AerationUnit(FlowParameterized):
         """The aeration's parameters first -- the open-loop ``kla`` (none when the
         kLa is signal-driven), then ``alpha``, ``beta`` and ``do_sat`` in every
         mode (none for an unaerated tank) -- then the unit's own."""
-        return {**self._aeration_parameters(), **super()._setpoint_values()}
-
-    def _aeration_parameters(self) -> dict[str, float | str]:
-        """The aeration's parameters, in slot order: the open-loop ``kla`` (none
-        when the kLa is signal-driven), then ``alpha``, ``beta`` and ``do_sat``;
-        none for an unaerated tank. A unit that places them among its own
-        settings overrides this."""
+        own = super()._setpoint_values()
         if self.aeration is None:
-            return {}
+            return own
         kla = {"kla": self._av.kla_default} if self._open_loop else {}
-        return {**kla, **{k: getattr(self.aeration, k) for k in ("alpha", "beta", "do_sat")}}
+        factors = {k: getattr(self.aeration, k) for k in ("alpha", "beta", "do_sat")}
+        return {**kla, **factors, **own}
 
     def _vectors(self, params) -> AerationVectors:
         """The aeration vectors at the unit's parameter vector ``params`` (its own
         settings when ``None``): ``alpha``, and the oxygen saturation
         ``do_sat * beta * pressure_factor``, from the tank's parameters."""
-        av = self._av
         if self.aeration is None:
-            return av
-        o2 = av.o2_mask
-        assert o2 is not None, "build_aeration_vectors sets it for an aerated tank"
-        sat_o2 = (
-            self._setting("do_sat", params)
-            * self._setting("beta", params)
-            * float(self.aeration.pressure_factor)
-        )
-        return replace(
-            av,
-            sat_vec=av.sat_vec * (1.0 - o2) + o2 * sat_o2,
-            alpha=self._setting("alpha", params),
+            return self._av
+        return vectors_at_parameters(
+            self._av,
+            self._setting("do_sat", params),
+            self._setting("beta", params),
+            self._setting("alpha", params),
+            self.aeration.pressure_factor,
         )
 
-    def _kla(self, params, t=None):
+    def _kla(self, params):
         """The open-loop oxygen kLa: the tank's ``kla`` parameter from its slice
         of ``params``, the spec's ``kla`` when ``params`` is ``None`` or carries no
-        parameter block, and ``None`` when the kLa is not open loop. ``t`` is the
-        plant time, which a tank whose kLa follows a schedule (the SBR's phases)
-        reads; a tank aerated at one kLa ignores it."""
+        parameter block, and ``None`` when the kLa is not open loop."""
         return self._setting("kla", params) if self._open_loop else None
 
-    def aeration_term(self, C, inputs: dict, params, signals: dict | None, t=None):
+    def aeration_term(self, C, inputs: dict, params, signals: dict | None):
         """The aeration mass-transfer term ``dC/dt`` the unit's ``rhs`` adds,
         at the operating conditions the inputs and signals give.
 
@@ -832,9 +866,6 @@ class AerationUnit(FlowParameterized):
             The model's parameter vector.
         signals : dict or None
             The control-signal bus.
-        t : float or jnp.ndarray, optional
-            The plant time, needed only by a tank whose kLa follows a schedule
-            (see :meth:`_kla`).
 
         Returns
         -------
@@ -850,7 +881,7 @@ class AerationUnit(FlowParameterized):
             self.model,
             conditions,
             params,
-            self._kla(params, t),
+            self._kla(params),
         )
 
     @property
@@ -998,8 +1029,7 @@ class AerationUnit(FlowParameterized):
         Parameters
         ----------
         t : float or jnp.ndarray
-            Plant time, which selects the kLa of a tank aerated on a schedule
-            (the SBR's phases); a tank aerated at one kLa ignores it.
+            Plant time (unused: the aeration is not time-phased).
         state : jnp.ndarray
             The unit's state; its leading ``n_species`` entries are the
             concentrations aeration acts on.
@@ -1020,7 +1050,7 @@ class AerationUnit(FlowParameterized):
         n = self.model.n_species
         if self.aeration is None:
             return jnp.zeros((n,)), jnp.zeros((n,))
-        transfer = self.aeration_term(state[:n], inputs, params, signals, t)
+        transfer = self.aeration_term(state[:n], inputs, params, signals)
         o2_mask = jnp.zeros((n,)).at[self.model.species_index[self.aeration.species]].set(1.0)
         return transfer * o2_mask, transfer * (1.0 - o2_mask)
 

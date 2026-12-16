@@ -41,6 +41,7 @@ from aquakin.plant import (
     PlantSensitivitySettings,
     PrimaryClarifier,
     Reagent,
+    SBRAeration,
     SBRPhase,
     SBRUnit,
     Sensor,
@@ -329,8 +330,10 @@ def _takacs_state(plant):
 
 
 def _aerated_sbr(m, **s):
-    """A continuously fed SBR aerating ``A`` in its react phase."""
+    """A continuously fed SBR aerating ``A`` in its react phase, with ``alpha``
+    and ``beta`` off 1."""
     react_kla = s.pop("react_kla", 2.0)
+    aeration = SBRAeration(alpha=s.pop("alpha", 0.8), beta=s.pop("beta", 0.95))
     phases = [
         SBRPhase("fill", 5.0, feed=True),
         SBRPhase("react", 10.0, kla=react_kla),
@@ -353,6 +356,7 @@ def _aerated_sbr(m, **s):
             "feed": "continuous",
             "oxygen_species": "A",
             "do_sat": 4.0,
+            "aeration": aeration,
             **s,
         },
     )
