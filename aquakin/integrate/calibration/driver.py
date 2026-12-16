@@ -12,6 +12,7 @@ import numpy as np
 from aquakin.integrate._config import (
     FORWARD_STABLE_DIFF,
     FORWARD_THROUGH_SOLVE_DIFF,
+    GAUSS_NEWTON_OPTIMIZER,
     STABLE_REVERSE_DIFF,
 )
 from aquakin.integrate.calibration.coords import _ic_theta_from_pools
@@ -69,7 +70,7 @@ def _fit_ad_selectors(diff: DifferentiationConfig) -> tuple[str, str]:
             f"{FORWARD_STABLE_DIFF} is "
             "incompatible: the stable discrete adjoint is reverse-only. Use "
             f"{FORWARD_THROUGH_SOLVE_DIFF} (forward-mode through the solve, with "
-            "optimizer=aquakin.OptimizerConfig(method='gauss_newton')) or "
+            f"{GAUSS_NEWTON_OPTIMIZER}) or "
             f"{STABLE_REVERSE_DIFF} (cap-free reverse-mode)."
         )
     return diff.mode, gradient
