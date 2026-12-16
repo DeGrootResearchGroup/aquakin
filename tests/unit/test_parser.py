@@ -233,7 +233,7 @@ def test_trailing_tokens():
 def test_empty_or_whitespace_expression_is_parse_error(expr):
     """An empty or whitespace-only expression has no primary, so the parser hits
     EOF in `_primary` and raises rather than returning None."""
-    with pytest.raises(ParseError, match="Unexpected token '' at position"):
+    with pytest.raises(ParseError, match="got the end of the expression in expression"):
         parse_rate_expression(expr)
 
 
@@ -445,3 +445,30 @@ def test_a_too_deep_rate_expression_is_a_parse_error_with_a_position(text):
     with pytest.raises(ParseError, match="nested too deeply") as info:
         parse_rate_expression(text)
     assert 0 < info.value.position < len(text)
+
+
+@pytest.mark.parametrize(
+    "text, position",
+    [("1 +", 3), ("", 0), ("k * (", 5)],
+)
+def test_the_text_running_out_says_the_end_of_the_expression(text, position):
+    """The rate language named the end-of-text token by its empty value
+    (``Unexpected token ''``), where the time, control-law and measure languages
+    say "the end of the expression" through the shared ``describe`` (#1423)."""
+    with pytest.raises(ParseError) as info:
+        parse_rate_expression(text)
+    assert str(info.value) == (
+        f"Expected a number, a name, '[species]', '{{condition}}' or '(' at position "
+        f"{position}, got the end of the expression in expression {text!r}"
+    )
+    assert info.value.position == position
+
+
+def test_an_unknown_rate_function_gets_the_shared_did_you_mean():
+    """``sqrtt(1)`` got "Did you mean: sqrt?" in the time and control-law
+    languages and no hint in the rate language (#1423)."""
+    with pytest.raises(ParseError, match=r"loaded\. Did you mean: sqrt\?$"):
+        parse_rate_expression("sqrtt(1)")
+    with pytest.raises(ParseError) as info:
+        parse_rate_expression("zzz(1)")
+    assert "Did you mean" not in str(info.value)
