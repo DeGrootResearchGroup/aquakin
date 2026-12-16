@@ -11,7 +11,11 @@ import jax
 import jax.numpy as jnp
 
 from aquakin.integrate._common import check_finite_gradient
-from aquakin.integrate._config import FORWARD_THROUGH_SOLVE_DIFF, STABLE_REVERSE_DIFF
+from aquakin.integrate._config import (
+    FORWARD_THROUGH_SOLVE_DIFF,
+    GAUSS_NEWTON_OPTIMIZER,
+    STABLE_REVERSE_DIFF,
+)
 from aquakin.integrate.calibration.config import _resolve_laplace
 from aquakin.integrate.calibration.loss import _data_term
 from aquakin.integrate.calibration.multistart import _is_solve_failure
@@ -408,8 +412,7 @@ def _check_start_gradient(cfg: _FitConfig, bundle: _ObjectiveBundle, theta0):
         # Both remedies serve a reactor and a plant fit.
         remedy = (
             f"Pass {STABLE_REVERSE_DIFF} (cap-free reverse-mode, handled "
-            "internally), or "
-            'optimizer=aquakin.OptimizerConfig(method="gauss_newton") with '
+            f"internally), or {GAUSS_NEWTON_OPTIMIZER} with "
             f"{FORWARD_THROUGH_SOLVE_DIFF} (forward-mode, finite through a stiff "
             "solve). Neither needs diffrax or a dtmax cap in your code."
         )

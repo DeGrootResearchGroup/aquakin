@@ -291,6 +291,9 @@ FORWARD_DIFF = 'diff=aquakin.DifferentiationConfig(mode="forward")'
 FORWARD_THROUGH_SOLVE_DIFF = (
     'diff=aquakin.DifferentiationConfig(mode="forward", method="through_solve")'
 )
+#: The Gauss-Newton optimizer a forward-mode fit is advised to pair with
+#: :data:`FORWARD_THROUGH_SOLVE_DIFF`.
+GAUSS_NEWTON_OPTIMIZER = 'optimizer=aquakin.OptimizerConfig(method="gauss_newton")'
 #: The cap-free reverse-mode setting (the hand-written discrete adjoint).
 STABLE_REVERSE_DIFF = 'diff=aquakin.DifferentiationConfig(method="stable")'
 #: Forward mode with the stable method: the plant's augmented variational solve,
