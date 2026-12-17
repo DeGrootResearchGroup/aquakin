@@ -30,6 +30,7 @@ from aquakin.integrate._common import (
 from aquakin.integrate._config import (
     DTMAX_PLANT_INTEGRATOR,
     STABLE_REVERSE_DIFF,
+    refuse_stable_dtmax,
     stable_adjoint_step_budget,
 )
 from aquakin.integrate._solver import configured_solver
@@ -149,11 +150,7 @@ def _check_options(solve_options):
             "adjoint_trajectory is the stable discrete adjoint; pass "
             f"{STABLE_REVERSE_DIFF} (its default) or leave diff= out."
         )
-    if opts["integrator"].dtmax is not None:
-        raise ValueError(
-            "the stable discrete adjoint controls its own steps and takes no "
-            f"dtmax cap; drop {DTMAX_PLANT_INTEGRATOR}."
-        )
+    refuse_stable_dtmax(opts["integrator"].dtmax, DTMAX_PLANT_INTEGRATOR, offer_through_solve=False)
     return opts
 
 

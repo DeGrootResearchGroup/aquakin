@@ -61,7 +61,11 @@ from aquakin.integrate.calibration.problem import (
     _resolve_rate_bounds,
     _resolve_transforms,
 )
-from aquakin.integrate.calibration.sampling import _check_sampling_result, _run_sampler
+from aquakin.integrate.calibration.sampling import (
+    _check_fitted_on,
+    _check_sampling_result,
+    _run_sampler,
+)
 from aquakin.integrate.discrete_adjoint import _autonomize
 from aquakin.integrate.experiment_design import (
     _LARGER_IS_BETTER,
@@ -99,6 +103,7 @@ __all__ = [
     "_check_criterion",
     "_check_dataset",
     "_check_finite_entries",
+    "_check_fitted_on",
     "_check_profile_args",
     "_check_sampling_result",
     "_check_sigma_arg",

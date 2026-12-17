@@ -42,9 +42,13 @@ it builds on are in `.claude/rules/integration-calibrate.md`.
   `calibrate` arguments, so it cannot sample other data than were fitted.
 - The support is the fit's own `_optimizer_bounds`: a proposal outside it is
   rejected without a solve.
-- The reactor entry point rebuilds only the forward model from the reactor it
-  is given (forward solves, no adjoint); the plant entry point uses the
-  recorded `_PlantForwardModel`. Both call `_check_sampling_result` and
+- **Each entry point takes only the object the fit was given**, compared by
+  identity in the shared `_check_fitted_on` (owner's decision): another reactor
+  on the same model can carry other solver settings, so another density. The
+  reactor fit records it as `_ReactorForwardModel.fitted` (its `reactor` may be
+  the forward-adjoint copy). The reactor entry point rebuilds only the forward
+  model from that reactor (forward solves, no adjoint); the plant entry point
+  uses the recorded `_PlantForwardModel`. Both call `_check_sampling_result` and
   `_run_sampler`, which the plant takes from `integrate/seam.py`; dispatch is on
   the recorded forward model's type. Put new behaviour in those shared
   functions, not in an entry point.
