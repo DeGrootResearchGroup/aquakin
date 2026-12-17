@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from aquakin.integrate.calibration.config import SamplerConfig
-from aquakin.integrate.seam import _check_sampling_result, _run_sampler
+from aquakin.integrate.seam import _check_fitted_on, _check_sampling_result, _run_sampler
 from aquakin.plant.calibrate import _PlantForwardModel
 
 if TYPE_CHECKING:
@@ -78,6 +78,5 @@ def sample_posterior_plant(
             "This result comes from aquakin.calibrate; sample it with "
             "aquakin.sample_posterior(result, reactor)."
         )
-    if fm.plant is not plant:
-        raise ValueError("This result was calibrated on a different plant.")
+    _check_fitted_on(plant, fm.plant, "plant")
     return _run_sampler(result, fm, config, prior_space, progress)

@@ -387,6 +387,36 @@ def _ess_bulk(x: np.ndarray) -> float:
 # --- Entry points --------------------------------------------------------
 
 
+def _check_fitted_on(given: object, fitted: object, kind: str) -> None:
+    """Refuse to sample with an object other than the one the fit was given.
+
+    The sampled density is the fit's only when the forward solves run on the
+    fitted reactor or plant itself: another one, even on the same model, can
+    carry other solver settings and so give another density. The reactor and
+    plant entry points both call this, so "the fitted one" means the same
+    object for both.
+
+    Parameters
+    ----------
+    given : object
+        The reactor or plant passed to the sampler.
+    fitted : object
+        The one the fit was given.
+    kind : {"reactor", "plant"}
+        What they are, named in the message.
+
+    Raises
+    ------
+    ValueError
+        If ``given`` is not ``fitted``.
+    """
+    if given is not fitted:
+        raise ValueError(
+            f"This result was calibrated on a different {kind}; sample it with "
+            f"the {kind} the result was calibrated on, the one passed to the fit."
+        )
+
+
 def _check_sampling_result(result: CalibrationResult) -> _FitRecord:
     """Refuse a result the sampler cannot start from; return its fit record.
 
@@ -557,8 +587,8 @@ def sample_posterior(
         fitted). It supplies the problem (data, priors, transforms, bounds),
         the starting point and the proposal covariance.
     reactor : ConditionedReactor
-        The reactor the forward solves run on: the one calibrated, or one on
-        the same model with other solver settings.
+        The reactor the forward solves run on: the one passed to the fit that
+        returned ``result``.
     config : SamplerConfig, optional
         Chains, draws, warm-up and seed. Default ``SamplerConfig()``.
     prior_space : {"transformed", "physical"}, optional
@@ -585,8 +615,9 @@ def sample_posterior(
     ------
     ValueError
         If ``result`` did not come from a reactor fit with ``loss="nll"`` and a
-        Laplace posterior, ``reactor`` is on another model, or ``prior_space``
-        is not ``"transformed"`` or ``"physical"``.
+        Laplace posterior, ``reactor`` is on another model or is not the
+        reactor the result was calibrated on, or ``prior_space`` is not
+        ``"transformed"`` or ``"physical"``.
     """
     record = _check_sampling_result(result)
     problem = record.problem
@@ -598,5 +629,6 @@ def sample_posterior(
         raise ValueError(
             "reactor is on a different model from the one the result was calibrated on."
         )
+    _check_fitted_on(reactor, record.forward_model.fitted, "reactor")
     fm = _ReactorForwardModel(reactor, "jax_adjoint", 0, False)
     return _run_sampler(result, fm, config, prior_space, progress)

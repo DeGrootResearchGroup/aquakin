@@ -44,7 +44,12 @@ from aquakin.integrate._common import (
     forward_adjoint,
     with_adjoint,
 )
-from aquakin.integrate._config import FORWARD_THROUGH_SOLVE_DIFF, STABLE_REVERSE_DIFF
+from aquakin.integrate._config import (
+    DTMAX_REACTOR_SETTINGS,
+    FORWARD_THROUGH_SOLVE_DIFF,
+    STABLE_REVERSE_DIFF,
+    refuse_stable_dtmax,
+)
 from aquakin.integrate.calibration.config import (
     _VALID_LOSSES,
     FreeICConfig,
@@ -281,6 +286,8 @@ def calibrate(
         (the reactor's own integrator ``order`` or ``solver``: Kvaerno3 by
         default) whose backward is finite with no cap (batch reactors only; its gradient
         agrees with the capped ``through_solve`` path to the optimiser tolerance).
+        It controls its own steps, so a reactor carrying a ``dtmax`` cap is
+        refused with ``method="stable"``.
         ``mode="forward"`` uses ``jacfwd`` and builds a forward-capable reactor
         adjoint internally (forward-mode AD stays finite at any step -- the fix for
         a stiff model whose reverse adjoint overflows); pair it with
@@ -316,8 +323,7 @@ def calibrate(
     _check_start_args(optimizer)
     # diff.mode='forward' needs a forward-capable adjoint; build it internally so
     # diffrax never appears in user code.
-    if ad_mode == "forward":
-        reactor = with_adjoint(reactor, forward_adjoint())
+    solved_reactor = with_adjoint(reactor, forward_adjoint()) if ad_mode == "forward" else reactor
     if gradient == "stable_adjoint" and not hasattr(reactor, "conditions"):
         raise ValueError(
             f"{STABLE_REVERSE_DIFF} is implemented for batch reactors "
@@ -330,6 +336,8 @@ def calibrate(
             f"transport of a {type(reactor).__name__}; use the default reverse mode "
             f"or {FORWARD_THROUGH_SOLVE_DIFF}."
         )
+    if gradient == "stable_adjoint":
+        refuse_stable_dtmax(reactor.dtmax, DTMAX_REACTOR_SETTINGS)
 
     # Unpack the config objects into the internal knobs.
     point = _SweepPoint() if _sweep_point is None else _sweep_point
@@ -382,6 +390,10 @@ def calibrate(
         use_model_bounds=optimizer.use_model_bounds,
     )
     fm = _ReactorForwardModel(
-        reactor, gradient, cfg.stable_adjoint_max_steps, cfg.stable_adjoint_low_memory
+        solved_reactor,
+        gradient,
+        cfg.stable_adjoint_max_steps,
+        cfg.stable_adjoint_low_memory,
+        fitted_reactor=reactor,
     )
     return _run_fit(problem, fm, cfg, optimizer, point.ic_start, progress)
