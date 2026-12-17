@@ -273,6 +273,30 @@ def test_a_shipped_model_is_saved_as_a_new_model_named_in_a_dialog(bsm1):
     assert ed.state.message.startswith("saved model asm1_bsm1")
 
 
+def test_the_matrix_shows_the_model_as_saved(bsm1):
+    ed, _, _ = bsm1
+    ed.open_model("asm1")
+    matrix = ed.state.model_matrix
+    assert [s["name"] for s in matrix["species"]][:2] == ["SI", "SS"]
+    assert matrix["species"][1]["units"] == "g_COD/m³"
+    decay = next(r for r in matrix["reactions"] if r["name"] == "decay_heterotrophs")
+    assert decay["rate"] == "rho_hetero_decay"
+    xs = [s["name"] for s in matrix["species"]].index("XS")
+    assert decay["cells"][xs] == {"text": "1 - f_P", "value": "0.92"}
+    assert not ed.state.model_matrix_open and ed.state.model_matrix_view == "written"
+
+    draft = _draft(ed)
+    i = _reaction(draft, "decay_heterotrophs")
+    j = next(k for k, e in enumerate(draft["reactions"][i]["stoichiometry"]) if e["species"] == "XS")
+    draft["reactions"][i]["stoichiometry"][j]["value"] = "1 - 2 * f_P"
+    ed.model_edited(draft)
+    assert ed.state.model_matrix is matrix  # an unsaved edit is not shown
+    ed.apply_model(draft)
+    ed.answer_model_dialog("save", "asm1_bsm1")
+    decay = next(r for r in ed.state.model_matrix["reactions"] if r["name"] == "decay_heterotrophs")
+    assert decay["cells"][xs] == {"text": "1 - 2 * f_P", "value": "0.84"}
+
+
 def test_a_project_model_is_saved_in_place_without_a_dialog(bsm1):
     ed, worker, path = bsm1
     ed.open_model("asm1")

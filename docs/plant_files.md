@@ -519,6 +519,9 @@ edit: an error appears under it with a caret at the character it is about, and
 an edited expression lists the species, parameters and conditions it uses. A
 rate naming a parameter the model lacks offers to add it. Reactions, species,
 conditions and the model's other blocks are edited in its YAML file.
+**Matrix** shows the model as saved as a Petersen matrix: a row per reaction, a
+column per species, each coefficient as written or, with **Values**, as its
+number at the default parameters, and each reaction's rate.
 
 **Apply** first loads and compiles the whole edited model, and writes nothing
 unless it is valid. A model of the project is edited in its own file (written

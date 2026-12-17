@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import jax.numpy as jnp
 
-from aquakin.core import introspect
+from aquakin.core import introspect, petersen
 from aquakin.core.declared_composition import DeclaredComposition
 from aquakin.core.gases import ModelGases
 from aquakin.core.hints import did_you_mean
@@ -127,6 +127,10 @@ class CompiledModel:
     # (row, col) cells; ``compute_stoich(params)`` scatters the dynamic
     # values onto the static base.
     stoich_dynamic: list[tuple[int, int, Callable]] = field(default_factory=list)
+    # Each reaction's coefficients ({species: text}) and rate as the file writes
+    # them (``auto`` unresolved, named expressions by name), for petersen_matrix.
+    stoichiometry_written: dict[str, dict[str, str]] = field(default_factory=dict)
+    rates_written: dict[str, str] = field(default_factory=dict)
     _stoich_dynamic_rows: jnp.ndarray | None = None
     _stoich_dynamic_cols: jnp.ndarray | None = None
     # Optional state-derived condition fields (e.g. a charge-balance pH).
@@ -928,10 +932,12 @@ class CompiledModel:
             self, params=params, electron_acceptor_cod=electron_acceptor_cod
         )
 
-    # The conservation audits are free functions in ``core.introspect``,
-    # bound here as methods; their docstrings are the public contract.
+    # The conservation audits (``core.introspect``) and the Petersen matrix
+    # (``core.petersen``) are free functions bound here as methods; their
+    # docstrings are the public contract.
     check_conservation = introspect.check_conservation
     check_nitrogen = introspect.check_nitrogen
+    petersen_matrix = petersen.petersen_matrix
 
 
 def _merge_derived(conditions: Mapping, produced: dict) -> dict:
