@@ -39,6 +39,7 @@ from aquakin.integrate._config import (
     FORWARD_THROUGH_SOLVE_DIFF,
     STABLE_REVERSE_DIFF,
     THROUGH_SOLVE_DIFF,
+    refuse_stable_dtmax,
     stable_adjoint_step_budget,
 )
 from aquakin.integrate._solver import (
@@ -676,13 +677,8 @@ def _validate_solve_args(self, *, events, event, integrator, forward_fast, gradi
     # an explicit dtmax cap alongside it is a usage error. Catching it here
     # keeps the later "auto" routing from silently treating dtmax as a request
     # to pin the jax_adjoint path.
-    if gradient == "auto" and integrator.dtmax is not None:
-        raise ValueError(
-            f"{STABLE_REVERSE_DIFF} forms its own discrete "
-            "adjoint and controls its own steps; do not also pass "
-            f"{DTMAX_PLANT_INTEGRATOR} (the stable method is "
-            f"cap-free). Use {THROUGH_SOLVE_DIFF} if you need the dtmax cap."
-        )
+    if gradient == "auto":
+        refuse_stable_dtmax(integrator.dtmax, DTMAX_PLANT_INTEGRATOR)
 
     if events is not None:
         if event is not None:
