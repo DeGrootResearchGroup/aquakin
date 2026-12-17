@@ -69,6 +69,27 @@ _STRATEGIES = {
 }
 
 
+# Settings whose catalogue type is too general to draw from (any string, any
+# units mapping), drawn from values the kind accepts: an influent's own clock
+# and declared units, which a constant pattern must keep across a second save.
+# The drawn plant runs on its model's days, and a clock that is the plant's own
+# is written as unset (the same feed), so only other clocks are drawn.
+_SETTING_STRATEGIES = {
+    ("influent", "time_unit"): st.sampled_from(["h", "min"]),
+    ("influent", "units"): st.sampled_from(
+        [{"t": "h"}, {"Q": "L/s"}, {"SS": "kg/m3"}, {"t": "min", "Q": "m3/h"}]
+    ),
+}
+
+
+def _strategy(kind, setting):
+    """The strategy a kind's setting is drawn from, or ``None`` when none is."""
+    if (kind, setting.name) in _SETTING_STRATEGIES:
+        return _SETTING_STRATEGIES[kind, setting.name]
+    make = _STRATEGIES.get(setting.type)
+    return None if make is None else make(setting)
+
+
 def _drawable(kind):
     """The optional settings of a kind whose values can be drawn: not one the
     base already sets, nor another member of a group of which the base sets
@@ -79,7 +100,10 @@ def _drawable(kind):
     return [
         s
         for s in k.settings
-        if not s.required and s.type in _STRATEGIES and s.name not in taken and applies(s.when, base)
+        if not s.required
+        and _strategy(kind, s) is not None
+        and s.name not in taken
+        and applies(s.when, base)
     ]
 
 
@@ -108,7 +132,10 @@ def _same(written, drawn):
 def _round_trip(kind, data):
     drawable = _drawable(kind)
     chosen = data.draw(st.lists(st.sampled_from(drawable), unique_by=lambda s: s.name)) if drawable else []
-    drawn = {s.name: data.draw(_STRATEGIES[s.type](s), label=s.name) for s in chosen}
+    drawn = {s.name: data.draw(_strategy(kind, s), label=s.name) for s in chosen}
+    # An influent's units["t"] sets its clock and wins over time_unit, so with
+    # both drawn the writer keeps the one that applies: no round-trip question.
+    assume(not ("time_unit" in drawn and "t" in (drawn.get("units") or {})))
     try:
         plant = Plant.from_spec(_spec(kind, {**_BASES[kind], **drawn}))
     except SpecError:
