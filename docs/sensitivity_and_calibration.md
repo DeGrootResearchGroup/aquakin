@@ -346,7 +346,7 @@ at the value the unit was built with:
 | `DosingUnit` | a fixed dose `flow` |
 | `HeadspaceDigesterUnit` | `kla`, `k_p` |
 | `StorageTank` | `output_flow`, or under level control `level_setpoint`, `level_gain`, `output_flow_bias` |
-| `SBRUnit` | `decant_flow`, `feed_flow` with `feed="storage"`, and with an aerated phase `do_sat` and each aerated phase's kLa (`"sbr.react.kla"`) |
+| `SBRUnit` | `decant_flow`, `feed_flow` with `feed="storage"`, and with an aerated phase `do_sat`, each aerated phase's kLa (`"sbr.react.kla"`), `alpha` and `beta` |
 | `UVUnit`, `ChlorineContactUnit` | `intensity`, `dose` |
 | `IdealThickener` | `target_tss_percent`, `tss_removal_percent` |
 | Reactors and digesters | the static temperature `T` (K), where nothing else sets it: a temperature carried by the inflow or a heat-balance state takes precedence |
