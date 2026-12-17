@@ -72,10 +72,10 @@ _STRATEGIES = {
 # Settings whose catalogue type is too general to draw from (any string, any
 # units mapping), drawn from values the kind accepts: an influent's own clock
 # and declared units, which a constant pattern must keep across a second save.
-# The drawn plant runs on its model's days, and a clock that is the plant's own
-# is written as unset (the same feed), so only other clocks are drawn.
+# The drawn plant runs on its model's days, so "d" is a clock the plant's own,
+# which the file keeps all the same.
 _SETTING_STRATEGIES = {
-    ("influent", "time_unit"): st.sampled_from(["h", "min"]),
+    ("influent", "time_unit"): st.sampled_from(["d", "h", "min"]),
     ("influent", "units"): st.sampled_from(
         [{"t": "h"}, {"Q": "L/s"}, {"SS": "kg/m3"}, {"t": "min", "Q": "m3/h"}]
     ),
@@ -133,9 +133,6 @@ def _round_trip(kind, data):
     drawable = _drawable(kind)
     chosen = data.draw(st.lists(st.sampled_from(drawable), unique_by=lambda s: s.name)) if drawable else []
     drawn = {s.name: data.draw(_strategy(kind, s), label=s.name) for s in chosen}
-    # An influent's units["t"] sets its clock and wins over time_unit, so with
-    # both drawn the writer keeps the one that applies: no round-trip question.
-    assume(not ("time_unit" in drawn and "t" in (drawn.get("units") or {})))
     try:
         plant = Plant.from_spec(_spec(kind, {**_BASES[kind], **drawn}))
     except SpecError:

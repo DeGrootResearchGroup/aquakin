@@ -1812,7 +1812,7 @@ def _influent(args: dict, base_dir, clock: str | None):
     if not lab:
         if fractions:
             raise ValueError("an influent's fractions apply to its lab measurements; set lab")
-        return _influent_feed(args, base_dir, clock)
+        return _declared_clock(_influent_feed(args, base_dir, clock), args)
     from aquakin.plant.characterize import LabRecord, characterize_lab
 
     if args.get("series") is not None or args.get("composition"):
@@ -1830,6 +1830,14 @@ def _influent(args: dict, base_dir, clock: str | None):
     composition = characterize_lab(args["model"], record.lab, record.fractions)
     feed = _influent_feed(args, base_dir, clock, composition)
     feed._aquakin_lab = record
+    return _declared_clock(feed, args)
+
+
+def _declared_clock(feed, args: dict):
+    """``feed``, recording the ``time_unit`` its settings declared (``None`` when
+    they declare none), so the spec writer writes it back even when it is the
+    plant's own clock."""
+    feed._aquakin_clock = args.get("time_unit")
     return feed
 
 
@@ -1912,6 +1920,32 @@ def _species_values(model, C, *, keep_zero=False) -> dict:
     }
 
 
+def aeration_field_unset(name: str, value) -> bool:
+    """Whether an aeration's field ``name`` holding ``value`` is left out of a spec.
+
+    A field added after plants were first saved (marked ``written_when_set``,
+    as ``kla_signal``, ``stripped`` and ``air`` are) is written only when set,
+    so a plant that does not use it saves, and fingerprints, as it did before.
+    The spec writer and the fingerprint both ask this, so a file that spells
+    such a field out empty (``stripped: []``) is the same plant as one that
+    leaves it out.
+
+    Parameters
+    ----------
+    name : str
+        An :class:`~aquakin.plant.cstr.Aeration` field.
+    value : object
+        Its plain value (``None``, an empty list or mapping when unset).
+
+    Returns
+    -------
+    bool
+        ``True`` when the field is ``written_when_set`` and ``value`` is empty.
+    """
+    when_set = {f.name for f in dataclasses.fields(Aeration) if f.metadata.get("written_when_set")}
+    return name in when_set and not value
+
+
 def _setting_value(s: Setting, value, *, model_ref=None, table_ref=None, full=False):
     """A unit attribute as the plain data of setting ``s``; ``ValueError`` if it has none.
 
@@ -1932,10 +1966,7 @@ def _setting_value(s: Setting, value, *, model_ref=None, table_ref=None, full=Fa
         out = {}
         for f in dataclasses.fields(value):
             v = _plain_records(getattr(value, f.name))
-            if f.metadata.get("written_when_set") and not v:
-                # A field added after plants were first saved: written only when
-                # set, so a plant that does not use it saves (and fingerprints)
-                # as it did before.
+            if aeration_field_unset(f.name, v):
                 continue
             if not full and f.default is not dataclasses.MISSING:
                 # The default as the aeration stores it (its normalization runs

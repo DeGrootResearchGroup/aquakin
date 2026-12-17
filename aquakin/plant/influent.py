@@ -292,6 +292,9 @@ class InfluentSeries:
     # The measurements it was characterized from (characterize.LabRecord), so a
     # spec stores them rather than the states derived from them.
     _aquakin_lab: LabRecord | None = field(default=None, init=False, repr=False, compare=False)
+    # The time_unit a flowsheet spec's entry declared, even the plant's own
+    # clock, so a save writes it back as the file had it.
+    _aquakin_clock: str | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.t.ndim != 1:
@@ -1011,6 +1014,8 @@ class InfluentExpression:
     clock: str | None = None
     # As on InfluentSeries: the measurements its composition was characterized from.
     _aquakin_lab: LabRecord | None = field(default=None, init=False, repr=False, compare=False)
+    # As on InfluentSeries: the time_unit a spec's entry declared.
+    _aquakin_clock: str | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.composition = dict(self.composition or {})
