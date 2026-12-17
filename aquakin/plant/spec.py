@@ -906,7 +906,9 @@ def _feed_entry(name, added, clock, refs) -> tuple[dict, dict]:
     from aquakin.plant.influent import InfluentExpression, written_clock
 
     own = written_clock(added)
-    own_clock = None if own == clock else own
+    # The feed's own clock is written when it is not the plant's, or when the
+    # entry it was read from declared it all the same, so the file keeps it.
+    own_clock = None if own == clock and added._aquakin_clock != own else own
     if isinstance(added, InfluentExpression):
         # A pattern is already the settings it was built from -- nothing is
         # sampled, so there is no table to write beside the spec.
@@ -921,7 +923,9 @@ def _feed_entry(name, added, clock, refs) -> tuple[dict, dict]:
                 sp: _scheduled(name, sp, v) for sp, v in (added.composition or {}).items()
             },
             "series": None,
-            "time_unit": None if "t" in units else own_clock,
+            # units["t"] sets the clock and wins over time_unit, which is then
+            # written only as the entry declared it.
+            "time_unit": added._aquakin_clock if "t" in units else own_clock,
             "units": units or None,
             "constants": dict(added.constants or {}),
         }, {}
@@ -1325,7 +1329,7 @@ def _canonical_settings(kind, settings: dict, where: str) -> dict:
     So that ``1000`` and ``1000.0`` (a hand edit, a JSON writer) are one plant.
     ``None`` values (unset; required ones too, in a draft) are kept as they are.
     """
-    from aquakin.plant.catalog import filled_value, validate_settings
+    from aquakin.plant.catalog import aeration_field_unset, filled_value, validate_settings
 
     try:
         validate_settings(kind, {k: v for k, v in settings.items() if v is not None})
@@ -1352,6 +1356,7 @@ def _canonical_settings(kind, settings: dict, where: str) -> dict:
                 if isinstance(x, (int, float)) and not isinstance(x, bool)
                 else x
                 for key, x in v.items()
+                if not aeration_field_unset(key, x)
             }
         elif t in ("records", "tagged"):
             # Every argument of every record, so a default left out and one

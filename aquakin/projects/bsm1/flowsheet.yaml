@@ -6,6 +6,7 @@ options:
   recycle_passes: 3
   recycle_tol: 1.0e-08
   recycle_max_passes: 100
+  temperature_model: algebraic
 models:
   asm1:
     source: shipped
@@ -47,7 +48,12 @@ units:
       SND: 6.95
       XND: 10.59
       SALK: 7.0
+    constants: {}
+    lab: null
+    fractions: null
     series: null
+    time_unit: null
+    units: null
   inlet_mix:
     kind: mixer
     input_port_names:
@@ -66,6 +72,7 @@ units:
       T: 293.15
     aeration: null
     output_port: out
+    size_parameters: false
   tank2:
     kind: cstr
     label: Anoxic zone 2
@@ -77,6 +84,7 @@ units:
       T: 293.15
     aeration: null
     output_port: out
+    size_parameters: false
   tank3:
     kind: cstr
     label: Aerobic zone 1
@@ -108,6 +116,7 @@ units:
       kla_theta: 1.024
       saturation_model: benson_krause
     output_port: out
+    size_parameters: false
   tank4:
     kind: cstr
     label: Aerobic zone 2
@@ -139,6 +148,7 @@ units:
       kla_theta: 1.024
       saturation_model: benson_krause
     output_port: out
+    size_parameters: false
   tank5:
     kind: cstr
     label: Aerobic zone 3
@@ -170,12 +180,15 @@ units:
       kla_theta: 1.024
       saturation_model: benson_krause
     output_port: out
+    size_parameters: false
   tank5_split:
     kind: setpoint_splitter
     model: asm1
     output_port_flows:
       internal_recycle: 55338.0
     remainder_port: to_clarifier
+    constants: {}
+    flow_signals: {}
   clarifier:
     kind: clarifier
     model: asm1
@@ -214,12 +227,16 @@ units:
     input_port: inlet
     overflow_port: overflow
     underflow_port: underflow
+    size_parameters: false
+    constants: {}
   underflow_split:
     kind: setpoint_splitter
     model: asm1
     output_port_flows:
       ras: 18446.0
     remainder_port: waste
+    constants: {}
+    flow_signals: {}
 connections:
 - inlet_mix.out -> tank1.inlet
 - tank1.out -> tank2.inlet
