@@ -1828,18 +1828,26 @@ def _influent(args: dict, base_dir, clock: str | None):
         )
     record = LabRecord(lab=dict(lab), fractions=dict(fractions or {}))
     composition = characterize_lab(args["model"], record.lab, record.fractions)
-    feed = _influent_feed({**args, "composition": composition}, base_dir, clock)
+    feed = _influent_feed(args, base_dir, clock, composition)
     feed._aquakin_lab = record
     return feed
 
 
-def _influent_feed(args: dict, base_dir, clock: str | None):
+def _influent_feed(
+    args: dict, base_dir, clock: str | None, composition: dict[str, Any] | None = None
+):
     """An influent from its settings, its ``t`` and ``Q`` read on its own
     ``time_unit``, else on ``clock`` (the plant's): the one reading the spec
-    writer (``spec._influent_entry``) writes for."""
+    writer (``spec._influent_entry``) writes for. ``composition``, when given,
+    replaces the settings' own (a lab feed's characterized states)."""
     from pathlib import Path
 
-    from aquakin.plant.influent import InfluentSeries, declare_clock, read_influent_table
+    from aquakin.plant.influent import (
+        InfluentSeries,
+        declare_clock,
+        read_influent_table,
+        written_as_record,
+    )
 
     units = args.get("units")
     # The precedence InfluentExpression gives its own clock: a declared unit of
@@ -1855,26 +1863,27 @@ def _influent_feed(args: dict, base_dir, clock: str | None):
         if not path.is_absolute() and base_dir is not None:
             path = Path(base_dir) / path
         return declare_clock(read_influent_table(path, args["model"]), time_unit)
-    composition = args.get("composition", {})
-    # Any expression among the values makes the whole feed a pattern (as do
-    # constants, which only a pattern reads, and which it refuses unread); a feed
-    # of plain numbers keeps building the sampled constant series it always did,
-    # so every existing spec is read bit-identically.
-    values = (args["Q"], args.get("T"), *composition.values())
-    if args.get("constants") or any(is_time_expression(v) for v in values):
+    species: dict[str, Any] = args.get("composition", {}) if composition is None else composition
+    # Settings in the form a constant record is written in build that sampled
+    # series, exactly as they always did, so every such spec reads
+    # bit-identically; any others (an expression, constants, a clock or units of
+    # their own) are a pattern's, and build one, so a constant pattern reads
+    # back as the pattern it was written from. A lab feed is judged by
+    # its own settings, not the states characterized from them.
+    if not written_as_record(args):
         from aquakin.plant.influent import InfluentExpression
 
         return InfluentExpression(
             args["model"],
             Q=args["Q"],
-            composition=composition,
+            composition=species,
             T=args.get("T"),
             units=units,
             time_unit=time_unit,
             constants=args.get("constants") or None,
         )
     series = InfluentSeries.constant(
-        args["model"], Q=args["Q"], T=args.get("T"), units=units, **composition
+        args["model"], Q=args["Q"], T=args.get("T"), units=units, **species
     )
     return declare_clock(series, time_unit)
 
