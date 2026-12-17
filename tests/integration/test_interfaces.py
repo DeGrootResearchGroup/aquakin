@@ -286,6 +286,7 @@ def test_plant_feeds_digester_pH_to_interface():
     from aquakin.plant.bsm.bsm2 import (
         BSM2_CONSTANT_INFLUENT_T,
         bsm2_asm1_model,
+        bsm2_asm1_parameter_vector,
         bsm2_constant_influent,
         bsm2_parameters,
         build_bsm2,
@@ -312,9 +313,12 @@ def test_plant_feeds_digester_pH_to_interface():
     inlet_C = inlet[plant.units["digester"].input_ports[0]].C
     sludge = all_outputs[("sludge_mix", "out")]
     iface = ASM1toADM1(source_model=asm1, target_model=adm1)
+    # The plant gives the interface the run's parameters (BSM2's i_XB, say), so
+    # the references translate with the same ones.
+    run = (bsm2_asm1_parameter_vector(asm1), adm1.default_parameters())
     sic_plant = float(inlet_C[di["S_IC"]])
-    sic_fb = float(iface.translate(sludge.C, digester_pH=dig_pH)[di["S_IC"]])
-    sic_fixed = float(iface.translate(sludge.C)[di["S_IC"]])
+    sic_fb = float(iface.translate_with_parameters(sludge.C, *run, digester_pH=dig_pH)[di["S_IC"]])
+    sic_fixed = float(iface.translate_with_parameters(sludge.C, *run)[di["S_IC"]])
     # The plant feeds the digester pH (matches the fed-back translation) and so
     # differs materially from the fixed-pH_adm result.
     assert sic_plant == pytest.approx(sic_fb, rel=1e-9)
