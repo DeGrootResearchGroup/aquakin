@@ -732,3 +732,19 @@ def test_rate_root_refuses_what_is_not_one_inverse_volume(units):
     ws = check_rate_units(parse_rate_expression("k * [A]"), "R", species, params, {})
     assert [w.location for w in ws] == ["rate root"]
     assert "expected one inverse-volume factor (such as m3, L or dm3)" in ws[0].detail
+
+
+@pytest.mark.parametrize(
+    ("folded", "literal"),
+    [
+        ("k * [X]**-1", "k / [X]"),  # a negated exponent
+        ("k * [X]**(1/2)", "k * [X]**0.5"),  # a quotient of literals
+        ("k * [X]**(2-1) * [X]", "k * [X]**2"),  # a difference of literals
+    ],
+)
+def test_a_constant_exponent_is_folded_however_it_is_written(folded, literal):
+    """An exponent of literals only is folded to its value, as the rational
+    export folds it, so it gives the finding its plain spelling gives (#1423)."""
+    expected = _check(literal)
+    assert [w.location for w in expected] == ["rate root"]
+    assert _check(folded) == expected

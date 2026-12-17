@@ -1149,6 +1149,21 @@ def _influent_kind() -> UnitKind:
 _SPLITTER_IN = (PortRule("input", "fixed", names=("in",)),)
 
 
+#: The dosing unit's settings of its auto-wired PI controller, which only a
+#: feedback dose (``setpoint``) reads.
+_DOSING_FEEDBACK = (
+    "measured_species",
+    "sensor",
+    "controller",
+    "Kp",
+    "Ti",
+    "Tt",
+    "flow_offset",
+    "flow_min",
+    "flow_max",
+)
+
+
 def _sbr_kind() -> UnitKind:
     """The SBR: its ``feed`` mode is required (the class refuses it unset, listing
     the modes), the fill pump's flow applies with a storage or batch feed, and
@@ -1305,6 +1320,9 @@ def _build_kinds() -> dict[str, UnitKind]:
             "treatment",
             DosingUnit,
             exactly_one_of=[("flow", "setpoint", "flow_signal")],
+            # The PI controller's settings are read only under feedback; gain
+            # also scales a flow_signal, so it applies in two modes and stays.
+            overrides={name: {"when": {"setting": "setpoint"}} for name in _DOSING_FEEDBACK},
         ),
         _kind("uv", "UV disinfection", "treatment", UVUnit),
         _kind("chlorine_contact", "Chlorine contact tank", "treatment", ChlorineContactUnit),
