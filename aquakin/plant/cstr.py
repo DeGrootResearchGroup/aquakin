@@ -276,7 +276,7 @@ class Aeration:
     pressure_factor: float = 1.0
     kla_theta: float = 1.024
     saturation_model: str = "benson_krause"
-    stripped: dict | tuple | str | None = None
+    stripped: dict | tuple | str | None = field(default=None, metadata={"written_when_set": True})
     air: dict | tuple | None = field(default=None, metadata={"written_when_set": True})
 
     def __post_init__(self) -> None:

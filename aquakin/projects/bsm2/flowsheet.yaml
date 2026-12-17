@@ -6,6 +6,7 @@ options:
   recycle_passes: 3
   recycle_tol: 1.0e-08
   recycle_max_passes: 100
+  temperature_model: algebraic
 models:
   asm1_bsm2:
     source: models/asm1_bsm2.yaml
@@ -30,7 +31,12 @@ units:
       SND: 5.6516
       XND: 16.1298
       SALK: 7.0
+    constants: {}
+    lab: null
+    fractions: null
     series: null
+    time_unit: null
+    units: null
   front_mix:
     kind: mixer
     input_port_names:
@@ -57,6 +63,8 @@ units:
     - XND
     effluent_port: effluent
     sludge_port: underflow
+    size_parameters: false
+    constants: {}
   as_mix:
     kind: mixer
     input_port_names:
@@ -73,6 +81,7 @@ units:
         SS: 400000.0
     flow: 2.0
     setpoint: null
+    flow_signal: null
     measured_species: null
     sensor: null
     controller: null
@@ -95,6 +104,7 @@ units:
       T: 288.15
     aeration: null
     output_port: out
+    size_parameters: false
   tank2:
     kind: cstr
     model: asm1_bsm2
@@ -105,6 +115,7 @@ units:
       T: 288.15
     aeration: null
     output_port: out
+    size_parameters: false
   tank3:
     kind: cstr
     model: asm1_bsm2
@@ -134,8 +145,8 @@ units:
       pressure_factor: 1.0
       kla_theta: 1.024
       saturation_model: benson_krause
-      stripped: []
     output_port: out
+    size_parameters: false
   tank4:
     kind: cstr
     model: asm1_bsm2
@@ -165,8 +176,8 @@ units:
       pressure_factor: 1.0
       kla_theta: 1.024
       saturation_model: benson_krause
-      stripped: []
     output_port: out
+    size_parameters: false
   tank5:
     kind: cstr
     model: asm1_bsm2
@@ -196,14 +207,16 @@ units:
       pressure_factor: 1.0
       kla_theta: 1.024
       saturation_model: benson_krause
-      stripped: []
     output_port: out
+    size_parameters: false
   tank5_split:
     kind: setpoint_splitter
     model: asm1_bsm2
     output_port_flows:
       internal_recycle: 61944.0
     remainder_port: to_settler
+    constants: {}
+    flow_signals: {}
   settler:
     kind: clarifier
     model: asm1_bsm2
@@ -242,12 +255,16 @@ units:
     input_port: inlet
     overflow_port: overflow
     underflow_port: underflow
+    size_parameters: false
+    constants: {}
   underflow_split:
     kind: setpoint_splitter
     model: asm1_bsm2
     output_port_flows:
       ras: 20648.0
     remainder_port: waste
+    constants: {}
+    flow_signals: {}
   thickener:
     kind: thickener
     model: asm1_bsm2
@@ -290,6 +307,7 @@ units:
     - S_gas_ch4
     - S_gas_co2
     output_port: effluent
+    size_parameters: false
   dewatering:
     kind: thickener
     model: asm1_bsm2
