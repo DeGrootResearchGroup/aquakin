@@ -1,8 +1,10 @@
 """The oxygen transfer a solved plant's aerated tanks delivered, and its energy.
 
 Each tank's kLa is rebuilt at every saved time: the fixed ``kla`` of an
-open-loop tank, or the controller's manipulated signal under DO control. The
-aeration energy is computed on it, by the blower model of an
+open-loop tank, the controller's manipulated signal under DO control, or the
+active phase's kLa of an SBR. Its volume is rebuilt the same way: a tank's fixed
+volume, or the liquid volume of a tank whose level varies. The aeration energy
+is computed on them, by the blower model of an
 :class:`~aquakin.plant.aeration_system.AerationSystem` or by the benchmark
 correlation ``AE = S_sat·V·kLa/1800``.
 """
@@ -16,18 +18,19 @@ from aquakin.plant.aeration_system import blower_airflow_total, blower_energy
 from aquakin.plant.balance import unit_terms
 from aquakin.plant.metrics import aeration_energy
 from aquakin.plant.sized import unit_volume
+from aquakin.plant.units import FixedVolumeUnit, LiquidVolumeUnit
 
 #: The dissolved-oxygen saturation of the benchmark aeration energy (g O₂/m³).
 DO_SATURATION = 8.0
 
 
 def mixed_reactors(plant) -> list:
-    """The activated-sludge reactor CSTRs (anoxic and aerated), in plant order.
+    """The activated-sludge reactors (anoxic and aerated), in plant order.
 
-    Identified by the CSTR-only ``aeration`` attribute (the digester and other
-    units lack it). All of them are mechanically mixed when unaerated, so the
+    The :class:`~aquakin.plant.cstr.AerationUnit` units: CSTRs, MBRs, IFAS
+    tanks and SBRs. They are mechanically mixed when unaerated, so the
     mixing-energy term needs the full set, not just the aerated tanks -- hence
-    ``require_volume=False`` (an MBR-style reactor need not declare a volume).
+    ``require_volume=False`` (an SBR has no fixed volume).
 
     Parameters
     ----------
@@ -45,11 +48,13 @@ def mixed_reactors(plant) -> list:
 def kla_history(plant, solution, params, tanks, *, process_water=False) -> jnp.ndarray:
     """Reconstruct each reactor's oxygen kLa at every saved time, ``(n_t, n_tanks)``.
 
-    Each tank's kLa is its :meth:`~aquakin.plant.cstr.AerationUnit.oxygen_kla`,
+    Each tank's kLa is its :meth:`~aquakin.plant.cstr.AerationUnit.oxygen_kla`
+    at the saved time,
     read on the oxygen species its own ``Aeration`` names (so a model calling
     oxygen ``SO2`` works as well as ASM1's ``SO``): 0 for an anoxic tank, the
     control signal times the tank's gain under DO control (via
-    :meth:`Plant.signals_at`), otherwise the open-loop ``kLa``, read from the
+    :meth:`Plant.signals_at`), the active phase's kLa for an SBR, otherwise the
+    open-loop ``kLa``, read from the
     tank's ``kla`` parameter in ``params`` (the spec's ``kla`` when ``params``
     is ``None``). That is the
     clean-water kLa, the one the blowers deliver, on which the blower / air-flow
@@ -78,7 +83,8 @@ def kla_history(plant, solution, params, tanks, *, process_water=False) -> jnp.n
     units = [plant.units[n] for n in tanks]
     params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
     unit_params = [plant._params_for_unit(n, params_full) for n in tanks]
-    if not any(unit.required_signals for unit in units):
+    controlled = any(unit.required_signals for unit in units)
+    if not controlled and not any(unit.time_phased for unit in units):
         # Every tank's kLa is fixed: one constant row, tiled over time.
         row = jnp.stack(
             [
@@ -89,14 +95,15 @@ def kla_history(plant, solution, params, tanks, *, process_water=False) -> jnp.n
         return jnp.broadcast_to(row, (n_t, len(tanks)))
 
     # Closed-loop DO control: the manipulated kLa comes from the control signal,
-    # reconstructed per saved state. vmap it over all times in one sweep instead
-    # of a per-step Python call to signals_at.
+    # reconstructed per saved state; an SBR's from the phase at the saved time.
+    # vmap it over all times in one sweep instead of a per-step Python call.
     def _row(t_i, state_row):
-        sig = plant.signals_at(t_i, state_row, params)
+        sig = plant.signals_at(t_i, state_row, params) if controlled else None
         return jnp.stack(
             [
                 jnp.asarray(
-                    unit.oxygen_kla(sig, process_water=process_water, params=p), dtype=float
+                    unit.oxygen_kla(sig, process_water=process_water, params=p, t=t_i),
+                    dtype=float,
                 )
                 for unit, p in zip(units, unit_params, strict=True)
             ]
@@ -107,7 +114,7 @@ def kla_history(plant, solution, params, tanks, *, process_water=False) -> jnp.n
 
 def _delivered_oxygen_kla_term(unit, t, state, inputs, signals, params):
     """A tank's delivered oxygen kLa, for :func:`~aquakin.plant.balance.unit_terms`."""
-    return unit.delivered_oxygen_kla(inputs, signals, params)
+    return unit.delivered_oxygen_kla(inputs, signals, params, t)
 
 
 def delivered_kla_history(plant, solution, params, tanks) -> jnp.ndarray:
@@ -145,6 +152,93 @@ def delivered_kla_history(plant, solution, params, tanks) -> jnp.ndarray:
     return jnp.stack([jnp.asarray(per_unit[n], dtype=float) for n in tanks], axis=1)
 
 
+def tank_volumes(plant, solution, params, tanks) -> jnp.ndarray:
+    """Each tank's liquid volume (m³): ``(n_tanks,)`` when every tank has a
+    fixed volume, else ``(n_t, n_tanks)`` over the saved times.
+
+    A tank with a fixed volume (:class:`~aquakin.plant.units.FixedVolumeUnit`)
+    reads it from ``params`` (:func:`~aquakin.plant.sized.unit_volume`), and is
+    a constant column of the history; a tank whose level varies
+    (:class:`~aquakin.plant.units.LiquidVolumeUnit`, an SBR) reads it from its
+    saved states. The metric kernels take either shape.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant that was solved.
+    solution : PlantSolution
+        The solution.
+    params : array_like or None
+        The run's parameter vector; ``None`` for the plant's defaults.
+    tanks : sequence of str
+        The tanks, by unit name.
+
+    Returns
+    -------
+    jnp.ndarray
+        The volumes, shape ``(len(tanks),)`` or ``(n_t, len(tanks))``.
+
+    Raises
+    ------
+    TypeError
+        When a tank has neither a fixed nor a liquid volume.
+    """
+    units = [plant.units[n] for n in tanks]
+    if all(isinstance(unit, FixedVolumeUnit) for unit in units):
+        return jnp.asarray([float(unit_volume(plant, n, params)) for n in tanks])
+    n_t = solution.t.shape[0]
+    params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
+    columns = []
+    for name, unit in zip(tanks, units, strict=True):
+        if isinstance(unit, FixedVolumeUnit):
+            columns.append(jnp.full((n_t,), float(unit_volume(plant, name, params))))
+        elif isinstance(unit, LiquidVolumeUnit):
+            p = plant._params_for_unit(name, params_full)
+            volume = unit.liquid_volume
+            states = jnp.asarray(solution.unit_state(name))
+            columns.append(jax.vmap(lambda row, v=volume, q=p: v(row, q))(states))
+        else:
+            raise TypeError(
+                f"'{name}' has neither a fixed volume nor a liquid volume, so its "
+                "aeration and mixing energy cannot be computed."
+            )
+    return jnp.stack(columns, axis=1)
+
+
+def mixed_volumes(plant, solution, params, tanks) -> jnp.ndarray:
+    """The volume of each tank that is stirred while it is not aerated (m³):
+    :func:`tank_volumes`, times each tank's
+    :meth:`~aquakin.plant.cstr.AerationUnit.mechanically_mixed` at each saved
+    time when a tank's mixing follows phases (an SBR left quiescent to settle).
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant that was solved.
+    solution : PlantSolution
+        The solution.
+    params : array_like or None
+        The run's parameter vector; ``None`` for the plant's defaults.
+    tanks : sequence of str
+        The tanks, by unit name.
+
+    Returns
+    -------
+    jnp.ndarray
+        Shape ``(len(tanks),)`` when every tank has a fixed volume and is always
+        mixed, else ``(n_t, len(tanks))``.
+    """
+    volumes = tank_volumes(plant, solution, params, tanks)
+    units = [plant.units[n] for n in tanks]
+    if not any(unit.time_phased for unit in units):
+        return volumes
+    t = jnp.asarray(solution.t_native)
+    mixed = jnp.stack(
+        [jax.vmap(unit.mechanically_mixed)(t) for unit in units], axis=1
+    )  # (n_t, n_tanks)
+    return volumes * mixed
+
+
 def plant_aeration_energy(plant, solution, params, t, reactors, aeration_system, do_saturation):
     """The aeration energy of ``reactors`` (kWh/d), the total air flow (m³/d,
     ``None`` without an ``aeration_system``), and their clean-water kLa history.
@@ -169,7 +263,7 @@ def plant_aeration_energy(plant, solution, params, t, reactors, aeration_system,
     t : jnp.ndarray
         The solution's times, in days, shape ``(n_t,)``.
     reactors : sequence of str
-        The tanks, by unit name; each declares a ``volume``.
+        The tanks, by unit name (:func:`tank_volumes` reads their volumes).
     aeration_system : AerationSystem or None
         The blowers; ``None`` for the benchmark correlation.
     do_saturation : float
@@ -183,7 +277,7 @@ def plant_aeration_energy(plant, solution, params, t, reactors, aeration_system,
         ``aeration_system``) and :func:`kla_history`'s clean-water kLa.
     """
     kla_hist = kla_history(plant, solution, params, reactors)
-    volumes = jnp.asarray([float(unit_volume(plant, n, params)) for n in reactors])
+    volumes = tank_volumes(plant, solution, params, reactors)
     if aeration_system is not None:
         AE = blower_energy(t, kla_hist, volumes, aeration_system)
         air_flow = blower_airflow_total(t, kla_hist, volumes, aeration_system)
