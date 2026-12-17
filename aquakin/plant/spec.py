@@ -418,13 +418,9 @@ def _model_fingerprint(path: Path) -> str:
 
 
 def _shipped_fingerprint(name: str) -> str:
-    from importlib.resources import files
+    from aquakin.schema.loader import model_fingerprint, shipped_model_text
 
-    from aquakin.schema.loader import model_fingerprint
-
-    return model_fingerprint(
-        (files("aquakin.models") / f"{name}.yaml").read_text(encoding="utf-8"), name
-    )
+    return model_fingerprint(shipped_model_text(name), name)
 
 
 def _shipped_names() -> set[str]:
