@@ -217,6 +217,20 @@ def test_build_bsm1_tss_must_settle():
         build_bsm1(settling_species=("XS", "XI"), tss_species=("XS", "XB_H"))
 
 
+def test_build_bsm1_refuses_a_takacs_settler_for_a_model_without_tss():
+    """A model with particulates but no suspended solids (minerals only, no TSS
+    state, none carrying COD) has no TSS for the Takács settler to settle: the
+    build refuses it with the shared TSS definition's error rather than building
+    a settler whose solids fractions divide by a zero TSS. The ideal clarifier,
+    which the docstring points to, needs no TSS and builds."""
+    model = aquakin.load_model("precipitation_struvite_calcite")
+    unaerated = {f"tank{i}": None for i in range(1, 6)}
+    with pytest.raises(ValueError, match="has no TSS species: no particulate of it carries COD"):
+        build_bsm1(model, aeration=unaerated)
+    ideal = build_bsm1(model, aeration=unaerated, use_takacs=False).units["clarifier"]
+    assert list(ideal.particulate_species) == ["X_struvite", "X_calcite"]
+
+
 # --- lumped_tss_weights ------------------------------------------------------------
 
 
