@@ -240,8 +240,8 @@ de-duplicate. **`rhs` and `mass_balance` both call `aeration_term`**.
 
 **Builders on other models.** `build_bsm1` and `build_a2o` take clarifier solids from
 `_constants.solids_species` (never a fixed list; it reads each species' `phase`, never its name), which
-must return the ASM1 constants unchanged for ASM1's particulates, so ASM1 stays bit-identical. The BSM1
-metrics (`derived_TSS`, `evaluate_bsm1`'s EQI) use the ASM1 species only.
+must return the ASM1 constants unchanged for ASM1's particulates, so ASM1 stays bit-identical. Every TSS
+(`derived_TSS`, `design.tss_of`, the measured `TSS` channel) reads `_constants.tss_weights`, the clarifiers' basis.
 
 **Shared numeric constants (`plant/_constants.py`).** Use `EPS_Q` for every weighted
 division guard and `SECONDS_PER_DAY` / `HOURS_PER_DAY` / `MINUTES_PER_DAY` for time

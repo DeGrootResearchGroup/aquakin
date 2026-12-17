@@ -75,7 +75,7 @@ KILLED = {"killed", "timeout", "segfault", "caught by type check"}
 RECORDED: dict[str, int] = {
     "aquakin.core.precedence": 1,
     "aquakin.plant.control_law": 1,
-    "aquakin.plant.measures": 32,
+    "aquakin.plant.measures": 29,
 }
 
 

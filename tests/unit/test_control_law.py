@@ -458,7 +458,7 @@ def test_a_law_s_value_is_a_float_and_it_keeps_its_text():
     [
         ("COD + TN", None, "tank4: the law reads COD, TN, but the controller senses no stream."),
         ("[SNH] + COD", None, "tank4: the law reads [SNH], COD, but the controller senses no stream."),
-        ("TSS", "adm1", "tank4: model 'adm1' has no TSS species (XTSS, XSS)"),
+        ("TSS", "simple_model", "tank4: model 'simple_decay' has no TSS species: no particulate of it carries COD"),
     ],
 )
 def test_a_law_reading_what_its_controller_cannot_sense_names_both(text, model, message, request):

@@ -41,21 +41,16 @@ import jax.numpy as jnp
 from jax.typing import ArrayLike
 
 from aquakin.plant._constants import (
-    ASM1_TSS_FACTOR,
-    ASM1_TSS_SPECIES,
     EPS_Q,
     HOURS_PER_DAY,
     SECONDS_PER_DAY,
     cod_content,
+    model_tss,
 )
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
 
-
-# ASM1 → TSS conversion (Copp 2002): TSS = 0.75 * (X_S + X_I + X_BH + X_BA + X_P).
-_TSS_FACTOR = ASM1_TSS_FACTOR
-_TSS_SPECIES = ASM1_TSS_SPECIES
 
 # EQI weighting factors (g pollutant / m³)⁻¹ of the updated BSM1 evaluation
 # (Alex et al. 2008), also used by BSM2. The original BSM1 evaluation (Copp 2002)
@@ -195,14 +190,23 @@ def time_average(integrand, t, axis: int = 0):
 
 
 def derived_TSS(C, model: CompiledModel | None = None) -> jnp.ndarray:
-    """Total suspended solids from ASM1 particulate species.
+    """Total suspended solids, on the clarifiers' basis.
 
-    ``TSS = 0.75 × (XS + XI + XB_H + XB_A + XP)``. Scalar for 1-D ``C``, a
-    leading-axis vector for 2-D ``C``. ``C`` may be a concentration array (with
-    an explicit ``model``) or a ``StreamSeries`` (model taken from it).
+    Each species weighs its :func:`~aquakin.plant._constants.tss_weights`
+    factor: for ASM1, ``TSS = 0.75 × (XS + XI + XB_H + XB_A + XP)`` (Copp
+    2002); a model with a TSS state (ASM2d, ASM3) weighs each particulate by
+    its own TSS factor; any other weighs each particulate carrying COD by 0.75.
+    Scalar for 1-D ``C``, a leading-axis vector for 2-D ``C``. ``C`` may be a
+    concentration array (with an explicit ``model``) or a ``StreamSeries``
+    (model taken from it).
+
+    Raises
+    ------
+    ValueError
+        If the model has no TSS species (no particulate carries COD).
     """
     C, model = _conc_model(C, model)
-    return _TSS_FACTOR * jnp.sum(C[..., _species_idx(model, _TSS_SPECIES)], axis=-1)
+    return model_tss(C, model)
 
 
 def derived_COD(C, model: CompiledModel | None = None) -> jnp.ndarray:

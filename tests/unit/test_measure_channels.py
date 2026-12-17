@@ -35,7 +35,11 @@ FAMILIES = {
     "asm3": {"NOx": {"SNOX"}, "TP": None, "TSS": {"XSS"}},
     "asm3_2step_n2o": {"NOx": {"SNO2", "SNO3"}, "TP": None},
     "asm3_biop": {"NOx": {"SNO"}},
-    "adm1": {"NOx": None, "TP": None, "TSS": None},
+    "adm1": {
+        "NOx": None,
+        "TP": None,
+        "TSS": {"X_c", "X_ch", "X_pr", "X_li", "X_su", "X_aa", "X_fa", "X_c4", "X_pro", "X_ac", "X_h2", "X_I"},
+    },
 }
 
 
@@ -290,12 +294,13 @@ def test_each_channel_s_species_flow_and_temperature_coefficients():
 
 
 def test_a_model_without_tss_says_how_to_give_it():
+    # Metal precipitates settle but carry no COD, so nothing counts as TSS.
     with pytest.raises(
         KeyError,
-        match=r"model 'adm1' has no TSS species \(XTSS, XSS\) and is not of the ASM1 family; "
-        r"give its TSS as Measure\('TSS', \{species: factor, \.\.\.\}\)",
+        match=r"model 'precipitation_metal_phosphate' has no TSS species: no particulate of it "
+        r"carries COD; give its TSS as Measure\('TSS', \{species: factor, \.\.\.\}\)",
     ):
-        measure_map(aquakin.load_model("adm1"), ("TSS",))
+        measure_map(aquakin.load_model("precipitation_metal_phosphate"), ("TSS",))
 
 
 def test_a_measure_naming_an_unknown_species_suggests_one():
