@@ -311,7 +311,6 @@ def _infer(node: ASTNode, ctx: _Ctx) -> Dimension | None:
 # Public: ``CompiledModel.time_unit`` reads the inverse-time token against it.
 TIME_TOKENS = {"d", "s", "h", "min"}
 _MASS_TOKENS = {*_PREFIXED_BASES, *_PREFIXED_SYMBOLS}
-_VOLUME_LITRE = "L"
 _LENGTH_TOKEN = "m"
 
 
@@ -531,7 +530,6 @@ __all__ = [
     "_PREFIXES",
     "_SUPERSCRIPT_TO_ASCII",
     "_TO_BASE",
-    "_VOLUME_LITRE",
     "_WORD_RE",
     "Dimension",
     "UnitWarning",

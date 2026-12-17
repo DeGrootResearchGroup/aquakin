@@ -145,11 +145,11 @@ optional hooks); these are the invariants around it.
   Other units (stateless units, the layered Takács settler) are read as streams,
   with an error that says so, never an `IndexError`.
 - **`plant.activated_sludge_reactors()` is the one definition of "the AS reactors"** (warm start, sizing, evaluation).
-- **Streams are recomputed from saved states, never stored in the solution.**
-  `plant.stream`, `plant.outputs_at`, `plant.derivative` and the RHS all go
-  through the one `_resolve_streams`. The sweep is vectorized over the saved
-  times and cached on the solution (`Plant._cached_streams`); do not add a
-  per-stream or per-time loop.
+- **Streams are recomputed from saved states, never stored in the solution.** `plant.stream`, `plant.outputs_at`,
+  `plant.derivative` and the RHS all go through the one `_resolve_streams`, vectorized over the saved times and
+  cached on the solution (`Plant._cached_streams`); do not add a per-stream or per-time loop.
+- **A result built from a solution (a `StreamSeries`, a restored `PlantSolution`) takes that solution's `time_unit`;
+  never let it fall back to the model's**: pass `_requested_time_unit` (`tests/unit/test_result_time_unit.py`).
 - **An evaluation finds a stream's role by its registered name** (`performance.ROLES`, effluent falling back to
   `effluent_endpoint`), never a unit's name (owner's decision, #1036); digester and dosing by Protocol. It never
   guesses a port: what is undeclared is left out and noted; `check_spec` warns via `missing_roles`.
