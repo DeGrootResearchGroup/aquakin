@@ -943,6 +943,7 @@ def _run_fisher(plant, folder: Path, study: _Study, params, y0, out: Path, progr
         params=params,
         mode=study.sensitivity,
         time_unit=study.time_unit,
+        transforms=dict(study.transforms) or None,
         progress=progress,
         **design_arguments(study),
     )
@@ -1075,6 +1076,7 @@ def _run_rank(plant, folder: Path, study: _Study, params, y0, out: Path, progres
         y0=y0,
         mode=study.sensitivity,
         time_unit=study.time_unit,
+        transforms=dict(study.transforms) or None,
         progress=progress,
         **design_arguments(study),
     )

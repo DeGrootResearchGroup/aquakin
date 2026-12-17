@@ -50,6 +50,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax.typing import ArrayLike
 
+from aquakin.core.constant_fold import constant_value
 from aquakin.core.context import CompileContext, resolve_param_key
 from aquakin.core.hints import did_you_mean
 from aquakin.core.model import CompiledModel
@@ -184,6 +185,9 @@ class _Fixed:
         ``temperature`` reads the rate constants with their temperature
         factors, as :meth:`CompiledModel.rates` does.
         """
+        folded = constant_value(node)
+        if folded is not None:
+            return folded
         ctx = CompileContext(
             species_index=self.model.species_index,
             param_index=self.model.param_index,

@@ -1094,3 +1094,23 @@ def test_an_influent_s_constants_are_edited_as_named_numbers(ui_catalog):
     assert [(e["name"], e["value"]) for e in row["value"]] == [("Q0", "18446"), ("A", "0.2")]
     _, settings = forms.read_rows(doc, "feed", rows)
     assert settings["constants"] == {"Q0": 18446.0, "A": 0.2}
+
+
+@pytest.mark.parametrize(
+    ("mode", "feedback"),
+    [({"flow": 2.0}, False), ({"flow_signal": "carbon_flow"}, False), ({"setpoint": 1.0}, True)],
+)
+def test_a_dosing_form_shows_the_controllers_settings_with_a_setpoint_only(ui_catalog, mode,
+                                                                         feedback):  # fmt: skip
+    """A fixed or signal-driven dose does not draw the PI controller's settings,
+    which it does not read, and reads them back unset; a feedback dose draws
+    them. ``gain`` scales a signal too, so every mode draws it (#1423)."""
+    pi = {"Kp", "Ti", "Tt", "flow_offset", "flow_min", "flow_max", "sensor", "controller",
+          "measured_species"}  # fmt: skip
+    unit = {"kind": "dosing", **mode, "Kp": 3.0}
+    doc = Flowsheet.from_spec(ui_catalog, {"format": 2, "name": "p", "units": {"dose": unit}})
+    rows = _rows(doc, "dose")
+    assert pi & set(rows) == (pi if feedback else set())
+    assert "gain" in rows
+    _, settings = forms.read_rows(doc, "dose", forms.rows_for(doc, "dose", _info))
+    assert ("Kp" in settings) is feedback

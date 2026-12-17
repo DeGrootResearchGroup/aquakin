@@ -180,7 +180,8 @@ JAX functions of `(p, tobs_list, C0_list)`; pools are linearized at each
 `C0`. The sigma/mask resolution (`_observation_noise`), the active
 priors (`_information_priors`) and `_resolve_transforms` are free helpers that
 `plant/identifiability.py`'s `plant_fisher_information` shares, so the reactor
-and plant matrices cannot drift. Likewise `profile.py`'s sweep is factored into
+and plant matrices cannot drift. The reactor `fisher_information` / `rank_experiments` take no `progress=` (one traced function, no host checkpoint between runs), and the plant-only `relative_sigma` / `sigma_floor` are documented on `Experiment.sigma`, deliberately.
+Likewise `profile.py`'s sweep is factored into
 `_check_profile_args` / `_cold_starts` / `_point_optimizer` / `_guarded` /
 `_profile_sweep` / `_profile_result` / `_PointProgress`, which `plant_profile_likelihood` reuses
 with `Plant.calibrate` as the inner fit; change them, not a copy. `optimize_experiment`
