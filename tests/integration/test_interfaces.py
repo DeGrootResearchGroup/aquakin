@@ -465,3 +465,35 @@ def test_apply_translator_gives_each_model_its_block_of_the_run(nets):
                                   a2d.translate(C, digester_pH=7.1))
     identity = IdentityTranslator(asm1)
     np.testing.assert_array_equal(apply_translator(identity, C, None, params_full, blocks), C)
+
+
+def _with_parameter_unit(model, name, unit):
+    import dataclasses
+
+    return dataclasses.replace(model, parameter_units={**model.parameter_units, name: unit})
+
+
+def test_interface_reads_a_nitrogen_content_in_the_unit_its_model_declares(nets):
+    """A content declared on another scale of the same measure is converted: an
+    ``i_XB`` of 80 g N/kg COD maps exactly as 0.08 g N/g COD does."""
+    asm1, adm1 = nets
+    asm1_kg = _with_parameter_unit(asm1, "i_XB", "g_N/kg_COD")
+    pa = asm1.default_parameters().at[asm1.param_index["i_XB"]].set(0.08)
+    pa_kg = pa.at[asm1.param_index["i_XB"]].set(80.0)
+    C = _anaerobic_feed(asm1)
+    np.testing.assert_allclose(
+        ASM1toADM1(asm1_kg, adm1).translate_with_parameters(C, pa_kg, None),
+        ASM1toADM1(asm1, adm1).translate_with_parameters(C, pa, None), rtol=1e-14)
+
+
+def test_interface_refuses_or_warns_on_a_nitrogen_content_unit_it_cannot_use(nets):
+    """A content declared in a unit of another quantity is refused when the
+    interface is built; one whose unit cannot be read is taken to be the
+    interface's unit, with a warning."""
+    asm1, adm1 = nets
+    with pytest.raises(ValueError, match="parameter 'N_aa' in 'g_N/m3', which cannot be converted"):
+        ADM1toASM1(_with_parameter_unit(adm1, "N_aa", "g_N/m3"), asm1)
+    with pytest.warns(UserWarning, match="cannot read the units 'furlongs'.*parameter 'N_I'"):
+        trans = ADM1toASM1(_with_parameter_unit(adm1, "N_I", "furlongs"), asm1)
+    C = adm1.default_concentrations()
+    np.testing.assert_array_equal(trans.translate(C), ADM1toASM1(adm1, asm1).translate(C))
