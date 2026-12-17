@@ -177,3 +177,33 @@ def test_a_gases_block_omitting_temperature_units_on_a_celsius_condition_warns()
     assert "Write 'temperature_units: celsius'" in found[0][1]
     data["gases"]["temperature_units"] = "celsius"
     assert _caught(data) == []
+
+
+def test_a_block_reading_a_condition_declared_in_a_non_temperature_unit_raises():
+    with pytest.raises(
+        ValueError,
+        match=r"precipitation: reads condition 'T' as a temperature, but it declares units 'm', which is not one",
+    ):
+        ModelSpec(**_precipitation(298.15, "m"))
+
+
+def test_a_block_on_its_own_default_scale_or_an_unstated_unit_has_no_temperature_finding():
+    """Omitting ``temperature_units`` is right when the condition is already on
+    the block's default scale; a condition with no declared unit is left to the
+    inferred-scale advisory, which a Celsius default does not trip."""
+    assert _caught(_precipitation(25.0, "degC")) == []
+    assert _caught(_precipitation(25.0, "")) == []
+
+
+def test_a_correction_or_block_without_its_temperature_condition_is_not_a_scale_finding(tmp_path):
+    """No condition, nothing to compare a scale against: the findings stay empty,
+    and an undeclared correction condition is refused when the model loads."""
+    data = _spec(20.0, 293.15)
+    data["reactions"][0]["parameters"]["mu"]["temperature"]["condition"] = "Tw"
+    assert _caught(data) == []
+    text = _MODEL.format(T_default=20.0, ref_T=293.15, T_units="").replace("ref_T: 293.15", "ref_T: 293.15, condition: Tw")
+    with pytest.raises(ValueError, match=r"reading the condition 'Tw', which the model does not declare"):
+        aquakin.load_model_from_file(write_yaml(tmp_path, text))
+    data = _precipitation(298.15, "K")
+    data["conditions"] = [c for c in data["conditions"] if c["name"] != "T"]
+    assert _caught(data) == []
