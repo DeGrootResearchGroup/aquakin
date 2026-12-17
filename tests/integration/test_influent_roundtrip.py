@@ -166,7 +166,8 @@ def test_a_shipped_flowsheet_reads_and_saves_its_influent_as_before(project):
     written = plant.to_spec()["units"]
     for name, entry in entries.items():
         assert type(plant._influents_added[name]) is _read_before(entry)
-        assert {key: written[name][key] for key in entry} == entry
+        # A setting a file holds as null is unset, as one to_spec leaves out is.
+        assert {key: written[name].get(key) for key in entry} == entry
         assert not any(v for key, v in written[name].items() if key not in entry)
 
 
