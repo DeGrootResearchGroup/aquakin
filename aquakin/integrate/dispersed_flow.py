@@ -55,6 +55,7 @@ from aquakin.integrate._common import (
     validate_t_eval,
 )
 from aquakin.integrate._config import SolverSettings
+from aquakin.integrate._solution import report_steady_convergence
 from aquakin.integrate._solver import (
     check_solve_result,
     solve_status,
@@ -115,6 +116,19 @@ class AxialFlowSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSolu
         :class:`TanksInSeries`.
     model : CompiledModel
         The model that produced this solution.
+    converged : bool, jnp.ndarray or None
+        From ``steady_state``: ``True`` if the scaled residual fell to ``tol``
+        within ``max_iter`` iterations. A ``False`` result is the last iterate,
+        not a steady profile. ``None`` for a time integration.
+    iterations : int, jnp.ndarray or None
+        From ``steady_state``: the iteration count. ``None`` for a time
+        integration.
+    residual : float, jnp.ndarray or None
+        From ``steady_state``: the final scaled residual
+        ``max_i |f_i| / max(|y_i|, floor_i)``, the floor the starting profile's
+        own scale. ``None`` for a time integration.
+        Under an outer ``jit`` trace, ``converged``, ``iterations`` and
+        ``residual`` are traced values, as for :meth:`aquakin.Plant.steady_state`.
     """
 
     t: jnp.ndarray
@@ -122,6 +136,9 @@ class AxialFlowSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSolu
     profile: jnp.ndarray
     x: jnp.ndarray
     model: CompiledModel
+    converged: bool | jnp.ndarray | None = None
+    iterations: int | jnp.ndarray | None = None
+    residual: float | jnp.ndarray | None = None
 
     def profile_named(self, species: str) -> jnp.ndarray:
         """Axial profile of one species over time.
@@ -495,13 +512,14 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
             sol._requested_time_unit = time_unit
         return sol
 
-    def _solution(self, t, profile) -> AxialFlowSolution:
+    def _solution(self, t, profile, **convergence) -> AxialFlowSolution:
         return AxialFlowSolution(
             t=t,
             C=self._read(profile),
             profile=profile,
             x=jnp.asarray(self.grid.centres),
             model=self.model,
+            **convergence,
         )
 
     def solve_sensitivity(
@@ -703,15 +721,22 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
         Returns
         -------
         AxialFlowSolution
-            With ``t = [inf]`` and one profile.
+            With ``t = [inf]``, one profile, and the iteration's ``converged``,
+            ``iterations`` and ``residual``. A result with ``converged=False``
+            is the last iterate, not a steady profile.
 
         Raises
         ------
         ValueError
             If an inlet value is an expression of time, or on the input
             errors of :meth:`solve`.
-        RuntimeError
-            If the iteration does not converge within ``max_iter``.
+
+        Warns
+        -----
+        RuntimeWarning
+            When the iteration stops without reaching ``tol``, with its
+            iteration count and residual. Not under an outer ``jit`` trace,
+            where ``converged`` is a traced value: read it from the result.
         """
         params, dispersion, fields = self._inputs(params, conditions)
         constants, expressions = self._inlet(inlet)
@@ -739,22 +764,24 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
         steady = cached_jitted_solver(
             cache_key, lambda: self._build_steady_solve(tol, max_iter, example), self.model
         )
-        state, residual, converged = steady(y0, params, dispersion, constants, fields)
-        try:
-            converged = bool(converged)
-        except jax.errors.ConcretizationTypeError:
-            converged = True  # traced under an outer jit: the flag cannot be read here
-        if not converged:
-            # Under ``jax.grad`` the residual carries a tangent; its value is concrete.
-            residual = float(jax.lax.stop_gradient(residual))
-            raise RuntimeError(
-                f"{type(self).__name__}.steady_state did not converge in {max_iter} "
-                f"iterations (scaled residual {residual:.3g} > tol={tol}). "
-                "Raise max_iter or start from a guess= nearer the steady profile; if the "
-                "residual has stalled (a species held at zero by the non-negativity "
-                "bound), loosen tol= instead."
-            )
-        return self._solution(jnp.asarray([jnp.inf]), state.reshape(y0.shape)[None])
+        state, converged, iterations, residual = steady(y0, params, dispersion, constants, fields)
+        converged, iterations, residual = report_steady_convergence(
+            converged,
+            iterations,
+            residual,
+            solver=f"{type(self).__name__}.steady_state",
+            tolerance=f"tol={tol:g}",
+            remedy="raise max_iter or start from a guess= nearer the steady profile; if "
+            "the residual has stalled (a species held at zero by the non-negativity "
+            "bound), loosen tol= instead.",
+        )
+        return self._solution(
+            jnp.asarray([jnp.inf]),
+            state.reshape(y0.shape)[None],
+            converged=converged,
+            iterations=iterations,
+            residual=residual,
+        )
 
     def _build_steady_solve(self, tol, max_iter, example=None):
         """Build the compiled steady-state solve; the geometry is baked in.
@@ -797,7 +824,7 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
                 scale_floor=steady_scale_floor(start),
                 nonneg=True,
             )
-            return result.state, result.residual, result.converged
+            return result.state, result.converged, result.iterations, result.residual
 
         return _steady
 

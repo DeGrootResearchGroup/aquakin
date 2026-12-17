@@ -226,6 +226,134 @@ def solids_species(model: CompiledModel) -> tuple[tuple[str, ...], tuple[str, ..
     return settling, tss
 
 
+def _cod_tss_species(model: CompiledModel) -> tuple[str, ...]:
+    """The TSS species of a model without a TSS state (:func:`solids_species`).
+
+    Raises
+    ------
+    ValueError
+        If none of the model's particulates carries COD (or it has none).
+    """
+    tss = solids_species(model)[1] if particulate_species(model) else ()
+    if not tss:
+        raise ValueError(
+            f"model '{model.name}' has no TSS species: no particulate of it carries COD"
+        )
+    return tss
+
+
+def tss_weights(model: CompiledModel) -> dict[str, float]:
+    """TSS per unit of each species that counts towards a model's suspended solids.
+
+    The one definition of TSS that the clarifiers, the sludge metrics
+    (:func:`~aquakin.plant.design.tss_of`), the effluent metrics
+    (:func:`~aquakin.plant.metrics.derived_TSS`) and the measured ``TSS``
+    channel share. A model that tracks its suspended solids as a state
+    (ASM2d, ASM3) weighs each particulate by its own TSS factor
+    (:func:`lumped_tss_weights`, the TSS state itself at 0); any other weighs
+    each of its TSS species (:func:`solids_species`) by the ASM1 COD-to-TSS
+    factor :data:`ASM1_TSS_FACTOR`, so ASM1 reads ``0.75 × (XS + XI + XB_H +
+    XB_A + XP)``.
+
+    On a model with a TSS state the measured ``TSS`` channel reads that state
+    (weight 1) rather than these weights. The two are one definition in two
+    forms: the weights are the ones under which every reaction changes the
+    state by exactly the weighted change of the particulates, so a state that
+    starts consistent with its particulates stays equal to their weighted sum.
+    The channel reads the state because that is what the model reports as its
+    TSS; the clarifier settles the particulates, so it needs their weights.
+    :func:`model_tss` evaluates the weights, keeping the Copp (2002) order of
+    operations for a model without a TSS state.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The model.
+
+    Returns
+    -------
+    dict of str to float
+        Weight per species, in model order (species not listed weigh 0).
+
+    Raises
+    ------
+    ValueError
+        If the model has no TSS state and none of its particulates carries COD,
+        or if its TSS state's weights are not determined
+        (:func:`lumped_tss_weights`).
+    """
+    if lumped_tss_state(model) is not None:
+        return lumped_tss_weights(model)
+    return dict.fromkeys(_cod_tss_species(model), ASM1_TSS_FACTOR)
+
+
+def model_tss(C, model: CompiledModel) -> jnp.ndarray:
+    """Total suspended solids of concentrations ``C`` of ``model``, by :func:`tss_weights`.
+
+    Parameters
+    ----------
+    C : jax.typing.ArrayLike
+        Concentrations, shape ``(..., n_species)``.
+    model : CompiledModel
+        The model ``C`` belongs to.
+
+    Returns
+    -------
+    jnp.ndarray
+        TSS, shape ``(...)``.
+
+    Raises
+    ------
+    ValueError
+        As :func:`tss_weights`.
+    """
+    if lumped_tss_state(model) is None:
+        # One factor for every TSS species, applied to their sum: the Copp
+        # (2002) expression's evaluation order, so BSM1 / BSM2 stay bit-identical.
+        idx = jnp.asarray([model.species_index[s] for s in _cod_tss_species(model)])
+        return ASM1_TSS_FACTOR * jnp.sum(jnp.asarray(C)[..., idx], axis=-1)
+    weights = tss_weights(model)
+    return tss_concentration(C, jnp.asarray([weights.get(s, 0.0) for s in model.species]))
+
+
+def tss_unit(model: CompiledModel) -> str:
+    """The unit TSS is in on a stream of ``model`` (:func:`tss_weights`).
+
+    A model with a TSS state measures it in that state's unit. Any other
+    converts COD to solids, so its TSS is in its TSS species' COD unit without
+    the COD (``kgCOD/m³`` gives ``kg/m3``, ``g_COD/m3`` gives ``g/m3``). A
+    model whose TSS species' units cannot be read, or disagree, is taken to be
+    in ``g/m3``, the ASM1 convention.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The model.
+
+    Returns
+    -------
+    str
+        The unit.
+
+    Raises
+    ------
+    ValueError
+        As :func:`tss_weights`, for a model with no TSS species.
+    """
+    from aquakin.utils.unit_parse import Dimension, parse_units
+
+    state = lumped_tss_state(model)
+    if state is not None:
+        return model.species_units.get(state, "")
+    units = set()
+    for s in _cod_tss_species(model):
+        dim = parse_units(model.species_units.get(s, ""))
+        if dim is not None:
+            solids = {token: power for token, power in dim.as_dict().items() if token != "COD"}
+            units.add(str(Dimension(solids)).replace("^", ""))
+    return units.pop() if len(units) == 1 else "g/m3"
+
+
 def _counts_as_cod_solid(species: str, units: str | None) -> bool:
     """Whether a particulate without composition data counts towards TSS.
 
