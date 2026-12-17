@@ -221,7 +221,7 @@ def test_models_are_listed_without_the_generator_scripts():
     assert "asm1" in names and "adm1" in names
     assert not any(n.startswith("_") for n in names)
     info = model_info("asm1")
-    assert info["conditions"] == [{"name": "T", "default": 293.15, "unit": ""}]
+    assert info["conditions"] == [{"name": "T", "default": 293.15, "unit": "K"}]
     assert info["species"][0]["name"] == "SI"
 
 

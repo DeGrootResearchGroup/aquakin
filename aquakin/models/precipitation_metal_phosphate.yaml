@@ -46,8 +46,8 @@ species:
   - {name: X_AlOH3, default_concentration: 1.0e-4, units: "mol/m3", description: "Gibbsite Al(OH)3 solid; small seed enables nucleation", phase: particulate}
 
 conditions:
-  - {name: T,  default: 293.15, description: "Temperature (K); 20 C water line."}
-  - {name: pH, default: 7.0,    description: "Operating pH (fixed)."}
+  - {name: T,  units: "K", default: 293.15, description: "Temperature (K); 20 C water line."}
+  - {name: pH, units: "-", default: 7.0,    description: "Operating pH (fixed)."}
 
 # Protect the supersaturation term from a transiently-negative ion state.
 clip_negative_states: true

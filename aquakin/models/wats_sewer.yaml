@@ -44,9 +44,9 @@ species:
 populations:
   - {name: H, biomass: X_BH, substrates: [S_B, S_VFA, X_S1, X_S2], description: "Ordinary heterotrophic organisms"}
 conditions:
-- {name: T, description: "Temperature (degC)", default: 20.0}
-- {name: A_V, description: "Biofilm area-to-volume ratio (m2/m3)", default: 56.7}
-- {name: X_BF, description: "Biofilm heterotrophic biomass (gCOD/m2)", default: 10.0}
+- {name: T, units: "degC", description: "Temperature (degC)", default: 20.0}
+- {name: A_V, units: "m2/m3", description: "Biofilm area-to-volume ratio (m2/m3)", default: 56.7}
+- {name: X_BF, units: "g_COD/m2", description: "Biofilm heterotrophic biomass (gCOD/m2)", default: 10.0}
 
 # --- State-derived pH via the differentiable charge-balance solver.
 speciation:

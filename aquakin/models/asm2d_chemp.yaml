@@ -43,7 +43,7 @@ species:
   - {name: X_FeOH3, default_concentration: 1.0e-6, units: "mol/m3", description: "Ferrihydrite Fe(OH)3 solid; small seed enables nucleation", phase: particulate, composition: {}}
 
 conditions:
-  - {name: pH, default: 7.0, description: "Operating pH (fixed)."}
+  - {name: pH, units: "-", default: 7.0, description: "Operating pH (fixed)."}
 
 # ASM2d's positivity limiter (threshold 1e-3, in each species' own units) does
 # not count the iron or the phosphate as depleted. Dissolved Fe3+ sits near its

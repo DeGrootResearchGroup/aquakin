@@ -50,12 +50,14 @@ species:
 
 conditions:
   - name: fluence_rate
+    units: "fluence_unit"
     description: >
       Effective 254 nm UV fluence rate at the cell. Units are user-defined;
       k_photo must match. A value of 1.0 yields a representative
       half-life of a few minutes at default constants.
     default: 1.0
   - name: OH_scavenging
+    units: "1/s"
     description: >
       Lumped pseudo-first-order OH consumption by background matrix
       (carbonate + DOC + ...), units s^-1. Same field name as the

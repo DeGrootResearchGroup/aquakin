@@ -53,7 +53,7 @@ RECORDED = {
     "aquakin/plant/signal_bus.py": 3,
     "aquakin/plant/spec.py": 1,
     "aquakin/plant/takacs.py": 2,
-    "aquakin/plant/temperature.py": 4,
+    "aquakin/plant/temperature.py": 2,
     "aquakin/plant/translators.py": 1,
     "aquakin/plant/units.py": 1,
     "aquakin/study/form.py": 0,

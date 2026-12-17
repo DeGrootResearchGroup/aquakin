@@ -129,7 +129,6 @@ optional hooks); these are the invariants around it.
   `dgsm` and `sobol_indices` jit the user's function. No `float()`, `np.asarray` or Python `if` on a
   `jnp`-built value in the solve path (`initial_state`, a `TemperatureModel`'s
   methods); Python scalars only for static layout data.
-- `plant.set_temperature` changes baked-in conditions, so it invalidates `_solve_cache`.
 - **Seed a plant through `plant.initial_state(overrides=...)` or the shipped
   `bsm1_warm_start` / `bsm2_warm_start`**, never by indexing the private
   `_state_layout`. BSM2 should always be warm-started: the digester's long
@@ -196,8 +195,9 @@ the swept stream in its `rhs`, so it senses any stream; a loop whose `sensor=` n
 or extend `_setpoint_values`). Read one with `self._setting(name, params, t)` in every path and report
 (which then takes `params`), never `self.<setting>`: the parameter is silently ignored there. Each has a case in
 `tests/integration/test_operating_parameters.py`. One written as an expression is not a parameter (its named `constants`,
-`NamedConstantsUnit`, are; `plant-solve.md` for the maps). A kinetic unit's static `T` is one: read static conditions
-with `_static_conditions(params)`, never `_condition_arrays`. An influent has `"<influent>.T_offset"` (if it carries
+`NamedConstantsUnit`, are; `plant-solve.md` for the maps). A kinetic unit's static `T` is one, in kelvin like every plant
+temperature: the model gets its own scale from `_static_conditions(params)` / `_model_T`, a kelvin reader
+`static_temperature_K(params)`, never `_condition_arrays` or `conditions["T"]` (the model's units). An influent has `"<influent>.T_offset"` (if it carries
 T), then its `constants` (`Plant._parameter_owners` lists every owner): **sample one at the run's `params`**
 (`flow_setpoint.influent_stream`, `plant_influent_over_times`, `influent_with_parameters`), never `series.at(t)`. **Sizes are opt-in** (`plant/sized.py`: `SizedUnit`, its `size_settings`, a `size_parameters: bool =
 False` field): read one with `self._size(name, params)` (the built value when off, bit-identical) and outside the unit

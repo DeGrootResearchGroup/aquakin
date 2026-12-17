@@ -72,7 +72,7 @@ species:                  # list of species
 conditions:               # list of condition fields (pH, T, light, ...)
   - name: <str>
     description: <str>
-    units: <str>                  # default "" (read by check_units only)
+    units: <str>                  # default ""; a temperature is "K" or "degC"
     default: <float>              # default 0.0
 
 parameters_reference: <str>   # source of every parameter without its own `reference`
@@ -222,11 +222,11 @@ among the model-level parameters. The `theta` parameter must be positive and
 cannot carry a temperature correction itself. Without `bounds` it gets
 `[1.0, 1.3]` when its value lies in that range, and without `units` it is
 labelled `"-"`. Its sensitivity is zero at `T = ref_T`, so estimating it needs
-data at a temperature other than `ref_T` (and data at two or more temperatures
-to estimate it together with the rate constant it scales).
-
-The correction applies to rate constants only. A parameter used in the
-stoichiometry, such as a yield, is never temperature-scaled.
+data away from `ref_T` (at two or more temperatures alongside the rate constant
+it scales). Only rate constants are corrected: a yield never is. `ref_T` is on
+its condition's scale: declare the condition's `units:` (`K` or `degC`) and a
+`ref_T` on the other scale is refused at load; with no unit, the scale is read
+from the condition's `default` and a mismatch is warned about.
 
 ## Named rate expressions
 

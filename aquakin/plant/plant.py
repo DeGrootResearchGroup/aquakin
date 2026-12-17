@@ -679,8 +679,8 @@ class Plant:
           agree, and a warning for a model whose time unit cannot be inferred;
         - species whose concentration basis a unit's constants fix (e.g. a
           settler's ``g/m3`` settling parameters) against the model's units;
-        - each model's own rate-expression check
-          (:meth:`CompiledModel.check_units`), as warnings.
+        - each model's rate-expression check (:meth:`CompiledModel.check_units`)
+          and a ``T`` condition with no temperature unit, as warnings.
 
         Comparisons are scale-aware (``mg/L`` matches ``g/m3``; ``kg/m3`` does
         not). Blank or unparseable units are skipped. Models that disagree on a

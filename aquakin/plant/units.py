@@ -262,6 +262,8 @@ class Unit(Protocol):
       signal), which keep the plant from caching its recycle maps.
     - :class:`SignalFlowUnit` (``flow_signal_names``) -- its flow rule reads the
       control-signal bus, so the recycle-flow solve supplies it.
+    - :class:`StaticTemperatureUnit` (``static_temperature_K``) -- has a static
+      operating temperature (kelvin), which seeds its heat-balance state.
     - :class:`TemperatureSettable` (``set_temperature``) -- its operating
       temperature can be set by :meth:`Plant.set_temperature`.
     - :class:`ReactionBalanceUnit` (``reaction_term`` / ``reaction_volumes`` /
@@ -705,6 +707,15 @@ class SignalFlowUnit(Protocol):
     """
 
     def flow_signal_names(self) -> tuple[str, ...]: ...
+
+
+@runtime_checkable
+class StaticTemperatureUnit(Protocol):
+    """A unit with a static operating temperature (the kinetic units), read in
+    kelvin whatever scale its model's ``T`` condition is on, so a heat-balance
+    temperature state is seeded from it."""
+
+    def static_temperature_K(self, params=None): ...
 
 
 @runtime_checkable

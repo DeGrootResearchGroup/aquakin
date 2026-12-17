@@ -20,7 +20,9 @@ the plant's parts declare, before any solve:
   fix (:class:`~aquakin.plant.units.AssumedUnits`, for a user-written unit that
   cannot convert) must be declared in that basis by the unit's model;
 - **models** -- each model's own rate-expression check
-  (:meth:`CompiledModel.check_units`), reported as warnings.
+  (:meth:`CompiledModel.check_units`), and a ``T`` condition that declares no
+  temperature unit (the plant hands every model its temperature on the scale
+  of that unit, kelvin when there is none), reported as warnings.
 
 Every comparison is scale-aware (:func:`aquakin.utils.units.units_match`), so
 ``mg/L`` matches ``g/m3`` but ``kg/m3`` does not. A unit that is blank or cannot
@@ -35,6 +37,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from aquakin.plant.units import AssumedUnits, UnitsAdvisoryUnit, unit_model
+from aquakin.utils.unit_convert import temperature_scale
 from aquakin.utils.units import units_match
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -147,6 +150,24 @@ def _model_time_warnings(model_units: dict) -> list:
     ]
 
 
+def _model_temperature_warnings(plant: Plant) -> list:
+    """A kinetic model reading ``T`` whose condition declares no temperature
+    unit: the plant keeps temperatures in kelvin and hands it kelvin, which is
+    wrong for a model written in degrees Celsius."""
+    return [
+        PlantUnitIssue(
+            "warning",
+            f"model '{net.name}'",
+            f"its 'T' condition declares no temperature unit "
+            f"({net.condition_units.get('T', '')!r}), so the plant hands it the "
+            f"temperature in kelvin; declare units: 'K' or 'degC' on the condition.",
+        )
+        for net in plant._ordered_models()
+        if "T" in net.conditions_required
+        and temperature_scale(net.condition_units.get("T", "")) is None
+    ]
+
+
 def _unit_species_issues(plant: Plant) -> list:
     issues = []
     for name in plant._insertion_order:
@@ -213,6 +234,7 @@ def check_plant_units(plant: Plant, *, include_models: bool = True) -> PlantUnit
     plant_time = plant.time_unit
     issues = time_unit_errors(plant)
     issues += _model_time_warnings(model_units)
+    issues += _model_temperature_warnings(plant)
     issues += _unit_species_issues(plant)
     issues += _unit_advisories(plant)
     if include_models:

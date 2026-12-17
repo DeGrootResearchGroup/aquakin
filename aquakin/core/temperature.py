@@ -78,6 +78,35 @@ def to_kelvin(T, units: str):
     return T + ZERO_CELSIUS if units == "celsius" else T
 
 
+def from_kelvin(T, units: str):
+    """A temperature in kelvin, on the scale a model's conditions carry it.
+
+    The inverse of :func:`to_kelvin`: a plant keeps every temperature in kelvin
+    and hands a model its own scale.
+
+    Parameters
+    ----------
+    T : scalar or array
+        The temperature in kelvin.
+    units : str
+        ``"celsius"`` or ``"kelvin"``: the scale of the model's condition.
+
+    Returns
+    -------
+    scalar or array
+        ``T - 273.15`` for ``"celsius"``, otherwise ``T`` itself (the same
+        object, so a kelvin model's arithmetic is unchanged).
+
+    Examples
+    --------
+    >>> round(from_kelvin(293.15, "celsius"), 12)
+    20.0
+    >>> from_kelvin(293.15, "kelvin")
+    293.15
+    """
+    return T - ZERO_CELSIUS if units == "celsius" else T
+
+
 def van_t_hoff_factor(T_kelvin, T_ref=T_REF_THERMO):
     """The van't Hoff exponent factor ``(1/T_ref - 1/T) / R``.
 

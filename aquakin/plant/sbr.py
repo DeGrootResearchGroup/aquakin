@@ -1061,9 +1061,10 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Couplin
 
     def _aeration_conditions(self, inputs: dict, signals: dict | None, params):
         """``(conditions, T)`` at the SBR's static conditions, where its kinetics
-        run (see the class docstring): the temperature at its ``T`` parameter."""
+        run (see the class docstring): the temperature at its ``T``
+        parameter, in kelvin (:meth:`static_temperature_K`)."""
         conditions = self._static_conditions(params)
-        return conditions, (conditions["T"][0] if "T" in conditions else None)
+        return conditions, self.static_temperature_K(params)
 
     def reaction_volumes(self, state: jnp.ndarray, params: jnp.ndarray):
         """The volume each species' reaction term acts in: the tank's current

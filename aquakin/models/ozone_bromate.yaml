@@ -56,6 +56,7 @@ conditions:
     units: "-"
     default: 7.5
   - name: OH_scavenging
+    units: "1/s"
     description: >
       Lumped pseudo-first-order OH consumption by background matrix
       (carbonate + DOC + ...), units s^-1. 5e4 s^-1 is typical of a

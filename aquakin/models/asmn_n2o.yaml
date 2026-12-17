@@ -89,9 +89,11 @@ populations:
 
 conditions:
   - name: T
+    units: "K"
     description: "Temperature (K). Sets the free ammonia and free nitrous acid equilibria and the AOB growth-rate correction."
     default: 293.15
   - name: pH
+    units: "-"
     description: "Operating pH (fixed). Sets the free ammonia and free nitrous acid fractions."
     default: 7.0
 
