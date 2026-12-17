@@ -214,7 +214,7 @@ def test_no_inflow_no_dynamics(asm1):
 def test_shared_asm1_constants_are_single_source(asm1):
     """Clarifier/Takács settling sets and the metrics TSS set come from the one
     shared constants module, so they cannot drift apart."""
-    from aquakin.plant import metrics
+    from aquakin.plant import _constants, metrics
     from aquakin.plant import takacs as takacs_mod
     from aquakin.plant._constants import (
         ASM1_SETTLING_SPECIES,
@@ -231,9 +231,9 @@ def test_shared_asm1_constants_are_single_source(asm1):
     # Takács TSS factors: the TSS species at the shared factor, XND at zero.
     assert {
         **dict.fromkeys(ASM1_TSS_SPECIES, ASM1_TSS_FACTOR), "XND": 0.0} == takacs_mod._DEFAULT_TSS_FACTORS
-    # Metrics reuses the same TSS set / factor object.
-    assert metrics._TSS_SPECIES is ASM1_TSS_SPECIES
-    assert metrics._TSS_FACTOR == ASM1_TSS_FACTOR
+    # Metrics reads the shared TSS definition, which on ASM1 is that set and factor.
+    assert metrics.model_tss is _constants.model_tss
+    assert _constants.tss_weights(asm1) == dict.fromkeys(ASM1_TSS_SPECIES, ASM1_TSS_FACTOR)
 
 
 # --------------------------------------------------------------------------
