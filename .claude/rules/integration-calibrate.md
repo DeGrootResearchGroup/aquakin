@@ -42,12 +42,11 @@ paths:
   `integrate/seam.py` (rule in `plant.md`).
 - **A saved fit** (`saved`): `CalibrationResult.save` and both calibrate study
   runners write through the one `save_calibration` (a plant study passes its
-  channel names as `outputs=`), so `load_calibration` reads every one; a
-  `fit.yaml` without `format` (an older plant study's) is refused there but
-  still read by the study readers. A new `CalibrationResult` field is saved and
-  read there, or `test_calibration_save.py` fails; a layout change raises `FORMAT`. `save`
-  names vectors by `problem.model`'s `param_index` / `species_index` / `models`,
-  which `_PlantParamNamespace` must offer as a `CompiledModel` does.
+  channel names as `outputs=`), so `load_calibration` reads every one; an older
+  plant study's `fit.yaml` (no `format`) is refused there but still read by the
+  study readers. A new field is saved and read there, or `test_calibration_save.py`
+  fails; a layout change raises `FORMAT`. `save` names vectors by `problem.model`'s
+  `param_index` / `species_index` / `models`, as `_PlantParamNamespace` must offer.
 
 ### The optimizer's objective scale
 
