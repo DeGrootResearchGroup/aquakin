@@ -31,7 +31,12 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.plant._constants import EPS_Q
-from aquakin.plant.aeration_history import DO_SATURATION, mixed_reactors, plant_aeration_energy
+from aquakin.plant.aeration_history import (
+    DO_SATURATION,
+    mixed_reactors,
+    mixed_volumes,
+    plant_aeration_energy,
+)
 from aquakin.plant.biogas import (
     digester_feed,
     digester_feed_temperature,
@@ -894,7 +899,7 @@ def _energy(run: _SolvedRun, settings: EvaluationSettings) -> dict:
     missing = [r for r in ("internal_recycle", "ras", "wastage") if r not in run.ev.roles]
     if missing:
         notes.append(f"pumping energy: no stream named {missing}; counted as no flow")
-    volumes = jnp.asarray([unit_volume(plant, n, run.params) for n in reactors])
+    volumes = mixed_volumes(plant, run.solution, run.params, reactors)
     me = mixing_energy(t, kla, volumes, _digester_volume(plant, run.params))
     total = ae + pe + me
     influent = _influent_flow(run)

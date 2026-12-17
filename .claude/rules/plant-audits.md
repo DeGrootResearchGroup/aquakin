@@ -173,7 +173,7 @@ paths:
   `AerationUnit.oxygen_transfer` returns its `aeration_term` (temperature
   correction and declared gases included) rather than rebuilding `kla*(sat-C)`. A variable-volume or
   time-phased unit must read its volume and phase from the `state` and `t` it
-  is given, through the same helper its `rhs` uses (the SBR's `_aeration`,
+  is given, through the same helper its `rhs` uses (the SBR's `aeration_term(..., t)`,
   `_phase_index`), so the balance integrates the term the solve did. **This is
   the tool that found the ADM1 nitrogen transcription error** (see the `adm1`
   model note).

@@ -596,7 +596,7 @@ def vectors_at_parameters(av: AerationVectors, do_sat, beta, alpha, pressure_fac
     ``do_sat * beta * pressure_factor`` and the process factor to ``alpha``.
 
     How a tank's ``do_sat``, ``beta`` and ``alpha`` plant parameters enter its
-    aeration, shared by :class:`AerationUnit` and the SBR.
+    aeration (:meth:`AerationUnit._vectors`, the SBR's included).
 
     Parameters
     ----------
@@ -756,6 +756,14 @@ class AerationUnit(FlowParameterized):
     each re-deriving them. A consumer sets ``self.aeration`` / ``self.model`` /
     ``self.name`` and calls :meth:`_setup_aeration` from its ``__post_init__``.
 
+    Every reader takes the spec from :meth:`_aeration_spec`, its kLa from
+    :meth:`_kla` and its operating temperature from :meth:`_aeration_conditions`,
+    so a unit that aerates by a schedule rather than one ``Aeration`` (the SBR,
+    whose kLa follows its phases and whose kinetics run at a static
+    temperature) overrides those three and shares the rest. Such a unit's kLa
+    depends on the time: it says so with :attr:`time_phased`, and every
+    reader takes the plant time ``t``, which a tank with one kLa ignores.
+
     An open-loop tank's fixed ``kla`` is a plant parameter, ``"<tank>.kla"``
     (a :class:`~aquakin.plant.flow_setpoint.FlowSetpoint` in the unit's
     flow-parameter block), so steady states, dynamic solves and calibration are
@@ -765,7 +773,9 @@ class AerationUnit(FlowParameterized):
     parameter.
     """
 
-    # Declared, not stored: the consuming unit's own fields.
+    # Declared, not stored: the consuming unit's own fields. The readers take
+    # the spec from _aeration_spec, which the SBR (whose own ``aeration`` is an
+    # SBRAeration) overrides.
     aeration: Aeration | None
     model: CompiledModel
     name: str
@@ -781,7 +791,7 @@ class AerationUnit(FlowParameterized):
         ``<tank>_aeration``); the sensor defaults to the tank, and the controller
         runs on the tank's model.
         """
-        aer = self.aeration
+        aer = self._aeration_spec
         if aer is None or not aer.is_closed_loop:
             return None
         assert aer.do_setpoint is not None, "a closed loop has a setpoint"
@@ -814,45 +824,90 @@ class AerationUnit(FlowParameterized):
         closed-loop signal map, the temperature-correction config) into
         ``self._av``. Call from ``__post_init__`` once ``aeration`` / ``model``
         / ``name`` are set."""
-        self._av = build_aeration_vectors(self.aeration, self.model, self.name)
+        self._av = build_aeration_vectors(self._aeration_spec, self.model, self.name)
+
+    @property
+    def _aeration_spec(self) -> Aeration | None:
+        """The ``Aeration`` the readers apply: the unit's ``aeration`` setting
+        (``None`` for an unaerated tank)."""
+        return self.aeration
 
     @property
     def _open_loop(self) -> bool:
         """Whether the tank is aerated at a fixed (open-loop) ``kla``."""
-        return self.aeration is not None and not self.aeration.reads_signal
+        spec = self._aeration_spec
+        return spec is not None and not spec.reads_signal
 
     def _setpoint_values(self) -> dict[str, float | str]:
-        """The aeration's parameters first -- the open-loop ``kla`` (none when the
-        kLa is signal-driven), then ``alpha``, ``beta`` and ``do_sat`` in every
-        mode (none for an unaerated tank) -- then the unit's own."""
-        own = super()._setpoint_values()
-        if self.aeration is None:
-            return own
+        """The aeration's parameters (:meth:`_aeration_setpoints`) first, then
+        the unit's own."""
+        return {**self._aeration_setpoints(), **super()._setpoint_values()}
+
+    def _aeration_setpoints(self) -> dict[str, float | str]:
+        """The aeration's parameters: the open-loop ``kla`` (none when the kLa
+        is signal-driven), then ``alpha``, ``beta`` and ``do_sat`` in every mode;
+        none for an unaerated tank."""
+        spec = self._aeration_spec
+        if spec is None:
+            return {}
         kla = {"kla": self._av.kla_default} if self._open_loop else {}
-        factors = {k: getattr(self.aeration, k) for k in ("alpha", "beta", "do_sat")}
-        return {**kla, **factors, **own}
+        factors = {k: getattr(spec, k) for k in ("alpha", "beta", "do_sat")}
+        return {**kla, **factors}
 
     def _vectors(self, params) -> AerationVectors:
         """The aeration vectors at the unit's parameter vector ``params`` (its own
         settings when ``None``): ``alpha``, and the oxygen saturation
         ``do_sat * beta * pressure_factor``, from the tank's parameters."""
-        if self.aeration is None:
+        spec = self._aeration_spec
+        if spec is None:
             return self._av
         return vectors_at_parameters(
             self._av,
             self._setting("do_sat", params),
             self._setting("beta", params),
             self._setting("alpha", params),
-            self.aeration.pressure_factor,
+            spec.pressure_factor,
         )
 
-    def _kla(self, params):
+    def _kla(self, params, t=None):
         """The open-loop oxygen kLa: the tank's ``kla`` parameter from its slice
         of ``params``, the spec's ``kla`` when ``params`` is ``None`` or carries no
-        parameter block, and ``None`` when the kLa is not open loop."""
+        parameter block, and ``None`` when the kLa is not open loop. The plant
+        time ``t`` is unused: the tank has one kLa."""
         return self._setting("kla", params) if self._open_loop else None
 
-    def aeration_term(self, C, inputs: dict, params, signals: dict | None):
+    @property
+    def time_phased(self) -> bool:
+        """Whether the aeration and the mixing follow a schedule in plant time
+        (an SBR's phases), so the kLa depends on ``t`` and not only on the
+        control signals and parameters, and the tank may be left unstirred.
+        False: the tank has one kLa, or its controller's, and is always mixed."""
+        return False
+
+    def mechanically_mixed(self, t) -> jnp.ndarray:
+        """1 where the tank is stirred while it is not aerated, 0 where it is
+        left quiescent, at plant time ``t``: the mixing-energy weight. 1: the
+        tank is always mixed.
+
+        Parameters
+        ----------
+        t : float or jnp.ndarray
+            Plant time (unused: the tank is always mixed).
+
+        Returns
+        -------
+        jnp.ndarray
+            Scalar, 0 or 1.
+        """
+        return jnp.asarray(1.0)
+
+    def _aeration_conditions(self, inputs: dict, signals: dict | None, params):
+        """``(conditions, T)``: the rate conditions and the temperature the
+        aeration term is corrected at, the unit's operating conditions
+        (``KineticUnit._operating_conditions``)."""
+        return self._operating_conditions(inputs, signals, params)
+
+    def aeration_term(self, C, inputs: dict, params, signals: dict | None, t=None):
         """The aeration mass-transfer term ``dC/dt`` the unit's ``rhs`` adds,
         at the operating conditions the inputs and signals give.
 
@@ -866,13 +921,16 @@ class AerationUnit(FlowParameterized):
             The model's parameter vector.
         signals : dict or None
             The control-signal bus.
+        t : float or jnp.ndarray, optional
+            The plant time, which sets the kLa of a unit whose kLa varies in
+            time (:attr:`time_phased`); unused otherwise.
 
         Returns
         -------
         jnp.ndarray
             Shape ``(n_species,)``, per the plant's time unit.
         """
-        conditions, T_op = self._operating_conditions(inputs, signals, params)
+        conditions, T_op = self._aeration_conditions(inputs, signals, params)
         return aeration_transfer(
             self._vectors(params),
             C,
@@ -881,7 +939,7 @@ class AerationUnit(FlowParameterized):
             self.model,
             conditions,
             params,
-            self._kla(params),
+            self._kla(params, t),
         )
 
     @property
@@ -909,7 +967,7 @@ class AerationUnit(FlowParameterized):
         return self._av.sat_vec
 
     def kla_vector(
-        self, signals: dict | None = None, *, process_water: bool = False, params=None
+        self, signals: dict | None = None, *, process_water: bool = False, params=None, t=None
     ) -> jnp.ndarray:
         """Per-species mass-transfer coefficient, shape ``(n_species,)``.
 
@@ -936,6 +994,9 @@ class AerationUnit(FlowParameterized):
         params : jnp.ndarray, optional
             The unit's parameter vector, which holds the open-loop ``kla`` and
             ``alpha`` parameters. ``None`` (default) reads the spec's.
+        t : float or jnp.ndarray, optional
+            The plant time, needed only when the kLa varies in time
+            (:attr:`time_phased`).
 
         Returns
         -------
@@ -952,10 +1013,12 @@ class AerationUnit(FlowParameterized):
                 f"'{self.name}' is under closed-loop aeration control, so its kLa "
                 "is the controller signal; pass the signal bus (plant.signals_at)."
             )
-        kla = clean_water_kla(self._av, signals, self.model, self._kla(params))
+        kla = clean_water_kla(self._av, signals, self.model, self._kla(params, t))
         return kla * self._vectors(params).alpha if process_water else kla
 
-    def oxygen_kla(self, signals: dict | None = None, *, process_water: bool = False, params=None):
+    def oxygen_kla(
+        self, signals: dict | None = None, *, process_water: bool = False, params=None, t=None
+    ):
         """The tank's oxygen kLa: the entry of :meth:`kla_vector` for the
         aerated species named by ``aeration.species`` (``"SO"`` in ASM1,
         ``"SO2"`` in ASM3-based models), or 0 for an unaerated tank.
@@ -970,16 +1033,20 @@ class AerationUnit(FlowParameterized):
             one (default ``False``; see :meth:`kla_vector`).
         params : jnp.ndarray, optional
             The unit's parameter vector (see :meth:`kla_vector`).
+        t : float or jnp.ndarray, optional
+            The plant time, needed only when the kLa varies in time
+            (:attr:`time_phased`).
 
         Returns
         -------
         jnp.ndarray
             Scalar oxygen kLa (1/time).
         """
-        if self.aeration is None:
+        spec = self._aeration_spec
+        if spec is None:
             return jnp.asarray(0.0)
-        kla = self.kla_vector(signals, process_water=process_water, params=params)
-        return kla[self.model.species_index[self.aeration.species]]
+        kla = self.kla_vector(signals, process_water=process_water, params=params, t=t)
+        return kla[self.model.species_index[spec.species]]
 
     @property
     def kla_temperature_corrected(self) -> bool:
@@ -988,7 +1055,7 @@ class AerationUnit(FlowParameterized):
         the operating temperature and not only on the control signals."""
         return self._av.temp_correct
 
-    def delivered_oxygen_kla(self, inputs: dict, signals: dict | None, params=None):
+    def delivered_oxygen_kla(self, inputs: dict, signals: dict | None, params=None, t=None):
         """The tank's oxygen kLa as its aeration term applies it: the
         clean-water kLa times ``alpha`` and, with the temperature correction on,
         ``kla_theta**(T - ref_T)`` at the operating temperature the inputs and
@@ -1002,17 +1069,21 @@ class AerationUnit(FlowParameterized):
             The control-signal bus, needed only when the kLa is signal-driven.
         params : jnp.ndarray, optional
             The unit's parameter vector (see :meth:`kla_vector`).
+        t : float or jnp.ndarray, optional
+            The plant time, needed only when the kLa varies in time
+            (:attr:`time_phased`).
 
         Returns
         -------
         jnp.ndarray
             Scalar process oxygen kLa (1/time).
         """
-        if self.aeration is None:
+        spec = self._aeration_spec
+        if spec is None:
             return jnp.asarray(0.0)
-        _conditions, T_op = self._operating_conditions(inputs, signals, params)
-        kla = delivered_kla(self._vectors(params), T_op, signals, self.model, self._kla(params))
-        return kla[self.model.species_index[self.aeration.species]]
+        _conditions, T_op = self._aeration_conditions(inputs, signals, params)
+        kla = delivered_kla(self._vectors(params), T_op, signals, self.model, self._kla(params, t))
+        return kla[self.model.species_index[spec.species]]
 
     def oxygen_transfer(
         self,
@@ -1029,7 +1100,7 @@ class AerationUnit(FlowParameterized):
         Parameters
         ----------
         t : float or jnp.ndarray
-            Plant time (unused: the aeration is not time-phased).
+            Plant time, which sets the kLa of a unit whose kLa varies in time.
         state : jnp.ndarray
             The unit's state; its leading ``n_species`` entries are the
             concentrations aeration acts on.
@@ -1048,10 +1119,11 @@ class AerationUnit(FlowParameterized):
             only. Both are zero for an unaerated tank.
         """
         n = self.model.n_species
-        if self.aeration is None:
+        spec = self._aeration_spec
+        if spec is None:
             return jnp.zeros((n,)), jnp.zeros((n,))
-        transfer = self.aeration_term(state[:n], inputs, params, signals)
-        o2_mask = jnp.zeros((n,)).at[self.model.species_index[self.aeration.species]].set(1.0)
+        transfer = self.aeration_term(state[:n], inputs, params, signals, t)
+        o2_mask = jnp.zeros((n,)).at[self.model.species_index[spec.species]].set(1.0)
         return transfer * o2_mask, transfer * (1.0 - o2_mask)
 
 

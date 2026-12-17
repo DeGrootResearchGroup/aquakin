@@ -1327,8 +1327,8 @@ class Plant:
     def activated_sludge_reactors(self, *, require_volume: bool = True) -> list[str]:
         """The activated-sludge reactor units (CSTR / MBR), in plant order.
 
-        Identified as an :class:`~aquakin.plant.cstr.AerationUnit` (a CSTR, MBR
-        or IFAS tank) -- the digester and the other volumed units are not.
+        Identified as an :class:`~aquakin.plant.cstr.AerationUnit` (a CSTR, MBR,
+        IFAS tank or SBR) -- the digester and the other volumed units are not.
         ``require_volume`` (the default) additionally requires a fixed volume
         (:class:`~aquakin.plant.units.FixedVolumeUnit`): warm-starts and sizing need
         the volume, whereas the mixing-energy term wants every mechanically
