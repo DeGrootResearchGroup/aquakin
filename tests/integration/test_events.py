@@ -391,10 +391,10 @@ def test_plant_time_event_reset_matches_closed_form(cstr_plant):
 
 
 def test_plant_events_reject_unsupported_integrator(cstr_plant):
-    """The located-event segmented solve manages its own integrator, so an
-    explicit colored-Jacobian / custom solver (which it cannot honour) is
-    rejected. An explicit default IntegratorConfig is accepted, and the solve
-    through a never-resetting event follows the closed form."""
+    """The located-event segmented solve builds no coloured Jacobian, so an
+    explicit ``colored_jacobian=True`` is rejected; an explicit default
+    IntegratorConfig and a custom solver are accepted, and the solve through a
+    never-resetting event follows the closed form with either."""
     import diffrax
 
     plant = cstr_plant
@@ -410,9 +410,12 @@ def test_plant_events_reject_unsupported_integrator(cstr_plant):
     with pytest.raises(ValueError, match="not supported"):
         plant.solve((0.0, 2.0), events=[ev],
                     integrator=aquakin.IntegratorConfig(colored_jacobian=True))
-    with pytest.raises(ValueError, match="not supported"):
-        plant.solve((0.0, 2.0), events=[ev],
-                    integrator=aquakin.IntegratorConfig(solver=diffrax.Kvaerno5()))
+    custom = plant.solve((0.0, 2.0), jnp.array([2.0]), y0=jnp.array([0.2, 0.0]),
+                         events=[ev], rtol=1e-9, atol=1e-12,
+                         integrator=aquakin.IntegratorConfig(solver=diffrax.Kvaerno5()))
+    np.testing.assert_allclose(np.asarray(custom.state[-1]),
+                               _tank_closed_form(2.0, 0.2, 0.0),
+                               rtol=1e-7, atol=1e-10)
 
 
 def test_plant_event_resets_several_units_by_name(simple_model):

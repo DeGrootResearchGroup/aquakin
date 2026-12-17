@@ -653,9 +653,10 @@ def _validate_solve_args(self, *, events, event, integrator, forward_fast, gradi
     cannot honour (it forms its own cap-free discrete adjoint -- ``dtmax`` is
     meaningful only when differentiating *through* the diffrax solve,
     ``method='through_solve'``); ``events=`` with the low-level ``event=`` or
-    with ``integrator.solver`` / ``colored_jacobian=True`` /
-    ``persistent_newton=True`` (the segmented located-event solve manages its
-    own integrator); and ``forward_fast`` with
+    with ``colored_jacobian=True`` (the segmented located-event solve builds no
+    coloured Jacobian; it takes ``integrator.solver`` and
+    ``persistent_newton`` through ``configured_solver``, as the plain solve
+    does); and ``forward_fast`` with
     ``events=`` / the internal ``"stable_adjoint"`` route / traced inputs (it is a
     non-differentiable concrete-only path) / a non-default integrator
     ``solver`` / ``order`` / ``factormax`` / ``dtmax`` / ``colored_jacobian`` /
@@ -693,17 +694,13 @@ def _validate_solve_args(self, *, events, event, integrator, forward_fast, gradi
         # ``method="stable"`` is the default and routes a concrete events solve
         # to the segmented jax_adjoint path fine; only an explicit request to
         # differentiate the events solve via the stable discrete adjoint is the
-        # error, which the runtime trace below reports. Here we reject the two
-        # integrator opt-ins the segmented solve cannot honour.
-        if (
-            integrator.solver is not None
-            or integrator.colored_jacobian is True
-            or integrator.persistent_newton
-        ):
+        # error, which the runtime trace below reports. The segments take the
+        # integrator's solver (persistent_newton included) through
+        # configured_solver, but build no coloured Jacobian.
+        if integrator.colored_jacobian is True:
             raise ValueError(
-                "integrator.solver / colored_jacobian=True / persistent_newton=True "
-                "are not supported with events=; the located-event solve manages "
-                "its own integrator. Drop them."
+                "colored_jacobian=True is not supported with events=; the located-event "
+                "solve builds no coloured Jacobian. Drop it."
             )
 
     # forward_fast is the lean non-AD forward integrator: no diffrax adjoint /

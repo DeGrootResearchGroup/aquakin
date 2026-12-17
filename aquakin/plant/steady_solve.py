@@ -28,6 +28,7 @@ from aquakin.integrate._solver import check_solve_result, saved_steps, solve_sta
 from aquakin.integrate.seam import _run_diffeqsolve
 from aquakin.integrate.steady import steady_scale_floor
 from aquakin.plant.dynamic_solve import check_start_finite
+from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import (
     SteadyStateResult,
 )
@@ -1029,6 +1030,12 @@ def steady_state(
         If a concrete ``params`` or ``y0`` holds a NaN or an infinity, naming
         the entries.
 
+    Warns
+    -----
+    InfluentRangeWarning
+        When ``influent_time`` lies outside a time-varying influent record,
+        where the feed is held at the nearest sample.
+
     Examples
     --------
     >>> ss = plant.steady_state(params, y0=warm)
@@ -1043,6 +1050,7 @@ def steady_state(
     params = self.default_parameters() if params is None else self._coerce_params(params)
     y0 = self.initial_state() if y0 is None else jnp.asarray(y0)
     check_start_finite(self, params, y0)
+    warn_if_outside_records(self.influents, float(influent_time), None, self.time_unit)
     t = jnp.asarray(float(influent_time))
     if design is None and not any(is_traced(leaf) for leaf in (params, y0)):
         self._recycle._refuse_closed_loops(t, params, self._split_state(y0))

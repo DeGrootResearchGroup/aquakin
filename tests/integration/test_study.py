@@ -1074,9 +1074,8 @@ def test_a_calibration_with_laplace_writes_its_posterior(project, monkeypatch):
     tests): the study asks for the posterior, and writes its std and covariance
     by parameter name. The data table is made by hand, since the stub never
     solves."""
-    from types import SimpleNamespace
-
     import aquakin.plant as plant_module
+    from aquakin import CalibrationResult
     from aquakin.study import write_trajectory
 
     folder = project / "studies" / "laplace"
@@ -1090,7 +1089,9 @@ def test_a_calibration_with_laplace_writes_its_posterior(project, monkeypatch):
 
     def fit(plant, observations, t, free, **kw):
         asked["laplace"] = kw["laplace"]
-        return SimpleNamespace(
+        # A result with no fit behind it names its vector by the record it
+        # would have been read with (the study saves it as a fit is saved).
+        return CalibrationResult(
             params=kw["params"],
             params_named={n: float(kw["params"][plant.parameter_index(n)]) for n in free},
             params_named_std={"asm1_local.muH": 0.25},
@@ -1102,6 +1103,13 @@ def test_a_calibration_with_laplace_writes_its_posterior(project, monkeypatch):
             sigma_estimate=None,
             posterior_cov=np.array([[0.0625]]),
             parameter_names=list(free),
+            transforms=["positive_log"],
+            _model_record={
+                "parameters": plant.parameter_names(),
+                "states": None,
+                "models": {},
+                "outputs": None,
+            },
         )
 
     monkeypatch.setattr(plant_module, "calibrate_plant", fit)
@@ -2350,3 +2358,83 @@ def test_a_rank_study_uses_its_transforms(project):
     assert ranking["candidate"] == [sets[c.index].name for c in direct]
     np.testing.assert_allclose(ranking["A"], [c.value for c in direct], rtol=1e-10)
     assert not np.allclose([c.value for c in direct], [c.value for c in plain])
+
+
+# The plant calibrate study saves the loadable fit (#1423, step 13)
+
+
+def test_a_plant_calibration_study_saves_a_fit_load_calibration_reads(fitted_plant):
+    """A plant calibrate study writes its fit as ``CalibrationResult.save``
+    does, so ``load_calibration`` reads it back: the fitted values, the full
+    parameter vector by name and the saved-fit format are the ones written."""
+    from aquakin.integrate.calibration.saved import FORMAT
+
+    project, _, _ = fitted_plant
+    out = project / "studies" / "fit" / "results"
+    fit = yaml.safe_load((out / "fit.yaml").read_text())
+    assert fit["format"] == FORMAT and fit["transforms"] == {"asm1_local.muH": "positive_log"}
+    loaded = aquakin.load_calibration(out)
+    assert loaded.params_named == fit["fitted"]
+    assert loaded.parameter_names == ["asm1_local.muH"]
+    params = read_named_values(out / "parameters.yaml")
+    plant = Plant.from_spec(project / "flowsheet.yaml")
+    assert list(params) == plant.parameter_names()
+    assert list(map(float, loaded.params)) == list(params.values())
+
+
+def test_a_plant_calibration_study_keys_its_noise_estimate_by_channel(project):
+    """With ``estimate_sigma`` the saved fit's ``sigma_estimate`` is keyed by
+    the measured channels' names, ``<stream>.<channel>``, and reads back in
+    that order."""
+    folder = project / "studies" / "noise"
+    _synthetic_data(project, folder, 5.0)
+    study = {**FIT, "sigma": None, "estimate_sigma": True, "max_iter": 3}
+    (folder / "study.yaml").write_text(yaml.safe_dump({"study": {"kind": "calibrate", **study}}))
+    run_study(folder)
+    out = folder / "results"
+    fit = yaml.safe_load((out / "fit.yaml").read_text())
+    assert list(fit["sigma_estimate"]) == ["effluent.SNH", "effluent.SS"]
+    loaded = aquakin.load_calibration(out)
+    assert loaded.sigma_estimate.tolist() == list(fit["sigma_estimate"].values())
+
+
+def test_a_plant_fit_saved_by_an_older_study_is_still_read(fitted_plant, tmp_path):
+    """A ``fit.yaml`` an older aquakin wrote (the summary alone, no ``format``)
+    is still read by the study's readers and as the start of a posterior, and
+    ``load_calibration`` says it is not a saved fit rather than naming a
+    newer format."""
+    import hashlib
+
+    from aquakin.study import study_results
+
+    project, folder = _copy_project(fitted_plant, tmp_path)
+    out = folder / "results"
+    fit = yaml.safe_load((out / "fit.yaml").read_text())
+    old = {k: fit[k] for k in _SUMMARY_KEYS}
+    (out / "fit.yaml").write_text(yaml.safe_dump(old))
+    record = yaml.safe_load((folder / "run.yaml").read_text())
+    record["results"]["results/fit.yaml"] = hashlib.sha256((out / "fit.yaml").read_bytes()).hexdigest()
+    (folder / "run.yaml").write_text(yaml.safe_dump(record))
+    assert check_study(folder).state == "fresh"
+    assert study_results(folder)["summary"] == old
+    with pytest.raises(ValueError, match=r"is not a saved fit \(no format\)"):
+        aquakin.load_calibration(out)
+    post = _study(project, "post", {**POSTERIOR, "n_draws": 4, "n_warmup": 0})
+    assert run_study(post).state == "fresh"
+    summary = yaml.safe_load((post / "results" / "posterior.yaml").read_text())
+    assert summary["parameters"]["asm1_local.muH"]["optimum"] == pytest.approx(
+        old["fitted"]["asm1_local.muH"], rel=1e-6
+    )
+
+
+#: The keys of the summary-only ``fit.yaml`` an older plant study wrote.
+_SUMMARY_KEYS = (
+    "fitted",
+    "std",
+    "loss",
+    "converged",
+    "message",
+    "iterations",
+    "at_bound",
+    "sigma_estimate",
+)

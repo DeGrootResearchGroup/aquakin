@@ -67,14 +67,23 @@ def test_solver_override_keys_cache_by_class(asm1):
     assert len(plant._jit_cache) == n_after_default + 1
 
 
-def test_solver_override_rejected_with_events(asm1):
-    plant = _mini_plant(asm1)
+def _evented_matches_plain(plant, integrator):
+    """A solve through a time event with no reset gives the plain solve's state
+    under the same ``integrator`` (#1423: ``events=`` takes its solver)."""
     y0 = plant.initial_state()
-    ev = aquakin.Event(at_times=[0.5])
-    with pytest.raises(ValueError, match="not supported with events="):
-        plant.solve(t_span=(0.0, 1.0), t_eval=jnp.array([1.0]), y0=y0,
-                    events=[ev],
-                    integrator=aquakin.IntegratorConfig(solver=diffrax.Kvaerno3()))
+    t_eval = jnp.array([0.5, 1.0])
+    plain = plant.solve(t_span=(0.0, 1.0), t_eval=t_eval, y0=y0, integrator=integrator)
+    evented = plant.solve(t_span=(0.0, 1.0), t_eval=t_eval, y0=y0, integrator=integrator,
+                          events=[aquakin.Event(at_times=[0.5])])
+    assert evented.events_log == [(0.5, "event0")]
+    a, b = np.asarray(plain.state), np.asarray(evented.state)
+    # The evented solve restarts its steps at the event; both at the default
+    # rtol = 1e-6, so compared two decades above it.
+    np.testing.assert_allclose(b, a, rtol=1e-4, atol=1e-6 * np.max(np.abs(a)))
+
+
+def test_solver_override_taken_with_events(asm1):
+    _evented_matches_plain(_mini_plant(asm1), aquakin.IntegratorConfig(solver=diffrax.Kvaerno3()))
 
 
 def test_factormax_runs_and_matches_default(asm1):
@@ -218,15 +227,9 @@ def test_persistent_newton_runs_and_matches_default(asm1, colored):
     np.testing.assert_allclose(b, a, rtol=1e-4, atol=1e-6 * np.max(np.abs(a)))
 
 
-def test_persistent_newton_rejected_with_events(asm1):
-    """The located-event solve manages its own integrator, so it refuses the
-    opt-in rather than silently running without it."""
-    plant = _mini_plant(asm1)
-    ev = aquakin.Event(at_times=[0.5])
-    with pytest.raises(ValueError, match="persistent_newton=True are not supported with events="):
-        plant.solve(t_span=(0.0, 1.0), t_eval=jnp.array([1.0]), y0=plant.initial_state(),
-                    events=[ev],
-                    integrator=aquakin.IntegratorConfig(persistent_newton=True))
+def test_persistent_newton_taken_with_events(asm1):
+    """The located-event solve runs the persistent chord as the plain solve does."""
+    _evented_matches_plain(_mini_plant(asm1), aquakin.IntegratorConfig(persistent_newton=True))
 
 
 def test_persistent_newton_rejected_with_forward_fast(asm1):
