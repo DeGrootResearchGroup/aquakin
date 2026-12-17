@@ -228,15 +228,15 @@ with `unit_volume(plant, name, params)`, never `unit.volume`, which ignores the 
 per-species vectors (kLa or gain times ratio); `C_s(T)` corrects oxygen only; `required_signals` must
 de-duplicate. **`rhs` and `mass_balance` both call `aeration_term`**.
 
-- **Read a tank's aeration through the `AerationUnit` readers** (`oxygen_kla`, `kla_vector`,
-  `saturation_vector`, `stripped_gases`), never by a species name (`SO` vs `SO2`).
-- **The stored and reported kLa is the clean-water kLa** (`cstr.clean_water_kla`);
-  only `cstr.delivered_kla` applies `alpha` and `kla_theta`. Never fold `alpha`
-  into `kla_shape` or a gain. Blower / air-flow / mixing read clean-water; BSM `AE`, delivered.
+- **Read a tank's aeration through the `AerationUnit` readers** (`oxygen_kla`, `kla_vector`, `saturation_vector`,
+  `stripped_gases`), never by a species name (`SO` vs `SO2`). They take the plant time `t`: a `time_phased`
+  unit (the SBR) overrides `_aeration_spec`, `_kla`, `_aeration_conditions`. Energy and N₂O take volumes from
+  `aeration_history.tank_volumes` / `mixed_volumes` (fixed, else from the state).
+- **The stored and reported kLa is the clean-water kLa** (`cstr.clean_water_kla`); only `cstr.delivered_kla` applies
+  `alpha` and `kla_theta`. Never fold `alpha` into `kla_shape` or a gain. Blower / air-flow / mixing read clean-water; BSM `AE`, delivered.
 - **An open-loop `kla` is the parameter `"<tank>.kla"`** (`_kla(params)`), and `alpha`, `beta`, `do_sat` are
   parameters in every mode: read the aeration through `_vectors(params)` and pass `params` to the kLa readers.
-- In a closed-loop plant whose only effluent is a sensed tank, the DO sensor tap
-  consumes `tank.out`: pass it to `plant.mass_balance` as `effluent_ports`.
+- In a closed-loop plant whose only effluent is a sensed tank, the DO sensor tap consumes `tank.out`: pass it to `plant.mass_balance` as `effluent_ports`.
 
 **Builders on other models.** `build_bsm1` and `build_a2o` take clarifier solids from
 `_constants.solids_species` (never a fixed list; it reads each species' `phase`, never its name), which
