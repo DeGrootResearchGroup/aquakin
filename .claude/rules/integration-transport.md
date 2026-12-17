@@ -91,3 +91,7 @@ solve block by block. Build it outside the jitted solve (the tracer evaluates
 constants eagerly, which fails on tracers). Only a structural pattern may be a
 `StructuredJacobian`: the IFT trusts it at every state, while a probed pattern
 (the plant's) is a plain callable that the IFT ignores.
+
+A reactor `steady_state` reports non-convergence through `report_steady_convergence`
+(`integrate/_solution.py`): it warns, never raises, and puts `converged` / `iterations` /
+`residual` on the result. Its `remedy=` never advises loosening `tol` for a stall at the bound.

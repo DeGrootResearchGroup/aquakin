@@ -907,3 +907,19 @@ def test_a_solve_result_carries_no_convergence_verdict(tanks):
     integration leaves them unset rather than claiming a verdict."""
     sol = tanks.solve(jnp.zeros(2), (0.0, 1.0), inlet=INLET)
     assert sol.converged is None and sol.iterations is None and sol.residual is None
+
+
+def test_the_non_convergence_warning_does_not_advise_loosening_tol(tanks):
+    """A stall at the non-negativity bound is a defect of the scheme, not of the
+    tolerance (``integration-transport.md``), so the warning no longer says to
+    loosen ``tol=``; it says to integrate forward with ``solve()`` from the last
+    iterate. Following that advice reaches the closed-form tanks-in-series outlet
+    ``C_in / (1 + k/3)^3`` (40 residence times leave ``exp(-40)`` of the start)."""
+    with pytest.warns(RuntimeWarning) as record:
+        stalled = tanks.steady_state(INLET, guess=jnp.zeros(2), max_iter=1)
+    [message] = [str(w.message) for w in record if issubclass(w.category, RuntimeWarning)]
+    assert "loosen tol=" not in message
+    assert "integrate forward with solve() from this iterate instead" in message
+    assert "defect of the scheme" in message
+    forward = tanks.solve(stalled.profile[0], (0.0, 40.0), inlet=INLET)
+    assert float(forward.C[-1, 0]) == pytest.approx(1.0 / (1.0 + K / 3.0) ** 3, rel=1e-5)
