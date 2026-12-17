@@ -3,10 +3,11 @@
 A temperature reaches a model as a condition field (``T``), read by a
 parameter's ``temperature:`` correction (``theta ** (T - ref_T)``) and by the
 ``speciation:``, ``precipitation:`` and ``gases:`` blocks (each with its own
-``temperature_units``). Kelvin and Celsius differ by 273.15, so a reference
-temperature or a block on the other scale from the condition changes a rate by
-``theta ** 273`` or evaluates a van't Hoff constant at about 566 K, with finite
-numbers and nothing else to say so.
+``temperature_units``). Kelvin and Celsius differ by
+``core.temperature.ZERO_CELSIUS``, so a reference temperature or a block on the
+other scale from the condition changes a rate by about ``theta ** 273`` or
+evaluates a van't Hoff constant at about 566 K, with finite numbers and nothing
+else to say so.
 
 The scale of a condition is its declared ``units:`` when that names a
 temperature (:func:`aquakin.utils.unit_convert.temperature_scale`), else what
