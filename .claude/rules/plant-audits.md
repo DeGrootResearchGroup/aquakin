@@ -89,7 +89,10 @@ paths:
   streams — effluent, wasted sludge, disposal cake), **gas** (O₂ transferred in
   by aeration, the digester biogas, denitrification N₂, and any gas co-stripped
   by `Aeration(stripped=...)` (`gas_detail["stripped_<q>"]`, the stripped
-  species' transfer dotted with their content) — computed from each unit's
+  species' transfer dotted with their content, for every requested component,
+  as venting is: both go through `balance._component_rows`, so stripped CO₂
+  reaches a C balance; only the reaction integral `R` is limited to COD
+  and N) — computed from each unit's
   own `aeration_term`, as its `rhs` adds it, and a reaction-production integral over the reactive units, with
   the digester deliberately excluded from the N gas term since it has no N gas
   phase; plus what a `GasExportUnit` vents through its own gas phase,

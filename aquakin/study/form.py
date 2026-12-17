@@ -108,6 +108,7 @@ _REACTOR_FIELDS = {
         "t_obs",
         "sigma",
         "time_unit",
+        "transforms",
     ),
     "design": (
         "description",
@@ -177,6 +178,7 @@ _KINDS = {
             "sigma_floor",
             "sensitivity",
             "time_unit",
+            "transforms",
             "integrator",
         ),
     ),
@@ -209,6 +211,7 @@ _KINDS = {
             "criterion",
             "sensitivity",
             "time_unit",
+            "transforms",
             "integrator",
         ),
     ),

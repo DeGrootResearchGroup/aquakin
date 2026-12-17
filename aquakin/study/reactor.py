@@ -512,7 +512,13 @@ def _run_fisher(batch: _Batch, folder, study, out: Path, frozen: bool, progress)
 
     design = _planned(study, study.experiments, batch.initial)
     report(progress, "fisher", 0, 1, "computing the information")
-    fim = fisher_information(batch.reactor, design, list(study.free), params=batch.params)
+    fim = fisher_information(
+        batch.reactor,
+        design,
+        list(study.free),
+        params=batch.params,
+        transforms=dict(study.transforms) or None,
+    )
     return _write_fisher_files(out, fim, _named(batch.model, batch.params))
 
 
