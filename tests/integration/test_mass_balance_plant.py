@@ -450,6 +450,37 @@ def test_mass_balance_closes_on_bsm2_from_warm_start():
     assert abs(mb["N"].relative_imbalance) < 5e-3
 
 
+@pytest.mark.slow
+def test_mass_balance_closes_on_bsm2_with_moved_nitrogen_contents():
+    """The ASM1 <-> ADM1 interfaces read their nitrogen contents from the run's
+    parameters, so a BSM2 run with the protein, composite, biomass and inert
+    contents all moved from their defaults still closes N to the same <0.5% as
+    the default run. With contents fixed in the interfaces, the digester would
+    release the moved protein and biomass nitrogen that the interface never fed
+    it. The ASM1 and ADM1 inert contents move together, since inerts pass
+    between the models with their COD unchanged."""
+    from aquakin.plant.bsm import (
+        bsm2_constant_influent,
+        bsm2_parameters,
+        bsm2_warm_start,
+        build_bsm2,
+    )
+
+    asm1 = aquakin.load_model("asm1")
+    adm1 = aquakin.load_model("adm1")
+    plant = build_bsm2(asm1_model=asm1, adm1_model=adm1)
+    plant.add_influent("feed", bsm2_constant_influent(asm1))
+    params = bsm2_parameters(asm1, adm1)
+    moved = {"asm1.i_XB": 0.9, "asm1.i_XP": 1.1, "adm1.N_aa": 1.3, "adm1.N_bac": 1.2,
+             "adm1.N_xc": 0.8, "adm1.N_I": 1.1}
+    for name, factor in moved.items():
+        params = params.at[plant.parameter_index(name)].multiply(factor)
+    sol = plant.solve(t_span=(0.0, _BSM_WINDOW[1]), t_eval=jnp.linspace(*_BSM_WINDOW, 9),
+                      params=params, y0=jnp.asarray(bsm2_warm_start(plant)))
+    mb = plant.mass_balance(sol, components=("COD", "N"), params=params)
+    assert abs(mb["N"].relative_imbalance) < 5e-3
+
+
 def test_mass_balance_breaks_each_total_down_by_where_it_happens():
     """Each total is the sum of its breakdown, in order (so bit for bit), and
     each part is the right one: the dosed reagent's COD is its flow times its

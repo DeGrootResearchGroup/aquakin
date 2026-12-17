@@ -46,6 +46,79 @@ class StateTranslator(Protocol):
         ...
 
 
+@runtime_checkable
+class ParameterizedTranslator(Protocol):
+    """A translator whose mapping reads parameters of the two models it connects.
+
+    The plant calls :meth:`translate_with_parameters` with each model's block of
+    the run's parameter vector, so a run, a calibration or a sensitivity that
+    changes one of those parameters changes the mapping with it. The plain
+    ``translate`` of such a translator uses the models' default parameters.
+    (The ASM1 <-> ADM1 interfaces read their nitrogen contents this way.)
+
+    Attributes
+    ----------
+    source_model, target_model : CompiledModel
+        The models whose species orderings the input and output follow, and
+        whose parameter vectors the mapping reads.
+    """
+
+    source_model: CompiledModel
+    target_model: CompiledModel
+
+    def translate_with_parameters(
+        self, C_source: jnp.ndarray, source_params, target_params, digester_pH=None
+    ) -> jnp.ndarray:
+        """Map ``C_source`` with the source and target models' parameter vectors
+        (``None`` for a model's defaults); ``digester_pH`` as for ``translate``."""
+        ...
+
+
+def apply_translator(
+    translator, C_source: jnp.ndarray, digester_pH=None, params_full=None, model_blocks=None
+) -> jnp.ndarray:
+    """Translate ``C_source``, giving a :class:`ParameterizedTranslator` the
+    parameters of its two models.
+
+    Parameters
+    ----------
+    translator : StateTranslator
+        The connection's translator.
+    C_source : jax.Array, shape (n_source_species,)
+        The stream's concentrations in the source model's ordering.
+    digester_pH : float or jax.Array, optional
+        Passed through to the translator.
+    params_full : jax.Array, optional
+        The run's parameter vector. ``None`` (no run, as in the control-signal
+        sweep) gives a parameterized translator its models' defaults.
+    model_blocks : dict of str to (int, int), optional
+        Each model's ``(start, size)`` block of ``params_full``, by model name; a
+        model with no block gets its defaults.
+
+    Returns
+    -------
+    jax.Array, shape (n_target_species,)
+        The concentrations in the target model's ordering.
+    """
+    if params_full is None or not isinstance(translator, ParameterizedTranslator):
+        return translator.translate(C_source, digester_pH=digester_pH)
+    blocks = model_blocks or {}
+
+    def block(model):
+        found = blocks.get(model.name)
+        if found is None:
+            return None
+        start, size = found
+        return params_full[start : start + size]
+
+    return translator.translate_with_parameters(
+        C_source,
+        block(translator.source_model),
+        block(translator.target_model),
+        digester_pH=digester_pH,
+    )
+
+
 def translator_coupling_pattern(translator, n_states: int = 96, seed: int = 0):
     """Structural coupling of a translator: which target species each source
     species can influence, as a boolean ``(n_target, n_source)`` matrix.

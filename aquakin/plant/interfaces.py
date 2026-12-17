@@ -16,6 +16,13 @@ the continuity-based interfaces of Nopens et al. (2009) / Rosen & Jeppsson
 - :class:`ADM1toASM1` (``adm2asm``) — digester effluent returned to the water
   line.
 
+The nitrogen contents the interfaces carry across (of proteins, composites,
+biomass and inerts) are the connected models' own parameters -- ``N_aa``,
+``N_xc``, ``N_bac`` and ``N_I`` of ADM1, ``i_XB`` and ``i_XP`` of ASM1 -- read from
+the parameter vector of the run, so a run or a sensitivity that changes one of
+them changes the interface with it. A standalone ``translate`` call uses the
+models' default values.
+
 Both conserve total nitrogen, and conserve total COD whenever the ``asm2adm``
 electron-acceptor (O₂ + NO₃) demand does not exceed the degradable COD it draws
 from (SS + XS + XB_H + XB_A) — always true for a real, near-anoxic digester feed
@@ -25,7 +32,10 @@ nitrate far exceeding the substrate), the leftover demand is dropped rather than
 carried as a negative pool, so COD is then over-conserved; this mirrors the
 reference BSM2 implementation and never arises for an anoxic feed. Construct
 ``ASM1toADM1(strict=True)`` to instead raise (jit/AD-safe) when the demand is not
-fully absorbed, asserting the feed stays in the intended regime. They are
+fully absorbed, asserting the feed stays in the intended regime. Particulate
+inerts pass between the models with their COD unchanged, so nitrogen is
+conserved exactly when the ASM1 inert content ``i_XP`` equals the ADM1 content
+``N_I`` (in gN/gCOD), as in BSM2. They are
 pure, AD-clean functions of the concentration vector — the nested ``if/else`` N
 cascades of the reference C are written here as branch-free greedy draws
 (``jnp.minimum``), which are mathematically identical to the unrolled
@@ -56,7 +66,7 @@ from __future__ import annotations
 import math
 import warnings
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import equinox as eqx
 import jax.numpy as jnp
@@ -68,11 +78,33 @@ if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
 
 
-# ADM1 nitrogen contents (kmolN/kgCOD) and derived gN/gCOD fractions, BSM2.
-_N_xc = 0.0376 / 14.0
-_N_I = 0.06 / 14.0
-_N_aa = 0.007
-_N_bac = 0.08 / 14.0
+# Nitrogen contents the interfaces read from the connected models' parameters,
+# as field of _NitrogenContents -> parameter name. ADM1 declares its contents in
+# kmolN/kgCOD and ASM1 in gN/gCOD; the interfaces work in gN/gCOD, 14 times the
+# ADM1 measure.
+_ADM1_NITROGEN = {
+    "protein": "N_aa",  # amino acids and proteins (S_aa, X_pr)
+    "composite": "N_xc",  # composites (X_c)
+    "adm_biomass": "N_bac",  # ADM1 biomass (X_su ... X_h2)
+    "adm_inert": "N_I",  # ADM1 inerts (S_I, X_I)
+}
+_ASM1_NITROGEN = {
+    "asm_biomass": "i_XB",  # ASM1 biomass (XB_H, XB_A)
+    "asm_inert": "i_XP",  # ASM1 particulate inerts (XI, XP)
+}
+#: Translator settings that earlier releases took as fixed nitrogen contents,
+#: and the model parameters the interfaces read in their place. A flowsheet
+#: spec that still names one is refused with this as the remedy.
+NITROGEN_SETTINGS_NOW_PARAMETERS = {
+    "fnaa": "N_aa of ADM1",
+    "fnxc": "N_xc of ADM1",
+    "fnbac": "i_XB of ASM1 and N_bac of ADM1",
+    "fxni": "N_I of ADM1 and i_XP of ASM1",
+    "fsni_adm": "N_I of ADM1",
+}
+_ADM1_NITROGEN_UNITS = "kmolN/kgCOD"
+_ASM1_NITROGEN_UNITS = "g_N/g_COD"
+_G_N_PER_G_COD_PER_KMOL_N_PER_KG_COD = 14.0
 
 
 # Working units of the two interfaces: the units their equations (the 1000 g/kg
@@ -137,6 +169,94 @@ def _unit_scales(model, working_units: dict, side: str, owner: str):
     return jnp.asarray(scale)
 
 
+class _NitrogenContents(NamedTuple):
+    """Nitrogen contents (gN/gCOD) of the pools the interfaces map."""
+
+    protein: jnp.ndarray
+    composite: jnp.ndarray
+    adm_biomass: jnp.ndarray
+    adm_inert: jnp.ndarray
+    asm_biomass: jnp.ndarray
+    asm_inert: jnp.ndarray
+
+
+def _nitrogen_parameters(model, contents: dict, units: str, to_g: float, side: str, owner: str):
+    """``(field, index, factor)`` for each nitrogen content ``model`` must declare.
+
+    ``factor`` takes the parameter's value, in the unit ``model`` declares for
+    it, to gN/gCOD. Raises ``ValueError`` when ``model`` has no such parameter or
+    declares it in a unit that measures something else; a unit that cannot be
+    read is taken to be ``units``, with a warning.
+    """
+    found = []
+    for field, name in contents.items():
+        if name not in model.param_index:
+            raise ValueError(
+                f"{owner}: {side} model '{model.name}' has no parameter '{name}', the "
+                f"nitrogen content the interface reads for its {field.replace('_', ' ')}."
+            )
+        declared = model.parameter_units.get(name, "")
+        try:
+            factor = conversion_factor(declared, units)
+        except ValueError as exc:
+            raise ValueError(
+                f"{owner}: {side} model '{model.name}' declares parameter '{name}' in "
+                f"'{declared}', which cannot be converted to the '{units}' the interface "
+                f"reads it in: {exc}"
+            ) from None
+        if factor is None:
+            warnings.warn(
+                f"{owner}: cannot read the units '{declared}' that {side} model "
+                f"'{model.name}' declares for parameter '{name}'; assuming '{units}'. "
+                "Declare a parseable unit to have it converted.",
+                stacklevel=5,
+            )
+            factor = 1.0
+        found.append((field, model.param_index[name], factor * to_g))
+    return found
+
+
+class _NitrogenReader:
+    """Reads the interface nitrogen contents from the connected models' parameters.
+
+    Built once per translator: it checks that each model declares the
+    nitrogen-content parameters the interface reads and finds the factor from
+    each declared unit to gN/gCOD. Called with the two models' parameter vectors
+    (``None`` for a model's defaults), it returns their contents, AD-clean in
+    both vectors.
+
+    Parameters
+    ----------
+    asm_model, adm_model : CompiledModel
+        The ASM1 and the ADM1 model the interface connects.
+    owner : str
+        The interface's name, for error messages.
+    """
+
+    def __init__(self, asm_model: CompiledModel, adm_model: CompiledModel, owner: str) -> None:
+        self._asm_defaults = asm_model.default_parameters()
+        self._adm_defaults = adm_model.default_parameters()
+        self._asm = _nitrogen_parameters(
+            asm_model, _ASM1_NITROGEN, _ASM1_NITROGEN_UNITS, 1.0, "ASM1", owner
+        )
+        self._adm = _nitrogen_parameters(
+            adm_model,
+            _ADM1_NITROGEN,
+            _ADM1_NITROGEN_UNITS,
+            _G_N_PER_G_COD_PER_KMOL_N_PER_KG_COD,
+            "ADM1",
+            owner,
+        )
+
+    def __call__(self, asm_params=None, adm_params=None) -> _NitrogenContents:
+        """The nitrogen contents for these parameter vectors (``None``: defaults)."""
+        asm = self._asm_defaults if asm_params is None else asm_params
+        adm = self._adm_defaults if adm_params is None else adm_params
+        values = {field: adm[i] * factor for field, i, factor in self._adm}
+        values.update({field: asm[i] * factor for field, i, factor in self._asm})
+        return _NitrogenContents(**values)
+
+
 @dataclass
 class ASM1toADM1:
     """ASM1 -> ADM1 interface (``asm2adm``).
@@ -173,14 +293,11 @@ class ASM1toADM1:
     strict: bool = False
     strict_tol: float = 1e-6
 
-    # Interface stoichiometric parameters (BSM2 defaults).
+    # Interface stoichiometric parameters (BSM2 defaults). The nitrogen contents
+    # of the pools the models share are read from the models' parameters
+    # (_NitrogenReader); ASM1 has none for its soluble inerts, so it is set here.
     CODequiv: float = 40.0 / 14.0
-    fnaa: float = _N_aa * 14.0  # 0.098  gN/gCOD in amino acids / Xpr
-    fnxc: float = _N_xc * 14.0  # 0.0376 gN/gCOD in composites
-    fnbac: float = _N_bac * 14.0  # 0.08   gN/gCOD in biomass
-    fxni: float = _N_I * 14.0  # 0.06   gN/gCOD in particulate inerts
     fsni: float = 0.0  # gN/gCOD in SI (ASM1: 0)
-    fsni_adm: float = _N_I * 14.0  # 0.06   gN/gCOD in SI (ADM1)
     frlixs: float = 0.7  # lipid fraction of non-N XS
     frlibac: float = 0.4  # lipid fraction of non-N biomass
     frxs_adm: float = 0.68  # anaerobically degradable fraction of biomass
@@ -220,15 +337,19 @@ class ASM1toADM1:
         # Factors from the models' declared species units to the working units.
         self._source_scale = _unit_scales(self.source_model, _ASM1_UNITS, "source", "ASM1toADM1")
         self._target_scale = _unit_scales(self.target_model, _ADM1_UNITS, "target", "ASM1toADM1")
+        self._nitrogen = _NitrogenReader(self.source_model, self.target_model, "ASM1toADM1")
 
-    def _remove_electron_acceptor_demand(self, SO, SNO, SS, XS, XBH, XBA, SNH):
+    def _remove_electron_acceptor_demand(self, c: dict, fnbac):
         """Strip the O2 + NO3 electron-acceptor COD demand hierarchically from the
         degradable pools (SS, then XS, XBH, XBA).
 
-        Returns ``(ut_SS, ut_XS, ut_XBH, ut_XBA, ut_SNH)`` -- the residual pools,
-        with ``ut_SNH`` the influent ammonia augmented by the nitrogen released
-        from the consumed biomass.
+        ``c`` holds the ASM1 inputs by species name and ``fnbac`` is the nitrogen
+        content (gN/gCOD) of ASM1 biomass. Returns ``(ut_SS, ut_XS, ut_XBH,
+        ut_XBA, ut_SNH)`` -- the residual pools, with ``ut_SNH`` the influent
+        ammonia augmented by the nitrogen released from the consumed biomass.
         """
+        SO, SNO, SS, XS = c["SO"], c["SNO"], c["SS"], c["XS"]
+        XBH, XBA, SNH = c["XB_H"], c["XB_A"], c["SNH"]
         demand = SO + self.CODequiv * SNO
         taken = jnp.minimum(demand, SS)
         ut_SS = SS - taken
@@ -238,11 +359,11 @@ class ASM1toADM1:
         demand = demand - taken
         taken = jnp.minimum(demand, XBH)
         ut_XBH = XBH - taken
-        n_released = taken * self.fnbac
+        n_released = taken * fnbac
         demand = demand - taken
         taken = jnp.minimum(demand, XBA)
         ut_XBA = XBA - taken
-        n_released = n_released + taken * self.fnbac
+        n_released = n_released + taken * fnbac
         demand = demand - taken
         ut_SNH = SNH + n_released  # N released from consumed biomass
         if self.strict:
@@ -276,16 +397,17 @@ class ASM1toADM1:
         S_an = jnp.maximum(-ScatminusSan, 0.0)
         return S_IC, S_cat, S_an
 
-    def _substrates_to_amino_acids_and_proteins(self, ut_SS, ut_XS, ut_SND, ut_XND):
+    def _substrates_to_amino_acids_and_proteins(self, n, ut_SS, ut_XS, ut_SND, ut_XND):
         """Map soluble substrate to amino acids and slowly biodegradable substrate
         to proteins, each limited by the organic nitrogen available to it.
 
         ``SS`` becomes amino acids (``S_aa``) as far as ``SND`` supplies their
         nitrogen; ``XS`` becomes proteins (``X_pr``) as far as ``XND`` does, and
         its remainder is split between lipids and carbohydrates. Returns
-        ``(saa, ut_SS, ut_SND, xpr1, xli1, xch1, ut_XND)``.
+        ``(saa, ut_SS, ut_SND, xpr1, xli1, xch1, ut_XND)``; ``n`` holds the
+        nitrogen contents.
         """
-        fnaa, frlixs = self.fnaa, self.frlixs
+        fnaa, frlixs = n.protein, self.frlixs
         saa = jnp.minimum(ut_SS, ut_SND / fnaa)
         ut_SS = ut_SS - saa
         ut_SND = ut_SND - saa * fnaa
@@ -296,7 +418,7 @@ class ASM1toADM1:
         ut_XND = ut_XND - xpr1 * fnaa
         return saa, ut_SS, ut_SND, xpr1, xli1, xch1, ut_XND
 
-    def _biomass_to_proteins(self, biomass, ut_XND):
+    def _biomass_to_proteins(self, n, biomass, ut_XND):
         """Map the residual biomass (``XB_H + XB_A``) to proteins, inerts, lipids
         and carbohydrates.
 
@@ -305,9 +427,10 @@ class ASM1toADM1:
         the degradable COD, protein nitrogen is drawn from the leftover ``XND``
         (branch A) and any COD still left over becomes lipids and carbohydrates.
         Otherwise all degradable COD is protein and the surplus nitrogen returns
-        to ``XND``. Returns ``(biomass_nobio, xpr2, xli2, xch2, ut_XND)``.
+        to ``XND``. Returns ``(biomass_nobio, xpr2, xli2, xch2, ut_XND)``; ``n``
+        holds the nitrogen contents.
         """
-        fnaa, fnbac, fxni = self.fnaa, self.fnbac, self.fxni
+        fnaa, fnbac, fxni = n.protein, n.asm_biomass, n.adm_inert
         frlibac, frxs_adm = self.frlibac, self.frxs_adm
         biomass_nobio = biomass * (1.0 - frxs_adm)  # -> ADM XI
         biomass_bioN = biomass * fnbac - biomass_nobio * fxni
@@ -330,15 +453,16 @@ class ASM1toADM1:
         ut_XND = jnp.where(condA, utXND_A, utXND_nA)
         return biomass_nobio, xpr2, xli2, xch2, ut_XND
 
-    def _soluble_inerts(self, SI, ut_SS, ut_SND, ut_XND, ut_SNH):
+    def _soluble_inerts(self, n, SI, ut_SS, ut_SND, ut_XND, ut_SNH):
         """Map ASM1 soluble inerts to ADM1 soluble inerts.
 
         ADM1 soluble inerts carry nitrogen that ASM1's do not, so each unit of
         COD made inert draws its nitrogen from ``SND``, then ``XND``, then
         ``SNH``; the COD that finds no nitrogen becomes monosaccharides. Returns
-        ``(inertS, ut_SS, ut_SND, ut_XND, ut_SNH)``.
+        ``(inertS, ut_SS, ut_SND, ut_XND, ut_SNH)``; ``n`` holds the nitrogen
+        contents.
         """
-        fsni, fsni_adm = self.fsni, self.fsni_adm
+        fsni, fsni_adm = self.fsni, n.adm_inert
         inertS = SI * (fsni / fsni_adm)
         ut_SI = SI - SI * (fsni / fsni_adm)
         taken = jnp.minimum(ut_SI, ut_SND / fsni_adm)
@@ -357,6 +481,32 @@ class ASM1toADM1:
         return inertS, ut_SS, ut_SND, ut_XND, ut_SNH
 
     def translate(self, C_source: jnp.ndarray, digester_pH=None) -> jnp.ndarray:
+        """Map an ASM1 concentration vector to ADM1, with the models' default
+        nitrogen contents (see :meth:`translate_with_parameters`)."""
+        return self.translate_with_parameters(C_source, None, None, digester_pH=digester_pH)
+
+    def translate_with_parameters(
+        self, C_source: jnp.ndarray, source_params, target_params, digester_pH=None
+    ) -> jnp.ndarray:
+        """Map an ASM1 concentration vector to ADM1.
+
+        Parameters
+        ----------
+        C_source : jax.Array, shape (n_source_species,)
+            ASM1 concentrations, in the units the source model declares.
+        source_params, target_params : jax.Array or None
+            Parameter vectors of the ASM1 and the ADM1 model, from which the
+            nitrogen contents ``i_XB``, ``N_aa`` and ``N_I`` are read; ``None``
+            uses that model's defaults.
+        digester_pH : float, optional
+            The digester pH for the charge balance; ``pH_adm`` when ``None``.
+
+        Returns
+        -------
+        jax.Array, shape (n_target_species,)
+            ADM1 concentrations, in the units the target model declares.
+        """
+        n = self._nitrogen(asm_params=source_params, adm_params=target_params)
         if self._source_scale is not None:
             C_source = C_source * self._source_scale
         si = self._si
@@ -365,20 +515,22 @@ class ASM1toADM1:
 
         # --- 1) Remove COD demand of O2 + NO3, hierarchically SS, XS, XBH, XBA.
         ut_SS, ut_XS, ut_XBH, ut_XBA, ut_SNH = self._remove_electron_acceptor_demand(
-            c["SO"], c["SNO"], c["SS"], c["XS"], c["XB_H"], c["XB_A"], c["SNH"]
+            c, n.asm_biomass
         )
         # --- 2, 3) SS -> amino acids, XS -> proteins, each limited by its N.
         saa, ut_SS, ut_SND, xpr1, xli1, xch1, ut_XND = self._substrates_to_amino_acids_and_proteins(
-            ut_SS, ut_XS, c["SND"], c["XND"]
+            n, ut_SS, ut_XS, c["SND"], c["XND"]
         )
         # --- 4) Biomass (XBH+XBA) -> Xpr + XI; remainder -> Xli/Xch.
-        biomass_nobio, xpr2, xli2, xch2, ut_XND = self._biomass_to_proteins(ut_XBH + ut_XBA, ut_XND)
+        biomass_nobio, xpr2, xli2, xch2, ut_XND = self._biomass_to_proteins(
+            n, ut_XBH + ut_XBA, ut_XND
+        )
         # --- 5) Particulate inerts XI, XP -> ADM XI (fdegrade_adm = 0).
         # XI and XP are untouched by the COD-demand removal, so use originals.
         inertX = c["XI"] + c["XP"]
         # --- 6) ASM SI -> ADM SI inert; N drawn from SND, XND, SNH; remainder -> sugar.
         inertS, ut_SS, ut_SND, ut_XND, ut_SNH = self._soluble_inerts(
-            c["SI"], ut_SS, ut_SND, ut_XND, ut_SNH
+            n, c["SI"], ut_SS, ut_SND, ut_XND, ut_SNH
         )
 
         # --- 7) Assemble ADM1 outputs (kgCOD/m3, kmol/m3).
@@ -441,12 +593,10 @@ class ADM1toASM1:
     # standalone fallback.
     needs_src_pH: bool = True
 
-    fnaa: float = _N_aa * 14.0
-    fnxc: float = _N_xc * 14.0
-    fnbac: float = _N_bac * 14.0
-    fxni: float = _N_I * 14.0
-    fsni: float = 0.0
-    fsni_adm: float = _N_I * 14.0
+    # The nitrogen contents of the pools the models share are read from the
+    # models' parameters (_NitrogenReader); ASM1 has none for its soluble
+    # inerts, so it is set here.
+    fsni: float = 0.0  # gN/gCOD in SI (ASM1: 0)
     frxs_as: float = 0.79  # aerobically degradable fraction of AD biomass
     fdegrade_as: float = 0.0
 
@@ -478,8 +628,35 @@ class ADM1toASM1:
         # Factors from the models' declared species units to the working units.
         self._source_scale = _unit_scales(self.source_model, _ADM1_UNITS, "source", "ADM1toASM1")
         self._target_scale = _unit_scales(self.target_model, _ASM1_UNITS, "target", "ADM1toASM1")
+        self._nitrogen = _NitrogenReader(self.target_model, self.source_model, "ADM1toASM1")
 
     def translate(self, C_source: jnp.ndarray, digester_pH=None) -> jnp.ndarray:
+        """Map an ADM1 concentration vector to ASM1, with the models' default
+        nitrogen contents (see :meth:`translate_with_parameters`)."""
+        return self.translate_with_parameters(C_source, None, None, digester_pH=digester_pH)
+
+    def translate_with_parameters(
+        self, C_source: jnp.ndarray, source_params, target_params, digester_pH=None
+    ) -> jnp.ndarray:
+        """Map an ADM1 concentration vector to ASM1.
+
+        Parameters
+        ----------
+        C_source : jax.Array, shape (n_source_species,)
+            ADM1 concentrations, in the units the source model declares.
+        source_params, target_params : jax.Array or None
+            Parameter vectors of the ADM1 and the ASM1 model, from which the
+            nitrogen contents ``N_aa``, ``N_xc``, ``N_bac``, ``N_I`` and ``i_XP``
+            are read; ``None`` uses that model's defaults.
+        digester_pH : float, optional
+            The digester pH for the charge balance; ``pH_adm`` when ``None``.
+
+        Returns
+        -------
+        jax.Array, shape (n_target_species,)
+            ASM1 concentrations, in the units the target model declares.
+        """
+        n = self._nitrogen(asm_params=target_params, adm_params=source_params)
         if self._source_scale is not None:
             C_source = C_source * self._source_scale
         si = self._si
@@ -492,8 +669,8 @@ class ADM1toASM1:
         X_c4, X_pro, X_ac, X_h2 = g("X_c4"), g("X_pro"), g("X_ac"), g("X_h2")
         X_I = g("X_I")
 
-        fnaa, fnxc, fnbac, fxni = self.fnaa, self.fnxc, self.fnbac, self.fxni
-        fsni, fsni_adm = self.fsni, self.fsni_adm
+        fnaa, fnxc, fnbac, fxni = n.protein, n.composite, n.adm_biomass, n.asm_inert
+        fsni, fsni_adm = self.fsni, n.adm_inert
 
         # Biomass -> XS (degradable) + XP (inert); N bookkeeping to S_IN.
         biomass = 1000.0 * (X_su + X_aa + X_fa + X_c4 + X_pro + X_ac + X_h2)  # gCOD/m3
