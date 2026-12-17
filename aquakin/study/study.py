@@ -42,7 +42,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ValidationError, field_validator
 
-from aquakin.integrate.calibration.saved import fit_summary, write_fit_files
+from aquakin.integrate.calibration.saved import save_calibration
 from aquakin.plant.saved.index import IndexInputs, plant_observations
 from aquakin.plant.saved.statistics import write_summaries
 from aquakin.plant.saved.writer import (
@@ -1003,9 +1003,9 @@ def _run_calibrate(
 
     result, t, names = _fit_plant(plant, folder, study, params, y0, progress)
     fitted = np.asarray(result.params)
-    written = write_fit_files(
-        out, result, fit_summary(result, names), named_parameters(plant, fitted)
-    )
+    # The saved-fit format load_calibration reads, its noise keyed by channel.
+    save_calibration(result, out, outputs=names)
+    written = sorted(out.iterdir())
     # The fitted plant's channels at the observation times, beside the data.
     span = study.t_span or (0.0, float(t[-1]))
     sol = plant.solve(

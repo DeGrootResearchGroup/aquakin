@@ -56,7 +56,7 @@ Both are threaded `Plant.solve` → `_build_jitted_solve` → `_run_diffeqsolve`
 keyed into the per-instance compiled-solve cache (`solver` **by class** — a fresh
 stock instance shares the entry, a different class keys separately, a
 custom-*configured* instance of an otherwise-default class shares the default's
-entry; `factormax` by value). `events=` (the segmented solve) rejects them. They
+entry; `factormax` by value). `events=` (the segmented solve) takes them too. They
 are **also supported on `gradient="stable_adjoint"`**: the discrete adjoint builds
 its backward from the forward solver's Butcher tableau generically, so a cheaper
 4-stage `Kvaerno3` forward (with the matching backward recurrence) and a

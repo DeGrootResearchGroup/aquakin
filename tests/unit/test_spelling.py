@@ -255,7 +255,6 @@ RECORDED = {
     "tests/integration/test_discrimination.py": 1,
     "tests/integration/test_disinfection.py": 1,
     "tests/integration/test_dynamic_sensitivity.py": 1,
-    "tests/integration/test_events.py": 1,
     "tests/integration/test_experiment_design.py": 5,
     "tests/integration/test_experiments.py": 1,
     "tests/integration/test_flow_affinity_check.py": 1,

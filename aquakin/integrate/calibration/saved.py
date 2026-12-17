@@ -17,10 +17,12 @@ The folder holds plain files a person can open, written with
     joint_hessian.csv
     initial_states.csv     C0_fitted, one row per dataset (with free_ic)
 
-A calibrate study (:mod:`aquakin.study`) writes ``parameters.yaml``,
-``fit.yaml`` and ``covariance.csv`` with the same writer,
-:func:`write_fit_files`, its ``fit.yaml`` holding only :func:`fit_summary`.
-The file names are part of the stored format and do not change.
+A calibrate study (:mod:`aquakin.study`) saves its fit the same way, a plant
+study through :func:`save_calibration` with its channels' names as the
+outputs. A plant study run by an older aquakin wrote ``fit.yaml`` as
+:func:`fit_summary` alone, with no ``format``: its files are still read by the
+study's readers, and :func:`aquakin.load_calibration` refuses it as not a saved
+fit. The file names are part of the stored format and do not change.
 """
 
 from __future__ import annotations
@@ -87,7 +89,7 @@ def _float_or_none(value) -> float | None:
 
 
 def fit_summary(result: CalibrationResult, outputs: Sequence[str]) -> dict:
-    """The summary of a fit that a calibrate study writes as its ``fit.yaml``.
+    """The summary of a fit, the part of its ``fit.yaml`` a person reads.
 
     Parameters
     ----------
@@ -246,8 +248,36 @@ def _pools(result: CalibrationResult) -> dict | None:
     }
 
 
-def save_calibration(result: CalibrationResult, folder, model=None) -> Path:
-    """Write ``result`` to ``folder``; see :meth:`CalibrationResult.save`."""
+def save_calibration(
+    result: CalibrationResult, folder, model=None, outputs: Sequence[str] | None = None
+) -> Path:
+    """Write ``result`` to ``folder``; see :meth:`CalibrationResult.save`.
+
+    Parameters
+    ----------
+    result : CalibrationResult
+        The fit.
+    folder : str or pathlib.Path
+        The folder to write; it must not hold a saved fit already.
+    model : CompiledModel, optional
+        The calibrated model, for a result that came from no fit.
+    outputs : sequence of str, optional
+        A name for each observed output, keying ``sigma_estimate``: a plant
+        study's ``<stream>.<channel>`` columns. By default the fit's own names
+        (a reactor's observed species, else ``output[j]``).
+
+    Returns
+    -------
+    pathlib.Path
+        ``folder``.
+
+    Raises
+    ------
+    FileExistsError
+        If ``folder`` already holds a saved fit's files.
+    ValueError
+        If the parameter vector or ``outputs`` does not match the fit.
+    """
     from aquakin import __version__
 
     folder = Path(folder)
@@ -268,7 +298,8 @@ def save_calibration(result: CalibrationResult, folder, model=None) -> Path:
             f"the result has {params.size} parameters; the model names {len(record['parameters'])}"
         )
     n_out = 0 if result.sigma_estimate is None else np.size(result.sigma_estimate)
-    outputs = record["outputs"] or [f"output[{j}]" for j in range(n_out)]
+    if outputs is None:
+        outputs = record["outputs"] or [f"output[{j}]" for j in range(n_out)]
     matrices = [m for m in _MATRICES if getattr(result, m[1]) is not None]
     summary = {
         "format": FORMAT,
@@ -338,7 +369,13 @@ def _read_summary(folder: Path) -> dict:
         raise _Damaged(f"{path} is damaged: {exc}") from None
     if not isinstance(summary, dict):
         raise _Damaged(f"{path} is damaged: it holds no summary of a fit")
-    version = summary.get("format")
+    if "format" not in summary:
+        raise ValueError(
+            f"{path} is not a saved fit (no format): it was not written by "
+            "CalibrationResult.save (a calibrate study run by an older aquakin wrote "
+            "its summary alone)"
+        )
+    version = summary["format"]
     if version != FORMAT:
         raise ValueError(
             f"{path} is in saved-fit format {version!r}; this aquakin ({__version__}) reads "
