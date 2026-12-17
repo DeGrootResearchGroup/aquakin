@@ -276,56 +276,39 @@ class ASM1toADM1:
         S_an = jnp.maximum(-ScatminusSan, 0.0)
         return S_IC, S_cat, S_an
 
-    def translate(self, C_source: jnp.ndarray, digester_pH=None) -> jnp.ndarray:
-        if self._source_scale is not None:
-            C_source = C_source * self._source_scale
-        si = self._si
-        # ASM1 inputs in the working units (gCOD/m3 or gN/m3).
-        SI = C_source[si["SI"]]
-        SS = C_source[si["SS"]]
-        XI = C_source[si["XI"]]
-        XS = C_source[si["XS"]]
-        XBH = C_source[si["XB_H"]]
-        XBA = C_source[si["XB_A"]]
-        XP = C_source[si["XP"]]
-        SO = C_source[si["SO"]]
-        SNO = C_source[si["SNO"]]
-        SNH = C_source[si["SNH"]]
-        SND = C_source[si["SND"]]
-        XND = C_source[si["XND"]]
-        SALK = C_source[si["SALK"]]
+    def _substrates_to_amino_acids_and_proteins(self, ut_SS, ut_XS, ut_SND, ut_XND):
+        """Map soluble substrate to amino acids and slowly biodegradable substrate
+        to proteins, each limited by the organic nitrogen available to it.
 
-        fnaa, fnbac, fxni, fsni, fsni_adm = (
-            self.fnaa,
-            self.fnbac,
-            self.fxni,
-            self.fsni,
-            self.fsni_adm,
-        )
-        frlixs, frlibac, frxs_adm = self.frlixs, self.frlibac, self.frxs_adm
-
-        # --- 1) Remove COD demand of O2 + NO3, hierarchically SS, XS, XBH, XBA.
-        ut_SS, ut_XS, ut_XBH, ut_XBA, ut_SNH = self._remove_electron_acceptor_demand(
-            SO, SNO, SS, XS, XBH, XBA, SNH
-        )
-        ut_SND = SND
-        ut_XND = XND
-
-        # --- 2) SS -> amino acids (Saa), limited by SND-N.
+        ``SS`` becomes amino acids (``S_aa``) as far as ``SND`` supplies their
+        nitrogen; ``XS`` becomes proteins (``X_pr``) as far as ``XND`` does, and
+        its remainder is split between lipids and carbohydrates. Returns
+        ``(saa, ut_SS, ut_SND, xpr1, xli1, xch1, ut_XND)``.
+        """
+        fnaa, frlixs = self.fnaa, self.frlixs
         saa = jnp.minimum(ut_SS, ut_SND / fnaa)
         ut_SS = ut_SS - saa
         ut_SND = ut_SND - saa * fnaa
-
-        # --- 3) XS -> proteins (Xpr), limited by XND-N; remainder -> Xli/Xch.
         xpr1 = jnp.minimum(ut_XS, ut_XND / fnaa)
         rem = ut_XS - xpr1
         xli1 = frlixs * rem
         xch1 = (1.0 - frlixs) * rem
         ut_XND = ut_XND - xpr1 * fnaa
-        ut_XS = jnp.zeros(())
+        return saa, ut_SS, ut_SND, xpr1, xli1, xch1, ut_XND
 
-        # --- 4) Biomass (XBH+XBA) -> Xpr + XI; remainder -> Xli/Xch.
-        biomass = ut_XBH + ut_XBA
+    def _biomass_to_proteins(self, biomass, ut_XND):
+        """Map the residual biomass (``XB_H + XB_A``) to proteins, inerts, lipids
+        and carbohydrates.
+
+        The non-degradable fraction becomes ADM1 particulate inerts. The biomass
+        nitrogen not held by those inerts makes proteins; when it falls short of
+        the degradable COD, protein nitrogen is drawn from the leftover ``XND``
+        (branch A) and any COD still left over becomes lipids and carbohydrates.
+        Otherwise all degradable COD is protein and the surplus nitrogen returns
+        to ``XND``. Returns ``(biomass_nobio, xpr2, xli2, xch2, ut_XND)``.
+        """
+        fnaa, fnbac, fxni = self.fnaa, self.fnbac, self.fxni
+        frlibac, frxs_adm = self.frlibac, self.frxs_adm
         biomass_nobio = biomass * (1.0 - frxs_adm)  # -> ADM XI
         biomass_bioN = biomass * fnbac - biomass_nobio * fxni
         xpr2_base = biomass_bioN / fnaa
@@ -345,14 +328,17 @@ class ASM1toADM1:
         xli2 = jnp.where(condA, xli2_A, 0.0)
         xch2 = jnp.where(condA, xch2_A, 0.0)
         ut_XND = jnp.where(condA, utXND_A, utXND_nA)
-        ut_XBH = jnp.zeros(())
-        ut_XBA = jnp.zeros(())
+        return biomass_nobio, xpr2, xli2, xch2, ut_XND
 
-        # --- 5) Particulate inerts XI, XP -> ADM XI (fdegrade_adm = 0).
-        # XI and XP are untouched by the COD-demand removal, so use originals.
-        inertX = XI + XP
+    def _soluble_inerts(self, SI, ut_SS, ut_SND, ut_XND, ut_SNH):
+        """Map ASM1 soluble inerts to ADM1 soluble inerts.
 
-        # --- 6) ASM SI -> ADM SI inert; N drawn from SND, XND, SNH; remainder -> sugar.
+        ADM1 soluble inerts carry nitrogen that ASM1's do not, so each unit of
+        COD made inert draws its nitrogen from ``SND``, then ``XND``, then
+        ``SNH``; the COD that finds no nitrogen becomes monosaccharides. Returns
+        ``(inertS, ut_SS, ut_SND, ut_XND, ut_SNH)``.
+        """
+        fsni, fsni_adm = self.fsni, self.fsni_adm
         inertS = SI * (fsni / fsni_adm)
         ut_SI = SI - SI * (fsni / fsni_adm)
         taken = jnp.minimum(ut_SI, ut_SND / fsni_adm)
@@ -368,37 +354,54 @@ class ASM1toADM1:
         ut_SI = ut_SI - taken
         ut_SNH = ut_SNH - taken * fsni_adm
         ut_SS = ut_SS + ut_SI  # leftover SI COD -> monosaccharides
-        ut_SI = jnp.zeros(())
+        return inertS, ut_SS, ut_SND, ut_XND, ut_SNH
+
+    def translate(self, C_source: jnp.ndarray, digester_pH=None) -> jnp.ndarray:
+        if self._source_scale is not None:
+            C_source = C_source * self._source_scale
+        si = self._si
+        # ASM1 inputs in the working units (gCOD/m3 or gN/m3).
+        c = {name: C_source[si[name]] for name in _ASM1_UNITS}
+
+        # --- 1) Remove COD demand of O2 + NO3, hierarchically SS, XS, XBH, XBA.
+        ut_SS, ut_XS, ut_XBH, ut_XBA, ut_SNH = self._remove_electron_acceptor_demand(
+            c["SO"], c["SNO"], c["SS"], c["XS"], c["XB_H"], c["XB_A"], c["SNH"]
+        )
+        # --- 2, 3) SS -> amino acids, XS -> proteins, each limited by its N.
+        saa, ut_SS, ut_SND, xpr1, xli1, xch1, ut_XND = self._substrates_to_amino_acids_and_proteins(
+            ut_SS, ut_XS, c["SND"], c["XND"]
+        )
+        # --- 4) Biomass (XBH+XBA) -> Xpr + XI; remainder -> Xli/Xch.
+        biomass_nobio, xpr2, xli2, xch2, ut_XND = self._biomass_to_proteins(ut_XBH + ut_XBA, ut_XND)
+        # --- 5) Particulate inerts XI, XP -> ADM XI (fdegrade_adm = 0).
+        # XI and XP are untouched by the COD-demand removal, so use originals.
+        inertX = c["XI"] + c["XP"]
+        # --- 6) ASM SI -> ADM SI inert; N drawn from SND, XND, SNH; remainder -> sugar.
+        inertS, ut_SS, ut_SND, ut_XND, ut_SNH = self._soluble_inerts(
+            c["SI"], ut_SS, ut_SND, ut_XND, ut_SNH
+        )
 
         # --- 7) Assemble ADM1 outputs (kgCOD/m3, kmol/m3).
-        S_su = ut_SS / 1000.0
-        S_aa = saa / 1000.0
         S_IN = (ut_SNH + ut_SND + ut_XND) / 14000.0
-        S_I = inertS / 1000.0
-        X_ch = (xch1 + xch2) / 1000.0
-        X_pr = (xpr1 + xpr2) / 1000.0
-        X_li = (xli1 + xli2) / 1000.0
-        X_I = (biomass_nobio + inertX) / 1000.0
-
         # Charge balance for inorganic carbon, evaluated at the digester pH. BSM2
         # feeds the digester's own pH into this balance, so ``digester_pH`` (the
         # digester's instantaneous state-derived pH, supplied by the plant) is
         # used when available; the fixed ``pH_adm`` is the standalone fallback.
         # (VFA outputs are zero here.)
         pH = self.pH_adm if digester_pH is None else digester_pH
-        S_IC, S_cat, S_an = self._inorganic_carbon_charge(SNO, SNH, SALK, S_IN, pH)
+        S_IC, S_cat, S_an = self._inorganic_carbon_charge(c["SNO"], c["SNH"], c["SALK"], S_IN, pH)
 
         ti = self._ti
         out = jnp.zeros((self.target_model.n_species,))
-        out = out.at[ti["S_su"]].set(S_su)
-        out = out.at[ti["S_aa"]].set(S_aa)
+        out = out.at[ti["S_su"]].set(ut_SS / 1000.0)
+        out = out.at[ti["S_aa"]].set(saa / 1000.0)
         out = out.at[ti["S_IC"]].set(S_IC)
         out = out.at[ti["S_IN"]].set(S_IN)
-        out = out.at[ti["S_I"]].set(S_I)
-        out = out.at[ti["X_ch"]].set(X_ch)
-        out = out.at[ti["X_pr"]].set(X_pr)
-        out = out.at[ti["X_li"]].set(X_li)
-        out = out.at[ti["X_I"]].set(X_I)
+        out = out.at[ti["S_I"]].set(inertS / 1000.0)
+        out = out.at[ti["X_ch"]].set((xch1 + xch2) / 1000.0)
+        out = out.at[ti["X_pr"]].set((xpr1 + xpr2) / 1000.0)
+        out = out.at[ti["X_li"]].set((xli1 + xli2) / 1000.0)
+        out = out.at[ti["X_I"]].set((biomass_nobio + inertX) / 1000.0)
         out = out.at[ti["S_cat"]].set(S_cat)
         out = out.at[ti["S_an"]].set(S_an)
         if self._target_scale is not None:
