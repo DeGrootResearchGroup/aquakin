@@ -44,9 +44,8 @@ from aquakin.plant._builder_support import (
 )
 from aquakin.plant._constants import (
     ASM1_TSS_FACTOR,
-    lumped_tss_state,
-    lumped_tss_weights,
     solids_species,
+    tss_weights,
 )
 from aquakin.plant.bsm.bsm1_instruments import (
     BSM1_NITRATE_SENSOR,
@@ -106,14 +105,20 @@ BSM1_INTERNAL_RECYCLE_SIGNAL = "bsm1_Qa"
 def _settler_tss_factors(model, settling, tss, derived: bool) -> dict[str, float]:
     """The Takács settler's TSS weight for each settling particulate.
 
-    A model that tracks its suspended solids as a state weighs each particulate
-    by its own TSS factor (the TSS state itself at 0), as ``build_a2o`` does,
-    when the TSS species were ``derived`` rather than given. Otherwise each TSS
-    species weighs the ASM1 COD-to-TSS factor 0.75 and any other settling
-    species (XND, the N carried on XS) 0.
+    When the TSS species were ``derived`` rather than given, each settling
+    species weighs its :func:`~aquakin.plant._constants.tss_weights`, the
+    clarifiers' one TSS definition. Otherwise each given TSS species weighs the
+    ASM1 COD-to-TSS factor 0.75. Any other settling species (XND, the N carried
+    on XS) weighs 0.
+
+    Raises
+    ------
+    ValueError
+        If the TSS species were derived and the model has no suspended solids:
+        no TSS state, and no particulate carrying COD.
     """
-    if derived and lumped_tss_state(model) is not None:
-        weights = lumped_tss_weights(model)
+    if derived:
+        weights = tss_weights(model)
         return {sp: weights.get(sp, 0.0) for sp in settling}
     return {sp: (ASM1_TSS_FACTOR if sp in tss else 0.0) for sp in settling}
 
@@ -418,6 +423,14 @@ def build_bsm1(
     Plant
         Fully wired BSM1 plant ready to ``solve()``.
 
+    Raises
+    ------
+    ValueError
+        If a ``tss_species`` entry is not a settling species, or if the Takács
+        settler's TSS species are derived from a model with no suspended solids
+        (no TSS state and no particulate carrying COD); the ideal clarifier
+        (``use_takacs=False``) needs no TSS.
+
     Notes
     -----
     The internal recycle (tank 5 → tank 1) and RAS recycle (clarifier
@@ -691,7 +704,11 @@ def _assemble_bsm1(layout: _BSM1Layout) -> Plant:
             composition_mode=settler_composition_mode,
             interface_flux=settler_interface_flux,
             particulate_species=list(settling),
-            tss_factors=_settler_tss_factors(model, settling, tss, tss_species is None),
+            tss_factors=(
+                _settler_tss_factors(model, settling, tss, tss_species is None)
+                if use_takacs
+                else None
+            ),
         ),
         ideal_kwargs=dict(particulate_species=list(settling)),
     )

@@ -35,7 +35,6 @@ EXPORTED = [
     "_SUPERSCRIPT_TO_ASCII",
     "_TO_BASE",
     "UNIT_SYMBOLS",
-    "_VOLUME_LITRE",
     "_WORD_RE",
     "_additive_terms",
     "_comparable",
