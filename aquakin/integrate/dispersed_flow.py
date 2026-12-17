@@ -771,9 +771,12 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
             residual,
             solver=f"{type(self).__name__}.steady_state",
             tolerance=f"tol={tol:g}",
-            remedy="raise max_iter or start from a guess= nearer the steady profile; if "
-            "the residual has stalled (a species held at zero by the non-negativity "
-            "bound), loosen tol= instead.",
+            remedy="raise max_iter or start from a guess= nearer the steady profile. If "
+            "the residual stays put as max_iter grows (a species held at zero by the "
+            "non-negativity bound), the discrete scheme has no non-negative steady "
+            "profile there and a looser tol= would accept one that is not steady: "
+            "integrate forward with solve() from this iterate instead, and report the "
+            "case as a defect of the scheme.",
         )
         return self._solution(
             jnp.asarray([jnp.inf]),
