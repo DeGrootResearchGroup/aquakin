@@ -245,7 +245,16 @@ sludge.connect("digester", "reject", translator=ADM1toASM1(adm1, model))
 ```
 
 Without the translator, `connect` raises a `ValueError` saying that the
-connection crosses models. The full BSM2 sludge train is built this way by
+connection crosses models.
+
+The two interfaces read the nitrogen contents they carry across from the
+connected models' parameters in the run: `N_aa`, `N_xc`, `N_bac` and `N_I` of
+ADM1, and `i_XB` and `i_XP` of ASM1. A calibration or a sensitivity of one of
+them moves the interface with the model, so nitrogen stays conserved. Keep
+`i_XP` equal to `N_I` (in g N per g COD), since inerts cross with their COD
+unchanged. A translator of your own reads its models' parameters by also defining
+`translate_with_parameters(C_source, source_params, target_params, digester_pH=None)`
+(the `ParameterizedTranslator` protocol). The full BSM2 sludge train is built this way by
 `build_bsm2` ([BSM2](plants.md#bsm2)).
 
 ## Unit operations
