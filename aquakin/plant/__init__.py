@@ -123,7 +123,7 @@ from aquakin.plant.performance import (
 from aquakin.plant.charts import comparison_chart, compliance_chart, stream_chart
 from aquakin.plant.saved.folder import SavedResults, load_results
 from aquakin.plant.schedule import PiecewiseConstantSchedule
-from aquakin.plant.sbr import SBRPhase, SBRUnit, StorageReport, storage_report
+from aquakin.plant.sbr import SBRAeration, SBRPhase, SBRUnit, StorageReport, storage_report
 from aquakin.plant.noise import NoiseRecord, read_noise_record, write_noise_record
 from aquakin.plant.recorded_signal import (
     RecordedSignal,
@@ -270,6 +270,7 @@ __all__ = [
     "Reagent",
     "RecordedSignal",
     "ResultsError",
+    "SBRAeration",
     "SBRPhase",
     "SBRUnit",
     "SavedResults",
