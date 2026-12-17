@@ -99,17 +99,16 @@ shipped model is: `docs/model_catalog.md`.
   `CompiledModel.rates` (via `_apply_temperature`); `compute_stoich` uses the
   raw parameters, so a yield or composition coefficient is never scaled. Do
   not apply it anywhere else.
-- A `temperature:` parameter's `value` is the value at `ref_T` (the shipped
-  `asm1` and `asm3_2step*` models use Kelvin, `ref_T = 293.15`), so a model run at
-  `ref_T` is unchanged by the correction. Keep it that way when adding one.
+- A `temperature:` parameter's `value` is the value at `ref_T`, on its
+  condition's scale, and every shipped condition declares `units:`
+  (`test_units_check.py::test_shipped_models_declare_every_condition_s_units`).
+  **Decide a scale only through `schema/temperature_units.py`** (the declared
+  unit, else the default): declared scales that disagree raise, inferred warn.
 - **A `theta` given as a parameter name is resolved at compile time**
-  (`_resolve_theta_params` in `core/compiler.py`). The `ln_theta` slot of its
-  `temperature_corrections` entry holds only the log of the theta default; the
-  live value comes from the parameter vector through
-  `temperature_theta_params`. A new consumer that reads or rewrites
-  `temperature_corrections` (as `bsm2_asm1_model` and
-  `_warn_if_influent_T_inconsistent` do) must honour
-  `temperature_theta_params`, or it silently uses the default theta.
+  (`_resolve_theta_params`): the `ln_theta` slot holds only the default's log,
+  the live value comes through `temperature_theta_params`. A consumer that reads
+  or rewrites `temperature_corrections` (`bsm2_asm1_model`,
+  `_warn_if_influent_T_inconsistent`) must honour it, or it uses the default.
 
 ## Stoichiometry, `composition:` and `auto`
 

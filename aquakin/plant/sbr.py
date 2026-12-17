@@ -1031,9 +1031,15 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, CouplingAware):
             self._corrections.pressure_factor,
         )
         conditions = self._static_conditions(params)
-        T = conditions["T"][0] if "T" in conditions else None
         return aeration_transfer(
-            av, C, T, None, self.model, conditions, params, self._phase_kla(idx, params)
+            av,
+            C,
+            self.static_temperature_K(params),
+            None,
+            self.model,
+            conditions,
+            params,
+            self._phase_kla(idx, params),
         )
 
     # ----- the mass balance's transfer and volume contracts --------------

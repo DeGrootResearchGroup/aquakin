@@ -270,6 +270,23 @@ def _shipped_model_names():
 
 
 @pytest.mark.parametrize("name", _shipped_model_names())
+def test_shipped_models_declare_every_condition_s_units(name):
+    """A blank condition unit leaves every rate reading it unchecked and the
+    scale of a temperature unknown to the plant (#1445): every shipped
+    condition declares one, a temperature on the scale its default reads as."""
+    from aquakin.schema.temperature_units import scale_of_value
+    from aquakin.utils.unit_convert import temperature_scale
+
+    net = aquakin.load_model(name)
+    assert {c: u for c, u in net.condition_units.items() if not u.strip()} == {}
+    defaults = net.default_conditions().fields
+    for field, units in net.condition_units.items():
+        scale = temperature_scale(units)
+        if scale is not None:
+            assert scale_of_value(float(defaults[field][0])) == scale, field
+
+
+@pytest.mark.parametrize("name", _shipped_model_names())
 def test_shipped_models_are_unit_clean(name):
     # Every shipped model is unit-clean: no finding outside the reactions it
     # explicitly acknowledges (``units_acknowledged:``, each with a written

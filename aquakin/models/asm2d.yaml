@@ -55,7 +55,7 @@ populations:
   - {name: AUT, biomass: XAUT, substrates: [SNH4], may_produce: [SNO3], description: "Autotrophic nitrifiers (ammonium to nitrate)"}
 
 conditions:
-  - {name: T, default: 293.15, description: "Temperature (K)."}
+  - {name: T, units: "K", default: 293.15, description: "Temperature (K)."}
 
 # Clamp the concentration vector to >= 0 when evaluating the process rates (the
 # standard IWA/BSM `xtemp = max(x, 0)` convention). Identity at feasible states,

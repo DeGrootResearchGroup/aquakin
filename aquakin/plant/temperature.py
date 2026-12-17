@@ -35,7 +35,7 @@ from abc import ABC, abstractmethod
 import jax.numpy as jnp
 
 from aquakin.plant.sized import unit_volume
-from aquakin.plant.units import FixedVolumeUnit
+from aquakin.plant.units import FixedVolumeUnit, StaticTemperatureUnit
 
 # Reserved control-signal key under which the plant threads a unit's operating
 # temperature (its lagged tank state, under a heat-balance model) into the unit's
@@ -52,17 +52,16 @@ _DEFAULT_REF_T_K = 288.15
 def _unit_reference_T(unit) -> jnp.ndarray:
     """The unit's declared static operating temperature (K), else the default.
 
-    Reactors carry a ``conditions`` dict with a ``"T"`` entry; non-reactive
-    volume units (clarifiers, settlers) need not, so fall back to the AS
-    reference. Only used to seed the temperature state -- the heat balance
+    A kinetic unit gives its static temperature in kelvin
+    (:class:`~aquakin.plant.units.StaticTemperatureUnit`); non-reactive volume
+    units (clarifiers, settlers) have none, so fall back to the AS reference. Only used to seed the temperature state -- the heat balance
     relaxes it to the resolved inlet temperature within ``V/Q`` hours.
 
     Returns a 0-d array, never a Python ``float``: the plant builds its initial
     state inside a traced solve (``jax.jit``, ``jax.vmap``, ``aquakin.monte_carlo``),
     where the array operations below give a tracer that ``float`` cannot convert.
     """
-    conditions = getattr(unit, "conditions", None) or {}
-    T = conditions.get("T") if hasattr(conditions, "get") else None
+    T = unit.static_temperature_K() if isinstance(unit, StaticTemperatureUnit) else None
     if T is None:
         return jnp.asarray(_DEFAULT_REF_T_K, dtype=float)
     return jnp.asarray(T, dtype=float).reshape(-1)[0]

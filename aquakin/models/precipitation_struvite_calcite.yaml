@@ -37,8 +37,8 @@ species:
   - {name: X_calcite,  default_concentration: 1.0e-3, units: "mol/m3", description: "Calcite solid (CaCO3); small seed enables nucleation", phase: particulate}
 
 conditions:
-  - {name: T,  default: 308.15, description: "Temperature (K); 35 C digester."}
-  - {name: pH, default: 7.8,    description: "Operating pH (fixed)."}
+  - {name: T,  units: "K", default: 308.15, description: "Temperature (K); 35 C digester."}
+  - {name: pH, units: "-", default: 7.8,    description: "Operating pH (fixed)."}
 
 # Protect the rate's supersaturation term from a transiently-negative ion state.
 clip_negative_states: true

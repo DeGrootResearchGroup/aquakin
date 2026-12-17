@@ -43,7 +43,7 @@ populations:
   - {name: A, biomass: XA, substrates: [SNH4], may_produce: [SNOX], description: "Autotrophic nitrifiers (ammonium to nitrate)"}
 
 conditions:
-  - {name: T, default: 293.15, description: "Temperature (K)."}
+  - {name: T, units: "K", default: 293.15, description: "Temperature (K)."}
 
 # Evaluate the rates with negative concentrations treated as zero. A stiff solve
 # can step a nearly depleted species slightly below zero, where a Monod or ratio

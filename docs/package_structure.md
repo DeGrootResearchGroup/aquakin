@@ -113,6 +113,8 @@ aquakin/
 │   │   ├── precipitation.py         # the reactions a precipitation: block implies, and the
 │   │   │                            #   molar-mass audit of speciation: / precipitation:
 │   │   ├── inheritance.py           # model.extends: merge a base + add/modify/remove
+│   │   ├── temperature_units.py     # load-time check that each temperature (ref_T, a block's
+│   │   │                            #   temperature_units) is on its condition's scale
 │   │   └── loader.py                # YAML -> (resolve extends) -> Pydantic -> CompiledModel
 │   │
 │   ├── integrate/

@@ -247,3 +247,94 @@ def test_colder_suppresses_nitrification(asm1):
     cold = steady_snh(10.0)
     assert warm < 2.0          # warm: nitrified
     assert cold > warm + 5.0   # cold: ammonia breaks through
+
+
+# ----- a model whose T is in degrees Celsius (#1445) -------------------
+
+_CELSIUS_MODEL = """\
+model: {name: celsius_decay}
+species:
+  - {name: A, units: g/m3, default_concentration: 1.0, phase: soluble}
+  - {name: B, units: g/m3, default_concentration: 0.0, phase: soluble}
+conditions:
+  - {name: T, units: degC, default: 20.0}
+reactions:
+  - name: decay
+    rate: "k * a ** ({T} - 20.0) * [A]"
+    parameters:
+      k: {value: 0.1, units: 1/d}
+      a: {value: 1.07, units: "-"}
+    stoichiometry: {A: -1, B: 1}
+"""
+_K, _A, _Q_OVER_V = 0.1, 1.07, 0.01
+
+
+@pytest.fixture(scope="module")
+def celsius_model(tmp_path_factory):
+    path = tmp_path_factory.mktemp("celsius") / "celsius_decay.yaml"
+    path.write_text(_CELSIUS_MODEL)
+    return aquakin.load_model_from_file(path)
+
+
+def _celsius_tank(model, *, T_static=15.0, inflow_T=None):
+    """One CSTR (V = 100) of ``model`` fed Q = 1 of A = 1; ``T_static`` is in the
+    model's units (degC), ``inflow_T`` in degC or ``None``."""
+    plant = Plant("celsius-tank", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", model, volume=100.0, input_port_names=["inlet"],
+                            conditions={"T": T_static}))
+    feed = InfluentSeries.constant(model, Q=1.0, T=inflow_T, units={"T": "degC"} if inflow_T is not None else None, A=1.0, B=0.0)
+    plant.add_influent("feed", feed, to="tank.inlet")
+    return plant
+
+
+def _dA_dt(A, T_celsius):
+    """The closed form: dilution of A plus its decay at ``T_celsius``."""
+    return _Q_OVER_V * (1.0 - A) - _K * _A ** (T_celsius - 20.0) * A
+
+
+@pytest.mark.parametrize(("set_to", "inflow"), [(None, None), (25.0, None), (25.0, 30.0)])
+def test_a_celsius_model_runs_at_the_plant_temperature_on_its_own_scale(celsius_model, set_to, inflow):
+    """The plant keeps temperatures in kelvin; a model whose ``T`` is in degC
+    must still see degC: the static 15 degC, a ``set_temperature``, an inlet
+    temperature. Handing it kelvin gave a ** 273 (#1445)."""
+    plant = _celsius_tank(celsius_model, inflow_T=inflow)
+    if set_to is not None:
+        plant.set_temperature(set_to)
+    T_celsius = inflow if inflow is not None else (set_to if set_to is not None else 15.0)
+    y = jnp.asarray([0.6, 0.4])
+    d = np.asarray(plant.derivative(y))
+    # The plant's flow weighting divides by Q + EPS_Q (1e-12): the inflow term
+    # and a mixed inlet temperature are low by ~1e-12 relative, which moves
+    # a ** (T - 20) by ~2e-11 at 303 K, and the A + B balance by Q/V * 1e-12.
+    np.testing.assert_allclose(d[0], _dA_dt(0.6, T_celsius), rtol=1e-10, atol=0)
+    np.testing.assert_allclose(d[0] + d[1], 0.0, rtol=0, atol=1e-13)
+
+
+def test_the_unit_temperature_parameter_is_kelvin_and_its_gradient_is_the_closed_form(celsius_model):
+    """``"tank.T"`` is the static temperature in kelvin whatever the model's
+    scale, and the RHS differentiates through the conversion."""
+    import jax
+
+    plant = _celsius_tank(celsius_model, T_static=15.0)
+    i = plant.parameter_index("tank.T")
+    params = plant.parameter_values()
+    assert float(params[i]) == pytest.approx(288.15, rel=1e-15)
+    y = jnp.asarray([0.6, 0.4])
+
+    def dA(T_kelvin):
+        return plant.derivative(y, params.at[i].set(T_kelvin))[0]
+
+    # d/dT of -k a**(T - 273.15 - 20) A, at 288.15 K (15 degC).
+    expected = -_K * np.log(_A) * _A ** (15.0 - 20.0) * 0.6
+    np.testing.assert_allclose(float(jax.grad(dA)(jnp.asarray(288.15))), expected, rtol=1e-10)
+
+
+def test_check_units_warns_about_a_model_whose_T_declares_no_unit(make_cstr_plant, celsius_model):
+    """The fixture's decay model leaves ``T`` blank, so the plant hands it kelvin
+    unannounced; one whose ``T`` declares degC gets no such warning."""
+    report = make_cstr_plant().check_units()
+    assert [str(i.detail) for i in report.warnings if "temperature unit" in i.detail] == [
+        "its 'T' condition declares no temperature unit (''), so the plant hands it the "
+        "temperature in kelvin; declare units: 'K' or 'degC' on the condition."
+    ]
+    assert not [i for i in _celsius_tank(celsius_model).check_units().issues if "temperature unit" in i.detail]

@@ -33,6 +33,11 @@ from aquakin.schema.precipitation import (
 # Re-exported: tests/unit/test_speciation_units_audit.py imports them from here.
 from aquakin.schema.precipitation import _is_power_of_ten as _is_power_of_ten
 from aquakin.schema.precipitation import _units_measure as _units_measure
+from aquakin.schema.temperature_units import (
+    TemperatureUnitsWarning,
+    omitted_block_scale_advisories,
+    temperature_unit_findings,
+)
 
 
 def _refuse_bool(value):
@@ -766,34 +771,6 @@ def _check_composition_declared(species: list[SpeciesSpec]) -> None:
         )
 
 
-#: A temperature default above this reads as kelvin: no water is 200 °C.
-_KELVIN_LIKE_DEFAULT = 200.0
-
-
-def _kelvin_conditions_read_as_celsius(spec: ModelSpec) -> list[str]:
-    """Advisory: a block that leaves ``temperature_units`` at its Celsius default
-    while its temperature condition's default reads as kelvin.
-
-    The van't Hoff constants would then be evaluated at about 566 K, with
-    nothing to say so. Only an omitted ``temperature_units`` is flagged; one
-    written as ``celsius`` is the author's statement.
-    """
-    defaults = {c.name: c.default for c in spec.conditions}
-    messages = []
-    for key, block in (("speciation", spec.speciation), ("precipitation", spec.precipitation)):
-        if block is None or "temperature_units" in block.model_fields_set:
-            continue
-        default = defaults.get(block.temperature_field)
-        if default is not None and default > _KELVIN_LIKE_DEFAULT:
-            messages.append(
-                f"{key}: temperature_units is not given, so the condition "
-                f"'{block.temperature_field}' is read in Celsius, but its default "
-                f"{default} reads as kelvin. Write 'temperature_units: kelvin' (or "
-                f"'temperature_units: celsius' if it is Celsius)."
-            )
-    return messages
-
-
 def _check_no_namespace_dots(spec: ModelSpec) -> None:
     """Refuse a ``.`` in a reaction or parameter name.
 
@@ -926,6 +903,13 @@ class ModelSpec(BaseModel):
         # species' declared units -- a silent pH / saturation-index shift a
         # hand-edit could introduce.
         audits = _audit_speciation_molar_mass(self.species, self.speciation, self.precipitation)
-        for msg in [*audits, *_kelvin_conditions_read_as_celsius(self)]:
+        for msg in [*audits, *omitted_block_scale_advisories(self)]:
             warnings.warn(msg, SpeciationUnitsWarning, stacklevel=2)
+        # Every temperature the file reads is on its condition's scale: an error
+        # where both scales are declared, a warning where one is read from a value.
+        errors, advisories = temperature_unit_findings(self)
+        if errors:
+            raise ValueError("; ".join(errors))
+        for msg in advisories:
+            warnings.warn(msg, TemperatureUnitsWarning, stacklevel=2)
         return self

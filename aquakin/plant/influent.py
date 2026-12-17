@@ -38,8 +38,8 @@ from aquakin.core.time_expr import (
 from aquakin.core.tracing import is_traced
 from aquakin.plant.streams import Stream, make_scalars
 from aquakin.utils.result_files import standard_row
+from aquakin.utils.unit_convert import temperature_scale
 from aquakin.utils.units import (
-    CELSIUS_SPELLINGS,
     check_time_unit,
     conversion_factor,
     parse_units,
@@ -153,7 +153,7 @@ def _check_declared_units(units: dict, model: CompiledModel) -> None:
     unreadable = sorted(
         k
         for k, v in units.items()
-        if parse_units(v) is None and not (k == "T" and v.strip().lower() in CELSIUS_SPELLINGS)
+        if parse_units(v) is None and not (k == "T" and temperature_scale(v) == "celsius")
     )
     if unreadable:
         raise ValueError(
@@ -338,7 +338,7 @@ class InfluentSeries:
                 if factor is not None and factor != 1.0:
                     setattr(self, key, getattr(self, key) * factor)
         if "T" in units:
-            if units["T"].strip().lower() in CELSIUS_SPELLINGS:
+            if temperature_scale(units["T"]) == "celsius":
                 if self.T is not None:
                     self.T = self.T + ZERO_CELSIUS
                 units["T"] = "K"
@@ -1120,7 +1120,7 @@ class InfluentExpression:
 
         self._T_fn = None
         if self.T is not None:
-            celsius = (self.units or {}).get("T", "").strip().lower() in CELSIUS_SPELLINGS
+            celsius = temperature_scale((self.units or {}).get("T", "")) == "celsius"
             t_scale = 1.0 if celsius else self._scale("T", "K")
             self._T_fn = read(self.T, "the temperature", t_scale, ZERO_CELSIUS if celsius else 0.0)
 
