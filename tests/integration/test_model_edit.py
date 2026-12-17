@@ -215,6 +215,25 @@ def test_a_project_model_is_described_with_its_file_and_base(bsm1_project, decay
     assert len(derived["reactions"]) == 8  # the base's, merged in
 
 
+def test_the_document_holds_the_model_as_a_petersen_matrix(decay_project):
+    doc = model_document("simple_decay", decay_project.parent / "models" / "simple_decay.yaml")
+    assert doc["matrix"] == {
+        "species": [{"name": "A", "units": "mol/L"}, {"name": "B", "units": "mol/L"}],
+        "reactions": [
+            {
+                "name": "A_to_B",
+                "rate": "k * [A]",
+                "cells": [{"text": "-1", "value": "-1"}, {"text": "1", "value": "1"}],
+            }
+        ],
+    }
+    # A parameter-dependent coefficient keeps its text and gets its number; a
+    # species the reaction does not name is blank in both.
+    growth = model_document("asm1")["matrix"]["reactions"][0]
+    assert growth["name"] == "aerobic_growth_heterotrophs"
+    assert growth["cells"][:2] == [{"text": "", "value": ""}, {"text": "-1 / Y_H", "value": "-1.493"}]
+
+
 def test_a_model_that_is_not_there_is_refused(tmp_path):
     with pytest.raises(FileNotFoundError, match="Built-in model 'asm9' not found"):
         model_document("asm9")

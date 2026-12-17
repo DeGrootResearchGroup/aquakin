@@ -30,6 +30,9 @@ aquakin/
 │   │   ├── introspect.py            # model summary / to_latex / unit + conservation
 │   │   │                            #   audits (advisory surface, delegated from
 │   │   │                            #   CompiledModel; lazy utils imports)
+│   │   ├── petersen.py              # PetersenMatrix / petersen_matrix: a model as
+│   │   │                            #   reactions x species, each coefficient as
+│   │   │                            #   written and as a number; Markdown / LaTeX
 │   │   ├── stoich_resolve.py        # `auto`/`?` coefficient resolver: solve a
 │   │   │                            #   conservation-determined coefficient from the
 │   │   │                            #   composition table + conserved_for (numeric, or

@@ -47,3 +47,24 @@ def test_a_rate_is_edited_its_error_shown_and_the_edit_saved_as_a_new_model(page
     assert model["reactions"] == [{"name": "decay_heterotrophs", "rate": "2 * bH * [XB_H]"}]
     spec = yaml.safe_load((tmp_path / "bsm1" / "flowsheet.yaml").read_text())
     assert {u["model"] for u in spec["units"].values()} == {"asm1_bsm1"}
+
+
+def test_the_matrix_shows_each_coefficient_as_written_or_as_its_value(page):
+    page.get_by_role("tab", name="Model").click()
+    page.locator(".ak-matrix-open").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_text("asm1 as a Petersen matrix")).to_be_visible()
+    expect(dialog.locator(".ak-matrix-row")).to_have_count(8)
+    growth = dialog.locator(".ak-matrix-row").filter(has_text="aerobic_growth_heterotrophs")
+    ss = growth.locator(".ak-matrix-cell").nth(1)  # SS, the second species
+    expect(ss).to_have_text("-1 / Y_H")
+    expect(ss).to_have_attribute("title", "= -1.493")
+    expect(growth.locator(".ak-matrix-rate")).to_have_text("rho_hetero_aerobic")
+
+    dialog.locator(".ak-matrix-values").click()
+    expect(ss).to_have_text("-1.493")
+    expect(ss).to_have_attribute("title", "-1 / Y_H")
+    expect(growth.locator(".ak-matrix-cell").first).to_have_text("")  # SI: not changed
+
+    dialog.get_by_role("button", name="Close").click()
+    expect(dialog).to_be_hidden()

@@ -79,7 +79,19 @@ def _model_panel(self: Editor) -> None:
             hide_details=True,
             classes="mb-1",
         )
-        html.Div("{{ model_source }}", classes="text-caption text-medium-emphasis mb-2")
+        with html.Div(classes="d-flex ga-2 mb-2"):
+            html.Div("{{ model_source }}", classes="text-caption text-medium-emphasis")
+            v3.VBtn(
+                "Matrix",
+                click="model_matrix_open = true",
+                disabled=("!model_matrix",),
+                title="Show the model as a Petersen matrix",
+                prepend_icon="mdi-table",
+                size="small",
+                variant="tonal",
+                classes="text-none flex-shrink-0 ak-matrix-open",
+            )
+        _matrix_dialog()
         with html.Div(classes="d-flex ga-2 mb-2"):
             v3.VBtn(
                 "Apply",
@@ -129,6 +141,112 @@ def _model_panel(self: Editor) -> None:
             with html.Div(v_for="(names, what) in model_names", key="what"):
                 html.Span("{{ what }}: ", classes="font-weight-medium")
                 html.Span("{{ names.join(', ') }}", classes="text-medium-emphasis")
+
+
+#: A cell that stays in view while the matrix scrolls: the reaction names to the
+#: left and the species along the top.
+_STICKY = "position: sticky; background: rgb(var(--v-theme-surface));"
+
+#: Coefficients, species and rates in the page's monospaced face.
+_MONO = "font-family: var(--ak-mono);"
+
+#: A cell's padding: narrower than Vuetify's, so a wide model fits more columns.
+_PAD = "padding: 4px 8px;"
+
+#: A coefficient or a species sits over the middle of its column.
+_MIDDLE = "text-align:center;"
+
+
+def _matrix_dialog() -> None:
+    """The model on show as a Petersen matrix: a row per reaction, a column per
+    species with each coefficient as written (or as its number, at the default
+    parameters), and the rate. Read only: it shows the model as last saved."""
+    with v3.VDialog(v_model=("model_matrix_open",), max_width="95vw", scrollable=True):
+        with v3.VCard(v_if="model_matrix", classes="ak-matrix"):
+            with v3.VCardTitle(classes="d-flex ga-3 flex-wrap"):
+                html.Span("{{ model_name }} as a Petersen matrix")
+                v3.VSpacer()
+                with v3.VBtnToggle(
+                    v_model=("model_matrix_view",),
+                    mandatory=True,
+                    density="compact",
+                    variant="outlined",
+                    divided=True,
+                ):
+                    v3.VBtn("As written", value="written", classes="text-none ak-matrix-written")
+                    v3.VBtn("Values", value="values", classes="text-none ak-matrix-values")
+            html.Div(
+                "Showing the saved model: apply or discard the edits to see them here.",
+                v_if="model_dirty",
+                classes="px-6 text-caption text-warning",
+            )
+            html.Div(
+                "Values at the model's default parameters; a blank cell is a reaction "
+                "that does not change the species. Hover a cell for its other form.",
+                classes="px-6 pb-2 text-caption text-medium-emphasis",
+            )
+            _matrix_table()
+            with v3.VCardActions():
+                v3.VSpacer()
+                v3.VBtn("Close", click="model_matrix_open = false", classes="text-none")
+
+
+def _matrix_table() -> None:
+    # One box scrolls both ways, so the header row (``top``) and the reaction
+    # names (``left``) stay in view by ``sticky``, and the table takes only the
+    # height its rows need.
+    top = f"{_STICKY} {_PAD} top: 0;"
+    with (
+        html.Div(style="max-height: 70vh; overflow: auto;", classes="ak-matrix-scroll"),
+        html.Table(
+            classes="text-body-2",
+            style="border-collapse: separate; border-spacing: 0; min-width: 100%;",
+        ),
+    ):
+        with html.Thead():
+            with html.Tr():
+                html.Th(
+                    "reaction",
+                    classes="border-b",
+                    style=f"{top} left: 0; z-index: 3; text-align: left;",
+                )
+                with html.Th(
+                    v_for="s in model_matrix.species",
+                    key="s.name",
+                    classes="text-no-wrap border-b",
+                    style=f"{top} {_MIDDLE} z-index: 2;",
+                ):
+                    html.Div("{{ s.name }}", style=_MONO)
+                    html.Div("{{ s.units }}", classes="text-caption text-medium-emphasis")
+                html.Th(
+                    "rate",
+                    classes="text-no-wrap border-b",
+                    style=f"{top} z-index: 2; text-align: left;",
+                )
+        with html.Tbody():
+            with html.Tr(
+                v_for="r in model_matrix.reactions", key="r.name", classes="ak-matrix-row"
+            ):
+                html.Td(
+                    "{{ r.name }}",
+                    classes="text-no-wrap font-weight-medium border-b",
+                    style=f"{_STICKY} {_PAD} left: 0; z-index: 1;",
+                )
+                html.Td(
+                    "{{ model_matrix_view === 'values' ? c.value : c.text }}",
+                    v_for="(c, ci) in r.cells",
+                    key="ci",
+                    title=(
+                        "c.text ? (model_matrix_view === 'values' ? c.text : '= ' + c.value) : ''",
+                    ),
+                    classes="text-no-wrap border-b ak-matrix-cell",
+                    style=f"{_MONO} {_PAD} {_MIDDLE}",
+                )
+                html.Td(
+                    "{{ r.rate }}",
+                    classes="text-caption text-no-wrap border-b ak-matrix-rate",
+                    style=f"{_MONO} {_PAD}",
+                )
 
 
 def _reactions(send: str) -> None:

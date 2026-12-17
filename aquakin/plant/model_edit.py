@@ -143,7 +143,8 @@ def model_document(model: str, path=None) -> dict:
         ``parameters`` (``name``, ``reaction`` (``None`` for a model-level one),
         ``value``, ``units``, ``description``), every value as text; and the
         names an expression may use: ``species``, ``conditions`` (derived ones
-        such as a speciation's pH included), ``expressions``.
+        such as a speciation's pH included), ``expressions``; and ``matrix``,
+        the model as a Petersen matrix (:func:`_matrix`).
     """
     import hashlib
 
@@ -178,6 +179,35 @@ def model_document(model: str, path=None) -> dict:
         "species": context["species"],
         "conditions": context["conditions"],
         "expressions": context["expressions"],
+        "matrix": _matrix(_compiled(model, path)),
+    }
+
+
+def _matrix(compiled) -> dict:
+    """The model's Petersen matrix as plain data for a front end.
+
+    ``species`` (``name``, ``units``) are the columns; each of ``reactions``
+    (``name``, ``rate`` as written) has one cell per species, ``text`` the
+    coefficient as written (``""`` where the reaction does not name the
+    species) and ``value`` its number at the default parameters, to four
+    significant figures (``""`` likewise).
+    """
+    m = compiled.petersen_matrix()
+    return {
+        "species": [{"name": s, "units": u} for s, u in zip(m.species, m.units, strict=True)],
+        "reactions": [
+            {
+                "name": name,
+                "rate": rate,
+                "cells": [
+                    {"text": text, "value": f"{float(value):.4g}" if text else ""}
+                    for text, value in zip(written, values, strict=True)
+                ],
+            }
+            for name, rate, written, values in zip(
+                m.reactions, m.rates, m.written, m.coefficients, strict=True
+            )
+        ],
     }
 
 

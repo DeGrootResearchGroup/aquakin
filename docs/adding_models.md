@@ -113,6 +113,19 @@ aquakin has no fixed time unit. It reads the unit from your rate constants
 says the time unit cannot be determined, a rate constant is missing its
 `units:` or two of them use different time units.
 
+To see the reactions laid out as a Petersen matrix, a row per reaction and a
+column per species, with each coefficient as you wrote it and each rate beside
+its row:
+
+```python
+matrix = model.petersen_matrix()
+print(matrix.to_markdown())               # matrix.to_markdown(values=True) for numbers
+```
+
+`matrix.coefficients` holds the numbers at the default parameters (pass a
+parameter vector to `petersen_matrix` for others), and `matrix.to_latex()`
+writes the table for a paper.
+
 ## 3. Check it
 
 ```python

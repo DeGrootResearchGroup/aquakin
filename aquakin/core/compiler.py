@@ -696,6 +696,24 @@ def _metadata_fields(spec) -> dict[str, Any]:
     )
 
 
+def _written_fields(spec) -> dict[str, Any]:
+    """Each reaction's coefficients and rate as the model file writes them,
+    read before ``auto`` coefficients are resolved: a number in its shortest
+    exact form (``1`` for ``1.0``), anything else as typed."""
+
+    def text(coef) -> str:
+        if isinstance(coef, str):
+            return coef.strip()
+        return f"{int(coef)}" if float(coef).is_integer() else repr(float(coef))
+
+    return dict(
+        stoichiometry_written={
+            r.name: {sp: text(c) for sp, c in r.stoichiometry.items()} for r in spec.reactions
+        },
+        rates_written={r.name: r.rate.strip() for r in spec.reactions},
+    )
+
+
 def _positivity_limiter(spec, species_index: dict[str, int]) -> dict[str, Any]:
     """The optional positivity limiter's threshold (``None`` without one) and the
     indices of the species it excludes."""
@@ -755,6 +773,7 @@ def compile_model(spec: Any) -> CompiledModel:
     # resolved reactions go on a shallow copy.
     declared_composition = compile_declared_composition(spec.species, param_index)
     species_composition = {} if declared_composition is None else declared_composition.table
+    written = _written_fields(spec)
     resolved = resolve_auto_coefficients(spec.reactions, species_composition, spec.conserved_for)
     spec = spec.model_copy(update={"reactions": resolved})
 
@@ -772,6 +791,7 @@ def compile_model(spec: Any) -> CompiledModel:
     return CompiledModel(
         **metadata,
         **reactions,
+        **written,
         species=species_names,
         parameters=index.parameters,
         param_index=param_index,
