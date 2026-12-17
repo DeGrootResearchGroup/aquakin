@@ -112,7 +112,9 @@ def stripped_n2o(
     t : (n_t,) save times (days).
     kla_o2_history : (n_t, n_reactors) oxygen ``kLa`` per reactor (1/d).
     s_n2o_history : (n_t, n_reactors) dissolved N₂O-N concentration (g N/m³).
-    volumes : (n_reactors,) reactor liquid volumes (m³).
+    volumes : (n_reactors,) or (n_t, n_reactors)
+        Reactor liquid volumes (m³), fixed or, for a reactor whose level
+        varies (an SBR), at each save time.
     kla_ratio : float or (n_reactors,) array
         N₂O-to-O₂ mass-transfer-coefficient ratio (default 1.0), one value or
         one per reactor.
@@ -128,7 +130,7 @@ def stripped_n2o(
     s = jnp.asarray(s_n2o_history) - jnp.asarray(s_n2o_sat, dtype=float)
     volumes = jnp.asarray(volumes)
     # g N/d summed over reactors, then g→kg.
-    flux = jnp.sum(kla * s * volumes[None, :], axis=1) * 1e-3  # (n_t,) kg N/d
+    flux = jnp.sum(kla * s * volumes, axis=1) * 1e-3  # (n_t,) kg N/d
     return float(time_average(flux, t))
 
 

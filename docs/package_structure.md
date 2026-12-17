@@ -299,8 +299,8 @@ aquakin/
 │   │   │                            #   control signal) on the signal bus
 │   │   ├── signal_bus.py            # signal checks and the cascade order of producers
 │   │   ├── steady.py                # re-exports integrate/steady.py's PTC kernels
-│   │   ├── aeration_history.py      # each aerated tank's kLa over a solution, and the
-│   │   │                            #   aeration energy on it
+│   │   ├── aeration_history.py      # each aerated tank's kLa and volume over a
+│   │   │                            #   solution, and the aeration energy on them
 │   │   ├── biogas.py                # the digester's biogas from its headspace state
 │   │   ├── performance.py           # evaluate_plant: effluent, energy, sludge and limits
 │   │   │                            #   of any plant, from the streams it names (roles)

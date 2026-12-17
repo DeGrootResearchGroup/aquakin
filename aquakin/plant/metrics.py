@@ -493,7 +493,9 @@ def aeration_energy(
         transfer actually delivered and a tank's ``alpha`` is not counted
         twice. The clean-water blower formulas of
         :mod:`aquakin.plant.aeration_system` take the clean-water kLa instead.
-    volumes : (n_aerated_tanks,) liquid volume of each aerated tank
+    volumes : (n_aerated_tanks,) or (n_t, n_aerated_tanks)
+        Liquid volume of each aerated tank: fixed, or at each save time for a
+        tank whose level varies (an SBR).
     saturation : float
         Dissolved-oxygen saturation concentration (mg/L).
 
@@ -504,7 +506,8 @@ def aeration_energy(
     """
     kla_history = jnp.asarray(kla_history)
     volumes = jnp.asarray(volumes)
-    integrand = jnp.sum(kla_history * volumes[None, :], axis=1)
+    # A (n_tanks,) volume broadcasts over the times as a constant history.
+    integrand = jnp.sum(kla_history * volumes, axis=1)
     return float(saturation / (1.8 * 1000.0) * time_average(integrand, t))
 
 
@@ -613,7 +616,10 @@ def mixing_energy(
                     + digester_unit × V_digester ]
 
     where ``frac_unaerated_i`` is the time fraction reactor ``i`` has
-    ``kLa < kla_threshold``. The kLa is the clean-water kLa the blowers deliver
+    ``kLa < kla_threshold``. A reactor whose mixed volume changes over time
+    (an SBR, whose level varies and which is left unstirred to settle) counts
+    the time average of ``V_i(t)`` over the times it is unaerated,
+    ``Σ_i reactor_unit × mean_t(V_i(t)·[kLa_i(t) < kla_threshold])``. The kLa is the clean-water kLa the blowers deliver
     (before ``alpha`` and the temperature factor), since it is the air flow,
     not the oxygen it transfers, that mixes the tank.
 
@@ -621,7 +627,9 @@ def mixing_energy(
     ----------
     t : (n_t,) save times in days.
     kla_history : (n_t, n_reactors) kLa per reactor at each save time.
-    volumes : (n_reactors,) reactor liquid volumes.
+    volumes : (n_reactors,) or (n_t, n_reactors)
+        Reactor liquid volumes, fixed or, for a reactor whose mixed volume
+        changes over time, at each save time (0 while it is not stirred).
     digester_volume : float
         Anaerobic-digester liquid volume.
 
@@ -634,8 +642,12 @@ def mixing_energy(
     volumes = jnp.asarray(volumes)
     # Time fraction each reactor is below the aeration threshold.
     unaerated = (kla_history < kla_threshold).astype(jnp.float64)  # (n_t, n_reac)
-    frac = time_average(unaerated, t, axis=0)  # (n_reac,)
-    reactor_mix = reactor_unit * jnp.sum(volumes * frac)
+    if volumes.ndim == 1:
+        # Fixed volumes: each times the fraction of the time it is unaerated.
+        mixed = volumes * time_average(unaerated, t, axis=0)  # (n_reac,)
+    else:
+        mixed = time_average(unaerated * volumes, t, axis=0)  # (n_reac,)
+    reactor_mix = reactor_unit * jnp.sum(mixed)
     digester_mix = digester_unit * float(digester_volume)
     return float(HOURS_PER_DAY * (reactor_mix + digester_mix))
 

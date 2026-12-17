@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from aquakin.plant import InterfaceSettling, SBRPhase, SBRUnit
 from aquakin.plant.bsm import (
     bsm2_asm1_model,
     bsm2_constant_influent,
@@ -285,6 +286,20 @@ def _celsius_tank(model, *, T_static=15.0, inflow_T=None):
     feed = InfluentSeries.constant(model, Q=1.0, T=inflow_T, units={"T": "degC"} if inflow_T is not None else None, A=1.0, B=0.0)
     plant.add_influent("feed", feed, to="tank.inlet")
     return plant
+
+
+def test_an_sbr_corrects_its_aeration_in_kelvin_while_its_celsius_model_reads_degC(celsius_model):
+    """The SBR's aeration correction reads its static temperature in kelvin;
+    its model's rate conditions keep the model's own scale (#1445)."""
+    sbr = SBRUnit(
+        "sbr", celsius_model,
+        [SBRPhase("fill", 0.1, feed=True), SBRPhase("react", 0.3), SBRPhase("decant", 0.1, decant=True)],
+        full_volume=1000.0, feed_flow=5000.0, decant_flow=5000.0,
+        settling=InterfaceSettling(v_settle=400.0, area=200.0), conditions={"T": 15.0}, feed="batch",
+    )
+    conditions, T = sbr._aeration_conditions({}, None, None)
+    assert float(T) == pytest.approx(288.15, rel=1e-15)
+    assert float(conditions["T"][0]) == pytest.approx(15.0, rel=1e-13)
 
 
 def _dA_dt(A, T_celsius):
