@@ -61,6 +61,7 @@ populations:
 
 conditions:
   - name: T
+    units: "K"
     description: "Temperature (K). Provided for completeness; default ASM1 rate constants are at 20 deg C."
     default: 293.15
 

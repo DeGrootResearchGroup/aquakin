@@ -10,7 +10,7 @@ options:
 models:
   asm1:
     source: shipped
-    sha256: 7e6c821830e5c3891d173726709b1cff5255486264fcfe9cd78898afd884a47d
+    sha256: bca960883e4d4af85e5a7618ec5c6c912d414be4328d99bbfb3d60df32f147c7
     parameters:
       KNH_A: 1.0
       KNO: 0.5

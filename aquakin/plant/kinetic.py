@@ -17,13 +17,37 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.temperature import from_kelvin, to_kelvin
 from aquakin.plant.sized import SizedUnit
 from aquakin.plant.streams import mixed_scalars
 from aquakin.plant.temperature import OPERATING_T_SIGNAL
 from aquakin.plant.units import ModelTimeScaling
+from aquakin.utils.unit_convert import temperature_scale
 
 if TYPE_CHECKING:
+    from aquakin.core.model import CompiledModel
     from aquakin.plant.streams import Stream
+
+
+def model_temperature_scale(model: CompiledModel) -> str:
+    """The scale of ``model``'s ``T`` condition: ``"kelvin"`` or ``"celsius"``.
+
+    Read from the condition's declared ``units:``; a model that declares none
+    (or a unit that is not a temperature) is taken to be in kelvin, the scale
+    every plant temperature is in, and :func:`~aquakin.plant.units_check`
+    reports it.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The model a kinetic unit evaluates.
+
+    Returns
+    -------
+    str
+        ``"kelvin"`` or ``"celsius"``.
+    """
+    return temperature_scale(model.condition_units.get("T", "")) or "kelvin"
 
 
 class KineticUnit(ModelTimeScaling, SizedUnit):
@@ -39,7 +63,11 @@ class KineticUnit(ModelTimeScaling, SizedUnit):
     from :meth:`_operating_conditions`.
 
     A model with a ``T`` condition makes the unit's static temperature the plant
-    parameter ``"<unit>.T"`` (K), read by :meth:`_static_conditions`. It sets the
+    parameter ``"<unit>.T"`` (K), read by :meth:`_static_conditions`. The plant
+    keeps every temperature in kelvin; the unit's ``conditions`` are in the
+    model's own units, and the model is handed ``T`` on its own scale
+    (:func:`model_temperature_scale`), so a model whose ``T`` is in degrees
+    Celsius runs at the plant's temperature. It sets the
     kinetics only where nothing else does: a temperature carried by the inflow
     or a heat-balance state takes precedence (:meth:`_operating_conditions`),
     and a unit held at its static conditions (the heated digester, the SBR)
@@ -69,10 +97,28 @@ class KineticUnit(ModelTimeScaling, SizedUnit):
                 f"{type(self).__name__} '{self.name}' is missing required condition "
                 f"values for: {missing}. Provided: {sorted(conditions)}"
             )
+        self._T_scale = model_temperature_scale(self.model)
         self._condition_arrays = {
             cname: jnp.asarray([float(conditions[cname])])
             for cname in self.model.conditions_required
         }
+        if "T" in self._condition_arrays:
+            # Held in kelvin, as every plant temperature is.
+            self._condition_arrays["T"] = jnp.asarray(
+                [float(to_kelvin(float(conditions["T"]), self._T_scale))]
+            )
+
+    def _model_T(self, T_kelvin):
+        """A temperature in kelvin on the scale of the model's ``T`` condition."""
+        return from_kelvin(T_kelvin, self._T_scale)
+
+    def static_temperature_K(self, params=None):
+        """The unit's static operating temperature in kelvin, at its ``T``
+        parameter in ``params`` (its own when ``None``); ``None`` when the
+        model has no ``T`` condition."""
+        if "T" not in self._condition_arrays:
+            return None
+        return self._setting("T", params)
 
     def _setpoint_values(self) -> dict[str, float | str]:
         """The other parameters, then the static temperature ``T`` when the model
@@ -84,11 +130,13 @@ class KineticUnit(ModelTimeScaling, SizedUnit):
         return values
 
     def _static_conditions(self, params=None) -> dict:
-        """The static condition arrays, the temperature at the unit's ``T``
-        parameter in ``params`` (its own when ``None``)."""
-        if "T" not in self._condition_arrays:
+        """The static condition arrays for the model, the temperature at the
+        unit's ``T`` parameter in ``params`` (its own when ``None``), on the
+        model's scale."""
+        T = self.static_temperature_K(params)
+        if T is None:
             return self._condition_arrays
-        return {**self._condition_arrays, "T": jnp.reshape(self._setting("T", params), (1,))}
+        return {**self._condition_arrays, "T": jnp.reshape(self._model_T(T), (1,))}
 
     def _operating_conditions(self, inputs: dict[str, Stream], signals: dict | None, params=None):
         """The rate conditions at the unit's operating temperature.
@@ -107,18 +155,19 @@ class KineticUnit(ModelTimeScaling, SizedUnit):
             The condition arrays for the rate call.
         T : jnp.ndarray or float or None
             The operating temperature, else the static ``T`` condition (``None``
-            when there is neither) -- the temperature an aeration correction
-            uses.
+            when there is neither), in kelvin -- the temperature an aeration
+            correction uses.
         """
         T_op = None if signals is None else signals.get(OPERATING_T_SIGNAL)
         if T_op is None:
             T_op = mixed_scalars(inputs, self.input_ports, keys=("T",)).get("T")
         if T_op is None:
-            static = self._static_conditions(params)
-            T_static = static["T"][0] if "T" in static else self.conditions.get("T")
-            return static, T_static
+            T_static = self.static_temperature_K(params)
+            if T_static is None:
+                T_static = self.conditions.get("T")
+            return self._static_conditions(params), T_static
         if "T" in self._condition_arrays:
-            return {**self._condition_arrays, "T": jnp.reshape(T_op, (1,))}, T_op
+            return {**self._condition_arrays, "T": jnp.reshape(self._model_T(T_op), (1,))}, T_op
         return self._condition_arrays, T_op
 
     def _reaction_conditions(
@@ -217,7 +266,7 @@ class AdjustableTemperatureUnit(KineticUnit):
         """
         if "T" not in self.model.conditions_required:
             return
-        self.conditions = {**self.conditions, "T": float(temperature_K)}
+        self.conditions = {**self.conditions, "T": float(self._model_T(float(temperature_K)))}
         self._condition_arrays = {
             **self._condition_arrays,
             "T": jnp.asarray([float(temperature_K)]),

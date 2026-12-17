@@ -76,7 +76,7 @@ populations:
   - {name: NOB, biomass: XNOB, substrates: [SNO2], may_produce: [SNO3], description: "Nitrite-oxidizing bacteria"}
 
 conditions:
-  - {name: T, default: 293.15, description: "Temperature (K). Rate constants are at the 293.15 K (20 deg C) reference."}
+  - {name: T, units: "K", default: 293.15, description: "Temperature (K). Rate constants are at the 293.15 K (20 deg C) reference."}
 
 # Protect the Monod / ratio rate terms from a transiently-negative state (a
 # coupled plant settler can briefly drive a particulate below zero); identity at

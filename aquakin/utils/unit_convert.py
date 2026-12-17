@@ -25,6 +25,38 @@ CELSIUS_SPELLINGS = frozenset(
     {"c", "degc", "deg_c", "°c", "℃", "celsius", "degree_celsius", "degrees_celsius"}
 )
 
+#: Spellings of a kelvin temperature unit, compared lower-cased like
+#: :data:`CELSIUS_SPELLINGS`.
+KELVIN_SPELLINGS = frozenset({"k", "kelvin", "kelvins"})
+
+
+def temperature_scale(units: str) -> str | None:
+    """The temperature scale a unit string names, if it names one.
+
+    Parameters
+    ----------
+    units : str
+        A unit string, compared without surrounding space or case.
+
+    Returns
+    -------
+    str or None
+        ``"kelvin"`` or ``"celsius"``, or ``None`` for a blank string or a unit
+        that is not a temperature.
+
+    Examples
+    --------
+    >>> temperature_scale("K"), temperature_scale("degC"), temperature_scale("g/m3")
+    ('kelvin', 'celsius', None)
+    """
+    spelled = units.strip().lower()
+    if spelled in CELSIUS_SPELLINGS:
+        return "celsius"
+    if spelled in KELVIN_SPELLINGS:
+        return "kelvin"
+    return None
+
+
 # Each scaled symbol -> (base symbol, base exponent, factor), so that one unit of
 # the symbol equals ``factor * base**exponent``. Unlisted symbols (``g``, ``mol``,
 # ``m``, ``s``, ``Pa``, ``K``) are already base symbols. A factor given as a

@@ -38,7 +38,7 @@ model:
     - "Kaelin, D. et al. (2009). Extension of ASM3 for two-step nitrification and denitrification. Water Research 43(6), 1680-1692."
 
 conditions:
-  - {name: pH, default: 7.5, description: "Operating pH (fixed), used for the free-ammonia fraction of ammonium and the free-nitrous-acid fraction of nitrite."}
+  - {name: pH, units: "-", default: 7.5, description: "Operating pH (fixed), used for the free-ammonia fraction of ammonium and the free-nitrous-acid fraction of nitrite."}
 
 # composition: each species' COD, N and P per unit of its own measure,
 # written as expressions of the model's nutrient fractions so a calibrated
