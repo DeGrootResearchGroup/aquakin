@@ -186,13 +186,14 @@ def blower_power_kw(airflow_m3_per_d, system: AerationSystem):
 def blower_airflow_total(t, kla_history, volumes, system: AerationSystem) -> float:
     """Time-averaged total air flow over the window (m³/d), summed across tanks.
 
-    ``kla_history`` is ``(n_t, n_tanks)`` and ``volumes`` is ``(n_tanks,)`` --
-    the same shapes as :func:`aquakin.plant.metrics.aeration_energy` -- but the
+    ``kla_history`` is ``(n_t, n_tanks)`` and ``volumes`` is ``(n_tanks,)``, or
+    ``(n_t, n_tanks)`` for a tank whose level varies (an SBR) -- the same shapes
+    as :func:`aquakin.plant.metrics.aeration_energy` -- but the
     kLa is the clean-water one (before ``alpha`` and the temperature factor),
     as the air flow is defined on the standard clean-water transfer."""
     kla_history = jnp.asarray(kla_history)
     volumes = jnp.asarray(volumes)
-    q = required_airflow(kla_history, volumes[None, :], system)  # (n_t, n_tanks)
+    q = required_airflow(kla_history, volumes, system)  # (n_t, n_tanks)
     return float(time_average(jnp.sum(q, axis=1), t))
 
 
@@ -203,14 +204,14 @@ def blower_energy(t, kla_history, volumes, system: AerationSystem) -> float:
     Sums the blower power across tanks at each save time and time-averages over
     the window, ×24 h to give energy per day. Same call signature as the Copp
     correlation (``t``, ``kla_history`` ``(n_t, n_tanks)``, ``volumes``
-    ``(n_tanks,)``), but ``kla_history`` is the clean-water kLa (a tank's
+    ``(n_tanks,)`` or ``(n_t, n_tanks)``), but ``kla_history`` is the clean-water kLa (a tank's
     fixed ``kla`` or controller output times its gain, before ``alpha`` and the
     temperature factor), since the blower air flow is defined on the standard
     clean-water transfer; the correlation takes the delivered process kLa.
     """
     kla_history = jnp.asarray(kla_history)
     volumes = jnp.asarray(volumes)
-    q = required_airflow(kla_history, volumes[None, :], system)  # (n_t, n_tanks) m3/d
+    q = required_airflow(kla_history, volumes, system)  # (n_t, n_tanks) m3/d
     power = blower_power_kw(q, system)  # (n_t, n_tanks) kW
     total_power = jnp.sum(power, axis=1)  # (n_t,) kW
     return float(time_average(total_power, t) * HOURS_PER_DAY)
