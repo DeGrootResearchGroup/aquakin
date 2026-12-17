@@ -77,6 +77,9 @@ def init_model_state(self: Editor) -> None:
     s.model_dialog_error = ""
     s.model_dialog_warning = ""
     s.model_dialog_new = True  # naming a model made from a shipped one
+    s.model_matrix = None  # the model on show as a Petersen matrix (read only)
+    s.model_matrix_open = False
+    s.model_matrix_view = "written"  # or "values": the coefficients as numbers
 
     @s.change("panel")
     def _model_tab(panel, **_):
@@ -131,6 +134,7 @@ def open_model(self: Editor, name: str) -> None:
             if document["source"] == "shipped"
             else f"Apply writes the edits into {document['path']}."
         )
+        self.state.model_matrix = document["matrix"]
         self.state.model_names = {
             "species": document["species"],
             "parameters": sorted({p["name"] for p in document["parameters"]}),
