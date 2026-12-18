@@ -23,6 +23,39 @@ GASES = {"SN2O": 1.0, "SNO": 1.0}
 T_END = 3.0  # days
 
 
+def test_kla_history_reads_defaults_of_a_plant_that_was_never_solved(asmn_n2o):
+    """A plant whose solution was built from states, never solved, still has a
+    parameter layout.
+
+    ``kla_history(plant, solution, None, tanks)`` takes the plant's
+    ``default_parameters()``, and those are what each unit's parameter slice is
+    read from; the layout those slices index must therefore exist even when
+    nothing has solved, coerced or calibrated the plant yet (#1458).
+    """
+    import numpy as np
+
+    from aquakin.plant.aeration_history import kla_history
+    from aquakin.plant.results import PlantSolution
+
+    tanks = ["tank3", "tank4", "tank5"]
+    plant = _plant(asmn_n2o)
+    y = plant.initial_state()
+    sol = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y, y]), plant=plant)
+
+    kla = kla_history(plant, sol, None, tanks)
+
+    # The same plant with the layout built before anything reads it: the slice
+    # taken here must be that one, not an empty one that reads as no setpoints.
+    reference = _plant(asmn_n2o)
+    reference._build_parameter_layout()
+    ref_sol = PlantSolution(t=sol.t, state=sol.state, plant=reference)
+    expected = kla_history(reference, ref_sol, None, tanks)
+
+    assert kla.shape == (2, 3)
+    np.testing.assert_allclose(np.asarray(kla), np.asarray(expected))
+    assert np.all(np.asarray(kla) > 0.0)  # the three tanks are aerated
+
+
 def _plant(asmn_n2o):
     aeration = {f"tank{i}": Aeration(do_setpoint=2.0, stripped=GASES) for i in (3, 4, 5)}
     plant = build_bsm1(model=asmn_n2o, aeration=aeration)
