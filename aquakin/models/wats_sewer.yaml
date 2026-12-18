@@ -235,6 +235,7 @@ reactions:
 - name: aer_growth_SB_biofilm
   description: "Aerobic heterotrophic growth on S_B, biofilm (WATS Eq 5.3: half-order in DO, S_O^0.5)."
   rate: "k_12_o2 * ho_SO_half * y_hf / (1.0 - y_hf) * [S_B] / (k_sf + [S_B] + [S_VFA]) * theta_f * {A_V}"
+  units_acknowledged: "WATS half-order biofilm growth (Eq 5.3): the rate constant carries the book's half-order units, which the unit notation cannot write (g^0.5 binds only the currency), and the yield ratio Y / (1 - Y) turns the oxygen or nitrate flux into biomass COD without declaring that conversion."
   stoichiometry:
     S_B: "0.0 - 1.0 / y_hf"
     X_BH: 1
@@ -248,6 +249,7 @@ reactions:
     # Uses the anoxic yield y_h_anox (not the aerobic y_hf); see y_h_anox note.
   description: "Anoxic heterotrophic growth on S_B, biofilm."
   rate: "k_12_no * ho_SNO_half * 40.0 / 14.0 * y_h_anox / (1.0 - y_h_anox) * [S_B] / (k_sf + [S_B] + [S_VFA]) * monod_inh([S_O], k_o) * theta_f * {A_V}"
+  units_acknowledged: "WATS half-order biofilm growth (Eq 5.3): the rate constant carries the book's half-order units, which the unit notation cannot write (g^0.5 binds only the currency), and the yield ratio Y / (1 - Y) turns the oxygen or nitrate flux into biomass COD without declaring that conversion."
   stoichiometry:
     S_B: "0.0 - 1.0 / y_h_anox"
     X_BH: 1
@@ -260,6 +262,7 @@ reactions:
 - name: aer_growth_VFA_biofilm
   description: "Aerobic heterotrophic growth on VFA, biofilm."
   rate: "k_12_o2 * ho_SO_half * y_hf / (1.0 - y_hf) * [S_VFA] / (k_sf + [S_B] + [S_VFA]) * theta_f * {A_V}"
+  units_acknowledged: "WATS half-order biofilm growth (Eq 5.3): the rate constant carries the book's half-order units, which the unit notation cannot write (g^0.5 binds only the currency), and the yield ratio Y / (1 - Y) turns the oxygen or nitrate flux into biomass COD without declaring that conversion."
   stoichiometry:
     S_VFA: "0.0 - 1.0 / y_hf"
     X_BH: 1
@@ -273,6 +276,7 @@ reactions:
     # Uses the anoxic yield y_h_anox (not the aerobic y_hf); see y_h_anox note.
   description: "Anoxic heterotrophic growth on VFA, biofilm."
   rate: "k_12_no * ho_SNO_half * 40.0 / 14.0 * y_h_anox / (1.0 - y_h_anox) * [S_VFA] / (k_sf + [S_B] + [S_VFA]) * monod_inh([S_O], k_o) * theta_f * {A_V}"
+  units_acknowledged: "WATS half-order biofilm growth (Eq 5.3): the rate constant carries the book's half-order units, which the unit notation cannot write (g^0.5 binds only the currency), and the yield ratio Y / (1 - Y) turns the oxygen or nitrate flux into biomass COD without declaring that conversion."
   stoichiometry:
     S_VFA: "0.0 - 1.0 / y_h_anox"
     X_BH: 1
@@ -374,16 +378,19 @@ reactions:
 - name: sulfide_chemoxidation_bulk
   description: "Aerobic chemical sulfide oxidation, bulk (WATS Eqs 5.13-5.14: power-law in sulfide/DO, rate const a pH-weighted H2S/HS- average; temperature coefficient 1.07 via theta_w)."
   rate: "(k_h2sc * pH_switch(pKa) + k_hsc * (1.0 - pH_switch(pKa))) * ho_sumS_n1 * ho_SO_n2 * theta_w"
+  units_acknowledged: "WATS power-law sulfide oxidation (Eqs 5.13-5.14): the reaction orders n1 and n2 are calibrated parameters, so the rate constant's units depend on their values."
   parameters:
     pKa: {value: 7.1, units: "-"}     # H2S/HS- pKa weighting the chemical-oxidation rate
   stoichiometry: {sumS: -1, S_SO4: 1, S_O: -2.0}
 - name: sulfide_biooxidation_bulk
   description: "Aerobic biological sulfide oxidation, bulk (WATS Eqs 5.13-5.15: power-law in sulfide/DO, bell-shaped pH dependence f_sII_pH about pH_optimum; temperature coefficient 1.10 via theta_sob)."
   rate: "k_sII_b_pHopt * f_sII_pH * ho_sumS_n1 * ho_SO_n2 * theta_sob"
+  units_acknowledged: "WATS power-law sulfide oxidation (Eqs 5.13-5.14): the reaction orders n1 and n2 are calibrated parameters, so the rate constant's units depend on their values."
   stoichiometry: {sumS: -1, S_SO4: 1, S_O: -2.0}
 - name: sulfate_reduction_biofilm
   description: 'Sulfide formation by sulfate-reducing bacteria, biofilm (WATS Eq 6.24): half-order in readily available substrate (SF+SA+XS1), O2- and nitrate-inhibited, areal.'
   rate: a_h2s * ho_srbsub_half * monod_inh([S_O], k_o) * monod_inh([S_NO], k_no) * theta_s * {A_V}
+  units_acknowledged: "WATS half-order biofilm rate law: the rate constant carries the book's fractional units, which the unit notation cannot write (g^0.5 binds only the currency)."
   stoichiometry:
     S_B: -2
     sumS: 1
@@ -395,6 +402,7 @@ reactions:
     Written net to sulfate as in the WATS process matrix (Table 9.4); mechanistically
     elemental sulfur is the main intermediate, which this model does not track.'
   rate: k_sox_f * ho_sumS_half * ho_SO_half * f_sII_pH * theta_s * {A_V}
+  units_acknowledged: "WATS half-order biofilm rate law: the rate constant carries the book's fractional units, which the unit notation cannot write (g^0.5 binds only the currency)."
   stoichiometry:
     sumS: -1
     S_SO4: 1
