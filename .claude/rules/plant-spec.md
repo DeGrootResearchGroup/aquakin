@@ -81,6 +81,8 @@ reading `characterize_influent` and the assistant's preview share, into the
 (`_aquakin_lab`, an `init=False` field like `_aquakin_source`), and
 `spec._influent_entry` writes the measurements back from it, never the derived
 states. Both settings are `written_when_set`, so a plain feed fingerprints as before.
+`fractionate` works in g/m3 (`SALK` mol/m3); `characterize.in_model_units` puts its
+states in the model's declared units for every caller (the CSV `column_map` too).
 
 **Flow setpoints may be expressions too.** A setpoint annotated `float | str`
 is the catalogue's `scheduled_number`, and `SetpointSplitter.output_port_flows`

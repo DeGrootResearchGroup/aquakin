@@ -20,14 +20,8 @@ from aquakin.plant.streams import Stream
 from aquakin.plant.takacs import TakacsClarifier
 from aquakin.plant.translators import IdentityTranslator, unit_scaling
 
+# The species the conftest fixture ``asm1_kg`` declares in kgCOD/m3.
 KG_SPECIES = ("SI", "SS", "XI", "XS", "XB_H", "XB_A", "XP")
-
-
-@pytest.fixture(scope="module")
-def asm1_kg(asm1):
-    """ASM1 with its COD species declared in kgCOD/m3."""
-    units = {**asm1.species_units, **dict.fromkeys(KG_SPECIES, "kgCOD/m3")}
-    return dataclasses.replace(asm1, name="asm1_kg", species_units=units)
 
 
 def _to_kg(asm1, asm1_kg, C):

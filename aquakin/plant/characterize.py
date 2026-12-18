@@ -46,10 +46,12 @@ import dataclasses
 import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 
 from aquakin.core.hints import did_you_mean
+from aquakin.utils.units import conversion_factor
 
 # The ASM1 state names this module produces (the 13 ASM1 species).
 ASM1_STATES = (
@@ -475,14 +477,17 @@ def characterize_lab(
     Returns
     -------
     dict
-        ASM1 state name -> concentration in the model's units.
+        ASM1 state name -> concentration in the model's units: the split is
+        made in g/m3 (``SALK`` in mol/m3) and converted to each state's
+        declared unit, so a model in ``kgCOD/m3`` gets kilograms.
 
     Raises
     ------
     ValueError
         If the model lacks an ASM1 state, a measurement or a fraction is not
-        known, a required measurement is missing, or the measurements disagree
-        (see :func:`fractionate`).
+        known, a required measurement is missing, the measurements disagree
+        (see :func:`fractionate`), or the model declares a state with a nonzero
+        value in a unit of another quantity (``SNH`` in moles).
     """
     _require_asm1_states(model)
     for name in lab:
@@ -499,7 +504,56 @@ def characterize_lab(
     states = fractionate(
         **{k: float(v) for k, v in lab.items()}, fractions=model_fractions(model, fractions)
     )
-    return {name: float(value) for name, value in states.items()}
+    return {name: float(value) for name, value in in_model_units(model, states).items()}
+
+
+#: The states :func:`fractionate` gives in mol/m3; the rest are in g/m3 of
+#: their COD or N.
+_FRACTIONATE_MOLAR = frozenset({"SALK"})
+
+
+def in_model_units(model, states: Mapping[str, Any]) -> dict[str, Any]:
+    """:func:`fractionate`'s states in the units ``model`` declares.
+
+    ``fractionate`` works in g/m3 (``SALK`` in mol/m3); each state is scaled to
+    its declared unit, so a model in ``kgCOD/m3`` gets kilograms. A state the
+    model declares in that unit, or in none, is returned unchanged.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The model the states are for.
+    states : mapping
+        State name -> value or per-row array, as :func:`fractionate` returns.
+
+    Returns
+    -------
+    dict
+        The same names, in the model's units.
+
+    Raises
+    ------
+    ValueError
+        If a state is not zero and the model declares it in a unit of another
+        quantity (an amount in moles for a state measured in grams), so no
+        scale converts it.
+    """
+    out = {}
+    for name, value in states.items():
+        working = "mol/m3" if name in _FRACTIONATE_MOLAR else "g/m3"
+        unit = model.species_units.get(name, "")
+        try:
+            factor = conversion_factor(working, unit)
+        except ValueError as exc:
+            if np.all(np.asarray(value) == 0.0):
+                out[name] = value
+                continue
+            raise ValueError(
+                f"lab: {name} is measured in {working}, which model '{model.name}' cannot "
+                f"take in its unit {unit!r}; declare {name} in a unit of the same quantity"
+            ) from exc
+        out[name] = value if factor is None or factor == 1.0 else value * factor
+    return out
 
 
 def characterization_preview(
