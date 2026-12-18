@@ -592,20 +592,20 @@ way.
 
 `model.check_units()` reads the `units:` strings on species, parameters and
 conditions to check every rate expression for dimensional consistency. It is
-currency-aware: `g_COD/m3` and `g_N/m3` are different units, so it catches a
-Monod term comparing two currencies, a sum of unlike terms, a dropped
-concentration factor, or rate constants written on different time units. A
-blank or unparseable unit is skipped, so declaring units on every parameter is
-what makes the check useful.
+currency- and scale-aware (`g_COD/m3` and `g_N/m3` differ, `mg/L` is `g/m3`,
+`kg/m3` is another scale). It catches a Monod term comparing two currencies, a
+sum of unlike terms, a dropped concentration factor, rates on different time
+units, and a computed exponent that is not dimensionless or has a dimensioned
+base (a temperature exponent, `theta ** ({T} - 293.15)`, is allowed).
 
 It also checks each rate against the stoichiometry. A species whose
 coefficient is a fixed `+1` or `-1` changes by exactly the rate, so the rate
-must be in that species' concentration per time: a rate whose stoichiometry
-takes up 1 g P per unit (`SPO4: -1`) must come out in g P/m3/d, which means a
-specific uptake rate in g P/(g COD·d), not 1/d. A reaction is flagged only when
-its rate matches none of its unit-coefficient species; other coefficients
-(yields, conversion factors) legitimately carry mixed units and are not
-checked. `check_units(check_stoichiometry=False)` turns this part off.
+must be in its concentration per time (1 g P taken up per unit: g P/m3/d). And
+the species of one reaction must imply one scale: a numeric yield between `S`
+in `g/m3` and `X` in `kg/m3` is flagged, a parameter declaring the conversion
+(`g/kg`) is not; `check_stoichiometry=False` turns this part off. A blank or
+unparseable unit is skipped: `aquakin.units_coverage(model)` reports which
+reactions were checked in full, and which unit kept each other one from it.
 
 A literal half-saturation constant written inline, as in
 `0.1 / (0.1 + [S_NO])`, is read as an inhibition term (dimensionless) when it

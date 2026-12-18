@@ -42,7 +42,6 @@ RECORDED_LINES = {
     "aquakin/integrate/steady.py::arclength_continuation_solve": 111,
     "aquakin/plant/interfaces.py::ASM1toADM1.translate": 127,
     "aquakin/plant/plant.py::Plant.__init__": 114,
-    "aquakin/utils/units.py::_infer": 127,
 }
 RECORDED_PARAMS = {
     "aquakin/core/ph_solver.py::_adaptive_activity_solve": 12,

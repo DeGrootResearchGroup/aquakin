@@ -32,9 +32,11 @@ strings for display.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import NamedTuple, Protocol, runtime_checkable
+
+import numpy as np
 
 from aquakin.core.constant_fold import constant_value
 from aquakin.core.context import resolve_param_key
@@ -64,6 +66,7 @@ from aquakin.core.nodes import (
     pHInhibitNode,
     pHSwitchNode,
 )
+from aquakin.core.param_expressions import ParamExpression
 from aquakin.utils.unit_convert import (
     _TO_BASE,
     CELSIUS_SPELLINGS,
@@ -130,9 +133,16 @@ class _Ctx:
     param_dim: dict  # namespaced param name -> Dimension|None
     condition_dim: dict  # condition field -> Dimension|None
     warnings: list
+    # What left a dimension undetermined (a leaf with no readable unit, a rate
+    # function that declares no dimension), each named once, in the order met.
+    unknown: list = field(default_factory=list)
 
     def warn(self, location: str, detail: str) -> None:
         self.warnings.append(UnitWarning(self.reaction, location, detail))
+
+    def unknown_because(self, what: str) -> None:
+        if what not in self.unknown:
+            self.unknown.append(what)
 
 
 def _param_dim(ctx: _Ctx, local_name: str) -> Dimension | None:
@@ -171,139 +181,220 @@ class _DeclaresDimension(Protocol):
     def DIMENSION(self, arg_dims: tuple[Dimension | None, ...]) -> Dimension | None: ...
 
 
+def _mismatch(a: Dimension | None, b: Dimension | None) -> str | None:
+    """How two units that must be the same quantity differ, or ``None``.
+
+    The one comparison of the rate audit: scale-aware and currency-aware as
+    :func:`_same_quantity` (``mg/L`` is ``g/m3``; a currency is compared only
+    when both state one), so it agrees with every other unit comparison in the
+    package. ``None`` also when either side is unknown. A pair of the same
+    quantity on different scales says so, with the factor between them.
+    """
+    if a is None or b is None or _same_quantity(a, b):
+        return None
+    if not (_has_currency(a) and _has_currency(b)):
+        a_cmp, b_cmp = _drop_currency(a), _drop_currency(b)
+    else:
+        a_cmp, b_cmp = a, b
+    (base_a, fa), (base_b, fb) = to_base_units(a_cmp), to_base_units(b_cmp)
+    if base_a == base_b:
+        return f"{a} vs {b}, the same quantity on scales a factor of {fb / fa:g} apart"
+    return f"{a} vs {b}"
+
+
+def _is_temperature(dim: Dimension) -> bool:
+    """Whether ``dim`` is a temperature (``K``), the one dimensioned exponent the
+    audit accepts: the empirical correction ``theta ** (T - T_ref)``."""
+    return dim.as_dict() == {"K": 1}
+
+
+def _infer_leaf(node: ASTNode, ctx: _Ctx) -> Dimension | None:
+    """A species, parameter or condition leaf: its declared unit, or ``None``
+    (recorded in ``ctx.unknown``) when it has no readable one."""
+    if isinstance(node, SpeciesNode):
+        dim, what = ctx.species_dim.get(node.name), f"species '{node.name}'"
+    elif isinstance(node, ParamNode):
+        dim, what = _param_dim(ctx, node.name), f"parameter '{node.name}'"
+    else:
+        assert isinstance(node, ConditionNode)
+        dim, what = ctx.condition_dim.get(node.field_name), f"condition '{node.field_name}'"
+    if dim is None:
+        ctx.unknown_because(what)
+    return dim
+
+
+def _infer_same_units(node: ASTNode, ctx: _Ctx) -> Dimension | None:
+    """``+`` / ``-`` / ``max`` / ``min``: the operands must be the same quantity,
+    and the result carries it.
+
+    A bare numeric literal adopts its sibling's dimension silently: in a sum it
+    is a deliberate regulariser (``[S_va] + [S_bu] + 1e-6`` guards a division),
+    in ``max(0, .)`` a clip, in ``min(c, .)`` a ceiling, not a dropped factor.
+    A *dimensionless-returning function* (Monod, pH switch) is not a literal and
+    is still compared with a dimensioned sibling.
+    """
+    if isinstance(node, (AddNode, SubtractNode)):
+        left, right = node.left, node.right
+        location = "'+' operands" if isinstance(node, AddNode) else "'-' operands"
+        what = "added/subtracted terms"
+    else:
+        assert isinstance(node, (MaxNode, MinNode))
+        left, right = node.a, node.b
+        name = "max" if isinstance(node, MaxNode) else "min"
+        location, what = f"'{name}' operands", f"{name}() operands"
+    lo, ro = _infer(left, ctx), _infer(right, ctx)
+    if isinstance(left, ConstantNode):
+        return ro
+    if isinstance(right, ConstantNode):
+        return lo
+    detail = _mismatch(lo, ro)
+    if detail is not None:
+        ctx.warn(location, f"{what} differ in units: {detail}")
+    # Prefer a known side, so the rest of the expression can still be checked.
+    return lo if lo is not None else ro
+
+
+def _infer_quotient(node: ASTNode, ctx: _Ctx) -> Dimension | None:
+    """``*``, ``/`` and ``safe_div`` (whose zero-guard changes a value, never
+    the units)."""
+    if isinstance(node, MultiplyNode):
+        lo, ro = _infer(node.left, ctx), _infer(node.right, ctx)
+        return None if lo is None or ro is None else lo * ro
+    if isinstance(node, SafeDivideNode):
+        lo, ro = _infer(node.num, ctx), _infer(node.denom, ctx)
+        return None if lo is None or ro is None else lo / ro
+    assert isinstance(node, DivideNode)
+    ro = _infer(node.right, ctx)
+    if _is_literal_half_saturation(node):
+        # ``c / (c + X)``: an inhibition switch with its half-saturation
+        # constant written as a bare literal. The literal carries the summand's
+        # units (it is added to ``X``), so the ratio is dimensionless rather
+        # than ``1 / [X]``.
+        return None if ro is None else DIMENSIONLESS
+    lo = _infer(node.left, ctx)
+    return None if lo is None or ro is None else lo / ro
+
+
+def _infer_power(node: PowerNode, ctx: _Ctx) -> Dimension | None:
+    """``base ** exponent``.
+
+    An exponent of literals only (``2``, ``-1``, ``1/2``) is folded to its value
+    and raises the base's units to it. Any other exponent has no static value,
+    so the result's units would depend on it unless the base is dimensionless:
+    the exponent must be dimensionless (or a temperature, the empirical
+    ``theta ** (T - 20)``), and so must the base, and the result is then
+    dimensionless.
+    """
+    base = _infer(node.left, ctx)
+    exponent = constant_value(node.right)
+    if exponent is not None:
+        return None if base is None else base ** Fraction(exponent).limit_denominator(1000)
+    dx = _infer(node.right, ctx)
+    if dx is not None and not dx.is_dimensionless and not _is_temperature(dx):
+        ctx.warn("'**' exponent", f"a computed exponent must be dimensionless: found {dx}")
+    if base is None:
+        return None
+    if not base.is_dimensionless:
+        ctx.warn(
+            "'**' base",
+            f"a computed exponent needs a dimensionless base, or the result's units "
+            f"depend on the exponent's value: found {base}",
+        )
+        ctx.unknown_because("a computed exponent of a dimensioned base")
+        return None
+    return DIMENSIONLESS
+
+
+def _infer_monod(node: ASTNode, ctx: _Ctx) -> Dimension:
+    """A Monod-family term: dimensionless, with its saturation argument (or
+    ratio) and half-saturation constant the same quantity."""
+    if isinstance(node, (MonodNode, MonodInhibitionNode)):
+        detail = _mismatch(_infer(node.X, ctx), _infer(node.K, ctx))
+        if detail is not None:
+            ctx.warn(
+                "Monod term",
+                f"saturation argument and half-saturation constant differ in units: {detail}",
+            )
+        return DIMENSIONLESS
+    assert isinstance(node, (MonodRatioNode, MonodInhibitionRatioNode))
+    da, db, dk = _infer(node.A, ctx), _infer(node.B, ctx), _infer(node.K, ctx)
+    detail = _mismatch(None if da is None or db is None else da / db, dk)
+    if detail is not None:
+        ctx.warn(
+            "Monod-ratio term",
+            f"saturation ratio and half-saturation constant differ in units: {detail}",
+        )
+    return DIMENSIONLESS
+
+
+def _infer_transcendental(node: ASTNode, ctx: _Ctx) -> Dimension | None:
+    """``exp`` / ``log`` (dimensionless argument and result) and ``sqrt``
+    (halves the argument's dimension, exactly as ``** 0.5`` does)."""
+    assert isinstance(node, _TRANSCENDENTALS)
+    dx = _infer(node.x, ctx)
+    if isinstance(node, SqrtNode):
+        return None if dx is None else dx ** Fraction(1, 2)
+    # You cannot exponentiate a concentration: this catches an attenuation
+    # written ``exp(-a * z)`` with ``a`` in the wrong units, or a free-energy
+    # term missing its RT.
+    name = "exp" if isinstance(node, ExpNode) else "log"
+    if dx is not None and not dx.is_dimensionless:
+        ctx.warn(f"'{name}' argument", f"{name}() argument is not dimensionless: {dx}")
+    return DIMENSIONLESS
+
+
+_LEAVES = (SpeciesNode, ParamNode, ConditionNode)
+_SAME_UNITS = (AddNode, SubtractNode, MaxNode, MinNode)
+_QUOTIENTS = (MultiplyNode, DivideNode, SafeDivideNode)
+_MONODS = (MonodNode, MonodInhibitionNode, MonodRatioNode, MonodInhibitionRatioNode)
+_TRANSCENDENTALS = (ExpNode, LogNode, SqrtNode)
+
+
 def _infer(node: ASTNode, ctx: _Ctx) -> Dimension | None:
     """Infer the dimension of a rate sub-expression, accumulating warnings.
 
-    Returns ``None`` when a leaf's units are unknown (undeclared / unparseable),
-    which propagates so the root check is skipped rather than guessed.
+    Returns ``None`` when it cannot be determined (a leaf with no readable
+    unit, a rate function that declares no dimension), which propagates so the
+    root check is skipped rather than guessed; what caused it is recorded in
+    ``ctx.unknown``.
     """
     if isinstance(node, ConstantNode):
         return DIMENSIONLESS
-    if isinstance(node, SpeciesNode):
-        return ctx.species_dim.get(node.name)
-    if isinstance(node, ParamNode):
-        return _param_dim(ctx, node.name)
-    if isinstance(node, ConditionNode):
-        return ctx.condition_dim.get(node.field_name)
+    if isinstance(node, _LEAVES):
+        return _infer_leaf(node, ctx)
     if isinstance(node, NegateNode):
         return _infer(node.operand, ctx)
-
-    if isinstance(node, (AddNode, SubtractNode)):
-        lo = _infer(node.left, ctx)
-        ro = _infer(node.right, ctx)
-        # A bare numeric literal added to / subtracted from a dimensioned term is
-        # a deliberate regulariser (``[S_va] + [S_bu] + 1e-6`` guards a division),
-        # not a dropped-factor bug, so it adopts the sibling's dimension silently.
-        # A *dimensionless-returning function* (Monod, pH switch) is not a literal
-        # and is still flagged against a dimensioned sibling.
-        if isinstance(node.left, ConstantNode):
-            return ro
-        if isinstance(node.right, ConstantNode):
-            return lo
-        if lo is not None and ro is not None and lo != ro:
-            op = "+" if isinstance(node, AddNode) else "-"
-            ctx.warn(f"'{op}' operands", f"added/subtracted terms differ in units: {lo} vs {ro}")
-        # Result carries either side's dimension (they should agree); prefer a
-        # known one so the rest of the expression can still be checked.
-        return lo if lo is not None else ro
-    if isinstance(node, (MaxNode, MinNode)):
-        # max(a, b) / min(a, b) are dimensionally like add/subtract: the
-        # operands must share a unit and the result carries it. A bare literal
-        # (the ``0`` in a ``max(0, .)`` clip, the ceiling in a ``min(c, .)``)
-        # adopts the sibling's dimension silently.
-        name = "max" if isinstance(node, MaxNode) else "min"
-        lo = _infer(node.a, ctx)
-        ro = _infer(node.b, ctx)
-        if isinstance(node.a, ConstantNode):
-            return ro
-        if isinstance(node.b, ConstantNode):
-            return lo
-        if lo is not None and ro is not None and lo != ro:
-            ctx.warn(f"'{name}' operands", f"{name}() operands differ in units: {lo} vs {ro}")
-        return lo if lo is not None else ro
-    if isinstance(node, (ExpNode, LogNode)):
-        # Transcendental: the argument has to be dimensionless (you cannot
-        # exponentiate a concentration), and the result is dimensionless. This
-        # is the check that catches an attenuation written ``exp(-a * z)`` with
-        # ``a`` in the wrong units, or a free-energy term missing its RT.
-        name = "exp" if isinstance(node, ExpNode) else "log"
-        dx = _infer(node.x, ctx)
-        if dx is not None and not dx.is_dimensionless:
-            ctx.warn(f"'{name}' argument", f"{name}() argument is not dimensionless: {dx}")
-        return DIMENSIONLESS
-    if isinstance(node, SqrtNode):
-        # sqrt halves the argument's dimension, exactly as ``** 0.5`` does.
-        dx = _infer(node.x, ctx)
-        return None if dx is None else dx ** Fraction(1, 2)
-    if isinstance(node, MultiplyNode):
-        lo = _infer(node.left, ctx)
-        ro = _infer(node.right, ctx)
-        return None if lo is None or ro is None else lo * ro
-    if isinstance(node, DivideNode):
-        ro = _infer(node.right, ctx)
-        if _is_literal_half_saturation(node):
-            # ``c / (c + X)``: an inhibition switch with its half-saturation
-            # constant written as a bare literal. The literal carries the
-            # summand's units (it is added to ``X``), so the ratio is
-            # dimensionless rather than ``1 / [X]``.
-            return None if ro is None else DIMENSIONLESS
-        lo = _infer(node.left, ctx)
-        return None if lo is None or ro is None else lo / ro
-    if isinstance(node, SafeDivideNode):
-        # safe_div(num, denom) is num/denom dimensionally (the zero-guard only
-        # affects the value at denom == 0, not the units).
-        lo = _infer(node.num, ctx)
-        ro = _infer(node.denom, ctx)
-        return None if lo is None or ro is None else lo / ro
+    if isinstance(node, _SAME_UNITS):
+        return _infer_same_units(node, ctx)
+    if isinstance(node, _QUOTIENTS):
+        return _infer_quotient(node, ctx)
     if isinstance(node, PowerNode):
-        base = _infer(node.left, ctx)
-        if base is None:
-            return None
-        # An exponent of literals only (``2``, ``-1``, ``1/2``) is folded to its
-        # value; one that reads anything else has no static dimension.
-        exponent = constant_value(node.right)
-        if exponent is None:
-            return None
-        return base ** Fraction(exponent).limit_denominator(1000)
-
-    if isinstance(node, (MonodNode, MonodInhibitionNode)):
-        dx = _infer(node.X, ctx)
-        dk = _infer(node.K, ctx)
-        if dx is not None and dk is not None and dx != dk:
-            ctx.warn(
-                "Monod term",
-                f"saturation argument and half-saturation constant differ in units: {dx} vs {dk}",
-            )
-        return DIMENSIONLESS
-    if isinstance(node, (MonodRatioNode, MonodInhibitionRatioNode)):
-        da = _infer(node.A, ctx)
-        db = _infer(node.B, ctx)
-        dk = _infer(node.K, ctx)
-        ratio = None if da is None or db is None else da / db
-        if ratio is not None and dk is not None and ratio != dk:
-            ctx.warn(
-                "Monod-ratio term",
-                f"saturation ratio and half-saturation constant differ in units: {ratio} vs {dk}",
-            )
-        return DIMENSIONLESS
+        return _infer_power(node, ctx)
+    if isinstance(node, _MONODS):
+        return _infer_monod(node, ctx)
+    if isinstance(node, _TRANSCENDENTALS):
+        return _infer_transcendental(node, ctx)
     if isinstance(node, (pHSwitchNode, pHInhibitNode)):
         return DIMENSIONLESS
     if isinstance(node, ArrheniusNode):
         # ``A * exp(-Ea / (R*T))``: the exponential is dimensionless, so the node
         # carries the dimension of its prefactor ``A``.
         return _infer(node.A, ctx)
-
     # A user-registered rate function (``aquakin.register_rate_function``) may
     # declare how its result's dimension follows from its arguments', so it can
     # be checked like a built-in. The hook takes the arguments' inferred
     # dimensions in field order (each ``Dimension`` or ``None`` where unknown)
     # and returns the result's, or ``None``.
+    name = type(node).__name__
     if isinstance(node, _DeclaresDimension):
-        return node.DIMENSION(tuple(_infer(c, ctx) for c in node.children()))
-
+        dim = node.DIMENSION(tuple(_infer(c, ctx) for c in node.children()))
+        if dim is None:
+            ctx.unknown_because(f"rate function {name} (its DIMENSION gave none)")
+        return dim
     # Anything else is an unknown dimension: the check is skipped for this
     # subexpression rather than guessed at. This is the safe default for a
     # registered function that declares no rule.
+    ctx.unknown_because(f"rate function {name} (it declares no DIMENSION)")
     return None
 
 
@@ -428,6 +519,101 @@ def _stoichiometry_issue(root: Dimension, species: list, species_dim: dict) -> s
     )
 
 
+def _coefficient_dims(model, species_dim: dict, param_dim: dict, condition_dim: dict) -> dict:
+    """``{reaction index: {species: coefficient dimension or None}}`` of every
+    nonzero stoichiometric coefficient.
+
+    A number is dimensionless; a coefficient written as an expression has the
+    units its parameters give it (``None`` when they are unreadable), so a
+    parameter that declares a conversion (``kg/g``) carries it.
+    """
+    stoich = np.asarray(model.stoich_matrix)
+    out: dict = {}
+    for i, j in zip(*np.nonzero(stoich), strict=True):
+        out.setdefault(int(i), {})[model.species[int(j)]] = DIMENSIONLESS
+    for i, j, expr in model.stoich_dynamic:
+        dim = None
+        if isinstance(expr, ParamExpression):
+            ctx = _Ctx(model.reaction_names[i], species_dim, param_dim, condition_dim, [])
+            dim = _infer(expr.ast, ctx)
+        out.setdefault(int(i), {})[model.species[int(j)]] = dim
+    return out
+
+
+def _stoichiometry_scale_issue(coefficients: dict, species_dim: dict) -> str | None:
+    """Species of one reaction whose coefficients imply different scales.
+
+    A species changes by its coefficient times the rate, so ``unit / coefficient``
+    is the concentration unit the rate must have. Two species measured in the
+    same quantity (a mass, or an amount, per volume; the currencies may differ,
+    since a yield converts between them) must imply the same scale: with
+    ``S`` in ``g/m3``, ``X`` in ``kg/m3`` and a numeric yield, one of them
+    changes 1000 times too fast. Returns a message, or ``None``.
+    """
+    by_base: dict = {}
+    for sp, coeff in coefficients.items():
+        dim = species_dim.get(sp)
+        if dim is None or coeff is None:
+            continue
+        base, factor = to_base_units(_drop_currency(dim / coeff))
+        by_base.setdefault(base, []).append((sp, dim, factor))
+    for entries in by_base.values():
+        factors = {round(f, 12) for _, _, f in entries}
+        if len(factors) > 1:
+            listing = ", ".join(f"'{sp}' in {dim}" for sp, dim, _ in entries)
+            return (
+                f"its species are on different scales of one quantity ({listing}), "
+                f"but a coefficient converts between them only if it declares the "
+                f"units of the conversion"
+            )
+    return None
+
+
+def _model_dims(model) -> tuple[dict, dict, dict]:
+    """The parsed units of a model's species, parameters and conditions, each
+    ``{name: Dimension or None}``."""
+    return (
+        {name: parse_units(u) for name, u in model.species_units.items()},
+        {name: parse_units(u) for name, u in model.parameter_units.items()},
+        {name: parse_units(u) for name, u in model.condition_units.items()},
+    )
+
+
+def _reaction_contexts(model) -> list[tuple[_Ctx, Dimension | None]]:
+    """Each reaction's rate audited once: its context (findings, and what was
+    left undetermined) and its rate's dimension, in reaction order."""
+    dims = _model_dims(model)
+    out = []
+    for name, ast in zip(model.reaction_names, model.rate_asts, strict=True):
+        ctx = _Ctx(name, *dims, [])
+        out.append((ctx, _infer(ast, ctx)))
+    return out
+
+
+def _time_unit_finding(roots: dict) -> UnitWarning | None:
+    """The cross-reaction time-unit check over ``{reaction: rate dimension}``.
+
+    Every rate constant drives dC/dt against the *same* integration time, so all
+    rates must share one inverse-time unit. A model mixing, say, 1/d and 1/s
+    rates is malformed -- its RHS sums terms on inconsistent time bases -- yet
+    each such rate passes the per-rate root check on its own, so the
+    disagreement is reported once, at model scope.
+    """
+    inv_time = {}
+    for name, root in roots.items():
+        inv = [k for k, v in root.as_dict().items() if k in TIME_TOKENS and v < 0]
+        if len(inv) == 1:
+            inv_time[name] = inv[0]
+    if len(set(inv_time.values())) <= 1:
+        return None
+    detail = (
+        "rate constants disagree on the time unit, so the RHS is not "
+        "dimensionally consistent: "
+        + ", ".join(f"{r} -> 1/{u}" for r, u in sorted(inv_time.items()))
+    )
+    return UnitWarning("(model)", "time unit", detail)
+
+
 def check_model_units(
     model,
     *,
@@ -444,12 +630,15 @@ def check_model_units(
     check_root : bool, default True
         Whether to also assert each rate resolves to ``currency/volume/time``.
     check_stoichiometry : bool, default True
-        Whether to also check each rate against the species whose
-        stoichiometric coefficient is a fixed ``+1`` or ``-1``: such a species
-        changes by exactly the rate, so the rate must be in its concentration
-        per time. A reaction is flagged only when its rate matches none of them.
-        Other coefficients are not checked (yields and conversion factors
-        legitimately carry cross-currency units).
+        Whether to also check each reaction's stoichiometry: the rate against
+        the species whose coefficient is a fixed ``+1`` or ``-1`` (such a
+        species changes by exactly the rate, so the rate must be in its
+        concentration per time; flagged only when the rate matches none of
+        them), and the species' scales against each other (species of one
+        quantity, such as ``g/m3`` and ``kg/m3``, must imply the same scale
+        once each is divided by its coefficient's units, so a numeric yield
+        between them is flagged). The currencies of other coefficients are not
+        checked (yields and conversion factors legitimately cross them).
     include_acknowledged : bool, default False
         Also return the findings of reactions whose YAML declares
         ``units_acknowledged:`` (a written reason the reaction's units are
@@ -462,57 +651,103 @@ def check_model_units(
     list of UnitWarning
         Every dimensional-consistency finding across all reactions, in
         reaction order. An empty list means no inconsistency was found among the
-        *declared, parseable* units (it is not a proof of correctness, since
-        unknown units are skipped).
+        *declared, parseable* units, not that the model is consistent: what
+        could not be checked is reported by :func:`units_coverage`.
     """
-    species_dim = {name: parse_units(u) for name, u in model.species_units.items()}
-    param_dim = {name: parse_units(u) for name, u in model.parameter_units.items()}
-    condition_dim = {name: parse_units(u) for name, u in model.condition_units.items()}
-    warnings: list = []
-    inv_time: dict = {}
+    species_dim = _model_dims(model)[0]
     unit_species = _unit_stoichiometry_species(model) if check_stoichiometry else {}
-    for i, (name, ast) in enumerate(zip(model.reaction_names, model.rate_asts, strict=True)):
-        warnings.extend(
-            check_rate_units(
-                ast,
-                name,
-                species_dim,
-                param_dim,
-                condition_dim,
-                check_root=check_root,
-            )
-        )
-        # Record each rate's inverse-time token for the cross-reaction check
-        # below (reuse the same root inference; cheap and advisory).
-        root = _infer(ast, _Ctx(name, species_dim, param_dim, condition_dim, []))
+    coefficients = _coefficient_dims(model, *_model_dims(model)) if check_stoichiometry else {}
+    warnings: list = []
+    roots: dict = {}
+    for i, (ctx, root) in enumerate(_reaction_contexts(model)):
+        warnings.extend(ctx.warnings)
         if root is not None:
-            inv = [k for k, v in root.as_dict().items() if k in TIME_TOKENS and v < 0]
-            if len(inv) == 1:
-                inv_time[name] = inv[0]
+            roots[ctx.reaction] = root
+            issue = _root_issue(root) if check_root else None
+            if issue is not None:
+                warnings.append(UnitWarning(ctx.reaction, "rate root", issue))
             if i in unit_species:
                 issue = _stoichiometry_issue(root, unit_species[i], species_dim)
                 if issue is not None:
-                    warnings.append(UnitWarning(name, "stoichiometry", issue))
-
-    # Cross-reaction time-unit consistency. Every rate constant drives dC/dt
-    # against the *same* integration time, so all rates must share one
-    # inverse-time unit. A model mixing, say, 1/d and 1/s rates is malformed --
-    # its RHS sums terms on inconsistent time bases -- yet each such rate passes
-    # the per-rate root check on its own. Flag the disagreement once, at model
-    # scope, so an author sees it. (Runs whenever the roots are determinable,
-    # independent of ``check_root``.)
-    distinct = set(inv_time.values())
-    if len(distinct) > 1:
-        detail = (
-            "rate constants disagree on the time unit, so the RHS is not "
-            "dimensionally consistent: "
-            + ", ".join(f"{r} -> 1/{u}" for r, u in sorted(inv_time.items()))
-        )
-        warnings.append(UnitWarning("(model)", "time unit", detail))
+                    warnings.append(UnitWarning(ctx.reaction, "stoichiometry", issue))
+        issue = _stoichiometry_scale_issue(coefficients.get(i, {}), species_dim)
+        if issue is not None:
+            warnings.append(UnitWarning(ctx.reaction, "stoichiometry scale", issue))
+    time_finding = _time_unit_finding(roots)
+    if time_finding is not None:
+        warnings.append(time_finding)
     if not include_acknowledged:
         acknowledged = getattr(model, "units_acknowledged", None) or {}
         warnings = [w for w in warnings if w.reaction not in acknowledged]
     return warnings
+
+
+@dataclass(frozen=True)
+class UnitsCoverage:
+    """What :func:`check_model_units` could check in a model's rates.
+
+    A reaction is *checked* when its rate's units were determined with every
+    unit it reads readable; otherwise the check skipped part of it, and
+    ``unchecked`` names what stopped it.
+
+    Attributes
+    ----------
+    checked : tuple of str
+        The reactions whose rate was checked in full, in reaction order.
+    unchecked : dict of str to tuple of str
+        Each other reaction, with what left its units undetermined: a
+        ``species``, ``parameter`` or ``condition`` with no readable unit, or a
+        rate function that declares no dimension.
+    """
+
+    checked: tuple[str, ...]
+    unchecked: dict[str, tuple[str, ...]]
+
+    @property
+    def complete(self) -> bool:
+        """Whether every reaction was checked in full."""
+        return not self.unchecked
+
+    def __str__(self) -> str:
+        n = len(self.checked) + len(self.unchecked)
+        lines = [f"{len(self.checked)} of {n} reactions checked in full"]
+        lines += [f"  {r}: {', '.join(why)}" for r, why in self.unchecked.items()]
+        return "\n".join(lines)
+
+
+def units_coverage(model) -> UnitsCoverage:
+    """Report which reactions' rates the unit audit could check in full.
+
+    :func:`check_model_units` skips a sub-expression whose units it cannot
+    determine, so an empty list of findings alone does not say the model is
+    consistent. This says how much was checked, and what (a unit left blank or
+    unreadable, a rate function without a dimension rule) kept the rest from
+    being checked.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The compiled model.
+
+    Returns
+    -------
+    UnitsCoverage
+        The fully checked reactions, and each other reaction with what stopped it.
+
+    Examples
+    --------
+    >>> net = aquakin.load_model("asm1")
+    >>> print(aquakin.units_coverage(net))
+    8 of 8 reactions checked in full
+    """
+    checked: list[str] = []
+    unchecked: dict[str, tuple[str, ...]] = {}
+    for ctx, root in _reaction_contexts(model):
+        if root is not None and not ctx.unknown:
+            checked.append(ctx.reaction)
+        else:
+            unchecked[ctx.reaction] = tuple(ctx.unknown)
+    return UnitsCoverage(tuple(checked), unchecked)
 
 
 __all__ = [
@@ -533,6 +768,7 @@ __all__ = [
     "_WORD_RE",
     "Dimension",
     "UnitWarning",
+    "UnitsCoverage",
     "_Ctx",
     "_DeclaresDimension",
     "_ParseError",
@@ -561,5 +797,6 @@ __all__ = [
     "parse_units",
     "to_base_units",
     "unit_base",
+    "units_coverage",
     "units_match",
 ]

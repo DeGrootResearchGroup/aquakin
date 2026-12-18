@@ -154,6 +154,7 @@ reactions:
       rate is k_dec * [O3] * [OH-]; [OH-] = 10**(pH - 14) at 25 deg C.
     reference: "Staehelin & Hoigne (1985)"
     rate: "k_dec * [O3] * 10 ** ({pH} - 14)"
+    units_acknowledged: "[OH-] is written 10 ** (pH - 14), its value in mol/L with the 1 mol/L reference left implicit, so the rate lacks the concentration unit k_dec (M-1 s-1) expects."
     parameters:
       k_dec:
         value: 70.0

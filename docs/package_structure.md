@@ -368,7 +368,8 @@ aquakin/
 │   │   ├── latex.py                 # AST -> LaTeX rate expressions
 │   │   ├── balance.py               # mass / electron (COD) conservation checks
 │   │   ├── units.py                 # currency-aware dimensional check of rate
-│   │   │                            #   expressions (model.check_units); re-exports
+│   │   │                            #   expressions (model.check_units) and what it
+│   │   │                            #   could check (units_coverage); re-exports
 │   │   │                            #   unit_parse and unit_convert. Distinct from
 │   │   │                            #   core/units.py, which only formats units
 │   │   ├── unit_parse.py            # Dimension (currency-token algebra) and the

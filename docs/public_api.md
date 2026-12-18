@@ -201,7 +201,7 @@ results have gone stale.
 
 | To… | Use |
 |---|---|
-| Dimensional consistency of rate expressions | `check_model_units`, `parse_units` (findings are `UnitWarning`; a `speciation:` molar mass that disagrees with a species' units gives `SpeciationUnitsWarning`; a `ref_T` read as on another scale from its condition, `TemperatureUnitsWarning`) |
+| Dimensional consistency of rate expressions | `check_model_units`, `units_coverage` (`UnitsCoverage`), `parse_units` (findings are `UnitWarning`; a `speciation:` molar mass that disagrees with a species' units gives `SpeciationUnitsWarning`; a `ref_T` read as on another scale from its condition, `TemperatureUnitsWarning`) |
 | Compare or convert two unit strings, scale included | `units_match`, `conversion_factor` |
 | Mass / electron balance of stoichiometry | `check_conservation`, `check_nitrogen`, `mass_balance` → `MassBalance` (`ComponentBalance`); `Plant.mass_balance` for a whole plant |
 | Composition tables | `composition_table`, `canonical_content` |
