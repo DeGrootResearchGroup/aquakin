@@ -866,7 +866,8 @@ class UnitsAdvisoryUnit(Protocol):
     """A unit that reads some settings in the plant's units without converting
     them, by a rule a user can trip unawares, so :meth:`Plant.check_units`
     reports where that rule is in force (the Takács settler, whose own
-    ``settling_params`` are taken unconverted).
+    ``settling_params`` are taken unconverted; an aerated tank, whose
+    ``do_sat`` is in its oxygen's unit, not the ``g/m3`` of its default).
 
     ``units_advisories(time_unit)`` is given the plant's time unit (``None``
     when it has none) and returns one message per finding, reported as

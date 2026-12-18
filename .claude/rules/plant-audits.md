@@ -16,7 +16,9 @@ paths:
   of `PlantUnitIssue`). A unit that reads some settings unconverted by a rule
   a user can trip unawares declares `UnitsAdvisoryUnit.units_advisories(time_unit)`,
   reported as warnings (a Takács settler whose own `settling_params` switch off the
-  BSM-default conversions on an hourly plant or a non-g/m3 model).
+  BSM-default conversions on an hourly plant or a non-g/m3 model; every
+  `AerationUnit`, whose `do_sat` is read in its oxygen's unit while its
+  default 8.0 is g/m3: `cstr.oxygen_saturation_advisories`).
   Checks: on a plant without `time_unit`, every model's
   `time_unit` agrees; a unit implementing the `AssumedUnits` hook
   (`assumed_units() -> {species: unit}`) gets them — only *fixed* internal

@@ -573,3 +573,92 @@ def test_takacs_own_settling_params_on_a_kg_model_are_reported(asm1):
     (warning,) = p.check_units(include_models=False).warnings
     assert "settling_params ['v0']" in str(warning)
     assert "(solids in the model's units, not g/m3)" in str(warning)
+
+
+# ----- an aeration's oxygen saturation ------------------------------------------
+
+
+def _aerated(model, *, do_sat=8.0):
+    """A plant of one CSTR on ``model`` aerating its ``SO`` at ``do_sat``."""
+    from aquakin.plant import Aeration, CSTRUnit
+
+    p = Plant("p", time_unit="d")
+    p.add_unit(
+        CSTRUnit(
+            "tank",
+            model,
+            volume=1000.0,
+            input_port_names=["inlet"],
+            conditions=model.condition_defaults(),
+            aeration=Aeration(kla=100.0, do_sat=do_sat),
+        )
+    )
+    return p
+
+
+def test_do_sat_on_a_kg_oxygen_model_is_reported_in_grams(asm1):
+    """``do_sat`` is read in the oxygen's own unit: on a model whose ``SO`` is in
+    kgO2/m3 the default 8.0 is 8000 g/m3, and the warning says so and what 8 g/m3
+    is in that unit. Following it (``do_sat=0.008``) applies 0.008 kgO2/m3, which
+    the warning then reports as 8 g/m3."""
+    kg = _with_units(asm1, SO="kgO2/m3")
+    (warning,) = _aerated(kg).check_units(include_models=False).warnings
+    assert warning.where == "unit 'tank'"
+    assert "aeration do_sat = 8 is read in the unit of SO ('kgO2/m3')" in str(warning)
+    assert "which is 8000 g/m3" in str(warning)
+    assert "(0.008 kgO2/m3), so give do_sat in 'kgO2/m3'" in str(warning)
+
+    plant = _aerated(kg, do_sat=0.008)
+    tank = plant.units["tank"]
+    assert float(tank.saturation_vector[kg.species_index["SO"]]) == pytest.approx(
+        0.008, rel=1e-12
+    )
+    (warning,) = plant.check_units(include_models=False).warnings
+    assert "which is 8 g/m3" in str(warning)
+
+
+def test_do_sat_on_a_molar_oxygen_model_cannot_be_compared(asm1):
+    """Oxygen in moles is not a mass per volume, so the warning says the value
+    cannot be compared with the g/m3 saturation."""
+    (warning,) = _aerated(_with_units(asm1, SO="mol/m3")).check_units(
+        include_models=False
+    ).warnings
+    assert "('mol/m3'), which is not a mass per volume" in str(warning)
+
+
+@pytest.mark.parametrize("unit", ["g_O2/m³", "gO2/m3", "mg/L"])
+def test_do_sat_on_a_gram_oxygen_model_is_not_reported(asm1, unit):
+    """Oxygen already in g/m3 (any spelling, with or without its currency) and
+    an unaerated tank give no warning."""
+    assert _aerated(_with_units(asm1, SO=unit)).check_units(include_models=False).warnings == []
+    p = Plant("p", time_unit="d")
+    p.add_unit(cstr("tank", _with_units(asm1, SO="kgO2/m3")))
+    assert p.check_units(include_models=False).warnings == []
+
+
+def test_sbr_do_sat_on_a_kg_oxygen_model_is_reported(asm1):
+    """The SBR reads its own ``do_sat`` in its ``oxygen_species``' unit, and is
+    reported the same way."""
+    from aquakin.plant import SBRPhase, SBRUnit
+    from aquakin.plant.settling import InterfaceSettling
+
+    kg = _with_units(asm1, SO="kgO2/m3")
+    p = Plant("p", time_unit="d")
+    p.add_unit(
+        SBRUnit(
+            "sbr",
+            kg,
+            [SBRPhase("fill", 0.1, feed=True), SBRPhase("react", 0.2, kla=100.0)],
+            full_volume=100.0,
+            feed_flow=None,
+            decant_flow=10.0,
+            settling=InterfaceSettling(v_settle=2.0, area=10.0, remix_rate=1.0),
+            conditions=kg.condition_defaults(),
+            feed="continuous",
+            do_sat=4.0,
+        )
+    )
+    (warning,) = p.check_units(include_models=False).warnings
+    assert warning.where == "unit 'sbr'"
+    assert "do_sat = 4 is read in the unit of SO ('kgO2/m3') without conversion" in str(warning)
+    assert "which is 4000 g/m3" in str(warning)

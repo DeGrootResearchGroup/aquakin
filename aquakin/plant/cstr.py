@@ -30,7 +30,7 @@ from aquakin.core.gases import (
     volatile_concentration,
 )
 from aquakin.core.temperature import T_REF_20C, arrhenius_factor
-from aquakin.plant._constants import check_positive
+from aquakin.plant._constants import check_positive, grams_per_m3_factors
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
@@ -167,8 +167,10 @@ class Aeration:
         the temperature correction and co-stripped gases apply to it as to a
         fixed ``kla``.
     do_sat : float
-        Saturation concentration in the aeration term ``kLa*(do_sat - C)``.
-        Default 8.0 (gO2/m3, the usual ASM oxygen saturation).
+        Saturation concentration in the aeration term ``kLa*(do_sat - C)``, in
+        the unit of ``species``, unconverted. Default 8.0, the usual ASM oxygen
+        saturation in gO2/m3: a model whose oxygen is in another unit must give
+        its own, and :meth:`Plant.check_units` reports the value in g/m3 there.
     species : str
         The aerated species (default ``"SO"``).
     controller : str, optional
@@ -747,6 +749,48 @@ def delivered_kla(av: AerationVectors, T_eff, signals, model, kla=None):
     return kla_vec
 
 
+def oxygen_saturation_advisories(model: CompiledModel, spec: Aeration | None) -> list[str]:
+    """The warning an aeration's ``do_sat`` gets off the ``g/m3`` basis.
+
+    ``do_sat`` is read in the unit of the aerated species, unconverted, while
+    its default and the benchmark plants' value (8.0) are ``gO2/m3``. On a model
+    whose oxygen is in another mass per volume the message gives the value in
+    ``g/m3``, so a reader sees whether it is a saturation; on one whose oxygen
+    is not a mass per volume (an amount in moles) it says the value cannot be
+    compared with the ``g/m3`` one.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The aerated unit's model.
+    spec : Aeration or None
+        The unit's aeration; ``None`` for an unaerated unit.
+
+    Returns
+    -------
+    list of str
+        One message, or none when the unit is unaerated or its oxygen is in
+        ``g/m3`` (``mg/L`` and a currency such as ``gO2/m3`` included).
+    """
+    if spec is None:
+        return []
+    unit = model.species_units.get(spec.species, "")
+    (factor,), unconverted = grams_per_m3_factors(model, [spec.species])
+    said = f"aeration do_sat = {spec.do_sat:g} is read in the unit of {spec.species} ({unit!r})"
+    if unconverted:
+        return [
+            f"{said}, which is not a mass per volume, so it cannot be compared with the "
+            f"usual 8 gO2/m3; give it in {unit!r}."
+        ]
+    if factor == 1.0:
+        return []
+    return [
+        f"{said} without conversion, which is {spec.do_sat * factor:g} g/m3; the default "
+        f"and the benchmark plants' 8.0 are g/m3 ({8.0 / factor:g} {unit}), so give "
+        f"do_sat in {unit!r}."
+    ]
+
+
 class AerationUnit(FlowParameterized):
     """Mixin for a plant unit that aerates through an :class:`Aeration` spec.
 
@@ -818,6 +862,13 @@ class AerationUnit(FlowParameterized):
             model=self.model,
             tap_first_port=True,
         )
+
+    def units_advisories(self, time_unit: str | None) -> list[str]:
+        """Report ``do_sat`` when the aerated species is not in ``g/m3``
+        (:class:`~aquakin.plant.units.UnitsAdvisoryUnit`); see
+        :func:`oxygen_saturation_advisories`. ``time_unit`` is not read: the
+        saturation is a concentration."""
+        return oxygen_saturation_advisories(self.model, self._aeration_spec)
 
     def _setup_aeration(self) -> None:
         """Build the per-species aeration vectors (fixed-kLa / saturation, the
