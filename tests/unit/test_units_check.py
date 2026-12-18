@@ -312,6 +312,18 @@ def test_acknowledged_reactions_are_pinned():
     }
     assert {k: v for k, v in acknowledged.items() if v} == {
         "adm1": {"gas_outflow_h2", "gas_outflow_ch4", "gas_outflow_co2"},
+        # Determined once a dimensionless base gives a dimensionless power (#1448).
+        "ozone_bromate": {"O3_decay_OH"},
+        "wats_sewer": {
+            "aer_growth_SB_biofilm",
+            "aer_growth_VFA_biofilm",
+            "anox_growth_SB_biofilm",
+            "anox_growth_VFA_biofilm",
+            "sulfate_reduction_biofilm",
+            "sulfide_biooxidation_bulk",
+            "sulfide_chemoxidation_bulk",
+            "sulfide_oxidation_biofilm",
+        },
     }
 
 

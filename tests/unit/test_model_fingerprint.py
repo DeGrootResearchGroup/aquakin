@@ -23,13 +23,13 @@ SHIPPED = {
     "asm3_2step_n2o_nhx": "6b415dcf5b78f11c9eb90bcbda589e46f6c375d02669538b42a140cc5fdfc745",
     "asm3_biop": "e696b3c44c6c7fe163c49b8b1198aca4689642cc46ef3afc00701b9138c743ea",
     "asmn_n2o": "f0c32018cc99a2b66eb0783f03ee991889464ac084dc09adb622112b2f7f99ed",
-    "ozone_bromate": "4ba7b91991d94ff1cf7d7b97cadcd3e1bff7227c68903b41ddde1be891bef31e",
+    "ozone_bromate": "6c2432dbdb0dfd2e1bb9ed8929eb4f0044b721873a63b578ef8bb69ce447567a",
     "precipitation_metal_phosphate": "9ce8aaf343c7ccb7755dc20d7dcbf24b2f7b1ccdf32301950978f5687e4c9702",
     "precipitation_metal_phosphate_bounded": "cf4320fce3c390f6d6447a1fba908984e2801356e03204baf05698c061525e86",
     "precipitation_metal_phosphate_equilibrium": "f2f5b40c5897b28f136a4af050f73947c81fd0138faba8dae565966f59f8a1ab",
     "precipitation_struvite_calcite": "cbbffc6eba950247821eeb89841088dca17f4323419bba7c425b5a133f3279c5",
     "uv_h2o2": "477f011b6d3b176843d1fef0069cb796064a6df1b70588b781e8780cdc0fbcb1",
-    "wats_sewer": "fbaa9b5c621944aa68361f149817f9a16cb11cd6a08eb121e3a157a7e7ddef37",}
+    "wats_sewer": "85e984e23b1eec3a2827ec99f5b7b83c046cf2da76a6d972b66d44ca1aae649e",}
 
 
 def test_every_shipped_model_is_recorded():

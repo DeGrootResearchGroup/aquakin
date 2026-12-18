@@ -136,7 +136,8 @@ print(model.check_units())   # [] when every rate is dimensionally consistent
 concentration per time, that terms added together have the same units, and
 that a rate matches the species it changes one for one. An empty list means
 no problems were found. It can only check what has units, so give every
-species and parameter one.
+species and parameter one; `aquakin.units_coverage(model)` lists any reaction
+it could not check in full, and the unit that stopped it.
 
 If your species carry conserved quantities, such as COD, nitrogen or
 phosphorus, declare them with `composition:` and

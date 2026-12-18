@@ -33,9 +33,10 @@ shipped model is: `docs/model_catalog.md`.
 ## Units
 
 - **Every shipped model must pass `check_units()` and declare a determinable
-  `time_unit`** (enforced by
-  `test_units_check.py::test_shipped_models_are_unit_clean`), because the
-  plant unit audit relies on both.
+  `time_unit`** (`test_units_check.py::test_shipped_models_are_unit_clean`),
+  because the plant unit audit relies on both. What it skipped is
+  `units_coverage`; each model's fully checked count is a ratchet
+  (`RECORDED_COVERAGE`, `tests/unit/test_rate_units_audit.py`): raise it.
 - **Do not reach for `units_acknowledged:` first.** Check the parameter units
   against the model's source: a finding is usually a mislabelled unit, not a
   property of the rate (the ASM2d-TUD findings were: `qPP` / `mAN` are
@@ -43,14 +44,14 @@ shipped model is: `docs/model_catalog.md`.
   unconventional published form, with a written reason; the acknowledged set
   is pinned in `test_units_check.py::test_acknowledged_reactions_are_pinned`,
   so adding one means updating that pin as a reviewed change.
-- **Label a rate constant from the stoichiometry**, not from a source table
-  that writes it per unit biomass in its own currency: a species with a fixed
-  `+1` / `-1` coefficient changes by exactly the rate, so the rate must match
-  at least one such species (`_stoichiometry_issue` in `utils/units.py`). This
-  is what catches a specific rate (g X/(g biomass·d)) mislabelled `1/d`.
+- **Label a rate constant from the stoichiometry**, not a source table's
+  per-biomass unit: the rate must match a species with a fixed `+1` / `-1`
+  coefficient, which catches a specific rate (g X/(g biomass·d)) labelled `1/d`.
 - **In a SUMO-derived model put `units_acknowledged:` before
   `stoichiometry:`**: `scripts/verify_sumo_asm.py` reads every indented line
   after `stoichiometry:` as a species key.
+- **State a per-hour constant of a daily model per day**; a 24 folded into a
+  numeric coefficient leaves the declared unit wrong.
 
 ## `molar_mass` in `speciation:` / `precipitation:`
 

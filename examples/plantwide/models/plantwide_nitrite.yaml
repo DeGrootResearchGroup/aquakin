@@ -560,7 +560,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_maintenance_AC_NO3_NO2
-  rate: m_ATP_AER * 5.56094143 * theta_PAO_maint ** dT * share_AC_PAO * [XPAO] * f_NO3_NO2 * anoxic_NO3
+  rate: m_ATP_AER * 0.2317058929 * theta_PAO_maint ** dT * share_AC_PAO * [XPAO] * f_NO3_NO2 * anoxic_NO3
   stoichiometry:
     XPAO: -1.0
     SNH4: auto
@@ -573,7 +573,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_maintenance_AC_NO2_N2
-  rate: m_ATP_AER * 5.56094143 * theta_PAO_maint ** dT * share_AC_PAO * [XPAO] * f_NO2_N2 * anoxic_NO2
+  rate: m_ATP_AER * 0.2317058929 * theta_PAO_maint ** dT * share_AC_PAO * [XPAO] * f_NO2_N2 * anoxic_NO2
   stoichiometry:
     XPAO: -1.0
     SNH4: auto
@@ -674,7 +674,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_maintenance_PR_NO3_NO2
-  rate: m_ATP_AER * 5.843976471 * theta_PAO_maint ** dT * share_PR_PAO * [XPAO] * f_NO3_NO2 * anoxic_NO3
+  rate: m_ATP_AER * 0.2434990196 * theta_PAO_maint ** dT * share_PR_PAO * [XPAO] * f_NO3_NO2 * anoxic_NO3
   stoichiometry:
     XPAO: -1.0
     SNH4: auto
@@ -687,7 +687,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_maintenance_PR_NO2_N2
-  rate: m_ATP_AER * 5.843976471 * theta_PAO_maint ** dT * share_PR_PAO * [XPAO] * f_NO2_N2 * anoxic_NO2
+  rate: m_ATP_AER * 0.2434990196 * theta_PAO_maint ** dT * share_PR_PAO * [XPAO] * f_NO2_N2 * anoxic_NO2
   stoichiometry:
     XPAO: -1.0
     SNH4: auto

@@ -251,6 +251,7 @@ from aquakin.schema.temperature_units import TemperatureUnitsWarning
 # from there rather than reaching into utils.balance / .composition / .units.
 from aquakin.utils import (
     ConservationAcknowledgementWarning,
+    UnitsCoverage,
     UnitWarning,
     canonical_content,
     check_conservation,
@@ -261,6 +262,7 @@ from aquakin.utils import (
     fit_dispersion,
     fit_tanks_in_series,
     parse_units,
+    units_coverage,
     units_match,
 )
 
@@ -370,6 +372,7 @@ __all__ = [
     "Unit",
     "UnitScalingTranslator",
     "UnitWarning",
+    "UnitsCoverage",
     "UnitsError",
     "UnknownPortError",
     "UnknownUnitError",
@@ -465,6 +468,7 @@ __all__ = [
     "t10_from_baffling",
     "t10_from_rtd",
     "time_average",
+    "units_coverage",
     "units_match",
     "uv_dose",
     "uv_log_inactivation",
