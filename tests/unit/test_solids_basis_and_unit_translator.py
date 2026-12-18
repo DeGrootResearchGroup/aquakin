@@ -281,3 +281,162 @@ def test_converted_connection_inside_a_recycle_loop(asm1, asm1_kg, recycle_tol):
     i = asm1.species_index["SI"]
     assert float(out[("mix", "out")].C[i]) == pytest.approx(30.0, rel=1e-10)
     assert float(out[("split", "out")].C[i]) == pytest.approx(0.03, rel=1e-10)
+
+
+# ----- plant metrics on a g/m3 basis ----------------------------------------------
+#
+# The benchmark weights and the g -> kg loads are per g/m3, so each metric must
+# give the same number for one physical plant whatever unit its model declares.
+# The solutions below are built from states, with no solve: the metrics read
+# saved states, so two points (the second 20% higher) are enough.
+
+_BSM1_FEED = {
+    "SI": 30.0,
+    "SS": 69.5,
+    "XI": 51.2,
+    "XS": 202.32,
+    "XB_H": 28.17,
+    "SNH": 31.56,
+    "SND": 6.95,
+    "XND": 10.59,
+    "SALK": 7.0,
+}
+_TANKS = [f"tank{i}" for i in range(1, 6)]
+
+
+def _two_point_solution(plant, states):
+    """A solution of ``plant`` at t = 0 with the tanks at ``states`` and at t = 1
+    with them 20% higher."""
+    import jax.numpy as jnp
+
+    from aquakin.plant.results import PlantSolution
+
+    y0 = plant.initial_state(overrides=states)
+    y1 = plant.initial_state(overrides={n: 1.2 * c for n, c in states.items()})
+    return PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y1]), plant=plant)
+
+
+@pytest.fixture(scope="module")
+def bsm1_g_and_kg(asm1, asm1_kg):
+    """``{model name: (plant, solution)}``: BSM1 (ideal clarifier) at its warm
+    start, on ASM1 and on ``asm1_kg``, holding the same physical plant."""
+    from aquakin.plant.bsm import bsm1_warm_start, build_bsm1
+    from aquakin.plant.bsm.bsm1 import BSM1_Q_AVG
+
+    out = {}
+    warm = None
+    for model in (asm1, asm1_kg):
+        plant = build_bsm1(model=model, wastage_flow=385.0, use_takacs=False)
+        feed = _to_kg(asm1, model, asm1.concentrations(_BSM1_FEED))
+        influent = model.influent(dict(zip(model.species, feed, strict=True)), Q=BSM1_Q_AVG)
+        plant.add_influent("feed", influent, to="inlet_mix.fresh")
+        if warm is None:
+            warm = plant.states_by_unit(bsm1_warm_start(plant))
+        states = {n: _to_kg(asm1, model, warm[n]) for n in _TANKS}
+        out[model.name] = (plant, _two_point_solution(plant, states))
+    return out
+
+
+def test_tkn_and_eqi_read_kg_per_m3_alike(asm1, asm1_kg):
+    """TKN (in SNH's unit) and the EQI (kg/d) of one effluent are the same whether
+    the biomass is declared in g or kg COD/m3; TKN once added the kg biomass's
+    N-fraction 1000 times too small."""
+    import jax.numpy as jnp
+
+    from aquakin.plant.metrics import derived_TKN, effluent_quality_index
+
+    C = asm1.concentrations(_BSM1_FEED, base="zero")
+    C_traj = jnp.stack([C, 1.2 * C])
+    C_kg = jnp.stack([_to_kg(asm1, asm1_kg, c) for c in C_traj])
+    t, Q = jnp.asarray([0.0, 1.0]), jnp.asarray([100.0, 120.0])
+    np.testing.assert_allclose(derived_TKN(C_kg, asm1_kg), derived_TKN(C_traj, asm1), rtol=1e-12)
+    # By hand: SNH + SND + XND + i_XB XB_H + i_XP XI (no autotrophs or XP).
+    tkn = 31.56 + 6.95 + 10.59 + 0.086 * 28.17 + 0.06 * 51.2
+    assert float(derived_TKN(C_kg, asm1_kg)[0]) == pytest.approx(tkn, rel=1e-12)
+    assert effluent_quality_index(t, C_kg, Q, asm1_kg) == pytest.approx(
+        effluent_quality_index(t, C_traj, Q, asm1), rel=1e-12
+    )
+
+
+def test_sludge_metrics_read_kg_per_m3_alike(bsm1_g_and_kg):
+    """The SRT, solids masses and loads of one plant agree between the g and kg
+    models; the SRT once divided the reactors' kg/m3 solids by the effluent's."""
+    from aquakin.plant.design import sludge_metrics
+
+    g, kg = (sludge_metrics(*bsm1_g_and_kg[name]) for name in ("asm1", "asm1_kg"))
+    for field in (
+        "SRT",
+        "FM",
+        "mlss",
+        "solids_inventory",
+        "solids_wasted",
+        "solids_effluent",
+        "influent_bod_load",
+    ):
+        assert getattr(kg, field) == pytest.approx(getattr(g, field), rel=1e-12), field
+
+
+def test_sludge_production_reads_kg_per_m3_alike(bsm1_g_and_kg):
+    """The evaluation's sludge production (kg TSS/d) is the same for the g and kg
+    models, and equals the wasted solids of ``sludge_metrics``."""
+    from aquakin.plant.design import sludge_metrics
+    from aquakin.plant.performance import evaluate_plant
+
+    g, kg = (evaluate_plant(*bsm1_g_and_kg[name]).sludge for name in ("asm1", "asm1_kg"))
+    assert kg["production"] == pytest.approx(g["production"], rel=1e-12)
+    wasted = sludge_metrics(*bsm1_g_and_kg["asm1"]).solids_wasted
+    assert g["production"] == pytest.approx(wasted, rel=1e-12)
+
+
+@pytest.mark.parametrize("kla_ratio", [None, 1.0], ids=["in_solve", "estimated"])
+def test_n2o_emission_reads_kg_per_m3_alike(asmn_n2o, kla_ratio):
+    """The direct N2O emission (kg N/d) of one plant is the same with dissolved
+    N2O declared in g or kg N/m3, from the in-solve transfer and from the
+    estimate alike; both once read the kg/m3 state as g/m3."""
+    from aquakin.plant import Aeration
+    from aquakin.plant.bsm import build_bsm1, direct_n2o_emission
+
+    asmn_kg = dataclasses.replace(
+        asmn_n2o,
+        name="asmn_n2o_kg",
+        species_units={**asmn_n2o.species_units, "SN2O": "kgN/m3"},
+    )
+    warm = asmn_n2o.concentrations(
+        {"XB_H": 2500.0, "XB_AOB": 120.0, "SO": 1.0, "SNH": 3.0, "SN2O": 0.5, "SALK": 5.0}
+    )
+    emission = {}
+    for model in (asmn_n2o, asmn_kg):
+        aeration = {
+            f"tank{i}": Aeration(do_setpoint=2.0, stripped={"SN2O": 1.0}) for i in (3, 4, 5)
+        }
+        plant = build_bsm1(model=model, aeration=aeration, use_takacs=False)
+        plant.add_influent("feed", model.influent({"SNH": 30.0}, Q=100.0), to=plant.influent_endpoint)
+        state = _to_kg(asmn_n2o, model, warm)
+        sol = _two_point_solution(plant, dict.fromkeys(_TANKS, state))
+        params = plant.default_parameters()
+        emission[model.name] = direct_n2o_emission(plant, sol, params, kla_ratio=kla_ratio)
+    assert emission["asmn_n2o"] > 0.0
+    assert emission["asmn_n2o_kg"] == pytest.approx(emission["asmn_n2o"], rel=1e-12)
+
+
+def test_dosed_cod_reads_kg_per_m3_alike(asm1, asm1_kg):
+    """A carbon source of 400 kg COD/m3 dosed at 2 m3/d is 800 kg COD/d whether
+    the reagent's SS is declared in g or kg COD/m3."""
+    from types import SimpleNamespace
+
+    import jax.numpy as jnp
+
+    from aquakin.plant.dosing import dosed_cod
+
+    def dosed(model, ss):
+        composition = jnp.zeros(model.n_species).at[model.species_index["SS"]].set(ss)
+        unit = SimpleNamespace(
+            reagent=SimpleNamespace(composition=composition),
+            model=model,
+            required_signals=(),
+            dose_flow=lambda signals, params=None: jnp.asarray(2.0),
+        )
+        return dosed_cod(SimpleNamespace(units={"carbon": unit}), None, jnp.asarray([0.0, 1.0]), None)
+
+    assert dosed(asm1, 400_000.0) == pytest.approx(800.0, rel=1e-12)
+    assert dosed(asm1_kg, 400.0) == pytest.approx(800.0, rel=1e-12)

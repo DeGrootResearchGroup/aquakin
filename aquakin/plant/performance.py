@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, cast
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.plant._constants import EPS_Q
+from aquakin.plant._constants import EPS_Q, grams_per_m3
 from aquakin.plant.aeration_history import (
     DO_SATURATION,
     mixed_reactors,
@@ -1003,7 +1003,8 @@ def _sludge_age(run: _SolvedRun) -> dict:
 def _solids_flow(run: _Run, role: str) -> float:
     """The mean TSS mass flow (kg/d) in a role's stream."""
     s = run.stream(run.ev.roles[role])
-    return float(time_average(tss_of(s.model)(s.C) * s.Q * 1e-3, run.t))
+    tss = tss_of(s.model)(grams_per_m3(s.C, s.model))  # g/m3
+    return float(time_average(tss * s.Q * 1e-3, run.t))
 
 
 def _indices(run: _Run) -> dict:

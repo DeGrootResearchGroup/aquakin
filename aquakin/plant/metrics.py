@@ -45,6 +45,8 @@ from aquakin.plant._constants import (
     HOURS_PER_DAY,
     SECONDS_PER_DAY,
     cod_content,
+    grams_per_m3,
+    grams_per_m3_factors,
     model_tss,
 )
 
@@ -346,19 +348,31 @@ def derived_TKN(
     standard ASM1 0.086 / 0.06 when undeclared); the BSM2 parameter set uses
     ``i_XB = 0.08``. ``C`` may be a concentration array (with ``model``) or a
     ``StreamSeries``.
+
+    The N-fractions are per gram of COD, so the sum is taken on a ``g/m3``
+    basis (:func:`~aquakin.plant._constants.grams_per_m3`) and returned in
+    ``SNH``'s unit: a model declaring its biomass in ``kgCOD/m3`` and its
+    nitrogen in ``gN/m3`` adds the two correctly.
     """
     C, model = _conc_model(C, model)
     if i_XB is None or i_XP is None:
         d_XB, d_XP, _ = _composition(model)
         i_XB = d_XB if i_XB is None else i_XB
         i_XP = d_XP if i_XP is None else i_XP
+    tkn = _tkn_grams(grams_per_m3(C, model), model, i_XB, i_XP)
+    (snh_factor,), _ = grams_per_m3_factors(model, ["SNH"])
+    return tkn if snh_factor == 1.0 else tkn / snh_factor
+
+
+def _tkn_grams(grams: jnp.ndarray, model: CompiledModel, i_XB: float, i_XP: float):
+    """TKN (g N/m3) of concentrations already on a ``g/m3`` basis."""
     i = model.species_index
     return (
-        C[..., i["SNH"]]
-        + C[..., i["SND"]]
-        + C[..., i["XND"]]
-        + i_XB * (C[..., i["XB_H"]] + C[..., i["XB_A"]])
-        + i_XP * (C[..., i["XP"]] + C[..., i["XI"]])
+        grams[..., i["SNH"]]
+        + grams[..., i["SND"]]
+        + grams[..., i["XND"]]
+        + i_XB * (grams[..., i["XB_H"]] + grams[..., i["XB_A"]])
+        + i_XP * (grams[..., i["XP"]] + grams[..., i["XI"]])
     )
 
 
@@ -451,10 +465,12 @@ def effluent_quality_index(
     """
     t, C_traj, Q_traj, model = _effluent_args(stream_or_t, C_traj, Q_traj, model)
     i_XB, i_XP, _ = _composition(model, params)
+    # The weights are per g/m3, so read every quantity on that basis.
+    C_traj = grams_per_m3(C_traj, model)
     TSS_t = derived_TSS(C_traj, model)
     COD_t = derived_COD(C_traj, model)
     BOD_t = derived_BOD(C_traj, model, params=params)
-    TKN_t = derived_TKN(C_traj, model, i_XB=i_XB, i_XP=i_XP)
+    TKN_t = _tkn_grams(C_traj, model, i_XB, i_XP)
     SNO_t = C_traj[:, model.species_index["SNO"]]
 
     integrand = Q_traj * (

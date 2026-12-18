@@ -41,6 +41,7 @@ from dataclasses import dataclass, field
 
 import jax.numpy as jnp
 
+from aquakin.plant._constants import grams_per_m3_factors
 from aquakin.plant.aeration_history import (
     DO_SATURATION,
     kla_history,
@@ -699,9 +700,13 @@ def _solved_n2o_emission(plant, solution, params, tanks, n2o_species) -> float:
     transfers = oxygen_transfer_history(plant, solution, params, tanks)
     volumes = tank_volumes(plant, solution, params, tanks)
     flux = 0.0  # g N per time unit, at each saved time
-    for i, n in enumerate(tanks):
+    for i, (n, to_g) in enumerate(
+        zip(tanks, _grams_factors(plant, tanks, n2o_species), strict=True)
+    ):
         unit = plant.units[n]
         stripped = transfers[n][1][:, unit.model.species_index[n2o_species]]
+        if to_g != 1.0:
+            stripped = stripped * to_g
         flux = flux - stripped * volumes[..., i]
     return float(time_average(flux * 1e-3, solution.t))
 
@@ -728,6 +733,14 @@ def _estimated_n2o_emission(plant, solution, params, tanks, n2o_species, kla_rat
             else 0.0
         )
     ratio = 1.0 if kla_ratio is None else float(kla_ratio)
-    return stripped_n2o(
-        solution.t, kla_hist, s_n2o, volumes, kla_ratio=ratio, s_n2o_sat=jnp.asarray(sats)
-    )
+    sats = jnp.asarray(sats)
+    # stripped_n2o takes the gas in g N/m3.
+    to_g = _grams_factors(plant, tanks, n2o_species)
+    if any(f != 1.0 for f in to_g):
+        s_n2o, sats = s_n2o * jnp.asarray(to_g), sats * jnp.asarray(to_g)
+    return stripped_n2o(solution.t, kla_hist, s_n2o, volumes, kla_ratio=ratio, s_n2o_sat=sats)
+
+
+def _grams_factors(plant, tanks, species) -> list[float]:
+    """Each tank's factor from its model's unit of ``species`` to ``g/m3``."""
+    return [grams_per_m3_factors(plant.units[n].model, [species])[0][0] for n in tanks]
