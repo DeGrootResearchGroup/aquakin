@@ -292,8 +292,10 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Couplin
         Starting fill level ``V0 / full_volume`` (the heel left after the
         previous decant). Default 0.25.
     do_sat : float
-        Oxygen saturation (g/m³) in the aeration term ``kLa*(do_sat - C_O2)``. The
-        plant parameter ``"<unit>.do_sat"``.
+        Oxygen saturation in the aeration term ``kLa*(do_sat - C_O2)``, in the
+        unit of ``oxygen_species``, unconverted (the default 8.0 is gO2/m3; see
+        :class:`~aquakin.plant.cstr.Aeration`). The plant parameter
+        ``"<unit>.do_sat"``.
     oxygen_species : str
         The aerated species (default ``"SO"``; ``"SO2"`` in the ASM3-based
         models). A phase with ``kla > 0`` needs it in the model.
