@@ -37,10 +37,12 @@ from aquakin.utils.rtd import (
     variance,
 )
 from aquakin.utils.units import (
+    UnitsCoverage,
     UnitWarning,
     check_model_units,
     conversion_factor,
     parse_units,
+    units_coverage,
     units_match,
 )
 
@@ -49,6 +51,7 @@ __all__ = [
     "E_curve",
     "F_curve",
     "UnitWarning",
+    "UnitsCoverage",
     "canonical_content",
     "check_conservation",
     "check_model_units",
@@ -63,6 +66,7 @@ __all__ = [
     "parse_units",
     "percentile_time",
     "to_latex",
+    "units_coverage",
     "units_match",
     "variance",
 ]

@@ -7,7 +7,8 @@ in ``utils/units.py``, which re-exports what moved: the package, the plant
 layer and the tests import from it, some of them private names (``_lex``,
 ``_ProductParser``). The list below is every name defined in the module before
 the split, with the parser's symbol list made public as ``UNIT_SYMBOLS``
-(``core/units.py`` reads it).
+(``core/units.py`` reads it), and the coverage report ``units_coverage`` /
+``UnitsCoverage`` added since (#1448).
 """
 
 import importlib
@@ -20,6 +21,7 @@ EXPORTED = [
     "Dimension",
     "TIME_TOKENS",
     "UnitWarning",
+    "UnitsCoverage",
     "_CURRENCY_TOKENS",
     "_Ctx",
     "_DeclaresDimension",
@@ -60,6 +62,7 @@ EXPORTED = [
     "parse_units",
     "to_base_units",
     "unit_base",
+    "units_coverage",
     "units_match",
 ]
 
