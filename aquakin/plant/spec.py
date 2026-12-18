@@ -544,7 +544,17 @@ _TRANSLATOR_MODELS = ("source_model", "target_model")
 def _translator_settings(spec: dict, where: str) -> tuple[type, dict]:
     """The translator class and its settings, every one filled in, checked by type."""
     from aquakin.plant.catalog import kind_settings
+    from aquakin.plant.interfaces import NITROGEN_SETTINGS_NOW_PARAMETERS as now_parameters
 
+    named = [name for name in spec if name in now_parameters]
+    if named:
+        remedy = "; ".join(f"'{name}' by {now_parameters[name]}" for name in named)
+        raise SpecError(
+            f"{where}: {', '.join(repr(name) for name in named)} is no longer a translator "
+            "setting. The ASM1 <-> ADM1 interfaces read their nitrogen contents from the "
+            f"connected models' parameters: {remedy}. Delete it from the spec and set "
+            "those parameters instead."
+        )
     try:
         return kind_settings(spec, _translators(), "translator", _TRANSLATOR_MODELS)
     except ValueError as exc:

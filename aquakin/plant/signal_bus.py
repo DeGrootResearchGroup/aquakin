@@ -244,7 +244,7 @@ def producer_inputs(
         sensed_outputs[(conn.from_unit, conn.from_port)] = Stream(
             Q=jnp.zeros(()), C=C, model=stream_model(src, conn.from_unit, "be sensed")
         )
-    return plant._collect_inputs(name, sensed_outputs, {})
+    return plant._collect_inputs(name, sensed_outputs, {}, params_full=params_full)
 
 
 def order_signal_producers(units: Mapping, unit_order: Sequence[str]) -> tuple[str, ...]:

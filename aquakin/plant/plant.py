@@ -94,6 +94,7 @@ from aquakin.plant.translators import (
     IdentityTranslator,
     StateTranslator,
     UnitScalingTranslator,
+    apply_translator,
 )
 from aquakin.plant.units import (
     FixedVolumeUnit,
@@ -2431,7 +2432,8 @@ class Plant:
         instantaneous, state-derived pH so the feed it produces is
         BSM2-consistent. This needs ``states``/``params_full``; when they are absent
         (e.g. the control-signal sweep) the translator falls back to its fixed
-        ``pH_adm``.
+        ``pH_adm``. A translator whose mapping reads its models' parameters (the
+        ASM<->ADM nitrogen contents) is given their blocks of ``params_full``.
         """
         inputs: dict[str, Stream] = {}
         for conn in self._inputs_by_unit.get(unit_name, ()):
@@ -2457,9 +2459,14 @@ class Plant:
                 elif getattr(conn.translator, "needs_src_pH", False) and conn.from_unit is not None:
                     # ADM->ASM: the digester is the source.
                     digester_pH = self._unit_operating_pH(conn.from_unit, states, params_full)
-            inputs[conn.to_port] = src.with_C(
-                conn.translator.translate(src.C, digester_pH=digester_pH)
+            C = apply_translator(
+                conn.translator,
+                src.C,
+                digester_pH,
+                params_full,
+                self._parameter_layout.model_param_blocks,
             )
+            inputs[conn.to_port] = src.with_C(C)
         return inputs
 
     def _unit_operating_pH(self, unit_name, states, params_full):

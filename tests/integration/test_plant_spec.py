@@ -802,7 +802,8 @@ def _with_translator(spec, **change):
         ({"kind": "nope"}, "translator kind 'nope' is not one of"),
         ({"bogus": 1}, "'bogus' is not a setting of translator asm1_to_adm1"),
         ({"strict": 1}, "translator setting 'strict' has the wrong type"),
-        ({"fnaa": "x"}, "translator setting 'fnaa' has the wrong type"),
+        ({"frlixs": "x"}, "translator setting 'frlixs' has the wrong type"),
+        ({"fnaa": 0.098}, "'fnaa' is no longer a translator setting.*'fnaa' by N_aa of ADM1"),
         ({"pH_adm": [7.0]}, "translator setting 'pH_adm' has the wrong type"),
     ],
 )
@@ -1119,8 +1120,8 @@ def test_small_spec_helpers_on_their_edges(tmp_path):
 
     t = ASM1toADM1(aquakin.load_model("asm1"), aquakin.load_model("adm1"))
     odd = dataclasses.replace(t)
-    object.__setattr__(odd, "fnaa", [[0.1]])
-    with pytest.raises(SpecError, match="translator setting 'fnaa' has no plain form"):
+    object.__setattr__(odd, "frlixs", [[0.1]])
+    with pytest.raises(SpecError, match="translator setting 'frlixs' has no plain form"):
         _translator_spec(odd, "here")
 
     # A label for a unit the plant no longer has is not written.

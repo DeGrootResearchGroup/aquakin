@@ -400,12 +400,7 @@ connections:
     strict: false
     strict_tol: 1.0e-06
     CODequiv: 2.857142857142857
-    fnaa: 0.098
-    fnxc: 0.0376
-    fnbac: 0.08
-    fxni: 0.060000000000000005
     fsni: 0.0
-    fsni_adm: 0.060000000000000005
     frlixs: 0.7
     frlibac: 0.4
     frxs_adm: 0.68
@@ -426,12 +421,7 @@ connections:
     pH_adm: 7.0
     T_op: 308.15
     needs_src_pH: true
-    fnaa: 0.098
-    fnxc: 0.0376
-    fnbac: 0.08
-    fxni: 0.060000000000000005
     fsni: 0.0
-    fsni_adm: 0.060000000000000005
     frxs_as: 0.79
     fdegrade_as: 0.0
     R: 0.083145

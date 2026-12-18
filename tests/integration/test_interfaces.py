@@ -7,6 +7,7 @@ import pytest
 
 import aquakin
 from aquakin.plant.interfaces import ADM1toASM1, ASM1toADM1
+from aquakin.plant.translators import IdentityTranslator, apply_translator
 
 
 @pytest.fixture
@@ -21,12 +22,19 @@ def _asm_vec(asm1, **over):
     return C
 
 
-# COD- and N-carrying coefficients (gN/gCOD) consistent with the interface.
-_FNAA = 0.098
-_FXNI = 0.06
-_FNBAC = 0.08
-_FNXC = 0.0376
 _CODEQUIV = 40.0 / 14.0
+
+
+def _contents(asm1, adm1, asm_params=None, adm_params=None):
+    """Nitrogen contents (gN/gCOD) of the pools the interfaces map, from the two
+    models' parameter vectors (``None``: defaults). ADM1 declares its contents in
+    kmolN/kgCOD, 14 times smaller than gN/gCOD; ASM1 declares gN/gCOD."""
+    pa = asm1.default_parameters() if asm_params is None else asm_params
+    pd = adm1.default_parameters() if adm_params is None else adm_params
+    a = lambda name: float(pa[asm1.param_index[name]])
+    d = lambda name: 14.0 * float(pd[adm1.param_index[name]])
+    return {"aa": d("N_aa"), "xc": d("N_xc"), "adm_bac": d("N_bac"), "adm_inert": d("N_I"),
+            "asm_bac": a("i_XB"), "asm_inert": a("i_XP")}
 
 
 def _asm_cod(asm1, C):
@@ -34,11 +42,11 @@ def _asm_cod(asm1, C):
                      for s in ("SI", "SS", "XI", "XS", "XB_H", "XB_A", "XP")))
 
 
-def _asm_n(asm1, C):
+def _asm_n(asm1, C, n):
     g = lambda s: float(C[asm1.species_index[s]])
     return (g("SNH") + g("SND") + g("XND")
-            + _FNBAC * (g("XB_H") + g("XB_A"))
-            + _FXNI * (g("XI") + g("XP")))
+            + n["asm_bac"] * (g("XB_H") + g("XB_A"))
+            + n["asm_inert"] * (g("XI") + g("XP")))
 
 
 def _adm_cod(adm1, y):
@@ -47,27 +55,28 @@ def _adm_cod(adm1, y):
                       "S_I", "X_c", "X_ch", "X_pr", "X_li", "X_I"))) * 1000.0
 
 
-def _adm_n(adm1, y):
+def _adm_n(adm1, y, n):
     gi = adm1.species_index
     S_IN = float(y[gi["S_IN"]]) * 14000.0
-    n_aa = _FNAA * float(y[gi["S_aa"]] + y[gi["X_pr"]]) * 1000.0
-    n_in = _FXNI * float(y[gi["S_I"]] + y[gi["X_I"]]) * 1000.0
-    n_xc = _FNXC * float(y[gi["X_c"]]) * 1000.0
+    n_aa = n["aa"] * float(y[gi["S_aa"]] + y[gi["X_pr"]]) * 1000.0
+    n_in = n["adm_inert"] * float(y[gi["S_I"]] + y[gi["X_I"]]) * 1000.0
+    n_xc = n["xc"] * float(y[gi["X_c"]]) * 1000.0
     return S_IN + n_aa + n_in + n_xc
 
 
-def _assert_grad_matches_fd(f, C):
+def _assert_grad_matches_fd(f, C, h=1e-4):
     """``jax.grad(f)`` at ``C`` matches a central finite difference of ``f``.
 
     The check is along one random direction scaled by ``C`` itself, so species
     at zero stay at zero (the interfaces clip at zero, where a difference would
     straddle the kink). The step ``1e-4`` (relative, since the direction is
     scaled by ``C``) leaves truncation and round-off near 1e-12 on these smooth
-    algebraic maps.
+    algebraic maps. A map that divides by its input (the interfaces divide by
+    their nitrogen contents) has a relative truncation error of about ``h**2``,
+    so a derivative with respect to a nitrogen content takes ``h = 1e-5``.
     """
     v = C * jnp.asarray(np.random.default_rng(0).uniform(0.5, 1.5, C.shape))
     g = jax.grad(f)(C)
-    h = 1e-4
     fd = (float(f(C + h * v)) - float(f(C - h * v))) / (2.0 * h)
     assert float(g @ v) == pytest.approx(fd, rel=1e-8)
 
@@ -89,7 +98,8 @@ def test_nitrogen_conserved(nets):
     C = _asm_vec(asm1, SI=28.0, SS=3.0, XI=95.0, XS=360.0, XB_H=50.0, XB_A=0.1,
                  XP=0.7, SNH=35.0, SND=5.0, XND=16.0, SALK=7.0, SO=0.0, SNO=0.0)
     y = trans.translate(C)
-    assert _adm_n(adm1, y) == pytest.approx(_asm_n(asm1, C), rel=1e-6)
+    n = _contents(asm1, adm1)
+    assert _adm_n(adm1, y, n) == pytest.approx(_asm_n(asm1, C, n), rel=1e-6)
 
 
 def test_electron_acceptor_demand_removes_cod(nets):
@@ -102,7 +112,8 @@ def test_electron_acceptor_demand_removes_cod(nets):
     y = trans.translate(C)
     assert _adm_cod(adm1, y) == pytest.approx(_asm_cod(asm1, C) - demand, rel=1e-6)
     # Nitrogen is still conserved (biomass-N freed by the demand goes to S_IN).
-    assert _adm_n(adm1, y) == pytest.approx(_asm_n(asm1, C), rel=1e-6)
+    n = _contents(asm1, adm1)
+    assert _adm_n(adm1, y, n) == pytest.approx(_asm_n(asm1, C, n), rel=1e-6)
 
 
 def test_outputs_nonnegative_and_finite(nets):
@@ -174,20 +185,20 @@ def _adm_cod_full(adm1, C):
         "X_c4", "X_pro", "X_ac", "X_h2", "X_I"))) * 1000.0
 
 
-def _adm_n_full(adm1, C):
+def _adm_n_full(adm1, C, n):
     gi = adm1.species_index
     g = lambda s: float(C[gi[s]])
     biomass = 1000.0 * (g("X_su") + g("X_aa") + g("X_fa") + g("X_c4")
                         + g("X_pro") + g("X_ac") + g("X_h2"))
-    return (g("S_IN") * 14000.0 + _FNBAC * biomass
-            + _FNAA * (g("S_aa") + g("X_pr")) * 1000.0
-            + _FXNI * (g("S_I") + g("X_I")) * 1000.0
-            + _FNXC * g("X_c") * 1000.0)
+    return (g("S_IN") * 14000.0 + n["adm_bac"] * biomass
+            + n["aa"] * (g("S_aa") + g("X_pr")) * 1000.0
+            + n["adm_inert"] * (g("S_I") + g("X_I")) * 1000.0
+            + n["xc"] * g("X_c") * 1000.0)
 
 
-def _asm_n_out(asm1, y):
+def _asm_n_out(asm1, y, n):
     g = lambda s: float(y[asm1.species_index[s]])
-    return g("SNH") + g("SND") + g("XND") + _FXNI * (g("XI") + g("XP"))
+    return g("SNH") + g("SND") + g("XND") + n["asm_inert"] * (g("XI") + g("XP"))
 
 
 def test_adm2asm_nitrogen_conserved(nets):
@@ -195,7 +206,8 @@ def test_adm2asm_nitrogen_conserved(nets):
     trans = ADM1toASM1(source_model=adm1, target_model=asm1)
     C = adm1.default_concentrations()  # realistic digester steady state
     y = trans.translate(C)
-    assert _asm_n_out(asm1, y) == pytest.approx(_adm_n_full(adm1, C), rel=1e-6)
+    n = _contents(asm1, adm1)
+    assert _asm_n_out(asm1, y, n) == pytest.approx(_adm_n_full(adm1, C, n), rel=1e-6)
 
 
 def test_adm2asm_cod_conserved_minus_stripped_gas(nets):
@@ -244,7 +256,8 @@ def test_asm2adm_uses_digester_pH(nets):
     # COD and N are pH-independent, so still conserved at the shifted pH.
     y = trans.translate(C, digester_pH=7.3)
     assert _adm_cod(adm1, y) == pytest.approx(_asm_cod(asm1, C), rel=1e-6)
-    assert _adm_n(adm1, y) == pytest.approx(_asm_n(asm1, C), rel=1e-6)
+    n = _contents(asm1, adm1)
+    assert _adm_n(adm1, y, n) == pytest.approx(_asm_n(asm1, C, n), rel=1e-6)
 
 
 def test_adm2asm_uses_digester_pH(nets):
@@ -259,7 +272,8 @@ def test_adm2asm_uses_digester_pH(nets):
     assert float(trans.translate(C, digester_pH=7.3)[salk]) != pytest.approx(
         float(trans.translate(C, digester_pH=7.0)[salk]), rel=1e-6)
     y = trans.translate(C, digester_pH=7.3)
-    assert _asm_n_out(asm1, y) == pytest.approx(_adm_n_full(adm1, C), rel=1e-6)
+    n = _contents(asm1, adm1)
+    assert _asm_n_out(asm1, y, n) == pytest.approx(_adm_n_full(adm1, C, n), rel=1e-6)
     _assert_grad_matches_fd(lambda c: jnp.sum(trans.translate(c, digester_pH=7.3)), C)
 
 
@@ -272,6 +286,7 @@ def test_plant_feeds_digester_pH_to_interface():
     from aquakin.plant.bsm.bsm2 import (
         BSM2_CONSTANT_INFLUENT_T,
         bsm2_asm1_model,
+        bsm2_asm1_parameter_vector,
         bsm2_constant_influent,
         bsm2_parameters,
         build_bsm2,
@@ -298,9 +313,12 @@ def test_plant_feeds_digester_pH_to_interface():
     inlet_C = inlet[plant.units["digester"].input_ports[0]].C
     sludge = all_outputs[("sludge_mix", "out")]
     iface = ASM1toADM1(source_model=asm1, target_model=adm1)
+    # The plant gives the interface the run's parameters (BSM2's i_XB, say), so
+    # the references translate with the same ones.
+    run = (bsm2_asm1_parameter_vector(asm1), adm1.default_parameters())
     sic_plant = float(inlet_C[di["S_IC"]])
-    sic_fb = float(iface.translate(sludge.C, digester_pH=dig_pH)[di["S_IC"]])
-    sic_fixed = float(iface.translate(sludge.C)[di["S_IC"]])
+    sic_fb = float(iface.translate_with_parameters(sludge.C, *run, digester_pH=dig_pH)[di["S_IC"]])
+    sic_fixed = float(iface.translate_with_parameters(sludge.C, *run)[di["S_IC"]])
     # The plant feeds the digester pH (matches the fed-back translation) and so
     # differs materially from the fixed-pH_adm result.
     assert sic_plant == pytest.approx(sic_fb, rel=1e-9)
@@ -329,3 +347,175 @@ def test_needs_src_ph_influent_edge_warns():
     ]
     with pytest.warns(UserWarning, match="needs_src_pH"):
         plant._build_connection_index()
+
+
+# --- nitrogen contents read from the models' parameters ---------------------
+
+# The pools whose nitrogen contents the interfaces read, each moved from its
+# default. The ASM1 and ADM1 inert contents move together, so the inerts that
+# pass between the models with their COD unchanged keep their nitrogen.
+_MOVED = {"asm": {"i_XB": 0.9, "i_XP": 1.1},
+          "adm": {"N_aa": 1.3, "N_bac": 1.2, "N_xc": 0.8, "N_I": 1.1}}
+
+
+def _moved_parameters(asm1, adm1):
+    pa, pd = asm1.default_parameters(), adm1.default_parameters()
+    for name, factor in _MOVED["asm"].items():
+        pa = pa.at[asm1.param_index[name]].multiply(factor)
+    for name, factor in _MOVED["adm"].items():
+        pd = pd.at[adm1.param_index[name]].multiply(factor)
+    return pa, pd
+
+
+def _anaerobic_feed(asm1, **over):
+    return _asm_vec(asm1, **{**dict(SI=28.0, SS=3.0, XI=95.0, XS=360.0, XB_H=50.0,
+                                    XB_A=0.1, XP=0.7, SNH=35.0, SND=5.0, XND=16.0,
+                                    SALK=7.0), **over})
+
+
+@pytest.mark.parametrize("over", [{}, {"SS": 40.0, "XB_H": 200.0, "XB_A": 10.0,
+                                       "SO": 5.0, "SNO": 8.0}],
+                         ids=["anaerobic", "acceptor_demand"])
+def test_asm2adm_conserves_nitrogen_with_the_contents_of_the_run(nets, over):
+    """With every nitrogen content moved from its default, asm2adm reads the
+    contents from the parameter vectors it is given and conserves nitrogen
+    counted with those same contents (the biomass that meets the acceptor
+    demand releases its nitrogen at the moved ``i_XB``)."""
+    asm1, adm1 = nets
+    trans = ASM1toADM1(source_model=asm1, target_model=adm1)
+    pa, pd = _moved_parameters(asm1, adm1)
+    n = _contents(asm1, adm1, pa, pd)
+    C = _anaerobic_feed(asm1, **over)
+    y = trans.translate_with_parameters(C, pa, pd)
+    assert _adm_n(adm1, y, n) == pytest.approx(_asm_n(asm1, C, n), rel=1e-6)
+    # The default contents would not balance it: the moved ones are what is read.
+    assert _adm_n(adm1, y, n) != pytest.approx(_asm_n(asm1, C, _contents(asm1, adm1)),
+                                               rel=1e-3)
+
+
+def test_adm2asm_conserves_nitrogen_with_the_contents_of_the_run(nets):
+    """With every nitrogen content moved from its default, adm2asm reads the
+    contents from the parameter vectors it is given and conserves nitrogen
+    counted with those same contents."""
+    asm1, adm1 = nets
+    trans = ADM1toASM1(source_model=adm1, target_model=asm1)
+    pa, pd = _moved_parameters(asm1, adm1)
+    n = _contents(asm1, adm1, pa, pd)
+    C = adm1.default_concentrations()
+    y = trans.translate_with_parameters(C, pd, pa)
+    assert _asm_n_out(asm1, y, n) == pytest.approx(_adm_n_full(adm1, C, n), rel=1e-6)
+
+
+def test_translate_uses_the_models_default_contents(nets):
+    """``translate`` is ``translate_with_parameters`` at the models' defaults."""
+    asm1, adm1 = nets
+    pa, pd = asm1.default_parameters(), adm1.default_parameters()
+    a2d = ASM1toADM1(source_model=asm1, target_model=adm1)
+    d2a = ADM1toASM1(source_model=adm1, target_model=asm1)
+    C_asm, C_adm = _anaerobic_feed(asm1), adm1.default_concentrations()
+    np.testing.assert_array_equal(a2d.translate(C_asm),
+                                  a2d.translate_with_parameters(C_asm, pa, pd))
+    np.testing.assert_array_equal(d2a.translate(C_adm),
+                                  d2a.translate_with_parameters(C_adm, pd, pa))
+
+
+@pytest.mark.parametrize("side", ["source", "target"])
+def test_grad_through_interfaces_wrt_nitrogen_contents(nets, side):
+    """The derivative of each interface with respect to either model's
+    parameter vector matches a central finite difference, and is not zero: a
+    sensitivity to a nitrogen content reaches the mapping."""
+    asm1, adm1 = nets
+    a2d = ASM1toADM1(source_model=asm1, target_model=adm1)
+    d2a = ADM1toASM1(source_model=adm1, target_model=asm1)
+    pa, pd = asm1.default_parameters(), adm1.default_parameters()
+    C_asm, C_adm = _anaerobic_feed(asm1), adm1.default_concentrations()
+    rng = np.random.default_rng(1)
+    w_adm = jnp.asarray(rng.uniform(0.5, 1.5, adm1.n_species))
+    w_asm = jnp.asarray(rng.uniform(0.5, 1.5, asm1.n_species))
+    if side == "source":
+        f_a2d = lambda p: w_adm @ a2d.translate_with_parameters(C_asm, p, pd)
+        f_d2a = lambda p: w_asm @ d2a.translate_with_parameters(C_adm, p, pa)
+        p_a2d, p_d2a = pa, pd
+    else:
+        f_a2d = lambda p: w_adm @ a2d.translate_with_parameters(C_asm, pa, p)
+        f_d2a = lambda p: w_asm @ d2a.translate_with_parameters(C_adm, pd, p)
+        p_a2d, p_d2a = pd, pa
+    for f, p in ((f_a2d, p_a2d), (f_d2a, p_d2a)):
+        assert float(jnp.linalg.norm(jax.grad(f)(p))) > 0.0
+        _assert_grad_matches_fd(f, p, h=1e-5)
+
+
+def test_interface_refuses_a_model_without_its_nitrogen_contents(nets):
+    """An interface reads named nitrogen-content parameters; a model that lacks
+    one is refused when the interface is built, naming the parameter."""
+    asm1, _adm1 = nets
+    with pytest.raises(ValueError, match="no parameter 'N_aa'"):
+        ASM1toADM1(source_model=asm1, target_model=asm1)
+
+
+def test_apply_translator_gives_each_model_its_block_of_the_run(nets):
+    """``apply_translator`` hands a parameterized translator its two models'
+    blocks of the run's parameter vector, the defaults when there is no run,
+    and passes any other translator through unchanged."""
+    asm1, adm1 = nets
+    a2d = ASM1toADM1(source_model=asm1, target_model=adm1)
+    pa, pd = _moved_parameters(asm1, adm1)
+    params_full = jnp.concatenate([pa, pd])
+    blocks = {"asm1": (0, pa.size), "adm1": (pa.size, pd.size)}
+    C = _anaerobic_feed(asm1)
+    np.testing.assert_array_equal(apply_translator(a2d, C, 7.1, params_full, blocks),
+                                  a2d.translate_with_parameters(C, pa, pd, digester_pH=7.1))
+    np.testing.assert_array_equal(apply_translator(a2d, C, 7.1),
+                                  a2d.translate(C, digester_pH=7.1))
+    identity = IdentityTranslator(asm1)
+    np.testing.assert_array_equal(apply_translator(identity, C, None, params_full, blocks), C)
+
+
+def _with_parameter_unit(model, name, unit):
+    import dataclasses
+
+    return dataclasses.replace(model, parameter_units={**model.parameter_units, name: unit})
+
+
+def test_interface_reads_a_nitrogen_content_in_the_unit_its_model_declares(nets):
+    """A content declared on another scale of the same measure is converted: an
+    ``i_XB`` of 80 g N/kg COD maps exactly as 0.08 g N/g COD does."""
+    asm1, adm1 = nets
+    asm1_kg = _with_parameter_unit(asm1, "i_XB", "g_N/kg_COD")
+    pa = asm1.default_parameters().at[asm1.param_index["i_XB"]].set(0.08)
+    pa_kg = pa.at[asm1.param_index["i_XB"]].set(80.0)
+    C = _anaerobic_feed(asm1)
+    np.testing.assert_allclose(
+        ASM1toADM1(asm1_kg, adm1).translate_with_parameters(C, pa_kg, None),
+        ASM1toADM1(asm1, adm1).translate_with_parameters(C, pa, None), rtol=1e-14)
+
+
+def test_interface_refuses_or_warns_on_a_nitrogen_content_unit_it_cannot_use(nets):
+    """A content declared in a unit of another quantity is refused when the
+    interface is built; one whose unit cannot be read is taken to be the
+    interface's unit, with a warning."""
+    asm1, adm1 = nets
+    with pytest.raises(ValueError, match="parameter 'N_aa' in 'g_N/m3', which cannot be converted"):
+        ADM1toASM1(_with_parameter_unit(adm1, "N_aa", "g_N/m3"), asm1)
+    with pytest.warns(UserWarning, match="cannot read the units 'furlongs'.*parameter 'N_I'"):
+        trans = ADM1toASM1(_with_parameter_unit(adm1, "N_I", "furlongs"), asm1)
+    C = adm1.default_concentrations()
+    np.testing.assert_array_equal(trans.translate(C), ADM1toASM1(adm1, asm1).translate(C))
+
+
+def test_coupling_pattern_covers_the_branches_the_nitrogen_contents_select(nets):
+    """With ASM1's biomass nitrogen content at or below ADM1's (BSM2's 0.08 against
+    the ASM1 default 0.086), biomass also feeds carbohydrates and lipids. The
+    coloured solver's translator pattern must contain those couplings, though the
+    models' default parameters never select that branch."""
+    from aquakin.plant.translators import translator_coupling_pattern
+
+    asm1, adm1 = nets
+    P = translator_coupling_pattern(ASM1toADM1(asm1, adm1))
+    pa = asm1.default_parameters().at[asm1.param_index["i_XB"]].set(0.08)
+    J = jax.jacfwd(
+        lambda x: ASM1toADM1(asm1, adm1).translate_with_parameters(x, pa, None, digester_pH=7.0)
+    )(_anaerobic_feed(asm1))
+    live = np.abs(np.asarray(J)) > 0.0
+    assert live[adm1.species_index["X_ch"], asm1.species_index["XB_H"]]
+    assert not (live & ~P).any()
