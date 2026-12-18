@@ -43,6 +43,7 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 from jax.typing import ArrayLike
 
+from aquakin.integrate._common import native_time_factor
 from aquakin.plant._constants import EPS_Q, SECONDS_PER_DAY, check_positive
 from aquakin.plant.sized import SizedUnit
 from aquakin.plant.streams import Stream
@@ -310,9 +311,10 @@ class ChlorineContactUnit(SizedUnit):
         ``ct_per_log`` in the *plant* time unit -- e.g. for a days-based plant
         multiply a mg·min/L table value by ``1/1440`` (min→day) -- or both the CT
         and the credit are off by ``1440×``. ``V``/``Q`` and ``decay_rate`` are in
-        that same plant time unit.
+        that same plant time unit. :meth:`Plant.check_units` reports the value
+        in mg·min/L on a plant whose clock is not minutes.
     decay_rate : float
-        First-order chlorine-decay rate (1/d). Default 0.
+        First-order chlorine-decay rate, per the plant's time unit. Default 0.
     dechlorinate : bool
         If true, the reported discharged residual is 0. Default False.
     input_port, output_port : str
@@ -353,6 +355,37 @@ class ChlorineContactUnit(SizedUnit):
         check_positive(self.name, "volume", self.volume)
         if self.ct_per_log <= 0.0:
             raise ValueError(f"ChlorineContactUnit '{self.name}': ct_per_log must be > 0.")
+
+    def units_advisories(self, time_unit: str | None) -> list[str]:
+        """Report ``ct_per_log`` in the CT tables' mg·min/L when the plant's
+        clock is not minutes (:class:`~aquakin.plant.units.UnitsAdvisoryUnit`).
+
+        ``ct_per_log`` is read in g/m³ times the plant's time unit, unconverted,
+        while the regulatory CT tables are in mg·min/L, so on a plant in days a
+        table value taken as given is 1440 times too large a credit threshold.
+        The message gives the value in mg·min/L, so a reader can compare it with
+        the table.
+
+        Parameters
+        ----------
+        time_unit : str or None
+            The plant's time unit; ``None`` (no clock) reports nothing.
+
+        Returns
+        -------
+        list of str
+            One message, or none on a plant in minutes or without a clock.
+        """
+        if time_unit is None:
+            return []
+        minutes = native_time_factor("min", time_unit)
+        if minutes == 1.0:
+            return []
+        return [
+            f"ct_per_log = {self.ct_per_log:g} is read in mg/L x {time_unit} (the plant's "
+            f"clock), which is {self.ct_per_log * minutes:g} mg·min/L; CT tables are in "
+            f"mg·min/L, so divide a table value by {minutes:g}."
+        ]
 
     # ----- one-state: chlorine residual -----------------------------------
     @property

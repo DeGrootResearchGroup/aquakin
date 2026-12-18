@@ -20,6 +20,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
+from jax.typing import ArrayLike
 
 from aquakin.core.phases import particulate_species
 
@@ -492,6 +493,40 @@ def species_mask(
     if indices:
         mask = mask.at[jnp.asarray(indices, dtype=int)].set(weight)
     return mask
+
+
+def per_day(rate: ArrayLike, time_unit: str | None) -> ArrayLike:
+    """A rate per ``time_unit`` (a kLa in 1/h, a flow in m3/h) as one per day.
+
+    Parameters
+    ----------
+    rate : float or array-like
+        The rate, per ``time_unit``.
+    time_unit : str or None
+        Its time unit (``"h"``, ``"min"``, ``"d"``, ...); ``None`` means it is
+        already per day, and ``rate`` is returned as given.
+
+    Returns
+    -------
+    float or array-like
+        The rate per day; ``rate`` itself when no scaling is needed.
+
+    Raises
+    ------
+    ValueError
+        If ``time_unit`` is not a time unit.
+    """
+    if time_unit is None:
+        return rate
+    from aquakin.utils.units import conversion_factor
+
+    try:
+        factor = conversion_factor(f"1/{time_unit}", "1/d")
+    except ValueError:
+        factor = None
+    if factor is None:
+        raise ValueError(f"time_unit {time_unit!r} is not a unit of time")
+    return rate if factor == 1.0 else jnp.asarray(rate) * factor
 
 
 def grams_per_m3_factors(model: CompiledModel, names) -> tuple[list, list]:
