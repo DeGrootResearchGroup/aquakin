@@ -424,8 +424,8 @@ parameters:
     value: 0.2
     units: '-'
   m_ATP_AER:
-    value: 0.019
-    units: 1/h
+    value: 0.456
+    units: 1/d
 expressions:
   nutrient_limit: monod([SNH4], KNH4_H) * monod([SPO4], KP_H)
   nutrient_limit_AN: monod([SNH4], K_S_IN) * monod([SPO4], KP_H)
@@ -678,7 +678,7 @@ reactions:
     SPO4: auto
     SIC: auto
 - name: PAO_aerobic_maintenance_AC
-  rate: m_ATP_AER * 3.819329787 * theta_PAO_maint ** dT * share_AC_PAO * [XPAO] * aerobic
+  rate: m_ATP_AER * 0.1591387411 * theta_PAO_maint ** dT * share_AC_PAO * [XPAO] * aerobic
   stoichiometry:
     XPAO: -1.0
     SO2: auto
@@ -716,7 +716,7 @@ reactions:
     SPO4: auto
     SIC: auto
 - name: PAO_anoxic_maintenance_AC
-  rate: m_ATP_AER * 5.56094143 * theta_PAO_maint ** dT * share_AC_PAO * [XPAO] * anoxic
+  rate: m_ATP_AER * 0.2317058929 * theta_PAO_maint ** dT * share_AC_PAO * [XPAO] * anoxic
   stoichiometry:
     XPAO: -1.0
     SNO3: -0.35
@@ -752,7 +752,7 @@ reactions:
     SPO4: auto
     SIC: auto
 - name: PAO_aerobic_maintenance_PR
-  rate: m_ATP_AER * 3.950493425 * theta_PAO_maint ** dT * share_PR_PAO * [XPAO] * aerobic
+  rate: m_ATP_AER * 0.1646038927 * theta_PAO_maint ** dT * share_PR_PAO * [XPAO] * aerobic
   stoichiometry:
     XPAO: -1.0
     SO2: auto
@@ -790,7 +790,7 @@ reactions:
     SPO4: auto
     SIC: auto
 - name: PAO_anoxic_maintenance_PR
-  rate: m_ATP_AER * 5.843976471 * theta_PAO_maint ** dT * share_PR_PAO * [XPAO] * anoxic
+  rate: m_ATP_AER * 0.2434990196 * theta_PAO_maint ** dT * share_PR_PAO * [XPAO] * anoxic
   stoichiometry:
     XPAO: -1.0
     SNO3: -0.35
@@ -914,7 +914,7 @@ reactions:
     SPO4: auto
     SIC: auto
 - name: GAOC_aerobic_maintenance_AC
-  rate: m_ATP_AER * 3.848708345 * theta_GAO_maint ** dT * share_AC_GAOC * [XGAOC] * aerobic
+  rate: m_ATP_AER * 0.1603628477 * theta_GAO_maint ** dT * share_AC_GAOC * [XGAOC] * aerobic
   stoichiometry:
     XGAOC: -1.0
     SO2: auto
@@ -940,7 +940,7 @@ reactions:
     SPO4: auto
     SIC: auto
 - name: GAOC_aerobic_maintenance_PR
-  rate: m_ATP_AER * 3.944865315 * theta_GAO_maint ** dT * share_PR_GAOC * [XGAOC] * aerobic
+  rate: m_ATP_AER * 0.1643693881 * theta_GAO_maint ** dT * share_PR_GAOC * [XGAOC] * aerobic
   stoichiometry:
     XGAOC: -1.0
     SO2: auto
@@ -1056,7 +1056,7 @@ reactions:
     SPO4: auto
     SIC: auto
 - name: GAOA_aerobic_maintenance_AC
-  rate: m_ATP_AER * 3.848708345 * theta_GAO_maint ** dT * share_AC_GAOA * [XGAOA] * aerobic
+  rate: m_ATP_AER * 0.1603628477 * theta_GAO_maint ** dT * share_AC_GAOA * [XGAOA] * aerobic
   stoichiometry:
     XGAOA: -1.0
     SO2: auto
@@ -1082,7 +1082,7 @@ reactions:
     SPO4: auto
     SIC: auto
 - name: GAOA_aerobic_maintenance_PR
-  rate: m_ATP_AER * 3.944865315 * theta_GAO_maint ** dT * share_PR_GAOA * [XGAOA] * aerobic
+  rate: m_ATP_AER * 0.1643693881 * theta_GAO_maint ** dT * share_PR_GAOA * [XGAOA] * aerobic
   stoichiometry:
     XGAOA: -1.0
     SO2: auto

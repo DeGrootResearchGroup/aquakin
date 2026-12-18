@@ -363,9 +363,10 @@ def parameters() -> dict:
     # (Appendix 2).
     add("dalpha_PAO_HPr", 0.2, "-")
     add("dGLY_PAO_HPr", 0.2, "-")
-    # Aerobic maintenance ATP requirement, ATP-mol/(C-mol h) (Appendix 3); the
-    # maintenance rates scale with it through Zeng et al.'s m_S.
-    add("m_ATP_AER", M_ATP_AER, "1/h")
+    # Aerobic maintenance ATP requirement, ATP-mol/(C-mol h) in Appendix 3,
+    # stated per day as every rate of the model is; the maintenance rates scale
+    # with it through Zeng et al.'s m_S.
+    add("m_ATP_AER", M_ATP_AER * 24, "1/d")
     return p
 
 
@@ -662,7 +663,7 @@ def oxidative_reactions(pop: str) -> tuple[list[dict], dict]:
             # which slows growth, not the maintenance demand (the TU Delft
             # model's anoxic maintenance, asm2d_tud mNO, is likewise
             # unreduced).
-            m = num(m_s_per_atp(pop, origin, delta) * y["Y_SX"] * 24)
+            m = num(m_s_per_atp(pop, origin, delta) * y["Y_SX"])
             known = {X: -1.0}
             th_m = f"theta_{'PAO' if is_pao else 'GAO'}_maint ** dT"
             rx.append(dict(
