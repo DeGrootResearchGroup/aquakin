@@ -22,7 +22,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.plant._constants import EPS_Q
+from aquakin.plant._constants import EPS_Q, grams_per_m3
 from aquakin.plant.control_law import CHANNELS, measured_law_text
 from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.metrics import carbon_mass, derived_COD
@@ -469,6 +469,7 @@ def dosed_cod(plant, solution, t, params) -> float:
     total = 0.0
     for name, unit in plant.units.items():
         if isinstance(unit, ReagentDosingUnit):
-            cod = float(derived_COD(unit.reagent.composition, unit.model))
+            # carbon_mass takes the source's COD in g/m3.
+            cod = float(derived_COD(grams_per_m3(unit.reagent.composition, unit.model), unit.model))
             total = total + carbon_mass(t, dose_flow_series(plant, name, t, solution, params), cod)
     return total

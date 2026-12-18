@@ -529,6 +529,34 @@ def grams_per_m3_factors(model: CompiledModel, names) -> tuple[list, list]:
     return factors, unconverted
 
 
+def grams_per_m3(C: jnp.ndarray, model: CompiledModel) -> jnp.ndarray:
+    """Concentrations ``C`` of ``model`` on a ``g/m3`` basis.
+
+    Each species is scaled by its :func:`grams_per_m3_factors` factor, so a
+    plant metric that weighs ``g/m3`` (the benchmark EQI weights, a ``g`` to
+    ``kg`` load) reads the same physical stream whatever unit the model
+    declares. A model already in ``g/m3`` gets ``C`` back unchanged (no
+    multiply, so its numbers are bit-identical); a species whose unit is not a
+    mass per volume keeps factor 1, as :func:`grams_per_m3_factors` says.
+
+    Parameters
+    ----------
+    C : jnp.ndarray
+        Concentrations, shape ``(..., n_species)``, in the model's units.
+    model : CompiledModel
+        The model of ``C``.
+
+    Returns
+    -------
+    jnp.ndarray
+        ``C`` in ``g/m3``, same shape.
+    """
+    factors, _ = grams_per_m3_factors(model, model.species)
+    if all(f == 1.0 for f in factors):
+        return C
+    return C * jnp.asarray(factors)
+
+
 def tss_concentration(C: jnp.ndarray, tss_vec: jnp.ndarray) -> jnp.ndarray:
     """Total suspended solids of a composition ``C`` given a TSS-weight vector.
 

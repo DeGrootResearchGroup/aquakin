@@ -435,6 +435,17 @@ def test_sludge_metrics_rejects_an_explicit_reactor_without_a_volume(ideal_warm)
         sludge_metrics(plant, sol, reactor_units=[_REACTORS[0], "underflow_split"])
 
 
+def test_sludge_metrics_rejects_a_reactor_without_a_model():
+    """A first ``reactor_units`` entry that carries no model (a control-law
+    unit) is named in a ``ValueError``: its model says how to read the solids.
+    The plant is only read for its units, so a stub suffices."""
+    from types import SimpleNamespace
+
+    plant = SimpleNamespace(units={"law": SimpleNamespace(model=None)}, default_parameters=dict)
+    with pytest.raises(ValueError, match="Reactor unit 'law' has no model"):
+        sludge_metrics(plant, None, reactor_units=["law"])
+
+
 def test_plant_sludge_age_matches_sludge_metrics(ideal_warm):
     plant, sol = ideal_warm
     a = plant.sludge_age(sol)

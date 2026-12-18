@@ -32,6 +32,7 @@ import jax.numpy as jnp
 
 from aquakin.plant._constants import (
     EPS_Q,
+    grams_per_m3,
     model_tss,
     tss_weights,
 )
@@ -43,7 +44,7 @@ from aquakin.plant.metrics import (
 )
 from aquakin.plant.mixer import MixerUnit
 from aquakin.plant.sized import unit_volume
-from aquakin.plant.units import SettledSolidsUnit
+from aquakin.plant.units import SettledSolidsUnit, unit_model
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Plant, PlantSolution
@@ -522,7 +523,8 @@ def sludge_metrics(
     ------
     ValueError
         If ``substrate`` is not recognized, a ``reactor_units`` name is not a
-        unit, or no reactor can be auto-detected.
+        unit, the first reactor carries no model, or no reactor can be
+        auto-detected.
     TypeError
         If a ``reactor_units`` entry has no fixed volume.
 
@@ -539,9 +541,15 @@ def sludge_metrics(
 
     params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
     reactors = _reactor_units(plant, reactor_units)
-    model = plant.units[reactors[0]].model
+    model = unit_model(plant.units[reactors[0]])
+    if model is None:
+        raise ValueError(f"Reactor unit {reactors[0]!r} has no model to read its solids from.")
     t = solution.t
-    tss = tss_of(model)
+    # On a g/m3 basis, the clarifiers' solids_mass basis, whatever the model declares.
+    model_tss_of = tss_of(model)
+
+    def tss(C):
+        return model_tss_of(grams_per_m3(C, model))
 
     # ----- System solids inventory (g): reactors + secondary clarifier. -----
     volumes = {n: float(unit_volume(plant, n, params_full)) for n in reactors}
@@ -591,9 +599,13 @@ def sludge_metrics(
     HRT = reactor_volume / (Q_mean + EPS_Q)  # days
 
     if substrate_key == "BOD":
-        load = derived_BOD(inf_C, model, params=plant._params_for_unit(reactors[0], params_full))
+        load = derived_BOD(
+            grams_per_m3(inf_C, model),
+            model,
+            params=plant._params_for_unit(reactors[0], params_full),
+        )
     else:
-        load = derived_COD(inf_C, model)
+        load = derived_COD(grams_per_m3(inf_C, model), model)
     bod_load_rate = inf_Q * load  # (n_t,) g/d
     bod_load_mean = float(time_average(bod_load_rate, t))  # g/d
     # F:M is the substrate load over the reactor (aeration-basin) solids mass.

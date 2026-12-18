@@ -43,7 +43,12 @@ paths:
   volume (moles; the schema default `mol/L` of a toy model) gets factor 1 and
   is returned by the unit's `assumed_units` (its `_unconverted_tss`), so the
   audit reports it instead of the unit refusing to build. `assumed_units` is
-  for what cannot be converted. **Same species,
+  for what cannot be converted. **A plant metric that weighs `g/m3`** (the
+  EQI weights) or turns `g` into `kg` reads the stream through
+  `_constants.grams_per_m3(C, model)` first (EQI, `sludge_metrics`, sludge
+  production, the N2O flux, the dosed COD), never a bare `1e-3` on the
+  model's values; a sum across species in different units (TKN) is taken on
+  that basis too. **Same species,
   different units:** `_default_translator` (behind `connect` /
   `add_influent`) inserts a `translators.UnitScalingTranslator` (diagonal
   per-species `unit_scaling` factors, `None` when all are 1) when
