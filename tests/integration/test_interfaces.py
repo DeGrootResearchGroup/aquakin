@@ -501,3 +501,21 @@ def test_interface_refuses_or_warns_on_a_nitrogen_content_unit_it_cannot_use(net
         trans = ADM1toASM1(_with_parameter_unit(adm1, "N_I", "furlongs"), asm1)
     C = adm1.default_concentrations()
     np.testing.assert_array_equal(trans.translate(C), ADM1toASM1(adm1, asm1).translate(C))
+
+
+def test_coupling_pattern_covers_the_branches_the_nitrogen_contents_select(nets):
+    """With ASM1's biomass nitrogen content at or below ADM1's (BSM2's 0.08 against
+    the ASM1 default 0.086), biomass also feeds carbohydrates and lipids. The
+    coloured solver's translator pattern must contain those couplings, though the
+    models' default parameters never select that branch."""
+    from aquakin.plant.translators import translator_coupling_pattern
+
+    asm1, adm1 = nets
+    P = translator_coupling_pattern(ASM1toADM1(asm1, adm1))
+    pa = asm1.default_parameters().at[asm1.param_index["i_XB"]].set(0.08)
+    J = jax.jacfwd(
+        lambda x: ASM1toADM1(asm1, adm1).translate_with_parameters(x, pa, None, digester_pH=7.0)
+    )(_anaerobic_feed(asm1))
+    live = np.abs(np.asarray(J)) > 0.0
+    assert live[adm1.species_index["X_ch"], asm1.species_index["XB_H"]]
+    assert not (live & ~P).any()

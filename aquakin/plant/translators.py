@@ -128,7 +128,10 @@ def translator_coupling_pattern(translator, n_states: int = 96, seed: int = 0):
     couplings that live in the *translator*, not in either model, and that are
     regime-dependent (an interface's greedy nitrogen-budget allocation switches
     branches with the influent), so a numerical probe at one operating point
-    misses the branches that activate at another.
+    misses the branches that activate at another. The branches also switch with
+    the parameters of a :class:`ParameterizedTranslator` (whether biomass carries
+    more nitrogen than the proteins it becomes), so such a translator is also
+    probed over a spread of its models' parameters, and the pattern is the union.
 
     The pattern is derived by **forward-AD of ``translate`` unioned over many
     diverse source states** (each component scaled over a wide multiplicative
@@ -153,13 +156,26 @@ def translator_coupling_pattern(translator, n_states: int = 96, seed: int = 0):
     n_src = src.n_species
     n_tgt = translator.target_model.n_species
     base = np.maximum(np.abs(np.asarray(src.default_concentrations())), 1e-3)
-    # fixed representative pH for the (value-independent) coupling structure
-    fj = jax.jit(lambda c: jax.jacfwd(lambda x: translator.translate(x, 7.0))(c))
     rng = np.random.default_rng(seed)
     P = np.zeros((n_tgt, n_src), dtype=bool)
+    # fixed representative pH for the (value-independent) coupling structure
+    fj = jax.jit(lambda c: jax.jacfwd(lambda x: translator.translate(x, 7.0))(c))
     for _ in range(n_states):
         c = jnp.asarray(base * 10.0 ** rng.uniform(-2.0, 2.0, size=n_src))
         P |= np.abs(np.asarray(fj(c))) > 0.0
+    if isinstance(translator, ParameterizedTranslator):
+        p_src = np.asarray(src.default_parameters())
+        p_tgt = np.asarray(translator.target_model.default_parameters())
+        fjp = jax.jit(
+            lambda c, ps, pt: jax.jacfwd(
+                lambda x: translator.translate_with_parameters(x, ps, pt, digester_pH=7.0)
+            )(c)
+        )
+        for _ in range(n_states):
+            c = jnp.asarray(base * 10.0 ** rng.uniform(-2.0, 2.0, size=n_src))
+            ps = jnp.asarray(p_src * 10.0 ** rng.uniform(-0.5, 0.5, size=p_src.size))
+            pt = jnp.asarray(p_tgt * 10.0 ** rng.uniform(-0.5, 0.5, size=p_tgt.size))
+            P |= np.abs(np.asarray(fjp(c, ps, pt))) > 0.0
     return P
 
 

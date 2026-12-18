@@ -66,10 +66,16 @@ PH = 7.26
 def test_feed_translates_to_the_published_bsm2_digester_input():
     """Through BSM2's interface the feed is the published ADM1 input, to 0.3%
     on every organic and nitrogen state (the inorganic carbon depends on the
-    interface's charge balance and is not compared)."""
+    interface's charge balance and is not compared). The interface reads BSM2's
+    ASM1 parameters, whose biomass nitrogen content (0.08) is not the ASM1
+    default."""
+    from aquakin.plant.bsm.bsm2 import bsm2_asm1_parameter_vector
+
     asm1, adm1 = aquakin.load_model("asm1"), aquakin.load_model("adm1")
     C = jnp.array([ASM1_FEED[s] for s in asm1.species])
-    out = ASM1toADM1(source_model=asm1, target_model=adm1).translate(C)
+    out = ASM1toADM1(source_model=asm1, target_model=adm1).translate_with_parameters(
+        C, bsm2_asm1_parameter_vector(asm1), None
+    )
     for name, ref in INFLUENT.items():
         if name == "S_IC":
             continue
